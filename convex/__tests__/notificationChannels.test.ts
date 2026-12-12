@@ -1387,7 +1387,15 @@ describe("notificationChannels — Notion OAuth channel", () => {
       notionLatestBriefPageId: "22222222-2222-2222-2222-222222222222",
     });
 
-    // Changing destination clears notionLatestBriefPageId so the next brief creates a page in the new target.
+    // Reserve a delivery for target A before switching to target B.
+    const reservedForA = await t.mutation(internal.notificationChannels.beginChannelDeliveries, {
+      userId: USER.subject,
+      channelTypes: ["notion"],
+    });
+    const seqForA = (reservedForA[0] as Record<string, unknown>).deliveryAttempt as { sequence: number; pending: boolean };
+    expect(seqForA.pending).toBe(true);
+
+    // Changing destination clears notionLatestBriefPageId and supersedes target A's pending reservation.
     const retargetRes = await t.fetch("/relay/notification-channels", {
       method: "POST",
       headers: { Authorization: "Bearer relay-secret", "Content-Type": "application/json" },
@@ -1401,6 +1409,20 @@ describe("notificationChannels — Notion OAuth channel", () => {
       }),
     });
     expect(retargetRes.status).toBe(200);
+
+    // Target A's late HTTP 404 delivery result must be ignored and MUST NOT disable target B.
+    await t.mutation(internal.notificationChannels.recordDeliveryResult, {
+      results: [{
+        userId: USER.subject,
+        channelType: "notion",
+        delivery: {
+          channelId: String(reservedForA[0]!._id),
+          linkedAt,
+          sequence: seqForA.sequence,
+          error: "HTTP 404",
+        },
+      }],
+    });
 
     // An in-flight delivery for the OLD destination cannot write its page ID over the new destination.
     const staleTargetWrite = await t.fetch("/relay/notion-state", {
@@ -1420,7 +1442,17 @@ describe("notificationChannels — Notion OAuth channel", () => {
     expect(afterRetarget[0]).toMatchObject({
       notionTargetId: "33333333-3333-3333-3333-333333333333",
       notionTargetType: "page",
+      verified: true,
     });
+    expect((afterRetarget[0] as Record<string, unknown>).deliveryFailure).toBeUndefined();
     expect((afterRetarget[0] as Record<string, unknown>).notionLatestBriefPageId).toBeUndefined();
+    // Next reservation for target B uses a strictly higher sequence number without reuse.
+    const reservedForB = await t.mutation(internal.notificationChannels.beginChannelDeliveries, {
+      userId: USER.subject,
+      channelTypes: ["notion"],
+    });
+    const seqForB = (reservedForB[0] as Record<string, unknown>).deliveryAttempt as { sequence: number; pending: boolean };
+    expect(seqForB.sequence).toBeGreaterThan(seqForA.sequence + 1);
+    expect(seqForB.pending).toBe(true);
   });
 });

@@ -39,6 +39,13 @@ function resolveKeyMaterial(version: string, overrideBase64?: string): Uint8Arra
   return bytes;
 }
 
+export function hasNotificationEncryptionKey(): boolean {
+  for (let v = 99; v >= 1; v--) {
+    if (process.env[`ENCRYPTION_KEY_V${v}`]) return true;
+  }
+  return Boolean(process.env.NOTIFICATION_ENCRYPTION_KEY);
+}
+
 function getLatestKeyVersion(): string {
   for (let v = 99; v >= 1; v--) {
     if (process.env[`ENCRYPTION_KEY_V${v}`]) return `v${v}`;
@@ -123,13 +130,17 @@ function extractPageTitle(properties: unknown): string {
   return '';
 }
 
-function extractTitlePropertyName(properties: unknown): string {
-  if (!properties || typeof properties !== 'object') return 'Name';
-  for (const [key, prop] of Object.entries(properties as Record<string, unknown>)) {
-    if (!prop || typeof prop !== 'object') continue;
-    if ((prop as { type?: unknown }).type === 'title') return key;
+function extractTitlePropertyId(properties: unknown): string {
+  if (properties && typeof properties === 'object') {
+    for (const prop of Object.values(properties as Record<string, unknown>)) {
+      if (!prop || typeof prop !== 'object') continue;
+      const rec = prop as { type?: unknown; id?: unknown };
+      if (rec.type === 'title') {
+        return typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : 'title';
+      }
+    }
   }
-  return 'Name';
+  return 'title';
 }
 
 export function parseNotionTargetFromObject(item: unknown): NotionTarget | null {
@@ -145,7 +156,9 @@ export function parseNotionTargetFromObject(item: unknown): NotionTarget | null 
   }
   if (rec.object === 'data_source' || rec.object === 'database') {
     const title = richTextToPlain(rec.title) || 'Untitled database';
-    const titleProperty = extractTitlePropertyName(rec.properties).slice(0, 100);
+    // Notion guarantees the title property's stable ID is 'title', which
+    // continues to work even if the user renames the column in the UI.
+    const titleProperty = extractTitlePropertyId(rec.properties).slice(0, 100);
     return {
       id,
       type: 'data_source',
@@ -166,19 +179,56 @@ export function encodeBasicAuth(clientId: string, clientSecret: string): string 
 
 const MAX_SEARCH_PAGES = 5;
 
+export interface SearchNotionTargetsOptions {
+  maxPages?: number;
+  startCursor?: string;
+  query?: string;
+  totalBudgetMs?: number;
+}
+
+export interface SearchNotionTargetsResult {
+  ok: boolean;
+  status: number;
+  targets: NotionTarget[];
+  hasMore?: boolean;
+  nextCursor?: string;
+}
+
 export async function searchNotionTargets(
   accessToken: string,
   fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
   userAgent = 'worldmonitor-edge/1.0',
-  maxPages = MAX_SEARCH_PAGES,
-): Promise<{ ok: boolean; status: number; targets: NotionTarget[]; hasMore?: boolean }> {
+  maxPagesOrOptions: number | SearchNotionTargetsOptions = MAX_SEARCH_PAGES,
+): Promise<SearchNotionTargetsResult> {
+  const opts: SearchNotionTargetsOptions = typeof maxPagesOrOptions === 'number'
+    ? { maxPages: maxPagesOrOptions }
+    : maxPagesOrOptions;
+  const maxPages = opts.maxPages ?? MAX_SEARCH_PAGES;
+  const deadline = typeof opts.totalBudgetMs === 'number' && opts.totalBudgetMs > 0
+    ? Date.now() + opts.totalBudgetMs
+    : null;
+  const trimmedQuery = typeof opts.query === 'string' && opts.query.trim() ? opts.query.trim().slice(0, 100) : undefined;
+
   const targets: NotionTarget[] = [];
   const seen = new Set<string>();
-  let cursor: string | undefined;
+  let cursor: string | undefined = typeof opts.startCursor === 'string' && opts.startCursor.trim()
+    ? opts.startCursor.trim()
+    : undefined;
   let lastStatus = 200;
   let hasMore = false;
 
   for (let page = 0; page < maxPages; page += 1) {
+    let pageTimeoutMs = 8000;
+    if (deadline !== null) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 200) {
+        return page === 0
+          ? { ok: false, status: 504, targets: [] }
+          : { ok: true, status: lastStatus, targets, hasMore: true, ...(cursor ? { nextCursor: cursor } : {}) };
+      }
+      pageTimeoutMs = Math.min(8000, remainingMs);
+    }
+
     const res = await fetchImpl(`${NOTION_API_BASE}/search`, {
       method: 'POST',
       headers: {
@@ -190,43 +240,57 @@ export async function searchNotionTargets(
       body: JSON.stringify({
         page_size: 100,
         sort: { direction: 'descending', timestamp: 'last_edited_time' },
+        ...(trimmedQuery ? { query: trimmedQuery } : {}),
         ...(cursor ? { start_cursor: cursor } : {}),
       }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(pageTimeoutMs),
     }).catch(() => null);
 
     if (!res) {
       return page === 0
         ? { ok: false, status: 502, targets: [] }
-        : { ok: true, status: lastStatus, targets, hasMore: true };
+        : { ok: true, status: lastStatus, targets, hasMore: true, ...(cursor ? { nextCursor: cursor } : {}) };
     }
     lastStatus = res.status;
     if (!res.ok) {
       return page === 0
         ? { ok: false, status: res.status, targets: [] }
-        : { ok: true, status: lastStatus, targets, hasMore: true };
+        : { ok: true, status: lastStatus, targets, hasMore: true, ...(cursor ? { nextCursor: cursor } : {}) };
     }
     const data = await res.json().catch(() => null) as {
       results?: unknown;
       has_more?: unknown;
       next_cursor?: unknown;
     } | null;
-    const results = Array.isArray(data?.results) ? data.results : [];
-    for (const item of results) {
+    if (!data || !Array.isArray(data.results)) {
+      return page === 0
+        ? { ok: false, status: 502, targets: [] }
+        : { ok: true, status: lastStatus, targets, hasMore: true, ...(cursor ? { nextCursor: cursor } : {}) };
+    }
+    for (const item of data.results) {
       const parsed = parseNotionTargetFromObject(item);
       if (!parsed || seen.has(parsed.id)) continue;
       seen.add(parsed.id);
       targets.push(parsed);
     }
-    const nextCursor = data?.has_more === true && typeof data.next_cursor === 'string' && data.next_cursor.length > 0
+    const nextCursor = data.has_more === true && typeof data.next_cursor === 'string' && data.next_cursor.length > 0
       ? data.next_cursor
       : null;
     hasMore = nextCursor !== null;
-    if (!nextCursor) break;
+    if (!nextCursor) {
+      cursor = undefined;
+      break;
+    }
     cursor = nextCursor;
   }
 
-  return { ok: true, status: lastStatus, targets, hasMore };
+  return {
+    ok: true,
+    status: lastStatus,
+    targets,
+    hasMore,
+    ...(hasMore && cursor ? { nextCursor: cursor } : {}),
+  };
 }
 
 export async function resolveNotionTargetById(
@@ -234,18 +298,22 @@ export async function resolveNotionTargetById(
   targetId: string,
   fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
   userAgent = 'worldmonitor-edge/1.0',
+  totalBudgetMs = 4000,
 ): Promise<NotionTarget | null> {
   if (!isValidNotionId(targetId)) return null;
+  const deadline = Date.now() + totalBudgetMs;
   const headers = {
     Authorization: `Bearer ${accessToken}`,
     'Notion-Version': NOTION_API_VERSION,
     'User-Agent': userAgent,
   };
   for (const endpoint of ['data_sources', 'pages'] as const) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 200) break;
     const res = await fetchImpl(`${NOTION_API_BASE}/${endpoint}/${encodeURIComponent(targetId)}`, {
       method: 'GET',
       headers,
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(Math.min(3000, remainingMs)),
     }).catch(() => null);
     if (res?.ok) {
       const parsed = parseNotionTargetFromObject(await res.json().catch(() => null));

@@ -64,7 +64,7 @@ describe('server/_shared/notion-oauth helpers', () => {
       id: DS_ID,
       title: [{ plain_text: 'Intel Briefs' }],
       properties: {
-        Headline: { type: 'title' },
+        Headline: { id: 'title', type: 'title' },
         Date: { type: 'date' },
       },
     });
@@ -72,13 +72,13 @@ describe('server/_shared/notion-oauth helpers', () => {
       id: DS_ID,
       type: 'data_source',
       title: 'Intel Briefs',
-      titleProperty: 'Headline',
+      titleProperty: 'title',
     });
 
     assert.equal(parseNotionTargetFromObject({ object: 'page', id: PAGE_ID, archived: true }), null);
   });
 
-  it('paginates searchNotionTargets across next_cursor batches', async () => {
+  it('paginates searchNotionTargets across next_cursor batches and fails on unreadable page JSON', async () => {
     const cursors: Array<string | undefined> = [];
     const res = await searchNotionTargets('tok', (async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as { start_cursor?: string };
@@ -100,6 +100,29 @@ describe('server/_shared/notion-oauth helpers', () => {
     assert.deepEqual(cursors, [undefined, 'cur-2']);
     assert.equal(res.targets.length, 2);
     assert.equal(res.targets[1]?.id, DS_ID);
+    assert.equal(res.hasMore, false);
+
+    // Unreadable JSON on page 1 must fail rather than returning an empty success list.
+    const badFirst = await searchNotionTargets('tok', (async () => new Response('not-json', { status: 200 })) as typeof fetch);
+    assert.equal(badFirst.ok, false);
+
+    // Unreadable JSON on page 2 preserves page 1 targets with hasMore: true + nextCursor.
+    let pageCalls = 0;
+    const badSecond = await searchNotionTargets('tok', (async () => {
+      pageCalls += 1;
+      if (pageCalls === 1) {
+        return Response.json({
+          results: [{ object: 'page', id: PAGE_ID, properties: { title: { type: 'title', title: [{ plain_text: 'Page 1' }] } } }],
+          has_more: true,
+          next_cursor: 'cur-2',
+        });
+      }
+      return new Response('truncated', { status: 200 });
+    }) as typeof fetch);
+    assert.equal(badSecond.ok, true);
+    assert.equal(badSecond.hasMore, true);
+    assert.equal(badSecond.nextCursor, 'cur-2');
+    assert.equal(badSecond.targets.length, 1);
   });
 });
 
@@ -192,6 +215,78 @@ describe('api/notion/oauth/callback', () => {
     assert.equal(await decryptNotificationSecret(String(convexPayloads[0]!.refreshTokenEnvelope)), 'ntn_refresh_xyz');
     assert.equal(welcomeQueued, true);
   });
+
+  it('uses ENCRYPTION_KEY_V1 over legacy NOTIFICATION_ENCRYPTION_KEY and skips auto-select on partial search or trashed template', async () => {
+    const V1_KEY = Buffer.alloc(32, 9).toString('base64');
+    process.env.NOTION_CLIENT_ID = 'notion-cid';
+    process.env.NOTION_CLIENT_SECRET = 'notion-csec';
+    process.env.NOTION_REDIRECT_URI = 'https://worldmonitor.app/api/notion/oauth/callback';
+    process.env.UPSTASH_REDIS_REST_URL = 'https://upstash.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'upstash-token';
+    process.env.CONVEX_SITE_URL = 'https://convex.test';
+    process.env.CONVEX_TENANT_RELAY_SECRET = 'relay-secret';
+    process.env.NOTIFICATION_ENCRYPTION_KEY = KEY_B64;
+    process.env.ENCRYPTION_KEY_V1 = V1_KEY;
+
+    const startReq = new Request('https://worldmonitor.app/api/notion/oauth/start', {
+      method: 'POST',
+      headers: { Origin: 'https://worldmonitor.app', Host: 'worldmonitor.app' },
+    });
+    const oauthState = await createChannelOAuthState('notion', startReq, 'user_notion_v1');
+    const cookieName = JSON.parse(oauthState.record).cookieName as string;
+
+    const convexPayloads: Record<string, unknown>[] = [];
+    let searchPage = 0;
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith('https://upstash.test') && String(init?.body ?? '').includes('notion-oauth-callback')) {
+        const parsed = JSON.parse(String(init?.body ?? '[]'));
+        return Array.isArray(parsed[0])
+          ? Response.json(parsed.map(() => ({ result: [29, 30] })))
+          : Response.json({ result: [29, 30] });
+      }
+      if (url.startsWith('https://upstash.test/getdel/')) return Response.json({ result: oauthState.record });
+      if (url === 'https://api.notion.com/v1/oauth/token') {
+        return Response.json({
+          access_token: 'ntn_v1_access',
+          refresh_token: 'ntn_v1_refresh',
+          workspace_name: 'V1 Desk',
+        });
+      }
+      if (url === 'https://api.notion.com/v1/search') {
+        searchPage += 1;
+        if (searchPage === 1) {
+          return Response.json({
+            results: [{ object: 'page', id: PAGE_ID, properties: { title: { type: 'title', title: [{ plain_text: 'Only Page 1' }] } } }],
+            has_more: true,
+            next_cursor: 'cur-2',
+          });
+        }
+        return new Response('upstream error', { status: 500 });
+      }
+      if (url === 'https://convex.test/relay/notification-channels') {
+        convexPayloads.push(JSON.parse(String(init?.body ?? '{}')));
+        return Response.json({ ok: true, isNew: true, hasTarget: false });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    const mod = await import(`../api/notion/oauth/callback.ts?test=${Date.now()}-v1`);
+    const req = new Request('https://worldmonitor.app/api/notion/oauth/callback?code=auth_code&state=state123456789012345678902', {
+      headers: { Cookie: `${cookieName}=${oauthState.bindValue}`, 'x-forwarded-for': '203.0.113.11' },
+    });
+    const res = await mod.default(req, { waitUntil: () => {} });
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('"needsTarget":true'));
+    assert.equal(convexPayloads.length, 1);
+    // Partial search with 1 item must NOT auto-select a target.
+    assert.equal(convexPayloads[0]!.notionTargetId, undefined);
+    // Both Web Crypto and scripts/lib/crypto.cjs decrypt using ENCRYPTION_KEY_V1 cleanly.
+    assert.equal(await decryptNotificationSecret(String(convexPayloads[0]!.tokenEnvelope)), 'ntn_v1_access');
+    assert.equal(cryptoCjs.decrypt(String(convexPayloads[0]!.tokenEnvelope)), 'ntn_v1_access');
+  });
 });
 
 describe('api/notification-channels Notion actions', () => {
@@ -247,7 +342,8 @@ describe('api/notification-channels Notion actions', () => {
       assert.equal(data.channel, 'notion');
     }
 
-    // Pro caller succeeds on all three actions.
+    // Pro caller succeeds on all three actions (and send-test rejects before a target is configured).
+    let configuredTarget = false;
     mod.__setNotificationChannelsDepsForTests({
       validateBearerToken: mock.fn(async () => ({ valid: true, userId: 'user_pro' })),
       getEntitlements: mock.fn(async () => ({
@@ -262,7 +358,18 @@ describe('api/notification-channels Notion actions', () => {
           const payload = JSON.parse(String(init?.body ?? '{}'));
           relayCalls.push(payload);
           if (payload.action === 'get-notion-raw') {
-            return Response.json({ channel: { channelType: 'notion', tokenEnvelope, linkedAt: 123 } });
+            return Response.json({
+              channel: {
+                channelType: 'notion',
+                verified: true,
+                tokenEnvelope,
+                linkedAt: 123,
+                ...(configuredTarget ? { notionTargetId: DS_ID } : {}),
+              },
+            });
+          }
+          if (payload.action === 'set-notion-config') {
+            configuredTarget = true;
           }
           return Response.json({ ok: true });
         }
@@ -273,9 +380,11 @@ describe('api/notification-channels Notion actions', () => {
                 object: 'data_source',
                 id: DS_ID,
                 title: [{ plain_text: 'Intelligence Briefs' }],
-                properties: { Title: { type: 'title' } },
+                properties: { Title: { id: 'title', type: 'title' } },
               },
             ],
+            has_more: false,
+            next_cursor: null,
           });
         }
         if (url.startsWith('https://upstash.test/lpush/wm:events:queue/')) {
@@ -291,8 +400,13 @@ describe('api/notification-channels Notion actions', () => {
     assert.equal(listRes.status, 200);
     const listBody = await listRes.json();
     assert.deepEqual(listBody.targets, [
-      { id: DS_ID, type: 'data_source', title: 'Intelligence Briefs', titleProperty: 'Title' },
+      { id: DS_ID, type: 'data_source', title: 'Intelligence Briefs', titleProperty: 'title' },
     ]);
+    assert.equal(listBody.hasMore, false);
+
+    // send-test before choosing a destination is rejected with 400.
+    const unconfiguredTestRes = await mod.default(makeReq({ action: 'send-test', channelType: 'notion' }), { waitUntil: () => {} });
+    assert.equal(unconfiguredTestRes.status, 400);
 
     const invalidSave = await mod.default(
       makeReq({ action: 'set-notion-config', notionTargetId: 'bad-id', notionTargetType: 'page', notionWriteMode: 'create_page' }),
@@ -305,7 +419,7 @@ describe('api/notification-channels Notion actions', () => {
       notionTargetId: DS_ID,
       notionTargetType: 'data_source',
       notionTargetTitle: 'Intelligence Briefs',
-      notionTitleProperty: 'Title',
+      notionTitleProperty: 'title',
       notionWriteMode: 'update_latest_brief',
     }), { waitUntil: () => {} });
     assert.equal(saveRes.status, 200);
@@ -319,6 +433,92 @@ describe('api/notification-channels Notion actions', () => {
       userId: 'user_pro',
       channelType: 'notion',
     });
+
+    mod.__setNotificationChannelsDepsForTests(null);
+  });
+
+  it('reuses concurrently rotated token after awaiting timingSafeEqual and returns 503 on refresh lock contention', async () => {
+    process.env.NOTION_CLIENT_ID = 'notion-cid';
+    process.env.NOTION_CLIENT_SECRET = 'notion-csec';
+    const mod = await importFresh();
+    const oldTokenEnvelope = await encryptNotificationSecret('ntn_old_tok');
+    const rotatedTokenEnvelope = await encryptNotificationSecret('ntn_rotated_tok');
+    const refreshEnvelope = await encryptNotificationSecret('ntn_refresh_tok');
+
+    // 1. Concurrent worker rotated token while lock was acquired → reuse rotated token without calling /oauth/token.
+    let getRawCalls = 0;
+    let tokenEndpointCalls = 0;
+    mod.__setNotificationChannelsDepsForTests({
+      validateBearerToken: mock.fn(async () => ({ valid: true, userId: 'user_pro' })),
+      getEntitlements: mock.fn(async () => ({ planKey: 'pro', features: { tier: 1 }, validUntil: Date.now() + 86_400_000 })),
+      checkScopedRateLimit: mock.fn(async () => ({ allowed: true, degraded: false })),
+      fetch: async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url === 'https://convex.test/relay/notification-channels') {
+          getRawCalls += 1;
+          return Response.json({
+            channel: {
+              channelType: 'notion',
+              verified: true,
+              tokenEnvelope: getRawCalls === 1 ? oldTokenEnvelope : rotatedTokenEnvelope,
+              refreshTokenEnvelope: refreshEnvelope,
+              linkedAt: 123,
+            },
+          });
+        }
+        if (url === 'https://upstash.test/pipeline') {
+          return Response.json([{ result: 'OK' }]);
+        }
+        if (url === 'https://api.notion.com/v1/oauth/token') {
+          tokenEndpointCalls += 1;
+          return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        }
+        if (url === 'https://api.notion.com/v1/search') {
+          const auth = new Headers(init?.headers).get('Authorization');
+          if (auth === 'Bearer ntn_old_tok') return Response.json({ code: 'unauthorized' }, { status: 401 });
+          assert.equal(auth, 'Bearer ntn_rotated_tok');
+          return Response.json({ results: [], has_more: false, next_cursor: null });
+        }
+        return Response.json({ result: 1 });
+      },
+      captureSilentError: mock.fn(async () => {}),
+    });
+
+    const reusedRes = await mod.default(makeReq({ action: 'list-notion-targets' }), { waitUntil: () => {} });
+    assert.equal(reusedRes.status, 200);
+    assert.equal(tokenEndpointCalls, 0);
+
+    // 2. Refresh lock contention returns 503 retryable error rather than 401 reconnect message.
+    mod.__setNotificationChannelsDepsForTests({
+      validateBearerToken: mock.fn(async () => ({ valid: true, userId: 'user_pro' })),
+      getEntitlements: mock.fn(async () => ({ planKey: 'pro', features: { tier: 1 }, validUntil: Date.now() + 86_400_000 })),
+      checkScopedRateLimit: mock.fn(async () => ({ allowed: true, degraded: false })),
+      fetch: async (input: string | URL | Request) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url === 'https://convex.test/relay/notification-channels') {
+          return Response.json({
+            channel: {
+              channelType: 'notion',
+              verified: true,
+              tokenEnvelope: oldTokenEnvelope,
+              refreshTokenEnvelope: refreshEnvelope,
+              linkedAt: 123,
+            },
+          });
+        }
+        if (url === 'https://upstash.test/pipeline') {
+          return Response.json([{ result: null }]);
+        }
+        if (url === 'https://api.notion.com/v1/search') {
+          return Response.json({ code: 'unauthorized' }, { status: 401 });
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      },
+      captureSilentError: mock.fn(async () => {}),
+    });
+
+    const contendedRes = await mod.default(makeReq({ action: 'list-notion-targets' }), { waitUntil: () => {} });
+    assert.equal(contendedRes.status, 503);
 
     mod.__setNotificationChannelsDepsForTests(null);
   });

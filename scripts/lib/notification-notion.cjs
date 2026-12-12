@@ -231,6 +231,14 @@ function buildNotionDigestDocument(digest) {
   return { title: pageTitle, markdown: clampMarkdown(lines.join('\n')) };
 }
 
+function normalizeNotionId(id) {
+  return String(id ?? '').trim().replace(/-/g, '').toLowerCase();
+}
+
+function isValidNotionId(id) {
+  return NOTION_ID_RE.test(String(id ?? '').trim());
+}
+
 function parseRetryAfterMs(res) {
   const header = res?.headers?.get?.('retry-after');
   if (!header) return 1500;
@@ -241,43 +249,130 @@ function parseRetryAfterMs(res) {
   return 1500;
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new Error('Aborted'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error('Aborted'));
+    }
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
 }
 
-async function fetchWith429Retry(url, init, fetchImpl, sleepFn = sleep) {
-  const first = await fetchImpl(url, init);
+async function fetchWith429Retry(url, init, fetchImpl, sleepFn = sleep, deadlineMs = 15_000) {
+  const deadline = Date.now() + deadlineMs;
+  const first = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(deadlineMs) });
   if (first.status !== 429) return first;
-  await sleepFn(parseRetryAfterMs(first));
-  return fetchImpl(url, init);
+  const delayMs = parseRetryAfterMs(first);
+  const remainingBeforeWait = deadline - Date.now();
+  // Return the 429 immediately if the Retry-After wait cannot leave time for a retry.
+  if (remainingBeforeWait <= delayMs + 500) return first;
+  const waitSignal = AbortSignal.timeout(remainingBeforeWait - 250);
+  try {
+    await sleepFn(delayMs, waitSignal);
+  } catch {
+    return first;
+  }
+  const remainingAfterWait = deadline - Date.now();
+  if (remainingAfterWait <= 250) return first;
+  return fetchImpl(url, { ...init, signal: AbortSignal.timeout(remainingAfterWait) });
+}
+
+function extractPageTitleFromProperties(properties) {
+  if (!properties || typeof properties !== 'object') return '';
+  for (const prop of Object.values(properties)) {
+    if (!prop || typeof prop !== 'object' || prop.type !== 'title' || !Array.isArray(prop.title)) continue;
+    let text = '';
+    for (const part of prop.title) {
+      if (typeof part?.plain_text === 'string') text += part.plain_text;
+      else if (typeof part?.text?.content === 'string') text += part.text.content;
+    }
+    const cleaned = text.replace(/\s+/g, ' ').trim();
+    if (cleaned) return cleaned;
+  }
+  return '';
+}
+
+async function findExistingNotionPage({
+  accessToken,
+  targetId,
+  targetType = 'page',
+  title,
+  userAgent = 'worldmonitor-relay/1.0',
+  fetchImpl = (...args) => globalThis.fetch(...args),
+}) {
+  if (!isValidNotionId(targetId) || !title) return null;
+  const expectedTarget = normalizeNotionId(targetId);
+  const expectedTitle = truncateText(title, NOTION_MAX_TITLE_CHARS);
+  try {
+    const res = await fetchImpl(`${NOTION_API_BASE}/search`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Notion-Version': NOTION_API_VERSION,
+        'Content-Type': 'application/json',
+        'User-Agent': userAgent,
+      },
+      body: JSON.stringify({
+        query: expectedTitle,
+        page_size: 10,
+        sort: { direction: 'descending', timestamp: 'last_edited_time' },
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res?.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!Array.isArray(data?.results)) return null;
+    for (const item of data.results) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.object !== 'page' || item.archived === true || item.in_trash === true) continue;
+      if (!isValidNotionId(item.id)) continue;
+      const parentId = targetType === 'data_source'
+        ? (item.parent?.data_source_id || item.parent?.database_id)
+        : item.parent?.page_id;
+      if (!parentId || normalizeNotionId(parentId) !== expectedTarget) continue;
+      if (extractPageTitleFromProperties(item.properties) === expectedTitle) {
+        return String(item.id).trim();
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 async function createNotionPage({
   accessToken,
   targetId,
   targetType = 'page',
-  titleProperty,
   title,
   markdown,
   userAgent = 'worldmonitor-relay/1.0',
   fetchImpl = (...args) => globalThis.fetch(...args),
   sleepFn = sleep,
 }) {
-  if (!NOTION_ID_RE.test(String(targetId ?? '').trim())) {
+  if (!isValidNotionId(targetId)) {
     return { ok: false, status: 0, error: new Error('Invalid Notion target ID') };
   }
   const cleanId = String(targetId).trim();
   const parent = targetType === 'data_source'
     ? { data_source_id: cleanId }
     : { page_id: cleanId };
-  const propKey = targetType === 'data_source'
-    ? (typeof titleProperty === 'string' && titleProperty.trim() ? titleProperty.trim() : 'Name')
-    : 'title';
 
+  // Notion guarantees the primary title property's stable ID is 'title' for
+  // both pages and data sources, so keying by 'title' survives column renames.
   const body = {
     parent,
     properties: {
-      [propKey]: {
+      title: {
         title: [{ type: 'text', text: { content: truncateText(title, NOTION_MAX_TITLE_CHARS) } }],
       },
     },
@@ -297,10 +392,10 @@ async function createNotionPage({
           'User-Agent': userAgent,
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
       },
       fetchImpl,
       sleepFn,
+      15_000,
     );
     const data = await res.json().catch(() => null);
     if (!res.ok) {
@@ -311,10 +406,11 @@ async function createNotionPage({
         message: typeof data?.message === 'string' ? data.message : undefined,
       };
     }
+    const rawId = typeof data?.id === 'string' ? data.id.trim() : '';
     return {
       ok: true,
       status: res.status,
-      pageId: typeof data?.id === 'string' ? data.id : undefined,
+      pageId: isValidNotionId(rawId) ? rawId : undefined,
     };
   } catch (error) {
     return { ok: false, status: 0, error };
@@ -329,7 +425,7 @@ async function replaceNotionPageMarkdown({
   fetchImpl = (...args) => globalThis.fetch(...args),
   sleepFn = sleep,
 }) {
-  if (!NOTION_ID_RE.test(String(pageId ?? '').trim())) {
+  if (!isValidNotionId(pageId)) {
     return { ok: false, status: 0, missingPage: true };
   }
   const cleanId = String(pageId).trim();
@@ -346,12 +442,13 @@ async function replaceNotionPageMarkdown({
         },
         body: JSON.stringify({
           markdown_version: 'v2',
+          type: 'replace_content',
           replace_content: { new_str: clampMarkdown(markdown) },
         }),
-        signal: AbortSignal.timeout(15_000),
       },
       fetchImpl,
       sleepFn,
+      15_000,
     );
     const data = await res.json().catch(() => null);
     if (!res.ok) {
@@ -426,6 +523,16 @@ function classifyNotionError(result, deliveryErrorClass) {
   return 'Delivery failed';
 }
 
+function isCompatibleReloadedChannel(original, reloaded) {
+  if (!reloaded || typeof reloaded !== 'object' || !reloaded.tokenEnvelope) return false;
+  if (reloaded.verified === false) return false;
+  if (original.linkedAt !== undefined && reloaded.linkedAt !== original.linkedAt) return false;
+  if (original.notionWorkspaceId !== undefined && reloaded.notionWorkspaceId !== original.notionWorkspaceId) return false;
+  if (reloaded.notionTargetId !== original.notionTargetId) return false;
+  if ((reloaded.notionTargetType || 'page') !== (original.notionTargetType || 'page')) return false;
+  return true;
+}
+
 /**
  * End-to-end delivery helper with optional OAuth token refresh (Redis-locked)
  * and `create_page` vs `update_latest_brief` write modes.
@@ -441,6 +548,9 @@ async function deliverNotionDocument({
   reloadChannel,
   acquireRefreshLock,
   releaseRefreshLock,
+  loadPendingLatestPage,
+  savePendingLatestPage,
+  clearPendingLatestPage,
   clientId = process.env.NOTION_CLIENT_ID || '',
   clientSecret = process.env.NOTION_CLIENT_SECRET || '',
   userAgent = 'worldmonitor-relay/1.0',
@@ -461,23 +571,28 @@ async function deliverNotionDocument({
 
   let refreshAttempted = false;
   let transientRefreshFailure = false;
+  let connectionSuperseded = false;
 
   const persistWithRetry = async (state) => {
-    if (typeof persistState !== 'function') return { ok: true };
+    if (typeof persistState !== 'function') return { ok: true, stale: false };
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const res = await persistState(state);
-        if (res === false || (res && typeof res === 'object' && res.ok === false)) {
-          if (attempt === 0) { await sleepFn(250); continue; }
-          return { ok: false };
+        if (res && typeof res === 'object' && res.ok === true && res.updated === false) {
+          // Conditional write rejected because connection or target changed; do not retry.
+          return { ok: false, stale: true };
         }
-        return { ok: true };
+        if (res === true || (res && typeof res === 'object' && res.ok === true && res.updated === true)) {
+          return { ok: true, stale: false };
+        }
+        if (attempt === 0) { await sleepFn(250); continue; }
+        return { ok: false, stale: false };
       } catch {
         if (attempt === 0) { await sleepFn(250); continue; }
-        return { ok: false };
+        return { ok: false, stale: false };
       }
     }
-    return { ok: false };
+    return { ok: false, stale: false };
   };
 
   const tryRefreshToken = async () => {
@@ -498,6 +613,7 @@ async function deliverNotionDocument({
       // Re-read credentials AFTER acquiring the lock so if another worker
       // already rotated the token before we acquired the lock, we reuse its
       // replacement rather than submitting the invalidated refresh_token.
+      // Never redirect an in-flight delivery to a replaced/removed workspace or target.
       if (typeof reloadChannel === 'function') {
         let reloaded = null;
         try {
@@ -506,8 +622,18 @@ async function deliverNotionDocument({
           transientRefreshFailure = true;
           return null;
         }
-        if (reloaded?.tokenEnvelope && reloaded.tokenEnvelope !== activeChannel.tokenEnvelope) {
-          activeChannel = reloaded;
+        if (!isCompatibleReloadedChannel(channel, reloaded)) {
+          connectionSuperseded = true;
+          return null;
+        }
+        if (reloaded.tokenEnvelope !== activeChannel.tokenEnvelope) {
+          activeChannel = {
+            ...activeChannel,
+            tokenEnvelope: reloaded.tokenEnvelope,
+            refreshTokenEnvelope: reloaded.refreshTokenEnvelope,
+            tokenExpiresAt: reloaded.tokenExpiresAt,
+            ...(reloaded.notionLatestBriefPageId ? { notionLatestBriefPageId: reloaded.notionLatestBriefPageId } : {}),
+          };
           try {
             return decrypt(activeChannel.tokenEnvelope);
           } catch {
@@ -515,7 +641,12 @@ async function deliverNotionDocument({
             return null;
           }
         }
-        if (reloaded) activeChannel = reloaded;
+        activeChannel = {
+          ...activeChannel,
+          refreshTokenEnvelope: reloaded.refreshTokenEnvelope,
+          tokenExpiresAt: reloaded.tokenExpiresAt,
+          ...(reloaded.notionLatestBriefPageId ? { notionLatestBriefPageId: reloaded.notionLatestBriefPageId } : {}),
+        };
       }
       if (!activeChannel.refreshTokenEnvelope) return null;
       let refreshToken;
@@ -543,6 +674,10 @@ async function deliverNotionDocument({
           ...(nextRefreshEnvelope ? { refreshTokenEnvelope: nextRefreshEnvelope } : {}),
           ...(refreshed.expiresAt !== undefined ? { tokenExpiresAt: refreshed.expiresAt } : {}),
         });
+        if (saved.stale) {
+          connectionSuperseded = true;
+          return null;
+        }
         if (!saved.ok) {
           transientRefreshFailure = true;
           return null;
@@ -564,54 +699,122 @@ async function deliverNotionDocument({
 
   if (typeof activeChannel.tokenExpiresAt === 'number' && Date.now() >= activeChannel.tokenExpiresAt - 60_000) {
     const refreshed = await tryRefreshToken();
+    if (connectionSuperseded) return { ok: false, skipped: true };
     if (refreshed) accessToken = refreshed;
   }
 
+  let adoptedPendingPageId = null;
+  let pendingReconcileTitle = null;
+  if (mode === 'update_latest_brief' && !activeChannel.notionLatestBriefPageId && typeof loadPendingLatestPage === 'function') {
+    const pending = await Promise.resolve(loadPendingLatestPage()).catch(() => null);
+    if (pending && isValidNotionId(pending.pageId)) {
+      adoptedPendingPageId = String(pending.pageId).trim();
+    } else if (pending && typeof pending.reconcileTitle === 'string' && pending.reconcileTitle) {
+      pendingReconcileTitle = pending.reconcileTitle;
+    }
+  }
+
   const executeWrite = async (token) => {
-    if (mode === 'update_latest_brief' && activeChannel.notionLatestBriefPageId) {
-      const updated = await replaceNotionPageMarkdown({
-        accessToken: token,
-        pageId: activeChannel.notionLatestBriefPageId,
-        markdown: document.markdown,
-        userAgent,
-        fetchImpl,
-        sleepFn,
-      });
-      if (updated.ok) return { ...updated, createdNewLatestPage: false };
-      if (!updated.missingPage) return { ...updated, createdNewLatestPage: false };
-      // Previous latest-brief page was deleted or archived — recreate it.
+    if (mode === 'update_latest_brief') {
+      let existingPageId = activeChannel.notionLatestBriefPageId || adoptedPendingPageId || null;
+      if (!existingPageId && pendingReconcileTitle) {
+        const foundId = await findExistingNotionPage({
+          accessToken: token,
+          targetId: activeChannel.notionTargetId,
+          targetType: activeChannel.notionTargetType || 'page',
+          title: pendingReconcileTitle,
+          userAgent,
+          fetchImpl,
+        });
+        if (foundId) {
+          existingPageId = foundId;
+          adoptedPendingPageId = foundId;
+        }
+      }
+      if (existingPageId) {
+        const updated = await replaceNotionPageMarkdown({
+          accessToken: token,
+          pageId: existingPageId,
+          markdown: document.markdown,
+          userAgent,
+          fetchImpl,
+          sleepFn,
+        });
+        if (updated.ok) return { ...updated, createdNewLatestPage: false, usedToken: token };
+        if (!updated.missingPage) return { ...updated, createdNewLatestPage: false, usedToken: token };
+        // Previous latest-brief page was deleted or archived — recreate it.
+        adoptedPendingPageId = null;
+      }
     }
     const created = await createNotionPage({
       accessToken: token,
       targetId: activeChannel.notionTargetId,
       targetType: activeChannel.notionTargetType || 'page',
-      titleProperty: activeChannel.notionTitleProperty,
       title: document.title,
       markdown: document.markdown,
       userAgent,
       fetchImpl,
       sleepFn,
     });
-    return { ...created, createdNewLatestPage: Boolean(created.ok && mode === 'update_latest_brief') };
+    return {
+      ...created,
+      createdNewLatestPage: Boolean(created.ok && mode === 'update_latest_brief'),
+      usedToken: token,
+    };
   };
 
   let result = await executeWrite(accessToken);
   if (!result.ok && result.status === 401 && !refreshAttempted) {
     const refreshed = await tryRefreshToken();
+    if (connectionSuperseded) return { ok: false, skipped: true };
     if (refreshed) {
       result = await executeWrite(refreshed);
     }
   }
 
   if (result.ok) {
-    if (result.createdNewLatestPage && result.pageId && typeof persistState === 'function') {
-      const saved = await persistWithRetry({
-        notionLatestBriefPageId: result.pageId,
-        expectedTargetId: activeChannel.notionTargetId,
-      });
-      if (!saved.ok) {
-        return { ok: false, status: result.status, pageId: result.pageId, errorClass: 'Delivery failed' };
+    if (mode === 'update_latest_brief' && (result.createdNewLatestPage || adoptedPendingPageId)) {
+      let pageIdToPersist = result.createdNewLatestPage ? result.pageId : adoptedPendingPageId;
+      if (result.createdNewLatestPage && !isValidNotionId(pageIdToPersist)) {
+        // Notion created the page (HTTP 200) but the body lacked a valid page ID;
+        // reconcile via search before reporting success so the next digest won't duplicate it.
+        pageIdToPersist = await findExistingNotionPage({
+          accessToken: result.usedToken || accessToken,
+          targetId: activeChannel.notionTargetId,
+          targetType: activeChannel.notionTargetType || 'page',
+          title: document.title,
+          userAgent,
+          fetchImpl,
+        });
+        if (!isValidNotionId(pageIdToPersist)) {
+          if (typeof savePendingLatestPage === 'function') {
+            await Promise.resolve(savePendingLatestPage({ reconcileTitle: document.title })).catch(() => {});
+          }
+          return { ok: false, status: 0, errorClass: 'Delivery failed' };
+        }
       }
+      if (typeof persistState === 'function') {
+        const saved = await persistWithRetry({
+          notionLatestBriefPageId: pageIdToPersist,
+          expectedTargetId: activeChannel.notionTargetId,
+        });
+        if (saved.stale) {
+          if (typeof clearPendingLatestPage === 'function') {
+            await Promise.resolve(clearPendingLatestPage()).catch(() => {});
+          }
+          return { ok: false, skipped: true };
+        }
+        if (!saved.ok) {
+          if (typeof savePendingLatestPage === 'function') {
+            await Promise.resolve(savePendingLatestPage({ pageId: pageIdToPersist })).catch(() => {});
+          }
+          return { ok: false, status: result.status, pageId: pageIdToPersist, errorClass: 'Delivery failed' };
+        }
+      }
+      if (typeof clearPendingLatestPage === 'function') {
+        await Promise.resolve(clearPendingLatestPage()).catch(() => {});
+      }
+      return { ok: true, status: result.status, pageId: pageIdToPersist, errorClass: null };
     }
     return { ok: true, status: result.status, pageId: result.pageId, errorClass: null };
   }

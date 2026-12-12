@@ -21,6 +21,7 @@ import {
   NOTION_API_VERSION,
   encodeBasicAuth,
   encryptNotificationSecret,
+  hasNotificationEncryptionKey,
   isValidNotionId,
   resolveNotionTargetById,
   searchNotionTargets,
@@ -54,11 +55,14 @@ async function publishWelcome(upstashUrl: string, upstashToken: string, userId: 
   }
   const msg = JSON.stringify({ eventType: 'channel_welcome', userId, channelType });
   try {
-    await fetch(`${upstashUrl}/lpush/wm:events:queue/${encodeURIComponent(msg)}`, {
+    const res = await fetch(`${upstashUrl}/lpush/wm:events:queue/${encodeURIComponent(msg)}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${upstashToken}`, 'User-Agent': 'worldmonitor-edge/1.0' },
       signal: AbortSignal.timeout(5000),
     });
+    if (!res.ok) {
+      throw new Error(`Upstash LPUSH HTTP ${res.status}`);
+    }
   } catch (err) {
     console.error('[notion-oauth] publishWelcome LPUSH failed:', (err as Error).message);
     await captureSilentError(err, {
@@ -110,7 +114,6 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN ?? '';
   const CONVEX_SITE_URL = process.env.CONVEX_SITE_URL ?? (process.env.CONVEX_URL ?? '').replace('.convex.cloud', '.convex.site');
   const CONVEX_TENANT_RELAY_SECRET = process.env.CONVEX_TENANT_RELAY_SECRET ?? '';
-  const NOTIFICATION_ENCRYPTION_KEY = process.env.NOTIFICATION_ENCRYPTION_KEY ?? '';
 
   const url = new URL(req.url);
   const code = url.searchParams.get('code');
@@ -121,7 +124,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   if (!code || !state) return errorAndClose('missing_params');
 
   if (!UPSTASH_URL || !NOTION_CLIENT_ID || !NOTION_CLIENT_SECRET || !NOTION_REDIRECT_URI
-    || !CONVEX_SITE_URL || !CONVEX_TENANT_RELAY_SECRET || !NOTIFICATION_ENCRYPTION_KEY) {
+    || !CONVEX_SITE_URL || !CONVEX_TENANT_RELAY_SECRET || !hasNotificationEncryptionKey()) {
     return errorAndClose('misconfigured');
   }
 
@@ -168,7 +171,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
       code,
       redirect_uri: NOTION_REDIRECT_URI,
     }),
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(8000),
   }).catch(() => null);
 
   if (!tokenRes?.ok) return errorAndClose('token_exchange_failed');
@@ -198,21 +201,20 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   const workspaceId = typeof tokenData.workspace_id === 'string' ? tokenData.workspace_id.slice(0, 100) : undefined;
   const botId = typeof tokenData.bot_id === 'string' ? tokenData.bot_id.slice(0, 100) : undefined;
 
-  // Best-effort automatic target detection:
-  // 1) If the user duplicated our template during OAuth, use it immediately.
-  // 2) Otherwise, if they shared exactly one page/database, select it automatically.
-  // 3) If multiple (or none) are shared, the settings UI opens the target picker right away.
+  // Best-effort automatic target detection within a strict 4s Edge time budget:
+  // 1) If the user duplicated our template during OAuth and it resolves as active, use it.
+  // 2) Otherwise, if a complete search finds exactly one shared page/database, select it.
+  // 3) If multiple, partial, or none, save the connection and let the settings picker open.
   let autoTarget: NotionTarget | null = null;
   if (isValidNotionId(tokenData.duplicated_template_id)) {
     const templateId = tokenData.duplicated_template_id.trim();
-    autoTarget = (await resolveNotionTargetById(accessToken, templateId)) ?? {
-      id: templateId,
-      type: 'page',
-      title: 'WorldMonitor Briefs',
-    };
+    autoTarget = await resolveNotionTargetById(accessToken, templateId, undefined, undefined, 4000);
   } else {
-    const search = await searchNotionTargets(accessToken);
-    if (search.ok && search.targets.length === 1) {
+    const search = await searchNotionTargets(accessToken, undefined, undefined, {
+      maxPages: 2,
+      totalBudgetMs: 4000,
+    });
+    if (search.ok && search.hasMore !== true && search.targets.length === 1) {
       autoTarget = search.targets[0] ?? null;
     }
   }
@@ -220,9 +222,9 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   let tokenEnvelope: string;
   let refreshTokenEnvelope: string | undefined;
   try {
-    tokenEnvelope = await encryptNotificationSecret(accessToken, NOTIFICATION_ENCRYPTION_KEY);
+    tokenEnvelope = await encryptNotificationSecret(accessToken);
     if (refreshToken) {
-      refreshTokenEnvelope = await encryptNotificationSecret(refreshToken, NOTIFICATION_ENCRYPTION_KEY);
+      refreshTokenEnvelope = await encryptNotificationSecret(refreshToken);
     }
   } catch {
     return errorAndClose('encryption_failed');
@@ -251,17 +253,42 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
         ...(autoTarget.titleProperty ? { notionTitleProperty: autoTarget.titleProperty } : {}),
       } : {}),
     }),
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(8000),
   }).catch(() => null);
 
   if (!convexRes?.ok) return errorAndClose('storage_failed');
 
-  const stored = await convexRes.json().catch(() => ({ ok: true })) as {
-    ok?: boolean;
-    isNew?: boolean;
-    hasTarget?: boolean;
-  };
-  if (stored.isNew && stored.hasTarget) {
+  const stored = await convexRes.json().catch(() => null) as {
+    ok?: unknown;
+    isNew?: unknown;
+    hasTarget?: unknown;
+  } | null;
+  let isNew = false;
+  let hasTarget = Boolean(autoTarget);
+  if (stored && stored.ok === true) {
+    isNew = stored.isNew === true;
+    hasTarget = typeof stored.hasTarget === 'boolean' ? stored.hasTarget : Boolean(autoTarget);
+  } else {
+    // Response body was truncated after HTTP 200; reconcile stored target state
+    // rather than assuming no destination was saved.
+    const checkRes = await fetch(`${CONVEX_SITE_URL}/relay/notification-channels`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${CONVEX_TENANT_RELAY_SECRET}`,
+        'User-Agent': 'worldmonitor-edge/1.0',
+      },
+      body: JSON.stringify({ action: 'get-notion-raw', userId }),
+      signal: AbortSignal.timeout(3000),
+    }).catch(() => null);
+    const checkData = checkRes?.ok ? await checkRes.json().catch(() => null) as {
+      channel?: { notionTargetId?: unknown } | null;
+    } | null : null;
+    if (checkData?.channel) {
+      hasTarget = typeof checkData.channel.notionTargetId === 'string' && checkData.channel.notionTargetId.length > 0;
+    }
+  }
+  if (isNew && hasTarget) {
     ctx.waitUntil(publishWelcome(UPSTASH_URL, UPSTASH_TOKEN, userId, 'notion'));
   }
 
@@ -269,6 +296,6 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
     type: 'wm:notion_connected',
     workspaceName: workspaceName ?? '',
     targetTitle: autoTarget?.title ?? '',
-    needsTarget: !stored.hasTarget,
+    needsTarget: !hasTarget,
   }, openerOrigin);
 }

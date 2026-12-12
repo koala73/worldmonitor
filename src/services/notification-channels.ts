@@ -27,6 +27,12 @@ export interface NotionTargetOption {
   url?: string;
 }
 
+export interface NotionTargetListResult {
+  targets: NotionTargetOption[];
+  hasMore: boolean;
+  nextCursor?: string;
+}
+
 export interface NotificationChannel {
   channelType: ChannelType;
   verified: boolean;
@@ -336,23 +342,42 @@ export async function startDiscordOAuth(signal?: AbortSignal): Promise<ChannelOA
   return data;
 }
 
+const notionConfigSaveQueue = new SerializedAsyncQueue();
+
 export async function startNotionOAuth(signal?: AbortSignal): Promise<ChannelOAuthLaunch> {
   const res = await authFetch('/api/notion/oauth/start', { method: 'POST', signal });
-  if (!res.ok) throw new Error(`notion oauth start: ${res.status}`);
+  if (!res.ok) {
+    throw new Error(await notionResponseErrorMessage(res, 'Could not start Notion connection. Please try again.'));
+  }
   const data = await res.json() as ChannelOAuthLaunch;
   return data;
 }
 
-export async function listNotionTargets(signal?: AbortSignal): Promise<NotionTargetOption[]> {
+export async function listNotionTargets(
+  signal?: AbortSignal,
+  opts?: { cursor?: string; query?: string },
+): Promise<NotionTargetListResult> {
   const res = await authFetch('/api/notification-channels', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'list-notion-targets' }),
+    body: JSON.stringify({
+      action: 'list-notion-targets',
+      ...(opts?.cursor ? { cursor: opts.cursor } : {}),
+      ...(opts?.query ? { query: opts.query } : {}),
+    }),
     signal,
   });
-  if (!res.ok) throw new Error(await responseErrorMessage(res, 'Could not load Notion pages. Please try again.'));
-  const data = await res.json().catch(() => null) as { targets?: unknown } | null;
-  return Array.isArray(data?.targets) ? (data.targets as NotionTargetOption[]) : [];
+  if (!res.ok) throw new Error(await notionResponseErrorMessage(res, 'Could not load Notion pages. Please try again.'));
+  const data = await res.json().catch(() => null) as {
+    targets?: unknown;
+    hasMore?: unknown;
+    nextCursor?: unknown;
+  } | null;
+  return {
+    targets: Array.isArray(data?.targets) ? (data.targets as NotionTargetOption[]) : [],
+    hasMore: data?.hasMore === true,
+    ...(typeof data?.nextCursor === 'string' && data.nextCursor ? { nextCursor: data.nextCursor } : {}),
+  };
 }
 
 export async function saveNotionConfig(
@@ -365,12 +390,23 @@ export async function saveNotionConfig(
   },
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await authFetch('/api/notification-channels', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'set-notion-config', ...config }),
-  }, undefined, signal);
-  if (!res.ok) throw new Error(await responseErrorMessage(res, 'Could not save Notion settings. Please try again.'));
+  await notionConfigSaveQueue.run(async () => {
+    const res = await authFetch('/api/notification-channels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set-notion-config', ...config }),
+    }, undefined, signal);
+    if (!res.ok) throw new Error(await notionResponseErrorMessage(res, 'Could not save Notion settings. Please try again.'));
+  });
+}
+
+async function notionResponseErrorMessage(res: Response, fallback: string): Promise<string> {
+  const failure = await res.json().catch(() => null) as { error?: unknown } | null;
+  if ((res.status === 400 || res.status === 401 || res.status === 404 || res.status === 503)
+    && typeof failure?.error === 'string' && failure.error) {
+    return failure.error;
+  }
+  return fallback;
 }
 
 async function responseErrorMessage(res: Response, fallback: string): Promise<string> {

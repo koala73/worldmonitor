@@ -119,13 +119,13 @@ describe('notification-notion document builders', () => {
 });
 
 describe('notification-notion API operations', () => {
-  it('creates a page under a data_source using custom titleProperty and markdown v2', async () => {
+  it('creates a page under a data_source using the stable title property ID and markdown v2', async () => {
     const calls = [];
     const res = await createNotionPage({
       accessToken: 'secret-token',
       targetId: DS_ID,
       targetType: 'data_source',
-      titleProperty: 'Brief Title',
+      titleProperty: 'Renamed Column',
       title: 'Daily Brief',
       markdown: '# Daily Brief\n\nBody text.',
       fetchImpl: async (url, init) => {
@@ -140,7 +140,7 @@ describe('notification-notion API operations', () => {
     assert.equal(calls[0].init.headers['Notion-Version'], NOTION_API_VERSION);
     const body = JSON.parse(calls[0].init.body);
     assert.deepEqual(body.parent, { data_source_id: DS_ID });
-    assert.equal(body.properties['Brief Title'].title[0].text.content, 'Daily Brief');
+    assert.equal(body.properties.title.title[0].text.content, 'Daily Brief');
     assert.equal(body.markdown_version, 'v2');
   });
 
@@ -217,7 +217,7 @@ describe('deliverNotionDocument orchestration', () => {
     const requests = [];
     const persisted = [];
 
-    // Happy path: PATCH succeeds without creating a new page.
+    // Happy path: PATCH succeeds with type: replace_content without creating a new page.
     const okRes = await deliverNotionDocument({
       userId: 'u1',
       channel,
@@ -225,15 +225,18 @@ describe('deliverNotionDocument orchestration', () => {
       document: { title: 'WorldMonitor — Latest Brief', markdown: '# Brief 1' },
       decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
       encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
-      persistState: async (state) => { persisted.push(state); },
+      persistState: async (state) => { persisted.push(state); return { ok: true, updated: true }; },
       fetchImpl: async (url, init) => {
-        requests.push({ method: init.method, url });
+        requests.push({ method: init.method, url, body: JSON.parse(init.body) });
         return Response.json({ id: LATEST_PAGE_ID }, { status: 200 });
       },
     });
     assert.equal(okRes.ok, true);
     assert.equal(requests.length, 1);
     assert.equal(requests[0].method, 'PATCH');
+    assert.equal(requests[0].body.type, 'replace_content');
+    assert.equal(requests[0].body.markdown_version, 'v2');
+    assert.equal(requests[0].body.replace_content?.new_str, '# Brief 1');
     assert.equal(persisted.length, 0);
 
     // 404 fallback: PATCH returns 404 → POST creates new page and persists new ID.
@@ -245,7 +248,7 @@ describe('deliverNotionDocument orchestration', () => {
       document: { title: 'WorldMonitor — Latest Brief', markdown: '# Brief 2' },
       decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
       encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
-      persistState: async (state) => { persisted.push(state); },
+      persistState: async (state) => { persisted.push(state); return { ok: true, updated: true }; },
       fetchImpl: async (url, init) => {
         requests.push({ method: init.method, url });
         if (init.method === 'PATCH') return Response.json({ code: 'object_not_found' }, { status: 404 });
@@ -351,7 +354,7 @@ describe('deliverNotionDocument orchestration', () => {
       clientSecret: 'csec',
       decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
       encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
-      persistState: async (state) => { persisted.push(state); },
+      persistState: async (state) => { persisted.push(state); return { ok: true, updated: true }; },
       acquireRefreshLock: async () => { lockEvents.push('acquire'); return 'lock-1'; },
       releaseRefreshLock: async (_u, tok) => { lockEvents.push(`release:${tok}`); },
       fetchImpl: async (url, init) => {
@@ -424,5 +427,139 @@ describe('deliverNotionDocument orchestration', () => {
     });
     assert.equal(revoked.ok, false);
     assert.equal(revoked.errorClass, 'HTTP 401');
+  });
+
+  it('aborts in-flight delivery instead of redirecting when reload shows a replacement workspace or changed target', async () => {
+    const channelA = withKey(() => ({
+      tokenEnvelope: cryptoMod.encrypt('access-a'),
+      refreshTokenEnvelope: cryptoMod.encrypt('refresh-a'),
+      notionWorkspaceId: 'ws_a',
+      notionTargetId: PAGE_ID,
+      notionTargetType: 'page',
+      linkedAt: 200,
+      verified: true,
+    }));
+    const channelB = withKey(() => ({
+      tokenEnvelope: cryptoMod.encrypt('access-b'),
+      refreshTokenEnvelope: cryptoMod.encrypt('refresh-b'),
+      notionWorkspaceId: 'ws_b',
+      notionTargetId: DS_ID,
+      notionTargetType: 'data_source',
+      linkedAt: 300,
+      verified: true,
+    }));
+    let writesToB = 0;
+    const res = await deliverNotionDocument({
+      userId: 'u1',
+      channel: channelA,
+      mode: 'create_page',
+      document: { title: 'Alert', markdown: '# Alert' },
+      clientId: 'cid',
+      clientSecret: 'csec',
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      acquireRefreshLock: async () => 'lock-1',
+      releaseRefreshLock: async () => {},
+      reloadChannel: async () => channelB,
+      fetchImpl: async (_url, init) => {
+        if (init.headers.Authorization === 'Bearer access-b') writesToB += 1;
+        return Response.json({ code: 'unauthorized' }, { status: 401 });
+      },
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.skipped, true);
+    assert.equal(writesToB, 0);
+  });
+
+  it('treats Convex updated:false as stale without retrying, and retains + reconciles created page IDs across transient save failures', async () => {
+    const channel = withKey(() => ({
+      tokenEnvelope: cryptoMod.encrypt('access-1'),
+      notionTargetId: PAGE_ID,
+      notionTargetType: 'page',
+      linkedAt: 100,
+      verified: true,
+    }));
+
+    // 1. updated: false → stale, no retry, skipped: true.
+    let stalePersistCalls = 0;
+    const staleRes = await deliverNotionDocument({
+      userId: 'u1',
+      channel,
+      mode: 'update_latest_brief',
+      document: { title: 'WorldMonitor — Latest Brief', markdown: '# Brief' },
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      sleepFn: async () => {},
+      persistState: async () => {
+        stalePersistCalls += 1;
+        return { ok: true, updated: false };
+      },
+      fetchImpl: async () => Response.json({ id: CREATED_PAGE_ID }, { status: 200 }),
+    });
+    assert.equal(staleRes.ok, false);
+    assert.equal(staleRes.skipped, true);
+    assert.equal(stalePersistCalls, 1);
+
+    // 2. Transient save failure retains pageId in pending store; next run PATCHes it and persists to Convex.
+    let pendingStore = null;
+    const failedSaveRes = await deliverNotionDocument({
+      userId: 'u1',
+      channel,
+      mode: 'update_latest_brief',
+      document: { title: 'WorldMonitor — Latest Brief', markdown: '# Brief 1' },
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      sleepFn: async () => {},
+      persistState: async () => ({ ok: false }),
+      loadPendingLatestPage: async () => pendingStore,
+      savePendingLatestPage: async (p) => { pendingStore = p; },
+      clearPendingLatestPage: async () => { pendingStore = null; },
+      fetchImpl: async () => Response.json({ id: CREATED_PAGE_ID }, { status: 200 }),
+    });
+    assert.equal(failedSaveRes.ok, false);
+    assert.deepEqual(pendingStore, { pageId: CREATED_PAGE_ID });
+
+    const methods = [];
+    const persistedAfterRecovery = [];
+    const recoveredRes = await deliverNotionDocument({
+      userId: 'u1',
+      channel,
+      mode: 'update_latest_brief',
+      document: { title: 'WorldMonitor — Latest Brief', markdown: '# Brief 2' },
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      sleepFn: async () => {},
+      persistState: async (state) => { persistedAfterRecovery.push(state); return { ok: true, updated: true }; },
+      loadPendingLatestPage: async () => pendingStore,
+      savePendingLatestPage: async (p) => { pendingStore = p; },
+      clearPendingLatestPage: async () => { pendingStore = null; },
+      fetchImpl: async (_url, init) => {
+        methods.push(init.method);
+        return Response.json({ id: CREATED_PAGE_ID }, { status: 200 });
+      },
+    });
+    assert.equal(recoveredRes.ok, true);
+    assert.deepEqual(methods, ['PATCH']);
+    assert.deepEqual(persistedAfterRecovery, [{ notionLatestBriefPageId: CREATED_PAGE_ID, expectedTargetId: PAGE_ID }]);
+    assert.equal(pendingStore, null);
+
+    // 3. Unreadable POST response body (missing pageId) never reports ok: true if reconciliation fails.
+    const missingIdRes = await deliverNotionDocument({
+      userId: 'u1',
+      channel,
+      mode: 'update_latest_brief',
+      document: { title: 'WorldMonitor — Latest Brief', markdown: '# Brief 3' },
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      persistState: async () => ({ ok: true, updated: true }),
+      savePendingLatestPage: async (p) => { pendingStore = p; },
+      fetchImpl: async (url) => {
+        if (url === `${NOTION_API_BASE}/pages`) return new Response('not-json', { status: 200 });
+        return Response.json({ results: [] }, { status: 200 });
+      },
+    });
+    assert.equal(missingIdRes.ok, false);
+    assert.equal(missingIdRes.errorClass, 'Delivery failed');
+    assert.deepEqual(pendingStore, { reconcileTitle: 'WorldMonitor — Latest Brief' });
   });
 });

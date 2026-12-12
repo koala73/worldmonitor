@@ -411,6 +411,8 @@ interface PostBody {
   notionTargetTitle?: string;
   notionTitleProperty?: string;
   notionWriteMode?: string;
+  cursor?: string;
+  query?: string;
 }
 
 export default async function handler(req: Request, ctx: { waitUntil: (p: Promise<unknown>) => void }): Promise<Response> {
@@ -841,6 +843,23 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
         if (channelType !== 'teams' && channelType !== 'notion') {
           return finish(json({ error: 'Test send is not available for this channel' }, 400, corsHeaders));
         }
+        if (channelType === 'notion') {
+          const rawResp = await convexRelay({ action: 'get-notion-raw', userId: session.userId });
+          if (!rawResp.ok) {
+            console.error('[notification-channels] POST send-test notion check relay error:', rawResp.status);
+            return finish(json({ error: 'Could not verify Notion configuration.' }, 502, corsHeaders));
+          }
+          const rawPayload = await rawResp.json().catch(() => null) as {
+            channel?: { verified?: boolean; notionTargetId?: string } | null;
+          } | null;
+          const notionCh = rawPayload?.channel;
+          if (!notionCh) {
+            return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
+          }
+          if (!notionCh.verified || !notionCh.notionTargetId) {
+            return finish(json({ error: 'Choose a Notion destination page or database before sending a test.' }, 400, corsHeaders));
+          }
+        }
         if (!(await publishWelcome(session.userId, channelType))) {
           return finish(json({ error: 'The test message could not be queued. Please try again.' }, 503, corsHeaders));
         }
@@ -848,6 +867,13 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
       }
 
       if (action === 'list-notion-targets') {
+        const startCursor = typeof body.cursor === 'string' && body.cursor.trim()
+          ? body.cursor.trim().slice(0, 200)
+          : undefined;
+        const searchQuery = typeof body.query === 'string' && body.query.trim()
+          ? body.query.trim().slice(0, 100)
+          : undefined;
+
         const rawResp = await convexRelay({ action: 'get-notion-raw', userId: session.userId });
         if (!rawResp.ok) {
           console.error('[notification-channels] POST list-notion-targets relay error:', rawResp.status);
@@ -859,6 +885,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
             refreshTokenEnvelope?: string;
             tokenExpiresAt?: number;
             linkedAt?: number;
+            verified?: boolean;
           } | null;
         } | null;
         const ch = rawPayload?.channel;
@@ -874,10 +901,31 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           return finish(json({ error: 'Could not decrypt Notion credentials.' }, 500, corsHeaders));
         }
 
-        const tryRefresh = async (): Promise<string | null> => {
+        type RefreshOutcome =
+          | { ok: true; token: string }
+          | { ok: false; transient: boolean; disconnected?: boolean };
+
+        const reloadConfirmedToken = async (): Promise<RefreshOutcome> => {
+          const reloadResp = await convexRelay({ action: 'get-notion-raw', userId: session.userId });
+          if (!reloadResp.ok) return { ok: false, transient: true };
+          const reloaded = await reloadResp.json().catch(() => null) as { channel?: typeof ch | null } | null;
+          const reloadedChannel = reloaded?.channel;
+          if (!reloadedChannel?.tokenEnvelope) {
+            return { ok: false, transient: false, disconnected: true };
+          }
+          try {
+            return { ok: true, token: await decryptNotificationSecret(reloadedChannel.tokenEnvelope) };
+          } catch {
+            return { ok: false, transient: true };
+          }
+        };
+
+        const tryRefresh = async (): Promise<RefreshOutcome> => {
           const clientId = process.env.NOTION_CLIENT_ID ?? '';
           const clientSecret = process.env.NOTION_CLIENT_SECRET ?? '';
-          if (!ch.refreshTokenEnvelope || !clientId || !clientSecret || typeof ch.linkedAt !== 'number') return null;
+          if (!ch.refreshTokenEnvelope || !clientId || !clientSecret || typeof ch.linkedAt !== 'number') {
+            return { ok: false, transient: false };
+          }
           const lockKey = `wm:notion:refresh-lock:${session.userId}`;
           const lockVal = crypto.randomUUID();
           let acquired = false;
@@ -894,7 +942,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
             }).catch(() => null);
             const lockBody = lockRes?.ok ? await lockRes.json().catch(() => null) : null;
             acquired = Array.isArray(lockBody) && lockBody[0]?.result === 'OK';
-            if (!acquired) return null;
+            if (!acquired) return { ok: false, transient: true };
           }
           try {
             // Re-read credentials after acquiring the lock so we reuse tokens
@@ -904,23 +952,26 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
             if (reloadResp.ok) {
               const reloaded = await reloadResp.json().catch(() => null) as { channel?: typeof ch | null } | null;
               const reloadedChannel = reloaded?.channel;
-              if (reloadedChannel?.tokenEnvelope) {
-                latest = reloadedChannel;
-                if (!timingSafeEqual(reloadedChannel.tokenEnvelope, initialTokenEnvelope)) {
-                  try {
-                    return await decryptNotificationSecret(reloadedChannel.tokenEnvelope);
-                  } catch {
-                    return null;
-                  }
+              if (!reloadedChannel?.tokenEnvelope) {
+                return { ok: false, transient: false, disconnected: true };
+              }
+              latest = reloadedChannel;
+              if (!(await timingSafeEqual(reloadedChannel.tokenEnvelope, initialTokenEnvelope))) {
+                try {
+                  return { ok: true, token: await decryptNotificationSecret(reloadedChannel.tokenEnvelope) };
+                } catch {
+                  return { ok: false, transient: true };
                 }
               }
             }
-            if (!latest.refreshTokenEnvelope || typeof latest.linkedAt !== 'number') return null;
+            if (!latest.refreshTokenEnvelope || typeof latest.linkedAt !== 'number') {
+              return { ok: false, transient: false };
+            }
             let refreshToken: string;
             try {
               refreshToken = await decryptNotificationSecret(latest.refreshTokenEnvelope);
             } catch {
-              return null;
+              return { ok: false, transient: false };
             }
             const refreshed = await refreshNotionOAuthToken({
               refreshToken,
@@ -928,7 +979,11 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
               clientSecret,
               fetchImpl: notificationChannelsDeps.fetch,
             });
-            if (!refreshed.ok || !refreshed.accessToken) return null;
+            if (!refreshed.ok || !refreshed.accessToken) {
+              const permanent = refreshed.status === 401 || refreshed.status === 403
+                || (refreshed.status === 400 && (refreshed.errorCode === 'invalid_grant' || refreshed.errorCode === 'unauthorized_client'));
+              return { ok: false, transient: !permanent };
+            }
             const nextTokenEnvelope = await encryptNotificationSecret(refreshed.accessToken);
             const nextRefreshEnvelope = refreshed.refreshToken
               ? await encryptNotificationSecret(refreshed.refreshToken)
@@ -941,28 +996,57 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
               ...(nextRefreshEnvelope ? { refreshTokenEnvelope: nextRefreshEnvelope } : {}),
               ...(refreshed.expiresAt !== undefined ? { tokenExpiresAt: refreshed.expiresAt } : {}),
             });
-            if (!saveResp.ok) {
+            const saveBody = saveResp.ok
+              ? await saveResp.json().catch(() => null) as { ok?: unknown; updated?: unknown } | null
+              : null;
+            if (!saveResp.ok || saveBody?.ok !== true) {
               console.error('[notification-channels] failed to persist refreshed Notion tokens:', saveResp.status);
-              return null;
+              return { ok: false, transient: true };
             }
-            return refreshed.accessToken;
+            if (saveBody.updated !== true) {
+              // The user disconnected or reconnected Notion while refresh was in flight.
+              return reloadConfirmedToken();
+            }
+            return { ok: true, token: refreshed.accessToken };
           } finally {
             if (acquired) {
-              await compareAndDeleteRedisKey(lockKey, lockVal, false).catch(() => {});
+              await compareAndDeleteRedisKey(lockKey, lockVal, true).catch(() => {});
             }
           }
         };
 
+        let refreshOutcome: RefreshOutcome | null = null;
+        let usedRefreshedToken = false;
         if (typeof ch.tokenExpiresAt === 'number' && Date.now() >= ch.tokenExpiresAt - 60_000) {
-          const refreshed = await tryRefresh();
-          if (refreshed) accessToken = refreshed;
+          refreshOutcome = await tryRefresh();
+          if (refreshOutcome.ok) {
+            accessToken = refreshOutcome.token;
+            usedRefreshedToken = true;
+          } else if (refreshOutcome.disconnected) {
+            return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
+          }
         }
 
-        let search = await searchNotionTargets(accessToken, notificationChannelsDeps.fetch);
+        const searchOpts = {
+          ...(startCursor ? { startCursor } : {}),
+          ...(searchQuery ? { query: searchQuery } : {}),
+          totalBudgetMs: 12_000,
+        };
+        let search = await searchNotionTargets(accessToken, notificationChannelsDeps.fetch, undefined, searchOpts);
         if (!search.ok && search.status === 401) {
-          const refreshed = await tryRefresh();
-          if (refreshed) {
-            search = await searchNotionTargets(refreshed, notificationChannelsDeps.fetch);
+          if (!refreshOutcome) {
+            refreshOutcome = await tryRefresh();
+          }
+          if (refreshOutcome.ok && !usedRefreshedToken) {
+            search = await searchNotionTargets(refreshOutcome.token, notificationChannelsDeps.fetch, undefined, searchOpts);
+          } else if (!refreshOutcome.ok && refreshOutcome.disconnected) {
+            return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
+          } else if (!refreshOutcome.ok && refreshOutcome.transient) {
+            return finish(json(
+              { error: 'Notion authorization is refreshing. Please try again in a moment.' },
+              503,
+              corsHeaders,
+            ));
           }
         }
         if (!search.ok) {
@@ -971,7 +1055,11 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
             : 'Could not list pages from Notion. Please try again.';
           return finish(json({ error: msg }, search.status === 401 || search.status === 403 ? 401 : 502, corsHeaders));
         }
-        return finish(json({ targets: search.targets }, 200, corsHeaders));
+        return finish(json({
+          targets: search.targets,
+          hasMore: Boolean(search.hasMore),
+          ...(search.nextCursor ? { nextCursor: search.nextCursor } : {}),
+        }, 200, corsHeaders));
       }
 
       if (action === 'set-notion-config') {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ChannelsData, NotionTargetOption } from '@/services/notification-channels';
+import type { ChannelsData, NotionTargetListResult } from '@/services/notification-channels';
 
 import { initTestI18n } from './helpers/i18n.mts';
 
@@ -14,7 +14,7 @@ const channelMocks = vi.hoisted(() => ({
   deleteChannel: vi.fn(),
   setEmailChannel: vi.fn(),
   startNotionOAuth: vi.fn(),
-  listNotionTargets: vi.fn<() => Promise<NotionTargetOption[]>>(),
+  listNotionTargets: vi.fn<() => Promise<NotionTargetListResult>>(),
   saveNotionConfig: vi.fn(),
 }));
 
@@ -120,9 +120,10 @@ describe('notifications settings — Notion OAuth channel', () => {
   });
 
   it('configures a Notion destination + update_latest_brief mode and sends a test page', async () => {
-    channelMocks.listNotionTargets.mockResolvedValue([
-      { id: DS_ID, type: 'data_source', title: 'Daily Intel Briefs', titleProperty: 'Title' },
-    ]);
+    channelMocks.listNotionTargets.mockResolvedValue({
+      targets: [{ id: DS_ID, type: 'data_source', title: 'Daily Intel Briefs', titleProperty: 'title' }],
+      hasMore: false,
+    });
 
     const container = await mount({
       channels: [
@@ -181,7 +182,7 @@ describe('notifications settings — Notion OAuth channel', () => {
           notionTargetId: DS_ID,
           notionTargetType: 'data_source',
           notionTargetTitle: 'Daily Intel Briefs',
-          notionTitleProperty: 'Title',
+          notionTitleProperty: 'title',
           notionWriteMode: 'update_latest_brief',
         },
         expect.any(AbortSignal),
@@ -205,9 +206,10 @@ describe('notifications settings — Notion OAuth channel', () => {
 
   it('preserves the saved destination when absent from the returned target batch', async () => {
     const OTHER_PAGE = '55555555-5555-5555-5555-555555555555';
-    channelMocks.listNotionTargets.mockResolvedValue([
-      { id: OTHER_PAGE, type: 'page', title: 'Recently Edited Page' },
-    ]);
+    channelMocks.listNotionTargets.mockResolvedValue({
+      targets: [{ id: OTHER_PAGE, type: 'page', title: 'Recently Edited Page' }],
+      hasMore: false,
+    });
 
     const container = await mount({
       channels: [
@@ -219,7 +221,7 @@ describe('notifications settings — Notion OAuth channel', () => {
           notionTargetId: DS_ID,
           notionTargetType: 'data_source',
           notionTargetTitle: 'Older Shared DB',
-          notionTitleProperty: 'Title',
+          notionTitleProperty: 'title',
           notionWriteMode: 'create_page',
         },
       ],
@@ -244,11 +246,88 @@ describe('notifications settings — Notion OAuth channel', () => {
           notionTargetId: DS_ID,
           notionTargetType: 'data_source',
           notionTargetTitle: 'Older Shared DB',
-          notionTitleProperty: 'Title',
+          notionTitleProperty: 'title',
           notionWriteMode: 'update_latest_brief',
         },
         expect.any(AbortSignal),
       );
+    });
+  });
+
+  it('shows OAuth startup errors, loads paginated targets on demand, and keeps save disabled across Cancel/reopen while saving', async () => {
+    // 1. OAuth startup failure surfaces a visible error and restores the button.
+    const fakePopup = { closed: false, close: vi.fn(), focus: vi.fn() } as unknown as Window;
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(fakePopup);
+    channelMocks.startNotionOAuth.mockRejectedValueOnce(new Error('Notion OAuth is temporarily unavailable.'));
+
+    const disconnectedContainer = await mount({ channels: [], alertRules: [] });
+    const connectBtn = disconnectedContainer.querySelector<HTMLButtonElement>('#usConnectNotion')!;
+    connectBtn.click();
+
+    await vi.waitFor(() => {
+      const row = disconnectedContainer.querySelector<HTMLElement>('[data-channel-type="notion"]');
+      expect(row?.querySelector('.us-notif-error')?.textContent).toContain('Notion OAuth is temporarily unavailable.');
+      expect(connectBtn.textContent).toBe('Connect Notion');
+    });
+    openSpy.mockRestore();
+
+    // 2. Paginated targets render Load more and append next batch with cursor; pending save blocks Save across Cancel/reopen.
+    const PAGE_1 = '66666666-6666-6666-6666-666666666666';
+    const PAGE_2 = '77777777-7777-7777-7777-777777777777';
+    channelMocks.listNotionTargets
+      .mockResolvedValueOnce({
+        targets: [{ id: PAGE_1, type: 'page', title: 'Page 1' }],
+        hasMore: true,
+        nextCursor: 'cur-next',
+      })
+      .mockResolvedValueOnce({
+        targets: [{ id: PAGE_2, type: 'page', title: 'Page 2' }],
+        hasMore: false,
+      })
+      .mockResolvedValueOnce({
+        targets: [{ id: PAGE_1, type: 'page', title: 'Page 1' }, { id: PAGE_2, type: 'page', title: 'Page 2' }],
+        hasMore: false,
+      });
+
+    let resolveSave!: () => void;
+    channelMocks.saveNotionConfig.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveSave = resolve; }));
+
+    const container = await mount({
+      channels: [{ channelType: 'notion', verified: true, linkedAt: 100, notionWorkspaceName: 'Mosaik Desk' }],
+      alertRules: [],
+    });
+
+    container.querySelector<HTMLButtonElement>('#usNotionConfigure')!.click();
+    await vi.waitFor(() => {
+      const loadMoreWrap = container.querySelector<HTMLElement>('#usNotionLoadMoreWrap');
+      expect(loadMoreWrap?.style.display).toBe('flex');
+    });
+
+    container.querySelector<HTMLButtonElement>('#usNotionLoadMore')!.click();
+    await vi.waitFor(() => {
+      expect(channelMocks.listNotionTargets).toHaveBeenCalledWith(expect.any(AbortSignal), { cursor: 'cur-next' });
+      const targetSelect = container.querySelector<HTMLSelectElement>('#usNotionTarget')!;
+      expect(targetSelect.options.length).toBe(2);
+    });
+
+    // Click Save, then Cancel, then reopen Configure before Save finishes → Save stays disabled while in flight.
+    container.querySelector<HTMLButtonElement>('#usNotionConfigSave')!.click();
+    container.querySelector<HTMLButtonElement>('#usNotionConfigCancel')!.click();
+    await vi.waitFor(() => {
+      expect(container.querySelector<HTMLButtonElement>('#usNotionConfigure')).not.toBeNull();
+    });
+    container.querySelector<HTMLButtonElement>('#usNotionConfigure')!.click();
+    await vi.waitFor(() => {
+      const targetSelect = container.querySelector<HTMLSelectElement>('#usNotionTarget');
+      expect(targetSelect?.disabled).toBe(false);
+    });
+    const reopenedSaveBtn = container.querySelector<HTMLButtonElement>('#usNotionConfigSave')!;
+    expect(reopenedSaveBtn.disabled).toBe(true);
+    expect(reopenedSaveBtn.textContent).toBe('Saving...');
+
+    resolveSave();
+    await vi.waitFor(() => {
+      expect(channelMocks.saveNotionConfig).toHaveBeenCalledTimes(1);
     });
   });
 });

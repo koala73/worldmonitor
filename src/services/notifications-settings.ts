@@ -1192,6 +1192,12 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       let notionOAuthPopup: Window | null = null;
       let latestNotionChannel: NotificationChannel | null = null;
       let latestNotionTargets: NotionTargetOption[] = [];
+      let notionTargetIdsFromServer = new Set<string>();
+      let notionNextCursor: string | undefined;
+      let notionHasMore = false;
+      let notionConfigSaveInFlight = false;
+      let notionConfigSaveGen = 0;
+      let notionConfigSaveTail: Promise<void> = Promise.resolve();
       let openNotionPickerAfterReload = false;
       let alertRuleDebounceTimer: ReturnType<typeof setTimeout> | null = null;
       let qhDebounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2075,12 +2081,71 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       // settings there takes focus away and returns it.
       window.addEventListener('focus', resyncWebPushState, { signal });
 
+      function syncNotionTargetSelect(
+        actionsEl: HTMLElement,
+        channel: NotificationChannel | null,
+        preserveSelection = false,
+      ): void {
+        const targetSelect = actionsEl.querySelector<HTMLSelectElement>('#usNotionTarget');
+        const saveBtn = actionsEl.querySelector<HTMLButtonElement>('#usNotionConfigSave');
+        const loadMoreWrap = actionsEl.querySelector<HTMLElement>('#usNotionLoadMoreWrap');
+        const loadMoreBtn = actionsEl.querySelector<HTMLButtonElement>('#usNotionLoadMore');
+        const loadMoreHint = actionsEl.querySelector<HTMLElement>('#usNotionLoadMoreHint');
+        if (!targetSelect) return;
+
+        const previousValue = preserveSelection ? targetSelect.value : '';
+        targetSelect.replaceChildren();
+        if (latestNotionTargets.length === 0) {
+          const emptyOpt = document.createElement('option');
+          emptyOpt.value = '';
+          emptyOpt.textContent = 'No shared pages or databases found';
+          targetSelect.appendChild(emptyOpt);
+          targetSelect.disabled = true;
+          if (saveBtn) saveBtn.disabled = true;
+        } else {
+          for (const target of latestNotionTargets) {
+            const opt = document.createElement('option');
+            opt.value = target.id;
+            const prefix = target.type === 'data_source' ? '[Database] ' : '';
+            const suffix = channel?.notionTargetId === target.id && !notionTargetIdsFromServer.has(target.id)
+              ? ' (saved)'
+              : '';
+            opt.textContent = `${prefix}${target.title}${suffix}`;
+            targetSelect.appendChild(opt);
+          }
+          if (previousValue && latestNotionTargets.some((t) => t.id === previousValue)) {
+            targetSelect.value = previousValue;
+          } else if (channel?.notionTargetId && latestNotionTargets.some((t) => t.id === channel.notionTargetId)) {
+            targetSelect.value = channel.notionTargetId;
+          }
+          targetSelect.disabled = false;
+          if (saveBtn) {
+            saveBtn.disabled = notionConfigSaveInFlight;
+            saveBtn.textContent = notionConfigSaveInFlight ? 'Saving...' : 'Save';
+          }
+        }
+
+        if (loadMoreWrap && loadMoreBtn && loadMoreHint) {
+          if (notionHasMore) {
+            loadMoreWrap.style.display = 'flex';
+            loadMoreBtn.disabled = false;
+            loadMoreBtn.textContent = notionNextCursor ? 'Load more' : 'Retry remaining';
+            loadMoreHint.textContent = 'More shared pages are available in Notion.';
+          } else {
+            loadMoreWrap.style.display = 'none';
+          }
+        }
+      }
+
       function openNotionConfigPanel(rowEl: HTMLElement, channel: NotificationChannel | null): void {
         const actionsEl = rowEl.querySelector<HTMLElement>('.us-notif-ch-actions');
         if (!actionsEl) return;
         actionsEl.style.flex = '1 1 100%';
         actionsEl.style.minWidth = '0';
         rowEl.querySelector('.us-notif-error')?.remove();
+        notionNextCursor = undefined;
+        notionHasMore = false;
+        notionTargetIdsFromServer = new Set<string>();
         const currentMode: NotionWriteMode = channel?.notionWriteMode === 'update_latest_brief'
           ? 'update_latest_brief'
           : 'create_page';
@@ -2090,6 +2155,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             <select id="usNotionTarget" class="us-notif-url-input" disabled>
               <option value="">Loading shared pages…</option>
             </select>
+            <div id="usNotionLoadMoreWrap" style="display:none;align-items:center;justify-content:space-between;gap:6px">
+              <span id="usNotionLoadMoreHint" class="us-notif-ch-sub"></span>
+              <button type="button" class="us-notif-ch-btn" id="usNotionLoadMore">Load more</button>
+            </div>
             <label class="us-notif-ch-sub" for="usNotionWriteMode">Brief delivery mode</label>
             <select id="usNotionWriteMode" class="us-notif-url-input">
               <option value="create_page">New page per brief &amp; alert</option>
@@ -2104,8 +2173,12 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const modeSelect = actionsEl.querySelector<HTMLSelectElement>('#usNotionWriteMode');
         if (modeSelect) modeSelect.value = currentMode;
 
-        listNotionTargets(signal).then((targets) => {
+        listNotionTargets(signal).then((result) => {
           if (signal.aborted || !actionsEl.isConnected) return;
+          const targets = Array.isArray(result) ? result : result.targets;
+          notionHasMore = !Array.isArray(result) && result.hasMore === true;
+          notionNextCursor = !Array.isArray(result) ? result.nextCursor : undefined;
+          notionTargetIdsFromServer = new Set(targets.map((t) => t.id));
           // If the saved destination fell outside Notion's returned batch, keep
           // it selectable and pre-selected so changing only write mode never
           // silently switches the destination.
@@ -2119,34 +2192,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             });
           }
           latestNotionTargets = mergedTargets;
-          const targetSelect = actionsEl.querySelector<HTMLSelectElement>('#usNotionTarget');
-          const saveBtn = actionsEl.querySelector<HTMLButtonElement>('#usNotionConfigSave');
-          if (!targetSelect) return;
-          targetSelect.replaceChildren();
+          syncNotionTargetSelect(actionsEl, channel, false);
           if (mergedTargets.length === 0) {
-            const emptyOpt = document.createElement('option');
-            emptyOpt.value = '';
-            emptyOpt.textContent = 'No shared pages or databases found';
-            targetSelect.appendChild(emptyOpt);
-            targetSelect.disabled = true;
             appendNotificationError(rowEl, 'No shared pages found. Remove and reconnect Notion, then grant access to a page or database.');
-            return;
           }
-          for (const target of mergedTargets) {
-            const opt = document.createElement('option');
-            opt.value = target.id;
-            const prefix = target.type === 'data_source' ? '[Database] ' : '';
-            const suffix = channel?.notionTargetId === target.id && !targets.some((t) => t.id === target.id)
-              ? ' (saved)'
-              : '';
-            opt.textContent = `${prefix}${target.title}${suffix}`;
-            targetSelect.appendChild(opt);
-          }
-          if (channel?.notionTargetId && mergedTargets.some((t) => t.id === channel.notionTargetId)) {
-            targetSelect.value = channel.notionTargetId;
-          }
-          targetSelect.disabled = false;
-          if (saveBtn) saveBtn.disabled = false;
         }).catch((err: unknown) => {
           if (signal.aborted || !actionsEl.isConnected) return;
           const targetSelect = actionsEl.querySelector<HTMLSelectElement>('#usNotionTarget');
@@ -2829,24 +2878,38 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
 
         if (target.closest('#usConnectNotion')) {
           const btn = target.closest<HTMLButtonElement>('#usConnectNotion');
+          const rowEl = btn?.closest<HTMLElement>('[data-channel-type="notion"]') ?? null;
           if (notionOAuthPopup && !notionOAuthPopup.closed) {
             notionOAuthPopup.focus();
             return;
           }
           const popup = window.open('', 'notion-oauth', 'width=600,height=700,menubar=no,toolbar=no');
           if (!popup) {
-            const rowEl = btn?.closest<HTMLElement>('[data-channel-type="notion"]');
             if (rowEl) appendNotificationError(rowEl, 'Popup blocked. Allow popups for this site, then try again.');
             return;
           }
           notionOAuthPopup = popup;
+          rowEl?.querySelector('.us-notif-error')?.remove();
           if (btn) btn.textContent = 'Connecting…';
           startNotionOAuth(signal).then((launch) => {
-            if (signal.aborted || popup.closed) { popup.close(); return; }
+            if (signal.aborted || popup.closed) {
+              notionOAuthPopup = null;
+              popup.close();
+              return;
+            }
             submitChannelOAuthForm(popup, launch);
-          }).catch(() => {
+          }).catch((err: unknown) => {
+            notionOAuthPopup = null;
             popup.close();
-            if (btn && !signal.aborted) btn.textContent = 'Connect Notion';
+            if (!signal.aborted) {
+              if (btn) btn.textContent = 'Connect Notion';
+              if (rowEl) {
+                appendNotificationError(
+                  rowEl,
+                  err instanceof Error ? err.message : 'Could not start Notion connection. Please try again.',
+                );
+              }
+            }
           });
           return;
         }
@@ -2854,6 +2917,35 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           const rowEl = target.closest<HTMLElement>('[data-channel-type="notion"]');
           if (!rowEl) return;
           openNotionConfigPanel(rowEl, latestNotionChannel);
+          return;
+        }
+        if (target.closest('#usNotionLoadMore')) {
+          const loadMoreBtn = target.closest<HTMLButtonElement>('#usNotionLoadMore');
+          const rowEl = container.querySelector<HTMLElement>('[data-channel-type="notion"]');
+          const actionsEl = rowEl?.querySelector<HTMLElement>('.us-notif-ch-actions');
+          if (!loadMoreBtn || loadMoreBtn.disabled || !rowEl || !actionsEl) return;
+          loadMoreBtn.disabled = true;
+          loadMoreBtn.textContent = 'Loading…';
+          rowEl.querySelector('.us-notif-error')?.remove();
+          listNotionTargets(signal, notionNextCursor ? { cursor: notionNextCursor } : undefined).then((result) => {
+            if (signal.aborted || !actionsEl.isConnected) return;
+            const more = Array.isArray(result) ? result : result.targets;
+            notionHasMore = !Array.isArray(result) && result.hasMore === true;
+            notionNextCursor = !Array.isArray(result) ? result.nextCursor : undefined;
+            const seen = new Set(latestNotionTargets.map((t) => t.id));
+            for (const item of more) {
+              notionTargetIdsFromServer.add(item.id);
+              if (seen.has(item.id)) continue;
+              seen.add(item.id);
+              latestNotionTargets.push(item);
+            }
+            syncNotionTargetSelect(actionsEl, latestNotionChannel, true);
+          }).catch((err: unknown) => {
+            if (signal.aborted || !actionsEl.isConnected) return;
+            loadMoreBtn.disabled = false;
+            loadMoreBtn.textContent = notionNextCursor ? 'Load more' : 'Retry remaining';
+            appendNotificationError(rowEl, err instanceof Error ? err.message : 'Could not load more Notion pages. Please try again.');
+          });
           return;
         }
         if (target.closest('#usNotionConfigSave')) {
@@ -2868,27 +2960,36 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             return;
           }
           const saveBtn = target.closest<HTMLButtonElement>('#usNotionConfigSave');
-          if (saveBtn?.disabled) return;
+          if (saveBtn?.disabled || notionConfigSaveInFlight) return;
+          notionConfigSaveInFlight = true;
+          const saveGen = ++notionConfigSaveGen;
           if (saveBtn) {
             saveBtn.disabled = true;
             saveBtn.textContent = 'Saving...';
           }
           rowEl?.querySelector('.us-notif-error')?.remove();
-          saveNotionConfig({
+          const payload = {
             notionTargetId: chosen.id,
             notionTargetType: chosen.type,
             notionTargetTitle: chosen.title,
             ...(chosen.titleProperty ? { notionTitleProperty: chosen.titleProperty } : {}),
             notionWriteMode: writeMode,
-          }, signal).then(() => {
+          };
+          const runSave = notionConfigSaveTail.catch(() => {}).then(() => saveNotionConfig(payload, signal));
+          notionConfigSaveTail = runSave.catch(() => {});
+          runSave.then(() => {
+            if (saveGen === notionConfigSaveGen) notionConfigSaveInFlight = false;
             if (signal.aborted) return;
-            reloadNotifSection();
+            if (saveGen === notionConfigSaveGen) reloadNotifSection();
           }).catch((err: unknown) => {
+            if (saveGen === notionConfigSaveGen) notionConfigSaveInFlight = false;
             if (signal.aborted) return;
-            if (rowEl) appendNotificationError(rowEl, err instanceof Error ? err.message : 'Could not save Notion settings. Please try again.');
-            if (saveBtn) {
-              saveBtn.disabled = false;
-              saveBtn.textContent = 'Save';
+            const liveRowEl = container.querySelector<HTMLElement>('[data-channel-type="notion"]');
+            if (liveRowEl) appendNotificationError(liveRowEl, err instanceof Error ? err.message : 'Could not save Notion settings. Please try again.');
+            const liveSaveBtn = container.querySelector<HTMLButtonElement>('#usNotionConfigSave');
+            if (liveSaveBtn && saveGen === notionConfigSaveGen) {
+              liveSaveBtn.disabled = false;
+              liveSaveBtn.textContent = 'Save';
             }
           });
           return;

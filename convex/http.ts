@@ -1125,7 +1125,7 @@ http.route({
       || typeof body.expectedLinkedAt !== "number" || !Number.isFinite(body.expectedLinkedAt)) {
       return Response.json({ error: "INVALID_NOTION_STATE" }, { status: 400 });
     }
-    const result = await ctx.runMutation((internal as any).notificationChannels.updateNotionDeliveryStateForUser, {
+    const result = await ctx.runMutation(internal.notificationChannels.updateNotionDeliveryStateForUser, {
       userId: body.userId,
       expectedLinkedAt: body.expectedLinkedAt,
       ...(typeof body.expectedTargetId === "string" && body.expectedTargetId ? { expectedTargetId: body.expectedTargetId } : {}),
@@ -1530,7 +1530,7 @@ http.route({
         if (!body.tokenEnvelope) {
           return new Response(JSON.stringify({ error: "tokenEnvelope required" }), { status: 400, headers: { "Content-Type": "application/json" } });
         }
-        const notionResult = await ctx.runMutation((internal as any).notificationChannels.setNotionOAuthChannelForUser, {
+        const notionResult = await ctx.runMutation(internal.notificationChannels.setNotionOAuthChannelForUser, {
           userId,
           tokenEnvelope: body.tokenEnvelope,
           refreshTokenEnvelope: body.refreshTokenEnvelope,
@@ -1551,7 +1551,7 @@ http.route({
           || (body.notionWriteMode !== "create_page" && body.notionWriteMode !== "update_latest_brief")) {
           return new Response(JSON.stringify({ error: "INVALID_NOTION_CONFIG" }), { status: 400, headers: { "Content-Type": "application/json" } });
         }
-        const configResult = await ctx.runMutation((internal as any).notificationChannels.updateNotionConfigForUser, {
+        const configResult = await ctx.runMutation(internal.notificationChannels.updateNotionConfigForUser, {
           userId,
           notionTargetId: body.notionTargetId,
           notionTargetType: body.notionTargetType,
@@ -1572,7 +1572,7 @@ http.route({
         if (typeof body.expectedLinkedAt !== "number" || !Number.isFinite(body.expectedLinkedAt) || !body.tokenEnvelope) {
           return new Response(JSON.stringify({ error: "INVALID_NOTION_TOKENS" }), { status: 400, headers: { "Content-Type": "application/json" } });
         }
-        const tokenUpdate = await ctx.runMutation((internal as any).notificationChannels.updateNotionDeliveryStateForUser, {
+        const tokenUpdate = await ctx.runMutation(internal.notificationChannels.updateNotionDeliveryStateForUser, {
           userId,
           expectedLinkedAt: body.expectedLinkedAt,
           tokenEnvelope: body.tokenEnvelope,

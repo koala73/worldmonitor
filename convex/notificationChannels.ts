@@ -547,7 +547,12 @@ export const updateNotionConfigForUser = internalMutation({
       notionTargetTitle: args.notionTargetTitle,
       notionTitleProperty: args.notionTargetType === "data_source" ? args.notionTitleProperty : undefined,
       notionWriteMode: args.notionWriteMode,
-      ...(targetChanged ? { notionLatestBriefPageId: undefined } : {}),
+      ...(targetChanged ? {
+        notionLatestBriefPageId: undefined,
+        // Supersede any in-flight delivery reservation for the old target without
+        // reusing a sequence number so an old 404 cannot disable the new target.
+        deliveryAttempt: { sequence: (existing.deliveryAttempt?.sequence ?? 0) + 1, pending: false },
+      } : {}),
       verified: true,
       deliveryFailure: undefined,
     });
