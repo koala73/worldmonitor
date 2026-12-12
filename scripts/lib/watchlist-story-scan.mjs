@@ -96,7 +96,6 @@ export async function scanAndEnqueueWatchlistStoryEvents(nowMs, {
         const win = await accumulatorCache.getAccumulatorWindow(
           accKey,
           windowStartMs,
-          nowMs,
           fields,
           { skipOnRangeFailure: true },
         );

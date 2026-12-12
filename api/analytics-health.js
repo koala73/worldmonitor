@@ -377,13 +377,9 @@ export async function recordCollectorHealthAggregates(
     return idx;
   };
 
-  // Build one combined pipeline across all cohorts in this request:
+  // Commit all cohort deltas and read their totals in one transaction.
+  // A pipeline alone lets another report see a failure before its write.
   //   - INCRBY only for non-zero deltas.
-  //   - Emit failures (INCRBY + EXPIRE) BEFORE writes (INCRBY + EXPIRE) so a
-  //     concurrent next-window MGET interleaving between pipeline commands can
-  //     never observe an incremented writes key while failures is still absent
-  //     (which would otherwise default missing previousFailures to 0 and train
-  //     the baseline on an outage window).
   //   - Always refresh EXPIRE on failures, writes, and manual-timeout-writes
   //     in lockstep (EXPIRE on a missing key is a no-op returning 0) so a
   //     delayed zero-delta report cannot extend writes past an existing
@@ -477,7 +473,7 @@ export async function recordCollectorHealthAggregates(
     return false;
   };
 
-  const results = await pipeline(commands, 2_500);
+  const results = await pipeline(commands, 2_500, false, { atomic: true });
   if (!Array.isArray(results) || results.length < commands.length) {
     // If a failing report's pipeline was truncated or failed after earlier
     // INCRBY writes may have executed, mark its bucket ineligible so the next

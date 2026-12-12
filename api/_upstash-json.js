@@ -246,14 +246,15 @@ function normalizePipelineCommand(command, raw) {
  * @param {boolean} [raw=false] - true sends the commands verbatim (keys are
  *   already final: seeder-owned, or pre-prefixed via applyRedisKeyPrefix for
  *   mixed-ownership pipelines); default prefixes each command's key.
+ * @param {{ atomic?: boolean }} [options] Execute the batch as one Redis transaction.
  * @returns {Promise<Array<{ result?: unknown, error?: unknown }> | null>}
  */
-export async function redisPipeline(commands, timeoutMs = 5_000, raw = false) {
+export async function redisPipeline(commands, timeoutMs = 5_000, raw = false, { atomic = false } = {}) {
   const creds = getRedisCredentials();
   if (!creds) return null;
   if (!Array.isArray(commands)) return null;
   try {
-    const resp = await fetch(`${creds.url}/pipeline`, {
+    const resp = await fetch(`${creds.url}/${atomic ? 'multi-exec' : 'pipeline'}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${creds.token}`,

@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import {
   MGET_CHUNK_SIZE,
+  claimDigestDelivery,
   mgetStringsRaw,
   parseCachedDigestAccessRecord,
   parseLastSentAtRaw,
@@ -10,6 +15,41 @@ import {
   prefetchCooldownRowsFailOpen,
   prefetchLastSentAndAccess,
 } from '../scripts/lib/digest-redis-batch.mjs';
+
+it('real Redis rejects a stale delivery snapshot and overlapping sends, then allows retry after expiry', async t => {
+  const cli = process.env.REDIS_CLI_BIN || 'redis-cli';
+  const server = process.env.REDIS_SERVER_BIN || 'redis-server';
+  if ([cli, server].some(bin => spawnSync(bin, ['--version']).status !== 0)) {
+    return t.skip('redis-server and redis-cli required');
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'digest-'));
+  const socket = join(dir, 'redis.sock');
+  t.after(() => {
+    spawnSync(cli, ['-s', socket, 'SHUTDOWN', 'NOSAVE']);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  execFileSync(server, ['--port', '0', '--unixsocket', socket, '--save', '', '--appendonly', 'no',
+    '--daemonize', 'yes', '--pidfile', join(dir, 'pid'), '--logfile', join(dir, 'log')]);
+  for (let i = 0; i < 50 && spawnSync(cli, ['-s', socket, 'PING']).status !== 0; i++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const redis = (...args) => execFileSync(cli, ['-s', socket, '--raw', ...args], { encoding: 'utf8' }).trim();
+  const key = 'digest:last-sent:v1:user:full';
+  const claim = sentAt => claimDigestDelivery(key, sentAt, async ([cmd], _timeout, raw) => {
+    assert.equal(raw, true);
+    return [{ result: Number(redis(...cmd)) }];
+  });
+  redis('SET', key, JSON.stringify({ sentAt: 2000 }));
+  assert.equal(await claim(null), false);
+  assert.equal(await claim(1000), false);
+  assert.equal(await claim(2000), true);
+  assert.equal(await claim(2000), false);
+  const ttl = Number(redis('TTL', key + ':sending'));
+  assert.ok(ttl > 0 && ttl < 1800);
+  redis('EXPIRE', key + ':sending', '0');
+  assert.equal(await claim(2000), true);
+  assert.equal(redis('GET', key), JSON.stringify({ sentAt: 2000 }));
+});
 
 describe('mgetStringsRaw', () => {
   it('returns an empty Map without calling redisPipeline when keys are empty or blank', async () => {

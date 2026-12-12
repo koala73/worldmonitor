@@ -9,6 +9,31 @@
 
 export const MGET_CHUNK_SIZE = 100;
 
+// Only due, deliverable rules reach this check. A concurrent run may have
+// finished since prefetch, or may be sending without a last-sent write yet.
+// The claim expires before the next 30-minute tick even if a worker dies.
+const CLAIM_DELIVERY = `
+local raw = redis.call('GET', KEYS[1])
+if raw then
+  local sentAt = cjson.decode(raw).sentAt
+  if type(sentAt) ~= 'number' then return redis.error_reply('invalid sentAt') end
+  if ARGV[1] == '' or sentAt > tonumber(ARGV[1]) then return 0 end
+end
+if redis.call('SET', KEYS[2], '1', 'NX', 'EX', 900) then return 1 end
+return 0
+`;
+
+export async function claimDigestDelivery(lastSentKey, lastSentAt, redisPipeline) {
+  const replies = await redisPipeline([
+    ['EVAL', CLAIM_DELIVERY, '2', lastSentKey, `${lastSentKey}:sending`, String(lastSentAt ?? '')],
+  ], 5_000, true);
+  const reply = replies?.[0];
+  if (reply?.error || (reply?.result !== 0 && reply?.result !== 1)) {
+    throw new Error('Digest delivery claim could not be confirmed');
+  }
+  return reply.result === 1;
+}
+
 /**
  * Chunked raw MGET via Upstash pipeline (100 keys/command). Returns a Map of
  * key -> string|null when every chunk succeeds, or null on any chunk/transport

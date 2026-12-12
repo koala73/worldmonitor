@@ -160,6 +160,7 @@ import {
   createDigestAccumulatorCache,
 } from './lib/digest-accumulator-cache.mjs';
 import {
+  claimDigestDelivery,
   mgetStringsRaw as mgetStringsRawWithPipeline,
   parseCachedDigestAccessRecord,
   parseLastSentAtRaw,
@@ -813,11 +814,9 @@ async function buildDigest(rule, windowStartMs) {
   // millisecond lastSentAt timestamps. Returns null on any chunk failure so
   // the bail-on-failure contract (skipping the tick rather than shipping a
   // partial digest) stays intact.
-  const windowEndMs = digestRunStartedAtMs ?? Date.now();
   const windowData = await getRunAccumulatorCache().getAccumulatorWindow(
     accKey,
     windowStartMs,
-    windowEndMs,
     [...BASE_STORY_TRACK_FIELDS, storyCorroborationField(variant, lang)],
   );
   if (windowData === null || windowData.incomplete) return uncacheableDigestResult(null);
@@ -2972,6 +2971,9 @@ async function main() {
         }
       }
 
+      // The cached timestamp selects the content window. Only Redis can
+      // confirm that no other worker has sent or claimed this delivery.
+      if (!await claimDigestDelivery(lastSentKey, lastSentAt, redisPipeline)) continue;
       await withDeliveryReports(async () => {
         for (const ch of deliverableChannels) {
           let ok = false;

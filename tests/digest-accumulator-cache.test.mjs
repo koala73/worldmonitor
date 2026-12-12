@@ -20,6 +20,7 @@ describe('digest-accumulator-cache', () => {
   });
 
   it('loads each accumulator and story hash once across users with distinct lastSentAt windows and widens incrementally', async () => {
+    let clock = 7_000;
     const zrangeCalls = [];
     const hmgetCalls = [];
     const smembersCalls = [];
@@ -74,6 +75,7 @@ describe('digest-accumulator-cache', () => {
     };
 
     const cache = createDigestAccumulatorCache({
+      now: () => clock,
       upstashRest,
       upstashPipeline,
       readStoryTracksChunked,
@@ -81,21 +83,26 @@ describe('digest-accumulator-cache', () => {
 
     const fields = [...BASE_STORY_TRACK_FIELDS, 'corroboration:full:en'];
 
+    // A refresh moved day-b beyond the run start (7_000) before the
+    // first read. Pin each accumulator separately and reuse that bound.
+    clock = 10_000;
     // User 1: 24h window [4_000, 10_000] -> loads day-a and day-b.
-    const w1 = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 4_000, 10_000, fields);
+    const w1 = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 4_000, fields);
     assert.deepEqual(w1?.hashes, ['day-a', 'day-b']);
     assert.equal(zrangeCalls.length, 1);
+    assert.equal(zrangeCalls[0][3], '10000');
+    clock = 12_000;
     assert.equal(hmgetCalls.length, 1);
     assert.equal(hmgetCalls[0].length, 2);
 
     // User 2: narrower window [6_000, 10_000] (different ms lastSentAt) -> 0 Redis calls!
-    const w2 = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 6_000, 10_000, fields);
+    const w2 = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 6_000, fields);
     assert.deepEqual(w2?.hashes, ['day-b']);
     assert.equal(zrangeCalls.length, 1, 'narrower window must not re-query ZRANGEBYSCORE');
     assert.equal(hmgetCalls.length, 1, 'narrower window must not re-fetch HMGET');
 
     // User 3: wider weekly window [0, 10_000] -> widens only [0, 4_000] and HMGETs only old-week!
-    const w3 = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 0, 10_000, fields);
+    const w3 = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 0, fields);
     assert.deepEqual(w3?.hashes, ['old-week', 'day-a', 'day-b']);
     assert.equal(zrangeCalls.length, 2);
     assert.deepEqual(zrangeCalls[1].slice(2, 4), ['0', '4000']);
@@ -103,6 +110,8 @@ describe('digest-accumulator-cache', () => {
     assert.equal(hmgetCalls[1].length, 1, 'only newly discovered hash old-week should be HMGET-fetched');
     assert.equal(hmgetCalls[1][0][1], 'story:track:v1:old-week');
 
+    await cache.getAccumulatorWindow('digest:accumulator:v1:tech:en', 0, fields);
+    assert.equal(zrangeCalls[2][3], '12000');
     // Sources cache fetches each hash at most once across calls.
     const s1 = await cache.getSourcesForHashes(['day-a', 'day-b']);
     assert.deepEqual(s1.get('day-a'), ['Reuters', 'AP']);
@@ -129,11 +138,11 @@ describe('digest-accumulator-cache', () => {
       readStoryTracksChunked,
     });
 
-    const first = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 0, 10_000, ['title']);
+    const first = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 0, ['title']);
     assert.equal(first, null, 'chunk failure must bail with null');
 
     failTrackRead = false;
-    const retry = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 0, 10_000, ['title']);
+    const retry = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 0, ['title']);
     assert.deepEqual(retry?.hashes, ['h1']);
     assert.deepEqual(retry?.trackResults[0]?.result, ['title', 'Title 1']);
   });
@@ -190,7 +199,7 @@ describe('digest-accumulator-cache', () => {
     assert.equal(smembersExecutions, 1);
 
     // Subsequent digest read on the same full:en window pays zero HMGET and zero SMEMBERS!
-    const digestWin = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 5_000, 10_000, fullFields);
+    const digestWin = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 5_000, fullFields);
     assert.deepEqual(digestWin?.hashes, ['h1']);
     const digestSources = await cache.getSourcesForHashes(['h1']);
     assert.deepEqual(digestSources.get('h1'), ['Reuters']);
@@ -289,12 +298,12 @@ describe('digest-accumulator-cache', () => {
       readStoryTracksChunked,
     });
 
-    const first = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, 3000, ['title', 'severity']);
+    const first = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, ['title', 'severity']);
     assert.ok(first !== null);
     assert.equal(first.incomplete, true, 'per-row HMGET error must flag window as incomplete');
     assert.deepEqual(first.trackResults[1], { result: [] });
 
-    const second = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, 3000, ['title', 'severity']);
+    const second = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, ['title', 'severity']);
     assert.ok(second !== null);
     assert.equal(second.incomplete, false, 'retry after recovery succeeds completely');
     assert.deepEqual(second.trackResults[1], { result: ['title', 'Title', 'severity', 'high'] });
@@ -410,11 +419,11 @@ describe('digest-accumulator-cache', () => {
       /Invalid story:sources SMEMBERS pipeline response/,
     );
     assert.equal(
-      await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, 2000, ['title', 'severity']),
+      await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, ['title', 'severity']),
       null,
       'ZRANGEBYSCORE null must return null without caching an empty range',
     );
-    const recovered = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, 2000, ['title', 'severity']);
+    const recovered = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, ['title', 'severity']);
     assert.ok(recovered !== null);
     assert.deepEqual(recovered.hashes, ['h1']);
   });

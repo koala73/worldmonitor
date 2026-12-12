@@ -67,6 +67,7 @@ function mergeFlatTrack(target, flat) {
  *
  * @param {{
  *   upstashRest: (...args: string[]) => Promise<unknown>,
+ *   now?: () => number,
  *   upstashPipeline: (commands: Array<string[]>) => Promise<Array<{ result?: unknown, error?: string }>>,
  *   readStoryTracksChunked: (hashes: string[], pipelineFn: Function, opts: { fields: string[] }) => Promise<Array<{ result?: unknown, error?: string }> | null>,
  * }} deps
@@ -75,6 +76,7 @@ export function createDigestAccumulatorCache({
   upstashRest,
   upstashPipeline,
   readStoryTracksChunked,
+  now = Date.now,
 }) {
   if (typeof upstashRest !== 'function') throw new Error('upstashRest dependency is required');
   if (typeof upstashPipeline !== 'function') throw new Error('upstashPipeline dependency is required');
@@ -89,9 +91,12 @@ export function createDigestAccumulatorCache({
   /** @type {Map<string, string[]>} */
   const sourcesByHash = new Map();
 
-  async function ensureAccumulatorRange(accKey, windowStartMs, windowEndMs) {
+  async function ensureAccumulatorRange(accKey, windowStartMs) {
     let acc = accByKey.get(accKey);
     if (!acc) {
+      // A new sighting replaces the old score. A cutoff taken before this
+      // accumulator's first read can exclude a story already in the window.
+      const windowEndMs = now();
       const raw = await upstashRest(
         'ZRANGEBYSCORE', accKey, String(windowStartMs), String(windowEndMs), 'WITHSCORES',
       );
@@ -118,18 +123,6 @@ export function createDigestAccumulatorCache({
       acc.loadedFromMs = windowStartMs;
     }
 
-    if (windowEndMs > acc.loadedToMs) {
-      const raw = await upstashRest(
-        'ZRANGEBYSCORE', accKey, String(acc.loadedToMs), String(windowEndMs), 'WITHSCORES',
-      );
-      const parsed = parseZRangeWithScores(raw);
-      if (parsed === null) return null;
-      for (const { hash, scoreMs } of parsed) {
-        acc.entries.set(hash, scoreMs);
-      }
-      acc.loadedToMs = windowEndMs;
-    }
-
     return acc;
   }
 
@@ -145,7 +138,6 @@ export function createDigestAccumulatorCache({
    *
    * @param {string} accKey
    * @param {number} windowStartMs
-   * @param {number} windowEndMs
    * @param {readonly string[]} fields
    * @param {{ skipOnRangeFailure?: boolean }} [options]
    * @returns {Promise<{ hashes: string[], trackResults: Array<{ result: string[] }>, incomplete?: boolean, rangeReadFailed?: boolean } | null>}
@@ -153,14 +145,13 @@ export function createDigestAccumulatorCache({
   async function getAccumulatorWindow(
     accKey,
     windowStartMs,
-    windowEndMs,
     fields,
     { skipOnRangeFailure = false } = {},
   ) {
     if (!Array.isArray(fields) || fields.length === 0) {
       throw new Error('Story-track fields are required');
     }
-    const acc = await ensureAccumulatorRange(accKey, windowStartMs, windowEndMs);
+    const acc = await ensureAccumulatorRange(accKey, windowStartMs);
     if (!acc) {
       return skipOnRangeFailure
         ? { hashes: [], trackResults: [], incomplete: true, rangeReadFailed: true }
@@ -169,7 +160,7 @@ export function createDigestAccumulatorCache({
 
     const matching = [];
     for (const [hash, scoreMs] of acc.entries) {
-      if (scoreMs >= windowStartMs && scoreMs <= windowEndMs) {
+      if (scoreMs >= windowStartMs && scoreMs <= acc.loadedToMs) {
         matching.push({ hash, scoreMs });
       }
     }

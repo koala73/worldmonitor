@@ -113,6 +113,26 @@ const REPORT = {
 };
 
 describe('analytics collector health aggregate', () => {
+  it('commits increments and reads totals together so a concurrent report cannot see a partial delta', async (t) => {
+    const env = process.env;
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      calls.push({ url, commands: JSON.parse(init.body) });
+      return Response.json(pipelineResults({ writes: 41, failures: 21 }));
+    });
+    const calls = [];
+    process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'test' };
+    t.after(() => { process.env = env; });
+    // Starting from 20/31, a concurrent healthy write between the numerator
+    // and denominator updates would see 21/32 and falsely claim a breach.
+    assert.equal(shouldEmitAggregateAlert(32, 21), true);
+    assert.equal(shouldEmitAggregateAlert(42, 21), false);
+    assert.equal(await recordCollectorHealthAggregate({ ...REPORT, writes: 10 }, 1001), true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://redis.test/multi-exec');
+    assert.deepEqual(calls[0].commands.filter(([op]) => op === 'INCRBY').map(([, , delta]) => delta), ['1', '10']);
+    assert.equal(calls[0].commands.at(-1)[0], 'MGET');
+  });
+
   it('accepts only bounded allowlisted counter deltas', () => {
     assert.deepEqual(
       parseCollectorHealthReport({
