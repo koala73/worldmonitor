@@ -367,4 +367,272 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
     assert.equal(resB, 'B');
     assert.equal(ioTurnFiredBetweenStages, true, `expected setImmediate I/O callback between CPU stages, got ${events.join(' -> ')}`);
   });
+
+  it('deducts prior queue wait from buildDigest feed, adoption, enrichment, and tracking budgets', async () => {
+    const mock = makeDigestMockFetch();
+    let mgetAborted = false;
+    let classifyMgets = 0;
+    let adoptionTransactions = 0;
+
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.example.test') && (url.endsWith('/pipeline') || url.endsWith('/multi-exec'))) {
+        const cmds = JSON.parse(String(init?.body ?? '[]')) as Array<Array<string | number>>;
+        const isFeedMget = cmds.some(([verb, ...args]) =>
+          String(verb).toUpperCase() === 'MGET' && args.some((a) => String(a).startsWith('rss:feed:')));
+        if (isFeedMget) {
+          return await new Promise<Response>((_resolve, reject) => {
+            init!.signal!.addEventListener('abort', () => {
+              mgetAborted = true;
+              reject(init!.signal!.reason ?? new DOMException('Timeout', 'TimeoutError'));
+            }, { once: true });
+          });
+        }
+        if (cmds.some(([verb, ...args]) =>
+          String(verb).toUpperCase() === 'MGET' && args.some((a) => String(a).includes('classify:')))) {
+          classifyMgets += 1;
+        }
+        if (url.endsWith('/multi-exec') && cmds.some(([verb, ...args]) =>
+          String(verb).toUpperCase() === 'MGET' && args.some((a) => String(a).includes('story:alias:')))) {
+          adoptionTransactions += 1;
+        }
+      }
+      return mock.fetchImpl(input, init);
+    };
+
+    // Simulate a queued build that waited (OVERALL_DEADLINE_MS - 120ms) for a slot:
+    // the stalled MGET must abort within ~120ms instead of restarting a fresh 3s/10s budget.
+    const t0 = Date.now();
+    const priorStartedAt = t0 - (__testing__.OVERALL_DEADLINE_MS - 120);
+    await __testing__.buildDigest('energy', 'fr', new Set(), priorStartedAt);
+    const elapsedMs = Date.now() - t0;
+    assert.equal(mgetAborted, true, 'queued build MGET must abort at the remaining feed budget');
+    assert.ok(
+      elapsedMs < 800,
+      `queued build should honor remaining ~120ms feed budget rather than fresh 3000ms prefetch timeout, took ${elapsedMs}ms`,
+    );
+
+    // When a build reaches post-fetch past ADOPTION_DEADLINE_MS (but still before
+    // DIGEST_RESPONSE_TIMEOUT_MS), optional adoption and AI-cache Redis reads must skip.
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.example.test') && (url.endsWith('/pipeline') || url.endsWith('/multi-exec'))) {
+        const cmds = JSON.parse(String(init?.body ?? '[]')) as Array<Array<string | number>>;
+        if (cmds.some(([verb, ...args]) =>
+          String(verb).toUpperCase() === 'MGET' && args.some((a) => String(a).includes('classify:')))) {
+          classifyMgets += 1;
+        }
+        if (url.endsWith('/multi-exec') && cmds.some(([verb, ...args]) =>
+          String(verb).toUpperCase() === 'MGET' && args.some((a) => String(a).includes('story:alias:')))) {
+          adoptionTransactions += 1;
+        }
+      }
+      return mock.fetchImpl(input, init);
+    };
+    classifyMgets = 0;
+    adoptionTransactions = 0;
+    const warmFeedHit = JSON.stringify({
+      items: [{
+        source: 'OilPrice.com',
+        originPublisher: '',
+        originPublisherTrusted: false,
+        title: 'Brent crude rises on supply cut',
+        link: 'https://oilprice.com/article-1',
+        linkVerified: true,
+        publishedAt: Date.now(),
+        isAlert: false,
+        level: 'medium',
+        category: 'economic',
+        confidence: 0.7,
+        classSource: 'keyword',
+        importanceScore: 0,
+        credibilityScore: 0,
+        corroborationCount: 1,
+        entityCorroborationCount: 0,
+        lang: 'en',
+        description: '',
+        tickers: [],
+      }],
+      parsedTotal: 1,
+      droppedUndated: 0,
+      attempt: { source: 'cache', failure: null, negativeCache: false },
+    });
+    const baseFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.example.test') && url.endsWith('/pipeline')) {
+        const cmds = JSON.parse(String(init?.body ?? '[]')) as Array<Array<string | number>>;
+        if (cmds.length === 1 && String(cmds[0]?.[0]).toUpperCase() === 'MGET'
+          && cmds[0]!.slice(1).some((a) => String(a).startsWith('rss:feed:'))) {
+          return Response.json([{ result: cmds[0]!.slice(1).map(() => warmFeedHit) }]);
+        }
+      }
+      return baseFetch(input, init);
+    };
+    let clockOffsetMs = 0;
+    const realDateNow = Date.now;
+    Date.now = () => realDateNow() + clockOffsetMs;
+    try {
+      const origin = Date.now();
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        const res = await origFetch(input, init);
+        const url = String(input);
+        if (url.startsWith('https://redis.example.test') && url.endsWith('/pipeline')) {
+          const cmds = JSON.parse(String(init?.body ?? '[]')) as Array<Array<string | number>>;
+          if (cmds.some(([v, ...a]) => String(v).toUpperCase() === 'MGET' && a.some((k) => String(k).startsWith('rss:feed:')))) {
+            // Advance clock past ADOPTION_DEADLINE_MS (11s) while staying under DIGEST_RESPONSE_TIMEOUT_MS (14s).
+            clockOffsetMs = __testing__.ADOPTION_DEADLINE_MS + 100;
+          }
+        }
+        return res;
+      };
+      const lateDigest = await __testing__.buildDigest('energy', 'it', new Set(), origin);
+      assert.ok((lateDigest.categories['live-news']?.items.length ?? 0) > 0);
+      assert.equal(adoptionTransactions, 0, 'adoption Redis transaction must skip once ADOPTION_DEADLINE_MS from original request start has elapsed');
+      assert.equal(classifyMgets, 0, 'AI classify cache MGET must skip once ADOPTION_DEADLINE_MS from original request start has elapsed');
+    } finally {
+      Date.now = realDateNow;
+    }
+  });
+
+  it('cancels queued slot waiters and in-flight buildDigest immediately when caller AbortSignal fires', async () => {
+    const cap = __testing__.MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS;
+    const blockerReleases: Array<() => void> = [];
+    const blockers = Array.from({ length: cap - 1 }, () =>
+      __testing__.withIsolateDigestBuildSlot(Date.now() + 10_000, () =>
+        new Promise<void>((resolve) => {
+          blockerReleases.push(resolve);
+        })));
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    let inFlightMgetAborted = false;
+    let mgetStartedResolve!: () => void;
+    const mgetStarted = new Promise<void>((resolve) => {
+      mgetStartedResolve = resolve;
+    });
+    const mock = makeDigestMockFetch();
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.example.test') && url.endsWith('/pipeline')) {
+        const cmds = JSON.parse(String(init?.body ?? '[]')) as Array<Array<string | number>>;
+        const isFeedMget = cmds.some(([verb, ...args]) =>
+          String(verb).toUpperCase() === 'MGET' && args.some((a) => String(a).startsWith('rss:feed:')));
+        if (isFeedMget) {
+          mgetStartedResolve();
+          return await new Promise<Response>((_resolve, reject) => {
+            init!.signal!.addEventListener('abort', () => {
+              inFlightMgetAborted = true;
+              reject(init!.signal!.reason ?? new DOMException('Aborted', 'AbortError'));
+            }, { once: true });
+          });
+        }
+      }
+      return mock.fetchImpl(input, init);
+    };
+
+    const inFlightCancel = new AbortController();
+    const inFlightTask = __testing__.withIsolateDigestBuildSlot(
+      Date.now() + 10_000,
+      () => __testing__.buildDigest('energy', 'es', new Set(), Date.now(), inFlightCancel.signal),
+      inFlightCancel.signal,
+    );
+    await mgetStarted;
+
+    // All slots are now full; queue a waiter with its own cancel signal and abort it.
+    const queuedCancel = new AbortController();
+    let queuedWorkStarted = false;
+    const queuedTask = __testing__.withIsolateDigestBuildSlot(
+      Date.now() + 10_000,
+      async () => {
+        queuedWorkStarted = true;
+      },
+      queuedCancel.signal,
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    queuedCancel.abort(new Error('cache-layer caller timeout'));
+    await assert.rejects(queuedTask, /cache-layer caller timeout/);
+    assert.equal(queuedWorkStarted, false, 'aborted queued waiter must be evicted without running work');
+
+    // Aborting the in-flight build must cancel its MGET and free its isolate slot immediately.
+    inFlightCancel.abort(new Error('in-flight caller timeout'));
+    await assert.rejects(inFlightTask, /in-flight caller timeout/);
+    assert.equal(inFlightMgetAborted, true, 'caller abort must propagate to in-flight buildDigest fetch signal');
+
+    // Prove the freed slot is immediately reusable while the (cap - 1) blockers still hold theirs.
+    const replacementRan = await __testing__.withIsolateDigestBuildSlot(
+      Date.now() + 1_000,
+      async () => true,
+    );
+    assert.equal(replacementRan, true, 'cancelled in-flight build must release its isolate slot immediately');
+
+    for (const release of blockerReleases) release();
+    await Promise.all(blockers);
+  });
+
+  it('threads pre-queue request clock through listFeedDigest into buildDigest', async () => {
+    const cap = __testing__.MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS;
+    const realDateNow = Date.now;
+    let clockOffsetMs = 0;
+    Date.now = () => realDateNow() + clockOffsetMs;
+
+    const blockerReleases: Array<() => void> = [];
+    const blockers = Array.from({ length: cap }, () =>
+      __testing__.withIsolateDigestBuildSlot(Date.now() + 20_000, () =>
+        new Promise<void>((resolve) => {
+          blockerReleases.push(resolve);
+        })));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    const mock = makeDigestMockFetch();
+    let feedMgetAborted = false;
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.example.test') && url.endsWith('/pipeline')) {
+        const cmds = JSON.parse(String(init?.body ?? '[]')) as Array<Array<string | number>>;
+        const isFeedMget = cmds.some(([verb, ...args]) =>
+          String(verb).toUpperCase() === 'MGET' && args.some((a) => String(a).startsWith('rss:feed:')));
+        if (isFeedMget) {
+          return await new Promise<Response>((_resolve, reject) => {
+            init!.signal!.addEventListener('abort', () => {
+              feedMgetAborted = true;
+              reject(init!.signal!.reason ?? new DOMException('Timeout', 'TimeoutError'));
+            }, { once: true });
+          });
+        }
+      }
+      return mock.fetchImpl(input, init);
+    };
+
+    try {
+      const digestPromise = listFeedDigest(
+        { request: new Request('https://www.worldmonitor.app/api/news/v1/list-feed-digest?variant=energy&lang=nl') } as never,
+        { variant: 'energy', lang: 'nl' },
+      );
+      // Let listFeedDigest reach the slot wait queue, then simulate 8.85s spent
+      // waiting for a slot before one frees (leaving ~1.15s of the 10s feed budget,
+      // well below the 3s MGET prefetch cap if queue wait was charged, vs 3s if restarted).
+      await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      clockOffsetMs = __testing__.OVERALL_DEADLINE_MS - 1_150;
+      const releaseStartedAt = realDateNow();
+      blockerReleases.shift()!();
+
+      const res = await digestPromise;
+      const postReleaseWallMs = realDateNow() - releaseStartedAt;
+      assert.equal(feedMgetAborted, true, 'queued listFeedDigest MGET must abort when remaining feed budget expires');
+      assert.ok(
+        postReleaseWallMs < 1_800,
+        `listFeedDigest must deduct slot wait from feed/prefetch budget (~1.15s left, not 3s fresh prefetch), took ${postReleaseWallMs}ms`,
+      );
+      assert.ok(
+        (res.categories['live-news']?.items.length ?? 0) > 0 || res.coverage !== undefined,
+        'listFeedDigest must settle cleanly within the remaining caller budget',
+      );
+    } finally {
+      Date.now = realDateNow;
+      for (const release of blockerReleases) release();
+      await Promise.all(blockers);
+    }
+  });
 });
