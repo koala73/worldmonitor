@@ -135,13 +135,12 @@ describe('news pool layout', () => {
     assert.deepEqual(NEWS_POOL_LAYOUT, buildNewsPoolLayout(name => getOutletProfile(name)?.language ?? 'en'));
   });
 
-  it('files feeds fetched by every language under full:en by content language', () => {
-    // NRK is unscoped and the Norwegian-tagged publishers set fetchInAllLanguages,
-    // so full:en is the sole warm cell owning Norwegian feeds.
+  it('files a feed with no lang under its own cell by content language', () => {
+    // NRK is unscoped; the added Norwegian-tagged publishers have a native cell too.
     assert.equal(sourceLanguage('NRK'), 'no');
     const owners = NEWS_POOL_LAYOUT.cells.filter(cell => cell.contentLanguages.includes('no'));
-    assert.deepEqual(owners.map(cell => `${cell.edition}:${cell.lang}`), ['full:en']);
-    // Bangkok Post is fetched for Thai readers only, and publishes in English.
+    assert.deepEqual(owners.map(cell => `${cell.edition}:${cell.lang}`), ['full:en', 'full:no']);
+    // Bangkok Post is fetched for Thai readers but publishes in English.
     assert.ok(NEWS_POOL_LAYOUT.cells.find(cell => cell.edition === 'full' && cell.lang === 'th')!.contentLanguages.includes('en'));
   });
 });

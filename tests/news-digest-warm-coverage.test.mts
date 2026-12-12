@@ -1,7 +1,4 @@
-// The relay's warm cycle is the only scheduled writer of feed cache rows, so
-// pruning a warm cell is safe only if some kept cell's digest still fetches
-// every feed. Checked with the server's own reachability rule rather than a
-// copy of the pruning predicate.
+// The relay warms both shared feed rows and language-specific digest outputs.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -37,9 +34,11 @@ describe('digest warm cell coverage', () => {
     assert.deepEqual(Object.keys(VARIANT_FEEDS).filter((edition) => !withEn.has(edition)), []);
   });
 
-  it('keeps no other-language cell whose feeds another kept cell already fetches', () => {
-    const redundant = cells.filter((cell, i) => cell.lang !== 'en'
-      && uncovered(cells.filter((_, j) => j !== i)).length === 0);
-    assert.deepEqual(redundant, []);
+  it('schedules Japanese and Swahili history even when English fetches all their feeds', () => {
+    // Cmd+K reads the edition and language it requested. An English build
+    // cannot populate a different language's history or classification pool.
+    for (const lang of ['ja', 'sw']) {
+      assert.ok(cells.some(cell => cell.edition === 'full' && cell.lang === lang), lang);
+    }
   });
 });

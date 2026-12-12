@@ -33,15 +33,14 @@ describe('warm cells', () => {
   const key = (cell) => `${cell.edition}:${cell.lang}`;
   const cellKeys = new Set(cells.map(key));
 
-  it('pairs every edition with each language that owns a server feed not fetched by en, and nothing else', () => {
+  it('pairs every edition with each language it places a server feed in, and nothing else', () => {
     const expected = new Set();
     for (const feed of catalog.feeds) {
-      const ownerLang = !feed.lang || feed.strategicDefault || feed.fetchInAllLanguages ? 'en' : feed.lang;
       for (const placement of feed.placements) {
         if (placement.serverOrder === undefined) continue;
         // Intel feeds build with the full digest.
         const edition = placement.edition === 'intel' ? 'full' : placement.edition;
-        expected.add(`${edition}:${ownerLang}`);
+        expected.add(`${edition}:${feed.lang ?? 'en'}`);
       }
     }
     assert.deepEqual([...cellKeys].sort(), [...expected].sort());

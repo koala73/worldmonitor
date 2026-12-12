@@ -777,6 +777,10 @@ export function isRedisConfigured(): boolean {
 export type RedisPipelineCommand = Array<string | number>;
 export type RedisCommandResult = { result?: unknown; error?: string };
 
+function prefixPipelineArg(item: string | number): string | number {
+  return typeof item === 'string' ? prefixKey(item) : item;
+}
+
 function normalizePipelineCommand(command: RedisPipelineCommand, raw: boolean): RedisPipelineCommand {
   if (raw || command.length < 2) return [...command];
   const [verb, key, ...rest] = command;
@@ -785,13 +789,10 @@ function normalizePipelineCommand(command: RedisPipelineCommand, raw: boolean): 
   if (upperVerb === 'EVAL') {
     const keyCount = Number(rest[0]);
     if (!Number.isInteger(keyCount) || keyCount < 0 || rest.length < keyCount + 1) return [...command];
-    const keys = rest.slice(1, keyCount + 1).map((item) => typeof item === 'string' ? prefixKey(item) : item);
+    const keys = rest.slice(1, keyCount + 1).map(prefixPipelineArg);
     return [verb, key, rest[0]!, ...keys, ...rest.slice(keyCount + 1)];
   }
-  if (upperVerb === 'MGET') {
-    return [verb, ...command.slice(1).map((item) => (typeof item === 'string' ? prefixKey(item) : item))];
-  }
-  return [verb, prefixKey(key), ...rest];
+  return [verb, prefixKey(key), ...(upperVerb === 'MGET' ? rest.map(prefixPipelineArg) : rest)];
 }
 
 function resolvePipelineTimeoutMs(timeoutMs?: number): number {

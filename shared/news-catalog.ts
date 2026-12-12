@@ -251,24 +251,12 @@ export interface DigestWarmCell {
 }
 
 /**
- * The warm cell language that owns fetching this feed. Feeds reachable from
- * every language (no `lang`, `strategicDefault`, or `fetchInAllLanguages`) are
- * already fetched by `(edition, 'en')`, so they do not need their own
- * per-language warm cell.
- */
-export function warmCellLanguage(
-  feed: Pick<ServerCatalogFeed, 'lang' | 'strategicDefault' | 'fetchInAllLanguages'>,
-): string {
-  return !feed.lang || feed.strategicDefault || feed.fetchInAllLanguages ? 'en' : feed.lang;
-}
-
-/**
  * Every (edition, language) digest that is the only build fetching some feed:
- * an edition paired with each language that owns at least one server feed not
- * already fetched by `(edition, 'en')` (intel feeds build with `full`). A
- * feed's rows are written only when a digest that includes it builds, so the
- * relay's warm cycle requests each of these whether or not any reader does.
- * Editions in server layout order, languages sorted with English first.
+ * an edition paired with each language it places a server feed in (a feed with
+ * no `lang` is English; intel feeds build with `full`). A feed's rows are
+ * written only when a digest that includes it builds, so the relay's warm cycle
+ * requests each of these whether or not any reader does. Editions in server
+ * layout order, languages sorted with English first.
  */
 export function buildDigestWarmCells(): DigestWarmCell[] {
   const variantFeeds = buildServerVariantFeeds();
@@ -276,7 +264,7 @@ export function buildDigestWarmCells(): DigestWarmCell[] {
   for (const edition of Object.keys(NEWS_CATALOG.layout.server)) {
     const feeds = Object.values(variantFeeds[edition] ?? {}).flat();
     if (edition === 'full') feeds.push(...buildServerIntelSources());
-    const langs = [...new Set(feeds.map(warmCellLanguage))]
+    const langs = [...new Set(feeds.map((feed) => feed.lang ?? 'en'))]
       .sort((a, b) => (a === 'en' ? -1 : b === 'en' ? 1 : a.localeCompare(b)));
     for (const lang of langs) cells.push({ edition, lang });
   }
@@ -285,9 +273,9 @@ export function buildDigestWarmCells(): DigestWarmCell[] {
 
 export interface NewsPoolCell extends DigestWarmCell {
   /**
-   * Content languages of the feeds owned by this cell. Feeds fetched in every
-   * language (no `lang`, `strategicDefault`, or `fetchInAllLanguages`) are
-   * counted under `en`, their owning cell, whatever language they publish in.
+   * Content languages of the feeds only this cell fetches. A feed with no
+   * `lang` is fetched by every language cell of its edition and counted under
+   * `en`, its own cell, whatever language it publishes in.
    */
   contentLanguages: string[];
 }
@@ -316,7 +304,7 @@ export function buildNewsPoolLayout(contentLanguage: (sourceName: string) => str
   const cells = buildDigestWarmCells().map((cell) => {
     const feeds = Object.values(variantFeeds[cell.edition] ?? {}).flat();
     if (cell.edition === 'full') feeds.push(...buildServerIntelSources());
-    const own = feeds.filter((feed) => warmCellLanguage(feed) === cell.lang);
+    const own = feeds.filter((feed) => (feed.lang ?? 'en') === cell.lang);
     const contentLanguages = [...new Set(own.map((feed) => contentLanguage(feed.name)))].sort(englishFirst);
     return { ...cell, contentLanguages };
   });
