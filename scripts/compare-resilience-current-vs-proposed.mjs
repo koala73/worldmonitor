@@ -636,11 +636,11 @@ function applyExtractionRule(rule, sources, countryCode, scorerHelpers = {}) {
 }
 
 async function readExtractionSources(countryCode, reader) {
-  // Displacement summary is year-scoped — the scorer reads the current
-  // calendar year (see _dimension-scorers#scoreSocialCohesion). We use
-  // the same resolver so the harness pulls the same payload the scorer
-  // would at the moment of execution.
+  // Match the scorer's previous-year fallback while the new summary is missing.
   const currentYear = new Date().getUTCFullYear();
+  const readDisplacement = async () =>
+    (await reader(`displacement:summary:v1:${currentYear}`))
+    ?? reader(`displacement:summary:v1:${currentYear - 1}`);
   // PR 1 v2 energy bulk keys. Fetched once per country (the memoized
   // reader de-dupes; these bulk payloads aren't country-scoped in the
   // key, so all 220 country iterations share one fetch per key.)
@@ -683,7 +683,7 @@ async function readExtractionSources(countryCode, reader) {
     reader('conflict:ucdp-events:v1'),
     reader('unrest:events:v1'),
     reader('news:threat:summary:v1'),
-    reader(`displacement:summary:v1:${currentYear}`),
+    readDisplacement(),
     reader('intelligence:social:reddit:v1'),
     reader('trade:restrictions:v1:tariff-overview:50'),
     reader('trade:barriers:v1:tariff-gap:50'),

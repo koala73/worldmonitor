@@ -59,6 +59,9 @@ describe('fetchWidestTechEvents produces an unnarrowed payload (#5603 review)', 
       return new Response(`<rss><channel><item>
         <title>Dev Events DST Fixture</title><guid>dst-fixture</guid>
         <description>Happening on March 8, 2026 online.</description>
+      </item><item>
+        <title>Dev Events DST Fixture</title><guid>next-fixture</guid>
+        <description>Happening on March 15, 2026 online.</description>
       </item></channel></rss>`);
     }) as typeof globalThis.fetch;
   });
@@ -85,6 +88,7 @@ describe('fetchWidestTechEvents produces an unnarrowed payload (#5603 review)', 
       const event = response?.events.find(e => e.id === 'dst-fixture');
       assert.equal(event?.startDate, '2026-03-08');
       assert.equal(event?.endDate, '2026-03-08');
+      assert.equal(response?.events.find(e => e.id === 'next-fixture')?.startDate, '2026-03-15');
     } finally {
       mock.timers.reset();
     }

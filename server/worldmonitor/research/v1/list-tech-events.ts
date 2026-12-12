@@ -311,11 +311,10 @@ async function fetchAllTechEvents(): Promise<ListTechEventsResponse> {
     console.warn(`[tech-events] dev.events RSS: no data (direct + relay both failed)`);
   }
 
-  // Deduplicate by title similarity (rough match)
+  // Deduplicate by normalized title and start date
   const seen = new Set<string>();
   events = events.filter(e => {
-    const year = e.startDate.slice(0, 4);
-    const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + year;
+    const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + e.startDate;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

@@ -246,10 +246,10 @@ async function fetchTechEvents() {
     }
   } catch (e) { console.warn(`  dev.events RSS: ${e.message}`); }
 
-  // Deduplicate
+  // Deduplicate by normalized title and start date
   const seen = new Set();
   const deduped = events.filter(e => {
-    const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + e.startDate.slice(0, 4);
+    const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + e.startDate;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

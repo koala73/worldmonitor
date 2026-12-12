@@ -114,13 +114,20 @@ test('the relay preserves data during an outage and publishes after recovery', a
   await seed();
   assert.equal(writes.length, 0);
   assert.ok(warnings.some(message => message.includes('preserving last good data')));
-  feed = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:recovery\nSUMMARY:Recovery conference\nDTSTART;VALUE=DATE:20261002\nEND:VEVENT\nEND:VCALENDAR';
+  feed = [
+    'BEGIN:VCALENDAR',
+    ...['20260902', '20261002', '20261002'].flatMap((date, index) => [
+      'BEGIN:VEVENT', `UID:recovery-${index}`, 'SUMMARY:Recovery conference',
+      `DTSTART;VALUE=DATE:${date}`, 'END:VEVENT',
+    ]),
+    'END:VCALENDAR',
+  ].join('\n');
   await seed();
   assert.deepEqual(writes.map(([key]) => key), [
     'research:tech-events:v1',
     'research:tech-events-bootstrap:v1',
     RELAY_META_KEY,
   ]);
-  assert.equal(writes[0][1].events.length, 1);
+  assert.deepEqual(Array.from(writes[0][1].events, event => event.startDate), ['2026-09-02', '2026-10-02']);
   assert.equal(writes[0][1].events[0].source, 'techmeme');
 });
