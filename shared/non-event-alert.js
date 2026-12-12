@@ -105,15 +105,19 @@ const EVENT_CLAUSE_VERB_RE =
   /\b(?:attacks?|attacked|attacking|bombs?|bombed|bombing|strikes?|striking|struck|kills?|killed|killing|hits?|hitting|sinks?|sank|sunk|fires?|fired|firing|launches?|launched|launching|seizes?|seized|seizing|closes?|closed|closing|invades?|invaded|invading|destroys?|destroyed|destroying|shells?|shelled|shelling|pounds?|pounded|pounding|storms?|stormed|storming|blasts?|shoots?|shot|downs?|downed|targets?|targeted|raids?|halts?|blocks?|retaliates?|warns?|vows?)\b/i;
 
 // A toll update under ten ("Death toll in Israel strike on tents sheltering
-// Gaza displaced people rises to two") is a follow-up on an earlier strike and
-// below the classifier's mass-casualty bar. The repeat check skips an updated
-// figure only when the first report was alerted, so an update on a strike that
-// never alerted paged everyone (#12375). Only a headline that opens with the
-// toll and ends its claim at the count is matched. Ten or more, a count that
-// starts a larger number ("9,000", "two dozen") and a tail that reports
-// something else ("rises to nine as second wave of drones hits port") are left
-// to the classifier: a missed cap costs one extra alert, a wrong cap silently
-// drops a critical one.
+// Gaza displaced people rises to two") is a follow-up on a strike that was
+// already reported. The classify prompt asks for high on a follow-up, and the
+// model sometimes answers critical. The repeat check skips an updated figure
+// only when the first report was alerted, so an update on a strike that never
+// alerted paged everyone (#12375). Only a headline that opens with the toll
+// and ends its claim at the count is matched. Ten or more, a count that starts
+// a larger number ("9,000", "two dozen") and a tail that reports something
+// else ("rises to nine as second wave of drones hits port") are left to the
+// classifier: a missed cap costs one extra alert, a wrong cap silently drops a
+// critical one. isRunningTally leaves a single-attack toll alone at any count,
+// because it has no threshold and a toll of 11 can be the alert; this rule
+// takes only the counts under ten. The strike's own report ("Israeli strike
+// kills two in Gaza tents") is not a toll update and is not matched.
 const SMALL_TOLL_UPDATE_RE =
   /^\s*["'“‘[(]*(?:[^:;,]{1,40}:\s+)?(?:[\p{L}’'-]+\s+){0,3}toll\b[^;:]{0,140}?\b(?:(?:rises|rose|climbs|climbed|jumps|jumped|increases|increased|grows|grew)\s+to|reaches|reached)\s+(?:[1-9]|one|two|three|four|five|six|seven|eight|nine)\b(?![\d-]|[,.]\d|\s+(?:dozen|hundred|thousand|million)\b)(?=$|\s*[,|(–—-]|\s+(?:as|after|amid|while|following|in|with|and|says?)\b)(.*)$/iu;
 const TOLL_TAIL_NEW_EVENT_RE = /;|\b(?:new|fresh|another|second|third|latest|again)\b/i;
