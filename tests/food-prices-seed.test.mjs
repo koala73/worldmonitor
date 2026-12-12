@@ -110,6 +110,10 @@ test('each food bundle section leaves its fetch phase the snapshot read and marg
   const sections = extractBundleSections(readFileSync(new URL('../scripts/seed-bundle-macro.mjs', import.meta.url), 'utf8'));
   for (const source of sources) {
     const section = sections.find(section => section.script === `seed-food-prices-${source.id}.mjs`);
+    if (source.parkedIssue) {
+      assert.equal(section, undefined, `${source.id} is parked (#${source.parkedIssue}) and must not be scheduled`);
+      continue;
+    }
     assert.ok(section, source.id);
     const wanted = source.fetchBudgetMs + FOOD_FETCH_MARGIN_MS;
     // The runner's section timeout must not clamp runSeed's fetch deadline below the collection

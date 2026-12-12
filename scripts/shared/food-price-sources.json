@@ -98,6 +98,7 @@
     "maxFetchAgeDays": 3,
     "maxContentAgeDays": 7,
     "fetchBudgetMs": 60000,
+    "parkedIssue": 12290,
     "attribution": "Trading Corporation of Bangladesh (TCB), Dhaka daily retail market prices"
   },
   {
