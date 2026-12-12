@@ -540,6 +540,14 @@ describe('api/mcp.ts — MCP 2026-07-28 era detection and validation', () => {
       return post(modernBody(id, 'server/discover'), headers, path);
     }
 
+    it('preserves skills and summaries without checkout on the Claude directory URL', async () => {
+      const res = await discover(modernHeaders('server/discover'), '/mcp?client=claude');
+      assert.equal(res.status, 200, res.brief);
+      assert.match(res.json.result.instructions, /summaries/);
+      assert.match(res.json.result.instructions, /skills\/list/);
+      assert.doesNotMatch(res.json.result.instructions, /start_upgrade/);
+    });
+
     it('serves server/discover with every version, initialize capabilities minus logging, and serverInfo', async () => {
       const init = await post(legacyInitializeBody(), baseHeaders({ Accept: 'application/json' }));
       assert.equal(init.status, 200, init.brief);

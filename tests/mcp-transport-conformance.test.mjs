@@ -608,8 +608,8 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
     return { sessionId, eventId: event.id };
   }
 
-  function replayAs(bearer, { sessionId, eventId }) {
-    return fetch(server.url, {
+  function replayAs(bearer, { sessionId, eventId }, url = server.url) {
+    return fetch(url, {
       method: 'GET',
       headers: {
         Accept: 'text/event-stream',
@@ -635,6 +635,13 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
       /different server instance/,
       'an owner mismatch must be indistinguishable from an ordinary replay miss',
     );
+  });
+
+  it('does not replay the default catalog into the same user’s Claude directory connection', async () => {
+    admitTwoPrincipals();
+    const owner = await openBufferedStream(PRO_BEARER);
+    const replay = await replayAs(PRO_BEARER, owner, server.url + '?client=claude');
+    assert.equal(replay.status, 404);
   });
 
   it('still replays for the principal that stored the stream', async () => {
