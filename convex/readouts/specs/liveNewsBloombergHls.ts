@@ -22,49 +22,74 @@ export const LIVE_VIDEO_FAILURE_PROPERTY_SPLITS = [
   { event: "live-video-attempt-failed", propertyName: "slot" },
   { event: "live-video-attempt-failed", propertyName: "outcome" },
 ] as const;
+export const BLOOMBERG_HLS_FATAL_JOINT_FILTER_ID = "bloomberg_hls_fatal";
+export const LIVE_VIDEO_FAILURE_JOINT_FILTERS = [
+  {
+    id: BLOOMBERG_HLS_FATAL_JOINT_FILTER_ID,
+    event: "live-video-attempt-failed",
+    match: {
+      slot: "live-news/bloomberg",
+      outcome: "hls-fatal",
+    },
+  },
+] as const;
+
+function buildBrokenBloombergEvaluation(
+  errMsg: string,
+  opts: { period: string; now: number },
+): SpecEvaluation {
+  return {
+    experimentId: "live-news-bloomberg-hls",
+    period: opts.period,
+    evaluatedAt: opts.now,
+    verdict: "BROKEN",
+    phase: "running",
+    needsAction: true,
+    nextAction: "Investigate Umami live-video-attempt-failed read for #10455",
+    cause: errMsg,
+    primaryLabel: "Bloomberg HLS fatal rate (7d)",
+    primaryValue: "n/a",
+    primaryNumeric: null,
+    vsPassKill: "BROKEN (umami)",
+    windowProgress: `rolling ${BLOOMBERG_HLS_WINDOW_DAYS}d`,
+    guardrails: [
+      {
+        id: "umami_source",
+        label: "Umami live-video read",
+        severity: "red",
+        triggered: true,
+        summary: errMsg,
+      },
+    ],
+    detailSlots: [
+      {
+        kind: "alert_card",
+        label: "Umami read failed",
+        severity: "red",
+        lines: [errMsg],
+      },
+    ],
+    immediateAlerts: [],
+  };
+}
 
 export function evaluateLiveNewsBloombergHls(
   umamiResult: AdapterResult<UmamiEventsSnapshot>,
   opts: { period: string; now: number },
 ): SpecEvaluation {
   if (umamiResult.error || !umamiResult.value) {
-    const errMsg = umamiResult.error?.message ?? "umami failed";
-    return {
-      experimentId: "live-news-bloomberg-hls",
-      period: opts.period,
-      evaluatedAt: opts.now,
-      verdict: "BROKEN",
-      phase: "running",
-      needsAction: true,
-      nextAction: "Investigate Umami live-video-attempt-failed read for #10455",
-      cause: errMsg,
-      primaryLabel: "Bloomberg HLS fatal rate (7d)",
-      primaryValue: "n/a",
-      primaryNumeric: null,
-      vsPassKill: "BROKEN (umami)",
-      windowProgress: `rolling ${BLOOMBERG_HLS_WINDOW_DAYS}d`,
-      guardrails: [
-        {
-          id: "umami_source",
-          label: "Umami live-video read",
-          severity: "red",
-          triggered: true,
-          summary: errMsg,
-        },
-      ],
-      detailSlots: [
-        {
-          kind: "alert_card",
-          label: "Umami read failed",
-          severity: "red",
-          lines: [errMsg],
-        },
-      ],
-      immediateAlerts: [],
-    };
+    return buildBrokenBloombergEvaluation(umamiResult.error?.message ?? "umami failed", opts);
   }
 
   const umami = umamiResult.value;
+  const bloombergHlsFatal = umami.totalsByJointFilter?.[BLOOMBERG_HLS_FATAL_JOINT_FILTER_ID];
+  if (typeof bloombergHlsFatal !== "number" || !Number.isFinite(bloombergHlsFatal) || bloombergHlsFatal < 0) {
+    return buildBrokenBloombergEvaluation(
+      `Umami snapshot missing joint ${BLOOMBERG_HLS_FATAL_JOINT_FILTER_ID} count`,
+      opts,
+    );
+  }
+
   const totalFailures = umami.totals["live-video-attempt-failed"] ?? 0;
   const bySlot = umami.totalsByProperty?.["live-video-attempt-failed"]?.slot ?? {};
   const byOutcome = umami.totalsByProperty?.["live-video-attempt-failed"]?.outcome ?? {};
@@ -72,19 +97,8 @@ export function evaluateLiveNewsBloombergHls(
 
   const bloombergFailed = bySlot["live-news/bloomberg"] ?? 0;
   const hlsFatalTotal = byOutcome["hls-fatal"] ?? 0;
-  // Umami /event-data/values and /metrics?type=event are separate requests; if live
-  // events arrive between calls, marginals can exceed totalFailures. Detect that
-  // inconsistency so Fréchet lower bounds never fabricate a KILL from drifted snapshots.
-  const marginalsInconsistent =
-    bloombergFailed > totalFailures || hlsFatalTotal > totalFailures;
-  const boundedBloombergHlsFatal = Math.min(bloombergFailed, hlsFatalTotal);
-  const lowerBoundBloombergHlsFatal = marginalsInconsistent
-    ? 0
-    : Math.max(0, bloombergFailed + hlsFatalTotal - totalFailures);
-  const boundedRatePct =
-    dashboardVisits > 0 ? (boundedBloombergHlsFatal / dashboardVisits) * 100 : null;
-  const lowerBoundRatePct =
-    dashboardVisits > 0 ? (lowerBoundBloombergHlsFatal / dashboardVisits) * 100 : null;
+  const bloombergHlsFatalRatePct =
+    dashboardVisits > 0 ? (bloombergHlsFatal / dashboardVisits) * 100 : null;
   const bloombergAllRatePct =
     dashboardVisits > 0 ? (bloombergFailed / dashboardVisits) * 100 : null;
 
@@ -115,39 +129,31 @@ export function evaluateLiveNewsBloombergHls(
     verdict = "INCONCLUSIVE";
     phase = "running";
     needsAction = true;
-    const note = umamiResult.coverage.notes.join("; ") || "Umami /dashboard path coverage incomplete/truncated";
-    cause = `Incomplete Umami path coverage (${note}); refusing to evaluate Bloomberg HLS rate bounds on a partial denominator`;
-    nextAction = "Inspect Umami /dashboard path pagination coverage for #10455";
-  } else if (dashboardVisits < BLOOMBERG_HLS_MIN_DASHBOARD_VISITS || boundedRatePct === null || lowerBoundRatePct === null) {
+    const note = umamiResult.coverage.notes.join("; ") || "Umami coverage incomplete/truncated";
+    cause = `Incomplete Umami coverage (${note}); refusing to evaluate Bloomberg HLS rate on incomplete data`;
+    nextAction = "Inspect Umami pagination coverage for #10455";
+  } else if (dashboardVisits < BLOOMBERG_HLS_MIN_DASHBOARD_VISITS || bloombergHlsFatalRatePct === null) {
     verdict = "INCONCLUSIVE";
     phase = "running";
     needsAction = false;
     cause = `Insufficient 7d /dashboard sample (${dashboardVisits} visits < ${BLOOMBERG_HLS_MIN_DASHBOARD_VISITS})`;
-  } else if (boundedRatePct < BLOOMBERG_HLS_PASS_MAX_PCT) {
+  } else if (bloombergHlsFatalRatePct < BLOOMBERG_HLS_PASS_MAX_PCT) {
     verdict = "PASS";
     phase = "final";
     needsAction = true;
-    cause = `7d Bloomberg hls-fatal upper bound is ${boundedRatePct.toFixed(2)}% (< ${BLOOMBERG_HLS_PASS_MAX_PCT}% target, down from ~${BLOOMBERG_HLS_BASELINE_PCT}% baseline)`;
+    cause = `7d Bloomberg hls-fatal rate is ${bloombergHlsFatalRatePct.toFixed(2)}% (${bloombergHlsFatal}/${dashboardVisits.toLocaleString("en-US")} /dashboard visits, < ${BLOOMBERG_HLS_PASS_MAX_PCT}% target, down from ~${BLOOMBERG_HLS_BASELINE_PCT}% baseline)`;
     nextAction = "Verify a fresh anonymous session plays within ~3s and close P0 #10455";
-  } else if (!marginalsInconsistent && lowerBoundRatePct >= BLOOMBERG_HLS_PASS_MAX_PCT) {
+  } else {
     verdict = "KILL";
     phase = "running";
     needsAction = true;
-    cause = `7d Bloomberg hls-fatal lower bound is ${lowerBoundRatePct.toFixed(2)}% (range ${lowerBoundRatePct.toFixed(2)}%–${boundedRatePct.toFixed(2)}%, proven >= ${BLOOMBERG_HLS_PASS_MAX_PCT}% close line)`;
+    cause = `7d Bloomberg hls-fatal rate is ${bloombergHlsFatalRatePct.toFixed(2)}% (${bloombergHlsFatal}/${dashboardVisits.toLocaleString("en-US")} /dashboard visits, >= ${BLOOMBERG_HLS_PASS_MAX_PCT}% close line)`;
     nextAction = "Investigate remaining Bloomberg HLS failures and channel fallback order (#10455)";
-  } else {
-    verdict = "INCONCLUSIVE";
-    phase = "running";
-    needsAction = true;
-    cause = marginalsInconsistent
-      ? `Umami event total (${totalFailures}) and property splits (bloomberg=${bloombergFailed}, hls-fatal=${hlsFatalTotal}) drifted across live requests; cannot prove >= ${BLOOMBERG_HLS_PASS_MAX_PCT}% breach`
-      : `7d Bloomberg hls-fatal marginals span ${lowerBoundRatePct.toFixed(2)}%–${boundedRatePct.toFixed(2)}% (bloomberg=${bloombergFailed}, hls-fatal=${hlsFatalTotal}, total=${totalFailures}); joint rate cannot be proven < or >= ${BLOOMBERG_HLS_PASS_MAX_PCT}% from single-property marginals`;
-    nextAction = "Check joint slot=live-news/bloomberg + outcome=hls-fatal rate in Umami before closing #10455";
   }
 
   const primaryValue =
-    boundedRatePct !== null
-      ? `<=${boundedRatePct.toFixed(2)}% (${boundedBloombergHlsFatal}/${dashboardVisits.toLocaleString("en-US")})`
+    bloombergHlsFatalRatePct !== null
+      ? `${bloombergHlsFatalRatePct.toFixed(2)}% (${bloombergHlsFatal}/${dashboardVisits.toLocaleString("en-US")})`
       : "n/a";
 
   const topSlots = Object.entries(bySlot)
@@ -162,10 +168,10 @@ export function evaluateLiveNewsBloombergHls(
       accent: verdict === "PASS" ? "green" : verdict === "KILL" ? "red" : "amber",
       rows: [
         {
-          label: "Bloomberg hls-fatal bounds",
+          label: "Bloomberg hls-fatal",
           value:
-            boundedRatePct !== null && lowerBoundRatePct !== null
-              ? `${lowerBoundRatePct.toFixed(2)}%–${boundedRatePct.toFixed(2)}% (${lowerBoundBloombergHlsFatal}–${boundedBloombergHlsFatal} / ${dashboardVisits.toLocaleString("en-US")} /dashboard visits)`
+            bloombergHlsFatalRatePct !== null
+              ? `${bloombergHlsFatalRatePct.toFixed(2)}% (${bloombergHlsFatal} / ${dashboardVisits.toLocaleString("en-US")} /dashboard visits)`
               : "n/a",
         },
         {
@@ -181,7 +187,7 @@ export function evaluateLiveNewsBloombergHls(
           value: `~${BLOOMBERG_HLS_BASELINE_PCT}% baseline (Nov 11) → target < ${BLOOMBERG_HLS_PASS_MAX_PCT}%`,
         },
       ],
-      note: "Bounds use Fréchet marginals [max(0, bloomberg + hls-fatal - total), min(bloomberg, hls-fatal)]; if upper bound < 1%, true Bloomberg hls-fatal is guaranteed < 1%; if lower bound >= 1%, breach is proven.",
+      note: "Exact joint count of live-video-attempt-failed events matching slot=live-news/bloomberg AND outcome=hls-fatal.",
     },
     ...(topSlots.length > 0
       ? [
@@ -206,7 +212,7 @@ export function evaluateLiveNewsBloombergHls(
     cause,
     primaryLabel: "Bloomberg HLS fatal rate (7d)",
     primaryValue,
-    primaryNumeric: boundedRatePct,
+    primaryNumeric: bloombergHlsFatalRatePct,
     vsPassKill: `pass < ${BLOOMBERG_HLS_PASS_MAX_PCT}% · baseline ~${BLOOMBERG_HLS_BASELINE_PCT}%`,
     windowProgress: `rolling ${BLOOMBERG_HLS_WINDOW_DAYS}d`,
     guardrails,
@@ -215,10 +221,8 @@ export function evaluateLiveNewsBloombergHls(
       totalFailures,
       bloombergFailed,
       hlsFatalTotal,
-      lowerBoundBloombergHlsFatal,
-      boundedBloombergHlsFatal,
-      lowerBoundRatePct,
-      boundedRatePct,
+      bloombergHlsFatal,
+      bloombergHlsFatalRatePct,
     },
     detailSlots,
     immediateAlerts: [],
@@ -248,6 +252,7 @@ export const liveNewsBloombergHlsSpec: ReadoutSpecDefinition = {
   minimumSample: "7 days (>= 1,000 /dashboard visits)",
   dataSources: ["umami"],
   cadence: { kind: "weekly", dayOfWeek: "thursday" },
+  specVersion: 2,
   schedule: {
     upstream: "Live Umami /dashboard HLS failure events (rolling 7d)",
   },
@@ -261,6 +266,7 @@ export const liveNewsBloombergHlsSpec: ReadoutSpecDefinition = {
       windowEndMs,
       eventNames: LIVE_VIDEO_FAILURE_EVENTS,
       propertySplits: LIVE_VIDEO_FAILURE_PROPERTY_SPLITS,
+      jointPropertyFilters: LIVE_VIDEO_FAILURE_JOINT_FILTERS,
       exactPaths: ["/dashboard"],
       username: ctx.env?.UMAMI_API_USERNAME,
       password: ctx.env?.UMAMI_API_PASSWORD,
