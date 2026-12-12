@@ -579,6 +579,7 @@ describe('sources catalog provider names', () => {
     assert.equal(sourceProviderDisplayName('airlinegeeks.com', ['airlinegeeks.com']), 'AirlineGeeks');
     assert.equal(sourceProviderDisplayName('feeds.arstechnica.com', ['feeds.arstechnica.com']), 'Ars Technica');
     assert.equal(sourceProviderDisplayName('api.gdeltproject.org', ['api.gdeltproject.org']), 'GDELT');
+    assert.equal(sourceProviderDisplayName('rss.unian.net', ['rss.unian.net']), 'UNIAN');
   });
 });
 

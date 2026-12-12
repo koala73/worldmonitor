@@ -476,6 +476,7 @@ const HOST_ORIGINS = Object.freeze({
   'thenextweb.com': 'NL',
   'tvp.info': 'PL',
   'ukrinform.net': 'UA',
+  'rss.unian.net': 'UA',
   'understandingwar.org': 'US',
   'wilsoncenter.org': 'US',
   'wublockchain.com': 'CN',

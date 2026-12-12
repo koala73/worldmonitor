@@ -12235,6 +12235,20 @@
       ]
     },
     {
+      "host": "rss.unian.net",
+      "provider": "rss.unian.net",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit rss.unian.net and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "rstp.st",
       "provider": "rstp.st",
       "kind": "feed",

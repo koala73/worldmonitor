@@ -354,6 +354,7 @@ export default [
   "rss.politico.com",
   "rss.rtbf.be",
   "rss.timesofmalta.com",
+  "rss.unian.net",
   "rstp.st",
   "rt-english.com",
   "rtd.dj",

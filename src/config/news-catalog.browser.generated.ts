@@ -728,6 +728,18 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
           "digestLang": "uk"
         },
         {
+          "name": "UNIAN",
+          "url": "https://rss.unian.net/site/news_ukr.rss",
+          "lang": "uk",
+          "digestLang": "uk"
+        },
+        {
+          "name": "BBC Ukrainian",
+          "url": "https://feeds.bbci.co.uk/ukrainian/rss.xml",
+          "lang": "uk",
+          "digestLang": "uk"
+        },
+        {
           "name": "Moscow Times",
           "url": "https://www.themoscowtimes.com/rss/news"
         },
