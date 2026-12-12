@@ -114,13 +114,13 @@ async function decode(id, transport) {
 async function resolveGoogleNewsArticleLink(link, { transport, allowedHosts, cache }) {
   const id = googleNewsArticleId(link);
   if (!id) return { link, outcome: 'not-google' };
-  const cached = cache?.get(id);
-  if (cached) return { link: cached, outcome: 'cached' };
+  // A cached null is a refusal: each caller keeps its own spelling of the link.
+  if (cache?.has(id)) return { link: cache.get(id) ?? link, outcome: 'cached' };
   // Sightings of one article that overlap share a single lookup.
   const inflight = cache ? inflightLookups(cache) : null;
   let pending = inflight?.get(id);
   if (!pending) {
-    pending = lookup(id, transport, allowedHosts, link, cache);
+    pending = lookup(id, transport, allowedHosts, cache);
     inflight?.set(id, pending);
     pending.finally(() => inflight?.delete(id));
   }
@@ -135,7 +135,7 @@ function inflightLookups(cache) {
   return inflight;
 }
 
-async function lookup(id, transport, allowedHosts, link, cache) {
+async function lookup(id, transport, allowedHosts, cache) {
   let decoded;
   try {
     decoded = await decode(id, transport);
@@ -146,10 +146,9 @@ async function lookup(id, transport, allowedHosts, link, cache) {
   // Google's answer for an id does not change, so an off-catalog one is kept
   // too: the Google link stands without asking again.
   const allowed = isAllowedPublisherUrl(decoded.url, allowedHosts);
-  const kept = allowed ? decoded.url : link;
   if (cache) {
     if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value);
-    cache.set(id, kept);
+    cache.set(id, allowed ? decoded.url : null);
   }
   return allowed ? { url: decoded.url, outcome: 'resolved' } : { outcome: 'off-catalog' };
 }
@@ -177,10 +176,27 @@ function createGoogleNewsTransport({ fetchImpl, proxyFetchImpl, proxy, timeoutMs
       if (!proxy || !proxyFetchImpl) throw err;
     }
     if (direct && (!BLOCKED_STATUSES.has(direct.status) || !proxy || !proxyFetchImpl)) return direct;
-    // proxyFetch returns a redirect as-is; follow Google's own, nowhere else.
+    // proxyFetch times its tunnel and its response separately, and each
+    // redirect starts over, so one deadline bounds the whole attempt. A hop
+    // still running at the deadline is abandoned; its own timeouts end it.
+    const deadline = Date.now() + proxyTimeoutMs;
+    let timer;
+    const expired = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`proxy deadline of ${proxyTimeoutMs}ms passed`)), proxyTimeoutMs);
+    });
+    try {
+      return await Promise.race([followProxied(url, { method, headers, body }, deadline), expired]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // proxyFetch returns a redirect as-is; follow Google's own, nowhere else.
+  async function followProxied(url, init, deadline) {
     let target = url;
     for (let hop = 0; ; hop++) {
-      const res = await proxyFetchImpl(target, proxy, { method, headers, body, accept: headers.Accept ?? '*/*', timeoutMs: proxyTimeoutMs, maxResponseBytes: 2 * 1024 * 1024 });
+      const timeoutMs = Math.max(1, deadline - Date.now());
+      const res = await proxyFetchImpl(target, proxy, { method: init.method, headers: init.headers, body: init.body, accept: init.headers.Accept ?? '*/*', timeoutMs, maxResponseBytes: 2 * 1024 * 1024 });
       const next = REDIRECT_STATUSES.has(res.status) && res.location ? URL.parse(res.location, target) : null;
       if (next && hop < MAX_REDIRECTS && next.protocol === 'https:' && next.hostname === GOOGLE_NEWS_HOST) {
         target = next.href;
@@ -188,7 +204,7 @@ function createGoogleNewsTransport({ fetchImpl, proxyFetchImpl, proxy, timeoutMs
       }
       return { status: res.status, text: Buffer.isBuffer(res.buffer) ? res.buffer.toString('utf8') : String(res.buffer ?? '') };
     }
-  };
+  }
 }
 
 /**

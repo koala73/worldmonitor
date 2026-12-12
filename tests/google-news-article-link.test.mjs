@@ -152,6 +152,8 @@ describe('resolveGoogleNewsArticleLink', () => {
     const second = googleTransport({ batch: offCatalog });
     assert.deepEqual(await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport: second.transport, allowedHosts: CATALOG_HOSTS, cache }), { link: GOOGLE_LINK, outcome: 'cached' });
     assert.equal(second.calls.length, 0);
+    const otherSpelling = `https://news.google.com/rss/articles/${ID}?oc=5&hl=en-US`;
+    assert.deepEqual(await resolveGoogleNewsArticleLink(otherSpelling, { transport: second.transport, allowedHosts: CATALOG_HOSTS, cache }), { link: otherSpelling, outcome: 'cached' }, 'a cached refusal hands each caller its own link back');
   });
 
   it('shares one lookup between overlapping sightings of the same article', async () => {
@@ -230,6 +232,24 @@ describe('createGoogleNewsTransport', () => {
     assert.deepEqual(await transport('https://news.google.com/a', init), { status: 200, text: 'page' });
     assert.deepEqual(await transport('https://news.google.com/b', init), { status: 302, text: '' });
     assert.deepEqual(hops, ['https://news.google.com/a', 'https://news.google.com/a?hl=en-US', 'https://news.google.com/b']);
+  });
+
+  it('bounds the whole proxied attempt, redirects included, by one deadline', async () => {
+    const slowHop = (delayMs, res) => (_url, _proxy, options) => new Promise((done) => setTimeout(() => done({ ...res, budget: options.timeoutMs }), delayMs));
+    const stalled = createGoogleNewsTransport({ fetchImpl: async () => response(429, ''), proxyFetchImpl: slowHop(200, { status: 200, location: '', buffer: Buffer.from('late') }), proxy: PROXY, proxyTimeoutMs: 40 });
+    const started = Date.now();
+    await assert.rejects(stalled('https://news.google.com/a', init), /deadline/);
+    assert.ok(Date.now() - started < 150, 'a stage that ignores its own timeout cannot stretch the attempt');
+
+    const budgets = [];
+    const redirecting = async (url, _proxy, options) => {
+      budgets.push(options.timeoutMs);
+      await new Promise((done) => setTimeout(done, 25));
+      return { status: 302, location: `${url}x`, buffer: Buffer.from('') };
+    };
+    const chain = createGoogleNewsTransport({ fetchImpl: async () => response(429, ''), proxyFetchImpl: redirecting, proxy: PROXY, proxyTimeoutMs: 60 });
+    await assert.rejects(chain('https://news.google.com/a', init), /deadline/);
+    assert.ok(budgets.length >= 2 && budgets[1] < budgets[0], 'each hop gets what is left, not a fresh budget');
   });
 
   it('does not retry an answer that is not a block', async () => {

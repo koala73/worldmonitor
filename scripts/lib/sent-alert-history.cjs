@@ -86,10 +86,13 @@ function buildSentAlertRecord({ title, source, link, sourceLink, eventType, seve
     ? [...new Set(channels.filter((channel) => typeof channel === 'string' && channel))].map((channel) => channel.slice(0, SENT_ALERT_LABEL_MAX))
     : [];
   const shapedSourceLink = httpLink(sourceLink);
+  // A feed link that cannot be stored whole could not be matched against a
+  // later block, so the row keeps no click target instead (#12377).
+  const sourceLost = typeof sourceLink === 'string' && sourceLink.trim() !== '' && !shapedSourceLink;
   return {
     title: shapedTitle,
     source: boundedText(source, SENT_ALERT_SOURCE_MAX),
-    link: httpLink(link),
+    link: sourceLost ? '' : httpLink(link),
     // The feed link the alert was resolved from (#12377). Never shown or
     // opened; list-sent-alerts matches it against the operator block set.
     ...(shapedSourceLink ? { sourceLink: shapedSourceLink } : {}),
