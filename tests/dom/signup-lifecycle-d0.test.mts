@@ -478,6 +478,21 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(getD0PromptDecision()).toBe('not-due');
   });
 
+  it('defers a reservation without publishing a decision, so the slot can be taken again', async () => {
+    const reservation = reserveD0Prompt();
+    expect(getD0PromptDecision()).toBe('will-open');
+
+    reservation!.defer();
+    expect(getD0PromptDecision()).toBeNull();
+    expect(await waitForD0PromptDecision(50)).toBe('unknown');
+
+    const retry = reserveD0Prompt();
+    expect(retry).not.toBeNull();
+    // A stale handle cannot clear the new owner's slot.
+    reservation!.defer();
+    expect(getD0PromptDecision()).toBe('will-open');
+  });
+
   it('handles unverified email, transient trial retry, FREE_CAP follow error, notification settings link, remount focus trap cleanup, and close-mid-flight guards', async () => {
     // 1. Unverified email disables trial CTA with clear warning
     const unvHandle = mountSignupLifecycleOverlay({
