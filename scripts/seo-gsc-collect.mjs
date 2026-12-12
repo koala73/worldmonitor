@@ -56,6 +56,9 @@
  *   --sample-cap <n>      urlInspection calls per run (default 2000, the quota)
  *   --concurrency <n>     inspections in flight at once (default 5, max 10)
  *   --stdout              print the snapshot instead of writing files
+ *   --window-end <date>   end the 28d and 90d windows on this date instead of
+ *                         the day before the run, for an experiment readout
+ *                         with registered dates; requires --stdout
  */
 
 import { createSign } from 'node:crypto';
@@ -3180,6 +3183,7 @@ export function parseArgs(argv) {
       case '--live': options.live = true; break;
       case '--out-dir': options.outDir = next(); options.outDirGiven = true; break;
       case '--date': options.date = next(); break;
+      case '--window-end': options.windowEnd = next(); break;
       case '--previous': options.previous = next(); break;
       case '--search-export': options.searchExport = next(); break;
       case '--query-set': options.querySet = next(); break;
@@ -3197,6 +3201,19 @@ export function parseArgs(argv) {
     !(options.fixtures !== null && options.live),
     '--fixtures and --live are mutually exclusive',
   );
+  if (options.windowEnd !== undefined) {
+    // An experiment readout names exact dates; the weekly run derives its
+    // windows from the run time. A backdated snapshot must not replace a
+    // weekly file or the stored history, so it only prints.
+    invariant(options.stdout, '--window-end requires --stdout');
+    const parsed = Date.parse(`${options.windowEnd}T00:00:00Z`);
+    invariant(
+      /^\d{4}-\d{2}-\d{2}$/.test(options.windowEnd)
+        && Number.isFinite(parsed)
+        && new Date(parsed).toISOString().slice(0, 10) === options.windowEnd,
+      '--window-end must be a calendar date (YYYY-MM-DD)',
+    );
+  }
   invariant(
     Number.isInteger(options.sampleCap) && options.sampleCap > 0,
     '--sample-cap must be a positive integer',
@@ -3329,7 +3346,12 @@ export async function runCli(argv, { env = process.env, log = console.log, now =
     observedAt = new Date(now()).toISOString();
   }
 
-  const windows = deriveWindows(observedAt);
+  let windows = deriveWindows(observedAt);
+  if (options.windowEnd !== undefined) {
+    invariant(options.windowEnd < observedAt.slice(0, 10), '--window-end must be before the run date');
+    // deriveWindows ends each window the day before the time it is given.
+    windows = deriveWindows(new Date(Date.parse(`${options.windowEnd}T00:00:00Z`) + 86_400_000).toISOString());
+  }
   const querySet = readJson(resolve(REPO_ROOT, options.querySet));
   const snapshot = await collectGscSnapshot({
     transport,
