@@ -1465,7 +1465,7 @@ export async function dispatchToolsCall(
     // ChatGPT gets news as pointers: no snippets, briefs or publisher body
     // text (chatgpt-news.ts). Before the spoken envelope and the attribution
     // rider, so neither is built from the removed text.
-    if (chatGpt) result = pointerOnlyNewsResult(tool.name, result);
+    if (chatGpt) result = pointerOnlyNewsResult(tool.name, result, callArguments);
     const narratedFrom = result;
     if (spokenRequested && tool._spoken && result && typeof result === 'object' && !Array.isArray(result)) {
       result = buildSpokenEnvelope(tool, result as Record<string, unknown>, callArguments, Date.now(), spokenLanguage);

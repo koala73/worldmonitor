@@ -202,21 +202,40 @@ describe('stock research MCP workflow', () => {
     assert.deepEqual(result.structuredContent, { operation: 'analysis', data: analysis });
     assert.equal((await handler(request())).status, 401);
   });
-  it('strips nested news summaries before ChatGPT can project saved research', async () => {
-    process.env.WORLDMONITOR_VALID_KEYS = 'wm_stock_fixture';
-    globalThis.fetch = async () => Response.json({ items: [{ symbol: 'AAPL', snapshots: [{ ...analysis, newsSummary: 'private news fixture' }] }] });
-    const body = callBody('get_stock_research', {
-      operation: 'history', symbols: ['AAPL'], include_news: true,
-      jmespath: 'data.items[0].snapshots[0].{ticker: symbol, extracted: newsSummary}',
+  for (const operation of ['analysis', 'history']) {
+    it(`filters both news-based narratives before ChatGPT projects stock ${operation}`, async () => {
+      process.env.WORLDMONITOR_VALID_KEYS = 'wm_stock_fixture';
+      const narrative = 'news-derived fixture';
+      const snapshot = {
+        ...analysis, headlines: [{ title: 'Headline', source: 'Publisher', link: 'https://example.org/news' }],
+        newsSummary: narrative, newsSentiment: 0.5, summary: narrative, technicalSummary: narrative,
+        whyNow: narrative, action: narrative, confidence: narrative, riskFactors: [narrative], bullishFactors: [narrative],
+        ratingSummary: narrative, ratingWhyNow: narrative, ratingAction: narrative, ratingConfidence: narrative,
+        ratingRiskFactors: [narrative], ratingBullishFactors: [narrative],
+      };
+      // A saved snapshot without news metadata must still follow include_news.
+      const older = { symbol: 'AAPL', available: true, ratingSummary: narrative, summary: narrative };
+      const data = operation === 'analysis' ? snapshot : { items: [{ symbol: 'AAPL', snapshots: [snapshot, older] }] };
+      globalThis.fetch = async () => Response.json(data);
+      const invoke = async (ua, jmespath) => {
+        const response = await handler(new Request('https://worldmonitor.app/mcp', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': 'wm_stock_fixture', 'User-Agent': ua },
+          body: JSON.stringify(callBody('get_stock_research', { operation, symbols: ['AAPL'], include_news: true, jmespath })),
+        }));
+        return (await response.json()).result;
+      };
+      const chat = await invoke('openai-mcp/1.0');
+      assert.doesNotMatch(JSON.stringify(chat), /news-derived fixture|newsSentiment/);
+      const filtered = operation === 'analysis' ? chat.structuredContent.data : chat.structuredContent.data.items[0].snapshots[0];
+      assert.deepEqual(filtered.headlines, snapshot.headlines);
+      assert.equal(filtered.signalScore, snapshot.signalScore);
+      const path = operation === 'analysis' ? 'data' : 'data.items[0].snapshots[0]';
+      const projection = `${path}.{ticker: symbol, rating: ratingSummary, reason: ratingWhyNow, technical: summary}`;
+      const projected = await invoke('openai-mcp/1.0', projection);
+      assert.deepEqual(JSON.parse(projected.content[0].text), { ticker: 'AAPL', rating: null, reason: null, technical: null });
+      assert.deepEqual((await invoke('openai-mcp/1.0 (Codex)')).structuredContent, { operation, data });
     });
-    const response = await handler(new Request('https://worldmonitor.app/mcp', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': 'wm_stock_fixture', 'User-Agent': 'openai-mcp/1.0' },
-      body: JSON.stringify(body),
-    }));
-    const result = (await response.json()).result;
-    assert.doesNotMatch(JSON.stringify(result), /private news fixture/);
-    assert.deepEqual(JSON.parse(result.content[0].text), { ticker: 'AAPL', extracted: null });
-  });
+  }
 
   it('returns a budget envelope for oversized saved history rather than claiming complete results', async () => {
     process.env.WORLDMONITOR_VALID_KEYS = 'wm_stock_fixture';

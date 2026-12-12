@@ -22,9 +22,15 @@ const REMOVED_KEYS: Readonly<Record<string, readonly string[]>> = {
   get_news_clusters: ['snippet'],
   // USNI News fleet-tracker body text.
   get_country_brief_section: ['activityDescription'],
-  // LLM summary of recent headlines for the symbol.
-  get_stock_research: ['newsSummary'],
+  get_stock_research: ['newsSummary', 'newsSentiment'],
 };
+
+// analyze-stock gives the same model headlines for both narratives. Its
+// numeric scores and signal labels are computed separately from market data.
+const STOCK_NARRATIVE_KEYS = new Set([
+  'summary', 'action', 'confidence', 'whyNow', 'technicalSummary', 'bullishFactors', 'riskFactors',
+  'ratingSummary', 'ratingAction', 'ratingConfidence', 'ratingWhyNow', 'ratingBullishFactors', 'ratingRiskFactors',
+]);
 
 // Keys removed only beneath a named subtree, where the same key elsewhere in
 // the result is not publisher text. get_climate_data's news-intelligence items
@@ -51,6 +57,7 @@ export const CHATGPT_POINTER_ONLY_TOOLS: ReadonlySet<string> = new Set([
 type Rule = {
   removed: ReadonlySet<string>;
   blankRecordSummary: boolean;
+  stockNewsRequested?: boolean;
   /** `within.removed` keys are also removed beneath the key `within.key`. */
   within?: { key: string; removed: ReadonlySet<string> };
 };
@@ -60,9 +67,14 @@ function rewrite(value: unknown, rule: Rule): unknown {
   if (!value || typeof value !== 'object') return value;
   const source = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
+  // Check the request even if a snapshot lacks news metadata. Also check
+  // each record independently when reading a mixed history.
+  const stockWithNews = rule.stockNewsRequested !== undefined && (rule.stockNewsRequested
+    || source.newsSearched === true || typeof source.newsSentiment === 'number'
+    || (Array.isArray(source.headlines) && source.headlines.length > 0));
   const isRecord = rule.blankRecordSummary && 'sourceUrl' in source && typeof source.summary === 'string';
   for (const [key, child] of Object.entries(source)) {
-    if (rule.removed.has(key)) continue;
+    if (rule.removed.has(key) || (stockWithNews && STOCK_NARRATIVE_KEYS.has(key))) continue;
     if (isRecord && key === 'summary') { out[key] = ''; continue; }
     out[key] = rule.within && key === rule.within.key
       ? rewrite(child, { removed: new Set([...rule.removed, ...rule.within.removed]), blankRecordSummary: rule.blankRecordSummary })
@@ -75,12 +87,13 @@ function rewrite(value: unknown, rule: Rule): unknown {
  * The result ChatGPT receives for `toolName`. Results of other tools are
  * returned unchanged (same reference).
  */
-export function pointerOnlyNewsResult(toolName: string, result: unknown): unknown {
+export function pointerOnlyNewsResult(toolName: string, result: unknown, args?: Record<string, unknown>): unknown {
   if (!CHATGPT_POINTER_ONLY_TOOLS.has(toolName)) return result;
   const scoped = REMOVED_KEYS_WITHIN[toolName];
   const rewritten = rewrite(result, {
     removed: new Set(REMOVED_KEYS[toolName] ?? []),
     blankRecordSummary: BLANKED_RECORD_SUMMARY_TOOLS.has(toolName),
+    stockNewsRequested: toolName === 'get_stock_research' ? args?.include_news === true : undefined,
     ...(scoped ? { within: { key: scoped.within, removed: new Set(scoped.keys) } } : {}),
   });
   // The news dashboard view hides its summarize and translate controls when
