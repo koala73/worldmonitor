@@ -12,7 +12,8 @@
 //   - Cron schedule: "*/30 * * * *"
 //
 // Keyless. IODA's step at 28 days is 30 minutes, so a 30-minute cron reads
-// every new bin once. Two requests per country, four at a time.
+// every new bin once. Two requests per country, four at a time, stopping
+// IODA_PUBLISH_RESERVE_MS before runSeed's fetch deadline.
 
 import { pathToFileURL } from 'node:url';
 import {
@@ -42,16 +43,23 @@ const CACHE_TTL = 21_600;
 const CONCURRENCY = 4;
 const REQUEST_TIMEOUT_MS = 20_000;
 /**
+ * The sweep stops this long before runSeed's fetch deadline, so it returns
+ * what it measured before the deadline race rejects. Without it a slow IODA
+ * spell (98 requests at up to 20s each, four at a time) outran the deadline
+ * and exited 75 instead of publishing.
+ */
+export const IODA_PUBLISH_RESERVE_MS = 30_000;
+/**
  * Publish only when at least this share of the watchlist was measured. A
  * mostly-unknown payload would replace a real one with "not measured"
  * everywhere, which hides more than serving the last good list does.
  */
 export const MIN_MEASURED_SHARE = 0.5;
 
-async function fetchSeries(fetchImpl, countryCode, datasource, nowMs) {
+async function fetchSeries(fetchImpl, countryCode, datasource, nowMs, signal) {
   const resp = await fetchImpl(rawSignalsUrl(countryCode, datasource, nowMs), {
     headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal,
   });
   if (!resp.ok) throw new Error(`IODA ${countryCode} ${datasource}: HTTP ${resp.status}`);
   const body = await resp.json();
@@ -61,21 +69,35 @@ async function fetchSeries(fetchImpl, countryCode, datasource, nowMs) {
 
 /**
  * Score every watchlist country. A failed request reads as unknown for that
- * datasource, never as a carried-over normal. Throws when too few countries
- * could be measured to publish.
+ * datasource, never as a carried-over normal, and so does one the run had no
+ * time left to send. Throws when too few countries could be measured to
+ * publish.
  */
 export async function fetchIodaConnectivity({
   fetchImpl = (...args) => globalThis.fetch(...args),
   nowMs = Date.now(),
   watchlist = IODA_WATCHLIST,
   concurrency = CONCURRENCY,
+  fetchDeadlineAtMs = Infinity,
 } = {}) {
   let failedRequests = 0;
+  let skippedRequests = 0;
+  const stopAtMs = fetchDeadlineAtMs - IODA_PUBLISH_RESERVE_MS;
+  const budget = new AbortController();
+  const budgetTimer = Number.isFinite(stopAtMs)
+    ? setTimeout(() => budget.abort(new Error('IODA: run budget spent')), Math.max(0, stopAtMs - Date.now()))
+    : null;
   const results = await allSettledWithConcurrency(watchlist, concurrency, async ([code, name]) => {
     const scores = {};
     for (const datasource of IODA_DATASOURCES) {
+      if (budget.signal.aborted || Date.now() >= stopAtMs) {
+        skippedRequests += 1;
+        scores[datasource] = { band: 'unknown', ratio: null, reason: 'fetch-failed' };
+        continue;
+      }
       try {
-        const series = await fetchSeries(fetchImpl, code, datasource, nowMs);
+        const signal = AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), budget.signal]);
+        const series = await fetchSeries(fetchImpl, code, datasource, nowMs, signal);
         scores[datasource] = scoreSeries(series, nowMs);
       } catch (err) {
         failedRequests += 1;
@@ -85,14 +107,20 @@ export async function fetchIodaConnectivity({
     }
     return buildCountryRecord(code, name, scores);
   });
+  if (budgetTimer) clearTimeout(budgetTimer);
   // The mapper catches every request error, so each result is fulfilled.
   const records = results.map((result) => result.value);
+  const budgetSpent = budget.signal.aborted || skippedRequests > 0;
+  const skipped = skippedRequests > 0 ? `, ${skippedRequests} skipped at the run budget` : '';
 
   const measured = records.filter((record) => record.band !== 'unknown').length;
   if (measured < Math.ceil(watchlist.length * MIN_MEASURED_SHARE)) {
-    throw markPreservableFetchFailure(new Error(`IODA: only ${measured}/${watchlist.length} countries measured (${failedRequests} failed requests); keeping last good`));
+    const error = markPreservableFetchFailure(new Error(`IODA: only ${measured}/${watchlist.length} countries measured (${failedRequests} failed requests${skipped}); keeping last good`));
+    // A retry would start a fresh sweep with no time left before the deadline.
+    if (budgetSpent) error.nonRetryable = true;
+    throw error;
   }
-  console.log(`  IODA: ${measured}/${watchlist.length} countries measured, ${failedRequests} failed requests`);
+  console.log(`  IODA: ${measured}/${watchlist.length} countries measured, ${failedRequests} failed requests${skipped}`);
   return { countries: records, measuredCount: measured, watchlistSize: watchlist.length };
 }
 
@@ -117,7 +145,7 @@ export async function markIodaActivated(url, token, { command = redisCommand, de
 async function main() {
   loadEnvFile(import.meta.url);
   const { url, token } = getRedisCredentials();
-  await runSeed('infra', 'ioda-connectivity', IODA_CONNECTIVITY_KEY, () => fetchIodaConnectivity(), {
+  await runSeed('infra', 'ioda-connectivity', IODA_CONNECTIVITY_KEY, ({ fetchDeadlineAtMs }) => fetchIodaConnectivity({ fetchDeadlineAtMs }), {
     validateFn: validate,
     ttlSeconds: CACHE_TTL,
     lockTtlMs: 240_000,
