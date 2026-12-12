@@ -98,7 +98,13 @@ function linkAbortSignals(
   return { signal: controller.signal, release };
 }
 
-// Callers release() once the response body is read.
+// An error response's body is never read. Cancel it so releasing the signal
+// does not leave an unbounded read behind.
+function discardResponseBody(response: Response): void {
+  void response.body?.cancel().catch(() => {});
+}
+
+// Callers release() once the response body is read or discarded.
 function buildRedisFetchSignal(
   defaultCapMs: number,
   options?: RedisCallOptions,
@@ -150,7 +156,10 @@ async function readCachedJsonInternal(
       headers: { Authorization: `Bearer ${token}` },
       signal: redisSignal.signal,
     });
-    if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
+    if (!resp.ok) {
+      discardResponseBody(resp);
+      throw new Error(`Redis HTTP ${resp.status}`);
+    }
     const data = (await resp.json()) as { result?: string; error?: string };
     if (data.error) throw new Error(`Redis command error: ${data.error}`);
     if (!data.result) return { status: 'miss' };
@@ -756,6 +765,7 @@ export async function getCachedJsonBatchWithStatus(
         signal: fetchSignal,
       });
       if (!resp.ok) {
+        discardResponseBody(resp);
         console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status} chunkKeys=${chunk.length}`);
         return;
       }
@@ -906,6 +916,7 @@ export async function runRedisPipeline(
       signal: redisSignal.signal,
     });
     if (!response.ok) {
+      discardResponseBody(response);
       console.warn(`[redis] runRedisPipeline HTTP ${response.status}`);
       return [];
     }
@@ -950,6 +961,7 @@ export async function runRedisTransaction(
       signal: redisSignal.signal,
     });
     if (!response.ok) {
+      discardResponseBody(response);
       console.warn(`[redis] runRedisTransaction HTTP ${response.status}`);
       return [];
     }
