@@ -36,6 +36,19 @@ describe('ais-relay API fan-out tee', () => {
     assert.deepEqual([...API_FANOUT_EVENT_TYPES].sort(), ['market_alert', 'rss_alert']);
   });
 
+  it('resolves an rss_alert link only for a message it sends, after the event id is fixed (#12377)', () => {
+    const publish = blockAfter('async function publishNotificationEvent(', 6000);
+    const id = publish.indexOf('occurrenceEventIdFor(eventType, payload, publishedAt)');
+    const resolve = publish.indexOf('payloadWithResolvedLink(payload, resolveLink)');
+    assert.ok(id > 0 && resolve > id, 'the event id comes from the link as the caller passed it');
+    // Both the repeat tee and the queue push send the resolved message; a dedup
+    // hit that tees nothing asks Google nothing.
+    assert.match(publish, /teeApiFanout\(eventType, await message\(\)\)/);
+    const queue = publish.slice(publish.indexOf('if (!dedupDecision.shouldPublish) {'));
+    assert.ok(queue.indexOf('const msg = await message();') < queue.indexOf("upstashLpush('wm:events:queue', msg)"));
+    assert.match(blockAfter("eventType: 'rss_alert',", 2200), /resolveLink: alertArticleLink,/);
+  });
+
   it('the tee is one EVAL that pushes, caps and expires the list, and never rejects into the publish path', () => {
     const tee = blockAfter('function teeApiFanout(', 700);
     assert.match(tee, /upstashEval\(API_FANOUT_TEE_SCRIPT, \[API_FANOUT_LIST_KEY\], \[msg, API_FANOUT_LIST_CAP, API_FANOUT_LIST_TTL_SECONDS\]\)/);
@@ -45,14 +58,10 @@ describe('ais-relay API fan-out tee', () => {
 
   it('the rss_alert publish site carries category and countryCodes (plural) beside the existing fields', () => {
     const site = blockAfter("eventType: 'rss_alert',", 900);
-    for (const field of ['title,', 'source: meta.sourceLabel || meta.source', 'link,', 'publishedAt: meta.publishedAt', 'importanceScore', 'corroborationCount', 'category,', 'countryCodes: titleCountryCodes']) {
+    for (const field of ['title,', 'source: meta.sourceLabel || meta.source', 'link: meta.link', 'publishedAt: meta.publishedAt', 'importanceScore', 'corroborationCount', 'category,', 'countryCodes: titleCountryCodes']) {
       assert.ok(site.includes(field), `rss_alert payload must carry ${field}`);
     }
     assert.ok(!/payload:\s*\{[^}]*\bcountryCode:/s.test(site), 'rss_alert stays permissive-unattributed for relay country scopes: no singular countryCode');
-  });
-
-  it('the rss_alert link is the publisher URL resolved from a Google News redirect (#12377)', () => {
-    assert.match(relaySrc, /alertArticleLink\(meta\.link\)\.then\(\(link\) => publishNotificationEvent\(\{\s*onQueued[\s\S]{0,400}eventType: 'rss_alert',/);
   });
 
   it('all three market_alert publish sites carry the quote fields the market.move payload needs', () => {

@@ -13,6 +13,7 @@ const {
   createGoogleNewsTransport,
   googleNewsArticleId,
   googleNewsSiteHosts,
+  payloadWithResolvedLink,
   resolveGoogleNewsArticleLink,
 } = require('../scripts/lib/google-news-article-link.cjs');
 
@@ -80,6 +81,8 @@ describe('resolveGoogleNewsArticleLink', () => {
     const result = await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport, allowedHosts: CATALOG_HOSTS });
     assert.deepEqual(result, { link: PUBLISHER_URL, outcome: 'resolved' });
     assert.equal(calls.length, 2);
+    // Google 302s the bare article path to this spelling; the proxy would not follow it.
+    assert.equal(calls[0].url, `https://news.google.com/rss/articles/${ID}?hl=en-US&gl=US&ceid=US:en`);
     assert.equal(calls[1].method, 'POST');
     const [[[rpc, args]]] = JSON.parse(decodeURIComponent(calls[1].body.replace(/^f\.req=/, '')));
     const request = JSON.parse(args);
@@ -187,6 +190,7 @@ describe('createGoogleNewsTransport', () => {
       assert.equal(proxy.calls[0].options.method, 'POST');
       assert.equal(proxy.calls[0].options.body, 'f.req=1');
       assert.equal(proxy.calls[0].options.headers['User-Agent'], 'UA');
+      assert.equal(proxy.calls[0].options.timeoutMs, 10_000);
     }
   });
 
@@ -203,10 +207,41 @@ describe('createGoogleNewsTransport', () => {
     await assert.rejects(failing('https://news.google.com/x', init), /ETIMEDOUT/);
   });
 
+  it('follows Google\'s same-host redirect through the proxy, and no other', async () => {
+    const hops = [];
+    const proxyFetchImpl = async (url) => {
+      hops.push(url);
+      if (url === 'https://news.google.com/a') return { status: 302, location: '/a?hl=en-US', buffer: Buffer.from('') };
+      if (url === 'https://news.google.com/a?hl=en-US') return { status: 200, location: '', buffer: Buffer.from('page') };
+      return { status: 302, location: 'https://evil.example/', buffer: Buffer.from('') };
+    };
+    const transport = createGoogleNewsTransport({ fetchImpl: async () => response(429, ''), proxyFetchImpl, proxy: PROXY });
+    assert.deepEqual(await transport('https://news.google.com/a', init), { status: 200, text: 'page' });
+    assert.deepEqual(await transport('https://news.google.com/b', init), { status: 302, text: '' });
+    assert.deepEqual(hops, ['https://news.google.com/a', 'https://news.google.com/a?hl=en-US', 'https://news.google.com/b']);
+  });
+
   it('does not retry an answer that is not a block', async () => {
     const proxy = proxied(200, 'via proxy');
     const transport = createGoogleNewsTransport({ fetchImpl: async () => response(404, 'gone'), proxyFetchImpl: proxy.impl, proxy: PROXY });
     assert.deepEqual(await transport('https://news.google.com/x', init), { status: 404, text: 'gone' });
     assert.equal(proxy.calls.length, 0);
+  });
+});
+
+describe('payloadWithResolvedLink', () => {
+  const payload = { title: 'T', link: GOOGLE_LINK, eventId: 'news-abc' };
+
+  it('swaps in the resolved link and keeps every other field', async () => {
+    assert.deepEqual(await payloadWithResolvedLink(payload, async () => PUBLISHER_URL), { ...payload, link: PUBLISHER_URL });
+    assert.equal(payload.link, GOOGLE_LINK, 'the caller payload is not mutated');
+  });
+
+  it('keeps the payload when the resolver rejects, returns nothing, or there is no link', async () => {
+    assert.equal(await payloadWithResolvedLink(payload, async () => { throw new Error('boom'); }), payload);
+    assert.equal(await payloadWithResolvedLink(payload, () => { throw new Error('sync boom'); }), payload);
+    assert.equal(await payloadWithResolvedLink(payload, async () => ''), payload);
+    const noLink = { title: 'T' };
+    assert.equal(await payloadWithResolvedLink(noLink, async () => PUBLISHER_URL), noLink);
   });
 });

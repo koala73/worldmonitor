@@ -97,7 +97,7 @@ const {
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
 const labelPool = require('./lib/label-pool.cjs');
-const { createGoogleNewsTransport, googleNewsSiteHosts, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
+const { createGoogleNewsTransport, googleNewsSiteHosts, payloadWithResolvedLink, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -391,8 +391,9 @@ const PROXY_URL = process.env.PROXY_URL || ''; // generic residential proxy (US 
 
 // #12377: an alert read through a Google News search links the publisher's
 // article, not a news.google.com redirect, when Google names one on a site the
-// catalog searches. Resolved ids are kept, so a story republished every cycle
-// asks Google once. Any failure keeps the Google link.
+// catalog searches. publishNotificationEvent asks only for a message it sends
+// (a won claim, or a repeat teed to API subscribers). Any failure keeps the
+// Google link.
 const GOOGLE_NEWS_ALERT_SITE_HOSTS = googleNewsSiteHosts(require('./shared/news-catalog.json'));
 const googleNewsAlertLinks = new Map();
 const googleNewsAlertTransport = createGoogleNewsTransport({
@@ -1156,7 +1157,7 @@ async function settleNotificationPublishes() {
   while (dedupKeyPublishes.size > 0) await Promise.all(dedupKeyPublishes.values());
 }
 
-async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false }) {
+async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false, resolveLink }) {
   try {
     // Include variant in dedup key so each variant can independently publish the same title
     // (e.g. finance and world users both receive an alert for the same headline).
@@ -1198,7 +1199,15 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         const eventId = occurrenceEventIdFor(eventType, payload, publishedAt);
         if (eventId) payload = { ...payload, eventId };
       }
-      const msg = JSON.stringify({ eventType, payload, severity: dedupDecision.severity, ...(variant ? { variant } : {}), publishedAt });
+      // resolveLink runs only for a message that is about to be sent, after the
+      // event id is fixed, so the id never depends on whether it resolved.
+      const message = async () => JSON.stringify({
+        eventType,
+        payload: resolveLink ? await payloadWithResolvedLink(payload, resolveLink) : payload,
+        severity: dedupDecision.severity,
+        ...(variant ? { variant } : {}),
+        publishedAt,
+      });
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
         console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
@@ -1210,10 +1219,11 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         if (storyKey && fanout && !onlyIfUnclaimed) {
           const titleKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifySimpleHash(dedupMaterial)}`;
           const titleClaim = await upstashSetNx(titleKey, '1', 1800);
-          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, msg);
+          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, await message());
         }
         return true;
       }
+      const msg = await message();
       const ok = await upstashLpush('wm:events:queue', msg);
       if (ok) {
         unreleasedDedupClaims.delete(dedupKey);
@@ -6344,7 +6354,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     const onlyIfUnclaimed = cached && !deliverable;
     // An X post has no digest build behind it.
     const alertBuildAt = meta.fromX ? undefined : digestBuildAt;
-    alertArticleLink(meta.link).then((link) => publishNotificationEvent({
+    publishNotificationEvent({
       onQueued: (queuedAt) => recordAlertLatency(
         alertLatency({ publishedAt: meta.publishedAt, firstSeen: meta.firstSeen, buildAt: alertBuildAt, queuedAt }),
         { severity: level, importanceScore, variant, source: meta.source },
@@ -6354,7 +6364,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
         title,
         // The publisher's name, not the tier key it was scored on.
         source: meta.sourceLabel || meta.source,
-        link,
+        link: meta.link,
         publishedAt: meta.publishedAt,
         importanceScore,
         // This build's count. A held alert re-reads the history when it is
@@ -6376,7 +6386,9 @@ async function seedClassifyForVariant(variant, seenTitles) {
       variant,
       ...(storyKey ? { storyKey, dedupTtl: NEWS_STORY_DEDUP_TTL_SECONDS } : {}),
       ...(onlyIfUnclaimed ? { onlyIfUnclaimed } : {}),
-    })).catch(e => console.warn('[Notify] Classify publish error:', e?.message));
+      // #12377: a Google News redirect becomes the publisher's article link.
+      resolveLink: alertArticleLink,
+    }).catch(e => console.warn('[Notify] Classify publish error:', e?.message));
   };
 
   const parsedRows = cached.map((hit) => {

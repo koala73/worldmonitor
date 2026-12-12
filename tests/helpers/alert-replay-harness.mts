@@ -256,8 +256,6 @@ function loadRelay(store: SortedSets, bound: { recordSightings: unknown; crossWo
     RELAY_RECENCY_MS: 15 * 60 * 1000,
     recordAlertLatency: () => {},
     publishNotificationEvent: async (event: Record<string, any>) => { published.push(event); },
-    // A replay link is the digest's own; no Google News link is resolved.
-    alertArticleLink: async (link: string) => link,
     console: { log: () => {}, warn: () => {}, error: () => {} },
     Date, setTimeout, clearTimeout,
   });
@@ -583,8 +581,6 @@ export async function replayIncident(
       relay.publishAlert(allTitles, wording.variant, at)(wording.title, wording.label, 'conflict', {
         observed: observed.get(wording.title), crossWording: crossWording.get(wording.title),
       });
-      // The publish waits on the alert's link.
-      await new Promise((resolve) => setImmediate(resolve));
       const event = relay.published[0];
       const reach = event ? reachOf(event) : { reaches: 'none' as const, dropReason: 'unpublished' };
       const repeat = reach.reaches === 'realtime' || reach.reaches === 'local'

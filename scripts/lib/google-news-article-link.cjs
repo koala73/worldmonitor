@@ -83,7 +83,8 @@ function batchBody(id, timestamp, signature) {
 }
 
 async function decode(id, transport) {
-  const page = await transport(`https://news.google.com/rss/articles/${id}`, { method: 'GET', headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' } });
+  // The bare path 302s to this spelling, which the proxy does not follow.
+  const page = await transport(`https://news.google.com/rss/articles/${id}?hl=en-US&gl=US&ceid=US:en`, { method: 'GET', headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' } });
   if (page.status !== 200) return { outcome: `page-http-${page.status}` };
   const signature = page.text.match(/data-n-a-sg="([^"]+)"/)?.[1];
   const timestamp = Number(page.text.match(/data-n-a-ts="(\d+)"/)?.[1]);
@@ -136,14 +137,17 @@ async function resolveGoogleNewsArticleLink(link, { transport, allowedHosts, cac
 // Google answers a cloud IP it is throttling with these; the proxy gets a
 // residential exit instead.
 const BLOCKED_STATUSES = new Set([403, 429, 503]);
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 3;
 
 /**
  * A transport that fetches directly and, when the request throws or Google
  * refuses it, once more through `proxy` (a parsed proxy config for
- * `proxyFetchImpl`, from scripts/_proxy-utils.cjs). Each attempt is bounded by
- * `timeoutMs`.
+ * `proxyFetchImpl`, from scripts/_proxy-utils.cjs). A direct attempt is
+ * bounded by `timeoutMs`, a proxied one by `proxyTimeoutMs`: the ~600 KB
+ * article page takes about 5 s through the tunnel.
  */
-function createGoogleNewsTransport({ fetchImpl, proxyFetchImpl, proxy, timeoutMs = 5_000 }) {
+function createGoogleNewsTransport({ fetchImpl, proxyFetchImpl, proxy, timeoutMs = 5_000, proxyTimeoutMs = 10_000 }) {
   return async (url, { method, headers, body }) => {
     let direct;
     try {
@@ -153,14 +157,38 @@ function createGoogleNewsTransport({ fetchImpl, proxyFetchImpl, proxy, timeoutMs
       if (!proxy || !proxyFetchImpl) throw err;
     }
     if (direct && (!BLOCKED_STATUSES.has(direct.status) || !proxy || !proxyFetchImpl)) return direct;
-    const res = await proxyFetchImpl(url, proxy, { method, headers, body, accept: headers.Accept ?? '*/*', timeoutMs, maxResponseBytes: 2 * 1024 * 1024 });
-    return { status: res.status, text: Buffer.isBuffer(res.buffer) ? res.buffer.toString('utf8') : String(res.buffer ?? '') };
+    // proxyFetch returns a redirect as-is; follow Google's own, nowhere else.
+    let target = url;
+    for (let hop = 0; ; hop++) {
+      const res = await proxyFetchImpl(target, proxy, { method, headers, body, accept: headers.Accept ?? '*/*', timeoutMs: proxyTimeoutMs, maxResponseBytes: 2 * 1024 * 1024 });
+      const next = REDIRECT_STATUSES.has(res.status) && res.location ? URL.parse(res.location, target) : null;
+      if (next && hop < MAX_REDIRECTS && next.protocol === 'https:' && next.hostname === GOOGLE_NEWS_HOST) {
+        target = next.href;
+        continue;
+      }
+      return { status: res.status, text: Buffer.isBuffer(res.buffer) ? res.buffer.toString('utf8') : String(res.buffer ?? '') };
+    }
   };
+}
+
+/**
+ * `payload` with its link replaced by what `resolveLink` returns. Any failure
+ * or empty answer returns `payload` itself, so an alert is never lost to it.
+ */
+async function payloadWithResolvedLink(payload, resolveLink) {
+  if (!payload || typeof payload.link !== 'string' || !payload.link) return payload;
+  try {
+    const link = await resolveLink(payload.link);
+    return typeof link === 'string' && link && link !== payload.link ? { ...payload, link } : payload;
+  } catch {
+    return payload;
+  }
 }
 
 module.exports = {
   createGoogleNewsTransport,
   googleNewsArticleId,
   googleNewsSiteHosts,
+  payloadWithResolvedLink,
   resolveGoogleNewsArticleLink,
 };
