@@ -10,6 +10,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { feature } from 'topojson-client';
+import { deepStrictEqual } from 'node:assert';
+import { decodeArc, encodeArc } from '../shared/population-density-arcs.ts';
 
 import { PRIORITY_COUNTRIES } from '../shared/analysis-population-exposure.ts';
 import { resolveCountryCode } from '../shared/country-code-resolve.ts';
@@ -134,8 +136,11 @@ for (let id = 0; id < decoded.length; id++) {
   flush();
 }
 const remapArcs = (value) => Array.isArray(value) ? value.map(remapArcs) : value < 0 ? ~remap.get(~value) : remap.get(value);
+// Keep all coordinates while reserving space for the MCP tool descriptions.
+const encodedArcs = arcs.map(encodeArc);
+deepStrictEqual(encodedArcs.map(decodeArc), arcs);
 const topology = {
-  type: 'Topology', transform: atlas.transform, arcs,
+  type: 'Topology', transform: atlas.transform, encodedArcs,
   objects: { countries: { type: 'GeometryCollection', geometries: selected.map((g) => ({
     type: g.type, arcs: remapArcs(g.arcs), properties: { code: codeOf(g) },
   })) } },
