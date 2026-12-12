@@ -82,8 +82,9 @@ npx convex run accountDeletion/batches:eraseWaitlistEmail '{"verifiedEmail":"per
 ```
 
 It deletes waitlist sign-ups, contact-form messages, and Enterprise and Business
-invitations no account accepted, replaces the address on referral credits with a
-tombstone, then deletes the Resend contact. It keeps any email suppression the
+invitations no account accepted, and batch broadcast send records; removes the
+address from unsent or failed batch broadcast chunks; replaces the address on
+referral credits with a tombstone; then deletes the Resend contact. It keeps any email suppression the
 address already has but does not add one: an address with no suppression is not
 blocked from future sends, and an unsubscribe suppression still allows
 transactional email. It answers `has_account` and changes nothing when an account

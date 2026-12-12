@@ -2305,7 +2305,7 @@ describe("account deletion — batch broadcast erasure", () => {
     });
   });
 
-  test("waitlist-only erasure pages across >200 failed chunks, carrying no address in its continuation", async () => {
+  test("waitlist-only erasure pages across >200 failed chunks with an address-free chunkScrub continuation state", async () => {
     const t = await makeT();
     const email = "waitlist.late@example.com";
     const now = Date.now();
