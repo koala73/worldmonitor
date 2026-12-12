@@ -62,9 +62,6 @@ export function radiationMonitorRecord(payload, now = Date.now()) {
       const severityRank = SEVERITY_RANK[severityKey] ?? 0;
       const zScore = finiteNumber(obs.zScore);
       const ageMs = now - observedAt;
-      const contributing = Array.isArray(obs.contributingSources) && obs.contributingSources.length > 0
-        ? obs.contributingSources.map(String)
-        : [String(obs.source || 'RADIATION_SOURCE_UNSPECIFIED')];
       return {
         locationName: String(obs.locationName),
         country: String(obs.country || ''),
@@ -80,8 +77,12 @@ export function radiationMonitorRecord(payload, now = Date.now()) {
         freshness: freshnessLabel(ageMs),
         severityRank,
         severity: SEVERITY_LABELS[severityKey] ?? 'Normal',
-        fromEpa: contributing.includes('RADIATION_SOURCE_EPA_RADNET'),
-        fromSafecast: contributing.includes('RADIATION_SOURCE_SAFECAST'),
+        // Network claims follow the primary reading only. contributingSources
+        // also lists networks merged at the same anchor, but the row keeps only
+        // the primary reading's time, so a merged Safecast reading may be
+        // months old (#12399 review).
+        fromEpa: obs.source === 'RADIATION_SOURCE_EPA_RADNET',
+        fromSafecast: obs.source === 'RADIATION_SOURCE_SAFECAST',
         corroborated: obs.corroborated === true,
         zScore: obs.zScoreAvailable && zScore !== null ? Math.round(zScore * 10) / 10 : null,
       };

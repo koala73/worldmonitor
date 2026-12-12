@@ -934,6 +934,24 @@ ${topic.renderSection(null, { live: false })}
     assert.match(tokyoHtml, /2 locations in the United States and Japan from EPA RadNet and Safecast within the last 14 days/);
     assert.match(radLiveMeta(withTokyo)!.description, /EPA RadNet & Safecast locations in the US and Japan/);
 
+    // The seeder lists every network at an anchor in contributingSources but
+    // keeps only the primary reading's time, so a Safecast reading merged
+    // under a current EPA reading may be months old. Only the primary source
+    // has a known age, so only it counts toward the network claims.
+    const mergedOld = liveTopicReading(rad, {
+      fetchedAt: NOW - 10 * 60_000,
+      dataAvailable: true,
+      observations: [
+        { ...epaRow('Boston', 1 * HOUR), contributingSources: ['RADIATION_SOURCE_EPA_RADNET', 'RADIATION_SOURCE_SAFECAST'] },
+        { ...epaRow('Chicago', 2 * HOUR), contributingSources: ['RADIATION_SOURCE_EPA_RADNET', 'RADIATION_SOURCE_SAFECAST'] },
+      ],
+    }, NOW);
+    const mergedHtml = rad.renderSection(mergedOld, { live: true });
+    assert.match(mergedHtml, /2 locations in the United States from EPA RadNet within the last 14 days/);
+    assert.match(mergedHtml, /2 EPA RadNet · 0 Safecast · 2 in last 6h/);
+    const mergedMeta = radLiveMeta(mergedOld)!;
+    assert.doesNotMatch(`${mergedMeta.title} ${mergedMeta.description}`, /Safecast/);
+
     // Static copy is built before any reading exists, so it names no
     // coverage that depends on Safecast's sparse archive.
     for (const text of [rad.title, rad.description, (rad as { publishedDescription: string }).publishedDescription, rad.question]) {
