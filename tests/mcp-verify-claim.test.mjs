@@ -20,10 +20,14 @@ const AL_JAZEERA = 'https://www.aljazeera.com/xml/rss/all.xml';
 function upstash(url, init) {
   if (feedCaches.size === 0 || new URL(url).pathname !== '/pipeline') return Response.json([{ result: null }]);
   const batch = JSON.parse(String(init?.body));
-  return Response.json(batch.map(([command, key]) => {
+  const lookup = (key) => {
+    const feedUrl = [...feedCaches.keys()].find((u) => String(key).endsWith(rssFeedCacheKey('full', u)));
+    return feedUrl ? JSON.stringify(feedCaches.get(feedUrl)) : null;
+  };
+  return Response.json(batch.map(([command, ...keys]) => {
     if (command === 'SMEMBERS') return { result: [] };
-    const url = [...feedCaches.keys()].find((feedUrl) => String(key).endsWith(rssFeedCacheKey('full', feedUrl)));
-    return { result: url ? JSON.stringify(feedCaches.get(url)) : null };
+    if (command === 'MGET') return { result: keys.map(lookup) };
+    return { result: lookup(keys[0]) };
   }));
 }
 

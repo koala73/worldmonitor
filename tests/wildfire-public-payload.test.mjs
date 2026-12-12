@@ -70,8 +70,12 @@ test('public Redis fallback and CDN assembly strip diagnostics from legacy seed 
   const fetchFn = async (input, init) => {
     assert.equal(new URL(String(input)).origin, 'https://redis.test');
     const commands = JSON.parse(String(init.body));
-    assert.ok(commands.every(([command]) => command === 'GET'));
-    return Response.json(commands.map(([, key]) => ({ result: key === KEY ? JSON.stringify(envelope) : null })));
+    assert.ok(commands.every(([command]) => command === 'GET' || command === 'MGET'));
+    return Response.json(commands.map(([command, ...keys]) => (
+      command === 'MGET'
+        ? { result: keys.map((key) => (key === KEY ? JSON.stringify(envelope) : null)) }
+        : { result: keys[0] === KEY ? JSON.stringify(envelope) : null }
+    )));
   };
   t.mock.method(globalThis, 'fetch', fetchFn);
   const response = await bootstrap(new Request('https://api.worldmonitor.app/api/bootstrap?tier=slow&public=1'));

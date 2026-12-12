@@ -206,9 +206,10 @@ describe('news story tracking pipeline command budget', () => {
     const anchorStamp = requests.flatMap(({ commands }) => commands).find((command) =>
       command[0] === 'HSET'
       && String(command[1]).includes('story:track:v1:canonical')
-      && command[2] === 'anchorEligible',
+      && command.includes('anchorEligible'),
     );
-    assert.equal(anchorStamp?.[3], '1');
+    const anchorIdx = anchorStamp ? anchorStamp.indexOf('anchorEligible') : -1;
+    assert.equal(anchorIdx >= 2 ? anchorStamp?.[anchorIdx + 1] : undefined, '1');
   });
 
   it('keeps full-cluster eligibility when the trusted member is outside the displayed slice', async () => {
@@ -234,8 +235,68 @@ describe('news story tracking pipeline command budget', () => {
     const anchorStamp = requests.flatMap(({ commands }) => commands).find((command) =>
       command[0] === 'HSET'
       && String(command[1]).includes('story:track:v1:canonical')
-      && command[2] === 'anchorEligible',
+      && command.includes('anchorEligible'),
     );
-    assert.equal(anchorStamp?.[3], '1');
+    const anchorIdx = anchorStamp ? anchorStamp.indexOf('anchorEligible') : -1;
+    assert.equal(anchorIdx >= 2 ? anchorStamp?.[anchorIdx + 1] : undefined, '1');
+  });
+
+  it('writes one accumulator ZADD per batch, one peak/sources/EXPIRE group per story, and folds eligibility into HSET', async () => {
+    enableRedis();
+    const requests: Array<{ url: string; commands: Array<Array<string | number>> }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const commands = JSON.parse(String(init?.body)) as Array<Array<string | number>>;
+      requests.push({ url: String(input), commands });
+      return okResponse(commands);
+    }) as typeof fetch;
+
+    // Two mentions of one ineligible story (different sources and scores) and one eligible story.
+    await __testing__.writeStoryTracking(
+      [
+        { ...item(0), source: 'Farm A', importanceScore: 10 },
+        { ...item(1), source: 'Farm B', importanceScore: 30 },
+        { ...item(2), source: 'Farm C', importanceScore: 5 },
+      ],
+      'tech',
+      'en',
+      ['plain', 'plain', 'eligible'],
+      undefined,
+      Number.POSITIVE_INFINITY,
+      new Map([['plain', false], ['eligible', true]]),
+    );
+
+    const commands = requests
+      .filter(({ url }) => url.endsWith('/pipeline'))
+      .flatMap(({ commands: batch }) => batch)
+      .filter((command) => command[0] !== 'EVAL');
+    const on = (verb: string, keyPart: string) =>
+      commands.filter((command) => command[0] === verb && String(command[1]).includes(keyPart));
+
+    const accZadds = on('ZADD', 'digest:accumulator:v1:tech:en');
+    assert.equal(accZadds.length, 1, 'one variadic accumulator ZADD per batch');
+    assert.deepEqual(accZadds[0]!.slice(2).filter((_, i) => i % 2 === 1), ['plain', 'eligible']);
+
+    const plainPeak = on('ZADD', 'story:peak:v1:plain');
+    assert.equal(plainPeak.length, 1);
+    assert.deepEqual(plainPeak[0]!.slice(2), ['GT', 30, 'peak'], 'peak keeps the highest score in the batch');
+    const plainSources = on('SADD', 'story:sources:v1:plain');
+    assert.equal(plainSources.length, 1);
+    assert.deepEqual(plainSources[0]!.slice(2).sort(), ['Farm A', 'Farm B']);
+    assert.equal(on('EXPIRE', 'story:sources:v1:plain').length, 1);
+    assert.equal(on('EXPIRE', 'story:peak:v1:plain').length, 1);
+    const sourcesIdx = commands.indexOf(plainSources[0]!);
+    assert.ok(commands.indexOf(on('EXPIRE', 'story:sources:v1:plain')[0]!) > sourcesIdx, 'EXPIRE follows the creating SADD');
+
+    const plainHset = on('HSET', 'story:track:v1:plain');
+    assert.equal(plainHset.length, 1, 'one HSET per story');
+    assert.ok(!plainHset[0]!.includes('anchorEligible'), 'an ineligible mention never writes 1 or 0 through HSET');
+    assert.deepEqual(on('HSETNX', 'story:track:v1:plain').filter((c) => c[2] === 'anchorEligible'),
+      [['HSETNX', plainHset[0]![1]!, 'anchorEligible', '0']], 'an ineligible story initializes 0 without erasing a prior 1');
+
+    const eligibleHset = on('HSET', 'story:track:v1:eligible');
+    assert.equal(eligibleHset.length, 1);
+    const idx = eligibleHset[0]!.indexOf('anchorEligible');
+    assert.ok(idx >= 2 && eligibleHset[0]![idx + 1] === '1', 'eligibility rides on the story HSET');
+    assert.equal(on('HSETNX', 'story:track:v1:eligible').filter((c) => c[2] === 'anchorEligible').length, 0);
   });
 });

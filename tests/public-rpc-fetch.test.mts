@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 
 import { publicRpcFetch } from '../src/services/public-rpc-fetch.ts';
 import { isPublicSharedRpcRequest } from '../src/shared/public-rpc-cache.ts';
+import { NewsServiceClient } from '../src/generated/client/worldmonitor/news/v1/service_client.ts';
+import { createSourceItemsClient, fetchSourceItems } from '../src/app/news-source-fill.ts';
 
 const originalFetch = globalThis.fetch;
 
@@ -17,6 +19,102 @@ describe('publicRpcFetch', () => {
       isPublicSharedRpcRequest('https://api.worldmonitor.app/api/news/v1/list-feed-digest?variant=full&lang=sw&public=1'),
       true,
     );
+  });
+
+  it('allows canonical sorted list-source-items queries through the shared public cache contract', () => {
+    assert.equal(
+      isPublicSharedRpcRequest(
+        'https://api.worldmonitor.app/api/news/v1/list-source-items?editions=full&category=europe&sources=BBC+World&sources=Reuters&lang=en&public=1',
+      ),
+      true,
+    );
+    assert.equal(
+      isPublicSharedRpcRequest(
+        'https://api.worldmonitor.app/api/news/v1/list-source-items?editions=full&category=europe&sources=Reuters&sources=BBC+World&lang=en&public=1',
+      ),
+      false,
+      'unsorted sources must not fragment the public CDN key space',
+    );
+    assert.equal(
+      isPublicSharedRpcRequest(
+        'https://api.worldmonitor.app/api/news/v1/list-source-items?editions=full&category=europe&sources=Reuters&sources=Reuters&lang=en&public=1',
+      ),
+      false,
+      'duplicate sources must not fragment the public CDN key space',
+    );
+    assert.equal(
+      isPublicSharedRpcRequest(
+        'https://api.worldmonitor.app/api/news/v1/list-source-items?editions=full&category=europe&sources=Reuters&lang=en',
+      ),
+      false,
+      'requests without public=1 stay credentialed',
+    );
+  });
+
+  it('accepts only the one serialization of each list-source-items query, so no variant mints its own CDN key', () => {
+    const base = 'https://api.worldmonitor.app/api/news/v1/list-source-items?';
+    const canonical = 'editions=full&editions=tech&category=europe&sources=BBC+World&sources=Reuters&lang=en&public=1';
+    assert.equal(isPublicSharedRpcRequest(base + canonical), true);
+    // A 24-source, 120-character request is the largest the server accepts.
+    const maxSources = Array.from({ length: 24 }, (_, i) => `S${String(i).padStart(2, '0')}${'x'.repeat(117)}`);
+    assert.equal(
+      isPublicSharedRpcRequest(`${base}editions=full&category=europe&${maxSources.map((s) => `sources=${s}`).join('&')}&lang=en&public=1`),
+      true,
+    );
+
+    const rejected: Array<[string, string]> = [
+      // The server trims each source, so a padded name returns the canonical body under a new key.
+      ['editions=full&category=europe&sources=Reuters+&lang=en&public=1', 'trailing-space source'],
+      ['editions=full&category=europe&sources=+Reuters&lang=en&public=1', 'leading-space source'],
+      ['editions=full&category=europe&sources=BBC%20World&sources=Reuters&lang=en&public=1', 'percent-encoded space'],
+      ['category=europe&editions=full&sources=Reuters&lang=en&public=1', 'reordered keys'],
+      ['editions=full&category=europe&sources=Reuters&public=1&lang=en', 'public before lang'],
+      ['editions=full&category=europe&sources=Reuters&lang=en&public=1&extra=1', 'extra key'],
+      ['editions=full&category=euro_pe&sources=Reuters&lang=en&public=1', 'bad category'],
+      ['editions=full&category=europe&sources=Reuters&lang=EN&public=1', 'uppercase lang'],
+      ['editions=full&category=europe&sources=Reuters&lang=xx&public=1', 'unknown lang'],
+      ['editions=full&editions=full&category=europe&sources=Reuters&lang=en&public=1', 'duplicate edition'],
+      ['editions=world&category=europe&sources=Reuters&lang=en&public=1', 'unknown edition'],
+      [`editions=full&category=europe&sources=${'x'.repeat(121)}&lang=en&public=1`, '121-character source'],
+      [
+        `editions=full&category=europe&${[...maxSources, 'Zz'].map((s) => `sources=${s}`).join('&')}&lang=en&public=1`,
+        '25 sources',
+      ],
+    ];
+    for (const [query, label] of rejected) {
+      assert.equal(isPublicSharedRpcRequest(base + query), false, label);
+    }
+  });
+
+  it('builds the canonical public list-source-items URL from the generated client request', async () => {
+    let capturedUrl = '';
+    let capturedInit: RequestInit | undefined;
+    globalThis.fetch = (async (input, init) => {
+      capturedUrl = String(input);
+      capturedInit = init;
+      return new Response(JSON.stringify({ items: [], sources: [], generatedAt: '2026-12-06T00:00:00Z' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const client = createSourceItemsClient(NewsServiceClient);
+    await fetchSourceItems(
+      ['full', 'tech', 'full'],
+      'europe',
+      ['Reuters', 'BBC World', 'Reuters'],
+      'en',
+      client,
+    );
+
+    assert.ok(capturedUrl.length > 0, 'expected generated NewsServiceClient.listSourceItems to invoke fetch');
+    assert.equal(isPublicSharedRpcRequest(capturedUrl), true, `outgoing URL must satisfy canonical public cache contract: ${capturedUrl}`);
+    const parsed = new URL(capturedUrl, 'https://api.worldmonitor.app');
+    assert.equal(parsed.pathname, '/api/news/v1/list-source-items');
+    assert.deepEqual(parsed.searchParams.getAll('editions'), ['full', 'tech']);
+    assert.deepEqual(parsed.searchParams.getAll('sources'), ['BBC World', 'Reuters']);
+    assert.equal(parsed.searchParams.get('public'), '1');
+    assert.equal(capturedInit?.credentials, 'omit');
   });
 
   it('keeps the allowlist-only transport scoped to the displacement summary call', () => {

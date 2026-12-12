@@ -350,8 +350,10 @@ describe('travel risk export route: with the real tool behind it', () => {
     globalThis.fetch = (async (url: unknown, init?: { body?: unknown }) => {
       const value = JSON.stringify({ ok: 1 });
       if (String(url).endsWith('/pipeline')) {
-        const commands = JSON.parse(String(init?.body ?? '[]')) as unknown[];
-        return Response.json(commands.map(() => ({ result: value })));
+        const commands = JSON.parse(String(init?.body ?? '[]')) as string[][];
+        return Response.json(commands.map(([verb, ...keys]) => (
+          verb === 'MGET' ? { result: keys.map(() => value) } : { result: value }
+        )));
       }
       return Response.json({ result: value });
     }) as typeof fetch;

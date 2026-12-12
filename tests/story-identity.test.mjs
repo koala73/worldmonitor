@@ -551,9 +551,9 @@ describe('list-feed-digest story-identity wiring (#4924 review)', () => {
     const guardAt = digestSrc.indexOf('if (!writtenHashes.has(hash))');
     assert.ok(guardAt > -1, 'unique-hash guard must exist');
     assert.ok(hincrbyAt > guardAt, 'HINCRBY must sit inside the once-per-hash guard');
-    // Per-member set-shaped writes stay outside the guard.
-    const saddAt = digestSrc.indexOf("['SADD', sourcesKey, item.source]");
-    assert.ok(saddAt > hincrbyAt, 'per-member SADD stays outside the once-per-hash block');
+    // Per-member set-shaped writes collect all member sources outside the guard and emit variadic SADD.
+    const saddAt = digestSrc.indexOf("['SADD', sourcesKey, ...sources]");
+    assert.ok(saddAt > hincrbyAt, 'variadic per-member SADD stays outside the once-per-hash block');
   });
 
   it('coverage-miss fallback is observable, not silent', () => {
@@ -890,7 +890,7 @@ describe('story key TTL ordering (#4924 external review P2)', () => {
     // states observed at different moments.
     assert.match(
       src,
-      /runRedisTransaction\(\[\s*\.\.\.chunk\.map\(\(h\) => \['GET', STORY_ALIAS_KEY\(h\)\]\),\s*\.\.\.chunk\.map\(\(h\) => \['HMGET', STORY_TRACK_KEY\(h\), 'firstSeen', 'lastSeen', 'anchorEligible'\]\),\s*\], false, timeoutMs\)/,
+      /runRedisTransaction\(\[\s*\['MGET', \.\.\.chunk\.map\(\(h\) => STORY_ALIAS_KEY\(h\)\)\],\s*\.\.\.chunk\.map\(\(h\) => \['HMGET', STORY_TRACK_KEY\(h\), 'firstSeen', 'lastSeen', 'anchorEligible'\]\),\s*\], false, timeoutMs\)/,
       'alias and story:track reads for a hash must share one atomic transaction',
     );
     // ...and that call must stay bounded: two commands per hash means the hash
