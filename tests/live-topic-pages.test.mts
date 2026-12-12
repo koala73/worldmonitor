@@ -585,6 +585,54 @@ ${topic.renderSection(null, { live: false })}
     assert.doesNotMatch(html, /right now/i);
     assert.match(html, /latest confirmed disruption ended on /i);
   });
+
+  it('stamps live title and description on fear-and-greed and national-debt when fresh, keeping meta lengths bounded', async () => {
+    const fg = page('fear-and-greed-index');
+    const fgUrl = `https://www.worldmonitor.app${fg.path}`;
+    const fgBuiltUrl = `${fgUrl}?wm-built=1`;
+    const headTpl = {
+      escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      absoluteUrl: (base: string, path: string) => new URL(path, base).href,
+      breadcrumbLd: () => ({}),
+      pageDocument: ({ title, description, body }: { title: string; description: string; body: string }) =>
+        `<!doctype html><html><head><title>${headTpl.escapeHtml(title)}</title><meta name="description" content="${headTpl.escapeHtml(description)}"><meta property="og:title" content="${headTpl.escapeHtml(title)}"><meta property="og:description" content="${headTpl.escapeHtml(description)}"><meta name="twitter:title" content="${headTpl.escapeHtml(title)}"><meta name="twitter:description" content="${headTpl.escapeHtml(description)}"></head><body><main>${body}</main></body></html>`,
+    };
+    const builtFg = renderLiveTopicPage({ page: fg, record: null, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: headTpl });
+    assert.match(builtFg, /data-wm-content-link[^>]+data-umami-event="corpus-product-cta-click"/);
+    assert.match(builtFg, /href="https:\/\/www\.worldmonitor\.app\/pro\?[^"]*wm_content_destination=pro[^"]*#pricing"/);
+    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === fgBuiltUrl) return new Response(builtFg, { status: 200, headers: { 'content-type': 'text/html' } });
+      if (url.includes(liveTopicRpcPath(fg))) {
+        return Response.json(fearGreedPayload(new Date(Date.now() - 30 * 60_000).toISOString()));
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const res = await middleware(new Request(fgUrl, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 Chrome/131.0.0.0' } }));
+    const html = await res!.text();
+    const title = html.match(/<title>([^<]+)<\/title>/)?.[1] ?? '';
+    const desc = html.match(/<meta name="description" content="([^"]+)"/)?.[1] ?? '';
+    assert.match(title, /56\.8 \(Neutral\)/);
+    assert.ok(title.length <= 60, `live title length ${title.length}`);
+    assert.match(desc, /CNN reads 18 \(Extreme Fear\)/);
+    assert.ok(desc.length <= 160, `live desc length ${desc.length}`);
+
+    const debt = page('national-debt-clock');
+    const debtLiveMeta = (debt as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta;
+    const imfDebtMeta = debtLiveMeta?.(debt.record(debtPayload(new Date(Date.now() - 2 * 3_600_000).toISOString()), NOW));
+    assert.ok(imfDebtMeta, 'nationalDebtPage exposes liveMeta');
+    assert.match(imfDebtMeta!.title, /^US National Debt Clock: \$43\.\d{2}T Today \| World Monitor$/);
+    assert.ok(imfDebtMeta!.title.length <= 60, `debt title length ${imfDebtMeta!.title.length}`);
+    assert.match(imfDebtMeta!.description, /^US government debt right now: \$43\.\d+ trillion \(128\.7% of GDP\)/);
+    assert.ok(imfDebtMeta!.description.length <= 160, `debt desc length ${imfDebtMeta!.description.length}`);
+
+    const treasuryPayload = debtPayload(new Date(Date.now() - 2 * 3_600_000).toISOString());
+    treasuryPayload.entries[0].source = 'IMF WEO 2027 + US Treasury FiscalData';
+    const treasuryDebtMeta = debtLiveMeta?.(debt.record(treasuryPayload, NOW));
+    assert.match(treasuryDebtMeta!.description, /^US federal debt right now: \$43\.\d+ trillion, growing/);
+    assert.doesNotMatch(treasuryDebtMeta!.description, /% of GDP/);
+    assert.ok(treasuryDebtMeta!.description.length <= 160, `treasury debt desc length ${treasuryDebtMeta!.description.length}`);
+  });
 });
 
 describe('live topic modules in the middleware bundle', () => {

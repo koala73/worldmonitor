@@ -108,6 +108,17 @@ export const fearGreedPage = Object.freeze({
   publishedDescription: 'Stock market Fear & Greed reading: World Monitor\'s ten-category composite beside CNN\'s index and the AAII sentiment survey, from the latest published reading.',
   dashboardPanel: 'Fear & Greed',
   record: fearGreedRecord,
+  liveMeta(record) {
+    if (!record) return null;
+    const primary = `Fear & Greed Index: ${record.score} (${record.label}) | World Monitor`;
+    const title = primary.length <= 60
+      ? primary
+      : `Fear & Greed Today: ${record.score} (${record.label}) | World Monitor`.slice(0, 60);
+    const cnnClause = record.cnn ? `; CNN reads ${record.cnn.score} (${record.cnn.label})` : '';
+    const vixClause = record.vix !== null ? ` VIX ${record.vix}.` : '';
+    const description = `Today's Fear & Greed Index is ${record.score}/100 (${record.label})${cnnClause}.${vixClause} Live 10-category composite & AAII survey.`.slice(0, 160);
+    return { title, description };
+  },
   renderSection(record, { live }) {
     return renderLiveSection({
       slug: this.slug,

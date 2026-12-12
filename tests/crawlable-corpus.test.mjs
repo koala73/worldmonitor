@@ -3586,7 +3586,16 @@ describe('crawlable corpus generator', () => {
           searchLinksWordCount - searchLinkItems.reduce((sum, item) => sum + words(item.textContent).length, 0) <= 1,
           `${route} search-links block must be its heading and its links`,
         );
-        const navigationWordCount = relatedLinksWordCount + liveLinksWordCount + searchLinksWordCount;
+        // The product-handoffs links (scripts/lib/corpus-product-handoff.mjs)
+        // are a fourth short navigation strip beside the primary map CTA.
+        const productHandoffsBlock = countryDocument.querySelector('[data-product-handoffs]');
+        const productHandoffsWordCount = words(productHandoffsBlock?.textContent).length;
+        assert.ok(
+          productHandoffsWordCount <= 10,
+          `${route} product-handoffs strip must stay compact, got ${productHandoffsWordCount} words`,
+        );
+        const navigationWordCount =
+          relatedLinksWordCount + liveLinksWordCount + searchLinksWordCount + productHandoffsWordCount;
         const basePageWordCeiling = country.headlineEligible === false ? 950 : 900;
         const pageWordCeiling = basePageWordCeiling + developmentsWordCount + navigationWordCount;
         assert.ok(
