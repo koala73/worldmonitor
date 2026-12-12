@@ -105,3 +105,44 @@ it('clears premium trade evidence on revocation and cannot reuse it on regrant',
     panel.hide();
   } finally { harness.cleanup(); }
 });
+
+it('keeps topic navigation working when an outside script rewrites a section index link', async () => {
+  const harness = await createCountryDeepDivePanelHarness();
+  try {
+    const panel = harness.createPanel();
+    panel.show('Sudan', 'SD', null, {});
+    const root = harness.getPanelRoot();
+    const index = root.querySelector('.cdp-section-index');
+    const original = index.querySelector('[data-section-link="news"]');
+    // Page translators and extensions can replace nodes they rewrite. The copy
+    // carries the same attribute but is not the element the brief created.
+    const copy = harness.document.createElement('button');
+    copy.setAttribute('data-section-link', 'news');
+    index.insertBefore(copy, original);
+    original.remove();
+    index.querySelector('[data-section-link="trade"]').remove();
+
+    // selectTopic runs the same applyView as the topic and mode buttons.
+    panel.selectTopic('economy');
+    assert.equal(root.querySelector('#cdp-section-trade').hidden, false, 'economy keeps its own sections');
+    assert.equal(root.querySelector('#cdp-section-military').hidden, true, 'economy hides security sections');
+    assert.equal(root.querySelector('.cdp-section-index').hidden, false);
+    assert.equal(copy.hidden, true, 'the replacement link follows its hidden news card');
+    panel.selectTopic('security');
+    assert.equal(root.querySelector('#cdp-section-military').hidden, false);
+    assert.equal(copy.hidden, false, 'the replacement link reappears with its news card');
+
+    const reports = harness.getSentryMessages().filter(({ message }) => message === 'Country brief section index lost a link');
+    assert.equal(reports.length, 1, 'one report per opened brief');
+    const { extra, tags, level } = reports[0].context;
+    assert.equal(level, 'warning');
+    assert.equal(tags.surface, 'country-deep-dive');
+    assert.deepEqual(extra.detached, ['news', 'trade']);
+    assert.deepEqual(extra.unindexed, []);
+    assert.equal(extra.sections, extra.links);
+    await settleWidgets(harness);
+    panel.hide();
+  } finally {
+    harness.cleanup();
+  }
+});

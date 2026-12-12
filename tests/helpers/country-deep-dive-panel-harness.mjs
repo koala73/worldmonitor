@@ -576,6 +576,9 @@ export async function createCountryDeepDivePanelHarness(options = {}) {
     getSentryExceptions() {
       return state.sentryExceptions;
     },
+    getSentryMessages() {
+      return state.sentryMessages;
+    },
     getDemographicsCalls() {
       return state.demographicsCalls;
     },
