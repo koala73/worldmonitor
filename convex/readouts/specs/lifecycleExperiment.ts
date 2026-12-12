@@ -3,6 +3,8 @@ import { LIFECYCLE_STAGES, type LifecycleStage } from "../../lifecycle/copy";
 import { isLifecycleSendingEnabled } from "../../lifecycle/enrollment";
 import {
   type CohortMetrics,
+  type D0ReachMetrics,
+  LIFECYCLE_D0_TIMING_FIX_MS,
   type LifecycleExperimentReadout,
   MIN_ZTEST_PER_COHORT,
   WIND_DOWN_FINAL_READOUT_GRACE_MS,
@@ -43,9 +45,24 @@ function cohortCell(count: number, denom: number): string {
   return `${count.toLocaleString("en-US")} (${fmtPct(count, denom)})`;
 }
 
+function ratioCell(count: number, denom: number): string {
+  return `${count.toLocaleString("en-US")}/${denom.toLocaleString("en-US")} (${fmtPct(count, denom)})`;
+}
+
+function d0ReachRows(before: D0ReachMetrics, after: D0ReachMetrics): string[][] {
+  const row = (label: string, cell: (m: D0ReachMetrics) => string) => [label, cell(before), cell(after)];
+  return [
+    row("Enrolled", (m) => m.enrolled.toLocaleString("en-US")),
+    row("D0 shown", (m) => cohortCell(m.shown, m.enrolled)),
+    row("D0 within 15 s of signup", (m) => cohortCell(m.shownWithin15s, m.enrolled)),
+    row("D0 never shown (accounts >= 24 h old)", (m) => ratioCell(m.notShownOlderThan1Day, m.olderThan1Day)),
+    row("Started trial", (m) => cohortCell(m.trialStarted, m.enrolled)),
+  ];
+}
+
 export function evaluateLifecycleReadout(
   result: AdapterResult<LifecycleExperimentReadout>,
-  opts: { period: string; now: number; latestEnrolledAt?: number | null },
+  opts: { period: string; now: number; latestEnrolledAt?: number | null; alertedHoldoutLeakAt?: number },
 ): SpecEvaluation {
   if (result.error || !result.value) {
     const errMsg = result.error?.message ?? "convex-table adapter failed";
@@ -62,7 +79,7 @@ export function evaluateLifecycleReadout(
       primaryValue: "n/a",
       primaryNumeric: null,
       vsPassKill: "source error (convex-table)",
-      windowProgress: "weekly A/B",
+      windowProgress: "ongoing A/B",
       guardrails: [
         {
           id: "source_error",
@@ -129,9 +146,10 @@ export function evaluateLifecycleReadout(
   ];
 
   const immediateAlerts: ImmediateAlertTrigger[] = [];
-  if (holdoutLeak) {
+  if (holdoutLeak && holdout.holdoutLeakLatestAt >= (opts.alertedHoldoutLeakAt ?? 0)) {
     immediateAlerts.push({
-      eventKey: "holdout_leak",
+      eventKey: `holdout_leak_${holdout.holdoutLeakLatestAt}`,
+      dedupeScope: "event",
       label: "Holdout leak detected",
       subjectDetail: `Lifecycle experiment: ${holdout.holdoutLeakSent} holdout email(s) sent`,
       summary: `${holdout.holdoutLeakSent} lifecycle email(s) were sent to holdout-cohort accounts, violating 80/20 A/B isolation.`,
@@ -262,7 +280,7 @@ export function evaluateLifecycleReadout(
     ],
   });
 
-  const funnelRows: Array<[string, keyof CohortMetrics]> = [
+  const funnelRows: Array<[string, Exclude<keyof CohortMetrics, "d0Reach">]> = [
     ["Enrolled", "enrolled"],
     ["Verified", "verified"],
     ["D0 shown", "d0Shown"],
@@ -305,6 +323,14 @@ export function evaluateLifecycleReadout(
         value: `${treatment.uniqueUsersEmailed} emailed · ${treatment.uniqueUsersClicked} clicked (${fmtPct(treatment.uniqueUsersClicked, treatment.uniqueUsersEmailed)})`,
       },
     ],
+  });
+
+  detailSlots.push({
+    kind: "table",
+    title: `Day-0 reach, treatment: before vs after the #12390 deploy (${new Date(LIFECYCLE_D0_TIMING_FIX_MS).toISOString().slice(0, 16).replace("T", " ")} UTC)`,
+    headers: ["Treatment", "Before", "After"],
+    rows: d0ReachRows(treatment.d0Reach.beforeTimingFix, treatment.d0Reach.afterTimingFix),
+    note: "Split by signup time. A tab opened before the deploy keeps the old bundle, so a few early After accounts can still show the old delay.",
   });
 
   detailSlots.push({
@@ -373,7 +399,9 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
   frozenBaseline: "Live 20% randomized holdout arm",
   minimumSample: ">= 20 mature Day 8+ accounts per arm",
   dataSources: ["convex-table"],
-  cadence: { kind: "weekly", dayOfWeek: "monday" },
+  // Daily, not weekly: it reads live Convex tables, and a weekly Monday run
+  // cached one snapshot that every digest until Sunday repeated.
+  cadence: { kind: "daily" },
   schedule: {
     upstream: "Convex lifecycle-email-scan every 15m + live enrollment tables",
     settlement: "Day 8+ cohort maturity",
@@ -420,6 +448,10 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
     })) as {
       latestEnrolledAt?: number | null;
     } | null;
+    const alertedHoldoutLeakAt = (await ctx.runQuery(
+      internal.lifecycle.readout.getAlertedHoldoutLeakAt,
+      { now: ctx.now },
+    )) as number;
     const result = await fetchLifecycleCohortMetrics({
       ctx: { runQuery: ctx.runQuery as LifecycleQueryRunner["runQuery"] },
       now: ctx.now,
@@ -429,6 +461,7 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
       period: ctx.period,
       now: ctx.now,
       latestEnrolledAt: bounds?.latestEnrolledAt ?? null,
+      alertedHoldoutLeakAt,
     });
   },
 };
