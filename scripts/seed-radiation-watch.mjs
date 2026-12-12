@@ -16,6 +16,8 @@ const SAFECAST_MIN_SAMPLES = 24;
 const SAFECAST_DISTANCE_KM = 120;
 const SAFECAST_LOOKBACK_DAYS = 400;
 const SAFECAST_CPM_PER_USV_H = 350;
+const LIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 10 * 60 * 1000;
 
 const EPA_SITES = [
   { anchorId: 'us-anchorage', state: 'AK', slug: 'ANCHORAGE', name: 'Anchorage', country: 'United States', lat: 61.2181, lon: -149.9003 },
@@ -57,7 +59,7 @@ function parseRadNetTimestamp(raw) {
 
 function classifyFreshness(observedAt) {
   const ageMs = Date.now() - observedAt;
-  if (ageMs <= 6 * 60 * 60 * 1000) return 'RADIATION_FRESHNESS_LIVE';
+  if (ageMs <= LIVE_WINDOW_MS) return 'RADIATION_FRESHNESS_LIVE';
   if (ageMs <= 14 * 24 * 60 * 60 * 1000) return 'RADIATION_FRESHNESS_RECENT';
   return 'RADIATION_FRESHNESS_HISTORICAL';
 }
@@ -151,6 +153,13 @@ function parseApprovedReadings(csv) {
   return readings.sort((a, b) => a.observedAt - b.observedAt);
 }
 
+// A reading dated in the future would become the anchor of a site's merge
+// window and push out every current reading from the other network.
+function pastReadings(readings) {
+  const limit = Date.now() + CLOCK_SKEW_MS;
+  return readings.filter((reading) => reading.observedAt <= limit);
+}
+
 function buildBaseObservation({
   id,
   anchorId,
@@ -201,7 +210,8 @@ function buildBaseObservation({
   };
 }
 
-function toEpaObservation(site, readings) {
+export function toEpaObservation(site, allReadings) {
+  const readings = pastReadings(allReadings);
   if (readings.length < 2) return null;
 
   const latest = readings[readings.length - 1];
@@ -236,7 +246,8 @@ function toEpaObservation(site, readings) {
   });
 }
 
-export function toSafecastObservation(site, measurements) {
+export function toSafecastObservation(site, allMeasurements) {
+  const measurements = pastReadings(allMeasurements);
   if (measurements.length < 2) return null;
 
   const latest = measurements[measurements.length - 1];
@@ -310,8 +321,13 @@ function materiallyConflicts(primary, secondary) {
   return oppositeDirection || Math.abs(primary.delta - secondary.delta) > 30;
 }
 
+// A site's readings describe one moment only when taken close together: Safecast
+// readings come from a 400-day lookback, and an old one must not confirm,
+// contradict or outrank a current reading from another network (#12402).
 export function finalizeObservationGroup(group) {
-  const sorted = [...group].sort((a, b) => {
+  const newestAt = Math.max(...group.map((observation) => observation.observedAt));
+  const current = group.filter((observation) => newestAt - observation.observedAt <= LIVE_WINDOW_MS);
+  const sorted = current.sort((a, b) => {
     const priorityDelta = observationPriority(b) - observationPriority(a);
     if (priorityDelta !== 0) return priorityDelta;
     return b.observedAt - a.observedAt;
@@ -326,7 +342,7 @@ export function finalizeObservationGroup(group) {
   const conflictingSources = alternateSources.some((observation) => materiallyConflicts(primary, observation));
 
   let confidence = baseConfidence(primary);
-  if (corroborated && distinctSources.length >= 2) confidence = 'RADIATION_CONFIDENCE_HIGH';
+  if (corroborated && primary.freshness !== 'RADIATION_FRESHNESS_HISTORICAL') confidence = 'RADIATION_CONFIDENCE_HIGH';
   if (conflictingSources) confidence = downgradeConfidence(confidence);
 
   return {
