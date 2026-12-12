@@ -697,6 +697,7 @@ describe('threat clause in a roundup', () => {
     ['Iran war live: missile downed over Riyadh; Tehran vows revenge on US bases', 'Iran war live: missile downed over Riyadh'],
     ['Riyadh targeted for third straight night; Coalition warns of strikes on Hodeidah port; US fighter jet crashes near Iran', 'Riyadh targeted for third straight night; US fighter jet crashes near Iran'],
     ['Middle East War: IRGC commander threatened to close Hormuz again; Gaza strikes kill 10 - Gulf News', 'Gaza strikes kill 10 - Gulf News'],
+    ['Houthis threaten US and Israeli ships in Red Sea; Gaza strikes kill 10', 'Gaza strikes kill 10'],
   ]) {
     it(`keeps the threat from the judge: ${title}`, async () => {
       assert.equal(await judged(title), shown);
@@ -712,6 +713,13 @@ describe('threat clause in a roundup', () => {
     'Middle East War: Houthis threaten Jeddah port as tanker burns; Gaza strikes kill 10',
     'Strike kills five, Iran vows more attacks; Gaza strikes kill 10 overnight',
     'Houthis strike Jeddah port and threaten Riyadh towers; Gaza strikes kill 10',
+    // "and" joins a second statement, not a second target.
+    'Iran warns of retaliation and closes Strait of Hormuz; Gaza strikes kill 10',
+    'Iran Warns Of Retaliation And Closes Strait Of Hormuz; Gaza Strikes Kill 10',
+    'Iran threatens Israel and Russia withdraws ambassador; Gaza strikes kill 10',
+    'Iran threatens Israel and Hezbollah retaliates; Gaza strikes kill 10',
+    'Iran threatens Israel and expels UN inspectors; Gaza strikes kill 10',
+    'Iran threatens Israel then fires missiles at Haifa; Gaza strikes kill 10',
     // Nothing but threats: the judge still reads the whole headline.
     'Houthis threaten Jeddah port and Riyadh towers; Iran vows revenge on US bases',
     // Not a roundup.

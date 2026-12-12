@@ -282,16 +282,34 @@ export function compoundClauses(title) {
 // roundup new, because the judge's prompt lists a new threat as a development,
 // and the repeated toll paged every subscriber again (#12376). The judge is
 // not shown such a clause. Only a clause that opens with its subject and the
-// verb is dropped, and only when it says nothing else: an event before the
-// verb ("Houthis strike Jeddah port and threaten Riyadh") or a second
-// statement after it ("... as tanker burns") keeps the clause.
-const THREAT_CLAUSE = /^(?:[^:]{1,40}:\s+)?((?:[\p{L}\p{N}.'’-]+\s+){1,5}?)(?:threaten(?:s|ed)?|vow(?:s|ed)?|warn(?:s|ed)?)\s+(\S.*)$/iu;
+// verb is dropped, and only when it says nothing else. Each of these keeps the
+// clause: an event before the verb ("Houthis strike Jeddah port and threaten
+// Riyadh"), a second statement after it ("... as tanker burns", "... then
+// fires missiles"), and an "and" that adds anything but another named target
+// ("... and closes Strait of Hormuz", "... and Russia withdraws ambassador").
+// A Title Case headline cannot tell a target from a verb, so there any "and"
+// keeps the clause.
+const THREAT_CLAUSE = /^(?:[^:]{1,40}:\s+)?((?:[\p{L}\p{N}.'’-]+\s+){1,5}?)(threaten(?:s|ed)?|vow(?:s|ed)?|warn(?:s|ed)?)\s+(\S.*)$/iu;
 const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?)\b/i;
-const SECOND_STATEMENT = /[,:]|\b(?:as|after|while|amid|following|when|but)\b/i;
+const SECOND_STATEMENT = /[,:]|\b(?:as|after|while|amid|following|when|but|then|before)\b/i;
+const CLAUSE_FOLLOW_UP_VERB = /\b(?:retaliat|withdr[ae]w|expel|declar|collaps|resign|mobili[sz]|evacuat|suspend|recall|deploy|impos|announc|order|reject|agree|refus|surrender)\p{L}*/iu;
+const NAME_WORD = /^[\p{Lu}\p{N}]/u;
+const TARGET_CONNECTOR = /^(?:of|the|in|on|at|near|off)$/i;
+
+// "Riyadh towers", "Israeli ships in Red Sea": a name, with at most one common
+// noun and no verb this file knows.
+function namesAnotherTarget(phrase) {
+  const words = phrase.trim().split(/\s+/);
+  if (words.length > 6 || !NAME_WORD.test(words[0])) return false;
+  if (CLAUSE_EVENT_WORD.test(phrase) || CLAUSE_FOLLOW_UP_VERB.test(phrase)) return false;
+  return words.filter(word => !NAME_WORD.test(word) && !TARGET_CONNECTOR.test(word)).length <= 1;
+}
 
 function isThreatOnlyClause(clause) {
   const threat = THREAT_CLAUSE.exec(clause);
-  return !!threat && !CLAUSE_EVENT_WORD.test(threat[1]) && !SECOND_STATEMENT.test(threat[2]);
+  if (!threat || CLAUSE_EVENT_WORD.test(threat[1]) || SECOND_STATEMENT.test(threat[3])) return false;
+  const added = threat[3].split(/\s+and\s+/i).slice(1);
+  return !added.length || (!NAME_WORD.test(threat[2]) && added.every(namesAnotherTarget));
 }
 
 /**

@@ -39,7 +39,7 @@ const NON_EVENTS = [
   ['20th anniversary of the 2005 London bombings', undefined],
   ['10 years after the Paris attacks', undefined],
   ['Ukraine marks 4th anniversary of Russian invasion', undefined],
-  // A toll update under ten is a follow-up below the mass-casualty bar (#12375).
+  // A toll update under ten is a follow-up to a strike already reported (#12375).
   ['Death toll in Israel strike on tents sheltering Gaza displaced people rises to two - Middle East Eye', undefined, 'Middle East Eye'],
   ['Death toll from Israeli strike on Gaza apartment rises to four - Middle East Eye', undefined, 'Middle East Eye'],
   ['Death toll from Russian attacks in Rivne region rises to two', undefined],
@@ -48,7 +48,8 @@ const NON_EVENTS = [
   ['Death toll from Russian attack in Dymer rises to four \u2013 Zelensky', undefined],
   ['Injury toll from strike on central Zaporizhzhia rises to six', undefined],
   ['Update: Death toll in Kherson shelling climbs to 5', undefined],
-  ['Death toll in Kyiv strike rises to four as rescuers pull bodies from rubble', undefined],
+  ['Death toll in Kherson shelling rises to four, local official, rescuers say', undefined],
+  ['Death toll rises to two in Kherson', undefined],
   ['Death toll from Odesa port strike reaches nine, governor says', undefined],
 ];
 
@@ -97,6 +98,16 @@ const BREAKING_EVENTS = [
   ['New strike on Gaza school kills two, raising death toll to nine', undefined],
   ['Civilian death toll hits five-year high in Sudan', undefined],
   ['Death toll rises to two dozen in Kyiv strike', undefined],
+  // Only an attribution, an injury count, a place or the outlet may follow the
+  // count. Anything else can be a development of its own.
+  ['Death toll in Gaza strike rises to two as ceasefire collapses', undefined],
+  ['Death toll in Kyiv strike rises to four as Russia declares general mobilisation', undefined],
+  ['Death toll in Gaza strike rises to two, truce talks collapse', undefined],
+  ['Death toll in Kyiv strike rises to four, fresh strike kills governor', undefined],
+  ['Death toll in Gaza strike rises to two, ceasefire over, officials say', undefined],
+  ['Death Toll In Gaza Strike Rises To Two - Truce Talks Collapse', undefined, 'Gulf News'],
+  ['Death toll in Beirut blast rises to three with government set to resign', undefined],
+  ['Death toll in Kyiv strike rises to four as rescuers pull bodies from rubble', undefined],
   ['Israeli strike on Gaza kills two, wounds several others - Middle East Eye', undefined, 'Middle East Eye'],
 ];
 
