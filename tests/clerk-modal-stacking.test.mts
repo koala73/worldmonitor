@@ -42,14 +42,29 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * Every z-index a line of CSS or TS sets, whatever the syntax: a declaration,
+ * a style object, cssText, `el.style.zIndex = ...` (every branch of a
+ * conditional) or setProperty. Reads each bare integer from the property name
+ * to the end of its statement; numbers with a unit (8px, 10s) are not layers.
+ */
+export function zIndexValues(line: string): number[] {
+  const values: number[] = [];
+  for (const match of line.matchAll(/z-?index/gi)) {
+    const rest = line.slice((match.index ?? 0) + match[0].length);
+    const statement = rest.split(/[;}]|z-?index/i)[0] ?? '';
+    for (const n of statement.matchAll(/(?<![\w.#-])\d+(?![\w.%])/g)) values.push(Number(n[0]));
+  }
+  return values;
+}
+
 function appLayers(): Layer[] {
   const layers: Layer[] = [];
-  const pattern = /z-?index["']?\s*:\s*["']?(\d+)/gi;
   for (const file of walk(SRC)) {
     const lines = readFileSync(file, 'utf8').split('\n');
     lines.forEach((text, i) => {
-      for (const match of text.matchAll(pattern)) {
-        layers.push({ file: relative(ROOT, file), line: i + 1, z: Number(match[1]) });
+      for (const z of zIndexValues(text)) {
+        layers.push({ file: relative(ROOT, file), line: i + 1, z });
       }
     });
   }
@@ -72,6 +87,21 @@ async function modalZFor(theme: 'dark' | 'light'): Promise<number> {
     else delete (globalThis as { document?: unknown }).document;
   }
 }
+
+describe('z-index scanner', () => {
+  it('reads every syntax src/ uses to set a z-index', () => {
+    assert.deepEqual(zIndexValues('  z-index: 10004;'), [10004], 'CSS declaration');
+    assert.deepEqual(zIndexValues("    zIndex: '99990',"), [99990], 'style object');
+    assert.deepEqual(zIndexValues("banner.style.cssText = `position:fixed;z-index:10050;display:flex`;"), [10050], 'cssText');
+    assert.deepEqual(zIndexValues("      ghost.style.zIndex = '10000';"), [10000], 'style assignment');
+    assert.deepEqual(
+      zIndexValues("div.style.zIndex = tier === 'mega' ? '20000' : '40';"),
+      [20000, 40],
+      'every branch of a conditional assignment',
+    );
+    assert.deepEqual(zIndexValues("el.style.setProperty('z-index', '20000');"), [20000], 'setProperty');
+  });
+});
 
 describe('Clerk modal stacking', () => {
   for (const theme of ['dark', 'light'] as const) {
