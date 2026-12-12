@@ -748,9 +748,10 @@ function liveSituationPage(url: URL): Promise<Response> {
 async function proxyDocs(request: Request, url: URL, host: string): Promise<Response> {
   const upstreamUrl = `${DOCS_UPSTREAM_ORIGIN}${url.pathname}${url.search}`;
   const forwardHeaders = new Headers({ 'accept-encoding': 'identity' });
+  const isDocsSitemap = url.pathname === '/docs/sitemap.xml';
   for (const name of [
     'accept', 'accept-language', 'user-agent', 'content-type',
-    'if-none-match', 'if-modified-since', 'range', 'if-range',
+    ...(isDocsSitemap ? [] : ['if-none-match', 'if-modified-since', 'range', 'if-range']),
     'rsc', 'next-router-state-tree', 'next-router-prefetch', 'next-router-segment-prefetch',
     'next-url', 'next-action', 'origin',
   ]) {

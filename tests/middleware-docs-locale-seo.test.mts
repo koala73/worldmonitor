@@ -404,8 +404,10 @@ describe('middleware docs locale SEO proxy', () => {
   <url><loc>https://www.worldmonitor.app/docs/zh/api-reference/marketservice/getfeargreedindex</loc></url>
   <url><loc>https://www.worldmonitor.app/docs/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed</loc></url>
 </urlset>`;
-    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-      const url = String(input instanceof Request ? input.url : input);
+    const forwardedHeaders: Headers[] = [];
+    mock.method(globalThis, 'fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      forwardedHeaders.push(new Headers(init?.headers));
+      const url = String(_input instanceof Request ? _input.url : _input);
       if (url.endsWith('/docs/sitemap.xml')) {
         return new Response(rawSitemap, { headers: { 'content-type': 'application/xml; charset=utf-8' } });
       }
@@ -414,7 +416,18 @@ describe('middleware docs locale SEO proxy', () => {
       });
     });
     try {
-      const sitemapRes = await middleware(new Request('https://www.worldmonitor.app/docs/sitemap.xml'));
+      const sitemapRes = await middleware(new Request('https://www.worldmonitor.app/docs/sitemap.xml', {
+        headers: {
+          'if-none-match': '"stale"',
+          'if-modified-since': 'Thu, 01 Jan 2026 00:00:00 GMT',
+          range: 'bytes=0-10',
+          'if-range': '"stale"',
+        },
+      }));
+      assert.equal(forwardedHeaders[0].get('if-none-match'), null);
+      assert.equal(forwardedHeaders[0].get('if-modified-since'), null);
+      assert.equal(forwardedHeaders[0].get('range'), null);
+      assert.equal(forwardedHeaders[0].get('if-range'), null);
       const xml = await sitemapRes!.text();
       assert.match(xml, /\/docs\/api-reference<\/loc>/);
       assert.match(xml, /chokepoint-disruption-alert-outbound-signed<\/loc>/);
