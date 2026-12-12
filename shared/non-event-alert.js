@@ -9,6 +9,11 @@ import { classifyEphemeralLiveCoverage } from './ephemeral-live-classifier.js';
  *
  * Lives in `shared/` because both the AIS relay (`Dockerfile.relay` copies
  * `shared/`) and the browser breaking-news banner import it.
+ *
+ * The callers do different things with a match, so size a new rule on each:
+ * the relay (`publishAlert`) and the browser banner alert a critical headline
+ * as high, and the digest (`list-feed-digest.ts`) leaves the headline out of
+ * the alert pool, so a copy that is not on the dashboard is never classified.
  */
 const MAX_TITLE_CHARS = 300;
 
