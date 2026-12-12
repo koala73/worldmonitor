@@ -392,7 +392,11 @@ async function fetchAll() {
 // override is load-bearing — the default derivation would collide with the
 // relay-owned seed-meta:research:tech-events and starve the bootstrap payload.
 export async function writeTechEventsMirror(techEvents, deps = {}) {
-  if (!techEvents.events.some(event => event.source !== 'curated')) return;
+  const earliest = new Date();
+  earliest.setUTCDate(earliest.getUTCDate() - 1);
+  const earliestDay = earliest.toISOString().slice(0, 10);
+  if (!techEvents.events.some(event =>
+    event.source !== 'curated' && (event.endDate || event.startDate) >= earliestDay)) return;
   const write = deps.writeExtraKeyWithMeta ?? writeExtraKeyWithMeta;
   await write('research:tech-events:v1', techEvents, TECH_EVENTS_TTL, techEvents.events.length, TECH_EVENTS_SEED_META_KEY);
 }

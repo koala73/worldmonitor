@@ -35,15 +35,15 @@ describe('fetchWidestTechEvents produces an unnarrowed payload (#5603 review)', 
     'BEGIN:VEVENT',
     'SUMMARY:Regression Test Conference 2026',
     'LOCATION:Lisbon, Portugal',
-    'DTSTART;VALUE=DATE:20260815',
-    'DTEND;VALUE=DATE:20260816',
+    'DTSTART;VALUE=DATE:20990815',
+    'DTEND;VALUE=DATE:20990816',
     'URL:https://example.invalid/conf',
     'UID:widest-test-conference',
     'END:VEVENT',
     'BEGIN:VEVENT',
     'SUMMARY:Earnings: ExampleCorp Q3 2026',
-    'DTSTART;VALUE=DATE:20260901',
-    'DTEND;VALUE=DATE:20260901',
+    'DTSTART;VALUE=DATE:20990901',
+    'DTEND;VALUE=DATE:20990901',
     'URL:https://example.invalid/earnings',
     'UID:widest-test-earnings',
     'END:VEVENT',
@@ -105,8 +105,8 @@ describe('fetchWidestTechEvents produces an unnarrowed payload (#5603 review)', 
     const result = await fetchWidestTechEvents();
     assert.ok(result);
     const endDates = Object.fromEntries(result.events.map((e) => [e.title, e.endDate]));
-    assert.equal(endDates['Regression Test Conference 2026'], '2026-08-15');
-    assert.equal(endDates['Earnings: ExampleCorp Q3 2026'], '2026-09-01');
+    assert.equal(endDates['Regression Test Conference 2026'], '2099-08-15');
+    assert.equal(endDates['Earnings: ExampleCorp Q3 2026'], '2099-09-01');
   });
 
   it('takes no arguments, so caller state cannot be threaded back in', () => {
@@ -228,7 +228,7 @@ describe('listTechEvents cold-start cache write', () => {
    * `icsEventless` instead returns a healthy-looking 200 that parses to
    * nothing. FIXTURE_RSS is already item-free, so it covers the RSS side.
    */
-  function installFetchMock({ icsFails = false, rssFails = false, icsEventless = false, icsBody = '' } = {}) {
+  function installFetchMock({ icsFails = false, rssFails = false, icsEventless = false, icsBody = '', rssBody = FIXTURE_RSS } = {}) {
     const redisSets: RedisSetCommand[] = [];
     mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -245,7 +245,7 @@ describe('listTechEvents cold-start cache write', () => {
         return new Response(icsBody || FIXTURE_ICS, { status: 200 });
       }
       if (url === DEV_EVENTS_RSS) {
-        return rssFails ? new Response('', { status: 503 }) : new Response(FIXTURE_RSS, { status: 200 });
+        return rssFails ? new Response('', { status: 503 }) : new Response(rssBody, { status: 200 });
       }
       throw new Error(`unexpected fetch: ${url}`);
     });
@@ -301,6 +301,18 @@ describe('listTechEvents cold-start cache write', () => {
       { type: '', mappable: false, days: 5, limit: 3 });
     assert.deepEqual(response.events.map(e => e.id), ['ongoing', 'yesterday-utc', 'upcoming']);
     assert.ok(cachedPayload(redisSets).events.some(e => e.id === 'expired'));
+  });
+
+  it('uses the short outage retry when the only upstream events have expired', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-03-09T02:00:00Z') });
+    const redisSets = installFetchMock({ icsFails: true, rssBody: `<rss><channel><item>
+      <title>Expired conference</title><guid>expired</guid>
+      <description>Happening on March 1, 2026 online.</description>
+    </item></channel></rss>` });
+    const response = await listTechEvents(ctxFor('/api/research/v1/list-tech-events'),
+      { type: '', mappable: false, days: 30, limit: 30 });
+    assert.equal(response.error, TECH_EVENTS_UNAVAILABLE_ERROR);
+    assert.equal(writeFor(redisSets)[4], '120');
   });
 
   describe('is not narrowed by the warming request (#5427)', () => {

@@ -4,7 +4,8 @@ const hydrated = vi.hoisted(() => ({ value: undefined as unknown }));
 vi.mock('@/components/Panel', () => ({ Panel: class {
   element = document.createElement('div');
   content = document.body.appendChild(document.createElement('div'));
-  setCount() {}
+  getElement() { return this.element; }
+  setCount(count: number) { this.element.dataset.count = String(count); }
   showError(message: string) { this.content.textContent = `error:${message}`; }
   setContentNodes(...nodes: Node[]) { this.content.replaceChildren(...nodes); }
 } }));
@@ -23,7 +24,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 10, 25, 4, 0, 0));
   hydrated.value = {
     success: true,
-    conferenceCount: 3,
+    conferenceCount: 4,
     events: [
       event('Finished Summit', 'conference', '2026-11-20', '2026-11-21'),
       event('Earnings: ENDED', 'earnings', '2026-11-24', '2026-11-24'),
@@ -42,7 +43,8 @@ const listedTitles = () =>
   [...document.querySelectorAll('.tech-events-list .event-title')].map(el => el.textContent);
 
 it('keeps events happening today and ongoing events in Upcoming', () => {
-  new TechEventsPanel('events');
+  const panel = new TechEventsPanel('events');
+  expect(panel.getElement().dataset.count).toBe('3');
   expect(listedTitles()).toEqual(['Ongoing Expo', 'Earnings: DELL, HPQ, Xiaomi', 'NET Conf Online 2026', 'Vex House: Muscat Night']);
   expect(document.querySelector('.tech-events-stats')?.textContent).toContain('components.techEvents.conferencesCount:3');
 });

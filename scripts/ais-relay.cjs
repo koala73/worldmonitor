@@ -8992,8 +8992,11 @@ async function seedTechEvents() {
     // Sort by date
     events.sort((a, b) => a.startDate.localeCompare(b.startDate));
 
-    if (events.length === 0) {
-      console.warn('[TechEvents] No events from any source — preserving last good data');
+    const earliest = new Date(t0);
+    earliest.setUTCDate(earliest.getUTCDate() - 1);
+    const earliestDay = earliest.toISOString().slice(0, 10);
+    if (!events.some(e => (e.endDate || e.startDate) >= earliestDay)) {
+      console.warn('[TechEvents] No potentially current events — preserving last good data');
       return;
     }
 

@@ -36,8 +36,8 @@ const SAMPLE_PAYLOAD = {
   success: true,
   count: 2,
   events: [
-    { id: 'a', title: 'Event A', startDate: '2026-10-01', source: 'techmeme' },
-    { id: 'b', title: 'Event B', startDate: '2026-10-02', source: 'curated' },
+    { id: 'a', title: 'Event A', startDate: '2099-10-01', source: 'techmeme' },
+    { id: 'b', title: 'Event B', startDate: '2099-10-02', source: 'curated' },
   ],
 };
 
@@ -80,8 +80,12 @@ test('the extracted mirror write is what fetchAll calls (source wiring, format-t
   );
 });
 
-test('curated-only and empty payloads preserve the previous mirror and heartbeat', async () => {
-  for (const events of [[{ ...SAMPLE_PAYLOAD.events[0], source: 'curated' }], []]) {
+test('curated-only, past-only and empty payloads preserve the previous mirror and heartbeat', async () => {
+  for (const events of [
+    [{ ...SAMPLE_PAYLOAD.events[0], source: 'curated' }],
+    [{ ...SAMPLE_PAYLOAD.events[0], startDate: '2000-01-01' }],
+    [],
+  ]) {
     const writes = [];
     await writeTechEventsMirror({ ...SAMPLE_PAYLOAD, events }, {
       writeExtraKeyWithMeta: async (...args) => writes.push(args),
@@ -114,6 +118,9 @@ test('the relay preserves data during an outage and publishes after recovery', a
   await seed();
   assert.equal(writes.length, 0);
   assert.ok(warnings.some(message => message.includes('preserving last good data')));
+  feed = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:expired\nSUMMARY:Expired conference\nDTSTART;VALUE=DATE:20260902\nEND:VEVENT\nEND:VCALENDAR';
+  await seed();
+  assert.equal(writes.length, 0);
   feed = [
     'BEGIN:VCALENDAR',
     ...['20260902', '20261002', '20261002'].flatMap((date, index) => [

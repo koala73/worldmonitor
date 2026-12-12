@@ -43,7 +43,6 @@ export class TechEventsPanel extends Panel {
     const hydrated = getHydratedData('techEvents') as ListTechEventsResponse | undefined;
     if (hydrated?.events?.length) {
       this.events = hydrated.events;
-      this.setCount(hydrated.conferenceCount || hydrated.events.filter((e: TechEvent) => e.type === 'conference').length);
       this.loading = false;
       this.render();
       return;
@@ -61,7 +60,6 @@ export class TechEventsPanel extends Panel {
       if (!this.element?.isConnected) return;
       if (!data.success) throw new Error(data.error || 'Unknown error');
       this.events = data.events;
-      this.setCount(data.conferenceCount);
       this.error = null;
     } catch (err) {
       if (this.isAbortError(err)) return;
@@ -92,6 +90,7 @@ export class TechEventsPanel extends Panel {
     const filteredEvents = this.getFilteredEvents();
     const todayKey = localYmd(new Date());
     const upcomingConferences = this.events.filter(e => e.type === 'conference' && isNotOver(e, todayKey));
+    this.setCount(upcomingConferences.length);
     const mappableCount = upcomingConferences.filter(e => e.coords && !e.coords.virtual).length;
 
     const tabEntries: [ViewMode, string][] = [

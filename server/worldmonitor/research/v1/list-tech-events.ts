@@ -354,6 +354,13 @@ function geocodeEvents(events: TechEvent[]): TechEvent[] {
   });
 }
 
+// Yesterday in UTC may still be today for a viewer west of UTC.
+function earliestViewerDay(now = new Date()): string {
+  const earliest = new Date(now);
+  earliest.setUTCDate(earliest.getUTCDate() - 1);
+  return earliest.toISOString().slice(0, 10);
+}
+
 function filterEvents(
   events: TechEvent[],
   req: ListTechEventsRequest,
@@ -363,10 +370,7 @@ function filterEvents(
   const { limit, days } = resolveTechEventsPaging(req, pagingPresence);
 
   const now = new Date();
-  const earliest = new Date(now);
-  earliest.setUTCDate(earliest.getUTCDate() - 1);
-  const earliestDay = earliest.toISOString().slice(0, 10);
-  // Yesterday in UTC may still be today for a viewer west of UTC.
+  const earliestDay = earliestViewerDay(now);
   let filtered = events.filter(e => (e.endDate || e.startDate) >= earliestDay);
 
   if (type && type !== 'all') {
@@ -440,7 +444,9 @@ export async function fetchWidestTechEvents(): Promise<ListTechEventsResponse | 
   // A PARTIAL fetch still caches: one live feed is materially complete
   // (~26 or ~100 events), and refusing it would drop every caller into the
   // empty-response window for as long as the other feed stayed down.
-  const hasUpstreamData = response.events.some(e => e.source !== 'curated');
+  const earliestDay = earliestViewerDay();
+  const hasUpstreamData = response.events.some(e =>
+    e.source !== 'curated' && (e.endDate || e.startDate) >= earliestDay);
   return hasUpstreamData ? response : null;
 }
 
