@@ -280,20 +280,16 @@ export async function loadDigestTrialNotice(userId: string): Promise<DigestTrial
   }
 }
 
-/**
- * Whether Notification Settings may offer the 7-day Pro digest trial CTA.
- * Fail-closed (returns false on error/timeout) and excludes the lifecycle
- * experiment's `holdout` cohort so Settings never contaminates the control arm.
- */
-export async function canOfferSettingsDigestTrial(userId: string): Promise<boolean> {
+export type DigestTrialOfferState = 'eligible' | 'ineligible' | 'unavailable';
+
+export async function checkDigestTrialOfferState(userId: string): Promise<DigestTrialOfferState> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
   const load = async () => {
-    const [, bound] = await Promise.all([
-      waitForUserRecordEnsured(userId, TRIAL_STATUS_TIMEOUT_MS),
-      boundClient(userId),
-    ]);
+    const bound = await boundClient(userId);
     if (!bound || expired) return null;
+    await waitForUserRecordEnsured(userId, TRIAL_STATUS_TIMEOUT_MS);
+    if (expired) return null;
     return bound.client.query(bound.api.digestTrials.getMyDigestTrialStatus, {});
   };
   try {
@@ -306,16 +302,21 @@ export async function canOfferSettingsDigestTrial(userId: string): Promise<boole
         }, TRIAL_STATUS_TIMEOUT_MS);
       }),
     ]);
-    if (!status || status.state !== 'eligible') return false;
-    if (status.cohort === 'holdout') return false;
-    if (status.lifecycleActive === true && status.cohort !== 'treatment') return false;
-    return true;
+    if (!status) return 'unavailable';
+    if (status.state !== 'eligible') return 'ineligible';
+    if (status.cohort === 'holdout') return 'ineligible';
+    if (status.lifecycleActive === true && status.cohort !== 'treatment') return 'ineligible';
+    return 'eligible';
   } catch (error) {
-    console.warn('[signup-lifecycle] failed to check settings digest trial eligibility', error);
-    return false;
+    console.warn('[signup-lifecycle] failed to check digest trial eligibility', error);
+    return 'unavailable';
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
+}
+
+export async function canOfferSettingsDigestTrial(userId: string): Promise<boolean> {
+  return (await checkDigestTrialOfferState(userId)) === 'eligible';
 }
 
 export interface D0ModalDeferRetryOptions {

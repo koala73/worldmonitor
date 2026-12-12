@@ -69,6 +69,7 @@ export interface SoftWallControllerDeps {
     addBeat: (beatId: BeatId) => Promise<FollowBeatResult>;
     WM_FOLLOWED_BEATS_CHANGED: string;
   }>;
+  canOfferDigestTrial?: (userId: string) => Promise<boolean>;
   loadCloudPrefsSync?: () => Promise<CloudPrefsSyncModule>;
   loadBeatPanelSoftWall?: () => Promise<Pick<typeof import('@/components/BeatPanelSoftWall'), 'createBeatPanelSoftWall'>>;
   openSignUp?: () => void;
@@ -551,6 +552,18 @@ export class SoftWallController {
     }
   }
 
+  private async canOfferTrialForFollow(userId: string): Promise<boolean> {
+    try {
+      if (this.deps.canOfferDigestTrial) {
+        return (await this.deps.canOfferDigestTrial(userId)) === true;
+      }
+      const { checkDigestTrialOfferState } = await import('@/services/signup-lifecycle');
+      return (await checkDigestTrialOfferState(userId)) === 'eligible';
+    } catch {
+      return false;
+    }
+  }
+
   private async resumePendingCountryFollow(
     userId: string,
     intent: PendingCountryFollowIntent,
@@ -570,13 +583,33 @@ export class SoftWallController {
 
       if (res.ok) {
         this.softWallFollowRecoveryCleanup?.();
-        this.softWallFollowRecoveryCleanup = null;
+        const consumeIfSame = (): void => {
+          if (peekPendingCountryFollow()?.savedAt === intent.savedAt) {
+            consumePendingCountryFollow();
+          }
+        };
+        this.softWallFollowRecoveryCleanup = consumeIfSame;
+        const canOfferTrial = await this.canOfferTrialForFollow(userId);
+        if (!this.isCurrentSession(userId, gen)) {
+          consumeIfSame();
+          if (this.softWallFollowRecoveryCleanup === consumeIfSame) {
+            this.softWallFollowRecoveryCleanup = null;
+          }
+          return;
+        }
+        if (this.softWallFollowRecoveryCleanup === consumeIfSame) {
+          this.softWallFollowRecoveryCleanup = null;
+        }
         consumePendingCountryFollow();
         showFollowConfirmToast({
           countryName: intent.countryName,
-          onStartTrial: () => {
-            this.deps.openDigestTrialConfirm?.(userId, intent.countryCode, 'soft_wall');
-          },
+          ...(canOfferTrial
+            ? {
+                onStartTrial: () => {
+                  this.deps.openDigestTrialConfirm?.(userId, intent.countryCode, 'soft_wall');
+                },
+              }
+            : {}),
         });
       } else if (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING') {
         this.softWallFollowRecoveryCleanup?.();
@@ -645,13 +678,33 @@ export class SoftWallController {
 
       if (res.ok) {
         this.softWallBeatFollowRecoveryCleanup?.();
-        this.softWallBeatFollowRecoveryCleanup = null;
+        const consumeIfSame = (): void => {
+          if (peekPendingBeatFollow()?.savedAt === intent.savedAt) {
+            consumePendingBeatFollow();
+          }
+        };
+        this.softWallBeatFollowRecoveryCleanup = consumeIfSame;
+        const canOfferTrial = await this.canOfferTrialForFollow(userId);
+        if (!this.isCurrentSession(userId, gen)) {
+          consumeIfSame();
+          if (this.softWallBeatFollowRecoveryCleanup === consumeIfSame) {
+            this.softWallBeatFollowRecoveryCleanup = null;
+          }
+          return;
+        }
+        if (this.softWallBeatFollowRecoveryCleanup === consumeIfSame) {
+          this.softWallBeatFollowRecoveryCleanup = null;
+        }
         consumePendingBeatFollow();
         showBeatFollowConfirmToast({
           beatLabel: intent.beatLabel,
-          onStartTrial: () => {
-            this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall', intent.beatId);
-          },
+          ...(canOfferTrial
+            ? {
+                onStartTrial: () => {
+                  this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall', intent.beatId);
+                },
+              }
+            : {}),
         });
       } else if (res.reason !== 'UNAVAILABLE') {
         this.softWallBeatFollowRecoveryCleanup?.();

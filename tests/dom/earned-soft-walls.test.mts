@@ -456,6 +456,7 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
         addCountry,
         WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
       }),
+      canOfferDigestTrial: async () => true,
       openDigestTrialConfirm,
       followRetryBudgetMs: 1_000,
       followAttemptWaitMs: 20,
@@ -526,6 +527,110 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     expect(toast.querySelector('.update-toast-detail')?.textContent).toBe('Added to your watched countries.');
     expect(peekPendingCountryFollow()).toBeNull();
     expect(openDigestTrialConfirm).not.toHaveBeenCalled();
+    controller.destroy();
+  });
+
+  it('shows the trial CTA on the country follow toast for eligible treatment accounts and fails closed on errors', async () => {
+    const treatmentUser = { id: 'user-treat-fr', name: 'T', email: 'treat@example.com', role: 'free' as const };
+    __setClerkInstanceForTests({
+      user: { id: treatmentUser.id, primaryEmailAddress: { emailAddress: treatmentUser.email } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    __setConvexClientForTests({
+      query: vi.fn(async () => ({
+        state: 'eligible',
+        cohort: 'treatment',
+        lifecycleActive: true,
+      })),
+      mutation: vi.fn(async () => ({ ok: true })),
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured(treatmentUser.id, 1_000)).toBe(true);
+
+    const openDigestTrialConfirm = vi.fn();
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user: treatmentUser, isPending: false }),
+      onEntitlementChange: () => () => {},
+      loadFollowedCountries: async () => ({
+        addCountry: vi.fn(async () => ({ ok: true as const })),
+        WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
+      }),
+      openDigestTrialConfirm,
+    });
+
+    capturePendingCountryFollow('FR', 'France');
+    controller.handleAuthState({ user: treatmentUser, isPending: false });
+
+    await vi.waitFor(() => {
+      expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).not.toBeNull();
+    });
+    const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)!;
+    const cta = toast.querySelector<HTMLButtonElement>('[data-action="start-trial"]');
+    expect(cta).not.toBeNull();
+    cta!.click();
+    expect(openDigestTrialConfirm).toHaveBeenCalledWith(treatmentUser.id, 'FR', 'soft_wall');
+    controller.destroy();
+
+    const errController = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user: treatmentUser, isPending: false }),
+      onEntitlementChange: () => () => {},
+      loadFollowedCountries: async () => ({
+        addCountry: vi.fn(async () => ({ ok: true as const })),
+        WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
+      }),
+      canOfferDigestTrial: async () => {
+        throw new Error('network error');
+      },
+      openDigestTrialConfirm,
+    });
+    capturePendingCountryFollow('DE', 'Germany');
+    errController.handleAuthState({ user: treatmentUser, isPending: false });
+
+    await vi.waitFor(() => {
+      expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).not.toBeNull();
+    });
+    const fallbackToast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)!;
+    expect(fallbackToast.textContent).toContain('Following Germany');
+    expect(fallbackToast.querySelector('[data-action="start-trial"]')).toBeNull();
+    errController.destroy();
+  });
+
+  it('consumes a completed pending country follow when switching accounts mid-eligibility check', async () => {
+    let resolveOffer!: (eligible: boolean) => void;
+    const addCountry = vi.fn(async () => ({ ok: true as const }));
+    let currentUser = { id: 'user-a', name: 'A', email: 'a@example.com', role: 'free' as const };
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user: currentUser, isPending: false }),
+      onEntitlementChange: () => () => {},
+      loadFollowedCountries: async () => ({
+        addCountry,
+        WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
+      }),
+      canOfferDigestTrial: () => new Promise<boolean>((resolve) => {
+        resolveOffer = resolve;
+      }),
+    });
+
+    capturePendingCountryFollow('JP', 'Japan');
+    controller.handleAuthState({ user: currentUser, isPending: false });
+    await vi.waitFor(() => expect(addCountry).toHaveBeenCalledTimes(1));
+
+    currentUser = { id: 'user-b', name: 'B', email: 'b@example.com', role: 'free' as const };
+    controller.handleAuthState({ user: currentUser, isPending: false });
+    resolveOffer(true);
+    await flush();
+
+    expect(addCountry).toHaveBeenCalledTimes(1);
+    expect(peekPendingCountryFollow()).toBeNull();
+    expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
     controller.destroy();
   });
 

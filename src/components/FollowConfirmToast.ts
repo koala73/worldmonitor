@@ -1,15 +1,19 @@
 export const FOLLOW_CONFIRM_TOAST_CLASS = 'wm-follow-confirm-toast';
 export const WORKSPACE_SAVE_RETRY_TOAST_CLASS = 'wm-workspace-save-retry-toast';
 
+export interface ToastAction {
+  label: string;
+  name: string;
+  onAction: () => void;
+}
+
 export interface ActionToastOptions {
   className: string;
   title: string;
   detail: string;
-  actionLabel: string;
-  actionName: string;
+  action?: ToastAction;
   dismissAriaLabel: string;
   autoDismissMs?: number;
-  onAction: () => void;
 }
 
 export interface ActionToastHandle {
@@ -43,12 +47,6 @@ function mountActionToast(options: ActionToastOptions): ActionToastHandle {
 
   body.append(title, detail);
 
-  const action = document.createElement('button');
-  action.type = 'button';
-  action.className = 'update-toast-action';
-  action.dataset.action = options.actionName;
-  action.textContent = options.actionLabel;
-
   const dismissBtn = document.createElement('button');
   dismissBtn.type = 'button';
   dismissBtn.className = 'update-toast-dismiss';
@@ -56,7 +54,16 @@ function mountActionToast(options: ActionToastOptions): ActionToastHandle {
   dismissBtn.setAttribute('aria-label', options.dismissAriaLabel);
   dismissBtn.textContent = '\u00d7';
 
-  toast.append(body, action, dismissBtn);
+  if (options.action) {
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'update-toast-action';
+    action.dataset.action = options.action.name;
+    action.textContent = options.action.label;
+    toast.append(body, action, dismissBtn);
+  } else {
+    toast.append(body, dismissBtn);
+  }
 
   let dismissed = false;
   let timer: number | null = null;
@@ -90,9 +97,9 @@ function mountActionToast(options: ActionToastOptions): ActionToastHandle {
 
   toast.addEventListener('click', (e) => {
     const clicked = (e.target as HTMLElement).closest<HTMLElement>('[data-action]')?.dataset.action;
-    if (clicked === options.actionName) {
+    if (options.action && clicked === options.action.name) {
       dismiss();
-      options.onAction();
+      options.action.onAction();
     } else if (clicked === 'dismiss') {
       dismiss();
     }
@@ -114,35 +121,46 @@ function mountActionToast(options: ActionToastOptions): ActionToastHandle {
   return handle;
 }
 
+function trialToastAction(onStartTrial?: () => void): ToastAction | undefined {
+  if (!onStartTrial) return undefined;
+  return {
+    label: 'Start 7-day Pro Daily Brief',
+    name: 'start-trial',
+    onAction: onStartTrial,
+  };
+}
+
 export function showFollowConfirmToast(options: {
   countryName: string;
-  onStartTrial: () => void;
+  onStartTrial?: () => void;
 }): ActionToastHandle {
+  const action = trialToastAction(options.onStartTrial);
   return mountActionToast({
     className: FOLLOW_CONFIRM_TOAST_CLASS,
     title: `Following ${options.countryName}`,
-    detail: 'Added to your watched countries. Want daily Pro briefs for this country?',
-    actionLabel: 'Start 7-day Pro Daily Brief',
-    actionName: 'start-trial',
+    detail: action
+      ? 'Added to your watched countries. Want daily Pro briefs for this country?'
+      : 'Added to your watched countries.',
+    action,
     dismissAriaLabel: 'Dismiss',
     autoDismissMs: 12_000,
-    onAction: options.onStartTrial,
   });
 }
 
 export function showBeatFollowConfirmToast(options: {
   beatLabel: string;
-  onStartTrial: () => void;
+  onStartTrial?: () => void;
 }): ActionToastHandle {
+  const action = trialToastAction(options.onStartTrial);
   return mountActionToast({
     className: FOLLOW_CONFIRM_TOAST_CLASS,
     title: `Following ${options.beatLabel}`,
-    detail: 'Added to your global beats. Want daily Pro briefs & alerts for this beat?',
-    actionLabel: 'Start 7-day Pro Daily Brief',
-    actionName: 'start-trial',
+    detail: action
+      ? 'Added to your global beats. Want daily Pro briefs & alerts for this beat?'
+      : 'Added to your global beats.',
+    action,
     dismissAriaLabel: 'Dismiss',
     autoDismissMs: 12_000,
-    onAction: options.onStartTrial,
   });
 }
 
@@ -158,11 +176,13 @@ export function showWorkspaceSaveRetryToast(onRetry: () => void): ActionToastHan
     className: WORKSPACE_SAVE_RETRY_TOAST_CLASS,
     title: 'Could not sync your workspace',
     detail: 'Your local layout is safe on this device. Retry to save it to your account.',
-    actionLabel: 'Retry sync',
-    actionName: 'retry-sync',
+    action: {
+      label: 'Retry sync',
+      name: 'retry-sync',
+      onAction: onRetry,
+    },
     dismissAriaLabel: 'Dismiss sync retry prompt',
     autoDismissMs: 15_000,
-    onAction: onRetry,
   });
 }
 

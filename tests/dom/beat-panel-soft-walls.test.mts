@@ -275,6 +275,7 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
       getAuthState: () => makeAuth('user-new'),
       onEntitlementChange: () => () => {},
       loadFollowedBeats: async () => ({ addBeat, WM_FOLLOWED_BEATS_CHANGED }),
+      canOfferDigestTrial: async () => true,
       openDigestTrialConfirm,
     });
 
@@ -346,6 +347,56 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
     expect(peekPendingBeatFollow()).toBeNull();
     expect(openDigestTrialConfirm).not.toHaveBeenCalled();
     controller.destroy();
+  });
+
+  it('fails closed on beat follow toast errors and consumes the intent on account switch mid-check', async () => {
+    capturePendingBeatFollow('cyber');
+    const errController = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => makeAuth('user-err'),
+      onEntitlementChange: () => () => {},
+      loadFollowedBeats: async () => ({
+        addBeat: vi.fn().mockResolvedValue({ ok: true, beats: ['cyber'], count: 1 }),
+        WM_FOLLOWED_BEATS_CHANGED,
+      }),
+      canOfferDigestTrial: async () => {
+        throw new Error('timeout');
+      },
+    });
+    errController.handleAuthState(makeAuth('user-err'));
+    await vi.waitFor(() => {
+      expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).not.toBeNull();
+    });
+    expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS} [data-action="start-trial"]`)).toBeNull();
+    errController.destroy();
+
+    let resolveOffer!: (eligible: boolean) => void;
+    const addBeat = vi.fn().mockResolvedValue({ ok: true, beats: ['macro'], count: 1 });
+    let authUser = 'user-a';
+    const switchController = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => makeAuth(authUser),
+      onEntitlementChange: () => () => {},
+      loadFollowedBeats: async () => ({ addBeat, WM_FOLLOWED_BEATS_CHANGED }),
+      canOfferDigestTrial: () => new Promise<boolean>((resolve) => {
+        resolveOffer = resolve;
+      }),
+    });
+    capturePendingBeatFollow('macro');
+    switchController.handleAuthState(makeAuth('user-a'));
+    await vi.waitFor(() => expect(addBeat).toHaveBeenCalledTimes(1));
+
+    authUser = 'user-b';
+    switchController.handleAuthState(makeAuth('user-b'));
+    resolveOffer(true);
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(addBeat).toHaveBeenCalledTimes(1);
+    expect(peekPendingBeatFollow()).toBeNull();
+    expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
+    switchController.destroy();
   });
 
   it('starts soft_wall trial before following beat in soft-wall-confirm mode so Pro trial lifts the free 1-beat cap', async () => {

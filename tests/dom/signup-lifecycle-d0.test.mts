@@ -14,6 +14,8 @@ import {
   waitForUserRecordEnsured,
 } from '@/services/convex-client';
 import {
+  canOfferSettingsDigestTrial,
+  checkDigestTrialOfferState,
   createDigestTrialIntent,
   isCheckoutOrProFlow,
   loadD0LifecycleState,
@@ -301,6 +303,53 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(settled).toBe(true);
     expect(await pending).toBeNull();
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it('classifies checkDigestTrialOfferState and canOfferSettingsDigestTrial across holdout, treatment, ineligible, and unavailable states', async () => {
+    expect(await checkDigestTrialOfferState('user_no_convex')).toBe('unavailable');
+    expect(await canOfferSettingsDigestTrial('user_no_convex')).toBe(false);
+
+    __setClerkInstanceForTests({
+      user: { id: 'user_offer_state', primaryEmailAddress: { emailAddress: 'offer@worldmonitor-qa.io' } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const query = vi.fn();
+    __setConvexClientForTests({
+      query,
+      mutation: vi.fn(async () => ({ ok: true })),
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured('user_offer_state', 1_000)).toBe(true);
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('eligible');
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true });
+    expect(await canOfferSettingsDigestTrial('user_offer_state')).toBe(true);
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'holdout', lifecycleActive: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    query.mockResolvedValueOnce({ state: 'eligible', lifecycleActive: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    query.mockResolvedValueOnce({ state: 'active', endsAt: 5_000 });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    query.mockResolvedValueOnce({ state: 'unknown' });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    query.mockRejectedValueOnce(new Error('network error'));
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('unavailable');
+
+    vi.useFakeTimers();
+    query.mockReturnValueOnce(new Promise(() => {}));
+    const pending = checkDigestTrialOfferState('user_offer_state');
+    await vi.advanceTimersByTimeAsync(6_100);
+    expect(await pending).toBe('unavailable');
   });
 
   it('strips ?action=start-digest-trial, handles logged-out sign-in + OAuth redirect + SecurityError storage', () => {
