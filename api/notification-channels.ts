@@ -40,6 +40,7 @@ import {
   searchNotionTargets,
 } from '../server/_shared/notion-oauth';
 import { compareAndDeleteRedisKey } from '../server/_shared/redis';
+import { timingSafeEqual } from '../server/_shared/internal-auth';
 
 // Prefer explicit CONVEX_SITE_URL; fall back to deriving from CONVEX_URL (same pattern as notification-relay.cjs).
 const CONVEX_SITE_URL =
@@ -864,6 +865,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
         if (!ch?.tokenEnvelope) {
           return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
         }
+        const initialTokenEnvelope = ch.tokenEnvelope;
 
         let accessToken: string;
         try {
@@ -904,7 +906,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
               const reloadedChannel = reloaded?.channel;
               if (reloadedChannel?.tokenEnvelope) {
                 latest = reloadedChannel;
-                if (reloadedChannel.tokenEnvelope !== ch.tokenEnvelope) {
+                if (!timingSafeEqual(reloadedChannel.tokenEnvelope, initialTokenEnvelope)) {
                   try {
                     return await decryptNotificationSecret(reloadedChannel.tokenEnvelope);
                   } catch {
