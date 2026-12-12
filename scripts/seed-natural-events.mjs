@@ -283,6 +283,9 @@ async function fetchEventSourceJson(source, url, fetchFn, noContentValue, {
       if (!res.ok) {
         stage = 'http';
         const error = httpRetryError(res, { remainingBudgetMs: deadline - performance.now() });
+        // GDACS MAP intermittently answers backend timeouts with HTTP 404 (#12292);
+        // retry once inside the remaining 110 s budget instead of failing on attempt 1.
+        if (source.startsWith('gdacs:') && res.status === 404) error.nonRetryable = false;
         await res.body?.cancel?.().catch(() => { throw error; });
         throw error;
       }
