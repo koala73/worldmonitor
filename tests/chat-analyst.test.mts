@@ -4745,6 +4745,10 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
       findUnsupportedFigures('| Entity | Notes | Instability Score |\n| --- | --- |\n| Ukraine baseline | Ukraine | 20 |', ground).scores,
       [],
     );
+    assert.deepEqual(
+      findUnsupportedFigures('| Entity | Notes | Instability Score |\n| --- | --- | --- |\n| Ukraine | Ukraine conflict | 72 |', ground).scores,
+      ['Ukraine score 72'],
+    );
   });
 
   // A market-focus question drops the score block, and a failed read leaves

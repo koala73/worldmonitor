@@ -312,7 +312,7 @@ function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: 
       if (countryCol < 0) {
         if (ambiguous || seenCodes.size !== 1) continue;
         code = [...seenCodes][0]!;
-        if (countryCells.some((cell) => SCORE_BREAKDOWN_CELL_RE.test(cell))) {
+        if (SCORE_BREAKDOWN_CELL_RE.test(countryCells[0]!)) {
           isBreakdownRow = true;
         }
       }
