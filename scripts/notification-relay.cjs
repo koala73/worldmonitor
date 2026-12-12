@@ -2086,12 +2086,35 @@ function formatPushBody(deliveryText, event) {
  * the permissive variant unnoticed — the bug class this boundary exists to
  * close (review finding). Every sink now goes through these four helpers.
  */
+/**
+ * Google-News-wrapped RSS items carry the publisher as a trailing
+ * " - <publisher>" tail on every title ("… - Middle East Eye"). The
+ * Source: line already states that publisher, so when the tail names the
+ * event's own source, showing it again doubles the attribution and wastes
+ * the title budget on a repeat rather than the event (issue #12377).
+ *
+ * Mirrors the tail-vs-publisher comparison shared/live-blog-topic.js
+ * already applies to live-blog headers (same spaced-dash shape, same
+ * whitespace-insensitive name match). Reimplemented here rather than
+ * imported: this file is CommonJS and that module is ESM-only.
+ */
+const ATTRIBUTION_TAIL = /^(.*\S)\s+[-–—|]\s+([^-–—|:]{1,60})$/;
+const normalizeAttributionName = (value) => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+function stripSourceAttributionTail(title, source) {
+  if (!source) return title;
+  const tail = title.match(ATTRIBUTION_TAIL);
+  if (tail && normalizeAttributionName(tail[2]) === normalizeAttributionName(source)) return tail[1];
+  return title;
+}
+
 function formatEventTitle(event, finalFallback = 'alert') {
   const title = sanitizeNotificationTitle(event.payload?.title)
     || sanitizeNotificationTitle(event.eventType)
     || sanitizeNotificationTitle(finalFallback)
     || 'alert';
-  return event.userId ? sanitizeCommunityNotificationTitle(title) : title;
+  const deduped = stripSourceAttributionTail(title, formatEventSource(event));
+  return event.userId ? sanitizeCommunityNotificationTitle(deduped) : deduped;
 }
 
 function formatEventSource(event) {
