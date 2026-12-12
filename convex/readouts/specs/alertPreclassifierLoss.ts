@@ -19,7 +19,12 @@ import type {
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-export const PRECLASSIFIER_WINDOW = { start: "2026-12-06", days: 7 } as const;
+/**
+ * Restarted at 2026-12-12 (#12383), the first full day after #12328 sent Google
+ * searches through the proxy. Dec 6-9 had Google gaps over the 90-min limit,
+ * which cannot be re-audited, so the Dec 6-12 window could no longer pass.
+ */
+export const PRECLASSIFIER_WINDOW = { start: "2026-12-12", days: 7 } as const;
 /** Pinned to scripts/lib/alert-reference-capture.mjs DIGEST_ITEMS_PER_FEED. */
 export const CURRENT_FEED_CAP = 5;
 export const MAX_CAPTURE_GAP_MS = 60 * 60_000;
