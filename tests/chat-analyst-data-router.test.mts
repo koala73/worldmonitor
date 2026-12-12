@@ -43,6 +43,7 @@ import {
   MAX_DATASET_BLOCK_CHARS,
   ROUTING_QUESTION_MAX_CHARS,
   datasetLocation,
+  datasetSelectionQuestion,
   routingQuestion,
   type DatasetBuildInput,
   type DatasetRead,
@@ -503,6 +504,18 @@ describe('routingQuestion', () => {
     assert.equal(routingQuestion('Why did oil prices jump? What is the air quality in Delhi?', 'Why did oil prices jump?', prior), 'Why did oil prices jump?');
     assert.equal(routingQuestion('Explain the Fear and Greed index', 'Explain the Fear and Greed index', prior), 'Explain the Fear and Greed index');
   });
+
+  it('datasetSelectionQuestion carries the named subject for refer-back follow-ups without leaking into place switches', () => {
+    const sf = ['What is the air quality in San Francisco?'];
+    assert.equal(datasetSelectionQuestion('Tell me more What is the air quality in San Francisco?', 'Tell me more', sf), 'What is the air quality in San Francisco? Tell me more');
+    assert.equal(datasetSelectionQuestion('Tell me more What is the air quality in San Francisco?', 'Tell me more'), 'What is the air quality in San Francisco? Tell me more');
+    // Chained refer-backs recover the last non-refer-back turn.
+    assert.equal(datasetSelectionQuestion(undefined, 'Tell me more', ['What is the air quality in San Francisco?', 'Why is it so high?']), 'What is the air quality in San Francisco? Tell me more');
+    // A place switch stays on the new place and does not drag in the old city.
+    assert.equal(datasetSelectionQuestion('What about Tokyo? What is the air quality in San Francisco?', 'What about Tokyo?', sf), 'What about Tokyo?');
+    // A refer-back after a place switch keeps the switched place rather than reverting to the earlier city.
+    assert.equal(datasetSelectionQuestion(undefined, 'Tell me more', ['What is the air quality in San Francisco?', 'What about Los Angeles?']), 'What about Los Angeles? Tell me more');
+  });
 });
 
 // ── The routing call ─────────────────────────────────────────────────────────
@@ -816,6 +829,35 @@ describe('assembleAnalystContext with the data router (#12102)', { concurrency: 
     const turn = buildAnalystUserTurn(ctx, 'all', 'What about Ethiopia?');
     assert.match(turn, /## World Monitor Data: Reservoir Levels\n/);
     assert.match(turn, /Grand Ethiopian Renaissance Dam reservoir \(Ethiopia, Blue Nile\)/);
+  });
+
+  it('keeps named stations prioritized when a refer-back follow-up renders air quality', async () => {
+    const aq = {
+      fetchedAt: snapshot.capturedAt,
+      stations: [
+        { city: 'Bakersfield', country_code: 'US', aqi: 185, pm25: 110, risk_level: 'unhealthy', lat: 35.37, lng: -119.02 },
+        { city: 'Phoenix', country_code: 'US', aqi: 170, pm25: 90, risk_level: 'unhealthy', lat: 33.45, lng: -112.07 },
+        { city: 'Fresno', country_code: 'US', aqi: 165, pm25: 85, risk_level: 'unhealthy', lat: 36.74, lng: -119.79 },
+        { city: 'Houston', country_code: 'US', aqi: 160, pm25: 78, risk_level: 'unhealthy', lat: 29.76, lng: -95.37 },
+        { city: 'Dallas', country_code: 'US', aqi: 155, pm25: 72, risk_level: 'unhealthy', lat: 32.78, lng: -96.8 },
+        { city: 'Miami', country_code: 'US', aqi: 150, pm25: 66, risk_level: 'moderate', lat: 25.76, lng: -80.19 },
+        { city: 'Denver', country_code: 'US', aqi: 145, pm25: 60, risk_level: 'moderate', lat: 39.74, lng: -104.99 },
+        { city: 'Seattle', country_code: 'US', aqi: 140, pm25: 55, risk_level: 'moderate', lat: 47.61, lng: -122.33 },
+        { city: 'San Francisco-Oakland-Fremont', country_code: 'US', aqi: 38, pm25: 9.1, risk_level: 'good', lat: 37.77, lng: -122.42 },
+      ],
+    };
+    harness = withStubs({
+      reply: picks(['get_health_signals', 'air_quality']),
+      redis: { ...snapshot.keys, 'health:air-quality:v1': aq },
+    });
+    const priorUserTurns = ['What is the air quality in San Francisco?'];
+    const ctx = await assembleAnalystContext(undefined, 'all', 'Tell me more What is the air quality in San Francisco?', 'Tell me more', {
+      routingDecisionPromise: DEFAULT_ROUTING(),
+      priorUserTurns,
+    });
+    const block = ctx.datasetBlocks.find((b) => b.id === 'airQuality');
+    assert.ok(block?.loaded);
+    assert.match(block.text, /Stations matching the question first, then the highest readings[^\n]*:\n- San Francisco-Oakland-Fremont, United States: AQI 38,/);
   });
 });
 
@@ -1337,6 +1379,74 @@ describe('router-only blocks from a production snapshot', () => {
     assert.doesNotMatch(region, /Faroe|Guernsey|Gibraltar|Isle of Man|Jersey/, 'a region\'s holdings-only members are not listed beside its flows');
     const few = buildCapitalFlows(wide, input('Capital flows for Monaco, Jersey, Guernsey, Gibraltar and the Isle of Man'))!;
     assert.match(few, /\n- Monaco: no balance-of-payments flow figures\. /);
+  });
+
+  it('capital flows: named countries keep their totals ahead of crowded regional lists', () => {
+    const data = payload('economic:capital-flows:v1');
+    // Put Germany in Europe with modest unflagged flows, and crowd Europe with stops/flights/surges/retrenchments.
+    const base = structuredClone(data.countries.ES);
+    data.countries.DE = structuredClone(base);
+    data.countries.DE.bop.state = { inflow: null, outflow: null, inflowZ: 0.15, outflowZ: -0.2 };
+    data.countries.DE.bop.trailing4q = { inflowsUsdBn: 12.4, outflowsUsdBn: 18.1, netUsdBn: -5.7, inflowsPctGdp: 0.3, outflowsPctGdp: 0.4 };
+    const euroCrowded = ['FR', 'IT', 'NL', 'BE', 'AT', 'SE', 'NO', 'DK', 'FI', 'IE', 'PT', 'PL', 'CZ', 'GR', 'CH', 'GB', 'RO', 'HU', 'SK', 'HR'];
+    euroCrowded.forEach((code, i) => {
+      data.countries[code] = structuredClone(base);
+      data.countries[code].bop.state = i % 2
+        ? { inflow: 'stop', outflow: 'flight', inflowZ: -2.1 - i / 100, outflowZ: 2.1 + i / 100 }
+        : { inflow: 'surge', outflow: 'retrenchment', inflowZ: 2.1 + i / 100, outflowZ: -2.1 - i / 100 };
+      data.countries[code].bop.trailing4q = { inflowsUsdBn: -50 - i * 10, outflowsUsdBn: 80 + i * 5, netUsdBn: -130 - i * 15, inflowsPctGdp: -4.2, outflowsPctGdp: 6.1 };
+    });
+    const germanyVsEurope = buildCapitalFlows(data, input('Compare capital flows into Germany with the rest of Europe'))!;
+    assert.ok(germanyVsEurope.length <= MAX_DATASET_BLOCK_CHARS, `${germanyVsEurope.length} chars`);
+    assert.match(germanyVsEurope, /\n- Germany \(four quarters to 2026-Q2\): foreign inflows \$12\.4 bn \(0\.3% of GDP\), residents' outflows \$18\.1 bn, net -\$5\.7 bn; inflow z \+0\.15, outflow z -0\.20; episode: none\n/);
+    const firstDetailLine = germanyVsEurope.split('\n').find((line) => line.startsWith('- '));
+    assert.match(firstDetailLine ?? '', /^- Germany /, 'Germany leads the detail rows ahead of larger/flagged European peers');
+
+    // Four named countries beside a crowded region (~800 chars of totals) still keep every requested country under the cap.
+    const fourVsEurope = buildCapitalFlows(
+      data,
+      input('Compare capital flows for Germany, United Kingdom, Switzerland and Netherlands with the rest of Europe'),
+    )!;
+    assert.ok(fourVsEurope.length <= MAX_DATASET_BLOCK_CHARS, `${fourVsEurope.length} chars`);
+    for (const name of ['Germany', 'United Kingdom', 'Switzerland', 'Netherlands']) {
+      assert.match(fourVsEurope, new RegExp(`\\n- ${name} \\(four quarters to 2026-Q2\\):`), `${name} kept under cap`);
+    }
+  });
+
+  it('capital flows: distinguishes unassessed quarterly sides from checked none and updates assessed counts', () => {
+    const data = payload('economic:capital-flows:v1');
+    const template = structuredClone(data.countries.TR);
+    // Neither side has enough quarterly history to compute z-scores.
+    data.countries.DZ = structuredClone(template);
+    data.countries.DZ.bop.state = { inflow: null, outflow: null, inflowZ: null, outflowZ: null };
+    // Only inflows are assessed (flagged stop); outflows are unassessed.
+    data.countries.MA = structuredClone(template);
+    data.countries.MA.bop.state = { inflow: 'stop', outflow: null, inflowZ: -2.4, outflowZ: null };
+    // Only inflows are assessed (unflagged); outflows are unassessed.
+    data.countries.TN = structuredClone(template);
+    data.countries.TN.bop.state = { inflow: null, outflow: null, inflowZ: 0.4, outflowZ: null };
+    // Only outflows are assessed (flagged flight); inflows are unassessed.
+    data.countries.JO = structuredClone(template);
+    data.countries.JO.bop.state = { inflow: null, outflow: 'flight', inflowZ: null, outflowZ: 1.85 };
+
+    const algeria = buildCapitalFlows(data, input('Capital flows for Algeria?'))!;
+    assert.match(algeria, /; episode: not assessed(?:\n|$)/);
+    assert.doesNotMatch(algeria, /episode: none|insufficient quarterly history/);
+
+    const morocco = buildCapitalFlows(data, input('Capital flows for Morocco?'))!;
+    assert.match(morocco, /; inflow z -2\.40; episode: inflow stop, outflow not assessed/);
+    assert.doesNotMatch(morocco, /outflow none/);
+
+    const tunisia = buildCapitalFlows(data, input('Capital flows for Tunisia?'))!;
+    assert.match(tunisia, /; inflow z \+0\.40; episode: inflow none, outflow not assessed/);
+    assert.doesNotMatch(tunisia, /episode: none/);
+
+    const jordan = buildCapitalFlows(data, input('Capital flows for Jordan?'))!;
+    assert.match(jordan, /; outflow z \+1\.85; episode: inflow not assessed, outflow flight/);
+
+    // Summary count excludes unassessed quarterly countries and notes one-sided reporters.
+    const world = buildCapitalFlows(data, input('Where is foreign capital flowing globally?'))!;
+    assert.match(world, /\nOf 20 countries, 16 are checked on both sides for an episode\. Morocco, Tunisia, Jordan are checked on one side only; Algeria is not assessed\.\n/);
   });
 
   it('policy rates: the bank the question names first, Eurozone members match ECB, and no uncarried rate', () => {
