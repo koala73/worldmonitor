@@ -430,6 +430,16 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
           "lang": "uk"
         },
         {
+          "name": "UNIAN",
+          "url": "https://rss.unian.net/site/news_ukr.rss",
+          "lang": "uk"
+        },
+        {
+          "name": "BBC Ukrainian",
+          "url": "https://feeds.bbci.co.uk/ukrainian/rss.xml",
+          "lang": "uk"
+        },
+        {
           "name": "TVN24",
           "url": "https://tvn24.pl/swiat.xml",
           "headlineLang": "pl"

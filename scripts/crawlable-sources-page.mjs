@@ -369,6 +369,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['montrealgazette.com', 'Montreal Gazette'],
   ['oglobo.globo.com', 'O Globo'],
   ['pravda.com.ua', 'Ukrainska Pravda'],
+  ['rss.unian.net', 'UNIAN'],
   ['rferl.org', 'RFE/RL'],
   ['rieti.go.jp', 'RIETI'],
   ['spglobal.com', 'S&P Global'],
