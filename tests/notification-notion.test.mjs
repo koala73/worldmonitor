@@ -22,13 +22,21 @@ const LATEST_PAGE_ID = '33333333-3333-3333-3333-333333333333';
 const CREATED_PAGE_ID = '44444444-4444-4444-4444-444444444444';
 
 function withKey(fn) {
-  const prev = process.env.NOTIFICATION_ENCRYPTION_KEY;
+  const saved = { NOTIFICATION_ENCRYPTION_KEY: process.env.NOTIFICATION_ENCRYPTION_KEY };
+  for (const key of Object.keys(process.env)) {
+    if (/^ENCRYPTION_KEY_V\d+$/.test(key)) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
+  }
   process.env.NOTIFICATION_ENCRYPTION_KEY = TEST_KEY;
   try {
     return fn();
   } finally {
-    if (prev === undefined) delete process.env.NOTIFICATION_ENCRYPTION_KEY;
-    else process.env.NOTIFICATION_ENCRYPTION_KEY = prev;
+    for (const [key, val] of Object.entries(saved)) {
+      if (val === undefined) delete process.env[key];
+      else process.env[key] = val;
+    }
   }
 }
 
@@ -543,7 +551,8 @@ describe('deliverNotionDocument orchestration', () => {
     assert.deepEqual(persistedAfterRecovery, [{ notionLatestBriefPageId: CREATED_PAGE_ID, expectedTargetId: PAGE_ID }]);
     assert.equal(pendingStore, null);
 
-    // 3. Unreadable POST response body (missing pageId) never reports ok: true if reconciliation fails.
+    // 3. Unreadable POST response body (missing pageId) never reports ok: true and never guesses by title.
+    let searchCalls = 0;
     const missingIdRes = await deliverNotionDocument({
       userId: 'u1',
       channel,
@@ -552,14 +561,69 @@ describe('deliverNotionDocument orchestration', () => {
       decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
       encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
       persistState: async () => ({ ok: true, updated: true }),
-      savePendingLatestPage: async (p) => { pendingStore = p; },
       fetchImpl: async (url) => {
         if (url === `${NOTION_API_BASE}/pages`) return new Response('not-json', { status: 200 });
+        searchCalls += 1;
         return Response.json({ results: [] }, { status: 200 });
       },
     });
     assert.equal(missingIdRes.ok, false);
     assert.equal(missingIdRes.errorClass, 'Delivery failed');
-    assert.deepEqual(pendingStore, { reconcileTitle: 'WorldMonitor — Latest Brief' });
+    assert.equal(searchCalls, 0);
+
+    // 4. Notion HTTP 503 with additional_data.committed_resource_id persists the confirmed page ID.
+    const committedPersisted = [];
+    const committedRes = await deliverNotionDocument({
+      userId: 'u1',
+      channel: { ...channel, notionTargetGeneration: 2 },
+      mode: 'update_latest_brief',
+      document: { title: 'WorldMonitor — Latest Brief', markdown: '# Brief 4' },
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      persistState: async (state) => { committedPersisted.push(state); return { ok: true, updated: true }; },
+      fetchImpl: async () => Response.json(
+        { code: 'service_unavailable', additional_data: { committed_resource_id: CREATED_PAGE_ID } },
+        { status: 503 },
+      ),
+    });
+    assert.equal(committedRes.ok, true);
+    assert.equal(committedRes.pageId, CREATED_PAGE_ID);
+    assert.deepEqual(committedPersisted, [{
+      notionLatestBriefPageId: CREATED_PAGE_ID,
+      expectedTargetId: PAGE_ID,
+      expectedTargetGeneration: 2,
+    }]);
+
+    // 5. Archived page P replaced by pending Q in Redis → next run sees P 404, PATCHes Q, persists Q (no duplicate POST).
+    const replacementPending = { pageId: CREATED_PAGE_ID };
+    const replacementCalls = [];
+    const replacementPersisted = [];
+    const replacementRes = await deliverNotionDocument({
+      userId: 'u1',
+      channel: { ...channel, notionLatestBriefPageId: LATEST_PAGE_ID, notionTargetGeneration: 3 },
+      mode: 'update_latest_brief',
+      document: { title: 'WorldMonitor — Latest Brief', markdown: '# Brief 5' },
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      persistState: async (state) => { replacementPersisted.push(state); return { ok: true, updated: true }; },
+      loadPendingLatestPage: async () => replacementPending,
+      clearPendingLatestPage: async () => { replacementPending.pageId = null; },
+      fetchImpl: async (url, init) => {
+        replacementCalls.push({ method: init.method, url });
+        if (url.includes(LATEST_PAGE_ID)) return Response.json({ code: 'object_not_found' }, { status: 404 });
+        return Response.json({ id: CREATED_PAGE_ID }, { status: 200 });
+      },
+    });
+    assert.equal(replacementRes.ok, true);
+    assert.equal(replacementCalls.length, 2);
+    assert.equal(replacementCalls[0].method, 'PATCH');
+    assert.equal(replacementCalls[1].method, 'PATCH');
+    assert.ok(replacementCalls[1].url.includes(CREATED_PAGE_ID));
+    assert.deepEqual(replacementPersisted, [{
+      notionLatestBriefPageId: CREATED_PAGE_ID,
+      expectedTargetId: PAGE_ID,
+      expectedTargetGeneration: 3,
+    }]);
+    assert.equal(replacementPending.pageId, null);
   });
 });

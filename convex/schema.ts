@@ -259,6 +259,7 @@ export default defineSchema({
         notionTitleProperty: v.optional(v.string()),
         notionWriteMode: v.optional(v.union(v.literal("create_page"), v.literal("update_latest_brief"))),
         notionLatestBriefPageId: v.optional(v.string()),
+        notionTargetGeneration: v.optional(v.number()),
       }),
       v.object({
         userId: v.string(),

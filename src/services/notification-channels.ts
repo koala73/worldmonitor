@@ -31,6 +31,14 @@ export interface NotionTargetListResult {
   targets: NotionTargetOption[];
   hasMore: boolean;
   nextCursor?: string;
+  linkedAt?: number;
+}
+
+export class NotionConnectionChangedError extends Error {
+  constructor(message = 'Notion connection changed. Reloading destinations.') {
+    super(message);
+    this.name = 'NotionConnectionChangedError';
+  }
 }
 
 export interface NotificationChannel {
@@ -372,11 +380,13 @@ export async function listNotionTargets(
     targets?: unknown;
     hasMore?: unknown;
     nextCursor?: unknown;
+    linkedAt?: unknown;
   } | null;
   return {
     targets: Array.isArray(data?.targets) ? (data.targets as NotionTargetOption[]) : [],
     hasMore: data?.hasMore === true,
     ...(typeof data?.nextCursor === 'string' && data.nextCursor ? { nextCursor: data.nextCursor } : {}),
+    ...(typeof data?.linkedAt === 'number' && Number.isFinite(data.linkedAt) ? { linkedAt: data.linkedAt } : {}),
   };
 }
 
@@ -387,22 +397,36 @@ export async function saveNotionConfig(
     notionTargetTitle?: string;
     notionTitleProperty?: string;
     notionWriteMode: NotionWriteMode;
+    expectedLinkedAt?: number;
   },
-  signal?: AbortSignal,
+  expectedUserIdOrSignal?: string | AbortSignal,
+  maybeSignal?: AbortSignal,
 ): Promise<void> {
+  const expectedUserId = typeof expectedUserIdOrSignal === 'string'
+    ? expectedUserIdOrSignal
+    : clientDeps.getCurrentClerkUser()?.id;
+  const signal = typeof expectedUserIdOrSignal === 'string' ? maybeSignal : expectedUserIdOrSignal;
   await notionConfigSaveQueue.run(async () => {
+    if (signal?.aborted) {
+      throw signal.reason ?? new Error('Aborted');
+    }
     const res = await authFetch('/api/notification-channels', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'set-notion-config', ...config }),
-    }, undefined, signal);
+    }, expectedUserId, signal);
+    if (res.status === 409) {
+      throw new NotionConnectionChangedError(
+        await notionResponseErrorMessage(res, 'Notion connection changed. Reloading destinations.'),
+      );
+    }
     if (!res.ok) throw new Error(await notionResponseErrorMessage(res, 'Could not save Notion settings. Please try again.'));
   });
 }
 
 async function notionResponseErrorMessage(res: Response, fallback: string): Promise<string> {
   const failure = await res.json().catch(() => null) as { error?: unknown } | null;
-  if ((res.status === 400 || res.status === 401 || res.status === 404 || res.status === 503)
+  if ((res.status === 400 || res.status === 401 || res.status === 404 || res.status === 409 || res.status === 503)
     && typeof failure?.error === 'string' && failure.error) {
     return failure.error;
   }

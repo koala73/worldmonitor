@@ -1166,6 +1166,8 @@ http.route({
       userId?: string;
       expectedLinkedAt?: number;
       expectedTargetId?: string;
+      expectedTargetGeneration?: number;
+      expectedTokenEnvelope?: string;
       tokenEnvelope?: string;
       refreshTokenEnvelope?: string;
       tokenExpiresAt?: number;
@@ -1179,6 +1181,8 @@ http.route({
       userId: body.userId,
       expectedLinkedAt: body.expectedLinkedAt,
       ...(typeof body.expectedTargetId === "string" && body.expectedTargetId ? { expectedTargetId: body.expectedTargetId } : {}),
+      ...(typeof body.expectedTargetGeneration === "number" && Number.isFinite(body.expectedTargetGeneration) ? { expectedTargetGeneration: body.expectedTargetGeneration } : {}),
+      ...(typeof body.expectedTokenEnvelope === "string" && body.expectedTokenEnvelope ? { expectedTokenEnvelope: body.expectedTokenEnvelope } : {}),
       ...(typeof body.tokenEnvelope === "string" && body.tokenEnvelope ? { tokenEnvelope: body.tokenEnvelope } : {}),
       ...(typeof body.refreshTokenEnvelope === "string" && body.refreshTokenEnvelope ? { refreshTokenEnvelope: body.refreshTokenEnvelope } : {}),
       ...(typeof body.tokenExpiresAt === "number" && Number.isFinite(body.tokenExpiresAt) ? { tokenExpiresAt: body.tokenExpiresAt } : {}),
@@ -1460,6 +1464,7 @@ http.route({
       notionTargetTitle?: string;
       notionTitleProperty?: string;
       notionWriteMode?: "create_page" | "update_latest_brief";
+      expectedTokenEnvelope?: string;
       endpoint?: string;
       p256dh?: string;
       auth?: string;
@@ -1604,6 +1609,7 @@ http.route({
         }
         const configResult = await ctx.runMutation(internal.notificationChannels.updateNotionConfigForUser, {
           userId,
+          ...(typeof body.expectedLinkedAt === "number" && Number.isFinite(body.expectedLinkedAt) ? { expectedLinkedAt: body.expectedLinkedAt } : {}),
           notionTargetId: body.notionTargetId,
           notionTargetType: body.notionTargetType,
           notionTargetTitle: body.notionTargetTitle,
@@ -1626,6 +1632,7 @@ http.route({
         const tokenUpdate = await ctx.runMutation(internal.notificationChannels.updateNotionDeliveryStateForUser, {
           userId,
           expectedLinkedAt: body.expectedLinkedAt,
+          ...(typeof body.expectedTokenEnvelope === "string" && body.expectedTokenEnvelope ? { expectedTokenEnvelope: body.expectedTokenEnvelope } : {}),
           tokenEnvelope: body.tokenEnvelope,
           refreshTokenEnvelope: body.refreshTokenEnvelope,
           tokenExpiresAt: typeof body.tokenExpiresAt === "number" && Number.isFinite(body.tokenExpiresAt) ? body.tokenExpiresAt : undefined,
@@ -1911,8 +1918,11 @@ http.route({
       return new Response(JSON.stringify({ error: "Unknown action" }), { status: 400, headers: { "Content-Type": "application/json" } });
     } catch (err: unknown) {
       const code = extractConvexErrorCode(err);
-      if (code === "EMAIL_OWNERSHIP_REQUIRED" || code === "PRO_REQUIRED" || code === "NOTION_NOT_CONNECTED") {
-        const status = code === "PRO_REQUIRED" ? 402 : code === "NOTION_NOT_CONNECTED" ? 404 : 400;
+      if (code === "EMAIL_OWNERSHIP_REQUIRED" || code === "PRO_REQUIRED" || code === "NOTION_NOT_CONNECTED" || code === "NOTION_CONNECTION_CHANGED") {
+        const status = code === "PRO_REQUIRED" ? 402
+          : code === "NOTION_NOT_CONNECTED" ? 404
+            : code === "NOTION_CONNECTION_CHANGED" ? 409
+              : 400;
         return new Response(JSON.stringify({ error: code }), { status, headers: { "Content-Type": "application/json" } });
       }
       const capability = alertCapabilityDenialResponse(err);

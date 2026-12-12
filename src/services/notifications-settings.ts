@@ -6,6 +6,9 @@ import { escapeHtml } from '@/utils/sanitize';
 import { copyText, dismissSecretCopyFallback } from '@/utils/copy-text';
 
 const NOTIFICATION_SECRET_COPY_OWNER = 'notifications';
+// Account-scoped popup handle survives settings remounts so an in-flight Notion
+// OAuth popup still passes the source check and completes first-channel rule setup.
+let activeNotionOAuthPopup: { popup: Window; userId: string | null } | null = null;
 import { renderSVG } from 'uqr';
 import {
   getChannelsData,
@@ -29,6 +32,7 @@ import {
   setNotificationConfig,
   saveWatchlistAlertScope,
   IncompatibleDeliveryError,
+  NotionConnectionChangedError,
   type AlertRule,
   type NotificationChannel,
   type ChannelType,
@@ -1189,10 +1193,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       // body completes) can reuse alertRuleDebounceTimer without TDZ risk.
       let slackOAuthPopup: Window | null = null;
       let discordOAuthPopup: Window | null = null;
-      let notionOAuthPopup: Window | null = null;
       let latestNotionChannel: NotificationChannel | null = null;
       let latestNotionTargets: NotionTargetOption[] = [];
       let notionTargetIdsFromServer = new Set<string>();
+      let notionPickerLinkedAt: number | undefined;
       let notionNextCursor: string | undefined;
       let notionHasMore = false;
       let notionConfigSaveInFlight = false;
@@ -2143,6 +2147,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         actionsEl.style.flex = '1 1 100%';
         actionsEl.style.minWidth = '0';
         rowEl.querySelector('.us-notif-error')?.remove();
+        notionPickerLinkedAt = channel?.linkedAt;
         notionNextCursor = undefined;
         notionHasMore = false;
         notionTargetIdsFromServer = new Set<string>();
@@ -2178,6 +2183,9 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           const targets = Array.isArray(result) ? result : result.targets;
           notionHasMore = !Array.isArray(result) && result.hasMore === true;
           notionNextCursor = !Array.isArray(result) ? result.nextCursor : undefined;
+          if (!Array.isArray(result) && typeof result.linkedAt === 'number') {
+            notionPickerLinkedAt = result.linkedAt;
+          }
           notionTargetIdsFromServer = new Set(targets.map((t) => t.id));
           // If the saved destination fell outside Notion's returned batch, keep
           // it selectable and pre-selected so changing only write mode never
@@ -2193,7 +2201,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           }
           latestNotionTargets = mergedTargets;
           syncNotionTargetSelect(actionsEl, channel, false);
-          if (mergedTargets.length === 0) {
+          if (mergedTargets.length === 0 && !notionHasMore) {
             appendNotificationError(rowEl, 'No shared pages found. Remove and reconnect Notion, then grant access to a page or database.');
           }
         }).catch((err: unknown) => {
@@ -2879,8 +2887,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         if (target.closest('#usConnectNotion')) {
           const btn = target.closest<HTMLButtonElement>('#usConnectNotion');
           const rowEl = btn?.closest<HTMLElement>('[data-channel-type="notion"]') ?? null;
-          if (notionOAuthPopup && !notionOAuthPopup.closed) {
-            notionOAuthPopup.focus();
+          if (activeNotionOAuthPopup && activeNotionOAuthPopup.userId === renderedUserId && !activeNotionOAuthPopup.popup.closed) {
+            activeNotionOAuthPopup.popup.focus();
             return;
           }
           const popup = window.open('', 'notion-oauth', 'width=600,height=700,menubar=no,toolbar=no');
@@ -2888,20 +2896,21 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             if (rowEl) appendNotificationError(rowEl, 'Popup blocked. Allow popups for this site, then try again.');
             return;
           }
-          notionOAuthPopup = popup;
+          activeNotionOAuthPopup = { popup, userId: renderedUserId };
           rowEl?.querySelector('.us-notif-error')?.remove();
           if (btn) btn.textContent = 'Connecting…';
           startNotionOAuth(signal).then((launch) => {
             if (signal.aborted || popup.closed) {
-              notionOAuthPopup = null;
+              if (activeNotionOAuthPopup?.popup === popup) activeNotionOAuthPopup = null;
               popup.close();
               return;
             }
             submitChannelOAuthForm(popup, launch);
           }).catch((err: unknown) => {
-            notionOAuthPopup = null;
+            const stillOwnsPopup = activeNotionOAuthPopup?.popup === popup;
+            if (stillOwnsPopup) activeNotionOAuthPopup = null;
             popup.close();
-            if (!signal.aborted) {
+            if (!signal.aborted && stillOwnsPopup) {
               if (btn) btn.textContent = 'Connect Notion';
               if (rowEl) {
                 appendNotificationError(
@@ -2974,8 +2983,11 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             notionTargetTitle: chosen.title,
             ...(chosen.titleProperty ? { notionTitleProperty: chosen.titleProperty } : {}),
             notionWriteMode: writeMode,
+            ...(typeof notionPickerLinkedAt === 'number' ? { expectedLinkedAt: notionPickerLinkedAt } : {}),
           };
-          const runSave = notionConfigSaveTail.catch(() => {}).then(() => saveNotionConfig(payload, signal));
+          const runSave = notionConfigSaveTail.catch(() => {}).then(() =>
+            saveNotionConfig(payload, renderedUserId ?? undefined, signal),
+          );
           notionConfigSaveTail = runSave.catch(() => {});
           runSave.then(() => {
             if (saveGen === notionConfigSaveGen) notionConfigSaveInFlight = false;
@@ -2984,6 +2996,11 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           }).catch((err: unknown) => {
             if (saveGen === notionConfigSaveGen) notionConfigSaveInFlight = false;
             if (signal.aborted) return;
+            if (err instanceof NotionConnectionChangedError) {
+              openNotionPickerAfterReload = true;
+              reloadNotifSection();
+              return;
+            }
             const liveRowEl = container.querySelector<HTMLElement>('[data-channel-type="notion"]');
             if (liveRowEl) appendNotificationError(liveRowEl, err instanceof Error ? err.message : 'Could not save Notion settings. Please try again.');
             const liveSaveBtn = container.querySelector<HTMLButtonElement>('#usNotionConfigSave');
@@ -3187,7 +3204,9 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           /^https:\/\/(?:(?:www|app|api|tech|finance|commodity|happy|energy)\.)?worldmonitor\.app$/.test(e.origin);
         const fromSlack = slackOAuthPopup !== null && e.source === slackOAuthPopup;
         const fromDiscord = discordOAuthPopup !== null && e.source === discordOAuthPopup;
-        const fromNotion = notionOAuthPopup !== null && e.source === notionOAuthPopup;
+        const fromNotion = activeNotionOAuthPopup !== null
+          && activeNotionOAuthPopup.userId === renderedUserId
+          && e.source === activeNotionOAuthPopup.popup;
         if (!trustedOrigin || (!fromSlack && !fromDiscord && !fromNotion)) return;
         if (e.data?.type === 'wm:slack_connected') {
           if (!signal.aborted) saveRuleWithNewChannel('slack');
@@ -3208,9 +3227,11 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             if (btn) btn.textContent = 'Connect Discord';
           }
         } else if (e.data?.type === 'wm:notion_connected') {
+          activeNotionOAuthPopup = null;
           openNotionPickerAfterReload = Boolean(e.data.needsTarget);
           if (!signal.aborted) saveRuleWithNewChannel('notion');
         } else if (e.data?.type === 'wm:notion_error') {
+          activeNotionOAuthPopup = null;
           const rowEl = container.querySelector<HTMLElement>('[data-channel-type="notion"]');
           if (rowEl) {
             appendNotificationError(rowEl, `Notion connection failed: ${String(e.data.error ?? 'unknown')}`);

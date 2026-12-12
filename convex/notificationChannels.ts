@@ -492,6 +492,13 @@ export const setNotionOAuthChannelForUser = internalMutation({
       prev.notionWorkspaceId === args.notionWorkspaceId,
     );
     const keepPrevTarget = sameWorkspace && !args.notionTargetId && Boolean(prev?.notionTargetId);
+    const effectiveTargetId = keepPrevTarget ? prev?.notionTargetId : args.notionTargetId;
+    const sameEffectiveTarget = sameWorkspace && Boolean(prev?.notionTargetId) && prev?.notionTargetId === effectiveTargetId;
+    const nextTargetGeneration = sameEffectiveTarget
+      ? (prev?.notionTargetGeneration ?? 1)
+      : effectiveTargetId
+        ? (prev?.notionTargetGeneration ?? 0) + 1
+        : undefined;
     const doc = {
       userId: args.userId,
       channelType: "notion" as const,
@@ -503,12 +510,13 @@ export const setNotionOAuthChannelForUser = internalMutation({
       notionWorkspaceName: args.notionWorkspaceName,
       notionWorkspaceId: args.notionWorkspaceId,
       notionBotId: args.notionBotId,
-      notionTargetId: keepPrevTarget ? prev?.notionTargetId : args.notionTargetId,
+      notionTargetId: effectiveTargetId,
       notionTargetType: keepPrevTarget ? prev?.notionTargetType : args.notionTargetType,
       notionTargetTitle: keepPrevTarget ? prev?.notionTargetTitle : args.notionTargetTitle,
       notionTitleProperty: keepPrevTarget ? prev?.notionTitleProperty : args.notionTitleProperty,
       notionWriteMode: prev?.notionWriteMode ?? ("create_page" as const),
-      notionLatestBriefPageId: keepPrevTarget ? prev?.notionLatestBriefPageId : undefined,
+      notionLatestBriefPageId: sameEffectiveTarget ? prev?.notionLatestBriefPageId : undefined,
+      notionTargetGeneration: nextTargetGeneration,
     };
     if (existing) {
       await ctx.db.replace(existing._id, doc);
@@ -522,6 +530,7 @@ export const setNotionOAuthChannelForUser = internalMutation({
 export const updateNotionConfigForUser = internalMutation({
   args: {
     userId: v.string(),
+    expectedLinkedAt: v.optional(v.number()),
     notionTargetId: v.string(),
     notionTargetType: notionTargetTypeValidator,
     notionTargetTitle: v.optional(v.string()),
@@ -540,6 +549,9 @@ export const updateNotionConfigForUser = internalMutation({
     if (!existing || existing.channelType !== "notion") {
       throw new ConvexError("NOTION_NOT_CONNECTED");
     }
+    if (args.expectedLinkedAt !== undefined && existing.linkedAt !== args.expectedLinkedAt) {
+      throw new ConvexError("NOTION_CONNECTION_CHANGED");
+    }
     const targetChanged = existing.notionTargetId !== args.notionTargetId;
     await ctx.db.patch(existing._id, {
       notionTargetId: args.notionTargetId,
@@ -549,10 +561,13 @@ export const updateNotionConfigForUser = internalMutation({
       notionWriteMode: args.notionWriteMode,
       ...(targetChanged ? {
         notionLatestBriefPageId: undefined,
+        notionTargetGeneration: (existing.notionTargetGeneration ?? 0) + 1,
         // Supersede any in-flight delivery reservation for the old target without
         // reusing a sequence number so an old 404 cannot disable the new target.
         deliveryAttempt: { sequence: (existing.deliveryAttempt?.sequence ?? 0) + 1, pending: false },
-      } : {}),
+      } : {
+        ...(existing.notionTargetGeneration === undefined ? { notionTargetGeneration: 1 } : {}),
+      }),
       verified: true,
       deliveryFailure: undefined,
     });
@@ -568,6 +583,8 @@ export const updateNotionDeliveryStateForUser = internalMutation({
     userId: v.string(),
     expectedLinkedAt: v.number(),
     expectedTargetId: v.optional(v.string()),
+    expectedTargetGeneration: v.optional(v.number()),
+    expectedTokenEnvelope: v.optional(v.string()),
     tokenEnvelope: v.optional(v.string()),
     refreshTokenEnvelope: v.optional(v.string()),
     tokenExpiresAt: v.optional(v.number()),
@@ -584,13 +601,26 @@ export const updateNotionDeliveryStateForUser = internalMutation({
       return { updated: false };
     }
     const patch: Record<string, unknown> = {};
-    if (args.tokenEnvelope !== undefined) patch.tokenEnvelope = args.tokenEnvelope;
-    if (args.refreshTokenEnvelope !== undefined) patch.refreshTokenEnvelope = args.refreshTokenEnvelope;
-    if (args.tokenExpiresAt !== undefined) patch.tokenExpiresAt = args.tokenExpiresAt;
-    // Guard page-ID updates against a concurrent destination change so a slow
-    // delivery cannot write an old-destination page ID over a newly picked target.
+    const wantsTokenWrite = args.tokenEnvelope !== undefined
+      || args.refreshTokenEnvelope !== undefined
+      || args.tokenExpiresAt !== undefined;
+    if (wantsTokenWrite) {
+      const tokenFencedOk = args.expectedTokenEnvelope === undefined
+        || existing.tokenEnvelope === args.expectedTokenEnvelope;
+      if (tokenFencedOk) {
+        if (args.tokenEnvelope !== undefined) patch.tokenEnvelope = args.tokenEnvelope;
+        if (args.refreshTokenEnvelope !== undefined) patch.refreshTokenEnvelope = args.refreshTokenEnvelope;
+        if (args.tokenExpiresAt !== undefined) patch.tokenExpiresAt = args.tokenExpiresAt;
+      }
+    }
+    // Guard page-ID updates against concurrent destination changes (including A -> B -> A)
+    // so an older delivery cannot overwrite a newer destination generation's page pointer.
     if (args.notionLatestBriefPageId !== undefined) {
-      if (args.expectedTargetId && existing.notionTargetId === args.expectedTargetId) {
+      const targetMatches = Boolean(args.expectedTargetId && existing.notionTargetId === args.expectedTargetId);
+      const genMatches = existing.notionTargetGeneration === undefined
+        ? (args.expectedTargetGeneration === undefined || args.expectedTargetGeneration === 0)
+        : args.expectedTargetGeneration === existing.notionTargetGeneration;
+      if (targetMatches && genMatches) {
         patch.notionLatestBriefPageId = args.notionLatestBriefPageId;
       }
     }

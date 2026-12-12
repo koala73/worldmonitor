@@ -216,7 +216,7 @@ describe('api/notion/oauth/callback', () => {
     assert.equal(welcomeQueued, true);
   });
 
-  it('uses ENCRYPTION_KEY_V1 over legacy NOTIFICATION_ENCRYPTION_KEY and skips auto-select on partial search or trashed template', async () => {
+  it('uses ENCRYPTION_KEY_V1 over legacy NOTIFICATION_ENCRYPTION_KEY and does not auto-select without a resolved template', async () => {
     const V1_KEY = Buffer.alloc(32, 9).toString('base64');
     process.env.NOTION_CLIENT_ID = 'notion-cid';
     process.env.NOTION_CLIENT_SECRET = 'notion-csec';
@@ -236,7 +236,6 @@ describe('api/notion/oauth/callback', () => {
     const cookieName = JSON.parse(oauthState.record).cookieName as string;
 
     const convexPayloads: Record<string, unknown>[] = [];
-    let searchPage = 0;
 
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
@@ -252,18 +251,15 @@ describe('api/notion/oauth/callback', () => {
           access_token: 'ntn_v1_access',
           refresh_token: 'ntn_v1_refresh',
           workspace_name: 'V1 Desk',
+          duplicated_template_id: PAGE_ID,
         });
       }
-      if (url === 'https://api.notion.com/v1/search') {
-        searchPage += 1;
-        if (searchPage === 1) {
-          return Response.json({
-            results: [{ object: 'page', id: PAGE_ID, properties: { title: { type: 'title', title: [{ plain_text: 'Only Page 1' }] } } }],
-            has_more: true,
-            next_cursor: 'cur-2',
-          });
-        }
-        return new Response('upstream error', { status: 500 });
+      // Trashed duplicated_template_id resolves to null and must NOT be saved.
+      if (url === `https://api.notion.com/v1/data_sources/${PAGE_ID}`) {
+        return new Response('not found', { status: 404 });
+      }
+      if (url === `https://api.notion.com/v1/pages/${PAGE_ID}`) {
+        return Response.json({ object: 'page', id: PAGE_ID, in_trash: true });
       }
       if (url === 'https://convex.test/relay/notification-channels') {
         convexPayloads.push(JSON.parse(String(init?.body ?? '{}')));
@@ -281,7 +277,6 @@ describe('api/notion/oauth/callback', () => {
     const html = await res.text();
     assert.ok(html.includes('"needsTarget":true'));
     assert.equal(convexPayloads.length, 1);
-    // Partial search with 1 item must NOT auto-select a target.
     assert.equal(convexPayloads[0]!.notionTargetId, undefined);
     // Both Web Crypto and scripts/lib/crypto.cjs decrypt using ENCRYPTION_KEY_V1 cleanly.
     assert.equal(await decryptNotificationSecret(String(convexPayloads[0]!.tokenEnvelope)), 'ntn_v1_access');
@@ -403,6 +398,7 @@ describe('api/notification-channels Notion actions', () => {
       { id: DS_ID, type: 'data_source', title: 'Intelligence Briefs', titleProperty: 'title' },
     ]);
     assert.equal(listBody.hasMore, false);
+    assert.equal(listBody.linkedAt, 123);
 
     // send-test before choosing a destination is rejected with 400.
     const unconfiguredTestRes = await mod.default(makeReq({ action: 'send-test', channelType: 'notion' }), { waitUntil: () => {} });
@@ -445,9 +441,25 @@ describe('api/notification-channels Notion actions', () => {
     const rotatedTokenEnvelope = await encryptNotificationSecret('ntn_rotated_tok');
     const refreshEnvelope = await encryptNotificationSecret('ntn_refresh_tok');
 
-    // 1. Concurrent worker rotated token while lock was acquired → reuse rotated token without calling /oauth/token.
+    // 1. Concurrent worker rotated token while lock was acquired → reuse rotated token, release exact lock key/value.
     let getRawCalls = 0;
     let tokenEndpointCalls = 0;
+    let acquiredLockKey = '';
+    let acquiredLockVal = '';
+    const releasedLocks: Array<{ key: string; val: string }> = [];
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === 'https://upstash.test' || url.startsWith('https://upstash.test/')) {
+        const parsed = JSON.parse(String(init?.body ?? '[]')) as unknown[];
+        if (parsed[0] === 'EVAL') {
+          releasedLocks.push({ key: String(parsed[3] ?? ''), val: String(parsed[4] ?? '') });
+          return Response.json({ result: 1 });
+        }
+      }
+      throw new Error(`unexpected global fetch: ${url}`);
+    }) as typeof fetch;
+
     mod.__setNotificationChannelsDepsForTests({
       validateBearerToken: mock.fn(async () => ({ valid: true, userId: 'user_pro' })),
       getEntitlements: mock.fn(async () => ({ planKey: 'pro', features: { tier: 1 }, validUntil: Date.now() + 86_400_000 })),
@@ -467,6 +479,9 @@ describe('api/notification-channels Notion actions', () => {
           });
         }
         if (url === 'https://upstash.test/pipeline') {
+          const cmds = JSON.parse(String(init?.body ?? '[]')) as string[][];
+          acquiredLockKey = cmds[0]?.[1] ?? '';
+          acquiredLockVal = cmds[0]?.[2] ?? '';
           return Response.json([{ result: 'OK' }]);
         }
         if (url === 'https://api.notion.com/v1/oauth/token') {
@@ -487,8 +502,12 @@ describe('api/notification-channels Notion actions', () => {
     const reusedRes = await mod.default(makeReq({ action: 'list-notion-targets' }), { waitUntil: () => {} });
     assert.equal(reusedRes.status, 200);
     assert.equal(tokenEndpointCalls, 0);
+    assert.equal(releasedLocks.length, 1);
+    assert.equal(releasedLocks[0]?.key, acquiredLockKey);
+    assert.equal(releasedLocks[0]?.val, acquiredLockVal);
 
-    // 2. Refresh lock contention returns 503 retryable error rather than 401 reconnect message.
+    // 2. Refresh lock contention returns 503 retryable error and makes NO lock release request.
+    releasedLocks.length = 0;
     mod.__setNotificationChannelsDepsForTests({
       validateBearerToken: mock.fn(async () => ({ valid: true, userId: 'user_pro' })),
       getEntitlements: mock.fn(async () => ({ planKey: 'pro', features: { tier: 1 }, validUntil: Date.now() + 86_400_000 })),
@@ -519,6 +538,41 @@ describe('api/notification-channels Notion actions', () => {
 
     const contendedRes = await mod.default(makeReq({ action: 'list-notion-targets' }), { waitUntil: () => {} });
     assert.equal(contendedRes.status, 503);
+    assert.equal(releasedLocks.length, 0);
+
+    // 3. Under-lock Convex 503 reload returns 503 without submitting stale refresh_token to Notion.
+    let reloadAttempt = 0;
+    mod.__setNotificationChannelsDepsForTests({
+      validateBearerToken: mock.fn(async () => ({ valid: true, userId: 'user_pro' })),
+      getEntitlements: mock.fn(async () => ({ planKey: 'pro', features: { tier: 1 }, validUntil: Date.now() + 86_400_000 })),
+      checkScopedRateLimit: mock.fn(async () => ({ allowed: true, degraded: false })),
+      fetch: async (input: string | URL | Request) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url === 'https://convex.test/relay/notification-channels') {
+          reloadAttempt += 1;
+          if (reloadAttempt === 1) {
+            return Response.json({
+              channel: {
+                channelType: 'notion',
+                verified: true,
+                tokenEnvelope: oldTokenEnvelope,
+                refreshTokenEnvelope: refreshEnvelope,
+                linkedAt: 123,
+              },
+            });
+          }
+          return new Response('unavailable', { status: 503 });
+        }
+        if (url === 'https://upstash.test/pipeline') return Response.json([{ result: 'OK' }]);
+        if (url === 'https://api.notion.com/v1/search') return Response.json({ code: 'unauthorized' }, { status: 401 });
+        throw new Error(`unexpected fetch: ${url}`);
+      },
+      captureSilentError: mock.fn(async () => {}),
+    });
+
+    const reloadErrRes = await mod.default(makeReq({ action: 'list-notion-targets' }), { waitUntil: () => {} });
+    assert.equal(reloadErrRes.status, 503);
+    assert.equal(releasedLocks.length, 1);
 
     mod.__setNotificationChannelsDepsForTests(null);
   });

@@ -43,6 +43,7 @@ vi.mock('@/services/notification-channels', () => ({
   setDigestSettings: vi.fn(),
   setNotificationConfig: vi.fn(),
   IncompatibleDeliveryError: class IncompatibleDeliveryError extends Error {},
+  NotionConnectionChangedError: class NotionConnectionChangedError extends Error {},
 }));
 
 vi.mock('@/services/clerk', () => ({
@@ -184,7 +185,9 @@ describe('notifications settings — Notion OAuth channel', () => {
           notionTargetTitle: 'Daily Intel Briefs',
           notionTitleProperty: 'title',
           notionWriteMode: 'update_latest_brief',
+          expectedLinkedAt: 100,
         },
+        'user_notion',
         expect.any(AbortSignal),
       );
     });
@@ -248,7 +251,9 @@ describe('notifications settings — Notion OAuth channel', () => {
           notionTargetTitle: 'Older Shared DB',
           notionTitleProperty: 'title',
           notionWriteMode: 'update_latest_brief',
+          expectedLinkedAt: 100,
         },
+        'user_notion',
         expect.any(AbortSignal),
       );
     });

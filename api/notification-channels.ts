@@ -411,6 +411,7 @@ interface PostBody {
   notionTargetTitle?: string;
   notionTitleProperty?: string;
   notionWriteMode?: string;
+  expectedLinkedAt?: number;
   cursor?: string;
   query?: string;
 }
@@ -905,14 +906,20 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           | { ok: true; token: string }
           | { ok: false; transient: boolean; disconnected?: boolean };
 
+        let activeLinkedAt = ch.linkedAt;
+
         const reloadConfirmedToken = async (): Promise<RefreshOutcome> => {
           const reloadResp = await convexRelay({ action: 'get-notion-raw', userId: session.userId });
           if (!reloadResp.ok) return { ok: false, transient: true };
           const reloaded = await reloadResp.json().catch(() => null) as { channel?: typeof ch | null } | null;
-          const reloadedChannel = reloaded?.channel;
+          if (!reloaded || !Object.prototype.hasOwnProperty.call(reloaded, 'channel')) {
+            return { ok: false, transient: true };
+          }
+          const reloadedChannel = reloaded.channel;
           if (!reloadedChannel?.tokenEnvelope) {
             return { ok: false, transient: false, disconnected: true };
           }
+          activeLinkedAt = reloadedChannel.linkedAt;
           try {
             return { ok: true, token: await decryptNotificationSecret(reloadedChannel.tokenEnvelope) };
           } catch {
@@ -937,7 +944,8 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
                 'Content-Type': 'application/json',
                 'User-Agent': 'worldmonitor-edge/1.0',
               },
-              body: JSON.stringify([['SET', lockKey, lockVal, 'NX', 'EX', '15']]),
+              // 45s lease covers worst-case reload (8s) + Notion token refresh (10s) + Convex save (8s) with margin.
+              body: JSON.stringify([['SET', lockKey, lockVal, 'NX', 'EX', '45']]),
               signal: AbortSignal.timeout(3000),
             }).catch(() => null);
             const lockBody = lockRes?.ok ? await lockRes.json().catch(() => null) : null;
@@ -947,21 +955,25 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           try {
             // Re-read credentials after acquiring the lock so we reuse tokens
             // rotated by a concurrent worker instead of submitting a stale refresh_token.
-            let latest = ch;
             const reloadResp = await convexRelay({ action: 'get-notion-raw', userId: session.userId });
-            if (reloadResp.ok) {
-              const reloaded = await reloadResp.json().catch(() => null) as { channel?: typeof ch | null } | null;
-              const reloadedChannel = reloaded?.channel;
-              if (!reloadedChannel?.tokenEnvelope) {
-                return { ok: false, transient: false, disconnected: true };
-              }
-              latest = reloadedChannel;
-              if (!(await timingSafeEqual(reloadedChannel.tokenEnvelope, initialTokenEnvelope))) {
-                try {
-                  return { ok: true, token: await decryptNotificationSecret(reloadedChannel.tokenEnvelope) };
-                } catch {
-                  return { ok: false, transient: true };
-                }
+            if (!reloadResp.ok) {
+              return { ok: false, transient: true };
+            }
+            const reloaded = await reloadResp.json().catch(() => null) as { channel?: typeof ch | null } | null;
+            if (!reloaded || !Object.prototype.hasOwnProperty.call(reloaded, 'channel')) {
+              return { ok: false, transient: true };
+            }
+            const reloadedChannel = reloaded.channel;
+            if (!reloadedChannel?.tokenEnvelope) {
+              return { ok: false, transient: false, disconnected: true };
+            }
+            const latest = reloadedChannel;
+            activeLinkedAt = latest.linkedAt;
+            if (!(await timingSafeEqual(reloadedChannel.tokenEnvelope, initialTokenEnvelope))) {
+              try {
+                return { ok: true, token: await decryptNotificationSecret(reloadedChannel.tokenEnvelope) };
+              } catch {
+                return { ok: false, transient: true };
               }
             }
             if (!latest.refreshTokenEnvelope || typeof latest.linkedAt !== 'number') {
@@ -992,6 +1004,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
               action: 'update-notion-tokens',
               userId: session.userId,
               expectedLinkedAt: latest.linkedAt,
+              expectedTokenEnvelope: latest.tokenEnvelope,
               tokenEnvelope: nextTokenEnvelope,
               ...(nextRefreshEnvelope ? { refreshTokenEnvelope: nextRefreshEnvelope } : {}),
               ...(refreshed.expiresAt !== undefined ? { tokenExpiresAt: refreshed.expiresAt } : {}),
@@ -1004,7 +1017,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
               return { ok: false, transient: true };
             }
             if (saveBody.updated !== true) {
-              // The user disconnected or reconnected Notion while refresh was in flight.
+              // The user disconnected/reconnected Notion or another worker rotated tokens first.
               return reloadConfirmedToken();
             }
             return { ok: true, token: refreshed.accessToken };
@@ -1059,11 +1072,12 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           targets: search.targets,
           hasMore: Boolean(search.hasMore),
           ...(search.nextCursor ? { nextCursor: search.nextCursor } : {}),
+          ...(typeof activeLinkedAt === 'number' ? { linkedAt: activeLinkedAt } : {}),
         }, 200, corsHeaders));
       }
 
       if (action === 'set-notion-config') {
-        const { notionTargetId, notionTargetType, notionTargetTitle, notionTitleProperty, notionWriteMode } = body;
+        const { notionTargetId, notionTargetType, notionTargetTitle, notionTitleProperty, notionWriteMode, expectedLinkedAt } = body;
         if (!isValidNotionId(notionTargetId)) {
           return finish(json({ error: 'Choose a valid Notion page or database.' }, 400, corsHeaders));
         }
@@ -1080,9 +1094,13 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           && typeof notionTitleProperty === 'string' && notionTitleProperty.trim()
           ? notionTitleProperty.trim().slice(0, 100)
           : undefined;
+        const safeExpectedLinkedAt = typeof expectedLinkedAt === 'number' && Number.isFinite(expectedLinkedAt)
+          ? expectedLinkedAt
+          : undefined;
         const resp = await convexRelay({
           action: 'set-notion-config',
           userId: session.userId,
+          ...(safeExpectedLinkedAt !== undefined ? { expectedLinkedAt: safeExpectedLinkedAt } : {}),
           notionTargetId: notionTargetId.trim(),
           notionTargetType,
           ...(safeTitle ? { notionTargetTitle: safeTitle } : {}),
@@ -1094,6 +1112,13 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           if (passthrough) return finish(passthrough);
           if (resp.status === 404) {
             return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
+          }
+          if (resp.status === 409) {
+            return finish(json(
+              { error: 'Notion connection changed. Reloading destinations.', code: 'NOTION_CONNECTION_CHANGED' },
+              409,
+              corsHeaders,
+            ));
           }
           console.error('[notification-channels] POST set-notion-config relay error:', resp.status);
           return finish(json({ error: 'Could not save Notion settings.' }, 500, corsHeaders));

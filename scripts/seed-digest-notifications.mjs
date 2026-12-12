@@ -1388,7 +1388,8 @@ async function acquireNotionRefreshLock(userId) {
   const token = randomUUID();
   const key = `wm:notion:refresh-lock:${userId}`;
   try {
-    const res = await redisPipeline([['SET', key, token, 'NX', 'EX', '15']], 3000, true);
+    // 45s lease covers worst-case reload (5s) + Notion token refresh (10s) + retried Convex save (10s+) with margin.
+    const res = await redisPipeline([['SET', key, token, 'NX', 'EX', '45']], 3000, true);
     return Array.isArray(res) && res[0]?.result === 'OK' ? token : null;
   } catch {
     return null;
@@ -1430,7 +1431,8 @@ async function persistNotionState(userId, linkedAt, state) {
 
 function notionPendingLatestKey(userId, channel) {
   if (!userId || typeof channel?.linkedAt !== 'number' || !channel?.notionTargetId) return null;
-  return `wm:notion:pending-latest:${userId}:${channel.linkedAt}:${channel.notionTargetId}`;
+  const gen = typeof channel.notionTargetGeneration === 'number' ? channel.notionTargetGeneration : 0;
+  return `wm:notion:pending-latest:${userId}:${channel.linkedAt}:${channel.notionTargetId}:${gen}`;
 }
 
 async function loadPendingNotionLatestPage(userId, channel) {
@@ -1448,10 +1450,18 @@ async function loadPendingNotionLatestPage(userId, channel) {
 
 async function savePendingNotionLatestPage(userId, channel, pending) {
   const key = notionPendingLatestKey(userId, channel);
-  if (!key || !pending) return;
+  if (!key || !pending) return false;
   try {
-    await redisPipeline([['SET', key, JSON.stringify(pending), 'EX', '604800']], 3000, true);
-  } catch {}
+    const res = await redisPipeline([['SET', key, JSON.stringify(pending), 'EX', '604800']], 3000, true);
+    const acked = Array.isArray(res) && res[0]?.result === 'OK' && !res[0]?.error;
+    if (!acked) {
+      console.warn(`[digest] failed to persist pending Notion latest page key=${key}`);
+    }
+    return acked;
+  } catch (err) {
+    console.warn(`[digest] failed to persist pending Notion latest page key=${key}:`, err?.message || err);
+    return false;
+  }
 }
 
 async function clearPendingNotionLatestPage(userId, channel) {

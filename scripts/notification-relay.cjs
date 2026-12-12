@@ -1200,7 +1200,8 @@ async function acquireNotionRefreshLock(userId) {
   const token = randomUUID();
   const key = `wm:notion:refresh-lock:${userId}`;
   try {
-    const res = await fetch(`${UPSTASH_URL}/${['SET', key, token, 'NX', 'EX', '15'].map(encodeURIComponent).join('/')}`, {
+    // 45s lease covers worst-case reload (5s) + Notion token refresh (10s) + retried Convex save (10s+) with margin.
+    const res = await fetch(`${UPSTASH_URL}/${['SET', key, token, 'NX', 'EX', '45'].map(encodeURIComponent).join('/')}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'User-Agent': 'worldmonitor-relay/1.0' },
       signal: AbortSignal.timeout(3000),

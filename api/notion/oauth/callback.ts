@@ -24,7 +24,6 @@ import {
   hasNotificationEncryptionKey,
   isValidNotionId,
   resolveNotionTargetById,
-  searchNotionTargets,
   type NotionTarget,
 } from '../../../server/_shared/notion-oauth';
 
@@ -201,22 +200,14 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   const workspaceId = typeof tokenData.workspace_id === 'string' ? tokenData.workspace_id.slice(0, 100) : undefined;
   const botId = typeof tokenData.bot_id === 'string' ? tokenData.bot_id.slice(0, 100) : undefined;
 
-  // Best-effort automatic target detection within a strict 4s Edge time budget:
-  // 1) If the user duplicated our template during OAuth and it resolves as active, use it.
-  // 2) Otherwise, if a complete search finds exactly one shared page/database, select it.
-  // 3) If multiple, partial, or none, save the connection and let the settings picker open.
+  // Auto-select ONLY when the user duplicated our template during OAuth and it
+  // resolves as active. Normal connections always open the first-connect picker
+  // so newly authorized pages (which Notion /search can index with a lag) are
+  // chosen explicitly by the user rather than guessed from a partial index.
   let autoTarget: NotionTarget | null = null;
   if (isValidNotionId(tokenData.duplicated_template_id)) {
     const templateId = tokenData.duplicated_template_id.trim();
     autoTarget = await resolveNotionTargetById(accessToken, templateId, undefined, undefined, 4000);
-  } else {
-    const search = await searchNotionTargets(accessToken, undefined, undefined, {
-      maxPages: 2,
-      totalBudgetMs: 4000,
-    });
-    if (search.ok && search.hasMore !== true && search.targets.length === 1) {
-      autoTarget = search.targets[0] ?? null;
-    }
   }
 
   let tokenEnvelope: string;
