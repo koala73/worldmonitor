@@ -311,18 +311,17 @@ const RUBRIC_LABEL = String.raw`(?:war|live|crisis|conflict|latest|updates?|reca
 const RUBRIC = new RegExp(String.raw`^(?:${RUBRIC_PLACE}(?:-${RUBRIC_PLACE})*\s+){0,3}${RUBRIC_LABEL}(?:\s+${RUBRIC_LABEL}){0,2}$`, 'iu');
 const THREAT_NOUN = String.raw`(?:(?:more|new|further|fresh|wider|severe|harsh)\s+)?(?:strikes?|attacks?|retaliation|revenge|retribution|vengeance|reprisals?|response|war|action|force|escalation|consequences)`;
 const THREAT_CLAUSE = new RegExp(String.raw`^(?:([^:]{1,60}):\s+)?(${ACTOR_WORD}(?:\s+${ACTOR_WORD}){0,3})\s+(?:threaten(?:s|ed)?|vow(?:s|ed)?|warn(?:s|ed)?)\s+(\S.*)$`, 'u');
-const THREAT_OBJECT = [
-  // Who is threatened: "Jeddah port and Riyadh towers", "US and Israeli ships in Red Sea".
-  new RegExp(String.raw`^${TARGET}(?:\s+and\s+${TARGET})*$`, 'u'),
-  // What is threatened: "revenge on US bases", "of strikes on Hodeidah port", "of more attacks".
-  new RegExp(String.raw`^(?:of\s+)?${THREAT_NOUN}(?:\s+(?:on|against|in|near|over|for)\s+${TARGET})?$`, 'u'),
-];
+// Who is threatened: "Jeddah port and Riyadh towers", "US and Israeli ships in Red Sea".
+const THREAT_TARGETS = new RegExp(String.raw`^${TARGET}(?:\s+and\s+${TARGET})*$`, 'u');
+// What is threatened: "revenge on US bases", "of strikes on Hodeidah port", "of more attacks".
+const THREAT_NAMED = new RegExp(String.raw`^(?:of\s+)?${THREAT_NOUN}(?:\s+(?:on|against|in|near|over|for)\s+${TARGET})?$`, 'u');
 // Not yet done, by grammar: "to close Hormuz again", "to retaliate". The words
 // after the verb are names, target nouns and joining words, so they cannot
 // report something done ("to hold captured Kabul").
 const INFINITIVE_WORD = String.raw`(?:${NAME}|${TARGET_NOUN}|again|the|of|on|in|at|near|against|to|from|with|for|all|its|their|any|more|further)`;
 const THREAT_INFINITIVE = new RegExp(String.raw`^to\s+\p{Ll}+((?:\s+${INFINITIVE_WORD}){0,5})$`, 'u');
-// An event or development named as the subject.
+// An event or development named as the subject, or where a target belongs
+// ("warns 12 Killed in Jeddah Port Attack").
 const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?|blasts?|explosions?|wound(?:s|ed)|injur(?:es|ed)|deaths?|missiles?|rockets?|drones?|gunfire|barrage|shelling|bombings?|airstrikes?|sanctions?|blockades?|embargo|ceasefire|truce|collapses?|siege|offensive|coup|crisis|outbreak|shortages?|escalation|closures?|shutdown|flood(?:s|ing)?|storms?|quake|earthquake|eruption|cyclone|hurricane|typhoon|famine|drought|tariffs?|wildfires?|blaze|standoff|volcano|landslides?|tsunami|heatwave|epidemic|pandemic|virus|protests?|unrest|riots?|violence|fighting|clashes|dispute|outage|blackout|spill|leak|cyberattack|hack)\b/i;
 
 function isThreatOnlyClause(clause) {
@@ -331,7 +330,8 @@ function isThreatOnlyClause(clause) {
   const [, rubric, actor, object] = threat;
   if (rubric && !RUBRIC.test(rubric)) return false;
   if (CLAUSE_EVENT_WORD.test(actor)) return false;
-  if (THREAT_OBJECT.some(form => form.test(object))) return true;
+  if (THREAT_NAMED.test(object)) return true;
+  if (THREAT_TARGETS.test(object)) return !CLAUSE_EVENT_WORD.test(object);
   const undone = THREAT_INFINITIVE.exec(object);
   return !!undone && !CLAUSE_EVENT_WORD.test(undone[1]);
 }

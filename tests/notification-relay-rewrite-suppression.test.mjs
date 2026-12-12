@@ -750,6 +750,9 @@ describe('threat clause in a roundup', () => {
     // The words after the infinitive report something done.
     'Taliban vows to hold captured Kabul; Gaza strikes kill 10 in Rafah',
     'Iran threatens to execute detained British sailors; Gaza strikes kill 10',
+    // The object names an event, not a target.
+    'Iran warns 12 Killed in Jeddah Port Attack; Gaza strikes kill 10',
+    'Houthis threaten Riyadh and Jeddah Port Bombed; Gaza strikes kill 10',
     // A hazard is a development, not an actor.
     'Wildfire threatens Athens port; Gaza strikes kill 10 overnight',
     'Standoff threatens Jeddah port; Gaza strikes kill 10 overnight',
