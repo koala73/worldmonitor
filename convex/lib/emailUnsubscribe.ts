@@ -20,14 +20,26 @@
 
 export const EMAIL_UNSUBSCRIBE_SECRET_ENV = "EMAIL_UNSUBSCRIBE_SECRET";
 export const EMAIL_UNSUBSCRIBE_PATH = "/email/unsubscribe";
-const TOKEN_VERSION = "v1";
+const ACCOUNT_TOKEN_VERSION = "v1";
+const CONTACT_TOKEN_VERSION = "v2";
 const MAX_TOKEN_LENGTH = 512;
 
 export const UNSUBSCRIBE_LISTS = ["brief", "alerts", "marketing", "discovery_drop"] as const;
 export type UnsubscribeList = (typeof UNSUBSCRIBE_LISTS)[number];
 
+export const CONTACT_UNSUBSCRIBE_TABLES = ["registration", "newsletter"] as const;
+export type ContactUnsubscribeTable = (typeof CONTACT_UNSUBSCRIBE_TABLES)[number];
+
+export type VerifiedUnsubscribeToken =
+  | { userId: string; list: UnsubscribeList }
+  | { targetTable: ContactUnsubscribeTable; docId: string; list: "marketing" };
+
 export function isUnsubscribeList(value: unknown): value is UnsubscribeList {
   return typeof value === "string" && (UNSUBSCRIBE_LISTS as readonly string[]).includes(value);
+}
+
+export function isContactUnsubscribeTable(value: unknown): value is ContactUnsubscribeTable {
+  return typeof value === "string" && (CONTACT_UNSUBSCRIBE_TABLES as readonly string[]).includes(value);
 }
 
 function readSecret(): string | null {
@@ -79,26 +91,54 @@ export async function signUnsubscribeToken(userId: string, list: UnsubscribeList
   const secret = readSecret();
   if (!secret || !userId) return null;
   const payload = base64UrlEncode(JSON.stringify({ u: userId, l: list }));
-  return `${TOKEN_VERSION}.${payload}.${await hmacHex(secret, `${TOKEN_VERSION}.${payload}`)}`;
+  return `${ACCOUNT_TOKEN_VERSION}.${payload}.${await hmacHex(secret, `${ACCOUNT_TOKEN_VERSION}.${payload}`)}`;
+}
+
+/**
+ * Zero-PII v2 token for non-account contacts (waitlist `registrations` or
+ * `newsletter` rows with no Clerk userId). References only the Convex doc id
+ * and list; never carries an email address.
+ */
+export async function signContactUnsubscribeToken(
+  targetTable: ContactUnsubscribeTable,
+  docId: string,
+  list: "marketing" = "marketing",
+): Promise<string | null> {
+  const secret = readSecret();
+  if (!secret || !docId || !isContactUnsubscribeTable(targetTable)) return null;
+  const payload = base64UrlEncode(JSON.stringify({ t: targetTable, id: docId, l: list }));
+  return `${CONTACT_TOKEN_VERSION}.${payload}.${await hmacHex(secret, `${CONTACT_TOKEN_VERSION}.${payload}`)}`;
 }
 
 export async function verifyUnsubscribeToken(
   token: string | null | undefined,
-): Promise<{ userId: string; list: UnsubscribeList } | null> {
+): Promise<VerifiedUnsubscribeToken | null> {
   const secret = readSecret();
   if (!secret || typeof token !== "string" || token.length > MAX_TOKEN_LENGTH) return null;
   const parts = token.split(".");
-  if (parts.length !== 3 || parts[0] !== TOKEN_VERSION) return null;
+  if (parts.length !== 3) return null;
   const [version, payload, signature] = parts as [string, string, string];
+  if (version !== ACCOUNT_TOKEN_VERSION && version !== CONTACT_TOKEN_VERSION) return null;
   if (!/^[0-9a-f]{64}$/.test(signature)) return null;
   const expected = await hmacHex(secret, `${version}.${payload}`);
   if (!timingSafeEqual(expected, signature)) return null;
   const json = base64UrlDecode(payload);
   if (!json) return null;
   try {
-    const parsed = JSON.parse(json) as { u?: unknown; l?: unknown };
-    if (typeof parsed.u !== "string" || !parsed.u || !isUnsubscribeList(parsed.l)) return null;
-    return { userId: parsed.u, list: parsed.l };
+    const parsed = JSON.parse(json) as { u?: unknown; l?: unknown; t?: unknown; id?: unknown };
+    if (version === ACCOUNT_TOKEN_VERSION) {
+      if (typeof parsed.u !== "string" || !parsed.u || !isUnsubscribeList(parsed.l)) return null;
+      return { userId: parsed.u, list: parsed.l };
+    }
+    if (
+      !isContactUnsubscribeTable(parsed.t) ||
+      typeof parsed.id !== "string" ||
+      !parsed.id ||
+      parsed.l !== "marketing"
+    ) {
+      return null;
+    }
+    return { targetTable: parsed.t, docId: parsed.id, list: "marketing" };
   } catch {
     return null;
   }
@@ -124,6 +164,18 @@ export async function buildUnsubscribeUrl(userId: string, list: UnsubscribeList)
   const origin = siteOrigin();
   if (!origin) return null;
   const token = await signUnsubscribeToken(userId, list);
+  if (!token) return null;
+  return `${origin}${EMAIL_UNSUBSCRIBE_PATH}?t=${encodeURIComponent(token)}`;
+}
+
+export async function buildContactUnsubscribeUrl(
+  targetTable: ContactUnsubscribeTable,
+  docId: string,
+  list: "marketing" = "marketing",
+): Promise<string | null> {
+  const origin = siteOrigin();
+  if (!origin) return null;
+  const token = await signContactUnsubscribeToken(targetTable, docId, list);
   if (!token) return null;
   return `${origin}${EMAIL_UNSUBSCRIBE_PATH}?t=${encodeURIComponent(token)}`;
 }

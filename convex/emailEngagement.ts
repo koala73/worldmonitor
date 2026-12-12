@@ -12,6 +12,7 @@ type EngagementKind = (typeof ENGAGEMENT_KINDS)[number];
 
 const ENGAGEMENT_UID_TAG = "wm_uid";
 const ENGAGEMENT_KIND_TAG = "wm_kind";
+const BROADCAST_WAVE_ID_TAG = "wave_id";
 
 export function isEngagementEventType(value: unknown): value is EngagementEventType {
   return typeof value === "string" && (ENGAGEMENT_EVENT_TYPES as readonly string[]).includes(value);
@@ -25,20 +26,33 @@ function isEngagementKind(value: unknown): value is EngagementKind {
  * Webhooks document `tags` as a key-value object; the send request and the
  * retrieve-email response use `[{ name, value }]`. Accept either.
  */
-export function readEngagementTags(
-  tags: unknown,
-): { userId: string; kind: EngagementKind } | null {
-  let map: Record<string, unknown> | null = null;
+export function normalizeResendTags(tags: unknown): Record<string, unknown> | null {
   if (Array.isArray(tags)) {
-    map = {};
+    const map: Record<string, unknown> = {};
     for (const tag of tags) {
       if (tag && typeof tag === "object" && typeof (tag as { name?: unknown }).name === "string") {
         map[(tag as { name: string }).name] = (tag as { value?: unknown }).value;
       }
     }
-  } else if (tags && typeof tags === "object") {
-    map = tags as Record<string, unknown>;
+    return map;
   }
+  if (tags && typeof tags === "object") {
+    return tags as Record<string, unknown>;
+  }
+  return null;
+}
+
+export function readBroadcastWaveIdTag(tags: unknown): string | null {
+  const map = normalizeResendTags(tags);
+  if (!map) return null;
+  const waveId = map[BROADCAST_WAVE_ID_TAG];
+  return typeof waveId === "string" && waveId.trim().length > 0 ? waveId.trim() : null;
+}
+
+export function readEngagementTags(
+  tags: unknown,
+): { userId: string; kind: EngagementKind } | null {
+  const map = normalizeResendTags(tags);
   if (!map) return null;
   const userId = map[ENGAGEMENT_UID_TAG];
   const kind = map[ENGAGEMENT_KIND_TAG];
