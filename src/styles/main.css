@@ -29819,6 +29819,21 @@ body.map-width-resizing {
   z-index: 10050;
 }
 
+.update-toast.wm-follow-confirm-toast {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "message dismiss"
+    "action action";
+  align-items: start;
+  row-gap: 8px;
+  width: min(340px, calc(100vw - 32px));
+}
+
+.wm-follow-confirm-toast .update-toast-body { grid-area: message; }
+.wm-follow-confirm-toast .update-toast-dismiss { grid-area: dismiss; }
+.wm-follow-confirm-toast .update-toast-action { grid-area: action; justify-self: start; max-width: 100%; }
+
 .cdp-follow-capture-bar {
   display: flex;
   align-items: center;
