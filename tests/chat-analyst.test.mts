@@ -4710,6 +4710,33 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     );
   });
 
+  it('grounding uses the Country column when score comes first and skips ambiguous tables without one', () => {
+    const ground = [
+      LIVE_CONTEXT_OPEN,
+      '## Top Risk Countries:',
+      '- Iran: 78.0 (rising, +2 vs 24h ago)',
+      '- Japan: 23.0 (stable, 0 vs 24h ago)',
+      '- Ukraine: 90.0 (stable, 0 vs 24h ago)',
+      LIVE_CONTEXT_CLOSE,
+    ].join('\n');
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Main risk | Country |\n| --- | --- | --- |\n| 23.0 | Iran tensions | Japan |', ground).scores,
+      [],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Main risk | Country |\n| --- | --- | --- |\n| 60.0 | Iran tensions | Japan |', ground).scores,
+      ['Japan score 60.0'],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Main risk | Notes |\n| --- | --- | --- |\n| 23.0 | Iran tensions | Japan |', ground).scores,
+      [],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Entity |\n| --- | --- |\n| 72 | Ukraine |', ground).scores,
+      ['Ukraine score 72'],
+    );
+  });
+
   // A market-focus question drops the score block, and a failed read leaves
   // it empty: neither proves a country is unscored (review on #12025).
   it('keeps a score left out of the context distinct from a country marked "not scored"', () => {
