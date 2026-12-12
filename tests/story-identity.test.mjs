@@ -142,6 +142,19 @@ describe('storyVector / cosineSimilarity', () => {
 });
 
 describe('clusterTexts', () => {
+  it('skips dense projections for lexical batches but keeps them for public vectors and custom providers', (t) => {
+    const dense = t.mock.method(globalThis, 'Float64Array');
+    const titles = ['Markets rally after inflation slows', 'Markets close on a public holiday'];
+    assert.deepEqual(clusterTexts(titles), [[0], [1]]);
+    assert.equal(dense.mock.callCount(), 0);
+
+    const vector = storyVector(titles[0]);
+    assert.ok(vector.u.length && vector.b.length);
+    assert.ok(dense.mock.callCount() > 0);
+    setStoryVectorProvider(() => ({ u: Float64Array.of(1), b: Float64Array.of(1) }));
+    assert.deepEqual(clusterTexts(titles), [[0, 1]]);
+  });
+
   it('still merges the labeled positives after stopwords leave the candidate index', () => {
     const texts = POSITIVE_PAIRS.flat();
     const clusters = clusterTexts(texts);
