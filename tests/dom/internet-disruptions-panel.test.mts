@@ -8,7 +8,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { initTestI18n } from './helpers/i18n.mts';
 import { InternetDisruptionsPanel } from '@/components/InternetDisruptionsPanel';
 import type { InternetOutage } from '@/types';
+import type { ResolvedScope } from '@/services/tab-focus';
+import { resolveScope } from '../../shared/tab-scope-resolve';
 import type {
+  CountryConnectivity,
   ListInternetDdosAttacksResponse,
   TrafficAnomaly,
 } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
@@ -145,5 +148,95 @@ describe('InternetDisruptionsPanel DDoS', () => {
 
     expect(el().querySelector('.id-ddos .id-empty')).toBeNull();
     expect(el().querySelector('.id-section[data-ddos-layer="l7"]')?.textContent).toContain('Australia');
+  });
+});
+
+describe('InternetDisruptionsPanel Radar vs IODA (#12367)', () => {
+  const live = (country: string, severity: InternetOutage['severity']): InternetOutage => ({
+    id: `${country}-${severity}`, title: `Internet disruption in ${country}`, link: '', description: '',
+    pubDate: new Date(Date.parse('2026-12-10T08:00:00Z')), country, lat: 0, lon: 0, severity, categories: [],
+  });
+  const signal = (band: string, ratio: number) => ({ band, ratio, latestAt: Date.now(), reason: '' });
+  const country = (countryCode: string, countryName: string, band: string, probing: number, bgp: number): CountryConnectivity => ({
+    countryCode, countryName, band,
+    activeProbing: signal(probing < 0.95 ? band : 'normal', probing),
+    bgp: signal(bgp < 0.95 ? band : 'normal', bgp),
+  });
+  const sourceRows = () => [...el().querySelectorAll('.id-source-row')];
+  const sourceRow = (code: string) => el().querySelector(`.id-source-row[data-country="${code}"]`);
+  const sourceBadges = (code: string) => [...(sourceRow(code)?.querySelectorAll('.id-badge') ?? [])].map((b) => b.textContent);
+
+  it('shows agreement, disagreement, IODA-only and unmeasured rows, disagreement first', () => {
+    panel.setOutages([live('Iran', 'total'), live('Syria', 'total'), live('Cuba', 'total')]);
+    panel.setConnectivity({
+      fetchedAt: Date.parse('2026-12-11T08:00:00Z'),
+      countries: [
+        country('IR', 'Iran', 'blackout', 0.04, 0.31),
+        country('SY', 'Syria', 'normal', 1, 0.99),
+        country('UG', 'Uganda', 'outage', 0.99, 0.7776),
+        country('YE', 'Yemen', 'normal', 1, 1),
+      ],
+    });
+
+    expect(sourceRows().map((r) => r.getAttribute('data-country'))).toEqual(['SY', 'IR', 'UG', 'CU']);
+    expect(sourceBadges('SY')).toEqual(['Radar: nationwide', 'IODA: normal']);
+    expect(sourceRow('SY')?.textContent).toContain('Sources disagree');
+    expect(sourceBadges('IR')).toEqual(['Radar: nationwide', 'IODA: blackout']);
+    expect(sourceRow('IR')?.textContent).toContain('Reachability 4% of the 28-day median');
+    expect(sourceBadges('UG')).toEqual(['Not in Radar', 'IODA: outage']);
+    expect(sourceRow('UG')?.textContent).toContain('77%');
+    expect(sourceBadges('CU')).toEqual(['Radar: nationwide', 'IODA: not measured']);
+    expect(sourceRow('CU')?.querySelector('.id-row-meta')).toBeNull();
+    expect(sourceRow('YE')).toBeNull();
+    // The Radar rows themselves are unchanged.
+    expect(badges(rowFor('Iran'))).toEqual(['NATIONWIDE', '⚡ LIVE']);
+    expect(el().textContent).toContain('A shutdown that lasts for weeks becomes the baseline');
+  });
+
+  it('keeps IODA rows hidden by focus revealable when Radar has no outages', () => {
+    const scope = { countries: ['IR'], neighbours: false };
+    panel.applyScope({ scope, ...resolveScope(scope) } as ResolvedScope);
+    panel.setOutages([]);
+    panel.setConnectivity({ fetchedAt: Date.now(), countries: [country('YE', 'Yemen', 'outage', 1, 0.7)] });
+    expect(sourceRow('YE')).toBeNull();
+    const showAll = el().querySelector<HTMLButtonElement>('[data-scope-strip] button[data-scope-action="show-all"]');
+    expect(showAll, 'a hidden IODA-only row needs a Show all control').not.toBeNull();
+    showAll!.click();
+    expect(sourceRow('YE')).not.toBeNull();
+  });
+
+  it('hides the comparison, not "all reachable", once every IODA reading has expired', () => {
+    const expired = (code: string, name: string): CountryConnectivity => ({
+      countryCode: code, countryName: name, band: 'blackout',
+      activeProbing: { band: 'blackout', ratio: 0.04, latestAt: Date.now() - 7 * 3_600_000, reason: '' },
+      bgp: { band: 'blackout', ratio: 0.1, latestAt: Date.now() - 7 * 3_600_000, reason: '' },
+    });
+    panel.setOutages([]);
+    panel.setConnectivity({ fetchedAt: Date.now() - 7 * 3_600_000, countries: [expired('IR', 'Iran'), expired('YE', 'Yemen')] });
+    expect(el().querySelector('.id-source-comparison')).toBeNull();
+    expect(el().textContent).not.toContain('as reachable');
+  });
+
+  it('never shows 95% beside a degraded band', () => {
+    panel.setOutages([]);
+    panel.setConnectivity({ fetchedAt: 1, countries: [country('TD', 'Chad', 'degraded', 1, 0.9496)] });
+    expect(sourceRow('TD')?.textContent).toContain('94%');
+  });
+
+  it('says every measured country is reachable when neither source flags anything', () => {
+    panel.setOutages([]);
+    panel.setConnectivity({
+      fetchedAt: 1,
+      countries: [country('IR', 'Iran', 'normal', 1, 1), country('SY', 'Syria', 'unknown', 0, 0)],
+    });
+    expect(el().querySelector('.id-empty')?.textContent).toBe('No active outages detected');
+    expect(el().querySelector('.id-source-empty')?.textContent).toBe('IODA reads all 1 measured countries as reachable');
+  });
+
+  it('hides the comparison until IODA data has been published', () => {
+    panel.setOutages([live('Iran', 'total')]);
+    panel.setConnectivity({ fetchedAt: 0, countries: [] });
+    expect(el().querySelector('.id-source-comparison')).toBeNull();
+    expect(rowFor('Iran')).toBeDefined();
   });
 });

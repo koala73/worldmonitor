@@ -110,6 +110,7 @@ const SOURCE_DOMAIN_MATCHERS = [
 // Keep ambiguous structured providers explicit so a new unmatched provider
 // fails the build instead of silently becoming "geopolitics".
 const SOURCE_DOMAIN_OVERRIDES = new Map([
+  ['IODA (Georgia Tech)', 'infrastructure'],
   ['interactives.cnas.org', 'technology'],
   ['epoch.ai', 'technology'],
   ['OpenStreetMap (via QLever)', 'infrastructure'],

@@ -2527,7 +2527,33 @@
       "byProtocol": "Protokol napada",
       "byVector": "Vektor napada",
       "topTargets": "Zemlje s najviše ciljeva",
-      "infoTooltip": "<strong>Prekidi interneta</strong> Životijedni interni prekidi, DDoS napadi i anomalije u prometu iz globalne mrežne nadzora:<ul><li><strong>Prekidi</strong>: BGP-detektirani kvarovi povezanosti po zemlji</li><li><strong>DDoS</strong>: Izvještaji o volumetrijskim napadima po protokolu i vektoru</li><li><strong>Anomalije</strong>: Neuobičajeni obrasci prometa iz Cloudflare Radara</li></ul>"
+      "infoTooltip": "<strong>Prekidi interneta</strong> Prekidi interneta u stvarnom vremenu, DDoS napadi i anomalije prometa iz globalnog nadzora mreže:<ul><li><strong>Prekidi</strong>: Izvještaji o prekidima iz Cloudflare Radara po zemlji, uspoređeni s mjerenjima dostupnosti iz IODA-e kada su dostupni podaci</li><li><strong>DDoS</strong>: Izvještaji o volumetrijskim napadima po protokolu i vektoru</li><li><strong>Anomalije</strong>: Neobični uzorci prometa iz Cloudflare Radara</li></ul>",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: cijela zemlja",
+        "radarRegional": "Radar: regionalno",
+        "radarNone": "Nije u Radaru",
+        "band": {
+          "normal": "IODA: normalno",
+          "degraded": "IODA: sniženo",
+          "outage": "IODA: ispad",
+          "blackout": "IODA: potpuni ispad",
+          "unmeasured": "IODA: nije izmjereno"
+        },
+        "verdict": {
+          "agree": "Oba izvora vide prekid",
+          "disagree": "Izvori se ne slažu: IODA čita zemlju kao dostižnu",
+          "partial": "IODA vidi samo mali pad",
+          "regional": "Regionalni ispad; IODA mjeri cijelu zemlju",
+          "iodaOnly": "IODA vidi pad koji Cloudflare Radar ne prijavljuje",
+          "unmeasured": "IODA nema trenutnog očitanja za ovu zemlju"
+        },
+        "ratio": "Dostižnost {{pct}}% od medijana od 28 dana",
+        "allNormal": "IODA čita sve {{count}} izmjerene zemlje kao dostižne",
+        "noneInFocus": "Nema IODA ili Radar prekida u fokusirane zemlje",
+        "caveat": "IODA uspoređuje najnovija očitanja svake zemlje s njezinim 28-dnevnim medijanom. Gašenje koje traje tjednima postaje osnovna vrijednost i čita se kao normalno.",
+        "attribution": "Izvor: IODA, Georgia Tech · ažurirano {{time}}"
+      }
     },
     "serviceStatus": {
       "infoTooltip": "<strong>Status usluge</strong> Životijedni operativni status glavnih cloud platformi, financijske infrastrukture i kritičnih internetskih usluga. Preuzeto sa službenih stranica statusa (AWS, Azure, GCP, Cloudflare, burze). Incidenti mogu ukazati na šire događaje prekida.",

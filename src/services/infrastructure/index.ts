@@ -7,7 +7,7 @@
  */
 
 import { getRpcBaseUrl } from '@/services/rpc-client';
-import type { ListInternetDdosAttacksResponse, ListInternetOutagesResponse, ListInternetTrafficAnomaliesResponse, ListServiceStatusesResponse, InternetOutage as ProtoOutage, ServiceStatus as ProtoServiceStatus } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
+import type { ListInternetConnectivityResponse, ListInternetDdosAttacksResponse, ListInternetOutagesResponse, ListInternetTrafficAnomaliesResponse, ListServiceStatusesResponse, InternetOutage as ProtoOutage, ServiceStatus as ProtoServiceStatus } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
 import type { InternetOutage } from '@/types';
 import { createCircuitBreaker, type BreakerDataState } from '@/utils/circuit-breaker';
 import { isFeatureAvailable } from '../runtime-config';
@@ -23,6 +23,7 @@ const outageBreaker = createCircuitBreaker<ListInternetOutagesResponse>({ name: 
 const statusBreaker = createCircuitBreaker<ListServiceStatusesResponse>({ name: 'Service Statuses', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
 const ddosBreaker = createCircuitBreaker<ListInternetDdosAttacksResponse>({ name: 'DDoS Attacks', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
 const trafficAnomaliesBreaker = createCircuitBreaker<ListInternetTrafficAnomaliesResponse>({ name: 'Traffic Anomalies', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
+const connectivityBreaker = createCircuitBreaker<ListInternetConnectivityResponse>({ name: 'Internet Connectivity', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
 
 const emptyOutageFallback: ListInternetOutagesResponse = { outages: [], pagination: undefined, fetchedAt: 0 };
 const emptyStatusFallback: ListServiceStatusesResponse = { statuses: [] };
@@ -35,6 +36,7 @@ const emptyDdosFallback: ListInternetDdosAttacksResponse = {
   topLayer7TargetLocations: [],
 };
 const emptyAnomaliesFallback: ListInternetTrafficAnomaliesResponse = { anomalies: [], totalCount: 0 };
+const emptyConnectivityFallback: ListInternetConnectivityResponse = { countries: [], fetchedAt: 0 };
 
 function isDdosResponse(value: unknown): value is ListInternetDdosAttacksResponse {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -51,6 +53,12 @@ function normalizeDdosResponse(response: ListInternetDdosAttacksResponse): ListI
   return Array.isArray(response.topLayer7TargetLocations)
     ? response
     : { ...response, topLayer7TargetLocations: [] };
+}
+
+function isConnectivityResponse(value: unknown): value is ListInternetConnectivityResponse {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const response = value as Partial<ListInternetConnectivityResponse>;
+  return Array.isArray(response.countries) && typeof response.fetchedAt === 'number';
 }
 
 function isTrafficAnomaliesResponse(value: unknown): value is ListInternetTrafficAnomaliesResponse {
@@ -193,6 +201,23 @@ export async function fetchTrafficAnomalies(country?: string): Promise<ListInter
     cacheKey: country,
     shouldCache: isTrafficAnomaliesResponse,
   });
+}
+
+// ========================================================================
+// Internet Connectivity -- IODA country reachability
+// ========================================================================
+
+/**
+ * IODA reachability for the watchlist countries. `fetchedAt: 0` with no
+ * countries means IODA data has never been published, which the panel shows
+ * as absent rather than as every country reading normal.
+ */
+export async function fetchInternetConnectivity(): Promise<ListInternetConnectivityResponse> {
+  return connectivityBreaker.execute(async () => {
+    const response = await client.listInternetConnectivity({ country: '' }, { signal: createTimeoutSignal(15_000) });
+    if (!isConnectivityResponse(response)) throw new Error('Invalid internet connectivity response');
+    return response;
+  }, emptyConnectivityFallback, { shouldCache: isConnectivityResponse });
 }
 
 // ========================================================================

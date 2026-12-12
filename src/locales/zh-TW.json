@@ -2227,13 +2227,39 @@
       "noCountry": "您所在位置沒有國家。請使用搜尋查詢地點。"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>網際網路中斷</strong> 來自全球網路監測的即時網際網路中斷、DDoS 攻擊和流量異常：<ul><li><strong>中斷</strong>：按國家統計的 BGP 檢測連線故障</li><li><strong>DDoS</strong>：按協議和攻擊向量的流量攻擊報告</li><li><strong>異常</strong>：來自 Cloudflare Radar 的異常流量模式</li></ul>",
+      "infoTooltip": "<strong>網際網路中斷</strong> 來自全球網路監測的即時網際網路停運、DDoS 攻擊和流量異常：<ul><li><strong>停運</strong>：Cloudflare Radar 按國家/地區的停運報告，與 IODA 可達性測量進行對比（IODA 資料可用時）</li><li><strong>DDoS</strong>：按協議和向量分類的容量攻擊報告</li><li><strong>異常</strong>：來自 Cloudflare Radar 的異常流量模式</li></ul>",
       "noOutages": "未檢測到活躍中斷",
       "noDdos": "無DDoS資料可用",
       "noAnomalies": "未檢測到流量異常",
       "byProtocol": "攻擊協議",
       "byVector": "攻擊向量",
-      "topTargets": "主要目標國家"
+      "topTargets": "主要目標國家",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar：全國範圍",
+        "radarRegional": "Radar：地區範圍",
+        "radarNone": "不在Radar中",
+        "band": {
+          "normal": "IODA：正常",
+          "degraded": "IODA：效能下降",
+          "outage": "IODA：中斷",
+          "blackout": "IODA：全面中斷",
+          "unmeasured": "IODA：未測量"
+        },
+        "verdict": {
+          "agree": "兩個資料來源均檢測到中斷",
+          "disagree": "資料來源不一致：IODA顯示該國家/地區可達",
+          "partial": "IODA僅檢測到小幅下降",
+          "regional": "地區中斷；IODA測量的是整個國家/地區",
+          "iodaOnly": "IODA檢測到下降，但Cloudflare Radar未報告",
+          "unmeasured": "IODA 目前沒有該國家/地區的讀數"
+        },
+        "ratio": "可達性為28天中位數的{{pct}}%",
+        "allNormal": "IODA顯示全部{{count}}個測量國家/地區均可達",
+        "noneInFocus": "關注的國家/地區中無IODA或Radar中斷",
+        "caveat": "IODA 將每個國家/地區的最新讀數與其 28 天中位數進行對比。持續數週的斷網會成為基線，顯示為正常。",
+        "attribution": "來源：IODA, Georgia Tech · 更新於{{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>大宗商品</strong> 聚焦金屬和材料的可交易非能源商品行情。能源價格見能源綜合體；宏觀壓力指標見宏觀壓力。",

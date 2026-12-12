@@ -2510,7 +2510,33 @@
       "byProtocol": "Támadási Protokoll",
       "byVector": "Támadási Vektor",
       "topTargets": "Fő Célország",
-      "infoTooltip": "<strong>Internet Zavarok</strong> Valós idejű internetes leállások, DDoS-támadások és forgalomrendellenességek a globális hálózatfigyelésből:<ul><li><strong>Leállások</strong>: BGP-által detektált csatlakozási hibák ország szerint</li><li><strong>DDoS</strong>: Volumetrikus támadás jelentések protokoll és vektor szerint</li><li><strong>Rendellenességek</strong>: Szokatlan forgalommintázatok a Cloudflare Radar-ból</li></ul>"
+      "infoTooltip": "<strong>Internetkimaradások</strong> Valós idejű internetkimaradások, DDoS-támadások és forgalmi anomáliák a globális hálózatmonitorozásból:<ul><li><strong>Kimaradások</strong>: Cloudflare Radar kimaradási jelentések országonként, összehasonlítva az IODA elérhető mérésekkel, ha IODA adatok elérhetők</li><li><strong>DDoS</strong>: Volumetrikus támadási jelentések protokoll és vektor szerint</li><li><strong>Anomáliák</strong>: Szokatlan forgalmi minták a Cloudflare Radarból</li></ul>",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: országszerte",
+        "radarRegional": "Radar: regionális",
+        "radarNone": "Nincs a Radarban",
+        "band": {
+          "normal": "IODA: normális",
+          "degraded": "IODA: leromlott",
+          "outage": "IODA: kimaradás",
+          "blackout": "IODA: teljes szünet",
+          "unmeasured": "IODA: nincs mérve"
+        },
+        "verdict": {
+          "agree": "Mindkét forrás látja a kimaradást",
+          "disagree": "A források egyet nem értenek: az IODA az országot elérhetőnek észleli",
+          "partial": "Az IODA csak egy kis esést lát",
+          "regional": "Regionális kimaradás; az IODA az egész országot méri",
+          "iodaOnly": "Az IODA egy esést lát, amelyet a Cloudflare Radar nem jelez",
+          "unmeasured": "Az IODA-nak nincs aktuális leolvasása ehhez az országhoz"
+        },
+        "ratio": "Elérhetőség {{pct}}% a 28 napos mediánhoz képest",
+        "allNormal": "Az IODA az összes {{count}} mért országot elérhetőnek észleli",
+        "noneInFocus": "Nincs IODA vagy Radar kimaradás a kijelölt országokban",
+        "caveat": "Az IODA az egyes országok legújabb leolvasásait összehasonlítja a 28 napos mediánjával. Ha egy leállás hetekig tart, az alaptervvé válik és normálisnak mutatkozik.",
+        "attribution": "Forrás: IODA, Georgia Tech · frissítve: {{time}}"
+      }
     },
     "serviceStatus": {
       "infoTooltip": "<strong>Szolgáltatás Állapot</strong> A fő felhőplatformok, pénzügyi infrastruktúra és kritikus internetes szolgáltatások élő üzemeltetési állapota. Az hivatalos állapotoldalakból származó (AWS, Azure, GCP, Cloudflare, tőzsde). Az incidensek szélesebb körű üzemszünetre utalhatnak.",

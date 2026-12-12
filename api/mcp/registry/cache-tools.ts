@@ -114,6 +114,35 @@ const T_NULL_STR = { type: ['string', 'null'] };
 const T_NULL_NUM = { type: ['number', 'null'] };
 const T_STR_ARR = { type: 'array', items: T_STR };
 
+const IODA_SIGNAL_SCHEMA = { type: 'object', properties: {
+  band: { type: 'string', description: 'normal, degraded, outage, blackout or unknown.' },
+  ratio: { type: 'number', description: 'Latest readings over the 28-day median.' },
+  latestAt: { type: 'number', description: 'Newest reading, epoch milliseconds.' },
+  points: T_INT, reason: { type: 'string', description: 'Why the band is unknown, e.g. stale.' },
+} };
+const IODA_RANK: Record<string, number> = { normal: 1, degraded: 2, outage: 3, blackout: 4 };
+
+// Same rule as the Internet Disruptions panel: a datasource reading older than
+// 6 hours turns unknown on its own, and the country band is the worse of the
+// signals still current. Last-good data must not report an old reading as now.
+function expireIodaReadings(connectivity: unknown, nowMs: number): void {
+  const countries = (connectivity as { countries?: unknown } | null | undefined)?.countries;
+  if (!Array.isArray(countries)) return;
+  for (const country of countries as Record<string, unknown>[]) {
+    let band = 'unknown';
+    for (const name of ['activeProbing', 'bgp']) {
+      const signal = country[name] as { band?: string; latestAt?: number } | undefined;
+      if (!signal || !IODA_RANK[signal.band ?? '']) continue;
+      if (!(nowMs - Number(signal.latestAt) <= 6 * 3_600_000)) {
+        country[name] = { ...signal, band: 'unknown', reason: 'stale' };
+      } else if (band === 'unknown' || IODA_RANK[signal.band!]! > IODA_RANK[band]!) {
+        band = signal.band!;
+      }
+    }
+    country.band = band;
+  }
+}
+
 function sanctionsChangesCursor(value: unknown): { fetchedAt?: number; offset: number } {
   if (value === undefined) return { offset: 0 };
   const match = typeof value === 'string' && value.length <= 64 && /^([1-9]\d{0,15}):(0|[1-9]\d{0,4})$/.exec(value);
@@ -3553,18 +3582,18 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_infrastructure_status',
     title: 'Internet outages, traffic and DDoS',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded Cloudflare Radar Internet snapshot: outages (national and regional, with start time, severity and cause), traffic anomalies (epoch ms, end 0 means ongoing, totalCount is global before filtering) and the global DDoS protocol, vector and target-country summary. Outages are stale after 30 minutes, traffic and DDoS after 60. Empty lists mean no recorded rows, except the DDoS target lists, which are also empty when Cloudflare did not return the ranking for that layer on the last run. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
+    description: 'Return the seeded Cloudflare Radar Internet snapshot: outages (national and regional, with start time, severity and cause), traffic anomalies (epoch ms, end 0 means ongoing, totalCount is global before filtering) and the global DDoS protocol, vector and target-country summary; plus IODA (Georgia Tech) reachability for watchlist countries: active-probing and BGP ratios against a 28-day median, banded degraded below 0.95, outage below 0.80, blackout below 0.50, and unknown once a reading is over 6 hours old. Outages are stale after 30 minutes, traffic and DDoS after 60, connectivity after 120. Empty lists mean no recorded rows, except the DDoS target lists, which are also empty when Cloudflare did not return the ranking for that layer on the last run. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
         dataset: {
           type: 'array',
-          items: { type: 'string', enum: ['outages', 'traffic', 'ddos'] },
-          description: 'Datasets to return: outages (Cloudflare Radar outage reports), traffic (traffic anomalies) or ddos (global DDoS protocol, vector and target summary). Omit for all three.',
+          items: { type: 'string', enum: ['outages', 'traffic', 'ddos', 'connectivity'] },
+          description: 'Datasets to return: outages (Cloudflare Radar outage reports), traffic (traffic anomalies), ddos (global DDoS protocol, vector and target summary) or connectivity (IODA reachability by country). Omit for all four.',
         },
-        country: { type: 'string', description: `Filter outages and traffic anomalies to one country. ${COUNTRY_ARG_HINT} Unresolved inputs return Invalid params. DDoS summaries are global, so a DDoS-only call with country returns Invalid params.` },
+        country: { type: 'string', description: `Filter outages, traffic anomalies and connectivity to one country. ${COUNTRY_ARG_HINT} Unresolved inputs return Invalid params. DDoS summaries are global, so a DDoS-only call with country returns Invalid params.` },
         severity: { type: 'string', description: 'Outage severity to keep, matched as a case-insensitive substring of OUTAGE_SEVERITY_TOTAL (nationwide), _MAJOR (regional) or _PARTIAL (other scopes), e.g. "total". Applies to outages only.' },
-        limit: { type: 'integer', minimum: 0, description: 'Maximum items per list (outages, anomalies, DDoS protocols, vectors and target countries). Omitted keeps 30; 0 keeps every item.' },
+        limit: { type: 'integer', minimum: 0, description: 'Maximum items per list (outages, anomalies, DDoS protocols, vectors and target countries). Omitted keeps 30; 0 keeps every item. Connectivity keeps every watchlist country unless limit is set.' },
       },
       required: [],
     },
@@ -3609,6 +3638,14 @@ export const CACHE_TOOLS: ToolDef[] = [
           } } },
         },
       },
+      connectivity: {
+        type: ['object', 'null'],
+        properties: { countries: { type: 'array', description: 'IODA reachability per watchlist country, including countries IODA could not measure.', items: { type: 'object', properties: {
+          countryCode: T_STR, countryName: T_STR,
+          band: { type: 'string', description: 'normal, degraded, outage or blackout: the worse current datasource; unknown when neither has a current reading.' },
+          activeProbing: IODA_SIGNAL_SCHEMA, bgp: IODA_SIGNAL_SCHEMA,
+        } } } },
+      },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _validateArgs: (params) => {
@@ -3630,6 +3667,9 @@ export const CACHE_TOOLS: ToolDef[] = [
         narrowNested(data, 'traffic-anomalies', 'anomalies', (a) => a.locationCode === country);
       }
       if (severity) narrowNested(data, 'outages', 'outages', (o) => ciIncludes(o.severity, severity));
+      if (country) narrowNested(data, 'connectivity', 'countries', (c) => c.countryCode === country);
+      expireIodaReadings(data.connectivity, Date.now());
+      if (argNum(params.limit) != null) capNested(data, 'connectivity', 'countries', limit);
       capNested(data, 'outages', 'outages', limit);
       capNested(data, 'traffic-anomalies', 'anomalies', limit);
       if (data.ddos && typeof data.ddos === 'object' && !Array.isArray(data.ddos)) {
@@ -3642,16 +3682,25 @@ export const CACHE_TOOLS: ToolDef[] = [
       const selected = argStrList(params.dataset).map((dataset) => dataset === 'traffic' ? 'traffic-anomalies' : dataset);
       return selected.length > 0 ? selectDatasets(data, selected) : data;
     },
-    _cacheKeys: ['infra:outages:v1', 'cf:radar:traffic-anomalies:v1', 'cf:radar:ddos:v1'],
+    _cacheKeys: ['infra:outages:v1', 'cf:radar:traffic-anomalies:v1', 'cf:radar:ddos:v1', 'infra:ioda-connectivity:v1'],
+    _cacheLabels: { 'infra:ioda-connectivity:v1': 'connectivity' },
+    _datasetKeys: {
+      outages: ['infra:outages:v1', 'seed-meta:infra:outages'],
+      traffic: ['cf:radar:traffic-anomalies:v1', 'seed-meta:cf:radar:traffic-anomalies'],
+      ddos: ['cf:radar:ddos:v1', 'seed-meta:cf:radar:ddos'],
+      connectivity: ['infra:ioda-connectivity:v1', 'seed-meta:infra:ioda-connectivity'],
+    },
     _freshnessChecks: [
       { key: 'seed-meta:infra:outages', maxStaleMin: 30 },
       { key: 'seed-meta:cf:radar:traffic-anomalies', maxStaleMin: 60 },
       { key: 'seed-meta:cf:radar:ddos', maxStaleMin: 60 },
+      { key: 'seed-meta:infra:ioda-connectivity', maxStaleMin: 120 },
     ],
     _apiPaths: [
       "GET /api/infrastructure/v1/list-internet-outages",
       'GET /api/infrastructure/v1/list-internet-traffic-anomalies',
       'GET /api/infrastructure/v1/list-internet-ddos-attacks',
+      'GET /api/infrastructure/v1/list-internet-connectivity',
     ],
   },
   {

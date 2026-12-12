@@ -296,6 +296,7 @@ const EXCLUDED_RPC_ROUTES = {
   "/api/infrastructure/v1/get-cable-health": "Returned empty (cables {}) in production",
   "/api/infrastructure/v1/get-ip-geo": "Blocked by relay widget endpoint policy",
   "/api/infrastructure/v1/get-temporal-baseline": "Internal anomaly-detection baseline",
+  "/api/infrastructure/v1/list-internet-connectivity": "IODA reachability for the Internet Disruptions panel; per-country bands, not a widget series",
   "/api/infrastructure/v1/list-internet-ddos-attacks": "Same data as bootstrap key ddosAttacks",
   "/api/infrastructure/v1/list-internet-outages": "Same data as bootstrap key outages",
   "/api/infrastructure/v1/list-internet-traffic-anomalies": "Same data as bootstrap key trafficAnomalies",

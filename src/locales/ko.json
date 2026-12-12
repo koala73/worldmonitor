@@ -2227,13 +2227,39 @@
       "noCountry": "현재 위치에 국가가 없습니다. 검색을 사용해 장소를 찾으세요."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>인터넷 장애</strong> 글로벌 네트워크 모니터링을 통한 실시간 인터넷 장애, DDoS 공격, 트래픽 이상:<ul><li><strong>장애</strong>: BGP로 감지된 국가별 연결 장애</li><li><strong>DDoS</strong>: 프로토콜 및 벡터별 대규모 공격 보고</li><li><strong>이상</strong>: Cloudflare Radar의 비정상 트래픽 패턴</li></ul>",
+      "infoTooltip": "<strong>인터넷 중단</strong> 글로벌 네트워크 모니터링의 실시간 인터넷 중단, DDoS 공격, 트래픽 이상:<ul><li><strong>중단</strong>: 국가별 Cloudflare Radar 중단 보고서, IODA 데이터를 사용할 수 있을 때 IODA 도달성 측정과 비교</li><li><strong>DDoS</strong>: 프로토콜 및 벡터별 볼륨 공격 보고서</li><li><strong>이상</strong>: Cloudflare Radar의 비정상 트래픽 패턴</li></ul>",
       "noOutages": "활성 중단 감지 안 됨",
       "noDdos": "DDoS 데이터 없음",
       "noAnomalies": "트래픽 이상 감지 안 됨",
       "byProtocol": "공격 프로토콜",
       "byVector": "공격 벡터",
-      "topTargets": "상위 대상 국가"
+      "topTargets": "상위 대상 국가",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: 전국",
+        "radarRegional": "Radar: 지역",
+        "radarNone": "Radar에 없음",
+        "band": {
+          "normal": "IODA: 정상",
+          "degraded": "IODA: 성능 저하",
+          "outage": "IODA: 중단",
+          "blackout": "IODA: 완전 중단",
+          "unmeasured": "IODA: 측정되지 않음"
+        },
+        "verdict": {
+          "agree": "양쪽 출처가 차단을 감지",
+          "disagree": "출처 불일치: IODA는 국가를 도달 가능으로 판단",
+          "partial": "IODA는 작은 감소만 감지",
+          "regional": "지역 중단; IODA는 전국을 측정",
+          "iodaOnly": "IODA는 감소를 감지했으나 Cloudflare Radar는 보고하지 않음",
+          "unmeasured": "IODA에 이 국가의 현재 측정값이 없습니다"
+        },
+        "ratio": "도달성 {{pct}}% (28일 중앙값 기준)",
+        "allNormal": "IODA는 측정된 모든 {{count}}개 국가를 도달 가능으로 판단",
+        "noneInFocus": "집중 국가에서 IODA 또는 Radar 차단 없음",
+        "caveat": "IODA는 각 국가의 최신 측정값과 28일 중앙값을 비교합니다. 수주간 지속되는 중단은 기본값이 되어 정상으로 표시됩니다.",
+        "attribution": "출처: IODA, Georgia Tech · 업데이트 {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>원자재</strong> 금속과 소재 중심의 에너지 외 거래 가능 원자재 시세입니다. 에너지 가격은 에너지 복합, 거시 스트레스 지표는 거시 스트레스에 있습니다.",

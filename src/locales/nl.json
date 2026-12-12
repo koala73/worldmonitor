@@ -1821,13 +1821,39 @@
       "noCountry": "Geen land op uw locatie. Gebruik Zoeken om een plaats te vinden."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internetstoringen</strong> Realtime internetstoringen, DDoS-aanvallen en verkeersafwijkingen uit wereldwijde netwerkmonitoring:<ul><li><strong>Storingen</strong>: via BGP gedetecteerde verbindingsstoringen per land</li><li><strong>DDoS</strong>: meldingen van volumetrische aanvallen per protocol en vector</li><li><strong>Afwijkingen</strong>: ongebruikelijke verkeerspatronen van Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Internetverstoringen</strong> Realtime internetuitval, DDoS-aanvallen en verkeersafwijkingen van wereldwijd netwerktoezicht:<ul><li><strong>Uitval</strong>: Cloudflare Radar-uitvalrapporten per land, vergeleken met IODA-bereikbaarheidsmetingen indien beschikbaar</li><li><strong>DDoS</strong>: Rapporten van volumetrische aanvallen per protocol en vector</li><li><strong>Afwijkingen</strong>: Ongebruikelijke verkeerspatronen van Cloudflare Radar</li></ul>",
       "noOutages": "Geen actieve storingen gedetecteerd",
       "noDdos": "Geen DDoS-gegevens beschikbaar",
       "noAnomalies": "Geen verkeersafwijkingen gedetecteerd",
       "byProtocol": "Aanvalsprotocol",
       "byVector": "Aanvalsvector",
-      "topTargets": "Meest aangevallen landen"
+      "topTargets": "Meest aangevallen landen",
+      "ioda": {
+        "title": "Cloudflare Radar versus IODA",
+        "radarNationwide": "Radar: landelijk",
+        "radarRegional": "Radar: regionaal",
+        "radarNone": "Niet in Radar",
+        "band": {
+          "normal": "IODA: normaal",
+          "degraded": "IODA: verslechterd",
+          "outage": "IODA: uitval",
+          "blackout": "IODA: blackout",
+          "unmeasured": "IODA: niet gemeten"
+        },
+        "verdict": {
+          "agree": "Beide bronnen zien de verstoring",
+          "disagree": "Bronnen zijn het oneens: IODA leest het land als bereikbaar",
+          "partial": "IODA ziet alleen een kleine daling",
+          "regional": "Regionale uitval; IODA meet het gehele land",
+          "iodaOnly": "IODA ziet een daling die Cloudflare Radar niet rapporteert",
+          "unmeasured": "IODA heeft geen actuele meting voor dit land"
+        },
+        "ratio": "Bereikbaarheid {{pct}}% van de 28-daagse mediaan",
+        "allNormal": "IODA leest alle {{count}} gemeten landen als bereikbaar",
+        "noneInFocus": "Geen IODA of Radar verstoring in de gefocuste landen",
+        "caveat": "IODA vergelijkt de huidige metingen van elk land met de mediaan van 28 dagen. Een uitval die weken duurt, wordt de basis en wordt als normaal gelezen.",
+        "attribution": "Bron: IODA, Georgia Tech · bijgewerkt {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Grondstoffen</strong> Koersen van verhandelbare niet-energiegrondstoffen, gericht op metalen en materialen. Energieprijzen staan in Energiecomplex; macrostressindicatoren in Macrostress.",

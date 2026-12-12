@@ -1372,6 +1372,20 @@
       ]
     },
     {
+      "host": "api.ioda.inetintel.cc.gatech.edu",
+      "provider": "IODA (Georgia Tech)",
+      "kind": "structured",
+      "observed": true,
+      "license": "Commercial display and API/MCP redistribution permitted in writing by Georgia Tech Research Corporation, 2026-12-12 (#12367).",
+      "attribution": "IODA, Internet Intelligence Lab, Georgia Tech. https://ioda.inetintel.cc.gatech.edu/",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/ioda-connectivity.mjs"
+        }
+      ]
+    },
+    {
       "host": "api.mercadopublico.cl",
       "provider": "api.mercadopublico.cl",
       "kind": "structured",

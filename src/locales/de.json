@@ -2240,13 +2240,39 @@
       "reloadNow": "Jetzt neu laden"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internet-Störungen</strong> Echtzeitdaten zu Internetausfällen, DDoS-Angriffen und Verkehrsanomalien aus der globalen Netzwerküberwachung:<ul><li><strong>Ausfälle</strong>: per BGP erkannte Konnektivitätsausfälle nach Land</li><li><strong>DDoS</strong>: Meldungen volumetrischer Angriffe nach Protokoll und Vektor</li><li><strong>Anomalien</strong>: ungewöhnliche Verkehrsmuster von Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Internet-Störungen</strong> Echtzeitausfälle, DDoS-Angriffe und Verkehrsanomalien aus der globalen Netzwerküberwachung:<ul><li><strong>Ausfälle</strong>: Cloudflare Radar Ausfallberichte nach Land, verglichen mit IODA-Erreichbarkeitsmessungen, wenn IODA-Daten verfügbar sind</li><li><strong>DDoS</strong>: Berichte über volumetrische Angriffe nach Protokoll und Vektor</li><li><strong>Anomalien</strong>: Ungewöhnliche Verkehrsmuster von Cloudflare Radar</li></ul>",
       "noOutages": "Keine aktiven Ausfälle erkannt",
       "noDdos": "Keine DDoS-Daten verfügbar",
       "noAnomalies": "Keine Verkehrsanomalien erkannt",
       "byProtocol": "Angriffsprotokoll",
       "byVector": "Angriffsvektor",
-      "topTargets": "Top-Zielländer"
+      "topTargets": "Top-Zielländer",
+      "ioda": {
+        "title": "Cloudflare Radar vs. IODA",
+        "radarNationwide": "Radar: landesweit",
+        "radarRegional": "Radar: regional begrenzt",
+        "radarNone": "Nicht in Radar",
+        "band": {
+          "normal": "IODA: unauffällig",
+          "degraded": "IODA: beeinträchtigt",
+          "outage": "IODA: Ausfall",
+          "blackout": "IODA: Komplettausfall",
+          "unmeasured": "IODA: nicht gemessen"
+        },
+        "verdict": {
+          "agree": "Beide Quellen sehen die Unterbrechung",
+          "disagree": "Quellen widersprechen sich: IODA sieht das Land als erreichbar",
+          "partial": "IODA sieht nur einen kleinen Einbruch",
+          "regional": "Regionaler Ausfall; IODA misst das gesamte Land",
+          "iodaOnly": "IODA sieht einen Einbruch, den Cloudflare Radar nicht meldet",
+          "unmeasured": "IODA hat keine aktuelle Messung für dieses Land"
+        },
+        "ratio": "Erreichbarkeit {{pct}}% des 28-Tage-Medians",
+        "allNormal": "IODA liest alle {{count}} gemessenen Länder als erreichbar",
+        "noneInFocus": "Keine IODA- oder Radar-Unterbrechung in den fokussierten Ländern",
+        "caveat": "IODA vergleicht die neuesten Messwerte jedes Landes mit dem 28-Tage-Median. Ein Ausfall, der mehrere Wochen andauert, wird zur Baseline und wird als normal angezeigt.",
+        "attribution": "Quelle: IODA, Georgia Tech · aktualisiert {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Rohstoffe</strong> Handelbare Nicht-Energie-Rohstoffe mit Schwerpunkt auf Metallen und Materialien. Energiepreise finden Sie im Energiekomplex, Makro-Stressindikatoren unter Makro-Stress.",

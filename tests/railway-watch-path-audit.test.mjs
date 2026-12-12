@@ -1054,6 +1054,11 @@ describe('planned Railway service lifecycle', () => {
       // seed-investigations is deliberately ABSENT now: service
       // 7f20f833-57ca-4ffe-abfa-956f7bf788f9 runs `node seed-investigations.mjs`
       // on cron */30 * * * * in shadow mode (`SHADOW_ENABLED=true`).
+      // seed-ioda-connectivity (#12367) is deliberately ABSENT now: service
+      // 9e2f61e7-7bf9-4f7e-b110-df0635d7913f runs
+      // `node seed-ioda-connectivity.mjs` on cron */30 * * * * once Georgia
+      // Tech granted commercial use. Leaving it planned would exempt a live
+      // cron from the watch-path and deploy-drift checks.
       'seed-market-quotes',
       // seed-media-framing (#11384) is deliberately ABSENT now: #11534 landed
       // it planned until the Railway service existed, and service

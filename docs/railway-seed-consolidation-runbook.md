@@ -1673,6 +1673,7 @@ fetch('https://backboard.railway.com/graphql/v2',{method:'POST',
 | seed-hs2-chokepoint-exposure | `node scripts/seed-hs2-chokepoint-exposure.mjs` | periodic (TTL-extended) | HS2 chokepoint trade-exposure (derived) |
 | seed-service-statuses | `node scripts/seed-service-statuses.mjs` | **planned — not provisioned** | Service-status warm-ping; primary seeder is the AIS relay loop |
 | seed-live-video-resolved | `node seed-live-video-resolved.mjs` | **`0 */6 * * *` (verified 2026-09-24)** (health budget 1080 min) | The video each catalog YouTube channel has live now, for the Live News and Live Webcams players (#8545); scripts-root service `11581ac4-24ea-4cfc-bf17-471e41305364` (Railpack, `rootDirectory` `scripts`), reads channel `/live` pages direct, and through `LIVE_VIDEO_PROXY_URL` or `PROXY_URL` only for a page the direct read could not answer |
+| seed-ioda-connectivity | `node seed-ioda-connectivity.mjs` | **`*/30 * * * *` (provisioned 2026-12-12, service `9e2f61e7-7bf9-4f7e-b110-df0635d7913f`)** (health budget 120 min) | IODA reachability band per watchlist country (`infra:ioda-connectivity:v1`), compared with Cloudflare Radar outages in the Internet Disruptions panel and returned by `get_infrastructure_status` (#12367); two raw-signal requests (active probing and BGP) per watchlist country per run |
 | seed-media-framing | `node seed-media-framing.mjs` | **`*/30 * * * *` (provisioned 2026-12-06, service `e4e23fc3-528c-4c6a-b8f1-f9751ea9169b`)** (health budget 120 min) | Framing labels (favorable, neutral, critical, hostile) for media perspective headlines (#11384), one `news:media-framing:v1:<ISO2>` key per subject country; at most 60 headline batches per run, with up to three OpenRouter requests per batch including fallbacks |
 | seed-no2-activity | `node seed-no2-activity.mjs` | **`20 6 * * *` (provisioned 2026-10-27, service `359e5bd7-4160-41d6-8792-f4aff20a3006`)** (health budget 4320 min) | Global Sentinel-5P TROPOMI tropospheric NO2 activity dataset: 199 regions (167 countries from the repository geometry plus 32 industrial clusters), each with a year-over-year direction against the same window in the prior three years; the China activity nowcast reads the four Chinese clusters as its atmosphere family (#9722). 199 CDSE Statistical API refresh requests per run plus up to 90 backfill chunks (about 6,200 requests and 600 PU a month steady state, 1,700 requests and 2,800 PU one-time backfill); needs `CDSE_CLIENT_ID`/`CDSE_CLIENT_SECRET` |
 | seed-imd-cyclone-marine | `node seed-imd-cyclone-marine.mjs` | **`*/15 * * * *` (verified 2026-09-05)** | Official IMD sea-area and coastal marine bulletins from public pages; scripts-root Nixpacks service `5f943d96-5f89-4817-941b-fdc36b71722e` |
@@ -1772,6 +1773,22 @@ too, so check the marker again after each run that publishes. To clear the soft
 state without waiting, set it once by hand with
 `SET seed-activated:comtrade:bilateral-hs4-ext 1` (no TTL), only after
 `comtrade:bilateral-hs4-ext:*` keys exist.
+
+`seed-ioda-connectivity` was created on 2026-12-12, once Georgia Tech
+Research Corporation granted commercial use and API/MCP redistribution of IODA
+data in writing (#12367). Its config copies `seed-media-framing`: Railpack,
+build command `echo skip`, `rootDirectory` `scripts`, restart `NEVER`,
+asia-southeast1-eqsg3a, 0.5 vCPU and 1 GB, cron `*/30 * * * *` and the
+registry's watch patterns. `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`
+and `NODE_OPTIONS` reference the shared variables, and `RAILPACK_NODE_VERSION`
+references `seed-comtrade-bilateral-hs4`. IODA needs no key or proxy. The
+script exists only once #12370 is on `main`, so connect the source (`main`,
+`source.checkSuites` `false`) after that merge, then publish with
+`npx -y @railway/cli@5.71.0 cron run --project 29419572-0b0d-437f-8e71-4fa68daf514f --environment production --service seed-ioda-connectivity --yes`.
+Each successful publish sets `seed-activated:infra:ioda-connectivity`, which
+moves the `iodaConnectivity` health check off the on-demand bridge; a marker
+write that still fails after a retry fails the run. A `seed_complete` log line
+with state `OK` confirms the publish.
 
 `seed-media-framing` was provisioned on 2026-12-06 after #11534 and #11541
 merged (#11384). Its config copies the scripts-root seeders: Railpack, build

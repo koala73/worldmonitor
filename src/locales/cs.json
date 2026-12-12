@@ -2266,13 +2266,39 @@
       "reloadNow": "Načíst znovu"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Výpadky internetu</strong> Výpadky, DDoS útoky a anomálie provozu v reálném čase z globálního monitoringu sítí:<ul><li><strong>Výpadky</strong>: selhání konektivity podle zemí zjištěná přes BGP</li><li><strong>DDoS</strong>: hlášení objemových útoků podle protokolu a vektoru</li><li><strong>Anomálie</strong>: neobvyklé vzorce provozu z Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Přerušení internetu</strong> Výpadky internetu v reálném čase, DDoS útoky a anomálie v přenosech z globálního monitorování sítě:<ul><li><strong>Výpadky</strong>: Hlášení výpadků Cloudflare Radar podle zemí, porovnána s měřeními dosažitelnosti IODA, pokud jsou dostupná data IODA</li><li><strong>DDoS</strong>: Hlášení objemových útoků podle protokolu a vektoru</li><li><strong>Anomálie</strong>: Neobvyklé vzory přenosů z Cloudflare Radar</li></ul>",
       "noOutages": "Nejsou zjištěny aktivní výpadky",
       "noDdos": "Nejsou k dispozici údaje o DDoS",
       "noAnomalies": "Nejsou zjištěny anomálie v provozu",
       "byProtocol": "Protokol útoku",
       "byVector": "Vektor útoku",
-      "topTargets": "Nejčastější cílové země"
+      "topTargets": "Nejčastější cílové země",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: celonárodně",
+        "radarRegional": "Radar: regionálně",
+        "radarNone": "Není v Radar",
+        "band": {
+          "normal": "IODA: normální",
+          "degraded": "IODA: degradované",
+          "outage": "IODA: výpadek",
+          "blackout": "IODA: zablokování",
+          "unmeasured": "IODA: neměřeno"
+        },
+        "verdict": {
+          "agree": "Obě zdroje vidí přerušení",
+          "disagree": "Zdroje se neshodují: IODA vidí zemi jako dostupnou",
+          "partial": "IODA vidí pouze malý pokles",
+          "regional": "Regionální výpadek; IODA měří celou zemi",
+          "iodaOnly": "IODA vidí pokles, který Cloudflare Radar nehlásí",
+          "unmeasured": "IODA nemá aktuální měření pro tuto zemi"
+        },
+        "ratio": "Dosažitelnost {{pct}}% z mediánu za 28 dní",
+        "allNormal": "IODA vidí všech {{count}} měřených zemí jako dostupných",
+        "noneInFocus": "Žádné přerušení IODA ani Radar v zaměřených zemích",
+        "caveat": "IODA porovnává nejnovější měření každé země s jejím mediánem za 28 dní. Výpadek trvající týdny se stane základní linií a zobrazí se jako normální.",
+        "attribution": "Zdroj: IODA, Georgia Tech · aktualizováno {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Komodity</strong> Ceny neenergetických obchodovatelných komodit se zaměřením na kovy a materiály. Ceny energie jsou v Energii; ukazatele makro stresu v Makro stresu.",
