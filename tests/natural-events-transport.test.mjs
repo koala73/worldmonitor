@@ -424,6 +424,42 @@ test('retryable HTTP errors recover and cancel unread error bodies', async () =>
   }
 });
 
+test('GDACS HTTP 404 retries once inside the remaining 110 s budget while EONET 404 stays non-retryable', async t => {
+  let clock = 0;
+  const durations = [];
+  const originalTimeout = AbortSignal.timeout;
+  t.mock.method(performance, 'now', () => clock);
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    durations.push(ms);
+    return originalTimeout(ms);
+  });
+  let cancelled = 0;
+  const transport = fixture((source, attempt) => {
+    if (source === 'gdacs:FL' && attempt === 1) {
+      clock = 57_000;
+      return { ok: false, status: 404, headers: new Headers(), body: { cancel: async () => { cancelled++; } } };
+    }
+  });
+  const result = await run(transport);
+  assert.equal(transport.calls.get('gdacs:FL'), 2);
+  assert.equal(cancelled, 1);
+  assert.equal(durations.at(-1), 53_000);
+  assert.deepEqual(naturalEventsAfterPublish(result).freshnessMetaPatch.failedSources ?? [], []);
+  assert.ok(result.events.some(item => item.id === 'gdacs-FL-1'));
+
+  // A late GDACS 404 with <=500 ms left in the 110 s budget must not retry past the deadline.
+  clock = 0;
+  const exhausted = fixture(source => {
+    if (source === 'gdacs:FL') {
+      clock = 109_600;
+      return new Response('', { status: 404 });
+    }
+  });
+  const late = await run(exhausted);
+  assert.equal(exhausted.calls.get('gdacs:FL'), 1);
+  assert.deepEqual(naturalEventsAfterPublish(late).freshnessMetaPatch.failedSources, ['gdacs:FL']);
+});
+
 test('permanent HTTP errors, invalid JSON and malformed source data are not retried', async () => {
   for (const response of [
     () => new Response('', { status: 400 }),
