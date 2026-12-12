@@ -95,9 +95,20 @@ let loadScheduled = false;
 const pendingSubscribers: Array<() => void> = [];
 const pendingSubscriberDetachers = new WeakMap<() => void, { detached: boolean }>();
 
+/**
+ * Clerk's modal backdrop defaults to z-index 10000, under dashboard layers
+ * that reach 10050 (the full-screen Country Brief at 10004, the mobile tab bar
+ * at 10003, the sign-up lifecycle overlay at 10050). A sign-up opened from one
+ * of them rendered behind it. 10500 clears every app layer and stays below
+ * Clerk's own dropdowns (11000) and tooltips (12000), which it portals out of
+ * the modal. Payment dialogs (>= 99990) still sit above auth on purpose.
+ * tests/clerk-modal-stacking.test.mts holds both bounds.
+ */
+export const CLERK_MODAL_Z_INDEX = 10500;
+
 const MONO_FONT = "'SF Mono', Monaco, 'Cascadia Code', 'Fira Code', 'DejaVu Sans Mono', monospace";
 
-function getAppearance() {
+export function getAppearance() {
   const isDark = typeof document !== 'undefined'
     ? document.documentElement.dataset.theme !== 'light'
     : true;
@@ -158,6 +169,7 @@ function getAppearance() {
           socialButtonsBlockButton: { borderColor: '#2a2a2a', color: '#e8e8e8', backgroundColor: '#141414' },
           socialButtonsBlockButtonText: { color: '#e8e8e8' },
           modalCloseButton: { color: '#888888' },
+          modalBackdrop: { zIndex: CLERK_MODAL_Z_INDEX },
         },
       }
     : {
@@ -186,6 +198,7 @@ function getAppearance() {
           footerActionLink: { color: '#16a34a' },
           identityPreviewEditButton: { color: '#16a34a' },
           socialButtonsBlockButton: { borderColor: '#d4d4d4' },
+          modalBackdrop: { zIndex: CLERK_MODAL_Z_INDEX },
         },
       };
 }
