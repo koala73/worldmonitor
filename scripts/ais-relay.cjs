@@ -1111,6 +1111,16 @@ function rememberUnreleasedDedupClaim(key, ttlSeconds) {
   unreleasedDedupClaims.set(key, Date.now() + ttlSeconds * 1000);
 }
 
+// Whether the story claim `source` is held. When it is, `target` gets the time
+// it has left, so one story's two claims (#12434) end together and neither
+// starts a day of its own. An unreadable claim counts as free.
+async function shareStoryClaimExpiry(source, target, { onlyIfAbsent = false } = {}) {
+  const left = (await upstashPipeline([['TTL', source]], { timeoutMs: 1500 }))?.[0]?.result;
+  if (typeof left !== 'number' || left === -2) return false;
+  if (left > 0) await upstashPipeline([['SET', target, '1', 'EX', String(left), ...(onlyIfAbsent ? ['NX'] : [])]], { timeoutMs: 1500 });
+  return true;
+}
+
 // Publishes in flight per dedup key (key -> settled promise of the last one).
 // Callers publish without awaiting, so two same-key publishes race: the second
 // sees the first's claim and stops, and if the first's queue write then fails
@@ -1127,6 +1137,9 @@ function inDedupKeyOrder(key, publish) {
   settled.then(() => { if (dedupKeyPublishes.get(key) === settled) dedupKeyPublishes.delete(key); });
   return run;
 }
+
+// A publish holding several claim keys runs after every earlier one on each.
+const inDedupKeysOrder = ([key, ...rest], publish) => inDedupKeyOrder(key, rest.length ? () => inDedupKeysOrder(rest, publish) : publish);
 
 // Test seam only: wait until no publish is in flight, so a test can assert that
 // an alert was not queued without guessing how long a publish takes.
@@ -1156,14 +1169,15 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       : `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifySimpleHash(dedupMaterial)}`;
     // A copy ending in its own source name is also claimed on its whole title
     // (#12434): a claim there stops it, and once queued it takes that one too.
+    // Ordered after any copy keyed on that title.
     const creditedClaimKey = storyKey && creditedStoryKey ? storyClaimKey(creditedStoryKey) : '';
-    return await inDedupKeyOrder(dedupKey, async () => {
+    return await inDedupKeysOrder([creditedClaimKey, dedupKey].filter(Boolean), async () => {
       let dedupResult = await upstashSetNx(dedupKey, '1', dedupTtl);
       // The existing claim is ours and was never queued: take it again.
       if (dedupResult === 'duplicate' && holdsUnreleasedDedupClaim(dedupKey)) dedupResult = 'new';
-      // A whole-title claim that is unreadable, or that this relay never queued, is free.
+      // A whole-title claim this relay never queued is free.
       if (dedupResult === 'new' && creditedClaimKey && !holdsUnreleasedDedupClaim(creditedClaimKey)
-        && (await upstashPipeline([['GET', creditedClaimKey]], { timeoutMs: 1500 }))?.[0]?.result != null) dedupResult = 'duplicate';
+        && await shareStoryClaimExpiry(creditedClaimKey, dedupKey)) dedupResult = 'duplicate';
       const dedupDecision = recordDedupOutcome(dedupResult, {
         surface: 'ais-relay',
         eventType,
@@ -1186,8 +1200,11 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
         console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
-        // The story alerted, so a feed repeating this credited title verbatim must not.
-        if (creditedClaimKey) await upstashSetNx(creditedClaimKey, '1', dedupTtl);
+        // The story alerted: a verbatim repeat of the credited title must not.
+        if (creditedClaimKey) {
+          await shareStoryClaimExpiry(dedupKey, creditedClaimKey, { onlyIfAbsent: true });
+          unreleasedDedupClaims.delete(creditedClaimKey);
+        }
         // A repeat of an alerted story still goes to API webhook subscribers,
         // on the title identity they had before the story key. Each one filters
         // by its own importance floor, severity and keywords, so the sighting

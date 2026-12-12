@@ -70,10 +70,11 @@ async function startUpstash(t) {
   const queued = [];
   const apiFanout = [];
   // `coverage` maps a publisher-coverage key to [family, last seen] pairs.
-  const state = { failLpush: false, failLpushCount: 0, failSetNx: false, truncateDel: false, failDel: false, coverage: new Map() };
+  const state = { failLpush: false, failLpushCount: 0, failSetNx: false, truncateDel: false, failDel: false, lpushDelayMs: 0, coverage: new Map() };
   const run = (command) => {
     const [name, key, value, ...rest] = command;
     if (name === 'GET') return store.has(key) ? store.get(key).value : null;
+    if (name === 'TTL') return !store.has(key) ? -2 : store.get(key).ttl ?? -1;
     if (name === 'ZRANGEBYSCORE') {
       const exclusive = String(value).startsWith('(');
       const min = value === '-inf' ? -Infinity : Number(exclusive ? String(value).slice(1) : value);
@@ -108,6 +109,8 @@ async function startUpstash(t) {
   const server = http.createServer(async (req, res) => {
     let command = null;
     try { command = JSON.parse(await readBody(req)); } catch { /* not a command body */ }
+    // `lpushDelayMs` holds a queue write open, so another publish runs meanwhile.
+    if (state.lpushDelayMs && Array.isArray(command) && command[0] === 'LPUSH') await new Promise((resolve) => setTimeout(resolve, state.lpushDelayMs));
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/pipeline') {
       return res.end(JSON.stringify((Array.isArray(command) ? command : []).map((row) => ({ result: run(row) }))));
@@ -472,6 +475,11 @@ test('publishers last seen over a day ago do not count toward the score', async 
 // #12434: Google News credits every headline as "<headline> - <publisher>".
 // An outlet's own name in that tail is not part of the story.
 const GAZA_HEADLINE = 'Israeli strike hits tents sheltering displaced families in central Gaza';
+// A title's story claim in every audience, so a test does not depend on its score.
+const AUDIENCES = [{ severity: 'critical' }, { severity: 'critical', importanceScore: 79, primaryCountryCode: 'IL' }, { severity: 'high' }];
+const claimKeys = (title) => AUDIENCES.map((opts) =>
+  `wm:notif:scan-dedup:rss_alert:full:story-${createHash('sha256').update(newsAlertClaimKey(title, opts)).digest('hex').slice(0, 32)}`);
+const heldClaims = (store, title) => claimKeys(title).filter((key) => store.has(key)).map((key) => store.get(key));
 const OWN_TAIL_SOURCE = 'Gaza Coast Monitor';
 const OWN_TAIL_TITLE = `${GAZA_HEADLINE} - ${OWN_TAIL_SOURCE}`;
 
@@ -485,14 +493,13 @@ test('a copy that ends with its own source name takes the story claim of the bar
 
 test('a claim on the whole credited title, taken before #12434, still stops the copy', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
-  // A relay without #12434 claimed the copy under its whole title. Every
-  // audience is claimed, so the test does not depend on the copy's score.
-  for (const opts of [{ severity: 'critical' }, { severity: 'critical', importanceScore: 79, primaryCountryCode: 'IL' }, { severity: 'high' }]) {
-    const claim = createHash('sha256').update(newsAlertClaimKey(OWN_TAIL_TITLE, opts)).digest('hex').slice(0, 32);
-    upstash.store.set(`wm:notif:scan-dedup:rss_alert:full:story-${claim}`, { value: '1', ttl: 86_400 });
-  }
+  // A relay without #12434 claimed the copy under its whole title an hour
+  // before that claim's day ends.
+  for (const key of claimKeys(OWN_TAIL_TITLE)) upstash.store.set(key, { value: '1', ttl: 3_600 });
   await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
   assert.deepEqual(titles(upstash.alerts()), [], output());
+  // The bare headline is held for the rest of that day, not a new one.
+  assert.deepEqual(heldClaims(upstash.store, GAZA_HEADLINE).map((claim) => claim.ttl), [3_600], output());
 });
 
 test('a feed repeating the credited title verbatim does not alert the story again', async (t) => {
@@ -505,10 +512,41 @@ test('a feed repeating the credited title verbatim does not alert the story agai
 test('a copy stopped by the bare headline\'s claim takes the whole-title claim too', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
   await cycle([{ title: GAZA_HEADLINE, source: 'An Unlisted Aggregator' }]);
+  // An hour is left of the bare headline's day when the credited copy arrives.
+  for (const claim of heldClaims(upstash.store, GAZA_HEADLINE)) claim.ttl = 3_600;
   await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  assert.deepEqual(heldClaims(upstash.store, OWN_TAIL_TITLE).map((claim) => claim.ttl), [3_600], 'the whole title is held for the rest of that day');
   // A third feed repeating the credited title verbatim keys on the whole title.
   await cycle([{ title: OWN_TAIL_TITLE, source: 'Another Unlisted Feed' }]);
   assert.deepEqual(titles(upstash.alerts()), [GAZA_HEADLINE], output());
+});
+
+test('a whole-title claim left unqueued stops a verbatim repeat once the bare headline has alerted', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  // A feed repeating the credited title claims the whole title; neither the
+  // queue write nor the rollback lands.
+  upstash.state.failLpush = true;
+  upstash.state.failDel = true;
+  await cycle([{ title: OWN_TAIL_TITLE, source: 'An Unlisted Aggregator' }]);
+  upstash.state.failLpush = false;
+  upstash.state.failDel = false;
+  await cycle([{ title: GAZA_HEADLINE, source: 'Another Unlisted Feed' }]);
+  await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  // The story alerted under its bare headline, so the repeat stays quiet.
+  await cycle([{ title: OWN_TAIL_TITLE, source: 'An Unlisted Aggregator' }]);
+  assert.deepEqual(titles(upstash.alerts()), [GAZA_HEADLINE], output());
+});
+
+test('a copy and a whole-title repeat published together queue the story once, even when the first queue write fails', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  // The repeat spells the credit with an em dash, so it is its own candidate
+  // with the same whole-title claim. Its queue write is still open when the
+  // credited copy checks that claim, then fails and rolls back.
+  const repeat = `${GAZA_HEADLINE} \u2014 ${OWN_TAIL_SOURCE}`;
+  upstash.state.failLpushCount = 1;
+  upstash.state.lpushDelayMs = 400;
+  await cycle([{ title: repeat, source: 'An Unlisted Aggregator' }, { title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  assert.equal(upstash.alerts().length, 1, output());
 });
 
 test('a whole-title claim whose queue write failed does not stop a copy ending in its own source name', async (t) => {
