@@ -17,6 +17,7 @@ import {
   MIN_MEASURED_SHARE,
   declareRecords,
   IODA_ACTIVATION_KEY,
+  IODA_PUBLISH_RESERVE_MS,
   fetchIodaConnectivity,
   markIodaActivated,
   validate,
@@ -267,6 +268,69 @@ describe('IODA seeder fetch', () => {
     const down = async () => { throw new Error('redis down'); };
     await assert.rejects(markIodaActivated('u', 't', { command: down, delayMs: 0 }), /redis down/,
       'a swallowed failure would leave health soft after the payload expires');
+  });
+
+  // A slow IODA spell once ran 98 requests at 20s each past runSeed's 360s
+  // fetch race, which exits 75 and paints the cron CRASHED. The sweep must
+  // stop before the deadline and keep what it measured.
+  describe('run deadline', () => {
+    // Settles only when its signal aborts, like a request IODA never answers.
+    const hangs = (_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+    });
+
+    it('aborts hung requests in time and publishes the countries it measured', async () => {
+      const started = Date.now();
+      const result = await fetchIodaConnectivity({
+        nowMs: NOW,
+        concurrency: 1,
+        watchlist: [['IR', 'Iran'], ['SY', 'Syria'], ['YE', 'Yemen']],
+        fetchDeadlineAtMs: started + IODA_PUBLISH_RESERVE_MS + 300,
+        fetchImpl: async (url, init) => (new URL(url).pathname.endsWith('/YE')
+          ? hangs(url, init)
+          : okResponse(body(new URL(url).searchParams.get('datasource'), Array(41).fill(100)))),
+      });
+      assert.ok(Date.now() - started < 2_000, 'the sweep must end at the budget, not at the 20s request timeout');
+      const ye = result.countries.find((c) => c.countryCode === 'YE');
+      assert.equal(ye.band, 'unknown');
+      assert.equal(ye.activeProbing.reason, 'fetch-failed');
+      assert.equal(ye.bgp.reason, 'fetch-failed');
+      assert.equal(result.measuredCount, 2);
+    });
+
+    it('rides out on last-good without retrying when the budget leaves too few countries', async () => {
+      let calls = 0;
+      const started = Date.now();
+      const error = await fetchIodaConnectivity({
+        nowMs: NOW,
+        watchlist: [['IR', 'Iran'], ['SY', 'Syria']],
+        fetchDeadlineAtMs: started + IODA_PUBLISH_RESERVE_MS + 200,
+        fetchImpl: (url, init) => { calls += 1; return hangs(url, init); },
+      }).then(() => null, (err) => err);
+      assert.ok(error, 'the shortfall must reject');
+      assert.ok(Date.now() - started < 2_000);
+      assert.equal(error.preservableFetchFailure, true);
+      assert.equal(error.nonRetryable, true, 'a retry would start a sweep with no time left');
+      assert.ok(calls <= 2, `requests after the budget ran out: ${calls}`);
+    });
+
+    it('runs the production sweep against runSeed\'s fetch deadline', () => {
+      const source = readFileSync(new URL('../scripts/seed-ioda-connectivity.mjs', import.meta.url), 'utf8');
+      assert.match(source, /\(\{ fetchDeadlineAtMs \}\) => fetchIodaConnectivity\(\{ fetchDeadlineAtMs \}\)/,
+        'without the deadline the sweep has no budget and can outrun the fetch race again');
+    });
+
+    it('sends no request once the budget is spent', async () => {
+      let calls = 0;
+      const error = await fetchIodaConnectivity({
+        nowMs: NOW,
+        watchlist: [['IR', 'Iran']],
+        fetchDeadlineAtMs: Date.now() + IODA_PUBLISH_RESERVE_MS - 1,
+        fetchImpl: async () => { calls += 1; return okResponse({}); },
+      }).then(() => null, (err) => err);
+      assert.equal(calls, 0);
+      assert.equal(error?.preservableFetchFailure, true);
+    });
   });
 
   it('treats an IODA error body as a failed request', async () => {
