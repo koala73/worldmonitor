@@ -201,7 +201,7 @@ function buildBaseObservation({
   };
 }
 
-function toEpaObservation(site, readings) {
+export function toEpaObservation(site, readings) {
   if (readings.length < 2) return null;
 
   const latest = readings[readings.length - 1];
