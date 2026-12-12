@@ -96,6 +96,17 @@ const COUNTRY_SECTION_DOCS: Record<CountryReader, { summary: string; args: Recor
   imf: { summary: 'IMF macro datasets: macro, growth, labor and external accounts.', args: { keys: 'The datasets read: IMF macro, growth, labor and external-accounts indicators.' } },
 };
 
+// tools/list form of `arguments`: one line naming each section's keys ("?"
+// marks an optional one). The 41 described oneOf branches are 27 KB and nest 8
+// levels, past the tools/list budgets; describe_tool returns them.
+function listedSectionArguments(): string {
+  return (Object.keys(COUNTRY_READERS) as CountryReader[]).map((section) => {
+    const schema = z.toJSONSchema(COUNTRY_READERS[section].args, { io: 'input' }) as { properties?: Record<string, unknown>; required?: string[] };
+    const keys = Object.keys(schema.properties ?? {}).map((key) => (schema.required?.includes(key) ? key : `${key}?`));
+    return `${section}: ${keys.join(', ') || 'none'}`;
+  }).join('; ');
+}
+
 function describedSectionArguments(section: CountryReader): Record<string, unknown> {
   const schema = z.toJSONSchema(COUNTRY_READERS[section].args, { io: 'input' }) as Record<string, unknown>;
   const docs = COUNTRY_SECTION_DOCS[section];
@@ -224,6 +235,10 @@ export const COUNTRY_VIEW_TOOLS: ToolDef[] = [{
         ...((args.required as string[] | undefined)?.length ? { required: ['arguments'] } : {}),
       };
     }),
+  },
+  _listInputProperties: {
+    section: { type: 'string', enum: Object.keys(COUNTRY_READERS), description: 'Dataset to read. countrySignals and signalsRaw need a panel_request for the same country as arguments.country_code.' },
+    arguments: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: `Arguments for the chosen section; unknown keys are rejected and "?" marks an optional key. country_code, countryCode and iso2 take an ISO 3166-1 alpha-2 code such as "DE"; reporter_code and reporting_country a UN M49 code such as "840"; chokepointId and chokepoint_id a registry id such as "hormuz_strait" or "suez"; hs2 an HS chapter such as "27". Keys per section: ${listedSectionArguments()}` },
   },
   outputSchema: {
     type: 'object',

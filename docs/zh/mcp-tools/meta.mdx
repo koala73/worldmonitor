@@ -44,13 +44,13 @@ description: "World Monitor MCP 工具参考：来源、额度、升级、工具
 
 ### `describe_tool`
 
-按名称返回任何其他工具的完整定义 — 与其 `tools/list` 条目相同的 `description`、`inputSchema`（每个属性的描述）、`outputSchema`、`annotations` 和 `_meta`。自 v1.34.0 起，`tools/list` 在 1,024 字节的逐工具预算内完整返回每条描述，因此这是对单个工具的重读，而不再是获取完整文本的唯一途径（v1.5.0 至 v1.33.0 期间列表被截断为第一句，≤120 字节）。
+按名称返回任何其他工具的完整定义 — 其 `tools/list` 条目中的 `description`、`annotations` 和 `_meta`，加上完整的 `inputSchema`（每个属性的描述，以及 `get_country_brief_section` 的各分区参数 schema）和 `outputSchema`；为了保持在 Claude 连接器目录 250 KB 的列表上限之内，`tools/list` 对这两项做了精简或省略。自 v1.34.0 起，`tools/list` 在 1,024 字节的逐工具预算内完整返回每条描述（v1.5.0 至 v1.33.0 期间列表被截断为第一句，≤120 字节）。
 
 | 参数 | 类型 | 必填 | 描述 |
 |-----------|------|----------|-------------|
 | `tool_name` | string | **是** | 来自 `tools/list` 的确切工具名称（例如 `"get_market_data"`）。 |
 
-**响应形状：** 与单个 `tools/list` 条目相同 — `{ name, description, inputSchema, outputSchema, annotations, _meta }` — 含相同的 `description` 和相同的 `inputSchema.properties`（包括缓存工具注入的 `summary` 和每个工具的 `jmespath`）。
+**响应形状：** 单个 `tools/list` 条目加上 `outputSchema` — `{ name, description, inputSchema, outputSchema, annotations, _meta }` — 含相同的 `description` 和相同的 `inputSchema.properties`（包括缓存工具注入的 `summary` 和每个工具的 `jmespath`），但 `get_country_brief_section` 还带有各分区的 `oneOf` 分支。
 
 **软错误**（HTTP 200，在正常的 `content[0].text` 信封内返回 — 非 JSON-RPC 错误）：
 

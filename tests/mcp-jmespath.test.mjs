@@ -340,8 +340,11 @@ describe('api/mcp.ts — JMESPath projection (v1.7.0)', () => {
       );
     });
 
-    it('JMESPATH_SCHEMA.description points to initialize.instructions', () => {
-      assert.ok(/initialize\.instructions/i.test(mod.JMESPATH_SCHEMA.description));
+    // The 250 KB Claude Connectors Directory tools/list limit (constants.ts
+    // TOOL_LIST_MAX_BYTES) cut the parameter text to what the expression
+    // does; the syntax and limits live in initialize.instructions.
+    it('JMESPATH_SCHEMA.description says the expression selects the result fields to keep', () => {
+      assert.match(mod.JMESPATH_SCHEMA.description, /^JMESPath projection: the result fields to keep\.$/);
     });
 
     it('EVERY tool in tools/list except start_upgrade advertises jmespath', async () => {

@@ -36,7 +36,7 @@ describe('stock research MCP workflow', () => {
       ['stored-backtests', 'list-stored-stock-backtests', { symbols: 'AAPL', eval_window_days: '10' }, { items: [backtest] }],
     ];
     const ajv = new Ajv2020({ strict: true, strictRequired: false, allowUnionTypes: true, validateFormats: false });
-    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: true }).outputSchema.anyOf[0]);
+    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: false }).outputSchema.anyOf[0]);
     for (const [operation, route, query, data] of cases) {
       globalThis.fetch = async (input, init) => {
         const url = new URL(String(input));

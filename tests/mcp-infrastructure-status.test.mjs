@@ -81,7 +81,7 @@ describe('get_infrastructure_status Radar datasets', () => {
     assert.deepEqual(result.data.ddos, ddos);
     assert.equal(result.stale, false);
     const ajv = new Ajv2020({ allowUnionTypes: true, strict: true, strictRequired: false, validateFormats: false });
-    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: true }).outputSchema.anyOf[0]);
+    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: false }).outputSchema.anyOf[0]);
     assert.ok(validate(result), JSON.stringify(validate.errors));
   });
 

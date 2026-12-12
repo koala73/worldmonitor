@@ -156,7 +156,7 @@ describe('supply-chain cost shock MCP workflow', () => {
     const result = await call({ mode: 'multi-sector', country: 'DEU', chokepoint_id: 'suez', closure_days: 90 });
     assert.deepEqual(result, { mode: 'multi-sector', data });
     const ajv = new Ajv2020({ strict: true, strictRequired: false, allowUnionTypes: true, validateFormats: false });
-    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: true }).outputSchema.anyOf[0]);
+    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: false }).outputSchema.anyOf[0]);
     assert.ok(validate(result), JSON.stringify(validate.errors));
   });
 
@@ -249,7 +249,7 @@ describe('energy supply sensitivity MCP workflow', () => {
     const result = await shock({ country: 'DE', chokepoint_id: 'suez', fuel_mode: 'both', disruption_pct: 50 });
     assert.deepEqual(result, data);
     const ajv = new Ajv2020({ strict: true, strictRequired: false, allowUnionTypes: true, validateFormats: false });
-    const validate = ajv.compile(buildPublicTool(shockTool(), { compressDescriptions: true }).outputSchema.anyOf[0]);
+    const validate = ajv.compile(buildPublicTool(shockTool(), { compressDescriptions: false }).outputSchema.anyOf[0]);
     assert.ok(validate(result), JSON.stringify(validate.errors));
     assert.equal(result.gasSensitivity.storage.bufferDays, undefined);
   });

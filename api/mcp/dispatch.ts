@@ -1511,8 +1511,10 @@ export async function dispatchToolsCall(
         ? `{"projection":${projectedText},"transportCoverage":${coverage}}`
         : `${text.slice(0, -1)},"transportCoverage":${coverage}}`;
     }
-    // Every tool advertises an `outputSchema`, so a strict client rejects a
-    // result without `structuredContent` before the model sees it (#8328). A
+    // describe_tool advertises an `outputSchema` for every tool (tools/list
+    // leaves it out for size, constants.ts TOOL_LIST_MAX_BYTES), so a strict
+    // client that holds one rejects a result without `structuredContent`
+    // before the model sees it (#8328). A
     // soft-fail envelope is already an object in its own advertised branch. A
     // payload reshaped by the caller — a `jmespath` projection, or a cache
     // tool's `summary: true`, which turns lists into `{count, sample}` — is no

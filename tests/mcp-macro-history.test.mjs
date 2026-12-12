@@ -56,7 +56,7 @@ describe('macro history MCP workflow', () => {
         measure: 'spot', curves: [{ date: Date.UTC(2026, 8, 29), tenors: { '10y': 0 } }], unavailable: false }],
     ];
     const ajv = new Ajv2020({ strict: true, strictRequired: false, allowUnionTypes: true, validateFormats: false });
-    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: true }).outputSchema.anyOf[0]);
+    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: false }).outputSchema.anyOf[0]);
     for (const [dataset, route, data] of fixtures) {
       globalThis.fetch = async (input, init) => {
         const url = new URL(String(input));

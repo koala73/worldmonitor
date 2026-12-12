@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 import { HMAC_SECRET, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
+import { describedPublicTool } from './helpers/mcp-output-schema.mjs';
 import { outletProfileFields } from '../server/_shared/outlet-profile.ts';
 import { __testing__ as claimPool } from '../server/worldmonitor/news/v1/search-claim-headlines.ts';
 import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache.ts';
@@ -122,11 +123,9 @@ describe('verify_claim MCP tool', () => {
 
   // What a strict MCP client does with structuredContent (#10359).
   async function assertAdvertisedShape(claims) {
-    const listed = await mcpHandler(new Request('https://worldmonitor.app/mcp', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-    }));
-    const publicTool = (await listed.json()).result.tools.find((t) => t.name === 'verify_claim');
+    // tools/list ships no outputSchema (constants.ts TOOL_LIST_MAX_BYTES); the
+    // advertised schema is the describe_tool one.
+    const publicTool = describedPublicTool('verify_claim');
     const validateAdvertised = new Ajv2020({
       allErrors: true, allowUnionTypes: true, strict: true, strictRequired: false, validateFormats: false,
     }).compile(publicTool.outputSchema);
@@ -334,11 +333,9 @@ describe('verify_claim MCP tool', () => {
     const baseResult = await callTool({ claim: 'Trump strikes diesel deal with Putin' });
     assert.equal(baseResult.physical, undefined, 'default verify_claim calls must omit physical');
 
-    const listed = await mcpHandler(new Request('https://worldmonitor.app/mcp', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-    }));
-    const publicTool = (await listed.json()).result.tools.find((t) => t.name === 'verify_claim');
+    // tools/list ships no outputSchema (constants.ts TOOL_LIST_MAX_BYTES); the
+    // advertised schema is the describe_tool one.
+    const publicTool = describedPublicTool('verify_claim');
     const validateAdvertised = new Ajv2020({
       allErrors: true, allowUnionTypes: true, strict: true, strictRequired: false, validateFormats: false,
     }).compile(publicTool.outputSchema);

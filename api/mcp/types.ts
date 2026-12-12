@@ -102,6 +102,12 @@ export interface BaseToolDef {
     oneOf?: Array<Record<string, unknown>>;
     additionalProperties?: false;
   };
+  // Properties that replace the same-named inputSchema properties in
+  // tools/list, where the top-level `oneOf` is then left out. For a tool whose
+  // per-branch schemas are too large or too deep for the list budgets
+  // (constants.ts TOOL_LIST_MAX_BYTES); each replacement must still tell an
+  // agent how to fill the argument. describe_tool returns the full schema.
+  _listInputProperties?: Record<string, unknown>;
   // Set true on tools whose output must never be projected (e.g. `start_upgrade`,
   // where a bad or narrowing expression would discard the only checkoutUrl).
   _noJmespath?: true;
@@ -432,7 +438,8 @@ export interface PublicToolShape {
     oneOf?: Array<Record<string, unknown>>;
     additionalProperties?: false;
   };
-  outputSchema: object;
+  // Absent in tools/list (constants.ts TOOL_LIST_MAX_BYTES); describe_tool carries it.
+  outputSchema?: object;
   annotations: {
     title: string;
     readOnlyHint: boolean;

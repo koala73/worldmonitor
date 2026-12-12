@@ -12,7 +12,7 @@ import {
   makeProDeps,
   proReq,
 } from './helpers/mcp-pro-deps.mjs';
-import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
+import { describedPublicTool, documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
 import { PUBLISHER_FAMILIES } from '../shared/publisher-families.js';
 
 const originalFetch = globalThis.fetch;
@@ -246,7 +246,9 @@ describe('#5697 NLP MCP tools', () => {
       byName.get('get_news_clusters')?.inputSchema.properties.category.enum?.includes('accelerators'),
       'get_news_clusters category enum must include Tech-only buckets',
     );
-    const clusterSchema = documentedOutputSchema(byName.get('get_news_clusters')).properties.clusters.items;
+    // tools/list ships no outputSchema (constants.ts TOOL_LIST_MAX_BYTES); describe_tool carries it.
+    assert.equal(byName.get('get_news_clusters')?.outputSchema, undefined);
+    const clusterSchema = documentedOutputSchema(describedPublicTool('get_news_clusters')).properties.clusters.items;
     assert.ok(clusterSchema.required.includes('primarySourceProvenance'));
     assert.ok(clusterSchema.required.includes('sourceProvenance'));
     assert.ok(clusterSchema.required.includes('credibilityScore'));
@@ -280,7 +282,7 @@ describe('#5697 NLP MCP tools', () => {
       'staleReason',
     ];
     for (const toolName of ['extract_entities', 'get_news_clusters']) {
-      const coverageSchema = documentedOutputSchema(byName.get(toolName)).properties.digestCoverage;
+      const coverageSchema = documentedOutputSchema(describedPublicTool(toolName)).properties.digestCoverage;
       assert.equal(coverageSchema?.type, 'object', `${toolName} must advertise digestCoverage`);
       assert.equal(coverageSchema?.additionalProperties, false);
       assert.deepEqual(coverageSchema?.required, digestCoverageFields);
@@ -298,7 +300,7 @@ describe('#5697 NLP MCP tools', () => {
       assert.equal(coverageSchema?.properties.staleReason.type, 'string');
     }
     assert.equal(byName.get('get_keyword_spikes')?.inputSchema.properties.window_hours.maximum, 12);
-    const classifyOutput = documentedOutputSchema(byName.get('classify_event'));
+    const classifyOutput = documentedOutputSchema(describedPublicTool('classify_event'));
     assert.deepEqual(classifyOutput.properties.classification.required,
       ['category', 'level', 'severity', 'confidence']);
     assert.deepEqual(classifyOutput.properties.classification.properties.category.enum,
@@ -308,7 +310,7 @@ describe('#5697 NLP MCP tools', () => {
       ['critical', 'high', 'medium', 'low', 'info']);
     assert.deepEqual(classifyOutput.properties.classification.properties.severity.enum,
       ['SEVERITY_LEVEL_HIGH', 'SEVERITY_LEVEL_MEDIUM', 'SEVERITY_LEVEL_LOW']);
-    const spikeOutput = documentedOutputSchema(byName.get('get_keyword_spikes'));
+    const spikeOutput = documentedOutputSchema(describedPublicTool('get_keyword_spikes'));
     assert.ok(
       spikeOutput.required.includes('sample_truncated'),
       'sample_truncated must be required on every get_keyword_spikes response',

@@ -398,9 +398,11 @@ async function probeStatelessKeylessList(host) {
   }
 }
 
-// 0c. Every tool advertises an `outputSchema`, so a strict MCP client (the
-//     official SDK, Grok Bot's host) throws -32600 on any `tools/call` result
-//     that carries no `structuredContent`, before the model sees it (#8328).
+// 0c. Every `tools/call` result carries `structuredContent`. tools/list ships
+//     no `outputSchema` (the Claude Connectors Directory limits it to 250 KB;
+//     describe_tool carries the schemas), but a strict MCP client (the official
+//     SDK, Grok Bot's host) that does hold a schema throws -32600 on a result
+//     without `structuredContent`, before the model sees it (#8328).
 //     `get_sources` is the one tool callable without a key, so it stands in for
 //     the shared dispatch path: a plain call must return the payload as an
 //     object equal to the text, and a projection must come back wrapped as

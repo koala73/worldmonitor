@@ -3854,16 +3854,17 @@ export const RPC_TOOLS: ToolDef[] = [
   {
     // describe_tool (v1.5.0) — returns one tool's public definition by name.
     // It was added when tools/list compressed descriptions to their first
-    // sentence; since v1.34.0 tools/list ships the complete description, so
-    // this is a single-tool re-read rather than the only route to the full
-    // text. Uses the SAME buildPublicTool helper as tools/list so the two
-    // surfaces can never drift.
+    // sentence; since v1.34.0 tools/list ships the complete description. It
+    // is now the only route to a tool's outputSchema and per-branch input
+    // schemas, which tools/list leaves out to fit the Claude Connectors
+    // Directory's 250 KB limit (constants.ts TOOL_LIST_MAX_BYTES). Uses the
+    // SAME buildPublicTool helper as tools/list, with compressDescriptions off.
     name: 'describe_tool',
     title: 'Describe a tool',
     // Must hold the largest full definition (get_country_brief_section, whose
     // 40 described oneOf branches run to ~33 KB).
     _outputBudgetBytes: 40960,
-    description: 'Return the complete definition of one tool by name: the same name, title, description, inputSchema, outputSchema, annotations and _meta entry that tools/list carries, so a single tool can be re-read without re-listing all of them. Server-local metadata lookup with no data fetch; it spends no daily allowance or quota (the per-minute rate limit still applies). An unknown tool_name returns {error: "unknown_tool", requested, available: [sorted tool names]} and an empty one returns {error: "missing_tool_name"}, both as normal results rather than JSON-RPC errors.',
+    description: 'Return the complete definition of one tool by name: its tools/list entry plus the outputSchema and the full inputSchema (with per-branch argument schemas), which tools/list leaves out or shortens. Server-local metadata lookup with no data fetch; it spends no daily allowance or quota (the per-minute rate limit still applies). An unknown tool_name returns {error: "unknown_tool", requested, available: [sorted tool names]} and an empty one returns {error: "missing_tool_name"}, both as normal results rather than JSON-RPC errors.',
     inputSchema: {
       type: 'object',
       properties: {

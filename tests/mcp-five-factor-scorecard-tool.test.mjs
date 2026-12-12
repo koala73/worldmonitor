@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { HMAC_SECRET, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
 import { dispatchToolsCall } from '../api/mcp/dispatch.ts';
 import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
-import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
+import { describedPublicTool, documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -69,14 +69,14 @@ describe('get_five_factor_scorecard MCP tool', () => {
     // schema pattern would make strict clients refuse names before the call.
     assert.equal(tool.inputSchema.properties.members.items.pattern, undefined);
     assert.equal(tool.inputSchema.properties.country_code.pattern, undefined);
-    assert.ok(documentedOutputSchema(tool).properties.scorecard.properties.id);
-    assert.ok(documentedOutputSchema(tool).properties.scorecard.properties.label);
-    assert.ok(documentedOutputSchema(tool).properties.scorecard.properties.includedMembers);
-    assert.ok(documentedOutputSchema(tool).properties.scorecard.properties.excludedMembers);
-    assert.ok(documentedOutputSchema(tool).properties.scorecard.properties.pillars.items.properties.includedMembers);
-    assert.ok(documentedOutputSchema(tool).properties.scorecard.properties.pillars.items.properties.excludedMembers);
-    assert.ok(documentedOutputSchema(tool).properties.scorecard.properties.pillars.items.properties.memberWeights);
-    const [single] = documentedOutputSchema(tool).anyOf;
+    assert.ok(documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecard.properties.id);
+    assert.ok(documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecard.properties.label);
+    assert.ok(documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecard.properties.includedMembers);
+    assert.ok(documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecard.properties.excludedMembers);
+    assert.ok(documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecard.properties.pillars.items.properties.includedMembers);
+    assert.ok(documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecard.properties.pillars.items.properties.excludedMembers);
+    assert.ok(documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecard.properties.pillars.items.properties.memberWeights);
+    const [single] = documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).anyOf;
     assert.equal(single.oneOf.length, 2);
     assert.deepEqual(single.oneOf[0].properties, {
       unavailable: { const: false },
@@ -88,8 +88,8 @@ describe('get_five_factor_scorecard MCP tool', () => {
         enum: ['country-unavailable', 'bloc-members-unavailable', 'scorecard-snapshot-unavailable'],
       },
     });
-    assert.equal(documentedOutputSchema(tool).properties.scorecard.oneOf.length, 2);
-    const pillarSchema = documentedOutputSchema(tool).properties.scorecard.properties.pillars.items.properties;
+    assert.equal(documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecard.oneOf.length, 2);
+    const pillarSchema = documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecard.properties.pillars.items.properties;
     assert.deepEqual(pillarSchema.pillar.enum, ['food', 'energy', 'demographics', 'technology', 'defense']);
     assert.deepEqual(pillarSchema.band.enum, ['', 'severe-deficit', 'material-deficit', 'mixed-capability', 'strong-capability', 'high-capability']);
     assert.deepEqual(pillarSchema.aggregationMethod.enum, ['country-weighted-components', 'aggregate-physical-inputs', 'population-weighted-continuous-score']);
@@ -100,7 +100,7 @@ describe('get_five_factor_scorecard MCP tool', () => {
     assert.deepEqual([pillarSchema.score.minimum, pillarSchema.score.maximum], [0, 5]);
     assert.deepEqual([pillarSchema.subScore.minimum, pillarSchema.subScore.maximum], [0, 100]);
     assert.deepEqual([pillarSchema.inputCoverage.minimum, pillarSchema.inputCoverage.maximum], [0, 1]);
-    const observationSchema = documentedOutputSchema(tool).properties.scorecard.properties.pillars.items.properties.inputs.items.properties.observations.items;
+    const observationSchema = documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecard.properties.pillars.items.properties.inputs.items.properties.observations.items;
     assert.deepEqual(Object.keys(observationSchema.properties), ['name', 'value', 'year', 'unit', 'source', 'indicatorCode']);
 
     const { deps } = makeProDeps();
@@ -196,8 +196,8 @@ describe('get_five_factor_scorecard MCP tool', () => {
     assert.equal(tools.some((entry) => entry.name === 'list_five_factor_scorecards'), false);
     const listTool = tools.find((entry) => entry.name === 'get_five_factor_scorecard');
     assert.match(listTool.description, /Pass none of them for the compact list of every scored country/);
-    assert.match(documentedOutputSchema(listTool).properties.scorecards.items.properties.pillars.items.properties.hasScore.description, /proto3 zero placeholders/);
-    assert.deepEqual(documentedOutputSchema(listTool).anyOf[1].oneOf, [
+    assert.match(documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).properties.scorecards.items.properties.pillars.items.properties.hasScore.description, /proto3 zero placeholders/);
+    assert.deepEqual(documentedOutputSchema(describedPublicTool('get_five_factor_scorecard')).anyOf[1].oneOf, [
       {
         properties: {
           unavailable: { const: false },

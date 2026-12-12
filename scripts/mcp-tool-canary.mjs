@@ -17,7 +17,9 @@
 //      forecast id, a webcam id) are derived from that tool's live result.
 //   2. The call must answer HTTP 200 within its deadline, carry no JSON-RPC
 //      error, not set result.isError, and return structuredContent that
-//      validates against the tool's own advertised outputSchema.
+//      validates against the tool's own advertised outputSchema. tools/list
+//      ships no outputSchema (the Claude Connectors Directory limits it to
+//      250 KB), so the schema comes from describe_tool, once per tool.
 //   3. A failed call is retried once after a pause, so a single transient
 //      upstream blip does not page anyone. A second failure is a finding.
 //
@@ -316,8 +318,8 @@ export function redactCredential(text, key) {
   return out;
 }
 
-// An advertised outputSchema that is missing or cannot compile is itself a
-// contract failure: skipping the check would let any payload pass.
+// An outputSchema that is missing or cannot compile is itself a contract
+// failure: skipping the check would let any payload pass.
 function compileValidator(ajv, tool) {
   if (!tool.outputSchema || typeof tool.outputSchema !== 'object') {
     return { validate: null, error: 'tool advertises no outputSchema' };
@@ -414,6 +416,32 @@ export async function runCanary({
     if (wait > 0) await sleep(wait);
   };
 
+  // A schema already on the listed tool wins; otherwise describe_tool supplies
+  // it. One read per tool, kept for the retry pass, with one retry for a
+  // transient failure.
+  const describedSchemas = new Map();
+  async function withOutputSchema(tool) {
+    if (tool.outputSchema) return { tool };
+    if (!describedSchemas.has(tool.name)) {
+      let failure = 'not read';
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        if (budgetSpent()) return { budgetSpent: true };
+        await pace();
+        const r = await rpc('tools/call', { name: 'describe_tool', arguments: { tool_name: tool.name } });
+        const verdict = evaluateCall(r, null);
+        const outputSchema = verdict.ok ? verdict.structuredContent.outputSchema : undefined;
+        if (outputSchema && typeof outputSchema === 'object') {
+          describedSchemas.set(tool.name, outputSchema);
+          break;
+        }
+        failure = verdict.ok ? 'describe_tool returned no outputSchema' : `describe_tool ${verdict.kind}: ${verdict.detail}`;
+        if (attempt === 1) await sleep(retryDelayMs);
+      }
+      if (!describedSchemas.has(tool.name)) return { error: `could not read the outputSchema: ${failure}` };
+    }
+    return { tool: { ...tool, outputSchema: describedSchemas.get(tool.name) } };
+  }
+
   async function callOnce(tool, args, validate, acceptRpcErrorCodes) {
     if (budgetSpent()) return BUDGET_EXHAUSTED;
     await pace();
@@ -439,7 +467,10 @@ export async function runCanary({
       }
     }
 
-    const { validate, error: schemaError } = compileValidator(ajv, tool);
+    const { tool: described, error: describeError, budgetSpent: outOfBudget } = await withOutputSchema(tool);
+    if (outOfBudget) return { name: tool.name, ...BUDGET_EXHAUSTED, attempts };
+    if (describeError) return { name: tool.name, ok: false, kind: 'schema_invalid', detail: describeError, attempts: 0, ms: 0 };
+    const { validate, error: schemaError } = compileValidator(ajv, described);
     if (schemaError) return { name: tool.name, ok: false, kind: 'schema_invalid', detail: schemaError, attempts: 0, ms: 0 };
     const outcome = await callOnce(tool, args, validate, fixture.acceptRpcErrorCodes);
     if (outcome.structuredContent) structuredByTool.set(tool.name, outcome.structuredContent);

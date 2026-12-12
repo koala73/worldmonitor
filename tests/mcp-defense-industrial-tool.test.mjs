@@ -8,7 +8,7 @@ import {
   PRO_USER_ID,
   proReq,
 } from './helpers/mcp-pro-deps.mjs';
-import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
+import { describedPublicTool, documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -98,13 +98,13 @@ describe('get_defense_industrial_base MCP tool', () => {
     const tool = (await listed.json()).result.tools.find((entry) => entry.name === 'get_defense_industrial_base');
     assert.ok(tool, 'tool must be discoverable through tools/list');
     assert.deepEqual(tool.inputSchema.required, ['country_code']);
-    assert.deepEqual(documentedOutputSchema(tool).properties.expenditurePctGdp.required, [
+    assert.deepEqual(documentedOutputSchema(describedPublicTool('get_defense_industrial_base')).properties.expenditurePctGdp.required, [
       'available', 'value', 'year', 'previousValue', 'previousYear', 'source',
     ]);
-    assert.equal(documentedOutputSchema(tool).properties.expenditurePctGdp.properties.year.type, 'integer');
-    assert.equal(documentedOutputSchema(tool).properties.suppliers.items.properties.tivShare.maximum, 1);
-    assert.equal(documentedOutputSchema(tool).properties.supplierHhi.maximum, 1);
-    assert.equal(documentedOutputSchema(tool).properties.supplierMappingCoverage.maximum, 1);
+    assert.equal(documentedOutputSchema(describedPublicTool('get_defense_industrial_base')).properties.expenditurePctGdp.properties.year.type, 'integer');
+    assert.equal(documentedOutputSchema(describedPublicTool('get_defense_industrial_base')).properties.suppliers.items.properties.tivShare.maximum, 1);
+    assert.equal(documentedOutputSchema(describedPublicTool('get_defense_industrial_base')).properties.supplierHhi.maximum, 1);
+    assert.equal(documentedOutputSchema(describedPublicTool('get_defense_industrial_base')).properties.supplierMappingCoverage.maximum, 1);
 
     requests = [];
     const { deps } = makeProDeps();

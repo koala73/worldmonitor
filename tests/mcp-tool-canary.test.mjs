@@ -52,7 +52,7 @@ const GOOD = { content: [{ type: 'text', text: '{}' }], structuredContent: { cac
 
 // Fake MCP endpoint: `tools` drives tools/list; `responder(name, args, attempt)`
 // returns { status, body } or throws for tools/call.
-function fakeFetch(tools, responder) {
+function fakeFetch(tools, responder, describeResponder = null) {
   const attempts = new Map();
   const calls = [];
   const fetchImpl = async (_url, init) => {
@@ -60,6 +60,12 @@ function fakeFetch(tools, responder) {
     assert.equal(init.headers['X-WorldMonitor-Key'], 'wm_test');
     if (msg.method === 'tools/list') {
       return new Response(rpcResult({ tools }, msg.id), { status: 200 });
+    }
+    // describe_tool serves the outputSchema a tool leaves out of tools/list,
+    // unless the test supplies its own describe_tool answer.
+    if (msg.params.name === 'describe_tool' && describeResponder) {
+      const r = await describeResponder(msg.params.arguments.tool_name);
+      return new Response(r.body, { status: r.status ?? 200 });
     }
     const { name, arguments: args } = msg.params;
     const n = (attempts.get(name) ?? 0) + 1;
@@ -276,6 +282,47 @@ describe('runCanary', () => {
     assert.equal(summarize(report).healthy, true);
     assert.deepEqual(calls.find((c) => c.name === 'get_forecast_predictions').args, { limit: 1 });
     assert.deepEqual(calls.find((c) => c.name === 'get_forecast_case').args, { forecast_id: 'fc-1', generated_at: '1794211442129' });
+  });
+});
+
+describe('outputSchema read from describe_tool', () => {
+  // tools/list ships no outputSchema (Claude Connectors Directory 250 KB limit).
+  const listed = (name) => tool(name, { outputSchema: undefined });
+  const describeAll = (tools) => (name) => ({
+    body: rpcResult({ content: [], structuredContent: { name, outputSchema: tools.find((t) => t.name === name) ? OUTPUT_SCHEMA : undefined } }),
+  });
+
+  it('validates a call against the describe_tool schema when tools/list carries none', async () => {
+    const tools = [listed('get_a')];
+    const good = fakeFetch(tools, () => ({ body: rpcResult(GOOD) }), describeAll(tools));
+    const ok = await runCanary({ key: 'wm_test', fetchImpl: good.fetchImpl, ...FAST });
+    assert.equal(summarize(ok).healthy, true);
+
+    const bad = fakeFetch(tools, () => ({ body: rpcResult({ content: [], structuredContent: { data: { wrong: true } } }) }), describeAll(tools));
+    const failed = await runCanary({ key: 'wm_test', fetchImpl: bad.fetchImpl, ...FAST });
+    assert.equal(failed.results[0].kind, 'schema', 'the schema from describe_tool must still catch a drifting answer');
+  });
+
+  it('reads each tool schema once, even when the call is retried', async () => {
+    const tools = [listed('get_a')];
+    let described = 0;
+    const { fetchImpl } = fakeFetch(tools, (_n, _a, attempt) => (attempt === 1 ? { status: 503, body: '' } : { body: rpcResult(GOOD) }), (name) => {
+      described += 1;
+      return describeAll(tools)(name);
+    });
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.equal(report.results[0].ok, true);
+    assert.equal(described, 1);
+  });
+
+  it('fails a tool whose schema describe_tool cannot supply instead of skipping the check', async () => {
+    const tools = [listed('get_a')];
+    const { fetchImpl } = fakeFetch(tools, () => ({ body: rpcResult(GOOD) }), () => ({ status: 502, body: '' }));
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.equal(report.results[0].ok, false);
+    assert.equal(report.results[0].kind, 'schema_invalid');
+    assert.match(report.results[0].detail, /could not read the outputSchema/);
+    assert.equal(summarize(report).healthy, false);
   });
 });
 
