@@ -48,6 +48,8 @@ const CONTEXTUAL_COMPARISONS = {
   '/tools/fear-and-greed-index/': ['best-geopolitical-risk-dashboards', 'free-geopolitical-risk-dashboards', 'recorded-future-alternatives', 'worldmonitor-vs-recorded-future'],
   '/tools/internet-outages/': ['best-geopolitical-risk-dashboards', 'factal-alternatives', 'worldmonitor-vs-factal', 'gdelt-alternatives', 'worldmonitor-vs-gdelt'],
   '/tools/national-debt-clock/': ['best-geopolitical-risk-dashboards', 'free-geopolitical-risk-dashboards', 'recorded-future-alternatives', 'mcp-servers-for-geopolitical-data'],
+  '/tools/radiation-monitor/': ['travel-risk-intelligence-vs-assistance', 'worldmonitor-vs-dataminr', 'best-geopolitical-risk-dashboards'],
+  '/tools/earthquake-tracker/': ['worldmonitor-vs-factal', 'travel-risk-intelligence-vs-assistance', 'best-geopolitical-risk-dashboards'],
   '/tools/signal-convergence/': ['worldmonitor-vs-dataminr', 'dataminr-alternatives', 'factal-alternatives', 'worldmonitor-vs-factal', 'worldmonitor-vs-recorded-future', 'recorded-future-alternatives'],
   '/tools/natural-hazard-pulse/': ['travel-risk-intelligence-vs-assistance', 'crisis24-alternatives', 'worldmonitor-vs-crisis24', 'mcp-servers-for-geopolitical-data', 'worldmonitor-vs-osiris'],
   '/tools/airspace-disruption-checker/': ['travel-risk-intelligence-vs-assistance', 'crisis24-alternatives', 'worldmonitor-vs-crisis24', 'mcp-servers-for-geopolitical-data', 'worldmonitor-vs-osiris'],

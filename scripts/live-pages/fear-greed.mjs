@@ -72,6 +72,36 @@ function answerText(record) {
   return parts.join(' ');
 }
 
+function spectrumMeterSvg(record) {
+  const clamp = (value) => Math.max(0, Math.min(100, value));
+  const wmX = 12 + (clamp(record.score) / 100) * 296;
+  const cnnX = record.cnn ? 12 + (clamp(record.cnn.score) / 100) * 296 : null;
+  const close = cnnX !== null && Math.abs(wmX - cnnX) < 54;
+  const label = record.cnn
+    ? `Fear & Greed spectrum: World Monitor ${record.score} (${record.label}), CNN ${record.cnn.score} (${record.cnn.label}) on a 0 to 100 scale`
+    : `Fear & Greed spectrum: World Monitor ${record.score} (${record.label}) on a 0 to 100 scale`;
+  return `        <div class="table-scroll" role="region" aria-label="Sentiment spectrum">
+          <svg viewBox="0 0 320 ${close ? 64 : 56}" width="100%" height="${close ? 64 : 56}" role="img" aria-label="${escapeHtml(label)}">
+            <defs>
+              <linearGradient id="wm-fg-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#ef4444"/>
+                <stop offset="30%" stop-color="#f59e0b"/>
+                <stop offset="50%" stop-color="#94a3b8"/>
+                <stop offset="75%" stop-color="#3fae74"/>
+                <stop offset="100%" stop-color="#22c55e"/>
+              </linearGradient>
+            </defs>
+            <rect x="12" y="20" width="296" height="10" rx="5" fill="url(#wm-fg-grad)" opacity="0.88"/>
+            <text x="12" y="45" fill="#9ca3af" font-size="9">0 Extreme Fear</text>
+            <text x="160" y="45" fill="#9ca3af" font-size="9" text-anchor="middle">50 Neutral</text>
+            <text x="308" y="45" fill="#9ca3af" font-size="9" text-anchor="end">100 Extreme Greed</text>
+${cnnX !== null ? `            <circle cx="${cnnX.toFixed(1)}" cy="25" r="5" fill="#0b120e" stroke="#f59e0b" stroke-width="2"/>
+            <text x="${Math.max(24, Math.min(296, cnnX)).toFixed(1)}" y="${close ? 59 : 12}" fill="#f59e0b" font-size="9" text-anchor="middle">CNN ${escapeHtml(String(record.cnn.score))}</text>\n` : ''}            <circle cx="${wmX.toFixed(1)}" cy="25" r="6" fill="#0b120e" stroke="#4ade80" stroke-width="2.5"/>
+            <text x="${Math.max(24, Math.min(296, wmX)).toFixed(1)}" y="12" fill="#4ade80" font-size="9.5" font-weight="700" text-anchor="middle">WM ${escapeHtml(String(record.score))}</text>
+          </svg>
+        </div>\n`;
+}
+
 function bodyHtml(record) {
   if (!record) return '        <p class="tool-note">Open the live dashboard for the latest market sentiment panels.</p>';
   const metrics = [
@@ -83,7 +113,7 @@ function bodyHtml(record) {
   const rows = record.categories
     .map((category) => `            <tr><td>${escapeHtml(category.label)}</td><td>${category.score}${category.partial ? ' (partial inputs)' : ''}</td><td>${category.weightPct}%</td></tr>`)
     .join('\n');
-  return `        <div class="grid">
+  return `${spectrumMeterSvg(record)}        <div class="grid">
 ${metrics}
         </div>
         <div class="table-scroll">
