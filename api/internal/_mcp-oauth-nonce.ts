@@ -153,7 +153,6 @@ export interface BoundOAuthClientDisplay {
   client_name: string;
   redirect_host: string;
   client_host?: string;
-  localhost_redirect?: boolean;
 }
 
 export type BoundOAuthNonceResult =
@@ -364,7 +363,7 @@ export async function readBoundOAuthClient(
   const client_name = typeof clientData.client_name === 'string' && clientData.client_name.length > 0
     ? clientData.client_name
     : 'Unknown Client';
-  const display = clientDisplayInfo(clientData, nonceData.redirect_uri);
+  const display = clientDisplayInfo(clientData);
   const isChatGpt = isChatGptOAuthGrant({
     redirectHost,
     clientName: client_name,
@@ -377,8 +376,8 @@ export async function readBoundOAuthClient(
     display: {
       client_name,
       redirect_host: redirectHost,
-      ...(clientData.cimd
-        ? { client_host: display.client_host, localhost_redirect: display.localhost_redirect }
+      ...(clientData.cimd && display.client_host
+        ? { client_host: display.client_host }
         : {}),
     },
     isChatGpt,

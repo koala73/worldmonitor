@@ -446,8 +446,6 @@ async function loadContextAttempt(
   } else {
     hide('clientIdHostLine');
   }
-  if (display.showLocalhostWarning) show('localhostWarn');
-  else hide('localhostWarn');
   const writeCheckbox = document.getElementById('approveWriteScope') as HTMLInputElement | null;
   // Enterprise Managed Auth express setup replaces the data-access card: it
   // names the workspace and what approval turns on. The context endpoint
@@ -682,7 +680,6 @@ async function loadSignInPreview(nonce: string): Promise<void> {
       setText('signInClientIdHost', display.clientIdHost);
       show('signInClientIdHostLine');
     }
-    if (display.showLocalhostWarning) show('signInLocalhostWarn');
     hide('signInTitle');
     show('signInClient');
     if (ctx.is_chatgpt_surface === true) hidePlanOffers();
