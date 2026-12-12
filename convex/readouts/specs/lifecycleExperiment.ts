@@ -450,7 +450,7 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
     } | null;
     const alertedHoldoutLeakAt = (await ctx.runQuery(
       internal.lifecycle.readout.getAlertedHoldoutLeakAt,
-      {},
+      { now: ctx.now },
     )) as number;
     const result = await fetchLifecycleCohortMetrics({
       ctx: { runQuery: ctx.runQuery as LifecycleQueryRunner["runQuery"] },

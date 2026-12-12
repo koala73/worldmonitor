@@ -371,15 +371,14 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
   test("splits treatment Day-0 reach and trial starts at the #12390 production deploy", async () => {
     const t = convexTest(schema, modules);
     const before = LIFECYCLE_D0_TIMING_FIX_MS - 2 * HOUR_MS;
-    const after = LIFECYCLE_D0_TIMING_FIX_MS + 2 * HOUR_MS;
     const accounts: Array<{ id: string; enrolledAt: number; d0AfterMs?: number; trial?: boolean }> = [
-      { id: "b_fast", enrolledAt: before, d0AfterMs: 5_000, trial: true },
-      { id: "b_slow", enrolledAt: before, d0AfterMs: 46_000 },
+      { id: "b_fast", enrolledAt: before, d0AfterMs: 15_000, trial: true }, // exact 15 s boundary -> within 15 s
+      { id: "b_slow", enrolledAt: before, d0AfterMs: 15_001 }, // 1 ms past 15 s -> not within 15 s
       { id: "b_never", enrolledAt: before },
-      { id: "a_fast", enrolledAt: after, d0AfterMs: 3_000, trial: true },
-      { id: "a_never", enrolledAt: after },
-      // Under a day old: not yet counted as never shown.
-      { id: "a_young", enrolledAt: READOUT_NOW - HOUR_MS },
+      { id: "a_exact_deploy", enrolledAt: LIFECYCLE_D0_TIMING_FIX_MS, d0AfterMs: 3_000, trial: true }, // exact deploy ms -> after
+      { id: "a_never_exact_24h", enrolledAt: READOUT_NOW - DAY_MS }, // exact 24 h boundary -> counted as never shown
+      // 1 ms under a day old: not yet counted as never shown.
+      { id: "a_young", enrolledAt: READOUT_NOW - DAY_MS + 1 },
     ];
     await t.run(async (ctx) => {
       for (const a of accounts) {

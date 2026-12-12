@@ -1871,14 +1871,19 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
         });
       });
     }
-    async function leakEmail(t: ReturnType<typeof convexTest>, userId: string, stage: "s0" | "s1") {
+    async function leakEmail(
+      t: ReturnType<typeof convexTest>,
+      userId: string,
+      stage: "s0" | "s1",
+      sentAt: number,
+    ) {
       await t.run(async (ctx) => {
         await ctx.db.insert("lifecycleEmails", {
           userId,
           stage,
           status: "sent",
-          claimedAt: Date.parse("2026-12-06T00:00:00Z"),
-          sentAt: Date.parse("2026-12-06T00:00:05Z"),
+          claimedAt: sentAt - 5_000,
+          sentAt,
         });
       });
     }
@@ -1927,7 +1932,7 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
       const t = convexTest(schema, modules);
       await enroll(t, "u_treat_1", "treatment");
       await enroll(t, "u_hold_1", "holdout");
-      await leakEmail(t, "u_hold_1", "s0");
+      await leakEmail(t, "u_hold_1", "s0", Date.parse("2026-12-12T00:00:05Z"));
 
       const alertKeys: string[] = [];
       const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
@@ -1939,7 +1944,7 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
       await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
       expect(alertKeys).toHaveLength(1);
 
-      await leakEmail(t, "u_hold_1", "s1");
+      await leakEmail(t, "u_hold_1", "s1", Date.parse("2026-12-14T00:00:05Z"));
       await runOn(t, "2026-12-14", lifecycleExperimentSpec, sendEmail);
       await runOn(t, "2026-12-15", lifecycleExperimentSpec, sendEmail);
       expect(alertKeys).toHaveLength(2);
@@ -1958,7 +1963,7 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
         for (const row of [...emails, ...enrollments]) await ctx.db.delete(row._id);
       });
       await enroll(t, "u_hold_2", "holdout");
-      await leakEmail(t, "u_hold_2", "s0");
+      await leakEmail(t, "u_hold_2", "s0", Date.parse("2026-12-16T00:00:05Z"));
       await runOn(t, "2026-12-16", lifecycleExperimentSpec, sendEmail);
       await runOn(t, "2026-12-17", lifecycleExperimentSpec, sendEmail);
       expect(alertKeys).toHaveLength(3);
@@ -1970,8 +1975,8 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
       await enroll(t, "u_treat_1", "treatment");
       await enroll(t, "u_hold_1", "holdout");
       await enroll(t, "u_hold_2", "holdout");
-      await leakEmail(t, "u_hold_1", "s0");
-      await leakEmail(t, "u_hold_2", "s0");
+      await leakEmail(t, "u_hold_1", "s0", Date.parse("2026-12-12T00:00:05Z"));
+      await leakEmail(t, "u_hold_2", "s0", Date.parse("2026-12-12T01:00:05Z"));
 
       const alertKeys: string[] = [];
       const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
@@ -2005,8 +2010,8 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
       await enroll(t, "u_treat_1", "treatment");
       await enroll(t, "u_hold_1", "holdout");
       await enroll(t, "u_hold_2", "holdout");
-      await leakEmail(t, "u_hold_1", "s0");
-      await leakEmail(t, "u_hold_2", "s0");
+      await leakEmail(t, "u_hold_1", "s0", Date.parse("2026-12-12T00:00:05Z"));
+      await leakEmail(t, "u_hold_2", "s0", Date.parse("2026-12-12T01:00:05Z"));
 
       const alertKeys: string[] = [];
       const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
@@ -2024,6 +2029,90 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
           .withIndex("by_experiment_period", (q) => q.eq("experimentId", "__alert__/lifecycle-experiment"))
           .collect();
         for (const row of alerts) await ctx.db.patch(row._id, { status: "abandoned" });
+        const emails = await ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        const enrollments = await ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        for (const row of [...emails, ...enrollments]) await ctx.db.delete(row._id);
+      });
+      await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(2);
+      expect(new Set(alertKeys).size).toBe(2);
+    });
+
+    test("lifecycle-experiment: an earlier-created held holdout row that sends after a newer leak still triggers a new alert", async () => {
+      const t = convexTest(schema, modules);
+      await enroll(t, "u_treat_1", "treatment");
+      await enroll(t, "u_hold_1", "holdout");
+      await enroll(t, "u_hold_2", "holdout");
+
+      // u_hold_1's row is created first as "held", then u_hold_2 is created and sent.
+      const heldId = await t.run(async (ctx) =>
+        ctx.db.insert("lifecycleEmails", {
+          userId: "u_hold_1",
+          stage: "s1",
+          status: "held",
+          claimedAt: Date.parse("2026-12-11T12:00:00Z"),
+        }),
+      );
+      await leakEmail(t, "u_hold_2", "s0", Date.parse("2026-12-12T01:00:00Z"));
+
+      const alertKeys: string[] = [];
+      const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+        if (req.idempotencyKey?.startsWith("alert/")) alertKeys.push(req.idempotencyKey);
+        return { sent: true, id: `re_${req.idempotencyKey}` };
+      };
+
+      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+
+      // The earlier-created held row now transitions to "sent" after the first alert.
+      await t.run(async (ctx) => {
+        await ctx.db.patch(heldId, {
+          status: "sent",
+          sentAt: Date.parse("2026-12-12T18:00:00Z"),
+        });
+      });
+      await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(2);
+      expect(new Set(alertKeys).size).toBe(2);
+    });
+
+    test("lifecycle-experiment: a stale pending alert (>20h) for a deleted leak does not block the older leak's alert", async () => {
+      const t = convexTest(schema, modules);
+      await enroll(t, "u_treat_1", "treatment");
+      await enroll(t, "u_hold_1", "holdout");
+      await enroll(t, "u_hold_2", "holdout");
+      await leakEmail(t, "u_hold_1", "s0", Date.parse("2026-12-12T00:00:05Z"));
+      await leakEmail(t, "u_hold_2", "s0", Date.parse("2026-12-12T01:00:05Z"));
+
+      const alertKeys: string[] = [];
+      const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+        if (req.idempotencyKey?.startsWith("alert/")) alertKeys.push(req.idempotencyKey);
+        return { sent: true, id: `re_${req.idempotencyKey}` };
+      };
+
+      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+
+      // Simulate an action crash that left the alert stuck in "pending" past the 20h retry window,
+      // then delete the newer leaked account before the next daily run (24h later).
+      await t.run(async (ctx) => {
+        const alerts = await ctx.db
+          .query("readoutRuns")
+          .withIndex("by_experiment_period", (q) => q.eq("experimentId", "__alert__/lifecycle-experiment"))
+          .collect();
+        for (const row of alerts) {
+          await ctx.db.patch(row._id, {
+            status: "pending",
+            sentAt: undefined,
+            claimedAt: Date.parse("2026-12-12T02:00:00Z"),
+          });
+        }
         const emails = await ctx.db
           .query("lifecycleEmails")
           .withIndex("by_userId_stage", (q) => q.eq("userId", "u_hold_2"))

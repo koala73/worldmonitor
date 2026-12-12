@@ -17,6 +17,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalAction, internalQuery } from "../_generated/server";
 import { hasAccessAt } from "../payments/subscriptionHelpers";
+import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { alertExperimentId } from "../readouts/types";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
 import {
@@ -86,7 +87,7 @@ export interface CohortMetrics {
   uniqueUsersEmailed: number;
   uniqueUsersClicked: number;
   holdoutLeakSent: number;
-  /** `_creationTime` of the newest leaked holdout email (0 when none); unlike the count, it never repeats. */
+  /** `sentAt` (or `_creationTime` fallback) of the newest leaked holdout email (0 when none). */
   holdoutLeakLatestAt: number;
   d0Reach: { beforeTimingFix: D0ReachMetrics; afterTimingFix: D0ReachMetrics };
 }
@@ -449,7 +450,10 @@ export const readLifecycleReadoutPage = internalQuery({
         if (args.cohort === "holdout") {
           if (row.status === "sent") {
             metrics.holdoutLeakSent += 1;
-            metrics.holdoutLeakLatestAt = Math.max(metrics.holdoutLeakLatestAt, row._creationTime);
+            metrics.holdoutLeakLatestAt = Math.max(
+              metrics.holdoutLeakLatestAt,
+              row.sentAt ?? row._creationTime,
+            );
           }
           continue;
         }
@@ -487,15 +491,16 @@ export const readLifecycleReadoutPage = internalQuery({
 const HOLDOUT_LEAK_ALERT_PREFIX = "holdout_leak_";
 
 /**
- * Newest leaked-email time whose holdout-leak alert was sent or is still being
- * retried (0 when none). Deleting the newest leaked account lowers
- * `holdoutLeakLatestAt` to an older leak that was never keyed; the spec alerts
- * only at or above this floor. Abandoned alerts never reached anyone, so they
+ * Newest leaked-email send time whose holdout-leak alert was sent or is still
+ * inside its active retry window (0 when none). Deleting the newest leaked
+ * account lowers `holdoutLeakLatestAt` to an older leak that was never keyed;
+ * the spec alerts only at or above this floor. Abandoned alerts and stale
+ * pending rows past `READOUT_RETRY_MAX_AGE_MS` never reached anyone, so they
  * do not raise it.
  */
 export const getAlertedHoldoutLeakAt = internalQuery({
-  args: {},
-  handler: async (ctx): Promise<number> => {
+  args: { now: v.number() },
+  handler: async (ctx, args): Promise<number> => {
     const rows = ctx.db
       .query("readoutRuns")
       .withIndex("by_experiment_period", (q) =>
@@ -506,7 +511,11 @@ export const getAlertedHoldoutLeakAt = internalQuery({
       )
       .order("desc");
     for await (const row of rows) {
-      if (row.status !== "abandoned") {
+      const isLiveAlert =
+        row.status === "sent" ||
+        (row.status === "pending" &&
+          args.now - (row.claimedAt ?? row.evaluatedAt) <= READOUT_RETRY_MAX_AGE_MS);
+      if (isLiveAlert) {
         return Number(row.period.slice(HOLDOUT_LEAK_ALERT_PREFIX.length)) || 0;
       }
     }
