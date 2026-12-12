@@ -375,6 +375,20 @@ describe('denials sent to ChatGPT inform without selling', () => {
     }
   });
 
+  it('keeps data prices in projections while removing the entire upgrade offer', async () => {
+    const projection = { reason: 'bigmac', priceUsd: 5.25 };
+    for (const extra of [{}, { upgradeOffer: { priceUsd: 14.99, checkoutTool: 'start_upgrade' } }]) {
+      const data = { projection, ...extra };
+      const response = Response.json({
+        jsonrpc: '2.0', id: 1,
+        result: { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] },
+      });
+      const { result } = await (await applyInformOnlyCommercePolicy(response)).json();
+      assert.deepEqual(result.structuredContent, { projection });
+      assert.deepEqual(JSON.parse(result.content[0].text), { projection });
+    }
+  });
+
   it('scrubs HTTP 200 JSON-RPC results carrying upgradeOffer or refusal commerce fields', async () => {
     const leaky = new Response(
       JSON.stringify({
@@ -403,6 +417,7 @@ describe('denials sent to ChatGPT inform without selling', () => {
     const raw = JSON.stringify(scrubbed);
     assert.doesNotMatch(raw, /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeUrl|recommendedPlan|checkoutTool/i);
     assert.equal(scrubbed.result.isError, true);
+    assert.ok(!('priceUsd' in scrubbed.result._meta['worldmonitor/refusal']));
   });
 
   it('get_mcp_allowance and worldmonitor://account/mcp-allowance include upgradeOffer for free non-ChatGPT and omit it for ChatGPT, paid, and paymentFailed', async () => {
