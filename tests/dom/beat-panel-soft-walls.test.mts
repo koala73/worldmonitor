@@ -23,6 +23,8 @@ import {
   createRegisteredPanelBeatSoftWall,
   registerPanelBeatSoftWallFactory,
 } from '@/components/panel-beat-soft-wall-registry';
+import { __setClerkInstanceForTests } from '@/services/clerk';
+import { __setConvexClientForTests, waitForUserRecordEnsured } from '@/services/convex-client';
 
 function makeAuth(userId: string | null, isPending = false): AuthSession {
   return {
@@ -35,6 +37,8 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    __setConvexClientForTests(null);
+    __setClerkInstanceForTests(null);
     document.body.innerHTML = '';
   });
 
@@ -43,6 +47,8 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
     dismissFollowConfirmToast();
     localStorage.clear();
     sessionStorage.clear();
+    __setConvexClientForTests(null);
+    __setClerkInstanceForTests(null);
     registerPanelBeatSoftWallFactory(null);
     vi.restoreAllMocks();
   });
@@ -291,6 +297,54 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
     window.dispatchEvent(new CustomEvent(WM_BEAT_SOFT_WALL_OPEN_TRIAL, { detail: { userId: 'user-new', beatId: 'cyber' } }));
     expect(openDigestTrialConfirm).toHaveBeenCalledWith('user-new', undefined, 'soft_wall', 'cyber');
 
+    controller.destroy();
+  });
+
+  it('omits the trial CTA from the beat follow toast for lifecycle holdout accounts', async () => {
+    const holdoutUserId = 'user-holdout-beat';
+    __setClerkInstanceForTests({
+      user: { id: holdoutUserId, primaryEmailAddress: { emailAddress: 'holdout@example.com' } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    __setConvexClientForTests({
+      query: vi.fn(async () => ({
+        state: 'eligible',
+        cohort: 'holdout',
+        lifecycleActive: true,
+      })),
+      mutation: vi.fn(async () => ({ ok: true })),
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured(holdoutUserId, 1_000)).toBe(true);
+
+    capturePendingBeatFollow('shipping');
+    const openDigestTrialConfirm = vi.fn();
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => makeAuth(holdoutUserId),
+      onEntitlementChange: () => () => {},
+      loadFollowedBeats: async () => ({
+        addBeat: vi.fn().mockResolvedValue({ ok: true, beats: ['shipping'], count: 1 }),
+        WM_FOLLOWED_BEATS_CHANGED,
+      }),
+      openDigestTrialConfirm,
+    });
+
+    controller.handleAuthState(makeAuth(holdoutUserId));
+
+    await vi.waitFor(() => {
+      expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).not.toBeNull();
+    });
+
+    const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)!;
+    expect(toast.querySelector('[data-action="start-trial"]')).toBeNull();
+    expect(toast.textContent).toContain('Following Shipping & Chokepoints');
+    expect(toast.querySelector('.update-toast-detail')?.textContent).toBe('Added to your global beats.');
+    expect(peekPendingBeatFollow()).toBeNull();
+    expect(openDigestTrialConfirm).not.toHaveBeenCalled();
     controller.destroy();
   });
 

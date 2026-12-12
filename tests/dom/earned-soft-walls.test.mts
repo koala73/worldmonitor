@@ -24,8 +24,11 @@ import {
   consumePendingCountryFollow,
   consumeSoftWallAttribution,
   isSoftWallOnCooldown,
+  peekPendingCountryFollow,
   recordSoftWallAttribution,
 } from '@/services/soft-wall';
+import { __setClerkInstanceForTests } from '@/services/clerk';
+import { __setConvexClientForTests, waitForUserRecordEnsured } from '@/services/convex-client';
 
 function makeOverlayDeps(
   overrides: Partial<SignupLifecycleOverlayDeps> = {},
@@ -58,6 +61,8 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     localStorage.clear();
     sessionStorage.clear();
     delete (window as { umami?: unknown }).umami;
+    __setConvexClientForTests(null);
+    __setClerkInstanceForTests(null);
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -472,6 +477,55 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     currentUser = { id: 'user-b', name: 'B', email: 'b@example.com', role: 'free' as const };
     controller.handleAuthState({ user: currentUser, isPending: false });
     expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
+    controller.destroy();
+  });
+
+  it('omits the trial CTA from the country follow toast for lifecycle holdout accounts', async () => {
+    const holdoutUser = { id: 'user-holdout-fr', name: 'H', email: 'holdout@example.com', role: 'free' as const };
+    __setClerkInstanceForTests({
+      user: { id: holdoutUser.id, primaryEmailAddress: { emailAddress: holdoutUser.email } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const query = vi.fn(async () => ({
+      state: 'eligible',
+      cohort: 'holdout',
+      lifecycleActive: true,
+    }));
+    __setConvexClientForTests({
+      query,
+      mutation: vi.fn(async () => ({ ok: true })),
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured(holdoutUser.id, 1_000)).toBe(true);
+
+    const openDigestTrialConfirm = vi.fn();
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user: holdoutUser, isPending: false }),
+      onEntitlementChange: () => () => {},
+      loadFollowedCountries: async () => ({
+        addCountry: vi.fn(async () => ({ ok: true as const })),
+        WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
+      }),
+      openDigestTrialConfirm,
+    });
+
+    capturePendingCountryFollow('FR', 'France');
+    controller.handleAuthState({ user: holdoutUser, isPending: false });
+
+    await vi.waitFor(() => {
+      expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).not.toBeNull();
+    });
+
+    const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)!;
+    expect(toast.querySelector('[data-action="start-trial"]')).toBeNull();
+    expect(toast.textContent).toContain('Following France');
+    expect(toast.querySelector('.update-toast-detail')?.textContent).toBe('Added to your watched countries.');
+    expect(peekPendingCountryFollow()).toBeNull();
+    expect(openDigestTrialConfirm).not.toHaveBeenCalled();
     controller.destroy();
   });
 
