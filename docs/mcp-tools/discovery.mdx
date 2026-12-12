@@ -23,7 +23,7 @@ Since v1.34.0, `tools/list` ships each tool's complete `description` (every regi
 }
 ```
 
-Response — that tool's `tools/list` entry plus its `outputSchema`, with the full `inputSchema` (the same `description` and `inputSchema.properties` text, and the per-section `oneOf` branches on `get_country_brief_section`). Every entry also carries `_meta["worldmonitor/access"]` (the tier marker: `free`, `free-account`, or `subscription`) and `_meta["worldmonitor/weight"]` (what one call costs in [budget units](/usage-rate-limits#mcp-calls-against-an-api-plan): 1, 2, or 3), and UI-bearing tools add `_meta.ui.resourceUri`:
+Response — that tool's `tools/list` entry plus its `outputSchema`, with the full `inputSchema`. The `description` and `inputSchema.properties` text match the listing for every tool except `get_country_brief_section`: there the listing carries compact `section` and `arguments` properties (one description naming each section's keys), and `describe_tool` returns the full ones with the per-section `oneOf` branches. Every entry also carries `_meta["worldmonitor/access"]` (the tier marker: `free`, `free-account`, or `subscription`) and `_meta["worldmonitor/weight"]` (what one call costs in [budget units](/usage-rate-limits#mcp-calls-against-an-api-plan): 1, 2, or 3), and UI-bearing tools add `_meta.ui.resourceUri`:
 
 ```json
 {
@@ -57,9 +57,9 @@ The full per-tool reference for `describe_tool` (parameters, response shape, quo
 
 As of v1.6.0, every tool declares a spec-defined [MCP 2025-06-18 `Tool.outputSchema`](https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool-result-schema). The schema describes `result.structuredContent`; its first `anyOf` branch is the tool's documented payload shape, which is also the document `result.content[0].text` serializes on an ordinary call (a projection or `summary: true` reshapes the text and is wrapped in `structuredContent`; see the table below) — letting clients author projections, validate responses, or generate types without ever issuing a real `tools/call`.
 
-Schemas are returned by `describe_tool`, not by `tools/list`, which would otherwise exceed the Claude Connectors Directory's 250 KB listing limit. They are returned **unconditionally**, regardless of the negotiated `protocolVersion`. Clients on the older `2025-03-26` floor still receive them and (per spec) are expected to ignore unknown fields rather than fail.
+Schemas are returned by `describe_tool`, not by `tools/list`, which would otherwise exceed the Claude Connectors Directory's 250 KB listing limit. They are returned **unconditionally**, regardless of the negotiated `protocolVersion`. Clients on the older `2025-03-26` floor still receive them and (per spec) are expected to ignore unknown fields rather than fail. An SDK that validates results automatically takes its schemas from `tools/list`, so it does not validate against a schema read from `describe_tool`; validate `structuredContent` with the retrieved schema yourself.
 
-**`structuredContent` and the shape of the advertised schema (v1.21.0).** Every successful `tools/call` returns the payload twice: as JSON text in `result.content[0].text`, and as an object in `result.structuredContent`. Strict MCP clients require this: once a client holds a tool's `outputSchema`, the official SDK rejects a result with no `structuredContent` (`-32600`) and validates the one it gets against the schema (`-32602`). Four kinds of response are not a tool's documented shape, so the advertised schema names them:
+**`structuredContent` and the shape of the advertised schema (v1.21.0).** Every successful `tools/call` returns the payload twice: as JSON text in `result.content[0].text`, and as an object in `result.structuredContent`. Strict MCP clients require this: a client that holds a tool's `outputSchema` and validates against it rejects a result with no `structuredContent` (`-32600`) and validates the one it gets against the schema (`-32602`). Four kinds of response are not a tool's documented shape, so the advertised schema names them:
 
 ```json
 {

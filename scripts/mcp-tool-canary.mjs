@@ -427,6 +427,8 @@ export async function runCanary({
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         if (budgetSpent()) return { budgetSpent: true };
         await pace();
+        // pace() can wait past the budget; no call starts after it.
+        if (budgetSpent()) return { budgetSpent: true };
         const r = await rpc('tools/call', { name: 'describe_tool', arguments: { tool_name: tool.name } });
         const verdict = evaluateCall(r, null);
         const outputSchema = verdict.ok ? verdict.structuredContent.outputSchema : undefined;
@@ -435,7 +437,12 @@ export async function runCanary({
           break;
         }
         failure = verdict.ok ? 'describe_tool returned no outputSchema' : `describe_tool ${verdict.kind}: ${verdict.detail}`;
-        if (attempt === 1) await sleep(retryDelayMs);
+        // A retry that cannot start inside the budget is not waited for; the
+        // first failure stands.
+        if (attempt === 1) {
+          if (Date.now() + retryDelayMs >= budgetEndsAt) break;
+          await sleep(retryDelayMs);
+        }
       }
       if (!describedSchemas.has(tool.name)) return { error: `could not read the outputSchema: ${failure}` };
     }

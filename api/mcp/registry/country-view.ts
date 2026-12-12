@@ -97,12 +97,20 @@ const COUNTRY_SECTION_DOCS: Record<CountryReader, { summary: string; args: Recor
 };
 
 // tools/list form of `arguments`: one line naming each section's keys ("?"
-// marks an optional one). The 41 described oneOf branches are 27 KB and nest 8
-// levels, past the tools/list budgets; describe_tool returns them.
+// marks an optional one), with the value a fixed key must carry and the
+// choices of an enumerated one, so a call can be filled from the list alone.
+// An optional key with one fixed value changes nothing and is left out. The 41
+// described oneOf branches are 27 KB and nest 8 levels, past the tools/list
+// budgets; describe_tool returns them.
 function listedSectionArguments(): string {
   return (Object.keys(COUNTRY_READERS) as CountryReader[]).map((section) => {
-    const schema = z.toJSONSchema(COUNTRY_READERS[section].args, { io: 'input' }) as { properties?: Record<string, unknown>; required?: string[] };
-    const keys = Object.keys(schema.properties ?? {}).map((key) => (schema.required?.includes(key) ? key : `${key}?`));
+    const schema = z.toJSONSchema(COUNTRY_READERS[section].args, { io: 'input' }) as { properties?: Record<string, { const?: unknown; enum?: unknown[] }>; required?: string[] };
+    const keys = Object.entries(schema.properties ?? {}).flatMap(([key, property]) => {
+      const required = schema.required?.includes(key) === true;
+      if (property.const !== undefined) return required ? [`${key}="${String(property.const)}"`] : [];
+      const name = required ? key : `${key}?`;
+      return [property.enum ? `${name}=${property.enum.join('|')}` : name];
+    });
     return `${section}: ${keys.join(', ') || 'none'}`;
   }).join('; ');
 }

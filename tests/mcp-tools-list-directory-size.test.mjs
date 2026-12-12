@@ -93,12 +93,20 @@ describe('tools/list still lets an agent call every tool', () => {
       const keys = Object.keys(schema.properties ?? {});
       const entry = new RegExp(`(?:Keys per section: |; )${section}: ([^;]*)`).exec(doc);
       assert.ok(entry, `arguments description does not list section ${section}`);
+      const listed = entry[1].split(', ');
       for (const key of keys) {
         const required = (schema.required ?? []).includes(key);
-        assert.ok(
-          entry[1].split(', ').includes(required ? key : `${key}?`),
-          `section ${section} does not list ${required ? 'required' : 'optional'} argument ${key}`,
-        );
+        const property = schema.properties[key];
+        // A key with one fixed value: shown with that value when the call must
+        // send it (housing, imf), left out when it is optional.
+        if (property.const !== undefined) {
+          const shown = `${key}="${property.const}"`;
+          assert.equal(listed.includes(shown), required, `section ${section}: fixed argument ${key}`);
+          continue;
+        }
+        const name = required ? key : `${key}?`;
+        const expected = property.enum ? `${name}=${property.enum.join('|')}` : name;
+        assert.ok(listed.includes(expected), `section ${section} does not list ${expected}`);
       }
     }
   });
