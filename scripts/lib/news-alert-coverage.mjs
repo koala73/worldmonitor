@@ -283,14 +283,16 @@ export function compoundClauses(title) {
 // and the repeated toll paged every subscriber again (#12376). The judge is
 // not shown such a clause. Only a clause that opens with its subject and the
 // verb is dropped, and only when it says nothing else. Each of these keeps the
-// clause: an event before the verb ("Houthis strike Jeddah port and threaten
-// Riyadh"), a second statement after it ("... as tanker burns", "... then
+// clause: an event before the verb, as a verb or a noun and on either side of
+// a rubric's colon ("Houthis strike Jeddah port and threaten Riyadh", "Riyadh
+// hit by drone attack: Houthis warn of more strikes", "Explosion at Jeddah
+// port threatens oil exports"), a second statement after it ("... as tanker burns", "... then
 // fires missiles"), and an "and" that adds anything but another named target
 // ("... and closes Strait of Hormuz", "... and Russia withdraws ambassador").
 // A Title Case headline cannot tell a target from a verb, so there any "and"
 // keeps the clause.
-const THREAT_CLAUSE = /^(?:[^:]{1,40}:\s+)?((?:[\p{L}\p{N}.'’-]+\s+){1,5}?)(threaten(?:s|ed)?|vow(?:s|ed)?|warn(?:s|ed)?)\s+(\S.*)$/iu;
-const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?)\b/i;
+const THREAT_CLAUSE = /^((?:[^:]{1,40}:\s+)?(?:[\p{L}\p{N}.'’-]+\s+){1,5}?)(threaten(?:s|ed)?|vow(?:s|ed)?|warn(?:s|ed)?)\s+(\S.*)$/iu;
+const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?|blasts?|explosions?|wound(?:s|ed)|injur(?:es|ed)|deaths?|missiles?|rockets?|drones?|gunfire|barrage|shelling|bombings?|airstrikes?)\b/i;
 const SECOND_STATEMENT = /[,:]|\b(?:as|after|while|amid|following|when|but|then|before)\b/i;
 const CLAUSE_FOLLOW_UP_VERB = /\b(?:retaliat|withdr[ae]w|expel|declar|collaps|resign|mobili[sz]|evacuat|suspend|recall|deploy|impos|announc|order|reject|agree|refus|surrender)\p{L}*/iu;
 const NAME_WORD = /^[\p{Lu}\p{N}]/u;

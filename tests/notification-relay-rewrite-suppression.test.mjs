@@ -720,6 +720,10 @@ describe('threat clause in a roundup', () => {
     'Iran threatens Israel and Hezbollah retaliates; Gaza strikes kill 10',
     'Iran threatens Israel and expels UN inspectors; Gaza strikes kill 10',
     'Iran threatens Israel then fires missiles at Haifa; Gaza strikes kill 10',
+    // The event sits before the colon, or is named by a noun.
+    'Riyadh hit by drone attack: Houthis warn of more strikes; Gaza strikes kill 10',
+    'Explosion at Jeddah port threatens oil exports; Gaza strikes kill 10',
+    'Rocket barrage on Haifa: Hezbollah vows more to come; Gaza strikes kill 10',
     // Nothing but threats: the judge still reads the whole headline.
     'Houthis threaten Jeddah port and Riyadh towers; Iran vows revenge on US bases',
     // Not a roundup.
