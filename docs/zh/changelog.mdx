@@ -20,6 +20,7 @@ World Monitor 的所有重要变更均记录于此。通过 [RSS](https://www.wo
 
 ### 变更
 
+- **MCP 工具列表更精简。** 七个操作整合到六个工具中。旧名称和参数仍可使用。调用 `describe_tool` 可查看完整参数、各操作的限制及输出格式。
 - **能源冲击情景现为 PRO 功能**：`GET /api/intelligence/v1/compute-energy-shock` 以及国家能源板块中的冲击情景（Shock Scenario）组件需要 PRO 方案。PRO 国家成本冲击的数据正是来自该情景模型，此前无需方案即可读取。没有 PRO 权限的调用将返回 `401` 或 `403`。
 
 ### 新增

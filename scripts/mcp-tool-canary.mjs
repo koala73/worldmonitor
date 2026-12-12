@@ -82,6 +82,8 @@ function isoDateOffset(days, now = new Date()) {
 export function buildFixtures(now = new Date()) {
   return {
     get_country_history: { country_code: 'US' },
+    extract_entities: { text: 'Paris and Berlin' },
+    get_price_and_debt_indicators: { dataset: ['bigmac'] },
     get_investigation: { investigation_id: 'inv-canary-probe' },
     get_sensor_health: { sensor_id: 'sensor-canary-probe' },
     get_defense_industrial_base: { country_code: 'DE' },
@@ -172,9 +174,31 @@ function firstString(obj, listKeys, idKeys) {
   return null;
 }
 
-/** Tools the canary calls: advertised, explicitly readOnlyHint: true. */
+// Keep one result per operation when several share a read-only listing.
+// Only send the advertised name on the wire, including for describe_tool.
+// A symbol keeps remote metadata from choosing another call target.
+const listedTool = Symbol('listedTool');
+const groupedProbes = [
+  ['get_news_clusters', 'extract_entities', 'operation', 'entities'],
+  ['search_intel_history', 'get_intel_timeline', 'mode', 'timeline'],
+  ['search_intel_history', 'get_similar_events', 'mode', 'similar'],
+  ['get_country_imagery_evidence', 'get_watched_site_imagery', 'view', 'images'],
+  ['list_investigations', 'get_investigation', 'investigation_id'],
+  ['list_zero_day_sensors', 'get_sensor_health', 'sensor_id'],
+  ['get_economic_data', 'get_price_and_debt_indicators', 'dataset', 'bigmac'],
+];
+
 export function selectCanaryTools(tools) {
-  return tools.filter((t) => t?.annotations?.readOnlyHint === true);
+  const selected = tools.filter((t) => t?.annotations?.readOnlyHint === true);
+  for (const [name, probe, field, value] of groupedProbes) {
+    const tool = selected.find(t => t.name === name);
+    const schema = tool?.inputSchema?.properties?.[field];
+    if (!schema || tools.some(t => t.name === probe)) continue;
+    if (value && !(schema.items ?? schema).enum?.includes(value)) continue;
+    const selector = value && !schema.items ? { [field]: value } : {};
+    selected.push({ ...tool, name: probe, [listedTool]: { tool, selector } });
+  }
+  return selected;
 }
 
 /** True when the input schema rejects {}: top-level required, or every oneOf/anyOf branch requires a key. */
@@ -488,12 +512,14 @@ export async function runCanary({
       }
     }
 
-    const { tool: described, error: describeError, budgetSpent: outOfBudget } = await withOutputSchema(tool);
+    const target = tool[listedTool]?.tool ?? tool;
+    if (tool[listedTool]) args = { ...args, ...tool[listedTool].selector };
+    const { tool: described, error: describeError, budgetSpent: outOfBudget } = await withOutputSchema(target);
     if (outOfBudget) return { name: tool.name, ...BUDGET_EXHAUSTED, attempts };
     if (describeError) return { name: tool.name, ok: false, kind: 'schema_invalid', detail: describeError, attempts: 0, ms: 0 };
     const { validate, error: schemaError } = compileValidator(ajv, described);
     if (schemaError) return { name: tool.name, ok: false, kind: 'schema_invalid', detail: schemaError, attempts: 0, ms: 0 };
-    const outcome = await callOnce(tool, args, validate, fixture.acceptRpcErrorCodes);
+    const outcome = await callOnce(target, args, validate, fixture.acceptRpcErrorCodes);
     if (outcome.structuredContent) structuredByTool.set(tool.name, outcome.structuredContent);
     if (tool.name === 'get_mcp_allowance') report.credential = outcome.kind === 'accepted_error' ? 'operator' : (outcome.ok ? 'user' : 'unknown');
     return { name: tool.name, ok: outcome.ok, kind: outcome.kind, detail: outcome.detail, attempts, ms: outcome.ms,

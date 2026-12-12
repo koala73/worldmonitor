@@ -76,7 +76,7 @@ Coverage reconciled: 2026-12-12. Every World Monitor coverage figure in this lis
 - 40 named live data streams whose staleness is tracked and surfaced individually — a different axis from World Monitor's 10 signal domains, which group the source catalog by subject
 - 64 map layer types in the shared registry, 63 of them reachable in the full variant — the homepage publishes the full-variant figure; the remaining 1 is sunset or build-flag gated
 - 120 concrete panel implementations across 6 product variants
-- 108 MCP tools; use `tools/list` for the live inventory
+- 101 MCP tools; use `tools/list` for the live inventory
 - 28 supported interface languages
 - 31 countries scored by the Country Instability Index (CII v14)
 - 196-country rankable universe for the Country Resilience Index, of which 170 are ranked in the published snapshot captured 2026-12-01

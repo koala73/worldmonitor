@@ -12,7 +12,27 @@ MCP 覆盖是有意精选的。某些 OpenAPI 操作仅限 REST，因为它们�
 
 ### `describe_tool` — 按需获取单个工具的定义
 
-自 v1.34.0 起，`tools/list` 返回每个工具的完整 `description`（每条已注册描述都在 1,024 字节的逐工具预算内，由 CI 强制执行），并附带其 `inputSchema`，使模型仅凭列表即可选择工具并填写参数。为了保持在 Claude 连接器目录 250 KB 的上限之内（2026-12-11 的拒绝原因是列表达 775 KB），列表不包含每个工具的 `outputSchema`，也不包含 `get_country_brief_section` 的各分区参数 schema。`describe_tool` 返回单个工具的完整定义，两者都包含在内：
+从 v1.61.0 起，`tools/list` 提供简短说明和参数提示。`describe_tool` 返回完整的输入和输出 schema，包括 `get_country_brief_section` 各分区的参数、`prepare_travel_risk_assessment` 的行程细节以及组合工具的 `oneOf` 分支。
+
+### 组合工具
+
+下列旧名称仍接受原来的参数并返回相同格式的结果。新客户端可以在 `tools/call` 中使用第二列的名称和第三列的 `params.arguments`。请将示例 ID 换成列表返回的实际 ID。
+
+| 旧名称 | 列表中的工具 | 参数示例 |
+| --- | --- | --- |
+| `extract_entities` | `get_news_clusters` | `{"operation":"entities","text":"Paris and Berlin"}` |
+| `get_intel_timeline` | `search_intel_history` | `{"mode":"timeline","country":"UA"}` |
+| `get_similar_events` | `search_intel_history` | `{"mode":"similar","situation":"A drought reduces grain exports"}` |
+| `get_watched_site_imagery` | `get_country_imagery_evidence` | `{"view":"images","country_code":"DE"}` |
+| `get_investigation` | `list_investigations` | `{"investigation_id":"inv-suez-ais-2026"}` |
+| `get_sensor_health` | `list_zero_day_sensors` | `{"sensor_id":"sensor-example"}` |
+| `get_price_and_debt_indicators` | `get_economic_data` | `{"dataset":["bigmac","fao-ffpi","national-debt"]}` |
+
+省略选择参数时保留原有行为。历史搜索默认需要 `query`。时间线至少需要一个领域、国家或地区。按 ID 查询详情时请省略列表筛选条件。价格与债务数据须与其他经济数据分开请求。
+
+### 获取工具定义
+
+以下示例请求 `get_chokepoint_status` 的完整定义。
 
 ```json
 {
@@ -23,7 +43,7 @@ MCP 覆盖是有意精选的。某些 OpenAPI 操作仅限 REST，因为它们�
 }
 ```
 
-响应 — 该工具的 `tools/list` 条目加上其 `outputSchema`，并带有完整的 `inputSchema`。除 `get_country_brief_section` 外，每个工具的 `description` 和 `inputSchema.properties` 文本与列表一致；该工具在列表中使用精简的 `section` 和 `arguments` 属性（一条列出各分区键名的描述），`describe_tool` 则返回完整属性及各分区的 `oneOf` 分支：
+响应包含完整说明、`inputSchema`、`outputSchema`、注解和访问权限信息。
 
 ```json
 {

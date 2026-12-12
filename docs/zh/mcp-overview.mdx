@@ -274,9 +274,9 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 
 ## 工具目录
 
-服务器暴露实时工具目录。大多数是对预填充 Redis key 的缓存读取（亚秒级）。较慢的非缓存路径包括四个实时 LLM/外部 API 工具（`get_country_brief`、`analyze_situation`、`search_flights`、`classify_event`）、实时地理 RPC 工具（`get_airspace`、`get_maritime_activity`）、受预算约束的规范采购代理（`get_procurement_opportunities`）、企业情报代理（`get_company_intelligence`）、规范化中国决策信号 RPC（`get_china_decision_signals`），以及三个持久化历史 RPC（`search_intel_history`、`get_intel_timeline`、`get_similar_events`）。`get_world_brief` 读取仪表板使用的预计算、有引用依据的 `news:insights:v1` 快照，不会在请求时调用 LLM。按需 NLP 实用工具（`classify_event`、`extract_entities`、`get_news_clusters`、`get_keyword_spikes`、`verify_claim`）接受有严格上限的调用方文本或基于实时种子数据计算；除 `classify_event` 外全部为确定性计算。有一个工具（`describe_tool`，v1.5.0 新增）按名称返回任何其他工具的完整定义 —— 与 `tools/list` 提供的条目相同，用于在不重新列出目录的情况下重读单个工具；不计入 Pro 每日配额。
+服务器暴露实时工具目录。大多数是对预填充 Redis key 的缓存读取（亚秒级）。较慢的非缓存路径包括四个实时 LLM/外部 API 工具（`get_country_brief`、`analyze_situation`、`search_flights`、`classify_event`）、实时地理 RPC 工具（`get_airspace`、`get_maritime_activity`）、受预算约束的规范采购代理（`get_procurement_opportunities`）、企业情报代理（`get_company_intelligence`）、规范化中国决策信号 RPC（`get_china_decision_signals`），以及三个持久化历史 RPC（`search_intel_history`、`get_intel_timeline`、`get_similar_events`）。`get_world_brief` 读取仪表板使用的预计算、有引用依据的 `news:insights:v1` 快照，不会在请求时调用 LLM。按需 NLP 实用工具（`classify_event`、`extract_entities`、`get_news_clusters`、`get_keyword_spikes`、`verify_claim`）接受有严格上限的调用方文本或基于实时种子数据计算；除 `classify_event` 外全部为确定性计算。`tools/list` 提供简短说明。`describe_tool` 返回完整说明和输入输出 schema，不计入 Pro 每日配额。
 
-已合并或退役的工具仍以旧名称响应，硬编码旧名称的客户端可以继续工作。调用已合并的旧名称会返回指明实际执行工具的 `deprecation` 通知；已退役的工具（例如两个多伦多工具）则原样返回之前的响应。
+已合并或退役的工具仍以旧名称响应，硬编码旧名称的客户端可以继续工作。v1.61.0 合并的七个旧名称保留原有响应。更早的别名可能返回指明实际执行工具的 `deprecation` 通知；已退役的工具（例如两个多伦多工具）则原样返回之前的响应。
 
 <Tip>
 如需各工具的参数、新鲜度预算、超时以及具体的 `curl` 示例，请参阅 [MCP 工具参考](/zh/mcp-tools-reference)。关于 payload 投影 —— 每个工具都接受一个可选的 `jmespath` 参数，通常可将响应大小缩减 80-95% —— 请参阅 [JMESPath 指南](/zh/mcp-jmespath)。
@@ -287,11 +287,11 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 | 工具 | 描述 |
 |------|-------------|
 | `get_market_data` | 股票报价、商品价格、实物金银溢价与背离状态、加密货币、外汇、板块表现及估值覆盖、ETF 资金流、海湾市场。板块覆盖将写入年龄与完整度分开，并提供有界的 unavailable/last-good/direct-proxy 诊断。 |
-| `get_economic_data` | Fed Funds、经济日历、燃料价格、ECB 外汇、欧盟收益率曲线、财报、COT、能源库存、BIS DSR + 房价。 |
+| `get_economic_data` | 利率、日历、燃料价格、中国宏观数据、汇率、收益率、财报、持仓及 BIS 指标。价格和债务数据须单独请求。 |
 | `get_country_macro` | 按 `dataset` 选择的逐国宏观指标：IMF WEO 通胀、经常账户、人均 GDP、失业率与贸易（约 210 个国家），以及欧盟成员国与 EA20/EU27_2020 汇总的 Eurostat 房价、季度政府债务与工业生产。 |
 | `get_prediction_markets` | 含当前概率的预测市场：`geopolitical`（地缘政治/选举）、`tech`（有标签的科技：人工智能/加密货币/科学）以及 `finance`（金融/经济或未分类回退）。 |
 | `get_supply_chain_data` | 干散货航运压力指数、海关流量、COMTRADE 双边贸易。 |
-| `get_price_and_debt_indicators` | 价格和债务指标：巨无霸指数、FAO 食品价格指数以及各国国债水平。 |
+| `get_price_and_debt_indicators` | 旧名称。可通过 `get_economic_data` 选择巨无霸指数、FAO 食品价格指数及各国国债。 |
 | `get_wto_trade_flows` | 一个报告国与世界之间的 WTO 商品贸易流量（报告国使用 3 位 UN M49 代码，时间窗口为 1–30 年）。区分 `not_covered` 与故障。 |
 | `get_no2_activity` | 167 个国家和 32 个工业集群的 Sentinel-5P NO2 活动方向：最新 56 天窗口的同比变化（10% 死区）、区域级排除原因及 Copernicus 署名。可按国家、区域 id 或类型过滤。 |
 | `get_tariff_averages` | 一个国家按年份适用的平均关税：截至 2023 年的税则税率，不含 301/232 条款关税。WTO MFN 平均，或传入伙伴和/或 WITS 产品组时的实际适用简单平均和进口加权平均（UNCTAD TRAINS）。 |
@@ -330,7 +330,7 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 | 工具 | 描述 |
 |------|------|
 | `classify_event` | 通过枚举校验的分类器为提供的标题（最长 500 字符）给出威胁类别 + 严重性。标准 MCP 配额约束其单次调用 LLM 成本。 |
-| `extract_entities` | 确定性实体提取 —— 注册表实体（公司、指数、大宗商品、加密货币、行业、国家）加上 CVE/APT/FIN 编号与被追踪的领导人 —— 可从提供的文本（最长 2 KB）提取，或跨实时头条摘要聚合。 |
+| `extract_entities` | 使用 `get_news_clusters` 的 `operation: "entities"` 提取注册表实体（公司、指数、大宗商品、加密货币、行业、国家）加上 CVE/APT/FIN 编号与被追踪的领导人 —— 可从提供的文本（最长 2 KB）提取，或跨实时头条摘要聚合。 |
 | `get_news_clusters` | 使用与仪表盘相同的 Jaccard 聚类，对实时摘要计算当前话题簇：主标题、成员数、来源、热门关键词、威胁级别。 |
 | `verify_claim` | 针对一条说法或标题的证据卡：将其匹配到所有已配置信息源的最新标题话题簇，返回覆盖判定、带层级的发布方、匹配标题、没有任何匹配标题提及的数字、注明出处引用的相似说法已发布事实核查，以及可选的跨模态物理传感器验证（`include_physical`，覆盖轨道、火点、海事、航空、中断与地震数据源及媒体溯源）。衡量覆盖与传感器可观测性而非准确性；未找到绝不表示为假。 |
 | `get_keyword_spikes` | 相对 48 小时故事累积器基线的关键词/CVE/APT 飙升趋势，使用仪表盘的飙升判定数学。结果缓存 10 分钟。 |
@@ -344,8 +344,8 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 | 工具 | 描述 |
 |------|-------------|
 | `search_intel_history` | 对存储的历史事件进行语义搜索，按与自由文本查询的相似度排序。可选 domain、country 及 `occurredAt` 时间窗。由 embeddings 支撑。 |
-| `get_intel_timeline` | 按时间倒序读取存储的历史。`domain`、`country` 与 `region` 至少需提供一个（`region` 为最多 25 个国家的联合国 M49 次区域或宏观区域，合并为一页返回）。无嵌入、无排序。 |
-| `get_similar_events` | 为你描述的情境查找历史先例。相同的向量搜索但输入更长；结果集较小，按先例清单阅读。 |
+| `get_intel_timeline` | 使用 `search_intel_history` 的 `mode: "timeline"` 按时间倒序读取历史。`domain`、`country` 与 `region` 至少需提供一个（`region` 为最多 25 个国家的联合国 M49 次区域或宏观区域，合并为一页返回）。无嵌入、无排序。 |
+| `get_similar_events` | 使用 `search_intel_history` 的 `mode: "similar"` 和 `situation` 查找历史先例。 |
 
 ### 移动与基础设施
 

@@ -127,6 +127,19 @@ describe('runCanary', () => {
     assert.deepEqual(s.stale.map((r) => r.name), ['get_b']);
   });
 
+  it('probes grouped modes through the listed read-only tool and preserves separate results', async () => {
+    const history = tool('search_intel_history', {
+      inputSchema: { properties: { mode: { enum: ['search', 'timeline', 'similar'] } } },
+    });
+    const { fetchImpl, calls } = fakeFetch([history], () => ({ body: rpcResult(GOOD) }));
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.deepEqual(report.results.map(r => r.name), ['get_intel_timeline', 'get_similar_events', 'search_intel_history']);
+    assert.ok(calls.every(c => c.name === history.name));
+    assert.deepEqual(calls.map(c => c.args.mode ?? 'search').sort(), ['search', 'similar', 'timeline']);
+    assert.deepEqual(selectCanaryTools([{ ...history, annotations: {} }]), []);
+    assert.equal(selectCanaryTools([tool(history.name)]).length, 1);
+  });
+
   it('fails on an outputSchema mismatch even though the call answered 200', async () => {
     const { fetchImpl } = fakeFetch([tool('get_a')], () => ({
       body: rpcResult({ content: [], structuredContent: { data: { wrong: true } } }),

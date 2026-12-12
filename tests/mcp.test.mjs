@@ -12,7 +12,7 @@ import {
   callBody,
 } from './helpers/mcp-pro-deps.mjs';
 import { buildOfficialChinaMacroFixture } from './helpers/china-macro-fixture.mjs';
-import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { LISTED_TOOL_REGISTRY, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 import { executeTool } from '../api/mcp/dispatch.ts';
 import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -132,7 +132,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(Array.isArray(body.result?.tools), 'must expose the tool catalog anonymously');
     assert.deepEqual(
       body.result.tools.map((tool) => tool.name).sort(),
-      TOOL_REGISTRY.map((tool) => tool.name).sort(),
+      LISTED_TOOL_REGISTRY.map((tool) => tool.name).sort(),
       'anonymous discovery must expose the complete tool registry',
     );
   });
@@ -655,8 +655,8 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(Array.isArray(body.result?.tools), 'result.tools must be an array');
     assert.equal(
       body.result.tools.length,
-      TOOL_REGISTRY.length,
-      `Expected ${TOOL_REGISTRY.length} tools, got ${body.result.tools.length}`,
+      LISTED_TOOL_REGISTRY.length,
+      `Expected ${LISTED_TOOL_REGISTRY.length} tools, got ${body.result.tools.length}`,
     );
     for (const tool of body.result.tools) {
       assert.ok(tool.name, 'tool.name must be present');
@@ -675,7 +675,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(toolNames.includes('get_health_signals'), 'get_health_signals must be registered (U2)');
     assert.ok(toolNames.includes('get_energy_intelligence'), 'get_energy_intelligence must be registered (U3)');
     assert.ok(toolNames.includes('get_consumer_prices'), 'get_consumer_prices must be registered (U4)');
-    assert.ok(toolNames.includes('get_price_and_debt_indicators'), 'get_price_and_debt_indicators must be registered (U5)');
+    assert.ok(body.result.tools.find(t => t.name === 'get_economic_data').inputSchema.properties.dataset.items.enum.includes('national-debt'));
     assert.ok(toolNames.includes('get_chokepoint_status'), 'get_chokepoint_status must be registered (U6)');
     assert.ok(toolNames.includes('get_procurement_opportunities'), 'get_procurement_opportunities must be registered (#5301)');
     assert.ok(toolNames.includes('describe_tool'), 'describe_tool must be registered (v1.5.0 schema compression)');
@@ -1222,7 +1222,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
   it('telemetry: initialize emits mcp.tools_list_emitted with tools_array_bytes, tool_count, client_user_agent', async () => {
     process.env.MCP_TELEMETRY = 'true';
     const mod = await import(`../api/mcp.ts?t=${Date.now()}`);
-    const expectedToolCount = mod.__testing__.TOOL_REGISTRY.length;
+    const expectedToolCount = LISTED_TOOL_REGISTRY.length;
     const captured = [];
     const origLog = console.log;
     console.log = (line) => captured.push(line);

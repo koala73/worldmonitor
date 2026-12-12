@@ -1,4 +1,6 @@
 import { loadToolAliases } from '../alias';
+import { applyGroup, GROUPED_NAMES } from './operation-groups';
+import { applyListingCopy } from './list-copy';
 import { stripBillingCopy } from '../chatgpt-copy';
 import { TOOL_DESCRIPTION_MAX_BYTES } from '../constants';
 import { CHATGPT_HIDDEN_TOOLS } from '../host-policy';
@@ -50,6 +52,9 @@ import { TRAVEL_RISK_TOOLS } from './travel-risk-tool';
 // unchanged. SOURCE_TOOLS is appended after it for the same reason.
 export const TOOL_REGISTRY: ToolDef[] = [...CACHE_TOOLS, ...RPC_TOOLS, ...NLP_TOOLS, ...SOURCE_TOOLS, ...NEWS_DASHBOARD_TOOLS, ...MACRO_TOOLS, ...STOCK_TOOLS, ...COST_SHOCK_TOOLS, ...PUBLIC_DOMAIN_TOOLS, ...COUNTRY_VIEW_TOOLS, ...TARIFF_TOOLS, ...WEBCAM_TOOLS, ...FEEDBACK_TOOLS, ...TRAVEL_RISK_TOOLS, ...orbitalSiteImageryTools(), ...INVESTIGATIONS_TOOLS];
 export const RETIRED_TOOLS: ToolDef[] = [...RETIRED_RPC_TOOLS, ...RETIRED_CACHE_TOOLS];
+// The execution registry also contains compatibility names for operations
+// now advertised through a selector on another tool.
+export const LISTED_TOOL_REGISTRY = TOOL_REGISTRY.filter(tool => !GROUPED_NAMES.has(tool.name));
 
 export const FREE_TIER_TOOL_NAMES: ReadonlySet<string> = new Set(
   TOOL_REGISTRY.filter((tool) => tool._freeTier === true).map((tool) => tool.name),
@@ -150,13 +155,8 @@ for (const tool of TOOL_REGISTRY) {
 // are NEVER enumerated — the function only constructs a fresh object with
 // the public-shape fields (name, description, inputSchema, annotations).
 //
-// `opts.compressDescriptions` — when true (the tools/list call path),
-// the tool's top-level `description` is capped at TOOL_DESCRIPTION_MAX_BYTES
-// through compressDescription. Every registered description already fits
-// (tests/mcp-tools-list-description-budget.test.mjs), so on a passing build
-// both paths emit the same text; the cap is a runtime backstop, not a
-// second shape. When false (the describe_tool call path), text is passed
-// through untouched.
+// tools/list uses authored short copy. describe_tool keeps the original
+// field help, full per-operation contracts and structured result schemas.
 export function buildPublicTool(
   tool: ToolDef,
   opts: { compressDescriptions: boolean },
@@ -272,10 +272,12 @@ export function buildPublicTool(
     }
   }
 
+  applyGroup(publicTool, TOOL_REGISTRY, opts.compressDescriptions);
+  if (opts.compressDescriptions) applyListingCopy(publicTool);
   return publicTool;
 }
 
-export const TOOL_LIST_RESPONSE = TOOL_REGISTRY.map((tool) => buildPublicTool(tool, { compressDescriptions: true }));
+export const TOOL_LIST_RESPONSE = LISTED_TOOL_REGISTRY.map((tool) => buildPublicTool(tool, { compressDescriptions: true }));
 
 // What a ChatGPT request lists (see ../host-policy.ts): every tool except the
 // hidden ones, with copy that states plan facts without promoting or pricing a
