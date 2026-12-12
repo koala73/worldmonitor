@@ -1154,18 +1154,15 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
     const dedupKey = storyKey
       ? storyClaimKey(storyKey)
       : `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifySimpleHash(dedupMaterial)}`;
-    // A headline ending in its own source name is its bare headline (storyKey)
-    // and its whole title (creditedStoryKey, #12434). A claim on the whole
-    // title, taken by a feed repeating it verbatim or by a relay from before
-    // #12434, stops it too; once queued it takes that claim as well.
+    // A copy ending in its own source name is also claimed on its whole title
+    // (#12434): a claim there stops it, and once queued it takes that one too.
     const creditedClaimKey = storyKey && creditedStoryKey ? storyClaimKey(creditedStoryKey) : '';
     return await inDedupKeyOrder(dedupKey, async () => {
       let dedupResult = await upstashSetNx(dedupKey, '1', dedupTtl);
       // The existing claim is ours and was never queued: take it again.
       if (dedupResult === 'duplicate' && holdsUnreleasedDedupClaim(dedupKey)) dedupResult = 'new';
-      // The bare claim stays taken: the story already alerted. An unreadable
-      // whole-title claim counts as free.
-      if (dedupResult === 'new' && creditedClaimKey
+      // A whole-title claim that is unreadable, or that this relay never queued, is free.
+      if (dedupResult === 'new' && creditedClaimKey && !holdsUnreleasedDedupClaim(creditedClaimKey)
         && (await upstashPipeline([['GET', creditedClaimKey]], { timeoutMs: 1500 }))?.[0]?.result != null) dedupResult = 'duplicate';
       const dedupDecision = recordDedupOutcome(dedupResult, {
         surface: 'ais-relay',
@@ -1189,6 +1186,8 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
         console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
+        // The story alerted, so a feed repeating this credited title verbatim must not.
+        if (creditedClaimKey) await upstashSetNx(creditedClaimKey, '1', dedupTtl);
         // A repeat of an alerted story still goes to API webhook subscribers,
         // on the title identity they had before the story key. Each one filters
         // by its own importance floor, severity and keywords, so the sighting
@@ -1204,7 +1203,10 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       const ok = await upstashLpush('wm:events:queue', msg);
       if (ok) {
         unreleasedDedupClaims.delete(dedupKey);
-        if (creditedClaimKey) await upstashSetNx(creditedClaimKey, '1', dedupTtl);
+        if (creditedClaimKey) {
+          await upstashSetNx(creditedClaimKey, '1', dedupTtl);
+          unreleasedDedupClaims.delete(creditedClaimKey);
+        }
         if (fanout) teeApiFanout(eventType, msg);
         console.log(`[Notify] Queued ${dedupDecision.severity} event: ${eventType} — ${String(payload.title ?? '').slice(0, 60)}`);
         // Only here is the event new in the queue: a dedup hit above also

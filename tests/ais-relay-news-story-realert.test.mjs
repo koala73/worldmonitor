@@ -502,6 +502,32 @@ test('a feed repeating the credited title verbatim does not alert the story agai
   assert.deepEqual(titles(upstash.alerts()), [OWN_TAIL_TITLE], output());
 });
 
+test('a copy stopped by the bare headline\'s claim takes the whole-title claim too', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  await cycle([{ title: GAZA_HEADLINE, source: 'An Unlisted Aggregator' }]);
+  await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  // A third feed repeating the credited title verbatim keys on the whole title.
+  await cycle([{ title: OWN_TAIL_TITLE, source: 'Another Unlisted Feed' }]);
+  assert.deepEqual(titles(upstash.alerts()), [GAZA_HEADLINE], output());
+});
+
+test('a whole-title claim whose queue write failed does not stop a copy ending in its own source name', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  // A feed repeating the credited title claims the whole title, and neither
+  // the queue write nor the rollback lands.
+  upstash.state.failLpush = true;
+  upstash.state.failDel = true;
+  await cycle([{ title: OWN_TAIL_TITLE, source: 'An Unlisted Aggregator' }]);
+  assert.deepEqual(titles(upstash.alerts()), []);
+  upstash.state.failLpush = false;
+  upstash.state.failDel = false;
+  await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  assert.deepEqual(titles(upstash.alerts()), [OWN_TAIL_TITLE], output());
+  // Once that copy is queued, the whole-title claim holds for the feed again.
+  await cycle([{ title: OWN_TAIL_TITLE, source: 'An Unlisted Aggregator' }]);
+  assert.deepEqual(titles(upstash.alerts()), [OWN_TAIL_TITLE], output());
+});
+
 test('publishers the coverage history holds under the whole credited title still count', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
   upstash.state.coverage.set(newsPublisherCoverageKey(OWN_TAIL_TITLE), ['a', 'b', 'c', 'd', 'e'].map((family) => [family, Date.now() - 60_000]));
