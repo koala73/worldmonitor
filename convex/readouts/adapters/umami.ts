@@ -30,6 +30,14 @@ export interface UmamiPropertySplitSpec {
   propertyName: string;
 }
 
+export interface UmamiJointPropertyFilterSpec {
+  /** Caller-chosen key under `totalsByJointFilter[id]` / `row.byJointFilter[id]`. */
+  id: string;
+  event: string;
+  /** Every key/value pair must match on the same event instance (logical AND). */
+  match: Record<string, string>;
+}
+
 export interface UmamiDailyEventRow {
   day: string;
   startMs: number;
@@ -38,6 +46,7 @@ export interface UmamiDailyEventRow {
   counts: Record<string, number>;
   bySurface: Record<string, UmamiSurfaceCounts>;
   byProperty?: Record<string, Record<string, Record<string, number>>>;
+  byJointFilter?: Record<string, number>;
   pathMetrics?: Record<string, UmamiPathMetrics>;
 }
 
@@ -48,6 +57,7 @@ export interface UmamiEventsSnapshot {
   totals: Record<string, number>;
   totalsBySurface: Record<string, UmamiSurfaceCounts>;
   totalsByProperty?: Record<string, Record<string, Record<string, number>>>;
+  totalsByJointFilter?: Record<string, number>;
   totalsByPath?: Record<string, UmamiPathMetrics>;
 }
 
@@ -57,6 +67,7 @@ export interface FetchUmamiDailyEventsParams {
   eventNames: readonly string[];
   includeSurfaceSplit?: boolean;
   propertySplits?: readonly UmamiPropertySplitSpec[];
+  jointPropertyFilters?: readonly UmamiJointPropertyFilterSpec[];
   exactPaths?: readonly string[];
   origin?: string;
   websiteId?: string;
@@ -85,6 +96,43 @@ interface UmamiPropertyItem {
   total?: unknown;
 }
 
+interface UmamiEventDataProperty {
+  dataKey?: unknown;
+  stringValue?: unknown;
+  numberValue?: unknown;
+  dateValue?: unknown;
+  dataType?: unknown;
+}
+
+interface UmamiEventDataItem {
+  eventId?: unknown;
+  eventName?: unknown;
+  eventProperties?: unknown;
+}
+
+interface UmamiEventDataPageResponse {
+  data?: unknown;
+  count?: unknown;
+  page?: unknown;
+  pageSize?: unknown;
+}
+
+function extractEventPropertyValue(prop: UmamiEventDataProperty): string | null {
+  if (prop.dataType === 2) {
+    if (prop.numberValue !== null && prop.numberValue !== undefined) {
+      return String(prop.numberValue);
+    }
+    if (typeof prop.stringValue === "string") {
+      return prop.stringValue.replace(/\.0000$/, "");
+    }
+    return null;
+  }
+  if (typeof prop.stringValue === "string") return prop.stringValue;
+  if (prop.numberValue !== null && prop.numberValue !== undefined) return String(prop.numberValue);
+  if (typeof prop.dateValue === "string") return prop.dateValue;
+  return null;
+}
+
 function requireNonNegativeFinite(val: unknown, label: string): number {
   if (typeof val !== "number" || !Number.isFinite(val) || val < 0) {
     throw new AdapterFetchError("unexpected_shape", `${label} non-numeric count: ${String(val)}`, false);
@@ -108,6 +156,191 @@ function requireNonNegativeExpandedCount(val: unknown, label: string): number {
 
 const SLICE_CONCURRENCY = 2;
 const SUBQUERY_CONCURRENCY = 2;
+const EVENT_DATA_PAGE_SIZE = 2000;
+const MAX_EVENT_DATA_PAGES = 15;
+
+interface CompiledJointFilterGroup {
+  wantedKeys: Set<string>;
+  filters: Array<{ id: string; entries: Array<[string, string]> }>;
+}
+
+function buildJointFilterGroups(
+  jointPropertyFilters: readonly UmamiJointPropertyFilterSpec[],
+): {
+  totalsByJointFilter: Record<string, number>;
+  jointFiltersByEvent: Map<string, CompiledJointFilterGroup>;
+} {
+  const totalsByJointFilter: Record<string, number> = {};
+  const seenIds = new Set<string>();
+  const jointFiltersByEvent = new Map<string, CompiledJointFilterGroup>();
+
+  for (const filter of jointPropertyFilters) {
+    if (!filter.id || seenIds.has(filter.id)) {
+      throw new AdapterFetchError(
+        "invalid_filter",
+        `umami jointPropertyFilters invalid or duplicate id: "${filter.id}"`,
+        false,
+      );
+    }
+    const entries = Object.entries(filter.match);
+    if (!filter.event || entries.length === 0) {
+      throw new AdapterFetchError(
+        "invalid_filter",
+        `umami jointPropertyFilters "${filter.id}" must specify event and non-empty match`,
+        false,
+      );
+    }
+    seenIds.add(filter.id);
+    totalsByJointFilter[filter.id] = 0;
+    let group = jointFiltersByEvent.get(filter.event);
+    if (!group) {
+      group = { wantedKeys: new Set<string>(), filters: [] };
+      jointFiltersByEvent.set(filter.event, group);
+    }
+    for (const [key] of entries) {
+      group.wantedKeys.add(key);
+    }
+    group.filters.push({ id: filter.id, entries });
+  }
+
+  return { totalsByJointFilter, jointFiltersByEvent };
+}
+
+async function fetchSliceJointFilterCounts(opts: {
+  origin: string;
+  websiteId: string;
+  authHeaders: Record<string, string>;
+  day: string;
+  startAt: number;
+  endAt: number;
+  eventName: string;
+  group: CompiledJointFilterGroup;
+  byJointFilter: Record<string, number>;
+  fetchImpl?: FetchLike;
+  deadlineMs: number;
+  perRequestTimeoutMs: number;
+  signal: AbortSignal;
+}): Promise<{ truncated: boolean; note?: string }> {
+  const seenEventIds = new Set<string>();
+  const props = new Map<string, string>();
+  let page = 1;
+  let rowsRead = 0;
+
+  while (!opts.signal.aborted && page <= MAX_EVENT_DATA_PAGES) {
+    const eventDataUrl =
+      `${opts.origin}/api/websites/${encodeURIComponent(opts.websiteId)}/event-data` +
+      `?startAt=${opts.startAt}&endAt=${opts.endAt}&event=${encodeURIComponent(opts.eventName)}` +
+      `&page=${page}&pageSize=${EVENT_DATA_PAGE_SIZE}`;
+    const body = await fetchJsonWithPolicy<unknown>({
+      url: eventDataUrl,
+      headers: opts.authHeaders,
+      label: `umami event-data (${opts.day} ${opts.eventName} page=${page})`,
+      fetchImpl: opts.fetchImpl,
+      deadlineMs: opts.deadlineMs,
+      perRequestTimeoutMs: opts.perRequestTimeoutMs,
+      userAgent: UMAMI_UA,
+      signal: opts.signal,
+    });
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new AdapterFetchError(
+        "unexpected_shape",
+        `umami event-data (${opts.day} ${opts.eventName}) not an object`,
+        false,
+      );
+    }
+    const record = body as UmamiEventDataPageResponse;
+    if (!Array.isArray(record.data)) {
+      throw new AdapterFetchError(
+        "unexpected_shape",
+        `umami event-data (${opts.day} ${opts.eventName}) missing data array`,
+        false,
+      );
+    }
+    const reportedCount = requireNonNegativeExpandedCount(
+      record.count,
+      `umami event-data (${opts.day} ${opts.eventName}) count`,
+    );
+    if (record.page !== undefined && record.page !== null) {
+      const returnedPage = requireNonNegativeExpandedCount(
+        record.page,
+        `umami event-data (${opts.day} ${opts.eventName}) page`,
+      );
+      if (returnedPage !== page) {
+        return {
+          truncated: true,
+          note: `umami event-data (${opts.day} ${opts.eventName}) returned page=${returnedPage} when requesting page=${page}`,
+        };
+      }
+    }
+    if (reportedCount === 0) {
+      return { truncated: false };
+    }
+    if (record.data.length === 0) {
+      return {
+        truncated: true,
+        note: `umami event-data (${opts.day} ${opts.eventName}) returned empty page ${page} before count=${reportedCount}`,
+      };
+    }
+
+    let newEventsOnPage = 0;
+    for (const item of record.data as UmamiEventDataItem[]) {
+      if (
+        !item ||
+        typeof item !== "object" ||
+        typeof item.eventId !== "string" ||
+        !Array.isArray(item.eventProperties)
+      ) {
+        throw new AdapterFetchError(
+          "unexpected_shape",
+          `umami event-data (${opts.day} ${opts.eventName}) malformed event item`,
+          false,
+        );
+      }
+      if (typeof item.eventName === "string" && item.eventName !== opts.eventName) continue;
+      if (seenEventIds.has(item.eventId)) continue;
+      seenEventIds.add(item.eventId);
+      newEventsOnPage++;
+      props.clear();
+      for (const prop of item.eventProperties as UmamiEventDataProperty[]) {
+        if (!prop || typeof prop !== "object" || typeof prop.dataKey !== "string") {
+          throw new AdapterFetchError(
+            "unexpected_shape",
+            `umami event-data (${opts.day} ${opts.eventName}) malformed eventProperty`,
+            false,
+          );
+        }
+        if (!opts.group.wantedKeys.has(prop.dataKey)) continue;
+        const val = extractEventPropertyValue(prop);
+        if (val !== null) props.set(prop.dataKey, val);
+      }
+      for (const filter of opts.group.filters) {
+        if (filter.entries.every(([k, expected]) => props.get(k) === expected)) {
+          opts.byJointFilter[filter.id] = (opts.byJointFilter[filter.id] ?? 0) + 1;
+        }
+      }
+    }
+
+    if (newEventsOnPage === 0) {
+      return {
+        truncated: true,
+        note: `umami event-data (${opts.day} ${opts.eventName}) page ${page} yielded 0 new events before count=${reportedCount}`,
+      };
+    }
+    rowsRead += record.data.length;
+    if (rowsRead >= reportedCount) {
+      return { truncated: false };
+    }
+    if (page >= MAX_EVENT_DATA_PAGES) {
+      return {
+        truncated: true,
+        note: `umami event-data (${opts.day} ${opts.eventName}) hit ${MAX_EVENT_DATA_PAGES}-page cap (read=${rowsRead}, total=${reportedCount})`,
+      };
+    }
+    page++;
+  }
+
+  return { truncated: false };
+}
 
 async function runWithConcurrency<T, R>(
   items: readonly T[],
@@ -172,12 +405,13 @@ async function runWithConcurrency<T, R>(
 }
 
 /**
- * Fetches Umami event counts (and optional `surface` / custom property splits
- * and exact path metrics) one UTC day at a time, running day slices and
- * per-day secondary reads with small bounded concurrency so multi-day
- * interactive MCP queries stay well inside Edge/Convex time budgets without
- * overloading Umami Postgres. Umami's `endAt` is inclusive, so every slice
- * requests `endAt = slice.endMs - 1` to avoid double-counting boundary ms.
+ * Fetches Umami event counts (and optional `surface`, custom property splits,
+ * joint multi-property filters via paginated `/event-data`, and exact path
+ * metrics) one UTC day at a time, running day slices and per-day secondary
+ * reads with small bounded concurrency so multi-day interactive MCP queries
+ * stay well inside Edge/Convex time budgets without overloading Umami Postgres.
+ * Umami's `endAt` is inclusive, so every slice requests
+ * `endAt = slice.endMs - 1` to avoid double-counting boundary ms.
  * Fails all-or-nothing on any slice error so partial numbers never leak.
  */
 export async function fetchUmamiDailyEvents(
@@ -225,6 +459,7 @@ export async function fetchUmamiDailyEvents(
       params.eventNames.map((e) => [e, { dashboard: 0, proPage: 0 }]),
     );
     const propertySplits = params.propertySplits ?? [];
+    const jointPropertyFilters = params.jointPropertyFilters ?? [];
     const exactPaths = params.exactPaths ?? [];
     const wantedPathSet = new Set(exactPaths);
     const totalsByProperty: Record<string, Record<string, Record<string, number>>> = {};
@@ -232,11 +467,12 @@ export async function fetchUmamiDailyEvents(
       totalsByProperty[split.event] ??= {};
       totalsByProperty[split.event]![split.propertyName] ??= {};
     }
+    const { totalsByJointFilter, jointFiltersByEvent } = buildJointFilterGroups(jointPropertyFilters);
     const totalsByPath: Record<string, UmamiPathMetrics> = Object.fromEntries(
       exactPaths.map((p) => [p, { visits: 0, visitors: 0, pageviews: 0 }]),
     );
-    let pathPaginationTruncated = false;
-    const pathTruncationNotes: string[] = [];
+    let paginationTruncated = false;
+    const truncationNotes: string[] = [];
     const PATH_PAGE_LIMIT = 500;
     const MAX_PATH_PAGES = 10;
 
@@ -278,14 +514,44 @@ export async function fetchUmamiDailyEvents(
         byProperty[split.event] ??= {};
         byProperty[split.event]![split.propertyName] ??= {};
       }
+      const byJointFilter: Record<string, number> = Object.fromEntries(
+        jointPropertyFilters.map((f) => [f.id, 0]),
+      );
       const pathMetrics: Record<string, UmamiPathMetrics> = Object.fromEntries(
         exactPaths.map((p) => [p, { visits: 0, visitors: 0, pageviews: 0 }]),
       );
 
-      let slicePathTruncated = false;
+      let sliceTruncated = false;
       const sliceTruncationNotes: string[] = [];
 
       const subTasks: Array<() => Promise<void>> = [];
+
+      // Schedule multi-page /event-data scans first so they start immediately
+      // under SUBQUERY_CONCURRENCY instead of queuing behind single-RTT splits.
+      for (const [eventName, group] of jointFiltersByEvent) {
+        if (wantedSet.has(eventName) && (counts[eventName] ?? 0) <= 0) continue;
+        subTasks.push(async () => {
+          const outcome = await fetchSliceJointFilterCounts({
+            origin,
+            websiteId,
+            authHeaders,
+            day: slice.day,
+            startAt,
+            endAt,
+            eventName,
+            group,
+            byJointFilter,
+            fetchImpl: params.fetchImpl,
+            deadlineMs,
+            perRequestTimeoutMs: perReqTimeoutMs,
+            signal: batchAbort.signal,
+          });
+          if (outcome.truncated) {
+            sliceTruncated = true;
+            if (outcome.note) sliceTruncationNotes.push(outcome.note);
+          }
+        });
+      }
 
       if (params.includeSurfaceSplit) {
         for (const eventName of params.eventNames) {
@@ -407,7 +673,7 @@ export async function fetchUmamiDailyEvents(
             page++;
           }
           if (lastPageFull && foundPaths.size < wantedPathSet.size) {
-            slicePathTruncated = true;
+            sliceTruncated = true;
             const missing = exactPaths.filter((p) => !foundPaths.has(p)).join(", ");
             sliceTruncationNotes.push(
               `umami path (${slice.day}) hit ${MAX_PATH_PAGES * PATH_PAGE_LIMIT}-row cap without finding: ${missing}`,
@@ -427,14 +693,15 @@ export async function fetchUmamiDailyEvents(
           counts,
           bySurface,
           ...(propertySplits.length > 0 ? { byProperty } : {}),
+          ...(jointPropertyFilters.length > 0 ? { byJointFilter } : {}),
           ...(exactPaths.length > 0 ? { pathMetrics } : {}),
         },
-        slicePathTruncated,
+        sliceTruncated,
         sliceTruncationNotes,
       };
     });
 
-    for (const { row, slicePathTruncated, sliceTruncationNotes } of sliceResults) {
+    for (const { row, sliceTruncated, sliceTruncationNotes } of sliceResults) {
       days.push(row);
       for (const eventName of params.eventNames) {
         totals[eventName] = (totals[eventName] ?? 0) + (row.counts[eventName] ?? 0);
@@ -450,6 +717,12 @@ export async function fetchUmamiDailyEvents(
           }
         }
       }
+      if (row.byJointFilter) {
+        for (const filter of jointPropertyFilters) {
+          totalsByJointFilter[filter.id] =
+            (totalsByJointFilter[filter.id] ?? 0) + (row.byJointFilter[filter.id] ?? 0);
+        }
+      }
       if (row.pathMetrics) {
         for (const p of exactPaths) {
           const dayEntry = row.pathMetrics[p];
@@ -460,9 +733,9 @@ export async function fetchUmamiDailyEvents(
           totalEntry.pageviews += dayEntry.pageviews;
         }
       }
-      if (slicePathTruncated) {
-        pathPaginationTruncated = true;
-        pathTruncationNotes.push(...sliceTruncationNotes);
+      if (sliceTruncated) {
+        paginationTruncated = true;
+        truncationNotes.push(...sliceTruncationNotes);
       }
     }
 
@@ -475,15 +748,16 @@ export async function fetchUmamiDailyEvents(
         totals,
         totalsBySurface,
         ...(propertySplits.length > 0 ? { totalsByProperty } : {}),
+        ...(jointPropertyFilters.length > 0 ? { totalsByJointFilter } : {}),
         ...(exactPaths.length > 0 ? { totalsByPath } : {}),
       },
       {
-        complete: !pathPaginationTruncated,
-        partial: pathPaginationTruncated,
-        truncated: pathPaginationTruncated,
+        complete: !paginationTruncated,
+        partial: paginationTruncated,
+        truncated: paginationTruncated,
         slicesRead: slices.length,
         slicesTotal: slices.length,
-        ...(pathTruncationNotes.length > 0 ? { notes: pathTruncationNotes } : {}),
+        ...(truncationNotes.length > 0 ? { notes: truncationNotes } : {}),
       },
       { asOfMs: now, ageMs: 0, stale: false },
     );
