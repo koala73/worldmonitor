@@ -62,7 +62,7 @@ function d0ReachRows(before: D0ReachMetrics, after: D0ReachMetrics): string[][] 
 
 export function evaluateLifecycleReadout(
   result: AdapterResult<LifecycleExperimentReadout>,
-  opts: { period: string; now: number; latestEnrolledAt?: number | null },
+  opts: { period: string; now: number; latestEnrolledAt?: number | null; alertedHoldoutLeakAt?: number },
 ): SpecEvaluation {
   if (result.error || !result.value) {
     const errMsg = result.error?.message ?? "convex-table adapter failed";
@@ -146,7 +146,7 @@ export function evaluateLifecycleReadout(
   ];
 
   const immediateAlerts: ImmediateAlertTrigger[] = [];
-  if (holdoutLeak) {
+  if (holdoutLeak && holdout.holdoutLeakLatestAt >= (opts.alertedHoldoutLeakAt ?? 0)) {
     immediateAlerts.push({
       eventKey: `holdout_leak_${holdout.holdoutLeakLatestAt}`,
       dedupeScope: "event",
@@ -448,6 +448,10 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
     })) as {
       latestEnrolledAt?: number | null;
     } | null;
+    const alertedHoldoutLeakAt = (await ctx.runQuery(
+      internal.lifecycle.readout.getAlertedHoldoutLeakAt,
+      {},
+    )) as number;
     const result = await fetchLifecycleCohortMetrics({
       ctx: { runQuery: ctx.runQuery as LifecycleQueryRunner["runQuery"] },
       now: ctx.now,
@@ -457,6 +461,7 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
       period: ctx.period,
       now: ctx.now,
       latestEnrolledAt: bounds?.latestEnrolledAt ?? null,
+      alertedHoldoutLeakAt,
     });
   },
 };

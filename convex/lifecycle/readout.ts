@@ -17,6 +17,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalAction, internalQuery } from "../_generated/server";
 import { hasAccessAt } from "../payments/subscriptionHelpers";
+import { alertExperimentId } from "../readouts/types";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
 import {
   getEffectiveLifecycleCutoffMs,
@@ -480,6 +481,30 @@ export const readLifecycleReadoutPage = internalQuery({
       isDone: page.isDone,
       continueCursor: page.continueCursor,
     };
+  },
+});
+
+const HOLDOUT_LEAK_ALERT_PREFIX = "holdout_leak_";
+
+/**
+ * Newest leaked-email time already claimed as a holdout-leak alert (0 when none).
+ * Deleting the newest leaked account lowers `holdoutLeakLatestAt` to an older leak
+ * that was never keyed; the spec alerts only at or above this floor.
+ */
+export const getAlertedHoldoutLeakAt = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<number> => {
+    const row = await ctx.db
+      .query("readoutRuns")
+      .withIndex("by_experiment_period", (q) =>
+        q
+          .eq("experimentId", alertExperimentId("lifecycle-experiment"))
+          .gte("period", HOLDOUT_LEAK_ALERT_PREFIX)
+          .lt("period", "holdout_leak`"),
+      )
+      .order("desc")
+      .first();
+    return row ? Number(row.period.slice(HOLDOUT_LEAK_ALERT_PREFIX.length)) || 0 : 0;
   },
 });
 

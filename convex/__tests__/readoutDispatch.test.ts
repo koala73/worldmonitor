@@ -1964,5 +1964,40 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
       expect(alertKeys).toHaveLength(3);
       expect(new Set(alertKeys).size).toBe(3);
     });
+
+    test("lifecycle-experiment: deleting the newest leaked account does not re-alert the older leak", async () => {
+      const t = convexTest(schema, modules);
+      await enroll(t, "u_treat_1", "treatment");
+      await enroll(t, "u_hold_1", "holdout");
+      await enroll(t, "u_hold_2", "holdout");
+      await leakEmail(t, "u_hold_1", "s0");
+      await leakEmail(t, "u_hold_2", "s0");
+
+      const alertKeys: string[] = [];
+      const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+        if (req.idempotencyKey?.startsWith("alert/")) alertKeys.push(req.idempotencyKey);
+        return { sent: true, id: `re_${req.idempotencyKey}` };
+      };
+
+      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+
+      await t.run(async (ctx) => {
+        const emails = await ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        const enrollments = await ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        for (const row of [...emails, ...enrollments]) await ctx.db.delete(row._id);
+      });
+      const dec13 = await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+      // The leak is still on record: the digest row stays red.
+      const row = dec13.renderedData.activeRows.find((r) => r.experimentId === "lifecycle-experiment");
+      expect(row?.verdict).toBe("BROKEN");
+    });
   });
 });

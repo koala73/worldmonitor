@@ -298,6 +298,7 @@
 *Could not find public function for 'investigations:upsertCandidate'*
 *Could not find public function for 'investigations:upsertSensor'*
 *Could not find public function for 'investigations:voteInvestigation'*
+*Could not find public function for 'lifecycle/readout:getAlertedHoldoutLeakAt'*
 *Could not find public function for 'lifecycle/readout:getLifecycleEnrollmentBounds'*
 *Could not find public function for 'lifecycle/readout:getLifecycleExperimentReadout'*
 *Could not find public function for 'lifecycle/readout:getWeeklyReadoutState'*
