@@ -18,6 +18,7 @@ import {
   buildPublicTool,
 } from '../api/mcp/registry/index.ts';
 import {
+  AGENT_GUIDE,
   TOOL_LIST_MAX_BYTES,
   TOOL_LIST_TOOL_MAX_BYTES,
   TOOL_LIST_SCHEMA_MAX_DEPTH,
@@ -83,7 +84,36 @@ describe('tools/list still lets an agent call every tool', () => {
     }
   });
 
-  it('get_country_brief_section names every section and each section\'s argument keys in tools/list', () => {
+  it('shows JSON enum values that the country section validator accepts as written', () => {
+    const tool = TOOL_REGISTRY.find(t => t.name === 'get_country_brief_section');
+    const doc = TOOL_LIST_RESPONSE.find(t => t.name === tool.name).inputSchema.properties.arguments.description;
+    for (const [section, key, args] of [
+      ['flows', 'anomalies_only', { reporter_code: '840' }],
+      ['disruptions', 'ongoingOnly', {}],
+      ['exposure', 'hs2', { iso2: 'DE' }],
+    ]) {
+      const entry = doc.split(`${section}: `)[1].split(';')[0];
+      const choices = entry.match(new RegExp(`${key}[?]?=([^, ]+)`))[1].split('|');
+      for (const choice of choices) {
+        const value = JSON.parse(choice);
+        assert.doesNotThrow(() => tool._validateArgs({ section, arguments: { ...args, [key]: value } }));
+      }
+    }
+  });
+
+  it('states fixed country coverage and omits unusable vessel and flight filters', () => {
+    const listed = TOOL_LIST_RESPONSE.find(t => t.name === 'get_country_brief_section');
+    const doc = listed.inputSchema.properties.arguments.description;
+    assert.doesNotMatch(listed.description, /oneOf/);
+    assert.match(AGENT_GUIDE, /describe_tool[^.]*get_country_brief_section[^.]*argument schema/);
+    assert.match(doc, /monthlyTrade[^;]*Malaysia only/);
+    assert.equal(COUNTRY_READERS.monthlyTrade.args.parse({}).country, 'MY');
+    assert.match(doc, /; vessels: none;/);
+    assert.doesNotMatch(doc, /; flights: [^;]*page_size/);
+    assert.equal(COUNTRY_READERS.flights.args.parse({}).page_size, 100);
+  });
+
+  it('get_country_brief_section names every section and its configurable argument keys in tools/list', () => {
     const listed = TOOL_LIST_RESPONSE.find((tool) => tool.name === 'get_country_brief_section');
     assert.equal(listed.inputSchema.oneOf, undefined);
     assert.deepEqual(listed.inputSchema.properties.section.enum, Object.keys(COUNTRY_READERS));
@@ -97,6 +127,8 @@ describe('tools/list still lets an agent call every tool', () => {
       for (const key of keys) {
         const required = (schema.required ?? []).includes(key);
         const property = schema.properties[key];
+        if (section === 'vessels' && /^(ne|sw)_(lat|lon)$/.test(key)) continue;
+        if (section === 'flights' && key === 'page_size') continue;
         // A key with one fixed value: shown with that value when the call must
         // send it (housing, imf), left out when it is optional.
         if (property.const !== undefined) {
@@ -105,7 +137,7 @@ describe('tools/list still lets an agent call every tool', () => {
           continue;
         }
         const name = required ? key : `${key}?`;
-        const expected = property.enum ? `${name}=${property.enum.join('|')}` : name;
+        const expected = property.enum ? `${name}=${property.enum.map(value => JSON.stringify(value)).join('|')}` : name;
         assert.ok(listed.includes(expected), `section ${section} does not list ${expected}`);
       }
     }

@@ -289,7 +289,7 @@ describe('outputSchema read from describe_tool', () => {
   // tools/list ships no outputSchema (Claude Connectors Directory 250 KB limit).
   const listed = (name) => tool(name, { outputSchema: undefined });
   const describeAll = (tools) => (name) => ({
-    body: rpcResult({ content: [], structuredContent: { name, outputSchema: tools.find((t) => t.name === name) ? OUTPUT_SCHEMA : undefined } }),
+    body: rpcResult({ content: [], structuredContent: tools.some(t => t.name === name) ? tool(name) : { error: 'unknown_tool' } }),
   });
 
   it('validates a call against the describe_tool schema when tools/list carries none', async () => {
@@ -301,6 +301,27 @@ describe('outputSchema read from describe_tool', () => {
     const bad = fakeFetch(tools, () => ({ body: rpcResult({ content: [], structuredContent: { data: { wrong: true } } }) }), describeAll(tools));
     const failed = await runCanary({ key: 'wm_test', fetchImpl: bad.fetchImpl, ...FAST });
     assert.equal(failed.results[0].kind, 'schema', 'the schema from describe_tool must still catch a drifting answer');
+  });
+
+  for (const [reason, definition] of [
+    ['empty output schema', tool('get_a', { outputSchema: {} })],
+    ['wrong tool name', tool('get_b')],
+  ]) {
+    it(`rejects a described definition with ${reason} before calling the tool`, async () => {
+      const { fetchImpl, calls } = fakeFetch([listed('get_a')], () => ({ body: rpcResult(GOOD) }),
+        () => ({ body: rpcResult({ content: [], structuredContent: definition }) }));
+      const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+      assert.equal(report.results[0].kind, 'schema_invalid');
+      assert.equal(summarize(report).healthy, false);
+      assert.deepEqual(calls, []);
+    });
+  }
+
+  it('also rejects an empty output schema supplied directly by tools/list', async () => {
+    const { fetchImpl, calls } = fakeFetch([tool('get_a', { outputSchema: {} })], () => ({ body: rpcResult(GOOD) }));
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.equal(report.results[0].kind, 'schema_invalid');
+    assert.deepEqual(calls, []);
   });
 
   it('reads each tool schema once, even when the call is retried', async () => {

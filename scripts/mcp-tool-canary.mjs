@@ -41,6 +41,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 import { formatSafeError } from './mcp-smoke-http.mjs';
+import { collectToolSchemaWireFailures } from './mcp-schema-wire-check.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 
 export const DEFAULT_MCP_URL = 'https://worldmonitor.app/mcp';
@@ -421,7 +422,10 @@ export async function runCanary({
   // transient failure.
   const describedSchemas = new Map();
   async function withOutputSchema(tool) {
-    if (tool.outputSchema) return { tool };
+    if (tool.outputSchema !== undefined) {
+      const [error] = collectToolSchemaWireFailures([tool], { requireOutputSchema: true });
+      return error ? { error: truncate(error, 200) } : { tool };
+    }
     if (!describedSchemas.has(tool.name)) {
       let failure = 'not read';
       for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -431,12 +435,19 @@ export async function runCanary({
         if (budgetSpent()) return { budgetSpent: true };
         const r = await rpc('tools/call', { name: 'describe_tool', arguments: { tool_name: tool.name } });
         const verdict = evaluateCall(r, null);
-        const outputSchema = verdict.ok ? verdict.structuredContent.outputSchema : undefined;
-        if (outputSchema && typeof outputSchema === 'object') {
-          describedSchemas.set(tool.name, outputSchema);
-          break;
+        const definition = verdict.structuredContent;
+        if (!verdict.ok) {
+          failure = `describe_tool ${verdict.kind}: ${verdict.detail}`;
+        } else if (definition.name !== tool.name) {
+          failure = 'describe_tool returned a missing or mismatched tool name';
+        } else {
+          const [defect] = collectToolSchemaWireFailures([definition], { requireOutputSchema: true });
+          if (!defect) {
+            describedSchemas.set(tool.name, definition.outputSchema);
+            break;
+          }
+          failure = truncate(defect, 200);
         }
-        failure = verdict.ok ? 'describe_tool returned no outputSchema' : `describe_tool ${verdict.kind}: ${verdict.detail}`;
         // A retry that cannot start inside the budget is not waited for; the
         // first failure stands.
         if (attempt === 1) {

@@ -41,7 +41,7 @@ function countrySectionArguments(params: Record<string, unknown>) {
 
 // What each section reader returns and what its arguments mean. The zod
 // schemas in shared/country-brief-host.ts carry the constraints; the prose
-// here is what tools/list advertises on every nested `arguments` property, so
+// here is what describe_tool returns on every nested `arguments` property, so
 // an agent can fill a branch without a failed call first. The module-load
 // guard below fails when a reader gains an argument this map does not cover.
 const ISO2 = 'Country to read, as an ISO 3166-1 alpha-2 code such as "DE".';
@@ -99,7 +99,7 @@ const COUNTRY_SECTION_DOCS: Record<CountryReader, { summary: string; args: Recor
 // tools/list form of `arguments`: one line naming each section's keys ("?"
 // marks an optional one), with the value a fixed key must carry and the
 // choices of an enumerated one, so a call can be filled from the list alone.
-// An optional key with one fixed value changes nothing and is left out. The 41
+// Omit optional keys that cannot change the result. The 41
 // described oneOf branches are 27 KB and nest 8 levels, past the tools/list
 // budgets; describe_tool returns them.
 function listedSectionArguments(): string {
@@ -107,9 +107,13 @@ function listedSectionArguments(): string {
     const schema = z.toJSONSchema(COUNTRY_READERS[section].args, { io: 'input' }) as { properties?: Record<string, { const?: unknown; enum?: unknown[] }>; required?: string[] };
     const keys = Object.entries(schema.properties ?? {}).flatMap(([key, property]) => {
       const required = schema.required?.includes(key) === true;
-      if (property.const !== undefined) return required ? [`${key}="${String(property.const)}"`] : [];
+      // Only zero bounds and 100-row pages are valid for these readers.
+      // Neither constraint emits a JSON Schema const.
+      const vesselBound = section === 'vessels' && ['ne_lat', 'ne_lon', 'sw_lat', 'sw_lon'].includes(key);
+      if (!required && (vesselBound || (section === 'flights' && key === 'page_size'))) return [];
+      if (property.const !== undefined) return required ? [`${key}=${JSON.stringify(property.const)}`] : [];
       const name = required ? key : `${key}?`;
-      return [property.enum ? `${name}=${property.enum.join('|')}` : name];
+      return [property.enum ? `${name}=${property.enum.map(value => JSON.stringify(value)).join('|')}` : name];
     });
     return `${section}: ${keys.join(', ') || 'none'}`;
   }).join('; ');
@@ -222,7 +226,7 @@ export const COUNTRY_VIEW_TOOLS: ToolDef[] = [{
 }, {
   name: 'get_country_brief_section',
   title: 'Structured country data, one section',
-  description: 'Read one named structured data section for a country, raw values without narrative, and return {state: ready|locked|unavailable, section, value, retrievedAt, reason}. 41 readers selected by section: country facts and risk, energy, reservoirs and maritime, markets, trade, supply chain, resilience and demographics, defense, NO2 activity, China signals, housing and IMF macro, military flights, AIS vessels, the USNI fleet and signalsRaw; each oneOf branch documents one section. Each section takes its own arguments object (key names differ: country_code, countryCode or iso2; numeric M49 codes for trade; HS codes for products) and rejects unknown keys. flights pages 100 rows at a time through cursor. signalsRaw returns attributed earthquake, Internet-outage, travel-advisory and thermal samples and needs a verified same-country paid panel token; every other section works with an ordinary paid credential. Unavailable evidence is unknown, not zero. Requires a paid plan; one downstream read, weight 2 on API plans.',
+  description: 'Read one named structured data section for a country, raw values without narrative, and return {state: ready|locked|unavailable, section, value, retrievedAt, reason}. 41 readers selected by section: country facts and risk, energy, reservoirs and maritime, markets, trade, supply chain, resilience and demographics, defense, NO2 activity, China signals, housing and IMF macro, military flights, AIS vessels, the USNI fleet and signalsRaw. Each section takes its own arguments object (key names differ: country_code, countryCode or iso2; M49 strings for trade; HS codes for products) and rejects unknown keys. flights pages 100 rows at a time through cursor. signalsRaw returns attributed earthquake, Internet-outage, travel-advisory and thermal samples. Both signalsRaw and countrySignals require a verified same-country paid panel token. Unavailable evidence is unknown, not zero. Requires a paid plan; one downstream read, weight 2 on API plans.',
   _subscriptionOnly: true,
   _weight: 2,
   _outputBudgetBytes: COUNTRY_SECTION_BUDGET_BYTES,
@@ -246,7 +250,7 @@ export const COUNTRY_VIEW_TOOLS: ToolDef[] = [{
   },
   _listInputProperties: {
     section: { type: 'string', enum: Object.keys(COUNTRY_READERS), description: 'Dataset to read. countrySignals and signalsRaw need a panel_request for the same country as arguments.country_code.' },
-    arguments: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: `Arguments for the chosen section; unknown keys are rejected and "?" marks an optional key. country_code, countryCode and iso2 take an ISO 3166-1 alpha-2 code such as "DE"; reporter_code and reporting_country a UN M49 code such as "840"; chokepointId and chokepoint_id a registry id such as "hormuz_strait" or "suez"; hs2 an HS chapter such as "27". Keys per section: ${listedSectionArguments()}` },
+    arguments: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: `Arguments for the chosen section; unknown keys are rejected and "?" marks an optional key. country_code, countryCode and iso2 take an ISO 3166-1 alpha-2 code such as "DE"; reporter_code and reporting_country a UN M49 code such as "840"; chokepointId and chokepoint_id a registry id such as "hormuz_strait" or "suez"; hs2 an HS chapter such as "27". monthlyTrade covers Malaysia only. vessels returns a global snapshot. Keys per section: ${listedSectionArguments()}` },
   },
   outputSchema: {
     type: 'object',
