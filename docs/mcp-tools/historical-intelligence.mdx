@@ -8,7 +8,7 @@ Part of the [MCP Tools Reference](/mcp-tools-reference), which indexes every too
 
 The `curl` examples assume `export WM_KEY="wm_…"`. With an OAuth token, replace `-H "X-WorldMonitor-Key: $WM_KEY"` with `-H "Authorization: Bearer $TOKEN"`.
 
-These three Pro-gated tools read the durable history store that the history collectors append to after each run. They share one record shape — `id`, `domain`, `resource`, `country`, `category`, `title`, `summary`, `sourceUrl`, `occurredAt`, `ingestedAt`, `score` — so a client can hold a single parser for all three.
+These three subscription operations read the durable history store that the history collectors append to after each run. They share one record shape — `id`, `domain`, `resource`, `country`, `category`, `title`, `summary`, `sourceUrl`, `occurredAt`, `ingestedAt`, `score` — so a client can hold a single parser for all three.
 
 ### Domains
 
@@ -42,6 +42,8 @@ This is a deliberate, documented posture rather than an oversight; the full deci
 </Warning>
 
 ### `search_intel_history`
+
+The default `mode` is `search`. Use `mode: "timeline"` for [time order](#get_intel_timeline) or `mode: "similar"` for [precedents](#get_similar_events). Omit `query` in both modes. The table below applies to search.
 
 Semantic search over the stored history, ranked by similarity to a free-text query. The route embeds your query with the same model the stored vectors were written under, so phrasing close to how an analyst would describe the event ranks best. Optional `domain`, `country`, and an `occurredAt` window narrow the candidate set before ranking. Each record carries a cosine-similarity `score` in `[-1, 1]`; higher is closer.
 
@@ -78,6 +80,8 @@ curl -s https://worldmonitor.app/mcp \
 
 ### `get_intel_timeline`
 
+New clients can call `search_intel_history` with `{"mode":"timeline","country":"UA"}`. The earlier name remains callable with the parameters below.
+
 Reverse-chronological read of the stored history for one scope. Pure index read — no embedding and no ranking — so ordering is by `occurredAt` alone and every record's `score` is `0`.
 
 At least one of `domain`, `country` or `region` is required. Domain and country are the two indexed scopes on the store; an unscoped read has no index to serve it and is rejected rather than run as a table scan. The rule is enforced inside the tool body, not by the input schema (`required` is empty), so schema-validating clients will not pre-catch it — the server rejects the call with a JSON-RPC `-32602` Invalid params error and `error.data.violations` naming the fields. Supplying `domain` with `country` or `region` narrows to their intersection.
@@ -93,7 +97,7 @@ A `region` reads each member country and merges them into one newest-first page.
 | `region` | string | one of the three | Region slug, e.g. "southern-africa" or "mena" (at most 25 countries). Not combinable with `country` or `cursor` |
 | `from` | number | no | Earliest `occurredAt`, Unix epoch milliseconds, inclusive. Omit for no lower bound |
 | `to` | number | no | Latest `occurredAt`, Unix epoch milliseconds, inclusive. Omit for no upper bound |
-| `limit` | integer | no | Maximum events. Returns 40 when omitted and caps at 40 — the schema declares `maximum: 40`, and larger values are clamped |
+| `limit` | integer | no | Maximum events. Returns 40 when omitted and caps at 40 — the schema declares `maximum: 40`, and larger values are rejected |
 
 - **API endpoint:** `GET /api/intelligence/v1/get-intel-timeline`
 - **Access:** `subscription` — requires a Pro subscription. RPC tool: no `summary` argument (use `jmespath` to trim the response).
@@ -108,13 +112,15 @@ curl -s https://worldmonitor.app/mcp \
   -d '{
     "jsonrpc":"2.0","id":1,
     "method":"tools/call",
-    "params":{"name":"get_intel_timeline","arguments":{"country":"UA","domain":"conflict","limit":50}}
+    "params":{"name":"search_intel_history","arguments":{"mode":"timeline","country":"UA","domain":"conflict","limit":40}}
   }'
 ```
 
 </CodeGroup>
 
 ### `get_similar_events`
+
+New clients can call `search_intel_history` with `{"mode":"similar","situation":"A drought reduces grain exports"}`. The earlier name remains callable with the parameters below.
 
 Historical precedents for a situation you describe. Same vector search as `search_intel_history` over a longer input: `situation` is a description of a developing situation rather than a search phrase, and a sentence or two of context ranks better than a keyword. The result set is deliberately small because it is read as a precedent list, not scrolled.
 
@@ -143,7 +149,7 @@ curl -s https://worldmonitor.app/mcp \
   -d '{
     "jsonrpc":"2.0","id":1,
     "method":"tools/call",
-    "params":{"name":"get_similar_events","arguments":{"situation":"a naval blockade closes a major grain export corridor for weeks"}}
+    "params":{"name":"search_intel_history","arguments":{"mode":"similar","situation":"a naval blockade closes a major grain export corridor for weeks"}}
   }'
 ```
 

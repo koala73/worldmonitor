@@ -730,7 +730,7 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
   });
 
   it('advertises response_mode and the spoken outputSchema branch only on tools with a narrator', () => {
-    for (const tool of registry) {
+    for (const tool of mod.LISTED_TOOL_REGISTRY) {
       const pub = publicTools.get(tool.name);
       const expected = SPOKEN_TOOLS.includes(tool.name);
       assert.equal(tool._spoken !== undefined, expected, `${tool.name}: narrator roster`);
@@ -905,7 +905,7 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
   });
 
   it('advertises spoken_language beside response_mode, and only there', () => {
-    for (const tool of registry) {
+    for (const tool of mod.LISTED_TOOL_REGISTRY) {
       const pub = publicTools.get(tool.name);
       const expected = SPOKEN_TOOLS.includes(tool.name);
       assert.equal('spoken_language' in pub.inputSchema.properties, expected, `${tool.name}: spoken_language advertised`);

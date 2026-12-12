@@ -16,7 +16,7 @@ import {
   MCP_TOOL_CATEGORIES,
   TOOL_CATEGORY_BY_NAME,
 } from '../api/mcp/domains.ts';
-import { TOOL_LIST_RESPONSE, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { LISTED_TOOL_REGISTRY, TOOL_LIST_RESPONSE, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 import {
   JSON_DOMAIN_SURFACES,
   MARKDOWN_DOMAIN_SURFACES,
@@ -75,7 +75,7 @@ describe('MCP tool categories (U3)', () => {
     assert.deepEqual(card.toolCategories, CATEGORY_IDS, 'toolCategories must equal the category table ids in order');
     assert.deepEqual(card.tags, MCP_TAGS);
     assert.ok(card.tags.includes('trade') && card.tags.includes('tariffs'), 'card tags must advertise trade and tariffs');
-    assert.equal(card.tools.length, TOOL_REGISTRY.length);
+    assert.equal(card.tools.length, LISTED_TOOL_REGISTRY.length);
     for (const tool of card.tools) {
       assert.equal(tool._meta?.['worldmonitor/category'], TOOL_CATEGORY_BY_NAME[tool.name], tool.name);
     }

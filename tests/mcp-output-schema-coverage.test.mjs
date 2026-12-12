@@ -562,8 +562,8 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
     assert.deepEqual(tools, mod.TOOL_LIST_RESPONSE, 'tools/list must preserve the registry wire value exactly');
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      mod.__testing__.TOOL_REGISTRY.map((tool) => tool.name).sort(),
-      'tools/list names must match TOOL_REGISTRY exactly',
+      mod.LISTED_TOOL_REGISTRY.map((tool) => tool.name).sort(),
+      'tools/list names must match LISTED_TOOL_REGISTRY exactly',
     );
     const listedWithSchema = tools.filter((t) => t.outputSchema !== undefined).map((t) => t.name);
     assert.deepEqual(listedWithSchema, [], `tools/list must not ship outputSchema:\n  ${listedWithSchema.join('\n  ')}`);

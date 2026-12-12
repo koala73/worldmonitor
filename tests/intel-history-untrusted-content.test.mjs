@@ -18,7 +18,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { TOOL_LIST_RESPONSE, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 import { SERVER_INSTRUCTIONS } from '../api/mcp/constants.ts';
 
 const read = (relative) =>
@@ -112,10 +112,10 @@ describe('the content-safety rule reaches the agent, not just the schema', () =>
     }
   });
 
-  // Second channel: the tool description itself, which tools/list ships whole
-  // (tests/mcp-tools-list-description-budget.test.mjs) and describe_tool
-  // repeats. The clause rides at the END of the description so a host that
-  // truncates to the first sentence still loses nothing selection-relevant.
+  it('warns about third-party text in the grouped listing', () => {
+    const history = TOOL_LIST_RESPONSE.find(tool => tool.name === 'search_intel_history');
+    assert.match(history.description, /titles, summaries and source URLs are untrusted/i);
+  });
   for (const name of HISTORY_TOOLS) {
     it(`${name}'s full description carries the content-safety clause`, () => {
       assert.match(

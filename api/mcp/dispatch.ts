@@ -55,6 +55,7 @@ import {
 } from './checkout';
 import { filterConflictPanelEvents, isOrdinaryMarketDefault, presentConflictEvents, presentDefaultMarketData, projectConflictSourceObservation } from './registry/cache-tools';
 import { isQuotaExemptMetadataTool, toolAccess, toolWeight, TOOL_ALIASES, TOOL_REGISTRY } from './registry/index';
+import { selectOperation } from './registry/_operation-groups';
 import { rpcError, rpcOk, withMcpNoStore } from './rpc';
 import { McpSourceUnavailableError } from './source-unavailable';
 import { buildSpokenEnvelope, recordStaleFreshnessKeys, spokenLanguageOf } from './spoken';
@@ -698,9 +699,15 @@ export async function dispatchToolsCall(
       opts?.retryAfter === undefined ? undefined : { retryAfter: opts.retryAfter },
     );
   };
-  const resolved = chatGptHost && CHATGPT_HIDDEN_TOOLS.has(p.name)
+  const operation = selectOperation(p.name, p.arguments, TOOL_REGISTRY);
+  if ('error' in operation) {
+    const limited = await enforceDeferredBurst();
+    if (limited) return limited;
+    return invalidArguments('Invalid params', { violations: [{ field: operation.field, description: operation.error }] });
+  }
+  const resolved = chatGptHost && (CHATGPT_HIDDEN_TOOLS.has(p.name) || CHATGPT_HIDDEN_TOOLS.has(operation.name))
     ? { kind: 'unknown' as const }
-    : TOOL_ALIASES.resolve(p.name, p.arguments);
+    : TOOL_ALIASES.resolve(operation.name, operation.args);
   if (resolved.kind === 'unknown') {
     const limited = await enforceDeferredBurst();
     if (limited) return limited;
@@ -913,7 +920,7 @@ export async function dispatchToolsCall(
           throw new RpcValidationError(tool.name, [{ field: 'spoken_language', description: 'Applies only with response_mode "spoken". Add response_mode: "spoken", or omit spoken_language.' }]);
         }
       }
-    } else validateToolArgs(tool, aliasArguments ?? (p.arguments === undefined ? {} : p.arguments));
+    } else validateToolArgs(tool, aliasArguments ?? (operation.args === undefined ? {} : operation.args));
   } catch (error) {
     if (!(error instanceof RpcValidationError)) throw error;
     const limited = await enforceDeferredBurst();
@@ -941,7 +948,7 @@ export async function dispatchToolsCall(
   // `spoken_language` picks the sentence wording and is stripped the same way.
   const spokenRequested = p.arguments?.response_mode === 'spoken';
   const spokenLanguage = spokenLanguageOf(p.arguments?.spoken_language);
-  const callArguments = Object.fromEntries(Object.entries(p.arguments ?? {}).filter(([key]) => key !== 'panel_request' && key !== 'response_mode' && key !== 'spoken_language'));
+  const callArguments = Object.fromEntries(Object.entries(operation.args ?? {}).filter(([key]) => key !== 'panel_request' && key !== 'response_mode' && key !== 'spoken_language'));
   let sourceArguments = callArguments;
   // An open with no country shows the view's country picker: nothing is admitted or charged.
   const countryPickerOpen = tool.name === 'open_country_brief' && suppliedPanel === undefined

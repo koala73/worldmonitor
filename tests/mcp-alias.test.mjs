@@ -189,6 +189,20 @@ describe('MCP tool aliases', { concurrency: false }, () => {
     cache.clear();
   });
 
+  it('serves the same filtered prices and debt through the grouped economic tool', async () => {
+    seedPriceBundle();
+    const args = { dataset: ['bigmac', 'national-debt'], country: 'US' };
+    const grouped = await call('get_economic_data', args);
+    const direct = await call('get_price_and_debt_indicators', args);
+    assert.equal(grouped.body.error, undefined);
+    const result = grouped.body.result.structuredContent;
+    assert.deepEqual(result.data, direct.body.result.structuredContent.data);
+    assert.deepEqual(result.data.bigmac.countries.map(c => c.code), ['US']);
+    assert.deepEqual(Object.keys(result.data).sort(), args.dataset);
+    assertValid(advertised('get_economic_data'), result, 'grouped price result');
+    assert.equal(grouped.pipe.count, direct.pipe.count);
+  });
+
   it('sends only reporter 840 and the translated years to get_tariff_averages', async () => {
     const cases = [
       [{ dataset: 'tariffs' }, 30, null, 'omitted-was-newest-30'],

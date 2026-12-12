@@ -459,6 +459,13 @@ export function createTravelRiskTool(deps: TravelRiskDeps = DEFAULT_TRAVEL_RISK_
     _outputBudgetBytes: OUTPUT_BUDGET_BYTES,
     _subscriptionOnly: true,
     _planFeature: 'travelRiskAssessment',
+    _listInputProperties: {
+      countries: {
+        type: 'array', minItems: 1, maxItems: MAX_TRIP_COUNTRIES,
+        items: { type: 'object', required: ['country_code'] },
+        description: `Unique countries in travel order. Each object requires country_code (ISO alpha-2). Optional cities (array of up to ${MAX_CITIES_PER_COUNTRY} names, 1-${MAX_CITY_CHARS} characters each), arrive and depart (YYYY-MM-DD within trip dates). No other keys or personal details.`,
+      },
+    },
     _apiPaths: [],
     _coverageKeys: TRAVEL_RISK_FEEDS.map((feed) => feed.key),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

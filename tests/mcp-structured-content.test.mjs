@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 import { HMAC_SECRET, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
-import { TOOL_ALIASES } from '../api/mcp/registry/index.ts';
+import { LISTED_TOOL_REGISTRY, TOOL_ALIASES } from '../api/mcp/registry/index.ts';
 import { DEPRECATION_NOTICE_SCHEMA } from '../api/mcp/structured-content.ts';
 
 const originalFetch = globalThis.fetch;
@@ -104,7 +104,7 @@ describe('tools/call returns structuredContent a strict client accepts (#8328)',
     const { deps } = makeProDeps();
     const listed = await mcpHandler(proReq('POST', { jsonrpc: '2.0', id: 1, method: 'tools/list' }), deps);
     const tools = (await listed.json()).result.tools;
-    assert.equal(tools.length, registry.length);
+    assert.equal(tools.length, LISTED_TOOL_REGISTRY.length);
     assert.deepEqual(tools.filter((t) => t.outputSchema !== undefined).map((t) => t.name), []);
     const described = await mcpHandler(proReq('POST', callBody('describe_tool', { tool_name: 'get_sources' })), deps);
     const definition = JSON.parse((await described.json()).result.content[0].text);
