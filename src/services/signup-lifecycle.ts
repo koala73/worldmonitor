@@ -282,10 +282,17 @@ export async function loadDigestTrialNotice(userId: string): Promise<DigestTrial
 
 export type DigestTrialOfferState = 'eligible' | 'ineligible' | 'unavailable';
 
+/**
+ * Tri-state check for offering the 7-day Pro digest trial CTA outside D0.
+ * Distinguishes confirmed ineligibility (including lifecycle `holdout` cohort)
+ * from transient lookup timeouts/errors so callers can retry unavailable states
+ * without ever offering the trial to holdout accounts.
+ */
 export async function checkDigestTrialOfferState(userId: string): Promise<DigestTrialOfferState> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
   const load = async () => {
+    // Bind first: without a Convex client the toast must not wait out the record-ensure timeout.
     const bound = await boundClient(userId);
     if (!bound || expired) return null;
     await waitForUserRecordEnsured(userId, TRIAL_STATUS_TIMEOUT_MS);
@@ -308,13 +315,18 @@ export async function checkDigestTrialOfferState(userId: string): Promise<Digest
     if (status.lifecycleActive === true && status.cohort !== 'treatment') return 'ineligible';
     return 'eligible';
   } catch (error) {
-    console.warn('[signup-lifecycle] failed to check digest trial eligibility', error);
+    console.warn('[signup-lifecycle] failed to check settings digest trial eligibility', error);
     return 'unavailable';
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
 }
 
+/**
+ * Whether Notification Settings may offer the 7-day Pro digest trial CTA.
+ * Fail-closed (returns false on error/timeout) and excludes the lifecycle
+ * experiment's `holdout` cohort so Settings never contaminates the control arm.
+ */
 export async function canOfferSettingsDigestTrial(userId: string): Promise<boolean> {
   return (await checkDigestTrialOfferState(userId)) === 'eligible';
 }
