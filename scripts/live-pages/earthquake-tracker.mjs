@@ -14,6 +14,7 @@ const MAX_AGE_MS = 24 * 3_600_000;
 // The feed covers 7 days (USGS 4.5_week, NRCan EARTHQUAKES_WINDOW_MS); "today"
 // claims are counted over the last 24 hours only (#12381 review).
 const DAY_MS = 24 * 3_600_000;
+const WEEK_MS = 7 * DAY_MS;
 const LISTED_EARTHQUAKES = 15;
 const SAFE_EVENT_URL = /^https:\/\/(?:earthquake\.usgs\.gov|www\.earthquakescanada\.nrcan\.gc\.ca)\//;
 
@@ -45,24 +46,28 @@ export function earthquakeTrackerRecord(payload, now = Date.now()) {
   if (events.length === 0) throw new UnpublishableReading('earthquakes: no valid events');
   const newest = events[0];
   const asOf = requireFreshTimestamp(newest.occurredAtMs, { now, maxAgeMs: MAX_AGE_MS, label: 'earthquakes' });
+  // The seed applies its 7-day window when written, and the read path does not
+  // trim, so events can age past 7 days between seed runs. Re-apply the window
+  // here; the freshness gate above keeps at least the newest event.
+  const weekEvents = events.filter((eq) => eq.occurredAtMs >= now - WEEK_MS);
 
   const strongestOf = (list) => list.reduce((best, eq) => (eq.magnitude > best.magnitude ? eq : best), list[0]);
-  const strongest = strongestOf(events);
+  const strongest = strongestOf(weekEvents);
   // The freshness gate above guarantees the newest event is in this window.
-  const lastDay = events.filter((eq) => eq.occurredAtMs >= now - DAY_MS);
+  const lastDay = weekEvents.filter((eq) => eq.occurredAtMs >= now - DAY_MS);
 
   return {
     asOf,
     dayCount: lastDay.length,
     dayM6Count: lastDay.filter((eq) => eq.magnitude >= 6).length,
     dayStrongest: strongestOf(lastDay),
-    total: events.length,
-    m6Count: events.filter((eq) => eq.magnitude >= 6).length,
-    m5Count: events.filter((eq) => eq.magnitude >= 5).length,
-    nearTestSiteCount: events.filter((eq) => eq.nearTestSite).length,
+    total: weekEvents.length,
+    m6Count: weekEvents.filter((eq) => eq.magnitude >= 6).length,
+    m5Count: weekEvents.filter((eq) => eq.magnitude >= 5).length,
+    nearTestSiteCount: weekEvents.filter((eq) => eq.nearTestSite).length,
     strongest,
     newest,
-    earthquakes: events.slice(0, LISTED_EARTHQUAKES),
+    earthquakes: weekEvents.slice(0, LISTED_EARTHQUAKES),
   };
 }
 

@@ -897,6 +897,19 @@ ${topic.renderSection(null, { live: false })}
     assert.match(html, /2 M4\.5\+ earthquakes in the last 24 hours/);
     assert.match(html, /Strongest in the past 7 days: M7\.1/);
     assert.doesNotMatch(html, /Strongest recent/);
+
+    // The seed applies its 7-day window when written, not when read: an event
+    // that has aged past 7 days since the last seed run must drop out.
+    const aged = liveTopicReading(eq, {
+      earthquakes: [
+        { place: 'Fresh Ridge', magnitude: 5.0, depthKm: 10, occurredAt: NOW - 1 * HOUR, nearTestSite: false },
+        { place: 'Expired Trench', magnitude: 7.4, depthKm: 25, occurredAt: NOW - 7 * 24 * HOUR - 60_000, nearTestSite: true, testSiteName: 'Old Site' },
+      ],
+    }, NOW);
+    const agedHtml = eq.renderSection(aged, { live: true });
+    assert.doesNotMatch(agedHtml, /Expired Trench|M7\.4/);
+    assert.match(agedHtml, /Over the past 7 days World Monitor lists 1 \(/);
+    assert.match(agedHtml, /None of the past 7 days of events occurred within 100 km/);
   });
 });
 
