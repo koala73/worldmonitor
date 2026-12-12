@@ -178,12 +178,12 @@ function isNewsDigestShape(params: URLSearchParams): boolean {
  * Public CDN-cacheable shape for ListSourceItems: serves only public cached
  * digest feed rows for a canonical (sorted, deduplicated, untrimmable) set of
  * sources so all default visitors on the same panel share a single CDN cache
- * entry. The raw query must equal the one serialization the generated client
- * emits (editions, category, sources, lang, then public), so key order,
- * percent-encoding, and whitespace the server would trim cannot mint extra
- * CDN keys on this unauthenticated route.
+ * entry. Validates parsed `URLSearchParams` (like `isNewsDigestShape`) rather
+ * than raw query string equality because Cloudflare Query String Sort on
+ * `api.worldmonitor.app` reorders query parameters alphabetically and Vercel's
+ * `[rpc].ts` router normalizes `+` spaces to `%20` before this check runs.
  */
-function isListSourceItemsShape(params: URLSearchParams, search: string): boolean {
+function isListSourceItemsShape(params: URLSearchParams): boolean {
   if (!hasOnlyKeys(params, SOURCE_ITEMS_QUERY_KEYS)) return false;
   if (!hasSingleValue(params, 'category') || !hasSingleValue(params, 'lang')) return false;
   const category = params.get('category') ?? '';
@@ -210,13 +210,7 @@ function isListSourceItemsShape(params: URLSearchParams, search: string): boolea
     if (i > 0 && !(sources[i - 1]! < source)) return false;
   }
 
-  const canonical = new URLSearchParams();
-  for (const edition of editions) canonical.append('editions', edition);
-  canonical.set('category', category);
-  for (const source of sources) canonical.append('sources', source);
-  canonical.set('lang', params.get('lang')!);
-  canonical.set('public', '1');
-  return search === canonical.toString();
+  return true;
 }
 
 function stripTrailingSlashes(value: string): string {
@@ -247,7 +241,7 @@ export function isPublicSharedRpcRequest(urlLike: string | URL, method = 'GET'):
   if (!hasSingleValue(params, 'public') || params.get('public') !== '1') return false;
 
   if (pathname === '/api/news/v1/list-feed-digest') return isNewsDigestShape(params);
-  if (pathname === '/api/news/v1/list-source-items') return isListSourceItemsShape(params, search);
+  if (pathname === '/api/news/v1/list-source-items') return isListSourceItemsShape(params);
   if (pathname === '/api/displacement/v1/get-cross-border-movements') return search === 'public=1';
   if (pathname === '/api/forecast/v1/get-forecasts') return search === FORECASTS_PUBLIC_SEARCH;
   if (pathname === '/api/supply-chain/v1/get-chokepoint-status') return search === CHOKEPOINT_STATUS_PUBLIC_SEARCH;
