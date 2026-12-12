@@ -56,8 +56,10 @@ describe('fetchWidestTechEvents produces an unnarrowed payload (#5603 review)', 
     globalThis.fetch = (async (input: unknown) => {
       const url = String(input);
       if (url.includes('techmeme.com')) return new Response(ICS, { status: 200 });
-      // dev.events RSS (and any relay attempt) contributes nothing here.
-      return new Response('', { status: 404 });
+      return new Response(`<rss><channel><item>
+        <title>Dev Events DST Fixture</title><guid>dst-fixture</guid>
+        <description>Happening on March 8, 2026 online.</description>
+      </item></channel></rss>`);
     }) as typeof globalThis.fetch;
   });
 
@@ -74,6 +76,18 @@ describe('fetchWidestTechEvents produces an unnarrowed payload (#5603 review)', 
     // have cached conferences only, so the earnings row is the discriminator.
     assert.ok(types.has('earnings'), `earnings event was filtered out: ${[...types].join(', ')}`);
     assert.ok(types.has('conference'), `conference event missing: ${[...types].join(', ')}`);
+  });
+
+  it('keeps the stated RSS calendar day after UTC has moved to tomorrow', async () => {
+    mock.timers.enable({ apis: ['Date'], now: new Date('2026-03-09T02:00:00Z') });
+    try {
+      const response = await fetchWidestTechEvents();
+      const event = response?.events.find(e => e.id === 'dst-fixture');
+      assert.equal(event?.startDate, '2026-03-08');
+      assert.equal(event?.endDate, '2026-03-08');
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   it('does not apply a caller limit — more than one event survives', async () => {
@@ -247,6 +261,27 @@ describe('listTechEvents cold-start cache write', () => {
   function ctxFor(path: string) {
     return { request: new Request(`https://worldmonitor.app${path}`), pathParams: {}, headers: {} } as never;
   }
+
+  it('uses the same UTC cutoff when the server crosses spring DST', async () => {
+    mock.timers.enable({ apis: ['Date'], now: new Date('2026-03-08T00:30:00Z') });
+    try {
+      installFetchMock({ icsBody: [
+        'BEGIN:VCALENDAR',
+        'BEGIN:VEVENT',
+        'SUMMARY:UTC cutoff test conference',
+        'UID:utc-cutoff',
+        'DTSTART;VALUE=DATE:20260310',
+        'DTEND;VALUE=DATE:20260311',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\n') });
+      const response = await listTechEvents(ctxFor('/api/research/v1/list-tech-events?days=2'),
+        { type: '', mappable: false, days: 2, limit: 50 });
+      assert.deepEqual(response.events.map(e => e.id), ['utc-cutoff']);
+    } finally {
+      mock.timers.reset();
+    }
+  });
 
   describe('is not narrowed by the warming request (#5427)', () => {
   // The warming caller narrows on all three axes at once.

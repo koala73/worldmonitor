@@ -72,3 +72,18 @@ it('shows date-only events on their calendar day west of UTC', () => {
     process.env.TZ = originalTz;
   }
 });
+
+it('uses local calendar days for event badges across the fall DST transition', () => {
+  vi.setSystemTime(new Date(2026, 9, 31, 0, 30));
+  hydrated.value = {
+    success: true,
+    events: [
+      event('Two days away', 'conference', '2026-11-02', '2026-11-02'),
+      event('Seven days away', 'conference', '2026-11-07', '2026-11-07'),
+    ],
+  };
+  new TechEventsPanel('events');
+  expect(listedTitles()).toEqual(['Two days away', 'Seven days away']);
+  expect(document.querySelectorAll('.soon-badge')).toHaveLength(1);
+  expect(document.querySelectorAll('.is-this-week')).toHaveLength(2);
+});

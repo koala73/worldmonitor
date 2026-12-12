@@ -222,7 +222,7 @@ function parseDevEventsRSS(rssText: string): TechEvent[] {
     const dateMatch = description.match(/on\s+(\w+\s+\d{1,2},?\s+\d{4})/i);
     let startDate: string | null = null;
     if (dateMatch) {
-      const parsed = new Date(dateMatch[1]!);
+      const parsed = new Date(`${dateMatch[1]} GMT`);
       if (!Number.isNaN(parsed.getTime())) {
         startDate = parsed.toISOString().split('T')[0]!;
       }
@@ -240,12 +240,8 @@ function parseDevEventsRSS(rssText: string): TechEvent[] {
       location = 'Online';
     }
 
-    // Skip events without valid dates or in the past
+    // The shared cache must retain dates that may still be today for a viewer.
     if (!startDate) continue;
-    const eventDate = new Date(startDate);
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    if (eventDate < now) continue;
 
     const coords = location && location !== 'Online' ? normalizeLocation(location) : null;
 
@@ -377,8 +373,9 @@ function filterEvents(
   }
   if (days > 0) {
     const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() + days);
-    filtered = filtered.filter(e => new Date(e.startDate) <= cutoff);
+    cutoff.setUTCDate(cutoff.getUTCDate() + days);
+    const cutoffDay = cutoff.toISOString().slice(0, 10);
+    filtered = filtered.filter(e => e.startDate <= cutoffDay);
   }
   if (limit > 0) {
     filtered = filtered.slice(0, limit);

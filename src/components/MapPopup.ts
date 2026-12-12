@@ -3282,7 +3282,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     const sortedItems = [...data.items].sort((a, b) => a.daysUntil - b.daysUntil);
 
     const listItems = sortedItems.map(event => {
-      const startDate = new Date(event.startDate);
+      const startDate = parseLocalDate(event.startDate);
       const dateStr = startDate.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
       const urgencyClass = event.daysUntil <= 7 ? 'urgent' : event.daysUntil <= 30 ? 'soon' : '';
       return `<li class="cluster-item ${urgencyClass}">📅 ${dateStr}: ${escapeHtml(event.title)}</li>`;

@@ -98,6 +98,13 @@ test('default week and equivalent explicit intervals share one query', async t =
   assert.equal(first, '2026-08-01T12:00:00Z/2026-08-08T12:00:00Z');
 });
 
+test('defaults to the second 01:00 hour during the fall DST transition', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-01T09:30:00Z') });
+  const { bodies } = setup(t);
+  await searchImagery({} as never, { ...request, datetime: '' });
+  assert.equal(bodies[0]?.datetime, '2026-10-25T09:00:00Z/2026-11-01T09:00:00Z');
+});
+
 test('historical date ranges and open bounds stay supported; response URLs are never fetched', async t => {
   const { bodies, urls } = setup(t);
   for (const datetime of ['2020-01-01/2024-02-29', '../2026-08-01T00:00:00Z', '/2026-08-01T00:00:00Z', '2026-08-01T00:00:00Z/..']) {

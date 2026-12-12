@@ -285,6 +285,11 @@ describe('pass merge', () => {
     assert.deepEqual(mergePasses([b], [a]), once);
   });
 
+  it('orders stored and incoming pass times with different ISO precision', () => {
+    const later = { ...a, rgt: 1202, time: '2026-06-01T20:00:30.000Z' };
+    assert.deepEqual(mergePasses([a], [later]), [a, later]);
+  });
+
   it('keeps the record with more segments when a pass arrives twice', () => {
     const partial = { ...a, n: 12, levelM: 320.4 };
     assert.deepEqual(mergePasses([partial], [a]), [a]);

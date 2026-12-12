@@ -640,7 +640,7 @@ async function readExtractionSources(countryCode, reader) {
   // calendar year (see _dimension-scorers#scoreSocialCohesion). We use
   // the same resolver so the harness pulls the same payload the scorer
   // would at the moment of execution.
-  const currentYear = new Date().getFullYear();
+  const currentYear = new Date().getUTCFullYear();
   // PR 1 v2 energy bulk keys. Fetched once per country (the memoized
   // reader de-dupes; these bulk payloads aren't country-scoped in the
   // key, so all 220 country iterations share one fetch per key.)

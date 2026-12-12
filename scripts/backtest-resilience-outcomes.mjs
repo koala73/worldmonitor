@@ -109,13 +109,8 @@ const EVENT_FAMILIES = [
     id: 'refugee-surges',
     label: 'Refugee Surges',
     description: '>= 100k people displaced (refugees + IDPs + stateless)',
-    // seed-displacement-summary.mjs writes `displacement:summary:v1:<year>`
-    // (`${CANONICAL_KEY_PREFIX}:${currentYear}` on line 226) because the
-    // UNHCR dataset is annual. Match the suffix here. Use `getFullYear()`
-    // (not `getUTCFullYear()`) to mirror exactly what the seeder computes
-    // and what seed-cross-source-signals.mjs reads — otherwise the values
-    // can disagree by one for the hours around UTC new year.
-    redisKey: `displacement:summary:v1:${new Date().getFullYear()}`,
+    // Match the UTC year in the annual UNHCR seeder's Redis key.
+    redisKey: `displacement:summary:v1:${new Date().getUTCFullYear()}`,
     detect: detectRefugeeSurges,
     dataSource: 'live',
     labelSources: ['Live Redis payload from displacement:summary:v1:<year>, sourced from the UNHCR displacement summary seeding path.'],

@@ -757,7 +757,7 @@ export function reduceRows(rows, opts) {
 export const passKey = (p) => `${p.date}|${p.rgt}`;
 
 function comparePasses(a, b) {
-  return a.time < b.time ? -1 : a.time > b.time ? 1 : a.rgt - b.rgt;
+  return Date.parse(a.time) - Date.parse(b.time) || a.rgt - b.rgt;
 }
 
 // Compact tuple storage: [timeIso, rgt, levelM, madM, n, beamSpreadM|null, revision?].

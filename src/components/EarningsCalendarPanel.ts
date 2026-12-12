@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
-import { localYmd } from '@/utils/local-date';
+import { addLocalDays, localCalendarDaysUntil, localYmd } from '@/utils/local-date';
 import { t, getLocale } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 
@@ -45,11 +45,9 @@ function surprisePct(actual: number | null, estimate: number | null): string {
 }
 
 function dateLabel(dateStr: string): string {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
   const d = new Date(`${dateStr}T00:00:00`);
   if (Number.isNaN(d.getTime())) return dateStr;
-  const days = Math.round((d.getTime() - today.getTime()) / 86_400_000);
+  const days = localCalendarDaysUntil(dateStr, new Date());
   const formatted = d.toLocaleDateString(getLocale(), { weekday: 'short', month: 'short', day: 'numeric' });
   if (days === 0) return t('components.earningsCalendar.today', { date: formatted });
   if (days === 1) return t('components.earningsCalendar.tomorrow', { date: formatted });
@@ -139,8 +137,7 @@ export class EarningsCalendarPanel extends Panel {
     try {
       const client = getMarketClient();
       const today = new Date();
-      const future = new Date();
-      future.setDate(future.getDate() + 14);
+      const future = addLocalDays(today, 14);
       // Local-time day keys (see localYmd) — UTC slicing skewed the window.
       const fromDate = localYmd(today);
       const toDate = localYmd(future);

@@ -8621,12 +8621,6 @@ const SPENDING_REDIS_KEY = 'economic:spending:v1';
 const SPENDING_CACHE_TTL = 7200; // 2h — must outlive the 1h seed interval
 let spendingSeedInFlight = false;
 
-function getDateDaysAgo(days) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().split('T')[0];
-}
-
 const AWARD_TYPE_MAP = {
   A: 'contract', B: 'contract', C: 'contract', D: 'contract',
   '02': 'grant', '03': 'grant', '04': 'grant', '05': 'grant', '06': 'grant', '10': 'grant',
@@ -8638,8 +8632,10 @@ async function seedUsaSpending() {
   spendingSeedInFlight = true;
   const t0 = Date.now();
   try {
-    const periodStart = getDateDaysAgo(7);
-    const periodEnd = new Date().toISOString().split('T')[0];
+    const date = new Date(t0);
+    const periodEnd = date.toISOString().slice(0, 10);
+    date.setUTCDate(date.getUTCDate() - 7);
+    const periodStart = date.toISOString().slice(0, 10);
     const spendingUrl = 'https://api.usaspending.gov/api/v2/search/spending_by_award/';
     const spendingBody = JSON.stringify({
       filters: {
@@ -8904,11 +8900,10 @@ function techEventsParseRSS(rssText) {
     const dateMatch = description.match(/on\s+(\w+\s+\d{1,2},?\s+\d{4})/i);
     let startDate = null;
     if (dateMatch) {
-      const parsed = new Date(dateMatch[1]);
+      const parsed = new Date(`${dateMatch[1]} GMT`);
       if (!Number.isNaN(parsed.getTime())) startDate = parsed.toISOString().split('T')[0];
     }
     if (!startDate) continue;
-    if (new Date(startDate) < new Date(new Date().toISOString().split('T')[0])) continue;
     let location = null;
     const locMatch = description.match(/(?:in|at)\s+([A-Za-z\s]+,\s*[A-Za-z\s]+)(?:\.|$)/i) ||
                      description.match(/Location:\s*([^<\n]+)/i);
