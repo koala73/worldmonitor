@@ -409,6 +409,33 @@ describe("generic digest & immediate-alert renderer", () => {
     }
   });
 
+  test("detail section header says when a carried-over weekly evaluation was computed", () => {
+    const data: DigestRenderedData = {
+      date: "2026-12-12",
+      generatedAt: Date.parse("2026-12-12T02:00:00Z"),
+      subject: "[WM] Daily readout 2026-12-12: 1 running",
+      counts: { readyToClose: 0, kill: 0, broken: 0, guardrailAlerts: 0, inconclusiveAction: 0, running: 1 },
+      needsYou: [],
+      activeRows: [],
+      finalReadouts: [],
+      detailSections: [
+        {
+          experimentId: "weekly-spec",
+          title: "Weekly spec",
+          linkedIssue: null,
+          period: "2026-W50",
+          evaluatedAt: Date.parse("2026-12-07T02:00:00Z"),
+          verdict: "INCONCLUSIVE",
+          phase: "running",
+          slots: [],
+        },
+      ],
+    };
+    const out = renderDailyDigestEmail(data);
+    expect(out.html).toContain("2026-W50 · evaluated 2026-12-07 02:00 UTC");
+    expect(out.text).toContain("(2026-W50 · evaluated 2026-12-07 02:00 UTC)");
+  });
+
   test("renders digest, active-row, detail-section, and immediate-alert schedules in both HTML and plain text with escaping", () => {
     const preclassifierSchedule = {
       readout: "Daily 02:00 UTC",

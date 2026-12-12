@@ -1773,4 +1773,60 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
     expect(afterRecovery.sent).toBe(true);
     expect(afterRecovery.immediateAlertsSent).toBe(0);
   });
+
+  describe("sign-up escape (#11510) reads fresh data every day of its fixed window", () => {
+    const escapeEnv = {
+      RESEND_API_KEY: "re_test",
+      UMAMI_API_USERNAME: "viewer",
+      UMAMI_API_PASSWORD: "pw",
+      CLERK_SECRET_KEY: "sk_test",
+    };
+    const escapeFetch = async (url: string) => {
+      if (url.endsWith("/api/auth/login")) {
+        return new Response(JSON.stringify({ token: "jwt" }), { status: 200 });
+      }
+      if (url.includes("/v1/users/count")) {
+        return new Response(JSON.stringify({ total_count: 120 }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
+    async function runEscapeOn(t: ReturnType<typeof convexTest>, date: string) {
+      return runDailyReadoutDispatch(
+        makeTestCtx(t),
+        { date },
+        {
+          now: Date.parse(`${date}T02:00:00Z`),
+          specs: [signUpEscapeSpec],
+          env: escapeEnv,
+          fetchImpl: escapeFetch,
+          sendEmail: async () => ({ sent: true, id: `re_escape_${date}` }),
+        },
+      );
+    }
+
+    test("a Saturday digest shows a Saturday evaluation, not the Monday snapshot", async () => {
+      const t = convexTest(schema, modules);
+      await runEscapeOn(t, "2026-12-07");
+      const saturday = await runEscapeOn(t, "2026-12-12");
+
+      const row = saturday.renderedData.activeRows.find((r) => r.experimentId === "sign-up-escape");
+      expect(row?.lastEvaluatedAt).toBe(Date.parse("2026-12-12T02:00:00Z"));
+      const section = saturday.renderedData.detailSections.find((d) => d.experimentId === "sign-up-escape");
+      expect(section?.evaluatedAt).toBe(Date.parse("2026-12-12T02:00:00Z"));
+      const perDay = section?.slots.find((s) => s.kind === "table" && s.title === "Per-day breakdown (UTC)");
+      expect(perDay?.kind === "table" ? perDay.rows.at(-1)?.[0] : null).toBe("2026-12-12");
+    });
+
+    test("the final verdict lands on the first digest after the window closes (2026-12-15), not a week later", async () => {
+      const t = convexTest(schema, modules);
+      const dec14 = await runEscapeOn(t, "2026-12-14");
+      // 2026-12-14 02:00 UTC is before the window ends at 04:21 UTC.
+      expect(dec14.renderedData.finalReadouts).toHaveLength(0);
+
+      const dec15 = await runEscapeOn(t, "2026-12-15");
+      const final = dec15.renderedData.finalReadouts.find((f) => f.experimentId === "sign-up-escape");
+      expect(final).toBeDefined();
+      expect(final?.verdict).not.toBe("BROKEN");
+    });
+  });
 });

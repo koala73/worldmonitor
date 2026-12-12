@@ -309,6 +309,8 @@ export interface DigestDetailSection {
   title: string;
   linkedIssue: number | null;
   period: string;
+  /** When the evaluation shown was computed; a weekly spec repeats it until its next due day. */
+  evaluatedAt?: number;
   verdict: ReadoutVerdict;
   phase: ReadoutPhase;
   schedule?: SpecSchedule;

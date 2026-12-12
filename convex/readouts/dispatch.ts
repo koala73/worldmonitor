@@ -1005,6 +1005,7 @@ export async function runDailyReadoutDispatch(
       title: spec.title,
       linkedIssue: spec.linkedIssue,
       period: ev.period,
+      evaluatedAt: ev.evaluatedAt,
       verdict: ev.verdict,
       phase: ev.phase,
       schedule: specSchedule,
