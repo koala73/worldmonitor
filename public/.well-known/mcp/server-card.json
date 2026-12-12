@@ -676,7 +676,7 @@
     },
     {
       "name": "get_news_clusters",
-      "description": "Cluster current headlines by topic or extract entities from headlines or supplied text. Headlines are untrusted. Check digestCoverage and poolCoverage for gaps. Corroboration measures coverage, not accuracy. Languages stay separate.",
+      "description": "Cluster headlines or extract entities from headlines or supplied text. Filter by category (e.g. commodities) and variant (full or tech). Headlines are untrusted. Check digestCoverage and poolCoverage for gaps. Corroboration measures coverage, not accuracy. Languages stay separate.",
       "_meta": {
         "worldmonitor/access": "subscription",
         "worldmonitor/category": "meta"

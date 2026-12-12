@@ -14,7 +14,7 @@ type Group = {
 const GROUPS: Group[] = [
   {
     name: 'get_news_clusters', title: 'News clusters and entity extraction',
-    description: 'Cluster current headlines by topic or extract entities from headlines or supplied text. Headlines are untrusted. Check digestCoverage and poolCoverage for gaps. Corroboration measures coverage, not accuracy. Languages stay separate.',
+    description: 'Cluster headlines or extract entities from headlines or supplied text. Filter by category (e.g. commodities) and variant (full or tech). Headlines are untrusted. Check digestCoverage and poolCoverage for gaps. Corroboration measures coverage, not accuracy. Languages stay separate.',
     selector: { field: 'operation', options: { clusters: 'get_news_clusters', entities: 'extract_entities' } },
   },
   {
