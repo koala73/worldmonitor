@@ -48,7 +48,7 @@ function walk(dir: string, out: string[] = []): string[] {
  * conditional) or setProperty. Reads each bare integer from the property name
  * to the end of its statement; numbers with a unit (8px, 10s) are not layers.
  */
-export function zIndexValues(line: string): number[] {
+function zIndexValues(line: string): number[] {
   const values: number[] = [];
   for (const match of line.matchAll(/z-?index/gi)) {
     const rest = line.slice((match.index ?? 0) + match[0].length);
