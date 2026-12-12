@@ -116,13 +116,33 @@ async function resolveGoogleNewsArticleLink(link, { transport, allowedHosts, cac
   if (!id) return { link, outcome: 'not-google' };
   const cached = cache?.get(id);
   if (cached) return { link: cached, outcome: 'cached' };
+  // Sightings of one article that overlap share a single lookup.
+  const inflight = cache ? inflightLookups(cache) : null;
+  let pending = inflight?.get(id);
+  if (!pending) {
+    pending = lookup(id, transport, allowedHosts, link, cache);
+    inflight?.set(id, pending);
+    pending.finally(() => inflight?.delete(id));
+  }
+  const { url, outcome } = await pending;
+  return { link: url ?? link, outcome };
+}
+
+const inflightByCache = new WeakMap();
+function inflightLookups(cache) {
+  let inflight = inflightByCache.get(cache);
+  if (!inflight) inflightByCache.set(cache, inflight = new Map());
+  return inflight;
+}
+
+async function lookup(id, transport, allowedHosts, link, cache) {
   let decoded;
   try {
     decoded = await decode(id, transport);
   } catch {
-    return { link, outcome: 'error' };
+    return { outcome: 'error' };
   }
-  if (!decoded.url) return { link, outcome: decoded.outcome };
+  if (!decoded.url) return { outcome: decoded.outcome };
   // Google's answer for an id does not change, so an off-catalog one is kept
   // too: the Google link stands without asking again.
   const allowed = isAllowedPublisherUrl(decoded.url, allowedHosts);
@@ -131,7 +151,7 @@ async function resolveGoogleNewsArticleLink(link, { transport, allowedHosts, cac
     if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value);
     cache.set(id, kept);
   }
-  return { link: kept, outcome: allowed ? 'resolved' : 'off-catalog' };
+  return allowed ? { url: decoded.url, outcome: 'resolved' } : { outcome: 'off-catalog' };
 }
 
 // Google answers a cloud IP it is throttling with these; the proxy gets a
@@ -174,12 +194,18 @@ function createGoogleNewsTransport({ fetchImpl, proxyFetchImpl, proxy, timeoutMs
 /**
  * `payload` with its link replaced by what `resolveLink` returns. Any failure
  * or empty answer returns `payload` itself, so an alert is never lost to it.
+ *
+ * The replaced link stays as `url`: the notification relay checks both fields
+ * against the operator's blocked links, so a block on the Google link still
+ * holds, and every sink sends `link` before `url`.
  */
 async function payloadWithResolvedLink(payload, resolveLink) {
   if (!payload || typeof payload.link !== 'string' || !payload.link) return payload;
   try {
     const link = await resolveLink(payload.link);
-    return typeof link === 'string' && link && link !== payload.link ? { ...payload, link } : payload;
+    return typeof link === 'string' && link && link !== payload.link
+      ? { ...payload, link, url: payload.url ?? payload.link }
+      : payload;
   } catch {
     return payload;
   }

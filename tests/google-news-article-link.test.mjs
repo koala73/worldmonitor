@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import Module, { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const {
@@ -154,6 +154,17 @@ describe('resolveGoogleNewsArticleLink', () => {
     assert.equal(second.calls.length, 0);
   });
 
+  it('shares one lookup between overlapping sightings of the same article', async () => {
+    const cache = new Map();
+    const { transport, calls } = googleTransport();
+    const results = await Promise.all([
+      resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport, allowedHosts: CATALOG_HOSTS, cache }),
+      resolveGoogleNewsArticleLink(`https://news.google.com/rss/articles/${ID}?oc=5&hl=en-US`, { transport, allowedHosts: CATALOG_HOSTS, cache }),
+    ]);
+    assert.equal(calls.length, 2, 'one page request and one batchexecute call');
+    assert.deepEqual(results.map((r) => r.link), [PUBLISHER_URL, PUBLISHER_URL]);
+  });
+
   it('does not cache a failure, so the next sighting tries again', async () => {
     const cache = new Map();
     await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport: googleTransport({ pageStatus: 429 }).transport, allowedHosts: CATALOG_HOSTS, cache });
@@ -232,8 +243,8 @@ describe('createGoogleNewsTransport', () => {
 describe('payloadWithResolvedLink', () => {
   const payload = { title: 'T', link: GOOGLE_LINK, eventId: 'news-abc' };
 
-  it('swaps in the resolved link and keeps every other field', async () => {
-    assert.deepEqual(await payloadWithResolvedLink(payload, async () => PUBLISHER_URL), { ...payload, link: PUBLISHER_URL });
+  it('swaps in the resolved link, keeps the Google link as url, and keeps every other field', async () => {
+    assert.deepEqual(await payloadWithResolvedLink(payload, async () => PUBLISHER_URL), { ...payload, link: PUBLISHER_URL, url: GOOGLE_LINK });
     assert.equal(payload.link, GOOGLE_LINK, 'the caller payload is not mutated');
   });
 
@@ -243,5 +254,40 @@ describe('payloadWithResolvedLink', () => {
     assert.equal(await payloadWithResolvedLink(payload, async () => ''), payload);
     const noLink = { title: 'T' };
     assert.equal(await payloadWithResolvedLink(noLink, async () => PUBLISHER_URL), noLink);
+  });
+});
+
+describe('a resolved rss_alert in the notification relay', () => {
+  for (const [key, value] of Object.entries({
+    UPSTASH_REDIS_REST_URL: 'https://stub.upstash.io', UPSTASH_REDIS_REST_TOKEN: 'stub-token',
+    CONVEX_URL: 'https://stub.convex.cloud', CONVEX_NOTIFICATION_RELAY_SECRET: 'stub-secret',
+  })) process.env[key] ??= value;
+  const originalLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, ...rest) {
+    return request === 'resend' ? { Resend: class {} } : originalLoad.call(this, request, parent, ...rest);
+  };
+  let relay;
+  try { relay = require('../scripts/notification-relay.cjs'); } finally { Module._load = originalLoad; }
+
+  const resolvedEvent = async () => ({
+    eventType: 'rss_alert',
+    severity: 'critical',
+    payload: await payloadWithResolvedLink({ title: 'Strike on tents in Gaza', source: 'Middle East Eye', link: GOOGLE_LINK }, async () => PUBLISHER_URL),
+  });
+
+  it('still offers the Google link to link suppression, so a block on it holds', async () => {
+    assert.deepEqual(relay.eventLinks(await resolvedEvent()), [PUBLISHER_URL, GOOGLE_LINK]);
+  });
+
+  it('sends only the publisher link on every sink', async () => {
+    const event = await resolvedEvent();
+    const text = relay.formatMessage(event, 'telegram');
+    assert.match(text, /middleeasteye\.net\/news\/why-india/);
+    assert.match(text, /\(source: www\.middleeasteye\.net\)/);
+    assert.doesNotMatch(text, /news\.google\.com/);
+    const webhook = relay.shapeEventForWebhook(event).payload;
+    assert.equal(webhook.link, PUBLISHER_URL);
+    assert.equal(webhook.url, PUBLISHER_URL);
+    assert.doesNotMatch(relay.formatPushClickUrl(event), /news\.google\.com/);
   });
 });
