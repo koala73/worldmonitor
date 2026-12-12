@@ -60,7 +60,6 @@ export const TOOL_CATEGORY_BY_NAME: Readonly<Record<string, McpToolCategoryId>> 
   get_mineral_production: 'markets-economy',
   get_commodity_geo: 'markets-economy',
   get_prediction_markets: 'markets-economy',
-  get_stock_research: 'markets-economy',
   get_gold_intelligence: 'markets-economy',
   get_macro_history: 'markets-economy',
   get_price_and_debt_indicators: 'markets-economy',

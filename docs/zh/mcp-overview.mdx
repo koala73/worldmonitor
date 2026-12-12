@@ -37,7 +37,7 @@ Pro 订阅者无需粘贴任何 API key 即可接入 Claude Desktop / Cursor / c
 | `https://worldmonitor.app/.well-known/oauth-protected-resource/mcp` | MCP 端点的资源服务器元数据（RFC 9728），其 `resource` 为 `https://worldmonitor.app/mcp`；`401` 质询即指向此文档 |
 | `https://worldmonitor.app/.well-known/oauth-protected-resource` | 源站的资源服务器元数据（RFC 9728），保留给在路径限定文档出现之前已完成发现的客户端 |
 
-服务器标识：`worldmonitor` v1.32.0。
+服务器标识：`worldmonitor` v1.62.0。
 
 注册表登记：该服务器以 `app.worldmonitor/mcp` 之名发布于[官方 MCP 注册表](https://registry.modelcontextprotocol.io/v0/servers?search=worldmonitor) —— 这是一个经过域名验证的命名空间，因此通过注册表解析服务器的客户端获得的端点和元数据与上方的服务器卡片一致 —— 并在 [Smithery](https://smithery.ai/servers/worldmonitor/wm-mcp)、[mcp.so](https://mcp.so/server/world-monitor) 和 [ChatGPT 插件目录](https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba) 上列出。
 
@@ -276,7 +276,9 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 
 服务器暴露实时工具目录。大多数是对预填充 Redis key 的缓存读取（亚秒级）。较慢的非缓存路径包括四个实时 LLM/外部 API 工具（`get_country_brief`、`analyze_situation`、`search_flights`、`classify_event`）、实时地理 RPC 工具（`get_airspace`、`get_maritime_activity`）、受预算约束的规范采购代理（`get_procurement_opportunities`）、企业情报代理（`get_company_intelligence`）、规范化中国决策信号 RPC（`get_china_decision_signals`），以及三个持久化历史 RPC（`search_intel_history`、`get_intel_timeline`、`get_similar_events`）。`get_world_brief` 读取仪表板使用的预计算、有引用依据的 `news:insights:v1` 快照，不会在请求时调用 LLM。按需 NLP 实用工具（`classify_event`、`extract_entities`、`get_news_clusters`、`get_keyword_spikes`、`verify_claim`）接受有严格上限的调用方文本或基于实时种子数据计算；除 `classify_event` 外全部为确定性计算。`tools/list` 提供简短说明。`describe_tool` 返回完整说明和输入输出 schema，不计入 Pro 每日配额。
 
-已合并或退役的工具仍以旧名称响应，硬编码旧名称的客户端可以继续工作。v1.61.0 合并的七个旧名称保留原有响应。更早的别名可能返回指明实际执行工具的 `deprecation` 通知；已退役的工具（例如两个多伦多工具）则原样返回之前的响应。
+从 v1.62.0 起，MCP 不再提供 `get_stock_research`。调用该名称会返回 `Unknown tool`。市场行情仍可通过 `get_market_data` 获取。
+
+保留兼容别名的工具仍可通过旧名称调用。v1.61.0 合并的七个旧名称保留原有响应。更早的别名可能返回指明实际执行工具的 `deprecation` 通知；已退役的工具（例如两个多伦多工具）则原样返回之前的响应。
 
 <Tip>
 如需各工具的参数、新鲜度预算、超时以及具体的 `curl` 示例，请参阅 [MCP 工具参考](/zh/mcp-tools-reference)。关于 payload 投影 —— 每个工具都接受一个可选的 `jmespath` 参数，通常可将响应大小缩减 80-95% —— 请参阅 [JMESPath 指南](/zh/mcp-jmespath)。

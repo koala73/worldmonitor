@@ -79,7 +79,6 @@
   "get_similar_events",
   "get_social_velocity",
   "get_sources",
-  "get_stock_research",
   "get_supply_chain_cost_shock",
   "get_supply_chain_data",
   "get_supply_vulnerabilities",
