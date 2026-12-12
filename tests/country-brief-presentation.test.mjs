@@ -127,8 +127,10 @@ it('keeps topic navigation working when an outside script rewrites a section ind
     assert.equal(root.querySelector('#cdp-section-trade').hidden, false, 'economy keeps its own sections');
     assert.equal(root.querySelector('#cdp-section-military').hidden, true, 'economy hides security sections');
     assert.equal(root.querySelector('.cdp-section-index').hidden, false);
+    assert.equal(copy.hidden, true, 'the replacement link follows its hidden news card');
     panel.selectTopic('security');
     assert.equal(root.querySelector('#cdp-section-military').hidden, false);
+    assert.equal(copy.hidden, false, 'the replacement link reappears with its news card');
 
     const reports = harness.getSentryMessages().filter(({ message }) => message === 'Country brief section index lost a link');
     assert.equal(reports.length, 1, 'one report per opened brief');

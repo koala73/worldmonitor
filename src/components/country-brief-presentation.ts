@@ -124,6 +124,10 @@ export class CountryBriefPresentation {
         link.hidden = section.card.hidden;
         if (!this.index.contains(link)) detached.push(section.id);
       }
+      // A rewritten index can hold copies of a link; they follow the card too.
+      for (const copy of this.index.querySelectorAll<HTMLElement>(`[data-section-link="${section.id}"]`)) {
+        copy.hidden = section.card.hidden;
+      }
     }
     this.index.hidden = this.topic === 'overview';
     this.explore.hidden = this.topic !== 'overview';
