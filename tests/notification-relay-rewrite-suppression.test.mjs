@@ -700,6 +700,8 @@ describe('threat clause in a roundup', () => {
     ['Houthis threaten US and Israeli ships in Red Sea; Gaza strikes kill 10', 'Gaza strikes kill 10'],
     ['Iran vows to retaliate; Gaza strikes kill 10 in overnight raids', 'Gaza strikes kill 10 in overnight raids'],
     ['Evening recap: Houthis threaten strikes on Riyadh; Gaza strikes kill 10', 'Gaza strikes kill 10'],
+    ['Iran threatens to close Strait of Hormuz; Gaza strikes kill 10', 'Gaza strikes kill 10'],
+    ['Iran War Live: Tehran vows revenge on US bases; Gaza strikes kill 10', 'Gaza strikes kill 10'],
   ]) {
     it(`keeps the threat from the judge: ${title}`, async () => {
       assert.equal(await judged(title), shown);
@@ -739,6 +741,14 @@ describe('threat clause in a roundup', () => {
     'Iran threatens to avenge general who was shot in Baghdad; Gaza strikes kill 10',
     // The rubric makes a claim of its own.
     'Assad flees Damascus: Iran warns Israel and Lebanon; Gaza strikes kill 10',
+    'Maduro Captured: Venezuela vows retaliation on US; Gaza strikes kill 10',
+    'Kabul Falls: Taliban warns US and British troops; Gaza strikes kill 10',
+    // The words after the infinitive report something done.
+    'Taliban vows to hold captured Kabul; Gaza strikes kill 10 in Rafah',
+    'Iran threatens to execute detained British sailors; Gaza strikes kill 10',
+    // A hazard is a development, not an actor.
+    'Wildfire threatens Athens port; Gaza strikes kill 10 overnight',
+    'Standoff threatens Jeddah port; Gaza strikes kill 10 overnight',
     // Nothing but threats: the judge still reads the whole headline.
     'Houthis threaten Jeddah port and Riyadh towers; Iran vows revenge on US bases',
     // Not a roundup.
