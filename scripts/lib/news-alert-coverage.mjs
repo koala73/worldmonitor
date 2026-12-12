@@ -313,8 +313,9 @@ const THREAT_NOUN = String.raw`(?:(?:more|new|further|fresh|wider|severe|harsh)\
 const THREAT_CLAUSE = new RegExp(String.raw`^(?:([^:]{1,60}):\s+)?(${ACTOR_WORD}(?:\s+${ACTOR_WORD}){0,3})\s+(?:threaten(?:s|ed)?|vow(?:s|ed)?|warn(?:s|ed)?)\s+(\S.*)$`, 'u');
 // Who is threatened: "Jeddah port and Riyadh towers", "US and Israeli ships in Red Sea".
 const THREAT_TARGETS = new RegExp(String.raw`^${TARGET}(?:\s+and\s+${TARGET})*$`, 'u');
-// What is threatened: "revenge on US bases", "of strikes on Hodeidah port", "of more attacks".
-const THREAT_NAMED = new RegExp(String.raw`^(?:of\s+)?${THREAT_NOUN}(?:\s+(?:on|against|in|near|over|for)\s+${TARGET})?$`, 'u');
+// What is threatened: "revenge on US bases", "of strikes on Hodeidah port", "of
+// more attacks". Not "revenge for ...": what follows "for" is something done.
+const THREAT_NAMED = new RegExp(String.raw`^(?:of\s+)?${THREAT_NOUN}(?:\s+(?:on|against|in|near|over)\s+(${TARGET}))?$`, 'u');
 // Not yet done, by grammar: "to close Hormuz again", "to retaliate". The words
 // after the verb are names, target nouns and joining words, so they cannot
 // report something done ("to hold captured Kabul").
@@ -330,7 +331,9 @@ function isThreatOnlyClause(clause) {
   const [, rubric, actor, object] = threat;
   if (rubric && !RUBRIC.test(rubric)) return false;
   if (CLAUSE_EVENT_WORD.test(actor)) return false;
-  if (THREAT_NAMED.test(object)) return true;
+  // Every slot that takes names is checked for an event written in capitals.
+  const named = THREAT_NAMED.exec(object);
+  if (named) return !CLAUSE_EVENT_WORD.test(named[1] ?? '');
   if (THREAT_TARGETS.test(object)) return !CLAUSE_EVENT_WORD.test(object);
   const undone = THREAT_INFINITIVE.exec(object);
   return !!undone && !CLAUSE_EVENT_WORD.test(undone[1]);

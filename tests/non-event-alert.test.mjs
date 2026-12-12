@@ -115,6 +115,13 @@ const BREAKING_EVENTS = [
   // The toll's subject is one incident, not a clause that reports another.
   ['Death toll in Kyiv strike as Russia invades Moldova rises to two', undefined],
   ['Death toll from Israeli strike that also destroyed Gaza hospital rises to two', undefined],
+  ['Death toll in Gaza strike amid ceasefire collapse rises to two', undefined],
+  ['Death toll in Kyiv strike during Russian mobilisation rises to two', undefined],
+  ['Death toll in Gaza strike following ceasefire collapse rises to two', undefined],
+  ['Death toll in Gaza strike after truce talks fail rises to two', undefined],
+  ['Death toll in Gaza strike, Hezbollah leader assassination rises to two', undefined],
+  ['Death toll from Kyiv strike and Odesa port explosion rises to two', undefined],
+  ['Death toll in Gaza strike with truce talks suspended rises to two', undefined],
   // An attribution is a role with known modifiers, not any words before one.
   ['Death toll rises to two, gunmen kidnap governor', undefined],
   ['Death toll rises to two, Putin sacks defence minister', undefined],

@@ -144,9 +144,12 @@ const TOLL_INJURY_RE =
 // before the role can be a statement ("gunmen kidnap governor").
 const TOLL_ATTRIBUTION_RE =
   /^(?:(?:says?\s+)?(?:(?:[\p{Lu}][\p{L}.'’-]*|local|regional|military|health|emergency|city|state|civil|defen[cs]e|interior|foreign|rescue|youth|senior|government|medical)\s+){0,3}(?:officials?|governor|mayor|ministry|minister|police|authorities|army|military|medics|rescuers|group|agency|service|spokes(?:man|woman|person)|sources?|media|president|administration|council|prosecutors?|hospital|doctors?)(?:\s+(?:says?|said))?|[\p{Lu}][\p{L}.'’-]*(?:\s+[\p{Lu}][\p{L}.'’-]*){0,2}\s+(?:says?|said))$/u;
-// The toll's subject names one incident. A joining word starts a clause that
-// can report another ("... as Russia invades Moldova rises to two").
-const TOLL_SUBJECT_CLAUSE_RE = /\b(?:as|while|when|but|that|which|who)\b/i;
+// The toll's subject names one incident. A comma or a joining word after its
+// opening preposition starts a second claim ("... as Russia invades Moldova rises to
+// two", "... amid ceasefire collapse rises to two").
+const TOLL_SUBJECT_LEAD_RE = /^\s*(?:after|following)\s+/i;
+const TOLL_SUBJECT_CLAUSE_RE =
+  /,|\b(?:as|while|when|but|that|which|who|amid|amidst|during|following|after|before|since|despite|and|with)\b/i;
 const TOLL_SUBJECT_COUNT_RE =
   /\d|\b(?:tolls?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozens?|scores|hundreds?|thousands?)\b/i;
 
@@ -177,7 +180,8 @@ function isSmallTollUpdate(text, publisher) {
   const subject = rest.slice(0, figure.index);
   // A count before the figure is the toll itself ("at 12 as injury toll climbs
   // to nine").
-  if (/[;:]/.test(subject) || TOLL_NEW_EVENT_RE.test(subject) || TOLL_SUBJECT_COUNT_RE.test(subject) || TOLL_SUBJECT_CLAUSE_RE.test(subject)) return false;
+  if (/[;:]/.test(subject) || TOLL_NEW_EVENT_RE.test(subject) || TOLL_SUBJECT_COUNT_RE.test(subject)) return false;
+  if (TOLL_SUBJECT_CLAUSE_RE.test(subject.replace(TOLL_SUBJECT_LEAD_RE, ''))) return false;
   const after = rest.slice(figure.index + figure[0].length);
   const count = TOLL_SMALL_COUNT_RE.exec(after);
   return Boolean(count) && isTollFollowUpTail(after.slice(count[0].length), publisher);

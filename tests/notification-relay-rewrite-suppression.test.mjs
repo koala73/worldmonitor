@@ -753,6 +753,10 @@ describe('threat clause in a roundup', () => {
     // The object names an event, not a target.
     'Iran warns 12 Killed in Jeddah Port Attack; Gaza strikes kill 10',
     'Houthis threaten Riyadh and Jeddah Port Bombed; Gaza strikes kill 10',
+    'Iran vows revenge for Commander Killed in Damascus Strike; Gaza strikes kill 10',
+    'Iran warns of retaliation for Jeddah Port Attack; Gaza strikes kill 10',
+    'Iran vows revenge on Tanker Seized off Hormuz; Gaza strikes kill 10',
+    'Iran vows revenge for Assad Ouster; Gaza strikes kill 10 overnight',
     // A hazard is a development, not an actor.
     'Wildfire threatens Athens port; Gaza strikes kill 10 overnight',
     'Standoff threatens Jeddah port; Gaza strikes kill 10 overnight',
