@@ -3,7 +3,7 @@ import { applyGroup, GROUPED_NAMES } from './_operation-groups';
 import { applyListingCopy } from './_list-copy';
 import { stripBillingCopy } from '../chatgpt-copy';
 import { TOOL_DESCRIPTION_MAX_BYTES } from '../constants';
-import { CHATGPT_HIDDEN_TOOLS } from '../host-policy';
+import { CHATGPT_HIDDEN_TOOLS, CLAUDE_DIRECTORY_HIDDEN_TOOLS } from '../host-policy';
 import { JMESPATH_SCHEMA } from '../jmespath';
 import { RESPONSE_MODE_SCHEMA, SPOKEN_LANGUAGE_SCHEMA } from '../spoken';
 import { advertisedOutputSchema } from '../structured-content';
@@ -327,9 +327,9 @@ export function informOnlyPublicTool(tool: PublicToolShape): PublicToolShape {
   return copy;
 }
 
-export const CHATGPT_TOOL_LIST_RESPONSE = TOOL_LIST_RESPONSE
-  .filter((tool) => !CHATGPT_HIDDEN_TOOLS.has(tool.name))
-  .map(informOnlyPublicTool);
+const INFORM_ONLY_TOOLS = TOOL_LIST_RESPONSE.map(informOnlyPublicTool);
+export const CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE = INFORM_ONLY_TOOLS.filter((tool) => !CLAUDE_DIRECTORY_HIDDEN_TOOLS.has(tool.name));
+export const CHATGPT_TOOL_LIST_RESPONSE = INFORM_ONLY_TOOLS.filter((tool) => !CHATGPT_HIDDEN_TOOLS.has(tool.name));
 
 // Tools-list payload is static at module load — precompute its wire size so
 // the per-session `mcp.tools_list_emitted` telemetry line doesn't re-stringify

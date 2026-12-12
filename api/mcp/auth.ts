@@ -59,7 +59,7 @@ import {
   type McpStaticDenialReason,
 } from './upgrade';
 import { relayApiStarterSwitchPreview, relayMcpCheckout } from './checkout';
-import { connectInstruction, isChatGptHost } from './host-policy';
+import { connectInstruction, hiddenToolsForRequest } from './host-policy';
 
 // ---------------------------------------------------------------------------
 // Rate limiters
@@ -314,7 +314,7 @@ export function mcpAnonymousRefusalResponse(
   id: unknown = null,
   opts?: { handshake?: boolean; startUpgrade?: boolean },
 ): Response {
-  const startUpgradeHint = opts?.startUpgrade === true && !isChatGptHost(req);
+  const startUpgradeHint = opts?.startUpgrade === true && !hiddenToolsForRequest(req);
   const nextStep = connectInstruction(req)
     ?? (startUpgradeHint
       ? START_UPGRADE_NO_ACCOUNT_NEXT_STEP

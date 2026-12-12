@@ -10,8 +10,10 @@
  *
  * So for ChatGPT the server hides `start_upgrade` (it returns a checkout link),
  * drops the checkout hint from denials and rewrites their copy to state the
- * plan fact. Plan gating and limits stay the same. Every other client keeps the
- * in-flow upgrade from #9144.
+ * plan fact. Plan gating and limits stay the same.
+ *
+ * Claude's directory connector also excludes checkout because creating a
+ * checkout records Terms acceptance without a separate user approval.
  *
  * OpenAI's review on 2026-11-13 still rejected the app for facilitating
  * commerce in digital services, so ChatGPT also loses the plans page link
@@ -227,6 +229,17 @@ export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   'unsubscribe_investigation_tripwire',
 ]);
 
+export const CLAUDE_DIRECTORY_HIDDEN_TOOLS: ReadonlySet<string> = new Set([START_UPGRADE_TOOL]);
+
+// The directory URL selects the same restricted catalog for every caller,
+// including probes that send no Claude user agent. This can only remove
+// capabilities. A ChatGPT request must retain its additional restrictions.
+export function hiddenToolsForRequest(req: Request): ReadonlySet<string> | undefined {
+  if (isChatGptHost(req)) return CHATGPT_HIDDEN_TOOLS;
+  if (new URL(req.url).searchParams.getAll('client').includes('claude')) return CLAUDE_DIRECTORY_HIDDEN_TOOLS;
+  return undefined;
+}
+
 const DENIAL_REASONS: ReadonlySet<string> = new Set<McpDenialReason>([
   'no-account',
   'allowance-exhausted',
@@ -418,11 +431,11 @@ const SCRUB_TRIGGER_PATTERN = /"(?:reason|worldmonitor\/refusal|upgradeOffer|upg
 /**
  * Rewrite structured account-access denials and scrub commerce/upgrade fields
  * from HTTP 200 JSON-RPC results (including `isError: true` refusals,
- * `get_mcp_allowance`, and `worldmonitor://account/mcp-allowance`) for ChatGPT.
+ * `get_mcp_allowance`, and `worldmonitor://account/mcp-allowance`) for hosts without checkout.
  * Runs BEFORE legacy SSE framing and modern-era shaping so every JSON and SSE
  * response is scrubbed while still `application/json`.
  */
-export async function applyChatGptCommercePolicy(res: Response): Promise<Response> {
+export async function applyInformOnlyCommercePolicy(res: Response): Promise<Response> {
   if (res.body === null) return res;
   if (!/application\/json/i.test(res.headers.get('Content-Type') ?? '')) return res;
   const text = await res.clone().text();

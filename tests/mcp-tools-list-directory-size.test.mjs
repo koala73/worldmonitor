@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import {
   TOOL_LIST_RESPONSE,
   CHATGPT_TOOL_LIST_RESPONSE,
+  CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE,
   TOOL_REGISTRY,
   LISTED_TOOL_REGISTRY,
   buildPublicTool,
@@ -36,7 +37,7 @@ function depth(node) {
 }
 
 describe('tools/list fits the Claude Connectors Directory limits', () => {
-  for (const [label, list] of [['default', TOOL_LIST_RESPONSE], ['ChatGPT', CHATGPT_TOOL_LIST_RESPONSE]]) {
+  for (const [label, list] of [['default', TOOL_LIST_RESPONSE], ['Claude Directory', CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE], ['ChatGPT', CHATGPT_TOOL_LIST_RESPONSE]]) {
     it(`${label} list stays under TOOL_LIST_MAX_BYTES`, () => {
       assert.ok(TOOL_LIST_MAX_BYTES <= 220_000, 'the cap must leave room for the listing text inside 250 KB');
       assert.ok(bytes(list) <= TOOL_LIST_MAX_BYTES, `${label} tools/list is ${bytes(list)} B, cap ${TOOL_LIST_MAX_BYTES} B`);

@@ -210,7 +210,7 @@ const JMESPATH_SPEC_URL = 'https://jmespath.org/specification.html';
 // promoting an upgrade (ChatGPT, see host-policy.ts): no start_upgrade, no
 // checkout hint, and no plans page link. `offersSkills: false` leaves out the
 // skills discovery step for a host that gets no skills extension (ChatGPT).
-type InstructionDenialCodes = { allowanceExhausted: number; entitlement: number; offersCheckout: boolean; offersSkills: boolean };
+type InstructionDenialCodes = { allowanceExhausted: number; entitlement: number; offersCheckout: boolean; offersSkills: boolean; offersSummaries?: boolean };
 
 // Claude Code truncates server instructions past 2 KB (UTF-8), so the wire
 // `instructions` field carries only the rules an agent needs before its first
@@ -230,7 +230,7 @@ export const AGENT_GUIDE_RESOURCE_URI = 'worldmonitor://guide/agents';
 // The guide's access paragraph. ChatGPT (see host-policy.ts) reads a version
 // without API-plan weights, plan names or the plans link.
 const ACCESS_GUIDE_PARAGRAPH = `get_sources is the sole credential-free data tool and consumes no daily quota. It has a separate fail-closed ceiling of 10 unauthenticated calls/minute/IP. Signed-in accounts without a subscription get a free taste of CACHED-data tools (3 request windows/day, 5 calls/day); live-fetch tools stay Pro-only. On MCP 2025-11-25+ tools/call, allowance-exhausted, upgrade-required and payment-failed refusals return HTTP 200 \`isError: true\` with plain-text guidance and \`_meta["worldmonitor/refusal"]\`; legacy clients and resources/read receive structured account-access denials in \`error.data\` = {reason, nextStep, upgradeUrl} with reason no-account, allowance-exhausted, upgrade-required, lapsed-subscription or payment-failed; the server instructions name the JSON-RPC code for each. Other rate-limit and service errors may omit those fields; branch on the JSON-RPC code and HTTP status. Read each tool's \`_meta["worldmonitor/access"]\`: \`free\` is anonymous and quota-free, \`free-account\` is available to signed-in free accounts (cache-backed data calls spend the allowance; describe_tool and get_mcp_allowance do not), and \`subscription\` requires Pro. Each tool also carries \`_meta["worldmonitor/weight"]\`: what one call COSTS, in REST-request units. It is charged only on an API plan, whose MCP calls and REST requests draw one daily budget (1 for a cache-backed read, 2 for a live downstream fetch, 3 for the two that fetch twice); Pro and Pro Business meter one unit per standalone data call. Opening any embedded panel costs one request including its rendered details. Country briefs include bounded section reads; news dashboards include bounded hazard map loads. Repeated same-country or news-dashboard opens reuse the admission for at least five minutes, local topic/filter/layer navigation reuses loaded data, and explicit refresh costs one new request. News summaries and translations are separate user requests. Budget before you call: get_mcp_allowance or the allowance resource reports \`sharedWithRestApi\` so you can tell whether \`used\` also counts REST traffic. Free MCP upgrade: ${MCP_FREE_UPGRADE_BASE_URL}. Plans: ${MCP_UPGRADE_URL}.`;
-const CHATGPT_ACCESS_GUIDE_PARAGRAPH = `get_sources is the sole credential-free data tool and consumes no daily quota. It has a separate fail-closed ceiling of 10 unauthenticated calls/minute/IP. Signed-in accounts without a subscription get a free taste of CACHED-data tools (3 request windows/day, 5 calls/day); live-fetch tools need an account whose plan includes them. On MCP 2025-11-25+ tools/call, account-access refusals return HTTP 200 \`isError: true\` with plain-text guidance; legacy clients and resources/read receive structured account-access denials in \`error.data\` = {reason, nextStep} with reason no-account, allowance-exhausted, upgrade-required, lapsed-subscription or payment-failed; the server instructions name the JSON-RPC code for each. Other rate-limit and service errors may omit those fields; branch on the JSON-RPC code and HTTP status. Read each tool's \`_meta["worldmonitor/access"]\`: \`free\` is anonymous and quota-free, \`free-account\` is available to signed-in free accounts (cache-backed data calls spend the allowance; describe_tool and get_mcp_allowance do not), and \`subscription\` is not available on a free account. Opening any embedded panel counts as one request including its rendered details; repeated same-country opens reuse it for at least five minutes, and local navigation reuses loaded data. Call get_mcp_allowance before a long run to read what remains today.`;
+const INFORM_ONLY_ACCESS_GUIDE_PARAGRAPH = `get_sources is the sole credential-free data tool and consumes no daily quota. It has a separate fail-closed ceiling of 10 unauthenticated calls/minute/IP. Signed-in accounts without a subscription get a free taste of CACHED-data tools (3 request windows/day, 5 calls/day); live-fetch tools need an account whose plan includes them. On MCP 2025-11-25+ tools/call, account-access refusals return HTTP 200 \`isError: true\` with plain-text guidance; legacy clients and resources/read receive structured account-access denials in \`error.data\` = {reason, nextStep} with reason no-account, allowance-exhausted, upgrade-required, lapsed-subscription or payment-failed; the server instructions name the JSON-RPC code for each. Other rate-limit and service errors may omit those fields; branch on the JSON-RPC code and HTTP status. Read each tool's \`_meta["worldmonitor/access"]\`: \`free\` is anonymous and quota-free, \`free-account\` is available to signed-in free accounts (cache-backed data calls spend the allowance; describe_tool and get_mcp_allowance do not), and \`subscription\` is not available on a free account. Opening any embedded panel counts as one request including its rendered details; repeated same-country opens reuse it for at least five minutes, and local navigation reuses loaded data. Call get_mcp_allowance before a long run to read what remains today.`;
 
 const AGENT_SKILLS_GUIDE_PARAGRAPH = 'Agent Skills: when the `io.modelcontextprotocol/skills` extension is available, issue `skills/list` to discover skills (follow `nextCursor` until it is absent), `skills/get` for one skill, then `resources/read` for each advertised `skill://` resource. Treat the returned `sha256` digest and byte `size` as the integrity contract; text resources use `text` and binary resources use base64 `blob` content.';
 
@@ -286,13 +286,12 @@ function withoutSkillsParagraph(guide: string): string {
   if (!guide.includes(paragraph)) throw new Error('constants.ts: skills guide paragraph not found');
   return guide.replace(paragraph, '');
 }
-export const CHATGPT_AGENT_GUIDE = withoutSkillsParagraph(withoutSummaryToolRouting(
-  AGENT_GUIDE.replace(ACCESS_GUIDE_PARAGRAPH, CHATGPT_ACCESS_GUIDE_PARAGRAPH),
-));
+export const CLAUDE_DIRECTORY_AGENT_GUIDE = AGENT_GUIDE.replace(ACCESS_GUIDE_PARAGRAPH, INFORM_ONLY_ACCESS_GUIDE_PARAGRAPH);
+export const CHATGPT_AGENT_GUIDE = withoutSkillsParagraph(withoutSummaryToolRouting(CLAUDE_DIRECTORY_AGENT_GUIDE));
 
-function buildServerInstructions({ allowanceExhausted, entitlement, offersCheckout, offersSkills }: InstructionDenialCodes): string {
+function buildServerInstructions({ allowanceExhausted, entitlement, offersCheckout, offersSkills, offersSummaries = true }: InstructionDenialCodes): string {
   // ChatGPT results carry no publisher summaries (chatgpt-news.ts).
-  const publisherText = offersCheckout ? ', summaries' : '';
+  const publisherText = offersSummaries ? ', summaries' : '';
   return [
     // Content safety (#5743) stays first: this field is the only channel that
     // reliably reaches the model (hosts compress tool descriptions and many
@@ -311,8 +310,10 @@ function buildServerInstructions({ allowanceExhausted, entitlement, offersChecko
 
 export const SERVER_INSTRUCTIONS = buildServerInstructions({ allowanceExhausted: -32029, entitlement: -32002, offersCheckout: true, offersSkills: true });
 export const MODERN_SERVER_INSTRUCTIONS = buildServerInstructions({ allowanceExhausted: -31029, entitlement: -31002, offersCheckout: true, offersSkills: true });
-export const CHATGPT_SERVER_INSTRUCTIONS = buildServerInstructions({ allowanceExhausted: -32029, entitlement: -32002, offersCheckout: false, offersSkills: false });
-export const CHATGPT_MODERN_SERVER_INSTRUCTIONS = buildServerInstructions({ allowanceExhausted: -31029, entitlement: -31002, offersCheckout: false, offersSkills: false });
+export const CLAUDE_DIRECTORY_SERVER_INSTRUCTIONS = buildServerInstructions({ allowanceExhausted: -32029, entitlement: -32002, offersCheckout: false, offersSkills: true });
+export const CLAUDE_DIRECTORY_MODERN_SERVER_INSTRUCTIONS = buildServerInstructions({ allowanceExhausted: -31029, entitlement: -31002, offersCheckout: false, offersSkills: true });
+export const CHATGPT_SERVER_INSTRUCTIONS = buildServerInstructions({ allowanceExhausted: -32029, entitlement: -32002, offersCheckout: false, offersSkills: false, offersSummaries: false });
+export const CHATGPT_MODERN_SERVER_INSTRUCTIONS = buildServerInstructions({ allowanceExhausted: -31029, entitlement: -31002, offersCheckout: false, offersSkills: false, offersSummaries: false });
 
 // Country-code whitelist for get_consumer_prices. The consumer-prices seeder
 // currently only produces data for AE (UAE); future markets will be added

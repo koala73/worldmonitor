@@ -8,8 +8,8 @@
  * agent to subscribe. OpenAI's review on 2026-11-13 still rejected the app
  * for facilitating commerce in digital services, so ChatGPT also gets no plans
  * page link (`upgradeUrl`), no API-plan billing wording in tool copy and no
- * call-weight metadata. Every other client, Codex included, keeps the in-flow
- * upgrade from #9144 unchanged.
+ * call-weight metadata. The Claude directory URL also excludes checkout.
+ * Custom connections, Codex included, keep the in-flow upgrade from #9144.
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +21,7 @@ import {
   MODERN_SERVER_INSTRUCTIONS,
   SERVER_INSTRUCTIONS,
 } from '../api/mcp/constants.ts';
-import { applyChatGptCommercePolicy, CHATGPT_HIDDEN_TOOLS, isChatGptHost } from '../api/mcp/host-policy.ts';
+import { applyInformOnlyCommercePolicy, CHATGPT_HIDDEN_TOOLS, isChatGptHost } from '../api/mcp/host-policy.ts';
 import { CHATGPT_TOOL_LIST_RESPONSE, TOOL_LIST_RESPONSE, TOOL_REGISTRY, buildPublicTool, informOnlyPublicTool, toolAccess } from '../api/mcp/registry/index.ts';
 import { AGENT_GUIDE, AGENT_GUIDE_RESOURCE_URI } from '../api/mcp/constants.ts';
 import { MCP_UPGRADE_URL } from '../shared/mcp-attribution.ts';
@@ -99,8 +99,55 @@ describe('ChatGPT host detection', () => {
   });
 });
 
+describe('Claude directory connector', () => {
+  async function directory(deps, body, userAgent = 'Claude-User') {
+    const { url, headers, method } = proReq('POST', body, { 'User-Agent': userAgent });
+    const request = new Request(url + '?client=claude', { method, headers, body: JSON.stringify(body) });
+    return (await mcpHandler(request, deps)).json();
+  }
+
+  it('excludes checkout for users and probes, keeping news, prompts and skills', async () => {
+    const { deps } = fixture();
+    const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
+    const expected = TOOL_LIST_RESPONSE.map(t => t.name).filter(name => name !== 'start_upgrade');
+    for (const ua of ['Claude-User', 'directory-probe']) {
+      const { tools } = (await directory(deps, list, ua)).result;
+      assert.deepEqual(tools.map(t => t.name), expected);
+      assert.doesNotMatch(JSON.stringify(tools), /start_upgrade|checkoutTool|get_stock_research/);
+    }
+    const chatgpt = await directory(deps, list, CHATGPT_UA);
+    assert.deepEqual(chatgpt.result.tools.map(t => t.name), CHATGPT_TOOL_LIST_RESPONSE.map(t => t.name));
+    const init = await directory(deps, { ...list, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Claude', version: '1' } } });
+    assert.ok(init.result.capabilities.extensions['io.modelcontextprotocol/skills']);
+    assert.match(init.result.instructions, /summaries/);
+    assert.doesNotMatch(init.result.instructions, /start_upgrade/);
+    const guide = await directory(deps, { ...list, method: 'resources/read', params: { uri: AGENT_GUIDE_RESOURCE_URI } });
+    assert.match(guide.result.contents[0].text, /get_world_brief/);
+    assert.doesNotMatch(guide.result.contents[0].text, /start_upgrade|checkoutTool/);
+    const prompt = { ...list, method: 'prompts/get', params: { name: 'country-briefing', arguments: { iso2: 'DE' } } };
+    assert.deepEqual((await directory(deps, prompt)).result, (await invoke(deps, prompt, 'Claude-User')).body.result);
+  });
+
+  it('blocks direct calls and discovery before checkout, with no upgrade offer on refusals', async () => {
+    const { deps, checkouts } = fixture();
+    const called = await directory(deps, callBody('start_upgrade', { plan: 'pro_monthly' }));
+    assert.equal(called.error.code, -32602);
+    assert.match(called.error.message, /^Unknown tool: start_upgrade/);
+    assert.equal(checkouts.length, 0);
+    const described = await directory(deps, callBody('describe_tool', { tool_name: 'start_upgrade' }));
+    assert.equal(described.result.structuredContent.error, 'unknown_tool');
+    assert.ok(!described.result.structuredContent.available.includes('start_upgrade'));
+    const allowance = await directory(deps, callBody('get_mcp_allowance'));
+    assert.ok(allowance.result.structuredContent);
+    assert.doesNotMatch(JSON.stringify(allowance), /start_upgrade|checkoutTool|upgradeOffer/);
+    const gated = await directory(deps, callBody(SUBSCRIPTION_TOOL.name));
+    assert.equal(gated.error.data.reason, 'upgrade-required');
+    assertInformsOnly(gated.error, 'Claude directory');
+  });
+});
+
 describe('what ChatGPT is offered', () => {
-  it('tools/list leaves out start_upgrade for ChatGPT only', async () => {
+  it('tools/list leaves out start_upgrade for ChatGPT on the standard URL', async () => {
     const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
     const names = async (ua) => (await invoke(fixture().deps, list, ua)).body.result.tools.map((tool) => tool.name);
     assert.equal((await names(CHATGPT_UA)).includes('start_upgrade'), false);
@@ -233,7 +280,7 @@ describe('denials sent to ChatGPT inform without selling', () => {
   });
 
   it('auth-layer denials: no-account, the API-plan gate and a confirmed lapse', async () => {
-    const chatgpt = (response) => applyChatGptCommercePolicy(response);
+    const chatgpt = (response) => applyInformOnlyCommercePolicy(response);
     const noAccount = await (await chatgpt(mcpStructuredDenialResponse('no-account', 'https://worldmonitor.app/.well-known/oauth-protected-resource', {}, 1))).json();
     assertInformsOnly(noAccount.error, 'no-account');
 
@@ -261,7 +308,7 @@ describe('denials sent to ChatGPT inform without selling', () => {
 
   it('leaves non-denial responses byte-identical', async () => {
     const ok = new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [] } }), { headers: { 'Content-Type': 'application/json' } });
-    const out = await applyChatGptCommercePolicy(ok.clone());
+    const out = await applyInformOnlyCommercePolicy(ok.clone());
     assert.equal(await out.text(), await ok.text());
   });
 
@@ -352,7 +399,7 @@ describe('denials sent to ChatGPT inform without selling', () => {
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );
-    const scrubbed = await (await applyChatGptCommercePolicy(leaky)).json();
+    const scrubbed = await (await applyInformOnlyCommercePolicy(leaky)).json();
     const raw = JSON.stringify(scrubbed);
     assert.doesNotMatch(raw, /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeUrl|recommendedPlan|checkoutTool/i);
     assert.equal(scrubbed.result.isError, true);
