@@ -143,9 +143,7 @@ export const AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES = [
   '/ask',
   '/blog',
   '/changelog',
-  '/chatgpt',
   '/chokepoints',
-  '/claude',
   '/compare',
   '/contact',
   '/country-instability-index',
@@ -267,6 +265,8 @@ export function prefersAgentNotFound(acceptHeader: string | null | undefined): b
 export function isKnownPublicPagePath(path: string): boolean {
   const normalized = normalizePath(path);
   if (normalized === '/') return true;
+  // Plugin shortcuts redirect only the exact path, with or without a trailing slash.
+  if (normalized === '/claude' || normalized === '/chatgpt') return true;
   if (normalized.startsWith('/api/') || normalized === '/api') return true;
   return AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES.some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
