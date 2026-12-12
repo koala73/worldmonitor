@@ -249,7 +249,10 @@ const DENIAL_REASONS: ReadonlySet<string> = new Set<McpDenialReason>([
   'quota-exceeded',
 ]);
 
-const COMMERCE_RESULT_KEYS = ['upgradeOffer', 'upgradeUrl', 'checkoutTool', 'recommendedPlan', 'ctaLabel', 'priceUsd'] as const;
+const COMMERCE_RESULT_KEYS = ['upgradeOffer', 'upgradeUrl', 'checkoutTool', 'recommendedPlan', 'ctaLabel'] as const;
+// Data tools also return priceUsd. Offers are removed as a whole from data
+// results, but refusals carry the plan price directly on their metadata.
+const REFUSAL_COMMERCE_KEYS = [...COMMERCE_RESULT_KEYS, 'priceUsd'] as const;
 const COMMERCE_TEXT_PATTERN = /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeOffer|upgradeUrl|recommendedPlan|checkoutTool/i;
 
 function rewriteError(message: unknown): boolean {
@@ -274,9 +277,7 @@ function rewriteError(message: unknown): boolean {
       planFeature: data.planFeature,
       paymentFailed: data.paymentFailed,
     });
-  delete data.recommendedPlan;
-  delete data.checkoutTool;
-  delete data.upgradeUrl;
+  for (const key of REFUSAL_COMMERCE_KEYS) delete data[key];
   if (typeof err.message === 'string') {
     err.message = informOnlyMessageForDenial(reason, err.message, { planFeature: data.planFeature });
   }
@@ -336,7 +337,7 @@ function rewriteResult(message: unknown): boolean {
       const reason = typeof refObj.reason === 'string' && DENIAL_REASONS.has(refObj.reason)
         ? (refObj.reason as McpDenialReason)
         : undefined;
-      for (const key of COMMERCE_RESULT_KEYS) {
+      for (const key of REFUSAL_COMMERCE_KEYS) {
         if (key in refObj) {
           delete refObj[key];
           changed = true;
