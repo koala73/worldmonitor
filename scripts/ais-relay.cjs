@@ -25,7 +25,7 @@ const crypto = require('crypto');
 const { isIP } = require('node:net');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
-const { parseProxyConfig, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
+const { parseProxyConfig, proxyFetch, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
 const { parseWidgetAgentResponse } = require('./_widget-response-parser.cjs');
 const { WIDGET_DATA_CATALOG, buildWidgetDataUrl } = require('./_widget-data-policy.cjs');
 const {
@@ -397,7 +397,7 @@ const GOOGLE_NEWS_ALERT_SITE_HOSTS = googleNewsSiteHosts(require('./shared/news-
 const googleNewsAlertLinks = new Map();
 const googleNewsAlertTransport = createGoogleNewsTransport({
   fetchImpl: (...args) => globalThis.fetch(...args),
-  proxyFetchImpl: PROXY_URL ? require('./_proxy-utils.cjs').proxyFetch : null,
+  proxyFetchImpl: PROXY_URL ? proxyFetch : null,
   proxy: PROXY_URL ? { ...parseProxyUrl(PROXY_URL), tls: true } : null,
 });
 async function alertArticleLink(link) {

@@ -122,12 +122,15 @@ async function resolveGoogleNewsArticleLink(link, { transport, allowedHosts, cac
     return { link, outcome: 'error' };
   }
   if (!decoded.url) return { link, outcome: decoded.outcome };
-  if (!isAllowedPublisherUrl(decoded.url, allowedHosts)) return { link, outcome: 'off-catalog' };
+  // Google's answer for an id does not change, so an off-catalog one is kept
+  // too: the Google link stands without asking again.
+  const allowed = isAllowedPublisherUrl(decoded.url, allowedHosts);
+  const kept = allowed ? decoded.url : link;
   if (cache) {
     if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value);
-    cache.set(id, decoded.url);
+    cache.set(id, kept);
   }
-  return { link: decoded.url, outcome: 'resolved' };
+  return { link: kept, outcome: allowed ? 'resolved' : 'off-catalog' };
 }
 
 // Google answers a cloud IP it is throttling with these; the proxy gets a

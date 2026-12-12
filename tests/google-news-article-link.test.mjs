@@ -142,6 +142,15 @@ describe('resolveGoogleNewsArticleLink', () => {
     assert.equal(second.calls.length, 0);
   });
 
+  it('remembers an off-catalog answer, so a story republished each cycle asks Google once', async () => {
+    const cache = new Map();
+    const offCatalog = batchResponse('https://evil.example/a');
+    await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport: googleTransport({ batch: offCatalog }).transport, allowedHosts: CATALOG_HOSTS, cache });
+    const second = googleTransport({ batch: offCatalog });
+    assert.deepEqual(await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport: second.transport, allowedHosts: CATALOG_HOSTS, cache }), { link: GOOGLE_LINK, outcome: 'cached' });
+    assert.equal(second.calls.length, 0);
+  });
+
   it('does not cache a failure, so the next sighting tries again', async () => {
     const cache = new Map();
     await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport: googleTransport({ pageStatus: 429 }).transport, allowedHosts: CATALOG_HOSTS, cache });
