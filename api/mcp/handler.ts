@@ -35,7 +35,7 @@ import { MCP_GUIDE_MARKDOWN, MCP_SERVER_CARD_WITHOUT_TOOLS_JSON, MCP_SETUP_HTML 
 import { serverCardTools } from './server-card-tools';
 import { buildPromptResponse, PROMPT_LIST_RESPONSE, WITHOUT_SUMMARY_TOOLS_PROMPT_LIST_RESPONSE } from './prompts/index';
 import { CHATGPT_TOOL_LIST_RESPONSE, CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE, FREE_TIER_TOOL_NAMES, TOOL_LIST_BYTES, TOOL_LIST_RESPONSE, TRAVEL_RISK_TOOL_NAMES } from './registry/index';
-import { applyInformOnlyCommercePolicy, applyViewDomainPolicy, declaredClientName, hiddenToolsForRequest, isChatGptHost, mintSessionId } from './host-policy';
+import { applyInformOnlyCommercePolicy, applyViewDomainPolicy, CLAUDE_HIDDEN_TOOLS, declaredClientName, hostPolicyForRequest, mintSessionId } from './host-policy';
 import {
   ACCOUNT_RESOURCE_LIST_RESPONSE,
   buildAccountAllowanceResourceResponse,
@@ -503,10 +503,10 @@ function storeSseStream(sessionId: string, streamId: string, events: StoredSseEv
  * owner. `env_key` is keyed on the hashed key so a raw credential never sits
  * in this map.
  */
-function sseReplayOwner(req: Request, context: McpAuthContext | null): string | null {
+function sseReplayOwner(policy: ReturnType<typeof hostPolicyForRequest>, context: McpAuthContext | null): string | null {
   if (!context || context.kind === 'free') return null;
   // Never replay a different catalog or a checkout link into a restricted session.
-  const profile = isChatGptHost(req) ? 'chatgpt' : hiddenToolsForRequest(req) ? 'claude-directory' : 'default';
+  const profile = catalogForPolicy(policy).profile;
   return context.kind === 'env_key' ? `${profile}:env_key:${hashKeySync(context.apiKey)}` : `${profile}:user:${context.userId}`;
 }
 
@@ -700,7 +700,8 @@ async function handleAuthenticatedSseReplay(
     usage.phase = 'limit';
     return getLimited;
   }
-  const replay = handleSseReplay(req, corsHeaders, sseReplayOwner(req, auth.context), headOnly);
+  const policy = hostPolicyForRequest(req, undefined, auth.context);
+  const replay = handleSseReplay(req, corsHeaders, sseReplayOwner(policy, auth.context), headOnly);
   if (replay.status !== 200) usage.phase = 'transport';
   return replay;
 }
@@ -774,13 +775,17 @@ const DISCOVERY_VARY = 'Accept, Last-Event-ID, Origin, MCP-Protocol-Version';
 // public/.well-known/mcp/server-card.json byte for byte.
 let serverCardJson: string | null = null;
 
-function renderServerCard(): string {
+function renderServerCard(hiddenTools?: ReadonlySet<string>): string {
+  if (hiddenTools) {
+    const tools = serverCardTools().filter(tool => !hiddenTools.has(tool.name));
+    return `${JSON.stringify({ ...JSON.parse(MCP_SERVER_CARD_WITHOUT_TOOLS_JSON), tools }, null, 2)}\n`;
+  }
   serverCardJson ??= `${JSON.stringify({ ...JSON.parse(MCP_SERVER_CARD_WITHOUT_TOOLS_JSON), tools: serverCardTools() }, null, 2)}\n`;
   return serverCardJson;
 }
 
-function serveServerCard(corsHeaders: Record<string, string>, headOnly = false): Response {
-  return new Response(headOnly ? null : renderServerCard(), {
+function serveServerCard(corsHeaders: Record<string, string>, policy: ReturnType<typeof hostPolicyForRequest>, headOnly = false): Response {
+  return new Response(headOnly ? null : renderServerCard(policy.claude ? policy.hiddenTools : undefined), {
     status: 200,
     // Cache-Control comes AFTER the ...corsHeaders spread: getMcpCorsHeaders()
     // carries MCP_CACHE_CONTROL (`no-store`) for the live JSON-RPC/SSE endpoint,
@@ -792,8 +797,8 @@ function serveServerCard(corsHeaders: Record<string, string>, headOnly = false):
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       ...corsHeaders,
-      'Cache-Control': 'public, max-age=3600',
-      Vary: DISCOVERY_VARY,
+      'Cache-Control': policy.claude ? 'no-store' : 'public, max-age=3600',
+      Vary: `${DISCOVERY_VARY}, User-Agent, Mcp-Session-Id`,
     },
   });
 }
@@ -845,17 +850,33 @@ function serveMcpGuide(req: Request, corsHeaders: Record<string, string>, headOn
 // Main handler
 // ---------------------------------------------------------------------------
 const DEFAULT_CATALOG = {
+  profile: 'default',
   tools: TOOL_LIST_RESPONSE, bytes: TOOL_LIST_BYTES,
   instructions: SERVER_INSTRUCTIONS, modernInstructions: MODERN_SERVER_INSTRUCTIONS, guide: AGENT_GUIDE,
 };
 const CHATGPT_CATALOG = {
+  profile: 'chatgpt',
   tools: CHATGPT_TOOL_LIST_RESPONSE, bytes: utf8ByteLength(JSON.stringify(CHATGPT_TOOL_LIST_RESPONSE)),
   instructions: CHATGPT_SERVER_INSTRUCTIONS, modernInstructions: CHATGPT_MODERN_SERVER_INSTRUCTIONS, guide: CHATGPT_AGENT_GUIDE,
 };
 const CLAUDE_DIRECTORY_CATALOG = {
+  profile: 'claude-directory',
   tools: CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE, bytes: utf8ByteLength(JSON.stringify(CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE)),
   instructions: CLAUDE_DIRECTORY_SERVER_INSTRUCTIONS, modernInstructions: CLAUDE_DIRECTORY_MODERN_SERVER_INSTRUCTIONS, guide: CLAUDE_DIRECTORY_AGENT_GUIDE,
 };
+
+function withoutClaudeRestrictedTools(catalog: typeof DEFAULT_CATALOG) {
+  const tools = catalog.tools.filter(tool => !CLAUDE_HIDDEN_TOOLS.has(tool.name));
+  return { ...catalog, profile: `${catalog.profile}-claude`, tools, bytes: utf8ByteLength(JSON.stringify(tools)) };
+}
+const CLAUDE_CATALOG = withoutClaudeRestrictedTools(DEFAULT_CATALOG);
+const MIXED_CATALOG = withoutClaudeRestrictedTools(CHATGPT_CATALOG);
+
+function catalogForPolicy({ chatGpt, directory, claude }: ReturnType<typeof hostPolicyForRequest>) {
+  if (chatGpt) return claude ? MIXED_CATALOG : CHATGPT_CATALOG;
+  if (directory) return CLAUDE_DIRECTORY_CATALOG;
+  return claude ? CLAUDE_CATALOG : DEFAULT_CATALOG;
+}
 
 // Thin emission wrapper (#4866): one wm_api_usage RequestEvent per servable
 // request, registered on ctx.waitUntil AFTER the response is computed. An
@@ -881,7 +902,7 @@ export async function mcpHandler(
     // Before modern shaping, which may re-frame a JSON body as SSE.
     res = await attachRequestIdToErrors(res, deriveRequestId(req));
     // Before modern shaping too: it reads the legacy denial envelope.
-    if (hiddenToolsForRequest(req)) res = await applyInformOnlyCommercePolicy(res);
+    if (hostPolicyForRequest(req).informOnly) res = await applyInformOnlyCommercePolicy(res);
     if (usage.era === 'modern') {
       res = await shapeModernResponse(res, {
         method: exchange.method,
@@ -929,10 +950,7 @@ async function mcpHandlerInner(
     return req.method === 'HEAD' ? new Response(null, response) : response;
   };
   const requestUrl = new URL(req.url);
-  const hiddenTools = hiddenToolsForRequest(req);
-  const informOnly = !!hiddenTools;
-  const chatGpt = isChatGptHost(req);
-  const catalog = chatGpt ? CHATGPT_CATALOG : informOnly ? CLAUDE_DIRECTORY_CATALOG : DEFAULT_CATALOG;
+  const requestPolicy = hostPolicyForRequest(req);
   const requestPathname = requestUrl.pathname;
   const aliasRequest = isMcpAliasRequest(requestUrl.hostname, requestPathname)
     || isMcpAliasRequest(req.headers.get('host') ?? '', requestPathname);
@@ -1019,10 +1037,10 @@ async function mcpHandlerInner(
 
   // The general setup page and guide advertise checkout on the default server.
   // Use the same restricted guide as resources/read for directory discovery.
-  if (requestPathname === MCP_CLAUDE_DIRECTORY_PATH && (req.method === 'GET' || req.method === 'HEAD')
+  if (requestPolicy.directory && !WELL_KNOWN_MCP_PATHS.has(requestPathname) && (req.method === 'GET' || req.method === 'HEAD')
     && !req.headers.get('last-event-id') && !clientAcceptsSse(req)) {
     usage.skip = true;
-    return new Response(req.method === 'HEAD' ? null : catalog.guide, {
+    return new Response(req.method === 'HEAD' ? null : catalogForPolicy(requestPolicy).guide, {
       headers: { ...corsHeaders, 'Content-Type': 'text/markdown; charset=utf-8', Vary: DISCOVERY_VARY },
     });
   }
@@ -1046,7 +1064,7 @@ async function mcpHandlerInner(
     // helpers so cache policy and canonical Link cannot drift between the two
     // methods.
     if (WELL_KNOWN_MCP_PATHS.has(requestPathname)) {
-      return serveServerCard(corsHeaders, true);
+      return serveServerCard(corsHeaders, requestPolicy, true);
     }
     if (requestPathname === MCP_TRANSPORT_PATH) {
       return serveMcpGuide(req, corsHeaders, true);
@@ -1070,7 +1088,7 @@ async function mcpHandlerInner(
   ) {
     if (WELL_KNOWN_MCP_PATHS.has(requestPathname)) {
       usage.skip = true;
-      return serveServerCard(corsHeaders);
+      return serveServerCard(corsHeaders, requestPolicy);
     }
     if (requestPathname === MCP_TRANSPORT_PATH) {
       usage.skip = true;
@@ -1180,6 +1198,7 @@ async function mcpHandlerInner(
 
   const { id, method } = body;
   exchange.method = method;
+  const { informOnly } = requestPolicy;
 
   // #8403 — attribute JSON-RPC method (and registry-bounded tool name) before
   // any auth/limit return so Axiom can tell initialize / tools/list /
@@ -1239,7 +1258,6 @@ async function mcpHandlerInner(
   const isPublicResourceRead = typeof resourceReadUri === 'string' && isPublicResourceUri(resourceReadUri);
   const isAccountResourceRead = typeof resourceReadUri === 'string' && isAccountResourceUri(resourceReadUri);
   const isSkillResourceRead = isSkillUri(resourceReadUri);
-  const skillResourceReadUri = isSkillResourceUri(resourceReadUri) ? resourceReadUri : null;
   const isAnonResourceRead = uiResourceReadUri !== null
     || isPublicResourceRead
     || isSkillResourceRead;
@@ -1421,7 +1439,10 @@ async function mcpHandlerInner(
   // Resolved once, after both auth branches have settled `context`, so every
   // SSE replay buffer this request stores is bound to the principal that
   // actually passed the gates above.
-  const sseOwner = sseReplayOwner(req, context);
+  const policy = hostPolicyForRequest(req, body, context);
+  const { hiddenTools, chatGpt, claude } = policy;
+  const catalog = catalogForPolicy(policy);
+  const sseOwner = sseReplayOwner(policy, context);
   // A modern request has no session: it ignores a client Mcp-Session-Id,
   // so its answer is never framed as a replayable SSE stream or stored for
   // Last-Event-ID replay. It goes out as the plain JSON response, which
@@ -1469,7 +1490,7 @@ async function mcpHandlerInner(
   // Dispatch
   switch (method) {
     case 'initialize': {
-      const sessionId = mintSessionId((body.params as { clientInfo?: unknown } | null | undefined)?.clientInfo);
+      const sessionId = mintSessionId((body.params as { clientInfo?: unknown } | null | undefined)?.clientInfo, claude);
       // Bind the server-minted session before content negotiation can return a
       // JSON response. Otherwise a different principal that learns the session
       // id can make the first SSE write and claim the replay bucket.
@@ -1556,8 +1577,8 @@ async function mcpHandlerInner(
       // Not offered to ChatGPT (serverCapabilities).
       if (chatGpt) return respond(rpcError(id, -32601, `Method not found: ${method}`, corsHeaders));
       return respond(method === 'skills/list'
-        ? buildSkillsListResponse(id, body.params, corsHeaders)
-        : buildSkillsGetResponse(id, body.params, corsHeaders));
+        ? buildSkillsListResponse(id, body.params, corsHeaders, claude)
+        : buildSkillsGetResponse(id, body.params, corsHeaders, claude));
     // Resources split by data sensitivity. resources/list + the new
     // resources/templates/list are metadata-class — public catalog-enumeration
     // methods (in PUBLIC_MCP_METHODS, quota-exempt, anon-rate-limited) that
@@ -1587,7 +1608,7 @@ async function mcpHandlerInner(
       return respond(rpcOk(id, { resourceTemplates: RESOURCE_TEMPLATE_LIST_RESPONSE }, corsHeaders));
     case 'resources/read':
       if (isSkillResourceRead) {
-        if (!skillResourceReadUri || chatGpt) {
+        if (!isSkillResourceUri(resourceReadUri, claude) || chatGpt) {
           return respond(rpcError(
             id,
             -32602,
@@ -1595,7 +1616,7 @@ async function mcpHandlerInner(
             corsHeaders,
           ));
         }
-        return respond(buildSkillResourceRead(id, skillResourceReadUri, corsHeaders));
+        return respond(buildSkillResourceRead(id, resourceReadUri, corsHeaders));
       }
       // MCP Apps `ui://` read: a static, data-free HTML app shell served on the
       // public path (no context, no quota, no dispatch). Resolved above into

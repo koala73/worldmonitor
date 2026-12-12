@@ -171,11 +171,12 @@ describe('news results reach ChatGPT as pointers', () => {
     assert.equal(out.data.anomalies.summary, 'kept: computed by WorldMonitor');
   });
 
-  it('removes fleet body text', () => {
+  it('fleet body text and stock news summaries go', () => {
     assert.deepEqual(
       pointerOnlyNewsResult('get_country_brief_section', { value: { report: { vessels: [{ name: 'USS X', activityDescription: 'USNI text' }] } } }),
       { value: { report: { vessels: [{ name: 'USS X' }] } } },
     );
+    assert.deepEqual(pointerOnlyNewsResult('get_stock_research', { symbol: 'AAPL', newsSummary: 'LLM text', headlines: ['h'] }), { symbol: 'AAPL', headlines: ['h'] });
   });
 
   it('other tools pass through untouched', () => {

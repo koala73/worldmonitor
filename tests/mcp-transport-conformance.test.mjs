@@ -608,7 +608,7 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
     return { sessionId, eventId: event.id };
   }
 
-  function replayAs(bearer, { sessionId, eventId }, url = server.url) {
+  function replayAs(bearer, { sessionId, eventId }, url = server.url, headers = {}) {
     return fetch(url, {
       method: 'GET',
       headers: {
@@ -616,6 +616,7 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
         Authorization: `Bearer ${bearer}`,
         'Mcp-Session-Id': sessionId,
         'Last-Event-ID': eventId,
+        ...headers,
       },
     });
   }
@@ -645,6 +646,13 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
       assert.equal(replay.status, 404);
     });
   }
+
+  it('does not replay a non-Claude stream into a Claude client on the shared endpoint', async () => {
+    admitTwoPrincipals();
+    const owner = await openBufferedStream(PRO_BEARER);
+    const replay = await replayAs(PRO_BEARER, owner, server.url, { 'User-Agent': 'Claude-User' });
+    assert.equal(replay.status, 404);
+  });
 
   it('still replays for the principal that stored the stream', async () => {
     admitTwoPrincipals();
@@ -1040,6 +1048,18 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
     assert.match(res.headers.get('cache-control') ?? '', /max-age=3600/,
       'server card GET must be cacheable, not the endpoint no-store');
     assert.doesNotMatch(res.headers.get('cache-control') ?? '', /no-store/);
+  });
+
+  it('keeps Claude discovery separate from the cacheable general server card', async () => {
+    for (const url of [aliasUrl, `${aliasUrl}.json`]) {
+      const claude = await fetch(url, { headers: { 'User-Agent': 'Claude-User' } });
+      assert.match(claude.headers.get('cache-control'), /no-store/);
+      assert.ok(!(await claude.json()).tools.some(t => t.name === 'get_stock_research'));
+      const general = await fetch(url);
+      assert.match(general.headers.get('vary'), /User-Agent/i);
+      assert.match(general.headers.get('vary'), /Mcp-Session-Id/i);
+      assert.ok((await general.json()).tools.some(t => t.name === 'get_stock_research'));
+    }
   });
 
   it('serves the card at the /.well-known/mcp.json alias too', async () => {

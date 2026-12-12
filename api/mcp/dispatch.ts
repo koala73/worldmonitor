@@ -39,7 +39,7 @@ import { chokepointPanelViewSchema, conflictPanelViewSchema, disasterPanelViewSc
 import { isSharedRestCounter, readDailyAllowance, reserveQuota, resolveDailyLimit, type McpBudget } from './quota';
 import { reserveFreeAccountAllowance } from './free-account-allowance';
 import { buildMcpStructuredDenial, buildMcpToolResultRefusal, type McpDenial } from './upgrade';
-import { hiddenToolsForRequest, isChatGptHost } from './host-policy';
+import { hostPolicyForRequest } from './host-policy';
 import { pointerOnlyNewsResult } from './chatgpt-news';
 import { BILLING_PORTAL_URL } from '../../server/_shared/entitlement-coverage';
 import { MCP_UPGRADE_URL, mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
@@ -650,8 +650,7 @@ export async function dispatchToolsCall(
   if (!p || typeof p.name !== 'string') {
     return rpcError(id, -32602, 'Invalid params: missing tool name', corsHeaders);
   }
-  const hiddenTools = hiddenToolsForRequest(req);
-  const informOnly = !!hiddenTools;
+  const { hiddenTools, informOnly, chatGpt } = hostPolicyForRequest(req, body, context);
   const markEligibleIfCheckoutOffered = async (): Promise<void> => {
     if (informOnly || !freeAccountAllowance || pausedAfterPaymentFailure) return;
     if (context.kind !== 'pro') return;
@@ -1387,10 +1386,8 @@ export async function dispatchToolsCall(
         };
       }
       if (startUpgradeResult) execution.startUpgradeResult = startUpgradeResult;
-      if (informOnly) {
-        execution.hiddenTools = hiddenTools;
-        execution.informOnly = true;
-      }
+      if (hiddenTools) execution.hiddenTools = hiddenTools;
+      if (informOnly) execution.informOnly = true;
       if (panelRead?.panel === 'forecasts') execution.panelScope = 'forecasts';
       if (perToolForecastRead) execution.perToolForecastRead = true;
       if (tool.name === REPORT_ISSUE_TOOL) {
@@ -1468,7 +1465,7 @@ export async function dispatchToolsCall(
     // ChatGPT gets news as pointers: no snippets, briefs or publisher body
     // text (chatgpt-news.ts). Before the spoken envelope and the attribution
     // rider, so neither is built from the removed text.
-    if (isChatGptHost(req)) result = pointerOnlyNewsResult(tool.name, result);
+    if (chatGpt) result = pointerOnlyNewsResult(tool.name, result);
     const narratedFrom = result;
     if (spokenRequested && tool._spoken && result && typeof result === 'object' && !Array.isArray(result)) {
       result = buildSpokenEnvelope(tool, result as Record<string, unknown>, callArguments, Date.now(), spokenLanguage);

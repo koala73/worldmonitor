@@ -9,7 +9,9 @@ import { validateUserApiKeyHash } from './_user-api-key.js';
  *
  * U6 of plan 2026-05-10-001 (`feat-pro-mcp-clerk-auth-quota-plan`) introduced
  * the discriminated `McpAuthContext` union — the same `oauth:token:<uuid>`
- * Redis namespace stores three disjoint shapes:
+ * Redis namespace stores three identity types. Claude OAuth records also
+ * carry claude: true for host policy. For operator keys the hash then lives
+ * in { kind: 'env_key', api_key_hash, claude: true }.
  *
  *   Legacy (env-key issued, written by `storeNewTokens` / `storeLegacyToken`
  *   in `api/oauth/token.js`): a bare JSON-string holding either a 64-hex
@@ -144,11 +146,17 @@ export async function resolveBearerToContext(token) {
     return apiKey ? { kind: 'env_key', apiKey } : null;
   }
 
+  const host = raw.claude === true ? { claude: true } : {};
+  if (raw.kind === 'env_key' && raw.claude === true) {
+    const apiKey = await resolveApiKeyFromHash(raw.api_key_hash);
+    return apiKey ? { kind: 'env_key', apiKey, ...host } : null;
+  }
+
   if (raw && typeof raw === 'object' && raw.kind === 'user_key') {
     const result = await validateUserApiKeyHash(raw.api_key_hash);
     if (!result.ok && result.status === 503) throw new Error('API key validation unavailable');
     const scope = typeof raw.scope === 'string' && raw.scope.trim() ? raw.scope.trim() : 'mcp';
-    return result.ok ? { kind: 'user_key', userId: result.userId, scope } : null;
+    return result.ok ? { kind: 'user_key', userId: result.userId, scope, ...host } : null;
   }
 
   // New Pro object shape — defensive shape-check before trusting.
@@ -157,7 +165,7 @@ export async function resolveBearerToContext(token) {
     const mcpTokenId = typeof raw.mcpTokenId === 'string' ? raw.mcpTokenId : '';
     if (!userId || !mcpTokenId) return null;
     const scope = typeof raw.scope === 'string' && raw.scope.trim() ? raw.scope.trim() : 'mcp_pro';
-    return { kind: 'pro', userId, mcpTokenId, scope };
+    return { kind: 'pro', userId, mcpTokenId, scope, ...host };
   }
 
   // Unknown / future / malformed shape → null (no implicit pass-through).

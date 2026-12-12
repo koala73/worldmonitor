@@ -118,14 +118,14 @@ describe('Claude directory connector', () => {
   it('excludes checkout for users and probes, keeping news, prompts and skills', async () => {
     const { deps } = fixture();
     const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
-    const expected = TOOL_LIST_RESPONSE.map(t => t.name).filter(name => name !== 'start_upgrade');
+    const expected = TOOL_LIST_RESPONSE.map(t => t.name).filter(name => name !== 'start_upgrade' && name !== 'get_stock_research');
     for (const ua of ['Claude-User', 'directory-probe']) {
       const { tools } = (await directory(deps, list, ua)).result;
       assert.deepEqual(tools.map(t => t.name), expected);
       assert.doesNotMatch(JSON.stringify(tools), /start_upgrade|checkoutTool|get_stock_research/);
     }
     const chatgpt = await directory(deps, list, CHATGPT_UA);
-    assert.deepEqual(chatgpt.result.tools.map(t => t.name), CHATGPT_TOOL_LIST_RESPONSE.map(t => t.name));
+    assert.deepEqual(chatgpt.result.tools.map(t => t.name), CHATGPT_TOOL_LIST_RESPONSE.map(t => t.name).filter(name => name !== 'get_stock_research'));
     const init = await directory(deps, { ...list, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Claude', version: '1' } } });
     assert.ok(init.result.capabilities.extensions['io.modelcontextprotocol/skills']);
     assert.match(init.result.instructions, /summaries/);
@@ -135,6 +135,22 @@ describe('Claude directory connector', () => {
     assert.doesNotMatch(guide.result.contents[0].text, /start_upgrade|checkoutTool/);
     const prompt = { ...list, method: 'prompts/get', params: { name: 'country-briefing', arguments: { iso2: 'DE' } } };
     assert.deepEqual((await directory(deps, prompt)).result, (await invoke(deps, prompt, 'Claude-User')).body.result);
+  });
+
+  it('blocks stock calls, descriptions and recipes on both directory URLs without a Claude user agent', async () => {
+    const { deps } = fixture();
+    for (const suffix of ['/claude', '?client=claude']) {
+      const rpc = body => directory(deps, body, 'directory-probe', suffix);
+      const called = await rpc(callBody('get_stock_research', { operation: 'analysis', symbols: ['AAPL'] }));
+      assert.equal(called.error.message, 'Unknown tool: get_stock_research');
+      const described = await rpc(callBody('describe_tool', { tool_name: 'get_stock_research' }));
+      assert.equal(described.result.structuredContent.error, 'unknown_tool');
+      assert.ok(!described.result.structuredContent.available.includes('get_stock_research'));
+      for (const method of ['skills/get', 'resources/read']) {
+        const result = await rpc({ jsonrpc: '2.0', id: 1, method, params: { uri: 'skill://research-stocks/SKILL.md' } });
+        assert.equal(result.error.code, -32602);
+      }
+    }
   });
 
   it('blocks direct calls and discovery before checkout, with no upgrade offer on refusals', async () => {

@@ -112,6 +112,7 @@ after(() => {
   }
 });
 
+const { resolveBearerToContext } = await import('../api/_oauth-token.js');
 const { default: authorizeHandler } = await import('../api/oauth/authorize.js');
 const { tokenHandler, __setOAuthTokenRatelimitForTest, __resetOAuthTokenRateLimitForTest } = await import('../api/oauth/token.ts');
 const { authorizeProHandler } = await import('../api/oauth/authorize-pro.ts');
@@ -238,6 +239,22 @@ afterEach(() => __resetOAuthTokenRateLimitForTest());
 // Every published document completes authorize → token → refresh
 // ---------------------------------------------------------------------------
 
+it('keeps the Claude restriction on Pro grants across exchange and refresh', async () => {
+  const client = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+  const redirect = 'https://claude.ai/api/mcp/auth_callback';
+  store.set('oauth:code:pro', JSON.stringify({
+    kind: 'pro', userId: 'user_pro', mcpTokenId: 'tok_1', scope: 'mcp_pro',
+    client_id: client, redirect_uri: redirect, code_challenge: CODE_CHALLENGE,
+  }));
+  const tokens = await (await exchangeCode('pro', client, redirect)).json();
+  const rotated = await (await refresh(tokens.refresh_token, client)).json();
+  for (const { access_token } of [tokens, rotated]) {
+    assert.deepEqual(await resolveBearerToContext(access_token), {
+      kind: 'pro', userId: 'user_pro', mcpTokenId: 'tok_1', scope: 'mcp_pro', claude: true,
+    });
+  }
+});
+
 describe('CIMD — each vendor document completes the API-key flow', () => {
   for (const [clientId, entry] of Object.entries(LIVE_DOCS)) {
     it(`${entry.body.client_name} (${clientId})`, async () => {
@@ -266,6 +283,12 @@ describe('CIMD — each vendor document completes the API-key flow', () => {
       const rotated = await refreshed.json();
       assert.notEqual(rotated.refresh_token, tokens.refresh_token);
       assert.equal(JSON.parse(store.get(`oauth:refresh:${rotated.refresh_token}`)).client_id, clientId);
+
+      for (const { access_token } of [tokens, rotated]) {
+        const context = await resolveBearerToContext(access_token);
+        assert.equal(context?.kind, 'env_key');
+        assert.equal(context.claude === true, new URL(clientId).hostname === 'claude.ai');
+      }
 
       // CIMD never creates or touches a DCR record.
       assert.equal([...store.keys()].some((k) => k.startsWith('oauth:client:')), false);

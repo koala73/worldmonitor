@@ -184,6 +184,10 @@
     "1.62.0": {
       "tools": 100,
       "manifestSha256": "bf6e5fec6218646595f4f46ad55535d6167fd80186e88115c210c3aff5b7d984"
+    },
+    "1.63.0": {
+      "tools": 101,
+      "manifestSha256": "6a000284644f1ccacce3e0bbde021dd8078f967749393d31b60283a043dd1b4d"
     }
   }
 }
