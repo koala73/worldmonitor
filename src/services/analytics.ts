@@ -2585,13 +2585,15 @@ export type SoftWallTrigger =
   | 'country-brief-follow'
   | 'country-brief-3rd'
   | 'workspace-save'
-  | 'beat-panel-follow';
+  | 'beat-panel-follow'
+  | 'latest-brief-trial';
 
 const SOFT_WALL_TRIGGERS: ReadonlySet<SoftWallTrigger> = new Set([
   'country-brief-follow',
   'country-brief-3rd',
   'workspace-save',
   'beat-panel-follow',
+  'latest-brief-trial',
 ]);
 
 export function normalizeSoftWallTrigger(trigger: string): SoftWallTrigger | null {

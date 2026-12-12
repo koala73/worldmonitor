@@ -17,7 +17,9 @@ import {
   recordAnonymousWorkspaceCustomization,
   recordBeatPanelViewed,
   WM_BEAT_SOFT_WALL_OPEN_TRIAL,
+  WM_LATEST_BRIEF_OPEN_TRIAL,
   type BeatSoftWallOpenTrialDetail,
+  type LatestBriefOpenTrialDetail,
   type PendingBeatFollowIntent,
   type PendingCountryFollowIntent,
 } from '@/services/soft-wall';
@@ -92,6 +94,51 @@ const DEFAULT_WORKSPACE_SYNC_WAIT_MS = 8_000;
 const DEFAULT_MODAL_DEFER_POLL_MS = 300;
 const DEFAULT_MODAL_DEFER_DEADLINE_MS = 60_000;
 
+async function retryFollowWithSignal<T extends { ok: boolean }>(params: {
+  run: () => Promise<T>;
+  shouldRetry: (res: T) => boolean;
+  changeEvent: string;
+  isStillActive: () => boolean;
+  subEntitlement: typeof onEntitlementChange;
+  retryBudgetMs: number;
+  attemptWaitMs: number;
+}): Promise<T> {
+  const deadline = Date.now() + params.retryBudgetMs;
+  let res = await params.run();
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    if (res.ok || !params.shouldRetry(res)) break;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0 || !params.isStillActive()) break;
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let unsubEnt: (() => void) | null = null;
+      let timer = 0;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        window.removeEventListener(params.changeEvent, finish);
+        unsubEnt?.();
+        resolve();
+      };
+      timer = window.setTimeout(finish, Math.min(remaining, params.attemptWaitMs));
+      window.addEventListener(params.changeEvent, finish, { once: true });
+      let syncEmit = true;
+      const unsub = params.subEntitlement(() => {
+        if (!syncEmit) finish();
+      });
+      syncEmit = false;
+      unsubEnt = unsub;
+      if (settled) unsub();
+    });
+
+    if (!params.isStillActive()) break;
+    res = await params.run();
+  }
+  return res;
+}
+
 export async function followCountryWithRetry(
   userId: string,
   countryCode: string,
@@ -105,57 +152,21 @@ export async function followCountryWithRetry(
   },
 ): Promise<FollowMutationResult> {
   const isStillActive = options?.isStillActive ?? (() => getAuthState().user?.id === userId);
-  const loadFollowed = options?.loadFollowedCountries ?? (() => import('@/services/followed-countries'));
-  const subEntitlement = options?.onEntitlementChange ?? onEntitlementChange;
-  const retryBudgetMs = options?.retryBudgetMs ?? DEFAULT_FOLLOW_RETRY_BUDGET_MS;
-  const attemptWaitMs = options?.attemptWaitMs ?? DEFAULT_FOLLOW_ATTEMPT_WAIT_MS;
-
-  const { addCountry, WM_FOLLOWED_COUNTRIES_CHANGED } = await loadFollowed();
+  const { addCountry, WM_FOLLOWED_COUNTRIES_CHANGED } = await (
+    options?.loadFollowedCountries ?? (() => import('@/services/followed-countries'))
+  )();
   if (!isStillActive()) return { ok: false, reason: 'HANDOFF_PENDING' };
-
-  const follow = options?.weeklyEmail
-    ? () => addCountry(countryCode, { weeklyEmail: true })
-    : () => addCountry(countryCode);
-  const deadline = Date.now() + retryBudgetMs;
-  let res = await follow();
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    if (
-      res.ok ||
-      (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING')
-    ) {
-      break;
-    }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0 || !isStillActive()) break;
-
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      let unsubEnt: (() => void) | null = null;
-      let timer = 0;
-      const finish = (): void => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        window.removeEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, finish);
-        unsubEnt?.();
-        resolve();
-      };
-      timer = window.setTimeout(finish, Math.min(remaining, attemptWaitMs));
-      window.addEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, finish, { once: true });
-      let syncEmit = true;
-      const unsub = subEntitlement(() => {
-        if (!syncEmit) finish();
-      });
-      syncEmit = false;
-      unsubEnt = unsub;
-      if (settled) unsub();
-    });
-
-    if (!isStillActive()) break;
-    res = await follow();
-  }
-
-  return res;
+  return retryFollowWithSignal({
+    run: options?.weeklyEmail
+      ? () => addCountry(countryCode, { weeklyEmail: true })
+      : () => addCountry(countryCode),
+    shouldRetry: (res) => !res.ok && (res.reason === 'HANDOFF_PENDING' || res.reason === 'ENTITLEMENT_LOADING'),
+    changeEvent: WM_FOLLOWED_COUNTRIES_CHANGED,
+    isStillActive,
+    subEntitlement: options?.onEntitlementChange ?? onEntitlementChange,
+    retryBudgetMs: options?.retryBudgetMs ?? DEFAULT_FOLLOW_RETRY_BUDGET_MS,
+    attemptWaitMs: options?.attemptWaitMs ?? DEFAULT_FOLLOW_ATTEMPT_WAIT_MS,
+  });
 }
 
 export async function followBeatWithRetry(
@@ -170,51 +181,19 @@ export async function followBeatWithRetry(
   },
 ): Promise<FollowBeatResult> {
   const isStillActive = options?.isStillActive ?? (() => getAuthState().user?.id === userId);
-  const loadFollowed = options?.loadFollowedBeats ?? (() => import('@/services/followed-beats'));
-  const subEntitlement = options?.onEntitlementChange ?? onEntitlementChange;
-  const retryBudgetMs = options?.retryBudgetMs ?? DEFAULT_FOLLOW_RETRY_BUDGET_MS;
-  const attemptWaitMs = options?.attemptWaitMs ?? DEFAULT_FOLLOW_ATTEMPT_WAIT_MS;
-
-  const { addBeat, WM_FOLLOWED_BEATS_CHANGED } = await loadFollowed();
+  const { addBeat, WM_FOLLOWED_BEATS_CHANGED } = await (
+    options?.loadFollowedBeats ?? (() => import('@/services/followed-beats'))
+  )();
   if (!isStillActive()) return { ok: false, reason: 'UNAVAILABLE' };
-
-  const deadline = Date.now() + retryBudgetMs;
-  let res = await addBeat(beatId);
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    if (res.ok || res.reason !== 'UNAVAILABLE') {
-      break;
-    }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0 || !isStillActive()) break;
-
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      let unsubEnt: (() => void) | null = null;
-      let timer = 0;
-      const finish = (): void => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        window.removeEventListener(WM_FOLLOWED_BEATS_CHANGED, finish);
-        unsubEnt?.();
-        resolve();
-      };
-      timer = window.setTimeout(finish, Math.min(remaining, attemptWaitMs));
-      window.addEventListener(WM_FOLLOWED_BEATS_CHANGED, finish, { once: true });
-      let syncEmit = true;
-      const unsub = subEntitlement(() => {
-        if (!syncEmit) finish();
-      });
-      syncEmit = false;
-      unsubEnt = unsub;
-      if (settled) unsub();
-    });
-
-    if (!isStillActive()) break;
-    res = await addBeat(beatId);
-  }
-
-  return res;
+  return retryFollowWithSignal({
+    run: () => addBeat(beatId),
+    shouldRetry: (res) => !res.ok && res.reason === 'UNAVAILABLE',
+    changeEvent: WM_FOLLOWED_BEATS_CHANGED,
+    isStillActive,
+    subEntitlement: options?.onEntitlementChange ?? onEntitlementChange,
+    retryBudgetMs: options?.retryBudgetMs ?? DEFAULT_FOLLOW_RETRY_BUDGET_MS,
+    attemptWaitMs: options?.attemptWaitMs ?? DEFAULT_FOLLOW_ATTEMPT_WAIT_MS,
+  });
 }
 
 export class SoftWallController {
@@ -227,7 +206,9 @@ export class SoftWallController {
   private softWallBeatFollowRecoveryCleanup: (() => void) | null = null;
   private workspaceSaveSyncCleanup: (() => void) | null = null;
   private workspaceSaveDeferTimer: number | null = null;
+  private latestBriefTrialRetryTimer: number | null = null;
   private readonly onBeatOpenTrial: EventListener;
+  private readonly onLatestBriefOpenTrial: EventListener;
   private readonly panelBeatSoftWallFactory: PanelBeatSoftWallFactory | null = null;
 
   constructor(deps: SoftWallControllerDeps) {
@@ -326,8 +307,18 @@ export class SoftWallController {
       if (auth.isPending || auth.user?.id !== userId) return;
       this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall', beatId);
     };
+    this.onLatestBriefOpenTrial = (event: Event): void => {
+      if (this.deps.isDestroyed() || this.deps.isDesktopApp) return;
+      const detail = (event as CustomEvent<LatestBriefOpenTrialDetail>).detail;
+      const userId = typeof detail?.userId === 'string' ? detail.userId : null;
+      if (!userId) return;
+      const auth = this.getAuth();
+      if (auth.isPending || auth.user?.id !== userId) return;
+      this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall');
+    };
     if (typeof window !== 'undefined') {
       window.addEventListener(WM_BEAT_SOFT_WALL_OPEN_TRIAL, this.onBeatOpenTrial);
+      window.addEventListener(WM_LATEST_BRIEF_OPEN_TRIAL, this.onLatestBriefOpenTrial);
     }
   }
 
@@ -358,6 +349,10 @@ export class SoftWallController {
     this.softWallBeatFollowRecoveryCleanup = null;
     this.workspaceSaveSyncCleanup?.();
     this.workspaceSaveSyncCleanup = null;
+    if (this.latestBriefTrialRetryTimer !== null) {
+      window.clearTimeout(this.latestBriefTrialRetryTimer);
+      this.latestBriefTrialRetryTimer = null;
+    }
   }
 
   public handleAuthState(state: AuthSession): void {
@@ -435,6 +430,7 @@ export class SoftWallController {
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener(WM_BEAT_SOFT_WALL_OPEN_TRIAL, this.onBeatOpenTrial);
+      window.removeEventListener(WM_LATEST_BRIEF_OPEN_TRIAL, this.onLatestBriefOpenTrial);
     }
     if (this.workspaceSaveDeferTimer !== null) {
       window.clearInterval(this.workspaceSaveDeferTimer);
@@ -452,6 +448,8 @@ export class SoftWallController {
       trackSoftWallSignup(attribution);
       if (attribution === 'workspace-save') {
         void this.confirmWorkspaceSaveSync(userId, gen);
+      } else if (attribution === 'latest-brief-trial') {
+        void this.resumeLatestBriefTrialPrompt(userId, gen);
       }
     }
 
@@ -463,6 +461,38 @@ export class SoftWallController {
     const pendingBeatFollow = peekPendingBeatFollow();
     if (pendingBeatFollow && !this.softWallBeatFollowInFlight) {
       void this.resumePendingBeatFollow(userId, pendingBeatFollow, gen);
+    }
+  }
+
+  private async resumeLatestBriefTrialPrompt(
+    userId: string,
+    gen: number,
+    attempt = 0,
+  ): Promise<void> {
+    try {
+      let state: 'eligible' | 'ineligible' | 'unavailable';
+      if (this.deps.canOfferDigestTrial) {
+        state = (await this.deps.canOfferDigestTrial(userId)) ? 'eligible' : 'ineligible';
+      } else {
+        const { checkDigestTrialOfferState } = await import('@/services/signup-lifecycle');
+        state = await checkDigestTrialOfferState(userId);
+      }
+      if (!this.isCurrentSession(userId, gen)) return;
+      if (state === 'eligible') {
+        this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall');
+      } else if (state === 'unavailable' && attempt < 2 && typeof window !== 'undefined') {
+        if (this.latestBriefTrialRetryTimer !== null) {
+          window.clearTimeout(this.latestBriefTrialRetryTimer);
+        }
+        this.latestBriefTrialRetryTimer = window.setTimeout(() => {
+          this.latestBriefTrialRetryTimer = null;
+          if (this.isCurrentSession(userId, gen)) {
+            void this.resumeLatestBriefTrialPrompt(userId, gen, attempt + 1);
+          }
+        }, 4_000);
+      }
+    } catch {
+      // Fail closed: never offer trial to holdout or unverified accounts on error.
     }
   }
 
