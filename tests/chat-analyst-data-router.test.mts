@@ -1401,6 +1401,16 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(germanyVsEurope, /\n- Germany \(four quarters to 2026-Q2\): foreign inflows \$12\.4 bn \(0\.3% of GDP\), residents' outflows \$18\.1 bn, net -\$5\.7 bn; inflow z \+0\.15, outflow z -0\.20; episode: none\n/);
     const firstDetailLine = germanyVsEurope.split('\n').find((line) => line.startsWith('- '));
     assert.match(firstDetailLine ?? '', /^- Germany /, 'Germany leads the detail rows ahead of larger/flagged European peers');
+
+    // Four named countries beside a crowded region (~800 chars of totals) still keep every requested country under the cap.
+    const fourVsEurope = buildCapitalFlows(
+      data,
+      input('Compare capital flows for Germany, United Kingdom, Switzerland and Netherlands with the rest of Europe'),
+    )!;
+    assert.ok(fourVsEurope.length <= MAX_DATASET_BLOCK_CHARS, `${fourVsEurope.length} chars`);
+    for (const name of ['Germany', 'United Kingdom', 'Switzerland', 'Netherlands']) {
+      assert.match(fourVsEurope, new RegExp(`\\n- ${name} \\(four quarters to 2026-Q2\\):`), `${name} kept under cap`);
+    }
   });
 
   it('capital flows: distinguishes unassessed quarterly sides from checked none and updates assessed counts', () => {

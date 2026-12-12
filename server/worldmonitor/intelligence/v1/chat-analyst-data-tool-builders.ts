@@ -832,13 +832,15 @@ export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): stri
     }
     return `Of ${pool.length} countries${counted}, ${fullyAssessedCount} ${fullyAssessedCount === 1 ? 'is' : 'are'} checked on both sides for an episode. ${notes.join('; ')}.`;
   };
+  const negQuarterly = pool.filter((r) => !r.yearly);
+  const negQuarterlyCount = negQuarterly.filter((r) => (r.inflows ?? 0) <= -0.05).length;
   const lists = (cap: number) => [
     coverageLine(),
     `Inflow stop (foreign capital pulling back): ${named(stops, (r) => r.inflowZ, cap)}.`,
     `Outflow flight (residents moving money out): ${named(flights, (r) => r.outflowZ, cap)}.`,
     `Inflow surge: ${named(surges, (r) => r.inflowZ, cap)}.`,
     `Outflow retrenchment (residents sending less money abroad): ${named(retrenchments, (r) => r.outflowZ, cap)}.`,
-    `Foreign inflows negative over the four quarters: ${negative(pool.filter((r) => !r.yearly), Math.min(6, cap)) || 'none'}.`,
+    `Foreign inflows negative over the four quarters: ${negative(negQuarterly, Math.min(6, cap)) || 'none'}.`,
     ...(negative(yearly, 4) ? [`Foreign inflows negative over the latest year, yearly reporters: ${negative(yearly, Math.min(4, cap))}.`] : []),
     ...namedHoldings,
   ];
@@ -854,19 +856,38 @@ export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): stri
   ];
   const namedLineSet = new Set(namedPool.map((r) => r.code));
   const reservedNamed = namedPool.slice(0, 4).map(flowLine);
-  const closing = `countries${counted} in detail. The lists above, not these rows, count every country in an episode`;
-  // Each list names eight countries and counts the rest. With every list full they name fewer, so the closing line stays inside the cap.
-  let cap = 8;
-  const closingBudget = (shownOf(0, pool.length, closing)[0]?.length ?? 0) + int(pool.length).length;
+  const listClosing = `countries${counted} in detail. The lists above, not these rows, count every country in an episode`;
+  const summaryClosing = `countries${counted} in detail. The summary above, not these rows, counts every country in an episode`;
+  const plainClosing = `countries${counted} in detail`;
   const reservedLen = reservedNamed.reduce((sum, line) => sum + line.length + 1, 0);
-  const overCap = () => {
-    const head = [...lines, ...lists(cap)];
+  const fitsWithReserved = (extraHead: readonly string[], closingText: string) => {
+    const head = [...lines, ...extraHead];
     const headLen = head.reduce((sum, line) => sum + line.length + 1, 0);
-    return headLen + reservedLen + closingBudget > MAX_DATASET_BLOCK_CHARS;
+    const closingBudget = (shownOf(0, pool.length, closingText)[0]?.length ?? 0) + int(pool.length).length;
+    return headLen + reservedLen + closingBudget <= MAX_DATASET_BLOCK_CHARS;
   };
+  // Each list names eight countries and counts the rest. When the user named
+  // countries beside a region, shorten or omit regional summaries as needed so
+  // every named country's totals fit inside the block cap.
+  let cap = 8;
   const minCap = reservedNamed.length ? 0 : 1;
-  while (cap > minCap && overCap()) cap -= 1;
-  lines.push(...lists(cap));
+  while (cap > minCap && !fitsWithReserved(lists(cap), listClosing)) cap -= 1;
+  let chosenSummary: string[] = lists(cap);
+  let closing = listClosing;
+  if (reservedNamed.length > 0 && !fitsWithReserved(chosenSummary, closing)) {
+    const compactEpisodeLine = `Episodes${counted}: ${stops.length} inflow stop, ${flights.length} outflow flight, ${surges.length} inflow surge, ${retrenchments.length} outflow retrenchment; ${negQuarterlyCount} with negative four-quarter inflows.`;
+    const fallbacks: Array<{ summary: string[]; closing: string }> = [
+      { summary: [coverageLine(), compactEpisodeLine, ...namedHoldings], closing: summaryClosing },
+      { summary: [compactEpisodeLine, ...namedHoldings], closing: summaryClosing },
+      { summary: [coverageLine(), ...namedHoldings], closing: plainClosing },
+      { summary: [...namedHoldings], closing: plainClosing },
+      { summary: [], closing: plainClosing },
+    ];
+    const picked = fallbacks.find((candidate) => fitsWithReserved(candidate.summary, candidate.closing)) ?? fallbacks[fallbacks.length - 1]!;
+    chosenSummary = picked.summary;
+    closing = picked.closing;
+  }
+  lines.push(...chosenSummary);
   // The rows behind the lists: explicitly named countries first, then stops/flights, then the largest by inflows.
   const flagged = [...stops, ...flights.filter((r) => !stops.includes(r))];
   const rest = pool.filter((r) => !flagged.includes(r)).sort((a, b) => Math.abs(b.inflows ?? 0) - Math.abs(a.inflows ?? 0));
