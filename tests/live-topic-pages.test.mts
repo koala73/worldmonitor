@@ -708,7 +708,7 @@ ${topic.renderSection(null, { live: false })}
           source: 'RADIATION_SOURCE_SAFECAST',
           unit: 'nSv/h',
           value: 142.5,
-          observedAt: NOW - 4 * HOUR,
+          observedAt: NOW - 7 * HOUR,
           freshness: 'RADIATION_FRESHNESS_LIVE',
           severity: 'RADIATION_SEVERITY_NORMAL',
           zScore: 0.2,
@@ -720,6 +720,8 @@ ${topic.renderSection(null, { live: false })}
     assert.match(radHtml, /110 EPA RadNet and 45 Safecast stations/);
     assert.match(radHtml, /Highest-priority station: Station Alpha, US at 95\.0 nSv\/h/);
     assert.match(radHtml, /Highest current dose among 2 returned stations: Station Normal High \(142\.5 nSv\/h\)/);
+    assert.match(radHtml, /Station Alpha, US<\/td><td>95\.0 nSv\/h<\/td><td>Elevated · Live \(&lt;=6h\)/);
+    assert.match(radHtml, /Station Normal High, JP<\/td><td>142\.5 nSv\/h<\/td><td>Normal · Recent \(&lt;=14d\)/);
     assert.match(radHtml, /\+3\.4σ/);
     assert.match((rad as { explainer: string }).explainer, /nanosieverts per hour \(nSv\/h\)/);
     assert.doesNotMatch((rad as { explainer: string }).explainer, /microsieverts/);

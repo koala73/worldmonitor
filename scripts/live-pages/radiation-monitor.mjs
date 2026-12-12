@@ -13,6 +13,7 @@ import {
 // Also refuse to publish live claims if every underlying station measurement
 // has aged past the 14-day recent window (#12381 review).
 const MAX_AGE_MS = 2 * 3_600_000;
+const LIVE_MEASUREMENT_AGE_MS = 6 * 3_600_000;
 const MAX_MEASUREMENT_AGE_MS = 14 * 24 * 3_600_000;
 const LISTED_OBSERVATIONS = 18;
 
@@ -30,12 +31,11 @@ const SEVERITY_LABELS = Object.freeze({
   RADIATION_SEVERITY_UNSPECIFIED: 'Normal',
 });
 
-const FRESHNESS_LABELS = Object.freeze({
-  RADIATION_FRESHNESS_LIVE: 'Live (<=6h)',
-  RADIATION_FRESHNESS_RECENT: 'Recent (<=14d)',
-  RADIATION_FRESHNESS_HISTORICAL: 'Historical (>14d)',
-  RADIATION_FRESHNESS_UNSPECIFIED: 'Timestamped',
-});
+function freshnessLabel(ageMs) {
+  if (ageMs <= LIVE_MEASUREMENT_AGE_MS) return 'Live (<=6h)';
+  if (ageMs <= MAX_MEASUREMENT_AGE_MS) return 'Recent (<=14d)';
+  return 'Historical (>14d)';
+}
 
 const SOURCE_LABELS = Object.freeze({
   RADIATION_SOURCE_EPA_RADNET: 'EPA RadNet',
@@ -60,9 +60,9 @@ export function radiationMonitorRecord(payload, now = Date.now()) {
       if (!obs.locationName || value === null || !observedAt) return null;
       const severityKey = String(obs.severity || 'RADIATION_SEVERITY_NORMAL');
       const severityRank = SEVERITY_RANK[severityKey] ?? 0;
-      const freshnessKey = String(obs.freshness || 'RADIATION_FRESHNESS_UNSPECIFIED');
       const zScore = finiteNumber(obs.zScore);
-      const isCurrent = now - observedAt <= MAX_MEASUREMENT_AGE_MS;
+      const ageMs = now - observedAt;
+      const isCurrent = ageMs <= MAX_MEASUREMENT_AGE_MS;
       return {
         locationName: String(obs.locationName),
         country: String(obs.country || ''),
@@ -72,7 +72,7 @@ export function radiationMonitorRecord(payload, now = Date.now()) {
         observedAtMs: observedAt,
         observedAt: new Date(observedAt).toISOString(),
         isCurrent,
-        freshness: FRESHNESS_LABELS[freshnessKey] ?? (isCurrent ? 'Recent (<=14d)' : 'Historical (>14d)'),
+        freshness: freshnessLabel(ageMs),
         severityRank,
         severity: SEVERITY_LABELS[severityKey] ?? 'Normal',
         zScore: obs.zScoreAvailable && zScore !== null ? Math.round(zScore * 10) / 10 : null,
