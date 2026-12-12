@@ -64,15 +64,35 @@ describe('claude-plugin bundle', () => {
     assert.deepEqual(mcp, { mcpServers: { worldmonitor: { type: 'http', url: registryRemote } } });
   });
 
-  it('ships only manifest, connector config, README, icon and skills', () => {
+  it('ships only manifest, connector config, Codex overlay, README, icon and skills', () => {
     const files = walk(PLUGIN).map((file) => relative(PLUGIN, file)).sort();
     for (const file of files) {
       assert.match(
         file,
-        /^(\.claude-plugin\/(plugin\.json|icon\.png)|\.mcp\.json|README\.md|skills\/[a-z0-9-]+\/SKILL\.md)$/,
+        /^(\.claude-plugin\/(plugin\.json|icon\.png)|\.codex-plugin\/plugin\.json|\.mcp\.json|README\.md|skills\/[a-z0-9-]+\/SKILL\.md)$/,
         `unexpected file in the directory bundle: ${file}`,
       );
     }
+  });
+
+  it('Codex overlay matches the marketplace plugin name and existing connector', () => {
+    const marketplace = JSON.parse(readFileSync(join(ROOT, '.agents/plugins/marketplace.json'), 'utf8'));
+    const plugin = marketplace.plugins.find((entry) => entry.name === 'worldmonitor');
+    assert.ok(plugin, 'marketplace lists worldmonitor');
+    assert.equal(plugin.source.path, './claude-plugin');
+
+    const claudeMarketplace = JSON.parse(readFileSync(join(ROOT, '.claude-plugin/marketplace.json'), 'utf8'));
+    const claudeEntry = claudeMarketplace.plugins.find((entry) => entry.name === plugin.name);
+    assert.ok(claudeEntry, 'Claude marketplace lists the same plugin name');
+    assert.equal(claudeEntry.source, './claude-plugin');
+
+    const codex = JSON.parse(readFileSync(join(PLUGIN, '.codex-plugin/plugin.json'), 'utf8'));
+    assert.equal(codex.name, plugin.name);
+    assert.equal(codex.skills, './skills/');
+    assert.equal(codex.mcpServers, './.mcp.json');
+    assert.equal(codex.interface?.websiteURL, 'https://www.worldmonitor.app');
+    assert.equal(typeof codex.interface?.logo, 'string', 'Codex manifest declares interface.logo');
+    assert.ok(existsSync(join(PLUGIN, codex.interface.logo.replace(/^\.\//, ''))), 'Codex logo path resolves');
   });
 
   it('README meets the directory minimum of 40 words outside code blocks', () => {

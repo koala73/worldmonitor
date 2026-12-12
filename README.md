@@ -154,6 +154,19 @@ World Monitor is built for agents and scripts as well as browsers:
 
 - **MCP server** — `https://worldmonitor.app/mcp` (Streamable HTTP). Public `tools/list`; `tools/call` authenticates with a `X-WorldMonitor-Key` header or OAuth.
   The server also publishes its Agent Skills through the draft `io.modelcontextprotocol/skills` extension (`skills/list`, `skills/get`, and `skill://…` resource reads).
+- **Agent plugin marketplace** — this repository is an agent-agnostic skills marketplace (`.agents/plugins/marketplace.json`, with a matching `.claude-plugin/marketplace.json` for Claude Code) that points at the shared plugin package in [`claude-plugin/`](claude-plugin/). Add the marketplace, then install the `worldmonitor` plugin:
+
+  ```sh
+  # Codex
+  codex plugin marketplace add koala73/worldmonitor
+  codex plugin add worldmonitor@worldmonitor
+
+  # Claude Code
+  /plugin marketplace add koala73/worldmonitor
+  /plugin install worldmonitor@worldmonitor
+  ```
+
+  After install, authenticate the World Monitor MCP connector (Codex: `codex mcp login worldmonitor`; Claude Code: `/mcp` → worldmonitor → Authenticate). Details: [`claude-plugin/README.md`](claude-plugin/README.md).
 - **Google Antigravity and Gemini listing preparation** — install the MIT-licensed Antigravity plugin with `agy plugin install https://github.com/koala73/worldmonitor-antigravity`. Gemini custom apps and Connected Apps sign in through Google's OAuth callbacks. See [Gemini and Antigravity](https://www.worldmonitor.app/docs/gemini-antigravity).
 - **REST API** — base `https://api.worldmonitor.app`, described by the [OpenAPI spec](https://worldmonitor.app/openapi.yaml).
 - **CLI** — the official [`worldmonitor`](https://www.npmjs.com/package/worldmonitor) npm package (source in [`cli/`](cli/)). Run it with no arguments in a terminal for the [terminal dashboard](https://www.worldmonitor.app/docs/cli-dashboard):

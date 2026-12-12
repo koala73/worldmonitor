@@ -1,0 +1,49 @@
+{
+  "name": "worldmonitor",
+  "version": "1.0.1",
+  "description": "Source-backed global intelligence skills and the World Monitor MCP connector for world briefs, country risk, conflict, maritime chokepoints, hazards and market snapshots.",
+  "author": {
+    "name": "World Monitor",
+    "email": "support@worldmonitor.app",
+    "url": "https://www.worldmonitor.app"
+  },
+  "homepage": "https://www.worldmonitor.app/docs/mcp-overview",
+  "repository": "https://github.com/koala73/worldmonitor",
+  "license": "AGPL-3.0-only",
+  "keywords": [
+    "geopolitics",
+    "country-risk",
+    "conflict",
+    "shipping",
+    "chokepoints",
+    "natural-disasters",
+    "markets",
+    "news",
+    "mcp"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "World Monitor",
+    "shortDescription": "Global risk and market data",
+    "longDescription": "Connects agents to the World Monitor MCP server and bundles skills for world news briefs, country risk, armed conflict, maritime chokepoints, natural hazards and market snapshots. Every skill keeps sources, observation times and data gaps visible. Data can be partial, stale or unavailable; answers retain coverage and attribution. Sign in with your World Monitor account through OAuth. The plugin does not trade, publish articles or change account settings.",
+    "developerName": "World Monitor",
+    "category": "Data & Analytics",
+    "capabilities": [
+      "Read country risk and intelligence",
+      "Browse headlines linked to publishers",
+      "Check chokepoints and hazards"
+    ],
+    "websiteURL": "https://www.worldmonitor.app",
+    "privacyPolicyURL": "https://www.worldmonitor.app/docs/privacy",
+    "termsOfServiceURL": "https://www.worldmonitor.app/legal/terms.pdf",
+    "defaultPrompt": [
+      "What are the main global developments today?",
+      "Give me a risk briefing on Japan.",
+      "Is shipping through Hormuz disrupted right now?"
+    ],
+    "brandColor": "#44ff88",
+    "composerIcon": "./.claude-plugin/icon.png",
+    "logo": "./.claude-plugin/icon.png"
+  }
+}
