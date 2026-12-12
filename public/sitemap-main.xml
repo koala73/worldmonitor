@@ -1189,7 +1189,7 @@
   </url>
   <url>
     <loc>https://www.worldmonitor.app/monitor-the-situation/</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-12</lastmod>
   </url>
   <url>
     <loc>https://www.worldmonitor.app/reference/changelog/</loc>
@@ -1332,6 +1332,10 @@
     <lastmod>2026-12-12</lastmod>
   </url>
   <url>
+    <loc>https://www.worldmonitor.app/tools/earthquake-tracker/</loc>
+    <lastmod>2026-12-12</lastmod>
+  </url>
+  <url>
     <loc>https://www.worldmonitor.app/tools/fear-and-greed-index/</loc>
     <lastmod>2026-12-12</lastmod>
   </url>
@@ -1357,6 +1361,10 @@
   </url>
   <url>
     <loc>https://www.worldmonitor.app/tools/prediction-markets/</loc>
+    <lastmod>2026-12-12</lastmod>
+  </url>
+  <url>
+    <loc>https://www.worldmonitor.app/tools/radiation-monitor/</loc>
     <lastmod>2026-12-12</lastmod>
   </url>
   <url>

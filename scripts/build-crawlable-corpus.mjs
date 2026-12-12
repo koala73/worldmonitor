@@ -4362,7 +4362,15 @@ ${analysis.readingGuide ? `      <h2>How to use this evidence</h2>
       <p class="source" data-snapshot-source="${escapeHtml(snapshotPath)}">Download: <a href="${escapeHtml(datasetDownloadHref(path, COUNTRY_DATASET_DOWNLOAD))}">${COUNTRY_DATASET_DOWNLOAD}</a>. Source: World Monitor Country Resilience Index snapshot, ${escapeHtml(prettyDate(capturedAt))}. Methodology: <a href="/docs/methodology/country-resilience-index">Country Resilience Index</a>.</p>`;
   const coreTitle = ciiEntry
     ? `${country.name} Instability Index & Country Risk`
-    : `${country.name} Country Risk and Resilience`;
+    : country.code === 'US'
+      ? 'United States Risk Level, Economy & Outages'
+      : (
+        [
+          `${country.name} Travel Advisory, Risk & Resilience`,
+          `${country.name} Travel Risk & Resilience`,
+          `${country.name} Country Risk and Resilience`,
+        ].find((candidate) => candidate.length <= 58) ?? `${country.name} Country Risk and Resilience`
+      );
   const resilienceDatasetId = `${absoluteUrl(baseUrl, path)}#resilience-dataset`;
   const ciiDatasetId = `${absoluteUrl(baseUrl, path)}#cii-dataset`;
   const resilienceDownload = absoluteUrl(baseUrl, datasetDownloadHref(path, COUNTRY_DATASET_DOWNLOAD));
@@ -5078,6 +5086,12 @@ function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode, cris
       <p data-how-many-wars-link>Counted by pair of warring sides instead of by country, that is ${conflictCount} armed ${conflictCount === 1 ? 'conflict' : 'conflicts'}: <a href="${HOW_MANY_WARS_PATH}">how many wars there are right now</a>.</p>
       <p data-active-wars-live-summary>For today&#39;s developments across ${crises.length} active crisis trackers — including ${listPhrase(liveTrackers)} — open the live map or the <a href="/monitor-the-situation/">monitor the situation</a> board.${updatedClause}</p>
       <p>${hubDashboardCta('crises', baseUrl)}</p>
+      <div class="grid" data-active-wars-metrics>
+        <div class="metric"><span>Countries (${activeWars.threshold}+ deaths)</span><strong>${escapeHtml(String(activeWars.countryCount))}</strong><small>${escapeHtml(activeWars.monthLabel)} UCDP</small></div>
+        <div class="metric"><span>Armed conflict pairs</span><strong>${escapeHtml(String(conflictCount))}</strong></div>
+        <div class="metric"><span>Curated crisis trackers</span><strong>${escapeHtml(String(crises.length))}</strong></div>
+        <div class="metric"><span>Latest event in ledger</span><strong>${timeMarkup(activeWars.latestEventDate)}</strong></div>
+      </div>
       <div class="table-scroll"><table data-active-wars>
           <caption>Countries with at least ${activeWars.threshold} deaths in state-based armed conflict, ${escapeHtml(activeWars.monthLabel)}. Deaths are UCDP best estimates. Main sides are the pair with the most deaths in that country.</caption>
           <thead><tr><th scope="col">Rank</th><th scope="col">Country</th><th scope="col">Deaths</th><th scope="col">Main sides</th><th scope="col">Tracker</th></tr></thead>
@@ -5161,7 +5175,10 @@ ${trackers}`;
     path,
     // Both phrases rank and fill the length budget, so the brand suffix gives way.
     title: activeWars
-      ? 'Wars Happening Right Now: Global Conflict Tracker'
+      ? (() => {
+        const quantified = `${activeWars.countryCount} Wars Happening Right Now: Global Conflict Tracker`;
+        return quantified.length <= 60 ? quantified : 'Wars Happening Right Now: Global Conflict Tracker';
+      })()
       : 'Global Conflict Tracker: Ukraine, Sudan, Red Sea | World Monitor',
     description,
     lastmod,
@@ -6253,7 +6270,7 @@ ${renderCorpusProductHandoff({
   proLabel: 'Explore Pro hazard alerts',
 })}
       <h2>Sources and limits</h2>
-      <p>World Monitor reads its seeded natural-event snapshot from maintained <a href="https://eonet.gsfc.nasa.gov/">NASA EONET</a>, <a href="https://www.gdacs.org/">GDACS</a>, <a href="https://www.nhc.noaa.gov/">NHC</a>, and <a href="https://www.hko.gov.hk/">HKO</a> ingestion paths. Source names are retained on individual events. A zero is shown only when a source snapshot is explicitly available; unavailable snapshots fail closed. Coverage and update cadence are documented in <a href="/docs/natural-disasters">natural disaster tracking</a>.</p>
+      <p>World Monitor reads its seeded natural-event snapshot from maintained <a href="https://eonet.gsfc.nasa.gov/">NASA EONET</a>, <a href="https://www.gdacs.org/">GDACS</a>, <a href="https://www.nhc.noaa.gov/">NHC</a>, and <a href="https://www.hko.gov.hk/">HKO</a> ingestion paths. Source names are retained on individual events. A zero is shown only when a source snapshot is explicitly available; unavailable snapshots fail closed. Coverage and update cadence are documented in <a href="/docs/natural-disasters">natural disaster tracking</a>. For dedicated telemetry views, see the <a href="/tools/earthquake-tracker/">live earthquake tracker</a> and <a href="/tools/radiation-monitor/">real-time radiation monitor</a>.</p>
       <p class="source">Geographic filters: ${COUNTRY_BBOXES_PATH}. Live metrics: <code>/api/natural/v1/list-natural-events</code>.</p>`;
   return pageDocument({
     baseUrl,

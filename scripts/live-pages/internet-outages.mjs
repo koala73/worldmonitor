@@ -150,6 +150,27 @@ export const internetOutagesPage = Object.freeze({
   publishedDescription: 'Internet disruptions by country from Cloudflare Radar: how wide each outage is, its cause, and whether it was ongoing in the latest published reading.',
   dashboardPanel: 'Internet Disruptions map layer',
   record: internetOutagesRecord,
+  liveMeta(record) {
+    if (!record) return null;
+    if (record.ongoing === 0) {
+      const latestEnd = record.latestEndedAt ? ` (latest ended ${formatStaticDate(record.latestEndedAt)})` : '';
+      const countrySuffix = record.latestEnded?.country ? ` (${record.latestEnded.country})` : '';
+      return {
+        title: 'Internet Outages Worldwide: 0 Ongoing | World Monitor'.slice(0, 60),
+        description: `No ongoing internet disruptions confirmed by Cloudflare Radar; ${record.total} recent ${record.total === 1 ? 'event' : 'events'} ended${countrySuffix}${latestEnd}.`.slice(0, 160),
+      };
+    }
+    const countriesPhrase = `${record.countries} ${record.countries === 1 ? 'Country' : 'Countries'}`;
+    const candidates = [
+      `Live Internet Outages: ${record.ongoing} Ongoing (${countriesPhrase})`,
+      `Live Internet Outages: ${record.ongoing} Active | World Monitor`,
+    ];
+    const title = (candidates.find((t) => t.length <= 60) ?? candidates.at(-1)).slice(0, 60);
+    const latest = record.outages[0];
+    const latestPart = latest ? `, led by ${latest.country} (${latest.severity.toLowerCase()})` : '';
+    const description = `Today: ${record.ongoing} ongoing internet ${record.ongoing === 1 ? 'disruption' : 'disruptions'} across ${record.countries} ${record.countries === 1 ? 'country' : 'countries'}${latestPart}. Live Cloudflare Radar status.`.slice(0, 160);
+    return { title, description };
+  },
   headerCopy(record, { live }) {
     if (record && record.ongoing === 0) {
       const endedDate = record.latestEndedAt ? formatStaticDate(record.latestEndedAt) : null;

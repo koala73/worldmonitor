@@ -5449,7 +5449,8 @@ describe('crawlable corpus generator', () => {
         assert.doesNotMatch(crisesIndex, /data-active-war/);
       } else {
         assert.match(crisesIndex, /<h1>Wars happening right now<\/h1>/);
-        assert.match(crisesIndex, /<title>Wars Happening Right Now: Global Conflict Tracker<\/title>/);
+        assert.match(crisesIndex, new RegExp(`<title>(?:${wars.countryCount} )?Wars Happening Right Now: Global Conflict Tracker</title>`));
+        assert.match(crisesIndex, /data-active-wars-metrics/);
         assert.match(crisesIndex, /<meta name="description" content="Live global conflict tracker: /);
         assert.match(crisesIndex, /<h2>Current crisis trackers<\/h2>/);
         const warRows = [...crisesIndex.matchAll(/<tr data-active-war="([^"]+)"><td>(\d+)<\/td>(.*?)<\/tr>/g)];

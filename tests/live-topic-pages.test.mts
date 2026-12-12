@@ -632,6 +632,112 @@ ${topic.renderSection(null, { live: false })}
     assert.match(treasuryDebtMeta!.description, /^US federal debt right now: \$43\.\d+ trillion, growing/);
     assert.doesNotMatch(treasuryDebtMeta!.description, /% of GDP/);
     assert.ok(treasuryDebtMeta!.description.length <= 160, `treasury debt desc length ${treasuryDebtMeta!.description.length}`);
+
+    assert.match(html, /role="img" aria-label="Fear &amp; Greed spectrum: World Monitor 56\.8/);
+
+    const outagesPage = page('internet-outages');
+    const outagesLiveMeta = (outagesPage as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const activeOutagesMeta = outagesLiveMeta(outagesPage.record(outagesPayload(NOW - 20 * 60_000), NOW))!;
+    assert.match(activeOutagesMeta.title, /^Live Internet Outages: 1 Ongoing \(2 Countries\)$/);
+    assert.ok(activeOutagesMeta.title.length <= 60);
+    assert.ok(activeOutagesMeta.description.length <= 160);
+    const endedOnlyPayload = {
+      fetchedAt: NOW - 20 * 60_000,
+      outages: [outagesPayload(NOW - 20 * 60_000).outages[0]],
+    };
+    const zeroOutagesMeta = outagesLiveMeta(outagesPage.record(endedOnlyPayload, NOW))!;
+    assert.equal(zeroOutagesMeta.title, 'Internet Outages Worldwide: 0 Ongoing | World Monitor');
+    assert.doesNotMatch(`${zeroOutagesMeta.title} ${zeroOutagesMeta.description}`, /\b(?:live|right now)\b/i);
+
+    const marketsPage = page('prediction-markets');
+    const marketsLiveMeta = (marketsPage as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const marketsMeta = marketsLiveMeta(marketsPage.record(marketsPayload(NOW - 30 * 60_000), NOW))!;
+    assert.match(marketsMeta.title, /^Prediction Markets: 2 Live Odds \| World Monitor$/);
+    assert.ok(marketsMeta.title.length <= 60);
+    assert.ok(marketsMeta.description.length <= 160);
+    assert.match(marketsMeta.description, /14\.5% yes/);
+  });
+
+  it('publishes live readings and liveMeta for radiation-monitor and earthquake-tracker, failing closed when stale or empty', () => {
+    const rad = page('radiation-monitor');
+    assert.equal(liveTopicReading(rad, { fetchedAt: NOW, dataAvailable: false, observations: [] }, NOW), null);
+    assert.equal(
+      liveTopicReading(rad, {
+        fetchedAt: NOW - 3 * HOUR,
+        dataAvailable: true,
+        observations: [{ locationName: 'Denver, CO', value: 0.11, observedAt: NOW - 3 * HOUR }],
+      }, NOW),
+      null,
+    );
+    const radRecord = liveTopicReading(rad, {
+      fetchedAt: NOW - 15 * 60_000,
+      dataAvailable: true,
+      epaCount: 110,
+      safecastCount: 45,
+      anomalyCount: 1,
+      elevatedCount: 1,
+      spikeCount: 0,
+      corroboratedCount: 0,
+      observations: [
+        {
+          locationName: 'Station Alpha',
+          country: 'US',
+          source: 'RADIATION_SOURCE_EPA_RADNET',
+          value: 0.245,
+          unit: 'uSv/h',
+          observedAt: NOW - 20 * 60_000,
+          severity: 'RADIATION_SEVERITY_ELEVATED',
+          zScore: 3.4,
+          zScoreAvailable: true,
+        },
+      ],
+    }, NOW);
+    const radHtml = rad.renderSection(radRecord, { live: true });
+    assert.match(radHtml, /110 EPA RadNet and 45 Safecast radiation stations/);
+    assert.match(radHtml, /Station Alpha, US/);
+    assert.match(radHtml, /\+3\.4σ/);
+    const radMeta = (rad as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!(radRecord)!;
+    assert.match(radMeta.title, /1 Elevated/);
+    assert.ok(radMeta.title.length <= 60);
+    assert.ok(radMeta.description.length <= 160);
+
+    const eq = page('earthquake-tracker');
+    assert.equal(liveTopicReading(eq, { earthquakes: [] }, NOW), null);
+    assert.equal(
+      liveTopicReading(eq, { earthquakes: [{ place: 'Old', magnitude: 5.5, occurredAt: NOW - 25 * HOUR }] }, NOW),
+      null,
+    );
+    const eqRecord = liveTopicReading(eq, {
+      earthquakes: [
+        {
+          place: '40 km E of Test Basin',
+          magnitude: 5.8,
+          depthKm: 11.2,
+          occurredAt: NOW - 30 * 60_000,
+          sourceUrl: 'https://earthquake.usgs.gov/earthquakes/eventpage/us123',
+          nearTestSite: true,
+          testSiteName: 'Punggye-ri Nuclear Test Site',
+          concernLevel: 'elevated',
+        },
+        {
+          place: '20 km S of Coastal Trench',
+          magnitude: 6.2,
+          depthKm: 35,
+          occurredAt: NOW - 3 * HOUR,
+          sourceUrl: 'javascript:alert(1)',
+          nearTestSite: false,
+        },
+      ],
+    }, NOW);
+    const eqHtml = eq.renderSection(eqRecord, { live: true });
+    assert.match(eqHtml, /2 recent earthquakes/);
+    assert.match(eqHtml, /M6\.2 — 20 km S of Coastal Trench/);
+    assert.match(eqHtml, /Near Punggye-ri Nuclear Test Site \(elevated\)/);
+    assert.doesNotMatch(eqHtml, /javascript:alert/);
+    const eqMeta = (eq as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!(eqRecord)!;
+    assert.match(eqMeta.title, /Peak M6\.2/);
+    assert.ok(eqMeta.title.length <= 60);
+    assert.ok(eqMeta.description.length <= 160);
   });
 });
 
