@@ -154,6 +154,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         matureDay2: opts.hMature,
         returnedDay2: opts.hRet,
         holdoutLeakSent: opts.holdoutLeak ?? 0,
+        holdoutLeakLatestAt: opts.holdoutLeak ? Date.parse("2026-12-20T09:00:00Z") : 0,
       };
       return {
         generatedAt: Date.parse("2026-12-21T14:35:00Z"),
@@ -205,7 +206,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     );
     expect(leak.verdict).toBe("BROKEN");
     expect(leak.immediateAlerts).toHaveLength(1);
-    expect(leak.immediateAlerts[0]?.eventKey).toBe("holdout_leak_2");
+    expect(leak.immediateAlerts[0]?.eventKey).toBe(`holdout_leak_${Date.parse("2026-12-20T09:00:00Z")}`);
 
     // Active truncated scan must NEVER recommend rollout or retire as final (even with strong lift)
     const truncatedActive = evaluateLifecycleReadout(

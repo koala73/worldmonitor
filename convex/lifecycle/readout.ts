@@ -85,6 +85,8 @@ export interface CohortMetrics {
   uniqueUsersEmailed: number;
   uniqueUsersClicked: number;
   holdoutLeakSent: number;
+  /** `_creationTime` of the newest leaked holdout email (0 when none); unlike the count, it never repeats. */
+  holdoutLeakLatestAt: number;
   d0Reach: { beforeTimingFix: D0ReachMetrics; afterTimingFix: D0ReachMetrics };
 }
 
@@ -157,6 +159,7 @@ export function emptyCohortMetrics(): CohortMetrics {
     uniqueUsersEmailed: 0,
     uniqueUsersClicked: 0,
     holdoutLeakSent: 0,
+    holdoutLeakLatestAt: 0,
     d0Reach: { beforeTimingFix: emptyD0Reach(), afterTimingFix: emptyD0Reach() },
   };
 }
@@ -215,6 +218,7 @@ function mergeCohortMetrics(target: CohortMetrics, delta: CohortMetrics): void {
   target.uniqueUsersEmailed += delta.uniqueUsersEmailed;
   target.uniqueUsersClicked += delta.uniqueUsersClicked;
   target.holdoutLeakSent += delta.holdoutLeakSent;
+  target.holdoutLeakLatestAt = Math.max(target.holdoutLeakLatestAt, delta.holdoutLeakLatestAt);
   mergeD0Reach(target.d0Reach.beforeTimingFix, delta.d0Reach.beforeTimingFix);
   mergeD0Reach(target.d0Reach.afterTimingFix, delta.d0Reach.afterTimingFix);
 }
@@ -442,7 +446,10 @@ export const readLifecycleReadoutPage = internalQuery({
       let userHadSentEmail = false;
       for (const row of emails) {
         if (args.cohort === "holdout") {
-          if (row.status === "sent") metrics.holdoutLeakSent += 1;
+          if (row.status === "sent") {
+            metrics.holdoutLeakSent += 1;
+            metrics.holdoutLeakLatestAt = Math.max(metrics.holdoutLeakLatestAt, row._creationTime);
+          }
           continue;
         }
         const bucket = stages[row.stage];

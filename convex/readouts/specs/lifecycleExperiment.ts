@@ -148,7 +148,7 @@ export function evaluateLifecycleReadout(
   const immediateAlerts: ImmediateAlertTrigger[] = [];
   if (holdoutLeak) {
     immediateAlerts.push({
-      eventKey: `holdout_leak_${holdout.holdoutLeakSent}`,
+      eventKey: `holdout_leak_${holdout.holdoutLeakLatestAt}`,
       dedupeScope: "event",
       label: "Holdout leak detected",
       subjectDetail: `Lifecycle experiment: ${holdout.holdoutLeakSent} holdout email(s) sent`,

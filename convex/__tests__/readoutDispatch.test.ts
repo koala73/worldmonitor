@@ -1923,7 +1923,7 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
       expect(final?.verdict).not.toBe("BROKEN");
     });
 
-    test("lifecycle-experiment: a holdout leak emails once per new leak count, not every daily run", async () => {
+    test("lifecycle-experiment: a holdout leak emails once per new leaked email, not every daily run, even after a deleted account lowers the count", async () => {
       const t = convexTest(schema, modules);
       await enroll(t, "u_treat_1", "treatment");
       await enroll(t, "u_hold_1", "holdout");
@@ -1937,15 +1937,32 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
 
       await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
       await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
-      expect(alertKeys).toEqual(["alert/lifecycle-experiment/holdout_leak_1"]);
+      expect(alertKeys).toHaveLength(1);
 
       await leakEmail(t, "u_hold_1", "s1");
       await runOn(t, "2026-12-14", lifecycleExperimentSpec, sendEmail);
       await runOn(t, "2026-12-15", lifecycleExperimentSpec, sendEmail);
-      expect(alertKeys).toEqual([
-        "alert/lifecycle-experiment/holdout_leak_1",
-        "alert/lifecycle-experiment/holdout_leak_2",
-      ]);
+      expect(alertKeys).toHaveLength(2);
+
+      // Account deletion removes u_hold_1's rows; a new holdout account then
+      // gets one leaked email, so the leak count is back to 1.
+      await t.run(async (ctx) => {
+        const emails = await ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", "u_hold_1"))
+          .collect();
+        const enrollments = await ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", "u_hold_1"))
+          .collect();
+        for (const row of [...emails, ...enrollments]) await ctx.db.delete(row._id);
+      });
+      await enroll(t, "u_hold_2", "holdout");
+      await leakEmail(t, "u_hold_2", "s0");
+      await runOn(t, "2026-12-16", lifecycleExperimentSpec, sendEmail);
+      await runOn(t, "2026-12-17", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(3);
+      expect(new Set(alertKeys).size).toBe(3);
     });
   });
 });
