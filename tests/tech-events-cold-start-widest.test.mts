@@ -228,12 +228,12 @@ describe('listTechEvents cold-start cache write', () => {
    * `icsEventless` instead returns a healthy-looking 200 that parses to
    * nothing. FIXTURE_RSS is already item-free, so it covers the RSS side.
    */
-  function installFetchMock({ icsFails = false, rssFails = false, icsEventless = false, icsBody = '', rssBody = FIXTURE_RSS } = {}) {
+  function installFetchMock({ icsFails = false, rssFails = false, icsEventless = false, icsBody = '', rssBody = FIXTURE_RSS, cachedJson = null as string | null } = {}) {
     const redisSets: RedisSetCommand[] = [];
     mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.startsWith('https://redis.test/get/')) {
-        return new Response(JSON.stringify({ result: null }), { status: 200 });
+        return new Response(JSON.stringify({ result: cachedJson }), { status: 200 });
       }
       if (url === 'https://redis.test/') {
         redisSets.push(JSON.parse(String(init?.body ?? '[]')) as RedisSetCommand);
@@ -313,6 +313,35 @@ describe('listTechEvents cold-start cache write', () => {
       { type: '', mappable: false, days: 30, limit: 30 });
     assert.equal(response.error, TECH_EVENTS_UNAVAILABLE_ERROR);
     assert.equal(writeFor(redisSets)[4], '120');
+  });
+
+  it('returns unavailable when every cached event has already expired', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-03-09T02:00:00Z') });
+    installFetchMock({
+      cachedJson: JSON.stringify({
+        success: true,
+        count: 1,
+        conferenceCount: 1,
+        mappableCount: 0,
+        lastUpdated: '2026-03-01T00:00:00.000Z',
+        events: [{
+          id: 'expired-only',
+          title: 'Expired conference',
+          type: 'conference',
+          location: 'Online',
+          startDate: '2026-03-01',
+          endDate: '2026-03-01',
+          url: 'https://example.invalid/expired',
+          source: 'dev.events',
+          description: '',
+        }],
+        error: '',
+      }),
+    });
+    const response = await listTechEvents(ctxFor('/api/research/v1/list-tech-events'),
+      { type: '', mappable: false, days: 30, limit: 30 });
+    assert.equal(response.error, TECH_EVENTS_UNAVAILABLE_ERROR);
+    assert.deepEqual(response.events, []);
   });
 
   describe('is not narrowed by the warming request (#5427)', () => {

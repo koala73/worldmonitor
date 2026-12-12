@@ -4,7 +4,11 @@ import { initTestI18n } from './helpers/i18n.mts';
 
 const originalTz = process.env.TZ;
 beforeAll(initTestI18n);
-afterEach(() => { process.env.TZ = originalTz; document.body.innerHTML = ''; });
+afterEach(() => {
+  if (originalTz === undefined) delete process.env.TZ;
+  else process.env.TZ = originalTz;
+  document.body.innerHTML = '';
+});
 
 it('shows every day of a date-only tech event west of UTC', () => {
   process.env.TZ = 'America/Los_Angeles';

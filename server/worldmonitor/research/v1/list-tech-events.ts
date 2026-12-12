@@ -483,7 +483,8 @@ export async function listTechEvents(
     // `dataAvailable`/`upstreamUnavailable` proto field (as consumer-prices
     // and natural-events have) would model this better than overloading
     // `error`, but that needs a schema change beyond this fix.
-    if (!result || result.events.length === 0) {
+    const earliestDay = earliestViewerDay();
+    if (!result || !result.events.some(e => (e.endDate || e.startDate) >= earliestDay)) {
       return { success: true, count: 0, conferenceCount: 0, mappableCount: 0, lastUpdated: new Date().toISOString(), events: [], error: TECH_EVENTS_UNAVAILABLE_ERROR };
     }
 

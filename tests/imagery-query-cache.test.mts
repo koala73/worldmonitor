@@ -99,6 +99,16 @@ test('default week and equivalent explicit intervals share one query', async t =
 });
 
 test('defaults to the second 01:00 hour during the fall DST transition', async t => {
+  const originalTz = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  t.after(() => {
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
+  });
+  assert.notEqual(
+    new Date(Date.parse('2026-11-01T08:30:00Z')).getTimezoneOffset(),
+    new Date(Date.parse('2026-11-01T09:30:00Z')).getTimezoneOffset(),
+  );
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-01T09:30:00Z') });
   const { bodies } = setup(t);
   await searchImagery({} as never, { ...request, datetime: '' });
