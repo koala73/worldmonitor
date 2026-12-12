@@ -107,6 +107,7 @@ export interface PendingCountryFollowIntent {
   countryCode: string;
   countryName: string;
   savedAt: number;
+  accountId?: string;
 }
 
 export interface PendingBeatFollowIntent {
@@ -329,6 +330,7 @@ function readFreshPendingFollow(stores?: SoftWallStores): PendingCountryFollowIn
           ? parsed.countryName.trim()
           : iso,
       savedAt,
+      ...(typeof parsed.accountId === 'string' && parsed.accountId ? { accountId: parsed.accountId } : {}),
     };
   } catch {
     safeRemove(session, PENDING_FOLLOW_KEY);
@@ -340,6 +342,27 @@ export function peekPendingCountryFollow(
   stores?: SoftWallStores,
 ): PendingCountryFollowIntent | null {
   return readFreshPendingFollow(stores);
+}
+
+export function claimPendingCountryFollow(
+  accountId: string,
+  stores?: SoftWallStores,
+): PendingCountryFollowIntent | null {
+  const intent = readFreshPendingFollow(stores);
+  if (!intent || intent.accountId === accountId) return intent;
+  const session = getSession(stores);
+  if (intent.accountId) {
+    safeRemove(session, PENDING_FOLLOW_KEY);
+    return null;
+  }
+  const claimed = { ...intent, accountId };
+  const stamped = JSON.stringify(claimed);
+  safeSet(session, PENDING_FOLLOW_KEY, stamped);
+  if (safeGet(session, PENDING_FOLLOW_KEY) === stamped) return claimed;
+  // The stamp did not stick. Keep the follow for this account in memory only, so
+  // an unbound copy is never left for the next account on this tab to claim.
+  safeRemove(session, PENDING_FOLLOW_KEY);
+  return safeGet(session, PENDING_FOLLOW_KEY) === null ? claimed : null;
 }
 
 export function consumePendingCountryFollow(

@@ -12,6 +12,7 @@
  *                (purpose "marketing") but still lets account and billing
  *                mail through, matching the existing Resend unsubscribe
  *                semantics in emailSuppressions.ts.
+ * - "country_updates": stops weekly emails for all followed countries.
  * - "discovery_drop": sets `users.discoveryDropOptOut = true` for the account,
  *                leaving critical alertRules and transactional mail intact.
  *
@@ -24,6 +25,8 @@
 import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
 import { findEmailSuppression, upsertEmailSuppression } from "./emailSuppressions";
+import { cancelWeeklyCountryEmailJobs } from "./followedCountries";
+import { UNSUBSCRIBE_LISTS } from "./lib/emailUnsubscribe";
 
 function isDigestRule(digestMode: string | undefined): boolean {
   return digestMode !== undefined && digestMode !== "realtime";
@@ -32,12 +35,7 @@ function isDigestRule(digestMode: string | undefined): boolean {
 export const applyUnsubscribe = internalMutation({
   args: {
     userId: v.string(),
-    list: v.union(
-      v.literal("brief"),
-      v.literal("alerts"),
-      v.literal("marketing"),
-      v.literal("discovery_drop"),
-    ),
+    list: v.union(...UNSUBSCRIBE_LISTS.map((list) => v.literal(list))),
   },
   handler: async (ctx, args): Promise<{ changed: number }> => {
     if (args.list === "discovery_drop") {
@@ -93,6 +91,19 @@ export const applyUnsubscribe = internalMutation({
         changed++;
       }
       return { changed };
+    }
+
+    if (args.list === "country_updates") {
+      const follows = await ctx.db
+        .query("followedCountries")
+        .withIndex("by_user", (q) => q.eq("userId", args.userId))
+        .collect();
+      const active = follows.filter((follow) => follow.weeklyEmail !== undefined);
+      for (const follow of active) {
+        await cancelWeeklyCountryEmailJobs(ctx, follow.weeklyEmail);
+        await ctx.db.patch(follow._id, { weeklyEmail: undefined });
+      }
+      return { changed: active.length };
     }
 
     const rules = await ctx.db

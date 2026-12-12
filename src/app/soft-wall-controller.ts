@@ -5,6 +5,7 @@ import type { FollowMutationResult } from '@/services/followed-countries';
 import type { FollowBeatResult } from '@/services/followed-beats';
 import { normalizeBeatId, type BeatId } from '../../shared/beats';
 import {
+  claimPendingCountryFollow,
   consumePendingBeatFollow,
   consumePendingCountryFollow,
   consumeSoftWallAttribution,
@@ -36,6 +37,7 @@ import {
   dismissWorkspaceSaveRetryToast,
   showBeatFollowConfirmToast,
   showFollowConfirmToast,
+  showFollowRetryToast,
   showWorkspaceSaveRetryToast,
 } from '@/components/FollowConfirmToast';
 import { openSoftWallClerkAuth } from '@/components/soft-wall-auth';
@@ -62,7 +64,9 @@ export interface SoftWallControllerDeps {
   getAuthState?: () => AuthSession;
   onEntitlementChange?: typeof onEntitlementChange;
   loadFollowedCountries?: () => Promise<{
-    addCountry: (code: string) => Promise<FollowMutationResult>;
+    addCountry: typeof import('@/services/followed-countries').addCountry;
+    /** Only the saved-follow retry reads it; omitted means "still followed". */
+    isFollowed?: typeof import('@/services/followed-countries').isFollowed;
     WM_FOLLOWED_COUNTRIES_CHANGED: string;
   }>;
   loadFollowedBeats?: () => Promise<{
@@ -94,6 +98,7 @@ export async function followCountryWithRetry(
   options?: {
     isStillActive?: () => boolean;
     loadFollowedCountries?: SoftWallControllerDeps['loadFollowedCountries'];
+    weeklyEmail?: true;
     onEntitlementChange?: typeof onEntitlementChange;
     retryBudgetMs?: number;
     attemptWaitMs?: number;
@@ -108,8 +113,11 @@ export async function followCountryWithRetry(
   const { addCountry, WM_FOLLOWED_COUNTRIES_CHANGED } = await loadFollowed();
   if (!isStillActive()) return { ok: false, reason: 'HANDOFF_PENDING' };
 
+  const follow = options?.weeklyEmail
+    ? () => addCountry(countryCode, { weeklyEmail: true })
+    : () => addCountry(countryCode);
   const deadline = Date.now() + retryBudgetMs;
-  let res = await addCountry(countryCode);
+  let res = await follow();
   for (let attempt = 0; attempt < 5; attempt += 1) {
     if (
       res.ok ||
@@ -144,7 +152,7 @@ export async function followCountryWithRetry(
     });
 
     if (!isStillActive()) break;
-    res = await addCountry(countryCode);
+    res = await follow();
   }
 
   return res;
@@ -447,9 +455,9 @@ export class SoftWallController {
       }
     }
 
-    const pendingFollow = peekPendingCountryFollow();
-    if (pendingFollow && !this.softWallFollowInFlight) {
-      void this.resumePendingCountryFollow(userId, pendingFollow, gen);
+    if (!this.softWallFollowInFlight) {
+      const pendingFollow = claimPendingCountryFollow(userId);
+      if (pendingFollow) void this.resumePendingCountryFollow(userId, pendingFollow, gen);
     }
 
     const pendingBeatFollow = peekPendingBeatFollow();
@@ -564,16 +572,43 @@ export class SoftWallController {
     }
   }
 
+  private showCountryFollowRetry(
+    userId: string,
+    intent: PendingCountryFollowIntent,
+    gen: number,
+    watchlistSaved: boolean,
+  ): void {
+    showFollowRetryToast({
+      countryName: intent.countryName,
+      watchlistSaved,
+      onRetry: () => {
+        if (this.isCurrentSession(userId, gen) && !this.softWallFollowInFlight) {
+          void this.resumePendingCountryFollow(userId, intent, gen, watchlistSaved);
+        }
+      },
+    });
+  }
+
   private async resumePendingCountryFollow(
     userId: string,
     intent: PendingCountryFollowIntent,
     gen: number,
+    watchlistSaved = false,
   ): Promise<void> {
     this.softWallFollowInFlight = true;
+    this.softWallFollowRecoveryCleanup?.();
+    this.softWallFollowRecoveryCleanup = null;
     try {
+      if (watchlistSaved) {
+        // A saved follow the user has since removed must not come back through the email retry.
+        const loadFollowed = this.deps.loadFollowedCountries ?? (() => import('@/services/followed-countries'));
+        const { isFollowed } = await loadFollowed();
+        if (!this.isCurrentSession(userId, gen) || (isFollowed && !isFollowed(intent.countryCode))) return;
+      }
       const res = await followCountryWithRetry(userId, intent.countryCode, {
         isStillActive: () => this.isCurrentSession(userId, gen),
         loadFollowedCountries: this.deps.loadFollowedCountries,
+        weeklyEmail: true,
         onEntitlementChange: this.deps.onEntitlementChange,
         retryBudgetMs: this.deps.followRetryBudgetMs,
         attemptWaitMs: this.deps.followAttemptWaitMs,
@@ -582,7 +617,12 @@ export class SoftWallController {
       if (!this.isCurrentSession(userId, gen)) return;
 
       if (res.ok) {
-        this.softWallFollowRecoveryCleanup?.();
+        if (!res.weeklyEmailScheduled) {
+          // The fallback already saved the watchlist. Further email attempts require the Retry button.
+          consumePendingCountryFollow();
+          this.showCountryFollowRetry(userId, intent, gen, true);
+          return;
+        }
         const consumeIfSame = (): void => {
           if (peekPendingCountryFollow()?.savedAt === intent.savedAt) {
             consumePendingCountryFollow();
@@ -612,8 +652,6 @@ export class SoftWallController {
             : {}),
         });
       } else if (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING') {
-        this.softWallFollowRecoveryCleanup?.();
-        this.softWallFollowRecoveryCleanup = null;
         consumePendingCountryFollow();
         if (res.reason === 'FREE_CAP') {
           this.toast('Your free watchlist is full (3 countries). Manage watched countries in Settings or upgrade to Pro.');
@@ -623,9 +661,7 @@ export class SoftWallController {
         const { WM_FOLLOWED_COUNTRIES_CHANGED } = await loadFollowed();
         if (!this.isCurrentSession(userId, gen)) return;
 
-        // Always replace any prior recovery listener so a previous account cannot block this one.
-        this.softWallFollowRecoveryCleanup?.();
-        this.softWallFollowRecoveryCleanup = null;
+        this.showCountryFollowRetry(userId, intent, gen, watchlistSaved);
 
         let syncEmit = true;
         let unsubEnt: (() => void) | null = null;
@@ -634,7 +670,7 @@ export class SoftWallController {
           this.softWallFollowRecoveryCleanup?.();
           this.softWallFollowRecoveryCleanup = null;
           if (!this.isCurrentSession(userId, gen)) return;
-          const stillPending = peekPendingCountryFollow();
+          const stillPending = claimPendingCountryFollow(userId);
           if (stillPending && !this.softWallFollowInFlight) {
             void this.resumePendingCountryFollow(userId, stillPending, gen);
           }
@@ -652,6 +688,7 @@ export class SoftWallController {
       }
     } catch (err) {
       console.warn('[soft-wall] failed to resume pending country follow', err);
+      if (this.isCurrentSession(userId, gen)) this.showCountryFollowRetry(userId, intent, gen, watchlistSaved);
     } finally {
       if (this.followSessionGen === gen) {
         this.softWallFollowInFlight = false;

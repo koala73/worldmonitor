@@ -24,7 +24,7 @@ const ACCOUNT_TOKEN_VERSION = "v1";
 const CONTACT_TOKEN_VERSION = "v2";
 const MAX_TOKEN_LENGTH = 512;
 
-export const UNSUBSCRIBE_LISTS = ["brief", "alerts", "marketing", "discovery_drop"] as const;
+export const UNSUBSCRIBE_LISTS = ["brief", "alerts", "marketing", "discovery_drop", "country_updates"] as const;
 export type UnsubscribeList = (typeof UNSUBSCRIBE_LISTS)[number];
 
 export const CONTACT_UNSUBSCRIBE_TABLES = ["registration", "newsletter"] as const;

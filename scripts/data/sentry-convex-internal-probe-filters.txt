@@ -256,8 +256,13 @@
 *Could not find public function for 'followedCountries:_dedupeShards'*
 *Could not find public function for 'followedCountries:_seedCountryLocks'*
 *Could not find public function for 'followedCountries:_seedShards'*
+*Could not find public function for 'followedCountries:finishWeeklyCountryEmail'*
+*Could not find public function for 'followedCountries:getWeeklyCountryEmailFollow'*
 *Could not find public function for 'followedCountries:internalListFollowedForUser'*
 *Could not find public function for 'followedCountries:listFollowersPage'*
+*Could not find public function for 'followedCountries:queueWeeklyCountryEmail'*
+*Could not find public function for 'followedCountries:sendWeeklyCountryEmail'*
+*Could not find public function for 'followedCountries:storeWeeklyCountryEmailPayload'*
 *Could not find public function for 'intelHistory:_seedAppendLock'*
 *Could not find public function for 'intelHistory:append'*
 *Could not find public function for 'intelHistory:embeddingModelInventory'*
