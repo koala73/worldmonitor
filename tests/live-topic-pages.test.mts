@@ -618,11 +618,20 @@ ${topic.renderSection(null, { live: false })}
     assert.ok(desc.length <= 160, `live desc length ${desc.length}`);
 
     const debt = page('national-debt-clock');
-    const debtMeta = (debt as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta?.(debt.record(debtPayload(new Date(Date.now() - 2 * 3_600_000).toISOString()), NOW));
-    assert.ok(debtMeta, 'nationalDebtPage exposes liveMeta');
-    assert.match(debtMeta!.title, /^US National Debt Clock: \$43\.\d{2}T Today \| World Monitor$/);
-    assert.ok(debtMeta!.title.length <= 60, `debt title length ${debtMeta!.title.length}`);
-    assert.ok(debtMeta!.description.length <= 160, `debt desc length ${debtMeta!.description.length}`);
+    const debtLiveMeta = (debt as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta;
+    const imfDebtMeta = debtLiveMeta?.(debt.record(debtPayload(new Date(Date.now() - 2 * 3_600_000).toISOString()), NOW));
+    assert.ok(imfDebtMeta, 'nationalDebtPage exposes liveMeta');
+    assert.match(imfDebtMeta!.title, /^US National Debt Clock: \$43\.\d{2}T Today \| World Monitor$/);
+    assert.ok(imfDebtMeta!.title.length <= 60, `debt title length ${imfDebtMeta!.title.length}`);
+    assert.match(imfDebtMeta!.description, /^US government debt right now: \$43\.\d+ trillion \(128\.7% of GDP\)/);
+    assert.ok(imfDebtMeta!.description.length <= 160, `debt desc length ${imfDebtMeta!.description.length}`);
+
+    const treasuryPayload = debtPayload(new Date(Date.now() - 2 * 3_600_000).toISOString());
+    treasuryPayload.entries[0].source = 'IMF WEO 2027 + US Treasury FiscalData';
+    const treasuryDebtMeta = debtLiveMeta?.(debt.record(treasuryPayload, NOW));
+    assert.match(treasuryDebtMeta!.description, /^US federal debt right now: \$43\.\d+ trillion, growing/);
+    assert.doesNotMatch(treasuryDebtMeta!.description, /% of GDP/);
+    assert.ok(treasuryDebtMeta!.description.length <= 160, `treasury debt desc length ${treasuryDebtMeta!.description.length}`);
   });
 });
 
