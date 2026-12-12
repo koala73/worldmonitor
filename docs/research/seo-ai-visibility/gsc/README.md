@@ -34,6 +34,19 @@ granted it Restricted access on the property, and stored the values in
 node scripts/seo-gsc-collect.mjs --live
 ```
 
+An experiment readout in `../experiments.json` names exact dates, but the
+weekly run ends its windows the day before it runs, and the last day or two
+are not final yet. For a readout, run the collector once the window's last
+day is final (three days later is safe), and print the snapshot rather than
+overwriting a weekly file:
+
+```sh
+node scripts/seo-gsc-collect.mjs --live --stdout --window-end 2027-01-11 > readout.json
+```
+
+Before using it, check that the snapshot's 28d window starts and ends on the
+registered dates.
+
 `GSC_SERVICE_ACCOUNT_JSON` holds the base64 service-account key.
 `GSC_PROPERTY` holds the property identifier in whichever form Search Console
 assigns it, a Domain property or a URL prefix. Both are read through

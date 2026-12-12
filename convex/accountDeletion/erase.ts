@@ -401,6 +401,11 @@ export function redactExportRow(row: Record<string, unknown>, table?: string): R
   const out: Record<string, unknown> = {};
   for (const [field, value] of Object.entries(row)) {
     if (EXPORT_OMITTED_FIELDS.has(field) || tableOmitted?.has(field)) continue;
+    if (table === "followedCountries" && field === "weeklyEmail") {
+      // The delivery state can contain a signed unsubscribe URL inside the queued email.
+      if (value && typeof value === "object" && "dueAt" in value) out[field] = { dueAt: value.dueAt };
+      continue;
+    }
     out[field] = EXPORT_REDACTED_FIELDS.has(field) && value != null ? "[redacted credential]" : value;
   }
   return out;

@@ -1,7 +1,10 @@
-import { assertAccountWritable } from "./accountDeletion/guard";
-import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import { ConvexError, type Infer, v } from "convex/values";
+import { EMAIL_ACCENT, emailButton, emailFrame, emailHeading, emailParagraph, escapeEmailHtml } from "../shared/email-frame";
+import { assertAccountWritable, isAccountDeleting } from "./accountDeletion/guard";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
+  internalAction,
   internalMutation,
   internalQuery,
   type MutationCtx,
@@ -15,8 +18,15 @@ import {
   MAX_MERGE_INPUT,
   SHARD_COUNT,
 } from "./constants";
+import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "./lib/emailUnsubscribe";
 import { isValidIso2, validIso2Codes } from "./lib/iso2";
+import { lookupVerifiedAccountEmail, weeklyCountryEmailPayloadValidator } from "./lib/notificationEmail";
+import { ResendSendError, sendResendEmail } from "./lib/resendEmail";
 import { userIdToShard } from "./lib/shards";
+
+const MINUTE_MS = 60_000;
+const WEEK_MS = 7 * 24 * 60 * MINUTE_MS;
+const WEEKLY_EMAIL_WATCHDOG_DELAYS = [2 * MINUTE_MS, 8 * MINUTE_MS, 2 * MINUTE_MS];
 
 /**
  * Layer-2 entitlement gate for the followed-countries watchlist primitive
@@ -266,8 +276,8 @@ async function readRawCountryFollowerCount(
 
 /**
  * Discriminated return shape for `followCountry` and `unfollowCountry`.
- * `idempotent: true` means the mutation observed the desired end state
- * already and made no changes (counter NOT touched).
+ * `idempotent: true` means watchlist membership was already in the requested
+ * state. An explicit weekly email opt-in may still schedule delivery.
  *
  * `ok: false, reason: 'FREE_CAP'` is `followCountry`-only — emitted when a
  * tier=0 caller hits the free-tier cap. Previously thrown as
@@ -280,9 +290,9 @@ async function readRawCountryFollowerCount(
  * `convex-gotchas/reference/convex-autosentry-forwards-intentional-convexerror-throws.md`.
  */
 export type FollowMutationResult =
-  | { ok: true; idempotent: false }
-  | { ok: true; idempotent: true }
-  | { ok: false; reason: "FREE_CAP"; currentCount: number; limit: number };
+  | { ok: true; idempotent: boolean; weeklyEmailScheduled?: true }
+  | { ok: false; reason: "FREE_CAP"; currentCount: number; limit: number }
+  | { ok: false; reason: "WRONG_ACCOUNT" };
 
 /**
  * Return shape for `mergeAnonymousLocal`. `accepted` is the list of
@@ -338,11 +348,13 @@ export type MergeAnonymousLocalResult = {
  * `convex-error-string-data-strips-errordata-on-wire`).
  */
 export const followCountry = mutation({
-  args: { country: v.string() },
+  args: { country: v.string(), weeklyEmailForUserId: v.optional(v.string()) },
   handler: async (ctx, args): Promise<FollowMutationResult> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError({ kind: "UNAUTHENTICATED" });
     const userId = identity.subject;
+    const wantsWeeklyEmail = args.weeklyEmailForUserId !== undefined;
+    if (wantsWeeklyEmail && args.weeklyEmailForUserId !== userId) return { ok: false, reason: "WRONG_ACCOUNT" };
     await assertAccountWritable(ctx, userId);
 
     if (!isValidIso2(args.country)) {
@@ -366,7 +378,10 @@ export const followCountry = mutation({
       )
       .first();
     if (existingRow) {
-      return { ok: true, idempotent: true };
+      if (wantsWeeklyEmail && !existingRow.weeklyEmail) {
+        await scheduleWeeklyCountryEmail(ctx, existingRow._id, Date.now() + WEEK_MS);
+      }
+      return { ok: true, idempotent: true, ...(wantsWeeklyEmail && { weeklyEmailScheduled: true }) };
     }
 
     // P3 #21 — Tier-first cap check using the denormalized count. PRO
@@ -390,18 +405,215 @@ export const followCountry = mutation({
       };
     }
 
-    await ctx.db.insert("followedCountries", {
+    const followId = await ctx.db.insert("followedCountries", {
       userId,
       country: args.country,
       addedAt: Date.now(),
     });
+    if (wantsWeeklyEmail) await scheduleWeeklyCountryEmail(ctx, followId, Date.now() + WEEK_MS);
     await incrementCountryCounter(ctx, args.country);
     // Tier-2 OCC write — patch the user-meta row.
     await writeUserMeta(ctx, userId, meta, currentCount + 1);
     // Tier-1 OCC write — patch the pre-seeded shard row.
     await touchShard(ctx, shard);
 
-    return { ok: true, idempotent: false };
+    return { ok: true, idempotent: false, ...(wantsWeeklyEmail && { weeklyEmailScheduled: true }) };
+  },
+});
+
+async function scheduleWeeklyCountryEmail(
+  ctx: MutationCtx,
+  followId: Id<"followedCountries">,
+  dueAt: number,
+): Promise<void> {
+  const timerId = await ctx.scheduler.runAt(dueAt, internal.followedCountries.queueWeeklyCountryEmail, {
+    followId, dueAt, attempt: 0,
+  });
+  await ctx.db.patch(followId, { weeklyEmail: { dueAt, timerId } });
+}
+
+async function cancelPendingWeeklyEmailJob(
+  ctx: MutationCtx,
+  id: Id<"_scheduled_functions"> | undefined,
+): Promise<number> {
+  if (!id || (await ctx.db.system.get(id))?.state.kind !== "pending") return 0;
+  await ctx.scheduler.cancel(id);
+  return 1;
+}
+
+export async function cancelWeeklyCountryEmailJobs(
+  ctx: MutationCtx,
+  schedule: Doc<"followedCountries">["weeklyEmail"],
+): Promise<number> {
+  const timer = await cancelPendingWeeklyEmailJob(ctx, schedule?.timerId);
+  const send = await cancelPendingWeeklyEmailJob(ctx, schedule?.delivery?.sendJobId);
+  return timer + send;
+}
+
+const weeklyEmailAttempt = { followId: v.id("followedCountries"), dueAt: v.number(), attempt: v.number() };
+type WeeklyEmailAttempt = { followId: Id<"followedCountries">; dueAt: number; attempt: number };
+type WeeklyEmailPayload = Infer<typeof weeklyCountryEmailPayloadValidator>;
+
+export const queueWeeklyCountryEmail = internalMutation({
+  args: weeklyEmailAttempt,
+  handler: async (ctx, args): Promise<void> => {
+    const { followId, dueAt, attempt } = args;
+    const follow = await ctx.db.get(followId);
+    const now = Date.now();
+    const schedule = follow?.weeklyEmail;
+    if (!follow || schedule?.dueAt !== dueAt || dueAt > now
+        || attempt !== (schedule.delivery?.attempt ?? -1) + 1
+        || await isAccountDeleting(ctx, follow.userId)) return;
+
+    await cancelPendingWeeklyEmailJob(ctx, schedule.delivery?.sendJobId);
+
+    // Cover missed periods in one email while keeping every boundary on the signup cadence.
+    const delivery = schedule.delivery ?? {
+      periodEnd: dueAt + Math.floor((now - dueAt) / WEEK_MS) * WEEK_MS,
+      retryUntil: now + 15 * MINUTE_MS,
+    };
+    const delay = WEEKLY_EMAIL_WATCHDOG_DELAYS[attempt];
+    if (delay === undefined || now >= delivery.retryUntil) {
+      await scheduleWeeklyCountryEmail(ctx, followId, delivery.periodEnd + WEEK_MS);
+      return;
+    }
+
+    // Register the next check before the at-most-once action can contact a provider.
+    const timerId = await ctx.scheduler.runAt(
+      Math.min(now + delay, delivery.retryUntil),
+      internal.followedCountries.queueWeeklyCountryEmail,
+      { ...args, attempt: attempt + 1 },
+    );
+    const sendJobId = await ctx.scheduler.runAfter(0, internal.followedCountries.sendWeeklyCountryEmail, args);
+    await ctx.db.patch(followId, {
+      weeklyEmail: { dueAt, timerId, delivery: { ...delivery, attempt, sendJobId } },
+    });
+  },
+});
+
+async function readWeeklyEmailAttempt(ctx: QueryCtx | MutationCtx, args: WeeklyEmailAttempt) {
+  const follow = await ctx.db.get(args.followId);
+  const schedule = follow?.weeklyEmail;
+  const delivery = schedule?.delivery;
+  if (!follow || schedule?.dueAt !== args.dueAt || delivery?.attempt !== args.attempt
+      || await isAccountDeleting(ctx, follow.userId)) return null;
+  return { follow, schedule, delivery };
+}
+
+export const getWeeklyCountryEmailFollow = internalQuery({
+  args: weeklyEmailAttempt,
+  handler: async (ctx, args): Promise<{
+    userId: string;
+    country: string;
+    periodEnd: number;
+    payload?: WeeklyEmailPayload;
+  } | null> => {
+    const active = await readWeeklyEmailAttempt(ctx, args);
+    if (!active || Date.now() >= active.delivery.retryUntil) return null;
+    const { follow, delivery } = active;
+    return { userId: follow.userId, country: follow.country, periodEnd: delivery.periodEnd, payload: delivery.payload };
+  },
+});
+
+export const storeWeeklyCountryEmailPayload = internalMutation({
+  args: { ...weeklyEmailAttempt, payload: weeklyCountryEmailPayloadValidator },
+  handler: async (ctx, args): Promise<WeeklyEmailPayload | null> => {
+    const active = await readWeeklyEmailAttempt(ctx, args);
+    if (!active || Date.now() >= active.delivery.retryUntil) return null;
+    if (active.delivery.payload) return active.delivery.payload;
+    await ctx.db.patch(args.followId, {
+      weeklyEmail: { ...active.schedule, delivery: { ...active.delivery, payload: args.payload } },
+    });
+    return args.payload;
+  },
+});
+
+export const finishWeeklyCountryEmail = internalMutation({
+  args: weeklyEmailAttempt,
+  handler: async (ctx, args): Promise<void> => {
+    const active = await readWeeklyEmailAttempt(ctx, args);
+    if (!active) return;
+    await cancelWeeklyCountryEmailJobs(ctx, active.schedule);
+    await scheduleWeeklyCountryEmail(ctx, args.followId, active.delivery.periodEnd + WEEK_MS);
+  },
+});
+
+export const sendWeeklyCountryEmail = internalAction({
+  args: weeklyEmailAttempt,
+  handler: async (ctx, args): Promise<void> => {
+    const getFollow = () => ctx.runQuery(internal.followedCountries.getWeeklyCountryEmailFollow, args);
+    const finish = () => ctx.runMutation(internal.followedCountries.finishWeeklyCountryEmail, args);
+    const follow = await getFollow();
+    if (!follow) return;
+
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) throw new Error("Weekly country email is not configured");
+    const getVerifiedRecipient = () => lookupVerifiedAccountEmail(follow.userId, { allowMissingUser: true });
+    const to = await getVerifiedRecipient();
+    if (!to || (follow.payload && follow.payload.to !== to)) {
+      await finish();
+      return;
+    }
+
+    let payload = follow.payload;
+    if (!payload) {
+      const unsubscribeUrl = await buildUnsubscribeUrl(follow.userId, "country_updates");
+      if (!unsubscribeUrl) throw new Error("Weekly country email unsubscribe is not configured");
+
+      const fromTime = args.dueAt - WEEK_MS + 1;
+      const { records } = await ctx.runQuery(internal.intelHistory.timeline, {
+        country: follow.country, from: fromTime, to: follow.periodEnd, limit: 10,
+      });
+      const highlights = [...new Set(records.map(({ title }) => title.trim()).filter(Boolean))].slice(0, 3);
+      const countryName = new Intl.DisplayNames(["en"], { type: "region" }).of(follow.country) ?? follow.country;
+      const subject = `Weekly update for ${countryName}`;
+      const formatDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+      const period = `${formatDay(fromTime)} through ${formatDay(follow.periodEnd)} (UTC)`;
+      const intro = highlights.length
+        ? `Developments recorded in the World Monitor timeline, ${period}.`
+        : `The World Monitor timeline has no recorded developments for this country, ${period}.`;
+      const countryUrl = `https://www.worldmonitor.app/dashboard?country=${follow.country}`;
+      const footer = `<a href="${escapeEmailHtml(unsubscribeUrl)}" style="color:${EMAIL_ACCENT}">Unsubscribe from weekly country updates</a>`;
+
+      // Freeze the recipient and body before the first POST so an ambiguous failure can be retried verbatim.
+      const stored = await ctx.runMutation(internal.followedCountries.storeWeeklyCountryEmailPayload, {
+        ...args,
+        payload: {
+          from: process.env.RESEND_FROM ?? "WorldMonitor <notifications@worldmonitor.app>",
+          to,
+          subject,
+          html: emailFrame({
+            preheader: highlights[0] ?? intro,
+            kicker: "Weekly country update",
+            bodyHtml: emailHeading(subject, intro)
+              + highlights.map((title) => emailParagraph(escapeEmailHtml(title))).join("")
+              + emailButton(countryUrl, `Open ${countryName} brief`),
+            footerNote: footer,
+          }),
+          text: [subject, intro, ...highlights, countryUrl, `Unsubscribe: ${unsubscribeUrl}`].join("\n\n"),
+          unsubscribeUrl,
+        },
+      });
+      if (!stored || stored.to !== to) return;
+      payload = stored;
+    }
+
+    if (!(await getFollow())) return;
+    const { unsubscribeUrl, ...message } = payload;
+    try {
+      await sendResendEmail(ctx, {
+        ...message,
+        apiKey,
+        purpose: "transactional",
+        headers: listUnsubscribeHeaders(unsubscribeUrl),
+        idempotencyKey: `country-update/${args.followId}/${args.dueAt}`,
+        stillWanted: async () => (await getFollow()) !== null && await getVerifiedRecipient() === to,
+      });
+    } catch (error) {
+      if (error instanceof ResendSendError) throw new Error(`Weekly country email failed with Resend status ${error.status}`);
+      throw error;
+    }
+    await finish();
   },
 });
 
@@ -448,6 +660,7 @@ export const unfollowCountry = mutation({
       return { ok: true, idempotent: true };
     }
 
+    await cancelWeeklyCountryEmailJobs(ctx, existingRow.weeklyEmail);
     await ctx.db.delete(existingRow._id);
     await decrementCountryCounter(ctx, args.country);
     // Tier-2 OCC write — clamp at zero defensively in case a hand-seeded

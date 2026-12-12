@@ -7,6 +7,12 @@ import {
 
 export const DIGEST_TRIAL_ACTION_PARAM = 'action';
 export const DIGEST_TRIAL_ACTION_VALUE = 'start-digest-trial';
+export const WM_DIGEST_TRIAL_STARTED = 'wm-digest-trial-started';
+
+export interface DigestTrialStartedDetail {
+  userId: string;
+  endsAt: number;
+}
 const PENDING_DIGEST_TRIAL_KEY = 'wm-pending-digest-trial-intent';
 export const PENDING_DIGEST_TRIAL_TTL_MS = 15 * 60 * 1000;
 const AUTH_WAIT_MS = 8_000;
@@ -189,6 +195,17 @@ export async function startDigestTrialForUser(
       };
     }
     const res = await bound.client.mutation(bound.api.digestTrials.startDigestTrial, { source });
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent<DigestTrialStartedDetail>(WM_DIGEST_TRIAL_STARTED, {
+            detail: { userId, endsAt: res.endsAt },
+          }),
+        );
+      } catch {
+        // Ignore in restricted environments.
+      }
+    }
     return {
       ok: true,
       startedAt: res.startedAt,

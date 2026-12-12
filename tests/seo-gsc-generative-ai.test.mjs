@@ -203,6 +203,31 @@ describe('Search Console history', () => {
     assert.equal(shouldUpdateHistory(parseArgs(['--live'])), true);
   });
 
+  it('collects a registered experiment window with --window-end, to stdout only (#12400)', async () => {
+    // An experiment readout names exact dates. The weekly run derives its
+    // window from the run time, so a missed or early run cannot supply them.
+    const { snapshot } = await runCli(
+      ['--fixtures', FIXTURES, '--stdout', '--window-end', '2026-09-20', '--query-set', QUERY_SET],
+      { log: silent },
+    );
+    const byLabel = Object.fromEntries(snapshot.performance.windows.map((w) => [w.label, w]));
+    assert.deepEqual([byLabel['28d'].startDate, byLabel['28d'].endDate], ['2026-08-24', '2026-09-20']);
+    assert.deepEqual([byLabel['90d'].startDate, byLabel['90d'].endDate], ['2026-06-23', '2026-09-20']);
+
+    // Without --window-end the window still follows the run time.
+    const { snapshot: weekly } = await fixtureSnapshot();
+    assert.equal(weekly.performance.windows.find((w) => w.label === '28d').endDate, '2026-09-23');
+
+    // A backdated window must not overwrite a weekly snapshot file or the
+    // stored history, so it only prints.
+    assert.throws(() => parseArgs(['--fixtures', FIXTURES, '--window-end', '2026-09-20']), /--window-end requires --stdout/);
+    assert.throws(() => parseArgs(['--live', '--stdout', '--window-end', '2026-02-30']), /--window-end must be a calendar date/);
+    await assert.rejects(
+      runCli(['--fixtures', FIXTURES, '--stdout', '--window-end', '2026-09-24', '--query-set', QUERY_SET], { log: silent }),
+      /--window-end must be before the run date/,
+    );
+  });
+
   it('keeps stored rows when a series fails and says why it was not refreshed', () => {
     const existing = mergeGscHistory(null, collected(), { updatedAt: '2026-12-01T00:00:00Z' });
     const failed = { status: 'unavailable', reason: 'the aiWebDaily request failed: HTTP 400', startDate: '2026-05-18', endDate: '2026-12-09', rows: [] };

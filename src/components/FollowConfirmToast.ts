@@ -134,16 +134,34 @@ export function showFollowConfirmToast(options: {
   countryName: string;
   onStartTrial?: () => void;
 }): ActionToastHandle {
-  const action = trialToastAction(options.onStartTrial);
   return mountActionToast({
     className: FOLLOW_CONFIRM_TOAST_CLASS,
     title: `Following ${options.countryName}`,
-    detail: action
-      ? 'Added to your watched countries. Want daily Pro briefs for this country?'
-      : 'Added to your watched countries.',
-    action,
+    detail: 'Weekly email updates are scheduled for your verified account email.',
+    action: trialToastAction(options.onStartTrial),
     dismissAriaLabel: 'Dismiss',
     autoDismissMs: 12_000,
+  });
+}
+
+export function showFollowRetryToast(options: {
+  countryName: string;
+  watchlistSaved: boolean;
+  onRetry: () => void;
+}): ActionToastHandle {
+  const { countryName, watchlistSaved, onRetry } = options;
+  return mountActionToast({
+    className: FOLLOW_CONFIRM_TOAST_CLASS,
+    title: watchlistSaved ? `Following ${countryName}` : `Finish following ${countryName}`,
+    detail: watchlistSaved
+      ? 'Weekly email is temporarily unavailable.'
+      : 'Retry to save this country and schedule weekly email.',
+    action: {
+      label: watchlistSaved ? 'Retry weekly email' : 'Retry follow',
+      name: watchlistSaved ? 'retry-weekly-email' : 'retry-follow',
+      onAction: onRetry,
+    },
+    dismissAriaLabel: 'Dismiss',
   });
 }
 
