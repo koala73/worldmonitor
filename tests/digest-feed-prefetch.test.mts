@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { __testing__, fetchAndParseRss, listFeedDigest } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
 import { __resetKeyPrefixCacheForTests, type BatchJsonReadResult } from '../server/_shared/redis';
+import { __resetRevocationMemoForTest } from '../server/_shared/digest-revocations';
 
 const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE'] as const;
 const oldEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
@@ -345,6 +346,24 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
     assert.deepEqual(order, [...Array.from({ length: cap + 2 }, (_, idx) => idx), 99]);
   });
 
+  it('lets a pending timer run between CPU stages when Edge lacks setImmediate', async () => {
+    const original = globalThis.setImmediate;
+    const events: string[] = [];
+    try {
+      Reflect.deleteProperty(globalThis, 'setImmediate');
+      await Promise.all([
+        __testing__.runDigestCpuStage(() => {
+          events.push('A');
+          setTimeout(() => events.push('timer'), 0);
+        }),
+        __testing__.runDigestCpuStage(() => events.push('B')),
+      ]);
+      assert.deepEqual(events, ['A', 'timer', 'B']);
+    } finally {
+      globalThis.setImmediate = original;
+    }
+  });
+
   it('serializes concurrent runDigestCpuStage slices with an I/O-phase turn between them', async () => {
     const events: string[] = [];
     let ioTurnFiredBetweenStages = false;
@@ -400,16 +419,15 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
       return mock.fetchImpl(input, init);
     };
 
-    // Simulate a queued build that waited (OVERALL_DEADLINE_MS - 120ms) for a slot:
-    // the stalled MGET must abort within ~120ms instead of restarting a fresh 3s/10s budget.
+    // Simulate a queue wait leaving 120ms for prefetch plus the feed reserve.
     const t0 = Date.now();
-    const priorStartedAt = t0 - (__testing__.OVERALL_DEADLINE_MS - 120);
+    const priorStartedAt = t0 - (__testing__.OVERALL_DEADLINE_MS - __testing__.MIN_QUEUED_FEED_BUDGET_MS - 120);
     await __testing__.buildDigest('energy', 'fr', new Set(), priorStartedAt);
     const elapsedMs = Date.now() - t0;
-    assert.equal(mgetAborted, true, 'queued build MGET must abort at the remaining feed budget');
+    assert.equal(mgetAborted, true, 'queued build MGET must abort before consuming the feed reserve');
     assert.ok(
       elapsedMs < 800,
-      `queued build should honor remaining ~120ms feed budget rather than fresh 3000ms prefetch timeout, took ${elapsedMs}ms`,
+      `queued build should honor remaining ~120ms prefetch budget, took ${elapsedMs}ms`,
     );
 
     // When a build reaches post-fetch past ADOPTION_DEADLINE_MS (but still before
@@ -508,6 +526,7 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     let inFlightMgetAborted = false;
+    let capturedMgetSignal: AbortSignal | undefined;
     let mgetStartedResolve!: () => void;
     const mgetStarted = new Promise<void>((resolve) => {
       mgetStartedResolve = resolve;
@@ -520,6 +539,7 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
         const isFeedMget = cmds.some(([verb, ...args]) =>
           String(verb).toUpperCase() === 'MGET' && args.some((a) => String(a).startsWith('rss:feed:')));
         if (isFeedMget) {
+          capturedMgetSignal = init?.signal ?? undefined;
           mgetStartedResolve();
           return await new Promise<Response>((_resolve, reject) => {
             init!.signal!.addEventListener('abort', () => {
@@ -555,8 +575,11 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
     await assert.rejects(queuedTask, /cache-layer caller timeout/);
     assert.equal(queuedWorkStarted, false, 'aborted queued waiter must be evicted without running work');
 
-    // Aborting the in-flight build must cancel its MGET and free its isolate slot immediately.
-    inFlightCancel.abort(new Error('in-flight caller timeout'));
+    // Aborting the in-flight build must synchronously abort its MGET signal and free its isolate slot.
+    const callerAbortError = new Error('in-flight caller timeout');
+    inFlightCancel.abort(callerAbortError);
+    assert.equal(capturedMgetSignal?.aborted, true, 'caller abort must synchronously abort in-flight MGET signal');
+    assert.equal(capturedMgetSignal?.reason, callerAbortError, 'MGET signal must carry the caller abort reason');
     await assert.rejects(inFlightTask, /in-flight caller timeout/);
     assert.equal(inFlightMgetAborted, true, 'caller abort must propagate to in-flight buildDigest fetch signal');
 
@@ -571,11 +594,111 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
     await Promise.all(blockers);
   });
 
+  it('propagates caller cancellation to foreground feed-cache Redis writes before releasing slot', async () => {
+    const cap = __testing__.MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS;
+    const blockerReleases: Array<() => void> = [];
+    const blockers = Array.from({ length: cap - 1 }, () =>
+      __testing__.withIsolateDigestBuildSlot(Date.now() + 10_000, () =>
+        new Promise<void>((resolve) => {
+          blockerReleases.push(resolve);
+        })));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    const mock = makeDigestMockFetch();
+    const capturedWriteSignals: AbortSignal[] = [];
+    let feedCacheWriteStartedResolve: (() => void) | null = null;
+    const feedCacheWriteStarted = new Promise<void>((resolve) => {
+      feedCacheWriteStartedResolve = resolve;
+    });
+
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url === 'https://redis.example.test/' && init?.body) {
+        const cmd = JSON.parse(String(init.body)) as Array<string | number>;
+        if (cmd[0] === 'SET' && String(cmd[1] ?? '').includes('rss:feed:')) {
+          if (init.signal) capturedWriteSignals.push(init.signal);
+          feedCacheWriteStartedResolve?.();
+          feedCacheWriteStartedResolve = null;
+          return await new Promise<Response>((_resolve, reject) => {
+            init.signal!.addEventListener('abort', () => {
+              reject(init.signal!.reason ?? new DOMException('Aborted', 'AbortError'));
+            }, { once: true });
+          });
+        }
+      }
+      return mock.fetchImpl(input, init);
+    };
+
+    const writeCancel = new AbortController();
+    const inFlightWriteTask = __testing__.withIsolateDigestBuildSlot(
+      Date.now() + 10_000,
+      () => __testing__.buildDigest('energy', 'pt', new Set(), Date.now(), writeCancel.signal),
+      writeCancel.signal,
+    );
+    await feedCacheWriteStarted;
+    assert.ok(capturedWriteSignals.length > 0, 'foreground feed-cache SET must attach an AbortSignal');
+
+    const cancelErr = new Error('cache-layer timeout during feed write');
+    writeCancel.abort(cancelErr);
+    for (const sig of capturedWriteSignals) {
+      assert.equal(sig.aborted, true, 'caller abort must synchronously abort pending feed-cache Redis writes');
+      assert.equal(sig.reason, cancelErr);
+    }
+    await assert.rejects(inFlightWriteTask, /cache-layer timeout during feed write/);
+
+    const replacementRan = await __testing__.withIsolateDigestBuildSlot(
+      Date.now() + 500,
+      async () => true,
+    );
+    assert.equal(replacementRan, true, 'slot must become available immediately once aborted feed-cache writes settle');
+
+    for (const release of blockerReleases) release();
+    await Promise.all(blockers);
+  });
+
+  it('uses the short build-error cooldown if revocation consumes the feed reserve', async () => {
+    __resetRevocationMemoForTest();
+    const mock = makeDigestMockFetch();
+    const realDateNow = Date.now;
+    let now = realDateNow();
+    Date.now = () => now;
+    const revoked = Promise.withResolvers<void>();
+    const sentinelTtls: number[] = [];
+    globalThis.fetch = async (input, init) => {
+      if (String(input).endsWith('/pipeline') || String(input).endsWith('/multi-exec')) {
+        const cmds = JSON.parse(String(init?.body)) as string[][];
+        if (cmds[0]?.[0] === 'SMEMBERS') await revoked.promise;
+        for (const [verb, key, value, , ttl] of cmds) {
+          if (verb === 'SET' && key === 'news:digest:v1:energy:pl' && value === '"__WM_NEG__"') sentinelTtls.push(Number(ttl));
+        }
+      }
+      return mock.fetchImpl(input, init);
+    };
+    try {
+      const pending = listFeedDigest(
+        { request: new Request('https://www.worldmonitor.app/api/news/v1/list-feed-digest') } as never,
+        { variant: 'energy', lang: 'pl' },
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      now += __testing__.OVERALL_DEADLINE_MS - 500;
+      revoked.resolve();
+      const res = await pending;
+      assert.equal(res.coverage?.staleReason, 'build-error');
+      assert.deepEqual(mock.mgetKeyBatches, []);
+      assert.deepEqual(sentinelTtls, [30]);
+      assert.equal(__testing__.shouldStartDigestAttempt('news:digest:v1:energy:pl', now + 30_000), true);
+    } finally {
+      revoked.resolve();
+      Date.now = realDateNow;
+      __resetRevocationMemoForTest();
+    }
+  });
+
   it('threads pre-queue request clock through listFeedDigest into buildDigest', async () => {
     const cap = __testing__.MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS;
     const realDateNow = Date.now;
-    let clockOffsetMs = 0;
-    Date.now = () => realDateNow() + clockOffsetMs;
+    let now = realDateNow();
+    Date.now = () => now;
 
     const blockerReleases: Array<() => void> = [];
     const blockers = Array.from({ length: cap }, () =>
@@ -613,8 +736,9 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
       // Let listFeedDigest reach the slot wait queue, then simulate 8.85s spent
       // waiting for a slot before one frees (leaving ~1.15s of the 10s feed budget,
       // well below the 3s MGET prefetch cap if queue wait was charged, vs 3s if restarted).
-      await new Promise<void>((resolve) => setTimeout(resolve, 25));
-      clockOffsetMs = __testing__.OVERALL_DEADLINE_MS - 1_150;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(__testing__.queuedDigestBuildCount(), 1);
+      now += __testing__.OVERALL_DEADLINE_MS - 1_150;
       const releaseStartedAt = realDateNow();
       blockerReleases.shift()!();
 
@@ -625,10 +749,10 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
         postReleaseWallMs < 1_800,
         `listFeedDigest must deduct slot wait from feed/prefetch budget (~1.15s left, not 3s fresh prefetch), took ${postReleaseWallMs}ms`,
       );
-      assert.ok(
-        (res.categories['live-news']?.items.length ?? 0) > 0 || res.coverage !== undefined,
-        'listFeedDigest must settle cleanly within the remaining caller budget',
-      );
+      assert.ok(mock.individualFeedGets.length > 0, 'stalled chunk must have time to retry');
+      assert.ok((res.categories['live-news']?.items.length ?? 0) > 0);
+      // The mock declines publication, which has a separate 30s retry delay.
+      assert.equal(__testing__.shouldStartDigestAttempt('news:digest:v1:energy:nl', now + 30_000), true);
     } finally {
       Date.now = realDateNow;
       for (const release of blockerReleases) release();
