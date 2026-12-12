@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/mcp-server.md"
 
 # World Monitor MCP Server
 
-Last updated: August 19, 2026
+Last updated: December 12, 2026
 
 The World Monitor MCP Server exposes World Monitor's real-time global-intelligence stack over the [Model Context Protocol](https://modelcontextprotocol.io), so any MCP-compatible client — Claude Desktop, Claude web, Cursor, MCP Inspector, or a custom agent — can pull live data directly into a model's context across the domains listed under [Tools](#tools). It is the recommended way for AI agents to consume World Monitor data.
 
@@ -74,7 +74,9 @@ Full agent walkthrough: [auth.md](https://www.worldmonitor.app/auth.md). Authori
 npx worldmonitor tools
 ```
 
-Add the server to Claude Desktop / Cursor via their MCP settings using the URL `https://worldmonitor.app/mcp`, or follow the [MCP Quickstart](https://www.worldmonitor.app/docs/mcp-quickstart) for a five-minute path to a real tool call.
+In Claude, choose the [World Monitor MCP connector](https://claude.ai/directory/world-monitor) for live tools and prompts on `/mcp/claude`, or the [World Monitor plugin](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory) for the standard `/mcp` connection with skills for tasks like country briefings and market snapshots. You only need one.
+
+For manual setup in Claude Desktop or Cursor, use `https://worldmonitor.app/mcp`. The [MCP Quickstart](https://www.worldmonitor.app/docs/mcp-quickstart) walks you through sign-in and your first tool call.
 
 ## Learn more
 

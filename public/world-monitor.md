@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/world-monitor.md"
 
 # World Monitor
 
-Last updated: December 5, 2026
+Last updated: December 12, 2026
 
 World Monitor is the official name of the real-time global intelligence dashboard at [https://www.worldmonitor.app](https://www.worldmonitor.app). Alternate spellings: WorldMonitor, worldmonitor.app.
 
@@ -95,6 +95,8 @@ Human about page: https://www.worldmonitor.app/docs/about
 - Product Hunt: https://www.producthunt.com/products/world-monitor
 - SourceForge (vendor listing): https://sourceforge.net/software/product/World-Monitor/
 - Slashdot (vendor listing): https://slashdot.org/software/p/World-Monitor/
+- [Claude MCP connector](https://claude.ai/directory/world-monitor)
+- [Claude plugin](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory)
 
 ## For agents and developers
 
