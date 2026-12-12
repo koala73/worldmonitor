@@ -147,8 +147,6 @@ export function evaluateLifecycleReadout(
 
   const immediateAlerts: ImmediateAlertTrigger[] = [];
   if (holdoutLeak) {
-    // The leak count is cumulative, so key the alert by it: a daily run re-emails
-    // only when another holdout email goes out, not every day after the first.
     immediateAlerts.push({
       eventKey: `holdout_leak_${holdout.holdoutLeakSent}`,
       dedupeScope: "event",
@@ -327,7 +325,6 @@ export function evaluateLifecycleReadout(
     ],
   });
 
-  // #12390 moved Day-0 from ~46 s to ~3 s after signup; the two sides are not comparable.
   detailSlots.push({
     kind: "table",
     title: `Day-0 reach, treatment: before vs after the #12390 deploy (${new Date(LIFECYCLE_D0_TIMING_FIX_MS).toISOString().slice(0, 16).replace("T", " ")} UTC)`,

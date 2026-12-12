@@ -37,7 +37,7 @@ export const READOUT_MAX_PAGES_PER_COHORT = 400;
 /**
  * After lifecycle sending is switched off to wind down the experiment, keep
  * evaluating readouts until the last enrolled account finishes a full 30-day
- * evaluation window, plus 7 days of slack (sized when the readout ran weekly).
+ * evaluation window, plus 7 days of slack.
  */
 export const WIND_DOWN_FINAL_READOUT_GRACE_MS = 37 * DAY_MS;
 
@@ -55,10 +55,8 @@ const D0_NEVER_SHOWN_AGE_MS = DAY_MS;
 export interface D0ReachMetrics {
   enrolled: number;
   shown: number;
-  /** D0 shown within 15 s of enrollment. */
   shownWithin15s: number;
   olderThan1Day: number;
-  /** Accounts at least a day old with no D0 shown. */
   notShownOlderThan1Day: number;
   trialStarted: number;
 }
@@ -394,10 +392,10 @@ export const readLifecycleReadoutPage = internalQuery({
         reach.olderThan1Day += 1;
         if (enrollment.d0ShownAt === undefined) reach.notShownOlderThan1Day += 1;
       }
-      if (trial) reach.trialStarted += 1;
 
       if (trial) {
         metrics.trialStarted += 1;
+        reach.trialStarted += 1;
         if (trial.source === "d0") metrics.trialSourceD0 += 1;
         else if (trial.source === "s0") metrics.trialSourceS0 += 1;
         else if (trial.source === "soft_wall") metrics.trialSourceSoftWall += 1;
