@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { deliveryAttemptValidator, deliveryFailureValidator } from "./lib/notificationDelivery";
+import { weeklyCountryEmailPayloadValidator } from "./lib/notificationEmail";
 import {
   agentFeedbackKindValidator,
   agentFeedbackStatusValidator,
@@ -356,6 +357,17 @@ export default defineSchema({
     userId: v.string(),
     country: v.string(),
     addedAt: v.number(),
+    weeklyEmail: v.optional(v.object({
+      dueAt: v.number(),
+      timerId: v.id("_scheduled_functions"),
+      delivery: v.optional(v.object({
+        attempt: v.number(),
+        periodEnd: v.number(),
+        retryUntil: v.number(),
+        sendJobId: v.id("_scheduled_functions"),
+        payload: v.optional(weeklyCountryEmailPayloadValidator),
+      })),
+    })),
   })
     .index("by_user", ["userId"])
     .index("by_country", ["country"])

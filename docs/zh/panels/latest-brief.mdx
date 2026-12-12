@@ -13,7 +13,7 @@ description: "最新简报面板将 WorldMonitor 每日 AI 情报简报浓缩为
 
 - **就绪** — 封面卡片缩略图、简报问候语、该期线程数，以及一个 **Read brief →** 按钮在新标签页中打开已签名的杂志 URL。
 - **组合中** — 当组合器尚未产出当前时段时的柔和空状态。面板在下一次用户可见交互时自动刷新；无需手动重试。
-- **已锁定** — 当读者不满足 PRO 门控时，由基础面板框架绘制的 premium 升级覆盖层。
+- **已锁定** — 当读者不满足 PRO 门控时，由基础面板框架绘制的 premium 升级覆盖层。在网页端，匿名访客会看到免费注册 7 天 Pro 每日简报试用的入口，符合条件的免费账户可直接在面板中开始试用。
 
 面板 id 为 `latest-brief`；规范组件为 `src/components/LatestBriefPanel.ts`。
 
@@ -26,7 +26,7 @@ description: "最新简报面板将 WorldMonitor 每日 AI 情报简报浓缩为
 
 ## 数据来源
 
-面板调用 `GET /api/latest-brief`（需要 Clerk JWT，PRO 门控）。响应要么是就绪载荷（`issueDate`、`dateLong`、`greeting`、`threadCount`、`magazineUrl`），要么是 `{ status: "composing", issueDate }` 占位响应。已签名的 `magazineUrl` 在服务端生成 — HMAC 签名密钥永远不会存在于客户端包中。
+面板调用 `GET /api/latest-brief`（需要 Clerk JWT，PRO 门控，或处于进行中的 7 天 Pro 每日简报试用）。响应要么是就绪载荷（`issueDate`、`dateLong`、`greeting`、`threadCount`、`magazineUrl`），要么是 `{ status: "composing", issueDate }` 占位响应；试用期间两者都带有 `trialEndsAt`，面板据此显示剩余天数徽章。已签名的 `magazineUrl` 在服务端生成 — HMAC 签名密钥永远不会存在于客户端包中。
 
 简报本身由 Railway 作业从以下来源组合：
 
@@ -58,7 +58,7 @@ description: "最新简报面板将 WorldMonitor 每日 AI 情报简报浓缩为
 
 ## 层级与门控
 
-Latest Brief 是 **PRO**。面板在 `src/config/panels.ts` 中以 `premium: 'locked'` 注册，因此免费层读者看到升级覆盖层，永远看不到简报正文。验证在 `api/latest-brief.ts` 的服务端运行 — 需要有效的 Clerk JWT 和活动的 PRO 权限；否则端点返回 `403 pro_required`。非 PRO 读者不会通过网络暴露任何内容。
+Latest Brief 是 **PRO**。面板在 `src/config/panels.ts` 中以 `premium: 'locked'` 注册，因此免费层读者看到升级覆盖层，永远看不到简报正文。验证在 `api/latest-brief.ts` 的服务端运行 — 需要有效的 Clerk JWT，以及活动的 PRO 权限或进行中的 7 天 Pro 每日简报试用；否则端点返回 `403 pro_required`（试用状态查询失败时返回可重试的 `503`）。试用只解锁此面板，其他 Pro 面板仍保持锁定。其他非 PRO 读者不会通过网络暴露任何内容。
 
 ## API 参考
 

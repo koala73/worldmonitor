@@ -477,6 +477,17 @@ describe("self-serve account export", () => {
 });
 
 describe("redactExportRow", () => {
+  test("exports the country email schedule without its queued payload or job IDs", () => {
+    expect(redactExportRow({
+      country: "PT",
+      weeklyEmail: {
+        dueAt: 123,
+        timerId: "retry-job",
+        delivery: { payload: { unsubscribeUrl: "https://fixture.invalid/email/unsubscribe?t=signed-fixture" } },
+      },
+    }, "followedCountries")).toEqual({ country: "PT", weeklyEmail: { dueAt: 123 } });
+  });
+
   test("redacts credential fields and drops raw provider payloads", () => {
     expect(redactExportRow({
       channelType: "webhook",

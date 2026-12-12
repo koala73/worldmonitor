@@ -463,6 +463,50 @@ export async function internalEntitlementsHttpHandler(
     });
 }
 
+export async function internalDigestTrialHttpHandler(
+  ctx: ActionCtx,
+  request: Request,
+): Promise<Response> {
+  const providedSecret = request.headers.get("x-convex-shared-secret") ?? "";
+  const expectedSecret = process.env.CONVEX_SERVER_SHARED_SECRET ?? "";
+  if (!expectedSecret || !(await timingSafeEqualStrings(providedSecret, expectedSecret))) {
+    return new Response(JSON.stringify({ error: "UNAUTHORIZED" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const body = await parseJsonObjectBody<{ userId?: unknown }>(request);
+  if (!body) {
+    return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  if (
+    typeof body.userId !== "string" ||
+    body.userId.length === 0 ||
+    body.userId.length > 256
+  ) {
+    return new Response(JSON.stringify({ error: "MISSING_USER_ID" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const trial = await ctx.runQuery(
+    internal.digestTrials.getDigestTrialByUserId,
+    { userId: body.userId },
+  );
+  const endsAt = trial?.endsAt ?? null;
+  const active = endsAt !== null && endsAt > Date.now();
+  return new Response(JSON.stringify({ active, endsAt }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 export async function internalAiRoutingPolicyHttpHandler(
   ctx: ActionCtx,
   request: Request,
@@ -711,6 +755,12 @@ http.route({
   path: "/api/internal-entitlements",
   method: "POST",
   handler: httpAction(internalEntitlementsHttpHandler),
+});
+
+http.route({
+  path: "/api/internal-digest-trial",
+  method: "POST",
+  handler: httpAction(internalDigestTrialHttpHandler),
 });
 
 http.route({
@@ -1153,6 +1203,7 @@ http.route({
 // ---------------------------------------------------------------------------
 
 const UNSUBSCRIBE_LIST_COPY = {
+  country_updates: { ask: "Unsubscribe from weekly country updates?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get weekly country updates by email." },
   brief: { ask: "Unsubscribe from the World Monitor daily brief?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get the daily brief by email." },
   alerts: { ask: "Unsubscribe from World Monitor alert emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get real-time alerts by email." },
   marketing: { ask: "Unsubscribe from World Monitor product emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get product and win-back emails. Account and billing notices still arrive." },
