@@ -145,6 +145,7 @@ export const AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES = [
   '/changelog',
   '/chatgpt',
   '/chokepoints',
+  '/claude',
   '/compare',
   '/contact',
   '/country-instability-index',
