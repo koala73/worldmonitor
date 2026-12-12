@@ -122,7 +122,7 @@ describe("issueProMcpToken", () => {
   });
 
   // #6716 — a CONFIRMED free account may hold a token. The row proves IDENTITY:
-  // validateProMcpToken returns only {userId, lastUsedAt}, and api/mcp/auth.ts
+  // validateProMcpToken checks the grant and api/mcp/auth.ts
   // re-derives the entitlement on every gated call, admitting a non-subscriber
   // onto the metered allowance over cache-backed tools only. Inside Convex a
   // missing row is unambiguous — this is a direct ctx.db read, so there is no
@@ -408,7 +408,7 @@ describe("issueProMcpToken", () => {
 // ---------------------------------------------------------------------------
 
 describe("validateProMcpToken", () => {
-  test("returns {userId} for active row", async () => {
+  test("returns the user and host restriction for an active row", async () => {
     const t = convexTest(schema, modules);
     await seedProEntitlement(t, "user-pro");
 
@@ -419,7 +419,7 @@ describe("validateProMcpToken", () => {
     const result = await t.query(internal.mcpProTokens.validateProMcpToken, {
       tokenId: issued.tokenId,
     });
-    expect(result).toEqual({ userId: "user-pro" });
+    expect(result).toEqual({ userId: "user-pro", claude: false });
   });
 
   test("returns null for revoked row", async () => {
@@ -773,6 +773,27 @@ describe("HTTP route /api/internal-validate-pro-mcp-token", () => {
       body: JSON.stringify({ tokenId: "anything" }),
     });
     expect(res.status).toBe(401);
+  });
+
+  test("returns only the requested host restriction for each grant of the same user", async () => {
+    const t = convexTest(schema, modules);
+    for (const [grant, claude] of [
+      [{ clientId: "https://claude.ai/oauth/mcp-oauth-client-metadata" }, true],
+      [{ name: "Connected via Claude Desktop" }, true],
+      [{ redirectHost: "claude.ai" }, true],
+      [{ clientSource: "claude" }, true],
+      [{ name: "Connected via Cursor" }, false],
+    ] as const) {
+      const tokenId = await t.run((ctx) => ctx.db.insert("mcpProTokens", {
+        userId: "user-pro", createdAt: Date.now(), ...grant,
+      }));
+      const res = await t.fetch("/api/internal-validate-pro-mcp-token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-convex-shared-secret": SHARED_SECRET },
+        body: JSON.stringify({ tokenId, recordUsage: false, includeHostPolicy: true }),
+      });
+      expect(await res.json()).toEqual({ userId: "user-pro", claude });
+    }
   });
 
   test.each([undefined, true, false])("active token validates with recordUsage=%s", async (recordUsage) => {

@@ -520,9 +520,9 @@ export type QuotaRejected =
 // ---------------------------------------------------------------------------
 export interface McpHandlerDeps {
   resolveBearerToContext: (token: string) => Promise<McpAuthContext | null>;
-  validateProMcpToken: (tokenId: string) => Promise<
-    | { userId: string }
-    | { ok: 'valid'; userId: string }
+  validateProMcpToken: (tokenId: string, options?: { recordUsage?: boolean; includeHostPolicy?: boolean }) => Promise<
+    | { userId: string; claude?: boolean }
+    | { ok: 'valid'; userId: string; claude?: boolean }
     | { ok: 'revoked' }
     | { ok: 'transient' }
     | null

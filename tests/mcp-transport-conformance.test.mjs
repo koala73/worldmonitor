@@ -1062,6 +1062,43 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
     }
   });
 
+  it('uses the bearer or durable grant for both card aliases without recording usage', async () => {
+    const headers = { Authorization: `Bearer ${PRO_BEARER}` };
+    const resolve = deps.resolveBearerToContext;
+    let validations = 0;
+    for (const source of ['grant', 'bearer', 'generic']) {
+      deps.resolveBearerToContext = async token => ({ ...await resolve(token), claude: source === 'bearer' });
+      deps.validateProMcpToken = async (id, options) => {
+        assert.equal(id, PRO_TOKEN_ID);
+        assert.equal(options.recordUsage, false);
+        assert.equal(options.includeHostPolicy, true);
+        validations++;
+        return { ok: 'valid', userId: PRO_USER_ID, claude: source === 'grant' };
+      };
+      for (const url of [aliasUrl, `${aliasUrl}.json`]) {
+        for (const method of ['GET', 'HEAD']) {
+          const res = await fetch(url, { method, headers });
+          assert.equal(res.status, 200);
+          assert.match(res.headers.get('cache-control'), /no-store/);
+          if (method === 'HEAD') assert.equal(await res.text(), '');
+          else assert.equal((await res.json()).tools.some(t => t.name === 'get_stock_research'), source === 'generic');
+        }
+        const anon = await fetch(url);
+        assert.match(anon.headers.get('vary'), /Authorization/i);
+        assert.match(anon.headers.get('cache-control'), /max-age=3600/);
+        assert.ok((await anon.json()).tools.some(t => t.name === 'get_stock_research'));
+      }
+    }
+    assert.equal(validations, 12);
+    deps.validateProMcpToken = async () => ({ ok: 'revoked' });
+    for (const method of ['GET', 'HEAD']) {
+      const denied = await fetch(aliasUrl, { method, headers });
+      assert.equal(denied.status, 401);
+      assert.match(denied.headers.get('cache-control'), /no-store/);
+      if (method === 'HEAD') assert.equal(await denied.text(), '');
+    }
+  });
+
   it('serves the card at the /.well-known/mcp.json alias too', async () => {
     const res = await fetch(`${aliasUrl}.json`, { headers: { Accept: 'application/json' } });
     assert.equal(res.status, 200);

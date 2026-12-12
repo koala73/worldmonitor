@@ -59,6 +59,22 @@ describe('stock research on the shared MCP endpoint', () => {
     assert.equal((await rpc({ ...list, method: 'resources/read', params: { uri } })).error.code, -32602);
   });
 
+  it('restricts pre-marker Pro bearers by grant without affecting other grants for the same user', async () => {
+    process.env.MCP_INTERNAL_HMAC_SECRET = HMAC_SECRET;
+    const { deps } = makeProDeps();
+    const validate = deps.validateProMcpToken;
+    deps.validateProMcpToken = async (id, options) => ({
+      ...await validate(id), ok: 'valid', claude: options?.includeHostPolicy === true,
+    });
+    const rpc = async body => (await mcpHandler(proReq('POST', body), deps)).json();
+    assert.ok(!(await rpc(list)).result.tools.some(t => t.name === stock));
+    assert.equal((await rpc(callBody(stock, { operation: 'analysis', symbols: ['AAPL'] }))).error.message,
+      'Unknown tool: get_stock_research');
+    assert.equal((await rpc({ ...list, method: 'resources/read', params: { uri } })).error.code, -32602);
+    deps.validateProMcpToken = validate;
+    assert.ok((await rpc(list)).result.tools.some(t => t.name === stock));
+  });
+
   it('excludes only stock research for Claude, including legacy sessions and per-request client info', async () => {
     process.env.MCP_INTERNAL_HMAC_SECRET = HMAC_SECRET;
     const { deps } = makeProDeps();

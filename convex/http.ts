@@ -2540,7 +2540,7 @@ http.route({
       });
     }
 
-    const body = await parseJsonObjectBody<{ tokenId?: unknown; recordUsage?: unknown }>(request);
+    const body = await parseJsonObjectBody<{ tokenId?: unknown; recordUsage?: unknown; includeHostPolicy?: unknown }>(request);
     if (!body) {
       return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
         status: 400,
@@ -2578,9 +2578,11 @@ http.route({
         }
       }
 
-      // Strip the gate's input: the wire contract is exactly `{ userId }`
-      // (pinned by mcpProTokens.test.ts) — lastUsedAt feeds the gate only.
-      const publicResult = result ? { userId: result.userId } : null;
+      // lastUsedAt stays local to the touch gate. Only MCP needs the host restriction.
+      const publicResult = result ? {
+        userId: result.userId,
+        ...(body.includeHostPolicy === true ? { claude: result.claude } : {}),
+      } : null;
 
       return new Response(JSON.stringify(publicResult), {
         status: 200,

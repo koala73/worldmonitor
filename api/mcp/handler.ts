@@ -784,21 +784,18 @@ function renderServerCard(hiddenTools?: ReadonlySet<string>): string {
   return serverCardJson;
 }
 
-function serveServerCard(corsHeaders: Record<string, string>, policy: ReturnType<typeof hostPolicyForRequest>, headOnly = false): Response {
+function serveServerCard(req: Request, corsHeaders: Record<string, string>, context?: McpAuthContext): Response {
+  const policy = hostPolicyForRequest(req, undefined, context);
+  const headOnly = req.method === 'HEAD';
   return new Response(headOnly ? null : renderServerCard(policy.claude ? policy.hiddenTools : undefined), {
     status: 200,
-    // Cache-Control comes AFTER the ...corsHeaders spread: getMcpCorsHeaders()
-    // carries MCP_CACHE_CONTROL (`no-store`) for the live JSON-RPC/SSE endpoint,
-    // but the manifest is a static, immutable-per-deploy asset that must stay
-    // cacheable (it was `public, max-age=3600` as a static file). Spreading last
-    // would clobber that back to no-store and re-hit the function on every
-    // discovery fetch. Vary is what makes that cacheable 200 SAFE — see
-    // DISCOVERY_VARY.
+    // Only the public, anonymous manifest is cacheable. A cached card must
+    // never stand in for a credentialed discovery request or SSE replay.
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       ...corsHeaders,
-      'Cache-Control': policy.claude ? 'no-store' : 'public, max-age=3600',
-      Vary: `${DISCOVERY_VARY}, User-Agent, Mcp-Session-Id`,
+      'Cache-Control': context || policy.claude ? 'no-store' : 'public, max-age=3600',
+      Vary: `${DISCOVERY_VARY}, User-Agent, Mcp-Session-Id, Authorization, X-WorldMonitor-Key`,
     },
   });
 }
@@ -1035,14 +1032,34 @@ async function mcpHandlerInner(
     return mcpAnonymousRefusalResponse(req, resourceMetadataUrl, corsHeaders, null, { handshake: true });
   }
 
-  // The general setup page and guide advertise checkout on the default server.
-  // Use the same restricted guide as resources/read for directory discovery.
-  if (requestPolicy.directory && !WELL_KNOWN_MCP_PATHS.has(requestPathname) && (req.method === 'GET' || req.method === 'HEAD')
-    && !req.headers.get('last-event-id') && !clientAcceptsSse(req)) {
-    usage.skip = true;
-    return new Response(req.method === 'HEAD' ? null : catalogForPolicy(requestPolicy).guide, {
-      headers: { ...corsHeaders, 'Content-Type': 'text/markdown; charset=utf-8', Vary: DISCOVERY_VARY },
-    });
+  // Plain discovery only. SSE and replay requests keep their transport semantics.
+  if ((req.method === 'GET' || req.method === 'HEAD') && !req.headers.get('last-event-id') && !clientAcceptsSse(req)) {
+    const head = req.method === 'HEAD';
+    if (WELL_KNOWN_MCP_PATHS.has(requestPathname)) {
+      usage.skip = true;
+      if (!hasCredentials(req)) return serveServerCard(req, corsHeaders);
+      const auth = await resolveAuthContext(req, deps, resourceMetadataUrl, corsHeaders);
+      if (!auth.ok) return head ? new Response(null, auth.response) : auth.response;
+      if (auth.context.kind === 'pro') {
+        const grant = await validateProMcpAuthorization(
+          auth.context, deps, resourceMetadataUrl, corsHeaders, ctx, null, { recordUsage: false },
+        );
+        if (!grant.ok) return head ? new Response(null, grant.response) : grant.response;
+      }
+      return serveServerCard(req, corsHeaders, auth.context);
+    }
+    // The general setup guide advertises checkout. Directory discovery uses
+    // the same restricted guide as resources/read.
+    if (requestPolicy.directory) {
+      usage.skip = true;
+      return new Response(head ? null : catalogForPolicy(requestPolicy).guide, {
+        headers: { ...corsHeaders, 'Content-Type': 'text/markdown; charset=utf-8', Vary: DISCOVERY_VARY },
+      });
+    }
+    if (requestPathname === MCP_TRANSPORT_PATH) {
+      usage.skip = true;
+      return serveMcpGuide(req, corsHeaders, head);
+    }
   }
 
   if (req.method === 'HEAD') {
@@ -1060,40 +1077,10 @@ async function mcpHandlerInner(
     }
 
     usage.skip = true;
-    // HEAD is the matching GET with the body suppressed. Reuse the discovery
-    // helpers so cache policy and canonical Link cannot drift between the two
-    // methods.
-    if (WELL_KNOWN_MCP_PATHS.has(requestPathname)) {
-      return serveServerCard(corsHeaders, requestPolicy, true);
-    }
-    if (requestPathname === MCP_TRANSPORT_PATH) {
-      return serveMcpGuide(req, corsHeaders, true);
-    }
     return new Response(null, {
       status: 200,
       headers: withMcpNoStore({ 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders }),
     });
-  }
-
-  // Discovery GETs. A GET with no `Last-Event-ID` and no `text/event-stream`
-  // Accept is not a transport operation: on the well-known aliases it is a
-  // manifest fetch (JSON server card), and on `/mcp` itself it is a human or
-  // crawler opening the endpoint (HTML setup or the Markdown server guide). Both are
-  // answered BEFORE the transport GET branch, so the standalone-stream 405 and
-  // the authenticated replay path below are untouched.
-  if (
-    req.method === 'GET' &&
-    !req.headers.get('last-event-id') &&
-    !clientAcceptsSse(req)
-  ) {
-    if (WELL_KNOWN_MCP_PATHS.has(requestPathname)) {
-      usage.skip = true;
-      return serveServerCard(corsHeaders, requestPolicy);
-    }
-    if (requestPathname === MCP_TRANSPORT_PATH) {
-      usage.skip = true;
-      return serveMcpGuide(req, corsHeaders);
-    }
   }
 
   if (req.method !== 'POST' && req.method !== 'GET') {

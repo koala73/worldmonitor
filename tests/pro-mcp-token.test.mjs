@@ -126,7 +126,7 @@ describe('pro-mcp-token', () => {
     it('can validate a refresh without recording MCP use', async () => {
       const redis = makeRedisStub();
       let requestBody;
-      const stub = makeFetchStub(redis, (url, init) => {
+      const stub = makeFetchStub(redis, (_url, init) => {
         requestBody = JSON.parse(init.body);
         return new Response(JSON.stringify({ userId: 'user_123' }), { status: 200 });
       });
@@ -136,6 +136,17 @@ describe('pro-mcp-token', () => {
         { ok: 'valid', userId: 'user_123' },
       );
       assert.deepEqual(requestBody, { tokenId: 'tok_refresh', recordUsage: false });
+    });
+
+    it('requests grant policy for MCP and keeps stock hidden until Convex supports it', async () => {
+      for (const claude of [true, false, undefined]) {
+        globalThis.fetch = makeFetchStub(makeRedisStub(), (_url, init) => {
+          assert.equal(JSON.parse(init.body).includeHostPolicy, true);
+          return Response.json({ userId: 'user_123', claude });
+        });
+        assert.deepEqual(await mod.validateProMcpToken('tok_policy', { includeHostPolicy: true }),
+          { ok: 'valid', userId: 'user_123', claude: claude !== false });
+      }
     });
 
     it('hits Convex on every call when the token is valid (NO positive cache) — returns ok:valid', async () => {

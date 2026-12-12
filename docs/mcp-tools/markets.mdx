@@ -79,7 +79,9 @@ Analysis and backtesting accept one symbol. Saved-history operations accept a wa
 | `limit_per_symbol` | integer | History only. Default 4, range 1..32. |
 | `eval_window_days` | integer | Backtest/stored-backtests only. Default 10 trading days, range 3..30. |
 
-The response is `{operation, data}`, retaining the existing API payload, including availability, generated timestamps, risk factors, model/fallback provenance and simulation basis. Empty saved results and unavailable analyses do not imply a zero return. Technical backtests omit point-in-time fundamentals and do not establish future performance.
+The response is `{operation, data}`, retaining the existing API payload, including availability, generated timestamps, risk factors, model/fallback provenance and simulation basis. Empty saved results and unavailable analyses do not imply a zero return. For a completed analysis, `analysisAt` is the last market candle timestamp in Unix milliseconds (or the current time if unavailable). `generatedAt` is the ISO 8601 report generation time.
+
+Backtests return up to eight actionable evaluations, newest first. Aggregate metrics use all actionable evaluations. Technical backtests omit point-in-time fundamentals and do not establish future performance.
 
 - **API endpoints:** `GET /api/market/v1/analyze-stock`, `GET /api/market/v1/backtest-stock`, `GET /api/market/v1/get-stock-analysis-history`, `GET /api/market/v1/list-stored-stock-backtests`.
 - **Access:** subscription. Existing MCP metering, gateway subscription checks, provider quotas, billing denial and retry/backoff contracts remain active. Cold analysis may take longer than seeded reads. The tool may save shared snapshots, so its read-only and idempotent hints are false; its destructive hint is false.

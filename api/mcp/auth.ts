@@ -494,7 +494,8 @@ export async function resolveAuthContext(
         }),
       };
     }
-    return { ok: true, context };
+    // Grant validation can add a host restriction to this request only.
+    return { ok: true, context: { ...context } };
   }
 
   const candidateKey = req.headers.get('X-WorldMonitor-Key') ?? '';
@@ -616,6 +617,7 @@ export async function validateProMcpAuthorization(
   corsHeaders: Record<string, string>,
   ctx?: { waitUntil: (p: Promise<unknown>) => void },
   id: unknown = null,
+  options: { recordUsage?: boolean } = {},
 ): Promise<McpPreCheckResult> {
   // #4860: this await was the only unguarded step on the gated path — the
   // wired helper never rejects today, but a rejection here previously escaped
@@ -623,7 +625,7 @@ export async function validateProMcpAuthorization(
   // closed with the same retryable 503 shape as the bearer-resolve catch.
   let validation: Awaited<ReturnType<typeof deps.validateProMcpToken>> = null;
   try {
-    validation = await deps.validateProMcpToken(context.mcpTokenId);
+    validation = await deps.validateProMcpToken(context.mcpTokenId, { ...options, includeHostPolicy: true });
   } catch (err) {
     // Explicit fingerprint: this capture shares the minified edge bundle's
     // anonymous frames with every other `api/mcp` capture, so Sentry's default
@@ -690,6 +692,8 @@ export async function validateProMcpAuthorization(
       }),
     };
   }
+  // Only add restrictions after the durable grant matches the token owner.
+  if (validation && 'claude' in validation && validation.claude === true) context.claude = true;
   return { ok: true };
 }
 
