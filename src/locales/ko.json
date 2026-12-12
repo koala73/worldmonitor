@@ -528,7 +528,8 @@
     "fx": "외환 환율",
     "ukmtoIncidents": "UKMTO 사건",
     "reservoirLevels": "전략 수위",
-    "gridDisruptionClock": "미국 주별 전력망 정전 현황"
+    "gridDisruptionClock": "미국 주별 전력망 정전 현황",
+    "ukraineSirens": "우크라이나 사이렌"
   },
   "commands": {
     "prefixes": {
@@ -1265,7 +1266,7 @@
         "techHQs": "기술 본사",
         "accelerators": "액셀러레이터",
         "cloudRegions": "클라우드 리전",
-        "aiDataCenters": "AI 데이터 센터",
+        "aiDataCenters": "데이터 센터",
         "underseaCables": "해저 케이블",
         "internetOutages": "인터넷 장애",
         "cyberThreats": "사이버 위협",
@@ -1340,7 +1341,6 @@
         "protestsCount": "시위 {{count}}건",
         "techHQsCount": "기술 본사 {{count}}곳",
         "techEventsCount": "기술 이벤트 {{count}}건",
-        "dataCentersCount": "데이터 센터 {{count}}곳",
         "underseaCable": "해저 케이블",
         "pipeline": "파이프라인",
         "conflictZone": "분쟁 지역",
@@ -1465,7 +1465,7 @@
           "techHQs": "주요 기술 기업 본사",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups 위치",
           "infraCables": "주요 해저 광케이블 (인터넷 백본)",
-          "infraDatacenters": "GPU 10,000대 이상 AI 컴퓨팅 클러스터",
+          "infraDatacenters": "GPU 10,000개 이상의 AI 캠퍼스(보라색 원형으로 전력량 기준 크기 표시). WebGL 지도에는 위치 정보가 있는 다른 모든 데이터센터도 표시됩니다",
           "infraOutages": "인터넷 차단 및 서비스 중단",
           "naturalEventsTech": "지진, 폭풍, 화재 (데이터 센터 영향 가능)",
           "weatherAlerts": "국가 기상 기관의 공식 악천후 경보(NWS, ECCC, WMO SWIC)",
@@ -1494,7 +1494,6 @@
           "militaryActivity": "실시간 군용 항공기 및 함정 추적",
           "infraCablesFull": "주요 해저 광케이블 (백본 20개 경로)",
           "infraPipelinesFull": "석유/가스 파이프라인 (노르드 스트림, TAPI 등)",
-          "infraDatacentersFull": "GPU 10,000대 이상 AI 컴퓨팅 클러스터만 표시",
           "transportShipping": "선박 트랜스폰더의 실시간 선박 위치",
           "transportDelays": "공항 지연 및 지상 정지 (FAA)",
           "naturalEventsFull": "지진 (USGS) + 폭풍, 화재, 화산, 홍수 (NASA EONET)",
@@ -1520,7 +1519,8 @@
           "no2Activity": "167개국과 32개 산업 클러스터에 대한 Sentinel-5P NO2 활동 방향: 최근 56일 창을 이전 연도의 같은 날짜와 비교하고 10% 데드밴드를 적용합니다. 수정된 Copernicus Sentinel 데이터를 포함합니다.",
           "reservoirLevels": "NASA ICESat-2 위성 라이다로 측정한 전략 저수지와 호수의 수면 수위를 해당 월의 평년 수위와 비교합니다. NASA는 각 관측 패스를 측정 후 약 두 달 뒤에 공개합니다.",
           "techAILabs": "기업, 대학, 정부 및 비영리 AI 연구 랩",
-          "cyberIncidents": "지난 7일 동안 공격을 당한 것으로 보도된 조직과 국가이며, 피해국에 표시됩니다. 언어 모델이 뉴스 헤드라인과 요약에서 피해자를 읽고, 각 마커는 출처에 연결됩니다."
+          "cyberIncidents": "지난 7일 동안 공격을 당한 것으로 보도된 조직과 국가이며, 피해국에 표시됩니다. 언어 모델이 뉴스 헤드라인과 요약에서 피해자를 읽고, 각 마커는 출처에 연결됩니다.",
+          "dataCenters": "위치 정보가 있는 모든 데이터 센터입니다. 보라색 원은 Epoch AI와 CNAS의 AI 캠퍼스이고, 파란 점은 OpenStreetMap 자원봉사자 지도와 PNNL 2026 데이터셋에서 나온 것입니다(위치와 IT 전력은 S&P Global의 451 Research). 더 큰 원은 더 많은 전력을 의미합니다(매핑된 사이트는 IT 전력, AI 캠퍼스는 시설 전력). 보고된 전력이 없는 AI 캠퍼스는 GPU 수로 크기가 결정됩니다. 국가별 범위가 불균등합니다"
         },
         "notes": {
           "timeAffects": "영향 대상: 지진, 기상, 시위, 장애"
@@ -3463,6 +3463,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "위젯 빌더를 열지 못했습니다. 페이지를 새로고침한 후 다시 시도해 주세요."
+    },
+    "ukraineSirens": {
+      "checking": "우크라이나 공습 경보 확인 중...",
+      "noAlerts": "{{total}}개 모니터링 지역 중 활성 경보 없음",
+      "unavailable": "사이렌 피드 사용 불가",
+      "reasonStale": "상위 피드 타임스탬프가 10분 이상 경과했습니다 — 해제 상태를 표시하지 않습니다.",
+      "reasonFrozen": "상위 경보 피드가 정지된 상태로 보입니다(24시간 이상 새 활성 경보 없음).",
+      "reasonOffline": "우크라이나 공습 경보 피드에 접속할 수 없습니다.",
+      "activeSirens": "{{total}}개 지역 중 {{count}}개 지역이 공습 경보 발령 중",
+      "clearing": "해제 중",
+      "justNow": "방금",
+      "infoTooltip": "<strong>우크라이나 사이렌</strong><br>Ubilling Aerial Alerts를 통한 우크라이나 주(oblast)별 공습 경보, 15초마다 폴링됨.<br><br>2022년부터의 지속적 발령 경보(루한스크 주, 세바스토폴, 크름) 제외, 깜빡임 방지를 위해 해제된 경보를 90초간 유지."
     }
   },
   "popups": {
@@ -3782,7 +3794,8 @@
         "freshness": "저장된 데이터셋 스냅샷입니다. 현재 상태와 사양은 변경되었을 수 있습니다.",
         "leadSponsor": "주요 스폰서 (Sovereign AI Index)",
         "budget": "보고된 프로젝트 예산",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers 데이터셋"
       },
       "status": {
         "existing": "운영 중",
@@ -3796,22 +3809,16 @@
       "sector": "부문",
       "attribution": "데이터: Epoch AI GPU Clusters",
       "chips": "칩",
-      "cluster": {
-        "title": "데이터 센터 {{count}}곳",
-        "totalChips": "총 칩 수",
-        "totalPower": "총 전력",
-        "operational": "운영 중",
-        "planned": "계획됨",
-        "moreDataCenters": "+ {{count}}곳의 추가 데이터 센터",
-        "sampledSites": "{{count}}곳의 사이트 중 샘플 목록을 표시합니다."
-      },
       "sectors": {
         "private": "민간",
         "public": "공공",
         "publicPrivate": "민관"
       },
       "attributionSovereign": "데이터: CNAS Sovereign AI Index",
-      "attributionBoth": "데이터: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "데이터: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "데이터: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "데이터: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 등가 (추정)"
     },
     "startupHub": {
       "tiers": {
@@ -4507,6 +4514,18 @@
       "sources": "출처 헤드라인",
       "countryLevel": "이 마커에 할당된 단일 조직은 없습니다.",
       "method": "언어 모델이 이 헤드라인과 요약에서 피해자와 공격 유형을 읽었습니다. 마커는 피해국에 표시되며, 주소가 아닙니다."
+    },
+    "allDataCenter": {
+      "title": "데이터센터",
+      "unnamed": "이름 없는 데이터센터",
+      "operator": "운영사",
+      "country": "국가",
+      "itPower": "IT 전력",
+      "powerSource": "451 Research",
+      "noteOsm": "OpenStreetMap 자원봉사자가 매핑함. 국가별 커버리지는 불균등하며, 여기 등재된 것이 내부에서 무엇을 운영 중인지는 나타내지 않음.",
+      "note451": "연구 데이터셋에서의 위치 정보이며 이름이 없습니다. 국가별 커버리지는 불균등함.",
+      "viewOnOsm": "OpenStreetMap에서 보기",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4846,7 +4865,9 @@
       "orefSirens1": "실시간 이스라엘 미사일 및 로켓 경보",
       "orefSirens2": "경보 영역 지도 및 위협 분류",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "실시간 우크라이나 주(oblast)별 공습 경보",
+      "ukraineSirens2": "DST 고려 키이우 피드 (오래된 데이터 및 정지 상태 보호 포함)"
     }
   },
   "auth": {

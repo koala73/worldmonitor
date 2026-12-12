@@ -111,7 +111,8 @@
     "fx": "Valutakurser",
     "ukmtoIncidents": "UKMTO-incidenter",
     "reservoirLevels": "Strategiska vattennivåer",
-    "gridDisruptionClock": "Klocka för elavbrott i USA:s delstater"
+    "gridDisruptionClock": "Klocka för elavbrott i USA:s delstater",
+    "ukraineSirens": "Ukraine-sirener"
   },
   "commands": {
     "prefixes": {
@@ -485,7 +486,7 @@
         "elevated": "Förhöjd",
         "monitoring": "Övervakning",
         "pipeline": "Ledning",
-        "conflict": "Konfliktzон",
+        "conflict": "Konfliktzon",
         "diseaseAlert": "Sjukdomsvarning",
         "diseaseWarning": "Sjukdomsuppmaning",
         "diseaseWatch": "Sjukdomsövervakning",
@@ -504,7 +505,7 @@
         "techHQs": "Tekniska huvudkontor",
         "accelerators": "Acceleratorer",
         "cloudRegions": "Molnregioner",
-        "aiDataCenters": "AI-datacenter",
+        "aiDataCenters": "Datacenter",
         "underseaCables": "Undervattenskablar",
         "internetOutages": "Internetavbrott",
         "cyberThreats": "Cyberhot",
@@ -586,7 +587,6 @@
         "protestsCount": "{{count}} protester",
         "techHQsCount": "{{count}} tekniska huvudkontor",
         "techEventsCount": "{{count}} tekniska händelser",
-        "dataCentersCount": "{{count}} datacenter",
         "underseaCable": "Undervattenskabel",
         "pipeline": "Rörledning",
         "conflictZone": "Konfliktzon",
@@ -717,7 +717,7 @@
           "techHQs": "Huvudkontor för stora teknikföretag",
           "techAccelerators": "Y Combinator, Techstars, 500 startups-platser",
           "infraCables": "Större undervattens fiberoptiska kablar (internetstomme)",
-          "infraDatacenters": "AI-beräkningskluster >=10 000 GPU:er",
+          "infraDatacenters": "AI-campus med minst 10 000 GPU:er, visade som lila cirklar skalerade efter strömförsörjning. WebGL-kartan visar även alla andra datacenter som vi har platsdata för",
           "infraOutages": "Internetavbrott och serviceavbrott",
           "naturalEventsTech": "Jordbävningar, stormar, bränder (kan påverka datacenter)",
           "weatherAlerts": "Officiella varningar för svåra väderförhållanden från nationella vädertjänster (NWS, ECCC, WMO SWIC)",
@@ -746,7 +746,6 @@
           "militaryActivity": "Live spårning av militära flygplan och fartyg",
           "infraCablesFull": "Större undervattens fiberoptiska kablar (20 stamnätsvägar)",
           "infraPipelinesFull": "Olje-/gasledningar (Nord Stream, TAPI, etc.)",
-          "infraDatacentersFull": "Endast AI-beräkningskluster >=10 000 GPU:er",
           "transportShipping": "Direkta fartygspositioner från fartygstransponder",
           "transportDelays": "Flygplatsförseningar och markstopp (FAA)",
           "naturalEventsFull": "Jordbävningar (USGS) + stormar, bränder, vulkaner, översvämningar (NASA EONET)",
@@ -772,7 +771,8 @@
           "no2Activity": "Riktning för NO2-aktivitet från Sentinel-5P för 167 länder och 32 industrikluster: det senaste 56-dagarsfönstret mot samma datum tidigare år, efter ett dödband på 10 %. Innehåller modifierade Copernicus Sentinel-data.",
           "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen.",
           "techAILabs": "AI-forskningslaboratorier inom näringslivet, universitet, regering och ideella organisationer",
-          "cyberIncidents": "Organisationer och länder som rapporterades vara attackerade under de senaste 7 dagarna, placerade i offrets land. En språkmodell läser offret från nyhetsrubriker och sammanfattningar; varje markör länkar till sina källor."
+          "cyberIncidents": "Organisationer och länder som rapporterades vara attackerade under de senaste 7 dagarna, placerade i offrets land. En språkmodell läser offret från nyhetsrubriker och sammanfattningar; varje markör länkar till sina källor.",
+          "dataCenters": "Alla datacenter som vi har platser för. Lila cirklar är AI-campus från Epoch AI och CNAS; blå prickar kommer från OpenStreetMap-frivilligar och PNNL 2026-datasetet (platser och IT-effekt från 451 Research av S&P Global). Större cirklar betyder högre effekt (IT-effekt för kartlagda platser, anläggningseffekt för AI-campus); ett AI-campus utan rapporterad effekt är storleksskalat enligt sitt GPU-antal. Täckningen varierar mellan länder."
         },
         "notes": {
           "timeAffects": "Påverkar: Jordbävningar, väder, protester, avbrott"
@@ -3073,6 +3073,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Det gick inte att öppna Widgetbyggaren. Ladda om sidan och försök igen."
+    },
+    "ukraineSirens": {
+      "checking": "Kontrollerar Ukrainas luftvarningsalarm...",
+      "noAlerts": "Inga aktiva alarm i {{total}} övervakade regioner",
+      "unavailable": "Sirené matning otillgänglig",
+      "reasonStale": "Uppströmmatningens tidsstämpel är äldre än 10 minuter — visar inte all-clear.",
+      "reasonFrozen": "Uppströms alarmmating verkar frusen (inga nya aktiva alarm på över 24 timmar).",
+      "reasonOffline": "Kan inte nå Ukrainas luftvarningsalarmmatning.",
+      "activeSirens": "{{count}} av {{total}} regioner under luftvarningsalarm",
+      "clearing": "avlysning",
+      "justNow": "just nu",
+      "infoTooltip": "<strong>Ukraine Sirener</strong><br>Ukrainska luftvarningsalarm per oblast via Ubilling Aerial Alerts, kontrollade var 15:e sekund.<br><br>Utesluter kontinuerliga standing alerts från 2022 (Luhansk oblast, Sevastopol, Krim) och behåller avklarade alarm i 90 sekunder för att förhindra flimmer."
     }
   },
   "popups": {
@@ -3384,7 +3396,8 @@
         "freshness": "Sparad ögonblicksbild av datasetet. Aktuell status och specifikationer kan ha ändrats.",
         "leadSponsor": "Huvudsaklig sponsor (Sovereign AI Index)",
         "budget": "Rapporterad projektbudget",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers-dataset"
       },
       "status": {
         "existing": "OPERATIV",
@@ -3398,22 +3411,16 @@
       "sector": "SEKTOR",
       "attribution": "Data: Epoch AI GPU-kluster",
       "chips": "pommes frites",
-      "cluster": {
-        "title": "{{count}} Datacenter",
-        "totalChips": "TOTALA CHIPS",
-        "totalPower": "TOTAL KRAFT",
-        "operational": "OPERATIV",
-        "planned": "PLANERAD",
-        "moreDataCenters": "+ {{count}} datacenter till",
-        "sampledSites": "Visar ett urval av {{count}} webbplatser."
-      },
       "sectors": {
         "private": "Privat",
         "public": "Offentlig",
         "publicPrivate": "Offentlig/privat"
       },
       "attributionSovereign": "Data: CNAS Sovereign AI Index",
-      "attributionBoth": "Data: Epoch AI GPU-kluster, CNAS Sovereign AI Index"
+      "attributionBoth": "Data: Epoch AI GPU-kluster, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100-MOTSVARIGHETER (UPPSK.)"
     },
     "startupHub": {
       "tiers": {
@@ -4118,6 +4125,18 @@
       "sources": "Källrubriker",
       "countryLevel": "Ingen enskild organisation är tilldelad denna markör.",
       "method": "En språkmodell läste offret och attacktypen från dessa rubriker och sammanfattningar. Markören är placerad i offrets land, inte på en adress."
+    },
+    "allDataCenter": {
+      "title": "Datacenter",
+      "unnamed": "Namnlöst datacenter",
+      "operator": "OPERATÖR",
+      "country": "LAND",
+      "itPower": "IT-EFFEKT",
+      "powerSource": "451 Research",
+      "noteOsm": "Kartlagt av OpenStreetMap-frivilliga. Täckningen är ojämn per land, och en uppteckning här säger ingenting om vad som körs inuti.",
+      "note451": "Plats från en forskningsdatauppsättning; den har inget namn. Täckningen är ojämn per land.",
+      "viewOnOsm": "Visa på OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4876,7 +4895,9 @@
       "orefSirens1": "Varningar om missiler och raketer från Israel i realtid",
       "orefSirens2": "Sirenzoner med hotklassificering",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Realtidsvarningar för ukrainska luftvarningsalarm per oblast",
+      "ukraineSirens2": "DST-medveten Kyiv-matning med staleness & frozen-upstream-skydd"
     }
   },
   "auth": {

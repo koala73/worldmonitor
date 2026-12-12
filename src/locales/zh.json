@@ -528,7 +528,8 @@
     "fx": "外汇汇率",
     "ukmtoIncidents": "UKMTO事件",
     "reservoirLevels": "战略水位",
-    "gridDisruptionClock": "美国各州电网停电时钟"
+    "gridDisruptionClock": "美国各州电网停电时钟",
+    "ukraineSirens": "乌克兰警报"
   },
   "commands": {
     "prefixes": {
@@ -1265,7 +1266,7 @@
         "techHQs": "科技总部",
         "accelerators": "加速器",
         "cloudRegions": "云计算区域",
-        "aiDataCenters": "AI数据中心",
+        "aiDataCenters": "数据中心",
         "underseaCables": "海底电缆",
         "internetOutages": "互联网中断",
         "cyberThreats": "网络威胁",
@@ -1340,7 +1341,6 @@
         "protestsCount": "{{count}}起抗议",
         "techHQsCount": "{{count}}个科技总部",
         "techEventsCount": "{{count}}个科技活动",
-        "dataCentersCount": "{{count}}个数据中心",
         "underseaCable": "海底电缆",
         "pipeline": "管道",
         "conflictZone": "冲突区",
@@ -1465,7 +1465,7 @@
           "techHQs": "大型科技公司总部",
           "techAccelerators": "Y Combinator、Techstars、500 Startups所在地",
           "infraCables": "主要海底光纤电缆（互联网骨干）",
-          "infraDatacenters": "AI算力集群 >=10,000 GPU",
+          "infraDatacenters": "至少拥有10,000个GPU的AI园区，以紫色圆圈显示，大小按电力输出。WebGL地图还显示我们掌握位置信息的其他所有数据中心",
           "infraOutages": "互联网中断和服务故障",
           "naturalEventsTech": "地震、风暴、火灾（可能影响数据中心）",
           "weatherAlerts": "各国气象部门发布的官方恶劣天气预警（NWS、ECCC、WMO SWIC）",
@@ -1494,7 +1494,6 @@
           "militaryActivity": "实时军用飞机和舰艇追踪",
           "infraCablesFull": "主要海底光纤电缆（20条骨干线路）",
           "infraPipelinesFull": "油气管道（北溪、TAPI等）",
-          "infraDatacentersFull": "仅显示AI算力集群 >=10,000 GPU",
           "transportShipping": "来自船舶应答机的实时船舶位置",
           "transportDelays": "机场延误和地面停航（FAA）",
           "naturalEventsFull": "地震（USGS）+ 风暴、火灾、火山、洪水（NASA EONET）",
@@ -1520,7 +1519,8 @@
           "no2Activity": "Sentinel-5P NO2 活动方向，覆盖 167 个国家和 32 个工业集群：最新 56 天窗口与往年同期日期对比，经 10% 死区处理。包含经修改的 Copernicus Sentinel 数据。",
           "reservoirLevels": "来自 NASA ICESat-2 卫星激光雷达的战略水库和湖泊水面水位，与该月的常年水位对比。NASA 在每次过境测量后约两个月发布数据。",
           "techAILabs": "企业、大学、政府和非营利 AI 研究实验室",
-          "cyberIncidents": "过去7天内报告遭攻击的组织和国家，标记位置为受害方所在国。语言模型从新闻标题及其摘要中识别受害方；每个标记都链接到相关信源。"
+          "cyberIncidents": "过去7天内报告遭攻击的组织和国家，标记位置为受害方所在国。语言模型从新闻标题及其摘要中识别受害方；每个标记都链接到相关信源。",
+          "dataCenters": "我们掌握位置信息的所有数据中心。紫色圆圈来自Epoch AI和CNAS的AI园区；蓝色点来自OpenStreetMap志愿者地图和PNNL 2026数据集（位置和IT功率数据来自S&P Global旗下的451 Research）。圆圈越大表示功率越大（已绘制地点的IT功率，AI园区的设施功率）；未报告功率的AI园区按GPU数量调整大小。各国覆盖程度不均"
         },
         "notes": {
           "timeAffects": "影响范围：地震、天气、抗议、中断"
@@ -3463,6 +3463,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "无法打开小组件生成器。请刷新页面后重试。"
+    },
+    "ukraineSirens": {
+      "checking": "检查乌克兰防空警报中...",
+      "noAlerts": "{{total}} 个受监控区域无活跃警报",
+      "unavailable": "警报源不可用",
+      "reasonStale": "上游源时间戳超过 10 分钟 — 不显示解除警报。",
+      "reasonFrozen": "上游警报源似乎已冻结（超过 24 小时无新警报）。",
+      "reasonOffline": "无法连接乌克兰防空警报源。",
+      "activeSirens": "{{total}} 个区域中有 {{count}} 个处于防空警报状态",
+      "clearing": "解除中",
+      "justNow": "刚刚",
+      "infoTooltip": "<strong>乌克兰警报</strong><br>来自 Ubilling Aerial Alerts 的按州乌克兰防空警报，每 15 秒轮询一次。<br><br>不包括 2022 年持续有效警报（卢甘斯克州、塞瓦斯托波尔、克里米亚）和保留 90 秒已解除警报以防止闪烁。"
     }
   },
   "popups": {
@@ -3774,7 +3786,7 @@
         "city": "仅城市",
         "region": "仅地区",
         "country": "仅国家",
-        "dataset": "Epoch AI GPU 集群数据集",
+        "dataset": "Epoch AI GPU集群数据集",
         "evidence": "佐证来源",
         "sourceDate": "来源发布日期",
         "metadataReviewedAt": "元数据核查日期",
@@ -3782,7 +3794,8 @@
         "freshness": "已保存的数据集快照。当前状态和规格可能已发生变化。",
         "leadSponsor": "主要赞助方（主权AI指数）",
         "budget": "报告的项目预算",
-        "sovereignIndex": "CNAS主权AI指数"
+        "sovereignIndex": "CNAS主权AI指数",
+        "datasetFrontier": "Epoch AI Frontier 数据中心数据集"
       },
       "status": {
         "existing": "运营中",
@@ -3796,22 +3809,16 @@
       "sector": "行业",
       "attribution": "数据：Epoch AI GPU集群",
       "chips": "芯片",
-      "cluster": {
-        "title": "{{count}}个数据中心",
-        "totalChips": "芯片总数",
-        "totalPower": "总电力",
-        "operational": "运营中",
-        "planned": "计划中",
-        "moreDataCenters": "还有{{count}}个数据中心",
-        "sampledSites": "显示{{count}}个站点的抽样列表。"
-      },
       "sectors": {
         "private": "私营",
         "public": "公共",
         "publicPrivate": "公私合营"
       },
       "attributionSovereign": "数据来源：CNAS主权AI指数",
-      "attributionBoth": "数据：Epoch AI GPU集群、CNAS主权AI指数"
+      "attributionBoth": "数据：Epoch AI GPU集群、CNAS主权AI指数",
+      "attributionFrontier": "数据：Epoch AI Frontier 数据中心",
+      "attributionFrontierSovereign": "数据：Epoch AI Frontier 数据中心、CNAS主权AI指数",
+      "h100Equivalent": "H100 等效值（估算）"
     },
     "startupHub": {
       "tiers": {
@@ -4507,6 +4514,18 @@
       "sources": "来源标题",
       "countryLevel": "此标记未分配给任何单一组织。",
       "method": "语言模型从这些新闻标题及其摘要中识别出受害方和攻击类型。标记位置为受害方所在国，而非具体地址。"
+    },
+    "allDataCenter": {
+      "title": "数据中心",
+      "unnamed": "未命名数据中心",
+      "operator": "运营商",
+      "country": "国家/地区",
+      "itPower": "IT功率",
+      "powerSource": "451 Research",
+      "noteOsm": "由OpenStreetMap志愿者绘制。各国覆盖范围不均，此处的列表不表示内部运行的内容。",
+      "note451": "来自研究数据集的位置；无名称。各国覆盖范围不均。",
+      "viewOnOsm": "在OpenStreetMap上查看",
+      "dataset": "PNNL全球数据中心环境足迹数据集（CC BY 4.0）"
     }
   },
   "signals": {
@@ -4846,7 +4865,9 @@
       "orefSirens1": "实时以色列导弹和火箭警报",
       "orefSirens2": "警报区域地图及威胁分类",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "实时按州乌克兰防空警报",
+      "ukraineSirens2": "支持 DST 的基辅源，具有过期和上游冻结防护"
     }
   },
   "auth": {

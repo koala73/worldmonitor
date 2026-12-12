@@ -76,6 +76,7 @@ const UNRECORDED_WRITERS = new Set([
   'bisPropertyResidential',
   'cableHealth',
   'canadaAlerts',
+  'ukraineAlerts',
   'chinaMacro',
   'chokepointExposure',
   'chokepointFlowsRelayHeartbeat',

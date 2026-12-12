@@ -731,6 +731,7 @@ export interface MapLayers {
   cyberThreats: boolean;
   /** Organisations and countries reported attacked in the last 7 days, placed on the victim's country. */
   cyberIncidents?: boolean;
+  /** AI campuses (Epoch AI, CNAS) plus every OpenStreetMap and 451 Research site; the general sites draw on the WebGL map only. */
   datacenters: boolean;
   protests: boolean;
   flights: boolean;
@@ -1677,29 +1678,6 @@ export interface MapTechEventCluster {
   sampled?: boolean;
 }
 
-export interface MapDatacenterCluster {
-  id: string;
-  /** Explicit leaf/group discriminant set at Supercluster flatten time (see DeckGLMap). */
-  _kind: 'leaf' | 'group';
-  _clusterId?: number;
-  lat: number;
-  lon: number;
-  count: number;
-  items: AIDataCenter[];
-  region: string;
-  country: string;
-  totalChips: number;
-  /** Members with no chip count, with a lower bound, and with an upper bound or estimate, so the total keeps its qualifier. */
-  chipUnknownCount?: number;
-  chipLowerBoundCount?: number;
-  chipApproximateCount?: number;
-  totalPowerMW: number;
-  majorityExisting: boolean;
-  existingCount?: number;
-  plannedCount?: number;
-  sampled?: boolean;
-}
-
 export interface CountryBriefSignals {
   criticalNews: number;
   protests: number;
@@ -1722,6 +1700,8 @@ export interface CountryBriefSignals {
   conflictEvents: number;
   activeStrikes: number;
   orefSirens: number;
+  /** Active Ukrainian oblast sirens for UA; null when UA siren feed is unavailable. */
+  ukraineSirens?: number | null;
   orefHistory24h: number;
   aviationDisruptions: number;
   travelAdvisories: number;

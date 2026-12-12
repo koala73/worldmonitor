@@ -599,7 +599,8 @@
     "fx": "Kiwango cha ubadilishaji wa fedha za kigeni",
     "ukmtoIncidents": "Matukio ya UKMTO",
     "reservoirLevels": "Viwango vya Kimkakati vya Maji",
-    "gridDisruptionClock": "Saa ya kukatika kwa umeme katika majimbo ya Marekani"
+    "gridDisruptionClock": "Saa ya kukatika kwa umeme katika majimbo ya Marekani",
+    "ukraineSirens": "Sireni za Ukraine"
   },
   "commands": {
     "prefixes": {
@@ -1417,7 +1418,7 @@
         "techHQs": "Makao makuu ya Teknolojia",
         "accelerators": "Viongeza kasi",
         "cloudRegions": "Mikoa ya Cloud",
-        "aiDataCenters": "Vituo vya Data vya AI",
+        "aiDataCenters": "Vituo vya Data",
         "underseaCables": "Nyaya za Undersea",
         "internetOutages": "Kukatizwa kwa Mtandao",
         "cyberThreats": "Vitisho vya Mtandao",
@@ -1492,7 +1493,6 @@
         "protestsCount": "{{count}} maandamano",
         "techHQsCount": "Makao makuu ya teknolojia {{count}}",
         "techEventsCount": "Matukio {{count}} ya teknolojia",
-        "dataCentersCount": "Vituo {{count}} vya data",
         "underseaCable": "Cable ya Undersea",
         "pipeline": "Bomba",
         "conflictZone": "Eneo la Migogoro",
@@ -1623,7 +1623,7 @@
           "techHQs": "Makao makuu ya makampuni makubwa ya teknolojia",
           "techAccelerators": "Y Combinator, Techstars, maeneo 500 ya Kuanzisha",
           "infraCables": "Kebo kuu za nyuzi za chini ya bahari (mgongo wa mtandao)",
-          "infraDatacenters": "AI inakokotoa makundi >=10,000 GPU",
+          "infraDatacenters": "Vituo vya AI vilivyokuwa na angalau GPU 10,000, vikionyeshwa kama duara la zambarau vya ukubwa unaobainishwa na umeme. Ramani ya WebGL pia inaonyesha kila kituo kingine cha data tulichokuwa na mahali pake",
           "infraOutages": "Kukatika kwa mtandao na kukatizwa kwa huduma",
           "naturalEventsTech": "Matetemeko ya ardhi, dhoruba, moto (huenda ikaathiri vituo vya data)",
           "weatherAlerts": "Tahadhari rasmi za hali mbaya ya hewa kutoka huduma za kitaifa za hali ya hewa (NWS, ECCC, WMO SWIC)",
@@ -1652,7 +1652,6 @@
           "militaryActivity": "Ufuatiliaji wa moja kwa moja wa ndege za kijeshi na meli",
           "infraCablesFull": "Kebo kuu za nyuzi chini ya bahari (njia 20 za uti wa mgongo)",
           "infraPipelinesFull": "Mabomba ya mafuta/gesi (Nord Stream, TAPI, n.k.)",
-          "infraDatacentersFull": "AI inakokotoa makundi >=GPU 10,000 pekee",
           "transportShipping": "Nafasi hai ya meli kutokana na usafiri wa bahari",
           "transportDelays": "Ucheleweshaji wa uwanja wa ndege, vituo vya chini, na kufungwa kwa NOTAM",
           "naturalEventsFull": "Matetemeko ya ardhi (USGS) + dhoruba, moto, volkano, mafuriko (NASA EONET)",
@@ -1678,7 +1677,8 @@
           "no2Activity": "Mwelekeo wa shughuli za NO2 kutoka Sentinel-5P kwa nchi 167 na makundi 32 ya viwanda: dirisha la hivi karibuni la siku 56 ikilinganishwa na tarehe zile zile za miaka iliyopita, baada ya ukanda usiohesabiwa wa 10%. Ina data iliyorekebishwa ya Copernicus Sentinel.",
           "reservoirLevels": "Kiwango cha uso wa maji katika mabwawa na maziwa ya kimkakati kutoka lidar ya setilaiti ya NASA ICESat-2, ikilinganishwa na kiwango cha kawaida cha mwezi. NASA huchapisha kila upitaji takriban miezi miwili baada ya kupimwa.",
           "techAILabs": "Vituo vya utafiti wa AI vya korporeti, chuo kikuu, serikali na mashirika yasiyo ya faida",
-          "cyberIncidents": "Shirikisho na nchi zilizoshuhudiwa kukamatia kwa sababu ya shambulio katika siku 7 zilizopita, zilizowekwa katika nchi ya kihalifu. Muundo wa lugha unasoma kihalifu kutoka kwa manukuu ya habari na muhtasari wake; kila alama ina uhusiano na vyanzo vyake."
+          "cyberIncidents": "Shirikisho na nchi zilizoshuhudiwa kukamatia kwa sababu ya shambulio katika siku 7 zilizopita, zilizowekwa katika nchi ya kihalifu. Muundo wa lugha unasoma kihalifu kutoka kwa manukuu ya habari na muhtasari wake; kila alama ina uhusiano na vyanzo vyake.",
+          "dataCenters": "Kila kituo cha data tulichoko na mahali pa kupatikana. Miduara ya zambarau ni vituo vya AI kutoka Epoch AI na CNAS; nukta za bluu zinatoka kwa kiwanja cha OpenStreetMap na seti ya PNNL 2026 (maeneo na nguvu ya IT kutoka 451 Research kwa S&P Global). Miduara mikubwa inamaanisha nguvu zaidi (nguvu ya IT kwa tovuti zilizochorwa, nguvu ya kituo kwa vituo vya AI); kituo cha AI bila nguvu iliyobainika inasizwa kutoka kwa hesabu yake ya GPU. Ripoti ya habari haijasambaa kwa usawa kwa nchi"
         },
         "notes": {
           "timeAffects": "Athari: Matetemeko ya Ardhi, Hali ya Hewa, Maandamano, Kukatika"
@@ -3561,6 +3561,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Haikuweza kufungua Mjenzi wa Wijeti. Pakia upya ukurasa na jaribu tena."
+    },
+    "ukraineSirens": {
+      "checking": "Kugundua onyo za shambulio la hewa huko Ukraine...",
+      "noAlerts": "Hakuna onyo za kazi katika {{total}} mikoa iliyokaguliwa",
+      "unavailable": "Mtiririko wa sireni haupatikani",
+      "reasonStale": "Muhuri wa wakati wa mtiririko wa juu ni zaidi ya dakika 10 iliyopita — hauonyeshi kusafishwa kabisa.",
+      "reasonFrozen": "Mtiririko wa onyo wa juu unakabiliwa kuwa umeganda (hakuna onyo mpya za kazi katika masaa zaidi ya 24).",
+      "reasonOffline": "Haiwezi kufikia mtiririko wa onyo ya shambulio la hewa la Ukraine.",
+      "activeSirens": "{{count}} ya {{total}} mikoa chini ya onyo ya shambulio la hewa",
+      "clearing": "kusafisha",
+      "justNow": "sasa tu",
+      "infoTooltip": "<strong>Sireni za Ukraine</strong><br>Onyo za shambulio la hewa za kila oblast ya Ukraine kupitia Ubilling Aerial Alerts, inayosurvey kila sekunde 15.<br><br>Inajumuisha onyo za kusimama kutoka 2022 (oblast ya Luhansk, Sevastopol, Crimea) na kuandika onyo zilizosafishwa kwa sekunde 90 ili kulingana na kufa kwa haraka."
     }
   },
   "popups": {
@@ -3880,7 +3892,8 @@
         "freshness": "Nakala iliyohifadhiwa ya mkusanyiko wa data. Hali na vipimo vya sasa huenda vimebadilika.",
         "leadSponsor": "Mfadhili mkuu (Sovereign AI Index)",
         "budget": "Bajeti ya mradi inayoripotiwa",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Seti ya data ya Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "UENDESHAJI",
@@ -3894,22 +3907,16 @@
       "sector": "SEKTA",
       "attribution": "Data: Makundi ya Epoch AI GPU",
       "chips": "chipu",
-      "cluster": {
-        "title": "{{count}} Vituo vya Data",
-        "totalChips": "CHIPS JUMLA",
-        "totalPower": "NGUVU KAMILI",
-        "operational": "UENDESHAJI",
-        "planned": "IMEPANGA",
-        "moreDataCenters": "+ {{count}} vituo zaidi vya data",
-        "sampledSites": "Inaonyesha orodha ya sampuli ya tovuti {{count}}."
-      },
       "sectors": {
         "private": "Binafsi",
         "public": "Umma",
         "publicPrivate": "Umma/Binafsi"
       },
       "attributionSovereign": "Data: CNAS Sovereign AI Index",
-      "attributionBoth": "Data: Makundi ya Epoch AI GPU, CNAS Sovereign AI Index"
+      "attributionBoth": "Data: Makundi ya Epoch AI GPU, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "VIPIMO VYA H100 (TAKRIBAN)"
     },
     "startupHub": {
       "tiers": {
@@ -4606,6 +4613,18 @@
       "sources": "Vichwa vya habari vya vyanzo",
       "countryLevel": "Hakuna shirikisho moja linalotengana na alama hii.",
       "method": "Muundo wa lugha ulisoma kihalifu na aina ya shambulio kutoka kwa manukuu haya na muhtasari wake. Alama iko katika nchi ya kihalifu, si mahali fulani."
+    },
+    "allDataCenter": {
+      "title": "Kituo cha data",
+      "unnamed": "Kituo cha data kisicho na jina",
+      "operator": "MWENDESHAJI",
+      "country": "NCHI",
+      "itPower": "NGUVU YA IT",
+      "powerSource": "451 Research",
+      "noteOsm": "Imechorwa na wajitolea wa OpenStreetMap. Upatikanaji wa data haulingani kati ya nchi, na uorodheshaji hapa haumaanishi kile kinachofanya kazi ndani.",
+      "note451": "Mahali kutoka kwa dataset ya utafiti; haina jina. Upatikanaji wa data haulingani kati ya nchi.",
+      "viewOnOsm": "Angalia kwenye OpenStreetMap",
+      "dataset": "Hifadhidata ya PNNL Global Data Center Environmental Footprint (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4870,7 +4889,9 @@
       "orefSirens1": "Arifa za wakati halisi za kombora na roketi za Israeli",
       "orefSirens2": "Ramani ya eneo la king'ora na uainishaji wa vitisho",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Onyo za shambulio la hewa za kila oblast za Ukraine wakati halisi",
+      "ukraineSirens2": "Mtiririko wa Kyiv wenye kutambua DST na wanafu wa kuzeeka na juu iliyoganda"
     }
   },
   "contextMenu": {

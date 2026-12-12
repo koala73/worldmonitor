@@ -155,6 +155,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "api-reference/intelligenceservice/listsatellites": {"datePublished":"2026-02-20","dateModified":"2026-12-08"},
   "api-reference/intelligenceservice/listsecurityadvisories": {"datePublished":"2026-02-20","dateModified":"2026-12-08"},
   "api-reference/intelligenceservice/listtelegramfeed": {"datePublished":"2026-02-20","dateModified":"2026-12-08"},
+  "api-reference/intelligenceservice/listukrainealerts": {"datePublished":"2026-02-20","dateModified":"2026-12-08"},
   "api-reference/intelligenceservice/listwsbtickers": {"datePublished":"2026-02-20","dateModified":"2026-12-08"},
   "api-reference/intelligenceservice/listxfeed": {"datePublished":"2026-02-20","dateModified":"2026-12-08"},
   "api-reference/intelligenceservice/searchgdeltdocuments": {"datePublished":"2026-02-20","dateModified":"2026-12-08"},

@@ -4808,6 +4808,26 @@
       ]
     },
     {
+      "host": "doi.org",
+      "provider": "doi.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
+        },
+        {
+          "path": "scripts/source-attribution.mjs"
+        },
+        {
+          "path": "src/services/all-data-centers.ts"
+        }
+      ]
+    },
+    {
       "host": "dominicanewsonline.com",
       "provider": "dominicanewsonline.com",
       "kind": "feed",
@@ -5562,6 +5582,20 @@
       "references": [
         {
           "path": "scripts/_global-tender-feeds.mjs"
+        }
+      ]
+    },
+    {
+      "host": "epoch.ai",
+      "provider": "epoch.ai",
+      "kind": "structured",
+      "observed": true,
+      "license": "CC-BY-4.0 (Epoch AI GPU Clusters and AI Data Centers downloads, README read 2026-12-11)",
+      "attribution": "Credit Epoch AI and link to https://epoch.ai/data/gpu-clusters (dc- rows) or https://epoch.ai/data/ai-data-centers (edc- rows); coordinates are geocoded from Epoch addresses with OpenStreetMap Nominatim.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "src/components/datacenter-popup-format.ts"
         }
       ]
     },
@@ -11584,6 +11618,20 @@
       ]
     },
     {
+      "host": "qlever.dev",
+      "provider": "OpenStreetMap (via QLever)",
+      "kind": "structured",
+      "observed": true,
+      "license": "ODbL 1.0; credit \"© OpenStreetMap contributors\" and link https://www.openstreetmap.org/copyright",
+      "attribution": "© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Data centre extract queried through the QLever OpenStreetMap planet endpoint.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
+        }
+      ]
+    },
+    {
       "host": "query.sse.com.cn",
       "provider": "query.sse.com.cn",
       "kind": "structured",
@@ -15230,6 +15278,20 @@
       "references": [
         {
           "path": "scripts/seed-security-advisories.mjs"
+        }
+      ]
+    },
+    {
+      "host": "ubilling.net.ua",
+      "provider": "ubilling.net.ua",
+      "kind": "structured",
+      "observed": true,
+      "license": "Free public JSON (<=2 req/s); commercial use confirmed (#12363).",
+      "attribution": "Ubilling Aerial Alerts (https://ubilling.net.ua/aerialalerts/)",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/ais-relay.cjs"
         }
       ]
     },
@@ -20879,10 +20941,19 @@
       "status": "excluded",
       "references": [
         {
+          "path": "scripts/build-data-centers.mjs"
+        },
+        {
+          "path": "scripts/source-attribution.mjs"
+        },
+        {
           "path": "src/components/PipelineStatusPanel.ts"
         },
         {
           "path": "src/components/StorageFacilityMapPanel.ts"
+        },
+        {
+          "path": "src/services/all-data-centers.ts"
         }
       ]
     },
@@ -23247,6 +23318,9 @@
           "path": "api/story.js"
         },
         {
+          "path": "scripts/ais-relay.cjs"
+        },
+        {
           "path": "scripts/backfill-clerk-users.mjs"
         },
         {
@@ -23875,6 +23949,20 @@
       "references": [
         {
           "path": "src/config/live-video-sources.ts"
+        }
+      ]
+    },
+    {
+      "host": "zenodo.org",
+      "provider": "PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)",
+      "kind": "structured",
+      "observed": true,
+      "license": "CC BY 4.0 (https://doi.org/10.5281/zenodo.23955405). Locations and IT power reprinted with permission of S&P Global on condition that they stay on the free tier",
+      "attribution": "Locations and IT power: 451 Research by S&P Global. Copyright © 2026 S&P Global and/or its Affiliates. All Rights Reserved. Reprinted with permission of S&P Global. Dataset: Chakraborty, PNNL, 2026.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
         }
       ]
     },

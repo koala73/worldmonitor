@@ -96,7 +96,7 @@ export const SOURCE_DOMAINS = [
 
 const SOURCE_DOMAIN_MATCHERS = [
   ['china', /china|cross-strait|taiwan.mnd|pbo[cC]|safe\.gov|stats\.gov\.cn|sse\.com|szse\.cn/],
-  ['military', /military|defen[cs]e|gpsjam|wingbits|oref|pizzint|mirta|airplanes\.live|adsb\.lol|celestrak/],
+  ['military', /military|defen[cs]e|gpsjam|wingbits|oref|ubilling|pizzint|mirta|airplanes\.live|adsb\.lol|celestrak/],
   ['aviation', /aviation|airline|airspace|airport|flight|notam|opensky|travelpayouts/],
   ['environment', /climate|natural|earthquake|wildfire|fire-detection|weather|cyclone|disaster|air-quality|radiation|disease|eonet|firms/],
   ['energy', /energy|fuel|gas-storage|petroleum|oil-stock|electricity|gold|commodity|mineral|jodi|eia\.gov|gie\.eu|ember|low-carbon|power-reliability|grid-clock|fossil/],
@@ -111,6 +111,9 @@ const SOURCE_DOMAIN_MATCHERS = [
 // fails the build instead of silently becoming "geopolitics".
 const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['interactives.cnas.org', 'technology'],
+  ['epoch.ai', 'technology'],
+  ['OpenStreetMap (via QLever)', 'infrastructure'],
+  ['PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)', 'infrastructure'],
   ['fawazahmed0 currency-api', 'finance'],
   ['ammancity.gov.jo', 'finance'],
   ['data.1212.mn', 'finance'],
@@ -240,6 +243,7 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
 // as the visible provider title.
 const SOURCE_NAME_OVERRIDES = new Map([
   ['interactives.cnas.org', 'CNAS Sovereign AI Index'],
+  ['epoch.ai', 'Epoch AI'],
   ['hormuz.data-tracking.net', 'UK Maritime Trade Operations (UKMTO) via hormuz.data-tracking.net'],
   ['acleddata.com', 'ACLED'],
   ['factchecktools.googleapis.com', 'Google Fact Check Tools API'],
@@ -392,6 +396,8 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['nominatim.openstreetmap.org', 'OpenStreetMap Nominatim'],
   ['otx.alienvault.com', 'AlienVault Open Threat Exchange'],
   ['overpass-api.de', 'OpenStreetMap Overpass API'],
+  ['qlever.dev', 'OpenStreetMap (QLever)'],
+  ['zenodo.org', 'PNNL Global Data Center Footprint Dataset'],
   ['patents.google.com', 'Google Patents'],
   ['portwatch.imf.org', 'IMF PortWatch'],
   ['pro-api.coingecko.com', 'CoinGecko'],
@@ -477,6 +483,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['www.newyorkfed.org', 'Federal Reserve Bank of New York'],
   ['www.opec.org', 'OPEC'],
   ['www.oref.org.il', 'Israel Home Front Command'],
+  ['ubilling.net.ua', 'Ubilling Aerial Alerts'],
   ['www.pbc.gov.cn', "People's Bank of China"],
   ['www.safe.gov.cn', 'State Administration of Foreign Exchange (SAFE)'],
   ['www.samr.gov.cn', 'China State Administration for Market Regulation'],

@@ -34,10 +34,14 @@ interface ManifestEntry {
   license?: string;
 }
 
-// Rows are [host, provider, kind, status, license]; see scripts/generate-mcp-source-providers.mjs.
-type ProviderRow = [host: string, provider: string, kind: string, status: string, license: string];
+// Rows are [host, provider, kind, status, licenseIndex]: provider is '' when it equals the
+// host, and licenseIndex points into `licenses`; see scripts/generate-mcp-source-providers.mjs.
+type ProviderRow = [host: string, provider: string, kind: string, status: string, licenseIndex: number];
+const LICENSES = attributionEntries.licenses as string[];
 const ACTIVE_PROVIDERS: ManifestEntry[] = (attributionEntries.providers as ProviderRow[]).map(
-  ([host, provider, kind, status, license]) => ({ host, provider, kind, status, license }),
+  ([host, provider, kind, status, licenseIndex]) => ({
+    host, provider: provider || host, kind, status, license: LICENSES[licenseIndex],
+  }),
 );
 const EXCLUDED_COUNT = attributionEntries.excludedProviderCount;
 

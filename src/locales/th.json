@@ -528,7 +528,8 @@
     "fx": "อัตราแลกเปลี่ยนเงินตราต่างประเทศ",
     "ukmtoIncidents": "เหตุการณ์ UKMTO",
     "reservoirLevels": "ระดับน้ำเชิงยุทธศาสตร์",
-    "gridDisruptionClock": "นาฬิกาติดตามไฟฟ้าดับในรัฐต่าง ๆ ของสหรัฐฯ"
+    "gridDisruptionClock": "นาฬิกาติดตามไฟฟ้าดับในรัฐต่าง ๆ ของสหรัฐฯ",
+    "ukraineSirens": "เสียงไซเรนยูเครน"
   },
   "commands": {
     "prefixes": {
@@ -1265,7 +1266,7 @@
         "techHQs": "สำนักงานใหญ่เทคโนโลยี",
         "accelerators": "แอคเซเลอเรเตอร์",
         "cloudRegions": "ภูมิภาคคลาวด์",
-        "aiDataCenters": "ศูนย์ข้อมูล AI",
+        "aiDataCenters": "ศูนย์ข้อมูล",
         "underseaCables": "สายเคเบิลใต้ทะเล",
         "internetOutages": "การหยุดชะงักอินเทอร์เน็ต",
         "cyberThreats": "ภัยคุกคามไซเบอร์",
@@ -1340,7 +1341,6 @@
         "protestsCount": "การประท้วง {{count}} รายการ",
         "techHQsCount": "สำนักงานใหญ่เทคโนโลยี {{count}} แห่ง",
         "techEventsCount": "งานเทคโนโลยี {{count}} งาน",
-        "dataCentersCount": "ศูนย์ข้อมูล {{count}} แห่ง",
         "underseaCable": "สายเคเบิลใต้ทะเล",
         "pipeline": "ท่อส่ง",
         "conflictZone": "เขตความขัดแย้ง",
@@ -1465,7 +1465,7 @@
           "techHQs": "สำนักงานใหญ่ของบริษัทเทคโนโลยีรายใหญ่",
           "techAccelerators": "สาขา Y Combinator, Techstars, 500 Startups",
           "infraCables": "สายเคเบิลไฟเบอร์ออปติกใต้ทะเลหลัก (โครงข่ายหลักอินเทอร์เน็ต)",
-          "infraDatacenters": "คลัสเตอร์คำนวณ AI >=10,000 GPU",
+          "infraDatacenters": "AI campuses ที่มี GPU อย่างน้อย 10,000 ตัว แสดงเป็นวงกลมสีม่วงขนาดตามกำลังไฟฟ้า แผนที่ WebGL ยังแสดงศูนย์ข้อมูลอื่นๆ ทั้งหมดที่เรามีตำแหน่งสำหรับ",
           "infraOutages": "การดับอินเทอร์เน็ตและการหยุดชะงักของบริการ",
           "naturalEventsTech": "แผ่นดินไหว, พายุ, ไฟ (อาจส่งผลต่อศูนย์ข้อมูล)",
           "weatherAlerts": "การแจ้งเตือนสภาพอากาศรุนแรงอย่างเป็นทางการจากหน่วยงานอุตุนิยมวิทยาแห่งชาติ (NWS, ECCC, WMO SWIC)",
@@ -1494,7 +1494,6 @@
           "militaryActivity": "การติดตามอากาศยานทหารและเรือรบสด",
           "infraCablesFull": "สายเคเบิลไฟเบอร์ออปติกใต้ทะเลหลัก (20 เส้นทางโครงข่ายหลัก)",
           "infraPipelinesFull": "ท่อน้ำมัน/ก๊าซ (Nord Stream, TAPI ฯลฯ)",
-          "infraDatacentersFull": "คลัสเตอร์คำนวณ AI >=10,000 GPU เท่านั้น",
           "transportShipping": "ตำแหน่งเรือสด จากเครื่องส่งสัญญาณเรือ",
           "transportDelays": "ความล่าช้าของสนามบินและการหยุดบินภาคพื้น (FAA)",
           "naturalEventsFull": "แผ่นดินไหว (USGS) + พายุ ไฟ ภูเขาไฟ น้ำท่วม (NASA EONET)",
@@ -1520,7 +1519,8 @@
           "no2Activity": "ทิศทางกิจกรรม NO2 จาก Sentinel-5P สำหรับ 167 ประเทศและ 32 กลุ่มอุตสาหกรรม: ช่วง 56 วันล่าสุดเทียบกับวันที่เดียวกันในปีก่อนหน้า หลังใช้แถบตาย 10% มีข้อมูล Copernicus Sentinel ที่ผ่านการดัดแปลง",
           "reservoirLevels": "ระดับผิวน้ำของอ่างเก็บน้ำและทะเลสาบเชิงยุทธศาสตร์จากไลดาร์ดาวเทียม ICESat-2 ของ NASA เทียบกับระดับปกติของเดือนนั้น NASA เผยแพร่การโคจรผ่านแต่ละครั้งประมาณสองเดือนหลังการวัด",
           "techAILabs": "แล็บวิจัย AI ในภาคเอกชน มหาวิทยาลัย รัฐบาล และองค์กรไม่แสวงหาผลกำไร",
-          "cyberIncidents": "องค์กรและประเทศที่รายงานว่าถูกโจมตีในช่วง 7 วันที่ผ่านมา วางตำแหน่งตามประเทศของเหยื่อ โมเดลภาษาอ่านข้อมูลเหยื่อจากหัวข้อข่าวและสรุปเนื้อหาของข่าว โดยแต่ละเครื่องหมายมีลิงก์ไปยังแหล่งข้อมูล"
+          "cyberIncidents": "องค์กรและประเทศที่รายงานว่าถูกโจมตีในช่วง 7 วันที่ผ่านมา วางตำแหน่งตามประเทศของเหยื่อ โมเดลภาษาอ่านข้อมูลเหยื่อจากหัวข้อข่าวและสรุปเนื้อหาของข่าว โดยแต่ละเครื่องหมายมีลิงก์ไปยังแหล่งข้อมูล",
+          "dataCenters": "ศูนย์ข้อมูลทั้งหมดที่เรามีตำแหน่งสำหรับ วงกลมสีม่วงคือแคมปัส AI จาก Epoch AI และ CNAS ดots สีน้ำเงินมาจากแผนที่ของอาสาสมัคร OpenStreetMap และชุดข้อมูล PNNL 2026 (ตำแหน่งและ IT power จาก 451 Research โดย S&P Global) วงกลมที่ใหญ่ขึ้นแสดงถึง power มากขึ้น (IT power สำหรับไซต์ที่จับคู่กับแล้ว facility power สำหรับแคมปัส AI) แคมปัส AI ที่ไม่มี power รายงานจะมีขนาดตามจำนวน GPU ของมัน การรายงานข่าวสารนั้นไม่สม่ำเสมอตามประเทศ"
         },
         "notes": {
           "timeAffects": "ส่งผลต่อ: แผ่นดินไหว, สภาพอากาศ, การประท้วง, การหยุดชะงัก"
@@ -3463,6 +3463,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "ไม่สามารถเปิดเครื่องมือสร้างวิดเจ็ตได้ โปรดโหลดหน้านี้ใหม่แล้วลองอีกครั้ง"
+    },
+    "ukraineSirens": {
+      "checking": "กำลังตรวจสอบการเตือนการโจมตีทางอากาศของยูเครน...",
+      "noAlerts": "ไม่มีการเตือนที่ใช้งานอยู่ในบริเวณที่มีการติดตามจำนวน {{total}} แห่ง",
+      "unavailable": "ฟีดไซเรนไม่พร้อมใช้งาน",
+      "reasonStale": "แสตมป์เวลาของฟีดต้นน้ำมีอายุเกิน 10 นาที — ไม่แสดงการยกเลิกการเตือน",
+      "reasonFrozen": "ฟีดการเตือนต้นน้ำดูเหมือนว่าหยุดชะงัก (ไม่มีการเตือนที่ใช้งานอยู่ใหม่เป็นเวลามากกว่า 24 ชั่วโมง)",
+      "reasonOffline": "ไม่สามารถเข้าถึงฟีดการเตือนการโจมตีทางอากาศของยูเครน",
+      "activeSirens": "{{count}} จาก {{total}} บริเวณอยู่ภายใต้การเตือนการโจมตีทางอากาศ",
+      "clearing": "กำลังยกเลิกการเตือน",
+      "justNow": "เมื่อสักครู่นี้",
+      "infoTooltip": "<strong>เสียงไซเรนยูเครน</strong><br>การเตือนการโจมตีทางอากาศของยูเครนต่อ oblast ผ่าน Ubilling Aerial Alerts โดยตรวจสอบทุก 15 วินาที<br><br>ไม่รวมการเตือนที่ตั้งไว้ตั้งแต่ปี 2022 (จังหวัด Luhansk, Sevastopol, Crimea) และเก็บการเตือนที่ยกเลิกไว้เป็นเวลา 90 วินาทีเพื่อป้องกันการกระพริบ"
     }
   },
   "popups": {
@@ -3782,7 +3794,8 @@
         "freshness": "ภาพรวมชุดข้อมูลที่บันทึกไว้ สถานะและข้อมูลจำเพาะปัจจุบันอาจเปลี่ยนแปลงไปแล้ว",
         "leadSponsor": "ผู้สนับสนุนหลัก (Sovereign AI Index)",
         "budget": "งบประมาณโครงการที่รายงาน",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "ชุดข้อมูล Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ดำเนินการอยู่",
@@ -3796,22 +3809,16 @@
       "sector": "ภาคส่วน",
       "attribution": "ข้อมูล: Epoch AI GPU Clusters",
       "chips": "ชิป",
-      "cluster": {
-        "title": "ศูนย์ข้อมูล {{count}} แห่ง",
-        "totalChips": "ชิปทั้งหมด",
-        "totalPower": "กำลังไฟฟ้าทั้งหมด",
-        "operational": "ดำเนินการอยู่",
-        "planned": "วางแผนแล้ว",
-        "moreDataCenters": "+ ศูนย์ข้อมูลอีก {{count}} แห่ง",
-        "sampledSites": "แสดงรายการตัวอย่าง {{count}} แห่ง"
-      },
       "sectors": {
         "private": "เอกชน",
         "public": "รัฐ",
         "publicPrivate": "รัฐร่วมเอกชน"
       },
       "attributionSovereign": "ข้อมูล: CNAS Sovereign AI Index",
-      "attributionBoth": "ข้อมูล: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "ข้อมูล: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "ข้อมูล: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "ข้อมูล: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "เทียบเท่า H100 (ประมาณการ)"
     },
     "startupHub": {
       "tiers": {
@@ -4507,6 +4514,18 @@
       "sources": "พาดหัวข่าวจากแหล่งที่มา",
       "countryLevel": "ไม่มีองค์กรเดี่ยวใดที่กำหนดให้กับเครื่องหมายนี้",
       "method": "โมเดลภาษาอ่านข้อมูลเหยื่อและประเภทการโจมตีจากหัวข้อข่าวและสรุปเนื้อหาของข่าว เครื่องหมายวางตำแหน่งตามประเทศของเหยื่อ ไม่ใช่ที่อยู่"
+    },
+    "allDataCenter": {
+      "title": "ศูนย์ข้อมูล",
+      "unnamed": "ศูนย์ข้อมูลที่ไม่มีชื่อ",
+      "operator": "ผู้ดำเนินการ",
+      "country": "ประเทศ",
+      "itPower": "ไฟฟ้า IT",
+      "powerSource": "451 Research",
+      "noteOsm": "แมปโดยอาสาสมัคร OpenStreetMap การครอบคลุมไม่สม่ำเสมอตามประเทศ และการระบุในที่นี้ไม่ได้บอกว่าอะไรทำงานอยู่ภายใน",
+      "note451": "ตำแหน่งจากชุดข้อมูลการวิจัย ไม่มีชื่อ การครอบคลุมไม่สม่ำเสมอตามประเทศ",
+      "viewOnOsm": "ดูใน OpenStreetMap",
+      "dataset": "ชุดข้อมูล PNNL Global Data Center Environmental Footprint (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4846,7 +4865,9 @@
       "orefSirens1": "การแจ้งเตือนจรวดและขีปนาวุธของอิสราเอลแบบเรียลไทม์",
       "orefSirens2": "การแมปโซนไซเรนพร้อมการจำแนกภัยคุกคาม",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "การเตือนการโจมตีทางอากาศของยูเครนแบบเรียลไทม์ต่อ oblast",
+      "ukraineSirens2": "ฟีด Kyiv ที่รองรับ DST พร้อมการป้องกันความล้าสมัยและต้นน้ำหยุดชะงัก"
     }
   },
   "auth": {

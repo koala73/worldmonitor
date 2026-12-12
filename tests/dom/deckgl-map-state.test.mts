@@ -965,3 +965,33 @@ describe('DeckGLMap teardown', () => {
     expect(hide).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('DeckGLMap Data Centers retry after a failed load', () => {
+  // A failed load of the mapped sites retries on the next enable. Both off/on changes can land
+  // before the next frame (render() is coalesced), so the layer-setting paths must reset it.
+  const sitesState = (map: DeckGLMap) => map as unknown as { dataCenterSitesState: string };
+
+  it('resets a failed load when the layer is toggled off, before any frame renders', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
+    const { map } = await createMap(initialState({ layers: { ...allLayersOff(), datacenters: true } }));
+    sitesState(map).dataCenterSitesState = 'failed';
+    map.toggleLayer('datacenters');
+    expect(sitesState(map).dataCenterSitesState).toBe('idle');
+    map.toggleLayer('datacenters');
+    expect(map.getState().layers.datacenters).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it('resets a failed load when setLayers turns the layer off, and keeps a load in flight', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
+    const { map } = await createMap(initialState({ layers: { ...allLayersOff(), datacenters: true } }));
+    sitesState(map).dataCenterSitesState = 'failed';
+    map.setLayers({ ...allLayersOff(), datacenters: false });
+    expect(sitesState(map).dataCenterSitesState).toBe('idle');
+    sitesState(map).dataCenterSitesState = 'loading';
+    map.setLayers({ ...allLayersOff(), datacenters: true });
+    map.setLayers({ ...allLayersOff(), datacenters: false });
+    expect(sitesState(map).dataCenterSitesState).toBe('loading');
+    vi.unstubAllGlobals();
+  });
+});

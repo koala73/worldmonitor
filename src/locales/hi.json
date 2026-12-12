@@ -599,7 +599,8 @@
     "fx": "विदेशी मुद्रा दरें",
     "ukmtoIncidents": "UKMTO घटनाएँ",
     "reservoirLevels": "रणनीतिक जल स्तर",
-    "gridDisruptionClock": "अमेरिकी राज्यों में बिजली कटौती की घड़ी"
+    "gridDisruptionClock": "अमेरिकी राज्यों में बिजली कटौती की घड़ी",
+    "ukraineSirens": "यूक्रेन सायरन"
   },
   "commands": {
     "prefixes": {
@@ -1417,7 +1418,7 @@
         "techHQs": "टेक मुख्यालय",
         "accelerators": "त्वरक",
         "cloudRegions": "क्लाउड क्षेत्र",
-        "aiDataCenters": "एआई डेटा केंद्र",
+        "aiDataCenters": "डेटा सेंटर",
         "underseaCables": "सागर के नीचे केबल",
         "internetOutages": "इंटरनेट व्यवधान",
         "cyberThreats": "साइबर खतरे",
@@ -1492,7 +1493,6 @@
         "protestsCount": "{{count}} प्रदर्शन",
         "techHQsCount": "{{count}} टेक मुख्यालय",
         "techEventsCount": "{{count}} टेक ईवेंट",
-        "dataCentersCount": "{{count}} डेटा केंद्र",
         "underseaCable": "सागर के नीचे केबल",
         "pipeline": "पाइपलाइन",
         "conflictZone": "संघर्ष क्षेत्र",
@@ -1623,7 +1623,7 @@
           "techHQs": "मुख्य टेक कंपनियों के कार्यालय",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups स्थान",
           "infraCables": "मुख्य समुद्री फाइबर ऑप्टिक केबल (इंटरनेट बैकबोन)",
-          "infraDatacenters": "एआई कंप्यूट क्लस्टर (>=10,000 GPU)",
+          "infraDatacenters": "कम से कम 10,000 GPUs वाले AI कैंपस, बैंगनी घेरों के रूप में शक्ति के आधार पर आकार दिए गए। WebGL मानचित्र हर दूसरे डेटा सेंटर को भी दिखाता है जिसका हमारे पास स्थान है",
           "infraOutages": "इंटरनेट ब्लैकआउट और सेवा व्यवधान",
           "naturalEventsTech": "भूकंप, तूफान, आग (डेटा केंद्र प्रभावित कर सकते हैं)",
           "weatherAlerts": "राष्ट्रीय मौसम विज्ञान सेवाओं से आधिकारिक गंभीर मौसम चेतावनियाँ (NWS, ECCC, WMO SWIC)",
@@ -1652,7 +1652,6 @@
           "militaryActivity": "लाइव सैन्य विमान और जहाज ट्रैकिंग",
           "infraCablesFull": "प्रमुख समुद्री फाइबर ऑप्टिक केबल (20 मुख्य मार्ग)",
           "infraPipelinesFull": "तेल/गैस पाइपलाइन (नॉर्ड स्ट्रीम, TAPI आदि)",
-          "infraDatacentersFull": "केवल 10,000 या अधिक GPU वाले AI कंप्यूट क्लस्टर",
           "transportShipping": "पोत ट्रांसपोंडर से लाइव पोत स्थिति",
           "transportDelays": "हवाई अड्डे की देरी, ग्राउंड स्टॉप और NOTAM बंद",
           "naturalEventsFull": "भूकंप (USGS) + तूफान, आग, ज्वालामुखी, बाढ़ (NASA EONET)",
@@ -1678,7 +1677,8 @@
           "no2Activity": "167 देशों और 32 औद्योगिक क्लस्टरों के लिए Sentinel-5P NO2 गतिविधि की दिशा: पिछले वर्षों की समान तिथियों की तुलना में नवीनतम 56-दिन की विंडो, 10% डेड बैंड के बाद। इसमें संशोधित Copernicus Sentinel डेटा शामिल है।",
           "reservoirLevels": "नासा के ICESat-2 उपग्रह लिडार से रणनीतिक जलाशयों और झीलों की जल-सतह का स्तर, महीने के सामान्य स्तर की तुलना में। नासा हर पास को मापने के लगभग दो महीने बाद प्रकाशित करता है।",
           "techAILabs": "कॉर्पोरेट, विश्वविद्यालय, सरकारी और गैर-लाभकारी AI अनुसंधान प्रयोगशालाएं",
-          "cyberIncidents": "पिछले 7 दिनों में रिपोर्ट किए गए संगठन और देश जो हमले का शिकार बने, पीड़ित के देश पर रखे गए। एक भाषा मॉडल समाचार सुर्खियों और उनके सारांश से पीड़ित को पढ़ता है; प्रत्येक मार्कर अपने स्रोतों से जुड़ा होता है।"
+          "cyberIncidents": "पिछले 7 दिनों में रिपोर्ट किए गए संगठन और देश जो हमले का शिकार बने, पीड़ित के देश पर रखे गए। एक भाषा मॉडल समाचार सुर्खियों और उनके सारांश से पीड़ित को पढ़ता है; प्रत्येक मार्कर अपने स्रोतों से जुड़ा होता है।",
+          "dataCenters": "हर डेटा सेंटर जिसका हमारे पास स्थान है। बैंगनी वृत्त Epoch AI और CNAS से AI कैंपस हैं; नीली बिंदुएँ OpenStreetMap स्वयंसेवकों के मानचित्र और PNNL 2026 डेटासेट से आती हैं (S&P Global द्वारा 451 Research से स्थान और IT शक्ति)। बड़े वृत्त अधिक शक्ति का मतलब है (मैप की गई साइटों के लिए IT शक्ति, AI कैंपस के लिए सुविधा शक्ति); कोई रिपोर्ट की गई शक्ति के बिना एक AI कैंपस को इसकी GPU संख्या से आकार दिया जाता है। कवरेज देश के आधार पर असमान है"
         },
         "notes": {
           "timeAffects": "प्रभाव: भूकंप, मौसम, प्रदर्शन, व्यवधान"
@@ -3561,6 +3561,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "विजेट बिल्डर खोला नहीं जा सका. पृष्ठ को पुनः लोड करें और फिर से प्रयास करें."
+    },
+    "ukraineSirens": {
+      "checking": "यूक्रेन वायु-हमले की सतर्कता जांच की जा रही है...",
+      "noAlerts": "{{total}} निगरानी क्षेत्रों में कोई सक्रिय सतर्कता नहीं",
+      "unavailable": "सायरन फीड उपलब्ध नहीं है",
+      "reasonStale": "अपस्ट्रीम फीड टाइमस्टैम्प 10 मिनट से पुराना है — सभी-स्पष्ट नहीं दिखा रहे हैं।",
+      "reasonFrozen": "अपस्ट्रीम सतर्कता फीड स्थिर प्रतीत होता है (24 घंटे से अधिक में कोई नई सक्रिय सतर्कता नहीं)।",
+      "reasonOffline": "यूक्रेन वायु-हमले की सतर्कता फीड तक पहुंच में असमर्थ।",
+      "activeSirens": "{{total}} क्षेत्रों में से {{count}} वायु-हमले की सतर्कता के तहत",
+      "clearing": "स्पष्ट हो रहा है",
+      "justNow": "अभी-अभी",
+      "infoTooltip": "<strong>यूक्रेन सायरन</strong><br>Ubilling Aerial Alerts के माध्यम से प्रति-ओब्लास्ट यूक्रेनी वायु-हमले की सतर्कता, हर 15 सेकंड में पोल की जाती है।<br><br>2022 की निरंतर स्टैंडिंग सतर्कताओं (लुहांस्क ओब्लास्ट, सेवास्तोपोल, क्रीमिया) को छोड़ता है और चमकना रोकने के लिए स्पष्ट सतर्कताओं को 90 सेकंड के लिए रखता है।"
     }
   },
   "popups": {
@@ -3880,7 +3892,8 @@
         "freshness": "डेटासेट का सहेजा गया स्नैपशॉट। वर्तमान स्थिति और विनिर्देश बदल सकते हैं।",
         "leadSponsor": "प्रमुख प्रायोजक (Sovereign AI Index)",
         "budget": "रिपोर्ट किया गया प्रोजेक्ट बजट",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers डेटासेट"
       },
       "status": {
         "existing": "चालू",
@@ -3894,22 +3907,16 @@
       "sector": "क्षेत्र",
       "attribution": "डेटा: Epoch AI GPU क्लस्टर्स",
       "chips": "चिप्स",
-      "cluster": {
-        "title": "{{count}} डाटा सेंटर",
-        "totalChips": "कुल चिप्स",
-        "totalPower": "कुल शक्ति",
-        "operational": "चालू",
-        "planned": "योजनाबद्ध",
-        "moreDataCenters": "+ {{count}} और डाटा सेंटर",
-        "sampledSites": "{{count}} साइटों की चुनिंदा सूची दिखा रहा है।"
-      },
       "sectors": {
         "private": "निजी",
         "public": "सार्वजनिक",
         "publicPrivate": "सार्वजनिक/निजी"
       },
       "attributionSovereign": "डेटा: CNAS Sovereign AI Index",
-      "attributionBoth": "डेटा: Epoch AI GPU क्लस्टर्स, CNAS Sovereign AI Index"
+      "attributionBoth": "डेटा: Epoch AI GPU क्लस्टर्स, CNAS Sovereign AI Index",
+      "attributionFrontier": "डेटा: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "डेटा: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 समतुल्य (अनुमानित)"
     },
     "startupHub": {
       "tiers": {
@@ -4606,6 +4613,18 @@
       "sources": "स्रोत सुर्खियां",
       "countryLevel": "इस मार्कर को कोई एकल संगठन नहीं सौंपा गया है।",
       "method": "एक भाषा मॉडल ने इन सुर्खियों और उनके सारांश से पीड़ित और हमले के प्रकार को पढ़ा। मार्कर पीड़ित के देश पर रखा गया है, किसी पते पर नहीं।"
+    },
+    "allDataCenter": {
+      "title": "डेटा सेंटर",
+      "unnamed": "अनाम डेटा सेंटर",
+      "operator": "ऑपरेटर",
+      "country": "देश",
+      "itPower": "IT शक्ति",
+      "powerSource": "451 Research",
+      "noteOsm": "OpenStreetMap स्वयंसेवकों द्वारा मानचित्रित। देश दर देश कवरेज असमान है, और यहाँ सूचीबद्धता का मतलब यह नहीं कि अंदर क्या चलता है।",
+      "note451": "अनुसंधान डेटासेट से स्थान; इसका कोई नाम नहीं है। देश दर देश कवरेज असमान है।",
+      "viewOnOsm": "OpenStreetMap पर देखें",
+      "dataset": "PNNL Global Data Center Environmental Footprint डेटासेट (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4870,7 +4889,9 @@
       "orefSirens1": "रियल-टाइम इज़राइल मिसाइल और रॉकेट अलर्ट",
       "orefSirens2": "सायरन क्षेत्र का नक्शा और खतरे की श्रेणीकरण",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "रीयल-टाइम प्रति-ओब्लास्ट यूक्रेनी वायु-हमले की सतर्कता",
+      "ukraineSirens2": "DST-जागरूक कीव फीड स्टेलनेस और फ्रोजन-अपस्ट्रीम सुरक्षा के साथ"
     }
   },
   "contextMenu": {

@@ -564,6 +564,7 @@
     "populationExposure": "Population Exposure",
     "securityAdvisories": "Security Advisories",
     "orefSirens": "Israel Sirens",
+    "ukraineSirens": "Ukraine Sirens",
     "telegramIntel": "Telegram Intel",
     "xIntel": "X News Accounts",
     "startups": "Startups & venture capital",
@@ -1529,7 +1530,7 @@
         "accelerators": "Accelerators",
         "aiLabs": "AI Research Labs",
         "cloudRegions": "Cloud Regions",
-        "aiDataCenters": "AI Data Centers",
+        "aiDataCenters": "Data Centers",
         "underseaCables": "Undersea Cables",
         "internetOutages": "Internet Disruptions",
         "cyberThreats": "Cyber Threats",
@@ -1603,7 +1604,6 @@
         "protestsCount": "{{count}} protests",
         "techHQsCount": "{{count}} tech HQs",
         "techEventsCount": "{{count}} tech events",
-        "dataCentersCount": "{{count}} data centers",
         "underseaCable": "Undersea Cable",
         "pipeline": "Pipeline",
         "conflictZone": "Conflict Zone",
@@ -1735,7 +1735,7 @@
           "techAccelerators": "Y Combinator, Techstars, 500 Startups locations",
           "techAILabs": "Corporate, university, government and non-profit AI research labs",
           "infraCables": "Major undersea fiber optic cables (internet backbone)",
-          "infraDatacenters": "AI compute clusters >=10,000 GPUs",
+          "infraDatacenters": "AI campuses with at least 10,000 GPUs, as purple circles sized by power. The WebGL map also shows every other data center we have a location for",
           "infraOutages": "Internet blackouts and service disruptions",
           "naturalEventsTech": "Earthquakes, storms, fires (may affect data centers)",
           "weatherAlerts": "Official severe weather alerts from national meteorological services (NWS, ECCC, WMO SWIC)",
@@ -1764,7 +1764,7 @@
           "militaryActivity": "Live military aircraft and vessel tracking",
           "infraCablesFull": "Major undersea fiber optic cables (20 backbone routes)",
           "infraPipelinesFull": "Oil/gas pipelines (Nord Stream, TAPI, etc.)",
-          "infraDatacentersFull": "AI compute clusters >=10,000 GPUs only",
+          "dataCenters": "Every data center we have a location for. Purple circles are AI campuses from Epoch AI and CNAS; blue dots come from OpenStreetMap volunteers' map and the PNNL 2026 dataset (locations and IT power from 451 Research by S&P Global). Larger circles mean more power (IT power for mapped sites, facility power for AI campuses); an AI campus with no reported power is sized from its GPU count. Coverage is uneven by country",
           "transportShipping": "Live vessel positions from ship transponders",
           "transportDelays": "Airport delays, ground stops, and NOTAM closures",
           "naturalEventsFull": "Earthquakes (USGS) + storms, fires, volcanoes, floods (NASA EONET)",
@@ -2108,6 +2108,18 @@
       "historySummary": "{{count}} alerts in 24h — {{waves}} waves",
       "loadingHistory": "Loading history...",
       "infoTooltip": "<strong>Israel Sirens</strong><br>Real-time rocket and missile siren alerts from Israel Home Front Command.<br><br>Data is polled every 10 seconds. A pulsing red indicator means active sirens are sounding."
+    },
+    "ukraineSirens": {
+      "checking": "Checking Ukraine air-raid alerts...",
+      "noAlerts": "No active alerts across {{total}} monitored regions",
+      "unavailable": "Siren feed unavailable",
+      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
+      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
+      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
+      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
+      "clearing": "clearing",
+      "justNow": "just now",
+      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
     },
     "satelliteFires": {
       "region": "Region",
@@ -3939,6 +3951,7 @@
         "region": "Region only",
         "country": "Country only",
         "dataset": "Epoch AI GPU Clusters dataset",
+        "datasetFrontier": "Epoch AI Frontier Data Centers dataset",
         "evidence": "Supporting source",
         "sourceDate": "Source publication date",
         "metadataReviewedAt": "Metadata checked",
@@ -3956,26 +3969,32 @@
       },
       "gpuChipCount": "GPU/CHIP COUNT",
       "chipType": "CHIP TYPE",
+      "h100Equivalent": "H100 EQUIVALENTS (EST.)",
       "power": "POWER",
       "sector": "SECTOR",
       "attribution": "Data: Epoch AI GPU Clusters",
       "attributionSovereign": "Data: CNAS Sovereign AI Index",
       "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
       "chips": "chips",
-      "cluster": {
-        "title": "{{count}} Data Centers",
-        "totalChips": "TOTAL CHIPS",
-        "totalPower": "TOTAL POWER",
-        "operational": "OPERATIONAL",
-        "planned": "PLANNED",
-        "moreDataCenters": "+ {{count}} more data centers",
-        "sampledSites": "Showing a sampled list of {{count}} sites."
-      },
       "sectors": {
         "private": "Private",
         "public": "Public",
         "publicPrivate": "Public/Private"
       }
+    },
+    "allDataCenter": {
+      "title": "Data center",
+      "unnamed": "Unnamed data center",
+      "operator": "OPERATOR",
+      "country": "COUNTRY",
+      "itPower": "IT POWER",
+      "powerSource": "451 Research",
+      "noteOsm": "Mapped by OpenStreetMap volunteers. Coverage is uneven by country, and a listing here does not say what runs inside.",
+      "note451": "Location from a research dataset; it has no name. Coverage is uneven by country.",
+      "viewOnOsm": "View on OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     },
     "startupHub": {
       "tiers": {
@@ -4941,6 +4960,8 @@
     "features": {
       "orefSirens1": "Real-time Israel missile & rocket alerts",
       "orefSirens2": "Siren zone mapping with threat classification",
+      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
+      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards",
       "xIntel1": "Curated X news accounts",
       "xIntel2": "API-fresh posts and permalinks"
     }

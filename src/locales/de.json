@@ -530,7 +530,8 @@
     "fx": "Devisenkurse",
     "ukmtoIncidents": "UKMTO-Vorfälle",
     "reservoirLevels": "Strategische Wasserstände",
-    "gridDisruptionClock": "Stromausfall-Uhr für US-Bundesstaaten"
+    "gridDisruptionClock": "Stromausfall-Uhr für US-Bundesstaaten",
+    "ukraineSirens": "Ukraine-Sirenen"
   },
   "commands": {
     "prefixes": {
@@ -1114,7 +1115,7 @@
         "techHQs": "Tech-Zentralen",
         "accelerators": "Accelerators",
         "cloudRegions": "Cloud-Regionen",
-        "aiDataCenters": "KI-Rechenzentren",
+        "aiDataCenters": "Rechenzentren",
         "underseaCables": "Unterseekabel",
         "internetOutages": "Internet-Störungen",
         "cyberThreats": "Cyber-Bedrohungen",
@@ -1196,7 +1197,6 @@
         "protestsCount": "{{count}} Proteste",
         "techHQsCount": "{{count}} Tech-Zentralen",
         "techEventsCount": "{{count}} Tech-Events",
-        "dataCentersCount": "{{count}} Rechenzentren",
         "underseaCable": "Unterseekabel",
         "pipeline": "Pipeline",
         "conflictZone": "Konfliktzone",
@@ -1327,7 +1327,7 @@
           "techHQs": "Hauptsitze großer Technologieunternehmen",
           "techAccelerators": "Y Combinator, Techstars, 500 Startup-Standorte",
           "infraCables": "Wichtige Unterwasser-Glasfaserkabel (Internet-Backbone)",
-          "infraDatacenters": "KI-Rechencluster >=10.000 GPUs",
+          "infraDatacenters": "AI-Campus mit mindestens 10.000 GPUs als violette Kreise, skaliert nach Leistung. Die WebGL-Karte zeigt auch alle anderen Rechenzentren, für die wir Standortdaten haben",
           "infraOutages": "Internetausfälle und Dienstunterbrechungen",
           "naturalEventsTech": "Erdbeben, Stürme, Brände (kann Rechenzentren beeinträchtigen)",
           "weatherAlerts": "Offizielle Unwetterwarnungen nationaler Wetterdienste (NWS, ECCC, WMO SWIC)",
@@ -1356,7 +1356,6 @@
           "militaryActivity": "Live-Verfolgung von Militärflugzeugen und Schiffen",
           "infraCablesFull": "Wichtige Unterwasser-Glasfaserkabel (20 Backbone-Strecken)",
           "infraPipelinesFull": "Öl-/Gaspipelines (Nord Stream, TAPI usw.)",
-          "infraDatacentersFull": "Nur KI-Rechencluster >=10.000 GPUs",
           "transportShipping": "Live-Schiffspositionen von Schiffstranspondern",
           "transportDelays": "Verspätungen am Flughafen und Bodenstopps (FAA)",
           "naturalEventsFull": "Erdbeben (USGS) + Stürme, Brände, Vulkane, Überschwemmungen (NASA EONET)",
@@ -1382,7 +1381,8 @@
           "no2Activity": "NO2-Aktivitätsrichtung aus Sentinel-5P für 167 Länder und 32 Industriecluster: das jüngste 56-Tage-Fenster gegenüber denselben Daten der Vorjahre, nach einem Totband von 10 %. Enthält modifizierte Copernicus-Sentinel-Daten.",
           "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung.",
           "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore",
-          "cyberIncidents": "Organisationen und Länder, bei denen in den letzten 7 Tagen Angriffe gemeldet wurden, positioniert im Land des Opfers. Ein Sprachmodell extrahiert das Opfer aus Nachrichten-Schlagzeilen und deren Zusammenfassungen; jeder Marker verlinkt auf seine Quellen."
+          "cyberIncidents": "Organisationen und Länder, bei denen in den letzten 7 Tagen Angriffe gemeldet wurden, positioniert im Land des Opfers. Ein Sprachmodell extrahiert das Opfer aus Nachrichten-Schlagzeilen und deren Zusammenfassungen; jeder Marker verlinkt auf seine Quellen.",
+          "dataCenters": "Alle Rechenzentren, für die wir einen Standort haben. Lila Kreise sind KI-Campus von Epoch AI und CNAS; blaue Punkte stammen von OpenStreetMap-Freiwilligen und dem PNNL 2026-Datensatz (Standorte und IT-Leistung von 451 Research by S&P Global). Größere Kreise bedeuten mehr Leistung (IT-Leistung für kartierte Standorte, Anlagenleistung für KI-Campus); ein KI-Campus ohne gemeldete Leistung wird nach seiner GPU-Anzahl dimensioniert. Die Abdeckung ist nach Land ungleichmäßig."
         },
         "notes": {
           "timeAffects": "Betrifft: Erdbeben, Wetter, Proteste, Ausfälle"
@@ -3492,6 +3492,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Der Widget-Generator konnte nicht geöffnet werden. Laden Sie die Seite neu und versuchen Sie es erneut."
+    },
+    "ukraineSirens": {
+      "checking": "Überprüfe ukrainische Luftalarm-Meldungen...",
+      "noAlerts": "Keine aktiven Alarme in {{total}} überwachten Regionen",
+      "unavailable": "Sirenen-Feed nicht verfügbar",
+      "reasonStale": "Upstream-Feed-Zeitstempel älter als 10 Minuten – Entwarnung wird nicht angezeigt.",
+      "reasonFrozen": "Upstream-Alarm-Feed scheint eingefroren (keine neuen aktiven Alarme seit über 24 Stunden).",
+      "reasonOffline": "Kann den ukrainischen Luftalarm-Feed nicht erreichen.",
+      "activeSirens": "{{count}} von {{total}} Regionen unter Luftalarm",
+      "clearing": "wird aufgelöst",
+      "justNow": "gerade eben",
+      "infoTooltip": "<strong>Ukraine-Sirenen</strong><br>Regionale ukrainische Luftalarm-Meldungen pro Oblast von Ubilling Aerial Alerts, alle 15 Sekunden abgerufen.<br><br>Schließt dauernde Alarme von 2022 aus (Oblast Luhansk, Sewastopol, Krim) und hält Entwarnungen 90 Sekunden lang zurück, um Flackern zu vermeiden."
     }
   },
   "popups": {
@@ -3803,7 +3815,8 @@
         "freshness": "Gespeicherter Datensatzstand. Aktueller Status und technische Daten können abweichen.",
         "leadSponsor": "Leitender Sponsor (Sovereign AI Index)",
         "budget": "Gemeldetes Projektbudget",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers-Datensatz"
       },
       "status": {
         "existing": "BETRIEBSFÄHIG",
@@ -3817,22 +3830,16 @@
       "sector": "SEKTOR",
       "attribution": "Daten: Epoch AI GPU-Cluster",
       "chips": "Chips",
-      "cluster": {
-        "title": "{{count}} Rechenzentren",
-        "totalChips": "GESAMT-CHIPS",
-        "totalPower": "GESAMTLEISTUNG",
-        "operational": "BETRIEBSFÄHIG",
-        "planned": "GEPLANT",
-        "moreDataCenters": "+ {{count}} weitere Rechenzentren",
-        "sampledSites": "Stichprobenartige Anzeige von {{count}} Standorten."
-      },
       "sectors": {
         "private": "Privat",
         "public": "Öffentlich",
         "publicPrivate": "Öffentlich/Privat"
       },
       "attributionSovereign": "Daten: CNAS Sovereign AI Index",
-      "attributionBoth": "Daten: Epoch AI GPU-Cluster, CNAS Sovereign AI Index"
+      "attributionBoth": "Daten: Epoch AI GPU-Cluster, CNAS Sovereign AI Index",
+      "attributionFrontier": "Daten: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Daten: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100-ÄQUIVALENTE (GESCHÄTZT)"
     },
     "startupHub": {
       "tiers": {
@@ -4537,6 +4544,18 @@
       "sources": "Quellen-Schlagzeilen",
       "countryLevel": "Diesem Marker ist keine einzelne Organisation zugeordnet.",
       "method": "Ein Sprachmodell hat das Opfer und die Angriffsart aus diesen Schlagzeilen und deren Zusammenfassungen extrahiert. Der Marker wird im Land des Opfers positioniert, nicht unter einer Adresse."
+    },
+    "allDataCenter": {
+      "title": "Rechenzentrum",
+      "unnamed": "Namenloses Rechenzentrum",
+      "operator": "BETREIBER",
+      "country": "LAND",
+      "itPower": "IT-LEISTUNG",
+      "powerSource": "451 Research",
+      "noteOsm": "Kartografiert von OpenStreetMap-Freiwilligen. Die Abdeckung ist nach Land ungleichmäßig, und ein Eintrag hier sagt nichts über den Inhalt aus.",
+      "note451": "Standort aus einem Forschungsdatensatz; hat keinen Namen. Die Abdeckung ist nach Land ungleichmäßig.",
+      "viewOnOsm": "Auf OpenStreetMap anzeigen",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4876,7 +4895,9 @@
       "orefSirens1": "Echtzeitwarnungen bei Raketen- und Lenkflugkörperangriffen auf Israel",
       "orefSirens2": "Sirenenzonenkartierung mit Bedrohungsklassifizierung",
       "xIntel1": "Kuratierte X-Nachrichtenkonten",
-      "xIntel2": "Aktuelle API-Beiträge und Permalinks"
+      "xIntel2": "Aktuelle API-Beiträge und Permalinks",
+      "ukraineSirens1": "Echtzeit-Luftalarm-Meldungen pro Oblast in der Ukraine",
+      "ukraineSirens2": "Sommerzeit-bewusster Kyjiw-Feed mit Veraltungs- und Frozen-Upstream-Schutzmaßnahmen"
     }
   },
   "auth": {

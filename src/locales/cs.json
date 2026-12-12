@@ -534,7 +534,8 @@
     "fx": "Kurzy zahraniční měny",
     "ukmtoIncidents": "Incidenty UKMTO",
     "reservoirLevels": "Strategické vodní hladiny",
-    "gridDisruptionClock": "Časomíra výpadků elektřiny ve státech USA"
+    "gridDisruptionClock": "Časomíra výpadků elektřiny ve státech USA",
+    "ukraineSirens": "Ukrajinské sirény"
   },
   "commands": {
     "prefixes": {
@@ -1265,7 +1266,7 @@
         "techHQs": "Tech centrály",
         "accelerators": "Akcelerátory",
         "cloudRegions": "Cloud regiony",
-        "aiDataCenters": "AI datová centra",
+        "aiDataCenters": "Datová centra",
         "underseaCables": "Podmořské kabely",
         "internetOutages": "Výpadky internetu",
         "cyberThreats": "Kybernetické hrozby",
@@ -1340,7 +1341,6 @@
         "protestsCount": "počet protestů: {{count}}",
         "techHQsCount": "{{count}} tech centrál",
         "techEventsCount": "{{count}} tech událostí",
-        "dataCentersCount": "{{count}} datových center",
         "underseaCable": "Podmořský kabel",
         "pipeline": "Potrubí",
         "conflictZone": "Zóna konfliktu",
@@ -1483,7 +1483,7 @@
           "techHQs": "Centrály velkých tech společností",
           "techAccelerators": "Lokace Y Combinator, Techstars, 500 Startups",
           "infraCables": "Hlavní podmořské optické kabely (páteř internetu)",
-          "infraDatacenters": "Výpočetní clustery AI >=10 000 GPU",
+          "infraDatacenters": "AI kampusy s nejméně 10 000 GPU, zobrazeny fialově podle jejich výkonu. Mapa WebGL také ukazuje všechna ostatní datová centra, jejichž polohu máme",
           "infraOutages": "Výpadky internetu a narušení služeb",
           "naturalEventsTech": "Zemětřesení, bouře, požáry (mohou ovlivnit datová centra)",
           "weatherAlerts": "Oficiální varování před nebezpečným počasím od národních meteorologických služeb (NWS, ECCC, WMO SWIC)",
@@ -1512,7 +1512,6 @@
           "militaryActivity": "Živé sledování vojenských letadel a plavidel",
           "infraCablesFull": "Hlavní podmořské optické kabely (20 páteřních tras)",
           "infraPipelinesFull": "Ropovody/plynovody (Nord Stream, TAPI atd.)",
-          "infraDatacentersFull": "Pouze výpočetní clustery AI >=10 000 GPU",
           "transportShipping": "Živé polohy plavidel z transpondérů plavidel",
           "transportDelays": "Zpoždění na letištích a pozastavení provozu (FAA)",
           "naturalEventsFull": "Zemětřesení (USGS) + bouře, požáry, sopky, povodně (NASA EONET)",
@@ -1538,7 +1537,8 @@
           "no2Activity": "Směr aktivity NO2 ze Sentinel-5P pro 167 zemí a 32 průmyslových klastrů: poslední 56denní okno oproti stejným datům v předchozích letech, po 10% mrtvém pásmu. Obsahuje upravená data Copernicus Sentinel.",
           "reservoirLevels": "Výška vodní hladiny strategických nádrží a jezer ze satelitního lidaru NASA ICESat-2 ve srovnání s obvyklou hladinou pro daný měsíc. NASA zveřejňuje každý přelet asi dva měsíce po měření.",
           "techAILabs": "Podniková, univerzitní, státní a nezisková AI výzkumná centra",
-          "cyberIncidents": "Organizace a státy, o kterých bylo hlášeno, že byly napadeny v poslední den, umístěné v zemi oběti. Jazykový model čte oběť z titulků zpráv a jejich shrnutí; každý značka propojuje své zdroje."
+          "cyberIncidents": "Organizace a státy, o kterých bylo hlášeno, že byly napadeny v poslední den, umístěné v zemi oběti. Jazykový model čte oběť z titulků zpráv a jejich shrnutí; každý značka propojuje své zdroje.",
+          "dataCenters": "Každé datové centrum, jehož polohu máme. Fialové kruhy jsou AI kampusy od Epoch AI a CNAS; modré body pocházejí z map dobrovolníků OpenStreetMap a datové sady PNNL 2026 (polohy a IT výkon z 451 Research od S&P Global). Větší kruhy znamenají vyšší výkon (IT výkon pro mapované lokality, výkon zařízení pro AI kampusy); AI kampus bez hlášeného výkonu je dimenzován podle počtu GPU. Pokrytí se liší podle země"
         },
         "notes": {
           "timeAffects": "Ovlivňuje: Zemětřesení, Počasí, Protesty, Výpadky"
@@ -3550,6 +3550,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Tvůrce widgetů se nepodařilo otevřít. Znovu načtěte stránku a zkuste to prosím znovu."
+    },
+    "ukraineSirens": {
+      "checking": "Kontrola ukrajinských varovných signálů...",
+      "noAlerts": "Žádné aktivní výstrahy v {{total}} monitorovaných regionech",
+      "unavailable": "Zdroj sirén není dostupný",
+      "reasonStale": "Časové razítko upstream zdroje je starší než 10 minut — neukazuji všechno-jasno.",
+      "reasonFrozen": "Upstream zdroj výstrah se zdá být zamrzlý (žádné nové aktivní výstrahy více než 24 hodin).",
+      "reasonOffline": "Nelze dosáhnout na zdroj ukrajinských varovných signálů.",
+      "activeSirens": "{{count}} z {{total}} regionů pod varovným signálem",
+      "clearing": "zrušování",
+      "justNow": "právě teď",
+      "infoTooltip": "<strong>Ukrajinské sirény</strong><br>Varovné signály pro jednotlivé oblasti Ukrajiny prostřednictvím Ubilling Aerial Alerts, kontrolovány každých 15 sekund.<br><br>Vylučuje trvalé výstrahy z roku 2022 (Luhanská oblast, Sevastopol, Krym) a ponechává zrušené výstrahy na 90 sekund, aby se zabránilo blikání."
     }
   },
   "popups": {
@@ -3861,7 +3873,8 @@
         "freshness": "Uložený snímek datové sady. Aktuální stav a specifikace se mohly změnit.",
         "leadSponsor": "Hlavní sponzor (Sovereign AI Index)",
         "budget": "Hlášený rozpočet projektu",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Datová sada Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "V PROVOZU",
@@ -3875,22 +3888,16 @@
       "sector": "SEKTOR",
       "attribution": "Data: Epoch AI GPU Clusters",
       "chips": "čipů",
-      "cluster": {
-        "title": "{{count}} Datových center",
-        "totalChips": "CELKEM ČIPŮ",
-        "totalPower": "CELKEM VÝKON",
-        "operational": "V PROVOZU",
-        "planned": "PLÁNOVANÉ",
-        "moreDataCenters": "+ {{count}} dalších datových center",
-        "sampledSites": "Zobrazen vzorkovaný seznam {{count}} lokalit."
-      },
       "sectors": {
         "private": "Soukromý",
         "public": "Veřejný",
         "publicPrivate": "Veřejný/soukromý"
       },
       "attributionSovereign": "Údaje: CNAS Sovereign AI Index",
-      "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EKVIVALENTY (ODHADNUTO)"
     },
     "startupHub": {
       "tiers": {
@@ -4597,6 +4604,18 @@
       "sources": "Titulky zdrojů",
       "countryLevel": "K tomuto značce není přiřazena žádná jediná organizace.",
       "method": "Jazykový model přečetl oběť a typ útoku z těchto titulků a jejich shrnutí. Značka je umístěna v zemi oběti, nikoli na adrese."
+    },
+    "allDataCenter": {
+      "title": "Datové centrum",
+      "unnamed": "Nepojmenované datové centrum",
+      "operator": "OPERÁTOR",
+      "country": "ZEMĚ",
+      "itPower": "IT VÝKON",
+      "powerSource": "451 Research",
+      "noteOsm": "Zmapováno dobrovolníky OpenStreetMap. Pokrytí se liší podle zemí a uvedení zde nic neříká o tom, co se v něm provozuje.",
+      "note451": "Lokace z databáze výzkumu; nemá název. Pokrytí se liší podle zemí.",
+      "viewOnOsm": "Zobrazit na OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4936,7 +4955,9 @@
       "orefSirens1": "Výstrahy na rakety a střely v Izraeli v reálném čase",
       "orefSirens2": "Mapování zón sirén s klasifikací hrozby",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Varovné signály pro jednotlivé oblasti Ukrajiny v reálném čase",
+      "ukraineSirens2": "Kyjevský zdroj s DST vědomím s ochrannými prvky proti zastarání a zamrznutí upstream"
     }
   },
   "auth": {

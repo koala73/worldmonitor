@@ -49,6 +49,8 @@ import {
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
 import { markerStackOffsets } from './marker-stack-offsets';
+import { drawsOnSvgMap } from './datacenter-popup-format';
+import { aiDataCenterDotRadius, aiDataCenterSizingMW, orderForDrawing } from './map/data-center-dot-style';
 import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
@@ -158,15 +160,15 @@ interface WorldTopology extends Topology {
 }
 
 /**
- * The AI data centres the SVG overlay actually draws (>=10k GPUs). Hoisted to
- * module scope so the overlay marker budget (#7112) plans on exactly the list
- * the render loop iterates, rather than on a superset that would spend fair
- * share on markers that were never going to appear.
+ * The AI data centres the SVG overlay actually draws (>=10k accelerators, see
+ * drawsOnSvgMap). Hoisted to module scope so the overlay marker budget (#7112)
+ * plans on exactly the list the render loop iterates, rather than on a superset
+ * that would spend fair share on markers that were never going to appear.
  */
-const MIN_AI_DATA_CENTER_GPU_COUNT = 10000;
-const RENDERABLE_AI_DATA_CENTERS = AI_DATA_CENTERS.filter(
-  (dc) => (dc.chipCount || 0) >= MIN_AI_DATA_CENTER_GPU_COUNT,
-);
+// Largest first, so a smaller campus draws on top and stays clickable.
+const RENDERABLE_AI_DATA_CENTERS = orderForDrawing(AI_DATA_CENTERS.filter(drawsOnSvgMap), aiDataCenterSizingMW);
+/** The WebGL map zoom whose Data Centers circle sizes the SVG map reuses. */
+const SVG_DATACENTER_SIZE_ZOOM = 2;
 const AI_DATA_CENTER_STACK_OFFSETS = markerStackOffsets(RENDERABLE_AI_DATA_CENTERS, 18);
 
 /**
@@ -1077,7 +1079,7 @@ export class MapComponent {
       helpItem(label('underseaCables'), 'infraCablesFull'),
       helpItem(label('pipelines'), 'infraPipelinesFull'),
       helpItem(label('internetOutages'), 'infraOutages'),
-      helpItem(label('aiDataCenters'), 'infraDatacentersFull'),
+      helpItem(label('aiDataCenters'), 'infraDatacenters'),
       helpItem(label('cyberThreats'), 'infraCyberThreats'),
     ])}
         ${helpSection('transport', [
@@ -1182,7 +1184,7 @@ export class MapComponent {
         <div class="map-legend-item"><span class="legend-dot" style="background:#06b6d4"></span>${escapeHtml(t('components.deckgl.layers.startupHubs'))}</div>
         <div class="map-legend-item"><span class="legend-dot" style="background:#f59e0b"></span>${escapeHtml(t('components.deckgl.layers.cloudRegions'))}</div>
         <div class="map-legend-item"><span class="map-legend-icon" style="color:#a855f7">📅</span>${escapeHtml(t('components.deckgl.layers.techEvents'))}</div>
-        <div class="map-legend-item"><span class="map-legend-icon" style="color:#4ecdc4">💾</span>${escapeHtml(t('components.deckgl.layers.aiDataCenters'))}</div>
+        <div class="map-legend-item"><span class="legend-dot" style="background:#8844ff"></span>${escapeHtml(t('components.deckgl.layers.aiDataCenters'))}</div>
       `;
     } else if (SITE_VARIANT === 'happy') {
       html = `
@@ -2635,10 +2637,10 @@ export class MapComponent {
     const offset = AI_DATA_CENTER_STACK_OFFSETS.get(dc.id);
     if (offset) div.style.translate = offset.map((px) => `calc(${px}px * var(--marker-scale, 1))`).join(' ');
 
-    const icon = document.createElement('div');
-    icon.className = 'datacenter-icon';
-    icon.textContent = '🖥️';
-    div.appendChild(icon);
+    // Same power scale as the WebGL map, at its world-zoom band; the wrapper's counter-scale keeps the
+    // circle the same number of screen pixels at every zoom.
+    div.style.setProperty('--dc-size', `${(2 * aiDataCenterDotRadius(dc, SVG_DATACENTER_SIZE_ZOOM)).toFixed(1)}px`);
+    div.setAttribute('aria-label', dc.name);
 
     div.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -3416,7 +3418,7 @@ export class MapComponent {
     }
 
     // AI Data Centers (always HTML - icons; RENDERABLE_AI_DATA_CENTERS is the
-    // >=10k-GPU list, shared with the overlay budget plan)
+    // >=10k-accelerator list, shared with the overlay budget plan)
     if (this.state.layers.datacenters) {
       RENDERABLE_AI_DATA_CENTERS.forEach((dc) => {
         if (this.isOverlayMarkerCut(dc)) return;

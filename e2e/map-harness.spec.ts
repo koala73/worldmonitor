@@ -361,7 +361,8 @@ test.describe('DeckGL map harness', () => {
         return await page.evaluate(() => {
           const w = window as HarnessWindow;
           const layers = w.__mapHarness?.getDeckLayerSnapshot() ?? [];
-          return layers.find((layer) => layer.id === 'datacenter-clusters-layer')?.dataCount ?? 0;
+          // Data centers draw as power-sized circles at every zoom, with no count clusters.
+          return layers.find((layer) => layer.id === 'datacenters-layer')?.dataCount ?? 0;
         });
       }, { timeout: 20000 })
       .toBeGreaterThan(0);
