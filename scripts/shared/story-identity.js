@@ -318,9 +318,10 @@ function contentTokens(text) {
   return kept;
 }
 
-/** @param {Float64Array} vec @param {Map<string, number>} features @param {string} feature @param {number} weight */
+/** @param {Float64Array | null} vec @param {Map<string, number>} features @param {string} feature @param {number} weight */
 function addFeature(vec, features, feature, weight) {
   features.set(feature, (features.get(feature) || 0) + weight);
+  if (!vec) return;
   let idx;
   let sign;
   if (featureHashKey) {
@@ -354,8 +355,8 @@ function l2normalize(vec) {
 }
 
 /**
- * The default lexical vectorizer — DUAL VIEW. Returns two L2-normalized
- * 512-dim views of the same text:
+ * The default lexical vectorizer builds two L2-normalized feature maps
+ * and optionally projects each into 512 dimensions.
  *   - `u` (uniform): every token feature at flat weight. Sensitive to
  *     action/verb substitutions ("seizes tanker" vs "threatens to
  *     close") that entity weighting would wash out.
@@ -372,16 +373,16 @@ function l2normalize(vec) {
  * Returns null for texts with no usable tokens (callers treat null as
  * "cannot match" — never same-story).
  * @param {string} text
- * @returns {{ u: Float64Array; b: Float64Array } | null}
+ * @param {boolean} [includeProjection] Include dense projections for public vector consumers.
  */
-function lexicalStoryVector(text) {
+function lexicalStoryVector(text, includeProjection = true) {
   const tokens = contentTokens(text);
   if (tokens.length === 0) return null;
   activeFeatureHashSalt();
   const fu = new Map();
   const fb = new Map();
-  const u = new Float64Array(DIM);
-  const b = new Float64Array(DIM);
+  const u = includeProjection ? new Float64Array(DIM) : null;
+  const b = includeProjection ? new Float64Array(DIM) : null;
   for (let i = 0; i < tokens.length; i++) {
     const { tok, boost } = tokens[i];
     addFeature(u, fu, `w:${tok}`, WEIGHT_TOKEN);
@@ -408,15 +409,17 @@ function lexicalStoryVector(text) {
       }
     }
   }
-  const un = l2normalize(u);
-  const bn = l2normalize(b);
+  if (u && b) {
+    l2normalize(u);
+    l2normalize(b);
+  }
   // Token set rides along for the containment rescue in
   // cosineSimilarity — severe RSS truncation (a headline cut to ~40% of
   // its tokens) drops the cosine below threshold even though the short
   // form is a strict subset of the long form. The old word-overlap
   // dedup metric (|∩|/min) handled exactly this class; keep that
   // guarantee via token containment.
-  return { u: un, b: bn, t: new Set(tokens.map((entry) => entry.tok)),
+  return { u, b, t: new Set(tokens.map((entry) => entry.tok)),
     e: foldEntityVariants(tokens.filter((entry) => entry.entity).map((entry) => entry.tok)),
     f: { u: normalizeFeatures(fu), b: normalizeFeatures(fb) } };
 }
@@ -602,7 +605,11 @@ const MAX_CANDIDATE_BUCKET = 250;
  */
 export function clusterTexts(texts, opts = {}) {
   const threshold = typeof opts.threshold === 'number' ? opts.threshold : STORY_SIMILARITY_THRESHOLD;
-  const vectors = texts.map((t) => storyVector(t));
+  // Lexical pairs use exact feature maps in cosineSimilarity. Skipping both
+  // unused projections saves 8 KiB per headline across a full digest.
+  const vectors = activeVectorizer === lexicalStoryVector
+    ? texts.map((t) => lexicalStoryVector(t, false))
+    : texts.map((t) => storyVector(t));
   const tokenViews = texts.map((t) => candidateTokenSets(t));
   const tokenSets = tokenViews.map(({ primary, fallback }) => primary.size ? primary : fallback);
   const needsFallback = tokenViews.some(({ primary }) => primary.size === 0);
