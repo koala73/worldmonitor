@@ -223,6 +223,7 @@ async function authFetch(
   init?: RequestInit,
   expectedUserId?: string,
   waitSignal?: AbortSignal | null,
+  perAttemptTimeoutMs?: number,
 ): Promise<Response> {
   // Pin the identity for the whole call, including the retry. `expectedUserId`
   // is opt-in and most callers in this file omit it (every setter reached from
@@ -233,7 +234,10 @@ async function authFetch(
   // current when the call started gives those callers the same protection the
   // activation wizard asks for explicitly.
   const pinnedUserId = expectedUserId ?? clientDeps.getCurrentClerkUser()?.id;
-  const first = await sendOnce(path, init, pinnedUserId);
+  const attemptInit = (): RequestInit | undefined => perAttemptTimeoutMs
+    ? { ...init, signal: AbortSignal.timeout(perAttemptTimeoutMs) }
+    : init;
+  const first = await sendOnce(path, attemptInit(), pinnedUserId);
   if (first.status !== 503) return first;
 
   // No identity could be pinned — `getCurrentClerkUser()` is a synchronous
@@ -253,7 +257,7 @@ async function authFetch(
   if (delayMs === null) return first;
 
   await clientDeps.sleep(delayMs, waitSignal ?? init?.signal ?? null);
-  return sendOnce(path, init, pinnedUserId);
+  return sendOnce(path, attemptInit(), pinnedUserId);
 }
 
 export async function getChannelsData(
@@ -414,9 +418,7 @@ export async function saveNotionConfig(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'set-notion-config', ...config }),
-      // Bound each queued POST so a stalled request cannot wedge the save queue.
-      signal: AbortSignal.timeout(15_000),
-    }, expectedUserId, signal);
+    }, expectedUserId, signal, 15_000);
     if (res.status === 409) {
       throw new NotionConnectionChangedError(
         await notionResponseErrorMessage(res, 'Notion connection changed. Reloading destinations.'),

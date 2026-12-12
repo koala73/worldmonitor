@@ -244,6 +244,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
         notionTargetTitle: autoTarget.title,
         ...(autoTarget.titleProperty ? { notionTitleProperty: autoTarget.titleProperty } : {}),
       } : {}),
+      scheduleWelcome: true,
     }),
     signal: AbortSignal.timeout(8000),
   }).catch(() => null);
@@ -254,15 +255,20 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
     ok?: unknown;
     isNew?: unknown;
     hasTarget?: unknown;
+    durableWelcomeScheduling?: unknown;
   } | null;
   let isNew = false;
   let hasTarget = Boolean(autoTarget);
+  let durableWelcomeScheduled = false;
   if (stored && stored.ok === true) {
     isNew = stored.isNew === true;
     hasTarget = typeof stored.hasTarget === 'boolean' ? stored.hasTarget : Boolean(autoTarget);
+    durableWelcomeScheduled = stored.durableWelcomeScheduling === true;
   } else {
     // Response body was truncated after HTTP 200; confirm the new token envelope
     // was actually stored before reporting success or deriving needsTarget.
+    // Because scheduleWelcome: true was sent, Convex already scheduled the durable
+    // first-connect welcome atomically with the channel write when isNew && hasTarget.
     const checkRes = await fetch(`${CONVEX_SITE_URL}/relay/notification-channels`, {
       method: 'POST',
       headers: {
@@ -283,8 +289,9 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
       return errorAndClose('storage_failed');
     }
     hasTarget = typeof checkData?.channel?.notionTargetId === 'string' && checkData.channel.notionTargetId.length > 0;
+    durableWelcomeScheduled = true;
   }
-  if (isNew && hasTarget) {
+  if (!durableWelcomeScheduled && isNew && hasTarget) {
     ctx.waitUntil(publishWelcome(UPSTASH_URL, UPSTASH_TOKEN, userId, 'notion'));
   }
 

@@ -1598,8 +1598,14 @@ http.route({
           notionTargetType: body.notionTargetType,
           notionTargetTitle: body.notionTargetTitle,
           notionTitleProperty: body.notionTitleProperty,
+          scheduleWelcome: body.scheduleWelcome === true,
         });
-        return new Response(JSON.stringify({ ok: true, isNew: notionResult.isNew, hasTarget: notionResult.hasTarget }), { status: 200, headers: { "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({
+          ok: true,
+          isNew: notionResult.isNew,
+          hasTarget: notionResult.hasTarget,
+          durableWelcomeScheduling: body.scheduleWelcome === true,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
 
       if (action === "set-notion-config") {

@@ -1305,7 +1305,7 @@ describe("notificationChannels — Notion OAuth channel", () => {
       }),
     });
     expect(connectRes.status).toBe(200);
-    expect(await connectRes.json()).toEqual({ ok: true, isNew: true, hasTarget: false });
+    expect(await connectRes.json()).toEqual({ ok: true, isNew: true, hasTarget: false, durableWelcomeScheduling: false });
 
     const getRes = await t.fetch("/relay/notification-channels", {
       method: "POST",

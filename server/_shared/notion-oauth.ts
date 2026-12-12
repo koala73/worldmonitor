@@ -338,6 +338,7 @@ export async function refreshNotionOAuthToken(params: {
   clientSecret: string;
   fetchImpl?: typeof fetch;
   userAgent?: string;
+  timeoutMs?: number;
 }): Promise<NotionTokenRefreshResult> {
   const fetchImpl = params.fetchImpl ?? ((...args) => globalThis.fetch(...args));
   const res = await fetchImpl(`${NOTION_API_BASE}/oauth/token`, {
@@ -352,7 +353,7 @@ export async function refreshNotionOAuthToken(params: {
       grant_type: 'refresh_token',
       refresh_token: params.refreshToken,
     }),
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(params.timeoutMs ?? 10000),
   }).catch(() => null);
 
   if (!res) return { ok: false, status: 502, errorCode: 'network_error' };

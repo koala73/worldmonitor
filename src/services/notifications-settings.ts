@@ -1543,7 +1543,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             countryPicker = null;
           }
 
-          // Reconcile Notion first-channel setup completed while settings was closed.
+          // Reconcile Notion first-channel setup completed while settings was closed
+          // (defer alert-rule creation until countryPicker is initialized below so
+          // followed countries are preserved on the new rule).
+          let pendingNotionFirstRule = false;
           if (pendingNotionOAuthCompletion && pendingNotionOAuthCompletion.userId === renderedUserId) {
             const pending = pendingNotionOAuthCompletion;
             pendingNotionOAuthCompletion = null;
@@ -1552,14 +1555,13 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                 openNotionPickerAfterReload = true;
               }
               if (isPro && !existingRule) {
-                saveRuleWithNewChannel('notion');
-                return;
+                pendingNotionFirstRule = true;
               }
             }
           }
 
           runOnRendered();
-          if (openNotionPickerAfterReload) {
+          if (openNotionPickerAfterReload && !pendingNotionFirstRule) {
             openNotionPickerAfterReload = false;
             const notionRow = contentEl.querySelector<HTMLElement>('[data-channel-type="notion"]');
             if (notionRow && latestNotionChannel?.verified) {
@@ -1627,6 +1629,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             },
           });
           refreshScopeWarn();
+
+          if (pendingNotionFirstRule) {
+            saveRuleWithNewChannel('notion');
+          }
 
           // #4273: a free-account autosave keeps paid channels out of the
           // stored rule (the server rejects them), so after an upgrade the

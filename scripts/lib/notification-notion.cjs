@@ -474,7 +474,7 @@ function classifyNotionError(result, deliveryErrorClass) {
   return 'Delivery failed';
 }
 
-function isCompatibleReloadedChannel(original, reloaded) {
+function isCompatibleReloadedChannel(original, reloaded, mode = 'create_page') {
   if (!reloaded || typeof reloaded !== 'object' || !reloaded.tokenEnvelope) return false;
   if (reloaded.verified === false) return false;
   if (original.linkedAt !== undefined && reloaded.linkedAt !== original.linkedAt) return false;
@@ -482,6 +482,11 @@ function isCompatibleReloadedChannel(original, reloaded) {
   if (reloaded.notionTargetId !== original.notionTargetId) return false;
   if ((reloaded.notionTargetType || 'page') !== (original.notionTargetType || 'page')) return false;
   if ((reloaded.notionTargetGeneration ?? 0) !== (original.notionTargetGeneration ?? 0)) return false;
+  // For update_latest_brief digests, stop as superseded if the user switched to create_page.
+  // Do not apply to create_page / realtime alert sends, which always create new pages.
+  if (mode === 'update_latest_brief' && reloaded.notionWriteMode !== undefined && reloaded.notionWriteMode !== 'update_latest_brief') {
+    return false;
+  }
   return true;
 }
 
@@ -567,7 +572,7 @@ async function deliverNotionDocument({
             } catch {
               continue;
             }
-            if (!isCompatibleReloadedChannel(channel, reloaded)) {
+            if (!isCompatibleReloadedChannel(channel, reloaded, mode)) {
               connectionSuperseded = true;
               return null;
             }
@@ -605,7 +610,7 @@ async function deliverNotionDocument({
           transientRefreshFailure = true;
           return null;
         }
-        if (!isCompatibleReloadedChannel(channel, reloaded)) {
+        if (!isCompatibleReloadedChannel(channel, reloaded, mode)) {
           connectionSuperseded = true;
           return null;
         }
@@ -666,7 +671,7 @@ async function deliverNotionDocument({
           if (typeof reloadChannel === 'function') {
             try {
               const reloaded = await reloadChannel(userId);
-              if (isCompatibleReloadedChannel(channel, reloaded) && reloaded.tokenEnvelope === nextTokenEnvelope) {
+              if (isCompatibleReloadedChannel(channel, reloaded, mode) && reloaded.tokenEnvelope === nextTokenEnvelope) {
                 committedByUs = true;
               }
             } catch {

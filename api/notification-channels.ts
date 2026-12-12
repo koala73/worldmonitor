@@ -871,9 +871,11 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
       }
 
       if (action === 'list-notion-targets') {
-        // One shared Edge deadline (20s) across read, refresh, and search so we always
-        // finish and release any refresh lock before Vercel Edge's 25s response limit.
+        // One shared Edge deadline (20s) across read, refresh, persistence, and search so
+        // we always release any lock and respond before Vercel Edge's 25s limit.
         const edgeDeadline = Date.now() + 20_000;
+        const stepTimeoutMs = (capMs: number, reserveMs = 2500): number =>
+          Math.min(capMs, edgeDeadline - Date.now() - reserveMs);
         const startCursor = typeof body.cursor === 'string' && body.cursor.trim()
           ? body.cursor.trim().slice(0, 200)
           : undefined;
@@ -881,7 +883,11 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           ? body.query.trim().slice(0, 100)
           : undefined;
 
-        const rawResp = await convexRelay({ action: 'get-notion-raw', userId: session.userId });
+        const initialReadMs = stepTimeoutMs(8000, 4000);
+        const rawResp = await convexRelay(
+          { action: 'get-notion-raw', userId: session.userId },
+          AbortSignal.timeout(Math.max(1000, initialReadMs)),
+        );
         if (!rawResp.ok) {
           console.error('[notification-channels] POST list-notion-targets relay error:', rawResp.status);
           return finish(json({ error: 'Could not load Notion connection.' }, 502, corsHeaders));
@@ -918,7 +924,12 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
         let activeLinkedAt = ch.linkedAt;
 
         const reloadConfirmedToken = async (): Promise<RefreshOutcome> => {
-          const reloadResp = await convexRelay({ action: 'get-notion-raw', userId: session.userId });
+          const ms = stepTimeoutMs(4000, 2000);
+          if (ms < 500) return { ok: false, transient: true };
+          const reloadResp = await convexRelay(
+            { action: 'get-notion-raw', userId: session.userId },
+            AbortSignal.timeout(ms),
+          );
           if (!reloadResp.ok) return { ok: false, transient: true };
           const reloaded = await reloadResp.json().catch(() => null) as { channel?: typeof ch | null } | null;
           if (!reloaded || !Object.prototype.hasOwnProperty.call(reloaded, 'channel')) {
@@ -942,10 +953,16 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           if (!ch.refreshTokenEnvelope || !clientId || !clientSecret || typeof ch.linkedAt !== 'number') {
             return { ok: false, transient: false };
           }
+          // Require enough remaining Edge budget to reload, rotate, persist, and release the lock.
+          if (edgeDeadline - Date.now() < 6000) {
+            return { ok: false, transient: true };
+          }
           const lockKey = `wm:notion:refresh-lock:${session.userId}`;
           const lockVal = crypto.randomUUID();
           let acquired = false;
           if (UPSTASH_URL && UPSTASH_TOKEN) {
+            const lockTimeout = stepTimeoutMs(2500, 4000);
+            if (lockTimeout < 500) return { ok: false, transient: true };
             const lockRes = await notificationChannelsDeps.fetch(`${UPSTASH_URL}/pipeline`, {
               method: 'POST',
               headers: {
@@ -953,9 +970,9 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
                 'Content-Type': 'application/json',
                 'User-Agent': 'worldmonitor-edge/1.0',
               },
-              // 45s lease covers worst-case reload (8s) + Notion token refresh (10s) + Convex save (8s) with margin.
+              // 45s lease covers worst-case reload + Notion token refresh + Convex save with margin.
               body: JSON.stringify([['SET', lockKey, lockVal, 'NX', 'EX', '45']]),
-              signal: AbortSignal.timeout(3000),
+              signal: AbortSignal.timeout(lockTimeout),
             }).catch(() => null);
             const lockBody = lockRes?.ok ? await lockRes.json().catch(() => null) : null;
             acquired = Array.isArray(lockBody) && lockBody[0]?.result === 'OK';
@@ -964,7 +981,12 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           try {
             // Re-read credentials after acquiring the lock so we reuse tokens
             // rotated by a concurrent worker instead of submitting a stale refresh_token.
-            const reloadResp = await convexRelay({ action: 'get-notion-raw', userId: session.userId });
+            const reloadTimeout = stepTimeoutMs(4000, 3500);
+            if (reloadTimeout < 500) return { ok: false, transient: true };
+            const reloadResp = await convexRelay(
+              { action: 'get-notion-raw', userId: session.userId },
+              AbortSignal.timeout(reloadTimeout),
+            );
             if (!reloadResp.ok) {
               return { ok: false, transient: true };
             }
@@ -994,11 +1016,14 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
             } catch {
               return { ok: false, transient: false };
             }
+            const refreshTimeout = stepTimeoutMs(7000, 4500);
+            if (refreshTimeout < 1000) return { ok: false, transient: true };
             const refreshed = await refreshNotionOAuthToken({
               refreshToken,
               clientId,
               clientSecret,
               fetchImpl: notificationChannelsDeps.fetch,
+              timeoutMs: refreshTimeout,
             });
             if (!refreshed.ok || !refreshed.accessToken) {
               const permanent = refreshed.status === 401 || refreshed.status === 403
@@ -1009,6 +1034,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
             const nextRefreshEnvelope = refreshed.refreshToken
               ? await encryptNotificationSecret(refreshed.refreshToken)
               : undefined;
+            const saveTimeout = Math.max(2000, stepTimeoutMs(4500, 1500));
             const saveResp = await convexRelay({
               action: 'update-notion-tokens',
               userId: session.userId,
@@ -1017,7 +1043,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
               tokenEnvelope: nextTokenEnvelope,
               ...(nextRefreshEnvelope ? { refreshTokenEnvelope: nextRefreshEnvelope } : {}),
               ...(refreshed.expiresAt !== undefined ? { tokenExpiresAt: refreshed.expiresAt } : {}),
-            });
+            }, AbortSignal.timeout(saveTimeout));
             const saveBody = saveResp.ok
               ? await saveResp.json().catch(() => null) as { ok?: unknown; updated?: unknown } | null
               : null;
@@ -1060,9 +1086,6 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
         });
         let search = await searchNotionTargets(accessToken, notificationChannelsDeps.fetch, undefined, searchOpts());
         if (!search.ok && search.status === 401) {
-          if (edgeDeadline - Date.now() < 2500) {
-            return finish(json({ error: 'Notion authorization is refreshing. Please try again in a moment.' }, 503, corsHeaders));
-          }
           if (!refreshOutcome) {
             refreshOutcome = await tryRefresh();
           }

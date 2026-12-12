@@ -473,6 +473,7 @@ export const setNotionOAuthChannelForUser = internalMutation({
     notionTargetType: v.optional(notionTargetTypeValidator),
     notionTargetTitle: v.optional(v.string()),
     notionTitleProperty: v.optional(v.string()),
+    scheduleWelcome: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     await assertAccountWritable(ctx, args.userId);
@@ -518,12 +519,22 @@ export const setNotionOAuthChannelForUser = internalMutation({
       notionLatestBriefPageId: sameEffectiveTarget ? prev?.notionLatestBriefPageId : undefined,
       notionTargetGeneration: nextTargetGeneration,
     };
+    let channelId: string;
     if (existing) {
       await ctx.db.replace(existing._id, doc);
+      channelId = String(existing._id);
     } else {
-      await ctx.db.insert("notificationChannels", doc);
+      channelId = String(await ctx.db.insert("notificationChannels", doc));
     }
-    return { isNew, hasTarget: Boolean(doc.notionTargetId) };
+    const hasTarget = Boolean(doc.notionTargetId);
+    if (isNew && hasTarget && args.scheduleWelcome === true) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.notificationChannels.queueChannelWelcome,
+        { userId: args.userId, channelType: "notion", welcomeId: channelId, attempt: 0 },
+      );
+    }
+    return { isNew, hasTarget };
   },
 });
 
