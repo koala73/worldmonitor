@@ -1340,6 +1340,7 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
 describe('api/mcp.ts — rate-limit denials stay correlatable over the wire (#7818)', () => {
   const ORIGINAL_SLIDING_WINDOW = Ratelimit.slidingWindow;
   let server;
+  let deps;
   let denyLimiter;
   let limiterKeys;
 
@@ -1371,7 +1372,8 @@ describe('api/mcp.ts — rate-limit denials stay correlatable over the wire (#78
       },
     });
     const mod = await import(`../api/mcp.ts?t=${Date.now()}-${Math.random()}-rl`);
-    server = await startMcpServer(mod.mcpHandler, makeProDeps().deps);
+    deps = makeProDeps().deps;
+    server = await startMcpServer(mod.mcpHandler, deps);
   });
 
   afterEach(async () => {
@@ -1381,6 +1383,36 @@ describe('api/mcp.ts — rate-limit denials stay correlatable over the wire (#78
       if (!(k in originalEnv)) delete process.env[k];
     });
     Object.assign(process.env, originalEnv);
+  });
+
+  it('limits credentialed server cards before auth while preserving anonymous discovery', async () => {
+    denyLimiter = true;
+    let lookups = 0;
+    const resolve = deps.resolveBearerToContext;
+    deps.resolveBearerToContext = token => { lookups++; return resolve(token); };
+    const headers = { Authorization: `Bearer ${PRO_BEARER}` };
+    const alias = server.url.replace('/mcp', '/.well-known/mcp');
+    for (const url of [alias, `${alias}.json`]) {
+      for (const method of ['GET', 'HEAD']) {
+        const denied = await fetch(url, { method, headers });
+        assert.equal(denied.status, 429);
+        assert.equal(denied.headers.get('retry-after'), '60');
+        assert.equal(denied.headers.get('cache-control'), 'no-store');
+        assert.equal(await denied.text(), '');
+      }
+      const anonymous = await fetch(url);
+      assert.equal(anonymous.status, 200);
+      assert.match(anonymous.headers.get('cache-control'), /max-age=3600/);
+      await anonymous.text();
+    }
+    assert.equal(lookups, 0);
+    assert.equal(limiterKeys.length, 4);
+    assert.ok(limiterKeys.every(key => key.startsWith('rl:mcp:anon:')));
+    denyLimiter = false;
+    const allowed = await fetch(alias, { headers });
+    assert.equal(allowed.status, 200);
+    assert.ok((await allowed.json()).tools.length);
+    assert.equal(lookups, 1);
   });
 
   it('an over-limit anonymous resources/read parses as a spec-valid JSONRPCError carrying the request id', async () => {

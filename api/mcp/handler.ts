@@ -1038,6 +1038,12 @@ async function mcpHandlerInner(
     if (WELL_KNOWN_MCP_PATHS.has(requestPathname)) {
       usage.skip = true;
       if (!hasCredentials(req)) return serveServerCard(req, corsHeaders);
+      // A personalized card needs Redis and possibly Convex. Bound those
+      // lookups by IP before trusting any credential, as for notifications.
+      // Manifest reads still spend no tool quota and don't touch lastUsedAt.
+      if (await applyAnonDiscoveryLimit(req, corsHeaders)) {
+        return new Response(null, { status: 429, headers: withMcpNoStore({ ...corsHeaders, 'Retry-After': '60' }) });
+      }
       const auth = await resolveAuthContext(req, deps, resourceMetadataUrl, corsHeaders);
       if (!auth.ok) return head ? new Response(null, auth.response) : auth.response;
       if (auth.context.kind === 'pro') {
