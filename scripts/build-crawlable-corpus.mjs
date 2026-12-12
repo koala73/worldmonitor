@@ -4362,15 +4362,11 @@ ${analysis.readingGuide ? `      <h2>How to use this evidence</h2>
       <p class="source" data-snapshot-source="${escapeHtml(snapshotPath)}">Download: <a href="${escapeHtml(datasetDownloadHref(path, COUNTRY_DATASET_DOWNLOAD))}">${COUNTRY_DATASET_DOWNLOAD}</a>. Source: World Monitor Country Resilience Index snapshot, ${escapeHtml(prettyDate(capturedAt))}. Methodology: <a href="/docs/methodology/country-resilience-index">Country Resilience Index</a>.</p>`;
   const coreTitle = ciiEntry
     ? `${country.name} Instability Index & Country Risk`
-    : country.code === 'US'
-      ? 'United States Risk Level, Economy & Outages'
-      : (
-        [
-          `${country.name} Travel Advisory, Risk & Resilience`,
-          `${country.name} Travel Risk & Resilience`,
-          `${country.name} Country Risk and Resilience`,
-        ].find((candidate) => candidate.length <= 58) ?? `${country.name} Country Risk and Resilience`
-      );
+    : [
+      `${country.name} Travel Advisory, Risk & Resilience`,
+      `${country.name} Travel Risk & Resilience`,
+      `${country.name} Country Risk and Resilience`,
+    ].find((candidate) => candidate.length <= 58) ?? `${country.name} Country Risk and Resilience`;
   const resilienceDatasetId = `${absoluteUrl(baseUrl, path)}#resilience-dataset`;
   const ciiDatasetId = `${absoluteUrl(baseUrl, path)}#cii-dataset`;
   const resilienceDownload = absoluteUrl(baseUrl, datasetDownloadHref(path, COUNTRY_DATASET_DOWNLOAD));
