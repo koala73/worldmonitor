@@ -306,6 +306,14 @@ describe('Zimbabwe ZERA energy prices', () => {
     }
   });
 
+  it('accepts lowercase "As of:" date labels as served on 2026-12-11', () => {
+    const html = fixture('zera-home.html').replace(/As Of: 09-10-2026/g, 'As of: 11-12-2026');
+    const points = parseZeraPrices(html);
+    assertUnique(points);
+    assert.equal(points.length, 8);
+    assert.ok(points.every(p => p.period === '2026-12-11'));
+  });
+
   it('reads the USD and ZWG price of each product from the homepage widget', async () => {
     const points = parseZeraPrices(fixture('zera-home.html'));
     assertUnique(points);
