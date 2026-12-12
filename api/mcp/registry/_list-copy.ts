@@ -1,7 +1,7 @@
 import type { PublicToolShape } from '../types';
-import { CACHE_COPY } from './list-cache';
-import { RPC_COPY } from './list-rpc';
-import { SPECIALTY_COPY } from './list-specialty';
+import { CACHE_COPY } from './_list-cache';
+import { RPC_COPY } from './_list-rpc';
+import { SPECIALTY_COPY } from './_list-specialty';
 
 // Author short discovery text separately from the full reference. Never
 // cut a sentence at a byte boundary or discard a field's constraints.

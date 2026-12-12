@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import jmespath from 'jmespath';
-import { selectOperation } from '../api/mcp/registry/operation-groups.ts';
+import { selectOperation } from '../api/mcp/registry/_operation-groups.ts';
 
 import {
   BASE_URL,

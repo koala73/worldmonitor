@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readToolsReference } from './helpers/mcp-tools-reference-docs.mjs';
 
-import { LIST_COPY } from '../api/mcp/registry/list-copy.ts';
+import { LIST_COPY } from '../api/mcp/registry/_list-copy.ts';
 import { TOOL_DESCRIPTION_MAX_BYTES } from '../api/mcp/constants.ts';
 import { TOOL_LIST_RESPONSE, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 

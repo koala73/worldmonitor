@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 import { SERVER_VERSION, TOOL_DESCRIPTION_MAX_BYTES, TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES } from '../api/mcp/constants.ts';
-import { LIST_COPY } from '../api/mcp/registry/list-copy.ts';
+import { LIST_COPY } from '../api/mcp/registry/_list-copy.ts';
 import { LISTED_TOOL_REGISTRY, TOOL_LIST_RESPONSE, TOOL_REGISTRY, toolAccess } from '../api/mcp/registry/index.ts';
 import { TOOL_CATEGORY_BY_NAME } from '../api/mcp/domains.ts';
 

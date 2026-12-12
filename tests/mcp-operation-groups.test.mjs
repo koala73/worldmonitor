@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { mcpHandler } from '../api/mcp.ts';
 import { buildPublicTool, TOOL_REGISTRY, TOOL_LIST_RESPONSE, CHATGPT_TOOL_LIST_RESPONSE, toolAccess, toolWeight } from '../api/mcp/registry/index.ts';
-import { LIST_COPY } from '../api/mcp/registry/list-copy.ts';
-import { selectOperation } from '../api/mcp/registry/operation-groups.ts';
+import { LIST_COPY } from '../api/mcp/registry/_list-copy.ts';
+import { selectOperation } from '../api/mcp/registry/_operation-groups.ts';
 import { HMAC_SECRET, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
 
 process.env.MCP_INTERNAL_HMAC_SECRET = HMAC_SECRET;

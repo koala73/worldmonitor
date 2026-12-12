@@ -1,6 +1,6 @@
 import { loadToolAliases } from '../alias';
-import { applyGroup, GROUPED_NAMES } from './operation-groups';
-import { applyListingCopy } from './list-copy';
+import { applyGroup, GROUPED_NAMES } from './_operation-groups';
+import { applyListingCopy } from './_list-copy';
 import { stripBillingCopy } from '../chatgpt-copy';
 import { TOOL_DESCRIPTION_MAX_BYTES } from '../constants';
 import { CHATGPT_HIDDEN_TOOLS } from '../host-policy';
