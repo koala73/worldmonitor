@@ -155,11 +155,48 @@ describe('Telegram trust registry (#6600)', () => {
     }
   });
 
-  it('keeps the Bellingcat RSS masthead after its dead Telegram channel left the overlay', () => {
+  it('ingests the UA/RU primary and milblogger additions with expected ratings and tier-4 gating', () => {
+    const expected = [
+      ['GeneralStaffZSU', 'Ukraine General Staff', 1, 'gov', 'high', 'Ukraine'],
+      ['mod_russia', 'Russian Ministry of Defence', 1, 'gov', 'high', 'Russia'],
+      ['rybar', 'Rybar', 4, 'intel', 'high', 'Russia'],
+    ];
+    const tierFourSources = createExplicitTierFourSourceSet(SOURCE_TIERS);
+    for (const [handle, name, tier, type, risk, state] of expected) {
+      const channel = telegramChannels.channels.full.find((entry) => entry.handle === handle);
+      assert.equal(channel?.enabled, true, handle);
+      assert.equal(channel.label, name);
+      assert.match(handle, /^[a-zA-Z][a-zA-Z0-9_]{4,31}$/);
+      assert.equal(resolveTelegramSourceName('Mutable channel title', handle), name);
+      assert.equal(getSourceTier(name), tier);
+      assert.equal(getSourceType(name), type);
+      const profile = getSourcePropagandaRisk(name);
+      assert.equal(profile.risk, risk);
+      assert.equal(profile.stateAffiliated, state);
+      assert.equal(isExplicitTierFourSource(name, tierFourSources), tier === 4);
+      assert.equal(clientWouldDropKeywordAlert(name, SOURCE_TIERS), tier >= 3);
+    }
+  });
+
+  it('keeps the Bellingcat RSS masthead and shared X-overlay ratings after dead Telegram channels leave', () => {
+    assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.handle === 'bellingcat'), undefined);
     assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.name === 'Bellingcat'), undefined);
     assert.equal(sourceTiers.Bellingcat, 3);
     assert.equal(getSourceType('Bellingcat'), 'intel');
     assert.equal(getSourcePropagandaRisk('Bellingcat').risk, 'low');
+
+    const sharedXOverlays = [
+      ['AuroraIntel', 'Aurora Intel', 3, 'intel', 'medium'],
+      ['BNONews', 'BNO News', 1, 'wire', 'low'],
+      ['TimesofIsrael', 'Times of Israel', 2, 'mainstream', 'low'],
+    ];
+    for (const [handle, name, tier, type, risk] of sharedXOverlays) {
+      assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.handle === handle), undefined, handle);
+      assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.name === name), undefined, name);
+      assert.equal(getSourceTier(name), tier, `${name} tier`);
+      assert.equal(getSourceType(name), type, `${name} type`);
+      assert.equal(getSourcePropagandaRisk(name).risk, risk, `${name} risk`);
+    }
   });
 
   it('keeps wire/gov publishers and anonymous aggregators in different classes', () => {
