@@ -15,6 +15,7 @@ import {
   TOOL_LIST_RESPONSE,
   CHATGPT_TOOL_LIST_RESPONSE,
   TOOL_REGISTRY,
+  LISTED_TOOL_REGISTRY,
   buildPublicTool,
 } from '../api/mcp/registry/index.ts';
 import {
@@ -26,7 +27,7 @@ import {
 import { COUNTRY_READERS } from '../shared/country-brief-host.ts';
 import * as z from 'zod';
 
-const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
+const bytes = (value) => Buffer.byteLength(JSON.stringify(value, null, 2));
 
 function depth(node) {
   if (Array.isArray(node)) return 1 + Math.max(0, ...node.map(depth));
@@ -37,11 +38,12 @@ function depth(node) {
 describe('tools/list fits the Claude Connectors Directory limits', () => {
   for (const [label, list] of [['default', TOOL_LIST_RESPONSE], ['ChatGPT', CHATGPT_TOOL_LIST_RESPONSE]]) {
     it(`${label} list stays under TOOL_LIST_MAX_BYTES`, () => {
-      assert.ok(TOOL_LIST_MAX_BYTES <= 230_000, 'the cap must leave room for the listing text inside 250 KB');
+      assert.ok(TOOL_LIST_MAX_BYTES <= 220_000, 'the cap must leave room for the listing text inside 250 KB');
       assert.ok(bytes(list) <= TOOL_LIST_MAX_BYTES, `${label} tools/list is ${bytes(list)} B, cap ${TOOL_LIST_MAX_BYTES} B`);
     });
 
     it(`${label} list has no oversized or deeply nested tool`, () => {
+      assert.ok(TOOL_LIST_SCHEMA_MAX_DEPTH <= 5);
       for (const tool of list) {
         assert.ok(bytes(tool) <= TOOL_LIST_TOOL_MAX_BYTES, `${tool.name} is ${bytes(tool)} B`);
         assert.ok(
@@ -55,8 +57,8 @@ describe('tools/list fits the Claude Connectors Directory limits', () => {
 });
 
 describe('tools/list still lets an agent call every tool', () => {
-  it('lists every registered tool with a description and a described schema for each argument', () => {
-    assert.deepEqual(TOOL_LIST_RESPONSE.map((tool) => tool.name), TOOL_REGISTRY.map((tool) => tool.name));
+  it('lists every public tool with a description and a described schema for each argument', () => {
+    assert.deepEqual(TOOL_LIST_RESPONSE.map((tool) => tool.name), LISTED_TOOL_REGISTRY.map((tool) => tool.name));
     for (const tool of TOOL_LIST_RESPONSE) {
       assert.ok(tool.description.length >= 80, `${tool.name} has no usable description`);
       assert.equal(tool.inputSchema.type, 'object');
@@ -67,13 +69,28 @@ describe('tools/list still lets an agent call every tool', () => {
   });
 
   it('keeps every top-level argument and required list the registry declares', () => {
-    for (const tool of TOOL_REGISTRY) {
+    for (const tool of LISTED_TOOL_REGISTRY) {
       const listed = TOOL_LIST_RESPONSE.find((entry) => entry.name === tool.name);
       for (const name of Object.keys(tool.inputSchema.properties)) {
         assert.ok(name in listed.inputSchema.properties, `${tool.name}.${name} is missing from tools/list`);
       }
-      assert.deepEqual(listed.inputSchema.required, tool.inputSchema.required);
+      if (tool.name === 'search_intel_history') {
+        assert.deepEqual(listed.inputSchema.required, []);
+        const full = buildPublicTool(tool, { compressDescriptions: false });
+        assert.deepEqual(full.inputSchema.oneOf[0].required, tool.inputSchema.required);
+      } else assert.deepEqual(listed.inputSchema.required, tool.inputSchema.required);
     }
+  });
+
+  it('keeps the travel item contract on demand and validates nested input', () => {
+    const name = 'prepare_travel_risk_assessment';
+    const tool = TOOL_REGISTRY.find(t => t.name === name);
+    const listed = TOOL_LIST_RESPONSE.find(t => t.name === name).inputSchema.properties.countries;
+    assert.deepEqual(listed.items.required, ['country_code']);
+    assert.match(listed.description, /cities.*arrive.*depart/);
+    const full = buildPublicTool(tool, { compressDescriptions: false });
+    assert.deepEqual(full.inputSchema.properties.countries, tool.inputSchema.properties.countries);
+    assert.throws(() => tool._validateArgs({ countries: [{ country_code: 'DE', cities: [42] }] }));
   });
 
   it('describe_tool keeps the outputSchema and the full input schema', () => {
@@ -147,7 +164,7 @@ describe('tools/list still lets an agent call every tool', () => {
           continue;
         }
         const name = required ? key : `${key}?`;
-        const expected = property.enum ? `${name}=${property.enum.map(value => JSON.stringify(value)).join('|')}` : name;
+        const expected = property.enum ? `${name}=${property.enum.map(value => JSON.stringify(value, null, 2)).join('|')}` : name;
         assert.ok(listed.includes(expected), `section ${section} does not list ${expected}`);
       }
     }

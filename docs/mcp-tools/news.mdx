@@ -56,6 +56,8 @@ curl -s https://worldmonitor.app/mcp \
 
 ### `get_news_clusters`
 
+The default `operation` is `clusters`. For entity extraction, use `operation: "entities"` with optional `text` and the [entity parameters](/mcp-tools/signals#extract_entities). Omit `query` and `min_sources` in that mode.
+
 Current topic clusters computed over the live headline digest with the same Jaccard clustering (0.5 title-token similarity) the dashboard uses, so agents see the same story groupings as the UI. Each cluster reports its primary headline, member count, `distinctSourceCount` (the corroboration signal `min_sources` filters on), source names, top keywords (stop-word and generic-term filtered), aggregated threat level/category, time span, and `credibilityScore` (0-100 source reliability for the primary outlet, distinct from importance). Server-side primary selection is recency-based because digest items carry no per-source tier.
 
 **Parameters (tool-specific):**

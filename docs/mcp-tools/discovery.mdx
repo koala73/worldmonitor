@@ -12,7 +12,27 @@ MCP coverage is intentionally curated. Some OpenAPI operations are REST-only bec
 
 ### `describe_tool` — one tool's definition on demand
 
-Since v1.34.0, `tools/list` ships each tool's complete `description` (every registered description fits a 1,024-byte per-tool budget, enforced in CI) together with its `inputSchema`, so the model can choose a tool and fill its arguments from the listing alone. The listing leaves out each tool's `outputSchema` and, for `get_country_brief_section`, the per-section argument schemas, to stay under the 250 KB limit of the Claude Connectors Directory (the refusal of 2026-12-11 was for a 775 KB listing). `describe_tool` returns the full definition for one tool, including both:
+Use `tools/list` to choose a tool and find its input fields. Since v1.61.0, the list uses short descriptions and field hints. Use `describe_tool` for the complete input and output schemas. This includes the per-section arguments for `get_country_brief_section`, the nested itinerary fields for `prepare_travel_risk_assessment` and the `oneOf` branches for grouped tools.
+
+### Grouped operations
+
+Seven earlier names still work with their original arguments and responses. New clients can call the listed tools below. Use the JSON in the last column as `params.arguments` in a `tools/call` request. Replace sample IDs with IDs from the list results.
+
+| Earlier name | Listed tool | Example arguments |
+| --- | --- | --- |
+| `extract_entities` | `get_news_clusters` | `{"operation":"entities","text":"Paris and Berlin"}` |
+| `get_intel_timeline` | `search_intel_history` | `{"mode":"timeline","country":"UA"}` |
+| `get_similar_events` | `search_intel_history` | `{"mode":"similar","situation":"A drought reduces grain exports"}` |
+| `get_watched_site_imagery` | `get_country_imagery_evidence` | `{"view":"images","country_code":"DE"}` |
+| `get_investigation` | `list_investigations` | `{"investigation_id":"inv-suez-ais-2026"}` |
+| `get_sensor_health` | `list_zero_day_sensors` | `{"sensor_id":"sensor-example"}` |
+| `get_price_and_debt_indicators` | `get_economic_data` | `{"dataset":["bigmac","fao-ffpi","national-debt"]}` |
+
+Omit the selector to use each tool's original behavior. History search requires `query` by default. A timeline needs a domain, country or region. For detail requests, omit list filters. Request prices and debt separately from other economic datasets. A mixed request fails before it spends quota.
+
+### Read a definition
+
+For example, request the full definition of `get_chokepoint_status`.
 
 ```json
 {
@@ -23,7 +43,7 @@ Since v1.34.0, `tools/list` ships each tool's complete `description` (every regi
 }
 ```
 
-Response — that tool's `tools/list` entry plus its `outputSchema`, with the full `inputSchema`. The `description` and `inputSchema.properties` text match the listing for every tool except `get_country_brief_section`: there the listing carries compact `section` and `arguments` properties (one description naming each section's keys), and `describe_tool` returns the full ones with the per-section `oneOf` branches. Every entry also carries `_meta["worldmonitor/access"]` (the tier marker: `free`, `free-account`, or `subscription`) and `_meta["worldmonitor/weight"]` (what one call costs in [budget units](/usage-rate-limits#mcp-calls-against-an-api-plan): 1, 2, or 3), and UI-bearing tools add `_meta.ui.resourceUri`:
+The response includes full descriptions, `inputSchema`, `outputSchema`, annotations and access metadata. Read `_meta["worldmonitor/access"]` for the access tier and `_meta["worldmonitor/weight"]` for the cost in [budget units](/usage-rate-limits#mcp-calls-against-an-api-plan) on hosts that expose it. Interactive tools also include `_meta.ui.resourceUri`.
 
 ```json
 {
@@ -49,7 +69,7 @@ Response — that tool's `tools/list` entry plus its `outputSchema`, with the fu
 `describe_tool` returns two soft-error envelopes inside the normal `content[0].text`:
 
 - `{ "error": "missing_tool_name", "hint": "Pass tool_name as a non-empty string matching a tool from tools/list." }` — `tool_name` was omitted, empty, or non-string.
-- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted list of all tool names...] }` — `tool_name` didn't match. The `available` array lets the LLM self-correct in one extra call.
+- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted names from tools/list...] }` — `tool_name` didn't match. The `available` array lets the LLM self-correct in one extra call.
 
 The full per-tool reference for `describe_tool` (parameters, response shape, quota posture) is at [`describe_tool`](/mcp-tools/meta#describe_tool) under Meta.
 

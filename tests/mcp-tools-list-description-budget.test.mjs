@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 import { SERVER_VERSION, TOOL_DESCRIPTION_MAX_BYTES, TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES } from '../api/mcp/constants.ts';
-import { TOOL_REGISTRY, toolAccess } from '../api/mcp/registry/index.ts';
+import { LIST_COPY } from '../api/mcp/registry/_list-copy.ts';
+import { LISTED_TOOL_REGISTRY, TOOL_LIST_RESPONSE, TOOL_REGISTRY, toolAccess } from '../api/mcp/registry/index.ts';
 import { TOOL_CATEGORY_BY_NAME } from '../api/mcp/domains.ts';
 
 const originalEnv = { ...process.env };
@@ -15,15 +16,8 @@ async function freshMod() {
   return import(`../api/mcp.ts?t=${Date.now()}-${Math.random()}`);
 }
 
-// tools/list shipped first-sentence descriptions (≤120 B) from v1.5.0 to
-// v1.33.0 and routed agents to describe_tool for the full text. Since v1.34.0
-// every registered description must fit TOOL_DESCRIPTION_MAX_BYTES and
-// tools/list ships it whole, so the two surfaces carry identical text. These
-// tests own that budget: the per-tool cap, the total cap, the no-truncation
-// guarantee, and full description coverage of every input-schema property
-// (nested oneOf branches included), which is what tool-definition graders
-// and agents actually read.
-describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
+// Listing summaries and full reference copy have separate budgets.
+describe('api/mcp.ts — tools/list description budget', () => {
   let mod;
 
   beforeEach(async () => {
@@ -49,8 +43,8 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       assert.equal(TOOL_DESCRIPTION_MAX_BYTES, 1024);
     });
 
-    it('TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES === 70 KiB and exceeds the per-tool cap times a few tools', () => {
-      assert.equal(TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES, 71680);
+    it('TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES === 32 kB and exceeds the per-tool cap times a few tools', () => {
+      assert.equal(TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES, 32_000);
       assert.ok(TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES > TOOL_DESCRIPTION_MAX_BYTES * 8);
     });
 
@@ -376,9 +370,9 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       return JSON.parse(body.result.content[0].text);
     }
 
-    it('tools/list contains every registered tool', async () => {
+    it('tools/list contains every listed tool', async () => {
       const tools = await getToolsList();
-      assert.equal(tools.length, TOOL_REGISTRY.length);
+      assert.equal(tools.length, LISTED_TOOL_REGISTRY.length);
     });
 
     it('describe_tool itself appears in tools/list', async () => {
@@ -387,7 +381,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
         'describe_tool must be discoverable via tools/list');
     });
 
-    it('every registered description fits TOOL_DESCRIPTION_MAX_BYTES, so tools/list ships it whole', async () => {
+    it('every registered description and listing summary fits TOOL_DESCRIPTION_MAX_BYTES', async () => {
       const over = TOOL_REGISTRY
         .filter((t) => mod.utf8ByteLength(t.description) > mod.TOOL_DESCRIPTION_MAX_BYTES)
         .map((t) => `${t.name}=${mod.utf8ByteLength(t.description)}B`);
@@ -399,14 +393,14 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       }
     });
 
-    it('tools/list carries every description untruncated (identical to the registry text)', async () => {
+    it('publishes the authored summaries without truncating the full reference', async () => {
       const tools = await getToolsList();
-      const truncated = [];
       for (const t of tools) {
-        const registered = TOOL_REGISTRY.find((r) => r.name === t.name);
-        if (t.description !== registered.description) truncated.push(t.name);
+        const registered = TOOL_REGISTRY.find(r => r.name === t.name);
+        const full = await callDescribeTool(t.name);
+        assert.equal(t.description, LIST_COPY[t.name]?.[0] || full.description, t.name);
+        assert.equal(full.inputSchema.oneOf?.[0]?.description ?? full.description, registered.description, t.name);
       }
-      assert.deepEqual(truncated, [], 'tools/list must not compress any registered description');
       // The budget is a real constraint, not a formality: most descriptions
       // are longer than the one-sentence entries v1.5.0 shipped.
       const longer = tools.filter((t) => mod.utf8ByteLength(t.description) > 120).length;
@@ -483,7 +477,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
 
     it('get_price_and_debt_indicators advertises price and debt indicators without a tariff series', async () => {
       const tools = await getToolsList();
-      const listed = tools.find(t => t.name === 'get_price_and_debt_indicators').description;
+      const listed = tools.find(t => t.name === 'get_economic_data').description;
       assert.ok(mod.utf8ByteLength(listed) <= mod.TOOL_DESCRIPTION_MAX_BYTES);
       assert.match(listed, /Big Mac/);
       assert.match(listed, /FAO/);
@@ -555,7 +549,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       // the per-section oneOf branches and the outputSchema.
       const { inputSchema: listedInput, outputSchema: listedOutput, ...listedRest } = listed;
       const { inputSchema: definedInput, outputSchema: definedOutput, ...definedRest } = definition;
-      assert.deepEqual(definedRest, listedRest);
+      assert.deepEqual(definedRest, { ...listedRest, description: registered.description });
       assert.equal(listedOutput, undefined);
       assert.ok(definedOutput, 'describe_tool keeps the outputSchema');
       assert.equal(listedInput.oneOf, undefined);
@@ -620,8 +614,8 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       assert.ok(Array.isArray(env.available));
       assert.equal(
         env.available.length,
-        TOOL_REGISTRY.length,
-        'available should list every registered tool',
+        LISTED_TOOL_REGISTRY.length,
+        'available should list every listed tool',
       );
       // Sorted alphabetically
       const sorted = [...env.available].sort();
@@ -660,7 +654,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       assert.ok(/describe_tool/i.test(inst), 'instructions should mention describe_tool');
       assert.ok(inst.includes(String(mod.TOOL_DESCRIPTION_MAX_BYTES)),
         'instructions should mention the TOOL_DESCRIPTION_MAX_BYTES cap');
-      assert.match(inst, /complete description/i, 'instructions should say tools/list ships the complete description');
+      assert.match(inst, /tools\/list gives concise descriptions.*describe_tool.*complete description/i);
       assert.doesNotMatch(inst, /compressed tool descriptions|uncompressed/i, 'instructions must not describe tools/list as compressed');
     });
 
@@ -671,7 +665,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       // ARRAY (tools[]) for pre-connection preview — not the old {count,categories}
       // object. Keep it an array; the count now derives from the length.
       assert.ok(Array.isArray(card.tools), 'server-card tools must be an array (tools[])');
-      assert.equal(card.tools.length, TOOL_REGISTRY.length);
+      assert.equal(card.tools.length, LISTED_TOOL_REGISTRY.length);
       assert.equal(card.features?.toolDescriptionCompression, undefined, 'the v1.5.0 compression flag must be gone from the card');
       assert.equal(card.features?.toolDescriptionMaxBytes, TOOL_DESCRIPTION_MAX_BYTES,
         'the card advertises the per-tool description budget tools/list enforces');
@@ -705,9 +699,9 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       // tools[] must be a name+description projection of the live registry,
       // plus the same access marker and MCP Apps link tools/list emits and the
       // card-only category from api/mcp/domains.ts, in the same order.
-      const expected = TOOL_REGISTRY.map((t) => ({
+      const expected = LISTED_TOOL_REGISTRY.map((t, index) => ({
         name: t.name,
-        description: t.description,
+        description: TOOL_LIST_RESPONSE[index].description,
         _meta: {
           ...(t._uiResourceUri ? { ui: { resourceUri: t._uiResourceUri } } : {}),
           'worldmonitor/access': toolAccess(t),

@@ -4,7 +4,7 @@ sidebarTitle: "Tool index"
 description: "Index of every World Monitor MCP tool by category, linking to pages with parameters, freshness windows, backing API endpoints, and example calls."
 ---
 
-Complete reference for every MCP tool. Use this alongside the [MCP Server overview](/mcp-overview) (connection, auth, plans, errors).
+Use the [grouped operation examples](/mcp-tools/discovery#grouped-operations) to match earlier names to the current tool list. Use this alongside the [MCP Server overview](/mcp-overview) (connection, auth, plans, errors).
 
 Every tool returns the standard MCP content-block format:
 
@@ -58,7 +58,7 @@ The full guide is on [discovery and typed parsing](/mcp-tools/discovery):
 - <span id="get_eu_housing_cycle" className="tool-anchor"></span>[`get_eu_housing_cycle`](/mcp-tools/macro#get_eu_housing_cycle) — compatibility alias, omitted from the tool list.
 - <span id="get_eu_quarterly_gov_debt" className="tool-anchor"></span>[`get_eu_quarterly_gov_debt`](/mcp-tools/macro#get_eu_quarterly_gov_debt) — compatibility alias, omitted from the tool list.
 - <span id="get_eu_industrial_production" className="tool-anchor"></span>[`get_eu_industrial_production`](/mcp-tools/macro#get_eu_industrial_production) — compatibility alias, omitted from the tool list.
-- <span id="get_price_and_debt_indicators" className="tool-anchor"></span>[`get_price_and_debt_indicators`](/mcp-tools/macro#get_price_and_debt_indicators)
+- <span id="get_price_and_debt_indicators" className="tool-anchor"></span>[`get_price_and_debt_indicators`](/mcp-tools/macro#get_price_and_debt_indicators) — also available through `get_economic_data`.
 - <span id="get_capital_flows" className="tool-anchor"></span>[`get_capital_flows`](/mcp-tools/macro#get_capital_flows)
 
 ## Trade, tariffs & prices
@@ -116,6 +116,7 @@ The full guide is on [discovery and typed parsing](/mcp-tools/discovery):
 - <span id="get_defense_industrial_base" className="tool-anchor"></span>[`get_defense_industrial_base`](/mcp-tools/conflict-security#get_defense_industrial_base)
 - <span id="get_point_satellite_passes" className="tool-anchor"></span>[`get_point_satellite_passes`](/mcp-tools/conflict-security#get_point_satellite_passes)
 - <span id="get_country_imagery_evidence" className="tool-anchor"></span>[`get_country_imagery_evidence`](/mcp-tools/conflict-security#get_country_imagery_evidence)
+- <span id="get_watched_site_imagery" className="tool-anchor"></span>[`get_watched_site_imagery`](/mcp-tools/conflict-security#get_watched_site_imagery) — also available through `get_country_imagery_evidence`.
 
 ## Military & escalation
 
@@ -158,7 +159,7 @@ The full guide is on [discovery and typed parsing](/mcp-tools/discovery):
 [Signals & verification](/mcp-tools/signals): Event classification, entity extraction, claim verification, social and anomaly signals.
 
 - <span id="classify_event" className="tool-anchor"></span>[`classify_event`](/mcp-tools/signals#classify_event)
-- <span id="extract_entities" className="tool-anchor"></span>[`extract_entities`](/mcp-tools/signals#extract_entities)
+- <span id="extract_entities" className="tool-anchor"></span>[`extract_entities`](/mcp-tools/signals#extract_entities) — also available through `get_news_clusters`.
 - <span id="verify_claim" className="tool-anchor"></span>[`verify_claim`](/mcp-tools/signals#verify_claim)
 - <span id="get_keyword_spikes" className="tool-anchor"></span>[`get_keyword_spikes`](/mcp-tools/signals#get_keyword_spikes)
 - <span id="get_social_velocity" className="tool-anchor"></span>[`get_social_velocity`](/mcp-tools/signals#get_social_velocity)
@@ -170,8 +171,8 @@ The full guide is on [discovery and typed parsing](/mcp-tools/discovery):
 [Historical intelligence](/mcp-tools/historical-intelligence): The 180-day historical intelligence archive.
 
 - <span id="search_intel_history" className="tool-anchor"></span>[`search_intel_history`](/mcp-tools/historical-intelligence#search_intel_history)
-- <span id="get_intel_timeline" className="tool-anchor"></span>[`get_intel_timeline`](/mcp-tools/historical-intelligence#get_intel_timeline)
-- <span id="get_similar_events" className="tool-anchor"></span>[`get_similar_events`](/mcp-tools/historical-intelligence#get_similar_events)
+- <span id="get_intel_timeline" className="tool-anchor"></span>[`get_intel_timeline`](/mcp-tools/historical-intelligence#get_intel_timeline) — also available through `search_intel_history`.
+- <span id="get_similar_events" className="tool-anchor"></span>[`get_similar_events`](/mcp-tools/historical-intelligence#get_similar_events) — also available through `search_intel_history`.
 
 ## Movement & infrastructure
 
@@ -210,6 +211,10 @@ The full guide is on [discovery and typed parsing](/mcp-tools/discovery):
 
 [AI intelligence](/mcp-tools/ai-intelligence): The world brief, situation analysis and forecasts.
 
+- <span id="list_investigations" className="tool-anchor"></span>[`list_investigations`](/mcp-tools/ai-intelligence#list_investigations)
+- <span id="get_investigation" className="tool-anchor"></span>[`get_investigation`](/mcp-tools/ai-intelligence#get_investigation) — also available through `list_investigations`.
+- <span id="list_zero_day_sensors" className="tool-anchor"></span>[`list_zero_day_sensors`](/mcp-tools/ai-intelligence#list_zero_day_sensors)
+- <span id="get_sensor_health" className="tool-anchor"></span>[`get_sensor_health`](/mcp-tools/ai-intelligence#get_sensor_health) — also available through `list_zero_day_sensors`.
 - <span id="get_world_brief" className="tool-anchor"></span>[`get_world_brief`](/mcp-tools/ai-intelligence#get_world_brief)
 - <span id="analyze_situation" className="tool-anchor"></span>[`analyze_situation`](/mcp-tools/ai-intelligence#analyze_situation)
 - <span id="get_forecast_predictions" className="tool-anchor"></span>[`get_forecast_predictions`](/mcp-tools/ai-intelligence#get_forecast_predictions)

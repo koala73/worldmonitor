@@ -65,7 +65,7 @@ import { COUNTRY_BRIEF_UI_URI, COUNTRY_RISK_UI_URI, WORLD_BRIEF_UI_URI } from '.
 import { CII_HISTORY_OUTPUT_SCHEMA, ciiHistoryDays, readCountryCiiHistory } from '../_cii-history';
 import { CII_FORMULA_VERSION } from '../../../server/worldmonitor/intelligence/v1/_risk-config';
 import { ANALYSIS_TOOLS } from './analysis-tools';
-import { buildPublicTool, informOnlyPublicTool, TOOL_ALIASES, TOOL_REGISTRY } from './index';
+import { buildPublicTool, informOnlyPublicTool, LISTED_TOOL_REGISTRY, TOOL_ALIASES, TOOL_REGISTRY } from './index';
 import { COMPANY_INTEL_TOOL } from './company-intel-tools';
 import { NO2_ACTIVITY_TOOL } from './_no2-activity';
 import { tradeCountryCode } from './tariff-tools';
@@ -3853,22 +3853,18 @@ export const RPC_TOOLS: ToolDef[] = [
   },
   {
     // describe_tool (v1.5.0) — returns one tool's public definition by name.
-    // It was added when tools/list compressed descriptions to their first
-    // sentence; since v1.34.0 tools/list ships the complete description. It
-    // is now the only route to a tool's outputSchema and per-branch input
-    // schemas, which tools/list leaves out to fit the Claude Connectors
-    // Directory's 250 KB limit (constants.ts TOOL_LIST_MAX_BYTES). Uses the
-    // SAME buildPublicTool helper as tools/list, with compressDescriptions off.
+    // Full descriptions, output schemas and per-operation input branches
+    // are kept here to fit the directory listing budget.
     name: 'describe_tool',
     title: 'Describe a tool',
     // Must hold the largest full definition (get_country_brief_section, whose
     // 40 described oneOf branches run to ~33 KB).
     _outputBudgetBytes: 40960,
-    description: 'Return the complete definition of one tool by name: its tools/list entry plus the outputSchema and the full inputSchema (with per-branch argument schemas), which tools/list leaves out or shortens. Server-local metadata lookup with no data fetch; it spends no daily allowance or quota (the per-minute rate limit still applies). An unknown tool_name returns {error: "unknown_tool", requested, available: [sorted tool names]} and an empty one returns {error: "missing_tool_name"}, both as normal results rather than JSON-RPC errors.',
+    description: 'Return the complete definition of one tool by name: full field descriptions, inputSchema with per-operation argument schemas, and outputSchema. Server-local metadata lookup with no data fetch; it spends no daily allowance or quota (the per-minute rate limit still applies). An unknown tool_name returns {error: "unknown_tool", requested, available: [sorted tool names]} and an empty one returns {error: "missing_tool_name"}, both as normal results rather than JSON-RPC errors.',
     inputSchema: {
       type: 'object',
       properties: {
-        tool_name: { type: 'string', description: 'Exact tool name from tools/list.' },
+        tool_name: { type: 'string', description: 'Exact listed name or a compatible earlier operation name.' },
       },
       required: ['tool_name'],
     },
@@ -3888,7 +3884,7 @@ export const RPC_TOOLS: ToolDef[] = [
         hint: { type: 'string', description: 'How to correct the request.' },
         requested: { type: 'string', description: 'Echo of the tool_name that failed.' },
         replacements: { type: 'array', items: { type: 'string' }, description: 'retired_alias only: tools that replace the retired name.' },
-        available: { type: 'array', items: { type: 'string' }, description: 'unknown_tool only: every callable tool name, sorted.' },
+        available: { type: 'array', items: { type: 'string' }, description: 'unknown_tool only: sorted names from tools/list for this host.' },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -3912,7 +3908,7 @@ export const RPC_TOOLS: ToolDef[] = [
         return {
           error: 'unknown_tool',
           requested: name,
-          available: TOOL_REGISTRY.map((t) => t.name).filter((toolName) => !hidden?.has(toolName)).sort(),
+          available: LISTED_TOOL_REGISTRY.map((t) => t.name).filter((toolName) => !hidden?.has(toolName)).sort(),
         };
       }
       const publicTool = buildPublicTool(tool, { compressDescriptions: false });

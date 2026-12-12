@@ -39,7 +39,7 @@ Pro subscribers can connect Claude Desktop / Cursor / claude.ai without ever pas
 | `https://worldmonitor.app/.well-known/oauth-protected-resource/mcp` | Resource server metadata for the MCP endpoint (RFC 9728), naming `https://worldmonitor.app/mcp`. This is where the `401` challenge points |
 | `https://worldmonitor.app/.well-known/oauth-protected-resource` | Resource server metadata for the origin (RFC 9728), kept for clients that discovered it before the path-scoped document existed |
 
-Server identifier: `worldmonitor` v1.60.0.
+Server identifier: `worldmonitor` v1.61.0.
 
 Registry listings: the server is published in the [official MCP registry](https://registry.modelcontextprotocol.io/v0/servers?search=worldmonitor) as `app.worldmonitor/mcp` — a domain-verified namespace, so clients that resolve servers through the registry get the same endpoint and metadata as the server card above — and listed on [Smithery](https://smithery.ai/servers/worldmonitor/wm-mcp), [mcp.so](https://mcp.so/server/world-monitor) and the [ChatGPT plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba).
 
@@ -324,9 +324,9 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 
 ## Tool catalog
 
-The server exposes a live registry of tools — issue `tools/list` or check the [MCP Tools Reference](/mcp-tools-reference) for the complete current inventory (the tables below are a domain overview, not a fixed count). Most are cache-reads over pre-seeded Redis keys (sub-second). The slower, non-cache paths are the four live LLM/external-API tools (`get_country_brief`, `analyze_situation`, `search_flights`, `classify_event`) plus the live geo RPC tools (`get_airspace`, `get_maritime_activity`), the bounded canonical procurement proxy (`get_procurement_opportunities`), the corporate-intelligence proxy (`get_company_intelligence`), the canonical China decision-signal RPC (`get_china_decision_signals`), and the three durable-history RPCs (`search_intel_history`, `get_intel_timeline`, `get_similar_events`). `get_world_brief` reads the dashboard's precomputed, citation-grounded `news:insights:v1` snapshot and does not make a request-time LLM call. The on-demand NLP utilities (`classify_event`, `extract_entities`, `get_news_clusters`, `get_keyword_spikes`, `verify_claim`) accept bounded caller text or compute over live seeded data; all but `classify_event` are fully deterministic. One (`describe_tool`, added v1.5.0) returns the complete definition of any other tool by name — the same entry `tools/list` ships, for re-reading one tool without re-listing the catalog; exempt from the Pro daily quota.
+The server exposes a live registry of tools — issue `tools/list` or check the [MCP Tools Reference](/mcp-tools-reference) for the complete current inventory (the tables below are a domain overview, not a fixed count). Most are cache-reads over pre-seeded Redis keys (sub-second). The slower, non-cache paths are the four live LLM/external-API tools (`get_country_brief`, `analyze_situation`, `search_flights`, `classify_event`) plus the live geo RPC tools (`get_airspace`, `get_maritime_activity`), the bounded canonical procurement proxy (`get_procurement_opportunities`), the corporate-intelligence proxy (`get_company_intelligence`), the canonical China decision-signal RPC (`get_china_decision_signals`), and the three durable-history RPCs (`search_intel_history`, `get_intel_timeline`, `get_similar_events`). `get_world_brief` reads the dashboard's precomputed, citation-grounded `news:insights:v1` snapshot and does not make a request-time LLM call. The on-demand NLP utilities (`classify_event`, `extract_entities`, `get_news_clusters`, `get_keyword_spikes`, `verify_claim`) accept bounded caller text or compute over live seeded data; all but `classify_event` are fully deterministic. Use `describe_tool` for full descriptions, input branches and output schemas. This lookup is exempt from the daily quota.
 
-Tools that were merged or retired keep answering under their old names, so a client that hard-coded one keeps working. A call to a merged name returns a `deprecation` notice naming the tool that ran; a retired tool, such as the two Toronto tools, returns its previous response unchanged. The [MCP Tools Reference](/mcp-tools-reference) lists every retired name and its replacement.
+Tools that were merged or retired keep answering under their old names, so a client that hard-coded one keeps working. The [seven names grouped in v1.61.0](/mcp-tools/discovery#grouped-operations) keep their original responses. Older aliases can return a `deprecation` notice naming the tool that ran. A retired tool, such as the two Toronto tools, returns its previous response unchanged. The [MCP Tools Reference](/mcp-tools-reference) lists every retired name and its replacement.
 
 <Tip>
 For per-tool parameters, freshness budgets, timeouts, and concrete `curl` examples, see the [MCP Tools Reference](/mcp-tools-reference). For payload projection — every tool accepts an optional `jmespath` argument that typically cuts response size by 80-95% — see the [JMESPath guide](/mcp-jmespath).
@@ -349,11 +349,11 @@ Free-text substring filters and ISO-only fields retain their existing contracts.
 | Tool | Description |
 |------|-------------|
 | `get_market_data` | Equity quotes, commodity prices (incl. gold GC=F), crypto, FX, sector performance and valuation coverage, ETF flows, Gulf markets. Sector coverage separates write age from completeness and exposes bounded unavailable/last-good/direct-proxy diagnostics. |
-| `get_economic_data` | Fed Funds, economic calendar, fuel prices, ECB FX, EU yield curve, earnings, COT, energy storage, BIS DSR + property prices. |
+| `get_economic_data` | Rates, calendars, fuel prices, China macro, FX, yields, earnings, positioning and BIS indicators. Select prices and debt separately. |
 | `get_country_macro` | Per-country macro indicators by `dataset`: IMF WEO inflation, current account, GDP/capita, unemployment and trade (~210 countries), plus Eurostat house prices, quarterly government debt and industrial production for EU members and the EA20/EU27_2020 aggregates. |
 | `get_prediction_markets` | Prediction markets with current probabilities: geopolitical/elections, tagged tech (AI/crypto/science), finance/economics or untagged fallback. |
 | `get_supply_chain_data` | Dry bulk shipping stress index, customs flows, COMTRADE bilateral trade. |
-| `get_price_and_debt_indicators` | Price and debt indicators: Big Mac index, FAO Food Price Index, and per-country national debt levels. |
+| `get_price_and_debt_indicators` | Earlier name for the Big Mac, FAO food price and national debt datasets available through `get_economic_data`. |
 | `get_wto_trade_flows` | WTO merchandise trade flows for one reporting country versus the World (reporter 3-digit UN M49, window 1–30 years). Distinguishes `not_covered` from faults. |
 | `get_no2_activity` | Sentinel-5P NO2 activity direction for 167 countries and 32 industrial clusters: year-over-year change of the latest 56-day window with a 10% dead band, per-region exclusions and the Copernicus credit. Filter by country, region id or kind. |
 | `get_tariff_averages` | Average tariff a country applies by year: schedule rates through 2023, no Section 301/232 duties. The WTO MFN average, or with a partner and/or WITS product group the effectively applied simple and import-weighted averages (UNCTAD TRAINS). |
@@ -390,7 +390,7 @@ Free-text substring filters and ISO-only fields retain their existing contracts.
 | `get_china_decision_signals` | Bounded six-domain China summary with canonical provenance and explicit per-domain degradation; no detailed bilateral trade rows or operator health. |
 | `get_defense_industrial_base` | Per-country World Bank military expenditure, armed-forces size, and arms-trade indicators. |
 | `get_point_satellite_passes` | Imaging-satellite passes over a point for the last 7 days and next 72 hours, one tier each, with matched Sentinel-2, Sentinel-1 and Landsat images. |
-| `get_country_imagery_evidence` | A country's watched sites with newest scene, next imaging pass and confirmed radar change flags only. |
+| `get_country_imagery_evidence` | Watched sites, scenes, passes and confirmed radar change flags. Use `view: "images"` to filter sites and get credits. |
 | `get_military_surge` | Per-theater aircraft postures, foreign-presence detections, and the flights seeder's own surge alerts. |
 | `get_alert_digest` | Cross-domain alert digest: every threshold trip across the monitored domains, in each producer's own severity vocabulary. |
 | `get_hotspot_escalation` | The 29 curated intelligence hotspots ranked on a 1-5 composite escalation scale. |
@@ -407,7 +407,7 @@ Free-text substring filters and ISO-only fields retain their existing contracts.
 | Tool | Description |
 |------|-------------|
 | `classify_event` | Threat category + severity for a supplied headline (max 500 chars) via the enum-validated classifier. Standard MCP quota bounds its per-call LLM cost. |
-| `extract_entities` | Deterministic entity extraction — registry entities (companies, indices, commodities, crypto, sectors, countries) plus CVE/APT/FIN designators and tracked leaders — from supplied text (max 2 KB) or aggregated across the live headline digest. |
+| `extract_entities` | Use `get_news_clusters` with `operation: "entities"` to extract registry entities (companies, indices, commodities, crypto, sectors, countries) plus CVE/APT/FIN designators and tracked leaders — from supplied text (max 2 KB) or aggregated across the live headline digest. |
 | `get_news_clusters` | Current topic clusters over the live digest using the same Jaccard clustering as the dashboard: primary headline, member count, sources, top keywords, threat level. |
 | `verify_claim` | Evidence card for a claim or headline: matches it to clusters of fresh headlines from every configured feed and returns the coverage verdict, publishers with tiers, matched headlines, figures no matched headline states, published fact-checks of a similar claim cited with attribution, and optional cross-modal physical sensor verification (`include_physical`) across orbital, thermal, maritime, aviation, outage, and seismic feeds plus media provenance. Coverage and sensor observability, not accuracy; not found never means false. |
 | `get_keyword_spikes` | Trending keyword/CVE/APT spikes vs a 48h story-accumulator baseline, using the dashboard's spike-decision math. 10-minute result cache. |
@@ -421,8 +421,8 @@ Every record's `title`, `summary` and `sourceUrl` are verbatim third-party feed 
 | Tool | Description |
 |------|-------------|
 | `search_intel_history` | Semantic search over stored past events, ranked by similarity to a free-text query. Optional domain, country, and `occurredAt` window. Embeddings-backed. |
-| `get_intel_timeline` | Reverse-chronological read of the stored history. Requires at least one of `domain`, `country` or `region` (a UN M49 sub-region or macro region of at most 25 countries, read as one merged page). No embedding, no ranking. |
-| `get_similar_events` | Historical precedents for a situation you describe. Same vector search over a longer input; small result set, read as a precedent list. |
+| `get_intel_timeline` | Use `search_intel_history` with `mode: "timeline"` for newest-first results. Requires at least one of `domain`, `country` or `region` (a UN M49 sub-region or macro region of at most 25 countries, read as one merged page). No embedding, no ranking. |
+| `get_similar_events` | Use `search_intel_history` with `mode: "similar"` and `situation` to find historical precedents. |
 
 ### Movement & infrastructure
 

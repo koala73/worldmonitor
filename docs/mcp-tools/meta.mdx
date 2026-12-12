@@ -73,18 +73,18 @@ Not offered to ChatGPT: its app guidelines do not allow starting a checkout, so 
 
 ### `describe_tool`
 
-Returns the complete definition of any other tool by name — the `description`, `annotations` and `_meta` that its `tools/list` entry carries, with the full `inputSchema` (every property's description, and the per-section argument schemas of `get_country_brief_section`) and the `outputSchema`, which `tools/list` shortens or leaves out to stay under the Claude Connectors Directory's 250 KB listing limit. Since v1.34.0 `tools/list` ships every description whole under a 1,024-byte per-tool budget (from v1.5.0 to v1.33.0 the listing was truncated to the first sentence, ≤120 bytes).
+Get the full definition of a tool by its listed name or a [compatible earlier name](/mcp-tools/discovery#grouped-operations). Use this call to inspect branch-specific inputs, field descriptions and output schemas.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `tool_name` | string | **yes** | Exact tool name from `tools/list` (e.g. `"get_market_data"`). |
+| `tool_name` | string | **yes** | Listed name or a compatible earlier name (e.g. `"get_market_data"`). |
 
-**Response shape:** a single `tools/list` entry plus `outputSchema` — `{ name, description, inputSchema, outputSchema, annotations, _meta }` — with the same `description` and the same `inputSchema.properties` (including injected `summary` for cache tools and `jmespath` for every tool), except for `get_country_brief_section`: its listing entry has compact `section` and `arguments` properties, and this response has the full ones with the per-section `oneOf` branches. `_meta` always carries the `worldmonitor/access` tier marker and the `worldmonitor/weight` per-call cost, plus `ui.resourceUri` on UI-bearing tools.
+The response includes `name`, `description`, `inputSchema`, `outputSchema`, `annotations` and `_meta`. For grouped tools, each input branch in `oneOf` describes one operation. The output schema includes the possible results in `anyOf`.
 
 **Soft errors** (HTTP 200, returned inside the normal `content[0].text` envelope — NOT JSON-RPC errors):
 
 - `{ "error": "missing_tool_name", "hint": "Pass tool_name as a non-empty string matching a tool from tools/list." }` — `tool_name` was omitted, empty, or non-string.
-- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted list of all tool names...] }` — `tool_name` didn't match any registered tool. The `available` array lets the LLM self-correct in one extra call.
+- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted names from tools/list...] }` — `tool_name` didn't match any registered tool. The `available` array lets the LLM self-correct in one extra call.
 
 - **API endpoints:** none — server-local lookup, no upstream call.
 - **Access:** `free-account` — callable by any signed-in account; exempt from both the free-account allowance and the Pro daily quota (the per-minute rate limit still applies).
