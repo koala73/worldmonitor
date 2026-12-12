@@ -101,16 +101,21 @@ test('the relay preserves data during an outage and publishes after recovery', a
   assert.ok(start >= 0 && end > start);
   const writes = [];
   let feed = null;
+  let nowIso = '2026-10-01T00:00:00Z';
+  let onFetch = null;
   const warnings = [];
   const seed = runInNewContext(`${source.slice(start, end)}
     techEventsFetchUrl = fetchFeed;
     seedTechEvents;
   `, {
     Date: class extends Date {
-      constructor(...args) { super(...(args.length ? args : ['2026-10-01T00:00:00Z'])); }
-      static now() { return Date.parse('2026-10-01T00:00:00Z'); }
+      constructor(...args) { super(...(args.length ? args : [nowIso])); }
+      static now() { return Date.parse(nowIso); }
     },
-    fetchFeed: async (url) => url.includes('techmeme') ? feed : null,
+    fetchFeed: async (url) => {
+      if (onFetch) onFetch(url);
+      return url.includes('techmeme') ? feed : null;
+    },
     console: { log() {}, warn: (...args) => warnings.push(args.join(' ')) },
     envelopeWrite: async (...args) => writes.push(args),
     upstashSet: async (...args) => writes.push(args),
@@ -121,6 +126,14 @@ test('the relay preserves data during an outage and publishes after recovery', a
   feed = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:expired\nSUMMARY:Expired conference\nDTSTART;VALUE=DATE:20260902\nEND:VEVENT\nEND:VCALENDAR';
   await seed();
   assert.equal(writes.length, 0);
+  // If UTC midnight passes while feeds are fetched, freshness uses post-fetch time rather than t0.
+  nowIso = '2026-09-30T23:59:59Z';
+  onFetch = () => { nowIso = '2026-10-01T00:00:01Z'; };
+  feed = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:midnight-expired\nSUMMARY:Yesterday at t0 only\nDTSTART;VALUE=DATE:20260929\nEND:VEVENT\nEND:VCALENDAR';
+  await seed();
+  assert.equal(writes.length, 0);
+  onFetch = null;
+  nowIso = '2026-10-01T00:00:00Z';
   feed = [
     'BEGIN:VCALENDAR',
     ...['20260902', '20261002', '20261002'].flatMap((date, index) => [

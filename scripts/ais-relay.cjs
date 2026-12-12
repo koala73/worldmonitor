@@ -8992,7 +8992,7 @@ async function seedTechEvents() {
     // Sort by date
     events.sort((a, b) => a.startDate.localeCompare(b.startDate));
 
-    const earliest = new Date(t0);
+    const earliest = new Date();
     earliest.setUTCDate(earliest.getUTCDate() - 1);
     const earliestDay = earliest.toISOString().slice(0, 10);
     if (!events.some(e => (e.endDate || e.startDate) >= earliestDay)) {
