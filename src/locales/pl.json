@@ -534,7 +534,8 @@
     "fx": "Kursy walutowe",
     "ukmtoIncidents": "Incydenty UKMTO",
     "reservoirLevels": "Strategiczne poziomy wód",
-    "gridDisruptionClock": "Zegar awarii sieci energetycznej w stanach USA"
+    "gridDisruptionClock": "Zegar awarii sieci energetycznej w stanach USA",
+    "ukraineSirens": "Syreny Alarmowe Ukrainy"
   },
   "commands": {
     "prefixes": {
@@ -3575,6 +3576,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Nie udało się otworzyć Konstruktora widgetów. Odśwież stronę i spróbuj ponownie."
+    },
+    "ukraineSirens": {
+      "checking": "Sprawdzanie alertów sygnalizacji przeciwlotniczej na Ukrainie...",
+      "noAlerts": "Brak aktywnych alertów w {{total}} monitorowanych regionach",
+      "unavailable": "Transmisja syren niedostępna",
+      "reasonStale": "Znacznik czasu źródłowego kanału jest starszy niż 10 minut — wiadomość o braku alertów nie jest wyświetlana.",
+      "reasonFrozen": "Źródłowy kanał alertów wydaje się zamrożony (brak nowych aktywnych alertów przez ponad 24 godziny).",
+      "reasonOffline": "Nie można nawiązać połączenia z kanałem alertów sygnalizacji przeciwlotniczej Ukrainy.",
+      "activeSirens": "{{count}} z {{total}} regionów pod alertem sygnalizacji przeciwlotniczej",
+      "clearing": "czyszczenie",
+      "justNow": "przed chwilą",
+      "infoTooltip": "<strong>Syreny Alarmowe Ukrainy</strong><br>Alerty sygnalizacji przeciwlotniczej na Ukrainie dla poszczególnych obwodów za pośrednictwem Ubilling Aerial Alerts, ankietowane co 15 sekund.<br><br>Wyklucza ciągłe alerty obowiązujące z 2022 roku (obwód luhański, Sewastopol, Krym) i utrzymuje wyczyszczone alerty przez 90 sekund, aby zapobiec migotaniu."
     }
   },
   "popups": {
@@ -4968,7 +4981,9 @@
       "orefSirens1": "Alerty rakietowe i rakietowe Izraela w czasie rzeczywistym",
       "orefSirens2": "Mapowanie stref syren z klasyfikacją zagrożeń",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Alerty sygnalizacji przeciwlotniczej na Ukrainie dla poszczególnych obwodów w czasie rzeczywistym",
+      "ukraineSirens2": "Kanał Kijowa uwzględniający zmianę czasu z zabezpieczeniami przed stanem i zamarznięciem źródła"
     }
   },
   "auth": {

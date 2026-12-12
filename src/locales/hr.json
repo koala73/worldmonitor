@@ -601,7 +601,8 @@
     "fx": "Tečajevi deviza",
     "ukmtoIncidents": "Incidenti UKMTO-a",
     "reservoirLevels": "Strateški vodostaji",
-    "gridDisruptionClock": "Sat prekida opskrbe električnom energijom u saveznim državama SAD-a"
+    "gridDisruptionClock": "Sat prekida opskrbe električnom energijom u saveznim državama SAD-a",
+    "ukraineSirens": "Sirene u Ukrajini"
   },
   "commands": {
     "prefixes": {
@@ -3621,6 +3622,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Graditelj Widgeta nije moguće otvoriti. Ponovno učitajte stranicu i pokušajte ponovno."
+    },
+    "ukraineSirens": {
+      "checking": "Provjera ukrajinskih upozorenja na zračne napade...",
+      "noAlerts": "Nema aktivnih upozorenja u {{total}} praćenih regija",
+      "unavailable": "Feed sirena nije dostupan",
+      "reasonStale": "Vremenski žig upstream feeda je stariji od 10 minuta — ne prikazujem all-clear status.",
+      "reasonFrozen": "Upstream feed upozorenja se čini zamrznut (nema novih aktivnih upozorenja duže od 24 sata).",
+      "reasonOffline": "Nije moguće dosegnuti feed ukrajinskih upozorenja na zračne napade.",
+      "activeSirens": "{{count}} od {{total}} regija pod upaljivanjem sirena za zračni napad",
+      "clearing": "javljanje all-clear statusa",
+      "justNow": "upravo sada",
+      "infoTooltip": "<strong>Sirene u Ukrajini</strong><br>Upozorenja na zračne napade po oblasti iz Ubilling Aerial Alerts, provjera svakih 15 sekundi.<br><br>Isključuje trajna upozorenja iz 2022. (Luhanska oblast, Sevastopolj, Krim) i čuva obrisana upozorenja 90 sekundi da bi se izbjeglo treperenje."
     }
   },
   "popups": {
@@ -4942,7 +4955,9 @@
       "orefSirens1": "Upozorenja o raketama i raketama u izraelskom realnom vremenu",
       "orefSirens2": "Mapiranje zone sirena s klasifikacijom prijetnje",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Upozorenja na zračne napade u realnom vremenu po ukrajinskoj oblasti",
+      "ukraineSirens2": "Feed Kijeva sa DST-tom sa zaštitama od zastarjelosti i zamrznutog upstreama"
     }
   },
   "contextMenu": {

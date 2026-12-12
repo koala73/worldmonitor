@@ -530,7 +530,8 @@
     "fx": "Devisenkurse",
     "ukmtoIncidents": "UKMTO-Vorfälle",
     "reservoirLevels": "Strategische Wasserstände",
-    "gridDisruptionClock": "Stromausfall-Uhr für US-Bundesstaaten"
+    "gridDisruptionClock": "Stromausfall-Uhr für US-Bundesstaaten",
+    "ukraineSirens": "Ukraine-Sirenen"
   },
   "commands": {
     "prefixes": {
@@ -3517,6 +3518,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Der Widget-Generator konnte nicht geöffnet werden. Laden Sie die Seite neu und versuchen Sie es erneut."
+    },
+    "ukraineSirens": {
+      "checking": "Überprüfe ukrainische Luftalarm-Meldungen...",
+      "noAlerts": "Keine aktiven Alarme in {{total}} überwachten Regionen",
+      "unavailable": "Sirenen-Feed nicht verfügbar",
+      "reasonStale": "Upstream-Feed-Zeitstempel älter als 10 Minuten – Entwarnung wird nicht angezeigt.",
+      "reasonFrozen": "Upstream-Alarm-Feed scheint eingefroren (keine neuen aktiven Alarme seit über 24 Stunden).",
+      "reasonOffline": "Kann den ukrainischen Luftalarm-Feed nicht erreichen.",
+      "activeSirens": "{{count}} von {{total}} Regionen unter Luftalarm",
+      "clearing": "wird aufgelöst",
+      "justNow": "gerade eben",
+      "infoTooltip": "<strong>Ukraine-Sirenen</strong><br>Regionale ukrainische Luftalarm-Meldungen pro Oblast von Ubilling Aerial Alerts, alle 15 Sekunden abgerufen.<br><br>Schließt dauernde Alarme von 2022 aus (Oblast Luhansk, Sewastopol, Krim) und hält Entwarnungen 90 Sekunden lang zurück, um Flackern zu vermeiden."
     }
   },
   "popups": {
@@ -4908,7 +4921,9 @@
       "orefSirens1": "Echtzeitwarnungen bei Raketen- und Lenkflugkörperangriffen auf Israel",
       "orefSirens2": "Sirenenzonenkartierung mit Bedrohungsklassifizierung",
       "xIntel1": "Kuratierte X-Nachrichtenkonten",
-      "xIntel2": "Aktuelle API-Beiträge und Permalinks"
+      "xIntel2": "Aktuelle API-Beiträge und Permalinks",
+      "ukraineSirens1": "Echtzeit-Luftalarm-Meldungen pro Oblast in der Ukraine",
+      "ukraineSirens2": "Sommerzeit-bewusster Kyjiw-Feed mit Veraltungs- und Frozen-Upstream-Schutzmaßnahmen"
     }
   },
   "auth": {

@@ -88,6 +88,7 @@ import type { UcdpExposureInput } from '@/services/conflict';
 import { getTelegramIntelGeneration } from '@/services/telegram-intel-generation';
 import { isUsableHydratedXFeed } from '@/services/x-intel-hydration';
 import type { OrefAlertsResponse } from '@/services/oref-alerts';
+import type { UkraineAlertsResponse } from '@/services/ukraine-alerts';
 import { debounce, getCircuitBreakerCooldownInfo } from '@/utils';
 import { addLocalDays, localYmd } from '@/utils/local-date';
 import { isFeatureAvailable, isFeatureEnabled } from '@/services/runtime-config';
@@ -454,6 +455,8 @@ export class DataLoaderManager implements AppModule {
   private stopViewportResume: (() => void) | null = null;
   private orefUnsubscribe: (() => void) | null = null;
   private orefDisposed = false;
+  private ukraineUnsubscribe: (() => void) | null = null;
+  private ukraineDisposed = false;
   private cachedSatRecs: SatRecEntry[] | null = null;
   // The scheduled refresh replaces intelligenceCache before fetching new data.
   private ucdpExposure?: UcdpExposureInput;
@@ -633,6 +636,10 @@ export class DataLoaderManager implements AppModule {
     this.orefUnsubscribe?.();
     this.orefUnsubscribe = null;
     this.orefAlerts?.stopOrefPolling();
+    this.ukraineDisposed = true;
+    this.ukraineUnsubscribe?.();
+    this.ukraineUnsubscribe = null;
+    this.ukraineAlerts?.stopUkraineAlertsPolling();
     if (this.boundMarketWatchlistHandler) {
       window.removeEventListener('wm-market-watchlist-changed', this.boundMarketWatchlistHandler as EventListener);
       this.boundMarketWatchlistHandler = null;
@@ -1436,7 +1443,7 @@ export class DataLoaderManager implements AppModule {
     }
     // Shared displacement links must hydrate the map even with the panel offscreen.
     if ((this.ctx.mapLayers.displacement && runOncePerViewport('displacement-layer'))
-      || shouldLoadAny(['cii', 'strategic-risk', 'strategic-posture', 'climate', 'population-exposure', 'security-advisories', 'radiation-watch', 'displacement', 'ucdp-events', 'satellite-fires', 'oref-sirens'])) {
+      || shouldLoadAny(['cii', 'strategic-risk', 'strategic-posture', 'climate', 'population-exposure', 'security-advisories', 'radiation-watch', 'displacement', 'ucdp-events', 'satellite-fires', 'oref-sirens', 'ukraine-sirens'])) {
       tasks.push({ name: 'intelligence', task: () => runGuarded('intelligence', () => this.loadIntelligenceSignals()) });
     }
     // Internet Disruptions has no other gate: the intelligence pass above keys on
@@ -4057,6 +4064,50 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
+  private readonly applyUkraineAlerts = (data: UkraineAlertsResponse): void => {
+    if (this.ukraineDisposed) return;
+    this.callPanel('ukraine-sirens', 'setData', data);
+    this.ctx.intelligenceCache.ukraineAlerts = {
+      available: Boolean(data.available),
+      alertCount: data.available ? (data.alerts?.length ?? 0) : 0,
+    };
+  };
+
+  /** Set once loadUkraineAlerts has imported it, so destroy() can stop its polling. */
+  private ukraineAlerts: typeof import('@/services/ukraine-alerts') | null = null;
+
+  public stopUkraineAlerts(): void {
+    this.ukraineUnsubscribe?.();
+    this.ukraineUnsubscribe = null;
+    this.ukraineAlerts?.stopUkraineAlertsPolling();
+  }
+
+  async loadUkraineAlerts(): Promise<void> {
+    if (this.ukraineDisposed) return;
+    try {
+      const mod = this.ukraineAlerts ??= await import('@/services/ukraine-alerts');
+      if (this.ukraineDisposed) return;
+      const { fetchUkraineAlerts, startUkraineAlertsPolling, onUkraineAlertsUpdate } = mod;
+      this.ukraineUnsubscribe ??= onUkraineAlertsUpdate(this.applyUkraineAlerts);
+      const data = await fetchUkraineAlerts();
+      if (this.ukraineDisposed) return;
+      this.applyUkraineAlerts(data);
+      startUkraineAlertsPolling();
+    } catch (error) {
+      if (this.ukraineDisposed) return;
+      console.error('[Intelligence] Ukraine alerts fetch failed:', error);
+      this.applyUkraineAlerts({
+        available: false,
+        unavailableReason: 'fetch_error',
+        alerts: [],
+        source: '',
+        feedTimestampMs: 0,
+        fetchedAtMs: Date.now(),
+        totalMonitoredOblasts: 24,
+      });
+    }
+  }
+
   async loadIntelligenceSignals(): Promise<void> {
     const _desktopLocked = isDesktopRuntime() && !hasPremiumAccess();
     const tasks: Promise<void>[] = [];
@@ -4339,6 +4390,11 @@ export class DataLoaderManager implements AppModule {
     // OREF sirens (premium-locked on desktop without API key)
     if (!_desktopLocked) {
       tasks.push(this.loadOrefAlerts());
+    }
+
+    // Ukraine sirens (opt-in panel; only poll when enabled)
+    if (!_desktopLocked && this.ctx.panelSettings['ukraine-sirens']?.enabled) {
+      tasks.push(this.loadUkraineAlerts());
     }
 
     // GPS/GNSS jamming (cloud-only — seeded by Wingbits API via fetch-gpsjam.mjs)

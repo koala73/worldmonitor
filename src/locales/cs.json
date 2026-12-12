@@ -534,7 +534,8 @@
     "fx": "Kurzy zahraniční měny",
     "ukmtoIncidents": "Incidenty UKMTO",
     "reservoirLevels": "Strategické vodní hladiny",
-    "gridDisruptionClock": "Časomíra výpadků elektřiny ve státech USA"
+    "gridDisruptionClock": "Časomíra výpadků elektřiny ve státech USA",
+    "ukraineSirens": "Ukrajinské sirény"
   },
   "commands": {
     "prefixes": {
@@ -3575,6 +3576,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Tvůrce widgetů se nepodařilo otevřít. Znovu načtěte stránku a zkuste to prosím znovu."
+    },
+    "ukraineSirens": {
+      "checking": "Kontrola ukrajinských varovných signálů...",
+      "noAlerts": "Žádné aktivní výstrahy v {{total}} monitorovaných regionech",
+      "unavailable": "Zdroj sirén není dostupný",
+      "reasonStale": "Časové razítko upstream zdroje je starší než 10 minut — neukazuji všechno-jasno.",
+      "reasonFrozen": "Upstream zdroj výstrah se zdá být zamrzlý (žádné nové aktivní výstrahy více než 24 hodin).",
+      "reasonOffline": "Nelze dosáhnout na zdroj ukrajinských varovných signálů.",
+      "activeSirens": "{{count}} z {{total}} regionů pod varovným signálem",
+      "clearing": "zrušování",
+      "justNow": "právě teď",
+      "infoTooltip": "<strong>Ukrajinské sirény</strong><br>Varovné signály pro jednotlivé oblasti Ukrajiny prostřednictvím Ubilling Aerial Alerts, kontrolovány každých 15 sekund.<br><br>Vylučuje trvalé výstrahy z roku 2022 (Luhanská oblast, Sevastopol, Krym) a ponechává zrušené výstrahy na 90 sekund, aby se zabránilo blikání."
     }
   },
   "popups": {
@@ -4968,7 +4981,9 @@
       "orefSirens1": "Výstrahy na rakety a střely v Izraeli v reálném čase",
       "orefSirens2": "Mapování zón sirén s klasifikací hrozby",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Varovné signály pro jednotlivé oblasti Ukrajiny v reálném čase",
+      "ukraineSirens2": "Kyjevský zdroj s DST vědomím s ochrannými prvky proti zastarání a zamrznutí upstream"
     }
   },
   "auth": {

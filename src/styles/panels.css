@@ -1740,6 +1740,41 @@ input.panel-input {
   color: var(--semantic-critical-text, var(--semantic-critical));
 }
 
+.oref-unavailable {
+  background: color-mix(in srgb, var(--semantic-elevated, #f59e0b) 14%, transparent);
+  color: var(--semantic-elevated-text, var(--semantic-elevated, #f59e0b));
+}
+
+.ukraine-unavailable-detail {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  padding: 0 2px 6px;
+}
+
+.ukraine-sirens-footer {
+  margin-top: 8px;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  opacity: 0.8;
+}
+
+.ukraine-held-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--semantic-elevated, #f59e0b) 18%, transparent);
+  color: var(--semantic-elevated-text, var(--semantic-elevated, #f59e0b));
+}
+
+.ukraine-alert-held {
+  opacity: 0.72;
+}
+
 .oref-status-icon {
   font-size: calc(16px * var(--wm-panel-effective-scale, 1));
 }

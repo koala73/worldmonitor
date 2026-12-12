@@ -599,7 +599,8 @@
     "fx": "Devizaárfolyamok",
     "ukmtoIncidents": "UKMTO-események",
     "reservoirLevels": "Stratégiai vízszintek",
-    "gridDisruptionClock": "Áramkimaradások időmérője az USA államaiban"
+    "gridDisruptionClock": "Áramkimaradások időmérője az USA államaiban",
+    "ukraineSirens": "Ukrajna szirénái"
   },
   "commands": {
     "prefixes": {
@@ -3586,6 +3587,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "A Widget szerkesztőt nem sikerült megnyitni. Töltsd újra az oldalt, és próbáld újra."
+    },
+    "ukraineSirens": {
+      "checking": "Ukrajnai légirtvény-riasztások ellenőrzése...",
+      "noAlerts": "Nincsenek aktív riasztások a {{total}} megfigyelésben lévő régióban",
+      "unavailable": "Szirénafeed nem elérhető",
+      "reasonStale": "A felsőbb szintű feed időbélyege 10 percnél régebbi — az all-clear nem jelenik meg.",
+      "reasonFrozen": "A felsőbb szintű riasztási feed megrekedtnek tűnik (nincs új aktív riasztás több mint 24 órája).",
+      "reasonOffline": "Nem lehet elérni az Ukrajnai légirtvény-riasztási feedet.",
+      "activeSirens": "{{count}} a {{total}} régióból légirtvény-riasztás alatt",
+      "clearing": "tisztítás",
+      "justNow": "éppen most",
+      "infoTooltip": "<strong>Ukrajna szirénái</strong><br>Oblaszszintű ukrajnai légirtvény-riasztások az Ubilling Aerial Alerts szolgáltatáson keresztül, 15 másodpercenként lekérdezve.<br><br>Kizárja a 2022-es állandó riasztásokat (Luhanszk oblaszt, Szevasztopol, Krím) és 90 másodpercig megtartja a törölt riasztásokat a villogás megelőzésére."
     }
   },
   "popups": {
@@ -4902,7 +4915,9 @@
       "orefSirens1": "Valós idejű izraeli rakéta- és légicsapás-riasztások",
       "orefSirens2": "Szirénazóna térképezése veszélyforrás besorolással",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Valós idejű oblaszszintű ukrajnai légirtvény-riasztások",
+      "ukraineSirens2": "DST-kompatibilis Kijev feed elavulás- és befagyott-felsőszint védelmekkel"
     }
   },
   "contextMenu": {

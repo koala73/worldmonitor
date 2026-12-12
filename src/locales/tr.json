@@ -530,7 +530,8 @@
     "fx": "Döviz kurları",
     "ukmtoIncidents": "UKMTO olayları",
     "reservoirLevels": "Stratejik Su Seviyeleri",
-    "gridDisruptionClock": "ABD eyaletlerinde elektrik kesintisi saati"
+    "gridDisruptionClock": "ABD eyaletlerinde elektrik kesintisi saati",
+    "ukraineSirens": "Ukrayna Sirenleri"
   },
   "commands": {
     "prefixes": {
@@ -3517,6 +3518,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Widget Oluşturucu açılamadı. Sayfayı yenileyip tekrar deneyin."
+    },
+    "ukraineSirens": {
+      "checking": "Ukrayna hava saldırısı uyarıları kontrol ediliyor...",
+      "noAlerts": "{{total}} izlenen bölgede aktif uyarı yok",
+      "unavailable": "Siren beslemesi kullanılamıyor",
+      "reasonStale": "Upstream beslemesinin zaman damgası 10 dakikadan eski — temizlik durumu gösterilmiyor.",
+      "reasonFrozen": "Upstream uyarı beslemesi donmuş görünüyor (24 saatten fazla yeni aktif uyarı yok).",
+      "reasonOffline": "Ukrayna hava saldırısı uyarısı beslemesine ulaşılamıyor.",
+      "activeSirens": "{{total}} bölgeden {{count}} tanesi hava saldırısı uyarısı altında",
+      "clearing": "temizleniyor",
+      "justNow": "az önce",
+      "infoTooltip": "<strong>Ukrayna Sirenleri</strong><br>Ubilling Aerial Alerts aracılığıyla oblast başına Ukrayna hava saldırısı uyarıları, her 15 saniyede bir kontrol edilir.<br><br>2022'nin sürekli durma uyarılarını hariç tutar (Luhansk oblastı, Sevastopol, Kırım) ve temizlenmiş uyarıları titreşimi önlemek için 90 saniye bekletir."
     }
   },
   "popups": {
@@ -4908,7 +4921,9 @@
       "orefSirens1": "Gerçek zamanlı İsrail füze ve roket uyarıları",
       "orefSirens2": "Tehdit sınıflandırması ile siren bölgesi haritalaması",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Gerçek zamanlı oblast başına Ukrayna hava saldırısı uyarıları",
+      "ukraineSirens2": "DST'ye duyarlı Kyiv beslemesi eski veri ve donmuş upstream korumaları ile"
     }
   },
   "auth": {

@@ -457,6 +457,8 @@ export interface PanelLayoutManagerCallbacks {
   updateMonitorResults: () => void;
   loadSecurityAdvisories?: () => Promise<void>;
   loadTelegramIntel?: () => Promise<void>;
+  loadUkraineAlerts?: () => Promise<void>;
+  stopUkraineAlerts?: () => void;
   applyMapLayerChange?: (layer: keyof MapLayers, enabled: boolean, source: 'programmatic') => void;
   setPanelEnabled?: (
     panelId: string,
@@ -4753,6 +4755,22 @@ export class PanelLayoutManager implements AppModule {
       'OrefSirensPanel',
       undefined,
       _lockPanels ? [t('premium.features.orefSirens1'), t('premium.features.orefSirens2')] : undefined,
+    );
+
+    this.lazyDefaultPanel(
+      'ukraine-sirens',
+      () => import('@/components/UkraineSirensPanel'),
+      'UkraineSirensPanel',
+      (panel) => {
+        panel.setLifecycleHandlers({
+          onFetch: () => this.callbacks.loadUkraineAlerts?.() ?? Promise.resolve(),
+          onShow: () => { void this.callbacks.loadUkraineAlerts?.(); },
+          onHide: () => { this.callbacks.stopUkraineAlerts?.(); },
+          onDestroy: () => { this.callbacks.stopUkraineAlerts?.(); },
+        });
+        void this.callbacks.loadUkraineAlerts?.();
+      },
+      _lockPanels ? [t('premium.features.ukraineSirens1'), t('premium.features.ukraineSirens2')] : undefined,
     );
 
     this.lazyDefaultPanel(

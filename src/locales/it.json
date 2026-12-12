@@ -532,7 +532,8 @@
     "fx": "Tassi di cambio",
     "ukmtoIncidents": "Incidenti UKMTO",
     "reservoirLevels": "Livelli idrici strategici",
-    "gridDisruptionClock": "Orologio delle interruzioni elettriche negli Stati USA"
+    "gridDisruptionClock": "Orologio delle interruzioni elettriche negli Stati USA",
+    "ukraineSirens": "Sirene dell'Ucraina"
   },
   "commands": {
     "prefixes": {
@@ -3546,6 +3547,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Impossibile aprire il Generatore di widget. Ricarica la pagina e riprova."
+    },
+    "ukraineSirens": {
+      "checking": "Verifica dei segnali d'allarme aereo dell'Ucraina...",
+      "noAlerts": "Nessun allarme attivo nelle {{total}} regioni monitorate",
+      "unavailable": "Feed delle sirene non disponibile",
+      "reasonStale": "Il timestamp del feed upstream è antecedente a 10 minuti — non viene visualizzato l'all-clear.",
+      "reasonFrozen": "Il feed degli allarmi upstream sembra congelato (nessun nuovo allarme attivo negli ultimi 24 ore).",
+      "reasonOffline": "Impossibile raggiungere il feed dei segnali d'allarme aereo dell'Ucraina.",
+      "activeSirens": "{{count}} di {{total}} regioni in stato di allarme aereo",
+      "clearing": "in corso di disattivazione",
+      "justNow": "poco fa",
+      "infoTooltip": "<strong>Sirene dell'Ucraina</strong><br>Segnali d'allarme aereo ucraini per oblast tramite Ubilling Aerial Alerts, interrogati ogni 15 secondi.<br><br>Esclude gli allarmi continuativi del 2022 (oblast di Luhansk, Sebastopoli, Crimea) e mantiene gli allarmi disattivati per 90 secondi per evitare sfarfallii."
     }
   },
   "popups": {
@@ -4938,7 +4951,9 @@
       "orefSirens1": "Avvisi in tempo reale di missili e razzi israeliani",
       "orefSirens2": "Mappatura zone sirene con classificazione delle minacce",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Segnali d'allarme aereo ucraini in tempo reale per oblast",
+      "ukraineSirens2": "Feed di Kyiv con consapevolezza dell'ora legale e protezioni contro il decadimento e il congelamento upstream"
     }
   },
   "auth": {

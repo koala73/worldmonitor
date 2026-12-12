@@ -111,7 +111,8 @@
     "fx": "Wisselkoersen",
     "ukmtoIncidents": "UKMTO-incidenten",
     "reservoirLevels": "Strategische waterstanden",
-    "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten"
+    "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten",
+    "ukraineSirens": "Oekraïense sirenes"
   },
   "commands": {
     "prefixes": {
@@ -3098,6 +3099,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "De Widgetbouwer kon niet worden geopend. Laad de pagina opnieuw en probeer het nog eens."
+    },
+    "ukraineSirens": {
+      "checking": "Oekraïense luchtalarmalarmeringen controleren...",
+      "noAlerts": "Geen actieve alarmeringen in {{total}} gemonitorde regio's",
+      "unavailable": "Sirenefeed niet beschikbaar",
+      "reasonStale": "Upstream feed timestamp is ouder dan 10 minuten — alarmering niet weergegeven.",
+      "reasonFrozen": "Upstream alarmfeed lijkt vastgelopen (geen nieuwe actieve alarmeringen in meer dan 24 uur).",
+      "reasonOffline": "Kan het Oekraïense luchtalarmfeed niet bereiken.",
+      "activeSirens": "{{count}} van {{total}} regio's onder luchtalarm",
+      "clearing": "aan het helderen",
+      "justNow": "zojuist",
+      "infoTooltip": "<strong>Oekraïense sirenes</strong><br>Luchtalarmalarmeringen per oblast in Oekraïne via Ubilling Aerial Alerts, gepeild om de 15 seconden.<br><br>Sluit voortdurende standaardalarmeringen uit 2022 uit (Loehansk oblast, Sebastopol, Krim) en houdt gewiste alarmeringen 90 seconden aan om te voorkomen dat het flikkert."
     }
   },
   "popups": {
@@ -4908,7 +4921,9 @@
       "orefSirens1": "Waarschuwingen voor Israëlische raketaanvallen in realtime",
       "orefSirens2": "Sirènezone-mapping met dreiging classificatie",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Real-time luchtalarmalarmeringen per oblast in Oekraïne",
+      "ukraineSirens2": "DST-bewuste Kyiv-feed met verouderingsbeveiliging en bevroren upstream-beveiligingen"
     }
   },
   "auth": {
