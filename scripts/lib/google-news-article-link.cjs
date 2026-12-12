@@ -158,6 +158,31 @@ async function lookup(id, transport, allowedHosts, cache) {
 const BLOCKED_STATUSES = new Set([403, 429, 503]);
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 3;
+// An article page is about 600 KB; nothing Google should send comes close.
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+/** A response body as text, refusing one larger than `maxBytes` without reading past it. */
+async function readCapped(res, maxBytes) {
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const text = await res.text();
+    if (Buffer.byteLength(text) > maxBytes) throw new Error(`response larger than ${maxBytes} bytes`);
+    return text;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new Error(`response larger than ${maxBytes} bytes`);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c.buffer, c.byteOffset, c.byteLength))).toString('utf8');
+}
 
 /**
  * A transport that fetches directly and, when the request throws or Google
@@ -171,7 +196,7 @@ function createGoogleNewsTransport({ fetchImpl, proxyFetchImpl, proxy, timeoutMs
     let direct;
     try {
       const res = await fetchImpl(url, { method, headers, body, signal: AbortSignal.timeout(timeoutMs) });
-      direct = { status: res.status, text: await res.text() };
+      direct = { status: res.status, text: await readCapped(res, MAX_RESPONSE_BYTES) };
     } catch (err) {
       if (!proxy || !proxyFetchImpl) throw err;
     }
@@ -203,7 +228,7 @@ function createGoogleNewsTransport({ fetchImpl, proxyFetchImpl, proxy, timeoutMs
     for (let hop = 0; ; hop++) {
       if (signal.aborted) throw signal.reason;
       const timeoutMs = Math.max(1, deadline - Date.now());
-      const res = await proxyFetchImpl(target, proxy, { method: init.method, headers: init.headers, body: init.body, accept: init.headers.Accept ?? '*/*', timeoutMs, signal, maxResponseBytes: 2 * 1024 * 1024 });
+      const res = await proxyFetchImpl(target, proxy, { method: init.method, headers: init.headers, body: init.body, accept: init.headers.Accept ?? '*/*', timeoutMs, signal, maxResponseBytes: MAX_RESPONSE_BYTES });
       const next = REDIRECT_STATUSES.has(res.status) && res.location ? URL.parse(res.location, target) : null;
       if (next && hop < MAX_REDIRECTS && next.protocol === 'https:' && next.hostname === GOOGLE_NEWS_HOST) {
         target = next.href;

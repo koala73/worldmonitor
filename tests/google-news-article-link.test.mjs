@@ -268,6 +268,22 @@ describe('createGoogleNewsTransport', () => {
     assert.equal(hops.length, 1, 'a hop that answers after the deadline does not start another');
   });
 
+  it('stops reading a direct answer past 2 MB, and the proxy is tried instead', async () => {
+    const chunk = new Uint8Array(512 * 1024).fill(97);
+    let pulled = 0;
+    const huge = () => ({
+      status: 200,
+      body: new ReadableStream({ pull(c) { pulled += 1; c.enqueue(chunk); } }),
+      text: async () => { throw new Error('read the stream, not text()'); },
+    });
+    const bare = createGoogleNewsTransport({ fetchImpl: async () => huge() });
+    await assert.rejects(bare('https://news.google.com/x', init), /2097152 bytes/);
+    assert.ok(pulled <= 6, `stopped after ${pulled} chunks`);
+    const proxy = proxied(200, 'via proxy');
+    const withProxy = createGoogleNewsTransport({ fetchImpl: async () => huge(), proxyFetchImpl: proxy.impl, proxy: PROXY });
+    assert.deepEqual(await withProxy('https://news.google.com/x', init), { status: 200, text: 'via proxy' });
+  });
+
   it('does not retry an answer that is not a block', async () => {
     const proxy = proxied(200, 'via proxy');
     const transport = createGoogleNewsTransport({ fetchImpl: async () => response(404, 'gone'), proxyFetchImpl: proxy.impl, proxy: PROXY });
