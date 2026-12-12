@@ -58,8 +58,9 @@ const TRUSTED_CLIENT_METADATA_URLS = new Set([
   // Glama and Glama MCP Inspector
   'https://glama.ai/api/app/mcp/oauth/client-metadata.json',
   'https://glama.ai/mcp/inspector/oauth/client-metadata.json',
-  // Meta Muse
+  // Meta Muse; platform.muse.ai is the connector portal's credential test
   'https://muse.ai/oauth/client.json',
+  'https://platform.muse.ai/oauth/client-metadata.json',
   // Notion
   'https://www.notion.so/oauth/mcp-client-metadata.json',
   'https://app.notion.com/oauth/mcp-client-metadata.json',
