@@ -140,6 +140,20 @@ describe('runCanary', () => {
     assert.equal(selectCanaryTools([tool(history.name)]).length, 1);
   });
 
+  it('retries the default and grouped modes independently on the same listed tool', async () => {
+    const history = tool('search_intel_history', {
+      inputSchema: { properties: { mode: { enum: ['search', 'timeline', 'similar'] } } },
+    });
+    const failOnce = new Set(['search', 'timeline']);
+    const { fetchImpl, calls } = fakeFetch([history], (_name, args) => (
+      failOnce.delete(args.mode ?? 'search') ? { status: 503, body: '' } : { body: rpcResult(GOOD) }
+    ));
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.equal(summarize(report).healthy, true);
+    assert.ok(calls.every(c => c.name === history.name));
+    assert.deepEqual(calls.map(c => c.args.mode ?? 'search').sort(), ['search', 'search', 'similar', 'timeline', 'timeline']);
+  });
+
   it('fails on an outputSchema mismatch even though the call answered 200', async () => {
     const { fetchImpl } = fakeFetch([tool('get_a')], () => ({
       body: rpcResult({ content: [], structuredContent: { data: { wrong: true } } }),

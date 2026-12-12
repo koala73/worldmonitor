@@ -487,12 +487,13 @@ export async function runCanary({
     return { tool: { ...tool, outputSchema: describedSchemas.get(tool.name) } };
   }
 
-  async function callOnce(tool, args, validate, acceptRpcErrorCodes) {
+  async function callOnce(probeName, targetName, args, validate, acceptRpcErrorCodes) {
     if (budgetSpent()) return BUDGET_EXHAUSTED;
     await pace();
     if (budgetSpent()) return BUDGET_EXHAUSTED;
-    callCounts.set(tool.name, (callCounts.get(tool.name) ?? 0) + 1);
-    const r = await rpc('tools/call', { name: tool.name, arguments: args });
+    // Sibling probes share a wire name but each gets its own retry.
+    callCounts.set(probeName, (callCounts.get(probeName) ?? 0) + 1);
+    const r = await rpc('tools/call', { name: targetName, arguments: args });
     return { ...evaluateCall(r, validate, { acceptRpcErrorCodes }), ms: r.ms };
   }
 
@@ -519,7 +520,7 @@ export async function runCanary({
     if (describeError) return { name: tool.name, ok: false, kind: 'schema_invalid', detail: describeError, attempts: 0, ms: 0 };
     const { validate, error: schemaError } = compileValidator(ajv, described);
     if (schemaError) return { name: tool.name, ok: false, kind: 'schema_invalid', detail: schemaError, attempts: 0, ms: 0 };
-    const outcome = await callOnce(target, args, validate, fixture.acceptRpcErrorCodes);
+    const outcome = await callOnce(tool.name, target.name, args, validate, fixture.acceptRpcErrorCodes);
     if (outcome.structuredContent) structuredByTool.set(tool.name, outcome.structuredContent);
     if (tool.name === 'get_mcp_allowance') report.credential = outcome.kind === 'accepted_error' ? 'operator' : (outcome.ok ? 'user' : 'unknown');
     return { name: tool.name, ok: outcome.ok, kind: outcome.kind, detail: outcome.detail, attempts, ms: outcome.ms,
