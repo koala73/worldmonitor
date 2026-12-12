@@ -5697,8 +5697,8 @@ describe('docs host scoping — Mintlify proxy is www-only (#5345)', () => {
 });
 
 describe('OAuth callback and widget sandbox headers', () => {
-  it('Slack and Discord callbacks cannot be framed and allow no base, form or object targets', () => {
-    for (const source of ['/api/slack/oauth/callback', '/api/discord/oauth/callback']) {
+  it('Slack, Discord and Notion callbacks cannot be framed and allow no base, form or object targets', () => {
+    for (const source of ['/api/slack/oauth/callback', '/api/discord/oauth/callback', '/api/notion/oauth/callback']) {
       const csp = getHeaderValueForSource(source, 'Content-Security-Policy') ?? '';
       for (const directive of ["frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'", "object-src 'none'"]) {
         assert.ok(csp.includes(directive), `${source} CSP must include ${directive}`);

@@ -1400,6 +1400,26 @@
       ]
     },
     {
+      "host": "api.notion.com",
+      "provider": "api.notion.com",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "api/notion/oauth/start.ts"
+        },
+        {
+          "path": "scripts/lib/notification-notion.cjs"
+        },
+        {
+          "path": "server/_shared/notion-oauth.ts"
+        }
+      ]
+    },
+    {
       "host": "api.open511.gov.bc.ca",
       "provider": "BC Open511",
       "kind": "structured",

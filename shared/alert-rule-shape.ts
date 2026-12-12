@@ -15,7 +15,7 @@ export type AlertRuleVariant = (typeof ALERT_RULE_VARIANTS)[number];
 export const ALERT_RULES_PER_USER_MAX = ALERT_RULE_VARIANTS.length;
 
 export const ALERT_RULE_CHANNEL_TYPES = [
-  'telegram', 'slack', 'email', 'discord', 'teams', 'webhook', 'web_push',
+  'telegram', 'slack', 'email', 'discord', 'teams', 'notion', 'webhook', 'web_push',
 ] as const;
 /** A rule lists each channel type at most once. */
 export const ALERT_RULE_CHANNELS_MAX = ALERT_RULE_CHANNEL_TYPES.length;

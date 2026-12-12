@@ -32,6 +32,15 @@ import {
 } from '../server/_shared/rate-limit';
 import { getAlertRuleShapeViolation, isRuleEnabledIntent } from '../shared/alert-rule-shape';
 import { ALERT_UPGRADE_URL, FREE_ALERT_CHANNELS } from '../shared/alert-capabilities';
+import {
+  decryptNotificationSecret,
+  encryptNotificationSecret,
+  isValidNotionId,
+  refreshNotionOAuthToken,
+  searchNotionTargets,
+} from '../server/_shared/notion-oauth';
+import { compareAndDeleteRedisKey } from '../server/_shared/redis';
+import { timingSafeEqual } from '../server/_shared/internal-auth';
 
 // Prefer explicit CONVEX_SITE_URL; fall back to deriving from CONVEX_URL (same pattern as notification-relay.cjs).
 const CONVEX_SITE_URL =
@@ -396,6 +405,15 @@ interface PostBody {
   // Reservoir level alert settings; bounded by the shared rule shape.
   reservoirAlert?: { reservoirs: string[]; belowPercent?: number; seasonalDrop?: boolean };
   seedCountriesFromFollowed?: boolean;
+  // Notion destination & write mode configuration.
+  notionTargetId?: string;
+  notionTargetType?: string;
+  notionTargetTitle?: string;
+  notionTitleProperty?: string;
+  notionWriteMode?: string;
+  expectedLinkedAt?: number;
+  cursor?: string;
+  query?: string;
 }
 
 export default async function handler(req: Request, ctx: { waitUntil: (p: Promise<unknown>) => void }): Promise<Response> {
@@ -637,16 +655,23 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
         }, 403, corsHeaders));
       }
       // `send-test` never reaches Convex — the edge queues the welcome event
-      // itself and the action only accepts teams, which is not on the free
-      // ladder. Without this precheck, a downgraded account with a legacy
-      // verified Teams row could keep driving that paid channel (Strix
-      // review 7).
+      // itself and the action only accepts paid channels (teams, notion).
       if (action === 'send-test') {
+        const requestedChannel = body.channelType === 'notion' ? 'notion' : 'teams';
         return finish(json({
           error: 'pro_required',
           reason: 'channel_not_in_plan',
-          channel: 'teams',
-          message: 'The teams channel is available on the Pro plan.',
+          channel: requestedChannel,
+          message: `The ${requestedChannel} channel is available on the Pro plan.`,
+          upgradeUrl: ALERT_UPGRADE_URL,
+        }, 403, corsHeaders));
+      }
+      if (action === 'list-notion-targets' || action === 'set-notion-config') {
+        return finish(json({
+          error: 'pro_required',
+          reason: 'channel_not_in_plan',
+          channel: 'notion',
+          message: 'The notion channel is available on the Pro plan.',
           upgradeUrl: ALERT_UPGRADE_URL,
         }, 403, corsHeaders));
       }
@@ -811,17 +836,334 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
         return finishDurableWelcomeRelay(relay, 'set-web-push', 'web_push');
       }
 
-      // Re-send the connect card to a connected channel so the user can check
-      // delivery after editing the workflow. Same queue and relay path as the
-      // first-connect welcome; the per-user write limit above bounds it. The
-      // queue write is awaited so a failure is reported, not shown as sent.
+      // Re-send the connect notice to a connected channel so the user can check
+      // delivery after editing their configuration. Same queue and relay path as
+      // the first-connect welcome; the per-user write limit above bounds it.
       if (action === 'send-test') {
         const { channelType } = body;
-        if (channelType !== 'teams') {
+        if (channelType !== 'teams' && channelType !== 'notion') {
           return finish(json({ error: 'Test send is not available for this channel' }, 400, corsHeaders));
+        }
+        if (channelType === 'notion') {
+          const rawResp = await convexRelay({ action: 'get-notion-raw', userId: session.userId });
+          if (!rawResp.ok) {
+            console.error('[notification-channels] POST send-test notion check relay error:', rawResp.status);
+            return finish(json({ error: 'Could not verify Notion configuration.' }, 502, corsHeaders));
+          }
+          const rawPayload = await rawResp.json().catch(() => null) as {
+            channel?: { verified?: boolean; notionTargetId?: string } | null;
+          } | null;
+          if (!rawPayload || !Object.prototype.hasOwnProperty.call(rawPayload, 'channel')) {
+            return finish(json({ error: 'Could not verify Notion configuration.' }, 502, corsHeaders));
+          }
+          const notionCh = rawPayload.channel;
+          if (!notionCh) {
+            return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
+          }
+          if (!notionCh.verified || !notionCh.notionTargetId) {
+            return finish(json({ error: 'Choose a Notion destination page or database before sending a test.' }, 400, corsHeaders));
+          }
         }
         if (!(await publishWelcome(session.userId, channelType))) {
           return finish(json({ error: 'The test message could not be queued. Please try again.' }, 503, corsHeaders));
+        }
+        return finish(json({ ok: true }, 200, corsHeaders));
+      }
+
+      if (action === 'list-notion-targets') {
+        // One shared Edge deadline (20s) across read, refresh, persistence, and search so
+        // we always release any lock and respond before Vercel Edge's 25s limit.
+        const edgeDeadline = Date.now() + 20_000;
+        const stepTimeoutMs = (capMs: number, reserveMs = 2500): number =>
+          Math.min(capMs, edgeDeadline - Date.now() - reserveMs);
+        const startCursor = typeof body.cursor === 'string' && body.cursor.trim()
+          ? body.cursor.trim().slice(0, 200)
+          : undefined;
+        const searchQuery = typeof body.query === 'string' && body.query.trim()
+          ? body.query.trim().slice(0, 100)
+          : undefined;
+
+        const initialReadMs = stepTimeoutMs(8000, 4000);
+        const rawResp = await convexRelay(
+          { action: 'get-notion-raw', userId: session.userId },
+          AbortSignal.timeout(Math.max(1000, initialReadMs)),
+        );
+        if (!rawResp.ok) {
+          console.error('[notification-channels] POST list-notion-targets relay error:', rawResp.status);
+          return finish(json({ error: 'Could not load Notion connection.' }, 502, corsHeaders));
+        }
+        const rawPayload = await rawResp.json().catch(() => null) as {
+          channel?: {
+            tokenEnvelope?: string;
+            refreshTokenEnvelope?: string;
+            tokenExpiresAt?: number;
+            linkedAt?: number;
+            verified?: boolean;
+          } | null;
+        } | null;
+        if (!rawPayload || !Object.prototype.hasOwnProperty.call(rawPayload, 'channel')) {
+          return finish(json({ error: 'Could not load Notion connection.' }, 502, corsHeaders));
+        }
+        const ch = rawPayload.channel;
+        if (!ch?.tokenEnvelope) {
+          return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
+        }
+        const initialTokenEnvelope = ch.tokenEnvelope;
+
+        let accessToken: string;
+        try {
+          accessToken = await decryptNotificationSecret(ch.tokenEnvelope);
+        } catch {
+          return finish(json({ error: 'Could not decrypt Notion credentials.' }, 500, corsHeaders));
+        }
+
+        type RefreshOutcome =
+          | { ok: true; token: string }
+          | { ok: false; transient: boolean; disconnected?: boolean };
+
+        let activeLinkedAt = ch.linkedAt;
+
+        const reloadConfirmedToken = async (): Promise<RefreshOutcome> => {
+          const ms = stepTimeoutMs(4000, 2000);
+          if (ms < 500) return { ok: false, transient: true };
+          const reloadResp = await convexRelay(
+            { action: 'get-notion-raw', userId: session.userId },
+            AbortSignal.timeout(ms),
+          );
+          if (!reloadResp.ok) return { ok: false, transient: true };
+          const reloaded = await reloadResp.json().catch(() => null) as { channel?: typeof ch | null } | null;
+          if (!reloaded || !Object.prototype.hasOwnProperty.call(reloaded, 'channel')) {
+            return { ok: false, transient: true };
+          }
+          const reloadedChannel = reloaded.channel;
+          if (!reloadedChannel?.tokenEnvelope) {
+            return { ok: false, transient: false, disconnected: true };
+          }
+          activeLinkedAt = reloadedChannel.linkedAt;
+          try {
+            return { ok: true, token: await decryptNotificationSecret(reloadedChannel.tokenEnvelope) };
+          } catch {
+            return { ok: false, transient: true };
+          }
+        };
+
+        const tryRefresh = async (): Promise<RefreshOutcome> => {
+          const clientId = process.env.NOTION_CLIENT_ID ?? '';
+          const clientSecret = process.env.NOTION_CLIENT_SECRET ?? '';
+          if (!ch.refreshTokenEnvelope || !clientId || !clientSecret || typeof ch.linkedAt !== 'number') {
+            return { ok: false, transient: false };
+          }
+          // Require enough remaining Edge budget to reload, rotate, persist, and release the lock.
+          if (edgeDeadline - Date.now() < 6000) {
+            return { ok: false, transient: true };
+          }
+          const lockKey = `wm:notion:refresh-lock:${session.userId}`;
+          const lockVal = crypto.randomUUID();
+          let acquired = false;
+          if (UPSTASH_URL && UPSTASH_TOKEN) {
+            const lockTimeout = stepTimeoutMs(2500, 4000);
+            if (lockTimeout < 500) return { ok: false, transient: true };
+            const lockRes = await notificationChannelsDeps.fetch(`${UPSTASH_URL}/pipeline`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${UPSTASH_TOKEN}`,
+                'Content-Type': 'application/json',
+                'User-Agent': 'worldmonitor-edge/1.0',
+              },
+              // 45s lease covers worst-case reload + Notion token refresh + Convex save with margin.
+              body: JSON.stringify([['SET', lockKey, lockVal, 'NX', 'EX', '45']]),
+              signal: AbortSignal.timeout(lockTimeout),
+            }).catch(() => null);
+            const lockBody = lockRes?.ok ? await lockRes.json().catch(() => null) : null;
+            acquired = Array.isArray(lockBody) && lockBody[0]?.result === 'OK';
+            if (!acquired) return { ok: false, transient: true };
+          }
+          try {
+            // Re-read credentials after acquiring the lock so we reuse tokens
+            // rotated by a concurrent worker instead of submitting a stale refresh_token.
+            const reloadTimeout = stepTimeoutMs(4000, 3500);
+            if (reloadTimeout < 500) return { ok: false, transient: true };
+            const reloadResp = await convexRelay(
+              { action: 'get-notion-raw', userId: session.userId },
+              AbortSignal.timeout(reloadTimeout),
+            );
+            if (!reloadResp.ok) {
+              return { ok: false, transient: true };
+            }
+            const reloaded = await reloadResp.json().catch(() => null) as { channel?: typeof ch | null } | null;
+            if (!reloaded || !Object.prototype.hasOwnProperty.call(reloaded, 'channel')) {
+              return { ok: false, transient: true };
+            }
+            const reloadedChannel = reloaded.channel;
+            if (!reloadedChannel?.tokenEnvelope) {
+              return { ok: false, transient: false, disconnected: true };
+            }
+            const latest = reloadedChannel;
+            activeLinkedAt = latest.linkedAt;
+            if (!(await timingSafeEqual(reloadedChannel.tokenEnvelope, initialTokenEnvelope))) {
+              try {
+                return { ok: true, token: await decryptNotificationSecret(reloadedChannel.tokenEnvelope) };
+              } catch {
+                return { ok: false, transient: true };
+              }
+            }
+            if (!latest.refreshTokenEnvelope || typeof latest.linkedAt !== 'number') {
+              return { ok: false, transient: false };
+            }
+            let refreshToken: string;
+            try {
+              refreshToken = await decryptNotificationSecret(latest.refreshTokenEnvelope);
+            } catch {
+              return { ok: false, transient: false };
+            }
+            const refreshTimeout = stepTimeoutMs(7000, 4500);
+            if (refreshTimeout < 1000) return { ok: false, transient: true };
+            const refreshed = await refreshNotionOAuthToken({
+              refreshToken,
+              clientId,
+              clientSecret,
+              fetchImpl: notificationChannelsDeps.fetch,
+              timeoutMs: refreshTimeout,
+            });
+            if (!refreshed.ok || !refreshed.accessToken) {
+              const permanent = refreshed.status === 401 || refreshed.status === 403
+                || (refreshed.status === 400 && (refreshed.errorCode === 'invalid_grant' || refreshed.errorCode === 'unauthorized_client'));
+              return { ok: false, transient: !permanent };
+            }
+            const nextTokenEnvelope = await encryptNotificationSecret(refreshed.accessToken);
+            const nextRefreshEnvelope = refreshed.refreshToken
+              ? await encryptNotificationSecret(refreshed.refreshToken)
+              : undefined;
+            const saveTimeout = Math.max(2000, stepTimeoutMs(4500, 1500));
+            const saveResp = await convexRelay({
+              action: 'update-notion-tokens',
+              userId: session.userId,
+              expectedLinkedAt: latest.linkedAt,
+              expectedTokenEnvelope: latest.tokenEnvelope,
+              tokenEnvelope: nextTokenEnvelope,
+              ...(nextRefreshEnvelope ? { refreshTokenEnvelope: nextRefreshEnvelope } : {}),
+              ...(refreshed.expiresAt !== undefined ? { tokenExpiresAt: refreshed.expiresAt } : {}),
+            }, AbortSignal.timeout(saveTimeout));
+            const saveBody = saveResp.ok
+              ? await saveResp.json().catch(() => null) as { ok?: unknown; updated?: unknown } | null
+              : null;
+            if (!saveResp.ok || saveBody?.ok !== true) {
+              console.error('[notification-channels] failed to persist refreshed Notion tokens:', saveResp.status);
+              return { ok: false, transient: true };
+            }
+            if (saveBody.updated !== true) {
+              // The user disconnected/reconnected Notion or another worker rotated tokens first.
+              return reloadConfirmedToken();
+            }
+            return { ok: true, token: refreshed.accessToken };
+          } finally {
+            if (acquired) {
+              await compareAndDeleteRedisKey(lockKey, lockVal, true).catch(() => {});
+            }
+          }
+        };
+
+        let refreshOutcome: RefreshOutcome | null = null;
+        let usedRefreshedToken = false;
+        if (typeof ch.tokenExpiresAt === 'number' && Date.now() >= ch.tokenExpiresAt - 60_000) {
+          refreshOutcome = await tryRefresh();
+          if (refreshOutcome.ok) {
+            accessToken = refreshOutcome.token;
+            usedRefreshedToken = true;
+          } else if (refreshOutcome.disconnected) {
+            return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
+          }
+        }
+
+        const remainingBudget = (): number => Math.min(12_000, edgeDeadline - Date.now());
+        if (remainingBudget() < 1000) {
+          return finish(json({ error: 'Notion took too long to respond. Please try again.' }, 503, corsHeaders));
+        }
+        const searchOpts = () => ({
+          ...(startCursor ? { startCursor } : {}),
+          ...(searchQuery ? { query: searchQuery } : {}),
+          totalBudgetMs: Math.max(1000, remainingBudget()),
+        });
+        let search = await searchNotionTargets(accessToken, notificationChannelsDeps.fetch, undefined, searchOpts());
+        if (!search.ok && search.status === 401) {
+          if (!refreshOutcome) {
+            refreshOutcome = await tryRefresh();
+          }
+          if (refreshOutcome.ok && !usedRefreshedToken) {
+            if (remainingBudget() < 1000) {
+              return finish(json({ error: 'Notion authorization refreshed. Please try again.' }, 503, corsHeaders));
+            }
+            search = await searchNotionTargets(refreshOutcome.token, notificationChannelsDeps.fetch, undefined, searchOpts());
+          } else if (!refreshOutcome.ok && refreshOutcome.disconnected) {
+            return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
+          } else if (!refreshOutcome.ok && refreshOutcome.transient) {
+            return finish(json(
+              { error: 'Notion authorization is refreshing. Please try again in a moment.' },
+              503,
+              corsHeaders,
+            ));
+          }
+        }
+        if (!search.ok) {
+          const msg = search.status === 401 || search.status === 403
+            ? 'Notion authorization expired or was revoked. Remove and reconnect Notion.'
+            : 'Could not list pages from Notion. Please try again.';
+          return finish(json({ error: msg }, search.status === 401 || search.status === 403 ? 401 : 502, corsHeaders));
+        }
+        return finish(json({
+          targets: search.targets,
+          hasMore: Boolean(search.hasMore),
+          ...(search.nextCursor ? { nextCursor: search.nextCursor } : {}),
+          ...(typeof activeLinkedAt === 'number' ? { linkedAt: activeLinkedAt } : {}),
+        }, 200, corsHeaders));
+      }
+
+      if (action === 'set-notion-config') {
+        const { notionTargetId, notionTargetType, notionTargetTitle, notionTitleProperty, notionWriteMode, expectedLinkedAt } = body;
+        if (!isValidNotionId(notionTargetId)) {
+          return finish(json({ error: 'Choose a valid Notion page or database.' }, 400, corsHeaders));
+        }
+        if (notionTargetType !== 'page' && notionTargetType !== 'data_source') {
+          return finish(json({ error: 'Invalid Notion destination type.' }, 400, corsHeaders));
+        }
+        if (notionWriteMode !== 'create_page' && notionWriteMode !== 'update_latest_brief') {
+          return finish(json({ error: 'Invalid Notion write mode.' }, 400, corsHeaders));
+        }
+        const safeTitle = typeof notionTargetTitle === 'string' && notionTargetTitle.trim()
+          ? notionTargetTitle.trim().slice(0, 200)
+          : undefined;
+        const safeTitleProp = notionTargetType === 'data_source'
+          && typeof notionTitleProperty === 'string' && notionTitleProperty.trim()
+          ? notionTitleProperty.trim().slice(0, 100)
+          : undefined;
+        const safeExpectedLinkedAt = typeof expectedLinkedAt === 'number' && Number.isFinite(expectedLinkedAt)
+          ? expectedLinkedAt
+          : undefined;
+        const resp = await convexRelay({
+          action: 'set-notion-config',
+          userId: session.userId,
+          ...(safeExpectedLinkedAt !== undefined ? { expectedLinkedAt: safeExpectedLinkedAt } : {}),
+          notionTargetId: notionTargetId.trim(),
+          notionTargetType,
+          ...(safeTitle ? { notionTargetTitle: safeTitle } : {}),
+          ...(safeTitleProp ? { notionTitleProperty: safeTitleProp } : {}),
+          notionWriteMode,
+        });
+        if (!resp.ok) {
+          const passthrough = await relayValidationPassthrough(resp, corsHeaders);
+          if (passthrough) return finish(passthrough);
+          if (resp.status === 404) {
+            return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
+          }
+          if (resp.status === 409) {
+            return finish(json(
+              { error: 'Notion connection changed. Reloading destinations.', code: 'NOTION_CONNECTION_CHANGED' },
+              409,
+              corsHeaders,
+            ));
+          }
+          console.error('[notification-channels] POST set-notion-config relay error:', resp.status);
+          return finish(json({ error: 'Could not save Notion settings.' }, 500, corsHeaders));
         }
         return finish(json({ ok: true }, 200, corsHeaders));
       }

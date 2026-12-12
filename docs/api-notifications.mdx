@@ -1,11 +1,11 @@
 ---
 title: "Notifications & Integrations"
-description: "Notification channels, webhook delivery, and Telegram, Slack, Discord, Microsoft Teams, and YouTube integration endpoints for pushing World Monitor alerts."
+description: "Notification channels, signed webhooks, and Telegram, Slack, Discord, Teams, Notion, and YouTube integrations for World Monitor alerts."
 ---
 
 ## Notification channels
 
-Users can register multiple delivery channels (webhook, Telegram, Slack, Discord, Microsoft Teams, email, browser push) and bind alert rules to them.
+Users can register multiple delivery channels (webhook, Telegram, Slack, Discord, Microsoft Teams, Notion, email, browser push) and bind alert rules to them.
 
 Digest and brief notifications use the same story pool and editorial guardrails
 documented in [News Digest and Briefing Methodology](/methodology/news-digest-and-briefing).
@@ -35,7 +35,9 @@ Action-dispatched writer. The body's `action` field selects the mutation:
 | `create-pairing-token` | Mint a one-time Telegram pairing token (optional `variant`). The user sends `/start <token>` to the WorldMonitor bot and confirms, and the bot binds that chat as the `telegram` channel. |
 | `set-channel` | Register or update a channel. For `webhook` channels the `webhookEnvelope` URL is validated HTTPS-only, must not resolve to a private/loopback address, and is AES-256-GCM encrypted before storage. For `teams` channels the URL must also be a Microsoft Workflows webhook (see [Microsoft Teams](#microsoft-teams)). Optional `email`, `webhookLabel` (truncated to 100 chars). |
 | `set-web-push` | Register a browser Web Push subscription for the signed-in user. |
-| `send-test` | Queue a test card to the caller's connected `teams` channel. Other channel types return `400`. |
+| `send-test` | Queue a test notice to the caller's connected `teams` or `notion` channel. Other channel types return `400`. |
+| `list-notion-targets` | List Notion pages and databases shared with the caller's connected Notion integration (`POST /v1/search`). Pro only. |
+| `set-notion-config` | Save the caller's Notion destination (`notionTargetId`, `notionTargetType`, `notionTargetTitle`, optional `notionTitleProperty`) and brief write mode (`create_page` or `update_latest_brief`). Pro only. |
 | `delete-channel` | Remove a channel by type (`email`, `webhook`, `telegram`, `web-push`, etc.). |
 | `set-alert-rules` | Replace the caller's alert-rules set in one shot. Optional `enabledIntent`: `keep` stores the rule's current `enabled` instead of the one sent, and `connect` (a channel is being connected) also switches on a rule that has no stored channel. A free plan that would refuse that switch-on keeps the rule off. The response carries the stored `enabled`, and for a `connect` save that made this decision, `firstChannel` (`on` or `held`) and, when `held`, a `reason` with the capability `code` and `message`. |
 | `set-quiet-hours` | Set do-not-disturb windows. |
@@ -308,6 +310,23 @@ Authenticated (Clerk JWT + PRO). Same shape as the Slack start route — returns
 ### `GET /api/discord/oauth/callback`
 
 Unauthenticated. Exchanges `code`, stores the guild webhook, and `postMessage`s the opener.
+
+## Notion integration
+
+Connects a Notion workspace via Public OAuth (`Notion-Version: 2026-12-01`) to deliver briefs and alerts as Notion Markdown pages.
+
+### `POST /api/notion/oauth/start`
+
+Authenticated (Clerk JWT + PRO). Generates a browser-bound one-time CSRF state token stored in Upstash (10-min TTL) and returns `{ oauthUrl, browserBinding }` for a popup pointing at `https://api.notion.com/v1/oauth/authorize`. Same rate-limit and billing-verification error contract as Slack and Discord.
+
+### `GET /api/notion/oauth/callback`
+
+Unauthenticated. Validates browser binding and consumes state via `GETDEL`, exchanges `code` at `https://api.notion.com/v1/oauth/token`, AES-256-GCM encrypts the OAuth access and refresh tokens, auto-selects `duplicated_template_id` (or the sole shared page/database when unambiguous), stores the channel in Convex, and `postMessage`s `{ type: "wm:notion_connected", workspaceName, targetTitle, needsTarget }` to the opener.
+
+Digests support two write modes configured via `set-notion-config`:
+
+- **`create_page` (default):** Creates a new dated page (`POST /v1/pages` with `markdown_version: "v2"`) under the selected parent page or database on every brief and alert.
+- **`update_latest_brief`:** Overwrites a single living Latest Brief page (`PATCH /v1/pages/:page_id/markdown` with `replace_content`), automatically recreating it if deleted or archived. Real-time alerts continue creating new pages so they do not overwrite the brief.
 
 ## Microsoft Teams
 

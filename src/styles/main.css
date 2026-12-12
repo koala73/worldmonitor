@@ -31947,6 +31947,26 @@ body.map-width-resizing {
   border-color: #4752c4;
 }
 
+/* Notion OAuth button */
+.us-notif-notion-oauth {
+  display: inline-flex;
+  align-items: center;
+  background: var(--overlay-subtle);
+  border: 1px solid var(--settings-border-strong, var(--border-strong));
+  color: var(--settings-text, var(--text));
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.us-notif-notion-oauth:hover {
+  background: var(--overlay-medium);
+  border-color: var(--settings-text-secondary, var(--text-dim));
+}
+
 /* Manage in Slack link */
 .us-notif-manage-link {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
