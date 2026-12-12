@@ -461,6 +461,13 @@ const OVERALL_DEADLINE_MS = VERCEL_INITIAL_RESPONSE_LIMIT_MS - POST_FETCH_HEADRO
 // so a Redis stall leaves >= 7s for runFeedAttemptBatches to consume any hits
 // that landed and fall back to live RSS fetches.
 const DIGEST_PREFETCH_TIMEOUT_MS = 3_000;
+// The MGET feed-cache prefetch (#11715) is off unless DIGEST_FEED_PREFETCH=1.
+// From its first deploy on 2026-12-12, Vercel workers died during full-variant
+// builds and kept refusing news, military and natural-events requests. With it
+// off, each feed reads its own cache key, as it did before that deploy.
+function digestFeedPrefetchEnabled(): boolean {
+  return process.env.DIGEST_FEED_PREFETCH === '1';
+}
 // Require at least 1s of remaining feed-collection budget before granting an
 // isolate build slot so a queued request never starts with zero feed budget
 // (which would abort every feed attempt and misrecord slot starvation as
@@ -4799,8 +4806,9 @@ async function buildDigest(
 
   try {
     const { allEntries, batches } = buildDigestFeedBatches(variant, lang);
-    // Pre-fetch every unique feed cache entry (main + depthUrl) in one chunked
-    // MGET round-trip instead of N individual HTTP GETs in fetchAndParseRss.
+    // With DIGEST_FEED_PREFETCH=1, pre-fetch every unique feed cache entry
+    // (main + depthUrl) in one chunked MGET round-trip instead of N individual
+    // HTTP GETs in fetchAndParseRss.
     const uniqueFeedKeys = [...new Set([
       ...allEntries.map(({ feed }) => rssFeedCacheKey(variant, feed.url)),
       ...(variant === 'full'
@@ -4808,10 +4816,9 @@ async function buildDigest(
         : []),
     ])];
     // Reserve time to process successful chunks and retry failed chunks.
-    const prefetchTimeoutMs = Math.min(
-      DIGEST_PREFETCH_TIMEOUT_MS,
-      feedDeadlineAt - Date.now() - MIN_QUEUED_FEED_BUDGET_MS,
-    );
+    const prefetchTimeoutMs = digestFeedPrefetchEnabled()
+      ? Math.min(DIGEST_PREFETCH_TIMEOUT_MS, feedDeadlineAt - Date.now() - MIN_QUEUED_FEED_BUDGET_MS)
+      : 0;
     const prefetched = prefetchTimeoutMs > 0
       ? await getCachedJsonBatchWithStatus(uniqueFeedKeys, false, {
           timeoutMs: prefetchTimeoutMs,

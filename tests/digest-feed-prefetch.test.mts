@@ -1,7 +1,8 @@
-// buildDigest reads every feed cache key in one chunked MGET and hands the
-// result to fetchAndParseRss. A confirmed key (hit or confirmed miss) must be
-// served from that batch with no further Redis read; a key whose chunk failed
-// must fall back to its own GET rather than be treated as absent.
+// With DIGEST_FEED_PREFETCH=1, buildDigest reads every feed cache key in one
+// chunked MGET and hands the result to fetchAndParseRss. A confirmed key (hit
+// or confirmed miss) must be served from that batch with no further Redis
+// read; a key whose chunk failed must fall back to its own GET rather than be
+// treated as absent. Without the switch, each feed reads its own key.
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { __testing__, fetchAndParseRss, listFeedDigest } from '../server/worldmonitor/news/v1/list-feed-digest';
@@ -9,7 +10,7 @@ import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
 import { __resetKeyPrefixCacheForTests, type BatchJsonReadResult } from '../server/_shared/redis';
 import { __resetRevocationMemoForTest } from '../server/_shared/digest-revocations';
 
-const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE'] as const;
+const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE', 'DIGEST_FEED_PREFETCH'] as const;
 const oldEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const originalFetch = globalThis.fetch;
 const feed = { name: 'Prefetch Fixture', url: 'https://publisher.example.test/rss.xml' };
@@ -23,6 +24,7 @@ beforeEach(() => {
   process.env.UPSTASH_REDIS_REST_TOKEN = 'fixture-token';
   process.env.VERCEL_ENV = 'production';
   delete process.env.LOCAL_API_MODE;
+  process.env.DIGEST_FEED_PREFETCH = '1';
   __resetKeyPrefixCacheForTests();
   calls = [];
   globalThis.fetch = async (input, init) => {
@@ -138,6 +140,26 @@ function makeDigestMockFetch() {
 }
 
 describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
+  it('reads each feed cache key with its own GET and sends no feed MGET unless DIGEST_FEED_PREFETCH=1', async () => {
+    delete process.env.DIGEST_FEED_PREFETCH;
+    const mock = makeDigestMockFetch();
+    globalThis.fetch = mock.fetchImpl;
+    const { allEntries } = __testing__.buildDigestFeedBatches('energy', 'it');
+    const expectedUniqueKeys = new Set(allEntries.map(({ feed: f }) => rssFeedCacheKey('energy', f.url)));
+
+    const res = await listFeedDigest(
+      { request: new Request('https://www.worldmonitor.app/api/news/v1/list-feed-digest?variant=energy&lang=it') } as never,
+      { variant: 'energy', lang: 'it' },
+    );
+
+    assert.deepEqual(mock.mgetKeyBatches, [], 'the feed-cache MGET prefetch must stay off by default');
+    assert.deepEqual(new Set(mock.individualFeedGets), expectedUniqueKeys, 'every unique feed key must be read with its own GET');
+    assert.ok(
+      Object.values(res.categories).some((category) => category.items.length > 0),
+      'the build must still return headlines',
+    );
+  });
+
   it('prefetches unique feed keys via MGET and coalesces identical duplicate entries across categories', async () => {
     const mock = makeDigestMockFetch();
     globalThis.fetch = mock.fetchImpl;
