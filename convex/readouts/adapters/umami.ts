@@ -273,7 +273,13 @@ async function fetchSliceJointFilterCounts(opts: {
       }
     }
     if (reportedCount === 0) {
-      return { truncated: false };
+      if (record.data.length === 0) {
+        return { truncated: false };
+      }
+      return {
+        truncated: true,
+        note: `umami event-data (${opts.day} ${opts.eventName}) returned ${record.data.length} rows with count=0`,
+      };
     }
     if (record.data.length === 0) {
       return {

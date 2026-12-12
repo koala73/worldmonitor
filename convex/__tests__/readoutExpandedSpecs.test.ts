@@ -1274,6 +1274,51 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(emptyPage1Res.coverage.truncated).toBe(true);
     expect(emptyPage1Res.coverage.notes.some((n) => n.includes("returned empty page 1"))).toBe(true);
 
+    // Non-empty rows returned with count=0 (count/data race on live slice) MUST mark coverage incomplete/truncated
+    const zeroCountWithRowsRes = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        {
+          id: "bloomberg_hls_fatal",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", outcome: "hls-fatal" },
+        },
+      ],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        if (url.includes("/metrics?")) {
+          return new Response(JSON.stringify([{ x: "live-video-attempt-failed", y: 1 }]), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            count: 0,
+            page: 1,
+            pageSize: 2000,
+            data: [
+              {
+                eventId: "race-1",
+                eventName: "live-video-attempt-failed",
+                eventProperties: [
+                  { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                  { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    });
+    expect(zeroCountWithRowsRes.error).toBeNull();
+    expect(zeroCountWithRowsRes.coverage.complete).toBe(false);
+    expect(zeroCountWithRowsRes.coverage.truncated).toBe(true);
+    expect(zeroCountWithRowsRes.coverage.notes.some((n) => n.includes("returned 1 rows with count=0"))).toBe(true);
+
     // Short page without pageSize (or echoing pageSize=2000) advances by actual rows read, and repeated page fails closed
     let shortPageCalls = 0;
     const shortPageRes = await fetchUmamiDailyEvents({
