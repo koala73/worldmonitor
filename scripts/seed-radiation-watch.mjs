@@ -17,6 +17,7 @@ const SAFECAST_DISTANCE_KM = 120;
 const SAFECAST_LOOKBACK_DAYS = 400;
 const SAFECAST_CPM_PER_USV_H = 350;
 const LIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 10 * 60 * 1000;
 
 const EPA_SITES = [
   { anchorId: 'us-anchorage', state: 'AK', slug: 'ANCHORAGE', name: 'Anchorage', country: 'United States', lat: 61.2181, lon: -149.9003 },
@@ -152,6 +153,13 @@ function parseApprovedReadings(csv) {
   return readings.sort((a, b) => a.observedAt - b.observedAt);
 }
 
+// A reading dated in the future would become the anchor of a site's merge
+// window and push out every current reading from the other network.
+function pastReadings(readings) {
+  const limit = Date.now() + CLOCK_SKEW_MS;
+  return readings.filter((reading) => reading.observedAt <= limit);
+}
+
 function buildBaseObservation({
   id,
   anchorId,
@@ -202,7 +210,8 @@ function buildBaseObservation({
   };
 }
 
-export function toEpaObservation(site, readings) {
+export function toEpaObservation(site, allReadings) {
+  const readings = pastReadings(allReadings);
   if (readings.length < 2) return null;
 
   const latest = readings[readings.length - 1];
@@ -237,7 +246,8 @@ export function toEpaObservation(site, readings) {
   });
 }
 
-export function toSafecastObservation(site, measurements) {
+export function toSafecastObservation(site, allMeasurements) {
+  const measurements = pastReadings(allMeasurements);
   if (measurements.length < 2) return null;
 
   const latest = measurements[measurements.length - 1];
