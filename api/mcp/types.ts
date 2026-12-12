@@ -13,11 +13,12 @@ import type { SpokenNarrator } from './spoken';
 // Pro) from a single point.
 // ---------------------------------------------------------------------------
 
-export type McpAuthContext =
+export type McpAuthContext = (
   | { kind: 'env_key'; apiKey: string }
   | { kind: 'pro'; userId: string; mcpTokenId: string; scope?: string }
   | { kind: 'user_key'; apiKey?: string; userId: string; scope?: string }
-  | { kind: 'free' };
+  | { kind: 'free' }
+) & { claude?: boolean };
 
 export type McpInboundHostClass =
   | 'canonical_api'
@@ -44,10 +45,9 @@ export interface McpToolExecutionContext {
   readAccountAllowance?: () => Promise<import('./_account-allowance').McpAllowanceStatus>;
   // The checkout session dispatch already created for `start_upgrade` (#9144).
   startUpgradeResult?: import('./checkout').StartUpgradeResult;
-  // Set only by dispatch for a host that must not see these tools (ChatGPT,
-  // host-policy.ts). describe_tool treats them as unknown.
+  // describe_tool treats tools hidden by host-policy.ts as unknown.
   hiddenTools?: ReadonlySet<string>;
-  // Set with hiddenTools: describe_tool returns the same inform-only schema
+  // For hosts without checkout, describe_tool returns the same inform-only schema
   // copy that host's tools/list carries.
   informOnly?: true;
   panelRequest?: import('./panel-requests').PaidPanelAdmission;
@@ -520,9 +520,9 @@ export type QuotaRejected =
 // ---------------------------------------------------------------------------
 export interface McpHandlerDeps {
   resolveBearerToContext: (token: string) => Promise<McpAuthContext | null>;
-  validateProMcpToken: (tokenId: string) => Promise<
-    | { userId: string }
-    | { ok: 'valid'; userId: string }
+  validateProMcpToken: (tokenId: string, options?: { recordUsage?: boolean; includeHostPolicy?: boolean }) => Promise<
+    | { userId: string; claude?: boolean }
+    | { ok: 'valid'; userId: string; claude?: boolean }
     | { ok: 'revoked' }
     | { ok: 'transient' }
     | null

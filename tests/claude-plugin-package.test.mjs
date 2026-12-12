@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLAUDE_HIDDEN_TOOLS } from '../api/mcp/host-policy.ts';
 import { TOOL_REGISTRY, toolAccess } from '../api/mcp/registry/index.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -143,6 +144,7 @@ describe('claude-plugin bundle', () => {
         for (const { tool, access } of rows) {
           const def = toolsByName.get(tool);
           assert.ok(def, `${dir} names unknown MCP tool ${tool}`);
+          assert.ok(!CLAUDE_HIDDEN_TOOLS.has(tool), `${dir} names a tool unavailable in Claude: ${tool}`);
           assert.equal(access, toolAccess(def), `${dir}: ${tool} access class changed`);
         }
       });

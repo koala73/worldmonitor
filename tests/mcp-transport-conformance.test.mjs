@@ -608,7 +608,7 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
     return { sessionId, eventId: event.id };
   }
 
-  function replayAs(bearer, { sessionId, eventId }, url = server.url) {
+  function replayAs(bearer, { sessionId, eventId }, url = server.url, headers = {}) {
     return fetch(url, {
       method: 'GET',
       headers: {
@@ -616,6 +616,7 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
         Authorization: `Bearer ${bearer}`,
         'Mcp-Session-Id': sessionId,
         'Last-Event-ID': eventId,
+        ...headers,
       },
     });
   }
@@ -645,6 +646,13 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
       assert.equal(replay.status, 404);
     });
   }
+
+  it('does not replay a non-Claude stream into a Claude client on the shared endpoint', async () => {
+    admitTwoPrincipals();
+    const owner = await openBufferedStream(PRO_BEARER);
+    const replay = await replayAs(PRO_BEARER, owner, server.url, { 'User-Agent': 'Claude-User' });
+    assert.equal(replay.status, 404);
+  });
 
   it('still replays for the principal that stored the stream', async () => {
     admitTwoPrincipals();
@@ -1042,6 +1050,55 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
     assert.doesNotMatch(res.headers.get('cache-control') ?? '', /no-store/);
   });
 
+  it('keeps Claude discovery separate from the cacheable general server card', async () => {
+    for (const url of [aliasUrl, `${aliasUrl}.json`]) {
+      const claude = await fetch(url, { headers: { 'User-Agent': 'Claude-User' } });
+      assert.match(claude.headers.get('cache-control'), /no-store/);
+      assert.ok(!(await claude.json()).tools.some(t => t.name === 'get_stock_research'));
+      const general = await fetch(url);
+      assert.match(general.headers.get('vary'), /User-Agent/i);
+      assert.match(general.headers.get('vary'), /Mcp-Session-Id/i);
+      assert.ok((await general.json()).tools.some(t => t.name === 'get_stock_research'));
+    }
+  });
+
+  it('uses the bearer or durable grant for both card aliases without recording usage', async () => {
+    const headers = { Authorization: `Bearer ${PRO_BEARER}` };
+    const resolve = deps.resolveBearerToContext;
+    let validations = 0;
+    for (const source of ['grant', 'bearer', 'generic']) {
+      deps.resolveBearerToContext = async token => ({ ...await resolve(token), claude: source === 'bearer' });
+      deps.validateProMcpToken = async (id, options) => {
+        assert.equal(id, PRO_TOKEN_ID);
+        assert.equal(options.recordUsage, false);
+        assert.equal(options.includeHostPolicy, true);
+        validations++;
+        return { ok: 'valid', userId: PRO_USER_ID, claude: source === 'grant' };
+      };
+      for (const url of [aliasUrl, `${aliasUrl}.json`]) {
+        for (const method of ['GET', 'HEAD']) {
+          const res = await fetch(url, { method, headers });
+          assert.equal(res.status, 200);
+          assert.match(res.headers.get('cache-control'), /no-store/);
+          if (method === 'HEAD') assert.equal(await res.text(), '');
+          else assert.equal((await res.json()).tools.some(t => t.name === 'get_stock_research'), source === 'generic');
+        }
+        const anon = await fetch(url);
+        assert.match(anon.headers.get('vary'), /Authorization/i);
+        assert.match(anon.headers.get('cache-control'), /max-age=3600/);
+        assert.ok((await anon.json()).tools.some(t => t.name === 'get_stock_research'));
+      }
+    }
+    assert.equal(validations, 12);
+    deps.validateProMcpToken = async () => ({ ok: 'revoked' });
+    for (const method of ['GET', 'HEAD']) {
+      const denied = await fetch(aliasUrl, { method, headers });
+      assert.equal(denied.status, 401);
+      assert.match(denied.headers.get('cache-control'), /no-store/);
+      if (method === 'HEAD') assert.equal(await denied.text(), '');
+    }
+  });
+
   it('serves the card at the /.well-known/mcp.json alias too', async () => {
     const res = await fetch(`${aliasUrl}.json`, { headers: { Accept: 'application/json' } });
     assert.equal(res.status, 200);
@@ -1283,6 +1340,7 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
 describe('api/mcp.ts — rate-limit denials stay correlatable over the wire (#7818)', () => {
   const ORIGINAL_SLIDING_WINDOW = Ratelimit.slidingWindow;
   let server;
+  let deps;
   let denyLimiter;
   let limiterKeys;
 
@@ -1314,7 +1372,8 @@ describe('api/mcp.ts — rate-limit denials stay correlatable over the wire (#78
       },
     });
     const mod = await import(`../api/mcp.ts?t=${Date.now()}-${Math.random()}-rl`);
-    server = await startMcpServer(mod.mcpHandler, makeProDeps().deps);
+    deps = makeProDeps().deps;
+    server = await startMcpServer(mod.mcpHandler, deps);
   });
 
   afterEach(async () => {
@@ -1324,6 +1383,36 @@ describe('api/mcp.ts — rate-limit denials stay correlatable over the wire (#78
       if (!(k in originalEnv)) delete process.env[k];
     });
     Object.assign(process.env, originalEnv);
+  });
+
+  it('limits credentialed server cards before auth while preserving anonymous discovery', async () => {
+    denyLimiter = true;
+    let lookups = 0;
+    const resolve = deps.resolveBearerToContext;
+    deps.resolveBearerToContext = token => { lookups++; return resolve(token); };
+    const headers = { Authorization: `Bearer ${PRO_BEARER}` };
+    const alias = server.url.replace('/mcp', '/.well-known/mcp');
+    for (const url of [alias, `${alias}.json`]) {
+      for (const method of ['GET', 'HEAD']) {
+        const denied = await fetch(url, { method, headers });
+        assert.equal(denied.status, 429);
+        assert.equal(denied.headers.get('retry-after'), '60');
+        assert.equal(denied.headers.get('cache-control'), 'no-store');
+        assert.equal(await denied.text(), '');
+      }
+      const anonymous = await fetch(url);
+      assert.equal(anonymous.status, 200);
+      assert.match(anonymous.headers.get('cache-control'), /max-age=3600/);
+      await anonymous.text();
+    }
+    assert.equal(lookups, 0);
+    assert.equal(limiterKeys.length, 4);
+    assert.ok(limiterKeys.every(key => key.startsWith('rl:mcp:anon:')));
+    denyLimiter = false;
+    const allowed = await fetch(alias, { headers });
+    assert.equal(allowed.status, 200);
+    assert.ok((await allowed.json()).tools.length);
+    assert.equal(lookups, 1);
   });
 
   it('an over-limit anonymous resources/read parses as a spec-valid JSONRPCError carrying the request id', async () => {

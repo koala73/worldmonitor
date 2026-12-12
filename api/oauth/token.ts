@@ -4,10 +4,9 @@
  * U6 of plan 2026-05-10-001 (`feat-pro-mcp-clerk-auth-quota-plan`):
  *
  *   - `authorization_code` and `refresh_token` grants now branch on the
- *     consumed Redis record's `kind` discriminator. Two shapes coexist
- *     forever in `oauth:token:<uuid>` and `oauth:refresh:<uuid>`; the
- *     resolver in `api/_oauth-token.js::resolveBearerToContext` mirrors
- *     this branching at read time.
+ *     consumed Redis record's `kind` discriminator. The resolver in
+ *     `api/_oauth-token.js::resolveBearerToContext` reads existing tokens
+ *     and Claude access records marked by accessRecord below.
  *
  *       Legacy (env-key path, written by `storeNewTokens`):
  *         oauth:token:<uuid>   = JSON.stringify("<sha256-hex-64>")
@@ -363,11 +362,19 @@ async function storeLegacyToken(
   return Array.isArray(results) && results[0]?.result === 'OK';
 }
 
+// Only the validated OAuth client selects this restriction. Keep it with
+// the access record so a proxy dropping the caller's headers cannot lift it.
+function accessRecord(clientId: string, record: string | Record<string, unknown>): string {
+  if (!clientId.startsWith('https://claude.ai/')) return JSON.stringify(record);
+  const fields = typeof record === 'string' ? { kind: 'env_key', api_key_hash: record } : record;
+  return JSON.stringify({ ...fields, claude: true });
+}
+
 /**
  * Legacy `authorization_code` / `refresh_token` writer.
  *
- * Token/refresh record shapes are unchanged (backward compat is load-bearing
- * for any already-issued bearers and refresh tokens still in flight), but
+ * Only Claude access records use the host marker above. Refresh records
+ * still carry client_id and regenerate the marker on rotation.
  * GHSA-f6gj also writes sibling family pointers used for reuse containment:
  *   oauth:token:<uuid>   = JSON.stringify("<sha256-hex-64>")
  *   oauth:refresh:<uuid> = JSON.stringify({client_id, api_key_hash, scope, family_id})
@@ -388,7 +395,7 @@ async function storeNewTokens(
   return storeTokenSetWithSuccessor(
     pipeline,
     [
-      ['SET', `oauth:token:${accessUuid}`, JSON.stringify(kind === 'user_key' ? { kind, api_key_hash: apiKeyHash, scope } : apiKeyHash), 'EX', TOKEN_TTL_SECONDS],
+      ['SET', `oauth:token:${accessUuid}`, accessRecord(clientId, kind === 'user_key' ? { kind, api_key_hash: apiKeyHash, scope } : apiKeyHash), 'EX', TOKEN_TTL_SECONDS],
       ['SET', accessTokenFamilyKey(accessUuid), JSON.stringify(familyId), 'EX', TOKEN_TTL_SECONDS],
       [
         'SET',
@@ -483,7 +490,7 @@ async function storeProTokens(
       [
         'SET',
         `oauth:token:${accessUuid}`,
-        JSON.stringify({ kind: 'pro', userId, mcpTokenId, scope }),
+        accessRecord(clientId, { kind: 'pro', userId, mcpTokenId, scope }),
         'EX',
         TOKEN_TTL_SECONDS,
       ],
@@ -1307,7 +1314,7 @@ async function handleJwtBearer(
     [
       'SET',
       `oauth:token:${accessUuid}`,
-      JSON.stringify({ kind: 'pro', userId: exchange.userId, mcpTokenId: exchange.tokenId, scope }),
+      accessRecord(clientId, { kind: 'pro', userId: exchange.userId, mcpTokenId: exchange.tokenId, scope }),
       'EX',
       TOKEN_TTL_SECONDS,
     ],

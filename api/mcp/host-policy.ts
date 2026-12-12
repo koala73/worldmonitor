@@ -1,5 +1,5 @@
 /**
- * Per-host commerce policy.
+ * Per-host tool and commerce policy.
  *
  * ChatGPT's app guidelines allow a paid product: a user may sign in to a paid
  * account, and an app may say a feature is not on the current plan and link a
@@ -21,7 +21,9 @@
  * schemas, and the call-weight metadata (chatgpt-copy.ts).
  */
 
+import { classifyAgentClient } from '../../shared/agent-client-source';
 import { MCP_CLAUDE_DIRECTORY_PATH } from '../../shared/mcp-host-policy';
+import type { McpAuthContext } from './types';
 import { START_UPGRADE_TOOL } from './checkout';
 import {
   API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP,
@@ -111,6 +113,7 @@ const VIEW_DOMAIN_NAME_PATTERN = /^(manufact|mcp-use)/i;
 const VIEW_DOMAIN_SITE_HOSTS: ReadonlySet<string> = new Set(['mcp-use.com', 'www.mcp-use.com', 'manufact.com', 'www.manufact.com']);
 const CLIENT_INFO_META_KEY = 'io.modelcontextprotocol/clientInfo';
 const VIEW_DOMAIN_SESSION_PREFIX = 'wmvd-';
+const CLAUDE_SESSION_PREFIX = 'wmclaude-';
 
 function siteHost(url: unknown): string | null {
   if (typeof url !== 'string') return null;
@@ -130,9 +133,10 @@ function isViewDomainClientInfo(info: unknown): boolean {
   return host !== null && VIEW_DOMAIN_SITE_HOSTS.has(host);
 }
 
-/** Session id for an `initialize` request: prefixed when the client is one that keeps the view domain. */
-export function mintSessionId(clientInfo: unknown): string {
+/** Carry the legacy initialize identity across requests without server-side session state. */
+export function mintSessionId(clientInfo: unknown, claude: boolean): string {
   const id = crypto.randomUUID();
+  if (claude) return `${CLAUDE_SESSION_PREFIX}${id}`;
   return isViewDomainClientInfo(clientInfo) ? `${VIEW_DOMAIN_SESSION_PREFIX}${id}` : id;
 }
 
@@ -230,19 +234,34 @@ export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   'unsubscribe_investigation_tripwire',
 ]);
 
-export const CLAUDE_DIRECTORY_HIDDEN_TOOLS: ReadonlySet<string> = new Set([START_UPGRADE_TOOL]);
+export const CLAUDE_HIDDEN_TOOLS: ReadonlySet<string> = new Set(['get_stock_research']);
+export const CLAUDE_DIRECTORY_HIDDEN_TOOLS: ReadonlySet<string> = new Set([...CLAUDE_HIDDEN_TOOLS, START_UPGRADE_TOOL]);
+const MIXED_HIDDEN_TOOLS: ReadonlySet<string> = new Set([...CHATGPT_HIDDEN_TOOLS, ...CLAUDE_HIDDEN_TOOLS]);
 
-// The directory URL selects the same restricted catalog for every caller,
-// including probes that send no Claude user agent. This can only remove
-// capabilities. A ChatGPT request must retain its additional restrictions.
-export function hiddenToolsForRequest(req: Request): ReadonlySet<string> | undefined {
-  if (isChatGptHost(req)) return CHATGPT_HIDDEN_TOOLS;
+function isClaudeSite(url: unknown): boolean {
+  return /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/.test(siteHost(url) ?? '');
+}
+
+function isClaudeInfo(info: unknown): boolean {
+  if (!info || typeof info !== 'object') return false;
+  const { name, websiteUrl } = info as { name?: unknown; websiteUrl?: unknown };
+  return classifyAgentClient(name) === 'claude' || isClaudeSite(websiteUrl);
+}
+
+// The directory endpoint is restricted even for anonymous probes. The plugin,
+// Desktop, Code and custom connections can use the shared URL. Client hints
+// only remove capabilities and never establish authentication or entitlement.
+export function hostPolicyForRequest(req: Request, body?: unknown, context?: McpAuthContext | null) {
   const url = new URL(req.url);
-  // Keep the original query selector restricted for connections created before migration.
-  if (url.pathname === MCP_CLAUDE_DIRECTORY_PATH || url.searchParams.getAll('client').includes('claude')) {
-    return CLAUDE_DIRECTORY_HIDDEN_TOOLS;
-  }
-  return undefined;
+  const directory = url.pathname === MCP_CLAUDE_DIRECTORY_PATH || url.searchParams.getAll('client').includes('claude');
+  const params = (body as { params?: { clientInfo?: unknown; _meta?: Record<string, unknown> } } | undefined)?.params;
+  const claude = directory || context?.claude === true || req.headers.get('Mcp-Session-Id')?.startsWith(CLAUDE_SESSION_PREFIX)
+    || classifyAgentClient(req.headers.get('User-Agent')) === 'claude' || isClaudeSite(req.headers.get('Origin'))
+    || isClaudeInfo(params?.clientInfo) || isClaudeInfo(params?._meta?.[CLIENT_INFO_META_KEY]);
+  const chatGpt = isChatGptHost(req);
+  const hiddenTools = chatGpt ? (claude ? MIXED_HIDDEN_TOOLS : CHATGPT_HIDDEN_TOOLS)
+    : directory ? CLAUDE_DIRECTORY_HIDDEN_TOOLS : claude ? CLAUDE_HIDDEN_TOOLS : undefined;
+  return { claude, directory, chatGpt, hiddenTools, informOnly: chatGpt || directory };
 }
 
 const DENIAL_REASONS: ReadonlySet<string> = new Set<McpDenialReason>([
