@@ -41,7 +41,11 @@ async function setup(provider, destination) {
   const req = new Request(`https://api.worldmonitor.app/api/${provider}/oauth/start`, { headers: { origin: preview } });
   const binding = await createChannelOAuthState(provider, req, 'user-test');
   const record = JSON.parse(binding.record);
-  const oauthUrl = provider === 'slack' ? 'https://slack.com/oauth/v2/authorize' : 'https://discord.com/oauth2/authorize';
+  const oauthUrl = provider === 'slack'
+    ? 'https://slack.com/oauth/v2/authorize'
+    : provider === 'discord'
+      ? 'https://discord.com/oauth2/authorize'
+      : 'https://api.notion.com/v1/oauth/authorize';
   let raw = JSON.stringify({ ...record, oauthUrl: destination ?? `${oauthUrl}?state=${stateToken}` });
   let consumes = 0;
   globalThis.fetch = withLimiter(async (url, init) => {
@@ -72,7 +76,7 @@ afterEach(() => {
   else process.env.UPSTASH_REDIS_REST_TOKEN = originalToken;
 });
 
-for (const provider of ['slack', 'discord']) {
+for (const provider of ['slack', 'discord', 'notion']) {
   test(`${provider} binds the preview popup and consumes its launch only once`, async () => {
     const flow = await setup(provider);
     assert.equal(flow.record.openerOrigin, preview);

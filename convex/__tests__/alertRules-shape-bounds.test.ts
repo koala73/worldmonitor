@@ -294,7 +294,7 @@ describe("pre-deploy shape audit", () => {
     await t.run(async (ctx) => {
       await ctx.db.insert("alertRules", {
         userId: "dupes", variant: "full", enabled: true, eventTypes: [], sensitivity: "critical",
-        channels: ["email", "email", "email", "email", "email", "email", "email", "email"], updatedAt: 1,
+        channels: Array(ALERT_RULE_CHANNELS_MAX + 1).fill("email"), updatedAt: 1,
       });
     });
     const violations = await readAllPages(t, (cursor) =>

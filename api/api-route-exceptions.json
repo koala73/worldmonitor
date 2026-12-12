@@ -682,6 +682,20 @@
       "removal_issue": null
     },
     {
+      "path": "api/notion/oauth/callback.ts",
+      "category": "external-protocol",
+      "reason": "Notion OAuth redirect target — HTML response with postMessage + window.close, query-param shape fixed by Notion.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/notion/oauth/start.ts",
+      "category": "external-protocol",
+      "reason": "Notion OAuth initiator — returns browser-bound Notion authorize URL. Not a JSON RPC API.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/travel-risk-assessment.ts",
       "category": "non-json",
       "reason": "Serves the plan-gated travel risk assessment draft as a downloadable file: text/markdown or text/html with Content-Disposition: attachment. The body is a document, not an RPC envelope. Errors are small JSON bodies; success is never JSON.",

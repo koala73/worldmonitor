@@ -6,6 +6,37 @@ import { escapeHtml } from '@/utils/sanitize';
 import { copyText, dismissSecretCopyFallback } from '@/utils/copy-text';
 
 const NOTIFICATION_SECRET_COPY_OWNER = 'notifications';
+// Account-scoped popup handle & background completion record survive settings
+// remounts and panel closure so an in-flight Notion OAuth popup still passes
+// source/account checks and completes first-channel rule setup when reopened.
+let activeNotionOAuthPopup: { popup: Window; userId: string | null } | null = null;
+let pendingNotionOAuthCompletion: { userId: string | null; needsTarget: boolean } | null = null;
+let mountedNotifSettingsPanels = 0;
+let bgNotionOAuthListenerAttached = false;
+
+function isTrustedOAuthMessageOrigin(origin: string): boolean {
+  return origin === window.location.origin
+    || /^https:\/\/(?:(?:www|app|api|tech|finance|commodity|happy|energy)\.)?worldmonitor\.app$/.test(origin);
+}
+
+function ensureBgNotionOAuthListener(): void {
+  if (bgNotionOAuthListenerAttached || typeof window === 'undefined') return;
+  bgNotionOAuthListenerAttached = true;
+  window.addEventListener('message', (e: MessageEvent) => {
+    // Only record when no settings panel is currently mounted; mounted panels handle it directly.
+    if (mountedNotifSettingsPanels > 0 || !activeNotionOAuthPopup) return;
+    if (!isTrustedOAuthMessageOrigin(e.origin) || e.source !== activeNotionOAuthPopup.popup) return;
+    if (e.data?.type === 'wm:notion_connected') {
+      const currentUserId = getCurrentClerkUser()?.id ?? null;
+      if (activeNotionOAuthPopup.userId === currentUserId) {
+        pendingNotionOAuthCompletion = { userId: currentUserId, needsTarget: Boolean(e.data.needsTarget) };
+      }
+      activeNotionOAuthPopup = null;
+    } else if (e.data?.type === 'wm:notion_error') {
+      activeNotionOAuthPopup = null;
+    }
+  });
+}
 import { renderSVG } from 'uqr';
 import {
   getChannelsData,
@@ -15,8 +46,13 @@ import {
   setTeamsChannel,
   sendChannelTest,
   type ChannelOAuthLaunch,
+  type NotionTargetOption,
+  type NotionWriteMode,
   startSlackOAuth,
   startDiscordOAuth,
+  startNotionOAuth,
+  listNotionTargets,
+  saveNotionConfig,
   deleteChannel,
   saveAlertRules,
   setQuietHours,
@@ -24,6 +60,7 @@ import {
   setNotificationConfig,
   saveWatchlistAlertScope,
   IncompatibleDeliveryError,
+  NotionConnectionChangedError,
   type AlertRule,
   type NotificationChannel,
   type ChannelType,
@@ -595,12 +632,13 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         if (type === 'email') return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`;
         if (type === 'web_push') return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`;
         if (type === 'teams') return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+        if (type === 'notion') return `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z"/></svg>`;
         if (type === 'webhook') return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
         if (type === 'discord') return `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>`;
         return `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zm1.271 0a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zm0 1.271a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zm10.122 2.521a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zm-1.268 0a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zm-2.523 10.122a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zm0-1.268a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z"/></svg>`;
       }
 
-      const CHANNEL_LABELS: Record<ChannelType, string> = { telegram: 'Telegram', email: 'Email', slack: 'Slack', discord: 'Discord', teams: 'Microsoft Teams', webhook: 'Webhook', web_push: 'Browser Push' };
+      const CHANNEL_LABELS: Record<ChannelType, string> = { telegram: 'Telegram', email: 'Email', slack: 'Slack', discord: 'Discord', teams: 'Microsoft Teams', notion: 'Notion', webhook: 'Webhook', web_push: 'Browser Push' };
 
       function renderChannelRow(
         channel: NotificationChannel | null,
@@ -682,6 +720,19 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           } else if (type === 'teams') {
             sub = 'Workflows webhook';
             manageLink = `<button type="button" class="us-notif-ch-btn" id="usTeamsTest">Send test</button>`;
+          } else if (type === 'notion') {
+            const ws = channel.notionWorkspaceName ? escapeHtml(channel.notionWorkspaceName) : 'Connected';
+            if (channel.notionTargetId) {
+              const targetLabel = escapeHtml(channel.notionTargetTitle ?? 'Selected page');
+              const modeLabel = channel.notionWriteMode === 'update_latest_brief'
+                ? 'Update latest brief'
+                : 'New page';
+              sub = `${ws} · ${targetLabel} · ${modeLabel}`;
+              manageLink = `<button type="button" class="us-notif-ch-btn" id="usNotionConfigure">Configure</button><button type="button" class="us-notif-ch-btn" id="usNotionTest">Send test</button>`;
+            } else {
+              sub = `${ws} · <span class="us-notif-ch-sub-warn">Choose a destination page or database</span>`;
+              manageLink = `<button type="button" class="us-notif-ch-btn us-notif-ch-btn-primary" id="usNotionConfigure">Choose destination</button>`;
+            }
           } else if (type === 'webhook') {
             const label = channel.webhookLabel ? escapeHtml(channel.webhookLabel) : 'Connected';
             sub = channel.webhookSigned
@@ -795,6 +846,22 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           </div>`;
         }
 
+        if (type === 'notion') {
+          return `<div class="us-notif-ch-row" data-channel-type="notion">
+            <div class="us-notif-ch-icon">${icon}</div>
+            <div class="us-notif-ch-body">
+              <div class="us-notif-ch-name">${name}</div>${disabledNotice}
+              <div class="us-notif-ch-sub">Create or update brief pages in your Notion workspace</div>
+            </div>
+            <div class="us-notif-ch-actions">
+              <button type="button" class="us-notif-notion-oauth" id="usConnectNotion">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="margin-right:5px;vertical-align:-1px"><path d="M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z"/></svg>
+                Connect Notion
+              </button>
+            </div>
+          </div>`;
+        }
+
         if (type === 'webhook') {
           return `<div class="us-notif-ch-row" data-channel-type="webhook">
             <div class="us-notif-ch-icon">${icon}</div>
@@ -844,7 +911,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         webPushState: WebPushSettingsState,
         alertRule: AlertRule | null,
       ): string {
-        const channelTypes: ChannelType[] = ['telegram', 'email', 'slack', 'discord', 'teams', 'webhook', 'web_push'];
+        const channelTypes: ChannelType[] = ['telegram', 'email', 'slack', 'discord', 'teams', 'notion', 'webhook', 'web_push'];
         const sensitivity = alertRule?.sensitivity ?? 'all';
         legacyDigestPending = DIGEST_CRON_ENABLED && !caps.digestModes.has('daily')
           && alertRule !== null && (alertRule.digestMode ?? 'realtime') !== 'realtime';
@@ -1154,6 +1221,16 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       // body completes) can reuse alertRuleDebounceTimer without TDZ risk.
       let slackOAuthPopup: Window | null = null;
       let discordOAuthPopup: Window | null = null;
+      let latestNotionChannel: NotificationChannel | null = null;
+      let latestNotionTargets: NotionTargetOption[] = [];
+      let notionTargetIdsFromServer = new Set<string>();
+      let notionPickerLinkedAt: number | undefined;
+      let notionNextCursor: string | undefined;
+      let notionHasMore = false;
+      let notionConfigSaveInFlight = false;
+      let notionConfigSaveGen = 0;
+      let notionConfigSaveTail: Promise<void> = Promise.resolve();
+      let openNotionPickerAfterReload = false;
       let alertRuleDebounceTimer: ReturnType<typeof setTimeout> | null = null;
       let qhDebounceTimer: ReturnType<typeof setTimeout> | null = null;
       let digestDebounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1447,6 +1524,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             return;
           }
           const existingRule = data.alertRules?.find((rule) => rule.variant === SITE_VARIANT) ?? null;
+          latestNotionChannel = data.channels.find((c) => c.channelType === 'notion') ?? null;
           renderedWebPushState = webPushState;
           requestedWebPushState = null;
           setTrustedHtml(contentEl, trustedHtml(renderNotifContent(data, webPushState, existingRule), "legacy direct innerHTML migration"));
@@ -1465,6 +1543,32 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             countryPicker = null;
           }
 
+          // Reconcile Notion first-channel setup completed while settings was closed
+          // (defer alert-rule creation until countryPicker is initialized below so
+          // followed countries are preserved on the new rule).
+          let pendingNotionFirstRule = false;
+          if (pendingNotionOAuthCompletion && pendingNotionOAuthCompletion.userId === renderedUserId) {
+            const pending = pendingNotionOAuthCompletion;
+            pendingNotionOAuthCompletion = null;
+            if (latestNotionChannel?.verified) {
+              if (pending.needsTarget && !latestNotionChannel.notionTargetId) {
+                openNotionPickerAfterReload = true;
+              }
+              if (isPro && !existingRule) {
+                pendingNotionFirstRule = true;
+              }
+            }
+          }
+
+          // Open the picker BEFORE runOnRendered so any rule-save error / retry
+          // button appended by onRendered callbacks is preserved rather than cleared.
+          if (openNotionPickerAfterReload && !pendingNotionFirstRule) {
+            openNotionPickerAfterReload = false;
+            const notionRow = contentEl.querySelector<HTMLElement>('[data-channel-type="notion"]');
+            if (notionRow && latestNotionChannel?.verified) {
+              openNotionConfigPanel(notionRow, latestNotionChannel);
+            }
+          }
           runOnRendered();
           const pickerRoot = contentEl.querySelector<HTMLElement>('#usNotifCountryPicker');
           if (!pickerRoot) return;
@@ -1527,6 +1631,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             },
           });
           refreshScopeWarn();
+
+          if (pendingNotionFirstRule) {
+            saveRuleWithNewChannel('notion');
+          }
 
           // #4273: a free-account autosave keeps paid channels out of the
           // stored rule (the server rejects them), so after an upgrade the
@@ -2027,6 +2135,146 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       // Fallback for browsers without the permission descriptor: changing site
       // settings there takes focus away and returns it.
       window.addEventListener('focus', resyncWebPushState, { signal });
+
+      function syncNotionTargetSelect(
+        actionsEl: HTMLElement,
+        channel: NotificationChannel | null,
+        preserveSelection = false,
+      ): void {
+        const targetSelect = actionsEl.querySelector<HTMLSelectElement>('#usNotionTarget');
+        const saveBtn = actionsEl.querySelector<HTMLButtonElement>('#usNotionConfigSave');
+        const loadMoreWrap = actionsEl.querySelector<HTMLElement>('#usNotionLoadMoreWrap');
+        const loadMoreBtn = actionsEl.querySelector<HTMLButtonElement>('#usNotionLoadMore');
+        const loadMoreHint = actionsEl.querySelector<HTMLElement>('#usNotionLoadMoreHint');
+        if (!targetSelect) return;
+
+        const previousValue = preserveSelection ? targetSelect.value : '';
+        targetSelect.replaceChildren();
+        if (latestNotionTargets.length === 0) {
+          const emptyOpt = document.createElement('option');
+          emptyOpt.value = '';
+          emptyOpt.textContent = 'No shared pages or databases found';
+          targetSelect.appendChild(emptyOpt);
+          targetSelect.disabled = true;
+          if (saveBtn) saveBtn.disabled = true;
+        } else {
+          for (const target of latestNotionTargets) {
+            const opt = document.createElement('option');
+            opt.value = target.id;
+            const prefix = target.type === 'data_source' ? '[Database] ' : '';
+            const suffix = channel?.notionTargetId === target.id && !notionTargetIdsFromServer.has(target.id)
+              ? ' (saved)'
+              : '';
+            opt.textContent = `${prefix}${target.title}${suffix}`;
+            targetSelect.appendChild(opt);
+          }
+          if (previousValue && latestNotionTargets.some((t) => t.id === previousValue)) {
+            targetSelect.value = previousValue;
+          } else if (channel?.notionTargetId && latestNotionTargets.some((t) => t.id === channel.notionTargetId)) {
+            targetSelect.value = channel.notionTargetId;
+          }
+          targetSelect.disabled = false;
+          if (saveBtn) {
+            saveBtn.disabled = notionConfigSaveInFlight;
+            saveBtn.textContent = notionConfigSaveInFlight ? 'Saving...' : 'Save';
+          }
+        }
+
+        if (loadMoreWrap && loadMoreBtn && loadMoreHint) {
+          if (notionHasMore) {
+            loadMoreWrap.style.display = 'flex';
+            loadMoreBtn.disabled = false;
+            loadMoreBtn.textContent = notionNextCursor ? 'Load more' : 'Retry remaining';
+            loadMoreHint.textContent = 'More shared pages are available in Notion.';
+          } else {
+            loadMoreWrap.style.display = 'none';
+          }
+        }
+      }
+
+      function openNotionConfigPanel(rowEl: HTMLElement, channel: NotificationChannel | null): void {
+        const actionsEl = rowEl.querySelector<HTMLElement>('.us-notif-ch-actions');
+        if (!actionsEl) return;
+        actionsEl.style.flex = '1 1 100%';
+        actionsEl.style.minWidth = '0';
+        rowEl.querySelector('.us-notif-error')?.remove();
+        notionPickerLinkedAt = channel?.linkedAt;
+        notionNextCursor = undefined;
+        notionHasMore = false;
+        notionTargetIdsFromServer = new Set<string>();
+        const currentMode: NotionWriteMode = channel?.notionWriteMode === 'update_latest_brief'
+          ? 'update_latest_brief'
+          : 'create_page';
+        setTrustedHtml(actionsEl, trustedHtml(`
+          <div style="display:flex;flex-direction:column;gap:6px;width:100%">
+            <label class="us-notif-ch-sub" for="usNotionTarget">Destination page or database</label>
+            <select id="usNotionTarget" class="us-notif-url-input" disabled>
+              <option value="">Loading shared pages…</option>
+            </select>
+            <div id="usNotionLoadMoreWrap" style="display:none;align-items:center;justify-content:space-between;gap:6px">
+              <span id="usNotionLoadMoreHint" class="us-notif-ch-sub"></span>
+              <button type="button" class="us-notif-ch-btn" id="usNotionLoadMore">Load more</button>
+            </div>
+            <label class="us-notif-ch-sub" for="usNotionWriteMode">Brief delivery mode</label>
+            <select id="usNotionWriteMode" class="us-notif-url-input">
+              <option value="create_page">New page per brief &amp; alert</option>
+              <option value="update_latest_brief">Update single latest-brief page</option>
+            </select>
+            <div class="us-notif-ch-sub us-notif-ch-sub-wrap">New page creates a dated page on every brief. Update single latest-brief page overwrites one living brief page; real-time alerts still create new pages.</div>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="us-notif-ch-btn us-notif-ch-btn-primary" id="usNotionConfigSave" disabled>Save</button>
+              <button type="button" class="us-notif-ch-btn" id="usNotionConfigCancel">Cancel</button>
+            </div>
+          </div>`, "static Notion destination form"));
+        const modeSelect = actionsEl.querySelector<HTMLSelectElement>('#usNotionWriteMode');
+        if (modeSelect) modeSelect.value = currentMode;
+
+        listNotionTargets(signal).then((result) => {
+          if (signal.aborted || !actionsEl.isConnected) return;
+          const targets = Array.isArray(result) ? result : result.targets;
+          notionHasMore = !Array.isArray(result) && result.hasMore === true;
+          notionNextCursor = !Array.isArray(result) ? result.nextCursor : undefined;
+          if (!Array.isArray(result) && typeof result.linkedAt === 'number') {
+            notionPickerLinkedAt = result.linkedAt;
+          }
+          notionTargetIdsFromServer = new Set(targets.map((t) => t.id));
+          // Only preserve the saved destination when the returned target list
+          // belongs to the SAME Notion connection; after a workspace switch,
+          // merging the old workspace's target would pair it with the new linkedAt.
+          const sameConnectionAsChannel = Boolean(
+            channel?.notionTargetId
+            && (typeof channel.linkedAt !== 'number'
+              || typeof notionPickerLinkedAt !== 'number'
+              || channel.linkedAt === notionPickerLinkedAt),
+          );
+          const mergedTargets: NotionTargetOption[] = [...targets];
+          if (sameConnectionAsChannel && channel?.notionTargetId && !mergedTargets.some((t) => t.id === channel.notionTargetId)) {
+            mergedTargets.unshift({
+              id: channel.notionTargetId,
+              type: channel.notionTargetType ?? 'page',
+              title: channel.notionTargetTitle ?? 'Current destination',
+              ...(channel.notionTitleProperty ? { titleProperty: channel.notionTitleProperty } : {}),
+            });
+          }
+          latestNotionTargets = mergedTargets;
+          syncNotionTargetSelect(actionsEl, channel, false);
+          if (mergedTargets.length === 0 && !notionHasMore) {
+            appendNotificationError(rowEl, 'No shared pages found. Remove and reconnect Notion, then grant access to a page or database.');
+          }
+        }).catch((err: unknown) => {
+          if (signal.aborted || !actionsEl.isConnected) return;
+          const targetSelect = actionsEl.querySelector<HTMLSelectElement>('#usNotionTarget');
+          if (targetSelect) {
+            targetSelect.replaceChildren();
+            const errOpt = document.createElement('option');
+            errOpt.value = '';
+            errOpt.textContent = 'Failed to load pages';
+            targetSelect.appendChild(errOpt);
+            targetSelect.disabled = true;
+          }
+          appendNotificationError(rowEl, err instanceof Error ? err.message : 'Could not load Notion pages. Please try again.');
+        });
+      }
 
       // Adds the connected channel to the rule, then reloads the section to
       // show what the server stored: the first channel switches alerts on
@@ -2693,6 +2941,157 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           return;
         }
 
+        if (target.closest('#usConnectNotion')) {
+          const btn = target.closest<HTMLButtonElement>('#usConnectNotion');
+          const rowEl = btn?.closest<HTMLElement>('[data-channel-type="notion"]') ?? null;
+          if (activeNotionOAuthPopup && activeNotionOAuthPopup.userId === renderedUserId && !activeNotionOAuthPopup.popup.closed) {
+            activeNotionOAuthPopup.popup.focus();
+            return;
+          }
+          const popup = window.open('', 'notion-oauth', 'width=600,height=700,menubar=no,toolbar=no');
+          if (!popup) {
+            if (rowEl) appendNotificationError(rowEl, 'Popup blocked. Allow popups for this site, then try again.');
+            return;
+          }
+          activeNotionOAuthPopup = { popup, userId: renderedUserId };
+          ensureBgNotionOAuthListener();
+          rowEl?.querySelector('.us-notif-error')?.remove();
+          if (btn) btn.textContent = 'Connecting…';
+          startNotionOAuth(signal).then((launch) => {
+            if (signal.aborted || popup.closed) {
+              if (activeNotionOAuthPopup?.popup === popup) activeNotionOAuthPopup = null;
+              popup.close();
+              return;
+            }
+            submitChannelOAuthForm(popup, launch);
+          }).catch((err: unknown) => {
+            const stillOwnsPopup = activeNotionOAuthPopup?.popup === popup;
+            if (stillOwnsPopup) activeNotionOAuthPopup = null;
+            popup.close();
+            if (!signal.aborted && stillOwnsPopup) {
+              if (btn) btn.textContent = 'Connect Notion';
+              if (rowEl) {
+                appendNotificationError(
+                  rowEl,
+                  err instanceof Error ? err.message : 'Could not start Notion connection. Please try again.',
+                );
+              }
+            }
+          });
+          return;
+        }
+        if (target.closest('#usNotionConfigure')) {
+          const rowEl = target.closest<HTMLElement>('[data-channel-type="notion"]');
+          if (!rowEl) return;
+          openNotionConfigPanel(rowEl, latestNotionChannel);
+          return;
+        }
+        if (target.closest('#usNotionLoadMore')) {
+          const loadMoreBtn = target.closest<HTMLButtonElement>('#usNotionLoadMore');
+          const rowEl = container.querySelector<HTMLElement>('[data-channel-type="notion"]');
+          const actionsEl = rowEl?.querySelector<HTMLElement>('.us-notif-ch-actions');
+          if (!loadMoreBtn || loadMoreBtn.disabled || !rowEl || !actionsEl) return;
+          loadMoreBtn.disabled = true;
+          loadMoreBtn.textContent = 'Loading…';
+          rowEl.querySelector('.us-notif-error')?.remove();
+          listNotionTargets(signal, notionNextCursor ? { cursor: notionNextCursor } : undefined).then((result) => {
+            if (signal.aborted || !actionsEl.isConnected) return;
+            const more = Array.isArray(result) ? result : result.targets;
+            notionHasMore = !Array.isArray(result) && result.hasMore === true;
+            notionNextCursor = !Array.isArray(result) ? result.nextCursor : undefined;
+            const seen = new Set(latestNotionTargets.map((t) => t.id));
+            for (const item of more) {
+              notionTargetIdsFromServer.add(item.id);
+              if (seen.has(item.id)) continue;
+              seen.add(item.id);
+              latestNotionTargets.push(item);
+            }
+            syncNotionTargetSelect(actionsEl, latestNotionChannel, true);
+          }).catch((err: unknown) => {
+            if (signal.aborted || !actionsEl.isConnected) return;
+            loadMoreBtn.disabled = false;
+            loadMoreBtn.textContent = notionNextCursor ? 'Load more' : 'Retry remaining';
+            appendNotificationError(rowEl, err instanceof Error ? err.message : 'Could not load more Notion pages. Please try again.');
+          });
+          return;
+        }
+        if (target.closest('#usNotionConfigSave')) {
+          const rowEl = container.querySelector<HTMLElement>('[data-channel-type="notion"]');
+          const targetSelect = container.querySelector<HTMLSelectElement>('#usNotionTarget');
+          const modeSelect = container.querySelector<HTMLSelectElement>('#usNotionWriteMode');
+          const targetId = targetSelect?.value?.trim() ?? '';
+          const writeMode = (modeSelect?.value === 'update_latest_brief' ? 'update_latest_brief' : 'create_page') as NotionWriteMode;
+          const chosen = latestNotionTargets.find((t) => t.id === targetId);
+          if (!chosen) {
+            targetSelect?.classList.add('us-notif-input-error');
+            return;
+          }
+          const saveBtn = target.closest<HTMLButtonElement>('#usNotionConfigSave');
+          if (saveBtn?.disabled || notionConfigSaveInFlight) return;
+          notionConfigSaveInFlight = true;
+          const saveGen = ++notionConfigSaveGen;
+          if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Saving...';
+          }
+          rowEl?.querySelector('.us-notif-error')?.remove();
+          const payload = {
+            notionTargetId: chosen.id,
+            notionTargetType: chosen.type,
+            notionTargetTitle: chosen.title,
+            ...(chosen.titleProperty ? { notionTitleProperty: chosen.titleProperty } : {}),
+            notionWriteMode: writeMode,
+            ...(typeof notionPickerLinkedAt === 'number' ? { expectedLinkedAt: notionPickerLinkedAt } : {}),
+          };
+          const runSave = notionConfigSaveTail.catch(() => {}).then(() =>
+            saveNotionConfig(payload, renderedUserId ?? undefined, signal),
+          );
+          notionConfigSaveTail = runSave.catch(() => {});
+          runSave.then(() => {
+            if (saveGen === notionConfigSaveGen) notionConfigSaveInFlight = false;
+            if (signal.aborted) return;
+            if (saveGen === notionConfigSaveGen) reloadNotifSection();
+          }).catch((err: unknown) => {
+            if (saveGen === notionConfigSaveGen) notionConfigSaveInFlight = false;
+            if (signal.aborted) return;
+            if (err instanceof NotionConnectionChangedError) {
+              openNotionPickerAfterReload = true;
+              reloadNotifSection();
+              return;
+            }
+            const liveRowEl = container.querySelector<HTMLElement>('[data-channel-type="notion"]');
+            if (liveRowEl) appendNotificationError(liveRowEl, err instanceof Error ? err.message : 'Could not save Notion settings. Please try again.');
+            const liveSaveBtn = container.querySelector<HTMLButtonElement>('#usNotionConfigSave');
+            if (liveSaveBtn && saveGen === notionConfigSaveGen) {
+              liveSaveBtn.disabled = false;
+              liveSaveBtn.textContent = 'Save';
+            }
+          });
+          return;
+        }
+        if (target.closest('#usNotionConfigCancel')) {
+          reloadNotifSection();
+          return;
+        }
+        if (target.closest('#usNotionTest')) {
+          const btn = target.closest<HTMLButtonElement>('#usNotionTest');
+          const rowEl = container.querySelector<HTMLElement>('[data-channel-type="notion"]');
+          if (!btn || btn.disabled) return;
+          btn.disabled = true;
+          btn.textContent = 'Sending...';
+          rowEl?.querySelector('.us-notif-error')?.remove();
+          sendChannelTest('notion', signal).then(() => {
+            if (signal.aborted) return;
+            btn.textContent = 'Test sent';
+          }).catch((err: unknown) => {
+            if (signal.aborted) return;
+            btn.disabled = false;
+            btn.textContent = 'Send test';
+            if (rowEl) appendNotificationError(rowEl, err instanceof Error ? err.message : 'Could not send a test page. Please try again.');
+          });
+          return;
+        }
+
         if (target.closest('#usConnectWebhook')) {
           const rowEl = target.closest<HTMLElement>('[data-channel-type="webhook"]');
           if (!rowEl) return;
@@ -2863,7 +3262,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           /^https:\/\/(?:(?:www|app|api|tech|finance|commodity|happy|energy)\.)?worldmonitor\.app$/.test(e.origin);
         const fromSlack = slackOAuthPopup !== null && e.source === slackOAuthPopup;
         const fromDiscord = discordOAuthPopup !== null && e.source === discordOAuthPopup;
-        if (!trustedOrigin || (!fromSlack && !fromDiscord)) return;
+        const fromNotion = activeNotionOAuthPopup !== null
+          && activeNotionOAuthPopup.userId === renderedUserId
+          && e.source === activeNotionOAuthPopup.popup;
+        if (!trustedOrigin || (!fromSlack && !fromDiscord && !fromNotion)) return;
         if (e.data?.type === 'wm:slack_connected') {
           if (!signal.aborted) saveRuleWithNewChannel('slack');
         } else if (e.data?.type === 'wm:slack_error') {
@@ -2882,11 +3284,25 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             const btn = rowEl.querySelector<HTMLButtonElement>('#usConnectDiscord');
             if (btn) btn.textContent = 'Connect Discord';
           }
+        } else if (e.data?.type === 'wm:notion_connected') {
+          activeNotionOAuthPopup = null;
+          openNotionPickerAfterReload = Boolean(e.data.needsTarget);
+          if (!signal.aborted) saveRuleWithNewChannel('notion');
+        } else if (e.data?.type === 'wm:notion_error') {
+          activeNotionOAuthPopup = null;
+          const rowEl = container.querySelector<HTMLElement>('[data-channel-type="notion"]');
+          if (rowEl) {
+            appendNotificationError(rowEl, `Notion connection failed: ${String(e.data.error ?? 'unknown')}`);
+            const btn = rowEl.querySelector<HTMLButtonElement>('#usConnectNotion');
+            if (btn) btn.textContent = 'Connect Notion';
+          }
         }
       };
+      mountedNotifSettingsPanels += 1;
       window.addEventListener('message', onMessage, { signal });
 
       return () => {
+        mountedNotifSettingsPanels = Math.max(0, mountedNotifSettingsPanels - 1);
         release();
         if (replacementCleanup) replacementCleanup();
       };

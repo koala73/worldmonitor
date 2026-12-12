@@ -399,6 +399,7 @@ const ALERT_CHANNEL_NAMES: Record<(typeof ALL_ALERT_CHANNELS)[number], string> =
   discord: 'Discord',
   telegram: 'Telegram',
   teams: 'Microsoft Teams',
+  notion: 'Notion',
   webhook: 'webhooks',
 };
 

@@ -11,7 +11,7 @@
  *   6. Formats and dispatches to each configured channel
  *   7. Updates digest:last-sent:v1:${userId}:${variant}
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import {
   markdownToTelegramHtml,
@@ -33,7 +33,7 @@ const DIGEST_DIPLOMACY_DATA = require('./shared/diplomacy-keywords.json');
 // 'json'}` bundler/node trap — see vercel-edge-gotchas).
 const WATCHLIST_STOCKS_DATA = require('../shared/stocks.json');
 const { createDeliveryReporter, deliveryErrorClass } = require('./lib/notification-delivery.cjs');
-const { decrypt } = require('./lib/crypto.cjs');
+const { decrypt, encrypt } = require('./lib/crypto.cjs');
 const {
   assertNotificationWebhookDeliveryUrlSafe,
   postJsonWithPinnedAddress,
@@ -43,6 +43,8 @@ const {
   resolveWebhookSigningSecret,
 } = require('./lib/notification-webhook-signing.cjs');
 const { buildTeamsDigestPayload, sendTeamsPayload } = require('./lib/notification-teams.cjs');
+const { buildNotionDigestDocument, deliverNotionDocument } = require('./lib/notification-notion.cjs');
+const { COMPARE_AND_DELETE_SCRIPT } = require('./shared/compare-and-delete-script.cjs');
 const { callLLM } = require('./lib/llm-chain.cjs');
 const { createAiRoutingPolicyResolver, withAiRoutingPolicy } = require('./lib/ai-routing-policy.cjs');
 const { flushPendingLlmEvents } = require('./lib/llm-telemetry.cjs');
@@ -1427,6 +1429,157 @@ async function sendTeams(userId, webhookEnvelope, payload, channel) {
   const result = await sendTeamsPayload(webhookUrl, payload, { userAgent: 'worldmonitor-digest/1.0' });
   return recordDelivery(userId, 'teams', channel, result.ok ? null
     : result.status ? `HTTP ${result.status}` : deliveryErrorClass(result.error, 'URL rejected'));
+}
+
+async function acquireNotionRefreshLock(userId) {
+  const token = randomUUID();
+  const key = `wm:notion:refresh-lock:${userId}`;
+  try {
+    // 45s lease covers worst-case reload (5s) + Notion token refresh (10s) + retried Convex save (10s+) with margin.
+    const res = await redisPipeline([['SET', key, token, 'NX', 'EX', '45']], 3000, true);
+    return Array.isArray(res) && res[0]?.result === 'OK' ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+async function releaseNotionRefreshLock(userId, token) {
+  const key = `wm:notion:refresh-lock:${userId}`;
+  try {
+    await redisPipeline([['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', key, token]], 3000, true);
+  } catch {}
+}
+
+async function reloadNotionChannel(userId) {
+  if (!CONVEX_SITE_URL || !RELAY_SECRET) return null;
+  const res = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-digest/1.0' },
+    body: JSON.stringify({ userId }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) throw new Error(`reloadNotionChannel HTTP ${res.status}`);
+  const channels = await res.json();
+  return Array.isArray(channels) ? (channels.find((c) => c.channelType === 'notion') ?? null) : null;
+}
+
+async function persistNotionState(userId, linkedAt, state) {
+  if (!CONVEX_SITE_URL || !RELAY_SECRET || typeof linkedAt !== 'number') return { ok: false };
+  const res = await fetch(`${CONVEX_SITE_URL}/relay/notion-state`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-digest/1.0' },
+    body: JSON.stringify({ userId, expectedLinkedAt: linkedAt, ...state }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) return { ok: false };
+  const body = await res.json().catch(() => null);
+  return { ok: body?.ok === true, updated: Boolean(body?.updated) };
+}
+
+function notionPendingLatestKey(userId, channel) {
+  if (!userId || typeof channel?.linkedAt !== 'number' || !channel?.notionTargetId) return null;
+  const gen = typeof channel.notionTargetGeneration === 'number' ? channel.notionTargetGeneration : 0;
+  return `wm:notion:pending-latest:${userId}:${channel.linkedAt}:${channel.notionTargetId}:${gen}`;
+}
+
+async function loadPendingNotionLatestPage(userId, channel) {
+  const key = notionPendingLatestKey(userId, channel);
+  if (!key) return { ok: true, pending: null };
+  try {
+    const res = await redisPipeline([['GET', key]], 3000, true);
+    if (!Array.isArray(res) || res.length === 0 || res[0]?.error) {
+      return { ok: false, pending: null };
+    }
+    const raw = res[0]?.result;
+    if (raw === null || raw === undefined || raw === '') return { ok: true, pending: null };
+    if (typeof raw !== 'string') return { ok: false, pending: null };
+    return { ok: true, pending: JSON.parse(raw) };
+  } catch {
+    return { ok: false, pending: null };
+  }
+}
+
+async function savePendingNotionLatestPage(userId, channel, pending) {
+  const key = notionPendingLatestKey(userId, channel);
+  if (!key || !pending) return false;
+  try {
+    const res = await redisPipeline([['SET', key, JSON.stringify(pending), 'EX', '604800']], 3000, true);
+    const acked = Array.isArray(res) && res[0]?.result === 'OK' && !res[0]?.error;
+    if (!acked) {
+      console.warn(`[digest] failed to persist pending Notion latest page key=${key}`);
+    }
+    return acked;
+  } catch (err) {
+    console.warn(`[digest] failed to persist pending Notion latest page key=${key}:`, err?.message || err);
+    return false;
+  }
+}
+
+async function clearPendingNotionLatestPage(userId, channel) {
+  const key = notionPendingLatestKey(userId, channel);
+  if (!key) return;
+  try {
+    await redisPipeline([['DEL', key]], 3000, true);
+  } catch {}
+}
+
+function notionPendingTokensKey(userId, linkedAt) {
+  if (!userId || typeof linkedAt !== 'number') return null;
+  return `wm:notion:pending-tokens:${userId}:${linkedAt}`;
+}
+
+async function loadPendingNotionTokens(userId, linkedAt) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key) return null;
+  try {
+    const res = await redisPipeline([['GET', key]], 3000, true);
+    const raw = Array.isArray(res) ? res[0]?.result : null;
+    return typeof raw === 'string' && raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function savePendingNotionTokens(userId, linkedAt, pending) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key || !pending) return;
+  try {
+    await redisPipeline([['SET', key, JSON.stringify(pending), 'EX', '86400']], 3000, true);
+  } catch {}
+}
+
+async function clearPendingNotionTokens(userId, linkedAt) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key) return;
+  try {
+    await redisPipeline([['DEL', key]], 3000, true);
+  } catch {}
+}
+
+async function sendNotion(userId, document, channel) {
+  const mode = channel?.notionWriteMode === 'update_latest_brief' ? 'update_latest_brief' : 'create_page';
+  const result = await deliverNotionDocument({
+    userId,
+    channel,
+    mode,
+    document,
+    decrypt,
+    encrypt,
+    persistState: (state) => persistNotionState(userId, channel?.linkedAt, state),
+    reloadChannel: reloadNotionChannel,
+    acquireRefreshLock: acquireNotionRefreshLock,
+    releaseRefreshLock: releaseNotionRefreshLock,
+    loadPendingLatestPage: () => loadPendingNotionLatestPage(userId, channel),
+    savePendingLatestPage: (pending) => savePendingNotionLatestPage(userId, channel, pending),
+    clearPendingLatestPage: () => clearPendingNotionLatestPage(userId, channel),
+    loadPendingTokens: () => loadPendingNotionTokens(userId, channel?.linkedAt),
+    savePendingTokens: (pending) => savePendingNotionTokens(userId, channel?.linkedAt, pending),
+    clearPendingTokens: () => clearPendingNotionTokens(userId, channel?.linkedAt),
+    userAgent: 'worldmonitor-digest/1.0',
+    deliveryErrorClass,
+  });
+  if (result.skipped) return false;
+  return recordDelivery(userId, 'notion', channel, result.ok ? null : (result.errorClass || 'Delivery failed'));
 }
 
 async function sendEmail(email, subject, text, html, channel = null, occurrence = '', lang = 'en') {
@@ -3001,6 +3154,16 @@ async function main() {
               summary: channelLead,
               stories: formatterStories.map((story) => ({ ...story, title: stripSourceSuffix(story.title) })),
               briefUrl: magazineUrl,
+              ...(channelLang === 'en' ? {} : { labels: teamsDigestLabels(channelLang) }),
+            }), ch);
+          } else if (ch.channelType === 'notion' && ch.tokenEnvelope && ch.notionTargetId) {
+            const updateMode = ch.notionWriteMode === 'update_latest_brief';
+            ok = await sendNotion(rule.userId, buildNotionDigestDocument({
+              title: storyListPlain.split('\n')[0],
+              summary: channelLead,
+              stories: formatterStories.map((story) => ({ ...story, title: stripSourceSuffix(story.title) })),
+              briefUrl: magazineUrl,
+              updateMode,
               ...(channelLang === 'en' ? {} : { labels: teamsDigestLabels(channelLang) }),
             }), ch);
           } else if (ch.channelType === 'email' && ch.email) {

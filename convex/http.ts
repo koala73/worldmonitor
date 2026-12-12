@@ -1157,6 +1157,42 @@ http.route({
 });
 
 http.route({
+  path: "/relay/notion-state",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const unauthorized = await authorizeTenantRelay(request, ["delivery"]);
+    if (unauthorized) return unauthorized;
+    const body = await parseJsonObjectBody<{
+      userId?: string;
+      expectedLinkedAt?: number;
+      expectedTargetId?: string;
+      expectedTargetGeneration?: number;
+      expectedTokenEnvelope?: string;
+      tokenEnvelope?: string;
+      refreshTokenEnvelope?: string;
+      tokenExpiresAt?: number;
+      notionLatestBriefPageId?: string;
+    }>(request);
+    if (!body || typeof body.userId !== "string" || !body.userId
+      || typeof body.expectedLinkedAt !== "number" || !Number.isFinite(body.expectedLinkedAt)) {
+      return Response.json({ error: "INVALID_NOTION_STATE" }, { status: 400 });
+    }
+    const result = await ctx.runMutation(internal.notificationChannels.updateNotionDeliveryStateForUser, {
+      userId: body.userId,
+      expectedLinkedAt: body.expectedLinkedAt,
+      ...(typeof body.expectedTargetId === "string" && body.expectedTargetId ? { expectedTargetId: body.expectedTargetId } : {}),
+      ...(typeof body.expectedTargetGeneration === "number" && Number.isFinite(body.expectedTargetGeneration) ? { expectedTargetGeneration: body.expectedTargetGeneration } : {}),
+      ...(typeof body.expectedTokenEnvelope === "string" && body.expectedTokenEnvelope ? { expectedTokenEnvelope: body.expectedTokenEnvelope } : {}),
+      ...(typeof body.tokenEnvelope === "string" && body.tokenEnvelope ? { tokenEnvelope: body.tokenEnvelope } : {}),
+      ...(typeof body.refreshTokenEnvelope === "string" && body.refreshTokenEnvelope ? { refreshTokenEnvelope: body.refreshTokenEnvelope } : {}),
+      ...(typeof body.tokenExpiresAt === "number" && Number.isFinite(body.tokenExpiresAt) ? { tokenExpiresAt: body.tokenExpiresAt } : {}),
+      ...(typeof body.notionLatestBriefPageId === "string" && body.notionLatestBriefPageId ? { notionLatestBriefPageId: body.notionLatestBriefPageId } : {}),
+    });
+    return Response.json({ ok: true, updated: Boolean(result?.updated) });
+  }),
+});
+
+http.route({
   path: "/relay/deactivate",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
@@ -1416,6 +1452,19 @@ http.route({
       slackConfigurationUrl?: string;
       discordGuildId?: string;
       discordChannelId?: string;
+      tokenEnvelope?: string;
+      refreshTokenEnvelope?: string;
+      tokenExpiresAt?: number;
+      expectedLinkedAt?: number;
+      notionWorkspaceName?: string;
+      notionWorkspaceId?: string;
+      notionBotId?: string;
+      notionTargetId?: string;
+      notionTargetType?: "page" | "data_source";
+      notionTargetTitle?: string;
+      notionTitleProperty?: string;
+      notionWriteMode?: "create_page" | "update_latest_brief";
+      expectedTokenEnvelope?: string;
       endpoint?: string;
       p256dh?: string;
       auth?: string;
@@ -1533,6 +1582,70 @@ http.route({
         return new Response(JSON.stringify({ ok: true, isNew: discordResult.isNew }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
 
+      if (action === "set-notion-oauth") {
+        if (!body.tokenEnvelope) {
+          return new Response(JSON.stringify({ error: "tokenEnvelope required" }), { status: 400, headers: { "Content-Type": "application/json" } });
+        }
+        const notionResult = await ctx.runMutation(internal.notificationChannels.setNotionOAuthChannelForUser, {
+          userId,
+          tokenEnvelope: body.tokenEnvelope,
+          refreshTokenEnvelope: body.refreshTokenEnvelope,
+          tokenExpiresAt: typeof body.tokenExpiresAt === "number" && Number.isFinite(body.tokenExpiresAt) ? body.tokenExpiresAt : undefined,
+          notionWorkspaceName: body.notionWorkspaceName,
+          notionWorkspaceId: body.notionWorkspaceId,
+          notionBotId: body.notionBotId,
+          notionTargetId: body.notionTargetId,
+          notionTargetType: body.notionTargetType,
+          notionTargetTitle: body.notionTargetTitle,
+          notionTitleProperty: body.notionTitleProperty,
+          scheduleWelcome: body.scheduleWelcome === true,
+        });
+        return new Response(JSON.stringify({
+          ok: true,
+          isNew: notionResult.isNew,
+          hasTarget: notionResult.hasTarget,
+          durableWelcomeScheduling: body.scheduleWelcome === true,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+
+      if (action === "set-notion-config") {
+        if (!body.notionTargetId || (body.notionTargetType !== "page" && body.notionTargetType !== "data_source")
+          || (body.notionWriteMode !== "create_page" && body.notionWriteMode !== "update_latest_brief")) {
+          return new Response(JSON.stringify({ error: "INVALID_NOTION_CONFIG" }), { status: 400, headers: { "Content-Type": "application/json" } });
+        }
+        const configResult = await ctx.runMutation(internal.notificationChannels.updateNotionConfigForUser, {
+          userId,
+          ...(typeof body.expectedLinkedAt === "number" && Number.isFinite(body.expectedLinkedAt) ? { expectedLinkedAt: body.expectedLinkedAt } : {}),
+          notionTargetId: body.notionTargetId,
+          notionTargetType: body.notionTargetType,
+          notionTargetTitle: body.notionTargetTitle,
+          notionTitleProperty: body.notionTitleProperty,
+          notionWriteMode: body.notionWriteMode,
+        });
+        return new Response(JSON.stringify(configResult), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+
+      if (action === "get-notion-raw") {
+        const channels = await ctx.runQuery(internal.notificationChannels.getChannelsByUserId, { userId });
+        const notionChannel = channels.find((c) => c.channelType === "notion") ?? null;
+        return new Response(JSON.stringify({ channel: notionChannel }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+
+      if (action === "update-notion-tokens") {
+        if (typeof body.expectedLinkedAt !== "number" || !Number.isFinite(body.expectedLinkedAt) || !body.tokenEnvelope) {
+          return new Response(JSON.stringify({ error: "INVALID_NOTION_TOKENS" }), { status: 400, headers: { "Content-Type": "application/json" } });
+        }
+        const tokenUpdate = await ctx.runMutation(internal.notificationChannels.updateNotionDeliveryStateForUser, {
+          userId,
+          expectedLinkedAt: body.expectedLinkedAt,
+          ...(typeof body.expectedTokenEnvelope === "string" && body.expectedTokenEnvelope ? { expectedTokenEnvelope: body.expectedTokenEnvelope } : {}),
+          tokenEnvelope: body.tokenEnvelope,
+          refreshTokenEnvelope: body.refreshTokenEnvelope,
+          tokenExpiresAt: typeof body.tokenExpiresAt === "number" && Number.isFinite(body.tokenExpiresAt) ? body.tokenExpiresAt : undefined,
+        });
+        return new Response(JSON.stringify({ ok: true, updated: Boolean(tokenUpdate?.updated) }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+
       if (action === "set-web-push") {
         if (!body.endpoint || !body.p256dh || !body.auth) {
           return new Response(JSON.stringify({ error: "endpoint, p256dh, auth required" }), { status: 400, headers: { "Content-Type": "application/json" } });
@@ -1558,7 +1671,7 @@ http.route({
         }
         await ctx.runMutation((internal as any).notificationChannels.deleteChannelForUser, {
           userId,
-          channelType: body.channelType as "telegram" | "slack" | "email" | "discord" | "teams",
+          channelType: body.channelType as "telegram" | "slack" | "email" | "discord" | "teams" | "notion" | "webhook" | "web_push",
         });
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
@@ -1762,7 +1875,7 @@ http.route({
             enabledIntent: body.enabledIntent,
             eventTypes: Array.isArray(body.eventTypes) ? (body.eventTypes as string[]) : undefined,
             sensitivity: body.sensitivity as "all" | "high" | "critical" | undefined,
-            channels: Array.isArray(body.channels) ? (body.channels as Array<"telegram" | "slack" | "email" | "discord" | "teams" | "webhook" | "web_push">) : undefined,
+            channels: Array.isArray(body.channels) ? (body.channels as Array<"telegram" | "slack" | "email" | "discord" | "teams" | "notion" | "webhook" | "web_push">) : undefined,
             aiDigestEnabled: typeof body.aiDigestEnabled === "boolean" ? body.aiDigestEnabled : undefined,
             digestMode: body.digestMode as "realtime" | "daily" | "twice_daily" | "weekly" | undefined,
             digestHour: typeof body.digestHour === "number" ? body.digestHour : undefined,
@@ -1811,8 +1924,12 @@ http.route({
       return new Response(JSON.stringify({ error: "Unknown action" }), { status: 400, headers: { "Content-Type": "application/json" } });
     } catch (err: unknown) {
       const code = extractConvexErrorCode(err);
-      if (code === "EMAIL_OWNERSHIP_REQUIRED" || code === "PRO_REQUIRED") {
-        return new Response(JSON.stringify({ error: code }), { status: code === "PRO_REQUIRED" ? 402 : 400, headers: { "Content-Type": "application/json" } });
+      if (code === "EMAIL_OWNERSHIP_REQUIRED" || code === "PRO_REQUIRED" || code === "NOTION_NOT_CONNECTED" || code === "NOTION_CONNECTION_CHANGED") {
+        const status = code === "PRO_REQUIRED" ? 402
+          : code === "NOTION_NOT_CONNECTED" ? 404
+            : code === "NOTION_CONNECTION_CHANGED" ? 409
+              : 400;
+        return new Response(JSON.stringify({ error: code }), { status, headers: { "Content-Type": "application/json" } });
       }
       const capability = alertCapabilityDenialResponse(err);
       if (capability) return capability;

@@ -13,10 +13,33 @@ import { SITE_VARIANT } from '@/config/variant';
 import { SerializedAsyncQueue } from '@/utils/serialized-async-queue';
 import type { ReservoirAlertSettings, RuleEnabledIntent, RuleSaveResult } from '../../shared/alert-rule-shape';
 
-export type ChannelType = 'telegram' | 'slack' | 'email' | 'discord' | 'teams' | 'webhook' | 'web_push';
+export type ChannelType = 'telegram' | 'slack' | 'email' | 'discord' | 'teams' | 'notion' | 'webhook' | 'web_push';
+export type NotionWriteMode = 'create_page' | 'update_latest_brief';
 export type Sensitivity = 'all' | 'high' | 'critical';
 export type QuietHoursOverride = 'critical_only' | 'silence_all' | 'batch_on_wake';
 export type DigestMode = 'realtime' | 'daily' | 'twice_daily' | 'weekly';
+
+export interface NotionTargetOption {
+  id: string;
+  type: 'page' | 'data_source';
+  title: string;
+  titleProperty?: string;
+  url?: string;
+}
+
+export interface NotionTargetListResult {
+  targets: NotionTargetOption[];
+  hasMore: boolean;
+  nextCursor?: string;
+  linkedAt?: number;
+}
+
+export class NotionConnectionChangedError extends Error {
+  constructor(message = 'Notion connection changed. Reloading destinations.') {
+    super(message);
+    this.name = 'NotionConnectionChangedError';
+  }
+}
 
 export interface NotificationChannel {
   channelType: ChannelType;
@@ -28,6 +51,12 @@ export interface NotificationChannel {
   slackChannelName?: string;
   slackTeamName?: string;
   slackConfigurationUrl?: string;
+  notionWorkspaceName?: string;
+  notionTargetId?: string;
+  notionTargetType?: 'page' | 'data_source';
+  notionTargetTitle?: string;
+  notionTitleProperty?: string;
+  notionWriteMode?: NotionWriteMode;
   webhookLabel?: string;
   /** True when deliveries carry an X-WM-Signature (channel has a signing secret). */
   webhookSigned?: boolean;
@@ -194,6 +223,7 @@ async function authFetch(
   init?: RequestInit,
   expectedUserId?: string,
   waitSignal?: AbortSignal | null,
+  perAttemptTimeoutMs?: number,
 ): Promise<Response> {
   // Pin the identity for the whole call, including the retry. `expectedUserId`
   // is opt-in and most callers in this file omit it (every setter reached from
@@ -204,7 +234,10 @@ async function authFetch(
   // current when the call started gives those callers the same protection the
   // activation wizard asks for explicitly.
   const pinnedUserId = expectedUserId ?? clientDeps.getCurrentClerkUser()?.id;
-  const first = await sendOnce(path, init, pinnedUserId);
+  const attemptInit = (): RequestInit | undefined => perAttemptTimeoutMs
+    ? { ...init, signal: AbortSignal.timeout(perAttemptTimeoutMs) }
+    : init;
+  const first = await sendOnce(path, attemptInit(), pinnedUserId);
   if (first.status !== 503) return first;
 
   // No identity could be pinned — `getCurrentClerkUser()` is a synchronous
@@ -224,7 +257,7 @@ async function authFetch(
   if (delayMs === null) return first;
 
   await clientDeps.sleep(delayMs, waitSignal ?? init?.signal ?? null);
-  return sendOnce(path, init, pinnedUserId);
+  return sendOnce(path, attemptInit(), pinnedUserId);
 }
 
 export async function getChannelsData(
@@ -321,6 +354,89 @@ export async function startDiscordOAuth(signal?: AbortSignal): Promise<ChannelOA
   return data;
 }
 
+const notionConfigSaveQueue = new SerializedAsyncQueue();
+
+export async function startNotionOAuth(signal?: AbortSignal): Promise<ChannelOAuthLaunch> {
+  const res = await authFetch('/api/notion/oauth/start', { method: 'POST', signal });
+  if (!res.ok) {
+    throw new Error(await notionResponseErrorMessage(res, 'Could not start Notion connection. Please try again.'));
+  }
+  const data = await res.json() as ChannelOAuthLaunch;
+  return data;
+}
+
+export async function listNotionTargets(
+  signal?: AbortSignal,
+  opts?: { cursor?: string; query?: string },
+): Promise<NotionTargetListResult> {
+  const res = await authFetch('/api/notification-channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'list-notion-targets',
+      ...(opts?.cursor ? { cursor: opts.cursor } : {}),
+      ...(opts?.query ? { query: opts.query } : {}),
+    }),
+    signal,
+  });
+  if (!res.ok) throw new Error(await notionResponseErrorMessage(res, 'Could not load Notion pages. Please try again.'));
+  const data = await res.json().catch(() => null) as {
+    targets?: unknown;
+    hasMore?: unknown;
+    nextCursor?: unknown;
+    linkedAt?: unknown;
+  } | null;
+  return {
+    targets: Array.isArray(data?.targets) ? (data.targets as NotionTargetOption[]) : [],
+    hasMore: data?.hasMore === true,
+    ...(typeof data?.nextCursor === 'string' && data.nextCursor ? { nextCursor: data.nextCursor } : {}),
+    ...(typeof data?.linkedAt === 'number' && Number.isFinite(data.linkedAt) ? { linkedAt: data.linkedAt } : {}),
+  };
+}
+
+export async function saveNotionConfig(
+  config: {
+    notionTargetId: string;
+    notionTargetType: 'page' | 'data_source';
+    notionTargetTitle?: string;
+    notionTitleProperty?: string;
+    notionWriteMode: NotionWriteMode;
+    expectedLinkedAt?: number;
+  },
+  expectedUserIdOrSignal?: string | AbortSignal,
+  maybeSignal?: AbortSignal,
+): Promise<void> {
+  const expectedUserId = typeof expectedUserIdOrSignal === 'string'
+    ? expectedUserIdOrSignal
+    : clientDeps.getCurrentClerkUser()?.id;
+  const signal = expectedUserIdOrSignal instanceof AbortSignal ? expectedUserIdOrSignal : maybeSignal;
+  await notionConfigSaveQueue.run(async () => {
+    if (signal?.aborted) {
+      throw signal.reason ?? new Error('Aborted');
+    }
+    const res = await authFetch('/api/notification-channels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set-notion-config', ...config }),
+    }, expectedUserId, signal, 15_000);
+    if (res.status === 409) {
+      throw new NotionConnectionChangedError(
+        await notionResponseErrorMessage(res, 'Notion connection changed. Reloading destinations.'),
+      );
+    }
+    if (!res.ok) throw new Error(await notionResponseErrorMessage(res, 'Could not save Notion settings. Please try again.'));
+  });
+}
+
+async function notionResponseErrorMessage(res: Response, fallback: string): Promise<string> {
+  const failure = await res.json().catch(() => null) as { error?: unknown } | null;
+  if ((res.status === 400 || res.status === 401 || res.status === 404 || res.status === 409 || res.status === 503)
+    && typeof failure?.error === 'string' && failure.error) {
+    return failure.error;
+  }
+  return fallback;
+}
+
 async function responseErrorMessage(res: Response, fallback: string): Promise<string> {
   const failure = await res.json().catch(() => null) as { error?: unknown } | null;
   return res.status === 400 && typeof failure?.error === 'string' && failure.error ? failure.error : fallback;
@@ -339,9 +455,9 @@ export async function setTeamsChannel(
   if (!res.ok) throw new Error(await responseErrorMessage(res, 'Could not connect Teams. Please try again.'));
 }
 
-/** Queue a test card to a connected channel. Only Teams supports it. */
+/** Queue a test notification to a connected channel (Teams or Notion). */
 export async function sendChannelTest(
-  channelType: 'teams',
+  channelType: 'teams' | 'notion',
   signal?: AbortSignal,
 ): Promise<void> {
   const res = await authFetch('/api/notification-channels', {

@@ -1535,6 +1535,7 @@ const EXCLUDED_HOSTS = new Set([
   'worldmonitor.mintlify.dev',
   'discord.com',
   'slack.com',
+  'api.notion.com',
   'workos.com',
   'twitter.com',
   'x.com',
