@@ -1345,7 +1345,55 @@ type FeedCacheIoBudget = {
   readDeadlineAt?: number;
   writeDeadlineAt?: number;
   cancelSignal?: AbortSignal;
+  /**
+   * A digest build hands the refreshes it wants here, to start once the
+   * request is over (createRefreshHold). Started as each due feed was read,
+   * they ran alongside the build: in production a build that started 50 or
+   * more took a median 3.4 s, one that started fewer 0.8 s (#12439).
+   */
+  afterBuild?: (start: () => void) => void;
 };
+
+type RefreshHold = {
+  add: (start: () => void) => void;
+  buildStarted: () => void;
+  buildOver: () => void;
+  handlerOver: () => void;
+};
+
+/**
+ * Holds the refreshes one digest request asked for until its handler has its
+ * answer and the build it started is over, whichever comes last: after the
+ * build the handler still publishes the snapshot before it responds, and a
+ * handler that answers at its deadline leaves its build running. After that a
+ * late feed read starts its refresh at once.
+ */
+function createRefreshHold(): RefreshHold {
+  let held: Array<() => void> = [];
+  let buildsRunning = 0;
+  let handlerDone = false;
+  const releaseIfOver = (): void => {
+    if (!handlerDone || buildsRunning > 0) return;
+    const starts = held;
+    held = [];
+    for (const start of starts) start();
+  };
+  return {
+    add: (start) => {
+      held.push(start);
+      releaseIfOver();
+    },
+    buildStarted: () => { buildsRunning += 1; },
+    buildOver: () => {
+      buildsRunning -= 1;
+      releaseIfOver();
+    },
+    handlerOver: () => {
+      handlerDone = true;
+      releaseIfOver();
+    },
+  };
+}
 
 async function writeFeedParse(
   feed: ServerFeed,
@@ -1464,10 +1512,16 @@ export async function fetchAndParseRss(
         return { ...cached, attempt: cachedAttemptFrom(cached.attempt) };
       }
       // Serve the cached parse now; confirm it with upstream after the
-      // response, so the next build sees new items without this one waiting.
+      // request, so the next build sees new items without this one waiting.
       // The refresh gets its own copy: the build labels these items in place
       // for its edition (#12282), and a 304 renewal writes the items back.
-      if (isDueForRefresh(cached, Date.now())) scheduleFeedRefresh(feed, variant, structuredClone(cached));
+      if (isDueForRefresh(cached, Date.now())) {
+        noteBackgroundTask('refresh');
+        const copy = structuredClone(cached);
+        const start = () => scheduleFeedRefresh(feed, variant, copy);
+        if (cacheIo?.afterBuild) cacheIo.afterBuild(start);
+        else start();
+      }
       return cached;
     }
 
@@ -1592,7 +1646,7 @@ export async function fetchAndParseRss(
 }
 
 // A healthy parse stays servable for CACHE_TTL_HEALTHY_S, but once it is this
-// old the next build that reads it also asks upstream, after its response, for
+// old the next request that reads it also asks upstream, once it is over, for
 // anything newer. A conditional GET makes the common "nothing new" answer a
 // bodiless 304.
 export const FEED_REFRESH_AFTER_MS = 5 * 60_000;
@@ -1801,7 +1855,6 @@ async function replaceFailedFeedEntry(
 }
 
 function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult): void {
-  noteBackgroundTask('refresh');
   const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, cached)).catch(() => 'failed' as const);
   const ctx = getUsageScope()?.ctx;
   if (ctx) ctx.waitUntil(refresh);
@@ -3183,13 +3236,19 @@ export async function listFeedDigest(
   if (category !== '' && (typeof category !== 'string' || !DIGEST_CATEGORY_PATTERN.test(category))) {
     throw new ValidationError([{ field: 'category', description: 'must be a digest category name' }]);
   }
-  const digest = await listWholeFeedDigest(ctx, req);
-  return category ? sliceDigestCategory(digest, category) : digest;
+  const refreshHold = createRefreshHold();
+  try {
+    const digest = await listWholeFeedDigest(ctx, req, refreshHold);
+    return category ? sliceDigestCategory(digest, category) : digest;
+  } finally {
+    refreshHold.handlerOver();
+  }
 }
 
 async function listWholeFeedDigest(
   ctx: ServerContext,
   req: ListFeedDigestRequest,
+  refreshHold: RefreshHold,
 ): Promise<ListFeedDigestResponse> {
   const variant = VALID_VARIANTS.has(req.variant) ? req.variant : 'full';
   const lang = req.lang === undefined || req.lang === '' ? 'en' : req.lang;
@@ -3434,6 +3493,7 @@ async function listWholeFeedDigest(
                   revoked.urls,
                   effectiveDigestStartedAt,
                   cancelController.signal,
+                  refreshHold,
                 );
               },
               cancelController.signal,
@@ -4867,6 +4927,7 @@ async function buildDigest(
   revokedUrls: ReadonlySet<string> = new Set(),
   digestStartedAt = Date.now(),
   cancelSignal?: AbortSignal,
+  refreshHold?: RefreshHold,
 ): Promise<ListFeedDigestResponse> {
   const feedStatuses: Record<string, string> = {};
   // #4920 coverage ledger: count every silent drop gate so "how much did
@@ -4919,6 +4980,7 @@ async function buildDigest(
     else cancelSignal.addEventListener('abort', onCallerCancel, { once: true });
   }
 
+  refreshHold?.buildStarted();
   try {
     const { allEntries, batches } = buildDigestFeedBatches(variant, lang);
     // With DIGEST_FEED_PREFETCH=1, pre-fetch every unique feed cache entry
@@ -4948,6 +5010,7 @@ async function buildDigest(
       readDeadlineAt: feedDeadlineAt,
       writeDeadlineAt: callerDeadlineAt,
       cancelSignal,
+      ...(refreshHold ? { afterBuild: refreshHold.add } : {}),
     };
     const inFlightByFeedKey = new Map<string, Promise<ParseResult>>();
     const fetchFeedOnce = (feed: ServerFeed): Promise<ParseResult> => {
@@ -5479,6 +5542,8 @@ async function buildDigest(
   } finally {
     if (deadlineTimeout !== undefined) clearTimeout(deadlineTimeout);
     cancelSignal?.removeEventListener('abort', onCallerCancel);
+    // Also after a build that threw: the feeds it read are due either way.
+    refreshHold?.buildOver();
   }
 }
 
@@ -5526,6 +5591,7 @@ export const __testing__ = {
   settleFeedProbes: async (): Promise<void> => {
     while (feedProbes.size > 0) await Promise.all(feedProbes);
   },
+  createRefreshHold,
   backgroundTaskCounts: (): BackgroundTaskCounts | null => {
     const counts = backgroundTaskCounts();
     return counts ? { ...counts } : null;
