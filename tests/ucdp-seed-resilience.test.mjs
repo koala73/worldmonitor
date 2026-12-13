@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -469,6 +470,43 @@ describe('a run that cannot complete its window keeps the last good one', () => 
       assert.equal(calls.writes.length, 1);
       assert.deepEqual(calls.meta, [], 'must not advance seed-meta when canonical write failed');
       assert.deepEqual(calls.expires, EXPECTED_PRESERVED_UCDP_KEYS);
+    });
+
+    it('upstashExpire settles false on aborted/truncated responses and true on complete result=1', async () => {
+      const makeExpire = (mode) => new Function(
+        'UPSTASH_ENABLED',
+        'UPSTASH_REDIS_REST_URL',
+        'UPSTASH_REDIS_REST_TOKEN',
+        'UPSTASH_HTTP_MODULE',
+        `${extractFn('upstashExpire')}\nreturn upstashExpire;`,
+      )(true, 'https://redis.invalid', 'test-token', {
+        request(_url, _opts, onResponse) {
+          const req = new EventEmitter();
+          req.destroy = () => {};
+          req.end = () => {
+            const resp = new EventEmitter();
+            resp.complete = mode === 'complete';
+            onResponse(resp);
+            queueMicrotask(() => {
+              if (mode === 'complete') {
+                resp.emit('data', '{"result":1}');
+                resp.emit('end');
+              } else if (mode === 'aborted') {
+                resp.emit('data', '{"result":');
+                resp.emit('aborted');
+                resp.emit('close');
+              } else {
+                resp.emit('data', '{"result":');
+                resp.emit('close');
+              }
+            });
+          };
+          return req;
+        },
+      });
+      assert.equal(await makeExpire('complete')('conflict:ucdp-events:v1', 86400), true);
+      assert.equal(await makeExpire('aborted')('conflict:ucdp-events:v1', 86400), false);
+      assert.equal(await makeExpire('truncated-close')('conflict:ucdp-events:v1', 86400), false);
     });
 
     it('a null annual row cannot bypass last-good preservation', async () => {

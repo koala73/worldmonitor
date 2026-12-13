@@ -631,6 +631,13 @@ function upstashSet(key, value, ttlSeconds) {
 function upstashExpire(key, ttlSeconds) {
   return new Promise((resolve) => {
     if (!UPSTASH_ENABLED) return resolve(false);
+    let settled = false;
+    const done = (value) => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
+      }
+    };
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
     const body = JSON.stringify(['EXPIRE', key, String(ttlSeconds)]);
     const req = UPSTASH_HTTP_MODULE.request(url, {
@@ -646,12 +653,15 @@ function upstashExpire(key, ttlSeconds) {
       resp.on('end', () => {
         try {
           const parsed = JSON.parse(data);
-          resolve(parsed?.result === 1);
-        } catch { resolve(false); }
+          done(parsed?.result === 1);
+        } catch { done(false); }
       });
+      resp.on('aborted', () => done(false));
+      resp.on('error', () => done(false));
+      resp.on('close', () => { if (!resp.complete) done(false); });
     });
-    req.on('error', () => resolve(false));
-    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => done(false));
+    req.on('timeout', () => { req.destroy(); done(false); });
     req.end(body);
   });
 }
