@@ -175,6 +175,10 @@ describe('feed cache background refresh', () => {
 
     const second = await runWithUsageScope(scope('b'), async () => __testing__.backgroundTaskCounts());
     assert.deepEqual(second, { refresh: 0, retry: 0, probe: 0 }, 'another request starts from zero');
+
+    seed(due);
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    assert.equal(__testing__.backgroundTaskCounts(), null, 'work started outside a request is not reported as one request\'s');
     await __testing__.settleFeedProbes();
   });
 
