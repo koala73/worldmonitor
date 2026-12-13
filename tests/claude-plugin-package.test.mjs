@@ -89,6 +89,7 @@ describe('claude-plugin bundle', () => {
 
     const codex = JSON.parse(readFileSync(join(PLUGIN, '.codex-plugin/plugin.json'), 'utf8'));
     assert.equal(codex.name, plugin.name);
+    assert.equal(codex.version, JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin/plugin.json'), 'utf8')).version);
     assert.equal(codex.skills, './skills/');
     assert.equal(codex.mcpServers, './.mcp.json');
     assert.equal(codex.interface?.websiteURL, 'https://www.worldmonitor.app');
