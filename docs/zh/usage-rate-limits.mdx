@@ -66,7 +66,7 @@ API Starter、API Business 与 Enterprise 没有单独的 MCP 额度。它们的
 
 `get_mcp_allowance({})` 读取当前已验证账户的计数器，不消耗每日额度，额度耗尽后仍可使用。它要求绑定用户的 OAuth 或 `wm_…` 凭据，并使用账户共享的每分钟 192 次协议限流。同一快照可通过 `worldmonitor://account/mcp-allowance` 读取。账户选择器和 `panel_request` 会被拒绝；计数器不可读取时返回错误，不能当作零使用量。`sharedWithRestApi` 表示 `used` 是否还包含 REST 流量；账户总数不能识别具体调用者。
 
-当存在高一级的自助套餐时，`allowance-exhausted`、`quota-exceeded` 与 `upgrade-required` 拒绝会在 `error.data.recommendedPlan` 中给出下一级套餐。没有任何 MCP 工具会创建结账：用户打开拒绝中的 `upgradeUrl`，在浏览器中付款；之后 `get_mcp_allowance` 无需重新授权即报告付费额度。
+当存在高一级的自助套餐时，`allowance-exhausted`、`quota-exceeded` 与 `upgrade-required` 拒绝会在 `recommendedPlan` 中给出下一级套餐：协议 `2025-11-25` 之前的客户端在 `error.data` 中读取，从 `2025-11-25` 起在 HTTP 200 `isError` 工具结果的 `result._meta["worldmonitor/refusal"]` 中读取。通过 `wm_` 密钥调用的免费账户会得到指向 API 套餐的 `upgradeUrl`，但没有 `recommendedPlan`。ChatGPT 与 Claude 目录 URL（`/mcp/claude`）两个字段都没有。没有任何 MCP 工具会创建结账：用户打开拒绝中的 `upgradeUrl`，在浏览器中付款；之后 `get_mcp_allowance` 无需重新授权即报告付费额度。
 
 ## 付费内嵌面板请求
 
