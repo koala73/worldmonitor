@@ -225,13 +225,20 @@ describe('feed cache background refresh', () => {
 
     let upstreamAtBuildLog = -1;
     let buildLog = '';
-    t.mock.method(console, 'info', (line: unknown) => {
-      if (typeof line === 'string' && line.startsWith('[digest-attempts] variant=energy')) {
+    // Every line the build logs after its feed phase, with the upstream calls
+    // made by then: the stages after the feed phase must not overlap either.
+    const laterLines: Array<{ line: string; upstream: number }> = [];
+    const onLog = (line: unknown) => {
+      if (typeof line !== 'string') return;
+      if (line.startsWith('[digest-attempts] variant=energy')) {
         upstreamAtBuildLog = upstream;
         buildLog = line;
+      } else if (buildLog && line.startsWith('[digest]')) {
+        laterLines.push({ line: line.slice(0, 60), upstream });
       }
-    });
-    t.mock.method(console, 'warn', () => undefined);
+    };
+    t.mock.method(console, 'info', onLog);
+    t.mock.method(console, 'warn', onLog);
 
     const scope = { requestId: 'build' } as unknown as Parameters<typeof runWithUsageScope>[0];
     await runWithUsageScope(scope, () => listFeedDigest(
@@ -242,6 +249,8 @@ describe('feed cache background refresh', () => {
     const started = Number(/"refresh":(\d+)/.exec(buildLog)?.[1]);
     assert.ok(started > 0, `the build found feeds due for a refresh: ${buildLog}`);
     assert.equal(upstreamAtBuildLog, 0, 'no refresh reached upstream while the build was fetching feeds');
+    assert.ok(laterLines.length > 0, 'the build logged from a stage after its feed phase');
+    assert.deepEqual(laterLines.filter((entry) => entry.upstream > 0), [], 'no refresh reached upstream during the stages after the feed phase');
     for (let i = 0; i < 200 && (upstream < started || pending > 0); i += 1) await new Promise((r) => setTimeout(r, 10));
     assert.equal(upstream, started, 'every refresh the build asked for ran once the build was over');
     await new Promise((r) => setTimeout(r, 20));
