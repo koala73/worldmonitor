@@ -151,6 +151,28 @@ export interface FetchJsonOptions {
   signal?: AbortSignal;
 }
 
+const ERROR_BODY_CANCEL_TIMEOUT_MS = 1_000;
+
+async function cancelErrorBodyBounded(res: Response, deadlineMs: number): Promise<void> {
+  const cancel = res.body?.cancel?.bind(res.body);
+  if (!cancel) return;
+  const budget = Math.min(ERROR_BODY_CANCEL_TIMEOUT_MS, Math.max(10, deadlineMs - Date.now()));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const cancelPromise = Promise.resolve()
+      .then(() => cancel())
+      .catch(() => {});
+    await Promise.race([
+      cancelPromise,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, budget);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /**
  * Fetches JSON under a shared deadline budget:
  * - Retries up to `maxRetries` (default 1) on network errors, timeouts,
@@ -224,11 +246,7 @@ export async function fetchJsonWithPolicy<T = unknown>(opts: FetchJsonOptions): 
 
       if (res.status >= 400 && res.status < 500) {
         // Never retry 4xx and never echo response body (prevents auth token leaks).
-        try {
-          await res.body?.cancel();
-        } catch {
-          // ignore cancel failure
-        }
+        await cancelErrorBodyBounded(res, opts.deadlineMs);
         throw new AdapterFetchError(
           `http_${res.status}`,
           `${opts.label} returned HTTP ${res.status}`,
@@ -238,11 +256,7 @@ export async function fetchJsonWithPolicy<T = unknown>(opts: FetchJsonOptions): 
       }
 
       if (!res.ok) {
-        try {
-          await res.body?.cancel();
-        } catch {
-          // ignore cancel failure
-        }
+        await cancelErrorBodyBounded(res, opts.deadlineMs);
         if (opts.signal?.aborted) {
           throw new AdapterFetchError("aborted", `${opts.label} aborted`, false);
         }

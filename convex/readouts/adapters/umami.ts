@@ -353,7 +353,7 @@ export function createUmamiCoordinator(opts?: {
           created.settled = true;
           if (isCurrent) {
             inFlightMap.delete(key);
-            if (!abortController.signal.aborted) {
+            if (!abortController.signal.aborted && Date.now() < sharedDeadlineMs) {
               onSuccess(val);
             }
           }
@@ -415,6 +415,16 @@ export function createUmamiCoordinator(opts?: {
           if (settled) return;
           settled = true;
           detach();
+          if (Date.now() >= callOpts.deadlineMs) {
+            reject(
+              new AdapterFetchError(
+                "deadline_exceeded",
+                `${callOpts.label} exceeded time budget`,
+                true,
+              ),
+            );
+            return;
+          }
           resolve(val);
         },
         (err) => {
@@ -583,12 +593,14 @@ export function createUmamiCoordinator(opts?: {
           try {
             return Promise.resolve(callOpts.validate(cached));
           } catch (err) {
+            jsonCache.delete(scopedKey);
             return Promise.reject(err);
           }
         }
         return Promise.resolve(cached as T);
       }
-      return awaitShared(
+      const joinedExisting = jsonInFlight.has(scopedKey);
+      const sharedPromise = awaitShared(
         jsonInFlight,
         scopedKey,
         { deadlineMs: callOpts.deadlineMs, label: callOpts.label, signal: callOpts.signal },
@@ -615,6 +627,17 @@ export function createUmamiCoordinator(opts?: {
           jsonCache.set(scopedKey, val);
         },
       ) as Promise<T>;
+      if (joinedExisting && callOpts.validate) {
+        return sharedPromise.then((val) => {
+          try {
+            return callOpts.validate!(val);
+          } catch (err) {
+            jsonCache.delete(scopedKey);
+            throw err;
+          }
+        });
+      }
+      return sharedPromise;
     },
 
     runQueued,
@@ -1025,6 +1048,11 @@ export async function fetchUmamiDailyEvents(
           if (!Array.isArray(raw)) {
             throw new AdapterFetchError("unexpected_shape", `umami metrics (${slice.day}) not an array`, false);
           }
+          for (const item of raw as UmamiMetricItem[]) {
+            if (typeof item?.x === "string" && wantedSet.has(item.x)) {
+              requireNonNegativeFinite(item.y, `umami metrics (${slice.day}) ${item.x}`);
+            }
+          }
           return raw as UmamiMetricItem[];
         },
       );
@@ -1146,6 +1174,14 @@ export async function fetchUmamiDailyEvents(
               }
               for (const entry of raw as UmamiPropertyItem[]) {
                 if (entry?.value === undefined || entry?.value === null) continue;
+                const valType = typeof entry.value;
+                if (valType !== "string" && valType !== "number" && valType !== "boolean") {
+                  throw new AdapterFetchError(
+                    "unexpected_shape",
+                    `umami prop (${slice.day} ${split.event}.${split.propertyName}) non-scalar property value`,
+                    false,
+                  );
+                }
                 requireNonNegativeFinite(
                   entry.total,
                   `umami prop (${slice.day} ${split.event}.${split.propertyName})`,
@@ -1189,6 +1225,12 @@ export async function fetchUmamiDailyEvents(
                     `umami path (${slice.day}) not an array`,
                     false,
                   );
+                }
+                for (const row of raw as UmamiExpandedPathItem[]) {
+                  if (typeof row?.name !== "string" || !wantedPathSet.has(row.name)) continue;
+                  requireNonNegativeExpandedCount(row.visits, `umami path (${slice.day} ${row.name}) visits`);
+                  requireNonNegativeExpandedCount(row.visitors, `umami path (${slice.day} ${row.name}) visitors`);
+                  requireNonNegativeExpandedCount(row.pageviews, `umami path (${slice.day} ${row.name}) pageviews`);
                 }
                 return raw as UmamiExpandedPathItem[];
               },

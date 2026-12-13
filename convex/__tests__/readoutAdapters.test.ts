@@ -783,5 +783,138 @@ describe("metric adapters", () => {
     expect(recovered.error).toBeNull();
     expect(recovered.value?.totalsByProperty?.["checkout-start"]?.surface?.dashboard).toBe(5);
     expect(splitAttempts).toBe(2);
+
+    // 5. Direct fetchCachedJson enforces deadline independently of login
+    await expect(
+      coordinator.fetchCachedJson({
+        url: "https://example.test/late-overwrite",
+        headers: { Authorization: "Bearer tok" },
+        label: "umami metrics (2026-12-12)",
+        fetchImpl: lateFetch,
+        deadlineMs: Date.now() - 1,
+        perRequestTimeoutMs: 10_000,
+      }),
+    ).rejects.toMatchObject({ code: "deadline_exceeded" });
+
+    // 6. Malformed metrics row, non-scalar property value, and malformed expanded-path row are not cached
+    let metricsTries = 0;
+    let propTries = 0;
+    let pathTries = 0;
+    const flakyRowsFetch = async (url: string) => {
+      if (url.endsWith("/api/auth/login")) {
+        return new Response(JSON.stringify({ token: "rows-tok" }), { status: 200 });
+      }
+      if (url.includes("/metrics?")) {
+        metricsTries++;
+        const y = metricsTries === 1 ? null : 4;
+        return new Response(JSON.stringify([{ x: "ev-z", y }]), { status: 200 });
+      }
+      if (url.includes("/event-data/values")) {
+        propTries++;
+        const value = propTries === 1 ? { toString: null } : "ok-val";
+        return new Response(JSON.stringify([{ value, total: 4 }]), { status: 200 });
+      }
+      if (url.includes("/metrics/expanded")) {
+        pathTries++;
+        const visits = pathTries === 1 ? null : 100;
+        return new Response(
+          JSON.stringify([{ name: "/dashboard", visits, visitors: 90, pageviews: "120" }]),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
+
+    // Attempt 1 fails on metrics row y: null -> not cached
+    const mBad = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: end,
+      eventNames: ["ev-z"],
+      username: "viewer",
+      password: "pw",
+      fetchImpl: flakyRowsFetch,
+      coordinator,
+    });
+    expect(mBad.error?.code).toBe("unexpected_shape");
+
+    // Attempt 2 passes metrics, fails on non-scalar property value -> not cached
+    const pBad = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: end,
+      eventNames: ["ev-z"],
+      propertySplits: [{ event: "ev-z", propertyName: "slot" }],
+      username: "viewer",
+      password: "pw",
+      fetchImpl: flakyRowsFetch,
+      coordinator,
+    });
+    expect(pBad.error?.code).toBe("unexpected_shape");
+
+    // Attempt 3 passes metrics (cached) + prop (recovered), fails on path visits: null -> not cached
+    const pathBad = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: end,
+      eventNames: ["ev-z"],
+      propertySplits: [{ event: "ev-z", propertyName: "slot" }],
+      exactPaths: ["/dashboard"],
+      username: "viewer",
+      password: "pw",
+      fetchImpl: flakyRowsFetch,
+      coordinator,
+    });
+    expect(pathBad.error?.code).toBe("unexpected_shape");
+
+    // Attempt 4 recovers completely
+    const allOk = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: end,
+      eventNames: ["ev-z"],
+      propertySplits: [{ event: "ev-z", propertyName: "slot" }],
+      exactPaths: ["/dashboard"],
+      username: "viewer",
+      password: "pw",
+      fetchImpl: flakyRowsFetch,
+      coordinator,
+    });
+    expect(allOk.error).toBeNull();
+    expect(allOk.value?.totals["ev-z"]).toBe(4);
+    expect(allOk.value?.totalsByProperty?.["ev-z"]?.slot?.["ok-val"]).toBe(4);
+    expect(allOk.value?.totalsByPath?.["/dashboard"]?.visits).toBe(100);
+    expect(metricsTries).toBe(2);
+    expect(propTries).toBe(2);
+    expect(pathTries).toBe(2);
+
+    // 7. A hung res.body.cancel() on a 401 does not pin a 1-slot coordinator queue slot
+    const oneSlot = createUmamiCoordinator({ maxConcurrency: 1, deadlineMs: Date.now() + 10_000 });
+    const hungCancelFetch = async (url: string) => {
+      if (url.includes("/fail401")) {
+        return {
+          ok: false,
+          status: 401,
+          body: { cancel: () => new Promise<void>(() => {}) },
+        } as unknown as Response;
+      }
+      return new Response(JSON.stringify([{ x: "after-401", y: 1 }]), { status: 200 });
+    };
+    const [err401, nextOk] = await Promise.allSettled([
+      oneSlot.fetchCachedJson({
+        url: "https://example.test/fail401",
+        headers: { Authorization: "Bearer tok" },
+        label: "umami metrics (2026-12-12)",
+        fetchImpl: hungCancelFetch,
+        deadlineMs: Date.now() + 50,
+        perRequestTimeoutMs: 5_000,
+      }),
+      oneSlot.fetchCachedJson({
+        url: "https://example.test/ok-after-401",
+        headers: { Authorization: "Bearer tok" },
+        label: "umami metrics (2026-12-12)",
+        fetchImpl: hungCancelFetch,
+        deadlineMs: Date.now() + 5_000,
+        perRequestTimeoutMs: 5_000,
+      }),
+    ]);
+    expect(err401.status).toBe("rejected");
+    expect(nextOk).toEqual({ status: "fulfilled", value: [{ x: "after-401", y: 1 }] });
   });
 });
