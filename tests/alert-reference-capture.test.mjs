@@ -264,30 +264,37 @@ describe('Google schedule', () => {
     assert.equal(googleDecision(googleBackoffGate(NOW), NOW + GOOGLE_BACKOFF_S * 1000).fetch, true);
   });
 
-  // #12383: the scheduled run starts logged on 2026-12-12. The 08:35 batch was
-  // throttled (53/135 searches answered), and under a 55-minute claim and a
-  // 15-minute backoff (set when the batch finished, about 3 minutes in) the next
-  // full capture came at 09:17: a 105-minute gap. That failed the day against the
-  // 90-minute limit, so no window that contains it can pass.
+  // #12383: the scheduled run starts logged on 2026-12-12. The first Google
+  // attempt after the 07:32 capture was throttled (at 08:35, 53/135 searches
+  // answered), and under a 55-minute claim and a 15-minute backoff (set when the
+  // batch finished, about 3 minutes in) the next full capture came at 09:17: a
+  // 105-minute gap. That failed the day against the 90-minute limit. The replay
+  // throttles whichever attempt comes first after 07:32, so it exercises the
+  // retry under any claim interval.
   it('one throttled batch is retried in time to keep the Google gap under MAX_GOOGLE_GAP_MS (#12383)', () => {
     const at = (hhmmss) => Date.parse(`2026-12-12T${hhmmss}Z`);
     const runs = ['07:32:57', '07:51:24', '08:21:25', '08:35:28', '08:51:08', '09:17:40'].map(at);
-    const throttled = new Set([at('08:35:28')]);
     const BATCH_MS = 3 * 60_000;
     let gate = null;
     let lastCapture = null;
     let largestGap = 0;
+    let throttles = 0;
+    let retriedAfterThrottle = false;
     for (const ts of runs) {
       const decision = googleDecision(gate, ts);
       if (!decision.fetch) continue;
-      if (throttled.has(ts)) {
+      if (lastCapture !== null && throttles === 0) {
+        throttles += 1;
         gate = googleBackoffGate(ts + BATCH_MS);
         continue;
       }
+      if (throttles === 1 && !retriedAfterThrottle) retriedAfterThrottle = true;
       if (lastCapture !== null) largestGap = Math.max(largestGap, ts - lastCapture);
       lastCapture = ts;
       gate = decision.claim;
     }
+    assert.equal(throttles, 1);
+    assert.equal(retriedAfterThrottle, true);
     assert.ok(
       largestGap <= MAX_GOOGLE_GAP_MS,
       `largest Google gap ${largestGap / 60_000} min exceeds ${MAX_GOOGLE_GAP_MS / 60_000} min`,
