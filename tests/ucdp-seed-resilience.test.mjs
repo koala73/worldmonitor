@@ -6,7 +6,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { discoverVersion as discoverStandaloneUcdpVersion } from '../scripts/seed-ucdp-events.mjs';
+import {
+  UCDP_BOOTSTRAP_KEY,
+  UCDP_BOOTSTRAP_META_KEY,
+  UCDP_COUNTRY_MONTHS_KEY,
+  UCDP_COUNTRY_MONTHS_META_KEY,
+} from '../scripts/_ucdp-dashboard.mjs';
 import ucdpCandidate from '../scripts/shared/ucdp-candidate.cjs';
+
+const EXPECTED_PRESERVED_UCDP_KEYS = [
+  'conflict:ucdp-events:v1',
+  UCDP_BOOTSTRAP_KEY,
+  UCDP_COUNTRY_MONTHS_KEY,
+  'seed-meta:conflict:ucdp-events',
+  UCDP_BOOTSTRAP_META_KEY,
+  UCDP_COUNTRY_MONTHS_META_KEY,
+];
 
 const src = readFileSync('scripts/ais-relay.cjs', 'utf8');
 const standaloneSrc = readFileSync('scripts/seed-ucdp-events.mjs', 'utf8');
@@ -396,12 +411,12 @@ describe('a run that cannot complete its window keeps the last good one', () => 
   });
 
   describe('ais-relay.cjs writer', () => {
-    async function runRelay({ existing = null, readFails = false, annualEvents = [annualRow], discover = async () => null, merge = async () => { throw new Error('not reached'); } } = {}) {
+    async function runRelay({ existing = null, readFails = false, discoverVersion = async () => ({ version: '26.1' }), annualEvents = [annualRow], discover = async () => null, merge = async () => { throw new Error('not reached'); } } = {}) {
       const calls = { writes: [], meta: [], expires: [] };
       const quiet = { log() {}, warn() {}, error() {} };
       const deps = {
         console: quiet,
-        ucdpDiscoverVersion: async () => ({ version: '26.1' }),
+        ucdpDiscoverVersion: discoverVersion,
         ucdpFetchPage: async () => { throw new Error('not reached'); },
         ucdpFetchAnnualWindow: async () => ({ events: annualEvents, failedPages: 0, totalPages: 1, truncated: false, startDate: '', endDate: '' }),
         UCDP_ANNUAL_WINDOW_MAX_PAGES: 50,
@@ -440,8 +455,14 @@ describe('a run that cannot complete its window keeps the last good one', () => 
     const assertPreserved = (calls) => {
       assert.deepEqual(calls.writes, [], 'the annual-only payload must not replace the last good window');
       assert.deepEqual(calls.meta, [], 'seed-meta must keep the age of the data actually served');
-      assert.deepEqual(calls.expires, [UCDP_REDIS_KEY]);
+      assert.deepEqual(calls.expires, EXPECTED_PRESERVED_UCDP_KEYS);
     };
+
+    it('extends TTL on all UCDP keys when version discovery fails during an upstream outage', async () => {
+      assertPreserved(await runRelay({
+        discoverVersion: async () => { throw new Error('No valid UCDP GED version found (The operation was aborted)'); },
+      }));
+    });
 
     it('a null annual row cannot bypass last-good preservation', async () => {
       assertPreserved(await runRelay({ existing: recentGood, annualEvents: [null, annualRow] }));
@@ -477,7 +498,7 @@ describe('a run that cannot complete its window keeps the last good one', () => 
   describe('seed-ucdp-events.mjs writer', () => {
     // Runs the real script with fetch replaced (no network): annual pages
     // answer one row, every candidate release 400s, so discovery returns null.
-    function runStandalone(existing, exhaustBudget = false, nullAnnualRow = false) {
+    function runStandalone(existing, exhaustBudget = false, nullAnnualRow = false, discoveryFails = false) {
       const dir = mkdtempSync(join(tmpdir(), 'ucdp-writer-'));
       const preload = join(dir, 'preload.mjs');
       const outPath = join(dir, 'calls.json');
@@ -493,6 +514,7 @@ globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u.includes('/api/gedevents/')) {
     if (${exhaustBudget}) { clock += 250_000; throw new Error('upstream timeout'); }
+    if (${discoveryFails}) throw new Error('fetch failed');
     const version = u.split('/api/gedevents/')[1].split('?')[0];
     if (version.includes('.0.')) return new Response('{}', { status: 400 });
     return Response.json({ TotalPages: 1, Result: ${nullAnnualRow ? '[null, annualRow]' : '[annualRow]'} });
@@ -521,7 +543,7 @@ globalThis.fetch = async (url, init) => {
       const calls = runStandalone({ _seed: { fetchedAt: NOW, recordCount: 1, sourceVersion: 'ucdp', schemaVersion: 1, state: 'OK' }, data: recentGood });
       assert.ok(!calls.sets.includes(UCDP_REDIS_KEY), 'the annual-only payload must not replace the last good window');
       assert.ok(!calls.sets.includes('seed-meta:conflict:ucdp-events'), 'seed-meta must keep the age of the data actually served');
-      assert.ok(calls.expires.includes(UCDP_REDIS_KEY));
+      assert.deepEqual([...calls.expires].sort(), [...EXPECTED_PRESERVED_UCDP_KEYS].sort());
     });
 
     it('still publishes an incomplete run when no complete, later window is cached', () => {
@@ -536,14 +558,19 @@ globalThis.fetch = async (url, init) => {
     it('a null annual row cannot bypass last-good preservation', () => {
       const calls = runStandalone(recentGood, false, true);
       assert.deepEqual(calls.sets, []);
-      assert.ok(calls.expires.includes(UCDP_REDIS_KEY));
+      assert.deepEqual([...calls.expires].sort(), [...EXPECTED_PRESERVED_UCDP_KEYS].sort());
     });
 
     it('uses the reserved budget to preserve last-good data after discovery exhausts the deadline', () => {
       const calls = runStandalone(recentGood, true);
       assert.deepEqual(calls.sets, []);
-      assert.ok(calls.expires.includes(UCDP_REDIS_KEY));
-      assert.ok(calls.expires.includes('seed-meta:conflict:ucdp-events'));
+      assert.deepEqual([...calls.expires].sort(), [...EXPECTED_PRESERVED_UCDP_KEYS].sort());
+    });
+
+    it('extends TTL on all UCDP keys when version discovery fails during an upstream outage', () => {
+      const calls = runStandalone(recentGood, false, false, true);
+      assert.deepEqual(calls.sets, []);
+      assert.deepEqual([...calls.expires].sort(), [...EXPECTED_PRESERVED_UCDP_KEYS].sort());
     });
   });
 });
