@@ -13,7 +13,7 @@
     "@anthropic-ai/sdk": "^0.91.1",
     "@e965/xlsx": "0.20.3",
     "@noble/hashes": "1.4.0",
-    "convex": "^1",
+    "convex": "^1.51.2",
     "deepmerge": "file:vendor/deepmerge",
     "fast-xml-parser": "^5.12.1",
     "fflate": "0.8.3",
