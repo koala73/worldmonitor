@@ -74,7 +74,7 @@ Full agent walkthrough: [auth.md](https://www.worldmonitor.app/auth.md). Authori
 npx worldmonitor tools
 ```
 
-In Claude, choose the [World Monitor MCP connector](https://claude.ai/directory/world-monitor) for live tools and prompts on `/mcp/claude`, or the [World Monitor plugin](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory) for the same `/mcp/claude` connection with skills for tasks like country briefings and market snapshots. You only need one.
+In Claude, choose the [World Monitor MCP connector](https://claude.ai/directory/world-monitor) for live tools and prompts on `/mcp/claude`, or the [World Monitor plugin](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory) for the standard `/mcp` connection with skills for tasks like country briefings and market snapshots. You only need one.
 
 For manual setup in Claude Desktop or Cursor, use `https://worldmonitor.app/mcp`. The [MCP Quickstart](https://www.worldmonitor.app/docs/mcp-quickstart) walks you through sign-in and your first tool call.
 

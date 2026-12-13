@@ -14,7 +14,6 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLAUDE_HIDDEN_TOOLS } from '../api/mcp/host-policy.ts';
 import { TOOL_REGISTRY, toolAccess } from '../api/mcp/registry/index.ts';
-import { MCP_CANONICAL_ORIGIN, MCP_CLAUDE_DIRECTORY_PATH } from '../shared/mcp-host-policy.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN = join(ROOT, 'claude-plugin');
@@ -60,14 +59,13 @@ describe('claude-plugin bundle', () => {
     assert.ok(existsSync(join(PLUGIN, '.claude-plugin/icon.png')), 'icon.png is read once, at first portal save');
   });
 
-  // The Claude directory links a plugin's server to a connector listing only
-  // when the URLs match exactly; the published World Monitor connector lives at
-  // /mcp/claude. Any other URL leaves the server "Unregistered" and every
-  // install asks the user to trust it.
-  it('declares exactly the Claude Directory connector URL', () => {
+  // Keep /mcp. The plugin directory's automated review refuses a version whose
+  // MCP server URL differs from the live one (v1.0.3 tried /mcp/claude), and
+  // /mcp keeps the plugin's upgrade path, which /mcp/claude leaves out.
+  it('declares exactly the connector URL the MCP registry publishes', () => {
     const mcp = JSON.parse(readFileSync(join(PLUGIN, '.mcp.json'), 'utf8'));
-    const directoryUrl = `${MCP_CANONICAL_ORIGIN}${MCP_CLAUDE_DIRECTORY_PATH}`;
-    assert.deepEqual(mcp, { mcpServers: { worldmonitor: { type: 'http', url: directoryUrl } } });
+    const registryRemote = JSON.parse(readFileSync(join(ROOT, 'server.json'), 'utf8')).remotes[0].url;
+    assert.deepEqual(mcp, { mcpServers: { worldmonitor: { type: 'http', url: registryRemote } } });
   });
 
   it('ships only manifest, connector config, README, icon and skills', () => {
