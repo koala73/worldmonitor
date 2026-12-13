@@ -24,6 +24,7 @@ All notable changes to World Monitor are documented here.
 ### Fixed
 
 - Following a country during signup now schedules free weekly updates to your verified email address. You can unsubscribe from the emails and keep your followed countries.
+- The signup trial offers a global daily brief when you have no recent country or beat. Choose **Continue with free account** to skip the trial.
 
 ## [2.11.11] - 2026-12-07
 

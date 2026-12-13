@@ -37,7 +37,8 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     });
 
     const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.textContent).toContain('Start 7-day Pro Daily Brief for Energy');
+    expect(startBtn.textContent).toBe('Start 7-day Pro Daily Brief (Global)');
+    expect(handle.element.querySelector('[data-lifecycle-beat][aria-pressed="true"]')).toBeNull();
 
     // Click Shipping & Chokepoints chip
     const shippingChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="shipping"]')!;
@@ -66,7 +67,28 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     handle.close();
   });
 
-  it('1-click trial start on the Beats tab follows the default beat before starting the trial', async () => {
+  it.each(['beats', 'countries'])('starts a global trial from the %s tab without following anything', async (tab) => {
+    const startTrial = vi.fn().mockResolvedValue({
+      ok: true, startedAt: 1_796_860_800_000, endsAt: 1_797_465_600_000, pausedRealtimeAlerts: false,
+    });
+    const followCountry = vi.fn();
+    const followBeat = vi.fn();
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      emailVerified: true,
+      deps: { startTrial, followCountry, followBeat },
+    });
+    handle.element.querySelector<HTMLButtonElement>(`[data-lifecycle-focus-tab="${tab}"]`)!.click();
+    const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    expect(startBtn.textContent).toBe('Start 7-day Pro Daily Brief (Global)');
+    startBtn.click();
+    await vi.waitFor(() => expect(startTrial).toHaveBeenCalledWith('d0'));
+    expect(followBeat).not.toHaveBeenCalled();
+    expect(followCountry).not.toHaveBeenCalled();
+    handle.close();
+  });
+
+  it('pre-selects and follows the recent beat before starting the trial', async () => {
     const order: string[] = [];
     const startTrial = vi.fn().mockImplementation(async () => {
       order.push('startTrial');
@@ -81,13 +103,16 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     const handle = mountSignupLifecycleOverlay({
       mode: 'd0',
       emailVerified: true,
+      recentBeatId: 'shipping',
       deps: { startTrial, followCountry, followBeat },
     });
 
-    // No chip click: the CTA alone must save the pre-selected beat.
-    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
+    const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    expect(startBtn.textContent).toBe('Start 7-day Pro Daily Brief for Shipping');
+    expect(handle.element.querySelector('[data-lifecycle-beat="shipping"]')?.getAttribute('aria-pressed')).toBe('true');
+    startBtn.click();
     await vi.waitFor(() => expect(startTrial).toHaveBeenCalledWith('d0'));
-    expect(order).toEqual(['followBeat:energy', 'startTrial']);
+    expect(order).toEqual(['followBeat:shipping', 'startTrial']);
     expect(followCountry).not.toHaveBeenCalled();
     handle.close();
   });
@@ -145,12 +170,13 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     expect(startBtn.textContent).toContain('Iran');
     expect(handle.element.querySelector<HTMLElement>('[data-lifecycle-pane="countries"]')?.hidden).toBe(false);
 
-    // Switch to Beats tab and click a beat that returns FREE_CAP — selection rolls back to 'energy'
+    // Switch to Beats tab and click a beat that returns FREE_CAP — leave the Beats tab without a selection
     handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-focus-tab="beats"]')!.click();
     handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="cyber"]')!.click();
     await vi.waitFor(() => {
       expect(handle.element.textContent).toContain('Free accounts can follow 1 global beat');
-      expect(startBtn.getAttribute('data-lifecycle-selected-beat')).toBe('energy');
+      expect(startBtn.hasAttribute('data-lifecycle-selected-beat')).toBe(false);
+      expect(startBtn.textContent).toBe('Start 7-day Pro Daily Brief (Global)');
     });
     handle.close();
   });

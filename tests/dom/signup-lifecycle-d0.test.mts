@@ -154,11 +154,24 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     // Dismiss removes overlay and records dismiss
     const dismissBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!;
     expect(dismissBtn.getAttribute('data-umami-event')).toBe('lifecycle-d0-dismiss');
+    expect(dismissBtn.textContent).toBe('Go to dashboard');
     dismissBtn.click();
     await flush();
     expect(document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)).toBeNull();
     expect(deps.markAction).toHaveBeenCalledWith('dismissed');
     handle.close();
+  });
+
+  it('continues with the free account without starting the trial', () => {
+    const deps = makeOverlayDeps();
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', emailVerified: true, deps });
+    const dismissBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!;
+    expect(dismissBtn.textContent).toBe('Continue with free account');
+    dismissBtn.click();
+    expect(handle.isConnected).toBe(false);
+    expect(deps.markAction).toHaveBeenCalledWith('dismissed');
+    expect(deps.startTrial).not.toHaveBeenCalled();
+    expect(deps.followCountry).not.toHaveBeenCalled();
   });
 
   it('replaces the offer with a notice, not an error, when a start is refused as lapsed-Pro', async () => {
@@ -596,12 +609,15 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
 
     const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
     const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    const dismissBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!;
 
     // Transient error re-enables button; rejected promise also resets trialInFlight and re-enables
     startBtn.click();
+    expect(dismissBtn.textContent).toBe('Go to dashboard');
     await flush();
     expect(startBtn.disabled).toBe(false);
     expect(el.textContent).toContain('Temporary outage.');
+    expect(dismissBtn.textContent).toBe('Continue with free account');
 
     startBtn.click();
     await flush();
