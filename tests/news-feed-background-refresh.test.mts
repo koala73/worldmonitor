@@ -629,6 +629,42 @@ describe('failed feed retries (#12439)', () => {
     assert.equal(redis.expires.get(KEY), 3600, 'nor change how long it lives');
   });
 
+  it('a retry that finds a feed with no items replaces only the failure it read', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    install(() => new Response(rss([]), { status: 200 }));
+    seed(failedEntry(Date.now() - 1));
+    const origin = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === FEED.url) await gate;
+      return origin(input, init);
+    }) as typeof fetch;
+
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    // The failure expired while the retry waited, and another build stored a healthy parse.
+    const healthy = await parsed(['Fetched by another build'], { fetchedAt: Date.now(), parsedAt: Date.now() });
+    seed(healthy);
+    redis.expires.set(KEY, 3600);
+    release();
+    await __testing__.settleFeedProbes();
+    assert.deepEqual(cachedEntry(), healthy, 'an empty answer must not replace a healthy parse');
+    assert.equal(redis.expires.get(KEY), 3600);
+
+    // A retry that still finds its own failure stores the empty answer.
+    const other = { name: 'Empty Feed', url: 'https://feeds.example.org/empty.xml' };
+    const otherKey = rssFeedCacheKey(VARIANT, other.url);
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (
+      String(input) === other.url ? new Response(rss([]), { status: 200 }) : origin(input, init)
+    )) as typeof fetch;
+    redis.redis.set(otherKey, JSON.stringify(failedEntry(Date.now() - 1)));
+    await fetchAndParseRss(other, VARIANT, new AbortController().signal);
+    await __testing__.settleFeedProbes();
+    const stored = JSON.parse(redis.redis.get(otherKey)!) as ParseResult;
+    assert.equal(stored.attempt?.failure, null, 'the feed answered, so it is no longer a failure');
+    assert.equal(stored.items.length, 0);
+    assert.equal(redis.expires.get(otherKey), 300);
+  });
+
   it('retries a due failure once across concurrent builds', async () => {
     install(() => new Response('down', { status: 503 }));
     seed(failedEntry(Date.now() - 1));

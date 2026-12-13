@@ -27,16 +27,17 @@ export const RSS_FEED_RENEW_SCRIPT = [
   'return 1',
 ].join('\n');
 
-// Fenced rewrite of one cached RSS feed failure after a background retry
-// failed again (#12439). A failure entry carries retryAt, the time after which
-// a build retries the feed after its response instead of fetching it itself.
-// A retry that fails stores the failure again with a later retryAt and a full
-// TTL, but only while Redis still holds the failure the retry read: another
-// build may have stored a healthy parse meanwhile, and that must keep its value
-// and its expiry, which the country pool depends on.
+// Fenced replacement of one cached RSS feed failure by a background retry
+// (#12439). A failure entry carries retryAt, the time after which a build
+// retries the feed after its response instead of fetching it itself. A retry
+// that fails stores the failure again with a later retryAt and a full TTL; one
+// that finds a feed with no items stores that. Either happens only while Redis
+// still holds the failure the retry read: another build may have stored a
+// healthy parse meanwhile, and that must keep its value and its expiry, which
+// the country pool depends on.
 //
 // KEYS[1] is the feed key. ARGV: 1=retryAt of the entry the retry read (empty
-// for an entry written before retryAt existed), 2=the new failure entry JSON,
+// for an entry written before retryAt existed), 2=the replacement entry JSON,
 // 3=its TTL in seconds. Returns 1 when rewritten, 0 when the key is gone or no
 // longer holds that failure.
 //

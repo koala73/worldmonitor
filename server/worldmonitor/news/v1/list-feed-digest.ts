@@ -1529,7 +1529,7 @@ export async function fetchAndParseRss(
       // stored a healthy parse of this feed meanwhile. A retry instead
       // re-stores the failure it read, fenced the same way.
       if (retry) {
-        await renewFailedFeedEntry(cacheKey, failedEntry, retry.readRetryAt);
+        await replaceFailedFeedEntry(cacheKey, failedEntry, retry.readRetryAt, CACHE_TTL_FAILED_S);
       } else if (attempt.failure !== 'deadline-abort') {
         if (cacheIo) {
           if (!cacheIo.cancelSignal?.aborted) {
@@ -1572,6 +1572,14 @@ export async function fetchAndParseRss(
     // Long cache only for healthy parses; short cache for zero-from-zero so
     // transient upstream issues don't sticky-fail for an hour.
     const ttl = result.parsedTotal > 0 ? CACHE_TTL_HEALTHY_S : CACHE_TTL_EMPTY_S;
+    if (retry && result.items.length === 0) {
+      // A retry can outlive the failure it read, and another build may have
+      // stored a healthy parse since: an answer with no items replaces only
+      // that failure. One with items is as current as any parse stored since.
+      const { countryItems: _countryItems, ...entry } = result;
+      await replaceFailedFeedEntry(cacheKey, entry, retry.readRetryAt, ttl);
+      return entry;
+    }
     return await writeFeedParse(feed, variant, result, ttl, cacheIo);
   } catch {
     return {
@@ -1742,22 +1750,27 @@ function scheduleFailedFeedRetry(feed: ServerFeed, variant: string, readRetryAt:
 }
 
 /**
- * Stores a feed failure again after a failed retry, only while Redis still
- * holds the failure the retry read (shared/rss-feed-renew-script.mjs).
+ * Stores what a retry found, only while Redis still holds the failure the
+ * retry read (shared/rss-feed-renew-script.mjs).
  */
-async function renewFailedFeedEntry(cacheKey: string, entry: ParseResult, readRetryAt: number | undefined): Promise<void> {
+async function replaceFailedFeedEntry(
+  cacheKey: string,
+  entry: ParseResult,
+  readRetryAt: number | undefined,
+  ttlSeconds: number,
+): Promise<void> {
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     // The sidecar cache is synchronous, so this compare and set cannot interleave.
     const { sidecarCacheGet, sidecarCacheSet } = await import('../../../_shared/sidecar-cache');
     const current = sidecarCacheGet(cacheKey) as ParseResult | null;
     if (current && typeof current.attempt?.failure === 'string' && current.retryAt === readRetryAt) {
-      sidecarCacheSet(cacheKey, entry, CACHE_TTL_FAILED_S);
+      sidecarCacheSet(cacheKey, entry, ttlSeconds);
     }
     return;
   }
   await runRedisPipeline([[
     'EVAL', RSS_FEED_FAILURE_RENEW_SCRIPT, 1, cacheKey,
-    readRetryAt === undefined ? '' : String(readRetryAt), JSON.stringify(entry), String(CACHE_TTL_FAILED_S),
+    readRetryAt === undefined ? '' : String(readRetryAt), JSON.stringify(entry), String(ttlSeconds),
   ]]);
 }
 
