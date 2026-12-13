@@ -504,7 +504,6 @@ describe("metric adapters", () => {
     const ctrlB = new AbortController();
     const deadlineMs = Date.now() + 30_000;
     const pA = coordinator.fetchCachedJson<unknown>({
-      cacheKey: "u\0https://example.test/metrics?1",
       url: "https://example.test/metrics?1",
       headers: { Authorization: "Bearer tok" },
       label: "umami metrics (2026-12-12)",
@@ -514,7 +513,6 @@ describe("metric adapters", () => {
       signal: ctrlA.signal,
     });
     const pB = coordinator.fetchCachedJson<unknown>({
-      cacheKey: "u\0https://example.test/metrics?1",
       url: "https://example.test/metrics?1",
       headers: { Authorization: "Bearer tok" },
       label: "umami metrics (2026-12-12)",
@@ -552,7 +550,6 @@ describe("metric adapters", () => {
 
     const ctrlC = new AbortController();
     const pC = coordinator.fetchCachedJson<unknown>({
-      cacheKey: "u\0https://example.test/metrics?2",
       url: "https://example.test/metrics?2",
       headers: { Authorization: "Bearer tok" },
       label: "umami metrics (2026-12-11)",
@@ -568,7 +565,6 @@ describe("metric adapters", () => {
 
     // Subsequent caller retries cleanly because aborted/failed calls are never cached
     const pD = coordinator.fetchCachedJson<unknown>({
-      cacheKey: "u\0https://example.test/metrics?2",
       url: "https://example.test/metrics?2",
       headers: { Authorization: "Bearer tok" },
       label: "umami metrics (2026-12-11)",
@@ -578,5 +574,53 @@ describe("metric adapters", () => {
     });
     await expect(pD).resolves.toEqual([{ x: "recovered", y: 1 }]);
     expect(abortableCalls).toBe(2);
+  });
+
+  test("umami coordinator separates GET cache entries across distinct login credentials and Authorization headers", async () => {
+    const start = Date.parse("2026-12-12T00:00:00Z");
+    const end = Date.parse("2026-12-13T00:00:00Z");
+    const coordinator = createUmamiCoordinator({ maxConcurrency: 2, deadlineMs: Date.now() + 60_000 });
+    let metricsCalls = 0;
+
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/api/auth/login")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { password?: string };
+        return new Response(
+          JSON.stringify({ token: body.password === "pw-a" ? "tok-a" : "tok-b" }),
+          { status: 200 },
+        );
+      }
+      metricsCalls++;
+      const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+      const count = auth === "Bearer tok-a" ? 11 : 29;
+      return new Response(JSON.stringify([{ x: "ev-a", y: count }]), { status: 200 });
+    };
+
+    const [resA, resB] = await Promise.all([
+      fetchUmamiDailyEvents({
+        windowStartMs: start,
+        windowEndMs: end,
+        eventNames: ["ev-a"],
+        username: "viewer",
+        password: "pw-a",
+        fetchImpl,
+        coordinator,
+      }),
+      fetchUmamiDailyEvents({
+        windowStartMs: start,
+        windowEndMs: end,
+        eventNames: ["ev-a"],
+        username: "viewer",
+        password: "pw-b",
+        fetchImpl,
+        coordinator,
+      }),
+    ]);
+
+    expect(resA.error).toBeNull();
+    expect(resB.error).toBeNull();
+    expect(resA.value?.totals["ev-a"]).toBe(11);
+    expect(resB.value?.totals["ev-a"]).toBe(29);
+    expect(metricsCalls).toBe(2);
   });
 });

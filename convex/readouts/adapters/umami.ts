@@ -166,6 +166,12 @@ const MAX_EVENT_DATA_PAGES = 15;
  */
 export const UMAMI_SHARED_MAX_CONCURRENCY = 3;
 
+export interface UmamiAuthSession {
+  token: string;
+  /** Opaque coordinator-local identifier for the authenticated credential tuple. */
+  authScopeId: number;
+}
+
 export interface UmamiRequestCoordinator {
   getToken(opts: {
     origin: string;
@@ -175,11 +181,11 @@ export interface UmamiRequestCoordinator {
     deadlineMs: number;
     perRequestTimeoutMs: number;
     signal?: AbortSignal;
-  }): Promise<string>;
+  }): Promise<UmamiAuthSession>;
   fetchCachedJson<T>(opts: {
-    cacheKey: string;
     url: string;
     headers: Record<string, string>;
+    authScopeId?: number;
     label: string;
     fetchImpl?: FetchLike;
     deadlineMs: number;
@@ -415,20 +421,52 @@ export function createUmamiCoordinator(opts?: {
     });
   };
 
-  const tokenCache = new Map<string, Map<string, string>>();
-  const tokenInFlight = new Map<string, Map<string, SharedInFlightEntry<string>>>();
+  const tokenCache = new Map<string, Map<string, UmamiAuthSession>>();
+  const tokenInFlight = new Map<string, Map<string, SharedInFlightEntry<UmamiAuthSession>>>();
+  const authScopeIds = new Map<string, Map<string, number>>();
+  const headerScopeIds = new Map<string, number>();
+  let nextAuthScopeId = 1;
+  let nextHeaderScopeId = 1;
   const jsonCache = new Map<string, unknown>();
   const jsonInFlight = new Map<string, SharedInFlightEntry<unknown>>();
+
+  const getAuthScopeId = (scopeKey: string, password: string): number => {
+    let byPassword = authScopeIds.get(scopeKey);
+    if (!byPassword) {
+      byPassword = new Map<string, number>();
+      authScopeIds.set(scopeKey, byPassword);
+    }
+    let id = byPassword.get(password);
+    if (id === undefined) {
+      id = nextAuthScopeId++;
+      byPassword.set(password, id);
+    }
+    return id;
+  };
+
+  const getHeaderScopeId = (headers: Record<string, string>): number => {
+    const normalized = Object.keys(headers)
+      .sort()
+      .map((k) => `${k.toLowerCase()}:${headers[k] ?? ""}`)
+      .join("\0");
+    let id = headerScopeIds.get(normalized);
+    if (id === undefined) {
+      id = nextHeaderScopeId++;
+      headerScopeIds.set(normalized, id);
+    }
+    return id;
+  };
 
   const doLogin = async (callOpts: {
     origin: string;
     username: string;
     password: string;
+    authScopeId: number;
     fetchImpl?: FetchLike;
     deadlineMs: number;
     perRequestTimeoutMs: number;
     signal?: AbortSignal;
-  }): Promise<string> => {
+  }): Promise<UmamiAuthSession> => {
     const login = await runQueued({
       deadlineMs: callOpts.deadlineMs,
       label: "umami login",
@@ -450,12 +488,13 @@ export function createUmamiCoordinator(opts?: {
     if (typeof login?.token !== "string" || !login.token) {
       throw new AdapterFetchError("invalid_token", "umami login returned no token", false);
     }
-    return login.token;
+    return { token: login.token, authScopeId: callOpts.authScopeId };
   };
 
   return {
     getToken(callOpts) {
       const scopeKey = `${callOpts.origin}\0${callOpts.username}`;
+      const authScopeId = getAuthScopeId(scopeKey, callOpts.password);
       const cached = tokenCache.get(scopeKey)?.get(callOpts.password);
       if (cached !== undefined) {
         if (callOpts.signal?.aborted) {
@@ -465,7 +504,7 @@ export function createUmamiCoordinator(opts?: {
       }
       let scopeInFlight = tokenInFlight.get(scopeKey);
       if (!scopeInFlight) {
-        scopeInFlight = new Map<string, SharedInFlightEntry<string>>();
+        scopeInFlight = new Map<string, SharedInFlightEntry<UmamiAuthSession>>();
         tokenInFlight.set(scopeKey, scopeInFlight);
       }
       return awaitShared(
@@ -475,24 +514,25 @@ export function createUmamiCoordinator(opts?: {
         (sharedSignal, sharedDeadlineMs) =>
           doLogin({
             ...callOpts,
+            authScopeId,
             deadlineMs: sharedDeadlineMs,
             signal: sharedSignal,
           }),
-        (token) => {
+        (session) => {
           let scopeCache = tokenCache.get(scopeKey);
           if (!scopeCache) {
-            scopeCache = new Map<string, string>();
+            scopeCache = new Map<string, UmamiAuthSession>();
             tokenCache.set(scopeKey, scopeCache);
           }
-          scopeCache.set(callOpts.password, token);
+          scopeCache.set(callOpts.password, session);
         },
       );
     },
 
     fetchCachedJson<T>(callOpts: {
-      cacheKey: string;
       url: string;
       headers: Record<string, string>;
+      authScopeId?: number;
       label: string;
       fetchImpl?: FetchLike;
       deadlineMs: number;
@@ -502,12 +542,15 @@ export function createUmamiCoordinator(opts?: {
       if (callOpts.signal?.aborted) {
         return Promise.reject(new AdapterFetchError("aborted", `${callOpts.label} aborted`, false));
       }
-      if (jsonCache.has(callOpts.cacheKey)) {
-        return Promise.resolve(jsonCache.get(callOpts.cacheKey) as T);
+      // Include opaque credential & header scope IDs so separate logins or
+      // request headers never share cached responses and no secrets enter keys.
+      const scopedKey = `${callOpts.authScopeId ?? 0}\0${getHeaderScopeId(callOpts.headers)}\0${callOpts.url}`;
+      if (jsonCache.has(scopedKey)) {
+        return Promise.resolve(jsonCache.get(scopedKey) as T);
       }
       return awaitShared(
         jsonInFlight,
-        callOpts.cacheKey,
+        scopedKey,
         { deadlineMs: callOpts.deadlineMs, label: callOpts.label, signal: callOpts.signal },
         (sharedSignal, sharedDeadlineMs) =>
           runQueued({
@@ -527,7 +570,7 @@ export function createUmamiCoordinator(opts?: {
               }),
           }),
         (val) => {
-          jsonCache.set(callOpts.cacheKey, val);
+          jsonCache.set(scopedKey, val);
         },
       ) as Promise<T>;
     },
@@ -839,8 +882,9 @@ export async function fetchUmamiDailyEvents(
 
   try {
     let token: string;
+    let authScopeId: number | undefined;
     if (coordinator) {
-      token = await coordinator.getToken({
+      const session = await coordinator.getToken({
         origin,
         username,
         password,
@@ -848,6 +892,8 @@ export async function fetchUmamiDailyEvents(
         deadlineMs,
         perRequestTimeoutMs: perReqTimeoutMs,
       });
+      token = session.token;
+      authScopeId = session.authScopeId;
     } else {
       const login = await fetchJsonWithPolicy<{ token?: unknown }>({
         url: `${origin}/api/auth/login`,
@@ -870,9 +916,9 @@ export async function fetchUmamiDailyEvents(
     const fetchCachedGet = (url: string, label: string, signal: AbortSignal): Promise<unknown> => {
       if (coordinator) {
         return coordinator.fetchCachedJson<unknown>({
-          cacheKey: `${username}\0${url}`,
           url,
           headers: authHeaders,
+          authScopeId,
           label,
           fetchImpl: params.fetchImpl,
           deadlineMs,
