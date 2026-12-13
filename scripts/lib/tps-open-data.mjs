@@ -537,8 +537,9 @@ async function fetchArcGisJson(url, options) {
   try {
     return await fetchTpsJson(url, request);
   } catch (error) {
-    if (error?.reason !== `timeout:${options.label}`) throw error;
-    return fetchTpsJson(url, { ...request, attempt: 1 });
+    const retryMs = Math.min(timeoutMs, options.timeoutMs - timeoutMs);
+    if (retryMs <= 0 || error?.reason !== `timeout:${options.label}`) throw error;
+    return fetchTpsJson(url, { ...request, timeoutMs: retryMs, attempt: 1 });
   }
 }
 

@@ -22,6 +22,7 @@ import {
   buildTpsMciSnapshot,
   fetchTpsCallsAttended,
   fetchTpsMci,
+  fetchTpsMciNewestReportDate,
   fetchTpsOpenData,
   interpretArcGisPage,
   isAllowedTpsCkanUrl,
@@ -182,6 +183,19 @@ describe('TPS Open Data pagination and semantics (#7012, #7036)', () => {
     assert.equal(reads[4].init.body, reads[5].init.body);
     assert.equal(result.ok, true);
     assert.equal(result.snapshot.records.length, 2);
+  });
+
+  it('caps both ArcGIS attempts and stays inside smaller caller budgets', async (t) => {
+    const deadlines = [];
+    t.mock.method(AbortSignal, 'timeout', ms => {
+      deadlines.push(ms);
+      return AbortSignal.abort(new DOMException('timed out', 'TimeoutError'));
+    });
+    const fetchImpl = async (_url, { signal }) => signal.throwIfAborted();
+    for (const [timeoutMs, expected] of [[undefined, [10_000, 10_000]], [5001, [2501, 2500]], [1, [1]]]) {
+      await assert.rejects(fetchTpsMciNewestReportDate({ fetchImpl, timeoutMs }), /timeout:mci:newest/);
+      assert.deepEqual(deadlines.splice(0), expected);
+    }
   });
 
   it('bounds repeated metadata timeouts and never retries an HTTP rejection', async () => {
