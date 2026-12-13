@@ -53,7 +53,7 @@ export class MobilePrimaryNav {
     const fallback = document.getElementById('mobileAuthFallback') as HTMLButtonElement | null;
     const openAuth = () => {
       this.closeMenu();
-      modal.open();
+      return modal.open();
     };
     fallback?.addEventListener('click', openAuth, { signal: this.listeners.signal });
     if (!mobileMount) return;

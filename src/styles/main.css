@@ -26058,6 +26058,22 @@ body.map-width-resizing {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 55%, transparent);
 }
+/* Clicked before Clerk loaded: the modal is on its way (#12481). Opacity only,
+   so the button keeps its width and the header does not shift. */
+.auth-signin-btn[aria-busy='true'] {
+  cursor: progress;
+  animation: auth-signin-loading 1s ease-in-out infinite alternate;
+}
+@keyframes auth-signin-loading {
+  from { opacity: 1; }
+  to { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-signin-btn[aria-busy='true'] {
+    animation: none;
+    opacity: 0.7;
+  }
+}
 
 @media (max-width: 900px) {
   .widget-chat-modal {
