@@ -16,6 +16,7 @@ import {
   referenceFeeds,
   rotateFeeds,
 } from '../scripts/lib/alert-reference-capture.mjs';
+import { MAX_GOOGLE_GAP_MS } from '../scripts/lib/alert-preclassifier-summary.mts';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const at = (hhmm) => Date.parse(`2026-11-28T${hhmm}:00Z`);
@@ -251,16 +252,65 @@ describe('record placement', () => {
 });
 
 describe('Google schedule', () => {
-  it('a run with no live gate fetches and claims the next 55 minutes', () => {
+  it('a run with no live gate fetches and claims the next 30 minutes', () => {
     assert.deepEqual(googleDecision(null, NOW), { fetch: true, skip: null, claim: { reason: 'schedule', until: NOW + GOOGLE_INTERVAL_S * 1000 } });
     assert.equal(googleDecision({ reason: 'schedule', until: NOW }, NOW).fetch, true);
   });
 
   it('a live gate skips the searches and says why', () => {
     assert.deepEqual(googleDecision({ reason: 'schedule', until: NOW + 1 }, NOW), { fetch: false, skip: 'schedule' });
-    assert.equal(GOOGLE_BACKOFF_S, 15 * 60);
-    assert.deepEqual(googleDecision(googleBackoffGate(NOW), NOW + 10 * 60_000), { fetch: false, skip: 'backoff' });
+    assert.equal(GOOGLE_BACKOFF_S, 5 * 60);
+    assert.deepEqual(googleDecision(googleBackoffGate(NOW), NOW + 4 * 60_000), { fetch: false, skip: 'backoff' });
     assert.equal(googleDecision(googleBackoffGate(NOW), NOW + GOOGLE_BACKOFF_S * 1000).fetch, true);
+  });
+
+  // #12383: the scheduled run starts logged on 2026-12-12. The first Google
+  // attempt after the 07:32 capture was throttled (at 08:35, 53/135 searches
+  // answered), and under a 55-minute claim and a 15-minute backoff (set when the
+  // batch finished, about 3 minutes in) the next full capture came at 09:17: a
+  // 105-minute gap. That failed the day against the 90-minute limit. The replay
+  // throttles whichever attempt comes first after 07:32, so it exercises the
+  // retry under any claim interval.
+  it('one throttled batch is retried in time to keep the Google gap under MAX_GOOGLE_GAP_MS (#12383)', () => {
+    const at = (hhmmss) => Date.parse(`2026-12-12T${hhmmss}Z`);
+    const runs = ['07:32:57', '07:51:24', '08:21:25', '08:35:28', '08:51:08', '09:17:40'].map(at);
+    const BATCH_MS = 3 * 60_000;
+    let gate = null;
+    let lastCapture = null;
+    let largestGap = 0;
+    let throttles = 0;
+    let retriedAfterThrottle = false;
+    for (const ts of runs) {
+      const decision = googleDecision(gate, ts);
+      if (!decision.fetch) continue;
+      if (lastCapture !== null && throttles === 0) {
+        throttles += 1;
+        gate = googleBackoffGate(ts + BATCH_MS);
+        continue;
+      }
+      if (throttles === 1 && !retriedAfterThrottle) retriedAfterThrottle = true;
+      if (lastCapture !== null) largestGap = Math.max(largestGap, ts - lastCapture);
+      lastCapture = ts;
+      gate = decision.claim;
+    }
+    assert.equal(throttles, 1);
+    assert.equal(retriedAfterThrottle, true);
+    assert.ok(
+      largestGap <= MAX_GOOGLE_GAP_MS,
+      `largest Google gap ${largestGap / 60_000} min exceeds ${MAX_GOOGLE_GAP_MS / 60_000} min`,
+    );
+  });
+
+  // Scheduled runs (:07/:27/:47) start up to about 30 minutes apart once GitHub
+  // delays them. A success, a throttled next attempt and one retry must still
+  // fit inside the limit, and a backoff set at the end of a batch must expire
+  // before the next scheduled run (observed as close as 14 minutes after it).
+  it('the claim interval and backoff leave room for one retry inside MAX_GOOGLE_GAP_MS (#12383)', () => {
+    const MAX_RUN_SPACING_MS = 30 * 60_000;
+    const MIN_RUN_SPACING_MS = 14 * 60_000;
+    const MAX_BATCH_MS = 5 * 60_000;
+    assert.ok(GOOGLE_INTERVAL_S * 1000 + 2 * MAX_RUN_SPACING_MS <= MAX_GOOGLE_GAP_MS);
+    assert.ok(MAX_BATCH_MS + GOOGLE_BACKOFF_S * 1000 <= MIN_RUN_SPACING_MS);
   });
 
   it('rotates feeds modulo length so omitted tail searches run first next batch (#11492)', () => {
