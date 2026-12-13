@@ -535,8 +535,8 @@ test.describe('DeckGL map harness', () => {
   test('matches golden screenshots per layer and zoom', async ({ page }) => {
     test.setTimeout(180_000);
 
-    // These are overlay goldens. Live provider tiles/labels made them depend on
-    // network timing (a loaded vector basemap versus the blank reference).
+    // These are overlay goldens. Live provider tiles/labels and live RainViewer
+    // radar made them depend on network timing and real-time weather.
     await page.addInitScript(() => {
       localStorage.setItem('wm-map-provider', 'carto');
       localStorage.setItem('wm-map-theme:carto', 'dark-matter');
@@ -547,6 +547,9 @@ test.describe('DeckGL map harness', () => {
         sources: {},
         layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#0b100d' } }],
       },
+    }));
+    await page.route('https://api.rainviewer.com/public/weather-maps.json', route => route.fulfill({
+      json: { host: 'https://tilecache.rainviewer.com', radar: { past: [] } },
     }));
 
     await waitForHarnessReady(page);
