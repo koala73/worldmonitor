@@ -4,6 +4,7 @@ import { loadUpstashRatelimit } from './_upstash-ratelimit.js';
 import { upstashRedisOptions } from './_upstash-redis-options.js';
 import {
   durationToSeconds,
+  formatRateLimitErrorCause,
   limitWithFallback,
   resetRateLimitFallbackForTest,
 } from './_rate-limit-fallback.js';
@@ -117,9 +118,14 @@ export function rateLimitFingerprintStage(stage) {
 
 function logRateLimitDegraded(stage, err, ctx) {
   const msg = err instanceof Error ? err.message : String(err);
+  const cause = formatRateLimitErrorCause(err);
   // Keep the prefix stable — server/_shared/rate-limit.ts emits the same
   // shape and operators grep across both surfaces.
-  console.error(`[rate-limit] redis-error stage=${stage} msg=${msg}`);
+  console.error(
+    cause
+      ? `[rate-limit] redis-error stage=${stage} msg=${msg} cause=${cause}`
+      : `[rate-limit] redis-error stage=${stage} msg=${msg}`,
+  );
   captureSilentError(err, {
     tags: { surface: 'api', component: 'rate-limit', stage },
     fingerprint: ['rate-limit', 'redis-error', rateLimitFingerprintStage(stage)],
