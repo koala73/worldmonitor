@@ -48,7 +48,7 @@ import {
 } from './_lastgood-store';
 import { markNoCacheResponse, setResponseHeader } from '../../../_shared/response-headers';
 import { getUsageScope } from '../../../_shared/usage';
-import { sha256Hex } from '../../../_shared/hash';
+import { hashString, sha256Hex } from '../../../_shared/hash';
 import { CHROME_UA } from '../../../_shared/constants';
 import {
   isServerFeedReachableForLanguage,
@@ -1467,7 +1467,7 @@ export async function fetchAndParseRss(
       // response, so the next build sees new items without this one waiting.
       // The refresh gets its own copy: the build labels these items in place
       // for its edition (#12282), and a 304 renewal writes the items back.
-      if (isDueForRefresh(cached, Date.now())) scheduleFeedRefresh(feed, variant, structuredClone(cached));
+      if (isDueForRefresh(cached, Date.now(), feed.url)) scheduleFeedRefresh(feed, variant, structuredClone(cached));
       return cached;
     }
 
@@ -1591,11 +1591,27 @@ export async function fetchAndParseRss(
   }
 }
 
-// A healthy parse stays servable for CACHE_TTL_HEALTHY_S, but once it is this
-// old the next build that reads it also asks upstream, after its response, for
-// anything newer. A conditional GET makes the common "nothing new" answer a
+// A healthy parse stays servable for CACHE_TTL_HEALTHY_S, but within this long
+// of being confirmed, the next build that reads it also asks upstream, after
+// its response, for anything newer. A conditional GET makes the common "nothing new" answer a
 // bodiless 304.
 export const FEED_REFRESH_AFTER_MS = 5 * 60_000;
+// A feed is due once a point on its own five-minute grid has passed since its
+// parse was last confirmed. The grid's offset is fixed by the feed's URL, so
+// due times spread across the cycle whatever build stored or refreshed the
+// feed. Waiting a flat five minutes instead made every feed one build stored
+// come due together, a burst of refreshes repeating every five minutes that
+// slowed the builds it overlapped (#12439).
+const feedRefreshPhases = new Map<string, number>();
+
+export function feedRefreshPhaseMs(feedUrl: string): number {
+  let phase = feedRefreshPhases.get(feedUrl);
+  if (phase === undefined) {
+    phase = parseInt(hashString(feedUrl), 36) % FEED_REFRESH_AFTER_MS;
+    feedRefreshPhases.set(feedUrl, phase);
+  }
+  return phase;
+}
 // One refresher per feed across concurrent builds and isolates.
 const FEED_REFRESH_LOCK_S = 120;
 // Bounds a build's background fan-out; the rest wait for a free slot.
@@ -1636,10 +1652,10 @@ async function renewFeedEntry(cacheKey: string, renewed: ParseResult): Promise<v
   ]]);
 }
 
-export function isDueForRefresh(cached: ParseResult, now: number): boolean {
-  return cached.parsedTotal > 0
-    && typeof cached.fetchedAt === 'number'
-    && now - cached.fetchedAt >= FEED_REFRESH_AFTER_MS;
+export function isDueForRefresh(cached: ParseResult, now: number, feedUrl: string): boolean {
+  if (cached.parsedTotal <= 0 || typeof cached.fetchedAt !== 'number') return false;
+  const sinceSlot = (((now - feedRefreshPhaseMs(feedUrl)) % FEED_REFRESH_AFTER_MS) + FEED_REFRESH_AFTER_MS) % FEED_REFRESH_AFTER_MS;
+  return cached.fetchedAt < now - sinceSlot;
 }
 
 /**
