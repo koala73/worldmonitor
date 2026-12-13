@@ -20,6 +20,7 @@ import {
   OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } from '../../scripts/_llm-model-timeouts.mjs';
+import { anyAbortSignal } from '../../api/_abort-signal.js';
 
 export { getLlmAttemptTimeoutMs } from '../../scripts/_llm-model-timeouts.mjs';
 
@@ -1002,7 +1003,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
             // while stalled calls hang to the old 25s clamp. Cut only this model's
             // dead tail so the existing provider chain can reach its fallback.
             signal: clientSignal
-              ? AbortSignal.any([AbortSignal.timeout(attemptTimeoutMs), clientSignal])
+              ? anyAbortSignal([AbortSignal.timeout(attemptTimeoutMs), clientSignal])
               : AbortSignal.timeout(attemptTimeoutMs),
           });
 

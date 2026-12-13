@@ -5,6 +5,7 @@ import { CHROME_UA } from '../../../_shared/constants';
 import { sha256Hex } from '../../../_shared/hash';
 import { cachedFetchJson } from '../../../_shared/redis';
 import { UPSTREAM_TIMEOUT_MS } from './_shared';
+import { anyAbortSignal } from '../../../../api/_abort-signal.js';
 
 export type StockNewsSearchProviderId = 'exa' | 'brave' | 'serpapi' | 'google-news-rss';
 
@@ -181,7 +182,7 @@ function recordProviderError(providerId: string, apiKey: string): void {
 
 function providerSignal(signal?: AbortSignal): AbortSignal {
   return signal
-    ? AbortSignal.any([signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)])
+    ? anyAbortSignal([signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)])
     : AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
 }
 
