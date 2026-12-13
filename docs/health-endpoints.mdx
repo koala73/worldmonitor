@@ -484,9 +484,14 @@ The families are `conflict` (ACLED and the GDELT country events, the realtime
 feeds behind Unrest and Conflict; UCDP is an annual floor and cannot stand in
 for them), `information` (news insights and the threat summary), and `security`
 (military activity, GPS jamming and aviation). These verdicts
-only raise an `OK` or `COVERAGE_PARTIAL` result, and they are never contained
-behind the served payload: the payload is present, but its scores are missing
-a signal. `ciiInputs` is operator-only: the anonymous `?compact=1` body keeps
+only raise an `OK` or `COVERAGE_PARTIAL` result. They are never contained
+behind the served payload when an input is missing, unusable, unreported,
+over-quiet, or leaves a family unfed: the payload is present, but its scores
+are missing a signal. When every family stays fed and every dead input is only
+a stale-but-contained sibling source check (the scorer still read and scored
+its retained last-good payload), `riskScores` stays `COVERAGE_PARTIAL` in
+`problems` and `dataStatus` while inheriting containment from those source
+checks. `ciiInputs` is operator-only: the anonymous `?compact=1` body keeps
 the status and drops the block. `/api/seed-health` grades the same report for
 `intelligence:risk-scores` and reports `coverage_partial` with the same
 `ciiInputs` block, without the sibling staleness checks.

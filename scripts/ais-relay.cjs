@@ -631,6 +631,13 @@ function upstashSet(key, value, ttlSeconds) {
 function upstashExpire(key, ttlSeconds) {
   return new Promise((resolve) => {
     if (!UPSTASH_ENABLED) return resolve(false);
+    let settled = false;
+    const done = (value) => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
+      }
+    };
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
     const body = JSON.stringify(['EXPIRE', key, String(ttlSeconds)]);
     const req = UPSTASH_HTTP_MODULE.request(url, {
@@ -646,12 +653,15 @@ function upstashExpire(key, ttlSeconds) {
       resp.on('end', () => {
         try {
           const parsed = JSON.parse(data);
-          resolve(parsed?.result === 1);
-        } catch { resolve(false); }
+          done(parsed?.result === 1);
+        } catch { done(false); }
       });
+      resp.on('aborted', () => done(false));
+      resp.on('error', () => done(false));
+      resp.on('close', () => { if (!resp.complete) done(false); });
     });
-    req.on('error', () => resolve(false));
-    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => done(false));
+    req.on('timeout', () => { req.destroy(); done(false); });
     req.end(body);
   });
 }
@@ -3551,6 +3561,18 @@ async function ucdpDiscoverVersion() {
 // backup cron stay byte-identical in behaviour; only the transport differs.
 
 async function seedUcdpEvents() {
+  let canonicalPublished = false;
+  const extendUcdpTtls = async () => {
+    // Extend all three UCDP data keys and their seed-metas without advancing
+    // fetchedAt, so an upstream outage keeps last-good data alive while
+    // /api/health still reflects actual data age.
+    try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('conflict:ucdp-events-bootstrap:v1', UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('conflict:ucdp-country-months:v1', UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-events', 604800); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-events-bootstrap', 604800); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-country-months', 604800); } catch {}
+  };
   try {
     const { version } = await ucdpDiscoverVersion();
     const nowMs = Date.now();
@@ -3578,7 +3600,7 @@ async function seedUcdpEvents() {
     // of overwriting with stale/empty data. This preserves the last known good payload.
     if (allEvents.length === 0 && failedPages > 0) {
       console.warn(`[UCDP] All ${failedPages} annual pages failed, extending existing key TTL (preserving last good data)`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       // Do NOT update seed-meta: health should reflect actual data freshness, not this failed attempt
       return;
     }
@@ -3667,7 +3689,7 @@ async function seedUcdpEvents() {
     // Partial success but 0 events after filtering: extend TTL, don't overwrite
     if (capped.length === 0) {
       console.warn(`[UCDP] 0 events after filtering (failed pages: ${failedPages}), extending existing key TTL`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       return;
     }
 
@@ -3701,12 +3723,18 @@ async function seedUcdpEvents() {
     }, window);
     if (keepCached) {
       console.warn(`[UCDP] Window refresh cannot replace the cached frontier, extending existing key TTL (preserving last good data)`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       return;
     }
 
     const payload = { events: capped, fetchedAt: Date.now(), version, candidateVersion, candidateComplete, annualFailedPages: failedPages, totalRaw: allEvents.length, filteredCount: capped.length, countryDays: summary.countryDays, partyMonths: summary.partyMonths, dailyTotals: summary.dailyTotals, window };
     const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, { recordCount: capped.length, sourceVersion: 'ucdp' });
+    if (!ok) {
+      console.warn('[UCDP] Canonical write failed, extending existing key TTLs (preserving last good data)');
+      await extendUcdpTtls();
+      return;
+    }
+    canonicalPublished = true;
     // Content-age trio: api/health.js treats the presence of maxContentAgeMin as
     // the opt-in signal and reports STALE_CONTENT once the newest event outruns
     // the budget. Without it a silently dead candidate merge is invisible —
@@ -3792,6 +3820,7 @@ async function seedUcdpEvents() {
     if (ucdpPrevAlertedIds.size > 500) ucdpPrevAlertedIds.clear();
   } catch (e) {
     console.warn('[UCDP] Seed error:', e?.message || e);
+    if (!canonicalPublished) await extendUcdpTtls();
   }
 }
 

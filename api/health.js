@@ -5831,11 +5831,55 @@ function composeRiskScoresInputHealth(entry, rawMeta, checks, now, containmentEv
   const ciiInputs = assessCiiInputs(meta, now, sourceStatuses);
   const unfed = !ciiInputs.valid || ciiInputs.unfedFamilies.length > 0;
   if (!unfed && ciiInputs.dead.length === 0) return { ...entry, ciiInputs };
+  const nextStatus = entry.status === 'OK' || entry.status === 'COVERAGE_PARTIAL'
+    ? (unfed ? 'COVERAGE_DEGRADED' : 'COVERAGE_PARTIAL')
+    : entry.status;
+  // A missing, unusable, unreported, or over-quiet input means the served
+  // scores lack that signal, so it is never contained. Checking the producer's
+  // own report without sourceStatuses prevents a contained stale sourceCheck
+  // from masking an expired or invalid quietSince clock. When every family is
+  // still fed, every producer input is healthy on its own, and every dead entry
+  // is only a stale-but-contained sibling source check (the scorer still read
+  // and scored its retained last-good payload), riskScores inherits containment
+  // from those source checks while keeping COVERAGE_PARTIAL visible in problems
+  // and dataStatus.
+  const existingEvidence = containmentEvidenceByName?.get('riskScores');
+  const staleOnlyContained = !unfed
+    && ciiInputs.dead.length > 0
+    && CONTAINMENT_ELIGIBLE_STATUSES.has(nextStatus)
+    && existingEvidence?.usable === true
+    && Number.isFinite(existingEvidence.records)
+    && existingEvidence.records > 0
+    && assessCiiInputs(meta, now).dead.length === 0
+    && ciiInputs.dead.every((item) => (
+      item.state === 'stale'
+      && typeof item.sourceCheck === 'string'
+      && isContainedHealthWarning(checks?.[item.sourceCheck], containmentEvidenceByName?.get(item.sourceCheck), now)
+    ));
+  if (staleOnlyContained) {
+    containmentEvidenceByName.set('riskScores', { ...existingEvidence, status: nextStatus });
+    let earliestUntilMs = typeof entry.containmentUntil === 'string' ? Date.parse(entry.containmentUntil) : NaN;
+    for (const item of ciiInputs.dead) {
+      const sourceUntil = checks?.[item.sourceCheck]?.containmentUntil;
+      if (typeof sourceUntil !== 'string') continue;
+      const ms = Date.parse(sourceUntil);
+      if (Number.isFinite(ms) && (!Number.isFinite(earliestUntilMs) || ms < earliestUntilMs)) {
+        earliestUntilMs = ms;
+      }
+    }
+    const nextEntry = {
+      ...entry,
+      status: nextStatus,
+      ...(Number.isFinite(earliestUntilMs) ? { containmentUntil: new Date(earliestUntilMs).toISOString() } : {}),
+      ciiInputs,
+    };
+    return nextEntry;
+  }
   // Also on a stale verdict: otherwise it becomes a contained HEALTHY as the
   // seed-meta ages, while the served scores still lack the input.
   containmentEvidenceByName?.delete('riskScores');
   if (entry.status !== 'OK' && entry.status !== 'COVERAGE_PARTIAL') return { ...entry, ciiInputs };
-  return { ...entry, status: unfed ? 'COVERAGE_DEGRADED' : 'COVERAGE_PARTIAL', ciiInputs };
+  return { ...entry, status: nextStatus, ciiInputs };
 }
 
 function composeScorecardReadModelStatus(entry, raw, readError = false) {
@@ -7592,7 +7636,7 @@ export async function handleHealth(req, ctx, options = {}) {
   // 401 pins an auth failure; a cached 503 masks outage or refresh recovery).
   // Persistence can cross a retention deadline after classification. The cached
   // snapshot is already rejected at that deadline; recheck the cold response too.
-  for (const name of ['globalTendersContractsFinder', 'humanitarianSummary']) {
+  for (const name of ['globalTendersContractsFinder', 'humanitarianSummary', 'riskScores']) {
     const entry = checks[name];
     if (entry?.containmentUntil
       && isContainedHealthWarning(entry, containmentEvidenceByName.get(name), evaluationNow)
