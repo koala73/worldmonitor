@@ -1082,6 +1082,7 @@ describe('background work timeout and queue bounds (#12439)', () => {
     const startNow = Date.now();
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: startNow });
     const deadline = new AbortController();
+    const nextDeadline = new AbortController();
     redis = createRedisFetch({});
     let upstreamCount = 0;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1093,7 +1094,11 @@ describe('background work timeout and queue bounds (#12439)', () => {
           deadline.abort();
           throw new DOMException('Aborted', 'AbortError');
         }
-        return new Response(rss(['Recovered on next build']), { status: 200 });
+        if (upstreamCount === 2) {
+          nextDeadline.abort();
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        return new Response(rss(['Recovered by background probe']), { status: 200 });
       }
       throw new Error(`unexpected fetch ${href}`);
     }) as typeof fetch;
@@ -1111,14 +1116,37 @@ describe('background work timeout and queue bounds (#12439)', () => {
       'skipped probe does not burn the Redis probe lock',
     );
 
-    // Next build with a full 60 s window can probe immediately.
-    const nextDeadline = new AbortController();
+    // Full-budget control: a second deadline-cut foreground fetch schedules a
+    // background probe that acquires the lock, fetches upstream, and caches it.
     const fullHold = __testing__.createRefreshHold(60_000);
     fullHold.buildStarted();
     await fetchAndParseRss(FEED, VARIANT, nextDeadline.signal, undefined, { afterBuild: fullHold.add });
-    assert.equal(upstreamCount, 2, 'subsequent request sees the feed is not locked and fetches it');
+    assert.equal(upstreamCount, 2, 'foreground attempt aborted before probe release');
     fullHold.buildOver();
     await fullHold.handlerOver();
+
+    assert.equal(upstreamCount, 3, 'full-budget background probe ran and fetched the recovered feed');
+    assert.equal(
+      redis.redis.has(`rss:feed-probe-lock:v1:${VARIANT}:${FEED.url}`),
+      true,
+      'full-budget background probe acquired the Redis probe lock',
+    );
+    assert.equal(cachedEntry()?.items[0]?.title, 'Recovered by background probe');
+
+    // Short-budget refresh also skips before acquiring the 120 s refresh lock.
+    const staleRefreshFeed = { name: 'Short Refresh', url: 'https://short-refresh.example.org/rss.xml' };
+    const staleEntry = await parsed(['Old item'], { fetchedAt: startNow - 10 * 60_000 });
+    redis.redis.set(rssFeedCacheKey(VARIANT, staleRefreshFeed.url), JSON.stringify(staleEntry));
+    const tinyRefreshHold = __testing__.createRefreshHold(1_500);
+    tinyRefreshHold.buildStarted();
+    await fetchAndParseRss(staleRefreshFeed, VARIANT, new AbortController().signal, undefined, { afterBuild: tinyRefreshHold.add });
+    tinyRefreshHold.buildOver();
+    await tinyRefreshHold.handlerOver();
+    assert.equal(
+      redis.redis.has(`rss:feed-refresh-lock:v1:${VARIANT}:${staleRefreshFeed.url}`),
+      false,
+      'short-budget refresh skips before burning the refresh lock',
+    );
   });
 
   it('bounds a background probe with an abortable signal and prevents recursive background scheduling inside active scopes', async (t) => {
@@ -1250,6 +1278,8 @@ describe('background work timeout and queue bounds (#12439)', () => {
       return JSON.stringify({ ...__testing__.parseRssXml(xml, feed, 'energy')!, fetchedAt, parsedAt: fetchedAt });
     };
     let upstream = 0;
+    let releaseUpstream!: () => void;
+    const upstreamGate = new Promise<void>((resolve) => { releaseUpstream = resolve; });
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.startsWith('https://redis.example')) {
@@ -1269,6 +1299,7 @@ describe('background work timeout and queue bounds (#12439)', () => {
         return Response.json({ result: 'OK' });
       }
       upstream += 1;
+      await upstreamGate;
       return new Response(null, { status: 304 });
     }) as typeof fetch;
 
@@ -1286,12 +1317,18 @@ describe('background work timeout and queue bounds (#12439)', () => {
     returned = true;
 
     assert.equal(waitUntils.length, 1, 'digest handler registers a single aggregate waitUntil for all held background tasks');
-    await Promise.all(waitUntils);
-    assert.ok(upstream > 0, 'the aggregate waitUntil actually awaited the released refreshes');
+    let waitSettled = false;
+    const waitAll = Promise.all(waitUntils).then(() => { waitSettled = true; });
+    for (let i = 0; i < 50 && upstream === 0; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(upstream > 0, 'released refreshes reached upstream fetch');
+    assert.equal(waitSettled, false, 'aggregate waitUntil stays pending while upstream refreshes are in flight');
+    releaseUpstream();
+    await waitAll;
+    assert.equal(waitSettled, true, 'aggregate waitUntil settles once refreshes finish');
     assert.equal(lateWaitUntil, false, 'no waitUntil call happens after listFeedDigest returns');
   });
 
-  it('releases held tasks after the abort grace window when a hung build never unwinds, while bounding total wait and deduplicating keys', async (t) => {
+  it('releases held tasks after the abort grace window, keeps tracking late additions until buildOver, and bounds total wait', async (t) => {
     const startNow = Date.now();
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: startNow });
 
@@ -1317,7 +1354,29 @@ describe('background work timeout and queue bounds (#12439)', () => {
     await normalWait;
     assert.equal(normalSettled, true);
 
-    // 2. Hung build never calls buildOver: grace timer releases held probes at 2 s
+    // 2. Late add() after the 2 s grace window (before buildOver) stays tracked by handlerOver.
+    const lateHold = __testing__.createRefreshHold(10_000, 2_000);
+    lateHold.buildStarted();
+    let lateStarted = 0;
+    let finishLateTask!: () => void;
+    const lateTaskPromise = new Promise<void>((resolve) => { finishLateTask = resolve; });
+    const lateWait = lateHold.handlerOver();
+    assert.ok(lateWait);
+    let lateSettled = false;
+    void lateWait.then(() => { lateSettled = true; });
+
+    await advanceMockSeconds(t, 2);
+    assert.equal(lateSettled, false, 'aggregate stays open while build is still running after grace release');
+    lateHold.add(() => { lateStarted += 1; return lateTaskPromise; }, 'probe:full:late');
+    assert.equal(lateStarted, 1, 'late addition launches immediately after grace release');
+    lateHold.buildOver();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(lateSettled, false, 'aggregate keeps awaiting the late-added task after buildOver');
+    finishLateTask();
+    await lateWait;
+    assert.equal(lateSettled, true, 'aggregate settles once both buildOver and the late task complete');
+
+    // 3. Hung build never calls buildOver: grace timer releases held probes at 2 s
     //    instead of starving them, and total wait still settles at the deadline.
     const hungHold = __testing__.createRefreshHold(10_000, 2_000);
     hungHold.buildStarted();
@@ -1410,5 +1469,41 @@ describe('background work timeout and queue bounds (#12439)', () => {
     assert.equal(nmOutcome, 'failed');
     assert.equal(notModifiedCancelled, true, '304 response body is cancelled');
     assert.equal(redisEvalCalls, 0, 'aborted 304 skips Redis renewal');
+
+    // 4. Unconfirmed Redis pipeline on 304 renewal or unconfirmed write on 200 returns failed.
+    redis = createRedisFetch({});
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(input);
+      if (new URL(href).host === 'redis.example') {
+        if (href.endsWith('/pipeline')) return new Response('redis error', { status: 500 });
+        return redis.fetchImpl(input, init);
+      }
+      return new Response(null, { status: 304 });
+    }) as typeof fetch;
+    assert.equal(
+      await refreshFeedCache(FEED, VARIANT, baseCached, new AbortController().signal, Date.now() + 30_000),
+      'failed',
+      'transport failure during 304 renewal returns failed instead of not-modified',
+    );
+
+    redis = createRedisFetch({});
+    let fetched200 = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(input);
+      if (new URL(href).host === 'redis.example') {
+        if (fetched200 && (href.endsWith('/multi-exec') || (href === 'https://redis.example/' && init?.method === 'POST'))) {
+          return new Response('redis write failed', { status: 500 });
+        }
+        return redis.fetchImpl(input, init);
+      }
+      fetched200 = true;
+      return new Response(rss(['Fresh story']), { status: 200 });
+    }) as typeof fetch;
+    assert.equal(
+      await refreshFeedCache(FEED, VARIANT, baseCached, new AbortController().signal, Date.now() + 30_000),
+      'failed',
+      'unconfirmed cache write on 200 returns failed instead of updated',
+    );
+    assert.equal(fetched200, true, '200 fetch ran before the unconfirmed Redis write');
   });
 });

@@ -1397,8 +1397,15 @@ function createRefreshHold(
   let released = false;
   let deadlineAt: number | undefined;
   let resolveReleased: (() => void) | undefined;
+  let onWorkOrBuildDone: (() => void) | undefined;
   let releaseGraceTimer: ReturnType<typeof setTimeout> | undefined;
   let settledPromise: Promise<void> | null | undefined;
+
+  const notifyWorkOrBuildDone = (): void => {
+    const notify = onWorkOrBuildDone;
+    onWorkOrBuildDone = undefined;
+    notify?.();
+  };
 
   const clearReleaseGraceTimer = (): void => {
     if (releaseGraceTimer !== undefined) {
@@ -1411,6 +1418,7 @@ function createRefreshHold(
     const result = start(deadlineAt !== undefined ? { deadlineAt, registerWaitUntil: false } : undefined);
     if (result && typeof (result as Promise<unknown>).then === 'function') {
       tasks.push(result as Promise<unknown>);
+      notifyWorkOrBuildDone();
     }
   };
 
@@ -1432,6 +1440,26 @@ function createRefreshHold(
     release();
   };
 
+  const awaitTrackedTasks = async (releasePromise?: Promise<void>): Promise<void> => {
+    if (releasePromise) await releasePromise;
+    let cursor = 0;
+    while (true) {
+      while (cursor < tasks.length) {
+        const batch = tasks.slice(cursor);
+        cursor = tasks.length;
+        await Promise.allSettled(batch);
+      }
+      if (buildsRunning === 0) break;
+      await new Promise<void>((resolve) => {
+        const prev = onWorkOrBuildDone;
+        onWorkOrBuildDone = () => {
+          prev?.();
+          resolve();
+        };
+      });
+    }
+  };
+
   return {
     add: (start, key) => {
       if (key !== undefined) {
@@ -1446,6 +1474,7 @@ function createRefreshHold(
     buildOver: () => {
       buildsRunning -= 1;
       releaseIfOver();
+      if (buildsRunning === 0) notifyWorkOrBuildDone();
     },
     handlerOver: () => {
       if (settledPromise !== undefined) return settledPromise;
@@ -1464,7 +1493,7 @@ function createRefreshHold(
           return null;
         }
         settledPromise = settleBeforeDeadline(
-          Promise.allSettled(tasks).then(() => undefined),
+          awaitTrackedTasks(),
           effectiveDeadlineAt,
           undefined,
         );
@@ -1475,20 +1504,68 @@ function createRefreshHold(
       });
       // If a foreground feed ignores AbortSignal after the handler already
       // timed out and returned, do not let it starve held probes and retries
-      // for the entire background deadline window (#12439).
+      // for the entire background deadline window (#12439). Keep tracking late
+      // additions until the build closes or effectiveDeadlineAt expires.
       const graceMs = Math.min(releaseGraceMs, deadlineMs);
       releaseGraceTimer = setTimeout(() => {
         releaseGraceTimer = undefined;
         release();
       }, graceMs);
       settledPromise = settleBeforeDeadline(
-        releasePromise.then(() => Promise.allSettled(tasks)).then(() => undefined),
+        awaitTrackedTasks(releasePromise),
         effectiveDeadlineAt,
         undefined,
-      ).finally(clearReleaseGraceTimer);
+      ).finally(() => {
+        clearReleaseGraceTimer();
+        notifyWorkOrBuildDone();
+      });
       return settledPromise;
     },
   };
+}
+
+async function writeFeedParseWithStatus(
+  feed: ServerFeed,
+  variant: string,
+  result: ParseResult,
+  ttlSeconds: number,
+  cacheIo?: FeedCacheIoBudget,
+): Promise<{ entry: ParseResult; written: boolean }> {
+  const feedKey = rssFeedCacheKey(variant, feed.url);
+  const eligibilityVersion = regionalEligibilityVersion(feed.url);
+  if (eligibilityVersion !== undefined) result.regionalEligibilityVersion = eligibilityVersion;
+  // The desktop sidecar cache is an in-process map, so the split saves no
+  // bandwidth there. Two keys would also let its LRU evict a pool while the
+  // feed entry stays. Keep the country rows inline (readers accept both forms).
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
+    if (cacheIo?.cancelSignal?.aborted) return { entry: result, written: false };
+    const written = await setCachedJson(feedKey, result, ttlSeconds);
+    return { entry: result, written };
+  }
+  const { countryItems, ...entry } = result;
+  const io = redisIoOptions(cacheIo?.writeDeadlineAt, cacheIo?.cancelSignal);
+  if (io === null) return { entry, written: false };
+  if (!countryItems || countryItems.length === 0 || typeof entry.parsedAt !== 'number') {
+    const written = cacheIo
+      ? await setCachedJson(feedKey, entry, ttlSeconds, false, io)
+      : await setCachedJson(feedKey, entry, ttlSeconds);
+    return { entry, written };
+  }
+  const pool = { parsedAt: entry.parsedAt, items: countryItems };
+  const countryKey = rssFeedCountryCacheKey(variant, feed.url);
+  const commands = [
+    ['SET', countryKey, JSON.stringify(pool), 'EX', CACHE_TTL_COUNTRY_S],
+    ['SET', feedKey, JSON.stringify(entry), 'EX', ttlSeconds],
+  ];
+  const results = cacheIo
+    ? await runRedisTransaction(commands, false, io?.timeoutMs, io?.signal)
+    : await runRedisTransaction(commands);
+  const written = results.length === commands.length && !results.some(item => item?.error);
+  if (!written) {
+    // Nothing is cached, so the next build fetches the feed again.
+    console.warn(`[feed-cache] parse write unconfirmed variant=${variant} feed=${feed.name}`);
+  }
+  return { entry, written };
 }
 
 async function writeFeedParse(
@@ -1498,51 +1575,7 @@ async function writeFeedParse(
   ttlSeconds: number,
   cacheIo?: FeedCacheIoBudget,
 ): Promise<ParseResult> {
-  const feedKey = rssFeedCacheKey(variant, feed.url);
-  const eligibilityVersion = regionalEligibilityVersion(feed.url);
-  if (eligibilityVersion !== undefined) result.regionalEligibilityVersion = eligibilityVersion;
-  // The desktop sidecar cache is an in-process map, so the split saves no
-  // bandwidth there. Two keys would also let its LRU evict a pool while the
-  // feed entry stays. Keep the country rows inline (readers accept both forms).
-  if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
-    if (!cacheIo?.cancelSignal?.aborted) {
-      await setCachedJson(feedKey, result, ttlSeconds);
-    }
-    return result;
-  }
-  const { countryItems, ...entry } = result;
-  if (cacheIo?.cancelSignal?.aborted) return entry;
-  const writeTimeoutMs = cacheIo?.writeDeadlineAt !== undefined
-    ? redisTimeoutForDeadline(cacheIo.writeDeadlineAt)
-    : undefined;
-  if (cacheIo?.writeDeadlineAt !== undefined && writeTimeoutMs === undefined) {
-    return entry;
-  }
-  if (!countryItems || countryItems.length === 0 || typeof entry.parsedAt !== 'number') {
-    if (cacheIo) {
-      await setCachedJson(feedKey, entry, ttlSeconds, false, {
-        ...(writeTimeoutMs !== undefined ? { timeoutMs: writeTimeoutMs } : {}),
-        ...(cacheIo.cancelSignal ? { signal: cacheIo.cancelSignal } : {}),
-      });
-    } else {
-      await setCachedJson(feedKey, entry, ttlSeconds);
-    }
-    return entry;
-  }
-  const pool = { parsedAt: entry.parsedAt, items: countryItems };
-  const countryKey = rssFeedCountryCacheKey(variant, feed.url);
-  const commands = [
-    ['SET', countryKey, JSON.stringify(pool), 'EX', CACHE_TTL_COUNTRY_S],
-    ['SET', feedKey, JSON.stringify(entry), 'EX', ttlSeconds],
-  ];
-  const results = cacheIo
-    ? await runRedisTransaction(commands, false, writeTimeoutMs, cacheIo.cancelSignal)
-    : await runRedisTransaction(commands);
-  if (results.length !== commands.length || results.some(item => item?.error)) {
-    // Nothing is cached, so the next build fetches the feed again.
-    console.warn(`[feed-cache] parse write unconfirmed variant=${variant} feed=${feed.name}`);
-  }
-  return entry;
+  return (await writeFeedParseWithStatus(feed, variant, result, ttlSeconds, cacheIo)).entry;
 }
 
 /**
@@ -1775,7 +1808,8 @@ const FEED_REFRESH_CONCURRENCY = 20;
 // or an upstream stream ignores AbortSignal.
 const BACKGROUND_WORK_DEADLINE_MS = 60_000;
 const BACKGROUND_TASK_TIMEOUT_MS = FEED_TIMEOUT_MS * 2 + 9_000;
-const MIN_PROBE_RETRY_BUDGET_MS = FEED_TIMEOUT_MS * 2 + 3_000;
+const MIN_PROBE_RETRY_BUDGET_MS = BACKGROUND_TASK_TIMEOUT_MS;
+const MIN_REFRESH_BUDGET_MS = FEED_TIMEOUT_MS + 4_000;
 const BACKGROUND_ABORT_GRACE_MS = 2_000;
 
 export type FeedRefreshOutcome = 'locked' | 'not-modified' | 'updated' | 'failed';
@@ -1810,8 +1844,7 @@ async function renewFeedEntry(
   if (io === null) return false;
   const parsedAt = renewed.parsedAt;
   if (typeof parsedAt !== 'number') {
-    await setCachedJson(cacheKey, renewed, CACHE_TTL_HEALTHY_S, false, io);
-    return true;
+    return await setCachedJson(cacheKey, renewed, CACHE_TTL_HEALTHY_S, false, io);
   }
   // The conditional request starts inside the hour but its 304 can land
   // later; never keep the entry past the pool its parse wrote. The expiry is
@@ -1827,7 +1860,7 @@ async function renewFeedEntry(
     if (current?.parsedAt === parsedAt) sidecarCacheSet(cacheKey, renewed, ttlSeconds);
     return true;
   }
-  await runRedisPipeline(
+  const results = await runRedisPipeline(
     [[
       'EVAL', RSS_FEED_RENEW_SCRIPT, 1, cacheKey,
       String(parsedAt), JSON.stringify(renewed), String(expiresAtMs),
@@ -1836,7 +1869,9 @@ async function renewFeedEntry(
     io?.timeoutMs,
     io?.signal,
   );
-  return true;
+  // A confirmed Lua result of 0 means the original parse expired or changed
+  // meanwhile (valid no-op); an empty/error pipeline means transport failure.
+  return results.length === 1 && results[0]?.error === undefined;
 }
 
 export function isDueForRefresh(cached: ParseResult, now: number): boolean {
@@ -1904,14 +1939,15 @@ export async function refreshFeedCache(
     parsedAt: now,
   };
   if (source === 'direct' && direct.validators) result.validators = direct.validators;
-  await writeFeedParse(feed, variant, result, CACHE_TTL_HEALTHY_S, {
+  const { written } = await writeFeedParseWithStatus(feed, variant, result, CACHE_TTL_HEALTHY_S, {
     cancelSignal: signal,
     ...(deadlineAt !== undefined ? { writeDeadlineAt: deadlineAt } : {}),
   });
-  return 'updated';
+  return written ? 'updated' : 'failed';
 }
 
 let refreshesRunning = 0;
+let hungTasksRunning = 0;
 const refreshQueue: Array<() => void> = [];
 const inFlightBackgroundTasks = new Set<string>();
 
@@ -2036,12 +2072,17 @@ async function withRefreshSlot<T>(
     };
 
     hardTimer = setTimeout(() => {
+      hungTasksRunning += 1;
+      void taskPromise.then(
+        () => { hungTasksRunning = Math.max(0, hungTasksRunning - 1); },
+        () => { hungTasksRunning = Math.max(0, hungTasksRunning - 1); },
+      );
       const meta = options?.meta;
       const host = meta ? feedHostnameForLog(meta.feedUrl) : 'unknown';
       console.warn(
         `[feed-background] hung-task kind=${meta?.kind ?? 'unknown'} variant=${meta?.variant ?? '?'} ` +
         `host=${host} feed=${meta?.feedName ?? '?'} wait_ms=${runStartedAt - enqueuedAt} ` +
-        `run_ms=${Date.now() - runStartedAt} running=${refreshesRunning} queued=${refreshQueue.length}`,
+        `run_ms=${Date.now() - runStartedAt} running=${refreshesRunning} queued=${refreshQueue.length} hung=${hungTasksRunning}`,
       );
       finish(() => resolve(undefined));
     }, remainingMs + abortGraceMs);
@@ -2226,7 +2267,10 @@ function scheduleFeedRefresh(
     feed,
     variant,
     (signal, taskDeadlineAt) => refreshFeedCache(feed, variant, cached, signal, taskDeadlineAt),
-    options,
+    {
+      ...options,
+      minBudgetMs: options?.minBudgetMs ?? MIN_REFRESH_BUDGET_MS,
+    },
   ).then((outcome) => outcome ?? 'failed');
 }
 
