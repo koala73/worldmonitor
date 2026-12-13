@@ -109,7 +109,7 @@ describe("api plan-limit usage scanner", () => {
     // notice can therefore only come from reading the meter.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) {
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") {
         return new Response(JSON.stringify({ matches: [] }), { status: 200 });
       }
       if (u.includes("rl%3Aapikey%3Aday")) {
@@ -141,7 +141,7 @@ describe("api plan-limit usage scanner", () => {
     // Scan 1: meter over the 1000/day limit -> current over_limit notice.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) return new Response(JSON.stringify({ matches: [] }), { status: 200 });
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") return new Response(JSON.stringify({ matches: [] }), { status: 200 });
       if (u.includes("rl%3Aapikey%3Aday")) return new Response(JSON.stringify({ result: "1200" }), { status: 200 });
       return new Response(JSON.stringify({ result: "0" }), { status: 200 });
     }));
@@ -154,7 +154,7 @@ describe("api plan-limit usage scanner", () => {
     // false-clears a paying customer's live over_limit notice on a Redis hiccup.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) return new Response(JSON.stringify({ matches: [] }), { status: 200 });
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") return new Response(JSON.stringify({ matches: [] }), { status: 200 });
       if (u.includes("rl%3Aapikey%3Aday")) return new Response("<html>bad gateway</html>", { status: 200 });
       return new Response(JSON.stringify({ result: "0" }), { status: 200 });
     }));
@@ -446,7 +446,7 @@ describe("api plan-limit usage scanner", () => {
     // the below-threshold user is not flagged (and writes no rollup).
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) return new Response(JSON.stringify({ matches: [] }), { status: 200 });
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") return new Response(JSON.stringify({ matches: [] }), { status: 200 });
       if (u.includes("user-a")) return new Response(JSON.stringify({ result: "400" }), { status: 200 });
       if (u.includes("user-b")) return new Response(JSON.stringify({ result: "1500" }), { status: 200 });
       return new Response(JSON.stringify({ result: "0" }), { status: 200 });
@@ -583,7 +583,7 @@ describe("api plan-limit usage scanner", () => {
     // scan must read as empty, never axiom_unexpected_body — otherwise the sweep
     // would freeze every open burst notice.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
-      if (String(url).includes("api.axiom.co")) return new Response(JSON.stringify({ matches: [] }), { status: 200 });
+      if (String(url) === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") return new Response(JSON.stringify({ matches: [] }), { status: 200 });
       return new Response(JSON.stringify({ result: "0" }), { status: 200 });
     }));
     const summary = await t.action(usageFns.scanApiPlanLimitUsageInternal, { now: NOW + 3_600_000 });
@@ -977,7 +977,7 @@ describe("api plan-limit usage scanner", () => {
     let burstApl = "";
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) {
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") {
         const apl = JSON.parse(String(init?.body)).apl as string;
         // The api burst query is the one keyed by customer_id + minute buckets.
         if (apl.includes("customer_id") && apl.includes("bin(_time, 1m)")) burstApl = apl;
@@ -1005,7 +1005,7 @@ describe("api plan-limit usage scanner", () => {
     // Redis 60, not the Axiom 80 -- the dual row otherwise flaps the notice.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) {
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") {
         const apl = JSON.parse(String(init?.body)).apl as string;
         if (apl.includes("mcp.toolcall")) {
           return new Response(JSON.stringify({ matches: [{ data: { user_id: "user-pro", usage: 80 } }] }), { status: 200 });
@@ -1043,7 +1043,7 @@ describe("api plan-limit usage scanner", () => {
     // usage value on the single notice is what identifies the winning source.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) {
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") {
         const apl = JSON.parse(String(init?.body)).apl as string;
         if (apl.includes("mcp.toolcall")) {
           return new Response(JSON.stringify({ matches: [{ data: { user_id: "user-pro-business", usage: 400 } }] }), { status: 200 });

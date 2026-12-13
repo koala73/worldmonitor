@@ -269,7 +269,7 @@ describe('Telegram notifications', () => {
       sleep: async () => {},
       fetchImpl: async (url, init) => {
         requests.push({ url, body: JSON.parse(init.body) });
-        if (url.includes('axiom.co')) {
+        if (url === 'https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy') {
           return new Response(JSON.stringify({
             buckets: {
               totals: [
@@ -308,7 +308,11 @@ describe('Telegram notifications', () => {
       chatId: '-100999888',
       log: mockLog,
       fetchImpl: async (url) => {
-        assert.ok(url.includes('axiom.co'), 'healthy non-test runs must not call Telegram');
+        assert.equal(
+          url,
+          'https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy',
+          'healthy non-test runs must query Axiom edge endpoint and not call Telegram',
+        );
         return new Response(JSON.stringify({
           buckets: {
             totals: [
