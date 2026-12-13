@@ -25,8 +25,10 @@ import {
   getRedisCredentials,
   redisCommand,
   describeErr,
+  getResponseHeader,
   httpRetryError,
   markPreservableFetchFailure,
+  parseRetryAfterUncappedMs,
   withRetry,
 } from './_seed-utils.mjs';
 import {
@@ -74,7 +76,7 @@ export const IODA_PUBLISH_RESERVE_MS = 30_000;
 export const MIN_MEASURED_SHARE = 0.5;
 const SIGNAL_FIELD_BY_DATASOURCE = Object.freeze({ 'ping-slash24': 'activeProbing', bgp: 'bgp' });
 
-function sleepWithSignal(ms, signal) {
+export function sleepWithSignal(ms, signal) {
   if (!(ms > 0) || signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     const onAbort = () => {
@@ -105,6 +107,14 @@ async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, sign
   });
   if (resp.status !== 200) {
     const err = httpRetryError(resp, { remainingBudgetMs });
+    if (!err.nonRetryable) {
+      // httpRetryError already marked Retry-After >= remainingBudgetMs as
+      // nonRetryable, but caps retryable hints at MAX_RETRY_AFTER_MS (60s).
+      // Keep the full cooldown here so a single-retry sweep does not fire its
+      // last attempt before a >60s Retry-After window that fits our budget.
+      const uncappedRetryAfterMs = parseRetryAfterUncappedMs(getResponseHeader(resp?.headers, 'Retry-After'));
+      if (uncappedRetryAfterMs != null) err.retryAfterMs = uncappedRetryAfterMs;
+    }
     err.message = `IODA ${datasource} (${countryCodes.length} countries): HTTP ${resp.status}`;
     throw err;
   }
@@ -135,6 +145,7 @@ async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, sign
  */
 export async function fetchIodaConnectivity({
   fetchImpl = (...args) => globalThis.fetch(...args),
+  sleepImpl = sleepWithSignal,
   nowMs = Date.now(),
   watchlist = IODA_WATCHLIST,
   batchSize = IODA_BATCH_SIZE,
@@ -177,7 +188,7 @@ export async function fetchIodaConnectivity({
         const waitMs = Number.isFinite(stopAtMs)
           ? Math.min(desiredDelayMs, Math.max(0, stopAtMs - now))
           : desiredDelayMs;
-        await sleepWithSignal(waitMs, budget.signal);
+        await sleepImpl(waitMs, budget.signal);
         if (budget.signal.aborted || Date.now() >= stopAtMs) break;
       }
 

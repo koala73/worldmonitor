@@ -1043,7 +1043,7 @@ export function parseRetryAfterMs(value) {
  *
  * So: sleep on the capped value, judge on the uncapped one.
  */
-function parseRetryAfterUncappedMs(value) {
+export function parseRetryAfterUncappedMs(value) {
   if (!value) return null;
   const seconds = Number(value);
   if (Number.isFinite(seconds) && seconds > 0) return seconds * 1000;

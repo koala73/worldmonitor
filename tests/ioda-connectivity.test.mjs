@@ -30,6 +30,7 @@ import {
   declareRecords,
   fetchIodaConnectivity,
   markIodaActivated,
+  sleepWithSignal,
   validate,
 } from '../scripts/seed-ioda-connectivity.mjs';
 
@@ -401,8 +402,8 @@ describe('IODA seeder fetch', () => {
     }
   });
 
-  it('honors Retry-After on HTTP 429 and skips futile retries when Retry-After exceeds remaining budget', async () => {
-    const calls = [];
+  it('honors Retry-After on HTTP 429 (including >60s cooldowns that fit the budget) and skips futile retries', async () => {
+    const futileCalls = [];
     const error = await fetchIodaConnectivity({
       nowMs: NOW,
       retryDelayMs: 0,
@@ -410,15 +411,39 @@ describe('IODA seeder fetch', () => {
       fetchDeadlineAtMs: Date.now() + IODA_PUBLISH_RESERVE_MS + 5_000,
       fetchImpl: async (url) => {
         const ds = new URL(url).searchParams.get('datasource');
-        calls.push(ds);
+        futileCalls.push(ds);
         if (ds === 'ping-slash24') {
           return { ok: false, status: 429, headers: { 'Retry-After': '120' }, json: async () => ({}) };
         }
         return okResponse(batchBody(ds, [['IR', Array(41).fill(100)], ['SY', Array(41).fill(100)]]));
       },
     }).then(() => null, (err) => err);
-    assert.deepEqual(calls, ['ping-slash24', 'bgp'], 'futile 120s Retry-After inside 5s budget must not retry');
+    assert.deepEqual(futileCalls, ['ping-slash24', 'bgp'], 'futile 120s Retry-After inside 5s budget must not retry');
     assert.equal(error?.preservableFetchFailure, true);
+
+    const recordedSleeps = [];
+    let pingAttempts = 0;
+    const recovered = await fetchIodaConnectivity({
+      nowMs: NOW,
+      retryDelayMs: 2_000,
+      watchlist: [['IR', 'Iran'], ['SY', 'Syria']],
+      fetchDeadlineAtMs: Date.now() + IODA_PUBLISH_RESERVE_MS + 300_000,
+      sleepImpl: async (ms) => { recordedSleeps.push(ms); },
+      fetchImpl: async (url) => {
+        const ds = new URL(url).searchParams.get('datasource');
+        if (ds === 'ping-slash24' && ++pingAttempts === 1) {
+          return { ok: false, status: 429, headers: { 'Retry-After': '120' }, json: async () => ({}) };
+        }
+        return okResponse(batchBody(ds, [['IR', Array(41).fill(100)], ['SY', Array(41).fill(100)]]));
+      },
+    });
+    assert.equal(pingAttempts, 2);
+    assert.equal(recovered.measuredCount, 2);
+    assert.equal(recordedSleeps.length, 1);
+    assert.ok(
+      recordedSleeps[0] > 110_000 && recordedSleeps[0] <= 120_000,
+      `expected full ~120s cooldown rather than 60s cap, got ${recordedSleeps[0]}ms`,
+    );
   });
 
   it('falls back to pickSeries for a single-country payload that omits entityCode', async () => {
@@ -547,7 +572,24 @@ describe('IODA seeder fetch', () => {
       assert.equal(result.measuredCount, 2);
     });
 
-    it('wakes up immediately when budget.signal aborts during retryDelayMs backoff', async () => {
+    it('wakes sleepWithSignal immediately on abort even when substantial sleep time remains', async () => {
+      const immediateStart = Date.now();
+      await sleepWithSignal(10_000, AbortSignal.abort(new Error('already aborted')));
+      assert.ok(Date.now() - immediateStart < 200, 'already-aborted signal must resolve immediately');
+
+      const controller = new AbortController();
+      const started = Date.now();
+      const abortTimer = setTimeout(() => controller.abort(new Error('stop')), 30);
+      try {
+        await sleepWithSignal(10_000, controller.signal);
+      } finally {
+        clearTimeout(abortTimer);
+      }
+      const elapsed = Date.now() - started;
+      assert.ok(elapsed < 1_000, `abort must wake 10s sleep early, elapsed=${elapsed}ms`);
+    });
+
+    it('stops before pass 2 without retrying once the run budget expires during backoff', async () => {
       let calls = 0;
       const started = Date.now();
       const error = await fetchIodaConnectivity({
