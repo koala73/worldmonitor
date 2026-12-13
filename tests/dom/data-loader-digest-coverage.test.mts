@@ -887,6 +887,37 @@ describe('digest coverage follows the selected browser response', () => {
     // stalls on the way left a browser with no saved copy showing empty news
     // until the next refresh, 10 minutes later. One immediate retry covers it.
     describe('a stalled first request with nothing to show', () => {
+      it.each(['timeout', 'download'])('uses the dashboard origin when the API stalls during %s', async (stage) => {
+        const { internal } = await makeLoader();
+        mocks.getCurrentLanguage.mockReturnValue('fr');
+        const fresh = digest('complete', 3);
+        const origin = 'https://finance.worldmonitor.app';
+        vi.stubGlobal('location', new URL('/dashboard', origin));
+        const fetch = vi.mocked(globalThis.fetch);
+        fetch.mockImplementation(async (input) => {
+          if (String(input).startsWith(origin + '/api/')) return Response.json(fresh);
+          if (stage === 'timeout') throw new DOMException('timed out', 'TimeoutError');
+          const response = new Response();
+          vi.spyOn(response, 'json').mockRejectedValue(new TypeError('interrupted'));
+          return response;
+        });
+        try {
+          const result = await internal.tryFetchDigest();
+          expect(result).toEqual({ digest: fresh, servedStale: false });
+          expect(fetch).toHaveBeenCalledTimes(2);
+          const [first, retry] = fetch.mock.calls;
+          const url = new URL(String(first![0]));
+          expect(url.origin).toBe('https://api.worldmonitor.app');
+          expect(url.searchParams.get('lang')).toBe('fr');
+          expect(url.searchParams.get('public')).toBe('1');
+          expect(retry![0]).toBe(origin + url.pathname + url.search);
+          expect(retry![1]?.credentials).toBe('omit');
+          expect(retry![1]?.signal).not.toBe(first![1]?.signal);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+
       it('retries once and renders the retry', async () => {
         const { internal } = await makeLoader();
         internal.digestCacheKey = () => 'digest:current';
