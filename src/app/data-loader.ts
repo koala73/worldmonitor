@@ -100,6 +100,7 @@ import { t, getCurrentLanguage } from '@/services/i18n';
 import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
+import { CANONICAL_API_BASE, resolveDashboardApiFallbackUrl } from '../../shared/checkout-api-origin';
 import { FIRST_HEADLINES_CATEGORY, primedFirstHeadlines } from '@/services/first-headlines-prefetch';
 import type { ListFeedDigestResponse } from '@/generated/client/worldmonitor/news/v1/service_client';
 import type { GetSectorSummaryResponse, ListMarketQuotesResponse, ListCommodityQuotesResponse } from '@/generated/client/worldmonitor/market/v1/service_client';
@@ -885,7 +886,13 @@ export class DataLoaderManager implements AppModule {
       // App.init may already have started this request (news-digest-prefetch.ts);
       // its elapsed wait counts against the deadline. A prime for another
       // digest is not adopted, so the fresh request keeps the full deadline.
-      const url = newsDigestUrl(SITE_VARIANT, requestLanguage);
+      const primaryUrl = newsDigestUrl(SITE_VARIANT, requestLanguage);
+      // The runtime cannot fall back with an expired signal or after headers
+      // arrive. Spend the existing retry on the dashboard's public route with
+      // a fresh deadline. An absolute URL keeps it out of the API redirect.
+      const url = firstFailure && firstFailure.phase !== 'response' && primaryUrl.startsWith(`${CANONICAL_API_BASE}/`)
+        ? resolveDashboardApiFallbackUrl(primaryUrl.slice(CANONICAL_API_BASE.length), isDesktopRuntime()) ?? primaryUrl
+        : primaryUrl;
       deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs(url)));
       const resp = await (adoptPrimedNewsDigest(url, deadline) ?? publicRpcFetch(url, { signal: deadline }));
       phase = 'response';
