@@ -191,6 +191,9 @@ export interface UmamiRequestCoordinator {
     deadlineMs: number;
     perRequestTimeoutMs: number;
     signal?: AbortSignal;
+    /** Shared endpoint-level shape check run inside the single-flight operation. */
+    validateShared?: (raw: unknown) => unknown;
+    /** Caller-specific validation run per waiter so one caller's rejection never fails another. */
     validate?: (raw: unknown) => T;
   }): Promise<T>;
   runQueued<T>(opts: {
@@ -446,7 +449,8 @@ export function createUmamiCoordinator(opts?: {
   let nextHeaderScopeId = 1;
   let nextFetchScopeId = 1;
   const jsonCache = new Map<string, unknown>();
-  const jsonInFlight = new Map<string, SharedInFlightEntry<unknown>>();
+  const jsonInFlight = new Map<string, SharedInFlightEntry<{ value: unknown; cacheable: boolean }>>();
+  const rejectedPayloads = new WeakSet<object>();
 
   const getFetchScopeId = (fetchImpl?: FetchLike): number => {
     if (!fetchImpl) return 0;
@@ -572,6 +576,7 @@ export function createUmamiCoordinator(opts?: {
       deadlineMs: number;
       perRequestTimeoutMs: number;
       signal?: AbortSignal;
+      validateShared?: (raw: unknown) => unknown;
       validate?: (raw: unknown) => T;
     }): Promise<T> {
       if (callOpts.signal?.aborted) {
@@ -587,20 +592,29 @@ export function createUmamiCoordinator(opts?: {
       // no secrets enter cache keys.
       const fetchScopeId = getFetchScopeId(callOpts.fetchImpl);
       const scopedKey = `${fetchScopeId}\0${callOpts.authScopeId ?? 0}\0${getHeaderScopeId(callOpts.headers)}\0${callOpts.url}`;
+      const markRejected = (val: unknown) => {
+        if (val !== null && typeof val === "object") {
+          rejectedPayloads.add(val);
+        }
+        if (jsonCache.get(scopedKey) === val) {
+          jsonCache.delete(scopedKey);
+        }
+      };
+
       if (jsonCache.has(scopedKey)) {
         const cached = jsonCache.get(scopedKey);
         if (callOpts.validate) {
           try {
             return Promise.resolve(callOpts.validate(cached));
           } catch (err) {
-            jsonCache.delete(scopedKey);
+            markRejected(cached);
             return Promise.reject(err);
           }
         }
         return Promise.resolve(cached as T);
       }
-      const joinedExisting = jsonInFlight.has(scopedKey);
-      const sharedPromise = awaitShared(
+
+      return awaitShared(
         jsonInFlight,
         scopedKey,
         { deadlineMs: callOpts.deadlineMs, label: callOpts.label, signal: callOpts.signal },
@@ -620,24 +634,32 @@ export function createUmamiCoordinator(opts?: {
                 userAgent: UMAMI_UA,
                 signal: sharedSignal,
               });
-              return callOpts.validate ? callOpts.validate(raw) : raw;
+              const value = callOpts.validateShared ? callOpts.validateShared(raw) : raw;
+              return { value, cacheable: false };
             },
           }),
-        (val) => {
-          jsonCache.set(scopedKey, val);
+        (settled) => {
+          settled.cacheable = true;
         },
-      ) as Promise<T>;
-      if (joinedExisting && callOpts.validate) {
-        return sharedPromise.then((val) => {
+      ).then((settled) => {
+        const raw = settled.value;
+        let validated: T;
+        if (callOpts.validate) {
           try {
-            return callOpts.validate!(val);
+            validated = callOpts.validate(raw);
           } catch (err) {
-            jsonCache.delete(scopedKey);
+            markRejected(raw);
             throw err;
           }
-        });
-      }
-      return sharedPromise;
+        } else {
+          validated = raw as T;
+        }
+        const isRejected = raw !== null && typeof raw === "object" && rejectedPayloads.has(raw);
+        if (settled.cacheable && !isRejected) {
+          jsonCache.set(scopedKey, raw);
+        }
+        return validated;
+      });
     },
 
     runQueued,
@@ -994,6 +1016,12 @@ export async function fetchUmamiDailyEvents(
           deadlineMs,
           perRequestTimeoutMs: perReqTimeoutMs,
           signal,
+          validateShared: (raw) => {
+            if (!Array.isArray(raw)) {
+              throw new AdapterFetchError("unexpected_shape", `${label} not an array`, false);
+            }
+            return raw;
+          },
           validate,
         });
       }

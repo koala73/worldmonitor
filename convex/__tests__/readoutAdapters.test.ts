@@ -916,5 +916,69 @@ describe("metric adapters", () => {
     ]);
     expect(err401.status).toBe("rejected");
     expect(nextOk).toEqual({ status: "fulfilled", value: [{ x: "after-401", y: 1 }] });
+
+    // 8. Caller-specific validation failure on a shared in-flight /metrics read never fails a sibling caller whose wanted event is valid, and does not leave the rejected payload cached
+    let sharedMixedCalls = 0;
+    const mixedMetricsFetch = async (url: string) => {
+      if (url.endsWith("/api/auth/login")) {
+        return new Response(JSON.stringify({ token: "mixed-tok" }), { status: 200 });
+      }
+      sharedMixedCalls++;
+      await new Promise((r) => setTimeout(r, 10));
+      if (sharedMixedCalls === 1) {
+        return new Response(
+          JSON.stringify([
+            { x: "bad", y: null },
+            { x: "good", y: 4 },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify([
+          { x: "bad", y: 8 },
+          { x: "good", y: 4 },
+        ]),
+        { status: 200 },
+      );
+    };
+    const [badCaller, goodCaller] = await Promise.all([
+      fetchUmamiDailyEvents({
+        windowStartMs: start,
+        windowEndMs: end,
+        eventNames: ["bad"],
+        username: "viewer",
+        password: "pw",
+        fetchImpl: mixedMetricsFetch,
+        coordinator,
+      }),
+      fetchUmamiDailyEvents({
+        windowStartMs: start,
+        windowEndMs: end,
+        eventNames: ["good"],
+        username: "viewer",
+        password: "pw",
+        fetchImpl: mixedMetricsFetch,
+        coordinator,
+      }),
+    ]);
+    expect(badCaller.error?.code).toBe("unexpected_shape");
+    expect(goodCaller.error).toBeNull();
+    expect(goodCaller.value?.totals.good).toBe(4);
+    expect(sharedMixedCalls).toBe(1);
+
+    // Next read of `bad` fetches fresh instead of hitting a poisoned cache entry
+    const badRetry = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: end,
+      eventNames: ["bad"],
+      username: "viewer",
+      password: "pw",
+      fetchImpl: mixedMetricsFetch,
+      coordinator,
+    });
+    expect(badRetry.error).toBeNull();
+    expect(badRetry.value?.totals.bad).toBe(8);
+    expect(sharedMixedCalls).toBe(2);
   });
 });
