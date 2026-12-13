@@ -107,3 +107,14 @@ two spaces. Its expected per-distributor midpoint medians for 2026-11-29
 (Diesel B5 S-50: 23.55, DIESEL B5: 22.98, PETRÓLEO INDUSTRIAL Nº 6: 15.63,
 PETRÓLEO INDUSTRIAL Nº 500: 15.36 PEN/gal) were computed independently from the
 full live file.
+
+`eppo-rows-2026-12-11.json` (#12061) holds the first sheet (rows 2 to 18) of
+EPPO's daily price-structure workbook `pt-price-st-2026-12-11.xlsx` as read on
+2026-12-13, with the sheet date cell stored as `{ date }` like the other
+workbook fixtures. `eppo-media.json` is the WordPress media search for
+`pt-price-st` on the same day: the 2026-12-11 workbook is the newest, and the
+2026-12-08 file was uploaded twice (`pt-price-st-2026-12-8.xlsx` and the
+`-8-1` copy). Expected Bangkok retail prices for 2026-12-11 (Gasohol 95 E10
+38.19, Gasohol 91 37.82, Gasohol 95 E20 29.6, Gasohol 95 E85 31.38, premium ULG
+95 47.68, diesel 39.34, diesel B20 32.9 THB/l; LPG 25.866753 THB/kg) are read
+from the file directly.

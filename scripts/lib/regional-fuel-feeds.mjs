@@ -914,3 +914,92 @@ export function parseOsinergminPrices(source, nowMs = Date.now(), { minDistribut
   }
   return [...points.values()];
 }
+
+// ---- Thailand EPPO: daily Bangkok retail price structure (#12061) ----
+// The daily workbook's first sheet is the English price structure. Its RETAIL
+// column is the reference pump price of the largest operator (the sheet notes
+// it is for public reference, not a government control price); the wholesale
+// columns are computed reference values, so only retail prices are published.
+// The two fuel-oil rows carry no retail price and are skipped.
+
+export const EPPO_HOST = 'www.eppo.go.th';
+export const EPPO_MEDIA_URL = `https://${EPPO_HOST}/wp-json/wp/v2/media?search=pt-price-st&per_page=30&orderby=date&order=desc&_fields=date,date_gmt,slug,source_url,mime_type`;
+const EPPO_FILE = /^https:\/\/www\.eppo\.go\.th\/wp-content\/uploads\/(20\d{2})\/(\d{2})\/pt-price-st-(20\d{2})-(\d{1,2})-(\d{1,2})(?:-\d+)?\.xlsx$/;
+
+// The newest pt-price-st workbook in the media library; a re-uploaded file for
+// the same day (the `-<n>` suffix) wins on its upload time. File names do not
+// zero-pad the month or day (pt-price-st-2026-9-30.xlsx).
+export function discoverEppoWorkbook(media) {
+  if (!Array.isArray(media)) throw new Error('Invalid EPPO media index');
+  let best;
+  for (const item of media) {
+    if (item?.mime_type && item.mime_type !== 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') continue;
+    const m = typeof item?.source_url === 'string' && item.source_url.match(EPPO_FILE);
+    // Uploaded in its own month, or the next one for a late month-end file. Older
+    // days re-uploaded in bulk (January files backfilled in April) are skipped.
+    const uploadLag = m && (Number(m[1]) * 12 + Number(m[2])) - (Number(m[3]) * 12 + Number(m[4]));
+    if (!m || uploadLag < 0 || uploadLag > 1) continue;
+    let day;
+    try { day = ymd(m[3], m[4], m[5]); } catch { continue; }
+    const postedAt = typeof item.date_gmt === 'string' ? item.date_gmt : '';
+    if (!best || day > best.day || (day === best.day && postedAt > best.postedAt)) {
+      best = { day, url: publicUrl(item.source_url, [EPPO_HOST]), postedAt };
+    }
+  }
+  if (!best) throw new Error('Missing EPPO price workbook');
+  return { day: best.day, url: best.url };
+}
+
+const EPPO_PRODUCTS = {
+  'GASOHOL95 E10': ['Gasohol 95 E10; Bangkok', 'THB/l'],
+  'GASOHOL91': ['Gasohol 91; Bangkok', 'THB/l'],
+  'GASOHOL95 E20': ['Gasohol 95 E20; Bangkok', 'THB/l'],
+  'GASOHOL95 E85': ['Gasohol 95 E85; Bangkok', 'THB/l'],
+  'ULG95 (Premium)': ['Premium ULG 95; Bangkok', 'THB/l'],
+  'H-DIESEL': ['Diesel; Bangkok', 'THB/l'],
+  'H-DIESEL B20': ['Diesel B20; Bangkok', 'THB/l'],
+  'FO 600 (1) 2%S': null,
+  'FO 1500 (2) 2%S': null,
+  'LPG (BAHT/KILOGRAM)': ['LPG; Bangkok', 'THB/kg'],
+};
+const EPPO_COLUMNS = ['EX-REFIN.', 'DISCOUNT', 'EXCISE TAX', 'M. TAX', 'OIL FUND', 'CONSV. FUND', 'WHOLESALE (WS)', 'VAT (WS)', 'WS&VAT', 'MARKETING MARGIN', 'VAT (MM)', 'RETAIL'];
+const eppoLabel = v => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : v);
+const eppoDay = v => {
+  if (v instanceof Date && Number.isFinite(v.getTime())) return v.toISOString().slice(0, 10);
+  if (Number.isInteger(v) && v > 30000 && v < 60000) return new Date(Date.UTC(1899, 11, 30) + v * 86400000).toISOString().slice(0, 10);
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+  return null;
+};
+
+/** Parse the English EPPO price-structure sheet into Bangkok retail prices. */
+export function parseEppoRows(sheetRows) {
+  const titleAt = sheetRows.findIndex(row => row.some(v => eppoLabel(v) === 'PRICE STRUCTURE OF PETROLEUM PRODUCT IN BANGKOK'));
+  const headerAt = sheetRows.findIndex(row => eppoLabel(row[1]) === 'UNIT: BAHT/LITRE' || row.some(v => eppoLabel(v) === 'UNIT: BAHT/LITRE'));
+  if (titleAt < 0 || headerAt < 0 || headerAt <= titleAt) throw new Error('Unknown EPPO price sheet');
+  const header = sheetRows[headerAt].map(eppoLabel);
+  const labelCol = header.indexOf('UNIT: BAHT/LITRE');
+  const retailCol = header.indexOf('RETAIL');
+  if (labelCol < 0 || retailCol < 0 || EPPO_COLUMNS.some(c => !header.includes(c))) throw new Error('Changed EPPO price columns');
+  let period;
+  for (const row of sheetRows.slice(titleAt, headerAt)) {
+    for (const v of row) { period = eppoDay(v); if (period) break; }
+    if (period) break;
+  }
+  if (!period) throw new Error('Missing EPPO price date');
+  validDay(period);
+  const points = new Map();
+  for (const row of sheetRows.slice(headerAt + 1)) {
+    const label = eppoLabel(row[labelCol]);
+    if (typeof label !== 'string' || !label) continue;
+    if (label === 'Exchange Rate') break;
+    if (!Object.hasOwn(EPPO_PRODUCTS, label)) throw new Error(`Unknown EPPO product ${label}`);
+    const product = EPPO_PRODUCTS[label];
+    if (!product) continue;
+    const raw = row[retailCol];
+    if (raw == null || raw === '') throw new Error(`Missing EPPO ${label} retail price`);
+    addUnique(points, positive(observation('fuel.retail_price', period, raw, product[1], product[0]), 5, 100, 'EPPO price'));
+  }
+  const expected = Object.values(EPPO_PRODUCTS).filter(Boolean).length;
+  if (points.size !== expected) throw new Error('Missing EPPO retail prices');
+  return [...points.values()];
+}

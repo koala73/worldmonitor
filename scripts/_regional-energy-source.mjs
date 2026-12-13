@@ -31,6 +31,7 @@ import {
   SEARG_CSV_URL, parseSeArgentinaPrices,
   OIL111_HOST, OIL111_REQUESTS, parseOil111Survey,
   OSINERGMIN_HOST, OSINERGMIN_CSV_URL, parseOsinergminPrices,
+  EPPO_HOST, EPPO_MEDIA_URL, discoverEppoWorkbook, parseEppoRows,
 } from './lib/regional-fuel-feeds.mjs';
 
 const USER_AGENT = 'WorldMonitor/1.0 (+https://www.worldmonitor.app)';
@@ -49,6 +50,7 @@ const DOWNLOAD_HOSTS = new Set([
   'datos.energia.gob.ar',
   OIL111_HOST,
   OSINERGMIN_HOST,
+  EPPO_HOST,
   'transparency.ems.rs', 'www.nosbih.ba', 'www.mepso.com.mk',
 ]);
 // NOS BiH answers its AJAX POST over HTTP/1.1 with neither a length nor
@@ -455,6 +457,12 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     // Fixed-width space-padded CSV (~27 MB for ~1,300 rows). Allow 40 MB and 75 s
     // inside the 120 s section timeout.
     points = parseOsinergminPrices(await read(OSINERGMIN_CSV_URL, 'text', undefined, 75000, 40_000_000), nowMs);
+  }
+  if (id === 'eppo') {
+    const workbook = discoverEppoWorkbook(await read(EPPO_MEDIA_URL, 'json'));
+    const prices = parseEppoRows(await readSheetRows(await read(workbook.url, 'bytes'), 'Oil Price Structure', 'EPPO'));
+    if (prices[0].period !== workbook.day) throw new Error('EPPO price sheet does not match its upload day');
+    points = prices;
   }
   if (feed.publishesAhead) points = inEffect(points, nowMs, feed.utcOffsetMin);
   const snapshot = buildFeedSnapshot(id, points, downloaded.at(-1), nowMs);
