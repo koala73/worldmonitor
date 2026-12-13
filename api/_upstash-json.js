@@ -238,6 +238,41 @@ function normalizePipelineCommand(command, raw) {
 }
 
 /**
+ * Execute a batch of Redis commands via the Upstash pipeline endpoint, throwing
+ * a descriptive Error on missing credentials, transport/timeout failure,
+ * non-2xx HTTP status, or a malformed response body. Callers that want null
+ * instead of an exception should use `redisPipeline`.
+ * @param {Array<string[]>} commands - e.g. [['GET', 'key'], ['EXPIRE', 'key', '60']]
+ * @param {number} [timeoutMs=5000]
+ * @param {boolean} [raw=false] - true sends the commands verbatim (keys are
+ *   already final: seeder-owned, or pre-prefixed via applyRedisKeyPrefix for
+ *   mixed-ownership pipelines); default prefixes each command's key.
+ * @param {{ atomic?: boolean }} [options] Execute the batch as one Redis transaction.
+ * @returns {Promise<Array<{ result?: unknown, error?: unknown }>>}
+ */
+export async function redisPipelineStrict(commands, timeoutMs = 5_000, raw = false, { atomic = false } = {}) {
+  const creds = getRedisCredentials();
+  if (!creds) throw new Error('Redis credentials not configured');
+  if (!Array.isArray(commands)) throw new Error('Redis pipeline commands must be an array');
+  const resp = await fetch(`${creds.url}/${atomic ? 'multi-exec' : 'pipeline'}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${creds.token}`,
+      'Content-Type': 'application/json',
+      'User-Agent': 'worldmonitor-edge/1.0',
+    },
+    body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!resp.ok) throw new Error(`Redis pipeline HTTP ${resp.status}`);
+  const entries = await resp.json();
+  if (!Array.isArray(entries) || entries.length !== commands.length) {
+    throw new Error(`Redis pipeline returned malformed response (expected ${commands.length} entries)`);
+  }
+  return entries;
+}
+
+/**
  * Execute a batch of Redis commands via the Upstash pipeline endpoint.
  * Returns null on missing credentials, HTTP error, timeout, or a response body
  * that is not an array with exactly one entry per command.
@@ -249,25 +284,9 @@ function normalizePipelineCommand(command, raw) {
  * @param {{ atomic?: boolean }} [options] Execute the batch as one Redis transaction.
  * @returns {Promise<Array<{ result?: unknown, error?: unknown }> | null>}
  */
-export async function redisPipeline(commands, timeoutMs = 5_000, raw = false, { atomic = false } = {}) {
-  const creds = getRedisCredentials();
-  if (!creds) return null;
-  if (!Array.isArray(commands)) return null;
+export async function redisPipeline(commands, timeoutMs = 5_000, raw = false, options = {}) {
   try {
-    const resp = await fetch(`${creds.url}/${atomic ? 'multi-exec' : 'pipeline'}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${creds.token}`,
-        'Content-Type': 'application/json',
-        'User-Agent': 'worldmonitor-edge/1.0',
-      },
-      body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!resp.ok) return null;
-    const entries = await resp.json();
-    if (!Array.isArray(entries) || entries.length !== commands.length) return null;
-    return entries;
+    return await redisPipelineStrict(commands, timeoutMs, raw, options);
   } catch {
     return null;
   }

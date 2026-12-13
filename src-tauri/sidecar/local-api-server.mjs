@@ -113,12 +113,16 @@ const UPSTREAM_IDLE_TIMEOUT_MS_FETCH = Symbol('worldmonitor.upstreamIdleTimeoutM
 // the model thinks; this matches nginx's 120s proxy_read_timeout on /api/.
 const STREAM_BODY_IDLE_TIMEOUT_MS = 120_000;
 const sidecarAllowedPrivateFetchOrigins = new Set();
-// The sidecar's own listen origins. A fetch to one of these is a nested call
-// into this same process (MCP registry tools call sibling /api routes this
-// way), not an upstream request, so it must not hold an upstream slot: the
-// nested handler's own upstream fetches draw from the same pool, and six
-// concurrent self-calls would otherwise wedge until their timeouts fire.
-const sidecarSelfFetchOrigins = new Set();
+// Origins exempt from the global 6-slot external upstream semaphore:
+// - The sidecar's own listen origins: nested calls into this same process
+//   (MCP registry tools calling sibling /api routes) must not hold an upstream
+//   slot while the nested handler needs one, or six concurrent self-calls wedge
+//   until their timeouts fire (#5449).
+// - Docker's configured Redis REST origin (UPSTASH_REDIS_REST_URL): every
+//   fail-closed rate-limit check and cache read depends on local Redis, so
+//   queuing it behind slow external RSS/API fetches starves the 1s non-Lua
+//   rate-limit fallback into HTTP 503s while redis-rest itself is idle (#12452).
+const sidecarSlotExemptOrigins = new Set();
 
 function normalizeRequestBody(body) {
   if (body == null) return null;
@@ -298,7 +302,7 @@ function makePinnedLookup(address, family = 4) {
   };
 }
 
-function registerSidecarAllowedPrivateFetchOrigins(port, extraOrigins = []) {
+function registerSidecarAllowedPrivateFetchOrigins(port, extraOrigins = [], extraSlotExemptOrigins = []) {
   // Normalize through URL so a default port (80) compares equal to
   // `url.origin`, which omits it: `http://127.0.0.1:80` never matches
   // `new URL('http://127.0.0.1:80/x').origin === 'http://127.0.0.1'`.
@@ -307,11 +311,12 @@ function registerSidecarAllowedPrivateFetchOrigins(port, extraOrigins = []) {
     new URL(`http://localhost:${port}`).origin,
   ];
   const origins = [...selfOrigins, ...extraOrigins];
+  const slotExemptOrigins = [...selfOrigins, ...extraSlotExemptOrigins];
   for (const origin of origins) sidecarAllowedPrivateFetchOrigins.add(origin);
-  for (const origin of selfOrigins) sidecarSelfFetchOrigins.add(origin);
+  for (const origin of slotExemptOrigins) sidecarSlotExemptOrigins.add(origin);
   return () => {
     for (const origin of origins) sidecarAllowedPrivateFetchOrigins.delete(origin);
-    for (const origin of selfOrigins) sidecarSelfFetchOrigins.delete(origin);
+    for (const origin of slotExemptOrigins) sidecarSlotExemptOrigins.delete(origin);
   };
 }
 
@@ -354,7 +359,7 @@ globalThis.fetch = async function ipv4Fetch(input, init) {
     ? { safe: true, resolvedAddresses: [url.hostname] }
     : await assertSafeSidecarFetchUrl(url);
   if (isYahooFinanceHost(url.hostname)) await sidecarYahooGate();
-  const holdsUpstreamSlot = !sidecarSelfFetchOrigins.has(url.origin);
+  const holdsUpstreamSlot = !sidecarSlotExemptOrigins.has(url.origin);
   if (holdsUpstreamSlot) await acquireUpstreamSlot(init?.signal);
   try {
     const mod = url.protocol === 'https:' ? https : http;
@@ -3251,12 +3256,20 @@ export async function createLocalApiServer(options = {}) {
       const boundPort = typeof address === 'object' && address?.port ? address.port : context.port;
       context.port = boundPort;
       const extraAllowedPrivateOrigins = [];
+      const extraSlotExemptOrigins = [];
       if (context.mode === 'docker') {
-        const addConfiguredPrivateOrigin = (envKey, blockedService, toFetchUrl = (url) => url) => {
+        const addConfiguredPrivateOrigin = (
+          envKey,
+          blockedService,
+          toFetchUrl = (url) => url,
+          { exemptFromUpstreamSlots = false } = {},
+        ) => {
           const rawUrl = process.env[envKey];
           if (!rawUrl) return;
           try {
-            extraAllowedPrivateOrigins.push(new URL(toFetchUrl(rawUrl)).origin);
+            const origin = new URL(toFetchUrl(rawUrl)).origin;
+            extraAllowedPrivateOrigins.push(origin);
+            if (exemptFromUpstreamSlots) extraSlotExemptOrigins.push(origin);
           } catch (err) {
             context.logger.warn(
               `[local-api] ${envKey} is not a valid URL; not added to the private-fetch allowlist (${blockedService}): ${err.message}`,
@@ -3267,10 +3280,17 @@ export async function createLocalApiServer(options = {}) {
         // Docker self-host ONLY: the Redis REST proxy (UPSTASH_REDIS_REST_URL)
         // points at an internal private host (e.g. http://redis-rest:80 on a
         // docker network). Without trusting it the SSRF guard blocks every Redis
-        // call and all /api/* return 503 REDIS_DOWN. On desktop,
+        // call and all /api/* return 503 REDIS_DOWN. Also exempt it from the
+        // 6-slot external upstream semaphore so slow RSS/API fan-outs cannot
+        // starve local Redis rate-limit and cache calls (#12452). On desktop,
         // UPSTASH_REDIS_REST_URL is a public Upstash https origin that already
         // passes the SSRF check, so this path is docker-only.
-        addConfiguredPrivateOrigin('UPSTASH_REDIS_REST_URL', 'Redis calls will be SSRF-blocked');
+        addConfiguredPrivateOrigin(
+          'UPSTASH_REDIS_REST_URL',
+          'Redis calls will be SSRF-blocked',
+          (url) => url,
+          { exemptFromUpstreamSlots: true },
+        );
 
         // docker-compose.yml points WS_RELAY_URL at the compose-internal relay
         // (http://ais-relay:3004). Without trusting it, every relay-backed route
@@ -3295,7 +3315,11 @@ export async function createLocalApiServer(options = {}) {
       for (const origin of context.allowPrivateFetchOrigins) {
         try { extraAllowedPrivateOrigins.push(new URL(origin).origin); } catch {}
       }
-      unregisterSelfFetchOrigins = registerSidecarAllowedPrivateFetchOrigins(boundPort, extraAllowedPrivateOrigins);
+      unregisterSelfFetchOrigins = registerSidecarAllowedPrivateFetchOrigins(
+        boundPort,
+        extraAllowedPrivateOrigins,
+        extraSlotExemptOrigins,
+      );
 
       // The desktop shell learns the bound port from this stdout line, a pipe
       // it owns, never from a file other processes could write. The HMAC over

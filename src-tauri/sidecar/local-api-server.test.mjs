@@ -4754,6 +4754,128 @@ test('nested self-origin fetches do not hold upstream semaphore slots (#5449)', 
   }
 });
 
+test('Docker mode exempts configured UPSTASH_REDIS_REST_URL from upstream semaphore slots (#12452)', async () => {
+  // In self-hosted Docker Compose, list-feed-digest and other handlers fan out
+  // to external RSS/API hosts through globalThis.fetch, saturating the 6-slot
+  // MAX_CONCURRENT_UPSTREAM queue. Local Redis REST calls (rate-limit fallback
+  // uses a 1s AbortSignal.timeout) must not wait behind slow external fetches
+  // or fail-closed endpoints return HTTP 503 while redis-rest itself is fast.
+  const originalRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const originalRedisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  let stallConnections = 0;
+  const pendingStallResponses = [];
+
+  const stallServer = createServer((_req, res) => {
+    stallConnections += 1;
+    pendingStallResponses.push(res);
+  });
+  const stallPort = await listen(stallServer);
+  const stallOrigin = `http://127.0.0.1:${stallPort}`;
+
+  let redisHits = 0;
+  const redisServer = createServer((req, res) => {
+    redisHits += 1;
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify([{ result: 1 }, { result: 1 }, { result: 60 }]));
+    });
+  });
+  const redisPort = await listen(redisServer);
+  const redisOrigin = `http://127.0.0.1:${redisPort}`;
+
+  const localApi = await setupApiDir({
+    'stall-proxy.js': `
+      export default async function handler() {
+        try {
+          const r = await fetch(${JSON.stringify(stallOrigin + '/slow')});
+          return new Response(JSON.stringify({ ok: r.ok }), { status: 200, headers: { 'content-type': 'application/json' } });
+        } catch (err) {
+          return new Response(JSON.stringify({ error: err.message }), { status: 502, headers: { 'content-type': 'application/json' } });
+        }
+      }
+    `,
+    'redis-pipeline.js': `
+      export default async function handler() {
+        try {
+          const r = await fetch(process.env.UPSTASH_REDIS_REST_URL + '/pipeline', {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ' + process.env.UPSTASH_REDIS_REST_TOKEN,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify([['INCR', 'rl:ep:fw:test'], ['EXPIRE', 'rl:ep:fw:test', '60', 'NX'], ['TTL', 'rl:ep:fw:test']]),
+            signal: AbortSignal.timeout(500),
+          });
+          const payload = await r.text();
+          return new Response(payload, { status: r.status, headers: { 'content-type': 'application/json' } });
+        } catch (err) {
+          return new Response(JSON.stringify({ error: err.message }), { status: 503, headers: { 'content-type': 'application/json' } });
+        }
+      }
+    `,
+  });
+
+  process.env.UPSTASH_REDIS_REST_URL = redisOrigin;
+  process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    mode: 'docker',
+    allowPrivateFetchOrigins: [stallOrigin],
+    logger: { log() { }, warn() { }, error() { } },
+  });
+  const { port } = await app.start();
+
+  try {
+    // Exhaust all 6 slots of MAX_CONCURRENT_UPSTREAM with stalling external fetches.
+    const stallRequests = Array.from({ length: 6 }, () =>
+      getJsonViaHttp(`http://127.0.0.1:${port}/api/stall-proxy`)
+    );
+
+    const deadline = Date.now() + 2000;
+    while (stallConnections < 6 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(stallConnections, 6, 'all 6 stalling external fetches should hold semaphore slots');
+
+    // With all 6 upstream slots occupied, a Redis REST pipeline call with a tight
+    // timeout (mirroring FALLBACK_REDIS_TIMEOUT_MS) must still succeed immediately.
+    const redisResponse = await getJsonViaHttp(`http://127.0.0.1:${port}/api/redis-pipeline`);
+    assert.equal(redisResponse.status, 200, `expected Redis pipeline 200 while upstream slots are saturated, got ${redisResponse.status}: ${JSON.stringify(redisResponse.json)}`);
+    assert.deepEqual(redisResponse.json, [{ result: 1 }, { result: 1 }, { result: 60 }]);
+    assert.equal(redisHits, 1);
+
+    // Release the stalling responses so the background requests complete cleanly.
+    for (const res of pendingStallResponses) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    }
+    await Promise.all(stallRequests);
+  } finally {
+    for (const res of pendingStallResponses) {
+      if (!res.writableEnded) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+      }
+    }
+    if (originalRedisUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+    else process.env.UPSTASH_REDIS_REST_URL = originalRedisUrl;
+    if (originalRedisToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    else process.env.UPSTASH_REDIS_REST_TOKEN = originalRedisToken;
+    await app.close();
+    await localApi.cleanup();
+    await new Promise((resolve, reject) => {
+      stallServer.close((error) => (error ? reject(error) : resolve()));
+    });
+    await new Promise((resolve, reject) => {
+      redisServer.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
 test('releases the upstream fetch semaphore when a connection goes silent forever (#5441 follow-up)', async () => {
   // Accepts the connection and never writes anything, never closes -- no
   // FIN/RST, no data. None of res 'error'/'aborted'/'end' or req 'error'/

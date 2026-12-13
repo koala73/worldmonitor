@@ -6,7 +6,7 @@ import { getClientIp, getClientRateLimitKey, hasUnprovenCloudflareClientIp, UNKN
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../api/_sentry-edge.js';
 // @ts-expect-error — JS module, no declaration file
-import { durationToSeconds, limitWithFallback, resetRateLimitFallbackForTest } from '../../api/_rate-limit-fallback.js';
+import { durationToSeconds, formatRateLimitErrorCause, limitWithFallback, resetRateLimitFallbackForTest } from '../../api/_rate-limit-fallback.js';
 
 // Client-IP derivation lives in the dependency-free client-ip.ts (#5231) so
 // seeder-reachable modules (usage.ts) can use it without pulling this file's
@@ -186,7 +186,12 @@ export function reportRateLimitDegraded(
   surface: 'api' | 'server' = 'server',
 ): void {
   const msg = err instanceof Error ? err.message : String(err);
-  console.error(`[rate-limit] redis-error stage=${stage} msg=${msg}`);
+  const cause = formatRateLimitErrorCause(err);
+  console.error(
+    cause
+      ? `[rate-limit] redis-error stage=${stage} msg=${msg} cause=${cause}`
+      : `[rate-limit] redis-error stage=${stage} msg=${msg}`,
+  );
   // Keep every occurrence in provider logs, but emit at most one Sentry event
   // per limiter stage per minute from this isolate. A Redis outage otherwise
   // turns every fail-closed request into another identical ingestion event.
