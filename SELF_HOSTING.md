@@ -542,7 +542,8 @@ Docker:
 
 ```bash
 # 1. Stop the stack and remove its containers, network and the redis-data volume
-docker compose down -v
+#    (--profile '*' also stops and removes the opt-in seeders container if enabled)
+docker compose --profile '*' down -v
 # 2. Remove the images the stack pulled or built (a local build carries the same
 #    names; replace main with your WM_IMAGE_TAG if you pinned one)
 docker image rm ghcr.io/koala73/worldmonitor-selfhosted:main ghcr.io/koala73/worldmonitor-ais-relay:main ghcr.io/koala73/worldmonitor-redis-rest:main docker.io/redis:7-alpine
@@ -569,7 +570,7 @@ What each step deletes:
 
 | Step | Removes | Keeps |
 | --- | --- | --- |
-| `docker compose down -v` | Containers `worldmonitor`, `worldmonitor-ais-relay`, `worldmonitor-redis`, `worldmonitor-redis-rest`; the Compose network; the `redis-data` volume | Images, the clone |
+| `docker compose --profile '*' down -v` | Containers `worldmonitor`, `worldmonitor-ais-relay`, `worldmonitor-redis`, `worldmonitor-redis-rest` (and `worldmonitor-seeders` if enabled); the Compose network; the `redis-data` volume | Images, the clone |
 | `docker image rm ...` | The stack images and the pulled Redis image | The clone |
 | `rm -rf worldmonitor` | The source, `.env` (secrets), `docker-compose.override.yml` (API keys), `node_modules`, any local `dist/` | Nothing |
 

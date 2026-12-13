@@ -127,6 +127,7 @@ services:
       dockerfile: Dockerfile.seeders
     image: ghcr.io/koala73/worldmonitor-seeders:${WM_IMAGE_TAG:-main}
     container_name: worldmonitor-seeders
+    init: true
     profiles: ["seeders"]
     environment:
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
@@ -134,7 +135,8 @@ services:
       SEED_INTERVAL_SECONDS: "${SEED_INTERVAL_SECONDS:-1800}"
       SEED_TIMEOUT: "${SEED_TIMEOUT:-1800}"
       # The keys run-seeders.sh reads (optional — a seeder without its key skips)
-      NASA_FIRMS_API_KEY: "${NASA_FIRMS_API_KEY:-}"
+      NASA_FIRMS_API_KEY: "${NASA_FIRMS_API_KEY:-${FIRMS_API_KEY:-}}"
+      FIRMS_API_KEY: "${FIRMS_API_KEY:-}"
       AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"
       FRED_API_KEY: "${FRED_API_KEY:-}"
       FINNHUB_API_KEY: "${FINNHUB_API_KEY:-}"

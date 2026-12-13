@@ -21,10 +21,11 @@ ENV npm_config_install_links=true
 # The seeders' runtime dependencies are the ones scripts/package.json declares,
 # the same contract the Railway seeder services run on. --ignore-scripts keeps
 # native helper builds (and their toolchain) out of the image, as in
-# Dockerfile.relay.
+# Dockerfile.relay; optional dependencies stay on so esbuild (used by tsx in
+# seed-five-factor-scorecard.mjs) loads its pinned @esbuild/linux-* binary.
 COPY scripts/package.json scripts/package-lock.json ./scripts/
 COPY scripts/vendor/deepmerge/ ./scripts/vendor/deepmerge/
-RUN npm ci --prefix scripts --omit=dev --omit=optional --ignore-scripts
+RUN npm ci --prefix scripts --omit=dev --ignore-scripts
 
 # Every seed-*.mjs that run-seeders.sh picks up, and its helpers.
 # .dockerignore keeps any host scripts/node_modules out of this copy.
@@ -40,6 +41,7 @@ COPY server/_shared/opinion-classifier.js ./server/_shared/opinion-classifier.js
 COPY api/_seed-envelope.js ./api/_seed-envelope.js
 COPY api/_upstash-json.js ./api/_upstash-json.js
 COPY --chmod=755 docker/seeders-loop.sh /app/seeders-loop.sh
+RUN chown -R node:node /app/scripts/data
 
 ENV NODE_OPTIONS="--dns-result-order=ipv4first"
 USER node

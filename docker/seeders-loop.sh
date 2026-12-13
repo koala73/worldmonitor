@@ -12,11 +12,27 @@ case "$interval" in
     ;;
 esac
 
+child=""
+stop() {
+  if [ -n "$child" ]; then
+    kill -TERM "$child" 2>/dev/null || true
+    wait "$child" 2>/dev/null || true
+  fi
+  exit 0
+}
+trap stop TERM INT
+
 while :; do
   started="$(date +%s)"
-  /app/scripts/run-seeders.sh
+  /app/scripts/run-seeders.sh &
+  child=$!
+  wait "$child"
+  child=""
   elapsed=$(( $(date +%s) - started ))
   if [ "$elapsed" -lt "$interval" ]; then
-    sleep $(( interval - elapsed ))
+    sleep $(( interval - elapsed )) &
+    child=$!
+    wait "$child"
+    child=""
   fi
 done
