@@ -28,8 +28,20 @@ interface ReplacedTypedArray {
   instanceMatches?: boolean;
   /** Start of that array's constructor source, when it is a different one. */
   instanceSource?: string;
+  /** Building that array threw; the constructor details above still hold. */
+  instanceError?: string;
   /** Inspecting the global threw (a hostile getter or proxy trap). */
   error?: string;
+}
+
+/** A thrown value can itself throw when read or converted, so fall back to a fixed string. */
+function describeThrown(thrown: unknown): string {
+  try {
+    const message = thrown instanceof Error ? thrown.message : String(thrown);
+    return typeof message === 'string' ? message.slice(0, SOURCE_PREFIX_LENGTH) : 'unprintable thrown value';
+  } catch {
+    return 'unprintable thrown value';
+  }
 }
 
 /**
@@ -84,9 +96,22 @@ function describeGlobal(name: string, scope: Record<string, unknown>): ReplacedT
     // deck.gl builds arrays with `new Uint32Array(n)`, and luma.gl checks the
     // resulting array's constructor. A proxy can look native and still return
     // another class's instances, so build one and compare.
-    const instanceCtor: unknown = new (ctor as new (length: number) => { constructor: unknown })(0).constructor;
-    const instanceMatches = instanceCtor === ctor;
-    if (native && parent === 'TypedArray' && (ctor as { name?: unknown }).name === name && !accessor && instanceMatches) {
+    let instanceMatches = true;
+    let instanceSource: string | undefined;
+    let instanceError: string | undefined;
+    try {
+      const instanceCtor: unknown = new (ctor as new (length: number) => { constructor: unknown })(0).constructor;
+      if (instanceCtor !== ctor) {
+        instanceMatches = false;
+        instanceSource = constructorSource(instanceCtor).slice(0, SOURCE_PREFIX_LENGTH);
+      }
+    } catch (error) {
+      instanceError = describeThrown(error);
+    }
+    if (
+      native && parent === 'TypedArray' && (ctor as { name?: unknown }).name === name
+      && !accessor && instanceMatches && instanceError === undefined
+    ) {
       return null;
     }
     return {
@@ -94,17 +119,15 @@ function describeGlobal(name: string, scope: Record<string, unknown>): ReplacedT
       parent,
       accessor,
       ...(native ? {} : { sourcePrefix: source.slice(0, SOURCE_PREFIX_LENGTH) }),
-      ...(instanceMatches ? {} : {
-        instanceMatches,
-        instanceSource: constructorSource(instanceCtor).slice(0, SOURCE_PREFIX_LENGTH),
-      }),
+      ...(instanceMatches ? {} : { instanceMatches, instanceSource }),
+      ...(instanceError === undefined ? {} : { instanceError }),
     };
   } catch (error) {
     return {
       native: false,
       parent: '',
       accessor,
-      error: String((error as { message?: unknown } | null)?.message ?? error).slice(0, SOURCE_PREFIX_LENGTH),
+      error: describeThrown(error),
     };
   }
 }
@@ -146,6 +169,7 @@ export function describeTypedArrayGlobals(
     if (entry.sourcePrefix !== undefined) report[`${name}.source`] = entry.sourcePrefix;
     if (entry.instanceMatches !== undefined) report[`${name}.instanceMatches`] = entry.instanceMatches;
     if (entry.instanceSource !== undefined) report[`${name}.instanceSource`] = entry.instanceSource;
+    if (entry.instanceError !== undefined) report[`${name}.instanceError`] = entry.instanceError;
     if (entry.error !== undefined) report[`${name}.error`] = entry.error;
   }
   return report;

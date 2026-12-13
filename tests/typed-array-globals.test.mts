@@ -104,6 +104,35 @@ describe('typed-array global replacement (Sentry WORLDMONITOR-1KQ)', () => {
     assert.match(String(report['Uint32Array.instanceSource']), /^class extends NativeUint32Array/);
   });
 
+  it('keeps the constructor details when building a test array fails', () => {
+    const Lookalike = lookalikeUint32Array();
+    globalThis.Uint32Array = new Proxy(Lookalike, {
+      construct: () => { throw new RangeError('no zero-length arrays'); },
+    });
+    const report = describeTypedArrayGlobals(scope, undefined, 'https://www.worldmonitor.app');
+    assert.deepEqual(report.replaced, ['Uint32Array']);
+    assert.equal(report['Uint32Array.parent'], 'Uint32Array');
+    assert.equal(report['Uint32Array.instanceError'], 'no zero-length arrays');
+    assert.equal('Uint32Array.error' in report, false);
+  });
+
+  it('records an unprintable thrown value and still inspects the other globals', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'Uint32Array')!;
+    const hostile = Object.defineProperty(new Error(), 'message', { get: () => { throw new Error('nested'); } });
+    Object.defineProperty(globalThis, 'Uint32Array', { configurable: true, get: () => { throw Object.create(null); } });
+    const originalFloat = Object.getOwnPropertyDescriptor(globalThis, 'Float32Array')!;
+    Object.defineProperty(globalThis, 'Float32Array', { configurable: true, get: () => { throw hostile; } });
+    try {
+      const report = describeTypedArrayGlobals(scope, undefined, 'https://www.worldmonitor.app');
+      assert.deepEqual(report.replaced, ['Uint32Array', 'Float32Array']);
+      assert.equal(report['Uint32Array.error'], 'unprintable thrown value');
+      assert.equal(report['Float32Array.error'], 'unprintable thrown value');
+    } finally {
+      Object.defineProperty(globalThis, 'Uint32Array', original);
+      Object.defineProperty(globalThis, 'Float32Array', originalFloat);
+    }
+  });
+
   it('survives Sentry normalization of contexts at the default depth', () => {
     globalThis.Uint32Array = lookalikeUint32Array();
     const report = describeTypedArrayGlobals(scope, fakeDocument(['chrome-extension://abc/x.js']), 'https://www.worldmonitor.app');
