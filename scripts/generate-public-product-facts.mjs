@@ -248,8 +248,8 @@ const catalogBundle = {
 };
 
 emit('shared/product-facts.generated.json', json(facts));
-// Plans sold only inside the MCP upgrade flow. Kept out of every public bundle
-// above; api/mcp/checkout.ts is the one reader.
+// Plans sold only through the MCP upgrade page (/mcp-upgrade). Kept out of every public bundle
+// above; api/mcp/plan-offers.ts is the one reader.
 const mcpOfferPlans = json({
   _generated: facts._generated,
   plans: Object.entries(PRODUCT_CATALOG)

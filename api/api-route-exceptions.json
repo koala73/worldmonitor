@@ -339,16 +339,16 @@
       "removal_issue": null
     },
     {
-      "path": "api/mcp/checkout.ts",
+      "path": "api/mcp/plan-offers.ts",
       "category": "external-protocol",
-      "reason": "MCP start_upgrade tool (#9144): plan mapping and the server-side relay to the existing Convex create-checkout action, with its JSON-RPC refusal mapping. Part of the streamable-HTTP MCP surface — not a JSON data API.",
+      "reason": "Plan and MCP-only price that MCP refusals name; the user buys on the pricing page, never through a tool. Part of the streamable-HTTP MCP surface — not a JSON data API.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
     {
       "path": "api/mcp/host-policy.ts",
       "category": "external-protocol",
-      "reason": "Per-host commerce policy for the MCP surface: ChatGPT requests get no start_upgrade tool and inform-only denial copy, per ChatGPT's app submission guidelines. Part of the streamable-HTTP MCP surface — not a JSON data API.",
+      "reason": "Per-host commerce policy for the MCP surface: ChatGPT requests get inform-only denial copy and no plans page link, per ChatGPT's app submission guidelines. Part of the streamable-HTTP MCP surface — not a JSON data API.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },

@@ -8,12 +8,6 @@ export const SPECIALTY_COPY: Record<string, [string, Record<string, string>?]> =
       limit: 'filings-search defaults to 10, max 25. material-events defaults to 25, max 100.',
     },
   ],
-  start_upgrade: [
-    'Create a personal checkout link for the signed-in user. This records Terms of Service acceptance and uses no daily allowance. Only browser payment incurs a charge. Limit 5 calls per 10 minutes. A same-family plan or payment pending under 15 minutes blocks checkout.',
-    {
-      plan: 'Self-serve plan key from recommendedPlan. Free accounts default to Pro.',
-    },
-  ],
   classify_event: [
     'Classify one supplied headline or excerpt into category, level, severity and confidence without fetching news. Classification is null if the result fails enum validation. The WorldMonitor classifier uses temperature 0 and caches each title for 24 hours.',
     {

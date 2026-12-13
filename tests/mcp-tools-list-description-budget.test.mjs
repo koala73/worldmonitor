@@ -170,25 +170,19 @@ describe('api/mcp.ts — tools/list description budget', () => {
       assert.deepEqual(cacheTool.inputSchema.properties.summary, SUMMARY_SCHEMA);
     });
 
-    it('EVERY data tool has the JMESPath schema (only start_upgrade omits it because checkout responses cannot be projected)', async () => {
+    it('EVERY tool has the JMESPath schema', async () => {
       const JMESPATH_SCHEMA = { type: 'string', description: 'JMESPath projection: the result fields to keep.' };
-      const NON_PROJECTABLE_TOOLS = new Set(['start_upgrade']);
       const tools = await getRegistry();
       for (const t of tools) {
-        if (NON_PROJECTABLE_TOOLS.has(t.name)) {
-          assert.equal(t.inputSchema?.properties?.jmespath, undefined, `tool "${t.name}" must omit jmespath schema`);
-          continue;
-        }
         assert.ok(t.inputSchema?.properties?.jmespath, `tool "${t.name}" missing jmespath schema`);
         assert.deepEqual(t.inputSchema.properties.jmespath, JMESPATH_SCHEMA, `tool "${t.name}" jmespath shape differs`);
       }
       // Every data tool carries JMESPath (licence-bearing tools declare an
       // `_attribution` extraction and the dispatcher re-attaches sources after
-      // projection — see shared/attribution-rider.ts). Only `start_upgrade`
-      // opts out via `_noJmespath: true` so checkout URLs cannot be dropped.
+      // projection — see shared/attribution-rider.ts).
       assert.deepEqual(
         tools.filter((t) => !('jmespath' in (t.inputSchema?.properties ?? {}))).map((t) => t.name),
-        ['start_upgrade'],
+        [],
       );
     });
 
