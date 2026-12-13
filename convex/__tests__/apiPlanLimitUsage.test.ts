@@ -1316,18 +1316,30 @@ describe("api plan-limit usage scanner", () => {
     expect((await t.run((ctx) => ctx.db.query("apiPlanLimitNotices").collect())).filter((n) => n.current)).toHaveLength(1);
   });
 
-  test("logs a compact scan summary with blocked dimension/reason counts and no userId", async () => {
+  test("logs a compact scan summary with aggregated blocked dimension/reason counts and no userId", async () => {
     const t = convexTest(schema, modules);
+    await seedEntitlement(t, "user-annual-a", "api_starter_annual");
+    await seedEntitlement(t, "user-annual-b", "api_starter_annual");
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      vi.stubEnv("AXIOM_QUERY_TOKEN", "");
-      await t.action(usageFns.scanApiPlanLimitUsageInternal, { now: NOW, dryRun: true });
+      await t.action(usageFns.scanApiPlanLimitUsageInternal, {
+        now: NOW,
+        dryRun: true,
+        rows: [
+          { userId: "user-annual-a", dimension: "api_daily_requests", usage: 1_200, source: "test" },
+          { userId: "user-annual-b", dimension: "api_daily_requests", usage: 1_500, source: "test" },
+        ],
+      });
       const lines = logSpy.mock.calls.map((args) => args.map(String).join(" "));
       const summaryLine = lines.find((line) => line.includes("[apiPlanLimitUsage]"));
       expect(summaryLine).toBeDefined();
       expect(summaryLine).toContain("dryRun=true");
-      expect(summaryLine).toContain("api_minute_burst:missing_axiom_query_token(1)");
-      expect(summaryLine).toContain("mcp_minute_burst:mcp_burst_telemetry_never_reaches_axiom(1)");
+      expect(summaryLine).toContain("evaluated=2");
+      expect(summaryLine).toContain("api_daily_requests:api_business_not_self_serve(2)");
+      for (const line of lines) {
+        expect(line).not.toContain("user-annual-a");
+        expect(line).not.toContain("user-annual-b");
+      }
     } finally {
       logSpy.mockRestore();
     }
