@@ -1186,7 +1186,7 @@ describe('background work timeout and queue bounds (#12439)', () => {
     void settledPromise.then(() => { probeSettled = true; });
     for (let i = 0; i < 50 && upstreamCount < 2; i += 1) await new Promise((resolve) => setImmediate(resolve));
     assert.equal(upstreamCount, 2, 'probe reached upstream fetch');
-    await advanceMockSeconds(t, 26);
+    await advanceMockSeconds(t, 29);
     assert.equal(probeSignalAborted, true, 'background task budget aborted the hanging probe fetch signal');
     assert.equal(probeSettled, true, 'background probe settles within its bounded task budget');
     assert.equal(upstreamCount, 2, 'only the initial attempt and one bounded probe ran');
@@ -1505,5 +1505,121 @@ describe('background work timeout and queue bounds (#12439)', () => {
       'unconfirmed cache write on 200 returns failed instead of updated',
     );
     assert.equal(fetched200, true, '200 fetch ran before the unconfirmed Redis write');
+
+    // 5. Multi-key countryItems transaction failure (/multi-exec 500) returns failed.
+    redis = createRedisFetch({});
+    let multiExecAttempted = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(input);
+      if (new URL(href).host === 'redis.example') {
+        if (href.endsWith('/multi-exec')) {
+          multiExecAttempted = true;
+          return new Response('multi-exec failed', { status: 500 });
+        }
+        return redis.fetchImpl(input, init);
+      }
+      return new Response(
+        rss(['Story 1', 'Story 2', 'Story 3', 'Story 4', 'Story 5', 'Story 6']),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    assert.equal(
+      await refreshFeedCache(FEED, VARIANT, baseCached, new AbortController().signal, Date.now() + 30_000),
+      'failed',
+      'unconfirmed MULTI/EXEC country-pool write returns failed instead of updated',
+    );
+    assert.equal(multiExecAttempted, true, 'full-variant 6-item parse used /multi-exec');
+
+    // 6. Mid-lock abort returns failed instead of misreporting locked.
+    redis = createRedisFetch({});
+    const midLockAbort = new AbortController();
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(input);
+      if (new URL(href).host === 'redis.example') {
+        midLockAbort.abort();
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      return redis.fetchImpl(input, init);
+    }) as typeof fetch;
+    assert.equal(
+      await refreshFeedCache(FEED, VARIANT, baseCached, midLockAbort.signal, Date.now() + 30_000),
+      'failed',
+      'abort during lock acquisition reports failed instead of locked',
+    );
+  });
+
+  it('completes a background probe across slow Redis lock/read/write and both direct and relay fetch legs within task budget', async (t) => {
+    const startNow = Date.now();
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: startNow });
+    process.env.WS_RELAY_URL = 'https://relay.example';
+    redis = createRedisFetch({});
+
+    const delayWithAbort = (ms: number, signal?: AbortSignal | null): Promise<void> =>
+      new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+
+    const deadline = new AbortController();
+    let probePhase = false;
+    let directAttempts = 0;
+    let relayAttempts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(input);
+      if (new URL(href).host === 'redis.example') {
+        if (probePhase) {
+          const delayMs = href.includes('/get/') ? 1_200 : 4_500;
+          await delayWithAbort(delayMs, init?.signal);
+        }
+        return redis.fetchImpl(input, init);
+      }
+      if (href === FEED.url) {
+        directAttempts += 1;
+        if (directAttempts === 1) {
+          deadline.abort();
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        await delayWithAbort(7_500, init?.signal);
+        return new Response('direct blocked', { status: 503 });
+      }
+      if (href.startsWith('https://relay.example')) {
+        relayAttempts += 1;
+        await delayWithAbort(7_500, init?.signal);
+        return new Response(rss(['Recovered via slow relay after slow Redis']), { status: 200 });
+      }
+      throw new Error(`unexpected fetch ${href}`);
+    }) as typeof fetch;
+
+    const hold = __testing__.createRefreshHold(60_000);
+    hold.buildStarted();
+    await fetchAndParseRss(FEED, VARIANT, deadline.signal, undefined, { afterBuild: hold.add });
+    probePhase = true;
+    hold.buildOver();
+    const waitPromise = hold.handlerOver();
+    assert.ok(waitPromise);
+
+    let settled = false;
+    void waitPromise.then(() => { settled = true; });
+    for (let i = 0; i < 270 && !settled; i += 1) {
+      t.mock.timers.tick(100);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await waitPromise;
+
+    assert.equal(settled, true, 'probe settled within the 28 s task budget despite slow Redis + dual legs');
+    assert.equal(directAttempts, 2, 'foreground attempt + probe direct leg ran');
+    assert.equal(relayAttempts, 1, 'probe relay leg ran after direct failure');
+    assert.equal(cachedEntry()?.items[0]?.title, 'Recovered via slow relay after slow Redis');
   });
 });

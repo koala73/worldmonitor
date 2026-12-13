@@ -1354,14 +1354,6 @@ interface FailedFeedRetry {
 // hours. The country pool, written only by a full parse, must last as long.
 const CACHE_TTL_COUNTRY_S = CACHE_TTL_HEALTHY_S * 2;
 
-/**
- * Stores a parse: digest rows under the feed key, the full variant's
- * retained country rows under their own key (see rssFeedCountryCacheKey).
- * Both keys go in one MULTI/EXEC: two separate writes from concurrent parses
- * could interleave into a feed entry and a pool from different parses, and
- * readers would then drop the pool. Returns the feed entry as stored, which is
- * what a cache hit returns.
- */
 type BackgroundRunOptions = {
   deadlineAt?: number;
   registerWaitUntil?: boolean;
@@ -1395,6 +1387,7 @@ function createRefreshHold(
   let buildsRunning = 0;
   let handlerDone = false;
   let released = false;
+  let expired = false;
   let deadlineAt: number | undefined;
   let resolveReleased: (() => void) | undefined;
   let onWorkOrBuildDone: (() => void) | undefined;
@@ -1412,6 +1405,15 @@ function createRefreshHold(
       clearTimeout(releaseGraceTimer);
       releaseGraceTimer = undefined;
     }
+  };
+
+  const stopTracking = (): void => {
+    expired = true;
+    clearReleaseGraceTimer();
+    const resolve = resolveReleased;
+    resolveReleased = undefined;
+    resolve?.();
+    notifyWorkOrBuildDone();
   };
 
   const launch = (start: BackgroundStarter): void => {
@@ -1443,13 +1445,13 @@ function createRefreshHold(
   const awaitTrackedTasks = async (releasePromise?: Promise<void>): Promise<void> => {
     if (releasePromise) await releasePromise;
     let cursor = 0;
-    while (true) {
-      while (cursor < tasks.length) {
+    while (!expired) {
+      while (cursor < tasks.length && !expired) {
         const batch = tasks.slice(cursor);
         cursor = tasks.length;
         await Promise.allSettled(batch);
       }
-      if (buildsRunning === 0) break;
+      if (buildsRunning === 0 || expired) break;
       await new Promise<void>((resolve) => {
         const prev = onWorkOrBuildDone;
         onWorkOrBuildDone = () => {
@@ -1496,7 +1498,7 @@ function createRefreshHold(
           awaitTrackedTasks(),
           effectiveDeadlineAt,
           undefined,
-        );
+        ).finally(stopTracking);
         return settledPromise;
       }
       const releasePromise = new Promise<void>((resolve) => {
@@ -1515,15 +1517,20 @@ function createRefreshHold(
         awaitTrackedTasks(releasePromise),
         effectiveDeadlineAt,
         undefined,
-      ).finally(() => {
-        clearReleaseGraceTimer();
-        notifyWorkOrBuildDone();
-      });
+      ).finally(stopTracking);
       return settledPromise;
     },
   };
 }
 
+/**
+ * Stores a parse: digest rows under the feed key, the full variant's
+ * retained country rows under their own key (see rssFeedCountryCacheKey).
+ * Both keys go in one MULTI/EXEC: two separate writes from concurrent parses
+ * could interleave into a feed entry and a pool from different parses, and
+ * readers would then drop the pool. Returns `{ entry, written }` where `entry`
+ * is the feed entry as stored and `written` is true when Redis confirmed it.
+ */
 async function writeFeedParseWithStatus(
   feed: ServerFeed,
   variant: string,
@@ -1807,9 +1814,12 @@ const FEED_REFRESH_CONCURRENCY = 20;
 // settle well below it even if refreshQueue backs up across overlapping builds
 // or an upstream stream ignores AbortSignal.
 const BACKGROUND_WORK_DEADLINE_MS = 60_000;
-const BACKGROUND_TASK_TIMEOUT_MS = FEED_TIMEOUT_MS * 2 + 9_000;
+// Covers worst-case Redis lock (5 s) + optional probe cache read (1.5 s) +
+// direct (8 s) + relay (8 s) + cache write (5 s) = 27.5 s, while fitting two
+// full waves (30 s each with abort grace) inside the 60 s background ceiling.
+const BACKGROUND_TASK_TIMEOUT_MS = FEED_TIMEOUT_MS * 2 + REDIS_PIPELINE_TIMEOUT_MS * 2 + 2_000;
 const MIN_PROBE_RETRY_BUDGET_MS = BACKGROUND_TASK_TIMEOUT_MS;
-const MIN_REFRESH_BUDGET_MS = FEED_TIMEOUT_MS + 4_000;
+const MIN_REFRESH_BUDGET_MS = FEED_TIMEOUT_MS * 2 + REDIS_PIPELINE_TIMEOUT_MS * 2;
 const BACKGROUND_ABORT_GRACE_MS = 2_000;
 
 export type FeedRefreshOutcome = 'locked' | 'not-modified' | 'updated' | 'failed';
@@ -1903,8 +1913,8 @@ export async function refreshFeedCache(
     undefined,
     lockIo,
   );
-  if (!locked) return 'locked';
   if (signal.aborted) return 'failed';
+  if (!locked) return 'locked';
 
   // parseRssXml drops items dated too far ahead or behind *now*. An unchanged
   // body can still change which items pass, so reparse it at least hourly, as
