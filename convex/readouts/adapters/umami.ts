@@ -74,6 +74,7 @@ export interface FetchUmamiDailyEventsParams {
   username?: string;
   password?: string;
   fetchImpl?: FetchLike;
+  coordinator?: UmamiRequestCoordinator;
   budgetMs?: number;
   perRequestTimeoutMs?: number;
   now?: number;
@@ -158,6 +159,512 @@ const SLICE_CONCURRENCY = 2;
 const SUBQUERY_CONCURRENCY = 2;
 const EVENT_DATA_PAGE_SIZE = 2000;
 const MAX_EVENT_DATA_PAGES = 15;
+/**
+ * Maximum concurrent HTTP requests against Umami across all specs sharing a
+ * dispatch-scoped coordinator. Prevents multi-spec dispatches from fanning out
+ * to 5 specs x 4 concurrent Postgres queries and saturating abacus.worldmonitor.app.
+ */
+export const UMAMI_SHARED_MAX_CONCURRENCY = 3;
+
+export interface UmamiAuthSession {
+  token: string;
+  /** Opaque coordinator-local identifier for the authenticated credential tuple. */
+  authScopeId: number;
+}
+
+export interface UmamiRequestCoordinator {
+  getToken(opts: {
+    origin: string;
+    username: string;
+    password: string;
+    fetchImpl?: FetchLike;
+    deadlineMs: number;
+    perRequestTimeoutMs: number;
+    signal?: AbortSignal;
+  }): Promise<UmamiAuthSession>;
+  fetchCachedJson<T>(opts: {
+    url: string;
+    headers: Record<string, string>;
+    authScopeId?: number;
+    label: string;
+    fetchImpl?: FetchLike;
+    deadlineMs: number;
+    perRequestTimeoutMs: number;
+    signal?: AbortSignal;
+    /** Shared endpoint-level shape check run inside the single-flight operation. */
+    validateShared?: (raw: unknown) => unknown;
+    /** Caller-specific validation run per waiter so one caller's rejection never fails another. */
+    validate?: (raw: unknown) => T;
+  }): Promise<T>;
+  runQueued<T>(opts: {
+    deadlineMs: number;
+    label: string;
+    signal?: AbortSignal;
+    fn: () => Promise<T>;
+  }): Promise<T>;
+}
+
+interface SharedInFlightEntry<T> {
+  promise: Promise<T>;
+  abortController: AbortController;
+  waiters: number;
+  settled: boolean;
+}
+
+/**
+ * Dispatch-scoped Umami request coordinator:
+ * - Caps total concurrent Umami HTTP requests across all parallel specs (`maxConcurrency`).
+ * - Shares one single-flight `/api/auth/login` bearer token per `(origin, username)`.
+ * - Deduplicates identical read-only GETs (`/metrics`, `/metrics/expanded`, `/event-data/values`)
+ *   via single-flight + success-only caching, with reference-counted waiter isolation so one
+ *   spec aborting never cancels a shared request another spec is still awaiting.
+ * - Keeps raw multi-MB `/event-data` pages uncached (via `runQueued`) to stay light on memory.
+ */
+export function createUmamiCoordinator(opts?: {
+  maxConcurrency?: number;
+  deadlineMs?: number;
+}): UmamiRequestCoordinator {
+  const rawMax = opts?.maxConcurrency;
+  const maxConcurrency =
+    typeof rawMax === "number" && Number.isFinite(rawMax)
+      ? Math.max(1, Math.floor(rawMax))
+      : UMAMI_SHARED_MAX_CONCURRENCY;
+  const coordinatorDeadlineMs = opts?.deadlineMs;
+  const clampTimeoutMs = (ms: number) => Math.min(2_147_483_647, Math.max(1, ms));
+
+  let active = 0;
+  const queue: Array<() => void> = [];
+
+  const release = (): void => {
+    const next = queue.shift();
+    if (next) {
+      next();
+    } else {
+      active = Math.max(0, active - 1);
+    }
+  };
+
+  const acquire = (deadlineMs: number, label: string, signal?: AbortSignal): Promise<void> => {
+    if (signal?.aborted) {
+      return Promise.reject(new AdapterFetchError("aborted", `${label} aborted`, false));
+    }
+    const remaining = deadlineMs - Date.now();
+    if (remaining <= 0) {
+      return Promise.reject(
+        new AdapterFetchError("deadline_exceeded", `${label} exceeded time budget`, true),
+      );
+    }
+    if (active < maxConcurrency) {
+      active++;
+      return Promise.resolve();
+    }
+
+    return new Promise<void>((resolve, reject) => {
+      let done = false;
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+
+      const removeFromQueue = () => {
+        const idx = queue.indexOf(grant);
+        if (idx >= 0) queue.splice(idx, 1);
+      };
+
+      const grant = () => {
+        if (done) {
+          release();
+          return;
+        }
+        done = true;
+        cleanup();
+        resolve();
+      };
+
+      const onAbort = () => {
+        if (done) return;
+        done = true;
+        removeFromQueue();
+        cleanup();
+        reject(new AdapterFetchError("aborted", `${label} aborted`, false));
+      };
+
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        removeFromQueue();
+        cleanup();
+        reject(new AdapterFetchError("deadline_exceeded", `${label} exceeded time budget`, true));
+      }, clampTimeoutMs(remaining));
+
+      if (signal) {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      queue.push(grant);
+    });
+  };
+
+  const runQueued = async <T>(callOpts: {
+    deadlineMs: number;
+    label: string;
+    signal?: AbortSignal;
+    fn: () => Promise<T>;
+  }): Promise<T> => {
+    await acquire(callOpts.deadlineMs, callOpts.label, callOpts.signal);
+    try {
+      return await callOpts.fn();
+    } finally {
+      release();
+    }
+  };
+
+  const awaitShared = <T>(
+    inFlightMap: Map<string, SharedInFlightEntry<T>>,
+    key: string,
+    callOpts: { deadlineMs: number; label: string; signal?: AbortSignal },
+    start: (sharedSignal: AbortSignal, sharedDeadlineMs: number) => Promise<T>,
+    onSuccess: (val: T) => void,
+  ): Promise<T> => {
+    if (callOpts.signal?.aborted) {
+      return Promise.reject(new AdapterFetchError("aborted", `${callOpts.label} aborted`, false));
+    }
+    const remaining = callOpts.deadlineMs - Date.now();
+    if (remaining <= 0) {
+      return Promise.reject(
+        new AdapterFetchError("deadline_exceeded", `${callOpts.label} exceeded time budget`, true),
+      );
+    }
+
+    let entry = inFlightMap.get(key);
+    if (!entry) {
+      const abortController = new AbortController();
+      const sharedDeadlineMs =
+        coordinatorDeadlineMs !== undefined
+          ? Math.max(callOpts.deadlineMs, coordinatorDeadlineMs)
+          : callOpts.deadlineMs;
+      const created: SharedInFlightEntry<T> = {
+        promise: null as unknown as Promise<T>,
+        abortController,
+        waiters: 0,
+        settled: false,
+      };
+      inFlightMap.set(key, created);
+      created.promise = start(abortController.signal, sharedDeadlineMs).then(
+        (val) => {
+          const isCurrent = inFlightMap.get(key) === created;
+          created.settled = true;
+          if (isCurrent) {
+            inFlightMap.delete(key);
+            if (!abortController.signal.aborted && Date.now() < sharedDeadlineMs) {
+              onSuccess(val);
+            }
+          }
+          return val;
+        },
+        (err) => {
+          created.settled = true;
+          if (inFlightMap.get(key) === created) inFlightMap.delete(key);
+          throw err;
+        },
+      );
+      // Prevent UnhandledPromiseRejection if all waiters detach before rejection settles.
+      created.promise.catch(() => {});
+      entry = created;
+    }
+
+    const activeEntry = entry;
+    activeEntry.waiters++;
+
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+
+      const detach = () => {
+        clearTimeout(timer);
+        callOpts.signal?.removeEventListener("abort", onAbort);
+        activeEntry.waiters = Math.max(0, activeEntry.waiters - 1);
+        if (activeEntry.waiters === 0 && !activeEntry.settled) {
+          if (inFlightMap.get(key) === activeEntry) {
+            inFlightMap.delete(key);
+          }
+          activeEntry.abortController.abort(
+            new AdapterFetchError("aborted", `${callOpts.label} aborted`, false),
+          );
+        }
+      };
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        detach();
+        reject(new AdapterFetchError("aborted", `${callOpts.label} aborted`, false));
+      };
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        detach();
+        reject(
+          new AdapterFetchError("deadline_exceeded", `${callOpts.label} exceeded time budget`, true),
+        );
+      }, clampTimeoutMs(remaining));
+
+      if (callOpts.signal) {
+        callOpts.signal.addEventListener("abort", onAbort, { once: true });
+      }
+
+      activeEntry.promise.then(
+        (val) => {
+          if (settled) return;
+          settled = true;
+          detach();
+          if (Date.now() >= callOpts.deadlineMs) {
+            reject(
+              new AdapterFetchError(
+                "deadline_exceeded",
+                `${callOpts.label} exceeded time budget`,
+                true,
+              ),
+            );
+            return;
+          }
+          resolve(val);
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          detach();
+          reject(err);
+        },
+      );
+    });
+  };
+
+  const tokenCache = new Map<string, Map<string, UmamiAuthSession>>();
+  const tokenInFlight = new Map<string, Map<string, SharedInFlightEntry<UmamiAuthSession>>>();
+  const authScopeIds = new Map<string, Map<string, number>>();
+  const headerScopeIds = new Map<string, number>();
+  const fetchScopeIds = new WeakMap<FetchLike, number>();
+  let nextAuthScopeId = 1;
+  let nextHeaderScopeId = 1;
+  let nextFetchScopeId = 1;
+  const jsonCache = new Map<string, unknown>();
+  const jsonInFlight = new Map<string, SharedInFlightEntry<{ value: unknown; cacheable: boolean }>>();
+  const rejectedPayloads = new WeakSet<object>();
+
+  const getFetchScopeId = (fetchImpl?: FetchLike): number => {
+    if (!fetchImpl) return 0;
+    let id = fetchScopeIds.get(fetchImpl);
+    if (id === undefined) {
+      id = nextFetchScopeId++;
+      fetchScopeIds.set(fetchImpl, id);
+    }
+    return id;
+  };
+
+  const getAuthScopeId = (scopeKey: string, password: string): number => {
+    let byPassword = authScopeIds.get(scopeKey);
+    if (!byPassword) {
+      byPassword = new Map<string, number>();
+      authScopeIds.set(scopeKey, byPassword);
+    }
+    let id = byPassword.get(password);
+    if (id === undefined) {
+      id = nextAuthScopeId++;
+      byPassword.set(password, id);
+    }
+    return id;
+  };
+
+  const getHeaderScopeId = (headers: Record<string, string>): number => {
+    const normalized = Object.keys(headers)
+      .sort()
+      .map((k) => `${k.toLowerCase()}:${headers[k] ?? ""}`)
+      .join("\0");
+    let id = headerScopeIds.get(normalized);
+    if (id === undefined) {
+      id = nextHeaderScopeId++;
+      headerScopeIds.set(normalized, id);
+    }
+    return id;
+  };
+
+  const doLogin = async (callOpts: {
+    origin: string;
+    username: string;
+    password: string;
+    authScopeId: number;
+    fetchImpl?: FetchLike;
+    deadlineMs: number;
+    perRequestTimeoutMs: number;
+    signal?: AbortSignal;
+  }): Promise<UmamiAuthSession> => {
+    const login = await runQueued({
+      deadlineMs: callOpts.deadlineMs,
+      label: "umami login",
+      signal: callOpts.signal,
+      fn: () =>
+        fetchJsonWithPolicy<{ token?: unknown }>({
+          url: `${callOpts.origin}/api/auth/login`,
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: callOpts.username, password: callOpts.password }),
+          label: "umami login",
+          fetchImpl: callOpts.fetchImpl,
+          deadlineMs: callOpts.deadlineMs,
+          perRequestTimeoutMs: callOpts.perRequestTimeoutMs,
+          userAgent: UMAMI_UA,
+          signal: callOpts.signal,
+        }),
+    });
+    if (typeof login?.token !== "string" || !login.token) {
+      throw new AdapterFetchError("invalid_token", "umami login returned no token", false);
+    }
+    return { token: login.token, authScopeId: callOpts.authScopeId };
+  };
+
+  return {
+    getToken(callOpts) {
+      if (callOpts.signal?.aborted) {
+        return Promise.reject(new AdapterFetchError("aborted", "umami login aborted", false));
+      }
+      if (callOpts.deadlineMs - Date.now() <= 0) {
+        return Promise.reject(
+          new AdapterFetchError("deadline_exceeded", "umami login exceeded time budget", true),
+        );
+      }
+      const fetchScopeId = getFetchScopeId(callOpts.fetchImpl);
+      const scopeKey = `${fetchScopeId}\0${callOpts.origin}\0${callOpts.username}`;
+      const authScopeId = getAuthScopeId(scopeKey, callOpts.password);
+      const cached = tokenCache.get(scopeKey)?.get(callOpts.password);
+      if (cached !== undefined) {
+        return Promise.resolve(cached);
+      }
+      let scopeInFlight = tokenInFlight.get(scopeKey);
+      if (!scopeInFlight) {
+        scopeInFlight = new Map<string, SharedInFlightEntry<UmamiAuthSession>>();
+        tokenInFlight.set(scopeKey, scopeInFlight);
+      }
+      return awaitShared(
+        scopeInFlight,
+        callOpts.password,
+        { deadlineMs: callOpts.deadlineMs, label: "umami login", signal: callOpts.signal },
+        (sharedSignal, sharedDeadlineMs) =>
+          doLogin({
+            ...callOpts,
+            authScopeId,
+            deadlineMs: sharedDeadlineMs,
+            signal: sharedSignal,
+          }),
+        (session) => {
+          let scopeCache = tokenCache.get(scopeKey);
+          if (!scopeCache) {
+            scopeCache = new Map<string, UmamiAuthSession>();
+            tokenCache.set(scopeKey, scopeCache);
+          }
+          scopeCache.set(callOpts.password, session);
+        },
+      );
+    },
+
+    fetchCachedJson<T>(callOpts: {
+      url: string;
+      headers: Record<string, string>;
+      authScopeId?: number;
+      label: string;
+      fetchImpl?: FetchLike;
+      deadlineMs: number;
+      perRequestTimeoutMs: number;
+      signal?: AbortSignal;
+      validateShared?: (raw: unknown) => unknown;
+      validate?: (raw: unknown) => T;
+    }): Promise<T> {
+      if (callOpts.signal?.aborted) {
+        return Promise.reject(new AdapterFetchError("aborted", `${callOpts.label} aborted`, false));
+      }
+      if (callOpts.deadlineMs - Date.now() <= 0) {
+        return Promise.reject(
+          new AdapterFetchError("deadline_exceeded", `${callOpts.label} exceeded time budget`, true),
+        );
+      }
+      // Include opaque transport, credential, and header scope IDs so separate
+      // logins, headers, or injected fetchImpls never share cached responses and
+      // no secrets enter cache keys.
+      const fetchScopeId = getFetchScopeId(callOpts.fetchImpl);
+      const scopedKey = `${fetchScopeId}\0${callOpts.authScopeId ?? 0}\0${getHeaderScopeId(callOpts.headers)}\0${callOpts.url}`;
+      const markRejected = (val: unknown) => {
+        if (val !== null && typeof val === "object") {
+          rejectedPayloads.add(val);
+        }
+        if (jsonCache.get(scopedKey) === val) {
+          jsonCache.delete(scopedKey);
+        }
+      };
+
+      if (jsonCache.has(scopedKey)) {
+        const cached = jsonCache.get(scopedKey);
+        if (callOpts.validate) {
+          try {
+            return Promise.resolve(callOpts.validate(cached));
+          } catch (err) {
+            markRejected(cached);
+            return Promise.reject(err);
+          }
+        }
+        return Promise.resolve(cached as T);
+      }
+
+      return awaitShared(
+        jsonInFlight,
+        scopedKey,
+        { deadlineMs: callOpts.deadlineMs, label: callOpts.label, signal: callOpts.signal },
+        (sharedSignal, sharedDeadlineMs) =>
+          runQueued({
+            deadlineMs: sharedDeadlineMs,
+            label: callOpts.label,
+            signal: sharedSignal,
+            fn: async () => {
+              const raw = await fetchJsonWithPolicy<unknown>({
+                url: callOpts.url,
+                headers: callOpts.headers,
+                label: callOpts.label,
+                fetchImpl: callOpts.fetchImpl,
+                deadlineMs: sharedDeadlineMs,
+                perRequestTimeoutMs: callOpts.perRequestTimeoutMs,
+                userAgent: UMAMI_UA,
+                signal: sharedSignal,
+              });
+              const value = callOpts.validateShared ? callOpts.validateShared(raw) : raw;
+              return { value, cacheable: false };
+            },
+          }),
+        (settled) => {
+          settled.cacheable = true;
+        },
+      ).then((settled) => {
+        const raw = settled.value;
+        let validated: T;
+        if (callOpts.validate) {
+          try {
+            validated = callOpts.validate(raw);
+          } catch (err) {
+            markRejected(raw);
+            throw err;
+          }
+        } else {
+          validated = raw as T;
+        }
+        const isRejected = raw !== null && typeof raw === "object" && rejectedPayloads.has(raw);
+        if (settled.cacheable && !isRejected) {
+          jsonCache.set(scopedKey, raw);
+        }
+        return validated;
+      });
+    },
+
+    runQueued,
+  };
+}
 
 interface CompiledJointFilterGroup {
   wantedKeys: Set<string>;
@@ -217,6 +724,7 @@ async function fetchSliceJointFilterCounts(opts: {
   group: CompiledJointFilterGroup;
   byJointFilter: Record<string, number>;
   fetchImpl?: FetchLike;
+  coordinator?: UmamiRequestCoordinator;
   deadlineMs: number;
   perRequestTimeoutMs: number;
   signal: AbortSignal;
@@ -231,16 +739,26 @@ async function fetchSliceJointFilterCounts(opts: {
       `${opts.origin}/api/websites/${encodeURIComponent(opts.websiteId)}/event-data` +
       `?startAt=${opts.startAt}&endAt=${opts.endAt}&event=${encodeURIComponent(opts.eventName)}` +
       `&page=${page}&pageSize=${EVENT_DATA_PAGE_SIZE}`;
-    const body = await fetchJsonWithPolicy<unknown>({
-      url: eventDataUrl,
-      headers: opts.authHeaders,
-      label: `umami event-data (${opts.day} ${opts.eventName} page=${page})`,
-      fetchImpl: opts.fetchImpl,
-      deadlineMs: opts.deadlineMs,
-      perRequestTimeoutMs: opts.perRequestTimeoutMs,
-      userAgent: UMAMI_UA,
-      signal: opts.signal,
-    });
+    const label = `umami event-data (${opts.day} ${opts.eventName} page=${page})`;
+    const fetchPage = () =>
+      fetchJsonWithPolicy<unknown>({
+        url: eventDataUrl,
+        headers: opts.authHeaders,
+        label,
+        fetchImpl: opts.fetchImpl,
+        deadlineMs: opts.deadlineMs,
+        perRequestTimeoutMs: opts.perRequestTimeoutMs,
+        userAgent: UMAMI_UA,
+        signal: opts.signal,
+      });
+    const body = opts.coordinator
+      ? await opts.coordinator.runQueued({
+          deadlineMs: opts.deadlineMs,
+          label,
+          signal: opts.signal,
+          fn: fetchPage,
+        })
+      : await fetchPage();
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       throw new AdapterFetchError(
         "unexpected_shape",
@@ -447,23 +965,78 @@ export async function fetchUmamiDailyEvents(
   const perReqTimeoutMs = params.perRequestTimeoutMs ?? 30_000;
   const wantedSet = new Set(params.eventNames);
 
-  try {
-    const login = await fetchJsonWithPolicy<{ token?: unknown }>({
-      url: `${origin}/api/auth/login`,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
-      label: "umami login",
-      fetchImpl: params.fetchImpl,
-      deadlineMs,
-      perRequestTimeoutMs: perReqTimeoutMs,
-      userAgent: UMAMI_UA,
-    });
+  const coordinator = params.coordinator;
 
-    if (typeof login?.token !== "string" || !login.token) {
-      throw new AdapterFetchError("invalid_token", "umami login returned no token", false);
+  try {
+    let token: string;
+    let authScopeId: number | undefined;
+    if (coordinator) {
+      const session = await coordinator.getToken({
+        origin,
+        username,
+        password,
+        fetchImpl: params.fetchImpl,
+        deadlineMs,
+        perRequestTimeoutMs: perReqTimeoutMs,
+      });
+      token = session.token;
+      authScopeId = session.authScopeId;
+    } else {
+      const login = await fetchJsonWithPolicy<{ token?: unknown }>({
+        url: `${origin}/api/auth/login`,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+        label: "umami login",
+        fetchImpl: params.fetchImpl,
+        deadlineMs,
+        perRequestTimeoutMs: perReqTimeoutMs,
+        userAgent: UMAMI_UA,
+      });
+      if (typeof login?.token !== "string" || !login.token) {
+        throw new AdapterFetchError("invalid_token", "umami login returned no token", false);
+      }
+      token = login.token;
     }
-    const authHeaders = { Authorization: `Bearer ${login.token}` };
+    const authHeaders = { Authorization: `Bearer ${token}` };
+
+    const fetchCachedGet = async <T>(
+      url: string,
+      label: string,
+      signal: AbortSignal,
+      validate: (raw: unknown) => T,
+    ): Promise<T> => {
+      if (coordinator) {
+        return coordinator.fetchCachedJson<T>({
+          url,
+          headers: authHeaders,
+          authScopeId,
+          label,
+          fetchImpl: params.fetchImpl,
+          deadlineMs,
+          perRequestTimeoutMs: perReqTimeoutMs,
+          signal,
+          validateShared: (raw) => {
+            if (!Array.isArray(raw)) {
+              throw new AdapterFetchError("unexpected_shape", `${label} not an array`, false);
+            }
+            return raw;
+          },
+          validate,
+        });
+      }
+      const raw = await fetchJsonWithPolicy<unknown>({
+        url,
+        headers: authHeaders,
+        label,
+        fetchImpl: params.fetchImpl,
+        deadlineMs,
+        perRequestTimeoutMs: perReqTimeoutMs,
+        userAgent: UMAMI_UA,
+        signal,
+      });
+      return validate(raw);
+    };
 
     const days: UmamiDailyEventRow[] = [];
     const totals: Record<string, number> = Object.fromEntries(params.eventNames.map((e) => [e, 0]));
@@ -495,23 +1068,25 @@ export async function fetchUmamiDailyEvents(
       const metricsUrl =
         `${origin}/api/websites/${encodeURIComponent(websiteId)}/metrics` +
         `?type=event&startAt=${startAt}&endAt=${endAt}&limit=500`;
-      const rows = await fetchJsonWithPolicy<unknown>({
-        url: metricsUrl,
-        headers: authHeaders,
-        label: `umami metrics (${slice.day})`,
-        fetchImpl: params.fetchImpl,
-        deadlineMs,
-        perRequestTimeoutMs: perReqTimeoutMs,
-        userAgent: UMAMI_UA,
-        signal: batchAbort.signal,
-      });
-
-      if (!Array.isArray(rows)) {
-        throw new AdapterFetchError("unexpected_shape", `umami metrics (${slice.day}) not an array`, false);
-      }
+      const rows = await fetchCachedGet(
+        metricsUrl,
+        `umami metrics (${slice.day})`,
+        batchAbort.signal,
+        (raw): UmamiMetricItem[] => {
+          if (!Array.isArray(raw)) {
+            throw new AdapterFetchError("unexpected_shape", `umami metrics (${slice.day}) not an array`, false);
+          }
+          for (const item of raw as UmamiMetricItem[]) {
+            if (typeof item?.x === "string" && wantedSet.has(item.x)) {
+              requireNonNegativeFinite(item.y, `umami metrics (${slice.day}) ${item.x}`);
+            }
+          }
+          return raw as UmamiMetricItem[];
+        },
+      );
 
       const counts: Record<string, number> = Object.fromEntries(params.eventNames.map((e) => [e, 0]));
-      for (const item of rows as UmamiMetricItem[]) {
+      for (const item of rows) {
         if (typeof item?.x === "string" && wantedSet.has(item.x)) {
           const y = requireNonNegativeFinite(item.y, `umami metrics (${slice.day}) ${item.x}`);
           counts[item.x] = (counts[item.x] ?? 0) + y;
@@ -554,6 +1129,7 @@ export async function fetchUmamiDailyEvents(
             group,
             byJointFilter,
             fetchImpl: params.fetchImpl,
+            coordinator,
             deadlineMs,
             perRequestTimeoutMs: perReqTimeoutMs,
             signal: batchAbort.signal,
@@ -572,24 +1148,25 @@ export async function fetchUmamiDailyEvents(
             const surfUrl =
               `${origin}/api/websites/${encodeURIComponent(websiteId)}/event-data/values` +
               `?startAt=${startAt}&endAt=${endAt}&event=${encodeURIComponent(eventName)}&propertyName=surface`;
-            const surfRows = await fetchJsonWithPolicy<unknown>({
-              url: surfUrl,
-              headers: authHeaders,
-              label: `umami surface (${slice.day} ${eventName})`,
-              fetchImpl: params.fetchImpl,
-              deadlineMs,
-              perRequestTimeoutMs: perReqTimeoutMs,
-              userAgent: UMAMI_UA,
-              signal: batchAbort.signal,
-            });
-            if (!Array.isArray(surfRows)) {
-              throw new AdapterFetchError(
-                "unexpected_shape",
-                `umami surface (${slice.day} ${eventName}) not an array`,
-                false,
-              );
-            }
-            for (const entry of surfRows as UmamiPropertyItem[]) {
+            const surfRows = await fetchCachedGet(
+              surfUrl,
+              `umami surface (${slice.day} ${eventName})`,
+              batchAbort.signal,
+              (raw): UmamiPropertyItem[] => {
+                if (!Array.isArray(raw)) {
+                  throw new AdapterFetchError(
+                    "unexpected_shape",
+                    `umami surface (${slice.day} ${eventName}) not an array`,
+                    false,
+                  );
+                }
+                for (const entry of raw as UmamiPropertyItem[]) {
+                  requireNonNegativeFinite(entry?.total, `umami surface (${slice.day} ${eventName})`);
+                }
+                return raw as UmamiPropertyItem[];
+              },
+            );
+            for (const entry of surfRows) {
               const total = requireNonNegativeFinite(
                 entry?.total,
                 `umami surface (${slice.day} ${eventName})`,
@@ -611,25 +1188,38 @@ export async function fetchUmamiDailyEvents(
             `${origin}/api/websites/${encodeURIComponent(websiteId)}/event-data/values` +
             `?startAt=${startAt}&endAt=${endAt}&event=${encodeURIComponent(split.event)}` +
             `&propertyName=${encodeURIComponent(split.propertyName)}`;
-          const propRows = await fetchJsonWithPolicy<unknown>({
-            url: propUrl,
-            headers: authHeaders,
-            label: `umami prop (${slice.day} ${split.event}.${split.propertyName})`,
-            fetchImpl: params.fetchImpl,
-            deadlineMs,
-            perRequestTimeoutMs: perReqTimeoutMs,
-            userAgent: UMAMI_UA,
-            signal: batchAbort.signal,
-          });
-          if (!Array.isArray(propRows)) {
-            throw new AdapterFetchError(
-              "unexpected_shape",
-              `umami prop (${slice.day} ${split.event}.${split.propertyName}) not an array`,
-              false,
-            );
-          }
+          const propRows = await fetchCachedGet(
+            propUrl,
+            `umami prop (${slice.day} ${split.event}.${split.propertyName})`,
+            batchAbort.signal,
+            (raw): UmamiPropertyItem[] => {
+              if (!Array.isArray(raw)) {
+                throw new AdapterFetchError(
+                  "unexpected_shape",
+                  `umami prop (${slice.day} ${split.event}.${split.propertyName}) not an array`,
+                  false,
+                );
+              }
+              for (const entry of raw as UmamiPropertyItem[]) {
+                if (entry?.value === undefined || entry?.value === null) continue;
+                const valType = typeof entry.value;
+                if (valType !== "string" && valType !== "number" && valType !== "boolean") {
+                  throw new AdapterFetchError(
+                    "unexpected_shape",
+                    `umami prop (${slice.day} ${split.event}.${split.propertyName}) non-scalar property value`,
+                    false,
+                  );
+                }
+                requireNonNegativeFinite(
+                  entry.total,
+                  `umami prop (${slice.day} ${split.event}.${split.propertyName})`,
+                );
+              }
+              return raw as UmamiPropertyItem[];
+            },
+          );
           const dayBucket = byProperty[split.event]![split.propertyName]!;
-          for (const entry of propRows as UmamiPropertyItem[]) {
+          for (const entry of propRows) {
             if (entry?.value === undefined || entry?.value === null) continue;
             const total = requireNonNegativeFinite(
               entry.total,
@@ -652,24 +1242,28 @@ export async function fetchUmamiDailyEvents(
             const pathUrl =
               `${origin}/api/websites/${encodeURIComponent(websiteId)}/metrics/expanded` +
               `?type=path&startAt=${startAt}&endAt=${endAt}&limit=${PATH_PAGE_LIMIT}${offsetParam}`;
-            const pathRows = await fetchJsonWithPolicy<unknown>({
-              url: pathUrl,
-              headers: authHeaders,
-              label: `umami path (${slice.day}${offset > 0 ? ` offset=${offset}` : ""})`,
-              fetchImpl: params.fetchImpl,
-              deadlineMs,
-              perRequestTimeoutMs: perReqTimeoutMs,
-              userAgent: UMAMI_UA,
-              signal: batchAbort.signal,
-            });
-            if (!Array.isArray(pathRows)) {
-              throw new AdapterFetchError(
-                "unexpected_shape",
-                `umami path (${slice.day}) not an array`,
-                false,
-              );
-            }
-            for (const row of pathRows as UmamiExpandedPathItem[]) {
+            const pathRows = await fetchCachedGet(
+              pathUrl,
+              `umami path (${slice.day}${offset > 0 ? ` offset=${offset}` : ""})`,
+              batchAbort.signal,
+              (raw): UmamiExpandedPathItem[] => {
+                if (!Array.isArray(raw)) {
+                  throw new AdapterFetchError(
+                    "unexpected_shape",
+                    `umami path (${slice.day}) not an array`,
+                    false,
+                  );
+                }
+                for (const row of raw as UmamiExpandedPathItem[]) {
+                  if (typeof row?.name !== "string" || !wantedPathSet.has(row.name)) continue;
+                  requireNonNegativeExpandedCount(row.visits, `umami path (${slice.day} ${row.name}) visits`);
+                  requireNonNegativeExpandedCount(row.visitors, `umami path (${slice.day} ${row.name}) visitors`);
+                  requireNonNegativeExpandedCount(row.pageviews, `umami path (${slice.day} ${row.name}) pageviews`);
+                }
+                return raw as UmamiExpandedPathItem[];
+              },
+            );
+            for (const row of pathRows) {
               if (typeof row?.name !== "string" || !wantedPathSet.has(row.name)) continue;
               foundPaths.add(row.name);
               const visits = requireNonNegativeExpandedCount(row.visits, `umami path (${slice.day} ${row.name}) visits`);
