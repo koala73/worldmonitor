@@ -95,7 +95,7 @@ import {
 import { countryMentionTerms, mentionsCountry, normalizeMentionText } from '../../../../shared/country-mention.js';
 import { escapeRegExp } from '../../../../shared/country-headline-match';
 import COUNTRY_REGIONS from '../../../../scripts/shared/iso2-to-region.json';
-import { newsPublisherCoverageKey, newsPublisherReprintsKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
+import { newsPublisherCoverageKeys, newsPublisherReprintsKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
 // @ts-expect-error — JS module, no declaration file
 import { STORY_ALIAS_PUBLISH_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
 import { RSS_FEED_FAILURE_RENEW_SCRIPT, RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.mjs';
@@ -3164,6 +3164,19 @@ function resolveItemOrigin(item: CredibilitySourceItem): {
   return { originPublisher, publisherName, credibilitySource };
 }
 
+// The name an alert for this item shows on its Source: line, as the relay
+// derives it (sourceLabel in scripts/lib/digest-stale-gate.cjs). A coverage
+// key drops a trailing credit only when it is this name (#12434), so the
+// digest that writes the key and the relays that read it agree.
+function alertSourceName(item: ParsedItem): string {
+  const { originPublisher, publisherName } = resolveItemOrigin(item);
+  return (originPublisher && publisherName) || originPublisher || item.source;
+}
+
+function publisherCoverageKeysFor(item: ParsedItem): string[] {
+  return newsPublisherCoverageKeys(item.title, alertSourceName(item));
+}
+
 export function toProtoItem(item: ParsedItem, storyMeta?: ProtoStoryMeta): ProtoNewsItem {
   const { originPublisher: origin, publisherName, credibilitySource } = resolveItemOrigin(item);
   return {
@@ -3651,10 +3664,9 @@ async function recordPublisherCoverage(
 ): Promise<void> {
   const carriers = new Map<string, ParsedItem[]>();
   for (const item of servedItems) {
-    const key = newsPublisherCoverageKey(item.title);
-    if (key && !carriers.has(key)) carriers.set(key, []);
+    for (const key of publisherCoverageKeysFor(item)) if (key && !carriers.has(key)) carriers.set(key, []);
   }
-  for (const item of items) carriers.get(newsPublisherCoverageKey(item.title))?.push(item);
+  for (const item of items) for (const key of publisherCoverageKeysFor(item)) carriers.get(key)?.push(item);
   // The relay scores on this history (#10977), so families that carried one
   // copy count once, as in the build's own corroborationCount (#9095), and a
   // wire reprint counts as the wire. Each merged group is written under one
@@ -5588,6 +5600,7 @@ async function publishAcceptedLabelCounts(response: ListFeedDigestResponse, dead
 
 /** Internal exports for unit tests only — do not import in production code. */
 export const __testing__ = {
+  alertSourceName,
   settleFeedProbes: async (): Promise<void> => {
     while (feedProbes.size > 0) await Promise.all(feedProbes);
   },

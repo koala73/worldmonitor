@@ -9,6 +9,9 @@ import {
   STORY_SIMILARITY_THRESHOLD,
   normalizeStoryText,
   stripAttributionSuffix,
+  stripOwnSourceTail,
+  normalizeNewsStoryTitle,
+  newsPublisherCoverageKey,
   candidateTokens,
   storyVector,
   cosineSimilarity,
@@ -594,6 +597,43 @@ describe('attribution suffixes and length clamp (#4924 review)', () => {
     assert.equal(stripAttributionSuffix('Iran threatens Hormuz - Reuters'), 'Iran threatens Hormuz');
     assert.equal(stripAttributionSuffix('Iran threatens Hormuz - example.com'), 'Iran threatens Hormuz');
     assert.equal(stripAttributionSuffix('Iran-Iraq talks resume'), 'Iran-Iraq talks resume', 'mid-title hyphens untouched');
+  });
+
+  // #12434: Google News appends "<headline> - <publisher>" to every title, and
+  // the publisher list names 17 outlets. Middle East Eye's reprint of a Reuters
+  // headline kept " middle east eye" in its story key and took its own claim.
+  const HEADLINE = 'Death toll in Israel strike on tents sheltering Gaza displaced people rises to two';
+  it('stripOwnSourceTail drops a tail that names the item\'s own source', () => {
+    assert.equal(stripOwnSourceTail(`${HEADLINE} - Middle East Eye`, 'Middle East Eye'), HEADLINE);
+    assert.equal(stripOwnSourceTail(`${HEADLINE} — middle  east eye `, ' Middle East Eye'), HEADLINE, 'case and spacing are not the name');
+    assert.equal(stripOwnSourceTail(`${HEADLINE} | Al-Monitor`, 'Al-Monitor'), HEADLINE, 'a hyphen inside the name stays in the name');
+    assert.equal(stripOwnSourceTail(`${HEADLINE} - Radio Free Europe/Radio Liberty`, 'Radio Free Europe/Radio Liberty'), HEADLINE);
+  });
+
+  it('stripOwnSourceTail keeps every other tail and the whole title when nothing is left', () => {
+    assert.equal(stripOwnSourceTail(`${HEADLINE} - Middle East Eye`, 'Al Jazeera'), `${HEADLINE} - Middle East Eye`, 'another outlet is headline text');
+    assert.equal(stripOwnSourceTail(`${HEADLINE} - Middle East Eye`, ''), `${HEADLINE} - Middle East Eye`);
+    assert.equal(stripOwnSourceTail(`${HEADLINE} - Middle East Eye`, undefined), `${HEADLINE} - Middle East Eye`);
+    assert.equal(stripOwnSourceTail(`${HEADLINE}-Middle East Eye`, 'Middle East Eye'), `${HEADLINE}-Middle East Eye`, 'an unspaced dash is part of a word');
+    assert.equal(stripOwnSourceTail('Live: Iran - Middle East Eye', 'Eye'), 'Live: Iran - Middle East Eye', 'part of a name is not the name');
+    assert.equal(stripOwnSourceTail(' - Middle East Eye', 'Middle East Eye'), ' - Middle East Eye', 'a credit with no headline stays');
+  });
+
+  it('a title with no own-source tail, or one the publisher list already strips, keeps its keys', () => {
+    for (const [title, source] of [
+      [HEADLINE, 'Middle East Eye'],
+      [`${HEADLINE} - Reuters`, 'Reuters'],
+      [`${HEADLINE} - Middle East Eye`, 'Al Jazeera'],
+    ]) {
+      const stripped = stripOwnSourceTail(title, source);
+      assert.equal(normalizeNewsStoryTitle(stripped), normalizeNewsStoryTitle(title), title);
+      assert.equal(newsPublisherCoverageKey(stripped), newsPublisherCoverageKey(title), title);
+    }
+    assert.equal(
+      newsPublisherCoverageKey(stripOwnSourceTail(`${HEADLINE} - Middle East Eye`, 'Middle East Eye')),
+      newsPublisherCoverageKey(`${HEADLINE} - Reuters`),
+      'the reprint and the wire copy share one coverage key',
+    );
   });
 
   it('a pathologically long title does not change identity behavior (clamped, still vectorizes)', () => {

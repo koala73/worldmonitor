@@ -24,6 +24,7 @@ export function stripAttributionSuffix(
   text: string,
   options?: { allowPipe?: boolean },
 ): string;
+export function stripOwnSourceTail(title: string, source?: string | null): string;
 export function candidateTokens(text: string): Set<string>;
 export function setStoryVectorProvider(
   provider: ((text: string) => StoryVector | null) | null,
@@ -42,5 +43,6 @@ export function normalizeNewsStoryTitle(title: string): string;
 export function classifyCacheIdentity(title: string): string;
 export const NEWS_PUBLISHER_COVERAGE_PREFIX: string;
 export function newsPublisherCoverageKey(title: string): string;
+export function newsPublisherCoverageKeys(title: string, source?: string | null): string[];
 export const NEWS_PUBLISHER_REPRINTS_PREFIX: string;
 export function newsPublisherReprintsKey(coverageKey: string): string;

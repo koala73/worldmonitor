@@ -25,7 +25,7 @@ function blockAfter(marker, length = 1200) {
 describe('ais-relay API fan-out tee', () => {
   it('requires the shared id module and tees only the fan-out event types after a confirmed queue push', () => {
     assert.match(relaySrc, /require\('\.\/lib\/occurrence-events\.cjs'\)/);
-    const publish = blockAfter('async function publishNotificationEvent(', 5000);
+    const publish = blockAfter('async function publishNotificationEvent(', 6000);
     assert.match(publish, /const fanout = API_FANOUT_EVENT_TYPES\.has\(eventType\)/);
     // Id first, so the queue message and the tee copy are the same bytes.
     assert.ok(publish.indexOf('occurrenceEventIdFor(eventType, payload, publishedAt)') < publish.indexOf("upstashLpush('wm:events:queue', msg)"));
@@ -45,7 +45,7 @@ describe('ais-relay API fan-out tee', () => {
 
   it('the rss_alert publish site carries category and countryCodes (plural) beside the existing fields', () => {
     const site = blockAfter("eventType: 'rss_alert',", 900);
-    for (const field of ['title,', 'source: meta.sourceLabel || meta.source', 'link: meta.link', 'publishedAt: meta.publishedAt', 'importanceScore', 'corroborationCount', 'category,', 'countryCodes: titleCountryCodes']) {
+    for (const field of ['title,', 'source: alertSourceOf(meta)', 'link: meta.link', 'publishedAt: meta.publishedAt', 'importanceScore', 'corroborationCount', 'category,', 'countryCodes: titleCountryCodes']) {
       assert.ok(site.includes(field), `rss_alert payload must carry ${field}`);
     }
     assert.ok(!/payload:\s*\{[^}]*\bcountryCode:/s.test(site), 'rss_alert stays permissive-unattributed for relay country scopes: no singular countryCode');

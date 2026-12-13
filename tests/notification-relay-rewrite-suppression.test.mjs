@@ -820,6 +820,40 @@ describe('threat clause in a roundup', () => {
   });
 });
 
+// #12434: a copy ending in its own source name ("<headline> - <outlet>") keys
+// on the bare headline, so it shares that alert's anchor id. Per-user dedup
+// keys on the exact title and does not catch it, so the judge still reads it.
+describe('a headline under its own source credit', () => {
+  const BARE = 'Israeli strike hits tents sheltering displaced families in central Gaza';
+
+  async function check(title, source) {
+    const lib = await import('../scripts/lib/news-alert-coverage.mjs');
+    const { newsPublisherCoverageKey } = await import('../scripts/shared/story-identity.js');
+    const now = Date.now();
+    const id = `full:${newsPublisherCoverageKey(BARE).split(':').pop()}`;
+    const pipeline = async () => [{ result: [JSON.stringify({ id, title: BARE }), String(now - 3_600_000)] }];
+    const embed = async titles => titles.map(() => vectorFor('gaza tents strike'));
+    const event = alert(title);
+    event.payload.source = source;
+    const decision = await lib.findRewriteAnchor(event, { now, pipeline, embed, judge: async () => '{"same": 1}' });
+    return { decision, id };
+  }
+
+  it('takes the bare headline\'s anchor id and is still judged against that alert', async () => {
+    const { decision, id } = await check(`${BARE} - Gaza Coast Monitor`, 'Gaza Coast Monitor');
+    assert.equal(decision.id, id);
+    assert.equal(decision.judged, true);
+    assert.deepEqual(decision.anchorIds, [id]);
+  });
+
+  it('leaves an exact repeat to the story key and per-user dedup', async () => {
+    const { decision, id } = await check(BARE, 'Test Wire');
+    assert.equal(decision.id, id);
+    assert.equal(decision.candidates, 0);
+    assert.notEqual(decision.judged, true);
+  });
+});
+
 describe('rewrite judge deadline', () => {
   // A reply after the check's deadline cannot change delivery, so the direct
   // route must not start once the check has given up.

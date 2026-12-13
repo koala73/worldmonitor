@@ -12,7 +12,7 @@ const {
   poolClassifiedDayKey,
   poolClassifiedField,
 } = require('../scripts/lib/digest-stale-gate.cjs');
-const { reachesRealtimeRules, reachesLocalRules } = require('../scripts/lib/news-story-key.cjs');
+const { reachesRealtimeRules, reachesLocalRules, stripOwnSourceTail, alertSourceOf } = require('../scripts/lib/news-story-key.cjs');
 const { isRunningTally } = require('../shared/running-tally.js');
 const { isLiveBlogTopicHeader } = require('../shared/live-blog-topic.js');
 const { isNonEventAlertHeadline } = require('../shared/non-event-alert.js');
@@ -42,7 +42,7 @@ function loadVariant(url, observedErrors, { timeoutMs, digests = [], pools = [],
     readObservedPublishers: async () => new Map(), crossWordingFamilies: async () => new Map(),
     // #10976: a cached critical label goes through the publish path; by
     // default it scores 0 and publishes nothing.
-    reachesRealtimeRules, reachesLocalRules, isRunningTally, isLiveBlogTopicHeader, isNonEventAlertHeadline, upstashSetNx: async () => true,
+    reachesRealtimeRules, reachesLocalRules, stripOwnSourceTail, alertSourceOf, isRunningTally, isLiveBlogTopicHeader, isNonEventAlertHeadline, upstashSetNx: async () => true,
     POOL_CLASSIFIED_TTL_SECONDS, poolClassifiedDayKey, poolClassifiedField,
     shouldDropRelaySourceForTier: () => false, RELAY_GATES_READY: false, RELAY_TIER4_SOURCES: new Set(),
     relayComputeImportanceScore: () => 0, newsAlertClaimKey: () => '', NEWS_STORY_DEDUP_TTL_SECONDS: 86_400,

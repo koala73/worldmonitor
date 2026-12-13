@@ -296,6 +296,43 @@ export function stripAttributionSuffix(text, options) {
   return out;
 }
 
+// A source name is a few words; the scan never reads further back than this.
+const OWN_SOURCE_TAIL_CHARS = 200;
+const HAS_HEADLINE_TEXT_RE = /[\p{L}\p{N}]/u;
+const foldSourceName = (text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * The title without a trailing credit that names the item's own source
+ * (#12434): a spaced dash or bar, then that name in any case or spacing.
+ * Google News appends "<headline> - <publisher>" to every title, and the
+ * publisher list above names only 17 outlets, so a reprint of a wire headline
+ * kept its credit in the story key. Any other tail, and a title with nothing
+ * before the credit, comes back whole.
+ *
+ * Pass the alert's Source: line. Every key built from one item has to use the
+ * same name, or the key splits between the digest that writes it and the
+ * relays that read it.
+ * @param {string} title
+ * @param {string | null | undefined} source
+ */
+export function stripOwnSourceTail(title, source) {
+  if (typeof title !== 'string' || typeof source !== 'string') return title;
+  const name = foldSourceName(source);
+  if (!name) return title;
+  const floor = Math.max(1, title.length - OWN_SOURCE_TAIL_CHARS);
+  for (let i = title.length - 2; i >= floor; i -= 1) {
+    const c = title[i];
+    if (c !== '-' && c !== '–' && c !== '—' && c !== '|') continue;
+    if (!isAttributionSpace(title.charCodeAt(i - 1)) || !isAttributionSpace(title.charCodeAt(i + 1))) continue;
+    if (foldSourceName(title.slice(i + 1)) !== name) continue;
+    let cut = i;
+    while (cut > 0 && isAttributionSpace(title.charCodeAt(cut - 1))) cut -= 1;
+    const head = title.slice(0, cut);
+    return HAS_HEADLINE_TEXT_RE.test(head) ? head : title;
+  }
+  return title;
+}
+
 /**
  * Content tokens WITH the discriminative flags read from the raw
  * (pre-lowercase) text. Callers should pass raw titles — lowercasing
@@ -993,6 +1030,17 @@ export function newsPublisherCoverageKey(title) {
   // wording must not take another headline's publisher count.
   const identity = normalized.split(' ').length >= 4 && stripOutletCredits(title.toLowerCase()) !== null ? normalized : title;
   return `${NEWS_PUBLISHER_COVERAGE_PREFIX}${bytesToHex(sha256(encoder.encode(identity)))}`;
+}
+
+// The keys one copy of a headline is counted under, bare headline first. A
+// copy ending in its own source name (#12434) is the bare headline and its
+// whole title: a feed can repeat that title verbatim, and readers from before
+// #12434 key it whole. Writers record under every key; readers take the key
+// with the larger history, so neither wording loses a publisher it had.
+export function newsPublisherCoverageKeys(title, source) {
+  const whole = newsPublisherCoverageKey(title);
+  const bare = newsPublisherCoverageKey(stripOwnSourceTail(title, source));
+  return [...new Set([bare, whole])].filter(Boolean);
 }
 
 export const NEWS_PUBLISHER_REPRINTS_PREFIX = 'news:publisher-reprints:v1:';
