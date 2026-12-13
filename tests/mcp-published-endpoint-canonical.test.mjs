@@ -26,6 +26,8 @@ import { fileURLToPath } from 'node:url';
 
 import {
   MCP_CANONICAL_ENDPOINT,
+  MCP_CANONICAL_ORIGIN,
+  MCP_CLAUDE_DIRECTORY_PATH,
   MCP_PRODUCT_PATHS,
   MCP_PRODUCTION_ALIAS_LABELS,
 } from '../shared/mcp-host-policy.ts';
@@ -179,8 +181,10 @@ describe('published MCP URLs are the canonical endpoint (#9722)', () => {
   // The places a user copies the URL from when setting up a connector. Each
   // must carry the canonical endpoint itself, not merely avoid a wrong one.
   it('connector setup surfaces carry the canonical endpoint', () => {
+    // The Claude plugin is the exception: it must match the Claude Directory
+    // connector listing (/mcp/claude) so the directory can link the two.
     const plugin = JSON.parse(readFileSync(join(ROOT, 'claude-plugin/.mcp.json'), 'utf8'));
-    assert.equal(plugin.mcpServers.worldmonitor.url, MCP_CANONICAL_ENDPOINT);
+    assert.equal(plugin.mcpServers.worldmonitor.url, `${MCP_CANONICAL_ORIGIN}${MCP_CLAUDE_DIRECTORY_PATH}`);
 
     const registry = JSON.parse(readFileSync(join(ROOT, 'server.json'), 'utf8'));
     assert.ok(registry.remotes?.length, 'server.json lists its remotes');
