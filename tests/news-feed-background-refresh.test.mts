@@ -12,6 +12,7 @@ import {
 import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
+import { runWithUsageScope } from '../server/_shared/usage';
 import { createRedisFetch, type FakeRedisState } from './helpers/fake-upstash-redis.mts';
 
 const FEED = { name: 'Reuters World', url: 'https://feeds.example.org/world.xml' };
@@ -156,6 +157,29 @@ describe('feed cache background refresh', () => {
     release();
     for (let i = 0; i < 50 && cachedEntry().items[0]?.title !== 'Newer story'; i += 1) await new Promise((r) => setTimeout(r, 5));
     assert.equal(cachedEntry().items[0]?.title, 'Newer story', 'the next build reads the refreshed parse');
+  });
+
+  it('counts the background work each request starts, by kind (#12439)', async () => {
+    install(() => new Response(null, { status: 304 }));
+    const scope = (requestId: string) => ({ requestId } as unknown as Parameters<typeof runWithUsageScope>[0]);
+    const due = await parsed(['Story'], { fetchedAt: Date.now() - 10 * 60_000, validators: { etag: '"v1"' } });
+
+    const first = await runWithUsageScope(scope('a'), async () => {
+      seed(due);
+      await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+      seed({ items: [], parsedTotal: 0, droppedUndated: 0, attempt: { source: 'direct', failure: 'direct-error', negativeCache: false }, retryAt: Date.now() - 1 });
+      await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+      return __testing__.backgroundTaskCounts();
+    });
+    assert.deepEqual(first, { refresh: 1, retry: 1, probe: 0 });
+
+    const second = await runWithUsageScope(scope('b'), async () => __testing__.backgroundTaskCounts());
+    assert.deepEqual(second, { refresh: 0, retry: 0, probe: 0 }, 'another request starts from zero');
+
+    seed(due);
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    assert.equal(__testing__.backgroundTaskCounts(), null, 'work started outside a request is not reported as one request\'s');
+    await __testing__.settleFeedProbes();
   });
 
   it('does not ask upstream when the parse is fresh', async () => {

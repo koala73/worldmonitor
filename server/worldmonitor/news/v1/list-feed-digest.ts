@@ -1696,6 +1696,25 @@ export async function refreshFeedCache(
 let refreshesRunning = 0;
 const refreshQueue: Array<() => void> = [];
 
+// What each request started in the background, for the [digest-attempts]
+// line: production logs could not show whether a slow build was one that
+// launched many refreshes (#12439). Work started with no request scope is not
+// counted: it could not be told apart from another request's.
+type BackgroundTaskKind = 'refresh' | 'retry' | 'probe';
+type BackgroundTaskCounts = Record<BackgroundTaskKind, number>;
+const backgroundTasksByRequest = new WeakMap<object, BackgroundTaskCounts>();
+
+function backgroundTaskCounts(): BackgroundTaskCounts | null {
+  const request = getUsageScope();
+  if (!request) return null;
+  let counts = backgroundTasksByRequest.get(request);
+  if (!counts) {
+    counts = { refresh: 0, retry: 0, probe: 0 };
+    backgroundTasksByRequest.set(request, counts);
+  }
+  return counts;
+}
+
 async function withRefreshSlot<T>(task: () => Promise<T>): Promise<T> {
   if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
     await new Promise<void>((resolve) => refreshQueue.push(resolve));
@@ -1707,6 +1726,11 @@ async function withRefreshSlot<T>(task: () => Promise<T>): Promise<T> {
     refreshesRunning -= 1;
     refreshQueue.shift()?.();
   }
+}
+
+function noteBackgroundTask(kind: BackgroundTaskKind): void {
+  const counts = backgroundTaskCounts();
+  if (counts) counts[kind] += 1;
 }
 
 // One probe per feed across concurrent builds; a probe takes at most 16 s.
@@ -1721,6 +1745,7 @@ const feedProbes = new Set<Promise<void>>();
  * cached healthy, and later builds stop waiting on it (#11134).
  */
 function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
+  noteBackgroundTask('probe');
   const probe = withRefreshSlot(async () => {
     const locked = await setCachedJsonIfAbsent(`rss:feed-probe-lock:v1:${variant}:${feed.url}`, 1, FEED_PROBE_LOCK_S);
     if (locked) await fetchAndParseRss(feed, variant, new AbortController().signal);
@@ -1738,6 +1763,7 @@ function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
  * parse; a failure stores it again with a later retryAt.
  */
 function scheduleFailedFeedRetry(feed: ServerFeed, variant: string, readRetryAt: number | undefined): void {
+  noteBackgroundTask('retry');
   const retry = (async () => {
     const lockKey = `rss:feed-retry-lock:v1:${variant}:${feed.url}`;
     if (!await setCachedJsonIfAbsent(lockKey, 1, FAILED_FEED_RETRY_AFTER_MS / 1000)) return;
@@ -1775,6 +1801,7 @@ async function replaceFailedFeedEntry(
 }
 
 function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult): void {
+  noteBackgroundTask('refresh');
   const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, cached)).catch(() => 'failed' as const);
   const ctx = getUsageScope()?.ctx;
   if (ctx) ctx.waitUntil(refresh);
@@ -5034,7 +5061,9 @@ async function buildDigest(
         `[digest-attempts] variant=${variant} lang=${lang} feeds=${allEntries.length} ` +
         `deadline_aborted=${deadlineAborted} prefetch_ms=${prefetchMs} first_start_ms=${attempts.firstStartMs ?? 'n/a'} ` +
         `first_completion_ms=${attempts.firstCompletionMs ?? 'n/a'} final_completion_ms=${attempts.finalCompletionMs ?? 'n/a'} ` +
-        `headroom_ms=${headroomMs} by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
+        `headroom_ms=${headroomMs} background=${JSON.stringify(backgroundTaskCounts() ?? 'n/a')} ` +
+        `refresh_running=${refreshesRunning} refresh_queued=${refreshQueue.length} ` +
+        `by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
       );
     }
 
@@ -5496,6 +5525,10 @@ async function publishAcceptedLabelCounts(response: ListFeedDigestResponse, dead
 export const __testing__ = {
   settleFeedProbes: async (): Promise<void> => {
     while (feedProbes.size > 0) await Promise.all(feedProbes);
+  },
+  backgroundTaskCounts: (): BackgroundTaskCounts | null => {
+    const counts = backgroundTaskCounts();
+    return counts ? { ...counts } : null;
   },
   topFeedCapDrops,
   recordPublisherCoverage,
