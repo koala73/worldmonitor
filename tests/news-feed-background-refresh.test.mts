@@ -26,12 +26,12 @@ const rss = (titles: string[]) => `<?xml version="1.0"?><rss><channel>${titles.m
   <title>${title}</title><link>https://feeds.example.org/story-${i}</link>
   <pubDate>${new Date(Date.now() - (i + 1) * 3_600_000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`;
 
-// Runs the test's clock the given time after FEED's latest refresh slot, so
-// whether an entry is due does not depend on when the suite runs.
-function clockAfterRefreshSlot(t: TestContext, sinceSlot: number) {
+// Runs the test's clock the given time after the feed's latest refresh slot,
+// so whether an entry is due does not depend on when the suite runs.
+function clockAfterRefreshSlot(t: TestContext, sinceSlot: number, feedUrl = FEED.url) {
   const realNow = Date.now;
   const now = realNow();
-  const elapsed = (((now - feedRefreshPhaseMs(FEED.url)) % FEED_REFRESH_AFTER_MS) + FEED_REFRESH_AFTER_MS) % FEED_REFRESH_AFTER_MS;
+  const elapsed = (((now - feedRefreshPhaseMs(feedUrl)) % FEED_REFRESH_AFTER_MS) + FEED_REFRESH_AFTER_MS) % FEED_REFRESH_AFTER_MS;
   const skew = (sinceSlot - elapsed + FEED_REFRESH_AFTER_MS) % FEED_REFRESH_AFTER_MS;
   Date.now = () => realNow() + skew;
   t.after(() => { Date.now = realNow; });
@@ -89,8 +89,11 @@ afterEach(async () => {
 });
 
 describe('feed cache background refresh', () => {
-  it('replaces a regional feed parse cached before the region filter', async () => {
+  it('replaces a regional feed parse cached before the region filter', async (t) => {
     const feed = VARIANT_FEEDS.full!.latam!.find(({ name }) => name === 'Reuters LatAm')!;
+    // The cached read must not start a refresh of its own, which would hold
+    // the lock the explicit refresh below needs.
+    clockAfterRefreshSlot(t, 30_000, feed.url);
     const key = rssFeedCacheKey(VARIANT, feed.url);
     const offRegion = 'Hezbollah chief vows more protests against Lebanese government';
     const onRegion = 'Mexico arrests four mayors';
@@ -621,7 +624,8 @@ describe('failed feed retries (#12439)', () => {
     assert.equal(upstreamCalls.length, 1, 'a failure that is not yet due is neither refetched nor retried');
   });
 
-  it('serves a due failure without waiting on upstream, and the next build reads the recovered feed', async () => {
+  it('serves a due failure without waiting on upstream, and the next build reads the recovered feed', async (t) => {
+    clockAfterRefreshSlot(t, 30_000);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     install(() => new Response(rss(['Back online']), { status: 200 }));
