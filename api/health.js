@@ -5835,11 +5835,14 @@ function composeRiskScoresInputHealth(entry, rawMeta, checks, now, containmentEv
     ? (unfed ? 'COVERAGE_DEGRADED' : 'COVERAGE_PARTIAL')
     : entry.status;
   // A missing, unusable, unreported, or over-quiet input means the served
-  // scores lack that signal, so it is never contained. When every family is
-  // still fed and every dead entry is only a stale-but-contained sibling
-  // source check (the scorer still read and scored its retained last-good
-  // payload), riskScores inherits containment from those source checks while
-  // keeping COVERAGE_PARTIAL visible in problems and dataStatus.
+  // scores lack that signal, so it is never contained. Checking the producer's
+  // own report without sourceStatuses prevents a contained stale sourceCheck
+  // from masking an expired or invalid quietSince clock. When every family is
+  // still fed, every producer input is healthy on its own, and every dead entry
+  // is only a stale-but-contained sibling source check (the scorer still read
+  // and scored its retained last-good payload), riskScores inherits containment
+  // from those source checks while keeping COVERAGE_PARTIAL visible in problems
+  // and dataStatus.
   const existingEvidence = containmentEvidenceByName?.get('riskScores');
   const staleOnlyContained = !unfed
     && ciiInputs.dead.length > 0
@@ -5847,6 +5850,7 @@ function composeRiskScoresInputHealth(entry, rawMeta, checks, now, containmentEv
     && existingEvidence?.usable === true
     && Number.isFinite(existingEvidence.records)
     && existingEvidence.records > 0
+    && assessCiiInputs(meta, now).dead.length === 0
     && ciiInputs.dead.every((item) => (
       item.state === 'stale'
       && typeof item.sourceCheck === 'string'

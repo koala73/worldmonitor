@@ -461,6 +461,36 @@ describe('composeRiskScoresInputHealth', () => {
     assert.equal(isContainedHealthWarning(entry, ctx.containmentEvidenceByName.get('riskScores'), NOW + 11 * MIN), false);
   });
 
+  it('does not contain an over-quiet or invalid-clock input even when its sibling source check is stale and contained', () => {
+    const budget = CII_INPUT_POLICY.inputs.newsInsights.maxQuietMin!;
+    for (const newsInsights of [
+      { state: 'quiet', quietSince: NOW - (budget + 1) * MIN },
+      { state: 'quiet' },
+    ]) {
+      const raw = JSON.stringify(meta({ ...allLive(), acled: { state: 'not_configured' }, newsInsights }));
+      const ctx = {
+        containmentEvidenceByName: new Map([
+          ['newsInsights', { status: 'STALE_SEED', records: 12, usable: true }],
+        ]),
+        keyStrens: new Map([[BOOTSTRAP_KEYS.riskScores, 4096]]),
+        keyErrors: new Map(),
+        keyMetaValues: new Map([[SEED_META.riskScores.key, raw]]),
+        keyMetaErrors: new Map(),
+        now: NOW,
+      };
+      const entry = composeRiskScoresInputHealth(
+        classifyKey('riskScores', BOOTSTRAP_KEYS.riskScores, { allowOnDemand: false }, ctx),
+        raw,
+        { newsInsights: { status: 'STALE_SEED', records: 12 } },
+        NOW,
+        ctx.containmentEvidenceByName,
+      );
+      assert.equal(entry.status, 'COVERAGE_PARTIAL');
+      assert.deepEqual(entry.ciiInputs.unfedFamilies, []);
+      assert.equal(isContainedHealthWarning(entry, ctx.containmentEvidenceByName.get('riskScores'), NOW), false);
+    }
+  });
+
   it('never softens a stronger verdict the seed-meta already earned', () => {
     const entry = riskScoresHealth(meta({ ...allLive(), fires: { state: 'missing' } }, { fetchedAt: NOW - 120 * MIN }));
     assert.equal(entry.status, 'STALE_SEED');
