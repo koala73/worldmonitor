@@ -1177,6 +1177,18 @@ export function decodeFeedBody(bytes: Uint8Array, contentType: string | null): s
   return new TextDecoder().decode(bytes);
 }
 
+function cancelResponseBody(resp: Response): void {
+  void resp.body?.cancel?.().catch(() => {});
+}
+
+function feedHostnameForLog(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return 'invalid-url';
+  }
+}
+
 async function fetchRssText(
   url: string,
   signal: AbortSignal,
@@ -1193,8 +1205,14 @@ async function fetchRssText(
     if (validators?.etag) headers['If-None-Match'] = validators.etag;
     if (validators?.lastModified) headers['If-Modified-Since'] = validators.lastModified;
     const resp = await fetch(url, { headers, signal: controller.signal });
-    if (resp.status === 304 && validators) return { text: null, failure: null, notModified: true };
-    if (!resp.ok) return { text: null, failure: 'direct-error' };
+    if (resp.status === 304 && validators) {
+      cancelResponseBody(resp);
+      return { text: null, failure: null, notModified: true };
+    }
+    if (!resp.ok) {
+      cancelResponseBody(resp);
+      return { text: null, failure: 'direct-error' };
+    }
     // Same 5 MiB ceiling the relay leg enforces; an oversized body throws
     // here and falls through to the relay like any other direct failure.
     const text = decodeFeedBody(
@@ -1237,7 +1255,10 @@ async function fetchViaRelay(url: string, signal: AbortSignal): Promise<RelayTex
       signal: controller.signal,
     });
     status = resp.status;
-    if (!resp.ok) return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
+    if (!resp.ok) {
+      cancelResponseBody(resp);
+      return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
+    }
     const relayText = await resp.text();
     // Relay can also return CF-challenge HTML if the relay's IP is
     // challenged — apply the same sniff to keep the cache clean.
@@ -1341,47 +1362,85 @@ const CACHE_TTL_COUNTRY_S = CACHE_TTL_HEALTHY_S * 2;
  * readers would then drop the pool. Returns the feed entry as stored, which is
  * what a cache hit returns.
  */
+type BackgroundRunOptions = {
+  deadlineAt?: number;
+  registerWaitUntil?: boolean;
+  minBudgetMs?: number;
+};
+
+type BackgroundStarter = (options?: BackgroundRunOptions) => Promise<unknown> | void;
+
 type FeedCacheIoBudget = {
   readDeadlineAt?: number;
   writeDeadlineAt?: number;
   cancelSignal?: AbortSignal;
-  /**
-   * A digest build hands the refreshes it wants here, to start once the
-   * request is over (createRefreshHold). Started as each due feed was read,
-   * they ran alongside the build: in production a build that started 50 or
-   * more took a median 3.4 s, one that started fewer 0.8 s (#12439).
-   */
-  afterBuild?: (start: () => void) => void;
+  suppressBackgroundSchedule?: boolean;
+  afterBuild?: (start: BackgroundStarter, key?: string) => boolean | void;
 };
 
 type RefreshHold = {
-  add: (start: () => void) => void;
+  add: (start: BackgroundStarter, key?: string) => boolean;
   buildStarted: () => void;
   buildOver: () => void;
-  handlerOver: () => void;
+  handlerOver: () => Promise<void> | null;
 };
 
-/**
- * Holds the refreshes one digest request asked for until its handler has its
- * answer and the build it started is over, whichever comes last: after the
- * build the handler still publishes the snapshot before it responds, and a
- * handler that answers at its deadline leaves its build running. After that a
- * late feed read starts its refresh at once.
- */
-function createRefreshHold(): RefreshHold {
-  let held: Array<() => void> = [];
+function createRefreshHold(
+  deadlineMs = BACKGROUND_WORK_DEADLINE_MS,
+  releaseGraceMs = BACKGROUND_ABORT_GRACE_MS,
+): RefreshHold {
+  let held: BackgroundStarter[] = [];
+  const seenKeys = new Set<string>();
+  const tasks: Promise<unknown>[] = [];
   let buildsRunning = 0;
   let handlerDone = false;
-  const releaseIfOver = (): void => {
-    if (!handlerDone || buildsRunning > 0) return;
+  let released = false;
+  let deadlineAt: number | undefined;
+  let resolveReleased: (() => void) | undefined;
+  let releaseGraceTimer: ReturnType<typeof setTimeout> | undefined;
+  let settledPromise: Promise<void> | null | undefined;
+
+  const clearReleaseGraceTimer = (): void => {
+    if (releaseGraceTimer !== undefined) {
+      clearTimeout(releaseGraceTimer);
+      releaseGraceTimer = undefined;
+    }
+  };
+
+  const launch = (start: BackgroundStarter): void => {
+    const result = start(deadlineAt !== undefined ? { deadlineAt, registerWaitUntil: false } : undefined);
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      tasks.push(result as Promise<unknown>);
+    }
+  };
+
+  const release = (): void => {
+    clearReleaseGraceTimer();
+    released = true;
     const starts = held;
     held = [];
-    for (const start of starts) start();
+    if (deadlineAt === undefined || Date.now() < deadlineAt) {
+      for (const start of starts) launch(start);
+    }
+    const resolve = resolveReleased;
+    resolveReleased = undefined;
+    resolve?.();
   };
+
+  const releaseIfOver = (): void => {
+    if (!handlerDone || (!released && buildsRunning > 0)) return;
+    release();
+  };
+
   return {
-    add: (start) => {
+    add: (start, key) => {
+      if (key !== undefined) {
+        if (seenKeys.has(key)) return false;
+        seenKeys.add(key);
+      }
       held.push(start);
       releaseIfOver();
+      return true;
     },
     buildStarted: () => { buildsRunning += 1; },
     buildOver: () => {
@@ -1389,8 +1448,45 @@ function createRefreshHold(): RefreshHold {
       releaseIfOver();
     },
     handlerOver: () => {
+      if (settledPromise !== undefined) return settledPromise;
       handlerDone = true;
-      releaseIfOver();
+      const effectiveDeadlineAt = Date.now() + deadlineMs;
+      deadlineAt = effectiveDeadlineAt;
+      if (buildsRunning === 0 && held.length === 0) {
+        released = true;
+        settledPromise = null;
+        return null;
+      }
+      if (buildsRunning === 0) {
+        releaseIfOver();
+        if (tasks.length === 0) {
+          settledPromise = null;
+          return null;
+        }
+        settledPromise = settleBeforeDeadline(
+          Promise.allSettled(tasks).then(() => undefined),
+          effectiveDeadlineAt,
+          undefined,
+        );
+        return settledPromise;
+      }
+      const releasePromise = new Promise<void>((resolve) => {
+        resolveReleased = resolve;
+      });
+      // If a foreground feed ignores AbortSignal after the handler already
+      // timed out and returned, do not let it starve held probes and retries
+      // for the entire background deadline window (#12439).
+      const graceMs = Math.min(releaseGraceMs, deadlineMs);
+      releaseGraceTimer = setTimeout(() => {
+        releaseGraceTimer = undefined;
+        release();
+      }, graceMs);
+      settledPromise = settleBeforeDeadline(
+        releasePromise.then(() => Promise.allSettled(tasks)).then(() => undefined),
+        effectiveDeadlineAt,
+        undefined,
+      ).finally(clearReleaseGraceTimer);
+      return settledPromise;
     },
   };
 }
@@ -1508,19 +1604,33 @@ export async function fetchAndParseRss(
         // Only a cached prior fetch failure is negative. A valid RSS body
         // can also contain no entries; preserve that successful empty result
         // so cache hits keep the normal `empty` verdict.
-        if (isFailedFeedDue(cached, Date.now())) scheduleFailedFeedRetry(feed, variant, cached.retryAt);
+        if (isFailedFeedDue(cached, Date.now())) {
+          const readRetryAt = cached.retryAt;
+          dispatchBackgroundFeedTask(
+            'retry',
+            variant,
+            feed.url,
+            (options) => scheduleFailedFeedRetry(feed, variant, readRetryAt, options),
+            cacheIo,
+          );
+        }
         return { ...cached, attempt: cachedAttemptFrom(cached.attempt) };
       }
       // Serve the cached parse now; confirm it with upstream after the
       // request, so the next build sees new items without this one waiting.
       // The refresh gets its own copy: the build labels these items in place
       // for its edition (#12282), and a 304 renewal writes the items back.
-      if (isDueForRefresh(cached, Date.now())) {
-        noteBackgroundTask('refresh');
+      if (!cacheIo?.suppressBackgroundSchedule
+        && isDueForRefresh(cached, Date.now())
+        && !inFlightBackgroundTasks.has(backgroundTaskKey('refresh', variant, feed.url))) {
         const copy = structuredClone(cached);
-        const start = () => scheduleFeedRefresh(feed, variant, copy);
-        if (cacheIo?.afterBuild) cacheIo.afterBuild(start);
-        else start();
+        dispatchBackgroundFeedTask(
+          'refresh',
+          variant,
+          feed.url,
+          (options) => scheduleFeedRefresh(feed, variant, copy, options),
+          cacheIo,
+        );
       }
       return cached;
     }
@@ -1556,8 +1666,7 @@ export async function fetchAndParseRss(
     // Filter logs by `[feed-fetch]` to triage. Volume: one line per cache
     // miss or failure retry per feed.
     if (source !== 'direct') {
-      const host = (() => { try { return new URL(feed.url).hostname; } catch { return 'invalid-url'; } })();
-      console.log(`[feed-fetch] variant=${variant} category=? host=${host} source=${source} relay_status=${relayStatus ?? 'n/a'} relay_shape=${relayBodyShape} feed=${feed.name}`);
+      console.log(`[feed-fetch] variant=${variant} category=? host=${feedHostnameForLog(feed.url)} source=${source} relay_status=${relayStatus ?? 'n/a'} relay_shape=${relayBodyShape} feed=${feed.name}`);
     }
 
     if (!text) {
@@ -1583,7 +1692,7 @@ export async function fetchAndParseRss(
       // stored a healthy parse of this feed meanwhile. A retry instead
       // re-stores the failure it read, fenced the same way.
       if (retry) {
-        await replaceFailedFeedEntry(cacheKey, failedEntry, retry.readRetryAt, CACHE_TTL_FAILED_S);
+        await replaceFailedFeedEntry(cacheKey, failedEntry, retry.readRetryAt, CACHE_TTL_FAILED_S, cacheIo);
       } else if (attempt.failure !== 'deadline-abort') {
         if (cacheIo) {
           if (!cacheIo.cancelSignal?.aborted) {
@@ -1601,7 +1710,13 @@ export async function fetchAndParseRss(
           await setCachedJsonIfAbsent(cacheKey, failedEntry, CACHE_TTL_FAILED_S);
         }
       } else {
-        scheduleFeedProbe(feed, variant);
+        dispatchBackgroundFeedTask(
+          'probe',
+          variant,
+          feed.url,
+          (options) => scheduleFeedProbe(feed, variant, options),
+          cacheIo,
+        );
       }
       return empty;
     }
@@ -1631,7 +1746,7 @@ export async function fetchAndParseRss(
       // stored a healthy parse since: an answer with no items replaces only
       // that failure. One with items is as current as any parse stored since.
       const { countryItems: _countryItems, ...entry } = result;
-      await replaceFailedFeedEntry(cacheKey, entry, retry.readRetryAt, ttl);
+      await replaceFailedFeedEntry(cacheKey, entry, retry.readRetryAt, ttl, cacheIo);
       return entry;
     }
     return await writeFeedParse(feed, variant, result, ttl, cacheIo);
@@ -1654,8 +1769,30 @@ export const FEED_REFRESH_AFTER_MS = 5 * 60_000;
 const FEED_REFRESH_LOCK_S = 120;
 // Bounds a build's background fan-out; the rest wait for a free slot.
 const FEED_REFRESH_CONCURRENCY = 20;
+// Hard post-response wall-clock ceiling for background feed tasks (#12439).
+// Vercel's Fluid Compute timeout is 300 s; every ctx.waitUntil promise must
+// settle well below it even if refreshQueue backs up across overlapping builds
+// or an upstream stream ignores AbortSignal.
+const BACKGROUND_WORK_DEADLINE_MS = 60_000;
+const BACKGROUND_TASK_TIMEOUT_MS = FEED_TIMEOUT_MS * 2 + 9_000;
+const MIN_PROBE_RETRY_BUDGET_MS = FEED_TIMEOUT_MS * 2 + 3_000;
+const BACKGROUND_ABORT_GRACE_MS = 2_000;
 
 export type FeedRefreshOutcome = 'locked' | 'not-modified' | 'updated' | 'failed';
+
+function redisIoOptions(
+  deadlineAt?: number,
+  signal?: AbortSignal,
+): { timeoutMs?: number; signal?: AbortSignal } | undefined | null {
+  if (signal?.aborted) return null;
+  const timeoutMs = deadlineAt !== undefined ? redisTimeoutForDeadline(deadlineAt) : undefined;
+  if (deadlineAt !== undefined && timeoutMs === undefined) return null;
+  if (timeoutMs === undefined && !signal) return undefined;
+  return {
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(signal ? { signal } : {}),
+  };
+}
 
 /**
  * Re-dates the entry a refresh read, only while Redis still holds that parse
@@ -1664,11 +1801,17 @@ export type FeedRefreshOutcome = 'locked' | 'not-modified' | 'updated' | 'failed
  * rewrite would restore the older entry and orphan the newer pool. An entry
  * from before the split still carries its pool inline and is renewed as it is.
  */
-async function renewFeedEntry(cacheKey: string, renewed: ParseResult): Promise<void> {
+async function renewFeedEntry(
+  cacheKey: string,
+  renewed: ParseResult,
+  options?: { signal?: AbortSignal; deadlineAt?: number },
+): Promise<boolean> {
+  const io = redisIoOptions(options?.deadlineAt, options?.signal);
+  if (io === null) return false;
   const parsedAt = renewed.parsedAt;
   if (typeof parsedAt !== 'number') {
-    await setCachedJson(cacheKey, renewed, CACHE_TTL_HEALTHY_S);
-    return;
+    await setCachedJson(cacheKey, renewed, CACHE_TTL_HEALTHY_S, false, io);
+    return true;
   }
   // The conditional request starts inside the hour but its 304 can land
   // later; never keep the entry past the pool its parse wrote. The expiry is
@@ -1676,18 +1819,24 @@ async function renewFeedEntry(cacheKey: string, renewed: ParseResult): Promise<v
   const now = Date.now();
   const expiresAtMs = Math.min(now + CACHE_TTL_HEALTHY_S * 1000, parsedAt + CACHE_TTL_COUNTRY_S * 1000);
   const ttlSeconds = Math.floor((expiresAtMs - now) / 1000);
-  if (ttlSeconds <= 0) return;
+  if (ttlSeconds <= 0) return true;
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     // The sidecar cache is synchronous, so this compare and set cannot interleave.
     const { sidecarCacheGet, sidecarCacheSet } = await import('../../../_shared/sidecar-cache');
     const current = sidecarCacheGet(cacheKey) as { parsedAt?: unknown } | null;
     if (current?.parsedAt === parsedAt) sidecarCacheSet(cacheKey, renewed, ttlSeconds);
-    return;
+    return true;
   }
-  await runRedisPipeline([[
-    'EVAL', RSS_FEED_RENEW_SCRIPT, 1, cacheKey,
-    String(parsedAt), JSON.stringify(renewed), String(expiresAtMs),
-  ]]);
+  await runRedisPipeline(
+    [[
+      'EVAL', RSS_FEED_RENEW_SCRIPT, 1, cacheKey,
+      String(parsedAt), JSON.stringify(renewed), String(expiresAtMs),
+    ]],
+    false,
+    io?.timeoutMs,
+    io?.signal,
+  );
+  return true;
 }
 
 export function isDueForRefresh(cached: ParseResult, now: number): boolean {
@@ -1706,10 +1855,21 @@ export async function refreshFeedCache(
   variant: string,
   cached: ParseResult,
   signal: AbortSignal = AbortSignal.timeout(FEED_TIMEOUT_MS * 2),
+  deadlineAt?: number,
 ): Promise<FeedRefreshOutcome> {
+  const lockIo = redisIoOptions(deadlineAt, signal);
+  if (lockIo === null) return 'failed';
   const cacheKey = rssFeedCacheKey(variant, feed.url);
-  const locked = await setCachedJsonIfAbsent(`rss:feed-refresh-lock:v1:${variant}:${feed.url}`, 1, FEED_REFRESH_LOCK_S);
+  const locked = await setCachedJsonIfAbsent(
+    `rss:feed-refresh-lock:v1:${variant}:${feed.url}`,
+    1,
+    FEED_REFRESH_LOCK_S,
+    false,
+    undefined,
+    lockIo,
+  );
   if (!locked) return 'locked';
+  if (signal.aborted) return 'failed';
 
   // parseRssXml drops items dated too far ahead or behind *now*. An unchanged
   // body can still change which items pass, so reparse it at least hourly, as
@@ -1719,18 +1879,19 @@ export async function refreshFeedCache(
     && cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url);
   const direct = await fetchRssText(feed.url, signal, conditional ? cached.validators : undefined);
   if (direct.notModified) {
-    if (!conditional) return 'failed';
-    await renewFeedEntry(cacheKey, { ...cached, fetchedAt: Date.now() });
-    return 'not-modified';
+    if (!conditional || signal.aborted) return 'failed';
+    const renewed = await renewFeedEntry(cacheKey, { ...cached, fetchedAt: Date.now() }, { signal, deadlineAt });
+    return renewed ? 'not-modified' : 'failed';
   }
   let text = direct.text;
   let source: 'direct' | 'relay' = 'direct';
-  if (!text) {
+  if (!text && !signal.aborted) {
     const relay = await fetchViaRelay(feed.url, signal);
     if (!relay.text) return 'failed';
     text = relay.text;
     source = 'relay';
   }
+  if (!text || signal.aborted) return 'failed';
   const parsed = parseRssXml(text, feed, variant);
   // parsedTotal counts titled entries before the date gates, so it can be
   // positive with nothing usable. Only a parse with items replaces a healthy one.
@@ -1743,12 +1904,16 @@ export async function refreshFeedCache(
     parsedAt: now,
   };
   if (source === 'direct' && direct.validators) result.validators = direct.validators;
-  await writeFeedParse(feed, variant, result, CACHE_TTL_HEALTHY_S);
+  await writeFeedParse(feed, variant, result, CACHE_TTL_HEALTHY_S, {
+    cancelSignal: signal,
+    ...(deadlineAt !== undefined ? { writeDeadlineAt: deadlineAt } : {}),
+  });
   return 'updated';
 }
 
 let refreshesRunning = 0;
 const refreshQueue: Array<() => void> = [];
+const inFlightBackgroundTasks = new Set<string>();
 
 // What each request started in the background, for the [digest-attempts]
 // line: production logs could not show whether a slow build was one that
@@ -1757,6 +1922,10 @@ const refreshQueue: Array<() => void> = [];
 type BackgroundTaskKind = 'refresh' | 'retry' | 'probe';
 type BackgroundTaskCounts = Record<BackgroundTaskKind, number>;
 const backgroundTasksByRequest = new WeakMap<object, BackgroundTaskCounts>();
+
+function backgroundTaskKey(kind: BackgroundTaskKind, variant: string, feedUrl: string): string {
+  return `${kind}:${variant}:${feedUrl}`;
+}
 
 function backgroundTaskCounts(): BackgroundTaskCounts | null {
   const request = getUsageScope();
@@ -1769,17 +1938,119 @@ function backgroundTaskCounts(): BackgroundTaskCounts | null {
   return counts;
 }
 
-async function withRefreshSlot<T>(task: () => Promise<T>): Promise<T> {
+interface RefreshSlotMeta {
+  kind: BackgroundTaskKind;
+  variant: string;
+  feedName: string;
+  feedUrl: string;
+}
+
+interface RefreshSlotOptions {
+  deadlineAt?: number;
+  taskTimeoutMs?: number;
+  abortGraceMs?: number;
+  minBudgetMs?: number;
+  meta?: RefreshSlotMeta;
+}
+
+async function withRefreshSlot<T>(
+  task: (signal: AbortSignal, taskDeadlineAt: number) => Promise<T>,
+  options?: RefreshSlotOptions,
+): Promise<T | undefined> {
+  const enqueuedAt = Date.now();
+  const deadlineAt = options?.deadlineAt ?? (enqueuedAt + BACKGROUND_WORK_DEADLINE_MS);
+  const taskTimeoutMs = options?.taskTimeoutMs ?? BACKGROUND_TASK_TIMEOUT_MS;
+  const abortGraceMs = options?.abortGraceMs ?? BACKGROUND_ABORT_GRACE_MS;
+  const minBudgetMs = options?.minBudgetMs ?? 1;
+
   if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
-    await new Promise<void>((resolve) => refreshQueue.push(resolve));
+    const waitBudgetMs = deadlineAt - minBudgetMs - Date.now();
+    if (waitBudgetMs <= 0) return undefined;
+    const acquired = await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const waiter = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(waitTimer);
+        resolve(true);
+      };
+      const waitTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const idx = refreshQueue.indexOf(waiter);
+        if (idx >= 0) refreshQueue.splice(idx, 1);
+        resolve(false);
+      }, waitBudgetMs);
+      refreshQueue.push(waiter);
+    });
+    if (!acquired) return undefined;
+  } else {
+    if (deadlineAt - Date.now() < minBudgetMs) return undefined;
+    refreshesRunning += 1;
   }
-  refreshesRunning += 1;
+
+  let slotReleased = false;
+  const releaseSlot = (): void => {
+    if (slotReleased) return;
+    slotReleased = true;
+    const next = refreshQueue.shift();
+    if (next) {
+      next();
+    } else {
+      refreshesRunning -= 1;
+    }
+  };
+
+  const runStartedAt = Date.now();
+  const remainingMs = Math.min(taskTimeoutMs, deadlineAt - runStartedAt);
+  if (remainingMs < minBudgetMs) {
+    releaseSlot();
+    return undefined;
+  }
+
+  const taskDeadlineAt = runStartedAt + remainingMs;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => {
+    controller.abort(new Error('background feed task timeout'));
+  }, remainingMs);
+
+  let settled = false;
+  let hardTimer: ReturnType<typeof setTimeout> | undefined;
+  let taskPromise: Promise<T>;
   try {
-    return await task();
-  } finally {
-    refreshesRunning -= 1;
-    refreshQueue.shift()?.();
+    taskPromise = Promise.resolve(task(controller.signal, taskDeadlineAt));
+  } catch (err) {
+    clearTimeout(abortTimer);
+    releaseSlot();
+    throw err;
   }
+
+  return await new Promise<T | undefined>((resolve, reject) => {
+    const finish = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(abortTimer);
+      if (hardTimer !== undefined) clearTimeout(hardTimer);
+      releaseSlot();
+      fn();
+    };
+
+    hardTimer = setTimeout(() => {
+      const meta = options?.meta;
+      const host = meta ? feedHostnameForLog(meta.feedUrl) : 'unknown';
+      console.warn(
+        `[feed-background] hung-task kind=${meta?.kind ?? 'unknown'} variant=${meta?.variant ?? '?'} ` +
+        `host=${host} feed=${meta?.feedName ?? '?'} wait_ms=${runStartedAt - enqueuedAt} ` +
+        `run_ms=${Date.now() - runStartedAt} running=${refreshesRunning} queued=${refreshQueue.length}`,
+      );
+      finish(() => resolve(undefined));
+    }, remainingMs + abortGraceMs);
+
+    taskPromise.then(
+      (value) => finish(() => resolve(value)),
+      (err) => finish(() => reject(err)),
+    );
+  });
 }
 
 function noteBackgroundTask(kind: BackgroundTaskKind): void {
@@ -1787,46 +2058,127 @@ function noteBackgroundTask(kind: BackgroundTaskKind): void {
   if (counts) counts[kind] += 1;
 }
 
-// One probe per feed across concurrent builds; a probe takes at most 16 s.
-const FEED_PROBE_LOCK_S = 30;
-const feedProbes = new Set<Promise<void>>();
-
-/**
- * A feed the digest deadline cut was never judged on its own timeouts, and a
- * feed that started late in the build is cut before them every time. Fetch it
- * again after the response with no deadline, so its own 8 s direct and relay
- * timers decide: a feed that hangs is cached as failed, a healthy one is
- * cached healthy, and later builds stop waiting on it (#11134).
- */
-function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
-  noteBackgroundTask('probe');
-  const probe = withRefreshSlot(async () => {
-    const locked = await setCachedJsonIfAbsent(`rss:feed-probe-lock:v1:${variant}:${feed.url}`, 1, FEED_PROBE_LOCK_S);
-    if (locked) await fetchAndParseRss(feed, variant, new AbortController().signal);
-  }).catch(() => undefined);
-  feedProbes.add(probe);
-  void probe.finally(() => feedProbes.delete(probe));
-  const ctx = getUsageScope()?.ctx;
-  if (ctx) ctx.waitUntil(probe);
+function dispatchBackgroundFeedTask(
+  kind: BackgroundTaskKind,
+  variant: string,
+  feedUrl: string,
+  start: BackgroundStarter,
+  cacheIo?: FeedCacheIoBudget,
+): void {
+  if (cacheIo?.suppressBackgroundSchedule) return;
+  const key = backgroundTaskKey(kind, variant, feedUrl);
+  if (inFlightBackgroundTasks.has(key)) return;
+  if (cacheIo?.afterBuild) {
+    if (cacheIo.afterBuild(start, key) !== false) noteBackgroundTask(kind);
+    return;
+  }
+  noteBackgroundTask(kind);
+  void start();
 }
 
-/**
- * Retries a cached failure after the response (#12439), once across
- * concurrent builds and at most once per retry interval, even when the store
- * after a failed retry does not land. A success replaces the failure with the
- * parse; a failure stores it again with a later retryAt.
- */
-function scheduleFailedFeedRetry(feed: ServerFeed, variant: string, readRetryAt: number | undefined): void {
-  noteBackgroundTask('retry');
-  const retry = (async () => {
-    const lockKey = `rss:feed-retry-lock:v1:${variant}:${feed.url}`;
-    if (!await setCachedJsonIfAbsent(lockKey, 1, FAILED_FEED_RETRY_AFTER_MS / 1000)) return;
-    await withRefreshSlot(() => fetchAndParseRss(feed, variant, new AbortController().signal, undefined, undefined, { readRetryAt }));
-  })().catch(() => undefined);
-  feedProbes.add(retry);
-  void retry.finally(() => feedProbes.delete(retry));
-  const ctx = getUsageScope()?.ctx;
-  if (ctx) ctx.waitUntil(retry);
+// One probe per feed across concurrent builds; a probe takes at most 16 s.
+const FEED_PROBE_LOCK_S = 30;
+const feedProbes = new Set<Promise<unknown>>();
+
+function runBackgroundFeedTask<T>(
+  kind: BackgroundTaskKind,
+  feed: ServerFeed,
+  variant: string,
+  task: (signal: AbortSignal, taskDeadlineAt: number) => Promise<T>,
+  options?: BackgroundRunOptions,
+): Promise<T | undefined> {
+  const key = backgroundTaskKey(kind, variant, feed.url);
+  if (inFlightBackgroundTasks.has(key)) return Promise.resolve(undefined);
+  inFlightBackgroundTasks.add(key);
+
+  const promise = withRefreshSlot(task, {
+    deadlineAt: options?.deadlineAt,
+    minBudgetMs: options?.minBudgetMs,
+    meta: { kind, variant, feedName: feed.name, feedUrl: feed.url },
+  })
+    .catch(() => undefined)
+    .finally(() => {
+      inFlightBackgroundTasks.delete(key);
+      feedProbes.delete(promise);
+    });
+
+  feedProbes.add(promise);
+  if (options?.registerWaitUntil !== false) {
+    const ctx = getUsageScope()?.ctx;
+    if (ctx) ctx.waitUntil(promise);
+  }
+  return promise;
+}
+
+function scheduleBoundedFeedFetch(
+  kind: 'probe' | 'retry',
+  lockPrefix: string,
+  lockTtlSeconds: number,
+  feed: ServerFeed,
+  variant: string,
+  options?: BackgroundRunOptions,
+  retry?: FailedFeedRetry,
+): Promise<void> {
+  return runBackgroundFeedTask(
+    kind,
+    feed,
+    variant,
+    async (signal, taskDeadlineAt) => {
+      const lockIo = redisIoOptions(taskDeadlineAt, signal);
+      if (lockIo === null) return;
+      const locked = await setCachedJsonIfAbsent(
+        `${lockPrefix}${variant}:${feed.url}`,
+        1,
+        lockTtlSeconds,
+        false,
+        undefined,
+        lockIo,
+      );
+      if (!locked || signal.aborted) return;
+      await fetchAndParseRss(
+        feed,
+        variant,
+        signal,
+        undefined,
+        {
+          readDeadlineAt: taskDeadlineAt,
+          writeDeadlineAt: taskDeadlineAt,
+          cancelSignal: signal,
+          suppressBackgroundSchedule: true,
+        },
+        retry,
+      );
+    },
+    {
+      ...options,
+      minBudgetMs: options?.minBudgetMs ?? MIN_PROBE_RETRY_BUDGET_MS,
+    },
+  ).then(() => undefined);
+}
+
+function scheduleFeedProbe(
+  feed: ServerFeed,
+  variant: string,
+  options?: BackgroundRunOptions,
+): Promise<void> {
+  return scheduleBoundedFeedFetch('probe', 'rss:feed-probe-lock:v1:', FEED_PROBE_LOCK_S, feed, variant, options);
+}
+
+function scheduleFailedFeedRetry(
+  feed: ServerFeed,
+  variant: string,
+  readRetryAt: number | undefined,
+  options?: BackgroundRunOptions,
+): Promise<void> {
+  return scheduleBoundedFeedFetch(
+    'retry',
+    'rss:feed-retry-lock:v1:',
+    FAILED_FEED_RETRY_AFTER_MS / 1000,
+    feed,
+    variant,
+    options,
+    { readRetryAt },
+  );
 }
 
 /**
@@ -1838,7 +2190,9 @@ async function replaceFailedFeedEntry(
   entry: ParseResult,
   readRetryAt: number | undefined,
   ttlSeconds: number,
+  cacheIo?: FeedCacheIoBudget,
 ): Promise<void> {
+  if (cacheIo?.cancelSignal?.aborted) return;
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     // The sidecar cache is synchronous, so this compare and set cannot interleave.
     const { sidecarCacheGet, sidecarCacheSet } = await import('../../../_shared/sidecar-cache');
@@ -1848,17 +2202,32 @@ async function replaceFailedFeedEntry(
     }
     return;
   }
-  await runRedisPipeline([[
-    'EVAL', RSS_FEED_FAILURE_RENEW_SCRIPT, 1, cacheKey,
-    readRetryAt === undefined ? '' : String(readRetryAt), JSON.stringify(entry), String(ttlSeconds),
-  ]]);
+  const io = redisIoOptions(cacheIo?.writeDeadlineAt, cacheIo?.cancelSignal);
+  if (io === null) return;
+  await runRedisPipeline(
+    [[
+      'EVAL', RSS_FEED_FAILURE_RENEW_SCRIPT, 1, cacheKey,
+      readRetryAt === undefined ? '' : String(readRetryAt), JSON.stringify(entry), String(ttlSeconds),
+    ]],
+    false,
+    io?.timeoutMs,
+    io?.signal,
+  );
 }
 
-function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult): void {
-  const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, cached)).catch(() => 'failed' as const);
-  const ctx = getUsageScope()?.ctx;
-  if (ctx) ctx.waitUntil(refresh);
-  else void refresh;
+function scheduleFeedRefresh(
+  feed: ServerFeed,
+  variant: string,
+  cached: ParseResult,
+  options?: BackgroundRunOptions,
+): Promise<FeedRefreshOutcome> {
+  return runBackgroundFeedTask(
+    'refresh',
+    feed,
+    variant,
+    (signal, taskDeadlineAt) => refreshFeedCache(feed, variant, cached, signal, taskDeadlineAt),
+    options,
+  ).then((outcome) => outcome ?? 'failed');
 }
 
 // Date-tag priority lists. RSS feeds typically carry <pubDate>; Atom carries
@@ -3241,7 +3610,11 @@ export async function listFeedDigest(
     const digest = await listWholeFeedDigest(ctx, req, refreshHold);
     return category ? sliceDigestCategory(digest, category) : digest;
   } finally {
-    refreshHold.handlerOver();
+    const backgroundWork = refreshHold.handlerOver();
+    if (backgroundWork) {
+      const usageCtx = getUsageScope()?.ctx;
+      if (usageCtx) usageCtx.waitUntil(backgroundWork);
+    }
   }
 }
 
