@@ -10,7 +10,7 @@ import { isDesktopRuntime } from '@/config/desktop-runtime';
  * it for the avatar. So any session token counts, expired or not (the token
  * lives about a minute, so a returning user's is usually expired), as does a
  * client UAT above zero. Clerk writes `0` once it confirms a signed-out browser.
- * Both names may carry an instance suffix (`__session_<suffix>`).
+ * Both names may carry an instance suffix (`__client_uat_Az-SfkGd` in production).
  */
 export function hasClerkSessionCookie(cookieHeader: string): boolean {
   if (typeof cookieHeader !== 'string') return false;
@@ -19,8 +19,8 @@ export function hasClerkSessionCookie(cookieHeader: string): boolean {
     if (eq < 0) continue;
     const name = part.slice(0, eq).trim();
     const value = part.slice(eq + 1).trim();
-    if (/^__session(_\w+)?$/.test(name) && value !== '') return true;
-    if (/^__client_uat(_\w+)?$/.test(name) && /^\d+$/.test(value) && Number(value) > 0) return true;
+    if (/^__session(_[\w-]+)?$/.test(name) && value !== '') return true;
+    if (/^__client_uat(_[\w-]+)?$/.test(name) && /^\d+$/.test(value) && Number(value) > 0) return true;
   }
   return false;
 }

@@ -17,17 +17,17 @@ describe('hasClerkSessionCookie', () => {
 
   it('is false for a browser Clerk marked signed out', () => {
     assert.equal(hasClerkSessionCookie('__client_uat=0'), false);
-    assert.equal(hasClerkSessionCookie('a=1; __client_uat_Ab3dEf9h=0; b=2'), false);
+    assert.equal(hasClerkSessionCookie('a=1; __client_uat_Az-SfkGd=0; b=2'), false);
   });
 
   it('is true when the client UAT records a sign-in, suffixed or not', () => {
     assert.equal(hasClerkSessionCookie('__client_uat=1765670400'), true);
-    assert.equal(hasClerkSessionCookie('a=1; __client_uat_Ab3dEf9h=1765670400'), true);
+    assert.equal(hasClerkSessionCookie('a=1; __client_uat_Az-SfkGd=1765670400'), true);
   });
 
   it('is true for any session token, even an expired one', () => {
     assert.equal(hasClerkSessionCookie('__session=header.payload.sig'), true);
-    assert.equal(hasClerkSessionCookie('x=y; __session_Ab3dEf9h=header.payload.sig'), true);
+    assert.equal(hasClerkSessionCookie('x=y; __session_Az-SfkGd=header.payload.sig'), true);
   });
 
   it('ignores empty session cookies and look-alike names', () => {
