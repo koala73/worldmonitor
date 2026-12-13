@@ -2,11 +2,12 @@ import type { AdapterResult } from "../types";
 import { type FetchLike, errorAdapterResult, fetchJsonWithPolicy, okAdapterResult, toAdapterError } from "./index";
 
 /**
- * Axiom APL query endpoint in the column-major `tabular` layout. The plan-limit
- * scanner's `AXIOM_QUERY_URL` override points at the `legacy` layout, so it is
- * not honoured here: a different layout would parse as an unexpected body.
+ * Axiom's edge query endpoint, column-major `tabular` layout. `wm_api_usage`
+ * lives in the us-east-1 edge deployment; another deployment rejects the query
+ * with a region mismatch. The api.axiom.co `/v1/datasets/_apl` endpoint reaches
+ * end of life on 2026-12-31 and is not used here.
  */
-export const AXIOM_TABULAR_QUERY_URL = "https://api.axiom.co/v1/datasets/_apl?format=tabular";
+export const AXIOM_TABULAR_QUERY_URL = "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular";
 const AXIOM_USER_AGENT = "worldmonitor-convex/1.0 (readout-axiom)";
 
 export type AxiomCell = string | number | boolean | null;
@@ -52,17 +53,21 @@ export function parseAxiomTabular(body: unknown): AxiomTabularResult | null {
     if (!isRecord(field) || typeof field.name !== "string" || field.name === "") return null;
     names.push(field.name);
   }
+  // Matched events must land in some group: no groups with a non-zero match
+  // count is a contradiction, not zero traffic.
+  const matchedSomething = typeof status.rowsMatched === "number" && status.rowsMatched > 0;
   // An empty group-by result may come back with no columns at all.
   if (table.columns.length === 0) {
-    return names.length === 0 || status.rowsMatched === 0 || status.rowsMatched === undefined
-      ? { rows: [], rowsMatched: typeof status.rowsMatched === "number" ? status.rowsMatched : null }
-      : null;
+    return matchedSomething
+      ? null
+      : { rows: [], rowsMatched: typeof status.rowsMatched === "number" ? status.rowsMatched : null };
   }
   if (table.columns.length !== names.length) return null;
   const columns = table.columns;
   if (!columns.every((col): col is unknown[] => Array.isArray(col))) return null;
   const rowCount = columns[0]!.length;
   if (!columns.every((col) => col.length === rowCount)) return null;
+  if (rowCount === 0 && matchedSomething) return null;
 
   const rows: AxiomRow[] = [];
   for (let r = 0; r < rowCount; r++) {

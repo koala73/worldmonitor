@@ -96,6 +96,8 @@ describe("parseAxiomTabular", () => {
     ["object cell", tabularBody(["host"], [[{ nested: true }]])],
     ["non-object", "nope"],
     ["empty columns with matched rows", tabularBody(HOST_FIELDS, [], { rowsMatched: 12 })],
+    ["no fields with matched rows", tabularBody([], [], { rowsMatched: 12 })],
+    ["empty groups with matched rows", tabularBody(HOST_FIELDS, HOST_FIELDS.map(() => []), { rowsMatched: 12 })],
   ])("rejects %s", (_name, body) => {
     expect(parseAxiomTabular(body)).toBeNull();
   });
@@ -118,6 +120,7 @@ describe("fetchAxiomTabular", () => {
     expect(result.value?.rows).toHaveLength(6);
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(AXIOM_TABULAR_QUERY_URL);
+    expect(url).toBe("https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular");
     expect(init.method).toBe("POST");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok");
     expect(JSON.parse(String(init.body))).toEqual({
@@ -151,7 +154,7 @@ describe("evaluateMcpHostHealth", () => {
     );
     expect(evaln.verdict).toBe("PASS");
     expect(evaln.needsAction).toBe(false);
-    expect(evaln.primaryValue).toBe("0.02% (1 of 4,654)");
+    expect(evaln.primaryValue).toBe("0.02% (1 of 4,452 signed-in)");
     const hostTable = evaln.detailSlots[0];
     expect(hostTable?.kind).toBe("table");
     if (hostTable?.kind !== "table") return;
@@ -188,6 +191,17 @@ describe("evaluateMcpHostHealth", () => {
     expect(evaln.verdict).toBe("KILL");
     expect(evaln.cause).toContain("Codex 2.50% (30/1,200)");
     expect(evaln.guardrails.find((g) => g.id === "host_failed_red")?.triggered).toBe(true);
+  });
+
+  test("failure share is measured on signed-in calls, not sign-in challenges", () => {
+    // 1,000 calls, 900 of them 401s: 3 failures are 3% of the 100 signed-in calls.
+    const evaln = evaluateMcpHostHealth(
+      ok(tabularBody(HOST_FIELDS, withHost("other", { calls: 1000, calls_24h: 1000, auth_401: 900, failed: 3, ok: 97, refused_plan: 0, refused_allowance: 0 }))),
+      ok(tabularBody(TOOL_FIELDS, toolColumns())),
+      OPTS,
+    );
+    expect(evaln.verdict).toBe("KILL");
+    expect(evaln.cause).toContain("Other / direct API 3.00% (3/100)");
   });
 
   test("a host under the minimum sample cannot trigger on failure share", () => {
@@ -301,7 +315,18 @@ describe("mcp-host-health spec", () => {
       expect(apl).not.toContain("ago(");
     }
     expect(host).toContain(`route == "/mcp/claude", "claude-directory"`);
-    expect(host).toContain(`user_agent contains "(Codex)", "codex"`);
+    for (const apl of [host, tool]) {
+      // domain covers /mcp, /mcp/claude, /api/mcp and /.well-known/mcp, which all reach the handler.
+      expect(apl).toContain(`where event_type == "request" and domain == "mcp" and rpc_method == "tools/call"`);
+      expect(apl).not.toContain(`route startswith`);
+    }
+    expect(host).toContain(`user_agent startswith "codex-mcp-client/" or (user_agent startswith "openai-mcp" and user_agent contains "(Codex)"), "codex"`);
+    // A developer's tool on OpenAI's Responses API is not ChatGPT and must not keep ChatGPT "active".
+    expect(host.indexOf(`user_agent contains "(Responses API)", "other"`)).toBeGreaterThan(-1);
+    expect(host.indexOf(`user_agent contains "(Responses API)", "other"`)).toBeLessThan(host.indexOf(`"chatgpt"`));
+    expect(host).toContain(`refused_plan = countif(reason in ("mcp_refusal_upgrade_required", "mcp_refusal_payment_failed", "mcp_refusal_lapsed_subscription", "tier_403"))`);
+    // Any caller can send a 401 with a forged user agent; only signed-in calls prove a host is alive.
+    expect(host).toContain(`calls_24h = countif(_time >= datetime("2026-12-13T02:00:00.000Z") and status != 401)`);
     expect(host).toContain(`datetime("2026-12-13T02:00:00.000Z")`);
     expect(host).not.toMatch(/by [^\n]*user_agent/);
   });

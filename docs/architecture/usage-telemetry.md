@@ -167,13 +167,13 @@ Treat `ready: false` as a stop sign for paid-plan hard enforcement. The readines
 
 ### MCP host health readout
 
-The daily readout digest includes an `mcp-host-health` section built from `wm_api_usage`. It counts the last seven days of `/mcp` `tools/call` events per host: Claude, Claude Directory (`/mcp/claude`), ChatGPT, Codex, Cursor, and other clients. Hosts are told apart by route and `user_agent`, and our smoke, canary and cache-sweep monitors are left out. For each host it reports calls, signed-in users, failed calls (5xx or `server_error`), p95 latency of successful calls, and refusals by plan, allowance or sign-in. It also lists the slowest tools and the tools with failed calls.
+The daily readout digest includes an `mcp-host-health` section built from `wm_api_usage`. It counts the last seven days of MCP `tools/call` events (`domain == "mcp"`, which covers `/mcp`, `/mcp/claude`, `/api/mcp` and `/.well-known/mcp`) per host: Claude, Claude Directory (`/mcp/claude`), ChatGPT, Codex, Cursor, and other clients. Hosts are told apart by route and `user_agent`, and our smoke, canary and cache-sweep monitors are left out. For each host it reports calls, signed-in users, failed calls (5xx or `server_error`, as a share of signed-in calls), p95 latency of successful calls, and refusals by plan, allowance or sign-in. It also lists the slowest tools and the tools with failed calls.
 
 | Source | Env vars | Used for | Missing behavior |
 |--------|----------|----------|------------------|
-| Axiom query API (`format=tabular`) | `AXIOM_QUERY_TOKEN` or `AXIOM_API_TOKEN` in the Convex environment | Per-host and per-tool MCP rollups from `wm_api_usage` | The readout is BROKEN with `missing_axiom_query_token`; it never reports zero traffic |
+| Axiom edge query API (`https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular`) | `AXIOM_QUERY_TOKEN` or `AXIOM_API_TOKEN` in the Convex environment | Per-host and per-tool MCP rollups from `wm_api_usage` | The readout is BROKEN with `missing_axiom_query_token`; it never reports zero traffic |
 
-The token needs query access to `wm_api_usage`. A 401 or 403 from Axiom also marks the readout BROKEN and names the missing access.
+`wm_api_usage` lives in the us-east-1 edge deployment. The token needs query access to it. A 401 or 403 from Axiom also marks the readout BROKEN and names the missing access.
 
 ### Failure modes (deploy-with-Axiom-down is safe)
 

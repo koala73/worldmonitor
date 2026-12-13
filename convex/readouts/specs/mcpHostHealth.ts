@@ -17,7 +17,7 @@ import type {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const MCP_HOST_HEALTH_WINDOW_DAYS = 7;
-/** A host needs this many tool calls in the window before its failure share or latency can trigger. */
+/** A host needs this many signed-in tool calls in the window before its failure share can trigger. */
 export const MCP_HOST_MIN_CALLS = 100;
 /** Failed = HTTP 5xx or a tool result marked server_error. Baseline 2026-12: under 0.2% on every host. */
 export const MCP_HOST_FAILED_RED_PCT = 2;
@@ -56,14 +56,17 @@ export const MCP_INTERNAL_USER_AGENT_PREFIXES = [
 ] as const;
 
 const TOOL_CALLS_FILTER = [
-  `| where event_type == "request" and route startswith "/mcp" and rpc_method == "tools/call"`,
+  // domain, not route: /mcp, /mcp/claude, /api/mcp and /.well-known/mcp all reach the MCP handler.
+  `| where event_type == "request" and domain == "mcp" and rpc_method == "tools/call"`,
   `| where not(${MCP_INTERNAL_USER_AGENT_PREFIXES.map((p) => `user_agent startswith "${p}"`).join(" or ")})`,
 ].join("\n");
 
 const OK_PREDICATE = `status == 200 and reason == "ok" and isempty(tool_error_kind)`;
 const FAILED_PREDICATE = `status >= 500 or tool_error_kind == "server_error"`;
 
-const HOST_CASE = `case(route == "/mcp/claude", "claude-directory", user_agent startswith "Claude-User" or user_agent startswith "claude-code/", "claude", user_agent startswith "openai-mcp" and user_agent contains "(Codex)", "codex", user_agent startswith "openai-mcp", "chatgpt", user_agent startswith "Cursor/", "cursor", "other")`;
+// Mirrors isCodexClient and isChatGptHost in api/mcp/host-policy.ts: a
+// developer's tool on OpenAI's Responses API is direct API traffic, not ChatGPT.
+const HOST_CASE = `case(route == "/mcp/claude", "claude-directory", user_agent startswith "Claude-User" or user_agent startswith "claude-code/", "claude", user_agent startswith "codex-mcp-client/" or (user_agent startswith "openai-mcp" and user_agent contains "(Codex)"), "codex", user_agent startswith "openai-mcp" and user_agent contains "(Responses API)", "other", user_agent startswith "openai-mcp", "chatgpt", user_agent startswith "Cursor/", "cursor", "other")`;
 
 export function buildHostQuery(last24hStartMs: number): string {
   const cutoff = new Date(last24hStartMs).toISOString();
@@ -71,7 +74,7 @@ export function buildHostQuery(last24hStartMs: number): string {
     `['wm_api_usage']`,
     TOOL_CALLS_FILTER,
     `| extend host = ${HOST_CASE}`,
-    `| summarize calls = count(), calls_24h = countif(_time >= datetime("${cutoff}")), accounts = dcountif(customer_id, isnotempty(customer_id)), ok = countif(${OK_PREDICATE}), refused_plan = countif(reason in ("mcp_refusal_upgrade_required", "tier_403")), refused_allowance = countif(reason == "mcp_refusal_allowance_exhausted" or status == 429), auth_401 = countif(status == 401), failed = countif(${FAILED_PREDICATE}), p95_ms = percentileif(duration_ms, 95, ${OK_PREDICATE}) by host`,
+    `| summarize calls = count(), calls_24h = countif(_time >= datetime("${cutoff}") and status != 401), accounts = dcountif(customer_id, isnotempty(customer_id)), ok = countif(${OK_PREDICATE}), refused_plan = countif(reason in ("mcp_refusal_upgrade_required", "mcp_refusal_payment_failed", "mcp_refusal_lapsed_subscription", "tier_403")), refused_allowance = countif(reason in ("mcp_refusal_allowance_exhausted", "mcp_refusal_quota_exceeded") or status == 429), auth_401 = countif(status == 401), failed = countif(${FAILED_PREDICATE}), p95_ms = percentileif(duration_ms, 95, ${OK_PREDICATE}) by host`,
   ].join("\n");
 }
 
@@ -264,34 +267,38 @@ export function evaluateMcpHostHealth(
 
   const totalCalls = hostCallSum;
   const totalFailed = parsedHosts.reduce((s, h) => s + h.failed, 0);
-  const sampled = hosts.filter((h) => h.calls >= MCP_HOST_MIN_CALLS);
-  const failedRed = sampled.filter((h) => pct(h.failed, h.calls)! >= MCP_HOST_FAILED_RED_PCT);
-  const failedAmber = sampled.filter((h) => pct(h.failed, h.calls)! >= MCP_HOST_FAILED_AMBER_PCT && !failedRed.includes(h));
+  const totalSignedIn = parsedHosts.reduce((s, h) => s + h.calls - h.auth401, 0);
+  // Any caller can send a 401 with a forged user agent, so failure share and
+  // the silence check count signed-in calls only.
+  const signedIn = (h: McpHostStats) => h.calls - h.auth401;
+  const sampled = hosts.filter((h) => signedIn(h) >= MCP_HOST_MIN_CALLS);
+  const failedRed = sampled.filter((h) => pct(h.failed, signedIn(h))! >= MCP_HOST_FAILED_RED_PCT);
+  const failedAmber = sampled.filter((h) => pct(h.failed, signedIn(h))! >= MCP_HOST_FAILED_AMBER_PCT && !failedRed.includes(h));
   const silent = hosts.filter((h) => MCP_ALWAYS_ON_HOSTS.includes(h.host) && h.calls24h === 0);
   const slow = hosts.filter((h) => h.ok >= MCP_HOST_MIN_CALLS && h.p95Ms !== null && h.p95Ms > MCP_HOST_P95_AMBER_MS);
 
   const describe = (list: McpHostStats[], fmt: (h: McpHostStats) => string) =>
     list.length === 0 ? "none" : list.map((h) => `${hostLabel(h.host)} ${fmt(h)}`).join(" · ");
-  const failedFmt = (h: McpHostStats) => `${fmtPct(h.failed, h.calls, 2)} (${h.failed}/${fmtInt(h.calls)})`;
+  const failedFmt = (h: McpHostStats) => `${fmtPct(h.failed, signedIn(h), 2)} (${h.failed}/${fmtInt(signedIn(h))})`;
 
   const guardrails: GuardrailResult[] = [
     {
       id: "host_failed_red",
-      label: `Host failure share >= ${MCP_HOST_FAILED_RED_PCT}% (min ${MCP_HOST_MIN_CALLS} calls)`,
+      label: `Host failure share >= ${MCP_HOST_FAILED_RED_PCT}% (min ${MCP_HOST_MIN_CALLS} signed-in calls)`,
       severity: "red",
       triggered: failedRed.length > 0,
       summary: describe(failedRed, failedFmt),
     },
     {
       id: "host_silent",
-      label: `${MCP_ALWAYS_ON_HOSTS.map(hostLabel).join(" or ")} made no tool call in 24h`,
+      label: `${MCP_ALWAYS_ON_HOSTS.map(hostLabel).join(" or ")} made no signed-in tool call in 24h`,
       severity: "red",
       triggered: silent.length > 0,
       summary: describe(silent, () => "0 calls in 24h"),
     },
     {
       id: "host_failed_amber",
-      label: `Host failure share >= ${MCP_HOST_FAILED_AMBER_PCT}% (min ${MCP_HOST_MIN_CALLS} calls)`,
+      label: `Host failure share >= ${MCP_HOST_FAILED_AMBER_PCT}% (min ${MCP_HOST_MIN_CALLS} signed-in calls)`,
       severity: "amber",
       triggered: failedAmber.length > 0,
       summary: describe(failedAmber, failedFmt),
@@ -342,16 +349,16 @@ export function evaluateMcpHostHealth(
       hostLabel(h.host),
       `${fmtInt(h.calls)} (${fmtInt(h.calls24h)})`,
       fmtInt(h.accounts),
-      fmtCountPct(h.failed, h.calls, 2),
+      fmtCountPct(h.failed, signedIn(h), 2),
       fmtMs(h.p95Ms),
     ]),
     note:
-      "Excludes our smoke, canary and cache-sweep monitors. Users are distinct signed-in accounts. Failed counts 5xx and server errors only. Claude (/mcp/claude) is the Claude Directory connector URL; Claude counts every other Claude client.",
+      "Excludes our smoke, canary and cache-sweep monitors. The 24h count and Failed share cover signed-in calls only; Users are distinct accounts. Failed counts 5xx and server errors only. Claude (/mcp/claude) is the Claude Directory connector URL; Claude counts every other Claude client.",
   };
   const refusalTable: DetailSlot = {
     kind: "table",
     title: "Calls refused by plan, limit or sign-in",
-    headers: ["Host", "Plan", "Allowance / rate", "Sign-in"],
+    headers: ["Host", "Plan / billing", "Allowance / rate", "Sign-in"],
     rows: hosts.map((h) => [
       hostLabel(h.host),
       fmtCountPct(h.refusedPlan, h.calls),
@@ -389,7 +396,7 @@ export function evaluateMcpHostHealth(
     });
   }
 
-  const failedSharePct = pct(totalFailed, totalCalls);
+  const failedSharePct = pct(totalFailed, totalSignedIn);
   return {
     experimentId: "mcp-host-health",
     period: opts.period,
@@ -400,7 +407,7 @@ export function evaluateMcpHostHealth(
     nextAction,
     cause,
     primaryLabel: "MCP failed calls (7d)",
-    primaryValue: `${fmtPct(totalFailed, totalCalls, 2)} (${fmtInt(totalFailed)} of ${fmtInt(totalCalls)})`,
+    primaryValue: `${fmtPct(totalFailed, totalSignedIn, 2)} (${fmtInt(totalFailed)} of ${fmtInt(totalSignedIn)} signed-in)`,
     primaryNumeric: failedSharePct,
     vsPassKill: `amber >= ${MCP_HOST_FAILED_AMBER_PCT}% · red >= ${MCP_HOST_FAILED_RED_PCT}% per host, or Claude/ChatGPT silent 24h`,
     windowProgress: `rolling ${MCP_HOST_HEALTH_WINDOW_DAYS}d (ongoing)`,
@@ -426,7 +433,7 @@ export const mcpHostHealthSpec: ReadoutSpecDefinition = {
   primaryMetric: { id: "mcp_failed_share_7d", label: "MCP failed calls (7d)", unit: "pct" },
   guardrails: [
     { id: "host_failed_red", label: `Host failure share >= ${MCP_HOST_FAILED_RED_PCT}%`, severity: "red" },
-    { id: "host_silent", label: "Claude or ChatGPT made no tool call in 24h", severity: "red" },
+    { id: "host_silent", label: "Claude or ChatGPT made no signed-in tool call in 24h", severity: "red" },
     { id: "host_failed_amber", label: `Host failure share >= ${MCP_HOST_FAILED_AMBER_PCT}%`, severity: "amber" },
     { id: "host_slow", label: `Host p95 latency > ${MCP_HOST_P95_AMBER_MS / 1000} s`, severity: "amber" },
     { id: "counts_reconcile", label: "Group counts add up to matched calls", severity: "amber" },
