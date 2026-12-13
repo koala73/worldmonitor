@@ -118,6 +118,51 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # Opt-in: `docker compose --profile seeders up -d` runs scripts/run-seeders.sh
+  # in a container every SEED_INTERVAL_SECONDS, in place of the host-side cron
+  # SELF_HOSTING.md describes. Run one or the other, not both.
+  seeders:
+    build:
+      context: .
+      dockerfile: Dockerfile.seeders
+    image: ghcr.io/koala73/worldmonitor-seeders:${WM_IMAGE_TAG:-main}
+    container_name: worldmonitor-seeders
+    init: true
+    profiles: ["seeders"]
+    environment:
+      UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
+      REDIS_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
+      SEED_INTERVAL_SECONDS: "${SEED_INTERVAL_SECONDS:-1800}"
+      SEED_TIMEOUT: "${SEED_TIMEOUT:-1800}"
+      # The keys run-seeders.sh reads (optional — a seeder without its key skips)
+      NASA_FIRMS_API_KEY: "${NASA_FIRMS_API_KEY:-${FIRMS_API_KEY:-}}"
+      FIRMS_API_KEY: "${FIRMS_API_KEY:-}"
+      AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"
+      FRED_API_KEY: "${FRED_API_KEY:-}"
+      FINNHUB_API_KEY: "${FINNHUB_API_KEY:-}"
+      EIA_API_KEY: "${EIA_API_KEY:-}"
+      ALPHA_VANTAGE_API_KEY: "${ALPHA_VANTAGE_API_KEY:-}"
+      ACLED_ACCESS_TOKEN: "${ACLED_ACCESS_TOKEN:-}"
+      ACLED_EMAIL: "${ACLED_EMAIL:-}"
+      ACLED_PASSWORD: "${ACLED_PASSWORD:-}"
+      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:-}"
+      AVIATIONSTACK_API: "${AVIATIONSTACK_API:-}"
+      OPENSKY_CLIENT_ID: "${OPENSKY_CLIENT_ID:-}"
+      OPENSKY_CLIENT_SECRET: "${OPENSKY_CLIENT_SECRET:-}"
+      UCDP_ACCESS_TOKEN: "${UCDP_ACCESS_TOKEN:-}"
+      OPENAQ_API_KEY: "${OPENAQ_API_KEY:-}"
+      WAQI_API_KEY: "${WAQI_API_KEY:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      LLM_API_URL: "${LLM_API_URL:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      OLLAMA_API_URL: "${OLLAMA_API_URL:-}"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-}"
+    depends_on:
+      redis-rest:
+        condition: service_started
+    restart: unless-stopped
+
   redis:
     image: docker.io/redis:7-alpine
     container_name: worldmonitor-redis

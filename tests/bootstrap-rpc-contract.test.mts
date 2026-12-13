@@ -45,17 +45,13 @@ async function setup(t: TestContext) {
         return { result: key === 'news:digest:revoked-urls:v1' ? revoked.urls : [] };
       }));
     }
-    if (!Array.isArray(commands[0]) || commands.some(([op]: string[]) => op !== 'GET' && op !== 'MGET')) {
+    if (!Array.isArray(commands[0]) || commands.some(([op]: string[]) => op !== 'GET')) {
       return rateRedis.fetchImpl(input, init);
     }
-    return Response.json(commands.map(([op, ...keys]: string[]) => {
-      if (op === 'MGET') {
-        reads.push(...keys);
-        return { result: keys.map((key) => (values.has(key) ? JSON.stringify(values.get(key)) : null)) };
-      }
+    return Response.json(commands.map(([op, key]: string[]) => {
       if (op !== 'GET') return { result: 1 };
-      reads.push(keys[0]!);
-      return { result: values.has(keys[0]!) ? JSON.stringify(values.get(keys[0]!)) : null };
+      reads.push(key);
+      return { result: values.has(key) ? JSON.stringify(values.get(key)) : null };
     }));
   });
   const token = (await issueSessionToken()).token;

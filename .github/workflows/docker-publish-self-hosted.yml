@@ -5,11 +5,12 @@ name: Publish self-hosted Docker images
 # api.worldmonitor.app backend. It is not the image docker-compose.yml's
 # self-hosting stack builds.
 #
-# This workflow publishes the three images that stack needs, built from the
+# This workflow publishes the four images that stack needs, built from the
 # same Dockerfiles docker-compose.yml builds locally:
 #   worldmonitor-selfhosted -> Dockerfile (nginx + the bundled Node API sidecar)
 #   worldmonitor-ais-relay  -> Dockerfile.relay
 #   worldmonitor-redis-rest -> docker/Dockerfile.redis-rest
+#   worldmonitor-seeders    -> Dockerfile.seeders (the opt-in `seeders` profile)
 # so self-hosting with docker-compose.yml can pull instead of building.
 #
 # Two kinds of run, tagged differently on purpose:
@@ -31,7 +32,7 @@ name: Publish self-hosted Docker images
 # release tag instead (workflow_dispatch is exempt).
 #
 # /!\ GHCR creates a package private on its first push. After the first run
-# publishes each of the three packages, a maintainer must set it to public
+# publishes each of the four packages, a maintainer must set it to public
 # (package settings > Change visibility) or an anonymous `docker compose pull`
 # gets 401 and the installer falls back to building from source. The workflow
 # cannot do this with GITHUB_TOKEN.
@@ -47,12 +48,13 @@ on:
   push:
     branches: [main]
     # The root Dockerfile runs `COPY . .`, so application changes reach the
-    # images too, but a wide filter would rebuild three multi-arch images on
+    # images too, but a wide filter would rebuild every multi-arch image on
     # almost every merge. These paths define the images themselves; the daily
     # cron picks up everything else.
     paths:
       - 'Dockerfile'
       - 'Dockerfile.relay'
+      - 'Dockerfile.seeders'
       - 'docker/**'
       - '.dockerignore'
       - 'docker-compose.yml'
@@ -87,7 +89,7 @@ jobs:
       packages: write
 
     strategy:
-      # One broken image must not stop the other two from publishing.
+      # One broken image must not stop the others from publishing.
       fail-fast: false
       matrix:
         include:
@@ -102,6 +104,10 @@ jobs:
           - image: worldmonitor-redis-rest
             dockerfile: docker/Dockerfile.redis-rest
             context: docker
+            smoke: false
+          - image: worldmonitor-seeders
+            dockerfile: Dockerfile.seeders
+            context: .
             smoke: false
 
     steps:
@@ -235,7 +241,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
-          # Distinct cache scope per matrix leg: the three images share
+          # Distinct cache scope per matrix leg: the images share
           # nothing, so a shared scope would thrash between them.
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
@@ -261,7 +267,7 @@ jobs:
           TITLE: 'Self-hosted Docker rebuild of main failed'
         run: |
           set -euo pipefail
-          body="The ${GITHUB_EVENT_NAME}-triggered rebuild of the self-hosted images (ghcr.io/koala73/worldmonitor-selfhosted, -ais-relay, -redis-rest) failed, so the \`main\` tag may lag the compose file on \`main\`.
+          body="The ${GITHUB_EVENT_NAME}-triggered rebuild of the self-hosted images (ghcr.io/koala73/worldmonitor-selfhosted, -ais-relay, -redis-rest, -seeders) failed, so the \`main\` tag may lag the compose file on \`main\`.
 
           Run: ${RUN_URL}
           Commit: ${GITHUB_SHA}
