@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it, type TestContext } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import {
   FEED_REFRESH_AFTER_MS,
-  feedRefreshPhaseMs,
   fetchAndParseRss,
   isDueForRefresh,
   refreshFeedCache,
@@ -25,17 +24,6 @@ const originalFetch = globalThis.fetch;
 const rss = (titles: string[]) => `<?xml version="1.0"?><rss><channel>${titles.map((title, i) => `<item>
   <title>${title}</title><link>https://feeds.example.org/story-${i}</link>
   <pubDate>${new Date(Date.now() - (i + 1) * 3_600_000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`;
-
-// Runs the test's clock the given time after the feed's latest refresh slot,
-// so whether an entry is due does not depend on when the suite runs.
-function clockAfterRefreshSlot(t: TestContext, sinceSlot: number, feedUrl = FEED.url) {
-  const realNow = Date.now;
-  const now = realNow();
-  const elapsed = (((now - feedRefreshPhaseMs(feedUrl)) % FEED_REFRESH_AFTER_MS) + FEED_REFRESH_AFTER_MS) % FEED_REFRESH_AFTER_MS;
-  const skew = (sinceSlot - elapsed + FEED_REFRESH_AFTER_MS) % FEED_REFRESH_AFTER_MS;
-  Date.now = () => realNow() + skew;
-  t.after(() => { Date.now = realNow; });
-}
 
 type Upstream = (request: { headers: Headers }) => Response;
 let redis: FakeRedisState;
@@ -89,11 +77,8 @@ afterEach(async () => {
 });
 
 describe('feed cache background refresh', () => {
-  it('replaces a regional feed parse cached before the region filter', async (t) => {
+  it('replaces a regional feed parse cached before the region filter', async () => {
     const feed = VARIANT_FEEDS.full!.latam!.find(({ name }) => name === 'Reuters LatAm')!;
-    // The cached read must not start a refresh of its own, which would hold
-    // the lock the explicit refresh below needs.
-    clockAfterRefreshSlot(t, 30_000, feed.url);
     const key = rssFeedCacheKey(VARIANT, feed.url);
     const offRegion = 'Hezbollah chief vows more protests against Lebanese government';
     const onRegion = 'Mexico arrests four mayors';
@@ -117,52 +102,12 @@ describe('feed cache background refresh', () => {
     assert.deepEqual(JSON.parse(redis.redis.get(key)!).items.map(({ title }: { title: string }) => title), [onRegion]);
   });
 
-  it('is due only for a healthy parse confirmed before the latest point on its feed grid', async () => {
-    const slot = 100 * FEED_REFRESH_AFTER_MS + feedRefreshPhaseMs(FEED.url);
-    const now = slot + 30_000;
-    assert.equal(isDueForRefresh(await parsed(['A story']), now, FEED.url), false, 'an entry from before fetchedAt existed ages out instead');
-    assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: slot }), now, FEED.url), false);
-    assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: slot - 1 }), now, FEED.url), true);
-    assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: slot - 1 }), slot - 1, FEED.url), false, 'not before its slot');
-    for (const age of [FEED_REFRESH_AFTER_MS, FEED_REFRESH_AFTER_MS + 1, 2 * FEED_REFRESH_AFTER_MS]) {
-      for (const at of [slot, slot + 1, slot + 150_000, slot + FEED_REFRESH_AFTER_MS - 1]) {
-        assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: at - age }), at, FEED.url), true, `due ${age} ms after confirmation`);
-      }
-    }
-    assert.equal(isDueForRefresh({ items: [], parsedTotal: 0, droppedUndated: 0, fetchedAt: 0 }, now, FEED.url), false, 'a cached failure is never refreshed in the background');
-  });
-
-  it('places each feed at a fixed point of the cycle, spread across all of it', () => {
-    const urls = [...new Set(Object.values(VARIANT_FEEDS.full!).flat().map(({ url }) => url))];
-    const phases = urls.map(feedRefreshPhaseMs);
-    assert.deepEqual(urls.map(feedRefreshPhaseMs), phases, 'a feed keeps its phase');
-    const tenths = new Array(10).fill(0);
-    for (const phase of phases) {
-      assert.ok(phase >= 0 && phase < FEED_REFRESH_AFTER_MS, `phase ${phase}`);
-      tenths[Math.floor(phase / (FEED_REFRESH_AFTER_MS / 10))] += 1;
-    }
-    for (const count of tenths) assert.ok(count > urls.length / 20 && count < urls.length / 5, `tenths ${tenths}`);
-  });
-
-  it('spreads the refreshes of feeds one build stored across the cycle (#12439)', () => {
-    // One build stores every feed at once. Each later build, 16 s apart,
-    // refreshes what is due, and the refresh re-dates the entry. With one
-    // shared period the whole catalog comes due in a single build every five
-    // minutes, and that burst slows the builds it overlaps.
-    const urls = [...new Set(Object.values(VARIANT_FEEDS.full!).flat().map(({ url }) => url))];
-    const fetchedAt = new Map(urls.map((url) => [url, 0]));
-    let busiest = 0;
-    for (let now = 16_000; now <= 30 * 60_000; now += 16_000) {
-      let refreshed = 0;
-      for (const url of urls) {
-        if (!isDueForRefresh({ items: [], parsedTotal: 1, droppedUndated: 0, fetchedAt: fetchedAt.get(url) }, now, url)) continue;
-        fetchedAt.set(url, now);
-        refreshed += 1;
-      }
-      if (now >= 15 * 60_000) busiest = Math.max(busiest, refreshed);
-    }
-    assert.ok(urls.length > 500, `the full catalog has ${urls.length} feeds`);
-    assert.ok(busiest <= urls.length / 10, `the busiest build refreshed ${busiest} of ${urls.length} feeds`);
+  it('is due only for a healthy parse confirmed more than five minutes ago', async () => {
+    const now = Date.now();
+    assert.equal(isDueForRefresh(await parsed(['A story']), now), false, 'an entry from before fetchedAt existed ages out instead');
+    assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: now - FEED_REFRESH_AFTER_MS + 1000 }), now), false);
+    assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: now - FEED_REFRESH_AFTER_MS }), now), true);
+    assert.equal(isDueForRefresh({ items: [], parsedTotal: 0, droppedUndated: 0, fetchedAt: 0 }, now), false, 'a cached failure is never refreshed in the background');
   });
 
   it('stamps fetchedAt and the publisher validators on a foreground fetch', async () => {
@@ -213,10 +158,9 @@ describe('feed cache background refresh', () => {
     assert.equal(cachedEntry().items[0]?.title, 'Newer story', 'the next build reads the refreshed parse');
   });
 
-  it('does not ask upstream when the parse was confirmed since its latest refresh slot', async (t) => {
-    clockAfterRefreshSlot(t, 30_000);
+  it('does not ask upstream when the parse is fresh', async () => {
     install(() => { throw new Error('upstream must not be called'); });
-    seed(await parsed(['Story'], { fetchedAt: Date.now() - 20_000 }));
+    seed(await parsed(['Story'], { fetchedAt: Date.now() - 60_000 }));
     await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(upstreamCalls.length, 0);
@@ -624,8 +568,7 @@ describe('failed feed retries (#12439)', () => {
     assert.equal(upstreamCalls.length, 1, 'a failure that is not yet due is neither refetched nor retried');
   });
 
-  it('serves a due failure without waiting on upstream, and the next build reads the recovered feed', async (t) => {
-    clockAfterRefreshSlot(t, 30_000);
+  it('serves a due failure without waiting on upstream, and the next build reads the recovered feed', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     install(() => new Response(rss(['Back online']), { status: 200 }));
