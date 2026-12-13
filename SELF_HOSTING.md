@@ -554,7 +554,7 @@ docker image rm ghcr.io/koala73/worldmonitor-seeders:main
 Podman:
 
 ```bash
-uvx podman-compose down -v
+uvx podman-compose --profile '*' down -v
 podman image rm ghcr.io/koala73/worldmonitor-selfhosted:main ghcr.io/koala73/worldmonitor-ais-relay:main ghcr.io/koala73/worldmonitor-redis-rest:main docker.io/redis:7-alpine
 podman image rm ghcr.io/koala73/worldmonitor-seeders:main  # if you used the seeders profile
 ```
@@ -578,13 +578,13 @@ To keep the seeded data for a later reinstall, stop the stack without `-v`
 and skip step 3:
 
 ```bash
-docker compose down
+docker compose --profile '*' down
 ```
 
 Or, for Podman:
 
 ```bash
-uvx podman-compose down
+uvx podman-compose --profile '*' down
 ```
 
 The `redis-data` volume survives. If you later decide to delete it, the

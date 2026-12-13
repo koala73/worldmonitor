@@ -11,6 +11,9 @@ case "$interval" in
     exit 1
     ;;
 esac
+# Strip leading zeros so POSIX $(( )) never interprets the interval as octal.
+interval="${interval#"${interval%%[!0]*}"}"
+interval="${interval:-0}"
 
 child=""
 stop() {
