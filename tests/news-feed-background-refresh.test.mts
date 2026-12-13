@@ -181,7 +181,38 @@ describe('feed cache background refresh', () => {
     assert.equal(cachedEntry().items[0]?.title, 'Newer story', 'the next build reads the refreshed parse');
   });
 
-  it('a digest build starts its refreshes only once the build is over (#12439)', async (t) => {
+  it('releases held refreshes once the handler and its build are both over, in either order (#12439)', () => {
+    const order: string[] = [];
+    const start = (name: string) => () => { order.push(name); };
+
+    const buildFirst = __testing__.createRefreshHold();
+    buildFirst.buildStarted();
+    buildFirst.add(start('a'));
+    buildFirst.buildOver();
+    assert.deepEqual(order, [], 'the handler has not answered yet');
+    buildFirst.handlerOver();
+    assert.deepEqual(order, ['a']);
+
+    // The handler answers at its deadline while the build is still running.
+    const handlerFirst = __testing__.createRefreshHold();
+    handlerFirst.buildStarted();
+    handlerFirst.add(start('b'));
+    handlerFirst.handlerOver();
+    assert.deepEqual(order, ['a'], 'the build is still running');
+    handlerFirst.add(start('c'));
+    handlerFirst.buildOver();
+    assert.deepEqual(order, ['a', 'b', 'c']);
+    handlerFirst.add(start('d'));
+    assert.deepEqual(order, ['a', 'b', 'c', 'd'], 'a feed read that outlives both starts its refresh at once');
+
+    const cacheHit = __testing__.createRefreshHold();
+    cacheHit.handlerOver();
+    cacheHit.handlerOver();
+    cacheHit.add(start('e'));
+    assert.deepEqual(order, ['a', 'b', 'c', 'd', 'e'], 'nothing is stranded when no build ran');
+  });
+
+  it('a digest request starts its refreshes only once its handler is done (#12439)', async (t) => {
     process.env.DIGEST_FEED_PREFETCH = '1';
     const { allEntries } = __testing__.buildDigestFeedBatches('energy', 'en');
     const feedsByKey = new Map(allEntries.map(({ feed }) => [rssFeedCacheKey('energy', feed.url), feed]));
@@ -196,11 +227,18 @@ describe('feed cache background refresh', () => {
     const feedUrls = new Set(allEntries.map(({ feed }) => feed.url));
     let upstream = 0;
     let pending = 0;
+    // After the build the handler still publishes the snapshot before it
+    // responds. Each of those Redis calls, with the refresh locks taken by then.
+    let refreshLocks = 0;
+    const locksAtPublication: number[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       pending += 1;
       try {
         if (url.startsWith('https://redis.example')) {
+          const sent = `${decodeURIComponent(url)} ${String(init?.body ?? '')}`;
+          if (sent.includes('rss:feed-refresh-lock:')) refreshLocks += 1;
+          else if (buildLog && sent.includes('news:digest:v1:energy:en')) locksAtPublication.push(refreshLocks);
           if (url.endsWith('/pipeline') || url.endsWith('/multi-exec')) {
             const cmds = JSON.parse(String(init?.body ?? '[]')) as Array<Array<string | number>>;
             return Response.json(cmds.map(([verb, ...args]) => {
@@ -251,8 +289,10 @@ describe('feed cache background refresh', () => {
     assert.equal(upstreamAtBuildLog, 0, 'no refresh reached upstream while the build was fetching feeds');
     assert.ok(laterLines.length > 0, 'the build logged from a stage after its feed phase');
     assert.deepEqual(laterLines.filter((entry) => entry.upstream > 0), [], 'no refresh reached upstream during the stages after the feed phase');
+    assert.ok(locksAtPublication.length > 0, 'the handler published the snapshot after the build');
+    assert.deepEqual(locksAtPublication.filter((locks) => locks > 0), [], 'no refresh started while the handler was publishing the snapshot');
     for (let i = 0; i < 200 && (upstream < started || pending > 0); i += 1) await new Promise((r) => setTimeout(r, 10));
-    assert.equal(upstream, started, 'every refresh the build asked for ran once the build was over');
+    assert.equal(upstream, started, 'every refresh the build asked for ran once the request was over');
     await new Promise((r) => setTimeout(r, 20));
   });
 
