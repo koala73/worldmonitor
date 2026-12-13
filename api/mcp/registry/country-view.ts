@@ -12,6 +12,7 @@ import { fetchMcpDownstream } from '../downstream';
 import type { ToolDef } from '../types';
 import { COUNTRY_VIEW_UI_URI } from '../ui/news-dashboard-app';
 import { describedPanelReceipt } from './news-dashboard';
+import { anyAbortSignal } from '../../_abort-signal.js';
 
 const COUNTRY_SECTION_BUDGET_BYTES = 524288;
 
@@ -144,7 +145,7 @@ async function beforeSignalsDeadline<T>(work: Promise<T>, signal: AbortSignal): 
 
 async function collectRawSignals(countryCode: string, base: string, context: Parameters<typeof buildAuthHeaders>[0], execution: Parameters<typeof fetchMcpDownstream>[2]) {
   const cancellation = new AbortController();
-  const deadline = AbortSignal.any([cancellation.signal, AbortSignal.timeout(15_000)]);
+  const deadline = anyAbortSignal([cancellation.signal, AbortSignal.timeout(15_000)]);
   const sources = {} as RawSignalsValue['sources'];
   let next = 0;
   const worker = async () => {

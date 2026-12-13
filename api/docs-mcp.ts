@@ -21,6 +21,7 @@ import { ENDPOINT_RATE_POLICIES, checkScopedRateLimit, checkIpScopedEdgeProof, g
 import { readBoundedRequestBody, RequestBodyTooLargeError } from './mcp/bounded-body';
 import { MAX_JSON_RPC_BODY_BYTES } from './mcp/body-limits';
 import { safeJsonRpcId } from './mcp/utils';
+import { anyAbortSignal } from './_abort-signal.js';
 
 export const config = { runtime: 'edge' };
 
@@ -328,7 +329,7 @@ export default async function handler(req: Request): Promise<Response> {
     const upstream = await fetch(UPSTREAM_URL, {
       // SSE clients reconnect; cap one listening session without applying the
       // short JSON-RPC budget to an otherwise healthy stream.
-      signal: AbortSignal.any([req.signal, AbortSignal.timeout(req.method === 'GET' ? 300_000 : 15_000)]),
+      signal: anyAbortSignal([req.signal, AbortSignal.timeout(req.method === 'GET' ? 300_000 : 15_000)]),
       method: req.method,
       headers: upstreamRequestHeaders(req),
     });

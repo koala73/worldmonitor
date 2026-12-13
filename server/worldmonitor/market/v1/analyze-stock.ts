@@ -17,6 +17,7 @@ import { CHROME_UA, yahooGate } from '../../../_shared/constants';
 import { UPSTREAM_TIMEOUT_MS, sanitizeSymbol } from './_shared';
 import { storeStockAnalysisSnapshot } from './premium-stock-store';
 import { searchRecentStockHeadlines } from './stock-news-search';
+import { anyAbortSignal } from '../../../../api/_abort-signal.js';
 
 export type Candle = {
   timestamp: number;
@@ -1000,7 +1001,7 @@ export async function fetchYahooHistoryOutcome(
     const timeout = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
     response = await fetch(url, {
       headers: { 'User-Agent': CHROME_UA },
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      signal: signal ? anyAbortSignal([signal, timeout]) : timeout,
     });
   } catch {
     return { status: 'request-failed' };
