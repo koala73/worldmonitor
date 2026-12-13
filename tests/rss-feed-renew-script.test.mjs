@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { lua, lauxlib, lualib, to_luastring, to_jsstring } from 'fengari';
 
-import { RSS_FEED_RENEW_SCRIPT } from '../shared/rss-feed-renew-script.mjs';
+import { RSS_FEED_FAILURE_RENEW_SCRIPT, RSS_FEED_RENEW_SCRIPT } from '../shared/rss-feed-renew-script.mjs';
 
 const KEY = 'rss:feed:v11:full:https://feeds.example.org/world.xml';
 const PARSED_AT = 1_795_000_000_123;
@@ -24,7 +24,8 @@ function makeRedis(initial = {}) {
       if (verb === 'GET') return store.get(args[0]) ?? null;
       if (verb === 'SET') {
         store.set(args[0], args[1]);
-        if (String(args[2] ?? '').toUpperCase() === 'PXAT') ttls.set(args[0], Number(args[3]));
+        const option = String(args[2] ?? '').toUpperCase();
+        if (option === 'PXAT' || option === 'EX') ttls.set(args[0], `${option} ${args[3]}`);
         return 'OK';
       }
       throw new Error(`redis double: unimplemented command ${verb}`);
@@ -53,7 +54,7 @@ function pushValue(L, value) {
   }
 }
 
-function runRenew({ argv, redis }) {
+function runRenew({ argv, redis, script = RSS_FEED_RENEW_SCRIPT }) {
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
 
@@ -94,7 +95,7 @@ function runRenew({ argv, redis }) {
     const raw = lua.lua_tostring(L, -1);
     return raw ? to_jsstring(raw) : '<no error message on the stack>';
   };
-  if (lauxlib.luaL_loadstring(L, to_luastring(RSS_FEED_RENEW_SCRIPT)) !== lua.LUA_OK) assert.fail(`compile: ${luaError()}`);
+  if (lauxlib.luaL_loadstring(L, to_luastring(script)) !== lua.LUA_OK) assert.fail(`compile: ${luaError()}`);
   if (lua.lua_pcall(L, 0, 1, 0) !== lua.LUA_OK) assert.fail(`script raised: ${luaError()}`);
   return lua.lua_tonumber(L, -1);
 }
@@ -107,7 +108,7 @@ describe('RSS feed 304 renewal script', () => {
     const renewed = entry(PARSED_AT, PARSED_AT + 600_000);
     assert.equal(runRenew({ argv: [PARSED_AT, renewed, EXPIRES_AT], redis }), 1);
     assert.equal(redis.store.get(KEY), renewed);
-    assert.equal(redis.ttls.get(KEY), EXPIRES_AT, 'an absolute expiry, not a TTL');
+    assert.equal(redis.ttls.get(KEY), `PXAT ${EXPIRES_AT}`, 'an absolute expiry, not a TTL');
   });
 
   it('leaves a newer parse in place', () => {
@@ -136,5 +137,68 @@ describe('RSS feed 304 renewal script', () => {
     // eslint-disable-next-line no-new-func
     assert.equal(new Function(`return ${block[1]}`)().join('\n'), RSS_FEED_RENEW_SCRIPT);
     assert.match(proxy, /const ALLOWED_EVAL_SCRIPTS = new Set\(\[[\s\S]*?\n {2}RSS_FEED_RENEW_SCRIPT,[\s\S]*?\]\);/);
+  });
+});
+
+const RETRY_AT = 1_795_000_300_456;
+const failure = (retryAt, failure = 'direct-error') => JSON.stringify({
+  items: [], parsedTotal: 0, droppedUndated: 0,
+  attempt: { source: 'direct', failure, negativeCache: false },
+  ...(retryAt === undefined ? {} : { retryAt }),
+});
+const runFailureRenew = (argv, redis) => runRenew({ argv, redis, script: RSS_FEED_FAILURE_RENEW_SCRIPT });
+
+describe('RSS feed failure rewrite script (#12439)', () => {
+  it('stores the failure again, with a full TTL, while Redis still holds the failure the retry read', () => {
+    const redis = makeRedis({ [KEY]: failure(RETRY_AT) });
+    const next = failure(RETRY_AT + 330_000);
+    assert.equal(runFailureRenew([RETRY_AT, next, 1800], redis), 1);
+    assert.equal(redis.store.get(KEY), next);
+    assert.equal(redis.ttls.get(KEY), 'EX 1800');
+  });
+
+  it('stores a failure cached before retry times existed', () => {
+    const redis = makeRedis({ [KEY]: failure(undefined) });
+    const next = failure(RETRY_AT);
+    assert.equal(runFailureRenew(['', next, 1800], redis), 1);
+    assert.equal(redis.store.get(KEY), next);
+  });
+
+  it('leaves a healthy parse or a feed that answered with no items', () => {
+    for (const current of [
+      entry(PARSED_AT, PARSED_AT),
+      JSON.stringify({ items: [], parsedTotal: 0, droppedUndated: 0, attempt: { source: 'direct', failure: null, negativeCache: false } }),
+    ]) {
+      const redis = makeRedis({ [KEY]: current });
+      assert.equal(runFailureRenew(['', failure(RETRY_AT), 1800], redis), 0);
+      assert.equal(redis.store.get(KEY), current);
+      assert.equal(redis.ttls.has(KEY), false);
+    }
+  });
+
+  it('leaves a failure another retry already stored', () => {
+    const newer = failure(RETRY_AT + 1);
+    const redis = makeRedis({ [KEY]: newer });
+    assert.equal(runFailureRenew([RETRY_AT, failure(RETRY_AT + 330_000), 1800], redis), 0);
+    assert.equal(redis.store.get(KEY), newer);
+  });
+
+  it('does not recreate an entry that expired, or overwrite one it cannot read', () => {
+    const empty = makeRedis();
+    assert.equal(runFailureRenew([RETRY_AT, failure(RETRY_AT), 1800], empty), 0);
+    assert.equal(empty.store.has(KEY), false);
+    const garbled = makeRedis({ [KEY]: 'not json' });
+    assert.equal(runFailureRenew([RETRY_AT, failure(RETRY_AT), 1800], garbled), 0);
+    assert.equal(garbled.store.get(KEY), 'not json');
+  });
+
+  it('is pinned byte for byte in the self-hosted Redis proxy allowlist', () => {
+    const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+    const proxy = readFileSync(resolve(root, 'docker/redis-rest-proxy.mjs'), 'utf8');
+    const block = proxy.match(/const RSS_FEED_FAILURE_RENEW_SCRIPT = (\[[\s\S]*?\])\.join\('\\n'\);/);
+    assert.ok(block, 'the proxy carries a pinned copy');
+    // eslint-disable-next-line no-new-func
+    assert.equal(new Function(`return ${block[1]}`)().join('\n'), RSS_FEED_FAILURE_RENEW_SCRIPT);
+    assert.match(proxy, /const ALLOWED_EVAL_SCRIPTS = new Set\(\[[\s\S]*?\n {2}RSS_FEED_FAILURE_RENEW_SCRIPT,[\s\S]*?\]\);/);
   });
 });

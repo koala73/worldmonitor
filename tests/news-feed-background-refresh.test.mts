@@ -541,3 +541,188 @@ describe('deadline-aborted fetches', () => {
     assert.notEqual(redis.redis.get(KEY), undefined);
   });
 });
+
+describe('failed feed retries (#12439)', () => {
+  const RETRY_MIN_MS = 5 * 60_000;
+  const RETRY_MAX_MS = RETRY_MIN_MS + 75_000;
+  const FAILED_TTL_S = 1800;
+  const failedEntry = (retryAt?: number): ParseResult => ({
+    items: [],
+    parsedTotal: 0,
+    droppedUndated: 0,
+    attempt: { source: 'direct', failure: 'direct-error', negativeCache: false },
+    ...(retryAt === undefined ? {} : { retryAt }),
+  });
+
+  it('stores a failure with a retry time five to six minutes out, and serves it until then', async () => {
+    install(() => new Response('down', { status: 503 }));
+    const before = Date.now();
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    const entry = cachedEntry();
+    assert.ok(entry.retryAt! >= before + RETRY_MIN_MS && entry.retryAt! <= Date.now() + RETRY_MAX_MS, `retryAt ${entry.retryAt! - before} ms out`);
+    assert.equal(redis.expires.get(KEY), FAILED_TTL_S, 'the failure outlives its retry time, so no build refetches it');
+
+    const next = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    await __testing__.settleFeedProbes();
+    assert.equal(next.attempt?.negativeCache, true);
+    assert.equal(upstreamCalls.length, 1, 'a failure that is not yet due is neither refetched nor retried');
+  });
+
+  it('serves a due failure without waiting on upstream, and the next build reads the recovered feed', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    install(() => new Response(rss(['Back online']), { status: 200 }));
+    seed(failedEntry(Date.now() - 1));
+    const origin = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === FEED.url) await gate;
+      return origin(input, init);
+    }) as typeof fetch;
+
+    const served = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    assert.equal(served.attempt?.negativeCache, true, 'the build is not held up by a feed known to be failing');
+    assert.equal(served.items.length, 0);
+    release();
+    await __testing__.settleFeedProbes();
+    assert.equal(cachedEntry().items[0]?.title, 'Back online');
+    const next = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    assert.equal(next.items[0]?.title, 'Back online');
+  });
+
+  it('pushes the next retry out when a retry fails again', async () => {
+    install(() => new Response('still down', { status: 503 }));
+    const dueAt = Date.now() - 1;
+    seed(failedEntry(dueAt));
+    redis.expires.set(KEY, 40);
+    const before = Date.now();
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    await __testing__.settleFeedProbes();
+    assert.equal(upstreamCalls.length, 1, 'the due failure was retried once');
+    const entry = cachedEntry();
+    assert.equal(entry.attempt?.failure, 'direct-error');
+    assert.ok(entry.retryAt! >= before + RETRY_MIN_MS, 'the next retry is five minutes out again');
+    assert.equal(redis.expires.get(KEY), FAILED_TTL_S, 'the failure is kept for another half hour');
+
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    await __testing__.settleFeedProbes();
+    assert.equal(upstreamCalls.length, 1, 'the next build does not retry it again');
+  });
+
+  it('keeps a healthy parse another build stored while a retry waited on upstream', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    install(() => new Response('down', { status: 503 }));
+    seed(failedEntry(Date.now() - 1));
+    const origin = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === FEED.url) await gate;
+      return origin(input, init);
+    }) as typeof fetch;
+
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    const healthy = await parsed(['Fetched by another build'], { fetchedAt: Date.now(), parsedAt: Date.now() });
+    seed(healthy);
+    redis.expires.set(KEY, 3600);
+    release();
+    await __testing__.settleFeedProbes();
+    assert.deepEqual(cachedEntry(), healthy, 'a failed retry must not replace a healthy parse');
+    assert.equal(redis.expires.get(KEY), 3600, 'nor change how long it lives');
+  });
+
+  it('a retry that finds a feed with no items replaces only the failure it read', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    install(() => new Response(rss([]), { status: 200 }));
+    seed(failedEntry(Date.now() - 1));
+    const origin = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === FEED.url) await gate;
+      return origin(input, init);
+    }) as typeof fetch;
+
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    // The failure expired while the retry waited, and another build stored a healthy parse.
+    const healthy = await parsed(['Fetched by another build'], { fetchedAt: Date.now(), parsedAt: Date.now() });
+    seed(healthy);
+    redis.expires.set(KEY, 3600);
+    release();
+    await __testing__.settleFeedProbes();
+    assert.deepEqual(cachedEntry(), healthy, 'an empty answer must not replace a healthy parse');
+    assert.equal(redis.expires.get(KEY), 3600);
+
+    // A retry that still finds its own failure stores the empty answer.
+    const other = { name: 'Empty Feed', url: 'https://feeds.example.org/empty.xml' };
+    const otherKey = rssFeedCacheKey(VARIANT, other.url);
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (
+      String(input) === other.url ? new Response(rss([]), { status: 200 }) : origin(input, init)
+    )) as typeof fetch;
+    redis.redis.set(otherKey, JSON.stringify(failedEntry(Date.now() - 1)));
+    await fetchAndParseRss(other, VARIANT, new AbortController().signal);
+    await __testing__.settleFeedProbes();
+    const stored = JSON.parse(redis.redis.get(otherKey)!) as ParseResult;
+    assert.equal(stored.attempt?.failure, null, 'the feed answered, so it is no longer a failure');
+    assert.equal(stored.items.length, 0);
+    assert.equal(redis.expires.get(otherKey), 300);
+  });
+
+  it('retries a due failure once across concurrent builds', async () => {
+    install(() => new Response('down', { status: 503 }));
+    seed(failedEntry(Date.now() - 1));
+    await Promise.all([
+      fetchAndParseRss(FEED, VARIANT, new AbortController().signal),
+      fetchAndParseRss(FEED, VARIANT, new AbortController().signal),
+      fetchAndParseRss(FEED, VARIANT, new AbortController().signal),
+    ]);
+    await __testing__.settleFeedProbes();
+    assert.equal(upstreamCalls.length, 1);
+  });
+
+  it('retries a failure cached before retry times existed, and stores one', async () => {
+    install(() => new Response('down', { status: 503 }));
+    seed(failedEntry());
+    const before = Date.now();
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    await __testing__.settleFeedProbes();
+    assert.equal(upstreamCalls.length, 1);
+    assert.ok(cachedEntry().retryAt! >= before + RETRY_MIN_MS);
+  });
+
+  it('in the desktop sidecar stores a failed retry again, and leaves a healthy parse stored meanwhile', async () => {
+    process.env.LOCAL_API_MODE = 'tauri-sidecar';
+    install(() => new Response('down', { status: 503 }));
+    const { sidecarCacheGet, sidecarCacheSet } = await import('../server/_shared/sidecar-cache');
+    const sidecarFeed = { name: 'Sidecar Feed', url: 'https://feeds.example.org/sidecar.xml' };
+    const sidecarKey = rssFeedCacheKey(VARIANT, sidecarFeed.url);
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input) === sidecarFeed.url) { upstreamCalls.push(new Headers()); return new Response('down', { status: 503 }); }
+      throw new Error(`unexpected fetch ${String(input)}`);
+    }) as typeof fetch;
+    sidecarCacheSet(sidecarKey, failedEntry(Date.now() - 1), 1800);
+    const before = Date.now();
+    await fetchAndParseRss(sidecarFeed, VARIANT, new AbortController().signal);
+    await __testing__.settleFeedProbes();
+    assert.equal(upstreamCalls.length, 1);
+    assert.ok((sidecarCacheGet(sidecarKey) as ParseResult).retryAt! >= before + RETRY_MIN_MS);
+
+    const otherFeed = { name: 'Sidecar Feed 2', url: 'https://feeds.example.org/sidecar-2.xml' };
+    const otherKey = rssFeedCacheKey(VARIANT, otherFeed.url);
+    const healthy = await parsed(['Fetched by another build']);
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input) === otherFeed.url) { sidecarCacheSet(otherKey, healthy, 3600); return new Response('down', { status: 503 }); }
+      throw new Error(`unexpected fetch ${String(input)}`);
+    }) as typeof fetch;
+    sidecarCacheSet(otherKey, failedEntry(Date.now() - 1), 1800);
+    await fetchAndParseRss(otherFeed, VARIANT, new AbortController().signal);
+    await __testing__.settleFeedProbes();
+    assert.deepEqual(sidecarCacheGet(otherKey), healthy);
+  });
+
+  it('never retries a feed that answered with no items', async () => {
+    install(() => { throw new Error('upstream must not be called'); });
+    seed({ items: [], parsedTotal: 0, droppedUndated: 0, attempt: { source: 'direct', failure: null, negativeCache: false }, fetchedAt: 0 });
+    const served = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    await __testing__.settleFeedProbes();
+    assert.equal(served.attempt?.failure, null);
+    assert.equal(upstreamCalls.length, 0);
+  });
+});

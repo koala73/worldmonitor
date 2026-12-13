@@ -1,5 +1,5 @@
 import { SEED_LOCK_FENCED_SET_SCRIPT, SEED_LOCK_RENEW_SCRIPT } from '../../scripts/_seed-utils.mjs';
-import { RSS_FEED_RENEW_SCRIPT } from '../../shared/rss-feed-renew-script.mjs';
+import { RSS_FEED_FAILURE_RENEW_SCRIPT, RSS_FEED_RENEW_SCRIPT } from '../../shared/rss-feed-renew-script.mjs';
 import { isLimiterCommand } from './upstash-limiter-wire.mjs';
 
 export interface FakeRedisSortedSetEntry {
@@ -276,6 +276,18 @@ export function createRedisFetch(
             if (!current || current.parsedAt !== Number(parsedAt)) return { result: 0 };
             // SET ... PXAT: an absolute deadline; one already passed deletes the key.
             writeValue(feedKey, renewed!, (Number(expiresAtMs) - now()) / 1000);
+            return { result: 1 };
+          }
+          if (script === RSS_FEED_FAILURE_RENEW_SCRIPT) {
+            // Mirrors shared/rss-feed-renew-script.mjs (executed for real in
+            // tests/rss-feed-renew-script.test.mjs): rewrite only the failure read.
+            const feedKey = String(command[3] ?? '');
+            const [readRetryAt, renewed, ttlSeconds] = command.slice(4).map(String);
+            let current: { attempt?: { failure?: unknown }; retryAt?: unknown } | null = null;
+            try { current = JSON.parse(redis.get(feedKey) ?? 'null'); } catch { current = null; }
+            const expected = readRetryAt === '' ? undefined : Number(readRetryAt);
+            if (!current || typeof current.attempt?.failure !== 'string' || current.retryAt !== expected) return { result: 0 };
+            writeValue(feedKey, renewed!, Number(ttlSeconds));
             return { result: 1 };
           }
           if (Number.isInteger(keyCount) && keyCount > 0 && script.includes("ARGV[i] == ''")) {
