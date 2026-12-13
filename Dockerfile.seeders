@@ -40,6 +40,8 @@ COPY server/_shared/llm-sanitize.js ./server/_shared/llm-sanitize.js
 COPY server/_shared/opinion-classifier.js ./server/_shared/opinion-classifier.js
 COPY api/_seed-envelope.js ./api/_seed-envelope.js
 COPY api/_upstash-json.js ./api/_upstash-json.js
+# Read as text by scripts/seed-aviation.mjs (not visible to static import walk).
+COPY src/config/airports.ts ./src/config/airports.ts
 COPY --chmod=755 docker/seeders-loop.sh /app/seeders-loop.sh
 RUN chown -R node:node /app/scripts/data
 

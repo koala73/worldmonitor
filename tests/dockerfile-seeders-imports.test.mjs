@@ -106,6 +106,13 @@ describe('Dockerfile.seeders — the seeders it runs can load', () => {
     );
   });
 
+  it('copies src/config/airports.ts read as text by seed-aviation.mjs', () => {
+    assert.ok(
+      files.has('src/config/airports.ts'),
+      'Dockerfile.seeders must COPY src/config/airports.ts for seed-aviation.mjs buildFillerRegistry()',
+    );
+  });
+
   it('every import resolves, under plain node, to a package scripts/package.json declares', () => {
     assert.deepEqual(violations, [], violations.join('\n\n'));
   });
