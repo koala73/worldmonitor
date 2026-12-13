@@ -55,12 +55,15 @@ export function parseAxiomTabular(body: unknown): AxiomTabularResult | null {
   }
   // Matched events must land in some group: no groups with a non-zero match
   // count is a contradiction, not zero traffic.
-  const matchedSomething = typeof status.rowsMatched === "number" && status.rowsMatched > 0;
+  const rawMatched = status.rowsMatched;
+  if (rawMatched !== undefined && (typeof rawMatched !== "number" || !Number.isInteger(rawMatched) || rawMatched < 0)) {
+    return null;
+  }
+  const rowsMatched = typeof rawMatched === "number" ? rawMatched : null;
+  const matchedSomething = rowsMatched !== null && rowsMatched > 0;
   // An empty group-by result may come back with no columns at all.
   if (table.columns.length === 0) {
-    return matchedSomething
-      ? null
-      : { rows: [], rowsMatched: typeof status.rowsMatched === "number" ? status.rowsMatched : null };
+    return matchedSomething ? null : { rows: [], rowsMatched };
   }
   if (table.columns.length !== names.length) return null;
   const columns = table.columns;
@@ -80,11 +83,7 @@ export function parseAxiomTabular(body: unknown): AxiomTabularResult | null {
     rows.push(row);
   }
 
-  const rowsMatched = status.rowsMatched;
-  if (rowsMatched !== undefined && (typeof rowsMatched !== "number" || !Number.isInteger(rowsMatched) || rowsMatched < 0)) {
-    return null;
-  }
-  return { rows, rowsMatched: typeof rowsMatched === "number" ? rowsMatched : null };
+  return { rows, rowsMatched };
 }
 
 export interface AxiomQueryParams {

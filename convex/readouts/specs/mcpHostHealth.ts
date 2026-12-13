@@ -63,6 +63,12 @@ const TOOL_CALLS_FILTER = [
 
 const OK_PREDICATE = `status == 200 and reason == "ok" and isempty(tool_error_kind)`;
 const FAILED_PREDICATE = `status >= 500 or tool_error_kind == "server_error"`;
+/**
+ * A call that authenticated. Anonymous calls carry auth_kind "anon" whatever
+ * their status (served, 401, 410), and their user agent is the caller's to
+ * choose, so only signed-in calls can show a host is alive or failing.
+ */
+const SIGNED_IN_PREDICATE = `isnotempty(auth_kind) and auth_kind != "anon"`;
 
 // Mirrors isCodexClient and isChatGptHost in api/mcp/host-policy.ts: a
 // developer's tool on OpenAI's Responses API is direct API traffic, not ChatGPT.
@@ -74,7 +80,7 @@ export function buildHostQuery(last24hStartMs: number): string {
     `['wm_api_usage']`,
     TOOL_CALLS_FILTER,
     `| extend host = ${HOST_CASE}`,
-    `| summarize calls = count(), calls_24h = countif(_time >= datetime("${cutoff}") and status != 401), accounts = dcountif(customer_id, isnotempty(customer_id)), ok = countif(${OK_PREDICATE}), refused_plan = countif(reason in ("mcp_refusal_upgrade_required", "mcp_refusal_payment_failed", "mcp_refusal_lapsed_subscription", "tier_403")), refused_allowance = countif(reason in ("mcp_refusal_allowance_exhausted", "mcp_refusal_quota_exceeded") or status == 429), auth_401 = countif(status == 401), failed = countif(${FAILED_PREDICATE}), p95_ms = percentileif(duration_ms, 95, ${OK_PREDICATE}) by host`,
+    `| summarize calls = count(), signed_in = countif(${SIGNED_IN_PREDICATE}), calls_24h = countif(_time >= datetime("${cutoff}") and ${SIGNED_IN_PREDICATE}), accounts = dcountif(customer_id, isnotempty(customer_id)), ok = countif(${OK_PREDICATE}), refused_plan = countif(reason in ("mcp_refusal_upgrade_required", "mcp_refusal_payment_failed", "mcp_refusal_lapsed_subscription", "tier_403")), refused_allowance = countif(reason in ("mcp_refusal_allowance_exhausted", "mcp_refusal_quota_exceeded") or status == 429), auth_401 = countif(status == 401), failed = countif((${FAILED_PREDICATE}) and ${SIGNED_IN_PREDICATE}), p95_ms = percentileif(duration_ms, 95, ${OK_PREDICATE}) by host`,
   ].join("\n");
 }
 
@@ -90,6 +96,8 @@ export function buildToolQuery(): string {
 export interface McpHostStats {
   host: McpHostId;
   calls: number;
+  /** Calls that authenticated (auth_kind set and not "anon"). */
+  signedIn: number;
   calls24h: number;
   accounts: number;
   ok: number;
@@ -108,7 +116,7 @@ export interface McpToolStats {
   p95Ms: number | null;
 }
 
-const COUNT_FIELDS = ["calls", "calls_24h", "accounts", "ok", "refused_plan", "refused_allowance", "auth_401", "failed"] as const;
+const COUNT_FIELDS = ["calls", "signed_in", "calls_24h", "accounts", "ok", "refused_plan", "refused_allowance", "auth_401", "failed"] as const;
 
 function count(row: AxiomRow, field: string): number | null {
   const v = row[field];
@@ -140,6 +148,7 @@ export function parseHostRows(rows: AxiomRow[]): McpHostStats[] | null {
     out.push({
       host: host as McpHostId,
       calls: counts.calls!,
+      signedIn: counts.signed_in!,
       calls24h: counts.calls_24h!,
       accounts: counts.accounts!,
       ok: counts.ok!,
@@ -259,7 +268,7 @@ export function evaluateMcpHostHealth(
 
   const byHost = new Map(parsedHosts.map((h) => [h.host, h]));
   const empty = (host: McpHostId): McpHostStats => ({
-    host, calls: 0, calls24h: 0, accounts: 0, ok: 0, refusedPlan: 0, refusedAllowance: 0, auth401: 0, failed: 0, p95Ms: null,
+    host, calls: 0, signedIn: 0, calls24h: 0, accounts: 0, ok: 0, refusedPlan: 0, refusedAllowance: 0, auth401: 0, failed: 0, p95Ms: null,
   });
   const hosts = MCP_HOSTS.map((h) => byHost.get(h.id) ?? empty(h.id)).filter(
     (h) => h.calls > 0 || MCP_ALWAYS_ON_HOSTS.includes(h.host),
@@ -267,10 +276,10 @@ export function evaluateMcpHostHealth(
 
   const totalCalls = hostCallSum;
   const totalFailed = parsedHosts.reduce((s, h) => s + h.failed, 0);
-  const totalSignedIn = parsedHosts.reduce((s, h) => s + h.calls - h.auth401, 0);
-  // Any caller can send a 401 with a forged user agent, so failure share and
-  // the silence check count signed-in calls only.
-  const signedIn = (h: McpHostStats) => h.calls - h.auth401;
+  const totalSignedIn = parsedHosts.reduce((s, h) => s + h.signedIn, 0);
+  // Any caller can send a forged user agent without credentials, so failure
+  // share and the silence check count signed-in calls only.
+  const signedIn = (h: McpHostStats) => h.signedIn;
   const sampled = hosts.filter((h) => signedIn(h) >= MCP_HOST_MIN_CALLS);
   const failedRed = sampled.filter((h) => pct(h.failed, signedIn(h))! >= MCP_HOST_FAILED_RED_PCT);
   const failedAmber = sampled.filter((h) => pct(h.failed, signedIn(h))! >= MCP_HOST_FAILED_AMBER_PCT && !failedRed.includes(h));
@@ -416,7 +425,7 @@ export function evaluateMcpHostHealth(
       totalCalls,
       totalFailed,
       hosts: Object.fromEntries(
-        hosts.map((h) => [h.host, { calls: h.calls, calls24h: h.calls24h, ok: h.ok, failed: h.failed, p95Ms: h.p95Ms }]),
+        hosts.map((h) => [h.host, { calls: h.calls, signedIn: h.signedIn, calls24h: h.calls24h, ok: h.ok, failed: h.failed, p95Ms: h.p95Ms }]),
       ),
     },
     detailSlots,

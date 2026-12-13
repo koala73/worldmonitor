@@ -167,7 +167,7 @@ Treat `ready: false` as a stop sign for paid-plan hard enforcement. The readines
 
 ### MCP host health readout
 
-The daily readout digest includes an `mcp-host-health` section built from `wm_api_usage`. It counts the last seven days of MCP `tools/call` events (`domain == "mcp"`, which covers `/mcp`, `/mcp/claude`, `/api/mcp` and `/.well-known/mcp`) per host: Claude, Claude Directory (`/mcp/claude`), ChatGPT, Codex, Cursor, and other clients. Hosts are told apart by route and `user_agent`, and our smoke, canary and cache-sweep monitors are left out. For each host it reports calls, signed-in users, failed calls (5xx or `server_error`, as a share of signed-in calls), p95 latency of successful calls, and refusals by plan, allowance or sign-in. It also lists the slowest tools and the tools with failed calls.
+The daily readout digest includes an `mcp-host-health` section built from `wm_api_usage`. It counts the last seven days of MCP `tools/call` events (`domain == "mcp"`, which covers `/mcp`, `/mcp/claude`, `/api/mcp` and `/.well-known/mcp`) per host: Claude, Claude Directory (`/mcp/claude`), ChatGPT, Codex, Cursor, and other clients. Hosts are told apart by route and `user_agent`, and our smoke, canary and cache-sweep monitors are left out. For each host it reports calls, signed-in users, failed calls (5xx or `server_error` on calls that authenticated, as a share of them; `auth_kind` set and not `anon`), p95 latency of successful calls, and refusals by plan, allowance or sign-in. It also lists the slowest tools and the tools with failed calls.
 
 | Source | Env vars | Used for | Missing behavior |
 |--------|----------|----------|------------------|

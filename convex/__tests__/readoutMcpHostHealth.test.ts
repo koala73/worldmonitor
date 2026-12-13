@@ -20,13 +20,14 @@ const OPTS = { period: "2026-12-14", now: NOW };
 
 // Synthetic counts in the shape Axiom returns for `format=tabular`.
 const HOST_FIELDS = [
-  "host", "calls", "calls_24h", "accounts", "ok", "refused_plan", "refused_allowance", "auth_401", "failed", "p95_ms",
+  "host", "calls", "signed_in", "calls_24h", "accounts", "ok", "refused_plan", "refused_allowance", "auth_401", "failed", "p95_ms",
 ];
 function hostColumns(): unknown[][] {
   return [
     ["other", "codex", "claude", "chatgpt", "cursor", "claude-directory"],
     [2400, 1200, 500, 300, 250, 4],
-    [2400, 1200, 500, 300, 250, 4],
+    [2200, 1200, 498, 300, 250, 4],
+    [2200, 1200, 498, 300, 250, 4],
     [70, 10, 30, 15, 12, 1],
     [1500, 1150, 480, 285, 240, 4],
     [500, 40, 15, 6, 6, 0],
@@ -98,6 +99,8 @@ describe("parseAxiomTabular", () => {
     ["empty columns with matched rows", tabularBody(HOST_FIELDS, [], { rowsMatched: 12 })],
     ["no fields with matched rows", tabularBody([], [], { rowsMatched: 12 })],
     ["empty groups with matched rows", tabularBody(HOST_FIELDS, HOST_FIELDS.map(() => []), { rowsMatched: 12 })],
+    ["no columns and a negative match count", tabularBody(HOST_FIELDS, [], { rowsMatched: -1 })],
+    ["no columns and a string match count", tabularBody(HOST_FIELDS, [], { rowsMatched: "12" })],
   ])("rejects %s", (_name, body) => {
     expect(parseAxiomTabular(body)).toBeNull();
   });
@@ -193,10 +196,10 @@ describe("evaluateMcpHostHealth", () => {
     expect(evaln.guardrails.find((g) => g.id === "host_failed_red")?.triggered).toBe(true);
   });
 
-  test("failure share is measured on signed-in calls, not sign-in challenges", () => {
-    // 1,000 calls, 900 of them 401s: 3 failures are 3% of the 100 signed-in calls.
+  test("failure share is measured on signed-in calls, not anonymous ones", () => {
+    // 1,000 calls, 900 of them anonymous and served (no 401): 3 failures are 3% of the 100 signed-in calls.
     const evaln = evaluateMcpHostHealth(
-      ok(tabularBody(HOST_FIELDS, withHost("other", { calls: 1000, calls_24h: 1000, auth_401: 900, failed: 3, ok: 97, refused_plan: 0, refused_allowance: 0 }))),
+      ok(tabularBody(HOST_FIELDS, withHost("other", { calls: 1000, signed_in: 100, calls_24h: 100, auth_401: 0, failed: 3, ok: 997, refused_plan: 0, refused_allowance: 0 }))),
       ok(tabularBody(TOOL_FIELDS, toolColumns())),
       OPTS,
     );
@@ -325,8 +328,13 @@ describe("mcp-host-health spec", () => {
     expect(host.indexOf(`user_agent contains "(Responses API)", "other"`)).toBeGreaterThan(-1);
     expect(host.indexOf(`user_agent contains "(Responses API)", "other"`)).toBeLessThan(host.indexOf(`"chatgpt"`));
     expect(host).toContain(`refused_plan = countif(reason in ("mcp_refusal_upgrade_required", "mcp_refusal_payment_failed", "mcp_refusal_lapsed_subscription", "tier_403"))`);
-    // Any caller can send a 401 with a forged user agent; only signed-in calls prove a host is alive.
-    expect(host).toContain(`calls_24h = countif(_time >= datetime("2026-12-13T02:00:00.000Z") and status != 401)`);
+    // Any caller can send a forged user agent without credentials; only calls that
+    // authenticated prove a host is alive. Anonymous calls can also be served (200) or 410.
+    const signedIn = `isnotempty(auth_kind) and auth_kind != "anon"`;
+    expect(host).toContain(`signed_in = countif(${signedIn})`);
+    expect(host).toContain(`calls_24h = countif(_time >= datetime("2026-12-13T02:00:00.000Z") and ${signedIn})`);
+    expect(host).toContain(`failed = countif((status >= 500 or tool_error_kind == "server_error") and ${signedIn})`);
+    expect(host).not.toContain(`status != 401`);
     expect(host).toContain(`datetime("2026-12-13T02:00:00.000Z")`);
     expect(host).not.toMatch(/by [^\n]*user_agent/);
   });
