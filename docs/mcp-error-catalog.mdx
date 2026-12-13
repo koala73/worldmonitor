@@ -440,7 +440,7 @@ The most common error code, shared across list methods, `tools/call`, `prompts/g
 | Trigger                                                | Site                              | Example `message`                                                          |
 |--------------------------------------------------------|-----------------------------------|----------------------------------------------------------------------------|
 | `tools/call` with no/non-string `name`                 | `api/mcp/dispatch.ts` `dispatchToolsCall` param guard | `Invalid params: missing tool name`                         |
-| `tools/call` with `name` that isn't in the registry    | `api/mcp/dispatch.ts` `dispatchToolsCall` registry lookup | `Unknown tool: get_foo`                                  |
+| `tools/call` with `name` that isn't in the registry    | `api/mcp/dispatch.ts` `dispatchToolsCall` registry lookup | `Unknown tool: get_foo`, with `error.data.reportWith: "report_issue"`. A deliberately removed tool such as `start_upgrade` instead carries `error.data.removed: true` and a `reason` naming what to call |
 | `tools/call` arguments fail the input schema or caller-input hook | `api/mcp/_validate-args.ts`, before allowance reservation | `Invalid params` — with `error.data.violations[]`, an array of `{field, description}` pairs |
 | `prompts/get` with no/non-string `name`                | `api/mcp/handler.ts` `prompts/get` switch branch       | `Invalid params: missing prompt name`                        |
 | `tools/list`, `prompts/list`, `resources/list`, or `resources/templates/list` with a non-string `cursor` | `api/mcp/handler.ts` list cursor guard | `Invalid params: cursor must be a string` |

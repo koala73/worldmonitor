@@ -99,7 +99,7 @@ export type McpDenial =
  * The plan a denial names. It is a fact for the agent to relay; buying it
  * happens on the pricing page at `upgradeUrl`, never through a tool.
  */
-interface McpCheckoutHint {
+interface McpPlanHint {
   recommendedPlan?: string;
 }
 
@@ -110,8 +110,8 @@ interface McpCheckoutHint {
  * when the caller has a plan to move to.
  */
 export type McpStructuredDenial =
-  | ({ reason: McpStaticDenialReason; nextStep: string; upgradeUrl: string; paymentFailed?: true } & McpCheckoutHint)
-  | ({ reason: 'upgrade-required'; nextStep: string; upgradeUrl: string; planFeature: McpPlanFeature } & McpCheckoutHint)
+  | ({ reason: McpStaticDenialReason; nextStep: string; upgradeUrl: string; paymentFailed?: true } & McpPlanHint)
+  | ({ reason: 'upgrade-required'; nextStep: string; upgradeUrl: string; planFeature: McpPlanFeature } & McpPlanHint)
   | ({
       reason: 'quota-exceeded';
       nextStep: string;
@@ -119,7 +119,7 @@ export type McpStructuredDenial =
       limit: number;
       sharedWithRestApi: boolean;
       allowance?: number;
-    } & McpCheckoutHint);
+    } & McpPlanHint);
 
 const UPGRADEABLE_REASONS: ReadonlySet<McpDenial['reason']> = new Set<McpUpgradeableReason>([
   'allowance-exhausted',
@@ -127,7 +127,7 @@ const UPGRADEABLE_REASONS: ReadonlySet<McpDenial['reason']> = new Set<McpUpgrade
   'quota-exceeded',
 ]);
 
-function checkoutHint(denial: McpDenial): McpCheckoutHint {
+function planHint(denial: McpDenial): McpPlanHint {
   if (!UPGRADEABLE_REASONS.has(denial.reason) || denial.upgradeFrom === undefined) return {};
   if (denial.reason === 'quota-exceeded' && denial.allowance !== undefined) return {};
   const recommendedPlan = 'planFeature' in denial
@@ -405,7 +405,7 @@ export function buildMcpStructuredDenial(denial: McpDenial): {
         upgradeUrl: MCP_UPGRADE_URL,
         limit: denial.limit,
         sharedWithRestApi: denial.sharedWithRestApi,
-        ...checkoutHint(denial),
+        ...planHint(denial),
       },
     };
   }
@@ -429,7 +429,7 @@ export function buildMcpStructuredDenial(denial: McpDenial): {
         nextStep: denial.apiKey ? API_KEY_PLAN_FEATURE_NEXT_STEP[denial.planFeature] : copy.nextStep,
         upgradeUrl: planFeatureUpgradeUrl(denial),
         planFeature: denial.planFeature,
-        ...checkoutHint(denial),
+        ...planHint(denial),
       },
     };
   }
@@ -441,7 +441,7 @@ export function buildMcpStructuredDenial(denial: McpDenial): {
     };
   }
   const copy = DENIAL_COPY[denial.reason];
-  const hint = checkoutHint(denial);
+  const hint = planHint(denial);
   const offerPlan = mcpOfferPlan(hint.recommendedPlan);
   const offer = mcpOfferSentence(hint.recommendedPlan);
   const isFreeMcpOffer = offerPlan !== undefined

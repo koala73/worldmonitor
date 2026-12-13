@@ -620,6 +620,23 @@ describe('no checkout tool', () => {
 
     const called = await invoke(deps, callBody('start_upgrade', { plan: 'pro_monthly_mcp' }));
     assert.equal(called.body.error.message, 'Unknown tool: start_upgrade');
+    // An intentional removal is not a missing capability: no report_issue hint,
+    // and the agent learns what to call instead.
+    assert.equal('reportWith' in called.body.error.data, false);
+    assert.equal(called.body.error.data.removed, true);
+    assert.match(called.body.error.data.reason, /get_mcp_allowance/);
+    // A name that never existed still carries the report hint.
+    const never = await invoke(deps, callBody('no_such_tool', {}));
+    assert.equal(never.body.error.data.reportWith, 'report_issue');
+    assert.equal('removed' in never.body.error.data, false);
+    // The removal note sells nothing, so it is safe on inform-only hosts too.
+    const chatGptRes = await mcpHandler(
+      proReq('POST', callBody('start_upgrade', {}), { 'MCP-Protocol-Version': '2025-11-25', 'User-Agent': 'openai-mcp/1.0.0' }),
+      deps,
+    );
+    const chatGptBody = await chatGptRes.json();
+    assert.equal(chatGptBody.error.data.removed, true);
+    assert.doesNotMatch(chatGptBody.error.data.reason, /\$\d|mcp-upgrade|pro_monthly_mcp|checkout|price/i);
 
     for (const [tool, opts] of [[SUBSCRIPTION_TOOL, {}], [FREE_ACCOUNT_CACHE_TOOL, { pipelineOpts: { initialCount: 5 } }]]) {
       const res = await mcpHandler(

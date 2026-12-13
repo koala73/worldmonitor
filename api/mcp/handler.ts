@@ -1053,7 +1053,7 @@ async function mcpHandlerInner(
       }
       return serveServerCard(req, corsHeaders, auth.context);
     }
-    // The general setup guide advertises checkout. Directory discovery uses
+    // The general setup guide links the pricing page. Directory discovery uses
     // the same restricted guide as resources/read.
     if (requestPolicy.directory) {
       usage.skip = true;

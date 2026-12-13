@@ -642,7 +642,7 @@ export async function dispatchToolsCall(
     return rpcError(id, -32602, 'Invalid params: missing tool name', corsHeaders);
   }
   const { hiddenTools, informOnly, chatGpt } = hostPolicyForRequest(req, body, context);
-  const markEligibleIfCheckoutOffered = async (): Promise<void> => {
+  const markEligibleIfUpgradeOffered = async (): Promise<void> => {
     if (informOnly || !freeAccountAllowance || pausedAfterPaymentFailure) return;
     if (context.kind !== 'pro') return;
     const marker = deps.markMcpEligibleUser ?? markMcpEligibleUserInRedis;
@@ -661,7 +661,7 @@ export async function dispatchToolsCall(
       && !('paymentFailed' in denial)) {
       denial = { ...denial, apiKey: true };
     }
-    await markEligibleIfCheckoutOffered();
+    await markEligibleIfUpgradeOffered();
     const builtDenial = buildMcpStructuredDenial(denial);
     const offerPlan = informOnly
       ? null
@@ -709,7 +709,11 @@ export async function dispatchToolsCall(
     if (limited) return limited;
     // Cap the echoed tool name — same reflection-amplification class as the
     // handler.ts method echo (see a2a.ts Greptile #4824 precedent).
-    return rpcError(id, -32602, `Unknown tool: ${p.name.slice(0, 100)}`, corsHeaders, { ...REPORT_GUIDANCE });
+    // A tool removed on purpose is not a missing capability: name the removal
+    // and what to call instead rather than asking for a report.
+    const removal = TOOL_ALIASES.optOuts().get(p.name);
+    return rpcError(id, -32602, `Unknown tool: ${p.name.slice(0, 100)}`, corsHeaders,
+      removal === undefined ? { ...REPORT_GUIDANCE } : { removed: true, reason: removal });
   }
   if (resolved.kind === 'invalid') {
     const limited = await enforceDeferredBurst();
@@ -1304,7 +1308,7 @@ export async function dispatchToolsCall(
       execution.panelRequest = panelRequest;
       if (tool.name === 'get_country_brief_section' && panelRead && /^[A-Z]{2}$/.test(panelRead.panel)) execution.countryPanelCode = panelRead.panel;
       if (tool.name === 'get_mcp_allowance' && (context.kind === 'pro' || context.kind === 'user_key')) {
-        await markEligibleIfCheckoutOffered();
+        await markEligibleIfUpgradeOffered();
         execution.readAccountAllowance = async () => {
           const allowance = await readAccountAllowance(
             context,
@@ -1511,7 +1515,7 @@ export async function dispatchToolsCall(
     }
     const usageMeta = panelUsage ?? freeAccountUsage;
     if (freeAccountAllowance && result && typeof result === 'object' && Array.isArray((result as { locked?: unknown }).locked)) {
-      await markEligibleIfCheckoutOffered();
+      await markEligibleIfUpgradeOffered();
     }
     if (budgetExceeded) {
       // GHSA-hcq5: do NOT refund the Pro daily slot here. `_execute()` already

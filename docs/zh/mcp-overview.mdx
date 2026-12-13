@@ -285,7 +285,7 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 
 从 v1.63.0 起，除 Claude 外，其他 MCP 客户端的订阅用户可再次使用 `get_stock_research`。Claude 目录连接器、插件、Desktop、Code 和自定义连接均不列出此工具，直接调用会返回 `Unknown tool`。市场行情仍可通过 `get_market_data` 获取。
 
-从 v1.64.0 起，`start_upgrade` 已移除，任何工具都不会在对话中创建结账。付费套餐可以解决的拒绝会附上定价页链接，用户在浏览器中打开该页面付款。ChatGPT 与 Claude 目录 URL（`/mcp/claude`）的拒绝不含该链接和套餐名称。直接调用 `start_upgrade` 会返回 `Unknown tool`。
+从 v1.64.0 起，`start_upgrade` 已移除，任何工具都不会在对话中创建结账。付费套餐可以解决的拒绝会附上定价页链接，用户在浏览器中打开该页面付款。ChatGPT 与 Claude 目录 URL（`/mcp/claude`）的拒绝不含该链接和套餐名称。直接调用 `start_upgrade` 会返回 `Unknown tool`，并在 `error.data` 中附带 `removed: true` 和指向 `get_mcp_allowance` 的 `reason`。
 
 保留兼容别名的工具仍可通过旧名称调用。v1.61.0 合并的七个旧名称保留原有响应。更早的别名可能返回指明实际执行工具的 `deprecation` 通知；已退役的工具（例如两个多伦多工具）则原样返回之前的响应。
 

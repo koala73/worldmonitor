@@ -45,7 +45,7 @@ export interface McpToolExecutionContext {
   readAccountAllowance?: () => Promise<import('./_account-allowance').McpAllowanceStatus>;
   // describe_tool treats tools hidden by host-policy.ts as unknown.
   hiddenTools?: ReadonlySet<string>;
-  // For hosts without checkout, describe_tool returns the same inform-only schema
+  // For inform-only hosts, describe_tool returns the same inform-only schema
   // copy that host's tools/list carries.
   informOnly?: true;
   panelRequest?: import('./panel-requests').PaidPanelAdmission;

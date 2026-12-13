@@ -230,7 +230,6 @@ export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const CLAUDE_HIDDEN_TOOLS: ReadonlySet<string> = new Set(['get_stock_research']);
-export const CLAUDE_DIRECTORY_HIDDEN_TOOLS: ReadonlySet<string> = CLAUDE_HIDDEN_TOOLS;
 const MIXED_HIDDEN_TOOLS: ReadonlySet<string> = new Set([...CHATGPT_HIDDEN_TOOLS, ...CLAUDE_HIDDEN_TOOLS]);
 
 function isClaudeSite(url: unknown): boolean {
@@ -255,7 +254,7 @@ export function hostPolicyForRequest(req: Request, body?: unknown, context?: Mcp
     || isClaudeInfo(params?.clientInfo) || isClaudeInfo(params?._meta?.[CLIENT_INFO_META_KEY]);
   const chatGpt = isChatGptHost(req);
   const hiddenTools = chatGpt ? (claude ? MIXED_HIDDEN_TOOLS : CHATGPT_HIDDEN_TOOLS)
-    : directory ? CLAUDE_DIRECTORY_HIDDEN_TOOLS : claude ? CLAUDE_HIDDEN_TOOLS : undefined;
+    : claude ? CLAUDE_HIDDEN_TOOLS : undefined;
   return { claude, directory, chatGpt, hiddenTools, informOnly: chatGpt || directory };
 }
 
@@ -451,7 +450,7 @@ const SCRUB_TRIGGER_PATTERN = /"(?:reason|worldmonitor\/refusal|upgradeOffer|upg
 /**
  * Rewrite structured account-access denials and scrub commerce/upgrade fields
  * from HTTP 200 JSON-RPC results (including `isError: true` refusals,
- * `get_mcp_allowance`, and `worldmonitor://account/mcp-allowance`) for hosts without checkout.
+ * `get_mcp_allowance`, and `worldmonitor://account/mcp-allowance`) for inform-only hosts.
  * Runs BEFORE legacy SSE framing and modern-era shaping so every JSON and SSE
  * response is scrubbed while still `application/json`.
  */

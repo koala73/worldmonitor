@@ -945,3 +945,18 @@ describe('api/mcp — requested_tool and tool outcome on wm_api_usage (#9431)', 
     assert.equal(events[0].reason, 'ok');
   });
 });
+
+describe('mcpReasonFor refusal reasons', () => {
+  it('maps every denial reason to its own reason string', async () => {
+    const { mcpReasonFor } = await import('../api/mcp/usage.ts');
+    for (const [denial, reason] of [
+      ['allowance-exhausted', 'mcp_refusal_allowance_exhausted'],
+      ['payment-failed', 'mcp_refusal_payment_failed'],
+      ['quota-exceeded', 'mcp_refusal_quota_exceeded'],
+      ['lapsed-subscription', 'mcp_refusal_lapsed_subscription'],
+      ['upgrade-required', 'mcp_refusal_upgrade_required'],
+    ]) {
+      assert.equal(mcpReasonFor('refusal', 200, denial), reason, denial);
+    }
+  });
+});

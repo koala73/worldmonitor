@@ -21,7 +21,6 @@ interface CatalogPlan {
 }
 
 interface McpOfferPlan extends CatalogPlan {
-  dodoProductId: string;
   priceCents: number;
 }
 

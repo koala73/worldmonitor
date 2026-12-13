@@ -335,7 +335,7 @@ The server exposes a live registry of tools — issue `tools/list` or check the 
 
 Version 1.63.0 restores [`get_stock_research`](/mcp-tools/markets#get_stock_research) for subscribers outside Claude. The Claude Directory connector, plugin, Desktop, Code and custom Claude connections omit this tool and return `Unknown tool` for direct calls. Market quotes remain available through `get_market_data`.
 
-Version 1.64.0 removes `start_upgrade`, so no tool creates a checkout from the chat. A refusal that a paid plan would answer links the pricing page, which the user opens in a browser to pay. ChatGPT and the Claude Directory URL (`/mcp/claude`) omit that link and the plan name. A direct call to `start_upgrade` returns `Unknown tool`.
+Version 1.64.0 removes `start_upgrade`, so no tool creates a checkout from the chat. A refusal that a paid plan would answer links the pricing page, which the user opens in a browser to pay. ChatGPT and the Claude Directory URL (`/mcp/claude`) omit that link and the plan name. A direct call to `start_upgrade` returns `Unknown tool` with `error.data.removed: true` and a `reason` that points to `get_mcp_allowance`.
 
 Tools with compatibility aliases still answer under their old names. The [seven names grouped in v1.61.0](/mcp-tools/discovery#grouped-operations) keep their original responses. Older aliases can return a `deprecation` notice naming the tool that ran. A retired tool, such as the two Toronto tools, returns its previous response unchanged. The [MCP Tools Reference](/mcp-tools-reference) lists every retired name and its replacement.
 
