@@ -2,7 +2,6 @@ import type { NewsItem } from '@/types';
 import { NewsServiceClient } from '@/services/generated-rpc-clients';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { protoItemToNewsItem } from '@/services/news-digest-items';
-import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { effectivePubDateMs } from '@/services/feed-date';
 import { createRequestTimeoutSignal } from '@/services/timeout-signal';
 
@@ -68,7 +67,7 @@ let client: SourceItemsClient | null = null;
  */
 export function createSourceItemsClient(Client: typeof NewsServiceClient = NewsServiceClient): SourceItemsClient {
   return new Client(getRpcBaseUrl(), {
-    fetch: (input, init) => publicRpcFetch(input, {
+    fetch: (input, init) => globalThis.fetch(input, {
       ...init,
       signal: createRequestTimeoutSignal(input, init, SOURCE_FILL_TIMEOUT_MS),
     }),
@@ -90,12 +89,7 @@ export async function fetchSourceItems(
   if (sources.length === 0) return [];
   try {
     const response = await sourceClient.listSourceItems(
-      {
-        editions: [...new Set(editions)],
-        category,
-        sources: [...new Set(sources)].sort(),
-        lang: language,
-      },
+      { editions: [...editions], category, sources: [...sources].sort(), lang: language },
     );
     return response.items.map(protoItemToNewsItem);
   } catch (error) {

@@ -71,7 +71,7 @@ export async function readJsonFromUpstashWithStatus(key, timeoutMs = 3_000, raw 
 /**
  * Read several envelope-backed JSON values in one Upstash pipeline request.
  * Each command retains its own hit/miss/error result so one malformed cache
- * or per-key Redis error cannot make the remaining inputs look unavailable.
+ * cannot make the remaining inputs look unavailable.
  *
  * @param {readonly string[]} keys
  * @param {number} [timeoutMs=3000]
@@ -216,25 +216,22 @@ export function readExistsFlags(results, keys) {
 }
 
 /**
- * Prefix the key argument(s) of one pipeline command, mirroring
+ * Prefix the key argument of one pipeline command, mirroring
  * `server/_shared/redis.ts::normalizePipelineCommand` so the two layers
- * behave identically: EVAL's KEYS are found via its key-count argument, MGET
- * prefixes every string key argument, and all other commands prefix the first
- * string argument after the verb.
+ * behave identically: only the first string argument after the verb is a key,
+ * and EVAL's KEYS are found via its key-count argument.
  */
-const prefixArg = (item) => (typeof item === 'string' ? applyRedisKeyPrefix(item) : item);
-
 function normalizePipelineCommand(command, raw) {
   if (raw || !Array.isArray(command) || command.length < 2) return [...command];
   const [verb, key, ...rest] = command;
   if (typeof verb !== 'string' || typeof key !== 'string') return [...command];
-  const upperVerb = verb.toUpperCase();
-  if (upperVerb === 'EVAL') {
+  if (verb.toUpperCase() === 'EVAL') {
     const keyCount = Number(rest[0]);
     if (!Number.isInteger(keyCount) || keyCount < 0 || rest.length < keyCount + 1) return [...command];
-    return [verb, key, rest[0], ...rest.slice(1, keyCount + 1).map(prefixArg), ...rest.slice(keyCount + 1)];
+    const keys = rest.slice(1, keyCount + 1).map((item) => (typeof item === 'string' ? applyRedisKeyPrefix(item) : item));
+    return [verb, key, rest[0], ...keys, ...rest.slice(keyCount + 1)];
   }
-  return [verb, applyRedisKeyPrefix(key), ...(upperVerb === 'MGET' ? rest.map(prefixArg) : rest)];
+  return [verb, applyRedisKeyPrefix(key), ...rest];
 }
 
 /**
