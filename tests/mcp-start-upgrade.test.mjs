@@ -30,6 +30,10 @@ import { TOOL_REGISTRY, isQuotaExemptMetadataTool, toolAccess } from '../api/mcp
 import { PRODUCT_CATALOG } from '../convex/config/productCatalog.ts';
 import { BASE_URL, HMAC_SECRET, PRO_USER_ID, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
 
+// A client that keeps checkout. Claude and ChatGPT clients do not
+// (tests/mcp-chatgpt-commerce-policy.test.mjs).
+const CHECKOUT_CLIENT_UA = 'mcp-client/1.0';
+
 const originalEnv = { ...process.env };
 beforeEach(() => {
   process.env.MCP_INTERNAL_HMAC_SECRET = HMAC_SECRET;
@@ -897,7 +901,7 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
         'MCP-Protocol-Version': '2026-07-28',
         'Mcp-Method': 'tools/call',
         'Mcp-Name': SUBSCRIPTION_TOOL.name,
-        'User-Agent': 'Claude-User',
+        'User-Agent': CHECKOUT_CLIENT_UA,
       }),
       deps,
     );
@@ -914,7 +918,7 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
     const res = await mcpHandler(
       proReq('POST', callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}), {
         'MCP-Protocol-Version': '2025-11-25',
-        'User-Agent': 'Claude-User',
+        'User-Agent': CHECKOUT_CLIENT_UA,
       }),
       deps,
     );
@@ -945,7 +949,7 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
     const res = await mcpHandler(
       proReq('POST', callBody(SUBSCRIPTION_TOOL.name, {}), {
         'MCP-Protocol-Version': '2025-11-25',
-        'User-Agent': 'Claude-User',
+        'User-Agent': CHECKOUT_CLIENT_UA,
       }),
       deps,
     );
@@ -975,7 +979,7 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
           'Content-Type': 'application/json',
           'X-WorldMonitor-Key': 'wm_desktop_key_pro',
           'MCP-Protocol-Version': '2025-11-25',
-          'User-Agent': 'Claude-User',
+          'User-Agent': CHECKOUT_CLIENT_UA,
         },
         body: JSON.stringify(callBody(SUBSCRIPTION_TOOL.name, {})),
       }),
@@ -1022,7 +1026,7 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
     try {
       const { deps } = fixture({ planKey: 'free', pipelineOpts: { initialCount: 1 } });
       const res = await mcpHandler(
-        proReq('POST', callBody('get_market_data', {}), { 'User-Agent': 'Claude-User' }),
+        proReq('POST', callBody('get_market_data', {}), { 'User-Agent': CHECKOUT_CLIENT_UA }),
         deps,
       );
       assert.equal(res.status, 200);
@@ -1064,7 +1068,7 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
           'Content-Type': 'application/json',
           Authorization: 'Bearer wm_test_key',
           'MCP-Protocol-Version': '2025-11-25',
-          'User-Agent': 'Claude-User',
+          'User-Agent': CHECKOUT_CLIENT_UA,
         },
         body: JSON.stringify(callBody(SUBSCRIPTION_TOOL.name, {})),
       }),
@@ -1083,7 +1087,7 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
     const res = await mcpHandler(
       proReq('POST', callBody(SUBSCRIPTION_TOOL.name, {}), {
         'MCP-Protocol-Version': '2025-11-25',
-        'User-Agent': 'Claude-User',
+        'User-Agent': CHECKOUT_CLIENT_UA,
       }),
       deps,
     );
@@ -1102,7 +1106,7 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
     const allowanceRes = await mcpHandler(
       proReq('POST', callBody('get_mcp_allowance', {}), {
         'MCP-Protocol-Version': '2025-11-25',
-        'User-Agent': 'Claude-User',
+        'User-Agent': CHECKOUT_CLIENT_UA,
       }),
       deps,
     );
@@ -1117,7 +1121,7 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
     const lowAllowanceRes = await mcpHandler(
       proReq('POST', callBody('get_mcp_allowance', {}), {
         'MCP-Protocol-Version': '2025-11-25',
-        'User-Agent': 'Claude-User',
+        'User-Agent': CHECKOUT_CLIENT_UA,
       }),
       lowDeps,
     );

@@ -12,8 +12,13 @@
  * drops the checkout hint from denials and rewrites their copy to state the
  * plan fact. Plan gating and limits stay the same.
  *
- * Claude's directory connector also excludes checkout because creating a
- * checkout records Terms acceptance without a separate user approval.
+ * Claude also excludes checkout, because creating a checkout records Terms
+ * acceptance without a separate user approval. Every Claude client gets this
+ * policy on the standard URL, recognized by its user agent (`Claude-User`
+ * through Anthropic's proxy, `claude-code/<version>` direct), client name,
+ * origin or session, so the Claude Directory listing and plugin can share
+ * https://worldmonitor.app/mcp. `/mcp/claude` keeps working for connections
+ * made before.
  *
  * OpenAI's review on 2026-11-13 still rejected the app for facilitating
  * commerce in digital services, so ChatGPT also loses the plans page link
@@ -248,20 +253,22 @@ function isClaudeInfo(info: unknown): boolean {
   return classifyAgentClient(name) === 'claude' || isClaudeSite(websiteUrl);
 }
 
-// The directory endpoint is restricted even for anonymous probes. The plugin,
-// Desktop, Code and custom connections can use the shared URL. Client hints
-// only remove capabilities and never establish authentication or entitlement.
+// `/mcp/claude` is restricted even for anonymous probes. On the shared URL the
+// same restrictions follow any Claude signal. Client hints only remove
+// capabilities and never establish authentication or entitlement.
 export function hostPolicyForRequest(req: Request, body?: unknown, context?: McpAuthContext | null) {
   const url = new URL(req.url);
-  const directory = url.pathname === MCP_CLAUDE_DIRECTORY_PATH || url.searchParams.getAll('client').includes('claude');
+  const directoryUrl = url.pathname === MCP_CLAUDE_DIRECTORY_PATH || url.searchParams.getAll('client').includes('claude');
   const params = (body as { params?: { clientInfo?: unknown; _meta?: Record<string, unknown> } } | undefined)?.params;
-  const claude = directory || context?.claude === true || req.headers.get('Mcp-Session-Id')?.startsWith(CLAUDE_SESSION_PREFIX)
+  const claude = directoryUrl || context?.claude === true || req.headers.get('Mcp-Session-Id')?.startsWith(CLAUDE_SESSION_PREFIX)
     || classifyAgentClient(req.headers.get('User-Agent')) === 'claude' || isClaudeSite(req.headers.get('Origin'))
     || isClaudeInfo(params?.clientInfo) || isClaudeInfo(params?._meta?.[CLIENT_INFO_META_KEY]);
   const chatGpt = isChatGptHost(req);
   const hiddenTools = chatGpt ? (claude ? MIXED_HIDDEN_TOOLS : CHATGPT_HIDDEN_TOOLS)
-    : directory ? CLAUDE_DIRECTORY_HIDDEN_TOOLS : claude ? CLAUDE_HIDDEN_TOOLS : undefined;
-  return { claude, directory, chatGpt, hiddenTools, informOnly: chatGpt || directory };
+    : claude ? CLAUDE_DIRECTORY_HIDDEN_TOOLS : undefined;
+  // Claude keeps the client's own sign-in step (Claude Code's `/mcp` →
+  // Authenticate); it carries no checkout. ChatGPT gets the generic copy.
+  return { claude, chatGpt, hiddenTools, informOnly: chatGpt || claude, keepSignInStep: claude && !chatGpt };
 }
 
 const DENIAL_REASONS: ReadonlySet<string> = new Set<McpDenialReason>([
@@ -279,7 +286,7 @@ const COMMERCE_RESULT_KEYS = ['upgradeOffer', 'upgradeUrl', 'checkoutTool', 'rec
 const REFUSAL_COMMERCE_KEYS = [...COMMERCE_RESULT_KEYS, 'priceUsd'] as const;
 const COMMERCE_TEXT_PATTERN = /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeOffer|upgradeUrl|recommendedPlan|checkoutTool/i;
 
-function rewriteError(message: unknown): boolean {
+function rewriteError(message: unknown, keepSignInStep: boolean): boolean {
   if (!message || typeof message !== 'object') return false;
   const error = (message as { error?: unknown }).error;
   if (!error || typeof error !== 'object') return false;
@@ -288,6 +295,11 @@ function rewriteError(message: unknown): boolean {
   if (!data || typeof data !== 'object' || typeof data.reason !== 'string' || !DENIAL_REASONS.has(data.reason)) return false;
 
   const reason = data.reason as McpDenialReason;
+  if (keepSignInStep && reason === 'no-account' && typeof data.nextStep === 'string'
+    && !COMMERCE_TEXT_PATTERN.test(data.nextStep) && !COMMERCE_TEXT_PATTERN.test(String(err.message ?? ''))) {
+    for (const key of REFUSAL_COMMERCE_KEYS) delete data[key];
+    return true;
+  }
   const originalMessage = typeof err.message === 'string' ? err.message : '';
   const isApiPlanError = originalMessage === API_PLAN_REQUIRED_MESSAGE
     || originalMessage.startsWith('API access subscription required.');
@@ -445,8 +457,8 @@ function rewriteResult(message: unknown): boolean {
   return changed;
 }
 
-function rewriteMessage(message: unknown): boolean {
-  const errChanged = rewriteError(message);
+function rewriteMessage(message: unknown, keepSignInStep: boolean): boolean {
+  const errChanged = rewriteError(message, keepSignInStep);
   const resChanged = rewriteResult(message);
   return errChanged || resChanged;
 }
@@ -460,7 +472,7 @@ const SCRUB_TRIGGER_PATTERN = /"(?:reason|worldmonitor\/refusal|upgradeOffer|upg
  * Runs BEFORE legacy SSE framing and modern-era shaping so every JSON and SSE
  * response is scrubbed while still `application/json`.
  */
-export async function applyInformOnlyCommercePolicy(res: Response): Promise<Response> {
+export async function applyInformOnlyCommercePolicy(res: Response, { keepSignInStep = false } = {}): Promise<Response> {
   if (res.body === null) return res;
   if (!/application\/json/i.test(res.headers.get('Content-Type') ?? '')) return res;
   const text = await res.clone().text();
@@ -472,8 +484,8 @@ export async function applyInformOnlyCommercePolicy(res: Response): Promise<Resp
     return res;
   }
   const changed = Array.isArray(parsed)
-    ? parsed.map(rewriteMessage).some(Boolean)
-    : rewriteMessage(parsed);
+    ? parsed.map((message) => rewriteMessage(message, keepSignInStep)).some(Boolean)
+    : rewriteMessage(parsed, keepSignInStep);
   if (!changed) return res;
 
   const body = JSON.stringify(parsed);

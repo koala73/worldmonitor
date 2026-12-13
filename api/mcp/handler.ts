@@ -866,13 +866,11 @@ function withoutClaudeRestrictedTools(catalog: typeof DEFAULT_CATALOG) {
   const tools = catalog.tools.filter(tool => !CLAUDE_HIDDEN_TOOLS.has(tool.name));
   return { ...catalog, profile: `${catalog.profile}-claude`, tools, bytes: utf8ByteLength(JSON.stringify(tools)) };
 }
-const CLAUDE_CATALOG = withoutClaudeRestrictedTools(DEFAULT_CATALOG);
 const MIXED_CATALOG = withoutClaudeRestrictedTools(CHATGPT_CATALOG);
 
-function catalogForPolicy({ chatGpt, directory, claude }: ReturnType<typeof hostPolicyForRequest>) {
+function catalogForPolicy({ chatGpt, claude }: ReturnType<typeof hostPolicyForRequest>) {
   if (chatGpt) return claude ? MIXED_CATALOG : CHATGPT_CATALOG;
-  if (directory) return CLAUDE_DIRECTORY_CATALOG;
-  return claude ? CLAUDE_CATALOG : DEFAULT_CATALOG;
+  return claude ? CLAUDE_DIRECTORY_CATALOG : DEFAULT_CATALOG;
 }
 
 // Thin emission wrapper (#4866): one wm_api_usage RequestEvent per servable
@@ -899,7 +897,8 @@ export async function mcpHandler(
     // Before modern shaping, which may re-frame a JSON body as SSE.
     res = await attachRequestIdToErrors(res, deriveRequestId(req));
     // Before modern shaping too: it reads the legacy denial envelope.
-    if (hostPolicyForRequest(req).informOnly) res = await applyInformOnlyCommercePolicy(res);
+    const responsePolicy = hostPolicyForRequest(req);
+    if (responsePolicy.informOnly) res = await applyInformOnlyCommercePolicy(res, responsePolicy);
     if (usage.era === 'modern') {
       res = await shapeModernResponse(res, {
         method: exchange.method,
@@ -1054,9 +1053,9 @@ async function mcpHandlerInner(
       }
       return serveServerCard(req, corsHeaders, auth.context);
     }
-    // The general setup guide advertises checkout. Directory discovery uses
-    // the same restricted guide as resources/read.
-    if (requestPolicy.directory) {
+    // The general setup guide advertises checkout. Claude discovery uses the
+    // same restricted guide as resources/read.
+    if (requestPolicy.claude) {
       usage.skip = true;
       return new Response(head ? null : catalogForPolicy(requestPolicy).guide, {
         headers: { ...corsHeaders, 'Content-Type': 'text/markdown; charset=utf-8', Vary: DISCOVERY_VARY },
@@ -1406,7 +1405,7 @@ async function mcpHandlerInner(
           corsHeaders,
         );
         refusalRes = await attachRequestIdToErrors(refusalRes, deriveRequestId(req));
-        if (informOnly) refusalRes = await applyInformOnlyCommercePolicy(refusalRes);
+        if (informOnly) refusalRes = await applyInformOnlyCommercePolicy(refusalRes, requestPolicy);
         return modernEra ? refusalRes : maybeStreamJsonRpcResponse(req, null, refusalRes);
       }
       return preCheck.response;
@@ -1450,7 +1449,7 @@ async function mcpHandlerInner(
     // framing so HTTP 200 JSON-RPC results (including isError: true refusals)
     // are scrubbed while still application/json.
     shaped = await attachRequestIdToErrors(shaped, deriveRequestId(req));
-    if (informOnly) shaped = await applyInformOnlyCommercePolicy(shaped);
+    if (informOnly) shaped = await applyInformOnlyCommercePolicy(shaped, requestPolicy);
     return modernEra
       ? shaped
       : maybeStreamJsonRpcResponse(req, (noReplay || usage.noReplay) ? null : sseOwner, shaped);

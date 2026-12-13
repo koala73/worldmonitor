@@ -29,6 +29,8 @@ import { stripBillingCopy } from '../api/mcp/chatgpt-copy.ts';
 import { HMAC_SECRET, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
 
 const CHATGPT_UA = 'openai-mcp/1.0.0';
+// A client with no Claude or ChatGPT signal keeps checkout.
+const OTHER_UA = 'mcp-client/1.0';
 // Words that sell rather than inform. `upgradeUrl` is a field name, so the
 // check runs on copy, never on keys.
 const SELLING = /subscribe|upgrade (?:to|at)|upgrade:|checkout|start_upgrade|recommendedPlan|checkoutTool|purchase|\bbuy\b/i;
@@ -171,13 +173,56 @@ describe('Claude directory connector', () => {
   });
 });
 
+describe('Claude on the standard URL', () => {
+  // The directory listing and plugin can both use https://worldmonitor.app/mcp:
+  // any Claude signal gets the same catalog and refusals as /mcp/claude.
+  const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
+  const shared = async (deps, body, headers) => (await mcpHandler(proReq('POST', body, headers), deps)).json();
+  const directoryUrl = async (deps, body) => {
+    const { url, headers, method } = proReq('POST', body, { 'User-Agent': 'Claude-User' });
+    return (await mcpHandler(new Request(url + '/claude', { method, headers, body: JSON.stringify(body) }), deps)).json();
+  };
+  const CLAUDE_SIGNALS = [
+    { 'User-Agent': 'Claude-User' },
+    { 'User-Agent': 'claude-code/2.1.345 (claude-desktop, agent-sdk/0.2)' },
+    { 'User-Agent': 'claude-code/2.1.325 (sdk-cli)' },
+    { Origin: 'https://claude.ai' },
+  ];
+
+  it('lists the /mcp/claude catalog for every Claude signal', async () => {
+    const { deps } = fixture();
+    const expected = (await directoryUrl(deps, list)).result.tools;
+    assert.ok(!expected.some(t => t.name === 'start_upgrade'));
+    for (const headers of CLAUDE_SIGNALS) {
+      assert.deepEqual((await shared(deps, list, headers)).result.tools, expected, JSON.stringify(headers));
+    }
+    const named = { ...list, params: { _meta: { 'io.modelcontextprotocol/clientInfo': { name: 'claude-ai', version: '1' } } } };
+    assert.ok(!(await shared(deps, named, { 'User-Agent': 'node' })).result.tools.some(t => t.name === 'start_upgrade'));
+  });
+
+  it('opens no checkout and offers no upgrade on refusals', async () => {
+    for (const headers of CLAUDE_SIGNALS) {
+      const { deps, checkouts } = fixture();
+      const called = await shared(deps, callBody('start_upgrade', { plan: 'pro_monthly' }), headers);
+      assert.match(called.error.message, /^Unknown tool: start_upgrade/);
+      assert.equal(checkouts.length, 0);
+      const gated = await shared(deps, callBody(SUBSCRIPTION_TOOL.name), headers);
+      assert.equal(gated.error.data.reason, 'upgrade-required');
+      assertInformsOnly(gated.error, JSON.stringify(headers));
+      const allowance = await shared(deps, callBody('get_mcp_allowance'), headers);
+      assert.doesNotMatch(JSON.stringify(allowance), /start_upgrade|checkoutTool|upgradeOffer/);
+    }
+  });
+});
+
 describe('what ChatGPT is offered', () => {
   it('tools/list leaves out start_upgrade for ChatGPT on the standard URL', async () => {
     const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
     const names = async (ua) => (await invoke(fixture().deps, list, ua)).body.result.tools.map((tool) => tool.name);
     assert.equal((await names(CHATGPT_UA)).includes('start_upgrade'), false);
     assert.equal((await names('openai-mcp/1.0.0 (Codex)')).includes('start_upgrade'), true);
-    assert.equal((await names('Claude-User')).includes('start_upgrade'), true);
+    assert.equal((await names('Claude-User')).includes('start_upgrade'), false);
+    assert.equal((await names('mcp-client/1.0')).includes('start_upgrade'), true);
     assert.equal((await names(undefined)).includes('start_upgrade'), true);
   });
 
@@ -204,7 +249,7 @@ describe('what ChatGPT is offered', () => {
 
     const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openai-mcp', version: '1.0.0' } } };
     assert.equal((await invoke(fixture().deps, init, CHATGPT_UA)).body.result.instructions, CHATGPT_SERVER_INSTRUCTIONS);
-    assert.equal((await invoke(fixture().deps, init, 'Claude-User')).body.result.instructions, SERVER_INSTRUCTIONS);
+    assert.equal((await invoke(fixture().deps, init, OTHER_UA)).body.result.instructions, SERVER_INSTRUCTIONS);
   });
 
   it('ChatGPT tool copy carries no API-plan billing, weights or plans link', () => {
@@ -233,7 +278,7 @@ describe('what ChatGPT is offered', () => {
     assert.doesNotMatch(chatgpt, BILLING);
     assert.doesNotMatch(chatgpt, SELLING);
     assert.match(chatgpt, /worldmonitor\/access/);
-    assert.equal((await read('Claude-User')).body.result.contents[0].text, AGENT_GUIDE);
+    assert.equal((await read(OTHER_UA)).body.result.contents[0].text, AGENT_GUIDE);
   });
 
   it('start_upgrade called from ChatGPT is an unknown tool and opens no checkout', async () => {
@@ -244,7 +289,7 @@ describe('what ChatGPT is offered', () => {
     assert.equal(checkouts.length, 0);
 
     const other = fixture();
-    const allowed = await invoke(other.deps, callBody('start_upgrade', { plan: 'pro_monthly' }), 'Claude-User');
+    const allowed = await invoke(other.deps, callBody('start_upgrade', { plan: 'pro_monthly' }), OTHER_UA);
     assert.equal(allowed.body.result?.structuredContent?.plan, 'pro_monthly', JSON.stringify(allowed.body));
     assert.equal(other.checkouts.length, 1);
   });
@@ -256,7 +301,7 @@ describe('what ChatGPT is offered', () => {
     assert.equal(result.available.includes('start_upgrade'), false);
     assert.ok(result.available.includes('describe_tool'));
 
-    const elsewhere = await invoke(fixture().deps, callBody('describe_tool', { tool_name: 'start_upgrade' }), 'Claude-User');
+    const elsewhere = await invoke(fixture().deps, callBody('describe_tool', { tool_name: 'start_upgrade' }), OTHER_UA);
     assert.equal(elsewhere.body.result.structuredContent.name, 'start_upgrade');
   });
 
@@ -268,7 +313,7 @@ describe('what ChatGPT is offered', () => {
     assert.equal(CHATGPT_TOOL_LIST_RESPONSE.find((entry) => entry.name === 'get_market_data').outputSchema, undefined);
     assert.deepEqual(tool.outputSchema, informOnlyOutputSchema('get_market_data'));
 
-    const elsewhere = await invoke(fixture().deps, callBody('describe_tool', { tool_name: 'get_market_data' }), 'Claude-User');
+    const elsewhere = await invoke(fixture().deps, callBody('describe_tool', { tool_name: 'get_market_data' }), OTHER_UA);
     assert.match(JSON.stringify(elsewhere.body.result.structuredContent), /Upgrade at upgradeUrl/);
   });
 });
@@ -284,10 +329,10 @@ describe('denials sent to ChatGPT inform without selling', () => {
     assertInformsOnly(gated.body.error, 'upgrade-required');
     assert.match(gated.body.error.data.nextStep, /not included in the current plan/);
 
-    // The same request from Claude keeps the #9144 hint.
-    const claude = await invoke(fixture().deps, callBody(SUBSCRIPTION_TOOL.name, {}), 'Claude-User');
-    assert.equal(claude.body.error.data.checkoutTool, 'start_upgrade');
-    assert.match(claude.body.error.data.nextStep, /pro_monthly_mcp/);
+    // A client without the ChatGPT or Claude policy keeps the #9144 hint.
+    const other = await invoke(fixture().deps, callBody(SUBSCRIPTION_TOOL.name, {}), OTHER_UA);
+    assert.equal(other.body.error.data.checkoutTool, 'start_upgrade');
+    assert.match(other.body.error.data.nextStep, /pro_monthly_mcp/);
   });
 
   it('quota-exceeded keeps its documented message and limit', async () => {
@@ -446,18 +491,18 @@ describe('denials sent to ChatGPT inform without selling', () => {
   });
 
   it('get_mcp_allowance and worldmonitor://account/mcp-allowance include upgradeOffer for free non-ChatGPT and omit it for ChatGPT, paid, and paymentFailed', async () => {
-    const claudeTool = await invoke(fixture({ planKey: 'free' }).deps, callBody('get_mcp_allowance', {}), 'Claude-User');
-    assert.equal(claudeTool.body.result.structuredContent.upgradeOffer.plan, 'pro_monthly_mcp');
-    assert.equal(claudeTool.body.result.structuredContent.upgradeOffer.priceUsd, 14.99);
-    assert.match(claudeTool.body.result.structuredContent.upgradeOffer.upgradeUrl, /https:\/\/www\.worldmonitor\.app\/mcp-upgrade/);
+    const otherTool = await invoke(fixture({ planKey: 'free' }).deps, callBody('get_mcp_allowance', {}), OTHER_UA);
+    assert.equal(otherTool.body.result.structuredContent.upgradeOffer.plan, 'pro_monthly_mcp');
+    assert.equal(otherTool.body.result.structuredContent.upgradeOffer.priceUsd, 14.99);
+    assert.match(otherTool.body.result.structuredContent.upgradeOffer.upgradeUrl, /https:\/\/www\.worldmonitor\.app\/mcp-upgrade/);
 
-    const claudeRes = await invoke(
+    const otherRes = await invoke(
       fixture({ planKey: 'free' }).deps,
       { jsonrpc: '2.0', id: 30, method: 'resources/read', params: { uri: 'worldmonitor://account/mcp-allowance' } },
-      'Claude-User',
+      OTHER_UA,
     );
-    const claudeResJson = JSON.parse(claudeRes.body.result.contents[0].text);
-    assert.equal(claudeResJson.upgradeOffer.plan, 'pro_monthly_mcp');
+    const otherResJson = JSON.parse(otherRes.body.result.contents[0].text);
+    assert.equal(otherResJson.upgradeOffer.plan, 'pro_monthly_mcp');
 
     // ChatGPT: zero upgradeOffer on tool, resource, and describe_tool schema.
     const cgTool = await invoke(fixture({ planKey: 'free' }).deps, callBody('get_mcp_allowance', {}), CHATGPT_UA);
@@ -476,7 +521,7 @@ describe('denials sent to ChatGPT inform without selling', () => {
     assert.match(JSON.stringify(claudeAllowanceSchema.outputSchema), /upgradeOffer/);
 
     // Paid subscriber & paymentFailed: zero upgradeOffer even for Claude.
-    const paidTool = await invoke(fixture({ planKey: 'pro_monthly' }).deps, callBody('get_mcp_allowance', {}), 'Claude-User');
+    const paidTool = await invoke(fixture({ planKey: 'pro_monthly' }).deps, callBody('get_mcp_allowance', {}), OTHER_UA);
     assert.equal(paidTool.body.result.structuredContent.upgradeOffer, undefined);
 
     const { deps: pausedDeps } = makeProDeps({
@@ -487,7 +532,7 @@ describe('denials sent to ChatGPT inform without selling', () => {
         billingStatus: 'payment_failed',
       }),
     });
-    const pausedTool = await invoke(pausedDeps, callBody('get_mcp_allowance', {}), 'Claude-User');
+    const pausedTool = await invoke(pausedDeps, callBody('get_mcp_allowance', {}), OTHER_UA);
     assert.equal(pausedTool.body.result.structuredContent.upgradeOffer, undefined);
   });
 });
