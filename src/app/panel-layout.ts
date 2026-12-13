@@ -457,6 +457,8 @@ export interface PanelLayoutManagerCallbacks {
   updateMonitorResults: () => void;
   loadSecurityAdvisories?: () => Promise<void>;
   loadTelegramIntel?: () => Promise<void>;
+  loadUkraineAlerts?: () => Promise<void>;
+  stopUkraineAlerts?: () => void;
   applyMapLayerChange?: (layer: keyof MapLayers, enabled: boolean, source: 'programmatic') => void;
   setPanelEnabled?: (
     panelId: string,
@@ -2139,7 +2141,7 @@ export class PanelLayoutManager implements AppModule {
     let state = loadTabsState();
     // Tab sync tells this page's tabs from another account's work by the
     // account they were loaded under; a first-run tab is no account's.
-    if (state) notePageTabsLoaded();
+    const loadedFromStorage = state !== null;
     if (!state) {
       // First run — wrap the user's current layout in an initial tab so
       // nothing changes visually until they create a second tab.
@@ -2152,6 +2154,7 @@ export class PanelLayoutManager implements AppModule {
       saveTabsState(state);
     }
     this.tabsState = state;
+    if (loadedFromStorage) notePageTabsLoaded(this.captureTabsForSync());
     // A settings export reads storage, where the active tab's snapshot is only
     // refreshed on switch-away. Write the live layout into it first so the
     // backup carries the tab as it is now, not as it was at the last switch.
@@ -4752,6 +4755,22 @@ export class PanelLayoutManager implements AppModule {
       'OrefSirensPanel',
       undefined,
       _lockPanels ? [t('premium.features.orefSirens1'), t('premium.features.orefSirens2')] : undefined,
+    );
+
+    this.lazyDefaultPanel(
+      'ukraine-sirens',
+      () => import('@/components/UkraineSirensPanel'),
+      'UkraineSirensPanel',
+      (panel) => {
+        panel.setLifecycleHandlers({
+          onFetch: () => this.callbacks.loadUkraineAlerts?.() ?? Promise.resolve(),
+          onShow: () => { void this.callbacks.loadUkraineAlerts?.(); },
+          onHide: () => { this.callbacks.stopUkraineAlerts?.(); },
+          onDestroy: () => { this.callbacks.stopUkraineAlerts?.(); },
+        });
+        void this.callbacks.loadUkraineAlerts?.();
+      },
+      _lockPanels ? [t('premium.features.ukraineSirens1'), t('premium.features.ukraineSirens2')] : undefined,
     );
 
     this.lazyDefaultPanel(

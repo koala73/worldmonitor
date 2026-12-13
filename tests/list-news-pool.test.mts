@@ -106,6 +106,11 @@ beforeEach(() => {
     assert.equal(target, 'https://redis.example.test/pipeline', 'never build a digest or fetch a publisher');
     const batch = JSON.parse(String(init?.body)) as string[][];
     return Response.json(batch.map(command => {
+      if (command[0] === 'MGET') {
+        const keys = command.slice(1);
+        reads.push(...keys);
+        return { result: keys.map(k => (cache.has(k) ? JSON.stringify(cache.get(k)) : null)) };
+      }
       if (command[0] === 'GET') {
         reads.push(command[1]!);
         return { result: cache.has(command[1]!) ? JSON.stringify(cache.get(command[1]!)) : null };

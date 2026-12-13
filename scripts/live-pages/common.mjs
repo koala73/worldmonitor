@@ -165,6 +165,40 @@ export function replaceLiveSection(html, slug, section) {
   return html.slice(0, start) + section + html.slice(end + close.length);
 }
 
+const LIVE_HEAD_META_TAGS = [
+  ['name', 'description', 'description'],
+  ['property', 'og:title', 'title'],
+  ['property', 'og:description', 'description'],
+  ['name', 'twitter:title', 'title'],
+  ['name', 'twitter:description', 'description'],
+];
+
+function replaceHeadTagOnce(html, pattern, replacement) {
+  const matches = html.match(new RegExp(pattern.source, 'g'));
+  if (matches?.length !== 1) return null;
+  return html.replace(pattern, () => replacement);
+}
+
+/**
+ * Updates the document title and description metadata tags when a live reading
+ * is stamped on request. Fail-open: returns the original HTML untouched if any
+ * expected head tag is missing or duplicated.
+ */
+export function replaceLiveTopicHead(html, meta) {
+  if (!meta?.title || !meta?.description) return html;
+  let next = replaceHeadTagOnce(html, /<title>[^<]*<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);
+  for (const [attribute, key, field] of LIVE_HEAD_META_TAGS) {
+    if (next === null) return html;
+    const value = meta[field];
+    next = replaceHeadTagOnce(
+      next,
+      new RegExp(`<meta ${attribute}="${key}" content="[^"]*">`),
+      `<meta ${attribute}="${key}" content="${escapeHtml(value)}">`,
+    );
+  }
+  return next ?? html;
+}
+
 export function metric(label, value, note = '') {
   return `          <div class="metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>${note ? `<small>${escapeHtml(note)}</small>` : ''}</div>`;
 }

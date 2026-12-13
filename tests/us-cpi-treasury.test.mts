@@ -238,17 +238,20 @@ describe('CPI and Treasury handlers', () => {
     redisEnv();
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       const pipeline = JSON.parse(String(init?.body)) as string[][];
-      assert.equal(pipeline.length, CPI_DECADE_STARTS.length);
-      const results = pipeline.map((command) => {
-        const key = command[1] ?? '';
+      const requestedKeys = pipeline.flatMap(([verb, ...keys]) => (verb === 'MGET' ? keys : [keys[0] ?? '']));
+      assert.equal(requestedKeys.length, CPI_DECADE_STARTS.length);
+      const lookup = (key: string) => {
         if (key.endsWith(':2010')) {
-          return { result: JSON.stringify({ components: { headline: [{ date: '2019-12-01', value: 200 }] } }) };
+          return JSON.stringify({ components: { headline: [{ date: '2019-12-01', value: 200 }] } });
         }
         if (key.endsWith(':2020')) {
-          return { result: JSON.stringify({ components: { headline: [{ date: '2020-01-01', value: 220 }] } }) };
+          return JSON.stringify({ components: { headline: [{ date: '2020-01-01', value: 220 }] } });
         }
-        return { result: null };
-      });
+        return null;
+      };
+      const results = pipeline.map(([verb, ...keys]) => (
+        verb === 'MGET' ? { result: keys.map(lookup) } : { result: lookup(keys[0] ?? '') }
+      ));
       return new Response(JSON.stringify(results), { status: 200 });
     }) as typeof fetch;
 
@@ -288,9 +291,12 @@ describe('CPI and Treasury handlers', () => {
     redisEnv();
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       const pipeline = JSON.parse(String(init?.body)) as string[][];
-      return Response.json(pipeline.map(([, key]) => ({ result: key?.endsWith(':2026') ? JSON.stringify({ curves: [
+      const lookup = (key?: string) => (key?.endsWith(':2026') ? JSON.stringify({ curves: [
         { date: '2026-09-01', tenYear: 3 }, { date: '2026-09-02', tenYear: 4 }, { date: '2026-09-03', tenYear: 0 },
-      ] }) : null })));
+      ] }) : null);
+      return Response.json(pipeline.map(([verb, ...keys]) => (
+        verb === 'MGET' ? { result: keys.map(lookup) } : { result: lookup(keys[0]) }
+      )));
     }) as typeof fetch;
     const full = await getUsTreasuryParYieldCurve({} as never, { history: true });
     assert.equal(full.curves.length, 3);

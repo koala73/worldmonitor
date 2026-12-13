@@ -11,6 +11,9 @@ const ENV_KEYS = [
   'DISCORD_CLIENT_ID',
   'DISCORD_CLIENT_SECRET',
   'DISCORD_REDIRECT_URI',
+  'NOTION_CLIENT_ID',
+  'NOTION_CLIENT_SECRET',
+  'NOTION_REDIRECT_URI',
   'UPSTASH_REDIS_REST_URL',
   'UPSTASH_REDIS_REST_TOKEN',
   'CONVEX_SITE_URL',
@@ -59,6 +62,17 @@ const providers = {
     },
     successType: 'wm:discord_connected',
   },
+  notion: {
+    tokenUrl: 'https://api.notion.com/v1/oauth/token',
+    tokenResponse: {
+      access_token: 'ntn_access_000',
+      refresh_token: 'ntn_refresh_000',
+      workspace_name: 'Test Workspace',
+      workspace_id: 'ws-000',
+      bot_id: 'bot-000',
+    },
+    successType: 'wm:notion_connected',
+  },
 };
 
 function setTestEnv() {
@@ -69,6 +83,9 @@ function setTestEnv() {
     DISCORD_CLIENT_ID: 'discord-client',
     DISCORD_CLIENT_SECRET: 'discord-secret',
     DISCORD_REDIRECT_URI: `${CALLBACK_ORIGIN}/api/discord/oauth/callback`,
+    NOTION_CLIENT_ID: 'notion-client',
+    NOTION_CLIENT_SECRET: 'notion-secret',
+    NOTION_REDIRECT_URI: `${CALLBACK_ORIGIN}/api/notion/oauth/callback`,
     UPSTASH_REDIS_REST_URL: REDIS_URL,
     UPSTASH_REDIS_REST_TOKEN: 'redis-token',
     CONVEX_SITE_URL: 'https://convex.test',
@@ -132,6 +149,10 @@ function makeFetchStub(provider, { failAtomicConsume = false, stateRecord = 'use
     if (url === config.tokenUrl) {
       calls.tokenExchanges += 1;
       return jsonResponse(config.tokenResponse);
+    }
+
+    if (url === 'https://api.notion.com/v1/search') {
+      return jsonResponse({ results: [] });
     }
 
     if (url === 'https://convex.test/relay/notification-channels') {

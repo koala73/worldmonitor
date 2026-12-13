@@ -202,8 +202,8 @@ describe('relay wiring', () => {
     const matchBlock = src.slice(src.indexOf('const RULE_GATES'), src.indexOf('function ruleDropReason'));
     assert.match(matchBlock, /eventMatchesDeliveryScope\(event, rule\)/);
     assert.doesNotMatch(matchBlock, /eventMatchesCountryScope\(/);
-    assert.match(src, /!eventMatchesDeliveryScope\(event, \{ \.\.\.rule, countries: scope\.countries \}\)/);
-    assert.match(src, /!eventMatchesDeliveryScope\(ev, \{ countries: drainScope\.countries \}\)/);
+    assert.match(src, /!eventMatchesDeliveryScope\(event, \{ \.\.\.rule, countries: scope\.countries, followedBeats: beatScope\.beats \}\)/);
+    assert.match(src, /!eventMatchesDeliveryScope\(ev, \{ countries: drainScope\.countries, followedBeats: drainBeatScope\.beats \}\)/);
   });
 });
 

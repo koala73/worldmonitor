@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
@@ -14,6 +15,14 @@ const CATALOG_PATH = join(__dirname, '..', 'scripts', 'shared', 'news-catalog.js
 
 // Same seeder-convention browser UA the live RSS proxy sends (#6624).
 const CHROME_UA = RSS_BROWSER_UA;
+// Hosts whose edge refuses the default headers get the relay's extra ones, so
+// a feed production fetches is not reported dead here (#12339).
+const { rssHostExtraHeaders } = createRequire(import.meta.url)('./shared/rss-host-headers.cjs');
+const requestHeaders = (url) => ({
+  'User-Agent': CHROME_UA,
+  'Accept': RSS_ACCEPT,
+  ...rssHostExtraHeaders(new URL(url).hostname),
+});
 const FETCH_TIMEOUT = 15_000;
 const CONCURRENCY = 10;
 const STALE_DAYS = 30;
@@ -115,7 +124,7 @@ export async function fetchFeed(url, { ci = CI_MODE } = {}) {
       try {
         resp = await fetch(currentUrl, {
           signal: controller.signal,
-          headers: { 'User-Agent': CHROME_UA, 'Accept': RSS_ACCEPT },
+          headers: requestHeaders(currentUrl),
           redirect: 'manual',
         });
       } finally {
@@ -126,7 +135,19 @@ export async function fetchFeed(url, { ci = CI_MODE } = {}) {
         if (!loc) throw new Error(`HTTP ${resp.status} without Location header`);
         if (redirectCount === MAX_REDIRECTS) throw new Error(CONFIG_DRIFT_REASONS.TOO_MANY_REDIRECTS);
         const nextUrl = new URL(loc, currentUrl);
-        assertCiAllowed(nextUrl.href);
+        try {
+          assertCiAllowed(nextUrl.href);
+        } catch (err) {
+          // Name the hop (query stripped) so the report shows where the feed
+          // was sent. redirectHop lets main() re-probe before hard-failing:
+          // origins and anti-bot walls send single requests off-host.
+          const hopErr = new Error(
+            `${err.message} (redirect from ${new URL(currentUrl).hostname} to ${nextUrl.origin}${nextUrl.pathname})`,
+          );
+          // Only allowlist misses are re-probed; a plaintext hop stays fatal.
+          if (err.message.startsWith(CONFIG_DRIFT_REASONS.HOST_NOT_ALLOWED)) hopErr.redirectHop = true;
+          throw hopErr;
+        }
         currentUrl = nextUrl.href;
         continue;
       }
@@ -145,7 +166,7 @@ export async function fetchFeed(url, { ci = CI_MODE } = {}) {
   try {
     const resp = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': CHROME_UA, 'Accept': RSS_ACCEPT },
+      headers: requestHeaders(url),
       redirect: 'follow',
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -227,7 +248,7 @@ async function validateFeed(feed) {
     return { ...feed, status: 'OK', newest };
   } catch (err) {
     const msg = err.name === 'AbortError' ? 'Timeout (15s)' : err.message;
-    return { ...feed, status: 'DEAD', detail: msg };
+    return { ...feed, status: 'DEAD', detail: msg, ...(err.redirectHop ? { redirectHop: true } : {}) };
   }
 }
 
@@ -249,6 +270,46 @@ async function runBatch(items, fn, concurrency) {
 
 function pad(str, len) {
   return str.length > len ? str.slice(0, len - 1) + '…' : str.padEnd(len);
+}
+
+const isConfigDrift = (r) =>
+  typeof r.detail === 'string' &&
+  Object.values(CONFIG_DRIFT_REASONS).some(prefix => r.detail.startsWith(prefix));
+
+// A redirect hop off the allowlist is drift only when it reproduces: a single
+// request can be bounced to an anti-bot page (Blogger sent one runner request
+// to www.google.com on 2026-12-11) while the feed itself is fine. The guard
+// still never follows the hop. Catalog-URL misses are never re-probed.
+export async function confirmConfigDrift(drift, revalidate = validateFeed) {
+  const confirmed = [];
+  const transient = [];
+  for (const result of drift) {
+    if (!result.redirectHop) {
+      confirmed.push(result);
+      continue;
+    }
+    const { status, detail, redirectHop, newest, ...feed } = result;
+    const retry = await revalidate(feed);
+    if (isConfigDrift(retry)) confirmed.push(retry);
+    else transient.push({ ...retry, firstDetail: detail });
+  }
+  return { confirmed, transient };
+}
+
+// Re-probes redirect-hop misses and puts each recovered result in place of
+// its first attempt, so the report, the soft-fail warning and the health
+// publish all see the same statuses.
+export async function settleRedirectHops(results, revalidate = validateFeed) {
+  const { confirmed, transient } = await confirmConfigDrift(results.filter(isConfigDrift), revalidate);
+  const byUrl = new Map(transient.map((retry) => [retry.url, retry]));
+  for (const retry of transient) {
+    console.warn(`WARN: ${retry.name}: redirect-hop allowlist miss did not reproduce on re-probe ` +
+      `(now ${retry.status}${retry.detail ? `: ${retry.detail}` : ''}). First attempt: ${retry.firstDetail}`);
+  }
+  return {
+    results: results.map((r) => byUrl.get(r.url) ?? r),
+    configDrift: confirmed,
+  };
 }
 
 // The DEAD table truncates detail to 20 characters, which hides the
@@ -284,7 +345,7 @@ async function main() {
   const mode = CI_MODE ? 'CI (https-only + allowlist + per-hop redirect re-check)' : 'standard';
   console.log(`Validating ${feeds.length} RSS feeds (${clientFeeds.length} client, ${serverFeeds.length} server) [${mode}] (${CONCURRENCY} concurrent, ${FETCH_TIMEOUT / 1000}s timeout)...\n`);
 
-  const results = await runBatch(feeds, validateFeed, CONCURRENCY);
+  const { results, configDrift } = await settleRedirectHops(await runBatch(feeds, validateFeed, CONCURRENCY));
 
   const ok = results.filter(r => r.status === 'OK');
   const stale = results.filter(r => r.status === 'STALE');
@@ -336,10 +397,6 @@ async function main() {
   //     produces 100% CI noise and the prior workflow proved no one acts on it.
   //   Promoting third-party failures to hard-fail requires a registry-cleanup PR
   //   first; revisit once the long tail is groomed.
-  const isConfigDrift = (r) =>
-    typeof r.detail === 'string' &&
-    Object.values(CONFIG_DRIFT_REASONS).some(prefix => r.detail.startsWith(prefix));
-  const configDrift = dead.filter(isConfigDrift);
   const thirdPartyDead = dead.filter(r => !isConfigDrift(r));
 
   if (configDrift.length) {

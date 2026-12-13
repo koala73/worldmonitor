@@ -295,7 +295,9 @@ export const wmAnalystAdoptionSpec: ReadoutSpecDefinition = {
   frozenBaseline: "5.6% of non-paying /dashboard sessions saw locked chat-analyst panel (14d to 2026-11-25)",
   minimumSample: "14 days (>= 1,000 /dashboard visits)",
   dataSources: ["umami", "convex-table"],
-  cadence: { kind: "weekly", dayOfWeek: "wednesday" },
+  // Daily, not weekly: the window closes 2026-12-14 00:00 UTC, and the weekly
+  // Wednesday run would have held the final verdict until 2026-12-16.
+  cadence: { kind: "daily" },
   schedule: {
     upstream: "Live Umami /dashboard events + Convex active paying subscribers (fixed 14d window)",
   },
@@ -314,7 +316,8 @@ export const wmAnalystAdoptionSpec: ReadoutSpecDefinition = {
       username: ctx.env?.UMAMI_API_USERNAME,
       password: ctx.env?.UMAMI_API_PASSWORD,
       fetchImpl: ctx.fetchImpl,
-      budgetMs: Math.min(ctx.budgetMs, 90_000),
+      coordinator: ctx.umamiCoordinator,
+      budgetMs: Math.min(ctx.budgetMs, 180_000),
       now: ctx.now,
     });
 

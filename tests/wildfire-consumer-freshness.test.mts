@@ -159,10 +159,12 @@ it('real seeder envelopes hydrate through Redis and CDN without renewing or inve
         reads += 1;
         assert.equal(new URL(String(input)).origin, 'https://redis.test');
         const commands = JSON.parse(String(init?.body));
-        assert.ok(commands.every(([command]: string[]) => command === 'GET'));
-        return Response.json(commands.map(([, requestedKey]: string[]) => ({
-          result: requestedKey === key ? JSON.stringify(stored) : null,
-        })));
+        assert.ok(commands.every(([command]: string[]) => command === 'GET' || command === 'MGET'));
+        return Response.json(commands.map(([command, ...requestedKeys]: string[]) => (
+          command === 'MGET'
+            ? { result: requestedKeys.map((requestedKey) => (requestedKey === key ? JSON.stringify(stored) : null)) }
+            : { result: requestedKeys[0] === key ? JSON.stringify(stored) : null }
+        )));
       };
       globalThis.fetch = fetchFn as typeof fetch;
       const body = transport === 'redis'

@@ -57,8 +57,12 @@ for (const mode of ['healthy', 'miss', 'intl-error', 'timeout'] as const) {
       }
       const command = JSON.parse(String(init?.body));
       if (url.pathname === '/pipeline') {
-        assert.ok(command.every(([op]: string[]) => op === 'GET'));
-        return Response.json(command.map(([, key]: string[]) => ({ result: store.get(key) ?? null })));
+        assert.ok(command.every(([op]: string[]) => op === 'GET' || op === 'MGET'));
+        return Response.json(command.map(([op, ...keys]: string[]) => (
+          op === 'MGET'
+            ? { result: keys.map((key) => store.get(key) ?? null) }
+            : { result: store.get(keys[0]!) ?? null }
+        )));
       }
       writes.push(command);
       assert.equal(command[0], 'SET');

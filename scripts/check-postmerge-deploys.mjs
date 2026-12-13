@@ -103,6 +103,7 @@ export const MONITORED_WORKFLOWS = Object.freeze([
       'shared/investigation-domain.ts',
       'shared/promo-campaign.ts',
       'shared/plan-change-refusals.ts',
+      'shared/beats.ts',
       'scripts/lib/company-monitoring-classification.mjs',
       'src/utils/country-codes.ts',
     ]),

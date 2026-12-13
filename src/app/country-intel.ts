@@ -1446,6 +1446,22 @@ export class CountryIntelManager implements AppModule {
     // The aviation read never rejects and does not need the aggregator, so it
     // starts now instead of waiting behind the aggregator chunk.
     const aviationDisruptionsPending = this.countryAviationDisruptions(code, country);
+    // Fetch Ukraine sirens on-demand when opening the UA brief so the siren chip
+    // works even when the opt-in Ukraine Sirens panel is disabled, bounded to a
+    // short deadline so a slow siren endpoint never blocks opening the brief.
+    const ukraineAlertsPending = code === 'UA'
+      ? import('@/services/ukraine-alerts')
+        .then(async ({ fetchUkraineAlerts }) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 2_500);
+          try {
+            return await fetchUkraineAlerts({ signal: controller.signal });
+          } finally {
+            clearTimeout(timer);
+          }
+        })
+        .catch(() => null)
+      : Promise.resolve(null);
     try {
       clusters = (await getSignalAggregator()).getCountryClusters();
       clustersAvailable = true;
@@ -1521,6 +1537,21 @@ export class CountryIntelManager implements AppModule {
       orefHistory24h = this.ctx.intelligenceCache.orefAlerts.historyCount24h;
     }
 
+    let ukraineSirens: number | null = 0;
+    if (code === 'UA') {
+      const liveUkraineAlerts = await ukraineAlertsPending;
+      if (liveUkraineAlerts) {
+        const alertList = Array.isArray(liveUkraineAlerts.alerts) ? liveUkraineAlerts.alerts : [];
+        this.ctx.intelligenceCache.ukraineAlerts = {
+          alertCount: alertList.length,
+          available: Boolean(liveUkraineAlerts.available),
+        };
+        ukraineSirens = liveUkraineAlerts.available ? alertList.length : null;
+      } else {
+        ukraineSirens = null;
+      }
+    }
+
     let travelAdvisories = 0;
     let travelAdvisoryMaxLevel: string | null = null;
     const advisoryLevelRank: Record<string, number> = { 'do-not-travel': 4, 'reconsider': 3, 'caution': 2, 'normal': 1, 'info': 0 };
@@ -1572,6 +1603,7 @@ export class CountryIntelManager implements AppModule {
       conflictEvents: ciiData?.conflicts?.length ?? 0,
       activeStrikes,
       orefSirens,
+      ukraineSirens,
       orefHistory24h,
       aviationDisruptions,
       travelAdvisories,

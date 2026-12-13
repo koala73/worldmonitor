@@ -14,7 +14,7 @@ For source selection, filtering, deduplication, LLM grounding, and bias
 controls, see [News Digest and Briefing Methodology](/methodology/news-digest-and-briefing).
 
 <Info>
-All read routes require a valid Clerk session and a PRO tier, except the public share route (`/api/brief/public/{hash}`).
+All read routes require a valid Clerk session and a PRO tier, except the public share route (`/api/brief/public/{hash}`). `GET /api/latest-brief` also serves a free account during its active 7-day Pro Daily Brief trial.
 </Info>
 
 ## Latest brief (authenticated)
@@ -27,17 +27,21 @@ brief yet.
 
 | Status | Response |
 |--------|----------|
-| 200 OK | `{ status: "ready", issueDate, issueSlot, dateLong, greeting, threadCount, magazineUrl }` |
-| 200 OK | `{ status: "composing", issueDate, issueSlot? }` — no brief for the current/requested slot yet |
+| 200 OK | `{ status: "ready", issueDate, issueSlot, dateLong, greeting, threadCount, magazineUrl, trialEndsAt? }` |
+| 200 OK | `{ status: "composing", issueDate, issueSlot?, trialEndsAt? }` — no brief for the current/requested slot yet |
 | 401 | Missing / invalid Clerk JWT |
-| 403 | `pro_required` (entitlement confirmed non-Pro) / `subscription_lapsed` (lapse confirmed with the provider, `X-Billing-Verification` set) / `payment_failed` (renewal charge failed and access is paused while the provider retries it; update the payment method in the billing portal) |
-| 503 | `BRIEF_URL_SIGNING_SECRET` not configured — **or** entitlement verification in doubt: `entitlement_verification_unavailable` / `renewal_verification_pending` / `renewal_verification_failed`, with `Retry-After` and `X-Billing-Verification`. Distinguish on the `code` field. See [Error handling](/usage-errors) |
+| 403 | `pro_required` (entitlement confirmed non-Pro and no active 7-day Pro Daily Brief trial) / `subscription_lapsed` (lapse confirmed with the provider, `X-Billing-Verification` set) / `payment_failed` (renewal charge failed and access is paused while the provider retries it; update the payment method in the billing portal) |
+| 503 | `BRIEF_URL_SIGNING_SECRET` not configured — **or** entitlement verification in doubt: `entitlement_verification_unavailable` / `renewal_verification_pending` / `renewal_verification_failed`, with `Retry-After` and `X-Billing-Verification`. Distinguish on the `code` field. See [Error handling](/usage-errors) — **or**, for a confirmed free account, the trial status lookup failed: `{ error: "service_unavailable" }` with no `code`; retry later |
 
 `issueDate` remains the display/date field (`YYYY-MM-DD`). `issueSlot` is the
 frozen edition key (`YYYY-MM-DD-HHMM`) used for Redis lookup and HMAC binding;
 it is present on ready responses and on misses for an explicitly requested
 slot. The `magazineUrl` is freshly signed against `{userId, issueSlot}` so it
 only works for the authenticated owner.
+
+`trialEndsAt` (epoch milliseconds) is present only when a free account is
+reading its own brief during an active 7-day Pro Daily Brief trial. The trial
+unlocks this endpoint only; other Pro features stay locked.
 
 ### `GET /api/brief/{userId}/{issueSlot}`
 

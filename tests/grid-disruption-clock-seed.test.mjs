@@ -269,8 +269,8 @@ test('public on-demand bootstrap preserves reported zero, missing impact and the
   let redisValue = JSON.stringify(envelope);
   const fetchMock = t.mock.method(globalThis, 'fetch', async (input, init) => {
     assert.equal(String(input), 'https://redis.test/pipeline');
-    assert.deepEqual(JSON.parse(init.body), [['GET', 'infra:grid-disruption-clock:v1']]);
-    return Response.json([{ result: redisValue }]);
+    assert.deepEqual(JSON.parse(init.body), [['MGET', 'infra:grid-disruption-clock:v1']]);
+    return Response.json([{ result: [redisValue] }]);
   });
 
   const url = 'https://api.worldmonitor.app/api/bootstrap?keys=gridDisruptionClock&public=1';

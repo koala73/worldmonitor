@@ -201,9 +201,12 @@ describe('US interest rate handler', () => {
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (!init?.body) return redisResult({ fedFundsEffective: { date: '2026-09-18', value: 0 } });
       const pipeline = JSON.parse(String(init.body)) as string[][];
-      return Response.json(pipeline.map(([, key]) => ({ result: key?.endsWith('fed-funds-effective:2020') ? JSON.stringify({ points: [
+      const lookup = (key?: string) => (key?.endsWith('fed-funds-effective:2020') ? JSON.stringify({ points: [
         { date: '2026-09-16', value: 3 }, { date: '2026-09-17', value: 4 },
-      ] }) : null })));
+      ] }) : null);
+      return Response.json(pipeline.map(([verb, ...keys]) => (
+        verb === 'MGET' ? { result: keys.map(lookup) } : { result: lookup(keys[0]) }
+      )));
     }) as typeof fetch;
     const routes = createEconomicServiceRoutes({ getUsInterestRates } as never);
     const route = routes.find(route => route.path.endsWith('/get-us-interest-rates'))!;
@@ -235,21 +238,23 @@ describe('US interest rate handler', () => {
 
   it('merges decade shards when history is requested', async () => {
     redisEnv();
+    const seenKeys = new Set<string>();
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (!init?.body) return redisResult({ fedFundsEffective: { date: '2026-09-18', value: 3.88 } });
       const pipeline = JSON.parse(String(init.body)) as string[][];
-      assert.equal(pipeline.length, SERVER_SERIES.length * SERVER_DECADES.length);
-      const results = pipeline.map((command) => {
-        const key = command[1] ?? '';
-        if (key.endsWith('fed-funds-effective:2020')) {
-          return { result: JSON.stringify({ points: [{ date: '2020-01-02', value: 1.55 }] }) };
-        }
-        return { result: null };
-      });
+      const requestedKeys = pipeline.flatMap(([verb, ...keys]) => (verb === 'MGET' ? keys : [keys[0] ?? '']));
+      for (const k of requestedKeys) seenKeys.add(k);
+      const lookup = (key: string) => (key.endsWith('fed-funds-effective:2020')
+        ? JSON.stringify({ points: [{ date: '2020-01-02', value: 1.55 }] })
+        : null);
+      const results = pipeline.map(([verb, ...keys]) => (
+        verb === 'MGET' ? { result: keys.map(lookup) } : { result: lookup(keys[0] ?? '') }
+      ));
       return new Response(JSON.stringify(results), { status: 200 });
     }) as typeof fetch;
 
     const response = await getUsInterestRates({} as never, { history: true });
+    assert.equal(seenKeys.size, SERVER_SERIES.length * SERVER_DECADES.length);
     assert.equal(response.unavailable, false);
     const effective = response.series.find((row) => row.id === 'fed_funds_effective');
     assert.equal(effective?.points[0]?.percent, 1.55);

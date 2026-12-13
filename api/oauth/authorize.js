@@ -183,16 +183,13 @@ function htmlError(title, detail) {
 //   2. When the URL fragment is `#api-key` — Starter+ users can bookmark
 //      `…/oauth/authorize?…#api-key` to skip the disclosure click.
 export function consentPage(params, nonce, errorMsg = '', { apiKeyMode = false } = {}) {
-  const { client_name, redirect_uri, client_host, localhost_redirect, requested_scope } = params;
+  const { client_name, redirect_uri, client_host, requested_scope } = params;
   const requestsWrite = typeof requested_scope === 'string'
     && requested_scope.trim().split(/\s+/).includes('mcp:write');
   const redirectHost = redirectDisplayHost(redirect_uri);
   // CIMD clients also show the host that published their metadata document,
   // since the document's client_name is the vendor's own claim.
   const clientHostLine = client_host ? `<div class="client-host">client ID from ${escapeHtml(client_host)}</div>` : '';
-  const localhostWarn = localhost_redirect
-    ? '<p class="client-warn">This client sends the authorization only to this computer (localhost). Approve it only if you started this connection from an app on this device.</p>'
-    : '';
   const emaSetup = requested_scope === EMA_SETUP_SCOPE;
   const scopeLabel = emaSetup ? 'Enterprise admin setup' : requestsWrite ? 'Read access to' : 'Read-only access to';
   // Write access is an optional extra, unticked by default, offered where it
@@ -213,7 +210,7 @@ export function consentPage(params, nonce, errorMsg = '', { apiKeyMode = false }
     ? `<li>Turn on Enterprise Managed Auth for your Enterprise account</li>
 <li>Let your Claude organization sign members in to World Monitor without a separate sign-in</li>
 <li>Replace any Claude issuers your account trusts today</li>`
-    : `<li>Intelligence data from 1367 attributed providers</li>
+    : `<li>Intelligence data from 1382 attributed providers</li>
 <li>Real-time news &amp; events</li>
 <li>Live flight tracking &amp; AIS vessel positions</li>
 <li>Weather alerts, earthquakes &amp; natural disasters</li>
@@ -234,7 +231,6 @@ body{font-family:ui-monospace,'SF Mono','Cascadia Code',monospace;background:#0a
 .client-hd{margin-bottom:1.25rem}
 .client-name{font-size:1rem;color:#fff;font-weight:600;margin-bottom:.25rem}
 .client-host{font-size:.75rem;color:#444}
-.client-warn{font-size:.72rem;color:#d97706;line-height:1.5;margin-top:.6rem}
 hr{border:none;border-top:1px solid #1e1e1e;margin:1.25rem 0}
 .scope-label{font-size:.65rem;text-transform:uppercase;letter-spacing:.1em;color:#444;margin-bottom:.6rem}
 .scope-list{list-style:none}
@@ -269,7 +265,7 @@ button:disabled{opacity:.5;cursor:default}
 <div class="client-hd">
 <div class="client-name">${escapeHtml(headline)}</div>
 <div class="client-host">via ${escapeHtml(redirectHost)}</div>
-${clientHostLine}${localhostWarn}
+${clientHostLine}
 </div>
 <hr>
 <p class="scope-label">${scopeLabel}</p>
@@ -311,7 +307,7 @@ async function retryConsent(req, nonceData, client, isXHR, failure) {
       headers,
     });
   }
-  const page = consentPage({ ...nonceData, ...clientDisplayInfo(client, nonceData.redirect_uri), client_name: client.client_name ?? 'Unknown Client' }, retryNonce, failure.message);
+  const page = consentPage({ ...nonceData, ...clientDisplayInfo(client), client_name: client.client_name ?? 'Unknown Client' }, retryNonce, failure.message);
   return new Response(page.body, { status: failure.status === 400 ? 200 : failure.status, headers });
 }
 
@@ -346,7 +342,7 @@ async function apiKeyView(req, nonce) {
   }
   return consentPage({
     ...nonceData,
-    ...clientDisplayInfo(client, nonceData.redirect_uri),
+    ...clientDisplayInfo(client),
     client_name: client.client_name ?? 'Unknown Client',
   }, nonce, '', { apiKeyMode: true });
 }
@@ -452,7 +448,7 @@ export default async function handler(req) {
       return new Response(null, { status: 302, headers });
     }
     const page = consentPage({
-      ...clientDisplayInfo(client, redirect_uri),
+      ...clientDisplayInfo(client),
       client_name: client.client_name ?? 'Unknown Client',
       redirect_uri, client_id, response_type: 'code', code_challenge, code_challenge_method: 'S256', state, requested_scope,
     }, nonce);

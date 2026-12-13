@@ -564,6 +564,7 @@
     "populationExposure": "Population Exposure",
     "securityAdvisories": "Security Advisories",
     "orefSirens": "Israel Sirens",
+    "ukraineSirens": "Ukraine Sirens",
     "telegramIntel": "Telegram Intel",
     "xIntel": "X News Accounts",
     "startups": "Startups & venture capital",
@@ -722,6 +723,7 @@
         "fires": "Toggle satellite fires",
         "weather": "Toggle weather overlay",
         "cyber": "Toggle cyber threats",
+        "cyberIncidents": "Toggle cyber incidents",
         "displacement": "Toggle displacement flows",
         "climate": "Toggle climate anomalies",
         "outages": "Toggle internet outages",
@@ -1528,10 +1530,11 @@
         "accelerators": "Accelerators",
         "aiLabs": "AI Research Labs",
         "cloudRegions": "Cloud Regions",
-        "aiDataCenters": "AI Data Centers",
+        "aiDataCenters": "Data Centers",
         "underseaCables": "Undersea Cables",
         "internetOutages": "Internet Disruptions",
         "cyberThreats": "Cyber Threats",
+        "cyberIncidents": "Cyber Incidents",
         "techEvents": "Tech Events",
         "naturalEvents": "Natural Events",
         "fires": "Fires",
@@ -1601,7 +1604,6 @@
         "protestsCount": "{{count}} protests",
         "techHQsCount": "{{count}} tech HQs",
         "techEventsCount": "{{count}} tech events",
-        "dataCentersCount": "{{count}} data centers",
         "underseaCable": "Undersea Cable",
         "pipeline": "Pipeline",
         "conflictZone": "Conflict Zone",
@@ -1733,7 +1735,7 @@
           "techAccelerators": "Y Combinator, Techstars, 500 Startups locations",
           "techAILabs": "Corporate, university, government and non-profit AI research labs",
           "infraCables": "Major undersea fiber optic cables (internet backbone)",
-          "infraDatacenters": "AI compute clusters >=10,000 GPUs",
+          "infraDatacenters": "AI campuses with at least 10,000 GPUs, as purple circles sized by power. The WebGL map also shows every other data center we have a location for",
           "infraOutages": "Internet blackouts and service disruptions",
           "naturalEventsTech": "Earthquakes, storms, fires (may affect data centers)",
           "weatherAlerts": "Official severe weather alerts from national meteorological services (NWS, ECCC, WMO SWIC)",
@@ -1762,7 +1764,7 @@
           "militaryActivity": "Live military aircraft and vessel tracking",
           "infraCablesFull": "Major undersea fiber optic cables (20 backbone routes)",
           "infraPipelinesFull": "Oil/gas pipelines (Nord Stream, TAPI, etc.)",
-          "infraDatacentersFull": "AI compute clusters >=10,000 GPUs only",
+          "dataCenters": "Every data center we have a location for. Purple circles are AI campuses from Epoch AI and CNAS; blue dots come from OpenStreetMap volunteers' map and the PNNL 2026 dataset (locations and IT power from 451 Research by S&P Global). Larger circles mean more power (IT power for mapped sites, facility power for AI campuses); an AI campus with no reported power is sized from its GPU count. Coverage is uneven by country",
           "transportShipping": "Live vessel positions from ship transponders",
           "transportDelays": "Airport delays, ground stops, and NOTAM closures",
           "naturalEventsFull": "Earthquakes (USGS) + storms, fires, volcanoes, floods (NASA EONET)",
@@ -1773,6 +1775,7 @@
           "geoDisplacement": "Refugee and displacement flow patterns",
           "militarySpaceports": "Rocket launch sites and space facilities",
           "infraCyberThreats": "Cyber attacks and security events",
+          "cyberIncidents": "Organizations and countries reported attacked in the last 7 days, placed on the victim's country. A language model reads the victim from news headlines and their summaries; each marker links its sources.",
           "mineralsFull": "Strategic mineral deposits and mining sites",
           "techCyberThreats": "Cyber attacks and security events",
           "techEvents": "Major tech conferences and events",
@@ -2105,6 +2108,18 @@
       "historySummary": "{{count}} alerts in 24h — {{waves}} waves",
       "loadingHistory": "Loading history...",
       "infoTooltip": "<strong>Israel Sirens</strong><br>Real-time rocket and missile siren alerts from Israel Home Front Command.<br><br>Data is polled every 10 seconds. A pulsing red indicator means active sirens are sounding."
+    },
+    "ukraineSirens": {
+      "checking": "Checking Ukraine air-raid alerts...",
+      "noAlerts": "No active alerts across {{total}} monitored regions",
+      "unavailable": "Siren feed unavailable",
+      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
+      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
+      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
+      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
+      "clearing": "clearing",
+      "justNow": "just now",
+      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
     },
     "satelliteFires": {
       "region": "Region",
@@ -2629,7 +2644,33 @@
       "byProtocol": "Attack Protocol",
       "byVector": "Attack Vector",
       "topTargets": "Top Target Countries",
-      "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: BGP-detected connectivity failures by country</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>"
+      "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: Cloudflare Radar outage reports by country, compared with IODA reachability measurements when IODA data is available</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: nationwide",
+        "radarRegional": "Radar: regional",
+        "radarNone": "Not in Radar",
+        "band": {
+          "normal": "IODA: normal",
+          "degraded": "IODA: degraded",
+          "outage": "IODA: outage",
+          "blackout": "IODA: blackout",
+          "unmeasured": "IODA: not measured"
+        },
+        "verdict": {
+          "agree": "Both sources see the disruption",
+          "disagree": "Sources disagree: IODA reads the country as reachable",
+          "partial": "IODA sees only a small drop",
+          "regional": "Regional outage; IODA measures the whole country",
+          "iodaOnly": "IODA sees a drop that Cloudflare Radar does not report",
+          "unmeasured": "IODA has no current reading for this country"
+        },
+        "ratio": "Reachability {{pct}}% of the 28-day median",
+        "allNormal": "IODA reads all {{count}} measured countries as reachable",
+        "noneInFocus": "No IODA or Radar disruption in the focused countries",
+        "caveat": "IODA compares each country's latest readings with its 28-day median. A shutdown that lasts for weeks becomes the baseline and reads as normal.",
+        "attribution": "Source: IODA, Georgia Tech · updated {{time}}"
+      }
     },
     "serviceStatus": {
       "infoTooltip": "<strong>Service Status</strong> Live operational status of major cloud platforms, financial infrastructure, and critical internet services. Sourced from official status pages (AWS, Azure, GCP, Cloudflare, exchanges). Incidents may indicate broader disruption events.",
@@ -3148,7 +3189,7 @@
       "footer": {
         "updated": "Updated {{time}}",
         "dataset": "dataset {{date}}",
-        "source": "Source: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Source: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} new",
@@ -3733,6 +3774,21 @@
       },
       "firstSeenNote": "This is the earliest available indicator date across feeds or World Monitor observations; it may differ from the listed source's date."
     },
+    "cyberIncident": {
+      "countryTitle": "Reported cyberattacks in {{country}}",
+      "kinds": {
+        "breach": "Data breach",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS attack",
+        "intrusion": "Intrusion",
+        "other": "Cyberattack"
+      },
+      "firstReported": "First reported",
+      "lastReported": "Last reported",
+      "sources": "Source headlines",
+      "countryLevel": "No single organization is assigned to this marker.",
+      "method": "A language model read the victim and attack type from these headlines and their summaries. The marker is placed on the victim's country, not at an address."
+    },
     "nuclear": {
       "types": {
         "plant": "POWER PLANT",
@@ -3921,10 +3977,14 @@
         "region": "Region only",
         "country": "Country only",
         "dataset": "Epoch AI GPU Clusters dataset",
+        "datasetFrontier": "Epoch AI Frontier Data Centers dataset",
         "evidence": "Supporting source",
         "sourceDate": "Source publication date",
         "metadataReviewedAt": "Metadata checked",
         "firstOperationalDate": "First operational date (dataset)",
+        "leadSponsor": "Lead sponsor (Sovereign AI Index)",
+        "budget": "Reported project budget",
+        "sovereignIndex": "CNAS Sovereign AI Index",
         "freshness": "Stored dataset snapshot. Current status and specifications may have changed."
       },
       "status": {
@@ -3935,24 +3995,32 @@
       },
       "gpuChipCount": "GPU/CHIP COUNT",
       "chipType": "CHIP TYPE",
+      "h100Equivalent": "H100 EQUIVALENTS (EST.)",
       "power": "POWER",
       "sector": "SECTOR",
       "attribution": "Data: Epoch AI GPU Clusters",
+      "attributionSovereign": "Data: CNAS Sovereign AI Index",
+      "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
       "chips": "chips",
-      "cluster": {
-        "title": "{{count}} Data Centers",
-        "totalChips": "TOTAL CHIPS",
-        "totalPower": "TOTAL POWER",
-        "operational": "OPERATIONAL",
-        "planned": "PLANNED",
-        "moreDataCenters": "+ {{count}} more data centers",
-        "sampledSites": "Showing a sampled list of {{count}} sites."
-      },
       "sectors": {
         "private": "Private",
         "public": "Public",
         "publicPrivate": "Public/Private"
       }
+    },
+    "allDataCenter": {
+      "title": "Data center",
+      "unnamed": "Unnamed data center",
+      "operator": "OPERATOR",
+      "country": "COUNTRY",
+      "itPower": "IT POWER",
+      "powerSource": "451 Research",
+      "noteOsm": "Mapped by OpenStreetMap volunteers. Coverage is uneven by country, and a listing here does not say what runs inside.",
+      "note451": "Location from a research dataset; it has no name. Coverage is uneven by country.",
+      "viewOnOsm": "View on OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     },
     "startupHub": {
       "tiers": {
@@ -4918,6 +4986,8 @@
     "features": {
       "orefSirens1": "Real-time Israel missile & rocket alerts",
       "orefSirens2": "Siren zone mapping with threat classification",
+      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
+      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards",
       "xIntel1": "Curated X news accounts",
       "xIntel2": "API-fresh posts and permalinks"
     }
@@ -5740,6 +5810,22 @@
           "0": "Cyber Threats map popups",
           "1": "country instability cyber contribution",
           "2": "Data freshness status"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyber",
+        "purpose": "Marks each country where an organization was reported attacked in the last 7 days: data breaches, ransomware, DDoS attacks and intrusions. A marker is the victim, never the attacker.",
+        "source": "World Monitor news digest headlines classified as cyber. A language model names the victim, its country and the attack type, and each marker links the headlines it came from.",
+        "freshness": "Extracted every 30 minutes from the current news digest. An incident stays for 7 days after its last report.",
+        "confidence": "Good for which organizations and countries are in the news as victims. A report is kept only when the named victim appears in the headline or its summary.",
+        "limitations": {
+          "0": "A marker sits on the victim's country, offset so that several fit. Its position inside the country carries no meaning.",
+          "1": "Coverage follows the news feeds: an attack with no headline in the digest is not shown, and an unconfirmed claim stays until its window ends.",
+          "2": "A report that names no organization is shown as one country-level marker."
+        },
+        "related": {
+          "0": "Cyber Threats layer",
+          "1": "Cybersecurity news panel"
         }
       },
       "natural": {

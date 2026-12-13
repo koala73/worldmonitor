@@ -534,7 +534,8 @@
     "fx": "Kurzy zahraniční měny",
     "ukmtoIncidents": "Incidenty UKMTO",
     "reservoirLevels": "Strategické vodní hladiny",
-    "gridDisruptionClock": "Časomíra výpadků elektřiny ve státech USA"
+    "gridDisruptionClock": "Časomíra výpadků elektřiny ve státech USA",
+    "ukraineSirens": "Ukrajinské sirény"
   },
   "commands": {
     "prefixes": {
@@ -616,7 +617,8 @@
         "outages": "Přepnout výpadky internetu",
         "tradeRoutes": "Přepnout obchodní trasy",
         "canadaRoads": "Přepnout vrstvu silnic Kanady",
-        "canadaAlerts": "Přepnout vrstvu provinčních nouzových výstrah Kanady"
+        "canadaAlerts": "Přepnout vrstvu provinčních nouzových výstrah Kanady",
+        "cyberIncidents": "Přepnout kybernetické incidenty"
       },
       "view": {
         "dark": "Přepnout na tmavý režim",
@@ -1264,7 +1266,7 @@
         "techHQs": "Tech centrály",
         "accelerators": "Akcelerátory",
         "cloudRegions": "Cloud regiony",
-        "aiDataCenters": "AI datová centra",
+        "aiDataCenters": "Datová centra",
         "underseaCables": "Podmořské kabely",
         "internetOutages": "Výpadky internetu",
         "cyberThreats": "Kybernetické hrozby",
@@ -1325,7 +1327,8 @@
         "fuelShortages": "Nedostatek paliva",
         "liveTankers": "Pozice tankerů v reálném čase",
         "hormuzBypass": "Obchvat Hormuzu (STS)",
-        "aiLabs": "AI výzkumná centra"
+        "aiLabs": "AI výzkumná centra",
+        "cyberIncidents": "Kybernetické incidenty"
       },
       "tooltip": {
         "earthquake": "Zemětřesení",
@@ -1338,7 +1341,6 @@
         "protestsCount": "počet protestů: {{count}}",
         "techHQsCount": "{{count}} tech centrál",
         "techEventsCount": "{{count}} tech událostí",
-        "dataCentersCount": "{{count}} datových center",
         "underseaCable": "Podmořský kabel",
         "pipeline": "Potrubí",
         "conflictZone": "Zóna konfliktu",
@@ -1481,7 +1483,7 @@
           "techHQs": "Centrály velkých tech společností",
           "techAccelerators": "Lokace Y Combinator, Techstars, 500 Startups",
           "infraCables": "Hlavní podmořské optické kabely (páteř internetu)",
-          "infraDatacenters": "Výpočetní clustery AI >=10 000 GPU",
+          "infraDatacenters": "AI kampusy s nejméně 10 000 GPU, zobrazeny fialově podle jejich výkonu. Mapa WebGL také ukazuje všechna ostatní datová centra, jejichž polohu máme",
           "infraOutages": "Výpadky internetu a narušení služeb",
           "naturalEventsTech": "Zemětřesení, bouře, požáry (mohou ovlivnit datová centra)",
           "weatherAlerts": "Oficiální varování před nebezpečným počasím od národních meteorologických služeb (NWS, ECCC, WMO SWIC)",
@@ -1510,7 +1512,6 @@
           "militaryActivity": "Živé sledování vojenských letadel a plavidel",
           "infraCablesFull": "Hlavní podmořské optické kabely (20 páteřních tras)",
           "infraPipelinesFull": "Ropovody/plynovody (Nord Stream, TAPI atd.)",
-          "infraDatacentersFull": "Pouze výpočetní clustery AI >=10 000 GPU",
           "transportShipping": "Živé polohy plavidel z transpondérů plavidel",
           "transportDelays": "Zpoždění na letištích a pozastavení provozu (FAA)",
           "naturalEventsFull": "Zemětřesení (USGS) + bouře, požáry, sopky, povodně (NASA EONET)",
@@ -1535,7 +1536,9 @@
           "notamAirspace": "Dočasná omezení letů a omezený, nebezpečný a zakázaný vzdušný prostor z NOTAMů FAA, která jsou právě v platnosti nebo začínají do 24 hodin",
           "no2Activity": "Směr aktivity NO2 ze Sentinel-5P pro 167 zemí a 32 průmyslových klastrů: poslední 56denní okno oproti stejným datům v předchozích letech, po 10% mrtvém pásmu. Obsahuje upravená data Copernicus Sentinel.",
           "reservoirLevels": "Výška vodní hladiny strategických nádrží a jezer ze satelitního lidaru NASA ICESat-2 ve srovnání s obvyklou hladinou pro daný měsíc. NASA zveřejňuje každý přelet asi dva měsíce po měření.",
-          "techAILabs": "Podniková, univerzitní, státní a nezisková AI výzkumná centra"
+          "techAILabs": "Podniková, univerzitní, státní a nezisková AI výzkumná centra",
+          "cyberIncidents": "Organizace a státy, o kterých bylo hlášeno, že byly napadeny v poslední den, umístěné v zemi oběti. Jazykový model čte oběť z titulků zpráv a jejich shrnutí; každý značka propojuje své zdroje.",
+          "dataCenters": "Každé datové centrum, jehož polohu máme. Fialové kruhy jsou AI kampusy od Epoch AI a CNAS; modré body pocházejí z map dobrovolníků OpenStreetMap a datové sady PNNL 2026 (polohy a IT výkon z 451 Research od S&P Global). Větší kruhy znamenají vyšší výkon (IT výkon pro mapované lokality, výkon zařízení pro AI kampusy); AI kampus bez hlášeného výkonu je dimenzován podle počtu GPU. Pokrytí se liší podle země"
         },
         "notes": {
           "timeAffects": "Ovlivňuje: Zemětřesení, Počasí, Protesty, Výpadky"
@@ -2263,13 +2266,39 @@
       "reloadNow": "Načíst znovu"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Výpadky internetu</strong> Výpadky, DDoS útoky a anomálie provozu v reálném čase z globálního monitoringu sítí:<ul><li><strong>Výpadky</strong>: selhání konektivity podle zemí zjištěná přes BGP</li><li><strong>DDoS</strong>: hlášení objemových útoků podle protokolu a vektoru</li><li><strong>Anomálie</strong>: neobvyklé vzorce provozu z Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Přerušení internetu</strong> Výpadky internetu v reálném čase, DDoS útoky a anomálie v přenosech z globálního monitorování sítě:<ul><li><strong>Výpadky</strong>: Hlášení výpadků Cloudflare Radar podle zemí, porovnána s měřeními dosažitelnosti IODA, pokud jsou dostupná data IODA</li><li><strong>DDoS</strong>: Hlášení objemových útoků podle protokolu a vektoru</li><li><strong>Anomálie</strong>: Neobvyklé vzory přenosů z Cloudflare Radar</li></ul>",
       "noOutages": "Nejsou zjištěny aktivní výpadky",
       "noDdos": "Nejsou k dispozici údaje o DDoS",
       "noAnomalies": "Nejsou zjištěny anomálie v provozu",
       "byProtocol": "Protokol útoku",
       "byVector": "Vektor útoku",
-      "topTargets": "Nejčastější cílové země"
+      "topTargets": "Nejčastější cílové země",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: celonárodně",
+        "radarRegional": "Radar: regionálně",
+        "radarNone": "Není v Radar",
+        "band": {
+          "normal": "IODA: normální",
+          "degraded": "IODA: degradované",
+          "outage": "IODA: výpadek",
+          "blackout": "IODA: zablokování",
+          "unmeasured": "IODA: neměřeno"
+        },
+        "verdict": {
+          "agree": "Obě zdroje vidí přerušení",
+          "disagree": "Zdroje se neshodují: IODA vidí zemi jako dostupnou",
+          "partial": "IODA vidí pouze malý pokles",
+          "regional": "Regionální výpadek; IODA měří celou zemi",
+          "iodaOnly": "IODA vidí pokles, který Cloudflare Radar nehlásí",
+          "unmeasured": "IODA nemá aktuální měření pro tuto zemi"
+        },
+        "ratio": "Dosažitelnost {{pct}}% z mediánu za 28 dní",
+        "allNormal": "IODA vidí všech {{count}} měřených zemí jako dostupných",
+        "noneInFocus": "Žádné přerušení IODA ani Radar v zaměřených zemích",
+        "caveat": "IODA porovnává nejnovější měření každé země s jejím mediánem za 28 dní. Výpadek trvající týdny se stane základní linií a zobrazí se jako normální.",
+        "attribution": "Zdroj: IODA, Georgia Tech · aktualizováno {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Komodity</strong> Ceny neenergetických obchodovatelných komodit se zaměřením na kovy a materiály. Ceny energie jsou v Energii; ukazatele makro stresu v Makro stresu.",
@@ -2910,7 +2939,7 @@
       "footer": {
         "updated": "Aktualizováno {{time}}",
         "dataset": "datová sada {{date}}",
-        "source": "Zdroj: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Zdroj: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} nových",
@@ -3547,6 +3576,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Tvůrce widgetů se nepodařilo otevřít. Znovu načtěte stránku a zkuste to prosím znovu."
+    },
+    "ukraineSirens": {
+      "checking": "Kontrola ukrajinských varovných signálů...",
+      "noAlerts": "Žádné aktivní výstrahy v {{total}} monitorovaných regionech",
+      "unavailable": "Zdroj sirén není dostupný",
+      "reasonStale": "Časové razítko upstream zdroje je starší než 10 minut — neukazuji všechno-jasno.",
+      "reasonFrozen": "Upstream zdroj výstrah se zdá být zamrzlý (žádné nové aktivní výstrahy více než 24 hodin).",
+      "reasonOffline": "Nelze dosáhnout na zdroj ukrajinských varovných signálů.",
+      "activeSirens": "{{count}} z {{total}} regionů pod varovným signálem",
+      "clearing": "zrušování",
+      "justNow": "právě teď",
+      "infoTooltip": "<strong>Ukrajinské sirény</strong><br>Varovné signály pro jednotlivé oblasti Ukrajiny prostřednictvím Ubilling Aerial Alerts, kontrolovány každých 15 sekund.<br><br>Vylučuje trvalé výstrahy z roku 2022 (Luhanská oblast, Sevastopol, Krym) a ponechává zrušené výstrahy na 90 sekund, aby se zabránilo blikání."
     }
   },
   "popups": {
@@ -3855,7 +3896,11 @@
         "sourceDate": "Datum zveřejnění zdroje",
         "metadataReviewedAt": "Kontrola metadat",
         "firstOperationalDate": "Datum prvního uvedení do provozu (datová sada)",
-        "freshness": "Uložený snímek datové sady. Aktuální stav a specifikace se mohly změnit."
+        "freshness": "Uložený snímek datové sady. Aktuální stav a specifikace se mohly změnit.",
+        "leadSponsor": "Hlavní sponzor (Sovereign AI Index)",
+        "budget": "Hlášený rozpočet projektu",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Datová sada Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "V PROVOZU",
@@ -3869,20 +3914,16 @@
       "sector": "SEKTOR",
       "attribution": "Data: Epoch AI GPU Clusters",
       "chips": "čipů",
-      "cluster": {
-        "title": "{{count}} Datových center",
-        "totalChips": "CELKEM ČIPŮ",
-        "totalPower": "CELKEM VÝKON",
-        "operational": "V PROVOZU",
-        "planned": "PLÁNOVANÉ",
-        "moreDataCenters": "+ {{count}} dalších datových center",
-        "sampledSites": "Zobrazen vzorkovaný seznam {{count}} lokalit."
-      },
       "sectors": {
         "private": "Soukromý",
         "public": "Veřejný",
         "publicPrivate": "Veřejný/soukromý"
-      }
+      },
+      "attributionSovereign": "Údaje: CNAS Sovereign AI Index",
+      "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EKVIVALENTY (ODHADNUTO)"
     },
     "startupHub": {
       "tiers": {
@@ -4574,6 +4615,33 @@
       "parent": "MATEŘSKÁ ORGANIZACE",
       "focusAreas": "OBLASTI ZAMĚŘENÍ",
       "labsCount": "{{count}} LABORATOŘE"
+    },
+    "cyberIncident": {
+      "countryTitle": "Hlášené kybernetické útoky v {{country}}",
+      "kinds": {
+        "breach": "Únik dat",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS útok",
+        "intrusion": "Průnik",
+        "other": "Kybernetický útok"
+      },
+      "firstReported": "Poprvé hlášeno",
+      "lastReported": "Naposledy hlášeno",
+      "sources": "Titulky zdrojů",
+      "countryLevel": "K tomuto značce není přiřazena žádná jediná organizace.",
+      "method": "Jazykový model přečetl oběť a typ útoku z těchto titulků a jejich shrnutí. Značka je umístěna v zemi oběti, nikoli na adrese."
+    },
+    "allDataCenter": {
+      "title": "Datové centrum",
+      "unnamed": "Nepojmenované datové centrum",
+      "operator": "OPERÁTOR",
+      "country": "ZEMĚ",
+      "itPower": "IT VÝKON",
+      "powerSource": "451 Research",
+      "noteOsm": "Zmapováno dobrovolníky OpenStreetMap. Pokrytí se liší podle zemí a uvedení zde nic neříká o tom, co se v něm provozuje.",
+      "note451": "Lokace z databáze výzkumu; nemá název. Pokrytí se liší podle zemí.",
+      "viewOnOsm": "Zobrazit na OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4913,7 +4981,9 @@
       "orefSirens1": "Výstrahy na rakety a střely v Izraeli v reálném čase",
       "orefSirens2": "Mapování zón sirén s klasifikací hrozby",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Varovné signály pro jednotlivé oblasti Ukrajiny v reálném čase",
+      "ukraineSirens2": "Kyjevský zdroj s DST vědomím s ochrannými prvky proti zastarání a zamrznutí upstream"
     }
   },
   "auth": {
@@ -5319,6 +5389,22 @@
           "0": "Vrstva Přírodní události",
           "1": "Vrstva Meteorologická varování",
           "2": "Vrstva Klimatické anomálie"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Kyber",
+        "purpose": "Označí každou zemi, kde byla organizace hlášena jako napadená během posledních 7 dnů: úniky dat, ransomware, DDoS útoky a průniky. Značka označuje oběť, nikdy útočníka.",
+        "source": "Titulky z přehledu zpráv World Monitor klasifikované jako kybernetické. Jazykový model určí oběť, její zemi a typ útoku a každá značka odkazuje na titulky, ze kterých pochází.",
+        "freshness": "Extrahováno každých 30 minut z aktuálního přehledu zpráv. Incident zůstává 7 dní po poslední zprávě o něm.",
+        "confidence": "Vhodné pro zjištění, které organizace a státy jsou ve zprávách jako oběti. Zpráva se uchová, jen když se jmenovaná oběť objeví v titulku nebo jeho shrnutí.",
+        "limitations": {
+          "0": "Značka je umístěna v zemi oběti, posunuta tak, aby se tam vešlo více značek. Její poloha v rámci země nemá žádný význam.",
+          "1": "Pokrytí se řídí zpravodajskými kanály: útok bez titulku v přehledu se nezobrazí a nepotvrzené tvrzení zůstává do konce svého období.",
+          "2": "Zpráva, která neuvádí žádnou organizaci, je zobrazena jako jedna značka na úrovni státu."
+        },
+        "related": {
+          "0": "vrstva Kybernetické hrozby",
+          "1": "Panel zpráv Kybernetická bezpečnost"
         }
       }
     },

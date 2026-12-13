@@ -394,4 +394,57 @@ describe('middleware docs locale SEO proxy', () => {
       });
     });
   });
+
+  it('excludes auto-generated OpenAPI endpoint leaves from /docs/sitemap.xml and marks them noindex, follow', async () => {
+    const originalFetch = globalThis.fetch;
+    const rawSitemap = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://www.worldmonitor.app/docs/api-reference</loc></url>
+  <url><loc>https://www.worldmonitor.app/docs/api-reference/marketservice/getfeargreedindex</loc></url>
+  <url><loc>https://www.worldmonitor.app/docs/zh/api-reference/marketservice/getfeargreedindex</loc></url>
+  <url><loc>https://www.worldmonitor.app/docs/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed</loc></url>
+</urlset>`;
+    const forwardedHeaders: Headers[] = [];
+    mock.method(globalThis, 'fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      forwardedHeaders.push(new Headers(init?.headers));
+      const url = String(_input instanceof Request ? _input.url : _input);
+      if (url.endsWith('/docs/sitemap.xml')) {
+        return new Response(rawSitemap, { headers: { 'content-type': 'application/xml; charset=utf-8' } });
+      }
+      return new Response('<html><head></head><body>Endpoint</body></html>', {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    });
+    try {
+      const sitemapRes = await middleware(new Request('https://www.worldmonitor.app/docs/sitemap.xml', {
+        headers: {
+          'if-none-match': '"stale"',
+          'if-modified-since': 'Thu, 01 Jan 2026 00:00:00 GMT',
+          range: 'bytes=0-10',
+          'if-range': '"stale"',
+        },
+      }));
+      assert.equal(forwardedHeaders[0].get('if-none-match'), null);
+      assert.equal(forwardedHeaders[0].get('if-modified-since'), null);
+      assert.equal(forwardedHeaders[0].get('range'), null);
+      assert.equal(forwardedHeaders[0].get('if-range'), null);
+      const xml = await sitemapRes!.text();
+      assert.match(xml, /\/docs\/api-reference<\/loc>/);
+      assert.match(xml, /chokepoint-disruption-alert-outbound-signed<\/loc>/);
+      assert.doesNotMatch(xml, /getfeargreedindex/);
+
+      const leafRes = await middleware(new Request('https://www.worldmonitor.app/docs/api-reference/marketservice/getfeargreedindex', {
+        headers: { accept: 'text/html' },
+      }));
+      assert.equal(leafRes!.status, 200);
+      assert.equal(leafRes!.headers.get('x-robots-tag'), 'noindex, follow');
+
+      const webhookRes = await middleware(new Request('https://www.worldmonitor.app/docs/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed', {
+        headers: { accept: 'text/html' },
+      }));
+      assert.equal(webhookRes!.headers.get('x-robots-tag'), null);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

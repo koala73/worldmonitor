@@ -373,9 +373,9 @@ describe('#12016 — the reply language is pinned beside the question', () => {
     assert.match(turn(FRENCH_Q).system, /Keep responses under 250 words/);
     assert.match(turn(ARABIC_Q).system, /Keep responses under 250 words/);
     assert.match(turn('What is the situation in Lebanon today?').system, /Keep responses under 350 words/);
-    assert.equal(analystMaxTokens('Ukrayna’da durum bugün nasıl?'), 900);
-    assert.equal(analystMaxTokens(ARABIC_Q), 900);
-    assert.equal(analystMaxTokens('What is the situation in Lebanon today?'), 600);
+    assert.equal(analystMaxTokens('Ukrayna’da durum bugün nasıl?'), 1400);
+    assert.equal(analystMaxTokens(ARABIC_Q), 1400);
+    assert.equal(analystMaxTokens('What is the situation in Lebanon today?'), 1000);
     const handler = readFileSync(new URL('../api/chat-analyst.ts', import.meta.url), 'utf8');
     assert.match(handler, /maxTokens: analystMaxTokens\(query\),/, 'the handler uses the cap');
   });
@@ -436,7 +436,7 @@ describe('#12016 — the reply language is pinned beside the question', () => {
     const japanese = '日本の不安定性スコアは21.0で、過去24時間に大きな変化はありません。日銀の政策決定会合が今週の注目点です。円相場の動向にも注意が必要です。';
     const chinese = '日本的不稳定指数为21.0，过去24小时内没有明显变化。日本央行本周的政策会议是关注重点，日元汇率走势也值得留意。';
     assert.equal(isNonEnglishQuestion(kanjiOnly), true);
-    assert.equal(analystMaxTokens(kanjiOnly), 900);
+    assert.equal(analystMaxTokens(kanjiOnly), 1400);
     assert.match(analystLanguageNote(kanjiOnly), /^The question is written in Chinese characters\. Write the whole answer in the question's language/);
     assert.equal(findLanguageDrift(kanjiOnly, japanese), null);
     assert.equal(findLanguageDrift(kanjiOnly, chinese), null);
@@ -737,22 +737,22 @@ describe('counted list requests and company-beneficiary guidance', () => {
   });
 
   it('gives a requested document the larger output token cap, and a short answer the smaller', () => {
-    assert.equal(analystMaxTokens('Write a one-page briefing for my CEO on the Strait of Hormuz with sections and a bottom line.'), 900);
-    assert.equal(analystMaxTokens('Draft a memo on Iran sanctions for the board.'), 900);
-    assert.equal(analystMaxTokens('Give me a brief on Sudan with sections for security and humanitarian access.'), 900);
-    assert.equal(analystMaxTokens('Summarize the Iran talks in two sentences.'), 600);
-    assert.equal(analystMaxTokens('Iran talks in under 100 words'), 600);
+    assert.equal(analystMaxTokens('Write a one-page briefing for my CEO on the Strait of Hormuz with sections and a bottom line.'), 1400);
+    assert.equal(analystMaxTokens('Draft a memo on Iran sanctions for the board.'), 1400);
+    assert.equal(analystMaxTokens('Give me a brief on Sudan with sections for security and humanitarian access.'), 1400);
+    assert.equal(analystMaxTokens('Summarize the Iran talks in two sentences.'), 1000);
+    assert.equal(analystMaxTokens('Iran talks in under 100 words'), 1000);
   });
 
   it('gives lists of 5 or more items the larger output token cap', () => {
-    assert.equal(analystMaxTokens('Give me 10 companies that will benefit from what is happening with cyber.'), 900);
-    assert.equal(analystMaxTokens('Give me 5 companies that will benefit from what is happening in cyber security now.'), 900);
-    assert.equal(analystMaxTokens('List 10 companies that will benefit from what is happening with cyber.'), 900);
-    assert.equal(analystMaxTokens('Give me a list of 10 companies that will benefit from what is happening with cyber.'), 900);
-    assert.equal(analystMaxTokens('Give me 5 points on Iran'), 900);
-    assert.equal(analystMaxTokens('List the top 10 countries by instability score with their scores.'), 900);
-    assert.equal(analystMaxTokens('Give me 3 risks to watch in Iran'), 600);
-    assert.equal(analystMaxTokens('List 3 companies exposed to Hormuz'), 600);
+    assert.equal(analystMaxTokens('Give me 10 companies that will benefit from what is happening with cyber.'), 1400);
+    assert.equal(analystMaxTokens('Give me 5 companies that will benefit from what is happening in cyber security now.'), 1400);
+    assert.equal(analystMaxTokens('List 10 companies that will benefit from what is happening with cyber.'), 1400);
+    assert.equal(analystMaxTokens('Give me a list of 10 companies that will benefit from what is happening with cyber.'), 1400);
+    assert.equal(analystMaxTokens('Give me 5 points on Iran'), 1400);
+    assert.equal(analystMaxTokens('List the top 10 countries by instability score with their scores.'), 1400);
+    assert.equal(analystMaxTokens('Give me 3 risks to watch in Iran'), 1000);
+    assert.equal(analystMaxTokens('List 3 companies exposed to Hormuz'), 1000);
   });
 
   it('adds targeted company guidance beside beneficiary and exposure questions only', () => {

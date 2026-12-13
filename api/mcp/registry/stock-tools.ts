@@ -36,7 +36,7 @@ const ANALYSIS_SCHEMA = {
     ratingSignal: d('string', `Headline rating from compositeScore: ${SIGNAL_LABELS}.`),
     compositeScore: d('number', 'signalScore blended with fundamentalScore, 0-100; equals signalScore when fundamentals are too sparse to score.'),
     fundamentalScore: d('number', 'Fundamentals score, 0-100.'),
-    generatedAt: d('string', 'When the analysis was produced, ISO 8601.'), analysisAt: d('number', 'When the analysis was produced, Unix epoch milliseconds.'),
+    generatedAt: d('string', 'When the analysis was produced, ISO 8601.'), analysisAt: d('number', 'Last market candle timestamp in Unix epoch milliseconds, or the current time if unavailable.'),
     analysisId: d('string', 'Identifier of the saved analysis snapshot.'),
     engineVersion: d('string', 'Analysis engine version.'), provider: d('string', 'LLM provider that wrote the narrative.'), model: d('string', 'LLM model that wrote the narrative.'),
     fallback: d('boolean', 'True when the narrative is a rule-based template because the LLM was unavailable.'),
@@ -62,7 +62,7 @@ const BACKTEST_SCHEMA = {
     latestSignal: d('string', 'Most recent technical signal.'), latestSignalScore: d('number', 'Its technical score, 0-100.'),
     summary: d('string', 'One-sentence result.'), generatedAt: d('string', 'When the backtest ran, ISO 8601.'), engineVersion: d('string', 'Analysis engine version.'),
     ratingBasis: d('string', 'What the signals were based on; technical_only means no point-in-time fundamentals.'),
-    evaluations: { type: 'array', description: 'Each simulated trade, newest first.', items: { type: 'object', properties: {
+    evaluations: { type: 'array', description: 'Up to eight newest actionable evaluations, newest first. Aggregate metrics use all actionable evaluations.', items: { type: 'object', properties: {
       analysisAt: d('number', 'Signal date, Unix epoch milliseconds.'), signal: d('string', 'Technical signal on that date.'), signalScore: d('number', 'Technical score, 0-100.'),
       entryPrice: d('number', 'Price at the signal.'), exitPrice: d('number', 'Price at exit.'), simulatedReturnPct: d('number', 'Simulated return in the signal direction, percent.'),
       directionCorrect: d('boolean', 'Whether price moved in the signal direction.'), outcome: d('string', 'How the trade ended: take_profit, stop_loss or window_close.'),

@@ -204,6 +204,7 @@ describe('layer explanation metadata', () => {
       'waterways',
       'tradeRoutes',
       'cyberThreats',
+      'cyberIncidents',
       'hotspots',
       'no2Activity',
       'reservoirLevels',

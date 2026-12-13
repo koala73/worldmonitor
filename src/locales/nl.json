@@ -111,7 +111,8 @@
     "fx": "Wisselkoersen",
     "ukmtoIncidents": "UKMTO-incidenten",
     "reservoirLevels": "Strategische waterstanden",
-    "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten"
+    "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten",
+    "ukraineSirens": "Oekraïense sirenes"
   },
   "commands": {
     "prefixes": {
@@ -193,7 +194,8 @@
         "outages": "Internetstoringen in-/uitschakelen",
         "tradeRoutes": "Handelsroutes in-/uitschakelen",
         "canadaRoads": "Laag met Canadese wegen aan/uit",
-        "canadaAlerts": "Laag met Canadese provinciale noodwaarschuwingen aan/uit"
+        "canadaAlerts": "Laag met Canadese provinciale noodwaarschuwingen aan/uit",
+        "cyberIncidents": "Cyberincidenten in-/uitschakelen"
       },
       "view": {
         "dark": "Naar donkere modus",
@@ -503,7 +505,7 @@
         "techHQs": "Technische hoofdkantoren",
         "accelerators": "Versnellers",
         "cloudRegions": "Cloudregio's",
-        "aiDataCenters": "AI-datacenters",
+        "aiDataCenters": "Datacenters",
         "underseaCables": "Onderzeese kabels",
         "internetOutages": "Internetstoringen",
         "cyberThreats": "Cyberbedreigingen",
@@ -564,7 +566,8 @@
         "fuelShortages": "Brandstoftekort",
         "liveTankers": "Live tankerposities",
         "hormuzBypass": "Hormuz-omleiding STS",
-        "aiLabs": "AI-onderzoekslaboratoria"
+        "aiLabs": "AI-onderzoekslaboratoria",
+        "cyberIncidents": "Cyberincidenten"
       },
       "layersTitle": "Lagen",
       "layerSearch": "Lagen zoeken...",
@@ -584,7 +587,6 @@
         "protestsCount": "{{count}} protesten",
         "techHQsCount": "{{count}} technische hoofdkantoren",
         "techEventsCount": "{{count}} technische evenementen",
-        "dataCentersCount": "{{count}} datacenters",
         "underseaCable": "Onderzeese kabel",
         "pipeline": "Pijpleiding",
         "conflictZone": "Conflictzone",
@@ -715,7 +717,7 @@
           "techHQs": "Hoofdkwartier van grote technologiebedrijven",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups-locaties",
           "infraCables": "Grote onderzeese glasvezelkabels (internetbackbone)",
-          "infraDatacenters": "AI-rekenclusters >=10.000 GPU's",
+          "infraDatacenters": "AI-campussen met minstens 10.000 GPU's, weergegeven als paarse cirkels naar vermogen. De WebGL-kaart toont ook elk ander datacentrum waarvoor wij een locatie hebben",
           "infraOutages": "Internetstoringen en serviceonderbrekingen",
           "naturalEventsTech": "Aardbevingen, stormen, branden (kan datacenters treffen)",
           "weatherAlerts": "Officiële waarschuwingen voor zwaar weer van nationale weerdiensten (NWS, ECCC, WMO SWIC)",
@@ -744,7 +746,6 @@
           "militaryActivity": "Live volgen van militaire vliegtuigen en schepen",
           "infraCablesFull": "Grote onderzeese glasvezelkabels (20 backbone-routes)",
           "infraPipelinesFull": "Olie-/gaspijpleidingen (Nord Stream, TAPI, enz.)",
-          "infraDatacentersFull": "Alleen AI-rekenclusters >=10.000 GPU's",
           "transportShipping": "Live scheepsposities van scheepstransponders",
           "transportDelays": "Luchthavenvertragingen en grondstops (FAA)",
           "naturalEventsFull": "Aardbevingen (USGS) + stormen, branden, vulkanen, overstromingen (NASA EONET)",
@@ -769,7 +770,9 @@
           "notamAirspace": "Tijdelijke vliegbeperkingen en beperkt, gevaar- en verboden luchtruim van FAA NOTAMs, nu van kracht of binnen 24 uur van start",
           "no2Activity": "Richting van de NO2-activiteit uit Sentinel-5P voor 167 landen en 32 industriële clusters: het laatste venster van 56 dagen tegenover dezelfde data in voorgaande jaren, na een dode band van 10%. Bevat gewijzigde Copernicus Sentinel-gegevens.",
           "reservoirLevels": "Waterniveau van strategische stuwmeren en meren volgens de satellietlidar ICESat-2 van NASA, vergeleken met het gebruikelijke niveau voor de maand. NASA publiceert elke overkomst ongeveer twee maanden na de meting.",
-          "techAILabs": "AI-onderzoekslaboratoria van bedrijven, universiteiten, overheid en non-profitorganisaties"
+          "techAILabs": "AI-onderzoekslaboratoria van bedrijven, universiteiten, overheid en non-profitorganisaties",
+          "cyberIncidents": "Organisaties en landen die in de afgelopen 7 dagen als aangevallen zijn gerapporteerd, geplaatst op het land van het slachtoffer. Een taalmodel leest het slachtoffer uit nieuwskoppen en samenvattingen; elke markering linkt naar zijn bronnen.",
+          "dataCenters": "Elk datacentrum waarvoor we een locatie hebben. Paarse cirkels zijn AI-campussen van Epoch AI en CNAS; blauwe punten komen van OpenStreetMap-vrijwilligers en de PNNL 2026-dataset (locaties en IT-vermogen van 451 Research by S&P Global). Grotere cirkels duiden op meer vermogen (IT-vermogen voor in kaart gebrachte locaties, vermogen van de faciliteit voor AI-campussen); een AI-campus zonder gerapporteerd vermogen wordt bepaald op basis van het aantal GPU's. De dekking verschilt per land."
         },
         "notes": {
           "timeAffects": "Beïnvloedt: aardbevingen, weer, protesten, stroomstoringen"
@@ -1818,13 +1821,39 @@
       "noCountry": "Geen land op uw locatie. Gebruik Zoeken om een plaats te vinden."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internetstoringen</strong> Realtime internetstoringen, DDoS-aanvallen en verkeersafwijkingen uit wereldwijde netwerkmonitoring:<ul><li><strong>Storingen</strong>: via BGP gedetecteerde verbindingsstoringen per land</li><li><strong>DDoS</strong>: meldingen van volumetrische aanvallen per protocol en vector</li><li><strong>Afwijkingen</strong>: ongebruikelijke verkeerspatronen van Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Internetverstoringen</strong> Realtime internetuitval, DDoS-aanvallen en verkeersafwijkingen van wereldwijd netwerktoezicht:<ul><li><strong>Uitval</strong>: Cloudflare Radar-uitvalrapporten per land, vergeleken met IODA-bereikbaarheidsmetingen indien beschikbaar</li><li><strong>DDoS</strong>: Rapporten van volumetrische aanvallen per protocol en vector</li><li><strong>Afwijkingen</strong>: Ongebruikelijke verkeerspatronen van Cloudflare Radar</li></ul>",
       "noOutages": "Geen actieve storingen gedetecteerd",
       "noDdos": "Geen DDoS-gegevens beschikbaar",
       "noAnomalies": "Geen verkeersafwijkingen gedetecteerd",
       "byProtocol": "Aanvalsprotocol",
       "byVector": "Aanvalsvector",
-      "topTargets": "Meest aangevallen landen"
+      "topTargets": "Meest aangevallen landen",
+      "ioda": {
+        "title": "Cloudflare Radar versus IODA",
+        "radarNationwide": "Radar: landelijk",
+        "radarRegional": "Radar: regionaal",
+        "radarNone": "Niet in Radar",
+        "band": {
+          "normal": "IODA: normaal",
+          "degraded": "IODA: verslechterd",
+          "outage": "IODA: uitval",
+          "blackout": "IODA: blackout",
+          "unmeasured": "IODA: niet gemeten"
+        },
+        "verdict": {
+          "agree": "Beide bronnen zien de verstoring",
+          "disagree": "Bronnen zijn het oneens: IODA leest het land als bereikbaar",
+          "partial": "IODA ziet alleen een kleine daling",
+          "regional": "Regionale uitval; IODA meet het gehele land",
+          "iodaOnly": "IODA ziet een daling die Cloudflare Radar niet rapporteert",
+          "unmeasured": "IODA heeft geen actuele meting voor dit land"
+        },
+        "ratio": "Bereikbaarheid {{pct}}% van de 28-daagse mediaan",
+        "allNormal": "IODA leest alle {{count}} gemeten landen als bereikbaar",
+        "noneInFocus": "Geen IODA of Radar verstoring in de gefocuste landen",
+        "caveat": "IODA vergelijkt de huidige metingen van elk land met de mediaan van 28 dagen. Een uitval die weken duurt, wordt de basis en wordt als normaal gelezen.",
+        "attribution": "Bron: IODA, Georgia Tech · bijgewerkt {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Grondstoffen</strong> Koersen van verhandelbare niet-energiegrondstoffen, gericht op metalen en materialen. Energieprijzen staan in Energiecomplex; macrostressindicatoren in Macrostress.",
@@ -2453,7 +2482,7 @@
       "footer": {
         "updated": "Bijgewerkt {{time}}",
         "dataset": "dataset {{date}}",
-        "source": "Bron: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Bron: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} nieuw",
@@ -3070,6 +3099,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "De Widgetbouwer kon niet worden geopend. Laad de pagina opnieuw en probeer het nog eens."
+    },
+    "ukraineSirens": {
+      "checking": "Oekraïense luchtalarmalarmeringen controleren...",
+      "noAlerts": "Geen actieve alarmeringen in {{total}} gemonitorde regio's",
+      "unavailable": "Sirenefeed niet beschikbaar",
+      "reasonStale": "Upstream feed timestamp is ouder dan 10 minuten — alarmering niet weergegeven.",
+      "reasonFrozen": "Upstream alarmfeed lijkt vastgelopen (geen nieuwe actieve alarmeringen in meer dan 24 uur).",
+      "reasonOffline": "Kan het Oekraïense luchtalarmfeed niet bereiken.",
+      "activeSirens": "{{count}} van {{total}} regio's onder luchtalarm",
+      "clearing": "aan het helderen",
+      "justNow": "zojuist",
+      "infoTooltip": "<strong>Oekraïense sirenes</strong><br>Luchtalarmalarmeringen per oblast in Oekraïne via Ubilling Aerial Alerts, gepeild om de 15 seconden.<br><br>Sluit voortdurende standaardalarmeringen uit 2022 uit (Loehansk oblast, Sebastopol, Krim) en houdt gewiste alarmeringen 90 seconden aan om te voorkomen dat het flikkert."
     }
   },
   "popups": {
@@ -3378,7 +3419,11 @@
         "sourceDate": "Publicatiedatum van de bron",
         "metadataReviewedAt": "Metagegevens gecontroleerd",
         "firstOperationalDate": "Datum eerste ingebruikname (dataset)",
-        "freshness": "Opgeslagen momentopname van de dataset. De huidige status en specificaties kunnen gewijzigd zijn."
+        "freshness": "Opgeslagen momentopname van de dataset. De huidige status en specificaties kunnen gewijzigd zijn.",
+        "leadSponsor": "Leidende sponsor (Sovereign AI Index)",
+        "budget": "Gerapporteerd projectbudget",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers dataset"
       },
       "status": {
         "existing": "OPERATIONEEL",
@@ -3392,20 +3437,16 @@
       "sector": "SECTOR",
       "attribution": "Gegevens: Epoch AI GPU-clusters",
       "chips": "chips",
-      "cluster": {
-        "title": "{{count}} Datacenters",
-        "totalChips": "TOTAAL CHIPS",
-        "totalPower": "TOTALE VERMOGEN",
-        "operational": "OPERATIONEEL",
-        "planned": "GEPLAND",
-        "moreDataCenters": "+ {{count}} meer datacenters",
-        "sampledSites": "Er wordt een voorbeeldlijst met {{count}} sites weergegeven."
-      },
       "sectors": {
         "private": "Privaat",
         "public": "Publiek",
         "publicPrivate": "Publiek/privaat"
-      }
+      },
+      "attributionSovereign": "Gegevens: CNAS Sovereign AI Index",
+      "attributionBoth": "Gegevens: Epoch AI GPU-clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Gegevens: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Gegevens: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100-EQUIVALENTEN (GESCHAT)"
     },
     "startupHub": {
       "tiers": {
@@ -4095,6 +4136,33 @@
       "parent": "MOEDERORGANISATIE",
       "focusAreas": "ONDERZOEKSGEBIEDEN",
       "labsCount": "{{count}} LABORATORIA"
+    },
+    "cyberIncident": {
+      "countryTitle": "Gemelde cyberaanvallen in {{country}}",
+      "kinds": {
+        "breach": "Datalek",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS-aanval",
+        "intrusion": "Inbraak",
+        "other": "Cyberaanval"
+      },
+      "firstReported": "Eerste melding",
+      "lastReported": "Laatste melding",
+      "sources": "Bronkoppen",
+      "countryLevel": "Geen enkele organisatie is aan deze markering toegewezen.",
+      "method": "Een taalmodel heeft het slachtoffer en aanvalstype uit deze nieuwskoppen en samenvattingen gelezen. De markering is op het land van het slachtoffer geplaatst, niet op een adres."
+    },
+    "allDataCenter": {
+      "title": "Datacenter",
+      "unnamed": "Naamloos datacenter",
+      "operator": "EXPLOITANT",
+      "country": "LAND",
+      "itPower": "IT-VERMOGEN",
+      "powerSource": "451 Research",
+      "noteOsm": "In kaart gebracht door OpenStreetMap-vrijwilligers. De dekking verschilt per land, en een vermelding hier zegt niets over wat erin draait.",
+      "note451": "Locatie uit een onderzoeksdataset; deze heeft geen naam. De dekking verschilt per land.",
+      "viewOnOsm": "Bekijken op OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4853,7 +4921,9 @@
       "orefSirens1": "Waarschuwingen voor Israëlische raketaanvallen in realtime",
       "orefSirens2": "Sirènezone-mapping met dreiging classificatie",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Real-time luchtalarmalarmeringen per oblast in Oekraïne",
+      "ukraineSirens2": "DST-bewuste Kyiv-feed met verouderingsbeveiliging en bevroren upstream-beveiligingen"
     }
   },
   "auth": {
@@ -5259,6 +5329,22 @@
           "0": "Natuurlijke gebeurtenissen",
           "1": "Weerwaarschuwingen",
           "2": "Klimaatafwijkingen"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyberbedreigingen",
+        "purpose": "Markeert elk land waar een organisatie in de afgelopen 7 dagen als aangevallen is gemeld: datalekken, ransomware, DDoS-aanvallen en inbraken. Een marker is het slachtoffer, nooit de aanvaller.",
+        "source": "Koppen uit de nieuwsdigest van World Monitor die als cyber zijn geclassificeerd. Een taalmodel bepaalt het slachtoffer, zijn land en het aanvaltype, en elke marker linkt naar de koppen waaruit deze voortkomt.",
+        "freshness": "Elke 30 minuten uit de huidige nieuwsdigest gehaald. Een incident blijft 7 dagen na de laatste melding staan.",
+        "confidence": "Geschikt om te zien welke organisaties en landen als slachtoffers in het nieuws staan. Een melding blijft alleen behouden wanneer het genoemde slachtoffer in de kop of de samenvatting ervan voorkomt.",
+        "limitations": {
+          "0": "Een marker staat in het land van het slachtoffer, verschoven zodat meerdere passen. De positie ervan binnen het land heeft geen betekenis.",
+          "1": "De dekking volgt de nieuwsfeeds: een aanval zonder kop in de digest wordt niet getoond, en een onbevestigde bewering blijft tot het einde van haar periode.",
+          "2": "Een melding die geen organisatie noemt, wordt weergegeven als één marker op landniveau."
+        },
+        "related": {
+          "0": "Laag Cyberbedreigingen",
+          "1": "Nieuwspaneel Cyberbeveiliging"
         }
       }
     },

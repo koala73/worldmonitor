@@ -19,9 +19,9 @@ const root = resolve(here, '..');
 
 function executeInlineUtmPropagation(incomingSearch: string, hrefs: Array<string | null>): Array<string | null> {
   const base = readFileSync(resolve(root, 'blog-site/src/layouts/Base.astro'), 'utf8');
-  const script = base.match(
-    /<script is:inline nonce="wm-static-bootstrap">([\s\S]*?)<\/script>/,
-  )?.[1];
+  const script = [
+    ...base.matchAll(/<script is:inline nonce="wm-static-bootstrap">([\s\S]*?)<\/script>/g),
+  ].find((match) => match[1].includes('utmParams'))?.[1];
   assert.ok(script, 'the inline UTM propagation script must remain present and CSP-authorized');
 
   const anchors = hrefs.map((initialHref) => {
@@ -117,6 +117,24 @@ describe('blog conversion attribution', () => {
       base,
       /data-domains="[^"]*\bwww\.worldmonitor\.app\b[^"]*"/,
     );
+    assert.match(
+      base,
+      /<script[^>]+abacus\.worldmonitor\.app\/script\.js[^>]+data-before-send="wmBlogUmamiBeforeSend"[^>]+nonce="wm-static-bootstrap"/,
+    );
+    const beforeSendMatch = base.match(/window\.wmBlogUmamiBeforeSend\s*=\s*[\s\S]*?\n\s{4}<\/script>/);
+    assert.ok(beforeSendMatch, 'Base.astro defines inline wmBlogUmamiBeforeSend hook');
+    const hookFn = new Function(
+      'window',
+      `${beforeSendMatch[0].replace(/\n\s{4}<\/script>$/, '')}; return window.wmBlogUmamiBeforeSend;`,
+    );
+    const fakeWindow = { location: { origin: 'https://www.worldmonitor.app' } };
+    const beforeSend = hookFn(fakeWindow) as (t: string, p: Record<string, string>) => Record<string, string>;
+    const scrubbed = beforeSend('event', {
+      url: '/blog/post/?email=person@example.test&utm_source=chatgpt.com&token=secret',
+      referrer: 'https://www.google.com/search?q=worldmonitor&email=person@example.test',
+    });
+    assert.equal(scrubbed.url, '/blog/post/?utm_source=chatgpt.com');
+    assert.equal(scrubbed.referrer, 'https://www.google.com/search');
     assert.match(trackedLink, /BLOG_CONVERSION_EVENT/);
     assert.match(trackedLink, /data-wm-content-link/);
     assert.match(trackedLink, /data-umami-event-source/);

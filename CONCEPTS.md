@@ -636,6 +636,12 @@ The day-0 post-checkout flow shown to a new Pro subscriber once the payment-to-e
 
 The disposition of one step in the Activation Interstitial, in two layers: a declared state the step opens with — confirmable, already-done, blocked (the platform will refuse), or unavailable (the device cannot do it) — and a transient overlay for the step the user is currently on, in-flight while a confirm runs and failed when it did not work. The load-bearing distinction is terminal versus retryable, because the failed state is what puts a "Try again" button on screen: a refusal no retry can clear — a denied browser notification permission, which browsers never re-prompt for — must resolve to blocked and show the platform's own out-of-app remedy instead. A step that ends blocked resolves as skipped rather than failed, so the summary never claims a failure that was never attempted; the cost is that a platform refusal is otherwise indistinguishable from disinterest and needs its own event to stay countable. See also: Activation Interstitial, Billing UX State.
 
+### Day-0 Prompt
+
+Aliases: D0.
+
+The full-screen welcome a new free account sees once, during its first day, offering a short free trial of the daily Pro brief and a country or beat to follow. It is the treatment arm of the signup-lifecycle experiment; accounts in the holdout never see it. Several first-session prompts compete for the same moment, so each publishes a decision ("will open" or "not due") that the others wait on. A Day-0 Prompt that is only postponed publishes nothing, because "not due" tells the others it is not coming and they would open underneath it. It gives way to a prompt that already carries the same offer, such as a follow confirmation with its own trial button, and opens once that is gone. Distinct from the Activation Interstitial, which is for accounts that already pay. See also: Activation Interstitial.
+
 ## Scheduled Publication
 
 ### Period Branch

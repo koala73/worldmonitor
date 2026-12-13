@@ -7,6 +7,7 @@ const additions = JSON.parse(readFileSync(new URL('../tests/fixtures/food-prices
 const chile = JSON.parse(readFileSync(new URL('../tests/fixtures/food-prices/odepa-card.json', import.meta.url), 'utf8'));
 const canadaBrazil = JSON.parse(readFileSync(new URL('../tests/fixtures/food-prices/statcan-ibge-card.json', import.meta.url), 'utf8'));
 const saudi = JSON.parse(readFileSync(new URL('../tests/fixtures/food-prices/gastat-card.json', import.meta.url), 'utf8'));
+const france = JSON.parse(readFileSync(new URL('../tests/fixtures/food-prices/insee-card.json', import.meta.url), 'utf8'));
 
 // Runs in the page before boot. Every case needs the same seed, so it lives in one place.
 function seedFoodPricesDashboard() {
@@ -192,11 +193,11 @@ for (const degraded of [{ sources: [] }, { unavailable: true, sources: fixture.s
 }
 
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
-  test(`food prices: Saudi Arabia monthly national averages in context at ${viewport.width}px`, async ({ page }, testInfo) => {
+  test(`food prices: Saudi and French monthly retail prices in context at ${viewport.width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     await page.route('**/api/**', route => route.fulfill({ json: {} }));
     await acceptTesterKeySession(page);
-    await page.route('**/api/economic/v1/get-food-prices*', route => route.fulfill({ json: { sources: [...fixture.sources, ...saudi.sources] } }));
+    await page.route('**/api/economic/v1/get-food-prices*', route => route.fulfill({ json: { sources: [...fixture.sources, ...saudi.sources, ...france.sources] } }));
     await page.addInitScript(seedFoodPricesDashboard);
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('html')).toHaveAttribute('data-wm-event-handlers-ready', 'true');
@@ -204,6 +205,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await panel.scrollIntoViewIfNeeded();
     const countries = await panel.getByLabel('Country', { exact: true }).locator('option').allTextContents();
     expect(countries).not.toContain('Saudi Arabia');
+    expect(countries).not.toContain('France');
     await panel.locator('summary').click();
     const saudiHeading = panel.getByRole('heading', { name: 'Saudi Arabia · Saudi Arabia GASTAT monthly average prices', exact: true });
     await expect(saudiHeading).toBeVisible();
@@ -217,6 +219,22 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await expect(panel.locator('details')).toContainText('2026-10-01');
     await saudiHeading.evaluate(element => element.scrollIntoView({ block: 'start' }));
     await evidenceScreenshot(page, { path: testInfo.outputPath(`food-prices-${viewport.width}-saudi.png`) });
+    const franceHeading = panel.getByRole('heading', { name: 'France · INSEE monthly prices in metropolitan France', exact: true });
+    const frenchPrices = panel.locator('[data-price-table="context:insee"]');
+    await frenchPrices.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await expect(frenchPrices.locator('tbody tr')).toHaveCount(3);
+    for (const [item, amount] of [['Apples', '3.14'], ['Baguette', '4.13'], ['Tomatoes', '4.24']] as const) {
+      await expect(frenchPrices.getByRole('row', { name: new RegExp(item) })).toContainText(`${amount} EUR/ kg`);
+    }
+    await expect(franceHeading.locator('+ p')).toContainText('2026-11-01');
+    const credit = panel.getByRole('link', { name: 'Insee average retail prices: 2026-12-11 release', exact: true });
+    await expect(credit).toBeVisible();
+    if (process.env.WM_E2E_EVIDENCE === '1') {
+      const heading = (await franceHeading.boundingBox())!;
+      const note = (await credit.locator('..').boundingBox())!;
+      const clip = { x: heading.x - 4, y: heading.y - 4, width: heading.width + 8, height: note.y + note.height - heading.y + 8 };
+      await evidenceScreenshot(page, { clip, path: testInfo.outputPath(`food-prices-${viewport.width}-france.png`) });
+    }
     const overflow = await panel.evaluate(element => ({ panel: element.scrollWidth - element.clientWidth, document: document.documentElement.scrollWidth - innerWidth }));
     expect(overflow).toEqual({ panel: 0, document: 0 });
   });

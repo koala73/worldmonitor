@@ -601,7 +601,8 @@
     "fx": "Tečajevi deviza",
     "ukmtoIncidents": "Incidenti UKMTO-a",
     "reservoirLevels": "Strateški vodostaji",
-    "gridDisruptionClock": "Sat prekida opskrbe električnom energijom u saveznim državama SAD-a"
+    "gridDisruptionClock": "Sat prekida opskrbe električnom energijom u saveznim državama SAD-a",
+    "ukraineSirens": "Sirene u Ukrajini"
   },
   "commands": {
     "prefixes": {
@@ -683,7 +684,8 @@
         "outages": "Uključi/isključi ispade interneta",
         "tradeRoutes": "Uključi/isključi trgovačke rute",
         "canadaRoads": "Uključi/isključi sloj cesta Kanade",
-        "canadaAlerts": "Uključi/isključi sloj pokrajinskih hitnih upozorenja Kanade"
+        "canadaAlerts": "Uključi/isključi sloj pokrajinskih hitnih upozorenja Kanade",
+        "cyberIncidents": "Prikaži/sakrij kibernetske incidente"
       },
       "view": {
         "dark": "Prebedi na tamni način",
@@ -1127,7 +1129,7 @@
       "noFlowData": "Nema dostupnih podataka o tokovima trgovine",
       "noBarriers": "Nisu izvještene trgovinske barijere",
       "apiKeyMissing": "Potreban ključ API Svjetske trgovinske organizacije — dodajte ga u Postavke",
-      "upstreamUnavailable": "Podaci Svjetske trgovinske organizacije privremeno недostupni — prikazuje keširane podatke",
+      "upstreamUnavailable": "Podaci Svjetske trgovinske organizacije privremeno nedostupni — prikazuju se keširane podatke",
       "mfnAppliedRate": "Opća carinska stopa bez preferencijalnog tretmana",
       "baselineMfnTariff": "Opća temeljna carinska stopa",
       "effectiveTariffRateLabel": "Efektivna carinska stopa",
@@ -1424,7 +1426,7 @@
         "techHQs": "Tehnološke Glavnice",
         "accelerators": "Akceleratori",
         "cloudRegions": "Područja Oblaka",
-        "aiDataCenters": "AI Data Centri",
+        "aiDataCenters": "Podatkovni centri",
         "underseaCables": "Podmorski Kabeli",
         "internetOutages": "Prekidi Interneta",
         "cyberThreats": "Kibernetske Prijetnje",
@@ -1485,7 +1487,8 @@
         "fuelShortages": "Nestašice goriva",
         "liveTankers": "Pozicije tankera uživo",
         "hormuzBypass": "Obilazak Hormuza STS",
-        "aiLabs": "AI laboratoriji za istraživanje"
+        "aiLabs": "AI laboratoriji za istraživanje",
+        "cyberIncidents": "Kibernetski incidenti"
       },
       "tooltip": {
         "earthquake": "Zemljotres",
@@ -1498,7 +1501,6 @@
         "protestsCount": "{{count}} protesta",
         "techHQsCount": "{{count}} tehnoloških sjedišta",
         "techEventsCount": "{{count}} tehnoloških događaja",
-        "dataCentersCount": "{{count}} podatkovnih centara",
         "underseaCable": "Podvodni kabel",
         "pipeline": "Cjevovod",
         "conflictZone": "Konfliktna zona",
@@ -1635,7 +1637,7 @@
           "techHQs": "Sjedišta najvećih tehnoloških tvrtki",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups lokacije",
           "infraCables": "Glavnih podmorskih optičkih kablova (internetska osnovna mreža)",
-          "infraDatacenters": "AI compute klasteri >=10.000 GPU-a",
+          "infraDatacenters": "AI kampusi s najmanje 10.000 GPU-a, prikazani kao ljubičasti krugovi proporcionalni snazi. WebGL karta prikazuje i sve ostale podatkovne centre za koje imamo lokaciju",
           "infraOutages": "Internetske crne točke i prekidi usluga",
           "naturalEventsTech": "Zemljotresi, oluje, požari (mogu utjecati na podatkovne centre)",
           "weatherAlerts": "Službena upozorenja za opasne vremenske prilike nacionalnih meteoroloških službi (NWS, ECCC, WMO SWIC)",
@@ -1664,7 +1666,6 @@
           "militaryActivity": "Praćenje vojnih zrakoplova i brodova u stvarnom vremenu",
           "infraCablesFull": "Glavne podvodne svjetlovodne kabeli (20 okosnih ruta)",
           "infraPipelinesFull": "Naftni/plinski plinovodi (Nord Stream, TAPI, itd.)",
-          "infraDatacentersFull": "AI compute klasteri >=10.000 GPU-a samo",
           "transportShipping": "Aktivne pozicije plovila iz brodskih transpondera",
           "transportDelays": "Kašnjenja na aerodromima, zaustavljanja i NOTAM zatvaranja",
           "naturalEventsFull": "Zemljotresi (USGS) + oluje, požari, vulkani, poplave (NASA EONET)",
@@ -1689,7 +1690,9 @@
           "notamAirspace": "Privremena ograničenja letenja i ograničeni, opasni i zabranjeni zračni prostor prema FAA NOTAM-ima, koji su trenutno na snazi ili počinju u roku od 24 sata",
           "no2Activity": "Smjer NO2 aktivnosti iz Sentinel-5P za 167 zemalja i 32 industrijska klastera: najnoviji 56-dnevni prozor u odnosu na iste datume prethodnih godina, nakon mrtve zone od 10 %. Sadrži izmijenjene podatke Copernicus Sentinel.",
           "reservoirLevels": "Razina vodene površine strateških akumulacija i jezera iz satelitskog lidara NASA ICESat-2, u usporedbi s uobičajenom razinom za mjesec. NASA objavljuje svaki prelet otprilike dva mjeseca nakon mjerenja.",
-          "techAILabs": "Korporativni, sveučilišni, vladini i neprofitni AI laboratoriji za istraživanje"
+          "techAILabs": "Korporativni, sveučilišni, vladini i neprofitni AI laboratoriji za istraživanje",
+          "cyberIncidents": "Organizacije i zemlje koje su izvijestile o napadima u zadnjih 7 dana, smještene na zemlju žrtve. Jezični model čita žrtvu iz naslova vijesti i njihovih sažetaka; svaki marker povezuje svoje izvore.",
+          "dataCenters": "Svaki data centar za koji imamo lokaciju. Ljubičasti krugovi su AI kampusi iz Epoch AI i CNAS; plavi točkasti dolaze od volontera OpenStreetMap mape i PNNL 2026 dataseta (lokacije i IT snaga iz 451 Research od S&P Global). Veći krugovi znače veću snagu (IT snaga za mapirane lokacije, snaga objekta za AI kampuse); AI kampus bez prijavljene snage je dimenzioniran prema broju GPU-a. Pokrivanje je neravnomjerno po zemljama"
         },
         "notes": {
           "timeAffects": "Utječe na: Zemljotresi, Vrijeme, Protesti, Prekidi"
@@ -2284,8 +2287,8 @@
     "etfFlows": {
       "previousColumns": "Prethodni stupci",
       "moreColumns": "Više stupaca",
-      "unavailable": "podaci o fondovima namijenjenim razmjeni privremeno недostupни",
-      "rateLimited": "podaci o fondovima namijenjenim razmjeni privremeno недostupni (ograničena brzina) — ponovni pokušaj uskoro",
+      "unavailable": "podaci o fondovima namijenjenim razmjeni privremeno nedostupni",
+      "rateLimited": "podaci o fondovima namijenjenim razmjeni privremeno nedostupni (ograničena brzina) — ponovni pokušaj uskoro",
       "netFlow": "Neto tok",
       "estFlow": "Proc. tok",
       "totalVol": "Ukupni vol",
@@ -2524,7 +2527,33 @@
       "byProtocol": "Protokol napada",
       "byVector": "Vektor napada",
       "topTargets": "Zemlje s najviše ciljeva",
-      "infoTooltip": "<strong>Prekidi interneta</strong> Životijedni interni prekidi, DDoS napadi i anomalije u prometu iz globalne mrežne nadzora:<ul><li><strong>Prekidi</strong>: BGP-detektirani kvarovi povezanosti po zemlji</li><li><strong>DDoS</strong>: Izvještaji o volumetrijskim napadima po protokolu i vektoru</li><li><strong>Anomalije</strong>: Neuobičajeni obrasci prometa iz Cloudflare Radara</li></ul>"
+      "infoTooltip": "<strong>Prekidi interneta</strong> Prekidi interneta u stvarnom vremenu, DDoS napadi i anomalije prometa iz globalnog nadzora mreže:<ul><li><strong>Prekidi</strong>: Izvještaji o prekidima iz Cloudflare Radara po zemlji, uspoređeni s mjerenjima dostupnosti iz IODA-e kada su dostupni podaci</li><li><strong>DDoS</strong>: Izvještaji o volumetrijskim napadima po protokolu i vektoru</li><li><strong>Anomalije</strong>: Neobični uzorci prometa iz Cloudflare Radara</li></ul>",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: cijela zemlja",
+        "radarRegional": "Radar: regionalno",
+        "radarNone": "Nije u Radaru",
+        "band": {
+          "normal": "IODA: normalno",
+          "degraded": "IODA: sniženo",
+          "outage": "IODA: ispad",
+          "blackout": "IODA: potpuni ispad",
+          "unmeasured": "IODA: nije izmjereno"
+        },
+        "verdict": {
+          "agree": "Oba izvora vide prekid",
+          "disagree": "Izvori se ne slažu: IODA čita zemlju kao dostižnu",
+          "partial": "IODA vidi samo mali pad",
+          "regional": "Regionalni ispad; IODA mjeri cijelu zemlju",
+          "iodaOnly": "IODA vidi pad koji Cloudflare Radar ne prijavljuje",
+          "unmeasured": "IODA nema trenutnog očitanja za ovu zemlju"
+        },
+        "ratio": "Dostižnost {{pct}}% od medijana od 28 dana",
+        "allNormal": "IODA čita sve {{count}} izmjerene zemlje kao dostižne",
+        "noneInFocus": "Nema IODA ili Radar prekida u fokusirane zemlje",
+        "caveat": "IODA uspoređuje najnovija očitanja svake zemlje s njezinim 28-dnevnim medijanom. Gašenje koje traje tjednima postaje osnovna vrijednost i čita se kao normalno.",
+        "attribution": "Izvor: IODA, Georgia Tech · ažurirano {{time}}"
+      }
     },
     "serviceStatus": {
       "infoTooltip": "<strong>Status usluge</strong> Životijedni operativni status glavnih cloud platformi, financijske infrastrukture i kritičnih internetskih usluga. Preuzeto sa službenih stranica statusa (AWS, Azure, GCP, Cloudflare, burze). Incidenti mogu ukazati na šire događaje prekida.",
@@ -2963,7 +2992,7 @@
       "footer": {
         "updated": "Ažurirano {{time}}",
         "dataset": "skup podataka {{date}}",
-        "source": "Izvor: Ured za nadzor inozemne imovine · GAC SEMA"
+        "source": "Izvor: Ured za nadzor inozemne imovine · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} novo",
@@ -3593,6 +3622,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Graditelj Widgeta nije moguće otvoriti. Ponovno učitajte stranicu i pokušajte ponovno."
+    },
+    "ukraineSirens": {
+      "checking": "Provjera ukrajinskih upozorenja na zračne napade...",
+      "noAlerts": "Nema aktivnih upozorenja u {{total}} praćenih regija",
+      "unavailable": "Feed sirena nije dostupan",
+      "reasonStale": "Vremenski žig upstream feeda je stariji od 10 minuta — ne prikazujem all-clear status.",
+      "reasonFrozen": "Upstream feed upozorenja se čini zamrznut (nema novih aktivnih upozorenja duže od 24 sata).",
+      "reasonOffline": "Nije moguće dosegnuti feed ukrajinskih upozorenja na zračne napade.",
+      "activeSirens": "{{count}} od {{total}} regija pod upaljivanjem sirena za zračni napad",
+      "clearing": "javljanje all-clear statusa",
+      "justNow": "upravo sada",
+      "infoTooltip": "<strong>Sirene u Ukrajini</strong><br>Upozorenja na zračne napade po oblasti iz Ubilling Aerial Alerts, provjera svakih 15 sekundi.<br><br>Isključuje trajna upozorenja iz 2022. (Luhanska oblast, Sevastopolj, Krim) i čuva obrisana upozorenja 90 sekundi da bi se izbjeglo treperenje."
     }
   },
   "popups": {
@@ -3909,7 +3950,11 @@
         "sourceDate": "Datum objave izvora",
         "metadataReviewedAt": "Metapodaci provjereni",
         "firstOperationalDate": "Datum početka rada (skup podataka)",
-        "freshness": "Spremljena snimka skupa podataka. Trenutačni status i specifikacije možda su se promijenili."
+        "freshness": "Spremljena snimka skupa podataka. Trenutačni status i specifikacije možda su se promijenili.",
+        "leadSponsor": "Vodeći sponzor (Sovereign AI Index)",
+        "budget": "Prijavljeni proračun projekta",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Skup podataka Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "OPERATIVAN",
@@ -3923,20 +3968,16 @@
       "sector": "SEKTOR",
       "attribution": "Podaci: Epoch AI GPU klasteri",
       "chips": "čipovi",
-      "cluster": {
-        "title": "{{count}} podatkovnih centara",
-        "totalChips": "UKUPNO ČIPOVA",
-        "totalPower": "UKUPNA SNAGA",
-        "operational": "OPERATIVNO",
-        "planned": "PLANIRANO",
-        "moreDataCenters": "+ {{count}} dodatnih podatkovnih centara",
-        "sampledSites": "Prikazivanje uzorkovanog popisa od {{count}} mjesta."
-      },
       "sectors": {
         "private": "Privatno",
         "public": "Javno",
         "publicPrivate": "Javno/privatno"
-      }
+      },
+      "attributionSovereign": "Podaci: CNAS Sovereign AI Index",
+      "attributionBoth": "Podaci: Epoch AI GPU klasteri, CNAS Sovereign AI Index",
+      "attributionFrontier": "Podaci: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Podaci: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EKVIVALENTI (PROC.)"
     },
     "startupHub": {
       "tiers": {
@@ -4623,6 +4664,33 @@
       "parent": "MATIČNA ORGANIZACIJA",
       "focusAreas": "PODRUČJA FOKUSA",
       "labsCount": "{{count}} LABORATORIJA"
+    },
+    "cyberIncident": {
+      "countryTitle": "Prijavljeni kibernetski napadi: {{country}}",
+      "kinds": {
+        "breach": "Curenje podataka",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS napad",
+        "intrusion": "Upad",
+        "other": "Kibernetski napad"
+      },
+      "firstReported": "Prva prijava",
+      "lastReported": "Zadnja prijava",
+      "sources": "Naslovi izvora",
+      "countryLevel": "Niti jedna organizacija nije dodijeljena ovom markeru.",
+      "method": "Jezični model je iz tih naslova i njihovih sažetaka pročitao žrtvu i tip napada. Marker je smješten na zemlju žrtve, ne na adresu."
+    },
+    "allDataCenter": {
+      "title": "Podatkovni centar",
+      "unnamed": "Neimenovani podatkovni centar",
+      "operator": "OPERATOR",
+      "country": "DRŽAVA",
+      "itPower": "IT SNAGA",
+      "powerSource": "451 Research",
+      "noteOsm": "Kartirali volonteri OpenStreetMapa. Pokrivenost je neujednačena po državama, a navođenje ovdje ne govori što radi unutra.",
+      "note451": "Lokacija iz istraživačkog skupa podataka; nema imena. Pokrivenost je neujednačena po državama.",
+      "viewOnOsm": "Prikazi na OpenStreetMap-u",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4887,7 +4955,9 @@
       "orefSirens1": "Upozorenja o raketama i raketama u izraelskom realnom vremenu",
       "orefSirens2": "Mapiranje zone sirena s klasifikacijom prijetnje",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Upozorenja na zračne napade u realnom vremenu po ukrajinskoj oblasti",
+      "ukraineSirens2": "Feed Kijeva sa DST-tom sa zaštitama od zastarjelosti i zamrznutog upstreama"
     }
   },
   "contextMenu": {
@@ -5299,6 +5369,22 @@
           "0": "Sloj Prirodni događaji",
           "1": "Sloj Vremenska upozorenja",
           "2": "Sloj Klimatske anomalije"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Kiber",
+        "purpose": "Označava svaku zemlju u kojoj je prijavljen napad na organizaciju u posljednjih 7 dana: curenja podataka, ransomware, DDoS napadi i upadi. Oznaka je žrtva, nikada napadač.",
+        "source": "Naslovi iz sažetka vijesti World Monitora klasificirani kao kibernetski. Jezični model utvrđuje žrtvu, njezinu zemlju i vrstu napada, a svaka oznaka vodi na naslove iz kojih je nastala.",
+        "freshness": "Izdvaja se svakih 30 minuta iz trenutačnog sažetka vijesti. Incident ostaje 7 dana nakon zadnje prijave.",
+        "confidence": "Dobro za pregled organizacija i zemalja koje su u vijestima kao žrtve. Prijava se zadržava samo kada se imenovana žrtva pojavljuje u naslovu ili njegovu sažetku.",
+        "limitations": {
+          "0": "Oznaka stoji na zemlji žrtve, pomaknuta tako da ih stane više. Njezin položaj unutar zemlje nema značenje.",
+          "1": "Pokrivenost prati izvore vijesti: napad bez naslova u sažetku ne prikazuje se, a nepotvrđena tvrdnja ostaje do isteka svog razdoblja.",
+          "2": "Prijava koja ne navodi nijednu organizaciju prikazuje se kao jedna oznaka na razini zemlje."
+        },
+        "related": {
+          "0": "sloj Kibernetske Prijetnje",
+          "1": "Ploča vijesti Kibernetska Sigurnost"
         }
       }
     },

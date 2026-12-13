@@ -26,7 +26,7 @@ import { getCompleteLayerCatalogKeys } from '../src/config/map-layer-definitions
 import { INTEL_HOTSPOTS } from '../shared/geo-data.ts';
 import { PIPELINES } from '../shared/pipelines-data.ts';
 import { ORBITAL_WATCH_PLAN_LINES, orbitalWatchAccess } from '../shared/orbital-watch-pricing.ts';
-import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { LISTED_TOOL_REGISTRY, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 import { MCP_DOMAIN_SUMMARY, MCP_TAGS, MCP_TOOL_CATEGORIES } from '../api/mcp/domains.ts';
 import { serverCardTools } from '../api/mcp/server-card-tools.ts';
 import { UI_RESOURCE_LIST_RESPONSE } from '../api/mcp/ui/registry.ts';
@@ -226,7 +226,7 @@ function buildDepthProofStats(hero) {
     aiDatacenters: AI_DATA_CENTERS.length,
     hotspots: INTEL_HOTSPOTS.length,
     stockExchanges: stats.stockExchangeCount,
-    mcpTools: TOOL_REGISTRY.length,
+    mcpTools: LISTED_TOOL_REGISTRY.length,
     commands: commandPaletteCommandCount(),
     languages: stats.locales,
   };
@@ -452,7 +452,7 @@ transform('public/.well-known/agent-card.json', (source) => {
   if ([...source.matchAll(/\b\d+-tool catalog\b/g)].length !== 1) {
     throw new Error('agent-card must contain exactly one N-tool catalog claim');
   }
-  const next = source.replace(/\b\d+-tool catalog\b/, `${TOOL_REGISTRY.length}-tool catalog`);
+  const next = source.replace(/\b\d+-tool catalog\b/, `${LISTED_TOOL_REGISTRY.length}-tool catalog`);
   return renderJsonDomainSurface(next, AGENT_CARD_DOMAIN_SURFACE, MCP_DOMAIN_SUMMARY);
 });
 

@@ -292,7 +292,8 @@ const ZERA_PERIODS = [
 // the first price table of a product carries its heading. "As Of" is day-month-year.
 export function parseZeraPrices(html) {
   const source = cleanHtml(String(html));
-  const asOf = source.match(/As Of:\s*(\d{2})-(\d{2})-(20\d{2})/);
+  // ZERA's widget switched between "As Of:" and "As of:" on 2026-12-11.
+  const asOf = source.match(/As Of:\s*(\d{2})-(\d{2})-(20\d{2})/i);
   if (!asOf) throw new Error('Missing ZERA price date');
   const period = ymd(asOf[3], asOf[2], asOf[1]);
   // The class attribute may be quoted or, on the minified page, bare, and other attributes may follow it.

@@ -51,6 +51,7 @@ const {
 } = require('./lib/llm-model-policy.cjs');
 const xNewsAccounts = require('./lib/x-news-accounts.cjs');
 const { SAUDI_CIVIL_DEFENSE, MAX_POST_CHARS, publishSaudiCivilDefenseAlerts } = require('./lib/saudi-civil-defense-alerts.cjs');
+const { reconcileUkraineAlertsState, MONITORED_OBLAST_COUNT } = require('./lib/ukraine-alerts.cjs');
 const { publishChokepointDisruptionAlerts } = require('./lib/chokepoint-disruption-alerts.cjs');
 const notifyPolicy = require('./lib/notification-publish-policy.cjs');
 const { SHIPPING_CARRIERS, buildShippingStress } = require('./lib/shipping-stress.cjs');
@@ -95,6 +96,7 @@ const {
   poolClassifiedDayKey,
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
+const labelPool = require('./lib/label-pool.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -230,13 +232,9 @@ const RSS_ALLOWED_DOMAINS = new Set(requireShared('rss-allowed-domains.cjs'));
 const rssGuardedLookup = createGuardedLookup();
 const RSS_ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
-// Extra request headers for hosts whose edge stalls the default set.
-// Smartraveller's Akamai edge stalls a request that claims to be Chrome
-// without Chrome's Sec-Fetch-Mode header (read ETIMEDOUT from Railway since
-// 2026-12-04); with `Sec-Fetch-Mode: cors` it answers 200 in under a second.
-const RSS_HOST_EXTRA_HEADERS = new Map([
-  ['www.smartraveller.gov.au', { 'Sec-Fetch-Mode': 'cors' }],
-]);
+// Extra request headers for hosts whose edge refuses the default set. The
+// feed validator applies the same table (#12339).
+const { rssHostExtraHeaders } = require('./shared/rss-host-headers.cjs');
 const { COMPARE_AND_DELETE_SCRIPT } = requireShared('compare-and-delete-script.cjs');
 
 // Log effective heap limit at startup (verifies NODE_OPTIONS=--max-old-space-size is active)
@@ -633,6 +631,13 @@ function upstashSet(key, value, ttlSeconds) {
 function upstashExpire(key, ttlSeconds) {
   return new Promise((resolve) => {
     if (!UPSTASH_ENABLED) return resolve(false);
+    let settled = false;
+    const done = (value) => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
+      }
+    };
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
     const body = JSON.stringify(['EXPIRE', key, String(ttlSeconds)]);
     const req = UPSTASH_HTTP_MODULE.request(url, {
@@ -648,12 +653,15 @@ function upstashExpire(key, ttlSeconds) {
       resp.on('end', () => {
         try {
           const parsed = JSON.parse(data);
-          resolve(parsed?.result === 1);
-        } catch { resolve(false); }
+          done(parsed?.result === 1);
+        } catch { done(false); }
       });
+      resp.on('aborted', () => done(false));
+      resp.on('error', () => done(false));
+      resp.on('close', () => { if (!resp.complete) done(false); });
     });
-    req.on('error', () => resolve(false));
-    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => done(false));
+    req.on('timeout', () => { req.destroy(); done(false); });
     req.end(body);
   });
 }
@@ -3253,6 +3261,186 @@ async function startOrefPollLoop() {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Ukraine Air-Raid Alerts — Ubilling keyless JSON aggregator
+// ─────────────────────────────────────────────────────────────
+const UKRAINE_ALERTS_URL = 'https://ubilling.net.ua/aerialalerts/';
+const UKRAINE_ALERTS_REDIS_KEY = 'alerts:ukraine:v1';
+const UKRAINE_ALERTS_STATE_KEY = 'relay:ukraine-alerts:state:v1';
+const UKRAINE_ALERTS_META_KEY = 'seed-meta:alerts:ukraine';
+const UKRAINE_ALERTS_POLL_INTERVAL_MS = 15_000;
+const UKRAINE_ALERTS_HEARTBEAT_MS = 60_000;
+const UKRAINE_ALERTS_TTL_SECONDS = 600;
+const UKRAINE_ALERTS_STATE_TTL_SECONDS = 604800;
+
+const ukraineAlertsState = {
+  reconciled: null,
+  hydrated: false,
+  lastPollAt: 0,
+  lastPersistedAt: 0,
+  lastPersistedSig: '',
+  lastError: null,
+  inFlight: false,
+};
+
+function ukraineAlertsSignature(state) {
+  if (!state) return '';
+  return JSON.stringify({
+    available: state.available,
+    unavailableReason: state.unavailableReason,
+    source: state.source,
+    alerts: state.alerts.map((a) => [a.id, a.changedAtMs, a.held]),
+  });
+}
+
+async function pollUkraineAlerts() {
+  if (ukraineAlertsState.inFlight) return;
+  ukraineAlertsState.inFlight = true;
+  try {
+    if (UPSTASH_ENABLED && !ukraineAlertsState.hydrated) {
+      const hydrated = await bootstrapUkraineAlertsFromRedis();
+      if (!hydrated) {
+        ukraineAlertsState.lastPollAt = Date.now();
+        ukraineAlertsState.lastError = 'redis_state_hydration_failed';
+        return;
+      }
+    }
+    const resp = await fetch(UKRAINE_ALERTS_URL, {
+      headers: {
+        'User-Agent': 'WorldMonitor/1.0 (+https://www.worldmonitor.app)',
+        'Accept': 'application/json',
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const raw = await resp.json();
+    const nowMs = Date.now();
+    const next = reconcileUkraineAlertsState(ukraineAlertsState.reconciled, raw, nowMs);
+    ukraineAlertsState.reconciled = next;
+    ukraineAlertsState.lastPollAt = nowMs;
+    ukraineAlertsState.lastError = next.available ? null : next.unavailableReason;
+
+    if (!UPSTASH_ENABLED) return;
+
+    const sig = ukraineAlertsSignature(next);
+    const heartbeatDue = (nowMs - ukraineAlertsState.lastPersistedAt) >= UKRAINE_ALERTS_HEARTBEAT_MS;
+    if (sig === ukraineAlertsState.lastPersistedSig && !heartbeatDue) return;
+
+    const payload = {
+      available: next.available,
+      unavailableReason: next.unavailableReason,
+      alerts: next.alerts,
+      source: next.source,
+      feedTimestampMs: next.feedTimestampMs,
+      fetchedAtMs: next.fetchedAtMs,
+      totalMonitoredOblasts: next.totalMonitoredOblasts || MONITORED_OBLAST_COUNT,
+      lastActiveAlertMs: next.lastActiveAlertMs || 0,
+      quietSinceMs: next.quietSinceMs || 0,
+    };
+    // Persist 24h freeze clocks and 90s clearing holds in 7-day relay state
+    // alongside the 600s payload. Only mark persistence complete when BOTH
+    // writes succeed, and stamp persistedAtMs so bootstrap always picks the
+    // newer clocks if one write succeeded before a crash.
+    const stateOk = await upstashSet(UKRAINE_ALERTS_STATE_KEY, {
+      lastActiveAlertMs: next.lastActiveAlertMs || 0,
+      quietSinceMs: next.quietSinceMs || 0,
+      activeMap: next.activeMap || {},
+      persistedAtMs: nowMs,
+    }, UKRAINE_ALERTS_STATE_TTL_SECONDS);
+    const ok = await envelopeWrite(UKRAINE_ALERTS_REDIS_KEY, payload, UKRAINE_ALERTS_TTL_SECONDS, {
+      recordCount: next.alerts.length,
+      sourceVersion: 'ubilling',
+      zeroOk: true,
+    });
+    if (ok && stateOk) {
+      ukraineAlertsState.lastPersistedSig = sig;
+      ukraineAlertsState.lastPersistedAt = nowMs;
+    }
+    if (ok && next.available) {
+      // Only refresh seed-meta when the upstream feed itself is healthy and fresh;
+      // a stale or frozen upstream lets /api/health age out to STALE_SEED.
+      await upstashSet(UKRAINE_ALERTS_META_KEY, {
+        fetchedAt: nowMs,
+        recordCount: next.alerts.length,
+      }, 604800);
+      await upstashSet('seed-activated:alerts:ukraine', { activatedAt: nowMs }, 2592000);
+    }
+  } catch (err) {
+    ukraineAlertsState.lastPollAt = Date.now();
+    ukraineAlertsState.lastError = err?.message || String(err);
+  } finally {
+    ukraineAlertsState.inFlight = false;
+  }
+}
+
+async function bootstrapUkraineAlertsFromRedis() {
+  if (!UPSTASH_ENABLED) {
+    ukraineAlertsState.hydrated = true;
+    return true;
+  }
+  try {
+    let stateReadFailed = false;
+    const [persistedState, cached] = await Promise.all([
+      upstashGet(UKRAINE_ALERTS_STATE_KEY, (reason) => {
+        stateReadFailed = true;
+        console.warn(`[Relay] Ukraine alerts state read failed: ${reason}`);
+      }),
+      envelopeRead(UKRAINE_ALERTS_REDIS_KEY).catch(() => null),
+    ]);
+    if (stateReadFailed) {
+      ukraineAlertsState.hydrated = false;
+      return false;
+    }
+    const stateObj = persistedState && typeof persistedState === 'object' ? persistedState : null;
+    const cachedObj = cached && typeof cached === 'object' ? cached : null;
+    if (stateObj || cachedObj) {
+      const stateTs = Number(stateObj?.persistedAtMs) || 0;
+      const cachedTs = Number(cachedObj?.fetchedAtMs) || 0;
+      const preferCachedClocks = Boolean(cachedObj && cachedTs > stateTs);
+      const activeMap = stateObj?.activeMap && typeof stateObj.activeMap === 'object' && !Array.isArray(stateObj.activeMap)
+        ? stateObj.activeMap
+        : {};
+      ukraineAlertsState.reconciled = {
+        available: Boolean(cachedObj?.available),
+        unavailableReason: cachedObj?.unavailableReason || '',
+        alerts: Array.isArray(cachedObj?.alerts) ? cachedObj.alerts : [],
+        source: cachedObj?.source || '',
+        feedTimestampMs: Number(cachedObj?.feedTimestampMs) || 0,
+        fetchedAtMs: cachedTs,
+        totalMonitoredOblasts: Number(cachedObj?.totalMonitoredOblasts) || MONITORED_OBLAST_COUNT,
+        lastActiveAlertMs: Number(
+          preferCachedClocks
+            ? (cachedObj?.lastActiveAlertMs ?? stateObj?.lastActiveAlertMs)
+            : (stateObj?.lastActiveAlertMs ?? cachedObj?.lastActiveAlertMs),
+        ) || 0,
+        quietSinceMs: Number(
+          preferCachedClocks
+            ? (cachedObj?.quietSinceMs ?? stateObj?.quietSinceMs)
+            : (stateObj?.quietSinceMs ?? cachedObj?.quietSinceMs),
+        ) || 0,
+        activeMap,
+      };
+    }
+    ukraineAlertsState.hydrated = true;
+    return true;
+  } catch (err) {
+    ukraineAlertsState.hydrated = false;
+    console.warn('[Relay] Ukraine alerts Redis bootstrap failed:', err?.message || err);
+    return false;
+  }
+}
+
+async function startUkraineAlertsPollLoop() {
+  await bootstrapUkraineAlertsFromRedis();
+  pollUkraineAlerts().catch((e) => console.warn('[Relay] Ukraine alerts initial poll error:', e?.message || e));
+  setInterval(() => {
+    pollUkraineAlerts().catch((e) => console.warn('[Relay] Ukraine alerts poll error:', e?.message || e));
+  }, UKRAINE_ALERTS_POLL_INTERVAL_MS).unref?.();
+  console.log(`[Relay] Ukraine alerts poll loop started (interval ${UKRAINE_ALERTS_POLL_INTERVAL_MS}ms)`);
+}
+
+// ─────────────────────────────────────────────────────────────
 // UCDP GED Events — fetch paginated conflict data, write to Redis
 // ─────────────────────────────────────────────────────────────
 const UCDP_ACCESS_TOKEN = (process.env.UCDP_ACCESS_TOKEN || process.env.UC_DP_KEY || '').trim();
@@ -3373,6 +3561,18 @@ async function ucdpDiscoverVersion() {
 // backup cron stay byte-identical in behaviour; only the transport differs.
 
 async function seedUcdpEvents() {
+  let canonicalPublished = false;
+  const extendUcdpTtls = async () => {
+    // Extend all three UCDP data keys and their seed-metas without advancing
+    // fetchedAt, so an upstream outage keeps last-good data alive while
+    // /api/health still reflects actual data age.
+    try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('conflict:ucdp-events-bootstrap:v1', UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('conflict:ucdp-country-months:v1', UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-events', 604800); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-events-bootstrap', 604800); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-country-months', 604800); } catch {}
+  };
   try {
     const { version } = await ucdpDiscoverVersion();
     const nowMs = Date.now();
@@ -3400,7 +3600,7 @@ async function seedUcdpEvents() {
     // of overwriting with stale/empty data. This preserves the last known good payload.
     if (allEvents.length === 0 && failedPages > 0) {
       console.warn(`[UCDP] All ${failedPages} annual pages failed, extending existing key TTL (preserving last good data)`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       // Do NOT update seed-meta: health should reflect actual data freshness, not this failed attempt
       return;
     }
@@ -3489,7 +3689,7 @@ async function seedUcdpEvents() {
     // Partial success but 0 events after filtering: extend TTL, don't overwrite
     if (capped.length === 0) {
       console.warn(`[UCDP] 0 events after filtering (failed pages: ${failedPages}), extending existing key TTL`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       return;
     }
 
@@ -3523,12 +3723,18 @@ async function seedUcdpEvents() {
     }, window);
     if (keepCached) {
       console.warn(`[UCDP] Window refresh cannot replace the cached frontier, extending existing key TTL (preserving last good data)`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       return;
     }
 
     const payload = { events: capped, fetchedAt: Date.now(), version, candidateVersion, candidateComplete, annualFailedPages: failedPages, totalRaw: allEvents.length, filteredCount: capped.length, countryDays: summary.countryDays, partyMonths: summary.partyMonths, dailyTotals: summary.dailyTotals, window };
     const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, { recordCount: capped.length, sourceVersion: 'ucdp' });
+    if (!ok) {
+      console.warn('[UCDP] Canonical write failed, extending existing key TTLs (preserving last good data)');
+      await extendUcdpTtls();
+      return;
+    }
+    canonicalPublished = true;
     // Content-age trio: api/health.js treats the presence of maxContentAgeMin as
     // the opt-in signal and reports STALE_CONTENT once the newest event outruns
     // the budget. Without it a silently dead candidate merge is invisible —
@@ -3614,6 +3820,7 @@ async function seedUcdpEvents() {
     if (ucdpPrevAlertedIds.size > 500) ucdpPrevAlertedIds.clear();
   } catch (e) {
     console.warn('[UCDP] Seed error:', e?.message || e);
+    if (!canonicalPublished) await extendUcdpTtls();
   }
 }
 
@@ -5825,6 +6032,35 @@ function recordAlertLatency(latency, { severity, importanceScore, variant, sourc
   ]).catch(() => {});
 }
 
+// #12282: an edition's local-language headlines, labelled for that edition
+// only. Off the exclusive queue: its keys never meet the alert pass's, so a
+// fresh English build is not kept waiting. Never alerts, and stays out of the
+// threat summary and seed-meta:classify.
+const labelPoolRecent = new Map();
+// The last edition has no wait after it; its pass gets this long to start calls.
+const LABEL_POOL_TAIL_BUDGET_MS = 60_000;
+async function runLabelEditionPools(variant, deadlineAt) {
+  try {
+    const stats = await labelPool.labelLanguagePools(variant, {
+      pipeline: (commands) => upstashPipeline(commands),
+      classify: (titles) => classifyFetchLlm(titles),
+      isValidLabel: (level, category) => CLASSIFY_VALID_LEVELS.includes(level) && CLASSIFY_VALID_CATEGORIES.includes(category),
+      classifyKey: classifyCacheKey,
+      batchSize: CLASSIFY_BATCH_SIZE,
+      cacheTtl: CLASSIFY_CACHE_TTL,
+      recent: labelPoolRecent,
+      deadlineAt,
+    });
+    if (stats.pooled > 0) {
+      console.log(`[Classify] ${variant} label pools: ${stats.pooled} pooled, ${stats.asked} asked, ${stats.labelled} labelled, ${stats.skipped} skipped, ${stats.deferred} deferred, ${stats.failed} failed calls`);
+    }
+  } catch (e) {
+    console.warn(`[Classify] ${variant} label pools error:`, e?.message || e);
+  }
+}
+
+const labelEditionPools = labelPool.createLabelPoolRunner(runLabelEditionPools);
+
 // Embedding and model checks per classify cycle, so a story that floods every
 // feed cannot add minutes. A copy left unchecked gets no boost.
 const CROSS_WORDING_MAX_CHECKS = 8;
@@ -6374,7 +6610,11 @@ async function seedClassify() {
     const mergedByCountry = {};
     const seenTitles = new Set();
     for (let v = 0; v < CLASSIFY_VARIANTS.length; v++) {
-      if (v > 0) await new Promise((r) => setTimeout(r, CLASSIFY_VARIANT_STAGGER_MS));
+      // The previous edition's label pools use the wait before the next one.
+      if (v > 0) {
+        labelEditionPools(CLASSIFY_VARIANTS[v - 1], Date.now() + CLASSIFY_VARIANT_STAGGER_MS);
+        await new Promise((r) => setTimeout(r, CLASSIFY_VARIANT_STAGGER_MS));
+      }
       try {
         const stats = await runClassifyExclusive(() => seedClassifyForVariant(CLASSIFY_VARIANTS[v], seenTitles));
         noteClassifiedDigestBuild(CLASSIFY_VARIANTS[v], stats.digestBuildAt);
@@ -6399,6 +6639,7 @@ async function seedClassify() {
       }
     }
 
+    labelEditionPools(CLASSIFY_VARIANTS[CLASSIFY_VARIANTS.length - 1], Date.now() + LABEL_POOL_TAIL_BUDGET_MS);
     await writeCrossWordingHealth();
 
     if (!shouldWriteClassifySeedMeta({ fetchOk, fetchFailed })) {
@@ -8409,12 +8650,6 @@ const SPENDING_REDIS_KEY = 'economic:spending:v1';
 const SPENDING_CACHE_TTL = 7200; // 2h — must outlive the 1h seed interval
 let spendingSeedInFlight = false;
 
-function getDateDaysAgo(days) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().split('T')[0];
-}
-
 const AWARD_TYPE_MAP = {
   A: 'contract', B: 'contract', C: 'contract', D: 'contract',
   '02': 'grant', '03': 'grant', '04': 'grant', '05': 'grant', '06': 'grant', '10': 'grant',
@@ -8426,8 +8661,10 @@ async function seedUsaSpending() {
   spendingSeedInFlight = true;
   const t0 = Date.now();
   try {
-    const periodStart = getDateDaysAgo(7);
-    const periodEnd = new Date().toISOString().split('T')[0];
+    const date = new Date(t0);
+    const periodEnd = date.toISOString().slice(0, 10);
+    date.setUTCDate(date.getUTCDate() - 7);
+    const periodStart = date.toISOString().slice(0, 10);
     const spendingUrl = 'https://api.usaspending.gov/api/v2/search/spending_by_award/';
     const spendingBody = JSON.stringify({
       filters: {
@@ -8692,11 +8929,10 @@ function techEventsParseRSS(rssText) {
     const dateMatch = description.match(/on\s+(\w+\s+\d{1,2},?\s+\d{4})/i);
     let startDate = null;
     if (dateMatch) {
-      const parsed = new Date(dateMatch[1]);
+      const parsed = new Date(`${dateMatch[1]} GMT`);
       if (!Number.isNaN(parsed.getTime())) startDate = parsed.toISOString().split('T')[0];
     }
     if (!startDate) continue;
-    if (new Date(startDate) < new Date(new Date().toISOString().split('T')[0])) continue;
     let location = null;
     const locMatch = description.match(/(?:in|at)\s+([A-Za-z\s]+,\s*[A-Za-z\s]+)(?:\.|$)/i) ||
                      description.match(/Location:\s*([^<\n]+)/i);
@@ -8773,11 +9009,10 @@ async function seedTechEvents() {
       console.warn('[TechEvents] dev.events RSS fetch failed');
     }
 
-    // Deduplicate by normalized title + year
+    // Deduplicate by normalized title and start date
     const seen = new Set();
     events = events.filter((e) => {
-      const year = e.startDate.slice(0, 4);
-      const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + year;
+      const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + e.startDate;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -8786,8 +9021,11 @@ async function seedTechEvents() {
     // Sort by date
     events.sort((a, b) => a.startDate.localeCompare(b.startDate));
 
-    if (events.length === 0) {
-      console.warn('[TechEvents] No events from any source — preserving last good data');
+    const earliest = new Date();
+    earliest.setUTCDate(earliest.getUTCDate() - 1);
+    const earliestDay = earliest.toISOString().slice(0, 10);
+    if (!events.some(e => (e.endDate || e.startDate) >= earliestDay)) {
+      console.warn('[TechEvents] No potentially current events — preserving last good data');
       return;
     }
 
@@ -14058,8 +14296,28 @@ function getCorsOrigin(req) {
 // handler) would otherwise be an unhandled rejection, which exits the relay on
 // Node 24 and takes every route and the AIS stream down with it. Route handlers
 // are dispatched with `return` so this one catch covers them.
-const server = http.createServer((req, res) => handleRelayRequest(req, res)
-  .catch((err) => handleRelayRequestFailure(res, err)));
+const server = http.createServer((req, res) => {
+  defaultErrorsToNoStore(res);
+  return handleRelayRequest(req, res).catch((err) => handleRelayRequestFailure(res, err));
+});
+
+// Cloudflare stamps its zone browser TTL on a response with no Cache-Control,
+// so a bare 401/403/429 sat in the caller's browser for 30 minutes. Error
+// responses are written from dozens of places, so the default lives here: an
+// error is uncacheable unless the route sets its own policy.
+function defaultErrorsToNoStore(res) {
+  const writeHead = res.writeHead;
+  res.writeHead = function writeHeadWithErrorDefault(statusCode, ...rest) {
+    const headers = rest[rest.length - 1];
+    const declared = this.hasHeader('cache-control')
+      || (Array.isArray(headers)
+        ? headers.some((entry, idx) => idx % 2 === 0 && String(entry).toLowerCase() === 'cache-control')
+        : Boolean(headers && typeof headers === 'object'
+          && Object.keys(headers).some((name) => name.toLowerCase() === 'cache-control')));
+    if (statusCode >= 400 && !declared) this.setHeader('Cache-Control', 'no-store');
+    return writeHead.call(this, statusCode, ...rest);
+  };
+}
 
 function handleRelayRequestFailure(res, err) {
   console.error('[Relay] request handler failed:', err?.name || 'Error', err?.message || '');
@@ -14283,6 +14541,13 @@ async function handleRelayRequest(req, res) {
         hasError: !!orefState.lastError,
         redisEnabled: UPSTASH_ENABLED,
         bootstrapSource: orefState.bootstrapSource,
+      },
+      ukraineAlerts: {
+        available: !!ukraineAlertsState.reconciled?.available,
+        alertCount: ukraineAlertsState.reconciled?.alerts?.length || 0,
+        unavailableReason: ukraineAlertsState.reconciled?.unavailableReason || null,
+        lastPollAt: ukraineAlertsState.lastPollAt ? new Date(ukraineAlertsState.lastPollAt).toISOString() : null,
+        hasError: !!ukraineAlertsState.lastError,
       },
       memory: {
         rss: `${(mem.rss / 1024 / 1024).toFixed(0)}MB`,
@@ -14835,7 +15100,7 @@ async function handleRelayRequest(req, res) {
             // gzip only: the body handler below decodes gzip and deflate, and
             // gzip is the one every server that compresses supports.
             'Accept-Encoding': 'gzip',
-            ...RSS_HOST_EXTRA_HEADERS.get(new URL(url).hostname),
+            ...rssHostExtraHeaders(new URL(url).hostname),
             ...conditionalHeaders,
           },
           timeout: 15000,
@@ -17075,6 +17340,7 @@ server.listen(PORT, RELAY_BIND_HOST, () => {
       console.warn('[Relay] X poll startup failed:', error?.message || error);
     });
   startOrefPollLoop();
+  startUkraineAlertsPollLoop();
   startUcdpSeedLoop();
   startMarketDataSeedLoop();
   // Aviation + NOTAM seeds — standalone Railway cron — scripts/seed-aviation.mjs

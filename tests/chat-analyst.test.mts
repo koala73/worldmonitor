@@ -3324,16 +3324,16 @@ describe('#11958 — selectRelevantArticles numbers linkable articles', () => {
     assert.equal(citations[0]!.publishedAt, NOW_MS);
     const numbered = text.split('\n').filter((l) => /^\[\d+\] /.test(l));
     assert.equal(numbered.length, 2);
-    assert.match(text, /^\[1\] Taiwan chip exports climb as export controls tighten \(Reuters, Jul 30\)$/m);
-    assert.match(text, /^\[2\] Export controls on chips reshape Taiwan supply chain \(Bloomberg, Jul 30\)$/m);
+    assert.match(text, /^\[1\] Taiwan chip exports climb as export controls tighten \(Reuters, Jul 30 UTC\)$/m);
+    assert.match(text, /^\[2\] Export controls on chips reshape Taiwan supply chain \(Bloomberg, Jul 30 UTC\)$/m);
   });
 
   it('rejects javascript: and data: links: those articles stay unnumbered and absent from the list', () => {
     const { text, citations } = selectRelevantArticles(CHIP_ITEMS, 'taiwan chip export controls');
     assert.ok(citations.every((c) => /^https?:/.test(c.url)));
     assert.ok(!citations.some((c) => /javascript|data:/i.test(c.url)));
-    assert.match(text, /^- Chip toolmakers weigh export controls on Taiwan fabs \(Nikkei Asia, Jul 30\)$/m);
-    assert.match(text, /^- Taiwan chip export orders hit record \(Focus Taiwan, Jul 30\)$/m);
+    assert.match(text, /^- Chip toolmakers weigh export controls on Taiwan fabs \(Nikkei Asia, Jul 30 UTC\)$/m);
+    assert.match(text, /^- Taiwan chip export orders hit record \(Focus Taiwan, Jul 30 UTC\)$/m);
     assert.ok(!text.includes('javascript:') && !text.includes('data:text'), 'links never enter the prompt');
   });
 
@@ -4710,6 +4710,47 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     );
   });
 
+  it('grounding uses the Country column when score comes first and skips ambiguous tables without one', () => {
+    const ground = [
+      LIVE_CONTEXT_OPEN,
+      '## Top Risk Countries:',
+      '- Iran: 78.0 (rising, +2 vs 24h ago)',
+      '- Japan: 23.0 (stable, 0 vs 24h ago)',
+      '- Ukraine: 90.0 (stable, 0 vs 24h ago)',
+      LIVE_CONTEXT_CLOSE,
+    ].join('\n');
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Main risk | Country |\n| --- | --- | --- |\n| 23.0 | Iran tensions | Japan |', ground).scores,
+      [],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Main risk | Country |\n| --- | --- | --- |\n| 60.0 | Iran tensions | Japan |', ground).scores,
+      ['Japan score 60.0'],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Main risk | Notes |\n| --- | --- | --- |\n| 23.0 | Iran tensions | Japan |', ground).scores,
+      [],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Entity |\n| --- | --- |\n| 72 | Ukraine |', ground).scores,
+      ['Ukraine score 72'],
+    );
+    // A status "State" column is not treated as an authoritative Country column.
+    assert.deepEqual(
+      findUnsupportedFigures('| Entity | State | Score |\n| --- | --- |\n| Ukraine | Elevated | 72 |', ground).scores,
+      ['Ukraine score 72'],
+    );
+    // Breakdown detection still applies when two non-score cells name the same country.
+    assert.deepEqual(
+      findUnsupportedFigures('| Entity | Notes | Instability Score |\n| --- | --- |\n| Ukraine baseline | Ukraine | 20 |', ground).scores,
+      [],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Entity | Notes | Instability Score |\n| --- | --- | --- |\n| Ukraine | Ukraine conflict | 72 |', ground).scores,
+      ['Ukraine score 72'],
+    );
+  });
+
   // A market-focus question drops the score block, and a failed read leaves
   // it empty: neither proves a country is unscored (review on #12025).
   it('keeps a score left out of the context distinct from a country marked "not scored"', () => {
@@ -4875,8 +4916,8 @@ describe('buildMarketData — each change names its session (#12014)', () => {
       { title: 'Oil climbs as Gaza strike raises supply fears', source: 'Reuters', link: 'https://example.com/a', publishedAt: Date.parse('2026-12-06T05:00:00Z') },
       { title: 'Oil slips on Friday as inventories rise', source: 'AP', link: 'https://example.com/b', publishedAt: Date.parse('2026-12-04T18:00:00Z') },
     ], 'Why is oil moving?', undefined, close);
-    assert.match(articles.text, /Oil climbs as Gaza strike raises supply fears \(Reuters, Dec 6, after the last US close\)/, articles.text);
-    assert.match(articles.text, /Oil slips on Friday as inventories rise \(AP, Dec 4\)$/m, articles.text);
+    assert.match(articles.text, /Oil climbs as Gaza strike raises supply fears \(Reuters, Dec 6 UTC, after the last US close\)/, articles.text);
+    assert.match(articles.text, /Oil slips on Friday as inventories rise \(AP, Dec 4 UTC\)$/m, articles.text);
     assert.ok(!selectRelevantArticles([
       { title: 'Oil climbs on supply fears', source: 'Reuters', link: 'https://example.com/a', publishedAt: Date.parse('2026-12-06T05:00:00Z') },
     ], 'Why is oil moving?').text.includes('after'), 'no close, no tag');

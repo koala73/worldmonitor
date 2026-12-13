@@ -160,11 +160,40 @@ describe("emailSuppressions", () => {
       await ctx.db.query("emailSuppressions").collect(),
     );
     expect(rows).toMatchObject([{ reason: "complaint" }]);
+    expect(rows[0]?.unsubscribedAt).toEqual(expect.any(Number));
     const result = await t.query(
       internal.emailSuppressions.isEmailSuppressed,
       { email: "opted.out@example.com", purpose: "transactional" },
     );
     expect(result).toBe(true);
+  });
+
+  test("preserves unsubscribedAt across bulkSuppress upgrades and records it when unsubscribe arrives after bounce", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: "bulk.unsub@example.com",
+      reason: "unsubscribe",
+    });
+    await t.mutation(internal.emailSuppressions.bulkSuppress, {
+      emails: [{ email: "bulk.unsub@example.com", reason: "manual", source: "ops" }],
+    });
+
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: "bounced.then.unsub@example.com",
+      reason: "bounce",
+    });
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: "bounced.then.unsub@example.com",
+      reason: "unsubscribe",
+    });
+
+    const rows = await t.run((ctx) => ctx.db.query("emailSuppressions").collect());
+    const bulkRow = rows.find((r) => r.normalizedEmail === "bulk.unsub@example.com");
+    const bouncedRow = rows.find((r) => r.normalizedEmail === "bounced.then.unsub@example.com");
+    expect(bulkRow?.reason).toBe("manual");
+    expect(bulkRow?.unsubscribedAt).toEqual(expect.any(Number));
+    expect(bouncedRow?.reason).toBe("bounce");
+    expect(bouncedRow?.unsubscribedAt).toEqual(expect.any(Number));
   });
 
   test("isEmailSuppressed returns false for non-suppressed address", async () => {

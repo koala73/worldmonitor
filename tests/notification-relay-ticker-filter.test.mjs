@@ -155,8 +155,8 @@ describe('notification-relay watchlist ticker filter — source-grep contract', 
     );
     assert.match(
       relaySrc,
-      /drainTier < 1 && \(!drainScope\.ok \|\| !eventMatchesDeliveryScope\(ev, \{ countries: drainScope\.countries \}\)\)/,
-      'the held-queue drain must re-apply the free country rung per entry',
+      /drainTier < 1 && \(!drainScopeOk \|\| !eventMatchesDeliveryScope\(ev, \{ countries: drainScope\.countries, followedBeats: drainBeatScope\.beats \}\)\)/,
+      'the held-queue drain must re-apply the free country/beat rung per entry',
     );
     // Strix review 6 on #10303: the AI-composed impact block is paid output;
     // tier-0 delivery must not trigger LLM inference.

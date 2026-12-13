@@ -255,6 +255,7 @@ const SCORE_BREAKDOWN_PROSE_RE = /\b(?:points?|pts|breakdown|baseline|drivers?|c
 // "Instability score (points)" stay checked while breakdown labels ("Baseline", "Drivers") skip.
 const SCORE_BREAKDOWN_CELL_RE = /\b(?:breakdown|baseline|drivers?|components?|contributions?|boosts?|floors?|unrest|conflict|security|information)\b/i;
 const SCORE_BREAKDOWN_COL_HEADER_RE = /\b(?:component|factor|breakdown|category|metric|driver|part|type|item)s?\b/i;
+const SCORE_COUNTRY_COL_HEADER_RE = /\b(?:country|countries|nation|nations|territory|territories)\b/i;
 
 function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: GroundFacts): string[] {
   const out: string[] = [];
@@ -271,21 +272,47 @@ function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: 
   for (const table of tables) {
     const col = table.header.findIndex((h) => /score|instability|\bcii\b/i.test(h) && !/forecast|probab|%|change|trend|movement|driver|breakdown|baseline|component|contribution|boost|floor/i.test(h));
     if (col < 0) continue;
+    const countryCols = table.header
+      .map((h, i) => (i !== col && SCORE_COUNTRY_COL_HEADER_RE.test(h) ? i : -1))
+      .filter((i) => i >= 0);
+    const countryCol = countryCols.length === 1 ? countryCols[0]! : -1;
     for (const row of table.rows) {
-      // The country is the first other cell that names exactly one, wherever
-      // the columns stand ("Instability Score | Country"). Inspect every
-      // non-score cell so a separate Component column ("Ukraine | Baseline | 20")
-      // is classified as a breakdown row rather than a total score.
+      // Use an explicit Country column when present so a risk description column
+      // before Country ("| Score | Main risk | Country |") cannot hijack the row.
+      // Without a dedicated Country column, skip rows that name more than one
+      // country across their non-score cells. Inspect every non-score cell so a
+      // separate Component column ("Ukraine | Baseline | 20") is still detected
+      // as a breakdown row.
       let code: string | null = null;
+      let ambiguous = false;
       let isBreakdownRow = false;
+      const seenCodes = new Set<string>();
+      const countryCells: string[] = [];
       for (let i = 0; i < row.length; i += 1) {
         if (i === col) continue;
         const cell = row[i] ?? '';
-        const found: string | null = !code ? singleCountry(cell) : null;
-        if (found) {
-          code = found;
-          if (SCORE_BREAKDOWN_CELL_RE.test(cell)) isBreakdownRow = true;
-        } else if (SCORE_BREAKDOWN_COL_HEADER_RE.test(table.header[i] ?? '') && SCORE_BREAKDOWN_CELL_RE.test(cell)) {
+        if (SCORE_BREAKDOWN_COL_HEADER_RE.test(table.header[i] ?? '') && SCORE_BREAKDOWN_CELL_RE.test(cell)) {
+          isBreakdownRow = true;
+        }
+        if (countryCol >= 0) {
+          if (i === countryCol) {
+            code = singleCountry(cell);
+            if (code && SCORE_BREAKDOWN_CELL_RE.test(cell)) isBreakdownRow = true;
+          }
+        } else {
+          const countries = resolveGeoScope(cell).countries;
+          if (countries.length > 1) {
+            ambiguous = true;
+          } else if (countries.length === 1) {
+            seenCodes.add(countries[0]!.code);
+            countryCells.push(cell);
+          }
+        }
+      }
+      if (countryCol < 0) {
+        if (ambiguous || seenCodes.size !== 1) continue;
+        code = [...seenCodes][0]!;
+        if (SCORE_BREAKDOWN_CELL_RE.test(countryCells[0]!)) {
           isBreakdownRow = true;
         }
       }

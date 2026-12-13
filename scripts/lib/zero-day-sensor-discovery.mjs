@@ -62,7 +62,7 @@ export const CURATED_DOMAIN_SENSOR_CATALOG = Object.freeze([
     },
   },
   {
-    domains: ['military', 'cyber', 'infra', 'escalation'],
+    domains: ['space', 'geomagnetic', 'infra'],
     spec: {
       sensorId: 'noaa-swpc-kp-index',
       sourceUrl: 'https://services.swpc.noaa.gov/json/planetary_k_index_1m.json', // feed endpoint
@@ -133,17 +133,15 @@ export const CURATED_DOMAIN_SENSOR_CATALOG = Object.freeze([
 ]);
 
 /**
- * Select curated verified public sensors ordered by domain relevance so failed
- * open-web LLM proposals can still populate real sandboxed shadow telemetry.
+ * Select curated verified public sensors matching the blind spot's domain so failed
+ * open-web LLM proposals only fall back to physically relevant shadow telemetry.
  */
 export function selectCuratedSensorSpecs(blindSpot, existingSensorsById = new Map(), excludedIds = new Set()) {
   const domain = String(blindSpot?.domain ?? '').trim().toLowerCase();
-  const ordered = [
-    ...CURATED_DOMAIN_SENSOR_CATALOG.filter((entry) => entry.domains.includes(domain)),
-    ...CURATED_DOMAIN_SENSOR_CATALOG.filter((entry) => !entry.domains.includes(domain)),
-  ];
+  if (!domain) return [];
+  const matching = CURATED_DOMAIN_SENSOR_CATALOG.filter((entry) => entry.domains.includes(domain));
   const candidates = [];
-  for (const entry of ordered) {
+  for (const entry of matching) {
     const id = entry.spec.sensorId;
     if (excludedIds.has(id)) continue;
     const existing = existingSensorsById.get(id);
@@ -412,6 +410,7 @@ export async function proposeAndDryRunSensor(blindSpot, options = {}) {
   const llmRunner = options.llmCall ?? defaultSensorDiscoveryLlm;
   const systemPrompt = [
     'Propose one read-only public HTTPS JSON, CSV, or RSS sensor spec JSON object to verify this blind spot.',
+    'The feed MUST directly measure the blind spot domain and phenomenon; never substitute unrelated feeds such as earthquake or geomagnetic feeds for geopolitical or military events.',
     'Return bare JSON only matching required keys: sensorId (lowercase slug with hyphens only 3-48 chars matching ^[a-z0-9][a-z0-9-]{2,47}$), sourceUrl (HTTPS port 443, no credentials),',
     'format ("json"|"csv"|"rss"), pollIntervalMin (30), timeoutMs (1000..8000), maxBytes (1024..1048576),',
     'attribution {countryIso2Field: string|null, regionFallback: ISO2|null},',
@@ -448,7 +447,7 @@ export async function proposeAndDryRunSensor(blindSpot, options = {}) {
   if (typeof options.resolveExistingSensor === 'function') {
     const resolution = options.resolveExistingSensor(valid.spec);
     if (resolution?.action === 'skip') {
-      return { ok: false, errorCode: 'sensor_id_collision' };
+      return { ok: false, errorCode: resolution.reason || 'sensor_id_collision' };
     }
     if (resolution?.action === 'reuse' && resolution.sensor) {
       return {

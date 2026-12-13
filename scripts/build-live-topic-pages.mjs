@@ -5,14 +5,16 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { corpusHandoffAttributes, withCorpusContentAttribution } from './lib/corpus-product-handoff.mjs';
 import { renderLiveTopicHeader } from './live-pages/common.mjs';
 import { LIVE_TOPIC_PAGES } from './live-pages/index.mjs';
 import { LIVE_PAGE_RELATED, renderLiveDataLinks } from './live-pages/related-links.mjs';
 import { renderWorldMapSvg, WORLD_MAP_INPUT_PATHS } from './live-pages-world-map.mjs';
 
-export const LIVE_TOPIC_PAGES_CONTENT_VERSION = '2026-11-07';
+export const LIVE_TOPIC_PAGES_CONTENT_VERSION = '2026-12-12';
 export const LIVE_TOPIC_PAGES_INPUT_PATHS = Object.freeze([
   'scripts/build-live-topic-pages.mjs',
+  'scripts/lib/corpus-product-handoff.mjs',
   'scripts/live-pages',
   ...WORLD_MAP_INPUT_PATHS,
 ]);
@@ -26,12 +28,31 @@ export function renderLiveTopicPage({ page, record, baseUrl, lastmod, tpl }) {
   // middleware never re-renders it (a map's geometry stays out of the Edge
   // bundle); the section restyles it.
   const figure = page.renderFigure ? `${page.renderFigure({ worldMapSvg: renderWorldMapSvg })}\n` : '';
+  const dashboardMeta = { source: 'worldmonitor-tools', campaign: page.slug, destination: 'dashboard', placement: 'tool-cta-dashboard' };
+  const proMeta = { source: 'worldmonitor-tools', campaign: page.slug, destination: 'pro', placement: 'tool-cta-pro' };
+  const apiMeta = { source: 'worldmonitor-tools', campaign: page.slug, destination: 'api', placement: 'tool-cta-api' };
+  const mcpMeta = { source: 'worldmonitor-tools', campaign: page.slug, destination: 'mcp', placement: 'tool-cta-mcp' };
+  const dashboardHref = withCorpusContentAttribution(baseUrl, '/dashboard', dashboardMeta);
+  const proHref = withCorpusContentAttribution(baseUrl, '/pro#pricing', proMeta);
+  const apiHref = withCorpusContentAttribution(baseUrl, '/docs/api-reference', apiMeta);
+  const mcpHref = withCorpusContentAttribution(baseUrl, '/docs/mcp-quickstart', mcpMeta);
   const body = `${header}
 ${figure}${section}
 ${page.explainer}
 ${renderLiveDataLinks(LIVE_PAGE_RELATED[page.slug] ?? [], escapeHtml, 'Related live data')}
       <h2>See it on the dashboard</h2>
-      <p>The same data appears in the ${escapeHtml(page.dashboardPanel)} view of the <a href="/dashboard">World Monitor dashboard</a>, next to the map, alerts and related panels. Other live checks are listed on the <a href="/tools/">live tools page</a>.</p>`;
+      <p>Track ${escapeHtml(page.dashboardPanel)} live beside global alerts, market panels, and interactive map layers, or unlock automated Pro alerting and programmatic API access.</p>
+      <div class="cta-row">
+        <a class="cta" data-dashboard-link ${corpusHandoffAttributes(dashboardMeta, escapeHtml)} href="${escapeHtml(dashboardHref)}">Open ${escapeHtml(page.dashboardPanel)} in World Monitor →</a>
+        <a class="cta cta-secondary" ${corpusHandoffAttributes(proMeta, escapeHtml)} href="${escapeHtml(proHref)}">Explore Pro alerts →</a>
+      </div>
+      <div class="product-handoff" data-product-handoffs>
+        <ul class="related">
+          <li><a ${corpusHandoffAttributes(apiMeta, escapeHtml)} href="${escapeHtml(apiHref)}">API Reference</a></li>
+          <li><a ${corpusHandoffAttributes(mcpMeta, escapeHtml)} href="${escapeHtml(mcpHref)}">MCP Quickstart</a></li>
+          <li><a href="/tools/">All live tools</a></li>
+        </ul>
+      </div>`;
   return pageDocument({
     baseUrl,
     path: page.path,

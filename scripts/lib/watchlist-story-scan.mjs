@@ -63,6 +63,8 @@ export async function scanAndEnqueueWatchlistStoryEvents(nowMs, {
   upstashRest,
   upstashPipeline,
   readStoryTracksChunked,
+  accumulatorCache,
+  fieldsForAccumulator,
   tickerDictionary,
   publishNotificationEvent,
   logger = console,
@@ -71,35 +73,88 @@ export async function scanAndEnqueueWatchlistStoryEvents(nowMs, {
 } = {}) {
   try {
     if (typeof upstashRest !== 'function') throw new Error('upstashRest dependency is required');
-    if (typeof upstashPipeline !== 'function') throw new Error('upstashPipeline dependency is required');
-    if (typeof readStoryTracksChunked !== 'function') throw new Error('readStoryTracksChunked dependency is required');
+    if (!accumulatorCache) {
+      if (typeof upstashPipeline !== 'function') throw new Error('upstashPipeline dependency is required');
+      if (typeof readStoryTracksChunked !== 'function') throw new Error('readStoryTracksChunked dependency is required');
+    }
 
     const scoreMin = resolveWatchlistScoreMin(env);
-    const windowStart = String(nowMs - scanWindowMs);
     const seenHashes = new Set();
     const hashes = [];
-    const memberLists = await Promise.all(
-      accumulators.map((accKey) =>
-        upstashRest('ZRANGEBYSCORE', accKey, windowStart, String(nowMs)),
-      ),
-    );
-    for (const members of memberLists) {
-      if (!Array.isArray(members)) continue;
-      for (const h of members) {
-        if (typeof h === 'string' && h.length > 0 && !seenHashes.has(h)) {
-          seenHashes.add(h);
-          hashes.push(h);
+    let trackResults;
+
+    if (accumulatorCache) {
+      const windowStartMs = nowMs - scanWindowMs;
+      // Load accumulators sequentially so hashes present in multiple
+      // accumulators (e.g. full:en and finance:en) populate the shared
+      // track cache on the first pass instead of fetching base fields twice.
+      const windows = [];
+      for (const accKey of accumulators) {
+        const fields = typeof fieldsForAccumulator === 'function'
+          ? fieldsForAccumulator(accKey)
+          : ['title', 'currentScore', 'description', 'link'];
+        const win = await accumulatorCache.getAccumulatorWindow(
+          accKey,
+          windowStartMs,
+          fields,
+          { skipOnRangeFailure: true },
+        );
+        if (win === null) {
+          logger.warn?.('[digest] watchlist scan: story-track read failed - skipping this tick');
+          return { hashes: 0, candidates: 0, events: 0, enqueued: 0, scoreMin, skipped: 'track_read_failed' };
+        }
+        if (win.rangeReadFailed) {
+          logger.warn?.(`[digest] watchlist scan: accumulator range read failed for ${accKey} - skipping accumulator`);
+          continue;
+        }
+        windows.push(win);
+      }
+      const hashIndexByHash = new Map();
+      trackResults = [];
+      for (const win of windows) {
+        for (let i = 0; i < win.hashes.length; i++) {
+          const h = win.hashes[i];
+          if (typeof h !== 'string' || h.length === 0) continue;
+          const existingIdx = hashIndexByHash.get(h);
+          if (existingIdx === undefined) {
+            hashIndexByHash.set(h, hashes.length);
+            hashes.push(h);
+            trackResults.push(win.trackResults[i]);
+          } else if (
+            (!Array.isArray(trackResults[existingIdx]?.result) || trackResults[existingIdx].result.length === 0)
+            && Array.isArray(win.trackResults[i]?.result)
+            && win.trackResults[i].result.length > 0
+          ) {
+            trackResults[existingIdx] = win.trackResults[i];
+          }
         }
       }
-    }
-    if (hashes.length === 0) return { hashes: 0, candidates: 0, events: 0, enqueued: 0, scoreMin };
+      if (hashes.length === 0) return { hashes: 0, candidates: 0, events: 0, enqueued: 0, scoreMin };
+    } else {
+      const windowStart = String(nowMs - scanWindowMs);
+      const memberLists = await Promise.all(
+        accumulators.map((accKey) =>
+          upstashRest('ZRANGEBYSCORE', accKey, windowStart, String(nowMs)),
+        ),
+      );
+      for (const members of memberLists) {
+        if (!Array.isArray(members)) continue;
+        for (const h of members) {
+          if (typeof h === 'string' && h.length > 0 && !seenHashes.has(h)) {
+            seenHashes.add(h);
+            hashes.push(h);
+          }
+        }
+      }
+      if (hashes.length === 0) return { hashes: 0, candidates: 0, events: 0, enqueued: 0, scoreMin };
 
-    const trackResults = await readStoryTracksChunked(hashes, upstashPipeline, {
-      fields: ['title', 'currentScore', 'description', 'link'],
-    });
-    if (trackResults === null) {
-      logger.warn?.('[digest] watchlist scan: story-track read failed - skipping this tick');
-      return { hashes: hashes.length, candidates: 0, events: 0, enqueued: 0, scoreMin, skipped: 'track_read_failed' };
+      trackResults = await readStoryTracksChunked(hashes, upstashPipeline, {
+        fields: ['title', 'currentScore', 'description', 'link'],
+      });
+      if (trackResults === null) {
+        logger.warn?.('[digest] watchlist scan: story-track read failed - skipping this tick');
+        return { hashes: hashes.length, candidates: 0, events: 0, enqueued: 0, scoreMin, skipped: 'track_read_failed' };
+      }
     }
 
     const candidates = [];
@@ -128,21 +183,33 @@ export async function scanAndEnqueueWatchlistStoryEvents(nowMs, {
     if (candidates.length === 0) return { hashes: hashes.length, candidates: 0, events: 0, enqueued: 0, scoreMin };
 
     try {
-      const srcResults = await upstashPipeline(
-        candidates.map(({ hash }) => ['SMEMBERS', `story:sources:v1:${hash}`]),
-      );
-      for (let i = 0; i < candidates.length; i++) {
-        const arr = srcResults[i]?.result;
-        if (!Array.isArray(arr)) continue;
-        const members = arr.filter((m) => typeof m === 'string' && m.length > 0);
-        if (members.length === 0) continue;
-        // #8398 review: story:sources:v1 is a SET over every feed label that
-        // mentioned the story — a merged cluster carries several publishers,
-        // and SMEMBERS order is undefined. Prefer the member that authorizes
-        // the persisted link so a corroborated story keeps its link; fall
-        // back to the first member for payload.source.
-        candidates[i].source =
-          members.find((m) => gateRelayStoryLink(candidates[i].link, m) !== '') ?? members[0];
+      if (accumulatorCache) {
+        const sourcesByHash = await accumulatorCache.getSourcesForHashes(
+          candidates.map(({ hash }) => hash),
+        );
+        for (const candidate of candidates) {
+          const members = sourcesByHash.get(candidate.hash) ?? [];
+          if (members.length === 0) continue;
+          candidate.source =
+            members.find((m) => gateRelayStoryLink(candidate.link, m) !== '') ?? members[0];
+        }
+      } else {
+        const srcResults = await upstashPipeline(
+          candidates.map(({ hash }) => ['SMEMBERS', `story:sources:v1:${hash}`]),
+        );
+        for (let i = 0; i < candidates.length; i++) {
+          const arr = srcResults[i]?.result;
+          if (!Array.isArray(arr)) continue;
+          const members = arr.filter((m) => typeof m === 'string' && m.length > 0);
+          if (members.length === 0) continue;
+          // #8398 review: story:sources:v1 is a SET over every feed label that
+          // mentioned the story — a merged cluster carries several publishers,
+          // and SMEMBERS order is undefined. Prefer the member that authorizes
+          // the persisted link so a corroborated story keeps its link; fall
+          // back to the first member for payload.source.
+          candidates[i].source =
+            members.find((m) => gateRelayStoryLink(candidates[i].link, m) !== '') ?? members[0];
+        }
       }
     } catch { /* best-effort — unresolved sources fail closed at the builder */ }
 

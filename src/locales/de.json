@@ -530,7 +530,8 @@
     "fx": "Devisenkurse",
     "ukmtoIncidents": "UKMTO-Vorfälle",
     "reservoirLevels": "Strategische Wasserstände",
-    "gridDisruptionClock": "Stromausfall-Uhr für US-Bundesstaaten"
+    "gridDisruptionClock": "Stromausfall-Uhr für US-Bundesstaaten",
+    "ukraineSirens": "Ukraine-Sirenen"
   },
   "commands": {
     "prefixes": {
@@ -612,7 +613,8 @@
         "outages": "Internetausfälle umschalten",
         "tradeRoutes": "Handelsrouten umschalten",
         "canadaRoads": "Overlay für kanadische Straßen umschalten",
-        "canadaAlerts": "Overlay für kanadische Provinznotwarnungen umschalten"
+        "canadaAlerts": "Overlay für kanadische Provinznotwarnungen umschalten",
+        "cyberIncidents": "Cyber-Vorfälle umschalten"
       },
       "view": {
         "dark": "Zum Dunkelmodus wechseln",
@@ -1113,7 +1115,7 @@
         "techHQs": "Tech-Zentralen",
         "accelerators": "Accelerators",
         "cloudRegions": "Cloud-Regionen",
-        "aiDataCenters": "KI-Rechenzentren",
+        "aiDataCenters": "Rechenzentren",
         "underseaCables": "Unterseekabel",
         "internetOutages": "Internet-Störungen",
         "cyberThreats": "Cyber-Bedrohungen",
@@ -1174,7 +1176,8 @@
         "fuelShortages": "Treibstoffmangel",
         "liveTankers": "Live-Tankerpositionen",
         "hormuzBypass": "Hormus-Umgehung STS",
-        "aiLabs": "AI-Forschungslabore"
+        "aiLabs": "AI-Forschungslabore",
+        "cyberIncidents": "Cyber-Vorfälle"
       },
       "layersTitle": "Ebenen",
       "layerSearch": "Ebenen suchen...",
@@ -1194,7 +1197,6 @@
         "protestsCount": "{{count}} Proteste",
         "techHQsCount": "{{count}} Tech-Zentralen",
         "techEventsCount": "{{count}} Tech-Events",
-        "dataCentersCount": "{{count}} Rechenzentren",
         "underseaCable": "Unterseekabel",
         "pipeline": "Pipeline",
         "conflictZone": "Konfliktzone",
@@ -1325,7 +1327,7 @@
           "techHQs": "Hauptsitze großer Technologieunternehmen",
           "techAccelerators": "Y Combinator, Techstars, 500 Startup-Standorte",
           "infraCables": "Wichtige Unterwasser-Glasfaserkabel (Internet-Backbone)",
-          "infraDatacenters": "KI-Rechencluster >=10.000 GPUs",
+          "infraDatacenters": "AI-Campus mit mindestens 10.000 GPUs als violette Kreise, skaliert nach Leistung. Die WebGL-Karte zeigt auch alle anderen Rechenzentren, für die wir Standortdaten haben",
           "infraOutages": "Internetausfälle und Dienstunterbrechungen",
           "naturalEventsTech": "Erdbeben, Stürme, Brände (kann Rechenzentren beeinträchtigen)",
           "weatherAlerts": "Offizielle Unwetterwarnungen nationaler Wetterdienste (NWS, ECCC, WMO SWIC)",
@@ -1354,7 +1356,6 @@
           "militaryActivity": "Live-Verfolgung von Militärflugzeugen und Schiffen",
           "infraCablesFull": "Wichtige Unterwasser-Glasfaserkabel (20 Backbone-Strecken)",
           "infraPipelinesFull": "Öl-/Gaspipelines (Nord Stream, TAPI usw.)",
-          "infraDatacentersFull": "Nur KI-Rechencluster >=10.000 GPUs",
           "transportShipping": "Live-Schiffspositionen von Schiffstranspondern",
           "transportDelays": "Verspätungen am Flughafen und Bodenstopps (FAA)",
           "naturalEventsFull": "Erdbeben (USGS) + Stürme, Brände, Vulkane, Überschwemmungen (NASA EONET)",
@@ -1379,7 +1380,9 @@
           "notamAirspace": "Temporäre Flugbeschränkungen und beschränkter, Gefahren- und verbotener Luftraum aus FAA-NOTAMs, derzeit gültig oder innerhalb von 24 Stunden beginnend",
           "no2Activity": "NO2-Aktivitätsrichtung aus Sentinel-5P für 167 Länder und 32 Industriecluster: das jüngste 56-Tage-Fenster gegenüber denselben Daten der Vorjahre, nach einem Totband von 10 %. Enthält modifizierte Copernicus-Sentinel-Daten.",
           "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung.",
-          "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore"
+          "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore",
+          "cyberIncidents": "Organisationen und Länder, bei denen in den letzten 7 Tagen Angriffe gemeldet wurden, positioniert im Land des Opfers. Ein Sprachmodell extrahiert das Opfer aus Nachrichten-Schlagzeilen und deren Zusammenfassungen; jeder Marker verlinkt auf seine Quellen.",
+          "dataCenters": "Alle Rechenzentren, für die wir einen Standort haben. Lila Kreise sind KI-Campus von Epoch AI und CNAS; blaue Punkte stammen von OpenStreetMap-Freiwilligen und dem PNNL 2026-Datensatz (Standorte und IT-Leistung von 451 Research by S&P Global). Größere Kreise bedeuten mehr Leistung (IT-Leistung für kartierte Standorte, Anlagenleistung für KI-Campus); ein KI-Campus ohne gemeldete Leistung wird nach seiner GPU-Anzahl dimensioniert. Die Abdeckung ist nach Land ungleichmäßig."
         },
         "notes": {
           "timeAffects": "Betrifft: Erdbeben, Wetter, Proteste, Ausfälle"
@@ -2237,13 +2240,39 @@
       "reloadNow": "Jetzt neu laden"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internet-Störungen</strong> Echtzeitdaten zu Internetausfällen, DDoS-Angriffen und Verkehrsanomalien aus der globalen Netzwerküberwachung:<ul><li><strong>Ausfälle</strong>: per BGP erkannte Konnektivitätsausfälle nach Land</li><li><strong>DDoS</strong>: Meldungen volumetrischer Angriffe nach Protokoll und Vektor</li><li><strong>Anomalien</strong>: ungewöhnliche Verkehrsmuster von Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Internet-Störungen</strong> Echtzeitausfälle, DDoS-Angriffe und Verkehrsanomalien aus der globalen Netzwerküberwachung:<ul><li><strong>Ausfälle</strong>: Cloudflare Radar Ausfallberichte nach Land, verglichen mit IODA-Erreichbarkeitsmessungen, wenn IODA-Daten verfügbar sind</li><li><strong>DDoS</strong>: Berichte über volumetrische Angriffe nach Protokoll und Vektor</li><li><strong>Anomalien</strong>: Ungewöhnliche Verkehrsmuster von Cloudflare Radar</li></ul>",
       "noOutages": "Keine aktiven Ausfälle erkannt",
       "noDdos": "Keine DDoS-Daten verfügbar",
       "noAnomalies": "Keine Verkehrsanomalien erkannt",
       "byProtocol": "Angriffsprotokoll",
       "byVector": "Angriffsvektor",
-      "topTargets": "Top-Zielländer"
+      "topTargets": "Top-Zielländer",
+      "ioda": {
+        "title": "Cloudflare Radar vs. IODA",
+        "radarNationwide": "Radar: landesweit",
+        "radarRegional": "Radar: regional begrenzt",
+        "radarNone": "Nicht in Radar",
+        "band": {
+          "normal": "IODA: unauffällig",
+          "degraded": "IODA: beeinträchtigt",
+          "outage": "IODA: Ausfall",
+          "blackout": "IODA: Komplettausfall",
+          "unmeasured": "IODA: nicht gemessen"
+        },
+        "verdict": {
+          "agree": "Beide Quellen sehen die Unterbrechung",
+          "disagree": "Quellen widersprechen sich: IODA sieht das Land als erreichbar",
+          "partial": "IODA sieht nur einen kleinen Einbruch",
+          "regional": "Regionaler Ausfall; IODA misst das gesamte Land",
+          "iodaOnly": "IODA sieht einen Einbruch, den Cloudflare Radar nicht meldet",
+          "unmeasured": "IODA hat keine aktuelle Messung für dieses Land"
+        },
+        "ratio": "Erreichbarkeit {{pct}}% des 28-Tage-Medians",
+        "allNormal": "IODA liest alle {{count}} gemessenen Länder als erreichbar",
+        "noneInFocus": "Keine IODA- oder Radar-Unterbrechung in den fokussierten Ländern",
+        "caveat": "IODA vergleicht die neuesten Messwerte jedes Landes mit dem 28-Tage-Median. Ein Ausfall, der mehrere Wochen andauert, wird zur Baseline und wird als normal angezeigt.",
+        "attribution": "Quelle: IODA, Georgia Tech · aktualisiert {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Rohstoffe</strong> Handelbare Nicht-Energie-Rohstoffe mit Schwerpunkt auf Metallen und Materialien. Energiepreise finden Sie im Energiekomplex, Makro-Stressindikatoren unter Makro-Stress.",
@@ -2872,7 +2901,7 @@
       "footer": {
         "updated": "Aktualisiert {{time}}",
         "dataset": "Datensatz {{date}}",
-        "source": "Quelle: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Quelle: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} neu",
@@ -3489,6 +3518,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Der Widget-Generator konnte nicht geöffnet werden. Laden Sie die Seite neu und versuchen Sie es erneut."
+    },
+    "ukraineSirens": {
+      "checking": "Überprüfe ukrainische Luftalarm-Meldungen...",
+      "noAlerts": "Keine aktiven Alarme in {{total}} überwachten Regionen",
+      "unavailable": "Sirenen-Feed nicht verfügbar",
+      "reasonStale": "Upstream-Feed-Zeitstempel älter als 10 Minuten – Entwarnung wird nicht angezeigt.",
+      "reasonFrozen": "Upstream-Alarm-Feed scheint eingefroren (keine neuen aktiven Alarme seit über 24 Stunden).",
+      "reasonOffline": "Kann den ukrainischen Luftalarm-Feed nicht erreichen.",
+      "activeSirens": "{{count}} von {{total}} Regionen unter Luftalarm",
+      "clearing": "wird aufgelöst",
+      "justNow": "gerade eben",
+      "infoTooltip": "<strong>Ukraine-Sirenen</strong><br>Regionale ukrainische Luftalarm-Meldungen pro Oblast von Ubilling Aerial Alerts, alle 15 Sekunden abgerufen.<br><br>Schließt dauernde Alarme von 2022 aus (Oblast Luhansk, Sewastopol, Krim) und hält Entwarnungen 90 Sekunden lang zurück, um Flackern zu vermeiden."
     }
   },
   "popups": {
@@ -3797,7 +3838,11 @@
         "sourceDate": "Veröffentlichungsdatum der Quelle",
         "metadataReviewedAt": "Metadaten geprüft",
         "firstOperationalDate": "Erstinbetriebnahme (Datensatz)",
-        "freshness": "Gespeicherter Datensatzstand. Aktueller Status und technische Daten können abweichen."
+        "freshness": "Gespeicherter Datensatzstand. Aktueller Status und technische Daten können abweichen.",
+        "leadSponsor": "Leitender Sponsor (Sovereign AI Index)",
+        "budget": "Gemeldetes Projektbudget",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers-Datensatz"
       },
       "status": {
         "existing": "BETRIEBSFÄHIG",
@@ -3811,20 +3856,16 @@
       "sector": "SEKTOR",
       "attribution": "Daten: Epoch AI GPU-Cluster",
       "chips": "Chips",
-      "cluster": {
-        "title": "{{count}} Rechenzentren",
-        "totalChips": "GESAMT-CHIPS",
-        "totalPower": "GESAMTLEISTUNG",
-        "operational": "BETRIEBSFÄHIG",
-        "planned": "GEPLANT",
-        "moreDataCenters": "+ {{count}} weitere Rechenzentren",
-        "sampledSites": "Stichprobenartige Anzeige von {{count}} Standorten."
-      },
       "sectors": {
         "private": "Privat",
         "public": "Öffentlich",
         "publicPrivate": "Öffentlich/Privat"
-      }
+      },
+      "attributionSovereign": "Daten: CNAS Sovereign AI Index",
+      "attributionBoth": "Daten: Epoch AI GPU-Cluster, CNAS Sovereign AI Index",
+      "attributionFrontier": "Daten: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Daten: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100-ÄQUIVALENTE (GESCHÄTZT)"
     },
     "startupHub": {
       "tiers": {
@@ -4514,6 +4555,33 @@
       "parent": "ÜBERGEORDNET",
       "focusAreas": "SCHWERPUNKTBEREICHE",
       "labsCount": "{{count}} LABORE"
+    },
+    "cyberIncident": {
+      "countryTitle": "Gemeldete Cyber-Angriffe in {{country}}",
+      "kinds": {
+        "breach": "Datenleck",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS-Angriff",
+        "intrusion": "Systemeinbruch",
+        "other": "Cyber-Angriff"
+      },
+      "firstReported": "Erstmals gemeldet",
+      "lastReported": "Zuletzt gemeldet",
+      "sources": "Quellen-Schlagzeilen",
+      "countryLevel": "Diesem Marker ist keine einzelne Organisation zugeordnet.",
+      "method": "Ein Sprachmodell hat das Opfer und die Angriffsart aus diesen Schlagzeilen und deren Zusammenfassungen extrahiert. Der Marker wird im Land des Opfers positioniert, nicht unter einer Adresse."
+    },
+    "allDataCenter": {
+      "title": "Rechenzentrum",
+      "unnamed": "Namenloses Rechenzentrum",
+      "operator": "BETREIBER",
+      "country": "LAND",
+      "itPower": "IT-LEISTUNG",
+      "powerSource": "451 Research",
+      "noteOsm": "Kartografiert von OpenStreetMap-Freiwilligen. Die Abdeckung ist nach Land ungleichmäßig, und ein Eintrag hier sagt nichts über den Inhalt aus.",
+      "note451": "Standort aus einem Forschungsdatensatz; hat keinen Namen. Die Abdeckung ist nach Land ungleichmäßig.",
+      "viewOnOsm": "Auf OpenStreetMap anzeigen",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4853,7 +4921,9 @@
       "orefSirens1": "Echtzeitwarnungen bei Raketen- und Lenkflugkörperangriffen auf Israel",
       "orefSirens2": "Sirenenzonenkartierung mit Bedrohungsklassifizierung",
       "xIntel1": "Kuratierte X-Nachrichtenkonten",
-      "xIntel2": "Aktuelle API-Beiträge und Permalinks"
+      "xIntel2": "Aktuelle API-Beiträge und Permalinks",
+      "ukraineSirens1": "Echtzeit-Luftalarm-Meldungen pro Oblast in der Ukraine",
+      "ukraineSirens2": "Sommerzeit-bewusster Kyjiw-Feed mit Veraltungs- und Frozen-Upstream-Schutzmaßnahmen"
     }
   },
   "auth": {
@@ -5259,6 +5329,22 @@
           "0": "Ebene Naturereignisse",
           "1": "Ebene Wetterwarnungen",
           "2": "Ebene Klimaanomalien"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyberlage",
+        "purpose": "Markiert jedes Land, in dem eine Organisation in den letzten 7 Tagen als Angriffsopfer gemeldet wurde: Datenlecks, Ransomware, DDoS-Angriffe und Systemeinbrüche. Eine Markierung kennzeichnet das Opfer, niemals den Angreifer.",
+        "source": "Schlagzeilen aus der World Monitor-Nachrichtenübersicht, klassifiziert als Cyber. Ein Sprachmodell identifiziert das Opfer, sein Land und die Angriffsart; jede Markierung verlinkt die Schlagzeilen, aus denen sie stammt.",
+        "freshness": "Alle 30 Minuten aus der aktuellen Nachrichtenübersicht extrahiert. Ein Vorfall bleibt 7 Tage nach seiner letzten Meldung bestehen.",
+        "confidence": "Gut geeignet, um zu sehen, welche Organisationen und Länder in den Nachrichten als Opfer vorkommen. Ein Bericht wird nur behalten, wenn das benannte Opfer in der Schlagzeile oder ihrer Zusammenfassung erscheint.",
+        "limitations": {
+          "0": "Eine Markierung sitzt im Land des Opfers, versetzt, damit mehrere passen. Ihre Position im Land hat keine Bedeutung.",
+          "1": "Die Abdeckung folgt den Nachrichten-Feeds: Ein Angriff ohne Schlagzeile in der Übersicht wird nicht angezeigt, und eine unbestätigte Behauptung bleibt bis zum Ende ihres Zeitfensters.",
+          "2": "Ein Bericht, der keine Organisation nennt, wird als eine Markierung auf Länderebene angezeigt."
+        },
+        "related": {
+          "0": "Cyber-Bedrohungen-Ebene",
+          "1": "Nachrichten-Panel Cybersicherheit"
         }
       }
     },

@@ -167,6 +167,11 @@ describe('Pro-gated endpoint policy and billing denial ordering (#5600, #5646)',
       decisionCall: 'checkTierProEntitlement(session.userId, corsHeaders)',
       decisionHelper: 'checkTierProEntitlement',
     },
+    {
+      file: 'api/notion/oauth/start.ts',
+      decisionCall: 'checkTierProEntitlement(session.userId, corsHeaders)',
+      decisionHelper: 'checkTierProEntitlement',
+    },
     { file: 'api/notification-channels.ts' },
   ];
 
@@ -210,6 +215,7 @@ describe('Pro-gated endpoint policy and billing denial ordering (#5600, #5646)',
     'api/notify.ts',
     'api/slack/oauth/start.ts',
     'api/discord/oauth/start.ts',
+    'api/notion/oauth/start.ts',
   ]) {
     it(`${file} does not grant notification access from Clerk role alone`, async () => {
       const src = await read(file);

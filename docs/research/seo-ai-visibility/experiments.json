@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-05",
+  "updatedAt": "2026-12-12",
   "rules": {
     "minFreezeDays": 14,
     "maxMonthlySeoCommits": 15,
@@ -16,7 +16,8 @@
       "hypothesis": "Holding welcome.html and / metadata frozen until 2026-12-14 isolates the late-November Google non-brand drop (core-update rollout volatility vs. #10918 snippet change) and keeps forward predictions P1-P3 testable.",
       "controlFamily": "tools",
       "primaryMetric": "gsc_nonbrand_clicks_per_day",
-      "passCriteria": "P1: /tools/ + /crises/ >= 150 clicks/day (12-01..12-14); P2: homepage non-brand <= 320/day (permanent) or >= 400/day (rollout recovery) with zero homepage edits."
+      "passCriteria": "P1: /tools/ + /crises/ >= 150 clicks/day (12-01..12-14); P2: homepage non-brand <= 320/day (permanent) or >= 400/day (rollout recovery) with zero homepage edits.",
+      "readoutNotes": "Added 2026-12-12, after the fact (#12396). The pass criteria above are unchanged. #12372 and #12381 changed the control family on 2026-12-12: request-time titles on five /tools/ pages, two new /tools/ pages, and the /crises/ title and metrics strip. Read P1 over 2026-12-01..2026-12-11 as the primary window and report 2026-12-01..2026-12-14 next to it."
     },
     {
       "id": "exp-2026-12-audience-25-blog-pillars",
@@ -27,7 +28,41 @@
       "hypothesis": "Publishing missing product-angle guides (Dataminr/Stratfor individual alternatives, WM Analyst daily briefings, multi-feed early warning) and reframing expertise posts (chokepoints, undersea cables, ADS-B/AIS, commodity shocks, conflict OSINT, AI risk scoring, verification, personal workflows) as citation-backed neutral references before product workflows raises AI citation and recommendation rates on the audience-25-v1 prompt cohort without hurting existing blog organic traffic.",
       "controlFamily": "chokepoints",
       "primaryMetric": "audience_25_ai_cited_and_first_named_rate",
-      "passCriteria": "Over the 28-day window through 2027-01-02: (1) Claude+Brave fan-out re-run of audience-25-v1 (baseline 2026-12-05: 2/10 expertise prompts cited [e04, e09], 1/10 first-named; p13 and p15 0/2 missed; p08 2/2 cited / 0/2 first-named) lifts expertise citations to >= 4/10, eliminates 0/2 misses on p13 and p15, and achieves >= 1/2 first-named on p08; (2) Google-grounded spot checks (baseline 2026-12-05: 0/10 expertise cited; p08 and p15 0% cited) lift expertise citations to >= 3/10 and cite worldmonitor.app on both p08 and p15."
+      "passCriteria": "Over the 28-day window through 2027-01-02: (1) Claude+Brave fan-out re-run of audience-25-v1 (baseline 2026-12-05: 2/10 expertise prompts cited [e04, e09], 1/10 first-named; p13 and p15 0/2 missed; p08 2/2 cited / 0/2 first-named) lifts expertise citations to >= 4/10, eliminates 0/2 misses on p13 and p15, and achieves >= 1/2 first-named on p08; (2) Google-grounded spot checks (baseline 2026-12-05: 0/10 expertise cited; p08 and p15 0% cited) lift expertise citations to >= 3/10 and cite worldmonitor.app on both p08 and p15.",
+      "readoutNotes": "Added 2026-12-12 (#12396). #12372 added a product-handoff strip to the body of /chokepoints/ pages on 2026-12-12, inside this experiment's control family. Titles, descriptions and indexable copy above the strip are unchanged. The primary metric is AI citation, which the strip is unlikely to move, but name this change if chokepoint citations shift."
+    },
+    {
+      "id": "exp-2026-12-tools-live-titles",
+      "family": "tools",
+      "status": "active",
+      "shippedAt": "2026-12-12",
+      "freezeUntil": "2027-01-11",
+      "hypothesis": "Titles and descriptions stamped with the current reading at request time (#12372: fear-and-greed-index, national-debt-clock; #12381: internet-outages, prediction-markets, travel-advisory-map) raise organic CTR at an unchanged position, because the snippet answers 'what is it now' in the result itself. New live pages /tools/radiation-monitor/ and /tools/earthquake-tracker/ get indexed and earn impressions for their head queries within the window. Registered after shipping (#12396); hypothesis and criteria fixed before any post-change data was read.",
+      "controlFamily": "chokepoints",
+      "primaryMetric": "gsc_ctr_at_matched_position_watched_tools",
+      "passCriteria": "Baseline and readout: two runs of `scripts/seo-gsc-collect.mjs --live --stdout` made on or after 2027-01-14, when every day in both windows is final. `--window-end 2026-12-07` gives the 28d baseline 2026-11-10..2026-12-07, all before the change. `--window-end 2027-01-11` gives the 28d readout 2026-12-15..2027-01-11, with no pre-change day and 3 days skipped for recrawl. Before using either snapshot, check that its 28d window has those dates and status `available`, and that its daily series has a row for the end date. A `partial` window (for example after a quota error) is rejected and collected again. Pages come from watchedPages 28d rows and families from byFamily 28d totals. The figures quoted below come from the weekly gsc/2026-12-08.json, whose last day was not final yet; the re-collected baseline governs. Every ratio below is normalized: (treated readout ÷ treated baseline) ÷ (control-family readout ÷ control-family baseline), which removes holiday seasonality. Pass: the normalized CTR ratio is >= 1.15 on each treated page with >= 20k baseline impressions, with average position within 1.0 of baseline (fear-and-greed-index 0.52% at 7.7; internet-outages 2.55% at 6.0; national-debt-clock 1.64% at 7.5). Fail: the normalized CTR ratio is <= 0.90 on any of those pages at matched position; revert that page's liveMeta. Secondary: radiation-monitor and earthquake-tracker are indexed with > 0 impressions in the readout window. crude-oil-inventories and treasury-yield-curve keep static titles as within-family references, but their volume (11 clicks / 2,949 impressions for crude oil) is too thin to serve as the control."
+    },
+    {
+      "id": "exp-2026-12-crises-war-count-title",
+      "family": "crises",
+      "status": "active",
+      "shippedAt": "2026-12-12",
+      "freezeUntil": "2027-01-11",
+      "hypothesis": "Putting the current armed-conflict count in the /crises/ title ('<N> Wars Happening Right Now: Global Conflict Tracker') and adding an above-the-fold metrics strip (#12381) raises /crises/ CTR for 'wars happening right now' and 'how many wars' queries at an unchanged position. Registered after shipping (#12396).",
+      "controlFamily": "chokepoints",
+      "primaryMetric": "gsc_ctr_at_matched_position_crises_hub",
+      "passCriteria": "Baseline and readout: two runs of `scripts/seo-gsc-collect.mjs --live --stdout` made on or after 2027-01-14, when every day in both windows is final. `--window-end 2026-12-07` gives the 28d baseline 2026-11-10..2026-12-07, all before the change. `--window-end 2027-01-11` gives the 28d readout 2026-12-15..2027-01-11, with no pre-change day and 3 days skipped for recrawl. Before using either snapshot, check that its 28d window has those dates and status `available`, and that its daily series has a row for the end date. A `partial` window (for example after a quota error) is rejected and collected again. Pages come from watchedPages 28d rows and families from byFamily 28d totals. The figures quoted below come from the weekly gsc/2026-12-08.json, whose last day was not final yet; the re-collected baseline governs. Every ratio below is normalized: (treated readout ÷ treated baseline) ÷ (control-family readout ÷ control-family baseline), which removes holiday seasonality. Pass: the normalized /crises/ CTR ratio is >= 1.167, the equivalent of 0.90% rising to 1.05% with a flat control (weekly baseline 761 clicks / 84,882 impressions, position 6.5), with position within 1.0 of baseline. Fail: the normalized ratio is <= 0.889 (0.90% to 0.80%) at matched position; revert the title."
+    },
+    {
+      "id": "exp-2026-12-country-travel-intent-titles",
+      "family": "country_pages",
+      "status": "active",
+      "shippedAt": "2026-12-12",
+      "freezeUntil": "2027-01-11",
+      "hypothesis": "Retitling non-CII country pages from '<Country> Country Risk and Resilience' to '<Country> Travel Advisory, Risk & Resilience' (#12381) matches travel-advisory search intent and raises impressions and CTR. CII country pages kept their titles and are the within-family control. Registered after shipping (#12396). The change went to every non-CII page at once, not to the planned 50-country cohort, so this reads as a before/after against the CII pages.",
+      "controlFamily": "chokepoints",
+      "primaryMetric": "gsc_impressions_and_ctr_non_cii_vs_cii_country_pages",
+      "passCriteria": "Baseline and readout: two runs of `scripts/seo-gsc-collect.mjs --live --stdout` made on or after 2027-01-14, when every day in both windows is final. `--window-end 2026-12-07` gives the 28d baseline 2026-11-10..2026-12-07, all before the change. `--window-end 2027-01-11` gives the 28d readout 2026-12-15..2027-01-11, with no pre-change day and 3 days skipped for recrawl. Before using either snapshot, check that its 28d window has those dates and status `available`, and that its daily series has a row for the end date. A `partial` window (for example after a quota error) is rejected and collected again. Pages come from watchedPages 28d rows and families from byFamily 28d totals. The figures quoted below come from the weekly gsc/2026-12-08.json, whose last day was not final yet; the re-collected baseline governs. Treated watched pages: /countries/indonesia/ (17 clicks / 832 impressions), /countries/argentina/ (14 / 510). Control watched pages, whose CII titles did not change: /countries/turkey/ (7 / 408), /countries/iraq/, /countries/saudi-arabia/. Each side is divided by its own baseline, so seasonality cancels and the chokepoints family is not used here. Pass: (treated impressions/day, readout ÷ baseline) ÷ (control impressions/day, readout ÷ baseline) >= 1.25, and the same quotient for CTR >= 1.0. Fail: the CTR quotient <= 0.80; revert to the previous title template. If #10577 (CII v16, which adds Indonesia) ships before 2027-01-12, Indonesia's title changes with it: drop Indonesia from the treated set."
     }
   ]
 }

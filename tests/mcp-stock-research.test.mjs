@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 import handler from '../api/mcp.ts';
+import { callBody, HMAC_SECRET, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
+import { mcpHandler } from '../api/mcp/handler.ts';
 import { TOOL_REGISTRY, buildPublicTool, toolAccess, toolWeight } from '../api/mcp/registry/index.ts';
 
 const originalFetch = globalThis.fetch;
@@ -27,6 +29,83 @@ const backtest = { available: true, symbol: 'AAPL', evaluations: [], winRate: 0,
   ratingBasis: 'technical-only', engineVersion: 'v4', evalWindowDays: 10,
 };
 
+describe('stock research on the shared MCP endpoint', () => {
+  const list = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+  const stock = 'get_stock_research';
+  const uri = 'skill://research-stocks/SKILL.md';
+  const meta = { 'io.modelcontextprotocol/clientInfo': { name: 'Claude Desktop', version: '1' } };
+
+  it('keeps stock research for other clients including ChatGPT and Codex', async () => {
+    const { deps } = makeProDeps();
+    for (const userAgent of ['openai-mcp/1.0 (ChatGPT)', 'openai-mcp/1.0 (Codex)', 'Cursor', 'generic']) {
+      const response = await mcpHandler(proReq('POST', list, { 'User-Agent': userAgent }), deps);
+      assert.ok((await response.json()).result.tools.some(t => t.name === stock), userAgent);
+    }
+    for (const method of ['skills/get', 'resources/read']) {
+      const res = await mcpHandler(proReq('POST', { ...list, method, params: { uri } }), deps);
+      assert.ok((await res.json()).result, method);
+    }
+  });
+
+  it('honors a Claude OAuth grant even when the transport has no client hints', async () => {
+    process.env.MCP_INTERNAL_HMAC_SECRET = HMAC_SECRET;
+    const { deps } = makeProDeps();
+    const resolve = deps.resolveBearerToContext;
+    deps.resolveBearerToContext = async token => ({ ...await resolve(token), claude: true });
+    const rpc = async body => (await mcpHandler(proReq('POST', body), deps)).json();
+    assert.ok(!(await rpc(list)).result.tools.some(t => t.name === stock));
+    const called = await rpc(callBody(stock, { operation: 'analysis', symbols: ['AAPL'] }));
+    assert.equal(called.error.message, 'Unknown tool: get_stock_research');
+    assert.equal((await rpc({ ...list, method: 'resources/read', params: { uri } })).error.code, -32602);
+  });
+
+  it('restricts pre-marker Pro bearers by grant without affecting other grants for the same user', async () => {
+    process.env.MCP_INTERNAL_HMAC_SECRET = HMAC_SECRET;
+    const { deps } = makeProDeps();
+    const validate = deps.validateProMcpToken;
+    deps.validateProMcpToken = async (id, options) => ({
+      ...await validate(id), ok: 'valid', claude: options?.includeHostPolicy === true,
+    });
+    const rpc = async body => (await mcpHandler(proReq('POST', body), deps)).json();
+    assert.ok(!(await rpc(list)).result.tools.some(t => t.name === stock));
+    assert.equal((await rpc(callBody(stock, { operation: 'analysis', symbols: ['AAPL'] }))).error.message,
+      'Unknown tool: get_stock_research');
+    assert.equal((await rpc({ ...list, method: 'resources/read', params: { uri } })).error.code, -32602);
+    deps.validateProMcpToken = validate;
+    assert.ok((await rpc(list)).result.tools.some(t => t.name === stock));
+  });
+
+  it('excludes only stock research for Claude, including legacy sessions and per-request client info', async () => {
+    process.env.MCP_INTERNAL_HMAC_SECRET = HMAC_SECRET;
+    const { deps } = makeProDeps();
+    const init = await mcpHandler(proReq('POST', { ...list, method: 'initialize', params: {
+      protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Claude Desktop', version: '1' },
+    } }), deps);
+    const session = init.headers.get('Mcp-Session-Id');
+    assert.ok(session);
+    for (const [headers, _meta] of [
+      [{ 'User-Agent': 'Claude-User' }], [{ 'User-Agent': 'claude-code/2.0' }],
+      [{ 'User-Agent': 'Claude Desktop' }], [{ 'User-Agent': 'Anthropic/1' }],
+      [{ Origin: 'https://claude.ai' }], [{ 'Mcp-Session-Id': session }], [{}, meta],
+    ]) {
+      const invoke = async body => (await mcpHandler(proReq('POST', {
+        ...body, params: { ...body.params, _meta },
+      }, headers), deps)).json();
+      const tools = (await invoke(list)).result.tools.map(t => t.name);
+      assert.ok(!tools.includes(stock));
+      assert.ok(tools.includes('get_market_data') && tools.includes('start_upgrade'));
+      const direct = await invoke(callBody(stock, { operation: 'history', symbols: ['AAPL'] }));
+      assert.equal(direct.error.message, 'Unknown tool: get_stock_research');
+      const described = (await invoke(callBody('describe_tool', { tool_name: stock }))).result.structuredContent;
+      assert.equal(described.error, 'unknown_tool');
+      assert.ok(!described.available.includes(stock));
+      for (const method of ['skills/get', 'resources/read']) {
+        assert.equal((await invoke({ ...list, method, params: { uri } })).error.code, -32602);
+      }
+    }
+  });
+});
+
 describe('stock research MCP workflow', () => {
   it('reaches the four fixed routes with generated-client query contracts', async () => {
     const cases = [
@@ -36,7 +115,7 @@ describe('stock research MCP workflow', () => {
       ['stored-backtests', 'list-stored-stock-backtests', { symbols: 'AAPL', eval_window_days: '10' }, { items: [backtest] }],
     ];
     const ajv = new Ajv2020({ strict: true, strictRequired: false, allowUnionTypes: true, validateFormats: false });
-    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: true }).outputSchema.anyOf[0]);
+    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: false }).outputSchema.anyOf[0]);
     for (const [operation, route, query, data] of cases) {
       globalThis.fetch = async (input, init) => {
         const url = new URL(String(input));
@@ -139,6 +218,41 @@ describe('stock research MCP workflow', () => {
     assert.deepEqual(result.structuredContent, { operation: 'analysis', data: analysis });
     assert.equal((await handler(request())).status, 401);
   });
+  for (const operation of ['analysis', 'history']) {
+    it(`filters both news-based narratives before ChatGPT projects stock ${operation}`, async () => {
+      process.env.WORLDMONITOR_VALID_KEYS = 'wm_stock_fixture';
+      const narrative = 'news-derived fixture';
+      const snapshot = {
+        ...analysis, headlines: [{ title: 'Headline', source: 'Publisher', link: 'https://example.org/news' }],
+        newsSummary: narrative, newsSentiment: 0.5, summary: narrative, technicalSummary: narrative,
+        whyNow: narrative, action: narrative, confidence: narrative, riskFactors: [narrative], bullishFactors: [narrative],
+        ratingSummary: narrative, ratingWhyNow: narrative, ratingAction: narrative, ratingConfidence: narrative,
+        ratingRiskFactors: [narrative], ratingBullishFactors: [narrative],
+      };
+      // A saved snapshot without news metadata must still follow include_news.
+      const older = { symbol: 'AAPL', available: true, ratingSummary: narrative, summary: narrative };
+      const data = operation === 'analysis' ? snapshot : { items: [{ symbol: 'AAPL', snapshots: [snapshot, older] }] };
+      globalThis.fetch = async () => Response.json(data);
+      const invoke = async (ua, jmespath) => {
+        const response = await handler(new Request('https://worldmonitor.app/mcp', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': 'wm_stock_fixture', 'User-Agent': ua },
+          body: JSON.stringify(callBody('get_stock_research', { operation, symbols: ['AAPL'], include_news: true, jmespath })),
+        }));
+        return (await response.json()).result;
+      };
+      const chat = await invoke('openai-mcp/1.0');
+      assert.doesNotMatch(JSON.stringify(chat), /news-derived fixture|newsSentiment/);
+      const filtered = operation === 'analysis' ? chat.structuredContent.data : chat.structuredContent.data.items[0].snapshots[0];
+      assert.deepEqual(filtered.headlines, snapshot.headlines);
+      assert.equal(filtered.signalScore, snapshot.signalScore);
+      const path = operation === 'analysis' ? 'data' : 'data.items[0].snapshots[0]';
+      const projection = `${path}.{ticker: symbol, rating: ratingSummary, reason: ratingWhyNow, technical: summary}`;
+      const projected = await invoke('openai-mcp/1.0', projection);
+      assert.deepEqual(JSON.parse(projected.content[0].text), { ticker: 'AAPL', rating: null, reason: null, technical: null });
+      assert.deepEqual((await invoke('openai-mcp/1.0 (Codex)')).structuredContent, { operation, data });
+    });
+  }
+
   it('returns a budget envelope for oversized saved history rather than claiming complete results', async () => {
     process.env.WORLDMONITOR_VALID_KEYS = 'wm_stock_fixture';
     globalThis.fetch = async () => Response.json({ items: [{ symbol: 'AAPL', snapshots: [{ ...analysis, summary: 'x'.repeat(600000) }] }] });

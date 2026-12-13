@@ -2,7 +2,7 @@
 // Source: proto/worldmonitor/**/*.proto buf.validate annotations.
 
 export const GENERATED_PROTO_VALIDATION_RULE_COUNT = 791;
-export const GENERATED_REQUEST_METHOD_COUNT = 210;
+export const GENERATED_REQUEST_METHOD_COUNT = 211;
 
 export const GENERATED_REQUEST_TYPES = {
   "analyzeStock": "worldmonitor.market.v1.AnalyzeStockRequest",
@@ -146,6 +146,7 @@ export const GENERATED_REQUEST_TYPES = {
   "listGlobalTenders": "worldmonitor.economic.v1.ListGlobalTendersRequest",
   "listGpsInterference": "worldmonitor.intelligence.v1.ListGpsInterferenceRequest",
   "listHackernewsItems": "worldmonitor.research.v1.ListHackernewsItemsRequest",
+  "listInternetConnectivity": "worldmonitor.infrastructure.v1.ListInternetConnectivityRequest",
   "listInternetOutages": "worldmonitor.infrastructure.v1.ListInternetOutagesRequest",
   "listInternetTrafficAnomalies": "worldmonitor.infrastructure.v1.ListInternetTrafficAnomaliesRequest",
   "listInvestigations": "worldmonitor.investigations.v1.ListInvestigationsRequest",
@@ -1430,6 +1431,14 @@ export const GENERATED_MESSAGE_RULES = {
         "kind": "string",
         "ignore": "IGNORE_IF_ZERO_VALUE",
         "stringConst": "global",
+        "stringMaxBytes": 65536
+      }
+    }
+  },
+  "worldmonitor.infrastructure.v1.ListInternetConnectivityRequest": {
+    "fields": {
+      "country": {
+        "kind": "string",
         "stringMaxBytes": 65536
       }
     }
@@ -2937,6 +2946,10 @@ export const GENERATED_MESSAGE_RULES = {
   "worldmonitor.sanctions.v1.LookupSanctionEntityRequest": {
     "fields": {
       "q": {
+        "kind": "string",
+        "stringMaxBytes": 65536
+      },
+      "authority": {
         "kind": "string",
         "stringMaxBytes": 65536
       }

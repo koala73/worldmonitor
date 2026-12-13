@@ -56,6 +56,8 @@
     { "source": "/pricing", "destination": "/pro#pricing", "permanent": true },
     { "source": "/chatgpt", "destination": "https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba", "permanent": false },
     { "source": "/chatgpt/", "destination": "https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba", "permanent": false },
+    { "source": "/claude", "destination": "https://claude.ai/customize/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory?via=directory", "permanent": false },
+    { "source": "/claude/", "destination": "https://claude.ai/customize/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory?via=directory", "permanent": false },
     { "source": "/blog", "destination": "/blog/", "permanent": true },
     { "source": "/blog/posts", "destination": "/blog/", "permanent": true },
     { "source": "/blog/posts/:slug([a-z0-9-]+)", "destination": "/blog/posts/:slug/", "permanent": true },
@@ -169,6 +171,7 @@
     { "source": "/:mdPath((?!api/).+).md", "destination": "/api/md-twin?path=:mdPath" },
     { "source": "/pro", "destination": "/pro/index.html" },
     { "source": "/mcp", "destination": "/api/mcp" },
+    { "source": "/mcp/claude", "destination": "/api/mcp" },
     { "source": "/a2a", "destination": "/api/a2a" },
     { "source": "/ask", "destination": "/api/ask" },
     { "source": "/agent/auth", "destination": "/api/agent-auth" },
@@ -186,6 +189,7 @@
     { "source": "/.well-known/oauth-protected-resource/:resource*", "destination": "/api/oauth-protected-resource?resource=:resource*" },
     { "source": "/.well-known/oauth-authorization-server", "destination": "/api/oauth-authorization-server" },
     { "source": "/.well-known/oauth-authorization-server/mcp", "destination": "/api/oauth-authorization-server" },
+    { "source": "/.well-known/oauth-authorization-server/mcp/claude", "destination": "/api/oauth-authorization-server" },
     { "source": "/.well-known/oauth-authorization-server/api/mcp", "destination": "/api/oauth-authorization-server" },
     { "source": "/.well-known/mcp", "destination": "/api/mcp" },
     { "source": "/.well-known/mcp.json", "destination": "/api/mcp" },
@@ -293,6 +297,12 @@
       "source": "/.well-known/google-connected-apps",
       "headers": [
         { "key": "Content-Type", "value": "application/json; charset=utf-8" }
+      ]
+    },
+    {
+      "source": "/.well-known/muse-challenge/(.*)",
+      "headers": [
+        { "key": "Content-Type", "value": "text/plain; charset=utf-8" }
       ]
     },
     {
@@ -689,6 +699,12 @@
     },
     {
       "source": "/api/discord/oauth/callback",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none';" }
+      ]
+    },
+    {
+      "source": "/api/notion/oauth/callback",
       "headers": [
         { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none';" }
       ]

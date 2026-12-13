@@ -218,3 +218,61 @@ export async function createSegment(
   }
   return json.id;
 }
+
+export class ResendContactError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Delete the global Resend contact for an address, which also removes it from
+ * every segment. Retries HTTP 429 in-band via `fetchResendWithRateLimitRetry`
+ * (honoring `Retry-After`) so burst rate limits resolve without dropping to the
+ * outer backoff ladder; other failures throw so the caller owns retry/backoff.
+ * A contact Resend does not hold (404) is already gone.
+ *
+ * Every broadcast pipeline creates contacts from `normalizedEmail` (trimmed,
+ * lowercased), so the caller passes the same spelling.
+ */
+export async function deleteResendContact(
+  apiKey: string,
+  email: string,
+): Promise<"deleted" | "missing"> {
+  const res = await fetchResendWithRateLimitRetry(() =>
+    fetch(
+      `${RESEND_API_BASE}/contacts/${encodeURIComponent(email)}`,
+      {
+        signal: AbortSignal.timeout(10_000),
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "User-Agent": USER_AGENT,
+        },
+      },
+    ),
+  );
+  const retryAfterHeader = res.headers?.get?.("retry-after");
+  const retryAfterSeconds =
+    retryAfterHeader === null || retryAfterHeader === undefined
+      ? Number.NaN
+      : Number(retryAfterHeader);
+  const retryAfterMs =
+    res.status === 429 && Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0
+      ? Math.ceil(retryAfterSeconds * 1_000)
+      : undefined;
+  await res.body?.cancel().catch(() => undefined);
+  if (res.status === 404) return "missing";
+  if (!res.ok) {
+    throw new ResendContactError(
+      `RESEND_CONTACT_DELETE_FAILED:${res.status}`,
+      res.status,
+      retryAfterMs,
+    );
+  }
+  return "deleted";
+}

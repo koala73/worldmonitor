@@ -58,8 +58,9 @@ const TRUSTED_CLIENT_METADATA_URLS = new Set([
   // Glama and Glama MCP Inspector
   'https://glama.ai/api/app/mcp/oauth/client-metadata.json',
   'https://glama.ai/mcp/inspector/oauth/client-metadata.json',
-  // Meta Muse
+  // Meta Muse; platform.muse.ai is the connector portal's credential test
   'https://muse.ai/oauth/client.json',
+  'https://platform.muse.ai/oauth/client-metadata.json',
   // Notion
   'https://www.notion.so/oauth/mcp-client-metadata.json',
   'https://app.notion.com/oauth/mcp-client-metadata.json',
@@ -428,16 +429,10 @@ export function clientAllowsRedirectUri(client, redirectUri) {
 }
 
 // The consent screens show the client_id host for a CIMD client (the draft's
-// SHOULD), and warn when this authorization goes to a loopback callback: any
-// local app can send a published client_id with a loopback redirect, so the
-// document's client_name proves nothing there. Keyed on the redirect in use,
-// not on whether the document lists only loopback callbacks, so documents
-// that mix hosted and loopback callbacks (VS Code, Cursor) still warn.
-export function clientDisplayInfo(client, redirectUri) {
-  if (!client?.cimd) return { client_host: null, localhost_redirect: false };
-  let localhostRedirect = false;
-  try { localhostRedirect = isLoopbackHttp(new URL(redirectUri)); } catch { /* not a URL */ }
-  return { client_host: new URL(client.client_id).hostname, localhost_redirect: localhostRedirect };
+// SHOULD), since the document's client_name is the vendor's own claim.
+export function clientDisplayInfo(client) {
+  if (!client?.cimd) return { client_host: null };
+  return { client_host: new URL(client.client_id).hostname };
 }
 
 // Copy for an unresolvable client, for the HTML consent routes.

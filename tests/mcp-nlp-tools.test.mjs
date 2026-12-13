@@ -12,7 +12,7 @@ import {
   makeProDeps,
   proReq,
 } from './helpers/mcp-pro-deps.mjs';
-import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
+import { describedPublicTool, documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
 import { PUBLISHER_FAMILIES } from '../shared/publisher-families.js';
 
 const originalFetch = globalThis.fetch;
@@ -201,7 +201,7 @@ describe('#5697 NLP MCP tools', () => {
     }
   }
 
-  it('lists all four tools with their caps in tools/list', async () => {
+  it('lists all four operations and their caps', async () => {
     const listed = await mcpHandler(new Request('https://worldmonitor.app/mcp', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
@@ -210,43 +210,25 @@ describe('#5697 NLP MCP tools', () => {
     const byName = new Map(tools.map((t) => [t.name, t]));
     assert.equal(byName.get('classify_event')?.inputSchema.properties.text.maxLength, 500);
     assert.deepEqual(byName.get('classify_event')?.inputSchema.required, ['text']);
-    assert.equal(byName.get('extract_entities')?.inputSchema.properties.text.maxLength, 2048);
-    assert.equal(byName.get('extract_entities')?.inputSchema.properties.category.type, 'string');
-    assert.ok(
-      byName.get('extract_entities')?.inputSchema.properties.category.enum?.includes('commodities'),
-      'extract_entities category enum must include commodities',
-    );
-    assert.ok(
-      byName.get('extract_entities')?.inputSchema.properties.category.enum?.includes('intel'),
-      'extract_entities category enum must include intel',
-    );
-    assert.deepEqual(
-      byName.get('extract_entities')?.inputSchema.properties.variant.enum,
-      ['full', 'tech'],
-    );
-    assert.ok(
-      byName.get('extract_entities')?.inputSchema.properties.category.enum?.includes('vcblogs'),
-      'extract_entities category enum must include Tech-only buckets',
-    );
-    assert.equal(byName.get('get_news_clusters')?.inputSchema.properties.limit.maximum, 25);
-    assert.equal(byName.get('get_news_clusters')?.inputSchema.properties.category.type, 'string');
-    assert.ok(
-      byName.get('get_news_clusters')?.inputSchema.properties.category.enum?.includes('commodities'),
-      'get_news_clusters category enum must include commodities',
-    );
-    assert.ok(
-      byName.get('get_news_clusters')?.inputSchema.properties.category.enum?.includes('intel'),
-      'get_news_clusters category enum must include intel',
-    );
-    assert.deepEqual(
-      byName.get('get_news_clusters')?.inputSchema.properties.variant.enum,
-      ['full', 'tech'],
-    );
-    assert.ok(
-      byName.get('get_news_clusters')?.inputSchema.properties.category.enum?.includes('accelerators'),
-      'get_news_clusters category enum must include Tech-only buckets',
-    );
-    const clusterSchema = documentedOutputSchema(byName.get('get_news_clusters')).properties.clusters.items;
+    const news = byName.get('get_news_clusters');
+    const fields = news.inputSchema.properties;
+    assert.deepEqual(fields.operation.enum, ['clusters', 'entities']);
+    assert.equal(fields.limit.maximum, 50);
+    assert.equal(fields.text.maxLength, 2048);
+    assert.equal(fields.category.type, 'string');
+    assert.deepEqual(fields.variant.enum, ['full', 'tech']);
+    for (const category of ['commodities', 'intel', 'vcblogs', 'accelerators']) {
+      assert.ok(fields.category.enum.includes(category), category);
+    }
+    const branches = describedPublicTool(news.name).inputSchema.oneOf;
+    assert.deepEqual(branches.map(b => b.properties.limit.maximum), [25, 50]);
+    for (const { properties } of branches) {
+      assert.deepEqual(properties.category.enum, fields.category.enum);
+      assert.deepEqual(properties.variant.enum, fields.variant.enum);
+    }
+    // tools/list ships no outputSchema (constants.ts TOOL_LIST_MAX_BYTES); describe_tool carries it.
+    assert.equal(byName.get('get_news_clusters')?.outputSchema, undefined);
+    const clusterSchema = documentedOutputSchema(describedPublicTool('get_news_clusters')).properties.clusters.items;
     assert.ok(clusterSchema.required.includes('primarySourceProvenance'));
     assert.ok(clusterSchema.required.includes('sourceProvenance'));
     assert.ok(clusterSchema.required.includes('credibilityScore'));
@@ -280,7 +262,7 @@ describe('#5697 NLP MCP tools', () => {
       'staleReason',
     ];
     for (const toolName of ['extract_entities', 'get_news_clusters']) {
-      const coverageSchema = documentedOutputSchema(byName.get(toolName)).properties.digestCoverage;
+      const coverageSchema = documentedOutputSchema(describedPublicTool(toolName)).properties.digestCoverage;
       assert.equal(coverageSchema?.type, 'object', `${toolName} must advertise digestCoverage`);
       assert.equal(coverageSchema?.additionalProperties, false);
       assert.deepEqual(coverageSchema?.required, digestCoverageFields);
@@ -298,7 +280,7 @@ describe('#5697 NLP MCP tools', () => {
       assert.equal(coverageSchema?.properties.staleReason.type, 'string');
     }
     assert.equal(byName.get('get_keyword_spikes')?.inputSchema.properties.window_hours.maximum, 12);
-    const classifyOutput = documentedOutputSchema(byName.get('classify_event'));
+    const classifyOutput = documentedOutputSchema(describedPublicTool('classify_event'));
     assert.deepEqual(classifyOutput.properties.classification.required,
       ['category', 'level', 'severity', 'confidence']);
     assert.deepEqual(classifyOutput.properties.classification.properties.category.enum,
@@ -308,7 +290,7 @@ describe('#5697 NLP MCP tools', () => {
       ['critical', 'high', 'medium', 'low', 'info']);
     assert.deepEqual(classifyOutput.properties.classification.properties.severity.enum,
       ['SEVERITY_LEVEL_HIGH', 'SEVERITY_LEVEL_MEDIUM', 'SEVERITY_LEVEL_LOW']);
-    const spikeOutput = documentedOutputSchema(byName.get('get_keyword_spikes'));
+    const spikeOutput = documentedOutputSchema(describedPublicTool('get_keyword_spikes'));
     assert.ok(
       spikeOutput.required.includes('sample_truncated'),
       'sample_truncated must be required on every get_keyword_spikes response',

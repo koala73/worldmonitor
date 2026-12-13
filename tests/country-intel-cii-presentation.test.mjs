@@ -60,6 +60,7 @@ export { CountryBriefController };
       '@/utils/country-codes': 'export const iso2ToIso3 = value => value, iso2ToUnCode = value => value, iso2ToComtradeReporterCode = value => value;',
       '@/services/runtime': 'export const toApiUrl = value => value;',
       '@/services/aviation': 'export const fetchFlightDelays = async () => [];',
+      '@/services/ukraine-alerts': 'export const fetchUkraineAlerts = async () => ({ available: false, unavailableReason: "test", alerts: [], source: "", feedTimestampMs: 0, fetchedAtMs: 0, totalMonitoredOblasts: 24 });',
       '@/services/country-coverage': 'export async function fetchCountryCoverage() { return {headlines: [], timelineEvents: []}; }',
       '@/app/orbital-watch': 'export const openOrbitalWatch = () => {};',
       '@/services/china-decision-signals': 'export const getChinaDecisionSignalsData = async () => ({});',

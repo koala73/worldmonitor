@@ -1731,7 +1731,32 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
       (error) => error.preservableFetchFailure !== true && /HTTP 404/.test(error.message));
   });
 
-  async function runUnreachableTick(lastGoodAgeMin, fetchImpl = connectTimeout) {
+  // 2026-12-11 01:32 UTC: a cron tick landed seven minutes after a redeploy's
+  // run had consumed the newest 15-minute file, and exit 75 marked the
+  // deployment CRASHED.
+  const caughtUpFixture = bulkFixture();
+  const caughtUpCursor = { gkg: '20260730120000', export: '20260730120000' };
+  // Serves the manifest on every request, so runSeed's retries re-read it.
+  const caughtUpManifest = async () => new Response(caughtUpFixture.manifest, {
+    status: 206,
+    headers: { 'content-range': `bytes 0-${caughtUpFixture.manifest.length - 1}/${caughtUpFixture.manifest.length}` },
+  });
+
+  it('tags a manifest with nothing newer than the cursor as a wait the seeder may ride out', async () => {
+    await assert.rejects(fetchGdeltBulkFiles({
+      fetchImpl: caughtUpManifest,
+      afterTimestamp: caughtUpCursor,
+    }), (error) => error.preservableFetchFailure === true && /no newer GKG or export snapshot/.test(error.message));
+  });
+
+  it('keeps a manifest tail with no readable descriptor alarming', async () => {
+    await assert.rejects(fetchGdeltBulkFiles({
+      // The first line is the discarded range prefix; the retained text has no descriptor.
+      fetchImpl: fakeBulkFetch('partial line\nnot a descriptor\n', caughtUpFixture.files, 206, 123),
+    }), (error) => error.preservableFetchFailure !== true && /no newer GKG or export snapshot/.test(error.message));
+  });
+
+  async function runUnreachableTick(lastGoodAgeMin, fetchImpl = connectTimeout, fetchArgs = {}) {
     const { runSeed } = await import('../scripts/_seed-utils.mjs');
     const { withSeedLockFence } = await import('./helpers/seed-lock-fence.mjs');
     const originalFetch = globalThis.fetch;
@@ -1756,7 +1781,7 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
     console.log = (...args) => logs.push(args.join(' '));
     try {
       await runSeed('intelligence', 'gdelt-intel', GDELT_INTEL_KEY,
-        () => fetchGdeltBulkFiles({ fetchImpl }), RUN_SEED_OPTS);
+        () => fetchGdeltBulkFiles({ fetchImpl, ...fetchArgs }), RUN_SEED_OPTS);
       return { exitCode: null, logs };
     } catch (error) {
       if (error.message !== '__test_exit__') throw error;
@@ -1783,6 +1808,25 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
     const { exitCode, logs } = await runUnreachableTick(16, stalledBody);
     assert.equal(exitCode, 0, 'a stalled download is the same outage as a refused connect');
     assert.ok(logs.some((line) => line.includes('=== Refresh failed; last-good retained')));
+  });
+
+  it('exits 0 when a tick finds no file newer than the last good publish', async () => {
+    const { exitCode, logs } = await runUnreachableTick(
+      7,
+      caughtUpManifest,
+      { afterTimestamp: caughtUpCursor },
+    );
+    assert.equal(exitCode, 0, 'a tick that beat the next GDELT file must not crash the deployment');
+    assert.ok(logs.some((line) => line.includes('=== Refresh failed; last-good retained')));
+  });
+
+  it('still exits 75 when GDELT has published nothing new past maxStaleMin', async () => {
+    const { exitCode } = await runUnreachableTick(
+      RUN_SEED_OPTS.maxStaleMin + 5,
+      caughtUpManifest,
+      { afterTimestamp: caughtUpCursor },
+    );
+    assert.equal(exitCode, 75);
   });
 
   it('still exits 75 when GDELT has been unreachable past maxStaleMin', async () => {

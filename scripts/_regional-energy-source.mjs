@@ -56,6 +56,7 @@ const DOWNLOAD_HOSTS = new Set([
 // connection it never does (measured 2026-11-26: curl --http1.1 hangs, the same
 // request with Connection: close returns in 0.5 s).
 const CLOSE_AFTER_RESPONSE = new Set(['www.nosbih.ba']);
+const ANP_PRICE_PAGE_URLS = ['precos', 'arquivos-precos'].map(dir => `https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/${dir}/levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas`);
 export const regionalEnergyKey = id => `energy:regional:${id}:v1`;
 export const regionalEnergyMetaKey = id => `seed-meta:energy:regional-${id}`;
 const issuerAgents = new Map();
@@ -208,7 +209,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
         if (!location) throw new Error('Missing regional energy redirect location');
         url = new URL(location, url); continue;
       }
-      if (!response.ok) throw new Error(`${id} provider HTTP ${response.status}`);
+      if (!response.ok) throw Object.assign(new Error(`${id} provider HTTP ${response.status}`), { status: response.status });
       if (Number(response.headers.get('content-length')) > maxBytes) throw new Error('Energy download exceeds size budget');
       const parts = [];
       let size = 0;
@@ -268,9 +269,26 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     const tradeUrl = [...tradePage.matchAll(/href="([^"]+)"/g)].find(m => /\/ie\/derivados\/importacoes-exportacoes-derivados-[^/]+\.csv$/.test(m[1]))?.[1];
     if (!tradeUrl) throw new Error('Missing ANP petroleum trade CSV');
     const trade = parseAnpTrade(await read(tradeUrl));
-    const pricePage = await read('https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/arquivos-precos/levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas');
-    const priceUrl = [...pricePage.matchAll(/href="([^"]+)"/g)].find(m => /\/resumo[_-]semanal[_-]lpc[_-].+\.xlsx$/.test(m[1]))?.[1];
-    if (!priceUrl) throw new Error('Missing ANP weekly price workbook');
+    // ANP has moved this page between /precos/ and /arquivos-precos/ and back,
+    // so take the first path that serves a workbook link. An HTTP error moves on
+    // to the next path; a network failure or timeout still fails the run. If no
+    // path links a workbook, a non-404 HTTP error is reported over "not found".
+    let priceUrl;
+    let pageError;
+    for (const pageUrl of ANP_PRICE_PAGE_URLS) {
+      let pricePage;
+      try {
+        pricePage = await read(pageUrl);
+      } catch (err) {
+        if (err.status === undefined) throw err;
+        if (err.status !== 404) pageError ??= err;
+        continue;
+      }
+      priceUrl = [...pricePage.matchAll(/href="([^"]+)"/g)].find(m => /\/resumo[_-]semanal[_-]lpc[_-].+\.xlsx$/.test(m[1]))?.[1];
+      if (priceUrl) break;
+    }
+    if (!priceUrl && pageError) throw pageError;
+    if (!priceUrl) throw Object.assign(new Error(`ANP_PRICE_PAGE_NOT_FOUND: no ANP weekly price workbook link at ${ANP_PRICE_PAGE_URLS.join(' or ')}`), { code: 'ANP_PRICE_PAGE_NOT_FOUND' });
     const sheetRows = await readSheetRows(await read(priceUrl, 'bytes'), 'BRASIL', 'ANP');
     points = [...trade, ...parseAnpPriceRows(sheetRows)];
   }

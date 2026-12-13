@@ -186,6 +186,8 @@ curl -s https://worldmonitor.app/mcp \
 
 ### `list_investigations`
 
+Supply `investigation_id` alone for a [full dossier](#get_investigation). Omit it to list investigations.
+
 List public living investigations with verified evidence claims, two-sided thesis vs. null-hypothesis summaries, forecast probabilities, and falsifiable tripwire deadlines.
 
 **Parameters (tool-specific):**
@@ -201,6 +203,8 @@ List public living investigations with verified evidence claims, two-sided thesi
 
 ### `get_investigation`
 
+New clients can call `list_investigations` with `{"investigation_id":"inv-suez-ais-2026"}`. The earlier name remains callable with the parameters below.
+
 Fetch the full public dossier for one living investigation by `investigation_id`, including thesis and null-hypothesis evidence citations, tripwire state, linked zero-day sensor summary, Brier calibration baseline, and human/agent vote tallies.
 
 **Parameters (tool-specific):**
@@ -213,6 +217,8 @@ Fetch the full public dossier for one living investigation by `investigation_id`
 - **Access:** `subscription` — requires a Pro or API plan.
 
 ### `list_zero_day_sensors`
+
+Supply `sensor_id` alone for [one sensor’s health](#get_sensor_health). Omit it to list sensors.
 
 List sanitized operational health summaries for declarative zero-day sensors, exposing source host domain, format, poll cadence, lifecycle status, and quarantine error codes without raw paths or credentials.
 
@@ -227,6 +233,8 @@ List sanitized operational health summaries for declarative zero-day sensors, ex
 - **Access:** `subscription` — requires a Pro or API plan.
 
 ### `get_sensor_health`
+
+New clients can call `list_zero_day_sensors` with `{"sensor_id":"sensor-example"}`. The earlier name remains callable with the parameters below.
 
 Fetch sanitized operational health telemetry for a single declarative zero-day sensor by `sensor_id`, including host domain, poll interval, failure count, and quarantine reason.
 

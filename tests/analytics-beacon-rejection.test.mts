@@ -3102,4 +3102,45 @@ describe('collector timeout mechanism observability (#6289)', { concurrency: fal
       if (timeoutDescriptor) Object.defineProperty(AbortSignal, 'timeout', timeoutDescriptor);
     }
   });
+
+  it('batches multiple pending cohorts into one /api/analytics-health POST on pagehide', async () => {
+    const originalGlobalFetch = globalThis.fetch;
+    const originalDateNow = Date.now;
+    const lifecycle = stubPageLifecycle('visible');
+    const healthBodies: Array<Record<string, unknown>> = [];
+    const stub = ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/analytics-health')) {
+        healthBodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return Promise.resolve(collectorResponse(true, 200, RECEIPT_BODY));
+    }) as typeof window.fetch;
+    Date.now = () => 1_700_000_040_000;
+    window.fetch = stub;
+    globalThis.fetch = stub;
+    installCollectorFetchGate();
+
+    try {
+      await window.fetch(UMAMI_SEND_URL, collectorEventInit());
+      await window.fetch(UMAMI_SEND_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'identify', payload: { website: 'test', data: { plan: 'pro' } } }),
+      });
+
+      lifecycle.firePageHide();
+      await drainPromiseHandlers(() => healthBodies.length > 0, 'pagehide flushes batched cohorts');
+
+      assert.equal(healthBodies.length, 1, 'multiple cohorts must share one /api/analytics-health POST');
+      const reports = healthBodies[0]?.reports as Array<Record<string, unknown>> | undefined;
+      assert.ok(Array.isArray(reports) && reports.length === 2, 'batched payload carries both cohorts');
+      assert.deepEqual(reports.map((r) => r.cohort), ['event', 'identify']);
+      assert.deepEqual(reports.map((r) => r.writes), [1, 1]);
+      assert.deepEqual(reports.map((r) => r.failures), [0, 0]);
+    } finally {
+      Date.now = originalDateNow;
+      globalThis.fetch = originalGlobalFetch;
+      lifecycle.restore();
+    }
+  });
 });

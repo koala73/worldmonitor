@@ -384,6 +384,9 @@ long before the item is gone everywhere.
    keep its old read of the set for 10 seconds, and a digest request can take
    up to 25 seconds, so a request that started before the revocation can
    still finish and refill the CDN within that minute. A purely local Docker stack has no CDN and can skip this.
+   The Cyber Incidents map layer cites digest links too. Bootstrap filters
+   them on read, but its `/api/bootstrap?keys=cyberIncidents` response is held
+   by shared caches for up to 25 minutes: purge that path as well.
 2. **It does not force a rebuild.** The existing digest keeps being rebuilt on
    its normal ~900s cycle. To rebuild immediately:
 

@@ -231,6 +231,9 @@ export const MARKETING_IGNORE_ERRORS: RegExp[] = [
   // `tests/pro-sentry-filter-policy.test.mts` pins that no first-party source
   // on this surface touches `ethereum.selectedAddress`.
   /evaluating 'window\.ethereum\.selectedAddress = undefined'/,
+  // WebKit also reports a missing wallet shim when the injected script calls
+  // `window.ethereum.emit`. The dashboard's existing rule covers this expression.
+  /\(evaluating 'window\.ethereum\.emit'\)$/,
   // Brave iOS is built on Firefox iOS, which injects reader-mode and helper
   // scripts under `window.__firefox__`. Both observed WebKit shapes land on
   // document line 1 (WORLDMONITOR-16Z regression and WORLDMONITOR-1K0). The

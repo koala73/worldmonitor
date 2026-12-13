@@ -110,7 +110,14 @@ const d0Barrier = createPromptDecisionBarrier<Exclude<D0PromptDecision, 'unknown
 let d0ReservationOwner: symbol | null = null;
 
 export interface D0PromptReservation {
+  /** Give the slot back and publish `not-due`: D0 will not open on this load. */
   release(): void;
+  /**
+   * Give the slot back and publish nothing: D0 will retry. `not-due` would tell
+   * About-you and the mission picker it is not coming, and they would open
+   * under it.
+   */
+  defer(): void;
 }
 
 /**
@@ -130,6 +137,13 @@ export function reserveD0Prompt(): D0PromptReservation | null {
       if (d0ReservationOwner !== owner) return;
       d0ReservationOwner = null;
       d0Barrier.forceReport('not-due');
+    },
+    defer(): void {
+      if (d0ReservationOwner !== owner) return;
+      d0ReservationOwner = null;
+      // No waiter is pending while the decision is 'will-open' (wait() returns it
+      // at once), so the reset drops none.
+      d0Barrier.reset();
     },
   };
 }

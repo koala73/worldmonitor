@@ -27,7 +27,7 @@ description: "World Monitor MCP 工具参考：来源、额度、升级、工具
 
 为已登录账户创建绑定该账户的付费套餐结账链接。当拒绝响应的 `error.data` 带有 `checkoutTool: "start_upgrade"` 时调用，并传入该拒绝中的 `recommendedPlan`。只有免费账户会收到 `checkoutTool`；付费调用方的拒绝只带 `recommendedPlan`，因为同一套餐系列内的升级通过账单门户完成。用户在浏览器中打开链接完成付款；此工具从不扣款，智能体也不接触付款信息。
 
-不向 ChatGPT 提供：其应用规范不允许发起结账，因此 ChatGPT 的请求在 `tools/list` 和 `describe_tool` 中看不到此工具，调用会返回 `Unknown tool`。Codex 和其他客户端仍可使用。
+Claude 目录连接（`/mcp/claude`）和 ChatGPT 的 `tools/list` 与 `describe_tool` 均不提供此工具。直接调用会返回 `Unknown tool`，不会创建结账会话或记录条款接受情况。Codex 和使用标准地址的自定义连接仍可使用此工具。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -44,18 +44,18 @@ description: "World Monitor MCP 工具参考：来源、额度、升级、工具
 
 ### `describe_tool`
 
-按名称返回任何其他工具的完整定义 — 与其 `tools/list` 条目相同的 `description`、`inputSchema`（每个属性的描述）、`outputSchema`、`annotations` 和 `_meta`。自 v1.34.0 起，`tools/list` 在 1,024 字节的逐工具预算内完整返回每条描述，因此这是对单个工具的重读，而不再是获取完整文本的唯一途径（v1.5.0 至 v1.33.0 期间列表被截断为第一句，≤120 字节）。
+按工具名称获取完整定义。也可以使用仍受支持的旧名称。
 
 | 参数 | 类型 | 必填 | 描述 |
 |-----------|------|----------|-------------|
-| `tool_name` | string | **是** | 来自 `tools/list` 的确切工具名称（例如 `"get_market_data"`）。 |
+| `tool_name` | string | **是** | 列表中的工具名称或兼容的旧名称（例如 `"get_market_data"`）。 |
 
-**响应形状：** 与单个 `tools/list` 条目相同 — `{ name, description, inputSchema, outputSchema, annotations, _meta }` — 含相同的 `description` 和相同的 `inputSchema.properties`（包括缓存工具注入的 `summary` 和每个工具的 `jmespath`）。
+响应包含 `name`、`description`、`inputSchema`、`outputSchema`、`annotations` 和 `_meta`。组合工具在 `oneOf` 中列出各操作的输入参数，在 `anyOf` 中列出可能的结果。
 
 **软错误**（HTTP 200，在正常的 `content[0].text` 信封内返回 — 非 JSON-RPC 错误）：
 
 - `{ "error": "missing_tool_name", "hint": "Pass tool_name as a non-empty string matching a tool from tools/list." }` — `tool_name` 被省略、为空或非字符串。
-- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted list of all tool names...] }` — `tool_name` 不匹配任何已注册工具。`available` 数组让 LLM 能在额外一次调用中自我纠正。
+- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted names from tools/list...] }` — `tool_name` 不匹配任何已注册工具。`available` 数组让 LLM 能在额外一次调用中自我纠正。
 
 - **API 端点：** 无 — 服务器本地查询，无上游调用。
 - **类型：** 元数据查询 — 亚毫秒级，无 Redis、无 LLM。

@@ -71,12 +71,13 @@ const DAYS = 30;
 const WILDFIRE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 const SOURCE_REQUEST_TIMEOUT_MS = 15_000;
 const SOURCE_REQUEST_BUDGET_MS = 30_500;
-// GDACS MAP serves DR (~2.9 MB) and TC (~0.8 MB) in 17-32 s on a healthy day,
-// first byte alone 6-11 s, so the shared 15 s cap failed them routinely. Its
-// six per-type requests run concurrently beside EONET and NHC, so the longer
-// budget stays well inside the bundle's 180 s section timeout.
-const GDACS_REQUEST_TIMEOUT_MS = 45_000;
-const GDACS_REQUEST_BUDGET_MS = 60_500;
+// GDACS MAP can take about 80 s to send TC headers, so the first attempt gets
+// 100 s. A fast failure (reset, 404, 503) still retries inside the remaining
+// budget; a full-length timeout leaves ~10 s, so the budget bounds the type.
+// The six types run alongside EONET, NHC and HKO within the standalone
+// seeder's 240 s fetch phase (120 s lock TTL plus 120 s margin).
+const GDACS_REQUEST_TIMEOUT_MS = 100_000;
+const GDACS_REQUEST_BUDGET_MS = 110_000;
 const SOURCE_TRANSPORT_CODES = new Set([
   'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE',
   'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
@@ -282,6 +283,9 @@ async function fetchEventSourceJson(source, url, fetchFn, noContentValue, {
       if (!res.ok) {
         stage = 'http';
         const error = httpRetryError(res, { remainingBudgetMs: deadline - performance.now() });
+        // GDACS MAP intermittently answers backend timeouts with HTTP 404 (#12292);
+        // retry once inside the remaining 110 s budget instead of failing on attempt 1.
+        if (source.startsWith('gdacs:') && res.status === 404) error.nonRetryable = false;
         await res.body?.cancel?.().catch(() => { throw error; });
         throw error;
       }

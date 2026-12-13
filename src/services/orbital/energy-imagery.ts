@@ -1,4 +1,7 @@
 import type { GeoPoint } from '../../../shared/orbital/pass-geometry.js';
+import { haversineKm } from '../../../shared/geo-distance.js';
+import pipelineStationsRegistry from '../../data/pipeline-stations.json';
+import { STATIC_PIPELINE_ROUTE_IDS } from '../pipeline-routes';
 import { normalizeCropHalfSizeKm } from '../../shared/storage-evidence';
 import type { ImageryTarget } from './object-imagery';
 
@@ -98,4 +101,84 @@ export function pipelineEndpointImageryTargets(pipeline: PipelineImageryInput | 
     }
   }
   return targets;
+}
+
+export type PipelineStationType = 'pump' | 'compressor' | 'valve' | 'metering';
+
+export interface PipelineStationRecord {
+  id: string;
+  pipelineId: string;
+  name: string;
+  operator: string;
+  stationType: PipelineStationType;
+  country: string;
+  location: GeoPoint;
+  locationSource: 'openstreetmap' | 'operator' | 'regulator' | 'manual';
+  locationRef: string;
+  lastChecked: string;
+}
+
+export interface PipelineStationImageryTarget {
+  id: string;
+  name: string;
+  operator: string;
+  stationType: PipelineStationType;
+  country: string;
+  locationSource: PipelineStationRecord['locationSource'];
+  target: Extract<ImageryTarget, { kind: 'point' }>;
+}
+
+const STATIONS_BY_PIPELINE = new Map<string, readonly PipelineStationRecord[]>();
+for (const station of pipelineStationsRegistry.stations as PipelineStationRecord[]) {
+  const existing = STATIONS_BY_PIPELINE.get(station.pipelineId);
+  if (existing) {
+    (existing as PipelineStationRecord[]).push(station);
+  } else {
+    STATIONS_BY_PIPELINE.set(station.pipelineId, [station]);
+  }
+}
+
+/** Curated stations along a pipeline, resolving static-catalog aliases to their registry id. */
+export function pipelineStationsFor(pipelineId: string | null | undefined): readonly PipelineStationRecord[] {
+  if (!pipelineId) return [];
+  const canonicalId = STATIC_PIPELINE_ROUTE_IDS[pipelineId] ?? pipelineId;
+  return STATIONS_BY_PIPELINE.get(canonicalId) ?? [];
+}
+
+/**
+ * Imagery targets for curated pump/compressor/valve stations along a pipeline,
+ * using the standard 6 km point crop. When `clickPoint` is supplied (from a click
+ * on the drawn route), stations are ordered nearest-first so the clicked section's
+ * station appears at the top.
+ */
+export function pipelineStationImageryTargets(
+  pipelineId: string | null | undefined,
+  clickPoint?: { lat?: number; lon?: number } | null,
+): PipelineStationImageryTarget[] {
+  const stations = pipelineStationsFor(pipelineId).filter((s) => hasPreciseCoordinate(s.location));
+  if (stations.length === 0) return [];
+  const ordered = clickPoint && isValidCoordinate(clickPoint.lat, clickPoint.lon)
+    ? [...stations].sort((a, b) =>
+        haversineKm(clickPoint.lat as number, clickPoint.lon as number, a.location.lat, a.location.lon)
+        - haversineKm(clickPoint.lat as number, clickPoint.lon as number, b.location.lat, b.location.lon),
+      )
+    : stations;
+
+  return ordered.map((s) => ({
+    id: s.id,
+    name: s.name,
+    operator: s.operator,
+    stationType: s.stationType,
+    country: s.country,
+    locationSource: s.locationSource,
+    target: { kind: 'point', point: { lat: s.location.lat, lon: s.location.lon } },
+  }));
+}
+
+/** Nearest curated station target for a pipeline click popup, or null when none exist. */
+export function nearestPipelineStationImageryTarget(
+  pipelineId: string | null | undefined,
+  clickPoint?: { lat?: number; lon?: number } | null,
+): PipelineStationImageryTarget | null {
+  return pipelineStationImageryTargets(pipelineId, clickPoint)[0] ?? null;
 }

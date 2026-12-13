@@ -328,6 +328,11 @@ function renderFinalReadoutsHtml(items: DigestFinalItem[]): string {
   );
 }
 
+function fmtSectionPeriod(section: DigestDetailSection): string {
+  const period = clean(section.period);
+  return section.evaluatedAt === undefined ? period : `${period} · evaluated ${fmtUtcTime(section.evaluatedAt)}`;
+}
+
 function renderDetailSectionHtml(section: DigestDetailSection): string {
   const scheduleHtml = section.schedule
     ? `<div style="font-size: 11px; color: #888; margin-top: 4px; line-height: 1.4;">${escapeEmailHtml(formatScheduleLine(section.schedule))}</div>`
@@ -336,7 +341,7 @@ function renderDetailSectionHtml(section: DigestDetailSection): string {
     `<div style="margin: 24px 0 10px; padding-bottom: 6px; border-bottom: 1px solid #222;">` +
     `<span style="font-size: 14px; font-weight: 700; color: #fff;">${escapeEmailHtml(fmtTitleWithIssue(section.title, section.linkedIssue))}</span> ` +
     `<span style="font-size: 11px; color: ${VERDICT_COLOR[section.verdict]}; font-weight: 700; margin-left: 6px;">${section.verdict}</span> ` +
-    `<span style="font-size: 11px; color: #666; margin-left: 6px;">${escapeEmailHtml(clean(section.period))}</span>` +
+    `<span style="font-size: 11px; color: #666; margin-left: 6px;">${escapeEmailHtml(fmtSectionPeriod(section))}</span>` +
     scheduleHtml +
     `</div>`;
   const slotsHtml = section.slots.map(renderSlotHtml).filter(Boolean).join("\n");
@@ -424,7 +429,7 @@ export function renderDailyDigestEmail(data: DigestRenderedData): {
   for (const section of data.detailSections) {
     textLines.push(
       "",
-      `=== ${fmtTitleWithIssue(section.title, section.linkedIssue)} [${section.verdict}] (${clean(section.period)}) ===`,
+      `=== ${fmtTitleWithIssue(section.title, section.linkedIssue)} [${section.verdict}] (${fmtSectionPeriod(section)}) ===`,
     );
     if (section.schedule) {
       textLines.push(`Schedule: ${formatScheduleLine(section.schedule)}`);

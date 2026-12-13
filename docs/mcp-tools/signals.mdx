@@ -40,6 +40,8 @@ curl -s https://worldmonitor.app/mcp \
 
 ### `extract_entities`
 
+New clients can call `get_news_clusters` with `{"operation":"entities","text":"Paris and Berlin"}`. The earlier name remains callable with the parameters below.
+
 Deterministic named-entity extraction shared with the dashboard: registry entities (companies, indices, commodities, crypto, sectors, countries — alias and keyword matched) plus pattern entities (CVE IDs, APT/FIN threat-group designators, tracked world leaders). No LLM is involved.
 
 **Parameters (tool-specific):**
@@ -67,7 +69,7 @@ curl -s https://worldmonitor.app/mcp \
   -d '{
     "jsonrpc":"2.0","id":1,
     "method":"tools/call",
-    "params":{"name":"extract_entities","arguments":{"text":"CVE-2026-12345 exploited by APT28 against Microsoft cloud tenants"}}
+    "params":{"name":"get_news_clusters","arguments":{"operation":"entities","text":"CVE-2026-12345 exploited by APT28 against Microsoft cloud tenants"}}
   }'
 ```
 

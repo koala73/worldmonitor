@@ -15450,14 +15450,17 @@ paths:
                                 "protocol":
                                     - "label": "example"
                                       "percentage": 42.5
-                                "topTargetLocations":
+                                "topLayer7TargetLocations":
                                     - "countryCode": "US"
                                       "countryName": "US"
                                       "latitude": 40.7128
                                       "longitude": -74.006
                                       "percentage": 42.5
-                                "vector":
-                                    - "label": "example"
+                                "topTargetLocations":
+                                    - "countryCode": "US"
+                                      "countryName": "US"
+                                      "latitude": 40.7128
+                                      "longitude": -74.006
                                       "percentage": 42.5
                             schema:
                                 $ref: '#/components/schemas/worldmonitor_infrastructure_v1_ListInternetDdosAttacksResponse'
@@ -15582,6 +15585,135 @@ paths:
                                 "totalCount": 1
                             schema:
                                 $ref: '#/components/schemas/worldmonitor_infrastructure_v1_ListInternetTrafficAnomaliesResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: API access requires an active subscription (the API key's subscription is inactive or expired).
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/infrastructure/v1/list-internet-connectivity:
+        get:
+            tags:
+                - InfrastructureService
+            summary: ListInternetConnectivity
+            description: ListInternetConnectivity returns IODA country reachability for a watchlist of conflict and high-risk countries, scoring active probing and BGP against each country's 28-day median.
+            operationId: ListInternetConnectivity
+            parameters:
+                - name: country
+                  in: query
+                  description: Optional ISO 3166-1 alpha-2 country code filter.
+                  required: false
+                  example: "US"
+                  schema:
+                    type: string
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "countries":
+                                    - "activeProbing":
+                                        "band": "example"
+                                        "latestAt": 1717200000000
+                                        "ratio": 42.5
+                                        "reason": "example"
+                                      "band": "example"
+                                      "bgp":
+                                          "band": "example"
+                                          "latestAt": 1717200000000
+                                          "ratio": 42.5
+                                          "reason": "example"
+                                      "countryCode": "US"
+                                      "countryName": "US"
+                                "fetchedAt": 1717200000000
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_infrastructure_v1_ListInternetConnectivityResponse'
                 "400":
                     description: Validation error
                     content:
@@ -17442,6 +17574,123 @@ paths:
                                 "historyCount24h": 1
                             schema:
                                 $ref: '#/components/schemas/worldmonitor_intelligence_v1_ListOrefAlertsResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: API access requires an active subscription (the API key's subscription is inactive or expired).
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/intelligence/v1/list-ukraine-alerts:
+        get:
+            tags:
+                - IntelligenceService
+            summary: ListUkraineAlerts
+            description: ListUkraineAlerts returns active per-oblast Ukrainian air-raid alerts seeded from Ubilling, excluding 2022 standing alerts and flagging stale or frozen feeds as unavailable.
+            operationId: ListUkraineAlerts
+            parameters:
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "alerts":
+                                    - "changedAtMs": 1
+                                      "held": true
+                                      "id": "US"
+                                      "name": "WorldMonitor Analyst"
+                                      "nameUk": "WorldMonitor Analyst"
+                                "available": true
+                                "feedTimestampMs": 1717200000000
+                                "fetchedAtMs": 1
+                                "source": "example"
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_intelligence_v1_ListUkraineAlertsResponse'
                 "400":
                     description: Validation error
                     content:
@@ -32443,7 +32692,7 @@ paths:
             tags:
                 - SanctionsService
             summary: ListSanctionsPressure
-            description: ListSanctionsPressure returns OFAC SDN and Consolidated designations plus Canada SEMA entries, with country and program pressure and new additions.
+            description: ListSanctionsPressure returns OFAC SDN/Consolidated, EU FSF, UK FCDO, UN Security Council, and Canada SEMA designations with country and program pressure and new additions.
             operationId: ListSanctionsPressure
             parameters:
                 - name: max_items
@@ -32478,13 +32727,14 @@ paths:
                                       "newEntryCount": 1
                                 "datasetDate": "1717200000000"
                                 "entries":
-                                    - "countryCodes":
+                                    - "authorities":
                                         - "US"
+                                      "countryCodes":
+                                          - "US"
                                       "countryNames":
                                           - "US"
                                       "effectiveAt": "1717200000000"
                                       "entityType": "SANCTIONS_ENTITY_TYPE_ENTITY"
-                                      "id": "example-id"
                             schema:
                                 $ref: '#/components/schemas/worldmonitor_sanctions_v1_ListSanctionsPressureResponse'
                 "400":
@@ -32576,9 +32826,10 @@ paths:
                 - SanctionsService
             summary: LookupSanctionEntity
             description: |-
-                LookupSanctionEntity screens the seeded OFAC SDN, OFAC Consolidated, Canada SEMA and US
-                 Consolidated Screening List export-control lists by name, up to 10 retained aliases per
-                 entity, or an exact IMO identifier.
+                LookupSanctionEntity screens the seeded OFAC SDN, OFAC Consolidated, EU FSF, UK FCDO, UN
+                 Security Council, Canada SEMA, and US Consolidated Screening List export-control lists by
+                 name, up to 10 retained aliases per entity, or an exact IMO identifier, with optional
+                 authority filtering (US, EU, UK, UN, CA).
             operationId: LookupSanctionEntity
             parameters:
                 - name: q
@@ -32596,6 +32847,13 @@ paths:
                   schema:
                     type: integer
                     format: int32
+                - name: authority
+                  in: query
+                  description: Optional issuing authority filter (US, EU, UK, UN, CA).
+                  required: false
+                  example: "US"
+                  schema:
+                    type: string
                 - name: jmespath
                   in: query
                   description: |-
@@ -32611,13 +32869,13 @@ paths:
                         application/json:
                             example:
                                 "results":
-                                    - "countryCodes":
+                                    - "authorities":
                                         - "US"
+                                      "countryCodes":
+                                          - "US"
                                       "entityType": "all"
                                       "id": "example-id"
                                       "name": "WorldMonitor Analyst"
-                                      "programs":
-                                          - "example"
                                 "source": "example"
                                 "total": 1
                             schema:
@@ -52223,6 +52481,10 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/worldmonitor_infrastructure_v1_DdosLocationHit'
+                topLayer7TargetLocations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_infrastructure_v1_DdosLocationHit'
             description: ListInternetDdosAttacksResponse contains DDoS attack protocol and vector breakdowns.
         worldmonitor_infrastructure_v1_DdosAttackSummaryEntry:
             type: object
@@ -52317,6 +52579,64 @@ components:
                     format: float
                     description: Longitude of the affected location.
             description: TrafficAnomaly represents an anomalous traffic pattern detected by Cloudflare Radar.
+        worldmonitor_infrastructure_v1_ListInternetConnectivityRequest:
+            type: object
+            properties:
+                country:
+                    type: string
+                    description: Optional ISO 3166-1 alpha-2 country code filter.
+            description: ListInternetConnectivityRequest specifies filters for IODA country reachability.
+        worldmonitor_infrastructure_v1_ListInternetConnectivityResponse:
+            type: object
+            properties:
+                countries:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_infrastructure_v1_CountryConnectivity'
+                fetchedAt:
+                    type: integer
+                    format: int64
+                    description: 'When the seeder last published, as Unix epoch milliseconds. Zero when IODA data has never been published.. Warning: Values > 2^53 may lose precision in JavaScript'
+            description: ListInternetConnectivityResponse contains IODA reachability for watchlist countries.
+        worldmonitor_infrastructure_v1_CountryConnectivity:
+            type: object
+            properties:
+                countryCode:
+                    type: string
+                    description: ISO 3166-1 alpha-2 country code.
+                countryName:
+                    type: string
+                    description: Country display name.
+                band:
+                    type: string
+                    description: The worse of the two datasource bands; unknown when neither was measured.
+                activeProbing:
+                    $ref: '#/components/schemas/worldmonitor_infrastructure_v1_ConnectivitySignal'
+                bgp:
+                    $ref: '#/components/schemas/worldmonitor_infrastructure_v1_ConnectivitySignal'
+            description: CountryConnectivity is one watchlist country's IODA reachability.
+        worldmonitor_infrastructure_v1_ConnectivitySignal:
+            type: object
+            properties:
+                band:
+                    type: string
+                    description: 'Band: normal, degraded, outage, blackout or unknown.'
+                ratio:
+                    type: number
+                    format: double
+                    description: |-
+                        Median of the newest three readings divided by the 28-day median. Zero when unknown;
+                         a blackout can also score near zero, so read band first.
+                latestAt:
+                    type: integer
+                    format: int64
+                    description: 'Time of the newest reading, as Unix epoch milliseconds. Zero when none.. Warning: Values > 2^53 may lose precision in JavaScript'
+                reason:
+                    type: string
+                    description: |-
+                        Why the band is unknown: no-series, bad-timebase, too-few-points, stale, zero-baseline
+                         or fetch-failed. Empty otherwise.
+            description: ConnectivitySignal is one IODA datasource scored against its 28-day median.
         worldmonitor_intelligence_v1_GetCountrySignalObservationsRequest:
             type: object
             properties:
@@ -53755,6 +54075,60 @@ components:
                     format: int64
                     description: 'Unix timestamp in milliseconds for this wave.. Warning: Values > 2^53 may lose precision in JavaScript'
             description: A wave of alerts occurring at the same time.
+        worldmonitor_intelligence_v1_ListUkraineAlertsRequest:
+            type: object
+            description: Request to fetch current Ukrainian per-oblast air-raid alert status.
+        worldmonitor_intelligence_v1_ListUkraineAlertsResponse:
+            type: object
+            properties:
+                available:
+                    type: boolean
+                    description: |-
+                        Whether the upstream siren feed is healthy and fresh. False must be rendered
+                         as unavailable, never as all-clear.
+                unavailableReason:
+                    type: string
+                    description: Machine-readable reason when available is false (e.g. feed_stale, upstream_frozen, cache_empty).
+                alerts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_intelligence_v1_UkraineOblastAlert'
+                source:
+                    type: string
+                    description: Upstream source label reported by the aggregator.
+                feedTimestampMs:
+                    type: integer
+                    format: int64
+                    description: 'Unix timestamp in milliseconds of the upstream feed''s own cachedat timestamp.. Warning: Values > 2^53 may lose precision in JavaScript'
+                fetchedAtMs:
+                    type: integer
+                    format: int64
+                    description: 'Unix timestamp in milliseconds when the relay last polled the upstream feed.. Warning: Values > 2^53 may lose precision in JavaScript'
+                totalMonitoredOblasts:
+                    type: integer
+                    format: int32
+                    description: Number of monitored regions (23 non-standing oblasts + Kyiv city = 24).
+            description: Snapshot of active Ukrainian air-raid alerts by oblast.
+        worldmonitor_intelligence_v1_UkraineOblastAlert:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Stable region identifier (ISO 3166-2:UA, e.g. "UA-32").
+                name:
+                    type: string
+                    description: English region name (e.g. "Kyiv oblast", "Kyiv").
+                nameUk:
+                    type: string
+                    description: Original Ukrainian region name from the upstream feed.
+                changedAtMs:
+                    type: integer
+                    format: int64
+                    description: 'Unix timestamp in milliseconds when the alert state last changed.. Warning: Values > 2^53 may lose precision in JavaScript'
+                held:
+                    type: boolean
+                    description: True during the 90-second post-clear hold window to prevent flickering.
+            description: A single Ukrainian oblast or Kyiv city air-raid alert.
         worldmonitor_intelligence_v1_ListTelegramFeedRequest:
             type: object
             properties:
@@ -63919,6 +64293,14 @@ components:
                     type: array
                     items:
                         type: string
+                authorities:
+                    type: array
+                    items:
+                        type: string
+                        examples:
+                            - US
+                        description: Issuing authorities derived from source_lists (US, EU, UK, UN, CA).
+                        example: US
             description: SanctionsEntry is a normalized OFAC sanctions designation.
         worldmonitor_sanctions_v1_CountrySanctionsPressure:
             type: object
@@ -64005,7 +64387,13 @@ components:
                     type: integer
                     format: int32
                     description: Maximum number of matching sanctioned entities to return.
-            description: LookupSanctionEntityRequest screens the seeded OFAC SDN, OFAC Consolidated, Canada SEMA and US CSL index.
+                authority:
+                    type: string
+                    examples:
+                        - US
+                    description: Optional issuing authority filter (US, EU, UK, UN, CA).
+                    example: US
+            description: LookupSanctionEntityRequest screens the seeded OFAC, EU FSF, UK FCDO, UN SC, Canada SEMA and US CSL/restricted-party index.
         worldmonitor_sanctions_v1_LookupSanctionEntityResponse:
             type: object
             properties:
@@ -64041,6 +64429,20 @@ components:
                     type: array
                     items:
                         type: string
+                sourceLists:
+                    type: array
+                    items:
+                        type: string
+                        examples:
+                            - SDN
+                        example: SDN
+                authorities:
+                    type: array
+                    items:
+                        type: string
+                        examples:
+                            - US
+                        example: US
             description: SanctionEntityMatch is a compact entity match from the lookup index.
         worldmonitor_scenario_v1_RunScenarioRequest:
             type: object

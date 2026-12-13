@@ -12,7 +12,27 @@ MCP 覆盖是有意精选的。某些 OpenAPI 操作仅限 REST，因为它们�
 
 ### `describe_tool` — 按需获取单个工具的定义
 
-自 v1.34.0 起，`tools/list` 返回每个工具的完整 `description`（每条已注册描述都在 1,024 字节的逐工具预算内，由 CI 强制执行），并附带其 `inputSchema` 与 `outputSchema`（v1.6.0），使模型仅凭列表即可选择工具并编写 JMESPath 投影。`describe_tool` 返回同一工具的相同定义，用于在不重新列出整个目录的情况下重读单个条目：
+从 v1.61.0 起，`tools/list` 提供简短说明和参数提示。`describe_tool` 返回完整的输入和输出 schema，包括 `get_country_brief_section` 各分区的参数、`prepare_travel_risk_assessment` 的行程细节以及组合工具的 `oneOf` 分支。
+
+### 组合工具
+
+下列旧名称仍接受原来的参数并返回相同格式的结果。新客户端可以在 `tools/call` 中使用第二列的名称和第三列的 `params.arguments`。请将示例 ID 换成列表返回的实际 ID。
+
+| 旧名称 | 列表中的工具 | 参数示例 |
+| --- | --- | --- |
+| `extract_entities` | `get_news_clusters` | `{"operation":"entities","text":"Paris and Berlin"}` |
+| `get_intel_timeline` | `search_intel_history` | `{"mode":"timeline","country":"UA"}` |
+| `get_similar_events` | `search_intel_history` | `{"mode":"similar","situation":"A drought reduces grain exports"}` |
+| `get_watched_site_imagery` | `get_country_imagery_evidence` | `{"view":"images","country_code":"DE"}` |
+| `get_investigation` | `list_investigations` | `{"investigation_id":"inv-suez-ais-2026"}` |
+| `get_sensor_health` | `list_zero_day_sensors` | `{"sensor_id":"sensor-example"}` |
+| `get_price_and_debt_indicators` | `get_economic_data` | `{"dataset":["bigmac","fao-ffpi","national-debt"]}` |
+
+省略选择参数时保留原有行为。历史搜索默认需要 `query`。时间线至少需要一个领域、国家或地区。按 ID 查询详情时请省略列表筛选条件。价格与债务数据须与其他经济数据分开请求。
+
+### 获取工具定义
+
+以下示例请求 `get_chokepoint_status` 的完整定义。
 
 ```json
 {
@@ -23,7 +43,7 @@ MCP 覆盖是有意精选的。某些 OpenAPI 操作仅限 REST，因为它们�
 }
 ```
 
-响应 — 与该工具的 `tools/list` 条目完全相同：同样的 `description` 和同样的 `inputSchema.properties` 文本：
+响应包含完整说明、`inputSchema`、`outputSchema`、注解和访问权限信息。
 
 ```json
 {
@@ -43,23 +63,23 @@ MCP 覆盖是有意精选的。某些 OpenAPI 操作仅限 REST，因为它们�
 
 `describe_tool` **豁免 Pro 每日配额**（每分钟速率限制仍然适用）。此豁免是有意为之 — 将元数据查询计入 50/天 的上限会阻碍探索。两种常见工作流：
 
-- **会话中途重读单个工具。** 调用 `describe_tool` 把单个工具的定义重新放回上下文，而无需再次为整个 `tools/list` 目录付出代价。
+- **读取单个工具的输出形状或参数 schema。** 调用 `describe_tool` 把单个工具的完整定义放进上下文，而无需为整个 `tools/list` 目录付出代价。
 - **针对不熟悉的响应首次编写 JMESPath。** 调用 `describe_tool` 读取 `outputSchema`（见下一节），无需为真正的 `tools/call` 消耗配额槽位。
 
 `describe_tool` 在正常的 `content[0].text` 内返回两种软错误信封：
 
 - `{ "error": "missing_tool_name", "hint": "Pass tool_name as a non-empty string matching a tool from tools/list." }` — `tool_name` 被省略、为空或非字符串。
-- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted list of all tool names...] }` — `tool_name` 不匹配。`available` 数组让 LLM 能在额外一次调用中自我纠正。
+- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted names from tools/list...] }` — `tool_name` 不匹配。`available` 数组让 LLM 能在额外一次调用中自我纠正。
 
 `describe_tool` 的完整逐工具参考（参数、响应形状、配额策略）位于 Meta 部分的 [`describe_tool`](/zh/mcp-tools/meta#describe_tool)。
 
 ### `outputSchema` — 无需示例调用的类型化解析
 
-自 v1.6.0 起，每个工具的 `tools/list` 条目都声明了规范定义的 [MCP 2025-06-18 `Tool.outputSchema`](https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool-result-schema)。该 schema 描述 `result.structuredContent`；其第一个 `anyOf` 分支是工具的文档化负载形状，也就是普通调用时 `result.content[0].text` 所序列化的文档（投影或 `summary: true` 会重塑文本，并在 `structuredContent` 中被包装；见下表） — 让客户端无需发起真正的 `tools/call` 即可编写投影、验证响应或生成类型。
+自 v1.6.0 起，每个工具都声明了规范定义的 [MCP 2025-06-18 `Tool.outputSchema`](https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool-result-schema)。该 schema 描述 `result.structuredContent`；其第一个 `anyOf` 分支是工具的文档化负载形状，也就是普通调用时 `result.content[0].text` 所序列化的文档（投影或 `summary: true` 会重塑文本，并在 `structuredContent` 中被包装；见下表） — 让客户端无需发起真正的 `tools/call` 即可编写投影、验证响应或生成类型。
 
-Schemas 在每次 `tools/list` 时**无条件**输出，无论协商的 `protocolVersion` 如何。处于较早 `2025-03-26` 基线的客户端仍会收到它们，并且（根据规范）应忽略未知字段而不是报错。
+Schemas 由 `describe_tool` 返回，而不在 `tools/list` 中（否则会超过 Claude 连接器目录 250 KB 的列表上限），并且**无条件**返回，无论协商的 `protocolVersion` 如何。处于较早 `2025-03-26` 基线的客户端仍会收到它们，并且（根据规范）应忽略未知字段而不是报错。自动校验结果的 SDK 从 `tools/list` 读取 schema，因此不会用 `describe_tool` 返回的 schema 做校验；请自行用取得的 schema 校验 `structuredContent`。
 
-**`structuredContent` 与所发布 schema 的形状（v1.21.0）。** 每次成功的 `tools/call` 都会把载荷返回两次：`result.content[0].text` 中的 JSON 文本，以及 `result.structuredContent` 中的对象。严格的 MCP 客户端要求如此：一旦工具发布了 `outputSchema`，官方 SDK 会拒绝不带 `structuredContent` 的结果（`-32600`），并用该 schema 校验收到的内容（`-32602`）。有四类响应不是工具的文档化形状，因此所发布的 schema 把它们一并列出：
+**`structuredContent` 与所发布 schema 的形状（v1.21.0）。** 每次成功的 `tools/call` 都会把载荷返回两次：`result.content[0].text` 中的 JSON 文本，以及 `result.structuredContent` 中的对象。严格的 MCP 客户端要求如此：一旦客户端持有工具的 `outputSchema`，官方 SDK 会拒绝不带 `structuredContent` 的结果（`-32600`），并用该 schema 校验收到的内容（`-32602`）。有四类响应不是工具的文档化形状，因此所发布的 schema 把它们一并列出：
 
 ```json
 {

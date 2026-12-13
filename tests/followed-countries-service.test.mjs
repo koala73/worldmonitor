@@ -225,6 +225,7 @@ function setAnonymous() {
     featureFlagEnabled: true,
     convexClient: null,
     convexApi: null,
+    waitForConvexAuth: null,
   });
 }
 
@@ -396,6 +397,38 @@ describe('followed-countries service — STORAGE_FULL', () => {
     assert.deepEqual(res, { ok: false, reason: 'STORAGE_FULL' });
     assert.equal(eventFires, 0);
     unsub();
+  });
+});
+
+describe('followed-countries service — weekly email signup', () => {
+  it('saves the follow on an older backend and sends the signed-in account on retry', async () => {
+    const { client } = await setSignedInFreeLoaded();
+    const attempts = [];
+    let supportsWeeklyEmail = false;
+    _setDepsForTests({
+      waitForConvexAuth: async () => true,
+      convexClient: {
+        ...client,
+        async mutation(ref, args) {
+          attempts.push(args);
+          if (args.weeklyEmailForUserId && !supportsWeeklyEmail) {
+            throw new Error("ArgumentValidationError: Object contains extra field 'weeklyEmailForUserId'");
+          }
+          const result = await client.mutation(ref, args);
+          return args.weeklyEmailForUserId ? { ...result, weeklyEmailScheduled: true } : result;
+        },
+      },
+    });
+
+    assert.deepEqual(await addCountry('PT', { weeklyEmail: true }), { ok: true });
+    assert.deepEqual(getFollowed(), ['PT']);
+    supportsWeeklyEmail = true;
+    assert.deepEqual(await addCountry('PT', { weeklyEmail: true }), { ok: true, weeklyEmailScheduled: true });
+    assert.deepEqual(attempts, [
+      { country: 'PT', weeklyEmailForUserId: 'user_free' },
+      { country: 'PT' },
+      { country: 'PT', weeklyEmailForUserId: 'user_free' },
+    ]);
   });
 });
 

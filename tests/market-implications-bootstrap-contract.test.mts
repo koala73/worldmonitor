@@ -37,13 +37,17 @@ async function setup(t: TestContext) {
       return Response.json({ result: values.has(key) ? JSON.stringify(values.get(key)) : null });
     }
     const commands = JSON.parse(String(init?.body));
-    if (!Array.isArray(commands[0]) || commands.some(([op]: string[]) => op !== 'GET')) {
+    if (!Array.isArray(commands[0]) || commands.some(([op]: string[]) => op !== 'GET' && op !== 'MGET')) {
       return rateRedis.fetchImpl(input, init);
     }
-    return Response.json(commands.map(([op, key]: string[]) => {
+    return Response.json(commands.map(([op, ...keys]: string[]) => {
+      if (op === 'MGET') {
+        reads.push(...keys);
+        return { result: keys.map((key) => (values.has(key) ? JSON.stringify(values.get(key)) : null)) };
+      }
       if (op !== 'GET') return { result: 1 };
-      reads.push(key);
-      return { result: values.has(key) ? JSON.stringify(values.get(key)) : null };
+      reads.push(keys[0]!);
+      return { result: values.has(keys[0]!) ? JSON.stringify(values.get(keys[0]!)) : null };
     }));
   });
   const token = (await issueSessionToken()).token;

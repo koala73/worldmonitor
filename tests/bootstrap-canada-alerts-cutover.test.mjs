@@ -24,9 +24,11 @@ function installRedis(values) {
 
     const commands = JSON.parse(init.body);
     calls.push(commands);
-    return new Response(JSON.stringify(commands.map(([, key]) => ({
-      result: values.has(key) ? JSON.stringify(values.get(key)) : null,
-    }))));
+    return new Response(JSON.stringify(commands.map(([op, ...keys]) => (
+      op === 'MGET'
+        ? { result: keys.map((key) => (values.has(key) ? JSON.stringify(values.get(key)) : null)) }
+        : { result: values.has(keys[0]) ? JSON.stringify(values.get(keys[0])) : null }
+    ))));
   };
   return calls;
 }
@@ -62,9 +64,10 @@ test('public canadaAlerts keeps the aggregate authoritative when both cutover ke
   assert.equal(response.status, 200);
   assert.deepEqual(body.data.canadaAlerts, aggregate);
   assert.equal(calls.length, 1);
-  assert.ok(calls[0].some(command => command[0] === 'GET' && command[1] === PRIMARY_KEY));
-  assert.ok(calls[0].some(command => command[0] === 'GET' && command[1] === SIBLING_KEY));
-  assert.ok(calls[0].some(command => command[0] === 'GET' && command[1] === LEGACY_KEY));
+  const readKeys = calls[0].flatMap(command => (command[0] === 'MGET' ? command.slice(1) : command[0] === 'GET' ? [command[1]] : []));
+  assert.ok(readKeys.includes(PRIMARY_KEY));
+  assert.ok(readKeys.includes(SIBLING_KEY));
+  assert.ok(readKeys.includes(LEGACY_KEY));
 });
 
 test('public canadaAlerts prefers the Alberta sibling when the aggregate is missing', async () => {

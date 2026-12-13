@@ -168,6 +168,7 @@ const RPCS = [
   { path: "/api/conflict/v1/get-humanitarian-summary", group: "Conflict & Security", params: "country_code (ISO2, required)", holds: "Country conflict summary: event count, political violence events, fatalities, demonstrations, period" },
   { path: "/api/intelligence/v1/get-country-risk", group: "Conflict & Security", params: "country_code (ISO2, required)", holds: "One country's instability index with components, travel advisory level, sanctions count" },
   { path: "/api/intelligence/v1/list-oref-alerts", group: "Conflict & Security", params: "mode (MODE_HISTORY for recent waves; default active alerts)", holds: "Israel red alerts (sirens): active alerts by locality and type, recent alert waves, 24h count" },
+  { path: "/api/intelligence/v1/list-ukraine-alerts", group: "Conflict & Security", params: "none", holds: "Ukraine per-oblast air-raid alerts (Ubilling), excluding 2022 standing alerts, with stale/frozen feed status" },
   { path: "/api/military/v1/get-usni-fleet-report", group: "Conflict & Security", params: "", holds: "Latest USNI fleet tracker: ships deployed/underway, carrier strike groups, 35 vessels by region" },
   { path: "/api/military/v1/list-defense-patents", group: "Conflict & Security", params: "cpc_code (e.g. H04B), assignee, limit (default 20, max 100)", holds: "Recent defense/dual-use patent filings: title, date, assignee, CPC category, url" },
   { path: "/api/intelligence/v1/list-satellites", group: "Conflict & Security", params: "country (optional)", holds: "~98 military and intelligence satellites: name, country, type (SAR…), TLE orbit lines" },
@@ -206,6 +207,7 @@ const RPCS = [
 const EXCLUDED_BOOTSTRAP_KEYS = {
   gridDisruptionClock: 'Regional outage reports require source times and coverage for comparison. See the Grid disruption clock.',
   ukmtoIncidents: 'Publisher claims requiring source attribution and freshness; use the UKMTO panel',
+  cyberIncidents: 'Reported attacks extracted from headlines; each needs its source link. Use the Cyber Incidents map layer',
   iranEvents: "Disabled in production (IRAN_EVENTS_ENABLED off); returns nothing",
   liveVideoResolved: "Internal: live-video channel to video-ID map",
   sharedFxRates: "Internal FX conversion table used by other panels",
@@ -294,6 +296,7 @@ const EXCLUDED_RPC_ROUTES = {
   "/api/infrastructure/v1/get-cable-health": "Returned empty (cables {}) in production",
   "/api/infrastructure/v1/get-ip-geo": "Blocked by relay widget endpoint policy",
   "/api/infrastructure/v1/get-temporal-baseline": "Internal anomaly-detection baseline",
+  "/api/infrastructure/v1/list-internet-connectivity": "IODA reachability for the Internet Disruptions panel; per-country bands, not a widget series",
   "/api/infrastructure/v1/list-internet-ddos-attacks": "Same data as bootstrap key ddosAttacks",
   "/api/infrastructure/v1/list-internet-outages": "Same data as bootstrap key outages",
   "/api/infrastructure/v1/list-internet-traffic-anomalies": "Same data as bootstrap key trafficAnomalies",

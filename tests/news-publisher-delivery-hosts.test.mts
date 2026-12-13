@@ -38,6 +38,8 @@ const DELIVERY_HOST_FEEDS = [
   ['El País', 'https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada', 'https://elpais.com/espana/2026-10-28/story.html'],
   ['News24', 'https://feeds.news24.com/articles/news24/TopStories/rss', 'https://www.news24.com/news24/southafrica/news/story-20261028'],
   ['Fast Company', 'https://feeds.feedburner.com/fastcompany/headlines', 'https://www.fastcompany.com/91000000/story'],
+  ['UNIAN', 'https://rss.unian.net/site/news_ukr.rss', 'https://www.unian.ua/world/story-13588848.html'],
+  ['BBC Ukrainian', 'https://feeds.bbci.co.uk/ukrainian/rss.xml', 'https://www.bbc.com/ukrainian/articles/c1234567890o'],
   ['The Hacker News', 'https://feeds.feedburner.com/TheHackersNews', 'https://thehackernews.com/2026/10/story.html'],
 ] as const;
 

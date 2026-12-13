@@ -585,6 +585,417 @@ ${topic.renderSection(null, { live: false })}
     assert.doesNotMatch(html, /right now/i);
     assert.match(html, /latest confirmed disruption ended on /i);
   });
+
+  it('stamps live title and description on fear-and-greed and national-debt when fresh, keeping meta lengths bounded', async () => {
+    const fg = page('fear-and-greed-index');
+    const fgUrl = `https://www.worldmonitor.app${fg.path}`;
+    const fgBuiltUrl = `${fgUrl}?wm-built=1`;
+    const headTpl = {
+      escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      absoluteUrl: (base: string, path: string) => new URL(path, base).href,
+      breadcrumbLd: () => ({}),
+      pageDocument: ({ title, description, body }: { title: string; description: string; body: string }) =>
+        `<!doctype html><html><head><title>${headTpl.escapeHtml(title)}</title><meta name="description" content="${headTpl.escapeHtml(description)}"><meta property="og:title" content="${headTpl.escapeHtml(title)}"><meta property="og:description" content="${headTpl.escapeHtml(description)}"><meta name="twitter:title" content="${headTpl.escapeHtml(title)}"><meta name="twitter:description" content="${headTpl.escapeHtml(description)}"></head><body><main>${body}</main></body></html>`,
+    };
+    const builtFg = renderLiveTopicPage({ page: fg, record: null, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: headTpl });
+    assert.match(builtFg, /data-wm-content-link[^>]+data-umami-event="corpus-product-cta-click"/);
+    assert.match(builtFg, /href="https:\/\/www\.worldmonitor\.app\/pro\?[^"]*wm_content_destination=pro[^"]*#pricing"/);
+    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === fgBuiltUrl) return new Response(builtFg, { status: 200, headers: { 'content-type': 'text/html' } });
+      if (url.includes(liveTopicRpcPath(fg))) {
+        return Response.json(fearGreedPayload(new Date(Date.now() - 30 * 60_000).toISOString()));
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const res = await middleware(new Request(fgUrl, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 Chrome/131.0.0.0' } }));
+    const html = await res!.text();
+    const title = html.match(/<title>([^<]+)<\/title>/)?.[1] ?? '';
+    const desc = html.match(/<meta name="description" content="([^"]+)"/)?.[1] ?? '';
+    assert.match(title, /56\.8 \(Neutral\)/);
+    assert.ok(title.length <= 60, `live title length ${title.length}`);
+    assert.match(desc, /CNN reads 18 \(Extreme Fear\)/);
+    assert.ok(desc.length <= 160, `live desc length ${desc.length}`);
+
+    const debt = page('national-debt-clock');
+    const debtLiveMeta = (debt as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta;
+    const imfDebtMeta = debtLiveMeta?.(debt.record(debtPayload(new Date(Date.now() - 2 * 3_600_000).toISOString()), NOW));
+    assert.ok(imfDebtMeta, 'nationalDebtPage exposes liveMeta');
+    assert.match(imfDebtMeta!.title, /^US National Debt Clock: \$43\.\d{2}T Today \| World Monitor$/);
+    assert.ok(imfDebtMeta!.title.length <= 60, `debt title length ${imfDebtMeta!.title.length}`);
+    assert.match(imfDebtMeta!.description, /^US government debt right now: \$43\.\d+ trillion \(128\.7% of GDP\)/);
+    assert.ok(imfDebtMeta!.description.length <= 160, `debt desc length ${imfDebtMeta!.description.length}`);
+
+    const treasuryPayload = debtPayload(new Date(Date.now() - 2 * 3_600_000).toISOString());
+    treasuryPayload.entries[0].source = 'IMF WEO 2027 + US Treasury FiscalData';
+    const treasuryDebtMeta = debtLiveMeta?.(debt.record(treasuryPayload, NOW));
+    assert.match(treasuryDebtMeta!.description, /^US federal debt right now: \$43\.\d+ trillion, growing/);
+    assert.doesNotMatch(treasuryDebtMeta!.description, /% of GDP/);
+    assert.ok(treasuryDebtMeta!.description.length <= 160, `treasury debt desc length ${treasuryDebtMeta!.description.length}`);
+
+    assert.match(html, /role="img" aria-label="Fear &amp; Greed spectrum: World Monitor 56\.8/);
+
+    const outagesPage = page('internet-outages');
+    const outagesLiveMeta = (outagesPage as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const activeOutagesMeta = outagesLiveMeta(outagesPage.record(outagesPayload(NOW - 20 * 60_000), NOW))!;
+    assert.match(activeOutagesMeta.title, /^Live Internet Outages: 1 Ongoing \(1 Country\)$/);
+    assert.match(activeOutagesMeta.description, /across 1 country, led by Russian Federation/);
+    assert.doesNotMatch(activeOutagesMeta.description, /Namibia/);
+    assert.ok(activeOutagesMeta.title.length <= 60);
+    assert.ok(activeOutagesMeta.description.length <= 160);
+    const endedOnlyPayload = {
+      fetchedAt: NOW - 20 * 60_000,
+      outages: [outagesPayload(NOW - 20 * 60_000).outages[0]],
+    };
+    const zeroOutagesMeta = outagesLiveMeta(outagesPage.record(endedOnlyPayload, NOW))!;
+    assert.equal(zeroOutagesMeta.title, 'Internet Outages Worldwide: 0 Ongoing | World Monitor');
+    assert.doesNotMatch(`${zeroOutagesMeta.title} ${zeroOutagesMeta.description}`, /\b(?:live|right now)\b/i);
+
+    const marketsPage = page('prediction-markets');
+    const marketsLiveMeta = (marketsPage as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const marketsMeta = marketsLiveMeta(marketsPage.record(marketsPayload(NOW - 30 * 60_000), NOW))!;
+    assert.match(marketsMeta.title, /^Prediction Markets: 2 Live Odds \| World Monitor$/);
+    assert.ok(marketsMeta.title.length <= 60);
+    assert.ok(marketsMeta.description.length <= 160);
+    assert.match(marketsMeta.description, /14\.5% yes/);
+  });
+
+  it('publishes live readings and liveMeta for radiation-monitor and earthquake-tracker, failing closed when stale or empty', () => {
+    const rad = page('radiation-monitor');
+    assert.equal(liveTopicReading(rad, { fetchedAt: NOW, dataAvailable: false, observations: [] }, NOW), null);
+    assert.equal(
+      liveTopicReading(rad, {
+        fetchedAt: NOW - 3 * HOUR,
+        dataAvailable: true,
+        observations: [{ locationName: 'Denver, CO', value: 95, observedAt: NOW - 10 * 60_000 }],
+      }, NOW),
+      null,
+    );
+    assert.equal(
+      liveTopicReading(rad, {
+        fetchedAt: NOW - 10 * 60_000,
+        dataAvailable: true,
+        observations: [{ locationName: 'Historical Safecast', value: 110, observedAt: NOW - 20 * 24 * HOUR, freshness: 'RADIATION_FRESHNESS_HISTORICAL' }],
+      }, NOW),
+      null,
+      'refuses to claim live status when all underlying sensor readings are historical (>14d)',
+    );
+    const radRecord = liveTopicReading(rad, {
+      fetchedAt: NOW - 15 * 60_000,
+      dataAvailable: true,
+      // Seeder-realistic totals: 10 EPA anchors, 12 Safecast anchors, shared
+      // anchors counted under both networks.
+      epaCount: 10,
+      safecastCount: 12,
+      anomalyCount: 1,
+      elevatedCount: 1,
+      spikeCount: 0,
+      corroboratedCount: 0,
+      observations: [
+        {
+          locationName: 'Station Alpha',
+          country: 'United States',
+          source: 'RADIATION_SOURCE_EPA_RADNET',
+          contributingSources: ['RADIATION_SOURCE_EPA_RADNET'],
+          unit: 'nSv/h',
+          value: 95.0,
+          observedAt: NOW - 20 * 60_000,
+          freshness: 'RADIATION_FRESHNESS_LIVE',
+          severity: 'RADIATION_SEVERITY_ELEVATED',
+          zScore: 3.4,
+          zScoreAvailable: true,
+        },
+        {
+          locationName: 'Station Normal High',
+          country: 'Japan',
+          source: 'RADIATION_SOURCE_SAFECAST',
+          contributingSources: ['RADIATION_SOURCE_SAFECAST'],
+          unit: 'nSv/h',
+          value: 142.5,
+          observedAt: NOW - 7 * HOUR,
+          freshness: 'RADIATION_FRESHNESS_LIVE',
+          severity: 'RADIATION_SEVERITY_NORMAL',
+          zScore: 0.2,
+          zScoreAvailable: true,
+        },
+      ],
+    }, NOW);
+    const radHtml = rad.renderSection(radRecord, { live: true });
+    assert.match(radHtml, /2 locations in the United States and Japan from EPA RadNet and Safecast within the last 14 days/);
+    assert.match(radHtml, /1 EPA RadNet · 1 Safecast · 1 in last 6h/);
+    assert.match(radHtml, /Highest-priority station: Station Alpha, United States at 95\.0 nSv\/h/);
+    assert.match(radHtml, /Highest reading in the last 14 days: Station Normal High \(142\.5 nSv\/h\)/);
+    assert.match(radHtml, /Station Alpha, United States<\/td><td>95\.0 nSv\/h<\/td><td>Elevated · Live \(&lt;=6h\)/);
+    assert.match(radHtml, /Station Normal High, Japan<\/td><td>142\.5 nSv\/h<\/td><td>Normal · Recent \(&lt;=14d\)/);
+    assert.match(radHtml, /\+3\.4σ/);
+    assert.match((rad as { explainer: string }).explainer, /nanosieverts per hour \(nSv\/h\)/);
+    assert.doesNotMatch((rad as { explainer: string }).explainer, /microsieverts/);
+    const radMeta = (rad as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!(radRecord)!;
+    assert.equal(radMeta.title, 'Live Radiation Monitor: 1 Elevated (2 Locations)');
+    assert.match(radMeta.description, /^Live: 1 elevated reading in the last 6 hours .*Top alert: Station Alpha \(95\.0 nSv\/h\)\.$/);
+    assert.ok(radMeta.title.length <= 60);
+    assert.ok(radMeta.description.length <= 160);
+
+    const eq = page('earthquake-tracker');
+    assert.equal(liveTopicReading(eq, { earthquakes: [] }, NOW), null);
+    assert.equal(
+      liveTopicReading(eq, { earthquakes: [{ place: 'Old', magnitude: 5.5, occurredAt: NOW - 25 * HOUR }] }, NOW),
+      null,
+    );
+    const eqRecord = liveTopicReading(eq, {
+      earthquakes: [
+        {
+          place: '40 km E of Test Basin',
+          magnitude: 5.8,
+          depthKm: 11.2,
+          occurredAt: NOW - 30 * 60_000,
+          sourceUrl: 'https://earthquake.usgs.gov/earthquakes/eventpage/us123',
+          nearTestSite: true,
+          testSiteName: 'Punggye-ri Nuclear Test Site',
+          concernLevel: 'elevated',
+        },
+        {
+          place: '20 km S of Coastal Trench',
+          magnitude: 6.2,
+          depthKm: 35,
+          occurredAt: NOW - 3 * HOUR,
+          sourceUrl: 'javascript:alert(1)',
+          nearTestSite: false,
+        },
+        {
+          place: '15 km W of Tofino, BC',
+          magnitude: 4.8,
+          depthKm: 20,
+          occurredAt: NOW - 5 * HOUR,
+          source: 'nrcan',
+          sourceUrl: 'https://www.earthquakescanada.nrcan.gc.ca/stndon/NEDB-BNDS/bulletin-en.php',
+          nearTestSite: false,
+        },
+      ],
+    }, NOW);
+    const eqHtml = eq.renderSection(eqRecord, { live: true });
+    assert.match(eqHtml, /3 M4\.5\+ earthquakes in the last 24 hours, strongest M6\.2/);
+    assert.match(eqHtml, /M6\.2 — 20 km S of Coastal Trench/);
+    assert.match(eqHtml, /Near Punggye-ri Nuclear Test Site \(elevated\)/);
+    assert.match(eqHtml, />Earthquakes Canada<\/a>/);
+    assert.doesNotMatch(eqHtml, /javascript:alert/);
+    const eqMeta = (eq as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!(eqRecord)!;
+    assert.match(eqMeta.title, /Peak M6\.2/);
+    assert.ok(eqMeta.title.length <= 60);
+    assert.ok(eqMeta.description.length <= 160);
+  });
+
+  it('scopes radiation claims to what the seeder records and never calls 6h-14d readings live (#12381 review)', () => {
+    const rad = page('radiation-monitor');
+    const radLiveMeta = (rad as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const row = (overrides: Record<string, unknown>) => ({
+      country: 'United States',
+      source: 'RADIATION_SOURCE_EPA_RADNET',
+      contributingSources: ['RADIATION_SOURCE_EPA_RADNET', 'RADIATION_SOURCE_SAFECAST'],
+      unit: 'nSv/h',
+      severity: 'RADIATION_SEVERITY_NORMAL',
+      zScoreAvailable: true,
+      ...overrides,
+    });
+    // Producer-realistic shape: one row per anchor (12 anchors), per-network
+    // counts that overlap, and the seeder's own anomaly/corroboration tallies.
+    const base = {
+      fetchedAt: NOW - 10 * 60_000,
+      dataAvailable: true,
+      epaCount: 2,
+      safecastCount: 3,
+      anomalyCount: 0,
+      elevatedCount: 0,
+      spikeCount: 0,
+      corroboratedCount: 2,
+    };
+
+    // Every reading 7h-13d old, no anomalies: no live/now wording anywhere.
+    const recentOnly = liveTopicReading(rad, {
+      ...base,
+      observations: [
+        row({ locationName: 'Chicago', value: 88, observedAt: NOW - 7 * HOUR, zScore: 0.4, corroborated: true }),
+        row({ locationName: 'Boston', value: 91, observedAt: NOW - 3 * 24 * HOUR, zScore: 0.1, corroborated: true }),
+        row({ locationName: 'Tokyo', country: 'Japan', source: 'RADIATION_SOURCE_SAFECAST', contributingSources: ['RADIATION_SOURCE_SAFECAST'], value: 60, observedAt: NOW - 13 * 24 * HOUR, zScore: -0.2 }),
+      ],
+    }, NOW);
+    assert.ok(recentOnly, 'a 14-day reading set still publishes');
+    const recentMeta = radLiveMeta(recentOnly)!;
+    assert.doesNotMatch(`${recentMeta.title} ${recentMeta.description}`, /\b(?:live|now|right now|current)\b/i);
+    assert.ok(recentMeta.title.length <= 60, recentMeta.title);
+    assert.ok(recentMeta.description.length <= 160, recentMeta.description);
+    const recentHtml = rad.renderSection(recentOnly, { live: true });
+    assert.doesNotMatch(recentHtml, /worldwide/i);
+    assert.match(recentHtml, /3 locations in the United States and Japan/);
+    assert.doesNotMatch(recentHtml, /Highest current/);
+
+    // A historical (>14d) row with the strongest severity sorts first in the
+    // payload but must never lead the answer or the meta.
+    const mixed = liveTopicReading(rad, {
+      ...base,
+      anomalyCount: 1,
+      elevatedCount: 1,
+      observations: [
+        row({ locationName: 'Old Fukushima', country: 'Japan', source: 'RADIATION_SOURCE_SAFECAST', value: 300, observedAt: NOW - 20 * 24 * HOUR, severity: 'RADIATION_SEVERITY_SPIKE', zScore: 9 }),
+        row({ locationName: 'Seattle', value: 140, observedAt: NOW - 30 * 60_000, severity: 'RADIATION_SEVERITY_ELEVATED', zScore: 3.1, corroborated: false }),
+        row({ locationName: 'Houston', value: 80, observedAt: NOW - 2 * HOUR, zScore: 0.3, corroborated: true }),
+      ],
+    }, NOW);
+    const mixedHtml = rad.renderSection(mixed, { live: true });
+    assert.match(mixedHtml, /Highest-priority station: Seattle/);
+    assert.doesNotMatch(mixedHtml, /Highest-priority station: Old Fukushima/);
+    const mixedMeta = radLiveMeta(mixed)!;
+    assert.match(mixedMeta.title, /^Live Radiation Monitor: 1 Elevated/);
+    assert.match(mixedMeta.description, /Seattle/);
+    assert.doesNotMatch(mixedMeta.description, /Old Fukushima/);
+    // Corroboration counts only anomalous rows a second network agrees with.
+    assert.match(mixedHtml, /within the last 14 days, with 1 anomalous reading \(1 elevated, 0 spikes, 0 corroborated\)/);
+
+    // An anomaly measured 2 days ago is reported, but not as live.
+    const recentAnomaly = liveTopicReading(rad, {
+      ...base,
+      anomalyCount: 1,
+      elevatedCount: 1,
+      observations: [
+        row({ locationName: 'Denver', value: 150, observedAt: NOW - 2 * 24 * HOUR, severity: 'RADIATION_SEVERITY_ELEVATED', zScore: 3.4 }),
+        row({ locationName: 'Albany', value: 70, observedAt: NOW - 1 * HOUR, zScore: 0 }),
+      ],
+    }, NOW);
+    const recentAnomalyMeta = radLiveMeta(recentAnomaly)!;
+    assert.doesNotMatch(`${recentAnomalyMeta.title} ${recentAnomalyMeta.description}`, /\b(?:live|now)\b/i);
+    assert.match(recentAnomalyMeta.title, /1 Elevated in 14 Days/);
+    assert.match(recentAnomalyMeta.description, /Denver/);
+
+    const explainer = (rad as { explainer: string }).explainer;
+    assert.match(explainer, /agrees with it/);
+    assert.doesNotMatch(explainer, /tracks the same station anchor/);
+    for (const text of [rad.title, rad.description, (rad as { publishedDescription: string }).publishedDescription, rad.question]) {
+      assert.doesNotMatch(text, /worldwide|world map|anywhere in the world/i, text);
+    }
+  });
+
+  it('names only countries and networks with a reading in the last 14 days (#12395)', () => {
+    const rad = page('radiation-monitor');
+    const radLiveMeta = (rad as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const epaRow = (locationName: string, ageMs: number) => ({
+      locationName,
+      country: 'United States',
+      source: 'RADIATION_SOURCE_EPA_RADNET',
+      contributingSources: ['RADIATION_SOURCE_EPA_RADNET'],
+      unit: 'nSv/h',
+      value: 70,
+      observedAt: NOW - ageMs,
+      severity: 'RADIATION_SEVERITY_NORMAL',
+      zScore: 0.1,
+      zScoreAvailable: true,
+    });
+    // Production shape on 2026-12-12: EPA rows are live, and Safecast's only
+    // row is Fukushima from 2026-01-27 (HISTORICAL, ~319 days old).
+    const fukushima = {
+      locationName: 'Fukushima',
+      country: 'Japan',
+      source: 'RADIATION_SOURCE_SAFECAST',
+      contributingSources: ['RADIATION_SOURCE_SAFECAST'],
+      unit: 'nSv/h',
+      value: 120,
+      observedAt: NOW - 319 * 24 * HOUR,
+      freshness: 'RADIATION_FRESHNESS_HISTORICAL',
+      severity: 'RADIATION_SEVERITY_NORMAL',
+      zScoreAvailable: false,
+    };
+    const record = liveTopicReading(rad, {
+      fetchedAt: NOW - 10 * 60_000,
+      dataAvailable: true,
+      observations: [epaRow('Boston', 1 * HOUR), epaRow('Honolulu', 25 * HOUR), fukushima],
+    }, NOW);
+    const html = rad.renderSection(record, { live: true });
+    const answer = html.match(/World Monitor reads[^<]*/)?.[0] ?? '';
+    assert.match(answer, /2 locations in the United States from EPA RadNet within the last 14 days/, answer);
+    assert.doesNotMatch(answer.split('more monitored location')[0], /Japan|Safecast/, answer);
+    assert.match(answer, /1 more monitored location \(Fukushima, Japan\) has no reading in the last 14 days/, answer);
+    assert.match(html, /2 EPA RadNet · 0 Safecast · 1 in last 6h/);
+    const meta = radLiveMeta(record)!;
+    assert.doesNotMatch(`${meta.title} ${meta.description}`, /Japan|Safecast/, `${meta.title} | ${meta.description}`);
+    assert.match(meta.title, /\(2 Locations\)/);
+    assert.match(meta.description, /2 EPA RadNet locations in the US/);
+    // The historical row still appears in the table with its age label.
+    assert.match(html, /Fukushima, Japan<\/td>/);
+
+    // Positive control: a current Safecast reading in Japan is named.
+    const withTokyo = liveTopicReading(rad, {
+      fetchedAt: NOW - 10 * 60_000,
+      dataAvailable: true,
+      observations: [
+        epaRow('Boston', 1 * HOUR),
+        { ...fukushima, locationName: 'Tokyo', observedAt: NOW - 2 * HOUR, freshness: 'RADIATION_FRESHNESS_LIVE' },
+      ],
+    }, NOW);
+    const tokyoHtml = rad.renderSection(withTokyo, { live: true });
+    assert.match(tokyoHtml, /2 locations in the United States and Japan from EPA RadNet and Safecast within the last 14 days/);
+    assert.match(radLiveMeta(withTokyo)!.description, /EPA RadNet & Safecast locations in the US and Japan/);
+
+    // The seeder lists every network at an anchor in contributingSources but
+    // keeps only the primary reading's time, so a Safecast reading merged
+    // under a current EPA reading may be months old. Only the primary source
+    // has a known age, so only it counts toward the network claims.
+    const mergedOld = liveTopicReading(rad, {
+      fetchedAt: NOW - 10 * 60_000,
+      dataAvailable: true,
+      observations: [
+        { ...epaRow('Boston', 1 * HOUR), contributingSources: ['RADIATION_SOURCE_EPA_RADNET', 'RADIATION_SOURCE_SAFECAST'] },
+        { ...epaRow('Chicago', 2 * HOUR), contributingSources: ['RADIATION_SOURCE_EPA_RADNET', 'RADIATION_SOURCE_SAFECAST'] },
+      ],
+    }, NOW);
+    const mergedHtml = rad.renderSection(mergedOld, { live: true });
+    assert.match(mergedHtml, /2 locations in the United States from EPA RadNet within the last 14 days/);
+    assert.match(mergedHtml, /2 EPA RadNet · 0 Safecast · 2 in last 6h/);
+    const mergedMeta = radLiveMeta(mergedOld)!;
+    assert.doesNotMatch(`${mergedMeta.title} ${mergedMeta.description}`, /Safecast/);
+
+    // Static copy is built before any reading exists, so it names no
+    // coverage that depends on Safecast's sparse archive.
+    for (const text of [rad.title, rad.description, (rad as { publishedDescription: string }).publishedDescription, rad.question]) {
+      assert.doesNotMatch(text, /Japan/, text);
+    }
+  });
+
+  it('counts earthquake "today" claims over the last 24 hours, not the 7-day feed (#12381 review)', () => {
+    const eq = page('earthquake-tracker');
+    const eqLiveMeta = (eq as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const record = liveTopicReading(eq, {
+      earthquakes: [
+        { place: 'Recent Ridge', magnitude: 5.1, depthKm: 10, occurredAt: NOW - 1 * HOUR, nearTestSite: false },
+        { place: 'Second Today', magnitude: 4.7, depthKm: 30, occurredAt: NOW - 20 * HOUR, nearTestSite: false },
+        { place: 'Six Days Ago Trench', magnitude: 7.1, depthKm: 25, occurredAt: NOW - 6 * 24 * HOUR, nearTestSite: false },
+        { place: 'Three Days Ago Arc', magnitude: 6.3, depthKm: 40, occurredAt: NOW - 3 * 24 * HOUR, nearTestSite: false },
+      ],
+    }, NOW);
+    const meta = eqLiveMeta(record)!;
+    assert.match(meta.title, /\b2\b/);
+    assert.match(meta.title, /Peak M5\.1/);
+    assert.doesNotMatch(`${meta.title} ${meta.description}`, /M7\.1|Six Days Ago/);
+    assert.match(meta.description, /past 7 days/i);
+    assert.match(meta.description, /4 M4\.5\+/);
+    assert.ok(meta.title.length <= 60, meta.title);
+    assert.ok(meta.description.length <= 160, meta.description);
+    const html = eq.renderSection(record, { live: true });
+    assert.match(html, /2 M4\.5\+ earthquakes in the last 24 hours/);
+    assert.match(html, /Strongest in the past 7 days: M7\.1/);
+    assert.doesNotMatch(html, /Strongest recent/);
+
+    // The seed applies its 7-day window when written, not when read: an event
+    // that has aged past 7 days since the last seed run must drop out.
+    const aged = liveTopicReading(eq, {
+      earthquakes: [
+        { place: 'Fresh Ridge', magnitude: 5.0, depthKm: 10, occurredAt: NOW - 1 * HOUR, nearTestSite: false },
+        { place: 'Expired Trench', magnitude: 7.4, depthKm: 25, occurredAt: NOW - 7 * 24 * HOUR - 60_000, nearTestSite: true, testSiteName: 'Old Site' },
+      ],
+    }, NOW);
+    const agedHtml = eq.renderSection(aged, { live: true });
+    assert.doesNotMatch(agedHtml, /Expired Trench|M7\.4/);
+    assert.match(agedHtml, /Over the past 7 days World Monitor lists 1 \(/);
+    assert.match(agedHtml, /None of the past 7 days of events occurred within 100 km/);
+  });
 });
 
 describe('live topic modules in the middleware bundle', () => {

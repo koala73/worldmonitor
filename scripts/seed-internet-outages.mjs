@@ -17,6 +17,7 @@ const CF_RADAR_URL = 'https://api.cloudflare.com/client/v4/radar/annotations/out
 const CF_RADAR_BASE = 'https://api.cloudflare.com/client/v4';
 const CANONICAL_KEY = 'infra:outages:v1';
 const DDOS_KEY = 'cf:radar:ddos:v1';
+const DDOS_TARGET_LIMIT = 20;
 const TRAFFIC_ANOMALIES_KEY = 'cf:radar:traffic-anomalies:v1';
 const CACHE_TTL = 10800; // 3h — 6x the 30 min cron interval (was 1x = key expired on any missed run)
 const DDOS_TTL = 10800;
@@ -196,11 +197,13 @@ async function fetchOutages() {
  * cannot be confirmed, there is no DDoS result to publish — the whole companion
  * fails and last-good is retained.
  *
- * OPTIONAL: `top/locations/target`. It only decorates the map with target
- * countries. A failure there degrades `topTargetLocations` to empty and is
- * logged, but must not withhold a confirmed protocol/vector summary. Keep this
- * distinction explicit: silently promoting the optional slice to required (or
- * demoting a required one) changes published coverage without changing counts.
+ * OPTIONAL: `layer3/top/locations/target` and `layer7/top/locations/target`.
+ * They decorate the map and panel with target countries. A failure in either
+ * degrades only that slice to empty and is logged + stamped on seed-meta,
+ * without withholding a confirmed protocol/vector summary or the healthy
+ * sibling target slice. Keep this distinction explicit: silently promoting an
+ * optional slice to required (or demoting a required one) changes published
+ * coverage without changing counts.
  */
 async function fetchDdosData(token) {
   const headers = {
@@ -213,26 +216,30 @@ async function fetchDdosData(token) {
   // payload is the exact conflation this issue is about: without the marker, a
   // permanently 4xx target endpoint would blank the DDoS map's target countries
   // forever while recordCount (protocol+vector) never moves and health stays OK.
-  const fetchOptionalTargetLocations = async () => {
+  const fetchOptionalTargetLocations = async (layer, label, extraParams = '') => {
     try {
-      const resp = await fetch(`${CF_RADAR_BASE}/radar/attacks/layer3/top/locations/target?dateRange=7d`, { headers, signal: AbortSignal.timeout(15_000) });
+      const resp = await fetch(
+        `${CF_RADAR_BASE}/radar/attacks/${layer}/top/locations/target?dateRange=7d&limit=${DDOS_TARGET_LIMIT}${extraParams}`,
+        { headers, signal: AbortSignal.timeout(15_000) },
+      );
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const result = requireRadarResult(await resp.json(), 'DDoS target locations');
+      const result = requireRadarResult(await resp.json(), label);
       return {
-        items: requireRadarArray(result, 'top_0', 'DDoS target locations')
+        items: requireRadarArray(result, 'top_0', label)
           .filter((item) => item && typeof item === 'object' && !Array.isArray(item)),
         degraded: false,
       };
     } catch (err) {
-      console.warn(`  CF Radar DDoS target locations unavailable (optional slice): ${err?.message || err}`);
+      console.warn(`  CF Radar ${label} unavailable (optional slice): ${err?.message || err}`);
       return { items: [], degraded: true };
     }
   };
 
-  const [protocolResp, vectorResp, targetSlice] = await Promise.all([
+  const [protocolResp, vectorResp, l3TargetSlice, l7TargetSlice] = await Promise.all([
     fetch(`${CF_RADAR_BASE}/radar/attacks/layer3/summary/protocol?dateRange=7d`, { headers, signal: AbortSignal.timeout(15_000) }),
     fetch(`${CF_RADAR_BASE}/radar/attacks/layer3/summary/vector?dateRange=7d`, { headers, signal: AbortSignal.timeout(15_000) }),
-    fetchOptionalTargetLocations(),
+    fetchOptionalTargetLocations('layer3', 'DDoS L3 target locations'),
+    fetchOptionalTargetLocations('layer7', 'DDoS L7 target locations', '&mitigationProduct=DDOS'),
   ]);
 
   if (!protocolResp.ok || !vectorResp.ok) {
@@ -249,25 +256,31 @@ async function fetchDdosData(token) {
       .sort((a, b) => b.percentage - a.percentage);
   }
 
-  const topTargetLocations = [];
   let droppedUnmappedCount = 0;
   const droppedUnmappedCodes = new Set();
-  for (const item of targetSlice.items) {
-    const code = item.targetCountryAlpha2 ?? item.clientCountryAlpha2 ?? '';
-    const coords = resolveCountryCoords(code);
-    if (!coords) {
-      droppedUnmappedCount += 1;
-      if (typeof code === 'string' && code.trim()) droppedUnmappedCodes.add(code.trim().toUpperCase());
-      continue;
+  const mapTargetLocations = (items) => {
+    const locations = [];
+    for (const item of items) {
+      const code = item.targetCountryAlpha2 || item.clientCountryAlpha2 || '';
+      const coords = resolveCountryCoords(code);
+      if (!coords) {
+        droppedUnmappedCount += 1;
+        if (typeof code === 'string' && code.trim()) droppedUnmappedCodes.add(code.trim().toUpperCase());
+        continue;
+      }
+      locations.push({
+        countryCode: code,
+        countryName: item.targetCountryName || item.clientCountryName || code,
+        percentage: parseFloat(item.value) || 0,
+        latitude: coords[0],
+        longitude: coords[1],
+      });
     }
-    topTargetLocations.push({
-      countryCode: code,
-      countryName: item.targetCountryName ?? item.clientCountryName ?? code,
-      percentage: parseFloat(item.value) || 0,
-      latitude: coords[0],
-      longitude: coords[1],
-    });
-  }
+    return locations;
+  };
+
+  const topTargetLocations = mapTargetLocations(l3TargetSlice.items);
+  const topLayer7TargetLocations = mapTargetLocations(l7TargetSlice.items);
   const droppedCodesList = [...droppedUnmappedCodes].sort();
   if (droppedUnmappedCount > 0) {
     console.warn(`  CF Radar DDoS target locations: dropped ${droppedUnmappedCount} unmapped (${droppedCodesList.join(', ') || 'none'})`);
@@ -280,7 +293,8 @@ async function fetchDdosData(token) {
     dateRangeStart: meta?.dateRange?.[0]?.startTime || '',
     dateRangeEnd: meta?.dateRange?.[0]?.endTime || '',
     topTargetLocations,
-    _targetLocationsDegraded: targetSlice.degraded,
+    topLayer7TargetLocations,
+    _targetLocationsDegraded: l3TargetSlice.degraded || l7TargetSlice.degraded,
     _droppedUnmappedCount: droppedUnmappedCount,
     _droppedUnmappedCodes: droppedCodesList,
   };

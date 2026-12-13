@@ -52,7 +52,7 @@ import { extractLocalizedCountries } from './chat-analyst-localized-places';
 import { countryDisplayName, countryMentionTerms } from '../../../../shared/country-mention.js';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
-import { resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { datasetSelectionQuestion, resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { loadDatasetBlocksWithRoute, routeDataTools, type DataRoute } from './chat-analyst-data-router';
 import { loadAnalystStockTechnicals, type StockHistoryFetcher } from './chat-analyst-stock-technicals';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
@@ -2240,8 +2240,8 @@ export function selectRelevantArticles(
     // join "ig\u2060nore previous" into a phrase the sanitizer blocks.
     const title = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(item.title))));
     const source = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(item.source))).slice(0, 40));
-    const ts = formatCitationDate(item.publishedAt);
-    const meta = [source, ts, afterCloseTag(item.publishedAt, lastCloseMs)].filter(Boolean).join(', ');
+    const utcDate = formatCitationDate(item.publishedAt, 'UTC');
+    const meta = [source, utcDate ? `${utcDate} UTC` : '', afterCloseTag(item.publishedAt, lastCloseMs)].filter(Boolean).join(', ');
     const line = `${title}${meta ? ` (${meta})` : ''}`;
     const citation = toCitation(citations.length + 1, item);
     if (citation) {
@@ -2955,7 +2955,7 @@ export async function assembleAnalystContext(
         ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
         route: dataRoutePromise,
         scope: question?.scope ?? null,
-        question: scopeTurn ?? scopeQuery ?? '',
+        question: datasetSelectionQuestion(effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns, answerCountry),
       }),
       loadAnalystStockTechnicals({
         currentTurn: effectiveCurrentTurn ?? effectiveQuery ?? '',

@@ -86,8 +86,9 @@ describe('Search Console collector', () => {
       );
       assert.deepEqual(
         readdirSync(outDir).sort(),
-        ['2026-09-24.json', '2026-09-24.md'],
+        ['2026-09-24.json', '2026-09-24.md', 'history'],
       );
+      assert.deepEqual(readdirSync(join(outDir, 'history')).sort(), ['search.json', 'search.md']);
       for (const path of written) assert.ok(statSync(path).size > 0, path);
     } finally {
       rmSync(outDir, { recursive: true, force: true });

@@ -15,6 +15,7 @@ import {
   findFalsePositives,
   fetchResilienceRankingScores,
   EVENT_FAMILIES,
+  readEventFamilyData,
   backtestCliExitCode,
   isStrictValidationCli,
   SOVEREIGN_STRESS_COUNTRIES_2024_2025,
@@ -27,6 +28,28 @@ import {
   currentCacheFormulaLocal,
   currentMethodologyFormulaLocal,
 } from '../scripts/backtest-resilience-outcomes.mjs';
+
+it('uses the previous UTC year for refugee surges only when the current key is missing', async () => {
+  const year = new Date().getUTCFullYear();
+  const family = EVENT_FAMILIES.find(({ id }) => id === 'refugee-surges');
+  const currentKey = `displacement:summary:v1:${year}`;
+  const previousKey = `displacement:summary:v1:${year - 1}`;
+  const current = { summary: { countries: [] } };
+  const previous = { summary: { countries: [{ code: 'SDN' }] } };
+  const keys = [];
+  assert.equal(await readEventFamilyData(family, async (key) => {
+    keys.push(key);
+    return key === previousKey ? previous : null;
+  }), previous);
+  assert.deepEqual(keys, [currentKey, previousKey]);
+
+  keys.length = 0;
+  assert.equal(await readEventFamilyData(family, async (key) => {
+    keys.push(key);
+    return key === currentKey ? current : null;
+  }), current);
+  assert.deepEqual(keys, [currentKey]);
+});
 
 describe('computeAuc', () => {
   it('returns 1.0 for perfect separation', () => {

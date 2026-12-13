@@ -1,6 +1,11 @@
 import { isoDate } from '../food-prices.mjs';
 import { positive, priceReport } from './monthly.mjs';
 
+// data.moa.gov.tw drops non-Taiwan TCP connections (Connect Timeout from Railway
+// and non-TW proxy exits); route through a Taiwan-geolocated Decodo exit.
+export const proxy = true;
+export const proxyCountry = 'tw';
+
 export const DATA_URL = 'https://data.moa.gov.tw/Service/OpenData/FromM/FarmTransData.aspx?IsTransData=1&UnitId=037';
 /** Convert ROC transaction dates and retain traded staple crop quotes in TWD per kg. */
 export function parseTaiwan(payload) {

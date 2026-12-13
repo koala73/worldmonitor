@@ -3,6 +3,7 @@ import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client
 import { t } from '@/services/i18n';
 import { sanitizeUrl } from '@/utils/sanitize';
 import { parseLocalDate } from '@/utils/calendar-date';
+import { addLocalDays, localYmd } from '@/utils/local-date';
 import { h, replaceChildren } from '@/utils/dom-utils';
 import { isDesktopRuntime } from '@/services/runtime';
 
@@ -13,10 +14,6 @@ import { getHydratedData } from '@/services/bootstrap';
 import { ResearchServiceClient } from '@/services/generated-rpc-clients';
 
 type ViewMode = 'upcoming' | 'conferences' | 'earnings' | 'all';
-
-function localDateKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
 
 function isNotOver(event: TechEvent, todayKey: string): boolean {
   return (event.endDate || event.startDate) >= todayKey;
@@ -46,7 +43,6 @@ export class TechEventsPanel extends Panel {
     const hydrated = getHydratedData('techEvents') as ListTechEventsResponse | undefined;
     if (hydrated?.events?.length) {
       this.events = hydrated.events;
-      this.setCount(hydrated.conferenceCount || hydrated.events.filter((e: TechEvent) => e.type === 'conference').length);
       this.loading = false;
       this.render();
       return;
@@ -64,7 +60,6 @@ export class TechEventsPanel extends Panel {
       if (!this.element?.isConnected) return;
       if (!data.success) throw new Error(data.error || 'Unknown error');
       this.events = data.events;
-      this.setCount(data.conferenceCount);
       this.error = null;
     } catch (err) {
       if (this.isAbortError(err)) return;
@@ -93,8 +88,9 @@ export class TechEventsPanel extends Panel {
     }
 
     const filteredEvents = this.getFilteredEvents();
-    const todayKey = localDateKey(new Date());
+    const todayKey = localYmd(new Date());
     const upcomingConferences = this.events.filter(e => e.type === 'conference' && isNotOver(e, todayKey));
+    this.setCount(upcomingConferences.length);
     const mappableCount = upcomingConferences.filter(e => e.coords && !e.coords.virtual).length;
 
     const tabEntries: [ViewMode, string][] = [
@@ -131,8 +127,8 @@ export class TechEventsPanel extends Panel {
 
   private getFilteredEvents(): TechEvent[] {
     const now = new Date();
-    const todayKey = localDateKey(now);
-    const thirtyDaysKey = localDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30));
+    const todayKey = localYmd(now);
+    const thirtyDaysKey = localYmd(addLocalDays(now, 30));
 
     switch (this.viewMode) {
       case 'upcoming':
@@ -157,10 +153,10 @@ export class TechEventsPanel extends Panel {
     const endDate = parseLocalDate(event.endDate || event.startDate);
     const now = new Date();
 
-    const todayKey = localDateKey(now);
+    const todayKey = localYmd(now);
     const isToday = event.startDate <= todayKey && isNotOver(event, todayKey);
-    const isSoon = !isToday && startDate <= new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
-    const isThisWeek = startDate <= new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const isSoon = !isToday && event.startDate <= localYmd(addLocalDays(now, 2));
+    const isThisWeek = event.startDate <= localYmd(addLocalDays(now, 7));
 
     const dateStr = startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const endDateStr = endDate > startDate && endDate.toDateString() !== startDate.toDateString()

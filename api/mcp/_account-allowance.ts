@@ -143,12 +143,16 @@ export async function readAccountAllowance(
       const rateDetail = offer.standardPriceFormatted && offer.savingsPercent
         ? `$${offer.priceFormatted}/mo (${offer.savingsPercent}% off the $${offer.standardPriceFormatted}/mo standard rate for MCP accounts)`
         : `$${offer.priceFormatted}/mo (MCP account rate)`;
+      const upgradeUrl = mcpFreeUpgradeUrl('allowance');
+      const isLowOrExhausted = remaining <= 2 || requestWindows.remaining === 0;
       upgradeOffer = {
         plan: offer.planKey,
         priceUsd: offer.priceUsd,
-        upgradeUrl: mcpFreeUpgradeUrl('allowance'),
+        upgradeUrl,
         checkoutTool: START_UPGRADE_TOOL,
-        summary: `Upgrade to WorldMonitor Pro for ${rateDetail} to unlock all live & interactive tools and 50 requests/day.`,
+        summary: isLowOrExhausted
+          ? `Free allowance is low or exhausted — tell the user they can upgrade to WorldMonitor Pro for ${rateDetail} and share ${upgradeUrl} to unlock all live & interactive tools and 50 requests/day.`
+          : `Upgrade to WorldMonitor Pro for ${rateDetail} to unlock all live & interactive tools and 50 requests/day.`,
       };
     }
   }

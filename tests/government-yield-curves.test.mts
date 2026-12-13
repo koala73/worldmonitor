@@ -434,16 +434,18 @@ describe('GetGovernmentYieldCurve handler', () => {
     globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
       const pipeline = JSON.parse(String(init?.body)) as string[][];
       assert.ok(Array.isArray(pipeline));
-      const results = pipeline.map((command) => {
-        const key = command[1];
+      const lookup = (key: string | undefined) => {
         if (key === 'economic:yield-curve:au:v1:2024') {
-          return { result: JSON.stringify({ curves: [{ date: '2024-06-03', tenors: { '2y': 2.4 } }] }) };
+          return JSON.stringify({ curves: [{ date: '2024-06-03', tenors: { '2y': 2.4 } }] });
         }
         if (key === 'economic:yield-curve:au:v1:2013') {
-          return { result: JSON.stringify({ curves: [{ date: '2013-05-20', tenors: { '10y': 3.229 } }] }) };
+          return JSON.stringify({ curves: [{ date: '2013-05-20', tenors: { '10y': 3.229 } }] });
         }
-        return { result: null };
-      });
+        return null;
+      };
+      const results = pipeline.map(([verb, ...keys]) => (
+        verb === 'MGET' ? { result: keys.map(lookup) } : { result: lookup(keys[0]) }
+      ));
       return new Response(JSON.stringify(results), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

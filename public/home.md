@@ -80,6 +80,7 @@ Start with the short [llms.txt briefing](https://www.worldmonitor.app/llms.txt),
 - [Agent Skills](https://worldmonitor.app/.well-known/agent-skills/index.json): task-focused instructions for common country, resilience, and intelligence workflows.
 - [Agent Plugin metadata](https://www.worldmonitor.app/plugin.json): public metadata for the Agent Plugins 1.0.0 repository package. Install from https://github.com/koala73/worldmonitor (root `plugin.json`, `mcp.json`, and `skills/*/SKILL.md` live in the repository, not as sibling HTTP files).
 - [ChatGPT app](https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba): the WorldMonitor app in the ChatGPT app directory, with the news and country views.
+- [Claude MCP connector](https://claude.ai/directory/world-monitor) for live data and prompts, or the [Claude plugin](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory) for guided workflows such as country briefings and market snapshots.
 - [A2A agent card](https://worldmonitor.app/.well-known/agent-card.json): service identity and protocol discovery for agent-to-agent clients.
 - [SDK guide](https://www.worldmonitor.app/docs/sdks) and [worldmonitor CLI](https://www.npmjs.com/package/worldmonitor): supported clients for applications and shell workflows.
 

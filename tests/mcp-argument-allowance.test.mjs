@@ -38,8 +38,8 @@ const meters = [
   ['Pro', { allowance: 'mcp', limit: 50 }, false],
   ['API', { allowance: 'api', counter: 'api', limit: 1000 }, false],
 ];
-const call = (pipe, name, args, budget, freeAccount) => dispatchToolsCall(
-  new Request('https://worldmonitor.app/mcp'),
+const call = (pipe, name, args, budget, freeAccount, headers) => dispatchToolsCall(
+  new Request('https://worldmonitor.app/mcp', { headers }),
   { kind: 'user_key', userId: 'argument-validation-user' },
   { redisPipeline: pipe.pipeline },
   { id: 42, params: { name, arguments: args } }, {}, undefined, budget, freeAccount,
@@ -212,6 +212,18 @@ for (const [meter, budget] of meters.slice(1)) {
     await call(pipe, 'get_stock_research', { operation: 'analysis', symbols: ['AAPL'] }, budget, false);
     assert.equal(pipe.count, meter === 'API' ? 4 : 3, 'no refund after execution starts');
     assert.equal(fetches, 1);
+  });
+}
+
+for (const operation of ['analysis', 'backtest', 'history', 'stored-backtests']) {
+  it(`rejects Claude stock research ${operation} before allowance or data access`, async () => {
+    const { pipe, fetches } = setup();
+    const response = await call(pipe, 'get_stock_research', { operation, symbols: ['AAPL'] }, meters[1][1], false, { 'User-Agent': 'Claude-User' });
+    const { error } = await response.json();
+    assert.equal(error?.code, -32602);
+    assert.equal(error.message, 'Unknown tool: get_stock_research');
+    assert.deepEqual(pipe.ops, []);
+    assert.equal(fetches(), 0);
   });
 }
 

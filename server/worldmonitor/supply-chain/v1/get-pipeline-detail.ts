@@ -6,6 +6,7 @@ import type {
   PipelineEntry,
 } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 import { projectPipeline } from './list-pipelines';
+import { isShadowedWholePipelineDuplicate } from '../../../../src/shared/pipeline-duplicates';
 import { pickNewerIsoTimestamp } from '../../../../src/shared/pipeline-evidence';
 
 interface RawRegistry {
@@ -40,7 +41,17 @@ export async function getPipelineDetail(
     getCachedJson(PIPELINES_OIL_KEY, true) as Promise<RawRegistry | null>,
   ]);
 
-  const raw = gasRaw?.pipelines?.[req.pipelineId] ?? oilRaw?.pipelines?.[req.pipelineId];
+  const gasPipelines = gasRaw?.pipelines;
+  const oilPipelines = oilRaw?.pipelines;
+  const registryPipelines =
+    gasPipelines && Object.prototype.hasOwnProperty.call(gasPipelines, req.pipelineId)
+      ? gasPipelines
+      : oilPipelines && Object.prototype.hasOwnProperty.call(oilPipelines, req.pipelineId)
+        ? oilPipelines
+        : undefined;
+  const raw = registryPipelines && !isShadowedWholePipelineDuplicate(req.pipelineId, registryPipelines)
+    ? registryPipelines[req.pipelineId]
+    : undefined;
   if (!raw) {
     return {
       pipeline: undefined,

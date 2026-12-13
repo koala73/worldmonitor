@@ -504,6 +504,32 @@ describe('resolveOrefProxyUrl', () => {
     );
   });
 
+  it('pins a Decodo attempt config to the requested country while rotating sticky ports', () => {
+    const pinned = parseProxyConfigForAttempt('gate.decodo.com:10001:sp123:secret', 2, { country: 'TW' });
+    assert.deepEqual(pinned, {
+      host: 'gate.decodo.com',
+      port: 10003,
+      auth: 'user-sp123-country-tw:secret',
+      tls: true,
+    });
+    assert.equal(
+      parseProxyConfigForAttempt('gate.decodo.com:10000:user-sp123:secret', 1, { country: 'tw' }).auth,
+      'user-sp123-country-tw:secret',
+    );
+    assert.equal(
+      parseProxyConfigForAttempt('gate.decodo.com:10001:user-sp123-country-il:secret', 1, { country: 'tw' }).auth,
+      'user-sp123-country-il:secret',
+    );
+    assert.equal(
+      parseProxyConfigForAttempt('https://sp123:secret@proxy.example:443', 1, { country: 'tw' }).auth,
+      'sp123:secret',
+    );
+    assert.throws(
+      () => parseProxyConfigForAttempt('gate.decodo.com:10001:sp123:secret', 0, { country: 'taiwan' }),
+      /invalid proxy country code/,
+    );
+  });
+
   it('passes other providers through as before', () => {
     assert.equal(resolveOrefProxyUrl('u:p@proxy.froxy.com:9000'), 'http://u:p@proxy.froxy.com:9000');
     assert.equal(resolveOrefProxyUrl('https://u:p@proxy.example:443'), 'https://u:p@proxy.example:443');

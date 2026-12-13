@@ -37,7 +37,7 @@ describe('public domain MCP tools', () => {
   it('advertises source-shaped schemas, read-only subscription access and standard downstream weight', () => {
     const ajv = new Ajv2020({ strict: true, strictRequired: false, allowUnionTypes: true, validateFormats: false });
     const t = tool('get_gold_intelligence');
-    const validate = ajv.compile(buildPublicTool(t, { compressDescriptions: true }).outputSchema.anyOf[0]);
+    const validate = ajv.compile(buildPublicTool(t, { compressDescriptions: false }).outputSchema.anyOf[0]);
     assert.ok(validate(gold), JSON.stringify(validate.errors));
     assert.equal(toolAccess(t), 'subscription'); assert.equal(toolWeight(t), 2);
     assert.equal(t.annotations.readOnlyHint, true);
@@ -77,7 +77,7 @@ describe('public domain MCP tools', () => {
       const g = await call('get_gold_intelligence');
       assert.equal(g.goldSilverRatio, 80); assert.equal(g.unavailable, false); assert.equal(g.etfFlows, undefined);
       const ajv = new Ajv2020({ strict: true, strictRequired: false, allowUnionTypes: true, validateFormats: false });
-      const validate = ajv.compile(buildPublicTool(tool('get_gold_intelligence'), { compressDescriptions: true }).outputSchema.anyOf[0]);
+      const validate = ajv.compile(buildPublicTool(tool('get_gold_intelligence'), { compressDescriptions: false }).outputSchema.anyOf[0]);
       assert.ok(validate(g), JSON.stringify(validate.errors));
     } finally { for (const [key, value] of Object.entries(env)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
   });

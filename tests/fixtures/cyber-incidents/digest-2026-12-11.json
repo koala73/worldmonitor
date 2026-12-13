@@ -1,0 +1,518 @@
+{
+ "capturedAt": "2026-12-11T07:36:00Z",
+ "note": "Items the classifier labelled cyber in the live digests on 2026-12-11, plus two other items per digest as controls.",
+ "digests": {
+  "news:digest:v1:full:en": {
+   "categories": {
+    "asia": {
+     "items": [
+      {
+       "source": "Guardian Australia",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Australia cyber-attacks live: Taylor accuses government of failing to protect country from ’tsunami of cyber-attacks’; Burke blames AI ‘in the hands of criminal gangs’ – latest news",
+       "link": "https://www.theguardian.com/technology/live/2026/dec/11/australia-cyber-attack-live-pm-address-nation-hack-hacking-crisis-data-breaches-security-latest-news-updates",
+       "publishedAt": 1796969760000,
+       "snippet": "This blog is now closed Exclusive: Woolworths cyber-attack was far greater than reported Australian attorney general’s department hit by cyber-attack as Woolworths remains offline Albo said that “we are in an active conflict” and that fighting modern threats “is a shared responsibility”. “We are being tested constantly. Whether it be by foreign state actors or organised crime. So the threat is ver",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "NDTV",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Australia Hit By Cyberattack Tsunami: From Supermarkets To Banks, What Happened?",
+       "link": "https://www.ndtv.com/business-news/australia-hit-by-cyberattack-tsunami-from-supermarkets-to-banks-what-happened-12448792#publisher=newsstand",
+       "publishedAt": 1796970784000,
+       "snippet": "Australia Cyberattack Crisis: Australia is confronting a wave of cyberattacks that has turned a technology problem into a business and economic concern.",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "NHK (日本放送協会)",
+       "publisherName": "NHKニュース",
+       "originPublisher": "",
+       "title": "Ukrainian official says Russia is unlikely to accept a ceasefire - NHKニュース",
+       "link": "https://news.google.com/rss/articles/CBMibkFVX3lxTE1rdnY0UFJmdzY3V3E0aUFBOTh0eW5RM3JBWjFyZWZuY25mU1FTeTNVZEZxYi1HVzY3blRWZXczam83YTRfSHVkNnJnZ1ZhVEpzb1h2d1h3cjU1M09WX2c2MGdnUVI2cjJCeVFIRVZR?oc=5",
+       "publishedAt": 1796969335000,
+       "snippet": "Ukrainian official says Russia is unlikely to accept a ceasefire NHKニュース",
+       "threat": {
+        "category": "diplomatic"
+       }
+      },
+      {
+       "source": "South China Morning Post",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "China urges Europe to negotiate over trade as France warns of ‘unsustainable’ deficit",
+       "link": "https://www.scmp.com/news/china/diplomacy/article/3377694/china-urges-europe-negotiate-over-trade-france-warns-unsustainable-deficit",
+       "publishedAt": 1796972407000,
+       "snippet": "China urged Europe to resolve trade disputes through negotiation to keep bilateral ties stable, Foreign Minister Wang Yi told his French counterpart, Jean-Noel Barrot, during their talks in Beijing on Thursday. Barrot is among several senior European officials visiting the Chinese capital this week – alongside German Foreign Minister Johann Wadephul and Polish Prime Minister Donald Tusk – as Bruss",
+       "threat": {
+        "category": "economic"
+       }
+      }
+     ]
+    },
+    "politics": {
+     "items": [
+      {
+       "source": "Guardian World",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Australia cyber-attacks live: Taylor accuses government of failing to protect country from ’tsunami of cyber-attacks’; Burke blames AI ‘in the hands of criminal gangs’ – latest news",
+       "link": "https://www.theguardian.com/technology/live/2026/dec/11/australia-cyber-attack-live-pm-address-nation-hack-hacking-crisis-data-breaches-security-latest-news-updates",
+       "publishedAt": 1796969760000,
+       "snippet": "This blog is now closed Exclusive: Woolworths cyber-attack was far greater than reported Australian attorney general’s department hit by cyber-attack as Woolworths remains offline Albo said that “we are in an active conflict” and that fighting modern threats “is a shared responsibility”. “We are being tested constantly. Whether it be by foreign state actors or organised crime. So the threat is ver",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "us": {
+     "items": [
+      {
+       "source": "Reuters US",
+       "publisherName": "Reuters",
+       "originPublisher": "Reuters",
+       "title": "EXCLUSIVE: China institute accused of spy links funds research across US, Europe - Reuters",
+       "link": "https://news.google.com/rss/articles/CBMiugFBVV95cUxQbWU1bTkxY1VxZm5ZR1N1dmxWdjRfc2Vyek95YkxxT3pnVXFreGlOR2ZkZTlEUm9yRTBQajNrSEd0UXJkTEg5THNoNXJUTVNQQ19NSDhQVUFldGViR0FFa252OTdiczNRYzRodmQ2N1JJSzZKck1IVGZ6ZjhRbERYb183bVRBYkdyZy1kYUQxQUM2WTVvQlNadUhLTEoyaGttaEJoYzVLYmptczFieXJsVlFteEFDZFJPWXc?oc=5",
+       "publishedAt": 1796970776000,
+       "snippet": "EXCLUSIVE: China institute accused of spy links funds research across US, Europe Reuters",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "europe": {
+     "items": [
+      {
+       "source": "Reuters — Portugal",
+       "publisherName": "Reuters",
+       "originPublisher": "Reuters",
+       "title": "EXCLUSIVE: China institute accused of spy links funds research across US, Europe - Reuters",
+       "link": "https://news.google.com/rss/articles/CBMiugFBVV95cUxQbWU1bTkxY1VxZm5ZR1N1dmxWdjRfc2Vyek95YkxxT3pnVXFreGlOR2ZkZTlEUm9yRTBQajNrSEd0UXJkTEg5THNoNXJUTVNQQ19NSDhQVUFldGViR0FFa252OTdiczNRYzRodmQ2N1JJSzZKck1IVGZ6ZjhRbERYb183bVRBYkdyZy1kYUQxQUM2WTVvQlNadUhLTEoyaGttaEJoYzVLYmptczFieXJsVlFteEFDZFJPWXc?oc=5",
+       "publishedAt": 1796970776000,
+       "snippet": "EXCLUSIVE: China institute accused of spy links funds research across US, Europe Reuters",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "tech": {
+     "items": [
+      {
+       "source": "Ars Technica",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Critical Windows vulnerability is under mass exploitation by a hacker free-for-all",
+       "link": "https://arstechnica.com/security/2026/12/critical-windows-vulnerability-is-under-mass-exploitation-by-dozens-of-adversaries/",
+       "publishedAt": 1796936573000,
+       "snippet": "A critical Windows vulnerability is under mass exploitation by dozens of distinct adversaries who are attempting—successfully, in many cases—to breach organizations’ cloud infrastructure, steal their credentials, and install cryptominers and other types of malware. Microsoft patched the vulnerability on Tuesday as part of its monthly update cycle. Tracked as CVE-2026-142748 and under the name Neme",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "finance": {
+     "items": [
+      {
+       "source": "CNBC",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Quantumania: How quantum computers work and why they could threaten digital security",
+       "link": "https://www.cnbc.com/2026/12/11/quantum-computing-digital-security-threat.html",
+       "publishedAt": 1796968934000,
+       "snippet": "Here's how quantum computers could break some of today's encryption and why AI discoveries are prompting companies to upgrade their digital defenses.",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "africa": {
+     "items": [
+      {
+       "source": "ThisDay",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "How Cyber Attacks Compromised Nigeria Immigration, Exposed Passport Data of Blair, Johnson, Harry, Meghan, Others",
+       "link": "https://www.thisdaylive.com/2026/12/11/how-cyber-attacks-compromised-nigeria-immigration-exposed-passport-data-of-blair-johnson-harry-meghan-others/",
+       "publishedAt": 1796963651000,
+       "snippet": "• NIS confirms attack, says problem fixed since 2025 •Ethiopia, Ghana, Fiji, Sri Lanka, Zambia also affected •Vulnerabilities caused by basic security lapses like ‘authentication checks Emmanuel Addeh in Abuja Sensitive passport details and travel records belonging to former British Prime Ministers Tony Blair and Boris Johnson, Prince Harry and his wife, Meghan Markle, as well as other prominent g",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "intel": {
+     "items": [
+      {
+       "source": "Military Times",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "US Air Force restricts software delivery platform after discovering Chinese code, sources say",
+       "link": "https://www.militarytimes.com/news/your-military/2026/12/10/us-air-force-restricts-software-delivery-platform-after-discovering-chinese-code-sources-say/",
+       "publishedAt": 1796927055000,
+       "snippet": "The U.S. Air Force has restricted access to its flagship software delivery platform, Platform One, after an AI firm discovered Chinese-made code inside some of its programs, according to two people familiar with the matter. American Intelligence, an AI company that focuses on national security work, disclosed the discovery to the military around November, according to a third person and a Nov. 27 ",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "Defense News",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "US Air Force restricts software delivery platform after discovering Chinese code, sources say",
+       "link": "https://www.defensenews.com/cyber/2026/12/10/us-air-force-restricts-software-delivery-platform-after-discovering-chinese-code-sources-say/",
+       "publishedAt": 1796927055000,
+       "snippet": "The U.S. Air Force has restricted access to its flagship software delivery platform, Platform One, after an AI firm discovered Chinese-made code inside some of its programs, according to two people familiar with the matter. American Intelligence, an AI company that focuses on national security work, disclosed the discovery to the military around November, according to a third person and a Nov. 27 ",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "news:digest:v1:tech:en": {
+   "categories": {
+    "tech": {
+     "items": [
+      {
+       "source": "Ars Technica",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Critical Windows vulnerability is under mass exploitation by a hacker free-for-all",
+       "link": "https://arstechnica.com/security/2026/12/critical-windows-vulnerability-is-under-mass-exploitation-by-dozens-of-adversaries/",
+       "publishedAt": 1796936573000,
+       "snippet": "A critical Windows vulnerability is under mass exploitation by dozens of distinct adversaries who are attempting—successfully, in many cases—to breach organizations’ cloud infrastructure, steal their credentials, and install cryptominers and other types of malware. Microsoft patched the vulnerability on Tuesday as part of its monthly update cycle. Tracked as CVE-2026-142748 and under the name Neme",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "Engadget",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Jensen Huang tells lawmakers what NVIDIA plans to do about chips being diverted to China",
+       "link": "https://www.engadget.com/2342845/jensen-huang-tells-lawmakers-what-nvidia-plans-to-do-about-chips-being-diverted-to-china/",
+       "publishedAt": 1796939567000,
+       "snippet": "The company plans to maintain ownership of its systems as well as more thoroughly tracking their whereabouts.",
+       "threat": {
+        "category": "tech"
+       }
+      },
+      {
+       "source": "TechMeme",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "A look at growing data center protests in India, threatening $200B+ in planned investments by the Ambani and Adani families, Google, Amazon, and others (Bloomberg)",
+       "link": "https://www.techmeme.com/261211/p2#a261211p2",
+       "publishedAt": 1796972700000,
+       "snippet": "Bloomberg : A look at growing data center protests in India, threatening $200B+ in planned investments by the Ambani and Adani families, Google, Amazon, and others &mdash; India's government is betting big on AI data centers, with Amazon, Google and local titans pouring in billions.",
+       "threat": {
+        "category": "protest"
+       }
+      }
+     ]
+    },
+    "ai": {
+     "items": [
+      {
+       "source": "AI Weekly",
+       "publisherName": "TVC News",
+       "originPublisher": "",
+       "title": "CrowdStrike Warns Of Major Chinese Cyber Campaign Powered By Artificial Intelligence - - TVC News",
+       "link": "https://news.google.com/rss/articles/CBMirAFBVV95cUxQOWFOTUR2cEVtWlJBaVUyT3JSSjdkWW44SG56cV9fRW82NzBsMF9wejZleTV6QUl6RG5qWHRqV2RIRF83bDBPVW05QjY3N29XNkhyZHo3WmMxd3hSaHVrYklDcEhaeGZHX0hTM3BDTGNDRDN3VWZXa2ZoUllYYmdRZjl3OFh1YlczTFp2ckRKOEg0Y3h1d01DUERRYXZvd0hSOGRQNmZXSWs0ZURJ?oc=5",
+       "publishedAt": 1796969760000,
+       "snippet": "CrowdStrike Warns Of Major Chinese Cyber Campaign Powered By Artificial Intelligence - TVC News",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "regionalStartups": {
+     "items": [
+      {
+       "source": "The Next Web",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Changi Airport hack exposes passport data of 1.7 million passengers",
+       "link": "https://thenextweb.com/news/changi-airport-hack-passport-data-1-7-million-passengers",
+       "publishedAt": 1796937240000,
+       "snippet": "Singapore’s Changi Airport is warning travellers to watch for scams after hackers took their booking records, its operator said on Thursday. Changi Airport Group found the intrusion on 6 December. It went public four days later. The attackers got into one of the group’s cloud computing environments, which hosts support systems, the company said in [&hellip;] This story continues at The Next Web",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "security": {
+     "items": [
+      {
+       "source": "Krebs Security",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Microsoft Patches 1,300+ Flaws, Warns of Exchange Zero-Day",
+       "link": "https://krebsonsecurity.com/2026/12/microsoft-patches-1300-flaws-warns-of-exchange-zero-day/",
+       "publishedAt": 1796776934000,
+       "snippet": "Microsoft today released updates to plug more than 1,300 security holes in Windows and related software, the second-largest Patch Tuesday ever for Redmond. The software giant also warned that attackers are exploiting a critical, as-yet unpatched bug in Outlook Web Access to read or send email from vulnerable Exchange Server mailboxes. Shutterstock.com: @awstoys. The closing Patch Tuesday for 2026 ",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "The Hacker News",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Microsoft Releases Emergency Patch for Another Actively Exploited IIS Remote Code Execution Flaw",
+       "link": "https://thehackernews.com/2026/12/microsoft-releases-emergency-patch-for.html",
+       "publishedAt": 1796965434000,
+       "snippet": "Microsoft has released an out-of-band security update for a critical vulnerability affecting Internet Information Services (IIS) that has been exploited in the wild. The vulnerability, CVE-2026-105519 (CVSS score: 8.1), is a case of remote code execution arising from improper resolution of path equivalence. \"Successful exploitation requires an affected application to use ASP.NET Forms",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "The Hacker News",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Critical Fortinet Flaw Allowing Unauthenticated Code Execution Under Active Exploitation",
+       "link": "https://thehackernews.com/2026/12/critical-fortinet-flaw-allowing.html",
+       "publishedAt": 1796928265000,
+       "snippet": "A critical vulnerability impacting Fortinet FortiManager and FortiAnalyzer has come under active exploitation in the wild, the company has disclosed. Tracked as CVE-2026-147577 (CVSS score: 9.6), the flaw refers to a case of authentication bypass in the administrative interface. \"An improper authentication [CWE-287] vulnerability in FortiManager and FortiAnalyzer may allow an unauthenticated",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "The Hacker News",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Palo Alto Networks Warns of Exploited PAN-OS SAML Flaw That Can Disrupt Firewalls",
+       "link": "https://thehackernews.com/2026/12/palo-alto-networks-warns-of-exploited.html",
+       "publishedAt": 1796926708000,
+       "snippet": "Palo Alto Networks has disclosed details of a critical security flaw in PAN-OS software that has come under active exploitation in the wild. The vulnerability, tracked as CVE-2026-0342 (CVSS score: 8.3), has been described as an improper signature validation flaw. \"An improper validation vulnerability in the SAML authentication feature of Palo Alto Networks PAN-OS software allows an",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "The Hacker News",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "ThreatsDay: NVIDIA Zero-Click RCE, Linux Backdoor Returns, Antivirus-Killing Driver + 18 More Stories",
+       "link": "https://thehackernews.com/2026/12/threatsday-nvidia-zero-click-rce-linux.html",
+       "publishedAt": 1796926022000,
+       "snippet": "How much of a cyber attack can happen without anything looking out of place? Quite a bit, judging by this week's stories. Even a genuine website, a routine software update, or a tool meant to stop malware can end up helping the wrong people. There’s also a strange gap between what attackers are already doing with AI and what researchers are still trying to understand about it. Meanwhile, some",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "The Hacker News",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Python Library With 238 Million Monthly Downloads Has Unpatched Code Execution Flaws",
+       "link": "https://thehackernews.com/2026/12/python-library-with-238-million-monthly.html",
+       "publishedAt": 1796924598000,
+       "snippet": "Unpatched flaws in orjson, a widely used JSON library for Python, can let attackers run their own code and change what applications read from the JSON they parse, the security firm Trail of Bits and OpenAI said today. The attacks work when an application serializes or parses data that an attacker can influence, and both teams demonstrated them in testing. No fixed orjson release exists, and the",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "Dark Reading",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Emperador Ransomware Attack Spills From One Company to Another",
+       "link": "https://www.darkreading.com/cyberattacks-data-breaches/emperador-ransomware-attack-one-company-another",
+       "publishedAt": 1796920382000,
+       "snippet": "The Imperialis threat group used credentials obtained from one intrusion to target a sister company in a coordinated attack.",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "policy": {
+     "items": [
+      {
+       "source": "Politico Tech",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Congress asks for billions for NSA after encryption threat briefings",
+       "link": "https://www.politico.com/news/2026/12/10/nsa-congress-briefings-ai-encryption-billions-01206043",
+       "publishedAt": 1796951976000,
+       "snippet": "U.S. intelligence officials have been briefing members of Congress on AI and threats to encryption in recent days.",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "China Tech Policy",
+       "publisherName": "Inshorts",
+       "originPublisher": "",
+       "title": "CIA shares top-secret China AI intel with US tech firms: Report - Inshorts",
+       "link": "https://news.google.com/rss/articles/CBMinwFBVV95cUxPUEhvRXd6YlEtMlZtelJVcS1scEtyaXRlazZOZjVEV1UyX2VEbjFzRnZRZk5GLTFESTJBR1U5SU9TMUpDYTJhYzB0aVZUcm55YjJJVmRwaC16WHpFLUhEb3o0UWstZFU2Z3IweDA4djBWSmZ6UUpPQTBrUjdfcTEyWEVkVndlTEQ5amtOakgxOXNxMkZiQkw2c0Naam1KamM?oc=5",
+       "publishedAt": 1796899547000,
+       "snippet": "CIA shares top-secret China AI intel with US tech firms: Report Inshorts",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "github": {
+     "items": [
+      {
+       "source": "GitHub Blog",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Update on the May 2026 GitHub security incident",
+       "link": "https://blog.github.com/security/update-on-the-may-2026-github-security-incident/",
+       "publishedAt": 1796940104000,
+       "snippet": "GitHub is publishing this update of a previously reported May 2026 data exfiltration incident to provide customers and the broader community with a clear account of what happened, what we learned, and the actions we have taken to protect our systems from similar threats. We are publishing this update now because we have completed the extensive review of the data copied during the incident and noti",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "Open Source News",
+       "publisherName": "IBM Newsroom",
+       "originPublisher": "",
+       "title": "IBM and Red Hat Remediate More Than 1,000 Previously Unknown Vulnerabilities in Push to Secure Open Source Software - IBM Newsroom",
+       "link": "https://news.google.com/rss/articles/CBMi5gFBVV95cUxNSWhNTmU3QkZ6UktJRTl5ME03M3dFV083bUEyWFViSWtaSXhvcHFhUHZkdXh2T3FMMEZqckVBdDl4a2NkbjM0WjNneHptZUNTVVB6b3M2QkxEVVdROHd6eHFxeWYwUGRvRnoxM3NzamhnVEotazE2WWdXQVUyNm0yWjVDRm52YW8tQWprZEdvTjA4T1I1Vnl0NWhFLVlMSllqMkJqNV95cFFNY0xLLUo3dTQyOExFQ1pwenIzVkdycTd0bzU3NDNkMnFwQVo2SWVRdGE1bFFCNzRDVWdCTENaVno0bWZ0Zw?oc=5",
+       "publishedAt": 1796912898000,
+       "snippet": "IBM and Red Hat Remediate More Than 1,000 Previously Unknown Vulnerabilities in Push to Secure Open Source Software IBM Newsroom",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "finance": {
+     "items": [
+      {
+       "source": "CNBC Tech",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Trump cyber director nominee Kirsten Davies says threat level greatest in 'history'",
+       "link": "https://www.cnbc.com/2026/12/10/trump-cyber-nominee-kirsten-davies-ai-threat-level.html",
+       "publishedAt": 1796944199000,
+       "snippet": "Kirsten Davies, the nominee to be the top U.S. cybersecurity official, sounded the alarm on threats at her confirmation hearing.",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "CNBC Tech",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Quantumania: How quantum computers work and why they could threaten digital security",
+       "link": "https://www.cnbc.com/2026/12/11/quantum-computing-digital-security-threat.html",
+       "publishedAt": 1796968934000,
+       "snippet": "Here's how quantum computers could break some of today's encryption and why AI discoveries are prompting companies to upgrade their digital defenses.",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "dev": {
+     "items": [
+      {
+       "source": "Lobsters",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "GitLab Pushes a Prompt Injection to Every Instance",
+       "link": "https://blog.dera.page/posts/gitlab-pushes-a-prompt-injection-to-every-instance/",
+       "publishedAt": 1796961881000,
+       "snippet": "",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "Lobsters",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Breaking HDCP 2.x - Keys in the Firmware",
+       "link": "https://binary.ninja/2026/12/10/breaking-hdcp-2x-keys-in-the-firmware.html",
+       "publishedAt": 1796970501000,
+       "snippet": "",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "outages": {
+     "items": [
+      {
+       "source": "AWS Status",
+       "publisherName": "Latin Times",
+       "originPublisher": "",
+       "title": "Unemployment portals in at least 17 states targeted as separate vendor shutdown threatens some state paychecks - Latin Times",
+       "link": "https://news.google.com/rss/articles/CBMijwFBVV95cUxPcC0xM0puWTJvWElmNHAzNk1YbnFKYmJGbEtjVkQ2Y1RIeWdoRXpYOXR3d1BOUVctanF0Z3RxcVpHZG42Rld3SHpkbTN3VUdjT1p1UnJLOHNmUG9JSkkycEZJd1E2djNzd0huczJ6cE84VW1hUklKMDQzaUhueGpLWWtybkhLMEhBSk81U0p4MA?oc=5",
+       "publishedAt": 1796957939000,
+       "snippet": "Unemployment portals in at least 17 states targeted as separate vendor shutdown threatens some state paychecks Latin Times",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "AWS Status",
+       "publisherName": "Briefs Finance",
+       "originPublisher": "",
+       "title": "College Board CSS Profile Breach Hits Aid Deadlines - Briefs Finance",
+       "link": "https://news.google.com/rss/articles/CBMikgFBVV95cUxQd2x3TzJQRFM3UDIyaWxnajUyMmY4bFphZ21TWFpPemRtakJnckVwSlJ2YnUwamIwcFlOM3YtV1B1Tno1elVrYmJ3Mk12YjRTel9hU1NaSkQxcTA3R2gyWVoxaUFCZzRIMXdMQ0ZqWDJldmhUWHkyMl9Yc3F1TTZrSUN2Rl9TVFkyblFKN3BOV3hYUQ?oc=5",
+       "publishedAt": 1796951160000,
+       "snippet": "College Board CSS Profile Breach Hits Aid Deadlines Briefs Finance",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    },
+    "thinktanks": {
+     "items": [
+      {
+       "source": "CSIS Tech",
+       "publisherName": "CSIS | Center for Strategic and International Studies",
+       "originPublisher": "",
+       "title": "Foreign Adversaries Are Targeting AI and Tech Companies. It’s Time to Shore Up Defenses - CSIS | Center for Strategic and International Studies",
+       "link": "https://news.google.com/rss/articles/CBMirgFBVV95cUxOc3pCY0l0dlRxVmlsSWZQX3JyU2JHTnlXdUdWS3dKOFVwM3Z3a0lIdnhPelBLTnBzNE9hdkRzS0dHX2trcXNtem5lZjRySm5VTkhKYnFwS1h1U0pOdk9PeWNldl9XdnI1bG4zVnNmalQwYWN6Ri1Sdm5hd2JLSzVpVnFueHJlN1RRR3E1U2RKak5iblB1dTd3dmVOSWZYTXQ3c1VLUmJhSm1taC04MXc?oc=5",
+       "publishedAt": 1796914267000,
+       "snippet": "Foreign Adversaries Are Targeting AI and Tech Companies. It’s Time to Shore Up Defenses CSIS | Center for Strategic and International Studies",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "CSIS Tech",
+       "publisherName": "CSIS | Center for Strategic and International Studies",
+       "originPublisher": "",
+       "title": "NDAA Brings Jensen-gate Full Circle, New California AI bills + The NSA’s Encryption Fears - CSIS | Center for Strategic and International Studies",
+       "link": "https://news.google.com/rss/articles/CBMisgFBVV95cUxOUTZXZHZPMUZac1lWQ0ZyWHFpOXJzRnVsRlRGMklGdGZZSVFDbmd3N09mYXN0SXdTSVhEZ2d3OFdaOGJtQXhOYllPVjd3Z0lBYVBlcjVTRzU1RGlhZUhEZTBMTUpOQ0FOWmhELVAtbXRONkVabnNhYlpPM1AwemJOdk1GV3QwSFQ1WU1qTVpBMmxrbDQtdnVpWUlFTmJJWG5VQ0JlMU9KZzVvWlgwS3dqOFVn?oc=5",
+       "publishedAt": 1796913778000,
+       "snippet": "NDAA Brings Jensen-gate Full Circle, New California AI bills + The NSA’s Encryption Fears CSIS | Center for Strategic and International Studies",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

@@ -934,12 +934,12 @@ describe('news digest methodology parity', () => {
     );
     assert.match(
       latestBriefApiHeader,
-      /\{ status: 'ready', issueDate, issueSlot, dateLong, greeting,\s*\*\s+threadCount, magazineUrl \}/,
+      /\{ status: 'ready', issueDate, issueSlot, dateLong, greeting,\s*\*\s+threadCount, magazineUrl(, trialEndsAt\?)? \}/,
       'latest-brief header must document the ready response shape including status and issueSlot',
     );
     assert.match(
       latestBriefApiHeader,
-      /\{ status: 'composing', issueDate, issueSlot\? \}/,
+      /\{ status: 'composing', issueDate, issueSlot\?(, trialEndsAt\?)? \}/,
       'latest-brief header must document the composing response shape including issueDate and optional issueSlot',
     );
     assert.match(

@@ -290,6 +290,7 @@ function topicKeyForStory(story, originalIndex) {
  * @returns {Array<Record<string, unknown>>}
  */
 function orderBriefCandidates(stories, allowed, rankedStoryHashes, onOrder) {
+  const hasLlmRanking = Array.isArray(rankedStoryHashes) && rankedStoryHashes.length > 0;
   const annotated = stories.map((story, originalIndex) => {
     const threatLevel = normaliseThreatLevel(story?.threatLevel);
     const severityRank = threatLevel ? (SEVERITY_RANK[threatLevel] ?? Infinity) : Infinity;
@@ -302,6 +303,7 @@ function orderBriefCandidates(stories, allowed, rankedStoryHashes, onOrder) {
       threatLevel,
       severityRank,
       eligible,
+      followed: story?.followedBoost === true,
       rank,
       leadDiplomacyOverride: eligible &&
         rank === 0 &&
@@ -323,6 +325,7 @@ function orderBriefCandidates(stories, allowed, rankedStoryHashes, onOrder) {
         bestSeverityRank: Infinity,
         bestSeverityCount: 0,
         eligibleCount: 0,
+        hasFollowed: false,
         // Sentinel for all-ineligible blocks. The comparator's !==
         // guard prevents `-Infinity - -Infinity` from producing NaN.
         maxScore: -Infinity,
@@ -340,6 +343,7 @@ function orderBriefCandidates(stories, allowed, rankedStoryHashes, onOrder) {
     block.firstIndex = Math.min(block.firstIndex, item.originalIndex);
     if (item.eligible) {
       block.eligibleCount += 1;
+      if (item.followed) block.hasFollowed = true;
       block.maxScore = Math.max(block.maxScore, item.score);
       block.bestLlmRank = Math.min(block.bestLlmRank, item.rank);
       if (item.leadDiplomacyOverride) {
@@ -364,6 +368,7 @@ function orderBriefCandidates(stories, allowed, rankedStoryHashes, onOrder) {
     if (a.bestSeverityRank !== b.bestSeverityRank) return a.bestSeverityRank - b.bestSeverityRank;
     if (a.bestSeverityCount !== b.bestSeverityCount) return b.bestSeverityCount - a.bestSeverityCount;
     if (a.eligibleCount !== b.eligibleCount) return b.eligibleCount - a.eligibleCount;
+    if (!hasLlmRanking && a.hasFollowed !== b.hasFollowed) return a.hasFollowed ? -1 : 1;
     if (a.maxScore !== b.maxScore) return b.maxScore - a.maxScore;
     if (a.bestLlmRank !== b.bestLlmRank) return a.bestLlmRank - b.bestLlmRank;
     return a.firstIndex - b.firstIndex;
@@ -375,6 +380,7 @@ function orderBriefCandidates(stories, allowed, rankedStoryHashes, onOrder) {
       if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
       if (a.leadDiplomacyOverride !== b.leadDiplomacyOverride) return a.leadDiplomacyOverride ? -1 : 1;
       if (a.severityRank !== b.severityRank) return a.severityRank - b.severityRank;
+      if (!hasLlmRanking && a.followed !== b.followed) return a.followed ? -1 : 1;
       if (a.rank !== b.rank) return a.rank - b.rank;
       if (a.score !== b.score) return b.score - a.score;
       return a.originalIndex - b.originalIndex;

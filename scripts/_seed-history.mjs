@@ -674,6 +674,12 @@ export function projectHistoryIngestHealth(previous, { domain, resource, runId, 
     lastSuccessAt,
     lastErrorCode: record.lastErrorCode,
   };
+  // /api/health reads an uppercase code for the current alarm. A lossy run
+  // can also be degraded, but its retained lastErrorCode describes an older run.
+  if (alarming && meta.sourceState === 'degraded'
+      && typeof record.lastErrorCode === 'string' && /^[a-z0-9_]{1,64}$/i.test(record.lastErrorCode)) {
+    meta.errorCode = record.lastErrorCode.toUpperCase();
+  }
 
   return { record, meta };
 }

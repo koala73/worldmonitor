@@ -10,6 +10,7 @@ import { selectDigestChannelContent } from '../scripts/lib/digest-channel-conten
 import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared/brief-strings.js';
 import { truncateForDisplay } from '../shared/brief-text.js';
 import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
+import { claimDigestDelivery } from '../scripts/lib/digest-redis-batch.mjs';
 
 const require = createRequire(import.meta.url);
 const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
@@ -136,6 +137,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         return Response.json([{ channelType: 'email', email: 'owner@example.com', userId: 'owner', unsubscribeUrls: { brief: unsubscribeUrl }, verified: proof !== 'unverified', ...(proof === 'legacy' ? {} : { emailOwnership: 'verified_account' }) }]);
       },
       fetchDigestRules, parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      claimDigestDelivery, redisPipeline: async () => [{ result: 1 }],
       fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
       composeBriefsForRun: async () => ({ briefByUser: new Map(), composeSuccess: 0, composeFailed: 0 }),
       readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),

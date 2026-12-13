@@ -199,6 +199,7 @@ export interface ListInternetDdosAttacksResponse {
   dateRangeStart: string;
   dateRangeEnd: string;
   topTargetLocations: DdosLocationHit[];
+  topLayer7TargetLocations: DdosLocationHit[];
 }
 
 export interface DdosAttackSummaryEntry {
@@ -235,6 +236,30 @@ export interface TrafficAnomaly {
   locationName: string;
   latitude: number;
   longitude: number;
+}
+
+export interface ListInternetConnectivityRequest {
+  country: string;
+}
+
+export interface ListInternetConnectivityResponse {
+  countries: CountryConnectivity[];
+  fetchedAt: number;
+}
+
+export interface CountryConnectivity {
+  countryCode: string;
+  countryName: string;
+  band: string;
+  activeProbing?: ConnectivitySignal;
+  bgp?: ConnectivitySignal;
+}
+
+export interface ConnectivitySignal {
+  band: string;
+  ratio: number;
+  latestAt: number;
+  reason: string;
 }
 
 export type CableHealthStatus = "CABLE_HEALTH_STATUS_UNSPECIFIED" | "CABLE_HEALTH_STATUS_OK" | "CABLE_HEALTH_STATUS_DEGRADED" | "CABLE_HEALTH_STATUS_FAULT";
@@ -300,6 +325,7 @@ export interface InfrastructureServiceHandler {
   listTemporalAnomalies(ctx: ServerContext, req: ListTemporalAnomaliesRequest): Promise<ListTemporalAnomaliesResponse>;
   listInternetDdosAttacks(ctx: ServerContext, req: ListInternetDdosAttacksRequest): Promise<ListInternetDdosAttacksResponse>;
   listInternetTrafficAnomalies(ctx: ServerContext, req: ListInternetTrafficAnomaliesRequest): Promise<ListInternetTrafficAnomaliesResponse>;
+  listInternetConnectivity(ctx: ServerContext, req: ListInternetConnectivityRequest): Promise<ListInternetConnectivityResponse>;
 }
 
 export function createInfrastructureServiceRoutes(
@@ -814,6 +840,53 @@ export function createInfrastructureServiceRoutes(
 
           const result = await handler.listInternetTrafficAnomalies(ctx, body);
           return new Response(JSON.stringify(result as ListInternetTrafficAnomaliesResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/infrastructure/v1/list-internet-connectivity",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const url = new URL(req.url, "http://localhost");
+          const params = url.searchParams;
+          const body: ListInternetConnectivityRequest = {
+            country: params.get("country") ?? "",
+          };
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("listInternetConnectivity", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.listInternetConnectivity(ctx, body);
+          return new Response(JSON.stringify(result as ListInternetConnectivityResponse), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });

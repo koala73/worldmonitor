@@ -136,7 +136,8 @@ const STUB_FIXTURES = {
 };
 
 // What a strict MCP client does: validate `structuredContent` against the
-// schema `tools/list` ADVERTISED, with a full JSON Schema validator. The mini
+// schema `describe_tool` ADVERTISES (tools/list leaves outputSchema out), with
+// a full JSON Schema validator. The mini
 // validator above skips `oneOf`, `const`, `pattern` and numeric bounds, all of
 // which the registry uses, so equality with the text alone would let a response
 // violate its published schema and still pass. Same Ajv options as
@@ -297,8 +298,7 @@ describe('api/mcp.ts — per-tool output contract (envelope-shape, all registry 
         `${name}: structuredContent must be the document content[0].text serializes`,
       );
 
-      const publicTool = mod.TOOL_LIST_RESPONSE.find((t) => t.name === name);
-      assert.ok(publicTool, `${name} missing from tools/list`);
+      const publicTool = mod.buildPublicTool(tool, { compressDescriptions: false });
       const validateAdvertised = advertisedValidator(publicTool);
       assert.ok(
         validateAdvertised(body.result.structuredContent),

@@ -2024,18 +2024,22 @@ describe('welcome landing page routing', () => {
     }
   });
 
-  it('sends /chatgpt to the ChatGPT plugin listing with a temporary redirect', () => {
-    const listing = 'https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba';
-    for (const host of ['www.worldmonitor.app', 'worldmonitor.app']) {
-      for (const path of ['/chatgpt', '/chatgpt/']) {
-        const redirect = firstRedirectFor({ host, path });
-        assert.ok(redirect, `expected a redirect for ${host}${path}`);
-        assert.equal(redirect.destination, listing);
-        // Temporary: OpenAI assigns the listing ID, so a cached 308 would outlive a re-listing.
-        assert.equal(redirect.permanent, false);
+  for (const [shortcut, listing] of [
+    ['/chatgpt', 'https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba'],
+    ['/claude', 'https://claude.ai/customize/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory?via=directory'],
+  ]) {
+    it(`sends ${shortcut} to the plugin listing with a temporary redirect`, () => {
+      for (const host of ['www.worldmonitor.app', 'worldmonitor.app']) {
+        for (const path of [shortcut, `${shortcut}/`]) {
+          const redirect = firstRedirectFor({ host, path });
+          assert.ok(redirect, `expected a redirect for ${host}${path}`);
+          assert.equal(redirect.destination, listing);
+          // A cached 308 would outlive a change to the directory listing ID.
+          assert.equal(redirect.permanent, false);
+        }
       }
-    }
-  });
+    });
+  }
 
   it('redirects bare /docs to the docs home permanently, with or without a trailing slash', () => {
     for (const source of ['/docs', '/docs/']) {
@@ -5697,8 +5701,8 @@ describe('docs host scoping — Mintlify proxy is www-only (#5345)', () => {
 });
 
 describe('OAuth callback and widget sandbox headers', () => {
-  it('Slack and Discord callbacks cannot be framed and allow no base, form or object targets', () => {
-    for (const source of ['/api/slack/oauth/callback', '/api/discord/oauth/callback']) {
+  it('Slack, Discord and Notion callbacks cannot be framed and allow no base, form or object targets', () => {
+    for (const source of ['/api/slack/oauth/callback', '/api/discord/oauth/callback', '/api/notion/oauth/callback']) {
       const csp = getHeaderValueForSource(source, 'Content-Security-Policy') ?? '';
       for (const directive of ["frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'", "object-src 'none'"]) {
         assert.ok(csp.includes(directive), `${source} CSP must include ${directive}`);
@@ -6412,6 +6416,34 @@ describe('Google Connected Apps verification route', () => {
   it('would catch a wildcard rule that does not name the file', () => {
     for (const source of ['/.well-known/(.*)', '/.well-known/:path*', '/:path*']) {
       assert.equal(sourceToRegExp(source).test(path), true, `${source} must be modelled as matching ${path}`);
+    }
+  });
+});
+
+// Muse (Meta) verifies control of the MCP host by fetching
+// https://worldmonitor.app/.well-known/muse-challenge/<token> over HTTPS. It
+// needs HTTP 200 with no redirect or sign-in, and a plain-text body holding
+// only `muse-challenge=<token>`. The connector portal issues the token.
+describe('Muse connector verification route', () => {
+  const dir = resolve(__dirname, '../public/.well-known/muse-challenge');
+  const tokens = readdirSync(dir).filter((name) => !name.startsWith('.'));
+
+  it('holds one plain-text file per token, containing only that token', () => {
+    assert.ok(tokens.length > 0, 'at least one challenge file is published');
+    for (const token of tokens) {
+      assert.match(token, /^[0-9a-f]{64}$/, `${token} is a portal-issued token`);
+      assert.equal(readFileSync(join(dir, token), 'utf-8').trim(), `muse-challenge=${token}`);
+    }
+  });
+
+  it('is served directly as plain text on the MCP host', () => {
+    for (const token of tokens) {
+      const path = `/.well-known/muse-challenge/${token}`;
+      for (const host of ['worldmonitor.app', 'www.worldmonitor.app']) {
+        assert.equal(firstRedirectFor({ host, path }), null, `${host}${path} must not redirect`);
+        assert.equal(firstRewriteFor({ host, path }), null, `${host}${path} must serve the static file`);
+      }
+      assert.equal(effectiveHeader(path, 'content-type'), 'text/plain; charset=utf-8');
     }
   });
 });

@@ -139,3 +139,21 @@ export declare function validateDeclarativeSensorSpec(
 export declare function clampForecastProbability(value: number): number;
 export declare function extractSafeHostname(rawUrl: unknown, fallbackDomain?: string): string;
 export declare function projectSensorSummary(raw: unknown): ProjectedZeroDaySensorSummary | undefined;
+export declare const RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE: string;
+export declare function isRecalibratedTripwireCondition(condition: unknown): boolean;
+export interface ShadowCohortInvestigationAnchor {
+  investigationId?: unknown;
+  status?: unknown;
+  shadowOnly?: unknown;
+  shadowEnteredAt?: unknown;
+  createdAt?: unknown;
+  tripwireCondition?: unknown;
+}
+export declare function findShadowCohortStart(
+  investigations: ReadonlyArray<ShadowCohortInvestigationAnchor | null | undefined>,
+): number | null;
+export declare function filterShadowCohortBrierRecords<T extends { investigationId?: unknown }>(
+  brierRecords: ReadonlyArray<T>,
+  investigations: ReadonlyArray<ShadowCohortInvestigationAnchor | null | undefined>,
+  cohortStart?: number | null,
+): T[];

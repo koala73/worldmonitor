@@ -64,6 +64,9 @@ function ciiColor(t, score) {
 
 // --- registry -----------------------------------------------------------------
 
+/** A bounded or estimated chip count keeps its qualifier, as in the web popup. */
+const CHIP_BASIS_PREFIX = { minimum: '≥', maximum: '≤', estimated: '~' };
+
 export const LAYERS = [
   // Infrastructure
   {
@@ -121,7 +124,7 @@ export const LAYERS = [
   },
   {
     id: 'datacenters', group: 'infra', label: 'AI data centers', glyph: '▪', kind: 'point', on: false, color: 'accent3',
-    build: ({ catalog, t }) => (catalog.layers?.datacenters || []).map((d) => ({ id: `dc:${d.id}`, name: d.name, lat: d.lat, lon: d.lon, glyph: '▪', color: d.status === 'existing' ? t.accent3 : t.dim, size: d.chipCount >= 100000 ? 2 : 1, info: info([['Owner', d.owner], ['Country', d.country], ['Status', d.status], ['Chips', d.chipCount && `${fmtInt(d.chipCount)} × ${d.chipType || ''}`], ['Power', d.powerMW && `${fmtInt(d.powerMW)} MW`]]) })),
+    build: ({ catalog, t }) => (catalog.layers?.datacenters || []).map((d) => ({ id: `dc:${d.id}`, name: d.name, lat: d.lat, lon: d.lon, glyph: '▪', color: d.status === 'existing' ? t.accent3 : t.dim, size: (d.chipCount ?? d.h100Equivalent) >= 100000 ? 2 : 1, info: info([['Owner', d.owner], ['Country', d.country], ['Status', d.status], ['Chips', d.chipCount && `${CHIP_BASIS_PREFIX[d.chipCountBasis] || ''}${fmtInt(d.chipCount)} × ${d.chipType || ''}`], ['H100 equivalents', d.h100Equivalent && `~${fmtInt(d.h100Equivalent)}`], ['Power', d.powerMW && (d.powerMW < 1 ? `${fmtInt(d.powerMW * 1000)} kW` : `${fmtInt(d.powerMW)} MW`)]]) })),
   },
   {
     id: 'cloudRegions', group: 'infra', label: 'Cloud regions', glyph: '☁', kind: 'point', on: false, color: 'info',

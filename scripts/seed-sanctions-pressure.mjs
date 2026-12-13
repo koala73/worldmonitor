@@ -10,13 +10,16 @@ import { projectCountrySanctions } from './shared/country-sanctions-signals.mjs'
 import { aircraftRegistrationCountry } from './shared/aircraft-registration-country.mjs';
 import { countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken } from './shared/country-name-to-iso2.cjs';
 
-import { loadEnvFile, runSeed, verifySeedKey, readSeedSnapshot, writeExtraKeyWithMeta } from './_seed-utils.mjs';
+import { loadEnvFile, runSeed, verifySeedKey, readSeedSnapshot, readExistingSeedMetaStrict, writeExtraKeyWithMeta } from './_seed-utils.mjs';
 import { fetchOfacSourceResponse } from './_sanctions-source.mjs';
 import { buildSanctionsChanges } from './_sanctions-changes.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS, ingestCslEntries } from './_csl-sanctions.mjs';
 import { URP_ROW_ID, URP_SOURCES, ingestUsRestrictedEntries } from './_us-restricted-sanctions.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import { SANCTIONS_MAX_CONTENT_AGE_MIN, SANCTIONS_SOURCE_VERSION, SEMA_SOURCE, SEMA_TIMEOUT_MS, ingestSemaEntries, mergeSanctionEntries, semaTargetCountry, ofacRegistrationToIdentifier, sanctionsListContentMeta } from './_sema-sanctions.mjs';
+import { EU_SOURCE, EU_TIMEOUT_MS, ingestEuEntries } from './_eu-sanctions.mjs';
+import { UK_SOURCE, UK_TIMEOUT_MS, ingestUkEntries } from './_uk-sanctions.mjs';
+import { UN_SOURCE, UN_TIMEOUT_MS, ingestUnEntries } from './_un-sanctions.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -79,15 +82,28 @@ const OFAC_SOURCES = [
   { label: 'CONSOLIDATED', url: 'https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/cons_advanced.xml' },
 ];
 
-// Pressure, country counts and the pressure source health come from OFAC and
-// SEMA only; CSL export-control lists and the US restricted-party lists (1260H,
-// Section 889, FCC Covered List, UFLPA) feed screening and the change feed.
-const PRESSURE_SOURCES = [...OFAC_SOURCES.map(({ label }) => label), SEMA_SOURCE];
+// Pressure, country counts and the pressure source health come from OFAC, EU,
+// UK, UN and SEMA; CSL export-control lists and the US restricted-party lists
+// (1260H, Section 889, FCC Covered List, UFLPA) feed screening and the change feed.
+const PRESSURE_SOURCES = [...OFAC_SOURCES.map(({ label }) => label), EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE];
 const SCREENING_SOURCES = [...CSL_SOURCES, ...URP_SOURCES];
+
+function sourceIngestErrorCode(source) {
+  if (source === SEMA_SOURCE) return 'SEMA_INGEST_FAILED';
+  if (source === EU_SOURCE) return 'EU_INGEST_FAILED';
+  if (source === UK_SOURCE) return 'UK_INGEST_FAILED';
+  if (source === UN_SOURCE) return 'UN_INGEST_FAILED';
+  if (CSL_SOURCES.includes(source)) return 'CSL_INGEST_FAILED';
+  if (URP_SOURCES.includes(source)) return 'URP_INGEST_FAILED';
+  return 'OFAC_INGEST_FAILED';
+}
 
 function validSourceId(source, id) {
   if (typeof id !== 'string') return false;
   if (source === SEMA_SOURCE) return /^sema-ca:(?!unspecified:|xx:)[^:]+:[^:]+:[1-9]\d*$/.test(id);
+  if (source === EU_SOURCE) return /^eu-fsf:[1-9]\d*$/.test(id);
+  if (source === UK_SOURCE) return /^uk-fcdo:[A-Za-z0-9._-]+$/.test(id);
+  if (source === UN_SOURCE) return /^un-sc:[A-Za-z0-9._-]+$/.test(id);
   if (CSL_SOURCES.includes(source)) return id.startsWith(`${source}:`) && CSL_ROW_ID.test(id.slice(source.length + 1));
   if (URP_SOURCES.includes(source)) return id.startsWith(`${source}:`) && URP_ROW_ID.test(id.slice(source.length + 1));
   return new RegExp(`^${source}:\\d+$`).test(id);
@@ -102,7 +118,7 @@ function validSourceRecords(source, records) {
       || !Object.hasOwn(ET_CODE, entry.entityType)
       || !Array.isArray(entry.sourceLists) || entry.sourceLists.length !== 1 || entry.sourceLists[0] !== source
       || !['countryCodes', 'countryNames', 'programs'].every(field => Array.isArray(entry[field]) && entry[field].every(v => typeof v === 'string'))
-      || !['_aliases', '_identifiers', 'parentCountryCodes', 'parentCountryNames'].every(field => entry[field] === undefined || (Array.isArray(entry[field]) && entry[field].every(v => typeof v === 'string')))
+      || !['_aliases', '_identifiers', '_dobs', 'parentCountryCodes', 'parentCountryNames'].every(field => entry[field] === undefined || (Array.isArray(entry[field]) && entry[field].every(v => typeof v === 'string')))
       || !(entry._aircraftHasCurrentTail === undefined || typeof entry._aircraftHasCurrentTail === 'boolean')
       || !['_notice', '_url', '_flagCode', '_flagName'].every(field => entry[field] === undefined || typeof entry[field] === 'string')
       || typeof entry.effectiveAt !== 'string' || !/^\d+$/.test(entry.effectiveAt)) return false;
@@ -133,7 +149,25 @@ function encodeSourceSnapshots(snapshots) {
   return { version: 1, encoding: 'gzip-base64', data };
 }
 
-function selectSanctionsSourceSnapshot(source, result, previous, now) {
+// `prior` is the source's health from the previous run's index seed-meta. A miss
+// continues its episode only while that record names the same last success, so
+// a recovery whose seed-meta write was lost still restarts the count.
+function sourceFailureEpisode(prior, lastSuccessAt, now) {
+  const continues = prior?.status !== undefined && prior.status !== 'ok' && prior.lastSuccessAt === lastSuccessAt
+    && Number.isSafeInteger(prior.consecutiveFailures) && prior.consecutiveFailures >= 1
+    && Number.isSafeInteger(prior.firstFailureAt) && prior.firstFailureAt > (lastSuccessAt ?? 0) && prior.firstFailureAt < now;
+  return continues
+    ? { consecutiveFailures: prior.consecutiveFailures + 1, firstFailureAt: prior.firstFailureAt }
+    : { consecutiveFailures: 1, firstFailureAt: now };
+}
+
+// A miss with last-good rows still retained is degraded, which health holds for
+// one run. A miss with nothing retained is an error from the first run.
+function failedSourceState(failed, sourceHealth) {
+  return failed.every(source => sourceHealth[source]?.status === 'retained') ? 'degraded' : 'error';
+}
+
+function selectSanctionsSourceSnapshot(source, result, previous, now, prior) {
   const retainMs = source === 'US-1260H' || source === 'US-UFLPA'
     ? EXTENDED_SCREENING_RETAIN_MS : SOURCE_RETAIN_MS;
   const valid = !result.error && validSourceRecords(source, result.records)
@@ -152,18 +186,18 @@ function selectSanctionsSourceSnapshot(source, result, previous, now) {
     ? { version: 1, fetchedAt: now, retainedUntil: now + retainMs, publishedAt: result.publishedAt,
       quarantinedCount: result.quarantinedCount, records: result.records }
     : retained ? { ...previous, retainedUntil: previous.fetchedAt + retainMs } : null;
+  const lastSuccessAt = snapshot?.fetchedAt ?? null;
   return {
     snapshot,
     health: {
       status: valid ? 'ok' : snapshot ? 'retained' : 'unavailable',
       lastAttemptAt: now,
-      lastSuccessAt: snapshot?.fetchedAt ?? null,
+      lastSuccessAt,
+      ...(valid ? { consecutiveFailures: 0, firstFailureAt: null } : sourceFailureEpisode(prior, lastSuccessAt, now)),
       retainedUntil: snapshot?.retainedUntil ?? null,
       publishedAt: snapshot?.publishedAt ?? null,
       recordCount: snapshot?.records.length ?? 0,
-      errorCode: valid ? null : source === SEMA_SOURCE ? 'SEMA_INGEST_FAILED'
-        : CSL_SOURCES.includes(source) ? 'CSL_INGEST_FAILED'
-          : URP_SOURCES.includes(source) ? 'URP_INGEST_FAILED' : 'OFAC_INGEST_FAILED',
+      errorCode: valid ? null : sourceIngestErrorCode(source),
     },
   };
 }
@@ -188,6 +222,29 @@ function sortEntries(a, b) {
   return (Number(b.isNew) - Number(a.isNew))
     || (Number(b.effectiveAt) - Number(a.effectiveAt))
     || a.name.localeCompare(b.name);
+}
+
+function selectRecentEntries(sortedEntries, limit) {
+  const picked = [];
+  const seen = new Set();
+  const perSourceCap = Math.max(1, Math.floor(limit / PRESSURE_SOURCES.length / 2));
+  for (const source of PRESSURE_SOURCES) {
+    let added = 0;
+    for (const entry of sortedEntries) {
+      if (added >= perSourceCap || picked.length >= limit) break;
+      if (seen.has(entry.id) || !(entry.sourceLists || []).includes(source)) continue;
+      seen.add(entry.id);
+      picked.push(entry);
+      added += 1;
+    }
+  }
+  for (const entry of sortedEntries) {
+    if (picked.length >= limit) break;
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    picked.push(entry);
+  }
+  return picked.sort(sortEntries);
 }
 
 function buildCountryPressure(entries) {
@@ -369,8 +426,12 @@ function ofacDateEpoch(y, m, d) {
 async function fetchSource(source, { deadlineAt } = {}) {
   console.log(`  Fetching OFAC ${source.label}...`);
   const t0 = Date.now();
-  const response = await fetchOfacSourceResponse(source.url, { deadlineAt });
+  const consumeResponse = response => parseOfacResponse(response, source, t0);
+  if (source.label === 'SDN') return fetchOfacSourceResponse(source.url, { deadlineAt, consumeResponse });
+  return consumeResponse(await fetchOfacSourceResponse(source.url, { deadlineAt }));
+}
 
+function parseOfacResponse(response, source, t0) {
   return new Promise((resolve, reject) => {
     // strict=true: case-sensitive tag names. xmlns=false: we strip prefixes manually.
     const parser = sax.parser(true, { trim: false, normalize: false });
@@ -442,8 +503,12 @@ async function fetchSource(source, { deadlineAt } = {}) {
 
     // Date sub-elements (shared by multiple contexts)
     let dateYear = 0, dateMonth = 1, dateDay = 1;
+    let dateHasMonth = false, dateHasDay = false;
     let inEntryEventDate = false;
     let inMeasureDatePeriod = false;
+    let inFeatureDatePeriod = false;
+    let featDateBounds = null;
+    let featDateInvalid = false;
 
     // ── Helpers ────────────────────────────────────────────────────────────────
     const epoch = ofacDateEpoch;
@@ -534,6 +599,7 @@ async function fetchSource(source, { deadlineAt } = {}) {
           ofacRegistrationToIdentifier(featureTypes.get(feat.featureTypeId) || '', feat.detail)
         )),
       ]);
+      const dobs = uniqueSorted((profileFeatures ?? []).flatMap((feat) => feat.dobs || []));
       parties.set(profileId, {
         name,
         entityType,
@@ -544,6 +610,7 @@ async function fetchSource(source, { deadlineAt } = {}) {
           featureTypes.get(feat.featureTypeId) === 'Aircraft Tail Number' && feat.details.some(detail => detail.trim())),
         aliases: aliasNames,
         identifiers,
+        dobs,
       });
     }
 
@@ -573,6 +640,7 @@ async function fetchSource(source, { deadlineAt } = {}) {
         ...(party?.entityType === 'SANCTIONS_ENTITY_TYPE_AIRCRAFT' ? { _aircraftHasCurrentTail: party.aircraftHasCurrentTail } : {}),
         _aliases: party?.aliases ?? [],
         _identifiers: party?.identifiers ?? [],
+        ...(party?.dobs?.length ? { _dobs: party.dobs } : {}),
       });
       entryProfiles.push(entryProfileId);
     }
@@ -662,7 +730,7 @@ async function fetchSource(source, { deadlineAt } = {}) {
           if (curAlias) { namePartsBuf = []; docNamePrimaryLatin = attrs.DocNameStatusID === '1'; }
           break;
         case 'Feature':
-          if (inDistinctParties) curFeature = { featureTypeId: attrs.FeatureTypeID || '', locationIds: [], detail: '', details: [] };
+          if (inDistinctParties) curFeature = { featureTypeId: attrs.FeatureTypeID || '', locationIds: [], detail: '', details: [], dobs: [] };
           break;
         case 'VersionLocation':
           if (curFeature && attrs.LocationID) curFeature.locationIds.push(attrs.LocationID);
@@ -683,10 +751,12 @@ async function fetchSource(source, { deadlineAt } = {}) {
           break;
         case 'DatePeriod':
           if (entryMeasureDates) inMeasureDatePeriod = true;
+          else if (curFeature) { inFeatureDatePeriod = true; featDateBounds = new Set(); featDateInvalid = false; }
           break;
         case 'Date':
         case 'From':
-          dateYear = 0; dateMonth = 1; dateDay = 1;
+        case 'To':
+          dateYear = 0; dateMonth = 1; dateDay = 1; dateHasMonth = false; dateHasDay = false;
           break;
       }
     };
@@ -708,11 +778,11 @@ async function fetchSource(source, { deadlineAt } = {}) {
           break;
         case 'Month':
           if (inDateOfIssue) doiMonth = Number(t) || 1;
-          else dateMonth = Number(t) || 1;
+          else { dateMonth = Number(t) || 1; dateHasMonth = Boolean(Number(t)); }
           break;
         case 'Day':
           if (inDateOfIssue) doiDay = Number(t) || 1;
-          else dateDay = Number(t) || 1;
+          else { dateDay = Number(t) || 1; dateHasDay = Boolean(Number(t)); }
           break;
 
         // ── Section close ──
@@ -811,6 +881,31 @@ async function fetchSource(source, { deadlineAt } = {}) {
           if (inMeasureDatePeriod && entryMeasureDates) {
             const e = epoch(dateYear, dateMonth, dateDay);
             if (e > 0) entryMeasureDates.push(e);
+          } else if (inFeatureDatePeriod) {
+            if (dateYear >= 1850 && dateHasMonth && dateHasDay) {
+              const d = new Date(Date.UTC(dateYear, dateMonth - 1, dateDay));
+              if (d.getUTCFullYear() === dateYear && d.getUTCMonth() === dateMonth - 1 && d.getUTCDate() === dateDay) {
+                featDateBounds.add(`${String(dateYear).padStart(4, '0')}-${String(dateMonth).padStart(2, '0')}-${String(dateDay).padStart(2, '0')}`);
+              } else {
+                featDateInvalid = true;
+              }
+            } else {
+              featDateInvalid = true;
+            }
+          }
+          break;
+        case 'To':
+          if (inFeatureDatePeriod) {
+            if (dateYear >= 1850 && dateHasMonth && dateHasDay) {
+              const d = new Date(Date.UTC(dateYear, dateMonth - 1, dateDay));
+              if (d.getUTCFullYear() === dateYear && d.getUTCMonth() === dateMonth - 1 && d.getUTCDate() === dateDay) {
+                featDateBounds.add(`${String(dateYear).padStart(4, '0')}-${String(dateMonth).padStart(2, '0')}-${String(dateDay).padStart(2, '0')}`);
+              } else {
+                featDateInvalid = true;
+              }
+            } else {
+              featDateInvalid = true;
+            }
           }
           break;
         case 'EntryEvent':
@@ -820,7 +915,14 @@ async function fetchSource(source, { deadlineAt } = {}) {
           inMeasureDatePeriod = false;
           break;
         case 'DatePeriod':
+          if (inFeatureDatePeriod && curFeature && !featDateInvalid && featDateBounds?.size === 1
+            && /^birthdate$/i.test(featureTypes.get(curFeature.featureTypeId) || '')) {
+            curFeature.dobs.push([...featDateBounds][0]);
+          }
           inMeasureDatePeriod = false;
+          inFeatureDatePeriod = false;
+          featDateBounds = null;
+          featDateInvalid = false;
           break;
 
         // ── SanctionsEntry leaf data ──
@@ -891,13 +993,14 @@ async function fetchSanctionsPressure() {
   const fetchStartedAt = Date.now();
   const previousState = await verifySeedKey(STATE_KEY).catch(() => null);
   const validPreviousIds = Array.isArray(previousState?.entryIds)
-    && previousState.entryIds.every(id => validSourceId(SEMA_SOURCE, id)
-      || OFAC_SOURCES.some(({ label }) => validSourceId(label, id)));
+    && previousState.entryIds.every(id => PRESSURE_SOURCES.some(source => validSourceId(source, id)));
   const previousIds = new Set(validPreviousIds ? previousState.entryIds : []);
   const hasPrevious = previousIds.size > 0;
   console.log(`  Previous state: ${hasPrevious ? `${previousIds.size} known IDs` : 'none (first run or expired)'}`);
 
   const previousSnapshots = decodeSourceSnapshots(await readSeedSnapshot(SOURCE_SNAPSHOTS_KEY, { strict: true }));
+  // The index seed-meta covers every source, so it carries each miss count to the next run.
+  const previousSourceHealth = (await readExistingSeedMetaStrict('sanctions', 'entities'))?.sourceHealth;
   let previousChanges;
   let changesReadable = true;
   try {
@@ -922,8 +1025,31 @@ async function fetchSanctionsPressure() {
       outcomes[source.label] = { records: [], publishedAt: 0, error: 'OFAC_INGEST_FAILED' };
     }
   }
-  // The US restricted-party files are small; they download while SEMA does.
-  const [sema, urp] = await Promise.all([ingestSemaEntries(), ingestUsRestrictedEntries({ deadlineAt: deadlineAt - CSL_TIMEOUT_MS })]);
+  // Stream the larger EU (~26 MB) and UK (~22 MB) XML feeds sequentially to keep
+  // peak heap under Railway's container budget while reserving time for SEMA and CSL.
+  const downstreamReserveMs = CSL_TIMEOUT_MS + SEMA_TIMEOUT_MS;
+  const euRemainingMs = deadlineAt - Date.now() - downstreamReserveMs;
+  const eu = euRemainingMs >= 5_000
+    ? await ingestEuEntries({ timeoutMs: Math.min(EU_TIMEOUT_MS, euRemainingMs) })
+    : { records: [], publishedAtMs: 0, error: 'EU_BUDGET_EXHAUSTED' };
+  outcomes[EU_SOURCE] = { records: eu.records, publishedAt: eu.publishedAtMs || 0, quarantinedCount: 0, error: eu.error };
+  if (eu.error) console.warn(`  EU FSF fetch failed: ${eu.error}`);
+
+  const ukRemainingMs = deadlineAt - Date.now() - downstreamReserveMs;
+  const uk = ukRemainingMs >= 5_000
+    ? await ingestUkEntries({ timeoutMs: Math.min(UK_TIMEOUT_MS, ukRemainingMs) })
+    : { records: [], publishedAtMs: 0, error: 'UK_BUDGET_EXHAUSTED' };
+  outcomes[UK_SOURCE] = { records: uk.records, publishedAt: uk.publishedAtMs || 0, quarantinedCount: 0, error: uk.error };
+  if (uk.error) console.warn(`  UK FCDO fetch failed: ${uk.error}`);
+
+  const unTimeoutMs = Math.max(5_000, Math.min(UN_TIMEOUT_MS, deadlineAt - Date.now() - CSL_TIMEOUT_MS));
+  const [un, sema, urp] = await Promise.all([
+    ingestUnEntries({ timeoutMs: unTimeoutMs }),
+    ingestSemaEntries(),
+    ingestUsRestrictedEntries({ deadlineAt: deadlineAt - CSL_TIMEOUT_MS }),
+  ]);
+  outcomes[UN_SOURCE] = { records: un.records, publishedAt: un.publishedAtMs || 0, quarantinedCount: 0, error: un.error };
+  if (un.error) console.warn(`  UN SC fetch failed: ${un.error}`);
   if (!sema.error && !Array.isArray(sema.quarantined)) throw new Error('SANCTIONS_QUARANTINE_INVALID');
   outcomes[SEMA_SOURCE] = { records: sema.records, publishedAt: sema.publishedAtMs || 0,
     quarantinedCount: sema.error ? null : sema.quarantined.length, error: sema.error };
@@ -952,7 +1078,7 @@ async function fetchSanctionsPressure() {
   const _sourceSnapshots = {};
   const _sourceHealth = {};
   for (const [source, result] of Object.entries(outcomes)) {
-    const selected = selectSanctionsSourceSnapshot(source, result, previousSnapshots[source], now);
+    const selected = selectSanctionsSourceSnapshot(source, result, previousSnapshots[source], now, previousSourceHealth?.[source]);
     _sourceSnapshots[source] = selected.snapshot;
     _sourceHealth[source] = selected.health;
   }
@@ -974,10 +1100,13 @@ async function fetchSanctionsPressure() {
     _sourceHealth[SEMA_SOURCE].quarantined = sema.quarantined;
     console.warn(`  SEMA quarantined ${sema.quarantined.length} row(s): ${sema.quarantined.map(q => `${q.id} ${q.reason}`).join(', ')}`);
   }
+  const euEntries = _sourceSnapshots[EU_SOURCE]?.records ?? [];
+  const ukEntries = _sourceSnapshots[UK_SOURCE]?.records ?? [];
+  const unEntries = _sourceSnapshots[UN_SOURCE]?.records ?? [];
   const semaEntries = _sourceSnapshots[SEMA_SOURCE]?.records ?? [];
   const semaError = _sourceHealth[SEMA_SOURCE].status === 'ok' ? null : sema.error || 'SEMA_INVALID_RECORD';
   const ofacEntries = OFAC_SOURCES.flatMap(({ label }) => _sourceSnapshots[label]?.records ?? []);
-  const entries = mergeSanctionEntries({ ofac: ofacEntries, sema: semaEntries });
+  const entries = mergeSanctionEntries({ ofac: ofacEntries, un: unEntries, eu: euEntries, uk: ukEntries, sema: semaEntries });
   const datasetDate = Math.max(0, ...PRESSURE_SOURCES.map(source => _sourceSnapshots[source]?.publishedAt ?? 0));
   const screeningEntries = SCREENING_SOURCES.flatMap(source => _sourceSnapshots[source]?.records ?? []);
 
@@ -1014,10 +1143,13 @@ async function fetchSanctionsPressure() {
     console.warn(`  ${ATTRIBUTION_DEGRADED_ERROR_CODE}: OFAC ${JSON.stringify(_ofacAttribution)}`);
   }
   if (_semaAttribution.degraded) console.warn(`  ${ATTRIBUTION_DEGRADED_ERROR_CODE}: SEMA ${JSON.stringify(_semaAttribution)}`);
+  const euCount = euEntries.length;
+  const ukCount = ukEntries.length;
+  const unCount = unEntries.length;
   const semaCount = semaEntries.length;
   const sdnCount = _sourceSnapshots.SDN?.records.length ?? 0;
   const consolidatedCount = _sourceSnapshots.CONSOLIDATED?.records.length ?? 0;
-  console.log(`  Merged: ${totalCount} total (${sdnCount} SDN + ${consolidatedCount} consolidated + ${semaCount} SEMA), ${newEntryCount} new, ${vesselCount} vessels, ${aircraftCount} aircraft; ${screeningEntries.length} CSL and US restricted-party screening rows`);
+  console.log(`  Merged: ${totalCount} total (${sdnCount} SDN + ${consolidatedCount} consolidated + ${euCount} EU + ${ukCount} UK + ${unCount} UN + ${semaCount} SEMA), ${newEntryCount} new, ${vesselCount} vessels, ${aircraftCount} aircraft; ${screeningEntries.length} CSL and US restricted-party screening rows`);
 
   // Keep lookup identities separate from the pressure display projection.
   const _entityIndex = [...entries, ...screeningEntries].map((e) => ({
@@ -1074,7 +1206,7 @@ async function fetchSanctionsPressure() {
     flagRegistries: buildFlagRegistries(entries),
     regulationTargets: buildRegulationTargets(entries),
     programs: buildProgramPressure(entries),
-    entries: sortedEntries.slice(0, DEFAULT_RECENT_LIMIT),
+    entries: selectRecentEntries(sortedEntries, DEFAULT_RECENT_LIMIT),
     pressureMetadata,
     _entityIndex,
     _sourceSnapshots,
@@ -1120,7 +1252,7 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
     const { _entityIndex: _ei, _state: _s, _countryCounts: _cc, _sourceSnapshots, _sourceHealth, _changes, _ofacAttribution, _semaAttribution, pressureMetadata, ...rest } = data;
     if (Array.isArray(rest.entries)) {
       rest.entries = rest.entries.map((entry) => {
-        const { _aliases, _identifiers, _publishedAt, _regime, _flagCode, _flagName, _aircraftHasCurrentTail, _targetCountryCodes, _targetCountryNames, ...publicEntry } = entry;
+        const { _aliases, _identifiers, _dobs, _publishedAt, _regime, _flagCode, _flagName, _aircraftHasCurrentTail, _targetCountryCodes, _targetCountryNames, ...publicEntry } = entry;
         return publicEntry;
       });
     }
@@ -1145,12 +1277,16 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
       const encodedSnapshots = encodeSourceSnapshots(data._sourceSnapshots);
       const currentGaps = data._changes.gaps.filter(gap => gap.to === data._changes.fetchedAt
         && gap.reason !== 'baseline-unavailable');
+      const gapSources = [...new Set(currentGaps.map(gap => gap.list))];
+      // A held list is healthy at its source, so failedSourceState keeps it an error.
       await writeExtraKeyWithMeta(CHANGES_KEY, data._changes, CHANGES_TTL, data._changes.events.length,
         CHANGES_META_KEY, CHANGES_TTL, undefined, {
-          sourceState: currentGaps.length ? 'error' : 'ok',
+          sourceState: gapSources.length ? failedSourceState(gapSources, data._sourceHealth) : 'ok',
           errorCode: currentGaps.some(gap => gap.reason === 'held') ? 'SANCTIONS_CHANGES_HELD'
             : currentGaps.length ? 'SANCTIONS_CHANGES_SOURCE_FAILED' : null,
-          failedSources: [...new Set(currentGaps.map(gap => gap.list))],
+          failedSources: gapSources,
+          sourceHealth: Object.fromEntries(gapSources.map(source => [source, data._sourceHealth[source]])),
+          lastSourceAttemptAt: data._changes.fetchedAt,
         });
       const count = Object.values(data._sourceSnapshots).reduce((sum, snapshot) => sum + (snapshot?.records.length ?? 0), 0);
       await writeExtraKeyWithMeta(SOURCE_SNAPSHOTS_KEY, encodedSnapshots, SOURCE_SNAPSHOTS_TTL, count, SOURCE_SNAPSHOTS_META_KEY);
@@ -1191,10 +1327,11 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
       // published surface.
       const indexFailed = Object.keys(sourceHealth).filter(source => sourceHealth[source]?.status !== 'ok');
       const indexErrorCode = indexFailed.includes(SEMA_SOURCE) ? 'SEMA_INGEST_FAILED'
-        : indexFailed.some(source => !SCREENING_SOURCES.includes(source)) ? 'OFAC_INGEST_FAILED'
+        : indexFailed.some(source => !SCREENING_SOURCES.includes(source))
+          ? sourceIngestErrorCode(indexFailed.find(source => !SCREENING_SOURCES.includes(source)))
           : indexFailed.some(source => CSL_SOURCES.includes(source)) ? 'CSL_INGEST_FAILED'
             : indexFailed.length ? 'URP_INGEST_FAILED' : null;
-      await writeExtraKeyWithMeta(
+      const indexMetaSaved = await writeExtraKeyWithMeta(
         ENTITY_INDEX_KEY,
         data._entityIndex,
         CACHE_TTL,
@@ -1202,8 +1339,19 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
         ENTITY_INDEX_META_KEY,
         undefined,
         undefined,
-        { sourceState: indexFailed.length ? 'error' : 'ok', errorCode: indexErrorCode, failedSources: indexFailed },
+        {
+          sourceState: indexFailed.length ? failedSourceState(indexFailed, sourceHealth) : 'ok',
+          errorCode: indexErrorCode,
+          failedSources: indexFailed,
+          // The next run reads these records to count consecutive misses per source.
+          sourceHealth: Object.fromEntries(indexFailed.map(source => [source, sourceHealth[source]])),
+          lastSourceAttemptAt: Number(data.fetchedAt),
+        },
       );
+      // This record carries the per-source miss counts the next run reads. If it
+      // was not saved, the next miss would restart at 1 and be held quietly again,
+      // so fail the run before pressure claims completed freshness.
+      if (indexMetaSaved === false) throw new Error(`${ENTITY_INDEX_META_KEY} was not saved`);
     }
     // Write full ISO2→count map for per-country sanctions lookup (no top-12 truncation).
     if (data._countryCounts) {
@@ -1224,11 +1372,17 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
     const attributionDegraded = attribution.degraded || semaAttribution.degraded;
     return {
       freshnessMetaPatch: {
-        sourceState: failedSources.length ? 'error' : attributionDegraded ? 'degraded' : 'ok',
-        errorCode: failedSources.includes(SEMA_SOURCE) ? 'SEMA_INGEST_FAILED' : failedSources.length ? 'OFAC_INGEST_FAILED'
-          : attributionDegraded ? ATTRIBUTION_DEGRADED_ERROR_CODE : null,
+        // A retained miss alongside degraded attribution stays an error, so health
+        // cannot hold the attribution fault behind the source miss.
+        sourceState: failedSources.length
+          ? (attributionDegraded ? 'error' : failedSourceState(failedSources, sourceHealth))
+          : attributionDegraded ? 'degraded' : 'ok',
+        errorCode: failedSources.includes(SEMA_SOURCE) ? 'SEMA_INGEST_FAILED'
+          : failedSources.length ? sourceIngestErrorCode(failedSources[0])
+            : attributionDegraded ? ATTRIBUTION_DEGRADED_ERROR_CODE : null,
         failedSources,
         sourceHealth: Object.fromEntries(PRESSURE_SOURCES.map(source => [source, sourceHealth[source]])),
+        lastSourceAttemptAt: Number(data.fetchedAt),
         attribution,
         semaAttribution,
       },

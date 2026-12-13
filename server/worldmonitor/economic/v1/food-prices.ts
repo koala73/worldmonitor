@@ -1,7 +1,7 @@
 import sourceDefinitions from '../../../../scripts/shared/food-price-sources.json';
 import type { FoodMarketPrice, FoodPriceSource, FoodSecurityContext } from '../../../../src/generated/server/worldmonitor/economic/v1/service_server';
 
-export const FOOD_PRICE_SOURCES = sourceDefinitions;
+export const FOOD_PRICE_SOURCES = sourceDefinitions.filter(source => !('parkedIssue' in source && source.parkedIssue));
 export const foodPriceKey = (id: string): string => `economic:food-prices:${id}:v1`;
 
 type SourceDefinition = typeof sourceDefinitions[number];

@@ -57,7 +57,7 @@ describe('critical ingestion Railway registry drift regressions', () => {
     const liveDerivedSignals = service({
       cronSchedule: derivedSignals.cronSchedule,
       watchPatterns: [...expectedDerivedWatchPatterns],
-      variables: { JAPAN_MOD_PROXY_URL: 'https://proxy.example' },
+      variables: { JAPAN_MOD_PROXY_URL: 'https://proxy.example', OPENROUTER_API_KEY: 'configured' },
     });
     const liveUmami = service({
       cronSchedule: null,

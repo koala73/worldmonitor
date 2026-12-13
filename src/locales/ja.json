@@ -528,7 +528,8 @@
     "fx": "外国為替レート",
     "ukmtoIncidents": "UKMTO事案",
     "reservoirLevels": "戦略的水位",
-    "gridDisruptionClock": "米国各州の停電時計"
+    "gridDisruptionClock": "米国各州の停電時計",
+    "ukraineSirens": "ウクライナ防空警報"
   },
   "commands": {
     "prefixes": {
@@ -610,7 +611,8 @@
         "outages": "インターネット障害の切り替え",
         "tradeRoutes": "貿易ルートの切り替え",
         "canadaRoads": "カナダ道路オーバーレイを切り替え",
-        "canadaAlerts": "カナダ州緊急警報オーバーレイを切り替え"
+        "canadaAlerts": "カナダ州緊急警報オーバーレイを切り替え",
+        "cyberIncidents": "サイバーインシデントの表示/非表示"
       },
       "view": {
         "dark": "ダークモードに切り替え",
@@ -1264,7 +1266,7 @@
         "techHQs": "テック本社",
         "accelerators": "アクセラレーター",
         "cloudRegions": "クラウドリージョン",
-        "aiDataCenters": "AIデータセンター",
+        "aiDataCenters": "データセンター",
         "underseaCables": "海底ケーブル",
         "internetOutages": "インターネット障害",
         "cyberThreats": "サイバー脅威",
@@ -1325,7 +1327,8 @@
         "fuelShortages": "燃料不足",
         "liveTankers": "タンカーのライブ位置情報",
         "hormuzBypass": "ホルムズ迂回・瀬取り",
-        "aiLabs": "AI研究ラボ"
+        "aiLabs": "AI研究ラボ",
+        "cyberIncidents": "サイバーインシデント"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1338,7 +1341,6 @@
         "protestsCount": "{{count}}件の抗議活動",
         "techHQsCount": "{{count}}件のテック本社",
         "techEventsCount": "{{count}}件のテックイベント",
-        "dataCentersCount": "{{count}}件のデータセンター",
         "underseaCable": "海底ケーブル",
         "pipeline": "パイプライン",
         "conflictZone": "紛争地帯",
@@ -1463,7 +1465,7 @@
           "techHQs": "主要テック企業の本社",
           "techAccelerators": "Y Combinator、Techstars、500 Startupsの拠点",
           "infraCables": "主要海底光ファイバーケーブル（インターネットの基幹）",
-          "infraDatacenters": "10,000 GPU以上のAIコンピュートクラスター",
+          "infraDatacenters": "GPU数が10,000以上のAIキャンパスを、電力でサイズ分けした紫色の円で表示します。WebGLマップには、当社が位置情報を保有するその他すべてのデータセンターも表示されます",
           "infraOutages": "インターネット遮断・サービス障害",
           "naturalEventsTech": "地震、暴風雨、火災（データセンターに影響の可能性）",
           "weatherAlerts": "各国の気象機関による公式の重大気象警報（NWS、ECCC、WMO SWIC）",
@@ -1492,7 +1494,6 @@
           "militaryActivity": "軍用機・艦艇のリアルタイム追跡",
           "infraCablesFull": "主要海底光ファイバーケーブル（基幹20ルート）",
           "infraPipelinesFull": "石油/ガスパイプライン（Nord Stream、TAPI等）",
-          "infraDatacentersFull": "10,000 GPU以上のAIコンピュートクラスターのみ",
           "transportShipping": "船舶トランスポンダからのライブ船舶位置",
           "transportDelays": "空港の遅延とグラウンドストップ（FAA）",
           "naturalEventsFull": "地震（USGS）+ 暴風雨、火災、火山、洪水（NASA EONET）",
@@ -1517,7 +1518,9 @@
           "notamAirspace": "FAA NOTAMの一時的飛行制限および制限空域、危険空域、禁止空域。現在有効、または24時間以内に開始予定",
           "no2Activity": "Sentinel-5P の NO2 活動の方向（167 か国と 32 の工業クラスター）: 直近 56 日間のウィンドウを過去数年の同じ日付と比較し、10% のデッドバンドを適用。改変された Copernicus Sentinel データを含みます。",
           "reservoirLevels": "NASAの衛星ライダーICESat-2による戦略的な貯水池と湖の水面水位を、その月の平年水位と比較して表示します。NASAは各観測パスを測定の約2か月後に公開します。",
-          "techAILabs": "企業、大学、政府、非営利団体のAI研究ラボ"
+          "techAILabs": "企業、大学、政府、非営利団体のAI研究ラボ",
+          "cyberIncidents": "過去7日間に報告された組織と国家への攻撃。被害国に配置されています。言語モデルがニュースヘッドラインとその要約から被害者を読み取り、各マーカーはそのソースにリンクしています。",
+          "dataCenters": "位置情報を持つデータセンターをすべて表示します。紫色の円はEpoch AIとCNASのAIキャンパス、青色の点はOpenStreetMapボランティアのマップとPNNL 2026データセット由来です（451 Research by S&P Globalから位置情報とIT電力）。円が大きいほど電力が大きい（マップ済みサイトではIT電力、AIキャンパスでは施設電力）。報告電力のないAIキャンパスはGPU数から算出されます。国別のカバレッジは不均等です"
         },
         "notes": {
           "timeAffects": "影響: 地震、気象、抗議活動、障害"
@@ -2224,13 +2227,39 @@
       "noCountry": "現在地に国がありません。検索で場所を探してください。"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>インターネット障害</strong> 世界のネットワーク監視によるリアルタイムのインターネット障害、DDoS 攻撃、トラフィック異常:<ul><li><strong>障害</strong>: BGP で検出された国別の接続障害</li><li><strong>DDoS</strong>: プロトコル・ベクトル別の大量攻撃レポート</li><li><strong>異常</strong>: Cloudflare Radar による異常なトラフィックパターン</li></ul>",
+      "infoTooltip": "<strong>インターネット障害</strong> グローバルネットワーク監視からのリアルタイムインターネット停止、DDoS攻撃、トラフィック異常:<ul><li><strong>停止</strong>: Cloudflare Radarによる国別停止報告、IODAデータが利用可能な場合はIODA到達可能性測定との比較</li><li><strong>DDoS</strong>: プロトコルおよびベクトル別の容量型攻撃報告</li><li><strong>異常</strong>: Cloudflare Radarからの異常なトラフィックパターン</li></ul>",
       "noOutages": "アクティブな障害は検出されていません",
       "noDdos": "DDoSデータは利用不可",
       "noAnomalies": "トラフィック異常は検出されていません",
       "byProtocol": "攻撃プロトコル",
       "byVector": "攻撃ベクトル",
-      "topTargets": "トップターゲット国"
+      "topTargets": "トップターゲット国",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: 全国規模",
+        "radarRegional": "Radar: 地域規模",
+        "radarNone": "Radarに記録なし",
+        "band": {
+          "normal": "IODA: 正常",
+          "degraded": "IODA: 性能低下",
+          "outage": "IODA: 障害",
+          "blackout": "IODA: 完全遮断",
+          "unmeasured": "IODA: 測定なし"
+        },
+        "verdict": {
+          "agree": "両ソースが遮断を検知",
+          "disagree": "ソース不一致: IODAはその国を到達可能と判定",
+          "partial": "IODAは小さな低下のみを検知",
+          "regional": "地域規模の障害、IODAは全国を測定",
+          "iodaOnly": "IODAは低下を検知したが、Cloudflare Radarは報告していない",
+          "unmeasured": "IODAはこの国の現在の測定値を持っていません"
+        },
+        "ratio": "到達可能性 {{pct}}% (28日中央値比)",
+        "allNormal": "IODAは測定対象の{{count}}カ国すべてを到達可能と判定",
+        "noneInFocus": "フォーカス対象国にIODAまたはRadarの遮断記録なし",
+        "caveat": "IODAは各国の最新読み値を28日間の中央値と比較します。数週間続く停止はベースラインになり、正常と表示されます。",
+        "attribution": "出典: IODA, Georgia Tech · 更新 {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>コモディティ</strong> 金属・素材を中心としたエネルギー以外の取引可能なコモディティ相場。エネルギー価格は「エネルギー複合」、マクロストレス指標は「マクロストレス」にあります。",
@@ -3460,6 +3489,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "ウィジェットビルダーを開けませんでした。ページを再読み込みしてもう一度お試しください。"
+    },
+    "ukraineSirens": {
+      "checking": "ウクライナ防空警報を確認中...",
+      "noAlerts": "監視中の{{total}}地域で有効な警報はありません",
+      "unavailable": "防空警報フィードが利用できません",
+      "reasonStale": "アップストリームフィードのタイムスタンプが10分以上前です — 全解除は表示されません。",
+      "reasonFrozen": "アップストリーム警報フィードが応答していません（24時間以上新規警報がありません）。",
+      "reasonOffline": "ウクライナ防空警報フィードに接続できません。",
+      "activeSirens": "{{total}}地域中{{count}}地域が防空警報下",
+      "clearing": "解除中",
+      "justNow": "たった今",
+      "infoTooltip": "<strong>ウクライナ防空警報</strong><br>Ubilling Aerial Alertsによる州別ウクライナ防空警報（15秒ごとにポーリング）。<br><br>2022年の常時発令警報（ルハンシク州、セバストポリ、クリミア）を除外し、解除された警報を90秒間保持してちらつきを防止します。"
     }
   },
   "popups": {
@@ -3776,7 +3817,11 @@
         "sourceDate": "情報源の公開日",
         "metadataReviewedAt": "メタデータ確認日",
         "firstOperationalDate": "初稼働日（データセット）",
-        "freshness": "保存されたデータセットのスナップショットです。現在の状態や仕様は変更されている可能性があります。"
+        "freshness": "保存されたデータセットのスナップショットです。現在の状態や仕様は変更されている可能性があります。",
+        "leadSponsor": "主要スポンサー（Sovereign AI Index）",
+        "budget": "報告されたプロジェクト予算",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers データセット"
       },
       "status": {
         "existing": "稼働中",
@@ -3790,20 +3835,16 @@
       "sector": "セクター",
       "attribution": "データ: Epoch AI GPU Clusters",
       "chips": "チップ",
-      "cluster": {
-        "title": "{{count}}件のデータセンター",
-        "totalChips": "総チップ数",
-        "totalPower": "総電力",
-        "operational": "稼働中",
-        "planned": "計画中",
-        "moreDataCenters": "+ {{count}}件の追加データセンター",
-        "sampledSites": "{{count}}件のサイトのサンプルリストを表示。"
-      },
       "sectors": {
         "private": "民間",
         "public": "公的",
         "publicPrivate": "官民"
-      }
+      },
+      "attributionSovereign": "データ: CNAS Sovereign AI Index",
+      "attributionBoth": "データ: Epoch AI GPU Clusters、CNAS Sovereign AI Index",
+      "attributionFrontier": "データ: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "データ: Epoch AI Frontier Data Centers、CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 相当数（推定）"
     },
     "startupHub": {
       "tiers": {
@@ -4484,6 +4525,33 @@
       "parent": "親組織",
       "focusAreas": "重点分野",
       "labsCount": "{{count}} ラボ"
+    },
+    "cyberIncident": {
+      "countryTitle": "{{country}}で報告されたサイバー攻撃",
+      "kinds": {
+        "breach": "データ侵害",
+        "ransomware": "ランサムウェア",
+        "ddos": "DDoS攻撃",
+        "intrusion": "侵入",
+        "other": "サイバー攻撃"
+      },
+      "firstReported": "初報告日",
+      "lastReported": "最終報告日",
+      "sources": "情報源の見出し",
+      "countryLevel": "このマーカーに割り当てられた単一の組織はありません。",
+      "method": "言語モデルがこれらのヘッドラインとその要約から被害者と攻撃タイプを読み取りました。マーカーは被害国に配置され、住所には配置されていません。"
+    },
+    "allDataCenter": {
+      "title": "データセンター",
+      "unnamed": "名前のないデータセンター",
+      "operator": "運営企業",
+      "country": "国",
+      "itPower": "IT電力",
+      "powerSource": "451 Research",
+      "noteOsm": "OpenStreetMapボランティアにより把握。国別のカバレッジは不均等であり、ここへの掲載は施設内での運用内容を示すものではありません。",
+      "note451": "研究用データセットからの位置情報。名前はありません。国別のカバレッジは不均等です。",
+      "viewOnOsm": "OpenStreetMapで表示",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4823,7 +4891,9 @@
       "orefSirens1": "イスラエルのミサイル・ロケット警報をリアルタイム配信",
       "orefSirens2": "サイレンゾーンマッピングと脅威分類",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "リアルタイム州別ウクライナ防空警報",
+      "ukraineSirens2": "DST対応キーウ向けフィード（鮮度確認・アップストリーム凍結対策付き）"
     }
   },
   "auth": {
@@ -5229,6 +5299,22 @@
           "0": "自然災害レイヤー",
           "1": "気象警報レイヤー",
           "2": "気候異常レイヤー"
+        }
+      },
+      "cyberIncidents": {
+        "category": "サイバー",
+        "purpose": "過去7日間に組織が攻撃を受けたと報告された国を示します：データ侵害、ランサムウェア、DDoS攻撃、侵入。マーカーは被害者を表し、攻撃者を表すことはありません。",
+        "source": "World Monitorニュースダイジェストの見出しのうち、サイバーに分類されたもの。言語モデルが被害者、その国、攻撃タイプを特定し、各マーカーは元になった見出しにリンクします。",
+        "freshness": "現在のニュースダイジェストから30分ごとに抽出されます。インシデントは最後の報告から7日間表示されます。",
+        "confidence": "どの組織と国がニュースで被害者として報告されているかを把握するのに適しています。報告は、指定された被害者が見出しまたはその要約に登場する場合のみ保持されます。",
+        "limitations": {
+          "0": "マーカーは被害者の国に配置され、複数が収まるようにずらして表示されます。国内での位置に意味はありません。",
+          "1": "対象範囲はニュースフィードに依存します。ダイジェストに見出しがない攻撃は表示されず、未確認の主張は期間が終わるまで残ります。",
+          "2": "組織を名指ししない報告は、1つの国レベルのマーカーとして表示されます。"
+        },
+        "related": {
+          "0": "サイバー脅威レイヤー",
+          "1": "サイバーセキュリティニュースパネル"
         }
       }
     },

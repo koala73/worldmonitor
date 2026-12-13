@@ -42,6 +42,7 @@ export { applyJmespath, JMESPATH_SCHEMA } from './mcp/jmespath';
 export { reserveQuota } from './mcp/quota';
 export {
   buildPublicTool,
+  LISTED_TOOL_REGISTRY,
   SUMMARY_SCHEMA,
   TOOL_LIST_BYTES,
   TOOL_LIST_RESPONSE,

@@ -308,6 +308,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/infrastructure/v1/list-service-statuses': 'slow',
   '/api/seismology/v1/list-earthquakes': 'fast',
   '/api/infrastructure/v1/list-internet-outages': 'slow',
+  '/api/infrastructure/v1/list-internet-connectivity': 'slow',
   '/api/infrastructure/v1/list-internet-ddos-attacks': 'slow',
   '/api/infrastructure/v1/list-internet-traffic-anomalies': 'slow',
   '/api/forecast/v1/get-forecast-scorecard': 'fast',
@@ -481,6 +482,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/intelligence/v1/list-gps-interference': 'slow',
   '/api/intelligence/v1/list-cross-source-signals': 'medium',
   '/api/intelligence/v1/list-oref-alerts': 'fast',
+  '/api/intelligence/v1/list-ukraine-alerts': 'no-store',
   '/api/intelligence/v1/list-telegram-feed': 'fast',
   '/api/intelligence/v1/list-x-feed': 'fast',
   '/api/intelligence/v1/get-company-enrichment': 'slow',
@@ -2711,8 +2713,11 @@ export function createDomainGateway(
         const rateLimitCheck = checkRateLimit(request, corsHeaders, rateLimitOptions);
         // All remaining pre-handler gates must be inactive before speculating.
         // A caller already denied in this window waits, so its handler never
-        // runs: repeat 429s cost no handler Redis reads.
+        // runs: repeat 429s cost no handler Redis reads. Unauthenticated
+        // public=1 cache misses also wait for checkRateLimit so cache-busting
+        // probes cannot execute handler Redis reads ahead of rate-limit enforcement.
         if (GLOBAL_RATE_LIMIT_OVERLAP_PATHS.has(pathname) && request.method === 'GET' && !denialKnown
+          && !isPublicNoAuthRpc
           && !pendingPostToGetCompatError && !requiresDirectLlmQuota && !hasIdempotencyKey && !isCountryHistoryRpc) {
           pendingGlobalRateLimit = rateLimitCheck;
           void pendingGlobalRateLimit.catch(() => {});

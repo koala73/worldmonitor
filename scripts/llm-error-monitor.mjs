@@ -79,7 +79,7 @@ export function buildLlmErrorApl(window) {
     "['wm_api_usage']",
     `| where _time >= datetime('${window.from}') and _time < datetime('${window.to}')`,
     "| where event_type == 'llm_call'",
-    '| summarize total = count(), errors = countif(ok == false), http404 = countif(reason == \'http_404\'), http402 = countif(reason == \'http_402\'), http429 = countif(reason == \'http_429\') by provider, model, stage',
+    "| summarize total = count(), errors = countif(ok == false), http404 = countif(reason == 'http_404'), http402 = countif(reason == 'http_402'), http429 = countif(reason == 'http_429'), http5xx = countif(reason startswith 'http_5'), timeout = countif(reason == 'timeout'), length = countif(reason == 'length'), truncated = countif(reason == 'truncated') by provider, model, stage",
   ].join('\n');
 }
 
@@ -88,6 +88,10 @@ function formatBreakdownNote(row) {
   if (row.http404 > 0) parts.push(`404:${row.http404}`);
   if (row.http402 > 0) parts.push(`402:${row.http402}`);
   if (row.http429 > 0) parts.push(`429:${row.http429}`);
+  if (row.http5xx > 0) parts.push(`5xx:${row.http5xx}`);
+  if (row.timeout > 0) parts.push(`timeout:${row.timeout}`);
+  if (row.length > 0) parts.push(`length:${row.length}`);
+  if (row.truncated > 0) parts.push(`truncated:${row.truncated}`);
   return parts.length > 0 ? ` [${parts.join(', ')}]` : '';
 }
 
@@ -114,12 +118,20 @@ export function evaluateLlmErrors({ rows, window, options } = {}) {
       http404: 0,
       http402: 0,
       http429: 0,
+      http5xx: 0,
+      timeout: 0,
+      length: 0,
+      truncated: 0,
     };
     existing.total += row.total;
     existing.errors += row.errors;
     existing.http404 += row.http404 ?? 0;
     existing.http402 += row.http402 ?? 0;
     existing.http429 += row.http429 ?? 0;
+    existing.http5xx += row.http5xx ?? 0;
+    existing.timeout += row.timeout ?? 0;
+    existing.length += row.length ?? 0;
+    existing.truncated += row.truncated ?? 0;
     byProvider.set(prov, existing);
 
     const errorRate = row.errors / row.total;
@@ -140,6 +152,10 @@ export function evaluateLlmErrors({ rows, window, options } = {}) {
       http404: row.http404 ?? 0,
       http402: row.http402 ?? 0,
       http429: row.http429 ?? 0,
+      http5xx: row.http5xx ?? 0,
+      timeout: row.timeout ?? 0,
+      length: row.length ?? 0,
+      truncated: row.truncated ?? 0,
       summary:
         `${prov} | ${row.model} | stage=${row.stage}: ${row.errors}/${row.total} (${pct}% >= ${threshPct}% threshold)` +
         `${formatBreakdownNote(row)}${windowNote}`,
@@ -163,6 +179,10 @@ export function evaluateLlmErrors({ rows, window, options } = {}) {
       http404: agg.http404,
       http402: agg.http402,
       http429: agg.http429,
+      http5xx: agg.http5xx,
+      timeout: agg.timeout,
+      length: agg.length,
+      truncated: agg.truncated,
       summary:
         `provider=${agg.provider} aggregate: ${agg.errors}/${agg.total} (${pct}% >= ${threshPct}% threshold)` +
         `${formatBreakdownNote(agg)}${windowNote}`,
@@ -223,6 +243,10 @@ async function queryLlmErrors(window, { token, fetchImpl = (...args) => globalTh
     const http404 = byOp.get('http404') ?? 0;
     const http402 = byOp.get('http402') ?? 0;
     const http429 = byOp.get('http429') ?? 0;
+    const http5xx = byOp.get('http5xx') ?? 0;
+    const timeout = byOp.get('timeout') ?? 0;
+    const length = byOp.get('length') ?? 0;
+    const truncated = byOp.get('truncated') ?? 0;
     if (
       typeof provider !== 'string' || !provider.trim()
       || typeof model !== 'string' || !model.trim()
@@ -232,10 +256,14 @@ async function queryLlmErrors(window, { token, fetchImpl = (...args) => globalTh
       || !Number.isSafeInteger(http404) || http404 < 0
       || !Number.isSafeInteger(http402) || http402 < 0
       || !Number.isSafeInteger(http429) || http429 < 0
+      || !Number.isSafeInteger(http5xx) || http5xx < 0
+      || !Number.isSafeInteger(timeout) || timeout < 0
+      || !Number.isSafeInteger(length) || length < 0
+      || !Number.isSafeInteger(truncated) || truncated < 0
     ) {
       throw new Error('Axiom APL answer carried an invalid llm_call aggregate');
     }
-    return { provider, model, stage, total, errors, http404, http402, http429 };
+    return { provider, model, stage, total, errors, http404, http402, http429, http5xx, timeout, length, truncated };
   });
 }
 
@@ -252,10 +280,11 @@ function writeStepSummary(summaryPath, report) {
     '',
   ];
   if (report.alerts.length > 0) {
-    lines.push('### Failing Scopes', '', '| Scope | Provider | Model | Stage | Errors / Total | Rate | HTTP 404/402/429 |', '|---|---|---|---|---|---|---|');
+    lines.push('### Failing Scopes', '', '| Scope | Provider | Model | Stage | Errors / Total | Rate | Breakdown |', '|---|---|---|---|---|---|---|');
     for (const a of report.alerts) {
+      const breakdown = formatBreakdownNote(a).trim() || '—';
       lines.push(
-        `| ${a.scope} | \`${a.provider}\` | \`${a.model ?? '*'}\` | \`${a.stage ?? '*'}\` | ${a.errors}/${a.total} | ${(a.errorRate * 100).toFixed(1)}% | ${a.http404}/${a.http402}/${a.http429} |`,
+        `| ${a.scope} | \`${a.provider}\` | \`${a.model ?? '*'}\` | \`${a.stage ?? '*'}\` | ${a.errors}/${a.total} | ${(a.errorRate * 100).toFixed(1)}% | ${breakdown} |`,
       );
     }
     lines.push('');

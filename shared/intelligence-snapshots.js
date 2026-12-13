@@ -82,11 +82,28 @@ export function isAdvisoryRegisterLevel(item) {
 
 /**
  * The per-government register levels of an advisory snapshot. Absent (a seed
- * written before the field existed) is an empty list; invalid rows are dropped.
+ * written before the field existed) is an empty list. Drop invalid rows and
+ * expired carry-forward rows even if a failed seed left the snapshot in place.
  */
+// The seeder carries a missed AU or UK register forward for this long after its
+// last successful publication (scripts/seed-security-advisories.mjs).
+export const ADVISORY_REGISTER_RETENTION_MS = 3 * 60 * 60_000;
+const RETAINED_ADVISORY_REGISTERS = new Set(['AU', 'UK']);
+
 export function normalizeAdvisoryRegisterLevels(value) {
   if (!record(value) || !Array.isArray(value.registerLevels)) return [];
-  return value.registerLevels.filter(isAdvisoryRegisterLevel);
+  const now = Date.now();
+  // A healthy snapshot carries no retention entry, but skipped publications
+  // can keep it in Redis past its own window. Bound its AU and UK rows by the
+  // snapshot's publication time.
+  const publishedAt = Date.parse(value.fetchedAt);
+  return value.registerLevels.filter((row) => {
+    if (!isAdvisoryRegisterLevel(row)) return false;
+    const retention = value.registerRetention?.[row.sourceCountry];
+    if (retention != null) return Number.isSafeInteger(retention.retainedUntil) && now < retention.retainedUntil;
+    if (!RETAINED_ADVISORY_REGISTERS.has(row.sourceCountry) || !Number.isFinite(publishedAt)) return true;
+    return now < publishedAt + ADVISORY_REGISTER_RETENTION_MS;
+  });
 }
 
 export function isGdeltArticle(value) {

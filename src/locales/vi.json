@@ -528,7 +528,8 @@
     "fx": "Tỷ giá ngoại hối",
     "ukmtoIncidents": "Sự cố UKMTO",
     "reservoirLevels": "Mực nước chiến lược",
-    "gridDisruptionClock": "Đồng hồ theo dõi mất điện tại các bang Hoa Kỳ"
+    "gridDisruptionClock": "Đồng hồ theo dõi mất điện tại các bang Hoa Kỳ",
+    "ukraineSirens": "Báo Động Không Quân Ukraine"
   },
   "commands": {
     "prefixes": {
@@ -610,7 +611,8 @@
         "outages": "Bật/tắt gián đoạn internet",
         "tradeRoutes": "Bật/tắt tuyến thương mại",
         "canadaRoads": "Bật/tắt lớp đường bộ Canada",
-        "canadaAlerts": "Bật/tắt lớp cảnh báo khẩn cấp cấp tỉnh của Canada"
+        "canadaAlerts": "Bật/tắt lớp cảnh báo khẩn cấp cấp tỉnh của Canada",
+        "cyberIncidents": "Bật/Tắt sự cố mạng"
       },
       "view": {
         "dark": "Chuyển sang chế độ tối",
@@ -1264,7 +1266,7 @@
         "techHQs": "Trụ sở Công nghệ",
         "accelerators": "Vườn ươm",
         "cloudRegions": "Vùng Đám mây",
-        "aiDataCenters": "Trung tâm Dữ liệu AI",
+        "aiDataCenters": "Các Trung tâm Dữ liệu",
         "underseaCables": "Cáp ngầm",
         "internetOutages": "Gián đoạn Internet",
         "cyberThreats": "Mối đe dọa Mạng",
@@ -1325,7 +1327,8 @@
         "fuelShortages": "Thiếu hụt nhiên liệu",
         "liveTankers": "Vị trí tàu chở dầu trực tiếp",
         "hormuzBypass": "Vượt tuyến Hormuz STS",
-        "aiLabs": "Phòng lab AI"
+        "aiLabs": "Phòng lab AI",
+        "cyberIncidents": "Sự cố Mạng"
       },
       "tooltip": {
         "earthquake": "Động đất",
@@ -1338,7 +1341,6 @@
         "protestsCount": "{{count}} cuộc biểu tình",
         "techHQsCount": "{{count}} trụ sở công nghệ",
         "techEventsCount": "{{count}} sự kiện công nghệ",
-        "dataCentersCount": "{{count}} trung tâm dữ liệu",
         "underseaCable": "Cáp ngầm",
         "pipeline": "Đường ống",
         "conflictZone": "Vùng Xung đột",
@@ -1463,7 +1465,7 @@
           "techHQs": "Trụ sở các công ty công nghệ lớn",
           "techAccelerators": "Vị trí Y Combinator, Techstars, 500 Startups",
           "infraCables": "Cáp quang ngầm chính (xương sống internet)",
-          "infraDatacenters": "Cụm tính toán AI >=10.000 GPU",
+          "infraDatacenters": "Các khu học tập AI có ít nhất 10.000 GPU, hiển thị dưới dạng các vòng tròn màu tím được xếp theo công suất điện. Bản đồ WebGL cũng hiển thị mọi trung tâm dữ liệu khác mà chúng tôi có vị trí",
           "infraOutages": "Mất kết nối internet và gián đoạn dịch vụ",
           "naturalEventsTech": "Động đất, bão, cháy (có thể ảnh hưởng trung tâm dữ liệu)",
           "weatherAlerts": "Cảnh báo thời tiết nghiêm trọng chính thức từ các cơ quan khí tượng quốc gia (NWS, ECCC, WMO SWIC)",
@@ -1492,7 +1494,6 @@
           "militaryActivity": "Theo dõi máy bay và tàu quân sự trực tiếp",
           "infraCablesFull": "Cáp quang ngầm chính (20 tuyến xương sống)",
           "infraPipelinesFull": "Đường ống dầu/khí (Nord Stream, TAPI, v.v.)",
-          "infraDatacentersFull": "Chỉ cụm tính toán AI >=10.000 GPU",
           "transportShipping": "Vị trí tàu trực tiếp từ máy phát sóng tàu",
           "transportDelays": "Chậm trễ sân bay và dừng mặt đất (FAA)",
           "naturalEventsFull": "Động đất (USGS) + bão, cháy, núi lửa, lũ lụt (NASA EONET)",
@@ -1517,7 +1518,9 @@
           "notamAirspace": "Hạn chế bay tạm thời và không phận bị hạn chế, nguy hiểm và bị cấm từ NOTAM của FAA, có hiệu lực ngay bây giờ hoặc bắt đầu trong vòng 24 giờ",
           "no2Activity": "Hướng hoạt động NO2 từ Sentinel-5P cho 167 quốc gia và 32 cụm công nghiệp: cửa sổ 56 ngày gần nhất so với cùng các ngày trong những năm trước, sau dải chết 10%. Chứa dữ liệu Copernicus Sentinel đã sửa đổi.",
           "reservoirLevels": "Mực mặt nước của các hồ chứa và hồ chiến lược từ lidar vệ tinh ICESat-2 của NASA, so với mực nước thường lệ của tháng. NASA công bố mỗi lượt quét khoảng hai tháng sau khi đo.",
-          "techAILabs": "Phòng lab AI của công ty, đại học, chính phủ và tổ chức phi lợi nhuận"
+          "techAILabs": "Phòng lab AI của công ty, đại học, chính phủ và tổ chức phi lợi nhuận",
+          "cyberIncidents": "Các tổ chức và quốc gia báo cáo bị tấn công trong 7 ngày qua, được đặt tại quốc gia của nạn nhân. Một mô hình ngôn ngữ đọc nạn nhân từ các tiêu đề tin tức và tóm tắt của chúng; mỗi điểm đánh dấu liên kết đến các nguồn của nó.",
+          "dataCenters": "Mọi trung tâm dữ liệu mà chúng tôi có vị trí. Các vòng tròn màu tím là các khuôn viên AI từ Epoch AI và CNAS; các chấm xanh đến từ bản đồ của các tình nguyện viên OpenStreetMap và bộ dữ liệu PNNL 2026 (vị trí và công suất IT từ 451 Research của S&P Global). Các vòng tròn lớn hơn có nghĩa là công suất lớn hơn (công suất IT cho các trang được ánh xạ, công suất cơ sở cho các khuôn viên AI); một khuôn viên AI không có công suất báo cáo được xác định kích thước từ số lượng GPU của nó. Độ phủ không đều theo quốc gia"
         },
         "notes": {
           "timeAffects": "Ảnh hưởng: Động đất, Thời tiết, Biểu tình, Gián đoạn"
@@ -2224,13 +2227,39 @@
       "noCountry": "Không có quốc gia tại vị trí của bạn. Dùng Tìm kiếm để tìm địa điểm."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Gián đoạn Internet</strong> Cắt internet, tấn công DDoS và bất thường lưu lượng thời gian thực từ giám sát mạng toàn cầu:<ul><li><strong>Cắt mạng</strong>: Lỗi kết nối BGP theo quốc gia</li><li><strong>DDoS</strong>: Báo cáo tấn công thể tích theo giao thức và vector</li><li><strong>Bất thường</strong>: Mẫu lưu lượng bất thường từ Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Gián đoạn Internet</strong> Các sự cố mất kết nối internet, tấn công DDoS và bất thường lưu lượng theo thời gian thực từ giám sát mạng toàn cầu:<ul><li><strong>Sự cố</strong>: Báo cáo mất kết nối từ Cloudflare Radar theo quốc gia, được so sánh với các phép đo khả năng tiếp cận của IODA khi có dữ liệu IODA</li><li><strong>DDoS</strong>: Báo cáo tấn công khối lượng lớn theo giao thức và vector</li><li><strong>Bất thường</strong>: Các mô hình lưu lượng bất thường từ Cloudflare Radar</li></ul>",
       "noOutages": "Không phát hiện sự cố hoạt động",
       "noDdos": "Không có dữ liệu DDoS",
       "noAnomalies": "Không phát hiện bất thường lưu lượng",
       "byProtocol": "Giao thức tấn công",
       "byVector": "Vector tấn công",
-      "topTargets": "Các quốc gia đích hàng đầu"
+      "topTargets": "Các quốc gia đích hàng đầu",
+      "ioda": {
+        "title": "Cloudflare Radar so với IODA",
+        "radarNationwide": "Radar: toàn quốc",
+        "radarRegional": "Radar: khu vực",
+        "radarNone": "Không có trong Radar",
+        "band": {
+          "normal": "IODA: bình thường",
+          "degraded": "IODA: suy giảm",
+          "outage": "IODA: mất kết nối",
+          "blackout": "IODA: mất kết nối hoàn toàn",
+          "unmeasured": "IODA: không được đo"
+        },
+        "verdict": {
+          "agree": "Cả hai nguồn đều phát hiện gián đoạn",
+          "disagree": "Các nguồn không nhất trí: IODA cho thấy quốc gia có thể tiếp cận",
+          "partial": "IODA chỉ thấy một sự suy giảm nhỏ",
+          "regional": "Mất kết nối khu vực; IODA đo toàn bộ quốc gia",
+          "iodaOnly": "IODA phát hiện sự suy giảm mà Cloudflare Radar không báo cáo",
+          "unmeasured": "IODA hiện không có số đo cho quốc gia này"
+        },
+        "ratio": "Khả năng tiếp cận {{pct}}% so với trung vị 28 ngày",
+        "allNormal": "IODA cho thấy tất cả {{count}} quốc gia được đo đều có thể tiếp cận",
+        "noneInFocus": "Không có gián đoạn IODA hoặc Radar ở các quốc gia được chọn",
+        "caveat": "IODA so sánh các số đo mới nhất của mỗi quốc gia với trung vị 28 ngày của nó. Một vụ ngừng hoạt động kéo dài nhiều tuần trở thành đường cơ sở và được đọc là bình thường.",
+        "attribution": "Nguồn: IODA, Georgia Tech · cập nhật {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Hàng hóa</strong> Bảng giá hàng hóa phi năng lượng có thể giao dịch, tập trung vào kim loại và vật liệu. Giá năng lượng nằm ở Phức hợp Năng lượng; chỉ số áp lực vĩ mô nằm ở Áp lực Vĩ mô.",
@@ -2853,7 +2882,7 @@
       "footer": {
         "updated": "Cập nhật {{time}}",
         "dataset": "tập dữ liệu {{date}}",
-        "source": "Nguồn: Văn phòng Kiểm soát Tài sản Nước ngoài · GAC SEMA"
+        "source": "Nguồn: Văn phòng Kiểm soát Tài sản Nước ngoài · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} mới",
@@ -3460,6 +3489,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Không thể mở Trình tạo tiện ích. Tải lại trang và thử lại."
+    },
+    "ukraineSirens": {
+      "checking": "Đang kiểm tra cảnh báo không quân Ukraine...",
+      "noAlerts": "Không có cảnh báo hoạt động trên {{total}} vùng được giám sát",
+      "unavailable": "Nguồn cấp báo động không khả dụng",
+      "reasonStale": "Dấu thời gian nguồn cấp hạ nguồn cũ hơn 10 phút — không hiển thị tình trạng an toàn.",
+      "reasonFrozen": "Nguồn cấp cảnh báo hạ nguồn dường như bị đóng băng (không có cảnh báo hoạt động mới trong hơn 24 giờ).",
+      "reasonOffline": "Không thể kết nối với nguồn cấp cảnh báo không quân Ukraine.",
+      "activeSirens": "{{count}} trong {{total}} vùng dưới cảnh báo không quân",
+      "clearing": "đang xóa",
+      "justNow": "vừa xong",
+      "infoTooltip": "<strong>Báo Động Không Quân Ukraine</strong><br>Cảnh báo không quân Ukraine theo từng vùng của Ubilling Aerial Alerts, kiểm tra mỗi 15 giây.<br><br>Loại trừ các cảnh báo đứng liên tục năm 2022 (vùng Luhansk, Sevastopol, Crimea) và giữ các cảnh báo đã xóa trong 90 giây để ngăn chặn chớp nháy."
     }
   },
   "popups": {
@@ -3776,7 +3817,11 @@
         "sourceDate": "Ngày xuất bản nguồn",
         "metadataReviewedAt": "Ngày kiểm tra siêu dữ liệu",
         "firstOperationalDate": "Ngày vận hành đầu tiên (bộ dữ liệu)",
-        "freshness": "Ảnh chụp bộ dữ liệu đã lưu. Trạng thái và thông số hiện tại có thể đã thay đổi."
+        "freshness": "Ảnh chụp bộ dữ liệu đã lưu. Trạng thái và thông số hiện tại có thể đã thay đổi.",
+        "leadSponsor": "Nhà tài trợ chính (Chỉ số AI Chủ quyền)",
+        "budget": "Ngân sách dự án được công bố",
+        "sovereignIndex": "Chỉ số AI Chủ quyền CNAS",
+        "datasetFrontier": "Bộ dữ liệu Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ĐANG VẬN HÀNH",
@@ -3790,20 +3835,16 @@
       "sector": "NGÀNH",
       "attribution": "Dữ liệu: Epoch AI GPU Clusters",
       "chips": "chip",
-      "cluster": {
-        "title": "{{count}} Trung tâm Dữ liệu",
-        "totalChips": "TỔNG CHIP",
-        "totalPower": "TỔNG CÔNG SUẤT",
-        "operational": "ĐANG VẬN HÀNH",
-        "planned": "KẾ HOẠCH",
-        "moreDataCenters": "+ {{count}} trung tâm dữ liệu khác",
-        "sampledSites": "Hiển thị danh sách mẫu gồm {{count}} cơ sở."
-      },
       "sectors": {
         "private": "Tư nhân",
         "public": "Công",
         "publicPrivate": "Công/Tư"
-      }
+      },
+      "attributionSovereign": "Dữ liệu: Chỉ số AI Chủ quyền CNAS",
+      "attributionBoth": "Dữ liệu: Epoch AI GPU Clusters, Chỉ số AI Chủ quyền CNAS",
+      "attributionFrontier": "Dữ liệu: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Dữ liệu: Epoch AI Frontier Data Centers, Chỉ số AI Chủ quyền CNAS",
+      "h100Equivalent": "TƯƠNG ĐƯƠNG H100 (ƯỚC TÍNH)"
     },
     "startupHub": {
       "tiers": {
@@ -4484,6 +4525,33 @@
       "parent": "TỔ CHỨC MẸ",
       "focusAreas": "LĨNH VỰC TẬP TRUNG",
       "labsCount": "{{count}} PHÒNG LAB"
+    },
+    "cyberIncident": {
+      "countryTitle": "Các cuộc tấn công mạng được báo cáo tại {{country}}",
+      "kinds": {
+        "breach": "Rò rỉ dữ liệu",
+        "ransomware": "Ransomware",
+        "ddos": "Tấn công DDoS",
+        "intrusion": "Xâm nhập",
+        "other": "Tấn công mạng"
+      },
+      "firstReported": "Báo cáo lần đầu",
+      "lastReported": "Báo cáo lần cuối",
+      "sources": "Tiêu đề từ các nguồn",
+      "countryLevel": "Không có tổ chức riêng lẻ nào được gán cho điểm đánh dấu này.",
+      "method": "Một mô hình ngôn ngữ đã đọc nạn nhân và loại tấn công từ các tiêu đề và tóm tắt này. Điểm đánh dấu được đặt tại quốc gia của nạn nhân, không phải tại một địa chỉ cụ thể."
+    },
+    "allDataCenter": {
+      "title": "Trung tâm dữ liệu",
+      "unnamed": "Trung tâm dữ liệu không tên",
+      "operator": "NHÀ ĐIỀU HÀNH",
+      "country": "QUỐC GIA",
+      "itPower": "CÔNG SUẤT IT",
+      "powerSource": "451 Research",
+      "noteOsm": "Được lập bản đồ bởi các tình nguyện viên OpenStreetMap. Độ bao phủ không đều theo quốc gia, và một danh sách ở đây không cho biết những gì chạy bên trong.",
+      "note451": "Vị trí từ bộ dữ liệu nghiên cứu; nó không có tên. Độ bao phủ không đều theo quốc gia.",
+      "viewOnOsm": "Xem trên OpenStreetMap",
+      "dataset": "Bộ dữ liệu Dấu chân Môi trường Trung tâm Dữ liệu Toàn cầu PNNL (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4823,7 +4891,9 @@
       "orefSirens1": "Cảnh báo tên lửa và rocket Israel theo thời gian thực",
       "orefSirens2": "Lập bản đồ vùng còi với phân loại mối đe dọa",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Cảnh báo không quân Ukraine theo từng vùng theo thời gian thực",
+      "ukraineSirens2": "Nguồn cấp Kyiv có hỗ trợ DST với các bảo vệ dấu thời gian cũ và hạ nguồn đóng băng"
     }
   },
   "auth": {
@@ -5229,6 +5299,22 @@
           "0": "Lớp Thiên tai",
           "1": "Lớp Cảnh báo thời tiết",
           "2": "Lớp Bất thường khí hậu"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Mạng",
+        "purpose": "Đánh dấu từng quốc gia nơi có báo cáo về tổ chức bị tấn công trong 7 ngày qua: rò rỉ dữ liệu, ransomware, tấn công DDoS và xâm nhập. Một điểm đánh dấu là nạn nhân, không bao giờ là kẻ tấn công.",
+        "source": "Tiêu đề bản tin tin tức World Monitor được phân loại là mạng. Mô hình ngôn ngữ xác định nạn nhân, quốc gia của nạn nhân và loại tấn công, và mỗi điểm đánh dấu liên kết đến các tiêu đề mà nó bắt nguồn.",
+        "freshness": "Trích xuất mỗi 30 phút từ bản tin tin tức hiện tại. Một sự cố tồn tại trong 7 ngày sau báo cáo lần cuối của nó.",
+        "confidence": "Hữu ích để biết những tổ chức và quốc gia nào đang xuất hiện trên tin tức với tư cách nạn nhân. Một báo cáo chỉ được giữ lại khi nạn nhân được nêu tên xuất hiện trong tiêu đề hoặc phần tóm tắt.",
+        "limitations": {
+          "0": "Một điểm đánh dấu nằm trên quốc gia của nạn nhân, được dịch chuyển để nhiều điểm vừa với nhau. Vị trí của nó bên trong quốc gia không có ý nghĩa.",
+          "1": "Phạm vi phụ thuộc vào các nguồn tin: một cuộc tấn công không có tiêu đề trong bản tin sẽ không được hiển thị, và một tuyên bố chưa được xác nhận sẽ tồn tại đến hết khoảng thời gian của nó.",
+          "2": "Một báo cáo không nêu tên tổ chức nào được hiển thị dưới dạng một điểm đánh dấu ở cấp quốc gia."
+        },
+        "related": {
+          "0": "Lớp Mối đe dọa Mạng",
+          "1": "Bảng tin tức An ninh Mạng"
         }
       }
     },

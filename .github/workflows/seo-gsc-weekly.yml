@@ -329,6 +329,7 @@ jobs:
         run: |
           node --import tsx --test --test-concurrency=1 \
             tests/seo-gsc-collector.test.mjs \
+            tests/seo-gsc-generative-ai.test.mjs \
             tests/seo-bing-collector.test.mjs \
             tests/seo-umami-collector.test.mjs \
             tests/seo-answerrank-collector.test.mjs \

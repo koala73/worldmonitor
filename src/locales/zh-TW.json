@@ -528,7 +528,8 @@
     "fx": "外匯匯率",
     "ukmtoIncidents": "UKMTO事件",
     "reservoirLevels": "戰略水位",
-    "gridDisruptionClock": "美國各州電網停電時鐘"
+    "gridDisruptionClock": "美國各州電網停電時鐘",
+    "ukraineSirens": "烏克蘭警報"
   },
   "commands": {
     "prefixes": {
@@ -610,7 +611,8 @@
         "outages": "切換網際網路中斷",
         "tradeRoutes": "切換貿易路線",
         "canadaRoads": "切換加拿大道路覆蓋層",
-        "canadaAlerts": "切換加拿大省級緊急警報覆蓋層"
+        "canadaAlerts": "切換加拿大省級緊急警報覆蓋層",
+        "cyberIncidents": "切換網路事件"
       },
       "view": {
         "dark": "切換到暗色模式",
@@ -1264,7 +1266,7 @@
         "techHQs": "科技總部",
         "accelerators": "加速器",
         "cloudRegions": "雲端計算區域",
-        "aiDataCenters": "AI資料中心",
+        "aiDataCenters": "資料中心",
         "underseaCables": "海底電纜",
         "internetOutages": "網際網路中斷",
         "cyberThreats": "網路威脅",
@@ -1325,7 +1327,8 @@
         "fuelShortages": "燃料短缺",
         "liveTankers": "油輪即時位置",
         "hormuzBypass": "霍爾木茲繞行與過駁",
-        "aiLabs": "AI 研究實驗室"
+        "aiLabs": "AI 研究實驗室",
+        "cyberIncidents": "網路事件"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1338,7 +1341,6 @@
         "protestsCount": "{{count}}起抗議",
         "techHQsCount": "{{count}}個科技總部",
         "techEventsCount": "{{count}}個科技活動",
-        "dataCentersCount": "{{count}}個資料中心",
         "underseaCable": "海底電纜",
         "pipeline": "管道",
         "conflictZone": "衝突區",
@@ -1463,7 +1465,7 @@
           "techHQs": "大型科技公司總部",
           "techAccelerators": "Y Combinator、Techstars、500 Startups所在地",
           "infraCables": "主要海底光纖電纜（網際網路骨幹）",
-          "infraDatacenters": "AI算力叢集 >=10,000 GPU",
+          "infraDatacenters": "至少擁有10,000個GPU的AI園區，以紫色圓圈顯示，大小按電力輸出。WebGL地圖還顯示我們掌握位置資訊的其他所有資料中心",
           "infraOutages": "網際網路中斷和服務故障",
           "naturalEventsTech": "地震、風暴、火災（可能影響資料中心）",
           "weatherAlerts": "各國氣象部門釋出的官方惡劣天氣預警（NWS、ECCC、WMO SWIC）",
@@ -1492,7 +1494,6 @@
           "militaryActivity": "即時軍用飛機和艦艇追蹤",
           "infraCablesFull": "主要海底光纖電纜（20條骨幹線路）",
           "infraPipelinesFull": "油氣管道（北溪、TAPI等）",
-          "infraDatacentersFull": "僅顯示AI算力叢集 >=10,000 GPU",
           "transportShipping": "來自船舶應答機的即時船舶位置",
           "transportDelays": "機場延誤和地面停航（FAA）",
           "naturalEventsFull": "地震（USGS）+ 風暴、火災、火山、洪水（NASA EONET）",
@@ -1517,7 +1518,9 @@
           "notamAirspace": "FAA NOTAM 中的臨時飛行限制和受限、危險及禁飛空域，當前生效或將在 24 小時內生效",
           "no2Activity": "Sentinel-5P NO2 活動方向，覆蓋 167 個國家和 32 個工業叢集：最新 56 天視窗與往年同期日期對比，經 10% 死區處理。包含經修改的 Copernicus Sentinel 資料。",
           "reservoirLevels": "來自 NASA ICESat-2 衛星光達的戰略水庫和湖泊水面水位，與該月的常年水位對比。NASA 在每次過境測量後約兩個月釋出資料。",
-          "techAILabs": "企業、大學、政府和非營利 AI 研究實驗室"
+          "techAILabs": "企業、大學、政府和非營利 AI 研究實驗室",
+          "cyberIncidents": "過去7天內報告遭攻擊的組織和國家，標記位置為受害方所在國。語言模型從新聞標題及其摘要中識別受害方；每個標記都連結到相關信源。",
+          "dataCenters": "我們掌握位置資訊的所有資料中心。紫色圓圈來自Epoch AI和CNAS的AI園區；藍色點來自OpenStreetMap志願者地圖和PNNL 2026資料集（位置和IT功率資料來自S&P Global旗下的451 Research）。圓圈越大表示功率越大（已繪製地點的IT功率，AI園區的設施功率）；未報告功率的AI園區按GPU數量調整大小。各國覆蓋程度不均"
         },
         "notes": {
           "timeAffects": "影響範圍：地震、天氣、抗議、中斷"
@@ -2224,13 +2227,39 @@
       "noCountry": "您所在位置沒有國家。請使用搜尋查詢地點。"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>網際網路中斷</strong> 來自全球網路監測的即時網際網路中斷、DDoS 攻擊和流量異常：<ul><li><strong>中斷</strong>：按國家統計的 BGP 檢測連線故障</li><li><strong>DDoS</strong>：按協議和攻擊向量的流量攻擊報告</li><li><strong>異常</strong>：來自 Cloudflare Radar 的異常流量模式</li></ul>",
+      "infoTooltip": "<strong>網際網路中斷</strong> 來自全球網路監測的即時網際網路停運、DDoS 攻擊和流量異常：<ul><li><strong>停運</strong>：Cloudflare Radar 按國家/地區的停運報告，與 IODA 可達性測量進行對比（IODA 資料可用時）</li><li><strong>DDoS</strong>：按協議和向量分類的容量攻擊報告</li><li><strong>異常</strong>：來自 Cloudflare Radar 的異常流量模式</li></ul>",
       "noOutages": "未檢測到活躍中斷",
       "noDdos": "無DDoS資料可用",
       "noAnomalies": "未檢測到流量異常",
       "byProtocol": "攻擊協議",
       "byVector": "攻擊向量",
-      "topTargets": "主要目標國家"
+      "topTargets": "主要目標國家",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar：全國範圍",
+        "radarRegional": "Radar：地區範圍",
+        "radarNone": "不在Radar中",
+        "band": {
+          "normal": "IODA：正常",
+          "degraded": "IODA：效能下降",
+          "outage": "IODA：中斷",
+          "blackout": "IODA：全面中斷",
+          "unmeasured": "IODA：未測量"
+        },
+        "verdict": {
+          "agree": "兩個資料來源均檢測到中斷",
+          "disagree": "資料來源不一致：IODA顯示該國家/地區可達",
+          "partial": "IODA僅檢測到小幅下降",
+          "regional": "地區中斷；IODA測量的是整個國家/地區",
+          "iodaOnly": "IODA檢測到下降，但Cloudflare Radar未報告",
+          "unmeasured": "IODA 目前沒有該國家/地區的讀數"
+        },
+        "ratio": "可達性為28天中位數的{{pct}}%",
+        "allNormal": "IODA顯示全部{{count}}個測量國家/地區均可達",
+        "noneInFocus": "關注的國家/地區中無IODA或Radar中斷",
+        "caveat": "IODA 將每個國家/地區的最新讀數與其 28 天中位數進行對比。持續數週的斷網會成為基線，顯示為正常。",
+        "attribution": "來源：IODA, Georgia Tech · 更新於{{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>大宗商品</strong> 聚焦金屬和材料的可交易非能源商品行情。能源價格見能源綜合體；宏觀壓力指標見宏觀壓力。",
@@ -3460,6 +3489,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "無法開啟小工具生成器。請重新整理頁面後重試。"
+    },
+    "ukraineSirens": {
+      "checking": "檢查烏克蘭防空警報中...",
+      "noAlerts": "{{total}} 個受監控區域無活躍警報",
+      "unavailable": "警報源不可用",
+      "reasonStale": "上游源時間戳超過 10 分鐘 — 不顯示解除警報。",
+      "reasonFrozen": "上游警報源似乎已凍結（超過 24 小時無新警報）。",
+      "reasonOffline": "無法連線烏克蘭防空警報源。",
+      "activeSirens": "{{total}} 個區域中有 {{count}} 個處於防空警報狀態",
+      "clearing": "解除中",
+      "justNow": "剛剛",
+      "infoTooltip": "<strong>烏克蘭警報</strong><br>來自 Ubilling Aerial Alerts 的按州烏克蘭防空警報，每 15 秒輪詢一次。<br><br>不包括 2022 年持續有效警報（盧甘斯克州、塞瓦斯托波爾、克里米亞）和保留 90 秒已解除警報以防止閃爍。"
     }
   },
   "popups": {
@@ -3771,12 +3812,16 @@
         "city": "僅城市",
         "region": "僅地區",
         "country": "僅國家",
-        "dataset": "Epoch AI GPU 叢集資料集",
+        "dataset": "Epoch AI GPU叢集資料集",
         "evidence": "佐證來源",
         "sourceDate": "來源釋出日期",
         "metadataReviewedAt": "後設資料核查日期",
         "firstOperationalDate": "首次運營日期（資料集）",
-        "freshness": "已儲存的資料集快照。當前狀態和規格可能已發生變化。"
+        "freshness": "已儲存的資料集快照。當前狀態和規格可能已發生變化。",
+        "leadSponsor": "主要贊助方（主權AI指數）",
+        "budget": "報告的專案預算",
+        "sovereignIndex": "CNAS主權AI指數",
+        "datasetFrontier": "Epoch AI Frontier 資料中心資料集"
       },
       "status": {
         "existing": "運營中",
@@ -3790,20 +3835,16 @@
       "sector": "行業",
       "attribution": "資料：Epoch AI GPU叢集",
       "chips": "晶片",
-      "cluster": {
-        "title": "{{count}}個資料中心",
-        "totalChips": "晶片總數",
-        "totalPower": "總電力",
-        "operational": "運營中",
-        "planned": "計劃中",
-        "moreDataCenters": "還有{{count}}個資料中心",
-        "sampledSites": "顯示{{count}}個站點的抽樣列表。"
-      },
       "sectors": {
         "private": "私營",
         "public": "公共",
         "publicPrivate": "公私合營"
-      }
+      },
+      "attributionSovereign": "資料來源：CNAS主權AI指數",
+      "attributionBoth": "資料：Epoch AI GPU叢集、CNAS主權AI指數",
+      "attributionFrontier": "資料：Epoch AI Frontier 資料中心",
+      "attributionFrontierSovereign": "資料：Epoch AI Frontier 資料中心、CNAS主權AI指數",
+      "h100Equivalent": "H100 等效值（估算）"
     },
     "startupHub": {
       "tiers": {
@@ -4484,6 +4525,33 @@
       "parent": "所屬機構",
       "focusAreas": "關注領域",
       "labsCount": "{{count}} 個實驗室"
+    },
+    "cyberIncident": {
+      "countryTitle": "{{country}}被報道的網路攻擊",
+      "kinds": {
+        "breach": "資料洩露",
+        "ransomware": "勒索軟體",
+        "ddos": "DDoS攻擊",
+        "intrusion": "入侵",
+        "other": "網路攻擊"
+      },
+      "firstReported": "首次報道",
+      "lastReported": "最近報道",
+      "sources": "來源標題",
+      "countryLevel": "此標記未分配給任何單一組織。",
+      "method": "語言模型從這些新聞標題及其摘要中識別出受害方和攻擊型別。標記位置為受害方所在國，而非具體地址。"
+    },
+    "allDataCenter": {
+      "title": "資料中心",
+      "unnamed": "未命名資料中心",
+      "operator": "運營商",
+      "country": "國家/地區",
+      "itPower": "IT功率",
+      "powerSource": "451 Research",
+      "noteOsm": "由OpenStreetMap志願者繪製。各國覆蓋範圍不均，此處的列表不表示內部執行的內容。",
+      "note451": "來自研究資料集的位置；無名稱。各國覆蓋範圍不均。",
+      "viewOnOsm": "在OpenStreetMap上檢視",
+      "dataset": "PNNL全球資料中心環境足跡資料集（CC BY 4.0）"
     }
   },
   "signals": {
@@ -4823,7 +4891,9 @@
       "orefSirens1": "即時以色列導彈和火箭警報",
       "orefSirens2": "警報區域地圖及威脅分類",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "即時按州烏克蘭防空警報",
+      "ukraineSirens2": "支援 DST 的基輔源，具有過期和上游凍結防護"
     }
   },
   "auth": {
@@ -5229,6 +5299,22 @@
           "0": "自然事件圖層",
           "1": "天氣預警圖層",
           "2": "氣候異常圖層"
+        }
+      },
+      "cyberIncidents": {
+        "category": "網路",
+        "purpose": "標記過去7天內有組織被報道遭受攻擊的每個國家：資料洩露、勒索軟體、DDoS攻擊和入侵。標記代表受害者，而非攻擊者。",
+        "source": "World Monitor新聞摘要中分類為網路的標題。語言模型識別受害者、其所在國家和攻擊型別，每個標記連結其來源標題。",
+        "freshness": "每30分鐘從當前新聞摘要中提取。事件在最後一次報道後保留7天。",
+        "confidence": "適合瞭解哪些組織和國家作為受害者登上新聞。報道僅在被點名的受害者出現在標題或其摘要中時保留。",
+        "limitations": {
+          "0": "標記位於受害者所在國家，並做了偏移以便容納多個標記。標記在國家內的位置沒有含義。",
+          "1": "報道覆蓋範圍取決於新聞源：摘要中沒有標題的攻擊不會顯示，未經證實的說法會保留到其時間視窗結束。",
+          "2": "未點名組織的報道顯示為一個國家級標記。"
+        },
+        "related": {
+          "0": "網路威脅圖層",
+          "1": "網路安全新聞面板"
         }
       }
     },

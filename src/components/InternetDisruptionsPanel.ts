@@ -6,9 +6,46 @@ import type { ResolvedScope } from '@/services/tab-focus';
 import { countryCodeFromName } from '@/services/scope-attribution';
 import { PanelScopeFilter, focusedEmptyNode, scopeTagNode, type ScopeRow, type ScopeView } from './panel-scope-filter';
 import type {
+  ListInternetConnectivityResponse,
   ListInternetDdosAttacksResponse,
   TrafficAnomaly,
 } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
+import {
+  compareOutageSources,
+  currentIodaReading,
+  type IodaReading,
+  type RadarReading,
+  type SourceComparisonRow,
+  type SourceVerdict,
+} from '@/services/infrastructure/outage-source-comparison';
+
+const IODA_BADGE_CLASS: Record<IodaReading, string> = {
+  blackout: 'severity-total',
+  outage: 'severity-major',
+  degraded: 'severity-partial',
+  normal: 'historical',
+  unmeasured: 'historical',
+};
+const RADAR_BADGE_CLASS: Record<RadarReading, string> = {
+  nationwide: 'severity-total',
+  regional: 'severity-major',
+  none: 'historical',
+};
+const VERDICT_KEY: Record<SourceVerdict, string> = {
+  agree: 'agree',
+  disagree: 'disagree',
+  partial: 'partial',
+  regional: 'regional',
+  'ioda-only': 'iodaOnly',
+  unmeasured: 'unmeasured',
+};
+const IODA_I18N = 'components.internetDisruptions.ioda';
+
+interface SourceComparison {
+  rows: SourceComparisonRow[];
+  /** Countries with a current IODA reading. */
+  measured: number;
+}
 
 type Tab = 'outages' | 'ddos' | 'anomalies';
 
@@ -17,6 +54,7 @@ export class InternetDisruptionsPanel extends Panel {
   private outages: InternetOutage[] = [];
   private ddos: ListInternetDdosAttacksResponse | null = null;
   private anomalies: TrafficAnomaly[] = [];
+  private connectivity: ListInternetConnectivityResponse | null = null;
   // Dashboard focus (#10453): only outages name a country (a Cloudflare Radar
   // name). The DDoS and Anomalies tabs are global and say so in the strip.
   private readonly scopeFilter: PanelScopeFilter;
@@ -59,6 +97,12 @@ export class InternetDisruptionsPanel extends Panel {
     this.render();
   }
 
+  public setConnectivity(data: ListInternetConnectivityResponse): void {
+    this.connectivity = data;
+    this.hasData = true;
+    this.render();
+  }
+
   public override applyScope(scope: ResolvedScope | null): void {
     if (!this.scopeFilter.setScope(scope)) return;
     // The next successful delivery draws with the new focus; redrawing now
@@ -78,14 +122,21 @@ export class InternetDisruptionsPanel extends Panel {
 
   protected render(): void {
     const view = this.scopeFilter.view(this.outages, (o) => countryCodeFromName(o.country));
+    const comparison = this.sourceComparison();
     // The panel and Outages tab counts follow the focus; anomalies are global.
     this.setCount(view.rows.length + this.anomalies.length);
+    // The strip counts both sources: an IODA-only row hidden by focus must stay
+    // revealable when Radar has nothing to hide.
+    const stripCountries = [
+      ...this.outages.map((o) => countryCodeFromName(o.country)),
+      ...(comparison?.rows ?? []).filter((row) => row.radar === 'none').map((row) => row.countryCode),
+    ];
     if (this.tab !== 'outages') this.scopeFilter.renderStrip(null, t('focus.filter.tabNotFiltered'));
-    else if (this.outages.length === 0) this.scopeFilter.hideStrip();
-    else this.scopeFilter.renderStrip(view);
+    else if (stripCountries.length === 0) this.scopeFilter.hideStrip();
+    else this.scopeFilter.renderStrip(this.scopeFilter.view(stripCountries, (code) => code));
     const tabs = this.buildTabs(view.rows.length);
     const body = this.tab === 'outages'
-      ? this.buildOutages(view)
+      ? this.buildOutages(view, comparison)
       : this.tab === 'ddos'
         ? this.buildDdos()
         : this.buildAnomalies();
@@ -128,7 +179,13 @@ export class InternetDisruptionsPanel extends Panel {
 
   // ── Tab: Outages ──────────────────────────────────────────────────────────
 
-  private buildOutages(view: ScopeView<InternetOutage>): HTMLElement {
+  private buildOutages(view: ScopeView<InternetOutage>, source: SourceComparison | null): HTMLElement {
+    const radar = this.buildRadarOutages(view);
+    const comparison = source ? this.buildSourceComparison(source) : null;
+    return comparison ? h('div', { className: 'id-outages' }, radar, comparison) : radar;
+  }
+
+  private buildRadarOutages(view: ScopeView<InternetOutage>): HTMLElement {
     if (!this.outages.length) {
       return h('div', { className: 'id-empty' }, t('components.internetDisruptions.noOutages'));
     }
@@ -163,10 +220,65 @@ export class InternetDisruptionsPanel extends Panel {
     );
   }
 
+  // ── Outages tab: Cloudflare Radar vs IODA ─────────────────────────────────
+
+  /**
+   * Null until IODA has published, and again once no country has a current
+   * reading: expired readings are no data, never "every country reachable".
+   */
+  private sourceComparison(): SourceComparison | null {
+    const data = this.connectivity;
+    if (!data || !data.fetchedAt || !data.countries.length) return null;
+    const now = Date.now();
+    const measured = data.countries.filter((c) => currentIodaReading(c, now).reading !== 'unmeasured').length;
+    if (!measured) return null;
+    return { rows: compareOutageSources(this.outages, data.countries, countryCodeFromName, now), measured };
+  }
+
+  private buildSourceComparison({ rows, measured }: SourceComparison): HTMLElement {
+    const data = this.connectivity!;
+    const view = this.scopeFilter.view(rows, (row) => row.countryCode);
+    const p = IODA_I18N;
+    const body = view.rows.length
+      ? h('div', { className: 'id-list' }, ...view.rows.map((row) => this.buildSourceRow(row.item, row)))
+      : h('div', { className: 'id-source-empty' }, view.emptyByFocus || rows.length
+        ? t(`${p}.noneInFocus`)
+        : t(`${p}.allNormal`, { count: measured }));
+    return h('div', { className: 'id-section id-source-comparison' },
+      h('div', { className: 'id-section-title' }, t(`${p}.title`)),
+      body,
+      h('div', { className: 'id-source-note' }, t(`${p}.caveat`)),
+      h('div', { className: 'id-source-note' }, t(`${p}.attribution`, { time: this.formatEpoch(data.fetchedAt) })),
+    );
+  }
+
+  private buildSourceRow(row: SourceComparisonRow, scope: ScopeRow<SourceComparisonRow>): HTMLElement {
+    const p = IODA_I18N;
+    const radarLabel: Record<RadarReading, string> = {
+      nationwide: t(`${p}.radarNationwide`),
+      regional: t(`${p}.radarRegional`),
+      none: t(`${p}.radarNone`),
+    };
+    return h('div', { className: `id-source-row verdict-${row.verdict}`, dataset: { country: row.countryCode } },
+      h('div', { className: 'id-row-header' },
+        h('span', { className: 'id-row-title' }, row.countryName),
+        scopeTagNode(scope),
+        h('span', { className: `id-badge ${RADAR_BADGE_CLASS[row.radar]}` }, radarLabel[row.radar]),
+        h('span', { className: `id-badge ${IODA_BADGE_CLASS[row.ioda]}` }, t(`${p}.band.${row.ioda}`)),
+      ),
+      h('div', { className: 'id-source-verdict' }, t(`${p}.verdict.${VERDICT_KEY[row.verdict]}`)),
+      row.iodaRatio !== null
+        ? h('div', { className: 'id-row-meta' }, t(`${p}.ratio`, { pct: Math.floor(row.iodaRatio * 100) }))
+        : false,
+    );
+  }
+
   // ── Tab: DDoS ─────────────────────────────────────────────────────────────
 
   private buildDdos(): HTMLElement {
-    if (!this.ddos || (!this.ddos.protocol.length && !this.ddos.vector.length)) {
+    const l3Targets = this.ddos?.topTargetLocations ?? [];
+    const l7Targets = this.ddos?.topLayer7TargetLocations ?? [];
+    if (!this.ddos || (!this.ddos.protocol.length && !this.ddos.vector.length && !l3Targets.length && !l7Targets.length)) {
       return h('div', { className: 'id-empty' }, t('components.internetDisruptions.noDdos'));
     }
     const d = this.ddos;
@@ -191,11 +303,20 @@ export class InternetDisruptionsPanel extends Panel {
           )
         : false,
 
-      d.topTargetLocations.length > 0
-        ? h('div', { className: 'id-section' },
-            h('div', { className: 'id-section-title' }, t('components.internetDisruptions.topTargets')),
-            ...d.topTargetLocations.slice(0, 8).map(loc =>
+      l3Targets.length > 0
+        ? h('div', { className: 'id-section', dataset: { ddosLayer: 'l3' } },
+            h('div', { className: 'id-section-title' }, `${t('components.internetDisruptions.topTargets')} (L3/L4)`),
+            ...l3Targets.slice(0, 8).map(loc =>
               this.buildBar(loc.countryName || loc.countryCode, loc.percentage, 'var(--semantic-critical)'),
+            ),
+          )
+        : false,
+
+      l7Targets.length > 0
+        ? h('div', { className: 'id-section', dataset: { ddosLayer: 'l7' } },
+            h('div', { className: 'id-section-title' }, `${t('components.internetDisruptions.topTargets')} (L7)`),
+            ...l7Targets.slice(0, 8).map(loc =>
+              this.buildBar(loc.countryName || loc.countryCode, loc.percentage, 'var(--semantic-elevated)'),
             ),
           )
         : false,

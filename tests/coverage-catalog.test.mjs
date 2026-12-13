@@ -21,7 +21,7 @@ import {
 } from '../scripts/build-coverage-catalog.mjs';
 import { ALL_PANELS } from '../src/config/panels.ts';
 import { getCompleteLayerCatalogKeys } from '../src/config/map-layer-definitions.ts';
-import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { LISTED_TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 
 const repoRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -153,8 +153,8 @@ describe('coverage catalog page', () => {
     const panelIds = dataset.panelGroups.flatMap((group) => group.panels.map((panel) => panel.id));
     assert.deepEqual([...panelIds].sort(), Object.keys(ALL_PANELS).sort());
     assert.deepEqual(dataset.layers.map((layer) => layer.id), getCompleteLayerCatalogKeys('full'));
-    assert.deepEqual(dataset.tools.map((tool) => tool.name).sort(), TOOL_REGISTRY.map((tool) => tool.name).sort());
-    for (const tool of TOOL_REGISTRY) assert.ok(html.includes(`<code>${tool.name}</code>`), `page lists ${tool.name}`);
+    assert.deepEqual(dataset.tools.map((tool) => tool.name).sort(), LISTED_TOOL_REGISTRY.map((tool) => tool.name).sort());
+    for (const tool of LISTED_TOOL_REGISTRY) assert.ok(html.includes(`<code>${tool.name}</code>`), `page lists ${tool.name}`);
   });
 
   it('publishes plain-text descriptions and states counts that match the lists', () => {
@@ -162,7 +162,7 @@ describe('coverage catalog page', () => {
       assert.ok(!/<\/?[a-z]/i.test(panel.description), `${panel.id} description has markup`);
     }
     assert.equal(dataset.counts.panels, Object.keys(ALL_PANELS).length);
-    assert.equal(dataset.counts.tools, TOOL_REGISTRY.length);
+    assert.equal(dataset.counts.tools, LISTED_TOOL_REGISTRY.length);
     assert.match(html, new RegExp(`${dataset.counts.panels} dashboard panels in ${dataset.counts.panelGroups} groups, ${dataset.counts.layers} map layers and ${dataset.counts.tools} MCP tools`));
   });
 

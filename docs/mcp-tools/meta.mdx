@@ -56,7 +56,7 @@ Reads the existing allowance snapshot for the current verified account. Use this
 
 Creates a personal checkout link for a paid plan, bound to the signed-in account. Call it after a denial whose `error.data` carries `checkoutTool: "start_upgrade"`, passing that denial's `recommendedPlan`. Only free accounts get `checkoutTool`; a paid caller's denial names `recommendedPlan` alone, because moving up within the same plan family goes through the billing portal. The user opens the link and pays in a browser; the tool never charges and the agent never handles payment details.
 
-Not offered to ChatGPT: its app guidelines do not allow starting a checkout, so a ChatGPT request does not see this tool in `tools/list` or `describe_tool`, and a call returns `Unknown tool`. Codex and every other client keep it.
+The Claude Directory connection (`/mcp/claude`) and ChatGPT omit this tool from `tools/list` and `describe_tool`. A direct call returns `Unknown tool` before checkout creation or any record of Terms acceptance. Codex and custom connections on the standard URL retain this tool.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -73,18 +73,18 @@ Not offered to ChatGPT: its app guidelines do not allow starting a checkout, so 
 
 ### `describe_tool`
 
-Returns the complete definition of any other tool by name — the same `description`, `inputSchema` (every property's description), `outputSchema`, `annotations` and `_meta` that its `tools/list` entry carries. Since v1.34.0 `tools/list` ships every description whole under a 1,024-byte per-tool budget, so this is a single-tool re-read rather than the only route to the full text (from v1.5.0 to v1.33.0 the listing was truncated to the first sentence, ≤120 bytes).
+Get the full definition of a tool by its listed name or a [compatible earlier name](/mcp-tools/discovery#grouped-operations). Use this call to inspect branch-specific inputs, field descriptions and output schemas.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `tool_name` | string | **yes** | Exact tool name from `tools/list` (e.g. `"get_market_data"`). |
+| `tool_name` | string | **yes** | Listed name or a compatible earlier name (e.g. `"get_market_data"`). |
 
-**Response shape:** identical to a single `tools/list` entry — `{ name, description, inputSchema, outputSchema, annotations, _meta }` — with the same `description` and the same `inputSchema.properties` (including injected `summary` for cache tools and `jmespath` for every tool). `_meta` always carries the `worldmonitor/access` tier marker and the `worldmonitor/weight` per-call cost, plus `ui.resourceUri` on UI-bearing tools.
+The response includes `name`, `description`, `inputSchema`, `outputSchema`, `annotations` and `_meta`. For grouped tools, each input branch in `oneOf` describes one operation. The output schema includes the possible results in `anyOf`.
 
 **Soft errors** (HTTP 200, returned inside the normal `content[0].text` envelope — NOT JSON-RPC errors):
 
 - `{ "error": "missing_tool_name", "hint": "Pass tool_name as a non-empty string matching a tool from tools/list." }` — `tool_name` was omitted, empty, or non-string.
-- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted list of all tool names...] }` — `tool_name` didn't match any registered tool. The `available` array lets the LLM self-correct in one extra call.
+- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted names from tools/list...] }` — `tool_name` didn't match any registered tool. The `available` array lets the LLM self-correct in one extra call.
 
 - **API endpoints:** none — server-local lookup, no upstream call.
 - **Access:** `free-account` — callable by any signed-in account; exempt from both the free-account allowance and the Pro daily quota (the per-minute rate limit still applies).

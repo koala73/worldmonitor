@@ -534,7 +534,8 @@
     "fx": "Kursy walutowe",
     "ukmtoIncidents": "Incydenty UKMTO",
     "reservoirLevels": "Strategiczne poziomy wód",
-    "gridDisruptionClock": "Zegar awarii sieci energetycznej w stanach USA"
+    "gridDisruptionClock": "Zegar awarii sieci energetycznej w stanach USA",
+    "ukraineSirens": "Syreny Alarmowe Ukrainy"
   },
   "commands": {
     "prefixes": {
@@ -616,7 +617,8 @@
         "outages": "Przełącz awarie internetu",
         "tradeRoutes": "Przełącz szlaki handlowe",
         "canadaRoads": "Przełącz warstwę dróg w Kanadzie",
-        "canadaAlerts": "Przełącz warstwę prowincjonalnych alertów kryzysowych Kanady"
+        "canadaAlerts": "Przełącz warstwę prowincjonalnych alertów kryzysowych Kanady",
+        "cyberIncidents": "Przełącz incydenty cybernetyczne"
       },
       "view": {
         "dark": "Przełącz na tryb ciemny",
@@ -1050,7 +1052,7 @@
         "techHQs": "Siedziba techniczna",
         "accelerators": "Akceleratory",
         "cloudRegions": "Regiony chmur",
-        "aiDataCenters": "Centra danych AI",
+        "aiDataCenters": "Centra Danych",
         "underseaCables": "Kable podmorskie",
         "internetOutages": "Awarie Internetu",
         "cyberThreats": "Zagrożenia cybernetyczne",
@@ -1111,7 +1113,8 @@
         "fuelShortages": "Niedobory paliwa",
         "liveTankers": "Bieżące pozycje tankowców",
         "hormuzBypass": "Obejście Ormuzu STS",
-        "aiLabs": "Laboratoria Badań AI"
+        "aiLabs": "Laboratoria Badań AI",
+        "cyberIncidents": "Incydenty cybernetyczne"
       },
       "layersTitle": "Warstwy",
       "layerSearch": "Szukaj warstw...",
@@ -1131,7 +1134,6 @@
         "protestsCount": "{{count}} protestuje",
         "techHQsCount": "{{count}} centrala techniczna",
         "techEventsCount": "{{count}} wydarzenia techniczne",
-        "dataCentersCount": "{{count}} centra danych",
         "underseaCable": "Podmorski kabel",
         "pipeline": "Rurociąg",
         "conflictZone": "Strefa konfliktu",
@@ -1274,7 +1276,7 @@
           "techHQs": "Siedziby największych firm technologicznych",
           "techAccelerators": "Y Combinator, Techstars, 500 lokalizacji startupów",
           "infraCables": "Główne podmorskie kable światłowodowe (szkielet internetowy)",
-          "infraDatacenters": "Klastry obliczeniowe AI >=10 000 procesorów graficznych",
+          "infraDatacenters": "Kampusy AI z co najmniej 10 000 GPU, zaznaczone jako fioletowe koła o wielkości proporcjonalnej do mocy. Mapa WebGL pokazuje również każde inne centrum danych, dla którego mamy lokalizację",
           "infraOutages": "Przerwy w dostępie do Internetu i zakłócenia w świadczeniu usług",
           "naturalEventsTech": "Trzęsienia ziemi, burze, pożary (mogą mieć wpływ na centra danych)",
           "weatherAlerts": "Oficjalne ostrzeżenia przed gwałtowną pogodą od krajowych służb meteorologicznych (NWS, ECCC, WMO SWIC)",
@@ -1303,7 +1305,6 @@
           "militaryActivity": "Śledzenie na żywo samolotów wojskowych i statków",
           "infraCablesFull": "Główne podmorskie kable światłowodowe (20 tras szkieletowych)",
           "infraPipelinesFull": "Rurociągi naftowe/gazowe (Nord Stream, TAPI itp.)",
-          "infraDatacentersFull": "Tylko klastry obliczeniowe AI >= 10 000 procesorów graficznych",
           "transportShipping": "Bieżące pozycje statków z transponderów morskich",
           "transportDelays": "Opóźnienia na lotniskach i postoje naziemne (FAA)",
           "naturalEventsFull": "Trzęsienia ziemi (USGS) + burze, pożary, wulkany, powodzie (NASA EONET)",
@@ -1328,7 +1329,9 @@
           "notamAirspace": "Tymczasowe ograniczenia lotów oraz strefy ograniczone, niebezpieczne i zakazane z NOTAM-ów FAA, obowiązujące obecnie lub rozpoczynające się w ciągu 24 godzin",
           "no2Activity": "Kierunek aktywności NO2 z Sentinel-5P dla 167 krajów i 32 klastrów przemysłowych: ostatnie 56-dniowe okno względem tych samych dat w poprzednich latach, po 10% strefie martwej. Zawiera zmodyfikowane dane Copernicus Sentinel.",
           "reservoirLevels": "Poziom lustra wody w strategicznych zbiornikach i jeziorach z satelitarnego lidaru NASA ICESat-2 w porównaniu ze zwykłym poziomem dla danego miesiąca. NASA publikuje każdy przelot około dwóch miesięcy po pomiarze.",
-          "techAILabs": "Korporacyjne, uniwersyteckie, rządowe i pozarządowe laboratoria badań AI"
+          "techAILabs": "Korporacyjne, uniwersyteckie, rządowe i pozarządowe laboratoria badań AI",
+          "cyberIncidents": "Organizacje i kraje zgłoszone jako zaatakowane w ciągu ostatnich 7 dni, umieszczone w kraju ofiary. Model języka odczytuje ofiarę z nagłówków wiadomości i ich streszczeń; każdy znacznik łączy się z jego źródłami.",
+          "dataCenters": "Każde centrum danych, dla którego mamy lokalizację. Fioletowe koła to kampusy AI z Epoch AI i CNAS; niebieskie kropki pochodzą z mapy wolontariuszy OpenStreetMap i zbioru danych PNNL 2026 (lokalizacje i moc IT z 451 Research by S&P Global). Większe koła oznaczają większą moc (moc IT dla zmapowanych miejsc, moc obiektu dla kampusów AI); kampus AI bez podanej mocy jest skalowany na podstawie liczby GPU. Raportowanie jest nierównomierne w zależności od kraju"
         },
         "notes": {
           "timeAffects": "Wpływ na: Trzęsienia ziemi, Pogoda, Protesty, Przestoje"
@@ -2263,13 +2266,39 @@
       "noCountry": "W Twojej lokalizacji nie ma kraju. Użyj wyszukiwania, aby znaleźć miejsce."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Zakłócenia internetu</strong> Awarie internetu, ataki DDoS i anomalie ruchu w czasie rzeczywistym z globalnego monitoringu sieci:<ul><li><strong>Awarie</strong>: wykryte przez BGP przerwy w łączności według krajów</li><li><strong>DDoS</strong>: raporty o atakach wolumetrycznych według protokołu i wektora</li><li><strong>Anomalie</strong>: nietypowe wzorce ruchu z Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Przerwy w Internecie</strong> Przerwy w sieci, ataki DDoS i anomalie ruchu w czasie rzeczywistym z globalnego monitorowania sieci:<ul><li><strong>Przerwy</strong>: raporty awarii Cloudflare Radar według krajów, porównane z pomiarami dostępności IODA, gdy dane IODA są dostępne</li><li><strong>DDoS</strong>: raporty ataków wolumetrycznych według protokołu i wektora</li><li><strong>Anomalie</strong>: nietypowe wzorce ruchu z Cloudflare Radar</li></ul>",
       "noOutages": "Nie wykryto aktywnych awarii",
       "noDdos": "Brak dostępnych danych DDoS",
       "noAnomalies": "Nie wykryto anomalii w ruchu",
       "byProtocol": "Protokół ataku",
       "byVector": "Wektor ataku",
-      "topTargets": "Kraje docelowe ataku"
+      "topTargets": "Kraje docelowe ataku",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: ogólnokrajowy",
+        "radarRegional": "Radar: regionalny",
+        "radarNone": "Brak w Radar",
+        "band": {
+          "normal": "IODA: normalnie",
+          "degraded": "IODA: degradacja",
+          "outage": "IODA: przerwa",
+          "blackout": "IODA: całkowita niedostępność",
+          "unmeasured": "IODA: nie zmierzono"
+        },
+        "verdict": {
+          "agree": "Oba źródła wykrywają przerwę",
+          "disagree": "Źródła się nie zgadzają: IODA wskazuje dostępność kraju",
+          "partial": "IODA widzi tylko niewielki spadek",
+          "regional": "Przerwa regionalna; IODA mierzy cały kraj",
+          "iodaOnly": "IODA widzi spadek, którego Cloudflare Radar nie raportuje",
+          "unmeasured": "IODA nie ma aktualnego odczytu dla tego kraju"
+        },
+        "ratio": "Dostępność {{pct}}% mediany z 28 dni",
+        "allNormal": "IODA wskazuje {{count}} zmierzonych krajów jako dostępne",
+        "noneInFocus": "Brak przerw IODA ani Radar w wybranych krajach",
+        "caveat": "IODA porównuje najnowsze odczyty każdego kraju z jego medianą z ostatnich 28 dni. Przerwa w sieci trwająca tygodnie staje się nową linią bazową i jest odczytywana jako normalna.",
+        "attribution": "Źródło: IODA, Georgia Tech · zaktualizowano {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Surowce</strong> Notowania surowców nieenergetycznych, głównie metali i materiałów. Ceny energii są w panelu Kompleks energetyczny, a wskaźniki stresu makro w panelu Stres makro.",
@@ -2910,7 +2939,7 @@
       "footer": {
         "updated": "Zaktualizowane {{time}}",
         "dataset": "zestaw danych {{date}}",
-        "source": "Źródło: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Źródło: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} nowych",
@@ -3547,6 +3576,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Nie udało się otworzyć Konstruktora widgetów. Odśwież stronę i spróbuj ponownie."
+    },
+    "ukraineSirens": {
+      "checking": "Sprawdzanie alertów sygnalizacji przeciwlotniczej na Ukrainie...",
+      "noAlerts": "Brak aktywnych alertów w {{total}} monitorowanych regionach",
+      "unavailable": "Transmisja syren niedostępna",
+      "reasonStale": "Znacznik czasu źródłowego kanału jest starszy niż 10 minut — wiadomość o braku alertów nie jest wyświetlana.",
+      "reasonFrozen": "Źródłowy kanał alertów wydaje się zamrożony (brak nowych aktywnych alertów przez ponad 24 godziny).",
+      "reasonOffline": "Nie można nawiązać połączenia z kanałem alertów sygnalizacji przeciwlotniczej Ukrainy.",
+      "activeSirens": "{{count}} z {{total}} regionów pod alertem sygnalizacji przeciwlotniczej",
+      "clearing": "czyszczenie",
+      "justNow": "przed chwilą",
+      "infoTooltip": "<strong>Syreny Alarmowe Ukrainy</strong><br>Alerty sygnalizacji przeciwlotniczej na Ukrainie dla poszczególnych obwodów za pośrednictwem Ubilling Aerial Alerts, ankietowane co 15 sekund.<br><br>Wyklucza ciągłe alerty obowiązujące z 2022 roku (obwód luhański, Sewastopol, Krym) i utrzymuje wyczyszczone alerty przez 90 sekund, aby zapobiec migotaniu."
     }
   },
   "popups": {
@@ -3855,7 +3896,11 @@
         "sourceDate": "Data publikacji źródła",
         "metadataReviewedAt": "Data sprawdzenia metadanych",
         "firstOperationalDate": "Data pierwszego uruchomienia (zbiór danych)",
-        "freshness": "Zapisany stan zbioru danych. Obecny status i specyfikacje mogły się zmienić."
+        "freshness": "Zapisany stan zbioru danych. Obecny status i specyfikacje mogły się zmienić.",
+        "leadSponsor": "Sponsor wiodący (Sovereign AI Index)",
+        "budget": "Raportowany budżet projektu",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Zbiór danych Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "OPERACYJNY",
@@ -3869,20 +3914,16 @@
       "sector": "SEKTOR",
       "attribution": "Dane: Klastry GPU Epoch AI",
       "chips": "frytki",
-      "cluster": {
-        "title": "{{count}} Centra danych",
-        "totalChips": "CAŁOŚĆ ŻETONÓW",
-        "totalPower": "CAŁKOWITA MOC",
-        "operational": "OPERACYJNY",
-        "planned": "PLANOWANY",
-        "moreDataCenters": "+ {{count}} więcej centrów danych",
-        "sampledSites": "Wyświetlam przykładową listę witryn {{count}}."
-      },
       "sectors": {
         "private": "Prywatny",
         "public": "Publiczny",
         "publicPrivate": "Publiczno-prywatny"
-      }
+      },
+      "attributionSovereign": "Dane: CNAS Sovereign AI Index",
+      "attributionBoth": "Dane: Klastry GPU Epoch AI, CNAS Sovereign AI Index",
+      "attributionFrontier": "Dane: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Dane: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "EKWIWALENTY H100 (SZAC.)"
     },
     "startupHub": {
       "tiers": {
@@ -4574,6 +4615,33 @@
       "parent": "PODMIOT NADRZĘDNY",
       "focusAreas": "OBSZARY ZAINTERESOWANIA",
       "labsCount": "{{count}} LABORATORIA"
+    },
+    "cyberIncident": {
+      "countryTitle": "Zgłoszone ataki cybernetyczne w {{country}}",
+      "kinds": {
+        "breach": "Wyciek danych",
+        "ransomware": "Ransomware",
+        "ddos": "Atak DDoS",
+        "intrusion": "Włamanie",
+        "other": "Atak cybernetyczny"
+      },
+      "firstReported": "Pierwsze zgłoszenie",
+      "lastReported": "Ostatnie zgłoszenie",
+      "sources": "Nagłówki źródłowe",
+      "countryLevel": "Do tego znacznika nie przypisano żadnej konkretnej organizacji.",
+      "method": "Model języka odczytał ofiarę i typ ataku z tych nagłówków i ich streszczeń. Znacznik jest umieszczony w kraju ofiary, a nie pod konkretnym adresem."
+    },
+    "allDataCenter": {
+      "title": "Centrum danych",
+      "unnamed": "Nienazwane centrum danych",
+      "operator": "OPERATOR",
+      "country": "KRAJ",
+      "itPower": "MOC IT",
+      "powerSource": "451 Research",
+      "noteOsm": "Zmapowane przez wolontariuszy OpenStreetMap. Zasięg jest nierówny w zależności od kraju, a umieszczenie tutaj nie informuje o tym, co się w nim znajduje.",
+      "note451": "Lokalizacja ze zbioru danych badawczych; nie ma nazwy. Zasięg jest nierówny w zależności od kraju.",
+      "viewOnOsm": "Wyświetl na OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4913,7 +4981,9 @@
       "orefSirens1": "Alerty rakietowe i rakietowe Izraela w czasie rzeczywistym",
       "orefSirens2": "Mapowanie stref syren z klasyfikacją zagrożeń",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Alerty sygnalizacji przeciwlotniczej na Ukrainie dla poszczególnych obwodów w czasie rzeczywistym",
+      "ukraineSirens2": "Kanał Kijowa uwzględniający zmianę czasu z zabezpieczeniami przed stanem i zamarznięciem źródła"
     }
   },
   "auth": {
@@ -5319,6 +5389,22 @@
           "0": "Zdarzenia naturalne",
           "1": "Ostrzeżenia pogodowe",
           "2": "Anomalie klimatyczne"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyberzagrożenia",
+        "purpose": "Oznacza każdy kraj, gdzie zgłoszono atak na organizację w ciągu ostatnich 7 dni: wycieki danych, ransomware, ataki DDoS i włamania. Znacznik to ofiara, nigdy atakujący.",
+        "source": "Nagłówki biuletynu wiadomości World Monitor zaklasyfikowane jako cyber. Model językowy identyfikuje ofiarę, jej kraj i typ ataku, a każdy znacznik prowadzi do nagłówków, z których pochodzi.",
+        "freshness": "Wyodrębniane co 30 minut z bieżącego biuletynu wiadomości. Incydent pozostaje przez 7 dni od ostatniego zgłoszenia.",
+        "confidence": "Dobrze nadaje się do identyfikacji organizacji i krajów, które pojawiają się w wiadomościach jako ofiary. Zgłoszenie jest zachowywane tylko wtedy, gdy wskazana ofiara pojawia się w nagłówku lub jego streszczeniu.",
+        "limitations": {
+          "0": "Znacznik znajduje się w kraju ofiary, przesunięty tak, aby zmieściło się ich kilka. Jego pozycja wewnątrz kraju nie ma znaczenia.",
+          "1": "Zakres zależy od źródeł wiadomości: atak bez nagłówka w biuletynie nie jest wyświetlany, a niepotwierdzone twierdzenie pozostaje do końca swojego okresu.",
+          "2": "Zgłoszenie, które nie wskazuje organizacji, jest wyświetlane jako jeden znacznik na poziomie kraju."
+        },
+        "related": {
+          "0": "warstwa Zagrożenia cybernetyczne",
+          "1": "Panel wiadomości Cyberbezpieczeństwo"
         }
       }
     },
@@ -6267,7 +6353,7 @@
     },
     "reservoirAlert": {
       "title": "Alerty poziomu wody",
-      "description": "Alert gdy poziom wody w strategicznym zbiorniku mierzony lidarом jest niski. NASA publikuje każdy przejazd satelity około dwa miesiące po pomiarze, dlatego każdy alert zawiera datę pomiaru.",
+      "description": "Alert gdy poziom wody w strategicznym zbiorniku mierzony lidarem jest niski. NASA publikuje każdy przejazd satelity około dwa miesiące po pomiarze, dlatego każdy alert zawiera datę pomiaru.",
       "scopeHint": "Wybierz maksymalnie {{max}} zbiorników. Alerty obejmują tylko zbiorniki wymienione tutaj.",
       "searchPlaceholder": "Dodaj zbiornik według nazwy",
       "searchLabel": "Dodaj zbiornik",

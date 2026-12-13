@@ -264,11 +264,11 @@ export async function loadCoverageCatalog({ importModule, readJson }) {
       allowedKeysForVariant: layers.getAllowedLayerKeys,
       locale,
     }),
-    tools: buildToolEntries({ tools: mcp.TOOL_REGISTRY, toolAccess: mcp.toolAccess }),
+    tools: buildToolEntries({ tools: mcp.TOOL_LIST_RESPONSE, toolAccess: tool => tool._meta['worldmonitor/access'] }),
   };
   assertCatalogComplete(catalog, {
     panelCount: Object.keys(panels.ALL_PANELS).length,
-    toolCount: mcp.TOOL_REGISTRY.length,
+    toolCount: mcp.TOOL_LIST_RESPONSE.length,
   });
   return catalog;
 }

@@ -113,6 +113,18 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "ACSC Advisories": {
+    "country": "AU",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "ACSC Alerts": {
+    "country": "AU",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
   "Actualite.cd": {
     "country": "CD",
     "audience": "domestic",
@@ -643,6 +655,12 @@
     "note": "Local southern Lebanon Telegram desk; ownership not verifiable."
   },
   "Bitcoin Magazine": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "BleepingComputer": {
     "country": "US",
     "audience": "international",
     "language": "en",
@@ -1236,6 +1254,12 @@
     "ownershipClass": "unreviewed",
     "note": "Individually run monitoring channel; ownership not public."
   },
+  "DataBreaches.net": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Dawn": {
     "country": "PK",
     "audience": "domestic",
@@ -1417,19 +1441,6 @@
     "language": "da",
     "ownershipClass": "public-service",
     "note": "State-funded Danish broadcaster with statutory editorial independence."
-  },
-  "Dragon Watch": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram OSINT aggregator; operator unknown."
-  },
-  "Drop Site News": {
-    "country": "US",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "private"
   },
   "DW News": {
     "country": "DE",
@@ -1697,12 +1708,6 @@
     "ownershipClass": "state",
     "note": "IRGC-linked agency; ingested via an English Google News site: query."
   },
-  "Fars News EN": {
-    "country": "IR",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "state"
-  },
   "FAS": {
     "country": "US",
     "audience": "international",
@@ -1934,13 +1939,6 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Anonymous geopolitical aggregator; ownership not public."
-  },
-  "GeopoliticalCenter": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram aggregator; owner not identifiable."
   },
   "Geopolitics Prime": {
     "country": "INTL",
@@ -2191,13 +2189,6 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
-  },
-  "Hamas-Israel War": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous faction-aligned aggregator; ownership not public."
   },
   "Handelsblatt": {
     "country": "DE",
@@ -2460,13 +2451,6 @@
     "ownershipClass": "state",
     "note": "London-based Iranian exile broadcaster, Saudi-funded per repo state affiliation."
   },
-  "Iran International EN": {
-    "country": "GB",
-    "audience": "diaspora",
-    "language": "en",
-    "ownershipClass": "state",
-    "note": "London-based Iranian exile broadcaster with Saudi-linked funding."
-  },
   "IRGC Official": {
     "country": "IR",
     "audience": "domestic",
@@ -2622,13 +2606,6 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
-  },
-  "Kian Meli (Iran)": {
-    "country": "IR",
-    "audience": "domestic",
-    "language": "fa",
-    "ownershipClass": "unreviewed",
-    "note": "Personal Persian-language Telegram channel; operator and location undisclosed."
   },
   "Kitco Gold": {
     "country": "CA",
@@ -2983,13 +2960,6 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Anonymous Telegram aggregator; owner not identifiable."
-  },
-  "Middle East Observer": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Telegram observer channel with no disclosed operator."
   },
   "Middle East Spectator": {
     "country": "INTL",
@@ -3496,13 +3466,6 @@
     "ownershipClass": "unreviewed",
     "note": "Pseudonymous X OSINT account with no disclosed operator."
   },
-  "Osint Updates": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram OSINT aggregator; operator unknown."
-  },
   "OSINTdefender": {
     "country": "INTL",
     "audience": "international",
@@ -3516,13 +3479,6 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Anonymous Telegram aggregator; owner not identifiable."
-  },
-  "OsintTV": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram video aggregator."
   },
   "Ottawa Citizen": {
     "country": "CA",
@@ -4674,6 +4630,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "The Record": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "The Reporter Ethiopia": {
     "country": "ET",
     "audience": "domestic",
@@ -4685,13 +4647,6 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
-  },
-  "The Spectator Index": {
-    "country": "GB",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Headline aggregator account; ownership not disclosed."
   },
   "The Star (Malaysia)": {
     "country": "MY",
@@ -9181,5 +9136,37 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "Ukraine General Staff": {
+    "country": "UA",
+    "audience": "domestic",
+    "language": "uk",
+    "ownershipClass": "state"
+  },
+  "Russian Ministry of Defence": {
+    "country": "RU",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "state"
+  },
+  "Rybar": {
+    "country": "RU",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "state",
+    "note": "Pro-Kremlin military blog; US Rewards for Justice cites Prigozhin funding and Rostec contracts."
+  },
+  "UNIAN": {
+    "country": "UA",
+    "audience": "domestic",
+    "language": "uk",
+    "ownershipClass": "private"
+  },
+  "BBC Ukrainian": {
+    "country": "GB",
+    "audience": "diaspora",
+    "language": "uk",
+    "ownershipClass": "public-service",
+    "note": "BBC World Service language service run from London for audiences abroad."
   }
 }

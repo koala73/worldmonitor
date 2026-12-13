@@ -242,11 +242,11 @@ export function trimPartialCitationMarker(text: string, options: { final?: boole
 }
 
 /** Short date for a source line, e.g. "Dec 5". */
-export function formatCitationDate(ms: number | undefined): string {
+export function formatCitationDate(ms: number | undefined, timeZone?: string): string {
   if (!ms) return '';
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone });
 }
 
 /**

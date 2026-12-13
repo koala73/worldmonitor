@@ -111,7 +111,8 @@
     "fx": "Valutakurser",
     "ukmtoIncidents": "UKMTO-incidenter",
     "reservoirLevels": "Strategiska vattennivåer",
-    "gridDisruptionClock": "Klocka för elavbrott i USA:s delstater"
+    "gridDisruptionClock": "Klocka för elavbrott i USA:s delstater",
+    "ukraineSirens": "Ukraine-sirener"
   },
   "commands": {
     "prefixes": {
@@ -193,7 +194,8 @@
         "outages": "Växla internetavbrott",
         "tradeRoutes": "Växla handelsrutter",
         "canadaRoads": "Växla lager för kanadensiska vägar",
-        "canadaAlerts": "Växla lager för kanadensiska provinsiella nödvarningar"
+        "canadaAlerts": "Växla lager för kanadensiska provinsiella nödvarningar",
+        "cyberIncidents": "Växla cyberincidenter"
       },
       "view": {
         "dark": "Byt till mörkt läge",
@@ -484,7 +486,7 @@
         "elevated": "Förhöjd",
         "monitoring": "Övervakning",
         "pipeline": "Ledning",
-        "conflict": "Konfliktzон",
+        "conflict": "Konfliktzon",
         "diseaseAlert": "Sjukdomsvarning",
         "diseaseWarning": "Sjukdomsuppmaning",
         "diseaseWatch": "Sjukdomsövervakning",
@@ -503,7 +505,7 @@
         "techHQs": "Tekniska huvudkontor",
         "accelerators": "Acceleratorer",
         "cloudRegions": "Molnregioner",
-        "aiDataCenters": "AI-datacenter",
+        "aiDataCenters": "Datacenter",
         "underseaCables": "Undervattenskablar",
         "internetOutages": "Internetavbrott",
         "cyberThreats": "Cyberhot",
@@ -564,7 +566,8 @@
         "fuelShortages": "Bränslebrister",
         "liveTankers": "Livepositioner för tankfartyg",
         "hormuzBypass": "Hormuz-omledning STS",
-        "aiLabs": "AI-forskningslaboratorier"
+        "aiLabs": "AI-forskningslaboratorier",
+        "cyberIncidents": "Cyberincidenter"
       },
       "layersTitle": "Lager",
       "layerSearch": "Sök lager...",
@@ -584,7 +587,6 @@
         "protestsCount": "{{count}} protester",
         "techHQsCount": "{{count}} tekniska huvudkontor",
         "techEventsCount": "{{count}} tekniska händelser",
-        "dataCentersCount": "{{count}} datacenter",
         "underseaCable": "Undervattenskabel",
         "pipeline": "Rörledning",
         "conflictZone": "Konfliktzon",
@@ -715,7 +717,7 @@
           "techHQs": "Huvudkontor för stora teknikföretag",
           "techAccelerators": "Y Combinator, Techstars, 500 startups-platser",
           "infraCables": "Större undervattens fiberoptiska kablar (internetstomme)",
-          "infraDatacenters": "AI-beräkningskluster >=10 000 GPU:er",
+          "infraDatacenters": "AI-campus med minst 10 000 GPU:er, visade som lila cirklar skalerade efter strömförsörjning. WebGL-kartan visar även alla andra datacenter som vi har platsdata för",
           "infraOutages": "Internetavbrott och serviceavbrott",
           "naturalEventsTech": "Jordbävningar, stormar, bränder (kan påverka datacenter)",
           "weatherAlerts": "Officiella varningar för svåra väderförhållanden från nationella vädertjänster (NWS, ECCC, WMO SWIC)",
@@ -744,7 +746,6 @@
           "militaryActivity": "Live spårning av militära flygplan och fartyg",
           "infraCablesFull": "Större undervattens fiberoptiska kablar (20 stamnätsvägar)",
           "infraPipelinesFull": "Olje-/gasledningar (Nord Stream, TAPI, etc.)",
-          "infraDatacentersFull": "Endast AI-beräkningskluster >=10 000 GPU:er",
           "transportShipping": "Direkta fartygspositioner från fartygstransponder",
           "transportDelays": "Flygplatsförseningar och markstopp (FAA)",
           "naturalEventsFull": "Jordbävningar (USGS) + stormar, bränder, vulkaner, översvämningar (NASA EONET)",
@@ -769,7 +770,9 @@
           "notamAirspace": "Tillfälliga flygbegränsningar och begränsat, farligt och förbjudet luftrum från FAA NOTAMs, gäller nu eller börjar inom 24 timmar",
           "no2Activity": "Riktning för NO2-aktivitet från Sentinel-5P för 167 länder och 32 industrikluster: det senaste 56-dagarsfönstret mot samma datum tidigare år, efter ett dödband på 10 %. Innehåller modifierade Copernicus Sentinel-data.",
           "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen.",
-          "techAILabs": "AI-forskningslaboratorier inom näringslivet, universitet, regering och ideella organisationer"
+          "techAILabs": "AI-forskningslaboratorier inom näringslivet, universitet, regering och ideella organisationer",
+          "cyberIncidents": "Organisationer och länder som rapporterades vara attackerade under de senaste 7 dagarna, placerade i offrets land. En språkmodell läser offret från nyhetsrubriker och sammanfattningar; varje markör länkar till sina källor.",
+          "dataCenters": "Alla datacenter som vi har platser för. Lila cirklar är AI-campus från Epoch AI och CNAS; blå prickar kommer från OpenStreetMap-frivilligar och PNNL 2026-datasetet (platser och IT-effekt från 451 Research av S&P Global). Större cirklar betyder högre effekt (IT-effekt för kartlagda platser, anläggningseffekt för AI-campus); ett AI-campus utan rapporterad effekt är storleksskalat enligt sitt GPU-antal. Täckningen varierar mellan länder."
         },
         "notes": {
           "timeAffects": "Påverkar: Jordbävningar, väder, protester, avbrott"
@@ -1818,13 +1821,39 @@
       "noCountry": "Inget land på din plats. Använd Sök för att hitta en plats."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internetstörningar</strong> Internetavbrott, DDoS-attacker och trafikavvikelser i realtid från global nätverksövervakning:<ul><li><strong>Avbrott</strong>: BGP-upptäckta anslutningsfel per land</li><li><strong>DDoS</strong>: rapporter om volymetriska attacker per protokoll och vektor</li><li><strong>Avvikelser</strong>: ovanliga trafikmönster från Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Internetavbrott</strong> Internetavbrott i realtid, DDoS-attacker och trafikanomalier från global nätövervakning:<ul><li><strong>Avbrott</strong>: Cloudflare Radar-rapporter om avbrott per land, jämfört med IODA-mätningar av nåbarhet när IODA-data är tillgängliga</li><li><strong>DDoS</strong>: Rapporter om volymattacker per protokoll och angreppsvektor</li><li><strong>Anomalier</strong>: Ovanliga trafikmönster från Cloudflare Radar</li></ul>",
       "noOutages": "Inga aktiva driftavbrott upptäckta",
       "noDdos": "Ingen DDoS-data tillgänglig",
       "noAnomalies": "Ingen trafikavvikelse upptäckt",
       "byProtocol": "Attackprotokoll",
       "byVector": "Attackvektor",
-      "topTargets": "Toppmål efter land"
+      "topTargets": "Toppmål efter land",
+      "ioda": {
+        "title": "Cloudflare Radar kontra IODA",
+        "radarNationwide": "Radar: landsomfattande",
+        "radarRegional": "Radar: regional",
+        "radarNone": "Inte i Radar",
+        "band": {
+          "normal": "IODA: normal",
+          "degraded": "IODA: nedsatt",
+          "outage": "IODA: avbrott",
+          "blackout": "IODA: fullständigt avbrott",
+          "unmeasured": "IODA: inte mätt"
+        },
+        "verdict": {
+          "agree": "Båda källorna registrerar avbrottet",
+          "disagree": "Källorna är oeniga: IODA registrerar landet som tillgängligt",
+          "partial": "IODA registrerar endast en liten nedgång",
+          "regional": "Regionalt avbrott; IODA mäter hela landet",
+          "iodaOnly": "IODA registrerar en nedgång som Cloudflare Radar inte rapporterar",
+          "unmeasured": "IODA har ingen aktuell mätning för detta land"
+        },
+        "ratio": "Tillgänglighet {{pct}}% av medianen för 28 dagar",
+        "allNormal": "IODA registrerar alla {{count}} mätta länder som tillgängliga",
+        "noneInFocus": "Inget IODA- eller Radar-avbrott i de fokuserade länderna",
+        "caveat": "IODA jämför varje lands senaste mätningar med dess 28-dagars median. Ett avbrott som varar i veckor blir baslinje och läses som normalt.",
+        "attribution": "Källa: IODA, Georgia Tech · uppdaterad {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Råvaror</strong> Kurser för handlade råvaror utanför energi, med fokus på metaller och material. Energipriser finns i Energikomplex; makrostressindikatorer i Makrostress.",
@@ -2453,7 +2482,7 @@
       "footer": {
         "updated": "Uppdaterad {{time}}",
         "dataset": "datamängd {{date}}",
-        "source": "Källa: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Källa: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} nya",
@@ -3070,6 +3099,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Det gick inte att öppna Widgetbyggaren. Ladda om sidan och försök igen."
+    },
+    "ukraineSirens": {
+      "checking": "Kontrollerar Ukrainas luftvarningsalarm...",
+      "noAlerts": "Inga aktiva alarm i {{total}} övervakade regioner",
+      "unavailable": "Sirené matning otillgänglig",
+      "reasonStale": "Uppströmmatningens tidsstämpel är äldre än 10 minuter — visar inte all-clear.",
+      "reasonFrozen": "Uppströms alarmmating verkar frusen (inga nya aktiva alarm på över 24 timmar).",
+      "reasonOffline": "Kan inte nå Ukrainas luftvarningsalarmmatning.",
+      "activeSirens": "{{count}} av {{total}} regioner under luftvarningsalarm",
+      "clearing": "avlysning",
+      "justNow": "just nu",
+      "infoTooltip": "<strong>Ukraine Sirener</strong><br>Ukrainska luftvarningsalarm per oblast via Ubilling Aerial Alerts, kontrollade var 15:e sekund.<br><br>Utesluter kontinuerliga standing alerts från 2022 (Luhansk oblast, Sevastopol, Krim) och behåller avklarade alarm i 90 sekunder för att förhindra flimmer."
     }
   },
   "popups": {
@@ -3378,7 +3419,11 @@
         "sourceDate": "Källans publiceringsdatum",
         "metadataReviewedAt": "Metadata kontrollerade",
         "firstOperationalDate": "Datum för första drift (dataset)",
-        "freshness": "Sparad ögonblicksbild av datasetet. Aktuell status och specifikationer kan ha ändrats."
+        "freshness": "Sparad ögonblicksbild av datasetet. Aktuell status och specifikationer kan ha ändrats.",
+        "leadSponsor": "Huvudsaklig sponsor (Sovereign AI Index)",
+        "budget": "Rapporterad projektbudget",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers-dataset"
       },
       "status": {
         "existing": "OPERATIV",
@@ -3392,20 +3437,16 @@
       "sector": "SEKTOR",
       "attribution": "Data: Epoch AI GPU-kluster",
       "chips": "pommes frites",
-      "cluster": {
-        "title": "{{count}} Datacenter",
-        "totalChips": "TOTALA CHIPS",
-        "totalPower": "TOTAL KRAFT",
-        "operational": "OPERATIV",
-        "planned": "PLANERAD",
-        "moreDataCenters": "+ {{count}} datacenter till",
-        "sampledSites": "Visar ett urval av {{count}} webbplatser."
-      },
       "sectors": {
         "private": "Privat",
         "public": "Offentlig",
         "publicPrivate": "Offentlig/privat"
-      }
+      },
+      "attributionSovereign": "Data: CNAS Sovereign AI Index",
+      "attributionBoth": "Data: Epoch AI GPU-kluster, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100-MOTSVARIGHETER (UPPSK.)"
     },
     "startupHub": {
       "tiers": {
@@ -4095,6 +4136,33 @@
       "parent": "MODERORGANISATION",
       "focusAreas": "FOKUSOMRÅDEN",
       "labsCount": "{{count}} LABB"
+    },
+    "cyberIncident": {
+      "countryTitle": "Rapporterade cyberattacker i {{country}}",
+      "kinds": {
+        "breach": "Dataläcka",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS-attack",
+        "intrusion": "Intrång",
+        "other": "Cyberattack"
+      },
+      "firstReported": "Först rapporterad",
+      "lastReported": "Senast rapporterad",
+      "sources": "Källrubriker",
+      "countryLevel": "Ingen enskild organisation är tilldelad denna markör.",
+      "method": "En språkmodell läste offret och attacktypen från dessa rubriker och sammanfattningar. Markören är placerad i offrets land, inte på en adress."
+    },
+    "allDataCenter": {
+      "title": "Datacenter",
+      "unnamed": "Namnlöst datacenter",
+      "operator": "OPERATÖR",
+      "country": "LAND",
+      "itPower": "IT-EFFEKT",
+      "powerSource": "451 Research",
+      "noteOsm": "Kartlagt av OpenStreetMap-frivilliga. Täckningen är ojämn per land, och en uppteckning här säger ingenting om vad som körs inuti.",
+      "note451": "Plats från en forskningsdatauppsättning; den har inget namn. Täckningen är ojämn per land.",
+      "viewOnOsm": "Visa på OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4853,7 +4921,9 @@
       "orefSirens1": "Varningar om missiler och raketer från Israel i realtid",
       "orefSirens2": "Sirenzoner med hotklassificering",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Realtidsvarningar för ukrainska luftvarningsalarm per oblast",
+      "ukraineSirens2": "DST-medveten Kyiv-matning med staleness & frozen-upstream-skydd"
     }
   },
   "auth": {
@@ -5259,6 +5329,22 @@
           "0": "Lagret Naturhändelser",
           "1": "Lagret Vädervarningar",
           "2": "Lagret Klimatanomalier"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyber",
+        "purpose": "Markerar varje land där en organisation rapporterats attackerad under de senaste 7 dagarna: dataläckor, ransomware, DDoS-attacker och intrång. En markör representerar offret, aldrig angriparen.",
+        "source": "Rubriker i World Monitors nyhetssammanfattning som klassats som cyber. En språkmodell identifierar offret, dess land och attacktypen, och varje markör länkar till rubrikerna den kommer från.",
+        "freshness": "Extraheras var 30:e minut ur den aktuella nyhetssammanfattningen. En incident ligger kvar i 7 dagar efter den senaste rapporten.",
+        "confidence": "Bra för att se vilka organisationer och länder som är i nyheterna som offer. En rapport behålls bara när det namngivna offret förekommer i rubriken eller dess sammanfattning.",
+        "limitations": {
+          "0": "En markör sitter på offrets land, förskjuten så att flera får plats. Dess position inom landet har ingen betydelse.",
+          "1": "Täckningen följer nyhetsflödena: en attack utan rubrik i sammanfattningen visas inte, och ett obekräftat påstående ligger kvar tills dess tidsfönster tar slut.",
+          "2": "En rapport som inte namnger någon organisation visas som en markör på landsnivå."
+        },
+        "related": {
+          "0": "lager Cyberhot",
+          "1": "Nyhetspanelen Cybersäkerhet"
         }
       }
     },

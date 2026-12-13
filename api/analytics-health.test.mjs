@@ -6,17 +6,19 @@ const {
   dayIndexForBucket,
   hourIndexForBucket,
   parseCollectorHealthReport,
+  parseCollectorHealthReports,
   readBaseline,
   recordCollectorHealthAggregate,
+  recordCollectorHealthAggregates,
   shouldEmitAggregateAlert,
   wilsonBounds,
 } = await import('./analytics-health.js');
 
-const WINDOW_COMMANDS = 15;
-
 /**
- * Shape a pipeline reply the way the endpoint reads it, so a fixture can only
- * express states the real Redis call could actually return.
+ * Shape a pipeline reply the way the endpoint reads it (`INCRBY` for non-zero
+ * deltas, `EXPIRE` on all three counter keys in lockstep, followed by one
+ * atomic `MGET` reading current-window counters, previous window, baseline,
+ * streak, and baseline-finalized marker).
  */
 function pipelineResults({
   writes,
@@ -28,28 +30,41 @@ function pipelineResults({
   baselineFailures = null,
   baselineWindows = null,
   streak = null,
+  finalized = null,
+  report = REPORT,
 }) {
-  const counter = (value) => (value === null ? { result: null } : { result: String(value) });
-  // INCRBY replies deliberately differ from GET replies. A fixture that only
-  // keys off command count cannot catch swapped reads or writes.
-  const incrReply = (value) => ({ result: value === null ? null : value + 100_000 });
-  return [
-    incrReply(writes),
-    incrReply(manualTimeoutWrites),
-    incrReply(failures),
-    { result: 1 },
-    { result: 1 },
-    { result: 1 },
-    counter(writes),
-    counter(manualTimeoutWrites),
-    counter(failures),
-    counter(previousWrites),
-    counter(previousFailures),
-    counter(baselineWrites),
-    counter(baselineFailures),
-    counter(baselineWindows),
-    streak === null ? { result: null } : { result: streak },
-  ];
+  const mgetVal = (value) => (value === null ? null : String(value));
+  const replies = [];
+
+  if (report.failures > 0) {
+    replies.push({ result: failures }, { result: 1 });
+  } else {
+    replies.push({ result: failures > 0 ? 1 : 0 });
+  }
+
+  replies.push({ result: writes }, { result: 1 });
+
+  if ((report.manualTimeoutWrites ?? 0) > 0) {
+    replies.push({ result: manualTimeoutWrites }, { result: 1 });
+  } else {
+    replies.push({ result: manualTimeoutWrites > 0 ? 1 : 0 });
+  }
+
+  replies.push({
+    result: [
+      mgetVal(writes),
+      mgetVal(manualTimeoutWrites),
+      mgetVal(failures),
+      mgetVal(previousWrites),
+      mgetVal(previousFailures),
+      mgetVal(baselineWrites),
+      mgetVal(baselineFailures),
+      mgetVal(baselineWindows),
+      streak,
+      finalized,
+    ],
+  });
+  return replies;
 }
 
 async function drive({
@@ -66,7 +81,8 @@ async function drive({
   const recorded = await recordCollectorHealthAggregate(report, bucket, undefined, {
     redisPipeline: async (commands) => {
       calls.push(commands);
-      if (commands.length === WINDOW_COMMANDS) return results;
+      const last = commands[commands.length - 1];
+      if (last?.[0] === 'MGET') return results;
       const first = commands[0];
       if (first?.[0] === 'SET' && String(first[1]).includes(':baseline-finalized:')) {
         return finalizationReply === undefined ? [{ result: 'OK' }] : finalizationReply;
@@ -97,6 +113,26 @@ const REPORT = {
 };
 
 describe('analytics collector health aggregate', () => {
+  it('commits increments and reads totals together so a concurrent report cannot see a partial delta', async (t) => {
+    const env = process.env;
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      calls.push({ url, commands: JSON.parse(init.body) });
+      return Response.json(pipelineResults({ writes: 41, failures: 21 }));
+    });
+    const calls = [];
+    process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'test' };
+    t.after(() => { process.env = env; });
+    // Starting from 20/31, a concurrent healthy write between the numerator
+    // and denominator updates would see 21/32 and falsely claim a breach.
+    assert.equal(shouldEmitAggregateAlert(32, 21), true);
+    assert.equal(shouldEmitAggregateAlert(42, 21), false);
+    assert.equal(await recordCollectorHealthAggregate({ ...REPORT, writes: 10 }, 1001), true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://redis.test/multi-exec');
+    assert.deepEqual(calls[0].commands.filter(([op]) => op === 'INCRBY').map(([, , delta]) => delta), ['1', '10']);
+    assert.equal(calls[0].commands.at(-1)[0], 'MGET');
+  });
+
   it('accepts only bounded allowlisted counter deltas', () => {
     assert.deepEqual(
       parseCollectorHealthReport({
@@ -140,6 +176,38 @@ describe('analytics collector health aggregate', () => {
     assert.equal(parseCollectorHealthReport({ cohort: 'other', writes: 5, failures: 5, failureKind: 'network' }), null);
     assert.equal(parseCollectorHealthReport({ cohort: 'event', writes: 5, failures: 1, failureKind: 'network', bucket: -1 }), null);
     assert.equal(parseCollectorHealthReport({ cohort: 'event', writes: 5, failures: 1, failureKind: 'network', bucket: 1.5 }), null);
+  });
+  it('accepts batched cohort envelopes while rejecting duplicate or oversized batches', () => {
+    const validBatch = parseCollectorHealthReports({
+      reports: [
+        { cohort: 'event', writes: 5, failures: 0, failureKind: 'none', bucket: 100 },
+        { cohort: 'identify', writes: 1, failures: 0, failureKind: 'none', bucket: 100 },
+      ],
+    });
+    assert.equal(validBatch?.length, 2);
+    assert.deepEqual(validBatch?.map((r) => r.cohort), ['event', 'identify']);
+
+    // Legacy single-report body still parses identically.
+    const single = parseCollectorHealthReports({ cohort: 'event', writes: 2, failures: 0, failureKind: 'none' });
+    assert.equal(single?.length, 1);
+    assert.equal(single?.[0]?.cohort, 'event');
+
+    // Empty, duplicate cohorts, and >3 entries are rejected.
+    assert.equal(parseCollectorHealthReports({ reports: [] }), null);
+    assert.equal(parseCollectorHealthReports({
+      reports: [
+        { cohort: 'event', writes: 1, failures: 0, failureKind: 'none' },
+        { cohort: 'event', writes: 2, failures: 0, failureKind: 'none' },
+      ],
+    }), null);
+    assert.equal(parseCollectorHealthReports({
+      reports: [
+        { cohort: 'event', writes: 1, failures: 0, failureKind: 'none' },
+        { cohort: 'critical-event', writes: 1, failures: 0, failureKind: 'none' },
+        { cohort: 'identify', writes: 1, failures: 0, failureKind: 'none' },
+        { cohort: 'event', writes: 1, failures: 0, failureKind: 'none' },
+      ],
+    }), null);
   });
 });
 
@@ -251,41 +319,201 @@ describe('advanceBreachStreak', () => {
 });
 
 describe('recordCollectorHealthAggregate', () => {
-  it('uses explicit current, previous-window, and previous-day keys', async () => {
+  it('reads current-window counters, previous window, baseline, streak, and finalization in one atomic MGET', async () => {
+    const report = {
+      cohort: 'event',
+      writes: 3,
+      manualTimeoutWrites: 2,
+      failures: 2,
+      failureKind: 'network',
+    };
     const { calls } = await drive({
-      report: {
-        cohort: 'event',
-        writes: 3,
-        manualTimeoutWrites: 2,
-        failures: 2,
-        failureKind: 'network',
-      },
+      report,
       bucket: 1_000,
-      results: pipelineResults({ writes: 5_000, failures: 10 }),
+      results: pipelineResults({ writes: 5_000, manualTimeoutWrites: 10, failures: 10, report }),
     });
     const p = 'analytics:collector-health:v1:production';
     assert.deepEqual(calls[0], [
-      ['INCRBY', `${p}:1000:event:writes`, '3'],
-      ['INCRBY', `${p}:1000:event:manual-timeout-writes`, '2'],
       ['INCRBY', `${p}:1000:event:failures`, '2'],
-      ['EXPIRE', `${p}:1000:event:writes`, '120'],
-      ['EXPIRE', `${p}:1000:event:manual-timeout-writes`, '120'],
       ['EXPIRE', `${p}:1000:event:failures`, '120'],
-      ['GET', `${p}:1000:event:writes`],
-      ['GET', `${p}:1000:event:manual-timeout-writes`],
-      ['GET', `${p}:1000:event:failures`],
-      ['GET', `${p}:999:event:writes`],
-      ['GET', `${p}:999:event:failures`],
-      ['GET', `${p}:day:-1:hour:16:event:writes`],
-      ['GET', `${p}:day:-1:hour:16:event:failures`],
-      ['GET', `${p}:day:-1:hour:16:event:windows`],
-      ['GET', `${p}:event:streak`],
+      ['INCRBY', `${p}:1000:event:writes`, '3'],
+      ['EXPIRE', `${p}:1000:event:writes`, '120'],
+      ['INCRBY', `${p}:1000:event:manual-timeout-writes`, '2'],
+      ['EXPIRE', `${p}:1000:event:manual-timeout-writes`, '120'],
+      [
+        'MGET',
+        `${p}:1000:event:writes`,
+        `${p}:1000:event:manual-timeout-writes`,
+        `${p}:1000:event:failures`,
+        `${p}:999:event:writes`,
+        `${p}:999:event:failures`,
+        `${p}:day:-1:hour:16:event:writes`,
+        `${p}:day:-1:hour:16:event:failures`,
+        `${p}:day:-1:hour:16:event:windows`,
+        `${p}:event:streak`,
+        `${p}:baseline-finalized:999:event`,
+      ],
     ]);
     assert.equal(
       calls.flat().some((value) => String(value).includes(':day:0:hour:16:event:writes')),
       false,
       'the current report must not train the current day before the window is complete',
     );
+  });
+
+  it('skips zero-delta INCRBYs, refreshes counter TTLs in lockstep, and skips SET NX when already finalized', async () => {
+    const healthyReport = {
+      cohort: 'event',
+      writes: 5,
+      manualTimeoutWrites: 0,
+      failures: 0,
+      failureKind: 'none',
+    };
+    const { recorded, calls } = await drive({
+      report: healthyReport,
+      bucket: 1_001,
+      results: pipelineResults({
+        writes: 5_000,
+        manualTimeoutWrites: 0,
+        failures: 0,
+        previousWrites: 5_000,
+        previousFailures: null,
+        finalized: '1',
+        report: healthyReport,
+      }),
+    });
+    const p = 'analytics:collector-health:v1:production';
+    assert.equal(recorded, true);
+    assert.equal(calls.length, 1, 'already-finalized healthy window must skip the SET NX round trip');
+    assert.deepEqual(calls[0], [
+      ['EXPIRE', `${p}:1001:event:failures`, '120'],
+      ['INCRBY', `${p}:1001:event:writes`, '5'],
+      ['EXPIRE', `${p}:1001:event:writes`, '120'],
+      ['EXPIRE', `${p}:1001:event:manual-timeout-writes`, '120'],
+      [
+        'MGET',
+        `${p}:1001:event:writes`,
+        `${p}:1001:event:manual-timeout-writes`,
+        `${p}:1001:event:failures`,
+        `${p}:1000:event:writes`,
+        `${p}:1000:event:failures`,
+        `${p}:day:-1:hour:16:event:writes`,
+        `${p}:day:-1:hour:16:event:failures`,
+        `${p}:day:-1:hour:16:event:windows`,
+        `${p}:event:streak`,
+        `${p}:baseline-finalized:1000:event`,
+      ],
+    ]);
+  });
+
+  it('treats an absent previous-window failures key as zero failures when finalizing a healthy window', async () => {
+    const healthyReport = {
+      cohort: 'event',
+      writes: 5,
+      manualTimeoutWrites: 0,
+      failures: 0,
+      failureKind: 'none',
+    };
+    const { recorded, calls } = await drive({
+      report: healthyReport,
+      bucket: 1_001,
+      results: pipelineResults({
+        writes: 5_000,
+        manualTimeoutWrites: 0,
+        failures: 0,
+        previousWrites: 5_000,
+        previousFailures: null,
+        finalized: null,
+        report: healthyReport,
+      }),
+    });
+    assert.equal(recorded, true);
+    assert.equal(calls[1][0][0], 'SET');
+    assert.deepEqual(calls[2].slice(0, 3), [
+      ['INCRBY', 'analytics:collector-health:v1:production:day:0:hour:16:event:writes', '5000'],
+      ['INCRBY', 'analytics:collector-health:v1:production:day:0:hour:16:event:failures', '0'],
+      ['INCRBY', 'analytics:collector-health:v1:production:day:0:hour:16:event:windows', '1'],
+    ]);
+  });
+
+  it('batches multiple cohorts into one pipeline with a single shared MGET', async () => {
+    const calls = [];
+    const entries = [
+      { report: { cohort: 'event', writes: 4, manualTimeoutWrites: 0, failures: 0, failureKind: 'none' }, bucket: 1_001 },
+      { report: { cohort: 'identify', writes: 1, manualTimeoutWrites: 0, failures: 0, failureKind: 'none' }, bucket: 1_001 },
+    ];
+    const ok = await recordCollectorHealthAggregates(entries, undefined, {
+      redisPipeline: async (commands) => {
+        calls.push(commands);
+        const mgetCmd = commands[commands.length - 1];
+        return [
+          { result: 400 },
+          { result: 1 },
+          { result: 0 },
+          { result: 0 },
+          { result: 100 },
+          { result: 1 },
+          { result: 0 },
+          { result: 0 },
+          {
+            result: mgetCmd.slice(1).map((key) => {
+              if (key.endsWith(':1001:event:writes')) return '400';
+              if (key.endsWith(':1001:identify:writes')) return '100';
+              if (key.includes(':baseline-finalized:')) return '1';
+              return null;
+            }),
+          },
+        ];
+      },
+      captureSilentError: () => {},
+    });
+    assert.equal(ok, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].length, 9, '2x (INCRBY + 3 EXPIREs) + 1 shared MGET');
+    assert.equal(calls[0][8][0], 'MGET');
+    assert.equal(calls[0][8].length - 1, 20, '10 keys per cohort in one atomic MGET');
+  });
+
+  it('continues evaluating healthy cohorts when an unrelated cohort has a command-level write error', async () => {
+    const captures = [];
+    const entries = [
+      { report: { cohort: 'event', writes: 4, manualTimeoutWrites: 0, failures: 0, failureKind: 'none' }, bucket: 1_002 },
+      { report: { cohort: 'identify', writes: 1, manualTimeoutWrites: 0, failures: 1, failureKind: 'network' }, bucket: 1_002 },
+    ];
+    const ok = await recordCollectorHealthAggregates(entries, undefined, {
+      redisPipeline: async (commands) => {
+        const last = commands[commands.length - 1];
+        if (last?.[0] === 'MGET') {
+          return [
+            { error: 'ERR event increment failed' },
+            { result: 1 },
+            { result: 0 },
+            { result: 0 },
+            { result: 200 },
+            { result: 1 },
+            { result: 0 },
+            { result: 190 },
+            { result: 1 },
+            {
+              result: last.slice(1).map((key) => {
+                if (key.endsWith(':1002:identify:writes')) return '200';
+                if (key.endsWith(':1002:identify:failures')) return '190';
+                if (key.endsWith(':identify:streak')) return '2:1001';
+                return null;
+              }),
+            },
+          ];
+        }
+        if (commands[0]?.[0] === 'EVAL') {
+          return [{ result: 'CLAIMED:3' }];
+        }
+        throw new Error(`unexpected pipeline: ${JSON.stringify(commands)}`);
+      },
+      captureSilentError: (error, options) => captures.push({ error, options }),
+    });
+    assert.equal(ok, false, 'batch overall status still reports failure because event errored');
+    assert.equal(captures.length, 1, 'unrelated identify cohort must still claim and emit its breach alert');
+    assert.equal(captures[0].options.tags.healthCohort, 'identify');
   });
 
   it('does not admit an already-breached previous window to the baseline', async () => {
@@ -466,25 +694,51 @@ describe('recordCollectorHealthAggregate', () => {
     assert.equal(recorded, false);
   });
 
-  it('fails closed when Redis errors on the window counters', async () => {
+  it('fails closed when Redis errors on the window counters and excludes the bucket from baseline training', async () => {
     const results = pipelineResults({ writes: 200, failures: 190, streak: '2:1001' });
-    results[4] = { error: 'ERR backend unavailable' };
-    const { recorded, captures } = await drive({ report: REPORT, bucket: 1_002, results });
+    results[2] = { error: 'ERR backend unavailable' };
+    const { recorded, captures, calls } = await drive({ report: REPORT, bucket: 1_002, results });
     assert.equal(recorded, false);
     assert.equal(captures.length, 0);
+    assert.deepEqual(calls[1], [
+      ['SET', 'analytics:collector-health:v1:production:baseline-finalized:1002:event', '0', 'EX', '172800'],
+    ]);
   });
 
-  it('fails closed when Redis errors while incrementing the window', async () => {
+  it('fails closed when Redis errors while incrementing the window and excludes the bucket from baseline training', async () => {
     const results = pipelineResults({ writes: 200, failures: 190, streak: '2:1001' });
     results[0] = { error: 'ERR write unavailable' };
-    const { recorded, captures } = await drive({ report: REPORT, bucket: 1_002, results });
+    const { recorded, captures, calls } = await drive({ report: REPORT, bucket: 1_002, results });
     assert.equal(recorded, false);
     assert.equal(captures.length, 0);
+    assert.deepEqual(calls[1], [
+      ['SET', 'analytics:collector-health:v1:production:baseline-finalized:1002:event', '0', 'EX', '172800'],
+    ]);
   });
 
-  it('fails closed when Redis errors on the streak read', async () => {
+  it('fails closed when Redis errors on the MGET read', async () => {
     const results = pipelineResults({ writes: 200, failures: 190, streak: '2:1001' });
-    results[11] = { error: 'ERR backend unavailable' };
+    results[results.length - 1] = { error: 'ERR backend unavailable' };
+    const { recorded, captures, calls } = await drive({ report: REPORT, bucket: 1_002, results });
+    assert.equal(recorded, false);
+    assert.equal(captures.length, 0);
+    assert.equal(calls.length, 1, 'clean writes with only MGET failure do not need a baseline exclusion write');
+  });
+
+  it('still excludes a failing bucket from baseline training when both INCRBY failures and trailing MGET error', async () => {
+    const results = pipelineResults({ writes: 200, failures: 190, streak: '2:1001' });
+    results[0] = { error: 'ERR failures increment failed' };
+    results[results.length - 1] = { error: 'ERR mget unavailable' };
+    const { recorded, captures, calls } = await drive({ report: REPORT, bucket: 1_002, results });
+    assert.equal(recorded, false);
+    assert.equal(captures.length, 0);
+    assert.deepEqual(calls[1], [
+      ['SET', 'analytics:collector-health:v1:production:baseline-finalized:1002:event', '0', 'EX', '172800'],
+    ]);
+  });
+
+  it('fails closed without alerting when a transient mid-pipeline snapshot has failures > writes', async () => {
+    const results = pipelineResults({ writes: 100, failures: 190, streak: '2:1001' });
     const { recorded, captures } = await drive({ report: REPORT, bucket: 1_002, results });
     assert.equal(recorded, false);
     assert.equal(captures.length, 0);
@@ -501,14 +755,17 @@ describe('recordCollectorHealthAggregate', () => {
     assert.equal(captures.length, 0);
   });
 
-  it('fails closed when the window pipeline is truncated', async () => {
-    const { recorded } = await drive({
+  it('fails closed when the window pipeline is truncated and excludes the failing bucket from baseline training', async () => {
+    const { recorded, calls } = await drive({
       report: REPORT,
       bucket: 1_002,
-      results: pipelineResults({ writes: 200, failures: 190 }).slice(0, 6),
+      results: pipelineResults({ writes: 200, failures: 190 }).slice(0, 3),
     });
 
     assert.equal(recorded, false);
+    assert.deepEqual(calls[1], [
+      ['SET', 'analytics:collector-health:v1:production:baseline-finalized:1002:event', '0', 'EX', '172800'],
+    ]);
   });
 });
 

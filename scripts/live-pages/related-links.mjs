@@ -16,6 +16,8 @@ const LIVE = Object.freeze({
   oil: { href: '/tools/crude-oil-inventories/', label: 'US crude oil inventories this week' },
   fearGreed: { href: '/tools/fear-and-greed-index/', label: 'Fear & Greed Index today' },
   travel: { href: '/tools/travel-advisory-map/', label: 'Travel advisory map: US, UK and Australian warnings by country' },
+  radiation: { href: '/tools/radiation-monitor/', label: 'Real-time radiation monitor: EPA RadNet & Safecast sensors' },
+  earthquakes: { href: '/tools/earthquake-tracker/', label: 'Live earthquake tracker today: M4.5+ USGS & NRCan quakes' },
 });
 
 /**
@@ -47,15 +49,30 @@ export function crisisLiveLinks({ touchesOilChokepoint }) {
 /** Live page to live page, and back to the corpus pages that cite it. */
 export const LIVE_PAGE_RELATED = Object.freeze({
   'fear-and-greed-index': [LIVE.yieldCurve, LIVE.markets],
-  'internet-outages': [LIVE.markets, LIVE.situation, { href: '/crises/', label: 'Crisis trackers' }],
+  'internet-outages': [LIVE.markets, LIVE.situation, LIVE.radiation, { href: '/crises/', label: 'Crisis trackers' }],
   'prediction-markets': [LIVE.fearGreed, LIVE.outages, LIVE.situation, { href: '/crises/', label: 'Crisis trackers' }],
   'national-debt-clock': [LIVE.yieldCurve, LIVE.fearGreed, { href: '/countries/united-states/', label: 'United States country profile' }],
   'treasury-yield-curve': [LIVE.debt, LIVE.fearGreed, LIVE.oil],
   'travel-advisory-map': [
     LIVE.situation,
     LIVE.outages,
+    LIVE.earthquakes,
     { href: '/crises/', label: 'Crisis trackers' },
     { href: '/countries/', label: 'Country risk profiles' },
+  ],
+  'radiation-monitor': [
+    LIVE.earthquakes,
+    LIVE.outages,
+    LIVE.situation,
+    { href: '/tools/natural-hazard-pulse/', label: 'Natural-hazard pulse' },
+    { href: '/crises/', label: 'Crisis trackers' },
+  ],
+  'earthquake-tracker': [
+    LIVE.radiation,
+    LIVE.travel,
+    LIVE.situation,
+    { href: '/tools/natural-hazard-pulse/', label: 'Natural-hazard pulse' },
+    { href: '/crises/', label: 'Crisis trackers' },
   ],
   'crude-oil-inventories': [
     { href: '/chokepoints/strait-of-hormuz/', label: 'Strait of Hormuz tracker' },

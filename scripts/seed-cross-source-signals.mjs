@@ -37,7 +37,7 @@ const SOURCE_KEYS = [
   'radiation:observations:v1',
   'infra:outages:v1',
   'wildfire:fires:v1',
-  `displacement:summary:v1:${new Date().getFullYear()}`,
+  `displacement:summary:v1:${new Date().getUTCFullYear()}`,
   'displacement:border-uk:v1',
   'displacement:idmc-idu:v1',
   'forecast:predictions:v2',

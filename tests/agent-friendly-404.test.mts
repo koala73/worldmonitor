@@ -157,6 +157,16 @@ describe('agent-friendly 404s (orank agent-friendly-404)', () => {
     }
   });
 
+  it('passes plugin shortcuts through but returns 404 for unknown descendants', () => {
+    for (const shortcut of ['/claude', '/chatgpt']) {
+      assert.equal(call(shortcut, { accept: '*/*' }), undefined);
+      assert.equal(call(`${shortcut}/`, { accept: '*/*' }), undefined);
+      const missing = call(`${shortcut}/anything-unknown`, { accept: '*/*' });
+      assert.ok(missing instanceof Response);
+      assert.equal(missing.status, 404);
+    }
+  });
+
   it('serves the security page and its directory index', () => {
     for (const path of ['/security', '/security/', '/security/index.html']) {
       assert.equal(call(path, { accept: '*/*' }), undefined, `${path} must reach the security page`);
@@ -186,7 +196,7 @@ describe('agent-friendly 404s (orank agent-friendly-404)', () => {
       if (!example) continue;
       if (!isKnownPublicPagePath(example)) missed.push(`${source} (example ${example})`);
     }
-    assert.deepEqual(missed, [], 'new vercel.json routes must be added to AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES');
+    assert.deepEqual(missed, [], 'new vercel.json routes must pass isKnownPublicPagePath');
   });
 
   it('keeps constrained static asset rewrites out of extensionless page inventory', () => {

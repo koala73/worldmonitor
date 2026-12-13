@@ -532,7 +532,8 @@
     "fx": "Cursuri de schimb valutar",
     "ukmtoIncidents": "Incidente UKMTO",
     "reservoirLevels": "Niveluri strategice ale apei",
-    "gridDisruptionClock": "Cronometrul întreruperilor de curent în statele SUA"
+    "gridDisruptionClock": "Cronometrul întreruperilor de curent în statele SUA",
+    "ukraineSirens": "Sirene Ucraina"
   },
   "commands": {
     "prefixes": {
@@ -614,7 +615,8 @@
         "outages": "Comutați întreruperile de internet",
         "tradeRoutes": "Comutați rutele comerciale",
         "canadaRoads": "Comută stratul de drumuri din Canada",
-        "canadaAlerts": "Comută stratul de alerte de urgență provinciale din Canada"
+        "canadaAlerts": "Comută stratul de alerte de urgență provinciale din Canada",
+        "cyberIncidents": "Comutare incidente cibernetice"
       },
       "view": {
         "dark": "Comutați în mod întunecat",
@@ -1272,7 +1274,7 @@
         "techHQs": "Sedii centrale tech",
         "accelerators": "Acceleratoare",
         "cloudRegions": "Regiunile cloud",
-        "aiDataCenters": "Centre de date AI",
+        "aiDataCenters": "Centre de date",
         "underseaCables": "Cabluri submarine",
         "internetOutages": "Întreruperea internetului",
         "cyberThreats": "Amenințări cibernetice",
@@ -1333,7 +1335,8 @@
         "fuelShortages": "Lipsuri de combustibil",
         "liveTankers": "Poziții live ale navelor-cisternă",
         "hormuzBypass": "Ocolire Ormuz STS",
-        "aiLabs": "Laboratoare de Cercetare AI"
+        "aiLabs": "Laboratoare de Cercetare AI",
+        "cyberIncidents": "Incidente cibernetice"
       },
       "tooltip": {
         "earthquake": "Cutremur",
@@ -1346,7 +1349,6 @@
         "protestsCount": "{{count}} proteste",
         "techHQsCount": "{{count}} sediul tehnic",
         "techEventsCount": "{{count}} evenimente tehnice",
-        "dataCentersCount": "{{count}} centre de date",
         "underseaCable": "Cablu submarin",
         "pipeline": "Conducta",
         "conflictZone": "Zona de conflict",
@@ -1483,7 +1485,7 @@
           "techHQs": "Sedii centrale ale companiilor tech",
           "techAccelerators": "Y Combinator, Techstars, 500 de locații Startup-uri",
           "infraCables": "Cabluri majore submarine de fibră optică (backbone internet)",
-          "infraDatacenters": "Clustere de calcul AI >=10.000 de GPU",
+          "infraDatacenters": "Centre de date AI cu cel puțin 10.000 GPU-uri, afișate ca cercuri violet dimensionate după putere. Harta WebGL arată și toate celelalte centre de date pentru care avem locații",
           "infraOutages": "Întreruperea internetului și întreruperile serviciului",
           "naturalEventsTech": "Cutremururi, furtuni, incendii (pot afecta centrele de date)",
           "weatherAlerts": "Alerte oficiale de vreme severă de la serviciile meteorologice naționale (NWS, ECCC, WMO SWIC)",
@@ -1512,7 +1514,6 @@
           "militaryActivity": "Urmărirea aeronavelor militare și a navelor în timp real",
           "infraCablesFull": "Cabluri majore submarine de fibră optică (20 de rute principale)",
           "infraPipelinesFull": "Conducte de petrol/gaze (Nord Stream, TAPI etc.)",
-          "infraDatacentersFull": "Numai clustere de calcul AI >=10.000 de GPU",
           "transportShipping": "Pozițiile live ale navelor din transponderi de nave",
           "transportDelays": "Întârzieri la aeroport și opriri la sol (FAA)",
           "naturalEventsFull": "Cutremurele (USGS) + furtuni, incendii, vulcani, inundații (NASA EONET)",
@@ -1537,7 +1538,9 @@
           "notamAirspace": "Restricții temporare de zbor și spațiu aerian restricționat, de pericol și interzis din NOTAM-urile FAA, în vigoare acum sau începând în următoarele 24 de ore",
           "no2Activity": "Direcția activității NO2 din Sentinel-5P pentru 167 de țări și 32 de clustere industriale: cea mai recentă fereastră de 56 de zile față de aceleași date din anii anteriori, după o bandă moartă de 10%. Conține date Copernicus Sentinel modificate.",
           "reservoirLevels": "Nivelul suprafeței apei în lacuri de acumulare și lacuri strategice, din lidarul satelitar NASA ICESat-2, față de nivelul obișnuit al lunii. NASA publică fiecare trecere la aproximativ două luni după măsurare.",
-          "techAILabs": "Laboratoare de cercetare AI din sector corporativ, universități, guvern și organizații non-profit"
+          "techAILabs": "Laboratoare de cercetare AI din sector corporativ, universități, guvern și organizații non-profit",
+          "cyberIncidents": "Organizații și țări raportate ca fiind atacate în ultimele 7 zile, plasate în țara victimei. Un model de limbaj citește victima din titlurile știrilor și rezumatele acestora; fiecare marcaj are legări către sursele sale.",
+          "dataCenters": "Fiecare centru de date pentru care avem o locație. Cercurile violet sunt campusuri AI din Epoch AI și CNAS; punctele albastre provin din harta voluntarilor OpenStreetMap și din setul de date PNNL 2026 (locații și putere IT din 451 Research de S&P Global). Cercurile mai mari indică mai multă putere (putere IT pentru siturile mapate, putere de facility pentru campusuri AI); un campus AI fără putere raportată este dimensionat după numărul de GPU-uri. Acoperirea de știri este inegală pe țări"
         },
         "notes": {
           "timeAffects": "Afectează: cutremure, vreme, proteste, întreruperi"
@@ -2250,13 +2253,39 @@
       "noCountry": "Nicio țară la locația dvs. Folosiți Căutare pentru a găsi un loc."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Perturbări ale internetului</strong> Întreruperi, atacuri DDoS și anomalii de trafic în timp real din monitorizarea globală a rețelelor:<ul><li><strong>Întreruperi</strong>: pierderi de conectivitate pe țări detectate prin BGP</li><li><strong>DDoS</strong>: rapoarte de atacuri volumetrice pe protocol și vector</li><li><strong>Anomalii</strong>: tipare de trafic neobișnuite din Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Întreruperi de Internet</strong> Întreruperi de internet în timp real, atacuri DDoS și anomalii de trafic din monitorizarea rețelei globale:<ul><li><strong>Întreruperi</strong>: Rapoarte de întreruperi Cloudflare Radar pe țară, comparate cu măsurători de accesibilitate IODA atunci când datele IODA sunt disponibile</li><li><strong>DDoS</strong>: Rapoarte de atacuri volumetrice după protocol și vector</li><li><strong>Anomalii</strong>: Modele de trafic neobișnuite din Cloudflare Radar</li></ul>",
       "noOutages": "Nu sunt întreruperi active detectate",
       "noDdos": "Nu sunt disponibile date DDoS",
       "noAnomalies": "Nu sunt detectate anomalii de trafic",
       "byProtocol": "Protocol de atac",
       "byVector": "Vector de atac",
-      "topTargets": "Țări țintă principale"
+      "topTargets": "Țări țintă principale",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: pe întreg teritoriul",
+        "radarRegional": "Radar: regional",
+        "radarNone": "Nu e în Radar",
+        "band": {
+          "normal": "IODA: normal",
+          "degraded": "IODA: degradat",
+          "outage": "IODA: întrerupere",
+          "blackout": "IODA: pană totală",
+          "unmeasured": "IODA: nemăsurat"
+        },
+        "verdict": {
+          "agree": "Ambele surse detectează întreruperea",
+          "disagree": "Sursele nu se acordă: IODA indică țara ca accesibilă",
+          "partial": "IODA detectează doar o mică scădere",
+          "regional": "Întrerupere regională; IODA măsoară întreaga țară",
+          "iodaOnly": "IODA detectează o scădere pe care Cloudflare Radar nu o raportează",
+          "unmeasured": "IODA nu are o citire curentă pentru această țară"
+        },
+        "ratio": "Accesibilitate {{pct}}% din mediana celor 28 de zile",
+        "allNormal": "IODA indică toate {{count}} țările măsurate ca accesibile",
+        "noneInFocus": "Nicio întrerupere IODA sau Radar în țările selectate",
+        "caveat": "IODA compară citirile recente ale fiecărei țări cu mediana sa de 28 de zile. O întrerupere care durează săptămâni devine linia de bază și se citește ca normală.",
+        "attribution": "Sursă: IODA, Georgia Tech · actualizat {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Mărfuri</strong> Prețurile mărfurilor tranzacționabile non-energetice, cu accent pe metale și materiale. Prețurile energiei sunt în Energie; indicatorii de stres macro în Stres macro.",
@@ -2891,7 +2920,7 @@
       "footer": {
         "updated": "Actualizat {{time}}",
         "dataset": "set de date {{date}}",
-        "source": "Sursă: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Sursă: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} nou",
@@ -3518,6 +3547,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Constructorul de Widget nu a putut fi deschis. Reîncărcați pagina și încercați din nou."
+    },
+    "ukraineSirens": {
+      "checking": "Se verifică alertele de raid aerian din Ucraina...",
+      "noAlerts": "Nicio alertă activă în {{total}} regiuni monitorizate",
+      "unavailable": "Feed sirene indisponibil",
+      "reasonStale": "Timestamp-ul feed-ului upstream este mai vechi de 10 minute — nu se afișează stare de siguranță.",
+      "reasonFrozen": "Feed-ul de alerte upstream pare înghețat (nicio alertă nouă activă în ultimele 24 de ore).",
+      "reasonOffline": "Imposibil de accesat feed-ul de alerte de raid aerian din Ucraina.",
+      "activeSirens": "{{count}} din {{total}} regiuni sub alertă de raid aerian",
+      "clearing": "se anulează",
+      "justNow": "acum",
+      "infoTooltip": "<strong>Sirene Ucraina</strong><br>Alerte de raid aerian per-județ din Ucraina via Ubilling Aerial Alerts, monitorizate la fiecare 15 secunde.<br><br>Exclud alertele permanente din 2022 (județul Luhansk, Sevastopol, Crimeea) și mențin alertele anulate timp de 90 de secunde pentru a preveni oscilații."
     }
   },
   "popups": {
@@ -3834,7 +3875,11 @@
         "sourceDate": "Data publicării sursei",
         "metadataReviewedAt": "Metadate verificate",
         "firstOperationalDate": "Data primei puneri în funcțiune (set de date)",
-        "freshness": "Instantaneu salvat al setului de date. Starea și specificațiile actuale se pot fi schimbat."
+        "freshness": "Instantaneu salvat al setului de date. Starea și specificațiile actuale se pot fi schimbat.",
+        "leadSponsor": "Sponsor principal (Sovereign AI Index)",
+        "budget": "Bugetul raportat al proiectului",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Setul de date Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "OPERAȚIONAL",
@@ -3848,20 +3893,16 @@
       "sector": "SECTOR",
       "attribution": "Date: Epoch AI GPU Clusters",
       "chips": "chipsuri",
-      "cluster": {
-        "title": "{{count}} Centre de date",
-        "totalChips": "TOTAL CHIPURI",
-        "totalPower": "PUTERE TOTALĂ",
-        "operational": "OPERAȚIONAL",
-        "planned": "PLANIFICAT",
-        "moreDataCenters": "+ {{count}} mai multe centre de date",
-        "sampledSites": "Se afișează o listă eșantionată de site-uri {{count}}."
-      },
       "sectors": {
         "private": "Privat",
         "public": "Public",
         "publicPrivate": "Public/Privat"
-      }
+      },
+      "attributionSovereign": "Date: CNAS Sovereign AI Index",
+      "attributionBoth": "Date: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Date: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Date: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "ECHIVALENTE H100 (EST.)"
     },
     "startupHub": {
       "tiers": {
@@ -4544,6 +4585,33 @@
       "parent": "ENTITATE MAMĂ",
       "focusAreas": "DOMENII DE FOCALIZARE",
       "labsCount": "{{count}} LABORATOARE"
+    },
+    "cyberIncident": {
+      "countryTitle": "Atacuri cibernetice raportate în {{country}}",
+      "kinds": {
+        "breach": "Scurgere de date",
+        "ransomware": "Ransomware",
+        "ddos": "Atac DDoS",
+        "intrusion": "Intruziune",
+        "other": "Atac cibernetic"
+      },
+      "firstReported": "Raportare inițială",
+      "lastReported": "Ultimă raportare",
+      "sources": "Titluri din surse",
+      "countryLevel": "Nicio organizație unică nu este asignată acestui marcaj.",
+      "method": "Un model de limbaj a citit victima și tipul atacului din aceste titluri și rezumatele lor. Marcajul este plasat în țara victimei, nu la o adresă."
+    },
+    "allDataCenter": {
+      "title": "Centru de date",
+      "unnamed": "Centru de date fără denumire",
+      "operator": "OPERATOR",
+      "country": "ȚARĂ",
+      "itPower": "PUTERE IT",
+      "powerSource": "451 Research",
+      "noteOsm": "Cartografiat de voluntarii OpenStreetMap. Acoperirea este inegală pe țări, iar prezența aici nu indică ce se execută în interior.",
+      "note451": "Locație dintr-un dataset de cercetare; nu are nume. Acoperirea este inegală pe țări.",
+      "viewOnOsm": "Vizualizare pe OpenStreetMap",
+      "dataset": "Datasetul PNNL Global Data Center Environmental Footprint (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4883,7 +4951,9 @@
       "orefSirens1": "Alerte în timp real pentru rachete și rachete Israel",
       "orefSirens2": "Hartă zonelor de sirenă cu clasificare amenințărilor",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Alerte de raid aerian per-județ din Ucraina în timp real",
+      "ukraineSirens2": "Feed Kyiv conștient de DST cu garduri anti-stare-veche și anti-upstream-înghețat"
     }
   },
   "auth": {
@@ -5289,6 +5359,22 @@
           "0": "Stratul Evenimente naturale",
           "1": "Stratul Alerte meteo",
           "2": "Stratul Anomalii climatice"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cibernetic",
+        "purpose": "Marchează fiecare țară în care o organizație a fost raportată ca fiind atacată în ultimele 7 zile: scurgeri de date, ransomware, atacuri DDoS și intruziuni. Un marcator reprezintă victima, niciodată atacatorul.",
+        "source": "Titluri din rezumatul de știri World Monitor clasificate ca cibernetice. Un model lingvistic identifică victima, țara acesteia și tipul de atac, iar fiecare marcator trimite la titlurile din care provine.",
+        "freshness": "Extrase la fiecare 30 de minute din rezumatul actual de știri. Un incident rămâne afișat 7 zile după ultima raportare.",
+        "confidence": "Bun pentru a identifica care organizații și țări apar în știri ca victime. Un raport este păstrat doar dacă victima numită apare în titlu sau în rezumatul acestuia.",
+        "limitations": {
+          "0": "Un marcator se află pe țara victimei, deplasat pentru ca mai mulți să încapă. Poziția sa în interiorul țării nu are nicio semnificație.",
+          "1": "Acoperirea urmează fluxurile de știri: un atac fără titlu în rezumat nu este afișat, iar o afirmație neconfirmată rămâne până la expirarea ferestrei sale.",
+          "2": "Un raport care nu numește nicio organizație este afișat ca un marcator la nivel de țară."
+        },
+        "related": {
+          "0": "strat Amenințări cibernetice",
+          "1": "Panou știri de securitate cibernetică"
         }
       }
     },

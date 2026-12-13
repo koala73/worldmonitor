@@ -49,23 +49,27 @@ function makeClerkOk(
 }
 
 function makeTrialsOk(
-  days: Array<{ day: string; d0: number; s0: number; settings: number }>,
+  days: Array<{ day: string; d0: number; s0: number; soft_wall?: number; settings: number }>,
   truncated = false,
 ) {
-  const mapped = days.map((d) => ({
-    day: d.day,
-    total: d.d0 + d.s0 + d.settings,
-    bySource: { d0: d.d0, s0: d.s0, settings: d.settings },
-  }));
+  const mapped = days.map((d) => {
+    const softWall = d.soft_wall ?? 0;
+    return {
+      day: d.day,
+      total: d.d0 + d.s0 + softWall + d.settings,
+      bySource: { d0: d.d0, s0: d.s0, soft_wall: softWall, settings: d.settings },
+    };
+  });
   const bySource = {
     d0: mapped.reduce((s, d) => s + d.bySource.d0, 0),
     s0: mapped.reduce((s, d) => s + d.bySource.s0, 0),
+    soft_wall: mapped.reduce((s, d) => s + d.bySource.soft_wall, 0),
     settings: mapped.reduce((s, d) => s + d.bySource.settings, 0),
   };
   const summary: DigestTrialsWindowSummary = {
     windowStartMs: Date.parse("2026-12-01T00:00:00Z"),
     windowEndMs: Date.parse("2026-12-08T00:00:00Z"),
-    totalTrials: bySource.d0 + bySource.s0 + bySource.settings,
+    totalTrials: bySource.d0 + bySource.s0 + bySource.soft_wall + bySource.settings,
     bySource,
     days: mapped,
     truncated,
@@ -113,6 +117,12 @@ describe("signup-to-trial-rate daily readout", () => {
         source: "d0",
       });
       await ctx.db.insert("digestTrials", {
+        userId: "u_d7_soft_wall",
+        startedAt: Date.parse("2026-12-07T15:00:00Z"),
+        endsAt: Date.parse("2026-12-07T15:00:00Z") + 7 * DAY_MS,
+        source: "soft_wall",
+      });
+      await ctx.db.insert("digestTrials", {
         userId: "u_d7_settings",
         startedAt: Date.parse("2026-12-07T23:59:59Z"),
         endsAt: Date.parse("2026-12-07T23:59:59Z") + 7 * DAY_MS,
@@ -133,11 +143,11 @@ describe("signup-to-trial-rate daily readout", () => {
     });
 
     expect(summary.truncated).toBe(false);
-    expect(summary.totalTrials).toBe(4);
-    expect(summary.bySource).toEqual({ d0: 2, s0: 1, settings: 1 });
+    expect(summary.totalTrials).toBe(5);
+    expect(summary.bySource).toEqual({ d0: 2, s0: 1, soft_wall: 1, settings: 1 });
     expect(summary.days).toEqual([
-      { day: "2026-12-06", total: 2, bySource: { d0: 1, s0: 1, settings: 0 } },
-      { day: "2026-12-07", total: 2, bySource: { d0: 1, s0: 0, settings: 1 } },
+      { day: "2026-12-06", total: 2, bySource: { d0: 1, s0: 1, soft_wall: 0, settings: 0 } },
+      { day: "2026-12-07", total: 3, bySource: { d0: 1, s0: 0, soft_wall: 1, settings: 1 } },
     ]);
   });
 
@@ -171,10 +181,17 @@ describe("signup-to-trial-rate daily readout", () => {
     const table = ev.detailSlots.find((s) => s.kind === "table");
     expect(table?.kind).toBe("table");
     if (table?.kind === "table") {
-      expect(table.headers).toEqual(["Day", "Signups", "New trials", "Trial %", "D0+S0 %", "D0 / S0 / Settings"]);
+      expect(table.headers).toEqual([
+        "Day",
+        "Signups",
+        "New trials",
+        "Trial %",
+        "Signup-flow %",
+        "D0 / S0 / Soft-wall / Settings",
+      ]);
       expect(table.rows).toEqual([
-        ["2026-12-06", "100", "20", "20.0%", "18.0%", "15 / 3 / 2"],
-        ["2026-12-07", "80", "20", "25.0%", "22.5%", "16 / 2 / 2"],
+        ["2026-12-06", "100", "20", "20.0%", "18.0%", "15 / 3 / 0 / 2"],
+        ["2026-12-07", "80", "20", "25.0%", "22.5%", "16 / 2 / 0 / 2"],
       ]);
     }
   });
@@ -311,15 +328,15 @@ describe("signup-to-trial-rate daily readout", () => {
           windowStartMs,
           windowEndMs,
           totalTrials: 70,
-          bySource: { d0: 56, s0: 7, settings: 7 },
+          bySource: { d0: 56, s0: 7, soft_wall: 0, settings: 7 },
           days: [
-            { day: "2026-12-01", total: 10, bySource: { d0: 8, s0: 1, settings: 1 } },
-            { day: "2026-12-02", total: 10, bySource: { d0: 8, s0: 1, settings: 1 } },
-            { day: "2026-12-03", total: 10, bySource: { d0: 8, s0: 1, settings: 1 } },
-            { day: "2026-12-04", total: 10, bySource: { d0: 8, s0: 1, settings: 1 } },
-            { day: "2026-12-05", total: 10, bySource: { d0: 8, s0: 1, settings: 1 } },
-            { day: "2026-12-06", total: 10, bySource: { d0: 8, s0: 1, settings: 1 } },
-            { day: "2026-12-07", total: 10, bySource: { d0: 8, s0: 1, settings: 1 } },
+            { day: "2026-12-01", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-02", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-03", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-04", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-05", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-06", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-07", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
           ],
           truncated: false,
         };

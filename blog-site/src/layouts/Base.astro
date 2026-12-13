@@ -126,7 +126,35 @@ const proCtaLabel = productFacts.product.primaryCtaLabel;
       @import '../styles/global.css';
     </style>
 
-    <script defer src="https://abacus.worldmonitor.app/script.js" data-website-id="e8800335-c853-46a8-8497-c993ed2f58bc" data-domains="worldmonitor.app,www.worldmonitor.app,tech.worldmonitor.app,finance.worldmonitor.app,commodity.worldmonitor.app,happy.worldmonitor.app"></script>
+    <!-- Keep inbound utm_* attribution params while scrubbing arbitrary query
+         values (e.g. PII or email params) before Umami sends blog payloads. -->
+    <script is:inline nonce="wm-static-bootstrap">
+      window.wmBlogUmamiBeforeSend = (_type, payload) => {
+        if (!payload || typeof payload !== 'object') return payload;
+        const allow = new Set(['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']);
+        const scrub = (raw) => {
+          if (typeof raw !== 'string') return raw;
+          try {
+            const parsed = new URL(raw, window.location.origin);
+            if (!parsed.search) return raw;
+            const kept = new URLSearchParams();
+            for (const [k, v] of parsed.searchParams) {
+              if (allow.has(k) && !kept.has(k)) kept.set(k, v.slice(0, 100));
+            }
+            const qs = kept.toString();
+            const isRelative = !/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(raw) && !raw.startsWith('//');
+            return `${isRelative ? '' : parsed.origin}${parsed.pathname}${qs ? `?${qs}` : ''}${parsed.hash}`;
+          } catch {
+            return raw.split('#')[0].split('?')[0];
+          }
+        };
+        const next = { ...payload };
+        if (typeof next.url === 'string') next.url = scrub(next.url);
+        if (typeof next.referrer === 'string') next.referrer = scrub(next.referrer);
+        return next;
+      };
+    </script>
+    <script defer src="https://abacus.worldmonitor.app/script.js" data-website-id="e8800335-c853-46a8-8497-c993ed2f58bc" data-domains="worldmonitor.app,www.worldmonitor.app,tech.worldmonitor.app,finance.worldmonitor.app,commodity.worldmonitor.app,happy.worldmonitor.app" data-before-send="wmBlogUmamiBeforeSend" nonce="wm-static-bootstrap"></script>
   </head>
   <body>
     <header class="site-header">

@@ -110,6 +110,10 @@ test('each food bundle section leaves its fetch phase the snapshot read and marg
   const sections = extractBundleSections(readFileSync(new URL('../scripts/seed-bundle-macro.mjs', import.meta.url), 'utf8'));
   for (const source of sources) {
     const section = sections.find(section => section.script === `seed-food-prices-${source.id}.mjs`);
+    if (source.parkedIssue) {
+      assert.equal(section, undefined, `${source.id} is parked (#${source.parkedIssue}) and must not be scheduled`);
+      continue;
+    }
     assert.ok(section, source.id);
     const wanted = source.fetchBudgetMs + FOOD_FETCH_MARGIN_MS;
     // The runner's section timeout must not clamp runSeed's fetch deadline below the collection
@@ -117,4 +121,40 @@ test('each food bundle section leaves its fetch phase the snapshot read and marg
     assert.equal(resolveFetchDeadlineMs({ fetchPhaseTimeoutMs: wanted, lockTtlMs: source.fetchBudgetMs + 600_000,
       sectionTimeoutMs: Number(stripNumericUnderscores(section.timeoutMsExpr)) }), wanted, source.id);
   }
+});
+
+test('CBSL goes through the proxy: its CloudFront edge refuses Railway egress', async () => {
+  // Every Railway run since 2026-12-09 08:04 UTC got HTTP 403 from cbsl.gov.lk; the proxy and other networks get 200.
+  const calls = [];
+  const proxyFetchFn = async (url, _config, options) => {
+    calls.push({ url, options });
+    return { ok: true, status: 200, buffer: Buffer.from('<html>no report links</html>'), contentType: 'text/html', headers: {} };
+  };
+  await assert.rejects(collectFoodSource('cbsl', {
+    now: new Date('2026-12-11T08:00:00Z'), pause: async () => {},
+    proxyAuth: 'user:secret@gate.decodo.com:10001', proxyFetchFn, firstProxyExit: 0,
+    fetchFn: async url => { throw new Error(`direct fetch must not run for ${url}`); },
+  }), /cbsl has no report links/);
+  assert.deepEqual(calls.map(call => call.url), ['https://www.cbsl.gov.lk/en/statistics/economic-indicators/price-report']);
+});
+
+test('TWMOA routes through a Taiwan-geolocated Decodo proxy exit', async () => {
+  const calls = [];
+  const payload = JSON.stringify([
+    { '交易日期': '115.12.12', '作物代號': 'LA1', '作物名稱': '甘藍-初秋', '市場代號': '109', '市場名稱': '台北一', '平均價': 25.4, '交易量': 1200 },
+  ]);
+  const proxyFetchFn = async (url, config, options) => {
+    calls.push({ url, config, options });
+    return { ok: true, status: 200, buffer: Buffer.from(payload), contentType: 'application/json', headers: {} };
+  };
+  const result = await collectFoodSource('twmoa', {
+    now: new Date('2026-12-12T12:00:00Z'), pause: async () => {},
+    proxyAuth: 'gate.decodo.com:10001:sp123:secret', proxyFetchFn, firstProxyExit: 5,
+    fetchFn: async url => { throw new Error(`direct fetch must not run for ${url}`); },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].config.auth, 'user-sp123-country-tw:secret');
+  assert.equal(calls[0].config.port, 10006);
+  assert.equal(result.observations.length, 1);
+  assert.equal(result.observations[0].date, '2026-12-12');
 });

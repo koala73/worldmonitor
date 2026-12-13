@@ -9,19 +9,26 @@ import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { t, getCurrentLanguageTag } from '@/services/i18n';
 import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT, sceneCredit } from '@/services/orbital/credits';
-import { storageFacilityImageryTarget, type StorageFacilityImageryInput } from '@/services/orbital/energy-imagery';
+import {
+  nearestPipelineStationImageryTarget,
+  storageFacilityImageryTarget,
+  type StorageFacilityImageryInput,
+} from '@/services/orbital/energy-imagery';
 import type { EventAnchor, EventAnchorKind, EventPair } from '@/services/orbital/event-imagery';
 import { ORBITAL_EVIDENCE_EVENT, type OrbitalEvidenceDetail } from '@/services/orbital/evidence-event';
 import { isFirmsDetection, type FireDetectionPopupData } from '@/services/orbital/fire-mosaic';
 import { naturalEventImageryPolicy } from '@/services/orbital/natural-event-imagery';
 import type { ImageryTarget, ObjectImagery } from '@/services/orbital/object-imagery';
 import { isSceneStillProcessing } from '@/services/orbital/scene-processing';
-import type { ConflictZone, MilitaryBase, NaturalEvent, NewsLocationMarker, NuclearFacility, Port, StrategicWaterway } from '@/types';
+import type { AIDataCenter, ConflictZone, MilitaryBase, NaturalEvent, NewsLocationMarker, NuclearFacility, Port, StrategicWaterway } from '@/types';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml } from '@/utils/sanitize';
 
 /** An image older than this is shown in the staleness colour. */
 export const IMAGE_STALE_MS = 14 * 86_400_000;
+
+/** Optical sensors for a datacenter's latest image, best resolution first; each prefers its clear scenes. */
+const DATACENTER_PROFILES = ['sentinel-2', 'landsat'] as const;
 
 interface PointData { lat: number; lon: number }
 interface EventPointData { latitude: number; longitude: number; timestamp?: string | number }
@@ -91,11 +98,33 @@ export function imageryTargetFor(type: string, data: unknown): ImageryTarget | n
       const n = data as PointData;
       return Number.isFinite(n.lat) && Number.isFinite(n.lon) ? { kind: 'point', point: { lat: n.lat, lon: n.lon } } : null;
     }
+    case 'datacenter': {
+      // Only a point geocoded to the facility itself: city, region and unpinned rows (most Epoch rows are
+      // jittered by kilometres) would show a crop that may not contain the datacenter at all. A building
+      // does not change week to week, so the newest clear optical scene beats the newest cloudy one.
+      const d = data as AIDataCenter;
+      return d.locationPrecision === 'site' && Number.isFinite(d.lat) && Number.isFinite(d.lon)
+        ? { kind: 'point', point: { lat: d.lat, lon: d.lon }, optical: true, preferredProfiles: DATACENTER_PROFILES }
+        : null;
+    }
     case 'storageFacility':
       return storageFacilityImageryTarget(data as StorageFacilityImageryInput);
+    case 'pipeline': {
+      const p = data as { id?: string; clickPoint?: { lat?: number; lon?: number } | null } | null | undefined;
+      return nearestPipelineStationImageryTarget(p?.id, p?.clickPoint)?.target ?? null;
+    }
     default:
       return null;
   }
+}
+
+/** Optional subtitle for a popup's imagery row (e.g. the nearest station name on a pipeline click). */
+export function imagerySubtitleFor(type: string, data: unknown): string | undefined {
+  if (type === 'pipeline') {
+    const p = data as { id?: string; clickPoint?: { lat?: number; lon?: number } | null } | null | undefined;
+    return nearestPipelineStationImageryTarget(p?.id, p?.clickPoint)?.name;
+  }
+  return undefined;
 }
 
 const validTime = (ms: number): number | null => (Number.isFinite(ms) && ms > 0 ? ms : null);

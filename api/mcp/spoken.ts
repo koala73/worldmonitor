@@ -26,7 +26,7 @@ import { isPlainObject } from './utils';
 export const RESPONSE_MODE_SCHEMA: { type: 'string'; enum: string[]; description: string } = {
   type: 'string',
   enum: ['full', 'spoken'],
-  description: '"spoken" returns 2-3 plain-language sentences for text-to-speech plus structured citations instead of the full payload; "full" (default) returns the documented shape.',
+  description: '"spoken" returns 2-3 sentences for text-to-speech with citations; "full" (default) returns the full result.',
 };
 
 // `spoken_language` (#9722, "Arabic queries and answers over MCP"). The
@@ -41,7 +41,7 @@ export type SpokenLanguage = (typeof SPOKEN_LANGUAGES)[number];
 export const SPOKEN_LANGUAGE_SCHEMA: { type: 'string'; enum: string[]; description: string } = {
   type: 'string',
   enum: [...SPOKEN_LANGUAGES],
-  description: 'Language of the spoken sentences, used only with response_mode "spoken": "en" (default) or "ar" (Modern Standard Arabic). Numbers stay in Western digits; headline and market titles keep their source language.',
+  description: 'Language for response_mode "spoken": "en" (default) or "ar" (Modern Standard Arabic). Numbers stay in Western digits; titles keep their source language.',
 };
 
 export function spokenLanguageOf(value: unknown): SpokenLanguage {

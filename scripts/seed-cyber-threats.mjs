@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import { isIP } from 'node:net';
-import { loadEnvFile, CHROME_UA, runSeed, verifySeedKey, writeExtraKey } from './_seed-utils.mjs';
-import { cyberHistoryAfterPublish } from './_intel-history-collectors.mjs';
+import { loadEnvFile, CHROME_UA, runSeed, verifySeedKey, readSeedSnapshot, writeExtraKey } from './_seed-utils.mjs';
+import { cyberHistoryAfterPublish, withHistoryAfterPublish } from './_intel-history-collectors.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -27,6 +27,10 @@ const CACHE_TTL = 21600;
 // instead of growing unbounded. Internal cache key (cache: prefix), not public.
 const FIRST_SEEN_KEY = 'cache:cyber:first-seen:v1';
 const FIRST_SEEN_TTL = 14 * 24 * 60 * 60; // 14d — refreshed every run; survives multi-day cron gaps
+const GEO_CACHE_KEY = 'cache:cyber:geoip:v1';
+const GEO_CACHE_TTL = 7 * 24 * 60 * 60; // 7d — persists resolved IP->geo across runs so coverage converges
+const GEO_CACHE_TTL_MS = GEO_CACHE_TTL * 1000;
+const GEO_CACHE_MAX_ENTRIES = 5000;
 
 const FEODO_URL = 'https://feodotracker.abuse.ch/downloads/ipblocklist.json';
 const URLHAUS_RECENT_URL = (limit) => `https://urlhaus-api.abuse.ch/v1/urls/recent/limit/${limit}/`;
@@ -43,9 +47,9 @@ const MAX_LIMIT = 1000;
 const OTX_MAX_PAGES = 10;
 const DEFAULT_DAYS = 14;
 const MAX_CACHED_THREATS = 2000;
-const GEO_MAX_UNRESOLVED = 200;
+const GEO_MAX_UNRESOLVED = 500;
 const GEO_CONCURRENCY = 12;
-const GEO_OVERALL_TIMEOUT_MS = 15_000;
+const GEO_OVERALL_TIMEOUT_MS = 25_000;
 const GEO_PER_IP_TIMEOUT_MS = 2000;
 
 export const THREAT_TYPE_MAP = {
@@ -121,7 +125,7 @@ function toNum(value) {
 }
 
 function validCoords(lat, lon) {
-  return lat !== null && lon !== null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+  return lat !== null && lon !== null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && (lat !== 0 || lon !== 0);
 }
 
 function isIPv4(v) {
@@ -193,6 +197,7 @@ function sanitize(t) {
     source: t.source || 'feodo',
     indicator,
     indicatorType: t.indicatorType || 'ip',
+    hostIp: t.hostIp && isIp(t.hostIp) ? clean(t.hostIp, 80).toLowerCase() : '',
     lat: t.lat ?? null,
     lon: t.lon ?? null,
     country: t.country || '',
@@ -237,15 +242,53 @@ async function fetchGeoIp(ip, signal) {
   } catch { return null; }
 }
 
-async function hydrateCoordinates(threats) {
+function geoTargetIp(t) {
+  if (t.indicatorType === 'ip') {
+    const ip = clean(t.indicator, 80).toLowerCase();
+    return isIp(ip) ? ip : '';
+  }
+  const hostIp = clean(t.hostIp || '', 80).toLowerCase();
+  return isIp(hostIp) ? hostIp : '';
+}
+
+async function hydrateCoordinates(threats, nowMs = Date.now()) {
+  const validCache = new Map();
+  let prunedCount = 0;
+  let cacheReadFailed = false;
+  try {
+    const raw = await readSeedSnapshot(GEO_CACHE_KEY, { strict: true });
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const [ip, entry] of Object.entries(raw)) {
+        const normIp = clean(ip, 80).toLowerCase();
+        const lat = toNum(entry?.lat);
+        const lon = toNum(entry?.lon);
+        const cachedAt = typeof entry?.cachedAt === 'number' && Number.isFinite(entry.cachedAt) ? entry.cachedAt : 0;
+        const fresh = cachedAt > 0 && cachedAt <= nowMs + 60_000 && nowMs - cachedAt < GEO_CACHE_TTL_MS;
+        if (isIp(normIp) && validCoords(lat, lon) && fresh) {
+          validCache.set(normIp, { lat, lon, country: normCountry(entry?.country), cachedAt });
+        } else {
+          prunedCount += 1;
+        }
+      }
+    }
+  } catch (e) {
+    cacheReadFailed = true;
+    console.warn(`  GeoIP cache read failed — ${e?.message || e}`);
+  }
+
   const unresolvedIps = [];
-  const seen = new Set();
+  const seenUnresolved = new Set();
+  const seenCached = new Set();
   for (const t of threats) {
     if (validCoords(t.lat, t.lon)) continue;
-    if (t.indicatorType !== 'ip') continue;
-    const ip = clean(t.indicator, 80).toLowerCase();
-    if (!isIp(ip) || seen.has(ip)) continue;
-    seen.add(ip);
+    const ip = geoTargetIp(t);
+    if (!ip) continue;
+    if (validCache.has(ip)) {
+      seenCached.add(ip);
+      continue;
+    }
+    if (seenUnresolved.has(ip)) continue;
+    seenUnresolved.add(ip);
     unresolvedIps.push(ip);
   }
 
@@ -264,19 +307,35 @@ async function hydrateCoordinates(threats) {
       const ip = queue.shift();
       if (!ip) continue;
       const geo = await fetchGeoIp(ip, controller.signal);
-      if (geo) resolved.set(ip, geo);
+      if (geo) resolved.set(ip, { ...geo, cachedAt: nowMs });
     }
   });
 
   try { await Promise.all(workers); } catch { /* aborted */ }
   clearTimeout(timeout);
 
-  console.log(`  GeoIP: resolved ${resolved.size}/${capped.length} IPs`);
+  if (!cacheReadFailed && (resolved.size > 0 || prunedCount > 0)) {
+    const mergedEntries = new Map(validCache);
+    for (const [ip, geo] of resolved) mergedEntries.set(ip, geo);
+    const ordered = Array.from(mergedEntries.entries());
+    if (ordered.length > GEO_CACHE_MAX_ENTRIES) {
+      ordered.sort((a, b) => b[1].cachedAt - a[1].cachedAt);
+      ordered.length = GEO_CACHE_MAX_ENTRIES;
+    }
+    const nextCache = Object.fromEntries(ordered);
+    try {
+      await writeExtraKey(GEO_CACHE_KEY, nextCache, GEO_CACHE_TTL);
+    } catch (e) {
+      console.warn(`  GeoIP cache write failed — ${e?.message || e}`);
+    }
+  }
+
+  console.log(`  GeoIP: ${seenCached.size} cached, resolved ${resolved.size}/${capped.length} new IPs (${unresolvedIps.length} uncached)`);
 
   return threats.map((t) => {
     if (validCoords(t.lat, t.lon)) return t;
-    if (t.indicatorType !== 'ip') return t;
-    const lookup = resolved.get(clean(t.indicator, 80).toLowerCase());
+    const ip = geoTargetIp(t);
+    const lookup = ip ? (validCache.get(ip) || resolved.get(ip)) : null;
     if (lookup) return { ...t, lat: lookup.lat, lon: lookup.lon, country: t.country || lookup.country };
     const cent = countryCentroid(t.country, t.indicator);
     if (cent) return { ...t, lat: cent.lat, lon: cent.lon };
@@ -525,8 +584,10 @@ async function fetchUrlhaus(cutoffMs) {
       const tags = normTags(r?.tags);
       let hostname = '';
       if (rawUrl) { try { hostname = clean(new URL(rawUrl).hostname, 255).toLowerCase(); } catch {} }
-      const recordIp = clean(r?.host || r?.ip_address || r?.ip, 80).toLowerCase();
-      const ipCand = isIp(recordIp) ? recordIp : (isIp(hostname) ? hostname : '');
+      const recordHost = clean(r?.host, 80).toLowerCase();
+      const recordIp = clean(r?.ip_address || r?.ip, 80).toLowerCase();
+      const ipCand = isIp(recordHost) ? recordHost : (isIp(hostname) ? hostname : '');
+      const hostIp = !ipCand && isIp(recordIp) ? recordIp : '';
       const indType = ipCand ? 'ip' : (hostname ? 'domain' : 'url');
       const indicator = ipCand || hostname || rawUrl;
       if (!indicator) continue;
@@ -545,7 +606,7 @@ async function fetchUrlhaus(cutoffMs) {
         : tags.includes('ransomware') || tags.includes('botnet') ? 'critical'
         : type === 'malware_host' ? 'high' : 'medium';
       const t = sanitize({
-        id: `urlhaus:${indType}:${indicator}`, type, source: 'urlhaus', indicator, indicatorType: indType,
+        id: `urlhaus:${indType}:${indicator}`, type, source: 'urlhaus', indicator, indicatorType: indType, hostIp,
         lat: toNum(r?.latitude ?? r?.lat), lon: toNum(r?.longitude ?? r?.lon),
         country: normCountry(r?.country || r?.country_code), severity: sev,
         // URLhaus's threat field is a classification, not a malware family.
@@ -727,7 +788,14 @@ export function dedupeThreats(threats) {
     const eSeen = existing.lastSeen || existing.firstSeen;
     const cSeen = t.lastSeen || t.firstSeen;
     if (cSeen >= eSeen) {
-      map.set(key, { ...existing, ...t, tags: normTags([...existing.tags, ...t.tags], t.source === 'urlhaus' ? 9 : 8) });
+      map.set(key, {
+        ...existing,
+        ...t,
+        hostIp: t.hostIp || existing.hostIp || '',
+        tags: normTags([...existing.tags, ...t.tags], t.source === 'urlhaus' ? 9 : 8),
+      });
+    } else if (!existing.hostIp && t.hostIp) {
+      map.set(key, { ...existing, hostIp: t.hostIp });
     }
   }
   return Array.from(map.values());
@@ -839,7 +907,7 @@ async function fetchAllThreats() {
   // every source, including AbuseIPDB/C2Intel which carry no upstream date.
   await applyObservedFirstSeen(combined, now);
 
-  const hydrated = await hydrateCoordinates(combined);
+  const hydrated = await hydrateCoordinates(combined, now);
 
   // Keep all threats — geo-resolved first, then unresolved (so the seed never returns 0
   // when GeoIP APIs are rate-limited). Frontend handles missing location gracefully.
@@ -854,7 +922,9 @@ async function fetchAllThreats() {
   });
 
   const threats = results.slice(0, MAX_CACHED_THREATS).map(toProto);
-  console.log(`  Final threats (with coords): ${threats.length}`);
+  const locatedThreats = threats.filter((t) => Boolean(t.location)).length;
+  const unlocatedThreats = threats.length - locatedThreats;
+  console.log(`  Final threats: ${threats.length} (${locatedThreats} with coords, ${unlocatedThreats} without)`);
 
   return { threats };
 }
@@ -865,6 +935,19 @@ function validate(data) {
 
 export function declareRecords(data) {
   return Array.isArray(data?.threats) ? data.threats.length : 0;
+}
+
+export function cyberThreatsAfterPublish(data) {
+  const threats = Array.isArray(data?.threats) ? data.threats : [];
+  const locatedCount = threats.filter(
+    (t) => validCoords(t?.location?.latitude ?? null, t?.location?.longitude ?? null),
+  ).length;
+  return {
+    freshnessMetaPatch: {
+      locatedCount,
+      unlocatedCount: threats.length - locatedCount,
+    },
+  };
 }
 
 // isMain guard so tests can import the pure helpers (mergeObservedFirstSeen,
@@ -882,7 +965,7 @@ if (isMain) {
     declareRecords,
     schemaVersion: 1,
     maxStaleMin: 240,
-    afterPublish: cyberHistoryAfterPublish,
+    afterPublish: withHistoryAfterPublish(cyberThreatsAfterPublish, cyberHistoryAfterPublish),
   }).catch((err) => {
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);
     process.exit(1);

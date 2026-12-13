@@ -131,7 +131,7 @@ export async function searchImagery(
 
   const limit = Math.max(1, Math.min(50, req.limit || 10));
   const nowHour = new Date();
-  nowHour.setMinutes(0, 0, 0);
+  nowHour.setUTCMinutes(0, 0, 0);
   const weekAgo = new Date(nowHour.getTime() - 7 * 24 * 60 * 60 * 1000);
   const defaultDatetime = `${weekAgo.toISOString().split('.')[0]}Z/${nowHour.toISOString().split('.')[0]}Z`;
   const datetime = normalizeDatetime(req.datetime || defaultDatetime);

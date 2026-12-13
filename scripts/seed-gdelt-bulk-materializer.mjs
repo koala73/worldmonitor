@@ -301,7 +301,14 @@ export async function fetchGdeltBulkFiles({
     maxPerKind: MAX_CATCHUP_FILES_PER_KIND,
   });
   if (descriptors.length === 0) {
-    throw new Error('GDELT bulk manifest has no newer GKG or export snapshot');
+    const error = new Error('GDELT bulk manifest has no newer GKG or export snapshot');
+    // GDELT lists a new file every 15 minutes, a few minutes late. A tick that
+    // runs before the next file is listed (or soon after a redeploy's run) finds
+    // the cursor already current: a wait, not a fault. runSeed still exits 75
+    // once the last publish passes maxStaleMin. A tail with no readable
+    // descriptor at all stays alarming.
+    const caughtUp = parseGdeltBulkDescriptors(manifest.toString('utf8'), { maxPerKind: 1 }).length > 0;
+    throw caughtUp ? markPreservableFetchFailure(error) : error;
   }
   validateCurrentFeedCohort(descriptors.map((descriptor) => ({ descriptor })), nowMs);
   const downloaded = await mapWithConcurrency(
@@ -1099,8 +1106,9 @@ export const RUN_SEED_OPTS = {
   schemaVersion: 1,
   maxStaleMin: 45,
   // The 15-minute worker exits 0 on a tick GDELT never answered, or stopped
-  // sending a body mid-download, while the last publish is inside maxStaleMin,
-  // so one blip does not crash the service.
+  // sending a body mid-download, or that found no file newer than its cursor,
+  // while the last publish is inside maxStaleMin, so one blip does not crash
+  // the service.
   allowPreservedFetchFailure: true,
   contentMeta: gdeltBulkContentMeta,
   // The fetch boundary accepts a source cohort up to two hours old. One more

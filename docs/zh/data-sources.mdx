@@ -239,6 +239,7 @@ GPS 干扰和欺骗 — 在冲突区域越来越多地被用作电子战 — 通
 | ECB Data Portal | 外汇参考汇率、收益率曲线、ESTR/EURIBOR、金融压力指数 | [data-api.ecb.europa.eu](https://data-api.ecb.europa.eu) |
 | 俄罗斯银行（央行） | 官方卢布汇率（约 54 种货币）及俄央行关键政策利率 | [cbr.ru](https://www.cbr.ru) |
 | Eurostat | 欧元区 CPI、GDP、失业率、经济指标 | [ec.europa.eu/eurostat](https://ec.europa.eu/eurostat) |
+| Insee | 法国本土法棍、番茄和苹果的月均零售价，单位为欧元/千克 | [BDM IPC-PM-2015](https://bdm.insee.fr/series/sdmx/data/IPC-PM-2015?lastNObservations=1) |
 | FRED — St. Louis Fed | 美国/全球利率、宏观经济序列 | [fred.stlouisfed.org](https://fred.stlouisfed.org) |
 | World Bank Open Data | 发展指标、可再生能源、技术准备度 | [data.worldbank.org](https://data.worldbank.org) |
 | BIS Statistics | 央行政策利率、REER、信贷/GDP | [stats.bis.org](https://stats.bis.org) |
@@ -273,7 +274,7 @@ Energy 与 Commodity 变体的实体经济基本面：储存、库存、流向�
 |----------|------|------|
 | GIE AGSI+ | 欧盟天然气储存水平 | [agsi.gie.eu](https://agsi.gie.eu) |
 | U.S. EIA | 原油库存、燃料价格、能源数据 | [eia.gov/opendata](https://www.eia.gov/opendata) |
-| OpenStreetMap | 地上储存设施（原油罐区、LNG 接收站）的站点坐标，© OpenStreetMap contributors（ODbL 1.0） | [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
+| OpenStreetMap | 地上储存设施（原油罐区、LNG 接收站）及精选输油管道泵站/阀室的站点坐标，© OpenStreetMap contributors（ODbL 1.0） | [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
 
 深入阅读：[能源、燃料与航空采集管线](/zh/data-sources/energy-and-aviation-pipelines) · [能源危机面板](/zh/panels/energy-crisis) · [咽喉要道方法论](/zh/methodology/chokepoints) · [管道方法论](/zh/methodology/pipelines) · [储存方法论](/zh/methodology/storage)
 
@@ -285,12 +286,13 @@ Energy 与 Commodity 变体的实体经济基本面：储存、库存、流向�
 
 - 海底光缆及其登陆点、光缆健康公告（NGA 航海警告）及光缆维修船跟踪
 - 石油与天然气管道
-- AI 数据中心（来自 Epoch AI 数据集）
+- 数据中心，以按电力大小显示的圆圈绘制（AI 园区为设施电力，其他站点为 IT 电力）：AI 园区来自 Epoch AI GPU Clusters 与 Frontier Data Centers 数据集及 CNAS Sovereign AI Index；在 WebGL 地图上另有 OpenStreetMap 数据中心（ODbL，© OpenStreetMap contributors），并合并 PNNL 全球数据中心环境足迹数据集，其位置与 IT 电力数据来自 S&P Global 旗下 451 Research（CC BY 4.0，经 S&P Global 许可转载）。所有用户免费；各国覆盖程度不一
 - 按集装箱、石油、LNG、海军、混合和散货角色分类的战略港口，含吞吐量排名
-- 互联网中断（Cloudflare Radar）
+- 互联网中断（Cloudflare Radar），在 IODA 数据已发布时与 IODA 国家可达性对照。面板会标出 Radar 与 IODA 不一致之处。
 - 关键矿产矿藏
 - 19 条全球贸易路线（集装箱、能源、散货），通过战略咽喉的多段弧线
 - 网络威胁 IOC（C2 服务器、恶意软件宿主、钓鱼、恶意 URL）地理定位到地球上
+- 已报道的网络攻击（数据泄露、勒索软件、DDoS、入侵），标注在受害方所在国家
 - 覆盖主要提供商的云与 SaaS 运行状态监测
 
 **主要提供商**
@@ -298,6 +300,7 @@ Energy 与 Commodity 变体的实体经济基本面：储存、库存、流向�
 | 提供商 | 数据 | 链接 |
 |----------|------|------|
 | Cloudflare Radar | 互联网中断和流量异常 | [radar.cloudflare.com](https://radar.cloudflare.com) |
+| IODA（Georgia Tech） | 基于主动探测和 BGP 的国家可达性，与各国 28 天中位数比较 | [ioda.inetintel.cc.gatech.edu](https://ioda.inetintel.cc.gatech.edu) |
 | Submarine Cable Map | 全球海底光缆基础设施 | [submarinecablemap.com](https://www.submarinecablemap.com) |
 | AbuseIPDB | 众包恶意 IP 举报 | [abuseipdb.com](https://www.abuseipdb.com) |
 
@@ -319,6 +322,21 @@ Energy 与 Commodity 变体的实体经济基本面：储存、库存、流向�
 每个基于 IP 的 IOC 使用 ipinfo.io 进行地理富化，以 freeipapi.com 作为回退。地理定位结果在 Redis 中缓存 24 小时。富化并发执行 — 16 个并行查询，12 秒超时，每次采集运行处理最多 250 个 IP。
 
 IOC 分为四种类型（`c2_server`、`malware_host`、`phishing`、`malicious_url`），四个严重性级别，以彩色散点形式呈现在地球上。该图层使用 10 分钟缓存、14 天滚动窗口，并将显示上限设为 500 个 IOC 以保持渲染性能。
+
+### 网络事件图层
+
+网络事件图层回答的问题与上面的威胁情报源不同：谁遭到了攻击。它标出过去 7 天内有机构被报道遭受攻击的每个国家，每个标记都链接到其来源标题。
+
+- **来源**：新闻摘要（`news:digest:v1:full:en` 和 `news:digest:v1:tech:en`）中被威胁分类器标记为网络类的条目。不另外抓取任何信息源。
+- **提取**：`seed-cyber-incidents` 是 Railway 定时任务 `seed-bundle-derived-signals` 的一个分段，它让语言模型给出每个条目的受害方、受害方所在国家和攻击类型（`breach`、`ransomware`、`ddos`、`intrusion` 或 `other`）。安全公告、漏洞披露、逮捕、诉讼、和解以及未报道攻击的服务中断不算事件。每个判定缓存 14 天，因此每个条目只读取一次。
+- **校验**：只有当受害方名称出现在条目的标题或摘要中时才保留该受害方；国家必须是 ISO 3166-1 代码；攻击类型必须是上述五种之一；每个来源链接必须是 http(s)。报道某国遭受攻击但未点名任何机构时，生成一个国家级事件。
+- **合并**：同一国家同一受害方的多篇报道合并为一个事件，最多保留 5 条来源标题，最新的在前。缩写与其全称视为同一受害方。事件在最后一次报道 7 天后移除。
+- **位置**：国家级事件位于该国质心。具名受害方位于距质心固定偏移处，以便多个标记并排显示。标记在国内的具体位置没有含义。
+- **新鲜度**：每 30 分钟运行一次，写入 `cyber:incidents:v1`，TTL 为 24 小时。超过 90 分钟未更新时，`/api/health` 将该键报告为过期。一周内没有报道任何攻击是有效的空结果。当所有模型调用都失败时，本次运行不发布任何内容，之前的事件保持不变。
+
+地图仅在图层开启时通过 `/api/bootstrap?keys=cyberIncidents&public=1` 读取该键。标记为菱形，按攻击类型着色：具名受害方为实心，国家级报道为空心环。该图层在 2D WebGL 地图和 3D 地球上绘制，默认关闭。
+
+覆盖范围取决于新闻源：摘要中没有标题的攻击不会显示，未经证实的说法会保留到其时间窗口结束。
 
 ### 战略港口基础设施
 

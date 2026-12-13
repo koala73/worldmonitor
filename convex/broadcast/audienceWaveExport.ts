@@ -79,6 +79,7 @@ import {
   upsertContactToSegment,
 } from "./_resendContacts";
 import { formatReservedDomainCounts, reservedTestEmailDomain } from "./_reservedTestEmail";
+import { deleteContactIfAddressUnknown } from "./waveRuns";
 
 /**
  * Mask an email for log output — same convention as `audienceExport.ts`
@@ -222,7 +223,10 @@ export const _stampWaveByNormalizedEmail = internalMutation({
         q.eq("normalizedEmail", normalizedEmail),
       )
       .first();
-    if (!row) return { result: "notFound" as const };
+    if (!row) {
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail, `wave-export:${waveLabel}`);
+      return { result: "notFound" as const };
+    }
     if (row.proLaunchWave === waveLabel) {
       return { result: "alreadyStamped" as const };
     }

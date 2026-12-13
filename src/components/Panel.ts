@@ -12,6 +12,10 @@ import { getPanelNaturalFootprint } from '@/config/panel-footprints';
 import { lockSvg, upgradeSvg } from '@/components/gate-icons';
 import { dataFreshness, type PanelFreshnessSummary } from '@/services/data-freshness';
 import { formatPanelFreshnessDisplay } from '@/services/panel-freshness-display';
+import {
+  createRegisteredPanelBeatSoftWall,
+  type PanelBeatSoftWallHandle,
+} from '@/components/panel-beat-soft-wall-registry';
 import type { ResolvedScope } from '@/services/tab-focus';
 import {
   clearPanelColSpan,
@@ -228,6 +232,7 @@ export class Panel {
   private viewportObserverRegistered = false;
   private connectedCallbacks: Array<() => void> = [];
   private connectedFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private beatSoftWall: PanelBeatSoftWallHandle | null = null;
   private destroyed = false;
 
   /** The built-in row span from PanelOptions, kept for applySharedSize. */
@@ -351,6 +356,21 @@ export class Panel {
 
     this.element.appendChild(this.header);
     this.element.appendChild(this.content);
+
+    this.beatSoftWall = createRegisteredPanelBeatSoftWall({
+      panelId: this.panelId,
+      contentEl: this.content,
+      isPanelSuppressed: () =>
+        this._locked ||
+        this._collapsed ||
+        Boolean(this.element.hidden) ||
+        this.element.classList.contains('hidden') ||
+        this.element.classList.contains('mobile-cat-hidden'),
+      onRestoreFocus: () => this.content.focus(),
+    });
+    if (this.beatSoftWall) {
+      this.element.appendChild(this.beatSoftWall.element);
+    }
 
     if (this._collapseBtn && loadPanelCollapsed()[this.panelId]) {
       this._applyCollapsed(this._collapseBtn, true);
@@ -920,6 +940,7 @@ export class Panel {
     btn.setAttribute('aria-expanded', String(!collapsed));
     btn.setAttribute('aria-label', label);
     btn.title = label;
+    this.beatSoftWall?.refresh();
   }
 
   /** True when this panel exposes the same collapse control a person uses. */
@@ -1257,6 +1278,7 @@ export class Panel {
     this.stopGateViewObserver();
     this._lastGateReason = null;
     this._locked = true;
+    this.beatSoftWall?.refresh();
     this.clearRetryCountdown();
     this._snapshotContentForRestore();
 
@@ -1365,6 +1387,7 @@ export class Panel {
     // class set, _savedContent populated) on the acknowledged-impossible
     // NONE-reason path. PR #3814 review (Greptile P2).
     this._locked = true;
+    this.beatSoftWall?.refresh();
     this.clearRetryCountdown();
     this._snapshotContentForRestore();
 
@@ -1416,6 +1439,7 @@ export class Panel {
     this._locked = false;
     this._lastGateReason = null;
     this.element.classList.remove('panel-is-locked');
+    this.beatSoftWall?.refresh();
     // Re-show hidden elements
     for (let child = this.header.nextElementSibling; child && child !== this.content; child = child.nextElementSibling) {
       (child as HTMLElement).style.display = '';
@@ -1737,10 +1761,12 @@ export class Panel {
 
   public show(): void {
     this.element.classList.remove('hidden');
+    this.beatSoftWall?.refresh();
   }
 
   public hide(): void {
     this.element.classList.add('hidden');
+    this.beatSoftWall?.refresh();
   }
 
   public toggle(visible: boolean): void {
@@ -1919,6 +1945,10 @@ export class Panel {
     this.abortController.abort();
     this.clearRetryCountdown();
     this.unobserveViewport();
+    if (this.beatSoftWall) {
+      this.beatSoftWall.destroy();
+      this.beatSoftWall = null;
+    }
     if (this.connectedFallbackTimer !== null) {
       clearTimeout(this.connectedFallbackTimer);
       this.connectedFallbackTimer = null;

@@ -78,7 +78,7 @@ const LITERAL_CORNER = {
   'src/styles/embed.css': 4,
   'src/styles/happy-theme.css': 23,
   'src/styles/header.css': 1,
-  'src/styles/main.css': 300,
+  'src/styles/main.css': 298,
   'src/styles/map-context-menu.css': 1,
   'src/styles/orbital-image-viewer.css': 2,
   'src/styles/orbital-watch.css': 9,

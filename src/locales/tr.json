@@ -530,7 +530,8 @@
     "fx": "Döviz kurları",
     "ukmtoIncidents": "UKMTO olayları",
     "reservoirLevels": "Stratejik Su Seviyeleri",
-    "gridDisruptionClock": "ABD eyaletlerinde elektrik kesintisi saati"
+    "gridDisruptionClock": "ABD eyaletlerinde elektrik kesintisi saati",
+    "ukraineSirens": "Ukrayna Sirenleri"
   },
   "commands": {
     "prefixes": {
@@ -612,7 +613,8 @@
         "outages": "İnternet kesintilerini aç/kapat",
         "tradeRoutes": "Ticaret yollarını aç/kapat",
         "canadaRoads": "Kanada yolları katmanını aç/kapat",
-        "canadaAlerts": "Kanada eyalet acil durum uyarıları katmanını aç/kapat"
+        "canadaAlerts": "Kanada eyalet acil durum uyarıları katmanını aç/kapat",
+        "cyberIncidents": "Siber olayları aç/kapat"
       },
       "view": {
         "dark": "Karanlık moda geç",
@@ -1268,7 +1270,7 @@
         "techHQs": "Teknoloji Merkezleri",
         "accelerators": "Hızlandırıcılar",
         "cloudRegions": "Bulut Bölgeleri",
-        "aiDataCenters": "Yapay Zeka Veri Merkezleri",
+        "aiDataCenters": "Veri Merkezleri",
         "underseaCables": "Denizaltı Kabloları",
         "internetOutages": "İnternet Kesintileri",
         "cyberThreats": "Siber Tehditler",
@@ -1329,7 +1331,8 @@
         "fuelShortages": "Yakıt Kıtlıkları",
         "liveTankers": "Canlı Tanker Konumları",
         "hormuzBypass": "Hormuç Baypas STS",
-        "aiLabs": "AI Araştırma Laboratuvarları"
+        "aiLabs": "AI Araştırma Laboratuvarları",
+        "cyberIncidents": "Siber Olaylar"
       },
       "tooltip": {
         "earthquake": "Deprem",
@@ -1342,7 +1345,6 @@
         "protestsCount": "{{count}} protesto",
         "techHQsCount": "{{count}} teknoloji merkezi",
         "techEventsCount": "{{count}} teknoloji etkinliği",
-        "dataCentersCount": "{{count}} veri merkezi",
         "underseaCable": "Denizaltı Kablosu",
         "pipeline": "Boru Hattı",
         "conflictZone": "Çatışma Bölgesi",
@@ -1473,7 +1475,7 @@
           "techHQs": "Büyük teknoloji şirketlerinin genel merkezi",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups konumları",
           "infraCables": "Büyük denizaltı fiber optik kablolar (internet omurgası)",
-          "infraDatacenters": "10.000+ GPU'lu yapay zeka işlem kümeleri",
+          "infraDatacenters": "En az 10.000 GPU'ya sahip yapay zeka kampüsleri, mor daireler halinde elektrik gücüne göre boyutlandırılmış. WebGL haritası ayrıca konumunu bildiğimiz diğer tüm veri merkezlerini gösterir",
           "infraOutages": "İnternet kesintileri ve hizmet aksamaları",
           "naturalEventsTech": "Depremler, fırtınalar, yangınlar (veri merkezlerini etkileyebilir)",
           "weatherAlerts": "Ulusal meteoroloji hizmetlerinden resmî şiddetli hava uyarıları (NWS, ECCC, WMO SWIC)",
@@ -1502,7 +1504,6 @@
           "militaryActivity": "Canlı askeri uçak ve gemi takibi",
           "infraCablesFull": "Büyük denizaltı fiber optik kablolar (20 omurga hattı)",
           "infraPipelinesFull": "Petrol/gaz boru hatları (Kuzey Akımı, TAPI vb.)",
-          "infraDatacentersFull": "Yalnızca 10.000+ GPU'lu yapay zeka işlem kümeleri",
           "transportShipping": "Gemi transponderlerinden canlı gemi konumları",
           "transportDelays": "Havaalanı gecikmeleri ve yer durdurmaları (FAA)",
           "naturalEventsFull": "Depremler (USGS) + fırtınalar, yangınlar, yanardağlar, seller (NASA EONET)",
@@ -1527,7 +1528,9 @@
           "notamAirspace": "FAA NOTAM'larından geçici uçuş kısıtlamaları ve sınırlı, tehlikeli ve yasaklı hava sahaları; şu anda yürürlükte olan veya 24 saat içinde başlayacak olanlar",
           "no2Activity": "167 ülke ve 32 sanayi kümesi için Sentinel-5P NO2 faaliyet yönü: son 56 günlük pencerenin önceki yılların aynı tarihleriyle karşılaştırması, %10 ölü bant sonrası. Değiştirilmiş Copernicus Sentinel verileri içerir.",
           "reservoirLevels": "Stratejik baraj gölleri ve göllerin su yüzeyi seviyesi, NASA ICESat-2 uydu lidarından, ayın olağan seviyesiyle karşılaştırmalı. NASA her geçişi ölçümden yaklaşık iki ay sonra yayımlar.",
-          "techAILabs": "Kurumsal, üniversite, devlet ve kar amacı gütmeyen AI araştırma laboratuvarları"
+          "techAILabs": "Kurumsal, üniversite, devlet ve kar amacı gütmeyen AI araştırma laboratuvarları",
+          "cyberIncidents": "Son 7 gün içinde saldırıya uğradığı bildirilen kuruluşlar ve ülkeler, mağdurun ülkesine yerleştirilmiş. Bir dil modeli haber başlıklarından ve özetlerinden mağduru okur; her işaretçi kaynaklarına bağlantı verir.",
+          "dataCenters": "Konumunu bildiğimiz her veri merkezi. Mor daireler Epoch AI ve CNAS'tan AI kampüsleridir; mavi noktalar OpenStreetMap gönüllülerinin haritasından ve PNNL 2026 veri setinden gelir (konumlar ve BT gücü S&P Global'ın 451 Research'ünden). Daha büyük daireler daha fazla güç anlamına gelir (eşlenen siteler için BT gücü, AI kampüsleri için tesis gücü); bildirilen gücü olmayan bir AI kampüsü GPU sayısından boyutlandırılır. Ülkeye göre haber kapsama eşitsizdir"
         },
         "notes": {
           "timeAffects": "Etkiler: Depremler, Hava Durumu, Protestolar, Kesintiler"
@@ -2237,13 +2240,39 @@
       "noCountry": "Konumunuzda ülke yok. Bir yer bulmak için Ara'yı kullanın."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>İnternet Kesintileri</strong> Küresel ağ izlemeden gerçek zamanlı internet kesintileri, DDoS saldırıları ve trafik anormallikleri:<ul><li><strong>Kesintiler</strong>: Ülkeye göre BGP ile tespit edilen bağlantı arızaları</li><li><strong>DDoS</strong>: Protokol ve vektöre göre hacimsel saldırı raporları</li><li><strong>Anormallikler</strong>: Cloudflare Radar'dan olağandışı trafik örüntüleri</li></ul>",
+      "infoTooltip": "<strong>İnternet Kesintileri</strong> Küresel ağ izlemesinden gerçek zamanlı internet kesintileri, DDoS saldırıları ve trafik anomalileri:<ul><li><strong>Kesintiler</strong>: Ülkeye göre Cloudflare Radar kesinti raporları, IODA verisi mevcut olduğunda IODA erişilebilirlik ölçümleriyle karşılaştırılmıştır</li><li><strong>DDoS</strong>: Protokol ve vektöre göre hacimsel saldırı raporları</li><li><strong>Anomaliler</strong>: Cloudflare Radar'dan alışılmadık trafik desenleri</li></ul>",
       "noOutages": "Aktif kesinti tespit edilmedi",
       "noDdos": "DDoS verisi mevcut değil",
       "noAnomalies": "Trafik anomalisi tespit edilmedi",
       "byProtocol": "Saldırı Protokolü",
       "byVector": "Saldırı Vektörü",
-      "topTargets": "En Çok Hedeflenen Ülkeler"
+      "topTargets": "En Çok Hedeflenen Ülkeler",
+      "ioda": {
+        "title": "Cloudflare Radar ve IODA Karşılaştırması",
+        "radarNationwide": "Radar: ülke çapında",
+        "radarRegional": "Radar: bölgesel",
+        "radarNone": "Radar'da değil",
+        "band": {
+          "normal": "IODA: normal",
+          "degraded": "IODA: azalmış",
+          "outage": "IODA: kesinti",
+          "blackout": "IODA: tam kesinti",
+          "unmeasured": "IODA: ölçülmedi"
+        },
+        "verdict": {
+          "agree": "Her iki kaynak da kesintisini görüyor",
+          "disagree": "Kaynaklar anlaşmazlığa düştü: IODA ülkeyi ulaşılabilir olarak okuyor",
+          "partial": "IODA sadece küçük bir düşüş görüyor",
+          "regional": "Bölgesel kesinti; IODA tüm ülkeyi ölçüyor",
+          "iodaOnly": "IODA bir düşüş görüyor ama Cloudflare Radar bunu raporlamıyor",
+          "unmeasured": "IODA'nın bu ülke için güncel bir ölçümü yok"
+        },
+        "ratio": "Ulaşılabilirlik 28 günlük medyanın %{{pct}}'i",
+        "allNormal": "IODA {{count}} ölçülen ülkenin tümünü ulaşılabilir olarak okuyor",
+        "noneInFocus": "Odak ülkelerde IODA veya Radar kesintisi yok",
+        "caveat": "IODA her ülkenin son ölçümlerini 28 günlük medyan değeriyle karşılaştırır. Haftalar süren bir kapanma taban çizgisi haline gelir ve normal olarak görünür.",
+        "attribution": "Kaynak: IODA, Georgia Tech · güncelleme {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Emtialar</strong> Metal ve malzemelere odaklanan, enerji dışı işlem gören emtia akışı. Enerji fiyatları Enerji Kompleksi'nde, makro stres göstergeleri Makro Stres'te yer alır.",
@@ -2872,7 +2901,7 @@
       "footer": {
         "updated": "Güncelleme: {{time}}",
         "dataset": "veri seti {{date}}",
-        "source": "Kaynak: Yabancı Varlıklar Kontrol Ofisi · GAC SEMA"
+        "source": "Kaynak: Yabancı Varlıklar Kontrol Ofisi · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} yeni",
@@ -3489,6 +3518,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Widget Oluşturucu açılamadı. Sayfayı yenileyip tekrar deneyin."
+    },
+    "ukraineSirens": {
+      "checking": "Ukrayna hava saldırısı uyarıları kontrol ediliyor...",
+      "noAlerts": "{{total}} izlenen bölgede aktif uyarı yok",
+      "unavailable": "Siren beslemesi kullanılamıyor",
+      "reasonStale": "Upstream beslemesinin zaman damgası 10 dakikadan eski — temizlik durumu gösterilmiyor.",
+      "reasonFrozen": "Upstream uyarı beslemesi donmuş görünüyor (24 saatten fazla yeni aktif uyarı yok).",
+      "reasonOffline": "Ukrayna hava saldırısı uyarısı beslemesine ulaşılamıyor.",
+      "activeSirens": "{{total}} bölgeden {{count}} tanesi hava saldırısı uyarısı altında",
+      "clearing": "temizleniyor",
+      "justNow": "az önce",
+      "infoTooltip": "<strong>Ukrayna Sirenleri</strong><br>Ubilling Aerial Alerts aracılığıyla oblast başına Ukrayna hava saldırısı uyarıları, her 15 saniyede bir kontrol edilir.<br><br>2022'nin sürekli durma uyarılarını hariç tutar (Luhansk oblastı, Sevastopol, Kırım) ve temizlenmiş uyarıları titreşimi önlemek için 90 saniye bekletir."
     }
   },
   "popups": {
@@ -3805,7 +3846,11 @@
         "sourceDate": "Kaynağın yayın tarihi",
         "metadataReviewedAt": "Üst verilerin kontrol tarihi",
         "firstOperationalDate": "İlk işletime alınma tarihi (veri kümesi)",
-        "freshness": "Veri kümesinin kaydedilmiş anlık görüntüsü. Mevcut durum ve teknik özellikler değişmiş olabilir."
+        "freshness": "Veri kümesinin kaydedilmiş anlık görüntüsü. Mevcut durum ve teknik özellikler değişmiş olabilir.",
+        "leadSponsor": "Ana sponsor (Sovereign AI Index)",
+        "budget": "Rapor edilen proje bütçesi",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Veri Merkezleri veri seti"
       },
       "status": {
         "existing": "FAAL",
@@ -3819,20 +3864,16 @@
       "sector": "SEKTÖR",
       "attribution": "Veri: Epoch AI GPU Kümeleri",
       "chips": "çip",
-      "cluster": {
-        "title": "{{count}} Veri Merkezi",
-        "totalChips": "TOPLAM ÇİP",
-        "totalPower": "TOPLAM GÜÇ",
-        "operational": "FAAL",
-        "planned": "PLANLANMIŞ",
-        "moreDataCenters": "+ {{count}} daha fazla veri merkezi",
-        "sampledSites": "{{count}} tesisin örneklendirilmiş listesi gösteriliyor."
-      },
       "sectors": {
         "private": "Özel",
         "public": "Kamu",
         "publicPrivate": "Kamu/Özel"
-      }
+      },
+      "attributionSovereign": "Veri: CNAS Sovereign AI Index",
+      "attributionBoth": "Veri: Epoch AI GPU Kümeleri, CNAS Sovereign AI Index",
+      "attributionFrontier": "Veri: Epoch AI Frontier Veri Merkezleri",
+      "attributionFrontierSovereign": "Veri: Epoch AI Frontier Veri Merkezleri, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EŞDEĞERLERİ (TAH.)"
     },
     "startupHub": {
       "tiers": {
@@ -4514,6 +4555,33 @@
       "parent": "ANA KURULUŞ",
       "focusAreas": "ODAK ALANLARI",
       "labsCount": "{{count}} LABORATUVAR"
+    },
+    "cyberIncident": {
+      "countryTitle": "Bildirilen siber saldırılar: {{country}}",
+      "kinds": {
+        "breach": "Veri ihlali",
+        "ransomware": "Fidye yazılımı",
+        "ddos": "DDoS saldırısı",
+        "intrusion": "İzinsiz giriş",
+        "other": "Siber saldırı"
+      },
+      "firstReported": "İlk bildirim",
+      "lastReported": "Son bildirim",
+      "sources": "Kaynak başlıkları",
+      "countryLevel": "Bu işaretçiye hiçbir kuruluş atanmamıştır.",
+      "method": "Bir dil modeli bu haber başlıklarından ve özetlerinden mağduru ve saldırı türünü okumuştur. İşaretçi mağdurun ülkesine yerleştirilir, bir adrese değil."
+    },
+    "allDataCenter": {
+      "title": "Veri merkezi",
+      "unnamed": "Adı olmayan veri merkezi",
+      "operator": "İŞLETİCİ",
+      "country": "ÜLKE",
+      "itPower": "BT GÜCÜ",
+      "powerSource": "451 Research",
+      "noteOsm": "OpenStreetMap gönüllüleri tarafından haritalanmıştır. Ülkelere göre kapsama eşitsizdir ve buradaki bir listeleme içeride ne çalıştığını söylemez.",
+      "note451": "Araştırma veri setinden konum; adı yoktur. Ülkelere göre kapsama eşitsizdir.",
+      "viewOnOsm": "OpenStreetMap'te görüntüle",
+      "dataset": "PNNL Global Data Center Environmental Footprint veri seti (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4853,7 +4921,9 @@
       "orefSirens1": "Gerçek zamanlı İsrail füze ve roket uyarıları",
       "orefSirens2": "Tehdit sınıflandırması ile siren bölgesi haritalaması",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Gerçek zamanlı oblast başına Ukrayna hava saldırısı uyarıları",
+      "ukraineSirens2": "DST'ye duyarlı Kyiv beslemesi eski veri ve donmuş upstream korumaları ile"
     }
   },
   "auth": {
@@ -5259,6 +5329,22 @@
           "0": "Doğal Olaylar katmanı",
           "1": "Hava Durumu Uyarıları katmanı",
           "2": "İklim Anomalileri katmanı"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Siber",
+        "purpose": "Son 7 gün içinde bir kuruluşun saldırıya uğradığı bildirilen her ülkeyi işaretler: veri ihlalleri, fidye yazılımı, DDoS saldırıları ve izinsiz girişler. İşaretçi mağduru gösterir, asla saldırganı değil.",
+        "source": "Siber olarak sınıflandırılan World Monitor haber özeti başlıkları. Bir dil modeli mağduru, ülkesini ve saldırı türünü belirler; her işaretçi kaynaklandığı başlıklara bağlantı verir.",
+        "freshness": "Güncel haber özetinden 30 dakikada bir çıkarılır. Bir olay son bildiriminden sonra 7 gün kalır.",
+        "confidence": "Hangi kuruluşların ve ülkelerin mağdur olarak haberlerde yer aldığını görmek için iyidir. Bir haber yalnızca adı geçen mağdur başlıkta veya özetinde göründüğünde tutulur.",
+        "limitations": {
+          "0": "İşaretçi mağdurun ülkesine yerleştirilir ve birkaçının sığması için kaydırılır. Ülke içindeki konumu bir anlam taşımaz.",
+          "1": "Kapsam haber beslemelerini takip eder: özetinde başlığı olmayan bir saldırı gösterilmez, onaylanmamış bir iddia penceresinin bitişine kadar kalır.",
+          "2": "Kuruluş adı vermeyen bir haber, ülke düzeyinde tek bir işaretçi olarak gösterilir."
+        },
+        "related": {
+          "0": "«Siber Tehditler» katmanı",
+          "1": "Siber güvenlik haberleri paneli"
         }
       }
     },

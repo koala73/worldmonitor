@@ -301,7 +301,7 @@ async function main() {
   for (const s of audit.fuzzyCritical) console.log(`  ${s.title}\n    ~ [${s.matched.origin}] ${s.matched.title}  class=${s.classSource}`);
 
   console.log(`\nCoverage: ${coverage.runs} capture runs, largest gap ${minutes(coverage.largestGapMs)}, first run ${iso(coverage.firstRunAt)}`);
-  console.log(`  Google News searches captured in ${coverage.googleRuns} runs (hourly by schedule), largest gap ${minutes(coverage.googleLargestGapMs)}; ${coverage.googlePartialRuns} partial batches (a 429/503 mid-batch or under 90% of searches answered) not counted; held off by a backoff in ${coverage.googleBackoffRuns} runs; budget-limited in ${coverage.googleBudgetExceededRuns} runs`);
+  console.log(`  Google News searches captured in ${coverage.googleRuns} runs (hourly by schedule), largest gap ${minutes(coverage.googleLargestGapMs)}; ${coverage.googlePartialRuns} partial batches (a 429/503 mid-batch or under 90% of searches answered) not counted; held off by a backoff in ${coverage.googleBackoffRuns} runs; budget-limited in ${coverage.googleBudgetExceededRuns} runs; through the proxy in ${coverage.googleProxyRuns} runs`);
   if (coverage.googleLargestGapMs > MAX_GOOGLE_GAP_MS) console.log(`  WARNING: a ${minutes(coverage.googleLargestGapMs)} gap between Google captures; search results that rotated out inside it are not counted.`);
   if (coverage.partial) console.log('  WARNING: capture started late or never ran this day; counts cover only part of it.');
   if (coverage.largestGapMs > MAX_CAPTURE_GAP_MS) console.log(`  WARNING: a ${minutes(coverage.largestGapMs)} gap between captures; stories published and dropped inside it are not counted.`);

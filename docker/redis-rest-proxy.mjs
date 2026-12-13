@@ -240,6 +240,19 @@ const RSS_FEED_RENEW_SCRIPT = [
   'return 1',
 ].join('\n');
 
+// PINNED COPY of shared/rss-feed-renew-script.mjs. A failed background retry
+// stores a feed failure again only while Redis still holds the failure it read,
+// so it cannot replace a healthy parse another build stored meanwhile.
+const RSS_FEED_FAILURE_RENEW_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  'if not current then return 0 end',
+  'local ok, entry = pcall(cjson.decode, current)',
+  "if not ok or type(entry) ~= 'table' or type(entry.attempt) ~= 'table' then return 0 end",
+  "if type(entry.attempt.failure) ~= 'string' or entry.retryAt ~= tonumber(ARGV[1]) then return 0 end",
+  "redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])",
+  'return 1',
+].join('\n');
+
 // PINNED COPY of shared/mcp-quota-reserve-script.mjs. The script atomically
 // reserves a Pro MCP daily-quota slot, rolls back only the rejecting request,
 // and — when the caller enables the clamp via ARGV[4] — clamps failed-rollback
@@ -1090,7 +1103,22 @@ const MERGE_TRANSIT_WINDOW_SCRIPT = [
   "",
 ].join('\n');
 
+// Pinned copy of CLAIM_DELIVERY in scripts/lib/digest-redis-batch.mjs.
+const DIGEST_DELIVERY_CLAIM_SCRIPT = [
+  "",
+  "local raw = redis.call('GET', KEYS[1])",
+  "if raw then",
+  "  local sentAt = cjson.decode(raw).sentAt",
+  "  if type(sentAt) ~= 'number' then return redis.error_reply('invalid sentAt') end",
+  "  if ARGV[1] == '' or sentAt > tonumber(ARGV[1]) then return 0 end",
+  "end",
+  "if redis.call('SET', KEYS[2], '1', 'NX', 'EX', 900) then return 1 end",
+  "return 0",
+  "",
+].join('\n');
+
 const ALLOWED_EVAL_SCRIPTS = new Set([
+  DIGEST_DELIVERY_CLAIM_SCRIPT,
   TENDER_RECEIPT_UPSERT_SCRIPT,
   HISTORY_COST_UPDATE_SCRIPT,
   CII_DAILY_HISTORY_WRITE_SCRIPT,
@@ -1107,6 +1135,7 @@ const ALLOWED_EVAL_SCRIPTS = new Set([
   DIGEST_LASTGOOD_PUBLISH_SCRIPT,
   STORY_ALIAS_PUBLISH_SCRIPT,
   RSS_FEED_RENEW_SCRIPT,
+  RSS_FEED_FAILURE_RENEW_SCRIPT,
   MCP_QUOTA_RESERVE_SCRIPT,
   RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT,
   RESERVE_FREE_ACCOUNT_ALLOWANCE_V2_SCRIPT,

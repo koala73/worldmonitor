@@ -186,11 +186,12 @@ describe('published MCP URLs are the canonical endpoint (#9722)', () => {
     assert.ok(registry.remotes?.length, 'server.json lists its remotes');
     for (const remote of registry.remotes) assert.equal(remote.url, MCP_CANONICAL_ENDPOINT);
 
+    // claude-plugin/README.md is absent on purpose: the Claude directory's policy
+    // check refuses web addresses in plugin prose, and its .mcp.json is pinned above.
     for (const file of [
       // Settings → AI Agents renders its URL and install links from this catalog.
       'src/config/mcp-agent-clients.ts',
       'pro-test/src/welcome/Agents.tsx',
-      'claude-plugin/README.md',
       'antigravity-plugin/README.md',
       'README.md',
     ]) {

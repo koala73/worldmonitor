@@ -5,6 +5,7 @@ import {
   getClientRateLimitKey,
   resolveServerSubRequestCharge,
 } from './rate-limit';
+import { anyAbortSignal } from '../../api/_abort-signal.js';
 
 export type ServerSubRequestFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -71,7 +72,7 @@ export async function dispatchServerSubRequest(
     method: 'GET',
     headers,
     redirect: options.redirect,
-    signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+    signal: options.signal ? anyAbortSignal([options.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
   });
   return { kind: 'dispatched', response };
 }

@@ -124,8 +124,7 @@ export async function issueProMcpTokenRow(
     && mergedFeatures.tier === 0
     && mergedFeatures.mcpAccess === false,
   );
-  // The token proves IDENTITY, not entitlement: `validateProMcpToken` returns
-  // only `{userId, lastUsedAt}`, and api/mcp/auth.ts re-derives the verdict on
+  // The token proves identity. api/mcp/auth.ts re-derives entitlement on
   // every gated call. Issuing to a free account therefore grants nothing on
   // its own — the allowance and its cache-backed-tool restriction are applied
   // at the call site.
@@ -191,7 +190,7 @@ export async function issueProMcpTokenRow(
 /**
  * Validate a Pro MCP token by id.
  *
- * Returns `{userId}` if the row exists and is not revoked. Returns null
+ * Returns identity and grant metadata for an active row. Returns null
  * otherwise. NOT positive-cached at the edge layer (per plan U2) — every
  * Pro MCP request hits this query.
  */
@@ -200,10 +199,13 @@ export const validateProMcpToken = internalQuery({
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.tokenId);
     if (!row || row.revokedAt) return null;
-    // lastUsedAt is consumed ONLY by the validate route's touch-scheduling
-    // gate (http.ts) and stripped before the response — the wire contract
-    // stays exactly `{ userId }` (pinned by mcpProTokens.test.ts).
-    return { userId: row.userId, lastUsedAt: row.lastUsedAt };
+    // Access tokens issued before host markers still reference this grant.
+    // Older grants can predate clientSource and carry only the display name.
+    const claude = row.clientId?.startsWith("https://claude.ai/")
+      || row.redirectHost === "claude.ai"
+      || row.clientSource === "claude"
+      || mcpGrantClientSource(row.name) === "claude";
+    return { userId: row.userId, lastUsedAt: row.lastUsedAt, claude };
   },
 });
 

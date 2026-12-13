@@ -142,6 +142,9 @@ function createRedisAwareBacktestFetch(mockChartPayload: unknown) {
           if (verb === 'GET') {
             return { result: redis.get(key) ?? null };
           }
+          if (verb === 'MGET') {
+            return { result: command.slice(1).map((k) => redis.get(k) ?? null) };
+          }
           if (verb === 'SET') {
             redis.set(key, args[0] || '');
             return { result: 'OK' };

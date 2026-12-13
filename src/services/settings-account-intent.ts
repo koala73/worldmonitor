@@ -29,6 +29,12 @@ type IntentStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export interface AccountSettingsIntentDeps {
   getAuth: () => { isPending: boolean; userId: string | null };
   canSignIn: () => boolean;
+  /**
+   * True when the auth SDK actually hydrated and can open a sign-in modal.
+   * Returning false avoids auto-triggering openSignIn() when Clerk's background
+   * load failed (e.g. email link scanners blocking clerk.worldmonitor.app).
+   */
+  isSignInReady?: () => boolean;
   openAccount: () => void;
   openSettings: () => void;
   openSignIn: () => void;
@@ -136,6 +142,9 @@ export function createAccountSettingsIntent(deps: AccountSettingsIntentDeps): Ac
         clear();
         deps.openSettings();
         return 'opened';
+      }
+      if (deps.isSignInReady && !deps.isSignInReady()) {
+        return 'waiting';
       }
       // Keep the intent for the sign-in that follows; prompt once per load so
       // later signed-out auth emissions do not reopen a dismissed sign-in.

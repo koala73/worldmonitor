@@ -54,7 +54,9 @@ function stubSourceReads() {
     const value = JSON.stringify({ ok: 1 });
     if (String(url).endsWith('/pipeline')) {
       const commands = JSON.parse(String(init?.body ?? '[]'));
-      return Response.json(commands.map(() => ({ result: value })));
+      return Response.json(commands.map(([verb, ...keys]) => (
+        verb === 'MGET' ? { result: keys.map(() => value) } : { result: value }
+      )));
     }
     return Response.json({ result: value });
   };

@@ -4,6 +4,21 @@
     { "path": "/crises/how-many-wars/", "label": "How many wars", "issue": 11509 },
     { "path": "/tools/live-military-flights/", "label": "Live military flights", "issue": 11509 },
     { "path": "/tools/free-osint-tool/", "label": "Free OSINT tool", "issue": 11509 },
-    { "path": "/chokepoints/strait-of-hormuz/", "label": "Strait of Hormuz", "issue": 11509 }
+    { "path": "/chokepoints/strait-of-hormuz/", "label": "Strait of Hormuz", "issue": 11509 },
+    { "path": "/tools/fear-and-greed-index/", "label": "Fear & Greed Index (live title)", "issue": 12396 },
+    { "path": "/tools/internet-outages/", "label": "Internet outages (live title)", "issue": 12396 },
+    { "path": "/tools/national-debt-clock/", "label": "National debt clock (live title)", "issue": 12396 },
+    { "path": "/tools/prediction-markets/", "label": "Prediction markets (live title)", "issue": 12396 },
+    { "path": "/tools/travel-advisory-map/", "label": "Travel advisory map (live title)", "issue": 12396 },
+    { "path": "/tools/crude-oil-inventories/", "label": "Crude oil inventories (static title reference)", "issue": 12396 },
+    { "path": "/tools/treasury-yield-curve/", "label": "Treasury yield curve (static title reference)", "issue": 12396 },
+    { "path": "/tools/radiation-monitor/", "label": "Radiation monitor (new)", "issue": 12396 },
+    { "path": "/tools/earthquake-tracker/", "label": "Earthquake tracker (new)", "issue": 12396 },
+    { "path": "/crises/", "label": "Crises hub (war-count title)", "issue": 12396 },
+    { "path": "/countries/indonesia/", "label": "Indonesia (travel-intent title)", "issue": 12396 },
+    { "path": "/countries/argentina/", "label": "Argentina (travel-intent title)", "issue": 12396 },
+    { "path": "/countries/turkey/", "label": "Turkey (CII title, control)", "issue": 12396 },
+    { "path": "/countries/iraq/", "label": "Iraq (CII title, control)", "issue": 12396 },
+    { "path": "/countries/saudi-arabia/", "label": "Saudi Arabia (CII title, control)", "issue": 12396 }
   ]
 }

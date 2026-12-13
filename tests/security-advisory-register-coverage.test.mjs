@@ -25,10 +25,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { __testing__ as health } from '../api/health.js';
+import { ADVISORY_REGISTER_RETENTION_MS, normalizeAdvisoryRegisterLevels } from '../shared/intelligence-snapshots.js';
 
 import {
   MAX_ADVISORY_FEED_BYTES,
   MIN_ADVISORY_COUNTRY_COVERAGE,
+  MIN_UK_DESTINATIONS,
+  REGISTER_RETENTION_MS,
+  advisoryAfterPublish,
+  advisoryBootstrapTransform,
+  advisoryPublishTransform,
   buildByCountryMap,
   capPerSource,
   fetchAll,
@@ -258,6 +265,137 @@ describe('seed-security-advisories — advisory level index coverage', () => {
       buildByCountryMap(mapped), {},
       'level-less bulletins carry no advisory level, so they must not enter the index',
     );
+  });
+});
+
+describe('hourly travel register retention', () => {
+  const START = Date.parse('2026-12-09T00:00:00Z');
+  const HOUR = 60 * 60_000;
+  const AU = {
+    name: 'Australia DFAT Smartraveller', sourceCountry: 'AU', sourceCategory: 'travel-advisory',
+    url: 'https://www.smartraveller.gov.au/countries/documents/index.rss', levelParser: 'au',
+  };
+  const UK = {
+    name: 'UK FCDO', sourceCountry: 'UK', sourceCategory: 'travel-advisory',
+    url: 'https://www.gov.uk/foreign-travel-advice.atom', register: 'uk',
+  };
+  const auRss = readFileSync(new URL('./fixtures/smartraveller-advisories-2026-10-23.rss', import.meta.url), 'utf8');
+  const countryNames = Object.keys(JSON.parse(readFileSync(new URL('../scripts/shared/country-names.json', import.meta.url), 'utf8')));
+  const usRss = rssFor(countryNames.slice(0, 400).map((name, i) => ({
+    title: `${name} - Level 2: Advisory`, link: `https://travel.state.gov/${i}`, pubDate: 'Wed, 9 Dec 2026 00:00:00 GMT',
+  })));
+  const ukIndex = '/api/content/foreign-travel-advice';
+  const rowsFor = (snapshot, source) => snapshot.registerLevels.filter((row) => row.sourceCountry === source);
+
+  async function run(failed = [], previousRun = {}) {
+    const report = await fetchAll({
+      feeds: [STATE_DEPT, AU, UK],
+      previous: previousRun.published,
+      previousMeta: previousRun.meta,
+      async doFetch(input) {
+        const url = new URL(input);
+        if (url.pathname === ukIndex) {
+          const children = Array.from({ length: MIN_UK_DESTINATIONS }, (_, i) => ({ base_path: `/foreign-travel-advice/d${i}` }));
+          return Response.json({ links: { children } });
+        }
+        if (url.pathname.startsWith(`${ukIndex}/`)) {
+          if (url.pathname.endsWith('/d2') && failed.includes('UK')) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+          return Response.json({ details: { country: { name: 'France' }, alert_status: ['avoid_all_travel_to_whole_country'] } });
+        }
+        const target = url.searchParams.get('url');
+        if (target === STATE_DEPT.url) return new Response(usRss);
+        if (target === AU.url) return failed.includes('AU') ? new Response(null, { status: 503 }) : new Response(auRss);
+        if (target === UK.url) return new Response('<feed xmlns="http://www.w3.org/2005/Atom"></feed>');
+        assert.fail(`unexpected request ${url}`);
+      },
+    });
+    const published = JSON.parse(JSON.stringify(advisoryPublishTransform(report)));
+    assert.ok(validateAdvisoryReport(published), 'the surviving register clears the publication floor');
+    const { freshnessMetaPatch } = await advisoryAfterPublish(report);
+    // runSeed stamps seed-meta after both Redis writes, so its fetchedAt trails the report.
+    const meta = { fetchedAt: Date.now() + 5_000, recordCount: published.advisories.length, ...freshnessMetaPatch };
+    return { published, meta };
+  }
+
+  function healthEntry({ meta }) {
+    const key = health.BOOTSTRAP_KEYS.securityAdvisories;
+    return health.classifyKey('securityAdvisories', key, { allowOnDemand: false }, {
+      keyStrens: new Map([[key, 1024]]), keyErrors: new Map(), keyMetaErrors: new Map(),
+      keyMetaValues: new Map([['seed-meta:intelligence:advisories', JSON.stringify(meta)]]), now: Date.now(),
+    });
+  }
+
+  for (const source of ['AU', 'UK']) {
+    it(`keeps the last published ${source} rows through two misses and drops them at expiry`, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: START });
+      const good = await run();
+      const goodRows = rowsFor(good.published, source);
+      assert.ok(goodRows.length > 0);
+
+      t.mock.timers.setTime(START + HOUR);
+      const first = await run([source], good);
+      assert.deepEqual(rowsFor(first.published, source), goodRows);
+      assert.equal(first.meta.sourceState, 'degraded');
+      assert.equal(first.meta.consecutiveSourceFailures, 1);
+      assert.equal(advisoryBootstrapTransform(first.published).registerRetention, undefined);
+
+      t.mock.timers.setTime(START + 2 * HOUR);
+      const second = await run([source], first);
+      assert.deepEqual(rowsFor(second.published, source), goodRows);
+      assert.equal(second.meta.consecutiveSourceFailures, 2);
+      assert.equal(health.healthStatusBucket(healthEntry(second), Date.now()), 'warn');
+
+      t.mock.timers.setTime(START + 3 * HOUR);
+      assert.deepEqual(rowsFor({ registerLevels: normalizeAdvisoryRegisterLevels(second.published) }, source), [], 'an old published snapshot expires at read time');
+      const expired = await run([source], second);
+      assert.deepEqual(rowsFor(expired.published, source), []);
+      assert.equal(health.healthStatusBucket(healthEntry(expired), Date.now()), 'warn');
+      assert.equal(expired.meta.consecutiveSourceFailures, 3);
+    });
+  }
+
+  it('reads AU and UK rows with the same window the seeder retains them for', () => {
+    assert.equal(ADVISORY_REGISTER_RETENTION_MS, REGISTER_RETENTION_MS);
+  });
+
+  it('expires AU and UK rows of a healthy snapshot that skipped publications kept alive', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: START });
+    const good = await run();
+    assert.equal(good.published.registerRetention, undefined);
+    const read = () => normalizeAdvisoryRegisterLevels(good.published);
+
+    t.mock.timers.setTime(START + 3 * HOUR - 60_000);
+    for (const source of ['AU', 'UK']) assert.ok(rowsFor({ registerLevels: read() }, source).length > 0, source);
+
+    t.mock.timers.setTime(START + 3 * HOUR);
+    for (const source of ['AU', 'UK']) assert.deepEqual(rowsFor({ registerLevels: read() }, source), [], source);
+    assert.ok(rowsFor({ registerLevels: read() }, 'US').length > 0, 'registers without retention are unaffected');
+  });
+
+  it('holds the first health alarm and counts consecutive misses per register', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: START });
+    const good = await run();
+
+    t.mock.timers.setTime(START + HOUR);
+    const first = await run(['UK'], good);
+    assert.equal(health.healthStatusBucket(healthEntry(first), Date.now()), 'ok');
+
+    t.mock.timers.setTime(START + 2 * HOUR);
+    const second = await run(['AU', 'UK'], first);
+    assert.equal(second.meta.errorCode, 'ADVISORY_REGISTER_MISSING_AU_UK');
+    assert.equal(health.healthStatusBucket(healthEntry(second), Date.now()), 'warn');
+
+    const recoveredUk = await run(['AU'], first);
+    assert.equal(health.healthStatusBucket(healthEntry(recoveredUk), Date.now()), 'ok');
+
+    const noPriorRows = await run(['UK']);
+    assert.equal(health.healthStatusBucket(healthEntry(noPriorRows), Date.now()), 'warn');
+
+    t.mock.timers.setTime(START + 3 * HOUR);
+    const missedAfterRecovery = await run(['UK'], { published: recoveredUk.published, meta: first.meta });
+    assert.equal(missedAfterRecovery.meta.consecutiveSourceFailures, 1, 'older seed-meta cannot override a newer recovery');
+    assert.ok(rowsFor(missedAfterRecovery.published, 'UK').length > 0);
+    assert.equal(health.healthStatusBucket(healthEntry(missedAfterRecovery), Date.now()), 'ok');
   });
 });
 

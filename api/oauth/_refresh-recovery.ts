@@ -122,6 +122,7 @@ export interface RefreshRecoveryDeps {
     refreshData: unknown,
     familyId: string | null,
     expiresAtMs?: number,
+    orphanKeys?: readonly string[],
   ) => Promise<boolean>;
   redisFinalizeRefreshAttempt: (refreshToken: string, attemptValue: string) => Promise<boolean>;
   redisProtectFailedRefreshAttempt: (refreshToken: string, attemptValue: string) => Promise<boolean>;
@@ -144,6 +145,15 @@ export function refreshFamilyRevocationKey(familyId: string): string {
 /** `refreshTokenHash` is the SHA-256 hex of the token that was rotated away. */
 export function refreshSuccessorKey(refreshTokenHash: string): string {
   return `oauth:famsucc:${refreshTokenHash}`;
+}
+
+/**
+ * Token-free marker written beside `oauth:famsucc:` for the full attempt-marker
+ * lifetime so a committed rotation whose finalize failed cannot be mistaken for
+ * an orphaned consume after the 60s grace window expires.
+ */
+export function refreshCommittedKey(refreshTokenHash: string): string {
+  return `oauth:famrot:${refreshTokenHash}`;
 }
 
 /** Stored value of the grace record; `kind` tags it so a parser can reject other shapes. */
@@ -234,6 +244,7 @@ export async function restoreRefreshAttempt(
   familyId: string | null,
   stage: RefreshRestoreStage,
   expiresAtMs?: number | null,
+  orphanKeys?: readonly string[],
 ): Promise<boolean> {
   try {
     if (
@@ -243,6 +254,7 @@ export async function restoreRefreshAttempt(
         refreshData,
         familyId,
         expiresAtMs ?? undefined,
+        orphanKeys,
       )
     ) {
       return true;
@@ -390,10 +402,13 @@ export async function rawRedisBeginRefreshAttempt(
 
 /**
  * Put a consumed refresh token back, fenced on the attempt that consumed it.
- * A restore means the rotation did not happen, so any successor record the
- * attempt's storage pipeline may have committed before reporting failure is
- * removed too: otherwise a later consumer of the restored token and an
- * overlapping grace replay would hand out two different live pairs.
+ *
+ * If the attempt's storage pipeline already committed the successor grace
+ * record (`KEYS[4]`) or committed marker (`KEYS[5]`), a concurrent grace replay
+ * may already have handed out that successor pair. Restoring the old token
+ * would fork two live chains, so instead finalize the attempt and leave the
+ * committed successor in place for retries to converge on. Otherwise delete any
+ * partial orphan keys (`KEYS[6..]`) and restore the original refresh token.
  */
 export async function rawRedisRestoreRefreshAttempt(
   refreshToken: string,
@@ -401,12 +416,19 @@ export async function rawRedisRestoreRefreshAttempt(
   refreshData: unknown,
   familyId: string | null,
   expiresAtMs?: number,
+  orphanKeys: readonly string[] = [],
 ): Promise<boolean> {
   // Redis owns the deadline so HTTP latency and application clock skew cannot
   // extend it. Legacy persistent records fall back to the pointer's lifetime.
+  const tokenHash = await sha256Hex(refreshToken);
   const script = [
     "if redis.call('GET', KEYS[3]) ~= ARGV[1] then return 0 end",
-    "redis.call('DEL', KEYS[4])",
+    "if redis.call('EXISTS', KEYS[4]) == 1 or redis.call('EXISTS', KEYS[5]) == 1 then",
+    "  if redis.call('GET', KEYS[1]) == ARGV[6] then redis.call('DEL', KEYS[1]) end",
+    "  redis.call('DEL', KEYS[3])",
+    '  return 1',
+    'end',
+    "for i = 6, #KEYS do redis.call('DEL', KEYS[i]) end",
     'local expiresAt = tonumber(ARGV[5])',
     'local ttl',
     'if expiresAt then',
@@ -431,7 +453,9 @@ export async function rawRedisRestoreRefreshAttempt(
       `oauth:refresh:${refreshToken}`,
       refreshFamilyPointerKey(refreshToken),
       refreshFamilyAttemptKey(refreshToken),
-      refreshSuccessorKey(await sha256Hex(refreshToken)),
+      refreshSuccessorKey(tokenHash),
+      refreshCommittedKey(tokenHash),
+      ...orphanKeys,
     ],
     [
       attemptValue,
@@ -439,6 +463,7 @@ export async function rawRedisRestoreRefreshAttempt(
       familyId ? serializeRefreshFamilyPointer(familyId) : '',
       REFRESH_TTL_SECONDS,
       expiresAtMs ?? '',
+      serializeRefreshAttemptMarker(attemptValue),
     ],
   );
   if (result !== 0 && result !== 1) throw new Error('Redis refresh-attempt restore returned an invalid response');

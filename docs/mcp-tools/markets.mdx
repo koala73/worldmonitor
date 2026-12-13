@@ -65,7 +65,9 @@ The response retains source fields and optional enrichment. Prices are USD per t
 
 ### `get_stock_research`
 
-Subscriber stock research through existing MarketService routes. Analysis and backtesting accept one symbol; saved-history operations accept a watchlist. Analysis generation may use paid source data and an LLM, and analysis/backtest generation can save shared research snapshots. No trading or account changes occur.
+Subscribers can use this tool in MCP clients other than Claude. For market quotes in Claude, use `get_market_data`. ChatGPT omits news summaries and sentiment. When `include_news` is true, ChatGPT keeps headline links, scores and signal labels but omits the technical and rating narratives. Leave `include_news` off to get narratives based on market data alone.
+
+Analysis and backtesting accept one symbol. Saved-history operations accept a watchlist. Analysis generation may use paid source data and an LLM, and analysis/backtest generation can save shared research snapshots. No trading or account changes occur.
 
 **Parameters (tool-specific):**
 
@@ -77,7 +79,9 @@ Subscriber stock research through existing MarketService routes. Analysis and ba
 | `limit_per_symbol` | integer | History only. Default 4, range 1..32. |
 | `eval_window_days` | integer | Backtest/stored-backtests only. Default 10 trading days, range 3..30. |
 
-The response is `{operation, data}`, retaining the existing API payload, including availability, generated timestamps, risk factors, model/fallback provenance and simulation basis. Empty saved results and unavailable analyses do not imply a zero return. Technical backtests omit point-in-time fundamentals and do not establish future performance.
+The response is `{operation, data}`, retaining the existing API payload, including availability, generated timestamps, risk factors, model/fallback provenance and simulation basis. Empty saved results and unavailable analyses do not imply a zero return. For a completed analysis, `analysisAt` is the last market candle timestamp in Unix milliseconds (or the current time if unavailable). `generatedAt` is the ISO 8601 report generation time.
+
+Backtests return up to eight actionable evaluations, newest first. Aggregate metrics use all actionable evaluations. Technical backtests omit point-in-time fundamentals and do not establish future performance.
 
 - **API endpoints:** `GET /api/market/v1/analyze-stock`, `GET /api/market/v1/backtest-stock`, `GET /api/market/v1/get-stock-analysis-history`, `GET /api/market/v1/list-stored-stock-backtests`.
 - **Access:** subscription. Existing MCP metering, gateway subscription checks, provider quotas, billing denial and retry/backoff contracts remain active. Cold analysis may take longer than seeded reads. The tool may save shared snapshots, so its read-only and idempotent hints are false; its destructive hint is false.

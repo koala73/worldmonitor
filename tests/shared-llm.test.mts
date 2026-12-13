@@ -1650,4 +1650,78 @@ describe('callLlmReasoningStream termination (#12121)', () => {
     assert.equal(capturedEvents[0]?.ok, false);
     assert.equal(capturedEvents[0]?.reason, 'length');
   });
+
+  it('does not record a truncated LLM error when the client cancels mid-stream after content', async () => {
+    const encoder = new TextEncoder();
+    let upstreamAborted = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Partial"}}]}\n\n'));
+          init?.signal?.addEventListener('abort', () => {
+            upstreamAborted = true;
+            controller.error(new DOMException('Aborted', 'AbortError'));
+          }, { once: true });
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const stream = callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    });
+    const reader = stream.getReader();
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    assert.match(new TextDecoder().decode(first.value), /"delta":"Partial"/);
+    await reader.cancel();
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+
+    assert.equal(upstreamAborted, true, 'client cancel must abort the upstream fetch');
+    assert.equal(capturedEvents.length, 0, 'client cancel must not emit a provider error event');
+  });
+
+  it('does not record a truncated LLM error when clientSignal aborts mid-stream after content', async () => {
+    const encoder = new TextEncoder();
+    const clientAbort = new AbortController();
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Partial"}}]}\n\n'));
+          init?.signal?.addEventListener('abort', () => {
+            controller.error(new DOMException('Aborted', 'AbortError'));
+          }, { once: true });
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const stream = callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+      signal: clientAbort.signal,
+    });
+    const reader = stream.getReader();
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    assert.match(new TextDecoder().decode(first.value), /"delta":"Partial"/);
+    clientAbort.abort();
+    const next = await reader.read();
+    assert.equal(next.done, true);
+
+    assert.equal(capturedEvents.length, 0, 'clientSignal abort must not emit a provider error event');
+  });
 });

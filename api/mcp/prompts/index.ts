@@ -286,7 +286,7 @@ export const PROMPT_REGISTRY: McpPromptDef[] = [
     ],
     steps: [
       {
-        tool: 'get_investigation',
+        tool: 'list_investigations',
         args: { investigation_id: '${investigation_id}' },
         jmespath: '{investigation: investigation, tripwire: tripwire, sensor: sensor, voteTallies: voteTallies, dataAvailable: dataAvailable}',
         purpose: 'Retrieve the full two-sided thesis, adversarial null hypothesis, verified evidence items, tripwire deadline, sensor health, and vote tallies for ${investigation_id}.',

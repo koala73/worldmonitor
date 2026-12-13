@@ -1,4 +1,4 @@
-import { restoreWildfireBootstrapMetadata, sanitizeBootstrapValue } from './_bootstrap-public-payload.js';
+import { restoreWildfireBootstrapMetadata, sanitizeBootstrapValue, withoutRevokedCyberSources } from './_bootstrap-public-payload.js';
 import { validateImfDataset } from './_imf-dataset.js';
 import { stripTrailingSlashes } from './_strip-trailing-slashes.js';
 
@@ -27,7 +27,7 @@ import {
   validateBootstrapUserApiKeyPrincipal,
 } from './_user-api-key.js';
 // @ts-expect-error — JS module, no declaration file
-import { redisPipeline } from './_upstash-json.js';
+import { getRedisCredentials, redisPipeline } from './_upstash-json.js';
 import { unwrapEnvelope } from './_seed-envelope.js';
 import {
   PUBLIC_WEATHER_BOOTSTRAP_KEY,
@@ -99,6 +99,12 @@ const ON_DEMAND_CACHE_PROFILES = {
   ukmtoIncidents: {
     browser: 'max-age=60, stale-while-revalidate=60, stale-if-error=60',
     cdn: 'public, s-maxage=60, stale-while-revalidate=60, stale-if-error=60',
+  },
+  // Published every 30 minutes against a 90-minute health budget. The
+  // conservative complete CDN window is 40m.
+  cyberIncidents: {
+    browser: 'max-age=300, stale-while-revalidate=300, stale-if-error=900',
+    cdn: 'public, s-maxage=1500, stale-while-revalidate=300, stale-if-error=600',
   },
   // Correlation cards publish every 5 minutes and have a 30-minute health
   // budget. The conservative complete CDN window is 11m.
@@ -237,6 +243,8 @@ const NEG_SENTINEL = '__WM_NEG__';
 export const compactWildfireBootstrapPayload = compactWildfireDashboardPayload;
 export { compactNaturalEventsDashboardPayload };
 
+const MGET_CHUNK_SIZE = 100;
+
 async function getCachedJsonBatch(keys) {
   const result = new Map();
   if (keys.length === 0) return result;
@@ -246,39 +254,51 @@ async function getCachedJsonBatch(keys) {
   // populate prefixed keys, so prefixing would always miss. Declared
   // explicitly since #7674 made the shared pipeline helpers prefix
   // app-owned keys by default.
-  const pipeline = keys.map((k) => ['GET', k]);
+  const chunks = [];
+  for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
+    chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
+  }
+  const pipeline = chunks.map((chunk) => ['MGET', ...chunk]);
   const data = await redisPipeline(pipeline, 3000, true);
   if (!Array.isArray(data) || data.length !== pipeline.length) {
     throw new Error('Bootstrap Redis pipeline unavailable');
   }
 
-  for (let i = 0; i < keys.length; i++) {
-    const entry = data[i];
+  for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+    const chunk = chunks[chunkIdx];
+    const entry = data[chunkIdx];
     if (
       !entry
       || typeof entry !== 'object'
       || !('result' in entry)
       || entry.error != null
+      || !Array.isArray(entry.result)
+      || entry.result.length !== chunk.length
     ) {
       throw new Error('Bootstrap Redis pipeline command failed');
     }
-    const raw = entry.result;
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw);
-        if (parsed === NEG_SENTINEL) continue;
-        // Envelope-aware: bootstrap is a public-boundary consumer — strip _seed
-        // from contract-mode canonical keys so clients never see envelope
-        // metadata. Legacy bare-shape values pass through unchanged.
-        const { data: payload, _seed } = unwrapEnvelope(parsed);
-        result.set(keys[i], keys[i] === BOOTSTRAP_CACHE_KEYS.wildfires
-          ? restoreWildfireBootstrapMetadata(payload, _seed)
-          : payload);
-      } catch { /* skip malformed */ }
+    for (let i = 0; i < chunk.length; i++) {
+      const raw = entry.result[i];
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed === NEG_SENTINEL) continue;
+          // Envelope-aware: bootstrap is a public-boundary consumer — strip _seed
+          // from contract-mode canonical keys so clients never see envelope
+          // metadata. Legacy bare-shape values pass through unchanged.
+          const { data: payload, _seed } = unwrapEnvelope(parsed);
+          result.set(chunk[i], chunk[i] === BOOTSTRAP_CACHE_KEYS.wildfires
+            ? restoreWildfireBootstrapMetadata(payload, _seed)
+            : payload);
+        } catch { /* skip malformed */ }
+      }
     }
   }
   return result;
 }
+
+// Exported for the MGET chunk-boundary test only.
+export { getCachedJsonBatch as __getCachedJsonBatchForTests };
 
 function authFailure(body, status, cors, extraHeaders = {}) {
   // no-store is spread last so a caller-supplied Cache-Control in extraHeaders
@@ -554,6 +574,17 @@ export default async function handler(req, ctx) {
     }
   }
 
+  if (data.cyberIncidents !== undefined) {
+    const revoked = await readRevokedDigestUrls();
+    if (revoked) {
+      data.cyberIncidents = withoutRevokedCyberSources(data.cyberIncidents, revoked);
+    } else {
+      // A suppression list that cannot be read must not be assumed empty.
+      delete data.cyberIncidents;
+      missing.push('cyberIncidents');
+    }
+  }
+
   // The browser runtime sends API requests with credentials so session and
   // entitlement cookies can ride along. Credentialed requests cannot consume
   // ACAO: * responses, even for public bootstrap data.
@@ -572,6 +603,16 @@ export default async function handler(req, ctx) {
     200,
     cacheHeaders,
   );
+}
+
+const REVOKED_DIGEST_URLS_KEY = 'news:digest:revoked-urls:v1';
+
+/** The operator's revoked digest URLs; null when Redis holds the set but the read failed. */
+async function readRevokedDigestUrls() {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !getRedisCredentials()) return new Set();
+  const entries = await redisPipeline([['SMEMBERS', REVOKED_DIGEST_URLS_KEY]], 3000, true);
+  const result = entries?.[0]?.result;
+  return Array.isArray(result) ? new Set(result.filter(url => typeof url === 'string')) : null;
 }
 
 export const __testing__ = {

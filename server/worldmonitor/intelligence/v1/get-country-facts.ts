@@ -9,6 +9,7 @@ import { isAssignedCountryCode } from '../../../../shared/country-code-resolve';
 import { cachedFetchJson } from '../../../_shared/redis';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
 import unToIso2Json from '../../../../scripts/shared/un-to-iso2.json';
+import { anyAbortSignal } from '../../../../api/_abort-signal.js';
 
 const FACTS_TTL = 86400;
 const NEGATIVE_TTL = 120;
@@ -178,7 +179,7 @@ async function queryWikidata(sparql: string, signal: AbortSignal, deadline: numb
     try {
       response = await fetch(url, {
         headers: { 'User-Agent': WIKIMEDIA_UA, Accept: 'application/json' },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(UPSTREAM_TIMEOUT, remaining)))]),
+        signal: anyAbortSignal([signal, AbortSignal.timeout(Math.max(1, Math.min(UPSTREAM_TIMEOUT, remaining)))]),
       });
     } catch (error) {
       if (signal.aborted || attempt === WIKIDATA_ATTEMPTS - 1) throw error;

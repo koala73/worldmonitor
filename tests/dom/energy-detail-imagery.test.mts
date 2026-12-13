@@ -603,4 +603,73 @@ describe('PipelineStatusPanel endpoint satellite imagery rows', () => {
     await flush();
     expect(harness.loads).toHaveLength(2);
   });
+
+  it('renders an imagery row per curated station even when pipeline endpoints are coarse, shows OSM credit in drawer, and orders nearest-first on map click', async () => {
+    const keystone = {
+      id: 'keystone',
+      name: 'Keystone Pipeline System (Phase 1-3)',
+      operator: 'South Bow',
+      commodityType: 'oil',
+      fromCountry: 'CA',
+      toCountry: 'US',
+      transitCountries: [],
+      capacityBcmYr: 0,
+      capacityMbd: 0.62,
+      lengthKm: 3456,
+      inService: 2010,
+      startPoint: { lat: 52.67, lon: -111.30 },
+      endPoint: { lat: 35.98, lon: -96.77 },
+      waypoints: [],
+      publicBadge: 'flowing',
+    };
+    const panel = new PipelineStatusPanel({
+      getPipelineDetail: async () => ({ pipeline: keystone }) as never,
+      listEnergyDisruptions: async () => ({ events: [], upstreamUnavailable: false }) as never,
+    });
+    panels.push(panel);
+    document.body.append(panel.getElement());
+    panel.notifyConnected();
+
+    await panel.presentDetail({ pipelines: [keystone], classifierVersion: 'v1', fetchedAt: '', upstreamUnavailable: false } as never, keystone.id);
+    await vi.waitFor(() => expect(harness.loads).toHaveLength(3));
+    expect(panel.getElement().querySelectorAll('[data-orbital-imagery]')).toHaveLength(3);
+    expect(panel.getElement().querySelector('[data-station-osm-credit]')?.textContent).toContain('OpenStreetMap contributors');
+
+    const labels = [...panel.getElement().querySelectorAll('[data-orbital-imagery] .section-label')].map((el) => el.textContent);
+    expect(labels).toEqual([
+      'Satellite imagery · Roswell Pumping Station · United States',
+      'Satellite imagery · Freeman Pumping Station · United States',
+      'Satellite imagery · Hope Pumping Station · United States',
+    ]);
+    expect(harness.loads.every((l) => l.target.kind === 'point' && l.target.cropHalfSizeKm === undefined)).toBe(true);
+
+    // Map click near Hope, KS (38.68, -97.05) orders Hope Pumping Station first.
+    vi.useFakeTimers();
+    harness.loads.length = 0;
+    harness.rpc.getPipelineDetail.mockResolvedValue({ pipeline: keystone });
+    harness.rpc.listEnergyDisruptions.mockResolvedValue({ events: [], upstreamUnavailable: false });
+
+    const mapPanel = new PipelineStatusPanel();
+    panels.push(mapPanel);
+    document.body.append(mapPanel.getElement());
+    mapPanel.notifyConnected();
+    await mapPanel.presentDetail(
+      { pipelines: [keystone], classifierVersion: 'v1', fetchedAt: '', upstreamUnavailable: false } as never,
+      keystone.id,
+    );
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    harness.loads.length = 0;
+
+    window.dispatchEvent(new CustomEvent('energy:open-pipeline-detail', {
+      detail: { pipelineId: 'keystone', clickPoint: { lat: 38.68, lon: -97.05 } },
+    }));
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+
+    const clickOrderedLabels = [...mapPanel.getElement().querySelectorAll('[data-orbital-imagery] .section-label')].map((el) => el.textContent);
+    expect(clickOrderedLabels[0]).toBe('Satellite imagery · Hope Pumping Station · United States');
+    expect(harness.loads[0]?.target).toEqual({ kind: 'point', point: { lat: 38.6733, lon: -97.0445 } });
+  });
 });

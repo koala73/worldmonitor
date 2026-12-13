@@ -12,7 +12,7 @@ The inventory is **generated, not hand-written**: `scripts/source-attribution.mj
 ## Observed Source Inventory
 
 {/* BEGIN GENERATED SOURCE ATTRIBUTION */}
-This generated inventory covers **1402 active source hosts** representing **1367 active providers** (**411 structured/API**, **976 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
+This generated inventory covers **1417 active source hosts** representing **1382 active providers** (**421 structured/API**, **981 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
 
 | Provider | Observed surface |
 | --- | --- |
@@ -98,6 +98,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | api.imf.org (api.imf.org) | structured — scripts/_seed-utils.mjs, scripts/backtest-capital-flow-episodes.mjs, scripts/seed-capital-flows.mjs, scripts/seed-gold-cb-reserves.mjs, +1 more |
 | api.indexnow.org (api.indexnow.org) | structured — scripts/seo-indexnow-submit.mjs |
 | api.mercadopublico.cl (api.mercadopublico.cl) | structured — scripts/_global-tender-feeds.mjs |
+| api.notion.com (api.notion.com) | structured — api/notion/oauth/start.ts, scripts/lib/notification-notion.cjs, server/_shared/notion-oauth.ts |
 | api.ossinsight.io (api.ossinsight.io) | Excluded / candidate — No current fetch observed |
 | api.planespotters.net (api.planespotters.net) | structured — server/worldmonitor/military/v1/get-wingbits-live-flight.ts |
 | api.rainviewer.com (api.rainviewer.com) | structured — src/components/DeckGLMap.ts |
@@ -293,6 +294,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | data.unhcr.org (data.unhcr.org) | structured — scripts/seed-cross-border-arrivals.mjs, server/worldmonitor/displacement/v1/cross-border-data.ts |
 | data.weather.gov.hk (data.weather.gov.hk) | structured — scripts/natural/western-pacific-cyclones.mjs |
 | data.worldbank.org (data.worldbank.org) | structured — scripts/seed-education-attainment.mjs, scripts/seed-wb-external-debt.mjs |
+| databreaches.net (databreaches.net) | feed — scripts/shared/news-catalog.json |
 | datalab.wto.org (datalab.wto.org) | structured — scripts/seed-hormuz.mjs |
 | dataservices.icao.int (dataservices.icao.int) | structured — scripts/ais-relay.cjs, scripts/seed-aviation.mjs |
 | datos.energia.gob.ar (datos.energia.gob.ar) | structured — scripts/shared/regional-energy-feeds.json |
@@ -327,6 +329,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | doe.gov.ph (d24qbtp4vooyzi.cloudfront.net) | structured — scripts/lib/regional-fuel-feeds.mjs |
 | doe.gov.ph (doe.gov.ph) | structured — scripts/shared/regional-energy-feeds.json |
 | dohanews.co (dohanews.co) | feed — scripts/shared/news-catalog.json |
+| doi.org (doi.org) | structured — scripts/build-data-centers.mjs, scripts/source-attribution.mjs, src/services/all-data-centers.ts |
 | dominicanewsonline.com (dominicanewsonline.com) | feed — scripts/shared/news-catalog.json |
 | drmkc.jrc.ec.europa.eu (drmkc.jrc.ec.europa.eu) | structured — scripts/benchmark-resilience-external.mjs |
 | dtmapi.iom.int (dtmapi.iom.int) | structured — scripts/seed-dtm-displacement.mjs |
@@ -379,6 +382,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | EPA RadNet (radnet.epa.gov) | structured — scripts/seed-radiation-watch.mjs |
 | epads.gov.pk (epads.gov.pk) | structured — scripts/_global-tender-feeds.mjs |
 | epms.ppra.gov.pk (epms.ppra.gov.pk) | structured — scripts/_global-tender-feeds.mjs |
+| epoch.ai (epoch.ai) | structured — src/components/datacenter-popup-format.ts |
 | erp.powergrid.gov.bd (erp.powergrid.gov.bd) | structured — scripts/shared/regional-energy-feeds.json |
 | ert-ucdn.broadpeak-aas.com (ert-ucdn.broadpeak-aas.com) | feed — src/config/live-video-sources.ts |
 | ert.gr (ert.gr) | feed — scripts/shared/news-catalog.json |
@@ -388,6 +392,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | euractiv.com (euractiv.com) | Excluded / candidate — No current fetch observed |
 | eurasianet.org (eurasianet.org) | feed — scripts/shared/news-catalog.json |
 | euromaidanpress.com (euromaidanpress.com) | Excluded / candidate — No current fetch observed |
+| European Commission (EU FSF sanctions) (webgate.ec.europa.eu) | structured — scripts/_eu-sanctions.mjs |
 | euroradio.fm (euroradio.fm) | feed — scripts/shared/news-catalog.json |
 | evn.com.vn (evn.com.vn) | structured — scripts/shared/regional-energy-feeds.json |
 | evnreport.com (evnreport.com) | feed — scripts/shared/news-catalog.json |
@@ -531,14 +536,17 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | inforpress.cv (inforpress.cv) | feed — scripts/shared/news-catalog.json |
 | inkyfada.com (inkyfada.com) | feed — scripts/shared/news-catalog.json |
 | insajder.net (insajder.net) | feed — scripts/shared/news-catalog.json |
+| Insee (bdm.insee.fr) | structured — scripts/lib/food-prices-adapters/insee.mjs |
 | insideclimatenews.org (insideclimatenews.org) | Excluded / candidate — No current fetch observed |
 | insightcrime.org (insightcrime.org) | feed — scripts/shared/news-catalog.json |
+| interactives.cnas.org (interactives.cnas.org) | structured — src/components/datacenter-popup-format.ts |
 | Interfax (interfax.com) | feed — scripts/shared/news-catalog.json |
 | Interfax (www.interfax.ru) | feed — scripts/shared/news-catalog.json |
 | Internal example placeholder (internal.example.com) | Excluded / candidate — No current fetch observed |
 | International Forum of Sovereign Wealth Funds (www.ifswf.org) | structured — scripts/seed-sovereign-wealth.mjs |
 | International Trade Administration (US Consolidated Screening List) (data.trade.gov) | structured — scripts/_csl-sanctions.mjs |
 | investing.com (investing.com) | feed — scripts/shared/news-catalog.json |
+| IODA (Georgia Tech) (api.ioda.inetintel.cc.gatech.edu) | structured — scripts/lib/ioda-connectivity.mjs |
 | ipinfo.io (ipinfo.io) | structured — scripts/seed-cyber-threats.mjs |
 | ir.lv (ir.lv) | feed — scripts/shared/news-catalog.json |
 | iseas.edu.sg (iseas.edu.sg) | feed — scripts/shared/news-catalog.json |
@@ -775,6 +783,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | OpenSanctions (api.opensanctions.org) | Excluded / candidate — No current fetch observed |
 | opensky-network.org (auth.opensky-network.org) | structured — scripts/seed-military-flights.mjs |
 | opensky-network.org (opensky-network.org) | structured — scripts/ais-relay.cjs, scripts/seed-military-flights.mjs, server/worldmonitor/military/v1/list-military-flights.ts, src/components/MapPopup.ts |
+| OpenStreetMap (via QLever) (qlever.dev) | structured — scripts/build-data-centers.mjs |
 | openstreetmap.org (openstreetmap.org) | structured — src/config/basemap-styles.ts |
 | ott.tv5monde.com (ott.tv5monde.com) | feed — src/config/live-video-sources.ts |
 | ottawacitizen.com (ottawacitizen.com) | feed — scripts/shared/news-catalog.json |
@@ -799,6 +808,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | pl.usembassy.gov (pl.usembassy.gov) | structured — scripts/seed-security-advisories.mjs |
 | plazapublica.com.gt (plazapublica.com.gt) | feed — scripts/shared/news-catalog.json |
 | pncp.gov.br (pncp.gov.br) | structured — scripts/_global-tender-feeds.mjs |
+| PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global) (zenodo.org) | structured — scripts/build-data-centers.mjs |
 | podrobno.uz (podrobno.uz) | feed — scripts/shared/news-catalog.json |
 | Polityka (www.polityka.pl) | feed — scripts/shared/news-catalog.json |
 | polymarket.com (polymarket.com) | structured — api/mcp/skill-extension/generated.ts, scripts/_bet-templates-markets.mjs, scripts/seed-prediction-markets.mjs |
@@ -858,6 +868,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | rss.politico.com (rss.politico.com) | feed — scripts/shared/news-catalog.json |
 | rss.rtbf.be (rss.rtbf.be) | feed — scripts/shared/news-catalog.json |
 | rss.timesofmalta.com (rss.timesofmalta.com) | feed — scripts/shared/news-catalog.json |
+| rss.unian.net (rss.unian.net) | feed — scripts/shared/news-catalog.json |
 | rstp.st (rstp.st) | feed — scripts/shared/news-catalog.json |
 | rt-arb.rttv.com (rt-arb.rttv.com) | feed — src/config/live-video-sources.ts |
 | rt-english.com (rt-english.com) | feed — scripts/shared/news-catalog.json |
@@ -1044,6 +1055,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | thepointsguy.com (thepointsguy.com) | structured — scripts/seed-aviation.mjs, server/worldmonitor/aviation/v1/list-aviation-news.ts |
 | theprovince.com (theprovince.com) | feed — scripts/shared/news-catalog.json |
 | thepublicsource.org (thepublicsource.org) | feed — scripts/shared/news-catalog.json |
+| therecord.media (therecord.media) | feed — scripts/shared/news-catalog.json |
 | thescoop.co (thescoop.co) | feed — scripts/shared/news-catalog.json |
 | thesentry.org (thesentry.org) | feed — scripts/shared/news-catalog.json |
 | theshiftnews.com (theshiftnews.com) | feed — scripts/shared/news-catalog.json |
@@ -1090,14 +1102,17 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | twitter.com (twitter.com) | structured — src/services/story-share.ts |
 | U.S. Bureau of Economic Analysis (BEA) (apps.bea.gov) | structured — scripts/seed-economic-calendar.mjs |
 | ua.usembassy.gov (ua.usembassy.gov) | structured — scripts/seed-security-advisories.mjs |
+| ubilling.net.ua (ubilling.net.ua) | structured — scripts/ais-relay.cjs |
 | ubpost.mn (ubpost.mn) | feed — scripts/shared/news-catalog.json |
 | ucdpapi.pcr.uu.se (ucdpapi.pcr.uu.se) | structured — scripts/ais-relay.cjs, scripts/seed-ucdp-events.mjs |
 | ugandacoffee.go.ug (ugandacoffee.go.ug) | structured — scripts/lib/food-prices-adapters/ucda.mjs |
 | ugandaradionetwork.com (ugandaradionetwork.com) | feed — scripts/shared/news-catalog.json |
 | uis.unesco.org (uis.unesco.org) | structured — server/worldmonitor/resilience/v1/_indicator-source-policy.ts |
+| UK FCDO (UK Sanctions List) (sanctionslist.fcdo.gov.uk) | structured — scripts/_uk-sanctions.mjs |
 | Ukrinform (ukrinform.net) | feed — scripts/shared/news-catalog.json |
 | Ukrinform (www.ukrinform.net) | feed — scripts/shared/news-catalog.json |
 | ukrinform.ua (ukrinform.ua) | feed — scripts/shared/news-catalog.json |
+| UN Security Council (Consolidated Sanctions) (scsanctions.un.org) | structured — scripts/_un-sanctions.mjs |
 | unchainedcrypto.com (unchainedcrypto.com) | feed — scripts/shared/news-catalog.json |
 | understandingwar.org (understandingwar.org) | feed — scripts/shared/news-catalog.json |
 | UNDP Human Development Report (hdr.undp.org) | structured — scripts/benchmark-resilience-external.mjs |
@@ -1153,7 +1168,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | World Monitor hosted API (api.worldmonitor.app) | feed+structured — api/a2a.ts, api/internal/mcp-grant-mint.ts, api/mcp/downstream.ts, api/mcp/skill-extension/generated.ts, +20 more |
 | World Monitor proxy (proxy.worldmonitor.app) | structured — api/widget-agent.ts, scripts/seed-security-advisories.mjs, src/utils/proxy.ts |
 | World Monitor web app (worldmonitor.app) | structured — api/_agent-metadata.ts, api/a2a.ts, api/ask.ts, api/internal/_mcp-oauth-nonce.ts, +55 more |
-| World Monitor web app (www.worldmonitor.app) | structured — api/_cors.js, api/a2a.ts, api/ask.ts, api/customer-portal.ts, +73 more |
+| World Monitor web app (www.worldmonitor.app) | structured — api/_cors.js, api/a2a.ts, api/ask.ts, api/customer-portal.ts, +75 more |
 | WorldMonitor test origin (worldmonitor.invalid) | structured — api/_md-url-twin.ts, src/shared/public-rpc-cache.ts, src/utils/dom-utils.ts |
 | worldmonitor.mintlify.dev (worldmonitor.mintlify.dev) | structured — api/docs-mcp.ts, src/config/docs-locale-seo.ts |
 | ws.cso.ie (ws.cso.ie) | structured — scripts/lib/food-prices-adapters/cso.mjs |
@@ -1200,6 +1215,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | www.bing.com (www.bing.com) | Excluded / candidate — No current fetch observed |
 | www.birgun.net (www.birgun.net) | feed — scripts/shared/news-catalog.json |
 | www.bis.org (www.bis.org) | feed — scripts/shared/news-catalog.json |
+| www.bleepingcomputer.com (www.bleepingcomputer.com) | feed — scripts/shared/news-catalog.json |
 | www.boj.or.jp (www.boj.or.jp) | feed — scripts/shared/news-catalog.json |
 | www.bondia.ad (www.bondia.ad) | feed — scripts/shared/news-catalog.json |
 | www.brasilparalelo.com.br (www.brasilparalelo.com.br) | feed — scripts/shared/news-catalog.json |
@@ -1239,6 +1255,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | www.crisisgroup.org (www.crisisgroup.org) | feed — scripts/shared/news-catalog.json |
 | www.csis.org (www.csis.org) | feed — scripts/shared/news-catalog.json |
 | www.cumhuriyet.com.tr (www.cumhuriyet.com.tr) | feed — scripts/shared/news-catalog.json |
+| www.cyber.gov.au (www.cyber.gov.au) | feed — scripts/shared/news-catalog.json |
 | www.da.gov.ph (www.da.gov.ph) | structured — scripts/lib/food-prices.mjs |
 | www.dabangasudan.org (www.dabangasudan.org) | feed — scripts/shared/news-catalog.json |
 | www.dagsavisen.no (www.dagsavisen.no) | feed — scripts/shared/news-catalog.json |
@@ -1323,7 +1340,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | www.goodnewsnetwork.org (www.goodnewsnetwork.org) | feed — scripts/shared/news-catalog.json |
 | www.google.com (www.google.com) | structured — scripts/ais-relay.cjs, src/components/AviationCommandBar.ts, src/components/MapPopup.ts |
 | www.googleapis.com (www.googleapis.com) | structured — scripts/seo-gsc-collect.mjs |
-| www.gov.br (www.gov.br) | structured — scripts/seed-fuel-prices.mjs, scripts/shared/regional-energy-feeds.json |
+| www.gov.br (www.gov.br) | structured — scripts/_regional-energy-source.mjs, scripts/seed-fuel-prices.mjs, scripts/shared/regional-energy-feeds.json |
 | www.gov.uk (www.gov.uk) | feed+structured — scripts/lib/border-route-sources.mjs, scripts/seed-fuel-prices.mjs, scripts/seed-security-advisories.mjs, scripts/shared/news-catalog.json, +1 more |
 | www.greaterbelize.com (www.greaterbelize.com) | feed — scripts/shared/news-catalog.json |
 | www.gub.uy (www.gub.uy) | structured — scripts/shared/regional-energy-feeds.json |
@@ -1452,7 +1469,7 @@ This generated inventory covers **1402 active source hosts** representing **1367
 | www.onagri.nat.tn (www.onagri.nat.tn) | structured — scripts/lib/food-prices.mjs |
 | www.onlinekhabar.com (www.onlinekhabar.com) | feed — scripts/shared/news-catalog.json |
 | www.opec.org (www.opec.org) | structured — scripts/seed-energy-intelligence.mjs |
-| www.openstreetmap.org (www.openstreetmap.org) | structured — src/components/StorageFacilityMapPanel.ts |
+| www.openstreetmap.org (www.openstreetmap.org) | structured — scripts/build-data-centers.mjs, scripts/source-attribution.mjs, src/components/PipelineStatusPanel.ts, src/components/StorageFacilityMapPanel.ts, +1 more |
 | www.optimistdaily.com (www.optimistdaily.com) | feed — scripts/shared/news-catalog.json |
 | www.oref.org.il (www.oref.org.il) | structured — scripts/ais-relay.cjs |
 | www.oryxspioenkop.com (www.oryxspioenkop.com) | feed — scripts/shared/news-catalog.json |

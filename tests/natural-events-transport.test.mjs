@@ -79,6 +79,38 @@ function mockTransportClock(t) {
   });
 }
 
+test('GDACS tropical cyclones publish as fresh when response headers take 80 seconds', { timeout: 10_000 }, async t => {
+  mockTransportClock(t);
+  const cyclone = {
+    type: 'Feature', geometry: { type: 'Point', coordinates: [10, -20] },
+    properties: { eventtype: 'TC', eventid: 8, alertlevel: 'Orange', name: 'Cyclone', fromdate: new Date(NOW).toISOString() },
+  };
+  const transport = fixture((source, _attempt, { signal }) => {
+    if (source !== 'gdacs:TC') return;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(Response.json({ type: 'FeatureCollection', features: [cyclone] }));
+      }, 80_000);
+      function onAbort() {
+        clearTimeout(timer);
+        reject(signal.reason);
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  });
+  const pending = run(transport);
+  for (let elapsed = 0; elapsed < 80_000; elapsed += 10_000) {
+    t.mock.timers.tick(10_000);
+    await new Promise(setImmediate);
+  }
+  const result = await pending;
+  const { sourceHealth } = naturalEventsAfterPublish(result).freshnessMetaPatch;
+  assert.equal(sourceHealth['gdacs:TC'].status, 'ok');
+  assert.ok(result.events.some(item => item.id === 'gdacs-TC-8'));
+  assert.equal(transport.calls.get('gdacs:TC'), 1);
+});
+
 test('late EONET headers leave progressing body time within the shared budget', { timeout: 10_000 }, async t => {
   mockTransportClock(t);
   const body = new TextEncoder().encode(JSON.stringify({ events: [event] }));
@@ -392,6 +424,42 @@ test('retryable HTTP errors recover and cancel unread error bodies', async () =>
   }
 });
 
+test('GDACS HTTP 404 retries once inside the remaining 110 s budget while EONET 404 stays non-retryable', async t => {
+  let clock = 0;
+  const durations = [];
+  const originalTimeout = AbortSignal.timeout;
+  t.mock.method(performance, 'now', () => clock);
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    durations.push(ms);
+    return originalTimeout(ms);
+  });
+  let cancelled = 0;
+  const transport = fixture((source, attempt) => {
+    if (source === 'gdacs:FL' && attempt === 1) {
+      clock = 57_000;
+      return { ok: false, status: 404, headers: new Headers(), body: { cancel: async () => { cancelled++; } } };
+    }
+  });
+  const result = await run(transport);
+  assert.equal(transport.calls.get('gdacs:FL'), 2);
+  assert.equal(cancelled, 1);
+  assert.equal(durations.at(-1), 53_000);
+  assert.deepEqual(naturalEventsAfterPublish(result).freshnessMetaPatch.failedSources ?? [], []);
+  assert.ok(result.events.some(item => item.id === 'gdacs-FL-1'));
+
+  // A late GDACS 404 with <=500 ms left in the 110 s budget must not retry past the deadline.
+  clock = 0;
+  const exhausted = fixture(source => {
+    if (source === 'gdacs:FL') {
+      clock = 109_600;
+      return new Response('', { status: 404 });
+    }
+  });
+  const late = await run(exhausted);
+  assert.equal(exhausted.calls.get('gdacs:FL'), 1);
+  assert.deepEqual(naturalEventsAfterPublish(late).freshnessMetaPatch.failedSources, ['gdacs:FL']);
+});
+
 test('permanent HTTP errors, invalid JSON and malformed source data are not retried', async () => {
   for (const response of [
     () => new Response('', { status: 400 }),
@@ -472,7 +540,7 @@ test('elapsed request time reduces the next timeout within the shared deadline',
 });
 
 test('native fetch covers header and body stalls and exhausts within the source deadline', { timeout: 10_000 }, async t => {
-  compressTime(t);
+  compressTime(t, 20);
   let eonetRequests = 0;
   let tcRequests = 0;
   const server = createServer((req, res) => {
@@ -503,7 +571,9 @@ test('native fetch covers header and body stalls and exhausts within the source 
   assert.equal(transport.calls.get('gdacs:FL'), 1);
   assert.ok(result.events.some(item => item.id === event.id));
   assert.deepEqual(naturalEventsAfterPublish(result).freshnessMetaPatch.failedSources, ['gdacs:TC']);
-  assert.ok(elapsed >= 29_000, `elapsed ${elapsed}ms`);
+  // The stalled first attempt spends its 100 s; the retry gets only what is
+  // left of the 110 s budget, so the type stays bounded.
+  assert.ok(elapsed >= 99_000 && elapsed < 115_000, `elapsed ${elapsed}ms`);
 });
 
 // GDACS's DR (2.9 MB) and TC (0.8 MB) feeds routinely take 17-32 s end to

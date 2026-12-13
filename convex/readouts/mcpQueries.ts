@@ -18,6 +18,7 @@ import {
 } from "./specs/checkoutAvailability";
 import {
   LIVE_VIDEO_FAILURE_EVENTS,
+  LIVE_VIDEO_FAILURE_JOINT_FILTERS,
   LIVE_VIDEO_FAILURE_PROPERTY_SPLITS,
 } from "./specs/liveNewsBloombergHls";
 import {
@@ -571,6 +572,7 @@ export const runClosedMetricQuery = internalAction({
           windowEndMs: endMs,
           eventNames: LIVE_VIDEO_FAILURE_EVENTS,
           propertySplits: LIVE_VIDEO_FAILURE_PROPERTY_SPLITS,
+          jointPropertyFilters: LIVE_VIDEO_FAILURE_JOINT_FILTERS,
           exactPaths: ["/dashboard"],
           budgetMs,
           now,

@@ -144,6 +144,16 @@ describe('advisory source health', () => {
       errorCode: 'ADVISORY_REGISTER_MISSING_AU',
       failedSources: ['AU'],
       emptyFeeds: ['Australia DFAT Smartraveller', 'CDC Travel Notices'],
+      sourceHealth: {
+        AU: {
+          lastSuccessAt: null, firstFailureAt: Date.parse(report.fetchedAt), consecutiveFailures: 1,
+          retainedUntil: null, retainedRecordCount: 0,
+        },
+      },
+      consecutiveSourceFailures: 1,
+      lastSourceAttemptAt: Date.parse(report.fetchedAt),
+      // No prior AU publication, so there is no last success to hold the alarm on.
+      lastSourceSuccessAt: undefined,
     });
   });
 
@@ -184,7 +194,7 @@ describe('advisory source health', () => {
       ...freshnessMetaDiagnosticsPatch(previous),
       ...freshnessMetaDiagnosticsPatch(freshnessMetaPatch),
     }));
-    assert.deepEqual(merged, { sourceState: 'ok', emptyFeeds: [] });
+    assert.deepEqual(merged, { sourceState: 'ok', emptyFeeds: [], lastSourceAttemptAt: Date.parse(report.fetchedAt) });
   });
 
   // When no register yields a level the report fails validation and runSeed

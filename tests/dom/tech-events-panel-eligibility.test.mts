@@ -4,7 +4,8 @@ const hydrated = vi.hoisted(() => ({ value: undefined as unknown }));
 vi.mock('@/components/Panel', () => ({ Panel: class {
   element = document.createElement('div');
   content = document.body.appendChild(document.createElement('div'));
-  setCount() {}
+  getElement() { return this.element; }
+  setCount(count: number) { this.element.dataset.count = String(count); }
   showError(message: string) { this.content.textContent = `error:${message}`; }
   setContentNodes(...nodes: Node[]) { this.content.replaceChildren(...nodes); }
 } }));
@@ -23,7 +24,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 10, 25, 4, 0, 0));
   hydrated.value = {
     success: true,
-    conferenceCount: 3,
+    conferenceCount: 4,
     events: [
       event('Finished Summit', 'conference', '2026-11-20', '2026-11-21'),
       event('Earnings: ENDED', 'earnings', '2026-11-24', '2026-11-24'),
@@ -42,7 +43,8 @@ const listedTitles = () =>
   [...document.querySelectorAll('.tech-events-list .event-title')].map(el => el.textContent);
 
 it('keeps events happening today and ongoing events in Upcoming', () => {
-  new TechEventsPanel('events');
+  const panel = new TechEventsPanel('events');
+  expect(panel.getElement().dataset.count).toBe('3');
   expect(listedTitles()).toEqual(['Ongoing Expo', 'Earnings: DELL, HPQ, Xiaomi', 'NET Conf Online 2026', 'Vex House: Muscat Night']);
   expect(document.querySelector('.tech-events-stats')?.textContent).toContain('components.techEvents.conferencesCount:3');
 });
@@ -69,6 +71,31 @@ it('shows date-only events on their calendar day west of UTC', () => {
     const dates = [...document.querySelectorAll('.tech-events-list .event-dates')].map(el => el.textContent);
     expect(dates).toEqual(['Nov 24 - Nov 26', 'Nov 25', 'Nov 25', 'Nov 27']);
   } finally {
-    process.env.TZ = originalTz;
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
+  }
+});
+
+it('uses local calendar days for event badges across the fall DST transition', () => {
+  const originalTz = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  try {
+    expect(new Date(2026, 9, 31, 0, 30).getTimezoneOffset())
+      .not.toBe(new Date(2026, 10, 2, 0, 30).getTimezoneOffset());
+    vi.setSystemTime(new Date(2026, 9, 31, 0, 30));
+    hydrated.value = {
+      success: true,
+      events: [
+        event('Two days away', 'conference', '2026-11-02', '2026-11-02'),
+        event('Seven days away', 'conference', '2026-11-07', '2026-11-07'),
+      ],
+    };
+    new TechEventsPanel('events');
+    expect(listedTitles()).toEqual(['Two days away', 'Seven days away']);
+    expect(document.querySelectorAll('.soon-badge')).toHaveLength(1);
+    expect(document.querySelectorAll('.is-this-week')).toHaveLength(2);
+  } finally {
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
   }
 });

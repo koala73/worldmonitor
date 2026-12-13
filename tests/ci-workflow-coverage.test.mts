@@ -491,6 +491,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/rag-vector-store.spec.ts',
   'e2e/verify-physical.spec.ts',
   'e2e/zoom-hidden-marker-hits.spec.ts',
+  'e2e/economic-calendar.spec.ts',
 ] as const;
 
 const REQUIRED_TEST_JOBS = [
@@ -1227,7 +1228,7 @@ describe('live cache sweep deployment timing', () => {
     assert.ok(probeLoop, 'the run step must enumerate the mandatory probe markers');
     const enforced = probeLoop[1].split(' ');
     assert.deepEqual(enforced, [
-      'bootstrap-auth', 'warm-cache', 'generated-rpc', 'premium-rpc',
+      'bootstrap-auth', 'warm-cache', 'generated-rpc', 'premium-rpc', 'premium-rpc-cookie',
       'mcp-protocol', 'oauth-metadata', 'corpus-edge-cache', 'document-edge-cache',
       'entry-document-edge-cache', 'agent-api-errors',
     ]);

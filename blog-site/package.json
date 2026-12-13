@@ -38,6 +38,7 @@
     "picomatch": "^4.0.4",
     "postcss": "^8.5.18",
     "smol-toml": "^1.7.1",
-    "fflate": "0.7.5"
+    "fflate": "0.7.5",
+    "css-what": "^8.1.0"
   }
 }

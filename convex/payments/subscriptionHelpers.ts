@@ -1180,7 +1180,7 @@ export const revokeBusinessProGrantsIfNotCovering = internalMutation({
     if (!sub) return { ok: true as const, revoked: 0 };
 
     const now = Date.now();
-    if (isCoveringAt(sub, now)) return { ok: true as const, revoked: 0 };
+    if (isBusinessPlan(sub.planKey) && hasAccessAt(sub, now)) return { ok: true as const, revoked: 0 };
 
     const { revoked } = await revokeBusinessProGrantsForSubscription(
       ctx,
@@ -1227,7 +1227,7 @@ export const reconcileBusinessProGrants = internalMutation({
             q.eq("dodoSubscriptionId", grant.businessSubscriptionId),
           )
           .unique();
-        const stillValid = sub !== null && isBusinessPlan(sub.planKey) && isCoveringAt(sub, now);
+        const stillValid = sub !== null && isBusinessPlan(sub.planKey) && hasAccessAt(sub, now);
         if (stillValid) continue;
 
         await ctx.db.patch(grant._id, { status: "revoked" });
@@ -1238,7 +1238,7 @@ export const reconcileBusinessProGrants = internalMutation({
             await ctx.scheduler.runAfter(
               0,
               internal.payments.businessSeats.sendTeamAccessEndedEmail,
-              { inviteeEmail: grant.inviteeEmail },
+              { inviteeEmail: grant.inviteeEmail, grantId: String(grant._id) },
             );
           }
         }
@@ -2061,6 +2061,8 @@ export async function handleSubscriptionActive(
           userId,
           userEmail: recipientEmail,
           planKey,
+          subscriptionId: data.subscription_id,
+          eventAt: eventTimestamp,
           checkoutEmail: checkoutEmailDiffers ? email.trim() : undefined,
         },
       );
@@ -2446,7 +2448,7 @@ export async function revokeBusinessProGrantsForSubscription(
           await ctx.scheduler.runAfter(
             0,
             internal.payments.businessSeats.sendTeamAccessEndedEmail,
-            { inviteeEmail: grant.inviteeEmail },
+            { inviteeEmail: grant.inviteeEmail, grantId: String(grant._id) },
           );
         }
       }
@@ -2572,16 +2574,16 @@ export async function handleSubscriptionCancelled(
     );
   }
 
-  // Business Pro grants follow the owner: revoke only when the sub has
-  // actually stopped covering (paid-through cancellation still covers). For a
-  // still-covering cancellation, schedule the revoke at currentPeriodEnd so
-  // grants die with access.
+  // Business Pro grants follow the owner: revoke immediately once paid access
+  // has ended (including a cancel after a failed renewal's access grace).
+  // Otherwise schedule revocation at the access end boundary so grants die with
+  // access, not weeks later at an unpaid period end.
   if (isBusinessPlan(existing.planKey)) {
-    if (!isCoveringAt(cancelledCoverage, eventTimestamp)) {
+    if (!hasAccessAt(cancelledCoverage, eventTimestamp)) {
       await revokeBusinessProGrantsForSubscription(ctx, existing.dodoSubscriptionId, eventTimestamp);
     } else {
       await ctx.scheduler.runAfter(
-        Math.max(0, currentPeriodEnd - eventTimestamp),
+        Math.max(0, accessEndAt(cancelledCoverage) - eventTimestamp),
         internal.payments.subscriptionHelpers.revokeBusinessProGrantsIfNotCovering,
         { dodoSubscriptionId: existing.dodoSubscriptionId },
       );
@@ -3382,6 +3384,13 @@ export async function handleDisputeEvent(
         rawPayload: deletion ? redactBillingPayload(data) : data,
         updatedAt: eventTimestamp,
       });
+      if (isBusinessPlan(existingSubscription.planKey)) {
+        await revokeBusinessProGrantsForSubscription(
+          ctx,
+          existingSubscription.dodoSubscriptionId,
+          eventTimestamp,
+        );
+      }
     }
 
     await recomputeEntitlementFromAllSubs(ctx, userId, eventTimestamp);

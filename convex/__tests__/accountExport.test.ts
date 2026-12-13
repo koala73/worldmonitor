@@ -1,6 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import {
   installCompanyMonitoringTestEnvironment,
   modules,
@@ -28,6 +28,7 @@ const USER_B = {
 };
 
 let clerkCalls = 0;
+let resendCalls = 0;
 
 // The export reads the verified email from the signed-in token. Every Clerk
 // call answers 429, the reply a shared-key quota flood produces, so a test
@@ -37,6 +38,7 @@ function makeT() {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
     if (url.hostname === "api.clerk.com") clerkCalls += 1;
+    if (url.hostname === "api.resend.com") resendCalls += 1;
     return new Response(`unexpected fetch ${url}`, { status: url.hostname === "api.clerk.com" ? 429 : 500 });
   });
   return convexTest(schema, modules);
@@ -45,6 +47,7 @@ function makeT() {
 afterEach(() => {
   vi.unstubAllGlobals();
   clerkCalls = 0;
+  resendCalls = 0;
   delete process.env.CLERK_SECRET_KEY;
 });
 
@@ -316,6 +319,157 @@ describe("self-serve account export", () => {
     expect(JSON.stringify(result)).not.toContain("/email/unsubscribe");
   });
 
+  test("describes the Resend contact and the broadcast waves that put the address there, without calling Resend", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: USER_A.subject, email: USER_A.email, normalizedEmail: USER_A.email,
+        firstSeenAt: now, lastSeenAt: now,
+        blackFridayLaunchWave: "bf-launch-1", blackFridayLaunchWaveAssignedAt: now - 2_000,
+        blackFridayLastDayWave: "bf-lastday-1", blackFridayLastDayWaveAssignedAt: now - 1_000,
+      });
+      await ctx.db.insert("registrations", {
+        email: USER_A.email, normalizedEmail: USER_A.email, registeredAt: now - 9_000,
+        proLaunchWave: "wave-2", proLaunchWaveAssignedAt: now - 5_000,
+      });
+      await ctx.db.insert("emailSuppressions", { normalizedEmail: USER_A.email, reason: "unsubscribe", suppressedAt: now });
+      // Another person's stamps never appear.
+      await ctx.db.insert("registrations", {
+        email: USER_B.email, normalizedEmail: USER_B.email, registeredAt: now, proLaunchWave: "wave-3", proLaunchWaveAssignedAt: now,
+      });
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+
+    expect(result.tables.resendContacts).toEqual([{
+      provider: "Resend",
+      email: USER_A.email,
+      firstAddedAt: new Date(now - 5_000).toISOString(),
+      unsubscribed: true,
+      broadcasts: [
+        { campaign: "proLaunch", wave: "wave-2", addedAt: new Date(now - 5_000).toISOString() },
+        { campaign: "blackFridayLaunch", wave: "bf-launch-1", addedAt: new Date(now - 2_000).toISOString() },
+        { campaign: "blackFridayLastDay", wave: "bf-lastday-1", addedAt: new Date(now - 1_000).toISOString() },
+      ],
+    }]);
+    expect(result.notes.join(" ")).toContain("Resend");
+    expect(resendCalls).toBe(0);
+  });
+
+  test("does not attribute a user row's wave stamps to an address other than the verified one", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      // The stamps were set while the row held an older address.
+      await ctx.db.insert("users", {
+        userId: USER_A.subject, email: "new.address@example.com", normalizedEmail: "new.address@example.com",
+        firstSeenAt: now, lastSeenAt: now,
+        blackFridayLaunchWave: "bf-launch-1", blackFridayLaunchWaveAssignedAt: now - 2_000,
+      });
+      await ctx.db.insert("emailSuppressions", { normalizedEmail: "new.address@example.com", reason: "unsubscribe", suppressedAt: now });
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+
+    expect(result.tables.resendContacts).toBeUndefined();
+  });
+
+  test("keeps unsubscribed=true in resendContacts even after a later bounce or complaint upgrades the suppression", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", {
+        email: USER_A.email, normalizedEmail: USER_A.email, registeredAt: now - 9_000,
+        proLaunchWave: "wave-2", proLaunchWaveAssignedAt: now - 5_000,
+      });
+    });
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: USER_A.email, reason: "unsubscribe", source: "resend-webhook:contact_unsubscribed",
+    });
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: USER_A.email, reason: "bounce", source: "resend-webhook:email_bounced",
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+    expect(result.tables.resendContacts).toEqual([{
+      provider: "Resend",
+      email: USER_A.email,
+      firstAddedAt: new Date(now - 5_000).toISOString(),
+      unsubscribed: true,
+      broadcasts: [
+        { campaign: "proLaunch", wave: "wave-2", addedAt: new Date(now - 5_000).toISOString() },
+      ],
+    }]);
+  });
+
+  test("reports unsubscribed=false when the address only bounced and never unsubscribed", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", {
+        email: USER_A.email, normalizedEmail: USER_A.email, registeredAt: now - 9_000,
+        proLaunchWave: "wave-2", proLaunchWaveAssignedAt: now - 5_000,
+      });
+    });
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: USER_A.email, reason: "bounce", source: "resend-webhook:email_bounced",
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+    expect(result.tables.resendContacts).toEqual([{
+      provider: "Resend",
+      email: USER_A.email,
+      firstAddedAt: new Date(now - 5_000).toISOString(),
+      unsubscribed: false,
+      broadcasts: [
+        { campaign: "proLaunch", wave: "wave-2", addedAt: new Date(now - 5_000).toISOString() },
+      ],
+    }]);
+  });
+
+  test("lists no Resend contact for an address no broadcast wave reached", async () => {
+    const t = makeT();
+    await seed(t, USER_A);
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+    expect(result.tables.resendContacts).toBeUndefined();
+  });
+
+  test("omits rendered dunning email HTML and signed headers from self-serve export", async () => {
+    const t = makeT();
+    await seed(t, USER_A);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("dunningEmailPayloads", {
+        userId: USER_A.subject,
+        dodoSubscriptionId: "sub_export_secret_1",
+        step: "dunning_day0",
+        episodeAt: now,
+        idempotencyKey: `dunning/sub_export_secret_1/dunning_day0/${now}`,
+        to: USER_A.email,
+        subject: "Action required: payment failed",
+        html: '<a href="https://www.worldmonitor.app/api/customer-portal?t=signed-portal-token-123">Update card</a>',
+        headers: {
+          "List-Unsubscribe": "<https://www.worldmonitor.app/api/unsubscribe?t=signed-unsub-token-456>",
+        },
+        purpose: "transactional",
+        generation: 0,
+        createdAt: now,
+        lastAttemptAt: now,
+      });
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+    expect(result.tables.dunningEmailPayloads).toHaveLength(1);
+    expect(result.tables.dunningEmailPayloads[0]).not.toHaveProperty("html");
+    expect(result.tables.dunningEmailPayloads[0]).not.toHaveProperty("headers");
+
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain("?t=");
+    expect(serialized).not.toContain("signed-portal-token-123");
+    expect(serialized).not.toContain("signed-unsub-token-456");
+  });
+
   test("requires a signed-in caller", async () => {
     const t = makeT();
     await expect(t.action(api.accountDeletion.erase.exportOwnAccountData, {})).rejects.toThrow(/AUTH_REQUIRED/);
@@ -323,6 +477,17 @@ describe("self-serve account export", () => {
 });
 
 describe("redactExportRow", () => {
+  test("exports the country email schedule without its queued payload or job IDs", () => {
+    expect(redactExportRow({
+      country: "PT",
+      weeklyEmail: {
+        dueAt: 123,
+        timerId: "retry-job",
+        delivery: { payload: { unsubscribeUrl: "https://fixture.invalid/email/unsubscribe?t=signed-fixture" } },
+      },
+    }, "followedCountries")).toEqual({ country: "PT", weeklyEmail: { dueAt: 123 } });
+  });
+
   test("redacts credential fields and drops raw provider payloads", () => {
     expect(redactExportRow({
       channelType: "webhook",
@@ -331,9 +496,11 @@ describe("redactExportRow", () => {
       endpoint: "https://push.example/endpoint",
       auth: "push-auth",
       rawPayload: { big: true },
+      html: '<a href="https://www.worldmonitor.app/api/customer-portal?t=secret">Portal</a>',
+      headers: { "List-Unsubscribe": "<https://www.worldmonitor.app/api/unsubscribe?t=secret>" },
       label: "kept",
       token: null,
-    })).toEqual({
+    }, "dunningEmailPayloads")).toEqual({
       channelType: "webhook",
       webhookEnvelope: "[redacted credential]",
       webhookSecret: "[redacted credential]",

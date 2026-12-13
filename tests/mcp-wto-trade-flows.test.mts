@@ -68,18 +68,19 @@ describe('get_wto_trade_flows', () => {
     assert.ok(tool._coverageKeys?.includes('trade:flows:v2:840:000'), '_coverageKeys must cover the default reporter data key');
   });
 
-  it('advertises millions USD in tools/list and describe_tool', async () => {
+  // tools/list ships no outputSchema (constants.ts TOOL_LIST_MAX_BYTES), so the
+  // unit lives in describe_tool only.
+  it('advertises millions USD in describe_tool and leaves the outputSchema out of tools/list', async () => {
     const describeTool = TOOL_REGISTRY.find((t) => t.name === 'describe_tool');
     assert.ok(describeTool?._execute);
     const described = await describeTool._execute({ tool_name: tool.name }, BASE, CTX, {});
-    for (const definition of [TOOL_LIST_RESPONSE.find((t) => t.name === tool.name), described]) {
-      assert.partialDeepStrictEqual(definition, {
-        outputSchema: { anyOf: [{ properties: { flows: { items: { properties: {
-          exportValueUsd: { description: 'Merchandise exports to the World, millions USD (1 = 1,000,000 USD).' },
-          importValueUsd: { description: 'Merchandise imports from the World, millions USD (1 = 1,000,000 USD).' },
-        } } } } }] },
-      });
-    }
+    assert.equal(TOOL_LIST_RESPONSE.find((t) => t.name === tool.name)?.outputSchema, undefined);
+    assert.partialDeepStrictEqual(described, {
+      outputSchema: { anyOf: [{ properties: { flows: { items: { properties: {
+        exportValueUsd: { description: 'Merchandise exports to the World, millions USD (1 = 1,000,000 USD).' },
+        importValueUsd: { description: 'Merchandise imports from the World, millions USD (1 = 1,000,000 USD).' },
+      } } } } }] },
+    });
   });
 
   it('forwards reporter and years and preserves the route values in millions USD', async () => {

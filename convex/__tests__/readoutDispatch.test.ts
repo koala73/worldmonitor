@@ -9,8 +9,13 @@ import {
   runSpecRecompute,
 } from "../readouts/dispatch";
 import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
+import { UMAMI_SHARED_MAX_CONCURRENCY } from "../readouts/adapters/umami";
+import { checkoutAvailabilitySpec } from "../readouts/specs/checkoutAvailability";
 import { lifecycleExperimentSpec } from "../readouts/specs/lifecycleExperiment";
+import { liveNewsBloombergHlsSpec } from "../readouts/specs/liveNewsBloombergHls";
+import { proCheckoutChooserSpec } from "../readouts/specs/proCheckoutChooser";
 import { signUpEscapeSpec } from "../readouts/specs/signUpEscape";
+import { wmAnalystAdoptionSpec } from "../readouts/specs/wmAnalystAdoption";
 import {
   DIGEST_EXPERIMENT_ID,
   type ReadoutSpecDefinition,
@@ -1772,5 +1777,467 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
     );
     expect(afterRecovery.sent).toBe(true);
     expect(afterRecovery.immediateAlertsSent).toBe(0);
+  });
+
+  describe("sign-up escape (#11510) reads fresh data every day of its fixed window", () => {
+    const escapeEnv = {
+      RESEND_API_KEY: "re_test",
+      UMAMI_API_USERNAME: "viewer",
+      UMAMI_API_PASSWORD: "pw",
+      CLERK_SECRET_KEY: "sk_test",
+    };
+    const escapeFetch = async (url: string) => {
+      if (url.endsWith("/api/auth/login")) {
+        return new Response(JSON.stringify({ token: "jwt" }), { status: 200 });
+      }
+      if (url.includes("/v1/users/count")) {
+        return new Response(JSON.stringify({ total_count: 120 }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
+    async function runEscapeOn(t: ReturnType<typeof convexTest>, date: string) {
+      return runDailyReadoutDispatch(
+        makeTestCtx(t),
+        { date },
+        {
+          now: Date.parse(`${date}T02:00:00Z`),
+          specs: [signUpEscapeSpec],
+          env: escapeEnv,
+          fetchImpl: escapeFetch,
+          sendEmail: async () => ({ sent: true, id: `re_escape_${date}` }),
+        },
+      );
+    }
+
+    test("a Saturday digest shows a Saturday evaluation, not the Monday snapshot", async () => {
+      const t = convexTest(schema, modules);
+      await runEscapeOn(t, "2026-12-07");
+      const saturday = await runEscapeOn(t, "2026-12-12");
+
+      const row = saturday.renderedData.activeRows.find((r) => r.experimentId === "sign-up-escape");
+      expect(row?.lastEvaluatedAt).toBe(Date.parse("2026-12-12T02:00:00Z"));
+      const section = saturday.renderedData.detailSections.find((d) => d.experimentId === "sign-up-escape");
+      expect(section?.evaluatedAt).toBe(Date.parse("2026-12-12T02:00:00Z"));
+      const perDay = section?.slots.find((s) => s.kind === "table" && s.title === "Per-day breakdown (UTC)");
+      expect(perDay?.kind === "table" ? perDay.rows.at(-1)?.[0] : null).toBe("2026-12-12");
+    });
+
+    test("the final verdict lands on the first digest after the window closes (2026-12-15), not a week later", async () => {
+      const t = convexTest(schema, modules);
+      const dec14 = await runEscapeOn(t, "2026-12-14");
+      // 2026-12-14 02:00 UTC is before the window ends at 04:21 UTC.
+      expect(dec14.renderedData.finalReadouts).toHaveLength(0);
+
+      const dec15 = await runEscapeOn(t, "2026-12-15");
+      const final = dec15.renderedData.finalReadouts.find((f) => f.experimentId === "sign-up-escape");
+      expect(final).toBeDefined();
+      expect(final?.verdict).not.toBe("BROKEN");
+    });
+  });
+
+  describe("lifecycle A/B (#11549) and WM Analyst (#11508) switch from a weekly snapshot to daily runs", () => {
+    const liveEnv = {
+      RESEND_API_KEY: "re_test",
+      UMAMI_API_USERNAME: "viewer",
+      UMAMI_API_PASSWORD: "pw",
+    };
+    const emptyUmamiFetch = async (url: string) => {
+      if (url.endsWith("/api/auth/login")) {
+        return new Response(JSON.stringify({ token: "jwt" }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
+    async function runOn(
+      t: ReturnType<typeof convexTest>,
+      date: string,
+      spec: ReadoutSpecDefinition,
+      sendEmail: (ctx: unknown, req: { idempotencyKey?: string }) => Promise<{ sent: boolean; id: string }> =
+        async () => ({ sent: true, id: `re_${date}` }),
+    ) {
+      return runDailyReadoutDispatch(
+        makeTestCtx(t),
+        { date },
+        {
+          now: Date.parse(`${date}T02:00:00Z`),
+          specs: [spec],
+          env: liveEnv,
+          fetchImpl: emptyUmamiFetch,
+          sendEmail,
+        },
+      );
+    }
+    async function enroll(t: ReturnType<typeof convexTest>, userId: string, cohort: "treatment" | "holdout") {
+      await t.run(async (ctx) => {
+        await ctx.db.insert("lifecycleEnrollments", {
+          userId,
+          cohort,
+          enrolledAt: Date.parse("2026-12-05T12:00:00Z"),
+        });
+      });
+    }
+    async function leakEmail(
+      t: ReturnType<typeof convexTest>,
+      userId: string,
+      stage: "s0" | "s1",
+      sentAt: number,
+    ) {
+      await t.run(async (ctx) => {
+        await ctx.db.insert("lifecycleEmails", {
+          userId,
+          stage,
+          status: "sent",
+          claimedAt: sentAt - 5_000,
+          sentAt,
+        });
+      });
+    }
+
+    for (const { spec, weeklyDay, weeklyDate } of [
+      { spec: lifecycleExperimentSpec, weeklyDay: "monday" as const, weeklyDate: "2026-12-07" },
+      { spec: wmAnalystAdoptionSpec, weeklyDay: "wednesday" as const, weeklyDate: "2026-12-09" },
+    ]) {
+      test(`${spec.id}: the first daily digest after the weekly ${weeklyDay} snapshot shows a fresh evaluation, once`, async () => {
+        const t = convexTest(schema, modules);
+        await enroll(t, "u_treat_1", "treatment");
+        await runOn(t, weeklyDate, { ...spec, cadence: { kind: "weekly", dayOfWeek: weeklyDay } });
+
+        const sat = await runOn(t, "2026-12-12", spec);
+        const sun = await runOn(t, "2026-12-13", spec);
+
+        for (const [run, date] of [
+          [sat, "2026-12-12"],
+          [sun, "2026-12-13"],
+        ] as const) {
+          const rows = run.renderedData.activeRows.filter((r) => r.experimentId === spec.id);
+          expect(rows).toHaveLength(1);
+          expect(rows[0]?.lastEvaluatedAt).toBe(Date.parse(`${date}T02:00:00Z`));
+          expect(rows[0]?.period).toBe(date);
+          const sections = run.renderedData.detailSections.filter((d) => d.experimentId === spec.id);
+          expect(sections).toHaveLength(1);
+          expect(sections[0]?.evaluatedAt).toBe(Date.parse(`${date}T02:00:00Z`));
+        }
+      });
+    }
+
+    test("wm-analyst-adoption: the final verdict lands on 2026-12-14, the first digest after the window closes", async () => {
+      const t = convexTest(schema, modules);
+      await runOn(t, "2026-12-09", { ...wmAnalystAdoptionSpec, cadence: { kind: "weekly", dayOfWeek: "wednesday" } });
+
+      const dec13 = await runOn(t, "2026-12-13", wmAnalystAdoptionSpec);
+      expect(dec13.renderedData.finalReadouts).toHaveLength(0);
+
+      const dec14 = await runOn(t, "2026-12-14", wmAnalystAdoptionSpec);
+      const final = dec14.renderedData.finalReadouts.find((f) => f.experimentId === "wm-analyst-adoption");
+      expect(final).toBeDefined();
+      expect(final?.verdict).not.toBe("BROKEN");
+    });
+
+    test("lifecycle-experiment: a holdout leak emails once per new leaked email, not every daily run, even after a deleted account lowers the count", async () => {
+      const t = convexTest(schema, modules);
+      await enroll(t, "u_treat_1", "treatment");
+      await enroll(t, "u_hold_1", "holdout");
+      await leakEmail(t, "u_hold_1", "s0", Date.parse("2026-12-12T00:00:05Z"));
+
+      const alertKeys: string[] = [];
+      const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+        if (req.idempotencyKey?.startsWith("alert/")) alertKeys.push(req.idempotencyKey);
+        return { sent: true, id: `re_${req.idempotencyKey}` };
+      };
+
+      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+
+      await leakEmail(t, "u_hold_1", "s1", Date.parse("2026-12-14T00:00:05Z"));
+      await runOn(t, "2026-12-14", lifecycleExperimentSpec, sendEmail);
+      await runOn(t, "2026-12-15", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(2);
+
+      // Account deletion removes u_hold_1's rows; a new holdout account then
+      // gets one leaked email, so the leak count is back to 1.
+      await t.run(async (ctx) => {
+        const emails = await ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", "u_hold_1"))
+          .collect();
+        const enrollments = await ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", "u_hold_1"))
+          .collect();
+        for (const row of [...emails, ...enrollments]) await ctx.db.delete(row._id);
+      });
+      await enroll(t, "u_hold_2", "holdout");
+      await leakEmail(t, "u_hold_2", "s0", Date.parse("2026-12-16T00:00:05Z"));
+      await runOn(t, "2026-12-16", lifecycleExperimentSpec, sendEmail);
+      await runOn(t, "2026-12-17", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(3);
+      expect(new Set(alertKeys).size).toBe(3);
+    });
+
+    test("lifecycle-experiment: deleting the newest leaked account does not re-alert the older leak", async () => {
+      const t = convexTest(schema, modules);
+      await enroll(t, "u_treat_1", "treatment");
+      await enroll(t, "u_hold_1", "holdout");
+      await enroll(t, "u_hold_2", "holdout");
+      await leakEmail(t, "u_hold_1", "s0", Date.parse("2026-12-12T00:00:05Z"));
+      await leakEmail(t, "u_hold_2", "s0", Date.parse("2026-12-12T01:00:05Z"));
+
+      const alertKeys: string[] = [];
+      const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+        if (req.idempotencyKey?.startsWith("alert/")) alertKeys.push(req.idempotencyKey);
+        return { sent: true, id: `re_${req.idempotencyKey}` };
+      };
+
+      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+
+      await t.run(async (ctx) => {
+        const emails = await ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        const enrollments = await ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        for (const row of [...emails, ...enrollments]) await ctx.db.delete(row._id);
+      });
+      const dec13 = await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+      // The leak is still on record: the digest row stays red.
+      const row = dec13.renderedData.activeRows.find((r) => r.experimentId === "lifecycle-experiment");
+      expect(row?.verdict).toBe("BROKEN");
+    });
+
+    test("lifecycle-experiment: an abandoned alert for a deleted leak does not block the older leak's alert", async () => {
+      const t = convexTest(schema, modules);
+      await enroll(t, "u_treat_1", "treatment");
+      await enroll(t, "u_hold_1", "holdout");
+      await enroll(t, "u_hold_2", "holdout");
+      await leakEmail(t, "u_hold_1", "s0", Date.parse("2026-12-12T00:00:05Z"));
+      await leakEmail(t, "u_hold_2", "s0", Date.parse("2026-12-12T01:00:05Z"));
+
+      const alertKeys: string[] = [];
+      const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+        if (req.idempotencyKey?.startsWith("alert/")) alertKeys.push(req.idempotencyKey);
+        return { sent: true, id: `re_${req.idempotencyKey}` };
+      };
+
+      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+
+      // The newest leak's alert never got delivered, then its account was deleted.
+      await t.run(async (ctx) => {
+        const alerts = await ctx.db
+          .query("readoutRuns")
+          .withIndex("by_experiment_period", (q) => q.eq("experimentId", "__alert__/lifecycle-experiment"))
+          .collect();
+        for (const row of alerts) await ctx.db.patch(row._id, { status: "abandoned" });
+        const emails = await ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        const enrollments = await ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        for (const row of [...emails, ...enrollments]) await ctx.db.delete(row._id);
+      });
+      await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(2);
+      expect(new Set(alertKeys).size).toBe(2);
+    });
+
+    test("lifecycle-experiment: an earlier-created held holdout row that sends after a newer leak still triggers a new alert", async () => {
+      const t = convexTest(schema, modules);
+      await enroll(t, "u_treat_1", "treatment");
+      await enroll(t, "u_hold_1", "holdout");
+      await enroll(t, "u_hold_2", "holdout");
+
+      // u_hold_1's row is created first as "held", then u_hold_2 is created and sent.
+      const heldId = await t.run(async (ctx) =>
+        ctx.db.insert("lifecycleEmails", {
+          userId: "u_hold_1",
+          stage: "s1",
+          status: "held",
+          claimedAt: Date.parse("2026-12-11T12:00:00Z"),
+        }),
+      );
+      await leakEmail(t, "u_hold_2", "s0", Date.parse("2026-12-12T01:00:00Z"));
+
+      const alertKeys: string[] = [];
+      const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+        if (req.idempotencyKey?.startsWith("alert/")) alertKeys.push(req.idempotencyKey);
+        return { sent: true, id: `re_${req.idempotencyKey}` };
+      };
+
+      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+
+      // The earlier-created held row now transitions to "sent" after the first alert.
+      await t.run(async (ctx) => {
+        await ctx.db.patch(heldId, {
+          status: "sent",
+          sentAt: Date.parse("2026-12-12T18:00:00Z"),
+        });
+      });
+      await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(2);
+      expect(new Set(alertKeys).size).toBe(2);
+    });
+
+    test("lifecycle-experiment: a stale pending alert (>20h) for a deleted leak does not block the older leak's alert", async () => {
+      const t = convexTest(schema, modules);
+      await enroll(t, "u_treat_1", "treatment");
+      await enroll(t, "u_hold_1", "holdout");
+      await enroll(t, "u_hold_2", "holdout");
+      await leakEmail(t, "u_hold_1", "s0", Date.parse("2026-12-12T00:00:05Z"));
+      await leakEmail(t, "u_hold_2", "s0", Date.parse("2026-12-12T01:00:05Z"));
+
+      const alertKeys: string[] = [];
+      const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+        if (req.idempotencyKey?.startsWith("alert/")) alertKeys.push(req.idempotencyKey);
+        return { sent: true, id: `re_${req.idempotencyKey}` };
+      };
+
+      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+
+      // Simulate an action crash that left the alert stuck in "pending" past the 20h retry window,
+      // then delete the newer leaked account before the next daily run (24h later).
+      await t.run(async (ctx) => {
+        const alerts = await ctx.db
+          .query("readoutRuns")
+          .withIndex("by_experiment_period", (q) => q.eq("experimentId", "__alert__/lifecycle-experiment"))
+          .collect();
+        for (const row of alerts) {
+          await ctx.db.patch(row._id, {
+            status: "pending",
+            sentAt: undefined,
+            claimedAt: Date.parse("2026-12-12T02:00:00Z"),
+          });
+        }
+        const emails = await ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        const enrollments = await ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        for (const row of [...emails, ...enrollments]) await ctx.db.delete(row._id);
+      });
+      await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(2);
+      expect(new Set(alertKeys).size).toBe(2);
+    });
+  });
+
+  test("daily dispatch shares one Umami coordinator across all 5 Umami specs (bounded concurrency, single login, deduped overlapping days)", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.parse("2026-12-13T02:00:48Z");
+    let umamiActive = 0;
+    let umamiPeak = 0;
+    let umamiLogins = 0;
+    const seenMetricsUrls = new Map<string, number>();
+    const seenPathUrls = new Map<string, number>();
+
+    const fetchImpl = async (url: string) => {
+      if (url.includes("/v1/users/count")) {
+        return new Response(JSON.stringify({ total_count: 120 }), { status: 200 });
+      }
+      if (!url.includes("abacus.worldmonitor.app")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      umamiActive++;
+      if (umamiActive > umamiPeak) umamiPeak = umamiActive;
+      try {
+        await new Promise((r) => setTimeout(r, 4));
+        if (url.endsWith("/api/auth/login")) {
+          umamiLogins++;
+          return new Response(JSON.stringify({ token: "shared-jwt" }), { status: 200 });
+        }
+        if (url.includes("/metrics/expanded")) {
+          seenPathUrls.set(url, (seenPathUrls.get(url) ?? 0) + 1);
+          return new Response(
+            JSON.stringify([{ name: "/dashboard", visits: 1000, visitors: 900, pageviews: "1200" }]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/metrics?")) {
+          seenMetricsUrls.set(url, (seenMetricsUrls.get(url) ?? 0) + 1);
+          return new Response(
+            JSON.stringify([
+              { x: "sign-up-escape-shown", y: 10 },
+              { x: "checkout-start", y: 5 },
+              { x: "analyst-question-sent", y: 2 },
+              { x: "live-video-attempt-failed", y: 2 },
+            ]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/event-data/values")) {
+          return new Response(JSON.stringify([{ value: "dashboard", total: 2 }]), { status: 200 });
+        }
+        if (url.includes("/event-data?")) {
+          return new Response(
+            JSON.stringify({
+              count: 1,
+              page: 1,
+              pageSize: 2000,
+              data: [
+                {
+                  eventId: "e_bloomberg_1",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/bloomberg", dataType: 1 },
+                    { dataKey: "outcome", stringValue: "hls-fatal", dataType: 1 },
+                  ],
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      } finally {
+        umamiActive--;
+      }
+    };
+
+    const res = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-13" },
+      {
+        now,
+        specs: [
+          signUpEscapeSpec,
+          proCheckoutChooserSpec,
+          checkoutAvailabilitySpec,
+          wmAnalystAdoptionSpec,
+          liveNewsBloombergHlsSpec,
+        ],
+        env: {
+          RESEND_API_KEY: "re_test",
+          UMAMI_API_USERNAME: "viewer",
+          UMAMI_API_PASSWORD: "pw",
+          CLERK_SECRET_KEY: "sk_test",
+        },
+        fetchImpl,
+        sendEmail: async () => ({ sent: true, id: "re_coord_test" }),
+      },
+    );
+
+    expect(res.sent).toBe(true);
+    expect(res.renderedData.counts.broken).toBe(0);
+    expect(umamiPeak).toBeLessThanOrEqual(UMAMI_SHARED_MAX_CONCURRENCY);
+    expect(umamiLogins).toBe(1);
+    // Every identical metrics & expanded-path slice URL is fetched at most once across all 5 specs
+    for (const [, count] of seenMetricsUrls) {
+      expect(count).toBe(1);
+    }
+    for (const [, count] of seenPathUrls) {
+      expect(count).toBe(1);
+    }
   });
 });

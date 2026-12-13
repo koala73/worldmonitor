@@ -292,6 +292,7 @@ describe('durable last-good wiring (#7084)', () => {
       'export async function cachedFetchJsonWithMeta(k, _t, _f, _n, o) { s.fetchKeys.push(k); const r = s.fetchMeta ?? { data: null, source: "skipped", leader: false }; if (r.data && r.source === "fresh" && r.leader) await o?.onPositiveResult?.(r.data); return r; }',
       'export async function getCachedJson() { return null; }',
       'export async function getCachedJsonBatch() { return new Map(); }',
+      'export async function getCachedJsonBatchWithStatus(keys = []) { return { values: new Map(), confirmed: new Set(keys) }; }',
       'export function isRedisConfigured() { return s.redisConfigured !== false; }',
       'export async function runRedisPipeline(c) { s.pipelineCalls.push(c); return s.pipeline(c); }',
       'export async function runRedisTransaction(c) { s.transactionCalls.push(c); return s.transaction(c); }',

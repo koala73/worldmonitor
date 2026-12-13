@@ -131,11 +131,12 @@ async function discoverCandidateVersion(token, fetchPage = candidateFetcher(toke
   return found;
 }
 
-// Extend the TTL on the existing canonical key + its seed-meta instead of
+// Extend the TTL on all existing UCDP data keys + their seed-metas instead of
 // overwriting last-good data. Deliberately does NOT write a fresh seed-meta:
 // health must reflect the age of the data actually being served, not the time
 // of a failed attempt.
 async function extendExistingTtl(redisUrl, redisToken) {
+  if (!redisUrl || !redisToken) return;
   try {
     const expire = (key, ttl) => fetch(redisUrl, {
       method: 'POST',
@@ -143,13 +144,15 @@ async function extendExistingTtl(redisUrl, redisToken) {
       body: JSON.stringify(['EXPIRE', key, ttl]),
       signal: AbortSignal.timeout(5_000),
     });
-    const r1 = await expire(REDIS_KEY, 86400);
+    const r1 = await expire(REDIS_KEY, 86400).catch(() => ({ ok: false, status: 'network' }));
     if (!r1.ok) console.warn(`  EXPIRE ${REDIS_KEY} failed: HTTP ${r1.status}`);
-    const r2 = await expire('seed-meta:conflict:ucdp-events', 604800);
+    const r2 = await expire('seed-meta:conflict:ucdp-events', 604800).catch(() => ({ ok: false, status: 'network' }));
     if (!r2.ok) console.warn(`  EXPIRE seed-meta failed: HTTP ${r2.status}`);
+    await expire(UCDP_BOOTSTRAP_KEY, 86400).catch(() => {});
+    await expire(UCDP_BOOTSTRAP_META_KEY, 604800).catch(() => {});
     await expire(UCDP_COUNTRY_MONTHS_KEY, 86400).catch(() => {});
     await expire(UCDP_COUNTRY_MONTHS_META_KEY, 604800).catch(() => {});
-    if (r1.ok && r2.ok) console.log(`  Extended TTL on ${REDIS_KEY} and seed-meta`);
+    if (r1.ok && r2.ok) console.log(`  Extended TTL on ${REDIS_KEY}, projections, and seed-metas`);
   } catch (e) { console.warn(`  TTL extension failed: ${e.message}`); }
 }
 
@@ -179,6 +182,8 @@ function getMaxDateMs(events) {
   }
   return maxMs;
 }
+
+let canonicalPublished = false;
 
 async function main() {
   loadEnvFile(import.meta.url);
@@ -386,10 +391,12 @@ async function main() {
   if (!resp.ok) {
     const text = await resp.text().catch(() => '');
     console.error(`Redis SET failed: HTTP ${resp.status} — ${text.slice(0, 200)}`);
+    await extendExistingTtl(redisUrl, redisToken);
     process.exit(1);
   }
 
   const result = await resp.json();
+  canonicalPublished = true;
   console.log('  Redis SET result:', result);
 
   // Compact dashboard projection (#5300): rows the panel renders + aggregates and
@@ -509,7 +516,7 @@ export { buildVersionCandidates, discoverVersion, buildCandidateVersions, discov
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   main().catch(async (err) => {
-    if (err.code === 'UCDP_FETCH_DEADLINE') {
+    if (!canonicalPublished) {
       await extendExistingTtl(process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN);
     }
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);

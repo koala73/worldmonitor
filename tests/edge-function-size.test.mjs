@@ -15,8 +15,13 @@ for (const [entry, budget] of [
   // (+4.5 KB gzip, #11556). Four African tech feeds took it to 1,036,749 bytes (+1 KiB budget,
   // #11773), and opt-in physical verification proxy schema added about 1 KiB (#11763). Claim
   // search then switched from the whole server news catalog to its own name/url/depthUrl slice,
-  // leaving room for catalog growth.
-  ['api/mcp.ts', 1024 * 1013],
+  // leaving room for catalog growth. Main reached 1,037,204 bytes by 2026-12-11; five security
+  // feeds' outlet, provenance and source-provider rows took it to 1,037,483 (#12333, +1 KiB).
+  // 1014 KiB is the 10 KiB reserve line above, so the next growth must shrink the bundle.
+  // The Epoch AI row (#12355) did: the source-provider registry now stores each terms note
+  // once and leaves the provider blank when it equals the host, 1,038,365 -> 1,032,208 bytes.
+  // The Data Centers layer's QLever and PNNL rows (#12356): 1,032,506 bytes.
+  ['api/mcp.ts', 1024 * 1014],
   ['api/displacement/v1/[rpc].ts', 300 * 1024],
   // Orbital Watch point and country RPCs: about 166 KiB after #10725 added per-mission coverage grids (85 KB minified);
   // the budget leaves room for one more mission grid.

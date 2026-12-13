@@ -39,7 +39,7 @@ Pro subscribers can connect Claude Desktop / Cursor / claude.ai without ever pas
 | `https://worldmonitor.app/.well-known/oauth-protected-resource/mcp` | Resource server metadata for the MCP endpoint (RFC 9728), naming `https://worldmonitor.app/mcp`. This is where the `401` challenge points |
 | `https://worldmonitor.app/.well-known/oauth-protected-resource` | Resource server metadata for the origin (RFC 9728), kept for clients that discovered it before the path-scoped document existed |
 
-Server identifier: `worldmonitor` v1.60.0.
+Server identifier: `worldmonitor` v1.63.0.
 
 Registry listings: the server is published in the [official MCP registry](https://registry.modelcontextprotocol.io/v0/servers?search=worldmonitor) as `app.worldmonitor/mcp` — a domain-verified namespace, so clients that resolve servers through the registry get the same endpoint and metadata as the server card above — and listed on [Smithery](https://smithery.ai/servers/worldmonitor/wm-mcp), [mcp.so](https://mcp.so/server/world-monitor) and the [ChatGPT plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba).
 
@@ -54,7 +54,7 @@ WorldMonitor's static server card at `/.well-known/mcp/server-card.json` adverti
 - The handshake-free `2026-07-28` revision is off by default. While it is off, its clients fall back to `initialize` as above.
 - With `MCP_PROTOCOL_2026_07_28=on`, a request whose `params._meta` carries `io.modelcontextprotocol/protocolVersion` is served per request on the `2026-07-28` rules: `server/discover`, the required `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers, `resultType` and cache hints on results, and a minimal `subscriptions/listen`. On `/mcp`, an anonymous `2026-07-28` request gets the sign-in challenge except the free `get_sources` call and `ui://` app reads; the machine-discovery aliases stay anonymous. Requests without that envelope keep the behavior above. The [error catalog](/mcp-error-catalog#mcp-2026-07-28-requests) lists the error codes these requests can receive.
 
-Tool `outputSchema` metadata is emitted on `tools/list` regardless of the negotiated protocol version. Older `2025-03-26` clients should ignore unknown fields, while newer clients can use the schema immediately. Every successful `tools/call` also returns the payload as `structuredContent`, which strict clients require once a schema is advertised; the [tools reference](/mcp-tools-reference) describes how projections and soft envelopes are represented.
+Tool `outputSchema` metadata is returned by `describe_tool` regardless of the negotiated protocol version; `tools/list` leaves it out to stay under the 250 KB listing limit of the Claude Connectors Directory. Older `2025-03-26` clients should ignore unknown fields, while newer clients can use the schema immediately. Every successful `tools/call` also returns the payload as `structuredContent`, which strict clients require once a schema is held; the [tools reference](/mcp-tools-reference) describes how projections and soft envelopes are represented.
 
 ### Streamable HTTP responses
 
@@ -130,7 +130,7 @@ WorldMonitor accepts only the document URLs below, matched exactly, and fetches 
 - the `redirect_uri` is `https:` or http loopback, with no credentials or fragment;
 - the document offers `token_endpoint_auth_method` `none` (public client with PKCE `S256`), has no `client_secret`, and includes the `authorization_code` grant when it lists grants.
 
-The document is fetched over HTTPS with redirects refused, a 3-second timeout, and a 16 KB cap. A valid document is cached for its `Cache-Control` lifetime, at most one hour (`private` and `no-store` are not cached), so a vendor's change reaches WorldMonitor within that time. A failed fetch is never cached. A missing document (`404` or `410`) is an unknown client; any other failure, such as a timeout, a `5xx` or `403`, an HTML page, or a body that is not valid JSON, is retryable, and the token endpoint keeps the authorization code or refresh token for the retry. For an exact listed URL, a retryable failure falls back to a vetted copy of the document captured when it was listed; chatgpt.com answers every fetch from WorldMonitor's servers with a `403` page, so ChatGPT and Codex connect this way. The copy is never cached, so the live document is tried on every request, and a missing or invalid live document still rejects the client. A per-connector document such as Vercel Connect's has no copy. The consent page shows the client name from the document, the host that published it, and the redirect host, and warns when the authorization goes to a localhost callback.
+The document is fetched over HTTPS with redirects refused, a 3-second timeout, and a 16 KB cap. A valid document is cached for its `Cache-Control` lifetime, at most one hour (`private` and `no-store` are not cached), so a vendor's change reaches WorldMonitor within that time. A failed fetch is never cached. A missing document (`404` or `410`) is an unknown client; any other failure, such as a timeout, a `5xx` or `403`, an HTML page, or a body that is not valid JSON, is retryable, and the token endpoint keeps the authorization code or refresh token for the retry. For an exact listed URL, a retryable failure falls back to a vetted copy of the document captured when it was listed; chatgpt.com answers every fetch from WorldMonitor's servers with a `403` page, so ChatGPT and Codex connect this way. The copy is never cached, so the live document is tried on every request, and a missing or invalid live document still rejects the client. A per-connector document such as Vercel Connect's has no copy. The consent page shows the client name from the document, the host that published it, and the redirect host.
 
 | Client | `client_id` (metadata document) |
 |--------|----------------------------------|
@@ -152,7 +152,7 @@ The document is fetched over HTTPS with redirects refused, a 3-second timeout, a
 | Dust | `https://dust.tt/.well-known/oauth-client.json`, `https://eu.dust.tt/.well-known/oauth-client.json` |
 | Postman | `https://www.postman.com/.well-known/oauth/client-metadata.json` |
 | Glama | `https://glama.ai/api/app/mcp/oauth/client-metadata.json`, `https://glama.ai/mcp/inspector/oauth/client-metadata.json` |
-| Meta Muse | `https://muse.ai/oauth/client.json` |
+| Meta Muse | `https://muse.ai/oauth/client.json`, `https://platform.muse.ai/oauth/client-metadata.json` |
 | Notion | `https://www.notion.so/oauth/mcp-client-metadata.json`, `https://app.notion.com/oauth/mcp-client-metadata.json` |
 | Linear | `https://linear.app/.well-known/oauth-client-metadata/mcp.json` |
 | Lovable | `https://api.lovable.dev/.well-known/oauth-client` |
@@ -248,11 +248,18 @@ Exceeding any limit returns HTTP `429` with a `Retry-After` header.
 
 ## Client setup
 
-Claude, Cursor and VS Code connect in one click: the [MCP Quickstart](/mcp-quickstart#connect-in-one-click) has buttons that open each app with World Monitor filled in, plus one-line commands for Claude Code, Codex and Gemini CLI. Signed-in users find the same buttons in the dashboard under **Settings → AI Agents**.
+The [MCP Quickstart](/mcp-quickstart#connect-in-one-click) links to the Claude Directory and installers for Cursor and VS Code. It also includes one-line commands for Claude Code, Codex and Gemini CLI. Signed-in users can set up a custom connection under **Settings → AI Agents** in the dashboard.
 
 Step-by-step setup with screenshots for Claude, ChatGPT, Codex, Claude Code and Cursor is in the [MCP Quickstart](/mcp-quickstart).
 
 ### Claude (desktop app, claude.ai, mobile)
+
+The Claude Directory offers two ways to use World Monitor. Choose one.
+
+- The [World Monitor MCP connector](https://claude.ai/directory/world-monitor) uses `/mcp/claude` on `worldmonitor.app`. It provides tools and prompts for tasks such as news summaries and market quotes. It cannot start checkout or record agreement to purchase terms through a tool.
+- The [World Monitor plugin](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory) includes the standard `/mcp` connection and skills for guided workflows. For example, `chokepoint-check` guides Claude through a shipping disruption report with sources and observation times.
+
+For a custom connection without either directory listing, follow the steps below.
 
 On Claude's newer layout, **Customize** is named **Plugins** in the sidebar and connectors are listed on that page; Anthropic has not published its steps for adding a custom connector there. On the older layout, add via **Customize → Connectors → + Add → Add custom connector**:
 
@@ -324,9 +331,11 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 
 ## Tool catalog
 
-The server exposes a live registry of tools — issue `tools/list` or check the [MCP Tools Reference](/mcp-tools-reference) for the complete current inventory (the tables below are a domain overview, not a fixed count). Most are cache-reads over pre-seeded Redis keys (sub-second). The slower, non-cache paths are the four live LLM/external-API tools (`get_country_brief`, `analyze_situation`, `search_flights`, `classify_event`) plus the live geo RPC tools (`get_airspace`, `get_maritime_activity`), the bounded canonical procurement proxy (`get_procurement_opportunities`), the corporate-intelligence proxy (`get_company_intelligence`), the canonical China decision-signal RPC (`get_china_decision_signals`), and the three durable-history RPCs (`search_intel_history`, `get_intel_timeline`, `get_similar_events`). `get_world_brief` reads the dashboard's precomputed, citation-grounded `news:insights:v1` snapshot and does not make a request-time LLM call. The on-demand NLP utilities (`classify_event`, `extract_entities`, `get_news_clusters`, `get_keyword_spikes`, `verify_claim`) accept bounded caller text or compute over live seeded data; all but `classify_event` are fully deterministic. One (`describe_tool`, added v1.5.0) returns the complete definition of any other tool by name — the same entry `tools/list` ships, for re-reading one tool without re-listing the catalog; exempt from the Pro daily quota.
+The server exposes a live registry of tools — issue `tools/list` or check the [MCP Tools Reference](/mcp-tools-reference) for the complete current inventory (the tables below are a domain overview, not a fixed count). Most are cache-reads over pre-seeded Redis keys (sub-second). The slower, non-cache paths are the four live LLM/external-API tools (`get_country_brief`, `analyze_situation`, `search_flights`, `classify_event`) plus the live geo RPC tools (`get_airspace`, `get_maritime_activity`), the bounded canonical procurement proxy (`get_procurement_opportunities`), the corporate-intelligence proxy (`get_company_intelligence`), the canonical China decision-signal RPC (`get_china_decision_signals`), and the three durable-history RPCs (`search_intel_history`, `get_intel_timeline`, `get_similar_events`). `get_world_brief` reads the dashboard's precomputed, citation-grounded `news:insights:v1` snapshot and does not make a request-time LLM call. The on-demand NLP utilities (`classify_event`, `extract_entities`, `get_news_clusters`, `get_keyword_spikes`, `verify_claim`) accept bounded caller text or compute over live seeded data; all but `classify_event` are fully deterministic. Use `describe_tool` for full descriptions, input branches and output schemas. This lookup is exempt from the daily quota.
 
-Tools that were merged or retired keep answering under their old names, so a client that hard-coded one keeps working. A call to a merged name returns a `deprecation` notice naming the tool that ran; a retired tool, such as the two Toronto tools, returns its previous response unchanged. The [MCP Tools Reference](/mcp-tools-reference) lists every retired name and its replacement.
+Version 1.63.0 restores [`get_stock_research`](/mcp-tools/markets#get_stock_research) for subscribers outside Claude. The Claude Directory connector, plugin, Desktop, Code and custom Claude connections omit this tool and return `Unknown tool` for direct calls. Market quotes remain available through `get_market_data`.
+
+Tools with compatibility aliases still answer under their old names. The [seven names grouped in v1.61.0](/mcp-tools/discovery#grouped-operations) keep their original responses. Older aliases can return a `deprecation` notice naming the tool that ran. A retired tool, such as the two Toronto tools, returns its previous response unchanged. The [MCP Tools Reference](/mcp-tools-reference) lists every retired name and its replacement.
 
 <Tip>
 For per-tool parameters, freshness budgets, timeouts, and concrete `curl` examples, see the [MCP Tools Reference](/mcp-tools-reference). For payload projection — every tool accepts an optional `jmespath` argument that typically cuts response size by 80-95% — see the [JMESPath guide](/mcp-jmespath).
@@ -349,11 +358,11 @@ Free-text substring filters and ISO-only fields retain their existing contracts.
 | Tool | Description |
 |------|-------------|
 | `get_market_data` | Equity quotes, commodity prices (incl. gold GC=F), crypto, FX, sector performance and valuation coverage, ETF flows, Gulf markets. Sector coverage separates write age from completeness and exposes bounded unavailable/last-good/direct-proxy diagnostics. |
-| `get_economic_data` | Fed Funds, economic calendar, fuel prices, ECB FX, EU yield curve, earnings, COT, energy storage, BIS DSR + property prices. |
+| `get_economic_data` | Rates, calendars, fuel prices, China macro, FX, yields, earnings, positioning and BIS indicators. Select prices and debt separately. |
 | `get_country_macro` | Per-country macro indicators by `dataset`: IMF WEO inflation, current account, GDP/capita, unemployment and trade (~210 countries), plus Eurostat house prices, quarterly government debt and industrial production for EU members and the EA20/EU27_2020 aggregates. |
 | `get_prediction_markets` | Prediction markets with current probabilities: geopolitical/elections, tagged tech (AI/crypto/science), finance/economics or untagged fallback. |
 | `get_supply_chain_data` | Dry bulk shipping stress index, customs flows, COMTRADE bilateral trade. |
-| `get_price_and_debt_indicators` | Price and debt indicators: Big Mac index, FAO Food Price Index, and per-country national debt levels. |
+| `get_price_and_debt_indicators` | Earlier name for the Big Mac, FAO food price and national debt datasets available through `get_economic_data`. |
 | `get_wto_trade_flows` | WTO merchandise trade flows for one reporting country versus the World (reporter 3-digit UN M49, window 1–30 years). Distinguishes `not_covered` from faults. |
 | `get_no2_activity` | Sentinel-5P NO2 activity direction for 167 countries and 32 industrial clusters: year-over-year change of the latest 56-day window with a 10% dead band, per-region exclusions and the Copernicus credit. Filter by country, region id or kind. |
 | `get_tariff_averages` | Average tariff a country applies by year: schedule rates through 2023, no Section 301/232 duties. The WTO MFN average, or with a partner and/or WITS product group the effectively applied simple and import-weighted averages (UNCTAD TRAINS). |
@@ -383,14 +392,14 @@ Free-text substring filters and ISO-only fields retain their existing contracts.
 | `get_country_risk` | CII score 0-100, component breakdown, travel advisory, and sanctions exposure (OFAC + Canada SEMA). Paid reads share the country's panel allocation and replay accepted originals. No LLM. |
 | `get_military_posture` | Theater posture + military risk scores. |
 | `get_cyber_threats` | URLhaus/Feodotracker malware IOCs, CISA KEV catalog, active C2 infra. |
-| `get_sanctions_data` | Screen 13 US and Canadian lists — OFAC SDN, OFAC Consolidated, Canada SEMA/JVCFOA, 6 US Consolidated Screening List export-control lists (BIS Entity, Denied Persons, Unverified, Military End User; State ITAR Debarred, Nonproliferation), and 4 US restricted-party lists (DoD 1260H, Section 889, FCC Covered List, DHS UFLPA) — plus country sanctions pressure and designation history. Does not cover EU, UK, or UN lists. |
+| `get_sanctions_data` | Screen 16 international lists — OFAC SDN, OFAC Consolidated, EU FSF, UK FCDO, UN Security Council, Canada SEMA/JVCFOA, 6 US Consolidated Screening List export-control lists (BIS Entity, Denied Persons, Unverified, Military End User; State ITAR Debarred, Nonproliferation), and 4 US restricted-party lists (DoD 1260H, Section 889, FCC Covered List, DHS UFLPA) — plus country sanctions pressure and designation history, with optional authority filtering (`US`, `EU`, `UK`, `UN`, `CA`). |
 | `get_news_intelligence` | AI-classified threat news, GDELT signals, cross-source intel. |
 | `get_positive_events` | Diplomatic agreements, humanitarian aid, peace initiatives. |
 | `get_social_velocity` | Reddit r/worldnews + r/geopolitics top 30 posts ranked by velocity score. |
 | `get_china_decision_signals` | Bounded six-domain China summary with canonical provenance and explicit per-domain degradation; no detailed bilateral trade rows or operator health. |
 | `get_defense_industrial_base` | Per-country World Bank military expenditure, armed-forces size, and arms-trade indicators. |
 | `get_point_satellite_passes` | Imaging-satellite passes over a point for the last 7 days and next 72 hours, one tier each, with matched Sentinel-2, Sentinel-1 and Landsat images. |
-| `get_country_imagery_evidence` | A country's watched sites with newest scene, next imaging pass and confirmed radar change flags only. |
+| `get_country_imagery_evidence` | Watched sites, scenes, passes and confirmed radar change flags. Use `view: "images"` to filter sites and get credits. |
 | `get_military_surge` | Per-theater aircraft postures, foreign-presence detections, and the flights seeder's own surge alerts. |
 | `get_alert_digest` | Cross-domain alert digest: every threshold trip across the monitored domains, in each producer's own severity vocabulary. |
 | `get_hotspot_escalation` | The 29 curated intelligence hotspots ranked on a 1-5 composite escalation scale. |
@@ -407,7 +416,7 @@ Free-text substring filters and ISO-only fields retain their existing contracts.
 | Tool | Description |
 |------|-------------|
 | `classify_event` | Threat category + severity for a supplied headline (max 500 chars) via the enum-validated classifier. Standard MCP quota bounds its per-call LLM cost. |
-| `extract_entities` | Deterministic entity extraction — registry entities (companies, indices, commodities, crypto, sectors, countries) plus CVE/APT/FIN designators and tracked leaders — from supplied text (max 2 KB) or aggregated across the live headline digest. |
+| `extract_entities` | Use `get_news_clusters` with `operation: "entities"` to extract registry entities (companies, indices, commodities, crypto, sectors, countries) plus CVE/APT/FIN designators and tracked leaders — from supplied text (max 2 KB) or aggregated across the live headline digest. |
 | `get_news_clusters` | Current topic clusters over the live digest using the same Jaccard clustering as the dashboard: primary headline, member count, sources, top keywords, threat level. |
 | `verify_claim` | Evidence card for a claim or headline: matches it to clusters of fresh headlines from every configured feed and returns the coverage verdict, publishers with tiers, matched headlines, figures no matched headline states, published fact-checks of a similar claim cited with attribution, and optional cross-modal physical sensor verification (`include_physical`) across orbital, thermal, maritime, aviation, outage, and seismic feeds plus media provenance. Coverage and sensor observability, not accuracy; not found never means false. |
 | `get_keyword_spikes` | Trending keyword/CVE/APT spikes vs a 48h story-accumulator baseline, using the dashboard's spike-decision math. 10-minute result cache. |
@@ -421,8 +430,8 @@ Every record's `title`, `summary` and `sourceUrl` are verbatim third-party feed 
 | Tool | Description |
 |------|-------------|
 | `search_intel_history` | Semantic search over stored past events, ranked by similarity to a free-text query. Optional domain, country, and `occurredAt` window. Embeddings-backed. |
-| `get_intel_timeline` | Reverse-chronological read of the stored history. Requires at least one of `domain`, `country` or `region` (a UN M49 sub-region or macro region of at most 25 countries, read as one merged page). No embedding, no ranking. |
-| `get_similar_events` | Historical precedents for a situation you describe. Same vector search over a longer input; small result set, read as a precedent list. |
+| `get_intel_timeline` | Use `search_intel_history` with `mode: "timeline"` for newest-first results. Requires at least one of `domain`, `country` or `region` (a UN M49 sub-region or macro region of at most 25 countries, read as one merged page). No embedding, no ranking. |
+| `get_similar_events` | Use `search_intel_history` with `mode: "similar"` and `situation` to find historical precedents. |
 
 ### Movement & infrastructure
 

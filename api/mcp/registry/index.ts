@@ -1,7 +1,9 @@
 import { loadToolAliases } from '../alias';
+import { applyGroup, GROUPED_NAMES } from './_operation-groups';
+import { applyListingCopy } from './_list-copy';
 import { stripBillingCopy } from '../chatgpt-copy';
 import { TOOL_DESCRIPTION_MAX_BYTES } from '../constants';
-import { CHATGPT_HIDDEN_TOOLS } from '../host-policy';
+import { CHATGPT_HIDDEN_TOOLS, CLAUDE_DIRECTORY_HIDDEN_TOOLS } from '../host-policy';
 import { JMESPATH_SCHEMA } from '../jmespath';
 import { RESPONSE_MODE_SCHEMA, SPOKEN_LANGUAGE_SCHEMA } from '../spoken';
 import { advertisedOutputSchema } from '../structured-content';
@@ -50,6 +52,9 @@ import { TRAVEL_RISK_TOOLS } from './travel-risk-tool';
 // unchanged. SOURCE_TOOLS is appended after it for the same reason.
 export const TOOL_REGISTRY: ToolDef[] = [...CACHE_TOOLS, ...RPC_TOOLS, ...NLP_TOOLS, ...SOURCE_TOOLS, ...NEWS_DASHBOARD_TOOLS, ...MACRO_TOOLS, ...STOCK_TOOLS, ...COST_SHOCK_TOOLS, ...PUBLIC_DOMAIN_TOOLS, ...COUNTRY_VIEW_TOOLS, ...TARIFF_TOOLS, ...WEBCAM_TOOLS, ...FEEDBACK_TOOLS, ...TRAVEL_RISK_TOOLS, ...orbitalSiteImageryTools(), ...INVESTIGATIONS_TOOLS];
 export const RETIRED_TOOLS: ToolDef[] = [...RETIRED_RPC_TOOLS, ...RETIRED_CACHE_TOOLS];
+// The execution registry also contains compatibility names for operations
+// now advertised through a selector on another tool.
+export const LISTED_TOOL_REGISTRY = TOOL_REGISTRY.filter(tool => !GROUPED_NAMES.has(tool.name));
 
 export const FREE_TIER_TOOL_NAMES: ReadonlySet<string> = new Set(
   TOOL_REGISTRY.filter((tool) => tool._freeTier === true).map((tool) => tool.name),
@@ -111,7 +116,7 @@ export const TOOL_ALIASES = loadToolAliases(TOOL_REGISTRY, RETIRED_TOOLS, toolAc
 // RPC/_execute tools have bespoke response shapes and aren't covered.
 export const SUMMARY_SCHEMA = {
   type: 'boolean',
-  description: 'Return counts + 3-item samples instead of full lists. Useful when you only need shape/size or want to budget context before drilling in.',
+  description: 'Return counts and 3-item samples instead of full lists.',
 } as const;
 
 // Collision guard — fail fast at module load if a future PR hand-declares
@@ -150,13 +155,8 @@ for (const tool of TOOL_REGISTRY) {
 // are NEVER enumerated — the function only constructs a fresh object with
 // the public-shape fields (name, description, inputSchema, annotations).
 //
-// `opts.compressDescriptions` — when true (the tools/list call path),
-// the tool's top-level `description` is capped at TOOL_DESCRIPTION_MAX_BYTES
-// through compressDescription. Every registered description already fits
-// (tests/mcp-tools-list-description-budget.test.mjs), so on a passing build
-// both paths emit the same text; the cap is a runtime backstop, not a
-// second shape. When false (the describe_tool call path), text is passed
-// through untouched.
+// tools/list uses authored short copy. describe_tool keeps the original
+// field help, full per-operation contracts and structured result schemas.
 export function buildPublicTool(
   tool: ToolDef,
   opts: { compressDescriptions: boolean },
@@ -195,6 +195,15 @@ export function buildPublicTool(
     clonedProperties.spoken_language = structuredClone(SPOKEN_LANGUAGE_SCHEMA);
   }
 
+  // tools/list (compressDescriptions) swaps in the compact form of a schema
+  // too large or deep for the list budgets and drops its oneOf branches.
+  const compactInput = opts.compressDescriptions && tool._listInputProperties !== undefined;
+  if (compactInput) {
+    for (const [key, value] of Object.entries(tool._listInputProperties ?? {})) {
+      clonedProperties[key] = structuredClone(value);
+    }
+  }
+
   const description = opts.compressDescriptions
     ? compressDescription(tool.description, TOOL_DESCRIPTION_MAX_BYTES)
     : tool.description;
@@ -207,7 +216,7 @@ export function buildPublicTool(
       type: tool.inputSchema.type,
       properties: clonedProperties,
       required: [...tool.inputSchema.required],
-      ...(tool.inputSchema.oneOf ? { oneOf: structuredClone(tool.inputSchema.oneOf) } : {}),
+      ...(tool.inputSchema.oneOf && !compactInput ? { oneOf: structuredClone(tool.inputSchema.oneOf) } : {}),
       ...(tool.inputSchema.additionalProperties === false ? { additionalProperties: false as const } : {}),
     },
     // Deep-clone for the same reason as inputSchema.properties — mutating the
@@ -215,9 +224,15 @@ export function buildPublicTool(
     // Advertised as `anyOf [documented shape, projection / soft-envelope
     // shapes]` so the `structuredContent` every call returns validates in a
     // strict client whatever the response kind (api/mcp/structured-content.ts).
-    outputSchema: advertisedOutputSchema(structuredClone(tool.outputSchema), {
-      permitDeprecation: TOOL_ALIASES.targetNames().has(tool.name),
-      permitSpoken: tool._spoken !== undefined,
+    // describe_tool only. tools/list leaves it out: the output schemas were
+    // 515 KB of a 775 KB list and nested up to 20 levels, past what the Claude
+    // Connectors Directory accepts (constants.ts TOOL_LIST_MAX_BYTES). The spec
+    // allows `structuredContent` without an advertised schema.
+    ...(opts.compressDescriptions ? {} : {
+      outputSchema: advertisedOutputSchema(structuredClone(tool.outputSchema), {
+        permitDeprecation: TOOL_ALIASES.targetNames().has(tool.name),
+        permitSpoken: tool._spoken !== undefined,
+      }),
     }),
     // Per-tool annotations declared on each registry entry (v1.7.0).
     // Deep-cloned so a mutating client can't poison the registry literal —
@@ -257,10 +272,12 @@ export function buildPublicTool(
     }
   }
 
+  applyGroup(publicTool, TOOL_REGISTRY, opts.compressDescriptions);
+  if (opts.compressDescriptions) applyListingCopy(publicTool);
   return publicTool;
 }
 
-export const TOOL_LIST_RESPONSE = TOOL_REGISTRY.map((tool) => buildPublicTool(tool, { compressDescriptions: true }));
+export const TOOL_LIST_RESPONSE = LISTED_TOOL_REGISTRY.map((tool) => buildPublicTool(tool, { compressDescriptions: true }));
 
 // What a ChatGPT request lists (see ../host-policy.ts): every tool except the
 // hidden ones, with copy that states plan facts without promoting or pricing a
@@ -311,9 +328,9 @@ export function informOnlyPublicTool(tool: PublicToolShape): PublicToolShape {
   return copy;
 }
 
-export const CHATGPT_TOOL_LIST_RESPONSE = TOOL_LIST_RESPONSE
-  .filter((tool) => !CHATGPT_HIDDEN_TOOLS.has(tool.name))
-  .map(informOnlyPublicTool);
+const INFORM_ONLY_TOOLS = TOOL_LIST_RESPONSE.map(informOnlyPublicTool);
+export const CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE = INFORM_ONLY_TOOLS.filter((tool) => !CLAUDE_DIRECTORY_HIDDEN_TOOLS.has(tool.name));
+export const CHATGPT_TOOL_LIST_RESPONSE = INFORM_ONLY_TOOLS.filter((tool) => !CHATGPT_HIDDEN_TOOLS.has(tool.name));
 
 // Tools-list payload is static at module load — precompute its wire size so
 // the per-session `mcp.tools_list_emitted` telemetry line doesn't re-stringify

@@ -146,7 +146,7 @@ const ALLOWED = {
     'src/styles/country-deep-dive.css .cdp-vulnerability-state': COUNTRY,
     ...Object.fromEntries([
       '.accelerator-label', '.ais-disruption-label', '.apt-label', '.base-label', '.cable-advisory-label', '.cloud-region-label',
-      '.datacenter-icon', '.earthquake-label', '.economic-label', '.hotspot-breaking', '.hotspot-label', '.hotspot-subtext',
+      '.earthquake-label', '.economic-label', '.hotspot-breaking', '.hotspot-label', '.hotspot-subtext',
       '.irradiator-label', '.layer-pro-badge', '.layer-truncation-count', '.map-container.deckgl-mode::after', '.map-grid-label',
       '.military-cluster-marker .cluster-label', '.military-flight-altitude', '.military-flight-label', '.military-vessel-label',
       '.mineral-label', '.nat-event-label', '.nat-event-magnitude', '.notable-label', '.nuclear-label', '.outage-label',
@@ -211,7 +211,7 @@ const STRAY_CAPS_TRACKING = {
 
 /** Literal 500, 600, 700 or bold weights, per file. Every remaining one is outside the panels. */
 const LITERAL_WEIGHT = {
-  'src/styles/main.css': 249, // header, map labels and controls, popups, search, settings, modals, toasts, onboarding
+  'src/styles/main.css': 248, // header, map labels and controls, popups, search, settings, modals, toasts, onboarding
   'src/styles/country-deep-dive.css': 59,
   'src/styles/settings-window.css': 23,
   'src/styles/route-explorer.css': 14,
@@ -223,7 +223,7 @@ const LITERAL_WEIGHT = {
   'src/styles/panels.css': 1, // .map-bottom-grid::after, the map's overlay caption
   'src/styles/reservoir-levels.css': 1, // the reservoir map popup
   'src/components/GlobeMap.ts': 49,
-  'src/components/DeckGLMap.ts': 8,
+  'src/components/DeckGLMap.ts': 7,
   'src/components/MapPopup.ts': 7,
   'src/components/SignupLifecycleOverlay.ts': 6,
   'src/components/CountryDeepDivePanel.ts': 3,
@@ -243,7 +243,7 @@ const LITERAL_WEIGHT = {
 };
 /** Sizes off the type scale (9 10 11 12 14 18 24 32), per file. The rest are glyphs, icons, the map and overlays. */
 const OFF_SCALE = {
-  'src/styles/main.css': 124, // map labels and controls, popups, header, search, settings, modals, glyph icons
+  'src/styles/main.css': 122, // map labels and controls, popups, header, search, settings, modals, glyph icons
   'src/styles/country-deep-dive.css': 38,
   'src/styles/happy-theme.css': 6, // TV mode, read from across a room
   'src/styles/route-explorer.css': 20,
@@ -282,7 +282,7 @@ const LITERAL_SIZE = {
   'src/styles/country-deep-dive.css': 202,
   'src/styles/embed.css': 12,
   'src/styles/happy-theme.css': 7, // TV mode (read from across a room) and the counter glyph
-  'src/styles/main.css': 708, // header, map, popups, search, settings, modals; in panels only glyphs, the 13px mobile title and the 16px chat input (no iOS zoom)
+  'src/styles/main.css': 704, // header, map, popups, search, settings, modals; in panels only glyphs, the 13px mobile title and the 16px chat input (no iOS zoom)
   'src/styles/map-context-menu.css': 1,
   'src/styles/orbital-image-viewer.css': 8,
   'src/styles/orbital-satellite-sites.css': 3,
@@ -302,7 +302,7 @@ const LITERAL_SIZE = {
   'src/components/CountryTimeline.ts': 5, // country page
   'src/components/DeckGLMap.ts': 5,
   'src/components/EnterpriseSeatsSection.ts': 12,
-  'src/components/GlobeMap.ts': 76,
+  'src/components/GlobeMap.ts': 75,
   'src/components/LlmStatusIndicator.ts': 1,
   'src/components/Map.ts': 9,
   'src/components/MapPopup.ts': 38,

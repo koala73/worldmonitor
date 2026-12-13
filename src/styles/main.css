@@ -1032,6 +1032,12 @@ canvas,
   letter-spacing: 0.2px;
 }
 
+.wm-workspace-save-tag {
+  margin-left: 6px;
+  vertical-align: 1px;
+  letter-spacing: var(--tracking-caps);
+}
+
 .update-toast-detail {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
   color: #888;
@@ -7333,36 +7339,6 @@ body.playback-mode .status-dot {
   }
 }
 
-/* Datacenter cluster markers */
-.datacenter-marker {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  transform: translate(-50%, -50%) scale(var(--marker-scale, 1));
-  transform-origin: center;
-  cursor: pointer;
-  z-index: 54;
-  --datacenter-color: var(--semantic-info);
-}
-
-.datacenter-marker.existing {
-  --datacenter-color: var(--semantic-info);
-}
-
-.datacenter-marker.planned {
-  --datacenter-color: var(--semantic-low);
-}
-
-.datacenter-marker:hover {
-  transform: translate(-50%, -50%) scale(calc(var(--marker-scale, 1) * 1.2));
-}
-
-.datacenter-icon {
-  font-size: calc(16px * var(--wm-panel-effective-scale, 1));
-  filter: drop-shadow(0 0 6px var(--datacenter-color));
-}
-
 .datacenter-label {
   font-size: calc(8px * var(--wm-panel-effective-scale, 1));
   text-transform: uppercase;
@@ -7375,29 +7351,6 @@ body.playback-mode .status-dot {
   text-overflow: ellipsis;
 }
 
-.datacenter-marker.cluster .datacenter-icon {
-  font-size: calc(20px * var(--wm-panel-effective-scale, 1));
-}
-
-.datacenter-marker.cluster .cluster-badge {
-  position: absolute;
-  top: -4px;
-  right: -8px;
-  background: var(--datacenter-color);
-  color: var(--bg);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: bold;
-  padding: 1px 4px;
-  border-radius: 8px;
-  min-width: 14px;
-  text-align: center;
-  box-shadow: 0 1px 3px var(--shadow-color);
-}
-
-/* Popup styles for datacenter clusters */
-.popup-header.datacenter.cluster {
-  background: rgba(153, 102, 255, 0.08);
-}
 
 /* Popup styles for protests */
 .popup-header.protest {
@@ -8127,6 +8080,51 @@ body.playback-mode .status-dot {
 .popup-badge.displacement-conflict::before { background: #e65a46; }
 .popup-badge.displacement-disaster::before { background: #4696e6; }
 
+/* Cyber incident popups: the badge diamond repeats the marker colour */
+.popup-badge.cyber-incident {
+  color: var(--text-primary);
+  text-transform: uppercase;
+}
+
+.popup-badge.cyber-incident::before {
+  background: var(--cyber-incident-kind, var(--text-dim));
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
+/* A victim's name or the country is the point of the title, so it wraps instead of truncating. */
+.popup-header.cyber-incident .popup-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cyber-incidents-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.cyber-incidents-legend .legend-label-title {
+  white-space: nowrap;
+}
+
+.cyber-incident-globe-marker {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--bg);
+  background: var(--cyber-incident-kind, var(--text-dim));
+  transform: rotate(45deg);
+}
+
+.cyber-incident-globe-marker.country-level {
+  width: 11px;
+  height: 11px;
+  border: 2.5px solid var(--cyber-incident-kind, var(--text-dim));
+  background: color-mix(in srgb, var(--cyber-incident-kind, var(--text-dim)) 30%, transparent);
+  outline: 1px solid var(--bg);
+}
+
 /* Nuclear markers */
 .nuclear-marker {
   position: absolute;
@@ -8250,48 +8248,37 @@ body.playback-mode .status-dot {
   background: rgba(0, 68, 34, 0.08);
 }
 
-/* AI Data Centers */
+/* Data Centers on the SVG map: AI campuses as circles sized by power (see data-center-dot-style). */
 .datacenter-marker {
   position: absolute;
   transform: translate(-50%, -50%) scale(var(--marker-scale, 1));
   transform-origin: center;
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-  background: var(--semantic-info);
-  box-shadow: 0 0 8px #8844ff80, 0 0 16px #8844ff40;
+  width: var(--dc-size, 6px);
+  height: var(--dc-size, 6px);
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: rgba(136, 68, 255, 0.45);
+  border: 1.5px solid #8844ff;
   z-index: 52;
   cursor: pointer;
-  border: 1px solid var(--semantic-info);
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
-.datacenter-marker.existing {
-  background: var(--semantic-info);
-  border-color: var(--semantic-info);
-  box-shadow: 0 0 8px #8844ff80, 0 0 16px #8844ff40;
+/* A small campus still gets a finger-sized target. */
+.datacenter-marker::after {
+  content: '';
+  position: absolute;
+  inset: min(-4px, calc((var(--dc-size, 6px) - 16px) / 2));
+  border-radius: 50%;
 }
 
 .datacenter-marker.planned {
-  background: transparent;
-  border: 1px dashed var(--semantic-info);
-  box-shadow: 0 0 8px #8844ff40;
+  background: rgba(136, 68, 255, 0.15);
+  border-style: dashed;
 }
 
 .datacenter-marker:hover {
-  background: var(--semantic-info);
-  box-shadow: 0 0 12px var(--semantic-info), 0 0 24px #8844ff60;
-}
-
-.datacenter-marker.planned:hover {
-  background: #8844ff40;
-}
-
-.datacenter-icon {
-  font-size: calc(7px * var(--wm-panel-effective-scale, 1));
-  line-height: 1;
+  background: rgba(136, 68, 255, 0.75);
+  box-shadow: 0 0 10px #8844ff99;
 }
 
 .datacenter-label {
@@ -13464,6 +13451,38 @@ button.popup-link {
 
 .sanctions-pill-type {
   text-transform: uppercase;
+}
+
+.sanctions-pill-authority {
+  font-weight: var(--fw-strong);
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-weak), transparent);
+}
+
+.sanctions-authority-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.sanctions-authority-btn {
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--overlay-subtle);
+  color: var(--text-secondary);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.sanctions-authority-btn.active {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-weak), transparent);
+  font-weight: var(--fw-strong);
 }
 
 .radiation-confidence-low {
@@ -19792,6 +19811,35 @@ button.popup-link {
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
 }
+/* Outages tab: Cloudflare Radar vs IODA */
+.id-outages { display: flex; flex-direction: column; gap: 8px; }
+.id-source-comparison { padding-top: 6px; border-top: 1px solid var(--border); }
+.id-source-comparison .id-list { padding: 0; }
+.id-source-row {
+  background: var(--overlay-subtle);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.id-source-row:hover { background: var(--overlay-light); }
+/* Two badges: keep the country name whole and wrap the badges instead. */
+.id-source-row .id-row-title { flex: 1 0 auto; max-width: 100%; }
+.id-source-verdict {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+}
+.id-source-row.verdict-disagree .id-source-verdict {
+  color: var(--semantic-high-text, var(--semantic-high));
+  font-weight: var(--fw-strong);
+}
+.id-source-empty,
+.id-source-note {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-muted);
+}
+.id-source-empty { padding: 4px 0; }
 /* DDoS tab */
 .id-ddos {
   padding: 6px 0;
@@ -29705,44 +29753,176 @@ body.map-width-resizing {
   display: none;
 }
 
+/* Earned horizontal-beat soft-wall footer inside beat-mapped panels */
+.panel-beat-soft-wall-host {
+  flex: none;
+  border-top: 1px solid color-mix(in srgb, var(--green) 40%, var(--border));
+  background: var(--panel-bg);
+  padding: 8px 10px;
+}
+
+.panel-beat-soft-wall-host:empty {
+  display: none;
+}
+
+.panel-beat-soft-wall-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.panel-beat-soft-wall-dismiss {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  width: 22px;
+  height: 22px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel-beat-soft-wall-dismiss:hover {
+  color: var(--text);
+  border-color: var(--text-dim);
+}
+
+.panel-beat-soft-wall-dismiss:focus-visible {
+  color: var(--text);
+  border-color: var(--text-dim);
+  outline: 2px solid var(--green-text, var(--green));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .wm-follow-prompt-action {
+    min-height: 44px;
+  }
+
+  .panel-beat-soft-wall-dismiss {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .wm-follow-confirm-toast,
 .wm-workspace-save-pill,
 .wm-workspace-save-retry-toast {
   z-index: 10050;
 }
 
+.update-toast.wm-follow-confirm-toast {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "message dismiss"
+    "action action";
+  align-items: start;
+  row-gap: 8px;
+  width: min(340px, calc(100vw - 32px));
+}
+
+.wm-follow-confirm-toast .update-toast-body { grid-area: message; }
+.wm-follow-confirm-toast .update-toast-dismiss { grid-area: dismiss; }
+.wm-follow-confirm-toast .update-toast-action { grid-area: action; justify-self: start; max-width: 100%; }
+
 .cdp-follow-capture-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 12px;
-  background: color-mix(in srgb, var(--green) 10%, var(--panel-bg));
-  border: 1px solid color-mix(in srgb, var(--green) 38%, var(--border));
+  padding: 8px 10px;
+  background: var(--panel-bg);
+  border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border));
   border-radius: var(--radius-sm);
 }
 
-.cdp-follow-capture-btn {
+/* Shared follow/trial prompt body (src/components/follow-prompt.ts): the name
+   and a FREE or Pro tag on one line, the benefit as meta under it, and a real
+   button. Used by the beat-panel strip and the Country Brief follow bar. */
+.wm-follow-prompt-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wm-follow-prompt-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.wm-follow-prompt-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wm-follow-prompt-tag {
+  flex: none;
+}
+
+.wm-follow-prompt-meta {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.3;
+  color: var(--text-dim);
+}
+
+.wm-follow-prompt-action {
   appearance: none;
   -webkit-appearance: none;
-  flex: 1 1 auto;
-  text-align: left;
-  background: transparent;
-  border: none;
-  color: var(--text);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  font: inherit;
   font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   line-height: 1.35;
+  white-space: nowrap;
   cursor: pointer;
-  padding: 2px 0;
+  transition: background-color 0.15s ease, filter 0.15s ease;
 }
 
-.cdp-follow-capture-btn:hover {
+.wm-follow-prompt-action--line {
   color: var(--green-text, var(--green));
+  background: color-mix(in srgb, var(--green) var(--tint-weak), transparent);
+  border: 1px solid color-mix(in srgb, var(--green) 55%, transparent);
 }
 
-.cdp-follow-capture-btn:focus-visible {
-  color: var(--green-text, var(--green));
+.wm-follow-prompt-action--line:hover {
+  background: color-mix(in srgb, var(--green) var(--tint), transparent);
+}
+
+.wm-follow-prompt-action--solid {
+  color: var(--bg);
+  background: var(--green-text, var(--green));
+  border: 1px solid transparent;
+}
+
+.wm-follow-prompt-action--solid:hover {
+  filter: brightness(1.08);
+}
+
+.wm-follow-prompt-action:focus-visible {
   outline: 2px solid var(--green-text, var(--green));
   outline-offset: 2px;
 }
@@ -31257,6 +31437,116 @@ body.map-width-resizing {
   padding: 6px 14px;
 }
 
+.us-notif-trial-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid color-mix(in srgb, var(--green) 45%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--green) 8%, transparent);
+}
+
+.us-notif-trial-banner-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.us-notif-trial-banner-text {
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.us-notif-trial-status {
+  margin-top: 4px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.4;
+}
+
+.us-notif-trial-status:empty {
+  display: none;
+}
+
+.us-notif-trial-status--ok {
+  color: var(--green-text, var(--green));
+}
+
+.us-notif-trial-status--error {
+  color: var(--red-text, var(--red));
+}
+
+.us-notif-trial-cta {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--green-text, var(--green));
+  color: var(--bg);
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+}
+
+.us-notif-trial-cta:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.us-notif-trial-cta:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.us-notif-beats-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.us-notif-beat-chip {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+}
+
+.us-notif-beat-chip:hover:not(:disabled) {
+  border-color: var(--green-text, var(--green));
+}
+
+.us-notif-beat-chip:focus-visible {
+  border-color: var(--green-text, var(--green));
+  outline: 2px solid var(--green-text, var(--green));
+  outline-offset: 2px;
+}
+
+.us-notif-beat-chip--active {
+  border-color: var(--green-text, var(--green));
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+  color: var(--green-text, var(--green));
+}
+
+.us-notif-beat-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.us-notif-beat-status {
+  margin-top: 2px;
+  margin-bottom: 4px;
+}
+
+.us-notif-beat-status:empty {
+  display: none;
+}
+
 .us-notif-ch-locked .us-notif-ch-icon,
 .us-notif-ch-locked .us-notif-ch-name,
 .us-notif-ch-locked .us-notif-ch-sub {
@@ -31655,6 +31945,26 @@ body.map-width-resizing {
 .us-notif-discord-oauth:hover {
   background: #4752c4;
   border-color: #4752c4;
+}
+
+/* Notion OAuth button */
+.us-notif-notion-oauth {
+  display: inline-flex;
+  align-items: center;
+  background: var(--overlay-subtle);
+  border: 1px solid var(--settings-border-strong, var(--border-strong));
+  color: var(--settings-text, var(--text));
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.us-notif-notion-oauth:hover {
+  background: var(--overlay-medium);
+  border-color: var(--settings-text-secondary, var(--text-dim));
 }
 
 /* Manage in Slack link */

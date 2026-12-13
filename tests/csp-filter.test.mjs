@@ -259,7 +259,8 @@ describe('CSP violation filter (shouldSuppressCspViolation)', () => {
       // per-host tests this block replaces.
       assert.ok(!suppress('enforce', 'script-src', 'https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js', '', false));
       assert.ok(!suppress('enforce', 'script-src', 'https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js', '', false));
-      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css', '', false));
+      // Unpinned cdnjs stylesheet still surfaces (only Font Awesome CSS is pinned in J0 round 10).
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/css/bootstrap.min.css', '', false));
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://fonts.googleapis.com/icon.js', '', false));
       // A cross-origin font URI under a non-font directive is NOT covered.
       assert.ok(!suppress('enforce', 'script-src', 'https://fonts.gstatic.com/s/mulish/v18/x.woff2', '', false, null, false, false));
@@ -652,6 +653,58 @@ describe('CSP violation filter (shouldSuppressCspViolation)', () => {
       assert.ok(!suppress('enforce', 'style-src-elem', 'http://kit.fontawesome.com/046138b2c6.css', '', false));
       assert.ok(!suppress('enforce', 'script-src-elem', 'https://kit.fontawesome.com/046138b2c6.js', '', false));
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://kit.fontawesome.com/releases/v6/css/all.css', '', false));
+    });
+
+    it('suppresses Font Awesome Kit asset-host stylesheet injection (WORLDMONITOR-J0 round 9)', () => {
+      // Production shape, 2026-12-10 on build c1cbe129: the Kit service's
+      // asset host serves `/assets/<hex account>/<numeric kit>/kit.css`.
+      // Synthetic IDs here; the real ones are someone else's account keys.
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(suppress('enforce', 'style-src', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+    });
+
+    it('does NOT suppress a Kit asset-host lookalike, its scripts, or another path on it', () => {
+      // One negative per conjunct of the guard.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com.evil.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/all.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/releases/v6/css/kit.css', '', false));
+      // Path grammar: lowercase hex account, numeric kit.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0A1B2C3D4E/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/kit-v6/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0g1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e//kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/kitv6/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets//12345678/kit.css', '', false));
+    });
+
+    it('suppresses Font Awesome CSS mirrors on cdnjs and baomitu (WORLDMONITOR-J0 round 10)', () => {
+      // Production shapes, 2026-12-12 on build bcd50584: Font Awesome 6.1.2
+      // stylesheets injected from both cdnjs.cloudflare.com and lib.baomitu.com
+      // in the same Mobile Safari session.
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/css/all.min.css', '', false));
+      assert.ok(suppress('enforce', 'style-src', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/css/all.min.css', '', false));
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://lib.baomitu.com/font-awesome/6.1.2/css/all.css', '', false));
+      assert.ok(suppress('enforce', 'style-src', 'https://lib.baomitu.com/font-awesome/6.1.2/css/all.css', '', false));
+    });
+
+    it('does NOT suppress cdnjs/baomitu lookalikes, non-Font-Awesome libraries, scripts, or malformed paths', () => {
+      // One negative per conjunct of both arms of the guard.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com.evil.com/ajax/libs/font-awesome/6.1.2/css/all.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://lib.baomitu.com.evil.com/font-awesome/6.1.2/css/all.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/css/all.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://lib.baomitu.com/font-awesome/6.1.2/css/all.css', '', false));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/css/all.min.css', '', false));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://lib.baomitu.com/font-awesome/6.1.2/css/all.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/css/bootstrap.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://lib.baomitu.com/bootstrap/5.3.0/css/bootstrap.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/js/all.min.js', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://lib.baomitu.com/font-awesome/6.1.2/js/all.js', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/latest/css/all.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://lib.baomitu.com/font-awesome//css/all.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/css/sub/all.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/../../other/1.0/css/evil.css', '', false));
     });
 
     it('does NOT suppress arbitrary third-party style-src hosts', () => {

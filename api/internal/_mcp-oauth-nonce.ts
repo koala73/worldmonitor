@@ -16,6 +16,25 @@ import {
   type CachedEntitlements,
 } from '../../server/_shared/entitlement-check';
 import { checkProMcpAccess, type ProMcpEntitlement } from '../../server/_shared/pro-mcp-gate';
+import {
+  buildRequestEvent,
+  deriveAcceptLanguage,
+  deriveCountry,
+  deriveExecutionRegion,
+  deriveHost,
+  deriveIp,
+  deriveIpCity,
+  deriveIpRegion,
+  deriveReferer,
+  deriveReqBytes,
+  deriveRequestId,
+  deriveSentryTraceId,
+  deriveUserAgent,
+  emitUsageEvents,
+  type RequestReason,
+  type WaitUntilCtx,
+} from '../../server/_shared/usage';
+import type { AuthKind } from '../../server/_shared/usage-identity';
 // @ts-expect-error — JS module, no declaration file
 import { requestMatchesOAuthBinding } from '../oauth/_browser-binding.js';
 // @ts-expect-error — JS module, no declaration file
@@ -31,6 +50,91 @@ export const NO_STORE_JSON: Record<string, string> = {
 export const MCP_GRANT_APEX_URL = 'https://worldmonitor.app/mcp-grant';
 const UPGRADE_RELAY_USER_AGENT = 'worldmonitor-mcp-upgrade-edge/1.0';
 const NONCE_PATTERN = /^[A-Za-z0-9._~-]{8,256}$/;
+
+const KNOWN_UTM_SURFACES: ReadonlySet<string> = new Set([
+  'refusal',
+  'allowance',
+  'locked-cache',
+  'widget',
+  'mcp-grant',
+  'instructions',
+  'direct',
+]);
+
+export function sanitizeUpgradeSurface(raw: string | null | undefined): string {
+  if (!raw) return 'direct';
+  const normalized = raw.trim().toLowerCase();
+  return KNOWN_UTM_SURFACES.has(normalized) ? normalized : 'other';
+}
+
+export function emitInternalMcpFunnelEvent(
+  ctx: WaitUntilCtx | undefined,
+  req: Request,
+  opts: {
+    route: '/api/internal/mcp-upgrade-context' | '/api/internal/mcp-upgrade-checkout' | '/api/internal/mcp-grant-context';
+    method: 'GET' | 'POST';
+    status: number;
+    durationMs: number;
+    userId: string | null;
+    authKind: AuthKind;
+    tier: number;
+    planKey: string | null;
+    reason: RequestReason;
+    offerPlan?: string | null;
+    upgradeSurface?: string | null;
+    mcpClientName?: string | null;
+  },
+): void {
+  if (!ctx) return;
+  try {
+    const event = buildRequestEvent({
+      requestId: deriveRequestId(req),
+      domain: 'mcp',
+      route: opts.route,
+      method: opts.method,
+      status: opts.status,
+      durationMs: opts.durationMs,
+      reqBytes: deriveReqBytes(req),
+      resBytes: null,
+      customerId: opts.userId,
+      principalId: opts.userId,
+      authKind: opts.authKind,
+      tier: opts.tier,
+      planKey: opts.planKey,
+      country: deriveCountry(req),
+      ipCity: deriveIpCity(req),
+      ipRegion: deriveIpRegion(req),
+      executionRegion: deriveExecutionRegion(req),
+      executionPlane: 'vercel-edge',
+      originKind: 'browser-same-origin',
+      cacheTier: 'no-store',
+      ip: deriveIp(req),
+      userAgent: deriveUserAgent(req),
+      uaHash: null,
+      referer: deriveReferer(req),
+      acceptLanguage: deriveAcceptLanguage(req),
+      host: deriveHost(req),
+      sentryTraceId: deriveSentryTraceId(req),
+      reason: opts.reason,
+      rpcMethod: null,
+      toolName: null,
+      requestedTool: null,
+      toolErrorKind: null,
+      toolResultBytes: null,
+      toolJmespath: null,
+      mcpProtocolVersion: null,
+      mcpEra: null,
+      mcpClientName: opts.mcpClientName ?? null,
+      accountId: null,
+      overage: null,
+      offerPlan: opts.offerPlan ?? null,
+      upgradeSurface: opts.upgradeSurface ?? null,
+    });
+    emitUsageEvents(ctx, [event]);
+  } catch {
+    // Telemetry must never affect response delivery.
+  }
+}
 
 export interface OAuthNonceData {
   client_id: string;
@@ -49,7 +153,6 @@ export interface BoundOAuthClientDisplay {
   client_name: string;
   redirect_host: string;
   client_host?: string;
-  localhost_redirect?: boolean;
 }
 
 export type BoundOAuthNonceResult =
@@ -260,7 +363,7 @@ export async function readBoundOAuthClient(
   const client_name = typeof clientData.client_name === 'string' && clientData.client_name.length > 0
     ? clientData.client_name
     : 'Unknown Client';
-  const display = clientDisplayInfo(clientData, nonceData.redirect_uri);
+  const display = clientDisplayInfo(clientData);
   const isChatGpt = isChatGptOAuthGrant({
     redirectHost,
     clientName: client_name,
@@ -273,8 +376,8 @@ export async function readBoundOAuthClient(
     display: {
       client_name,
       redirect_host: redirectHost,
-      ...(clientData.cimd
-        ? { client_host: display.client_host, localhost_redirect: display.localhost_redirect }
+      ...(clientData.cimd && display.client_host
+        ? { client_host: display.client_host }
         : {}),
     },
     isChatGpt,
