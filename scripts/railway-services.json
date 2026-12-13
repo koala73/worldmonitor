@@ -1019,6 +1019,7 @@
       "scripts/seed-regional-energy-creg.mjs",
       "scripts/seed-regional-energy-doe.mjs",
       "scripts/seed-regional-energy-ems.mjs",
+      "scripts/seed-regional-energy-eppo.mjs",
       "scripts/seed-regional-energy-erb.mjs",
       "scripts/seed-regional-energy-eskom.mjs",
       "scripts/seed-regional-energy-evn.mjs",
