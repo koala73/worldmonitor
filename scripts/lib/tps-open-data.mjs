@@ -497,9 +497,10 @@ async function fetchTpsJson(url, {
   label,
   isAllowedUrl,
   form = null,
+  attempt = 0,
 }) {
   if (!isAllowedUrl(url)) throw new TpsOpenDataError(`host_not_allowlisted:${label}`);
-  return withSourceRequestDiagnostics({ source: 'tps', stage: label }, async observe => {
+  return withSourceRequestDiagnostics({ source: 'tps', stage: label, attempt }, async observe => {
     let resp;
     try {
       resp = await fetchImpl(url, {
@@ -526,8 +527,19 @@ async function fetchTpsJson(url, {
   });
 }
 
-function fetchArcGisJson(url, options) {
-  return fetchTpsJson(url, { ...options, isAllowedUrl: isAllowedTpsHost });
+async function fetchArcGisJson(url, options) {
+  // ArcGIS can stall before headers on any read. Retry that read only, including
+  // read-only query POSTs, so a late stall never restarts the frozen ID walk.
+  // Metadata, newest date, IDs and three pages fit the 140s bundle fetch budget
+  // even if each needs both 10s attempts. Respect smaller caller budgets.
+  const timeoutMs = Math.min(10_000, Math.ceil(options.timeoutMs / 2));
+  const request = { ...options, timeoutMs, isAllowedUrl: isAllowedTpsHost };
+  try {
+    return await fetchTpsJson(url, request);
+  } catch (error) {
+    if (error?.reason !== `timeout:${options.label}`) throw error;
+    return fetchTpsJson(url, { ...request, attempt: 1 });
+  }
 }
 
 function featureObjectId(feature, objectIdField) {
