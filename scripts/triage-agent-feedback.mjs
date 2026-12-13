@@ -38,7 +38,7 @@ import { loadEnvFile } from './_seed-utils.mjs';
 import { runConvexFunction } from './lib/convex-run-pages.mjs';
 
 const USER_AGENT = 'worldmonitor-feedback-triage/1.0';
-const AXIOM_QUERY_URL = 'https://api.axiom.co/v1/datasets/_apl?format=tabular';
+const AXIOM_QUERY_URL = 'https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular';
 const AXIOM_DATASET = 'wm_api_usage';
 const DEFAULT_SENTRY_ORG = 'elie-habib';
 const OPEN_STATUSES = ['received', 'triaged', 'private'];

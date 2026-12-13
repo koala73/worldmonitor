@@ -14,7 +14,7 @@
 import { appendFileSync } from 'node:fs';
 import { isMainModule } from './lib/main-module.mjs';
 
-const AXIOM_APL_URL = 'https://api.axiom.co/v1/datasets/_apl?format=legacy';
+const AXIOM_APL_URL = 'https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy';
 const TELEGRAM_API_BASE = 'https://api.telegram.org';
 const TELEGRAM_MAX_TEXT_LENGTH = 3800;
 

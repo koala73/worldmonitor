@@ -59,7 +59,7 @@ type ScannerSummary = {
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const AXIOM_QUERY_URL = "https://api.axiom.co/v1/datasets/_apl?format=legacy";
+const AXIOM_QUERY_URL = "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy";
 
 const dimensionValidator = v.union(
   v.literal("api_daily_requests"),
