@@ -1,6 +1,6 @@
 {
   "name": "worldmonitor",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Source-backed global intelligence skills and the World Monitor MCP connector for world briefs, country risk, conflict, maritime chokepoints, hazards and market snapshots.",
   "author": {
     "name": "World Monitor",
