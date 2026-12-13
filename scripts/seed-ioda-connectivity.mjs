@@ -12,8 +12,10 @@
 //   - Cron schedule: "*/30 * * * *"
 //
 // Keyless. IODA's step at 28 days is 30 minutes, so a 30-minute cron reads
-// every new bin once. Two requests per country, four at a time, stopping
-// IODA_PUBLISH_RESERVE_MS before runSeed's fetch deadline.
+// every new bin once. Country codes are batched comma-separated into one
+// request per datasource per chunk (2 requests for the 49-country watchlist)
+// and fetched sequentially with retries, stopping IODA_PUBLISH_RESERVE_MS
+// before runSeed's fetch deadline.
 
 import { pathToFileURL } from 'node:url';
 import {
@@ -22,7 +24,7 @@ import {
   runSeed,
   getRedisCredentials,
   redisCommand,
-  allSettledWithConcurrency,
+  describeErr,
   markPreservableFetchFailure,
   withRetry,
 } from './_seed-utils.mjs';
@@ -30,8 +32,9 @@ import {
   IODA_DATASOURCES,
   IODA_WATCHLIST,
   buildCountryRecord,
+  indexSeriesByCountry,
   pickSeries,
-  rawSignalsUrl,
+  rawSignalsBatchUrl,
   scoreSeries,
 } from './lib/ioda-connectivity.mjs';
 
@@ -40,13 +43,24 @@ export const IODA_ACTIVATION_KEY = 'seed-activated:infra:ioda-connectivity';
 // 6h: twelve 30-minute runs. Readers show the publish time, and a reading
 // older than six hours already scores as unknown inside the payload.
 const CACHE_TTL = 21_600;
-const CONCURRENCY = 4;
-const REQUEST_TIMEOUT_MS = 20_000;
+/**
+ * Maximum countries per comma-separated IODA raw-signals request. Fits the
+ * 49-country watchlist in one request per datasource (2 requests total instead
+ * of 98), keeping load off Georgia Tech's nginx queue.
+ */
+export const IODA_BATCH_SIZE = 50;
+/**
+ * Per-batch request timeout. IODA's nginx queue has been observed taking
+ * 50-56s before answering a 49-country batch (2-3s backend compute); 80s
+ * clears that queue while letting 2 datasources x 2 attempts (320s + 2s
+ * backoff) fit inside the 330s sweep budget.
+ */
+export const IODA_REQUEST_TIMEOUT_MS = 80_000;
+export const IODA_MAX_ATTEMPTS = 2;
+export const IODA_RETRY_DELAY_MS = 2_000;
 /**
  * The sweep stops this long before runSeed's fetch deadline, so it returns
- * what it measured before the deadline race rejects. Without it a slow IODA
- * spell (98 requests at up to 20s each, four at a time) outran the deadline
- * and exited 75 instead of publishing.
+ * what it measured before the deadline race rejects.
  */
 export const IODA_PUBLISH_RESERVE_MS = 30_000;
 /**
@@ -56,28 +70,68 @@ export const IODA_PUBLISH_RESERVE_MS = 30_000;
  */
 export const MIN_MEASURED_SHARE = 0.5;
 
-async function fetchSeries(fetchImpl, countryCode, datasource, nowMs, signal) {
-  const resp = await fetchImpl(rawSignalsUrl(countryCode, datasource, nowMs), {
+function sleepWithSignal(ms, signal) {
+  if (!(ms > 0) || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function chunkCountryCodes(watchlist, batchSize) {
+  const safeSize = Number.isFinite(batchSize) && batchSize >= 1 ? Math.floor(batchSize) : IODA_BATCH_SIZE;
+  const chunks = [];
+  for (let i = 0; i < watchlist.length; i += safeSize) {
+    chunks.push(watchlist.slice(i, i + safeSize).map(([code]) => code));
+  }
+  return chunks;
+}
+
+async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, signal) {
+  const resp = await fetchImpl(rawSignalsBatchUrl(countryCodes, datasource, nowMs), {
     headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
     signal,
   });
-  if (!resp.ok) throw new Error(`IODA ${countryCode} ${datasource}: HTTP ${resp.status}`);
+  if (!resp.ok) {
+    const err = new Error(`IODA ${datasource} (${countryCodes.length} countries): HTTP ${resp.status}`);
+    if (resp.status >= 400 && resp.status < 500 && resp.status !== 429) err.nonRetryable = true;
+    throw err;
+  }
   const body = await resp.json();
-  if (body?.error) throw new Error(`IODA ${countryCode} ${datasource}: ${JSON.stringify(body.error).slice(0, 200)}`);
-  return pickSeries(body, datasource);
+  if (body?.error) {
+    throw new Error(`IODA ${datasource} (${countryCodes.length} countries): ${JSON.stringify(body.error).slice(0, 200)}`);
+  }
+  const byCode = indexSeriesByCountry(body, datasource);
+  if (countryCodes.length === 1 && byCode.size === 0) {
+    const single = pickSeries(body, datasource);
+    if (single) byCode.set(countryCodes[0].toUpperCase(), single);
+  }
+  return byCode;
 }
 
 /**
- * Score every watchlist country. A failed request reads as unknown for that
- * datasource, never as a carried-over normal, and so does one the run had no
- * time left to send. Throws when too few countries could be measured to
- * publish.
+ * Score every watchlist country using batched per-datasource requests. A failed
+ * request reads as unknown for that datasource, never as a carried-over normal,
+ * and so does one the run had no time left to send. Failed batches are retried
+ * on a second pass after every datasource has had its first turn, so one broken
+ * datasource cannot starve the other. Throws when too few countries could be
+ * measured to publish.
  */
 export async function fetchIodaConnectivity({
   fetchImpl = (...args) => globalThis.fetch(...args),
   nowMs = Date.now(),
   watchlist = IODA_WATCHLIST,
-  concurrency = CONCURRENCY,
+  batchSize = IODA_BATCH_SIZE,
+  requestTimeoutMs = IODA_REQUEST_TIMEOUT_MS,
+  maxAttempts = IODA_MAX_ATTEMPTS,
+  retryDelayMs = IODA_RETRY_DELAY_MS,
   fetchDeadlineAtMs = Infinity,
 } = {}) {
   let failedRequests = 0;
@@ -87,37 +141,70 @@ export async function fetchIodaConnectivity({
   const budgetTimer = Number.isFinite(stopAtMs)
     ? setTimeout(() => budget.abort(new Error('IODA: run budget spent')), Math.max(0, stopAtMs - Date.now()))
     : null;
-  const results = await allSettledWithConcurrency(watchlist, concurrency, async ([code, name]) => {
-    const scores = {};
-    for (const datasource of IODA_DATASOURCES) {
-      if (budget.signal.aborted || Date.now() >= stopAtMs) {
-        skippedRequests += 1;
-        scores[datasource] = { band: 'unknown', ratio: null, reason: 'fetch-failed' };
-        continue;
-      }
-      try {
-        const signal = AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), budget.signal]);
-        const series = await fetchSeries(fetchImpl, code, datasource, nowMs, signal);
-        scores[datasource] = scoreSeries(series, nowMs);
-      } catch (err) {
-        failedRequests += 1;
-        console.warn(`  ${err?.message || err}`);
-        scores[datasource] = { band: 'unknown', ratio: null, reason: 'fetch-failed' };
-      }
+
+  const scoresByCode = new Map(
+    watchlist.map(([code]) => [
+      code,
+      Object.fromEntries(IODA_DATASOURCES.map((ds) => [ds, { band: 'unknown', ratio: null, reason: 'fetch-failed' }])),
+    ]),
+  );
+
+  const chunks = chunkCountryCodes(watchlist, batchSize);
+  let pending = [];
+  for (const datasource of IODA_DATASOURCES) {
+    for (const codes of chunks) {
+      pending.push({ datasource, codes });
     }
-    return buildCountryRecord(code, name, scores);
-  });
-  if (budgetTimer) clearTimeout(budgetTimer);
-  // The mapper catches every request error, so each result is fulfilled.
-  const records = results.map((result) => result.value);
-  const budgetSpent = budget.signal.aborted || skippedRequests > 0;
+  }
+
+  const attempts = Number.isFinite(maxAttempts) && maxAttempts >= 1 ? Math.floor(maxAttempts) : 1;
+  try {
+    for (let attempt = 1; attempt <= attempts && pending.length > 0; attempt += 1) {
+      if (attempt > 1) {
+        if (budget.signal.aborted || Date.now() >= stopAtMs) break;
+        const waitMs = Number.isFinite(stopAtMs)
+          ? Math.min(retryDelayMs, Math.max(0, stopAtMs - Date.now()))
+          : retryDelayMs;
+        await sleepWithSignal(waitMs, budget.signal);
+        if (budget.signal.aborted || Date.now() >= stopAtMs) break;
+      }
+
+      const nextPending = [];
+      for (let i = 0; i < pending.length; i += 1) {
+        const task = pending[i];
+        if (budget.signal.aborted || Date.now() >= stopAtMs) {
+          if (attempt === 1) skippedRequests += pending.length - i;
+          break;
+        }
+        try {
+          const signal = AbortSignal.any([AbortSignal.timeout(requestTimeoutMs), budget.signal]);
+          const byCode = await fetchSeriesBatch(fetchImpl, task.codes, task.datasource, nowMs, signal);
+          for (const code of task.codes) {
+            scoresByCode.get(code)[task.datasource] = scoreSeries(byCode.get(code.toUpperCase()) ?? null, nowMs);
+          }
+        } catch (err) {
+          failedRequests += 1;
+          console.warn(`  IODA ${task.datasource} (${task.codes.length} countries, attempt ${attempt}/${attempts}): ${describeErr(err)}`);
+          if (!err?.nonRetryable && !budget.signal.aborted && Date.now() < stopAtMs) {
+            nextPending.push(task);
+          }
+        }
+      }
+      pending = nextPending;
+    }
+  } finally {
+    if (budgetTimer) clearTimeout(budgetTimer);
+  }
+
+  const records = watchlist.map(([code, name]) => buildCountryRecord(code, name, scoresByCode.get(code)));
   const skipped = skippedRequests > 0 ? `, ${skippedRequests} skipped at the run budget` : '';
 
   const measured = records.filter((record) => record.band !== 'unknown').length;
   if (measured < Math.ceil(watchlist.length * MIN_MEASURED_SHARE)) {
     const error = markPreservableFetchFailure(new Error(`IODA: only ${measured}/${watchlist.length} countries measured (${failedRequests} failed requests${skipped}); keeping last good`));
-    // A retry would start a fresh sweep with no time left before the deadline.
-    if (budgetSpent) error.nonRetryable = true;
+    // Retries already ran inside the run budget; letting runSeed retry would
+    // start another full sweep and risk breaching the outer fetch deadline.
+    error.nonRetryable = true;
     throw error;
   }
   console.log(`  IODA: ${measured}/${watchlist.length} countries measured, ${failedRequests} failed requests${skipped}`);

@@ -152,8 +152,26 @@ export function pickSeries(response, datasource) {
   return null;
 }
 
-/** The raw-signals URL for one country and datasource over the baseline window. */
-export function rawSignalsUrl(countryCode, datasource, nowMs) {
+/**
+ * Index a multi-country raw-signals response by uppercase country code for
+ * one datasource. Keeps the first matching series per country.
+ */
+export function indexSeriesByCountry(response, datasource) {
+  const byCode = new Map();
+  const groups = Array.isArray(response?.data) ? response.data : [];
+  for (const group of groups) {
+    for (const series of Array.isArray(group) ? group : [group]) {
+      if (!series || series.datasource !== datasource) continue;
+      const code = typeof series.entityCode === 'string' ? series.entityCode.trim().toUpperCase() : '';
+      if (code && !byCode.has(code)) byCode.set(code, series);
+    }
+  }
+  return byCode;
+}
+
+/** The raw-signals URL for one or more countries and one datasource over the baseline window. */
+export function rawSignalsBatchUrl(countryCodes, datasource, nowMs) {
+  const codes = countryCodes.map((code) => encodeURIComponent(code)).join(',');
   const until = Math.floor(nowMs / 1000);
   const from = until - BASELINE_DAYS * 86_400;
   const params = new URLSearchParams({
@@ -162,7 +180,12 @@ export function rawSignalsUrl(countryCode, datasource, nowMs) {
     datasource,
     maxPoints: String(MAX_POINTS),
   });
-  return `${IODA_API_BASE}/signals/raw/country/${encodeURIComponent(countryCode)}?${params}`;
+  return `${IODA_API_BASE}/signals/raw/country/${codes}?${params}`;
+}
+
+/** The raw-signals URL for one country and datasource over the baseline window. */
+export function rawSignalsUrl(countryCode, datasource, nowMs) {
+  return rawSignalsBatchUrl([countryCode], datasource, nowMs);
 }
 
 /**
