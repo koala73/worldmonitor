@@ -663,6 +663,13 @@ export async function dispatchToolsCall(
     legacyStatus: number,
     opts?: { retryAfter?: string; resetsAt?: string; retryAfterSeconds?: number; surface?: string },
   ): Promise<Response> => {
+    // A free account on a `wm_` key is told to buy an API plan: Pro would
+    // leave the key refused (apiAccess: false), as start_upgrade's default says.
+    if (context.kind === 'user_key' && freeAccountAllowance && !pausedAfterPaymentFailure
+      && (denial.reason === 'allowance-exhausted' || denial.reason === 'upgrade-required')
+      && !('paymentFailed' in denial)) {
+      denial = { ...denial, apiKey: true };
+    }
     await markEligibleIfCheckoutOffered();
     const builtDenial = buildMcpStructuredDenial(denial);
     const offerPlan = informOnly

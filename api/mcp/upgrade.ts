@@ -70,11 +70,15 @@ type McpUpgradeableReason = 'allowance-exhausted' | 'upgrade-required' | 'quota-
  * `paymentFailed` marks a spent free allowance whose owner is paused after a
  * failed renewal (#11213). It carries no `upgradeFrom`: checkout is blocked
  * while the hold lasts, so the denial points at the billing portal instead.
+ *
+ * `apiKey` marks a free account calling through a `wm_` API key. Every Pro
+ * plan has `apiAccess: false`, so buying Pro would leave the key refused; the
+ * copy and link name an API plan instead.
  */
 export type McpDenial =
-  | { reason: McpStaticDenialReason; upgradeFrom?: string }
+  | { reason: McpStaticDenialReason; upgradeFrom?: string; apiKey?: true }
   | { reason: 'allowance-exhausted'; paymentFailed: true; upgradeFrom?: undefined }
-  | { reason: 'upgrade-required'; planFeature: McpPlanFeature; upgradeFrom?: string }
+  | { reason: 'upgrade-required'; planFeature: McpPlanFeature; upgradeFrom?: string; apiKey?: true }
   | {
       reason: 'quota-exceeded';
       /** The daily limit the reservation ENFORCED, so copy and cap agree. */
@@ -189,6 +193,32 @@ const DENIAL_COPY: Record<McpStaticDenialReason, { message: string; nextStep: st
   },
 };
 
+/** The API plans section of the pricing page, for a free `wm_` key caller. */
+const API_PLANS_UPGRADE_URL = `${MCP_UPGRADE_URL}#api`;
+
+const API_KEY_NOT_PRO =
+  'Pro does not cover wm_ API keys; it applies when you sign in with a WorldMonitor account instead of an API key.';
+
+/**
+ * Copy for a free account calling through a `wm_` key. The allowance message
+ * is already a plain fact and stays shared; the tool message drops the Pro
+ * claim. `nextStep` names API Starter, which `start_upgrade` defaults to here.
+ */
+const API_KEY_DENIAL_COPY: Record<'allowance-exhausted' | 'upgrade-required', { message: string; nextStep: string }> = {
+  'allowance-exhausted': {
+    message: DENIAL_COPY['allowance-exhausted'].message,
+    nextStep:
+      'Wait until the next UTC day for another free allowance window, or upgrade to an API plan such as '
+      + `API Starter (api_starter) at the upgrade URL for a higher daily limit. ${API_KEY_NOT_PRO}`,
+  },
+  'upgrade-required': {
+    message: 'This tool is not in the free allowance. With a wm_ API key it needs an API plan.',
+    nextStep:
+      'The free allowance covers cached-data tools only. Call one of those, or upgrade to an API plan such as '
+      + `API Starter (api_starter) at the upgrade URL for the full tool set. ${API_KEY_NOT_PRO}`,
+  },
+};
+
 const PAYMENT_FAILED_ALLOWANCE_NEXT_STEP =
   `Paid access is paused after a failed payment. Update the payment method at ${BILLING_PORTAL_URL}, or wait for the next UTC day.`;
 
@@ -207,6 +237,13 @@ const PLAN_FEATURE_COPY: Record<McpPlanFeature, { message: string; nextStep: str
   },
 };
 
+/** `nextStep` for a plan-feature refusal to a free `wm_` key: only the API plan works there. */
+const API_KEY_PLAN_FEATURE_NEXT_STEP: Record<McpPlanFeature, string> = {
+  travelRiskAssessment:
+    'Upgrade to API Business at the upgrade URL to use this tool with a wm_ API key. '
+    + 'Every other tool the current plan includes still works.',
+};
+
 function isPlanFeature(value: unknown): value is McpPlanFeature {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PLAN_FEATURE_COPY, value);
 }
@@ -214,6 +251,7 @@ function isPlanFeature(value: unknown): value is McpPlanFeature {
 const PRO_BUSINESS_PLAN_HASH = '#plan-proBusiness';
 
 function planFeatureUpgradeUrl(denial: McpDenial & { planFeature: McpPlanFeature }): string {
+  if ('apiKey' in denial && denial.apiKey) return API_PLANS_UPGRADE_URL;
   const recommended = denial.upgradeFrom === undefined
     ? undefined
     : recommendedPlanForFeature(denial.upgradeFrom, denial.planFeature);
@@ -262,6 +300,7 @@ export const START_UPGRADE_NO_ACCOUNT_NEXT_STEP =
 export const INFORM_ONLY_MESSAGES: ReadonlyMap<string, string> = new Map([
   [SUBSCRIPTION_LAPSED_MESSAGE, 'Subscription lapsed. Re-authenticating will not help.'],
   [API_PLAN_REQUIRED_MESSAGE, 'API access subscription required. MCP with an API key needs an active API plan; a desktop key or a Pro-only account cannot use it.'],
+  [API_KEY_DENIAL_COPY['upgrade-required'].message, API_KEY_DENIAL_COPY['upgrade-required'].message],
 ]);
 
 const INFORM_ONLY_MESSAGE_BY_REASON: Partial<Record<McpDenialReason, string>> = {
@@ -394,11 +433,18 @@ export function buildMcpStructuredDenial(denial: McpDenial): {
       message: copy.message,
       data: {
         reason: denial.reason,
-        nextStep: copy.nextStep,
+        nextStep: denial.apiKey ? API_KEY_PLAN_FEATURE_NEXT_STEP[denial.planFeature] : copy.nextStep,
         upgradeUrl: planFeatureUpgradeUrl(denial),
         planFeature: denial.planFeature,
         ...checkoutHint(denial),
       },
+    };
+  }
+  if (denial.apiKey && (denial.reason === 'allowance-exhausted' || denial.reason === 'upgrade-required')) {
+    const keyCopy = API_KEY_DENIAL_COPY[denial.reason];
+    return {
+      message: keyCopy.message,
+      data: { reason: denial.reason, nextStep: keyCopy.nextStep, upgradeUrl: API_PLANS_UPGRADE_URL },
     };
   }
   const copy = DENIAL_COPY[denial.reason];
@@ -523,6 +569,9 @@ export function buildMcpToolResultRefusal(
       _meta: {
         'worldmonitor/refusal': {
           reason: data.reason,
+          // host-policy re-cleans this message by planFeature (#12443); without
+          // it the plan-feature fact is swapped for the generic Pro message.
+          ...('planFeature' in data ? { planFeature: data.planFeature } : {}),
           message,
           nextStep,
           ...(opts.resetsAt ? { resetsAt: opts.resetsAt } : {}),
@@ -578,7 +627,7 @@ export function buildMcpToolResultRefusal(
           message: built.message,
           nextStep: data.nextStep,
           upgradeUrl: data.upgradeUrl,
-          ctaLabel: 'Upgrade to Pro Business',
+          ctaLabel: 'apiKey' in input && input.apiKey ? 'View API plans' : 'Upgrade to Pro Business',
           ...(data.recommendedPlan ? { recommendedPlan: data.recommendedPlan } : {}),
           ...(data.checkoutTool ? { checkoutTool: data.checkoutTool } : {}),
         },
@@ -639,6 +688,7 @@ export function buildMcpToolResultRefusal(
         message: built.message,
         nextStep: data.nextStep,
         upgradeUrl: data.upgradeUrl,
+        ...('apiKey' in input && input.apiKey ? { ctaLabel: 'View API plans' } : {}),
         ...(data.recommendedPlan ? { recommendedPlan: data.recommendedPlan } : {}),
         ...(data.checkoutTool ? { checkoutTool: data.checkoutTool } : {}),
         ...(opts.resetsAt ? { resetsAt: opts.resetsAt } : {}),
