@@ -372,6 +372,7 @@ describe("metric adapters", () => {
     let peakActive = 0;
     let loginCalls = 0;
     let metricsCalls = 0;
+    let valuesCalls = 0;
     let pathCalls = 0;
     let eventDataCalls = 0;
 
@@ -402,6 +403,7 @@ describe("metric adapters", () => {
           );
         }
         if (url.includes("/event-data/values")) {
+          valuesCalls++;
           return new Response(JSON.stringify([{ value: "dashboard", total: 5 }]), { status: 200 });
         }
         if (url.includes("/event-data?")) {
@@ -444,6 +446,7 @@ describe("metric adapters", () => {
         windowStartMs: start,
         windowEndMs: end,
         eventNames: ["ev-a", "ev-b"],
+        propertySplits: [{ event: "ev-a", propertyName: "surface" }],
         exactPaths: ["/dashboard"],
         jointPropertyFilters: [{ id: "j1", event: "ev-b", match: { slot: "bloomberg" } }],
         username: "viewer",
@@ -472,9 +475,11 @@ describe("metric adapters", () => {
     expect(c.value?.totalsByJointFilter?.j1).toBe(3);
     expect(peakActive).toBeLessThanOrEqual(2);
     expect(loginCalls).toBe(1);
-    // 3 UTC days deduplicated across all 3 callers (instead of 9 metrics + 6 path calls)
+    // 3 UTC days deduplicated across all 3 callers (instead of 9 metrics, 6 values, 6 path calls)
     expect(metricsCalls).toBe(3);
+    expect(valuesCalls).toBe(3);
     expect(pathCalls).toBe(3);
+    expect(b.value?.totalsByProperty?.["ev-a"]?.surface?.dashboard).toBe(15);
     // Raw /event-data pages are NOT cached across specs (3 days x 2 callers = 6)
     expect(eventDataCalls).toBe(6);
     expect(UMAMI_SHARED_MAX_CONCURRENCY).toBeGreaterThanOrEqual(1);
@@ -622,5 +627,161 @@ describe("metric adapters", () => {
     expect(resA.value?.totals["ev-a"]).toBe(11);
     expect(resB.value?.totals["ev-a"]).toBe(29);
     expect(metricsCalls).toBe(2);
+  });
+
+  test("umami coordinator isolates distinct fetchImpls, prevents cancelled completions from overwriting cache, enforces deadlines on cache hits, and skips caching unexpected_shape responses", async () => {
+    const start = Date.parse("2026-12-12T00:00:00Z");
+    const end = Date.parse("2026-12-13T00:00:00Z");
+    const coordinator = createUmamiCoordinator({ maxConcurrency: 2, deadlineMs: Date.now() + 60_000 });
+
+    // 1. Distinct fetchImpl transports never share login tokens or GET cache entries
+    const makeTransport = (val: number) => async (url: string) =>
+      url.endsWith("/api/auth/login")
+        ? new Response(JSON.stringify({ token: "same-tok" }), { status: 200 })
+        : new Response(JSON.stringify([{ x: "ev-a", y: val }]), { status: 200 });
+    const [t1, t2] = await Promise.all([
+      fetchUmamiDailyEvents({
+        windowStartMs: start,
+        windowEndMs: end,
+        eventNames: ["ev-a"],
+        username: "viewer",
+        password: "pw",
+        fetchImpl: makeTransport(10),
+        coordinator,
+      }),
+      fetchUmamiDailyEvents({
+        windowStartMs: start,
+        windowEndMs: end,
+        eventNames: ["ev-a"],
+        username: "viewer",
+        password: "pw",
+        fetchImpl: makeTransport(42),
+        coordinator,
+      }),
+    ]);
+    expect(t1.value?.totals["ev-a"]).toBe(10);
+    expect(t2.value?.totals["ev-a"]).toBe(42);
+
+    // 2. Expired budget rejects with deadline_exceeded even when token + metrics are cached
+    const warmTransport = makeTransport(77);
+    const warm1 = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: end,
+      eventNames: ["ev-a"],
+      username: "viewer",
+      password: "pw",
+      fetchImpl: warmTransport,
+      coordinator,
+    });
+    expect(warm1.error).toBeNull();
+    const expired = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: end,
+      eventNames: ["ev-a"],
+      username: "viewer",
+      password: "pw",
+      fetchImpl: warmTransport,
+      coordinator,
+      budgetMs: 0,
+    });
+    expect(expired.value).toBeNull();
+    expect(expired.error?.code).toBe("deadline_exceeded");
+
+    // 3. Cancelled request resolving late must not overwrite a newer replacement's cached value
+    let resolveLate!: (res: Response) => void;
+    let lateCalls = 0;
+    const lateFetch = async () => {
+      lateCalls++;
+      if (lateCalls === 1) {
+        return await new Promise<Response>((resolve) => {
+          resolveLate = resolve;
+        });
+      }
+      return new Response(JSON.stringify([{ x: "fresh", y: 2 }]), { status: 200 });
+    };
+    const ctrl = new AbortController();
+    const first = coordinator.fetchCachedJson<unknown>({
+      url: "https://example.test/late-overwrite",
+      headers: { Authorization: "Bearer tok" },
+      label: "umami metrics (2026-12-12)",
+      fetchImpl: lateFetch,
+      deadlineMs: Date.now() + 30_000,
+      perRequestTimeoutMs: 10_000,
+      signal: ctrl.signal,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    ctrl.abort();
+    await expect(first).rejects.toMatchObject({ code: "aborted" });
+
+    const replacement = await coordinator.fetchCachedJson<unknown>({
+      url: "https://example.test/late-overwrite",
+      headers: { Authorization: "Bearer tok" },
+      label: "umami metrics (2026-12-12)",
+      fetchImpl: lateFetch,
+      deadlineMs: Date.now() + 30_000,
+      perRequestTimeoutMs: 10_000,
+    });
+    expect(replacement).toEqual([{ x: "fresh", y: 2 }]);
+
+    // Now the cancelled first fetch resolves late with stale data
+    resolveLate(new Response(JSON.stringify([{ x: "stale", y: 999 }]), { status: 200 }));
+    await new Promise((r) => setTimeout(r, 10));
+
+    const afterLate = await coordinator.fetchCachedJson<unknown>({
+      url: "https://example.test/late-overwrite",
+      headers: { Authorization: "Bearer tok" },
+      label: "umami metrics (2026-12-12)",
+      fetchImpl: lateFetch,
+      deadlineMs: Date.now() + 30_000,
+      perRequestTimeoutMs: 10_000,
+    });
+    expect(afterLate).toEqual([{ x: "fresh", y: 2 }]);
+    expect(lateCalls).toBe(2);
+
+    // 4. Invalid HTTP 200 response rejected as unexpected_shape is NOT cached
+    let splitAttempts = 0;
+    const flakySplitFetch = async (url: string) => {
+      if (url.endsWith("/api/auth/login")) {
+        return new Response(JSON.stringify({ token: "flaky-tok" }), { status: 200 });
+      }
+      if (url.includes("/metrics?")) {
+        return new Response(JSON.stringify([{ x: "checkout-start", y: 5 }]), { status: 200 });
+      }
+      if (url.includes("/event-data/values")) {
+        splitAttempts++;
+        if (splitAttempts === 1) {
+          return new Response(JSON.stringify({ error: "transient_object" }), { status: 200 });
+        }
+        return new Response(JSON.stringify([{ value: "dashboard", total: 5 }]), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
+
+    const bad = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: end,
+      eventNames: ["checkout-start"],
+      propertySplits: [{ event: "checkout-start", propertyName: "surface" }],
+      username: "viewer",
+      password: "pw",
+      fetchImpl: flakySplitFetch,
+      coordinator,
+    });
+    expect(bad.value).toBeNull();
+    expect(bad.error?.code).toBe("unexpected_shape");
+
+    const recovered = await fetchUmamiDailyEvents({
+      windowStartMs: start,
+      windowEndMs: end,
+      eventNames: ["checkout-start"],
+      propertySplits: [{ event: "checkout-start", propertyName: "surface" }],
+      username: "viewer",
+      password: "pw",
+      fetchImpl: flakySplitFetch,
+      coordinator,
+    });
+    expect(recovered.error).toBeNull();
+    expect(recovered.value?.totalsByProperty?.["checkout-start"]?.surface?.dashboard).toBe(5);
+    expect(splitAttempts).toBe(2);
   });
 });
