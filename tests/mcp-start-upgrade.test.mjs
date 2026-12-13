@@ -450,7 +450,7 @@ describe('denials raised by dispatch carry the hint', () => {
     assert.equal(keyExhausted.body.error.data.reason, 'allowance-exhausted');
     assert.equal(keyExhausted.body.error.data.recommendedPlan, undefined);
     assert.equal(keyExhausted.body.error.data.checkoutTool, undefined);
-    assert.equal(keyExhausted.body.error.data.upgradeUrl, MCP_UPGRADE_URL);
+    assert.equal(keyExhausted.body.error.data.upgradeUrl, `${MCP_UPGRADE_URL}#api`);
     assert.deepEqual(markedKey, []);
 
     const keyGated = await invoke(
@@ -464,8 +464,67 @@ describe('denials raised by dispatch carry the hint', () => {
     assert.equal(keyGated.body.error.data.reason, 'upgrade-required');
     assert.equal(keyGated.body.error.data.recommendedPlan, undefined);
     assert.equal(keyGated.body.error.data.checkoutTool, undefined);
-    assert.equal(keyGated.body.error.data.upgradeUrl, MCP_UPGRADE_URL);
+    assert.equal(keyGated.body.error.data.upgradeUrl, `${MCP_UPGRADE_URL}#api`);
     assert.deepEqual(markedKey, []);
+  });
+
+  // A free wm_ key cannot be upgraded by buying Pro: every Pro plan has
+  // apiAccess: false, so the key is refused after payment. The refusal must
+  // name an API plan, as start_upgrade's default (api_starter) does.
+  it('points a free wm_ key at an API plan, not Pro, on every envelope', async () => {
+    const travelTool = TOOL_REGISTRY.find((tool) => tool._planFeature === 'travelRiskAssessment');
+    const API_PLANS_URL = `${MCP_UPGRADE_URL}#api`;
+    const cases = [
+      { tool: FREE_ACCOUNT_CACHE_TOOL, pipelineOpts: { initialCount: 5 }, reason: 'allowance-exhausted', plan: /api_starter/ },
+      { tool: SUBSCRIPTION_TOOL, reason: 'upgrade-required', plan: /api_starter/ },
+      { tool: travelTool, reason: 'upgrade-required', plan: /API Business/ },
+    ];
+    for (const { tool, pipelineOpts, reason, plan } of cases) {
+      const label = `${tool.name} ${reason}`;
+      const legacy = await invoke(fixture({ planKey: 'free', kind: 'user_key', pipelineOpts }).deps, callBody(tool.name, {}));
+      const { message, data } = legacy.body.error;
+      assert.equal(data.reason, reason, label);
+      assert.doesNotMatch(message, /\bPro subscription\b/, label);
+      assert.doesNotMatch(data.nextStep, /upgrade to Pro\b|subscribe to Pro\b|Pro Business/, label);
+      assert.match(data.nextStep, plan, label);
+      assert.equal(data.upgradeUrl, API_PLANS_URL, label);
+      assert.equal(data.recommendedPlan, undefined, label);
+
+      const modern = await mcpHandler(
+        proReq('POST', callBody(tool.name, {}), { 'MCP-Protocol-Version': '2025-11-25', 'User-Agent': 'codex-mcp-client/1.0' }),
+        fixture({ planKey: 'free', kind: 'user_key', pipelineOpts }).deps,
+      );
+      const result = (await modern.json()).result;
+      const refusal = result._meta['worldmonitor/refusal'];
+      assert.equal(result.isError, true, label);
+      assert.equal(refusal.reason, reason, label);
+      assert.doesNotMatch(result.content[0].text, /\bPro subscription\b|upgrade to Pro\b|subscribe to Pro\b|Upgrade to Pro Business/, label);
+      assert.match(result.content[0].text, plan, label);
+      assert.equal(refusal.upgradeUrl, API_PLANS_URL, label);
+      if (refusal.ctaLabel !== undefined) assert.equal(refusal.ctaLabel, 'View API plans', label);
+
+      // ChatGPT keeps the inform-only posture: no plan link, no Pro claim.
+      const chatGpt = await mcpHandler(
+        proReq('POST', callBody(tool.name, {}), { 'MCP-Protocol-Version': '2025-11-25', 'User-Agent': 'openai-mcp/1.0.0' }),
+        fixture({ planKey: 'free', kind: 'user_key', pipelineOpts }).deps,
+      );
+      const cgText = JSON.stringify(await chatGpt.json());
+      assert.doesNotMatch(cgText, /worldmonitor\.app\/pro|start_upgrade|\bPro subscription\b|\$\d/, label);
+    }
+
+    // #12443: ChatGPT's plan-feature refusal keeps the plan fact for OAuth too.
+    const cgOauth = await mcpHandler(
+      proReq('POST', callBody(travelTool.name, {}), { 'MCP-Protocol-Version': '2025-11-25', 'User-Agent': 'openai-mcp/1.0.0' }),
+      fixture({ planKey: 'free', kind: 'pro' }).deps,
+    );
+    const cgRefusal = (await cgOauth.json()).result._meta['worldmonitor/refusal'];
+    assert.equal(cgRefusal.planFeature, 'travelRiskAssessment');
+    assert.match(cgRefusal.message, /^Travel risk assessment drafts are included in the Pro Business/);
+
+    // OAuth free accounts keep the MCP Pro offer unchanged.
+    const oauth = await invoke(fixture({ planKey: 'free', kind: 'pro' }).deps, callBody(SUBSCRIPTION_TOOL.name, {}));
+    assert.match(oauth.body.error.message, /^This tool requires a WorldMonitor Pro subscription\. Upgrade at the \$14\.99\/mo MCP Pro rate/);
+    assert.equal(oauth.body.error.data.recommendedPlan, 'pro_monthly_mcp');
   });
 
   it('a lapsed paid row on the free allowance is still upgraded as free', async () => {
