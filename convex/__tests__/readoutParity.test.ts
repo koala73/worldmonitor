@@ -9,6 +9,7 @@ import {
 } from "../lifecycle/readout";
 import { errorAdapterResult, okAdapterResult } from "../readouts/adapters/index";
 import type { PreclassifierSummary, ScoreLogRow } from "../readouts/adapters/redisShadow";
+import { finalizeSpecEvaluation } from "../readouts/dispatch";
 import { renderDailyDigestEmail } from "../readouts/renderDigest";
 import {
   CURRENT_FEED_CAP,
@@ -410,50 +411,67 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(stale.immediateAlerts[0]?.eventKey).toBe("stale_deliveries");
   });
 
-  test("#12383 alert-preclassifier-loss live window restarts at 2026-12-12, the first full day after the #12328 Google proxy fix", async () => {
-    expect(PRECLASSIFIER_WINDOW).toEqual({ start: "2026-12-12", days: 7 });
+  test("#12383 alert-preclassifier-loss live window restarts at 2026-12-15, the first full day after the Google retry fix", async () => {
+    expect(PRECLASSIFIER_WINDOW).toEqual({ start: "2026-12-15", days: 7 });
     const days = windowDays();
     expect(days).toEqual([
-      "2026-12-12",
-      "2026-12-13",
-      "2026-12-14",
       "2026-12-15",
       "2026-12-16",
       "2026-12-17",
       "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+      "2026-12-21",
     ]);
     expect(alertPreclassifierLossSpec.window).toEqual({
       kind: "fixed",
-      startMs: Date.parse("2026-12-12T00:00:00Z"),
-      endMs: Date.parse("2026-12-19T00:00:00Z"),
+      startMs: Date.parse("2026-12-15T00:00:00Z"),
+      endMs: Date.parse("2026-12-22T00:00:00Z"),
       days: 7,
     });
 
-    // The 2026-12-14 12:15 UTC audit settles 2026-12-12. The live spec must read
-    // the new window's keys, so that digest shows day 1 of 7, not a finished
-    // INCONCLUSIVE window.
-    const requestBodies: string[] = [];
-    const audited = await alertPreclassifierLossSpec.evaluate({
-      now: Date.parse("2026-12-14T14:35:00Z"),
-      date: "2026-12-14",
-      period: "2026-12-14",
-      budgetMs: 30_000,
-      env: { UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "rtok" },
-      fetchImpl: async (_url, init) => {
-        requestBodies.push(String(init?.body));
-        const summaries = days.map((d) => (d === "2026-12-12" ? JSON.stringify(makeCleanPreclassifierDay(d)) : null));
-        return new Response(
-          JSON.stringify([{ result: summaries }, { result: days.map(() => null) }]),
-          { status: 200 },
-        );
-      },
-    });
-    const [summaryMget] = JSON.parse(requestBodies[0]!) as string[][];
-    expect(summaryMget?.slice(1).map((key) => key.slice(-10))).toEqual(days);
-    expect(audited.verdict).toBe("PASS");
-    expect(audited.phase).toBe("running");
-    expect(audited.needsAction).toBe(false);
-    expect(audited.windowProgress).toBe("day 1 of 7 audited");
+    // Runs the spec the way dispatch does: evaluate, then finalizeSpecEvaluation,
+    // which holds a mid-window PASS at INCONCLUSIVE until the window ends.
+    const delivered = async (now: number, date: string, cleanDays: string[]) => {
+      const requestBodies: string[] = [];
+      const raw = await alertPreclassifierLossSpec.evaluate({
+        now,
+        date,
+        period: date,
+        budgetMs: 30_000,
+        env: { UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "rtok" },
+        fetchImpl: async (_url, init) => {
+          requestBodies.push(String(init?.body));
+          const summaries = days.map((d) => (cleanDays.includes(d) ? JSON.stringify(makeCleanPreclassifierDay(d)) : null));
+          return new Response(
+            JSON.stringify([{ result: summaries }, { result: days.map(() => null) }]),
+            { status: 200 },
+          );
+        },
+      });
+      const [summaryMget] = JSON.parse(requestBodies[0]!) as string[][];
+      expect(summaryMget?.slice(1).map((key) => key.slice(-10))).toEqual(days);
+      return { raw, shown: finalizeSpecEvaluation(alertPreclassifierLossSpec, raw, now) };
+    };
+
+    // The 2026-12-14 and 2026-12-15 digests come before any day of the window
+    // has settled: waiting, with nothing to act on.
+    for (const date of ["2026-12-14", "2026-12-15"]) {
+      const waiting = await delivered(Date.parse(`${date}T02:00:00Z`), date, []);
+      expect(waiting.shown.verdict).toBe("INCONCLUSIVE");
+      expect(waiting.shown.phase).toBe("running");
+      expect(waiting.shown.needsAction).toBe(false);
+      expect(waiting.shown.guardrails.filter((g) => g.triggered)).toEqual([]);
+    }
+
+    // The 2026-12-17 12:15 UTC audit settles 2026-12-15. A clean day 1 is a raw
+    // PASS, and the digest shows INCONCLUSIVE until the window ends.
+    const dayOne = await delivered(Date.parse("2026-12-17T14:35:00Z"), "2026-12-17", ["2026-12-15"]);
+    expect(dayOne.raw.verdict).toBe("PASS");
+    expect(dayOne.shown.verdict).toBe("INCONCLUSIVE");
+    expect(dayOne.shown.phase).toBe("running");
+    expect(dayOne.shown.needsAction).toBe(false);
+    expect(dayOne.shown.windowProgress).toBe("day 1 of 7 audited");
   });
 
   test("#11625 alert-preclassifier-loss parity: gap boundaries, failure sentinel -> BROKEN, Days 1-6 KILL stays running then Day 7 final, 7/7 clean -> close #11492", () => {
