@@ -62,21 +62,6 @@ export function __resetKeyPrefixCacheForTests(): void {
 
 export type CacheReadResult = { status: 'hit'; value: unknown } | { status: 'miss' } | { status: 'error'; error: unknown };
 
-export interface RedisCallOptions {
-  /** Tightens (never extends) the default Redis timeout for this operation. */
-  timeoutMs?: number;
-  /** Optional caller abort signal so request cancellation aborts the underlying HTTP call. */
-  signal?: AbortSignal;
-}
-
-function buildRedisFetchSignal(defaultCapMs: number, options?: RedisCallOptions): AbortSignal {
-  const effectiveMs = typeof options?.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
-    ? Math.min(defaultCapMs, Math.max(1, Math.ceil(options.timeoutMs)))
-    : defaultCapMs;
-  const timeoutSignal = AbortSignal.timeout(effectiveMs);
-  return options?.signal ? AbortSignal.any([timeoutSignal, options.signal]) : timeoutSignal;
-}
-
 /**
  * Cache read that keeps "miss" and "error" distinguishable. `getCachedJson`
  * collapses both to `null`, which is right for callers that degrade the same
@@ -92,11 +77,7 @@ async function readCachedJsonInternal(
   key: string,
   raw = false,
   unwrapSeedEnvelope = true,
-  options?: RedisCallOptions,
 ): Promise<CacheReadResult> {
-  if (options?.signal?.aborted) {
-    return { status: 'error', error: options.signal.reason ?? new DOMException('Aborted', 'AbortError') };
-  }
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     try {
       const { sidecarCacheGet } = await import('./sidecar-cache.js');
@@ -114,7 +95,7 @@ async function readCachedJsonInternal(
     const finalKey = raw ? key : prefixKey(key);
     const resp = await fetch(`${url}/get/${encodeURIComponent(finalKey)}`, {
       headers: { Authorization: `Bearer ${token}` },
-      signal: buildRedisFetchSignal(REDIS_OP_TIMEOUT_MS, options),
+      signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
     });
     if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
     const data = (await resp.json()) as { result?: string; error?: string };
@@ -133,8 +114,8 @@ async function readCachedJsonInternal(
   }
 }
 
-export async function readCachedJson(key: string, raw = false, options?: RedisCallOptions): Promise<CacheReadResult> {
-  return readCachedJsonInternal(key, raw, true, options);
+export async function readCachedJson(key: string, raw = false): Promise<CacheReadResult> {
+  return readCachedJsonInternal(key, raw, true);
 }
 
 /** Status-aware read that preserves the runSeed contract envelope. */
@@ -254,8 +235,8 @@ export async function getCachedRawString(key: string): Promise<string | null> {
   }
 }
 
-export async function getCachedJson(key: string, raw = false, options?: RedisCallOptions): Promise<unknown | null> {
-  const read = await readCachedJson(key, raw, options);
+export async function getCachedJson(key: string, raw = false): Promise<unknown | null> {
+  const read = await readCachedJson(key, raw);
   if (read.status === 'hit') return read.value;
   if (read.status === 'error') logCacheReadError(key, read.error);
   return null;
@@ -269,14 +250,7 @@ export async function getCachedEnvelopeJson(key: string, raw = false): Promise<u
   return null;
 }
 
-export async function setCachedJson(
-  key: string,
-  value: unknown,
-  ttlSeconds: number,
-  raw = false,
-  options?: RedisCallOptions,
-): Promise<boolean> {
-  if (options?.signal?.aborted) return false;
+export async function setCachedJson(key: string, value: unknown, ttlSeconds: number, raw = false): Promise<boolean> {
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     const { sidecarCacheSet } = await import('./sidecar-cache.js');
     return sidecarCacheSet(key, value, ttlSeconds);
@@ -303,7 +277,7 @@ export async function setCachedJson(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(['SET', finalKey, JSON.stringify(value), 'EX', String(ttlSeconds)]),
-      signal: buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, options),
+      signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
     });
     const data = (await resp.json().catch(() => null)) as {
       result?: string;
@@ -333,9 +307,7 @@ export async function setCachedJsonIfAbsent(
   ttlSeconds: number,
   raw = false,
   onError?: (error: unknown) => void,
-  options?: RedisCallOptions,
 ): Promise<boolean> {
-  if (options?.signal?.aborted) return false;
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     const { sidecarCacheSetIfAbsent } = await import('./sidecar-cache.js');
     return sidecarCacheSetIfAbsent(key, value, ttlSeconds);
@@ -354,7 +326,7 @@ export async function setCachedJsonIfAbsent(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(['SET', finalKey, JSON.stringify(value), 'EX', String(ttlSeconds), 'NX']),
-      signal: buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, options),
+      signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
     });
     const data = (await resp.json().catch(() => null)) as {
       result?: string | null;
@@ -842,9 +814,7 @@ export async function runRedisPipeline(
   commands: RedisPipelineCommand[],
   raw = false,
   timeoutMs?: number,
-  signal?: AbortSignal,
 ): Promise<RedisCommandResult[]> {
-  if (signal?.aborted) return [];
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') return [];
   if (commands.length === 0) return [];
 
@@ -860,7 +830,7 @@ export async function runRedisPipeline(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, { timeoutMs, signal }),
+      signal: AbortSignal.timeout(resolvePipelineTimeoutMs(timeoutMs)),
     });
     if (!response.ok) {
       console.warn(`[redis] runRedisPipeline HTTP ${response.status}`);
@@ -881,9 +851,7 @@ export async function runRedisTransaction(
   commands: RedisPipelineCommand[],
   raw = false,
   timeoutMs?: number,
-  signal?: AbortSignal,
 ): Promise<RedisCommandResult[]> {
-  if (signal?.aborted) return [];
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') return [];
   if (commands.length === 0) return [];
 
@@ -900,7 +868,7 @@ export async function runRedisTransaction(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, { timeoutMs, signal }),
+      signal: AbortSignal.timeout(resolvePipelineTimeoutMs(timeoutMs)),
     });
     if (!response.ok) {
       console.warn(`[redis] runRedisTransaction HTTP ${response.status}`);
