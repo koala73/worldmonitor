@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, type TestContext } from 'node:test';
 
 import {
   FEED_REFRESH_AFTER_MS,
@@ -25,6 +25,17 @@ const originalFetch = globalThis.fetch;
 const rss = (titles: string[]) => `<?xml version="1.0"?><rss><channel>${titles.map((title, i) => `<item>
   <title>${title}</title><link>https://feeds.example.org/story-${i}</link>
   <pubDate>${new Date(Date.now() - (i + 1) * 3_600_000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`;
+
+// Runs the test's clock the given time after FEED's latest refresh slot, so
+// whether an entry is due does not depend on when the suite runs.
+function clockAfterRefreshSlot(t: TestContext, sinceSlot: number) {
+  const realNow = Date.now;
+  const now = realNow();
+  const elapsed = (((now - feedRefreshPhaseMs(FEED.url)) % FEED_REFRESH_AFTER_MS) + FEED_REFRESH_AFTER_MS) % FEED_REFRESH_AFTER_MS;
+  const skew = (sinceSlot - elapsed + FEED_REFRESH_AFTER_MS) % FEED_REFRESH_AFTER_MS;
+  Date.now = () => realNow() + skew;
+  t.after(() => { Date.now = realNow; });
+}
 
 type Upstream = (request: { headers: Headers }) => Response;
 let redis: FakeRedisState;
@@ -199,9 +210,10 @@ describe('feed cache background refresh', () => {
     assert.equal(cachedEntry().items[0]?.title, 'Newer story', 'the next build reads the refreshed parse');
   });
 
-  it('does not ask upstream when the parse is fresh', async () => {
+  it('does not ask upstream when the parse was confirmed since its latest refresh slot', async (t) => {
+    clockAfterRefreshSlot(t, 30_000);
     install(() => { throw new Error('upstream must not be called'); });
-    seed(await parsed(['Story'], { fetchedAt: Date.now() - 60_000 }));
+    seed(await parsed(['Story'], { fetchedAt: Date.now() - 20_000 }));
     await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(upstreamCalls.length, 0);
