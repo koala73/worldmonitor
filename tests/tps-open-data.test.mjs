@@ -185,6 +185,25 @@ describe('TPS Open Data pagination and semantics (#7012, #7036)', () => {
     assert.equal(result.snapshot.records.length, 2);
   });
 
+  it('retries a stalled ArcGIS body once but rejects malformed JSON immediately', async () => {
+    let reads = 0;
+    const fetchImpl = async () => {
+      reads++;
+      if (reads === 1) {
+        const stalled = new Response();
+        stalled.arrayBuffer = async () => { throw new DOMException('timed out', 'TimeoutError'); };
+        return stalled;
+      }
+      return jsonResponse({ features: [feature({ newestReportDate: REPORT })] });
+    };
+    assert.equal(await fetchTpsMciNewestReportDate({ fetchImpl }), REPORT);
+    assert.equal(reads, 2);
+    await assert.rejects(fetchTpsMciNewestReportDate({
+      fetchImpl: async () => { reads++; return new Response('{'); },
+    }), /malformed_json:mci:newest/);
+    assert.equal(reads, 3);
+  });
+
   it('caps both ArcGIS attempts and stays inside smaller caller budgets', async (t) => {
     const deadlines = [];
     t.mock.method(AbortSignal, 'timeout', ms => {

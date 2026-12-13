@@ -501,9 +501,9 @@ async function fetchTpsJson(url, {
 }) {
   if (!isAllowedUrl(url)) throw new TpsOpenDataError(`host_not_allowlisted:${label}`);
   return withSourceRequestDiagnostics({ source: 'tps', stage: label, attempt }, async observe => {
-    let resp;
+    const signal = AbortSignal.timeout(timeoutMs);
     try {
-      resp = await fetchImpl(url, {
+      const resp = await fetchImpl(url, {
         method: form ? 'POST' : 'GET',
         headers: {
           Accept: 'application/json',
@@ -511,24 +511,25 @@ async function fetchTpsJson(url, {
           ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
         },
         ...(form ? { body: form.toString() } : {}),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
         redirect: 'error',
       });
+      observe(resp);
+      if (!resp.ok) throw new TpsOpenDataError(`http_${resp.status}:${label}`, { status: resp.status });
+      return await readLimitedJson(resp, maxBytes, label);
     } catch (err) {
+      if (err instanceof TpsOpenDataError) throw err;
       const message = `${err?.message || err}`;
-      if (err?.name === 'TimeoutError' || /timeout|aborted/i.test(message)) {
+      if (signal.aborted || err?.name === 'TimeoutError' || /timeout|aborted/i.test(message)) {
         throw new TpsOpenDataError(`timeout:${label}`, { cause: err });
       }
       throw new TpsOpenDataError(`fetch_failed:${label}`, { cause: err });
     }
-    observe(resp);
-    if (!resp.ok) throw new TpsOpenDataError(`http_${resp.status}:${label}`, { status: resp.status });
-    return readLimitedJson(resp, maxBytes, label);
   });
 }
 
 async function fetchArcGisJson(url, options) {
-  // ArcGIS can stall before headers on any read. Retry that read only, including
+  // ArcGIS can stall before headers or mid-body. Retry that read only, including
   // read-only query POSTs, so a late stall never restarts the frozen ID walk.
   // Metadata, newest date, IDs and three pages fit the 140s bundle fetch budget
   // even if each needs both 10s attempts. Respect smaller caller budgets.
