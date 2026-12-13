@@ -554,7 +554,7 @@ docker image rm ghcr.io/koala73/worldmonitor-seeders:main
 Podman:
 
 ```bash
-uvx podman-compose --profile '*' down -v
+uvx podman-compose --profile seeders down -v
 podman image rm ghcr.io/koala73/worldmonitor-selfhosted:main ghcr.io/koala73/worldmonitor-ais-relay:main ghcr.io/koala73/worldmonitor-redis-rest:main docker.io/redis:7-alpine
 podman image rm ghcr.io/koala73/worldmonitor-seeders:main  # if you used the seeders profile
 ```
@@ -584,7 +584,7 @@ docker compose --profile '*' down
 Or, for Podman:
 
 ```bash
-uvx podman-compose --profile '*' down
+uvx podman-compose --profile seeders down
 ```
 
 The `redis-data` volume survives. If you later decide to delete it, the
