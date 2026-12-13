@@ -70,7 +70,7 @@ async function startUpstash(t) {
   const queued = [];
   const apiFanout = [];
   // `coverage` maps a publisher-coverage key to [family, last seen] pairs.
-  const state = { failLpush: false, failLpushCount: 0, failSetNx: false, truncateDel: false, failDel: false, lpushDelayMs: 0, coverage: new Map() };
+  const state = { failLpush: false, failLpushCount: 0, failSetNx: false, truncateDel: false, failDel: false, lpushDelayMs: 0, failSetEx: false, coverage: new Map() };
   const run = (command) => {
     const [name, key, value, ...rest] = command;
     if (name === 'GET') return store.has(key) ? store.get(key).value : null;
@@ -85,6 +85,8 @@ async function startUpstash(t) {
     }
     if (name === 'SET') {
       if (rest.includes('NX') && state.failSetNx) return 'ERR simulated outage';
+      // `failSetEx` refuses a story claim's expiry write, as a pipeline row error.
+      if (!rest.includes('NX') && state.failSetEx && key.startsWith('wm:notif:scan-dedup:')) return { error: 'ERR simulated outage' };
       if (rest.includes('NX') && store.has(key)) return null;
       const ex = rest.indexOf('EX');
       store.set(key, { value, ttl: ex >= 0 ? Number(rest[ex + 1]) : null });
@@ -113,7 +115,10 @@ async function startUpstash(t) {
     if (state.lpushDelayMs && Array.isArray(command) && command[0] === 'LPUSH') await new Promise((resolve) => setTimeout(resolve, state.lpushDelayMs));
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/pipeline') {
-      return res.end(JSON.stringify((Array.isArray(command) ? command : []).map((row) => ({ result: run(row) }))));
+      return res.end(JSON.stringify((Array.isArray(command) ? command : []).map((row) => {
+        const out = run(row);
+        return out && typeof out === 'object' && 'error' in out ? out : { result: out };
+      })));
     }
     if (state.truncateDel && Array.isArray(command) && command[0] === 'DEL') {
       // Apply the delete, then drop the connection after the headers, so the
@@ -507,6 +512,26 @@ test('a feed repeating the credited title verbatim does not alert the story agai
   await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
   await cycle([{ title: OWN_TAIL_TITLE, source: 'An Unlisted Aggregator' }]);
   assert.deepEqual(titles(upstash.alerts()), [OWN_TAIL_TITLE], output());
+});
+
+test('a whole-title claim with under a second left still ends the bare claim with it', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  // TTL rounds to the second, so a claim about to expire reads as 0.
+  for (const key of claimKeys(OWN_TAIL_TITLE)) upstash.store.set(key, { value: '1', ttl: 0 });
+  await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  assert.deepEqual(titles(upstash.alerts()), [], output());
+  assert.deepEqual(heldClaims(upstash.store, GAZA_HEADLINE).map((claim) => claim.ttl), [1], output());
+});
+
+test('a bare claim whose expiry copy fails is released, not held for a new day', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  for (const key of claimKeys(OWN_TAIL_TITLE)) upstash.store.set(key, { value: '1', ttl: 3_600 });
+  upstash.state.failSetEx = true;
+  await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  assert.deepEqual(titles(upstash.alerts()), [], output());
+  // The whole-title claim still stops the story; the bare one is gone.
+  assert.deepEqual(heldClaims(upstash.store, GAZA_HEADLINE), [], output());
+  assert.equal(heldClaims(upstash.store, OWN_TAIL_TITLE).length, 3);
 });
 
 test('a copy stopped by the bare headline\'s claim takes the whole-title claim too', async (t) => {

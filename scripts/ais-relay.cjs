@@ -1113,12 +1113,15 @@ function rememberUnreleasedDedupClaim(key, ttlSeconds) {
 
 // Whether the story claim `source` is held. When it is, `target` gets the time
 // it has left, so one story's two claims (#12434) end together and neither
-// starts a day of its own. An unreadable claim counts as free.
+// starts a day of its own. An unreadable claim counts as free; `synced` is
+// false when the expiry write did not land.
 async function shareStoryClaimExpiry(source, target, { onlyIfAbsent = false } = {}) {
   const left = (await upstashPipeline([['TTL', source]], { timeoutMs: 1500 }))?.[0]?.result;
-  if (typeof left !== 'number' || left === -2) return false;
-  if (left > 0) await upstashPipeline([['SET', target, '1', 'EX', String(left), ...(onlyIfAbsent ? ['NX'] : [])]], { timeoutMs: 1500 });
-  return true;
+  if (typeof left !== 'number' || left === -2) return { held: false, synced: true };
+  if (left === -1) return { held: true, synced: true };
+  // TTL rounds to the second, so 0 means under half a second is left.
+  const rows = await upstashPipeline([['SET', target, '1', 'EX', String(Math.max(left, 1)), ...(onlyIfAbsent ? ['NX'] : [])]], { timeoutMs: 1500 });
+  return { held: true, synced: Array.isArray(rows) && rows.length === 1 && !rows[0]?.error };
 }
 
 // Publishes in flight per dedup key (key -> settled promise of the last one).
@@ -1176,8 +1179,12 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       // The existing claim is ours and was never queued: take it again.
       if (dedupResult === 'duplicate' && holdsUnreleasedDedupClaim(dedupKey)) dedupResult = 'new';
       // A whole-title claim this relay never queued is free.
-      if (dedupResult === 'new' && creditedClaimKey && !holdsUnreleasedDedupClaim(creditedClaimKey)
-        && await shareStoryClaimExpiry(creditedClaimKey, dedupKey)) dedupResult = 'duplicate';
+      if (dedupResult === 'new' && creditedClaimKey && !holdsUnreleasedDedupClaim(creditedClaimKey)) {
+        const whole = await shareStoryClaimExpiry(creditedClaimKey, dedupKey);
+        if (whole.held) dedupResult = 'duplicate';
+        // A bare claim the expiry copy missed would outlive the story's day.
+        if (!whole.synced) await upstashDel(dedupKey).catch(() => false);
+      }
       const dedupDecision = recordDedupOutcome(dedupResult, {
         surface: 'ais-relay',
         eventType,
