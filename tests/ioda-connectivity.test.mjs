@@ -300,7 +300,25 @@ describe('IODA seeder fetch', () => {
     assert.equal(result.countries[0].bgp.band, 'normal');
   });
 
-  it('does not retry permanent 4xx errors', async () => {
+  it('retries HTTP 408 timeouts and does not retry permanent 4xx errors', async () => {
+    let pingAttempts = 0;
+    const seen = [];
+    const result408 = await fetchIodaConnectivity({
+      nowMs: NOW,
+      retryDelayMs: 0,
+      watchlist: [['IR', 'Iran'], ['SY', 'Syria']],
+      fetchImpl: async (url) => {
+        const ds = new URL(url).searchParams.get('datasource');
+        seen.push(ds);
+        if (ds === 'ping-slash24' && ++pingAttempts === 1) {
+          return { ok: false, status: 408, json: async () => ({}) };
+        }
+        return okResponse(batchBody(ds, [['IR', Array(41).fill(100)], ['SY', Array(41).fill(100)]]));
+      },
+    });
+    assert.deepEqual(seen, ['ping-slash24', 'bgp', 'ping-slash24']);
+    assert.equal(result408.countries[0].activeProbing.band, 'normal');
+
     const fetchImpl = fakeBatchFetch({ 'ping-slash24': 400 });
     const result = await fetchIodaConnectivity({
       nowMs: NOW,

@@ -25,6 +25,7 @@ import {
   getRedisCredentials,
   redisCommand,
   describeErr,
+  isRetryableHttpStatus,
   markPreservableFetchFailure,
   withRetry,
 } from './_seed-utils.mjs';
@@ -101,7 +102,7 @@ async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, sign
   });
   if (!resp.ok) {
     const err = new Error(`IODA ${datasource} (${countryCodes.length} countries): HTTP ${resp.status}`);
-    if (resp.status >= 400 && resp.status < 500 && resp.status !== 429) err.nonRetryable = true;
+    err.nonRetryable = !isRetryableHttpStatus(resp.status);
     throw err;
   }
   const body = await resp.json();
