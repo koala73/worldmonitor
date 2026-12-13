@@ -239,6 +239,7 @@ describe('US interest rate handler', () => {
       if (!init?.body) return redisResult({ fedFundsEffective: { date: '2026-09-18', value: 3.88 } });
       const pipeline = JSON.parse(String(init.body)) as string[][];
       assert.equal(pipeline.length, SERVER_SERIES.length * SERVER_DECADES.length);
+      assert.equal(new Set(pipeline.map(([, key]) => key)).size, SERVER_SERIES.length * SERVER_DECADES.length);
       const results = pipeline.map((command) => {
         const key = command[1] ?? '';
         if (key.endsWith('fed-funds-effective:2020')) {

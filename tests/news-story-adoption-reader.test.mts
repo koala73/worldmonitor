@@ -81,7 +81,13 @@ describe('news digest adoption-state reader', () => {
     enableRedis();
     const responses = [
       [{ result: 'must-not-apply' }],
-      [{ result: 'must-not-apply' }, { error: 'WRONGTYPE' }],
+      // Full length and valid shapes, so only the per-command error check can reject it.
+      [
+        { result: 'must-not-apply' },
+        { result: null },
+        { result: ['1000', '2000', '1'] },
+        { result: [null, null, null], error: 'WRONGTYPE' },
+      ],
     ];
     globalThis.fetch = (async () => redisResponse(responses.shift())) as typeof fetch;
 
