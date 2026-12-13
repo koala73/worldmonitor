@@ -145,6 +145,20 @@ describe('AuthHeaderWidget before Clerk loads', () => {
     widget.destroy();
   });
 
+  it('clears the busy state when opening throws, so the next click retries', () => {
+    openSignIn.mockImplementationOnce(() => { throw new Error('storage blocked'); });
+    startPending();
+    const widget = new AuthHeaderWidget();
+    const button = widget.getElement().querySelector<HTMLButtonElement>('.auth-signin-btn')!;
+
+    expect(() => button.click()).toThrow('storage blocked');
+    expect(button.hasAttribute('aria-busy')).toBe(false);
+
+    button.click();
+    expect(openSignIn).toHaveBeenCalledTimes(2);
+    widget.destroy();
+  });
+
   it('keeps the same button when Clerk confirms the visitor is signed out', () => {
     startPending();
     const widget = new AuthHeaderWidget();

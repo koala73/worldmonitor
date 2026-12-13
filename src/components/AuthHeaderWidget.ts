@@ -106,8 +106,15 @@ export class AuthHeaderWidget {
       // click registered, and drop repeats that would open a second modal.
       if (signInBtn.getAttribute('aria-busy') === 'true') return;
       signInBtn.setAttribute('aria-busy', 'true');
-      const opened = this.onSignInClick ? this.onSignInClick() : openSignIn();
-      void Promise.resolve(opened).finally(() => signInBtn.removeAttribute('aria-busy'));
+      const done = () => signInBtn.removeAttribute('aria-busy');
+      let opened: void | Promise<void>;
+      try {
+        opened = this.onSignInClick ? this.onSignInClick() : openSignIn();
+      } catch (err) {
+        done();
+        throw err;
+      }
+      void Promise.resolve(opened).finally(done);
     });
     this.container.appendChild(signInBtn);
     this.signInBtn = signInBtn;
