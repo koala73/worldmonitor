@@ -1696,6 +1696,25 @@ export async function refreshFeedCache(
 let refreshesRunning = 0;
 const refreshQueue: Array<() => void> = [];
 
+// What each request started in the background, for the [digest-attempts]
+// line: production logs could not show whether a slow build was one that
+// launched many refreshes (#12439). Work started outside a request shares one
+// entry.
+type BackgroundTaskKind = 'refresh' | 'retry' | 'probe';
+type BackgroundTaskCounts = Record<BackgroundTaskKind, number>;
+const UNSCOPED_BACKGROUND_TASKS = {};
+const backgroundTasksByRequest = new WeakMap<object, BackgroundTaskCounts>();
+
+function backgroundTaskCounts(): BackgroundTaskCounts {
+  const request = getUsageScope() ?? UNSCOPED_BACKGROUND_TASKS;
+  let counts = backgroundTasksByRequest.get(request);
+  if (!counts) {
+    counts = { refresh: 0, retry: 0, probe: 0 };
+    backgroundTasksByRequest.set(request, counts);
+  }
+  return counts;
+}
+
 async function withRefreshSlot<T>(task: () => Promise<T>): Promise<T> {
   if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
     await new Promise<void>((resolve) => refreshQueue.push(resolve));
@@ -1721,6 +1740,7 @@ const feedProbes = new Set<Promise<void>>();
  * cached healthy, and later builds stop waiting on it (#11134).
  */
 function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
+  backgroundTaskCounts().probe += 1;
   const probe = withRefreshSlot(async () => {
     const locked = await setCachedJsonIfAbsent(`rss:feed-probe-lock:v1:${variant}:${feed.url}`, 1, FEED_PROBE_LOCK_S);
     if (locked) await fetchAndParseRss(feed, variant, new AbortController().signal);
@@ -1738,6 +1758,7 @@ function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
  * parse; a failure stores it again with a later retryAt.
  */
 function scheduleFailedFeedRetry(feed: ServerFeed, variant: string, readRetryAt: number | undefined): void {
+  backgroundTaskCounts().retry += 1;
   const retry = (async () => {
     const lockKey = `rss:feed-retry-lock:v1:${variant}:${feed.url}`;
     if (!await setCachedJsonIfAbsent(lockKey, 1, FAILED_FEED_RETRY_AFTER_MS / 1000)) return;
@@ -1775,6 +1796,7 @@ async function replaceFailedFeedEntry(
 }
 
 function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult): void {
+  backgroundTaskCounts().refresh += 1;
   const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, cached)).catch(() => 'failed' as const);
   const ctx = getUsageScope()?.ctx;
   if (ctx) ctx.waitUntil(refresh);
@@ -5034,7 +5056,9 @@ async function buildDigest(
         `[digest-attempts] variant=${variant} lang=${lang} feeds=${allEntries.length} ` +
         `deadline_aborted=${deadlineAborted} prefetch_ms=${prefetchMs} first_start_ms=${attempts.firstStartMs ?? 'n/a'} ` +
         `first_completion_ms=${attempts.firstCompletionMs ?? 'n/a'} final_completion_ms=${attempts.finalCompletionMs ?? 'n/a'} ` +
-        `headroom_ms=${headroomMs} by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
+        `headroom_ms=${headroomMs} background=${JSON.stringify(backgroundTaskCounts())} ` +
+        `refresh_running=${refreshesRunning} refresh_queued=${refreshQueue.length} ` +
+        `by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
       );
     }
 
@@ -5497,6 +5521,7 @@ export const __testing__ = {
   settleFeedProbes: async (): Promise<void> => {
     while (feedProbes.size > 0) await Promise.all(feedProbes);
   },
+  backgroundTaskCounts: (): BackgroundTaskCounts => ({ ...backgroundTaskCounts() }),
   topFeedCapDrops,
   recordPublisherCoverage,
   recordLabelPool,
