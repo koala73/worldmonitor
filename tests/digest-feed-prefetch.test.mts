@@ -15,8 +15,9 @@ const oldEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]))
 const originalFetch = globalThis.fetch;
 const feed = { name: 'Prefetch Fixture', url: 'https://publisher.example.test/rss.xml' };
 const cacheKey = rssFeedCacheKey('full', feed.url);
-// A cached prior fetch failure: returned as-is, never scheduled for refresh.
-const negative = { items: [], parsedTotal: 0, attempt: { source: 'direct', failure: 'timeout', negativeCache: true } };
+// A cached prior fetch failure whose retry is not yet due: returned as-is,
+// with no background retry and so no Redis call beyond the read under test.
+const negative = { items: [], parsedTotal: 0, attempt: { source: 'direct', failure: 'timeout', negativeCache: true }, retryAt: Date.now() + 10 * 60_000 };
 let calls: string[];
 
 beforeEach(() => {
