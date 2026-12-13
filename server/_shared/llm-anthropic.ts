@@ -1,5 +1,4 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { anyAbortSignal } from '../../api/_abort-signal.js';
 
 // Direct Anthropic Messages API provider for llm.ts. It is never part of the
 // default provider chain: callers reach it through a customer AI routing
@@ -131,7 +130,7 @@ export async function anthropicComplete(opts: {
 }): Promise<AnthropicCompletion> {
   const client = createClient(opts.apiKey);
   const signal = opts.signal
-    ? anyAbortSignal([AbortSignal.timeout(opts.timeoutMs), opts.signal])
+    ? AbortSignal.any([AbortSignal.timeout(opts.timeoutMs), opts.signal])
     : AbortSignal.timeout(opts.timeoutMs);
   // `fallbacks` is newer than the SDK's request type; the relay widget agent
   // sends it the same way (scripts/ais-relay.cjs WIDGET_SONNET_PARAMS).

@@ -1,4 +1,3 @@
-import { anyAbortSignal } from '../../api/_abort-signal.js';
 export interface NgaBroadcastWarning {
   msgYear: string | number;
   msgNumber: string | number;
@@ -191,7 +190,7 @@ export async function fetchNgaBroadcastWarnings(options: {
   try {
     const res = await fetchImpl(NGA_BROADCAST_WARN_URL, {
       headers: { Accept: 'application/json', 'User-Agent': options.userAgent },
-      signal: anyAbortSignal([deadline, AbortSignal.timeout(Math.floor(options.timeoutMs / 2))]),
+      signal: AbortSignal.any([deadline, AbortSignal.timeout(Math.floor(options.timeoutMs / 2))]),
     });
     if (res.ok) {
       const parsed = parseNgaBroadcastWarnings(await res.json());

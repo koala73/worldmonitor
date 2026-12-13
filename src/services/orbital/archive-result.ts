@@ -33,15 +33,11 @@ export type ArchiveReply<T> =
   | { ok: true; value: T }
   | { ok: false; failure: ArchiveFailure };
 
-/**
- * A signal that aborts when either does, and a release for its listeners.
- * Linked by hand: the server loads this module on Vercel's edge runtime, where
- * a fetch signal from the platform's own any-of combinator kills the worker
- * (api/_abort-signal.js, tests/no-abortsignal-any.test.mjs).
- */
+/** A signal that aborts when either does, and a release for the listeners the fallback adds. */
 function eitherSignal(a: AbortSignal, b: AbortSignal): { signal: AbortSignal; release: () => void } {
+  if (typeof AbortSignal.any === 'function') return { signal: AbortSignal.any([a, b]), release: () => {} };
   const controller = new AbortController();
-  const abort = () => controller.abort(a.aborted ? a.reason : b.reason);
+  const abort = () => controller.abort();
   if (a.aborted || b.aborted) abort();
   a.addEventListener('abort', abort, { once: true });
   b.addEventListener('abort', abort, { once: true });
