@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
 import { claimSentryPreloadErrors } from '../src/bootstrap/sentry-defer';
-import { _resetPageUnloadSignalForTests, isPageUnloading } from '../src/bootstrap/page-unload-signal';
+import { _resetPageUnloadSignalForTests, isPageUnloading, markPageUnloading } from '../src/bootstrap/page-unload-signal';
 
 type GuardModule = typeof import('../src/bootstrap/chunk-reload');
 
@@ -390,6 +390,55 @@ describe('deferred Sentry loader claims its own chunk failures', () => {
     reloadBypassingEdgeCache(() => 222);
     assert.equal(replaces, 0);
     assert.equal(hardReloads, 1);
+  });
+
+  // Sentry WORLDMONITOR-1KM: Firefox threw NS_ERROR_NOT_AVAILABLE from
+  // location.replace() inside a visibilitychange handler. The error escaped
+  // as unhandled and the page, which stayed open, kept the unload mark.
+  it('falls back to reload() when the browser refuses replace()', async () => {
+    const { reloadBypassingEdgeCache } = await freshGuardModule();
+    let hardReloads = 0;
+    setWindow({
+      location: {
+        href: 'https://www.worldmonitor.app/dashboard',
+        replace: () => { throw new Error('NS_ERROR_NOT_AVAILABLE'); },
+        reload: () => { hardReloads += 1; },
+      },
+    });
+    assert.doesNotThrow(() => reloadBypassingEdgeCache(() => 222));
+    assert.equal(hardReloads, 1);
+  });
+
+  it('swallows a navigation the browser refuses and clears the unload mark, since the page stays open', async () => {
+    const { reloadBypassingEdgeCache } = await freshGuardModule();
+    _resetPageUnloadSignalForTests();
+    setWindow({
+      location: {
+        href: 'https://www.worldmonitor.app/dashboard',
+        replace: () => { throw new Error('NS_ERROR_NOT_AVAILABLE'); },
+        reload: () => { throw new Error('NS_ERROR_NOT_AVAILABLE'); },
+      },
+    });
+    markPageUnloading();
+    assert.doesNotThrow(() => reloadBypassingEdgeCache(() => 222));
+    assert.equal(isPageUnloading(), false);
+  });
+
+  it('keeps the unload mark when the navigation was accepted', async () => {
+    const { reloadBypassingEdgeCache } = await freshGuardModule();
+    _resetPageUnloadSignalForTests();
+    const replaced: string[] = [];
+    setWindow({
+      location: {
+        href: 'https://www.worldmonitor.app/dashboard',
+        replace: (url: string) => { replaced.push(url); },
+        reload: () => { throw new Error('unexpected reload'); },
+      },
+    });
+    markPageUnloading();
+    reloadBypassingEdgeCache(() => 222);
+    assert.equal(replaced.length, 1);
+    assert.equal(isPageUnloading(), true);
   });
 
   it('strips the cache-busting reload param on boot while preserving other query params, hash, and history state', async () => {
