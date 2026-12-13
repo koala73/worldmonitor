@@ -939,7 +939,8 @@ export function discoverEppoWorkbook(media) {
     // days re-uploaded in bulk (January files backfilled in April) are skipped.
     const uploadLag = m && (Number(m[1]) * 12 + Number(m[2])) - (Number(m[3]) * 12 + Number(m[4]));
     if (!m || uploadLag < 0 || uploadLag > 1) continue;
-    const day = ymd(m[3], m[4], m[5]);
+    let day;
+    try { day = ymd(m[3], m[4], m[5]); } catch { continue; }
     const postedAt = typeof item.date_gmt === 'string' ? item.date_gmt : '';
     if (!best || day > best.day || (day === best.day && postedAt > best.postedAt)) {
       best = { day, url: publicUrl(item.source_url, [EPPO_HOST]), postedAt };

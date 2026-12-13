@@ -54,11 +54,8 @@ describe('Thailand EPPO Bangkok retail prices', () => {
       upload('2027/01', '2026-12-31', '2027-01-02T02:00:00'),
     ]), { day: '2027-01-05', url: 'https://www.eppo.go.th/wp-content/uploads/2027/01/pt-price-st-2027-1-5.xlsx' });
     assert.deepEqual(discoverEppoWorkbook([upload('2027/01', '2026-12-31', '2027-01-02T02:00:00')]).day, '2026-12-31');
-    // A backfilled older day uploaded later never displaces the newest day.
-    assert.deepEqual(discoverEppoWorkbook([
-      upload('2026/09', '2026-9-30', '2026-09-30T02:45:39'),
-      upload('2026/10', '2026-1-30', '2026-10-01T09:41:04'),
-    ]).day, '2026-09-30');
+    // A malformed name is skipped rather than failing the whole lookup.
+    assert.equal(discoverEppoWorkbook([upload('2026/12', '2026-12-40', '2026-12-12T02:00:00'), upload('2026/12', '2026-12-11', '2026-12-11T02:00:00')]).day, '2026-12-11');
     // A bulk backfill of old days (EPPO re-uploaded January files in April) is not the daily file.
     assert.throws(() => discoverEppoWorkbook([upload('2026/04', '2026-1-30', '2026-04-09T09:41:04')]), /Missing EPPO price workbook/);
     // A file stored in a folder dated before its own name is not a real upload of that day.
