@@ -41,6 +41,11 @@ export function markPageUnloading(now: number = Date.now()): void {
   unloadStartedAt = now;
 }
 
+/** Close the unload window: the marked navigation was refused and the page stays. */
+export function clearPageUnloading(): void {
+  unloadStartedAt = null;
+}
+
 export function isPageUnloading(now: number = Date.now()): boolean {
   return unloadStartedAt !== null && now - unloadStartedAt >= 0 && now - unloadStartedAt <= UNLOAD_WINDOW_MS;
 }

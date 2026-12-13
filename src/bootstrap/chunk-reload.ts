@@ -40,7 +40,7 @@
 // The reload does not wait for an open modal: see RELOAD_GUARD_EXEMPT in
 // scripts/enforce-overlay-reload-policy.mjs (#8662).
 
-import { markPageUnloading } from '@/bootstrap/page-unload-signal';
+import { clearPageUnloading, markPageUnloading } from '@/bootstrap/page-unload-signal';
 
 interface EventTargetLike {
   addEventListener: (type: string, listener: EventListenerOrEventListenerObject) => void;
@@ -87,15 +87,34 @@ export function buildCacheBustedReloadUrl(href: string, stamp: string | number =
   }
 }
 
+/**
+ * A browser can refuse a navigation by throwing: Firefox throws
+ * NS_ERROR_NOT_AVAILABLE from `location.replace()` while the tab is being
+ * hidden (Sentry WORLDMONITOR-1KM). Try a plain reload, and if that is refused
+ * too, leave the page as it is. The update toast retries on the next tab-hide;
+ * the chunk guard has already spent its one reload for this build. The page
+ * did not go away, so the unload mark is cleared and its failures report again.
+ */
 export function reloadBypassingEdgeCache(now: () => number = Date.now): void {
   const nextUrl = typeof window !== 'undefined' && typeof window.location?.href === 'string'
     ? buildCacheBustedReloadUrl(window.location.href, now())
     : null;
   if (nextUrl && typeof window.location?.replace === 'function') {
-    window.location.replace(nextUrl);
-    return;
+    try {
+      window.location.replace(nextUrl);
+      return;
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn('[chunk-reload] replace() refused, trying reload():', error);
+    }
   }
-  window.location.reload();
+  try {
+    window.location.reload();
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.warn('[chunk-reload] reload() refused, page stays open:', error);
+    clearPageUnloading();
+  }
 }
 
 export function stripChunkReloadParamFromUrl(): void {
