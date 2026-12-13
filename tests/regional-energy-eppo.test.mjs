@@ -59,6 +59,8 @@ describe('Thailand EPPO Bangkok retail prices', () => {
       upload('2026/09', '2026-9-30', '2026-09-30T02:45:39'),
       upload('2026/10', '2026-1-30', '2026-10-01T09:41:04'),
     ]).day, '2026-09-30');
+    // A bulk backfill of old days (EPPO re-uploaded January files in April) is not the daily file.
+    assert.throws(() => discoverEppoWorkbook([upload('2026/04', '2026-1-30', '2026-04-09T09:41:04')]), /Missing EPPO price workbook/);
     // A file stored in a folder dated before its own name is not a real upload of that day.
     assert.throws(() => discoverEppoWorkbook([upload('2026/11', '2026-12-1', '2026-11-30T02:00:00')]), /Missing EPPO price workbook/);
   });

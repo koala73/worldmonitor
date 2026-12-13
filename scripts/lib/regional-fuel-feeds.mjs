@@ -923,20 +923,22 @@ export function parseOsinergminPrices(source, nowMs = Date.now(), { minDistribut
 // The two fuel-oil rows carry no retail price and are skipped.
 
 export const EPPO_HOST = 'www.eppo.go.th';
-export const EPPO_MEDIA_URL = `https://${EPPO_HOST}/wp-json/wp/v2/media?search=pt-price-st&per_page=10&orderby=date&order=desc&_fields=date,date_gmt,slug,source_url,mime_type`;
+export const EPPO_MEDIA_URL = `https://${EPPO_HOST}/wp-json/wp/v2/media?search=pt-price-st&per_page=30&orderby=date&order=desc&_fields=date,date_gmt,slug,source_url,mime_type`;
 const EPPO_FILE = /^https:\/\/www\.eppo\.go\.th\/wp-content\/uploads\/(20\d{2})\/(\d{2})\/pt-price-st-(20\d{2})-(\d{1,2})-(\d{1,2})(?:-\d+)?\.xlsx$/;
 
 // The newest pt-price-st workbook in the media library; a re-uploaded file for
 // the same day (the `-<n>` suffix) wins on its upload time. File names do not
-// zero-pad the month or day (pt-price-st-2026-9-30.xlsx). A file may be uploaded
-// in a later month than its own date (the year's last day), never an earlier one.
+// zero-pad the month or day (pt-price-st-2026-9-30.xlsx).
 export function discoverEppoWorkbook(media) {
   if (!Array.isArray(media)) throw new Error('Invalid EPPO media index');
   let best;
   for (const item of media) {
     if (item?.mime_type && item.mime_type !== 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') continue;
     const m = typeof item?.source_url === 'string' && item.source_url.match(EPPO_FILE);
-    if (!m || Number(m[1]) * 12 + Number(m[2]) < Number(m[3]) * 12 + Number(m[4])) continue;
+    // Uploaded in its own month, or the next one for a late month-end file. Older
+    // days re-uploaded in bulk (January files backfilled in April) are skipped.
+    const uploadLag = m && (Number(m[1]) * 12 + Number(m[2])) - (Number(m[3]) * 12 + Number(m[4]));
+    if (!m || uploadLag < 0 || uploadLag > 1) continue;
     const day = ymd(m[3], m[4], m[5]);
     const postedAt = typeof item.date_gmt === 'string' ? item.date_gmt : '';
     if (!best || day > best.day || (day === best.day && postedAt > best.postedAt)) {
