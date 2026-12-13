@@ -15,9 +15,6 @@ import {
   setCachedJson,
   setCachedJsonIfAbsent,
   getCachedJsonBatch,
-  getCachedJsonBatchWithStatus,
-  type BatchJsonReadOptions,
-  type BatchJsonReadResult,
   readCachedJson,
   runRedisPipeline,
   runRedisTransaction,
@@ -98,7 +95,7 @@ import COUNTRY_REGIONS from '../../../../scripts/shared/iso2-to-region.json';
 import { newsPublisherCoverageKey, newsPublisherReprintsKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
 // @ts-expect-error — JS module, no declaration file
 import { STORY_ALIAS_PUBLISH_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
-import { RSS_FEED_FAILURE_RENEW_SCRIPT, RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.mjs';
+import { RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.mjs';
 import { classifyOpinion } from '../../../_shared/opinion-classifier.js';
 import { classifyFeelGood } from '../../../_shared/feelgood-classifier.js';
 import { classifyEphemeralLiveCoverage } from '../../../../shared/ephemeral-live-classifier.js';
@@ -457,22 +454,6 @@ const POST_FETCH_HEADROOM_MS = 15_000;
 const RESPONSE_GUARD_BAND_MS = 3_000;
 const RESPONSE_DEADLINE_MS = VERCEL_INITIAL_RESPONSE_LIMIT_MS - RESPONSE_GUARD_BAND_MS;
 const OVERALL_DEADLINE_MS = VERCEL_INITIAL_RESPONSE_LIMIT_MS - POST_FETCH_HEADROOM_MS;
-// Cap the initial MGET feed-cache prefetch well below OVERALL_DEADLINE_MS (10s)
-// so a Redis stall leaves >= 7s for runFeedAttemptBatches to consume any hits
-// that landed and fall back to live RSS fetches.
-const DIGEST_PREFETCH_TIMEOUT_MS = 3_000;
-// The MGET feed-cache prefetch (#11715) is off unless DIGEST_FEED_PREFETCH=1.
-// From its first deploy on 2026-12-12, Vercel workers died during full-variant
-// builds and kept refusing news, military and natural-events requests. With it
-// off, each feed reads its own cache key, as it did before that deploy.
-function digestFeedPrefetchEnabled(): boolean {
-  return process.env.DIGEST_FEED_PREFETCH === '1';
-}
-// Require at least 1s of remaining feed-collection budget before granting an
-// isolate build slot so a queued request never starts with zero feed budget
-// (which would abort every feed attempt and misrecord slot starvation as
-// 'empty-rebuild') or outlive cachedFetchJsonWithMeta's enclosing timeout.
-const MIN_QUEUED_FEED_BUDGET_MS = 1_000;
 const BATCH_CONCURRENCY = 20;
 const MAX_REDIS_PIPELINE_COMMANDS = 1000;
 const STORY_BATCH_SIZE = 80; // bounds per-story work; command chunks enforce the hard cap
@@ -1177,18 +1158,6 @@ export function decodeFeedBody(bytes: Uint8Array, contentType: string | null): s
   return new TextDecoder().decode(bytes);
 }
 
-function cancelResponseBody(resp: Response): void {
-  void resp.body?.cancel?.().catch(() => {});
-}
-
-function feedHostnameForLog(url: string): string {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return 'invalid-url';
-  }
-}
-
 async function fetchRssText(
   url: string,
   signal: AbortSignal,
@@ -1205,14 +1174,8 @@ async function fetchRssText(
     if (validators?.etag) headers['If-None-Match'] = validators.etag;
     if (validators?.lastModified) headers['If-Modified-Since'] = validators.lastModified;
     const resp = await fetch(url, { headers, signal: controller.signal });
-    if (resp.status === 304 && validators) {
-      cancelResponseBody(resp);
-      return { text: null, failure: null, notModified: true };
-    }
-    if (!resp.ok) {
-      cancelResponseBody(resp);
-      return { text: null, failure: 'direct-error' };
-    }
+    if (resp.status === 304 && validators) return { text: null, failure: null, notModified: true };
+    if (!resp.ok) return { text: null, failure: 'direct-error' };
     // Same 5 MiB ceiling the relay leg enforces; an oversized body throws
     // here and falls through to the relay like any other direct failure.
     const text = decodeFeedBody(
@@ -1255,10 +1218,7 @@ async function fetchViaRelay(url: string, signal: AbortSignal): Promise<RelayTex
       signal: controller.signal,
     });
     status = resp.status;
-    if (!resp.ok) {
-      cancelResponseBody(resp);
-      return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
-    }
+    if (!resp.ok) return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
     const relayText = await resp.text();
     // Relay can also return CF-challenge HTML if the relay's IP is
     // challenged — apply the same sniff to keep the cache clean.
@@ -1310,9 +1270,6 @@ export interface ParseResult {
   parsedAt?: number;
   validators?: FeedValidators;
   regionalEligibilityVersion?: number;
-  // On a cached failure only: when a build next retries the feed, after its
-  // response (#12439). Absent on failures cached before retries existed.
-  retryAt?: number;
 }
 
 // Cache TTLs: a successful parse (parsedTotal > 0) caches for an hour to
@@ -1323,221 +1280,20 @@ export interface ParseResult {
 // upstream bounded while still recovering quickly when upstream heals.
 const CACHE_TTL_HEALTHY_S = 3600;
 const CACHE_TTL_EMPTY_S = 300;
-// A feed whose direct and relay fetches both failed is cached as failed for
-// half an hour and retried after a response from about five minutes on
-// (#12439). Builds serve the failure until the retry replaces it, so no build
-// waits on a feed already known to be failing. With a plain five-minute TTL,
-// the ~30 failures one build stored expired together, and the next build
-// fetched them all inside its own deadline. The jitter keeps their retries
-// apart. A retry that fails again re-stores the failure, so it does not lapse
-// while builds keep reading it.
-const CACHE_TTL_FAILED_S = 1800;
-const FAILED_FEED_RETRY_AFTER_MS = 5 * 60_000;
-const FAILED_FEED_RETRY_JITTER_MS = 75_000;
-
-function nextFailedFeedRetryAt(now: number): number {
-  return now + FAILED_FEED_RETRY_AFTER_MS + Math.floor(Math.random() * FAILED_FEED_RETRY_JITTER_MS);
-}
-
-/** A cached fetch failure whose retry time has come. Never a feed that answered with no items. */
-export function isFailedFeedDue(cached: ParseResult, now: number): boolean {
-  return typeof cached.attempt?.failure === 'string'
-    && (typeof cached.retryAt !== 'number' || now >= cached.retryAt);
-}
-
-/** A background retry of one cached failure: the retryAt of the entry it read. */
-interface FailedFeedRetry {
-  readRetryAt: number | undefined;
-}
 // A 304 renews the feed entry without reparsing, but only within an hour of
 // the last full parse, so a feed entry outlives its parse by at most two
 // hours. The country pool, written only by a full parse, must last as long.
 const CACHE_TTL_COUNTRY_S = CACHE_TTL_HEALTHY_S * 2;
-
-type BackgroundRunOptions = {
-  deadlineAt?: number;
-  registerWaitUntil?: boolean;
-  minBudgetMs?: number;
-};
-
-type BackgroundStarter = (options?: BackgroundRunOptions) => Promise<unknown> | void;
-
-type FeedCacheIoBudget = {
-  readDeadlineAt?: number;
-  writeDeadlineAt?: number;
-  cancelSignal?: AbortSignal;
-  suppressBackgroundSchedule?: boolean;
-  afterBuild?: (start: BackgroundStarter, key?: string) => boolean | void;
-};
-
-type RefreshHold = {
-  add: (start: BackgroundStarter, key?: string) => boolean;
-  buildStarted: () => void;
-  buildOver: () => void;
-  handlerOver: () => Promise<void> | null;
-};
-
-function createRefreshHold(
-  deadlineMs = BACKGROUND_WORK_DEADLINE_MS,
-  releaseGraceMs = BACKGROUND_ABORT_GRACE_MS,
-): RefreshHold {
-  let held: BackgroundStarter[] = [];
-  const seenKeys = new Set<string>();
-  const tasks: Promise<unknown>[] = [];
-  let buildsRunning = 0;
-  let handlerDone = false;
-  let released = false;
-  let expired = false;
-  let deadlineAt: number | undefined;
-  let resolveReleased: (() => void) | undefined;
-  let onWorkOrBuildDone: (() => void) | undefined;
-  let releaseGraceTimer: ReturnType<typeof setTimeout> | undefined;
-  let settledPromise: Promise<void> | null | undefined;
-
-  const notifyWorkOrBuildDone = (): void => {
-    const notify = onWorkOrBuildDone;
-    onWorkOrBuildDone = undefined;
-    notify?.();
-  };
-
-  const clearReleaseGraceTimer = (): void => {
-    if (releaseGraceTimer !== undefined) {
-      clearTimeout(releaseGraceTimer);
-      releaseGraceTimer = undefined;
-    }
-  };
-
-  const stopTracking = (): void => {
-    expired = true;
-    clearReleaseGraceTimer();
-    const resolve = resolveReleased;
-    resolveReleased = undefined;
-    resolve?.();
-    notifyWorkOrBuildDone();
-  };
-
-  const launch = (start: BackgroundStarter): void => {
-    const result = start(deadlineAt !== undefined ? { deadlineAt, registerWaitUntil: false } : undefined);
-    if (result && typeof (result as Promise<unknown>).then === 'function') {
-      tasks.push(result as Promise<unknown>);
-      notifyWorkOrBuildDone();
-    }
-  };
-
-  const release = (): void => {
-    clearReleaseGraceTimer();
-    released = true;
-    const starts = held;
-    held = [];
-    if (deadlineAt === undefined || Date.now() < deadlineAt) {
-      for (const start of starts) launch(start);
-    }
-    const resolve = resolveReleased;
-    resolveReleased = undefined;
-    resolve?.();
-  };
-
-  const releaseIfOver = (): void => {
-    if (!handlerDone || (!released && buildsRunning > 0)) return;
-    release();
-  };
-
-  const awaitTrackedTasks = async (releasePromise?: Promise<void>): Promise<void> => {
-    if (releasePromise) await releasePromise;
-    let cursor = 0;
-    while (!expired) {
-      while (cursor < tasks.length && !expired) {
-        const batch = tasks.slice(cursor);
-        cursor = tasks.length;
-        await Promise.allSettled(batch);
-      }
-      if (buildsRunning === 0 || expired) break;
-      await new Promise<void>((resolve) => {
-        const prev = onWorkOrBuildDone;
-        onWorkOrBuildDone = () => {
-          prev?.();
-          resolve();
-        };
-      });
-    }
-  };
-
-  return {
-    add: (start, key) => {
-      if (key !== undefined) {
-        if (seenKeys.has(key)) return false;
-        seenKeys.add(key);
-      }
-      held.push(start);
-      releaseIfOver();
-      return true;
-    },
-    buildStarted: () => { buildsRunning += 1; },
-    buildOver: () => {
-      buildsRunning -= 1;
-      releaseIfOver();
-      if (buildsRunning === 0) notifyWorkOrBuildDone();
-    },
-    handlerOver: () => {
-      if (settledPromise !== undefined) return settledPromise;
-      handlerDone = true;
-      const effectiveDeadlineAt = Date.now() + deadlineMs;
-      deadlineAt = effectiveDeadlineAt;
-      if (buildsRunning === 0 && held.length === 0) {
-        released = true;
-        settledPromise = null;
-        return null;
-      }
-      if (buildsRunning === 0) {
-        releaseIfOver();
-        if (tasks.length === 0) {
-          settledPromise = null;
-          return null;
-        }
-        settledPromise = settleBeforeDeadline(
-          awaitTrackedTasks(),
-          effectiveDeadlineAt,
-          undefined,
-        ).finally(stopTracking);
-        return settledPromise;
-      }
-      const releasePromise = new Promise<void>((resolve) => {
-        resolveReleased = resolve;
-      });
-      // If a foreground feed ignores AbortSignal after the handler already
-      // timed out and returned, do not let it starve held probes and retries
-      // for the entire background deadline window (#12439). Keep tracking late
-      // additions until the build closes or effectiveDeadlineAt expires.
-      const graceMs = Math.min(releaseGraceMs, deadlineMs);
-      releaseGraceTimer = setTimeout(() => {
-        releaseGraceTimer = undefined;
-        release();
-      }, graceMs);
-      settledPromise = settleBeforeDeadline(
-        awaitTrackedTasks(releasePromise),
-        effectiveDeadlineAt,
-        undefined,
-      ).finally(stopTracking);
-      return settledPromise;
-    },
-  };
-}
 
 /**
  * Stores a parse: digest rows under the feed key, the full variant's
  * retained country rows under their own key (see rssFeedCountryCacheKey).
  * Both keys go in one MULTI/EXEC: two separate writes from concurrent parses
  * could interleave into a feed entry and a pool from different parses, and
- * readers would then drop the pool. Returns `{ entry, written }` where `entry`
- * is the feed entry as stored and `written` is true when Redis confirmed it.
+ * readers would then drop the pool. Returns the feed entry as stored, which is
+ * what a cache hit returns.
  */
-async function writeFeedParseWithStatus(
-  feed: ServerFeed,
-  variant: string,
-  result: ParseResult,
-  ttlSeconds: number,
-  cacheIo?: FeedCacheIoBudget,
-): Promise<{ entry: ParseResult; written: boolean }> {
+async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseResult, ttlSeconds: number): Promise<ParseResult> {
   const feedKey = rssFeedCacheKey(variant, feed.url);
   const eligibilityVersion = regionalEligibilityVersion(feed.url);
   if (eligibilityVersion !== undefined) result.regionalEligibilityVersion = eligibilityVersion;
@@ -1545,18 +1301,13 @@ async function writeFeedParseWithStatus(
   // bandwidth there. Two keys would also let its LRU evict a pool while the
   // feed entry stays. Keep the country rows inline (readers accept both forms).
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
-    if (cacheIo?.cancelSignal?.aborted) return { entry: result, written: false };
-    const written = await setCachedJson(feedKey, result, ttlSeconds);
-    return { entry: result, written };
+    await setCachedJson(feedKey, result, ttlSeconds);
+    return result;
   }
   const { countryItems, ...entry } = result;
-  const io = redisIoOptions(cacheIo?.writeDeadlineAt, cacheIo?.cancelSignal);
-  if (io === null) return { entry, written: false };
   if (!countryItems || countryItems.length === 0 || typeof entry.parsedAt !== 'number') {
-    const written = cacheIo
-      ? await setCachedJson(feedKey, entry, ttlSeconds, false, io)
-      : await setCachedJson(feedKey, entry, ttlSeconds);
-    return { entry, written };
+    await setCachedJson(feedKey, entry, ttlSeconds);
+    return entry;
   }
   const pool = { parsedAt: entry.parsedAt, items: countryItems };
   const countryKey = rssFeedCountryCacheKey(variant, feed.url);
@@ -1564,25 +1315,12 @@ async function writeFeedParseWithStatus(
     ['SET', countryKey, JSON.stringify(pool), 'EX', CACHE_TTL_COUNTRY_S],
     ['SET', feedKey, JSON.stringify(entry), 'EX', ttlSeconds],
   ];
-  const results = cacheIo
-    ? await runRedisTransaction(commands, false, io?.timeoutMs, io?.signal)
-    : await runRedisTransaction(commands);
-  const written = results.length === commands.length && !results.some(item => item?.error);
-  if (!written) {
+  const results = await runRedisTransaction(commands);
+  if (results.length !== commands.length || results.some(item => item?.error)) {
     // Nothing is cached, so the next build fetches the feed again.
     console.warn(`[feed-cache] parse write unconfirmed variant=${variant} feed=${feed.name}`);
   }
-  return { entry, written };
-}
-
-async function writeFeedParse(
-  feed: ServerFeed,
-  variant: string,
-  result: ParseResult,
-  ttlSeconds: number,
-  cacheIo?: FeedCacheIoBudget,
-): Promise<ParseResult> {
-  return (await writeFeedParseWithStatus(feed, variant, result, ttlSeconds, cacheIo)).entry;
+  return entry;
 }
 
 /**
@@ -1600,78 +1338,27 @@ export async function fetchAndParseRss(
   feed: ServerFeed,
   variant: string,
   signal: AbortSignal,
-  prefetchedCache?: BatchJsonReadResult,
-  cacheIo?: FeedCacheIoBudget,
-  retry?: FailedFeedRetry,
 ): Promise<ParseResult> {
   // Cache key is rss:feed:v11 from rssFeedCacheKey in _rss-cache.ts. Digest readers must call that helper so they share one prefix.
   const cacheKey = rssFeedCacheKey(variant, feed.url);
 
   try {
-    // Read the cache on every call. When buildDigest already pre-fetched all
-    // feed keys in one chunked MGET batch (prefetchedCache), reuse every
-    // confirmed result (hit OR confirmed miss) and only fall back to an
-    // individual GET for keys whose chunk failed. A cached zero-item parse is
-    // the throttle: a fetch failure is cached for CACHE_TTL_FAILED_S and
-    // retried only after a response, so no request waits on upstream for it.
-    let cached: ParseResult | null = null;
-    if (retry) {
-      // A retry is for a failure a build already read: go straight to upstream.
-    } else if (prefetchedCache?.confirmed.has(cacheKey)) {
-      cached = (prefetchedCache.values.get(cacheKey) ?? null) as ParseResult | null;
-    } else if (signal.aborted || cacheIo?.cancelSignal?.aborted) {
-      return {
-        items: [],
-        parsedTotal: 0,
-        droppedUndated: 0,
-        attempt: { source: 'direct', failure: 'deadline-abort', negativeCache: false },
-      };
-    } else if (cacheIo) {
-      const readTimeoutMs = cacheIo.readDeadlineAt !== undefined
-        ? redisTimeoutForDeadline(cacheIo.readDeadlineAt)
-        : undefined;
-      if (cacheIo.readDeadlineAt === undefined || readTimeoutMs !== undefined) {
-        cached = (await getCachedJson(cacheKey, false, {
-          ...(readTimeoutMs !== undefined ? { timeoutMs: readTimeoutMs } : {}),
-          signal,
-        })) as ParseResult | null;
-      }
-    } else {
-      cached = (await getCachedJson(cacheKey)) as ParseResult | null;
-    }
+    // Read the cache on every call. A cached zero-item parse is the throttle.
+    // setCachedJson writes it with CACHE_TTL_EMPTY_S, so the next request
+    // within 5 minutes hits cache instead of upstream.
+    const cached = (await getCachedJson(cacheKey)) as ParseResult | null;
     if (cached && (cached.items.length === 0 || cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url))) {
       if (cached.parsedTotal === 0 && cached.items.length === 0) {
         // Only a cached prior fetch failure is negative. A valid RSS body
         // can also contain no entries; preserve that successful empty result
         // so cache hits keep the normal `empty` verdict.
-        if (isFailedFeedDue(cached, Date.now())) {
-          const readRetryAt = cached.retryAt;
-          dispatchBackgroundFeedTask(
-            'retry',
-            variant,
-            feed.url,
-            (options) => scheduleFailedFeedRetry(feed, variant, readRetryAt, options),
-            cacheIo,
-          );
-        }
         return { ...cached, attempt: cachedAttemptFrom(cached.attempt) };
       }
       // Serve the cached parse now; confirm it with upstream after the
-      // request, so the next build sees new items without this one waiting.
+      // response, so the next build sees new items without this one waiting.
       // The refresh gets its own copy: the build labels these items in place
       // for its edition (#12282), and a 304 renewal writes the items back.
-      if (!cacheIo?.suppressBackgroundSchedule
-        && isDueForRefresh(cached, Date.now())
-        && !inFlightBackgroundTasks.has(backgroundTaskKey('refresh', variant, feed.url))) {
-        const copy = structuredClone(cached);
-        dispatchBackgroundFeedTask(
-          'refresh',
-          variant,
-          feed.url,
-          (options) => scheduleFeedRefresh(feed, variant, copy, options),
-          cacheIo,
-        );
-      }
+      if (isDueForRefresh(cached, Date.now())) scheduleFeedRefresh(feed, variant, structuredClone(cached));
       return cached;
     }
 
@@ -1704,9 +1391,10 @@ export async function fetchAndParseRss(
     // breadcrumb you can't tell apart "direct blocked + relay env unset"
     // from "direct blocked + relay 403/429" from "relay returned HTML".
     // Filter logs by `[feed-fetch]` to triage. Volume: one line per cache
-    // miss or failure retry per feed.
+    // miss per feed (capped by CACHE_TTL_EMPTY_S=300s + healthy=3600s).
     if (source !== 'direct') {
-      console.log(`[feed-fetch] variant=${variant} category=? host=${feedHostnameForLog(feed.url)} source=${source} relay_status=${relayStatus ?? 'n/a'} relay_shape=${relayBodyShape} feed=${feed.name}`);
+      const host = (() => { try { return new URL(feed.url).hostname; } catch { return 'invalid-url'; } })();
+      console.log(`[feed-fetch] variant=${variant} category=? host=${host} source=${source} relay_status=${relayStatus ?? 'n/a'} relay_shape=${relayBodyShape} feed=${feed.name}`);
     }
 
     if (!text) {
@@ -1725,38 +1413,14 @@ export async function fetchAndParseRss(
         negativeCache: false,
       };
       const empty: ParseResult = { items: [], parsedTotal: 0, droppedUndated: 0, attempt };
-      const failedEntry: ParseResult = { ...empty, retryAt: nextFailedFeedRetryAt(Date.now()) };
       // Our own deadline says nothing about the feed: caching it would make
-      // the next builds serve an empty row instead of fetching.
+      // the next builds serve an empty row for 5 minutes instead of fetching.
       // Absent-only: a probe waits up to 16 s, and another build may have
-      // stored a healthy parse of this feed meanwhile. A retry instead
-      // re-stores the failure it read, fenced the same way.
-      if (retry) {
-        await replaceFailedFeedEntry(cacheKey, failedEntry, retry.readRetryAt, CACHE_TTL_FAILED_S, cacheIo);
-      } else if (attempt.failure !== 'deadline-abort') {
-        if (cacheIo) {
-          if (!cacheIo.cancelSignal?.aborted) {
-            const writeTimeoutMs = cacheIo.writeDeadlineAt !== undefined
-              ? redisTimeoutForDeadline(cacheIo.writeDeadlineAt)
-              : undefined;
-            if (cacheIo.writeDeadlineAt === undefined || writeTimeoutMs !== undefined) {
-              await setCachedJsonIfAbsent(cacheKey, failedEntry, CACHE_TTL_FAILED_S, false, undefined, {
-                ...(writeTimeoutMs !== undefined ? { timeoutMs: writeTimeoutMs } : {}),
-                ...(cacheIo.cancelSignal ? { signal: cacheIo.cancelSignal } : {}),
-              });
-            }
-          }
-        } else {
-          await setCachedJsonIfAbsent(cacheKey, failedEntry, CACHE_TTL_FAILED_S);
-        }
+      // stored a healthy parse of this feed meanwhile.
+      if (attempt.failure !== 'deadline-abort') {
+        await setCachedJsonIfAbsent(cacheKey, empty, CACHE_TTL_EMPTY_S);
       } else {
-        dispatchBackgroundFeedTask(
-          'probe',
-          variant,
-          feed.url,
-          (options) => scheduleFeedProbe(feed, variant, options),
-          cacheIo,
-        );
+        scheduleFeedProbe(feed, variant);
       }
       return empty;
     }
@@ -1781,15 +1445,7 @@ export async function fetchAndParseRss(
     // Long cache only for healthy parses; short cache for zero-from-zero so
     // transient upstream issues don't sticky-fail for an hour.
     const ttl = result.parsedTotal > 0 ? CACHE_TTL_HEALTHY_S : CACHE_TTL_EMPTY_S;
-    if (retry && result.items.length === 0) {
-      // A retry can outlive the failure it read, and another build may have
-      // stored a healthy parse since: an answer with no items replaces only
-      // that failure. One with items is as current as any parse stored since.
-      const { countryItems: _countryItems, ...entry } = result;
-      await replaceFailedFeedEntry(cacheKey, entry, retry.readRetryAt, ttl, cacheIo);
-      return entry;
-    }
-    return await writeFeedParse(feed, variant, result, ttl, cacheIo);
+    return await writeFeedParse(feed, variant, result, ttl);
   } catch {
     return {
       items: [],
@@ -1801,7 +1457,7 @@ export async function fetchAndParseRss(
 }
 
 // A healthy parse stays servable for CACHE_TTL_HEALTHY_S, but once it is this
-// old the next request that reads it also asks upstream, once it is over, for
+// old the next build that reads it also asks upstream, after its response, for
 // anything newer. A conditional GET makes the common "nothing new" answer a
 // bodiless 304.
 export const FEED_REFRESH_AFTER_MS = 5 * 60_000;
@@ -1809,34 +1465,12 @@ export const FEED_REFRESH_AFTER_MS = 5 * 60_000;
 const FEED_REFRESH_LOCK_S = 120;
 // Bounds a build's background fan-out; the rest wait for a free slot.
 const FEED_REFRESH_CONCURRENCY = 20;
-// Hard post-response wall-clock ceiling for background feed tasks (#12439).
-// Vercel's Fluid Compute timeout is 300 s; every ctx.waitUntil promise must
-// settle well below it even if refreshQueue backs up across overlapping builds
-// or an upstream stream ignores AbortSignal.
-const BACKGROUND_WORK_DEADLINE_MS = 60_000;
-// Covers worst-case Redis lock (5 s) + optional probe cache read (1.5 s) +
-// direct (8 s) + relay (8 s) + cache write (5 s) = 27.5 s, while fitting two
-// full waves (30 s each with abort grace) inside the 60 s background ceiling.
-const BACKGROUND_TASK_TIMEOUT_MS = FEED_TIMEOUT_MS * 2 + REDIS_PIPELINE_TIMEOUT_MS * 2 + 2_000;
-const MIN_PROBE_RETRY_BUDGET_MS = BACKGROUND_TASK_TIMEOUT_MS;
-const MIN_REFRESH_BUDGET_MS = FEED_TIMEOUT_MS * 2 + REDIS_PIPELINE_TIMEOUT_MS * 2;
-const BACKGROUND_ABORT_GRACE_MS = 2_000;
+// How long a task may wait for a slot. Every queued task is held by
+// ctx.waitUntil, so an unbounded wait could keep the function alive to its
+// 300 s timeout (#12439). 60 s plus one task (at most about 30 s) stays far below it.
+const FEED_REFRESH_QUEUE_WAIT_MS = 60_000;
 
 export type FeedRefreshOutcome = 'locked' | 'not-modified' | 'updated' | 'failed';
-
-function redisIoOptions(
-  deadlineAt?: number,
-  signal?: AbortSignal,
-): { timeoutMs?: number; signal?: AbortSignal } | undefined | null {
-  if (signal?.aborted) return null;
-  const timeoutMs = deadlineAt !== undefined ? redisTimeoutForDeadline(deadlineAt) : undefined;
-  if (deadlineAt !== undefined && timeoutMs === undefined) return null;
-  if (timeoutMs === undefined && !signal) return undefined;
-  return {
-    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    ...(signal ? { signal } : {}),
-  };
-}
 
 /**
  * Re-dates the entry a refresh read, only while Redis still holds that parse
@@ -1845,16 +1479,11 @@ function redisIoOptions(
  * rewrite would restore the older entry and orphan the newer pool. An entry
  * from before the split still carries its pool inline and is renewed as it is.
  */
-async function renewFeedEntry(
-  cacheKey: string,
-  renewed: ParseResult,
-  options?: { signal?: AbortSignal; deadlineAt?: number },
-): Promise<boolean> {
-  const io = redisIoOptions(options?.deadlineAt, options?.signal);
-  if (io === null) return false;
+async function renewFeedEntry(cacheKey: string, renewed: ParseResult): Promise<void> {
   const parsedAt = renewed.parsedAt;
   if (typeof parsedAt !== 'number') {
-    return await setCachedJson(cacheKey, renewed, CACHE_TTL_HEALTHY_S, false, io);
+    await setCachedJson(cacheKey, renewed, CACHE_TTL_HEALTHY_S);
+    return;
   }
   // The conditional request starts inside the hour but its 304 can land
   // later; never keep the entry past the pool its parse wrote. The expiry is
@@ -1862,26 +1491,18 @@ async function renewFeedEntry(
   const now = Date.now();
   const expiresAtMs = Math.min(now + CACHE_TTL_HEALTHY_S * 1000, parsedAt + CACHE_TTL_COUNTRY_S * 1000);
   const ttlSeconds = Math.floor((expiresAtMs - now) / 1000);
-  if (ttlSeconds <= 0) return true;
+  if (ttlSeconds <= 0) return;
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     // The sidecar cache is synchronous, so this compare and set cannot interleave.
     const { sidecarCacheGet, sidecarCacheSet } = await import('../../../_shared/sidecar-cache');
     const current = sidecarCacheGet(cacheKey) as { parsedAt?: unknown } | null;
     if (current?.parsedAt === parsedAt) sidecarCacheSet(cacheKey, renewed, ttlSeconds);
-    return true;
+    return;
   }
-  const results = await runRedisPipeline(
-    [[
-      'EVAL', RSS_FEED_RENEW_SCRIPT, 1, cacheKey,
-      String(parsedAt), JSON.stringify(renewed), String(expiresAtMs),
-    ]],
-    false,
-    io?.timeoutMs,
-    io?.signal,
-  );
-  // A confirmed Lua result of 0 means the original parse expired or changed
-  // meanwhile (valid no-op); an empty/error pipeline means transport failure.
-  return results.length === 1 && results[0]?.error === undefined;
+  await runRedisPipeline([[
+    'EVAL', RSS_FEED_RENEW_SCRIPT, 1, cacheKey,
+    String(parsedAt), JSON.stringify(renewed), String(expiresAtMs),
+  ]]);
 }
 
 export function isDueForRefresh(cached: ParseResult, now: number): boolean {
@@ -1900,20 +1521,9 @@ export async function refreshFeedCache(
   variant: string,
   cached: ParseResult,
   signal: AbortSignal = AbortSignal.timeout(FEED_TIMEOUT_MS * 2),
-  deadlineAt?: number,
 ): Promise<FeedRefreshOutcome> {
-  const lockIo = redisIoOptions(deadlineAt, signal);
-  if (lockIo === null) return 'failed';
   const cacheKey = rssFeedCacheKey(variant, feed.url);
-  const locked = await setCachedJsonIfAbsent(
-    `rss:feed-refresh-lock:v1:${variant}:${feed.url}`,
-    1,
-    FEED_REFRESH_LOCK_S,
-    false,
-    undefined,
-    lockIo,
-  );
-  if (signal.aborted) return 'failed';
+  const locked = await setCachedJsonIfAbsent(`rss:feed-refresh-lock:v1:${variant}:${feed.url}`, 1, FEED_REFRESH_LOCK_S);
   if (!locked) return 'locked';
 
   // parseRssXml drops items dated too far ahead or behind *now*. An unchanged
@@ -1924,19 +1534,18 @@ export async function refreshFeedCache(
     && cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url);
   const direct = await fetchRssText(feed.url, signal, conditional ? cached.validators : undefined);
   if (direct.notModified) {
-    if (!conditional || signal.aborted) return 'failed';
-    const renewed = await renewFeedEntry(cacheKey, { ...cached, fetchedAt: Date.now() }, { signal, deadlineAt });
-    return renewed ? 'not-modified' : 'failed';
+    if (!conditional) return 'failed';
+    await renewFeedEntry(cacheKey, { ...cached, fetchedAt: Date.now() });
+    return 'not-modified';
   }
   let text = direct.text;
   let source: 'direct' | 'relay' = 'direct';
-  if (!text && !signal.aborted) {
+  if (!text) {
     const relay = await fetchViaRelay(feed.url, signal);
     if (!relay.text) return 'failed';
     text = relay.text;
     source = 'relay';
   }
-  if (!text || signal.aborted) return 'failed';
   const parsed = parseRssXml(text, feed, variant);
   // parsedTotal counts titled entries before the date gates, so it can be
   // positive with nothing usable. Only a parse with items replaces a healthy one.
@@ -1949,339 +1558,77 @@ export async function refreshFeedCache(
     parsedAt: now,
   };
   if (source === 'direct' && direct.validators) result.validators = direct.validators;
-  const { written } = await writeFeedParseWithStatus(feed, variant, result, CACHE_TTL_HEALTHY_S, {
-    cancelSignal: signal,
-    ...(deadlineAt !== undefined ? { writeDeadlineAt: deadlineAt } : {}),
-  });
-  return written ? 'updated' : 'failed';
+  await writeFeedParse(feed, variant, result, CACHE_TTL_HEALTHY_S);
+  return 'updated';
 }
 
 let refreshesRunning = 0;
-let hungTasksRunning = 0;
 const refreshQueue: Array<() => void> = [];
-const inFlightBackgroundTasks = new Set<string>();
 
-// What each request started in the background, for the [digest-attempts]
-// line: production logs could not show whether a slow build was one that
-// launched many refreshes (#12439). Work started with no request scope is not
-// counted: it could not be told apart from another request's.
-type BackgroundTaskKind = 'refresh' | 'retry' | 'probe';
-type BackgroundTaskCounts = Record<BackgroundTaskKind, number>;
-const backgroundTasksByRequest = new WeakMap<object, BackgroundTaskCounts>();
-
-function backgroundTaskKey(kind: BackgroundTaskKind, variant: string, feedUrl: string): string {
-  return `${kind}:${variant}:${feedUrl}`;
-}
-
-function backgroundTaskCounts(): BackgroundTaskCounts | null {
-  const request = getUsageScope();
-  if (!request) return null;
-  let counts = backgroundTasksByRequest.get(request);
-  if (!counts) {
-    counts = { refresh: 0, retry: 0, probe: 0 };
-    backgroundTasksByRequest.set(request, counts);
-  }
-  return counts;
-}
-
-interface RefreshSlotMeta {
-  kind: BackgroundTaskKind;
-  variant: string;
-  feedName: string;
-  feedUrl: string;
-}
-
-interface RefreshSlotOptions {
-  deadlineAt?: number;
-  taskTimeoutMs?: number;
-  abortGraceMs?: number;
-  minBudgetMs?: number;
-  meta?: RefreshSlotMeta;
-}
-
+/**
+ * Runs a background feed task in one of FEED_REFRESH_CONCURRENCY slots. A task
+ * that waits longer than FEED_REFRESH_QUEUE_WAIT_MS is dropped and resolves
+ * undefined without running: the next build that reads the feed schedules it
+ * again. A finishing task hands its slot straight to the next waiter, so the
+ * running count never passes the cap.
+ */
 async function withRefreshSlot<T>(
-  task: (signal: AbortSignal, taskDeadlineAt: number) => Promise<T>,
-  options?: RefreshSlotOptions,
+  task: () => Promise<T>,
+  queueWaitMs = FEED_REFRESH_QUEUE_WAIT_MS,
 ): Promise<T | undefined> {
-  const enqueuedAt = Date.now();
-  const deadlineAt = options?.deadlineAt ?? (enqueuedAt + BACKGROUND_WORK_DEADLINE_MS);
-  const taskTimeoutMs = options?.taskTimeoutMs ?? BACKGROUND_TASK_TIMEOUT_MS;
-  const abortGraceMs = options?.abortGraceMs ?? BACKGROUND_ABORT_GRACE_MS;
-  const minBudgetMs = options?.minBudgetMs ?? 1;
-
   if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
-    const waitBudgetMs = deadlineAt - minBudgetMs - Date.now();
-    if (waitBudgetMs <= 0) return undefined;
     const acquired = await new Promise<boolean>((resolve) => {
-      let settled = false;
       const waiter = (): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(waitTimer);
+        clearTimeout(timer);
         resolve(true);
       };
-      const waitTimer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        const idx = refreshQueue.indexOf(waiter);
-        if (idx >= 0) refreshQueue.splice(idx, 1);
+      const timer = setTimeout(() => {
+        const index = refreshQueue.indexOf(waiter);
+        if (index >= 0) refreshQueue.splice(index, 1);
         resolve(false);
-      }, waitBudgetMs);
+      }, queueWaitMs);
       refreshQueue.push(waiter);
     });
     if (!acquired) return undefined;
   } else {
-    if (deadlineAt - Date.now() < minBudgetMs) return undefined;
     refreshesRunning += 1;
   }
-
-  let slotReleased = false;
-  const releaseSlot = (): void => {
-    if (slotReleased) return;
-    slotReleased = true;
-    const next = refreshQueue.shift();
-    if (next) {
-      next();
-    } else {
-      refreshesRunning -= 1;
-    }
-  };
-
-  const runStartedAt = Date.now();
-  const remainingMs = Math.min(taskTimeoutMs, deadlineAt - runStartedAt);
-  if (remainingMs < minBudgetMs) {
-    releaseSlot();
-    return undefined;
-  }
-
-  const taskDeadlineAt = runStartedAt + remainingMs;
-  const controller = new AbortController();
-  const abortTimer = setTimeout(() => {
-    controller.abort(new Error('background feed task timeout'));
-  }, remainingMs);
-
-  let settled = false;
-  let hardTimer: ReturnType<typeof setTimeout> | undefined;
-  let taskPromise: Promise<T>;
   try {
-    taskPromise = Promise.resolve(task(controller.signal, taskDeadlineAt));
-  } catch (err) {
-    clearTimeout(abortTimer);
-    releaseSlot();
-    throw err;
+    return await task();
+  } finally {
+    const next = refreshQueue.shift();
+    if (next) next();
+    else refreshesRunning -= 1;
   }
-
-  return await new Promise<T | undefined>((resolve, reject) => {
-    const finish = (fn: () => void): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(abortTimer);
-      if (hardTimer !== undefined) clearTimeout(hardTimer);
-      releaseSlot();
-      fn();
-    };
-
-    hardTimer = setTimeout(() => {
-      hungTasksRunning += 1;
-      void taskPromise.then(
-        () => { hungTasksRunning = Math.max(0, hungTasksRunning - 1); },
-        () => { hungTasksRunning = Math.max(0, hungTasksRunning - 1); },
-      );
-      const meta = options?.meta;
-      const host = meta ? feedHostnameForLog(meta.feedUrl) : 'unknown';
-      console.warn(
-        `[feed-background] hung-task kind=${meta?.kind ?? 'unknown'} variant=${meta?.variant ?? '?'} ` +
-        `host=${host} feed=${meta?.feedName ?? '?'} wait_ms=${runStartedAt - enqueuedAt} ` +
-        `run_ms=${Date.now() - runStartedAt} running=${refreshesRunning} queued=${refreshQueue.length} hung=${hungTasksRunning}`,
-      );
-      finish(() => resolve(undefined));
-    }, remainingMs + abortGraceMs);
-
-    taskPromise.then(
-      (value) => finish(() => resolve(value)),
-      (err) => finish(() => reject(err)),
-    );
-  });
-}
-
-function noteBackgroundTask(kind: BackgroundTaskKind): void {
-  const counts = backgroundTaskCounts();
-  if (counts) counts[kind] += 1;
-}
-
-function dispatchBackgroundFeedTask(
-  kind: BackgroundTaskKind,
-  variant: string,
-  feedUrl: string,
-  start: BackgroundStarter,
-  cacheIo?: FeedCacheIoBudget,
-): void {
-  if (cacheIo?.suppressBackgroundSchedule) return;
-  const key = backgroundTaskKey(kind, variant, feedUrl);
-  if (inFlightBackgroundTasks.has(key)) return;
-  if (cacheIo?.afterBuild) {
-    if (cacheIo.afterBuild(start, key) !== false) noteBackgroundTask(kind);
-    return;
-  }
-  noteBackgroundTask(kind);
-  void start();
 }
 
 // One probe per feed across concurrent builds; a probe takes at most 16 s.
 const FEED_PROBE_LOCK_S = 30;
-const feedProbes = new Set<Promise<unknown>>();
-
-function runBackgroundFeedTask<T>(
-  kind: BackgroundTaskKind,
-  feed: ServerFeed,
-  variant: string,
-  task: (signal: AbortSignal, taskDeadlineAt: number) => Promise<T>,
-  options?: BackgroundRunOptions,
-): Promise<T | undefined> {
-  const key = backgroundTaskKey(kind, variant, feed.url);
-  if (inFlightBackgroundTasks.has(key)) return Promise.resolve(undefined);
-  inFlightBackgroundTasks.add(key);
-
-  const promise = withRefreshSlot(task, {
-    deadlineAt: options?.deadlineAt,
-    minBudgetMs: options?.minBudgetMs,
-    meta: { kind, variant, feedName: feed.name, feedUrl: feed.url },
-  })
-    .catch(() => undefined)
-    .finally(() => {
-      inFlightBackgroundTasks.delete(key);
-      feedProbes.delete(promise);
-    });
-
-  feedProbes.add(promise);
-  if (options?.registerWaitUntil !== false) {
-    const ctx = getUsageScope()?.ctx;
-    if (ctx) ctx.waitUntil(promise);
-  }
-  return promise;
-}
-
-function scheduleBoundedFeedFetch(
-  kind: 'probe' | 'retry',
-  lockPrefix: string,
-  lockTtlSeconds: number,
-  feed: ServerFeed,
-  variant: string,
-  options?: BackgroundRunOptions,
-  retry?: FailedFeedRetry,
-): Promise<void> {
-  return runBackgroundFeedTask(
-    kind,
-    feed,
-    variant,
-    async (signal, taskDeadlineAt) => {
-      const lockIo = redisIoOptions(taskDeadlineAt, signal);
-      if (lockIo === null) return;
-      const locked = await setCachedJsonIfAbsent(
-        `${lockPrefix}${variant}:${feed.url}`,
-        1,
-        lockTtlSeconds,
-        false,
-        undefined,
-        lockIo,
-      );
-      if (!locked || signal.aborted) return;
-      await fetchAndParseRss(
-        feed,
-        variant,
-        signal,
-        undefined,
-        {
-          readDeadlineAt: taskDeadlineAt,
-          writeDeadlineAt: taskDeadlineAt,
-          cancelSignal: signal,
-          suppressBackgroundSchedule: true,
-        },
-        retry,
-      );
-    },
-    {
-      ...options,
-      minBudgetMs: options?.minBudgetMs ?? MIN_PROBE_RETRY_BUDGET_MS,
-    },
-  ).then(() => undefined);
-}
-
-function scheduleFeedProbe(
-  feed: ServerFeed,
-  variant: string,
-  options?: BackgroundRunOptions,
-): Promise<void> {
-  return scheduleBoundedFeedFetch('probe', 'rss:feed-probe-lock:v1:', FEED_PROBE_LOCK_S, feed, variant, options);
-}
-
-function scheduleFailedFeedRetry(
-  feed: ServerFeed,
-  variant: string,
-  readRetryAt: number | undefined,
-  options?: BackgroundRunOptions,
-): Promise<void> {
-  return scheduleBoundedFeedFetch(
-    'retry',
-    'rss:feed-retry-lock:v1:',
-    FAILED_FEED_RETRY_AFTER_MS / 1000,
-    feed,
-    variant,
-    options,
-    { readRetryAt },
-  );
-}
+const feedProbes = new Set<Promise<void>>();
 
 /**
- * Stores what a retry found, only while Redis still holds the failure the
- * retry read (shared/rss-feed-renew-script.mjs).
+ * A feed the digest deadline cut was never judged on its own timeouts, and a
+ * feed that started late in the build is cut before them every time. Fetch it
+ * again after the response with no deadline, so its own 8 s direct and relay
+ * timers decide: a feed that hangs is cached as failed, a healthy one is
+ * cached healthy, and later builds stop waiting on it (#11134).
  */
-async function replaceFailedFeedEntry(
-  cacheKey: string,
-  entry: ParseResult,
-  readRetryAt: number | undefined,
-  ttlSeconds: number,
-  cacheIo?: FeedCacheIoBudget,
-): Promise<void> {
-  if (cacheIo?.cancelSignal?.aborted) return;
-  if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
-    // The sidecar cache is synchronous, so this compare and set cannot interleave.
-    const { sidecarCacheGet, sidecarCacheSet } = await import('../../../_shared/sidecar-cache');
-    const current = sidecarCacheGet(cacheKey) as ParseResult | null;
-    if (current && typeof current.attempt?.failure === 'string' && current.retryAt === readRetryAt) {
-      sidecarCacheSet(cacheKey, entry, ttlSeconds);
-    }
-    return;
-  }
-  const io = redisIoOptions(cacheIo?.writeDeadlineAt, cacheIo?.cancelSignal);
-  if (io === null) return;
-  await runRedisPipeline(
-    [[
-      'EVAL', RSS_FEED_FAILURE_RENEW_SCRIPT, 1, cacheKey,
-      readRetryAt === undefined ? '' : String(readRetryAt), JSON.stringify(entry), String(ttlSeconds),
-    ]],
-    false,
-    io?.timeoutMs,
-    io?.signal,
-  );
+function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
+  const probe = withRefreshSlot(async () => {
+    const locked = await setCachedJsonIfAbsent(`rss:feed-probe-lock:v1:${variant}:${feed.url}`, 1, FEED_PROBE_LOCK_S);
+    if (locked) await fetchAndParseRss(feed, variant, new AbortController().signal);
+  }).catch(() => undefined);
+  feedProbes.add(probe);
+  void probe.finally(() => feedProbes.delete(probe));
+  const ctx = getUsageScope()?.ctx;
+  if (ctx) ctx.waitUntil(probe);
 }
 
-function scheduleFeedRefresh(
-  feed: ServerFeed,
-  variant: string,
-  cached: ParseResult,
-  options?: BackgroundRunOptions,
-): Promise<FeedRefreshOutcome> {
-  return runBackgroundFeedTask(
-    'refresh',
-    feed,
-    variant,
-    (signal, taskDeadlineAt) => refreshFeedCache(feed, variant, cached, signal, taskDeadlineAt),
-    {
-      ...options,
-      minBudgetMs: options?.minBudgetMs ?? MIN_REFRESH_BUDGET_MS,
-    },
-  ).then((outcome) => outcome ?? 'failed');
+function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult): void {
+  const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, cached)).catch(() => 'failed' as const);
+  const ctx = getUsageScope()?.ctx;
+  if (ctx) ctx.waitUntil(refresh);
+  else void refresh;
 }
 
 // Date-tag priority lists. RSS feeds typically carry <pubDate>; Atom carries
@@ -2939,15 +2286,7 @@ function parseClassifyCacheHit(raw: unknown): { level: string; category: string 
   return { level, category };
 }
 
-async function enrichWithAiCache(
-  items: ParsedItem[],
-  lang = 'en',
-  opts?: { deadlineAt?: number; signal?: AbortSignal },
-): Promise<void> {
-  if (opts?.signal?.aborted) return;
-  if (opts?.deadlineAt !== undefined && redisTimeoutForDeadline(opts.deadlineAt) === undefined) {
-    return;
-  }
+async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void> {
   // Apply the LLM cache to BOTH 'keyword' and 'keyword-historical-downgrade'
   // sources. The historical-downgrade path forced an info level based on a
   // headline-shape heuristic; the LLM cache (when warmed) is a stronger
@@ -2966,7 +2305,6 @@ async function enrichWithAiCache(
   const keyed = await Promise.all(
     candidates.map((item) => buildClassifyCacheKey(item.title).then((key) => ({ key, item }))),
   );
-  if (opts?.signal?.aborted) return;
   const keyMap = new Map<string, ParsedItem[]>();
   for (const { key, item } of keyed) {
     const existing = keyMap.get(key) ?? [];
@@ -2986,23 +2324,7 @@ async function enrichWithAiCache(
     }
   }
 
-  let batchOptions: BatchJsonReadOptions | undefined;
-  if (opts?.deadlineAt !== undefined || opts?.signal !== undefined) {
-    let timeoutMs: number | undefined;
-    if (opts.deadlineAt !== undefined) {
-      timeoutMs = redisTimeoutForDeadline(opts.deadlineAt);
-      if (timeoutMs === undefined) return;
-    }
-    batchOptions = {
-      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-      ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
-    };
-  }
-
-  const cached = batchOptions
-    ? await getCachedJsonBatch([...keyMap.keys(), ...scopedKeyMap.keys()], false, batchOptions)
-    : await getCachedJsonBatch([...keyMap.keys(), ...scopedKeyMap.keys()]);
-  if (opts?.signal?.aborted) return;
+  const cached = await getCachedJsonBatch([...keyMap.keys(), ...scopedKeyMap.keys()]);
 
   for (const [key, relatedItems] of [...keyMap, ...scopedKeyMap]) {
     const hit = parseClassifyCacheHit(cached.get(key));
@@ -3409,7 +2731,7 @@ async function readAdoptionState(
     }
 
     const adoptionResults = await runRedisTransaction([
-      ['MGET', ...chunk.map((h) => STORY_ALIAS_KEY(h))],
+      ...chunk.map((h) => ['GET', STORY_ALIAS_KEY(h)]),
       ...chunk.map((h) => ['HMGET', STORY_TRACK_KEY(h), 'firstSeen', 'lastSeen', 'anchorEligible']),
     ], false, timeoutMs);
 
@@ -3422,7 +2744,7 @@ async function readAdoptionState(
       break;
     }
 
-    const expectedLength = chunk.length + 1;
+    const expectedLength = chunk.length * 2;
     const complete = Array.isArray(adoptionResults)
       && adoptionResults.length === expectedLength
       && adoptionResults.every(isCompleteRedisResult);
@@ -3439,11 +2761,9 @@ async function readAdoptionState(
     // A successful Redis response can still contain an unexpected command
     // shape. Treat that as an unconfirmed chunk, not as a cache miss that is
     // safe to combine with other members in the same cluster.
-    const aliasValues = adoptionResults[0]!.result;
-    const tracks = adoptionResults.slice(1);
-    const validShapes = Array.isArray(aliasValues)
-      && aliasValues.length === chunk.length
-      && aliasValues.every((value) => value === null || typeof value === 'string')
+    const aliases = adoptionResults.slice(0, chunk.length);
+    const tracks = adoptionResults.slice(chunk.length);
+    const validShapes = aliases.every(({ result }) => result === null || typeof result === 'string')
       && tracks.every(({ result }) => Array.isArray(result) && result.length >= 3);
     if (!validShapes) {
       console.warn('[digest] story adoption chunk returned invalid Redis value shapes');
@@ -3456,13 +2776,13 @@ async function readAdoptionState(
     // never becomes trusted merely because firstSeen is old.
     const trackRowByHash = new Map<string, unknown[]>();
     for (let i = 0; i < chunk.length; i++) {
-      const row = tracks[i]!.result;
+      const row = adoptionResults[chunk.length + i]!.result;
       trackRowByHash.set(chunk[i]!, row as unknown[]);
     }
 
     const nonSelfAliasByHash = new Map<string, string>();
     for (let i = 0; i < chunk.length; i++) {
-      const target = aliasValues[i];
+      const target = adoptionResults[i]!.result;
       const row = trackRowByHash.get(chunk[i]!)!;
       // Self-aliases are useful only when their own track is fresh and
       // explicitly eligible. Non-self aliases are held until the target's own
@@ -3659,23 +2979,13 @@ export async function listFeedDigest(
   if (category !== '' && (typeof category !== 'string' || !DIGEST_CATEGORY_PATTERN.test(category))) {
     throw new ValidationError([{ field: 'category', description: 'must be a digest category name' }]);
   }
-  const refreshHold = createRefreshHold();
-  try {
-    const digest = await listWholeFeedDigest(ctx, req, refreshHold);
-    return category ? sliceDigestCategory(digest, category) : digest;
-  } finally {
-    const backgroundWork = refreshHold.handlerOver();
-    if (backgroundWork) {
-      const usageCtx = getUsageScope()?.ctx;
-      if (usageCtx) usageCtx.waitUntil(backgroundWork);
-    }
-  }
+  const digest = await listWholeFeedDigest(ctx, req);
+  return category ? sliceDigestCategory(digest, category) : digest;
 }
 
 async function listWholeFeedDigest(
   ctx: ServerContext,
   req: ListFeedDigestRequest,
-  refreshHold: RefreshHold,
 ): Promise<ListFeedDigestResponse> {
   const variant = VALID_VARIANTS.has(req.variant) ? req.variant : 'full';
   const lang = req.lang === undefined || req.lang === '' ? 'en' : req.lang;
@@ -3860,13 +3170,6 @@ async function listWholeFeedDigest(
 
   let leaderSlot: ReturnType<typeof beginDigestAttempt> | null = null;
   let leaderFailure: FailedDigestAttempt | null = null;
-  let leaderCancelController: AbortController | null = null;
-  const failUnsettledLeaderBuild = (reason: string): void => {
-    if (!leaderSlot || leaderFailure) return;
-    leaderCancelController?.abort(new Error(reason));
-    leaderFailure = publishFailedAttempt(variant, lang, digestCacheKey, leaderSlot, 'build-error', 30);
-    completeDigestAttempt(variant, lang, leaderSlot);
-  };
 
   try {
     // cachedFetchJsonWithMeta reports whether the fetcher actually ran, which
@@ -3877,54 +3180,10 @@ async function listWholeFeedDigest(
       cachedFetchJsonWithMeta<ListFeedDigestResponse>(
         digestCacheKey,
         900,
-        async (fetcherSignal?: AbortSignal) => {
-          const fetcherStartedAt = Date.now();
-          // Enclosing caller timeout: whichever comes first between
-          // cachedFetchJsonWithMeta's DIGEST_RESPONSE_TIMEOUT_MS and the outer
-          // settleBeforeDeadline(responseDeadlineAt). Anchor buildDigest's
-          // stage clock to that ceiling so slot wait time is deducted from
-          // feed, adoption, enrichment, tracking, and ledger deadlines instead
-          // of restarting a fresh budget after queuing.
-          const callerDeadlineAt = Math.min(
-            fetcherStartedAt + DIGEST_RESPONSE_TIMEOUT_MS,
-            responseDeadlineAt,
-          );
-          const effectiveDigestStartedAt = callerDeadlineAt - DIGEST_RESPONSE_TIMEOUT_MS;
-          const feedDeadlineAt = effectiveDigestStartedAt + OVERALL_DEADLINE_MS;
-          const slotDeadlineAt = feedDeadlineAt - MIN_QUEUED_FEED_BUDGET_MS;
-
-          const cancelController = new AbortController();
-          leaderCancelController = cancelController;
-          const onFetcherAbort = () => cancelController.abort(fetcherSignal?.reason);
-          if (fetcherSignal) {
-            if (fetcherSignal.aborted) cancelController.abort(fetcherSignal.reason);
-            else fetcherSignal.addEventListener('abort', onFetcherAbort, { once: true });
-          }
-
+        async () => {
           leaderSlot = beginDigestAttempt(variant, lang, attemptedAt);
           try {
-            const result = await withIsolateDigestBuildSlot(
-              slotDeadlineAt,
-              async () => {
-                const revoked = await settleBeforeDeadline(
-                  revokedPromise,
-                  feedDeadlineAt,
-                  { urls: new Set<string>(), readable: false },
-                );
-                if (Date.now() >= slotDeadlineAt) {
-                  throw new Error('digest feed budget exhausted during revocation read');
-                }
-                return await buildDigest(
-                  variant,
-                  lang,
-                  revoked.urls,
-                  effectiveDigestStartedAt,
-                  cancelController.signal,
-                  refreshHold,
-                );
-              },
-              cancelController.signal,
-            );
+            const result = await buildDigest(variant, lang, (await revokedPromise).urls);
             const totalItems = Object.values(result.categories).reduce((sum, b) => sum + b.items.length, 0);
             if (totalItems > 0) {
               leaderSlot = finishSuccessfulDigestAttempt(variant, lang, leaderSlot);
@@ -3953,8 +3212,6 @@ async function listWholeFeedDigest(
               completeDigestAttempt(variant, lang, leaderSlot);
             }
             throw err;
-          } finally {
-            fetcherSignal?.removeEventListener('abort', onFetcherAbort);
           }
         },
         120,
@@ -3991,7 +3248,17 @@ async function listWholeFeedDigest(
 
     if (fresh === null) {
       markNoCacheResponse(ctx.request);
-      failUnsettledLeaderBuild('digest response deadline exceeded');
+      if (leaderSlot && !leaderFailure) {
+        leaderFailure = publishFailedAttempt(
+          variant,
+          lang,
+          digestCacheKey,
+          leaderSlot,
+          'build-error',
+          30,
+        );
+        completeDigestAttempt(variant, lang, leaderSlot);
+      }
       return await serveDegraded('empty-rebuild', leaderFailure, source !== 'cache');
     }
 
@@ -4054,7 +3321,17 @@ async function listWholeFeedDigest(
     // A cache-layer timeout rejects outside the fetcher. Name it from the
     // leader's request-start clock without waiting for telemetry; followers
     // recover the same in-isolate identity.
-    failUnsettledLeaderBuild('digest cache-layer timeout');
+    if (leaderSlot && !leaderFailure) {
+      leaderFailure = publishFailedAttempt(
+        variant,
+        lang,
+        digestCacheKey,
+        leaderSlot,
+        'build-error',
+        30,
+      );
+      completeDigestAttempt(variant, lang, leaderSlot);
+    }
     return await serveDegraded('build-error', leaderFailure);
   }
 }
@@ -4831,26 +4108,16 @@ async function writeStoryTracking(
     const batch = items.slice(batchStart, batchStart + STORY_BATCH_SIZE);
     const commands: Array<Array<string | number>> = [];
     const evidenceBatchCommands: Array<Array<string | number>> = [];
-    const accZaddMembers: Array<string | number> = [];
-    const batchPeakByHash = new Map<string, number>();
-    const batchSourcesByHash = new Map<string, Set<string>>();
-    const nowStr = String(now);
-    const ttl = STORY_TTL;
 
     for (let i = 0; i < batch.length; i++) {
       const item = batch[i]!;
       const hash = hashes[batchStart + i]!;
       const trackKey = STORY_TRACK_KEY(hash);
+      const sourcesKey = STORY_SOURCES_KEY(hash);
+      const peakKey = STORY_PEAK_KEY(hash);
       const score = item.importanceScore;
-
-      const prevPeak = batchPeakByHash.get(hash);
-      if (prevPeak === undefined || score > prevPeak) batchPeakByHash.set(hash, score);
-      let sourceSet = batchSourcesByHash.get(hash);
-      if (!sourceSet) {
-        sourceSet = new Set<string>();
-        batchSourcesByHash.set(hash, sourceSet);
-      }
-      sourceSet.add(item.source);
+      const nowStr = String(now);
+      const ttl = STORY_TTL;
 
       if (!writtenHashes.has(hash)) {
         writtenHashes.add(hash);
@@ -4868,29 +4135,30 @@ async function writeStoryTracking(
           && hsetFieldsWithEligibility[anchorFieldAt + 1] === '1';
         const label = labelByHash?.get(hash);
         const corroboration = corroborationByHash?.get(hash);
-        const baseFields = anchorFieldAt >= 0
-          ? [
-            ...hsetFieldsWithEligibility.slice(0, anchorFieldAt),
-            ...hsetFieldsWithEligibility.slice(anchorFieldAt + 2),
-          ]
-          : hsetFieldsWithEligibility;
-        // Eligibility is monotonic: an eligible mention upgrades the stamp on
-        // the existing HSET (saving one command), while an ineligible mention
-        // uses HSETNX so it can initialize 0 without erasing a prior 1.
         const hsetFields = [
-          ...baseFields,
-          ...(anchorEligible ? ['anchorEligible', '1'] : []),
+          ...(anchorFieldAt >= 0
+            ? [
+              ...hsetFieldsWithEligibility.slice(0, anchorFieldAt),
+              ...hsetFieldsWithEligibility.slice(anchorFieldAt + 2),
+            ]
+            : hsetFieldsWithEligibility),
           ...(label ? [STORY_LABEL_FIELD, label] : []),
           ...(corroboration ? [STORY_CORROBORATION_FIELD(variant, lang), corroboration] : []),
         ];
         commands.push(
           ['HINCRBY', trackKey, 'mentionCount', '1'],
           ['HSET', trackKey, ...hsetFields],
-          ...(anchorEligible ? [] : [['HSETNX', trackKey, 'anchorEligible', '0']]),
+          // Eligibility is monotonic: an eligible mention upgrades the stamp,
+          // while an ineligible mention can initialize it to 0 without
+          // erasing a prior 1. Exactly one command handles the field, keeping
+          // every Redis request inside the hard command budget.
+          anchorEligible
+            ? ['HSET', trackKey, 'anchorEligible', '1']
+            : ['HSETNX', trackKey, 'anchorEligible', '0'],
           ['HSETNX', trackKey, 'firstSeen', nowStr],
           ['EXPIRE', trackKey, ttl],
+          ['ZADD', accKey, nowStr, hash],
         );
-        accZaddMembers.push(nowStr, hash);
         // #7082 dual publication: forecast judging needs this story for up
         // to 14 days, beyond the accumulator's retention contract. The
         // evidence archive member is self-contained (title/link/description
@@ -4937,23 +4205,15 @@ async function writeStoryTracking(
         const aliasMembers = memberHashesByFinal?.get(hash);
         if (aliasMembers?.size) aliasMembersByFinal.set(hash, new Set(aliasMembers));
       }
-    }
 
-    if (accZaddMembers.length > 0) {
-      commands.push(['ZADD', accKey, ...accZaddMembers]);
-    }
-    for (const [hash, maxScore] of batchPeakByHash) {
-      const sourcesKey = STORY_SOURCES_KEY(hash);
-      const peakKey = STORY_PEAK_KEY(hash);
-      const sources = [...(batchSourcesByHash.get(hash) ?? [])];
       commands.push(
-        ['ZADD', peakKey, 'GT', maxScore, 'peak'],
-        ['SADD', sourcesKey, ...sources],
+        ['ZADD', peakKey, 'GT', score, 'peak'],
+        ['SADD', sourcesKey, item.source],
         // #4924 review P2 (TTL ordering): EXPIRE must follow the SADD/ZADD
         // that CREATE these keys — EXPIRE on a missing key is a no-op, so
         // the pre-block ordering left brand-new story:sources/story:peak
-        // keys persistent forever. Emitted once per unique hash per batch
-        // after the creating writes so no future reorder can reopen the leak.
+        // keys persistent forever. Idempotent per member; kept adjacent to
+        // the creating writes so no future reorder can reopen the leak.
         ['EXPIRE', sourcesKey, ttl],
         ['EXPIRE', peakKey, ttl],
       );
@@ -5166,22 +4426,11 @@ async function writeStoryTracking(
  * so a slow depth fetch never holds back a digest feed; the build's deadline
  * signal bounds it, and a failure is ignored. Its items never reach the digest.
  */
-async function warmDepthFeeds(
-  entries: DigestFeedEntry[],
-  variant: string,
-  signal: AbortSignal,
-  prefetchedCache?: BatchJsonReadResult,
-  cacheIo?: FeedCacheIoBudget,
-): Promise<void> {
-  if (variant !== 'full' || signal.aborted || cacheIo?.cancelSignal?.aborted) return;
-  const seenDepthUrls = new Set<string>();
-  const depthFeeds: ServerFeed[] = [];
-  for (const { feed } of entries) {
-    if (!feed.depthUrl || seenDepthUrls.has(feed.depthUrl)) continue;
-    seenDepthUrls.add(feed.depthUrl);
-    depthFeeds.push({ name: feed.name, url: feed.depthUrl, ...(feed.lang ? { lang: feed.lang } : {}) });
-  }
-  await Promise.allSettled(depthFeeds.map((depthFeed) => fetchAndParseRss(depthFeed, variant, signal, prefetchedCache, cacheIo)));
+async function warmDepthFeeds(entries: DigestFeedEntry[], variant: string, signal: AbortSignal): Promise<void> {
+  if (variant !== 'full') return;
+  await Promise.allSettled(entries.flatMap(({ feed }) => feed.depthUrl
+    ? [fetchAndParseRss({ name: feed.name, url: feed.depthUrl, ...(feed.lang ? { lang: feed.lang } : {}) }, variant, signal)]
+    : []));
 }
 
 function buildDigestFeedBatches(variant: string, lang: string): {
@@ -5232,117 +4481,6 @@ function buildDigestFeedBatches(variant: string, lang: string): {
   return { allEntries, batches };
 }
 
-function yieldToIoLoop(): Promise<void> {
-  // Edge lacks setImmediate. A resolved promise only yields to microtasks.
-  return typeof globalThis.setImmediate === 'function'
-    ? new Promise<void>((resolve) => globalThis.setImmediate(resolve))
-    : new Promise<void>((resolve) => setTimeout(resolve, 0));
-}
-
-// Under Vercel Fluid Compute, multiple concurrent cache-miss digest builds
-// (for example, relay warm cells overlapping across editions or languages)
-// share one Node worker process. Cap concurrent active builds per isolate so
-// a multi-language cache-miss burst cannot multiply ~1,000-feed working sets
-// without bound, and serialize synchronous CPU stages across active builds
-// with a libuv I/O yield before each slice so loopback HTTP/health sockets
-// never starve.
-const MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS = 4;
-let activeIsolateDigestBuilds = 0;
-const isolateDigestBuildWaiters: Array<() => void> = [];
-let digestCpuQueue: Promise<void> = Promise.resolve();
-
-async function withIsolateDigestBuildSlot<T>(
-  deadlineAt: number,
-  work: () => Promise<T>,
-  signal?: AbortSignal,
-): Promise<T> {
-  const toAbortError = (sig: AbortSignal): Error =>
-    sig.reason instanceof Error
-      ? sig.reason
-      : new Error('digest isolate build slot cancelled');
-  if (signal?.aborted) {
-    throw toAbortError(signal);
-  }
-  if (activeIsolateDigestBuilds >= MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS) {
-    const remainingMs = deadlineAt - Date.now();
-    if (remainingMs <= 0) {
-      throw new Error('digest isolate build slot deadline exceeded');
-    }
-    await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const cleanup = () => {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-      };
-      const waiter = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve();
-      };
-      const onAbort = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        const idx = isolateDigestBuildWaiters.indexOf(waiter);
-        if (idx >= 0) isolateDigestBuildWaiters.splice(idx, 1);
-        reject(toAbortError(signal!));
-      };
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        const idx = isolateDigestBuildWaiters.indexOf(waiter);
-        if (idx >= 0) isolateDigestBuildWaiters.splice(idx, 1);
-        reject(new Error('digest isolate build slot deadline exceeded'));
-      }, remainingMs);
-      if (signal) {
-        if (signal.aborted) {
-          settled = true;
-          clearTimeout(timer);
-          reject(toAbortError(signal));
-          return;
-        }
-        signal.addEventListener('abort', onAbort, { once: true });
-      }
-      isolateDigestBuildWaiters.push(waiter);
-    });
-  } else {
-    activeIsolateDigestBuilds += 1;
-  }
-  try {
-    if (signal?.aborted) {
-      throw toAbortError(signal);
-    }
-    if (Date.now() >= deadlineAt) {
-      throw new Error('digest isolate build slot deadline exceeded');
-    }
-    return await work();
-  } finally {
-    const next = isolateDigestBuildWaiters.shift();
-    if (next) {
-      next();
-    } else {
-      activeIsolateDigestBuilds -= 1;
-    }
-  }
-}
-
-async function runDigestCpuStage<T>(work: () => T | Promise<T>): Promise<T> {
-  const prev = digestCpuQueue;
-  let release!: () => void;
-  digestCpuQueue = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await prev;
-  await yieldToIoLoop();
-  try {
-    return await work();
-  } finally {
-    release();
-  }
-}
-
 async function buildDigest(
   variant: string,
   lang: string,
@@ -5352,9 +4490,6 @@ async function buildDigest(
   // so the category shipped 19 items and the 21st-ranked one was never
   // promoted, while droppedCategoryCap still counted the item it displaced.
   revokedUrls: ReadonlySet<string> = new Set(),
-  digestStartedAt = Date.now(),
-  cancelSignal?: AbortSignal,
-  refreshHold?: RefreshHold,
 ): Promise<ListFeedDigestResponse> {
   const feedStatuses: Record<string, string> = {};
   // #4920 coverage ledger: count every silent drop gate so "how much did
@@ -5362,110 +4497,24 @@ async function buildDigest(
   const ledgerDrops = { perFeedCap: 0, undated: 0, freshnessFloor: 0, perCategoryCap: 0 };
   const feedCapDrops = new Map<string, number>();
   const categories: Record<string, CategoryBucket> = {};
-  const buildEnteredAt = Date.now();
-  const callerDeadlineAt = digestStartedAt + DIGEST_RESPONSE_TIMEOUT_MS;
-  const feedDeadlineAt = digestStartedAt + OVERALL_DEADLINE_MS;
-  const toCancelError = (): Error =>
-    cancelSignal?.reason instanceof Error
-      ? cancelSignal.reason
-      : new Error('digest build cancelled by caller');
-  const throwIfBuildCancelled = (): void => {
-    if (cancelSignal?.aborted) throw toCancelError();
-    if (Date.now() >= callerDeadlineAt) {
-      throw new Error('digest build caller deadline exceeded');
-    }
-  };
-  const awaitUnlessCancelled = <T>(promise: Promise<T>): Promise<T> => {
-    if (!cancelSignal) return promise;
-    if (cancelSignal.aborted) return Promise.reject(toCancelError());
-    return new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(toCancelError());
-      cancelSignal.addEventListener('abort', onAbort, { once: true });
-      promise.then(
-        (val) => {
-          cancelSignal.removeEventListener('abort', onAbort);
-          resolve(val);
-        },
-        (err) => {
-          cancelSignal.removeEventListener('abort', onAbort);
-          reject(err);
-        },
-      );
-    });
-  };
-  throwIfBuildCancelled();
+  const digestStartedAt = Date.now();
 
   const deadlineController = new AbortController();
-  const remainingFeedBudgetMs = Math.max(0, feedDeadlineAt - buildEnteredAt);
-  const deadlineTimeout = remainingFeedBudgetMs > 0
-    ? setTimeout(() => deadlineController.abort(), remainingFeedBudgetMs)
-    : undefined;
-  if (remainingFeedBudgetMs <= 0) deadlineController.abort();
-  const onCallerCancel = () => deadlineController.abort(cancelSignal?.reason);
-  if (cancelSignal) {
-    if (cancelSignal.aborted) deadlineController.abort(cancelSignal.reason);
-    else cancelSignal.addEventListener('abort', onCallerCancel, { once: true });
-  }
+  const deadlineTimeout = setTimeout(() => deadlineController.abort(), OVERALL_DEADLINE_MS);
 
-  refreshHold?.buildStarted();
   try {
     const { allEntries, batches } = buildDigestFeedBatches(variant, lang);
-    // With DIGEST_FEED_PREFETCH=1, pre-fetch every unique feed cache entry
-    // (main + depthUrl) in one chunked MGET round-trip instead of N individual
-    // HTTP GETs in fetchAndParseRss.
-    const uniqueFeedKeys = [...new Set([
-      ...allEntries.map(({ feed }) => rssFeedCacheKey(variant, feed.url)),
-      ...(variant === 'full'
-        ? allEntries.flatMap(({ feed }) => (feed.depthUrl ? [rssFeedCacheKey(variant, feed.depthUrl)] : []))
-        : []),
-    ])];
-    // Reserve time to process successful chunks and retry failed chunks.
-    const prefetchTimeoutMs = digestFeedPrefetchEnabled()
-      ? Math.min(DIGEST_PREFETCH_TIMEOUT_MS, feedDeadlineAt - Date.now() - MIN_QUEUED_FEED_BUDGET_MS)
-      : 0;
-    const prefetched = prefetchTimeoutMs > 0
-      ? await getCachedJsonBatchWithStatus(uniqueFeedKeys, false, {
-          timeoutMs: prefetchTimeoutMs,
-          signal: deadlineController.signal,
-        })
-      : { values: new Map<string, unknown>(), confirmed: new Set<string>() };
-    throwIfBuildCancelled();
-    if (deadlineController.signal.aborted) {
-      throw new Error('digest feed deadline exhausted during prefetch');
-    }
-    const feedCacheIoBudget: FeedCacheIoBudget = {
-      readDeadlineAt: feedDeadlineAt,
-      writeDeadlineAt: callerDeadlineAt,
-      cancelSignal,
-      ...(refreshHold ? { afterBuild: refreshHold.add } : {}),
-    };
-    const inFlightByFeedKey = new Map<string, Promise<ParseResult>>();
-    const fetchFeedOnce = (feed: ServerFeed): Promise<ParseResult> => {
-      // Key coalescing by cache key AND parse-shaping feed metadata so two
-      // distinct catalog entries sharing a URL (e.g. different display names
-      // or path filters) never stamp one entry's source name onto the other.
-      const dedupKey = `${rssFeedCacheKey(variant, feed.url)}\0${feed.name}\0${feed.lang ?? ''}\0${feed.channelDated ? '1' : '0'}\0${feed.excludePathSegments?.join(',') ?? ''}`;
-      let pending = inFlightByFeedKey.get(dedupKey);
-      if (!pending) {
-        pending = fetchAndParseRss(feed, variant, deadlineController.signal, prefetched, feedCacheIoBudget);
-        inFlightByFeedKey.set(dedupKey, pending);
-      }
-      return pending;
-    };
-
-    const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal, prefetched, feedCacheIoBudget);
+    const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal);
 
     const results = new Map<string, ParsedItem[]>();
     const buildStart = Date.now();
-    const queueWaitMs = Math.max(0, buildEnteredAt - digestStartedAt);
-    const prefetchMs = buildStart - buildEnteredAt;
     const attempts = await runFeedAttemptBatches(
       allEntries,
       batches,
       deadlineController.signal,
       async (entry) => {
         const { category, feed } = entry;
-        const result = await fetchFeedOnce(feed);
+        const result = await fetchAndParseRss(feed, variant, deadlineController.signal);
         const outcome = classifyFeedAttempt(true, result.attempt ?? {
           source: 'cache', failure: null, negativeCache: false,
         }, {
@@ -5502,13 +4551,6 @@ async function buildDigest(
     );
 
     await depthWarming;
-    // Release the upfront MGET feed map and per-feed parse promises once every
-    // feed attempt and depth warm has settled so ~1,000 ParseResult entries do
-    // not stay pinned across clustering, adoption, AI enrichment, and tracking.
-    prefetched.values.clear();
-    prefetched.confirmed.clear();
-    inFlightByFeedKey.clear();
-    throwIfBuildCancelled();
 
     const allAlertOverflow: AlertOverflowItem[] = [];
     for (const { value } of attempts.fulfilled) {
@@ -5538,22 +4580,17 @@ async function buildDigest(
     // see which stage consumes the deadline. No host names or exceptions
     // here — details stay in the [feed-fetch] lines.
     {
-      const totalElapsedMs = attempts.finalCompletionMs !== null
-        ? queueWaitMs + prefetchMs + attempts.finalCompletionMs
-        : Date.now() - digestStartedAt;
       const { byOutcome, byCategory, headroomMs } = summarizeFeedAttempts(
         attempts.attemptCategories,
         attempts.attemptOutcomes,
         OVERALL_DEADLINE_MS,
-        totalElapsedMs,
+        attempts.finalCompletionMs ?? Date.now() - buildStart,
       );
       console.info(
         `[digest-attempts] variant=${variant} lang=${lang} feeds=${allEntries.length} ` +
-        `deadline_aborted=${deadlineAborted} prefetch_ms=${prefetchMs} first_start_ms=${attempts.firstStartMs ?? 'n/a'} ` +
+        `deadline_aborted=${deadlineAborted} first_start_ms=${attempts.firstStartMs ?? 'n/a'} ` +
         `first_completion_ms=${attempts.firstCompletionMs ?? 'n/a'} final_completion_ms=${attempts.finalCompletionMs ?? 'n/a'} ` +
-        `headroom_ms=${headroomMs} background=${JSON.stringify(backgroundTaskCounts() ?? 'n/a')} ` +
-        `refresh_running=${refreshesRunning} refresh_queued=${refreshQueue.length} ` +
-        `by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
+        `headroom_ms=${headroomMs} by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
       );
     }
 
@@ -5591,13 +4628,7 @@ async function buildDigest(
     // signal and the BREAKING/DEVELOPING phase tracker. Singleton
     // clusters hash exactly as before, so story:track keys for
     // uncorroborated stories are unchanged.
-    const identityByItem = await runDigestCpuStage(
-      async () => {
-        throwIfBuildCancelled();
-        return await assignStoryIdentity(allItems, normalizeTitle, sha256Hex);
-      },
-    );
-    throwIfBuildCancelled();
+    const identityByItem = await assignStoryIdentity(allItems, normalizeTitle, sha256Hex);
 
     // #4924 review P1: adopt a LIVE canonical before assigning hashes.
     // Alias rows (memberHash -> canonicalHash, story-track TTL) written by
@@ -5644,12 +4675,11 @@ async function buildDigest(
     // is the wrong side of Upstash's 1000-command cap. readAdoptionState keeps
     // both reads for a hash in one atomic MULTI/EXEC call, validates the whole
     // response before applying either map, and enforces one digest deadline.
-    const adoptionState = await awaitUnlessCancelled(readAdoptionState(
+    const adoptionState = await readAdoptionState(
       memberHashes,
       freshnessCutoff,
       digestStartedAt + ADOPTION_DEADLINE_MS,
-    ));
-    throwIfBuildCancelled();
+    );
     const { aliasTargetByHash: adoptionAliases, trackFirstSeenByHash: adoptionTracks } = adoptionState;
     for (const [hash, target] of adoptionAliases) aliasTargetByHash.set(hash, target);
     for (const [hash, firstSeen] of adoptionTracks) trackFirstSeenByHash.set(hash, firstSeen);
@@ -5712,69 +4742,47 @@ async function buildDigest(
     // Enrich ALL items with the AI classification cache BEFORE scoring so that
     // importanceScore uses the final (post-LLM) threat level, and truncation
     // discards items based on their true score.
-    await enrichWithAiCache(allItems, lang, {
-      deadlineAt: digestStartedAt + ADOPTION_DEADLINE_MS,
-      signal: cancelSignal,
-    });
-    throwIfBuildCancelled();
+    await enrichWithAiCache(allItems, lang);
 
-    const {
-      diplomacySignalCount,
-      entityCorroborationHitCount,
-      diplomacySeverityPromotionCount,
-      llmScoredCount,
-      keywordFallbackScoredCount,
-    } = await runDigestCpuStage(() => {
-      throwIfBuildCancelled();
-      const entityCorroborationSignals = computeEntityCorroborationSignals(allItems);
-      let diplomacySignals = 0;
-      let entityCorroborationHits = 0;
-      let diplomacySeverityPromotions = 0;
-      let llmScored = 0;
-      let keywordFallbackScored = 0;
+    const entityCorroborationSignals = computeEntityCorroborationSignals(allItems);
+    let diplomacySignalCount = 0;
+    let entityCorroborationHitCount = 0;
+    let diplomacySeverityPromotionCount = 0;
+    let llmScoredCount = 0;
+    let keywordFallbackScoredCount = 0;
 
-      // Compute importance score using final (post-enrichment) threat levels.
-      for (const item of allItems) {
-        const entitySignal = entityCorroborationSignals.get(item.titleHash!);
-        item.entityCorroborationCount = entitySignal?.sourceCount ?? 0;
-        const promotedLevel = promoteDiplomacySeverity(
-          item.level,
-          item.title,
-          entitySignal?.tier12SourceCount ?? 0,
-        );
-        if (promotedLevel !== item.level) {
-          item.level = promotedLevel;
-          item.isAlert = true;
-          diplomacySeverityPromotions++;
-        }
-        const scoringCorroboration = Math.max(item.corroborationCount, item.entityCorroborationCount);
-        item.importanceScore = computeImportanceScore(
-          item.level,
-          item.source,
-          scoringCorroboration,
-          item.publishedAt,
-          {
-            title: item.title,
-            classSource: item.classSource,
-            entityCorroborationCount: item.entityCorroborationCount,
-          },
-        );
-        item.credibilityScore = computeItemCredibilityScore(item, scoringCorroboration);
-        if (hasDiplomacyFlashpointSignal(item.title)) diplomacySignals++;
-        if (item.entityCorroborationCount > 0) entityCorroborationHits++;
-        if (item.classSource === 'llm') llmScored++;
-        else keywordFallbackScored++;
+    // Compute importance score using final (post-enrichment) threat levels.
+    for (const item of allItems) {
+      const entitySignal = entityCorroborationSignals.get(item.titleHash!);
+      item.entityCorroborationCount = entitySignal?.sourceCount ?? 0;
+      const promotedLevel = promoteDiplomacySeverity(
+        item.level,
+        item.title,
+        entitySignal?.tier12SourceCount ?? 0,
+      );
+      if (promotedLevel !== item.level) {
+        item.level = promotedLevel;
+        item.isAlert = true;
+        diplomacySeverityPromotionCount++;
       }
-
-      return {
-        diplomacySignalCount: diplomacySignals,
-        entityCorroborationHitCount: entityCorroborationHits,
-        diplomacySeverityPromotionCount: diplomacySeverityPromotions,
-        llmScoredCount: llmScored,
-        keywordFallbackScoredCount: keywordFallbackScored,
-      };
-    });
-    throwIfBuildCancelled();
+      const scoringCorroboration = Math.max(item.corroborationCount, item.entityCorroborationCount);
+      item.importanceScore = computeImportanceScore(
+        item.level,
+        item.source,
+        scoringCorroboration,
+        item.publishedAt,
+        {
+          title: item.title,
+          classSource: item.classSource,
+          entityCorroborationCount: item.entityCorroborationCount,
+        },
+      );
+      item.credibilityScore = computeItemCredibilityScore(item, scoringCorroboration);
+      if (hasDiplomacyFlashpointSignal(item.title)) diplomacySignalCount++;
+      if (item.entityCorroborationCount > 0) entityCorroborationHitCount++;
+      if (item.classSource === 'llm') llmScoredCount++;
+      else keywordFallbackScoredCount++;
+    }
 
     if (diplomacySignalCount > 0 || entityCorroborationHitCount > 0) {
       console.log(
@@ -5828,14 +4836,11 @@ async function buildDigest(
     // produce accurate, current StoryMeta without a second Redis round-trip.
     const uniqueHashes = [...new Set(titleHashes)];
     const unreadTracks = new Set<string>();
-    const storyTracks = await awaitUnlessCancelled(
-      readStoryTracks(uniqueHashes, storyTrackingDeadlineAt, unreadTracks)
-        .catch(() => {
-          for (const hash of uniqueHashes) unreadTracks.add(hash);
-          return new Map<string, StoryTrack>();
-        }),
-    );
-    throwIfBuildCancelled();
+    const storyTracks = await readStoryTracks(uniqueHashes, storyTrackingDeadlineAt, unreadTracks)
+      .catch(() => {
+        for (const hash of uniqueHashes) unreadTracks.add(hash);
+        return new Map<string, StoryTrack>();
+      });
 
     // #9093 label history. Only full/en records it: the story:track row is
     // shared by every variant, and a variant that keeps fewer of a story's
@@ -5908,8 +4913,7 @@ async function buildDigest(
       };
     }
 
-    await awaitUnlessCancelled(Promise.all([headlineHistoryWrite, publisherCoverageWrite, poolWrite]));
-    throwIfBuildCancelled();
+    await Promise.all([headlineHistoryWrite, publisherCoverageWrite, poolWrite]);
 
     // #4920: publish the coverage ledger — every gate's drop count plus
     // what survived — as a side key. Best-effort: ledger failures never
@@ -5933,13 +4937,12 @@ async function buildDigest(
     if (VARIANT_FEEDS[variant] && DIGEST_LANGUAGES.has(lang)) {
       // #4927 review P2: awaited — a fire-and-forget write can be killed
       // when the response finishes before the side write lands.
-      await awaitUnlessCancelled(writeCoverageLedger(
+      await writeCoverageLedger(
         `news:coverage-ledger:v1:${variant}:${lang}`,
         ledger,
-        callerDeadlineAt - LEDGER_WRITE_GUARD_MS,
-      ));
+        digestStartedAt + DIGEST_RESPONSE_TIMEOUT_MS - LEDGER_WRITE_GUARD_MS,
+      );
     }
-    throwIfBuildCancelled();
 
     // #7085 coverage block: one compact summary of the content served and
     // the latest build attempt. Content identity (generatedAt) and attempt
@@ -5967,10 +4970,7 @@ async function buildDigest(
     if (labelCounts) rememberLabelCounts(response, labelCounts);
     return response;
   } finally {
-    if (deadlineTimeout !== undefined) clearTimeout(deadlineTimeout);
-    cancelSignal?.removeEventListener('abort', onCallerCancel);
-    // Also after a build that threw: the feeds it read are due either way.
-    refreshHold?.buildOver();
+    clearTimeout(deadlineTimeout);
   }
 }
 
@@ -6015,13 +5015,10 @@ async function publishAcceptedLabelCounts(response: ListFeedDigestResponse, dead
 
 /** Internal exports for unit tests only — do not import in production code. */
 export const __testing__ = {
+  withRefreshSlot,
+  FEED_REFRESH_CONCURRENCY,
   settleFeedProbes: async (): Promise<void> => {
     while (feedProbes.size > 0) await Promise.all(feedProbes);
-  },
-  createRefreshHold,
-  backgroundTaskCounts: (): BackgroundTaskCounts | null => {
-    const counts = backgroundTaskCounts();
-    return counts ? { ...counts } : null;
   },
   topFeedCapDrops,
   recordPublisherCoverage,
@@ -6091,13 +5088,6 @@ export const __testing__ = {
   RESPONSE_GUARD_BAND_MS,
   RESPONSE_DEADLINE_MS,
   OVERALL_DEADLINE_MS,
-  DIGEST_PREFETCH_TIMEOUT_MS,
-  MIN_QUEUED_FEED_BUDGET_MS,
-  MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS,
-  queuedDigestBuildCount: () => isolateDigestBuildWaiters.length,
-  withIsolateDigestBuildSlot,
-  runDigestCpuStage,
-  buildDigest,
   ADOPTION_BATCH_SIZE,
   ADOPTION_DEADLINE_MS,
   BATCH_CONCURRENCY,

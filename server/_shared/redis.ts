@@ -62,60 +62,6 @@ export function __resetKeyPrefixCacheForTests(): void {
 
 export type CacheReadResult = { status: 'hit'; value: unknown } | { status: 'miss' } | { status: 'error'; error: unknown };
 
-export interface RedisCallOptions {
-  /** Tightens (never extends) the default Redis timeout for this operation. */
-  timeoutMs?: number;
-  /** Optional caller abort signal so request cancellation aborts the underlying HTTP call. */
-  signal?: AbortSignal;
-}
-
-// Never AbortSignal.any on a fetch signal: it kills Vercel's edge worker (see
-// api/_abort-signal.js, which this mirrors). Kept local because this file
-// ships in Railway images whose COPY and watch lists pin every import.
-function linkAbortSignals(
-  signals: ReadonlyArray<AbortSignal | null | undefined>,
-): { signal: AbortSignal; release: () => void } {
-  const sources = signals.filter((signal): signal is AbortSignal => signal != null);
-  const noop = () => {};
-  const aborted = sources.find((signal) => signal.aborted);
-  if (aborted) return { signal: aborted, release: noop };
-  if (sources.length === 1) return { signal: sources[0]!, release: noop };
-
-  const controller = new AbortController();
-  let listeners: Array<[AbortSignal, () => void]> = [];
-  const release = () => {
-    for (const [source, onAbort] of listeners) source.removeEventListener('abort', onAbort);
-    listeners = [];
-  };
-  for (const source of sources) {
-    const onAbort = () => {
-      release();
-      controller.abort(source.reason);
-    };
-    source.addEventListener('abort', onAbort, { once: true });
-    listeners.push([source, onAbort]);
-  }
-  return { signal: controller.signal, release };
-}
-
-// An error response's body is never read. Cancel it so releasing the signal
-// does not leave an unbounded read behind.
-function discardResponseBody(response: Response): void {
-  void response.body?.cancel().catch(() => {});
-}
-
-// Callers release() once the response body is read or discarded.
-function buildRedisFetchSignal(
-  defaultCapMs: number,
-  options?: RedisCallOptions,
-): { signal: AbortSignal; release: () => void } {
-  const effectiveMs = typeof options?.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
-    ? Math.min(defaultCapMs, Math.max(1, Math.ceil(options.timeoutMs)))
-    : defaultCapMs;
-  const timeoutSignal = AbortSignal.timeout(effectiveMs);
-  return linkAbortSignals([timeoutSignal, options?.signal]);
-}
-
 /**
  * Cache read that keeps "miss" and "error" distinguishable. `getCachedJson`
  * collapses both to `null`, which is right for callers that degrade the same
@@ -131,11 +77,7 @@ async function readCachedJsonInternal(
   key: string,
   raw = false,
   unwrapSeedEnvelope = true,
-  options?: RedisCallOptions,
 ): Promise<CacheReadResult> {
-  if (options?.signal?.aborted) {
-    return { status: 'error', error: options.signal.reason ?? new DOMException('Aborted', 'AbortError') };
-  }
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     try {
       const { sidecarCacheGet } = await import('./sidecar-cache.js');
@@ -149,17 +91,13 @@ async function readCachedJsonInternal(
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return { status: 'miss' };
-  const redisSignal = buildRedisFetchSignal(REDIS_OP_TIMEOUT_MS, options);
   try {
     const finalKey = raw ? key : prefixKey(key);
     const resp = await fetch(`${url}/get/${encodeURIComponent(finalKey)}`, {
       headers: { Authorization: `Bearer ${token}` },
-      signal: redisSignal.signal,
+      signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
     });
-    if (!resp.ok) {
-      discardResponseBody(resp);
-      throw new Error(`Redis HTTP ${resp.status}`);
-    }
+    if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
     const data = (await resp.json()) as { result?: string; error?: string };
     if (data.error) throw new Error(`Redis command error: ${data.error}`);
     if (!data.result) return { status: 'miss' };
@@ -173,13 +111,11 @@ async function readCachedJsonInternal(
     };
   } catch (error) {
     return { status: 'error', error };
-  } finally {
-    redisSignal.release();
   }
 }
 
-export async function readCachedJson(key: string, raw = false, options?: RedisCallOptions): Promise<CacheReadResult> {
-  return readCachedJsonInternal(key, raw, true, options);
+export async function readCachedJson(key: string, raw = false): Promise<CacheReadResult> {
+  return readCachedJsonInternal(key, raw, true);
 }
 
 /** Status-aware read that preserves the runSeed contract envelope. */
@@ -299,8 +235,8 @@ export async function getCachedRawString(key: string): Promise<string | null> {
   }
 }
 
-export async function getCachedJson(key: string, raw = false, options?: RedisCallOptions): Promise<unknown | null> {
-  const read = await readCachedJson(key, raw, options);
+export async function getCachedJson(key: string, raw = false): Promise<unknown | null> {
+  const read = await readCachedJson(key, raw);
   if (read.status === 'hit') return read.value;
   if (read.status === 'error') logCacheReadError(key, read.error);
   return null;
@@ -314,14 +250,7 @@ export async function getCachedEnvelopeJson(key: string, raw = false): Promise<u
   return null;
 }
 
-export async function setCachedJson(
-  key: string,
-  value: unknown,
-  ttlSeconds: number,
-  raw = false,
-  options?: RedisCallOptions,
-): Promise<boolean> {
-  if (options?.signal?.aborted) return false;
+export async function setCachedJson(key: string, value: unknown, ttlSeconds: number, raw = false): Promise<boolean> {
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     const { sidecarCacheSet } = await import('./sidecar-cache.js');
     return sidecarCacheSet(key, value, ttlSeconds);
@@ -330,7 +259,6 @@ export async function setCachedJson(
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return false;
-  const redisSignal = buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, options);
   try {
     const finalKey = raw ? key : prefixKey(key);
     // Atomic SET with EX — single call avoids race between SET and EXPIRE (C-3 fix).
@@ -349,7 +277,7 @@ export async function setCachedJson(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(['SET', finalKey, JSON.stringify(value), 'EX', String(ttlSeconds)]),
-      signal: redisSignal.signal,
+      signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
     });
     const data = (await resp.json().catch(() => null)) as {
       result?: string;
@@ -361,11 +289,8 @@ export async function setCachedJson(
     }
     return true;
   } catch (err) {
-    // sentry-coverage-ok: a cache write is best effort; callers treat false as not cached.
     console.warn('[redis] setCachedJson failed:', errMsg(err));
     return false;
-  } finally {
-    redisSignal.release();
   }
 }
 
@@ -382,9 +307,7 @@ export async function setCachedJsonIfAbsent(
   ttlSeconds: number,
   raw = false,
   onError?: (error: unknown) => void,
-  options?: RedisCallOptions,
 ): Promise<boolean> {
-  if (options?.signal?.aborted) return false;
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     const { sidecarCacheSetIfAbsent } = await import('./sidecar-cache.js');
     return sidecarCacheSetIfAbsent(key, value, ttlSeconds);
@@ -393,7 +316,6 @@ export async function setCachedJsonIfAbsent(
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return false;
-  const redisSignal = buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, options);
   try {
     const finalKey = raw ? key : prefixKey(key);
     const resp = await fetch(`${url}/`, {
@@ -404,7 +326,7 @@ export async function setCachedJsonIfAbsent(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(['SET', finalKey, JSON.stringify(value), 'EX', String(ttlSeconds), 'NX']),
-      signal: redisSignal.signal,
+      signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
     });
     const data = (await resp.json().catch(() => null)) as {
       result?: string | null;
@@ -420,8 +342,6 @@ export async function setCachedJsonIfAbsent(
     onError?.(err);
     console.warn('[redis] setCachedJsonIfAbsent failed:', errMsg(err));
     return false;
-  } finally {
-    redisSignal.release();
   }
 }
 
@@ -668,177 +588,73 @@ function readLocalPositiveFallback(key: string): unknown | undefined {
 }
 
 /**
- * Max keys per MGET command in batch reads. Upstash enforces its 50 MiB limit
- * per command (not per pipeline), and bills each MGET as 1 command regardless of
- * key count. At 100 keys/chunk, even multi-KB feed/bootstrap values stay well
- * under the 50 MiB ceiling while cutting billed commands up to 100x.
+ * Batch GET using Upstash pipeline API — single HTTP round-trip for N keys.
+ * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
  */
-const MGET_CHUNK_SIZE = 100;
-/**
- * Max concurrent per-chunk MGET HTTP requests in `getCachedJsonBatchWithStatus`.
- * Sending each 100-key chunk in its own `/pipeline` POST keeps the same Upstash
- * billed command count (`ceil(N / 100)`), shrinks each HTTP response ~10x on
- * large batches (such as `full:en` feed prefetching), and isolates a single
- * timeout or HTTP error to its 100-key chunk instead of invalidating the batch.
- */
-const MGET_MAX_CONCURRENCY = 4;
-
-export interface BatchJsonReadResult {
-  /** Parsed values for keys that hit in cache (misses, sentinels, and failed chunks omitted). */
-  values: Map<string, unknown>;
-  /**
-   * Keys whose cache lookup succeeded (hit or confirmed miss). Keys omitted
-   * from this set belong to a failed chunk or failed batch request and should
-   * fall back to an individual read rather than being treated as absent.
-   */
-  confirmed: Set<string>;
-}
-
-export interface BatchJsonReadOptions {
-  /** Total wall-clock budget across all MGET waves (defaults to REDIS_PIPELINE_TIMEOUT_MS). */
-  timeoutMs?: number;
-  /** Optional caller abort signal (for example, a request or digest deadline). */
-  signal?: AbortSignal;
-}
-
-/**
- * Batch GET using Upstash pipeline API with chunked MGET — billed as
- * ceil(N / 100) commands instead of N. Each 100-key chunk runs in its own
- * bounded-concurrency HTTP request so a timeout or HTTP failure on one chunk
- * cannot invalidate the remaining chunks, while all waves share a single total
- * batch deadline (`options.timeoutMs ?? REDIS_PIPELINE_TIMEOUT_MS`) and
- * optional caller `signal`.
- */
-export async function getCachedJsonBatchWithStatus(
-  keys: string[],
-  raw = false,
-  options?: BatchJsonReadOptions,
-): Promise<BatchJsonReadResult> {
-  const values = new Map<string, unknown>();
-  const confirmed = new Set<string>();
-  if (keys.length === 0 || options?.signal?.aborted) return { values, confirmed };
+export async function getCachedJsonBatch(keys: string[], raw = false): Promise<Map<string, unknown>> {
+  const result = new Map<string, unknown>();
+  if (keys.length === 0) return result;
 
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     try {
       const { sidecarCacheGet } = await import('./sidecar-cache.js');
       for (const key of keys) {
         const value = sidecarCacheGet(key);
-        confirmed.add(key);
-        if (value != null) values.set(key, value);
+        if (value != null) result.set(key, value);
       }
     } catch (error) {
       console.warn('[redis] getCachedJsonBatch failed:', errMsg(error));
     }
-    return { values, confirmed };
+    return result;
   }
 
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) {
-    for (const key of keys) confirmed.add(key);
-    return { values, confirmed };
-  }
+  if (!url || !token) return result;
 
-  const batchTimeoutMs = resolvePipelineTimeoutMs(options?.timeoutMs);
-  const callerSignal = options?.signal;
-  const batchTimeoutSignal = AbortSignal.timeout(batchTimeoutMs);
-  const { signal: fetchSignal, release: releaseFetchSignal } = linkAbortSignals([batchTimeoutSignal, callerSignal]);
+  try {
+    const pipeline = keys.map((k) => ['GET', raw ? k : prefixKey(k)]);
+    const resp = await fetch(`${url}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'worldmonitor-server/1.0 (redis)',
+      },
+      body: JSON.stringify(pipeline),
+      signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
+    });
+    if (!resp.ok) {
+      console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status}`);
+      return result;
+    }
 
-  const chunks: string[][] = [];
-  for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
-    chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
-  }
-
-  const fetchChunk = async (chunk: string[]): Promise<void> => {
-    if (fetchSignal.aborted) return;
-
-    const pipeline = [['MGET', ...chunk.map((k) => (raw ? k : prefixKey(k)))]];
-    try {
-      const resp = await fetch(`${url}/pipeline`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          'User-Agent': 'worldmonitor-server/1.0 (redis)',
-        },
-        body: JSON.stringify(pipeline),
-        signal: fetchSignal,
-      });
-      if (!resp.ok) {
-        discardResponseBody(resp);
-        console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status} chunkKeys=${chunk.length}`);
-        return;
-      }
-
-      const data = (await resp.json()) as Array<{ result?: unknown; error?: string }>;
-      if (!Array.isArray(data)) {
-        console.warn(`[redis] getCachedJsonBatch malformed response chunkKeys=${chunk.length}`);
-        return;
-      }
-      const entry = data[0];
-      if (!entry || entry.error || !Array.isArray(entry.result) || entry.result.length !== chunk.length) {
-        console.warn(
-          `[redis] getCachedJsonBatch invalid chunk result chunkKeys=${chunk.length} error=${entry?.error ?? 'shape-mismatch'}`,
-        );
-        return;
-      }
-      const chunkValues = entry.result as Array<string | null | undefined>;
-      for (let i = 0; i < chunk.length; i++) {
-        const key = chunk[i]!;
-        confirmed.add(key);
-        const rawResult = chunkValues[i];
-        if (typeof rawResult !== 'string' || rawResult.length === 0) continue;
+    const data = (await resp.json()) as Array<{ result?: string }>;
+    for (let i = 0; i < keys.length; i++) {
+      const rawResult = data[i]?.result;
+      if (rawResult) {
         try {
           const parsed = JSON.parse(rawResult);
           if (parsed === NEG_SENTINEL) continue;
           // Envelope-aware: unwrap contract-mode canonical keys; legacy values
           // pass through.
-          values.set(key, unwrapEnvelope(parsed).data);
+          result.set(keys[i]!, unwrapEnvelope(parsed).data);
         } catch {
           /* skip malformed */
         }
       }
-    } catch (err) {
-      // sentry-coverage-ok: failed chunk leaves keys omitted from confirmed so
-      // callers fall back to per-key reads without silently treating them as absent.
-      const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-      if (isTimeout) {
-        console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${chunk.length} timeoutMs=${batchTimeoutMs}`);
-      } else {
-        console.warn('[redis] getCachedJsonBatch failed:', errMsg(err));
-      }
     }
-  };
-
-  if (chunks.length === 1) {
-    await fetchChunk(chunks[0]!);
-  } else {
-    let nextChunk = 0;
-    const workerCount = Math.min(MGET_MAX_CONCURRENCY, chunks.length);
-    await Promise.all(Array.from({ length: workerCount }, async () => {
-      while (nextChunk < chunks.length) {
-        if (fetchSignal.aborted) break;
-        const chunk = chunks[nextChunk++]!;
-        await fetchChunk(chunk);
-      }
-    }));
+  } catch (err) {
+    // sentry-coverage-ok: a failed batch read returns no keys and every caller
+    // treats that as a cache miss, as it did before #11715.
+    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    if (isTimeout) {
+      console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${keys.length} timeoutMs=${REDIS_PIPELINE_TIMEOUT_MS}`);
+    } else {
+      console.warn('[redis] getCachedJsonBatch failed:', errMsg(err));
+    }
   }
-  releaseFetchSignal();
-  return { values, confirmed };
-}
-
-/**
- * Batch GET using Upstash pipeline API with chunked MGET — billed as
- * ceil(N / 100) commands instead of N, sharing one total batch deadline across
- * all chunk waves (`options.timeoutMs ?? REDIS_PIPELINE_TIMEOUT_MS`).
- * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
- */
-export async function getCachedJsonBatch(
-  keys: string[],
-  raw = false,
-  options?: BatchJsonReadOptions,
-): Promise<Map<string, unknown>> {
-  return (await getCachedJsonBatchWithStatus(keys, raw, options)).values;
+  return result;
 }
 
 /**
@@ -894,9 +710,7 @@ export async function runRedisPipeline(
   commands: RedisPipelineCommand[],
   raw = false,
   timeoutMs?: number,
-  signal?: AbortSignal,
 ): Promise<RedisCommandResult[]> {
-  if (signal?.aborted) return [];
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') return [];
   if (commands.length === 0) return [];
 
@@ -904,7 +718,6 @@ export async function runRedisPipeline(
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return [];
 
-  const redisSignal = buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, { timeoutMs, signal });
   try {
     const response = await fetch(`${url}/pipeline`, {
       method: 'POST',
@@ -913,20 +726,16 @@ export async function runRedisPipeline(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: redisSignal.signal,
+      signal: AbortSignal.timeout(resolvePipelineTimeoutMs(timeoutMs)),
     });
     if (!response.ok) {
-      discardResponseBody(response);
       console.warn(`[redis] runRedisPipeline HTTP ${response.status}`);
       return [];
     }
     return (await response.json()) as RedisCommandResult[];
   } catch (err) {
-    // sentry-coverage-ok: callers treat an empty result as an unconfirmed pipeline.
     console.warn('[redis] runRedisPipeline failed:', errMsg(err));
     return [];
-  } finally {
-    redisSignal.release();
   }
 }
 
@@ -938,9 +747,7 @@ export async function runRedisTransaction(
   commands: RedisPipelineCommand[],
   raw = false,
   timeoutMs?: number,
-  signal?: AbortSignal,
 ): Promise<RedisCommandResult[]> {
-  if (signal?.aborted) return [];
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') return [];
   if (commands.length === 0) return [];
 
@@ -948,7 +755,6 @@ export async function runRedisTransaction(
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return [];
 
-  const redisSignal = buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, { timeoutMs, signal });
   try {
     const response = await fetch(`${url}/multi-exec`, {
       method: 'POST',
@@ -958,10 +764,9 @@ export async function runRedisTransaction(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: redisSignal.signal,
+      signal: AbortSignal.timeout(resolvePipelineTimeoutMs(timeoutMs)),
     });
     if (!response.ok) {
-      discardResponseBody(response);
       console.warn(`[redis] runRedisTransaction HTTP ${response.status}`);
       return [];
     }
@@ -976,8 +781,6 @@ export async function runRedisTransaction(
     // transaction and preserve the previous cache generation.
     console.warn('[redis] runRedisTransaction failed:', errMsg(err));
     return [];
-  } finally {
-    redisSignal.release();
   }
 }
 
