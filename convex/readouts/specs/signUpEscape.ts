@@ -394,6 +394,7 @@ export const signUpEscapeSpec: ReadoutSpecDefinition = {
         username: ctx.env?.UMAMI_API_USERNAME,
         password: ctx.env?.UMAMI_API_PASSWORD,
         fetchImpl: ctx.fetchImpl,
+        coordinator: ctx.umamiCoordinator,
         budgetMs: perSourceBudget,
         now: ctx.now,
       }),

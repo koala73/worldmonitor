@@ -9,7 +9,11 @@ import {
   runSpecRecompute,
 } from "../readouts/dispatch";
 import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
+import { UMAMI_SHARED_MAX_CONCURRENCY } from "../readouts/adapters/umami";
+import { checkoutAvailabilitySpec } from "../readouts/specs/checkoutAvailability";
 import { lifecycleExperimentSpec } from "../readouts/specs/lifecycleExperiment";
+import { liveNewsBloombergHlsSpec } from "../readouts/specs/liveNewsBloombergHls";
+import { proCheckoutChooserSpec } from "../readouts/specs/proCheckoutChooser";
 import { signUpEscapeSpec } from "../readouts/specs/signUpEscape";
 import { wmAnalystAdoptionSpec } from "../readouts/specs/wmAnalystAdoption";
 import {
@@ -2127,5 +2131,113 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
       expect(alertKeys).toHaveLength(2);
       expect(new Set(alertKeys).size).toBe(2);
     });
+  });
+
+  test("daily dispatch shares one Umami coordinator across all 5 Umami specs (bounded concurrency, single login, deduped overlapping days)", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.parse("2026-12-13T02:00:48Z");
+    let umamiActive = 0;
+    let umamiPeak = 0;
+    let umamiLogins = 0;
+    const seenMetricsUrls = new Map<string, number>();
+    const seenPathUrls = new Map<string, number>();
+
+    const fetchImpl = async (url: string) => {
+      if (url.includes("/v1/users/count")) {
+        return new Response(JSON.stringify({ total_count: 120 }), { status: 200 });
+      }
+      if (!url.includes("abacus.worldmonitor.app")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      umamiActive++;
+      if (umamiActive > umamiPeak) umamiPeak = umamiActive;
+      try {
+        await new Promise((r) => setTimeout(r, 4));
+        if (url.endsWith("/api/auth/login")) {
+          umamiLogins++;
+          return new Response(JSON.stringify({ token: "shared-jwt" }), { status: 200 });
+        }
+        if (url.includes("/metrics/expanded")) {
+          seenPathUrls.set(url, (seenPathUrls.get(url) ?? 0) + 1);
+          return new Response(
+            JSON.stringify([{ name: "/dashboard", visits: 1000, visitors: 900, pageviews: "1200" }]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/metrics?")) {
+          seenMetricsUrls.set(url, (seenMetricsUrls.get(url) ?? 0) + 1);
+          return new Response(
+            JSON.stringify([
+              { x: "sign-up-escape-shown", y: 10 },
+              { x: "checkout-start", y: 5 },
+              { x: "analyst-question-sent", y: 2 },
+              { x: "live-video-attempt-failed", y: 2 },
+            ]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/event-data/values")) {
+          return new Response(JSON.stringify([{ value: "dashboard", total: 2 }]), { status: 200 });
+        }
+        if (url.includes("/event-data?")) {
+          return new Response(
+            JSON.stringify({
+              count: 1,
+              page: 1,
+              pageSize: 2000,
+              data: [
+                {
+                  eventId: "e_bloomberg_1",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/bloomberg", dataType: 1 },
+                    { dataKey: "outcome", stringValue: "hls-fatal", dataType: 1 },
+                  ],
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      } finally {
+        umamiActive--;
+      }
+    };
+
+    const res = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-13" },
+      {
+        now,
+        specs: [
+          signUpEscapeSpec,
+          proCheckoutChooserSpec,
+          checkoutAvailabilitySpec,
+          wmAnalystAdoptionSpec,
+          liveNewsBloombergHlsSpec,
+        ],
+        env: {
+          RESEND_API_KEY: "re_test",
+          UMAMI_API_USERNAME: "viewer",
+          UMAMI_API_PASSWORD: "pw",
+          CLERK_SECRET_KEY: "sk_test",
+        },
+        fetchImpl,
+        sendEmail: async () => ({ sent: true, id: "re_coord_test" }),
+      },
+    );
+
+    expect(res.sent).toBe(true);
+    expect(res.renderedData.counts.broken).toBe(0);
+    expect(umamiPeak).toBeLessThanOrEqual(UMAMI_SHARED_MAX_CONCURRENCY);
+    expect(umamiLogins).toBe(1);
+    // Every identical metrics & expanded-path slice URL is fetched at most once across all 5 specs
+    for (const [, count] of seenMetricsUrls) {
+      expect(count).toBe(1);
+    }
+    for (const [, count] of seenPathUrls) {
+      expect(count).toBe(1);
+    }
   });
 });

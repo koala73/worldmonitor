@@ -5,6 +5,7 @@ import { isReservedTestEmailDomain } from "../broadcast/_reservedTestEmail";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { ADMIN_EMAIL } from "../lifecycle/readout";
 import type { FetchLike } from "./adapters/index";
+import { createUmamiCoordinator } from "./adapters/umami";
 import { READOUT_RETRY_MAX_AGE_MS, isRetryableResendError } from "./ledger";
 import {
   buildDigestSubject,
@@ -535,6 +536,7 @@ export async function runDailyReadoutDispatch(
 
   // ── Evaluate every active spec concurrently under the 7.5-minute wall-clock deadline ──
   const globalDeadlineMs = Date.now() + DISPATCH_GLOBAL_BUDGET_MS;
+  const umamiCoordinator = createUmamiCoordinator({ deadlineMs: globalDeadlineMs });
 
   type SpecOutcome = {
     spec: ReadoutSpecDefinition;
@@ -579,6 +581,7 @@ export async function runDailyReadoutDispatch(
         fetchImpl: deps.fetchImpl,
         runQuery: ctx.runQuery,
         env: deps.env,
+        umamiCoordinator,
       };
 
       // 2. Dynamic active gate (e.g. #11616 enrollment/wind-down, #11622 window grace)
@@ -1534,6 +1537,7 @@ export async function runSpecRecompute(
   }
 
   const globalDeadlineMs = Date.now() + DISPATCH_GLOBAL_BUDGET_MS;
+  const umamiCoordinator = createUmamiCoordinator({ deadlineMs: globalDeadlineMs });
   const refreshed: RecomputeSpecsResult["refreshed"] = [];
   const skipped: RecomputeSpecsResult["skipped"] = [];
 
@@ -1580,6 +1584,7 @@ export async function runSpecRecompute(
         fetchImpl: deps.fetchImpl,
         runQuery: ctx.runQuery,
         env: deps.env,
+        umamiCoordinator,
       };
 
       if (spec.isActive) {

@@ -8,7 +8,11 @@ import {
   fetchPreclassifierWindow,
   fetchScoreLogWindow,
 } from "../readouts/adapters/redisShadow";
-import { fetchUmamiDailyEvents } from "../readouts/adapters/umami";
+import {
+  UMAMI_SHARED_MAX_CONCURRENCY,
+  createUmamiCoordinator,
+  fetchUmamiDailyEvents,
+} from "../readouts/adapters/umami";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -357,5 +361,222 @@ describe("metric adapters", () => {
       fetchImpl: async () => new Response(JSON.stringify([{ result: [null] }, { result: [null] }]), { status: 200 }),
     });
     expect(preclassifier.error).toBeNull();
+  });
+
+  test("umami coordinator bounds concurrency across parallel callers, shares login, deduplicates overlapping GETs, and keeps /event-data uncached", async () => {
+    const start = Date.parse("2026-12-10T00:00:00Z");
+    const end = Date.parse("2026-12-13T00:00:00Z");
+    const coordinator = createUmamiCoordinator({ maxConcurrency: 2, deadlineMs: Date.now() + 60_000 });
+
+    let active = 0;
+    let peakActive = 0;
+    let loginCalls = 0;
+    let metricsCalls = 0;
+    let pathCalls = 0;
+    let eventDataCalls = 0;
+
+    const fetchImpl = async (url: string) => {
+      active++;
+      if (active > peakActive) peakActive = active;
+      try {
+        await new Promise((r) => setTimeout(r, 8));
+        if (url.endsWith("/api/auth/login")) {
+          loginCalls++;
+          return new Response(JSON.stringify({ token: "shared-jwt" }), { status: 200 });
+        }
+        if (url.includes("/metrics/expanded")) {
+          pathCalls++;
+          return new Response(
+            JSON.stringify([{ name: "/dashboard", visits: 100, visitors: 80, pageviews: "150" }]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/metrics?")) {
+          metricsCalls++;
+          return new Response(
+            JSON.stringify([
+              { x: "ev-a", y: 5 },
+              { x: "ev-b", y: 2 },
+            ]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/event-data/values")) {
+          return new Response(JSON.stringify([{ value: "dashboard", total: 5 }]), { status: 200 });
+        }
+        if (url.includes("/event-data?")) {
+          eventDataCalls++;
+          return new Response(
+            JSON.stringify({
+              count: 1,
+              page: 1,
+              pageSize: 2000,
+              data: [
+                {
+                  eventId: "e1",
+                  eventName: "ev-b",
+                  eventProperties: [{ dataKey: "slot", stringValue: "bloomberg", dataType: 1 }],
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      } finally {
+        active--;
+      }
+    };
+
+    const [a, b, c] = await Promise.all([
+      fetchUmamiDailyEvents({
+        windowStartMs: start,
+        windowEndMs: end,
+        eventNames: ["ev-a"],
+        includeSurfaceSplit: true,
+        exactPaths: ["/dashboard"],
+        username: "viewer",
+        password: "pw",
+        fetchImpl,
+        coordinator,
+      }),
+      fetchUmamiDailyEvents({
+        windowStartMs: start,
+        windowEndMs: end,
+        eventNames: ["ev-a", "ev-b"],
+        exactPaths: ["/dashboard"],
+        jointPropertyFilters: [{ id: "j1", event: "ev-b", match: { slot: "bloomberg" } }],
+        username: "viewer",
+        password: "pw",
+        fetchImpl,
+        coordinator,
+      }),
+      fetchUmamiDailyEvents({
+        windowStartMs: start,
+        windowEndMs: end,
+        eventNames: ["ev-b"],
+        jointPropertyFilters: [{ id: "j1", event: "ev-b", match: { slot: "bloomberg" } }],
+        username: "viewer",
+        password: "pw",
+        fetchImpl,
+        coordinator,
+      }),
+    ]);
+
+    expect(a.error).toBeNull();
+    expect(b.error).toBeNull();
+    expect(c.error).toBeNull();
+    expect(a.value?.totals["ev-a"]).toBe(15);
+    expect(b.value?.totalsByPath?.["/dashboard"]?.visits).toBe(300);
+    expect(b.value?.totalsByJointFilter?.j1).toBe(3);
+    expect(c.value?.totalsByJointFilter?.j1).toBe(3);
+    expect(peakActive).toBeLessThanOrEqual(2);
+    expect(loginCalls).toBe(1);
+    // 3 UTC days deduplicated across all 3 callers (instead of 9 metrics + 6 path calls)
+    expect(metricsCalls).toBe(3);
+    expect(pathCalls).toBe(3);
+    // Raw /event-data pages are NOT cached across specs (3 days x 2 callers = 6)
+    expect(eventDataCalls).toBe(6);
+    expect(UMAMI_SHARED_MAX_CONCURRENCY).toBeGreaterThanOrEqual(1);
+  });
+
+  test("umami coordinator isolates single-waiter aborts, aborts shared fetch when all waiters detach, and never caches failures", async () => {
+    const coordinator = createUmamiCoordinator({ maxConcurrency: 2, deadlineMs: Date.now() + 60_000 });
+    let releaseFirst!: () => void;
+    let sharedAborted = false;
+    let attempts = 0;
+
+    const fetchImpl = async (_url: string, init?: RequestInit) => {
+      attempts++;
+      if (attempts === 1) {
+        return await new Promise<Response>((resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            sharedAborted = true;
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+          releaseFirst = () => resolve(new Response(JSON.stringify([{ x: "a", y: 7 }]), { status: 200 }));
+        });
+      }
+      return new Response(JSON.stringify([{ x: "a", y: 9 }]), { status: 200 });
+    };
+
+    const ctrlA = new AbortController();
+    const ctrlB = new AbortController();
+    const deadlineMs = Date.now() + 30_000;
+    const pA = coordinator.fetchCachedJson<unknown>({
+      cacheKey: "u\0https://example.test/metrics?1",
+      url: "https://example.test/metrics?1",
+      headers: { Authorization: "Bearer tok" },
+      label: "umami metrics (2026-12-12)",
+      fetchImpl,
+      deadlineMs,
+      perRequestTimeoutMs: 10_000,
+      signal: ctrlA.signal,
+    });
+    const pB = coordinator.fetchCachedJson<unknown>({
+      cacheKey: "u\0https://example.test/metrics?1",
+      url: "https://example.test/metrics?1",
+      headers: { Authorization: "Bearer tok" },
+      label: "umami metrics (2026-12-12)",
+      fetchImpl,
+      deadlineMs,
+      perRequestTimeoutMs: 10_000,
+      signal: ctrlB.signal,
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+    // Aborting caller A must NOT abort the shared fetch while caller B is still waiting
+    ctrlA.abort();
+    await expect(pA).rejects.toMatchObject({ code: "aborted" });
+    expect(sharedAborted).toBe(false);
+
+    releaseFirst();
+    await expect(pB).resolves.toEqual([{ x: "a", y: 7 }]);
+    expect(attempts).toBe(1);
+
+    // When ALL waiters abort, the underlying shared fetch IS aborted and NOT cached
+    let abortableSawAbort = false;
+    let abortableCalls = 0;
+    const abortableFetch = async (_url: string, init?: RequestInit) => {
+      abortableCalls++;
+      if (abortableCalls === 1) {
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            abortableSawAbort = true;
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        });
+      }
+      return new Response(JSON.stringify([{ x: "recovered", y: 1 }]), { status: 200 });
+    };
+
+    const ctrlC = new AbortController();
+    const pC = coordinator.fetchCachedJson<unknown>({
+      cacheKey: "u\0https://example.test/metrics?2",
+      url: "https://example.test/metrics?2",
+      headers: { Authorization: "Bearer tok" },
+      label: "umami metrics (2026-12-11)",
+      fetchImpl: abortableFetch,
+      deadlineMs,
+      perRequestTimeoutMs: 10_000,
+      signal: ctrlC.signal,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    ctrlC.abort();
+    await expect(pC).rejects.toMatchObject({ code: "aborted" });
+    expect(abortableSawAbort).toBe(true);
+
+    // Subsequent caller retries cleanly because aborted/failed calls are never cached
+    const pD = coordinator.fetchCachedJson<unknown>({
+      cacheKey: "u\0https://example.test/metrics?2",
+      url: "https://example.test/metrics?2",
+      headers: { Authorization: "Bearer tok" },
+      label: "umami metrics (2026-12-11)",
+      fetchImpl: abortableFetch,
+      deadlineMs,
+      perRequestTimeoutMs: 10_000,
+    });
+    await expect(pD).resolves.toEqual([{ x: "recovered", y: 1 }]);
+    expect(abortableCalls).toBe(2);
   });
 });
