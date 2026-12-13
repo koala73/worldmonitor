@@ -331,5 +331,16 @@
     "maxContentAgeMin": 20160,
     "script": "seed-regional-energy-osinergmin.mjs",
     "utcOffsetMin": -300
+  },
+  {
+    "id": "eppo",
+    "countryCode": "TH",
+    "name": "Thailand EPPO Bangkok retail fuel prices",
+    "sourceUrl": "https://www.eppo.go.th/energy-statistics/petroleum-price-statistic/",
+    "licence": "Unconfirmed",
+    "intervalMin": 720,
+    "maxContentAgeMin": 30240,
+    "script": "seed-regional-energy-eppo.mjs",
+    "utcOffsetMin": 420
   }
 ]

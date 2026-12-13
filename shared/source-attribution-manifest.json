@@ -18356,6 +18356,20 @@
       ]
     },
     {
+      "host": "www.eppo.go.th",
+      "provider": "www.eppo.go.th",
+      "kind": "structured",
+      "observed": true,
+      "license": "Unconfirmed (no licence stated on the petroleum price statistic page or the daily workbook; checked 2026-12-07)",
+      "attribution": "Credit the Energy Policy and Planning Office (EPPO), Thailand, and link to https://www.eppo.go.th/energy-statistics/petroleum-price-statistic/; Bangkok reference retail prices.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/regional-energy-feeds.json"
+        }
+      ]
+    },
+    {
       "host": "www.erb.org.zm",
       "provider": "www.erb.org.zm",
       "kind": "structured",

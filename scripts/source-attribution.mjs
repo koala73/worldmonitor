@@ -353,6 +353,11 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Credit Osinergmin SCOP daily retail-distributor price register (CL-Registro-precios-DMIN.csv); medians across distributors and USD/L conversions are derived values.',
     status: 'reviewed',
   },
+  'www.eppo.go.th': {
+    license: 'Unconfirmed (no licence stated on the petroleum price statistic page or the daily workbook; checked 2026-12-07)',
+    attribution: 'Credit the Energy Policy and Planning Office (EPPO), Thailand, and link to https://www.eppo.go.th/energy-statistics/petroleum-price-statistic/; Bangkok reference retail prices.',
+    status: 'reviewed',
+  },
   'epoch.ai': {
     license: 'CC-BY-4.0 (Epoch AI GPU Clusters and AI Data Centers downloads, README read 2026-12-11)',
     attribution: 'Credit Epoch AI and link to https://epoch.ai/data/gpu-clusters (dc- rows) or https://epoch.ai/data/ai-data-centers (edc- rows); coordinates are geocoded from Epoch addresses with OpenStreetMap Nominatim.',
