@@ -277,6 +277,16 @@ To automate, add a cron job:
 
 cron runs with a minimal `PATH`. If `node` lives elsewhere, for example under nvm, set `PATH` at the top of the crontab to include its directory.
 
+### Seeding from a container
+
+Instead of the host cron, the `seeders` profile runs the same `./scripts/run-seeders.sh` in a container on the stack network, so the host needs neither Node.js nor `npm ci`. It pulls `ghcr.io/koala73/worldmonitor-seeders`, which holds `scripts/` with its dependencies installed:
+
+```bash
+docker compose --profile seeders up -d
+```
+
+It starts a pass at once, then another `SEED_INTERVAL_SECONDS` (default `1800`) after each pass began; a pass that takes longer starts the next one late rather than in parallel. `SEED_TIMEOUT` caps each standalone seeder as above. Compose passes it `REDIS_TOKEN` and the API keys `run-seeders.sh` reads; a key that only `docker-compose.override.yml` holds has to be added to the `seeders` service there too. Use the profile or the host cron, not both. Follow it with `docker compose logs -f seeders`.
+
 **Per-seeder timeout (`SEED_TIMEOUT`):** standalone seeders are each wrapped in a
 wall-clock cap so one hung upstream can't starve the rest of the run. It defaults
 to `1800` (30 min); override with `SEED_TIMEOUT=<seconds>`, or `SEED_TIMEOUT=0` to
@@ -484,7 +494,7 @@ does not run that script, so a default self-hosted install serves none.
 
 ## 🔨 Building from Source
 
-`docker compose pull` (above) fetches the three published images: `ghcr.io/koala73/worldmonitor-selfhosted`, `worldmonitor-ais-relay` and `worldmonitor-redis-rest`. The `main` tag, the default, is rebuilt from `main` on every Docker-related merge and daily, so it matches the `docker-compose.yml` in a fresh clone. Release builds are tagged with their version (no leading `v`) and `latest`; pin one by putting `WM_IMAGE_TAG=<version>` in `.env`, and use the `docker-compose.yml` from the same release. Build from source only if you are modifying the app or need a platform the images do not cover (they are linux/amd64 and linux/arm64).
+`docker compose pull` (above) fetches the three published images: `ghcr.io/koala73/worldmonitor-selfhosted`, `worldmonitor-ais-relay` and `worldmonitor-redis-rest`, plus `worldmonitor-seeders` under `--profile seeders`. The `main` tag, the default, is rebuilt from `main` on every Docker-related merge and daily, so it matches the `docker-compose.yml` in a fresh clone. Release builds are tagged with their version (no leading `v`) and `latest`; pin one by putting `WM_IMAGE_TAG=<version>` in `.env`, and use the `docker-compose.yml` from the same release. Build from source only if you are modifying the app or need a platform the images do not cover (they are linux/amd64 and linux/arm64).
 
 ```bash
 # Frontend only (for development)
@@ -532,17 +542,21 @@ Docker:
 
 ```bash
 # 1. Stop the stack and remove its containers, network and the redis-data volume
-docker compose down -v
+#    (--profile '*' also stops and removes the opt-in seeders container if enabled)
+docker compose --profile '*' down -v
 # 2. Remove the images the stack pulled or built (a local build carries the same
 #    names; replace main with your WM_IMAGE_TAG if you pinned one)
 docker image rm ghcr.io/koala73/worldmonitor-selfhosted:main ghcr.io/koala73/worldmonitor-ais-relay:main ghcr.io/koala73/worldmonitor-redis-rest:main docker.io/redis:7-alpine
+# and, if you used the seeders profile:
+docker image rm ghcr.io/koala73/worldmonitor-seeders:main
 ```
 
 Podman:
 
 ```bash
-uvx podman-compose down -v
+uvx podman-compose --profile seeders down -v
 podman image rm ghcr.io/koala73/worldmonitor-selfhosted:main ghcr.io/koala73/worldmonitor-ais-relay:main ghcr.io/koala73/worldmonitor-redis-rest:main docker.io/redis:7-alpine
+podman image rm ghcr.io/koala73/worldmonitor-seeders:main  # if you used the seeders profile
 ```
 
 Then remove the clone, which also removes `.env` and `docker-compose.override.yml`:
@@ -556,21 +570,21 @@ What each step deletes:
 
 | Step | Removes | Keeps |
 | --- | --- | --- |
-| `docker compose down -v` | Containers `worldmonitor`, `worldmonitor-ais-relay`, `worldmonitor-redis`, `worldmonitor-redis-rest`; the Compose network; the `redis-data` volume | Images, the clone |
-| `docker image rm ...` | The three stack images and the pulled Redis image | The clone |
+| `docker compose --profile '*' down -v` | Containers `worldmonitor`, `worldmonitor-ais-relay`, `worldmonitor-redis`, `worldmonitor-redis-rest` (and `worldmonitor-seeders` if enabled); the Compose network; the `redis-data` volume | Images, the clone |
+| `docker image rm ...` | The stack images and the pulled Redis image | The clone |
 | `rm -rf worldmonitor` | The source, `.env` (secrets), `docker-compose.override.yml` (API keys), `node_modules`, any local `dist/` | Nothing |
 
 To keep the seeded data for a later reinstall, stop the stack without `-v`
 and skip step 3:
 
 ```bash
-docker compose down
+docker compose --profile '*' down
 ```
 
 Or, for Podman:
 
 ```bash
-uvx podman-compose down
+uvx podman-compose --profile seeders down
 ```
 
 The `redis-data` volume survives. If you later decide to delete it, the
