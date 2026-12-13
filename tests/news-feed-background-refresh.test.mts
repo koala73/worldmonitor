@@ -5,6 +5,7 @@ import {
   FEED_REFRESH_AFTER_MS,
   fetchAndParseRss,
   isDueForRefresh,
+  listFeedDigest,
   refreshFeedCache,
   type ParseResult,
   __testing__,
@@ -18,7 +19,7 @@ import { createRedisFetch, type FakeRedisState } from './helpers/fake-upstash-re
 const FEED = { name: 'Reuters World', url: 'https://feeds.example.org/world.xml' };
 const VARIANT = 'full';
 const KEY = rssFeedCacheKey(VARIANT, FEED.url);
-const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE', 'WS_RELAY_URL'] as const;
+const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE', 'WS_RELAY_URL', 'DIGEST_FEED_PREFETCH'] as const;
 const oldEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const originalFetch = globalThis.fetch;
 
@@ -157,6 +158,93 @@ describe('feed cache background refresh', () => {
     release();
     for (let i = 0; i < 50 && cachedEntry().items[0]?.title !== 'Newer story'; i += 1) await new Promise((r) => setTimeout(r, 5));
     assert.equal(cachedEntry().items[0]?.title, 'Newer story', 'the next build reads the refreshed parse');
+  });
+
+  it('holds a refresh a build asked for until the build releases it, and counts it when asked (#12439)', async () => {
+    install(() => new Response(rss(['Newer story']), { status: 200 }));
+    seed(await parsed(['Older story'], { fetchedAt: Date.now() - 10 * 60_000 }));
+    const afterBuild: Array<() => void> = [];
+    const scope = { requestId: 'held' } as unknown as Parameters<typeof runWithUsageScope>[0];
+
+    const counts = await runWithUsageScope(scope, async () => {
+      const served = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, undefined, { afterBuild: (start) => { afterBuild.push(start); } });
+      assert.equal(served.items[0]?.title, 'Older story');
+      return __testing__.backgroundTaskCounts();
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(upstreamCalls.length, 0, 'upstream is not asked while the build is still running');
+    assert.equal(afterBuild.length, 1);
+    assert.deepEqual(counts, { refresh: 1, retry: 0, probe: 0 }, 'the build log line is written before the release');
+
+    afterBuild[0]!();
+    for (let i = 0; i < 50 && cachedEntry().items[0]?.title !== 'Newer story'; i += 1) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(cachedEntry().items[0]?.title, 'Newer story', 'the next build reads the refreshed parse');
+  });
+
+  it('a digest build starts its refreshes only once the build is over (#12439)', async (t) => {
+    process.env.DIGEST_FEED_PREFETCH = '1';
+    const { allEntries } = __testing__.buildDigestFeedBatches('energy', 'en');
+    const feedsByKey = new Map(allEntries.map(({ feed }) => [rssFeedCacheKey('energy', feed.url), feed]));
+    const fetchedAt = Date.now() - 10 * 60_000;
+    const stale = (key: string): string | null => {
+      const feed = feedsByKey.get(key);
+      if (!feed) return null;
+      const xml = `<?xml version="1.0"?><rss><channel><item><title>Headline from ${feed.name}</title>
+        <link>${new URL('/story', feed.url).href}</link><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
+      return JSON.stringify({ ...__testing__.parseRssXml(xml, feed, 'energy')!, fetchedAt, parsedAt: fetchedAt });
+    };
+    const feedUrls = new Set(allEntries.map(({ feed }) => feed.url));
+    let upstream = 0;
+    let pending = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      pending += 1;
+      try {
+        if (url.startsWith('https://redis.example')) {
+          if (url.endsWith('/pipeline') || url.endsWith('/multi-exec')) {
+            const cmds = JSON.parse(String(init?.body ?? '[]')) as Array<Array<string | number>>;
+            return Response.json(cmds.map(([verb, ...args]) => {
+              const upper = String(verb).toUpperCase();
+              if (upper === 'MGET') return { result: args.map((key) => stale(String(key))) };
+              if (upper === 'HMGET') return { result: args.slice(1).map(() => null) };
+              if (upper === 'SMEMBERS') return { result: [] };
+              if (upper === 'GET') return { result: null };
+              return { result: 'OK' };
+            }));
+          }
+          if (url.includes('/smembers/')) return Response.json({ result: [] });
+          if (url.includes('/get/')) return Response.json({ result: null });
+          return Response.json({ result: 'OK' });
+        }
+        if (feedUrls.has(url)) upstream += 1;
+        return new Response(null, { status: 304 });
+      } finally {
+        pending -= 1;
+      }
+    }) as typeof fetch;
+
+    let upstreamAtBuildLog = -1;
+    let buildLog = '';
+    t.mock.method(console, 'info', (line: unknown) => {
+      if (typeof line === 'string' && line.startsWith('[digest-attempts] variant=energy')) {
+        upstreamAtBuildLog = upstream;
+        buildLog = line;
+      }
+    });
+    t.mock.method(console, 'warn', () => undefined);
+
+    const scope = { requestId: 'build' } as unknown as Parameters<typeof runWithUsageScope>[0];
+    await runWithUsageScope(scope, () => listFeedDigest(
+      { request: new Request('https://www.worldmonitor.app/api/news/v1/list-feed-digest?variant=energy&lang=en') } as never,
+      { variant: 'energy', lang: 'en' },
+    ));
+
+    const started = Number(/"refresh":(\d+)/.exec(buildLog)?.[1]);
+    assert.ok(started > 0, `the build found feeds due for a refresh: ${buildLog}`);
+    assert.equal(upstreamAtBuildLog, 0, 'no refresh reached upstream while the build was fetching feeds');
+    for (let i = 0; i < 200 && (upstream < started || pending > 0); i += 1) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(upstream, started, 'every refresh the build asked for ran once the build was over');
+    await new Promise((r) => setTimeout(r, 20));
   });
 
   it('counts the background work each request starts, by kind (#12439)', async () => {

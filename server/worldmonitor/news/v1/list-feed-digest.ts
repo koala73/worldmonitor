@@ -1345,6 +1345,13 @@ type FeedCacheIoBudget = {
   readDeadlineAt?: number;
   writeDeadlineAt?: number;
   cancelSignal?: AbortSignal;
+  /**
+   * A digest build takes the refreshes it wants here and starts them when it
+   * is over. Started as each due feed was read, they ran alongside the build:
+   * in production a build that started 50 or more took a median 3.4 s, one
+   * that started fewer 0.8 s (#12439).
+   */
+  afterBuild?: (start: () => void) => void;
 };
 
 async function writeFeedParse(
@@ -1464,10 +1471,16 @@ export async function fetchAndParseRss(
         return { ...cached, attempt: cachedAttemptFrom(cached.attempt) };
       }
       // Serve the cached parse now; confirm it with upstream after the
-      // response, so the next build sees new items without this one waiting.
+      // build, so the next build sees new items without this one waiting.
       // The refresh gets its own copy: the build labels these items in place
       // for its edition (#12282), and a 304 renewal writes the items back.
-      if (isDueForRefresh(cached, Date.now())) scheduleFeedRefresh(feed, variant, structuredClone(cached));
+      if (isDueForRefresh(cached, Date.now())) {
+        noteBackgroundTask('refresh');
+        const copy = structuredClone(cached);
+        const start = () => scheduleFeedRefresh(feed, variant, copy);
+        if (cacheIo?.afterBuild) cacheIo.afterBuild(start);
+        else start();
+      }
       return cached;
     }
 
@@ -1592,7 +1605,7 @@ export async function fetchAndParseRss(
 }
 
 // A healthy parse stays servable for CACHE_TTL_HEALTHY_S, but once it is this
-// old the next build that reads it also asks upstream, after its response, for
+// old the next build that reads it also asks upstream, once it is over, for
 // anything newer. A conditional GET makes the common "nothing new" answer a
 // bodiless 304.
 export const FEED_REFRESH_AFTER_MS = 5 * 60_000;
@@ -1801,7 +1814,6 @@ async function replaceFailedFeedEntry(
 }
 
 function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult): void {
-  noteBackgroundTask('refresh');
   const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, cached)).catch(() => 'failed' as const);
   const ctx = getUsageScope()?.ctx;
   if (ctx) ctx.waitUntil(refresh);
@@ -4907,6 +4919,9 @@ async function buildDigest(
   };
   throwIfBuildCancelled();
 
+  // null once the build is over: a feed read still running then starts its
+  // refresh at once.
+  let refreshesAfterBuild: Array<() => void> | null = [];
   const deadlineController = new AbortController();
   const remainingFeedBudgetMs = Math.max(0, feedDeadlineAt - buildEnteredAt);
   const deadlineTimeout = remainingFeedBudgetMs > 0
@@ -4948,6 +4963,10 @@ async function buildDigest(
       readDeadlineAt: feedDeadlineAt,
       writeDeadlineAt: callerDeadlineAt,
       cancelSignal,
+      afterBuild: (start) => {
+        if (refreshesAfterBuild) refreshesAfterBuild.push(start);
+        else start();
+      },
     };
     const inFlightByFeedKey = new Map<string, Promise<ParseResult>>();
     const fetchFeedOnce = (feed: ServerFeed): Promise<ParseResult> => {
@@ -5479,6 +5498,10 @@ async function buildDigest(
   } finally {
     if (deadlineTimeout !== undefined) clearTimeout(deadlineTimeout);
     cancelSignal?.removeEventListener('abort', onCallerCancel);
+    // Also after a build that threw: the feeds it read are due either way.
+    const held = refreshesAfterBuild ?? [];
+    refreshesAfterBuild = null;
+    for (const start of held) start();
   }
 }
 
