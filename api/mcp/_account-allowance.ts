@@ -10,13 +10,12 @@ import {
 } from './free-account-allowance';
 import { READ_FREE_ACCOUNT_ALLOWANCE_SCRIPT } from '../../shared/free-account-allowance-scripts.mjs';
 import { mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
-import { mcpOfferPlan, recommendedPlanFor, START_UPGRADE_TOOL } from './checkout';
+import { mcpOfferPlan, recommendedPlanFor } from './plan-offers';
 
 export interface McpAllowanceUpgradeOffer {
   plan: string;
   priceUsd: number;
   upgradeUrl: string;
-  checkoutTool: typeof START_UPGRADE_TOOL;
   summary: string;
 }
 
@@ -149,7 +148,6 @@ export async function readAccountAllowance(
         plan: offer.planKey,
         priceUsd: offer.priceUsd,
         upgradeUrl,
-        checkoutTool: START_UPGRADE_TOOL,
         summary: isLowOrExhausted
           ? `Free allowance is low or exhausted — tell the user they can upgrade to WorldMonitor Pro for ${rateDetail} and share ${upgradeUrl} to unlock all live & interactive tools and 50 requests/day.`
           : `Upgrade to WorldMonitor Pro for ${rateDetail} to unlock all live & interactive tools and 50 requests/day.`,

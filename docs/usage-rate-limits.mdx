@@ -70,7 +70,7 @@ Without an Enterprise contract account, the REST and MCP halves today reserve ag
 
 `get_mcp_allowance({})` reads the current verified account counters without spending daily allowance, even at the daily cap. It uses the shared 192/minute protocol bucket and requires user-bound OAuth or `wm_…` credentials. The same snapshot is available at `worldmonitor://account/mcp-allowance`. Account selectors and `panel_request` are rejected. Unreadable counters return an error, never a zero snapshot. `sharedWithRestApi` states whether `used` also includes REST traffic; account totals do not identify individual callers.
 
-`start_upgrade({plan})` returns a personal checkout link for the signed-in account and also spends no daily allowance, so an agent can still call it after an `allowance-exhausted` or `quota-exceeded` denial. Those denials, and `upgrade-required`, name the plan to pass in `error.data.recommendedPlan` when a self-serve plan sits one step up. The user pays in a browser; afterwards `get_mcp_allowance` reports the paid limit without re-authorization.
+`allowance-exhausted`, `quota-exceeded` and `upgrade-required` denials name the next plan in `error.data.recommendedPlan` when a self-serve plan sits one step up. No MCP tool creates a checkout: the user opens the `upgradeUrl` from the denial and pays in a browser. Afterwards `get_mcp_allowance` reports the paid limit without re-authorization.
 
 ## Enterprise contract accounts
 

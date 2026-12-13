@@ -459,7 +459,7 @@ test.describe('/mcp-upgrade page', () => {
     expect(pollCalls).toBe(2);
   });
 
-  test('confirms start_upgrade returns without sessionStorage attribution and recovers from a transient null session token', async ({ page }) => {
+  test('confirms a checkout return without sessionStorage attribution and recovers from a transient null session token', async ({ page }) => {
     await stubClerkModule(page);
     let pollCalls = 0;
     await page.route('**/api/internal/mcp-upgrade-context*', async (route) => {
@@ -494,7 +494,7 @@ test.describe('/mcp-upgrade page', () => {
       });
     });
 
-    // No wm_mcp_upgrade_checkout_user set (simulates start_upgrade checkout from MCP client)
+    // No wm_mcp_upgrade_checkout_user set (a checkout opened in another tab or browser)
     await page.goto('/mcp-upgrade?checkout=success');
     await expect(page.locator('#activeView')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('#activeTitle')).toHaveText('WorldMonitor Pro is unlocked');

@@ -112,7 +112,9 @@ const PRODUCTION_FAMILIES: readonly AliasFamily[] = [
   { kind: 'rename', name: 'search_flight_prices_by_date', target: 'search_flights', translate: translateFlightDateSearch },
 ];
 
-const PRODUCTION_OPT_OUTS: readonly AliasOptOut[] = [];
+const PRODUCTION_OPT_OUTS: readonly AliasOptOut[] = [
+  { name: 'start_upgrade', reason: 'MCP no longer creates checkouts. A refusal links the pricing page, which the user opens in a browser.' },
+];
 
 type Translation =
   | {

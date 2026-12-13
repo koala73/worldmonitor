@@ -112,7 +112,8 @@ export const SERVER_NAME = 'worldmonitor';
 // 1.59.0 → 1.60.0 for Living Investigations read/write tools (#11556).
 // 1.61.0 groups seven existing operations under six listed tools.
 // 1.63.0 restores stock research outside Claude.
-export const SERVER_VERSION = '1.63.0';
+// 1.64.0 removes start_upgrade; refusals link a pricing page instead.
+export const SERVER_VERSION = '1.64.0';
 
 // MCP `Implementation` (initialize serverInfo, and the modern-era
 // _meta["io.modelcontextprotocol/serverInfo"]). `title`, `description`,
@@ -207,8 +208,8 @@ const JMESPATH_SPEC_URL = 'https://jmespath.org/specification.html';
 // renders the modern pair while `initialize` keeps the legacy text unchanged.
 //
 // `offersCheckout: false` renders the text for hosts whose app rules forbid
-// promoting an upgrade (ChatGPT, see host-policy.ts): no start_upgrade, no
-// checkout hint, and no plans page link. `offersSkills: false` leaves out the
+// promoting an upgrade (ChatGPT, see host-policy.ts): no plan hint and no
+// plans page link. `offersSkills: false` leaves out the
 // skills discovery step for a host that gets no skills extension (ChatGPT).
 type InstructionDenialCodes = { allowanceExhausted: number; entitlement: number; offersCheckout: boolean; offersSkills: boolean; offersSummaries?: boolean };
 
@@ -300,7 +301,7 @@ function buildServerInstructions({ allowanceExhausted, entitlement, offersChecko
     `Full guide: resources/read ${AGENT_GUIDE_RESOURCE_URI}, anonymous and quota-free.`,
     // An inform-only host (ChatGPT) gets no plans, weights or checkout.
     offersCheckout
-      ? `Access: read _meta["worldmonitor/access"] (free, free-account, subscription) and _meta["worldmonitor/weight"]. Signed-in free accounts get a free taste of CACHED-data tools (3 request windows/day, 5 calls/day); live-fetch tools stay Pro-only. get_mcp_allowance({}) reads the allowance at no cost. On 2025-11-25+ tools/call, account-access refusals return HTTP 200 isError:true with the upgrade link and stop guidance; legacy clients and resources/read get structured account-access denials in error.data {reason, nextStep, upgradeUrl}: -32001/401 reason=no-account, ${allowanceExhausted}/429 reason=allowance-exhausted, and ${entitlement}/403 reason=upgrade-required, lapsed-subscription or payment-failed (fix card at upgradeUrl; start_upgrade cannot help). Other rate-limit and service errors may omit those fields. Free-account upgrade: ${MCP_FREE_UPGRADE_BASE_URL} (or start_upgrade({plan: recommendedPlan}), then poll get_mcp_allowance).`
+      ? `Access: read _meta["worldmonitor/access"] (free, free-account, subscription) and _meta["worldmonitor/weight"]. Signed-in free accounts get a free taste of CACHED-data tools (3 request windows/day, 5 calls/day); live-fetch tools stay Pro-only. get_mcp_allowance({}) reads the allowance at no cost. On 2025-11-25+ tools/call, account-access refusals return HTTP 200 isError:true with the upgrade link and stop guidance; legacy clients and resources/read get structured account-access denials in error.data {reason, nextStep, upgradeUrl}: -32001/401 reason=no-account, ${allowanceExhausted}/429 reason=allowance-exhausted, and ${entitlement}/403 reason=upgrade-required, lapsed-subscription or payment-failed (fix card at upgradeUrl). Other rate-limit and service errors may omit those fields. Free-account upgrade: give the user ${MCP_FREE_UPGRADE_BASE_URL} to open in a browser, then poll get_mcp_allowance.`
       : `Access: read each tool's _meta["worldmonitor/access"]. Signed-in free accounts get a free taste of CACHED-data tools (3 request windows/day, 5 calls/day); other tools may not be available to the account. get_mcp_allowance({}) reads the allowance at no cost. On 2025-11-25+ tools/call, account-access refusals return HTTP 200 isError:true; legacy clients and resources/read get structured account-access denials in error.data {reason, nextStep}: -32001/401 when no account is signed in, ${allowanceExhausted}/429 when the daily allowance is used, and ${entitlement}/403 when the account cannot use the tool. Relay nextStep as written. Other rate-limit and service errors may omit those fields.`,
     `Every tool accepts optional \`jmespath\` (${JMESPATH_SPEC_URL}; expr ≤${JMESPATH_MAX_EXPR_BYTES}B, output ≤${JMESPATH_MAX_OUTPUT_BYTES}B); attributed data returns {data, _attribution}, keep it when redistributing. Bad projections soft-fail as {_jmespath_error, original_keys}; a retry spends daily quota.`,
     `tools/list gives concise descriptions (≤${TOOL_DESCRIPTION_MAX_BYTES}B). describe_tool({tool_name}) returns the complete description and schemas, quota-exempt.`,

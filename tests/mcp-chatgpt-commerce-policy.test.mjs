@@ -3,13 +3,13 @@
  * one, or promoting an upgrade
  * (https://developers.openai.com/apps-sdk/app-submission-guidelines).
  *
- * So a request from ChatGPT gets no `start_upgrade` tool, no checkout hint in
- * denials, and denial copy that states the plan fact without telling the
+ * No client gets a checkout tool. A request from ChatGPT also gets no plan
+ * hint in denials, and denial copy that states the plan fact without telling the
  * agent to subscribe. OpenAI's review on 2026-11-13 still rejected the app
  * for facilitating commerce in digital services, so ChatGPT also gets no plans
  * page link (`upgradeUrl`), no API-plan billing wording in tool copy and no
- * call-weight metadata. The Claude directory URL also excludes checkout.
- * Custom connections, Codex included, keep the in-flow upgrade from #9144.
+ * call-weight metadata. The Claude directory URL is inform-only too.
+ * Custom connections, Codex included, keep the plan hint and pricing link.
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,13 +54,8 @@ const entitlement = (planKey) => ({
 });
 
 function fixture({ planKey = 'free', pipelineOpts } = {}) {
-  const checkouts = [];
   const { deps } = makeProDeps({ getEntitlements: async () => entitlement(planKey), pipelineOpts });
-  deps.createCheckout = async (input) => {
-    checkouts.push(input);
-    return { kind: 'created', checkoutUrl: 'https://checkout.dodopayments.com/session/cks_test' };
-  };
-  return { deps, checkouts };
+  return { deps };
 }
 
 async function invoke(deps, body, userAgent) {
@@ -118,7 +113,7 @@ describe('Claude directory connector', () => {
   it('excludes checkout for users and probes, keeping news, prompts and skills', async () => {
     const { deps } = fixture();
     const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
-    const expected = TOOL_LIST_RESPONSE.map(t => t.name).filter(name => name !== 'start_upgrade' && name !== 'get_stock_research');
+    const expected = TOOL_LIST_RESPONSE.map(t => t.name).filter(name => name !== 'get_stock_research');
     for (const ua of ['Claude-User', 'directory-probe']) {
       const { tools } = (await directory(deps, list, ua)).result;
       assert.deepEqual(tools.map(t => t.name), expected);
@@ -153,12 +148,11 @@ describe('Claude directory connector', () => {
     }
   });
 
-  it('blocks direct calls and discovery before checkout, with no upgrade offer on refusals', async () => {
-    const { deps, checkouts } = fixture();
+  it('knows no checkout tool and makes no upgrade offer on refusals', async () => {
+    const { deps } = fixture();
     const called = await directory(deps, callBody('start_upgrade', { plan: 'pro_monthly' }));
     assert.equal(called.error.code, -32602);
     assert.match(called.error.message, /^Unknown tool: start_upgrade/);
-    assert.equal(checkouts.length, 0);
     const described = await directory(deps, callBody('describe_tool', { tool_name: 'start_upgrade' }));
     assert.equal(described.result.structuredContent.error, 'unknown_tool');
     assert.ok(!described.result.structuredContent.available.includes('start_upgrade'));
@@ -172,13 +166,12 @@ describe('Claude directory connector', () => {
 });
 
 describe('what ChatGPT is offered', () => {
-  it('tools/list leaves out start_upgrade for ChatGPT on the standard URL', async () => {
+  it('tools/list offers no checkout tool to any client on the standard URL', async () => {
     const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
     const names = async (ua) => (await invoke(fixture().deps, list, ua)).body.result.tools.map((tool) => tool.name);
-    assert.equal((await names(CHATGPT_UA)).includes('start_upgrade'), false);
-    assert.equal((await names('openai-mcp/1.0.0 (Codex)')).includes('start_upgrade'), true);
-    assert.equal((await names('Claude-User')).includes('start_upgrade'), true);
-    assert.equal((await names(undefined)).includes('start_upgrade'), true);
+    for (const ua of [CHATGPT_UA, 'openai-mcp/1.0.0 (Codex)', 'Claude-User', undefined]) {
+      assert.equal((await names(ua)).includes('start_upgrade'), false, String(ua));
+    }
   });
 
   it('every other tool is listed to ChatGPT, with no selling copy anywhere in the list', () => {
@@ -187,7 +180,6 @@ describe('what ChatGPT is offered', () => {
       CHATGPT_TOOL_LIST_RESPONSE.map((tool) => tool.name),
       TOOL_LIST_RESPONSE.map((tool) => tool.name).filter((name) => !CHATGPT_HIDDEN_TOOLS.has(name)),
     );
-    assert.ok(CHATGPT_HIDDEN_TOOLS.has('start_upgrade'));
     for (const tool of CHATGPT_TOOL_LIST_RESPONSE) {
       assert.doesNotMatch(JSON.stringify(tool), SELLING, tool.name);
     }
@@ -199,8 +191,11 @@ describe('what ChatGPT is offered', () => {
       assert.doesNotMatch(text, BILLING);
       assert.equal(text.includes(MCP_UPGRADE_URL), false, 'no plans page link');
     }
-    // Everyone else keeps the documented checkout flow.
-    for (const text of [SERVER_INSTRUCTIONS, MODERN_SERVER_INSTRUCTIONS]) assert.match(text, /start_upgrade\(\{plan: recommendedPlan\}\)/);
+    // Everyone else gets the pricing link to open in a browser, and no checkout tool.
+    for (const text of [SERVER_INSTRUCTIONS, MODERN_SERVER_INSTRUCTIONS]) {
+      assert.match(text, /Free-account upgrade: give the user https:\/\/www\.worldmonitor\.app\/mcp-upgrade to open in a browser/);
+      assert.doesNotMatch(text, /start_upgrade/);
+    }
 
     const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openai-mcp', version: '1.0.0' } } };
     assert.equal((await invoke(fixture().deps, init, CHATGPT_UA)).body.result.instructions, CHATGPT_SERVER_INSTRUCTIONS);
@@ -236,28 +231,18 @@ describe('what ChatGPT is offered', () => {
     assert.equal((await read('Claude-User')).body.result.contents[0].text, AGENT_GUIDE);
   });
 
-  it('start_upgrade called from ChatGPT is an unknown tool and opens no checkout', async () => {
-    const { deps, checkouts } = fixture();
-    const called = await invoke(deps, callBody('start_upgrade', { plan: 'pro_monthly' }), CHATGPT_UA);
-    assert.equal(called.body.error?.code, -32602);
-    assert.match(called.body.error.message, /^Unknown tool: start_upgrade/);
-    assert.equal(checkouts.length, 0);
+  it('start_upgrade is an unknown tool to ChatGPT and every other client', async () => {
+    for (const ua of [CHATGPT_UA, 'Claude-User']) {
+      const called = await invoke(fixture().deps, callBody('start_upgrade', { plan: 'pro_monthly' }), ua);
+      assert.equal(called.body.error?.code, -32602, ua);
+      assert.match(called.body.error.message, /^Unknown tool: start_upgrade/, ua);
 
-    const other = fixture();
-    const allowed = await invoke(other.deps, callBody('start_upgrade', { plan: 'pro_monthly' }), 'Claude-User');
-    assert.equal(allowed.body.result?.structuredContent?.plan, 'pro_monthly', JSON.stringify(allowed.body));
-    assert.equal(other.checkouts.length, 1);
-  });
-
-  it('describe_tool does not reveal start_upgrade to ChatGPT', async () => {
-    const described = await invoke(fixture().deps, callBody('describe_tool', { tool_name: 'start_upgrade' }), CHATGPT_UA);
-    const result = described.body.result.structuredContent;
-    assert.equal(result.error, 'unknown_tool', JSON.stringify(described.body));
-    assert.equal(result.available.includes('start_upgrade'), false);
-    assert.ok(result.available.includes('describe_tool'));
-
-    const elsewhere = await invoke(fixture().deps, callBody('describe_tool', { tool_name: 'start_upgrade' }), 'Claude-User');
-    assert.equal(elsewhere.body.result.structuredContent.name, 'start_upgrade');
+      const described = await invoke(fixture().deps, callBody('describe_tool', { tool_name: 'start_upgrade' }), ua);
+      const result = described.body.result.structuredContent;
+      assert.equal(result.error, 'unknown_tool', JSON.stringify(described.body));
+      assert.equal(result.available.includes('start_upgrade'), false, ua);
+      assert.ok(result.available.includes('describe_tool'), ua);
+    }
   });
 
   it('describe_tool shows ChatGPT the inform-only schema copy, which tools/list leaves out', async () => {
@@ -284,10 +269,11 @@ describe('denials sent to ChatGPT inform without selling', () => {
     assertInformsOnly(gated.body.error, 'upgrade-required');
     assert.match(gated.body.error.data.nextStep, /not included in the current plan/);
 
-    // The same request from Claude keeps the #9144 hint.
+    // The same request from Claude keeps the plan hint and pricing link, and names no checkout tool.
     const claude = await invoke(fixture().deps, callBody(SUBSCRIPTION_TOOL.name, {}), 'Claude-User');
-    assert.equal(claude.body.error.data.checkoutTool, 'start_upgrade');
-    assert.match(claude.body.error.data.nextStep, /pro_monthly_mcp/);
+    assert.equal(claude.body.error.data.recommendedPlan, 'pro_monthly_mcp');
+    assert.equal('checkoutTool' in claude.body.error.data, false);
+    assert.match(claude.body.error.data.nextStep, /worldmonitor\.app\/mcp-upgrade.* to upgrade in your browser\./);
   });
 
   it('quota-exceeded keeps its documented message and limit', async () => {

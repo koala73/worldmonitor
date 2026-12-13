@@ -102,7 +102,6 @@
   "search_flights",
   "search_intel_history",
   "simulate_infrastructure_cascade",
-  "start_upgrade",
   "subscribe_investigation_tripwire",
   "unsubscribe_investigation_tripwire",
   "verify_claim",

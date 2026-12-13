@@ -1,7 +1,7 @@
 ---
 title: "MCP 工具：元工具与应用"
 sidebarTitle: "元工具与应用"
-description: "World Monitor MCP 工具参考：来源、额度、升级、工具发现、问题上报与 MCP 应用视图。逐一列出每个工具的输入参数与类型、数据新鲜度窗口、对应的后端 REST API 端点，以及可直接复制使用的示例调用负载，帮助开发者构建情报智能体、工作流自动化与自定义 MCP 客户端集成。"
+description: "World Monitor MCP 工具参考：来源、额度、工具发现、问题上报与 MCP 应用视图。逐一列出每个工具的输入参数与类型、数据新鲜度窗口、对应的后端 REST API 端点，以及可直接复制使用的示例调用负载，帮助开发者构建情报智能体、工作流自动化与自定义 MCP 客户端集成。"
 ---
 
 本页属于 [MCP 工具参考](/zh/mcp-tools-reference)，该索引列出全部工具。连接、认证、套餐与错误见 [MCP Server 概览](/zh/mcp-overview)。
@@ -22,25 +22,6 @@ description: "World Monitor MCP 工具参考：来源、额度、升级、工具
 - **配额：** 不预留每日额度、免费账户调用或窗口、面板分配或内部读取次数。每日额度耗尽后仍可读取；两种凭据共享账户每分钟 192 次的协议限流。
 - **API 共享：** `sharedWithRestApi` 表示计数器是否包含 REST 请求。影子模式的 API 计数器仍使用已售 API 上限。账户总数不能识别具体调用者。
 - **API 端点：** 无。工具与账户资源共用一个强制执行计数器读取器。响应为 `no-store`。
-
-### `start_upgrade`
-
-为已登录账户创建绑定该账户的付费套餐结账链接。当拒绝响应的 `error.data` 带有 `checkoutTool: "start_upgrade"` 时调用，并传入该拒绝中的 `recommendedPlan`。只有免费账户会收到 `checkoutTool`；付费调用方的拒绝只带 `recommendedPlan`，因为同一套餐系列内的升级通过账单门户完成。用户在浏览器中打开链接完成付款；此工具从不扣款，智能体也不接触付款信息。
-
-Claude 目录连接（`/mcp/claude`）和 ChatGPT 的 `tools/list` 与 `describe_tool` 均不提供此工具。直接调用会返回 `Unknown tool`，不会创建结账会话或记录条款接受情况。Codex 和使用标准地址的自定义连接仍可使用此工具。
-
-| 参数 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `plan` | string | 是 | 取值之一：`pro_monthly`、`pro_annual`、`pro_business_monthly`、`pro_business_annual`、`api_starter`、`api_starter_annual`、`api_business`、`api_business_annual`。其他值返回 `-32602`，并在 `error.data.plans` 中列出可用值。 |
-
-**响应：** `{ checkoutUrl, plan, nextStep }`。每次调用都会创建新的结账会话。此工具不接受 `jmespath` 投影（返回 `-32602`）：投影运行前结账会话已经创建，投影可能丢掉唯一一份 `checkoutUrl`。
-
-- **访问：** `free-account`。要求绑定用户的 OAuth 或 `wm_…` 凭据。匿名调用返回常规的 `-32001` `no-account` 拒绝；运营方密钥返回 `-32002`。
-- **配额：** 不消耗每日额度，也不消耗免费账户调用次数，因此额度用尽后仍可调用。每分钟限流照常适用。
-- **结账路径：** 与定价页相同，因此账户结账限流以及已有订阅、待处理付款检查都适用。账户已持有同一系列的套餐时返回 `-32002`，`error.data.reason` 为 `"already-subscribed"`（仅限 MCP 的套餐在账户持有任何系列的付费套餐时都会被拒绝；付费权限没有自助订阅时 `error.data.subscription` 为 `null`，`hasBillingPortal` 为 `false`）；从 Pro 升级到 Pro Business 是用户在 worldmonitor.app/pro 确认的按比例原地升级，从 API Starter 升级到 API Business 则在账单门户中按比例变更。存在 15 分钟内的待处理付款时返回 `reason: "payment-in-progress"`。账户已安排删除时返回 `reason: "account-deletion-in-progress"`，属于终止状态。持有个人 Pro 套餐的账户请求 API Starter 时返回 `-32002`，`reason` 为 `"switch-in-place"`（或 `"pro-cancel-scheduled"`），不创建结账：Pro 原地变更为 API Starter，用户在 `https://www.worldmonitor.app/dashboard` 的“设置 → 账户”中确认按比例费用。触发结账限流（每个账户每 10 分钟 5 个会话，与定价页共用）时返回 HTTP 429 的 `-32029`，并带 `Retry-After`。
-- **服务条款：** 创建会话时会记录该账户接受服务条款，与定价页相同。[服务条款](/zh/terms)将 MCP 请求视为接受。
-- **付款之后：** 付款 webhook 到达后，下一次 `get_mcp_allowance` 调用即报告付费套餐的额度，无需重新授权。
-- **API 端点：** 无。响应为 `no-store`。
 
 ### `describe_tool`
 
