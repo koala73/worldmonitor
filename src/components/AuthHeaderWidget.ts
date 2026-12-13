@@ -11,7 +11,6 @@ export class AuthHeaderWidget {
   private onSignInClick?: () => void | Promise<void>;
   private onSettingsClick?: () => void;
   private onBillingClick?: () => void;
-  /** The signed-out Sign In button while it is on screen, so a settle keeps it. */
   private signInBtn: HTMLButtonElement | null = null;
 
   constructor(

@@ -67,4 +67,17 @@ describe('Sign In clicked before Clerk loads', () => {
     expect(fake.load).toHaveBeenCalledTimes(1);
     expect(fake.openSignIn).not.toHaveBeenCalled();
   });
+
+  it('resolves rather than rejects when Clerk fails to load, and says so', async () => {
+    const fake = installFakeClerk(null);
+    fake.load.mockRejectedValue(new Error('network down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const clerk = await import('@/services/clerk');
+
+    await expect(clerk.openSignIn()).resolves.toBeUndefined();
+
+    expect(clerk.isClerkReady()).toBe(false);
+    expect(fake.openSignIn).not.toHaveBeenCalled();
+    expect(document.querySelector('.toast-notification')?.textContent).toContain('Sign in could not open.');
+  });
 });

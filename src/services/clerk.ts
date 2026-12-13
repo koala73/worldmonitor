@@ -643,10 +643,6 @@ function openLoadedClerkSignIn(): void {
   clerkInstance?.openSignIn({ appearance: getAppearance() });
 }
 
-/**
- * Resolves once the surface opened or its failure was reported; never rejects.
- * The header Sign In button holds its busy state until then (#12481).
- */
 function openClerkSurface(action: 'open-sign-in' | 'open-sign-up'): Promise<void> {
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
@@ -734,7 +730,7 @@ async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
   });
 }
 
-/** Open the Clerk sign-in modal. Resolves once it opened or failed visibly. */
+/** Open the Clerk sign-in modal. Resolves once it opened or failed visibly; never rejects. */
 export function openSignIn(): Promise<void> {
   return openClerkSurface('open-sign-in');
 }
