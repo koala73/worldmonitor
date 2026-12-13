@@ -645,6 +645,8 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
       }
     }
   } catch (err) {
+    // sentry-coverage-ok: a failed batch read returns no keys and every caller
+    // treats that as a cache miss, as it did before #11715.
     const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
     if (isTimeout) {
       console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${keys.length} timeoutMs=${REDIS_PIPELINE_TIMEOUT_MS}`);
