@@ -663,16 +663,20 @@ type ALSLike<T> = {
 };
 
 let scopeStore: ALSLike<UsageScope> | null = null;
+// Cache the promise, not the store: requests that arrive together on a cold
+// worker must share one store, or the earlier ones run inside a store that
+// getUsageScope() no longer reads.
+let scopeStorePromise: Promise<ALSLike<UsageScope> | null> | null = null;
 
-async function getScopeStore(): Promise<ALSLike<UsageScope> | null> {
-  if (scopeStore) return scopeStore;
-  try {
-    const mod = await import('node:async_hooks');
-    scopeStore = new mod.AsyncLocalStorage<UsageScope>();
-    return scopeStore;
-  } catch {
-    return null;
-  }
+function getScopeStore(): Promise<ALSLike<UsageScope> | null> {
+  scopeStorePromise ??= import('node:async_hooks').then(
+    (mod) => {
+      scopeStore = new mod.AsyncLocalStorage<UsageScope>();
+      return scopeStore;
+    },
+    () => null,
+  );
+  return scopeStorePromise;
 }
 
 export async function runWithUsageScope<R>(scope: UsageScope, fn: () => R | Promise<R>): Promise<R> {
