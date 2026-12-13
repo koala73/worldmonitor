@@ -67,6 +67,43 @@ describe('typed-array global replacement (Sentry WORLDMONITOR-1KQ)', () => {
     }
   });
 
+  it('never throws when a replaced global has a throwing getter', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'Uint32Array')!;
+    Object.defineProperty(globalThis, 'Uint32Array', { configurable: true, get: () => { throw new Error('blocked'); } });
+    try {
+      const report = describeTypedArrayGlobals(scope, undefined, 'https://www.worldmonitor.app');
+      assert.deepEqual(report.replaced, ['Uint32Array']);
+      assert.equal(report['Uint32Array.error'], 'blocked');
+      assert.equal(report['Uint32Array.accessor'], true);
+    } finally {
+      Object.defineProperty(globalThis, 'Uint32Array', original);
+    }
+  });
+
+  it('marks a getter returning a non-function as an accessor', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'Uint32Array')!;
+    Object.defineProperty(globalThis, 'Uint32Array', { configurable: true, get: () => null });
+    try {
+      const report = describeTypedArrayGlobals(scope, undefined, 'https://www.worldmonitor.app');
+      assert.equal(report['Uint32Array.parent'], 'object');
+      assert.equal(report['Uint32Array.accessor'], true);
+    } finally {
+      Object.defineProperty(globalThis, 'Uint32Array', original);
+    }
+  });
+
+  it('catches a native-looking proxy whose arrays come from another constructor', () => {
+    const Lookalike = lookalikeUint32Array();
+    globalThis.Uint32Array = new Proxy(NativeUint32Array, {
+      construct: (_target, args) => new Lookalike(...(args as [number])),
+    });
+    assert.throws(() => getDataTypeFromTypedArray(new globalThis.Uint32Array(3)), /^Error: Uint32Array$/);
+    const report = describeTypedArrayGlobals(scope, undefined, 'https://www.worldmonitor.app');
+    assert.deepEqual(report.replaced, ['Uint32Array']);
+    assert.equal(report['Uint32Array.instanceMatches'], false);
+    assert.match(String(report['Uint32Array.instanceSource']), /^class extends NativeUint32Array/);
+  });
+
   it('survives Sentry normalization of contexts at the default depth', () => {
     globalThis.Uint32Array = lookalikeUint32Array();
     const report = describeTypedArrayGlobals(scope, fakeDocument(['chrome-extension://abc/x.js']), 'https://www.worldmonitor.app');
@@ -103,5 +140,9 @@ describe('DeckGLMap loop-stop report', () => {
   it('attaches the typed-array description when the error is a bare typed-array name', () => {
     assert.match(body, /isTypedArrayNameMessage\(error\.message\)/);
     assert.match(body, /typed_array_globals: describeTypedArrayGlobals\(\)/);
+  });
+
+  it('keeps a failed description from interrupting the restart or the SVG fallback', () => {
+    assert.match(body, /try \{[^}]*describeTypedArrayGlobals\(\)[\s\S]*?\} catch/);
   });
 });

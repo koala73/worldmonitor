@@ -77,7 +77,7 @@ import { loadAllDataCenters, type DataCenterPoint } from '@/services/all-data-ce
 import { hasPlottableCoords } from '@/utils/plottable-coords';
 import { installLongPressContextMenu } from '@/utils/long-press';
 import { sharedPathCoverCounts } from '@/utils/shared-path-cover';
-import { describeTypedArrayGlobals, isTypedArrayNameMessage } from '@/utils/typed-array-globals';
+import { describeTypedArrayGlobals, isTypedArrayNameMessage, type TypedArrayGlobalsReport } from '@/utils/typed-array-globals';
 import { TIME_RANGE_MS, intervalOverlapsTimeRange, outageTimeRangeCutoff, parseTimestamp, timeRangeCutoff, type TimeRange } from '@/utils/time-range';
 import { corroborationLabelHtml } from '@/utils/corroboration-flag';
 import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
@@ -833,9 +833,11 @@ function reportDeckLoopStop(error: Error, recovery: 'restart' | 'svg-fallback'):
   console.warn(`[DeckGLMap] deck.gl render loop stopped (${recovery}):`, error.message);
   // A bare typed-array name is luma.gl rejecting an array built from a replaced
   // global (WORLDMONITOR-1KQ). Describe the globals now, before anything changes them.
-  const contexts = isTypedArrayNameMessage(error.message)
-    ? { typed_array_globals: describeTypedArrayGlobals() }
-    : undefined;
+  // A failed description must not stop the restart or the SVG fallback.
+  let contexts: { typed_array_globals: TypedArrayGlobalsReport } | undefined;
+  if (isTypedArrayNameMessage(error.message)) {
+    try { contexts = { typed_array_globals: describeTypedArrayGlobals() }; } catch { contexts = undefined; }
+  }
   enqueueSentryCall((Sentry) => {
     Sentry.captureException?.(error, {
       tags: { kind: 'deck_loop_stopped', surface: 'map', component: 'deckgl-loop', recovery },

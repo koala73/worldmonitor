@@ -16,7 +16,6 @@ const SOURCE_PREFIX_LENGTH = 300;
 const MAX_SCRIPT_ORIGINS = 10;
 
 interface ReplacedTypedArray {
-  name: string;
   /** `Function.prototype.toString` ends in `[native code]`. */
   native: boolean;
   /** Name of the constructor's parent: `TypedArray` for the browser's own. */
@@ -25,6 +24,12 @@ interface ReplacedTypedArray {
   accessor: boolean;
   /** Start of the replacement's source, only when it is not native. */
   sourcePrefix?: string;
+  /** An array built from the global has the global as its constructor. */
+  instanceMatches?: boolean;
+  /** Start of that array's constructor source, when it is a different one. */
+  instanceSource?: string;
+  /** Inspecting the global threw (a hostile getter or proxy trap). */
+  error?: string;
 }
 
 /**
@@ -50,29 +55,58 @@ function constructorSource(ctor: unknown): string {
   }
 }
 
-function describeGlobal(name: string, scope: Record<string, unknown>): ReplacedTypedArray | null {
-  const ctor = scope[name];
-  // An engine without this type (BigInt arrays on old WebViews) has nothing to replace.
-  if (ctor === undefined) return null;
-  if (typeof ctor !== 'function') {
-    return { name, native: false, parent: typeof ctor, accessor: false };
+function isAccessor(scope: Record<string, unknown>, name: string): boolean {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(scope, name);
+    return !!descriptor && ('get' in descriptor || 'set' in descriptor);
+  } catch {
+    return false;
   }
-  const source = constructorSource(ctor);
-  const native = /\{\s*\[native code\]\s*\}\s*$/.test(source);
+}
+
+function parentName(ctor: unknown): string {
   const parent = (Object.getPrototypeOf(ctor) as { name?: unknown } | null)?.name;
-  const parentName = typeof parent === 'string' ? parent : '';
-  const descriptor = Object.getOwnPropertyDescriptor(scope, name);
-  const accessor = !!descriptor && ('get' in descriptor || 'set' in descriptor);
-  if (native && parentName === 'TypedArray' && (ctor as { name?: unknown }).name === name && !accessor) {
-    return null;
+  return typeof parent === 'string' ? parent : '';
+}
+
+function describeGlobal(name: string, scope: Record<string, unknown>): ReplacedTypedArray | null {
+  const accessor = isAccessor(scope, name);
+  try {
+    const ctor = scope[name];
+    // An engine without this type (BigInt arrays on old WebViews) has nothing to replace.
+    if (ctor === undefined && !accessor) return null;
+    if (typeof ctor !== 'function') {
+      return { native: false, parent: ctor === null ? 'object' : typeof ctor, accessor };
+    }
+    const source = constructorSource(ctor);
+    const native = /\{\s*\[native code\]\s*\}\s*$/.test(source);
+    const parent = parentName(ctor);
+    // deck.gl builds arrays with `new Uint32Array(n)`, and luma.gl checks the
+    // resulting array's constructor. A proxy can look native and still return
+    // another class's instances, so build one and compare.
+    const instanceCtor: unknown = new (ctor as new (length: number) => { constructor: unknown })(0).constructor;
+    const instanceMatches = instanceCtor === ctor;
+    if (native && parent === 'TypedArray' && (ctor as { name?: unknown }).name === name && !accessor && instanceMatches) {
+      return null;
+    }
+    return {
+      native,
+      parent,
+      accessor,
+      ...(native ? {} : { sourcePrefix: source.slice(0, SOURCE_PREFIX_LENGTH) }),
+      ...(instanceMatches ? {} : {
+        instanceMatches,
+        instanceSource: constructorSource(instanceCtor).slice(0, SOURCE_PREFIX_LENGTH),
+      }),
+    };
+  } catch (error) {
+    return {
+      native: false,
+      parent: '',
+      accessor,
+      error: String((error as { message?: unknown } | null)?.message ?? error).slice(0, SOURCE_PREFIX_LENGTH),
+    };
   }
-  return {
-    name,
-    native,
-    parent: parentName,
-    accessor,
-    ...(native ? {} : { sourcePrefix: source.slice(0, SOURCE_PREFIX_LENGTH) }),
-  };
 }
 
 function foreignScriptOrigins(doc: Pick<Document, 'scripts'> | undefined, pageOrigin: string): string[] {
@@ -110,6 +144,9 @@ export function describeTypedArrayGlobals(
     report[`${name}.parent`] = entry.parent;
     report[`${name}.accessor`] = entry.accessor;
     if (entry.sourcePrefix !== undefined) report[`${name}.source`] = entry.sourcePrefix;
+    if (entry.instanceMatches !== undefined) report[`${name}.instanceMatches`] = entry.instanceMatches;
+    if (entry.instanceSource !== undefined) report[`${name}.instanceSource`] = entry.instanceSource;
+    if (entry.error !== undefined) report[`${name}.error`] = entry.error;
   }
   return report;
 }
