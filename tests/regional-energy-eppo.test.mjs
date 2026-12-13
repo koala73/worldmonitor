@@ -44,6 +44,25 @@ describe('Thailand EPPO Bangkok retail prices', () => {
     assert.throws(() => discoverEppoWorkbook('nope'), /Invalid EPPO media index/);
   });
 
+  it('reads file names whose month is not zero-padded, as EPPO names January to September', () => {
+    const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const upload = (folder, name, date_gmt) => ({ date_gmt, mime_type: xlsx, source_url: `https://www.eppo.go.th/wp-content/uploads/${folder}/pt-price-st-${name}.xlsx` });
+    assert.deepEqual(discoverEppoWorkbook([
+      upload('2027/01', '2027-1-5', '2027-01-05T02:00:00'),
+      upload('2027/01', '2027-1-4', '2027-01-04T02:00:00'),
+      // A late upload of the year's last file lands in the next month's folder.
+      upload('2027/01', '2026-12-31', '2027-01-02T02:00:00'),
+    ]), { day: '2027-01-05', url: 'https://www.eppo.go.th/wp-content/uploads/2027/01/pt-price-st-2027-1-5.xlsx' });
+    assert.deepEqual(discoverEppoWorkbook([upload('2027/01', '2026-12-31', '2027-01-02T02:00:00')]).day, '2026-12-31');
+    // A backfilled older day uploaded later never displaces the newest day.
+    assert.deepEqual(discoverEppoWorkbook([
+      upload('2026/09', '2026-9-30', '2026-09-30T02:45:39'),
+      upload('2026/10', '2026-1-30', '2026-10-01T09:41:04'),
+    ]).day, '2026-09-30');
+    // A file stored in a folder dated before its own name is not a real upload of that day.
+    assert.throws(() => discoverEppoWorkbook([upload('2026/11', '2026-12-1', '2026-11-30T02:00:00')]), /Missing EPPO price workbook/);
+  });
+
   it('reads the Bangkok retail price of each litre product and LPG per kilogram', () => {
     const points = parseEppoRows(sheetRows());
     assert.equal(points.length, 8);
