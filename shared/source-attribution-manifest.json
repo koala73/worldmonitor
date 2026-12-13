@@ -906,19 +906,10 @@
           "path": "api/_usage-telemetry.js"
         },
         {
-          "path": "scripts/deploy-error-canary.mjs"
-        },
-        {
           "path": "scripts/lib/llm-telemetry.cjs"
         },
         {
-          "path": "scripts/llm-error-monitor.mjs"
-        },
-        {
           "path": "scripts/seed-forecasts.mjs"
-        },
-        {
-          "path": "scripts/triage-agent-feedback.mjs"
         },
         {
           "path": "server/_shared/usage.ts"
@@ -10158,6 +10149,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/lib/google-news-article-link.cjs"
+        },
+        {
           "path": "scripts/shared/news-catalog.json"
         },
         {
@@ -15514,6 +15508,26 @@
         },
         {
           "path": "scripts/seed-cyber-threats.mjs"
+        }
+      ]
+    },
+    {
+      "host": "us-east-1.aws.edge.axiom.co",
+      "provider": "us-east-1.aws.edge.axiom.co",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/deploy-error-canary.mjs"
+        },
+        {
+          "path": "scripts/llm-error-monitor.mjs"
+        },
+        {
+          "path": "scripts/triage-agent-feedback.mjs"
         }
       ]
     },
@@ -23340,9 +23354,6 @@
         },
         {
           "path": "api/mcp/auth.ts"
-        },
-        {
-          "path": "api/mcp/checkout.ts"
         },
         {
           "path": "api/mcp/skill-extension/generated.ts"

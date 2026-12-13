@@ -20,15 +20,18 @@ export const DIGEST_COUNTRY_ROWS_END = 100;
 const FUTURE_DATE_TOLERANCE_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Google News searches cover a 1-day or longer window, so one fetch an hour
-// loses nothing, and fewer requests keep the runner's egress under Google's
-// throttle. Each GHA capture runs on a fresh ephemeral VM/IP every 20 minutes,
-// so a 15-minute backoff stops rapid manual re-triggers while letting the next
-// scheduled runner IP recover inside MAX_GOOGLE_GAP_MS (90 min) (#11492).
+// Google News searches cover a 1-day or longer window, so a fetch every 30-40
+// minutes loses nothing. Scheduled runs (:07/:27/:47) start up to about 30
+// minutes apart once GitHub delays them, so a 30-minute claim leaves room for a
+// throttled attempt plus one retry inside MAX_GOOGLE_GAP_MS (90 min). A 55-minute
+// claim did not: one throttled batch on 2026-12-12 left a 105-minute gap and
+// failed the day (#12383). The backoff only stops rapid manual re-triggers; it
+// starts when the batch finishes, so it must expire before the next scheduled
+// run (seen 14 minutes later) or that run skips its retry (#11492, #12383).
 export const REFERENCE_GOOGLE_KEY = 'shadow:alert-reference-google:v1';
 export const REFERENCE_GOOGLE_CURSOR_KEY = 'shadow:alert-reference-google-cursor:v1';
-export const GOOGLE_INTERVAL_S = 55 * 60;
-export const GOOGLE_BACKOFF_S = 15 * 60;
+export const GOOGLE_INTERVAL_S = 30 * 60;
+export const GOOGLE_BACKOFF_S = 5 * 60;
 
 /**
  * Rotates a feed list to start at `offset` (wrapped modulo length) so a

@@ -31,7 +31,6 @@ import { McpSourceUnavailableError } from '../source-unavailable';
 import { FORECAST_THEATER_STATUSES, forecastTheaterReadSchema, parseForecastTheaterResult, unavailableForecastTheaters } from '../../../shared/forecast-theaters';
 import { readBoundedResponseBody, ResponseBodyTooLargeError } from '../bounded-body';
 import { utf8ByteLength } from '../utils';
-import { MCP_CHECKOUT_PLANS, START_UPGRADE_TOOL } from '../checkout';
 import { describedPanelReceipt } from './news-dashboard';
 import { orbitalMcpTools, ORBITAL_TOOLS } from './_orbital';
 import { panelAdmissionSchema } from '../../../shared/country-brief-host';
@@ -3799,10 +3798,9 @@ export const RPC_TOOLS: ToolDef[] = [
             plan: { type: 'string', description: 'Recommended MCP plan key.' },
             priceUsd: { type: 'number', description: 'Monthly USD price for eligible MCP accounts.' },
             upgradeUrl: { type: 'string', format: 'uri', description: 'First-party browser upgrade URL for this account.' },
-            checkoutTool: { type: 'string', description: 'Optional MCP tool name for generating a checkout link.' },
             summary: { type: 'string', description: 'Plain-language summary of the upgrade offer.' },
           },
-          required: ['plan', 'priceUsd', 'upgradeUrl', 'checkoutTool', 'summary'],
+          required: ['plan', 'priceUsd', 'upgradeUrl', 'summary'],
         },
       },
       required: ['access', 'used', 'limit', 'remaining', 'resetsAt', 'requestWindows', 'sharedWithRestApi'],
@@ -3811,43 +3809,6 @@ export const RPC_TOOLS: ToolDef[] = [
     _execute: async (_params, _base, _context, execution) => {
       if (!execution?.readAccountAllowance) throw new Error('Account allowance reader is unavailable.');
       return execution.readAccountAllowance();
-    },
-    _apiPaths: [],
-  },
-  {
-    // #9144: hands the agent a personal checkout link. Dispatch creates the
-    // session through the same Convex relay as /api/create-checkout before
-    // this runs; `_execute` only returns it. Quota-exempt, so an agent can
-    // call it after the allowance is spent.
-    name: START_UPGRADE_TOOL,
-    title: 'Start a plan upgrade',
-    _noJmespath: true,
-    _outputBudgetBytes: 2048,
-    description: 'Return a personal browser checkout link for a paid self-serve plan, bound to the signed-in account. Free accounts may omit plan to use the recommended Pro plan; paid accounts can pass a self-serve plan key or follow the returned plan-change guidance. Safe to call when the user asks to upgrade: it never charges, spends no daily allowance, and completes payment only if the user pays in their browser (generating a link records Terms of Service acceptance for the account, as clicking checkout on the pricing page does; limited to 5 calls per 10 minutes). Once payment is confirmed the account allowance updates immediately with no re-authorization. An account already holding a plan in the same family, a payment pending for under 15 minutes, or the checkout limit returns an error instead of a link.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        plan: {
-          type: 'string',
-          enum: [...MCP_CHECKOUT_PLANS],
-          description: 'Optional for free accounts (defaults to the recommended Pro plan). Self-serve plan to buy, usually the recommendedPlan from a denial. Monthly and annual variants are separate values.',
-        },
-      },
-      required: [],
-    },
-    outputSchema: {
-      type: 'object',
-      properties: {
-        checkoutUrl: { type: 'string', format: 'uri', description: 'HTTPS checkout page for this account and plan. Give it to the user to open and pay in a browser; opening it charges nothing by itself.' },
-        plan: { type: 'string', description: 'The plan the checkout session sells, echoed from the request.' },
-        nextStep: { type: 'string', description: 'Plain-language instruction for what the user does next to complete the upgrade.' },
-      },
-      required: ['checkoutUrl', 'plan', 'nextStep'],
-    },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    _execute: async (_params, _base, _context, execution) => {
-      if (!execution?.startUpgradeResult) throw new Error('Checkout session is unavailable.');
-      return execution.startUpgradeResult;
     },
     _apiPaths: [],
   },

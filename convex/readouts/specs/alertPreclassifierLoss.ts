@@ -19,7 +19,14 @@ import type {
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-export const PRECLASSIFIER_WINDOW = { start: "2026-12-06", days: 7 } as const;
+/**
+ * Restarted at 2026-12-15 (#12383). Dec 6-12 all had Google gaps over the
+ * 90-min limit, which cannot be re-audited: before #12328 the runner was
+ * throttled, and after it one throttled batch under the old 55-min claim and
+ * 15-min backoff still left a 105-min gap on Dec 12. Dec 15 is the first full
+ * day after the 30-min claim and 5-min backoff ship.
+ */
+export const PRECLASSIFIER_WINDOW = { start: "2026-12-15", days: 7 } as const;
 /** Pinned to scripts/lib/alert-reference-capture.mjs DIGEST_ITEMS_PER_FEED. */
 export const CURRENT_FEED_CAP = 5;
 export const MAX_CAPTURE_GAP_MS = 60 * 60_000;
@@ -551,7 +558,7 @@ export const alertPreclassifierLossSpec: ReadoutSpecDefinition = {
   dataSources: ["redis-shadow"],
   cadence: { kind: "daily" },
   schedule: {
-    upstream: "Reference capture every 20m (:07/:27/:47 UTC, Google hourly); daily audit 12:15 UTC (D+2)",
+    upstream: "Reference capture every 20m (:07/:27/:47 UTC, Google every 30-40m); daily audit 12:15 UTC (D+2)",
     settlement: "36h after UTC day end (D+2 12:00 UTC) → 02:00 UTC digest covers through D−3",
   },
 

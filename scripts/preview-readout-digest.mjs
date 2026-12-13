@@ -95,7 +95,7 @@ export function buildCompositePreviewData(date = "2026-12-08") {
         cadence: "daily",
         schedule: {
           readout: "Daily 02:00 UTC",
-          upstream: "Reference capture every 20m (:07/:27/:47 UTC, Google hourly); daily audit 12:15 UTC (D+2)",
+          upstream: "Reference capture every 20m (:07/:27/:47 UTC, Google every 30-40m); daily audit 12:15 UTC (D+2)",
           settlement: "36h after UTC day end (D+2 12:00 UTC) → 02:00 UTC digest covers through D−3",
         },
         verdict: "PASS",

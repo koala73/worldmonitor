@@ -140,7 +140,7 @@ Content-Type: application/json
 权益拒绝通常为 HTTP **403**，带 `Cache-Control: no-store`，且**不带** `WWW-Authenticate`：凭证仍有效，但当前权益不允许该调用，重新鉴权无法改变结果。`error.data.reason` 区分三种情况：
 
 - **`lapsed-subscription`**：这是一个罕见的执行中竞态：订阅在权益预检查通过之后、Pro 工具的下游抓取之前失效。如果权益预检查时已有服务方确认的失效结果，账户会被重新分类到受限免费账户路径，不会在预检查中发出此拒绝。较晚出现的下游 `BillingDenialError` 会由 `api/mcp/dispatch.ts` 重新发出，并带 `X-Billing-Verification: subscription_lapsed`，因为该次执行中的 Pro 操作已无法完成。
-- **`payment-failed`**：订阅的续费扣款失败，且访问宽限期已结束，支付服务方仍在重试扣款。账户处于暂停状态而非已取消：它保留免费额度，调用 Pro-only 工具、套餐功能工具或 Pro-only 资源时，`api/mcp/dispatch.ts` 返回此拒绝而不是 `upgrade-required`。`upgradeUrl` 为账单门户 `https://www.worldmonitor.app/dashboard?billing=portal`，且不带 `recommendedPlan` 或 `checkoutTool`，因为扣款重试期间无法发起新结账。若扣款失败发生在 Pro 调用执行中，则走上面的执行中形式，带 `data.code: "payment_failed"` 和 `X-Billing-Verification: payment_failed`。`message` 不含 URL，ChatGPT 收到的仅作说明的 `nextStep` 也不含 URL。
+- **`payment-failed`**：订阅的续费扣款失败，且访问宽限期已结束，支付服务方仍在重试扣款。账户处于暂停状态而非已取消：它保留免费额度，调用 Pro-only 工具、套餐功能工具或 Pro-only 资源时，`api/mcp/dispatch.ts` 返回此拒绝而不是 `upgrade-required`。`upgradeUrl` 为账单门户 `https://www.worldmonitor.app/dashboard?billing=portal`，且不带 `recommendedPlan`，因为扣款重试期间无法发起新结账。若扣款失败发生在 Pro 调用执行中，则走上面的执行中形式，带 `data.code: "payment_failed"` 和 `X-Billing-Verification: payment_failed`。`message` 不含 URL，ChatGPT 收到的仅作说明的 `nextStep` 也不含 URL。
 - **`upgrade-required`**：免费额度账户调用了 `subscription` 工具，或经确认的非免费权益不足（例如已过期或停用的付费权益行）。这类拒绝发生在额度预留之前，不消耗调用槽位。
 
 ```json
@@ -159,13 +159,13 @@ Content-Type: application/json
 }
 ```
 
-**结账提示。** 由 `api/mcp/dispatch.ts` 发出的 `upgrade-required`，以及 `-32029` 下的 `allowance-exhausted` 和 `quota-exceeded`，在调用方持有绑定用户的凭据且存在高一级的自助套餐时，会额外带上 `recommendedPlan`。`recommendedPlan` 的对应关系为：免费 → `pro_monthly`，Pro → `pro_business_monthly`，API Starter → `api_business`。`checkoutTool: "start_upgrade"` 只出现在免费账户上，因为只有它能通过新结账购买该套餐：Pro → Pro Business 是在定价页确认的按比例原地升级，API Starter → API Business 是在账单门户中按比例变更套餐，所以付费调用方只收到 `recommendedPlan`。Pro Business、API Business、Enterprise、运营方密钥和匿名调用方不带这两个字段。`message` 与 `upgradeUrl` 保持不变。处于暂停状态的账户（上面的 `payment-failed`）也不带这两个字段，而是带 `paymentFailed: true`，其 `allowance-exhausted` 的 `nextStep` 指向账单门户。
+**推荐套餐。** 由 `api/mcp/dispatch.ts` 发出的 `upgrade-required`，以及 `-32029` 下的 `allowance-exhausted` 和 `quota-exceeded`，在调用方持有绑定用户的凭据且存在高一级的自助套餐时，会额外带上 `recommendedPlan`。`recommendedPlan` 的对应关系为：免费 → `pro_monthly_mcp`，Pro → `pro_business_monthly`，API Starter → `api_business`。该字段只给出套餐名称，用户在浏览器中购买：免费账户打开 `upgradeUrl`；Pro → Pro Business 是在定价页确认的按比例原地升级，API Starter → API Business 是在账单门户中按比例变更套餐。没有任何工具会创建结账。Pro Business、API Business、Enterprise、运营方密钥和匿名调用方不带 `recommendedPlan`。`message` 与 `upgradeUrl` 保持不变。处于暂停状态的账户（上面的 `payment-failed`）也不带 `recommendedPlan`，而是带 `paymentFailed: true`，其 `allowance-exhausted` 的 `nextStep` 指向账单门户。
 
-**使用 `wm_` 密钥的免费账户。** 所有 Pro 套餐都不含 API 访问权限，购买 Pro 后 `wm_` 密钥仍会被拒绝。通过 `wm_` 密钥调用的免费账户（放在 `X-WorldMonitor-Key` 请求头中，或通过 OAuth 使用控制台密钥）在 `upgrade-required` 和 `allowance-exhausted` 上不带 `recommendedPlan` 或 `checkoutTool`。其 `nextStep` 指向 API Starter（`api_starter`），即 `start_upgrade` 对此类调用方的默认套餐；`upgradeUrl` 为带 `#api` 锚点的套餐页，打开 API 套餐部分。`upgrade-required` 的 `message` 为 `This tool is not in the free allowance. With a wm_ API key it needs an API plan.`。旅行风险拒绝保留原 `message`，并在 `nextStep` 中指向 API Business。
+**使用 `wm_` 密钥的免费账户。** 所有 Pro 套餐都不含 API 访问权限，购买 Pro 后 `wm_` 密钥仍会被拒绝。通过 `wm_` 密钥调用的免费账户（放在 `X-WorldMonitor-Key` 请求头中，或通过 OAuth 使用控制台密钥）在 `upgrade-required` 和 `allowance-exhausted` 上不带 `recommendedPlan`。其 `nextStep` 指向 API Starter（`api_starter`）；`upgradeUrl` 为带 `#api` 锚点的套餐页，打开 API 套餐部分。`upgrade-required` 的 `message` 为 `This tool is not in the free allowance. With a wm_ API key it needs an API plan.`。旅行风险拒绝保留原 `message`，并在 `nextStep` 中指向 API Business。
 
-**Claude 目录和 ChatGPT。** 使用 Claude 目录地址（`/mcp/claude`）和 ChatGPT 应用时，响应不包含 `recommendedPlan`、`checkoutTool` 和 `upgradeUrl`。拒绝消息说明账户权限，保留相同的原因、JSON-RPC 代码和 HTTP 状态。调用 `start_upgrade` 会返回 `Unknown tool`。
+**Claude 目录和 ChatGPT。** 使用 Claude 目录地址（`/mcp/claude`）和 ChatGPT 应用时，响应不包含 `recommendedPlan` 和 `upgradeUrl`。拒绝消息说明账户权限，保留相同的原因、JSON-RPC 代码和 HTTP 状态。
 
-**套餐功能拒绝。** 某些工具除订阅外还需要一个指定的套餐标志，套餐中没有该标志的已绑定身份调用方都会被拒绝。拒绝发生在参数校验和任何额度扣减之前。目前唯一的此类标志是 `travelRiskAssessment`，`prepare_travel_risk_assessment` 需要它，且只有 Pro Business、API Business 和 Enterprise 套餐带有该标志。拒绝为 HTTP 403 下的 `-32002`，`reason` 仍为 `"upgrade-required"`，并附带 `data.planFeature`，因此按 `reason` 分支的客户端无需改动。`message` 列出包含该工具的套餐。免费和 Pro 调用方的 `recommendedPlan` 为 `pro_business_monthly`（Pro 不含该标志），API Starter 调用方为 `api_business`。免费和 Pro 调用方的 `upgradeUrl` 是带 `#plan-proBusiness` 的套餐页，链接会打开 Pro Business 卡片。API Starter 调用方仍使用不带该卡片锚点的套餐页，因为这一级升级在账单门户中完成。`checkoutTool` 仍只对免费账户出现，ChatGPT 收到仅作说明的 `nextStep`。运营方密钥不受套餐限制。
+**套餐功能拒绝。** 某些工具除订阅外还需要一个指定的套餐标志，套餐中没有该标志的已绑定身份调用方都会被拒绝。拒绝发生在参数校验和任何额度扣减之前。目前唯一的此类标志是 `travelRiskAssessment`，`prepare_travel_risk_assessment` 需要它，且只有 Pro Business、API Business 和 Enterprise 套餐带有该标志。拒绝为 HTTP 403 下的 `-32002`，`reason` 仍为 `"upgrade-required"`，并附带 `data.planFeature`，因此按 `reason` 分支的客户端无需改动。`message` 列出包含该工具的套餐。免费和 Pro 调用方的 `recommendedPlan` 为 `pro_business_monthly`（Pro 不含该标志），API Starter 调用方为 `api_business`。免费和 Pro 调用方的 `upgradeUrl` 是带 `#plan-proBusiness` 的套餐页，链接会打开 Pro Business 卡片。API Starter 调用方仍使用不带该卡片锚点的套餐页，因为这一级升级在账单门户中完成。ChatGPT 收到仅作说明的 `nextStep`。运营方密钥不受套餐限制。
 
 ```json
 {
@@ -185,11 +185,9 @@ Content-Type: application/json
 }
 ```
 
-**`start_upgrade` 拒绝。** 以下情况不会创建结账会话，均为 **HTTP 200** 内的 `-32002`，带 `data.reason` 和 `data.nextStep`：账户已持有同一系列套餐时为 `already-subscribed`（附 `data.subscription`；仅限 MCP 的套餐 `pro_monthly_mcp` 在账户持有任何系列的有效付费套餐时都会被拒绝；若付费权限没有自助订阅，如通行证、团队席位、Enterprise 或赠送权限，则 `data.subscription` 为 `null`，`data.entitlementPlanKey` 给出套餐，`data.hasBillingPortal` 为 `false`，用户需联系支持或团队管理员）；存在待处理付款时为 `payment-in-progress`，待付款完成或失效后会自行解除，稍后可再次调用；账户已安排删除时为 `account-deletion-in-progress`，属于终止状态，不要重试；持有个人 Pro 套餐的账户请求 API Starter 时为 `switch-in-place`：Pro 会在同一订阅上按比例变更为 API Starter，不会创建结账会话，也不会扣费，用户打开 `data.switchUrl`（`https://www.worldmonitor.app/dashboard?settings=account`，会打开“设置 → 账户”），选择 **Switch to API Starter** 并确认按比例费用；该 Pro 订阅已设定取消时为 `pro-cancel-scheduled`，用户需先在账单门户中恢复订阅再切换。若无法读取个人 Pro 账户的切换状态，API Starter 请求会返回可重试的 HTTP 503 `-32603`（带 `Retry-After`），而不是结账链接。触发结账限流时返回 HTTP 429 的 `-32029`，`data.reason` 为 `checkout-rate-limited`，并带 `Retry-After`。
-
 一个例外是：使用非用户绑定凭证读取 `worldmonitor://account/mcp-allowance` 时，`-32002` 位于 **HTTP 200** 的普通 JSON-RPC 错误中，不带 `data` 负载。
 
-**如何处理。** 对于已发出的权益拒绝 `-32002`（上面的 `start_upgrade` 拒绝除外），不要重试，也不要重新运行 OAuth，两者都会重现同一拒绝。向用户显示权益状态：执行中失效的操作需要恢复订阅后再发起，`upgrade-required` 需要改用 `free-account` 工具或订阅 Pro。后续预检查若已确认覆盖期结束，会改走受限免费账户路径，客户端可继续使用 `free-account` 工具。如果订阅仍在服务方复核中，服务器会改为返回可重试的 `-32603` / HTTP 503，并附带 `Retry-After`。
+**如何处理。** 对于已发出的权益拒绝 `-32002`，不要重试，也不要重新运行 OAuth，两者都会重现同一拒绝。向用户显示权益状态：执行中失效的操作需要恢复订阅后再发起，`upgrade-required` 需要改用 `free-account` 工具或订阅 Pro。后续预检查若已确认覆盖期结束，会改走受限免费账户路径，客户端可继续使用 `free-account` 工具。如果订阅仍在服务方复核中，服务器会改为返回可重试的 `-32603` / HTTP 503，并附带 `Retry-After`。
 
 ### `-32003` —— 必需数据输入不可用
 
@@ -324,7 +322,7 @@ Content-Type: application/json
 | 触发条件                                                | 站点                              | 示例 `message`                                                          |
 |--------------------------------------------------------|-----------------------------------|----------------------------------------------------------------------------|
 | `tools/call` 缺少或 `name` 非字符串                 | `api/mcp/dispatch.ts` `dispatchToolsCall` 参数守卫 | `Invalid params: missing tool name`                                        |
-| `tools/call` 的 `name` 不在注册表中    | `api/mcp/dispatch.ts` `dispatchToolsCall` 注册表查找 | `Unknown tool: get_foo`                                                    |
+| `tools/call` 的 `name` 不在注册表中    | `api/mcp/dispatch.ts` `dispatchToolsCall` 注册表查找 | `Unknown tool: get_foo`，附带 `error.data.reportWith: "report_issue"`。已有意移除的工具（如 `start_upgrade`）改为附带 `error.data.removed: true` 和说明替代调用的 `reason` |
 | `prompts/get` 缺少或 `name` 非字符串                | `api/mcp/handler.ts` `prompts/get` 分支          | `Invalid params: missing prompt name`                                      |
 | `prompts/get` 名称未知或缺少必填参数 | `api/mcp/prompts/index.ts` `buildPromptResponse`   | `Unknown prompt: …` / `Missing required argument "iso2" for prompt "country-briefing"` |
 | `resources/read` 缺少/未知/格式错误的 `uri`       | `api/mcp/resources/index.ts`（`buildPublicResourceResponse` / `buildResourceResponse`）  | `Invalid params: missing resource uri` / `Unknown resource uri "..."` |
@@ -338,7 +336,7 @@ Content-Type: application/json
 }
 ```
 
-在协议 `2025-11-25` 下，参数被拒绝的 `tools/call` 不再是 JSON-RPC 错误。这包括输入 schema 或调用方输入钩子、下游 proto 校验、别名参数检查、被面板视图拒绝的面板参数，以及 `start_upgrade` 的 plan 等工具特定的参数检查。根据 [SEP-1303](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1303)，带有 `MCP-Protocol-Version: 2025-11-25` 的请求会收到一个模型可以读取并据此修正的工具执行错误。`result.isError` 为 `true`，`result.content[0].text` 是一段 JSON，携带 `-32602` 错误本会给出的同一消息和数据，例如 `{"error": "Invalid params", "violations": […]}`。早期版本或未带该请求头的请求保持 `-32602` 形式。未知或缺失的工具名在所有版本下仍为 `-32602`。
+在协议 `2025-11-25` 下，参数被拒绝的 `tools/call` 不再是 JSON-RPC 错误。这包括输入 schema 或调用方输入钩子、下游 proto 校验、别名参数检查、被面板视图拒绝的面板参数，以及工具特定的参数检查。根据 [SEP-1303](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1303)，带有 `MCP-Protocol-Version: 2025-11-25` 的请求会收到一个模型可以读取并据此修正的工具执行错误。`result.isError` 为 `true`，`result.content[0].text` 是一段 JSON，携带 `-32602` 错误本会给出的同一消息和数据，例如 `{"error": "Invalid params", "violations": […]}`。早期版本或未带该请求头的请求保持 `-32602` 形式。未知或缺失的工具名在所有版本下仍为 `-32602`。
 
 **如何处理。** 阅读 `message` —— 它总是告诉你缺少或错误了什么。对于工具，名称在 `tools/list` 中。对于提示，名称 + 参数 schema 在 `prompts/list` 中。对于资源，具体 URI 在 `resources/list` 中，参数化 URI 模板在 `resources/templates/list` 中。对于 `logging/setLevel`，有效级别是上面列出的 [RFC 5424 子集](https://www.rfc-editor.org/rfc/rfc5424#section-6.2.1)。
 

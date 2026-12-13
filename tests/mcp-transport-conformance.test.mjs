@@ -302,8 +302,8 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
         (data) => assert.equal(data.violations[0].field, 'dataset')],
       ['input schema', { name: 'get_consumer_prices', arguments: { limit: 'many' } },
         (data) => assert.ok(data.violations.length > 0)],
-      ['tool-specific', { name: 'start_upgrade', arguments: { plan: 'no_such_plan' } },
-        (data) => assert.ok(Array.isArray(data.plans) && data.plans.length > 0)],
+      ['tool-specific', { name: 'get_mcp_allowance', arguments: { plan: 'pro_monthly' } },
+        (data) => assert.ok(data === undefined || /only the optional jmespath/.test(data.error))],
     ];
     for (const [label, params, checkData] of cases) {
       for (const version of ['2025-11-25', '2025-06-18', null]) {

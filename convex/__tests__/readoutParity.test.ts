@@ -9,12 +9,15 @@ import {
 } from "../lifecycle/readout";
 import { errorAdapterResult, okAdapterResult } from "../readouts/adapters/index";
 import type { PreclassifierSummary, ScoreLogRow } from "../readouts/adapters/redisShadow";
+import { finalizeSpecEvaluation } from "../readouts/dispatch";
 import { renderDailyDigestEmail } from "../readouts/renderDigest";
 import {
   CURRENT_FEED_CAP,
   MAX_CAPTURE_GAP_MS,
   MAX_GOOGLE_GAP_MS,
+  PRECLASSIFIER_WINDOW,
   RUN_OVERDUE_MS,
+  alertPreclassifierLossSpec,
   dayStatus,
   evaluateAlertPreclassifierLoss,
   windowDays,
@@ -408,9 +411,74 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(stale.immediateAlerts[0]?.eventKey).toBe("stale_deliveries");
   });
 
+  test("#12383 alert-preclassifier-loss live window restarts at 2026-12-15, the first full day after the Google retry fix", async () => {
+    expect(PRECLASSIFIER_WINDOW).toEqual({ start: "2026-12-15", days: 7 });
+    const days = windowDays();
+    expect(days).toEqual([
+      "2026-12-15",
+      "2026-12-16",
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+      "2026-12-21",
+    ]);
+    expect(alertPreclassifierLossSpec.window).toEqual({
+      kind: "fixed",
+      startMs: Date.parse("2026-12-15T00:00:00Z"),
+      endMs: Date.parse("2026-12-22T00:00:00Z"),
+      days: 7,
+    });
+
+    // Runs the spec the way dispatch does: evaluate, then finalizeSpecEvaluation,
+    // which holds a mid-window PASS at INCONCLUSIVE until the window ends.
+    const delivered = async (now: number, date: string, cleanDays: string[]) => {
+      const requestBodies: string[] = [];
+      const raw = await alertPreclassifierLossSpec.evaluate({
+        now,
+        date,
+        period: date,
+        budgetMs: 30_000,
+        env: { UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "rtok" },
+        fetchImpl: async (_url, init) => {
+          requestBodies.push(String(init?.body));
+          const summaries = days.map((d) => (cleanDays.includes(d) ? JSON.stringify(makeCleanPreclassifierDay(d)) : null));
+          return new Response(
+            JSON.stringify([{ result: summaries }, { result: days.map(() => null) }]),
+            { status: 200 },
+          );
+        },
+      });
+      const [summaryMget] = JSON.parse(requestBodies[0]!) as string[][];
+      expect(summaryMget?.slice(1).map((key) => key.slice(-10))).toEqual(days);
+      return { raw, shown: finalizeSpecEvaluation(alertPreclassifierLossSpec, raw, now) };
+    };
+
+    // The 2026-12-14 and 2026-12-15 digests come before any day of the window
+    // has settled: waiting, with nothing to act on.
+    for (const date of ["2026-12-14", "2026-12-15"]) {
+      const waiting = await delivered(Date.parse(`${date}T02:00:00Z`), date, []);
+      expect(waiting.shown.verdict).toBe("INCONCLUSIVE");
+      expect(waiting.shown.phase).toBe("running");
+      expect(waiting.shown.needsAction).toBe(false);
+      expect(waiting.shown.guardrails.filter((g) => g.triggered)).toEqual([]);
+    }
+
+    // The 2026-12-17 12:15 UTC audit settles 2026-12-15. A clean day 1 is a raw
+    // PASS, and the digest shows INCONCLUSIVE until the window ends.
+    const dayOne = await delivered(Date.parse("2026-12-17T14:35:00Z"), "2026-12-17", ["2026-12-15"]);
+    expect(dayOne.raw.verdict).toBe("PASS");
+    expect(dayOne.shown.verdict).toBe("INCONCLUSIVE");
+    expect(dayOne.shown.phase).toBe("running");
+    expect(dayOne.shown.needsAction).toBe(false);
+    expect(dayOne.shown.windowProgress).toBe("day 1 of 7 audited");
+  });
+
   test("#11625 alert-preclassifier-loss parity: gap boundaries, failure sentinel -> BROKEN, Days 1-6 KILL stays running then Day 7 final, 7/7 clean -> close #11492", () => {
     expect(CURRENT_FEED_CAP).toBe(5);
-    const days = windowDays();
+    // Scenarios below are pinned to the original Dec 6-12 window, not the live one.
+    const FIXTURE_WINDOW = { start: "2026-12-06", days: 7 };
+    const days = windowDays(FIXTURE_WINDOW);
     expect(days).toEqual([
       "2026-12-06",
       "2026-12-07",
@@ -447,7 +515,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: allCleanSummaries,
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-14", now: Date.parse("2026-12-14T14:35:00Z") },
+      { period: "2026-12-14", now: Date.parse("2026-12-14T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(closeEval.verdict).toBe("PASS");
     expect(closeEval.phase).toBe("final");
@@ -477,7 +545,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-09", now: Date.parse("2026-12-09T14:35:00Z") },
+      { period: "2026-12-09", now: Date.parse("2026-12-09T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(partialKill.verdict).toBe("KILL");
     expect(partialKill.phase).toBe("running");
@@ -492,7 +560,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: { ...allCleanSummaries, "2026-12-07": day2Lost },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-15", now: Date.parse("2026-12-15T14:35:00Z") },
+      { period: "2026-12-15", now: Date.parse("2026-12-15T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(finalKill.verdict).toBe("KILL");
     expect(finalKill.phase).toBe("final");
@@ -504,7 +572,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: { ...allCleanSummaries, "2026-12-07": day2Lost, "2026-12-12": null },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z") },
+      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(killWithMissingDay7.verdict).toBe("KILL");
     expect(killWithMissingDay7.phase).toBe("running");
@@ -520,7 +588,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z") },
+      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(killWithIncompleteCriticalDay.verdict).toBe("KILL");
     expect(killWithIncompleteCriticalDay.phase).toBe("running");
@@ -543,7 +611,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
           },
         },
       }),
-      { period: "2026-12-08", now: Date.parse("2026-12-08T14:35:00Z") },
+      { period: "2026-12-08", now: Date.parse("2026-12-08T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(brokenSentinel.verdict).toBe("BROKEN");
     expect(brokenSentinel.immediateAlerts[0]?.eventKey).toBe("audit_failed_2026-12-06");
@@ -557,7 +625,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-08", now: overdueNow },
+      { period: "2026-12-08", now: overdueNow, window: FIXTURE_WINDOW },
     );
     expect(redoEval.verdict).toBe("INCONCLUSIVE");
     expect(redoEval.needsAction).toBe(true);
@@ -570,7 +638,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-08", now: Date.parse("2026-12-08T09:48:00Z") },
+      { period: "2026-12-08", now: Date.parse("2026-12-08T09:48:00Z"), window: FIXTURE_WINDOW },
     );
     expect(zeroAudited.verdict).toBe("INCONCLUSIVE");
     expect(zeroAudited.phase).toBe("running");
@@ -599,7 +667,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z") },
+      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z"), window: FIXTURE_WINDOW },
     );
     expect(midWindowGap.verdict).toBe("INCONCLUSIVE");
     expect(midWindowGap.phase).toBe("running");
@@ -629,7 +697,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-15", now: Date.parse("2026-12-15T02:00:00Z") },
+      { period: "2026-12-15", now: Date.parse("2026-12-15T02:00:00Z"), window: FIXTURE_WINDOW },
     );
     expect(settledGap.verdict).toBe("INCONCLUSIVE");
     expect(settledGap.needsAction).toBe(true);
@@ -650,7 +718,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z") },
+      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z"), window: FIXTURE_WINDOW },
     );
     expect(midWindowReauditable.verdict).toBe("INCONCLUSIVE");
     expect(midWindowReauditable.needsAction).toBe(true);
@@ -757,7 +825,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
   });
 
   test("registry validation rejects duplicate or __-prefixed IDs, and adding an extra synthetic spec renders with zero cron/schema edits", async () => {
-    expect(READOUT_SPECS).toHaveLength(11);
+    expect(READOUT_SPECS).toHaveLength(12);
 
     const syntheticSpec: ReadoutSpecDefinition = {
       id: "pricing-banner-test",

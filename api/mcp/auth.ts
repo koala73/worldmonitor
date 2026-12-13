@@ -53,13 +53,11 @@ import {
   API_PLAN_REQUIRED_NO_PRO_NEXT_STEP,
   HANDSHAKE_NO_ACCOUNT_NEXT_STEP,
   PAYMENT_FAILED_MCP_MESSAGE,
-  START_UPGRADE_NO_ACCOUNT_NEXT_STEP,
   SUBSCRIPTION_LAPSED_MESSAGE,
   buildMcpStructuredDenial,
   type McpStaticDenialReason,
 } from './upgrade';
-import { relayApiStarterSwitchPreview, relayMcpCheckout } from './checkout';
-import { connectInstruction, hostPolicyForRequest } from './host-policy';
+import { connectInstruction } from './host-policy';
 
 // ---------------------------------------------------------------------------
 // Rate limiters
@@ -227,8 +225,6 @@ export const PRODUCTION_DEPS: McpHandlerDeps = {
   // quota.ts / free-account-allowance.ts (their envPrefix), so the pipeline
   // must send them verbatim rather than prefixing again (#7674).
   redisPipeline: (commands, timeoutMs, raw = true) => rawRedisPipeline(commands, timeoutMs, raw),
-  createCheckout: (input) => relayMcpCheckout(input),
-  previewApiStarterSwitch: (input) => relayApiStarterSwitchPreview(input),
   markMcpEligibleUser: markMcpEligibleUserInRedis,
 };
 
@@ -312,15 +308,10 @@ export function mcpAnonymousRefusalResponse(
   resourceMetadataUrl: string,
   corsHeaders: Record<string, string>,
   id: unknown = null,
-  opts?: { handshake?: boolean; startUpgrade?: boolean },
+  opts?: { handshake?: boolean },
 ): Response {
-  const startUpgradeHint = opts?.startUpgrade === true && !hostPolicyForRequest(req).informOnly;
   const nextStep = connectInstruction(req)
-    ?? (startUpgradeHint
-      ? START_UPGRADE_NO_ACCOUNT_NEXT_STEP
-      : opts?.handshake
-        ? HANDSHAKE_NO_ACCOUNT_NEXT_STEP
-        : undefined);
+    ?? (opts?.handshake ? HANDSHAKE_NO_ACCOUNT_NEXT_STEP : undefined);
   return mcpStructuredDenialResponse('no-account', resourceMetadataUrl, corsHeaders, id, {
     message: 'Sign-in required. Connect with OAuth (your client opens World Monitor sign-in; a free account works) '
       + 'or send an API key in the X-WorldMonitor-Key header.',
@@ -463,7 +454,7 @@ export async function resolveAuthContext(
   resourceMetadataUrl: string,
   corsHeaders: Record<string, string>,
   id: unknown = null,
-  opts?: { handshake?: boolean; startUpgrade?: boolean },
+  opts?: { handshake?: boolean },
 ): Promise<AuthResolution | AuthResolutionRejected> {
   const authHeader = req.headers.get('Authorization') ?? '';
   if (authHeader.startsWith('Bearer ')) {

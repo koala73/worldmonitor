@@ -13,6 +13,7 @@ All notable changes to World Monitor are documented here.
 
 ### Changed
 
+- **MCP server 1.64.0 removes the `start_upgrade` tool.** A refusal that a paid plan would answer now links the pricing page, which the user opens in a browser to pay, and a direct `start_upgrade` call returns `Unknown tool`. Refusals keep the `recommendedPlan` and `upgradeUrl` fields; `checkoutTool` is gone.
 - **MCP discovery now groups seven operations under six existing tools.** Earlier names and arguments still work. Use `describe_tool` for complete field descriptions, operation-specific limits and output schemas.
 - **The energy shock scenario is now a PRO feature**: `GET /api/intelligence/v1/compute-energy-shock` and the Shock Scenario widget in the country Energy section require a PRO plan. The scenario is the model the PRO country cost shock reports from, and it was readable without a plan. Calls without PRO access return `401` or `403`.
 

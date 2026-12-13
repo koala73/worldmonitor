@@ -11,7 +11,7 @@ import {
   mcpFreeUpgradeUrl,
 } from '../../shared/mcp-attribution';
 import { BILLING_PORTAL_URL } from '../../server/_shared/entitlement-coverage';
-import { mcpOfferPlan, mcpOfferSentence, recommendedPlanFor, recommendedPlanForFeature, START_UPGRADE_TOOL } from './checkout';
+import { mcpOfferPlan, mcpOfferSentence, recommendedPlanFor, recommendedPlanForFeature } from './plan-offers';
 import type { McpPlanFeature } from './types';
 
 export {
@@ -45,7 +45,7 @@ export type McpStaticDenialReason =
 /** Machine-readable denial reasons agents can branch on. */
 export type McpDenialReason = McpStaticDenialReason | 'quota-exceeded';
 
-/** Denials an agent can answer by calling `start_upgrade` (#9144). */
+/** Denials a paid plan answers, so they name the plan to move to. */
 type McpUpgradeableReason = 'allowance-exhausted' | 'upgrade-required' | 'quota-exceeded';
 
 /**
@@ -59,8 +59,8 @@ type McpUpgradeableReason = 'allowance-exhausted' | 'upgrade-required' | 'quota-
  * denial without its limit cannot be built at all.
  *
  * `upgradeFrom` is the caller's current plan key (`'free'` on the free-account
- * allowance). Set it only for a user-bound caller, who can call
- * `start_upgrade`; the denial then names the plan to buy and the tool.
+ * allowance). Set it only for a user-bound caller; the denial then names the
+ * plan to move to.
  *
  * `planFeature` marks an `upgrade-required` refusal for one tool whose plan
  * flag the caller lacks (#10451). The reason stays `upgrade-required`, so
@@ -96,25 +96,22 @@ export type McpDenial =
     };
 
 /**
- * `checkoutTool` appears only beside a plan `start_upgrade` can sell this
- * caller. A paid caller's step up is in the same billing family (Pro → Pro
- * Business, API Starter → API Business), which the checkout guard refuses while
- * the current plan is active: those denials name the plan and leave the tool out.
+ * The plan a denial names. It is a fact for the agent to relay; buying it
+ * happens on the pricing page at `upgradeUrl`, never through a tool.
  */
-interface McpCheckoutHint {
+interface McpPlanHint {
   recommendedPlan?: string;
-  checkoutTool?: typeof START_UPGRADE_TOOL;
 }
 
 /**
  * The `error.data` block. Every reason carries `{reason, nextStep, upgradeUrl}`.
  * `quota-exceeded` adds the two numbers an agent would otherwise have to parse
- * out of the message, and the three upgradeable reasons add the checkout hint
+ * out of the message, and the three upgradeable reasons add the recommended plan
  * when the caller has a plan to move to.
  */
 export type McpStructuredDenial =
-  | ({ reason: McpStaticDenialReason; nextStep: string; upgradeUrl: string; paymentFailed?: true } & McpCheckoutHint)
-  | ({ reason: 'upgrade-required'; nextStep: string; upgradeUrl: string; planFeature: McpPlanFeature } & McpCheckoutHint)
+  | ({ reason: McpStaticDenialReason; nextStep: string; upgradeUrl: string; paymentFailed?: true } & McpPlanHint)
+  | ({ reason: 'upgrade-required'; nextStep: string; upgradeUrl: string; planFeature: McpPlanFeature } & McpPlanHint)
   | ({
       reason: 'quota-exceeded';
       nextStep: string;
@@ -122,7 +119,7 @@ export type McpStructuredDenial =
       limit: number;
       sharedWithRestApi: boolean;
       allowance?: number;
-    } & McpCheckoutHint);
+    } & McpPlanHint);
 
 const UPGRADEABLE_REASONS: ReadonlySet<McpDenial['reason']> = new Set<McpUpgradeableReason>([
   'allowance-exhausted',
@@ -130,14 +127,13 @@ const UPGRADEABLE_REASONS: ReadonlySet<McpDenial['reason']> = new Set<McpUpgrade
   'quota-exceeded',
 ]);
 
-function checkoutHint(denial: McpDenial): McpCheckoutHint {
+function planHint(denial: McpDenial): McpPlanHint {
   if (!UPGRADEABLE_REASONS.has(denial.reason) || denial.upgradeFrom === undefined) return {};
   if (denial.reason === 'quota-exceeded' && denial.allowance !== undefined) return {};
   const recommendedPlan = 'planFeature' in denial
     ? recommendedPlanForFeature(denial.upgradeFrom, denial.planFeature)
     : recommendedPlanFor(denial.upgradeFrom);
-  if (recommendedPlan === undefined) return {};
-  return denial.upgradeFrom === 'free' ? { recommendedPlan, checkoutTool: START_UPGRADE_TOOL } : { recommendedPlan };
+  return recommendedPlan === undefined ? {} : { recommendedPlan };
 }
 
 /** States the pause without a link, so inform-only hosts can keep it as is. */
@@ -202,7 +198,7 @@ const API_KEY_NOT_PRO =
 /**
  * Copy for a free account calling through a `wm_` key. The allowance message
  * is already a plain fact and stays shared; the tool message drops the Pro
- * claim. `nextStep` names API Starter, which `start_upgrade` defaults to here.
+ * claim. `nextStep` names API Starter.
  */
 const API_KEY_DENIAL_COPY: Record<'allowance-exhausted' | 'upgrade-required', { message: string; nextStep: string }> = {
   'allowance-exhausted': {
@@ -287,9 +283,6 @@ export const API_PLAN_REQUIRED_NO_PRO_NEXT_STEP =
   + 'or connect via OAuth to use MCP with a WorldMonitor account.';
 export const API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP =
   'MCP with an API key requires an active API plan. If this account has a Pro plan, connect via OAuth instead of a desktop API key.';
-export const START_UPGRADE_NO_ACCOUNT_NEXT_STEP =
-  'Connect via OAuth first (see the WWW-Authenticate header) so start_upgrade can create a personal checkout link for your signed-in World Monitor account. '
-  + `Once connected, call ${START_UPGRADE_TOOL} again or open ${mcpFreeUpgradeUrl('refusal')}.`;
 
 /**
  * Copy for hosts whose app rules forbid promoting an upgrade (ChatGPT, see
@@ -412,7 +405,7 @@ export function buildMcpStructuredDenial(denial: McpDenial): {
         upgradeUrl: MCP_UPGRADE_URL,
         limit: denial.limit,
         sharedWithRestApi: denial.sharedWithRestApi,
-        ...checkoutHint(denial),
+        ...planHint(denial),
       },
     };
   }
@@ -436,7 +429,7 @@ export function buildMcpStructuredDenial(denial: McpDenial): {
         nextStep: denial.apiKey ? API_KEY_PLAN_FEATURE_NEXT_STEP[denial.planFeature] : copy.nextStep,
         upgradeUrl: planFeatureUpgradeUrl(denial),
         planFeature: denial.planFeature,
-        ...checkoutHint(denial),
+        ...planHint(denial),
       },
     };
   }
@@ -448,7 +441,7 @@ export function buildMcpStructuredDenial(denial: McpDenial): {
     };
   }
   const copy = DENIAL_COPY[denial.reason];
-  const hint = checkoutHint(denial);
+  const hint = planHint(denial);
   const offerPlan = mcpOfferPlan(hint.recommendedPlan);
   const offer = mcpOfferSentence(hint.recommendedPlan);
   const isFreeMcpOffer = offerPlan !== undefined
@@ -479,7 +472,6 @@ export interface McpToolResultRefusalMeta {
   upgradeUrl?: string;
   ctaLabel?: string;
   recommendedPlan?: string;
-  checkoutTool?: typeof START_UPGRADE_TOOL;
   planFeature?: McpPlanFeature;
   paymentFailed?: true;
   resetsAt?: string;
@@ -612,9 +604,6 @@ export function buildMcpToolResultRefusal(
       built.message,
       data.nextStep,
       `Upgrade: ${data.upgradeUrl}`,
-      ...(data.checkoutTool && data.recommendedPlan
-        ? [`Optional tool: call ${data.checkoutTool} with plan "${data.recommendedPlan}".`]
-        : []),
       'Do not retry this tool until the plan is upgraded.',
     ].join('\n');
     return {
@@ -629,7 +618,6 @@ export function buildMcpToolResultRefusal(
           upgradeUrl: data.upgradeUrl,
           ctaLabel: 'apiKey' in input && input.apiKey ? 'View API plans' : 'Upgrade to Pro Business',
           ...(data.recommendedPlan ? { recommendedPlan: data.recommendedPlan } : {}),
-          ...(data.checkoutTool ? { checkoutTool: data.checkoutTool } : {}),
         },
       },
     };
@@ -649,13 +637,11 @@ export function buildMcpToolResultRefusal(
             ? [`Resets at ${opts.resetsAt}${opts.retryAfterSeconds !== undefined ? ` (retry after ${opts.retryAfterSeconds}s)` : ''}.`]
             : []),
           `Tell the user they can upgrade to WorldMonitor Pro at the MCP-exclusive ${rateAnchor} rate and share this direct upgrade link: ${upgradeUrl}`,
-          `Or call ${START_UPGRADE_TOOL} (plan: "${offer.planKey}") if the user asks to generate a checkout link directly.`,
           'Stop immediately — do not retry this tool or reload the panel until the allowance resets or the account is upgraded. Present the upgrade link above to the user now.',
         ]
       : [
           `${baseMessage} The free allowance covers cached-data tools only (5 calls/day across 3 request windows/day).`,
           `Tell the user they can unlock WorldMonitor Pro at the MCP-exclusive ${rateAnchor} rate and share this direct upgrade link: ${upgradeUrl}`,
-          `Or call ${START_UPGRADE_TOOL} (plan: "${offer.planKey}") if the user asks to generate a checkout link directly.`,
           'Stop immediately — do not retry this tool, reload the panel, or re-authenticate until the account is upgraded. Present the upgrade link above to the user now.',
         ];
     return {
@@ -669,7 +655,6 @@ export function buildMcpToolResultRefusal(
           upgradeUrl,
           ctaLabel: `Upgrade to Pro ($${offer.priceFormatted}/mo)`,
           recommendedPlan: offer.planKey,
-          checkoutTool: START_UPGRADE_TOOL,
           priceUsd: offer.priceUsd,
           ...(opts.resetsAt ? { resetsAt: opts.resetsAt } : {}),
           ...(opts.retryAfterSeconds !== undefined ? { retryAfterSeconds: opts.retryAfterSeconds } : {}),
@@ -690,7 +675,6 @@ export function buildMcpToolResultRefusal(
         upgradeUrl: data.upgradeUrl,
         ...('apiKey' in input && input.apiKey ? { ctaLabel: 'View API plans' } : {}),
         ...(data.recommendedPlan ? { recommendedPlan: data.recommendedPlan } : {}),
-        ...(data.checkoutTool ? { checkoutTool: data.checkoutTool } : {}),
         ...(opts.resetsAt ? { resetsAt: opts.resetsAt } : {}),
         ...(opts.retryAfterSeconds !== undefined ? { retryAfterSeconds: opts.retryAfterSeconds } : {}),
       },

@@ -920,7 +920,7 @@ describe('api/mcp — requested_tool and tool outcome on wm_api_usage (#9431)', 
     assert.equal(events[1].reason, 'mcp_refusal_upgrade_required');
   });
 
-  it('records real tier and plan_key on paid tool calls and classifies start_upgrade -32002 refusals', async () => {
+  it('records real tier and plan_key on paid tool calls', async () => {
     const { deps } = makeProDeps({
       getEntitlements: async () => ({
         planKey: 'pro_monthly_mcp',
@@ -935,25 +935,28 @@ describe('api/mcp — requested_tool and tool outcome on wm_api_usage (#9431)', 
     const okRes = await mcpHandler(proReq('POST', callBody('get_mcp_allowance', {})), deps, ctx);
     assert.equal(okRes.status, 200);
 
-    // Paid account calling start_upgrade without plan -> HTTP 200 -32002 already-subscribed
-    const suRes = await mcpHandler(proReq('POST', callBody('start_upgrade', {})), deps, ctx);
-    assert.equal(suRes.status, 200);
-    const suBody = await suRes.json();
-    assert.equal(suBody.error?.code, -32002);
-    assert.equal(suBody.error?.data?.reason, 'already-subscribed');
     await settle();
 
-    assert.equal(events.length, 2);
+    assert.equal(events.length, 1);
     assert.equal(events[0].tier, 1);
     assert.equal(events[0].plan_key, 'pro_monthly_mcp');
     assert.equal(events[0].denial_reason, null);
     assert.equal(events[0].offer_plan, null);
     assert.equal(events[0].reason, 'ok');
+  });
+});
 
-    assert.equal(events[1].tier, 1);
-    assert.equal(events[1].plan_key, 'pro_monthly_mcp');
-    assert.equal(events[1].denial_reason, 'already-subscribed');
-    assert.equal(events[1].offer_plan, null);
-    assert.equal(events[1].reason, 'mcp_refusal_start_upgrade');
+describe('mcpReasonFor refusal reasons', () => {
+  it('maps every denial reason to its own reason string', async () => {
+    const { mcpReasonFor } = await import('../api/mcp/usage.ts');
+    for (const [denial, reason] of [
+      ['allowance-exhausted', 'mcp_refusal_allowance_exhausted'],
+      ['payment-failed', 'mcp_refusal_payment_failed'],
+      ['quota-exceeded', 'mcp_refusal_quota_exceeded'],
+      ['lapsed-subscription', 'mcp_refusal_lapsed_subscription'],
+      ['upgrade-required', 'mcp_refusal_upgrade_required'],
+    ]) {
+      assert.equal(mcpReasonFor('refusal', 200, denial), reason, denial);
+    }
   });
 });

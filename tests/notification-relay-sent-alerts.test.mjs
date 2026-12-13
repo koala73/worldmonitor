@@ -285,6 +285,17 @@ describe('relay sent-alert history', () => {
     assert.equal(h.pipelines.length, 0);
   });
 
+  it('stores the feed link an alert was resolved from, so a later block on it still hides the row (#12377)', async () => {
+    const h = harness({ rules: [rule('user-a'), rule('user-b')] });
+    const google = 'https://news.google.com/rss/articles/CBMiExampleArticleId01?oc=5';
+    await relay.processEvent(rssEvent({ link: 'https://www.reuters.com/world/resolved', url: google }));
+    const [record] = h.sentAlerts('user-a');
+    assert.equal(record.link, 'https://www.reuters.com/world/resolved');
+    assert.equal(record.sourceLink, google);
+    await relay.processEvent(rssEvent());
+    assert.equal(h.sentAlerts('user-b')[0].sourceLink, undefined, 'an alert with one link stores no second one');
+  });
+
   it('stores no link when the event has none, instead of the dashboard fallback', async () => {
     const h = harness({ rules: [rule('user-a')] });
     await relay.processEvent(rssEvent({ link: undefined }));
@@ -437,6 +448,16 @@ describe('sent-alert record shape', () => {
     assert.equal(history.buildSentAlertRecord({ title: '   ', sentAt: 1 }), null);
     assert.equal(history.buildSentAlertRecord({ title: 'A headline', link: 'javascript:alert(1)', sentAt: 1 }).link, '');
     assert.equal(history.buildSentAlertRecord({ title: 'A headline', link: 'https://example.com/a', sentAt: 1 }).link, 'https://example.com/a');
+  });
+
+  it('stores no click target when the feed link a block would match is too long to keep (#12377)', () => {
+    const record = history.buildSentAlertRecord({
+      title: 'Resolved from an over-long feed link',
+      link: 'https://www.reuters.com/world/a',
+      sourceLink: `https://news.google.com/rss/articles/CBMiExampleArticleId01?x=${'y'.repeat(2_100)}`,
+    });
+    assert.equal(record.link, '');
+    assert.equal(record.sourceLink, undefined);
   });
 
   it('drops an over-long link instead of storing a prefix an exact-URL block cannot match', () => {

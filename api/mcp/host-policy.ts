@@ -8,12 +8,10 @@
  * (https://developers.openai.com/apps-sdk/app-submission-guidelines,
  * "Commerce and monetization").
  *
- * So for ChatGPT the server hides `start_upgrade` (it returns a checkout link),
- * drops the checkout hint from denials and rewrites their copy to state the
- * plan fact. Plan gating and limits stay the same.
- *
- * Claude's directory connector also excludes checkout because creating a
- * checkout records Terms acceptance without a separate user approval.
+ * So for ChatGPT the server drops the plan hint from denials and rewrites
+ * their copy to state the plan fact. Plan gating and limits stay the same.
+ * No host gets a checkout tool: MCP sells nothing in the chat, and a refusal
+ * on other hosts links a pricing page the user opens in a browser.
  *
  * OpenAI's review on 2026-11-13 still rejected the app for facilitating
  * commerce in digital services, so ChatGPT also loses the plans page link
@@ -24,7 +22,6 @@
 import { classifyAgentClient } from '../../shared/agent-client-source';
 import { MCP_CLAUDE_DIRECTORY_PATH } from '../../shared/mcp-host-policy';
 import type { McpAuthContext } from './types';
-import { START_UPGRADE_TOOL } from './checkout';
 import {
   API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP,
   API_PLAN_REQUIRED_MESSAGE,
@@ -214,13 +211,11 @@ export async function applyViewDomainPolicy(req: Request, method: string, res: R
 }
 
 /**
- * Tools a ChatGPT request never sees or reaches: the checkout tool, and the
- * tools whose output summarizes, translates or interprets third-party
+ * Tools a ChatGPT request never sees or reaches: the tools whose output summarizes, translates or interprets third-party
  * headlines (OpenAI's 2026-11-13 review; see chatgpt-news.ts for the headline
  * results).
  */
 export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
-  START_UPGRADE_TOOL,
   'get_world_brief',
   'get_country_brief',
   'analyze_news_headlines',
@@ -235,7 +230,6 @@ export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const CLAUDE_HIDDEN_TOOLS: ReadonlySet<string> = new Set(['get_stock_research']);
-export const CLAUDE_DIRECTORY_HIDDEN_TOOLS: ReadonlySet<string> = new Set([...CLAUDE_HIDDEN_TOOLS, START_UPGRADE_TOOL]);
 const MIXED_HIDDEN_TOOLS: ReadonlySet<string> = new Set([...CHATGPT_HIDDEN_TOOLS, ...CLAUDE_HIDDEN_TOOLS]);
 
 function isClaudeSite(url: unknown): boolean {
@@ -260,7 +254,7 @@ export function hostPolicyForRequest(req: Request, body?: unknown, context?: Mcp
     || isClaudeInfo(params?.clientInfo) || isClaudeInfo(params?._meta?.[CLIENT_INFO_META_KEY]);
   const chatGpt = isChatGptHost(req);
   const hiddenTools = chatGpt ? (claude ? MIXED_HIDDEN_TOOLS : CHATGPT_HIDDEN_TOOLS)
-    : directory ? CLAUDE_DIRECTORY_HIDDEN_TOOLS : claude ? CLAUDE_HIDDEN_TOOLS : undefined;
+    : claude ? CLAUDE_HIDDEN_TOOLS : undefined;
   return { claude, directory, chatGpt, hiddenTools, informOnly: chatGpt || directory };
 }
 
@@ -456,7 +450,7 @@ const SCRUB_TRIGGER_PATTERN = /"(?:reason|worldmonitor\/refusal|upgradeOffer|upg
 /**
  * Rewrite structured account-access denials and scrub commerce/upgrade fields
  * from HTTP 200 JSON-RPC results (including `isError: true` refusals,
- * `get_mcp_allowance`, and `worldmonitor://account/mcp-allowance`) for hosts without checkout.
+ * `get_mcp_allowance`, and `worldmonitor://account/mcp-allowance`) for inform-only hosts.
  * Runs BEFORE legacy SSE framing and modern-era shaping so every JSON and SSE
  * response is scrubbed while still `application/json`.
  */

@@ -303,7 +303,7 @@ export interface CatalogEntry {
   publicVisible: boolean;
   /**
    * Set on a plan sold only inside one channel and never listed publicly.
-   * `"mcp"`: offered in MCP upgrade denials and `start_upgrade`, and accepted
+   * `"mcp"`: offered in MCP upgrade denials and on /mcp-upgrade, and accepted
    * at checkout only with MCP attribution. Such a plan keeps
    * `publicVisible: false`, so no pricing page or generated public file names it.
    */

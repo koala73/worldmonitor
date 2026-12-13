@@ -49,7 +49,6 @@ const REQUIRED_ARGS = {
   get_bilateral_tariff: { reporter: 'US', partner: 'CN', hs_code: '010121' },
   get_us_import_duty: { partner: 'CN', hs_code: '010121' },
   classify_event: { text: 'Iran closes Strait of Hormuz to tanker traffic' },
-  start_upgrade: { plan: 'pro_monthly' },
   report_issue: { kind: 'bug', summary: 'A controlled report.' },
   get_country_brief: { country_code: 'US' },
   open_country_brief: { country_code: 'US' },
@@ -233,9 +232,6 @@ describe('api/mcp.ts — per-tool output contract (envelope-shape, all registry 
           ),
         } : {}),
       });
-      // start_upgrade creates its checkout session in dispatch, before the
-      // stubbed _execute; answer the relay so the call reaches the result path.
-      if (name === 'start_upgrade') deps.createCheckout = async () => ({ kind: 'created', checkoutUrl: 'https://checkout.example/session' });
       let originalForecast;
       if (name === 'get_forecast_case' || name === 'get_forecast_theaters') {
         const generatedAt = Date.now();

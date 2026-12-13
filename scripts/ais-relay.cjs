@@ -25,7 +25,7 @@ const crypto = require('crypto');
 const { isIP } = require('node:net');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
-const { parseProxyConfig, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
+const { parseProxyConfig, proxyFetch, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
 const { parseWidgetAgentResponse } = require('./_widget-response-parser.cjs');
 const { WIDGET_DATA_CATALOG, buildWidgetDataUrl } = require('./_widget-data-policy.cjs');
 const {
@@ -97,6 +97,7 @@ const {
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
 const labelPool = require('./lib/label-pool.cjs');
+const { createGoogleNewsTransport, googleNewsSiteHosts, payloadWithResolvedLink, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -387,6 +388,28 @@ const OPENSKY_PROXY_ENABLED = OPENSKY_ROUTE_REQUESTED === 'proxy' && !!OPENSKY_P
 const OPENSKY_ROUTE = OPENSKY_PROXY_ENABLED ? 'proxy' : 'direct';
 
 const PROXY_URL = process.env.PROXY_URL || ''; // generic residential proxy (US exit) — http://user:pass@host:port or host:port:user:pass (Decodo)
+
+// #12377: an alert read through a Google News search links the publisher's
+// article, not a news.google.com redirect, when Google names one on a site the
+// catalog searches. publishNotificationEvent asks only for a message it sends
+// (a won claim, or a repeat teed to API subscribers). Any failure keeps the
+// Google link.
+const GOOGLE_NEWS_ALERT_SITE_HOSTS = googleNewsSiteHosts(require('./shared/news-catalog.json'));
+const googleNewsAlertLinks = new Map();
+const googleNewsAlertTransport = createGoogleNewsTransport({
+  fetchImpl: (...args) => globalThis.fetch(...args),
+  proxyFetchImpl: PROXY_URL ? proxyFetch : null,
+  proxy: PROXY_URL ? { ...parseProxyUrl(PROXY_URL), tls: true } : null,
+});
+async function alertArticleLink(link) {
+  const { link: resolved, outcome } = await resolveGoogleNewsArticleLink(link, {
+    transport: googleNewsAlertTransport,
+    allowedHosts: GOOGLE_NEWS_ALERT_SITE_HOSTS,
+    cache: googleNewsAlertLinks,
+  });
+  if (outcome !== 'not-google' && outcome !== 'cached') console.log(`[Notify] Google News alert link: ${outcome}`);
+  return resolved;
+}
 
 // Tzeva Adom (primary) + OREF (fallback) siren alerts
 const TZEVA_ADOM_URL = 'https://api.tzevaadom.co.il/notifications';
@@ -1144,7 +1167,7 @@ async function settleNotificationPublishes() {
   while (dedupKeyPublishes.size > 0) await Promise.all(dedupKeyPublishes.values());
 }
 
-async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false }) {
+async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false, resolveLink }) {
   try {
     // Include variant in dedup key so each variant can independently publish the same title
     // (e.g. finance and world users both receive an alert for the same headline).
@@ -1186,7 +1209,15 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         const eventId = occurrenceEventIdFor(eventType, payload, publishedAt);
         if (eventId) payload = { ...payload, eventId };
       }
-      const msg = JSON.stringify({ eventType, payload, severity: dedupDecision.severity, ...(variant ? { variant } : {}), publishedAt });
+      // resolveLink runs only for a message that is about to be sent, after the
+      // event id is fixed, so the id never depends on whether it resolved.
+      const message = async () => JSON.stringify({
+        eventType,
+        payload: resolveLink ? await payloadWithResolvedLink(payload, resolveLink) : payload,
+        severity: dedupDecision.severity,
+        ...(variant ? { variant } : {}),
+        publishedAt,
+      });
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
         console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
@@ -1198,10 +1229,11 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         if (storyKey && fanout && !onlyIfUnclaimed) {
           const titleKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifySimpleHash(dedupMaterial)}`;
           const titleClaim = await upstashSetNx(titleKey, '1', 1800);
-          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, msg);
+          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, await message());
         }
         return true;
       }
+      const msg = await message();
       const ok = await upstashLpush('wm:events:queue', msg);
       if (ok) {
         unreleasedDedupClaims.delete(dedupKey);
@@ -6383,6 +6415,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
       variant,
       ...(storyKey ? { storyKey, dedupTtl: NEWS_STORY_DEDUP_TTL_SECONDS } : {}),
       ...(onlyIfUnclaimed ? { onlyIfUnclaimed } : {}),
+      // #12377: a Google News redirect becomes the publisher's article link.
+      resolveLink: alertArticleLink,
     }).catch(e => console.warn('[Notify] Classify publish error:', e?.message));
   };
 

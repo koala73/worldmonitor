@@ -3,7 +3,7 @@ import { applyGroup, GROUPED_NAMES } from './_operation-groups';
 import { applyListingCopy } from './_list-copy';
 import { stripBillingCopy } from '../chatgpt-copy';
 import { TOOL_DESCRIPTION_MAX_BYTES } from '../constants';
-import { CHATGPT_HIDDEN_TOOLS, CLAUDE_DIRECTORY_HIDDEN_TOOLS } from '../host-policy';
+import { CHATGPT_HIDDEN_TOOLS, CLAUDE_HIDDEN_TOOLS } from '../host-policy';
 import { JMESPATH_SCHEMA } from '../jmespath';
 import { RESPONSE_MODE_SCHEMA, SPOKEN_LANGUAGE_SCHEMA } from '../spoken';
 import { advertisedOutputSchema } from '../structured-content';
@@ -67,11 +67,10 @@ export const TRAVEL_RISK_TOOL_NAMES: ReadonlySet<string> = new Set(
 
 /**
  * Account tools stay authenticated but never spend an allowance or quota slot:
- * the metadata reads, and `start_upgrade` (#9144), which an agent most needs
- * exactly when the allowance is spent.
+ * the metadata reads an agent most needs exactly when the allowance is spent.
  */
 export function isQuotaExemptMetadataTool(tool: ToolDef): boolean {
-  return tool.name === 'describe_tool' || tool.name === 'get_mcp_allowance' || tool.name === 'start_upgrade';
+  return tool.name === 'describe_tool' || tool.name === 'get_mcp_allowance';
 }
 
 /**
@@ -179,14 +178,10 @@ export function buildPublicTool(
   if (isCacheTool) {
     clonedProperties.summary = structuredClone(SUMMARY_SCHEMA);
   }
-  // Universal, except tools that opt out via `_noJmespath` (currently only
-  // `start_upgrade`, where projecting away checkoutUrl would waste a checkout
-  // admission). A licence-bearing tool declares `_attribution` instead, and the
+  // Universal. A licence-bearing tool declares `_attribution` instead, and the
   // dispatcher re-attaches its sources to every projection
   // (shared/attribution-rider.ts).
-  if (!tool._noJmespath) {
-    clonedProperties.jmespath = structuredClone(JMESPATH_SCHEMA);
-  }
+  clonedProperties.jmespath = structuredClone(JMESPATH_SCHEMA);
   // Spoken mode (#9722) is advertised only where a narrator exists; the
   // validator rejects it elsewhere rather than silently returning the full
   // payload to a voice agent that asked for sentences.
@@ -329,7 +324,7 @@ export function informOnlyPublicTool(tool: PublicToolShape): PublicToolShape {
 }
 
 const INFORM_ONLY_TOOLS = TOOL_LIST_RESPONSE.map(informOnlyPublicTool);
-export const CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE = INFORM_ONLY_TOOLS.filter((tool) => !CLAUDE_DIRECTORY_HIDDEN_TOOLS.has(tool.name));
+export const CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE = INFORM_ONLY_TOOLS.filter((tool) => !CLAUDE_HIDDEN_TOOLS.has(tool.name));
 export const CHATGPT_TOOL_LIST_RESPONSE = INFORM_ONLY_TOOLS.filter((tool) => !CHATGPT_HIDDEN_TOOLS.has(tool.name));
 
 // Tools-list payload is static at module load — precompute its wire size so

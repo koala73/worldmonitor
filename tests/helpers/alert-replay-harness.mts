@@ -256,6 +256,7 @@ function loadRelay(store: SortedSets, bound: { recordSightings: unknown; crossWo
     RELAY_RECENCY_MS: 15 * 60 * 1000,
     recordAlertLatency: () => {},
     publishNotificationEvent: async (event: Record<string, any>) => { published.push(event); },
+    alertArticleLink: async (link: string) => link,
     console: { log: () => {}, warn: () => {}, error: () => {} },
     Date, setTimeout, clearTimeout,
   });

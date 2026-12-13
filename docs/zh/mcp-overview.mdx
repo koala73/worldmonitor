@@ -37,7 +37,7 @@ Pro 订阅者无需粘贴任何 API key 即可接入 Claude Desktop / Cursor / c
 | `https://worldmonitor.app/.well-known/oauth-protected-resource/mcp` | MCP 端点的资源服务器元数据（RFC 9728），其 `resource` 为 `https://worldmonitor.app/mcp`；`401` 质询即指向此文档 |
 | `https://worldmonitor.app/.well-known/oauth-protected-resource` | 源站的资源服务器元数据（RFC 9728），保留给在路径限定文档出现之前已完成发现的客户端 |
 
-服务器标识：`worldmonitor` v1.63.0。
+服务器标识：`worldmonitor` v1.64.0。
 
 注册表登记：该服务器以 `app.worldmonitor/mcp` 之名发布于[官方 MCP 注册表](https://registry.modelcontextprotocol.io/v0/servers?search=worldmonitor) —— 这是一个经过域名验证的命名空间，因此通过注册表解析服务器的客户端获得的端点和元数据与上方的服务器卡片一致 —— 并在 [Smithery](https://smithery.ai/servers/worldmonitor/wm-mcp)、[mcp.so](https://mcp.so/server/world-monitor) 和 [ChatGPT 插件目录](https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba) 上列出。
 
@@ -206,7 +206,7 @@ WorldMonitor 还会在 Settings 中显示当前的 MCP 套餐限额通知，并�
 
 Claude 目录提供两种使用 World Monitor 的方式，选择其中一种即可。
 
-- [World Monitor MCP 连接器](https://claude.ai/directory/world-monitor) 使用 `worldmonitor.app` 上的 `/mcp/claude` 路径，提供新闻摘要、市场报价等工具和预设提示词。工具不能发起结账或代用户记录对购买条款的同意。
+- [World Monitor MCP 连接器](https://claude.ai/directory/world-monitor) 使用 `worldmonitor.app` 上的 `/mcp/claude` 路径，提供新闻摘要、市场报价等工具和预设提示词。
 - [World Monitor 插件](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory) 内含标准的 `/mcp` 连接和多项技能。例如，`chokepoint-check` 技能会引导 Claude 生成航运受阻报告，并注明数据来源和观测时间。
 
 如需跳过目录，自行添加连接器，请按以下步骤操作。
@@ -284,6 +284,8 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 服务器暴露实时工具目录。大多数是对预填充 Redis key 的缓存读取（亚秒级）。较慢的非缓存路径包括四个实时 LLM/外部 API 工具（`get_country_brief`、`analyze_situation`、`search_flights`、`classify_event`）、实时地理 RPC 工具（`get_airspace`、`get_maritime_activity`）、受预算约束的规范采购代理（`get_procurement_opportunities`）、企业情报代理（`get_company_intelligence`）、规范化中国决策信号 RPC（`get_china_decision_signals`），以及三个持久化历史 RPC（`search_intel_history`、`get_intel_timeline`、`get_similar_events`）。`get_world_brief` 读取仪表板使用的预计算、有引用依据的 `news:insights:v1` 快照，不会在请求时调用 LLM。按需 NLP 实用工具（`classify_event`、`extract_entities`、`get_news_clusters`、`get_keyword_spikes`、`verify_claim`）接受有严格上限的调用方文本或基于实时种子数据计算；除 `classify_event` 外全部为确定性计算。`tools/list` 提供简短说明。`describe_tool` 返回完整说明和输入输出 schema，不计入 Pro 每日配额。
 
 从 v1.63.0 起，除 Claude 外，其他 MCP 客户端的订阅用户可再次使用 `get_stock_research`。Claude 目录连接器、插件、Desktop、Code 和自定义连接均不列出此工具，直接调用会返回 `Unknown tool`。市场行情仍可通过 `get_market_data` 获取。
+
+从 v1.64.0 起，`start_upgrade` 已移除，任何工具都不会在对话中创建结账。付费套餐可以解决的拒绝会附上定价页链接，用户在浏览器中打开该页面付款。ChatGPT 与 Claude 目录 URL（`/mcp/claude`）的拒绝不含该链接和套餐名称。直接调用 `start_upgrade` 会返回 `Unknown tool`，并在 `error.data` 中附带 `removed: true` 和指向 `get_mcp_allowance` 的 `reason`。
 
 保留兼容别名的工具仍可通过旧名称调用。v1.61.0 合并的七个旧名称保留原有响应。更早的别名可能返回指明实际执行工具的 `deprecation` 通知；已退役的工具（例如两个多伦多工具）则原样返回之前的响应。
 
@@ -653,7 +655,7 @@ MCP handler 在三个独立层次上发出失败信号 —— **HTTP 状态**、
 由外向内分诊：HTTP 状态 → JSON-RPC 错误码 → soft envelope。完整的每种形态参考（触发条件、配对状态、恢复方式、示例 payload）位于 [MCP 错误目录](/zh/mcp-error-catalog)。几个高频要点：
 
 - **401 + `-32001`** 携带一个 `WWW-Authenticate` 头，其 `resource_metadata` 指向你所调用路径对应的文档：`/.well-known/oauth-protected-resource/mcp`，或已部署路由下的 `/api/mcp`。支持 RFC 9728 的客户端会在此头上自动重新运行 OAuth 流程。
-- **403 + `-32002`** 是已经发出的终止性权益拒绝。`lapsed-subscription` 只会在罕见竞态中出现：服务方确认的失效在 Pro 调用预检查通过后、执行中途才落地；若预检查时已经确认覆盖期结束，OAuth 身份会改走受限、按额度计量的 `free_account` 路径。`upgrade-required` 表示免费账户调用了订阅工具，或不具备免费账户资格的非免费权益不足。`payment-failed` 表示续费扣款失败、访问宽限期已过而暂停的账户调用了订阅工具；`upgradeUrl` 指向账单门户，不提供 `start_upgrade`。该错误不携带 `WWW-Authenticate`，重新运行 OAuth 无法修复这一次已经发出的拒绝。
+- **403 + `-32002`** 是已经发出的终止性权益拒绝。`lapsed-subscription` 只会在罕见竞态中出现：服务方确认的失效在 Pro 调用预检查通过后、执行中途才落地；若预检查时已经确认覆盖期结束，OAuth 身份会改走受限、按额度计量的 `free_account` 路径。`upgrade-required` 表示免费账户调用了订阅工具，或不具备免费账户资格的非免费权益不足。`payment-failed` 表示续费扣款失败、访问宽限期已过而暂停的账户调用了订阅工具；`upgradeUrl` 指向账单门户。该错误不携带 `WWW-Authenticate`，重新运行 OAuth 无法修复这一次已经发出的拒绝。
 - **429 + `-32029`** 是按套餐解析的每日上限（`Retry-After: <距离 UTC 午夜的秒数>`），因此消息里的数字是实际触发拒绝的那份额度，并不总是 50。每分钟速率限制在 HTTP 200 内返回 `-32029`，而不是 429 —— 区别请见错误目录。
 - **Soft envelope 返回 HTTP 200** 且没有 JSON-RPC `error` 字段 —— 仅检查 JSON-RPC 层的客户端会静默地将它们视为成功。务必解析 `result.content[0].text` 并在将 payload 当作数据消费前检查带前导下划线的判别 key（`_budget_exceeded`、`_jmespath_error`）。
 

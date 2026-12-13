@@ -43,16 +43,7 @@ import { hostPolicyForRequest } from './host-policy';
 import { pointerOnlyNewsResult } from './chatgpt-news';
 import { BILLING_PORTAL_URL } from '../../server/_shared/entitlement-coverage';
 import { MCP_UPGRADE_URL, mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
-import {
-  API_KEY_CHECKOUT_PLANS,
-  checkoutProductIdForPlan,
-  MCP_CHECKOUT_PLANS,
-  paidAccountOmittedPlanRefusal,
-  recommendedPlanFor,
-  START_UPGRADE_TOOL,
-  startUpgradeCheckout,
-  type StartUpgradeResult,
-} from './checkout';
+import { recommendedPlanFor } from './plan-offers';
 import { filterConflictPanelEvents, isOrdinaryMarketDefault, presentConflictEvents, presentDefaultMarketData, projectConflictSourceObservation } from './registry/cache-tools';
 import { isQuotaExemptMetadataTool, toolAccess, toolWeight, TOOL_ALIASES, TOOL_REGISTRY } from './registry/index';
 import { selectOperation } from './registry/_operation-groups';
@@ -589,7 +580,7 @@ export async function dispatchToolsCall(
   resourceMetadataUrl?: string,
   toolBurstPerMinute?: number,
   // The caller's entitlement plan key (#9144), so a denial can name the plan
-  // one step up. Omitted → denials carry no checkout hint.
+  // one step up. Omitted → denials name no plan.
   planKey?: string,
   // The request's wm_api_usage row (#9431). Omitted → only the mcp.toolcall
   // console line is emitted.
@@ -602,7 +593,7 @@ export async function dispatchToolsCall(
   // entitlement (#10451). Omitted → tools that require it are refused.
   travelRiskAssessment?: boolean,
   // The free-allowance owner is paused after a failed renewal (#11213).
-  // Denials then name the billing portal and carry no checkout hint.
+  // Denials then name the billing portal and name no plan.
   paymentFailed?: boolean,
 ): Promise<Response> {
   const id = body.id ?? null;
@@ -614,8 +605,8 @@ export async function dispatchToolsCall(
       isError: true,
     }, corsHeaders)
     : rpcError(id, -32602, message, corsHeaders, data);
-  // Only a user-bound caller can call start_upgrade, so only they get a
-  // checkout hint. The free allowance is upgraded as free even when a lapsed
+  // Only a user-bound caller gets a plan hint, since only they have an
+  // account to upgrade. The free allowance is upgraded as free even when a lapsed
   // paid row still carries its old plan key — EXCEPT for `user_key` (`wm_`)
   // callers, because `pro_monthly_mcp` has `apiAccess: false` and would lock
   // their `wm_` key out on the next call (matching `_account-allowance.ts`).
@@ -643,7 +634,7 @@ export async function dispatchToolsCall(
     // which its REST requests share. The quota-exempt metadata tools fetch no
     // data, so they stay on the per-user limiter (get_mcp_allowance on its
     // protocol bucket).
-    const accountBurst = p?.name === 'describe_tool' || p?.name === START_UPGRADE_TOOL ? undefined : budget?.account;
+    const accountBurst = p?.name === 'describe_tool' ? undefined : budget?.account;
     const limited = await applyPerMinuteLimit(context, corsHeaders, toolBurstPerMinute, id, p?.name === 'get_mcp_allowance' ? { kind: 'protocol' } : undefined, accountBurst);
     if (limited) return limited;
   }
@@ -651,7 +642,7 @@ export async function dispatchToolsCall(
     return rpcError(id, -32602, 'Invalid params: missing tool name', corsHeaders);
   }
   const { hiddenTools, informOnly, chatGpt } = hostPolicyForRequest(req, body, context);
-  const markEligibleIfCheckoutOffered = async (): Promise<void> => {
+  const markEligibleIfUpgradeOffered = async (): Promise<void> => {
     if (informOnly || !freeAccountAllowance || pausedAfterPaymentFailure) return;
     if (context.kind !== 'pro') return;
     const marker = deps.markMcpEligibleUser ?? markMcpEligibleUserInRedis;
@@ -664,13 +655,13 @@ export async function dispatchToolsCall(
     opts?: { retryAfter?: string; resetsAt?: string; retryAfterSeconds?: number; surface?: string },
   ): Promise<Response> => {
     // A free account on a `wm_` key is told to buy an API plan: Pro would
-    // leave the key refused (apiAccess: false), as start_upgrade's default says.
+    // leave the key refused (apiAccess: false).
     if (context.kind === 'user_key' && freeAccountAllowance && !pausedAfterPaymentFailure
       && (denial.reason === 'allowance-exhausted' || denial.reason === 'upgrade-required')
       && !('paymentFailed' in denial)) {
       denial = { ...denial, apiKey: true };
     }
-    await markEligibleIfCheckoutOffered();
+    await markEligibleIfUpgradeOffered();
     const builtDenial = buildMcpStructuredDenial(denial);
     const offerPlan = informOnly
       ? null
@@ -718,7 +709,11 @@ export async function dispatchToolsCall(
     if (limited) return limited;
     // Cap the echoed tool name — same reflection-amplification class as the
     // handler.ts method echo (see a2a.ts Greptile #4824 precedent).
-    return rpcError(id, -32602, `Unknown tool: ${p.name.slice(0, 100)}`, corsHeaders, { ...REPORT_GUIDANCE });
+    // A tool removed on purpose is not a missing capability: name the removal
+    // and what to call instead rather than asking for a report.
+    const removal = TOOL_ALIASES.optOuts().get(p.name);
+    return rpcError(id, -32602, `Unknown tool: ${p.name.slice(0, 100)}`, corsHeaders,
+      removal === undefined ? { ...REPORT_GUIDANCE } : { removed: true, reason: removal });
   }
   if (resolved.kind === 'invalid') {
     const limited = await enforceDeferredBurst();
@@ -757,71 +752,6 @@ export async function dispatchToolsCall(
       || (p.arguments?.jmespath !== undefined && typeof p.arguments.jmespath !== 'string')) {
       return invalidArguments('Allowance status accepts only the optional jmespath projection.');
     }
-  }
-
-  // #9144: quota-exempt like get_mcp_allowance, so it runs here, before any
-  // meter. Every refusal returns before the tool executes; only a created
-  // session reaches the normal result path.
-  let startUpgradeResult: StartUpgradeResult | undefined;
-  if (tool.name === START_UPGRADE_TOOL) {
-    if (context.kind !== 'pro' && context.kind !== 'user_key') {
-      return rpcError(id, -32002, 'Starting an upgrade requires a user-bound credential.', corsHeaders);
-    }
-    // No jmespath: the session (and a checkout admission) is spent before the
-    // projection would run, so a narrowing or broken expression would lose the
-    // only copy of checkoutUrl. The result is three small fields anyway.
-    const upgradeArgs = p.arguments ?? {};
-    if (Object.keys(upgradeArgs).some(key => key !== 'plan')) {
-      return invalidArguments('start_upgrade accepts only plan; it takes no jmespath projection.');
-    }
-    let plan: string;
-    if (upgradeArgs.plan === undefined) {
-      if (pausedAfterPaymentFailure) {
-        return emitToolRefusal({ reason: 'payment-failed' }, -32002, 403);
-      }
-      if (!freeAccountAllowance) {
-        setUsageRefusal(usage, { denialReason: 'already-subscribed', offerPlan: null, phase: 'refusal' });
-        return paidAccountOmittedPlanRefusal(planKey, id, corsHeaders);
-      }
-      // Free `wm_` API-key callers need an API-access plan (pro_monthly_mcp has
-      // apiAccess: false and would lock their key out on the next request).
-      plan = context.kind === 'user_key'
-        ? 'api_starter'
-        : (recommendedPlanFor(upgradeFrom) ?? '');
-    } else {
-      plan = typeof upgradeArgs.plan === 'string' ? upgradeArgs.plan : '';
-    }
-    // A `wm_` key works only on an API-tier plan; every Pro plan (MCP price
-    // included) has apiAccess: false and would lock the key out after payment.
-    const allowedPlans = context.kind === 'user_key' ? API_KEY_CHECKOUT_PLANS : MCP_CHECKOUT_PLANS;
-    if (context.kind === 'user_key' && MCP_CHECKOUT_PLANS.includes(plan) && !API_KEY_CHECKOUT_PLANS.includes(plan)) {
-      return invalidArguments(
-        `Plan "${plan}" does not include wm_ API key access. Pass an API plan such as api_starter (listed in ${inputErrorsAsToolResults ? 'plans' : 'data.plans'}), or connect via OAuth to use Pro or the MCP Pro rate.`,
-        { plans: allowedPlans },
-      );
-    }
-    const productId = checkoutProductIdForPlan(plan);
-    if (!productId) {
-      return invalidArguments(
-        // The tool-result payload is flat; the -32602 error nests it under data.
-        `Unknown plan. Pass one of the self-serve plans listed in ${inputErrorsAsToolResults ? 'plans' : 'data.plans'}.`,
-        { plans: allowedPlans },
-      );
-    }
-    await markEligibleIfCheckoutOffered();
-    const upgrade = await startUpgradeCheckout(deps.createCheckout, context.userId, plan, productId, id, corsHeaders, ctx, {
-      previewSwitch: deps.previewApiStarterSwitch,
-      callerPlanKey: planKey,
-      onRefusal: (reason) => {
-        setUsageRefusal(usage, {
-          denialReason: reason,
-          offerPlan: null,
-          ...(reason === 'checkout-rate-limited' ? {} : { phase: 'refusal' }),
-        });
-      },
-    });
-    if (upgrade instanceof Response) return upgrade;
-    startUpgradeResult = upgrade;
   }
 
   // Credentialed INCR-first reservation. Both cache-only AND RPC tools count
@@ -1378,7 +1308,7 @@ export async function dispatchToolsCall(
       execution.panelRequest = panelRequest;
       if (tool.name === 'get_country_brief_section' && panelRead && /^[A-Z]{2}$/.test(panelRead.panel)) execution.countryPanelCode = panelRead.panel;
       if (tool.name === 'get_mcp_allowance' && (context.kind === 'pro' || context.kind === 'user_key')) {
-        await markEligibleIfCheckoutOffered();
+        await markEligibleIfUpgradeOffered();
         execution.readAccountAllowance = async () => {
           const allowance = await readAccountAllowance(
             context,
@@ -1392,7 +1322,6 @@ export async function dispatchToolsCall(
           return allowance;
         };
       }
-      if (startUpgradeResult) execution.startUpgradeResult = startUpgradeResult;
       if (hiddenTools) execution.hiddenTools = hiddenTools;
       if (informOnly) execution.informOnly = true;
       if (panelRead?.panel === 'forecasts') execution.panelScope = 'forecasts';
@@ -1586,7 +1515,7 @@ export async function dispatchToolsCall(
     }
     const usageMeta = panelUsage ?? freeAccountUsage;
     if (freeAccountAllowance && result && typeof result === 'object' && Array.isArray((result as { locked?: unknown }).locked)) {
-      await markEligibleIfCheckoutOffered();
+      await markEligibleIfUpgradeOffered();
     }
     if (budgetExceeded) {
       // GHSA-hcq5: do NOT refund the Pro daily slot here. `_execute()` already

@@ -1552,6 +1552,8 @@ const EXCLUDED_HOSTS = new Set([
   'openrouter.ai',
   // AI model provider (server/_shared/llm-anthropic.ts), not an ingested dataset.
   'api.anthropic.com',
+  // Axiom operational telemetry edge query host, not an external data provider.
+  'us-east-1.aws.edge.axiom.co',
   'api.typesafe.ai',
   'tts.baidu.com',
   'api.indexnow.org',
