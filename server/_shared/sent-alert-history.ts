@@ -37,6 +37,11 @@ function httpLink(value: unknown): string {
   }
 }
 
+/** The feed link a stored row's alert was resolved from (#12377), for the block check only. '' when none. */
+export function sentAlertSourceLink(value: unknown): string {
+  return value && typeof value === 'object' ? httpLink((value as Record<string, unknown>).sourceLink) : '';
+}
+
 /** One stored row as the API returns it, or null when it has no title or time. */
 export function parseSentAlert(value: unknown): SentAlertRecord | null {
   if (!value || typeof value !== 'object') return null;

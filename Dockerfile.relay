@@ -91,6 +91,8 @@ COPY scripts/shared/wire-reprints.js ./scripts/shared/wire-reprints.js
 # Publisher-link relay gate required by digest-stale-gate.cjs (#8398):
 # relay-emitted rss_alert events must not carry off-publisher links.
 COPY scripts/lib/publisher-link-relay-gate.cjs ./scripts/lib/publisher-link-relay-gate.cjs
+# Publisher URL for a Google News article link, required by ais-relay.cjs (#12377).
+COPY scripts/lib/google-news-article-link.cjs ./scripts/lib/google-news-article-link.cjs
 # Classify digest URL/auth/transport helper required by ais-relay.cjs (#7437).
 COPY scripts/lib/classify-digest-request.cjs ./scripts/lib/classify-digest-request.cjs
 COPY scripts/lib/news-digest-warm.cjs ./scripts/lib/news-digest-warm.cjs

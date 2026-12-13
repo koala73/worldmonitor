@@ -1588,6 +1588,7 @@ async function sendWebPush(userId, subscription, payload) {
     title: payload.title || 'WorldMonitor',
     body: payload.body || '',
     url: safePushClickUrl(payload.url, userId),
+    ...(payload.sourceUrl ? { sourceUrl: payload.sourceUrl } : {}),
     tag: payload.tag || 'worldmonitor-generic',
     eventType: payload.eventType,
   });
@@ -2189,6 +2190,19 @@ function formatEventLinkForPush(event) {
     : sanitizeNotificationLinkUrl(linkValue)) || NOTIFY_DASHBOARD_URL;
 }
 
+/**
+ * The feed link a relay alert was resolved from (#12377): the relay queues a
+ * Google News alert with the publisher URL as `link` and keeps the Google link
+ * as `url`. It is never a click target. The post-delivery block checks (the
+ * push click and the sent-alert history) match it, so an operator block on the
+ * Google link still covers alerts already delivered. '' when there is none.
+ */
+function formatEventSourceLink(event) {
+  if (event.userId || typeof event.payload?.link !== 'string') return '';
+  const source = sanitizeNotificationLinkUrl(event.payload.url);
+  return source && source !== formatEventLinkForPush(event) ? source : '';
+}
+
 /** The URL a web push opens: the click target, with the alert referrer tag on a relay-originated article link. */
 function formatPushClickUrl(event) {
   const target = formatEventLinkForPush(event);
@@ -2219,6 +2233,7 @@ function noteSentAlertForEvent(userId, event, channels) {
     title: formatEventTitle(event),
     source: formatEventSource(event),
     link: link === NOTIFY_DASHBOARD_URL ? '' : link,
+    sourceLink: formatEventSourceLink(event),
     eventType: sanitizeNotificationTitle(event.eventType),
     severity: sanitizeNotificationTitle(event.severity ?? 'high'),
     channels,
@@ -3249,6 +3264,7 @@ async function deliverToRules(event, outcome) {
             title: formatEventTitle(event, 'WorldMonitor'),
             body: formatPushBody(deliveryTextFor('web_push'), event),
             url: formatPushClickUrl(event),
+            sourceUrl: formatEventSourceLink(event),
             tag: webPushTagFor(event, rule.userId),
             eventType: event.eventType,
           });
@@ -3419,6 +3435,7 @@ module.exports = {
   formatEventDescription,
   formatEventLinkForText,
   formatEventLinkForPush,
+  formatEventSourceLink,
   formatPushClickUrl,
   formatEventCoverage,
   formatPushBody,

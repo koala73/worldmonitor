@@ -40,6 +40,7 @@
       "scripts/lib/digest-stale-gate.cjs",
       "scripts/lib/headline-language.cjs",
       "scripts/lib/geo-coord.mjs",
+      "scripts/lib/google-news-article-link.cjs",
       "scripts/lib/jev-classify-relay.cjs",
       "scripts/lib/label-pool.cjs",
       "scripts/lib/llm-model-policy.cjs",
