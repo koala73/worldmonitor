@@ -391,6 +391,7 @@ async function main() {
   if (!resp.ok) {
     const text = await resp.text().catch(() => '');
     console.error(`Redis SET failed: HTTP ${resp.status} — ${text.slice(0, 200)}`);
+    await extendExistingTtl(redisUrl, redisToken);
     process.exit(1);
   }
 

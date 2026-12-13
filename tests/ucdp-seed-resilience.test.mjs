@@ -411,7 +411,7 @@ describe('a run that cannot complete its window keeps the last good one', () => 
   });
 
   describe('ais-relay.cjs writer', () => {
-    async function runRelay({ existing = null, readFails = false, discoverVersion = async () => ({ version: '26.1' }), annualEvents = [annualRow], discover = async () => null, merge = async () => { throw new Error('not reached'); } } = {}) {
+    async function runRelay({ existing = null, readFails = false, writeOk = true, discoverVersion = async () => ({ version: '26.1' }), annualEvents = [annualRow], discover = async () => null, merge = async () => { throw new Error('not reached'); } } = {}) {
       const calls = { writes: [], meta: [], expires: [] };
       const quiet = { log() {}, warn() {}, error() {} };
       const deps = {
@@ -443,7 +443,7 @@ describe('a run that cannot complete its window keeps the last good one', () => 
           if (readFails) { onFailure('timeout'); return null; }
           return existing;
         },
-        envelopeWrite: async (key, payload) => { calls.writes.push({ key, payload }); return true; },
+        envelopeWrite: async (key, payload) => { calls.writes.push({ key, payload }); return writeOk; },
         upstashSet: async (key) => { calls.meta.push(key); return true; },
         upstashExpire: async (key) => { calls.expires.push(key); return true; },
       };
@@ -462,6 +462,13 @@ describe('a run that cannot complete its window keeps the last good one', () => 
       assertPreserved(await runRelay({
         discoverVersion: async () => { throw new Error('No valid UCDP GED version found (The operation was aborted)'); },
       }));
+    });
+
+    it('extends TTL on all UCDP keys and skips seed-meta when canonical envelopeWrite returns false', async () => {
+      const calls = await runRelay({ existing: null, writeOk: false });
+      assert.equal(calls.writes.length, 1);
+      assert.deepEqual(calls.meta, [], 'must not advance seed-meta when canonical write failed');
+      assert.deepEqual(calls.expires, EXPECTED_PRESERVED_UCDP_KEYS);
     });
 
     it('a null annual row cannot bypass last-good preservation', async () => {
@@ -498,7 +505,7 @@ describe('a run that cannot complete its window keeps the last good one', () => 
   describe('seed-ucdp-events.mjs writer', () => {
     // Runs the real script with fetch replaced (no network): annual pages
     // answer one row, every candidate release 400s, so discovery returns null.
-    function runStandalone(existing, exhaustBudget = false, nullAnnualRow = false, discoveryFails = false) {
+    function runStandalone(existing, exhaustBudget = false, nullAnnualRow = false, discoveryFails = false, setFails = false) {
       const dir = mkdtempSync(join(tmpdir(), 'ucdp-writer-'));
       const preload = join(dir, 'preload.mjs');
       const outPath = join(dir, 'calls.json');
@@ -521,6 +528,9 @@ globalThis.fetch = async (url, init) => {
   }
   if (u.includes('/get/')) return Response.json({ result: existing === null ? null : JSON.stringify(existing) });
   const [command, key, value] = JSON.parse(init.body);
+  if (${setFails} && command === 'SET' && key === 'conflict:ucdp-events:v1') {
+    return new Response('unavailable', { status: 503 });
+  }
   if (command === 'SET' && key === 'conflict:ucdp-events:v1') calls.payloads.push(JSON.parse(value));
   (command === 'SET' ? calls.sets : calls.expires).push(key);
   return Response.json({ result: command === 'SET' ? 'OK' : 1 });
@@ -532,7 +542,7 @@ globalThis.fetch = async (url, init) => {
           timeout: 60_000,
           env: { ...process.env, NODE_ENV: 'test', UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'test-token' },
         });
-        assert.equal(run.status, 0, run.stderr);
+        assert.equal(run.status, setFails ? 1 : 0, run.stderr);
         return JSON.parse(readFileSync(outPath, 'utf8'));
       } finally {
         rmSync(dir, { recursive: true, force: true });
@@ -569,6 +579,12 @@ globalThis.fetch = async (url, init) => {
 
     it('extends TTL on all UCDP keys when version discovery fails during an upstream outage', () => {
       const calls = runStandalone(recentGood, false, false, true);
+      assert.deepEqual(calls.sets, []);
+      assert.deepEqual([...calls.expires].sort(), [...EXPECTED_PRESERVED_UCDP_KEYS].sort());
+    });
+
+    it('extends TTL on all UCDP keys when canonical Redis SET returns HTTP 503', () => {
+      const calls = runStandalone(goodWindow(ANNUAL_ROW_MS - DAY_MS), false, false, false, true);
       assert.deepEqual(calls.sets, []);
       assert.deepEqual([...calls.expires].sort(), [...EXPECTED_PRESERVED_UCDP_KEYS].sort());
     });

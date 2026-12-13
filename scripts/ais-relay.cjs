@@ -3719,7 +3719,12 @@ async function seedUcdpEvents() {
 
     const payload = { events: capped, fetchedAt: Date.now(), version, candidateVersion, candidateComplete, annualFailedPages: failedPages, totalRaw: allEvents.length, filteredCount: capped.length, countryDays: summary.countryDays, partyMonths: summary.partyMonths, dailyTotals: summary.dailyTotals, window };
     const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, { recordCount: capped.length, sourceVersion: 'ucdp' });
-    if (ok) canonicalPublished = true;
+    if (!ok) {
+      console.warn('[UCDP] Canonical write failed, extending existing key TTLs (preserving last good data)');
+      await extendUcdpTtls();
+      return;
+    }
+    canonicalPublished = true;
     // Content-age trio: api/health.js treats the presence of maxContentAgeMin as
     // the opt-in signal and reports STALE_CONTENT once the newest event outruns
     // the budget. Without it a silently dead candidate merge is invisible —
