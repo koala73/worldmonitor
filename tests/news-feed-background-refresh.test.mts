@@ -541,3 +541,62 @@ describe('deadline-aborted fetches', () => {
     assert.notEqual(redis.redis.get(KEY), undefined);
   });
 });
+
+describe('background refresh slots (#12439)', () => {
+  const { withRefreshSlot, FEED_REFRESH_CONCURRENCY } = __testing__;
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  function fillSlots() {
+    const releases: Array<() => void> = [];
+    const running = Array.from({ length: FEED_REFRESH_CONCURRENCY }, () =>
+      withRefreshSlot(() => new Promise<void>((resolve) => releases.push(resolve))));
+    return { releases, running };
+  }
+
+  it('drops a queued task that waited past its budget, without running it', async () => {
+    const { releases, running } = fillSlots();
+    let ran = false;
+    const queued = withRefreshSlot(async () => { ran = true; return 'ran'; }, 20);
+    assert.equal(await queued, undefined);
+    assert.equal(ran, false);
+    // The dropped waiter left the queue: a freed slot goes to no one, and a new task runs at once.
+    for (const release of releases) release();
+    await Promise.all(running);
+    assert.equal(ran, false);
+    assert.equal(await withRefreshSlot(async () => 'next'), 'next');
+  });
+
+  it('runs a queued task that gets a slot inside its budget', async () => {
+    const { releases, running } = fillSlots();
+    const queued = withRefreshSlot(async () => 'ran', 5_000);
+    releases[0]!();
+    assert.equal(await queued, 'ran');
+    for (const release of releases) release();
+    await Promise.all(running);
+  });
+
+  it('never runs more tasks than the cap while a slot changes hands', async () => {
+    // The gap between a slot being freed and the queued task resuming is a few
+    // microtasks wide, so a new task is started at each microtask offset.
+    for (let offset = 0; offset < 8; offset += 1) {
+      const { releases, running } = fillSlots();
+      let active = FEED_REFRESH_CONCURRENCY;
+      let peak = active;
+      const counted = () => withRefreshSlot(async () => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await tick();
+        active -= 1;
+      }, 5_000);
+      const queued = counted();
+      releases[0]!();
+      active -= 1;
+      for (let i = 0; i < offset; i += 1) await Promise.resolve();
+      const late = counted();
+      await Promise.all([queued, late]);
+      assert.equal(peak, FEED_REFRESH_CONCURRENCY, `late task at microtask offset ${offset}`);
+      for (const release of releases) release();
+      await Promise.all(running);
+    }
+  });
+});

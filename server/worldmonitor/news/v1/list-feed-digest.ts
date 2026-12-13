@@ -1465,6 +1465,10 @@ export const FEED_REFRESH_AFTER_MS = 5 * 60_000;
 const FEED_REFRESH_LOCK_S = 120;
 // Bounds a build's background fan-out; the rest wait for a free slot.
 const FEED_REFRESH_CONCURRENCY = 20;
+// How long a task may wait for a slot. Every queued task is held by
+// ctx.waitUntil, so an unbounded wait could keep the function alive to its
+// 300 s timeout (#12439). 60 s plus one task (at most about 30 s) stays far below it.
+const FEED_REFRESH_QUEUE_WAIT_MS = 60_000;
 
 export type FeedRefreshOutcome = 'locked' | 'not-modified' | 'updated' | 'failed';
 
@@ -1561,16 +1565,40 @@ export async function refreshFeedCache(
 let refreshesRunning = 0;
 const refreshQueue: Array<() => void> = [];
 
-async function withRefreshSlot<T>(task: () => Promise<T>): Promise<T> {
+/**
+ * Runs a background feed task in one of FEED_REFRESH_CONCURRENCY slots. A task
+ * that waits longer than FEED_REFRESH_QUEUE_WAIT_MS is dropped and resolves
+ * undefined without running: the next build that reads the feed schedules it
+ * again. A finishing task hands its slot straight to the next waiter, so the
+ * running count never passes the cap.
+ */
+async function withRefreshSlot<T>(
+  task: () => Promise<T>,
+  queueWaitMs = FEED_REFRESH_QUEUE_WAIT_MS,
+): Promise<T | undefined> {
   if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
-    await new Promise<void>((resolve) => refreshQueue.push(resolve));
+    const acquired = await new Promise<boolean>((resolve) => {
+      const waiter = (): void => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        const index = refreshQueue.indexOf(waiter);
+        if (index >= 0) refreshQueue.splice(index, 1);
+        resolve(false);
+      }, queueWaitMs);
+      refreshQueue.push(waiter);
+    });
+    if (!acquired) return undefined;
+  } else {
+    refreshesRunning += 1;
   }
-  refreshesRunning += 1;
   try {
     return await task();
   } finally {
-    refreshesRunning -= 1;
-    refreshQueue.shift()?.();
+    const next = refreshQueue.shift();
+    if (next) next();
+    else refreshesRunning -= 1;
   }
 }
 
@@ -4987,6 +5015,8 @@ async function publishAcceptedLabelCounts(response: ListFeedDigestResponse, dead
 
 /** Internal exports for unit tests only — do not import in production code. */
 export const __testing__ = {
+  withRefreshSlot,
+  FEED_REFRESH_CONCURRENCY,
   settleFeedProbes: async (): Promise<void> => {
     while (feedProbes.size > 0) await Promise.all(feedProbes);
   },
