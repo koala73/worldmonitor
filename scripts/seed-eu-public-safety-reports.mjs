@@ -90,6 +90,16 @@ function canonicalizeUrl(raw) {
   return parsed.toString();
 }
 
+function sourceIdPrefix(sourceId) {
+  return sourceId
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32) || 'src';
+}
+
 function hashReportId(sourceId, canonicalUrl) {
   const input = `${sourceId}\0${canonicalUrl}`;
   let h1 = 0x811c9dc5;
@@ -99,7 +109,7 @@ function hashReportId(sourceId, canonicalUrl) {
     h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0;
     h2 = Math.imul(h2 ^ (code + i), 0x01000193) >>> 0;
   }
-  return `rep_${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+  return `${sourceIdPrefix(sourceId)}:rep_${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
 }
 
 function utcDay(epochMs) {
@@ -158,8 +168,36 @@ export async function fetchFeedXml(feedUrl, signal) {
       signal,
     });
     if (!resp.ok) return { ok: false, errorCode: `HTTP_${resp.status}` };
-    const text = await resp.text();
-    return { ok: true, xml: text.length > RSS_MAX_BYTES ? text.slice(0, RSS_MAX_BYTES) : text };
+    if (!resp.body) {
+      const text = await resp.text();
+      return { ok: true, xml: text.length > RSS_MAX_BYTES ? text.slice(0, RSS_MAX_BYTES) : text };
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const remaining = RSS_MAX_BYTES - totalBytes;
+        if (remaining <= 0) {
+          await reader.cancel();
+          break;
+        }
+        const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+        chunks.push(decoder.decode(slice, { stream: true }));
+        totalBytes += slice.byteLength;
+        if (totalBytes >= RSS_MAX_BYTES) {
+          await reader.cancel();
+          break;
+        }
+      }
+      chunks.push(decoder.decode());
+    } finally {
+      reader.releaseLock();
+    }
+    return { ok: true, xml: chunks.join('') };
   } catch (err) {
     const code = err && typeof err === 'object' && 'name' in err && err.name === 'AbortError' ? 'TIMEOUT' : 'FETCH_ERROR';
     return { ok: false, errorCode: code };

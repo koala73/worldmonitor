@@ -183,8 +183,18 @@ export function emptyRejectionCounts(): Record<RejectionReason, number> {
   };
 }
 
+function sourceIdPrefix(sourceId: string): string {
+  return sourceId
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32) || 'src';
+}
+
 export function computeReportId(sourceId: string, canonicalUrl: string): string {
-  return hashString(`${sourceId}\n${canonicalUrl}`);
+  return `${sourceIdPrefix(sourceId)}:${hashString(`${sourceId}\0${canonicalUrl}`)}`;
 }
 
 export function decodeXmlEntities(raw: string): string {
@@ -673,6 +683,10 @@ export async function ingestReports(
       const prior = globalExistingById.get(reportId);
       const existing = prior?.report;
       if (existing) {
+        if (candidate.sourcePublishedAt < existing.sourcePublishedAt) {
+          duplicateCount++;
+          continue;
+        }
         const sameContent =
           existing.title === candidate.title &&
           existing.permittedSnippet === candidate.permittedSnippet &&
@@ -1111,6 +1125,9 @@ export function createRedisReportRetentionStore(): RetentionStorageAdapter {
     async hgetAll(key: string): Promise<Record<string, string>> {
       if (!isRedisConfigured()) return {};
       const res = await runRedisPipeline([['HGETALL', key]]);
+      if (res.length !== 1 || res[0]?.error) {
+        throw new Error(`Redis HGETALL failed for ${key}`);
+      }
       const raw = res[0]?.result;
       if (Array.isArray(raw)) {
         const out: Record<string, string> = {};
