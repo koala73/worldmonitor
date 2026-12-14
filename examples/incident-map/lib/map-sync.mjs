@@ -229,6 +229,15 @@ function isCursorOrCheckpointError(err) {
 }
 
 const DEFAULT_BACKFILL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_SEEN_IDS = 5_000;
+
+function recordBoundedId(set, id) {
+  if (set.size >= MAX_SEEN_IDS) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+  }
+  set.add(id);
+}
 
 export class IncidentMapStore {
   constructor() {
@@ -238,6 +247,7 @@ export class IncidentMapStore {
     this.lastWebhookRecoveryCheckpoint = '';
     this.windowFromMs = 0;
     this.windowTimeField = 'occurred_at';
+    this.backfillQueue = null;
     this.coverage = null;
     this.upstreamUnavailable = false;
     this.seenDeliveryIds = new Set();
@@ -300,52 +310,65 @@ export class IncidentMapStore {
       ? query.from
       : Math.max(0, nowMs - DEFAULT_BACKFILL_WINDOW_MS);
 
-    while (attempts < 2) {
-      attempts += 1;
-      nextMap.clear();
-      nextRevisions.clear();
-      cursor = '';
-      try {
-        while (true) {
-          const page = await fetchListIncidents({ ...query, ...(cursor ? { cursor } : {}) });
-          this.stats.pagesFetched += 1;
-          latestCoverage = page.coverage ?? null;
-          upstreamUnavailable = Boolean(page.upstreamUnavailable);
-          if (page.syncCheckpoint) {
-            latestCheckpoint = page.syncCheckpoint;
-          }
-          for (const inc of page.incidents ?? []) {
-            const existing = nextMap.get(inc.id);
-            if (!existing || inc.revision >= existing.revision) {
-              nextMap.set(inc.id, inc);
-              nextRevisions.set(inc.id, inc.revision);
+    const queuedDuringBackfill = [];
+    this.backfillQueue = queuedDuringBackfill;
+    try {
+      while (attempts < 2) {
+        attempts += 1;
+        nextMap.clear();
+        nextRevisions.clear();
+        cursor = '';
+        try {
+          while (true) {
+            const page = await fetchListIncidents({ ...query, ...(cursor ? { cursor } : {}) });
+            this.stats.pagesFetched += 1;
+            latestCoverage = page.coverage ?? null;
+            upstreamUnavailable = Boolean(page.upstreamUnavailable);
+            if (page.syncCheckpoint) {
+              latestCheckpoint = page.syncCheckpoint;
             }
+            for (const inc of page.incidents ?? []) {
+              const existing = nextMap.get(inc.id);
+              if (!existing || inc.revision >= existing.revision) {
+                nextMap.set(inc.id, inc);
+                nextRevisions.set(inc.id, inc.revision);
+              }
+            }
+            if (!page.hasMore || !page.nextCursor) {
+              break;
+            }
+            cursor = page.nextCursor;
           }
-          if (!page.hasMore || !page.nextCursor) {
-            break;
+          break;
+        } catch (err) {
+          if (cursor && isCursorOrCheckpointError(err) && attempts < 2) {
+            this.stats.expiredCheckpointRecoveries += 1;
+            continue;
           }
-          cursor = page.nextCursor;
+          throw err;
         }
-        break;
-      } catch (err) {
-        if (cursor && isCursorOrCheckpointError(err) && attempts < 2) {
-          this.stats.expiredCheckpointRecoveries += 1;
-          continue;
-        }
-        throw err;
       }
-    }
 
-    this.incidents = nextMap;
-    this.highestRevisionById = nextRevisions;
-    this.checkpoint = latestCheckpoint;
-    this.windowFromMs = windowFromMs;
-    this.windowTimeField = windowTimeField;
-    this.coverage = latestCoverage;
-    this.upstreamUnavailable = upstreamUnavailable;
-    this.syncMode = 'backfilled';
-    this.stats.backfills += 1;
-    return this.getPublicState();
+      this.incidents = nextMap;
+      this.highestRevisionById = nextRevisions;
+      this.checkpoint = latestCheckpoint;
+      this.windowFromMs = windowFromMs;
+      this.windowTimeField = windowTimeField;
+      this.coverage = latestCoverage;
+      this.upstreamUnavailable = upstreamUnavailable;
+      for (const payload of queuedDuringBackfill) {
+        if (payload.changeKind === 'upsert' && payload.incident) {
+          this.upsertIncident(payload.incident);
+        } else {
+          this.removeIncident(payload.incidentId, payload.revision ?? 0);
+        }
+      }
+      this.syncMode = 'backfilled';
+      this.stats.backfills += 1;
+      return this.getPublicState();
+    } finally {
+      this.backfillQueue = null;
+    }
   }
 
   applyWebhook(rawBody, headers, signingSecret, nowMs = Date.now()) {
@@ -374,8 +397,8 @@ export class IncidentMapStore {
       return { ok: true, status: 200, duplicate: true };
     }
 
-    this.seenDeliveryIds.add(verified.deliveryId);
-    this.seenEventIds.add(payload.eventId);
+    recordBoundedId(this.seenDeliveryIds, verified.deliveryId);
+    recordBoundedId(this.seenEventIds, payload.eventId);
     this.stats.webhooksAccepted += 1;
 
     if (payload.recovery?.checkpoint) {
@@ -383,6 +406,10 @@ export class IncidentMapStore {
       if (!this.checkpoint) {
         this.checkpoint = payload.recovery.checkpoint;
       }
+    }
+
+    if (this.backfillQueue) {
+      this.backfillQueue.push(payload);
     }
 
     if (payload.changeKind === 'upsert' && payload.incident) {

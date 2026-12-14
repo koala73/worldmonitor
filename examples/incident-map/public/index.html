@@ -104,18 +104,19 @@
     }
 
     async function refresh() {
-      const res = await fetch('/api/map-state', { cache: 'no-store' });
+      const res = await fetch('/api/map-state', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
       const state = await res.json();
       renderState(state);
     }
 
     document.getElementById('reconcile-btn').addEventListener('click', async () => {
-      const res = await fetch('/api/reconcile', { method: 'POST' });
+      const res = await fetch('/api/reconcile', { method: 'POST', signal: AbortSignal.timeout(10000) });
       const state = await res.json();
       renderState(state);
     });
 
     refresh();
+    setInterval(refresh, 15000);
   </script>
 </body>
 </html>
