@@ -499,11 +499,19 @@ export class IncidentTracker {
       if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
 
       if (!isCorrectionOrDenial) {
-        const existingServices = inc.impact.disruptedServices;
-        const incomingServices = classified.impact.disruptedServices;
-        if (existingServices.length > 0 && incomingServices.length > 0) {
-          const sharesService = existingServices.some((s) => incomingServices.includes(s));
-          if (!sharesService) continue;
+        const isServiceDefinedClass =
+          inc.incidentClass === 'infrastructure_outage' ||
+          inc.incidentClass === 'transport_disruption' ||
+          classified.incidentClass === 'infrastructure_outage' ||
+          classified.incidentClass === 'transport_disruption';
+        const isPointProximity = inc.location.precision === 'point' && location.precision === 'point';
+        if (isServiceDefinedClass && !isPointProximity) {
+          const existingServices = inc.impact.disruptedServices;
+          const incomingServices = classified.impact.disruptedServices;
+          if (existingServices.length > 0 && incomingServices.length > 0) {
+            const sharesService = existingServices.some((s) => incomingServices.includes(s));
+            if (!sharesService) continue;
+          }
         }
       }
 
@@ -511,7 +519,21 @@ export class IncidentTracker {
     }
 
     if (candidates.length === 0) return undefined;
-    if (isCorrectionOrDenial && candidates.length > 1) return undefined;
+    if (isCorrectionOrDenial && candidates.length > 1) {
+      let narrowed = candidates;
+      if (classified.incidentClass !== 'unknown') {
+        const byClass = narrowed.filter((c) => c.incidentClass === classified.incidentClass);
+        if (byClass.length > 0) narrowed = byClass;
+      }
+      if (narrowed.length > 1 && classified.impact.disruptedServices.length > 0) {
+        const byService = narrowed.filter((c) =>
+          c.impact.disruptedServices.some((s) => classified.impact.disruptedServices.includes(s)),
+        );
+        if (byService.length > 0) narrowed = byService;
+      }
+      if (narrowed.length !== 1) return undefined;
+      return narrowed[0];
+    }
     candidates.sort((a, b) => a.id.localeCompare(b.id));
     return candidates[0];
   }
@@ -599,19 +621,29 @@ export class IncidentTracker {
       prior?.lifecycle === 'unknown' &&
       prior.timestamps.expiresAt !== null &&
       latestItem &&
-      latestItem.at <= prior.timestamps.expiresAt &&
+      latestItem.publishedAt <= prior.timestamps.expiresAt &&
       lifecycle !== 'resolved' &&
       lifecycle !== 'withdrawn'
     ) {
       lifecycle = 'unknown';
     }
 
+    let effectiveChangeKind: IncidentChangeKind = changeKind;
+    let effectiveSummary = changeSummary;
+    if (changeKind === 'withdrawn' && lifecycle !== 'withdrawn') {
+      effectiveChangeKind = 'updated';
+      effectiveSummary = `Recorded older denial report without superseding newer ${lifecycle} state.`;
+    } else if (changeKind === 'resolved' && lifecycle !== 'resolved') {
+      effectiveChangeKind = 'updated';
+      effectiveSummary = `Recorded older resolution report without superseding newer ${lifecycle} state.`;
+    }
+
     const revision = (prior?.revision ?? 0) + 1;
     const revEntry: IncidentRevision = {
       revision,
       recordedAt,
-      changeKind,
-      summary: changeSummary,
+      changeKind: effectiveChangeKind,
+      summary: effectiveSummary,
       reportIds: sortedReports.map((r) => asReportId(r.reportId)),
       ...(extraRevisionFields?.supersededById ? { supersededById: extraRevisionFields.supersededById } : {}),
       ...(extraRevisionFields?.splitIntoIds ? { splitIntoIds: extraRevisionFields.splitIntoIds } : {}),
