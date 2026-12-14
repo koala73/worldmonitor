@@ -59,7 +59,7 @@ function atFreeCap(): { saved: Record<string, PanelConfig>; next: string } {
   return { saved, next: free[FREE_MAX_PANELS]! };
 }
 
-const pressed = (key: string) => row(key).querySelector('.panel-toggle-item')!.getAttribute('aria-pressed');
+const pressed = (key: string) => row(key).querySelector('.panel-toggle-item')!.getAttribute('aria-checked');
 const saveButton = () => document.querySelector<HTMLButtonElement>('.panels-save-layout')!;
 
 describe('UnifiedSettings panel rows', () => {
@@ -81,17 +81,20 @@ describe('UnifiedSettings panel rows', () => {
     expect(document.querySelector('.panel-font-scale-details')).toBeNull();
 
     const news = row('live-news');
-    expect(news.querySelector('.panel-toggle-item')!.getAttribute('aria-pressed')).toBe('true');
+    expect(news.querySelector('.panel-toggle-item')!.getAttribute('role')).toBe('switch');
+    expect(news.querySelector('.panel-toggle-item')!.getAttribute('aria-checked')).toBe('true');
     expect(selectedScale(news, 'live-news')).toBe('1.25');
     expect(news.querySelector('[data-panel-scale-summary]')!.textContent).toBe('125%');
 
     const markets = row('markets');
-    expect(markets.querySelector('.panel-toggle-item')!.getAttribute('aria-pressed')).toBe('false');
+    expect(markets.querySelector('.panel-toggle-item')!.getAttribute('role')).toBe('switch');
+    expect(markets.querySelector('.panel-toggle-item')!.getAttribute('aria-checked')).toBe('false');
     expect(selectedScale(markets, 'markets')).toBe('global');
     expect(markets.querySelector('[data-panel-scale-summary]')!.textContent).toBe('Aa');
 
     const map = row('map');
-    expect(map.querySelector('.panel-toggle-item')!.getAttribute('aria-pressed')).toBe('true');
+    expect(map.querySelector('.panel-toggle-item')!.getAttribute('role')).toBe('switch');
+    expect(map.querySelector('.panel-toggle-item')!.getAttribute('aria-checked')).toBe('true');
     expect(map.querySelector('[data-panel-font-scale]')).toBeNull();
     settings.close();
   });
@@ -102,7 +105,8 @@ describe('UnifiedSettings panel rows', () => {
 
     const locked = row('stock-analysis');
     const toggle = locked.querySelector<HTMLElement>('.panel-toggle-item')!;
-    expect(toggle.hasAttribute('aria-pressed')).toBe(false);
+    expect(toggle.hasAttribute('role')).toBe(false);
+    expect(toggle.hasAttribute('aria-checked')).toBe(false);
     expect(toggle.getAttribute('aria-label')).toBe('Upgrade to Pro to use Stock Analysis');
     expect(locked.querySelector<HTMLSelectElement>('[data-panel-font-scale]')!.disabled).toBe(true);
     settings.close();

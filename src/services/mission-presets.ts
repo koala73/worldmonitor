@@ -83,8 +83,8 @@ const IGNORABLE_MISSION_PROMPT_PARAMS = new Set([
 export const MISSION_PRESETS: readonly MissionPreset[] = [
   {
     id: 'crisis-desk',
-    label: 'Crisis Desk',
-    shortLabel: 'Crisis',
+    label: 'Crisis & Security',
+    shortLabel: 'Crisis & Security',
     description: 'Conflict, posture, instability, and live intelligence.',
     icon: '!',
     view: 'mena',
@@ -200,8 +200,8 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
   },
   {
     id: 'osint-newsroom',
-    label: 'News Seeker',
-    shortLabel: 'News',
+    label: 'Breaking World News',
+    shortLabel: 'Breaking World News',
     description: 'Breaking news, source context, webcams, advisories, and social signal.',
     icon: 'N',
     view: 'global',
@@ -239,8 +239,8 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
   },
   {
     id: 'macro-market-watch',
-    label: 'Stock Geek',
-    shortLabel: 'Stocks',
+    label: 'Markets & Macro',
+    shortLabel: 'Markets & Macro',
     description: 'Stocks, market breadth, earnings, macro signals, and event context.',
     icon: '$',
     view: 'america',
@@ -387,8 +387,8 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
   },
   {
     id: 'country-watcher',
-    label: 'Country Watcher',
-    shortLabel: 'Watch',
+    label: 'Track a Country',
+    shortLabel: 'Track a Country',
     description: 'Track the countries you care about — instability, sanctions, displacement, and risk in one view.',
     icon: '◉',
     view: 'global',

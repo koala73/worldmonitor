@@ -1986,6 +1986,7 @@ export class EventHandlerManager implements AppModule {
       showToast('This mission is not available on this dashboard.');
       return false;
     }
+    const priorSnapshot = source === 'user' ? this.snapshotMissionDashboardState() : null;
     const mapLayers = this.filterMissionLayersForCurrentRenderer(applied.mapLayers);
     const previousMapLayers = { ...this.ctx.mapLayers };
 
@@ -2022,7 +2023,17 @@ export class EventHandlerManager implements AppModule {
     this.callbacks.syncDataFreshnessWithLayers();
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
-    showToast(`Mission preset applied: ${applied.preset.label}`);
+    if (priorSnapshot) {
+      showToast(`Mission preset applied: ${applied.preset.label}`, 8000, {
+        label: 'Undo',
+        onClick: () => {
+          this.restoreMissionDashboardState(priorSnapshot);
+          showToast('Previous layout restored');
+        },
+      });
+    } else {
+      showToast(`Mission preset applied: ${applied.preset.label}`);
+    }
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
     // A mission about countries asks which ones. Never from an agent (it must
@@ -2170,6 +2181,7 @@ export class EventHandlerManager implements AppModule {
   }
 
   private resetMissionPreset(): void {
+    const priorSnapshot = this.snapshotMissionDashboardState();
     const reset = resetMissionPresetState(
       this.ctx.panelSettings,
       this.getMissionDefaultLayers(),
@@ -2198,7 +2210,13 @@ export class EventHandlerManager implements AppModule {
     this.callbacks.syncDataFreshnessWithLayers();
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
-    showToast('Mission preset reset');
+    showToast('Mission preset reset', 8000, {
+      label: 'Undo',
+      onClick: () => {
+        this.restoreMissionDashboardState(priorSnapshot);
+        showToast('Previous layout restored');
+      },
+    });
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
   }

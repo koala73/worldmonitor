@@ -721,11 +721,15 @@ describe('mission preset definitions', () => {
     );
   });
 
-  it('uses approachable first-run labels for broad audience personas', () => {
-    assert.equal(getMissionPreset('osint-newsroom')?.label, 'News Seeker');
-    assert.equal(getMissionPreset('osint-newsroom')?.shortLabel, 'News');
-    assert.equal(getMissionPreset('macro-market-watch')?.label, 'Stock Geek');
-    assert.equal(getMissionPreset('macro-market-watch')?.shortLabel, 'Stocks');
+  it('uses consistent plain-language labels for broad audience personas', () => {
+    assert.equal(getMissionPreset('osint-newsroom')?.label, 'Breaking World News');
+    assert.equal(getMissionPreset('osint-newsroom')?.shortLabel, 'Breaking World News');
+    assert.equal(getMissionPreset('macro-market-watch')?.label, 'Markets & Macro');
+    assert.equal(getMissionPreset('macro-market-watch')?.shortLabel, 'Markets & Macro');
+    assert.equal(getMissionPreset('crisis-desk')?.label, 'Crisis & Security');
+    assert.equal(getMissionPreset('crisis-desk')?.shortLabel, 'Crisis & Security');
+    assert.equal(getMissionPreset('country-watcher')?.label, 'Track a Country');
+    assert.equal(getMissionPreset('country-watcher')?.shortLabel, 'Track a Country');
     assert.equal(getMissionPreset('tech-ai-watch')?.label, 'Tech / AI Watcher');
     assert.equal(getMissionPreset('tech-ai-watch')?.shortLabel, 'Tech');
     assert.equal(getMissionPreset('good-news-explorer')?.label, 'Good News Explorer');
