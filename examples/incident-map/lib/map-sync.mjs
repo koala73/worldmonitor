@@ -246,6 +246,7 @@ export class IncidentMapStore {
     this.checkpoint = '';
     this.lastWebhookRecoveryCheckpoint = '';
     this.windowFromMs = 0;
+    this.needsBackfill = false;
     this.windowTimeField = 'occurred_at';
     this.backfillQueue = null;
     this.coverage = null;
@@ -272,9 +273,9 @@ export class IncidentMapStore {
     return ts >= this.windowFromMs;
   }
 
-  upsertIncident(incident) {
+  upsertIncident(incident, authoritative = false) {
     const highest = this.highestRevisionById.get(incident.id) ?? 0;
-    if (incident.revision < highest) {
+    if (incident.revision < highest || (!authoritative && incident.revision === highest && !this.incidents.has(incident.id))) {
       return false;
     }
     this.highestRevisionById.set(incident.id, incident.revision);
@@ -291,7 +292,7 @@ export class IncidentMapStore {
     if (revision > 0 && revision < highest) {
       return false;
     }
-    if (revision > highest) {
+    if (revision > highest || !this.highestRevisionById.has(incidentId)) {
       this.highestRevisionById.set(incidentId, revision);
     }
     return this.incidents.delete(incidentId);
@@ -308,8 +309,9 @@ export class IncidentMapStore {
     const windowTimeField = query?.timeField === 'updated_at' ? 'updated_at' : 'occurred_at';
     const windowFromMs = typeof query?.from === 'number' && query.from > 0
       ? query.from
-      : Math.max(0, nowMs - DEFAULT_BACKFILL_WINDOW_MS);
+      : Math.max(0, (query?.to || nowMs) - DEFAULT_BACKFILL_WINDOW_MS);
 
+    this.needsBackfill = true;
     const queuedDuringBackfill = [];
     this.backfillQueue = queuedDuringBackfill;
     try {
@@ -317,6 +319,7 @@ export class IncidentMapStore {
         attempts += 1;
         nextMap.clear();
         nextRevisions.clear();
+        latestCheckpoint = '';
         cursor = '';
         try {
           while (true) {
@@ -324,6 +327,12 @@ export class IncidentMapStore {
             this.stats.pagesFetched += 1;
             latestCoverage = page.coverage ?? null;
             upstreamUnavailable = Boolean(page.upstreamUnavailable);
+            if (upstreamUnavailable || (page.hasMore && !page.nextCursor)) {
+              this.coverage = latestCoverage;
+              this.upstreamUnavailable = true;
+              this.syncMode = 'backfill_unavailable';
+              return this.getPublicState();
+            }
             if (page.syncCheckpoint) {
               latestCheckpoint = page.syncCheckpoint;
             }
@@ -349,6 +358,12 @@ export class IncidentMapStore {
         }
       }
 
+      // Preserve prior removal revisions across a full refresh so delayed
+      // deliveries cannot restore pins absent from the authoritative result.
+      for (const [id, revision] of this.highestRevisionById) {
+        if (!nextMap.has(id)) nextRevisions.set(id, revision);
+      }
+      this.needsBackfill = false;
       this.incidents = nextMap;
       this.highestRevisionById = nextRevisions;
       this.checkpoint = latestCheckpoint;
@@ -422,10 +437,16 @@ export class IncidentMapStore {
   }
 
   async reconcile(fetchListIncidentChanges, fetchListIncidents, query, nowMs = Date.now()) {
-    if (!this.checkpoint) {
+    if (this.needsBackfill || !this.checkpoint) {
       return this.backfill(fetchListIncidents, query, nowMs);
     }
 
+    if (!query?.from && !query?.to) {
+      this.windowFromMs = Math.max(0, nowMs - DEFAULT_BACKFILL_WINDOW_MS);
+      for (const [id, incident] of this.incidents) {
+        if (!this.isWithinWindow(incident)) this.incidents.delete(id);
+      }
+    }
     let currentCheckpoint = this.checkpoint;
     try {
       while (true) {
@@ -438,7 +459,7 @@ export class IncidentMapStore {
         }
         for (const change of page.changes ?? []) {
           if (change.changeType === 'upsert' && change.incident) {
-            this.upsertIncident(change.incident);
+            this.upsertIncident(change.incident, true);
           } else {
             this.removeIncident(change.incidentId, change.revision ?? 0);
           }
@@ -458,6 +479,7 @@ export class IncidentMapStore {
       if (isCursorOrCheckpointError(err)) {
         this.stats.expiredCheckpointRecoveries += 1;
         const state = await this.backfill(fetchListIncidents, query, nowMs);
+        if (this.needsBackfill) return state;
         this.syncMode = 'fallback_full_backfill';
         return { ...state, syncMode: this.syncMode };
       }

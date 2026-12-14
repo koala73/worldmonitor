@@ -113,6 +113,15 @@ export function parseNgaDailyMemo(
   authority: string,
   nowMs: number = Date.now(),
 ): NgaBroadcastWarning[] | null {
+  return readNgaDailyMemo(text, navArea, authority, nowMs)?.warnings ?? null;
+}
+
+function readNgaDailyMemo(
+  text: string,
+  navArea: string,
+  authority: string,
+  nowMs: number,
+): { asOfMs: number; warnings: NgaBroadcastWarning[] } | null {
   const lines = text.replace(/\r/g, '').split('\n');
   const headerIndex = lines.findIndex((line) => line.trim() !== '');
   const header = lines[headerIndex]?.trim().match(/^(.+) IN FORCE AS OF (\d{6}Z [A-Z]{3})(?: (\d{2}))?\.$/);
@@ -159,7 +168,22 @@ export function parseNgaDailyMemo(
     });
   }
   // Every area carries standing notices, so an empty memo is a broken read.
-  return warnings.length > 0 ? warnings : null;
+  return warnings.length > 0 ? { asOfMs: asOf.ms, warnings } : null;
+}
+
+export interface NgaBroadcastWarningSet {
+  warnings: NgaBroadcastWarning[];
+  /**
+   * When the set stops being the in-force list: the oldest daily memorandum's
+   * as-of plus NGA_DAILY_MEMO_MAX_AGE_MS. Null for the live broadcast-warn API.
+   */
+  expiresAtMs: number | null;
+}
+
+/** Cache lifetime for a warning set: `maxSeconds`, cut short when its memoranda expire first. */
+export function ngaWarningSetTtlSeconds(set: NgaBroadcastWarningSet, maxSeconds: number, nowMs: number = Date.now()): number {
+  if (set.expiresAtMs === null) return maxSeconds;
+  return Math.max(1, Math.min(maxSeconds, Math.floor((set.expiresAtMs - nowMs) / 1000)));
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -176,14 +200,15 @@ async function fetchText(fetchImpl: FetchLike, url: string, init: RequestInit): 
 /**
  * Active NGA broadcast warnings from the broadcast-warn API, or from the daily
  * memoranda when the API is down. Null when neither yields a complete set:
- * a partial set would report areas it never read as quiet.
+ * a partial set would report areas it never read as quiet. Callers that cache
+ * the set must not keep it past `expiresAtMs`; see ngaWarningSetTtlSeconds.
  */
 export async function fetchNgaBroadcastWarnings(options: {
   userAgent: string;
   timeoutMs: number;
   fetchImpl?: FetchLike;
   nowMs?: number;
-}): Promise<NgaBroadcastWarning[] | null> {
+}): Promise<NgaBroadcastWarningSet | null> {
   const fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   // timeoutMs bounds the whole call, so callers' outer deadlines still hold.
   // The API gets half of it, leaving the memoranda time after an API hang.
@@ -195,7 +220,7 @@ export async function fetchNgaBroadcastWarnings(options: {
     });
     if (res.ok) {
       const parsed = parseNgaBroadcastWarnings(await res.json());
-      if (parsed !== null) return parsed;
+      if (parsed !== null) return { warnings: parsed, expiresAtMs: null };
     }
   } catch {
     // Fall through to the memoranda.
@@ -203,13 +228,16 @@ export async function fetchNgaBroadcastWarnings(options: {
 
   const init = { headers: { Accept: 'text/plain', 'User-Agent': options.userAgent }, signal: deadline };
   const texts = await Promise.all(NGA_DAILY_MEMO_URLS.map((url) => fetchText(fetchImpl, url, init)));
+  const nowMs = options.nowMs ?? Date.now();
   const warnings: NgaBroadcastWarning[] = [];
+  let oldestAsOfMs = Infinity;
   for (const [index, memo] of NGA_DAILY_MEMOS.entries()) {
     const text = texts[index];
-    const parsed = text == null ? null : parseNgaDailyMemo(text, memo.navArea, memo.authority, options.nowMs);
+    const parsed = text == null ? null : readNgaDailyMemo(text, memo.navArea, memo.authority, nowMs);
     if (parsed === null) return null;
-    warnings.push(...parsed);
+    warnings.push(...parsed.warnings);
+    oldestAsOfMs = Math.min(oldestAsOfMs, parsed.asOfMs);
   }
   console.warn(`[nga] broadcast-warn API unavailable; using daily memoranda (${warnings.length} warnings)`);
-  return warnings;
+  return { warnings, expiresAtMs: oldestAsOfMs + NGA_DAILY_MEMO_MAX_AGE_MS };
 }

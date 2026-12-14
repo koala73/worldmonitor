@@ -1,3 +1,4 @@
+import { bindIncidentAccess } from './_shared/incident-access';
 import { bindAdmittedCallerIpKey, consumeSubRequestAdmission } from './_shared/sub-request-admission';
 import { bindCountryHistoryAccess, countryHistoryDays } from './_shared/country-history-access';
 import { hasCurrentEntitlementCoverage } from './_shared/entitlement-coverage';
@@ -2898,6 +2899,18 @@ export function createDomainGateway(
       : request;
     if (subRequestAdmission.status === 'admitted' && subRequestAdmission.callerIpKey) {
       bindAdmittedCallerIpKey(requestForHandler, subRequestAdmission.callerIpKey);
+    }
+    if (pathname.startsWith('/api/incidents/v1/')) {
+      const principal = rateLimitPrincipalUserId ?? sessionUserId;
+      const tier = isEnterpriseAuth ? 3 : usage.tier ?? (principal && isTierGated ? 1 : 0);
+      if (principal || isEnterpriseAuth) {
+        const principalScope = isEnterpriseAuth ? `enterprise:${hashKeySync(enterpriseCredential)}` : `user:${principal}`;
+        bindIncidentAccess(requestForHandler, {
+          tier,
+          commercialRedistributionAllowed: isEnterpriseAuth,
+          principalScope,
+        });
+      }
     }
     if (isCountryHistoryRpc) {
       const userId = sessionUserId ?? usage.sessionUserId;

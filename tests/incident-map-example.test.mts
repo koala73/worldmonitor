@@ -347,3 +347,39 @@ describe('developer incident map example (#12540)', () => {
     }
   });
 });
+
+it('keeps the last complete map through a page outage and restarts at page one', async () => {
+  const store = new IncidentMapStore();
+  const now = 1_780_000_200_000;
+  const complete = async () => ({ incidents: [makeProtoIncident()], syncCheckpoint: 'good' });
+  await store.backfill(complete, {}, now);
+  const partial = await store.backfill(async q => q.cursor
+    ? { upstreamUnavailable: true }
+    : { incidents: [], hasMore: true, nextCursor: 'next', syncCheckpoint: 'partial' }, {}, now);
+  assert.equal(partial.upstreamUnavailable, true);
+  assert.equal(partial.pinCount, 1);
+  assert.equal(store.checkpoint, 'good');
+  await store.reconcile(() => assert.fail('partial cursor resumed'), async q => {
+    assert.equal(q.cursor, undefined);
+    return complete();
+  }, {}, now);
+  assert.equal(store.getPublicState().upstreamUnavailable, false);
+});
+
+it('blocks equal-revision redelivery until REST confirms reentry, and ages out quiet pins', async () => {
+  const store = new IncidentMapStore();
+  const incident = makeProtoIncident();
+  const now = 1_780_000_200_000;
+  const list = async () => ({ incidents: [incident], syncCheckpoint: 'good' });
+  await store.backfill(list, {}, now);
+  store.removeIncident(incident.id, 1);
+  assert.equal(store.upsertIncident(incident), false);
+  const page = { caughtUp: true, nextCheckpoint: 'next' };
+  await store.reconcile(async () => ({ ...page, changes: [{ changeType: 'upsert', incident }] }), list, {}, now);
+  assert.equal(store.getPublicState().pinCount, 1);
+  await store.reconcile(async () => page, list, {}, now + 7 * 86400000);
+  assert.equal(store.getPublicState().pinCount, 0);
+  await store.backfill(list, { from: now - 300000 }, now);
+  await store.reconcile(async () => page, list, { from: now - 300000 }, now + 7 * 86400000);
+  assert.equal(store.getPublicState().pinCount, 1);
+});

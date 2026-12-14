@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { decodeFeedEntry } from './shared/rss-feed-codec.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -122,7 +123,7 @@ export async function readFeedRows(url, token, command = redisCommand, feeds = m
     const batch = keys.slice(index, index + FEED_READ_BATCH);
     const { result } = await withRetry(() => command(url, token, ['MGET', ...batch]), SEED_REDIS_RETRY_ATTEMPTS - 1);
     if (!Array.isArray(result) || result.length !== batch.length) throw new Error('feed cache read failed');
-    batch.forEach((key, position) => values.set(key, parse(result[position])));
+    batch.forEach((key, position) => values.set(key, decodeFeedEntry(parse(result[position]))));
   }
   return feeds.flatMap(feed => {
     const key = feed.keys.find(candidate => healthyFeedCacheEntry(values.get(candidate)));

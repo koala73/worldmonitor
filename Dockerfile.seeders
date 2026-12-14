@@ -33,6 +33,10 @@ COPY scripts/ ./scripts/
 # Read by the seeders' import graph outside scripts/
 # (tests/dockerfile-seeders-imports.test.mjs keeps this list complete).
 COPY shared/ ./shared/
+# tsx needs the root "type": "module" for the tracker and shared ESM imports.
+COPY package.json ./package.json
+COPY server/worldmonitor/incidents/tracker.ts server/worldmonitor/incidents/schema.ts server/worldmonitor/incidents/classify.ts server/worldmonitor/incidents/geolocate.ts ./server/worldmonitor/incidents/
+COPY server/worldmonitor/news/v1/_classifier.ts ./server/worldmonitor/news/v1/_classifier.ts
 COPY server/_shared/brief-fonts.generated.js ./server/_shared/brief-fonts.generated.js
 COPY server/_shared/brief-render.js ./server/_shared/brief-render.js
 COPY server/_shared/feelgood-classifier.js ./server/_shared/feelgood-classifier.js

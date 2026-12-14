@@ -1,3 +1,4 @@
+import { bindIncidentAccess } from '../server/_shared/incident-access';
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -1082,7 +1083,9 @@ describe('Incidents RPC — access control, quota, cache-key isolation, and sani
       }),
     );
 
-    const res = await incidentsHandler.listIncidents(makeContext(), {
+    const ctx = makeContext();
+    bindIncidentAccess(ctx.request, PRO_SCOPE);
+    const res = await incidentsHandler.listIncidents(ctx, {
       euOnly: true,
       countries: ['DE'],
       from: BASE_NOW - DAY_MS,
@@ -1172,17 +1175,8 @@ describe('Incidents RPC — access control, quota, cache-key isolation, and sani
     );
 
     const corItem = page1.incidents.find((i) => i.id === 'inc_corroborated_revoked_01');
-    assert.ok(corItem);
-    assert.ok(
-      !corItem.sources.some((s) => s.originalUrl === 'https://revoked.example.eu/story-1'),
-      'revoked citation URL must be stripped from corroborated incidents',
-    );
-    assert.ok(
-      !JSON.stringify(corItem).includes('Revoked Source Title Must Not Leak'),
-      'revoked citation title must not leak',
-    );
-    assert.equal(corItem.corroboration?.totalReportCount, corItem.sources.length);
-    assert.equal(corItem.corroboration?.independentFamilyCount, corItem.corroboration?.families.length);
+    assert.equal(corItem, undefined, 'withhold merged output until source revocation is reconciled');
+    assert.equal(page1.coverage?.filteredOut?.revoked, 1);
 
     // Advance clock by 5 seconds and follow cursor with omitted from/to.
     const page2 = await executeListIncidents(

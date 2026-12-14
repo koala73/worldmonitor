@@ -1,64 +1,119 @@
 #!/usr/bin/env node
-/**
- * Production incident webhook dispatch worker (#12540).
- * Reads the unified public safety incident snapshot via defaultIncidentDataSource,
- * evaluates active incident webhook subscriptions stored in Redis, delivers signed
- * HMAC-SHA256 `incident_update` webhooks, and persists updated checkpoints/states.
- */
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { getCachedJson, setCachedJson } from '../server/_shared/redis.ts';
+import { readCachedJson, setCachedJson } from '../server/_shared/redis.ts';
 import { getIncidentDataSource } from '../server/worldmonitor/incidents/v1/store.ts';
-import {
-  dispatchIncidentWebhookCycle,
-  parseChangeFilter,
-} from '../server/worldmonitor/incidents/v1/webhooks.ts';
+import { dispatchIncidentWebhookCycle, parseChangeFilter } from '../server/worldmonitor/incidents/v1/webhooks.ts';
+import { decrypt } from './lib/crypto.cjs';
+import { resolveWebhookSigningSecret } from './lib/notification-webhook-signing.cjs';
+import transport from './lib/notification-webhook-ssrf.cjs';
 
-export const INCIDENT_WEBHOOK_SUBSCRIPTIONS_REDIS_KEY = 'incidents:webhooks:v1:subscriptions';
-const SUBSCRIPTIONS_TTL_SECONDS = 30 * 24 * 60 * 60;
+const require = createRequire(import.meta.url);
+const progressKey = id => `incidents:webhooks:v1:progress:${id}`;
+
+async function relayRead(path, userId) {
+  const site = process.env.CONVEX_SITE_URL ?? process.env.CONVEX_URL?.replace('.convex.cloud', '.convex.site');
+  const response = await fetch(`${site}/relay/${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.CONVEX_NOTIFICATION_RELAY_SECRET}`,
+      'Content-Type': 'application/json',
+      'User-Agent': 'worldmonitor-relay/1.0',
+    },
+    body: JSON.stringify({ userId }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`Incident ${path} HTTP ${response.status}`);
+  return response.json();
+}
+
+async function subscriptionFor(rule) {
+  const { userId, variant } = rule;
+  const { tier } = await relayRead('entitlement', userId);
+  if (!Number.isInteger(tier) || tier < 1) return null;
+  // Read without deliveryChannels. Merely polling must not start a delivery attempt.
+  const channels = await relayRead('channels', userId);
+  const channel = channels.find(c => c.channelType === 'webhook' && c.verified === true && c.userId === userId);
+  if (!channel?.webhookSecret || !channel.webhookEnvelope) return null;
+  const signingSecret = resolveWebhookSigningSecret(decrypt, channel.webhookSecret);
+  if (!signingSecret) return null;
+  const filter = parseChangeFilter({ countries: rule.countries });
+  const subscriptionId = createHash('sha256').update(JSON.stringify([
+    userId, variant, channel._id, channel.linkedAt, filter.countries,
+  ])).digest('hex');
+  const read = await readCachedJson(progressKey(subscriptionId));
+  if (read.status === 'error') throw read.error;
+  const progress = read.status === 'hit' ? read.value : null;
+  if (progress !== null && (!progress?.checkpoint || typeof progress.state?.enabled !== 'boolean')) {
+    throw new Error('Invalid incident webhook progress');
+  }
+  return {
+    subscriptionId, userId, variant, webhookUrl: decrypt(channel.webhookEnvelope), signingSecret, filter,
+    accessScope: { tier, principalScope: `user:${userId}`, commercialRedistributionAllowed: false },
+    checkpoint: progress?.checkpoint ?? '',
+    state: progress?.state ?? { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+  };
+}
+
+async function saveProgress({ subscriptionId, checkpoint, state }) {
+  const saved = await setCachedJson(progressKey(subscriptionId), { checkpoint, state }, 30 * 86400);
+  if (!saved) throw new Error('Incident webhook progress write failed');
+}
+
+async function postWebhook(url, init) {
+  const safe = await transport.assertNotificationWebhookDeliveryUrlSafe(url);
+  return transport.postJsonWithPinnedAddress(safe.url, init.body, init.headers, safe.resolvedAddresses);
+}
 
 export async function runIncidentWebhookDispatch(opts = {}) {
-  const now = opts.now ?? (() => Date.now());
+  const now = opts.now ?? Date.now;
   const dataSource = opts.dataSource ?? getIncidentDataSource();
-  const loadSubscriptions = opts.loadSubscriptions ?? (async () => {
-    const raw = await getCachedJson(INCIDENT_WEBHOOK_SUBSCRIPTIONS_REDIS_KEY, true);
-    return Array.isArray(raw) ? raw : [];
-  });
-  const saveSubscriptions = opts.saveSubscriptions ?? (async (subs) => {
-    await setCachedJson(INCIDENT_WEBHOOK_SUBSCRIPTIONS_REDIS_KEY, subs, SUBSCRIPTIONS_TTL_SECONDS);
-  });
-
+  const rules = opts.loadSubscriptions ? await opts.loadSubscriptions()
+    : (await require('./notification-relay.cjs').fetchEnabledRules()).filter(rule =>
+      rule.enabled === true && rule.channels?.includes('webhook') && rule.eventTypes?.includes('incident_update'));
+  if (!rules.length) return { summaries: [], snapshotUnavailable: false };
   const snapshot = await dataSource.loadSnapshot(now());
-  const rawSubs = await loadSubscriptions();
-  const normalizedSubs = rawSubs.map((sub) => ({
-    ...sub,
-    filter: typeof sub.filter?.emptyCountryIntersection === 'boolean' ? sub.filter : parseChangeFilter(sub.filter ?? {}),
-  }));
+  if (snapshot.storeUnavailable) return { summaries: [], snapshotUnavailable: true };
 
-  const { summaries, updatedSubscriptions } = await dispatchIncidentWebhookCycle(
-    normalizedSubs,
-    snapshot,
-    {
-      now,
-      fetchImpl: opts.fetchImpl,
-      sleep: opts.sleep,
-      retryPolicy: opts.retryPolicy,
-    },
-  );
-
-  if (updatedSubscriptions.length > 0) {
-    await saveSubscriptions(updatedSubscriptions);
+  const summaries = [];
+  const failures = [];
+  for (const rule of rules) {
+    try {
+      const sub = opts.loadSubscriptions ? rule : await subscriptionFor(rule);
+      if (!sub) continue;
+      if (!opts.loadSubscriptions && !sub.state.enabled) {
+        await saveProgress(sub);
+        continue;
+      }
+      const result = await dispatchIncidentWebhookCycle([sub], snapshot, {
+        now, sleep: opts.sleep, retryPolicy: opts.retryPolicy,
+        fetchImpl: opts.fetchImpl ?? postWebhook,
+        reserveDelivery: opts.loadSubscriptions ? undefined : async () => {
+          const { tryReserveRelayWebhookSlot } = require('./notification-relay.cjs');
+          return (await tryReserveRelayWebhookSlot(sub.userId, sub.accessScope.tier)).allowed;
+        },
+        saveProgress: opts.saveSubscriptions ? undefined : saveProgress,
+      });
+      if (opts.saveSubscriptions) await opts.saveSubscriptions(result.updatedSubscriptions);
+      summaries.push(...result.summaries);
+    } catch (error) {
+      failures.push(error);
+    }
   }
-
-  return { summaries, snapshotUnavailable: snapshot.storeUnavailable };
+  if (failures.length) throw new AggregateError(failures, 'Incident webhook dispatch failed');
+  return { summaries, snapshotUnavailable: false };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const result = await runIncidentWebhookDispatch();
-  console.log(JSON.stringify({
-    ok: true,
-    snapshotUnavailable: result.snapshotUnavailable,
-    subscriptions: result.summaries.length,
-    delivered: result.summaries.reduce((acc, s) => acc + s.deliveredCount, 0),
-    failed: result.summaries.reduce((acc, s) => acc + s.failedCount, 0),
-  }));
+  try {
+    const { summaries, snapshotUnavailable } = await runIncidentWebhookDispatch();
+    const failed = summaries.reduce((n, s) => n + s.failedCount, 0);
+    const ok = !snapshotUnavailable && !failed;
+    console.log(JSON.stringify({ ok, snapshotUnavailable, subscriptions: summaries.length, failed }));
+    if (!ok) process.exitCode = 1;
+  } catch {
+    console.error('Incident webhook dispatch failed');
+    process.exitCode = 1;
+  }
 }

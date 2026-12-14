@@ -5,13 +5,15 @@ description: "Unified public safety incident API, incremental change sync, signe
 
 This page answers one question: how do I integrate real-time public safety incidents and global risk signals into an application or map? World Monitor exposes a unified public safety incident API alongside specialized conflict, unrest, news, and history feeds through REST, an MCP server, official SDKs, and HMAC-SHA256 signed webhooks. Plans are self-serve at [worldmonitor.app/pro](https://www.worldmonitor.app/pro).
 
+> The unified incident producer and webhook dispatcher require separate provisioning. Confirm coverage for each country before relying on results.
+
 ## Choosing between reports, incidents, and history
 
 Pick the feed by the job so you do not mix raw single-source headlines with deduplicated incidents or long-term archives:
 
 | Job | REST route | MCP tool | Record | When to use |
 | --- | --- | --- | --- | --- |
-| Deduplicated live public safety incidents (France & EU-27) | `GET /api/incidents/v1/list-incidents`, `GET /api/incidents/v1/list-incident-changes`, `GET /api/incidents/v1/get-incident-coverage` | — | Unified incident | Live maps, alerting, and operations needing one deduplicated record per real-world incident, precision/uncertainty labels, lifecycle transitions, and signed webhooks. |
+| Deduplicated public safety incidents (France pilot, EU-27 filters) | `GET /api/incidents/v1/list-incidents`, `GET /api/incidents/v1/list-incident-changes`, `GET /api/incidents/v1/get-incident-coverage` | — | Unified incident | Live maps, alerting, and operations needing one deduplicated record per real-world incident, precision/uncertainty labels, lifecycle transitions, and signed webhooks. |
 | Raw breaking reports & headlines | `GET /api/news/v1/list-feed-digest` | `get_news_clusters` | News item / cluster | Early media monitoring and outlet-level coverage where you want individual headlines before incident corroboration. |
 | Geolocated armed-conflict events | `GET /api/conflict/v1/list-ucdp-events` | `get_conflict_events` | UCDP event | Trailing-year academic armed-conflict dataset (publishes with a multi-week lag). |
 | Geolocated protests, riots, and strikes | `GET /api/unrest/v1/list-unrest-events` | `get_conflict_events` | Unrest event | Short-window GDELT media-signal unrest feed (last ~2 hours on worldmonitor.app). |
@@ -37,7 +39,7 @@ curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
   --data-urlencode "statuses=new" \
   --data-urlencode "statuses=developing" \
   --data-urlencode "bbox=1.44,48.12,3.56,49.24" \
-  --data-urlencode "from=1780000000000" \
+  --data-urlencode "from=$(( ($(date +%s) - 86400) * 1000 ))" \
   --data-urlencode "time_field=occurred_at" \
   --data-urlencode "page_size=50"
 ```
@@ -68,7 +70,7 @@ curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
 | `categories`, `min_severity`, `statuses`, `min_confidence` | Filter by incident class, minimum severity (`low`, `medium`, `high`, `critical`), lifecycle (`new`, `developing`, `resolved`, `withdrawn`), and minimum confidence (`low`, `medium`, `confirmed`). |
 | Pagination & cursor TTL | `page_size` defaults to `50` (maximum `100`). Snapshot `nextCursor` values expire after **1 hour** and are bound to the normalized filter and access scope. |
 | Incremental sync & checkpoint TTL | Pass `syncCheckpoint` to `GET /api/incidents/v1/list-incident-changes` with the exact same filters. Checkpoints expire after **24 hours**; on HTTP `400` (`CURSOR_EXPIRED` / `CURSOR_FILTER_MISMATCH` / `CURSOR_ACCESS_MISMATCH`), re-run `list-incidents` from page 1. |
-| Retention & latency | Unified incidents retain a **30-day** rolling window (`retentionDays`). Official and corroborated updates surface within minutes of ingestion; inspect `coverage.state` (`healthy`, `partial`, `stale`, `outage`, `unsupported`) and `upstreamUnavailable` on every response. |
+| Retention & latency | The planned worker refreshes twice an hour and keeps up to **seven days** of data. Retention can be shorter near expiry. Production latency is unverified. Always inspect `coverage.state` (`healthy`, `partial`, `stale`, `outage`, `unsupported`) and `upstreamUnavailable` on every response. |
 
 ### Source methodology and permitted reuse
 
@@ -80,10 +82,10 @@ Commercial redistribution and restricted-source access follow your plan's entitl
 
 Signed incident webhooks reuse World Monitor's existing HMAC-SHA256 webhook delivery contract (`X-WM-Signature`, `X-WM-Timestamp`, `X-WM-Delivery-Id`, `X-WM-Event: incident_update`, envelope version `"1"`). See [Notifications & Integrations](/api-notifications#incident-update-webhooks) for the full payload schema and constant-time verification code.
 
-- **Exact REST filter parity**: Subscriptions evaluate the same country, EU-27, bbox, radius, severity, category, lifecycle, confidence, and approximate/unknown location rules as `list-incidents` and `list-incident-changes`.
-- **Upserts, withdrawals, and filter exits**: Every event carries `eventId`, `subscriptionId`, `incidentId`, `revision`, `changeKind` (`upsert`, `withdrawn`, or `removed`), `timestamp`, and `recovery.checkpoint`. Moving an incident out of a bounding box, lowering its severity below threshold, withdrawing it, or revoking/restricting its source emits `withdrawn` or `removed` with `incident: null`.
-- **Delivery guarantees and retries**: At-least-once delivery with a unique `X-WM-Delivery-Id` per attempt and a stable `eventId` across retries. Requests time out after **10 seconds**, retry transient errors (`408`, `429`, `5xx`, network/timeout) up to **5 attempts** with exponential backoff (`1s`, `2s`, `4s`, `8s`, `16s`, capped at `30s`), and disable the channel immediately on `401`, `403`, `404`, or `410` (or after **10 consecutive failures** spanning at least **24 hours**).
-- **Idempotency and outage recovery**: Deduplicate on `X-WM-Delivery-Id` and `payload.eventId`, ignore revisions older than your stored `revision` for an `incidentId`, and persist `payload.recovery.checkpoint`. After a receiver outage, call `GET /api/incidents/v1/list-incident-changes?checkpoint=<checkpoint>` with the subscription's filters until `caughtUp: true`; if the checkpoint expired (> 24 hours), run a full `list-incidents` backfill.
+- **Subscription filters** — The notification rule supplies the country list. Other filters use the REST defaults. Run a full initial backfill and apply any additional map filters locally.
+- **Upserts, withdrawals, and filter exits** — Each event includes the incident ID, revision, change kind and a recovery checkpoint from before that change. An incident leaving the selected countries or losing source access emits a removal with a null incident body.
+- **Delivery guarantees and retries**: At-least-once delivery with a unique `X-WM-Delivery-Id` per attempt and a stable `eventId` across retries. Requests time out after **10 seconds**, retry transient errors (`408`, `429`, `5xx`, network/timeout) up to **5 attempts** with exponential backoff (`1s`, `2s`, `4s`, `8s`, `16s`, capped at `30s`), and disable the incident subscription immediately on `401`, `403`, `404`, or `410` (or after **10 consecutive failures** spanning at least **24 hours**).
+- **Idempotency and outage recovery**: Deduplicate on `X-WM-Delivery-Id` and `payload.eventId`, ignore revisions older than your stored `revision` for an `incidentId`, and persist `payload.recovery.checkpoint`. After a receiver outage, call `GET /api/incidents/v1/list-incident-changes?checkpoint=<checkpoint>` with the subscription's filters until `caughtUp: true`; if the checkpoint expired (> 24 hours), run a full `list-incidents` backfill. If the relay checkpoint also expired, reconnect the webhook and install the new signing secret to resume delivery.
 
 ## Developer map integration example
 

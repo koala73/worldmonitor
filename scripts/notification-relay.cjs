@@ -3399,6 +3399,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  fetchEnabledRules,
   processEvent,
   // Exported so the AI routing policy suite drives the real impact path.
   generateEventImpact,

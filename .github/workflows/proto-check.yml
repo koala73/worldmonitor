@@ -60,6 +60,7 @@ env:
     server/_shared/cache-contract.ts
     server/_shared/client-ip.ts
     server/_shared/country-history-access.ts
+    server/_shared/incident-access.ts
     server/_shared/deprecation-policy.ts
     server/_shared/desktop-key-meter.ts
     server/_shared/desktop-key-principal.ts

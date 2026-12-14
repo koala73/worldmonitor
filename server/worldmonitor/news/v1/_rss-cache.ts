@@ -1,3 +1,17 @@
+import { decodeFeedEntry } from '../../../../scripts/shared/rss-feed-codec.mjs';
+import { getCachedJsonBatch } from '../../../_shared/redis';
+
+export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown>> {
+  const entries = await getCachedJsonBatch(keys);
+  for (const [key, value] of entries) {
+    if (!key.startsWith('rss:feed:')) continue;
+    const decoded = decodeFeedEntry(value);
+    if (decoded == null) entries.delete(key);
+    else entries.set(key, decoded);
+  }
+  return entries;
+}
+
 export function rssFeedCacheKey(variant: string, url: string): string {
   return `rss:feed:v11:${variant}:${url}`;
 }

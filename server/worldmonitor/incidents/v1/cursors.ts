@@ -1,8 +1,9 @@
-import { hashString } from '../../../_shared/hash';
+import { readCachedJson, setCachedJson } from '../../../_shared/redis';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
 import type { Incident, IncidentChange } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
 import type { IncidentRecord } from '../schema';
 import {
+  DEFAULT_WINDOW_DAYS,
   computeAccessScopeHash,
   computeFilterHash,
   computeSyncFilterHash,
@@ -18,8 +19,10 @@ import {
 export const SNAPSHOT_CURSOR_TTL_MS = 60 * 60 * 1000; // 1 hour
 export const SYNC_CHECKPOINT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const MAX_CHECKPOINT_TOKEN_LENGTH = 8192;
-const EXACT_MATCHED_IDS_LIMIT = 80;
-const HASHED_MATCHED_IDS_LIMIT = 500;
+const MAX_SNAPSHOT_TOKEN_LENGTH = 4096;
+const MEMBERSHIP_PREFIX = 'incidents:membership:v1:';
+type Member = readonly [id: string, revision: number, hiddenSources?: string];
+type Membership = { members: readonly Member[] } | { compressed: string } | { key: string };
 const TOKEN_SIGNING_DOMAIN = 'wm-incidents-cursor-v1';
 
 export interface SnapshotCursorPayload {
@@ -33,9 +36,8 @@ export interface SnapshotCursorPayload {
   readonly hasExplicitFrom: boolean;
   readonly hasExplicitTo: boolean;
   readonly timeField: TimeField;
-  readonly lastTime: number;
-  readonly lastUpdatedAt: number;
-  readonly lastId: string;
+  readonly offset: number;
+  readonly membership: Membership;
   readonly snapshotWatermarkUpdatedAt: number;
   readonly snapshotWatermarkRevision: number;
   readonly snapshotWatermarkId: string;
@@ -53,6 +55,8 @@ export interface SyncCheckpointPayload {
   readonly timeField?: TimeField;
   readonly fromMs?: number;
   readonly toMs?: number;
+  readonly membership?: Membership;
+  // Legacy webhook bootstrap payloads have no timeField or per-record revisions.
   readonly matchedIds?: readonly string[];
   readonly matchedHashes?: string;
   readonly membershipTruncated?: boolean;
@@ -89,6 +93,8 @@ function fromBase64Url(encoded: string): string {
   return new TextDecoder().decode(bytes);
 }
 
+const ephemeralSecret = crypto.randomUUID();
+
 function resolveTokenSigningSecret(): string {
   const env = typeof process !== 'undefined' && process.env ? process.env : undefined;
   return (
@@ -96,7 +102,7 @@ function resolveTokenSigningSecret(): string {
     || env?.WORLDMONITOR_API_SECRET
     || env?.CONVEX_SERVER_SHARED_SECRET
     || env?.UPSTASH_REDIS_REST_TOKEN
-    || 'wm-incidents-dev-cursor-secret-v1'
+    || ephemeralSecret
   );
 }
 
@@ -134,25 +140,69 @@ function timingSafeEqualStrings(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function encodeMembership(ids: readonly string[]): {
-  matchedIds?: readonly string[];
-  matchedHashes?: string;
-  membershipTruncated?: boolean;
-} {
-  const sorted = [...new Set(ids)].sort();
-  if (sorted.length <= EXACT_MATCHED_IDS_LIMIT) {
-    return { matchedIds: sorted };
+function member(record: IncidentRecord, revokedUrls: ReadonlySet<string>): Member {
+  // Source order is fixed within a revision. Store only positions, never revoked URLs.
+  const hidden = revokedUrls.size
+    ? record.sources.flatMap((source, index) => source.originalUrl && revokedUrls.has(source.originalUrl) ? [index] : []).join(',')
+    : '';
+  return hidden ? [record.id, record.revision, hidden] : [record.id, record.revision];
+}
+
+// Webhook subscriptions share this exact baseline but have no snapshot time bounds.
+export function encodeIncidentMembership(records: readonly IncidentRecord[], revokedUrls: ReadonlySet<string>): Promise<Membership> {
+  return encodeMembership(records.map(record => member(record, revokedUrls)));
+}
+
+async function membershipKey(json: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(json));
+  return MEMBERSHIP_PREFIX + bytesToBase64Url(new Uint8Array(digest));
+}
+
+async function encodeMembership(members: readonly Member[]): Promise<Membership> {
+  const json = JSON.stringify(members);
+  // Reserve room for both cursor envelopes, including base64 expansion and HMAC.
+  if (new TextEncoder().encode(json).length <= 1800) return { members };
+  const stream = new Response(json).body!.pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  if (bytes.length <= 1350) return { compressed: btoa(String.fromCharCode(...bytes)) };
+
+  const key = await membershipKey(json);
+  if (!await setCachedJson(key, members, SYNC_CHECKPOINT_TTL_MS / 1000)) {
+    throw new Error('Unable to persist incident checkpoint membership');
   }
-  if (sorted.length <= HASHED_MATCHED_IDS_LIMIT) {
-    return { matchedHashes: sorted.map((id) => hashString(id)).join(',') };
+  return { key };
+}
+
+function restart(field: 'cursor' | 'checkpoint'): never {
+  throw new ValidationError([{
+    field,
+    description: 'CURSOR_EXPIRED: exact membership unavailable; re-bootstrap via list-incidents',
+  }]);
+}
+
+async function readMembership(state: Membership, field: 'cursor' | 'checkpoint'): Promise<readonly Member[]> {
+  if (!state) return restart(field);
+  if ('members' in state) return state.members;
+  if ('compressed' in state) {
+    const bytes = Uint8Array.from(atob(state.compressed), c => c.charCodeAt(0));
+    const stream = new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(stream).json() as Member[];
   }
-  return { membershipTruncated: true };
+  const result = await readCachedJson(state.key);
+  if (result.status === 'error') throw result.error;
+  if (result.status !== 'hit' || !Array.isArray(result.value)
+    || await membershipKey(JSON.stringify(result.value)) !== state.key) return restart(field);
+  return result.value as Member[];
 }
 
 export async function encodeOpaqueToken(payload: TokenPayload): Promise<string> {
   const bodyB64 = toBase64Url(JSON.stringify(payload));
   const sig = await signTokenBody(bodyB64);
-  return `${bodyB64}.${sig}`;
+  const token = `${bodyB64}.${sig}`;
+  if (token.length > (payload.kind === 'snapshot' ? MAX_SNAPSHOT_TOKEN_LENGTH : MAX_CHECKPOINT_TOKEN_LENGTH)) {
+    throw new Error('Incident token exceeds RPC length limit');
+  }
+  return token;
 }
 
 export async function decodeOpaqueToken(raw: string, field: 'cursor' | 'checkpoint'): Promise<TokenPayload> {
@@ -280,15 +330,6 @@ export function compareSnapshotOrder(a: IncidentRecord, b: IncidentRecord, timeF
   return a.id.localeCompare(b.id);
 }
 
-function isAfterSnapshotCursor(record: IncidentRecord, cursor: SnapshotCursorPayload): boolean {
-  const t = incidentSortTimeMs(record, cursor.timeField);
-  if (t < cursor.lastTime) return true;
-  if (t > cursor.lastTime) return false;
-  if (record.timestamps.updatedAt < cursor.lastUpdatedAt) return true;
-  if (record.timestamps.updatedAt > cursor.lastUpdatedAt) return false;
-  return record.id.localeCompare(cursor.lastId) > 0;
-}
-
 export interface SnapshotPaginationResult {
   readonly pageRecords: readonly IncidentRecord[];
   readonly totalMatched: number;
@@ -298,33 +339,31 @@ export interface SnapshotPaginationResult {
   readonly snapshotAt: number;
 }
 
-/**
- * Paginates matched incidents deterministically using keyset continuation bound
- * to the snapshot watermark, filter hash, and caller access scope.
- *
- * Freezing `snapshotAt` and the initial `snapshotWatermark` ensures late arrivals
- * and mid-pagination updates never get silently skipped or advance the sync baseline
- * past revisions the client has not received; they are delivered cleanly when the
- * caller resumes via `syncCheckpoint` on `list-incident-changes`.
- */
+// Freeze order and revisions once. Recheck visibility against the live, filtered
+// records on each page so a revoked payload can never be replayed from storage.
 export async function paginateIncidentsSnapshot(
   matchedRecords: readonly IncidentRecord[],
   filter: NormalizedIncidentFilter,
   accessScope: AccessScope,
   nowMs: number,
   activeCursor: SnapshotCursorPayload | null,
+  revokedUrls: ReadonlySet<string> = new Set(),
 ): Promise<SnapshotPaginationResult> {
-  const snapshotAt = activeCursor ? activeCursor.snapshotAt : nowMs;
-  const frozen = matchedRecords
-    .filter((record) => record.timestamps.firstSeenAt <= snapshotAt)
-    .sort((a, b) => compareSnapshotOrder(a, b, filter.timeField));
-
-  const remaining = activeCursor
-    ? frozen.filter((record) => isAfterSnapshotCursor(record, activeCursor))
-    : frozen;
-
-  const pageRecords = remaining.slice(0, filter.pageSize);
-  const hasMore = remaining.length > filter.pageSize;
+  const snapshotAt = activeCursor?.snapshotAt ?? nowMs;
+  const frozen = activeCursor
+    ? await readMembership(activeCursor.membership, 'cursor')
+    : matchedRecords.filter(record => record.timestamps.firstSeenAt <= snapshotAt)
+      .sort((a, b) => compareSnapshotOrder(a, b, filter.timeField))
+      .map(record => member(record, revokedUrls));
+  const membership = activeCursor?.membership ?? await encodeMembership(frozen);
+  const current = new Map<string, IncidentRecord>(matchedRecords.map(record => [record.id, record]));
+  const pageRecords: IncidentRecord[] = [];
+  let offset = activeCursor?.offset ?? 0;
+  while (offset < frozen.length && pageRecords.length < filter.pageSize) {
+    const record = current.get(frozen[offset++]![0]);
+    if (record) pageRecords.push(record);
+  }
+  const hasMore = offset < frozen.length;
 
   const filterHash = computeFilterHash(filter);
   const accessHash = computeAccessScopeHash(accessScope);
@@ -340,7 +379,8 @@ export async function paginateIncidentsSnapshot(
     watermarkUpdatedAt = 0;
     watermarkRevision = 0;
     watermarkId = '';
-    for (const record of frozen) {
+    for (const record of matchedRecords) {
+      if (record.timestamps.firstSeenAt > snapshotAt) continue;
       const u = record.timestamps.updatedAt;
       if (u > snapshotAt) continue;
       if (
@@ -360,7 +400,6 @@ export async function paginateIncidentsSnapshot(
 
   let nextCursor = '';
   if (hasMore && pageRecords.length > 0) {
-    const last = pageRecords[pageRecords.length - 1]!;
     nextCursor = await encodeOpaqueToken({
       v: 1,
       kind: 'snapshot',
@@ -372,17 +411,14 @@ export async function paginateIncidentsSnapshot(
       hasExplicitFrom: filter.hasExplicitFrom,
       hasExplicitTo: filter.hasExplicitTo,
       timeField: filter.timeField,
-      lastTime: incidentSortTimeMs(last, filter.timeField),
-      lastUpdatedAt: last.timestamps.updatedAt,
-      lastId: last.id,
+      offset,
+      membership,
       snapshotWatermarkUpdatedAt: watermarkUpdatedAt,
       snapshotWatermarkRevision: watermarkRevision,
       snapshotWatermarkId: watermarkId,
-      expiresAt: nowMs + SNAPSHOT_CURSOR_TTL_MS,
+      expiresAt: snapshotAt + SNAPSHOT_CURSOR_TTL_MS,
     });
   }
-
-  const membership = encodeMembership(frozen.map((r) => r.id));
 
   const syncCheckpoint = await encodeOpaqueToken({
     v: 1,
@@ -395,9 +431,9 @@ export async function paginateIncidentsSnapshot(
     timeField: filter.timeField,
     ...(filter.hasExplicitFrom ? { fromMs: filter.from } : {}),
     ...(filter.hasExplicitTo ? { toMs: filter.to } : {}),
-    ...membership,
+    membership,
     issuedAt: snapshotAt,
-    expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
+    expiresAt: snapshotAt + SYNC_CHECKPOINT_TTL_MS,
   });
 
   return {
@@ -466,47 +502,42 @@ export async function computeIncidentChanges(
   toProto: (record: IncidentRecord) => Incident,
   nowMs: number,
 ): Promise<IncrementalChangesResult> {
-  const exactKnownIds = checkpoint.matchedIds ? new Set(checkpoint.matchedIds) : null;
-  const knownHashes = checkpoint.matchedHashes
-    ? new Set(checkpoint.matchedHashes.split(',').filter(Boolean))
-    : null;
-
-  const wasPreviouslyMatched = (record: IncidentRecord): boolean => {
-    if (exactKnownIds !== null) return exactKnownIds.has(record.id);
-    if (knownHashes !== null) return knownHashes.has(hashString(record.id));
-    // Truncated fallback (>500 IDs): treat pre-watermark records as potentially previously matched.
-    return record.timestamps.firstSeenAt <= checkpoint.watermarkUpdatedAt;
-  };
-
-  const effectiveFilter = {
-    ...filter,
-    ...(checkpoint.timeField ? { timeField: checkpoint.timeField } : {}),
-    ...(checkpoint.fromMs !== undefined ? { from: checkpoint.fromMs } : {}),
-    ...(checkpoint.toMs !== undefined ? { to: checkpoint.toMs } : {}),
-  };
-
-  const byId = new Map<string, IncidentRecord>();
-  const currentMatchedIds: string[] = [];
-  for (const rec of allRecords) {
-    byId.set(rec.id, rec);
+  const previous = new Map<string, Member>();
+  if (checkpoint.membership) {
+    for (const entry of await readMembership(checkpoint.membership, 'checkpoint')) previous.set(entry[0], entry);
+  } else if (!checkpoint.timeField && checkpoint.matchedIds) {
+    // #12561 bootstraps webhooks with exact IDs only. Upgrade unchanged rows
+    // on the first poll. Never guess membership from hashes or truncated state.
+    for (const id of checkpoint.matchedIds) previous.set(id, [id, 0]);
+  } else {
+    return restart('checkpoint');
   }
 
+  const to = checkpoint.toMs ?? nowMs;
+  const effectiveFilter = checkpoint.timeField ? {
+    ...filter,
+    timeField: checkpoint.timeField,
+    from: checkpoint.fromMs ?? Math.max(0, to - DEFAULT_WINDOW_DAYS * 86_400_000),
+    to,
+  } : filter;
+  const current = new Map<string, Member>();
+  const seen = new Set<string>();
   const deltas: InternalChange[] = [];
 
   for (const record of allRecords) {
-    const wasMatched = wasPreviouslyMatched(record);
+    seen.add(record.id);
+    const prior = previous.get(record.id);
     const match = matchIncident(record, effectiveFilter, accessScope, revokedUrls, restrictedIncidentIds);
 
     if (match.matched) {
-      currentMatchedIds.push(record.id);
-      const isNewToFilter = !wasMatched;
-      const isUpdatedAfterWatermark = isAfterSyncWatermark(
-        record.timestamps.updatedAt,
-        record.revision,
-        record.id,
-        checkpoint,
-      );
-      if (isNewToFilter || isUpdatedAfterWatermark) {
+      const entry = member(record, revokedUrls);
+      current.set(record.id, entry);
+      const isNewToFilter = !prior;
+      const changed = prior?.[1] === 0
+        ? isAfterSyncWatermark(record.timestamps.updatedAt, record.revision, record.id, checkpoint)
+        : prior?.[1] !== entry[1] || prior[2] !== entry[2];
+      if (!changed && prior?.[1] === 0) previous.set(record.id, entry);
+      if (isNewToFilter || changed) {
         deltas.push({
           changeType: record.lifecycle === 'withdrawn' ? 'withdrawn' : 'upsert',
           incidentId: record.id,
@@ -523,11 +554,7 @@ export async function computeIncidentChanges(
     }
 
     const isProhibited = match.reason === 'revoked' || match.reason === 'restricted_rights';
-    // Truncated (>500 IDs) checkpoints have unknown membership; never guess previous
-    // delivery or emit per-record removal deltas that could disclose out-of-filter IDs.
-    const shouldEmitExit = (exactKnownIds !== null || knownHashes !== null) && wasMatched;
-
-    if (shouldEmitExit) {
+    if (prior) {
       if (!isProhibited && (record.lifecycle === 'withdrawn' || record.tombstone)) {
         deltas.push({
           changeType: 'withdrawn',
@@ -562,21 +589,19 @@ export async function computeIncidentChanges(
   }
 
   // Handle records that disappeared completely from the backing store (e.g., retention prune).
-  if (checkpoint.matchedIds) {
-    for (const prevId of checkpoint.matchedIds) {
-      if (!byId.has(prevId)) {
-        deltas.push({
-          changeType: 'removed',
-          incidentId: prevId,
-          revision: 0,
-          changeKind: 'tombstoned',
-          occurredAt: 0,
-          updatedAt: Math.max(nowMs, checkpoint.watermarkUpdatedAt),
-          reason: 'expired_or_purged',
-          replacementIds: [],
-          record: null,
-        });
-      }
+  for (const prevId of previous.keys()) {
+    if (!seen.has(prevId)) {
+      deltas.push({
+        changeType: 'removed',
+        incidentId: prevId,
+        revision: 0,
+        changeKind: 'tombstoned',
+        occurredAt: 0,
+        updatedAt: Math.max(nowMs, checkpoint.watermarkUpdatedAt),
+        reason: 'expired_or_purged',
+        replacementIds: [],
+        record: null,
+      });
     }
   }
 
@@ -594,25 +619,11 @@ export async function computeIncidentChanges(
   let nextWatermarkRevision = checkpoint.watermarkRevision;
   let nextWatermarkId = checkpoint.watermarkId;
 
-  const nextMatchedIdSet = exactKnownIds ? new Set(exactKnownIds) : null;
-  const nextMatchedHashSet = knownHashes ? new Set(knownHashes) : null;
-
+  // Advance only delivered rows. A later page can contain older timestamps.
   for (const delta of page) {
-    if (delta.changeType === 'upsert') {
-      nextMatchedIdSet?.add(delta.incidentId);
-      nextMatchedHashSet?.add(hashString(delta.incidentId));
-    } else if (delta.changeType === 'removed') {
-      nextMatchedIdSet?.delete(delta.incidentId);
-      nextMatchedHashSet?.delete(hashString(delta.incidentId));
-    } else if (delta.changeType === 'withdrawn') {
-      if (filter.statuses.includes('withdrawn')) {
-        nextMatchedIdSet?.add(delta.incidentId);
-        nextMatchedHashSet?.add(hashString(delta.incidentId));
-      } else {
-        nextMatchedIdSet?.delete(delta.incidentId);
-        nextMatchedHashSet?.delete(hashString(delta.incidentId));
-      }
-    }
+    const entry = current.get(delta.incidentId);
+    if (entry) previous.set(delta.incidentId, entry);
+    else previous.delete(delta.incidentId);
     if (
       delta.updatedAt > nextWatermarkUpdatedAt
       || (delta.updatedAt === nextWatermarkUpdatedAt && delta.revision > nextWatermarkRevision)
@@ -628,23 +639,6 @@ export async function computeIncidentChanges(
     }
   }
 
-  let nextMembership: {
-    matchedIds?: readonly string[];
-    matchedHashes?: string;
-    membershipTruncated?: boolean;
-  };
-  if (!hasMore) {
-    nextMembership = encodeMembership(currentMatchedIds);
-  } else if (nextMatchedIdSet !== null) {
-    nextMembership = encodeMembership([...nextMatchedIdSet]);
-  } else if (nextMatchedHashSet !== null) {
-    nextMembership = nextMatchedHashSet.size <= HASHED_MATCHED_IDS_LIMIT
-      ? { matchedHashes: [...nextMatchedHashSet].sort().join(',') }
-      : { membershipTruncated: true };
-  } else {
-    nextMembership = { membershipTruncated: true };
-  }
-
   const nextCheckpoint = await encodeOpaqueToken({
     v: 1,
     kind: 'sync',
@@ -656,7 +650,7 @@ export async function computeIncidentChanges(
     ...(checkpoint.timeField ? { timeField: checkpoint.timeField } : {}),
     ...(checkpoint.fromMs !== undefined ? { fromMs: checkpoint.fromMs } : {}),
     ...(checkpoint.toMs !== undefined ? { toMs: checkpoint.toMs } : {}),
-    ...nextMembership,
+    membership: await encodeMembership([...previous.values()]),
     issuedAt: nowMs,
     expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
   });

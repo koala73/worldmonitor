@@ -1,15 +1,17 @@
 import { hashString } from '../../../_shared/hash';
-import type { Incident, IncidentChange } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
+import { ValidationError, type Incident, type IncidentChange } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
 import type { IncidentRecord } from '../schema';
 import {
   SYNC_CHECKPOINT_TTL_MS,
   computeIncidentChanges,
   decodeOpaqueToken,
   encodeOpaqueToken,
+  encodeIncidentMembership,
   verifySyncCheckpoint,
   type SyncCheckpointPayload,
 } from './cursors';
 import {
+  DEFAULT_WINDOW_DAYS,
   computeAccessScopeHash,
   computeSyncFilterHash,
   isAccessScopeEntitledForIncidents,
@@ -125,6 +127,8 @@ export interface IncidentWebhookDeliverDeps {
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly randomId?: () => string;
+  readonly reserveDelivery?: () => Promise<boolean>;
+  readonly saveProgress?: (sub: IncidentWebhookSubscription) => Promise<void>;
   readonly retryPolicy?: Partial<IncidentWebhookRetryPolicy>;
 }
 
@@ -254,15 +258,17 @@ export async function createInitialSubscriptionCheckpoint(
       deduped.set(record.id, record);
     }
   }
-  const matchedIds: string[] = [];
+  const matchedRecords: IncidentRecord[] = [];
+  const windowed = { ...filter, timeField: 'occurred_at' as const,
+    from: Math.max(0, nowMs - DEFAULT_WINDOW_DAYS * 86_400_000), to: nowMs };
   let watermarkUpdatedAt = 0;
   let watermarkRevision = 0;
   let watermarkId = '';
 
   for (const record of deduped.values()) {
-    const result = matchIncident(record, filter, accessScope, snapshot.revokedUrls, snapshot.restrictedIncidentIds);
+    const result = matchIncident(record, windowed, accessScope, snapshot.revokedUrls, snapshot.restrictedIncidentIds);
     if (result.matched) {
-      matchedIds.push(record.id);
+      matchedRecords.push(record);
       if (
         record.timestamps.updatedAt > watermarkUpdatedAt
         || (record.timestamps.updatedAt === watermarkUpdatedAt && record.revision > watermarkRevision)
@@ -275,7 +281,6 @@ export async function createInitialSubscriptionCheckpoint(
     }
   }
 
-  const sortedIds = [...new Set(matchedIds)].sort();
   const payload: SyncCheckpointPayload = {
     v: 1,
     kind: 'sync',
@@ -284,11 +289,8 @@ export async function createInitialSubscriptionCheckpoint(
     watermarkUpdatedAt,
     watermarkRevision,
     watermarkId,
-    ...(sortedIds.length <= 80
-      ? { matchedIds: sortedIds }
-      : sortedIds.length <= 500
-        ? { matchedHashes: sortedIds.map((id) => hashString(id)).join(',') }
-        : { membershipTruncated: true }),
+    timeField: windowed.timeField,
+    membership: await encodeIncidentMembership(matchedRecords, snapshot.revokedUrls),
     issuedAt: nowMs,
     expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
   };
@@ -360,6 +362,8 @@ export async function buildIncidentWebhookEvents(
       nowMs,
     );
   } catch (err) {
+    if (!(err instanceof ValidationError)
+      || !err.violations.some(v => v.description.startsWith('CURSOR_ACCESS_MISMATCH'))) throw err;
     const decoded = await decodeOpaqueToken(subscription.checkpoint, 'checkpoint');
     if (decoded.kind !== 'sync') throw err;
     const expectedFilterHash = computeSyncFilterHash(subscription.filter);
@@ -488,7 +492,8 @@ export async function deliverIncidentWebhookEvent(
   let disabledSubscription = false;
 
   for (let attempt = 1; attempt <= policy.maxAttempts; attempt++) {
-    if (!subscription.state.enabled || subscription.state.revoked) {
+    const blocked = !subscription.state.enabled || subscription.state.revoked;
+    if (blocked || (deps.reserveDelivery && !await deps.reserveDelivery())) {
       return {
         eventId: envelope.payload.eventId,
         incidentId: envelope.payload.incidentId,
@@ -497,7 +502,7 @@ export async function deliverIncidentWebhookEvent(
         delivered: false,
         disabledSubscription: !subscription.state.enabled,
         lastStatus,
-        lastError: subscription.state.revoked ? 'subscription_revoked' : 'subscription_disabled',
+        lastError: !blocked ? 'quota_unavailable' : subscription.state.revoked ? 'subscription_revoked' : 'subscription_disabled',
         deliveryLagMs: null,
         deliveryIds,
       };
@@ -617,7 +622,7 @@ export interface IncidentWebhookDispatchSummary {
   readonly failedCount: number;
   readonly checkpointAdvanced: boolean;
   readonly nextCheckpoint: string;
-  readonly skippedReason: BuildIncidentWebhookEventsResult['skippedReason'];
+  readonly skippedReason: BuildIncidentWebhookEventsResult['skippedReason'] | 'resync_required' | 'checkpoint_error';
   readonly metrics: readonly IncidentWebhookDeliveryMetrics[];
 }
 
@@ -634,76 +639,61 @@ export async function dispatchIncidentWebhookCycle(
   const updatedSubscriptions: IncidentWebhookSubscription[] = [];
 
   for (const sub of subscriptions) {
-    const initializedCheckpoint = sub.checkpoint
-      ? sub.checkpoint
-      : await createInitialSubscriptionCheckpoint(snapshot, sub.filter, sub.accessScope, now());
-    const activeSub: IncidentWebhookSubscription = sub.checkpoint
-      ? sub
-      : { ...sub, checkpoint: initializedCheckpoint };
-
-    let built: BuildIncidentWebhookEventsResult;
-    try {
-      built = await buildIncidentWebhookEvents(activeSub, snapshot, now());
-    } catch {
-      const rebootstrapped = await createInitialSubscriptionCheckpoint(
-        snapshot,
-        activeSub.filter,
-        activeSub.accessScope,
-        now(),
-      );
-      summaries.push({
-        subscriptionId: activeSub.subscriptionId,
-        deliveredCount: 0,
-        failedCount: 0,
-        checkpointAdvanced: true,
-        nextCheckpoint: rebootstrapped,
-        skippedReason: null,
-        metrics: [],
-      });
-      updatedSubscriptions.push({ ...activeSub, checkpoint: rebootstrapped });
-      continue;
-    }
-
-    if (built.skippedReason) {
-      summaries.push({
-        subscriptionId: activeSub.subscriptionId,
-        deliveredCount: 0,
-        failedCount: 0,
-        checkpointAdvanced: false,
-        nextCheckpoint: activeSub.checkpoint,
-        skippedReason: built.skippedReason,
-        metrics: [],
-      });
-      updatedSubscriptions.push(activeSub);
-      continue;
-    }
-
+    const evaluatedAt = now();
+    let active = sub;
+    let skippedReason: IncidentWebhookDispatchSummary['skippedReason'] = null;
     const metrics: IncidentWebhookDeliveryMetrics[] = [];
     let deliveredCount = 0;
     let failedCount = 0;
-    for (const event of built.events) {
-      const m = await deliverIncidentWebhookEvent(event, activeSub, deps);
-      metrics.push(m);
-      if (m.delivered) {
-        deliveredCount += 1;
-      } else {
-        failedCount += 1;
+    let checkpointAdvanced = false;
+
+    // A one-change REST page gives the exact membership after that acknowledgement.
+    // Persist it before attempting the next event, even when the next POST fails.
+    const filter = { ...sub.filter, pageSize: 1 };
+    for (let i = 0; i < sub.filter.pageSize; i++) {
+      let built: BuildIncidentWebhookEventsResult;
+      try {
+        if (!active.checkpoint && !snapshot.storeUnavailable && active.state.enabled
+          && !active.state.revoked && isAccessScopeEntitledForIncidents(active.accessScope)) {
+          active = { ...active, checkpoint: await createInitialSubscriptionCheckpoint(
+            snapshot, filter, active.accessScope, evaluatedAt,
+          ) };
+        }
+        built = await buildIncidentWebhookEvents({ ...active, filter }, snapshot, evaluatedAt);
+      } catch (error) {
+        failedCount++;
+        skippedReason = 'checkpoint_error';
+        if (error instanceof ValidationError && error.violations.some(v => v.description.startsWith('CURSOR_EXPIRED'))) {
+          skippedReason = 'resync_required';
+          active.state.enabled = false;
+          active.state.disabledReason = skippedReason;
+          await deps.saveProgress?.(active);
+        }
         break;
       }
+      skippedReason = built.skippedReason;
+      if (skippedReason) break;
+      const event = built.events[0];
+      if (event) {
+        const result = await deliverIncidentWebhookEvent(event, active, deps);
+        metrics.push(result);
+        if (!result.delivered) {
+          failedCount++;
+          await deps.saveProgress?.(active);
+          break;
+        }
+        deliveredCount++;
+      }
+      checkpointAdvanced = true;
+      active = { ...active, checkpoint: built.nextCheckpoint };
+      await deps.saveProgress?.(active);
+      if (!built.hasMore) break;
     }
-
-    const checkpointAdvanced = failedCount === 0;
-    const nextCheckpoint = checkpointAdvanced ? built.nextCheckpoint : activeSub.checkpoint;
     summaries.push({
-      subscriptionId: activeSub.subscriptionId,
-      deliveredCount,
-      failedCount,
-      checkpointAdvanced,
-      nextCheckpoint,
-      skippedReason: null,
-      metrics,
+      subscriptionId: sub.subscriptionId, deliveredCount, failedCount, checkpointAdvanced,
+      nextCheckpoint: active.checkpoint, skippedReason, metrics,
     });
-    updatedSubscriptions.push({ ...activeSub, checkpoint: nextCheckpoint });
+    updatedSubscriptions.push(active);
   }
 
   return { summaries, updatedSubscriptions };

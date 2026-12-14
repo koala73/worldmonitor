@@ -396,7 +396,7 @@ const SITE_BASELINE = {
   "server/gateway.ts::apiAccess": 1,
   "server/gateway.ts::embedAccess": 1,
   "server/gateway.ts::tier": 5,
-  "server/worldmonitor/incidents/v1/filters.ts::tier": 2,
+  "server/worldmonitor/incidents/v1/filters.ts::tier": 1,
   "server/worldmonitor/intelligence/v1/deduct-situation.ts::isCallerPremium": 1,
   "server/worldmonitor/intelligence/v1/get-country-intel-brief.ts::isCallerPremium": 1,
   "server/worldmonitor/military/v1/list-military-bases.ts::tier": 1,

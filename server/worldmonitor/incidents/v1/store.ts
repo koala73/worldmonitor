@@ -1,3 +1,5 @@
+import { canonicalIncidentUrl } from '../../../../shared/incident-url';
+import { redactPersonalAddress } from '../geolocate';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { hashString } from '../../../_shared/hash';
 import { getCachedJson } from '../../../_shared/redis';
@@ -197,8 +199,8 @@ export function toProtoIncident(
   return {
     id: record.id,
     revision: record.revision,
-    title: record.title,
-    summary: record.summary,
+    title: redactPersonalAddress(record.title).sanitized,
+    summary: redactPersonalAddress(record.summary).sanitized,
     originalLanguage: record.originalLanguage,
     incidentClass: record.incidentClass,
     severity: record.severity,
@@ -229,7 +231,7 @@ export function toProtoIncident(
       publisherFamily: src.publisherFamily,
       authority: src.authority,
       language: src.language,
-      originalTitle: src.originalTitle,
+      originalTitle: redactPersonalAddress(src.originalTitle).sanitized,
       originalUrl: src.originalUrl ?? '',
       publishedAt: src.publishedAt,
       ingestedAt: src.ingestedAt,
@@ -242,7 +244,7 @@ export function toProtoIncident(
             reason: record.tombstone.reason,
             at: record.tombstone.at,
             replacementIds: [...record.tombstone.replacementIds],
-            note: record.tombstone.note,
+            note: redactPersonalAddress(record.tombstone.note).sanitized,
           },
         }
       : {}),
@@ -283,7 +285,7 @@ export function computeRetentionMeta(
  */
 export class RedisIncidentDataSource implements IncidentDataSource {
   async loadSnapshot(_nowMs: number): Promise<IncidentStoreSnapshot> {
-    const revoked = await readRevokedUrlSet();
+    const revoked = await readRevokedUrlSet({ raw: true });
     if (!revoked.readable) {
       return {
         records: [],
@@ -294,6 +296,18 @@ export class RedisIncidentDataSource implements IncidentDataSource {
         unavailableIntervals: [],
         storeUnavailable: true,
       };
+    }
+
+    // The incident store and ingest worker use raw Redis keys and strip
+    // tracking parameters. Apply revocations before the next scheduled rebuild.
+    const revokedUrls = new Set(revoked.urls);
+    for (const url of revoked.urls) {
+      try {
+        revokedUrls.add(canonicalIncidentUrl(url));
+      } catch {
+        // Keep the original exact entry for non-HTTP or malformed operator input.
+        continue;
+      }
     }
 
     const [rawStore, ...checkpoints] = await Promise.all([
@@ -327,7 +341,7 @@ export class RedisIncidentDataSource implements IncidentDataSource {
 
     return {
       records,
-      revokedUrls: revoked.urls,
+      revokedUrls,
       restrictedIncidentIds: new Set(),
       sourceObservations,
       retentionDays: 7,

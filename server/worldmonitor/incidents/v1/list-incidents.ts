@@ -13,6 +13,7 @@ import {
   matchIncident,
   parseListIncidentsFilter,
   resolveAccessScope,
+  validateRadiusQuery,
   type AccessScope,
 } from './filters';
 import {
@@ -132,7 +133,7 @@ export async function executeListIncidents(
     };
   }
 
-  const page = await paginateIncidentsSnapshot(matched, filter, accessScope, nowMs, activeCursor);
+  const page = await paginateIncidentsSnapshot(matched, filter, accessScope, nowMs, activeCursor, snapshot.revokedUrls);
 
   return {
     incidents: page.pageRecords.map((rec) => toProtoIncident(rec, snapshot.revokedUrls)),
@@ -151,6 +152,7 @@ export const listIncidents: IncidentsServiceHandler['listIncidents'] = async (
   ctx: ServerContext,
   req: ListIncidentsRequest,
 ): Promise<ListIncidentsResponse> => {
+  validateRadiusQuery(ctx.request);
   const response = await executeListIncidents(req, {
     accessScope: resolveAccessScope(ctx.request),
   });

@@ -916,6 +916,7 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
         dataSource: { loadSnapshot: async () => snap1 },
         loadSubscriptions: async () => [sub],
         saveSubscriptions: async (subs) => { persisted = subs; },
+        fetchImpl: globalThis.fetch,
         sleep: async () => {},
       });
       assert.equal(dispatched.summaries.length, 1);
@@ -948,8 +949,9 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
         },
       });
       assert.equal(mixedCycle.summaries.length, 2);
-      assert.equal(mixedCycle.summaries[0]?.checkpointAdvanced, true, 'expired subscription must re-bootstrap instead of blocking cycle');
-      assert.notEqual(mixedCycle.updatedSubscriptions[0]?.checkpoint, 'not-a-valid-checkpoint');
+      assert.equal(mixedCycle.summaries[0]?.checkpointAdvanced, false, 'invalid checkpoints must not silently re-bootstrap');
+      assert.equal(mixedCycle.updatedSubscriptions[0]?.checkpoint, 'not-a-valid-checkpoint');
+      assert.equal(mixedCycle.summaries[0]?.skippedReason, 'checkpoint_error');
       assert.equal(mixedCycle.summaries[1]?.checkpointAdvanced, false);
       assert.equal(mixedCycle.summaries[1]?.failedCount, 1);
       assert.equal(mixedCycle.summaries[1]?.deliveredCount, 0, 'batch must stop on first failure so later events do not reset failure streak');
@@ -958,4 +960,145 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
       await receiver.close();
     }
   });
+});
+
+it('retains acknowledged membership across a failed sibling and requires resync on expiry', async () => {
+  const filter = parseChangeFilter({ countries: ['FR'] });
+  const sub: IncidentWebhookSubscription = {
+    subscriptionId: 'prefix', userId: 'u', signingSecret: 'secret', webhookUrl: 'https://receiver.example',
+    accessScope: COMMERCIAL_SCOPE, filter,
+    checkpoint: await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW),
+    state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+  };
+  const outsideWindow = makeIncident({ id: 'old', occurredAt: BASE_NOW - 8 * 86_400_000 });
+  const outside = await buildIncidentWebhookEvents(sub, makeSnapshot([outsideWindow]), BASE_NOW);
+  assert.deepEqual(outside.events, [], 'webhooks enforce the same rolling seven days as REST');
+  const a = makeIncident({ id: 'a', updatedAt: BASE_NOW + 1 });
+  const b = makeIncident({ id: 'b', updatedAt: BASE_NOW + 2 });
+  const saved: string[] = [];
+  const partial = await dispatchIncidentWebhookCycle([sub], makeSnapshot([a, b]), {
+    now: () => BASE_NOW + 3, retryPolicy: { maxAttempts: 1 },
+    saveProgress: async s => { saved.push(s.checkpoint); },
+    fetchImpl: async () => new Response(null, { status: saved.length ? 503 : 200 }),
+  });
+  const next = partial.updatedSubscriptions[0]!;
+  assert.equal(partial.summaries[0]?.deliveredCount, 1);
+  assert.notEqual(next.checkpoint, sub.checkpoint);
+  assert.deepEqual(saved, [next.checkpoint, next.checkpoint]);
+  const moved = makeIncident({ id: 'a', revision: 2, updatedAt: BASE_NOW + 4, location: makeLocation({ countryCode: 'DE' }) });
+  const replay = await buildIncidentWebhookEvents(next, makeSnapshot([moved, b]), BASE_NOW + 5);
+  assert.deepEqual(replay.events.map(e => [e.payload.incidentId, e.payload.changeKind]), [['b', 'upsert'], ['a', 'removed']]);
+  const expired = await dispatchIncidentWebhookCycle([next], makeSnapshot([b]), {
+    now: () => BASE_NOW + 25 * HOUR_MS,
+    fetchImpl: async () => { throw new Error('unexpected send'); },
+  });
+  assert.equal(expired.summaries[0]?.skippedReason, 'resync_required');
+  assert.equal(expired.summaries[0]?.failedCount, 1);
+  assert.equal(expired.updatedSubscriptions[0]?.checkpoint, next.checkpoint);
+  assert.equal(expired.updatedSubscriptions[0]?.state.enabled, false);
+});
+
+it('dispatches enabled notification rules through the default store, signed pinned transport and progress keys', async t => {
+  const env = {
+    CONVEX_URL: 'https://fixture.convex.cloud', CONVEX_SITE_URL: 'https://fixture.convex.site',
+    CONVEX_NOTIFICATION_RELAY_SECRET: 'fixture-relay', UPSTASH_REDIS_REST_URL: 'https://redis.example',
+    UPSTASH_REDIS_REST_TOKEN: 'fixture-token', ENCRYPTION_KEY_V1: Buffer.alloc(32, 5).toString('base64'),
+    VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_SHA: '12345678',
+  };
+  const redis = await import('../server/_shared/redis.ts');
+  const previous = process.env;
+  process.env = { ...previous, ...env };
+  redis.__resetKeyPrefixCacheForTests();
+  t.after(() => { process.env = previous; redis.__resetKeyPrefixCacheForTests(); });
+  const Module = require('node:module');
+  const load = Module._load;
+  t.mock.method(Module, '_load', function (this: unknown, name: string, ...args: unknown[]) {
+    if (name === 'resend') return { Resend: class {} };
+    return load.call(this, name, ...args);
+  });
+  const { encrypt } = require('../scripts/lib/crypto.cjs');
+  const transport = require('../scripts/lib/notification-webhook-ssrf.cjs');
+  const destination = 'https://receiver.example/secret-path';
+  const rule = { userId: 'user', enabled: true, variant: 'full', channels: ['webhook'], eventTypes: ['incident_update'], countries: ['FR'] };
+  const channel = { userId: 'user', _id: 'channel', verified: true, channelType: 'webhook', linkedAt: BASE_NOW,
+    webhookEnvelope: encrypt(destination), webhookSecret: encrypt('signing-secret') };
+  let tier = 1;
+  let dailyLimit: number | null = 0;
+  let progress = '';
+  let error = '';
+  let records: IncidentRecord[] = [];
+  const sent: string[] = [];
+  t.mock.method(transport, 'assertNotificationWebhookDeliveryUrlSafe', async (url: string) => {
+    assert.equal(url, destination);
+    return { url, resolvedAddresses: ['93.184.216.34'] };
+  });
+  t.mock.method(transport, 'postJsonWithPinnedAddress', async (url: string, body: string, headers: Record<string, string>, addresses: string[]) => {
+    assert.deepEqual(addresses, ['93.184.216.34']);
+    assert.equal(url, destination);
+    const expected = buildWebhookDeliveryHeaders({ body, eventType: 'incident_update', secret: 'signing-secret',
+      nowMs: BASE_NOW, deliveryId: headers['X-WM-Delivery-Id'] });
+    assert.equal(headers['X-WM-Signature'], expected['X-WM-Signature']);
+    sent.push(JSON.parse(body).payload.incidentId);
+    return new Response(null, { status: 410 });
+  });
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    const path = decodeURIComponent(url.pathname);
+    if (url.hostname === 'fixture.convex.site') {
+      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer fixture-relay');
+      if (path === '/relay/enabled-rules') return Response.json([rule]);
+      assert.deepEqual(JSON.parse(String(init.body)), { userId: 'user' });
+      if (path === '/relay/entitlement') return Response.json({ tier, webhookDeliveriesPerDay: dailyLimit });
+      if (path === '/relay/channels') return Response.json([channel]);
+    }
+    assert.equal(url.hostname, 'redis.example');
+    if (path === '/pipeline') return Response.json([{ result: [] }]);
+    if (path.endsWith('incidents:public-safety:v1:store')) return Response.json({ result: JSON.stringify({ incidents: records }) });
+    if (path.includes('incidents:webhooks:')) {
+      assert.match(path, /^\/get\/preview:12345678:incidents:webhooks:/);
+      if (error === 'read') return Response.json({ error: 'unavailable' });
+      return Response.json({ result: progress || null });
+    }
+    if (path === '/') {
+      const [command, key, value] = JSON.parse(String(init.body));
+      assert.equal(command, 'SET');
+      assert.match(key, /^preview:12345678:incidents:webhooks:/);
+      if (error === 'write') return Response.json({ error: 'unavailable' });
+      progress = value;
+      return Response.json({ result: 'OK' });
+    }
+    return Response.json({ result: null });
+  });
+
+  const run = () => runIncidentWebhookDispatch({ now: () => BASE_NOW, retryPolicy: { maxAttempts: 1 } });
+  await run();
+  assert.ok(progress);
+  assert.doesNotMatch(progress, /secret-path|signing-secret|webhookEnvelope|accessScope/);
+  records = [makeIncident({ id: 'fr' }), makeIncident({ id: 'de', location: makeLocation({ countryCode: 'DE' }) })];
+  tier = 0;
+  await run();
+  tier = 1;
+  channel.verified = false;
+  await run();
+  channel.verified = true;
+  rule.eventTypes = [];
+  await run();
+  assert.deepEqual(sent, []);
+  rule.eventTypes = ['incident_update'];
+  error = 'read';
+  await assert.rejects(run, AggregateError);
+  error = '';
+  const capped = await run();
+  assert.equal(capped.summaries[0].metrics[0].lastError, 'quota_unavailable');
+  assert.equal(JSON.parse(progress).state.consecutiveFailures, 0);
+  assert.deepEqual(sent, []);
+  dailyLimit = null;
+  error = 'write';
+  await assert.rejects(run, AggregateError);
+  assert.deepEqual(sent, ['fr']);
+  error = '';
+  await run();
+  assert.equal(JSON.parse(progress).state.enabled, false);
+  await run();
+  assert.deepEqual(sent, ['fr', 'fr']);
 });
