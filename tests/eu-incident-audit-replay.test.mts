@@ -76,6 +76,7 @@ describe('synthetic EU map-integration replay against actual API handlers (#1253
     assert.equal(gdeltZero.stages.displayedPins, 0);
 
     const digestZero = byId.get('digest-europe-zero-pins')!;
+    assert.match(digestZero.misses.find((m) => m.missClass === MISS_CLASSES.PER_FEED_OR_CATEGORY_CAP)!.evidence, /Synthetic input counters/);
     assert.equal(digestZero.stages.rawRows, 28);
     assert.equal(digestZero.stages.uniqueStories, 3);
     assert.equal(digestZero.stages.usableCoordinates, 0);
@@ -110,4 +111,13 @@ describe('synthetic EU map-integration replay against actual API handlers (#1253
       assert.equal(byId.get(emptyId)!.readStatus, READ_STATUSES.VALID_EMPTY);
     }
   });
+});
+
+it('measures the digest feed cap independently of synthetic replay counters', () => {
+  const rows = Array.from({ length: 7 }, (_, i) =>
+    `<item><title>Paris transit notice ${i}</title><link>https://example.org/${i}</link><pubDate>${new Date().toUTCString()}</pubDate></item>`);
+  const result = digestTesting.parseRssXml(`<rss><channel>${rows.join('')}</channel></rss>`,
+    { name: 'Local', url: 'https://example.org/rss' }, 'full');
+  assert.equal(result?.items.length, 5);
+  assert.equal(result?.droppedFeedCap, 2);
 });

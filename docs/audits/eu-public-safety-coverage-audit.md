@@ -19,6 +19,8 @@ node --import tsx scripts/eu-public-safety-audit.mjs
 
 ### Stage-by-Stage Replay Counts
 
+The digest replay supplies a cached response. Its raw count and cap losses are synthetic inputs. Only the downstream results are measured in this replay.
+
 Replayed directly against the actual server handlers in `server/worldmonitor/news/v1/list-feed-digest.ts`, `server/worldmonitor/news/v1/list-country-headlines.ts`, `server/worldmonitor/unrest/v1/list-unrest-events.ts`, `server/worldmonitor/intelligence/v1/get-intel-timeline.ts`, and `server/worldmonitor/intelligence/v1/search-intel-history.ts` using `tests/fixtures/eu-public-safety-benchmark/replay-fixtures.json`.
 
 | Scenario | Endpoint | Read status | Raw rows | Unique stories | Usable coords | Displayed pins | Miss classes |

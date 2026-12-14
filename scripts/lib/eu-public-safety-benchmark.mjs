@@ -427,7 +427,7 @@ export function evaluateBenchmark({
           matchedRefIds.add(matchedRef.id);
         }
 
-        if (hasUsableCoordinates(cand.location) && hasUsableCoordinates(matchedRef.locality)) {
+        if (cand.stage === 'mapped' && hasUsableCoordinates(cand.location) && hasUsableCoordinates(matchedRef.locality)) {
           localityEvaluated++;
           const distKm = haversineKm(cand.location, matchedRef.locality);
           if (distKm <= (rules.localityAccuracyMaxKm ?? 25)) {
