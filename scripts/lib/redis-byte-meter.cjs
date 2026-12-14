@@ -32,6 +32,10 @@ function isRecordSegment(segment) {
  */
 function keyFamily(key) {
   if (typeof key !== 'string' || key.length === 0) return 'none';
+  // Bearer lookups happen before validation. Never depend on the caller
+  // supplying a UUID or other recognizable credential format.
+  if (key.startsWith('oauth:')) return 'oauth:*';
+  if (key.startsWith('mcp-grant:')) return 'mcp-grant:*';
   // Short IDs and IPv6 groups look like ordinary words to isRecordSegment.
   // Drop them before they consume the per-report row budget.
   if (key.startsWith('rl:')) return 'rl:*';

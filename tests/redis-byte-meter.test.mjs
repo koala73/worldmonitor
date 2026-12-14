@@ -164,6 +164,16 @@ describe('createRedisByteMeter', () => {
     assert.ok(gets.redis_res_bytes > zadd.redis_res_bytes, 'two of the three results belong to the GETs');
   });
 
+  it('redacts even short, unvalidated bearer values before reporting Redis lookups', async () => {
+    const { meter, seen } = meterReturning(() => '{"result":null}');
+    const url = `${REDIS}/get/${encodeURIComponent('oauth:token:short-fixture')}`;
+    await (await meter.fetch(url)).text();
+    assert.equal(seen[0].input, url);
+    assert.equal(meter.drain()[0].key_family, 'oauth:*');
+    assert.equal(keyFamily('oauth:refresh:short-fixture'), 'oauth:*');
+    assert.equal(keyFamily('mcp-grant:short-fixture'), 'mcp-grant:*');
+  });
+
   it('reads the command from a path-form call', async () => {
     const { meter } = meterReturning(() => '{"result":"v"}');
     await (await meter.fetch(`${REDIS}/get/${encodeURIComponent('seed-meta:energy:pipelines-gas')}`)).text();
