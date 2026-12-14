@@ -15,6 +15,7 @@ const CACHE_TTL = 7200; // 120 min > 90-min health staleness budget (3x 30-min i
 const RSS_MAX_BYTES = 1_500_000;
 const MAX_BACKFILL_ITEMS = 100;
 const MAX_RETENTION_DAYS = 14;
+const MAX_TITLE_CHARS = 500;
 const MAX_URL_CHARS = 2048;
 const STORAGE_BUDGET_BYTES_PER_DAY_BUCKET = 4 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -107,9 +108,32 @@ function extractXmlTag(block, tag) {
   return '';
 }
 
+function stripCdata(input) {
+  const lastEnd = input.lastIndexOf(']]>');
+  if (lastEnd < 0) return input;
+  const parts = [];
+  let cursor = 0;
+  while (cursor <= lastEnd) {
+    const start = input.indexOf('<![CDATA[', cursor);
+    if (start < 0 || start > lastEnd) {
+      parts.push(input.slice(cursor, lastEnd + 3));
+      break;
+    }
+    const end = input.indexOf(']]>', start + 9);
+    if (end < 0) {
+      parts.push(input.slice(cursor, lastEnd + 3));
+      break;
+    }
+    if (start > cursor) parts.push(input.slice(cursor, start));
+    parts.push(input.slice(start + 9, end));
+    cursor = end + 3;
+  }
+  if (lastEnd + 3 < input.length) parts.push(input.slice(lastEnd + 3));
+  return parts.join('');
+}
+
 function decodeAllEntities(raw) {
-  const stripped = raw.replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1');
-  return decodeHtmlEntities(stripped).replace(
+  return decodeHtmlEntities(stripCdata(raw)).replace(
     /&([a-zA-Z]+);/g,
     (match, name) => FRENCH_NAMED_ENTITIES[name.toLowerCase()] ?? match,
   );
@@ -149,22 +173,23 @@ function normalizeText(raw, maxChars) {
 }
 
 function canonicalizeUrl(raw) {
-  const cleaned = decodeAllEntities(raw).trim();
-  if (!cleaned) return null;
+  if (raw.length > 8192) return null;
+  const trimmed = decodeAllEntities(raw).trim();
+  if (!trimmed) return null;
+  const unwrapped = trimmed.replace(/^https?:\/\/[^/?#*]+\/[^*?#]*\*(?=https?:\/\/)/i, '');
+  if (!/^https?:\/\//i.test(unwrapped)) return null;
   let parsed;
-  try { parsed = new URL(cleaned); } catch { return null; }
+  try { parsed = new URL(unwrapped); } catch { return null; }
   if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) return null;
-  parsed.hostname = parsed.hostname.toLowerCase();
   parsed.hash = '';
-  const kept = [];
+  const filtered = new URLSearchParams();
   for (const [k, v] of parsed.searchParams.entries()) {
     const lk = k.toLowerCase();
-    if (!lk.startsWith('utm_') && !TRACKING_QUERY_PARAMS.has(lk)) kept.push([k, v]);
+    if (!lk.startsWith('utm_') && !TRACKING_QUERY_PARAMS.has(lk)) filtered.append(k, v);
   }
-  kept.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
-  parsed.search = '';
-  for (const [k, v] of kept) parsed.searchParams.append(k, v);
-  const out = parsed.toString();
+  filtered.sort();
+  parsed.search = filtered.toString();
+  const out = parsed.href;
   return out.length <= MAX_URL_CHARS ? out : null;
 }
 
@@ -296,8 +321,9 @@ async function writeCheckpoint(checkpoint) {
 async function preloadActiveBuckets(nowMs) {
   const globalExistingById = new Map();
   const bucketBytesByDay = new Map();
+  const allBucketRows = [];
   if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
-    return { globalExistingById, bucketBytesByDay };
+    return { globalExistingById, bucketBytesByDay, allBucketRows };
   }
   const days = listRetentionDays(nowMs, MAX_RETENTION_DAYS);
   const commands = days.map((day) => ['HGETALL', `${KEY_PREFIX}:day:${day}`]);
@@ -312,20 +338,22 @@ async function preloadActiveBuckets(nowMs) {
         : [];
     let dayBytes = 0;
     for (const [field, json] of entries) {
-      dayBytes += Buffer.byteLength(field, 'utf8') + Buffer.byteLength(json, 'utf8');
+      const rawBytes = Buffer.byteLength(field, 'utf8') + Buffer.byteLength(json, 'utf8');
+      dayBytes += rawBytes;
       try {
         const parsed = JSON.parse(json);
         if (parsed && typeof parsed.reportId === 'string') {
+          allBucketRows.push({ day, field, report: parsed, rawBytes });
           const prior = globalExistingById.get(field);
           if (!prior || (parsed.revision ?? 1) >= (prior.report.revision ?? 1)) {
-            globalExistingById.set(field, { day, report: parsed, rawBytes: Buffer.byteLength(field, 'utf8') + Buffer.byteLength(json, 'utf8') });
+            globalExistingById.set(field, { day, report: parsed, rawBytes });
           }
         }
       } catch { /* skip malformed stored entry */ }
     }
     bucketBytesByDay.set(day, dayBytes);
   }
-  return { globalExistingById, bucketBytesByDay };
+  return { globalExistingById, bucketBytesByDay, allBucketRows };
 }
 
 export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
@@ -420,12 +448,12 @@ export async function seedEuPublicSafetyReports() {
 
   const writeNow = Date.now();
   const revokedUrls = await readRevokedSet();
-  const { globalExistingById, bucketBytesByDay } = await preloadActiveBuckets(writeNow);
+  const { globalExistingById, bucketBytesByDay, allBucketRows } = await preloadActiveBuckets(writeNow);
 
-  // Purge any previously stored reports whose canonical URL is now revoked.
-  if (revokedUrls.size > 0 && globalExistingById.size > 0) {
+  // Purge every stored copy across all active day buckets whose canonical URL is now revoked.
+  if (revokedUrls.size > 0 && allBucketRows.length > 0) {
     const toPurgeByDay = new Map();
-    for (const [field, { day, report, rawBytes }] of globalExistingById.entries()) {
+    for (const { day, field, report, rawBytes } of allBucketRows) {
       const canon = canonicalizeUrl(report.canonicalUrl || '');
       if (revokedUrls.has(report.canonicalUrl) || (canon && revokedUrls.has(canon))) {
         const list = toPurgeByDay.get(day) ?? [];
@@ -442,6 +470,7 @@ export async function seedEuPublicSafetyReports() {
 
   let inputCount = 0;
   let storedCount = 0;
+  let duplicateCount = 0;
   let updatedCorrectionCount = 0;
   let rejectedCount = 0;
   const sources = [];
@@ -468,9 +497,13 @@ export async function seedEuPublicSafetyReports() {
       continue;
     }
 
-    const lowerHead = asciiLower(fetched.xml.slice(0, 4096));
-    const isFeedXml = lowerHead.includes('<rss') || lowerHead.includes('<feed') || lowerHead.includes('<rdf:rdf');
-    if (!isFeedXml) {
+    const trimmedXml = fetched.xml.trim();
+    const lowerHead = asciiLower(trimmedXml.slice(0, 4096));
+    const lowerTail = asciiLower(trimmedXml.slice(-4096));
+    const isRss = (lowerHead.includes('<rss') && lowerTail.includes('</rss>'))
+      || (lowerHead.includes('<rdf:rdf') && lowerTail.includes('</rdf:rdf>'));
+    const isAtom = lowerHead.includes('<feed') && lowerTail.includes('</feed>');
+    if (!isRss && !isAtom) {
       const failures = (prev?.consecutiveFailures ?? 0) + 1;
       const retryAfterMs = computeRetryDelayMs(failures);
       await writeCheckpoint({
@@ -487,7 +520,7 @@ export async function seedEuPublicSafetyReports() {
       continue;
     }
 
-    const blocks = scanXmlBlocks(fetched.xml, 'item');
+    const blocks = isAtom ? scanXmlBlocks(trimmedXml, 'entry') : scanXmlBlocks(trimmedXml, 'item');
     inputCount += blocks.length;
     const byDay = new Map();
     const supersededByDay = new Map();
@@ -496,9 +529,12 @@ export async function seedEuPublicSafetyReports() {
 
     for (const block of blocks) {
       if (kept >= MAX_BACKFILL_ITEMS) { rejectedCount++; continue; }
-      const title = normalizeText(extractXmlTag(block, 'title'), 320);
-      const canonicalUrl = canonicalizeUrl(extractXmlTag(block, 'link'));
-      const rawDate = extractXmlTag(block, 'pubDate') || extractXmlTag(block, 'dc:date') || extractXmlTag(block, 'published');
+      const title = normalizeText(extractXmlTag(block, 'title'), MAX_TITLE_CHARS);
+      const rawLink = isAtom
+        ? (block.match(/<link\b[^>]*\bhref=["']([^"']+)["'][^>]*\/?>/i)?.[1] ?? extractXmlTag(block, 'link'))
+        : extractXmlTag(block, 'link');
+      const canonicalUrl = canonicalizeUrl(rawLink);
+      const rawDate = extractXmlTag(block, 'pubDate') || extractXmlTag(block, 'dc:date') || extractXmlTag(block, 'published') || extractXmlTag(block, 'updated');
       const pubMs = rawDate ? new Date(rawDate.replace(/\bCET\b/g, '+0100').replace(/\bCEST\b/g, '+0200')).getTime() : Number.NaN;
       if (!title || !canonicalUrl || !Number.isFinite(pubMs) || pubMs > writeNow + FUTURE_TOLERANCE_MS || pubMs < writeNow - DEFAULT_MAX_AGE_MS) {
         rejectedCount++;
@@ -512,21 +548,22 @@ export async function seedEuPublicSafetyReports() {
       const day = utcDay(clampedPubMs);
       const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
       const permittedSnippet = spec.rights.snippetAllowed
-        ? normalizeText(extractXmlTag(block, 'description'), spec.rights.maxSnippetChars)
+        ? normalizeText(extractXmlTag(block, isAtom ? 'summary' : 'description'), spec.rights.maxSnippetChars)
         : '';
-      const correctionId = normalizeText(extractXmlTag(block, 'guid'), 256) || null;
+      const correctionId = normalizeText(extractXmlTag(block, isAtom ? 'id' : 'guid'), 256) || null;
 
       const prior = globalExistingById.get(reportId);
       const existing = prior?.report;
       if (existing) {
         if (existing.sourceId !== spec.sourceId) { rejectedCount++; continue; }
-        if (clampedPubMs < existing.sourcePublishedAt) { continue; }
+        if (clampedPubMs < existing.sourcePublishedAt) { duplicateCount++; continue; }
         const sameContent =
           existing.title === title &&
           existing.permittedSnippet === permittedSnippet &&
           existing.correctionId === correctionId &&
           existing.sourcePublishedAt === clampedPubMs;
         if (sameContent) {
+          duplicateCount++;
           if (newestPublishedAt === null || clampedPubMs > newestPublishedAt) newestPublishedAt = clampedPubMs;
           continue;
         }
@@ -613,6 +650,7 @@ export async function seedEuPublicSafetyReports() {
     finishedAt: Date.now(),
     inputCount,
     storedCount,
+    duplicateCount,
     updatedCorrectionCount,
     rejectedCount,
     sources,

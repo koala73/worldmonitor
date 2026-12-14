@@ -197,6 +197,30 @@ export function computeReportId(sourceId: string, canonicalUrl: string): string 
   return `${sourceIdPrefix(sourceId)}:${hashString(`${sourceId}\0${canonicalUrl}`)}`;
 }
 
+function stripCdata(input: string): string {
+  const lastEnd = input.lastIndexOf(']]>');
+  if (lastEnd < 0) return input;
+  const parts: string[] = [];
+  let cursor = 0;
+  while (cursor <= lastEnd) {
+    const start = input.indexOf('<![CDATA[', cursor);
+    if (start < 0 || start > lastEnd) {
+      parts.push(input.slice(cursor, lastEnd + 3));
+      break;
+    }
+    const end = input.indexOf(']]>', start + 9);
+    if (end < 0) {
+      parts.push(input.slice(cursor, lastEnd + 3));
+      break;
+    }
+    if (start > cursor) parts.push(input.slice(cursor, start));
+    parts.push(input.slice(start + 9, end));
+    cursor = end + 3;
+  }
+  if (lastEnd + 3 < input.length) parts.push(input.slice(lastEnd + 3));
+  return parts.join('');
+}
+
 export function decodeXmlEntities(raw: string): string {
   const named: Record<string, string> = {
     amp: '&',
@@ -227,8 +251,7 @@ export function decodeXmlEntities(raw: string): string {
     iuml: '\u00EF',
     oelig: '\u0153',
   };
-  return raw
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+  return stripCdata(raw)
     .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
       const cp = Number.parseInt(hex, 16);
       return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
@@ -275,6 +298,7 @@ export function normalizeText(raw: string, maxChars: number): string {
 }
 
 export function canonicalizeReportUrl(raw: string): string | null {
+  if (raw.length > 8192) return null;
   const trimmed = decodeXmlEntities(raw).trim();
   if (!trimmed) return null;
   const unwrapped = trimmed.replace(/^https?:\/\/[^/?#*]+\/[^*?#]*\*(?=https?:\/\/)/i, '');
@@ -283,13 +307,15 @@ export function canonicalizeReportUrl(raw: string): string | null {
     const url = new URL(unwrapped);
     if (url.username || url.password) return null;
     url.hash = '';
-    for (const key of [...url.searchParams.keys()]) {
+    const filtered = new URLSearchParams();
+    for (const [key, value] of url.searchParams.entries()) {
       const lower = key.toLowerCase();
-      if (lower.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(lower)) {
-        url.searchParams.delete(key);
+      if (!lower.startsWith('utm_') && !TRACKING_QUERY_PARAMS.has(lower)) {
+        filtered.append(key, value);
       }
     }
-    url.searchParams.sort();
+    filtered.sort();
+    url.search = filtered.toString();
     const href = url.href;
     return href.length <= MAX_URL_CHARS ? href : null;
   } catch {
@@ -468,12 +494,17 @@ export function parseFeedReportsForRetention(
 
   const bounded = xml.length > MAX_XML_BYTES ? xml.slice(0, MAX_XML_BYTES) : xml;
   const trimmed = bounded.trim();
-  const looksLikeFeed = /<(?:rss|feed|rdf:rdf)\b/i.test(trimmed.slice(0, 2048));
+  const lowerHead = asciiLower(trimmed.slice(0, 2048));
+  const lowerTail = asciiLower(trimmed.slice(-2048));
+  const hasValidRoot =
+    (lowerHead.includes('<rss') && lowerTail.includes('</rss>')) ||
+    (lowerHead.includes('<feed') && lowerTail.includes('</feed>')) ||
+    (lowerHead.includes('<rdf:rdf') && lowerTail.includes('</rdf:rdf>'));
   const itemMatches = scanXmlBlocks(trimmed, 'item');
   const isAtom = itemMatches.length === 0;
   const blocks = isAtom ? scanXmlBlocks(trimmed, 'entry') : itemMatches;
 
-  if (!looksLikeFeed && blocks.length === 0) {
+  if (!hasValidRoot && blocks.length === 0) {
     return { candidates: [], inputCount: 0, rejectedByReason, malformedFeed: true };
   }
   if (blocks.length === 0) {
@@ -1192,6 +1223,9 @@ export function createRedisReportRetentionStore(): RetentionStorageAdapter {
     async hdel(key: string, fields: readonly string[]): Promise<number> {
       if (!isRedisConfigured() || fields.length === 0) return 0;
       const res = await runRedisPipeline([['HDEL', key, ...fields]]);
+      if (res.length !== 1 || res[0]?.error) {
+        throw new Error(`Redis HDEL failed for ${key}`);
+      }
       const deleted = Number(res[0]?.result ?? 0);
       return Number.isFinite(deleted) ? deleted : 0;
     },
@@ -1201,11 +1235,17 @@ export function createRedisReportRetentionStore(): RetentionStorageAdapter {
     },
     async setCheckpoint(checkpoint: IngestionCheckpoint, ttlSeconds: number): Promise<void> {
       if (!isRedisConfigured()) return;
-      await setCachedJson(reportCheckpointKey(checkpoint.sourceId), checkpoint, ttlSeconds);
+      const ok = await setCachedJson(reportCheckpointKey(checkpoint.sourceId), checkpoint, ttlSeconds);
+      if (!ok) {
+        throw new Error(`Redis checkpoint SET failed for ${checkpoint.sourceId}`);
+      }
     },
     async setLastRunMetrics(metrics: IngestionReconciliation, ttlSeconds: number): Promise<void> {
       if (!isRedisConfigured()) return;
-      await setCachedJson(reportLastRunMetricsKey(), metrics, ttlSeconds);
+      const ok = await setCachedJson(reportLastRunMetricsKey(), metrics, ttlSeconds);
+      if (!ok) {
+        console.warn('[report-retention] Redis last-run metrics SET failed');
+      }
     },
     async getLastRunMetrics(): Promise<IngestionReconciliation | null> {
       if (!isRedisConfigured()) return null;
