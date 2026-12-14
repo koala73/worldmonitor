@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { createConnection } from 'node:net';
 import {
   IncidentMapStore,
   describeCoverageBanner,
@@ -314,5 +315,35 @@ describe('developer incident map example (#12540)', () => {
     assert.equal(store.checkpoint, 'cp-reconciled-1');
     const ids = reconciled.geojson.features.map((f) => f.id).sort();
     assert.deepEqual(ids, ['inc-a', 'inc-b']);
+  });
+
+  it('returns HTTP 400 for malformed request targets without crashing the receiver', async () => {
+    const app = createIncidentMapServer({
+      apiKey: 'wm_test',
+      webhookSecret: 'whsec_test',
+      fetchListIncidents: async () => ({ incidents: [], hasMore: false, nextCursor: '', syncCheckpoint: 'cp-0' }),
+      fetchListIncidentChanges: async () => ({ changes: [], caughtUp: true, hasMore: false, nextCheckpoint: 'cp-0' }),
+    });
+    await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+    const port = app.server.address().port;
+    try {
+      const rawResponse = await new Promise((resolve, reject) => {
+        const socket = createConnection({ host: '127.0.0.1', port }, () => {
+          socket.write('GET // HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n');
+        });
+        let data = '';
+        socket.on('data', (chunk) => { data += chunk.toString('utf8'); });
+        socket.on('end', () => resolve(data));
+        socket.on('error', reject);
+      });
+      assert.ok(String(rawResponse).startsWith('HTTP/1.1 400'));
+
+      const followUp = await fetch(`http://127.0.0.1:${port}/api/map-state`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(followUp.status, 200);
+    } finally {
+      await new Promise((resolve) => app.server.close(resolve));
+    }
   });
 });

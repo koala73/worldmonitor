@@ -90,7 +90,14 @@ export function createIncidentMapServer(opts) {
   const fetchListIncidentChanges = opts.fetchListIncidentChanges ?? remote.fetchListIncidentChanges;
 
   const server = createServer((req, res) => {
-    const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    let reqUrl;
+    try {
+      reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, reason: 'invalid_request_target' }));
+      return;
+    }
 
     if (req.method === 'GET' && reqUrl.pathname === '/') {
       res.writeHead(200, {
@@ -176,6 +183,12 @@ export function createIncidentMapServer(opts) {
 
     res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: 'not_found' }));
+  });
+
+  server.on('clientError', (_err, socket) => {
+    if (socket.writable) {
+      socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+    }
   });
 
   return {
