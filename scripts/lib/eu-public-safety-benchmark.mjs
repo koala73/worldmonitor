@@ -252,26 +252,42 @@ export function evaluateBenchmark({
   const rules = spec.matchingRules;
 
   const isInFrozenWindow = (ms) => ms !== null && ms >= windowStartMs && ms < windowEndMs;
-  const isRefInWindow = (ref) => {
-    const ts = parseTimestampMs(ref.occurredAt) ?? parseTimestampMs(ref.publishedAt);
-    return isInFrozenWindow(ts);
-  };
+  const refTimestampMs = (ref) => parseTimestampMs(ref.occurredAt) ?? parseTimestampMs(ref.publishedAt);
+  const isRefInWindow = (ref) => isInFrozenWindow(refTimestampMs(ref));
+  const candidateTimestampMs = (cand) =>
+    parseTimestampMs(cand.occurredAt) ?? parseTimestampMs(cand.publishedAt) ?? parseTimestampMs(cand.servedAt);
   const isCandidateInWindow = (cand) => {
     const servedMs = parseTimestampMs(cand.servedAt);
     if (servedMs !== null && (servedMs < windowStartMs || servedMs >= windowEndMs)) {
       return false;
     }
-    const eventMs = parseTimestampMs(cand.occurredAt) ?? parseTimestampMs(cand.publishedAt) ?? servedMs;
-    return isInFrozenWindow(eventMs);
+    return isInFrozenWindow(candidateTimestampMs(cand));
   };
-  const isInIntervals = (ms, intervals) => {
-    if (ms === null || !Array.isArray(intervals) || intervals.length === 0) return false;
-    return intervals.some((iv) => {
+  const clipAndMergeIntervals = (intervals) => {
+    if (!Array.isArray(intervals) || intervals.length === 0) return [];
+    const clipped = [];
+    for (const iv of intervals) {
       const s = parseTimestampMs(iv.startUtc);
       const e = parseTimestampMs(iv.endUtc);
-      return s !== null && e !== null && ms >= s && ms < e;
-    });
+      if (s === null || e === null) continue;
+      const cs = Math.max(windowStartMs, s);
+      const ce = Math.min(windowEndMs, e);
+      if (ce > cs) clipped.push([cs, ce]);
+    }
+    clipped.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const [s, e] of clipped) {
+      const last = merged.at(-1);
+      if (last && s <= last[1]) {
+        last[1] = Math.max(last[1], e);
+      } else {
+        merged.push([s, e]);
+      }
+    }
+    return merged;
   };
+  const isInMergedIntervals = (ms, merged) =>
+    ms !== null && merged.some(([s, e]) => ms >= s && ms < e);
   const perCountry = {};
   const unobservedWindows = [];
   const thinSamples = [];
@@ -282,7 +298,14 @@ export function evaluateBenchmark({
   for (const member of spec.eu27) {
     const code = member.code;
     const obsEntry = observationWindows[code];
-    const observedHours = obsEntry ? Math.max(0, Math.min(totalHours, obsEntry.observedHours)) : 0;
+    const hasObservedIntervals = Array.isArray(obsEntry?.observedIntervals) && obsEntry.observedIntervals.length > 0;
+    const mergedIntervals = hasObservedIntervals ? clipAndMergeIntervals(obsEntry.observedIntervals) : [];
+    const intervalHours = mergedIntervals.reduce((sum, [s, e]) => sum + (e - s) / HOUR_MS, 0);
+    const observedHours = hasObservedIntervals
+      ? Math.max(0, Math.min(totalHours, intervalHours))
+      : obsEntry
+        ? Math.max(0, Math.min(totalHours, obsEntry.observedHours))
+        : 0;
     const unobservedHours = totalHours - observedHours;
     const observationStatus = observedHours === 0
       ? 'unobserved'
@@ -294,15 +317,24 @@ export function evaluateBenchmark({
       unobservedWindows.push({ country: code, observedHours, unobservedHours, observationStatus });
     }
 
-    const countryRefs = (referenceSet.events ?? []).filter((e) => e.country === code && isRefInWindow(e));
+    const allCountryRefs = (referenceSet.events ?? []).filter((e) => e.country === code);
+    const countryRefs = allCountryRefs.filter(isRefInWindow);
     const eligibleRefs = countryRefs.filter((e) => e.eligible && includedSet.has(e.category));
     const negativeRefs = countryRefs.filter((e) => !e.eligible);
-    const countryCandidates = (candidates ?? []).filter((c) => c.country === code && isCandidateInWindow(c));
 
-    const refMissingCount = eligibleRefs.filter((r) => parseTimestampMs(r.publishedAt) === null).length;
-    const candMissingCount = countryCandidates.filter(
-      (c) => parseTimestampMs(c.publishedAt) === null || parseTimestampMs(c.servedAt) === null,
+    const allCountryCandidates = (candidates ?? []).filter((c) => c.country === code);
+    const countryCandidates = allCountryCandidates.filter(isCandidateInWindow);
+
+    const refUnknownWindowMissing = allCountryRefs.filter(
+      (r) => r.eligible && includedSet.has(r.category) && refTimestampMs(r) === null,
     ).length;
+    const candUnknownWindowMissing = allCountryCandidates.filter((c) => candidateTimestampMs(c) === null).length;
+
+    const refMissingCount =
+      eligibleRefs.filter((r) => parseTimestampMs(r.publishedAt) === null).length + refUnknownWindowMissing;
+    const candMissingCount =
+      countryCandidates.filter((c) => parseTimestampMs(c.publishedAt) === null || parseTimestampMs(c.servedAt) === null).length
+      + candUnknownWindowMissing;
 
     if (refMissingCount > 0 || candMissingCount > 0) {
       missingByCountry[code] = { referenceMissing: refMissingCount, candidateMissing: candMissingCount };
@@ -310,13 +342,10 @@ export function evaluateBenchmark({
       totalCandidateMissing += candMissingCount;
     }
 
-    const hasObservedIntervals = Array.isArray(obsEntry?.observedIntervals) && obsEntry.observedIntervals.length > 0;
     const observableRefs = observationStatus === 'observed'
       ? eligibleRefs
       : observationStatus === 'partial_unobserved' && hasObservedIntervals
-        ? eligibleRefs.filter((ref) =>
-            isInIntervals(parseTimestampMs(ref.occurredAt) ?? parseTimestampMs(ref.publishedAt), obsEntry.observedIntervals),
-          )
+        ? eligibleRefs.filter((ref) => isInMergedIntervals(refTimestampMs(ref), mergedIntervals))
         : null;
 
     const minSampleSize = minSampleSizeForWave(spec, member.wave);

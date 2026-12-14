@@ -253,28 +253,44 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
       candidates: [],
       observationWindows: {
         GR: {
-          observedHours: 160,
-          observedIntervals: [{ startUtc: '2026-12-07T00:00:00.000Z', endUtc: '2026-12-09T00:00:00.000Z' }],
+          observedIntervals: [
+            { startUtc: '2026-12-07T00:00:00.000Z', endUtc: '2026-12-09T09:00:00.000Z' },
+            { startUtc: '2026-12-09T11:00:00.000Z', endUtc: '2026-12-14T00:00:00.000Z' },
+          ],
         },
       },
     });
+    assert.equal(partialInterval.perCountry.GR.observedHours, 166);
     assert.equal(partialInterval.perCountry.GR.recall.denominator, 0);
     assert.equal(partialInterval.perCountry.GR.recall.rate, null);
 
-    // Allowed observation gap with 15 total refs but only 1 inside observedIntervals must still fail minSampleSize (thin_sample)
+    // Allowed observation gap with 15 total refs but only 14 inside observedIntervals (<15) must fail minSampleSize (thin_sample)
     const partialUndersized = evaluateBenchmark({
       spec,
       referenceSet: devReference,
       candidates: baselineFixture.candidates,
       observationWindows: {
         FR: {
-          observedHours: 160,
-          observedIntervals: [{ startUtc: '2026-12-07T07:00:00.000Z', endUtc: '2026-12-07T09:00:00.000Z' }],
+          observedIntervals: [{ startUtc: '2026-12-07T09:00:00.000Z', endUtc: '2026-12-14T00:00:00.000Z' }],
         },
       },
       complianceFlags: { holdoutEvaluated: true },
     });
+    assert.equal(partialUndersized.perCountry.FR.observedHours, 159);
     assert.equal(partialUndersized.perCountry.FR.thinSample, true);
     assert.equal(partialUndersized.perCountry.FR.gate.verdict, 'thin_sample');
+
+    // Unknown-timestamp records are reported in missingTimestamps without being scored inside the window
+    const unknownTsRef = { ...greekRef, id: 'ref-gr-no-ts', occurredAt: null, publishedAt: null };
+    const unknownTsCand = { ...greekCand, id: 'cand-gr-no-ts', occurredAt: null, publishedAt: null, servedAt: null };
+    const unknownTsResult = evaluateBenchmark({
+      spec,
+      referenceSet: { split: 'dev', events: [unknownTsRef] },
+      candidates: [unknownTsCand],
+      observationWindows: { GR: { observedHours: 168 } },
+    });
+    assert.equal(unknownTsResult.perCountry.GR.stageCounts.referenceEligible, 0);
+    assert.equal(unknownTsResult.perCountry.GR.missingTimestamps.referenceMissing, 1);
+    assert.equal(unknownTsResult.perCountry.GR.missingTimestamps.candidateMissing, 1);
   });
 });
