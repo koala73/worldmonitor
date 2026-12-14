@@ -117,6 +117,12 @@ html.wm-pro-banner-reserved .pro-banner-slot {
   }
 }
 
+@media (min-width: 1280px) {
+  .header-right {
+    --header-auth-slot-width: 268px;
+  }
+}
+
 /* When left-side chrome returns (variant switcher at >980px) and before the
    header is wide enough again, the free-reason ellipsis collapses to an empty
    gap. Hide it and keep the single Sign In action fully on screen. */

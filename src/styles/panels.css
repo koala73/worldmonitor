@@ -1274,6 +1274,20 @@ input.panel-input {
   gap: 4px;
 }
 
+.ucdp-header .panel-tabs {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+  padding: 6px 8px 0;
+  gap: 2px;
+}
+
+.ucdp-header .panel-tab {
+  padding: 5px 7px;
+}
+
 /* ucdp-tabs: now uses shared .panel-tabs / .panel-tab */
 
 .ucdp-tab-count {
@@ -1287,6 +1301,13 @@ input.panel-input {
   font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   font-variant-numeric: tabular-nums;
+  padding: 2px 8px 0;
+}
+
+.ucdp-panel-content > .table-scroll,
+.ucdp-panel-content > .panel-more,
+.ucdp-panel-content > .panel-empty {
+  padding-inline: 8px;
 }
 
 .ucdp-table th:nth-child(2) {
@@ -1348,14 +1369,28 @@ input.panel-input {
 }
 
 @container panel-body (max-width: 480px) {
+  .ucdp-table {
+    table-layout: fixed;
+  }
+
+  .ucdp-table th:nth-child(1) { width: 22%; }
+  .ucdp-table th:nth-child(2) { width: 17%; }
+  .ucdp-table th:nth-child(3) { width: 23%; }
+  .ucdp-table th:nth-child(4) { width: 38%; }
+
   .ucdp-country,
   .ucdp-deaths,
+  .ucdp-date,
   .ucdp-actors {
     white-space: normal;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   .ucdp-actors {
     max-width: none;
+    overflow: visible;
+    text-overflow: clip;
   }
 
   .ucdp-range {
