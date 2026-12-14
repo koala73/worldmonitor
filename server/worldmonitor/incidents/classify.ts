@@ -306,7 +306,7 @@ const DISRUPTION_CONTEXT_RE =
   /\b(?:outage|suspended|halted|closed|closure|evacuat|strike|fire|flood|flooding|inondation|crue|leak|fuite|threat|attack|attentat|disrupt|interrompu|ferme|fermeture|coupure|panne|greve|alerte|bloque|blocage|deraillement|derailment|accident|urgence|emergency|vigilance|warning|riot|emeute|clashes|affrontements|colis suspect|perimetre de securite|incendie)\b/;
 
 function extractObservableImpact(report: RawIncidentReport, normText: string): ObservableImpact {
-  const hasDisruption = DISRUPTION_CONTEXT_RE.test(normText);
+  const hasDisruption = DISRUPTION_CONTEXT_RE.test(normText) || isScheduledRailSuspension(normText);
   const disruptedServices: DisruptedService[] = [];
   if (hasDisruption) {
     for (const { service, pattern } of SERVICE_PATTERNS) {
@@ -335,11 +335,15 @@ function hasObservableConsequence(impact: ObservableImpact): boolean {
   );
 }
 
+function isScheduledRailSuspension(normText: string): boolean {
+  return /\bno trains (?:in |from |to |starting tomorrow\b)/.test(normText) && SCHEDULE_RE.test(normText);
+}
+
 function detectIncidentClass(normText: string): IncidentClass {
   for (const { incidentClass, pattern } of CLASS_RULES) {
     if (pattern.test(normText)) return incidentClass;
   }
-  return 'unknown';
+  return isScheduledRailSuspension(normText) ? 'transport_disruption' : 'unknown';
 }
 
 function deriveSeverity(
@@ -496,7 +500,10 @@ export function classifyReport(
   } else if (
     hasHistoricalMarker(report.title, nowMs) ||
     (report.translatedTitle ? hasHistoricalMarker(report.translatedTitle, nowMs) : false) ||
-    isFrenchRetrospective(normalizeIncidentText(report.title.split(/[;.!?]/, 1)[0]!), nowMs)
+    isFrenchRetrospective(normalizeIncidentText(report.title.split(/[;.!?]/, 1)[0]!), nowMs) ||
+    (!/\b(?:alerte|vigilance|en cours|aujourd'hui|warning|today|ongoing)\b/.test(normalizeIncidentText(report.title)) &&
+      [report.summary, report.translatedTitle, report.translatedSummary].some(text =>
+        text && /^(?:retour sur|archives?|commemoration|anniversaire)\b/.test(normalizeIncidentText(text))))
   ) {
     inclusion = {
       included: false,
