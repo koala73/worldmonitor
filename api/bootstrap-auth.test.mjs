@@ -853,7 +853,7 @@ test('public on-demand URL keeps ONE contract even when credentials are attached
   });
 });
 
-test('ucdpEvents projection serves anonymously through its single-key public URL with slow CDN shield (#12508)', async () => {
+test('ucdpEvents projection serves anonymously through its single-key public URL within freshness headroom (#12508)', async () => {
   await withMockedBootstrapAuth({
     entitlement: null,
     bootstrapPipelineBody: presentOnDemandPipelineBody({ events: [{ id: 'u1' }], aggregates: {} }),
@@ -862,7 +862,7 @@ test('ucdpEvents projection serves anonymously through its single-key public URL
     assert.equal(anon.status, 200);
     assertSharedCacheHeaders(anon);
     assertPublicCorsHeaders(anon);
-    assert.match(anon.headers.get('cdn-cache-control') || '', /s-maxage=7200\b/);
+    assert.match(anon.headers.get('cdn-cache-control') || '', /s-maxage=1800\b/);
 
     const withCookie = await handler(makePublicOnDemandRequest('ucdpEvents', { Cookie: 'wm-session=whatever' }));
     assert.equal(withCookie.status, 200);

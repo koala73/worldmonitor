@@ -405,6 +405,70 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
     );
   });
 
+  it('drops a late UCDP projection refresh after a newer full-feed layer load finishes', async () => {
+    const point = {
+      id: 'eligible', locationName: 'Taiz', country: 'Yemen', latitude: 13.58, longitude: 44.02,
+      type_of_violence: 'state-based', hasPreciseLocation: true,
+    };
+    const projected = [{ ...point, id: 'projected-late' }];
+    const full = [{ ...point, id: 'full-current' }];
+    const aggregates = { UCDP_VIOLENCE_TYPE_STATE_BASED: { count: 50, totalDeaths: 100 } };
+    let resolveProjection!: (value: unknown) => void;
+    const projectionPending = new Promise<unknown>((resolve) => { resolveProjection = resolve; });
+
+    mocks.fetchProtestEvents.mockResolvedValue({ ...protestData, events: [] });
+    mocks.ensureHydrated.mockImplementation((key: string) => (
+      key === 'ucdpEvents' ? projectionPending : Promise.resolve(undefined)
+    ));
+    mocks.fetchUcdpEvents.mockImplementation(async (hydrated?: unknown) => (
+      hydrated
+        ? {
+          success: true, data: projected, fromCache: false, aggregates,
+          exposure: { source: 'projection', events: projected, coverage: { totalEvents: 50, withoutPreciseLocation: 0, withoutEstimate: 0, atOtherPlaces: 0 } },
+        }
+        : {
+          success: true, data: full, fromCache: false, aggregates: undefined,
+          exposure: { source: 'full-feed', events: full },
+        }
+    ));
+
+    const { loader, ctx } = await makeLoader();
+    const recordError = vi.spyOn(dataFreshness, 'recordError');
+    const setExposures = vi.fn();
+    const setEvents = vi.fn();
+    const setUcdpEvents = vi.fn();
+    ctx.panels['population-exposure'] = { setExposures } as unknown as AppContext['panels'][string];
+    ctx.panels['ucdp-events'] = { setEvents } as unknown as AppContext['panels'][string];
+    (ctx.map as unknown as { setUcdpEvents: typeof setUcdpEvents }).setUcdpEvents = setUcdpEvents;
+
+    // 1. Scheduled refresh starts with the map layer off and parks on ensureHydrated.
+    ctx.mapLayers.ucdpEvents = false;
+    const slowProjectionRun = loader.loadIntelligenceSignals();
+    await vi.waitFor(() => {
+      expect(mocks.ensureHydrated).toHaveBeenCalledWith('ucdpEvents');
+      expect(mocks.fetchConflictEvents).toHaveBeenCalledTimes(1);
+      expect(mocks.fetchProtestEvents).toHaveBeenCalledTimes(1);
+    });
+
+    // 2. User turns the map layer on; its full-feed load completes first.
+    ctx.mapLayers.ucdpEvents = true;
+    await loader.loadIntelligenceSignals();
+    expect(setEvents).toHaveBeenCalledExactlyOnceWith(full, undefined);
+    expect(setUcdpEvents).toHaveBeenCalledExactlyOnceWith(full);
+    expect(setExposures).toHaveBeenCalledTimes(1);
+    expect(setExposures.mock.calls[0]?.[3]).toEqual(expect.objectContaining({ ucdpIsProjection: false }));
+
+    // 3. The earlier projection refresh finally settles: it must NOT overwrite
+    // the panel, map, or exposure state, and must NOT record a worldpop error.
+    resolveProjection({ events: projected, aggregates });
+    await slowProjectionRun;
+
+    expect(setEvents).toHaveBeenCalledTimes(1);
+    expect(setUcdpEvents).toHaveBeenCalledTimes(1);
+    expect(setExposures).toHaveBeenCalledTimes(1);
+    expect(recordError.mock.calls.filter(([source]) => source === 'worldpop')).toEqual([]);
+  });
+
   it('keeps unrest coverage when the projection predates UCDP coverage', async () => {
     const point = {
       id: 'eligible', locationName: 'Taiz', country: 'Yemen', latitude: 13.58, longitude: 44.02,

@@ -461,6 +461,7 @@ export class DataLoaderManager implements AppModule {
   private cachedSatRecs: SatRecEntry[] | null = null;
   // The scheduled refresh replaces intelligenceCache before fetching new data.
   private ucdpExposure?: UcdpExposureInput;
+  private ucdpLoadGeneration = 0;
   private loadAllDataPromise: Promise<void> | null = null;
   private loadAllDataRerunRequested = false;
   private loadAllDataQueuedForceAll = false;
@@ -622,6 +623,7 @@ export class DataLoaderManager implements AppModule {
     this.geoEarthquakeGeneration += 1;
     this.geoProtestGeneration += 1;
     this.geoMilitaryGeneration += 1;
+    this.ucdpLoadGeneration += 1;
     if (import.meta.env.VITE_E2E === '1') {
       const profileWindow = window as NewsClusteringProfileWindow;
       delete profileWindow.__wmNewsClusteringProfile;
@@ -4207,6 +4209,7 @@ export class DataLoaderManager implements AppModule {
 
     let ucdpReceived = false;
     let ucdpFromCache = false;
+    let ucdpSuperseded = false;
 
     tasks.push((async () => {
       try {
@@ -4270,15 +4273,21 @@ export class DataLoaderManager implements AppModule {
     })());
 
     tasks.push((async () => {
+      // The bootstrap payload is a dashboard projection (#5300) — 150 rows, not
+      // 2,000. The panel is fine with that (it renders 50/tab and takes its
+      // counts from the precomputed aggregates), but the map draws every event.
+      // When its layer is on, skip the projection so fetchUcdpEvents goes to
+      // the RPC and returns the full set. When the layer is off, read via
+      // ensureHydrated so 15-min refreshes stay on the CDN-shielded projection
+      // URL instead of re-reading the full 1.5 MB key from Redis (#12508).
+      const ucdpGeneration = ++this.ucdpLoadGeneration;
+      const wantsFullUcdpSet = this.ctx.mapLayers.ucdpEvents;
+      const isStale = () => (
+        this.ctx.isDestroyed
+        || ucdpGeneration !== this.ucdpLoadGeneration
+        || (!wantsFullUcdpSet && this.ctx.mapLayers.ucdpEvents)
+      );
       try {
-        // The bootstrap payload is a dashboard projection (#5300) — 150 rows, not
-        // 2,000. The panel is fine with that (it renders 50/tab and takes its
-        // counts from the precomputed aggregates), but the map draws every event.
-        // When its layer is on, skip the projection so fetchUcdpEvents goes to
-        // the RPC and returns the full set. When the layer is off, read via
-        // ensureHydrated so 15-min refreshes stay on the CDN-shielded projection
-        // URL instead of re-reading the full 1.5 MB key from Redis (#12508).
-        const wantsFullUcdpSet = this.ctx.mapLayers.ucdpEvents;
         if (wantsFullUcdpSet) {
           // Discard any boot-time projection so disabling the layer hours later
           // cannot roll the panel back to a stale snapshot.
@@ -4287,8 +4296,18 @@ export class DataLoaderManager implements AppModule {
         const hydratedUcdp = wantsFullUcdpSet
           ? undefined
           : await ensureHydrated('ucdpEvents') as import('@/services/conflict').HydratedUcdpPayload | undefined;
+        if (isStale()) {
+          ucdpSuperseded = true;
+          return;
+        }
         const { fetchUcdpEvents } = await conflictModPromise;
         const result = await fetchUcdpEvents(hydratedUcdp);
+        // Drop stale completions so a slow projection refresh cannot overwrite
+        // panel or exposure state after a newer load or layer activation.
+        if (isStale()) {
+          ucdpSuperseded = true;
+          return;
+        }
         if (!result.success) {
           // listUcdpEvents is a pure Redis-read (gold standard). Retrying returns
           // the same empty result until the Railway seed refreshes the key.
@@ -4311,6 +4330,10 @@ export class DataLoaderManager implements AppModule {
         }
         if (events.length > 0) dataFreshness.recordUpdate('ucdp_events', events.length);
       } catch (error) {
+        if (isStale()) {
+          ucdpSuperseded = true;
+          return;
+        }
         console.error('[Intelligence] UCDP events fetch failed:', error);
         dataFreshness.recordError('ucdp_events', String(error));
       }
@@ -4459,44 +4482,46 @@ export class DataLoaderManager implements AppModule {
 
     await Promise.allSettled(tasks);
 
-    try {
-      const { protests } = this.ctx.intelligenceCache;
-      const ucdpInput = this.ucdpExposure;
-      const perSourceLimit = 10;
-      // Older UCDP snapshots have no precision field. Keep their usable points
-      // visible as pending; unrest still requires confirmed provider precision.
-      const { addExposureCoverage, enrichEventsWithExposure, ucdpExposureEvents } = await import('@/services/population-exposure');
-      const ucdpEvents = ucdpExposureEvents(ucdpInput?.events ?? []);
-      const unrestEvents = (protests?.events ?? []).map(e => ({
-        id: e.id, lat: e.lat, lon: e.lon, type: 'conflict',
-        name: e.city ? `${e.city}, ${e.country}` : e.title,
-        country: e.country, hasPreciseLocation: e.hasPreciseLocation,
-      }));
-      const ucdp = enrichEventsWithExposure(ucdpEvents, perSourceLimit, true);
-      const unrest = enrichEventsWithExposure(unrestEvents, perSourceLimit);
-      const exposures = [...unrest.exposures, ...ucdp.exposures]
-        .sort((a, b) => b.exposedPopulation - a.exposedPopulation);
-      const ucdpCoverage = ucdpInput?.source === 'full-feed' ? ucdp.coverage : ucdpInput?.coverage;
-      const coverage = ucdpCoverage
-        ? (protests ? addExposureCoverage(unrest.coverage, ucdpCoverage) : ucdpCoverage)
-        : (protests ? { ...unrest.coverage, ucdpPending: true } : undefined);
-      if (exposures.length === 0 && (!protests || !ucdpInput)) {
-        this.callPanel('population-exposure', 'showError', t('common.unavailable'));
-      } else {
-        const hasCachedUcdp = ucdp.exposures.length > 0 && (!ucdpReceived || ucdpFromCache);
-        this.callPanel('population-exposure', 'setExposures', exposures, hasCachedUcdp, coverage, {
-          unrest: unrestEvents, ucdp: ucdpEvents, ucdpIsProjection: ucdpInput?.source !== 'full-feed',
-        });
+    if (!this.ctx.isDestroyed && !ucdpSuperseded) {
+      try {
+        const { protests } = this.ctx.intelligenceCache;
+        const ucdpInput = this.ucdpExposure;
+        const perSourceLimit = 10;
+        // Older UCDP snapshots have no precision field. Keep their usable points
+        // visible as pending; unrest still requires confirmed provider precision.
+        const { addExposureCoverage, enrichEventsWithExposure, ucdpExposureEvents } = await import('@/services/population-exposure');
+        const ucdpEvents = ucdpExposureEvents(ucdpInput?.events ?? []);
+        const unrestEvents = (protests?.events ?? []).map(e => ({
+          id: e.id, lat: e.lat, lon: e.lon, type: 'conflict',
+          name: e.city ? `${e.city}, ${e.country}` : e.title,
+          country: e.country, hasPreciseLocation: e.hasPreciseLocation,
+        }));
+        const ucdp = enrichEventsWithExposure(ucdpEvents, perSourceLimit, true);
+        const unrest = enrichEventsWithExposure(unrestEvents, perSourceLimit);
+        const exposures = [...unrest.exposures, ...ucdp.exposures]
+          .sort((a, b) => b.exposedPopulation - a.exposedPopulation);
+        const ucdpCoverage = ucdpInput?.source === 'full-feed' ? ucdp.coverage : ucdpInput?.coverage;
+        const coverage = ucdpCoverage
+          ? (protests ? addExposureCoverage(unrest.coverage, ucdpCoverage) : ucdpCoverage)
+          : (protests ? { ...unrest.coverage, ucdpPending: true } : undefined);
+        if (exposures.length === 0 && (!protests || !ucdpInput)) {
+          this.callPanel('population-exposure', 'showError', t('common.unavailable'));
+        } else {
+          const hasCachedUcdp = ucdp.exposures.length > 0 && (!ucdpReceived || ucdpFromCache);
+          this.callPanel('population-exposure', 'setExposures', exposures, hasCachedUcdp, coverage, {
+            unrest: unrestEvents, ucdp: ucdpEvents, ucdpIsProjection: ucdpInput?.source !== 'full-feed',
+          });
+        }
+        if (!protestsUpdated || !ucdpReceived) {
+          dataFreshness.recordError('worldpop', 'Exposure source data unavailable');
+        } else if (!ucdpFromCache) {
+          dataFreshness.recordUpdate('worldpop', exposures.length);
+        }
+      } catch (error) {
+        console.error('[Intelligence] Population exposure fetch failed:', error);
+        this.callPanel('population-exposure', 'showError');
+        dataFreshness.recordError('worldpop', String(error));
       }
-      if (!protestsUpdated || !ucdpReceived) {
-        dataFreshness.recordError('worldpop', 'Exposure source data unavailable');
-      } else if (!ucdpFromCache) {
-        dataFreshness.recordUpdate('worldpop', exposures.length);
-      }
-    } catch (error) {
-      console.error('[Intelligence] Population exposure fetch failed:', error);
-      this.callPanel('population-exposure', 'showError');
-      dataFreshness.recordError('worldpop', String(error));
     }
 
     await this.ensureCachedRiskScoresMod();

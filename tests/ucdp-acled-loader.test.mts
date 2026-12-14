@@ -17,7 +17,7 @@ const conflictEnd = source.indexOf('tasks.push(conflictsTask.then(() => undefine
 const conflictsBlock = source.slice(conflictStart, conflictEnd)
   .replace('const { fetchConflictEvents } = await conflictModPromise;', '');
 const run = new Function('tasks', 'fetchConflictEvents', 'ingestConflictsForCountryData', 'fetchUcdpEvents', 'ensureHydrated', 'getHydratedData', 'dataFreshness',
-  'let ucdpReceived, ucdpFromCache;\n' + conflictsBlock + '\n' + closure);
+  'let ucdpReceived, ucdpFromCache, ucdpSuperseded;\n' + conflictsBlock + '\n' + closure);
 const dateMs = Date.parse('2026-09-16T00:00:00Z');
 const type = 'UCDP_VIOLENCE_TYPE_STATE_BASED';
 
@@ -38,7 +38,7 @@ for (const mapEnabled of [false, true]) {
       let ensureCalls = 0;
       let discardCalls = 0;
       const tasks: Promise<void>[] = [];
-      run.call({ctx: {intelligenceCache, mapLayers: {ucdpEvents: mapEnabled},
+      run.call({ucdpLoadGeneration: 0, ctx: {intelligenceCache, mapLayers: {ucdpEvents: mapEnabled},
         panels: {'ucdp-events': {setEvents: (...args: unknown[]) => {rendered = args;}}},
         map: {setUcdpEvents: (events: unknown[]) => {mapped = events;}}}, callbacks: {}},
       tasks, async () => ({events: [comparison], count: 1}), (events: unknown[]) => {ingested = events;},
@@ -68,7 +68,7 @@ for (const mapEnabled of [false, true]) {
 test('UCDP loading does not wait for ACLED', async () => {
   let rendered = false;
   const tasks: Promise<void>[] = [];
-  run.call({ctx: {intelligenceCache: {}, mapLayers: {ucdpEvents: false},
+  run.call({ucdpLoadGeneration: 0, ctx: {intelligenceCache: {}, mapLayers: {ucdpEvents: false},
     panels: {'ucdp-events': {setEvents: () => {rendered = true;}}}}, callbacks: {}},
   tasks, () => new Promise(() => {}), () => {}, async () => ({success: true, data: [], aggregates: {[type]: {count: 0, totalDeaths: 0}}}),
   async () => ({aggregates: {[type]: {count: 0, totalDeaths: 0}}}),
@@ -128,7 +128,7 @@ test('dashboard refreshes stay on the CDN-shielded UCDP projection when the map 
         map: { setUcdpEvents: () => { assert.fail('map layer is off; setUcdpEvents must not be called'); } },
       };
       run.call(
-        { ctx, callbacks: {}, showColdLoadError() {} },
+        { ucdpLoadGeneration: 0, ctx, callbacks: {}, showColdLoadError() {} },
         tasks,
         async () => ({ events: [], count: 0 }),
         () => {},
@@ -206,7 +206,7 @@ test('full-feed path discards boot projection so disabling the map layer later f
         map: { setUcdpEvents: () => {} },
       };
       run.call(
-        { ctx, callbacks: {}, showColdLoadError() {} },
+        { ucdpLoadGeneration: 0, ctx, callbacks: {}, showColdLoadError() {} },
         tasks,
         async () => ({ events: [], count: 0 }),
         () => {},
