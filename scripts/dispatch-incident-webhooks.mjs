@@ -40,7 +40,7 @@ async function subscriptionFor(rule) {
   if (!signingSecret) return null;
   const filter = parseChangeFilter({ countries: rule.countries });
   const subscriptionId = createHash('sha256').update(JSON.stringify([
-    userId, variant, channel._id, channel.linkedAt, filter.countries,
+    userId, variant, channel._id, channel.linkedAt, rule.updatedAt ?? 0, filter.countries,
   ])).digest('hex');
   const read = await readCachedJson(progressKey(subscriptionId));
   if (read.status === 'error') throw read.error;
