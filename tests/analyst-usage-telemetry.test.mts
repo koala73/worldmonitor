@@ -86,7 +86,7 @@ describe('WM Analyst telemetry registry and bucketing (#11508)', () => {
   });
 
   it('deduplicates rendered discovery opportunities within a document', () => {
-    const trackDiscovery = analyticsMod.trackAnalystDiscoveryAvailable as (tier: string) => void;
+    const trackDiscovery = analyticsMod.trackAnalystDiscoveryAvailable as (tier: string, surface: string) => void;
     const calls: Array<{ event: string; data?: Record<string, unknown> }> = [];
     const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
     const mockWindow = {
@@ -95,13 +95,13 @@ describe('WM Analyst telemetry registry and bucketing (#11508)', () => {
     };
     Object.defineProperty(globalThis, 'window', { configurable: true, value: mockWindow });
     try {
-      trackDiscovery('anonymous');
-      trackDiscovery('anonymous');
-      trackDiscovery('free');
-      trackDiscovery('other');
-      mockWindow.innerWidth = 1280;
-      trackDiscovery('free');
-      trackDiscovery('free');
+      trackDiscovery('anonymous', 'mobile-strip');
+      trackDiscovery('anonymous', 'mobile-strip');
+      trackDiscovery('free', 'mobile-strip');
+      trackDiscovery('other', 'mobile-strip');
+      trackDiscovery('free', 'other');
+      trackDiscovery('free', 'floating-hud');
+      trackDiscovery('free', 'floating-hud');
       assert.deepEqual(calls, [
         { event: 'analyst-discovery-available', data: { tier: 'anonymous', deviceClass: 'mobile', surface: 'mobile-strip' } },
         { event: 'analyst-discovery-available', data: { tier: 'free', deviceClass: 'mobile', surface: 'mobile-strip' } },

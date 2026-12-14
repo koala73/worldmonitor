@@ -1299,17 +1299,20 @@ export function bucketAnalystTier(input: {
 
 const analystDiscoverySeen = new Set<string>();
 
-export function trackAnalystDiscoveryAvailable(tier: 'anonymous' | 'free'): void {
+export function trackAnalystDiscoveryAvailable(
+  tier: 'anonymous' | 'free',
+  surface: 'mobile-strip' | 'floating-hud',
+): void {
   if (tier !== 'anonymous' && tier !== 'free') return;
-  const deviceClass = analyticsDeviceClass();
-  const surface = deviceClass === 'mobile' ? 'mobile-strip' : 'floating-hud';
+  if (surface !== 'mobile-strip' && surface !== 'floating-hud') return;
+  const deviceClass = surface === 'mobile-strip' ? 'mobile' : 'desktop';
   const key = `${tier}:${surface}`;
   if (analystDiscoverySeen.has(key)) return;
   analystDiscoverySeen.add(key);
   trackPrivacyRestricted('analyst-discovery-available', { tier, deviceClass, surface });
 }
 
-type AnalystAttemptOutcome = 'succeeded' | 'failed' | 'cancelled';
+export type AnalystAttemptOutcome = 'succeeded' | 'failed' | 'cancelled';
 
 function trackAnalystAttempt(
   startEvent: 'analyst-question-sent' | 'analyst-entry-click',

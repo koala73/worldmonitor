@@ -275,6 +275,64 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     hud.destroy();
   });
 
+  it('reports the newly mounted launcher surface on breakpoint changes while closed', () => {
+    const originalMatchMedia = window.matchMedia;
+    let mobile = false;
+    const media = new EventTarget();
+    Object.defineProperty(media, 'matches', { get: () => mobile });
+    window.matchMedia = vi.fn().mockReturnValue(media);
+    const onLauncherSurfaceChange = vi.fn();
+    const hud = new AnalystFloatingHud({
+      getVariant: () => 'full',
+      isPro: () => false,
+      getTier: () => 'free',
+      resolvePanel: async () => null,
+      onLauncherSurfaceChange,
+    });
+
+    try {
+      document.body.append(hud.getDockElement(), hud.getMobileStripElement());
+      expect(hud.getLauncherSurface()).toBe('floating-hud');
+      mobile = true;
+      media.dispatchEvent(new Event('change'));
+      expect(hud.getIsOpen()).toBe(false);
+      expect(onLauncherSurfaceChange).toHaveBeenCalledTimes(1);
+      expect(hud.getLauncherSurface()).toBe('mobile-strip');
+      hud.destroy();
+      media.dispatchEvent(new Event('change'));
+      expect(onLauncherSurfaceChange).toHaveBeenCalledTimes(1);
+    } finally {
+      hud.destroy();
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('completes cancelled opens before their resolver settles', async () => {
+    const { handle } = makeGridWithAnalystPanel();
+    const resolvers: Array<(panel: typeof handle) => void> = [];
+    const hud = new AnalystFloatingHud({
+      getVariant: () => 'full',
+      isPro: () => false,
+      getTier: () => 'free',
+      resolvePanel: () => new Promise((resolve) => resolvers.push(resolve)),
+    });
+    document.body.append(hud.getDockElement(), hud.getWindowElement());
+
+    const first = hud.open({ surface: 'floating-hud' });
+    hud.close();
+    expect(completeEntry.mock.calls).toEqual([['cancelled']]);
+
+    const second = hud.open({ surface: 'mobile-strip' });
+    const third = hud.open({ surface: 'command-palette' });
+    expect(completeEntry.mock.calls).toEqual([['cancelled'], ['cancelled']]);
+    hud.destroy();
+    expect(completeEntry.mock.calls).toEqual([['cancelled'], ['cancelled'], ['cancelled']]);
+
+    for (const resolve of resolvers) resolve(handle);
+    await expect(Promise.all([first, second, third])).resolves.toEqual([false, false, false]);
+    expect(completeEntry).toHaveBeenCalledTimes(3);
+  });
+
   it('syncs aria-modal, focus trap, and overlayHistory when crossing 768px while open, and follows moved dock markers', async () => {
     const originalMatchMedia = window.matchMedia;
     let mobileMatches = false;

@@ -1,5 +1,6 @@
 import {
   trackAnalystEntryClick,
+  type AnalystAttemptOutcome,
   type AnalystEntryAngle,
   type AnalystEntrySurface,
   type AnalystTierBucket,
@@ -33,6 +34,7 @@ export interface AnalystFloatingHudOptions {
   getTier(): AnalystTierBucket;
   resolvePanel(): Promise<AnalystPanelHandle | null>;
   onBeforeOpen?(): void;
+  onLauncherSurfaceChange?(): void;
   /** Reconcile panel visibility & mobile category filtering after returning from the floating host. */
   onAfterRestore?(panelEl: HTMLElement): void;
 }
@@ -134,6 +136,7 @@ export class AnalystFloatingHud {
   private actionPeek = false;
   private destroyed = false;
   private openGeneration = 0;
+  private cancelPendingOpen: (() => void) | null = null;
   private sessionToken = 0;
   /** Placements applied by action reveals whose Undo has not run yet, oldest first. */
   private liveReveals: Array<{ side: 'left' | 'right' | null; peek: boolean }> = [];
@@ -320,9 +323,11 @@ export class AnalystFloatingHud {
         ? window.matchMedia(MOBILE_BREAKPOINT_QUERY)
         : null;
     this.onViewportChange = () => {
-      if (!this.destroyed && this.isOpen) {
+      if (this.destroyed) return;
+      if (this.isOpen) {
         this.syncViewportMode(this.mobileMediaQuery?.matches ?? isMobileViewport());
       }
+      this.options.onLauncherSurfaceChange?.();
     };
     this.mobileMediaQuery?.addEventListener?.('change', this.onViewportChange);
 
@@ -345,6 +350,12 @@ export class AnalystFloatingHud {
     }) ?? null;
 
     this.refresh();
+  }
+
+  public getLauncherSurface(): 'mobile-strip' | 'floating-hud' | null {
+    const mobile = this.mobileMediaQuery?.matches ?? isMobileViewport();
+    if (mobile) return this.mobileStripEl.isConnected ? 'mobile-strip' : null;
+    return this.dockEl.isConnected ? 'floating-hud' : null;
   }
 
   public getDockElement(): HTMLElement {
@@ -541,6 +552,7 @@ export class AnalystFloatingHud {
   ): Promise<boolean> {
     if (this.destroyed || request.signal?.aborted) return false;
 
+    this.cancelPendingOpen?.();
     const angle: AnalystEntryAngle = request.angle ?? 'open';
     const tier = this.options.getTier();
     const complete = trackAnalystEntryClick({
@@ -579,41 +591,44 @@ export class AnalystFloatingHud {
     const signal = request.signal;
     const onAbort = (): void => {
       if (this.destroyed || generation !== this.openGeneration || !this.isOpen) return;
-      complete('cancelled');
       this.close('control', false);
     };
+    const finish = (outcome: AnalystAttemptOutcome): void => {
+      if (this.cancelPendingOpen !== cancel) return;
+      this.cancelPendingOpen = null;
+      signal?.removeEventListener('abort', onAbort);
+      complete(outcome);
+    };
+    const cancel = (): void => finish('cancelled');
+    this.cancelPendingOpen = cancel;
     signal?.addEventListener('abort', onAbort, { once: true });
-
-    if (!this.docked) {
-      this.showLoadingPlaceholder();
+    if (signal?.aborted) {
+      onAbort();
+      return false;
     }
-    this.refresh();
 
     const isCancelled = (): boolean =>
       this.destroyed || !this.isOpen || generation !== this.openGeneration || Boolean(signal?.aborted);
 
     let panel: AnalystPanelHandle | null;
     try {
+      if (!this.docked) this.showLoadingPlaceholder();
+      this.refresh();
       panel = await this.options.resolvePanel();
-      if (isCancelled()) {
-        complete('cancelled');
-        return false;
-      }
+      if (isCancelled()) return false;
       if (!panel) {
         this.showUnavailableMessage();
-        complete('failed');
+        finish('failed');
         return false;
       }
 
       this.dockPanel(panel);
       panel.setEntrySurface?.(request.surface);
       this.refresh();
-      complete('succeeded');
+      finish('succeeded');
     } catch (error) {
-      complete(isCancelled() ? 'cancelled' : 'failed');
+      finish(isCancelled() ? 'cancelled' : 'failed');
       throw error;
-    } finally {
-      signal?.removeEventListener('abort', onAbort);
     }
 
     if (request.query && this.options.isPro()) {
@@ -631,6 +646,7 @@ export class AnalystFloatingHud {
   public close(origin: OverlayCloseOrigin = 'control', restoreFocus = true): void {
     if (!this.isOpen && !this.docked) return;
     this.openGeneration += 1;
+    this.cancelPendingOpen?.();
     this.sessionToken += 1;
     this.isOpen = false;
     this.lastSelectedLabel = null;
@@ -665,6 +681,7 @@ export class AnalystFloatingHud {
     if (this.destroyed) return;
     this.destroyed = true;
     this.openGeneration += 1;
+    this.cancelPendingOpen?.();
     this.sessionToken += 1;
     document.removeEventListener('keydown', this.onKeyDown);
     document.removeEventListener('focusin', this.onDocumentFocusIn);

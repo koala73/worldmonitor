@@ -39,6 +39,7 @@ import {
 import {
   destroySubscriptionWatch,
   getSubscription,
+  hasSubscriptionSnapshotForUser,
   initSubscriptionWatch,
   listBusinessSeats,
   openBillingPortal,
@@ -751,6 +752,29 @@ describe('generation-scoped Convex auth handoff', () => {
     assert.deepEqual(await opening, { outcome: 'account-changed' });
     assert.equal(reserved.closed, true);
     assert.equal(reserved.location.href, '', 'A portal URL must never be assigned');
+  });
+
+  it('distinguishes a confirmed no-subscription snapshot from a pending or failed read', async () => {
+    __setClerkInstanceForTests({
+      session: { getToken: async () => 'token-a' },
+      user: { id: 'A' },
+    } as never);
+    const fake = installFakeClient();
+    await initSubscriptionWatch('A');
+    const [, , onResult, onError] = fake.watchAttachments[0] as [
+      unknown, unknown, (result: null) => void, (error: Error) => void,
+    ];
+
+    assert.equal(hasSubscriptionSnapshotForUser('A'), false);
+    onResult(null);
+    assert.equal(hasSubscriptionSnapshotForUser('A'), true);
+    assert.equal(hasSubscriptionSnapshotForUser('B'), false);
+    onError(new Error('billing unavailable'));
+    assert.equal(hasSubscriptionSnapshotForUser('A'), false);
+    onResult(null);
+    assert.equal(hasSubscriptionSnapshotForUser('A'), true);
+    destroySubscriptionWatch();
+    assert.equal(hasSubscriptionSnapshotForUser('A'), false);
   });
 
   it('drops a late billing-watch snapshot after its account handoff is stale', async () => {

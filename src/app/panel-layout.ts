@@ -86,7 +86,7 @@ import {
 } from '@/app/free-tier-gate';
 import { initEntitlementSubscription, destroyEntitlementSubscription, markEntitlementVerificationUnavailable, isEntitlementActive, hasTier, getEntitlementState, onEntitlementChange, hasTravelRiskAssessmentForAccount } from '@/services/entitlements';
 import { createEntitlementReloadController } from '@/services/entitlement-reload-controller';
-import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
+import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, hasSubscriptionSnapshotForUser, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
 import {
   BILLING_BANNER_DISMISS_KEYS,
   deriveBillingUxState,
@@ -1060,6 +1060,7 @@ export class PanelLayoutManager implements AppModule {
               });
             },
             resolvePanel: () => this.ensureAnalystPanelInstance(),
+            onLauncherSurfaceChange: () => this.trackAnalystDiscovery(getAuthState()),
             onBeforeOpen: () => {
               const mapSection = document.getElementById('mapSection');
               if (mapSection?.classList.contains('live-news-fullscreen')) {
@@ -1712,12 +1713,17 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private trackAnalystDiscovery(state: AuthSession): void {
-    if (!this.analystFloatingHud || state.isPending || (state.user && getEntitlementState() === null)) return;
+    if (state.isPending) return;
+    const surface = this.analystFloatingHud?.getLauncherSurface();
+    if (!surface) return;
     const reason = getPanelGateReason(state, true);
     if (reason === PanelGateReason.ANONYMOUS) {
-      trackAnalystDiscoveryAvailable('anonymous');
-    } else if (resolveBillingAwareGateReason(reason) === PanelGateReason.FREE_TIER) {
-      trackAnalystDiscoveryAvailable('free');
+      trackAnalystDiscoveryAvailable('anonymous', surface);
+    } else if (reason === PanelGateReason.FREE_TIER && state.user && hasSubscriptionSnapshotForUser(state.user.id)) {
+      const entitlement = getEntitlementState();
+      if (entitlement && deriveBillingUxState(getSubscription(), entitlement, Date.now()) === 'free') {
+        trackAnalystDiscoveryAvailable('free', surface);
+      }
     }
   }
 
