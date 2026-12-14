@@ -101,6 +101,10 @@ interface Harness {
   probesAnswered: number;
   /** The origin of each reachability probe, in the order they started. */
   probesStarted: string[];
+  /** Resolves once the first provider reachability probe enters the stub. */
+  probeEntered: Promise<void>;
+  /** Resolves once the first Redis GET enters the stub. */
+  redisGetEntered: Promise<void>;
   /** Resolves once all in-flight probe stubs have settled. */
   waitForProbes: () => Promise<void>;
   /** Resolves once all in-flight Redis GET stubs have settled. */
@@ -141,6 +145,10 @@ function withStubs(options: {
   }
   const inFlightProbes: Promise<unknown>[] = [];
   const inFlightRedisGets: Promise<unknown>[] = [];
+  let markProbeEntered!: () => void;
+  const probeEntered = new Promise<void>((resolve) => { markProbeEntered = resolve; });
+  let markRedisGetEntered!: () => void;
+  const redisGetEntered = new Promise<void>((resolve) => { markRedisGetEntered = resolve; });
   const harness: Harness = {
     llmCalls: [],
     redisSets: [],
@@ -148,6 +156,8 @@ function withStubs(options: {
     redisGetsAnswered: 0,
     probesAnswered: 0,
     probesStarted: [],
+    probeEntered,
+    redisGetEntered,
     async waitForProbes() {
       await Promise.all(inFlightProbes.map((p) => p.catch(() => {})));
     },
@@ -170,6 +180,7 @@ function withStubs(options: {
       if (url.includes('/get/')) {
         const key = decodeURIComponent(url.split('/get/')[1] ?? '');
         harness.redisGets.push(key);
+        markRedisGetEntered();
         const task = (async () => {
           if (options.holdRedisGet) await options.holdRedisGet;
           if (options.redisGetDelayMs) await new Promise((resolve) => setTimeout(resolve, options.redisGetDelayMs));
@@ -192,6 +203,7 @@ function withStubs(options: {
       // The provider client probes the host before its first completion.
       if (init?.method !== 'POST') {
         harness.probesStarted.push(new URL(url).origin);
+        markProbeEntered();
         const task = (async () => {
           if (options.holdProbe) await options.holdProbe;
           if (options.probeDelayMs) await new Promise((resolve) => setTimeout(resolve, options.probeDelayMs));
@@ -614,12 +626,16 @@ describe('routeDataTools', { concurrency: 1 }, () => {
     }
   });
 
-  it('returns no picks at its time budget when a provider probe is still out', async () => {
+  it('returns no picks at its time budget when a provider probe is still out', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     let releaseProbe!: () => void;
     const holdProbe = new Promise<void>((resolve) => { releaseProbe = resolve; });
     harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdProbe });
     try {
-      const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 150 });
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.probeEntered;
+      t.mock.timers.tick(40);
+      const route = await routePromise;
       assert.deepEqual(route, { status: 'failed', picks: [] });
       assert.deepEqual(harness.probesStarted, ['https://openrouter.ai'], 'the provider probe started before the budget elapsed');
       assert.equal(harness.probesAnswered, 0, 'the route returned while the probe was still out');
@@ -627,23 +643,27 @@ describe('routeDataTools', { concurrency: 1 }, () => {
       releaseProbe();
     }
     await harness.waitForProbes();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
     assert.equal(harness.probesAnswered, 1);
     assert.equal(harness.llmCalls.length, 0, 'no completion starts once the budget is spent');
   });
 
-  it('probes no other provider once its time budget is spent', async () => {
+  it('probes no other provider once its time budget is spent', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const restoreConsole = silenceConsole();
     let releaseProbe!: () => void;
     const holdProbe = new Promise<void>((resolve) => { releaseProbe = resolve; });
     try {
       // The first provider's probe fails after the budget. The client would then try the second provider.
       harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdProbe, probeFails: true, secondProvider: true });
-      const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 150 });
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.probeEntered;
+      t.mock.timers.tick(40);
+      const route = await routePromise;
       assert.deepEqual(route, { status: 'failed', picks: [] });
       releaseProbe();
       await harness.waitForProbes();
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      for (let i = 0; i < 4; i += 1) await Promise.resolve();
       assert.deepEqual(harness.probesStarted, ['https://openrouter.ai'], 'the second provider is not probed for a route that already returned');
       assert.equal(harness.llmCalls.length, 0);
     } finally {
@@ -652,12 +672,16 @@ describe('routeDataTools', { concurrency: 1 }, () => {
     }
   });
 
-  it('counts a slow cache read against its time budget', async () => {
+  it('counts a slow cache read against its time budget', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     let releaseRedisGet!: () => void;
     const holdRedisGet = new Promise<void>((resolve) => { releaseRedisGet = resolve; });
     harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdRedisGet });
     try {
-      const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 150 });
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.redisGetEntered;
+      t.mock.timers.tick(40);
+      const route = await routePromise;
       assert.deepEqual(route, { status: 'failed', picks: [] });
       assert.equal(harness.redisGets.length, 1);
       assert.equal(harness.redisGetsAnswered, 0, 'the route returned while the cache read was still out');
@@ -665,15 +689,16 @@ describe('routeDataTools', { concurrency: 1 }, () => {
       releaseRedisGet();
     }
     await harness.waitForRedisGets();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
     assert.equal(harness.redisGetsAnswered, 1);
     assert.deepEqual(harness.probesStarted, [], 'no provider is probed once the budget is spent');
     assert.equal(harness.llmCalls.length, 0);
   });
 
-  it('spends no model call once the cache read has used the budget, even when the clock reads a millisecond to spare', async () => {
+  it('spends no model call once the cache read has used the budget, even when the clock reads a millisecond to spare', async (t) => {
     // A timer can fire a little before Date.now() reaches its due time, so the
     // budget left after a timed-out read can read as 1 ms, not 0.
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     let releaseRedisGet!: () => void;
     const holdRedisGet = new Promise<void>((resolve) => { releaseRedisGet = resolve; });
     harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdRedisGet });
@@ -683,14 +708,17 @@ describe('routeDataTools', { concurrency: 1 }, () => {
     Date.now = () => (++calls > 2 ? realNow() - 5 : realNow());
     let route: DataRoute;
     try {
-      route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 150 });
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.redisGetEntered;
+      t.mock.timers.tick(40);
+      route = await routePromise;
     } finally {
       Date.now = realNow;
       releaseRedisGet();
     }
     assert.deepEqual(route, { status: 'failed', picks: [] });
     await harness.waitForRedisGets();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
     assert.equal(harness.llmCalls.length, 0);
   });
 
