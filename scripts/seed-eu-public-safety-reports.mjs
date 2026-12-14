@@ -3,7 +3,7 @@
 import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
 import { decodeHtmlEntities } from './_html-entities.mjs';
 import { EU_PUBLIC_SAFETY_SOURCES } from './shared/eu-public-safety-sources.js';
-import { SOURCE_BYTES, budgetOmissionEntry, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from './shared/report-retention.mjs';
+import { SOURCE_BYTES, boundedReportText, budgetOmissionEntry, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from './shared/report-retention.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -163,7 +163,7 @@ function stripHtmlTags(input) {
 }
 
 function normalizeText(raw, maxChars) {
-  const decoded = stripHtmlTags(decodeAllEntities(raw))
+  const decoded = stripHtmlTags(decodeAllEntities(boundedReportText(raw, maxChars)))
     .replace(/\u00A0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()

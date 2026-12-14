@@ -12,6 +12,15 @@ const TIMEZONE_ABBREV_OFFSETS = Object.freeze({
   EEST: '+0300',
 });
 
+// Limit decoding and Unicode reordering work before the final display cap.
+// Preserve a CDATA wrapper when the input window ends inside its contents.
+export function boundedReportText(raw, maxChars) {
+  const limit = maxChars * 4;
+  if (raw.length <= limit) return raw;
+  const prefix = raw.slice(0, limit);
+  return prefix.lastIndexOf('<![CDATA[') > prefix.lastIndexOf(']]>') ? prefix + ']]>' : prefix;
+}
+
 export function normalizeReportZone(value) {
   return value.replace(/\b(CET|CEST|WET|WEST|EET|EEST)\b/g, zone => TIMEZONE_ABBREV_OFFSETS[zone]);
 }

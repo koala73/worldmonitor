@@ -565,6 +565,27 @@ it('Railway replays BFMTV, repairs interrupted moves and rejects all-invalid ing
     assert.equal(saved.permittedSnippet, 'Notice details');
     assert.equal(saved.permittedSnippet, parsed.candidates[0]!.permittedSnippet);
   }
+  // Observe the input to NFC directly instead of relying on a timing threshold.
+  const normalize = String.prototype.normalize;
+  const lengths: number[] = [];
+  const spy = t.mock.method(String.prototype, 'normalize', function (this: string, form?: string) {
+    if (form === 'NFC') lengths.push(this.length);
+    return normalize.call(this, form);
+  });
+  const longText = 'Cafe\u0301 ' + 'x'.repeat(8000);
+  xml = `<rss><channel><item><title><![CDATA[${longText}]]></title><link>https://www.cert.cyber.gouv.fr/long</link><pubDate>Mon, 14 Dec 2026 12:00:00 WET</pubDate><guid>${longText}</guid><description>${longText}</description></item></channel></rss>`;
+  const bounded = parseFeedReportsForRetention(xml, active, { nowMs: now }).candidates[0]!;
+  const edgeCalls = lengths.length;
+  assert.equal((await seedEuPublicSafetyReports()).storedCount, 1);
+  spy.mock.restore();
+  assert.ok(edgeCalls >= 2 && lengths.length >= edgeCalls + 2);
+  assert.ok(lengths.every(length => length <= 2000));
+  const longRow = [...hashes.get(reportDayBucketKey('2026-12-14'))!.values()].map(value => JSON.parse(value)).find(row => row.canonicalUrl.endsWith('/long'));
+  assert.equal(bounded.title.length, 500);
+  assert.ok(bounded.title.startsWith('Café '));
+  assert.equal(longRow.title, bounded.title);
+  assert.equal(longRow.correctionId, bounded.correctionId);
+  assert.equal(longRow.permittedSnippet, bounded.permittedSnippet);
   xml = '<feed><entry><title>Notice</title><updated>2026-12-14T12:00:00Z</updated>' + '<link '.repeat(100000) + '</entry></feed>';
   assert.equal((await seedEuPublicSafetyReports()).rejectedCount, 1);
   active = source;

@@ -11,3 +11,4 @@ export function budgetOmissionEntry(record: {
   reportId: string; sourceId: string; sourcePublishedAt: number; revision: number;
   language: string; geographicScope: readonly string[];
 }, expiresAt: number): [string, string, number];
+export function boundedReportText(raw: string, maxChars: number): string;

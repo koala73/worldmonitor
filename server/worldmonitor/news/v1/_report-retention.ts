@@ -24,7 +24,7 @@ import type {
   SourceRightsPolicy,
 } from '../../../../shared/eu-public-safety-sources';
 import { readRevokedUrlSet, type RevocationRead } from '../../../_shared/digest-revocations';
-import { DAY_BYTES, SOURCE_BYTES, budgetOmissionEntry, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from '../../../../scripts/shared/report-retention.mjs';
+import { DAY_BYTES, SOURCE_BYTES, boundedReportText, budgetOmissionEntry, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from '../../../../scripts/shared/report-retention.mjs';
 import { hashString } from '../../../_shared/hash';
 import { getCachedJson, isRedisConfigured, runRedisPipeline, setCachedJson } from '../../../_shared/redis';
 import { FUTURE_DATE_TOLERANCE_MS, resolveMaxAgeMs } from './_rss-cache';
@@ -280,7 +280,7 @@ function stripHtmlTags(input: string): string {
 }
 
 export function normalizeText(raw: string, maxChars: number): string {
-  const cleaned = stripHtmlTags(decodeXmlEntities(raw))
+  const cleaned = stripHtmlTags(decodeXmlEntities(boundedReportText(raw, maxChars)))
     .replace(/\u00A0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
