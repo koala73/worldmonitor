@@ -59,17 +59,31 @@ function main() {
     costMetrics: pilotFixture.costMetrics,
   });
 
-  const baselineBenchmark = evaluateBenchmark({
+  const rolloutCandidates = [
+    ...baselineFixture.candidates.filter((c) => c.country !== 'FR'),
+    ...pilotFixture.candidateDevCandidates,
+  ];
+  const rolloutBenchmark = evaluateBenchmark({
     spec,
     referenceSet: devReference,
-    candidates: baselineFixture.candidates,
-    observationWindows: baselineFixture.observationWindows,
+    candidates: rolloutCandidates,
+    observationWindows: {
+      ...baselineFixture.observationWindows,
+      ...pilotFixture.observationWindows,
+    },
+  });
+  const rolloutHoldoutBenchmark = evaluateBenchmark({
+    spec,
+    referenceSet: pilotFixture.holdoutReferenceSet,
+    candidates: pilotFixture.candidateHoldoutCandidates,
+    observationWindows: pilotFixture.observationWindows,
   });
 
   const waveEvaluation = evaluatePerCountryGates({
     spec,
     registry,
-    benchmarkReport: baselineBenchmark,
+    benchmarkReport: rolloutBenchmark,
+    holdoutBenchmarkReport: rolloutHoldoutBenchmark,
     franceBaselineReport: francePilot.baseline.dev,
     evidenceMode: 'synthetic_fixture',
   });

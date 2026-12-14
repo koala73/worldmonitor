@@ -341,7 +341,9 @@ export function evaluatePerCountryGates({
 
   const franceRegression = checkFranceRegression({
     baselineFrReport: franceBaselineReport,
-    currentFrReport: benchmarkReport.perCountry.FR,
+    currentFrReport: benchmarkReport.perCountry.FR
+      ? { ...benchmarkReport.perCountry.FR, gate: perCountry.FR?.devGate ?? benchmarkReport.perCountry.FR.gate }
+      : null,
   });
 
   if (franceRegression.regressed) {
