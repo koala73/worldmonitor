@@ -233,6 +233,12 @@ function pickBestLocation(
   });
   const candidateReports = nonSignalReports.length > 0 ? nonSignalReports : reports;
 
+  // A precise media point in a different city cannot override an official correction.
+  const officialCorrection = candidateReports.filter(r => {
+    const c = classifiedById.get(asReportId(r.reportId));
+    return c?.authority === 'official' && c.inclusion.reportKind === 'correction';
+  }).sort((a, b) => evidenceTime(b) - evidenceTime(a))[0];
+  const corrected = officialCorrection && geolocateReport(officialCorrection);
   let bestCorrection: RawIncidentReport | undefined;
   let best: IncidentLocation | undefined;
   let bestScore = -1;
@@ -242,6 +248,8 @@ function pickBestLocation(
     const correction = c?.inclusion.included && c.inclusion.reportKind === 'correction';
     if (correction && c.authority !== 'official') continue;
     const loc = geolocateReport(r);
+    if (c?.authority !== 'official' && corrected?.precision === 'locality' &&
+      loc.precision === 'point' && !locationsCompatible(loc, corrected, false)) continue;
     const officialBonus = c?.authority === 'official' ? 5 : 0;
     const score = PRECISION_RANK[loc.precision] * 10 + officialBonus + (correction ? 1 : 0);
     const newerCorrection = correction && bestCorrection && (
@@ -667,7 +675,7 @@ export class IncidentTracker {
           resolvedAt = null;
           withdrawnAt = item.at;
         }
-      } else if (sig === 'reopened' || (sig === 'active' && lifecycle === 'withdrawn')) {
+      } else if (sig === 'reopened' || (sig === 'active' && item.classified.inclusion.reportKind === 'current_incident' && lifecycle === 'withdrawn')) {
         if (canTransitionLifecycle(lifecycle, 'developing')) {
           lifecycle = 'developing';
           reopenedAt = item.at;
@@ -888,12 +896,14 @@ export class IncidentTracker {
       changeKind = 'withdrawn';
       changeSummary = `Withdrawn by denial report ${reportId} from ${ownedReport.source}.`;
     } else if (classified.inclusion.reportKind === 'correction' && location.precision !== 'unknown' &&
-      PRECISION_RANK[location.precision] >= PRECISION_RANK[matched.location.precision]) {
+      (PRECISION_RANK[location.precision] >= PRECISION_RANK[matched.location.precision] ||
+        (location.precision === 'locality' && matched.location.precision === 'point' &&
+          !matched.sources.some(s => s.authority === 'official') && !locationsCompatible(location, matched.location, false)))) {
       changeKind = 'location_corrected';
       changeSummary = `Location corrected to ${location.label} (${location.precision}) by ${ownedReport.source}.`;
     } else if ((matched.lifecycle === 'resolved' && classified.lifecycleSignal === 'reopened') ||
       (matched.lifecycle === 'withdrawn' && classified.authority === 'official' &&
-        (classified.lifecycleSignal === 'active' || classified.lifecycleSignal === 'reopened'))) {
+        ((classified.lifecycleSignal === 'active' && classified.inclusion.reportKind === 'current_incident') || classified.lifecycleSignal === 'reopened'))) {
       changeKind = 'reopened';
       changeSummary = `Reopened by report ${reportId} from ${ownedReport.source}.`;
     } else if (classified.lifecycleSignal === 'resolved') {

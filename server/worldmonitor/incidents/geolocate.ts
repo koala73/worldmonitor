@@ -441,7 +441,9 @@ export function redactPersonalAddress(label: string): { readonly sanitized: stri
   let redacted = false;
   let out = label.replace(/\s+/g, ' ');
   for (const re of [FRENCH_ADDRESS_RE, ENGLISH_ADDRESS_RE, STREET_FIRST_RE, UNIT_ADDRESS_RE]) {
-    out = out.replace(re, () => {
+    out = out.replace(re, (match: string, offset: number, input: string) => {
+      if (re === STREET_FIRST_RE && /\b(?:closed|blocked|fermée?|bloquée?)\b/iu.test(match) &&
+        /^ (?:hours?|minutes?|days?|heures?|jours?)\b/i.test(input.slice(offset + match.length))) return match;
       redacted = true;
       return '[redacted address]';
     });
@@ -694,7 +696,8 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     ? redactPersonalAddress(report.providerGeometry.label)
     : { sanitized: '', redacted: false };
   // A standalone house number in a geometry label can lack a street type.
-  const hasHouseNumber = (g: ProviderGeometryInput) => /\b\d{1,5}[a-z]?\b/i.test(g.label ?? '');
+  const hasHouseNumber = (g: ProviderGeometryInput) =>
+    /\b\d{1,5}[a-z]?\b/i.test((g.label ?? '').replace(/\b(?:terminal|platform|quai|runway|piste|gate)\s+\d{1,3}[a-z]?\b/gi, ''));
   const secondaryLabelRedacted = (report.secondaryGeometries ?? []).some(
     (g) => hasHouseNumber(g) || Boolean(g.label && redactPersonalAddress(g.label).redacted),
   );

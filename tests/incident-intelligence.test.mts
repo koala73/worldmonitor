@@ -113,6 +113,10 @@ describe('incident classification and corroboration (#12535)', () => {
     assert.equal(withdrawn.corroboration.hasOfficialConfirmation, false);
     assert.equal(withdrawn.corroboration.independentFamilyCount, 1);
     assert.equal(withdrawn.sources.length, 2);
+    const planned = tracker.ingestReport({ ...denial, reportId: 'planned', title: 'Scheduled closure in Lyon',
+      publishedAt: BASE_TIME + 5000, ingestedAt: BASE_TIME + 5000 });
+    assert.equal(planned.classified.inclusion.reportKind, 'planned_action');
+    assert.equal(tracker.getIncident(id)?.lifecycle, 'withdrawn');
     const reopen = { ...local, reportId: 'open', lifecycleHint: 'reopened' as const,
       publishedAt: BASE_TIME + HOUR, ingestedAt: BASE_TIME + HOUR };
     assert.equal(tracker.ingestReport(reopen).status, 'excluded');
@@ -1461,4 +1465,21 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
     assert.equal(synRes.corroboration.independentFamilyCount, 1);
     assert.equal(synRes.confidence, 'single_source');
   });
+});
+
+it('prefers an official corrected locality to a contradictory media point', () => {
+  const tracker = new IncidentTracker();
+  const fire = tracker.ingestReport(makeReport({ reportId: 'wrong', title: 'Industrial fire in Paris',
+    providerGeometry: { latitude: 48.86, longitude: 2.35 } })).incident!;
+  const corrected = tracker.ingestReport(makeReport({ reportId: 'right', title: 'Correction: Industrial fire in Lyon',
+    authority: 'official', targetIncidentId: fire.id, publishedAt: BASE_TIME + HOUR, ingestedAt: BASE_TIME + HOUR })).incident!;
+  assert.match(corrected.location.label, /Lyon/);
+  assert.equal(corrected.history.at(-1)?.changeKind, 'location_corrected');
+});
+
+it('keeps the location of numbered terminals and road closure durations', () => {
+  assert.equal(redactPersonalAddress('Road closed for 12 hours').redacted, false);
+  const location = geolocateReport(makeReport({ reportId: 'terminal', title: 'Road closed for 12 hours',
+    providerGeometry: { latitude: 49.01, longitude: 2.55, label: 'Terminal 2' } }));
+  assert.equal(location.precision, 'point');
 });
