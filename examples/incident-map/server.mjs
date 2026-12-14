@@ -99,6 +99,21 @@ export function createIncidentMapServer(opts) {
       return;
     }
 
+    // A public tunnel may forward signed deliveries, never the local UI or feed.
+    const signedReceiver = req.method === 'POST' && reqUrl.pathname === '/webhooks/incidents';
+    if (!signedReceiver) {
+      const host = req.headers.host;
+      const site = req.headers['sec-fetch-site'];
+      const origin = req.headers.origin;
+      if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host ?? '') ||
+          ((origin !== undefined || req.method === 'POST') && origin !== `http://${host}`) ||
+          (site && site !== 'same-origin' && !(site === 'none' && req.method === 'GET'))) {
+        res.writeHead(403, { 'Cache-Control': 'no-store' });
+        res.end();
+        return;
+      }
+    }
+
     if (req.method === 'GET' && reqUrl.pathname === '/') {
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
@@ -118,7 +133,7 @@ export function createIncidentMapServer(opts) {
       return;
     }
 
-    if (req.method === 'POST' && reqUrl.pathname === '/webhooks/incidents') {
+    if (signedReceiver) {
       const declaredLength = Number(req.headers['content-length']);
       if (Number.isFinite(declaredLength) && declaredLength > MAX_WEBHOOK_BODY_BYTES) {
         res.writeHead(413, {
@@ -163,15 +178,6 @@ export function createIncidentMapServer(opts) {
     }
 
     if (req.method === 'POST' && reqUrl.pathname === '/api/reconcile') {
-      // Only the local example page may trigger upstream calls on the server key.
-      const host = req.headers.host;
-      const site = req.headers['sec-fetch-site'];
-      if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host ?? '') ||
-          req.headers.origin !== `http://${host}` || (site && site !== 'same-origin')) {
-        res.writeHead(403, { 'Cache-Control': 'no-store' });
-        res.end();
-        return;
-      }
       store
         .reconcile(fetchListIncidentChanges, fetchListIncidents, defaultQuery, now())
         .then((state) => {

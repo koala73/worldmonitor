@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { get } from 'node:http';
 import { createConnection } from 'node:net';
 import {
   IncidentMapStore,
@@ -344,6 +345,15 @@ describe('developer incident map example (#12540)', () => {
       });
       assert.ok(String(rawResponse).startsWith('HTTP/1.1 400'));
 
+      for (const headers of [{ host: 'external.example' }, { 'sec-fetch-site': 'cross-site' }, { origin: 'https://external.example' }]) {
+        const status = await new Promise((resolve, reject) => {
+          get({ hostname: '127.0.0.1', port, path: '/api/map-state', headers, signal: AbortSignal.timeout(5000) }, res => {
+            res.resume();
+            resolve(res.statusCode);
+          }).on('error', reject);
+        });
+        assert.equal(status, 403);
+      }
       const followUp = await fetch(`http://127.0.0.1:${port}/api/map-state`, {
         signal: AbortSignal.timeout(5000),
       });
