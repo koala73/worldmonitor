@@ -28,6 +28,11 @@ export const AGENT_CLIENT_SOURCES = Object.freeze([
   'other',
 ]);
 
+/** Validate a stored client bucket without interpreting arbitrary text as a hint. */
+export function normalizeAgentClientSource(value) {
+  return AGENT_CLIENT_SOURCES.find((source) => source === value);
+}
+
 /**
  * Matchers, checked in order against a lowercased client name, User-Agent or
  * ref. First match wins, so the more specific product names come first.

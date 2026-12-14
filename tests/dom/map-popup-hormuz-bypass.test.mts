@@ -3,7 +3,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import en from '@/locales/en.json';
 
 vi.mock('globe.gl', () => ({ default: vi.fn() }));
-vi.mock('@/config/orbital-watch-flag', () => ({ ORBITAL_WATCH_ENABLED: false }));
 
 import { MapPopup } from '@/components/MapPopup';
 import { renderHormuzBypassPopup, type HormuzBypassPopupData } from '@/components/map-popup-hormuz';

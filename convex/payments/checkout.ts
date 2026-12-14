@@ -47,7 +47,8 @@ import { recordCreatedCheckoutSession } from "./checkoutSessionLog";
 // docs/solutions/security-issues/mcp-quota-credential-class-vs-plan-family-scoping-bypass.md.
 // The Convex runtime imports from `shared/` elsewhere (convex/apiKeys.ts,
 // convex/companyMonitoring/*), so there is no module-boundary reason to fork it.
-import { normalizeCheckoutAttributionSource as normalizeAttributionSource } from "../../shared/mcp-attribution";
+import { normalizeAgentClientSource } from "../../shared/agent-client-source";
+import { MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE, normalizeCheckoutAttributionSource as normalizeAttributionSource } from "../../shared/mcp-attribution";
 import { acquisitionCheckoutMetadata } from "../../shared/acquisition-source";
 import { activePromoFor } from "../../shared/promo-campaign";
 
@@ -215,6 +216,7 @@ interface CheckoutArgs {
   /** MCP paid-funnel attribution (#6716). Parallel to referralCode. */
   attributionSource?: string;
   checkoutChannel?: "mcp";
+  mcpClientSource?: string;
   /** First-touch acquisition source from the browser; re-validated here. */
   acquisition?: unknown;
 }
@@ -495,6 +497,21 @@ async function _createCheckoutSession(
     // subscriptionHelpers on first subscription.active.
     metadata.wm_attribution = attributionSource;
   }
+  if (args.checkoutChannel === "mcp" && attributionSource === MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE) {
+    const source = normalizeAgentClientSource(args.mcpClientSource);
+    if (source) {
+      metadata.wm_mcp_client = source;
+    } else {
+      // Attribution is optional. A lookup failure must not prevent payment.
+      const grant = await ctx.runQuery(internal.mcpProTokens.hasNonChatGptMcpGrant, {
+        userId: user.userId,
+        includeClientSource: true,
+      }).catch(() => null);
+      if (grant?.connectedClientSource) {
+        metadata.wm_mcp_connected_client = grant.connectedClientSource;
+      }
+    }
+  }
   // First-touch channel (UTM, referrer host, landing page) so subscriptions
   // carry channel next to billing country. Only `wm_acq_*` keys, re-validated.
   Object.assign(metadata, acquisitionCheckoutMetadata(args.acquisition));
@@ -643,6 +660,7 @@ export const internalCreateCheckout = internalAction({
     attributionSource: v.optional(v.string()),
     /** Set only by the MCP edge relay; unlocks `offerChannel: "mcp"` plans. */
     checkoutChannel: v.optional(v.literal("mcp")),
+    mcpClientSource: v.optional(v.string()),
     acquisition: v.optional(acquisitionValidator),
     // "Start a new checkout anyway" — skips ONLY the pending-payment guard
     // (#4438). The subscription guard still applies.
@@ -698,6 +716,7 @@ export const internalCreateCheckout = internalAction({
         referralCode: args.referralCode,
         attributionSource: args.attributionSource,
         checkoutChannel: args.checkoutChannel,
+        mcpClientSource: args.mcpClientSource,
         acquisition: args.acquisition,
       },
       {

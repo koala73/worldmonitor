@@ -82,7 +82,8 @@ async function installNewsHost(page: Page, deniedInitially = false, serverTools 
     }
     if (!observeCamera || !assetName.startsWith('GlobeMap-')) return route.fulfill({ path, headers });
     const source = await readFile(path, 'utf8');
-    const exportedClass = source.match(/export\s*\{\s*([$\w]+)\s+as\s+GlobeMap/)?.[1];
+    const exportedClass = source.match(/export\s*\{\s*([$\w]+)\s+as\s+GlobeMap/)?.[1]
+      ?? source.match(/\bGlobeMap\s*:\s*([$\w]+)/)?.[1];
     expect(exportedClass).toBeTruthy();
     // Observe the real compiled movement without changing its target or timing.
     const observation = `

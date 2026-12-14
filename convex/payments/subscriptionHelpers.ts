@@ -28,7 +28,8 @@ import {
 } from "../lib/identitySigning";
 import { DEV_USER_ID, isDev } from "../lib/auth";
 import { isChargedEventType, recordUnattributedEvent } from "./unattributedPayments";
-import { normalizeCheckoutAttributionSource } from "../../shared/mcp-attribution";
+import { normalizeAgentClientSource } from "../../shared/agent-client-source";
+import { MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE, normalizeCheckoutAttributionSource } from "../../shared/mcp-attribution";
 import { acquisitionFromCheckoutMetadata } from "../../shared/acquisition-source";
 import { extractCorporateEmailDomain } from "../../shared/free-email-domains";
 import type { ConversionContext } from "./subscriptionEmails";
@@ -2205,10 +2206,18 @@ export function buildConversionContext(input: {
     ? referral.trim().slice(0, MAX_REFERRAL_CODE_LENGTH)
     : undefined;
   const country = typeof input.billingCountry === "string" ? input.billingCountry.trim().toUpperCase() : "";
+  const mcpAttribution = normalizeCheckoutAttributionSource(input.metadata?.wm_attribution);
+  const fromMcpUpgrade = mcpAttribution === MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE;
   return {
     purchasedAt: input.purchasedAt,
     acquisition: acquisitionFromCheckoutMetadata(input.metadata) ?? undefined,
-    mcpAttribution: normalizeCheckoutAttributionSource(input.metadata?.wm_attribution),
+    mcpAttribution,
+    mcpClientSource: fromMcpUpgrade
+      ? normalizeAgentClientSource(input.metadata?.wm_mcp_client)
+      : undefined,
+    mcpConnectedClientSource: fromMcpUpgrade
+      ? normalizeAgentClientSource(input.metadata?.wm_mcp_connected_client)
+      : undefined,
     referralCode,
     referrerEmail: referralCode ? input.referrerEmail?.trim() || undefined : undefined,
     billingCountry: COUNTRY_CODE.test(country) ? country : undefined,

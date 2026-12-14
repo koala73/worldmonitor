@@ -92,7 +92,6 @@ import { showToast as showGlobalToast } from '@/utils/toast';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
 import { watchOrbitalEvidence, watchOrbitalRoute } from '@/app/orbital-route';
 import { orbitalMapViewFor, setOrbitalMapView } from '@/app/orbital-map-focus';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 
 // Iran-events domain sunset (war ended 2026-07). Default OFF: no strikes in the
 // country deep-dive or the AI brief. Set VITE_ENABLE_IRAN_ATTACKS=true to restore.
@@ -225,10 +224,8 @@ export class CountryIntelManager implements AppModule {
     await this.setupCountryIntel();
     this.initBriefListeners();
     this.orbitalMapFocusUnsubscribe = setOrbitalMapView(orbitalMapViewFor(() => this.ctx.map));
-    if (ORBITAL_WATCH_ENABLED) {
-      this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
-      this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
-    }
+    this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
+    this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
   }
 
   /**
@@ -452,7 +449,7 @@ export class CountryIntelManager implements AppModule {
           action: () => this.openFromMap(() => this.openCountryBrief(payload.lat, payload.lon)),
         });
       }
-      if (ORBITAL_WATCH_ENABLED) items.push({
+      items.push({
         label: t('contextMenu.satellitePasses'),
         action: () => {
           this.closeBriefForSatelliteSheet();
@@ -515,7 +512,7 @@ export class CountryIntelManager implements AppModule {
           .catch((err) => this.handleCountryBriefOpenError(err));
       },
     });
-    if (ORBITAL_WATCH_ENABLED) items.push({
+    items.push({
       label: t('contextMenu.imageryEvidenceHere'),
       action: () => {
         this.closeBriefForSatelliteSheet();

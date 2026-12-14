@@ -17,6 +17,7 @@ import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubsc
 import { lookupVerifiedAccountEmail } from "../lib/notificationEmail";
 import { ResendSendError, sendResendEmail, type EmailPurpose } from "../lib/resendEmail";
 import { extractDomain, isCorporateDomain } from "../lib/emailDomain";
+import { normalizeAgentClientSource, type AgentClientSource } from "../../shared/agent-client-source";
 import { isReservedEmailDomain } from "../../shared/free-email-domains";
 import {
   accessEndAt,
@@ -546,6 +547,8 @@ export const conversionContextValidator = v.object({
     firstSeen: v.optional(v.string()),
   })),
   mcpAttribution: v.optional(v.string()),
+  mcpClientSource: v.optional(v.string()),
+  mcpConnectedClientSource: v.optional(v.string()),
   referralCode: v.optional(v.string()),
   referrerEmail: v.optional(v.string()),
   billingCountry: v.optional(v.string()),
@@ -599,6 +602,16 @@ function sourceLabel(source: string | undefined): string | undefined {
   return name ? `${name} (${source})` : source;
 }
 
+const MCP_CLIENT_LABELS: Record<AgentClientSource, string> = {
+  chatgpt: "ChatGPT",
+  claude: "Claude",
+  codex: "Codex",
+  cursor: "Cursor",
+  gemini: "Gemini",
+  "grok-bot": "Grok",
+  other: "Other MCP client",
+};
+
 function conversionRowsHtml(conversion: ConversionContext): string {
   const { acquisition, purchasedAt } = conversion;
   const rows: string[] = [];
@@ -635,7 +648,15 @@ function conversionRowsHtml(conversion: ConversionContext): string {
     const firstVisit = dayBeforePurchase(acquisition.firstSeen, purchasedAt);
     rows.push(adminRow("First Visit", accountIsOlder ? `${firstVisit} in this browser; the account is older` : firstVisit));
   }
-  if (conversion.mcpAttribution) rows.push(adminRow("MCP Funnel", conversion.mcpAttribution));
+  if (conversion.mcpAttribution) {
+    rows.push(adminRow("MCP Funnel", conversion.mcpAttribution));
+    const source = normalizeAgentClientSource(conversion.mcpClientSource);
+    const connectedSource = normalizeAgentClientSource(conversion.mcpConnectedClientSource);
+    const client = source ? MCP_CLIENT_LABELS[source]
+      : connectedSource ? `${MCP_CLIENT_LABELS[connectedSource]} (connected client)`
+      : "not captured";
+    rows.push(adminRow("MCP Client", client));
+  }
   if (conversion.referralCode) {
     rows.push(adminRow(
       "Referral",

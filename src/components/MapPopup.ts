@@ -62,7 +62,6 @@ import { bindCyberNetworkSection, renderCyberNetworkSection } from './cyber-netw
 import { renderPopupSourceLinks } from './map-popup-source-links';
 import { overlayHistory, type OverlayCloseOrigin, type OverlayOpenHandle } from '@/utils/overlay-history';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { loadReservoirLevelsById, loadReservoirNextPasses } from '@/services/climate/reservoir-context-loader';
 import { STRATEGIC_RESERVOIR_SITES, reservoirAtSite } from '@/services/climate/reservoir-context';
 import { aptSectorLabel, aptTacticLabel, countryLabel, datacenterSectorLabel, isSameLocation, localizeRelativePlace, lookupLabel, parseGdeltReportTitle, severityLabel, statusLabel, storageFacilityTypeLabel, weatherEventLabel } from './map-popup-i18n';
@@ -2528,16 +2527,15 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     `;
   }
 
-  // Radar water extent of the lake's core box (#10714), seeded from Sentinel-1; held to the same flag as the crossing.
+  // Radar water extent of the lake's core box (#10714), seeded from Sentinel-1.
   private renderReservoirWaterExtent(r: ReservoirLevel): string {
-    if (!ORBITAL_WATCH_ENABLED || !STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
+    if (!STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
     return renderWaterExtentRow(r.id, t);
   }
 
-  // Next ICESat-2 crossing of the lake. Orbital pass geometry, so absent unless Orbital Watch is on;
-  // filled in by hydrateReservoirSections once the orbital catalog resolves.
+  // Next ICESat-2 crossing of the lake; filled in by hydrateReservoirSections once the orbital catalog resolves.
   private renderReservoirNextPass(r: ReservoirLevel): string {
-    if (!ORBITAL_WATCH_ENABLED || !STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
+    if (!STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
     return `<div class="wl-next-pass" data-wl-next-pass="${escapeHtml(r.id)}">
       <span class="wl-next-pass-label">${escapeHtml(t('components.reservoirLevels.nextPass.label'))}</span>
       <span class="wl-next-pass-value">${escapeHtml(t('components.reservoirLevels.nextPass.loading'))}</span>
