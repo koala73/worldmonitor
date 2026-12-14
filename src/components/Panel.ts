@@ -151,6 +151,12 @@ export class Panel {
   protected panelId: string;
   private abortController: AbortController = new AbortController();
   private tooltipCloseHandler: (() => void) | null = null;
+  private tooltipEl: HTMLElement | null = null;
+  private tooltipWrapper: HTMLElement | null = null;
+  private tooltipKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
+  private tooltipViewportHandler: (() => void) | null = null;
+  private proPreviewEl: HTMLElement | null = null;
+  private static activeTooltipClose: (() => void) | null = null;
   private resizeHandle: HTMLElement | null = null;
   private isResizing = false;
   private startY = 0;
@@ -288,23 +294,101 @@ export class Panel {
     }
 
     if (options.infoTooltip) {
-      const infoBtn = h('button', { className: 'panel-info-btn', 'aria-label': t('components.panel.showMethodologyInfo') }, '?');
+      const infoBtn = h('button', {
+        type: 'button',
+        className: 'panel-info-btn',
+        'aria-label': t('components.panel.showMethodologyInfo'),
+        'aria-expanded': 'false',
+      }, '?');
 
-      const tooltip = h('div', { className: 'panel-info-tooltip' });
+      const tooltip = h('div', { className: 'panel-info-tooltip', role: 'tooltip' });
       tooltip.appendChild(sanitizeHtmlFragment(options.infoTooltip));
-
-      infoBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        tooltip.classList.toggle('visible');
-      });
-
-      this.tooltipCloseHandler = () => tooltip.classList.remove('visible');
-      document.addEventListener('click', this.tooltipCloseHandler);
 
       const infoWrapper = document.createElement('div');
       infoWrapper.className = 'panel-info-wrapper';
       infoWrapper.appendChild(infoBtn);
       infoWrapper.appendChild(tooltip);
+      this.tooltipEl = tooltip;
+      this.tooltipWrapper = infoWrapper;
+
+      const closeTooltip = (restoreFocus = false): void => {
+        if (!tooltip.classList.contains('visible')) return;
+        tooltip.classList.remove('visible', 'panel-info-tooltip--floating');
+        tooltip.style.left = '';
+        tooltip.style.top = '';
+        infoBtn.setAttribute('aria-expanded', 'false');
+        if (tooltip.parentElement !== infoWrapper) {
+          infoWrapper.appendChild(tooltip);
+        }
+        if (this.tooltipCloseHandler) {
+          document.removeEventListener('click', this.tooltipCloseHandler);
+          this.tooltipCloseHandler = null;
+        }
+        if (this.tooltipKeydownHandler) {
+          document.removeEventListener('keydown', this.tooltipKeydownHandler);
+          this.tooltipKeydownHandler = null;
+        }
+        if (this.tooltipViewportHandler) {
+          window.removeEventListener('resize', this.tooltipViewportHandler);
+          window.removeEventListener('scroll', this.tooltipViewportHandler, true);
+          this.tooltipViewportHandler = null;
+        }
+        if (Panel.activeTooltipClose === closeTooltip) {
+          Panel.activeTooltipClose = null;
+        }
+        if (restoreFocus && infoBtn.isConnected) {
+          infoBtn.focus();
+        }
+      };
+
+      const openTooltip = (): void => {
+        if (Panel.activeTooltipClose && Panel.activeTooltipClose !== closeTooltip) {
+          Panel.activeTooltipClose();
+        }
+        tooltip.classList.add('panel-info-tooltip--floating');
+        document.body.appendChild(tooltip);
+        const btnRect = infoBtn.getBoundingClientRect();
+        const tipRect = tooltip.getBoundingClientRect();
+        const margin = 12;
+        const maxLeft = Math.max(margin, window.innerWidth - tipRect.width - margin);
+        const left = Math.min(Math.max(margin, btnRect.left + btnRect.width / 2 - tipRect.width / 2), maxLeft);
+        const belowTop = btnRect.bottom + 8;
+        const fitsBelow = belowTop + tipRect.height + margin <= window.innerHeight;
+        const top = fitsBelow
+          ? belowTop
+          : Math.max(margin, btnRect.top - tipRect.height - 8);
+        tooltip.style.left = `${Math.round(left)}px`;
+        tooltip.style.top = `${Math.round(top)}px`;
+        tooltip.classList.add('visible');
+        infoBtn.setAttribute('aria-expanded', 'true');
+        Panel.activeTooltipClose = closeTooltip;
+
+        this.tooltipCloseHandler = (ev?: MouseEvent) => {
+          const target = ev?.target as Node | null;
+          if (target && (tooltip.contains(target) || infoBtn.contains(target))) return;
+          closeTooltip(false);
+        };
+        this.tooltipKeydownHandler = (ev: KeyboardEvent) => {
+          if (ev.key !== 'Escape') return;
+          ev.stopPropagation();
+          closeTooltip(true);
+        };
+        this.tooltipViewportHandler = () => closeTooltip(false);
+        document.addEventListener('click', this.tooltipCloseHandler);
+        document.addEventListener('keydown', this.tooltipKeydownHandler);
+        window.addEventListener('resize', this.tooltipViewportHandler);
+        window.addEventListener('scroll', this.tooltipViewportHandler, true);
+      };
+
+      infoBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (tooltip.classList.contains('visible')) {
+          closeTooltip(false);
+        } else {
+          openTooltip();
+        }
+      });
+
       headerLeft.appendChild(infoWrapper);
     }
 
@@ -1617,6 +1701,22 @@ export class Panel {
    * for a SUCCESSFUL render use `setContentNodes` / `setTrustedContent`, which
    * add the error-state clear this method must not do.
    */
+  public getContentHost(): HTMLElement {
+    return this.content;
+  }
+
+  public setProPreviewElement(el: HTMLElement | null): void {
+    this.proPreviewEl = el;
+    this.reattachProPreview();
+  }
+
+  private reattachProPreview(): void {
+    if (!this.proPreviewEl || this._locked) return;
+    if (this.proPreviewEl.parentElement !== this.content || this.content.lastElementChild !== this.proPreviewEl) {
+      this.content.appendChild(this.proPreviewEl);
+    }
+  }
+
   private replaceContent(...children: DomChild[]): void {
     // Structural, for the same reason `invalidateCommittedHtml` is: EVERY
     // immediate write must drop a queued one, and `showError` / `showRetrying` /
@@ -1630,6 +1730,7 @@ export class Panel {
     // `setTrustedHtml` and never routes through here.
     this.cancelPendingContentWrite();
     replaceChildren(this.content, ...children);
+    this.reattachProPreview();
     this.invalidateCommittedHtml();
   }
 
@@ -1680,6 +1781,7 @@ export class Panel {
     if (this._locked) return;
     this.cancelPendingContentWrite();
     setTrustedHtml(this.content, html);
+    this.reattachProPreview();
     this.invalidateCommittedHtml();
   }
 
@@ -1756,6 +1858,7 @@ export class Panel {
       setTrustedHtml(this.content, trustedHtml(html, 'legacy direct innerHTML migration'));
       this.lastCommittedHtml = html;
     }
+    this.reattachProPreview();
     afterUpdate?.();
   }
 
@@ -1981,6 +2084,21 @@ export class Panel {
       document.removeEventListener('click', this.tooltipCloseHandler);
       this.tooltipCloseHandler = null;
     }
+    if (this.tooltipKeydownHandler) {
+      document.removeEventListener('keydown', this.tooltipKeydownHandler);
+      this.tooltipKeydownHandler = null;
+    }
+    if (this.tooltipViewportHandler) {
+      window.removeEventListener('resize', this.tooltipViewportHandler);
+      window.removeEventListener('scroll', this.tooltipViewportHandler, true);
+      this.tooltipViewportHandler = null;
+    }
+    if (this.tooltipEl && this.tooltipWrapper && this.tooltipEl.parentElement !== this.tooltipWrapper) {
+      this.tooltipEl.remove();
+    }
+    this.tooltipEl = null;
+    this.tooltipWrapper = null;
+    this.proPreviewEl = null;
     this.removeRowTouchDocumentListeners();
     if (this.onTouchMove) {
       this.onTouchMove = null;

@@ -4026,6 +4026,7 @@ export class PanelLayoutManager implements AppModule {
     if (!spec) {
       const existing = this.missionPreviews.get(key);
       if (existing) {
+        panel.setProPreviewElement(null);
         existing.destroy();
         this.missionPreviews.delete(key);
       }
@@ -4043,10 +4044,11 @@ export class PanelLayoutManager implements AppModule {
         syncPanelPreview(
           this.missionPreviews,
           key,
-          panel.getElement(),
+          panel.getContentHost(),
           missionId,
           (s) => new ProPreviewSection(s),
         );
+        panel.setProPreviewElement(this.missionPreviews.get(key)?.getElement() ?? null);
       })
       .catch(() => {});
   }
@@ -5924,7 +5926,7 @@ export class PanelLayoutManager implements AppModule {
         target.classList?.contains('panel-col-resize-handle') ||
         target.closest?.('.panel-col-resize-handle')
       ) return;
-      if (target.closest('button, a, input, select, textarea')) return;
+      if (target.closest('button:not(.panel-move-btn), a, input, select, textarea')) return;
 
       isDragging = true;
       dragStarted = false;
