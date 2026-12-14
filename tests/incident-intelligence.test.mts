@@ -1,0 +1,818 @@
+import { describe, it } from 'node:test';
+import { strict as assert } from 'node:assert';
+
+import {
+  IncidentTracker,
+  PRECISION_RENDER_POLICY,
+  classifyReport,
+  computeCorroboration,
+  evaluateClassificationFixtures,
+  evaluateGeolocationFixtures,
+  evaluateTrackingFixtures,
+  geolocateReport,
+  isValidCoordinate,
+  type ClassificationFixture,
+  type GeolocationFixture,
+  type RawIncidentReport,
+  type TrackingFixture,
+} from '../server/worldmonitor/incidents/index.ts';
+
+const BASE_TIME = Date.UTC(2026, 9, 14, 9, 0, 0);
+const HOUR = 60 * 60 * 1000;
+
+function makeReport(overrides: Partial<RawIncidentReport> & { reportId: string; title: string }): RawIncidentReport {
+  return {
+    source: 'Le Monde',
+    language: 'fr',
+    publishedAt: BASE_TIME,
+    occurredAt: BASE_TIME - 15 * 60 * 1000,
+    ingestedAt: BASE_TIME + 60 * 1000,
+    ...overrides,
+  };
+}
+
+describe('incident classification and corroboration (#12535)', () => {
+  it('classifies French and English reports, preserves original language text, and keeps unknown population explicit', () => {
+    const frReport = makeReport({
+      reportId: 'fr-1',
+      source: 'Franceinfo',
+      language: 'fr',
+      title: 'Évacuation à la gare de Lyon à Paris après la découverte d’un colis suspect',
+      summary: 'Le trafic ferroviaire est interrompu pour 2 heures suite à un colis suspect.',
+      translatedTitle: 'Evacuation at Paris Gare de Lyon after suspicious package found',
+      translatedSummary: 'Rail traffic suspended for 2 hours due to suspicious package.',
+    });
+
+    const classified = classifyReport(frReport, BASE_TIME);
+    assert.equal(classified.inclusion.included, true);
+    assert.equal(classified.inclusion.reportKind, 'current_incident');
+    assert.equal(classified.incidentClass, 'security_threat');
+    assert.equal(classified.severity, 'high');
+    assert.equal(classified.impact.evacuation, 'ordered');
+    assert.ok(classified.impact.disruptedServices.includes('rail'));
+    assert.equal(classified.impact.durationMinutes, 120);
+    assert.equal(classified.impact.affectedPopulation, 'unknown');
+    assert.equal(classified.impact.casualties.fatalities, 'unknown');
+    assert.equal(classified.localizedText.language, 'fr');
+    assert.equal(classified.localizedText.originalTitle, frReport.title);
+    assert.equal(classified.localizedText.translatedTitle, frReport.translatedTitle);
+
+    const enReport = makeReport({
+      reportId: 'en-1',
+      source: 'BBC World',
+      language: 'en',
+      title: 'Power outage hits 12,000 homes in Marseille after substation fire',
+      summary: 'Electricity grid failure affects municipal district.',
+    });
+    const enClassified = classifyReport(enReport, BASE_TIME);
+    assert.equal(enClassified.inclusion.included, true);
+    assert.equal(enClassified.incidentClass, 'infrastructure_outage');
+    assert.equal(enClassified.severity, 'high');
+    assert.equal(enClassified.impact.affectedPopulation, 12000);
+    assert.ok(enClassified.impact.disruptedServices.includes('power'));
+  });
+
+  it('collapses translated wire copies and syndicated reprints into one source family', () => {
+    const lead =
+      'Emergency crews ordered an evacuation of the Lyon Part-Dieu station after a suspicious package halted regional trains for two hours across the rail corridor.';
+    const wireOriginal = makeReport({
+      reportId: 'wire-fr',
+      source: 'AFP',
+      language: 'fr',
+      title: 'Lyon Part-Dieu évacuée après un colis suspect (AFP)',
+      summary: 'Les secours ont ordonné une évacuation de la gare de Lyon Part-Dieu.',
+      translatedTitle: 'Lyon Part-Dieu station evacuated after suspicious package',
+      translatedSummary: lead,
+    });
+    const translatedCopy = makeReport({
+      reportId: 'wire-en-reprint',
+      source: 'France 24',
+      wireOrigin: 'AFP',
+      language: 'en',
+      title: 'Lyon Part-Dieu station evacuated after suspicious package - AFP',
+      summary: lead,
+    });
+    const localReprintA = makeReport({
+      reportId: 'local-a',
+      source: 'Le Progres',
+      syndicationKey: 'afp:lyon-part-dieu-20261014',
+      language: 'fr',
+      title: 'Lyon Part-Dieu évacuée après un colis suspect - avec AFP',
+      summary: lead,
+    });
+    const localReprintB = makeReport({
+      reportId: 'local-b',
+      source: 'Ouest-France',
+      syndicationKey: 'afp:lyon-part-dieu-20261014',
+      language: 'fr',
+      title: 'Gare de Lyon Part-Dieu évacuée selon l AFP',
+      summary: lead,
+    });
+
+    const reports = [wireOriginal, translatedCopy, localReprintA, localReprintB];
+    const classified = reports.map((r) => classifyReport(r, BASE_TIME));
+    const { corroboration, confidence } = computeCorroboration(reports, classified);
+
+    assert.equal(corroboration.totalReportCount, 4);
+    assert.equal(corroboration.independentFamilyCount, 1);
+    assert.deepEqual(corroboration.families, ['afp']);
+    assert.equal(confidence, 'single_source');
+  });
+
+  it('recognizes official warnings, denials, planned actions, retrospectives, policy news, and unrelated location mentions', () => {
+    const officialWarning = classifyReport(
+      makeReport({
+        reportId: 'off-1',
+        source: 'Meteo-France',
+        language: 'fr',
+        title: 'Vigilance orange inondation en Occitanie',
+        summary: 'Risque de crue et fermeture de routes.',
+      }),
+      BASE_TIME,
+    );
+    assert.equal(officialWarning.inclusion.included, true);
+    assert.equal(officialWarning.authority, 'official');
+    assert.equal(officialWarning.incidentClass, 'hazard_weather');
+    assert.equal(officialWarning.severity, 'high');
+
+    const { confidence: officialConf } = computeCorroboration(
+      [
+        makeReport({
+          reportId: 'off-1',
+          source: 'Meteo-France',
+          language: 'fr',
+          title: 'Vigilance orange inondation en Occitanie',
+        }),
+      ],
+      [officialWarning],
+    );
+    assert.equal(officialConf, 'confirmed');
+
+    const denial = classifyReport(
+      makeReport({
+        reportId: 'den-1',
+        source: 'Prefecture de police',
+        language: 'fr',
+        title: 'Démenti : fausse alerte à la bombe à la gare du Nord, aucune menace',
+      }),
+      BASE_TIME,
+    );
+    assert.equal(denial.inclusion.included, true);
+    assert.equal(denial.inclusion.reportKind, 'denial');
+    assert.equal(denial.lifecycleSignal, 'withdrawn');
+
+    const planned = classifyReport(
+      makeReport({
+        reportId: 'plan-1',
+        source: 'Le Figaro',
+        language: 'fr',
+        title: 'Préavis de grève SNCF prévu pour demain en Ile-de-France',
+      }),
+      BASE_TIME,
+    );
+    assert.equal(planned.inclusion.included, true);
+    assert.equal(planned.inclusion.reportKind, 'planned_action');
+
+    const retroEn = classifyReport(
+      makeReport({
+        reportId: 'retro-en',
+        source: 'BBC World',
+        language: 'en',
+        title: 'On this day in 1986: Chernobyl nuclear meltdown evacuation order',
+      }),
+      BASE_TIME,
+    );
+    assert.equal(retroEn.inclusion.included, false);
+    assert.equal(retroEn.inclusion.reportKind, 'historical_reference');
+
+    const retroFr = classifyReport(
+      makeReport({
+        reportId: 'retro-fr',
+        source: 'Le Monde',
+        language: 'fr',
+        title: 'Il y a 10 ans, l’incendie industriel de Rouen : commémoration',
+      }),
+      BASE_TIME,
+    );
+    assert.equal(retroFr.inclusion.included, false);
+    assert.equal(retroFr.inclusion.reportKind, 'historical_reference');
+
+    const policy = classifyReport(
+      makeReport({
+        reportId: 'pol-1',
+        source: 'Le Monde',
+        language: 'fr',
+        title: 'Assemblée nationale : projet de loi sur le budget des transports à Paris',
+      }),
+      BASE_TIME,
+    );
+    assert.equal(policy.inclusion.included, false);
+    assert.equal(policy.inclusion.reportKind, 'general_policy');
+
+    const unrelatedMention = classifyReport(
+      makeReport({
+        reportId: 'unrel-1',
+        source: 'France 24',
+        language: 'en',
+        title: 'Paris hosts annual contemporary art exhibition along the Seine',
+      }),
+      BASE_TIME,
+    );
+    assert.equal(unrelatedMention.inclusion.included, false);
+    assert.equal(unrelatedMention.inclusion.reportKind, 'unrelated');
+  });
+
+  it('preserves low-confidence GDELT treatment matching list-unrest-events', () => {
+    const gdeltReport = makeReport({
+      reportId: 'gdelt-1',
+      source: 'GDELT',
+      sourceType: 'UNREST_SOURCE_TYPE_GDELT',
+      language: 'en',
+      title: 'Bombing and riots reported in Paris',
+    });
+    const classified = classifyReport(gdeltReport, BASE_TIME);
+    assert.equal(classified.isLowConfidenceSignal, true);
+    assert.equal(classified.authority, 'aggregator_signal');
+    assert.equal(classified.severity, 'unknown');
+    assert.equal(classified.incidentClass, 'unknown');
+
+    const { corroboration, confidence } = computeCorroboration([gdeltReport], [classified]);
+    assert.equal(corroboration.hasLowConfidenceOnly, true);
+    assert.equal(corroboration.independentFamilyCount, 0);
+    assert.equal(confidence, 'low_unverified');
+  });
+
+  it('reports category precision and recall with zero high-impact misses', () => {
+    const fixtures: ClassificationFixture[] = [
+      {
+        report: makeReport({
+          reportId: 'eval-1',
+          title: 'Évacuation de la gare de Lyon à Paris suite à un colis suspect',
+        }),
+        expectedIncluded: true,
+        expectedClass: 'security_threat',
+        highImpact: true,
+      },
+      {
+        report: makeReport({
+          reportId: 'eval-2',
+          title: 'Vigilance rouge inondation en Occitanie',
+          source: 'Meteo-France',
+        }),
+        expectedIncluded: true,
+        expectedClass: 'hazard_weather',
+        highImpact: true,
+      },
+      {
+        report: makeReport({
+          reportId: 'eval-3',
+          title: 'Power outage disrupts 5,000 homes in Lille',
+          language: 'en',
+        }),
+        expectedIncluded: true,
+        expectedClass: 'infrastructure_outage',
+        highImpact: true,
+      },
+      {
+        report: makeReport({
+          reportId: 'eval-4',
+          title: 'Train traffic suspended between Calais and Dover',
+          language: 'en',
+        }),
+        expectedIncluded: true,
+        expectedClass: 'transport_disruption',
+        highImpact: true,
+      },
+      {
+        report: makeReport({
+          reportId: 'eval-5',
+          title: 'Il y a 20 ans, les émeutes en France : anniversaire',
+        }),
+        expectedIncluded: false,
+        expectedClass: 'unknown',
+      },
+      {
+        report: makeReport({
+          reportId: 'eval-6',
+          title: 'Paris museum opens new summer sculpture exhibit',
+          language: 'en',
+        }),
+        expectedIncluded: false,
+        expectedClass: 'unknown',
+      },
+    ];
+
+    const evalResult = evaluateClassificationFixtures(fixtures, BASE_TIME);
+    assert.equal(evalResult.inclusionAccuracy, 1);
+    assert.deepEqual(evalResult.highImpactMisses, []);
+    assert.equal(evalResult.byCategory['security_threat']?.precision, 1);
+    assert.equal(evalResult.byCategory['security_threat']?.recall, 1);
+    assert.equal(evalResult.byCategory['hazard_weather']?.precision, 1);
+  });
+});
+
+describe('incident geolocation with explicit precision and uncertainty (#12535)', () => {
+  it('disambiguates Paris France versus Paris Texas and preserves admin codes', () => {
+    const parisFr = geolocateReport(
+      makeReport({
+        reportId: 'geo-fr',
+        language: 'fr',
+        title: 'Coupure d’électricité dans un quartier de Paris',
+        countryHint: 'France',
+      }),
+    );
+    assert.equal(parisFr.precision, 'locality');
+    assert.equal(parisFr.countryCode, 'FR');
+    assert.equal(parisFr.adminCodes.inseeCode, '75056');
+    assert.equal(parisFr.adminCodes.nuts3, 'FR101');
+    assert.equal(parisFr.eligibleForPreciseMapQuery, true);
+
+    const parisTx = geolocateReport(
+      makeReport({
+        reportId: 'geo-tx',
+        language: 'en',
+        title: 'Chemical leak forces evacuation in Paris, Texas near Lamar County highway',
+      }),
+    );
+    assert.equal(parisTx.precision, 'locality');
+    assert.equal(parisTx.countryCode, 'US');
+    assert.equal(parisTx.adminCodes.admin1, 'Texas');
+    assert.equal(parisTx.eligibleForPreciseMapQuery, true);
+  });
+
+  it('ignores Brussels wire dateline when the event is in France', () => {
+    const loc = geolocateReport(
+      makeReport({
+        reportId: 'geo-dateline',
+        source: 'Reuters World',
+        language: 'en',
+        title: 'BRUSSELS (Reuters) — Rail traffic suspended in Lyon after power outage',
+        summary: 'SNCF halted trains in Lyon following overhead line damage.',
+      }),
+    );
+    assert.equal(loc.precision, 'locality');
+    assert.equal(loc.countryCode, 'FR');
+    assert.equal(loc.label, 'Lyon');
+    assert.equal(loc.adminCodes.inseeCode, '69123');
+  });
+
+  it('represents cross-border disruptions, multiple towns, regions, and unknown locations without false pins', () => {
+    const crossBorder = geolocateReport(
+      makeReport({
+        reportId: 'geo-cross',
+        language: 'en',
+        title: 'Cross-border rail disruption halts trains between Strasbourg and Kehl',
+      }),
+    );
+    assert.equal(crossBorder.precision, 'multi_area');
+    assert.deepEqual(crossBorder.countryCodes, ['DE', 'FR']);
+    assert.equal(crossBorder.eligibleForPreciseMapQuery, false);
+
+    const multiTown = geolocateReport(
+      makeReport({
+        reportId: 'geo-multi',
+        language: 'fr',
+        title: 'Violents orages et coupures de courant à Lyon et Marseille',
+      }),
+    );
+    assert.equal(multiTown.precision, 'multi_area');
+    assert.equal(multiTown.areas.length, 2);
+    assert.equal(multiTown.eligibleForPreciseMapQuery, false);
+
+    const regionOnly = geolocateReport(
+      makeReport({
+        reportId: 'geo-region',
+        language: 'fr',
+        title: 'Vigilance orange inondation en Hauts-de-France',
+      }),
+    );
+    assert.equal(regionOnly.precision, 'region');
+    assert.equal(regionOnly.countryCode, 'FR');
+    assert.equal(regionOnly.adminCodes.nuts2, 'FRE1');
+    assert.equal(regionOnly.eligibleForPreciseMapQuery, false);
+
+    const noLocation = geolocateReport(
+      makeReport({
+        reportId: 'geo-none',
+        language: 'fr',
+        title: 'Alerte nationale sur une panne informatique',
+        countryHint: 'FR',
+      }),
+    );
+    assert.equal(noLocation.precision, 'unknown');
+    assert.equal(noLocation.provenance, 'missing');
+    assert.equal(noLocation.eligibleForPreciseMapQuery, false);
+    assert.equal('coordinates' in noLocation, false);
+  });
+
+  it('rejects invalid coordinates, zero coordinates, publisher HQ fallbacks, and redacts personal addresses', () => {
+    assert.equal(isValidCoordinate({ latitude: 0, longitude: 0 }), false);
+    assert.equal(isValidCoordinate({ latitude: 95, longitude: 2.3 }), false);
+    assert.equal(isValidCoordinate({ latitude: Number.NaN, longitude: 2.3 }), false);
+
+    const zeroCoord = geolocateReport(
+      makeReport({
+        reportId: 'geo-zero',
+        language: 'en',
+        title: 'Major outage reported',
+        providerGeometry: { latitude: 0, longitude: 0 },
+      }),
+    );
+    assert.equal(zeroCoord.precision, 'unknown');
+    assert.equal(zeroCoord.eligibleForPreciseMapQuery, false);
+
+    const hqFallback = geolocateReport(
+      makeReport({
+        reportId: 'geo-hq',
+        source: 'Reuters World',
+        language: 'en',
+        title: 'Emergency road closure reported after bridge damage',
+        providerGeometry: { latitude: 51.5145, longitude: -0.1045, countryCode: 'GB' },
+        publisherHqCoordinates: { latitude: 51.5145, longitude: -0.1045 },
+      }),
+    );
+    assert.equal(hqFallback.precision, 'unknown');
+    assert.equal(hqFallback.eligibleForPreciseMapQuery, false);
+
+    const conflicting = geolocateReport(
+      makeReport({
+        reportId: 'geo-conflict',
+        language: 'fr',
+        title: 'Incendie d’entrepôt à Marseille',
+        providerGeometry: { latitude: 50.6292, longitude: 3.0573, countryCode: 'FR', label: 'Lille' },
+      }),
+    );
+    assert.equal(conflicting.precision, 'unknown');
+    assert.equal(conflicting.provenance, 'conflicting_evidence');
+    assert.equal(conflicting.eligibleForPreciseMapQuery, false);
+
+    const personalAddress = geolocateReport(
+      makeReport({
+        reportId: 'geo-addr',
+        language: 'fr',
+        title: 'Fuite de gaz au 14 rue de la Paix, Paris, évacuation en cours',
+        providerGeometry: {
+          latitude: 48.8698,
+          longitude: 2.3319,
+          precision: 'point',
+          label: '14 rue de la Paix, Paris',
+          countryCode: 'FR',
+        },
+      }),
+    );
+    assert.equal(personalAddress.redactedPersonalAddress, true);
+    assert.equal(personalAddress.precision, 'locality');
+    assert.ok(!personalAddress.label.includes('14 rue de la Paix'));
+  });
+
+  it('documents client rendering policy for every precision level and scores geolocation fixtures', () => {
+    for (const precision of ['point', 'locality', 'region', 'multi_area', 'unknown'] as const) {
+      assert.ok(PRECISION_RENDER_POLICY[precision].clientGuidance.length > 0);
+    }
+    assert.equal(PRECISION_RENDER_POLICY.point.includeInPreciseMapQuery, true);
+    assert.equal(PRECISION_RENDER_POLICY.locality.includeInPreciseMapQuery, true);
+    assert.equal(PRECISION_RENDER_POLICY.region.includeInPreciseMapQuery, false);
+    assert.equal(PRECISION_RENDER_POLICY.multi_area.includeInPreciseMapQuery, false);
+    assert.equal(PRECISION_RENDER_POLICY.unknown.includeInPreciseMapQuery, false);
+
+    const geoFixtures: GeolocationFixture[] = [
+      {
+        report: makeReport({ reportId: 'gf-1', title: 'Coupure d’électricité à Paris', countryHint: 'FR' }),
+        expectedPrecision: 'locality',
+        expectedCountryCode: 'FR',
+        expectedLabelContains: 'Paris',
+      },
+      {
+        report: makeReport({
+          reportId: 'gf-2',
+          language: 'en',
+          title: 'BRUSSELS (Reuters) — Flood warning in Toulouse',
+        }),
+        expectedPrecision: 'locality',
+        expectedCountryCode: 'FR',
+        expectedLabelContains: 'Toulouse',
+      },
+      {
+        report: makeReport({
+          reportId: 'gf-3',
+          language: 'en',
+          title: 'Cross-border rail strike between Calais and Dover',
+        }),
+        expectedPrecision: 'multi_area',
+      },
+      {
+        report: makeReport({ reportId: 'gf-4', title: 'Panne nationale sans lieu précisé' }),
+        expectedPrecision: 'unknown',
+      },
+    ];
+    const score = evaluateGeolocationFixtures(geoFixtures);
+    assert.equal(score.localityAccuracy, 1);
+    assert.equal(score.missingLocationCount, 1);
+    assert.equal(score.falsePrecisePinCount, 0);
+  });
+});
+
+describe('incident identity, deduplication, lifecycle, merge/split, and persistence (#12535)', () => {
+  it('produces stable IDs and idempotent revisions across shuffled and duplicate replays', () => {
+    const r1 = makeReport({
+      reportId: 'rep-1',
+      source: 'Le Monde',
+      language: 'fr',
+      title: 'Évacuation à la gare de Lyon à Paris après un colis suspect',
+      summary: 'Le trafic ferroviaire est interrompu.',
+      publishedAt: BASE_TIME,
+      occurredAt: BASE_TIME - 10 * 60 * 1000,
+      ingestedAt: BASE_TIME + 1000,
+    });
+    const r2 = makeReport({
+      reportId: 'rep-2',
+      source: 'BBC World',
+      language: 'en',
+      title: 'Security alert halts trains at Paris rail hub',
+      summary: 'Passengers evacuated after suspicious package found in Paris.',
+      publishedAt: BASE_TIME + 5 * 60 * 1000,
+      occurredAt: BASE_TIME - 10 * 60 * 1000,
+      ingestedAt: BASE_TIME + 5 * 60 * 1000,
+    });
+    const r3 = makeReport({
+      reportId: 'rep-3',
+      source: 'Prefecture de police',
+      language: 'fr',
+      title: 'Périmètre de sécurité confirmé à Paris, trafic ferroviaire suspendu',
+      publishedAt: BASE_TIME + 10 * 60 * 1000,
+      occurredAt: BASE_TIME - 10 * 60 * 1000,
+      ingestedAt: BASE_TIME + 10 * 60 * 1000,
+    });
+
+    const trackerA = new IncidentTracker();
+    trackerA.ingestBatch([r1, r2, r3]);
+    const incA = trackerA.listAllIncidents()[0]!;
+    const revBeforeDup = incA.revision;
+
+    // Duplicate replay must be strictly idempotent.
+    const dupRes = trackerA.ingestReport(r2);
+    assert.equal(dupRes.status, 'duplicate');
+    assert.equal(trackerA.getIncident(incA.id)?.revision, revBeforeDup);
+
+    // Shuffled replay must produce the exact same stable IncidentId and corroborated state.
+    const trackerB = new IncidentTracker();
+    trackerB.ingestBatch([r3, r1, r2]);
+    const incB = trackerB.listAllIncidents()[0]!;
+
+    assert.equal(trackerA.listAllIncidents().length, 1);
+    assert.equal(trackerB.listAllIncidents().length, 1);
+    assert.equal(incB.id, incA.id);
+    assert.equal(incB.corroboration.independentFamilyCount, 3);
+    assert.equal(incB.confidence, 'confirmed');
+    assert.equal(incB.lifecycle, 'developing');
+    assert.equal(incB.translations.length, 3);
+  });
+
+  it('keeps two distinct same-city events separate', () => {
+    const tracker = new IncidentTracker();
+    const northRail = tracker.ingestReport(
+      makeReport({
+        reportId: 'paris-1',
+        source: 'Le Monde',
+        language: 'fr',
+        title: 'Trafic ferroviaire interrompu à Gare du Nord, Paris',
+        providerGeometry: {
+          latitude: 48.8809,
+          longitude: 2.3553,
+          precision: 'point',
+          label: 'Gare du Nord, Paris',
+          countryCode: 'FR',
+        },
+      }),
+    );
+    const southFire = tracker.ingestReport(
+      makeReport({
+        reportId: 'paris-2',
+        source: 'Le Parisien',
+        language: 'fr',
+        title: 'Incendie d’entrepôt près de Porte d’Orléans, Paris',
+        providerGeometry: {
+          latitude: 48.823,
+          longitude: 2.3257,
+          precision: 'point',
+          label: 'Porte d Orleans, Paris',
+          countryCode: 'FR',
+        },
+      }),
+    );
+    const sameClassFarPoint = tracker.ingestReport(
+      makeReport({
+        reportId: 'paris-3',
+        source: 'BFMTV',
+        language: 'fr',
+        title: 'Trafic ferroviaire interrompu près de Porte d’Orléans, Paris',
+        providerGeometry: {
+          latitude: 48.823,
+          longitude: 2.3257,
+          precision: 'point',
+          label: 'Porte d Orleans Station, Paris',
+          countryCode: 'FR',
+        },
+      }),
+    );
+
+    assert.equal(tracker.listAllIncidents().length, 3);
+    assert.notEqual(northRail.incident!.id, southFire.incident!.id);
+    assert.notEqual(northRail.incident!.id, sameClassFarPoint.incident!.id);
+  });
+
+  it('handles coordinate corrections, expiry != resolution, reopening, withdrawal, late delivery, merge, split, and worker restart persistence', () => {
+    const tracker = new IncidentTracker();
+    const created = tracker.ingestReport(
+      makeReport({
+        reportId: 'life-1',
+        source: 'Franceinfo',
+        language: 'fr',
+        title: 'Incendie industriel à Lyon, évacuation en cours',
+        occurredAt: BASE_TIME,
+        publishedAt: BASE_TIME + 5 * 60 * 1000,
+        ingestedAt: BASE_TIME + 6 * 60 * 1000,
+        expiresAt: BASE_TIME + 2 * HOUR,
+      }),
+    );
+    const id = created.incident!.id;
+    assert.equal(created.incident!.lifecycle, 'new');
+
+    // Late delivery of earlier occurrence updates occurredAt without changing ID.
+    const late = tracker.ingestReport(
+      makeReport({
+        reportId: 'life-late',
+        source: 'Le Progres',
+        language: 'fr',
+        title: 'Première fumée signalée lors de l’incendie industriel à Lyon',
+        occurredAt: BASE_TIME - 30 * 60 * 1000,
+        publishedAt: BASE_TIME + 10 * 60 * 1000,
+        ingestedAt: BASE_TIME + 12 * 60 * 1000,
+        targetIncidentId: id,
+      }),
+    );
+    assert.equal(late.incident!.id, id);
+    assert.equal(late.incident!.timestamps.occurredAt, BASE_TIME - 30 * 60 * 1000);
+
+    // Coordinate correction keeps the same incident ID and updates pin.
+    const corr = tracker.ingestReport(
+      makeReport({
+        reportId: 'life-corr',
+        source: 'Prefecture du Rhone',
+        language: 'fr',
+        title: 'Rectificatif : localisation corrigée de l’incendie industriel à Lyon',
+        targetIncidentId: id,
+        ingestedAt: BASE_TIME + 20 * 60 * 1000,
+        providerGeometry: {
+          latitude: 45.712,
+          longitude: 4.861,
+          precision: 'point',
+          label: 'Zone industrielle Feyzin, Lyon',
+          countryCode: 'FR',
+          provenance: 'official_notice',
+        },
+      }),
+    );
+    assert.equal(corr.incident!.id, id);
+    assert.equal(corr.incident!.location.precision, 'point');
+    assert.equal(corr.incident!.history.at(-1)?.changeKind, 'location_corrected');
+
+    // Expiry alone transitions to unknown, never resolved.
+    const expired = tracker.applyExpiry(BASE_TIME + 3 * HOUR);
+    assert.equal(expired.length, 1);
+    assert.equal(tracker.getIncident(id)?.lifecycle, 'unknown');
+    assert.equal(tracker.getIncident(id)?.timestamps.resolvedAt, null);
+    assert.equal(tracker.applyExpiry(BASE_TIME + 4 * HOUR).length, 0);
+
+    // Explicit resolution, then reopening.
+    tracker.ingestReport(
+      makeReport({
+        reportId: 'life-res',
+        source: 'Prefecture du Rhone',
+        language: 'fr',
+        title: 'Fin d’alerte : incendie industriel maîtrisé à Lyon, évacuation levée',
+        targetIncidentId: id,
+        ingestedAt: BASE_TIME + 5 * HOUR,
+      }),
+    );
+    assert.equal(tracker.getIncident(id)?.lifecycle, 'resolved');
+    assert.equal(tracker.getIncident(id)?.timestamps.resolvedAt, BASE_TIME + 5 * HOUR);
+
+    tracker.ingestReport(
+      makeReport({
+        reportId: 'life-reopen',
+        source: 'Prefecture du Rhone',
+        language: 'fr',
+        title: 'Alerte réactivée : nouvelle évacuation sur le site industriel de Lyon',
+        targetIncidentId: id,
+        ingestedAt: BASE_TIME + 6 * HOUR,
+      }),
+    );
+    assert.equal(tracker.getIncident(id)?.lifecycle, 'developing');
+    assert.equal(tracker.getIncident(id)?.timestamps.resolvedAt, null);
+    assert.equal(tracker.getIncident(id)?.history.at(-1)?.changeKind, 'reopened');
+
+    // Worker restart persistence via JSON snapshot round-trip.
+    const serialized = JSON.parse(JSON.stringify(tracker.serialize()));
+    const restored = IncidentTracker.fromSnapshot(serialized);
+    assert.equal(restored.getIncident(id)?.revision, tracker.getIncident(id)?.revision);
+    assert.equal(restored.ingestReport(makeReport({ reportId: 'life-reopen', title: 'dup' })).status, 'duplicate');
+
+    // Merge two incidents without leaving obsolete map pin.
+    const dupInc = restored.ingestReport(
+      makeReport({
+        reportId: 'merge-src',
+        source: 'Reuters World',
+        language: 'en',
+        title: 'Warehouse fire near Lyon chemical corridor',
+        externalEventKey: 'temp-separate',
+        ingestedAt: BASE_TIME + 6.5 * HOUR,
+        providerGeometry: {
+          latitude: 45.713,
+          longitude: 4.862,
+          precision: 'point',
+          label: 'Feyzin, Lyon',
+          countryCode: 'FR',
+        },
+      }),
+    ).incident!;
+
+    const { primary, tombstoned } = restored.mergeIncidents(id, dupInc.id, 'Confirmed same Feyzin fire', BASE_TIME + 7 * HOUR);
+    assert.equal(primary.id, id);
+    assert.equal(tombstoned.tombstone?.reason, 'merged');
+    assert.deepEqual(tombstoned.tombstone?.replacementIds, [id]);
+    assert.equal(restored.getActiveMapPins().some((p) => p.id === dupInc.id), false);
+
+    // Split into two distinct incidents without leaving obsolete source pin.
+    const splitRes = restored.splitIncident(
+      id,
+      [
+        { reportIds: ['life-1', 'life-late', 'life-corr'] },
+        { reportIds: ['merge-src'] },
+      ],
+      'Secondary warehouse fire confirmed separate',
+      BASE_TIME + 8 * HOUR,
+    );
+    assert.equal(splitRes.tombstoned.tombstone?.reason, 'split');
+    assert.equal(splitRes.created.length, 2);
+    assert.deepEqual(
+      splitRes.tombstoned.tombstone?.replacementIds,
+      splitRes.created.map((c) => c.id),
+    );
+    const activePinIds = restored.getActiveMapPins().map((p) => p.id);
+    assert.equal(activePinIds.includes(id), false);
+    assert.ok(activePinIds.includes(splitRes.created[0]!.id));
+    assert.ok(activePinIds.includes(splitRes.created[1]!.id));
+
+    // Withdrawal via denial removes active pin.
+    const withdrawnTarget = splitRes.created[1]!.id;
+    restored.ingestReport(
+      makeReport({
+        reportId: 'withdraw-1',
+        source: 'Prefecture du Rhone',
+        language: 'fr',
+        title: 'Démenti : fausse alerte pour le second site de Lyon',
+        targetIncidentId: withdrawnTarget,
+        ingestedAt: BASE_TIME + 9 * HOUR,
+      }),
+    );
+    assert.equal(restored.getIncident(withdrawnTarget)?.lifecycle, 'withdrawn');
+    assert.equal(restored.getActiveMapPins().some((p) => p.id === withdrawnTarget), false);
+  });
+
+  it('measures zero duplicates and zero false merges on tracking fixtures', () => {
+    const trackingFixtures: TrackingFixture[] = [
+      {
+        expectedClusterKey: 'paris-rail',
+        report: makeReport({
+          reportId: 'tf-1',
+          source: 'Le Monde',
+          language: 'fr',
+          title: 'Trafic ferroviaire interrompu à Paris suite à une panne',
+        }),
+      },
+      {
+        expectedClusterKey: 'paris-rail',
+        report: makeReport({
+          reportId: 'tf-2',
+          source: 'BBC World',
+          language: 'en',
+          title: 'Train traffic suspended in Paris after rail fault',
+        }),
+      },
+      {
+        expectedClusterKey: 'marseille-power',
+        report: makeReport({
+          reportId: 'tf-3',
+          source: 'Franceinfo',
+          language: 'fr',
+          title: 'Coupure d’électricité à Marseille affectant 3 000 foyers',
+        }),
+      },
+    ];
+
+    const metrics = evaluateTrackingFixtures(trackingFixtures);
+    assert.equal(metrics.duplicateRate, 0);
+    assert.equal(metrics.falseMergeRate, 0);
+  });
+});

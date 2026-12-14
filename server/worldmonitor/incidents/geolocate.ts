@@ -1,0 +1,896 @@
+import { resolveCountryCode } from '../../../shared/country-code-resolve';
+import { haversineKm } from '../../../shared/geo-distance.js';
+import { normalizeIncidentText } from './classify';
+import type {
+  AdminCodes,
+  GeoPoint,
+  IncidentArea,
+  IncidentLocation,
+  LocationPrecision,
+  ProviderGeometryInput,
+  RawIncidentReport,
+} from './schema';
+
+interface GazetteerEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly aliases: readonly string[];
+  readonly countryCode: string;
+  readonly precision: 'locality' | 'region';
+  readonly coordinates: GeoPoint;
+  readonly uncertaintyRadiusKm: number;
+  readonly adminCodes: AdminCodes;
+  readonly contextTokens: readonly string[];
+  readonly prominence?: number;
+}
+
+const GAZETTEER: readonly GazetteerEntry[] = [
+  {
+    id: 'fr:75056',
+    name: 'Paris',
+    aliases: ['paris'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 48.8566, longitude: 2.3522 },
+    uncertaintyRadiusKm: 8,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FR1',
+      nuts2: 'FR10',
+      nuts3: 'FR101',
+      inseeCode: '75056',
+      admin1: 'Ile-de-France',
+      admin2: 'Paris',
+    },
+    contextTokens: ['france', 'french', 'ile-de-france', 'seine', 'ratp', 'sncf', 'gare du nord', 'gare de lyon', 'prefecture de police', 'arrondissement'],
+    prominence: 1,
+  },
+  {
+    id: 'us:tx:paris',
+    name: 'Paris, Texas',
+    aliases: ['paris'],
+    countryCode: 'US',
+    precision: 'locality',
+    coordinates: { latitude: 33.6609, longitude: -95.5555 },
+    uncertaintyRadiusKm: 6,
+    adminCodes: {
+      countryCode: 'US',
+      admin1: 'Texas',
+      admin2: 'Lamar County',
+    },
+    contextTokens: ['texas', 'tx', 'lamar county', 'united states', 'u.s.', 'usa', 'us highway', 'northeast texas'],
+  },
+  {
+    id: 'fr:69123',
+    name: 'Lyon',
+    aliases: ['lyon'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 45.764, longitude: 4.8357 },
+    uncertaintyRadiusKm: 6,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FRK',
+      nuts2: 'FRK2',
+      nuts3: 'FRK26',
+      inseeCode: '69123',
+      admin1: 'Auvergne-Rhone-Alpes',
+      admin2: 'Rhone',
+    },
+    contextTokens: ['france', 'rhone', 'auvergne-rhone-alpes', 'part-dieu', 'perrache'],
+  },
+  {
+    id: 'fr:13055',
+    name: 'Marseille',
+    aliases: ['marseille', 'marseilles'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 43.2965, longitude: 5.3698 },
+    uncertaintyRadiusKm: 8,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FRL',
+      nuts2: 'FRL0',
+      nuts3: 'FRL04',
+      inseeCode: '13055',
+      admin1: 'Provence-Alpes-Cote d Azur',
+      admin2: 'Bouches-du-Rhone',
+    },
+    contextTokens: ['france', 'bouches-du-rhone', 'provence', 'paca', 'saint-charles'],
+  },
+  {
+    id: 'fr:31555',
+    name: 'Toulouse',
+    aliases: ['toulouse'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 43.6047, longitude: 1.4442 },
+    uncertaintyRadiusKm: 6,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FRJ',
+      nuts2: 'FRJ2',
+      nuts3: 'FRJ23',
+      inseeCode: '31555',
+      admin1: 'Occitanie',
+      admin2: 'Haute-Garonne',
+    },
+    contextTokens: ['france', 'occitanie', 'haute-garonne', 'blagnac'],
+  },
+  {
+    id: 'fr:59350',
+    name: 'Lille',
+    aliases: ['lille'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 50.6292, longitude: 3.0573 },
+    uncertaintyRadiusKm: 5,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FRE',
+      nuts2: 'FRE1',
+      nuts3: 'FRE11',
+      inseeCode: '59350',
+      admin1: 'Hauts-de-France',
+      admin2: 'Nord',
+    },
+    contextTokens: ['france', 'hauts-de-france', 'nord', 'lille-flandres', 'lille-europe'],
+  },
+  {
+    id: 'fr:33063',
+    name: 'Bordeaux',
+    aliases: ['bordeaux'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 44.8378, longitude: -0.5792 },
+    uncertaintyRadiusKm: 6,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FRI',
+      nuts2: 'FRI1',
+      nuts3: 'FRI12',
+      inseeCode: '33063',
+      admin1: 'Nouvelle-Aquitaine',
+      admin2: 'Gironde',
+    },
+    contextTokens: ['france', 'gironde', 'nouvelle-aquitaine'],
+  },
+  {
+    id: 'fr:67482',
+    name: 'Strasbourg',
+    aliases: ['strasbourg'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 48.5734, longitude: 7.7521 },
+    uncertaintyRadiusKm: 5,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FRF',
+      nuts2: 'FRF1',
+      nuts3: 'FRF11',
+      inseeCode: '67482',
+      admin1: 'Grand Est',
+      admin2: 'Bas-Rhin',
+    },
+    contextTokens: ['france', 'alsace', 'bas-rhin', 'grand est'],
+  },
+  {
+    id: 'fr:44109',
+    name: 'Nantes',
+    aliases: ['nantes'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 47.2184, longitude: -1.5536 },
+    uncertaintyRadiusKm: 6,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FRG',
+      nuts2: 'FRG0',
+      nuts3: 'FRG01',
+      inseeCode: '44109',
+      admin1: 'Pays de la Loire',
+      admin2: 'Loire-Atlantique',
+    },
+    contextTokens: ['france', 'loire-atlantique', 'pays de la loire'],
+  },
+  {
+    id: 'fr:06088',
+    name: 'Nice',
+    aliases: ['nice'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 43.7102, longitude: 7.262 },
+    uncertaintyRadiusKm: 5,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FRL',
+      nuts2: 'FRL0',
+      nuts3: 'FRL03',
+      inseeCode: '06088',
+      admin1: 'Provence-Alpes-Cote d Azur',
+      admin2: 'Alpes-Maritimes',
+    },
+    contextTokens: ['france', 'alpes-maritimes', 'cote d azur', 'promenade des anglais'],
+  },
+  {
+    id: 'fr:76540',
+    name: 'Rouen',
+    aliases: ['rouen'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 49.4432, longitude: 1.0999 },
+    uncertaintyRadiusKm: 5,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FRD',
+      nuts2: 'FRD2',
+      nuts3: 'FRD22',
+      inseeCode: '76540',
+      admin1: 'Normandie',
+      admin2: 'Seine-Maritime',
+    },
+    contextTokens: ['france', 'normandie', 'normandy', 'seine-maritime'],
+  },
+  {
+    id: 'fr:62193',
+    name: 'Calais',
+    aliases: ['calais'],
+    countryCode: 'FR',
+    precision: 'locality',
+    coordinates: { latitude: 50.9513, longitude: 1.8587 },
+    uncertaintyRadiusKm: 4,
+    adminCodes: {
+      countryCode: 'FR',
+      nuts1: 'FRE',
+      nuts2: 'FRE1',
+      nuts3: 'FRE12',
+      inseeCode: '62193',
+      admin1: 'Hauts-de-France',
+      admin2: 'Pas-de-Calais',
+    },
+    contextTokens: ['france', 'pas-de-calais', 'hauts-de-france', 'channel tunnel', 'eurotunnel'],
+  },
+  {
+    id: 'be:100',
+    name: 'Brussels',
+    aliases: ['brussels', 'bruxelles'],
+    countryCode: 'BE',
+    precision: 'locality',
+    coordinates: { latitude: 50.8503, longitude: 4.3517 },
+    uncertaintyRadiusKm: 6,
+    adminCodes: {
+      countryCode: 'BE',
+      nuts1: 'BE1',
+      nuts2: 'BE10',
+      nuts3: 'BE100',
+      admin1: 'Brussels-Capital Region',
+    },
+    contextTokens: ['belgium', 'belgique', 'belgian', 'sncb', 'midi', 'zaventem'],
+  },
+  {
+    id: 'de:kehl',
+    name: 'Kehl',
+    aliases: ['kehl'],
+    countryCode: 'DE',
+    precision: 'locality',
+    coordinates: { latitude: 48.5712, longitude: 7.8089 },
+    uncertaintyRadiusKm: 3,
+    adminCodes: {
+      countryCode: 'DE',
+      nuts1: 'DE1',
+      nuts2: 'DE13',
+      nuts3: 'DE134',
+      admin1: 'Baden-Wurttemberg',
+    },
+    contextTokens: ['germany', 'deutschland', 'allemagne', 'baden-wurttemberg', 'rhine'],
+  },
+  {
+    id: 'gb:dover',
+    name: 'Dover',
+    aliases: ['dover', 'douvres'],
+    countryCode: 'GB',
+    precision: 'locality',
+    coordinates: { latitude: 51.1279, longitude: 1.3134 },
+    uncertaintyRadiusKm: 4,
+    adminCodes: {
+      countryCode: 'GB',
+      nuts1: 'UKJ',
+      nuts2: 'UKJ4',
+      nuts3: 'UKJ44',
+      admin1: 'Kent',
+    },
+    contextTokens: ['uk', 'britain', 'england', 'kent', 'royaume-uni', 'channel'],
+  },
+  {
+    id: 'ch:geneva',
+    name: 'Geneva',
+    aliases: ['geneva', 'geneve'],
+    countryCode: 'CH',
+    precision: 'locality',
+    coordinates: { latitude: 46.2044, longitude: 6.1432 },
+    uncertaintyRadiusKm: 5,
+    adminCodes: {
+      countryCode: 'CH',
+      admin1: 'Geneva',
+    },
+    contextTokens: ['switzerland', 'suisse', 'swiss'],
+  },
+  {
+    id: 'fr:reg:idf',
+    name: 'Ile-de-France',
+    aliases: ['ile-de-france', 'ile de france'],
+    countryCode: 'FR',
+    precision: 'region',
+    coordinates: { latitude: 48.8499, longitude: 2.637 },
+    uncertaintyRadiusKm: 55,
+    adminCodes: { countryCode: 'FR', nuts1: 'FR1', nuts2: 'FR10', admin1: 'Ile-de-France' },
+    contextTokens: ['france', 'paris region'],
+  },
+  {
+    id: 'fr:reg:hdf',
+    name: 'Hauts-de-France',
+    aliases: ['hauts-de-france', 'hauts de france'],
+    countryCode: 'FR',
+    precision: 'region',
+    coordinates: { latitude: 50.4801, longitude: 2.7937 },
+    uncertaintyRadiusKm: 80,
+    adminCodes: { countryCode: 'FR', nuts1: 'FRE', nuts2: 'FRE1', admin1: 'Hauts-de-France' },
+    contextTokens: ['france', 'nord', 'pas-de-calais'],
+  },
+  {
+    id: 'fr:reg:occitanie',
+    name: 'Occitanie',
+    aliases: ['occitanie'],
+    countryCode: 'FR',
+    precision: 'region',
+    coordinates: { latitude: 43.8927, longitude: 3.2828 },
+    uncertaintyRadiusKm: 120,
+    adminCodes: { countryCode: 'FR', nuts1: 'FRJ', nuts2: 'FRJ2', admin1: 'Occitanie' },
+    contextTokens: ['france'],
+  },
+  {
+    id: 'fr:reg:bretagne',
+    name: 'Bretagne',
+    aliases: ['bretagne', 'brittany'],
+    countryCode: 'FR',
+    precision: 'region',
+    coordinates: { latitude: 48.202, longitude: -2.9326 },
+    uncertaintyRadiusKm: 90,
+    adminCodes: { countryCode: 'FR', nuts1: 'FRH', nuts2: 'FRH0', admin1: 'Bretagne' },
+    contextTokens: ['france'],
+  },
+  {
+    id: 'fr:reg:normandie',
+    name: 'Normandie',
+    aliases: ['normandie', 'normandy'],
+    countryCode: 'FR',
+    precision: 'region',
+    coordinates: { latitude: 49.1829, longitude: -0.3707 },
+    uncertaintyRadiusKm: 85,
+    adminCodes: { countryCode: 'FR', nuts1: 'FRD', nuts2: 'FRD2', admin1: 'Normandie' },
+    contextTokens: ['france'],
+  },
+  {
+    id: 'fr:reg:paca',
+    name: 'Provence-Alpes-Cote d Azur',
+    aliases: ['provence-alpes-cote d azur', 'paca'],
+    countryCode: 'FR',
+    precision: 'region',
+    coordinates: { latitude: 43.9352, longitude: 6.0679 },
+    uncertaintyRadiusKm: 95,
+    adminCodes: { countryCode: 'FR', nuts1: 'FRL', nuts2: 'FRL0', admin1: 'Provence-Alpes-Cote d Azur' },
+    contextTokens: ['france'],
+  },
+];
+
+// Leading wire dateline: "BRUSSELS (Reuters) — ...", "BRUXELLES, 14 oct (AFP) - ..."
+const WIRE_DATELINE_RE =
+  /^\s*[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ\s'-]{1,28}(?:,\s*[A-Za-z0-9.\s]{1,18})?(?:\s*\([^)]{2,30}\))?\s*(?:—|--|-|:)\s+/;
+
+const FRENCH_ADDRESS_RE =
+  /\b\d{1,4}\s*(?:bis|ter)?\s*,?\s*(?:rue|avenue|av\.?|boulevard|bd\.?|impasse|allee|allée|chemin|place|square|passage)\s+[^,.;\n]{2,50}/gi;
+
+const ENGLISH_ADDRESS_RE =
+  /\b\d{1,5}[A-Za-z]?\s+[A-Za-z][A-Za-z'-]+(?:\s+[A-Za-z][A-Za-z'-]+){0,3}\s+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Lane|Ln\.?|Drive|Dr\.?|Boulevard|Blvd\.?|Court|Ct\.?|Way)\b(?:\s*,?\s*(?:Apt\.?|Suite|Unit|#)\s*\w+)?/gi;
+
+const UNIT_ADDRESS_RE =
+  /\b(?:apt\.?|appartement|suite|unit|etage|étage)\s*#?\s*[a-z0-9-]+\b|\bporte\s*#?\s*\d+[a-z]?\b/gi;
+
+// Compound landmarks whose name contains another city (e.g. Paris's Gare de Lyon).
+const LANDMARK_FALSE_CITY_RE = /\bgare de lyon\b/gi;
+
+const COUNTRY_CONTEXT_SIGNALS: ReadonlyArray<{ readonly code: string; readonly pattern: RegExp }> = [
+  { code: 'FR', pattern: /\b(?:france|french|francais|francaise|sncf|ratp|prefecture|meteo-france|enedis)\b/ },
+  { code: 'US', pattern: /\b(?:united states|usa|u\.s\.|texas|tx|lamar county|american)\b/ },
+  { code: 'BE', pattern: /\b(?:belgium|belgique|belgian|sncb|nmbs)\b/ },
+  { code: 'DE', pattern: /\b(?:germany|deutschland|allemagne|german|deutsche bahn|baden-wurttemberg)\b/ },
+  { code: 'GB', pattern: /\b(?:united kingdom|uk|britain|england|kent|royaume-uni)\b/ },
+  { code: 'CH', pattern: /\b(?:switzerland|suisse|swiss)\b/ },
+];
+
+export function isValidCoordinate(point: GeoPoint | undefined | null): point is GeoPoint {
+  if (!point || typeof point !== 'object') return false;
+  const { latitude, longitude } = point;
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return false;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return false;
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return false;
+  // Reject (0, 0) Null Island fallback.
+  if (Math.abs(latitude) < 1e-6 && Math.abs(longitude) < 1e-6) return false;
+  return true;
+}
+
+export function stripWireDateline(text: string): { readonly body: string; readonly dateline: string | null } {
+  const match = text.match(WIRE_DATELINE_RE);
+  if (!match) return { body: text, dateline: null };
+  return {
+    body: text.slice(match[0].length),
+    dateline: match[0].trim(),
+  };
+}
+
+export function redactPersonalAddress(label: string): { readonly sanitized: string; readonly redacted: boolean } {
+  let redacted = false;
+  let out = label;
+  for (const re of [FRENCH_ADDRESS_RE, ENGLISH_ADDRESS_RE, UNIT_ADDRESS_RE]) {
+    re.lastIndex = 0;
+    if (re.test(out)) {
+      redacted = true;
+      re.lastIndex = 0;
+      out = out.replace(re, '[redacted address]');
+    }
+  }
+  out = out
+    .replace(/\[redacted address\](?:\s*,?\s*\[redacted address\])+/g, '[redacted address]')
+    .replace(/\s*,\s*\[redacted address\]/g, '')
+    .replace(/\[redacted address\]\s*,?\s*/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { sanitized: out, redacted };
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function resolveCountryHint(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const code = resolveCountryCode(raw);
+  return code ?? undefined;
+}
+
+function detectContextCountries(normBody: string, report: RawIncidentReport): Set<string> {
+  const found = new Set<string>();
+  const hint = resolveCountryHint(report.countryHint);
+  if (hint) found.add(hint);
+  if (report.providerGeometry?.countryCode) {
+    const geomCode = resolveCountryHint(report.providerGeometry.countryCode);
+    if (geomCode) found.add(geomCode);
+  }
+  for (const { code, pattern } of COUNTRY_CONTEXT_SIGNALS) {
+    if (pattern.test(normBody)) found.add(code);
+  }
+  return found;
+}
+
+interface DisambiguatedPlaces {
+  readonly entries: readonly GazetteerEntry[];
+  readonly conflictNote?: string;
+}
+
+function findPlacesInEvidence(report: RawIncidentReport, normBody: string): DisambiguatedPlaces {
+  const contextCountries = detectContextCountries(normBody, report);
+  const regionNorm = report.regionHint ? normalizeIncidentText(report.regionHint) : '';
+  const hintNorms = (report.placeHints ?? []).map((h) => normalizeIncidentText(h)).filter(Boolean);
+  const searchCorpus = [normBody, regionNorm, ...hintNorms].filter(Boolean).join(' | ');
+  const aliasSearchCorpus = searchCorpus.replace(LANDMARK_FALSE_CITY_RE, 'gare_paris');
+
+  // Group matched gazetteer entries by alias so same-name places disambiguate cleanly.
+  const byAlias = new Map<string, GazetteerEntry[]>();
+  for (const entry of GAZETTEER) {
+    const matchedAlias = entry.aliases.find((alias) => {
+      const re = new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'i');
+      return re.test(aliasSearchCorpus);
+    });
+    if (!matchedAlias) continue;
+    const list = byAlias.get(matchedAlias) ?? [];
+    list.push(entry);
+    byAlias.set(matchedAlias, list);
+  }
+
+  const chosen: GazetteerEntry[] = [];
+  let conflictNote: string | undefined;
+
+  for (const [alias, candidates] of byAlias) {
+    if (candidates.length === 1) {
+      chosen.push(candidates[0]!);
+      continue;
+    }
+
+    const scored = candidates.map((entry) => {
+      let score = 0;
+      const explicitCountry = resolveCountryHint(report.countryHint);
+      if (explicitCountry && explicitCountry === entry.countryCode) score += 10;
+      if (explicitCountry && explicitCountry !== entry.countryCode) score -= 5;
+      if (contextCountries.has(entry.countryCode)) score += 4;
+      for (const token of entry.contextTokens) {
+        if (searchCorpus.includes(token)) score += 3;
+      }
+      if (regionNorm && entry.adminCodes.admin1 && normalizeIncidentText(entry.adminCodes.admin1) === regionNorm) {
+        score += 8;
+      }
+      // Language and prominence priors apply only when no explicit competing country signal exists.
+      if (report.language.toLowerCase().startsWith('fr') && entry.countryCode === 'FR' && contextCountries.size === 0) {
+        score += 1;
+      }
+      if (entry.prominence && contextCountries.size === 0) {
+        score += entry.prominence;
+      }
+      return { entry, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    const best = scored[0]!;
+    const second = scored[1]!;
+    if (best.score > second.score && best.score > 0) {
+      chosen.push(best.entry);
+    } else {
+      conflictNote = `Ambiguous place name "${alias}" across ${candidates.map((c) => `${c.name} (${c.countryCode})`).join(' vs ')}.`;
+    }
+  }
+
+  // Drop redundant region entry when a locality inside that same region was already found.
+  const localities = chosen.filter((e) => e.precision === 'locality');
+  if (localities.length > 0) {
+    const localityRegions = new Set(localities.map((l) => l.adminCodes.nuts2).filter(Boolean));
+    const filtered = chosen.filter(
+      (e) => e.precision === 'locality' || !e.adminCodes.nuts2 || !localityRegions.has(e.adminCodes.nuts2),
+    );
+    return { entries: filtered, ...(conflictNote ? { conflictNote } : {}) };
+  }
+
+  return { entries: chosen, ...(conflictNote ? { conflictNote } : {}) };
+}
+
+function nearestGazetteerEntry(point: GeoPoint): GazetteerEntry | undefined {
+  let best: GazetteerEntry | undefined;
+  let bestDist = Infinity;
+  for (const entry of GAZETTEER) {
+    if (entry.precision !== 'locality') continue;
+    const dist = haversineKm(point.latitude, point.longitude, entry.coordinates.latitude, entry.coordinates.longitude);
+    if (dist < bestDist && dist <= 30) {
+      best = entry;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+function isPublisherHqFallback(
+  point: GeoPoint,
+  report: RawIncidentReport,
+  matchedPlaces: readonly GazetteerEntry[],
+): boolean {
+  const hq = report.publisherHqCoordinates;
+  if (!isValidCoordinate(hq)) return false;
+  const distToHq = haversineKm(point.latitude, point.longitude, hq.latitude, hq.longitude);
+  if (distToHq > 0.25) return false;
+  if (report.providerGeometry?.provenance === 'official_notice') return false;
+  // If text names a place far from the publisher HQ, the geometry is an HQ fallback.
+  if (matchedPlaces.length === 0) return true;
+  return matchedPlaces.every(
+    (p) => haversineKm(point.latitude, point.longitude, p.coordinates.latitude, p.coordinates.longitude) > 25,
+  );
+}
+
+function toArea(entry: GazetteerEntry): IncidentArea {
+  return {
+    name: entry.name,
+    countryCode: entry.countryCode,
+    precision: entry.precision,
+    coordinates: entry.coordinates,
+    uncertaintyRadiusKm: entry.uncertaintyRadiusKm,
+    adminCodes: entry.adminCodes,
+  };
+}
+
+function buildMultiAreaLocation(
+  areas: readonly IncidentArea[],
+  redactedPersonalAddress: boolean,
+  conflictNote?: string,
+): IncidentLocation {
+  const uniqueAreas: IncidentArea[] = [];
+  for (const area of areas) {
+    if (!uniqueAreas.some((u) => u.name === area.name && u.countryCode === area.countryCode)) {
+      uniqueAreas.push(area);
+    }
+  }
+  const countryCodes = [...new Set(uniqueAreas.map((a) => a.countryCode))].sort();
+  return {
+    precision: 'multi_area',
+    areas: uniqueAreas,
+    countryCodes,
+    label: uniqueAreas.map((a) => `${a.name} (${a.countryCode})`).join(', '),
+    provenance: 'multi_place_evidence',
+    approximate: true,
+    eligibleForPreciseMapQuery: false,
+    redactedPersonalAddress,
+    ...(conflictNote ? { conflictNote } : {}),
+  };
+}
+
+function validateProviderGeometry(
+  geom: ProviderGeometryInput | undefined,
+  report: RawIncidentReport,
+  matchedPlaces: readonly GazetteerEntry[],
+): { readonly valid: ProviderGeometryInput | null; readonly rejectedReason?: string } {
+  if (!geom) return { valid: null };
+  if (!isValidCoordinate({ latitude: geom.latitude, longitude: geom.longitude })) {
+    return { valid: null, rejectedReason: 'Rejected invalid or zero coordinates from provider geometry.' };
+  }
+  if (isPublisherHqFallback({ latitude: geom.latitude, longitude: geom.longitude }, report, matchedPlaces)) {
+    return { valid: null, rejectedReason: 'Rejected coordinates matching publisher headquarters fallback.' };
+  }
+  return { valid: geom };
+}
+
+export function geolocateReport(report: RawIncidentReport): IncidentLocation {
+  const titleStripped = stripWireDateline(report.title);
+  const summaryStripped = report.summary ? stripWireDateline(report.summary) : { body: '', dateline: null };
+  const translatedTitleStripped = report.translatedTitle
+    ? stripWireDateline(report.translatedTitle)
+    : { body: '', dateline: null };
+  const translatedSummaryStripped = report.translatedSummary
+    ? stripWireDateline(report.translatedSummary)
+    : { body: '', dateline: null };
+
+  const rawBody = [
+    titleStripped.body,
+    summaryStripped.body,
+    translatedTitleStripped.body,
+    translatedSummaryStripped.body,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const bodyRedaction = redactPersonalAddress(rawBody);
+  const labelRedaction = report.providerGeometry?.label
+    ? redactPersonalAddress(report.providerGeometry.label)
+    : { sanitized: '', redacted: false };
+  const redactedPersonalAddress = bodyRedaction.redacted || labelRedaction.redacted;
+
+  const normBody = normalizeIncidentText(bodyRedaction.sanitized);
+  const { entries: matchedPlaces, conflictNote: disambiguationConflict } = findPlacesInEvidence(report, normBody);
+
+  // Collect valid structured provider geometries (primary + secondary).
+  const primaryCheck = validateProviderGeometry(report.providerGeometry, report, matchedPlaces);
+  const validSecondary: ProviderGeometryInput[] = [];
+  for (const sec of report.secondaryGeometries ?? []) {
+    const check = validateProviderGeometry(sec, report, matchedPlaces);
+    if (check.valid) validSecondary.push(check.valid);
+  }
+
+  if (primaryCheck.valid && validSecondary.length > 0) {
+    const allGeoms = [primaryCheck.valid, ...validSecondary];
+    const areas: IncidentArea[] = allGeoms.map((g, idx) => {
+      const nearest = nearestGazetteerEntry({ latitude: g.latitude, longitude: g.longitude });
+      const countryCode =
+        resolveCountryHint(g.countryCode) ??
+        nearest?.countryCode ??
+        resolveCountryHint(report.countryHint) ??
+        'XX';
+      const cleanedLabel = g.label ? redactPersonalAddress(g.label).sanitized : '';
+      return {
+        name: cleanedLabel || nearest?.name || `Area ${idx + 1}`,
+        countryCode,
+        precision: g.precision ?? 'locality',
+        coordinates: { latitude: g.latitude, longitude: g.longitude },
+        uncertaintyRadiusKm: g.uncertaintyRadiusKm ?? nearest?.uncertaintyRadiusKm ?? 5,
+        adminCodes: {
+          countryCode,
+          ...(nearest?.adminCodes ?? {}),
+          ...(g.adminCodes ?? {}),
+        },
+      };
+    });
+    return buildMultiAreaLocation(areas, redactedPersonalAddress);
+  }
+
+  if (primaryCheck.valid) {
+    const geom = primaryCheck.valid;
+    const point: GeoPoint = { latitude: geom.latitude, longitude: geom.longitude };
+    const nearest = nearestGazetteerEntry(point);
+
+    // Check for conflicting single-locality evidence > 50 km away.
+    const singleMatchedLocality =
+      matchedPlaces.length === 1 && matchedPlaces[0]!.precision === 'locality' ? matchedPlaces[0]! : undefined;
+    if (
+      singleMatchedLocality &&
+      geom.provenance !== 'official_notice' &&
+      haversineKm(
+        point.latitude,
+        point.longitude,
+        singleMatchedLocality.coordinates.latitude,
+        singleMatchedLocality.coordinates.longitude,
+      ) > 50
+    ) {
+      return {
+        precision: 'unknown',
+        label: `Conflicting location evidence (${singleMatchedLocality.name} vs provider coordinates)`,
+        countryCode: singleMatchedLocality.countryCode,
+        provenance: 'conflicting_evidence',
+        approximate: true,
+        eligibleForPreciseMapQuery: false,
+        redactedPersonalAddress,
+        conflictNote: `Provider coordinates (${point.latitude.toFixed(2)}, ${point.longitude.toFixed(2)}) conflict with reported locality ${singleMatchedLocality.name}.`,
+      };
+    }
+
+    const countryCode =
+      resolveCountryHint(geom.countryCode) ??
+      nearest?.countryCode ??
+      resolveCountryHint(report.countryHint) ??
+      'XX';
+    const adminCodes: AdminCodes = {
+      ...(nearest?.adminCodes ?? {}),
+      ...(geom.adminCodes ?? {}),
+      countryCode,
+    };
+    const precision = geom.precision ?? (redactedPersonalAddress ? 'locality' : 'point');
+    const safeLabel =
+      labelRedaction.sanitized ||
+      nearest?.name ||
+      `${countryCode} (${point.latitude.toFixed(2)}, ${point.longitude.toFixed(2)})`;
+    const provenance = geom.provenance ?? 'provider_geometry';
+
+    if (precision === 'region') {
+      return {
+        precision: 'region',
+        coordinates: point,
+        uncertaintyRadiusKm: Math.max(geom.uncertaintyRadiusKm ?? 50, 20),
+        label: safeLabel,
+        countryCode,
+        adminCodes,
+        provenance,
+        approximate: true,
+        eligibleForPreciseMapQuery: false,
+        redactedPersonalAddress,
+      };
+    }
+
+    if (precision === 'locality' || redactedPersonalAddress) {
+      return {
+        precision: 'locality',
+        coordinates: point,
+        uncertaintyRadiusKm: Math.max(geom.uncertaintyRadiusKm ?? nearest?.uncertaintyRadiusKm ?? 3, 0.5),
+        label: safeLabel,
+        countryCode,
+        adminCodes,
+        provenance,
+        approximate: true,
+        eligibleForPreciseMapQuery: true,
+        redactedPersonalAddress,
+      };
+    }
+
+    return {
+      precision: 'point',
+      coordinates: point,
+      uncertaintyRadiusKm: geom.uncertaintyRadiusKm ?? 0.25,
+      label: safeLabel,
+      countryCode,
+      adminCodes,
+      provenance,
+      approximate: false,
+      eligibleForPreciseMapQuery: true,
+      redactedPersonalAddress,
+    };
+  }
+
+  // No valid provider geometry — resolve from supported place evidence.
+  if (matchedPlaces.length >= 2) {
+    const distinctAreas = matchedPlaces.map(toArea);
+    return buildMultiAreaLocation(distinctAreas, redactedPersonalAddress, primaryCheck.rejectedReason);
+  }
+
+  if (matchedPlaces.length === 1) {
+    const place = matchedPlaces[0]!;
+    if (place.precision === 'region') {
+      return {
+        precision: 'region',
+        coordinates: place.coordinates,
+        uncertaintyRadiusKm: place.uncertaintyRadiusKm,
+        label: place.name,
+        countryCode: place.countryCode,
+        adminCodes: place.adminCodes,
+        provenance: 'gazetteer_disambiguated',
+        approximate: true,
+        eligibleForPreciseMapQuery: false,
+        redactedPersonalAddress,
+        ...(primaryCheck.rejectedReason ? { conflictNote: primaryCheck.rejectedReason } : {}),
+      };
+    }
+
+    return {
+      precision: 'locality',
+      coordinates: place.coordinates,
+      uncertaintyRadiusKm: place.uncertaintyRadiusKm,
+      label: place.name,
+      countryCode: place.countryCode,
+      adminCodes: place.adminCodes,
+      provenance: 'gazetteer_disambiguated',
+      approximate: true,
+      eligibleForPreciseMapQuery: true,
+      redactedPersonalAddress,
+      ...(primaryCheck.rejectedReason ? { conflictNote: primaryCheck.rejectedReason } : {}),
+    };
+  }
+
+  // Never fall back to an unlabeled country centroid or (0, 0).
+  const countryCode = resolveCountryHint(report.countryHint);
+  const note = disambiguationConflict ?? primaryCheck.rejectedReason;
+  return {
+    precision: 'unknown',
+    label: countryCode ? `Unspecified location in ${countryCode}` : 'Unknown location',
+    ...(countryCode ? { countryCode } : {}),
+    provenance: disambiguationConflict ? 'conflicting_evidence' : 'missing',
+    approximate: true,
+    eligibleForPreciseMapQuery: false,
+    redactedPersonalAddress,
+    ...(note ? { conflictNote: note } : {}),
+  };
+}
+
+export interface GeolocationFixture {
+  readonly report: RawIncidentReport;
+  readonly expectedPrecision: LocationPrecision;
+  readonly expectedCountryCode?: string;
+  readonly expectedLabelContains?: string;
+}
+
+export interface GeolocationEvaluation {
+  readonly total: number;
+  readonly localityAccuracy: number;
+  readonly missingLocationCount: number;
+  readonly falsePrecisePinCount: number;
+}
+
+export function evaluateGeolocationFixtures(
+  fixtures: readonly GeolocationFixture[],
+): GeolocationEvaluation {
+  let localityTotal = 0;
+  let localityMatched = 0;
+  let missingLocationCount = 0;
+  let falsePrecisePinCount = 0;
+
+  for (const fixture of fixtures) {
+    const loc = geolocateReport(fixture.report);
+    if (loc.precision === 'unknown') missingLocationCount += 1;
+
+    const expectsPrecise = fixture.expectedPrecision === 'point' || fixture.expectedPrecision === 'locality';
+    if (!expectsPrecise && loc.eligibleForPreciseMapQuery) {
+      falsePrecisePinCount += 1;
+    }
+
+    if (expectsPrecise) {
+      localityTotal += 1;
+      const countryOk =
+        !fixture.expectedCountryCode ||
+        ('countryCode' in loc && loc.countryCode === fixture.expectedCountryCode);
+      const labelOk =
+        !fixture.expectedLabelContains ||
+        normalizeIncidentText(loc.label).includes(normalizeIncidentText(fixture.expectedLabelContains));
+      if (loc.eligibleForPreciseMapQuery && countryOk && labelOk) {
+        localityMatched += 1;
+      } else if (loc.eligibleForPreciseMapQuery && (!countryOk || !labelOk)) {
+        falsePrecisePinCount += 1;
+      }
+    }
+  }
+
+  return {
+    total: fixtures.length,
+    localityAccuracy: localityTotal === 0 ? 1 : localityMatched / localityTotal,
+    missingLocationCount,
+    falsePrecisePinCount,
+  };
+}
