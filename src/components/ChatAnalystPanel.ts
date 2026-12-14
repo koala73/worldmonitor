@@ -9,6 +9,7 @@ import { chipsOnOneLine, parseImageryCredits, sourceChipLabel } from '@/utils/an
 import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
+import { isTimeoutOrAbortError } from '@/services/timeout-signal';
 import { getAuthState } from '@/services/auth-state';
 import { getEntitlementState, isEntitlementActive } from '@/services/entitlements';
 import {
@@ -1101,14 +1102,12 @@ export class ChatAnalystPanel extends Panel {
       } else {
         this.finalizeStreamingBubble(streamingBody, '⚠ Response cut off. Try again.', false);
       }
-    } catch {
+    } catch (error) {
       if (!this.streamGuard.isCurrent(generation)) return;
-      if (controller.signal.aborted) {
-        if (accumulatedText) {
-          this.finalizeStreamingBubble(streamingBody, `${trimPartialCitationMarker(accumulatedText, { final: true })}\n\n*Response cut off.*`, true);
-        } else {
-          this.finalizeStreamingBubble(streamingBody, '⚠ Request cancelled.', false);
-        }
+      if (accumulatedText && (controller.signal.aborted || isTimeoutOrAbortError(error))) {
+        this.finalizeStreamingBubble(streamingBody, `${trimPartialCitationMarker(accumulatedText, { final: true })}\n\n*Response cut off.*`, true);
+      } else if (controller.signal.aborted) {
+        this.finalizeStreamingBubble(streamingBody, '⚠ Request cancelled.', false);
       } else {
         this.finalizeStreamingBubble(streamingBody, '⚠ Network error. Try again.', false);
       }
