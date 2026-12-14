@@ -19,15 +19,17 @@ export function getPanelToggleA11yState(
   locked: boolean,
   enabled: boolean,
   displayName: string,
-): { ariaPressed: string | null; ariaLabel: string | null } {
+): { role: 'switch' | null; ariaChecked: string | null; ariaLabel: string | null } {
   if (locked) {
     return {
-      ariaPressed: null,
+      role: null,
+      ariaChecked: null,
       ariaLabel: `Upgrade to Pro to use ${displayName}`,
     };
   }
   return {
-    ariaPressed: String(enabled),
+    role: 'switch',
+    ariaChecked: String(enabled),
     ariaLabel: null,
   };
 }

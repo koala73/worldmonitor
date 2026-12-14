@@ -3407,10 +3407,31 @@ body.panel-resize-active iframe {
   border-bottom-color: var(--border-subtle);
 }
 
-.panel-info-tooltip strong {
+.panel-info-tooltip--floating {
+  position: fixed;
+  transform: none;
+  /* Above dashboard panels, headers, and popovers (<= 5000), below .modal-overlay (9999) and toasts (10005). */
+  z-index: 9990;
+  max-width: min(300px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+}
+
+.panel-info-tooltip--floating::before,
+.panel-info-tooltip--floating::after {
+  display: none;
+}
+
+.panel-info-tooltip > strong {
   color: var(--accent);
   display: block;
   margin-bottom: 4px;
+}
+
+.panel-info-tooltip li strong {
+  color: var(--accent);
+  display: inline;
+  margin-bottom: 0;
 }
 
 .panel-info-tooltip ul {
@@ -5339,22 +5360,49 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
   transform: translateX(-50%) translateY(0);
 }
 
-/* A toast that carries a link (blocked new tab): it takes taps only while
-   shown, so a fading notice never swallows a click meant for the page. */
+/* A toast that carries a link or action button (blocked new tab, undo): it takes
+   taps only while shown, so a fading notice never swallows a click meant for the page. */
 .toast-notification--action {
   /* Sized to its text, not to the half viewport right of `left: 50%`. */
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   width: max-content;
   max-width: min(560px, calc(100vw - 32px));
   box-sizing: border-box;
+}
+
+.toast-notification--action > span {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .toast-notification--action.visible {
   pointer-events: auto;
 }
 
+.toast-notification-action {
+  background: transparent;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-weight: var(--fw-strong);
+  padding: 2px 10px;
+  white-space: nowrap;
+}
+
+.toast-notification-action:hover,
+.toast-notification-action:focus-visible {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
 .toast-notification-link {
   color: var(--accent);
   font-weight: 600;
+  min-width: 0;
   text-decoration: underline;
   text-underline-offset: 2px;
   /* A long hostname wraps inside the toast instead of running off a phone screen. */
@@ -28378,7 +28426,7 @@ body.map-width-resizing {
   #unifiedSettingsModal .modal-header {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 2;
     min-height: calc(52px + env(safe-area-inset-top, 0px));
     margin: 0 calc(-1 * var(--us-sheet-right)) 16px calc(-1 * var(--us-sheet-left));
     padding: env(safe-area-inset-top, 0px) calc(var(--us-sheet-right) - 6px) 0 var(--us-sheet-left);
@@ -28422,7 +28470,7 @@ body.map-width-resizing {
     position: absolute;
     top: 7px;
     inset-inline-end: 8px;
-    z-index: 2;
+    z-index: 3;
     min-height: 0;
     margin: 0;
   }
@@ -28546,7 +28594,7 @@ body.map-width-resizing {
   #unifiedSettingsModal .us-page-title {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 2;
     margin: 0 -24px 16px;
     padding: 13px 56px 12px 24px;
     border-bottom: 1px solid var(--border);
@@ -32394,15 +32442,20 @@ body.map-width-resizing {
   color: #e8e8e8;
 }
 
-/* Mission Pro preview (plan U4/U5) — sits after a hosting panel's content. */
+/* Mission Pro preview (plan U4/U5) — sits inside .panel-content after free content. */
 .pro-preview {
-  margin: 8px 12px 12px;
+  margin: 10px 0 4px;
   padding: 10px 12px;
   border: 1px solid var(--border-color, #2a3542);
   border-radius: 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.pro-preview--dismissed {
+  margin: 6px 0 0;
+  padding: 0;
+  border: none;
 }
 .pro-preview[hidden] { display: none; }
 .pro-preview__badge {

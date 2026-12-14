@@ -4959,7 +4959,7 @@
   "auth": {
     "signIn": "Conectare",
     "createAccount": "Creare cont",
-    "freeReason": "Gratuit: salvează aspectul, urmărește țări, alerte",
+    "freeReason": "Gratuit: salvează aspectul și alertele",
     "settings": "Setări",
     "planBilling": "Plan și facturare",
     "passkeyOffer": {}

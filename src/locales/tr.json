@@ -4929,7 +4929,7 @@
   "auth": {
     "signIn": "Oturum Aç",
     "createAccount": "Hesap oluştur",
-    "freeReason": "Ücretsiz: düzeni kaydet, ülkeleri takip et, uyarılar",
+    "freeReason": "Ücretsiz: düzeni ve uyarıları kaydet",
     "settings": "Ayarlar",
     "planBilling": "Plan ve faturalama",
     "passkeyOffer": {}

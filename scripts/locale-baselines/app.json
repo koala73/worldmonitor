@@ -14,7 +14,7 @@
   "alerts.multipleRegions": "Multiple Regions",
   "alerts.trending": "\"{{term}}\" Trending - {{count}} mentions in {{hours}}h",
   "auth.createAccount": "Create account",
-  "auth.freeReason": "Free: save your layout, follow countries, get alerts",
+  "auth.freeReason": "Free: save layout & alerts",
   "auth.planBilling": "Plan & billing",
   "auth.settings": "Settings",
   "auth.signIn": "Sign In",

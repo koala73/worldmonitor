@@ -4929,7 +4929,7 @@
   "auth": {
     "signIn": "Logga in",
     "createAccount": "Skapa konto",
-    "freeReason": "Gratis: spara layout, följ länder, aviseringar",
+    "freeReason": "Gratis: spara layout och aviseringar",
     "settings": "Inställningar",
     "planBilling": "Plan & fakturering",
     "passkeyOffer": {}

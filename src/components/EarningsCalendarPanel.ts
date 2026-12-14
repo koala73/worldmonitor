@@ -97,17 +97,17 @@ function renderEntry(e: EarningsEntry): string {
   }
 
   return `
-    <div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px solid var(--overlay-light)">
-      <div style="display:flex;flex-direction:column;align-items:center;gap:3px;flex-shrink:0;padding-top:1px">
-        ${hourLabel ? `<span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 5px;border-radius:var(--radius-sm);${hourStyle};letter-spacing:0.04em">${escapeHtml(hourLabel)}</span>` : ''}
+    <div style="display:flex;flex-direction:column;gap:3px;padding:6px 0;border-bottom:1px solid var(--overlay-light)">
+      <div style="display:flex;align-items:center;gap:6px;min-width:0">
+        ${hourLabel ? `<span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 5px;border-radius:var(--radius-sm);flex-shrink:0;${hourStyle};letter-spacing:0.04em">${escapeHtml(hourLabel)}</span>` : ''}
+        <div style="flex:1;min-width:0;font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(e.company)}">${escapeHtml(e.company)}</div>
       </div>
-      <div style="flex:1;min-width:0">
-        <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(e.company)}">${escapeHtml(e.company)}</div>
-        ${e.company === e.symbol ? '' : `<div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);letter-spacing:0.04em">${escapeHtml(e.symbol)}</div>`}
-      </div>
-      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0">
-        ${epsHtml ? `<div style="display:flex;align-items:center;gap:5px">${epsHtml}</div>` : ''}
-        ${revHtml ? `<div>${revHtml}</div>` : ''}
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0">
+        ${e.company === e.symbol ? '<span></span>' : `<span style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);letter-spacing:0.04em;flex-shrink:0">${escapeHtml(e.symbol)}</span>`}
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-left:auto">
+          ${epsHtml ? `<span style="display:inline-flex;align-items:center;gap:5px">${epsHtml}</span>` : ''}
+          ${revHtml ? `<span>${revHtml}</span>` : ''}
+        </div>
       </div>
     </div>`;
 }

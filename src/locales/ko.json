@@ -4899,7 +4899,7 @@
   "auth": {
     "signIn": "로그인",
     "createAccount": "계정 만들기",
-    "freeReason": "무료: 레이아웃 저장, 국가 팔로우, 알림",
+    "freeReason": "무료: 레이아웃 및 알림 저장",
     "settings": "설정",
     "planBilling": "요금제 및 결제",
     "passkeyOffer": {}

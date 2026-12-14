@@ -73,12 +73,12 @@ export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPr
   'macro-market-watch': {
     panelKey: 'macro-signals',
     previewId: 'macro-depth',
-    unlockCopy: 'Pro unlocks sovereign debt series and deeper macro cross-signals.',
+    unlockCopy: 'Pro unlocks expanded macro & commodities intelligence alongside your BTC market signals.',
     renderSample: () =>
       sample(
-        sampleRow('Debt / GDP · sample', '112% · rising', 'up'),
-        sampleRow('Refinancing wall', '2027 Q2 cluster'),
-        sampleRow('Cross-signal', 'FX stress + CDS widening'),
+        sampleRow('Global M2 · 90d lead', '+4.2% · expanding', 'up'),
+        sampleRow('Spot ETF flow divergence', '3d net inflow streak', 'up'),
+        sampleRow('BTC / QQQ regime', 'Risk-on · 0.68 corr'),
       ),
   },
 };

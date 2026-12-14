@@ -4899,7 +4899,7 @@
   "auth": {
     "signIn": "登入",
     "createAccount": "建立帳戶",
-    "freeReason": "免費：儲存佈局、關注國家、獲取提醒",
+    "freeReason": "免費：儲存佈局和提醒",
     "settings": "設定",
     "planBilling": "套餐與計費",
     "passkeyOffer": {}
