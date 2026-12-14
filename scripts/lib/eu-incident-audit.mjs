@@ -46,6 +46,7 @@ export const MISS_CLASSES = Object.freeze({
   LANGUAGE_ROUTING_EXCLUDED: 'language_routing_excluded',
   COUNTRY_MENTION_MISS: 'country_mention_miss',
   PER_FEED_OR_CATEGORY_CAP: 'per_feed_or_category_cap',
+  REQUEST_WINDOW_EXCLUSION: 'request_window_exclusion',
   RETENTION_WINDOW_EXPIRED: 'retention_window_expired',
   NO_COORDINATES: 'no_coordinates',
   GDELT_UNVERIFIED_DOWNGRADE: 'gdelt_unverified_downgrade',
@@ -517,8 +518,8 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
           ).length;
           if (expiredCount > 0) {
             misses.push({
-              missClass: MISS_CLASSES.RETENTION_WINDOW_EXPIRED,
-              evidence: `${expiredCount} event(s) fell outside the requested time window (GDELT unrest snapshot holds ~2h on worldmonitor.app)`,
+              missClass: MISS_CLASSES.REQUEST_WINDOW_EXCLUSION,
+              evidence: `${expiredCount} seeded event(s) excluded by the request start time filter (separately, worldmonitor.app GDELT unrest seeds retain ~2h)`,
             });
           }
 

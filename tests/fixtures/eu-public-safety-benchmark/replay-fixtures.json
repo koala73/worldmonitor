@@ -298,7 +298,7 @@
         }
       ],
       "expectedReadStatus": "ok",
-      "expectedMissClasses": ["retention_window_expired", "gdelt_unverified_downgrade", "client_confidence_filter"]
+      "expectedMissClasses": ["request_window_exclusion", "gdelt_unverified_downgrade", "client_confidence_filter"]
     },
     {
       "id": "unrest-seed-unavailable",

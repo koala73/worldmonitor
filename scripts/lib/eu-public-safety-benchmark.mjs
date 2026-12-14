@@ -31,7 +31,7 @@ export function normalizeLocalityName(name) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -81,29 +81,37 @@ export function validateBenchmarkSpec(spec) {
   return { valid: errors.length === 0, errors };
 }
 
+function passesBasicMatchChecks(candidate, ref, rules, candTime, maxTimeDeltaMs) {
+  if (!ref.eligible) return false;
+  if (rules.requireExactCountry !== false && ref.country !== candidate.country) return false;
+  if (rules.requireCategoryMatch !== false && ref.category !== candidate.category) return false;
+  const refTime = parseTimestampMs(ref.occurredAt) ?? parseTimestampMs(ref.publishedAt);
+  if (candTime !== null && refTime !== null && Math.abs(candTime - refTime) > maxTimeDeltaMs) {
+    return false;
+  }
+  return true;
+}
+
 export function matchCandidateToReference(candidate, referenceEvents, rules) {
+  const candTime = parseTimestampMs(candidate.occurredAt) ?? parseTimestampMs(candidate.publishedAt);
+  const maxTimeDeltaMs = (rules.maxTimeDeltaHours ?? 24) * HOUR_MS;
+
   if (candidate.adjudicatedRefId) {
     const adjudicated = referenceEvents.find((ref) => ref.id === candidate.adjudicatedRefId);
-    if (adjudicated) return adjudicated;
+    if (adjudicated && passesBasicMatchChecks(candidate, adjudicated, rules, candTime, maxTimeDeltaMs)) {
+      return adjudicated;
+    }
+    return null;
   }
 
-  const candTime = parseTimestampMs(candidate.occurredAt) ?? parseTimestampMs(candidate.publishedAt);
   const candLocName = normalizeLocalityName(candidate.localityName);
-  const maxTimeDeltaMs = (rules.maxTimeDeltaHours ?? 24) * HOUR_MS;
   const maxDistanceKm = rules.matchMaxDistanceKm ?? 50;
 
   let bestMatch = null;
   let bestScore = Number.POSITIVE_INFINITY;
 
   for (const ref of referenceEvents) {
-    if (!ref.eligible) continue;
-    if (rules.requireExactCountry !== false && ref.country !== candidate.country) continue;
-    if (rules.requireCategoryMatch !== false && ref.category !== candidate.category) continue;
-
-    const refTime = parseTimestampMs(ref.occurredAt) ?? parseTimestampMs(ref.publishedAt);
-    if (candTime !== null && refTime !== null) {
-      if (Math.abs(candTime - refTime) > maxTimeDeltaMs) continue;
-    }
+    if (!passesBasicMatchChecks(candidate, ref, rules, candTime, maxTimeDeltaMs)) continue;
 
     let distanceKm = null;
     if (hasUsableCoordinates(candidate.location) && hasUsableCoordinates(ref.locality)) {
@@ -160,6 +168,15 @@ export function evaluateCountryGate({
     hardFailures.push('holdout_set_contaminated');
   }
 
+  const matchedTotal = countryReport.publicationToApiDelayMs.sampleCount
+    + countryReport.publicationToApiDelayMs.missingTimestampCount;
+  if (matchedTotal > 0) {
+    const missingShare = countryReport.publicationToApiDelayMs.missingTimestampCount / matchedTotal;
+    if (missingShare > spec.hardFailureRules.maxMissingTimestampShare) {
+      hardFailures.push('missing_timestamp_share_exceeds_limit');
+    }
+  }
+
   if (countryReport.observationStatus === 'unobserved' || unobservedShare > spec.hardFailureRules.maxUnobservedWindowShare) {
     return {
       verdict: 'inconclusive_unobserved',
@@ -172,15 +189,6 @@ export function evaluateCountryGate({
       verdict: hardFailures.length > 0 ? 'fail' : 'thin_sample',
       reasons: hardFailures.length > 0 ? hardFailures : ['below_minimum_sample_size'],
     };
-  }
-
-  const matchedTotal = countryReport.publicationToApiDelayMs.sampleCount
-    + countryReport.publicationToApiDelayMs.missingTimestampCount;
-  if (matchedTotal > 0) {
-    const missingShare = countryReport.publicationToApiDelayMs.missingTimestampCount / matchedTotal;
-    if (missingShare > spec.hardFailureRules.maxMissingTimestampShare) {
-      hardFailures.push('missing_timestamp_share_exceeds_limit');
-    }
   }
 
   const thresholds = thresholdsForWave(spec, countryReport.wave);
@@ -238,8 +246,32 @@ export function evaluateBenchmark({
   }
 
   const includedSet = new Set(spec.publicImpactRubric.includedCategories);
+  const windowStartMs = parseTimestampMs(spec.window.startUtc);
+  const windowEndMs = parseTimestampMs(spec.window.endUtc);
   const totalHours = spec.window.totalHours;
   const rules = spec.matchingRules;
+
+  const isInFrozenWindow = (ms) => ms !== null && ms >= windowStartMs && ms < windowEndMs;
+  const isRefInWindow = (ref) => {
+    const ts = parseTimestampMs(ref.occurredAt) ?? parseTimestampMs(ref.publishedAt);
+    return isInFrozenWindow(ts);
+  };
+  const isCandidateInWindow = (cand) => {
+    const servedMs = parseTimestampMs(cand.servedAt);
+    if (servedMs !== null && (servedMs < windowStartMs || servedMs >= windowEndMs)) {
+      return false;
+    }
+    const eventMs = parseTimestampMs(cand.occurredAt) ?? parseTimestampMs(cand.publishedAt) ?? servedMs;
+    return isInFrozenWindow(eventMs);
+  };
+  const isInIntervals = (ms, intervals) => {
+    if (ms === null || !Array.isArray(intervals) || intervals.length === 0) return false;
+    return intervals.some((iv) => {
+      const s = parseTimestampMs(iv.startUtc);
+      const e = parseTimestampMs(iv.endUtc);
+      return s !== null && e !== null && ms >= s && ms < e;
+    });
+  };
   const perCountry = {};
   const unobservedWindows = [];
   const thinSamples = [];
@@ -262,10 +294,10 @@ export function evaluateBenchmark({
       unobservedWindows.push({ country: code, observedHours, unobservedHours, observationStatus });
     }
 
-    const countryRefs = (referenceSet.events ?? []).filter((e) => e.country === code);
+    const countryRefs = (referenceSet.events ?? []).filter((e) => e.country === code && isRefInWindow(e));
     const eligibleRefs = countryRefs.filter((e) => e.eligible && includedSet.has(e.category));
     const negativeRefs = countryRefs.filter((e) => !e.eligible);
-    const countryCandidates = (candidates ?? []).filter((c) => c.country === code);
+    const countryCandidates = (candidates ?? []).filter((c) => c.country === code && isCandidateInWindow(c));
 
     const refMissingCount = eligibleRefs.filter((r) => parseTimestampMs(r.publishedAt) === null).length;
     const candMissingCount = countryCandidates.filter(
@@ -368,6 +400,20 @@ export function evaluateBenchmark({
 
     delaysMs.sort((a, b) => a - b);
 
+    let recallRatio;
+    if (observationStatus === 'observed') {
+      recallRatio = makeRatio(matchedRefIds.size, eligibleRefs.length);
+    } else if (Array.isArray(obsEntry?.observedIntervals) && obsEntry.observedIntervals.length > 0) {
+      const observableRefs = eligibleRefs.filter((ref) =>
+        isInIntervals(parseTimestampMs(ref.occurredAt) ?? parseTimestampMs(ref.publishedAt), obsEntry.observedIntervals),
+      );
+      const observableIds = new Set(observableRefs.map((ref) => ref.id));
+      const observableMatched = [...matchedRefIds].filter((id) => observableIds.has(id)).length;
+      recallRatio = makeRatio(observableMatched, observableRefs.length);
+    } else {
+      recallRatio = makeRatio(0, 0);
+    }
+
     const report = {
       country: code,
       name: member.name,
@@ -385,7 +431,7 @@ export function evaluateBenchmark({
         served: servedCandidates.length,
         mapped: mappedCandidates.length,
       },
-      recall: makeRatio(matchedRefIds.size, eligibleRefs.length),
+      recall: recallRatio,
       precision: makeRatio(truePositiveServed, servedCandidates.length),
       duplicateRate: makeRatio(extraDuplicateRecords, truePositiveServed),
       localityAccuracy: makeRatio(localityCorrect, localityEvaluated),

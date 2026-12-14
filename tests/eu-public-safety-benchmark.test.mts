@@ -6,6 +6,8 @@ import {
   evaluateBenchmark,
   evaluateCountryGate,
   haversineKm,
+  matchCandidateToReference,
+  normalizeLocalityName,
   validateBenchmarkSpec,
 } from '../scripts/lib/eu-public-safety-benchmark.mjs';
 
@@ -121,11 +123,14 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     assert.equal(de.gate.verdict, 'thin_sample');
     assert.ok(result.separateReporting.thinSamples.some((t: { country: string }) => t.country === 'DE'));
 
-    // IT has cand-it-01 with servedAt: null -> missing timestamp reported separately, delay is null (never 0)
+    // IT has cand-it-01 with servedAt: null -> missing timestamp reported separately, delay is null (never 0),
+    // and 100% missing share triggers the hard failure even on a thin sample
     const itReport = result.perCountry.IT;
     assert.equal(itReport.publicationToApiDelayMs.sampleCount, 0);
     assert.equal(itReport.publicationToApiDelayMs.missingTimestampCount, 1);
     assert.equal(itReport.publicationToApiDelayMs.median, null);
+    assert.equal(itReport.gate.verdict, 'fail');
+    assert.ok(itReport.gate.reasons.includes('missing_timestamp_share_exceeds_limit'));
     assert.equal(result.separateReporting.missingTimestamps.byCountry.IT.candidateMissing, 1);
     assert.equal(result.separateReporting.missingTimestamps.byCountry.FR.referenceMissing, 1);
   });
@@ -175,5 +180,85 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     assert.equal(result.perCountry.FR.duplicateRate.numerator, 1);
     assert.equal(result.perCountry.FR.localityAccuracy.numerator, 10);
     assert.equal(result.perCountry.DE.recall.numerator, 2);
+  });
+
+  it('preserves Greek and Cyrillic locality names, enforces rules on adjudicated links, bounds the 7-day window, and excludes unobserved intervals from recall', () => {
+    assert.equal(normalizeLocalityName('Αθήνα'), 'αθηνα');
+    assert.equal(normalizeLocalityName('София'), 'софия');
+
+    const greekRef = {
+      id: 'ref-gr-01',
+      country: 'GR',
+      category: 'transport_closure',
+      eligible: true,
+      occurredAt: '2026-12-09T10:00:00.000Z',
+      publishedAt: '2026-12-09T10:15:00.000Z',
+      locality: { name: 'Αθήνα', latitude: null, longitude: null },
+    };
+    const greekCand = {
+      id: 'cand-gr-01',
+      country: 'GR',
+      category: 'transport_closure',
+      occurredAt: '2026-12-09T10:05:00.000Z',
+      publishedAt: '2026-12-09T10:20:00.000Z',
+      servedAt: '2026-12-09T10:30:00.000Z',
+      localityName: 'Αθήνα',
+      location: null,
+      stage: 'served',
+    };
+    assert.equal(matchCandidateToReference(greekCand, [greekRef], spec.matchingRules)?.id, 'ref-gr-01');
+
+    // Adjudicated link with mismatched category must be rejected
+    const badAdjudicated = {
+      ...greekCand,
+      id: 'cand-gr-bad-cat',
+      category: 'evacuation',
+      adjudicatedRefId: 'ref-gr-01',
+    };
+    assert.equal(matchCandidateToReference(badAdjudicated, [greekRef], spec.matchingRules), null);
+
+    // Out-of-window reference and post-window candidate must not change frozen 7-day scores
+    const outOfWindowRef = {
+      ...greekRef,
+      id: 'ref-gr-outside',
+      occurredAt: '2026-12-15T01:00:00.000Z',
+      publishedAt: '2026-12-15T01:10:00.000Z',
+    };
+    const postWindowCand = {
+      ...greekCand,
+      id: 'cand-gr-late',
+      servedAt: '2026-12-14T00:05:00.000Z',
+    };
+    const windowResult = evaluateBenchmark({
+      spec,
+      referenceSet: { split: 'dev', events: [greekRef, outOfWindowRef] },
+      candidates: [postWindowCand],
+      observationWindows: { GR: { observedHours: 168 } },
+    });
+    assert.equal(windowResult.perCountry.GR.recall.denominator, 1);
+    assert.equal(windowResult.perCountry.GR.recall.numerator, 0);
+
+    // Partial observation without intervals returns unknown recall (null); with intervals scores only observable refs
+    const partialUnknown = evaluateBenchmark({
+      spec,
+      referenceSet: { split: 'dev', events: [greekRef] },
+      candidates: [],
+      observationWindows: { GR: { observedHours: 160 } },
+    });
+    assert.equal(partialUnknown.perCountry.GR.recall.rate, null);
+
+    const partialInterval = evaluateBenchmark({
+      spec,
+      referenceSet: { split: 'dev', events: [greekRef] },
+      candidates: [],
+      observationWindows: {
+        GR: {
+          observedHours: 160,
+          observedIntervals: [{ startUtc: '2026-12-07T00:00:00.000Z', endUtc: '2026-12-09T00:00:00.000Z' }],
+        },
+      },
+    });
+    assert.equal(partialInterval.perCountry.GR.recall.denominator, 0);
+    assert.equal(partialInterval.perCountry.GR.recall.rate, null);
   });
 });
