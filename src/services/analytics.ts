@@ -133,6 +133,7 @@ export { rememberLandingUtm };
 // ---------------------------------------------------------------------------
 
 export { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut };
+export const ANALYTICS_OPT_IN_EVENT = 'wm:analytics-opt-in';
 const UMAMI_DISABLED_KEY = 'umami.disabled';
 
 /**
@@ -162,11 +163,12 @@ export function setAnalyticsOptOut(optOut: boolean): boolean {
 function applyStoredAnalyticsChoice(): void {
   if (isAnalyticsOptedOut()) {
     safeStorageSet(UMAMI_DISABLED_KEY, '1');
-    pendingUmamiCalls.length = 0;
+    discardPendingUmamiCalls();
     return;
   }
   initAnalytics();
   _syncIdentity();
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(ANALYTICS_OPT_IN_EVENT));
 }
 
 function onCloudPrefsApplied(event: Event): void {
@@ -584,6 +586,15 @@ function queueUmamiCall(call: QueuedUmamiCall): void {
   pendingUmamiCalls.push(call);
 }
 
+function discardPendingUmamiCalls(): void {
+  for (const call of pendingUmamiCalls) {
+    if (call.kind === 'track' && call.event === 'analyst-discovery-available') {
+      analystDiscoverySeen.delete(`${call.data?.tier}:${call.data?.surface}`);
+    }
+  }
+  pendingUmamiCalls.length = 0;
+}
+
 function clearScheduledIdentityRetry(): void {
   if (identifyRetryTimer !== null) {
     clearTimeout(identifyRetryTimer);
@@ -945,7 +956,7 @@ function releaseAccountRestoreHold(): void {
   accountRestoreSettledUserId = accountRestoreUserId;
   if (!accountRestoreHold) return;
   accountRestoreHold = false;
-  if (isAnalyticsOptedOut()) pendingUmamiCalls.length = 0;
+  if (isAnalyticsOptedOut()) discardPendingUmamiCalls();
   else flushPendingUmamiCalls();
 }
 
@@ -984,7 +995,7 @@ function onAccountRestoreAuth(state: AuthSession): void {
     && accountRestoreUserId !== null
     && accountRestoreUserId !== accountRestoreSettledUserId
   ) {
-    pendingUmamiCalls.length = 0;
+    discardPendingUmamiCalls();
   }
   accountRestoreUserId = userId;
   if (!accountRestoreGateOpen) {
@@ -1303,6 +1314,7 @@ export function trackAnalystDiscoveryAvailable(
   tier: 'anonymous' | 'free',
   surface: 'mobile-strip' | 'floating-hud',
 ): void {
+  if (isAnalyticsOptedOut()) return;
   if (tier !== 'anonymous' && tier !== 'free') return;
   if (surface !== 'mobile-strip' && surface !== 'floating-hud') return;
   const deviceClass = surface === 'mobile-strip' ? 'mobile' : 'desktop';
@@ -1534,6 +1546,7 @@ export function resetAnalyticsForTesting(): void {
   accountRestoreSettledUserId = null;
   latestIdentityRevision = 0;
   proFunnelReplaysAwaitingDelivery = 0;
+  analystDiscoverySeen.clear();
   layoutCustomizationsSent.clear();
   historyDemandSent.clear();
   resetLandingUtm();

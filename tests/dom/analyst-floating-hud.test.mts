@@ -34,6 +34,7 @@ const {
 });
 
 vi.mock('@/services/analytics', () => ({
+  ANALYTICS_OPT_IN_EVENT: 'wm:analytics-opt-in',
   trackAnalystEntryClick,
 }));
 
@@ -84,6 +85,40 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     overlaySubscribe.mockClear();
     overlaySubscribers.clear();
     cancelHandle.mockClear();
+  });
+
+  it('only reports a visible launcher and rechecks when playback or TV mode ends', async () => {
+    const surfaces: Array<string | null> = [];
+    const hud = new AnalystFloatingHud({
+      getVariant: () => 'full',
+      getActiveSourceCount: () => 0,
+      isPro: () => false,
+      getTier: () => 'anonymous',
+      resolvePanel: async () => null,
+      onLauncherAvailabilityChange: () => surfaces.push(hud.getLauncherSurface()),
+    });
+    const launcher = hud.getDockElement();
+    document.body.append(launcher);
+    try {
+      expect(hud.getLauncherSurface()).toBe('floating-hud');
+      // Simulate the CSS renderer's response to the mode attributes.
+      launcher.style.display = 'none';
+      document.body.classList.add('playback-mode');
+      await vi.waitFor(() => expect(surfaces).toEqual([null]));
+      document.documentElement.setAttribute('data-tv-mode', 'true');
+      document.body.classList.remove('playback-mode');
+      expect(hud.getLauncherSurface()).toBeNull();
+      await vi.waitFor(() => expect(surfaces.length).toBeGreaterThan(1));
+      expect(surfaces[surfaces.length - 1]).toBeNull();
+      launcher.style.display = '';
+      document.documentElement.removeAttribute('data-tv-mode');
+      await vi.waitFor(() => expect(surfaces[surfaces.length - 1]).toBe('floating-hud'));
+      window.dispatchEvent(new Event('wm:analytics-opt-in'));
+      expect(surfaces.slice(-2)).toEqual(['floating-hud', 'floating-hud']);
+    } finally {
+      document.documentElement.removeAttribute('data-tv-mode');
+      hud.destroy();
+    }
   });
 
   it('declares blocking reload policy, docks in place for free visitors, preserves grid marker, and reconciles via onAfterRestore on Escape', async () => {
@@ -281,13 +316,13 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     const media = new EventTarget();
     Object.defineProperty(media, 'matches', { get: () => mobile });
     window.matchMedia = vi.fn().mockReturnValue(media);
-    const onLauncherSurfaceChange = vi.fn();
+    const onLauncherAvailabilityChange = vi.fn();
     const hud = new AnalystFloatingHud({
       getVariant: () => 'full',
       isPro: () => false,
       getTier: () => 'free',
       resolvePanel: async () => null,
-      onLauncherSurfaceChange,
+      onLauncherAvailabilityChange,
     });
 
     try {
@@ -296,11 +331,11 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       mobile = true;
       media.dispatchEvent(new Event('change'));
       expect(hud.getIsOpen()).toBe(false);
-      expect(onLauncherSurfaceChange).toHaveBeenCalledTimes(1);
+      expect(onLauncherAvailabilityChange).toHaveBeenCalledTimes(1);
       expect(hud.getLauncherSurface()).toBe('mobile-strip');
       hud.destroy();
       media.dispatchEvent(new Event('change'));
-      expect(onLauncherSurfaceChange).toHaveBeenCalledTimes(1);
+      expect(onLauncherAvailabilityChange).toHaveBeenCalledTimes(1);
     } finally {
       hud.destroy();
       window.matchMedia = originalMatchMedia;

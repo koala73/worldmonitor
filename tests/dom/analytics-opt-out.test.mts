@@ -30,6 +30,7 @@ function emitAuth(state: TestSession): void {
 }
 
 import {
+  ANALYTICS_OPT_IN_EVENT,
   ANALYTICS_OPT_OUT_KEY,
   destroyAuthAnalytics,
   identifyUser,
@@ -39,6 +40,7 @@ import {
   resetAnalyticsForTesting,
   setAnalyticsOptOut,
   track,
+  trackAnalystDiscoveryAvailable,
 } from '@/services/analytics';
 import { initVercelAnalytics } from '@/bootstrap/secondary-startup';
 import { renderPreferenceSection } from '@/services/preferences-content';
@@ -123,6 +125,29 @@ describe('product analytics opt-out', () => {
     expect(localStorage.getItem(ANALYTICS_OPT_OUT_KEY)).toBe('0');
     expect(localStorage.getItem('umami.disabled')).toBeNull();
     expect(trackerScriptsAppended(appendSpy)).toBe(1);
+  });
+
+  it('records discovery once after opt-in when the earlier opportunity was opted out or discarded', () => {
+    trackAnalystDiscoveryAvailable('free', 'mobile-strip'); // queued before the tracker loads
+    expect(setAnalyticsOptOut(true)).toBe(true);
+    trackAnalystDiscoveryAvailable('anonymous', 'floating-hud');
+    const tracker = installTracker();
+    const recheck = () => {
+      trackAnalystDiscoveryAvailable('free', 'mobile-strip');
+      trackAnalystDiscoveryAvailable('anonymous', 'floating-hud');
+    };
+    window.addEventListener(ANALYTICS_OPT_IN_EVENT, recheck);
+    try {
+      expect(tracker.track).not.toHaveBeenCalled();
+      expect(setAnalyticsOptOut(false)).toBe(true);
+      recheck();
+      expect(tracker.track.mock.calls.filter(([event]) => event === 'analyst-discovery-available')).toEqual([
+        ['analyst-discovery-available', { tier: 'free', surface: 'mobile-strip', deviceClass: 'mobile' }],
+        ['analyst-discovery-available', { tier: 'anonymous', surface: 'floating-hud', deviceClass: 'desktop' }],
+      ]);
+    } finally {
+      window.removeEventListener(ANALYTICS_OPT_IN_EVENT, recheck);
+    }
   });
 
   it('reports a write the browser refused instead of claiming the opt-out', () => {

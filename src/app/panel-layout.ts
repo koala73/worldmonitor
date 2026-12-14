@@ -1060,7 +1060,7 @@ export class PanelLayoutManager implements AppModule {
               });
             },
             resolvePanel: () => this.ensureAnalystPanelInstance(),
-            onLauncherSurfaceChange: () => this.trackAnalystDiscovery(getAuthState()),
+            onLauncherAvailabilityChange: () => this.trackAnalystDiscovery(getAuthState()),
             onBeforeOpen: () => {
               const mapSection = document.getElementById('mapSection');
               if (mapSection?.classList.contains('live-news-fullscreen')) {

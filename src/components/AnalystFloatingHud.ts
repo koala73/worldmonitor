@@ -1,4 +1,5 @@
 import {
+  ANALYTICS_OPT_IN_EVENT,
   trackAnalystEntryClick,
   type AnalystAttemptOutcome,
   type AnalystEntryAngle,
@@ -34,7 +35,7 @@ export interface AnalystFloatingHudOptions {
   getTier(): AnalystTierBucket;
   resolvePanel(): Promise<AnalystPanelHandle | null>;
   onBeforeOpen?(): void;
-  onLauncherSurfaceChange?(): void;
+  onLauncherAvailabilityChange?(): void;
   /** Reconcile panel visibility & mobile category filtering after returning from the floating host. */
   onAfterRestore?(panelEl: HTMLElement): void;
 }
@@ -151,6 +152,8 @@ export class AnalystFloatingHud {
   private pendingMobileFocusTrap = false;
   private readonly mobileMediaQuery: MediaQueryList | null;
   private readonly onViewportChange: () => void;
+  private readonly onLauncherAvailabilityChange: () => void;
+  private readonly launcherVisibilityObserver: MutationObserver | null;
   private readonly onDocumentFocusIn: () => void;
   private readonly onKeyDown: (event: KeyboardEvent) => void;
 
@@ -327,9 +330,18 @@ export class AnalystFloatingHud {
       if (this.isOpen) {
         this.syncViewportMode(this.mobileMediaQuery?.matches ?? isMobileViewport());
       }
-      this.options.onLauncherSurfaceChange?.();
+      this.onLauncherAvailabilityChange();
     };
     this.mobileMediaQuery?.addEventListener?.('change', this.onViewportChange);
+
+    this.onLauncherAvailabilityChange = () => this.options.onLauncherAvailabilityChange?.();
+    this.launcherVisibilityObserver = options.onLauncherAvailabilityChange
+      ? new MutationObserver(this.onLauncherAvailabilityChange)
+      : null;
+    // These attributes drive the fullscreen, playback and TV launcher hide rules.
+    this.launcherVisibilityObserver?.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    this.launcherVisibilityObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tv-mode'] });
+    window.addEventListener(ANALYTICS_OPT_IN_EVENT, this.onLauncherAvailabilityChange);
 
     this.onDocumentFocusIn = () => {
       if (!this.pendingMobileFocusTrap || this.destroyed || !this.isOpen) return;
@@ -354,8 +366,9 @@ export class AnalystFloatingHud {
 
   public getLauncherSurface(): 'mobile-strip' | 'floating-hud' | null {
     const mobile = this.mobileMediaQuery?.matches ?? isMobileViewport();
-    if (mobile) return this.mobileStripEl.isConnected ? 'mobile-strip' : null;
-    return this.dockEl.isConnected ? 'floating-hud' : null;
+    const launcher = mobile ? this.mobileStripEl : this.dockEl;
+    if (!launcher.isConnected || window.getComputedStyle(launcher).display === 'none') return null;
+    return mobile ? 'mobile-strip' : 'floating-hud';
   }
 
   public getDockElement(): HTMLElement {
@@ -688,6 +701,8 @@ export class AnalystFloatingHud {
     this.unsubscribeOverlayHistory?.();
     this.unsubscribeOverlayHistory = null;
     this.mobileMediaQuery?.removeEventListener?.('change', this.onViewportChange);
+    this.launcherVisibilityObserver?.disconnect();
+    window.removeEventListener(ANALYTICS_OPT_IN_EVENT, this.onLauncherAvailabilityChange);
     this.pendingMobileFocusTrap = false;
     this.resetActionPlacement();
     this.mobileFocusTrap?.deactivate({ restoreFocus: false });
