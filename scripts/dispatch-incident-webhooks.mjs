@@ -40,24 +40,39 @@ async function subscriptionFor(rule) {
   if (!signingSecret) return null;
   const filter = parseChangeFilter({ countries: rule.countries });
   const subscriptionId = createHash('sha256').update(JSON.stringify([
-    userId, variant, channel._id, channel.linkedAt, rule.updatedAt ?? 0, filter.countries,
+    userId, variant, channel._id, channel.linkedAt, filter.countries,
   ])).digest('hex');
   const read = await readCachedJson(progressKey(subscriptionId));
   if (read.status === 'error') throw read.error;
-  const progress = read.status === 'hit' ? read.value : null;
+  let progress = read.status === 'hit' ? read.value : null;
   if (progress !== null && (!progress?.checkpoint || typeof progress.state?.enabled !== 'boolean')) {
     throw new Error('Invalid incident webhook progress');
   }
+  const ruleUpdatedAt = typeof rule.updatedAt === 'number' ? rule.updatedAt : null;
+  if (
+    progress !== null
+    && !progress.state.enabled
+    && progress.state.disabledReason === 'resync_required'
+    && ruleUpdatedAt !== null
+    && typeof progress.ruleUpdatedAt === 'number'
+    && ruleUpdatedAt > progress.ruleUpdatedAt
+  ) {
+    progress = null;
+  }
   return {
     subscriptionId, userId, variant, webhookUrl: decrypt(channel.webhookEnvelope), signingSecret, filter,
+    ruleUpdatedAt,
     accessScope: { tier, principalScope: `user:${userId}`, commercialRedistributionAllowed: false },
     checkpoint: progress?.checkpoint ?? '',
     state: progress?.state ?? { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
   };
 }
 
-async function saveProgress({ subscriptionId, checkpoint, state }) {
-  const saved = await setCachedJson(progressKey(subscriptionId), { checkpoint, state }, 30 * 86400);
+async function saveProgress({ subscriptionId, checkpoint, state, ruleUpdatedAt }) {
+  const payload = typeof ruleUpdatedAt === 'number'
+    ? { checkpoint, state, ruleUpdatedAt }
+    : { checkpoint, state };
+  const saved = await setCachedJson(progressKey(subscriptionId), payload, 30 * 86400);
   if (!saved) throw new Error('Incident webhook progress write failed');
 }
 

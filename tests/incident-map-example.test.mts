@@ -399,6 +399,10 @@ it('excludes out-of-scope low-severity, wrong-country, and non-matching lifecycl
   const lowFr = makeProtoIncident({ id: 'inc-low-fr', severity: 'low', revision: 1 });
   const medDe = makeProtoIncident({ id: 'inc-med-de', severity: 'medium', revision: 1 });
   medDe.location.countryCode = 'DE';
+  medDe.location.countryCodes = ['DE'];
+  const crossBorder = makeProtoIncident({ id: 'inc-de-fr', severity: 'medium', revision: 1 });
+  crossBorder.location.countryCode = 'DE';
+  crossBorder.location.countryCodes = ['DE', 'FR'];
   const resolvedFr = makeProtoIncident({ id: 'inc-res-fr', severity: 'high', lifecycle: 'resolved', revision: 1 });
   const medFr = makeProtoIncident({ id: 'inc-med-fr', severity: 'medium', revision: 1 });
 
@@ -408,9 +412,10 @@ it('excludes out-of-scope low-severity, wrong-country, and non-matching lifecycl
   assert.equal(store.getPublicState().pinCount, 0);
 
   assert.equal(store.upsertIncident(medFr), true);
-  assert.equal(store.getPublicState().pinCount, 1);
+  assert.equal(store.upsertIncident(crossBorder), true, 'cross-border DE/FR incident must match FR query');
+  assert.equal(store.getPublicState().pinCount, 2);
 
   // Downgrading below minSeverity removes the pin
   assert.equal(store.upsertIncident(makeProtoIncident({ id: 'inc-med-fr', severity: 'low', revision: 2 })), false);
-  assert.equal(store.getPublicState().pinCount, 0);
+  assert.equal(store.getPublicState().pinCount, 1);
 });
