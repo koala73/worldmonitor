@@ -8,7 +8,7 @@ import type {
 import { markNoCacheResponse } from '../../../_shared/response-headers';
 import type { IncidentRecord } from '../schema';
 import { buildCoverageBreakdown, EXPECTED_INCIDENT_SOURCES } from './coverage';
-import { paginateIncidentsSnapshot, verifySnapshotCursor } from './cursors';
+import { decodeSnapshotCursor, paginateIncidentsSnapshot, verifySnapshotCursor } from './cursors';
 import {
   matchIncident,
   parseListIncidentsFilter,
@@ -34,9 +34,18 @@ export async function executeListIncidents(
   const accessScope = opts.accessScope ?? resolveAccessScope();
   const dataSource = opts.dataSource ?? getIncidentDataSource();
 
-  const filter = parseListIncidentsFilter(req, nowMs);
-  const activeCursor = req.cursor
-    ? verifySnapshotCursor(req.cursor, filter, accessScope, nowMs)
+  const decodedCursor = req.cursor ? await decodeSnapshotCursor(req.cursor) : null;
+  const effectiveReq: ListIncidentsRequest = decodedCursor
+    ? {
+        ...req,
+        from: req.from && req.from > 0 ? req.from : decodedCursor.fromMs,
+        to: req.to && req.to > 0 ? req.to : decodedCursor.toMs,
+      }
+    : req;
+
+  const filter = parseListIncidentsFilter(effectiveReq, nowMs);
+  const activeCursor = decodedCursor
+    ? await verifySnapshotCursor(decodedCursor, filter, accessScope, nowMs)
     : null;
 
   const snapshot = await dataSource.loadSnapshot(nowMs);
@@ -116,10 +125,10 @@ export async function executeListIncidents(
     };
   }
 
-  const page = paginateIncidentsSnapshot(matched, filter, accessScope, nowMs, activeCursor);
+  const page = await paginateIncidentsSnapshot(matched, filter, accessScope, nowMs, activeCursor);
 
   return {
-    incidents: page.pageRecords.map(toProtoIncident),
+    incidents: page.pageRecords.map((rec) => toProtoIncident(rec, snapshot.revokedUrls)),
     nextCursor: page.nextCursor,
     syncCheckpoint: page.syncCheckpoint,
     snapshotAt: page.snapshotAt,

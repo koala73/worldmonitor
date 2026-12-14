@@ -99,6 +99,8 @@ export interface NormalizedIncidentFilter {
   readonly includeUnknownLocation: boolean;
   readonly from: number;
   readonly to: number;
+  readonly hasExplicitFrom: boolean;
+  readonly hasExplicitTo: boolean;
   readonly timeField: TimeField;
   readonly categories: readonly IncidentClass[];
   readonly minSeverity: IncidentSeverity | null;
@@ -238,6 +240,8 @@ export function parseRadiusFilter(
 ): RadiusFilter | null {
   const presentCount = [lat, lon, radiusKm].filter((v) => v !== undefined && v !== null).length;
   if (presentCount === 0) return null;
+  // Sebuf GET query decoders default omitted optional numeric query params to 0.
+  if ((lat ?? 0) === 0 && (lon ?? 0) === 0 && (radiusKm ?? 0) === 0) return null;
   if (presentCount < 3) {
     throw new ValidationError([{
       field: 'radius_km',
@@ -412,6 +416,8 @@ export function parseListIncidentsFilter(
     includeUnknownLocation,
     from,
     to,
+    hasExplicitFrom: rawFrom > 0,
+    hasExplicitTo: rawTo > 0,
     timeField,
     categories,
     minSeverity,
@@ -594,9 +600,12 @@ export function matchIncident(
     return { matched: false, reason: 'confidence' };
   }
 
-  if (filter.from !== undefined && filter.to !== undefined && filter.timeField) {
+  if (filter.timeField && (filter.from !== undefined || filter.to !== undefined)) {
     const t = incidentSortTimeMs(record, filter.timeField);
-    if (t < filter.from || t > filter.to) {
+    if (filter.from !== undefined && t < filter.from) {
+      return { matched: false, reason: 'time' };
+    }
+    if (filter.to !== undefined && t > filter.to) {
       return { matched: false, reason: 'time' };
     }
   }

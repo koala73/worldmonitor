@@ -17,7 +17,10 @@ import {
 
 export const SNAPSHOT_CURSOR_TTL_MS = 60 * 60 * 1000; // 1 hour
 export const SYNC_CHECKPOINT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-const TOKEN_INTEGRITY_SALT = 'wm-incidents-cursor-v1';
+export const MAX_CHECKPOINT_TOKEN_LENGTH = 8192;
+const EXACT_MATCHED_IDS_LIMIT = 80;
+const HASHED_MATCHED_IDS_LIMIT = 500;
+const TOKEN_SIGNING_DOMAIN = 'wm-incidents-cursor-v1';
 
 export interface SnapshotCursorPayload {
   readonly v: 1;
@@ -25,10 +28,15 @@ export interface SnapshotCursorPayload {
   readonly filterHash: string;
   readonly accessHash: string;
   readonly snapshotAt: number;
+  readonly fromMs: number;
+  readonly toMs: number;
   readonly timeField: TimeField;
   readonly lastTime: number;
   readonly lastUpdatedAt: number;
   readonly lastId: string;
+  readonly snapshotWatermarkUpdatedAt: number;
+  readonly snapshotWatermarkRevision: number;
+  readonly snapshotWatermarkId: string;
   readonly expiresAt: number;
 }
 
@@ -40,7 +48,12 @@ export interface SyncCheckpointPayload {
   readonly watermarkUpdatedAt: number;
   readonly watermarkRevision: number;
   readonly watermarkId: string;
-  readonly matchedIds: readonly string[];
+  readonly timeField?: TimeField;
+  readonly fromMs?: number;
+  readonly toMs?: number;
+  readonly matchedIds?: readonly string[];
+  readonly matchedHashes?: string;
+  readonly membershipTruncated?: boolean;
   readonly issuedAt: number;
   readonly expiresAt: number;
 }
@@ -49,6 +62,14 @@ type TokenPayload = SnapshotCursorPayload | SyncCheckpointPayload;
 
 function toBase64Url(input: string): string {
   const bytes = new TextEncoder().encode(input);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]!);
@@ -66,16 +87,73 @@ function fromBase64Url(encoded: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-function tokenTag(bodyB64: string): string {
-  return hashString(`${TOKEN_INTEGRITY_SALT}:${bodyB64}`);
+function resolveTokenSigningSecret(): string {
+  const env = typeof process !== 'undefined' && process.env ? process.env : undefined;
+  return (
+    env?.INCIDENTS_CURSOR_SECRET
+    || env?.WORLDMONITOR_API_SECRET
+    || env?.CONVEX_SERVER_SHARED_SECRET
+    || env?.UPSTASH_REDIS_REST_TOKEN
+    || 'wm-incidents-dev-cursor-secret-v1'
+  );
 }
 
-export function encodeOpaqueToken(payload: TokenPayload): string {
+let cachedKeySecret = '';
+let cachedHmacKey: Promise<CryptoKey> | null = null;
+
+function getHmacKey(): Promise<CryptoKey> {
+  const secret = resolveTokenSigningSecret();
+  if (cachedHmacKey && cachedKeySecret === secret) {
+    return cachedHmacKey;
+  }
+  cachedKeySecret = secret;
+  cachedHmacKey = crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(`${TOKEN_SIGNING_DOMAIN}:${secret}`),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return cachedHmacKey;
+}
+
+async function signTokenBody(bodyB64: string): Promise<string> {
+  const key = await getHmacKey();
+  const sigBuf = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(bodyB64));
+  return bytesToBase64Url(new Uint8Array(sigBuf));
+}
+
+function timingSafeEqualStrings(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function encodeMembership(ids: readonly string[]): {
+  matchedIds?: readonly string[];
+  matchedHashes?: string;
+  membershipTruncated?: boolean;
+} {
+  const sorted = [...new Set(ids)].sort();
+  if (sorted.length <= EXACT_MATCHED_IDS_LIMIT) {
+    return { matchedIds: sorted };
+  }
+  if (sorted.length <= HASHED_MATCHED_IDS_LIMIT) {
+    return { matchedHashes: sorted.map((id) => hashString(id)).join(',') };
+  }
+  return { membershipTruncated: true };
+}
+
+export async function encodeOpaqueToken(payload: TokenPayload): Promise<string> {
   const bodyB64 = toBase64Url(JSON.stringify(payload));
-  return `${bodyB64}.${tokenTag(bodyB64)}`;
+  const sig = await signTokenBody(bodyB64);
+  return `${bodyB64}.${sig}`;
 }
 
-export function decodeOpaqueToken(raw: string, field: 'cursor' | 'checkpoint'): TokenPayload {
+export async function decodeOpaqueToken(raw: string, field: 'cursor' | 'checkpoint'): Promise<TokenPayload> {
   const trimmed = raw.trim();
   const dotIdx = trimmed.indexOf('.');
   if (dotIdx <= 0 || dotIdx === trimmed.length - 1 || trimmed.indexOf('.', dotIdx + 1) !== -1) {
@@ -86,10 +164,11 @@ export function decodeOpaqueToken(raw: string, field: 'cursor' | 'checkpoint'): 
   }
   const bodyB64 = trimmed.slice(0, dotIdx);
   const sig = trimmed.slice(dotIdx + 1);
-  if (tokenTag(bodyB64) !== sig) {
+  const expectedSig = await signTokenBody(bodyB64);
+  if (!timingSafeEqualStrings(expectedSig, sig)) {
     throw new ValidationError([{
       field,
-      description: 'CURSOR_MALFORMED: token integrity check failed; restart from list-incidents',
+      description: 'CURSOR_MALFORMED: token signature verification failed; restart from list-incidents',
     }]);
   }
   try {
@@ -106,19 +185,26 @@ export function decodeOpaqueToken(raw: string, field: 'cursor' | 'checkpoint'): 
   }
 }
 
-export function verifySnapshotCursor(
-  raw: string,
-  filter: NormalizedIncidentFilter,
-  accessScope: AccessScope,
-  nowMs: number,
-): SnapshotCursorPayload {
-  const decoded = decodeOpaqueToken(raw, 'cursor');
+export async function decodeSnapshotCursor(raw: string): Promise<SnapshotCursorPayload> {
+  const decoded = await decodeOpaqueToken(raw, 'cursor');
   if (decoded.kind !== 'snapshot') {
     throw new ValidationError([{
       field: 'cursor',
       description: 'CURSOR_MALFORMED: expected a list-incidents snapshot cursor',
     }]);
   }
+  return decoded;
+}
+
+export async function verifySnapshotCursor(
+  rawOrDecoded: string | SnapshotCursorPayload,
+  filter: NormalizedIncidentFilter,
+  accessScope: AccessScope,
+  nowMs: number,
+): Promise<SnapshotCursorPayload> {
+  const decoded = typeof rawOrDecoded === 'string'
+    ? await decodeSnapshotCursor(rawOrDecoded)
+    : rawOrDecoded;
   if (nowMs > decoded.expiresAt) {
     throw new ValidationError([{
       field: 'cursor',
@@ -142,13 +228,13 @@ export function verifySnapshotCursor(
   return decoded;
 }
 
-export function verifySyncCheckpoint(
+export async function verifySyncCheckpoint(
   raw: string,
   filter: NormalizedChangeFilter,
   accessScope: AccessScope,
   nowMs: number,
-): SyncCheckpointPayload {
-  const decoded = decodeOpaqueToken(raw, 'checkpoint');
+): Promise<SyncCheckpointPayload> {
+  const decoded = await decodeOpaqueToken(raw, 'checkpoint');
   if (decoded.kind !== 'sync') {
     throw new ValidationError([{
       field: 'checkpoint',
@@ -214,17 +300,18 @@ export interface SnapshotPaginationResult {
  * Paginates matched incidents deterministically using keyset continuation bound
  * to the snapshot watermark, filter hash, and caller access scope.
  *
- * Freezing `snapshotAt` ensures late arrivals after the snapshot starts do not
- * perturb pages in progress; they are delivered cleanly when the caller resumes
- * via `syncCheckpoint` on `list-incident-changes`.
+ * Freezing `snapshotAt` and the initial `snapshotWatermark` ensures late arrivals
+ * and mid-pagination updates never get silently skipped or advance the sync baseline
+ * past revisions the client has not received; they are delivered cleanly when the
+ * caller resumes via `syncCheckpoint` on `list-incident-changes`.
  */
-export function paginateIncidentsSnapshot(
+export async function paginateIncidentsSnapshot(
   matchedRecords: readonly IncidentRecord[],
   filter: NormalizedIncidentFilter,
   accessScope: AccessScope,
   nowMs: number,
   activeCursor: SnapshotCursorPayload | null,
-): SnapshotPaginationResult {
+): Promise<SnapshotPaginationResult> {
   const snapshotAt = activeCursor ? activeCursor.snapshotAt : nowMs;
   const frozen = matchedRecords
     .filter((record) => record.timestamps.firstSeenAt <= snapshotAt)
@@ -240,43 +327,60 @@ export function paginateIncidentsSnapshot(
   const filterHash = computeFilterHash(filter);
   const accessHash = computeAccessScopeHash(accessScope);
 
+  let watermarkUpdatedAt: number;
+  let watermarkRevision: number;
+  let watermarkId: string;
+  if (activeCursor) {
+    watermarkUpdatedAt = activeCursor.snapshotWatermarkUpdatedAt;
+    watermarkRevision = activeCursor.snapshotWatermarkRevision;
+    watermarkId = activeCursor.snapshotWatermarkId;
+  } else {
+    watermarkUpdatedAt = 0;
+    watermarkRevision = 0;
+    watermarkId = '';
+    for (const record of frozen) {
+      const u = record.timestamps.updatedAt;
+      if (u > snapshotAt) continue;
+      if (
+        u > watermarkUpdatedAt
+        || (u === watermarkUpdatedAt && record.revision > watermarkRevision)
+        || (u === watermarkUpdatedAt && record.revision === watermarkRevision && record.id.localeCompare(watermarkId) > 0)
+      ) {
+        watermarkUpdatedAt = u;
+        watermarkRevision = record.revision;
+        watermarkId = record.id;
+      }
+    }
+    if (watermarkUpdatedAt === 0) {
+      watermarkUpdatedAt = snapshotAt;
+    }
+  }
+
   let nextCursor = '';
   if (hasMore && pageRecords.length > 0) {
     const last = pageRecords[pageRecords.length - 1]!;
-    nextCursor = encodeOpaqueToken({
+    nextCursor = await encodeOpaqueToken({
       v: 1,
       kind: 'snapshot',
       filterHash,
       accessHash,
       snapshotAt,
+      fromMs: filter.from,
+      toMs: filter.to,
       timeField: filter.timeField,
       lastTime: incidentSortTimeMs(last, filter.timeField),
       lastUpdatedAt: last.timestamps.updatedAt,
       lastId: last.id,
+      snapshotWatermarkUpdatedAt: watermarkUpdatedAt,
+      snapshotWatermarkRevision: watermarkRevision,
+      snapshotWatermarkId: watermarkId,
       expiresAt: nowMs + SNAPSHOT_CURSOR_TTL_MS,
     });
   }
 
-  let watermarkUpdatedAt = 0;
-  let watermarkRevision = 0;
-  let watermarkId = '';
-  for (const record of frozen) {
-    const u = record.timestamps.updatedAt;
-    if (
-      u > watermarkUpdatedAt
-      || (u === watermarkUpdatedAt && record.revision > watermarkRevision)
-      || (u === watermarkUpdatedAt && record.revision === watermarkRevision && record.id.localeCompare(watermarkId) > 0)
-    ) {
-      watermarkUpdatedAt = u;
-      watermarkRevision = record.revision;
-      watermarkId = record.id;
-    }
-  }
-  if (watermarkUpdatedAt === 0) {
-    watermarkUpdatedAt = snapshotAt;
-  }
+  const membership = encodeMembership(frozen.map((r) => r.id));
 
-  const syncCheckpoint = encodeOpaqueToken({
+  const syncCheckpoint = await encodeOpaqueToken({
     v: 1,
     kind: 'sync',
     filterHash: computeSyncFilterHash(filter),
@@ -284,7 +388,10 @@ export function paginateIncidentsSnapshot(
     watermarkUpdatedAt,
     watermarkRevision,
     watermarkId,
-    matchedIds: frozen.map((r) => r.id).sort(),
+    timeField: filter.timeField,
+    ...(filter.hasExplicitFrom ? { fromMs: filter.from } : {}),
+    ...(filter.hasExplicitTo ? { toMs: filter.to } : {}),
+    ...membership,
     issuedAt: snapshotAt,
     expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
   });
@@ -345,7 +452,7 @@ export interface IncrementalChangesResult {
  * snapshot, including across equal timestamps, late arrivals, moved pins,
  * withdrawals, revocations, repeated pages, and client restarts.
  */
-export function computeIncidentChanges(
+export async function computeIncidentChanges(
   allRecords: readonly IncidentRecord[],
   checkpoint: SyncCheckpointPayload,
   filter: NormalizedChangeFilter,
@@ -354,9 +461,28 @@ export function computeIncidentChanges(
   restrictedIncidentIds: ReadonlySet<string> | undefined,
   toProto: (record: IncidentRecord) => Incident,
   nowMs: number,
-): IncrementalChangesResult {
-  const knownIds = new Set(checkpoint.matchedIds);
+): Promise<IncrementalChangesResult> {
+  const exactKnownIds = checkpoint.matchedIds ? new Set(checkpoint.matchedIds) : null;
+  const knownHashes = checkpoint.matchedHashes
+    ? new Set(checkpoint.matchedHashes.split(',').filter(Boolean))
+    : null;
+
+  const wasPreviouslyMatched = (record: IncidentRecord): boolean => {
+    if (exactKnownIds !== null) return exactKnownIds.has(record.id);
+    if (knownHashes !== null) return knownHashes.has(hashString(record.id));
+    // Truncated fallback (>500 IDs): treat pre-watermark records as potentially previously matched.
+    return record.timestamps.firstSeenAt <= checkpoint.watermarkUpdatedAt;
+  };
+
+  const effectiveFilter = {
+    ...filter,
+    ...(checkpoint.timeField ? { timeField: checkpoint.timeField } : {}),
+    ...(checkpoint.fromMs !== undefined ? { from: checkpoint.fromMs } : {}),
+    ...(checkpoint.toMs !== undefined ? { to: checkpoint.toMs } : {}),
+  };
+
   const byId = new Map<string, IncidentRecord>();
+  const currentMatchedIds: string[] = [];
   for (const rec of allRecords) {
     byId.set(rec.id, rec);
   }
@@ -364,10 +490,11 @@ export function computeIncidentChanges(
   const deltas: InternalChange[] = [];
 
   for (const record of allRecords) {
-    const wasMatched = knownIds.has(record.id);
-    const match = matchIncident(record, filter, accessScope, revokedUrls, restrictedIncidentIds);
+    const wasMatched = wasPreviouslyMatched(record);
+    const match = matchIncident(record, effectiveFilter, accessScope, revokedUrls, restrictedIncidentIds);
 
     if (match.matched) {
+      currentMatchedIds.push(record.id);
       const isNewToFilter = !wasMatched;
       const isUpdatedAfterWatermark = isAfterSyncWatermark(
         record.timestamps.updatedAt,
@@ -391,8 +518,15 @@ export function computeIncidentChanges(
       continue;
     }
 
-    if (wasMatched) {
-      const isProhibited = match.reason === 'revoked' || match.reason === 'restricted_rights';
+    const isProhibited = match.reason === 'revoked' || match.reason === 'restricted_rights';
+    const shouldEmitExit = exactKnownIds !== null || knownHashes !== null
+      ? wasMatched
+      : wasMatched && (
+          isProhibited
+          || isAfterSyncWatermark(record.timestamps.updatedAt, record.revision, record.id, checkpoint)
+        );
+
+    if (shouldEmitExit) {
       if (!isProhibited && (record.lifecycle === 'withdrawn' || record.tombstone)) {
         deltas.push({
           changeType: 'withdrawn',
@@ -427,19 +561,21 @@ export function computeIncidentChanges(
   }
 
   // Handle records that disappeared completely from the backing store (e.g., retention prune).
-  for (const prevId of checkpoint.matchedIds) {
-    if (!byId.has(prevId)) {
-      deltas.push({
-        changeType: 'removed',
-        incidentId: prevId,
-        revision: 0,
-        changeKind: 'tombstoned',
-        occurredAt: 0,
-        updatedAt: Math.max(nowMs, checkpoint.watermarkUpdatedAt),
-        reason: 'expired_or_purged',
-        replacementIds: [],
-        record: null,
-      });
+  if (checkpoint.matchedIds) {
+    for (const prevId of checkpoint.matchedIds) {
+      if (!byId.has(prevId)) {
+        deltas.push({
+          changeType: 'removed',
+          incidentId: prevId,
+          revision: 0,
+          changeKind: 'tombstoned',
+          occurredAt: 0,
+          updatedAt: Math.max(nowMs, checkpoint.watermarkUpdatedAt),
+          reason: 'expired_or_purged',
+          replacementIds: [],
+          record: null,
+        });
+      }
     }
   }
 
@@ -453,22 +589,27 @@ export function computeIncidentChanges(
   const page = deltas.slice(0, filter.pageSize);
   const hasMore = deltas.length > filter.pageSize;
 
-  // Advance matchedIds and watermark strictly for the delivered page so replay/restart is lossless.
-  const nextMatchedSet = new Set(checkpoint.matchedIds);
   let nextWatermarkUpdatedAt = checkpoint.watermarkUpdatedAt;
   let nextWatermarkRevision = checkpoint.watermarkRevision;
   let nextWatermarkId = checkpoint.watermarkId;
 
+  const nextMatchedIdSet = exactKnownIds ? new Set(exactKnownIds) : null;
+  const nextMatchedHashSet = knownHashes ? new Set(knownHashes) : null;
+
   for (const delta of page) {
     if (delta.changeType === 'upsert') {
-      nextMatchedSet.add(delta.incidentId);
+      nextMatchedIdSet?.add(delta.incidentId);
+      nextMatchedHashSet?.add(hashString(delta.incidentId));
     } else if (delta.changeType === 'removed') {
-      nextMatchedSet.delete(delta.incidentId);
+      nextMatchedIdSet?.delete(delta.incidentId);
+      nextMatchedHashSet?.delete(hashString(delta.incidentId));
     } else if (delta.changeType === 'withdrawn') {
       if (filter.statuses.includes('withdrawn')) {
-        nextMatchedSet.add(delta.incidentId);
+        nextMatchedIdSet?.add(delta.incidentId);
+        nextMatchedHashSet?.add(hashString(delta.incidentId));
       } else {
-        nextMatchedSet.delete(delta.incidentId);
+        nextMatchedIdSet?.delete(delta.incidentId);
+        nextMatchedHashSet?.delete(hashString(delta.incidentId));
       }
     }
     if (
@@ -486,7 +627,24 @@ export function computeIncidentChanges(
     }
   }
 
-  const nextCheckpoint = encodeOpaqueToken({
+  let nextMembership: {
+    matchedIds?: readonly string[];
+    matchedHashes?: string;
+    membershipTruncated?: boolean;
+  };
+  if (!hasMore) {
+    nextMembership = encodeMembership(currentMatchedIds);
+  } else if (nextMatchedIdSet !== null) {
+    nextMembership = encodeMembership([...nextMatchedIdSet]);
+  } else if (nextMatchedHashSet !== null) {
+    nextMembership = nextMatchedHashSet.size <= HASHED_MATCHED_IDS_LIMIT
+      ? { matchedHashes: [...nextMatchedHashSet].sort().join(',') }
+      : { membershipTruncated: true };
+  } else {
+    nextMembership = { membershipTruncated: true };
+  }
+
+  const nextCheckpoint = await encodeOpaqueToken({
     v: 1,
     kind: 'sync',
     filterHash: checkpoint.filterHash,
@@ -494,7 +652,10 @@ export function computeIncidentChanges(
     watermarkUpdatedAt: nextWatermarkUpdatedAt,
     watermarkRevision: nextWatermarkRevision,
     watermarkId: nextWatermarkId,
-    matchedIds: [...nextMatchedSet].sort(),
+    ...(checkpoint.timeField ? { timeField: checkpoint.timeField } : {}),
+    ...(checkpoint.fromMs !== undefined ? { fromMs: checkpoint.fromMs } : {}),
+    ...(checkpoint.toMs !== undefined ? { toMs: checkpoint.toMs } : {}),
+    ...nextMembership,
     issuedAt: nowMs,
     expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
   });

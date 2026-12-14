@@ -792,9 +792,9 @@ describe('Incidents RPC — pagination, resumable sync, and cursor/checkpoint in
     );
 
     // Expired cursor rejected.
-    const decoded = decodeOpaqueToken(restrictedPage.nextCursor, 'cursor');
+    const decoded = await decodeOpaqueToken(restrictedPage.nextCursor, 'cursor');
     assert.equal(decoded.kind, 'snapshot');
-    const expiredCursor = encodeOpaqueToken({
+    const expiredCursor = await encodeOpaqueToken({
       ...decoded,
       expiresAt: BASE_NOW - SNAPSHOT_CURSOR_TTL_MS - 1000,
     });
@@ -810,9 +810,9 @@ describe('Incidents RPC — pagination, resumable sync, and cursor/checkpoint in
     );
 
     // Expired checkpoint rejected.
-    const decodedCp = decodeOpaqueToken(restrictedPage.syncCheckpoint, 'checkpoint');
+    const decodedCp = await decodeOpaqueToken(restrictedPage.syncCheckpoint, 'checkpoint');
     assert.equal(decodedCp.kind, 'sync');
-    const expiredCheckpoint = encodeOpaqueToken({
+    const expiredCheckpoint = await encodeOpaqueToken({
       ...decodedCp,
       expiresAt: BASE_NOW - SYNC_CHECKPOINT_TTL_MS - 1000,
     });
@@ -1110,5 +1110,154 @@ describe('Incidents RPC — access control, quota, cache-key isolation, and sani
 
     const serialized = JSON.stringify(res);
     assert.ok(!serialized.includes('key-pro-a'), 'response must never leak caller API key hash');
+  });
+
+  it('handles sebuf zero-defaulted radius params, default time-window pagination, bounded 235-ID checkpoints, and revoked citation stripping', async () => {
+    const recs = Array.from({ length: 235 }, (_, idx) =>
+      makeIncident({
+        id: `inc_20261214_${String(idx).padStart(4, '0')}_abcdef0123`,
+        country: 'DE',
+        lat: 52.52,
+        lon: 13.405,
+        occurredAt: BASE_NOW - (idx + 1) * 60_000,
+        firstSeenAt: BASE_NOW - (idx + 1) * 60_000,
+        updatedAt: BASE_NOW - (idx + 1) * 60_000,
+      }),
+    );
+
+    // Corroborated incident with one revoked source and one unrevoked source.
+    const corroborated = makeIncident({
+      id: 'inc_corroborated_revoked_01',
+      country: 'DE',
+      lat: 52.52,
+      lon: 13.405,
+      occurredAt: BASE_NOW - 10_000,
+      firstSeenAt: BASE_NOW - 10_000,
+      updatedAt: BASE_NOW - 10_000,
+    });
+    const corroboratedWithRevoked: IncidentRecord = {
+      ...corroborated,
+      sources: [
+        ...corroborated.sources,
+        {
+          ...corroborated.sources[0]!,
+          reportId: 'rep-revoked-01',
+          originalTitle: 'Revoked Source Title Must Not Leak',
+          originalUrl: 'https://revoked.example.eu/story-1',
+        },
+      ],
+    };
+
+    const ds = makeDataSource({
+      records: [corroboratedWithRevoked, ...recs],
+      revokedUrls: new Set(['https://revoked.example.eu/story-1']),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+
+    // 1. Sebuf passes lat:0, lon:0, radiusKm:0 when radius params are omitted on GET.
+    // 2. Omitted from/to default time window must stay valid when clock advances on page 2.
+    const page1 = await executeListIncidents(
+      { euOnly: true, countries: ['DE'], lat: 0, lon: 0, radiusKm: 0, pageSize: 100 },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource: ds },
+    );
+    assert.equal(page1.incidents.length, 100);
+    assert.equal(page1.hasMore, true);
+    assert.ok(
+      page1.syncCheckpoint.length < 8192,
+      `235-ID syncCheckpoint must stay under 8192 chars, got ${page1.syncCheckpoint.length}`,
+    );
+
+    const corItem = page1.incidents.find((i) => i.id === 'inc_corroborated_revoked_01');
+    assert.ok(corItem);
+    assert.ok(
+      !corItem.sources.some((s) => s.originalUrl === 'https://revoked.example.eu/story-1'),
+      'revoked citation URL must be stripped from corroborated incidents',
+    );
+    assert.ok(
+      !JSON.stringify(corItem).includes('Revoked Source Title Must Not Leak'),
+      'revoked citation title must not leak',
+    );
+
+    // Advance clock by 5 seconds and follow cursor with omitted from/to.
+    const page2 = await executeListIncidents(
+      { euOnly: true, countries: ['DE'], lat: 0, lon: 0, radiusKm: 0, pageSize: 100, cursor: page1.nextCursor },
+      { nowMs: BASE_NOW + 5_000, accessScope: PRO_SCOPE, dataSource: ds },
+    );
+    assert.equal(page2.incidents.length, 100);
+
+    // 3. Date-filtered snapshot must preserve explicit time bounds during list-incident-changes.
+    const boundedSnap = await executeListIncidents(
+      {
+        euOnly: true,
+        countries: ['DE'],
+        from: BASE_NOW - 20 * 60_000,
+        to: BASE_NOW - 10 * 60_000,
+        pageSize: 50,
+      },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource: ds },
+    );
+    const boundedSync = await executeListIncidentChanges(
+      {
+        checkpoint: boundedSnap.syncCheckpoint,
+        euOnly: true,
+        countries: ['DE'],
+        lat: 0,
+        lon: 0,
+        radiusKm: 0,
+      },
+      { nowMs: BASE_NOW + 10_000, accessScope: PRO_SCOPE, dataSource: ds },
+    );
+    assert.equal(
+      boundedSync.changes.length,
+      0,
+      'sync on unchanged date-filtered snapshot must not pull in incidents outside [from, to]',
+    );
+
+    // 4. Coverage mixing supported and unsupported classes must surface unsupported class and not report healthy.
+    const partialClassDs = makeDataSource({
+      records: [],
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: new Map([
+        [
+          'de-civil-only',
+          {
+            sourceId: 'de-civil-only',
+            lastCheckAt: BASE_NOW - 60_000,
+            lastSuccessAt: BASE_NOW - 60_000,
+            lastUsableContentAt: BASE_NOW - 5 * 60_000,
+            consecutiveFailures: 0,
+          },
+        ],
+      ]),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+      expectedSources: [
+        {
+          sourceId: 'de-civil-only',
+          sourceClass: 'official_alert',
+          country: 'DE',
+          classes: ['civil_unrest'],
+          infrequentNoticeSource: false,
+          checkBudgetMs: 30 * 60 * 1000,
+          contentFreshnessBudgetMs: 6 * HOUR_MS,
+        },
+      ],
+    });
+    const covRes = await executeGetIncidentCoverage(
+      { euOnly: true, countries: ['DE'], categories: ['civil_unrest', 'public_health'] },
+      { nowMs: BASE_NOW, dataSource: partialClassDs },
+    );
+    const deCov = covRes.countries.find((c) => c.countryCode === 'DE');
+    assert.ok(deCov);
+    const phClass = deCov.classCoverage.find((c) => c.incidentClass === 'public_health');
+    assert.ok(phClass, 'unsupported requested class must be present in classCoverage');
+    assert.equal(phClass.state, 'unsupported');
+    assert.notEqual(deCov.state, 'healthy');
   });
 });

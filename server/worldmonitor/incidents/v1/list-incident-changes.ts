@@ -36,7 +36,7 @@ export async function executeListIncidentChanges(
   const dataSource = opts.dataSource ?? getIncidentDataSource();
 
   const filter = parseChangeFilter(req);
-  const checkpoint = verifySyncCheckpoint(req.checkpoint, filter, accessScope, nowMs);
+  const checkpoint = await verifySyncCheckpoint(req.checkpoint, filter, accessScope, nowMs);
 
   const snapshot = await dataSource.loadSnapshot(nowMs);
   const deduped = new Map<string, IncidentRecord>();
@@ -97,14 +97,14 @@ export async function executeListIncidentChanges(
     };
   }
 
-  const result = computeIncidentChanges(
+  const result = await computeIncidentChanges(
     allRecords,
     checkpoint,
     filter,
     accessScope,
     snapshot.revokedUrls,
     snapshot.restrictedIncidentIds,
-    toProtoIncident,
+    (rec) => toProtoIncident(rec, snapshot.revokedUrls),
     nowMs,
   );
 
