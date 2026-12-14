@@ -150,12 +150,15 @@ export async function fetchKenya({ now = Date.now(), fetchJsonFn } = {}) {
   return finish(source, records, now);
 }
 
+// eTenders drops roughly one TCP connect in twenty from Railway and answers an
+// occasional HTTP 500; the next request succeeds. Its one read can afford two
+// retries: 3 x 15s plus backoff stays inside the 75s request budget.
 export async function fetchSouthAfrica({ now = Date.now(), fetchJsonFn } = {}) {
   const source = 'south-africa-etenders';
   const read = reader(fetchJsonFn);
   const payload = await read(urlWithParams('https://ocds-api.etenders.gov.za/api/OCDSReleases', {
     PageNumber: 1, PageSize: 20, dateFrom: isoDay(now - DAY), dateTo: isoDay(now),
-  }));
+  }), { maxRetries: 2 });
   return finish(source, ocdsRecords(rows(payload?.releases, 'releases'), { source, countryCode: 'ZA', region: 'Africa',
     noticeUrl: (release) => `https://www.etenders.gov.za/home/AdvertDetails/${encodeURIComponent(release.tender.id)}` }), now);
 }
