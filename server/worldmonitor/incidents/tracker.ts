@@ -829,6 +829,12 @@ export class IncidentTracker {
     if (duplicate.tombstone?.reason === 'merged' && duplicate.tombstone.replacementIds[0] === primaryId) {
       return { primary, tombstoned: duplicate };
     }
+    if (primary.tombstone && primary.tombstone.reason !== 'withdrawn') {
+      throw new Error(`Cannot merge into tombstoned incident ${primaryId} (${primary.tombstone.reason})`);
+    }
+    if (duplicate.tombstone && duplicate.tombstone.reason !== 'withdrawn') {
+      throw new Error(`Cannot merge tombstoned incident ${duplicateId} (${duplicate.tombstone.reason})`);
+    }
 
     const reportMap = new Map<ReportId, RawIncidentReport>();
     for (const s of [...primary.sources, ...duplicate.sources]) {
@@ -891,6 +897,8 @@ export class IncidentTracker {
     if (!source) throw new Error(`Incident not found for split: ${sourceId}`);
     if (partitions.length < 2) throw new Error('Split requires at least two partitions');
 
+    const sourceReportIds = new Set(source.sources.map((s) => s.reportId));
+    const seenAcrossPartitions = new Set<ReportId>();
     const prepared: Array<{
       readonly newId: IncidentId;
       readonly child: IncidentRecord;
@@ -898,9 +906,22 @@ export class IncidentTracker {
     }> = [];
 
     for (const partition of partitions) {
-      const partReports = partition.reportIds
-        .map((id) => this.reportSnapshots.get(asReportId(id)))
-        .filter((r): r is RawIncidentReport => Boolean(r));
+      const partReports: RawIncidentReport[] = [];
+      for (const rawId of partition.reportIds) {
+        const rid = asReportId(rawId);
+        if (!sourceReportIds.has(rid)) {
+          throw new Error(`Split partition report ${rid} does not belong to incident ${sourceId}`);
+        }
+        if (seenAcrossPartitions.has(rid)) {
+          throw new Error(`Split partition report ${rid} is duplicated across partitions for ${sourceId}`);
+        }
+        const snap = this.reportSnapshots.get(rid);
+        if (!snap) {
+          throw new Error(`Split partition report ${rid} has no stored snapshot for ${sourceId}`);
+        }
+        seenAcrossPartitions.add(rid);
+        partReports.push(snap);
+      }
       if (partReports.length === 0) {
         throw new Error(`Split partition has no known reports for ${sourceId}`);
       }
@@ -1006,6 +1027,7 @@ export interface TrackingFixture {
 
 export interface TrackingEvaluation {
   readonly totalReports: number;
+  readonly excludedReportCount: number;
   readonly duplicateCount: number;
   readonly falseMergeCount: number;
   readonly duplicateRate: number;
@@ -1016,10 +1038,14 @@ export function evaluateTrackingFixtures(fixtures: readonly TrackingFixture[]): 
   const tracker = new IncidentTracker();
   const clusterToIncidents = new Map<string, Set<IncidentId>>();
   const incidentToClusters = new Map<IncidentId, Set<string>>();
+  let excludedReportCount = 0;
 
   for (const fixture of fixtures) {
     const res = tracker.ingestReport(fixture.report);
-    if (!res.incident) continue;
+    if (!res.incident) {
+      excludedReportCount += 1;
+      continue;
+    }
     const incId = res.incident.id;
 
     let incSet = clusterToIncidents.get(fixture.expectedClusterKey);
@@ -1050,6 +1076,7 @@ export function evaluateTrackingFixtures(fixtures: readonly TrackingFixture[]): 
   const totalClusters = clusterToIncidents.size;
   return {
     totalReports: fixtures.length,
+    excludedReportCount,
     duplicateCount,
     falseMergeCount,
     duplicateRate: totalClusters === 0 ? 0 : duplicateCount / totalClusters,

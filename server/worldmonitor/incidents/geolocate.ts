@@ -384,8 +384,12 @@ const GAZETTEER: readonly GazetteerEntry[] = [
 ];
 
 // Leading wire dateline: "BRUSSELS (Reuters) — ...", "BRUXELLES, 14 oct (AFP) - ..."
+// Requires an explicit wire agency credit so city headings like "PARIS : Coupure de courant" stay intact.
 const WIRE_DATELINE_RE =
-  /^\s*[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ\s'-]{1,28}(?:,\s*[A-Za-z0-9.\s]{1,18})?(?:\s*\([^)]{2,30}\))?\s*(?:—|--|-|:)\s+/;
+  /^\s*[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ\s'-]{1,28}(?:,\s*[A-Za-z0-9.\s]{1,18})?\s*\((?:Reuters|AFP|AP|Associated Press|Bloomberg|DPA|Belga)\)\s*(?:—|--|-|:)\s+/i;
+
+const REGIONAL_SCOPE_RE =
+  /\b(?:across|throughout|region-wide|regional warning|regional alert|vigilance (?:rouge|orange|jaune)|alerte regionale|toute la region|dans toute|ensemble de la region)\b/;
 
 const FRENCH_ADDRESS_RE =
   /\b\d{1,4}\s*(?:bis|ter)?\s*,?\s*(?:rue|avenue|av\.?|boulevard|bd\.?|impasse|allee|allée|chemin|place|square|passage)\s+[^,.;\n]{2,50}/gi;
@@ -538,8 +542,13 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
     }
   }
 
-  // Drop redundant region entry when a locality inside that same region was already found.
+  // Drop redundant region entry when a locality inside that same region was already found,
+  // unless the report explicitly describes a regional-scope alert or impact.
   const localities = chosen.filter((e) => e.precision === 'locality');
+  const regions = chosen.filter((e) => e.precision === 'region');
+  if (localities.length > 0 && regions.length > 0 && REGIONAL_SCOPE_RE.test(normBody)) {
+    return { entries: regions, ...(conflictNote ? { conflictNote } : {}) };
+  }
   if (localities.length > 0) {
     const localityRegions = new Set(localities.map((l) => l.adminCodes.nuts2).filter(Boolean));
     const filtered = chosen.filter(
@@ -669,9 +678,13 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     if (check.valid) validSecondary.push(check.valid);
   }
 
-  if (primaryCheck.valid && validSecondary.length > 0) {
-    const allGeoms = [primaryCheck.valid, ...validSecondary];
-    const areas: IncidentArea[] = allGeoms.map((g, idx) => {
+  const allValidGeoms: ProviderGeometryInput[] = [
+    ...(primaryCheck.valid ? [primaryCheck.valid] : []),
+    ...validSecondary,
+  ];
+
+  if (allValidGeoms.length >= 2) {
+    const areas: IncidentArea[] = allValidGeoms.map((g, idx) => {
       const nearest = nearestGazetteerEntry({ latitude: g.latitude, longitude: g.longitude });
       const countryCode =
         resolveCountryHint(g.countryCode) ??
@@ -679,11 +692,14 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
         resolveCountryHint(report.countryHint) ??
         'XX';
       const cleanedLabel = g.label ? redactPersonalAddress(g.label).sanitized : '';
+      const safeCoords = redactedPersonalAddress
+        ? nearest?.coordinates
+        : { latitude: g.latitude, longitude: g.longitude };
       return {
         name: cleanedLabel || nearest?.name || `Area ${idx + 1}`,
         countryCode,
         precision: g.precision ?? 'locality',
-        coordinates: { latitude: g.latitude, longitude: g.longitude },
+        ...(safeCoords ? { coordinates: safeCoords } : {}),
         uncertaintyRadiusKm: g.uncertaintyRadiusKm ?? nearest?.uncertaintyRadiusKm ?? 5,
         adminCodes: {
           countryCode,
@@ -695,10 +711,16 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     return buildMultiAreaLocation(areas, redactedPersonalAddress);
   }
 
-  if (primaryCheck.valid) {
-    const geom = primaryCheck.valid;
+  if (allValidGeoms.length === 1) {
+    const geom = allValidGeoms[0]!;
     const point: GeoPoint = { latitude: geom.latitude, longitude: geom.longitude };
     const nearest = nearestGazetteerEntry(point);
+
+    // Preserve multi-area / cross-border evidence rather than collapsing to one pin.
+    const matchedLocalities = matchedPlaces.filter((p) => p.precision === 'locality');
+    if (matchedLocalities.length >= 2) {
+      return buildMultiAreaLocation(matchedLocalities.map(toArea), redactedPersonalAddress);
+    }
 
     // Check for conflicting single-locality evidence > 50 km away.
     const singleMatchedLocality =
@@ -742,6 +764,32 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
       `${countryCode} (${point.latitude.toFixed(2)}, ${point.longitude.toFixed(2)})`;
     const provenance = geom.provenance ?? 'provider_geometry';
 
+    if (redactedPersonalAddress) {
+      if (!nearest) {
+        return {
+          precision: 'unknown',
+          label: countryCode !== 'XX' ? `Redacted address in ${countryCode}` : 'Redacted address',
+          ...(countryCode !== 'XX' ? { countryCode } : {}),
+          provenance: 'missing',
+          approximate: true,
+          eligibleForPreciseMapQuery: false,
+          redactedPersonalAddress: true,
+        };
+      }
+      return {
+        precision: 'locality',
+        coordinates: nearest.coordinates,
+        uncertaintyRadiusKm: Math.max(geom.uncertaintyRadiusKm ?? nearest.uncertaintyRadiusKm, nearest.uncertaintyRadiusKm, 3),
+        label: nearest.name,
+        countryCode: nearest.countryCode,
+        adminCodes: { ...nearest.adminCodes, countryCode: nearest.countryCode },
+        provenance,
+        approximate: true,
+        eligibleForPreciseMapQuery: true,
+        redactedPersonalAddress: true,
+      };
+    }
+
     if (precision === 'region') {
       return {
         precision: 'region',
@@ -757,7 +805,7 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
       };
     }
 
-    if (precision === 'locality' || redactedPersonalAddress) {
+    if (precision === 'locality') {
       return {
         precision: 'locality',
         coordinates: point,
@@ -873,15 +921,16 @@ export function evaluateGeolocationFixtures(
 
     if (expectsPrecise) {
       localityTotal += 1;
+      const precisionOk = loc.precision === fixture.expectedPrecision;
       const countryOk =
         !fixture.expectedCountryCode ||
         ('countryCode' in loc && loc.countryCode === fixture.expectedCountryCode);
       const labelOk =
         !fixture.expectedLabelContains ||
         normalizeIncidentText(loc.label).includes(normalizeIncidentText(fixture.expectedLabelContains));
-      if (loc.eligibleForPreciseMapQuery && countryOk && labelOk) {
+      if (loc.eligibleForPreciseMapQuery && precisionOk && countryOk && labelOk) {
         localityMatched += 1;
-      } else if (loc.eligibleForPreciseMapQuery && (!countryOk || !labelOk)) {
+      } else if (loc.eligibleForPreciseMapQuery && (!precisionOk || !countryOk || !labelOk)) {
         falsePrecisePinCount += 1;
       }
     }

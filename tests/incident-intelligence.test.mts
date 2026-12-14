@@ -1020,4 +1020,152 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
     assert.equal(tOrderB.listAllIncidents().length, 1);
     assert.equal(tOrderA.listAllIncidents()[0]!.id, tOrderB.listAllIncidents()[0]!.id);
   });
+
+  it('replaces redacted personal-address coordinates, preserves city headings/regional alerts/multi-area/secondary geometries, matches colon corrections and all-clear updates, and collapses transitive syndication', () => {
+    // Redacted personal address must never publish the exact home coordinate.
+    const redactedWithLocality = geolocateReport(
+      makeReport({
+        reportId: 'priv-1',
+        language: 'fr',
+        title: 'Fuite de gaz au 14 rue de la Paix, Paris',
+        providerGeometry: {
+          latitude: 48.8698,
+          longitude: 2.3319,
+          precision: 'point',
+          label: '14 rue de la Paix, Paris',
+          countryCode: 'FR',
+        },
+      }),
+    );
+    assert.equal(redactedWithLocality.redactedPersonalAddress, true);
+    assert.equal(redactedWithLocality.precision, 'locality');
+    assert.notEqual(redactedWithLocality.coordinates.latitude, 48.8698);
+    assert.notEqual(redactedWithLocality.coordinates.longitude, 2.3319);
+
+    // Redacted personal address with no nearby gazetteer locality must omit coordinates completely.
+    const redactedNoLocality = geolocateReport(
+      makeReport({
+        reportId: 'priv-2',
+        language: 'en',
+        title: 'Gas leak at 742 Evergreen Street',
+        providerGeometry: {
+          latitude: 40.1234,
+          longitude: -105.5678,
+          precision: 'point',
+          label: '742 Evergreen Street',
+          countryCode: 'US',
+        },
+      }),
+    );
+    assert.equal(redactedNoLocality.redactedPersonalAddress, true);
+    assert.equal(redactedNoLocality.precision, 'unknown');
+    assert.equal('coordinates' in redactedNoLocality, false);
+    assert.equal(redactedNoLocality.eligibleForPreciseMapQuery, false);
+
+    // City heading without a wire credit must keep the city name.
+    const cityHeading = geolocateReport(
+      makeReport({
+        reportId: 'head-1',
+        language: 'fr',
+        title: 'PARIS : Coupure de courant dans plusieurs quartiers',
+        countryHint: 'FR',
+      }),
+    );
+    assert.equal(cityHeading.precision, 'locality');
+    assert.equal(cityHeading.label, 'Paris');
+
+    // Regional warning mentioning a city inside the region stays region-scoped.
+    const regionalWithCity = geolocateReport(
+      makeReport({
+        reportId: 'reg-1',
+        language: 'fr',
+        title: 'Vigilance orange orages en Île-de-France, notamment à Paris',
+      }),
+    );
+    assert.equal(regionalWithCity.precision, 'region');
+    assert.equal(regionalWithCity.eligibleForPreciseMapQuery, false);
+
+    // Multi-area text with a single primary geometry preserves multi_area instead of collapsing to one pin.
+    const multiWithPrimary = geolocateReport(
+      makeReport({
+        reportId: 'multi-1',
+        language: 'en',
+        title: 'Cross-border rail disruption halts trains between Strasbourg and Kehl',
+        providerGeometry: {
+          latitude: 48.5734,
+          longitude: 7.7521,
+          precision: 'point',
+          label: 'Strasbourg',
+          countryCode: 'FR',
+        },
+      }),
+    );
+    assert.equal(multiWithPrimary.precision, 'multi_area');
+    assert.equal(multiWithPrimary.eligibleForPreciseMapQuery, false);
+
+    // Valid secondary geometry is used when primary geometry is invalid.
+    const secondaryFallback = geolocateReport(
+      makeReport({
+        reportId: 'sec-1',
+        language: 'en',
+        title: 'Emergency road closure reported',
+        providerGeometry: { latitude: 0, longitude: 0 },
+        secondaryGeometries: [
+          { latitude: 45.764, longitude: 4.8357, precision: 'locality', label: 'Lyon', countryCode: 'FR' },
+        ],
+      }),
+    );
+    assert.equal(secondaryFallback.precision, 'locality');
+    assert.equal(secondaryFallback.label, 'Lyon');
+
+    // "Correction: ..." with a colon matches as a correction report.
+    const colonCorrection = classifyReport(
+      makeReport({
+        reportId: 'corr-colon',
+        language: 'en',
+        title: 'Correction: Warehouse fire in Lyon, not Marseille',
+      }),
+    );
+    assert.equal(colonCorrection.inclusion.included, true);
+    assert.equal(colonCorrection.inclusion.reportKind, 'correction');
+
+    // Standalone all-clear resolution update is included rather than excluded as unrelated.
+    const allClear = classifyReport(
+      makeReport({
+        reportId: 'clear-1',
+        language: 'en',
+        title: 'Normal service resumed in Paris',
+      }),
+    );
+    assert.equal(allClear.inclusion.included, true);
+    assert.equal(allClear.lifecycleSignal, 'resolved');
+
+    // Transitive syndication merges family B into family A even when a second report from B omits syndicationKey.
+    const synReports: RawIncidentReport[] = [
+      makeReport({
+        reportId: 'syn-a',
+        source: 'Outlet Alpha',
+        language: 'en',
+        title: 'Power outage hits Lyon suburbs',
+        syndicationKey: 'wire-99',
+      }),
+      makeReport({
+        reportId: 'syn-b1',
+        source: 'Outlet Beta',
+        language: 'en',
+        title: 'Power outage hits Lyon suburbs',
+        syndicationKey: 'wire-99',
+      }),
+      makeReport({
+        reportId: 'syn-b2',
+        source: 'Outlet Beta',
+        language: 'en',
+        title: 'Electricity failure affects southern Lyon districts',
+      }),
+    ];
+    const synClassified = synReports.map((r) => classifyReport(r));
+    const synRes = computeCorroboration(synReports, synClassified);
+    assert.equal(synRes.corroboration.independentFamilyCount, 1);
+    assert.equal(synRes.confidence, 'single_source');
+  });
 });

@@ -74,7 +74,7 @@ const DENIAL_RE =
   /\b(?:false alarm|hoax|authorities deny|police deny|officials deny|denied reports|no threat found|unfounded|dementi|dement(?:ent|i|ie)?|fausse alerte|aucune menace|canular|infondee?)\b/;
 
 const CORRECTION_RE =
-  /\b(?:correction\s*:|rectificatif\s*:|erratum\s*:|clarification\s*:|corrected location|updated location|location corrected|wrongly reported|erroneously reported|localisation corrigee|corrige la localisation)\b/;
+  /(?:\b(?:correction|rectificatif|erratum|clarification)\b\s*:|\b(?:corrected location|updated location|location corrected|wrongly reported|erroneously reported|localisation corrigee|corrige la localisation)\b)/;
 
 const PLANNED_ACTION_RE =
   /\b(?:preavis de greve|greve prevue|appel a la greve|manifestation prevue|fermeture prevue|planned strike|scheduled strike|scheduled closure|planned protest|planned demonstration|upcoming strike|will strike|starting tomorrow|a partir de demain|prevu(?:e|s)? (?:pour|le) )\b/;
@@ -543,6 +543,12 @@ export function classifyReport(
       reportKind: 'planned_action',
       reason: `Planned public-impact action (${incidentClass}) included with scheduled status.`,
     };
+  } else if (RESOLUTION_RE.test(normText) || REOPENING_RE.test(normText)) {
+    inclusion = {
+      included: true,
+      reportKind: 'current_incident',
+      reason: 'Explicit lifecycle update (resolution or reopening) included for incident tracking.',
+    };
   } else if (incidentClass === 'unknown' && !hasObservableConsequence(impact)) {
     if (POLICY_NEWS_RE.test(normText)) {
       inclusion = {
@@ -664,20 +670,55 @@ export function computeCorroboration(
   const wireAware = wireAwareFamilyFor(syndicationInputs, baseFamilyOf);
   const syndication = detectSyndication(syndicationInputs, wireAware);
 
+  // Merge syndication families transitively so a family sharing a syndicationKey with
+  // another family cannot re-enter as an independent source via a differently worded copy.
+  const parent = new Map<string, string>();
+  const findRoot = (fam: string): string => {
+    let cur = fam;
+    while (parent.has(cur) && parent.get(cur) !== cur) {
+      cur = parent.get(cur)!;
+    }
+    let node = fam;
+    while (parent.has(node) && parent.get(node) !== cur) {
+      const next = parent.get(node)!;
+      parent.set(node, cur);
+      node = next;
+    }
+    return cur;
+  };
+  const unionFamilies = (a: string, b: string): void => {
+    const ra = findRoot(a);
+    const rb = findRoot(b);
+    if (ra === rb) return;
+    if (ra < rb) parent.set(rb, ra);
+    else parent.set(ra, rb);
+  };
+
   const keyOwner = new Map<string, string>();
-  const resolvedFamilies = new Set<PublisherFamilyId>();
+  const itemFamilies: string[] = [];
   for (const item of syndicationInputs) {
-    let family = syndication.familyOf(item) || baseFamilyOf(item);
+    const rawBase = baseFamilyOf(item);
+    const synFam = syndication.familyOf(item) || rawBase;
+    if (rawBase && !parent.has(rawBase)) parent.set(rawBase, rawBase);
+    if (synFam && !parent.has(synFam)) parent.set(synFam, synFam);
+    if (rawBase && synFam && rawBase !== synFam) {
+      unionFamilies(rawBase, synFam);
+    }
     const synKey = item.report.syndicationKey?.trim();
-    if (synKey) {
+    if (synKey && synFam) {
       const existing = keyOwner.get(synKey);
       if (existing) {
-        family = existing;
+        unionFamilies(existing, synFam);
       } else {
-        keyOwner.set(synKey, family);
+        keyOwner.set(synKey, synFam);
       }
     }
-    if (family) resolvedFamilies.add(asPublisherFamilyId(family));
+    if (synFam) itemFamilies.push(synFam);
+  }
+
+  const resolvedFamilies = new Set<PublisherFamilyId>();
+  for (const fam of itemFamilies) {
+    resolvedFamilies.add(asPublisherFamilyId(findRoot(fam)));
   }
 
   const families = [...resolvedFamilies].sort() as PublisherFamilyId[];
