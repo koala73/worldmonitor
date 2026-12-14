@@ -370,7 +370,7 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
           if (totalCapped > 0) {
             misses.push({
               missClass: MISS_CLASSES.PER_FEED_OR_CATEGORY_CAP,
-              evidence: `droppedFeedCap=${response.coverage.droppedFeedCap}, droppedCategoryCap=${response.coverage.droppedCategoryCap}`,
+              evidence: `Synthetic input counters (not measured by replay): droppedFeedCap=${response.coverage.droppedFeedCap}, droppedCategoryCap=${response.coverage.droppedCategoryCap}`,
             });
           }
         }

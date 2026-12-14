@@ -32,6 +32,8 @@ function feature(eventtype, eventid, alertlevel, extra = {}) {
       description: `${eventtype} event`,
       fromdate: new Date(NOW - eventid * 60_000).toISOString(),
       url: { report: `https://www.gdacs.org/report.aspx?eventid=${eventid}&eventtype=${eventtype}` },
+      // TC comes from SEARCH, which lists ended storms too; only current ones count.
+      ...(eventtype === 'TC' ? { iscurrent: true } : {}),
       ...extra,
     },
   };
@@ -69,8 +71,8 @@ test('requests one list per GDACS event type and merges the non-green events', a
     [...GDACS_TYPES].sort(),
     'one request per known GDACS event type',
   );
-  assert.equal(requests.filter((u) => u.pathname.endsWith('/geteventlist/MAP')).length, 5);
-  assert.equal(requests.filter((u) => u.pathname.endsWith('/geteventlist/SEARCH')).length, 1);
+  assert.equal(requests.filter((u) => u.pathname.endsWith('/geteventlist/MAP')).length, 4);
+  assert.equal(requests.filter((u) => u.pathname.endsWith('/geteventlist/SEARCH')).length, 2);
   assert.deepEqual(failedTypes, []);
   assert.deepEqual(events.map((e) => e.id).sort(), ['gdacs-EQ-1', 'gdacs-FL-2', 'gdacs-TC-4']);
   assert.equal(events.find((e) => e.id === 'gdacs-FL-2').category, 'floods');

@@ -42,6 +42,18 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     assert.ok(holdoutReference.events.some((e: { eligible: boolean }) => e.eligible === false), 'holdout includes negative example');
   });
 
+  it('does not score served coordinates as displayed pins', () => {
+    const candidates = structuredClone(baselineFixture.candidates);
+    for (const candidate of candidates) candidate.stage = 'served';
+    const { FR } = evaluateBenchmark({
+      spec, referenceSet: devReference, candidates, observationWindows: baselineFixture.observationWindows,
+    }).perCountry;
+    assert.equal(FR.stageCounts.served, 14);
+    assert.equal(FR.stageCounts.mapped, 0);
+    assert.equal(FR.localityAccuracy.rate, null);
+    assert.ok(FR.gate.reasons.includes('locality_accuracy_below_threshold'));
+  });
+
   it('computes per-country numerators, denominators, multilingual duplicates, locality accuracy, and delay quantiles', () => {
     const result = evaluateBenchmark({
       spec,
