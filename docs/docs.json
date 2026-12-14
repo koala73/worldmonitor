@@ -1415,6 +1415,42 @@
       "destination": "/panels/chat-analyst"
     },
     {
+      "source": "/methodology/country-instability-index",
+      "destination": "/country-instability-index"
+    },
+    {
+      "source": "/notifications",
+      "destination": "/api-notifications"
+    },
+    {
+      "source": "/mcp/overview",
+      "destination": "/mcp-overview"
+    },
+    {
+      "source": "/mcp/tools",
+      "destination": "/mcp-tools-reference"
+    },
+    {
+      "source": "/mcp-tools/historical",
+      "destination": "/mcp-tools/historical-intelligence"
+    },
+    {
+      "source": "/shipping-chokepoint-status-api",
+      "destination": "/chokepoint-status-api"
+    },
+    {
+      "source": "/api-reference/shipping-chokepoint-status-api",
+      "destination": "/chokepoint-status-api"
+    },
+    {
+      "source": "/global-procurement",
+      "destination": "/global-procurement-intelligence"
+    },
+    {
+      "source": "/procurement-intelligence",
+      "destination": "/global-procurement-intelligence"
+    },
+    {
       "source": "/zh/docs/getting-started",
       "destination": "/zh/getting-started"
     },

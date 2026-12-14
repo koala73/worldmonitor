@@ -1,5 +1,7 @@
 import {
+  ANALYTICS_OPT_IN_EVENT,
   trackAnalystEntryClick,
+  type AnalystAttemptOutcome,
   type AnalystEntryAngle,
   type AnalystEntrySurface,
   type AnalystTierBucket,
@@ -21,6 +23,7 @@ export interface AnalystPanelHandle {
   getElement(): HTMLElement;
   show(): void;
   focusInput?(): void;
+  setEntrySurface?(surface: AnalystEntrySurface | 'grid'): void;
   submitBriefQuery?(query: string): void;
 }
 
@@ -32,6 +35,7 @@ export interface AnalystFloatingHudOptions {
   getTier(): AnalystTierBucket;
   resolvePanel(): Promise<AnalystPanelHandle | null>;
   onBeforeOpen?(): void;
+  onLauncherAvailabilityChange?(): void;
   /** Reconcile panel visibility & mobile category filtering after returning from the floating host. */
   onAfterRestore?(panelEl: HTMLElement): void;
 }
@@ -46,6 +50,7 @@ export interface AnalystOpenRequest {
 }
 
 interface DockedPanelHome {
+  panel: AnalystPanelHandle;
   panelEl: HTMLElement;
   homeParent: Node | null;
   homeMarker: HTMLElement | null;
@@ -132,6 +137,7 @@ export class AnalystFloatingHud {
   private actionPeek = false;
   private destroyed = false;
   private openGeneration = 0;
+  private cancelPendingOpen: (() => void) | null = null;
   private sessionToken = 0;
   /** Placements applied by action reveals whose Undo has not run yet, oldest first. */
   private liveReveals: Array<{ side: 'left' | 'right' | null; peek: boolean }> = [];
@@ -146,6 +152,8 @@ export class AnalystFloatingHud {
   private pendingMobileFocusTrap = false;
   private readonly mobileMediaQuery: MediaQueryList | null;
   private readonly onViewportChange: () => void;
+  private readonly onLauncherAvailabilityChange: () => void;
+  private readonly launcherVisibilityObserver: MutationObserver | null;
   private readonly onDocumentFocusIn: () => void;
   private readonly onKeyDown: (event: KeyboardEvent) => void;
 
@@ -318,11 +326,22 @@ export class AnalystFloatingHud {
         ? window.matchMedia(MOBILE_BREAKPOINT_QUERY)
         : null;
     this.onViewportChange = () => {
-      if (!this.destroyed && this.isOpen) {
+      if (this.destroyed) return;
+      if (this.isOpen) {
         this.syncViewportMode(this.mobileMediaQuery?.matches ?? isMobileViewport());
       }
+      this.onLauncherAvailabilityChange();
     };
     this.mobileMediaQuery?.addEventListener?.('change', this.onViewportChange);
+
+    this.onLauncherAvailabilityChange = () => this.options.onLauncherAvailabilityChange?.();
+    this.launcherVisibilityObserver = options.onLauncherAvailabilityChange
+      ? new MutationObserver(this.onLauncherAvailabilityChange)
+      : null;
+    // These attributes drive the fullscreen, playback and TV launcher hide rules.
+    this.launcherVisibilityObserver?.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    this.launcherVisibilityObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tv-mode'] });
+    window.addEventListener(ANALYTICS_OPT_IN_EVENT, this.onLauncherAvailabilityChange);
 
     this.onDocumentFocusIn = () => {
       if (!this.pendingMobileFocusTrap || this.destroyed || !this.isOpen) return;
@@ -343,6 +362,13 @@ export class AnalystFloatingHud {
     }) ?? null;
 
     this.refresh();
+  }
+
+  public getLauncherSurface(): 'mobile-strip' | 'floating-hud' | null {
+    const mobile = this.mobileMediaQuery?.matches ?? isMobileViewport();
+    const launcher = mobile ? this.mobileStripEl : this.dockEl;
+    if (!launcher.isConnected || window.getComputedStyle(launcher).display === 'none') return null;
+    return mobile ? 'mobile-strip' : 'floating-hud';
   }
 
   public getDockElement(): HTMLElement {
@@ -539,9 +565,10 @@ export class AnalystFloatingHud {
   ): Promise<boolean> {
     if (this.destroyed || request.signal?.aborted) return false;
 
+    this.cancelPendingOpen?.();
     const angle: AnalystEntryAngle = request.angle ?? 'open';
     const tier = this.options.getTier();
-    trackAnalystEntryClick({
+    const complete = trackAnalystEntryClick({
       surface: request.surface,
       angle,
       tier,
@@ -579,30 +606,43 @@ export class AnalystFloatingHud {
       if (this.destroyed || generation !== this.openGeneration || !this.isOpen) return;
       this.close('control', false);
     };
-    signal?.addEventListener('abort', onAbort, { once: true });
-
-    if (!this.docked) {
-      this.showLoadingPlaceholder();
-    }
-    this.refresh();
-
-    let panel: AnalystPanelHandle | null = null;
-    try {
-      panel = await this.options.resolvePanel();
-    } finally {
+    const finish = (outcome: AnalystAttemptOutcome): void => {
+      if (this.cancelPendingOpen !== cancel) return;
+      this.cancelPendingOpen = null;
       signal?.removeEventListener('abort', onAbort);
-    }
-    if (this.destroyed || !this.isOpen || generation !== this.openGeneration || signal?.aborted) {
+      complete(outcome);
+    };
+    const cancel = (): void => finish('cancelled');
+    this.cancelPendingOpen = cancel;
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) {
+      onAbort();
       return false;
     }
 
-    if (!panel) {
-      this.showUnavailableMessage();
-      return false;
-    }
+    const isCancelled = (): boolean =>
+      this.destroyed || !this.isOpen || generation !== this.openGeneration || Boolean(signal?.aborted);
 
-    this.dockPanel(panel);
-    this.refresh();
+    let panel: AnalystPanelHandle | null;
+    try {
+      if (!this.docked) this.showLoadingPlaceholder();
+      this.refresh();
+      panel = await this.options.resolvePanel();
+      if (isCancelled()) return false;
+      if (!panel) {
+        this.showUnavailableMessage();
+        finish('failed');
+        return false;
+      }
+
+      this.dockPanel(panel);
+      panel.setEntrySurface?.(request.surface);
+      this.refresh();
+      finish('succeeded');
+    } catch (error) {
+      finish(isCancelled() ? 'cancelled' : 'failed');
+      throw error;
+    }
 
     if (request.query && this.options.isPro()) {
       panel.submitBriefQuery?.(request.query);
@@ -619,6 +659,7 @@ export class AnalystFloatingHud {
   public close(origin: OverlayCloseOrigin = 'control', restoreFocus = true): void {
     if (!this.isOpen && !this.docked) return;
     this.openGeneration += 1;
+    this.cancelPendingOpen?.();
     this.sessionToken += 1;
     this.isOpen = false;
     this.lastSelectedLabel = null;
@@ -653,12 +694,15 @@ export class AnalystFloatingHud {
     if (this.destroyed) return;
     this.destroyed = true;
     this.openGeneration += 1;
+    this.cancelPendingOpen?.();
     this.sessionToken += 1;
     document.removeEventListener('keydown', this.onKeyDown);
     document.removeEventListener('focusin', this.onDocumentFocusIn);
     this.unsubscribeOverlayHistory?.();
     this.unsubscribeOverlayHistory = null;
     this.mobileMediaQuery?.removeEventListener?.('change', this.onViewportChange);
+    this.launcherVisibilityObserver?.disconnect();
+    window.removeEventListener(ANALYTICS_OPT_IN_EVENT, this.onLauncherAvailabilityChange);
     this.pendingMobileFocusTrap = false;
     this.resetActionPlacement();
     this.mobileFocusTrap?.deactivate({ restoreFocus: false });
@@ -778,6 +822,7 @@ export class AnalystFloatingHud {
     }
 
     this.docked = {
+      panel,
       panelEl,
       homeParent: homeParent !== this.bodyEl ? homeParent : null,
       homeMarker,
@@ -794,7 +839,8 @@ export class AnalystFloatingHud {
     if (!state) return;
     this.docked = null;
 
-    const { panelEl, homeParent, homeMarker } = state;
+    const { panel, panelEl, homeParent, homeMarker } = state;
+    panel.setEntrySurface?.('grid');
     panelEl.classList.remove('analyst-panel-docked');
 
     const markerParent = homeMarker?.parentNode ?? null;

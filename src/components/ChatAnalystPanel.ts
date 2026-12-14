@@ -9,6 +9,7 @@ import { chipsOnOneLine, parseImageryCredits, sourceChipLabel } from '@/utils/an
 import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
+import { isTimeoutOrAbortError } from '@/services/timeout-signal';
 import { getAuthState } from '@/services/auth-state';
 import { getEntitlementState, isEntitlementActive } from '@/services/entitlements';
 import {
@@ -31,6 +32,7 @@ import {
   bucketAnalystTier,
   trackAnalystControlAction,
   trackAnalystQuestionSent,
+  type AnalystEntrySurface,
 } from '@/services/analytics';
 import { h, isImeEnter, replaceChildren, setTrustedHtml } from '@/utils/dom-utils';
 import {
@@ -183,6 +185,7 @@ function enablePanelLabelFromOpenAction(label: string | undefined, panelId: stri
 export class ChatAnalystPanel extends Panel {
   private history: ChatMessage[] = [];
   private domainFocus = 'all';
+  private entrySurface: AnalystEntrySurface | 'grid' = 'grid';
   private streamAbort: AbortController | null = null;
   private streamGuard = new LatestRequestGuard();
   private isStreaming = false;
@@ -1003,6 +1006,10 @@ export class ChatAnalystPanel extends Panel {
     if (this.inputEl) this.inputEl.disabled = disabled;
   }
 
+  public setEntrySurface(surface: AnalystEntrySurface | 'grid'): void {
+    this.entrySurface = surface;
+  }
+
   async send(query: string): Promise<void> {
     if (this.isStreaming) return;
     this.isStreaming = true;
@@ -1019,11 +1026,11 @@ export class ChatAnalystPanel extends Panel {
     const requestUserId = requestAuthState.user?.id ?? null;
     const requestBelief = readClientEntitlementBelief(requestAuthState);
     const entitlement = getEntitlementState();
-    trackAnalystQuestionSent(bucketAnalystTier({
+    const complete = trackAnalystQuestionSent(bucketAnalystTier({
       planKey: isEntitlementActive(entitlement, Date.now()) ? (entitlement?.planKey ?? null) : null,
       accessGrant: readPremiumAccessGrant(requestAuthState),
       hasUser: Boolean(requestAuthState.user),
-    }));
+    }), this.entrySurface);
 
     this.setOptionsOpen(false);
     this.dismissWelcome();
@@ -1038,6 +1045,7 @@ export class ChatAnalystPanel extends Panel {
 
     const { bubble, body: streamingBody } = this.appendStreamingBubble();
     let accumulatedText = '';
+    let answerDelivered = false;
 
     const controller = new AbortController();
     const generation = this.streamGuard.begin();
@@ -1082,6 +1090,7 @@ export class ChatAnalystPanel extends Panel {
       accumulatedText = trimPartialCitationMarker(accumulatedText, { final: true });
       if (finished === 'done') {
         this.finalizeStreamingBubble(streamingBody, accumulatedText, true);
+        answerDelivered = accumulatedText.trim().length > 0;
         this.pushHistory(trimmedQuery, accumulatedText, this.answerCitations.get(streamingBody), this.answerImageryCredits.get(streamingBody));
         return;
       }
@@ -1093,18 +1102,18 @@ export class ChatAnalystPanel extends Panel {
       } else {
         this.finalizeStreamingBubble(streamingBody, '⚠ Response cut off. Try again.', false);
       }
-    } catch (err) {
+    } catch (error) {
       if (!this.streamGuard.isCurrent(generation)) return;
-      if (err instanceof Error && err.name === 'AbortError') {
-        if (accumulatedText) {
-          this.finalizeStreamingBubble(streamingBody, `${trimPartialCitationMarker(accumulatedText, { final: true })}\n\n*Response cut off.*`, true);
-        } else {
-          this.finalizeStreamingBubble(streamingBody, '⚠ Request cancelled.', false);
-        }
+      if (accumulatedText && (controller.signal.aborted || isTimeoutOrAbortError(error))) {
+        this.finalizeStreamingBubble(streamingBody, `${trimPartialCitationMarker(accumulatedText, { final: true })}\n\n*Response cut off.*`, true);
+      } else if (controller.signal.aborted) {
+        this.finalizeStreamingBubble(streamingBody, '⚠ Request cancelled.', false);
       } else {
         this.finalizeStreamingBubble(streamingBody, '⚠ Network error. Try again.', false);
       }
     } finally {
+      const cancelled = controller.signal.aborted || !this.streamGuard.isCurrent(generation);
+      complete(cancelled ? 'cancelled' : answerDelivered ? 'succeeded' : 'failed');
       // Only tear down the shared streaming state if we still OWN it. Every
       // exit path here follows an await, and clear() resets isStreaming, so a
       // user who clears mid-flight can start a second send before this block

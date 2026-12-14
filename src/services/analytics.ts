@@ -133,6 +133,7 @@ export { rememberLandingUtm };
 // ---------------------------------------------------------------------------
 
 export { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut };
+export const ANALYTICS_OPT_IN_EVENT = 'wm:analytics-opt-in';
 const UMAMI_DISABLED_KEY = 'umami.disabled';
 
 /**
@@ -167,6 +168,7 @@ function applyStoredAnalyticsChoice(): void {
   }
   initAnalytics();
   _syncIdentity();
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(ANALYTICS_OPT_IN_EVENT));
 }
 
 function onCloudPrefsApplied(event: Event): void {
@@ -253,6 +255,7 @@ type QueuedUmamiCall =
 type IdentifyCall = Extract<QueuedUmamiCall, { kind: 'identify' }>;
 
 const pendingUmamiCalls: QueuedUmamiCall[] = [];
+const sentAnalystDiscoveryKeys = new Set<string>();
 let umamiLoadScheduled = false;
 let umamiLoadStarted = false;
 let umamiLoadAttempts = 0;
@@ -316,7 +319,10 @@ const EVENTS = {
   // WM Analyst dashboard control & usage (#11508)
   'analyst-control-action': true,
   'analyst-question-sent': true,
+  'analyst-question-result': true,
   'analyst-entry-click': true,
+  'analyst-discovery-available': true,
+  'analyst-entry-result': true,
   // MCP
   'mcp-connect-attempt': true,
   'mcp-connect-success': true,
@@ -581,6 +587,12 @@ function queueUmamiCall(call: QueuedUmamiCall): void {
   pendingUmamiCalls.push(call);
 }
 
+function analystDiscoveryKey(call: QueuedUmamiCall): string | undefined {
+  if (call.kind === 'track' && call.event === 'analyst-discovery-available') {
+    return `${call.data?.tier}:${call.data?.surface}`;
+  }
+}
+
 function clearScheduledIdentityRetry(): void {
   if (identifyRetryTimer !== null) {
     clearTimeout(identifyRetryTimer);
@@ -744,6 +756,8 @@ function sendUmamiCall(call: QueuedUmamiCall): boolean {
       if (result && typeof (result as { catch?: unknown }).catch === 'function') {
         void (result as Promise<unknown>).catch(() => {});
       }
+      const discoveryKey = analystDiscoveryKey(call);
+      if (discoveryKey !== undefined) sentAnalystDiscoveryKeys.add(discoveryKey);
       return true;
     }
 
@@ -1294,16 +1308,66 @@ export function bucketAnalystTier(input: {
   return 'unknown';
 }
 
-export function trackAnalystQuestionSent(tier: AnalystTierBucket | string): void {
-  const safeTier: AnalystTierBucket = ANALYST_TIER_SET.has(tier) ? (tier as AnalystTierBucket) : 'unknown';
-  track('analyst-question-sent', { tier: safeTier });
+export function trackAnalystDiscoveryAvailable(
+  tier: 'anonymous' | 'free',
+  surface: 'mobile-strip' | 'floating-hud',
+): void {
+  if (isAnalyticsOptedOut()) return;
+  if (tier !== 'anonymous' && tier !== 'free') return;
+  if (surface !== 'mobile-strip' && surface !== 'floating-hud') return;
+  const deviceClass = surface === 'mobile-strip' ? 'mobile' : 'desktop';
+  const key = `${tier}:${surface}`;
+  // A queued event only suppresses duplicates while it is still in the queue.
+  if (sentAnalystDiscoveryKeys.has(key) || pendingUmamiCalls.some((call) => analystDiscoveryKey(call) === key)) return;
+  trackPrivacyRestricted('analyst-discovery-available', { tier, deviceClass, surface });
+}
+
+export type AnalystAttemptOutcome = 'succeeded' | 'failed' | 'cancelled';
+
+function trackAnalystAttempt(
+  startEvent: 'analyst-question-sent' | 'analyst-entry-click',
+  resultEvent: 'analyst-question-result' | 'analyst-entry-result',
+  dimensions: { tier: string; surface: string; angle?: string },
+): (outcome: AnalystAttemptOutcome) => void {
+  const crypto = globalThis.crypto;
+  const attemptId = crypto?.randomUUID?.()
+    ?? (crypto && Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, '0')).join(''));
+  const fields = { ...dimensions, deviceClass: analyticsDeviceClass() };
+  if (!attemptId) {
+    trackPrivacyRestricted(startEvent, fields);
+    return () => {};
+  }
+  const attempt = { ...fields, attemptId };
+  const start = performance.now();
+  trackPrivacyRestricted(startEvent, attempt);
+  let completed = false;
+  return (outcome) => {
+    if (completed) return;
+    completed = true;
+    trackPrivacyRestricted(resultEvent, {
+      ...attempt,
+      outcome: outcome === 'succeeded' || outcome === 'cancelled' ? outcome : 'failed',
+      durationMs: Math.max(0, Math.round(performance.now() - start)),
+    });
+  };
+}
+
+export function trackAnalystQuestionSent(
+  tier: AnalystTierBucket | string,
+  surface: string = 'grid',
+): (outcome: AnalystAttemptOutcome) => void {
+  return trackAnalystAttempt('analyst-question-sent', 'analyst-question-result', {
+    tier: ANALYST_TIER_SET.has(tier) ? tier : 'unknown',
+    surface: ANALYST_ENTRY_SURFACE_SET.has(surface) ? surface : 'grid',
+  });
 }
 
 export function trackAnalystEntryClick(props: {
   surface: AnalystEntrySurface | string;
   angle: AnalystEntryAngle | string;
   tier: AnalystTierBucket | string;
-}): void {
+}): (outcome: AnalystAttemptOutcome) => void {
   const surface: AnalystEntrySurface = ANALYST_ENTRY_SURFACE_SET.has(props.surface)
     ? (props.surface as AnalystEntrySurface)
     : 'floating-hud';
@@ -1313,7 +1377,7 @@ export function trackAnalystEntryClick(props: {
   const tier: AnalystTierBucket = ANALYST_TIER_SET.has(props.tier)
     ? (props.tier as AnalystTierBucket)
     : 'unknown';
-  track('analyst-entry-click', { surface, angle, tier });
+  return trackAnalystAttempt('analyst-entry-click', 'analyst-entry-result', { surface, angle, tier });
 }
 
 /**
@@ -1480,6 +1544,7 @@ export function resetAnalyticsForTesting(): void {
   accountRestoreSettledUserId = null;
   latestIdentityRevision = 0;
   proFunnelReplaysAwaitingDelivery = 0;
+  sentAnalystDiscoveryKeys.clear();
   layoutCustomizationsSent.clear();
   historyDemandSent.clear();
   resetLandingUtm();
