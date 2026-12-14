@@ -1,4 +1,4 @@
-import countryCentroids from '../../../scripts/data/country-centroids.json' with { type: 'json' };
+import countryCentroids from '../../../scripts/data/country-centroids.json';
 import { resolveCountryCode } from '../../../shared/country-code-resolve';
 import { haversineKm } from '../../../shared/geo-distance.js';
 import { normalizeIncidentText } from './classify';

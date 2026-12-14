@@ -188,3 +188,13 @@ it('distinguishes explicit zero longitude from an omitted radius coordinate', ()
   assert.throws(() => validateRadiusQuery(new Request(url)));
   validateRadiusQuery(new Request(url + '&lon=0'));
 });
+
+it('removes sensitive attribution links from snapshots and change payloads', async () => {
+  const record = pin('private');
+  const row = { ...record, sources: [{ ...record.sources[0]!, originalUrl: 'https://rail.example/42-W.-Oak-St?address=42' }] };
+  const snap = await executeListIncidents(queryDefaults, options([row]));
+  assert.equal(snap.incidents[0]?.sources[0]?.originalUrl, '');
+  const delta = await executeListIncidentChanges({ ...filters, checkpoint: snap.syncCheckpoint },
+    options([{ ...row, revision: 2 }]));
+  assert.equal(delta.changes[0]?.incident?.sources[0]?.originalUrl, '');
+});
