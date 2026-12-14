@@ -207,6 +207,9 @@ function createRedisByteMeter({ redisUrl, fetchImpl }) {
           req.end = function meteredEnd(chunk, ...args) {
             keep(chunk);
             call = recordRequest(path, sent.length > 0 ? sent.join('') : null);
+            // The request can outlive the upload while Redis replies. Keep
+            // only the accounting result in its closures during that wait.
+            sent.length = 0;
             return end.call(this, chunk, ...args);
           };
           req.on('response', (response) => {
