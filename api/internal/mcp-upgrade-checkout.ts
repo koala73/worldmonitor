@@ -37,6 +37,7 @@ import {
   MCP_FREE_UPGRADE_RETURN_URL,
   MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE,
 } from '../../shared/mcp-attribution';
+import { classifyAgentClient } from '../../shared/agent-client-source';
 import { type RequestReason, type WaitUntilCtx } from '../../server/_shared/usage';
 import {
   convexSiteUrl,
@@ -331,6 +332,7 @@ export async function mcpUpgradeCheckoutHandler(
     return finish(jsonResponse({ error: 'SERVICE_UNAVAILABLE', message: 'Checkout service is temporarily unavailable.' }, 503, { 'Retry-After': '5' }));
   }
 
+  const mcpClientSource = classifyAgentClient(verdict.clientName);
   try {
     const resp = await deps.fetch(`${siteUrl}/relay/create-checkout`, {
       method: 'POST',
@@ -347,6 +349,7 @@ export async function mcpUpgradeCheckoutHandler(
         returnUrl: MCP_FREE_UPGRADE_RETURN_URL,
         checkoutChannel: 'mcp',
         attributionSource: MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE,
+        ...(mcpClientSource ? { mcpClientSource } : {}),
       }),
       signal: AbortSignal.timeout(15_000),
     });

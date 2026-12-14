@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
-import { MCP_ATTRIBUTION_SOURCE } from "../../shared/mcp-attribution";
+import { MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE } from "../../shared/mcp-attribution";
 import {
   adminCorporateExpansionHtml,
   adminNewSubscriptionHtml,
@@ -89,6 +89,7 @@ const CONVERSION_LABELS = [
   "Landing Page:",
   "First Visit:",
   "MCP Funnel:",
+  "MCP Client:",
   "Referral:",
   "Billing Country:",
   "Account First Seen:",
@@ -130,7 +131,8 @@ describe("admin new-subscription email: conversion context", () => {
         wm_acq_referrer: "t.co",
         wm_acq_landing: "pricing",
         wm_acq_first_seen: "2026-03-11",
-        wm_attribution: MCP_ATTRIBUTION_SOURCE,
+        wm_attribution: MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE,
+        wm_mcp_client: "claude",
         affonso_referral: "friend42",
       },
       billing: { country: "LB", city: "Beirut", street: "x", state: "x", zipcode: "x" },
@@ -144,11 +146,35 @@ describe("admin new-subscription email: conversion context", () => {
     expect(html).toMatch(/Referrer:<\/td><td[^>]*>t\.co</);
     expect(html).toMatch(/Landing Page:<\/td><td[^>]*>pricing</);
     expect(html).toMatch(/First Visit:<\/td><td[^>]*>2026-03-11 \(10 days before purchase\) in this browser; the account is older</);
-    expect(html).toMatch(new RegExp(`MCP Funnel:</td><td[^>]*>${MCP_ATTRIBUTION_SOURCE}<`));
+    expect(html).toMatch(new RegExp(`MCP Funnel:</td><td[^>]*>${MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE}<`));
+    expect(html).toMatch(/MCP Client:<\/td><td[^>]*>Claude</);
     expect(html).toMatch(/Referral:<\/td><td[^>]*>friend42 \(referrer@example\.com\)</);
     expect(html).toMatch(/Billing Country:<\/td><td[^>]*>LB</);
     expect(html).toMatch(/Account First Seen:<\/td><td[^>]*>2026-02-14 \(35 days before purchase\)</);
     expect(html).not.toContain("not captured");
+  });
+
+  test.each([
+    { source: undefined, connected: "cursor", expected: "Cursor (connected client)" },
+    { source: "other", connected: undefined, expected: "Other MCP client" },
+    { source: "<malformed>", connected: undefined, expected: "not captured" },
+    { source: undefined, connected: undefined, expected: "not captured" },
+  ])("shows MCP client evidence as $expected", async ({ source, connected, expected }) => {
+    const sends = mockResend();
+    const t = convexTest(schema, modules);
+    await seedPlan(t);
+    await activate(t, {
+      metadata: {
+        wm_user_id: "user_buyer",
+        wm_attribution: MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE,
+        ...(source ? { wm_mcp_client: source } : {}),
+        ...(connected ? { wm_mcp_connected_client: connected } : {}),
+      },
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const html = sends().find((send) => send.subject.startsWith("[WM] New User Subscribed"))?.html;
+    expect(html?.match(/MCP Client:<\/td><td[^>]*>([^<]+)</)?.[1]).toBe(expected);
   });
 
   test("the customer welcome email carries none of the conversion rows", async () => {
@@ -161,7 +187,8 @@ describe("admin new-subscription email: conversion context", () => {
         wm_user_id: "user_buyer",
         wm_acq_source: "twitter",
         wm_acq_referrer: "t.co",
-        wm_attribution: MCP_ATTRIBUTION_SOURCE,
+        wm_attribution: MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE,
+        wm_mcp_client: "claude",
         affonso_referral: "friend42",
       },
       billing: { country: "LB" },
