@@ -173,8 +173,14 @@ export function toProtoLocation(record: IncidentRecord): ProtoIncidentLocation {
   };
 }
 
-export function toProtoIncident(record: IncidentRecord): Incident {
+export function toProtoIncident(
+  record: IncidentRecord,
+  revokedUrls?: ReadonlySet<string>,
+): Incident {
   const confidence = normalizeConfidenceForRead(record);
+  const visibleSources = revokedUrls && revokedUrls.size > 0
+    ? record.sources.filter((src) => !(src.originalUrl && revokedUrls.has(src.originalUrl)))
+    : record.sources;
   return {
     id: record.id,
     revision: record.revision,
@@ -186,7 +192,7 @@ export function toProtoIncident(record: IncidentRecord): Incident {
     confidence,
     corroboration: {
       independentFamilyCount: record.corroboration.independentFamilyCount,
-      totalReportCount: record.corroboration.totalReportCount,
+      totalReportCount: visibleSources.length,
       families: [...record.corroboration.families],
       hasOfficialConfirmation: record.corroboration.hasOfficialConfirmation,
       hasLowConfidenceOnly: record.corroboration.hasLowConfidenceOnly,
@@ -210,7 +216,7 @@ export function toProtoIncident(record: IncidentRecord): Incident {
       expiresAt: record.timestamps.expiresAt ?? 0,
     },
     location: toProtoLocation(record),
-    sources: record.sources.map((src) => ({
+    sources: visibleSources.map((src) => ({
       reportId: src.reportId,
       source: src.source,
       publisherFamily: src.publisherFamily,
@@ -328,7 +334,7 @@ export class RedisIncidentDataSource implements IncidentDataSource {
       }
     }
 
-    const storeUnavailable = store === null && sourceObservations.size === 0 && metaFallbackAt === null;
+    const storeUnavailable = store === null || !Array.isArray(store.incidents);
 
     return {
       records,
