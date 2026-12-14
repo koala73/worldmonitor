@@ -1019,11 +1019,12 @@ it('dispatches enabled notification rules through the default store, signed pinn
   const { encrypt } = require('../scripts/lib/crypto.cjs');
   const transport = require('../scripts/lib/notification-webhook-ssrf.cjs');
   const destination = 'https://receiver.example/secret-path';
-  const rule = { userId: 'user', enabled: true, variant: 'full', channels: ['webhook'], eventTypes: ['incident_update'], countries: ['FR'] };
+  const rule = { userId: 'user', enabled: true, variant: 'full', channels: ['webhook'], eventTypes: ['incident_update'], countries: ['FR'], updatedAt: BASE_NOW };
   const channel = { userId: 'user', _id: 'channel', verified: true, channelType: 'webhook', linkedAt: BASE_NOW,
     webhookEnvelope: encrypt(destination), webhookSecret: encrypt('signing-secret') };
   let tier = 1;
   let dailyLimit: number | null = 0;
+  const progressByKey = new Map<string, string>();
   let progress = '';
   let error = '';
   let records: IncidentRecord[] = [];
@@ -1057,7 +1058,8 @@ it('dispatches enabled notification rules through the default store, signed pinn
     if (path.includes('incidents:webhooks:')) {
       assert.match(path, /^\/get\/preview:12345678:incidents:webhooks:/);
       if (error === 'read') return Response.json({ error: 'unavailable' });
-      return Response.json({ result: progress || null });
+      const key = path.slice('/get/'.length);
+      return Response.json({ result: progressByKey.get(key) ?? null });
     }
     if (path === '/') {
       const [command, key, value] = JSON.parse(String(init.body));
@@ -1065,6 +1067,7 @@ it('dispatches enabled notification rules through the default store, signed pinn
       assert.match(key, /^preview:12345678:incidents:webhooks:/);
       if (error === 'write') return Response.json({ error: 'unavailable' });
       progress = value;
+      progressByKey.set(key, value);
       return Response.json({ result: 'OK' });
     }
     return Response.json({ result: null });
@@ -1101,4 +1104,10 @@ it('dispatches enabled notification rules through the default store, signed pinn
   assert.equal(JSON.parse(progress).state.enabled, false);
   await run();
   assert.deepEqual(sent, ['fr', 'fr']);
+  // Restoring/re-saving the rule bumps updatedAt, starting fresh progress instead of reusing the disabled/expired key
+  rule.updatedAt = BASE_NOW + 1000;
+  const restored = await run();
+  assert.equal(restored.summaries.length, 1);
+  assert.equal(restored.summaries[0]?.checkpointAdvanced, true);
+  assert.equal(JSON.parse(progress).state.enabled, true);
 });
