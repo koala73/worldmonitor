@@ -16729,7 +16729,7 @@ button.popup-link {
     position: relative;
     height: 32px;
     padding: 0 10px;
-    font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+    font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
     line-height: 1;
   }
 
