@@ -202,6 +202,48 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       const srcRow = sources.rows.find((r) => r.label === "Trial sources");
       expect(srcRow?.value).toBe("D0 77 · S0 18 · S1 3 · Soft-wall 4 · Settings 3");
     }
+
+    // Payment-history truncation (`paymentTimingTruncated: true`, `truncated: false`) does NOT block PASS/KILL return-lift verdict
+    const paymentTruncReadout: LifecycleExperimentReadout = {
+      ...readout,
+      truncated: false,
+      paymentTimingTruncated: true,
+      treatment: {
+        ...treatment,
+        matureDay8: 200,
+        returnedDay8: 80,
+        paidTimingUnclassified: 1,
+      },
+      holdout: {
+        ...holdout,
+        matureDay8: 50,
+        returnedDay8: 10,
+      },
+      day8ReturnComparison: computeReturnLift({ returned: 80, mature: 200 }, { returned: 10, mature: 50 }),
+    };
+    const paymentTruncEv = evaluateLifecycleReadout(
+      okAdapterResult("convex-table", paymentTruncReadout),
+      { period: "2026-W52", now: Date.parse("2026-12-21T14:35:00Z") },
+    );
+    expect(paymentTruncEv.verdict).toBe("PASS");
+    const caveatSlot = paymentTruncEv.detailSlots.find(
+      (s) => s.kind === "alert_card" && s.label === "Experiment caveats",
+    );
+    expect(caveatSlot?.kind).toBe("alert_card");
+    if (caveatSlot?.kind === "alert_card") {
+      expect(caveatSlot.lines.join(" ")).toContain("Payment event history cap reached for 1 account(s)");
+      expect(caveatSlot.lines.join(" ")).not.toContain("Pagination cap reached; counts below are lower bounds.");
+    }
+    const paymentTruncFunnel = paymentTruncEv.detailSlots.find(
+      (s) => s.kind === "table" && s.title === "Cohort funnel (80/20 split)",
+    );
+    if (paymentTruncFunnel?.kind === "table") {
+      expect(paymentTruncFunnel.rows).toContainEqual([
+        "  ↳ Trial → paid (timing unclassified)",
+        "1/105 (1.0%)",
+        "0/0 (n/a)",
+      ]);
+    }
   });
 
   test("#11616 lifecycle-experiment parity: mature lift, early sample, wind-down, and holdout-leak immediate alert", () => {

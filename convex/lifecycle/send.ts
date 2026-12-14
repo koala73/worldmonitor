@@ -437,7 +437,7 @@ export async function evaluateLifecycleEligibility(
       if (now < user.firstSeenAt + LIFECYCLE_S1_DELAY_MS) {
         return reject("not_due", true);
       }
-      if (mode === "scan" && now >= user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS) {
+      if (now >= user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS) {
         return reject("window_closed", false);
       }
       const [trial, follow] = await Promise.all([
@@ -453,6 +453,7 @@ export async function evaluateLifecycleEligibility(
           .first(),
       ]);
       if (trial || follow) return reject("already_activated", false);
+      if (mode === "scan") return { ok: true, userId, stage, email };
       const trialEligibility = await isDigestTrialEligible(
         ctx,
         userId,

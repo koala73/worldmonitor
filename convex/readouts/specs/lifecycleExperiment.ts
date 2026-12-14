@@ -252,9 +252,17 @@ export function evaluateLifecycleReadout(
       ],
     });
   }
-  if (r.truncated || highBounce) {
+  const unclassifiedPaymentTiming =
+    (treatment.paidTimingUnclassified ?? 0) + (holdout.paidTimingUnclassified ?? 0);
+  const hasPaymentTimingGap = Boolean(r.paymentTimingTruncated) || unclassifiedPaymentTiming > 0;
+  if (r.truncated || hasPaymentTimingGap || highBounce) {
     const lines: string[] = [];
     if (r.truncated) lines.push("Pagination cap reached; counts below are lower bounds.");
+    if (hasPaymentTimingGap) {
+      lines.push(
+        `Payment event history cap reached for ${unclassifiedPaymentTiming} account(s); trial-to-paid timing is left unclassified for incomplete histories.`,
+      );
+    }
     if (highBounce) {
       lines.push(
         `Bounce/complaint rate is ${fmtPct(treatment.bouncedOrComplained, treatment.enrolled)} (${treatment.bouncedOrComplained}/${treatment.enrolled}).`,
@@ -293,6 +301,15 @@ export function evaluateLifecycleReadout(
     ["  ↳ Trial → paid [0, 2h)", ratioCell(treatment.paidWithTrialWithin2h, treatment.trialStarted), ratioCell(holdout.paidWithTrialWithin2h, holdout.trialStarted)],
     ["  ↳ Trial → paid [2h, expiry)", ratioCell(treatment.paidWithTrialBeforeExpiry, treatment.trialStarted), ratioCell(holdout.paidWithTrialBeforeExpiry, holdout.trialStarted)],
     ["  ↳ Expired trial → paid (>= expiry)", ratioCell(treatment.paidAfterTrialExpired, treatment.trialExpired), ratioCell(holdout.paidAfterTrialExpired, holdout.trialExpired)],
+    ...(unclassifiedPaymentTiming > 0
+      ? [
+          [
+            "  ↳ Trial → paid (timing unclassified)",
+            ratioCell(treatment.paidTimingUnclassified, treatment.trialStarted),
+            ratioCell(holdout.paidTimingUnclassified, holdout.trialStarted),
+          ],
+        ]
+      : []),
     ["Unsubscribed", cohortCell(treatment.unsubscribed, treatment.enrolled), cohortCell(holdout.unsubscribed, holdout.enrolled)],
     ["Bounced / complained", cohortCell(treatment.bouncedOrComplained, treatment.enrolled), cohortCell(holdout.bouncedOrComplained, holdout.enrolled)],
   ];

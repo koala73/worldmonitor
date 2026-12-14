@@ -763,21 +763,103 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         rawPayload: {},
         occurredAt: trialEnd + DAY_MS,
       });
+
+      // 9. Complimentary Pro grant without any purchase -> counted in active `paid` access, excluded from paid conversions & timing buckets
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "u_comp_only_trial",
+        cohort: "treatment",
+        enrolledAt: ENROLL_BASE,
+        emailVerifiedAt: ENROLL_BASE,
+        verifiedEmail: "u_comp_only_trial@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("digestTrials", {
+        userId: "u_comp_only_trial",
+        startedAt: trialStart,
+        endsAt: trialEnd,
+        source: "s1",
+      });
+      await ctx.db.insert("entitlements", {
+        userId: "u_comp_only_trial",
+        planKey: "pro_monthly",
+        features: getEntitlementFeatures("pro_monthly"),
+        validUntil: READOUT_NOW + 30 * DAY_MS,
+        compUntil: READOUT_NOW + 30 * DAY_MS,
+        compPlanKey: "pro_monthly",
+        updatedAt: trialStart + HOUR_MS,
+      });
+
+      // 10. Complimentary Pro grant created at trial + 1h alongside a real post-expiry purchase -> classified by purchase timestamp, never comp creation time
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "u_comp_then_bought",
+        cohort: "treatment",
+        enrolledAt: ENROLL_BASE,
+        emailVerifiedAt: ENROLL_BASE,
+        verifiedEmail: "u_comp_then_bought@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("digestTrials", {
+        userId: "u_comp_then_bought",
+        startedAt: trialStart,
+        endsAt: trialEnd,
+        source: "s1",
+      });
+      await ctx.db.insert("entitlements", {
+        userId: "u_comp_then_bought",
+        planKey: "pro_monthly",
+        features: getEntitlementFeatures("pro_monthly"),
+        validUntil: READOUT_NOW + 60 * DAY_MS,
+        compUntil: READOUT_NOW + 60 * DAY_MS,
+        compPlanKey: "pro_monthly",
+        updatedAt: trialEnd + DAY_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_comp_then_bought",
+        dodoPaymentId: "pay_after_comp",
+        type: "charge",
+        amount: 2999,
+        currency: "USD",
+        status: "succeeded",
+        planKey: "pro_pass_30d",
+        rawPayload: {},
+        occurredAt: trialEnd + DAY_MS,
+      });
     });
     vi.setSystemTime(READOUT_NOW);
 
     const readout = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {});
+    expect(readout.truncated).toBe(false);
+    expect(readout.paymentTimingTruncated).toBe(false);
     expect(readout.treatment).toMatchObject({
-      enrolled: 8,
-      trialStarted: 8,
-      trialExpired: 8,
-      trialSourceS1: 8,
-      paid: 8,
+      enrolled: 10,
+      trialStarted: 10,
+      trialExpired: 10,
+      trialSourceS1: 10,
+      paid: 10, // includes u_comp_only_trial active Pro access
       paidWithoutTrial: 0,
-      paidWithTrial: 8,
+      paidWithTrial: 9, // excludes u_comp_only_trial (no purchase)
       paidWithTrialWithin2h: 1, // u_2h_minus_1 only
       paidWithTrialBeforeExpiry: 2, // u_exact_2h + u_before_end
-      paidAfterTrialExpired: 4, // u_at_end + u_refund_past_50 + u_refunded_sub + u_same_sub_renewed
+      paidAfterTrialExpired: 5, // u_at_end + u_refund_past_50 + u_refunded_sub + u_same_sub_renewed + u_comp_then_bought
+      paidTimingUnclassified: 0,
+    });
+
+    // When overflow payment history hits maxPaymentEventsPages before finishing (page 1 has trial+1h charge, page 2 has refund + post-expiry pass):
+    // - cohort enrollment `truncated` stays false
+    // - `paymentTimingTruncated` is true
+    // - u_refund_past_50's timing is left unclassified instead of falsely inflating [0, 2h)
+    const paymentCapped = await t.action(
+      internal.lifecycle.readout.getLifecycleExperimentReadout,
+      { maxPaymentEventsPages: 1 },
+    );
+    expect(paymentCapped.truncated).toBe(false);
+    expect(paymentCapped.treatmentTruncated).toBe(false);
+    expect(paymentCapped.paymentTimingTruncated).toBe(true);
+    expect(paymentCapped.treatment).toMatchObject({
+      paid: 10,
+      paidWithTrial: 9,
+      paidWithTrialWithin2h: 1, // NOT 2 — truncated u_refund_past_50 is excluded from [0, 2h)
+      paidWithTrialBeforeExpiry: 2,
+      paidAfterTrialExpired: 4, // u_refund_past_50 moved to paidTimingUnclassified
+      paidTimingUnclassified: 1,
     });
   });
 });

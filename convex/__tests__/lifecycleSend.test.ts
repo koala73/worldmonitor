@@ -247,6 +247,71 @@ describe("signup lifecycle Resend sender (#11549)", () => {
     expect(ledger?.payload).toBeUndefined();
   });
 
+  test("sendLifecycleEmail sends claimed S1 at 119h, refuses S1 past the 120h window_closed ceiling, and withdraws if a retry crosses 120h", async () => {
+    const HOUR_MS = 60 * 60 * 1000;
+    const baseNow = POST_LAUNCH_NOW + 6 * 24 * HOUR_MS;
+    vi.setSystemTime(baseNow);
+
+    // 1. Eligible at 119h (< 120h) -> sends
+    const t119 = convexTest(schema, modules);
+    const u119 = await findTreatmentUserId("user_s1_119h_ok");
+    await seedClaimedLifecycleUser(t119, {
+      userId: u119,
+      email: "u119@worldmonitor-inbox.io",
+      stage: "s1",
+      firstSeenAt: baseNow - 119 * HOUR_MS,
+    });
+    const okSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "re_119h" }), { status: 200 }));
+    const res119 = await t119.action(internal.lifecycle.send.sendLifecycleEmail, {
+      userId: u119,
+      stage: "s1",
+    });
+    expect(res119).toEqual({ sent: true });
+    expect(okSpy).toHaveBeenCalledTimes(1);
+    okSpy.mockRestore();
+
+    // 2. Queued claim sent at 121h (>= 120h) -> stopped with window_closed before provider POST
+    const t121 = convexTest(schema, modules);
+    const u121 = await findTreatmentUserId("user_s1_121h_closed");
+    await seedClaimedLifecycleUser(t121, {
+      userId: u121,
+      email: "u121@worldmonitor-inbox.io",
+      stage: "s1",
+      firstSeenAt: baseNow - 121 * HOUR_MS,
+    });
+    const closedSpy = vi.spyOn(globalThis, "fetch");
+    const res121 = await t121.action(internal.lifecycle.send.sendLifecycleEmail, {
+      userId: u121,
+      stage: "s1",
+    });
+    expect(res121).toEqual({ sent: false, reason: "window_closed" });
+    expect(closedSpy).not.toHaveBeenCalled();
+    closedSpy.mockRestore();
+
+    // 3. Initial attempt at 119.5h hits 429 and clock crosses 120h before retry -> stillWanted withdraws with window_closed
+    const tCross = convexTest(schema, modules);
+    const uCross = await findTreatmentUserId("user_s1_cross_120h");
+    await seedClaimedLifecycleUser(tCross, {
+      userId: uCross,
+      email: "ucross@worldmonitor-inbox.io",
+      stage: "s1",
+      firstSeenAt: baseNow - 119 * HOUR_MS - 30 * 60_000,
+    });
+    const crossSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      vi.setSystemTime(baseNow + HOUR_MS); // advances age to 120.5h
+      return new Response("rate limited", { status: 429 });
+    });
+    const resCross = await tCross.action(internal.lifecycle.send.sendLifecycleEmail, {
+      userId: uCross,
+      stage: "s1",
+    });
+    expect(resCross).toEqual({ sent: false, reason: "window_closed" });
+    expect(crossSpy).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(POST_LAUNCH_NOW);
+  });
+
   test("skips reserved test domains before hitting Resend and aborts if user upgraded to Pro", async () => {
     const t = convexTest(schema, modules);
     const reservedUser = await findTreatmentUserId("user_reserved_domain");
