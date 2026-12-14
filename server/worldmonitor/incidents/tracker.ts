@@ -459,9 +459,10 @@ export class IncidentTracker {
     report: RawIncidentReport,
     classified: ClassifiedReport,
     location: IncidentLocation,
-  ): IncidentRecord | undefined {
+  ): { readonly match?: IncidentRecord; readonly ambiguous?: boolean } {
     if (report.targetIncidentId) {
-      return this.resolveTargetIncident(asIncidentId(report.targetIncidentId));
+      const target = this.resolveTargetIncident(asIncidentId(report.targetIncidentId));
+      return target ? { match: target } : {};
     }
 
     const incomingTime = effectiveEventTime(report);
@@ -482,7 +483,7 @@ export class IncidentTracker {
       );
       if (report.externalEventKey) {
         const incomingKey = normalizeIncidentText(report.externalEventKey);
-        if (existingKeys.has(incomingKey)) return inc;
+        if (existingKeys.has(incomingKey)) return { match: inc };
         continue;
       }
 
@@ -518,7 +519,7 @@ export class IncidentTracker {
       candidates.push(inc);
     }
 
-    if (candidates.length === 0) return undefined;
+    if (candidates.length === 0) return {};
     const isLifecycleUpdate =
       isCorrectionOrDenial ||
       classified.lifecycleSignal === 'resolved' ||
@@ -530,17 +531,21 @@ export class IncidentTracker {
         if (byClass.length > 0) narrowed = byClass;
       }
       if (classified.impact.disruptedServices.length > 0) {
-        narrowed = narrowed.filter(
-          (c) =>
-            c.impact.disruptedServices.length === 0 ||
-            c.impact.disruptedServices.some((s) => classified.impact.disruptedServices.includes(s)),
+        const exactService = narrowed.filter((c) =>
+          c.impact.disruptedServices.some((s) => classified.impact.disruptedServices.includes(s)),
         );
+        if (exactService.length > 0) {
+          narrowed = exactService;
+        } else {
+          narrowed = narrowed.filter((c) => c.impact.disruptedServices.length === 0);
+        }
       }
-      if (narrowed.length !== 1) return undefined;
-      return narrowed[0];
+      if (narrowed.length > 1) return { ambiguous: true };
+      if (narrowed.length === 0) return {};
+      return { match: narrowed[0] };
     }
     candidates.sort((a, b) => a.id.localeCompare(b.id));
-    return candidates[0];
+    return { match: candidates[0] };
   }
 
   private buildIncidentFromReports(
@@ -732,10 +737,14 @@ export class IncidentTracker {
       }
     }
 
-    const matched = this.findMatchingIncident(report, classified, location);
+    const { match: matched, ambiguous } = this.findMatchingIncident(report, classified, location);
 
     this.ingestedReportIds.add(reportId);
     this.reportSnapshots.set(reportId, report);
+
+    if (ambiguous) {
+      return { status: 'excluded', classified };
+    }
 
     if (!matched) {
       if (
@@ -743,7 +752,10 @@ export class IncidentTracker {
         classified.incidentClass === 'unknown' &&
         classified.impact.disruptedServices.length === 0 &&
         classified.impact.evacuation === 'unknown' &&
-        classified.impact.closureArea === 'unknown'
+        classified.impact.closureArea === 'unknown' &&
+        classified.impact.casualties.fatalities === 'unknown' &&
+        classified.impact.casualties.injuries === 'unknown' &&
+        classified.impact.affectedPopulation === 'unknown'
       ) {
         return { status: 'excluded', classified };
       }

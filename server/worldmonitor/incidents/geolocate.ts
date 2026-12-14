@@ -670,7 +670,10 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
   const labelRedaction = report.providerGeometry?.label
     ? redactPersonalAddress(report.providerGeometry.label)
     : { sanitized: '', redacted: false };
-  const redactedPersonalAddress = bodyRedaction.redacted || labelRedaction.redacted;
+  const secondaryLabelRedacted = (report.secondaryGeometries ?? []).some(
+    (g) => Boolean(g.label && redactPersonalAddress(g.label).redacted),
+  );
+  const redactedPersonalAddress = bodyRedaction.redacted || labelRedaction.redacted || secondaryLabelRedacted;
 
   const normBody = normalizeIncidentText(bodyRedaction.sanitized);
   const { entries: matchedPlaces, conflictNote: disambiguationConflict } = findPlacesInEvidence(report, normBody);
@@ -745,6 +748,9 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
         singleMatchedLocality.coordinates.longitude,
       ) > 50
     ) {
+      const conflictNote = redactedPersonalAddress
+        ? `Redacted provider coordinates conflict with reported locality ${singleMatchedLocality.name}.`
+        : `Provider coordinates (${point.latitude.toFixed(2)}, ${point.longitude.toFixed(2)}) conflict with reported locality ${singleMatchedLocality.name}.`;
       return {
         precision: 'unknown',
         label: `Conflicting location evidence (${singleMatchedLocality.name} vs provider coordinates)`,
@@ -753,7 +759,7 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
         approximate: true,
         eligibleForPreciseMapQuery: false,
         redactedPersonalAddress,
-        conflictNote: `Provider coordinates (${point.latitude.toFixed(2)}, ${point.longitude.toFixed(2)}) conflict with reported locality ${singleMatchedLocality.name}.`,
+        conflictNote,
       };
     }
 
@@ -779,10 +785,11 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
       const safeNearest =
         nearest && (!explicitCountry || nearest.countryCode === explicitCountry) ? nearest : undefined;
       if (!safeNearest) {
+        const fallbackCountry = explicitCountry ?? (countryCode !== 'XX' ? countryCode : undefined);
         return {
           precision: 'unknown',
-          label: countryCode !== 'XX' ? `Redacted address in ${countryCode}` : 'Redacted address',
-          ...(countryCode !== 'XX' ? { countryCode } : {}),
+          label: fallbackCountry ? `Redacted address in ${fallbackCountry}` : 'Redacted address',
+          ...(fallbackCountry ? { countryCode: fallbackCountry } : {}),
           provenance: 'missing',
           approximate: true,
           eligibleForPreciseMapQuery: false,
