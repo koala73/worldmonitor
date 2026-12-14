@@ -242,8 +242,8 @@ function extractAffectedPopulation(report: RawIncidentReport, normText: string):
   ) {
     return Math.round(report.affectedPopulation);
   }
-  const popMatch = normText.match(
-    /\b(\d{1,3}(?:[\s,]\d{3})+|\d{2,6})\s+(?:residents?|people|persons?|inhabitants?|homes?|households?|customers?|passengers?|commuters?|habitants?|personnes?|foyers?|clients?|passagers?|voyageurs?|evacuees?)\b/,
+  const popMatch = normText.slice(0, 8192).match(
+    /\b(\d{1,3}(?:[\s,]\d{3}){1,3}|\d{2,6})\s+(?:residents?|people|persons?|inhabitants?|homes?|households?|customers?|passengers?|commuters?|habitants?|personnes?|foyers?|clients?|passagers?|voyageurs?|evacuees?)\b/,
   );
   if (popMatch?.[1]) {
     const n = parseNumberToken(popMatch[1]);
@@ -269,7 +269,7 @@ function extractCasualties(
     if (/\b(?:no fatalities|no deaths|aucun mort|aucun deces|zero fatalities)\b/.test(normText)) {
       fatalities = 0;
     } else {
-      const m = normText.match(/\b(\d+)\s+(?:killed|dead|deaths|fatalities|morts?|deces|tues?)\b/);
+      const m = normText.slice(0, 8192).match(/\b(\d{1,3}(?:[\s,]\d{3}){1,3}|\d+)\s+(?:killed|dead|deaths|fatalities|morts?|deces|tues?)\b/);
       if (m?.[1]) {
         const n = parseNumberToken(m[1]);
         if (n !== null) fatalities = n;
@@ -281,7 +281,7 @@ function extractCasualties(
     if (/\b(?:no injuries|aucun blesse|zero injuries)\b/.test(normText)) {
       injuries = 0;
     } else {
-      const m = normText.match(/\b(\d+)\s+(?:injured|wounded|blesses?)\b/);
+      const m = normText.slice(0, 8192).match(/\b(\d{1,3}(?:[\s,]\d{3}){1,3}|\d+)\s+(?:injured|wounded|blesses?)\b/);
       if (m?.[1]) {
         const n = parseNumberToken(m[1]);
         if (n !== null) injuries = n;
@@ -549,7 +549,7 @@ export function classifyReport(
   } else if (
     STANDALONE_RESOLUTION_RE.test(normText) ||
     REOPENING_RE.test(normText) ||
-    (Boolean(report.targetIncidentId) && RESOLUTION_RE.test(normText))
+    (Boolean(report.targetIncidentId) && (RESOLUTION_RE.test(normText) || Boolean(report.lifecycleHint)))
   ) {
     inclusion = {
       included: true,
@@ -636,7 +636,7 @@ export function computeCorroboration(
   const nonLowConfidenceReports: RawIncidentReport[] = [];
   let hasOfficialConfirmation = false;
   for (const r of reports) {
-    const c = classifiedById.get(r.reportId);
+    const c = classifiedById.get(asReportId(r.reportId));
     if (c?.authority === 'official') hasOfficialConfirmation = true;
     if (!c?.isLowConfidenceSignal) nonLowConfidenceReports.push(r);
   }
@@ -669,7 +669,7 @@ export function computeCorroboration(
   }));
 
   const baseFamilyOf = (item: (typeof syndicationInputs)[number]): string => {
-    const c = classifiedById.get(item.report.reportId);
+    const c = classifiedById.get(asReportId(item.report.reportId));
     if (c?.syndicatedFrom) return c.syndicatedFrom;
     return c?.publisherFamily ?? publisherFamilyForItem(item);
   };

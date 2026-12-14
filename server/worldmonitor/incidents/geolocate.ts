@@ -581,6 +581,7 @@ function nearestGazetteerEntry(point: GeoPoint): GazetteerEntry | undefined {
 
 function isPublisherHqFallback(
   point: GeoPoint,
+  geom: ProviderGeometryInput,
   report: RawIncidentReport,
   matchedPlaces: readonly GazetteerEntry[],
 ): boolean {
@@ -588,7 +589,7 @@ function isPublisherHqFallback(
   if (!isValidCoordinate(hq)) return false;
   const distToHq = haversineKm(point.latitude, point.longitude, hq.latitude, hq.longitude);
   if (distToHq > 0.25) return false;
-  if (report.providerGeometry?.provenance === 'official_notice') return false;
+  if (geom.provenance === 'official_notice') return false;
   // If text names a place far from the publisher HQ, the geometry is an HQ fallback.
   if (matchedPlaces.length === 0) return true;
   return matchedPlaces.every(
@@ -641,7 +642,7 @@ function validateProviderGeometry(
   if (!isValidCoordinate({ latitude: geom.latitude, longitude: geom.longitude })) {
     return { valid: null, rejectedReason: 'Rejected invalid or zero coordinates from provider geometry.' };
   }
-  if (isPublisherHqFallback({ latitude: geom.latitude, longitude: geom.longitude }, report, matchedPlaces)) {
+  if (isPublisherHqFallback({ latitude: geom.latitude, longitude: geom.longitude }, geom, report, matchedPlaces)) {
     return { valid: null, rejectedReason: 'Rejected coordinates matching publisher headquarters fallback.' };
   }
   return { valid: geom };

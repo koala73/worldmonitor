@@ -214,23 +214,35 @@ function pickBestLocation(
   existingLocation?: IncidentLocation,
 ): IncidentLocation {
   const classifiedById = new Map(classified.map((c) => [c.reportId, c]));
-  // Corrections take precedence over earlier locations (most recent correction wins).
+  // Corrections take precedence over earlier locations (most recent evidence time wins).
   const corrections = reports
     .filter((r) => {
       const c = classifiedById.get(asReportId(r.reportId));
       return c?.inclusion.included && c.inclusion.reportKind === 'correction';
     })
-    .sort((a, b) => (b.ingestedAt ?? b.publishedAt) - (a.ingestedAt ?? a.publishedAt));
+    .sort((a, b) => {
+      if (b.publishedAt !== a.publishedAt) return b.publishedAt - a.publishedAt;
+      const bIng = b.ingestedAt ?? b.publishedAt;
+      const aIng = a.ingestedAt ?? a.publishedAt;
+      if (bIng !== aIng) return bIng - aIng;
+      return b.reportId.localeCompare(a.reportId);
+    });
 
   for (const corr of corrections) {
     const loc = geolocateReport(corr);
     if (loc.precision !== 'unknown') return loc;
   }
 
+  const nonSignalReports = reports.filter((r) => {
+    const c = classifiedById.get(asReportId(r.reportId));
+    return !c?.isLowConfidenceSignal;
+  });
+  const candidateReports = nonSignalReports.length > 0 ? nonSignalReports : reports;
+
   let best: IncidentLocation | undefined = existingLocation;
   let bestScore = best ? PRECISION_RANK[best.precision] * 10 : -1;
 
-  for (const r of reports) {
+  for (const r of candidateReports) {
     const c = classifiedById.get(asReportId(r.reportId));
     const loc = geolocateReport(r);
     const officialBonus = c?.authority === 'official' ? 5 : 0;
@@ -409,11 +421,11 @@ export class IncidentTracker {
   serialize(): SerializedIncidentStore {
     const incidents = [...this.incidents.values()].sort((a, b) => a.id.localeCompare(b.id));
     const ingestedReportIds = [...this.ingestedReportIds].sort();
-    const reportToIncident: Record<string, IncidentId> = {};
+    const reportToIncident: Record<string, IncidentId> = Object.create(null);
     for (const [rId, incId] of [...this.reportToIncident.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       reportToIncident[rId] = incId;
     }
-    const reportSnapshots: Record<string, RawIncidentReport> = {};
+    const reportSnapshots: Record<string, RawIncidentReport> = Object.create(null);
     for (const [rId, raw] of [...this.reportSnapshots.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       reportSnapshots[rId] = raw;
     }
@@ -739,12 +751,11 @@ export class IncidentTracker {
 
     const { match: matched, ambiguous } = this.findMatchingIncident(report, classified, location);
 
-    this.ingestedReportIds.add(reportId);
-    this.reportSnapshots.set(reportId, report);
-
     if (ambiguous) {
       return { status: 'excluded', classified };
     }
+
+    const ownedReport: RawIncidentReport = { ...report };
 
     if (!matched) {
       if (
@@ -759,7 +770,7 @@ export class IncidentTracker {
       ) {
         return { status: 'excluded', classified };
       }
-      const baseSeed = computeBaseSeed(report, classified, location);
+      const baseSeed = computeBaseSeed(ownedReport, classified, location);
       let candidateId = deterministicIncidentId(baseSeed);
       if (this.incidents.has(candidateId)) {
         const disambiguators: string[] = [];
@@ -771,28 +782,30 @@ export class IncidentTracker {
             `pt:${location.coordinates.latitude.toFixed(4)},${location.coordinates.longitude.toFixed(4)}`,
           );
         }
-        if (report.externalEventKey) {
-          disambiguators.push(`ext:${normalizeIncidentText(report.externalEventKey)}`);
+        if (ownedReport.externalEventKey) {
+          disambiguators.push(`ext:${normalizeIncidentText(ownedReport.externalEventKey)}`);
         }
-        disambiguators.push(`rep:${report.reportId}`);
+        disambiguators.push(`rep:${ownedReport.reportId}`);
         for (const disambiguator of disambiguators) {
           candidateId = deterministicIncidentId(`${baseSeed}|${disambiguator}`);
           if (!this.incidents.has(candidateId)) break;
         }
         let suffix = 1;
         while (this.incidents.has(candidateId)) {
-          candidateId = deterministicIncidentId(`${baseSeed}|rep:${report.reportId}|${suffix++}`);
+          candidateId = deterministicIncidentId(`${baseSeed}|rep:${ownedReport.reportId}|${suffix++}`);
         }
       }
 
       const created = this.buildIncidentFromReports(
         candidateId,
-        [report],
+        [ownedReport],
         undefined,
         classified.lifecycleSignal === 'withdrawn' ? 'withdrawn' : 'created',
-        `Created incident from ${report.source} (${classified.inclusion.reportKind}).`,
+        `Created incident from ${ownedReport.source} (${classified.inclusion.reportKind}).`,
         ingestedAt,
       );
+      this.ingestedReportIds.add(reportId);
+      this.reportSnapshots.set(reportId, ownedReport);
       this.incidents.set(candidateId, created);
       this.reportToIncident.set(reportId, candidateId);
       return { status: 'created', incident: created, classified, location: created.location };
@@ -801,23 +814,23 @@ export class IncidentTracker {
     const existingReports = matched.sources
       .map((s) => this.reportSnapshots.get(s.reportId))
       .filter((r): r is RawIncidentReport => Boolean(r));
-    const allReports = [...existingReports, report];
+    const allReports = [...existingReports, ownedReport];
 
     let changeKind: IncidentChangeKind = 'updated';
-    let changeSummary = `Updated with report ${reportId} from ${report.source}.`;
+    let changeSummary = `Updated with report ${reportId} from ${ownedReport.source}.`;
 
     if (classified.inclusion.reportKind === 'denial' || classified.lifecycleSignal === 'withdrawn') {
       changeKind = 'withdrawn';
-      changeSummary = `Withdrawn by denial report ${reportId} from ${report.source}.`;
+      changeSummary = `Withdrawn by denial report ${reportId} from ${ownedReport.source}.`;
     } else if (classified.inclusion.reportKind === 'correction' && location.precision !== 'unknown') {
       changeKind = 'location_corrected';
-      changeSummary = `Location corrected to ${location.label} (${location.precision}) by ${report.source}.`;
+      changeSummary = `Location corrected to ${location.label} (${location.precision}) by ${ownedReport.source}.`;
     } else if (matched.lifecycle === 'resolved' && classified.lifecycleSignal === 'reopened') {
       changeKind = 'reopened';
-      changeSummary = `Reopened by report ${reportId} from ${report.source}.`;
+      changeSummary = `Reopened by report ${reportId} from ${ownedReport.source}.`;
     } else if (classified.lifecycleSignal === 'resolved') {
       changeKind = 'resolved';
-      changeSummary = `Marked resolved by report ${reportId} from ${report.source}.`;
+      changeSummary = `Marked resolved by report ${reportId} from ${ownedReport.source}.`;
     }
 
     const updated = this.buildIncidentFromReports(
@@ -828,6 +841,8 @@ export class IncidentTracker {
       changeSummary,
       ingestedAt,
     );
+    this.ingestedReportIds.add(reportId);
+    this.reportSnapshots.set(reportId, ownedReport);
     this.incidents.set(matched.id, updated);
     this.reportToIncident.set(reportId, matched.id);
     return { status: 'updated', incident: updated, classified, location: updated.location };
@@ -953,10 +968,14 @@ export class IncidentTracker {
   ): { readonly tombstoned: IncidentRecord; readonly created: readonly IncidentRecord[] } {
     const source = this.incidents.get(sourceId);
     if (!source) throw new Error(`Incident not found for split: ${sourceId}`);
+    if (source.tombstone) {
+      throw new Error(`Incident ${sourceId} is already tombstoned (${source.tombstone.reason}) and cannot be split`);
+    }
     if (partitions.length < 2) throw new Error('Split requires at least two partitions');
 
     const sourceReportIds = new Set(source.sources.map((s) => s.reportId));
     const seenAcrossPartitions = new Set<ReportId>();
+    const seenChildIds = new Set<IncidentId>();
     const prepared: Array<{
       readonly newId: IncidentId;
       readonly child: IncidentRecord;
@@ -983,11 +1002,12 @@ export class IncidentTracker {
       if (partReports.length === 0) {
         throw new Error(`Split partition has no known reports for ${sourceId}`);
       }
-      const partKey = partReports
-        .map((r) => r.reportId)
-        .sort()
-        .join(',');
+      const partKey = JSON.stringify(partReports.map((r) => asReportId(r.reportId)).sort());
       const newId = deterministicIncidentId(`split|${sourceId}|${partKey}`);
+      if (seenChildIds.has(newId) || this.incidents.has(newId)) {
+        throw new Error(`Split partition collided on child incident ID ${newId} for ${sourceId}`);
+      }
+      seenChildIds.add(newId);
       const child = this.buildIncidentFromReports(
         newId,
         partReports,
