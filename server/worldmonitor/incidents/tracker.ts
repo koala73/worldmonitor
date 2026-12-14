@@ -558,56 +558,57 @@ export class IncidentTracker {
       .filter((t): t is number => typeof t === 'number' && Number.isFinite(t));
     const expiresAt = expiresCandidates.length > 0 ? Math.max(...expiresCandidates) : (prior?.timestamps.expiresAt ?? null);
 
-    // Derive lifecycle state from prior state and chronological lifecycle signals.
-    let lifecycle: LifecycleState = prior?.lifecycle ?? 'new';
-    let resolvedAt: number | null = prior?.timestamps.resolvedAt ?? null;
-    let withdrawnAt: number | null = prior?.timestamps.withdrawnAt ?? null;
-
+    // Derive lifecycle state deterministically from chronological lifecycle signals.
     const chrono = sortedReports
-      .map((r, i) => ({ report: r, classified: classified[i]!, at: r.ingestedAt ?? r.publishedAt }))
-      .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.report.reportId.localeCompare(b.report.reportId)));
+      .map((r, i) => ({
+        report: r,
+        classified: classified[i]!,
+        publishedAt: r.publishedAt,
+        at: r.ingestedAt ?? r.publishedAt,
+      }))
+      .sort((a, b) => {
+        if (a.publishedAt !== b.publishedAt) return a.publishedAt - b.publishedAt;
+        if (a.at !== b.at) return a.at - b.at;
+        return a.report.reportId.localeCompare(b.report.reportId);
+      });
 
-    if (!prior) {
-      lifecycle = 'new';
-      resolvedAt = null;
-      withdrawnAt = null;
-      for (const item of chrono) {
-        const sig = item.classified.lifecycleSignal;
-        if (sig === 'withdrawn') {
-          lifecycle = 'withdrawn';
-          withdrawnAt = item.at;
-        } else if (sig === 'resolved') {
-          lifecycle = 'resolved';
-          resolvedAt = item.at;
-        } else if (sig === 'reopened') {
-          lifecycle = 'developing';
-          resolvedAt = null;
-        } else if (chrono.length > 1 && lifecycle === 'new') {
-          lifecycle = 'developing';
-        }
-      }
-    } else {
-      const latest = chrono[chrono.length - 1];
-      const latestSig = latest?.classified.lifecycleSignal;
-      if (changeKind === 'withdrawn' || latestSig === 'withdrawn') {
+    let lifecycle: LifecycleState = 'new';
+    let resolvedAt: number | null = null;
+    let withdrawnAt: number | null = null;
+
+    for (const item of chrono) {
+      const sig = item.classified.lifecycleSignal;
+      if (sig === 'withdrawn') {
         if (canTransitionLifecycle(lifecycle, 'withdrawn')) {
           lifecycle = 'withdrawn';
-          withdrawnAt = recordedAt;
+          withdrawnAt = item.at;
         }
-      } else if (changeKind === 'reopened' || latestSig === 'reopened') {
+      } else if (sig === 'reopened') {
         if (canTransitionLifecycle(lifecycle, 'developing')) {
           lifecycle = 'developing';
           resolvedAt = null;
           withdrawnAt = null;
         }
-      } else if (changeKind === 'resolved' || latestSig === 'resolved') {
+      } else if (sig === 'resolved') {
         if (canTransitionLifecycle(lifecycle, 'resolved')) {
           lifecycle = 'resolved';
-          resolvedAt = recordedAt;
+          resolvedAt = item.at;
         }
-      } else if (lifecycle === 'new' && sortedReports.length > 1) {
+      } else if (chrono.length > 1 && lifecycle === 'new') {
         lifecycle = 'developing';
       }
+    }
+
+    const latestItem = chrono[chrono.length - 1];
+    if (
+      prior?.lifecycle === 'unknown' &&
+      prior.timestamps.expiresAt !== null &&
+      latestItem &&
+      latestItem.at <= prior.timestamps.expiresAt &&
+      lifecycle !== 'resolved' &&
+      lifecycle !== 'withdrawn'
+    ) {
+      lifecycle = 'unknown';
     }
 
     const revision = (prior?.revision ?? 0) + 1;
