@@ -85,6 +85,9 @@ const POLICY_NEWS_RE =
 const RESOLUTION_RE =
   /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|reopened|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic|reprise normale|reouvert(?:e|s)?|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
 
+const STANDALONE_RESOLUTION_RE =
+  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic|reprise normale|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
+
 const REOPENING_RE =
   /\b(?:evacuation resumed|suspended again|closed again|re-?evacuated|alerte reactivee|nouvelle evacuation|nouvelle coupure|trafic de nouveau interrompu|service suspended again)\b/;
 
@@ -543,7 +546,11 @@ export function classifyReport(
       reportKind: 'planned_action',
       reason: `Planned public-impact action (${incidentClass}) included with scheduled status.`,
     };
-  } else if (RESOLUTION_RE.test(normText) || REOPENING_RE.test(normText)) {
+  } else if (
+    STANDALONE_RESOLUTION_RE.test(normText) ||
+    REOPENING_RE.test(normText) ||
+    (Boolean(report.targetIncidentId) && RESOLUTION_RE.test(normText))
+  ) {
     inclusion = {
       included: true,
       reportKind: 'current_incident',
@@ -697,13 +704,8 @@ export function computeCorroboration(
   const keyOwner = new Map<string, string>();
   const itemFamilies: string[] = [];
   for (const item of syndicationInputs) {
-    const rawBase = baseFamilyOf(item);
-    const synFam = syndication.familyOf(item) || rawBase;
-    if (rawBase && !parent.has(rawBase)) parent.set(rawBase, rawBase);
+    const synFam = syndication.familyOf(item) || baseFamilyOf(item);
     if (synFam && !parent.has(synFam)) parent.set(synFam, synFam);
-    if (rawBase && synFam && rawBase !== synFam) {
-      unionFamilies(rawBase, synFam);
-    }
     const synKey = item.report.syndicationKey?.trim();
     if (synKey && synFam) {
       const existing = keyOwner.get(synKey);

@@ -543,11 +543,16 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
   }
 
   // Drop redundant region entry when a locality inside that same region was already found,
-  // unless the report explicitly describes a regional-scope alert or impact.
+  // unless the report explicitly describes a regional-scope alert (in which case keep regions
+  // and any localities outside those regions).
   const localities = chosen.filter((e) => e.precision === 'locality');
   const regions = chosen.filter((e) => e.precision === 'region');
   if (localities.length > 0 && regions.length > 0 && REGIONAL_SCOPE_RE.test(normBody)) {
-    return { entries: regions, ...(conflictNote ? { conflictNote } : {}) };
+    const regionNuts2 = new Set(regions.map((r) => r.adminCodes.nuts2).filter(Boolean));
+    const outsideLocalities = localities.filter(
+      (l) => !l.adminCodes.nuts2 || !regionNuts2.has(l.adminCodes.nuts2),
+    );
+    return { entries: [...regions, ...outsideLocalities], ...(conflictNote ? { conflictNote } : {}) };
   }
   if (localities.length > 0) {
     const localityRegions = new Set(localities.map((l) => l.adminCodes.nuts2).filter(Boolean));
@@ -716,9 +721,14 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     const point: GeoPoint = { latitude: geom.latitude, longitude: geom.longitude };
     const nearest = nearestGazetteerEntry(point);
 
-    // Preserve multi-area / cross-border evidence rather than collapsing to one pin.
+    // Preserve explicit multi-area / cross-border evidence rather than collapsing to one pin,
+    // without letting incidental city mentions override an official notice pin.
     const matchedLocalities = matchedPlaces.filter((p) => p.precision === 'locality');
-    if (matchedLocalities.length >= 2) {
+    if (
+      geom.provenance !== 'official_notice' &&
+      matchedLocalities.length >= 2 &&
+      /\b(?:between|cross-border|entre|transfrontalier)\b/.test(normBody)
+    ) {
       return buildMultiAreaLocation(matchedLocalities.map(toArea), redactedPersonalAddress);
     }
 
@@ -765,7 +775,10 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     const provenance = geom.provenance ?? 'provider_geometry';
 
     if (redactedPersonalAddress) {
-      if (!nearest) {
+      const explicitCountry = resolveCountryHint(geom.countryCode) ?? resolveCountryHint(report.countryHint);
+      const safeNearest =
+        nearest && (!explicitCountry || nearest.countryCode === explicitCountry) ? nearest : undefined;
+      if (!safeNearest) {
         return {
           precision: 'unknown',
           label: countryCode !== 'XX' ? `Redacted address in ${countryCode}` : 'Redacted address',
@@ -778,11 +791,15 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
       }
       return {
         precision: 'locality',
-        coordinates: nearest.coordinates,
-        uncertaintyRadiusKm: Math.max(geom.uncertaintyRadiusKm ?? nearest.uncertaintyRadiusKm, nearest.uncertaintyRadiusKm, 3),
-        label: nearest.name,
-        countryCode: nearest.countryCode,
-        adminCodes: { ...nearest.adminCodes, countryCode: nearest.countryCode },
+        coordinates: safeNearest.coordinates,
+        uncertaintyRadiusKm: Math.max(
+          geom.uncertaintyRadiusKm ?? safeNearest.uncertaintyRadiusKm,
+          safeNearest.uncertaintyRadiusKm,
+          3,
+        ),
+        label: safeNearest.name,
+        countryCode: safeNearest.countryCode,
+        adminCodes: { ...safeNearest.adminCodes, countryCode: safeNearest.countryCode },
         provenance,
         approximate: true,
         eligibleForPreciseMapQuery: true,

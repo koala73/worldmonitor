@@ -519,17 +519,22 @@ export class IncidentTracker {
     }
 
     if (candidates.length === 0) return undefined;
-    if (isCorrectionOrDenial && candidates.length > 1) {
+    const isLifecycleUpdate =
+      isCorrectionOrDenial ||
+      classified.lifecycleSignal === 'resolved' ||
+      classified.lifecycleSignal === 'reopened';
+    if (isLifecycleUpdate) {
       let narrowed = candidates;
       if (classified.incidentClass !== 'unknown') {
         const byClass = narrowed.filter((c) => c.incidentClass === classified.incidentClass);
         if (byClass.length > 0) narrowed = byClass;
       }
-      if (narrowed.length > 1 && classified.impact.disruptedServices.length > 0) {
-        const byService = narrowed.filter((c) =>
-          c.impact.disruptedServices.some((s) => classified.impact.disruptedServices.includes(s)),
+      if (classified.impact.disruptedServices.length > 0) {
+        narrowed = narrowed.filter(
+          (c) =>
+            c.impact.disruptedServices.length === 0 ||
+            c.impact.disruptedServices.some((s) => classified.impact.disruptedServices.includes(s)),
         );
-        if (byService.length > 0) narrowed = byService;
       }
       if (narrowed.length !== 1) return undefined;
       return narrowed[0];
@@ -733,6 +738,15 @@ export class IncidentTracker {
     this.reportSnapshots.set(reportId, report);
 
     if (!matched) {
+      if (
+        classified.lifecycleSignal === 'resolved' &&
+        classified.incidentClass === 'unknown' &&
+        classified.impact.disruptedServices.length === 0 &&
+        classified.impact.evacuation === 'unknown' &&
+        classified.impact.closureArea === 'unknown'
+      ) {
+        return { status: 'excluded', classified };
+      }
       const baseSeed = computeBaseSeed(report, classified, location);
       let candidateId = deterministicIncidentId(baseSeed);
       if (this.incidents.has(candidateId)) {
