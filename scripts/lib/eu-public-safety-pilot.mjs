@@ -541,10 +541,13 @@ export function evaluatePilotDecision({
   }
 
   const regressionReasons = [];
-  for (const [splitName, delta] of [
-    ['dev', matchedInputDelta.dev],
-    ['holdout', matchedInputDelta.holdout],
+  for (const [splitName, delta, splitGateVerdict] of [
+    ['dev', matchedInputDelta.dev, candidateDev.gate.verdict],
+    ['holdout', matchedInputDelta.holdout, candidateHoldout.gate.verdict],
   ]) {
+    if (splitGateVerdict === 'thin_sample' || splitGateVerdict === 'inconclusive_unobserved') {
+      continue;
+    }
     if (delta.recall !== null && delta.recall < -regressionTolerance) {
       regressionReasons.push(`${splitName}_recall_regressed_vs_baseline`);
     }
