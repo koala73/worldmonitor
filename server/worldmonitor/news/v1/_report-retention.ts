@@ -553,6 +553,15 @@ function buildNormalizedRevokedUrlSet(urls: ReadonlySet<string>): Set<string> {
   return normalized;
 }
 
+export function computeDayBucketTtlSeconds(utcDay: string, retentionDays: number, nowMs: number): number {
+  const clampedDays = Math.max(1, Math.min(retentionDays, MAX_RETENTION_DAYS));
+  const dayStartMs = Date.parse(`${utcDay}T00:00:00.000Z`);
+  if (Number.isNaN(dayStartMs)) return clampedDays * 86400;
+  const expiresAtMs = dayStartMs + clampedDays * DAY_MS;
+  const remainingSec = Math.floor((expiresAtMs - nowMs) / 1000);
+  return Math.max(60, Math.min(remainingSec, clampedDays * 86400));
+}
+
 export async function ingestReports(
   batch: {
     sourceId: string;
@@ -721,7 +730,7 @@ export async function ingestReports(
       }
     }
 
-    const ttlSeconds = (maxRetentionDays + 1) * 86400;
+    const ttlSeconds = computeDayBucketTtlSeconds(day, maxRetentionDays, startedAt);
     for (let i = 0; i < toWrite.length; i += chunkSize) {
       const chunk = toWrite.slice(i, i + chunkSize);
       await store.hsetChunk(bucketKey, chunk, ttlSeconds);
@@ -870,6 +879,8 @@ export async function readRetainedReports(
       }
       if (!item || typeof item.canonicalUrl !== 'string' || normalizedRevokedUrls.has(item.canonicalUrl)) continue;
       if (!item.rights?.commercialRedistribution) continue;
+      const itemRetentionDays = Math.max(1, Math.min(item.rights.retentionDays ?? DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS));
+      if (nowMs - item.sourcePublishedAt > itemRetentionDays * DAY_MS) continue;
       if (sourceFilter && !sourceFilter.has(item.sourceId)) continue;
       if (langFilter && !langFilter.has(item.language.toLowerCase())) continue;
       if (scopeFilter && !item.geographicScope.some((code) => code.toUpperCase() === scopeFilter || code.toUpperCase().startsWith(`${scopeFilter}-`))) {
