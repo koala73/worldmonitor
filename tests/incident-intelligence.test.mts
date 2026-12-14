@@ -815,4 +815,209 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
     assert.equal(metrics.duplicateRate, 0);
     assert.equal(metrics.falseMergeRate, 0);
   });
+
+  it('guards against ambiguous denials, tombstone resurrection, partial splits, seed collisions, stale denials, disjoint same-city outages, GDELT pins, and service-subset replay drift', () => {
+    // 1. Ambiguous untargeted denial with unknown location must not withdraw unrelated incidents.
+    const tDenial = new IncidentTracker();
+    const parisInc = tDenial.ingestReport(
+      makeReport({
+        reportId: 'amb-1',
+        source: 'Le Monde',
+        language: 'fr',
+        title: 'Coupure d’électricité à Paris affectant 2 000 foyers',
+      }),
+    ).incident!;
+    tDenial.ingestReport(
+      makeReport({
+        reportId: 'amb-2',
+        source: 'Prefecture',
+        language: 'fr',
+        title: 'Démenti : fausse alerte sans lieu précisé',
+      }),
+    );
+    assert.equal(tDenial.getIncident(parisInc.id)?.lifecycle, 'new');
+    assert.equal(tDenial.getActiveMapPins().some((p) => p.id === parisInc.id), true);
+
+    // 2. Targeted update against a split or removed tombstone must not resurrect the obsolete pin.
+    const tTomb = new IncidentTracker();
+    const removed = tTomb.ingestReport(
+      makeReport({
+        reportId: 'tomb-1',
+        source: 'Franceinfo',
+        language: 'fr',
+        title: 'Incendie industriel à Lyon',
+      }),
+    ).incident!;
+    tTomb.removeIncident(removed.id, 'Retracted by operator', BASE_TIME + HOUR);
+    const resurrect = tTomb.ingestReport(
+      makeReport({
+        reportId: 'tomb-2',
+        source: 'Le Progres',
+        language: 'fr',
+        title: 'Mise à jour de l’incendie industriel à Lyon',
+        targetIncidentId: removed.id,
+        publishedAt: BASE_TIME + 2 * HOUR,
+      }),
+    );
+    assert.equal(resurrect.status, 'excluded');
+    assert.equal(tTomb.getIncident(removed.id)?.tombstone?.reason, 'removed');
+    assert.equal(tTomb.getActiveMapPins().length, 0);
+
+    // 3. Rejected split leaves no partial child incidents behind.
+    const tSplit = new IncidentTracker();
+    const splitSrc = tSplit.ingestReport(
+      makeReport({
+        reportId: 'sp-1',
+        source: 'Franceinfo',
+        language: 'fr',
+        title: 'Incendie industriel à Marseille',
+      }),
+    ).incident!;
+    assert.throws(() =>
+      tSplit.splitIncident(
+        splitSrc.id,
+        [{ reportIds: ['sp-1'] }, { reportIds: ['missing-report-id'] }],
+        'Invalid second partition',
+        BASE_TIME + HOUR,
+      ),
+    );
+    assert.equal(tSplit.listAllIncidents().length, 1);
+    assert.equal(tSplit.getIncident(splitSrc.id)?.tombstone, undefined);
+
+    // 4. Repeated same-day point incidents sharing seed and rounded coordinates never overwrite earlier records.
+    const tColl = new IncidentTracker();
+    const dayStart = Date.UTC(2026, 4, 15, 1, 0, 0);
+    const c1 = tColl.ingestReport(
+      makeReport({
+        reportId: 'coll-1',
+        source: 'Le Monde',
+        language: 'fr',
+        title: 'Trafic ferroviaire interrompu à Gare du Nord, Paris',
+        occurredAt: dayStart,
+        publishedAt: dayStart,
+        ingestedAt: dayStart,
+        providerGeometry: { latitude: 48.8809, longitude: 2.3553, precision: 'point', label: 'Paris', countryCode: 'FR' },
+      }),
+    ).incident!;
+    const c2 = tColl.ingestReport(
+      makeReport({
+        reportId: 'coll-2',
+        source: 'Le Parisien',
+        language: 'fr',
+        title: 'Trafic ferroviaire interrompu à Porte d’Orléans, Paris',
+        occurredAt: dayStart,
+        publishedAt: dayStart,
+        ingestedAt: dayStart,
+        providerGeometry: { latitude: 48.8101, longitude: 2.3554, precision: 'point', label: 'Paris', countryCode: 'FR' },
+      }),
+    ).incident!;
+    const c3 = tColl.ingestReport(
+      makeReport({
+        reportId: 'coll-3',
+        source: 'BFMTV',
+        language: 'fr',
+        title: 'Trafic ferroviaire interrompu à Porte d’Orléans, Paris',
+        occurredAt: dayStart + 20 * HOUR,
+        publishedAt: dayStart + 20 * HOUR,
+        ingestedAt: dayStart + 20 * HOUR,
+        providerGeometry: { latitude: 48.8101, longitude: 2.3554, precision: 'point', label: 'Paris', countryCode: 'FR' },
+      }),
+    ).incident!;
+    assert.equal(new Set([c1.id, c2.id, c3.id]).size, 3);
+    assert.equal(tColl.listAllIncidents().length, 3);
+
+    // 5. Stale denial replayed after a newer reopening must not undo the reopening.
+    const tStale = new IncidentTracker();
+    const staleInc = tStale.ingestReport(
+      makeReport({
+        reportId: 'stale-1',
+        source: 'Prefecture',
+        language: 'fr',
+        title: 'Incendie industriel à Toulouse, évacuation en cours',
+        publishedAt: BASE_TIME,
+        ingestedAt: BASE_TIME,
+      }),
+    ).incident!;
+    tStale.ingestReport(
+      makeReport({
+        reportId: 'stale-reopen',
+        source: 'Prefecture',
+        language: 'fr',
+        title: 'Alerte réactivée : nouvelle évacuation à Toulouse',
+        targetIncidentId: staleInc.id,
+        publishedAt: BASE_TIME + 3 * HOUR,
+        ingestedAt: BASE_TIME + 3 * HOUR,
+      }),
+    );
+    tStale.ingestReport(
+      makeReport({
+        reportId: 'stale-old-denial',
+        source: 'Prefecture',
+        language: 'fr',
+        title: 'Démenti : fausse alerte à Toulouse',
+        targetIncidentId: staleInc.id,
+        publishedAt: BASE_TIME + HOUR,
+        ingestedAt: BASE_TIME + 4 * HOUR,
+      }),
+    );
+    assert.equal(tStale.getIncident(staleInc.id)?.lifecycle, 'developing');
+
+    // 6. Disjoint same-city locality outages (power vs water) stay separate without event keys.
+    const tCity = new IncidentTracker();
+    const powerOutage = tCity.ingestReport(
+      makeReport({
+        reportId: 'city-power',
+        source: 'Le Monde',
+        language: 'fr',
+        title: 'Coupure d’électricité à Lyon affectant 1 500 foyers',
+      }),
+    ).incident!;
+    const waterOutage = tCity.ingestReport(
+      makeReport({
+        reportId: 'city-water',
+        source: 'Le Progres',
+        language: 'fr',
+        title: 'Coupure d’eau potable à Lyon après rupture de canalisation',
+      }),
+    ).incident!;
+    assert.notEqual(powerOutage.id, waterOutage.id);
+    assert.equal(tCity.listAllIncidents().length, 2);
+
+    // 7. GDELT-only low-confidence signals are excluded from confirmed active map pins.
+    const tGdelt = new IncidentTracker();
+    const gdeltInc = tGdelt.ingestReport(
+      makeReport({
+        reportId: 'gdelt-pin-1',
+        source: 'GDELT',
+        sourceType: 'UNREST_SOURCE_TYPE_GDELT',
+        language: 'en',
+        title: 'Unrest reported in Paris',
+      }),
+    ).incident!;
+    assert.equal(gdeltInc.corroboration.hasLowConfidenceOnly, true);
+    assert.equal(tGdelt.getActiveMapPins().some((p) => p.id === gdeltInc.id), false);
+
+    // 8. Shuffled replay of matching reports naming different service subsets keeps the same IncidentId.
+    const s1 = makeReport({
+      reportId: 'sub-1',
+      source: 'Le Monde',
+      language: 'fr',
+      title: 'Trafic ferroviaire interrompu à Bordeaux après une panne',
+      publishedAt: BASE_TIME,
+    });
+    const s2 = makeReport({
+      reportId: 'sub-2',
+      source: 'Franceinfo',
+      language: 'fr',
+      title: 'Coupure d’électricité et trafic ferroviaire interrompu à Bordeaux',
+      publishedAt: BASE_TIME + 5 * 60 * 1000,
+    });
+    const tOrderA = new IncidentTracker();
+    tOrderA.ingestBatch([s1, s2]);
+    const tOrderB = new IncidentTracker();
+    tOrderB.ingestBatch([s2, s1]);
+    assert.equal(tOrderA.listAllIncidents().length, 1);
+    assert.equal(tOrderB.listAllIncidents().length, 1);
+    assert.equal(tOrderA.listAllIncidents()[0]!.id, tOrderB.listAllIncidents()[0]!.id);
+  });
 });

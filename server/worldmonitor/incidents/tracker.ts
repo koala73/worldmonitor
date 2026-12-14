@@ -439,6 +439,7 @@ export class IncidentTracker {
       (inc) =>
         !inc.tombstone &&
         inc.lifecycle !== 'withdrawn' &&
+        !inc.corroboration.hasLowConfidenceOnly &&
         inc.location.eligibleForPreciseMapQuery,
     );
   }
@@ -503,12 +504,6 @@ export class IncidentTracker {
         if (existingServices.length > 0 && incomingServices.length > 0) {
           const sharesService = existingServices.some((s) => incomingServices.includes(s));
           if (!sharesService) continue;
-        } else if (
-          inc.location.precision === 'locality' &&
-          location.precision === 'locality' &&
-          (existingServices.length > 0 || incomingServices.length > 0)
-        ) {
-          continue;
         }
       }
 
