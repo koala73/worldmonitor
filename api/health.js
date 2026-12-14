@@ -412,6 +412,7 @@ const STANDALONE_KEYS = {
   iodaConnectivity: 'infra:ioda-connectivity:v1',
   // Headline framing labels (scripts/seed-media-framing.mjs), read by ListMediaPerspective.
   mediaFraming: 'news:media-framing:v1:index',
+  publicSafetyIncidents: 'incidents:public-safety:v1:store',
   ukmtoIncidents: 'maritime:ukmto-incidents:v1',
   // ICESat-2 strategic reservoir levels (scripts/seed-reservoir-levels.mjs). Served by
   // /api/climate/v1/list-reservoir-levels with no dashboard consumer yet.
@@ -962,6 +963,11 @@ const SEED_META = {
       issue: 10698,
       activationKey: 'seed-activated:infra:grid-disruption-clock',
     },
+  },
+  publicSafetyIncidents: {
+    key: 'seed-meta:incidents:public-safety', maxStaleMin: 90,
+    activationKey: 'seed-activated:incidents:public-safety',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12538, activationKey: 'seed-activated:incidents:public-safety' },
   },
   ukmtoIncidents: {
     key: 'seed-meta:maritime:ukmto-incidents', maxStaleMin: 75,
@@ -3296,6 +3302,7 @@ const ON_DEMAND_KEYS = new Set([
   'globalTendersAlbaniaApp',
   'globalTendersDominicanRepublicDgcp',
   'globalTendersMalaysiaMyprocurement',
+  'publicSafetyIncidents',
   'ukmtoIncidents',
   'cyberIncidents',
   'hormuzMonitor',
@@ -3567,6 +3574,7 @@ const ACTIVATION_MARKERS = {
   globalTendersAlbaniaApp: SEED_META.globalTendersAlbaniaApp.activationKey,
   globalTendersDominicanRepublicDgcp: SEED_META.globalTendersDominicanRepublicDgcp.activationKey,
   globalTendersMalaysiaMyprocurement: SEED_META.globalTendersMalaysiaMyprocurement.activationKey,
+  publicSafetyIncidents: SEED_META.publicSafetyIncidents.activationKey,
   ukmtoIncidents: 'seed-activated:maritime:ukmto-incidents',
   cyberIncidents: SEED_META.cyberIncidents.activationKey,
   hormuzMonitor: SEED_META.hormuzMonitor.activationKey,
@@ -4089,6 +4097,7 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   'mediaFraming',
   'fuelShortages',
   'ukmtoIncidents',
+  'publicSafetyIncidents',
   // A week with no reported attack publishes {incidents: []} (zeroIsValid).
   'cyberIncidents',
   ...EMPTY_DATA_OK_KEYS,

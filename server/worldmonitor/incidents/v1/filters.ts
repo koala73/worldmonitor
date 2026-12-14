@@ -1,3 +1,5 @@
+import type { AccessScope } from '../../../_shared/incident-access';
+export { resolveAccessScope, type AccessScope } from '../../../_shared/incident-access';
 import { haversineKm } from '../../../../shared/geo-distance.js';
 import { hashString } from '../../../_shared/hash';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
@@ -81,12 +83,6 @@ export interface RadiusFilter {
   readonly radiusKm: number;
 }
 
-export interface AccessScope {
-  readonly tier: number;
-  readonly commercialRedistributionAllowed: boolean;
-  readonly principalScope: string;
-}
-
 export interface NormalizedIncidentFilter {
   readonly euOnly: boolean;
   readonly countries: readonly string[];
@@ -149,23 +145,16 @@ export function isEu27Country(code: string): boolean {
   return EU27_COUNTRY_SET.has(code.trim().toUpperCase());
 }
 
-export function resolveAccessScope(request?: Request): AccessScope {
-  if (!request) {
-    return { tier: 1, commercialRedistributionAllowed: true, principalScope: 'default' };
+// Sebuf decodes omitted optional numbers as zero. Check the original GET
+// before decoding can turn an omitted coordinate into a valid point.
+export function validateRadiusQuery(request: Request): void {
+  const params = new URL(request.url).searchParams;
+  const fields = ['lat', 'lon', 'radius_km'];
+  if (!fields.some(field => params.has(field))) return;
+  if (fields.some(field => !params.get(field)?.trim() || !Number.isFinite(Number(params.get(field))))
+      || Number(params.get('radius_km')) <= 0) {
+    throw new ValidationError([{ field: 'radius_km', description: 'Provide lat, lon and a positive radius_km together' }]);
   }
-  const tierHeader = request.headers.get('x-worldmonitor-entitlement-tier') ?? request.headers.get('x-wm-tier');
-  const parsedTier = tierHeader ? Number.parseInt(tierHeader, 10) : Number.NaN;
-  const tier = Number.isFinite(parsedTier) && parsedTier >= 0 ? parsedTier : 1;
-
-  const commercialHeader = request.headers.get('x-worldmonitor-commercial-rights');
-  const commercialRedistributionAllowed = commercialHeader === null
-    ? tier >= 1
-    : commercialHeader === 'true' || commercialHeader === '1';
-
-  const principalScope = request.headers.get('x-worldmonitor-rate-limit-scope')
-    ?? (request.headers.get('x-worldmonitor-key') ? 'api-key' : 'session');
-
-  return { tier, commercialRedistributionAllowed, principalScope };
 }
 
 function parseCountries(raw: readonly string[] | undefined): string[] {
@@ -525,7 +514,9 @@ function matchesSpatialGeometry(
 
 export function isRecordRevoked(record: IncidentRecord, revokedUrls: ReadonlySet<string>): boolean {
   if (revokedUrls.size === 0) return false;
-  return record.sources.length > 0 && record.sources.every((s) => s.originalUrl && revokedUrls.has(s.originalUrl));
+  // The aggregate title, location and confidence may depend on any source.
+  // Withhold until the producer rebuilds from permitted evidence.
+  return record.sources.some((s) => s.originalUrl && revokedUrls.has(s.originalUrl));
 }
 
 export function isRecordRightsPermitted(
@@ -581,6 +572,9 @@ export function matchIncident(
   }
   if (!isRecordRightsPermitted(record, accessScope, restrictedIncidentIds)) {
     return { matched: false, reason: 'restricted_rights' };
+  }
+  if (record.tombstone && record.tombstone.reason !== 'withdrawn') {
+    return { matched: false, reason: 'status' };
   }
   if (filter.emptyCountryIntersection) {
     return { matched: false, reason: 'country' };

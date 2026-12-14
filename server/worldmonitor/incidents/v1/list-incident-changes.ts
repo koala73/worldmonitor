@@ -14,6 +14,7 @@ import {
   isRecordRightsPermitted,
   parseChangeFilter,
   resolveAccessScope,
+  validateRadiusQuery,
   type AccessScope,
 } from './filters';
 import {
@@ -124,6 +125,7 @@ export const listIncidentChanges: IncidentsServiceHandler['listIncidentChanges']
   ctx: ServerContext,
   req: ListIncidentChangesRequest,
 ): Promise<ListIncidentChangesResponse> => {
+  validateRadiusQuery(ctx.request);
   markNoCacheResponse(ctx.request);
   return executeListIncidentChanges(req, {
     accessScope: resolveAccessScope(ctx.request),

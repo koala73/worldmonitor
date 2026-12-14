@@ -869,6 +869,8 @@ export function __resetFetcherTimeoutForTests(): void {
  * fires. A loader that ignores the argument behaves as before.
  */
 export type CachedJsonFetcher<T extends object> = (signal: AbortSignal) => Promise<T | null>;
+/** A fixed TTL, or one read from the fetched value when its validity ends sooner. */
+export type CachedJsonTtl<T extends object> = number | ((result: T) => number);
 
 /**
  * Race the fetcher promise against a setTimeout so the inflight slot is
@@ -945,7 +947,7 @@ export interface CachedFetchOpts {
  */
 export async function cachedFetchJson<T extends object>(
   key: string,
-  ttlSeconds: number,
+  ttlSeconds: CachedJsonTtl<T>,
   fetcher: CachedJsonFetcher<T>,
   negativeTtlSeconds = CACHED_FETCH_NEGATIVE_TTL_SECONDS,
   opts?: CachedFetchOpts,
@@ -1028,7 +1030,7 @@ type CachedFetchWithMetaOpts<T extends object = object> = CachedFetchOpts & {
 
 export async function cachedFetchJsonWithMeta<T extends object>(
   key: string,
-  ttlSeconds: number,
+  ttlSeconds: CachedJsonTtl<T>,
   fetcher: CachedJsonFetcher<T>,
   negativeTtlSeconds = CACHED_FETCH_NEGATIVE_TTL_SECONDS,
   opts?: CachedFetchWithMetaOpts<T>,
@@ -1046,7 +1048,7 @@ export async function cachedFetchJsonWithMeta<T extends object>(
 // existing per-caller message convention.
 async function cachedFetchJsonCore<T extends object>(
   key: string,
-  ttlSeconds: number,
+  ttlSeconds: CachedJsonTtl<T>,
   fetcher: CachedJsonFetcher<T>,
   negativeTtlSeconds: number,
   opts: CachedFetchWithMetaOpts<T> | undefined,
@@ -1130,14 +1132,15 @@ async function cachedFetchJsonCore<T extends object>(
           }
         } else {
           upstreamStatus = 200;
+          const resultTtlSeconds = typeof ttlSeconds === 'function' ? ttlSeconds(result) : ttlSeconds;
           const wrote = opts?.cachePositiveResult === false
             ? true
-            : await setCachedJson(key, result, ttlSeconds);
+            : await setCachedJson(key, result, resultTtlSeconds);
           // See cachedFetchJson(): this short in-process bridge is only for
           // remote Redis outages, not local sidecar cache writes.
           if (opts?.cachePositiveResult !== false
             && (hadCacheReadError || (!wrote && hasRemoteRedisConfig()))) {
-            armLocalPositiveFallback(key, result, ttlSeconds);
+            armLocalPositiveFallback(key, result, resultTtlSeconds);
           }
           if (opts?.cachePositiveResult === false) await opts.onPositiveResult?.(result);
         }

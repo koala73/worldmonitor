@@ -14,7 +14,7 @@ const FAILURE_CODES = new Set([
   'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
 ]);
 
-function failureCode(error) {
+export function failureCode(error) {
   if (Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599) return `HTTP_${error.status}`;
   for (const code of [error?.cause?.code, error?.code, error?.name]) {
     if (FAILURE_CODES.has(code)) return code;
