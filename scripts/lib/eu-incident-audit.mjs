@@ -58,6 +58,7 @@ export const MISS_CLASSES = Object.freeze({
 export const READ_STATUSES = Object.freeze({
   OK: 'ok',
   VALID_EMPTY: 'valid_empty',
+  PARTIAL: 'partial',
   STALE: 'stale',
   FAILED_OR_UNAVAILABLE: 'failed_or_unavailable',
 });
@@ -96,7 +97,10 @@ export function countMapStages({ rawRows, items, pinRules }) {
     if (hasCoords) usableCoordinates++;
 
     if (pinRules.requireCoordinates && !hasCoords) continue;
-    if (pinRules.eu27Only && item.country && !EU27_COUNTRY_CODES.has(item.country.toUpperCase())) continue;
+    if (pinRules.eu27Only) {
+      const country = item.country?.trim().toUpperCase();
+      if (!EU27_COUNTRY_CODES.has(country) && !EU27_MEMBERS.some((m) => m.name.toUpperCase() === country)) continue;
+    }
     if (
       pinRules.excludeUnverifiedConfidence
       && (item.confidence === 'CONFIDENCE_LEVEL_LOW' || item.confidence === 'CONFIDENCE_LEVEL_UNSPECIFIED')
@@ -135,6 +139,7 @@ export function classifyReadStatus(endpoint, response, error) {
     if (!response || response.state === 'unavailable') {
       return READ_STATUSES.FAILED_OR_UNAVAILABLE;
     }
+    if (response.state !== 'complete') return READ_STATUSES.PARTIAL;
     const total = Object.values(response.countries ?? {}).reduce(
       (sum, bucket) => sum + (bucket?.items?.length ?? 0),
       0,
@@ -255,25 +260,28 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
     'CONVEX_SITE_URL',
     'CONVEX_SERVER_SHARED_SECRET',
     'OPENROUTER_API_KEY',
+    'NEWS_MAX_AGE_HOURS',
   ];
   const savedEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
   const referenceNowMs = isoToEpochMs(fixtureData.frozenWindowUtc.replayReferenceNow);
 
-  process.env.UPSTASH_REDIS_REST_URL = STUB_REDIS_BASE;
-  process.env.UPSTASH_REDIS_REST_TOKEN = 'synthetic-audit-token';
-  process.env.VERCEL_ENV = 'production';
-  delete process.env.LOCAL_API_MODE;
-  process.env.CONVEX_SITE_URL = STUB_CONVEX_BASE;
-  process.env.CONVEX_SERVER_SHARED_SECRET = 'synthetic-convex-secret';
-  process.env.OPENROUTER_API_KEY = 'synthetic-openrouter-key';
-  Date.now = () => referenceNowMs;
-
-  const allFeedEntries = digestTesting.buildDigestFeedBatches('full', 'en').allEntries;
+  // Only replay needs the TypeScript handler dependencies. Rollout uses plain Node.
+  const { resolveCountryCode } = await import('../../shared/country-code-resolve.ts');
   const results = [];
-
   try {
+    process.env.NEWS_MAX_AGE_HOURS = '96';
+    process.env.UPSTASH_REDIS_REST_URL = STUB_REDIS_BASE;
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'synthetic-audit-token';
+    process.env.VERCEL_ENV = 'production';
+    delete process.env.LOCAL_API_MODE;
+    process.env.CONVEX_SITE_URL = STUB_CONVEX_BASE;
+    process.env.CONVEX_SERVER_SHARED_SECRET = 'synthetic-convex-secret';
+    process.env.OPENROUTER_API_KEY = 'synthetic-openrouter-key';
+    Date.now = () => referenceNowMs;
+
+    const allFeedEntries = digestTesting.buildDigestFeedBatches('full', 'en').allEntries;
     for (const scenario of fixtureData.scenarios) {
       resetRedisPrefixCache();
       resetRevocationMemo();
@@ -388,12 +396,14 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
           allFeedEntries.map((entry) => [rssFeedCacheKey('full', entry.feed.url), { items: [] }]),
         );
 
+        let feedKey;
         if (scenario.feedName && (scenario.rawFeedItems?.length ?? 0) > 0) {
           const feedEntry = allFeedEntries.find((entry) => entry.feed.name === scenario.feedName);
           if (!feedEntry) {
             throw new Error(`Fixture feed ${scenario.feedName} not found in English digest catalog`);
           }
-          redisMap.set(rssFeedCacheKey('full', feedEntry.feed.url), {
+          feedKey = rssFeedCacheKey('full', feedEntry.feed.url);
+          redisMap.set(feedKey, {
             items: scenario.rawFeedItems.map((item) => ({
               source: scenario.feedName,
               title: item.title,
@@ -438,23 +448,39 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
               evidence: `CountryHeadline returns ${stages.uniqueStories} items with source/title/link/publishedAt only and no coordinates`,
             });
           }
-          const frCount = response?.countries?.FR?.items?.length ?? 0;
-          const rawFrNamed = (scenario.rawFeedItems ?? []).filter((i) => /\bFrance\b/i.test(i.title)).length;
-          if (rawFrNamed > frCount && frCount === 5) {
-            misses.push({
-              missClass: MISS_CLASSES.PER_FEED_OR_CATEGORY_CAP,
-              evidence: `FR capped at HEADLINE_LIMIT=5 (${rawFrNamed} raw France-named headlines truncated to ${frCount})`,
-            });
-          }
-          const returnedLinks = new Set(returnedItems.map((i) => i.link));
-          const cityOnlyMissed = (scenario.rawFeedItems ?? []).filter(
-            (i) => !/\b(France|Germany|Belgium)\b/i.test(i.title) && !returnedLinks.has(i.link),
-          );
-          if (cityOnlyMissed.length > 0) {
-            misses.push({
-              missClass: MISS_CLASSES.COUNTRY_MENTION_MISS,
-              evidence: `${cityOnlyMissed.length} city-only local headline(s) omitted by title-only mentionsCountry() check`,
-            });
+          // Replay omitted rows alone to isolate the cap, then change only the
+          // title to test country matching. Invalid or duplicate links are ambiguous.
+          const rows = redisMap.get(feedKey)?.items ?? [];
+          const links = rows.map(({ link }) => URL.parse(link)?.href);
+          const returned = new Set(returnedItems.map((item) => item.link));
+          for (const [index, row] of rows.entries()) {
+            const link = links[index];
+            if (returned.has(link) && links.indexOf(link) === index) continue;
+            const probe = async (title) => {
+              redisMap.set(feedKey, { items: [{ ...row, title }] });
+              const control = await listCountryHeadlines(ctx, scenario.request);
+              return Object.keys(control.countries).filter((code) =>
+                control.countries[code].items.some((item) => item.link === link));
+            };
+            if (link && links.indexOf(link) === links.lastIndexOf(link)) {
+              const matches = await probe(row.title);
+              const capped = matches.find((code) => response.countries[code]?.items.length === 5);
+              if (capped) {
+                misses.push({
+                  missClass: MISS_CLASSES.PER_FEED_OR_CATEGORY_CAP,
+                  evidence: `${link} returned alone for ${capped}, omitted with five other headlines`,
+                });
+                continue;
+              }
+              if (!matches.length && (await probe(`France ${row.title}`)).includes('FR')) {
+                misses.push({
+                  missClass: MISS_CLASSES.COUNTRY_MENTION_MISS,
+                  evidence: `${link} returned only after adding France to the title`,
+                });
+                continue;
+              }
+            }
+            misses.push({ missClass: MISS_CLASSES.UNKNOWN, evidence: `Cannot isolate loss for feed row ${index}` });
           }
         }
 
@@ -494,7 +520,9 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
           error = err;
         }
 
-        const events = response?.events ?? [];
+        const events = (response?.events ?? []).map((event) => ({
+          ...event, country: resolveCountryCode(event.country),
+        }));
         const stages = countMapStages({
           rawRows: scenario.seedEvents?.length ?? 0,
           items: events,
@@ -510,16 +538,17 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
           });
         } else {
           const reqStart = scenario.request.start ? isoToEpochMs(scenario.request.start) : 0;
-          const expiredCount = (scenario.seedEvents ?? []).filter(
-            (e) =>
-              (!scenario.request.country || e.country === scenario.request.country)
-              && reqStart > 0
-              && isoToEpochMs(e.occurredAt) < reqStart,
-          ).length;
+          const reqEnd = scenario.request.end ? isoToEpochMs(scenario.request.end) : 0;
+          const country = resolveCountryCode(scenario.request.country);
+          const expiredCount = (scenario.seedEvents ?? []).filter((event) => {
+            if (scenario.request.country && (!country || resolveCountryCode(event.country) !== country)) return false;
+            const time = isoToEpochMs(event.occurredAt);
+            return (reqStart > 0 && time < reqStart) || (reqEnd > 0 && time > reqEnd);
+          }).length;
           if (expiredCount > 0) {
             misses.push({
               missClass: MISS_CLASSES.REQUEST_WINDOW_EXCLUSION,
-              evidence: `${expiredCount} seeded event(s) excluded by the request start time filter (separately, worldmonitor.app GDELT unrest seeds retain ~2h)`,
+              evidence: `${expiredCount} seeded event(s) excluded by the request time bounds (separately, worldmonitor.app GDELT unrest seeds retain ~2h)`,
             });
           }
 
@@ -531,10 +560,14 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
               missClass: MISS_CLASSES.GDELT_UNVERIFIED_DOWNGRADE,
               evidence: `${gdeltDowngraded} GDELT event(s) downgraded by decodeUnrestSeed to CONFIDENCE_LEVEL_LOW and SEVERITY_LEVEL_UNSPECIFIED`,
             });
-            if (pinRules.excludeUnverifiedConfidence && stages.usableCoordinates > stages.displayedPins) {
+            const relaxed = countMapStages({
+              rawRows: stages.rawRows, items: events, pinRules: { ...pinRules, excludeUnverifiedConfidence: false },
+            });
+            const rejected = relaxed.displayedPins - stages.displayedPins;
+            if (rejected > 0) {
               misses.push({
                 missClass: MISS_CLASSES.CLIENT_CONFIDENCE_FILTER,
-                evidence: `strict map pin rule dropped ${stages.usableCoordinates - stages.displayedPins} low-confidence GDELT pin(s)`,
+                evidence: `strict map pin rule dropped ${rejected} low or unspecified confidence pin(s)`,
               });
             }
           }

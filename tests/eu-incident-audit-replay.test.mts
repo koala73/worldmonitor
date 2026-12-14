@@ -16,6 +16,8 @@ import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
 import { __resetRevocationMemoForTest } from '../server/_shared/digest-revocations';
 import { EMBED_DIMS } from '../scripts/lib/brief-dedup-consts.mjs';
 import {
+  classifyReadStatus,
+  countMapStages,
   MISS_CLASSES,
   READ_STATUSES,
   runSyntheticReplayAudit,
@@ -25,21 +27,23 @@ const fixture = JSON.parse(
   readFileSync(new URL('./fixtures/eu-public-safety-benchmark/replay-fixtures.json', import.meta.url), 'utf8'),
 );
 
+const deps = {
+  listFeedDigest,
+  toProtoItem,
+  digestTesting,
+  listCountryHeadlines,
+  rssFeedCacheKey,
+  listUnrestEvents,
+  getIntelTimeline,
+  searchIntelHistory,
+  resetRedisPrefixCache: __resetKeyPrefixCacheForTests,
+  resetRevocationMemo: __resetRevocationMemoForTest,
+  embedDims: EMBED_DIMS,
+};
+
 describe('synthetic EU map-integration replay against actual API handlers (#12531)', () => {
   it('replays all sanitized scenarios and matches stage counts, miss classes, and read statuses', async () => {
-    const report = await runSyntheticReplayAudit(fixture, {
-      listFeedDigest,
-      toProtoItem,
-      digestTesting,
-      listCountryHeadlines,
-      rssFeedCacheKey,
-      listUnrestEvents,
-      getIntelTimeline,
-      searchIntelHistory,
-      resetRedisPrefixCache: __resetKeyPrefixCacheForTests,
-      resetRevocationMemo: __resetRevocationMemoForTest,
-      embedDims: EMBED_DIMS,
-    });
+    const report = await runSyntheticReplayAudit(fixture, deps);
 
     assert.equal(report.reconstructionType, 'synthetic');
     assert.equal(report.originalCaseReproduced, false);
@@ -52,12 +56,7 @@ describe('synthetic EU map-integration replay against actual API handlers (#1253
       assert.ok(actual, `scenario ${expected.id} present in report`);
       assert.equal(actual.readStatus, expected.expectedReadStatus, `${expected.id} readStatus`);
       const actualMissClasses = actual.misses.map((m) => m.missClass);
-      for (const expectedClass of expected.expectedMissClasses) {
-        assert.ok(
-          actualMissClasses.includes(expectedClass),
-          `${expected.id} should include miss class ${expectedClass}, got [${actualMissClasses.join(', ')}]`,
-        );
-      }
+      assert.deepEqual(actualMissClasses.sort(), [...expected.expectedMissClasses].sort(), expected.id);
       for (const miss of actual.misses) {
         assert.ok(miss.evidence.length > 0, `${expected.id} miss ${miss.missClass} carries evidence`);
       }
@@ -120,4 +119,50 @@ it('measures the digest feed cap independently of synthetic replay counters', ()
     { name: 'Local', url: 'https://example.org/rss' }, 'full');
   assert.equal(result?.items.length, 5);
   assert.equal(result?.droppedFeedCap, 2);
+});
+
+it('keeps partial headline reads distinct and restores globals after setup failure', async () => {
+  assert.equal(classifyReadStatus('list-country-headlines', { state: 'partial', countries: {} }), READ_STATUSES.PARTIAL);
+  const now = Date.now;
+  const fetch = globalThis.fetch;
+  const env = { ...process.env };
+  await assert.rejects(runSyntheticReplayAudit(fixture, {
+    ...deps,
+    digestTesting: { buildDigestFeedBatches() {
+      assert.equal(process.env.NEWS_MAX_AGE_HOURS, '96');
+      throw new Error('catalog unavailable');
+    } },
+  }), /catalog unavailable/);
+  assert.equal(Date.now, now);
+  assert.equal(globalThis.fetch, fetch);
+  assert.deepEqual({ ...process.env }, env);
+});
+
+it('does not attribute stale, invalid or duplicate headlines to the cap or country matcher', async () => {
+  const scenario = structuredClone(fixture.scenarios.find((s) => s.feedName));
+  for (const row of scenario.rawFeedItems.slice(5, 7)) row.publishedAt = '2026-12-01T00:00Z';
+  scenario.rawFeedItems.push(scenario.rawFeedItems[0], { ...scenario.rawFeedItems[1], link: 'invalid' });
+  const report = await runSyntheticReplayAudit({ ...fixture, scenarios: [scenario] }, deps);
+  assert.deepEqual(report.scenarios[0].misses.map((m) => m.missClass),
+    [MISS_CLASSES.NO_COORDINATES, ...Array(4).fill(MISS_CLASSES.UNKNOWN)]);
+});
+
+it('isolates EU confidence exclusions and respects inclusive unrest time bounds and aliases', async () => {
+  const base = fixture.scenarios.find((s) => s.id.includes('gdelt'));
+  const row = base.seedEvents[0];
+  const items = ['France', 'GB', ''].map((country, i) => ({ ...row, id: String(i), country }));
+  const pinRules = fixture.syntheticIntegrationProfile.clientPinRules.strict;
+  const stages = countMapStages({ rawRows: 3, items, pinRules: { ...pinRules, excludeUnverifiedConfidence: false } });
+  assert.equal(stages.usableCoordinates, 3);
+  assert.equal(stages.displayedPins, 1);
+  const seedEvents = [base.request.start, base.request.end, '2026-12-13T09:59Z', '2026-12-13T12:01Z']
+    .map((occurredAt, i) => ({ ...row, id: String(i), occurredAt }));
+  const report = await runSyntheticReplayAudit({ ...fixture, scenarios: [
+    { ...base, request: {}, seedEvents: items },
+    { ...base, request: { ...base.request, country: 'France' }, seedEvents },
+  ] }, deps);
+  const [global, bounded] = report.scenarios;
+  assert.match(global.misses.find((m) => m.missClass === MISS_CLASSES.CLIENT_CONFIDENCE_FILTER).evidence, /dropped 1 /);
+  assert.equal(bounded.stages.uniqueStories, 2);
+  assert.match(bounded.misses.find((m) => m.missClass === MISS_CLASSES.REQUEST_WINDOW_EXCLUSION).evidence, /^2 /);
 });

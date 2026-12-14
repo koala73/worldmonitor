@@ -31,6 +31,12 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     assert.equal(spec.eu27.length, 27);
     assert.equal(spec.window.completeUtcDays, 7);
     assert.equal(spec.window.totalHours, 168);
+    const shifted = { ...spec.window, startUtc: '2026-12-07T12:00Z', endUtc: '2026-12-14T12:00Z' };
+    assert.equal(validateBenchmarkSpec({ ...spec, window: shifted }).valid, false);
+    const members = structuredClone(spec.eu27).reverse();
+    assert.equal(validateBenchmarkSpec({ ...spec, eu27: members }).valid, true);
+    members.find((m) => m.code === 'FR').code = 'GB';
+    assert.equal(validateBenchmarkSpec({ ...spec, eu27: members }).valid, false);
 
     const devIds = new Set(devReference.events.map((e: { id: string }) => e.id));
     const holdoutIds = new Set(holdoutReference.events.map((e: { id: string }) => e.id));
@@ -97,15 +103,63 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
       split: 'dev',
       complianceFlags: { holdoutEvaluated: true },
     });
-    assert.equal(frWithHoldout.verdict, 'pass');
-    assert.deepEqual(frWithHoldout.reasons, []);
+    assert.equal(frWithHoldout.verdict, 'fail');
 
     const frHoldoutSplit = evaluateCountryGate({
       countryReport: fr,
       spec,
       split: 'holdout',
     });
-    assert.equal(frHoldoutSplit.verdict, 'pass');
+    assert.equal(frHoldoutSplit.verdict, 'fail');
+  });
+
+  it('requires a passing disjoint holdout evaluated for the same country', () => {
+    const candidates = holdoutReference.events.filter((ref) => ref.country === 'FR' && ref.eligible)
+      .map((ref) => ({
+        ...ref, id: 'candidate-' + ref.id, adjudicatedRefId: ref.id,
+        location: ref.locality, stage: 'mapped', servedAt: ref.publishedAt,
+      }));
+    const observationWindows = baselineFixture.observationWindows;
+    const holdout = evaluateBenchmark({ spec, referenceSet: holdoutReference, candidates, observationWindows });
+    assert.equal(holdout.perCountry.FR.gate.verdict, 'thin_sample');
+    // Only this unit test uses a two-event minimum. The frozen pilot still requires 15.
+    const testSpec = structuredClone(spec);
+    testSpec.minSampleSizes.wave0_france_pilot = 2;
+    const evaluate = (referenceSet, rows) => evaluateBenchmark({
+      spec: testSpec, referenceSet, candidates: rows, observationWindows,
+    }).perCountry.FR;
+    const countryReport = evaluate(devReference, baselineFixture.candidates);
+    const gate = (holdoutReport) => evaluateCountryGate({ spec: testSpec, countryReport, holdoutReport });
+    const passing = evaluate(holdoutReference, candidates);
+    assert.equal(gate(passing).verdict, 'pass');
+    assert.equal(evaluateCountryGate({ spec, countryReport, holdoutReport: passing }).verdict, 'fail');
+    assert.equal(gate(evaluate(holdoutReference, [])).verdict, 'fail');
+    assert.equal(gate(holdout.perCountry.FR).verdict, 'fail');
+    assert.equal(gate(evaluate({ ...devReference, split: 'holdout' }, baselineFixture.candidates)).verdict, 'fail');
+  });
+
+  it('breaks location ties by time and separates observable recall from delay and precision', () => {
+    const early = { ...devReference.events[0], occurredAt: '2026-12-08T08:00Z', publishedAt: '2026-12-08T08:10Z' };
+    const late = { ...early, id: 'late', occurredAt: '2026-12-08T18:00Z', publishedAt: '2026-12-08T18:10Z' };
+    const events = [early, late];
+    const candidates = events.map((ref) => ({
+      ...ref, stage: 'mapped', servedAt: ref.occurredAt, location: ref.locality,
+    }));
+    const evaluate = (window) => evaluateBenchmark({
+      spec, referenceSet: { split: 'dev', events }, candidates, observationWindows: { FR: window },
+    }).perCountry.FR;
+    const full = evaluate({ observedHours: 168 });
+    assert.equal(full.recall.numerator, 2);
+    assert.equal(full.duplicateRate.numerator, 0);
+    assert.equal(full.publicationToApiDelayMs.reversedTimestampCount, 2);
+    assert.equal(full.publicationToApiDelayMs.missingTimestampCount, 0);
+    assert.equal(full.publicationToApiDelayMs.median, null);
+    assert.ok(!full.gate.reasons.includes('missing_timestamp_share_exceeds_limit'));
+    candidates.pop();
+    const partial = evaluate({ observedIntervals: [{ startUtc: '2026-12-08T12:00Z', endUtc: spec.window.endUtc }] });
+    assert.equal(partial.recall.rate, 1);
+    assert.equal(partial.precision.rate, 1);
+    assert.equal(matchCandidateToReference(candidates[0], [early, { ...early, id: 'tie' }], spec.matchingRules), null);
   });
 
   it('reports unobserved windows, thin samples, and missing timestamps separately without scoring unknowns as zero', () => {

@@ -8,7 +8,7 @@
  * frozen pass/fail gate evaluation for the France pilot and EU waves.
  */
 
-import { hasUsableCoordinates } from './eu-incident-audit.mjs';
+import { EU27_COUNTRY_CODES, hasUsableCoordinates } from './eu-incident-audit.mjs';
 
 const EARTH_RADIUS_KM = 6371;
 const HOUR_MS = 60 * 60 * 1000;
@@ -66,12 +66,13 @@ export function validateBenchmarkSpec(spec) {
   const errors = [];
   const startMs = parseTimestampMs(spec?.window?.startUtc);
   const endMs = parseTimestampMs(spec?.window?.endUtc);
-  if (startMs === null || endMs === null || endMs - startMs !== 7 * 24 * HOUR_MS) {
+  if (startMs === null || endMs === null || endMs - startMs !== 168 * HOUR_MS
+    || startMs % (24 * HOUR_MS) !== 0 || endMs % (24 * HOUR_MS) !== 0 || spec.window.totalHours !== 168) {
     errors.push('window must span exactly 7 consecutive complete UTC days (168 hours)');
   }
   const codes = new Set((spec?.eu27 ?? []).map((m) => m.code));
-  if (codes.size !== 27 || (spec?.eu27?.length ?? 0) !== 27) {
-    errors.push(`eu27 must contain 27 unique ISO2 codes (got ${codes.size})`);
+  if (codes.size !== 27 || (spec?.eu27?.length ?? 0) !== 27 || [...codes].some((code) => !EU27_COUNTRY_CODES.has(code))) {
+    errors.push(`eu27 must contain 27 unique EU member ISO2 codes (got ${codes.size})`);
   }
   const included = new Set(spec?.publicImpactRubric?.includedCategories ?? []);
   const excluded = new Set(spec?.publicImpactRubric?.excludedCategories ?? []);
@@ -109,6 +110,7 @@ export function matchCandidateToReference(candidate, referenceEvents, rules) {
 
   let bestMatch = null;
   let bestScore = Number.POSITIVE_INFINITY;
+  let bestDelta = Number.POSITIVE_INFINITY;
 
   for (const ref of referenceEvents) {
     if (!passesBasicMatchChecks(candidate, ref, rules, candTime, maxTimeDeltaMs)) continue;
@@ -128,9 +130,14 @@ export function matchCandidateToReference(candidate, referenceEvents, rules) {
     if (!geoMatches && !nameMatches) continue;
 
     const score = distanceKm ?? (nameMatches ? maxDistanceKm : Number.POSITIVE_INFINITY);
-    if (score < bestScore) {
+    const refTime = parseTimestampMs(ref.occurredAt) ?? parseTimestampMs(ref.publishedAt);
+    const delta = candTime === null || refTime === null ? Infinity : Math.abs(candTime - refTime);
+    if (score < bestScore || (score === bestScore && delta < bestDelta)) {
+      bestDelta = delta;
       bestScore = score;
       bestMatch = ref;
+    } else if (score === bestScore && delta === bestDelta) {
+      bestMatch = null; // An exact tie needs adjudication.
     }
   }
 
@@ -151,7 +158,7 @@ function thresholdsForWave(spec, wave) {
 export function evaluateCountryGate({
   countryReport,
   spec,
-  split = 'dev',
+  holdoutReport,
   complianceFlags = {},
 }) {
   const hardFailures = [];
@@ -172,7 +179,8 @@ export function evaluateCountryGate({
   }
 
   const matchedTotal = countryReport.publicationToApiDelayMs.sampleCount
-    + countryReport.publicationToApiDelayMs.missingTimestampCount;
+    + countryReport.publicationToApiDelayMs.missingTimestampCount
+    + (countryReport.publicationToApiDelayMs.reversedTimestampCount ?? 0);
   if (matchedTotal > 0) {
     const missingShare = countryReport.publicationToApiDelayMs.missingTimestampCount / matchedTotal;
     if (missingShare > spec.hardFailureRules.maxMissingTimestampShare) {
@@ -222,12 +230,23 @@ export function evaluateCountryGate({
     failures.push('p95_delay_above_threshold');
   }
 
-  if (
-    spec.hardFailureRules.requireHoldoutEvaluation
-    && split !== 'holdout'
-    && complianceFlags.holdoutEvaluated !== true
-  ) {
-    failures.push('holdout_evaluation_required');
+  if (spec.hardFailureRules.requireHoldoutEvaluation && countryReport.split !== 'holdout') {
+    const holdoutIds = new Set(holdoutReport?.referenceIds);
+    if (countryReport.split !== 'dev' || holdoutReport?.split !== 'holdout'
+      || holdoutReport.country !== countryReport.country || holdoutReport.wave !== countryReport.wave
+      || countryReport.windowStartUtc !== spec.window.startUtc || countryReport.windowEndUtc !== spec.window.endUtc
+      || holdoutReport.minSampleSize !== minSampleSizeForWave(spec, countryReport.wave)
+      || holdoutReport.windowStartUtc !== countryReport.windowStartUtc
+      || holdoutReport.windowEndUtc !== countryReport.windowEndUtc
+      || !countryReport.referenceIds?.length || !holdoutIds.size
+      || complianceFlags.holdoutEvaluated === false) {
+      failures.push('holdout_evaluation_required');
+    } else if (countryReport.referenceIds.some((id) => holdoutIds.has(id))) {
+      failures.push('holdout_set_contaminated');
+    } else if (holdoutReport.gate?.verdict !== 'pass'
+      || evaluateCountryGate({ countryReport: holdoutReport, spec, complianceFlags }).verdict !== 'pass') {
+      failures.push('holdout_gate_failed');
+    }
   }
 
   return {
@@ -324,6 +343,12 @@ export function evaluateBenchmark({
     }
 
     const allCountryRefs = (referenceSet.events ?? []).filter((e) => e.country === code);
+    const provenance = {
+      split: referenceSet.split,
+      referenceIds: allCountryRefs.map((ref) => ref.id),
+      windowStartUtc: spec.window.startUtc,
+      windowEndUtc: spec.window.endUtc,
+    };
     const countryRefs = allCountryRefs.filter(isRefInWindow);
     const eligibleRefs = countryRefs.filter((e) => e.eligible && includedSet.has(e.category));
     const negativeRefs = countryRefs.filter((e) => !e.eligible);
@@ -366,6 +391,7 @@ export function evaluateBenchmark({
 
     if (observationStatus === 'unobserved') {
       const report = {
+        ...provenance,
         country: code,
         name: member.name,
         wave: member.wave,
@@ -393,6 +419,7 @@ export function evaluateBenchmark({
           p95: null,
           sampleCount: 0,
           missingTimestampCount: 0,
+          reversedTimestampCount: 0,
         },
         missingTimestamps: {
           referenceMissing: refMissingCount,
@@ -402,7 +429,6 @@ export function evaluateBenchmark({
       report.gate = evaluateCountryGate({
         countryReport: report,
         spec,
-        split: referenceSet.split,
         complianceFlags,
       });
       perCountry[code] = report;
@@ -416,9 +442,14 @@ export function evaluateBenchmark({
     let localityEvaluated = 0;
     const delaysMs = [];
     let matchedMissingTimestamp = 0;
+    let reversedTimestampCount = 0;
+    const recalledIds = new Set();
 
     for (const cand of servedCandidates) {
       const matchedRef = matchCandidateToReference(cand, eligibleRefs, rules);
+      const recallRef = observableRefs === eligibleRefs ? matchedRef
+        : observableRefs && matchCandidateToReference(cand, observableRefs, rules);
+      if (recallRef) recalledIds.add(recallRef.id);
       if (matchedRef) {
         truePositiveServed++;
         if (matchedRefIds.has(matchedRef.id)) {
@@ -437,28 +468,20 @@ export function evaluateBenchmark({
 
         const refPubMs = parseTimestampMs(matchedRef.publishedAt);
         const candServedMs = parseTimestampMs(cand.servedAt);
-        if (refPubMs !== null && candServedMs !== null && candServedMs >= refPubMs) {
-          delaysMs.push(candServedMs - refPubMs);
-        } else {
+        if (refPubMs === null || candServedMs === null) {
           matchedMissingTimestamp++;
+        } else if (candServedMs < refPubMs) {
+          reversedTimestampCount++;
+        } else {
+          delaysMs.push(candServedMs - refPubMs);
         }
       }
     }
 
     delaysMs.sort((a, b) => a - b);
 
-    let recallRatio;
-    if (observationStatus === 'observed') {
-      recallRatio = makeRatio(matchedRefIds.size, eligibleRefs.length);
-    } else if (observableRefs !== null) {
-      const observableIds = new Set(observableRefs.map((ref) => ref.id));
-      const observableMatched = [...matchedRefIds].filter((id) => observableIds.has(id)).length;
-      recallRatio = makeRatio(observableMatched, observableRefs.length);
-    } else {
-      recallRatio = makeRatio(0, 0);
-    }
-
     const report = {
+      ...provenance,
       country: code,
       name: member.name,
       wave: member.wave,
@@ -477,7 +500,7 @@ export function evaluateBenchmark({
         served: servedCandidates.length,
         mapped: mappedCandidates.length,
       },
-      recall: recallRatio,
+      recall: makeRatio(recalledIds.size, observableRefs?.length ?? 0),
       precision: makeRatio(truePositiveServed, servedCandidates.length),
       duplicateRate: makeRatio(extraDuplicateRecords, truePositiveServed),
       localityAccuracy: makeRatio(localityCorrect, localityEvaluated),
@@ -486,6 +509,7 @@ export function evaluateBenchmark({
         p95: quantile(delaysMs, 0.95),
         sampleCount: delaysMs.length,
         missingTimestampCount: matchedMissingTimestamp,
+        reversedTimestampCount,
       },
       missingTimestamps: {
         referenceMissing: refMissingCount,
@@ -495,7 +519,6 @@ export function evaluateBenchmark({
     report.gate = evaluateCountryGate({
       countryReport: report,
       spec,
-      split: referenceSet.split,
       complianceFlags,
     });
     perCountry[code] = report;
