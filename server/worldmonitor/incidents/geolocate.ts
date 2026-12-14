@@ -1,3 +1,4 @@
+import countryCentroids from '../../../scripts/data/country-centroids.json' with { type: 'json' };
 import { resolveCountryCode } from '../../../shared/country-code-resolve';
 import { haversineKm } from '../../../shared/geo-distance.js';
 import { normalizeIncidentText } from './classify';
@@ -493,7 +494,8 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
   for (const entry of GAZETTEER) {
     const matchedAlias = entry.aliases.find((alias) => {
       const re = new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'i');
-      return re.test(aliasSearchCorpus);
+      const match = re.exec(aliasSearchCorpus);
+      return match !== null && !/\b(?:not(?: in| at)?|pas(?: a| en)?|non(?: a)?)\s+$/.test(aliasSearchCorpus.slice(0, match.index));
     });
     if (!matchedAlias) continue;
     const list = byAlias.get(matchedAlias) ?? [];
@@ -644,6 +646,15 @@ function validateProviderGeometry(
   }
   if (isPublisherHqFallback({ latitude: geom.latitude, longitude: geom.longitude }, geom, report, matchedPlaces)) {
     return { valid: null, rejectedReason: 'Rejected coordinates matching publisher headquarters fallback.' };
+  }
+  if (!geom.precision && !geom.label?.trim() && matchedPlaces.length === 0) {
+    const code = resolveCountryHint(geom.countryCode ?? report.countryHint);
+    const centroid = code && countryCentroids[code as keyof typeof countryCentroids];
+    // Providers also use the Google country center for France.
+    if ((centroid && haversineKm(geom.latitude, geom.longitude, centroid[0]!, centroid[1]!) < 1) ||
+        (code === 'FR' && haversineKm(geom.latitude, geom.longitude, 46.227638, 2.213749) < 1)) {
+      return { valid: null, rejectedReason: 'Rejected unlabeled country centroid.' };
+    }
   }
   return { valid: geom };
 }

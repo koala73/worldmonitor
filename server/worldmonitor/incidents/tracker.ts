@@ -4,7 +4,7 @@ import {
   computeCorroboration,
   normalizeIncidentText,
 } from './classify';
-import { geolocateReport } from './geolocate';
+import { geolocateReport, redactPersonalAddress } from './geolocate';
 import {
   asIncidentId,
   asReportId,
@@ -124,7 +124,12 @@ function computeBaseSeed(
   const topicSlot = report.externalEventKey
     ? `ext:${normalizeIncidentText(report.externalEventKey)}`
     : classified.incidentClass;
-  return `${classified.incidentClass}|${placeKey}|${dayBucket}|${topicSlot}`;
+  // Locality outages with disjoint services never match, even on the same day.
+  const services = !report.externalEventKey && location.precision !== 'point' &&
+    classified.incidentClass === 'infrastructure_outage' && classified.impact.disruptedServices.length
+    ? `|svc:${[...classified.impact.disruptedServices].sort().join(',')}`
+    : '';
+  return `${classified.incidentClass}|${placeKey}|${dayBucket}|${topicSlot}${services}`;
 }
 
 function mergeImpact(impacts: readonly ObservableImpact[]): ObservableImpact {
@@ -211,11 +216,16 @@ function pickCanonicalSeverity(classified: readonly ClassifiedReport[]): Inciden
 function pickBestLocation(
   reports: readonly RawIncidentReport[],
   classified: readonly ClassifiedReport[],
-  existingLocation?: IncidentLocation,
 ): IncidentLocation {
   const classifiedById = new Map(classified.map((c) => [c.reportId, c]));
+  const nonSignalReports = reports.filter((r) => {
+    const c = classifiedById.get(asReportId(r.reportId));
+    return !c?.isLowConfidenceSignal;
+  });
+  const candidateReports = nonSignalReports.length > 0 ? nonSignalReports : reports;
+
   // Corrections take precedence over earlier locations (most recent evidence time wins).
-  const corrections = reports
+  const corrections = candidateReports
     .filter((r) => {
       const c = classifiedById.get(asReportId(r.reportId));
       return c?.inclusion.included && c.inclusion.reportKind === 'correction';
@@ -233,14 +243,8 @@ function pickBestLocation(
     if (loc.precision !== 'unknown') return loc;
   }
 
-  const nonSignalReports = reports.filter((r) => {
-    const c = classifiedById.get(asReportId(r.reportId));
-    return !c?.isLowConfidenceSignal;
-  });
-  const candidateReports = nonSignalReports.length > 0 ? nonSignalReports : reports;
-
-  let best: IncidentLocation | undefined = existingLocation;
-  let bestScore = best ? PRECISION_RANK[best.precision] * 10 : -1;
+  let best: IncidentLocation | undefined;
+  let bestScore = -1;
 
   for (const r of candidateReports) {
     const c = classifiedById.get(asReportId(r.reportId));
@@ -374,6 +378,16 @@ function pickCanonicalHeadline(
   };
 }
 
+function redactMapText<T extends LocalizedText>(text: T): T {
+  return {
+    ...text,
+    originalTitle: redactPersonalAddress(text.originalTitle).sanitized,
+    ...(text.originalSummary && { originalSummary: redactPersonalAddress(text.originalSummary).sanitized }),
+    ...(text.translatedTitle && { translatedTitle: redactPersonalAddress(text.translatedTitle).sanitized }),
+    ...(text.translatedSummary && { translatedSummary: redactPersonalAddress(text.translatedSummary).sanitized }),
+  };
+}
+
 function canTransitionLifecycle(from: LifecycleState, to: LifecycleState): boolean {
   if (from === to) return true;
   return ALLOWED_LIFECYCLE_TRANSITIONS[from].includes(to);
@@ -453,7 +467,14 @@ export class IncidentTracker {
         inc.lifecycle !== 'withdrawn' &&
         !inc.corroboration.hasLowConfidenceOnly &&
         inc.location.eligibleForPreciseMapQuery,
-    );
+    ).map((inc) => ({
+      ...inc,
+      title: redactPersonalAddress(inc.title).sanitized,
+      summary: redactPersonalAddress(inc.summary).sanitized,
+      translations: inc.translations.map(redactMapText),
+      sources: inc.sources.map(redactMapText),
+      history: inc.history.map((entry) => ({ ...entry, summary: redactPersonalAddress(entry.summary).sanitized })),
+    }));
   }
 
   private resolveTargetIncident(targetId: IncidentId): IncidentRecord | undefined {
@@ -500,7 +521,6 @@ export class IncidentTracker {
       }
 
       const classMatch =
-        isCorrectionOrDenial ||
         inc.incidentClass === classified.incidentClass ||
         inc.incidentClass === 'unknown' ||
         classified.incidentClass === 'unknown';
@@ -580,7 +600,7 @@ export class IncidentTracker {
     const impact = mergeImpact(classified.map((c) => c.impact));
     const incidentClass = pickCanonicalClass(classified);
     const severity = pickCanonicalSeverity(classified);
-    const location = locationOverride ?? pickBestLocation(sortedReports, classified, prior?.location);
+    const location = locationOverride ?? pickBestLocation(sortedReports, classified);
     const headline = pickCanonicalHeadline(sortedReports, classified);
     const sources = sortedReports
       .map((r, i) => toLineageEntry(r, classified[i]!))
@@ -592,11 +612,6 @@ export class IncidentTracker {
     const occurredAt = occurredCandidates.length > 0 ? Math.min(...occurredCandidates) : null;
     const firstSeenAt = Math.min(...sortedReports.map((r) => r.ingestedAt ?? r.publishedAt));
     const updatedAt = Math.max(prior?.timestamps.updatedAt ?? 0, recordedAt);
-    const expiresCandidates = sortedReports
-      .map((r) => r.expiresAt)
-      .filter((t): t is number => typeof t === 'number' && Number.isFinite(t));
-    const expiresAt = expiresCandidates.length > 0 ? Math.max(...expiresCandidates) : (prior?.timestamps.expiresAt ?? null);
-
     // Derive lifecycle state deterministically from chronological lifecycle signals.
     const chrono = sortedReports
       .map((r, i) => ({
@@ -611,6 +626,8 @@ export class IncidentTracker {
         return a.report.reportId.localeCompare(b.report.reportId);
       });
 
+    let reopenedAt: number | null = null;
+    let expiresAt: number | null = null;
     let lifecycle: LifecycleState = 'new';
     let resolvedAt: number | null = null;
     let withdrawnAt: number | null = null;
@@ -625,6 +642,8 @@ export class IncidentTracker {
       } else if (sig === 'reopened') {
         if (canTransitionLifecycle(lifecycle, 'developing')) {
           lifecycle = 'developing';
+          reopenedAt = item.at;
+          expiresAt = null;
           resolvedAt = null;
           withdrawnAt = null;
         }
@@ -636,11 +655,16 @@ export class IncidentTracker {
       } else if (chrono.length > 1 && lifecycle === 'new') {
         lifecycle = 'developing';
       }
+      const deadline = item.report.expiresAt;
+      if (typeof deadline === 'number' && Number.isFinite(deadline) && (reopenedAt === null || item.at >= reopenedAt)) {
+        expiresAt = Math.max(expiresAt ?? deadline, deadline);
+      }
     }
 
     const latestItem = chrono[chrono.length - 1];
     if (
       prior?.lifecycle === 'unknown' &&
+      (reopenedAt === null || reopenedAt <= prior.timestamps.updatedAt) &&
       prior.timestamps.expiresAt !== null &&
       latestItem &&
       latestItem.publishedAt <= prior.timestamps.expiresAt &&
@@ -849,7 +873,15 @@ export class IncidentTracker {
   }
 
   ingestBatch(reports: readonly RawIncidentReport[]): readonly IngestResult[] {
-    return reports.map((r) => this.ingestReport(r));
+    // Pick the same first report on replay, while returning results in caller order.
+    const ordered = reports.map((report, index) => ({ report, index })).sort(({ report: a }, { report: b }) =>
+      a.publishedAt - b.publishedAt ||
+      (a.ingestedAt ?? a.publishedAt) - (b.ingestedAt ?? b.publishedAt) ||
+      a.reportId.localeCompare(b.reportId),
+    );
+    const results: IngestResult[] = [];
+    for (const { report, index } of ordered) results[index] = this.ingestReport(report);
+    return results;
   }
 
   applyExpiry(nowMs: number): readonly IncidentRecord[] {
@@ -1019,6 +1051,10 @@ export class IncidentTracker {
         partition.titleOverride,
       );
       prepared.push({ newId, child, partReports });
+    }
+
+    if (seenAcrossPartitions.size !== sourceReportIds.size) {
+      throw new Error(`Split partitions must cover all reports for ${sourceId}`);
     }
 
     const created: IncidentRecord[] = [];

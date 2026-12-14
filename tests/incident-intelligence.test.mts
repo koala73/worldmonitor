@@ -32,6 +32,14 @@ function makeReport(overrides: Partial<RawIncidentReport> & { reportId: string; 
 }
 
 describe('incident classification and corroboration (#12535)', () => {
+  it('ignores attendance figures when inferring impact', () => {
+    const audience = classifyReport(makeReport({
+      reportId: 'audience', title: 'Paris exhibition opens', summary: '2,000 people attended.',
+    }));
+    assert.equal(audience.impact.affectedPopulation, 'unknown');
+    assert.equal(audience.inclusion.included, false);
+  });
+
   it('classifies French and English reports, preserves original language text, and keeps unknown population explicit', () => {
     const frReport = makeReport({
       reportId: 'fr-1',
@@ -312,6 +320,16 @@ describe('incident classification and corroboration (#12535)', () => {
 });
 
 describe('incident geolocation with explicit precision and uncertainty (#12535)', () => {
+  it('rejects unlabeled country centroid points without locality evidence', () => {
+    for (const [latitude, longitude] of [[46.227638, 2.213749], [46.61, 2.49]] as const) {
+      const location = geolocateReport(makeReport({
+        reportId: 'national', title: 'National power outage',
+        providerGeometry: { latitude, longitude, countryCode: 'FR' },
+      }));
+      assert.equal(location.eligibleForPreciseMapQuery, false);
+    }
+  });
+
   it('disambiguates Paris France versus Paris Texas and preserves admin codes', () => {
     const parisFr = geolocateReport(
       makeReport({
@@ -513,6 +531,34 @@ describe('incident geolocation with explicit precision and uncertainty (#12535)'
 });
 
 describe('incident identity, deduplication, lifecycle, merge/split, and persistence (#12535)', () => {
+  it('keeps conflicting denials separate and drops negated correction locations', () => {
+    const tracker = new IncidentTracker();
+    const fire = tracker.ingestReport(makeReport({ reportId: 'fire', title: 'Industrial fire in Paris' })).incident!;
+    const denial = tracker.ingestReport(makeReport({ reportId: 'deny', title: 'Police deny bomb threat in Paris' }));
+    assert.equal(denial.classified.lifecycleSignal, 'withdrawn');
+    assert.equal(tracker.getIncident(fire.id)?.lifecycle, 'new');
+    tracker.ingestReport(makeReport({
+      reportId: 'corrected', targetIncidentId: fire.id, title: 'Correction: Warehouse fire in Lyon, not Marseille',
+    }));
+    const pin = tracker.getActiveMapPins().find((p) => p.id === fire.id)!;
+    assert.equal(pin.location.precision, 'locality');
+    assert.match(pin.location.label, /Lyon/);
+  });
+
+  it('selects official locality over a signal point in either order', () => {
+    const signal = makeReport({
+      reportId: 'signal', source: 'GDELT', title: 'Industrial fire in Paris',
+      providerGeometry: { latitude: 48.86, longitude: 2.35, countryCode: 'FR' },
+    });
+    const notice = makeReport({ reportId: 'notice', source: 'Prefecture de police', title: 'Industrial fire in Paris' });
+    for (const reports of [[signal, notice], [notice, signal]]) {
+      const tracker = new IncidentTracker();
+      for (const report of reports) tracker.ingestReport(report);
+      assert.equal(tracker.listAllIncidents().length, 1);
+      assert.equal(tracker.getActiveMapPins()[0]?.location.precision, 'locality');
+    }
+  });
+
   it('produces stable IDs and idempotent revisions across shuffled and duplicate replays', () => {
     const r1 = makeReport({
       reportId: 'rep-1',
@@ -712,6 +758,9 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
     assert.equal(tracker.getIncident(id)?.timestamps.resolvedAt, null);
     assert.equal(tracker.getIncident(id)?.history.at(-1)?.changeKind, 'reopened');
 
+    assert.deepEqual(tracker.applyExpiry(BASE_TIME + 6.25 * HOUR), []);
+    assert.equal(tracker.getIncident(id)?.timestamps.expiresAt, null);
+
     // Worker restart persistence via JSON snapshot round-trip.
     const serialized = JSON.parse(JSON.stringify(tracker.serialize()));
     const restored = IncidentTracker.fromSnapshot(serialized);
@@ -744,10 +793,16 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
     assert.equal(restored.getActiveMapPins().some((p) => p.id === dupInc.id), false);
 
     // Split into two distinct incidents without leaving obsolete source pin.
+    const beforeSplit = restored.serialize();
+    assert.throws(() => restored.splitIncident(id, [
+      { reportIds: ['life-1', 'life-late', 'life-corr'] },
+      { reportIds: ['merge-src'] },
+    ], 'Incomplete split', BASE_TIME + 8 * HOUR), /cover/);
+    assert.deepEqual(restored.serialize(), beforeSplit);
     const splitRes = restored.splitIncident(
       id,
       [
-        { reportIds: ['life-1', 'life-late', 'life-corr'] },
+        { reportIds: ['life-1', 'life-late', 'life-corr', 'life-res', 'life-reopen'] },
         { reportIds: ['merge-src'] },
       ],
       'Secondary warehouse fire confirmed separate',
@@ -755,6 +810,9 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
     );
     assert.equal(splitRes.tombstoned.tombstone?.reason, 'split');
     assert.equal(splitRes.created.length, 2);
+    for (const reportId of ['life-res', 'life-reopen']) {
+      assert.equal(restored.ingestReport(makeReport({ reportId, title: 'dup' })).incident?.id, splitRes.created[0]!.id);
+    }
     assert.deepEqual(
       splitRes.tombstoned.tombstone?.replacementIds,
       splitRes.created.map((c) => c.id),
@@ -983,6 +1041,24 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
     assert.notEqual(powerOutage.id, waterOutage.id);
     assert.equal(tCity.listAllIncidents().length, 2);
 
+    const cityReports = Object.values(tCity.serialize().reportSnapshots);
+    const reversed = new IncidentTracker();
+    for (const report of cityReports.reverse()) reversed.ingestReport(report);
+    assert.deepEqual(reversed.serialize().reportToIncident, tCity.serialize().reportToIncident);
+
+    // A follow-up can name a second service without changing the replay identity.
+    const followUp = makeReport({
+      reportId: 'city-update', title: 'Power outage in Lyon interrupts water supply', publishedAt: BASE_TIME + HOUR,
+    });
+    const forwardBatch = new IncidentTracker();
+    const reverseBatch = new IncidentTracker();
+    const power = tCity.serialize().reportSnapshots['city-power']!;
+    forwardBatch.ingestBatch([power, followUp]);
+    const results = reverseBatch.ingestBatch([followUp, power]);
+    assert.equal(results[0]?.classified.reportId, followUp.reportId);
+    assert.equal(forwardBatch.listAllIncidents().length, 1);
+    assert.deepEqual(reverseBatch.serialize().reportToIncident, forwardBatch.serialize().reportToIncident);
+
     // 7. GDELT-only low-confidence signals are excluded from confirmed active map pins.
     const tGdelt = new IncidentTracker();
     const gdeltInc = tGdelt.ingestReport(
@@ -1023,20 +1099,24 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
 
   it('replaces redacted personal-address coordinates, preserves city headings/regional alerts/multi-area/secondary geometries, matches colon corrections and all-clear updates, and collapses transitive syndication', () => {
     // Redacted personal address must never publish the exact home coordinate.
-    const redactedWithLocality = geolocateReport(
-      makeReport({
-        reportId: 'priv-1',
-        language: 'fr',
-        title: 'Fuite de gaz au 14 rue de la Paix, Paris',
-        providerGeometry: {
-          latitude: 48.8698,
-          longitude: 2.3319,
-          precision: 'point',
-          label: '14 rue de la Paix, Paris',
-          countryCode: 'FR',
-        },
-      }),
-    );
+    const privateReport = makeReport({
+      reportId: 'priv-1',
+      language: 'fr',
+      title: 'Fuite de gaz au 14 rue de la Paix, Paris',
+      providerGeometry: {
+        latitude: 48.8698,
+        longitude: 2.3319,
+        precision: 'point',
+        label: '14 rue de la Paix, Paris',
+        countryCode: 'FR',
+      },
+    });
+    const redactedWithLocality = geolocateReport(privateReport);
+    const tracker = new IncidentTracker();
+    tracker.ingestReport(privateReport);
+    assert.equal(tracker.getActiveMapPins().length, 1);
+    assert.doesNotMatch(JSON.stringify(tracker.getActiveMapPins()), /14 rue de la Paix/i);
+    assert.equal(tracker.serialize().reportSnapshots['priv-1']?.title, privateReport.title);
     assert.equal(redactedWithLocality.redactedPersonalAddress, true);
     assert.equal(redactedWithLocality.precision, 'locality');
     assert.notEqual(redactedWithLocality.coordinates.latitude, 48.8698);

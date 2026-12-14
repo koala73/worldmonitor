@@ -242,10 +242,16 @@ function extractAffectedPopulation(report: RawIncidentReport, normText: string):
   ) {
     return Math.round(report.affectedPopulation);
   }
-  const popMatch = normText.slice(0, 8192).match(
-    /\b(\d{1,3}(?:[\s,]\d{3}){1,3}|\d{2,6})\s+(?:residents?|people|persons?|inhabitants?|homes?|households?|customers?|passengers?|commuters?|habitants?|personnes?|foyers?|clients?|passagers?|voyageurs?|evacuees?)\b/,
-  );
-  if (popMatch?.[1]) {
+  const text = normText.slice(0, 8192);
+  for (const popMatch of text.matchAll(
+    /\b(\d{1,3}(?:[\s,]\d{3}){1,3}|\d{2,6})\s+(?:residents?|people|persons?|inhabitants?|homes?|households?|customers?|passengers?|commuters?|habitants?|personnes?|foyers?|clients?|passagers?|voyageurs?|evacuees?)\b/g,
+  )) {
+    if (!popMatch[1]) continue;
+    const before = text.slice(Math.max(0, popMatch.index - 64), popMatch.index);
+    const after = text.slice(popMatch.index + popMatch[0].length, popMatch.index + popMatch[0].length + 64);
+    if (!/\b(?:hits?|affects?|affected|displaces?|evacuated|leaves?|affectant|touche|touchant|prive)\s+(?:(?:over|about|nearly|plus de|environ)\s+)?$/.test(before) &&
+        !/^\s+(?:(?:are|were|left|ont ete|sont)\s+)?(?:affected|evacuated|displaced|stranded|without|impacted|prives?|sans|touch(?:es|ees)|evacuees?)\b/.test(after) &&
+        !/\bevacuees?$/.test(popMatch[0])) continue;
     const n = parseNumberToken(popMatch[1]);
     if (n !== null) return n;
   }
