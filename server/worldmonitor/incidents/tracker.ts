@@ -233,12 +233,6 @@ function pickBestLocation(
   });
   const candidateReports = nonSignalReports.length > 0 ? nonSignalReports : reports;
 
-  // A precise media point in a different city cannot override an official correction.
-  const officialCorrection = candidateReports.filter(r => {
-    const c = classifiedById.get(asReportId(r.reportId));
-    return c?.authority === 'official' && c.inclusion.reportKind === 'correction';
-  }).sort((a, b) => evidenceTime(b) - evidenceTime(a))[0];
-  const corrected = officialCorrection && geolocateReport(officialCorrection);
   let bestCorrection: RawIncidentReport | undefined;
   let best: IncidentLocation | undefined;
   let bestScore = -1;
@@ -248,10 +242,9 @@ function pickBestLocation(
     const correction = c?.inclusion.included && c.inclusion.reportKind === 'correction';
     if (correction && c.authority !== 'official') continue;
     const loc = geolocateReport(r);
-    if (c?.authority !== 'official' && corrected?.precision === 'locality' &&
-      loc.precision === 'point' && !locationsCompatible(loc, corrected, false)) continue;
-    const officialBonus = c?.authority === 'official' ? 5 : 0;
-    const score = PRECISION_RANK[loc.precision] * 10 + officialBonus + (correction ? 1 : 0);
+    // A location-free correction supplies no competing location evidence.
+    const official = c?.authority === 'official' && loc.precision !== 'unknown';
+    const score = (official ? 10 : 0) + PRECISION_RANK[loc.precision] * 2 + (correction ? 1 : 0);
     const newerCorrection = correction && bestCorrection && (
       evidenceTime(r) > evidenceTime(bestCorrection) ||
       (evidenceTime(r) === evidenceTime(bestCorrection) &&
@@ -371,10 +364,10 @@ function pickCanonicalHeadline(
   const sorted = [...reports].sort((a, b) => {
     const ca = byId.get(asReportId(a.reportId));
     const cb = byId.get(asReportId(b.reportId));
-    const authA = ca?.authority === 'official' ? 0 : 1;
-    const authB = cb?.authority === 'official' ? 0 : 1;
-    if (authA !== authB) return authA - authB;
-    if (a.publishedAt !== b.publishedAt) return a.publishedAt - b.publishedAt;
+    const rank = AUTHORITY_RANK[cb!.authority] - AUTHORITY_RANK[ca!.authority];
+    if (rank) return rank;
+    const intake = (a.ingestedAt ?? a.publishedAt) - (b.ingestedAt ?? b.publishedAt);
+    if (intake) return intake;
     return a.reportId.localeCompare(b.reportId);
   });
   const primary = sorted[0]!;
@@ -394,7 +387,11 @@ export function publicIncidentSourceUrl(raw?: string): string | undefined {
     const path = decodeURIComponent(url.pathname);
     if (path.includes('%') || redactPersonalAddress(path.replace(/[-_+/]+/g, ' ')).redacted) return undefined;
     url.hash = '';
-    if (!/^\?(?:id|article_id)=\d+$/.test(url.search)) url.search = '';
+    const selectors = [...url.searchParams].filter(([key]) => key === 'id' || key === 'article_id');
+    url.search = '';
+    if (selectors.length === 1 && /^\d+$/.test(selectors[0]![1])) {
+      url.searchParams.set(...selectors[0]!);
+    }
     return url.href;
   } catch {
     return undefined;
@@ -554,8 +551,11 @@ export class IncidentTracker {
         classified.incidentClass === 'unknown';
       if (!classMatch) continue;
 
-      // Sources are sorted by publication time. Intake latency is not event time.
-      const existingTime = inc.timestamps.occurredAt ?? inc.sources[0]!.publishedAt;
+      // Lineage is in intake order. Match by publication within the strongest tier.
+      const existingTime = inc.timestamps.occurredAt ?? inc.sources.reduce((best, source) => {
+        const rank = AUTHORITY_RANK[source.authority] - AUTHORITY_RANK[best.authority];
+        return rank > 0 || (rank === 0 && source.publishedAt < best.publishedAt) ? source : best;
+      }).publishedAt;
       if (Math.abs(incomingTime - existingTime) > MATCH_TIME_WINDOW_MS) continue;
 
       if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
@@ -572,7 +572,16 @@ export class IncidentTracker {
           const incomingServices = classified.impact.disruptedServices;
           if (existingServices.length > 0 && incomingServices.length > 0) {
             const sharesService = existingServices.some((s) => incomingServices.includes(s));
-            if (!sharesService) continue;
+            // A supporting report can link services without changing official impact.
+            if (!sharesService && !inc.sources.some(source => {
+              if (source.isLowConfidenceSignal || source.reportKind === 'denial') return false;
+              const raw = this.reportSnapshots.get(source.reportId);
+              if (!raw) return false;
+              const evidence = classifyReport(raw);
+              return evidence.lifecycleSignal !== 'withdrawn' &&
+                evidence.impact.disruptedServices.some(service => existingServices.includes(service)) &&
+                evidence.impact.disruptedServices.some(service => incomingServices.includes(service));
+            })) continue;
           }
         }
       }
@@ -633,18 +642,20 @@ export class IncidentTracker {
     const incidentClass = pickCanonicalClass(classified);
     const severity = pickCanonicalSeverity(authoritative);
     if (prior?.splitOverrides?.location && changeKind !== 'location_corrected') locationOverride = prior.location;
-    if (prior?.splitOverrides?.title && changeKind !== 'location_corrected') titleOverride = prior.title;
+    if (prior?.splitOverrides?.title) titleOverride = prior.title;
     const location = locationOverride ?? pickBestLocation(sortedReports, classified);
     const headline = pickCanonicalHeadline(sortedReports, classified);
     const sources = sortedReports
       .map((r, i) => toLineageEntry(r, classified[i]!))
-      .sort((a, b) => (a.publishedAt !== b.publishedAt ? a.publishedAt - b.publishedAt : a.reportId.localeCompare(b.reportId)));
+      .sort((a, b) => a.ingestedAt - b.ingestedAt || a.reportId.localeCompare(b.reportId));
 
+    const authoritativeIds = new Set(authoritative.map(c => c.reportId));
     const occurredCandidates = sortedReports
+      .filter(r => authoritativeIds.has(asReportId(r.reportId)))
       .map((r) => r.occurredAt)
       .filter((t): t is number => typeof t === 'number' && Number.isFinite(t));
     const occurredAt = occurredCandidates.length > 0 ? Math.min(...occurredCandidates) : null;
-    const firstSeenAt = Math.min(...sortedReports.map((r) => r.ingestedAt ?? r.publishedAt));
+    const firstSeenAt = sources[0]!.ingestedAt;
     const updatedAt = Math.max(prior?.timestamps.updatedAt ?? 0, recordedAt);
     // Derive lifecycle state deterministically from chronological lifecycle signals.
     const chrono = sortedReports
@@ -802,7 +813,8 @@ export class IncidentTracker {
     }
 
     const location = geolocateReport(report);
-    const ingestedAt = Math.min(report.ingestedAt ?? report.publishedAt, Date.now());
+    const now = Date.now();
+    const ingestedAt = Math.min(report.ingestedAt ?? now, now);
 
     if (report.targetIncidentId) {
       const resolvedTarget = this.resolveTargetIncident(asIncidentId(report.targetIncidentId));

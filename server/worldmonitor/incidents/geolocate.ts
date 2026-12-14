@@ -500,9 +500,11 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
       const re = new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gi');
       for (const match of aliasSearchCorpus.matchAll(re)) {
         const prefix = aliasSearchCorpus.slice(Math.max(0, match.index - 160), match.index);
+        if (/\b(?:crews|responders|firefighters) (?:arrive |arrived )?from $/.test(prefix)) continue;
         if (/\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?(?:[\p{L}'-]+(?:, | (?:or|and|ou|et|ni) )(?:(?:in|at|a|en) )?)*$/u.test(prefix)) continue;
         if (alias === 'nice' && report.language.toLowerCase().startsWith('en') &&
           !hintNorms.includes(alias) && regionNorm !== alias &&
+          !/^nice (?:cote d'azur )?airport\b/.test(aliasSearchCorpus.slice(match.index)) &&
           !/\b(?:in|at|near|around|outside|to|from|across|of) $/.test(prefix) &&
           !(match.index === 0 && /^nice\s*[:,]/.test(aliasSearchCorpus))) continue;
         return true;
