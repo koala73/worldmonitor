@@ -26,7 +26,7 @@ function isTagBoundaryChar(ch) {
 
 function extractAttrValue(tagText, attrName) {
   const lower = asciiLower(tagText);
-  const token = `${asciiLower(attrName)}=`;
+  const token = asciiLower(attrName);
   let cursor = 0;
   while (cursor < lower.length) {
     const idx = lower.indexOf(token, cursor);
@@ -35,7 +35,12 @@ function extractAttrValue(tagText, attrName) {
       cursor = idx + token.length;
       continue;
     }
-    const quoteIdx = idx + token.length;
+    cursor = idx + token.length;
+    while (/[ \t\r\n]/.test(lower[cursor] ?? '')) cursor++;
+    if (lower[cursor] !== '=') continue;
+    cursor++;
+    while (/[ \t\r\n]/.test(lower[cursor] ?? '')) cursor++;
+    const quoteIdx = cursor;
     const quote = tagText[quoteIdx];
     if (quote !== '"' && quote !== "'") {
       cursor = quoteIdx;
@@ -72,6 +77,13 @@ export function extractAtomLink(block) {
     cursor = end + 1;
   }
   return fallback;
+}
+
+// Keep omissions separate from the full report budget and from scheduled health.
+// No URL, headline or excerpt is retained for a rejected report.
+export function budgetOmissionEntry(record, expiresAt) {
+  const { reportId, sourceId, sourcePublishedAt, revision, language, geographicScope } = record;
+  return [reportId, JSON.stringify({ sourceId, sourcePublishedAt, revision, language, geographicScope, expiresAt }), expiresAt];
 }
 
 // Bound the response inside Redis before transferring any values. The scheduled

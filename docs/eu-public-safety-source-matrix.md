@@ -100,4 +100,4 @@ For every subsequent EU member state (26 remaining countries):
 
 ## Storage prerequisites
 
-Both ingestion paths require Redis 7.4 or an equivalent service with Lua and hash field expiry (`HPEXPIREAT`). Verify support before activation. The writers reject storage when they cannot enforce each report's publication-based deadline. The 4 MiB daily budget is divided equally among registered sources. Check `storageBudgetRejected` in the scheduled summary for dropped records.
+Both ingestion paths require Redis 7.4 or an equivalent service with Lua and hash field expiry (`HPEXPIREAT`). Verify support before activation. The writers reject storage when they cannot enforce each report's publication-based deadline. The 4 MiB daily budget is divided equally among registered sources. Check `storageBudgetRejected` in the scheduled summary and search digest logs for `[report-retention] source budget exceeded`. Digest capture does not update scheduled counters. A zero count on the next run does not establish recovery. Archive reads remain `partial` for affected queries until the missing revision or a newer publication is stored, or the report expires.

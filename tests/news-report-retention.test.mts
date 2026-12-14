@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readReportsCommand, writeReportsCommand } from '../scripts/shared/report-retention.mjs';
+import { SOURCE_BYTES, readReportsCommand, writeReportsCommand } from '../scripts/shared/report-retention.mjs';
 
 import {
   getEuPublicSafetySource,
@@ -555,7 +555,7 @@ it('Railway replays BFMTV, repairs interrupted moves and rejects all-invalid ing
   active = getEuPublicSafetySource('CERT-FR')!;
   for (const [suffix, body] of [
     ['rss', '<rss><channel><item><title>Notice</title><link>https://www.cert.cyber.gouv.fr/rss</link><pubDate>Mon, 14 Dec 2026 12:00:00 WET</pubDate><content:encoded>Notice details</content:encoded></item></channel></rss>'],
-    ['atom', '<feed><entry><title>Notice</title><link rel="self" href="https://www.cert.cyber.gouv.fr/self"/><link rel="alternate" href="https://www.cert.cyber.gouv.fr/atom"/><updated>2026-12-14T12:00:00Z</updated><content>Notice details</content></entry></feed>'],
+    ['atom', '<feed><entry><title>Notice</title><link rel="self" href="https://www.cert.cyber.gouv.fr/self"/><link rel = "alternate" data-href="wrong" href\t=\n"https://www.cert.cyber.gouv.fr/atom"/><updated>2026-12-14T12:00:00Z</updated><content>Notice details</content></entry></feed>'],
   ] as const) {
     xml = body;
     const parsed = parseFeedReportsForRetention(xml, active, { nowMs: now });
@@ -594,6 +594,18 @@ it('Railway replays BFMTV, repairs interrupted moves and rejects all-invalid ing
   assert.equal(oldDay.size, 0);
   const current = hashes.get(reportDayBucketKey('2026-12-14'))!;
   assert.equal(JSON.parse([...current.values()][0]!).revision, 2);
+  const reportId = [...current.keys()][0]!;
+  const filler = reportId.split(':')[0] + ':filler';
+  current.set(filler, 'x'.repeat(SOURCE_BYTES));
+  xml = xml.replace('Intervention policière validée', 'Intervention policière corrigée');
+  assert.equal((await seedEuPublicSafetyReports()).storageBudgetRejected, 1);
+  const { store } = createFaultInjectableStore();
+  store.hgetAll = async key => Object.fromEntries(hashes.get(key) ?? []);
+  const readArchive = () => readRetainedReports({}, store, { nowMs: now, revokedRead: { readable: true, urls: new Set() } });
+  assert.equal((await readArchive()).state, 'partial', 'the older revision cannot fill the gap');
+  current.delete(filler);
+  assert.equal((await seedEuPublicSafetyReports()).updatedCorrectionCount, 1);
+  assert.equal((await readArchive()).state, 'complete');
   xml = '<rss><channel><item><title>Undated</title><link>https://www.bfmtv.com/x</link></item></channel></rss>';
   const edge = await runScheduledReportIngestion([source], async () => ({ ok: true, xml }),
     createFaultInjectableStore().store, { nowMs: now, revokedRead: { readable: true, urls: new Set() } });
@@ -631,6 +643,9 @@ it('isolates source budgets, releases stale bytes on replay and preserves Railwa
   assert.equal((await readRetainedReports({}, store, opts)).state, 'partial');
   const independent = await ingestReports({ sourceId: other.sourceId, candidates: rows(other, 'third') }, store, limited);
   assert.equal(independent.reconciliation.storedCount, 1);
+  assert.equal((await readRetainedReports({}, store, opts)).state, 'partial');
+  assert.equal((await readRetainedReports({ sourceIds: [other.sourceId] }, store, opts)).state, 'complete');
+  assert.equal((await readRetainedReports({}, store, { ...opts, nowMs: nowMs + 7 * 86400000 })).state, 'complete');
 
   const tomorrow = reportDayBucketKey('2026-12-15');
   hashes.set(tomorrow, new Map([[id, JSON.stringify({ ...JSON.parse(raw), revision: 2, sourcePublishedAt: nowMs + 86400000 })]]));
@@ -640,6 +655,10 @@ it('isolates source budgets, releases stale bytes on replay and preserves Railwa
     { ...limited, nowMs: nowMs + 86400000, captureOnly: true });
   assert.equal(replay.reconciliation.storedCount, 1);
   assert.equal(hashes.get(today)?.has(id), false);
+  assert.equal((await readRetainedReports({}, store, opts)).state, 'complete');
+  await ingestReports({ sourceId: ici.sourceId, candidates: rows(ici, 'fourth') }, store,
+    { ...limited, captureOnly: true, storageBudgetBytes: 1 });
+  assert.equal((await readRetainedReports({}, store, opts)).storageBudgetRejected, 1);
   assert.deepEqual(checkpoints.get(ici.sourceId), failure);
   assert.deepEqual(await store.getLastRunMetrics?.(), independent.reconciliation);
 });
@@ -657,13 +676,20 @@ for (const disabled of [false, true]) {
       spawnSync(cli, ['-s', socket, 'SHUTDOWN', 'NOSAVE']);
       rmSync(dir, { recursive: true, force: true });
     });
-    execFileSync(server, ['--port', '0', '--unixsocket', socket, '--save', '', '--appendonly', 'no',
-      ...(disabled ? ['--rename-command', 'HPEXPIREAT', ''] : []),
-      '--daemonize', 'yes', '--pidfile', join(dir, 'pid'), '--logfile', join(dir, 'log')]);
-    for (let i = 0; i < 50 && spawnSync(cli, ['-s', socket, 'PING']).status !== 0; i++) {
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
     const redis = (...args: Array<string | number>) => execFileSync(cli, ['-s', socket, '--raw', ...args.map(String)], { encoding: 'utf8' }).trim();
+    async function start(hideExpiry: boolean) {
+      execFileSync(server, ['--port', '0', '--unixsocket', socket, '--save', '', '--appendonly', 'no',
+        ...(hideExpiry ? ['--rename-command', 'HPEXPIREAT', ''] : []),
+        '--daemonize', 'yes', '--pidfile', join(dir, 'pid'), '--logfile', join(dir, 'log')]);
+      for (let i = 0; i < 50 && spawnSync(cli, ['-s', socket, 'PING']).status !== 0; i++) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
+    await start(false);
+    if (disabled && redis('COMMAND', 'INFO', 'HPEXPIREAT')) {
+      redis('SHUTDOWN', 'NOSAVE');
+      await start(true);
+    }
     const key = 'day';
     const early = Date.now() + 60000;
     const late = early + 3600000;

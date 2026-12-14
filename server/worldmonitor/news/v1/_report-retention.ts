@@ -24,7 +24,7 @@ import type {
   SourceRightsPolicy,
 } from '../../../../shared/eu-public-safety-sources';
 import { readRevokedUrlSet, type RevocationRead } from '../../../_shared/digest-revocations';
-import { DAY_BYTES, SOURCE_BYTES, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from '../../../../scripts/shared/report-retention.mjs';
+import { DAY_BYTES, SOURCE_BYTES, budgetOmissionEntry, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from '../../../../scripts/shared/report-retention.mjs';
 import { hashString } from '../../../_shared/hash';
 import { getCachedJson, isRedisConfigured, runRedisPipeline, setCachedJson } from '../../../_shared/redis';
 import { FUTURE_DATE_TOLERANCE_MS, resolveMaxAgeMs } from './_rss-cache';
@@ -687,6 +687,7 @@ export async function ingestReports(
     let bucketBytes = cachedBucket.bytes;
 
     const toWrite: Array<readonly [string, string, number]> = [];
+    const omissions: Array<readonly [string, string, number]> = [];
     const supersededByDay = new Map<string, string[]>();
 
     for (const candidate of candidates) {
@@ -747,6 +748,7 @@ export async function ingestReports(
       const addedBytes = Buffer.byteLength(reportId, 'utf8') + Buffer.byteLength(serialized, 'utf8');
       const netDelta = addedBytes - existingBytes;
       if (bucketBytes + netDelta > storageBudgetBytes) {
+        omissions.push(budgetOmissionEntry(record, reportExpiresAt(record)));
         rejectedByReason.storage_budget++;
         continue;
       }
@@ -768,6 +770,9 @@ export async function ingestReports(
       }
     }
 
+    for (let i = 0; i < omissions.length; i += chunkSize) {
+      await store.hsetChunk(`${REPORT_RETENTION_KEY_PREFIX}:omissions:${day}`, omissions.slice(i, i + chunkSize));
+    }
     for (let i = 0; i < toWrite.length; i += chunkSize) {
       const chunk = toWrite.slice(i, i + chunkSize);
       await store.hsetChunk(bucketKey, chunk);
@@ -906,7 +911,17 @@ export async function readRetainedReports(
   const limit = Math.max(1, Math.min(query.limit ?? 500, 2000));
 
   const deduped = new Map<string, RetainedReport>();
+  const omissions = new Map<string, { sourcePublishedAt: number; revision: number }>();
   for (const day of days) {
+    const gaps = await store.hgetAll(`${REPORT_RETENTION_KEY_PREFIX}:omissions:${day}`);
+    for (const [id, json] of Object.entries(gaps)) {
+      const gap = JSON.parse(json) as Pick<RetainedReport, 'sourceId' | 'sourcePublishedAt' | 'revision' | 'language' | 'geographicScope'> & { expiresAt: number };
+      if (gap.expiresAt <= nowMs || gap.sourcePublishedAt < sinceMs || gap.sourcePublishedAt > untilMs) continue;
+      if (sourceFilter && !sourceFilter.has(gap.sourceId)) continue;
+      if (langFilter && !langFilter.has(gap.language.toLowerCase())) continue;
+      if (scopeFilter && !gap.geographicScope.some(code => code.toUpperCase() === scopeFilter || code.toUpperCase().startsWith(`${scopeFilter}-`))) continue;
+      if ((omissions.get(id)?.sourcePublishedAt ?? 0) <= gap.sourcePublishedAt) omissions.set(id, gap);
+    }
     const raw = await store.hgetAll(reportDayBucketKey(day));
     for (const json of Object.values(raw)) {
       let item: RetainedReport;
@@ -936,9 +951,14 @@ export async function readRetainedReports(
     .sort((a, b) => b.sourcePublishedAt - a.sourcePublishedAt || a.reportId.localeCompare(b.reportId))
     .slice(0, limit);
 
-  const metrics = await store.getLastRunMetrics?.();
-  const storageBudgetRejected = metrics && 'storageBudgetRejected' in metrics
-    ? metrics.storageBudgetRejected : metrics?.rejectedByReason.storage_budget ?? 0;
+  // Reconcile against the entire archive before pagination. An older stored
+  // revision cannot satisfy a rejected correction. Redis expires the markers.
+  let storageBudgetRejected = 0;
+  for (const [id, gap] of omissions) {
+    const stored = deduped.get(id);
+    if (!stored || stored.sourcePublishedAt < gap.sourcePublishedAt
+      || (stored.sourcePublishedAt === gap.sourcePublishedAt && stored.revision < gap.revision)) storageBudgetRejected++;
+  }
   return {
     reports,
     state: storageBudgetRejected ? 'partial' : 'complete',

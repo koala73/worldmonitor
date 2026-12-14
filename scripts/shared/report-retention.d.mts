@@ -7,3 +7,7 @@ export const SOURCE_BYTES: number;
 export function extractAtomLink(block: string): string;
 export function normalizeReportZone(value: string): string;
 export function readReportsCommand(key: string, prefix?: string): Array<string | number>;
+export function budgetOmissionEntry(record: {
+  reportId: string; sourceId: string; sourcePublishedAt: number; revision: number;
+  language: string; geographicScope: readonly string[];
+}, expiresAt: number): [string, string, number];

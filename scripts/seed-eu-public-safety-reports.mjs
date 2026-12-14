@@ -3,7 +3,7 @@
 import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
 import { decodeHtmlEntities } from './_html-entities.mjs';
 import { EU_PUBLIC_SAFETY_SOURCES } from './shared/eu-public-safety-sources.js';
-import { SOURCE_BYTES, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from './shared/report-retention.mjs';
+import { SOURCE_BYTES, budgetOmissionEntry, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from './shared/report-retention.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -501,7 +501,7 @@ export async function seedEuPublicSafetyReports() {
     const isAtom = lowerHead.includes('<feed') && lowerTail.includes('</feed>');
     const blocks = lowerHead.includes('<feed') && !isRss ? scanXmlBlocks(trimmedXml, 'entry') : scanXmlBlocks(trimmedXml, 'item');
     inputCount += blocks.length;
-    const byDay = new Map();
+    const writes = new Map();
     const supersededByDay = new Map();
     let kept = 0;
     const rejectedBefore = storageBudgetRejected;
@@ -606,15 +606,20 @@ export async function seedEuPublicSafetyReports() {
       const currentDayBytes = sourceBytes.get(key) ?? 0;
       const netDelta = addedBytes - existingDayBytes;
       if (currentDayBytes + netDelta > SOURCE_BYTES) {
+        const omissionKey = `${KEY_PREFIX}:omissions:${day}`;
+        const omissions = writes.get(omissionKey) ?? [];
+        omissions.push(budgetOmissionEntry(record, expiresAt));
+        writes.set(omissionKey, omissions);
         storageBudgetRejected++;
         rejectedCount++;
         continue;
       }
 
       sourceBytes.set(key, currentDayBytes + netDelta);
-      const arr = byDay.get(day) ?? [];
+      const dayKey = `${KEY_PREFIX}:day:${day}`;
+      const arr = writes.get(dayKey) ?? [];
       arr.push([reportId, serialized, expiresAt]);
-      byDay.set(day, arr);
+      writes.set(dayKey, arr);
       globalExistingById.set(reportId, { day, report: record, rawBytes: addedBytes });
       if (prior && prior.day !== day) {
         const stale = supersededByDay.get(prior.day) ?? [];
@@ -629,8 +634,7 @@ export async function seedEuPublicSafetyReports() {
       if (newestPublishedAt === null || clampedPubMs > newestPublishedAt) newestPublishedAt = clampedPubMs;
     }
 
-    for (const [day, entries] of byDay.entries()) {
-      const key = `${KEY_PREFIX}:day:${day}`;
+    for (const [key, entries] of writes) {
       for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
         const chunk = entries.slice(i, i + CHUNK_SIZE);
         const [write] = await upstashPipeline([writeReportsCommand(key, chunk)]);
