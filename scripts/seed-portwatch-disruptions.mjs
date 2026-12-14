@@ -54,6 +54,7 @@ function parseCsv(text) {
     else if (c === '\n') { row.push(cell.replace(/\r$/, '')); rows.push(row); row = []; cell = ''; }
     else cell += c;
   }
+  if (quoted) throw new Error('CSV export ends inside an unterminated quoted field');
   if (cell !== '' || row.length) { row.push(cell.replace(/\r$/, '')); rows.push(row); }
   return rows;
 }

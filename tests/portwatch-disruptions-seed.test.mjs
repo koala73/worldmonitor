@@ -84,6 +84,13 @@ describe('disruptionsFromCsv', () => {
     const truncated = CSV.trimEnd().split('\n').slice(0, -1).join('\n') + '\n1558059,EQ,Earthquake in Indonesia\n';
     assert.throws(() => disruptionsFromCsv(truncated, NOW), /malformed row/);
   });
+
+  it('rejects an export that ends inside a quoted field', () => {
+    // The open quote swallows the rest of the file, so the row still has every column.
+    const lastRow = CSV.trimEnd().split('\n').at(-1);
+    const cut = `${CSV.trimEnd()}\n${lastRow.slice(0, lastRow.lastIndexOf(',') + 1)}"636841.13`;
+    assert.throws(() => disruptionsFromCsv(cut, NOW), /unterminated quoted field/);
+  });
 });
 
 describe('disruptions source selection', () => {
