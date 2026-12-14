@@ -18,6 +18,7 @@ import type { AuthKind } from './usage-identity';
 // import closure via redis.ts, and rate-limit.ts pulls @upstash/* packages
 // that seeder containers do not install (#5231).
 import { getClientIp, hasCloudflareTransitProof, UNKNOWN_CLIENT_IP } from './client-ip.js';
+import { buildRedisByteEvents, installRedisByteMeter } from '../../scripts/lib/redis-byte-meter.cjs';
 
 const AXIOM_DATASET = 'wm_api_usage';
 // US region endpoint. EU workspaces would use api.eu.axiom.co.
@@ -281,7 +282,23 @@ export interface LlmCallEvent {
   mode?: string;
 }
 
-export type UsageEvent = RequestEvent | UpstreamEvent | LlmCallEvent;
+// Upstash bandwidth attribution: bytes this function instance exchanged with
+// Redis per command and key family since its last report. Instance totals,
+// not per request: concurrent requests share one meter.
+export interface RedisBytesEvent {
+  _time: string;
+  event_type: 'redis_bytes';
+  execution_plane: 'vercel';
+  deployment_env: string;
+  redis_command: string;
+  key_family: string;
+  calls: number;
+  commands: number;
+  redis_req_bytes: number;
+  redis_res_bytes: number;
+}
+
+export type UsageEvent = RequestEvent | UpstreamEvent | LlmCallEvent | RedisBytesEvent;
 
 // ---------- Builders (allowlisted primitives only) ----------
 
@@ -706,6 +723,9 @@ export async function sendToAxiom(events: UsageEvent[]): Promise<void> {
     return;
   }
 
+  // Drained only once delivery will be attempted, so a closed breaker or a
+  // missing token keeps the totals for the next attempt.
+  const batch = [...events, ...takeRedisBytesEvents()];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TELEMETRY_TIMEOUT_MS);
   try {
@@ -715,7 +735,7 @@ export async function sendToAxiom(events: UsageEvent[]): Promise<void> {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(events),
+      body: JSON.stringify(batch),
       signal: controller.signal,
     });
     if (!resp.ok) {
@@ -735,6 +755,27 @@ export async function sendToAxiom(events: UsageEvent[]): Promise<void> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// ---------- Redis bandwidth ----------
+
+const REDIS_BYTES_REPORT_INTERVAL_MS = 5 * 60_000;
+const redisByteMeter = isUsageEnabled() ? installRedisByteMeter() : null;
+let lastRedisBytesReportMs = Date.now();
+
+/**
+ * The instance's Redis byte totals, at most once every five minutes; empty
+ * otherwise. sendToAxiom adds them to whatever delivery is already going out.
+ * Bytes an instance exchanges after its last report are lost when it is
+ * recycled, so the totals are a lower bound.
+ */
+export function takeRedisBytesEvents(nowMs = Date.now()): RedisBytesEvent[] {
+  if (!redisByteMeter || nowMs - lastRedisBytesReportMs < REDIS_BYTES_REPORT_INTERVAL_MS) return [];
+  lastRedisBytesReportMs = nowMs;
+  return buildRedisByteEvents(redisByteMeter.drain(), {
+    execution_plane: 'vercel' as const,
+    deployment_env: process.env.VERCEL_ENV || 'unknown',
+  });
 }
 
 export interface WaitUntilCtx {
