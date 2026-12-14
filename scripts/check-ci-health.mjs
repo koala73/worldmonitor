@@ -265,6 +265,12 @@ function cancelledNear(completedAtIso, createdAtMs) {
   return cancelledAt >= createdAtMs && cancelledAt - createdAtMs <= SUPERSEDE_CANCEL_SECONDS * 1000;
 }
 
+function cancelledStepBefore(job, createdAtMs) {
+  return (job.steps ?? []).some((step) => step.conclusion === 'cancelled'
+    && step.completed_at
+    && Date.parse(step.completed_at) < createdAtMs);
+}
+
 function supersededBy(job, run, attempt, conclusion, mainRuns, jobs = []) {
   // Only Test shares a concurrency group across main pushes; every other
   // monitored workflow keeps each main run, so its cancel is a real timeout.
@@ -276,6 +282,7 @@ function supersededBy(job, run, attempt, conclusion, mainRuns, jobs = []) {
     if (other.id === run.id || other.name !== run.name) return false;
     const createdAt = Date.parse(other.created_at);
     if (!(createdAt > Date.parse(run.created_at) && createdAt <= cancelledAt)) return false;
+    if (cancelledStepBefore(job, createdAt)) return false;
     if (cancelledAt - createdAt <= SUPERSEDE_CANCEL_SECONDS * 1000) return true;
     // A stalled runner can finalize its cancel minutes after the superseding
     // push landed while sibling jobs in the same run were cancelled right away (#12520).

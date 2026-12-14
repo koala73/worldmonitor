@@ -978,6 +978,8 @@ if [ "\${1:-}" = generate ]; then
   printf '%s' "$n" > '${countFile}'
   if [ "$n" -le ${failCount} ]; then
     echo '${errorMessage}' >&2
+    # Pad past the 64 KiB pipe buffer so pipefail + grep -q SIGPIPE regressions fail this test.
+    awk 'BEGIN { for (i = 0; i < 1500; i++) printf "padding-line-%04d-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n", i }' >&2
     exit 2
   fi
 fi

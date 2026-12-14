@@ -253,6 +253,26 @@ describe('timeout detector', () => {
     }], [superseded, newer]);
     assert.deepEqual(findings, []);
   });
+
+  it('still reports a timeout when the job had a step cancelled before the newer push landed', () => {
+    const newer = run({ id: 2, created_at: '2026-10-31T04:25:00Z' });
+    const timedOutEarlier = {
+      ...job('unit-shard (5)', 'cancelled', 1050), // ends at 04:27:30 (+150s)
+      steps: [
+        { name: 'Set up job', conclusion: 'success', completed_at: '2026-10-31T04:10:05Z' },
+        { name: 'Data tests', conclusion: 'cancelled', completed_at: '2026-10-31T04:24:50Z' },
+      ],
+    };
+    const findings = findTimeouts([{
+      run: superseded,
+      attempt: 1,
+      jobs: [
+        job('changes', 'cancelled', 910), // ends at 04:25:10 (+10s)
+        timedOutEarlier,
+      ],
+    }], [superseded, newer]);
+    assert.deepEqual(findings.map((finding) => finding.title), ['CI health (timeout): Test / unit-shard (5)']);
+  });
 });
 
 describe('failing-main detector', () => {

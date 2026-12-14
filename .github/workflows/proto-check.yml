@@ -300,6 +300,7 @@ jobs:
       - name: Install buf
         run: |
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          echo "BUF_CACHE_DIR=$HOME/.cache/buf" >> "$GITHUB_ENV"
           export PATH="$(go env GOPATH)/bin:$PATH"
           make install-buf
         env:
@@ -421,7 +422,7 @@ jobs:
                 status=$?
               fi
               printf '%s\n' "$out" >&2
-              if [ "$attempt" -ge 3 ] || ! printf '%s\n' "$out" | grep -qE 'could not get module data for remote module|buf\.build|internal: internal error|connection reset|TLS handshake timeout'; then
+              if [ "$attempt" -ge 3 ] || ! grep -qE 'could not get module data for remote module|buf\.build|internal: internal error|connection reset|TLS handshake timeout' <<< "$out"; then
                 return "$status"
               fi
               echo "make generate hit transient buf.build error on attempt $attempt (exit $status); retrying..." >&2
@@ -676,7 +677,7 @@ jobs:
                 status=$?
               fi
               printf '%s\n' "$out" >&2
-              if [ "$attempt" -ge 3 ] || ! printf '%s\n' "$out" | grep -qE 'could not get module data for remote module|buf\.build|internal: internal error|connection reset|TLS handshake timeout'; then
+              if [ "$attempt" -ge 3 ] || ! grep -qE 'could not get module data for remote module|buf\.build|internal: internal error|connection reset|TLS handshake timeout' <<< "$out"; then
                 return "$status"
               fi
               echo "make generate hit transient buf.build error on attempt $attempt (exit $status); retrying..." >&2
