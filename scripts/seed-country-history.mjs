@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { decodeFeedEntry } from './shared/rss-feed-codec.mjs';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { getRedisCredentials, loadEnvFile, redisCommand, withRetry, SEED_REDIS_RETRY_ATTEMPTS } from './_seed-utils.mjs';
@@ -81,7 +82,7 @@ export async function readFeedPool(url, token, command = redisCommand, feeds = c
     if (!Array.isArray(result) || result.length !== keys.length) throw new Error('country history feed pool read failed');
     batch.forEach((feed, offset) => {
       const parse = raw => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-      const rows = feedRows(parse(result[offset]), parse(result[offset + batch.length]));
+      const rows = feedRows(decodeFeedEntry(parse(result[offset])), parse(result[offset + batch.length]));
       if (!rows) return;
       feedsCached++;
       for (const row of rows) {

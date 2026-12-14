@@ -47,6 +47,12 @@ describe('handler classifier', () => {
     assert.equal(classifyRpcHandler("const seed = await readRequiredSeed(KEY, decode);").seedOnly, true);
   });
 
+  it('recognizes the RSS Redis reader without hiding outbound calls', () => {
+    const read = 'const rows = await readFeedBatch(keys);';
+    assert.equal(classifyRpcHandler(read).seedOnly, true);
+    assert.equal(classifyRpcHandler(read + ' await fetch(url);').seedOnly, false);
+  });
+
   it('counts fetch helpers whose names carry digits or type arguments as outbound', () => {
     // get-country-chokepoint-index calls lazyFetchBilateralHs4(…).
     assert.equal(classifyRpcHandler("const s = await getCachedJson(K); const hs4 = await lazyFetchBilateralHs4(iso2);").seedOnly, false);
