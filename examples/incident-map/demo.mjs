@@ -250,20 +250,20 @@ export async function runCleanEnvironmentDemo() {
     const delivery = await deliverIncidentWebhookEvent(built.events[0], sub, { now: () => clock });
     assert.equal(delivery.delivered, true);
 
-    const afterWebhook = await (await fetch(`${baseUrl}/api/map-state`)).json();
+    const afterWebhook = await (await fetch(`${baseUrl}/api/map-state`, { signal: AbortSignal.timeout(10_000) })).json();
     assert.equal(afterWebhook.pinCount, 1);
     assert.equal(afterWebhook.geojson.features[0].id, 'inc-fr-paris');
 
     // 3. Simulate expired checkpoint recovery (> 24h)
     clock = NOW + 26 * 60 * MINUTE_MS;
     snapshot = { ...snapshot, sourceObservations: healthyObservations(clock) };
-    const recovered = await (await fetch(`${baseUrl}/api/reconcile`, { method: 'POST' })).json();
+    const recovered = await (await fetch(`${baseUrl}/api/reconcile`, { method: 'POST', signal: AbortSignal.timeout(10_000) })).json();
     assert.equal(recovered.syncMode, 'fallback_full_backfill');
     assert.equal(recovered.stats.expiredCheckpointRecoveries, 1);
     assert.equal(recovered.pinCount, 1);
 
     // 4. Verify zero secret leakage in browser HTML, JSON state, or logs
-    const html = await (await fetch(`${baseUrl}/`)).text();
+    const html = await (await fetch(`${baseUrl}/`, { signal: AbortSignal.timeout(10_000) })).text();
     const stateText = JSON.stringify(recovered);
     const logsText = logs.join('\n');
     for (const secret of [SYNTHETIC_API_KEY, SYNTHETIC_WEBHOOK_SECRET]) {

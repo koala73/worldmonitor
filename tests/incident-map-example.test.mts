@@ -1,12 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import {
   IncidentMapStore,
   describeCoverageBanner,
   toGeoJsonAndUnlocated,
 } from '../examples/incident-map/lib/map-sync.mjs';
 import { runCleanEnvironmentDemo } from '../examples/incident-map/demo.mjs';
-import { createIncidentMapServer } from '../examples/incident-map/server.mjs';
+import { MAX_WEBHOOK_BODY_BYTES, createIncidentMapServer } from '../examples/incident-map/server.mjs';
 
 function makeProtoIncident(overrides = {}) {
   return {
@@ -214,5 +215,104 @@ describe('developer incident map example (#12540)', () => {
     } finally {
       await new Promise((resolve) => app.server.close(resolve));
     }
+  });
+
+  it('rejects oversized unauthenticated webhook payloads with HTTP 413 before buffering', async () => {
+    const app = createIncidentMapServer({
+      apiKey: 'wm_test',
+      webhookSecret: 'whsec_test',
+      fetchListIncidents: async () => ({ incidents: [], hasMore: false, nextCursor: '', syncCheckpoint: 'cp-0' }),
+      fetchListIncidentChanges: async () => ({ changes: [], caughtUp: true, hasMore: false, nextCheckpoint: 'cp-0' }),
+    });
+    await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+    const port = app.server.address().port;
+    try {
+      const oversized = 'x'.repeat(MAX_WEBHOOK_BODY_BYTES + 1024);
+      const res = await fetch(`http://127.0.0.1:${port}/webhooks/incidents`, {
+        method: 'POST',
+        body: oversized,
+        signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(res.status, 413);
+    } finally {
+      await new Promise((resolve) => app.server.close(resolve));
+    }
+  });
+
+  it('retains revision tombstones, keeps reconciled checkpoint behind missed sibling webhooks, and enforces backfill time window on reconcile', async () => {
+    const nowMs = 1_780_000_200_000;
+    const store = new IncidentMapStore();
+    await store.backfill(async () => ({
+      incidents: [makeProtoIncident({ id: 'inc-live', revision: 1 })],
+      hasMore: false,
+      nextCursor: '',
+      syncCheckpoint: 'cp-reconciled-0',
+      coverage: { state: 'healthy', healthySourceCount: 2, expectedSourceCount: 2 },
+      upstreamUnavailable: false,
+    }), { countries: ['FR'] }, nowMs);
+
+    // 1. Remove at revision 2, then receive delayed revision 1 upsert -> must NOT resurrect
+    store.removeIncident('inc-live', 2);
+    assert.equal(store.getPublicState().pinCount, 0);
+    store.upsertIncident(makeProtoIncident({ id: 'inc-live', revision: 1 }));
+    assert.equal(store.getPublicState().pinCount, 0, 'stale revision must not resurrect removed pin');
+
+    // 2. Receive webhook B carrying a newer recovery checkpoint -> store.checkpoint must stay at cp-reconciled-0
+    const secret = 'whsec_batch_recovery';
+    const rawBody = JSON.stringify({
+      version: '1',
+      eventType: 'incident_update',
+      payload: {
+        eventId: 'evt-b',
+        incidentId: 'inc-b',
+        revision: 1,
+        changeKind: 'upsert',
+        recovery: { endpoint: '/api/incidents/v1/list-incident-changes', checkpoint: 'cp-after-batch' },
+        incident: makeProtoIncident({ id: 'inc-b', revision: 1 }),
+      },
+    });
+    const ts = String(Math.floor(nowMs / 1000));
+    const deliveryId = 'del-b';
+    const sig = createHmac('sha256', secret).update(`${ts}.${deliveryId}.${rawBody}`).digest('hex');
+    const whRes = store.applyWebhook(rawBody, {
+      'x-wm-timestamp': ts,
+      'x-wm-delivery-id': deliveryId,
+      'x-wm-signature': `sha256=${sig}`,
+    }, secret, nowMs);
+    assert.equal(whRes.ok, true);
+    assert.equal(store.checkpoint, 'cp-reconciled-0', 'single webhook must not advance reconciled checkpoint');
+
+    // 3. Reconcile replays missed sibling inc-a AND filters out an out-of-window (> 7 days old) incident
+    const seenCheckpoints = [];
+    const oldIncident = makeProtoIncident({
+      id: 'inc-too-old',
+      revision: 1,
+      updatedAt: nowMs - 10 * 24 * 60 * 60 * 1000,
+    });
+    oldIncident.timestamps.occurredAt = nowMs - 10 * 24 * 60 * 60 * 1000;
+
+    const reconciled = await store.reconcile(
+      async (q) => {
+        seenCheckpoints.push(q.checkpoint);
+        return {
+          changes: [
+            { changeType: 'upsert', incidentId: 'inc-a', revision: 1, incident: makeProtoIncident({ id: 'inc-a', revision: 1 }) },
+            { changeType: 'upsert', incidentId: 'inc-too-old', revision: 1, incident: oldIncident },
+          ],
+          caughtUp: true,
+          hasMore: false,
+          nextCheckpoint: 'cp-reconciled-1',
+          coverage: { state: 'healthy', healthySourceCount: 2, expectedSourceCount: 2 },
+          upstreamUnavailable: false,
+        };
+      },
+      async () => ({ incidents: [], hasMore: false, nextCursor: '', syncCheckpoint: 'cp-fallback' }),
+      { countries: ['FR'] },
+      nowMs,
+    );
+    assert.deepEqual(seenCheckpoints, ['cp-reconciled-0']);
+    assert.equal(store.checkpoint, 'cp-reconciled-1');
+    const ids = reconciled.geojson.features.map((f) => f.id).sort();
+    assert.deepEqual(ids, ['inc-a', 'inc-b']);
   });
 });

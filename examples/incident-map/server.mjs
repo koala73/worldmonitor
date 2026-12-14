@@ -6,6 +6,7 @@ import { IncidentMapStore } from './lib/map-sync.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const INDEX_HTML = readFileSync(join(__dirname, 'public', 'index.html'), 'utf8');
+export const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 
 function redactSecrets(text, secrets) {
   let out = String(text ?? '');
@@ -46,6 +47,7 @@ export function createRemoteIncidentClient({ apiBaseUrl = 'https://api.worldmoni
     url.search = buildQueryParams(query).toString();
     const res = await fetch(url, {
       method: 'GET',
+      signal: AbortSignal.timeout(10_000),
       headers: {
         'X-WorldMonitor-Key': apiKey,
         'User-Agent': 'worldmonitor-incident-map-example/1.0',
@@ -110,9 +112,37 @@ export function createIncidentMapServer(opts) {
     }
 
     if (req.method === 'POST' && reqUrl.pathname === '/webhooks/incidents') {
+      const declaredLength = Number(req.headers['content-length']);
+      if (Number.isFinite(declaredLength) && declaredLength > MAX_WEBHOOK_BODY_BYTES) {
+        res.writeHead(413, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end(JSON.stringify({ ok: false, reason: 'payload_too_large' }));
+        req.resume();
+        return;
+      }
       const chunks = [];
-      req.on('data', (chunk) => chunks.push(chunk));
+      let totalBytes = 0;
+      let tooLarge = false;
+      req.on('data', (chunk) => {
+        if (tooLarge) return;
+        totalBytes += chunk.length;
+        if (totalBytes > MAX_WEBHOOK_BODY_BYTES) {
+          tooLarge = true;
+          chunks.length = 0;
+          res.writeHead(413, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          res.end(JSON.stringify({ ok: false, reason: 'payload_too_large' }));
+          req.resume();
+          return;
+        }
+        chunks.push(chunk);
+      });
       req.on('end', () => {
+        if (tooLarge) return;
         const rawBody = Buffer.concat(chunks).toString('utf8');
         const result = store.applyWebhook(rawBody, req.headers, webhookSecret, now());
         safeLog(`[incident-map] webhook status=${result.status} duplicate=${Boolean(result.duplicate)} reason=${result.reason ?? 'ok'}`);
@@ -127,7 +157,7 @@ export function createIncidentMapServer(opts) {
 
     if (req.method === 'POST' && reqUrl.pathname === '/api/reconcile') {
       store
-        .reconcile(fetchListIncidentChanges, fetchListIncidents, defaultQuery)
+        .reconcile(fetchListIncidentChanges, fetchListIncidents, defaultQuery, now())
         .then((state) => {
           safeLog(`[incident-map] reconciled mode=${state.syncMode} pins=${state.pinCount} unlocated=${state.unlocatedCount}`);
           res.writeHead(200, {
@@ -151,8 +181,8 @@ export function createIncidentMapServer(opts) {
   return {
     server,
     store,
-    backfill: (query = defaultQuery) => store.backfill(fetchListIncidents, query),
-    reconcile: (query = defaultQuery) => store.reconcile(fetchListIncidentChanges, fetchListIncidents, query),
+    backfill: (query = defaultQuery) => store.backfill(fetchListIncidents, query, now()),
+    reconcile: (query = defaultQuery) => store.reconcile(fetchListIncidentChanges, fetchListIncidents, query, now()),
   };
 }
 

@@ -228,10 +228,16 @@ function isCursorOrCheckpointError(err) {
   return /CURSOR_EXPIRED|CURSOR_MALFORMED|CURSOR_FILTER_MISMATCH|CURSOR_ACCESS_MISMATCH|HTTP 400/i.test(msg);
 }
 
+const DEFAULT_BACKFILL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 export class IncidentMapStore {
   constructor() {
     this.incidents = new Map();
+    this.highestRevisionById = new Map();
     this.checkpoint = '';
+    this.lastWebhookRecoveryCheckpoint = '';
+    this.windowFromMs = 0;
+    this.windowTimeField = 'occurred_at';
     this.coverage = null;
     this.upstreamUnavailable = false;
     this.seenDeliveryIds = new Set();
@@ -248,9 +254,22 @@ export class IncidentMapStore {
     };
   }
 
+  isWithinWindow(incident) {
+    if (this.windowFromMs <= 0) return true;
+    const ts = this.windowTimeField === 'updated_at'
+      ? (incident.timestamps?.updatedAt ?? 0)
+      : (incident.timestamps?.occurredAt || incident.timestamps?.firstSeenAt || incident.timestamps?.updatedAt || 0);
+    return ts >= this.windowFromMs;
+  }
+
   upsertIncident(incident) {
-    const existing = this.incidents.get(incident.id);
-    if (existing && incident.revision < existing.revision) {
+    const highest = this.highestRevisionById.get(incident.id) ?? 0;
+    if (incident.revision < highest) {
+      return false;
+    }
+    this.highestRevisionById.set(incident.id, incident.revision);
+    if (!this.isWithinWindow(incident)) {
+      this.incidents.delete(incident.id);
       return false;
     }
     this.incidents.set(incident.id, incident);
@@ -258,24 +277,33 @@ export class IncidentMapStore {
   }
 
   removeIncident(incidentId, revision = 0) {
-    const existing = this.incidents.get(incidentId);
-    if (existing && revision > 0 && revision < existing.revision) {
+    const highest = this.highestRevisionById.get(incidentId) ?? 0;
+    if (revision > 0 && revision < highest) {
       return false;
+    }
+    if (revision > highest) {
+      this.highestRevisionById.set(incidentId, revision);
     }
     return this.incidents.delete(incidentId);
   }
 
-  async backfill(fetchListIncidents, query) {
+  async backfill(fetchListIncidents, query, nowMs = Date.now()) {
     const nextMap = new Map();
+    const nextRevisions = new Map();
     let cursor = '';
     let latestCheckpoint = '';
     let latestCoverage = null;
     let upstreamUnavailable = false;
     let attempts = 0;
+    const windowTimeField = query?.timeField === 'updated_at' ? 'updated_at' : 'occurred_at';
+    const windowFromMs = typeof query?.from === 'number' && query.from > 0
+      ? query.from
+      : Math.max(0, nowMs - DEFAULT_BACKFILL_WINDOW_MS);
 
     while (attempts < 2) {
       attempts += 1;
       nextMap.clear();
+      nextRevisions.clear();
       cursor = '';
       try {
         while (true) {
@@ -290,6 +318,7 @@ export class IncidentMapStore {
             const existing = nextMap.get(inc.id);
             if (!existing || inc.revision >= existing.revision) {
               nextMap.set(inc.id, inc);
+              nextRevisions.set(inc.id, inc.revision);
             }
           }
           if (!page.hasMore || !page.nextCursor) {
@@ -308,7 +337,10 @@ export class IncidentMapStore {
     }
 
     this.incidents = nextMap;
+    this.highestRevisionById = nextRevisions;
     this.checkpoint = latestCheckpoint;
+    this.windowFromMs = windowFromMs;
+    this.windowTimeField = windowTimeField;
     this.coverage = latestCoverage;
     this.upstreamUnavailable = upstreamUnavailable;
     this.syncMode = 'backfilled';
@@ -347,7 +379,10 @@ export class IncidentMapStore {
     this.stats.webhooksAccepted += 1;
 
     if (payload.recovery?.checkpoint) {
-      this.checkpoint = payload.recovery.checkpoint;
+      this.lastWebhookRecoveryCheckpoint = payload.recovery.checkpoint;
+      if (!this.checkpoint) {
+        this.checkpoint = payload.recovery.checkpoint;
+      }
     }
 
     if (payload.changeKind === 'upsert' && payload.incident) {
@@ -359,9 +394,9 @@ export class IncidentMapStore {
     return { ok: true, status: 200, duplicate: false };
   }
 
-  async reconcile(fetchListIncidentChanges, fetchListIncidents, query) {
+  async reconcile(fetchListIncidentChanges, fetchListIncidents, query, nowMs = Date.now()) {
     if (!this.checkpoint) {
-      return this.backfill(fetchListIncidents, query);
+      return this.backfill(fetchListIncidents, query, nowMs);
     }
 
     let currentCheckpoint = this.checkpoint;
@@ -395,7 +430,7 @@ export class IncidentMapStore {
     } catch (err) {
       if (isCursorOrCheckpointError(err)) {
         this.stats.expiredCheckpointRecoveries += 1;
-        const state = await this.backfill(fetchListIncidents, query);
+        const state = await this.backfill(fetchListIncidents, query, nowMs);
         this.syncMode = 'fallback_full_backfill';
         return { ...state, syncMode: this.syncMode };
       }
