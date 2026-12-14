@@ -331,6 +331,16 @@ describe('getCableHealth cache publication', { concurrency: 1 }, () => {
     assert.notEqual(f.verdict().status, 'OK');
   });
 
+  it('does not publish a cached memo set read after its deadline', async () => {
+    const memoExpiry = MEMO_AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS;
+    const f = clockFixture({ start: memoExpiry + 2 * 60 * 60_000, ngaMaintenance: true });
+    const expired = { warnings: [{ text: 'FAULT REPORTED ON SUBMARINE CABLE MAREA', issueDate: '' }], expiresAtMs: memoExpiry };
+    f.store.set(NGA_CACHE_KEY, { value: JSON.stringify(expired), expiresAt: Infinity });
+    assert.deepEqual(await getCableHealth({} as never, {} as never), { generatedAt: 0, cables: {} });
+    assert.equal(f.read(CACHE_KEY), null);
+    assert.equal(f.read(META_KEY), null);
+  });
+
   it('migrates a legacy cache hit to its original 95-minute retention deadline', async () => {
     const f = clockFixture();
     const first = await getCableHealth({} as never, {} as never);

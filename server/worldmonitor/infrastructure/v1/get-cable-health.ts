@@ -474,7 +474,8 @@ async function loadCableHealth(): Promise<GetCableHealthResponse> {
       (set) => ngaWarningSetTtlSeconds(set, NGA_CACHE_TTL),
       fetchNgaWarnings,
     );
-    if (ngaData !== null) {
+    // The cache TTL only approximates the memo deadline; a read can still land past it.
+    if (ngaData !== null && (ngaData.expiresAtMs === null || Date.now() < ngaData.expiresAtMs)) {
       const signals = processNgaSignals(ngaData.warnings);
       const cables = computeHealthMap(signals);
       const result = { generatedAt: Date.now(), cables };

@@ -162,6 +162,18 @@ describe('NGA daily memo fallback', () => {
     assert.equal(set.expiresAtMs, AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS, 'the set expires with its memoranda');
   });
 
+  it('expires a memo set with its oldest memorandum, wherever that memo sits', async () => {
+    const lan = NGA_DAILY_MEMO_URLS[2]!;
+    const older = MEMO_FIXTURES[lan]!.replace('IN FORCE AS OF 061440Z NOV 26.', 'IN FORCE AS OF 051440Z NOV 26.');
+    const newer = MEMO_FIXTURES[NGA_DAILY_MEMO_URLS[4]!]!.replace('IN FORCE AS OF 061440Z NOV 26.', 'IN FORCE AS OF 061500Z NOV 26.');
+    const { fetchImpl } = maintenanceFetch({
+      [lan]: () => new Response(older),
+      [NGA_DAILY_MEMO_URLS[4]!]: () => new Response(newer),
+    });
+    const set = await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW });
+    assert.equal(set?.expiresAtMs, AS_OF - 24 * 60 * 60 * 1000 + NGA_DAILY_MEMO_MAX_AGE_MS);
+  });
+
   it('caps a memo set\'s cache lifetime at its memoranda\'s expiry', () => {
     const memoSet = { warnings: [], expiresAtMs: AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS };
     assert.equal(ngaWarningSetTtlSeconds(memoSet, 86400, NOW), 86400);
