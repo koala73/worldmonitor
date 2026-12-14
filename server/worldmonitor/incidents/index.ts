@@ -21,6 +21,7 @@ export {
 export {
   evaluateTrackingFixtures,
   IncidentTracker,
+  publicIncidentSourceUrl,
   type IngestResult,
   type SplitPartition,
   type TrackingEvaluation,

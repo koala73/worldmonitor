@@ -1,4 +1,4 @@
-import countryCentroids from '../../../scripts/data/country-centroids.json' with { type: 'json' };
+import countryCentroids from '../../../scripts/data/country-centroids.json';
 import { resolveCountryCode } from '../../../shared/country-code-resolve';
 import { haversineKm } from '../../../shared/geo-distance.js';
 import { normalizeIncidentText } from './classify';
@@ -396,7 +396,7 @@ const FRENCH_ADDRESS_RE =
   /\b\d{1,5}(?: ?(?:bis|ter))? ?(?:, ?)?(?:de la )?(?:calle|rue|avenue|av\.?|boulevard|bd\.?|impasse|allee|allée|chemin|place|square|passage)\s+[^,.;\n]{2,50}/gi;
 
 const ENGLISH_ADDRESS_RE =
-  /\b\d{1,5}[A-Za-z]?\s+[A-Za-z][A-Za-z'-]+(?:\s+[A-Za-z][A-Za-z'-]+){0,3}\s+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Lane|Ln\.?|Drive|Dr\.?|Boulevard|Blvd\.?|Court|Ct\.?|Way)\b(?:\s*,?\s*(?:Apt\.?|Suite|Unit|#)\s*\w+)?/gi;
+  /\b\d{1,5}[A-Za-z]?\s+(?:(?:[NS]\.?[EW]|[NSEW])\.? )?[A-Za-z][A-Za-z'-]+(?:\s+[A-Za-z][A-Za-z'-]+){0,3}\s+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Lane|Ln\.?|Drive|Dr\.?|Boulevard|Blvd\.?|Court|Ct\.?|Way)\b(?:\s*,?\s*(?:Apt\.?|Suite|Unit|#)\s*\w+)?/gi;
 
 // Street-first names, including compound street types such as Hauptstraße.
 const STREET_FIRST_RE =
@@ -441,7 +441,9 @@ export function redactPersonalAddress(label: string): { readonly sanitized: stri
   let redacted = false;
   let out = label.replace(/\s+/g, ' ');
   for (const re of [FRENCH_ADDRESS_RE, ENGLISH_ADDRESS_RE, STREET_FIRST_RE, UNIT_ADDRESS_RE]) {
-    out = out.replace(re, () => {
+    out = out.replace(re, (match: string, offset: number, input: string) => {
+      if (re === STREET_FIRST_RE && /\b(?:closed|blocked|fermée?|bloquée?)\b/iu.test(match) &&
+        /^ (?:hours?|minutes?|days?|heures?|jours?)\b/i.test(input.slice(offset + match.length))) return match;
       redacted = true;
       return '[redacted address]';
     });
@@ -469,7 +471,7 @@ function detectContextCountries(normBody: string, report: RawIncidentReport): Se
   const found = new Set<string>();
   const hint = resolveCountryHint(report.countryHint);
   if (hint) found.add(hint);
-  if (report.providerGeometry?.countryCode) {
+  if (report.providerGeometry?.countryCode && isValidCoordinate(report.providerGeometry)) {
     const geomCode = resolveCountryHint(report.providerGeometry.countryCode);
     if (geomCode) found.add(geomCode);
   }
@@ -497,9 +499,13 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
     const matchedAlias = entry.aliases.find((alias) => {
       const re = new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gi');
       for (const match of aliasSearchCorpus.matchAll(re)) {
-        if (!/\b(?:not(?: in| at)?|pas(?: a| en)?|non(?: a)?)\s+$/.test(aliasSearchCorpus.slice(0, match.index))) {
-          return true;
-        }
+        const prefix = aliasSearchCorpus.slice(Math.max(0, match.index - 160), match.index);
+        if (/\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?(?:[\p{L}'-]+(?:, | (?:or|and|ou|et|ni) )(?:(?:in|at|a|en) )?)*$/u.test(prefix)) continue;
+        if (alias === 'nice' && report.language.toLowerCase().startsWith('en') &&
+          !hintNorms.includes(alias) && regionNorm !== alias &&
+          !/\b(?:in|at|near|around|outside|to|from|across|of) $/.test(prefix) &&
+          !(match.index === 0 && /^nice\s*[:,]/.test(aliasSearchCorpus))) continue;
+        return true;
       }
       return false;
     });
@@ -653,13 +659,14 @@ function validateProviderGeometry(
   if (isPublisherHqFallback({ latitude: geom.latitude, longitude: geom.longitude }, geom, report, matchedPlaces)) {
     return { valid: null, rejectedReason: 'Rejected coordinates matching publisher headquarters fallback.' };
   }
-  if (!geom.precision && !geom.label?.trim() && matchedPlaces.length === 0) {
-    const code = resolveCountryHint(geom.countryCode ?? report.countryHint);
+  const labelCountry = resolveCountryHint(geom.label);
+  if (geom.precision !== 'region' && (!geom.label?.trim() || labelCountry)) {
+    const code = resolveCountryHint(geom.countryCode ?? report.countryHint) ?? labelCountry;
     const centroid = code && countryCentroids[code as keyof typeof countryCentroids];
     // Providers also use the Google country center for France.
     if ((centroid && haversineKm(geom.latitude, geom.longitude, centroid[0]!, centroid[1]!) < 1) ||
         (code === 'FR' && haversineKm(geom.latitude, geom.longitude, 46.227638, 2.213749) < 1)) {
-      return { valid: null, rejectedReason: 'Rejected unlabeled country centroid.' };
+      return { valid: null, rejectedReason: 'Rejected country centroid without site evidence.' };
     }
   }
   return { valid: geom };
@@ -689,7 +696,8 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     ? redactPersonalAddress(report.providerGeometry.label)
     : { sanitized: '', redacted: false };
   // A standalone house number in a geometry label can lack a street type.
-  const hasHouseNumber = (g: ProviderGeometryInput) => /\b\d{1,5}[a-z]?\b/i.test(g.label ?? '');
+  const hasHouseNumber = (g: ProviderGeometryInput) =>
+    /\b\d{1,5}[a-z]?\b/i.test((g.label ?? '').replace(/\b(?:terminal|platform|quai|runway|piste|gate)\s+\d{1,3}[a-z]?\b/gi, ''));
   const secondaryLabelRedacted = (report.secondaryGeometries ?? []).some(
     (g) => hasHouseNumber(g) || Boolean(g.label && redactPersonalAddress(g.label).redacted),
   );
@@ -748,12 +756,11 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     // Preserve explicit multi-area / cross-border evidence rather than collapsing to one pin,
     // without letting incidental city mentions override an official notice pin.
     const matchedLocalities = matchedPlaces.filter((p) => p.precision === 'locality');
-    if (
-      geom.provenance !== 'official_notice' &&
-      matchedLocalities.length >= 2 &&
-      /\b(?:between|cross-border|entre|transfrontalier)\b/.test(normBody)
-    ) {
-      return buildMultiAreaLocation(matchedLocalities.map(toArea), redactedPersonalAddress);
+    if (geom.provenance !== 'official_notice' && matchedLocalities.length >= 2) {
+      const conflicts = matchedLocalities.every(({ coordinates }) =>
+        haversineKm(point.latitude, point.longitude, coordinates.latitude, coordinates.longitude) > 50);
+      return buildMultiAreaLocation(matchedLocalities.map(toArea), redactedPersonalAddress,
+        conflicts ? 'Provider coordinates conflict with all reported localities.' : undefined);
     }
 
     // Check for conflicting single-locality evidence > 50 km away.
@@ -802,6 +809,13 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     const provenance = geom.provenance ?? 'provider_geometry';
 
     if (redactedPersonalAddress) {
+      if (precision === 'region') {
+        return {
+          precision, countryCode, adminCodes, provenance, approximate: true,
+          label: 'Redacted region', uncertaintyRadiusKm: Math.max(geom.uncertaintyRadiusKm ?? 50, 20),
+          eligibleForPreciseMapQuery: false, redactedPersonalAddress: true,
+        };
+      }
       const explicitCountry = resolveCountryHint(geom.countryCode) ?? resolveCountryHint(report.countryHint);
       const safeNearest =
         nearest && (!explicitCountry || nearest.countryCode === explicitCountry) ? nearest : undefined;

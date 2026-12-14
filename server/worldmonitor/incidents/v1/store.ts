@@ -1,3 +1,4 @@
+import { publicIncidentSourceUrl } from '../tracker';
 import { canonicalIncidentUrl } from '../../../../shared/incident-url';
 import { redactPersonalAddress } from '../geolocate';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
@@ -232,7 +233,7 @@ export function toProtoIncident(
       authority: src.authority,
       language: src.language,
       originalTitle: redactPersonalAddress(src.originalTitle).sanitized,
-      originalUrl: src.originalUrl ?? '',
+      originalUrl: publicIncidentSourceUrl(src.originalUrl) ?? '',
       publishedAt: src.publishedAt,
       ingestedAt: src.ingestedAt,
       reportKind: src.reportKind,
