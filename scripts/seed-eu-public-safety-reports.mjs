@@ -15,12 +15,47 @@ const CACHE_TTL = 7200; // 120 min > 90-min health staleness budget (3x 30-min i
 const RSS_MAX_BYTES = 1_500_000;
 const MAX_BACKFILL_ITEMS = 100;
 const MAX_RETENTION_DAYS = 14;
+const MAX_URL_CHARS = 2048;
+const STORAGE_BUDGET_BYTES_PER_DAY_BUCKET = 4 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FUTURE_TOLERANCE_MS = 10 * 60 * 1000;
 const DEFAULT_MAX_AGE_MS = 7 * DAY_MS;
+const BASE_RETRY_MS = 5 * 60 * 1000;
+const MAX_RETRY_MS = 60 * 60 * 1000;
+const CHECKPOINT_TTL_SECONDS = 30 * 86400;
+const FETCH_TIMEOUT_MS = 10_000;
+const MAX_REDIRECTS = 3;
 const CHUNK_SIZE = 25;
 
-const TRACKING_PARAM_PREFIXES = ['utm_', 'fbclid', 'gclid', 'mc_cid', 'mc_eid', 'at_medium', 'at_campaign', 'xtor'];
+// Matches TRACKING_QUERY_PARAMS + utm_* in server/worldmonitor/news/v1/_report-retention.ts.
+const TRACKING_QUERY_PARAMS = new Set([
+  'at_medium',
+  'at_locale',
+  'at_campaign',
+  'fbclid',
+  'gclid',
+  'mc_cid',
+  'mc_eid',
+  'xtor',
+  'ref',
+]);
+
+const FRENCH_NAMED_ENTITIES = {
+  laquo: '\u00AB',
+  raquo: '\u00BB',
+  euro: '\u20AC',
+  eacute: '\u00E9',
+  egrave: '\u00E8',
+  ecirc: '\u00EA',
+  agrave: '\u00E0',
+  ccedil: '\u00E7',
+  ocirc: '\u00F4',
+  ucirc: '\u00FB',
+  ugrave: '\u00F9',
+  icirc: '\u00EE',
+  iuml: '\u00EF',
+  oelig: '\u0153',
+};
 
 function asciiLower(s) {
   return s.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
@@ -72,23 +107,6 @@ function extractXmlTag(block, tag) {
   return '';
 }
 
-const FRENCH_NAMED_ENTITIES = {
-  laquo: '\u00AB',
-  raquo: '\u00BB',
-  euro: '\u20AC',
-  eacute: '\u00E9',
-  egrave: '\u00E8',
-  ecirc: '\u00EA',
-  agrave: '\u00E0',
-  ccedil: '\u00E7',
-  ocirc: '\u00F4',
-  ucirc: '\u00FB',
-  ugrave: '\u00F9',
-  icirc: '\u00EE',
-  iuml: '\u00EF',
-  oelig: '\u0153',
-};
-
 function decodeAllEntities(raw) {
   const stripped = raw.replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1');
   return decodeHtmlEntities(stripped).replace(
@@ -97,9 +115,32 @@ function decodeAllEntities(raw) {
   );
 }
 
+function stripHtmlTags(input) {
+  const lastClose = input.lastIndexOf('>');
+  if (lastClose < 0) return input;
+  const parts = [];
+  let cursor = 0;
+  while (cursor <= lastClose) {
+    const open = input.indexOf('<', cursor);
+    if (open < 0 || open > lastClose) {
+      parts.push(input.slice(cursor, lastClose + 1));
+      break;
+    }
+    const close = input.indexOf('>', open + 1);
+    if (close < 0) {
+      parts.push(input.slice(cursor, lastClose + 1));
+      break;
+    }
+    if (open > cursor) parts.push(input.slice(cursor, open));
+    parts.push(' ');
+    cursor = close + 1;
+  }
+  if (lastClose + 1 < input.length) parts.push(input.slice(lastClose + 1));
+  return parts.join('');
+}
+
 function normalizeText(raw, maxChars) {
-  const decoded = decodeAllEntities(raw)
-    .replace(/<[^>]+>/g, ' ')
+  const decoded = stripHtmlTags(decodeAllEntities(raw))
     .replace(/\u00A0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -118,12 +159,13 @@ function canonicalizeUrl(raw) {
   const kept = [];
   for (const [k, v] of parsed.searchParams.entries()) {
     const lk = k.toLowerCase();
-    if (!TRACKING_PARAM_PREFIXES.some((p) => lk === p || lk.startsWith(p))) kept.push([k, v]);
+    if (!lk.startsWith('utm_') && !TRACKING_QUERY_PARAMS.has(lk)) kept.push([k, v]);
   }
   kept.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
   parsed.search = '';
   for (const [k, v] of kept) parsed.searchParams.append(k, v);
-  return parsed.toString();
+  const out = parsed.toString();
+  return out.length <= MAX_URL_CHARS ? out : null;
 }
 
 function sourceIdPrefix(sourceId) {
@@ -152,6 +194,15 @@ export function computeScheduledReportId(sourceId, canonicalUrl) {
   return `${sourceIdPrefix(sourceId)}:${hashString(`${sourceId}\0${canonicalUrl}`)}`;
 }
 
+function checkpointKey(sourceId) {
+  return `${KEY_PREFIX}:checkpoint:${sourceId}`;
+}
+
+function computeRetryDelayMs(consecutiveFailures) {
+  if (consecutiveFailures <= 0) return 0;
+  return Math.min(MAX_RETRY_MS, BASE_RETRY_MS * Math.pow(2, consecutiveFailures - 1));
+}
+
 function utcDay(epochMs) {
   return new Date(epochMs).toISOString().slice(0, 10);
 }
@@ -168,6 +219,11 @@ function computeBucketTtlSeconds(day, retentionDays, nowMs) {
   if (Number.isNaN(dayStartMs)) return (clampedDays + 1) * 86400;
   const remaining = Math.floor((dayStartMs + (clampedDays + 1) * DAY_MS - nowMs) / 1000);
   return Math.max(60, Math.min(remaining, (clampedDays + 1) * 86400));
+}
+
+function isAllowedHost(hostname, allowedHosts) {
+  const h = hostname.toLowerCase();
+  return allowedHosts.some((allowed) => h === allowed || h.endsWith(`.${allowed}`));
 }
 
 async function upstashPipeline(commands) {
@@ -197,9 +253,6 @@ async function readRevokedSet() {
     return new Set();
   }
   const res = await upstashPipeline([['SMEMBERS', REVOCATIONS_KEY]]);
-  if (!Array.isArray(res) || res.length !== 1 || res[0]?.error) {
-    throw new Error(`Failed to read revocations set ${REVOCATIONS_KEY}`);
-  }
   const raw = res[0]?.result;
   const normalized = new Set();
   if (Array.isArray(raw)) {
@@ -213,17 +266,42 @@ async function readRevokedSet() {
   return normalized;
 }
 
+async function readCheckpoints() {
+  const map = new Map();
+  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
+    return map;
+  }
+  const commands = EU_PUBLIC_SAFETY_SOURCES.map((spec) => ['GET', checkpointKey(spec.sourceId)]);
+  const res = await upstashPipeline(commands);
+  for (let i = 0; i < EU_PUBLIC_SAFETY_SOURCES.length; i++) {
+    const raw = res[i]?.result;
+    if (typeof raw !== 'string') continue;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.sourceId === 'string') {
+        map.set(EU_PUBLIC_SAFETY_SOURCES[i].sourceId, parsed);
+      }
+    } catch { /* ignore malformed checkpoint */ }
+  }
+  return map;
+}
+
+async function writeCheckpoint(checkpoint) {
+  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return;
+  await upstashPipeline([
+    ['SET', checkpointKey(checkpoint.sourceId), JSON.stringify(checkpoint), 'EX', CHECKPOINT_TTL_SECONDS],
+  ]);
+}
+
 async function preloadActiveBuckets(nowMs) {
   const globalExistingById = new Map();
+  const bucketBytesByDay = new Map();
   if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
-    return globalExistingById;
+    return { globalExistingById, bucketBytesByDay };
   }
   const days = listRetentionDays(nowMs, MAX_RETENTION_DAYS);
   const commands = days.map((day) => ['HGETALL', `${KEY_PREFIX}:day:${day}`]);
   const res = await upstashPipeline(commands);
-  if (!Array.isArray(res) || res.length !== days.length || res.some((r) => r?.error)) {
-    throw new Error('Failed to preload active retention day buckets');
-  }
   for (let i = 0; i < days.length; i++) {
     const day = days[i];
     const raw = res[i]?.result;
@@ -232,32 +310,60 @@ async function preloadActiveBuckets(nowMs) {
       : raw && typeof raw === 'object'
         ? Object.entries(raw)
         : [];
+    let dayBytes = 0;
     for (const [field, json] of entries) {
+      dayBytes += Buffer.byteLength(field, 'utf8') + Buffer.byteLength(json, 'utf8');
       try {
         const parsed = JSON.parse(json);
         if (parsed && typeof parsed.reportId === 'string') {
           const prior = globalExistingById.get(field);
           if (!prior || (parsed.revision ?? 1) >= (prior.report.revision ?? 1)) {
-            globalExistingById.set(field, { day, report: parsed });
+            globalExistingById.set(field, { day, report: parsed, rawBytes: Buffer.byteLength(field, 'utf8') + Buffer.byteLength(json, 'utf8') });
           }
         }
       } catch { /* skip malformed stored entry */ }
     }
+    bucketBytesByDay.set(day, dayBytes);
   }
-  return globalExistingById;
+  return { globalExistingById, bucketBytesByDay };
 }
 
-export async function fetchFeedXml(feedUrl, signal) {
+export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
   try {
-    const resp = await globalThis.fetch(feedUrl, {
-      headers: {
-        'User-Agent': CHROME_UA,
-        Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
-      },
-      redirect: 'follow',
-      signal,
-    });
-    if (!resp.ok) return { ok: false, errorCode: `HTTP_${resp.status}` };
+    let currentUrl = new URL(feedUrl);
+    const permittedHosts = Array.isArray(allowedHosts) && allowedHosts.length > 0
+      ? [...new Set([...allowedHosts, currentUrl.hostname.toLowerCase()])]
+      : [currentUrl.hostname.toLowerCase()];
+
+    let resp = null;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (currentUrl.protocol !== 'https:' || !isAllowedHost(currentUrl.hostname, permittedHosts)) {
+        return { ok: false, errorCode: 'DISALLOWED_REDIRECT' };
+      }
+      resp = await globalThis.fetch(currentUrl.toString(), {
+        headers: {
+          'User-Agent': CHROME_UA,
+          Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+        },
+        redirect: 'manual',
+        signal,
+      });
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get('location');
+        if (!location || hop === MAX_REDIRECTS) {
+          return { ok: false, errorCode: 'REDIRECT_ERROR' };
+        }
+        try {
+          currentUrl = new URL(location, currentUrl);
+        } catch {
+          return { ok: false, errorCode: 'DISALLOWED_REDIRECT' };
+        }
+        continue;
+      }
+      break;
+    }
+
+    if (!resp || !resp.ok) return { ok: false, errorCode: `HTTP_${resp ? resp.status : 0}` };
     if (!resp.body) {
       const text = await resp.text();
       return { ok: true, xml: text.length > RSS_MAX_BYTES ? text.slice(0, RSS_MAX_BYTES) : text };
@@ -296,27 +402,36 @@ export async function fetchFeedXml(feedUrl, signal) {
 
 export async function seedEuPublicSafetyReports() {
   const startedAt = Date.now();
-  // Fetch all upstream RSS feeds before snapshotting Redis buckets so concurrent Edge
-  // dashboard writes during the network fetch window are not overwritten by a stale snapshot.
-  const fetchedFeeds = [];
-  for (const spec of EU_PUBLIC_SAFETY_SOURCES) {
-    const fetched = await fetchFeedXml(spec.feedUrl, AbortSignal.timeout(12_000));
-    fetchedFeeds.push({ spec, fetched });
-  }
+  const checkpoints = await readCheckpoints();
+
+  // Fetch all due upstream RSS feeds concurrently with bounded per-feed timeouts
+  // so the fetch phase finishes well inside the 90s bundle section deadline, and
+  // BEFORE snapshotting Redis buckets for writes.
+  const fetchedFeeds = await Promise.all(
+    EU_PUBLIC_SAFETY_SOURCES.map(async (spec) => {
+      const prev = checkpoints.get(spec.sourceId) ?? null;
+      if (prev && prev.retryAfterMs > 0 && startedAt < prev.lastRunAt + prev.retryAfterMs) {
+        return { spec, prev, skipped: true, fetched: null };
+      }
+      const fetched = await fetchFeedXml(spec.feedUrl, AbortSignal.timeout(FETCH_TIMEOUT_MS), spec.allowedLinkHosts);
+      return { spec, prev, skipped: false, fetched };
+    }),
+  );
 
   const writeNow = Date.now();
   const revokedUrls = await readRevokedSet();
-  const globalExistingById = await preloadActiveBuckets(writeNow);
+  const { globalExistingById, bucketBytesByDay } = await preloadActiveBuckets(writeNow);
 
   // Purge any previously stored reports whose canonical URL is now revoked.
   if (revokedUrls.size > 0 && globalExistingById.size > 0) {
     const toPurgeByDay = new Map();
-    for (const [field, { day, report }] of globalExistingById.entries()) {
+    for (const [field, { day, report, rawBytes }] of globalExistingById.entries()) {
       const canon = canonicalizeUrl(report.canonicalUrl || '');
       if (revokedUrls.has(report.canonicalUrl) || (canon && revokedUrls.has(canon))) {
         const list = toPurgeByDay.get(day) ?? [];
         list.push(field);
         toPurgeByDay.set(day, list);
+        bucketBytesByDay.set(day, Math.max(0, (bucketBytesByDay.get(day) ?? 0) - rawBytes));
         globalExistingById.delete(field);
       }
     }
@@ -331,16 +446,34 @@ export async function seedEuPublicSafetyReports() {
   let rejectedCount = 0;
   const sources = [];
 
-  for (const { spec, fetched } of fetchedFeeds) {
-    if (!fetched.ok) {
-      sources.push({ sourceId: spec.sourceId, status: 'fetch-error', errorCode: fetched.errorCode });
+  for (const { spec, prev, skipped, fetched } of fetchedFeeds) {
+    if (skipped) {
+      sources.push({ sourceId: spec.sourceId, status: 'retry-backoff', retryAfterMs: prev.retryAfterMs });
       continue;
     }
+    if (!fetched.ok) {
+      const failures = (prev?.consecutiveFailures ?? 0) + 1;
+      const retryAfterMs = computeRetryDelayMs(failures);
+      await writeCheckpoint({
+        sourceId: spec.sourceId,
+        lastRunAt: writeNow,
+        lastSuccessAt: prev?.lastSuccessAt ?? null,
+        lastPublishedAt: prev?.lastPublishedAt ?? null,
+        consecutiveFailures: failures,
+        retryAfterMs,
+        lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
+        lastErrorCode: fetched.errorCode,
+      });
+      sources.push({ sourceId: spec.sourceId, status: 'fetch-error', errorCode: fetched.errorCode, retryAfterMs });
+      continue;
+    }
+
     const blocks = scanXmlBlocks(fetched.xml, 'item');
     inputCount += blocks.length;
     const byDay = new Map();
     const supersededByDay = new Map();
     let kept = 0;
+    let newestPublishedAt = null;
 
     for (const block of blocks) {
       if (kept >= MAX_BACKFILL_ITEMS) { rejectedCount++; continue; }
@@ -348,15 +481,15 @@ export async function seedEuPublicSafetyReports() {
       const canonicalUrl = canonicalizeUrl(extractXmlTag(block, 'link'));
       const rawDate = extractXmlTag(block, 'pubDate') || extractXmlTag(block, 'dc:date') || extractXmlTag(block, 'published');
       const pubMs = rawDate ? new Date(rawDate.replace(/\bCET\b/g, '+0100').replace(/\bCEST\b/g, '+0200')).getTime() : Number.NaN;
-      if (!title || !canonicalUrl || !Number.isFinite(pubMs) || pubMs > startedAt + FUTURE_TOLERANCE_MS || pubMs < startedAt - DEFAULT_MAX_AGE_MS) {
+      if (!title || !canonicalUrl || !Number.isFinite(pubMs) || pubMs > writeNow + FUTURE_TOLERANCE_MS || pubMs < writeNow - DEFAULT_MAX_AGE_MS) {
         rejectedCount++;
         continue;
       }
       if (revokedUrls.has(canonicalUrl)) { rejectedCount++; continue; }
       const host = new URL(canonicalUrl).hostname;
-      if (!spec.allowedLinkHosts.some((h) => host === h || host.endsWith(`.${h}`))) { rejectedCount++; continue; }
+      if (!isAllowedHost(host, spec.allowedLinkHosts)) { rejectedCount++; continue; }
 
-      const clampedPubMs = Math.min(pubMs, startedAt);
+      const clampedPubMs = Math.min(pubMs, writeNow);
       const day = utcDay(clampedPubMs);
       const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
       const permittedSnippet = spec.rights.snippetAllowed
@@ -367,13 +500,17 @@ export async function seedEuPublicSafetyReports() {
       const prior = globalExistingById.get(reportId);
       const existing = prior?.report;
       if (existing) {
+        if (existing.sourceId !== spec.sourceId) { rejectedCount++; continue; }
         if (clampedPubMs < existing.sourcePublishedAt) { continue; }
         const sameContent =
           existing.title === title &&
           existing.permittedSnippet === permittedSnippet &&
           existing.correctionId === correctionId &&
           existing.sourcePublishedAt === clampedPubMs;
-        if (sameContent) { continue; }
+        if (sameContent) {
+          if (newestPublishedAt === null || clampedPubMs > newestPublishedAt) newestPublishedAt = clampedPubMs;
+          continue;
+        }
       }
 
       const record = {
@@ -385,7 +522,7 @@ export async function seedEuPublicSafetyReports() {
         title,
         permittedSnippet,
         sourcePublishedAt: clampedPubMs,
-        ingestedAt: startedAt,
+        ingestedAt: writeNow,
         correctionId,
         revision: existing ? (existing.revision ?? 1) + 1 : 1,
         geographicScope: spec.geographicScope,
@@ -393,23 +530,36 @@ export async function seedEuPublicSafetyReports() {
         rights: spec.rights,
         retainedFrom: 'scheduled-ingestion',
       };
+      const serialized = JSON.stringify(record);
+      const addedBytes = Buffer.byteLength(reportId, 'utf8') + Buffer.byteLength(serialized, 'utf8');
+      const existingDayBytes = prior && prior.day === day ? prior.rawBytes : 0;
+      const currentDayBytes = bucketBytesByDay.get(day) ?? 0;
+      const netDelta = addedBytes - existingDayBytes;
+      if (currentDayBytes + netDelta > STORAGE_BUDGET_BYTES_PER_DAY_BUCKET) {
+        rejectedCount++;
+        continue;
+      }
+
+      bucketBytesByDay.set(day, currentDayBytes + netDelta);
       const arr = byDay.get(day) ?? [];
-      arr.push([reportId, JSON.stringify(record)]);
+      arr.push([reportId, serialized]);
       byDay.set(day, arr);
-      globalExistingById.set(reportId, { day, report: record });
+      globalExistingById.set(reportId, { day, report: record, rawBytes: addedBytes });
       if (prior && prior.day !== day) {
         const stale = supersededByDay.get(prior.day) ?? [];
         stale.push(reportId);
         supersededByDay.set(prior.day, stale);
+        bucketBytesByDay.set(prior.day, Math.max(0, (bucketBytesByDay.get(prior.day) ?? 0) - prior.rawBytes));
       }
       if (existing) updatedCorrectionCount++;
       else storedCount++;
       kept++;
+      if (newestPublishedAt === null || clampedPubMs > newestPublishedAt) newestPublishedAt = clampedPubMs;
     }
 
     for (const [day, entries] of byDay.entries()) {
       const key = `${KEY_PREFIX}:day:${day}`;
-      const ttl = computeBucketTtlSeconds(day, spec.rights.retentionDays, startedAt);
+      const ttl = computeBucketTtlSeconds(day, spec.rights.retentionDays, writeNow);
       for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
         const chunk = entries.slice(i, i + CHUNK_SIZE);
         const args = ['HSET', key];
@@ -420,6 +570,21 @@ export async function seedEuPublicSafetyReports() {
     for (const [oldDay, fields] of supersededByDay.entries()) {
       await upstashPipeline([['HDEL', `${KEY_PREFIX}:day:${oldDay}`, ...fields]]);
     }
+
+    const effectiveLastPublishedAt =
+      newestPublishedAt !== null && prev?.lastPublishedAt != null
+        ? Math.max(newestPublishedAt, prev.lastPublishedAt)
+        : newestPublishedAt ?? prev?.lastPublishedAt ?? null;
+    await writeCheckpoint({
+      sourceId: spec.sourceId,
+      lastRunAt: writeNow,
+      lastSuccessAt: writeNow,
+      lastPublishedAt: effectiveLastPublishedAt,
+      consecutiveFailures: 0,
+      retryAfterMs: 0,
+      lagMs: effectiveLastPublishedAt !== null ? Math.max(0, writeNow - effectiveLastPublishedAt) : null,
+      lastErrorCode: null,
+    });
 
     sources.push({ sourceId: spec.sourceId, status: 'ok', kept });
   }
@@ -436,7 +601,8 @@ export async function seedEuPublicSafetyReports() {
 }
 
 function validate(summary) {
-  return Boolean(summary && typeof summary.finishedAt === 'number' && Array.isArray(summary.sources));
+  if (!summary || typeof summary.finishedAt !== 'number' || !Array.isArray(summary.sources)) return false;
+  return summary.sources.some((s) => s.status === 'ok');
 }
 
 export function declareRecords(summary) {

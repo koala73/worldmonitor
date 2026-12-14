@@ -240,9 +240,32 @@ export function decodeXmlEntities(raw: string): string {
     .replace(/&([a-zA-Z]+);/g, (match, name: string) => named[name.toLowerCase()] ?? match);
 }
 
+function stripHtmlTags(input: string): string {
+  const lastClose = input.lastIndexOf('>');
+  if (lastClose < 0) return input;
+  const parts: string[] = [];
+  let cursor = 0;
+  while (cursor <= lastClose) {
+    const open = input.indexOf('<', cursor);
+    if (open < 0 || open > lastClose) {
+      parts.push(input.slice(cursor, lastClose + 1));
+      break;
+    }
+    const close = input.indexOf('>', open + 1);
+    if (close < 0) {
+      parts.push(input.slice(cursor, lastClose + 1));
+      break;
+    }
+    if (open > cursor) parts.push(input.slice(cursor, open));
+    parts.push(' ');
+    cursor = close + 1;
+  }
+  if (lastClose + 1 < input.length) parts.push(input.slice(lastClose + 1));
+  return parts.join('');
+}
+
 export function normalizeText(raw: string, maxChars: number): string {
-  const cleaned = decodeXmlEntities(raw)
-    .replace(/<[^>]*>/g, ' ')
+  const cleaned = stripHtmlTags(decodeXmlEntities(raw))
     .replace(/\u00A0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -689,6 +712,10 @@ export async function ingestReports(
       const prior = globalExistingById.get(reportId);
       const existing = prior?.report;
       if (existing) {
+        if (existing.sourceId !== candidate.sourceId) {
+          rejectedByReason.malformed++;
+          continue;
+        }
         if (candidate.sourcePublishedAt < existing.sourcePublishedAt) {
           duplicateCount++;
           continue;
@@ -728,13 +755,19 @@ export async function ingestReports(
       };
 
       const serialized = JSON.stringify(record);
+      const existingInDay = cachedBucket.byId.get(reportId);
+      const existingBytes = existingInDay
+        ? Buffer.byteLength(reportId, 'utf8') + Buffer.byteLength(JSON.stringify(existingInDay), 'utf8')
+        : 0;
       const addedBytes = Buffer.byteLength(reportId, 'utf8') + Buffer.byteLength(serialized, 'utf8');
-      if (!cachedBucket.byId.has(reportId) && bucketBytes + addedBytes > storageBudgetBytes) {
+      const netDelta = addedBytes - existingBytes;
+      if (bucketBytes + netDelta > storageBudgetBytes) {
         rejectedByReason.storage_budget++;
         continue;
       }
 
-      bucketBytes += addedBytes;
+      bucketBytes += netDelta;
+      cachedBucket.byId.set(reportId, record);
       toWrite.push([reportId, serialized]);
       globalExistingById.set(reportId, { day, report: record });
       if (prior && prior.day !== day) {
