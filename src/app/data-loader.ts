@@ -4205,7 +4205,6 @@ export class DataLoaderManager implements AppModule {
     })();
     tasks.push(conflictsTask.then(() => undefined));
 
-    const hydratedUcdp = getHydratedData('ucdpEvents') as import('@/services/conflict').HydratedUcdpPayload | undefined;
     let ucdpReceived = false;
     let ucdpFromCache = false;
 
@@ -4275,11 +4274,16 @@ export class DataLoaderManager implements AppModule {
         // The bootstrap payload is a dashboard projection (#5300) — 150 rows, not
         // 2,000. The panel is fine with that (it renders 50/tab and takes its
         // counts from the precomputed aggregates), but the map draws every event.
-        // When its layer is on, skip hydration so fetchUcdpEvents goes to the RPC
-        // and returns the full set.
+        // When its layer is on, skip the projection so fetchUcdpEvents goes to
+        // the RPC and returns the full set. When the layer is off, read via
+        // ensureHydrated so 15-min refreshes stay on the CDN-shielded projection
+        // URL instead of re-reading the full 1.5 MB key from Redis (#12508).
         const wantsFullUcdpSet = this.ctx.mapLayers.ucdpEvents;
+        const hydratedUcdp = wantsFullUcdpSet
+          ? undefined
+          : await ensureHydrated('ucdpEvents') as import('@/services/conflict').HydratedUcdpPayload | undefined;
         const { fetchUcdpEvents } = await conflictModPromise;
-        const result = await fetchUcdpEvents(wantsFullUcdpSet ? undefined : hydratedUcdp);
+        const result = await fetchUcdpEvents(hydratedUcdp);
         if (!result.success) {
           // listUcdpEvents is a pure Redis-read (gold standard). Retrying returns
           // the same empty result until the Railway seed refreshes the key.
@@ -4292,12 +4296,12 @@ export class DataLoaderManager implements AppModule {
         this.ucdpExposure = result.exposure;
         ucdpReceived = true;
         ucdpFromCache = result.fromCache;
-        const aggregates = !wantsFullUcdpSet ? hydratedUcdp?.aggregates : undefined;
+        const aggregates = result.aggregates;
         (this.ctx.panels['ucdp-events'] as UcdpEventsPanel)?.setEvents(
           events,
           aggregates,
         );
-        if (this.ctx.mapLayers.ucdpEvents) {
+        if (wantsFullUcdpSet && this.ctx.mapLayers.ucdpEvents) {
           this.ctx.map?.setUcdpEvents(events);
         }
         if (events.length > 0) dataFreshness.recordUpdate('ucdp_events', events.length);

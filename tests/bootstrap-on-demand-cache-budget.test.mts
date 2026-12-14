@@ -164,3 +164,14 @@ test('FAST-demoted key cache windows stay within their individual freshness budg
     );
   }
 });
+
+test('ucdpEvents public projection shield stays within its health freshness budget (#12508)', () => {
+  const budgetMin = healthMaxStaleMin('ucdpEventsBootstrap');
+  assert.notEqual(budgetMin, null, 'ucdpEventsBootstrap must declare a health freshness budget');
+  const headers = __testing__.successCacheHeaders(null, 'public-on-demand', {}, 'ucdpEvents');
+  const budgetSec = budgetMin! * 60;
+  assert.ok(
+    completeCacheServingWindowSeconds(headers['CDN-Cache-Control'], true) <= budgetSec,
+    'ucdpEvents CDN cache exceeds its health budget',
+  );
+});
