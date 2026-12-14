@@ -612,24 +612,43 @@ export async function ingestReports(
   let storedCount = 0;
   let newestPublishedAt: number | null = null;
 
-  for (const [day, candidates] of byBucket.entries()) {
-    const bucketKey = reportDayBucketKey(day);
-    const existingRaw = await store.hgetAll(bucketKey);
+  // Load active retention day buckets once so cross-day corrections find prior revisions.
+  const bucketCache = new Map<string, { bytes: number; byId: Map<string, RetainedReport> }>();
+  const globalExistingById = new Map<string, { day: string; report: RetainedReport }>();
+  const daysToPreload = new Set<string>([
+    ...byBucket.keys(),
+    ...(byBucket.size > 0 ? listRetentionDays(startedAt, MAX_RETENTION_DAYS) : []),
+  ]);
+  for (const preloadDay of daysToPreload) {
+    const existingRaw = await store.hgetAll(reportDayBucketKey(preloadDay));
     let bucketBytes = 0;
-    const existingById = new Map<string, RetainedReport>();
-
+    const byId = new Map<string, RetainedReport>();
     for (const [field, rawJson] of Object.entries(existingRaw)) {
       bucketBytes += Buffer.byteLength(field, 'utf8') + Buffer.byteLength(rawJson, 'utf8');
       try {
-        existingById.set(field, JSON.parse(rawJson) as RetainedReport);
+        const parsed = JSON.parse(rawJson) as RetainedReport;
+        byId.set(field, parsed);
+        const prev = globalExistingById.get(field);
+        if (!prev || parsed.revision > prev.report.revision || parsed.ingestedAt > prev.report.ingestedAt) {
+          globalExistingById.set(field, { day: preloadDay, report: parsed });
+        }
       } catch {
         // Ignore corrupted legacy entries; a new write with the same reportId will heal them.
       }
     }
+    bucketCache.set(preloadDay, { bytes: bucketBytes, byId });
+  }
+
+  const seenInBatch = new Set<string>();
+
+  for (const [day, candidates] of byBucket.entries()) {
+    const bucketKey = reportDayBucketKey(day);
+    const cachedBucket = bucketCache.get(day) ?? { bytes: 0, byId: new Map<string, RetainedReport>() };
+    let bucketBytes = cachedBucket.bytes;
 
     const toWrite: Array<readonly [string, string]> = [];
+    const supersededByDay = new Map<string, string[]>();
     let maxRetentionDays = DEFAULT_RETENTION_DAYS;
-    const seenInBatch = new Set<string>();
 
     for (const candidate of candidates) {
       const reportId = computeReportId(candidate.sourceId, candidate.canonicalUrl);
@@ -642,7 +661,8 @@ export async function ingestReports(
       const retentionDays = Math.max(1, Math.min(candidate.rights.retentionDays, MAX_RETENTION_DAYS));
       if (retentionDays > maxRetentionDays) maxRetentionDays = retentionDays;
 
-      const existing = existingById.get(reportId);
+      const prior = globalExistingById.get(reportId);
+      const existing = prior?.report;
       if (existing) {
         const sameContent =
           existing.title === candidate.title &&
@@ -680,13 +700,19 @@ export async function ingestReports(
 
       const serialized = JSON.stringify(record);
       const addedBytes = Buffer.byteLength(reportId, 'utf8') + Buffer.byteLength(serialized, 'utf8');
-      if (!existing && bucketBytes + addedBytes > storageBudgetBytes) {
+      if (!cachedBucket.byId.has(reportId) && bucketBytes + addedBytes > storageBudgetBytes) {
         rejectedByReason.storage_budget++;
         continue;
       }
 
       bucketBytes += addedBytes;
       toWrite.push([reportId, serialized]);
+      globalExistingById.set(reportId, { day, report: record });
+      if (prior && prior.day !== day) {
+        const staleList = supersededByDay.get(prior.day) ?? [];
+        staleList.push(reportId);
+        supersededByDay.set(prior.day, staleList);
+      }
       if (existing) updatedCorrectionCount++;
       else storedCount++;
 
@@ -699,6 +725,9 @@ export async function ingestReports(
     for (let i = 0; i < toWrite.length; i += chunkSize) {
       const chunk = toWrite.slice(i, i + chunkSize);
       await store.hsetChunk(bucketKey, chunk, ttlSeconds);
+    }
+    for (const [oldDay, fields] of supersededByDay.entries()) {
+      await store.hdel(reportDayBucketKey(oldDay), fields);
     }
   }
 
