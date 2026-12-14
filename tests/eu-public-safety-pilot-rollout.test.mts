@@ -1,0 +1,490 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+
+import { evaluateBenchmark } from '../scripts/lib/eu-public-safety-benchmark.mjs';
+import {
+  analyzeCountryDiagnostics,
+  evaluatePilotDecision,
+  scanForDisallowedEvidence,
+  validateHoldoutSeparation,
+  verifyRecoveryScenarios,
+} from '../scripts/lib/eu-public-safety-pilot.mjs';
+import {
+  checkFranceRegression,
+  deduplicateCrossBorderIncidents,
+  EU27_CANONICAL_CODES,
+  EU27_REMAINING_CODES,
+  evaluatePerCountryGates,
+  queryEuIncidents,
+  resolveLocalPlaceAlias,
+  rollbackCountry,
+  stageCountryActivation,
+  validateEu27Registry,
+  WAVE2_EXPANSION_CODES,
+} from '../scripts/lib/eu-public-safety-rollout.mjs';
+
+const spec = JSON.parse(
+  readFileSync(new URL('./fixtures/eu-public-safety-benchmark/benchmark-spec.json', import.meta.url), 'utf8'),
+);
+const devReference = JSON.parse(
+  readFileSync(new URL('./fixtures/eu-public-safety-benchmark/reference-events.json', import.meta.url), 'utf8'),
+);
+const thinHoldoutReference = JSON.parse(
+  readFileSync(new URL('./fixtures/eu-public-safety-benchmark/holdout-events.json', import.meta.url), 'utf8'),
+);
+const baselineFixture = JSON.parse(
+  readFileSync(new URL('./fixtures/eu-public-safety-benchmark/baseline-candidates.json', import.meta.url), 'utf8'),
+);
+const pilotFixture = JSON.parse(
+  readFileSync(new URL('./fixtures/eu-public-safety-rollout/france-pilot-fixture.json', import.meta.url), 'utf8'),
+);
+const registry = JSON.parse(
+  readFileSync(new URL('./fixtures/eu-public-safety-rollout/eu27-rollout-registry.json', import.meta.url), 'utf8'),
+);
+
+describe('France public safety pilot validation harness (#12543)', () => {
+  it('evaluates baseline vs candidate on matched dev and holdout splits and keeps pre-deploy synthetic rollout inconclusive', () => {
+    const result = evaluatePilotDecision({
+      spec,
+      country: 'FR',
+      devReferenceSet: devReference,
+      holdoutReferenceSet: pilotFixture.holdoutReferenceSet,
+      baselineCandidates: baselineFixture.candidates,
+      candidateCandidates: pilotFixture.candidateDevCandidates,
+      baselineHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
+      candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
+      observationWindows: pilotFixture.observationWindows,
+      evidenceMode: 'synthetic_fixture',
+      evidenceSlots: pilotFixture.evidenceSlots,
+      recoveryScenarios: pilotFixture.recoveryScenarios,
+      sourceHealth: pilotFixture.sourceHealth,
+      costMetrics: pilotFixture.costMetrics,
+    });
+
+    assert.equal(result.holdoutSeparation.clean, true);
+    assert.equal(result.candidate.dev.recall.numerator, 13);
+    assert.equal(result.candidate.dev.recall.denominator, 15);
+    assert.equal(result.candidate.dev.gate.verdict, 'pass');
+    assert.equal(result.candidate.holdout.recall.numerator, 13);
+    assert.equal(result.candidate.holdout.recall.denominator, 15);
+    assert.equal(result.candidate.holdout.gate.verdict, 'pass');
+
+    assert.ok(result.matchedInputDelta.dev.recall! > 0, 'candidate improves recall over baseline on dev');
+    assert.ok(result.matchedInputDelta.holdout.recall! > 0, 'candidate improves recall over baseline on holdout');
+
+    assert.equal(result.pipelineDecision.decision, 'go');
+    assert.equal(result.productionRolloutDecision.decision, 'inconclusive');
+    assert.equal(result.productionRolloutDecision.widerRolloutAllowed, false);
+    assert.ok(result.productionRolloutDecision.reasons.includes('pre_deploy_synthetic_evidence_only'));
+    assert.ok(result.productionRolloutDecision.reasons.includes('pending_live_evidence:deploymentVersion'));
+    assert.ok(result.productionRolloutDecision.reasons.includes('pending_live_evidence:scheduledRuns'));
+    assert.ok(result.productionRolloutDecision.reasons.includes('pending_live_evidence:consumerOutput'));
+    assert.equal(result.sanitization.sanitized, true);
+  });
+
+  it('reaches production go only when live_production mode and all three separate evidence slots are verified', () => {
+    const result = evaluatePilotDecision({
+      spec,
+      country: 'FR',
+      devReferenceSet: devReference,
+      holdoutReferenceSet: pilotFixture.holdoutReferenceSet,
+      baselineCandidates: baselineFixture.candidates,
+      candidateCandidates: pilotFixture.candidateDevCandidates,
+      baselineHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
+      candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
+      observationWindows: pilotFixture.observationWindows,
+      evidenceMode: 'live_production',
+      evidenceSlots: {
+        deploymentVersion: { status: 'verified', releaseSha: 'abc1234', deployedAtUtc: '2026-12-07T00:00:00.000Z' },
+        scheduledRuns: { status: 'verified', completedRuns: 2016, windowUtc: '2026-12-07/2026-12-14' },
+        consumerOutput: { status: 'verified', apiVerified: true, webhookVerified: true, mapRenderVerified: true },
+      },
+      recoveryScenarios: pilotFixture.recoveryScenarios,
+      sourceHealth: pilotFixture.sourceHealth,
+      costMetrics: pilotFixture.costMetrics,
+    });
+
+    assert.equal(result.pipelineDecision.decision, 'go');
+    assert.equal(result.productionRolloutDecision.decision, 'go');
+    assert.equal(result.productionRolloutDecision.widerRolloutAllowed, true);
+    assert.deepEqual(result.productionRolloutDecision.reasons, []);
+  });
+
+  it('marks insufficient holdout samples as inconclusive', () => {
+    const result = evaluatePilotDecision({
+      spec,
+      country: 'FR',
+      devReferenceSet: devReference,
+      holdoutReferenceSet: thinHoldoutReference,
+      baselineCandidates: baselineFixture.candidates,
+      candidateCandidates: pilotFixture.candidateDevCandidates,
+      baselineHoldoutCandidates: [],
+      candidateHoldoutCandidates: [],
+      observationWindows: pilotFixture.observationWindows,
+      evidenceMode: 'live_production',
+      evidenceSlots: {
+        deploymentVersion: { status: 'verified' },
+        scheduledRuns: { status: 'verified' },
+        consumerOutput: { status: 'verified' },
+      },
+      recoveryScenarios: pilotFixture.recoveryScenarios,
+    });
+
+    assert.equal(result.candidate.holdout.gate.verdict, 'thin_sample');
+    assert.equal(result.pipelineDecision.decision, 'inconclusive');
+    assert.equal(result.productionRolloutDecision.decision, 'inconclusive');
+    assert.equal(result.productionRolloutDecision.widerRolloutAllowed, false);
+  });
+
+  it('returns hold when frozen thresholds miss without regression and rollback on holdout contamination or baseline regression', () => {
+    const contaminatedHoldout = {
+      ...pilotFixture.holdoutReferenceSet,
+      events: [...pilotFixture.holdoutReferenceSet.events, devReference.events[0]],
+    };
+    const sep = validateHoldoutSeparation(devReference, contaminatedHoldout);
+    assert.equal(sep.clean, false);
+    assert.deepEqual(sep.overlappingEventIds, ['ref-fr-01']);
+
+    const contaminatedResult = evaluatePilotDecision({
+      spec,
+      country: 'FR',
+      devReferenceSet: devReference,
+      holdoutReferenceSet: contaminatedHoldout,
+      baselineCandidates: baselineFixture.candidates,
+      candidateCandidates: pilotFixture.candidateDevCandidates,
+      baselineHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
+      candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
+      observationWindows: pilotFixture.observationWindows,
+      evidenceMode: 'live_production',
+      evidenceSlots: {
+        deploymentVersion: { status: 'verified' },
+        scheduledRuns: { status: 'verified' },
+        consumerOutput: { status: 'verified' },
+      },
+      recoveryScenarios: pilotFixture.recoveryScenarios,
+    });
+    assert.equal(contaminatedResult.pipelineDecision.decision, 'rollback');
+    assert.equal(contaminatedResult.productionRolloutDecision.decision, 'rollback');
+    assert.ok(contaminatedResult.pipelineDecision.reasons.includes('holdout_set_contaminated'));
+
+    const regressedResult = evaluatePilotDecision({
+      spec,
+      country: 'FR',
+      devReferenceSet: devReference,
+      holdoutReferenceSet: pilotFixture.holdoutReferenceSet,
+      baselineCandidates: baselineFixture.candidates,
+      candidateCandidates: pilotFixture.candidateDevCandidates.slice(0, 6),
+      baselineHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
+      candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
+      observationWindows: pilotFixture.observationWindows,
+      evidenceMode: 'live_production',
+      evidenceSlots: {
+        deploymentVersion: { status: 'verified' },
+        scheduledRuns: { status: 'verified' },
+        consumerOutput: { status: 'verified' },
+      },
+      recoveryScenarios: pilotFixture.recoveryScenarios,
+    });
+    assert.equal(regressedResult.pipelineDecision.decision, 'rollback');
+    assert.ok(regressedResult.pipelineDecision.reasons.includes('dev_recall_regressed_vs_baseline'));
+
+    const holdoutMissedResult = evaluatePilotDecision({
+      spec,
+      country: 'FR',
+      devReferenceSet: devReference,
+      holdoutReferenceSet: pilotFixture.holdoutReferenceSet,
+      baselineCandidates: baselineFixture.candidates,
+      candidateCandidates: pilotFixture.candidateDevCandidates,
+      baselineHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
+      candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates.slice(0, 8),
+      observationWindows: pilotFixture.observationWindows,
+      evidenceMode: 'live_production',
+      evidenceSlots: {
+        deploymentVersion: { status: 'verified' },
+        scheduledRuns: { status: 'verified' },
+        consumerOutput: { status: 'verified' },
+      },
+      recoveryScenarios: pilotFixture.recoveryScenarios,
+    });
+    assert.equal(holdoutMissedResult.pipelineDecision.decision, 'hold');
+    assert.equal(holdoutMissedResult.productionRolloutDecision.decision, 'hold');
+    assert.equal(holdoutMissedResult.productionRolloutDecision.widerRolloutAllowed, false);
+  });
+
+  it('reports missed high-impact events, false precise pins, false merges, exclusions, recovery failures, and PII leaks', () => {
+    const diag = analyzeCountryDiagnostics({
+      spec,
+      referenceSet: devReference,
+      candidates: [
+        ...baselineFixture.candidates.filter((c: { country: string }) => c.country === 'FR'),
+        {
+          id: 'cand-false-merge',
+          incidentId: 'inc-merged-bad',
+          country: 'FR',
+          localityName: 'Paris',
+          location: { latitude: 48.8809, longitude: 2.3553 },
+          locationPrecision: 'point',
+          category: 'evacuation',
+          occurredAt: '2026-12-07T07:15:00.000Z',
+          publishedAt: '2026-12-07T07:25:00.000Z',
+          servedAt: '2026-12-07T07:45:00.000Z',
+          stage: 'mapped',
+          adjudicatedRefId: 'ref-fr-01',
+          mergedRefIds: ['ref-fr-02'],
+        },
+      ],
+      country: 'FR',
+    });
+
+    assert.ok(diag.missedHighImpactEvents.length > 0, 'records missed high-impact events');
+    assert.ok(diag.exclusions.negativeReferenceIds.length === 3, 'records excluded negative reference events');
+    assert.equal(diag.falsePrecisePins.length, 1, 'flags Paris-pinned Lille incident as false precise pin');
+    assert.equal(diag.falsePrecisePins[0].refId, 'ref-fr-05');
+    assert.equal(diag.falseMerges.length, 1, 'flags distinct reference events collapsed onto one incidentId');
+    assert.deepEqual(diag.falseMerges[0].mergedRefIds, ['ref-fr-01', 'ref-fr-02']);
+
+    const badRecovery = verifyRecoveryScenarios([
+      {
+        id: 'bad-outage',
+        type: 'provider_outage',
+        duringOutage: { readStatus: 'valid_empty', distinguishedFromEmpty: false },
+        afterRecovery: { readStatus: 'ok', servedIncidentIds: [] },
+        expectedRecoveredIncidentIds: ['cand-fr-01-fr'],
+      },
+      {
+        id: 'bad-disconnect',
+        type: 'client_disconnect',
+        syncCursorUsed: '',
+        publishedDuringDisconnectIds: ['a', 'b'],
+        replayedIncidentIds: ['a', 'a'],
+      },
+    ]);
+    assert.equal(badRecovery.passed, false);
+    assert.deepEqual(badRecovery.failedTypes.sort(), ['client_disconnect', 'provider_outage']);
+
+    const leakCheck = scanForDisallowedEvidence({
+      customerId: 'cust_12345',
+      note: 'contact ops@example.com with sk_live_abcdef123456',
+    });
+    assert.equal(leakCheck.sanitized, false);
+    assert.ok(leakCheck.violations.length >= 2);
+  });
+});
+
+describe('Wave 2 inventories and EU-27 full rollout registry (#12543)', () => {
+  it('validates 27 distinct EU members matching benchmark-spec union and rejects nonmembers', () => {
+    const check = validateEu27Registry(registry, spec);
+    assert.equal(check.valid, true, check.errors.join('; '));
+    assert.equal(check.countryCount, 27);
+    assert.equal(check.unionMatchesEu27, true);
+    assert.deepEqual(check.groupCounts, {
+      pilot_fr: 1,
+      wave2_expansion: 5,
+      eu27_remaining: 21,
+    });
+    assert.equal(check.sanitized, true);
+
+    const union = new Set(['FR', ...WAVE2_EXPANSION_CODES, ...EU27_REMAINING_CODES]);
+    assert.equal(union.size, 27);
+    for (const code of EU27_CANONICAL_CODES) {
+      assert.equal(union.has(code), true);
+    }
+
+    const withNonMember = {
+      ...registry,
+      countries: [
+        ...registry.countries,
+        { ...registry.countries[0], country: 'CH', name: 'Switzerland' },
+      ],
+    };
+    const rejected = validateEu27Registry(withNonMember, spec);
+    assert.equal(rejected.valid, false);
+    assert.ok(rejected.errors.some((e: string) => e.includes('non-EU-27 member CH')));
+  });
+
+  it('resolves local and minority-language place aliases across Wave 2 countries', () => {
+    assert.equal(resolveLocalPlaceAlias('Munich', 'DE', registry), 'München');
+    assert.equal(resolveLocalPlaceAlias('Bozen', 'IT', registry), 'Bolzano');
+    assert.equal(resolveLocalPlaceAlias('San Sebastian', 'ES', registry), 'Donostia-San Sebastián');
+    assert.equal(resolveLocalPlaceAlias('Brussel', 'BE', registry), 'Bruxelles');
+    assert.equal(resolveLocalPlaceAlias("'s-Gravenhage", 'NL', registry), 'Den Haag');
+  });
+
+  it('enforces per-country gate isolation so no country inherits a pass from an EU average, and detects France regression', () => {
+    const benchmarkReport = evaluateBenchmark({
+      spec,
+      referenceSet: devReference,
+      candidates: baselineFixture.candidates,
+      observationWindows: baselineFixture.observationWindows,
+    });
+
+    const evalResult = evaluatePerCountryGates({
+      spec,
+      registry,
+      benchmarkReport,
+      franceBaselineReport: benchmarkReport.perCountry.FR,
+      evidenceMode: 'synthetic_fixture',
+    });
+
+    for (const code of WAVE2_EXPANSION_CODES) {
+      assert.equal(evalResult.perCountry[code].inheritsEuAverage, false);
+      assert.equal(evalResult.perCountry[code].publicCoverageMetadataUpdateAllowed, false);
+      assert.ok(evalResult.perCountry[code].followUp?.owner, `${code} must record follow-up owner`);
+      assert.ok(evalResult.perCountry[code].followUp?.issueRef, `${code} must record follow-up issue`);
+    }
+    assert.equal(evalResult.perCountry.IT.devGate.verdict, 'fail');
+    assert.equal(evalResult.perCountry.IT.recommendedAction, 'hold');
+    assert.equal(evalResult.perCountry.DE.devGate.verdict, 'thin_sample');
+    assert.equal(evalResult.perCountry.DE.recommendedAction, 'inconclusive');
+
+    const regressedFr = {
+      ...benchmarkReport.perCountry.FR,
+      recall: { numerator: 8, denominator: 15, rate: 0.5333 },
+      gate: { verdict: 'fail', reasons: ['recall_below_threshold'] },
+    };
+    const regression = checkFranceRegression({
+      baselineFrReport: {
+        ...benchmarkReport.perCountry.FR,
+        gate: { verdict: 'pass', reasons: [] },
+      },
+      currentFrReport: regressedFr,
+    });
+    assert.equal(regression.regressed, true);
+    assert.ok(regression.reasons.includes('france_recall_regressed'));
+  });
+
+  it('supports staged per-country activation gating and independent single-country rollback', () => {
+    const blockedBeforeFr = stageCountryActivation(registry, 'DE', 'active', {
+      gateVerdict: 'pass',
+      liveEvidenceVerified: true,
+      francePilotPassed: false,
+    });
+    assert.equal(blockedBeforeFr.allowed, false);
+    assert.equal(blockedBeforeFr.reason, 'france_pilot_must_pass_before_wider_activation');
+
+    const activatedDe = stageCountryActivation(registry, 'DE', 'active', {
+      gateVerdict: 'pass',
+      liveEvidenceVerified: true,
+      francePilotPassed: true,
+    });
+    assert.equal(activatedDe.allowed, true);
+
+    const activatedNl = stageCountryActivation(activatedDe.updatedRegistry, 'NL', 'active', {
+      gateVerdict: 'pass',
+      liveEvidenceVerified: true,
+      francePilotPassed: true,
+    });
+    assert.equal(activatedNl.allowed, true);
+
+    const afterRollback = rollbackCountry(activatedNl.updatedRegistry, 'DE', 'de_provider_latency_spike');
+    const deState = afterRollback.countries.find((c: { country: string }) => c.country === 'DE');
+    const nlState = afterRollback.countries.find((c: { country: string }) => c.country === 'NL');
+    const frState = afterRollback.countries.find((c: { country: string }) => c.country === 'FR');
+    assert.equal(deState.activation.state, 'rolled_back');
+    assert.equal(deState.activation.lastRollbackReason, 'de_provider_latency_spike');
+    assert.equal(nlState.activation.state, 'active');
+    assert.equal(frState.activation.state, 'pilot');
+  });
+
+  it('deduplicates cross-border EU incidents, excludes nonmembers, paginates, and isolates single-country outages', () => {
+    const incidents = [
+      {
+        id: 'inc-fr-lille',
+        country: 'FR',
+        category: 'transport_closure',
+        location: { latitude: 50.6292, longitude: 3.0573 },
+        occurredAt: '2026-12-10T08:00:00.000Z',
+        source: 'Bison Fute',
+      },
+      {
+        id: 'inc-be-kortrijk',
+        country: 'BE',
+        category: 'transport_closure',
+        location: { latitude: 50.8279, longitude: 3.2649 },
+        occurredAt: '2026-12-10T08:10:00.000Z',
+        source: 'Vlaams Verkeerscentrum',
+      },
+      {
+        id: 'inc-de-aachen',
+        country: 'DE',
+        category: 'official_safety_notice',
+        location: { latitude: 50.7753, longitude: 6.0839 },
+        occurredAt: '2026-12-11T09:00:00.000Z',
+        crossBorderKey: 'aachen-heerlen-storm-2026-12-11',
+        source: 'BBK NINA',
+      },
+      {
+        id: 'inc-nl-heerlen',
+        country: 'NL',
+        category: 'official_safety_notice',
+        location: { latitude: 50.8882, longitude: 5.9795 },
+        occurredAt: '2026-12-11T09:02:00.000Z',
+        crossBorderKey: 'aachen-heerlen-storm-2026-12-11',
+        source: 'NL-Alert',
+      },
+      {
+        id: 'inc-es-barcelona',
+        country: 'ES',
+        category: 'evacuation',
+        location: { latitude: 41.3874, longitude: 2.1686 },
+        occurredAt: '2026-12-12T10:00:00.000Z',
+        source: 'Proteccio Civil Catalunya',
+      },
+      {
+        id: 'inc-non-eu-ch',
+        country: 'CH',
+        category: 'evacuation',
+        location: { latitude: 47.3769, longitude: 8.5417 },
+        occurredAt: '2026-12-12T11:00:00.000Z',
+        source: 'Alertswiss',
+      },
+      {
+        id: 'inc-non-eu-gb',
+        country: 'GB',
+        category: 'transport_closure',
+        location: { latitude: 51.5074, longitude: -0.1278 },
+        occurredAt: '2026-12-12T11:05:00.000Z',
+        source: 'National Highways',
+      },
+    ];
+
+    const dedupCheck = deduplicateCrossBorderIncidents(incidents.slice(0, 4));
+    assert.equal(dedupCheck.incidents.length, 2);
+    assert.equal(dedupCheck.duplicateCount, 2);
+    assert.deepEqual(dedupCheck.incidents[0].affectedCountries, ['BE', 'FR']);
+    assert.deepEqual(dedupCheck.incidents[1].affectedCountries, ['DE', 'NL']);
+
+    const page1 = queryEuIncidents({
+      incidents,
+      registry,
+      limit: 2,
+      countryHealth: {
+        PL: { status: 'failed_or_unavailable', reason: 'rcb_upstream_503' },
+      },
+    });
+
+    assert.equal(page1.totalUniqueCount, 3);
+    assert.equal(page1.items.length, 2);
+    assert.equal(page1.nextCursor, 'offset:2');
+    assert.equal(page1.excludedNonMemberCount, 2);
+    assert.deepEqual(page1.excludedNonMemberCountries, ['CH', 'GB']);
+    assert.equal(page1.crossBorderMergedCount, 2);
+    assert.equal(page1.coverage.outageIsolated, true);
+    assert.equal(page1.coverage.degradedCountries.length, 1);
+    assert.equal(page1.coverage.degradedCountries[0].country, 'PL');
+    assert.equal(page1.coverage.healthyCountries.length, 26);
+
+    const page2 = queryEuIncidents({
+      incidents,
+      registry,
+      limit: 2,
+      cursor: page1.nextCursor,
+      countryHealth: {
+        PL: { status: 'failed_or_unavailable', reason: 'rcb_upstream_503' },
+      },
+    });
+    assert.equal(page2.items.length, 1);
+    assert.equal(page2.nextCursor, null);
+  });
+});
