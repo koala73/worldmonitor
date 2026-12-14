@@ -291,8 +291,12 @@ export class IncidentMapStore {
     if (this.queryStatuses && incident.lifecycle && !this.queryStatuses.has(incident.lifecycle)) {
       return false;
     }
-    if (this.queryCountries && incident.location?.countryCode) {
-      if (!this.queryCountries.has(String(incident.location.countryCode).toUpperCase())) {
+    if (this.queryCountries) {
+      const codes = [
+        ...(incident.location?.countryCode ? [incident.location.countryCode] : []),
+        ...(Array.isArray(incident.location?.countryCodes) ? incident.location.countryCodes : []),
+      ];
+      if (codes.length > 0 && !codes.some((c) => this.queryCountries.has(String(c).toUpperCase()))) {
         return false;
       }
     }
