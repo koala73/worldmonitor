@@ -100,8 +100,20 @@ function samIpv4ResponseTransport(httpsGetFn = httpsGet) {
 async function fetchResponse(url, options = {}, transport = fetchResponseTransport) {
   const { timeoutMs = 20_000, maxRetries = 2, retryDelayMs = 1000, retry429 = true, deadlineAt, ...fetchOptions } = options;
   const timeLeft = () => (Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Number.POSITIVE_INFINITY);
+  let lastError;
   return withRetry(async () => {
-    if (timeLeft() <= 0) throw Object.assign(new Error('Request budget exhausted'), { nonRetryable: true });
+    // A retry that finds the budget spent reports the upstream failure that
+    // caused it, so source health keeps the actionable cause.
+    if (timeLeft() <= 0) throw Object.assign(lastError ?? new Error('Request budget exhausted'), { nonRetryable: true });
+    try {
+      return await attempt();
+    } catch (error) {
+      lastError = error;
+      throw error;
+    }
+  }, maxRetries, retryDelayMs);
+
+  async function attempt() {
     const response = await observeTenderRequest(url, {
       ...fetchOptions,
       headers: { Accept: 'application/json', 'User-Agent': CHROME_UA, ...(fetchOptions.headers || {}) },
@@ -118,7 +130,7 @@ async function fetchResponse(url, options = {}, transport = fetchResponseTranspo
       throw error;
     }
     return response;
-  }, maxRetries, retryDelayMs);
+  }
 }
 
 async function fetchJson(url, options = {}) {

@@ -24,7 +24,8 @@ function reader(fetchFn, timeoutMs = 15_000) {
   return (url, options = {}) => {
     const remaining = expiresAt - Date.now();
     if (remaining <= 0) throw new Error('Procurement source exceeded its 75s request budget');
-    return fetchFn(url, { maxRetries: 0, retry429: false, ...options, timeoutMs: Math.min(options.timeoutMs ?? timeoutMs, remaining) });
+    return fetchFn(url, { maxRetries: 0, retry429: false, ...options, deadlineAt: expiresAt,
+      timeoutMs: Math.min(options.timeoutMs ?? timeoutMs, remaining) });
   };
 }
 
@@ -150,12 +151,15 @@ export async function fetchKenya({ now = Date.now(), fetchJsonFn } = {}) {
   return finish(source, records, now);
 }
 
+// eTenders drops roughly one TCP connect in twenty from Railway and answers an
+// occasional HTTP 500; the next request succeeds. The reader's deadline clamps
+// every retry, and a Retry-After that cannot fit, to the 75s request budget.
 export async function fetchSouthAfrica({ now = Date.now(), fetchJsonFn } = {}) {
   const source = 'south-africa-etenders';
   const read = reader(fetchJsonFn);
   const payload = await read(urlWithParams('https://ocds-api.etenders.gov.za/api/OCDSReleases', {
     PageNumber: 1, PageSize: 20, dateFrom: isoDay(now - DAY), dateTo: isoDay(now),
-  }));
+  }), { maxRetries: 2 });
   return finish(source, ocdsRecords(rows(payload?.releases, 'releases'), { source, countryCode: 'ZA', region: 'Africa',
     noticeUrl: (release) => `https://www.etenders.gov.za/home/AdvertDetails/${encodeURIComponent(release.tender.id)}` }), now);
 }

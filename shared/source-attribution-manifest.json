@@ -7428,6 +7428,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/seed-portwatch-disruptions.mjs"
+        },
+        {
           "path": "scripts/seed-portwatch.mjs"
         }
       ]
