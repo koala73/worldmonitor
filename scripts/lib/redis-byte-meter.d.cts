@@ -14,7 +14,7 @@ export interface RedisByteMeter {
 }
 
 export function keyFamily(key: unknown): string;
-export function createRedisByteMeter(options: { redisUrl: string; fetchImpl: typeof fetch }): RedisByteMeter;
+export function createRedisByteMeter(options: { redisUrl: string | (() => string | undefined); fetchImpl: typeof fetch }): RedisByteMeter;
 export function installRedisByteMeter(): RedisByteMeter | null;
 export function buildRedisByteEvents<S extends Record<string, string>>(
   rows: RedisByteRow[],

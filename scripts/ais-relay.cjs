@@ -552,7 +552,8 @@ const UPSTASH_ENABLED = !!(
 // matching client once at startup instead of hardcoding https.request at
 // each upstash* call site below.
 // Metered so the relay's share of Upstash bandwidth can be attributed.
-const redisByteReporting = require('./lib/llm-telemetry.cjs').startRedisByteReporting('ais-relay');
+const { flushPendingLlmEvents, startRedisByteReporting } = require('./lib/llm-telemetry.cjs');
+const redisByteReporting = startRedisByteReporting('ais-relay');
 const UPSTASH_HTTP_MODULE = redisByteReporting.wrapNodeHttp(UPSTASH_REDIS_REST_URL.startsWith('http://') ? http : https);
 const RELAY_ENV_PREFIX = process.env.RELAY_ENV ? `${process.env.RELAY_ENV}:` : '';
 const OREF_REDIS_KEY = `${RELAY_ENV_PREFIX}relay:oref:history:v1`;
@@ -17497,6 +17498,10 @@ async function gracefulShutdown(signal) {
     try { upstreamSocket.terminate(); } catch {}
   }
   await transitTracker.flush(Date.now()).catch(error => console.warn('[Transit] Shutdown gate flush failed:', error.message));
+  // process.exit skips beforeExit, so report the Redis bytes counted since the
+  // last five-minute report. The delivery is bounded by its own 1.5 s timeout.
+  redisByteReporting.flush();
+  await flushPendingLlmEvents().catch(() => {});
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 12_000);
 }

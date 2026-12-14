@@ -250,3 +250,25 @@ describe('wrapNodeHttp', () => {
     }
   });
 });
+
+describe('review fixes', () => {
+  it('files a Lua call under the key it touches, not under its script', async () => {
+    const meter = createRedisByteMeter({ redisUrl: REDIS, fetchImpl: async () => new Response('{"result":1}') });
+    const script = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
+    await (await meter.fetch(REDIS, { method: 'POST', body: JSON.stringify(['EVAL', script, '1', 'seed-lock:market:quotes', 'run-1']) })).text();
+    await (await meter.fetch(REDIS, { method: 'POST', body: JSON.stringify(['EVALSHA', 'abc', '0', 'arg']) })).text();
+    const rows = meter.drain();
+    assert.ok(row(rows, 'EVAL', 'seed-lock:market:quotes'));
+    assert.ok(row(rows, 'EVALSHA', 'none'));
+  });
+
+  it('reads the Redis URL when a call is made, so credentials loaded after start still count', async () => {
+    let url = '';
+    const meter = createRedisByteMeter({ redisUrl: () => url, fetchImpl: async () => new Response('{"result":"v"}') });
+    await (await meter.fetch(`${REDIS}/get/a`)).text();
+    assert.deepEqual(meter.drain(), [], 'not configured yet');
+    url = REDIS;
+    await (await meter.fetch(`${REDIS}/get/a`)).text();
+    assert.equal(meter.drain().length, 1);
+  });
+});

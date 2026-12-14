@@ -63,6 +63,13 @@ function commandsOf(path, body) {
   return commands.every(Array.isArray) ? commands : null;
 }
 
+/** The key a command touches. A Lua call is `EVAL script numkeys key...`, so its key is the fourth item. */
+function keyOf(command) {
+  const name = String(command[0] || '').toUpperCase();
+  if (name !== 'EVAL' && name !== 'EVALSHA') return command[1];
+  return Number(command[2]) > 0 ? command[3] : undefined;
+}
+
 function argumentWeight(command) {
   let weight = 0;
   for (const argument of command) weight += String(argument).length + 3;
@@ -70,19 +77,30 @@ function argumentWeight(command) {
 }
 
 /**
- * @param {{ redisUrl: string, fetchImpl: typeof fetch }} options
+ * @param {{ redisUrl: string | (() => string | undefined), fetchImpl: typeof fetch }} options
  * @returns {{ fetch: typeof fetch, wrapNodeHttp: (httpModule: { request: Function }) => { request: Function }, drain: () => Array<Record<string, string | number>> }}
  *   `fetch` meters calls to `redisUrl` and passes every other call through.
  *   `drain` returns the totals since the last drain and resets them.
  */
 function createRedisByteMeter({ redisUrl, fetchImpl }) {
+  // `redisUrl` may be a function: a seeder loads its credentials after this
+  // module starts, so the URL is read when a call is made.
+  let originSource = null;
   let redisOrigin = null;
-  try { redisOrigin = new URL(String(redisUrl)).origin; } catch { /* not configured: meter nothing */ }
+  function currentOrigin() {
+    const source = typeof redisUrl === 'function' ? redisUrl() : redisUrl;
+    if (source !== originSource) {
+      originSource = source;
+      try { redisOrigin = new URL(String(source)).origin; } catch { redisOrigin = null; }
+    }
+    return redisOrigin;
+  }
 
   // The REST path of a call to Redis, or null for any other host. Compared by
   // origin, so a base URL that spells out its default port matches a URL that
   // dropped it.
   function redisPathOf(input) {
+    const redisOrigin = currentOrigin();
     if (!redisOrigin) return null;
     try {
       const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url);
@@ -116,7 +134,7 @@ function createRedisByteMeter({ redisUrl, fetchImpl }) {
     const groups = new Map();
     let total = 0;
     for (const command of commands) {
-      const name = `${String(command[0] || 'none').toUpperCase()}|${keyFamily(command[1])}`;
+      const name = `${String(command[0] || 'none').toUpperCase()}|${keyFamily(keyOf(command))}`;
       const weight = argumentWeight(command);
       const group = groups.get(name) || { name, commands: 0, weight: 0 };
       group.commands += 1;
@@ -241,14 +259,17 @@ let installed = null;
 /**
  * Meters every Upstash call this process makes by replacing globalThis.fetch.
  * A second call returns the first meter. Returns null, and installs nothing,
- * when Redis is not configured or REDIS_BYTE_METER=0.
+ * when REDIS_BYTE_METER=0. UPSTASH_REDIS_REST_URL is read per call, so it may
+ * be set after this runs.
  */
 function installRedisByteMeter() {
   if (installed) return installed;
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
-  if (!redisUrl || process.env.REDIS_BYTE_METER === '0') return null;
+  if (process.env.REDIS_BYTE_METER === '0') return null;
   const original = globalThis.fetch;
-  installed = createRedisByteMeter({ redisUrl, fetchImpl: (input, init) => original(input, init) });
+  installed = createRedisByteMeter({
+    redisUrl: () => process.env.UPSTASH_REDIS_REST_URL,
+    fetchImpl: (input, init) => original(input, init),
+  });
   globalThis.fetch = installed.fetch;
   return installed;
 }

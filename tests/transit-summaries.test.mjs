@@ -1115,7 +1115,7 @@ describe('Upstash Redis client selection (insecure-http opt-in)', () => {
     // meter installed the wrapper is the identity, which is what this stands in for.
     const requireStub = (id) => {
       assert.equal(id, './lib/llm-telemetry.cjs');
-      return { startRedisByteReporting: () => ({ flush() {}, wrapNodeHttp: (client) => client }) };
+      return { flushPendingLlmEvents: async () => {}, startRedisByteReporting: () => ({ flush() {}, wrapNodeHttp: (client) => client }) };
     };
     return fn({ env }, httpClient, httpsClient, requireStub);
   }
