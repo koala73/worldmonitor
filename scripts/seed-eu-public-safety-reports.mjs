@@ -468,6 +468,25 @@ export async function seedEuPublicSafetyReports() {
       continue;
     }
 
+    const lowerHead = asciiLower(fetched.xml.slice(0, 4096));
+    const isFeedXml = lowerHead.includes('<rss') || lowerHead.includes('<feed') || lowerHead.includes('<rdf:rdf');
+    if (!isFeedXml) {
+      const failures = (prev?.consecutiveFailures ?? 0) + 1;
+      const retryAfterMs = computeRetryDelayMs(failures);
+      await writeCheckpoint({
+        sourceId: spec.sourceId,
+        lastRunAt: writeNow,
+        lastSuccessAt: prev?.lastSuccessAt ?? null,
+        lastPublishedAt: prev?.lastPublishedAt ?? null,
+        consecutiveFailures: failures,
+        retryAfterMs,
+        lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
+        lastErrorCode: 'MALFORMED_FEED',
+      });
+      sources.push({ sourceId: spec.sourceId, status: 'malformed-feed', errorCode: 'MALFORMED_FEED', retryAfterMs });
+      continue;
+    }
+
     const blocks = scanXmlBlocks(fetched.xml, 'item');
     inputCount += blocks.length;
     const byDay = new Map();
