@@ -11,6 +11,7 @@ import type {
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import {
   cachedFetchJsonWithMeta,
+  compareAndDeleteRedisKey,
   getCachedJson,
   setCachedJson,
   setCachedJsonIfAbsent,
@@ -1352,7 +1353,8 @@ export async function fetchAndParseRss(
     // Read the cache on every call. A cached zero-item parse is the throttle.
     // setCachedJson writes it with CACHE_TTL_EMPTY_S, so the next request
     // within 5 minutes hits cache instead of upstream.
-    const cached = decodeFeedEntry(await getCachedJson(cacheKey)) as ParseResult | null;
+    const stored = await getCachedJson(cacheKey);
+    const cached = decodeFeedEntry(stored) as ParseResult | null;
     if (cached && (cached.items.length === 0 || cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url))) {
       if (cached.parsedTotal === 0 && cached.items.length === 0) {
         // Only a cached prior fetch failure is negative. A valid RSS body
@@ -1424,6 +1426,11 @@ export async function fetchAndParseRss(
       // Absent-only: a probe waits up to 16 s, and another build may have
       // stored a healthy parse of this feed meanwhile.
       if (attempt.failure !== 'deadline-abort') {
+        // A rejected compressed value would block SET NX. Remove only the
+        // original bytes, so a concurrent healthy replacement survives.
+        if (stored != null && cached === null) {
+          await compareAndDeleteRedisKey(cacheKey, JSON.stringify(stored));
+        }
         await setCachedJsonIfAbsent(cacheKey, empty, CACHE_TTL_EMPTY_S);
       } else {
         scheduleFeedProbe(feed, variant);

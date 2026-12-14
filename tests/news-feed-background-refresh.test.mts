@@ -109,6 +109,27 @@ describe('feed cache background refresh', () => {
     assert.equal(upstreamCalls[2]?.get('if-none-match'), '"v1"');
   });
 
+  it('throttles upstream failures after rejecting a corrupt compressed entry', async () => {
+    install(() => new Response(null, { status: 503 }));
+    redis.redis.set(KEY, JSON.stringify({ parsedAt: 1, rssGzipV1: 'invalid' }));
+    await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    const next = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    assert.equal(upstreamCalls.length, 1);
+    assert.equal(next.attempt?.negativeCache, true);
+    assert.equal(redis.expires.get(KEY), 300);
+  });
+
+  it('keeps a concurrent healthy write when a corrupt entry fails to refresh', async () => {
+    const healthy = await parsed(['New story'], { parsedAt: Date.now() });
+    install(() => {
+      seed(healthy);
+      return new Response(null, { status: 503 });
+    });
+    redis.redis.set(KEY, JSON.stringify({ parsedAt: 1, rssGzipV1: 'invalid' }));
+    await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    assert.equal(redis.redis.get(KEY), JSON.stringify(healthy));
+  });
+
   it('refetches a corrupt compressed entry', async () => {
     install(() => new Response(rss(['Recovered'])));
     redis.redis.set(KEY, JSON.stringify({ parsedAt: 1, rssGzipV1: 'invalid' }));

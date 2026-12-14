@@ -231,11 +231,15 @@ test('the pool reader keeps country rows only from the same parse and credits tr
   };
   const { encodeFeedEntry } = await import('../scripts/shared/rss-feed-codec.mjs');
   const key = 'rss:feed:v11:full:https://wire.example/rss';
-  values[key] = encodeFeedEntry({ ...values[key], validators: { etag: 'x'.repeat(1024) } });
-  assert.ok(values[key].rssGzipV1);
-  const pool = await readFeedPool('', '', async (_url, _token, args) => ({ result: args.slice(1).map(key => values[key] ? JSON.stringify(values[key]) : null) }), feeds);
-  assert.equal(pool.feedsCached, 2);
-  assert.deepEqual(pool.items.map(item => [item.title, item.source, item.category]), [['Digest row', 'Wire', 'politics'], ['Country row longer', 'Origin Daily', 'politics']]);
+  const plain = values[key];
+  const packed = encodeFeedEntry({ ...plain, validators: { etag: 'x'.repeat(1024) } });
+  assert.ok(packed.rssGzipV1);
+  for (const entry of [plain, packed]) {
+    values[key] = entry;
+    const pool = await readFeedPool('', '', async (_url, _token, args) => ({ result: args.slice(1).map(key => values[key] ? JSON.stringify(values[key]) : null) }), feeds);
+    assert.equal(pool.feedsCached, 2);
+    assert.deepEqual(pool.items.map(item => [item.title, item.source, item.category]), [['Digest row', 'Wire', 'politics'], ['Country row longer', 'Origin Daily', 'politics']]);
+  }
 });
 
 test('the pool reader lists the same feeds the country headline RPC reads', async () => {
