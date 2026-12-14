@@ -98,6 +98,7 @@ test("relay returns a non-retryable product rejection", async () => {
 
 test.each([
   { clients: ["Connected via Claude"], direct: undefined, channel: "mcp", expected: { wm_mcp_connected_client: "claude" } },
+  { clients: ["Connected via Claude", "Connected via ChatGPT"], direct: undefined, channel: "mcp", expected: { wm_mcp_connected_client: "claude" } },
   { clients: ["Connected via Claude", "Connected via Cursor"], direct: undefined, channel: "mcp", expected: {} },
   { clients: ["Connected via ChatGPT"], direct: undefined, channel: "mcp", expected: {} },
   { clients: ["Connected via Claude"], direct: "cursor", channel: "mcp", expected: { wm_mcp_client: "cursor" } },
