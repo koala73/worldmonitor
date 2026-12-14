@@ -188,13 +188,19 @@ describe('ChatAnalystPanel — question-sent telemetry privacy (#11508 / #5741)'
           `data: ${JSON.stringify(event)}\n\n`).join(''));
         await panel.send('A question');
       }
+      // Safari may throw AbortError for a deadline on premiumFetch's combined signal.
+      globals.__wmAnalystFetch = async (_url, options) => {
+        assert.equal(options?.signal?.aborted, false);
+        throw new DOMException('Fetch is aborted', 'AbortError');
+      };
+      await panel.send('Timed-out question');
       globals.__wmAnalystFetch = async (_url, options) => new Promise((_resolve, reject) => {
         options?.signal?.addEventListener('abort', () => reject(options.signal!.reason), { once: true });
       });
       const pending = panel.send('Cancelled question');
       panel.clear();
       await pending;
-      assert.deepEqual(globals.__wmAnalystQuestionResults, ['succeeded', 'failed', 'failed', 'failed', 'cancelled']);
+      assert.deepEqual(globals.__wmAnalystQuestionResults, ['succeeded', 'failed', 'failed', 'failed', 'failed', 'cancelled']);
     } finally {
       delete globals.__wmAnalystFetch;
       delete globals.__wmAnalystQuestionResults;

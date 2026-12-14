@@ -1045,7 +1045,6 @@ export class ChatAnalystPanel extends Panel {
     const { bubble, body: streamingBody } = this.appendStreamingBubble();
     let accumulatedText = '';
     let answerDelivered = false;
-    let aborted = false;
 
     const controller = new AbortController();
     const generation = this.streamGuard.begin();
@@ -1102,10 +1101,9 @@ export class ChatAnalystPanel extends Panel {
       } else {
         this.finalizeStreamingBubble(streamingBody, '⚠ Response cut off. Try again.', false);
       }
-    } catch (err) {
+    } catch {
       if (!this.streamGuard.isCurrent(generation)) return;
-      if (err instanceof Error && err.name === 'AbortError') {
-        aborted = true;
+      if (controller.signal.aborted) {
         if (accumulatedText) {
           this.finalizeStreamingBubble(streamingBody, `${trimPartialCitationMarker(accumulatedText, { final: true })}\n\n*Response cut off.*`, true);
         } else {
@@ -1115,7 +1113,7 @@ export class ChatAnalystPanel extends Panel {
         this.finalizeStreamingBubble(streamingBody, '⚠ Network error. Try again.', false);
       }
     } finally {
-      const cancelled = aborted || controller.signal.aborted || !this.streamGuard.isCurrent(generation);
+      const cancelled = controller.signal.aborted || !this.streamGuard.isCurrent(generation);
       complete(cancelled ? 'cancelled' : answerDelivered ? 'succeeded' : 'failed');
       // Only tear down the shared streaming state if we still OWN it. Every
       // exit path here follows an await, and clear() resets isStreaming, so a
