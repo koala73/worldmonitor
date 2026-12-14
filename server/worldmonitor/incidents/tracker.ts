@@ -680,6 +680,25 @@ export class IncidentTracker {
 
     const location = geolocateReport(report);
     const ingestedAt = report.ingestedAt ?? report.publishedAt;
+
+    if (report.targetIncidentId) {
+      const resolvedTarget = this.resolveTargetIncident(asIncidentId(report.targetIncidentId));
+      if (resolvedTarget?.tombstone && resolvedTarget.tombstone.reason !== 'withdrawn') {
+        this.ingestedReportIds.add(reportId);
+        return {
+          status: 'excluded',
+          classified: {
+            ...classified,
+            inclusion: {
+              included: false,
+              reportKind: 'unrelated',
+              reason: `Target incident ${resolvedTarget.id} is tombstoned (${resolvedTarget.tombstone.reason}) and cannot be reopened or updated.`,
+            },
+          },
+        };
+      }
+    }
+
     const matched = this.findMatchingIncident(report, classified, location);
 
     this.ingestedReportIds.add(reportId);
@@ -876,8 +895,11 @@ export class IncidentTracker {
     if (!source) throw new Error(`Incident not found for split: ${sourceId}`);
     if (partitions.length < 2) throw new Error('Split requires at least two partitions');
 
-    const created: IncidentRecord[] = [];
-    const replacementIds: IncidentId[] = [];
+    const prepared: Array<{
+      readonly newId: IncidentId;
+      readonly child: IncidentRecord;
+      readonly partReports: readonly RawIncidentReport[];
+    }> = [];
 
     for (const partition of partitions) {
       const partReports = partition.reportIds
@@ -901,12 +923,18 @@ export class IncidentTracker {
         partition.locationOverride,
         partition.titleOverride,
       );
-      this.incidents.set(newId, child);
-      for (const r of partReports) {
-        this.reportToIncident.set(asReportId(r.reportId), newId);
+      prepared.push({ newId, child, partReports });
+    }
+
+    const created: IncidentRecord[] = [];
+    const replacementIds: IncidentId[] = [];
+    for (const item of prepared) {
+      this.incidents.set(item.newId, item.child);
+      for (const r of item.partReports) {
+        this.reportToIncident.set(asReportId(r.reportId), item.newId);
       }
-      created.push(child);
-      replacementIds.push(newId);
+      created.push(item.child);
+      replacementIds.push(item.newId);
     }
 
     const srcRevision = source.revision + 1;
