@@ -488,6 +488,8 @@ interface DisambiguatedPlaces {
   readonly conflictNote?: string;
 }
 
+const NEGATED_PLACE_PREFIX = /\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?(?:[\p{L}'-]+(?:, | (?:or|and|ou|et|ni) )(?:(?:in|at|a|en) )?)*$/u;
+
 function findPlacesInEvidence(report: RawIncidentReport, normBody: string): DisambiguatedPlaces {
   const contextCountries = detectContextCountries(normBody, report);
   const regionNorm = report.regionHint ? normalizeIncidentText(report.regionHint) : '';
@@ -503,7 +505,7 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
       for (const match of aliasSearchCorpus.matchAll(re)) {
         const prefix = aliasSearchCorpus.slice(Math.max(0, match.index - 160), match.index);
         if (/\b(?:crews|responders|firefighters) (?:arrive |arrived )?from $/.test(prefix)) continue;
-        if (/\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?(?:[\p{L}'-]+(?:, | (?:or|and|ou|et|ni) )(?:(?:in|at|a|en) )?)*$/u.test(prefix)) continue;
+        if (NEGATED_PLACE_PREFIX.test(prefix)) continue;
         if (alias === 'nice' && report.language.toLowerCase().startsWith('en') &&
           !hintNorms.includes(alias) && regionNorm !== alias &&
           !/^nice (?:cote d'azur )?airport\b/.test(aliasSearchCorpus.slice(match.index)) &&
@@ -583,13 +585,15 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
   return { entries: chosen, ...(conflictNote ? { conflictNote } : {}) };
 }
 
-function nearestGazetteerEntry(point: GeoPoint): GazetteerEntry | undefined {
+export const LOCALITY_RADIUS_KM = 30;
+
+function nearestGazetteerEntry(point: GeoPoint, country?: string): GazetteerEntry | undefined {
   let best: GazetteerEntry | undefined;
   let bestDist = Infinity;
   for (const entry of GAZETTEER) {
-    if (entry.precision !== 'locality') continue;
+    if (entry.precision !== 'locality' || (country && entry.countryCode !== country)) continue;
     const dist = haversineKm(point.latitude, point.longitude, entry.coordinates.latitude, entry.coordinates.longitude);
-    if (dist < bestDist && dist <= 30) {
+    if (dist < bestDist && dist <= LOCALITY_RADIUS_KM) {
       best = entry;
       bestDist = dist;
     }
@@ -597,12 +601,22 @@ function nearestGazetteerEntry(point: GeoPoint): GazetteerEntry | undefined {
   return best;
 }
 
-export function explicitlyRejectsPoint(report: RawIncidentReport, point: GeoPoint): boolean {
-  const locality = nearestGazetteerEntry(point);
+export function explicitlyRejectsPoint(report: RawIncidentReport, point: Extract<IncidentLocation, { precision: 'point' }>): boolean {
+  const locality = nearestGazetteerEntry(point.coordinates, point.countryCode);
   if (!locality) return false;
   const text = normalizeIncidentText([report.title, report.summary, report.translatedTitle, report.translatedSummary].join(' '));
-  return locality.aliases.some(alias =>
-    new RegExp(`\\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?${escapeRegExp(alias)}\\b`, 'u').test(text));
+  for (const alias of locality.aliases) {
+    for (const match of text.matchAll(new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gu'))) {
+      if (!NEGATED_PLACE_PREFIX.test(text.slice(Math.max(0, match.index - 160), match.index))) continue;
+      // Bind an adjacent qualifier to this mention only, not to every namesake in the sentence.
+      const end = match.index + alias.length;
+      const qualifier = text.slice(end, end + 48).match(/^(?:, | \(| )([\p{L}.-]+(?: [\p{L}.-]+)?)/u)?.[1];
+      const country = qualifier && (COUNTRY_CONTEXT_SIGNALS.find(({ pattern }) => pattern.test(qualifier))?.code
+        ?? resolveCountryHint(qualifier));
+      if (!country || country === locality.countryCode) return true;
+    }
+  }
+  return false;
 }
 
 function isPublisherHqFallback(
@@ -734,7 +748,7 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
 
   if (allValidGeoms.length >= 2) {
     const areas: IncidentArea[] = allValidGeoms.map((g, idx) => {
-      const nearest = nearestGazetteerEntry({ latitude: g.latitude, longitude: g.longitude });
+      const nearest = nearestGazetteerEntry(g, resolveCountryHint(g.countryCode));
       const countryCode =
         nearest?.countryCode ??
         resolveCountryHint(g.countryCode) ??
@@ -763,7 +777,7 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
   if (allValidGeoms.length === 1) {
     const geom = allValidGeoms[0]!;
     const point: GeoPoint = { latitude: geom.latitude, longitude: geom.longitude };
-    const nearest = nearestGazetteerEntry(point);
+    const nearest = nearestGazetteerEntry(point, resolveCountryHint(geom.countryCode));
 
     // Preserve explicit multi-area / cross-border evidence rather than collapsing to one pin,
     // without letting incidental city mentions override an official notice pin.

@@ -4,7 +4,7 @@ import {
   computeCorroboration,
   normalizeIncidentText,
 } from './classify';
-import { explicitlyRejectsPoint, geolocateReport, redactPersonalAddress } from './geolocate';
+import { LOCALITY_RADIUS_KM, explicitlyRejectsPoint, geolocateReport, redactPersonalAddress } from './geolocate';
 import {
   asIncidentId,
   asReportId,
@@ -225,7 +225,7 @@ function evidenceTime(report: Pick<RawIncidentReport, 'publishedAt' | 'ingestedA
 function pickBestLocation(
   reports: readonly RawIncidentReport[],
   classified: readonly ClassifiedReport[],
-): IncidentLocation {
+): { location: IncidentLocation; correctionId?: string } {
   const classifiedById = new Map(classified.map((c) => [c.reportId, c]));
   const nonSignalReports = reports.filter((r) => {
     const c = classifiedById.get(asReportId(r.reportId));
@@ -250,7 +250,7 @@ function pickBestLocation(
     if (correction && c.authority !== 'official') continue;
     const loc = geolocateReport(r);
     if (loc.precision === 'point' && corrections.some(update =>
-      evidenceTime(update) > evidenceTime(r) && explicitlyRejectsPoint(update, loc.coordinates))) continue;
+      evidenceTime(update) > evidenceTime(r) && explicitlyRejectsPoint(update, loc))) continue;
     // A location-free correction supplies no competing location evidence.
     const official = c?.authority === 'official' && loc.precision !== 'unknown';
     const score = (official ? 10 : 0) + PRECISION_RANK[loc.precision] * 2 + (correction ? 1 : 0);
@@ -266,16 +266,17 @@ function pickBestLocation(
     }
   }
 
-  return (
-    best ?? {
+  return {
+    correctionId: bestCorrection?.reportId,
+    location: best ?? {
       precision: 'unknown',
       label: 'Unknown location',
       provenance: 'missing',
       approximate: true,
       eligibleForPreciseMapQuery: false,
       redactedPersonalAddress: false,
-    }
-  );
+    },
+  };
 }
 
 function locationsCompatible(
@@ -306,7 +307,7 @@ function locationsCompatible(
       b.coordinates.latitude,
       b.coordinates.longitude,
     );
-    return dist <= LOCALITY_MATCH_MAX_KM;
+    return dist <= (isCorrectionOrDenial ? LOCALITY_RADIUS_KM : LOCALITY_MATCH_MAX_KM);
   }
 
   if (a.precision === 'multi_area' && b.precision === 'multi_area') {
@@ -633,6 +634,7 @@ export class IncidentTracker {
     locationOverride?: IncidentLocation,
     titleOverride?: string,
     extraRevisionFields?: {
+      readonly correctionId?: string;
       readonly supersededById?: IncidentId;
       readonly splitIntoIds?: readonly IncidentId[];
     },
@@ -646,9 +648,14 @@ export class IncidentTracker {
     const impact = mergeImpact(authoritative.map((c) => c.impact));
     const incidentClass = pickCanonicalClass(classified);
     const severity = pickCanonicalSeverity(authoritative);
+    const selected = pickBestLocation(sortedReports, classified);
+    if (changeKind === 'location_corrected' && selected.correctionId !== extraRevisionFields?.correctionId) {
+      changeKind = 'updated';
+      changeSummary = 'Recorded a correction without selecting its location.';
+    }
     if (prior?.splitOverrides?.location && changeKind !== 'location_corrected') locationOverride = prior.location;
     if (prior?.splitOverrides?.title) titleOverride = prior.title;
-    const location = locationOverride ?? pickBestLocation(sortedReports, classified);
+    const location = locationOverride ?? selected.location;
     const headline = pickCanonicalHeadline(sortedReports, classified);
     const sources = sortedReports
       .map((r, i) => toLineageEntry(r, classified[i]!))
@@ -919,11 +926,12 @@ export class IncidentTracker {
       changeKind = 'withdrawn';
       changeSummary = `Withdrawn by denial report ${reportId} from ${ownedReport.source}.`;
     } else if (classified.inclusion.reportKind === 'correction' && location.precision !== 'unknown' &&
+      (!matched.splitOverrides?.location || !matched.sources.some(s => evidenceTime(s) > evidenceTime(ownedReport))) &&
       (PRECISION_RANK[location.precision] >= PRECISION_RANK[matched.location.precision] ||
         (location.precision === 'locality' && matched.location.precision === 'point' &&
           !locationsCompatible(location, matched.location, false) &&
           (!matched.sources.some(s => s.authority === 'official') ||
-            (ownedReport.targetIncidentId && explicitlyRejectsPoint(ownedReport, matched.location.coordinates)))))) {
+            (ownedReport.targetIncidentId && explicitlyRejectsPoint(ownedReport, matched.location)))))) {
       changeKind = 'location_corrected';
       changeSummary = `Location corrected to ${location.label} (${location.precision}) by ${ownedReport.source}.`;
     } else if ((matched.lifecycle === 'resolved' && classified.lifecycleSignal === 'reopened') ||
@@ -943,6 +951,7 @@ export class IncidentTracker {
       changeKind,
       changeSummary,
       ingestedAt,
+      undefined, undefined, { correctionId: ownedReport.reportId },
     );
     this.ingestedReportIds.add(reportId);
     this.reportSnapshots.set(reportId, ownedReport);

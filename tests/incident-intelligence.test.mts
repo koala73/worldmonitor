@@ -1605,3 +1605,64 @@ it('requires the article domain to confirm an aggregator publisher claim', () =>
   const mixed = [verified, { ...report, url: verified.url, title: 'Lyon residents report loss of power' }];
   assert.equal(computeCorroboration(mixed, mixed.map(r => classifyReport(r))).corroboration.independentFamilyCount, 1);
 });
+
+it('keeps Belgian coordinates near Lille in Belgium for single and multiple areas', () => {
+  const providerGeometry = { latitude: 50.7364, longitude: 3.2511, countryCode: 'BE', label: 'Mouscron' };
+  const report = makeReport({ reportId: 'border', title: 'Power outage', providerGeometry });
+  const single = geolocateReport(report);
+  assert.equal(single.precision, 'point');
+  assert.equal(single.countryCode, 'BE');
+  assert.equal(single.adminCodes.inseeCode, undefined);
+  const multi = geolocateReport({ ...report, secondaryGeometries: [{ latitude: 48.86, longitude: 2.35, countryCode: 'FR' }] });
+  assert.equal(multi.precision, 'multi_area');
+  assert.deepEqual(multi.areas.map(a => a.countryCode), ['BE', 'FR']);
+  assert.equal(multi.areas[0]?.adminCodes?.inseeCode, undefined);
+});
+
+it('matches an official locality denial at the edge of the gazetteer radius', () => {
+  const tracker = new IncidentTracker();
+  const fire = tracker.ingestReport(makeReport({ reportId: 'outer', title: 'Industrial fire in Lyon',
+    providerGeometry: { latitude: 46.01, longitude: 4.8357 } })).incident!;
+  const denial = tracker.ingestReport(makeReport({ reportId: 'deny', title: 'False alarm in Lyon',
+    authority: 'official', publishedAt: BASE_TIME + HOUR, ingestedAt: BASE_TIME + HOUR })).incident!;
+  assert.equal(denial.id, fire.id);
+  assert.equal(denial.lifecycle, 'withdrawn');
+});
+
+it('distinguishes rejected namesakes and recognizes coordinated location corrections', () => {
+  const tracker = new IncidentTracker();
+  const fire = tracker.ingestReport(makeReport({ reportId: 'depot', title: 'Power outage in Paris',
+    authority: 'official', providerGeometry: { latitude: 48.86, longitude: 2.35, label: 'Depot' } })).incident!;
+  const correct = (title: string, hour: number) => tracker.ingestReport(makeReport({ reportId: 'notice' + hour,
+    targetIncidentId: fire.id, title, authority: 'official', ingestedAt: BASE_TIME + hour * HOUR,
+    publishedAt: BASE_TIME + hour * HOUR })).incident!;
+  assert.deepEqual(correct('Correction: French power outage in Paris, France, not Paris, Texas', 1).location, fire.location);
+  const moved = correct('Correction: Power outage in Marseille, not Lyon or Paris', 2);
+  assert.equal(moved.location.label, 'Marseille');
+  assert.equal(moved.history.at(-1)?.changeKind, 'location_corrected');
+});
+
+it('retains a split override until a current correction wins location selection', () => {
+  const tracker = new IncidentTracker();
+  const report = makeReport({ reportId: 'fire1', title: 'Industrial fire in Lyon', authority: 'official',
+    providerGeometry: { latitude: 45.764, longitude: 4.8357 } });
+  const id = tracker.ingestReport(report).incident!.id;
+  tracker.ingestReport({ ...report, reportId: 'fire2', targetIncidentId: id });
+  const locationOverride = geolocateReport({ ...report, title: 'Industrial fire in Paris',
+    providerGeometry: { latitude: 48.86, longitude: 2.35 } });
+  const [child] = tracker.splitIncident(id, [{ reportIds: ['fire1'], locationOverride }, { reportIds: ['fire2'] }], 'split', BASE_TIME).created;
+  for (const offset of [-1, 1, 2]) {
+    const updated = tracker.ingestReport({ ...report, reportId: 'update' + offset, targetIncidentId: child!.id,
+      title: 'Correction: Industrial fire in Marseille, not Paris', publishedAt: BASE_TIME + offset * HOUR,
+      ingestedAt: BASE_TIME + 3 * HOUR, providerGeometry: offset === 2 ? { latitude: 43.2965, longitude: 5.3698 } : undefined }).incident!;
+    if (offset < 2) {
+      assert.deepEqual(updated.location, locationOverride);
+      assert.equal(updated.splitOverrides?.location, true);
+      assert.equal(updated.history.at(-1)?.changeKind, 'updated');
+    } else {
+      assert.equal(updated.location.label, 'Marseille');
+      assert.ok(!updated.splitOverrides?.location);
+      assert.equal(updated.history.at(-1)?.changeKind, 'location_corrected');
+    }
+  }
+});
