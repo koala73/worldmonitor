@@ -493,9 +493,13 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
   const byAlias = new Map<string, GazetteerEntry[]>();
   for (const entry of GAZETTEER) {
     const matchedAlias = entry.aliases.find((alias) => {
-      const re = new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'i');
-      const match = re.exec(aliasSearchCorpus);
-      return match !== null && !/\b(?:not(?: in| at)?|pas(?: a| en)?|non(?: a)?)\s+$/.test(aliasSearchCorpus.slice(0, match.index));
+      const re = new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gi');
+      for (const match of aliasSearchCorpus.matchAll(re)) {
+        if (!/\b(?:not(?: in| at)?|pas(?: a| en)?|non(?: a)?)\s+$/.test(aliasSearchCorpus.slice(0, match.index))) {
+          return true;
+        }
+      }
+      return false;
     });
     if (!matchedAlias) continue;
     const list = byAlias.get(matchedAlias) ?? [];

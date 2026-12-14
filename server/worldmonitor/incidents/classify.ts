@@ -249,7 +249,7 @@ function extractAffectedPopulation(report: RawIncidentReport, normText: string):
     if (!popMatch[1]) continue;
     const before = text.slice(Math.max(0, popMatch.index - 64), popMatch.index);
     const after = text.slice(popMatch.index + popMatch[0].length, popMatch.index + popMatch[0].length + 64);
-    if (!/\b(?:hits?|affects?|affected|displaces?|evacuated|leaves?|affectant|touche|touchant|prive)\s+(?:(?:over|about|nearly|plus de|environ)\s+)?$/.test(before) &&
+    if (!/\b(?:hits?|hitting|affects?|affected|affecting|displaces?|displacing|evacuated|evacuating|leaves?|leaving|stranding|affectant|touche|touchant|prive|privant)\s+(?:(?:over|about|nearly|plus de|environ)\s+)?$/.test(before) &&
         !/^\s+(?:(?:are|were|left|ont ete|sont)\s+)?(?:affected|evacuated|displaced|stranded|without|impacted|prives?|sans|touch(?:es|ees)|evacuees?)\b/.test(after) &&
         !/\bevacuees?$/.test(popMatch[0])) continue;
     const n = parseNumberToken(popMatch[1]);
