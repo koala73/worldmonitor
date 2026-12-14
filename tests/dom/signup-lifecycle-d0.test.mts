@@ -17,6 +17,7 @@ import {
   canOfferSettingsDigestTrial,
   checkDigestTrialOfferState,
   createDigestTrialIntent,
+  digestTrialNoticeFromResult,
   isCheckoutOrProFlow,
   loadD0LifecycleState,
   loadDigestTrialNotice,
@@ -892,5 +893,43 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     blocked5 = false;
     vi.advanceTimersByTime(600);
     expect(onReady5).not.toHaveBeenCalled();
+  });
+
+  it('surfaces the 48-hour deferment notice for early S1 links while letting legacy S0 links through', async () => {
+    __setClerkInstanceForTests({
+      user: { id: 'user_early_notice', primaryEmailAddress: { emailAddress: 'early@worldmonitor-qa.io' } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const query = vi.fn().mockResolvedValue({
+      state: 'eligible',
+      cohort: 'treatment',
+      day0Deferred: true,
+    });
+    __setConvexClientForTests({
+      query,
+      mutation: vi.fn(async () => ({ ok: true })),
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured('user_early_notice', 1_000)).toBe(true);
+
+    expect(await loadDigestTrialNotice('user_early_notice', 's1')).toEqual({
+      state: 'ineligible',
+      message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+    });
+    expect(await loadDigestTrialNotice('user_early_notice')).toBeNull();
+
+    expect(
+      digestTrialNoticeFromResult({
+        ok: false,
+        code: 'TRIAL_DAY0_DEFERRED',
+        message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+        terminal: true,
+      }),
+    ).toEqual({
+      state: 'ineligible',
+      message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+    });
   });
 });

@@ -109,7 +109,18 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         planKey: "pro_monthly",
         features: getEntitlementFeatures("pro_monthly"),
         validUntil: READOUT_NOW + 15 * DAY_MS,
-        updatedAt: ENROLL_BASE + 5 * DAY_MS,
+        // Maintenance timestamp updated later than purchase must not move purchase past trial expiry
+        updatedAt: READOUT_NOW - HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "t_1",
+        dodoPaymentId: "pay_t1_day5",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: ENROLL_BASE + 5 * DAY_MS,
       });
       await ctx.db.insert("lifecycleEmails", {
         userId: "t_1",
@@ -314,9 +325,9 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       paid: 1, // t_2 expired subscription excluded, t_3 free entitlement excluded
       paidWithoutTrial: 0,
       paidWithTrial: 1,
-      paidWithTrialDay0: 0,
-      paidAfterTrialDay0: 1,
-      paidAfterTrialExpired: 1,
+      paidWithTrialWithin2h: 0,
+      paidWithTrialBeforeExpiry: 1,
+      paidAfterTrialExpired: 0, // bought on Day 5 of 7-day trial -> before trial.endsAt
       unsubscribed: 1,
       bouncedOrComplained: 0,
       matureDay2: 2,
@@ -449,5 +460,160 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     });
     expect(forcedRes).toEqual({ sent: false, reason: "migrated_to_readouts" });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test("buckets trial-to-paid purchases at exact [0, 2h), [2h, expiry), and >= expiry boundaries while ignoring refunded/failed charges and pre-existing access", async () => {
+    const t = convexTest(schema, modules);
+    const trialStart = ENROLL_BASE + HOUR_MS;
+    const trialEnd = trialStart + DIGEST_TRIAL_DURATION_MS;
+
+    await t.run(async (ctx) => {
+      const seedTrialAccount = async (userId: string) => {
+        await ctx.db.insert("lifecycleEnrollments", {
+          userId,
+          cohort: "treatment",
+          enrolledAt: ENROLL_BASE,
+          emailVerifiedAt: ENROLL_BASE,
+          verifiedEmail: `${userId}@worldmonitor-qa.io`,
+        });
+        await ctx.db.insert("digestTrials", {
+          userId,
+          startedAt: trialStart,
+          endsAt: trialEnd,
+          source: "s1",
+        });
+      };
+
+      // 1. Exact 2h - 1ms boundary (pass charge + later entitlement maintenance) -> [0, 2h)
+      await seedTrialAccount("u_2h_minus_1");
+      await ctx.db.insert("entitlements", {
+        userId: "u_2h_minus_1",
+        planKey: "pro_monthly",
+        features: getEntitlementFeatures("pro_monthly"),
+        validUntil: READOUT_NOW + 15 * DAY_MS,
+        updatedAt: READOUT_NOW - HOUR_MS, // later maintenance must NOT shift out of [0, 2h)
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_2h_minus_1",
+        dodoPaymentId: "pay_fast",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: trialStart + 2 * HOUR_MS - 1,
+      });
+
+      // 2. Exact 2h boundary -> [2h, expiry)
+      await seedTrialAccount("u_exact_2h");
+      await ctx.db.insert("subscriptions", {
+        userId: "u_exact_2h",
+        dodoSubscriptionId: "sub_2h",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialStart + 2 * HOUR_MS,
+        currentPeriodEnd: READOUT_NOW + 15 * DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW,
+      });
+
+      // 3. Exact endsAt - 1ms boundary (with repeat subscription after expiry) -> [2h, expiry), NOT post-expiry
+      await seedTrialAccount("u_before_end");
+      await ctx.db.insert("subscriptions", {
+        userId: "u_before_end",
+        dodoSubscriptionId: "sub_first_during_trial",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "cancelled",
+        currentPeriodStart: trialEnd - 1,
+        currentPeriodEnd: trialEnd + DAY_MS,
+        rawPayload: {},
+        updatedAt: trialEnd + DAY_MS,
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: "u_before_end",
+        dodoSubscriptionId: "sub_repeat_after_expiry",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialEnd + 2 * DAY_MS,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW,
+      });
+
+      // 4. Exact endsAt boundary (with earlier refunded charge + failed sub during trial) -> >= expiry
+      await seedTrialAccount("u_at_end");
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_at_end",
+        dodoPaymentId: "pay_refunded",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: trialStart + 60_000,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_at_end",
+        dodoPaymentId: "pay_refunded",
+        type: "refund",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: { refund_id: "rf_1", is_partial: false },
+        occurredAt: trialStart + 120_000,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_at_end",
+        dodoPaymentId: "pay_failed_early",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "failed",
+        rawPayload: {},
+        occurredAt: trialStart + 180_000,
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: "u_at_end",
+        dodoSubscriptionId: "sub_settled_at_expiry",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialEnd,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW,
+      });
+
+      // 5. Pre-existing paid access (< trial.startedAt) -> counted in paidWithTrial, excluded from post-start buckets
+      await seedTrialAccount("u_pre_existing");
+      await ctx.db.insert("subscriptions", {
+        userId: "u_pre_existing",
+        dodoSubscriptionId: "sub_pre",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialStart - HOUR_MS,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW,
+      });
+    });
+
+    const readout = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {});
+    expect(readout.treatment).toMatchObject({
+      enrolled: 5,
+      trialStarted: 5,
+      trialExpired: 5,
+      trialSourceS1: 5,
+      paid: 5,
+      paidWithoutTrial: 0,
+      paidWithTrial: 5,
+      paidWithTrialWithin2h: 1, // u_2h_minus_1
+      paidWithTrialBeforeExpiry: 2, // u_exact_2h + u_before_end
+      paidAfterTrialExpired: 1, // u_at_end
+    });
   });
 });

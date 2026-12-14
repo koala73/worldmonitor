@@ -15,6 +15,7 @@
 
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
+import type { Doc } from "../_generated/dataModel";
 import { internalAction, internalQuery } from "../_generated/server";
 import { hasAccessAt } from "../payments/subscriptionHelpers";
 import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
@@ -32,6 +33,7 @@ export const DAY2_MATURE_MS = 2 * DAY_MS;
 export const DAY2_RETURN_OFFSET_MS = 1 * DAY_MS;
 export const DAY8_MATURE_MS = 8 * DAY_MS;
 export const DAY8_RETURN_OFFSET_MS = 7 * DAY_MS;
+export const TRIAL_IMMEDIATE_PAID_WINDOW_MS = 2 * HOUR_MS;
 export const MIN_ZTEST_PER_COHORT = 20;
 
 export const READOUT_PAGE_SIZE = 50;
@@ -82,8 +84,8 @@ export interface CohortMetrics {
   paid: number;
   paidWithoutTrial: number;
   paidWithTrial: number;
-  paidWithTrialDay0: number;
-  paidAfterTrialDay0: number;
+  paidWithTrialWithin2h: number;
+  paidWithTrialBeforeExpiry: number;
   paidAfterTrialExpired: number;
   unsubscribed: number;
   bouncedOrComplained: number;
@@ -163,8 +165,8 @@ export function emptyCohortMetrics(): CohortMetrics {
     paid: 0,
     paidWithoutTrial: 0,
     paidWithTrial: 0,
-    paidWithTrialDay0: 0,
-    paidAfterTrialDay0: 0,
+    paidWithTrialWithin2h: 0,
+    paidWithTrialBeforeExpiry: 0,
     paidAfterTrialExpired: 0,
     unsubscribed: 0,
     bouncedOrComplained: 0,
@@ -229,8 +231,8 @@ function mergeCohortMetrics(target: CohortMetrics, delta: CohortMetrics): void {
   target.paid += delta.paid;
   target.paidWithoutTrial += delta.paidWithoutTrial;
   target.paidWithTrial += delta.paidWithTrial;
-  target.paidWithTrialDay0 += delta.paidWithTrialDay0;
-  target.paidAfterTrialDay0 += delta.paidAfterTrialDay0;
+  target.paidWithTrialWithin2h += delta.paidWithTrialWithin2h;
+  target.paidWithTrialBeforeExpiry += delta.paidWithTrialBeforeExpiry;
   target.paidAfterTrialExpired += delta.paidAfterTrialExpired;
   target.unsubscribed += delta.unsubscribed;
   target.bouncedOrComplained += delta.bouncedOrComplained;
@@ -257,6 +259,41 @@ function mergeStageMetrics(
     target[stage].claimed += delta[stage].claimed;
     target[stage].abandoned += delta[stage].abandoned;
   }
+}
+
+function earliestUnrefundedChargeAt(rows: ReadonlyArray<Doc<"paymentEvents">>): number | null {
+  const charges = new Map<string, { paidAt: number; amount: number }>();
+  const refunded = new Map<string, number>();
+  const fullyRefunded = new Set<string>();
+  const seenRefunds = new Set<string>();
+  const disputeLost = new Set<string>();
+
+  for (const row of rows) {
+    if (row.type === "refund" && row.status === "succeeded") {
+      const refund = row.rawPayload as { refund_id?: unknown; is_partial?: unknown } | null;
+      const refundId = typeof refund?.refund_id === "string" ? refund.refund_id : null;
+      if (refundId && seenRefunds.has(refundId)) continue;
+      if (refundId) seenRefunds.add(refundId);
+      if (refund?.is_partial === false) fullyRefunded.add(row.dodoPaymentId);
+      refunded.set(row.dodoPaymentId, (refunded.get(row.dodoPaymentId) ?? 0) + row.amount);
+    } else if (row.type === "charge" && row.status === "dispute_lost") {
+      disputeLost.add(row.dodoPaymentId);
+    } else if (
+      row.type === "charge" &&
+      (row.status === "succeeded" || row.status === "dispute_opened" || row.status === "dispute_won") &&
+      !charges.has(row.dodoPaymentId)
+    ) {
+      charges.set(row.dodoPaymentId, { paidAt: row.occurredAt, amount: row.amount });
+    }
+  }
+
+  let earliest: number | null = null;
+  for (const [paymentId, charge] of charges) {
+    if (disputeLost.has(paymentId) || fullyRefunded.has(paymentId)) continue;
+    if ((refunded.get(paymentId) ?? 0) >= charge.amount && charge.amount > 0) continue;
+    if (earliest === null || charge.paidAt < earliest) earliest = charge.paidAt;
+  }
+  return earliest;
 }
 
 /** Abramowitz & Stegun 7.1.26 erfc approximation (max error < 1.5e-7). */
@@ -365,7 +402,7 @@ export const readLifecycleReadoutPage = internalQuery({
       else if (enrollment.d0Action === "beat_followed") metrics.d0BeatFollowed += 1;
       else if (enrollment.d0Action === "dismissed") metrics.d0Dismissed += 1;
 
-      const [user, trial, followed, entitlement, subscriptions, emails, lifecycleClick] =
+      const [user, trial, followed, entitlement, subscriptions, paymentEvents, emails, lifecycleClick] =
         await Promise.all([
           ctx.db
             .query("users")
@@ -387,6 +424,12 @@ export const readLifecycleReadoutPage = internalQuery({
             .query("subscriptions")
             .withIndex("by_userId", (q) => q.eq("userId", enrollment.userId))
             .take(10),
+          ctx.db
+            .query("paymentEvents")
+            .withIndex("by_userId_occurredAt", (q) =>
+              q.eq("userId", enrollment.userId).lte("occurredAt", args.now),
+            )
+            .take(50),
           ctx.db
             .query("lifecycleEmails")
             .withIndex("by_userId_stage", (q) => q.eq("userId", enrollment.userId))
@@ -444,18 +487,28 @@ export const readLifecycleReadoutPage = internalQuery({
           metrics.paidWithoutTrial += 1;
         } else {
           metrics.paidWithTrial += 1;
-          if (trialIsExpired) metrics.paidAfterTrialExpired += 1;
-          const paidCandidates = (activeSubscriptions.length > 0 ? activeSubscriptions : subscriptions)
+          const subCandidates = subscriptions
             .map((sub) => Math.min(sub._creationTime, sub.currentPeriodStart ?? sub._creationTime))
             .filter((ts) => Number.isFinite(ts));
+          const earliestChargeAt = earliestUnrefundedChargeAt(paymentEvents);
+          const paidCandidates = [
+            ...subCandidates,
+            ...(earliestChargeAt !== null ? [earliestChargeAt] : []),
+          ];
           const earliestPaidAt =
             paidCandidates.length > 0
               ? Math.min(...paidCandidates)
-              : (entitlement?.updatedAt ?? entitlement?._creationTime ?? null);
-          if (earliestPaidAt !== null && earliestPaidAt - trial.startedAt < DAY_MS) {
-            metrics.paidWithTrialDay0 += 1;
-          } else {
-            metrics.paidAfterTrialDay0 += 1;
+              : (entitlement?._creationTime ?? null);
+          if (earliestPaidAt !== null) {
+            if (earliestPaidAt >= trial.endsAt) {
+              if (trialIsExpired) metrics.paidAfterTrialExpired += 1;
+            } else if (earliestPaidAt >= trial.startedAt) {
+              if (earliestPaidAt - trial.startedAt < TRIAL_IMMEDIATE_PAID_WINDOW_MS) {
+                metrics.paidWithTrialWithin2h += 1;
+              } else {
+                metrics.paidWithTrialBeforeExpiry += 1;
+              }
+            }
           }
         }
       }

@@ -410,7 +410,9 @@ export class App {
       return;
     }
     // An account that already has (or had) a trial sees that, not a second offer.
-    const notice = await loadDigestTrialNotice(userId);
+    const notice = await (source === 's0'
+      ? loadDigestTrialNotice(userId)
+      : loadDigestTrialNotice(userId, source));
     if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
       this.digestTrialD0Reservation?.release();
       this.digestTrialD0Reservation = null;

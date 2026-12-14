@@ -22,7 +22,7 @@ const UNSUBSCRIBE_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=Unsubscribe%20from%2
 
 export type LifecycleEmailInput =
   | { stage: "s0"; unsubscribeUrl: string | null }
-  | { stage: "s1"; unsubscribeUrl: string | null }
+  | { stage: "s1"; trialEligible?: boolean; unsubscribeUrl: string | null }
   | {
       stage: "s2";
       proMonthlyPriceCents: number;
@@ -119,8 +119,26 @@ function buildStageCopy(input: LifecycleEmailInput): StageCopy {
     }
 
     case "s1": {
-      const ctaUrl = lifecycleUrl("/dashboard", "s1", { action: "start-digest-trial" });
       const alertsUrl = lifecycleUrl("/dashboard", "s1", { settings: "notifications" });
+      if (input.trialEligible === false) {
+        return {
+          kicker: "Country watch",
+          subject: "Pick up to 3 countries to watch on WorldMonitor",
+          preheader: "Get free critical alerts for the countries and flashpoints you follow.",
+          heading: "Follow the countries you care about",
+          intro: "WorldMonitor can send free real-time alerts when a critical event hits a country you watch.",
+          cardLabel: "Free watched-country alerts",
+          facts: [
+            ["Coverage", "Up to 3 followed countries on your free account"],
+            ["Delivery", "Instant email or browser push when critical events break"],
+          ],
+          body: "Open Notification Settings to choose your watched countries and alert channels.",
+          buttonLabel: "Choose countries to watch",
+          ctaUrl: alertsUrl,
+          note: "You can change or mute watched countries anytime in Notification Settings.",
+        };
+      }
+      const ctaUrl = lifecycleUrl("/dashboard", "s1", { action: "start-digest-trial" });
       return {
         kicker: "7-day Pro brief trial",
         subject: "Still exploring WorldMonitor? Try the daily Pro brief free for 7 days",

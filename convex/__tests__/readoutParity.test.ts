@@ -149,8 +149,8 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       paid: 31,
       paidWithoutTrial: 27,
       paidWithTrial: 4,
-      paidWithTrialDay0: 4,
-      paidAfterTrialDay0: 0,
+      paidWithTrialWithin2h: 4,
+      paidWithTrialBeforeExpiry: 0,
       paidAfterTrialExpired: 0,
     };
     const holdout = {
@@ -189,9 +189,9 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       expect(funnel.rows).toContainEqual(["Active paid", "31 (2.4%)", "10 (3.2%)"]);
       expect(funnel.rows).toContainEqual(["  ↳ Paid direct (no trial)", "27/1,197 (2.3%)", "10/314 (3.2%)"]);
       expect(funnel.rows).toContainEqual(["  ↳ Started trial → paid", "4/105 (3.8%)", "0/0 (n/a)"]);
-      expect(funnel.rows).toContainEqual(["  ↳ Trial paid Day 0 (<24h)", "4/105 (3.8%)", "0/0 (n/a)"]);
-      expect(funnel.rows).toContainEqual(["  ↳ Trial paid Day 1+ (>=24h)", "0/105 (0.0%)", "0/0 (n/a)"]);
-      expect(funnel.rows).toContainEqual(["  ↳ Expired 7d trial → paid", "0/6 (0.0%)", "0/0 (n/a)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Trial → paid [0, 2h)", "4/105 (3.8%)", "0/0 (n/a)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Trial → paid [2h, expiry)", "0/105 (0.0%)", "0/0 (n/a)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Expired trial → paid (>= expiry)", "0/6 (0.0%)", "0/0 (n/a)"]);
     }
 
     const sources = ev.detailSlots.find(

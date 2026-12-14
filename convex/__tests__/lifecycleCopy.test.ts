@@ -73,6 +73,16 @@ describe("signup lifecycle copy and competitor overlap checker (#11549)", () => 
     expect(s1.ctaUrl).toContain("/dashboard?action=start-digest-trial");
     expect(s1.ctaUrl).toContain("utm_content=s1");
 
+    const s1Ineligible = buildLifecycleEmail({
+      stage: "s1",
+      trialEligible: false,
+      unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL,
+    });
+    expect(s1Ineligible.ctaUrl).toContain("/dashboard?settings=notifications");
+    expect(s1Ineligible.ctaUrl).not.toContain("action=start-digest-trial");
+    expect(s1Ineligible.html).not.toContain("action=start-digest-trial");
+    expect(s1Ineligible.ctaUrl).toContain("utm_content=s1");
+
     const expectedCanonicalUsd = `$${(PRO_MONTHLY_CENTS / 100).toFixed(2)}`;
     const s2 = buildLifecycleEmail(sampleInputFor("s2"));
     expect(s2.html).toContain(expectedCanonicalUsd);
@@ -135,9 +145,10 @@ describe("signup lifecycle copy and competitor overlap checker (#11549)", () => 
   });
 
   test("findThreeWordOverlaps flags synthetic 3-word matches and passes distinct copy", () => {
-    const allCopy = collectLifecycleCopyStrings(
-      LIFECYCLE_STAGES.map((stage) => sampleInputFor(stage)),
-    );
+    const allCopy = collectLifecycleCopyStrings([
+      ...LIFECYCLE_STAGES.map((stage) => sampleInputFor(stage)),
+      { stage: "s1", trialEligible: false, unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL },
+    ]);
     expect(allCopy.length).toBeGreaterThanOrEqual(LIFECYCLE_STAGES.length * 3);
 
     // Distinct synthetic rival strings have zero 3-word overlap

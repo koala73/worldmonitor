@@ -34,6 +34,7 @@ export type DigestTrialErrorCode =
   | 'TRIAL_ALREADY_USED'
   | 'ACCOUNT_PRE_LAUNCH'
   | 'PRO_OR_LAPSED_PRO'
+  | 'TRIAL_DAY0_DEFERRED'
   | 'UNKNOWN';
 
 export type StartDigestTrialResult =
@@ -68,6 +69,7 @@ const TERMINAL_TRIAL_CODES: ReadonlySet<DigestTrialErrorCode> = new Set([
   'PRO_OR_LAPSED_PRO',
   'EMAIL_NOT_VERIFIED',
   'ACCOUNT_DELETING',
+  'TRIAL_DAY0_DEFERRED',
 ]);
 
 const ERROR_CODE_ALIASES: ReadonlyArray<readonly [string, DigestTrialErrorCode]> = [
@@ -77,6 +79,7 @@ const ERROR_CODE_ALIASES: ReadonlyArray<readonly [string, DigestTrialErrorCode]>
   ['EMAIL_NOT_VERIFIED', 'EMAIL_NOT_VERIFIED'],
   ['ACCOUNT_DELETING', 'ACCOUNT_DELETING'],
   ['ACCOUNT_DELETION_IN_PROGRESS', 'ACCOUNT_DELETING'],
+  ['TRIAL_DAY0_DEFERRED', 'TRIAL_DAY0_DEFERRED'],
   ['UNAUTHENTICATED', 'UNAUTHENTICATED'],
 ];
 
@@ -142,6 +145,8 @@ function defaultMessageForCode(code: DigestTrialErrorCode): string {
       return 'Verify your account email address before starting the 7-day Pro digest trial.';
     case 'ACCOUNT_DELETING':
       return 'This account is scheduled for deletion and cannot start a trial.';
+    case 'TRIAL_DAY0_DEFERRED':
+      return 'The 7-day Pro digest trial opens 48 hours after signup.';
     case 'UNAUTHENTICATED':
       return 'Sign in to start the 7-day Pro digest trial.';
     default:
@@ -228,6 +233,7 @@ const INELIGIBLE_NOTICE_MESSAGES: Partial<Record<DigestTrialErrorCode, string>> 
   PRO_OR_LAPSED_PRO: 'The trial is only for accounts that have never had Pro.',
   ACCOUNT_PRE_LAUNCH: 'The trial is only for accounts created after it launched.',
   ACCOUNT_DELETING: 'This account is scheduled for deletion.',
+  TRIAL_DAY0_DEFERRED: 'The 7-day Pro digest trial opens 48 hours after signup.',
 };
 
 /**
@@ -258,7 +264,10 @@ const TRIAL_STATUS_TIMEOUT_MS = 6_000;
  * status is unknown (offline, timed out, or a Convex deployment that predates
  * the query), and `startDigestTrial` still guards the start.
  */
-export async function loadDigestTrialNotice(userId: string): Promise<DigestTrialNotice | null> {
+export async function loadDigestTrialNotice(
+  userId: string,
+  source: 's0' | 's1' | 'soft_wall' = 's0',
+): Promise<DigestTrialNotice | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
   const load = async () => {
@@ -283,6 +292,12 @@ export async function loadDigestTrialNotice(userId: string): Promise<DigestTrial
     if (!status) return null;
     if (status.state === 'active' || status.state === 'ended') {
       return { state: status.state, endsAt: status.endsAt };
+    }
+    if (status.state === 'eligible' && source !== 's0' && status.day0Deferred === true) {
+      return {
+        state: 'ineligible',
+        message: INELIGIBLE_NOTICE_MESSAGES.TRIAL_DAY0_DEFERRED!,
+      };
     }
     if (status.state === 'ineligible') {
       const message = INELIGIBLE_NOTICE_MESSAGES[ERROR_CODE_MAP.get(status.reason) ?? 'UNKNOWN'];

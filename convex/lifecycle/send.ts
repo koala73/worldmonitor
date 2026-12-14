@@ -12,6 +12,7 @@ import { activePromoFor, promoPriceCents } from "../../shared/promo-campaign";
 import { isAccountDeleting } from "../accountDeletion/guard";
 import { isReservedTestEmailDomain } from "../broadcast/_reservedTestEmail";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
+import { isDigestTrialEligible } from "../digestTrials";
 import { findEmailSuppression } from "../emailSuppressions";
 import {
   blackFridayStampedSince,
@@ -133,6 +134,7 @@ export type LifecycleVerdict =
       userId: string;
       stage: LifecycleStage;
       email: string;
+      trialEligible?: boolean;
       trialEndsAt?: number;
       s4Country?: S4CountrySummary;
     }
@@ -427,7 +429,19 @@ export async function evaluateLifecycleEligibility(
           .first(),
       ]);
       if (trial || follow) return reject("already_activated", false);
-      return { ok: true, userId, stage, email };
+      const trialEligibility = await isDigestTrialEligible(
+        ctx,
+        userId,
+        email.trim().toLowerCase(),
+        now,
+      );
+      return {
+        ok: true,
+        userId,
+        stage,
+        email,
+        trialEligible: trialEligibility.eligible,
+      };
     }
 
     case "s2": {
@@ -699,7 +713,11 @@ function buildCopyInputForVerdict(
     case "s0":
       return { stage: "s0", unsubscribeUrl };
     case "s1":
-      return { stage: "s1", unsubscribeUrl };
+      return {
+        stage: "s1",
+        ...(verdict.trialEligible === false ? { trialEligible: false } : {}),
+        unsubscribeUrl,
+      };
     case "s2": {
       const promo = proMonthly.dodoProductId
         ? activePromoFor(proMonthly.dodoProductId, now)

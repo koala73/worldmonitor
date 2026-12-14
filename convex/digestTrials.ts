@@ -309,6 +309,19 @@ export const startDigestTrial = mutation({
       });
     }
 
+    if (args.source !== "s0") {
+      const userRow = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first();
+      if (!userRow || now - userRow.firstSeenAt < DIGEST_TRIAL_DAY2_DEFER_MS) {
+        throw new ConvexError({
+          code: "TRIAL_DAY0_DEFERRED",
+          message: "The 7-day Pro digest trial opens 48 hours after signup.",
+        });
+      }
+    }
+
     // Auto-provision the verified Clerk login email as a verified_account channel
     // so T1-T7 digests actually deliver without extra Settings setup.
     const existingChannel = await ctx.db

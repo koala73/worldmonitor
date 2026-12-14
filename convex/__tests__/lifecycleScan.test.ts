@@ -839,4 +839,55 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
 
     await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
   });
+
+  test("S1 sends country-watch setup copy instead of start-digest-trial CTA when recipient has an expired comp or lapsed Pro history", async () => {
+    const t = convexTest(schema, modules);
+    const fetchSpy = mockResendOk("re_s1_lapsed_comp");
+    const lapsedCompUser = await findUserIdForCohort("treatment", "user_s1_lapsed_comp");
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: lapsedCompUser,
+        email: "lapsed-comp@worldmonitor-qa.io",
+        normalizedEmail: "lapsed-comp@worldmonitor-qa.io",
+        firstSeenAt: T0,
+        lastSeenAt: T0,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: lapsedCompUser,
+        cohort: "treatment",
+        enrolledAt: T0,
+        emailVerifiedAt: T0,
+        verifiedEmail: "lapsed-comp@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("entitlements", {
+        userId: lapsedCompUser,
+        planKey: "free",
+        features: {
+          tier: 0,
+          maxDashboards: 1,
+          apiAccess: false,
+          apiRateLimit: 0,
+          prioritySupport: false,
+          exportFormats: [],
+        },
+        validUntil: T0 + 365 * DAY_MS,
+        compUntil: T0 + DAY_MS, // 1-day comp that expires before 60h S1 send
+        updatedAt: T0,
+      });
+    });
+
+    vi.setSystemTime(T0 + 60 * HOUR_MS);
+    await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
+    expect(stagesSent(fetchSpy)).toEqual(["s1"]);
+
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      html?: string;
+      text?: string;
+    };
+    expect(sentBody.html).toContain("/dashboard?settings=notifications");
+    expect(sentBody.html).not.toContain("action=start-digest-trial");
+    expect(sentBody.text).not.toContain("action=start-digest-trial");
+  });
 });

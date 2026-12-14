@@ -521,3 +521,4 @@
 *Uncaught ConvexError: *"code":"ACCOUNT_PRE_LAUNCH"*
 *Uncaught ConvexError: *"code":"PRO_OR_LAPSED_PRO"*
 *Uncaught ConvexError: *"code":"ACCOUNT_DELETING"*
+*Uncaught ConvexError: *"code":"TRIAL_DAY0_DEFERRED"*

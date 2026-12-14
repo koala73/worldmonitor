@@ -290,9 +290,9 @@ export function evaluateLifecycleReadout(
     ["Active paid", cohortCell(treatment.paid, treatment.enrolled), cohortCell(holdout.paid, holdout.enrolled)],
     ["  ↳ Paid direct (no trial)", ratioCell(treatment.paidWithoutTrial, treatmentNoTrial), ratioCell(holdout.paidWithoutTrial, holdoutNoTrial)],
     ["  ↳ Started trial → paid", ratioCell(treatment.paidWithTrial, treatment.trialStarted), ratioCell(holdout.paidWithTrial, holdout.trialStarted)],
-    ["  ↳ Trial paid Day 0 (<24h)", ratioCell(treatment.paidWithTrialDay0, treatment.trialStarted), ratioCell(holdout.paidWithTrialDay0, holdout.trialStarted)],
-    ["  ↳ Trial paid Day 1+ (>=24h)", ratioCell(treatment.paidAfterTrialDay0, treatment.trialStarted), ratioCell(holdout.paidAfterTrialDay0, holdout.trialStarted)],
-    ["  ↳ Expired 7d trial → paid", ratioCell(treatment.paidAfterTrialExpired, treatment.trialExpired), ratioCell(holdout.paidAfterTrialExpired, holdout.trialExpired)],
+    ["  ↳ Trial → paid [0, 2h)", ratioCell(treatment.paidWithTrialWithin2h, treatment.trialStarted), ratioCell(holdout.paidWithTrialWithin2h, holdout.trialStarted)],
+    ["  ↳ Trial → paid [2h, expiry)", ratioCell(treatment.paidWithTrialBeforeExpiry, treatment.trialStarted), ratioCell(holdout.paidWithTrialBeforeExpiry, holdout.trialStarted)],
+    ["  ↳ Expired trial → paid (>= expiry)", ratioCell(treatment.paidAfterTrialExpired, treatment.trialExpired), ratioCell(holdout.paidAfterTrialExpired, holdout.trialExpired)],
     ["Unsubscribed", cohortCell(treatment.unsubscribed, treatment.enrolled), cohortCell(holdout.unsubscribed, holdout.enrolled)],
     ["Bounced / complained", cohortCell(treatment.bouncedOrComplained, treatment.enrolled), cohortCell(holdout.bouncedOrComplained, holdout.enrolled)],
   ];

@@ -8,6 +8,7 @@ import { loadAlertCapabilities } from "../lib/alertCapabilities";
 const modules = import.meta.glob("../**/*.ts");
 
 const POST_LAUNCH_NOW = Date.parse("2026-12-10T12:00:00Z");
+const MATURE_FIRST_SEEN_AT = POST_LAUNCH_NOW - DIGEST_TRIAL_DAY2_DEFER_MS;
 const PRE_LAUNCH_TS = Date.parse("2026-11-01T12:00:00Z");
 
 const VERIFIED_USER = {
@@ -33,7 +34,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
     });
@@ -139,7 +140,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 10_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
       await ctx.db.insert("followedCountries", {
@@ -336,7 +337,7 @@ describe("7-day Pro digest trial (#11548)", () => {
           userId: "user-pending-invite",
           email: "pending@example.org",
           normalizedEmail: "pending@example.org",
-          firstSeenAt: POST_LAUNCH_NOW,
+          firstSeenAt: MATURE_FIRST_SEEN_AT,
           lastSeenAt: POST_LAUNCH_NOW,
         });
         await ctx.db.insert("businessProGrants", {
@@ -378,7 +379,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
       await ctx.db.insert("notificationChannels", {
@@ -411,7 +412,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
       await ctx.db.insert("notificationChannels", {
@@ -441,7 +442,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
       await ctx.db.insert("alertRules", {
@@ -531,7 +532,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
     });
@@ -576,7 +577,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
       await ctx.db.insert("alertRules", {
@@ -650,7 +651,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
       await ctx.db.insert("alertRules", {
@@ -688,7 +689,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
       await ctx.db.insert("lifecycleEnrollments", {
@@ -738,7 +739,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
       await ctx.db.insert("alertRules", {
@@ -783,7 +784,13 @@ describe("7-day Pro digest trial (#11548)", () => {
       day0Deferred: true,
     });
 
-    await authed.mutation(api.digestTrials.startDigestTrial, { source: "s1" });
+    // Non-S0 sources are rejected server-side while account age < 48h
+    await expect(
+      authed.mutation(api.digestTrials.startDigestTrial, { source: "s1" }),
+    ).rejects.toThrow(/TRIAL_DAY0_DEFERRED|48 hours/i);
+
+    // Already-delivered legacy S0 email links remain redeemable during the first 48h
+    await authed.mutation(api.digestTrials.startDigestTrial, { source: "s0" });
     const endsAt = POST_LAUNCH_NOW + DIGEST_TRIAL_DURATION_MS;
     expect(await authed.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
       state: "active",
@@ -814,7 +821,7 @@ describe("7-day Pro digest trial (#11548)", () => {
         userId: VERIFIED_USER.subject,
         email: VERIFIED_USER.email,
         normalizedEmail: VERIFIED_USER.email,
-        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        firstSeenAt: MATURE_FIRST_SEEN_AT,
         lastSeenAt: POST_LAUNCH_NOW,
       });
     });
@@ -901,5 +908,40 @@ describe("7-day Pro digest trial (#11548)", () => {
         .first(),
     );
     expect(trialRow?.source).toBe("soft_wall");
+  });
+
+  test("enforces the 48-hour server age rule for d0, s1, settings, and soft_wall while grandfathering legacy s0 links", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: "user-early",
+        email: "early@example.org",
+        normalizedEmail: "early@example.org",
+        firstSeenAt: POST_LAUNCH_NOW - DIGEST_TRIAL_DAY2_DEFER_MS + 1,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+    });
+
+    const early = t.withIdentity({
+      subject: "user-early",
+      email: "early@example.org",
+      emailVerified: true,
+    });
+    for (const source of ["d0", "s1", "settings", "soft_wall"] as const) {
+      const refusal = await early
+        .mutation(api.digestTrials.startDigestTrial, { source })
+        .then(() => null, (err: unknown) => err as { data?: unknown });
+      const data = typeof refusal?.data === "string" ? JSON.parse(refusal.data) : refusal?.data;
+      expect(data).toEqual({
+        code: "TRIAL_DAY0_DEFERRED",
+        message: "The 7-day Pro digest trial opens 48 hours after signup.",
+      });
+    }
+
+    // Exact 48h boundary unlocks server-side startDigestTrial for S1
+    vi.setSystemTime(POST_LAUNCH_NOW + 1);
+    const started = await early.mutation(api.digestTrials.startDigestTrial, { source: "s1" });
+    expect(started.startedAt).toBe(POST_LAUNCH_NOW + 1);
+    expect(started.endsAt).toBe(POST_LAUNCH_NOW + 1 + DIGEST_TRIAL_DURATION_MS);
   });
 });
