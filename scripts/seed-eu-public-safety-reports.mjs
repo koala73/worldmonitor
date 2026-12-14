@@ -72,14 +72,43 @@ function extractXmlTag(block, tag) {
   return '';
 }
 
-function normalizeText(raw, maxChars) {
+const FRENCH_NAMED_ENTITIES = {
+  laquo: '\u00AB',
+  raquo: '\u00BB',
+  euro: '\u20AC',
+  eacute: '\u00E9',
+  egrave: '\u00E8',
+  ecirc: '\u00EA',
+  agrave: '\u00E0',
+  ccedil: '\u00E7',
+  ocirc: '\u00F4',
+  ucirc: '\u00FB',
+  ugrave: '\u00F9',
+  icirc: '\u00EE',
+  iuml: '\u00EF',
+  oelig: '\u0153',
+};
+
+function decodeAllEntities(raw) {
   const stripped = raw.replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1');
-  const decoded = decodeHtmlEntities(stripped).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().normalize('NFC');
-  return decoded.length <= maxChars ? decoded : decoded.slice(0, maxChars).trim();
+  return decodeHtmlEntities(stripped).replace(
+    /&([a-zA-Z]+);/g,
+    (match, name) => FRENCH_NAMED_ENTITIES[name.toLowerCase()] ?? match,
+  );
+}
+
+function normalizeText(raw, maxChars) {
+  const decoded = decodeAllEntities(raw)
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .normalize('NFC');
+  return decoded.length <= maxChars ? decoded : decoded.slice(0, maxChars).trimEnd();
 }
 
 function canonicalizeUrl(raw) {
-  const cleaned = decodeHtmlEntities(raw.replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1')).trim();
+  const cleaned = decodeAllEntities(raw).trim();
   if (!cleaned) return null;
   let parsed;
   try { parsed = new URL(cleaned); } catch { return null; }
@@ -152,7 +181,15 @@ async function upstashPipeline(commands) {
     signal: AbortSignal.timeout(10_000),
   });
   if (!resp.ok) throw new Error(`Upstash pipeline HTTP ${resp.status}`);
-  return resp.json();
+  const data = await resp.json();
+  if (!Array.isArray(data) || data.length !== commands.length) {
+    throw new Error(`Upstash pipeline returned malformed response (expected ${commands.length} results)`);
+  }
+  const failed = data.find((entry) => entry && entry.error);
+  if (failed) {
+    throw new Error(`Upstash pipeline command failed: ${failed.error}`);
+  }
+  return data;
 }
 
 async function readRevokedSet() {
@@ -259,8 +296,17 @@ export async function fetchFeedXml(feedUrl, signal) {
 
 export async function seedEuPublicSafetyReports() {
   const startedAt = Date.now();
+  // Fetch all upstream RSS feeds before snapshotting Redis buckets so concurrent Edge
+  // dashboard writes during the network fetch window are not overwritten by a stale snapshot.
+  const fetchedFeeds = [];
+  for (const spec of EU_PUBLIC_SAFETY_SOURCES) {
+    const fetched = await fetchFeedXml(spec.feedUrl, AbortSignal.timeout(12_000));
+    fetchedFeeds.push({ spec, fetched });
+  }
+
+  const writeNow = Date.now();
   const revokedUrls = await readRevokedSet();
-  const globalExistingById = await preloadActiveBuckets(startedAt);
+  const globalExistingById = await preloadActiveBuckets(writeNow);
 
   // Purge any previously stored reports whose canonical URL is now revoked.
   if (revokedUrls.size > 0 && globalExistingById.size > 0) {
@@ -285,8 +331,7 @@ export async function seedEuPublicSafetyReports() {
   let rejectedCount = 0;
   const sources = [];
 
-  for (const spec of EU_PUBLIC_SAFETY_SOURCES) {
-    const fetched = await fetchFeedXml(spec.feedUrl, AbortSignal.timeout(12_000));
+  for (const { spec, fetched } of fetchedFeeds) {
     if (!fetched.ok) {
       sources.push({ sourceId: spec.sourceId, status: 'fetch-error', errorCode: fetched.errorCode });
       continue;
