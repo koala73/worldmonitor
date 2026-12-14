@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   fetchClimateAnomalies: vi.fn(),
   fetchSecurityAdvisories: vi.fn(),
   fetchUSNIFleetReport: vi.fn(),
+  ensureHydrated: vi.fn(),
   getHydratedData: vi.fn(),
   isDesktopRuntime: vi.fn(() => true),
   hasPremiumAccess: vi.fn(() => false),
@@ -95,6 +96,7 @@ vi.mock('@/services/usni-fleet', async (importOriginal) => ({
 
 vi.mock('@/services/bootstrap', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/bootstrap')>(),
+  ensureHydrated: mocks.ensureHydrated,
   getHydratedData: mocks.getHydratedData,
 }));
 
@@ -248,6 +250,7 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
     mocks.fetchClimateAnomalies.mockReset().mockRejectedValue(new Error('climate unused'));
     mocks.fetchSecurityAdvisories.mockReset().mockRejectedValue(new Error('advisories unused'));
     mocks.fetchUSNIFleetReport.mockReset().mockResolvedValue(null);
+    mocks.ensureHydrated.mockReset().mockResolvedValue(undefined);
     mocks.getHydratedData.mockReset().mockReturnValue(undefined);
     mocks.isDesktopRuntime.mockReset().mockReturnValue(true);
     mocks.hasPremiumAccess.mockReset().mockReturnValue(false);
@@ -379,11 +382,11 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
     }));
     const aggregates = { UCDP_VIOLENCE_TYPE_STATE_BASED: { count: 51, totalDeaths: 0 } };
     const hydrated = { events: projected, totalEvents: 51, aggregates, exposureEvents: [point] };
-    mocks.getHydratedData.mockImplementation(key => key === 'ucdpEvents' ? hydrated : undefined);
+    mocks.ensureHydrated.mockImplementation(async (key: string) => (key === 'ucdpEvents' ? hydrated : undefined));
     mocks.fetchProtestEvents.mockResolvedValue({ ...protestData, events: [] });
     const exposureCoverage = { totalEvents: 51, withoutPreciseLocation: 50, withoutEstimate: 0, atOtherPlaces: 0 };
     mocks.fetchUcdpEvents.mockResolvedValueOnce({
-      success: true, data: projected, fromCache: false,
+      success: true, data: projected, fromCache: false, aggregates,
       exposure: { source: 'projection', events: [point], coverage: exposureCoverage },
     });
     const { loader, ctx } = await makeLoader();
