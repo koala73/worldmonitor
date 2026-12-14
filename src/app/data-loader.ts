@@ -461,7 +461,11 @@ export class DataLoaderManager implements AppModule {
   private cachedSatRecs: SatRecEntry[] | null = null;
   // The scheduled refresh replaces intelligenceCache before fetching new data.
   private ucdpExposure?: UcdpExposureInput;
+  private ucdpExposureAvailable = false;
+  private ucdpExposureCached = false;
   private ucdpLoadGeneration = 0;
+  private activeUcdpLayerGeneration: number | null = null;
+  private ucdpReloadPending = false;
   private loadAllDataPromise: Promise<void> | null = null;
   private loadAllDataRerunRequested = false;
   private loadAllDataQueuedForceAll = false;
@@ -624,6 +628,8 @@ export class DataLoaderManager implements AppModule {
     this.geoProtestGeneration += 1;
     this.geoMilitaryGeneration += 1;
     this.ucdpLoadGeneration += 1;
+    this.activeUcdpLayerGeneration = null;
+    this.ucdpReloadPending = false;
     if (import.meta.env.VITE_E2E === '1') {
       const profileWindow = window as NewsClusteringProfileWindow;
       delete profileWindow.__wmNewsClusteringProfile;
@@ -1594,9 +1600,9 @@ export class DataLoaderManager implements AppModule {
   async loadDataForLayer(layer: keyof MapLayers): Promise<void> {
     if (this.ctx.isDestroyed) return;
     if (this.ctx.inFlight.has(layer)) {
-      // If satellites was disabled mid-load and re-enabled before the canceled
-      // request released its in-flight lock, queue a replacement load instead
-      // of silently dropping the re-enable.
+      // If satellites or ucdpEvents was superseded or disabled mid-load and
+      // re-enabled before its in-flight lock cleared, queue a replacement load
+      // instead of silently dropping the re-enable.
       if (
         layer === 'satellites'
         && this.activeSatelliteLoadGeneration !== null
@@ -1604,9 +1610,16 @@ export class DataLoaderManager implements AppModule {
       ) {
         this.satelliteReloadPending = true;
       }
+      if (
+        layer === 'ucdpEvents'
+        && this.activeUcdpLayerGeneration !== this.ucdpLoadGeneration
+      ) {
+        this.ucdpReloadPending = true;
+      }
       return;
     }
     if (layer === 'satellites') this.satelliteReloadPending = false;
+    if (layer === 'ucdpEvents') this.ucdpReloadPending = false;
     this.ctx.inFlight.add(layer);
     this.ctx.map?.setLayerLoading(layer, true);
     try {
@@ -1686,7 +1699,18 @@ export class DataLoaderManager implements AppModule {
         case 'radiationWatch':
           await this.loadRadiationWatch();
           break;
-        case 'ucdpEvents':
+        case 'ucdpEvents': {
+          const generation = this.ucdpLoadGeneration + 1;
+          this.activeUcdpLayerGeneration = generation;
+          try {
+            await this.loadIntelligenceSignals();
+          } finally {
+            if (this.activeUcdpLayerGeneration === generation) {
+              this.activeUcdpLayerGeneration = null;
+            }
+          }
+          break;
+        }
         case 'displacement':
         case 'climate':
         case 'gpsJamming':
@@ -1713,6 +1737,8 @@ export class DataLoaderManager implements AppModule {
     }
     if (layer === 'satellites') {
       await this.drainPendingSatelliteReload();
+    } else if (layer === 'ucdpEvents') {
+      await this.drainPendingUcdpReload();
     }
   }
 
@@ -1721,6 +1747,13 @@ export class DataLoaderManager implements AppModule {
     this.satelliteReloadPending = false;
     if (this.ctx.isDestroyed || this.ctx.mapLayers?.satellites === false) return;
     await this.loadDataForLayer('satellites');
+  }
+
+  private async drainPendingUcdpReload(): Promise<void> {
+    if (!this.ucdpReloadPending) return;
+    this.ucdpReloadPending = false;
+    if (this.ctx.isDestroyed || !this.ctx.mapLayers.ucdpEvents) return;
+    await this.loadDataForLayer('ucdpEvents');
   }
 
   async loadSatellites(): Promise<void> {
@@ -4137,6 +4170,7 @@ export class DataLoaderManager implements AppModule {
     const _desktopLocked = isDesktopRuntime() && !hasPremiumAccess();
     const tasks: Promise<void>[] = [];
     let protestsUpdated = false;
+    let protestGeneration = 0;
 
     tasks.push((async () => {
       try {
@@ -4164,6 +4198,7 @@ export class DataLoaderManager implements AppModule {
         this.ctx.intelligenceCache.protests = protestData;
         this.callbacks.refreshOpenCountryTimeline?.();
         const geoGeneration = ++this.geoProtestGeneration;
+        protestGeneration = geoGeneration;
         const geoMod = await tryLoadGeoConvergenceModule();
         if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoProtestGeneration) {
           geoMod.ingestProtests(protestData.events);
@@ -4311,6 +4346,8 @@ export class DataLoaderManager implements AppModule {
         if (!result.success) {
           // listUcdpEvents is a pure Redis-read (gold standard). Retrying returns
           // the same empty result until the Railway seed refreshes the key.
+          this.ucdpExposureAvailable = false;
+          this.ucdpExposureCached = true;
           dataFreshness.recordError('ucdp_events', 'UCDP events unavailable (retaining prior event state)');
           this.showColdLoadError('ucdp-events');
           return;
@@ -4318,6 +4355,8 @@ export class DataLoaderManager implements AppModule {
         // Keep each source's claims intact, even when ACLED reports an overlapping event.
         const events = result.data;
         this.ucdpExposure = result.exposure;
+        this.ucdpExposureAvailable = true;
+        this.ucdpExposureCached = result.fromCache;
         ucdpReceived = true;
         ucdpFromCache = result.fromCache;
         const aggregates = result.aggregates;
@@ -4327,6 +4366,10 @@ export class DataLoaderManager implements AppModule {
         );
         if (wantsFullUcdpSet && this.ctx.mapLayers.ucdpEvents) {
           this.ctx.map?.setUcdpEvents(events);
+        } else if (wantsFullUcdpSet && this.activeUcdpLayerGeneration === ucdpGeneration) {
+          // Layer was toggled off before map commit; clear active generation so a
+          // re-enable while inFlight is still held queues a fresh layer load.
+          this.activeUcdpLayerGeneration = null;
         }
         if (events.length > 0) dataFreshness.recordUpdate('ucdp_events', events.length);
       } catch (error) {
@@ -4334,6 +4377,8 @@ export class DataLoaderManager implements AppModule {
           ucdpSuperseded = true;
           return;
         }
+        this.ucdpExposureAvailable = false;
+        this.ucdpExposureCached = true;
         console.error('[Intelligence] UCDP events fetch failed:', error);
         dataFreshness.recordError('ucdp_events', String(error));
       }
@@ -4482,10 +4527,13 @@ export class DataLoaderManager implements AppModule {
 
     await Promise.allSettled(tasks);
 
-    if (!this.ctx.isDestroyed && !ucdpSuperseded) {
+    const hasIndependentUnrestUpdate = protestsUpdated && protestGeneration === this.geoProtestGeneration;
+    if (!this.ctx.isDestroyed && (!ucdpSuperseded || hasIndependentUnrestUpdate)) {
       try {
         const { protests } = this.ctx.intelligenceCache;
         const ucdpInput = this.ucdpExposure;
+        const effectiveUcdpReceived = ucdpSuperseded ? this.ucdpExposureAvailable : ucdpReceived;
+        const effectiveUcdpFromCache = ucdpSuperseded ? this.ucdpExposureCached : ucdpFromCache;
         const perSourceLimit = 10;
         // Older UCDP snapshots have no precision field. Keep their usable points
         // visible as pending; unrest still requires confirmed provider precision.
@@ -4507,14 +4555,14 @@ export class DataLoaderManager implements AppModule {
         if (exposures.length === 0 && (!protests || !ucdpInput)) {
           this.callPanel('population-exposure', 'showError', t('common.unavailable'));
         } else {
-          const hasCachedUcdp = ucdp.exposures.length > 0 && (!ucdpReceived || ucdpFromCache);
+          const hasCachedUcdp = ucdp.exposures.length > 0 && (!effectiveUcdpReceived || effectiveUcdpFromCache);
           this.callPanel('population-exposure', 'setExposures', exposures, hasCachedUcdp, coverage, {
             unrest: unrestEvents, ucdp: ucdpEvents, ucdpIsProjection: ucdpInput?.source !== 'full-feed',
           });
         }
-        if (!protestsUpdated || !ucdpReceived) {
+        if (!protestsUpdated || !effectiveUcdpReceived) {
           dataFreshness.recordError('worldpop', 'Exposure source data unavailable');
-        } else if (!ucdpFromCache) {
+        } else if (!effectiveUcdpFromCache) {
           dataFreshness.recordUpdate('worldpop', exposures.length);
         }
       } catch (error) {
