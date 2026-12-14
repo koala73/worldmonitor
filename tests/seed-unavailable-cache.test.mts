@@ -464,9 +464,40 @@ const aircraft = { channel: 'military_aircraft', value: 9, baseline: 2.21, count
 const closure = { channel: 'airports', value: 1, baseline: null, countries: [],
   airports: [{ name: 'Tehran Imam Khomeini', status: 'closed' }], notable: true, observedAt: 1_792_926_076_895 };
 
-it('attaches only valid notable evidence to fresh tension rows', async () => {
+it('reads fresh scores without fetching the history and falls back when scores expire', async () => {
+  mode = 'hit';
+  const scores = 'gdelt:bulk:dyad-scores:v1';
+  const history = 'gdelt:bulk:dyad-tension:v1';
+  const path = 'intelligence/v1/get-pizzint-status?include_gdelt=true';
+  const reads: string[] = [];
+  const redisFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    reads.push(decodeURIComponent(String(input)));
+    return redisFetch(input, init);
+  };
+  cache.set(history, { updatedAt: Date.now(), tensionPairs: [usaIran] });
+  cache.set(scores, { updatedAt: Date.now(), tensionPairs: [] });
+  assert.deepEqual((await (await request(path)).json()).tensionPairs, []);
+  assert.ok(reads.some(url => url.includes(scores)));
+  assert.ok(!reads.some(url => url.includes(history)));
+  cache.set(scores, { updatedAt: Date.now() - 46 * 60_000, tensionPairs: [] });
+  assert.deepEqual((await (await request(path)).json()).tensionPairs, [{ ...usaIran, evidence: [] }]);
+});
+
+it('uses history when the compact score read fails', async () => {
   mode = 'hit';
   cache.set('gdelt:bulk:dyad-tension:v1', { updatedAt: Date.now(), tensionPairs: [usaIran] });
+  const redisFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => decodeURIComponent(String(input)).includes('gdelt:bulk:dyad-scores:v1')
+    ? new Response('', { status: 503 }) : redisFetch(input, init);
+  const response = await request('intelligence/v1/get-pizzint-status?include_gdelt=true');
+  assertNoStore(response);
+  assert.deepEqual((await response.json()).tensionPairs, [{ ...usaIran, evidence: [] }]);
+});
+
+it('attaches only valid notable evidence to fresh tension rows', async () => {
+  mode = 'hit';
+  cache.set('gdelt:bulk:dyad-scores:v1', { updatedAt: Date.now(), tensionPairs: [usaIran] });
   cache.set('intelligence:tension-evidence:v1', { updatedAt: Date.now() - 10 * 60_000, days: {}, live: {
     usa_iran: [
       aircraft,
@@ -521,4 +552,5 @@ it('does not read the evidence for the pizza-only request', async () => {
   await request('intelligence/v1/get-pizzint-status?include_gdelt=false');
   assert.ok(keysRead.length > 0);
   assert.ok(keysRead.every(url => !url.includes('intelligence:tension-evidence:v1')));
+  assert.ok(keysRead.every(url => !url.includes('gdelt:bulk:dyad-')));
 });

@@ -328,6 +328,7 @@ function materializationFiles({
 
 function publicationData() {
   return {
+    _dyads: { updatedAt: 1785413100000, tensionPairs: [{ id: 'usa_iran', score: 60 }], days: { '2026-07-29': {} }, cursor: '20260730120000' },
     fetchedAt: '2026-07-30T12:05:00.000Z',
     _timelines: Object.fromEntries(
       TOPICS.map((topic) => [topic, {
@@ -970,6 +971,12 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     assert.equal(dyadWrite.type, 'meta');
     assert.equal(dyadWrite.args[2], 92 * 86_400);
     assert.equal(dyadWrite.args[4], 'seed-meta:gdelt:bulk:dyad-tension');
+    assert.deepEqual(dyadWrite.args[1], data._dyads);
+    const scores = writes.find(({ key }) => key === 'gdelt:bulk:dyad-scores:v1');
+    assert.equal(scores.type, 'meta');
+    assert.deepEqual(scores.args[1], { updatedAt: data._dyads.updatedAt, tensionPairs: data._dyads.tensionPairs });
+    assert.equal(scores.args[2], 45 * 60);
+    assert.equal(scores.args[3], 1);
     const countryIndexWrite = writes.find(({ key }) => key === GDELT_BULK_COUNTRY_ARTICLES_KEY);
     assert.equal(countryIndexWrite.type, 'meta', 'the per-country index publishes with its own seed-meta record (#7748)');
     assert.deepEqual(countryIndexWrite.args[1], data._countryIndex);
@@ -1037,6 +1044,17 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
       { key: GDELT_BULK_STATE_KEY, ttlSeconds: 14 * 86_400 },
     ];
     assert.deepEqual(RUN_SEED_OPTS.preserveKeyTtls, expected);
+  });
+
+  it('holds the replay cursor if the compact scores fail to publish', async () => {
+    const writes = [];
+    const result = await afterPublish(publicationData(), undefined, {
+      _writeExtraKey: async key => { writes.push(key); },
+      _writeExtraKeyWithMeta: async key => key !== 'gdelt:bulk:dyad-scores:v1',
+      _readExistingSeedMeta: async () => null,
+    });
+    assert.equal(result.completionState, 'DEGRADED');
+    assert.ok(!writes.includes(GDELT_BULK_STATE_KEY));
   });
 
   it('settles all output writes and rejects false metadata writes before state', async () => {

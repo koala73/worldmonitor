@@ -11,6 +11,7 @@ import pairs from '../../../../scripts/shared/gdelt-tension-pairs.json';
 
 const SEED_KEY = 'intelligence:pizzint:seed:v1';
 const TENSION_KEY = 'gdelt:bulk:dyad-tension:v1';
+const SCORES_KEY = 'gdelt:bulk:dyad-scores:v1';
 // Written by scripts/seed-tension-evidence.mjs every 15 minutes.
 const EVIDENCE_KEY = 'intelligence:tension-evidence:v1';
 const MAX_AGE_MS = 45 * 60_000;
@@ -58,11 +59,17 @@ export async function getPizzintStatus(
       return read.status === 'hit' ? read.value : null;
     } catch { failed = true; return null; }
   }
+  async function readScores() {
+    const scores = await readKey(SCORES_KEY) as { updatedAt?: unknown; tensionPairs?: unknown } | null;
+    // The history also carries the scores during rollout or a missed compact publish.
+    if (isFresh(scores?.updatedAt) && Array.isArray(scores?.tensionPairs)) return scores;
+    return readKey(TENSION_KEY);
+  }
   // Read alongside the scores; a missing or failed evidence read leaves the
   // scores as they are.
   const [pizza, tensions, evidence] = await Promise.all([
     readKey(SEED_KEY),
-    req.includeGdelt ? readKey(TENSION_KEY) : null,
+    req.includeGdelt ? readScores() : null,
     req.includeGdelt ? readKey(EVIDENCE_KEY) : null,
   ]);
   const seed = tensions as { updatedAt?: number; tensionPairs?: GetPizzintStatusResponse['tensionPairs'] } | null;
