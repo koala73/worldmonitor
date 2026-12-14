@@ -4,7 +4,7 @@ import {
   computeCorroboration,
   normalizeIncidentText,
 } from './classify';
-import { geolocateReport, redactPersonalAddress } from './geolocate';
+import { explicitlyRejectsPoint, geolocateReport, redactPersonalAddress } from './geolocate';
 import {
   asIncidentId,
   asReportId,
@@ -115,7 +115,7 @@ function canonicalPlaceKey(location: IncidentLocation): string {
 function effectiveEventTime(report: RawIncidentReport): number {
   return typeof report.occurredAt === 'number' && Number.isFinite(report.occurredAt)
     ? report.occurredAt
-    : report.publishedAt;
+    : evidenceTime(report);
 }
 
 function computeBaseSeed(
@@ -218,7 +218,7 @@ function pickCanonicalSeverity(classified: readonly ClassifiedReport[]): Inciden
 }
 
 // Keep late arrivals in evidence order, but never let a feed date outrun intake.
-function evidenceTime(report: RawIncidentReport): number {
+function evidenceTime(report: Pick<RawIncidentReport, 'publishedAt' | 'ingestedAt'>): number {
   return Math.min(report.publishedAt, report.ingestedAt ?? report.publishedAt);
 }
 
@@ -233,6 +233,13 @@ function pickBestLocation(
   });
   const candidateReports = nonSignalReports.length > 0 ? nonSignalReports : reports;
 
+  // A newer targeted official correction can explicitly invalidate a more
+  // precise point. An ordinary locality mention must leave the point intact.
+  const corrections = candidateReports.filter(r => {
+    const c = classifiedById.get(asReportId(r.reportId));
+    return r.targetIncidentId && c?.authority === 'official' && c.inclusion.included &&
+      c.inclusion.reportKind === 'correction' && geolocateReport(r).precision === 'locality';
+  });
   let bestCorrection: RawIncidentReport | undefined;
   let best: IncidentLocation | undefined;
   let bestScore = -1;
@@ -242,6 +249,8 @@ function pickBestLocation(
     const correction = c?.inclusion.included && c.inclusion.reportKind === 'correction';
     if (correction && c.authority !== 'official') continue;
     const loc = geolocateReport(r);
+    if (loc.precision === 'point' && corrections.some(update =>
+      evidenceTime(update) > evidenceTime(r) && explicitlyRejectsPoint(update, loc.coordinates))) continue;
     // A location-free correction supplies no competing location evidence.
     const official = c?.authority === 'official' && loc.precision !== 'unknown';
     const score = (official ? 10 : 0) + PRECISION_RANK[loc.precision] * 2 + (correction ? 1 : 0);
@@ -274,11 +283,8 @@ function locationsCompatible(
   b: IncidentLocation,
   isCorrectionOrDenial: boolean,
 ): boolean {
-  if (isCorrectionOrDenial) {
-    if (a.precision === 'unknown' || b.precision === 'unknown') return false;
-    return canonicalPlaceKey(a) === canonicalPlaceKey(b);
-  }
   if (a.precision === 'unknown' || b.precision === 'unknown') return false;
+  if (isCorrectionOrDenial && canonicalPlaceKey(a) !== canonicalPlaceKey(b)) return false;
 
   if (a.precision === 'point' && b.precision === 'point') {
     const dist = haversineKm(
@@ -294,7 +300,6 @@ function locationsCompatible(
     (a.precision === 'point' || a.precision === 'locality') &&
     (b.precision === 'point' || b.precision === 'locality')
   ) {
-    if (canonicalPlaceKey(a) === canonicalPlaceKey(b)) return true;
     const dist = haversineKm(
       a.coordinates.latitude,
       a.coordinates.longitude,
@@ -552,10 +557,10 @@ export class IncidentTracker {
       if (!classMatch) continue;
 
       // Lineage is in intake order. Match by publication within the strongest tier.
-      const existingTime = inc.timestamps.occurredAt ?? inc.sources.reduce((best, source) => {
+      const existingTime = inc.timestamps.occurredAt ?? evidenceTime(inc.sources.reduce((best, source) => {
         const rank = AUTHORITY_RANK[source.authority] - AUTHORITY_RANK[best.authority];
-        return rank > 0 || (rank === 0 && source.publishedAt < best.publishedAt) ? source : best;
-      }).publishedAt;
+        return rank > 0 || (rank === 0 && evidenceTime(source) < evidenceTime(best)) ? source : best;
+      }));
       if (Math.abs(incomingTime - existingTime) > MATCH_TIME_WINDOW_MS) continue;
 
       if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
@@ -724,7 +729,12 @@ export class IncidentTracker {
 
     let effectiveChangeKind: IncidentChangeKind = changeKind;
     let effectiveSummary = changeSummary;
-    if (changeKind === 'reopened' && lifecycle !== 'developing') {
+    if (changeKind === 'location_corrected' && prior?.location.precision === 'point' && location.precision === 'point' &&
+      prior.location.coordinates.latitude === location.coordinates.latitude &&
+      prior.location.coordinates.longitude === location.coordinates.longitude && prior.location.label === location.label) {
+      effectiveChangeKind = 'updated';
+      effectiveSummary = 'Recorded a correction without changing the existing point.';
+    } else if (changeKind === 'reopened' && lifecycle !== 'developing') {
       effectiveChangeKind = 'updated';
       effectiveSummary = 'Recorded an older update without reopening the incident.';
     } else if (changeKind === 'withdrawn' && lifecycle !== 'withdrawn') {
@@ -834,15 +844,14 @@ export class IncidentTracker {
       }
     }
 
-    const { match: matched, ambiguous } = this.findMatchingIncident(report, classified, location);
+    const ownedReport: RawIncidentReport = { ...report, ingestedAt };
+    const { match: matched, ambiguous } = this.findMatchingIncident(ownedReport, classified, location);
 
     // A publisher-provided target must also match independently.
     if (ambiguous || (report.targetIncidentId && classified.authority !== 'official' &&
       (!matched || matched.id !== this.resolveTargetIncident(asIncidentId(report.targetIncidentId))?.id))) {
       return { status: 'excluded', classified };
     }
-
-    const ownedReport: RawIncidentReport = { ...report, ingestedAt };
 
     if (!matched) {
       if (
@@ -912,7 +921,9 @@ export class IncidentTracker {
     } else if (classified.inclusion.reportKind === 'correction' && location.precision !== 'unknown' &&
       (PRECISION_RANK[location.precision] >= PRECISION_RANK[matched.location.precision] ||
         (location.precision === 'locality' && matched.location.precision === 'point' &&
-          !matched.sources.some(s => s.authority === 'official') && !locationsCompatible(location, matched.location, false)))) {
+          !locationsCompatible(location, matched.location, false) &&
+          (!matched.sources.some(s => s.authority === 'official') ||
+            (ownedReport.targetIncidentId && explicitlyRejectsPoint(ownedReport, matched.location.coordinates)))))) {
       changeKind = 'location_corrected';
       changeSummary = `Location corrected to ${location.label} (${location.precision}) by ${ownedReport.source}.`;
     } else if ((matched.lifecycle === 'resolved' && classified.lifecycleSignal === 'reopened') ||

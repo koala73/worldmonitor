@@ -442,6 +442,8 @@ export function redactPersonalAddress(label: string): { readonly sanitized: stri
   let out = label.replace(/\s+/g, ' ');
   for (const re of [FRENCH_ADDRESS_RE, ENGLISH_ADDRESS_RE, STREET_FIRST_RE, UNIT_ADDRESS_RE]) {
     out = out.replace(re, (match: string, offset: number, input: string) => {
+      if (re === STREET_FIRST_RE && /\b(?:affects?|affected|displaces?|impacts?|touche|affecte) \d+$/i.test(match) &&
+        /^ (?:residents?|people|households?|customers?|homes?|habitants?|personnes?|foyers?)\b/i.test(input.slice(offset + match.length))) return match;
       if (re === STREET_FIRST_RE && /\b(?:closed|blocked|fermée?|bloquée?)\b/iu.test(match) &&
         /^ (?:hours?|minutes?|days?|heures?|jours?)\b/i.test(input.slice(offset + match.length))) return match;
       redacted = true;
@@ -595,6 +597,14 @@ function nearestGazetteerEntry(point: GeoPoint): GazetteerEntry | undefined {
   return best;
 }
 
+export function explicitlyRejectsPoint(report: RawIncidentReport, point: GeoPoint): boolean {
+  const locality = nearestGazetteerEntry(point);
+  if (!locality) return false;
+  const text = normalizeIncidentText([report.title, report.summary, report.translatedTitle, report.translatedSummary].join(' '));
+  return locality.aliases.some(alias =>
+    new RegExp(`\\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?${escapeRegExp(alias)}\\b`, 'u').test(text));
+}
+
 function isPublisherHqFallback(
   point: GeoPoint,
   geom: ProviderGeometryInput,
@@ -726,8 +736,8 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     const areas: IncidentArea[] = allValidGeoms.map((g, idx) => {
       const nearest = nearestGazetteerEntry({ latitude: g.latitude, longitude: g.longitude });
       const countryCode =
-        resolveCountryHint(g.countryCode) ??
         nearest?.countryCode ??
+        resolveCountryHint(g.countryCode) ??
         resolveCountryHint(report.countryHint) ??
         'XX';
       const cleanedLabel = redactedPersonalAddress ? '' : g.label;
@@ -741,9 +751,9 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
         ...(safeCoords ? { coordinates: safeCoords } : {}),
         uncertaintyRadiusKm: g.uncertaintyRadiusKm ?? nearest?.uncertaintyRadiusKm ?? 5,
         adminCodes: {
-          countryCode,
-          ...(nearest?.adminCodes ?? {}),
           ...(g.adminCodes ?? {}),
+          ...(nearest?.adminCodes ?? {}),
+          countryCode,
         },
       };
     });
@@ -794,13 +804,13 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     }
 
     const countryCode =
-      resolveCountryHint(geom.countryCode) ??
       nearest?.countryCode ??
+      resolveCountryHint(geom.countryCode) ??
       resolveCountryHint(report.countryHint) ??
       'XX';
     const adminCodes: AdminCodes = {
-      ...(nearest?.adminCodes ?? {}),
       ...(geom.adminCodes ?? {}),
+      ...(nearest?.adminCodes ?? {}),
       countryCode,
     };
     const precision = geom.precision ?? (redactedPersonalAddress ? 'locality' : 'point');

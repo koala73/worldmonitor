@@ -1541,3 +1541,48 @@ it('keeps the location of numbered terminals and road closure durations', () => 
     providerGeometry: { latitude: 49.01, longitude: 2.55, label: 'Terminal 2' } }));
   assert.equal(location.precision, 'point');
 });
+
+it('retains road closure impact counts without exposing street-first addresses', () => {
+  const title = 'Road closure in Lyon affects 5000 residents';
+  assert.equal(redactPersonalAddress(title).sanitized, title);
+  assert.equal(geolocateReport(makeReport({ reportId: 'road', title })).label, 'Lyon');
+  assert.equal(redactPersonalAddress('Road Victor Hugo 42 affects 5000 residents').redacted, true);
+});
+
+it('bounds future publication times on either side of outage matching', () => {
+  for (const firstFuture of [true, false]) {
+    const tracker = new IncidentTracker();
+    const first = makeReport({ reportId: 'one', title: 'Power outage in Lyon', occurredAt: undefined,
+      publishedAt: BASE_TIME + (firstFuture ? 48 : 0) * HOUR, ingestedAt: BASE_TIME });
+    const id = tracker.ingestReport(first).incident!.id;
+    const follow = tracker.ingestReport({ ...first, reportId: 'two', publishedAt: BASE_TIME + (firstFuture ? 1 : 48) * HOUR,
+      ingestedAt: BASE_TIME + HOUR });
+    assert.equal(follow.incident!.id, id);
+  }
+});
+
+it('accepts only newer official corrections explicitly rejecting the prior official point', () => {
+  for (const offset of [-1, 1]) {
+    const tracker = new IncidentTracker();
+    const first = tracker.ingestReport(makeReport({ reportId: 'paris', title: 'Industrial fire in Paris',
+      authority: 'official', providerGeometry: { latitude: 48.86, longitude: 2.35, label: 'Depot' } })).incident!;
+    const update = tracker.ingestReport(makeReport({ reportId: 'lyon', title: 'Correction: Industrial fire in Lyon, not Paris',
+      authority: 'official', targetIncidentId: first.id, publishedAt: BASE_TIME + offset * HOUR, ingestedAt: BASE_TIME + HOUR })).incident!;
+    assert.equal(update.location.label, offset > 0 ? 'Lyon' : first.location.label);
+    assert.equal(update.history.at(-1)?.changeKind, offset > 0 ? 'location_corrected' : 'updated');
+  }
+});
+
+it('uses coordinate-derived codes and rejects distant points sharing a publisher-supplied city key', () => {
+  const tracker = new IncidentTracker();
+  const first = tracker.ingestReport(makeReport({ reportId: 'paris', title: 'Power outage in Paris' })).incident!;
+  for (const [id, latitude, longitude] of [['lyon', 45.764, 4.8357], ['remote', 46.5, 3.1]] as const) {
+    const report = makeReport({ reportId: id, title: 'Power outage', providerGeometry: { latitude, longitude,
+      countryCode: 'FR', adminCodes: { inseeCode: '75056' } } });
+    const loc = geolocateReport(report);
+    assert.equal(loc.precision, 'point');
+    if (id === 'lyon') assert.equal(loc.adminCodes.inseeCode, '69123');
+    assert.notEqual(tracker.ingestReport(report).incident!.id, first.id);
+  }
+  assert.equal(tracker.getIncident(first.id)?.sources.length, 1);
+});
