@@ -4929,7 +4929,7 @@
   "auth": {
     "signIn": "Aanmelden",
     "createAccount": "Account aanmaken",
-    "freeReason": "Gratis: layout opslaan, landen volgen, meldingen",
+    "freeReason": "Gratis: sla lay-out en meldingen op",
     "settings": "Instellingen",
     "planBilling": "Plan & facturering",
     "passkeyOffer": {}

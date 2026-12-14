@@ -4969,7 +4969,7 @@
   "auth": {
     "signIn": "Prijava",
     "createAccount": "Kreiraj račun",
-    "freeReason": "Besplatno: spremi raspored, prati zemlje, upozorenja",
+    "freeReason": "Besplatno: spremi raspored i upozorenja",
     "settings": "Postavke",
     "planBilling": "Plan i naplata",
     "passkeyOffer": {}

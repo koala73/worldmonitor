@@ -4959,7 +4959,7 @@
   "auth": {
     "signIn": "Se connecter",
     "createAccount": "Créer un compte",
-    "freeReason": "Gratuit : enregistrer la mise en page, suivre des pays, alertes",
+    "freeReason": "Gratuit : sauvegardez mise en page et alertes",
     "settings": "Paramètres",
     "planBilling": "Plan et facturation",
     "passkeyOffer": {}

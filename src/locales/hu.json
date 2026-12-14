@@ -4929,7 +4929,7 @@
   "auth": {
     "signIn": "Bejelentkezés",
     "createAccount": "Fiók létrehozása",
-    "freeReason": "Ingyenes: elrendezés mentése, országok követése, riasztások",
+    "freeReason": "Ingyenes: elrendezés és riasztások mentése",
     "settings": "Beállítások",
     "planBilling": "Csomag és számlázás",
     "passkeyOffer": {}

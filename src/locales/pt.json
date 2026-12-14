@@ -4959,7 +4959,7 @@
   "auth": {
     "signIn": "Entrar",
     "createAccount": "Criar conta",
-    "freeReason": "Grátis: salve o layout, siga países, alertas",
+    "freeReason": "Grátis: salve layout e alertas",
     "settings": "Configurações",
     "planBilling": "Plano e faturamento",
     "passkeyOffer": {}

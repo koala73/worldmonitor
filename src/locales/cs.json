@@ -4989,7 +4989,7 @@
   "auth": {
     "signIn": "Přihlášení",
     "createAccount": "Vytvořit účet",
-    "freeReason": "Zdarma: ulož rozložení, sleduj země, upozornění",
+    "freeReason": "Zdarma: uložte rozvržení a upozornění",
     "settings": "Nastavení",
     "planBilling": "Plán a fakturace",
     "passkeyOffer": {}

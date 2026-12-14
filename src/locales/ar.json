@@ -5049,7 +5049,7 @@
   "auth": {
     "signIn": "سجل الدخول",
     "createAccount": "إنشاء حساب",
-    "freeReason": "مجاني: احفظ تخطيطك، تابع الدول، تنبيهات",
+    "freeReason": "مجاني: احفظ التخطيط والتنبيهات",
     "settings": "الإعدادات",
     "planBilling": "الخطة والفواتير",
     "passkeyOffer": {}
