@@ -55,12 +55,6 @@ interface RetainedCheckpointRecord {
   lastErrorCode?: string | null;
 }
 
-interface SeedMetaRecord {
-  fetchedAt?: number;
-  recordCount?: number;
-  sourceVersion?: string;
-}
-
 function reportCheckpointKey(sourceId: string): string {
   return `${REPORT_RETENTION_KEY_PREFIX}:checkpoint:${hashString(sourceId)}`;
 }
@@ -302,10 +296,8 @@ export class RedisIncidentDataSource implements IncidentDataSource {
       };
     }
 
-    const [rawStore, incidentSeedMeta, retentionSeedMeta, ...checkpoints] = await Promise.all([
+    const [rawStore, ...checkpoints] = await Promise.all([
       getCachedJson(INCIDENTS_STORE_REDIS_KEY, true).catch(() => null),
-      getCachedJson(INCIDENTS_SEED_META_KEY, true).catch(() => null),
-      getCachedJson(EU_PUBLIC_SAFETY_SEED_META_KEY, true).catch(() => null),
       ...EXPECTED_INCIDENT_SOURCES.map((src) =>
         getCachedJson(reportCheckpointKey(src.sourceId), true).catch(() => null),
       ),
@@ -315,10 +307,6 @@ export class RedisIncidentDataSource implements IncidentDataSource {
     const records: readonly IncidentRecord[] = Array.isArray(store?.incidents) ? store.incidents : [];
 
     const sourceObservations = new Map<string, SourceCheckpointObservation>();
-    const metaFallbackAt =
-      (incidentSeedMeta as SeedMetaRecord | null)?.fetchedAt
-      ?? (retentionSeedMeta as SeedMetaRecord | null)?.fetchedAt
-      ?? null;
 
     for (let i = 0; i < EXPECTED_INCIDENT_SOURCES.length; i++) {
       const spec = EXPECTED_INCIDENT_SOURCES[i]!;
@@ -331,18 +319,6 @@ export class RedisIncidentDataSource implements IncidentDataSource {
           lastUsableContentAt: typeof cp.lastPublishedAt === 'number' ? cp.lastPublishedAt : null,
           consecutiveFailures: typeof cp.consecutiveFailures === 'number' ? cp.consecutiveFailures : 0,
           lastErrorCode: cp.lastErrorCode ?? null,
-        });
-      } else if (metaFallbackAt !== null) {
-        const latestSourceContent = records
-          .flatMap((r) => r.sources)
-          .filter((s) => s.source === spec.sourceId)
-          .reduce((max, s) => Math.max(max, s.publishedAt), 0);
-        sourceObservations.set(spec.sourceId, {
-          sourceId: spec.sourceId,
-          lastCheckAt: metaFallbackAt,
-          lastSuccessAt: metaFallbackAt,
-          lastUsableContentAt: latestSourceContent > 0 ? latestSourceContent : null,
-          consecutiveFailures: 0,
         });
       }
     }
