@@ -237,6 +237,9 @@ a.wm-lifecycle-primary {
   line-height: 1.4;
   color: var(--text-muted);
 }
+.wm-lifecycle-focus-tagline:empty {
+  display: none;
+}
 .wm-lifecycle-chip {
   background: #1b222d;
   border: 1px solid #2b3544;
@@ -287,18 +290,22 @@ a.wm-lifecycle-primary {
   color: #ffffff;
 }
 .wm-lifecycle-dismiss {
-  background: transparent;
-  border: 1px solid #2b3544;
+  background: #202a37;
+  border: 1px solid #7c8b9d;
   border-radius: 4px;
-  color: #cdd6df;
+  color: #f0f4f8;
   font-size: 12px;
   font-weight: 600;
-  padding: 7px 14px;
+  padding: 9px 14px;
   cursor: pointer;
 }
 .wm-lifecycle-dismiss:hover {
-  border-color: #53647a;
+  background: #303d4e;
   color: #ffffff;
+}
+.wm-lifecycle-dismiss:focus-visible {
+  outline: 2px solid var(--text-primary, #e6edf3);
+  outline-offset: 2px;
 }
 @media (max-width: 520px) {
   .wm-lifecycle-overlay {
@@ -382,28 +389,27 @@ export function mountSignupLifecycleOverlay(
   let trialInFlight = false;
 
   const normalizedRecent = toIso2(options.recentCountryCode);
-  let selectedCountryCode: string = normalizedRecent ?? FEATURED_COUNTRIES[0];
+  let selectedCountryCode = normalizedRecent ?? (isD0 ? null : FEATURED_COUNTRIES[0]);
   const normalizedRecentBeat = normalizeBeatId(options.recentBeatId);
   const hasBeatFollow = isD0 && typeof options.deps.followBeat === 'function';
-  const isBeatSoftWallConfirm =
-    !isD0 && options.mode === 'soft-wall-confirm' && Boolean(normalizedRecentBeat) && !normalizedRecent;
-  let selectedBeatId: BeatId = normalizedRecentBeat ?? 'energy';
+  const softWallBeatId =
+    options.mode === 'soft-wall-confirm' && !normalizedRecent ? normalizedRecentBeat : null;
+  let selectedBeatId = normalizedRecentBeat;
   // Default to Countries when the user just arrived from a Country Brief;
   // otherwise lead with Horizontal Beats when beat follow is wired.
   let activeFocusTab: 'beats' | 'countries' =
     hasBeatFollow && !normalizedRecent ? 'beats' : 'countries';
   const getCountryLabel = (code: string): string =>
     CURATED_COUNTRIES[code]?.name ?? iso2ToCountryName(code);
-  const getSelectedCountryName = (): string => getCountryLabel(selectedCountryCode);
-  const getSelectedBeatShortLabel = (): string => getBeat(selectedBeatId)?.shortLabel ?? 'your beat';
   const hasCountryFollow = typeof options.deps.followCountry === 'function';
   const getPrimaryCtaLabel = (): string => {
-    if ((activeFocusTab === 'beats' && hasBeatFollow) || isBeatSoftWallConfirm) {
-      return `Start 7-day Pro Daily Brief for ${getSelectedBeatShortLabel()}`;
+    if (activeFocusTab === 'beats' || softWallBeatId) {
+      const beat = selectedBeatId && getBeat(selectedBeatId);
+      if (beat) return `Start 7-day Pro Daily Brief for ${beat.shortLabel}`;
+    } else if (hasCountryFollow && selectedCountryCode) {
+      return `Start 7-day Pro Daily Brief for ${getCountryLabel(selectedCountryCode)}`;
     }
-    return hasCountryFollow
-      ? `Start 7-day Pro Daily Brief for ${getSelectedCountryName()}`
-      : 'Start 7-day Pro digest trial';
+    return isD0 ? 'Start 7-day Pro Daily Brief (Global)' : 'Start 7-day Pro digest trial';
   };
 
   const overlay = doc.createElement('div');
@@ -458,7 +464,7 @@ export function mountSignupLifecycleOverlay(
   const facts = doc.createElement('ul');
   facts.className = 'wm-lifecycle-facts';
   for (const item of [
-    hasBeatFollow || isBeatSoftWallConfirm
+    hasBeatFollow || softWallBeatId
       ? 'Morning AI brief synthesized across global events and your followed beats & countries'
       : 'Morning AI brief synthesized across global events and your followed countries',
     'Sent to your verified account email automatically — no extra setup',
@@ -473,8 +479,10 @@ export function mountSignupLifecycleOverlay(
   startBtn.type = 'button';
   startBtn.className = 'wm-lifecycle-primary';
   startBtn.setAttribute('data-lifecycle-start-trial', '');
-  startBtn.setAttribute('data-lifecycle-selected-country', selectedCountryCode);
-  if (isBeatSoftWallConfirm) {
+  if (selectedCountryCode) {
+    startBtn.setAttribute('data-lifecycle-selected-country', selectedCountryCode);
+  }
+  if (selectedBeatId && (hasBeatFollow || softWallBeatId)) {
     startBtn.setAttribute('data-lifecycle-selected-beat', selectedBeatId);
   }
   startBtn.setAttribute(
@@ -514,6 +522,7 @@ export function mountSignupLifecycleOverlay(
   const showNotice = (notice: DigestTrialNotice, moveFocus: boolean): void => {
     const copy = noticeCopy(notice);
     overlay.setAttribute('data-lifecycle-notice', notice.state);
+    if (notice.state === 'active') dismissBtn.textContent = 'Go to dashboard';
     title.textContent = copy.title;
     subtitle.textContent = copy.body;
     if (notice.state === 'ended') {
@@ -539,7 +548,7 @@ export function mountSignupLifecycleOverlay(
     if (moveFocus) subtitle.focus();
   };
 
-  let ensureSelectedCountryFollowed: (() => Promise<FollowMutationResult | null>) | null = null;
+  let ensureSelectedFocusFollowed: (() => Promise<FollowMutationResult | null>) | null = null;
   let retryD0BeatFollowAfterTrial: (() => Promise<BeatId | null>) | null = null;
 
   if (isD0 && options.deps.followCountry) {
@@ -622,16 +631,18 @@ export function mountSignupLifecycleOverlay(
       return promise;
     };
 
-    ensureSelectedCountryFollowed = async () => {
-      await handleFollow(selectedCountryCode, getSelectedCountryName());
+    const ensureCountryFollowed = async (): Promise<null> => {
+      if (selectedCountryCode) {
+        await handleFollow(selectedCountryCode, getCountryLabel(selectedCountryCode));
+      }
       return null;
     };
+    ensureSelectedFocusFollowed = ensureCountryFollowed;
 
-    const displayedCountries: string[] = FEATURED_COUNTRIES.includes(
-      selectedCountryCode as (typeof FEATURED_COUNTRIES)[number],
-    )
-      ? [...FEATURED_COUNTRIES]
-      : [selectedCountryCode, ...FEATURED_COUNTRIES.slice(0, FEATURED_COUNTRIES.length - 1)];
+    const featuredCountries: readonly string[] = FEATURED_COUNTRIES;
+    const displayedCountries = selectedCountryCode && !featuredCountries.includes(selectedCountryCode)
+      ? [selectedCountryCode, ...featuredCountries.slice(0, -1)]
+      : featuredCountries;
 
     for (const code of displayedCountries) {
       const label = getCountryLabel(code);
@@ -708,18 +719,22 @@ export function mountSignupLifecycleOverlay(
       beatChips.className = 'wm-lifecycle-chips';
       const beatTagline = doc.createElement('p');
       beatTagline.className = 'wm-lifecycle-focus-tagline';
-      beatTagline.textContent = getBeat(selectedBeatId)?.tagline ?? '';
+      beatTagline.textContent = selectedBeatId ? getBeat(selectedBeatId)?.tagline ?? '' : '';
 
       const followedBeatsSet = new Set<BeatId>();
       const inFlightBeats = new Map<BeatId, Promise<void>>();
       const beatChipMap = new Map<BeatId, HTMLButtonElement>();
-      let confirmedBeatId: BeatId = selectedBeatId;
+      let confirmedBeatId = selectedBeatId;
       let beatSeq = 0;
 
-      const updateSelectedBeat = (id: BeatId): void => {
+      const updateSelectedBeat = (id: BeatId | null): void => {
         selectedBeatId = id;
-        startBtn.setAttribute('data-lifecycle-selected-beat', id);
-        beatTagline.textContent = getBeat(id)?.tagline ?? '';
+        if (id) {
+          startBtn.setAttribute('data-lifecycle-selected-beat', id);
+        } else {
+          startBtn.removeAttribute('data-lifecycle-selected-beat');
+        }
+        beatTagline.textContent = id ? getBeat(id)?.tagline ?? '' : '';
         if (!trialStarted && !trialInFlight && activeFocusTab === 'beats') {
           startBtn.textContent = getPrimaryCtaLabel();
         }
@@ -857,18 +872,18 @@ export function mountSignupLifecycleOverlay(
       applyFocusTab(activeFocusTab);
 
       let pendingPostTrialBeatId: BeatId | null = null;
-      ensureSelectedCountryFollowed = async () => {
+      ensureSelectedFocusFollowed = async () => {
         pendingPostTrialBeatId = null;
         if (activeFocusTab === 'beats') {
           const requestedBeat = selectedBeatId;
+          if (!requestedBeat) return null;
           await handleFollowBeat(requestedBeat);
           if (!followedBeatsSet.has(requestedBeat)) {
             pendingPostTrialBeatId = requestedBeat;
           }
           return null;
         }
-        await handleFollow(selectedCountryCode, getSelectedCountryName());
-        return null;
+        return ensureCountryFollowed();
       };
       retryD0BeatFollowAfterTrial = async () => {
         if (!pendingPostTrialBeatId || closed) return null;
@@ -883,10 +898,10 @@ export function mountSignupLifecycleOverlay(
       followSection.append(followLabel, chips, select, followStatus);
     }
     card.appendChild(followSection);
-  } else if (!isBeatSoftWallConfirm && options.deps.followCountry) {
+  } else if (!softWallBeatId && options.deps.followCountry) {
     const followCountry = options.deps.followCountry;
-    ensureSelectedCountryFollowed = async () => {
-      if (closed) return null;
+    ensureSelectedFocusFollowed = async () => {
+      if (closed || !selectedCountryCode) return null;
       return followCountry(selectedCountryCode);
     };
   }
@@ -909,7 +924,8 @@ export function mountSignupLifecycleOverlay(
   dismissBtn.className = 'wm-lifecycle-dismiss';
   dismissBtn.setAttribute('data-lifecycle-dismiss', '');
   dismissBtn.setAttribute('data-umami-event', `${umamiPrefix}-dismiss`);
-  dismissBtn.textContent = 'Go to dashboard';
+  const initialDismissLabel = isD0 ? 'Continue with free account' : 'Go to dashboard';
+  dismissBtn.textContent = initialDismissLabel;
 
   footer.append(settingsBtn, dismissBtn);
   card.appendChild(footer);
@@ -920,6 +936,7 @@ export function mountSignupLifecycleOverlay(
     trialInFlight = true;
     startBtn.disabled = true;
     startBtn.textContent = 'Starting trial...';
+    dismissBtn.textContent = 'Go to dashboard';
     trialStatus.className = 'wm-lifecycle-status';
     trialStatus.textContent = '';
 
@@ -927,7 +944,7 @@ export function mountSignupLifecycleOverlay(
     let preFollowFailureReason: string | null = null;
     try {
       try {
-        const preFollowResult = await ensureSelectedCountryFollowed?.();
+        const preFollowResult = await ensureSelectedFocusFollowed?.();
         if (preFollowResult && !preFollowResult.ok) {
           preFollowFailureReason = preFollowResult.reason;
         }
@@ -954,12 +971,12 @@ export function mountSignupLifecycleOverlay(
       trialStarted = true;
       void options.deps.markAction?.('trial_started');
       let failedBeatId: BeatId | null = null;
-      if (isBeatSoftWallConfirm && options.deps.followBeat) {
+      if (softWallBeatId && options.deps.followBeat) {
         try {
-          const beatRes = await options.deps.followBeat(selectedBeatId);
-          if (!beatRes.ok) failedBeatId = selectedBeatId;
+          const beatRes = await options.deps.followBeat(softWallBeatId);
+          if (!beatRes.ok) failedBeatId = softWallBeatId;
         } catch {
-          failedBeatId = selectedBeatId;
+          failedBeatId = softWallBeatId;
         }
       } else if (retryD0BeatFollowAfterTrial) {
         try {
@@ -979,8 +996,8 @@ export function mountSignupLifecycleOverlay(
       if (failedBeatId !== null) {
         const beatLabel = getBeat(failedBeatId)?.label ?? getBeat(failedBeatId)?.shortLabel ?? failedBeatId;
         trialStatus.textContent = `${baseText} ${beatLabel} could not be added right now — you can follow it in Notification Settings.`;
-      } else if (preFollowFailureReason !== null) {
-        const countryName = getSelectedCountryName();
+      } else if (preFollowFailureReason !== null && selectedCountryCode) {
+        const countryName = getCountryLabel(selectedCountryCode);
         const followNote =
           preFollowFailureReason === 'FREE_CAP'
             ? ` ${countryName} was not added because your watchlist is full — unfollow a country in its Country Brief to make room.`
@@ -993,6 +1010,7 @@ export function mountSignupLifecycleOverlay(
     }
     if (closed) return;
 
+    dismissBtn.textContent = initialDismissLabel;
     const notice = digestTrialNoticeFromResult(result);
     if (notice) {
       showNotice(notice, true);
