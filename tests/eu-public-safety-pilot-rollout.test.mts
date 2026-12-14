@@ -218,7 +218,7 @@ describe('France public safety pilot validation harness (#12543)', () => {
       baselineCandidates: baselineFixture.candidates,
       candidateCandidates: pilotFixture.candidateDevCandidates,
       baselineHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
-      candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates.slice(0, 8),
+      candidateHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
       observationWindows: pilotFixture.observationWindows,
       evidenceMode: 'live_production',
       evidenceSlots: VERIFIED_LIVE_EVIDENCE_SLOTS,
@@ -478,6 +478,7 @@ describe('Wave 2 inventories and EU-27 full rollout registry (#12543)', () => {
       limit: 2,
       countryHealth: {
         PL: { status: 'failed_or_unavailable', reason: 'rcb_upstream_503' },
+        IT: { status: 'ok' },
       },
     });
 
@@ -490,7 +491,60 @@ describe('Wave 2 inventories and EU-27 full rollout registry (#12543)', () => {
     assert.equal(page1.coverage.outageIsolated, true);
     assert.equal(page1.coverage.degradedCountries.length, 1);
     assert.equal(page1.coverage.degradedCountries[0].country, 'PL');
-    assert.equal(page1.coverage.healthyCountries.length, 26);
+    assert.deepEqual(page1.coverage.validEmptyCountries, ['IT']);
+    assert.ok(page1.coverage.unobservedOrInactiveCountries.includes('AT'));
+    assert.ok(!page1.coverage.validEmptyCountries.includes('AT'));
+
+    const reversedPage1 = queryEuIncidents({
+      incidents: [...incidents].reverse(),
+      registry,
+      limit: 2,
+      countryHealth: {
+        PL: { status: 'failed_or_unavailable', reason: 'rcb_upstream_503' },
+        IT: { status: 'ok' },
+      },
+    });
+    assert.deepEqual(
+      reversedPage1.items.map((i: { id: string }) => i.id),
+      page1.items.map((i: { id: string }) => i.id),
+    );
+
+    const sameCountryAndConflictingKeys = deduplicateCrossBorderIncidents([
+      {
+        id: 'fr-paris-a',
+        country: 'FR',
+        category: 'transport_closure',
+        location: { latitude: 48.8566, longitude: 2.3522 },
+        occurredAt: '2026-12-10T08:00:00.000Z',
+        source: 'Bison Fute',
+      },
+      {
+        id: 'fr-paris-b',
+        country: 'FR',
+        category: 'transport_closure',
+        location: { latitude: 48.8606, longitude: 2.3376 },
+        occurredAt: '2026-12-10T08:30:00.000Z',
+        source: 'SNCF',
+      },
+      {
+        id: 'xb-key-fr',
+        country: 'FR',
+        category: 'evacuation',
+        location: { latitude: 50.6292, longitude: 3.0573 },
+        occurredAt: '2026-12-10T09:00:00.000Z',
+        crossBorderKey: 'event-alpha',
+      },
+      {
+        id: 'xb-key-be',
+        country: 'BE',
+        category: 'evacuation',
+        location: { latitude: 50.8279, longitude: 3.2649 },
+        occurredAt: '2026-12-10T09:05:00.000Z',
+        crossBorderKey: 'event-beta',
+      },
+    ]);
+    assert.equal(sameCountryAndConflictingKeys.incidents.length, 4);
+    assert.equal(sameCountryAndConflictingKeys.duplicateCount, 0);
 
     const page2 = queryEuIncidents({
       incidents,
@@ -499,9 +553,86 @@ describe('Wave 2 inventories and EU-27 full rollout registry (#12543)', () => {
       cursor: page1.nextCursor,
       countryHealth: {
         PL: { status: 'failed_or_unavailable', reason: 'rcb_upstream_503' },
+        IT: { status: 'ok' },
       },
     });
     assert.equal(page2.items.length, 1);
     assert.equal(page2.nextCursor, null);
+  });
+
+  it('preserves rollback under sanitization failure, detects holdout regression, and blocks non-FR activation when FR prerequisite is unmet', () => {
+    const holdoutRegressed = evaluatePilotDecision({
+      spec,
+      country: 'FR',
+      devReferenceSet: devReference,
+      holdoutReferenceSet: pilotFixture.holdoutReferenceSet,
+      baselineCandidates: baselineFixture.candidates,
+      candidateCandidates: pilotFixture.candidateDevCandidates,
+      baselineHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
+      candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates.slice(0, 11),
+      observationWindows: pilotFixture.observationWindows,
+      evidenceMode: 'live_production',
+      evidenceSlots: {
+        deploymentVersion: {
+          status: 'verified',
+          releaseSha: 'abc1234',
+          deployedAtUtc: '2026-12-07T00:00:00.000Z',
+          operatorEmail: 'leak@example.com',
+        },
+        scheduledRuns: { status: 'verified', completedRuns: 2016, windowUtc: '2026-12-07/2026-12-14' },
+        consumerOutput: { status: 'verified', apiVerified: true, webhookVerified: true, mapRenderVerified: true },
+      },
+      recoveryScenarios: pilotFixture.recoveryScenarios,
+    });
+    assert.equal(holdoutRegressed.pipelineDecision.decision, 'rollback');
+    assert.ok(holdoutRegressed.pipelineDecision.reasons.includes('holdout_recall_regressed_vs_baseline'));
+    assert.equal(holdoutRegressed.sanitization.sanitized, false);
+    assert.equal(holdoutRegressed.productionRolloutDecision.decision, 'rollback');
+    assert.ok(holdoutRegressed.productionRolloutDecision.reasons.includes('evidence_sanitization_failed'));
+
+    const liveRegistry = structuredClone(registry);
+    const deRecord = liveRegistry.countries.find((c: { country: string }) => c.country === 'DE');
+    deRecord.verification.liveEvidence = {
+      scheduledIngestion: 'verified',
+      apiDelivery: 'verified',
+      webhookDelivery: 'verified',
+    };
+    const syntheticReport = evaluateBenchmark({
+      spec,
+      referenceSet: devReference,
+      candidates: baselineFixture.candidates,
+      observationWindows: baselineFixture.observationWindows,
+    });
+    syntheticReport.perCountry.DE = {
+      ...syntheticReport.perCountry.FR,
+      country: 'DE',
+      stageCounts: { ...syntheticReport.perCountry.FR.stageCounts, referenceEligible: 15 },
+      recall: { numerator: 13, denominator: 15, rate: 0.8667 },
+      precision: { numerator: 13, denominator: 13, rate: 1 },
+      duplicateRate: { numerator: 0, denominator: 13, rate: 0 },
+      localityAccuracy: { numerator: 13, denominator: 13, rate: 1 },
+      gate: { verdict: 'fail', reasons: ['unverified_promoted_as_confirmed'] },
+    };
+    const preservedFailure = evaluatePerCountryGates({
+      spec,
+      registry: liveRegistry,
+      benchmarkReport: syntheticReport,
+      complianceByCountry: { DE: { holdoutEvaluated: true } },
+      evidenceMode: 'live_production',
+    });
+    assert.equal(preservedFailure.perCountry.DE.devGate.verdict, 'fail');
+    assert.ok(preservedFailure.perCountry.DE.devGate.reasons.includes('unverified_promoted_as_confirmed'));
+
+    syntheticReport.perCountry.DE.gate = { verdict: 'pass', reasons: [] };
+    const blockedByFr = evaluatePerCountryGates({
+      spec,
+      registry: liveRegistry,
+      benchmarkReport: syntheticReport,
+      complianceByCountry: { DE: { holdoutEvaluated: true } },
+      evidenceMode: 'live_production',
+    });
+    assert.equal(blockedByFr.widerActivationBlocked, true);
+    assert.equal(blockedByFr.perCountry.DE.recommendedAction, 'hold');
+    assert.equal(blockedByFr.perCountry.DE.publicCoverageMetadataUpdateAllowed, false);
   });
 });

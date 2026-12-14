@@ -284,8 +284,16 @@ export function evaluatePerCountryGates({
       totalPrecisionDen += countryReport.precision.denominator;
     }
 
-    const complianceFlags = complianceByCountry[code] ?? {
+    const priorReasons = new Set([
+      ...(countryReport.gate?.reasons ?? []),
+      ...(holdoutReport?.gate?.reasons ?? []),
+    ]);
+    const complianceFlags = {
+      unverifiedPromotedAsConfirmed: priorReasons.has('unverified_promoted_as_confirmed'),
+      staleOrFailedNotDistinguished: priorReasons.has('stale_or_failed_not_distinguished_from_empty'),
+      holdoutContaminated: priorReasons.has('holdout_set_contaminated'),
       holdoutEvaluated: Boolean(holdoutReport && holdoutReport.stageCounts.referenceEligible > 0),
+      ...(complianceByCountry[code] ?? {}),
     };
     const devGate = evaluateCountryGate({
       countryReport,
@@ -346,7 +354,9 @@ export function evaluatePerCountryGates({
       : null,
   });
 
-  if (franceRegression.regressed) {
+  const widerActivationBlocked = franceRegression.regressed || perCountry.FR?.recommendedAction !== 'activate';
+
+  if (widerActivationBlocked) {
     for (const code of Object.keys(perCountry)) {
       if (code !== 'FR' && perCountry[code].recommendedAction === 'activate') {
         perCountry[code].recommendedAction = 'hold';
@@ -371,7 +381,7 @@ export function evaluatePerCountryGates({
       note: 'EU aggregate is informational only; no country inherits a pass from an EU average.',
     },
     franceRegression,
-    widerActivationBlocked: franceRegression.regressed || perCountry.FR?.recommendedAction !== 'activate',
+    widerActivationBlocked,
     perCountry,
   };
 }
@@ -456,17 +466,28 @@ export function deduplicateCrossBorderIncidents(
   const mergedGroups = [];
   let duplicateCount = 0;
 
-  for (const incident of incidents) {
+  const orderedIncidents = [...incidents].sort((a, b) => {
+    const ta = parseTimestampMs(a.occurredAt) ?? parseTimestampMs(a.publishedAt) ?? 0;
+    const tb = parseTimestampMs(b.occurredAt) ?? parseTimestampMs(b.publishedAt) ?? 0;
+    if (ta !== tb) return ta - tb;
+    return String(a.id).localeCompare(String(b.id));
+  });
+
+  for (const incident of orderedIncidents) {
     const incTime = parseTimestampMs(incident.occurredAt) ?? parseTimestampMs(incident.publishedAt);
     let target = null;
 
     for (const existing of canonical) {
-      if (incident.crossBorderKey && existing.crossBorderKey && incident.crossBorderKey === existing.crossBorderKey) {
-        target = existing;
-        break;
+      if (incident.crossBorderKey && existing.crossBorderKey) {
+        if (incident.crossBorderKey === existing.crossBorderKey) {
+          target = existing;
+          break;
+        }
+        continue;
       }
 
       if (incident.category !== existing.category) continue;
+      if ((existing.affectedCountries ?? [existing.country]).includes(incident.country)) continue;
 
       const existingTime = parseTimestampMs(existing.occurredAt) ?? parseTimestampMs(existing.publishedAt);
       if (incTime !== null && existingTime !== null && Math.abs(incTime - existingTime) > maxTimeDeltaMs) {
@@ -556,22 +577,27 @@ export function queryEuIncidents({
   const healthyCountries = [];
   const degradedCountries = [];
   const validEmptyCountries = [];
+  const unobservedOrInactiveCountries = [];
 
   for (const record of registry?.countries ?? []) {
     const code = record.country;
     if (acceptedOnly && record.activation?.state !== 'active') continue;
-    const health = countryHealth[code] ?? { status: 'ok' };
-    if (health.status === 'failed_or_unavailable' || health.status === 'stale') {
+    const explicitHealth = countryHealth[code];
+    if (explicitHealth?.status === 'failed_or_unavailable' || explicitHealth?.status === 'stale') {
       degradedCountries.push({
         country: code,
-        status: health.status,
-        reason: health.reason ?? null,
+        status: explicitHealth.status,
+        reason: explicitHealth.reason ?? null,
       });
-    } else {
+    } else if (explicitHealth?.status === 'ok') {
       healthyCountries.push(code);
       if (!countriesWithIncidents.has(code)) {
         validEmptyCountries.push(code);
       }
+    } else if (countriesWithIncidents.has(code)) {
+      healthyCountries.push(code);
+    } else {
+      unobservedOrInactiveCountries.push(code);
     }
   }
 
@@ -586,6 +612,7 @@ export function queryEuIncidents({
       healthyCountries,
       degradedCountries,
       validEmptyCountries,
+      unobservedOrInactiveCountries,
       outageIsolated: degradedCountries.length > 0 && healthyCountries.length > 0,
     },
   };

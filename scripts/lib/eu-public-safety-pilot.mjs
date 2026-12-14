@@ -541,17 +541,22 @@ export function evaluatePilotDecision({
   }
 
   const regressionReasons = [];
-  if (matchedInputDelta.dev.recall !== null && matchedInputDelta.dev.recall < -regressionTolerance) {
-    regressionReasons.push('dev_recall_regressed_vs_baseline');
-  }
-  if (matchedInputDelta.dev.precision !== null && matchedInputDelta.dev.precision < -regressionTolerance) {
-    regressionReasons.push('dev_precision_regressed_vs_baseline');
-  }
-  if (
-    matchedInputDelta.dev.localityAccuracy !== null
-    && matchedInputDelta.dev.localityAccuracy < -regressionTolerance
-  ) {
-    regressionReasons.push('dev_locality_regressed_vs_baseline');
+  for (const [splitName, delta] of [
+    ['dev', matchedInputDelta.dev],
+    ['holdout', matchedInputDelta.holdout],
+  ]) {
+    if (delta.recall !== null && delta.recall < -regressionTolerance) {
+      regressionReasons.push(`${splitName}_recall_regressed_vs_baseline`);
+    }
+    if (delta.precision !== null && delta.precision < -regressionTolerance) {
+      regressionReasons.push(`${splitName}_precision_regressed_vs_baseline`);
+    }
+    if (delta.localityAccuracy !== null && delta.localityAccuracy < -regressionTolerance) {
+      regressionReasons.push(`${splitName}_locality_regressed_vs_baseline`);
+    }
+    if (delta.duplicateRate !== null && delta.duplicateRate > regressionTolerance) {
+      regressionReasons.push(`${splitName}_duplicate_rate_regressed_vs_baseline`);
+    }
   }
 
   const pipelineReasons = [];
@@ -664,8 +669,10 @@ export function evaluatePilotDecision({
 
   report.sanitization = scanForDisallowedEvidence(report);
   if (!report.sanitization.sanitized) {
+    const nextDecision =
+      report.productionRolloutDecision.decision === 'rollback' ? 'rollback' : 'hold';
     report.productionRolloutDecision = {
-      decision: 'hold',
+      decision: nextDecision,
       widerRolloutAllowed: false,
       reasons: [...new Set([...report.productionRolloutDecision.reasons, 'evidence_sanitization_failed'])],
     };
