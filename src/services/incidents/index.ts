@@ -7,9 +7,10 @@ import {
   type ListIncidentsRequest,
   type ListIncidentsResponse,
 } from '@/generated/client/worldmonitor/incidents/v1/service_client';
+import { premiumFetch } from '@/services/premium-fetch';
 
 const client = new IncidentsServiceClient('', {
-  fetch: (...args) => globalThis.fetch(...args),
+  fetch: premiumFetch,
 });
 
 export function fetchIncidents(req: ListIncidentsRequest): Promise<ListIncidentsResponse> {
