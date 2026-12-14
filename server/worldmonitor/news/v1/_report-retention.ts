@@ -1,0 +1,1010 @@
+/**
+ * Pre-dashboard-cap report retention store (#12533).
+ *
+ * Captures eligible reports from RSS/Atom feeds BEFORE dashboard display caps
+ * (`ITEMS_PER_FEED = 5` and `MAX_ITEMS_PER_CATEGORY = 20`) and stores them in
+ * disjoint UTC-day Redis hashes so downstream API consumers and incident
+ * pipelines can read complete, rights-checked history without altering
+ * dashboard ranking, response sizes, or digest cache keys, and without
+ * triggering any upstream HTTP fetch per API request.
+ *
+ * Design invariants:
+ * - Publisher origin / geographicScope is NEVER treated as an event location
+ *   (`eventLocation` is always `null` at ingestion).
+ * - Writes are keyed deterministically by `(sourceId, canonicalUrl)` and
+ *   committed in bounded chunks; per-source checkpoints advance ONLY after all
+ *   chunks succeed, making replay after partial failure strictly idempotent.
+ * - Operator revocations (`REVOKED_URLS_KEY`) are enforced both at ingestion,
+ *   via explicit purge across active and historical day buckets, and fail-closed
+ *   on every read.
+ */
+
+import type {
+  EuPublicSafetySourceSpec,
+  SourceRightsPolicy,
+} from '../../../../shared/eu-public-safety-sources';
+import { readRevokedUrlSet, type RevocationRead } from '../../../_shared/digest-revocations';
+import { hashString } from '../../../_shared/hash';
+import { getCachedJson, isRedisConfigured, runRedisPipeline, setCachedJson } from '../../../_shared/redis';
+import { FUTURE_DATE_TOLERANCE_MS, resolveMaxAgeMs } from './_rss-cache';
+
+export const REPORT_RETENTION_KEY_PREFIX = 'news:report-retention:v1';
+export const DEFAULT_RETENTION_DAYS = 7;
+export const MAX_RETENTION_DAYS = 14;
+export const MAX_BACKFILL_ITEMS_PER_SOURCE = 100;
+export const STORAGE_BUDGET_BYTES_PER_DAY_BUCKET = 4 * 1024 * 1024;
+export const WRITE_CHUNK_SIZE = 25;
+export const BASE_RETRY_MS = 5 * 60 * 1000;
+export const MAX_RETRY_MS = 60 * 60 * 1000;
+export const MAX_TITLE_CHARS = 500;
+export const MAX_URL_CHARS = 2048;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const TRACKING_QUERY_PARAMS = new Set([
+  'at_medium',
+  'at_locale',
+  'at_campaign',
+  'fbclid',
+  'gclid',
+  'mc_cid',
+  'mc_eid',
+  'xtor',
+  'ref',
+]);
+
+const TIMEZONE_ABBREV_OFFSETS: Readonly<Record<string, string>> = Object.freeze({
+  CET: '+0100',
+  CEST: '+0200',
+  WET: '+0000',
+  WEST: '+0100',
+  EET: '+0200',
+  EEST: '+0300',
+});
+
+export type RetainedFrom =
+  | 'digest'
+  | 'beyond-feed-cap'
+  | 'beyond-category-cap'
+  | 'scheduled-ingestion';
+
+export type RejectionReason =
+  | 'missing_date'
+  | 'future_date'
+  | 'expired_age'
+  | 'malformed'
+  | 'disallowed_link'
+  | 'revoked'
+  | 'backfill_limit'
+  | 'rights_ineligible'
+  | 'storage_budget';
+
+export interface RetainedReport {
+  reportId: string;
+  sourceId: string;
+  category: string;
+  language: string;
+  canonicalUrl: string;
+  title: string;
+  permittedSnippet: string;
+  sourcePublishedAt: number;
+  ingestedAt: number;
+  correctionId: string | null;
+  revision: number;
+  geographicScope: readonly string[];
+  /** Always null at ingestion; publisher address/scope is never an event location. */
+  eventLocation: null;
+  rights: SourceRightsPolicy;
+  retainedFrom: RetainedFrom;
+}
+
+export interface ReportCandidate {
+  sourceId: string;
+  category: string;
+  language: string;
+  canonicalUrl: string;
+  title: string;
+  permittedSnippet: string;
+  sourcePublishedAt: number;
+  correctionId: string | null;
+  geographicScope: readonly string[];
+  rights: SourceRightsPolicy;
+  retainedFrom: RetainedFrom;
+}
+
+export interface IngestionCheckpoint {
+  sourceId: string;
+  lastRunAt: number;
+  lastSuccessAt: number | null;
+  lastPublishedAt: number | null;
+  consecutiveFailures: number;
+  retryAfterMs: number;
+  lagMs: number | null;
+  lastErrorCode: string | null;
+}
+
+export interface IngestionReconciliation {
+  runId: string;
+  startedAt: number;
+  finishedAt: number;
+  latencyMs: number;
+  inputCount: number;
+  rejectedCount: number;
+  rejectedByReason: Record<RejectionReason, number>;
+  duplicateCount: number;
+  updatedCorrectionCount: number;
+  storedCount: number;
+  upstreamFetchCount: number;
+}
+
+export interface ParsedRetentionBatch {
+  candidates: ReportCandidate[];
+  inputCount: number;
+  rejectedByReason: Record<RejectionReason, number>;
+  malformedFeed: boolean;
+}
+
+export interface RetentionStorageAdapter {
+  hgetAll(key: string): Promise<Record<string, string>>;
+  hsetChunk(key: string, entries: ReadonlyArray<readonly [string, string]>, ttlSeconds: number): Promise<void>;
+  hdel(key: string, fields: readonly string[]): Promise<number>;
+  getCheckpoint(sourceId: string): Promise<IngestionCheckpoint | null>;
+  setCheckpoint(checkpoint: IngestionCheckpoint, ttlSeconds: number): Promise<void>;
+  setLastRunMetrics?(metrics: IngestionReconciliation, ttlSeconds: number): Promise<void>;
+  getLastRunMetrics?(): Promise<IngestionReconciliation | null>;
+}
+
+export function reportDayBucketKey(utcDay: string): string {
+  return `${REPORT_RETENTION_KEY_PREFIX}:day:${utcDay}`;
+}
+
+export function reportCheckpointKey(sourceId: string): string {
+  return `${REPORT_RETENTION_KEY_PREFIX}:checkpoint:${hashString(sourceId)}`;
+}
+
+export function reportLastRunMetricsKey(): string {
+  return `${REPORT_RETENTION_KEY_PREFIX}:metrics:last-run`;
+}
+
+export function utcDayString(epochMs: number): string {
+  return new Date(epochMs).toISOString().slice(0, 10);
+}
+
+export function emptyRejectionCounts(): Record<RejectionReason, number> {
+  return {
+    missing_date: 0,
+    future_date: 0,
+    expired_age: 0,
+    malformed: 0,
+    disallowed_link: 0,
+    revoked: 0,
+    backfill_limit: 0,
+    rights_ineligible: 0,
+    storage_budget: 0,
+  };
+}
+
+export function computeReportId(sourceId: string, canonicalUrl: string): string {
+  return hashString(`${sourceId}\n${canonicalUrl}`);
+}
+
+export function decodeXmlEntities(raw: string): string {
+  const named: Record<string, string> = {
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    apos: "'",
+    nbsp: ' ',
+    rsquo: '\u2019',
+    lsquo: '\u2018',
+    rdquo: '\u201D',
+    ldquo: '\u201C',
+    laquo: '\u00AB',
+    raquo: '\u00BB',
+    ndash: '\u2013',
+    mdash: '\u2014',
+    hellip: '\u2026',
+    euro: '\u20AC',
+    eacute: '\u00E9',
+    egrave: '\u00E8',
+    ecirc: '\u00EA',
+    agrave: '\u00E0',
+    ccedil: '\u00E7',
+    ocirc: '\u00F4',
+    ucirc: '\u00FB',
+    ugrave: '\u00F9',
+    icirc: '\u00EE',
+    iuml: '\u00EF',
+    oelig: '\u0153',
+  };
+  return raw
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
+      const cp = Number.parseInt(hex, 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const cp = Number.parseInt(dec, 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&([a-zA-Z]+);/g, (match, name: string) => named[name.toLowerCase()] ?? match);
+}
+
+export function normalizeText(raw: string, maxChars: number): string {
+  const cleaned = decodeXmlEntities(raw)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .normalize('NFC');
+  if (cleaned.length <= maxChars) return cleaned;
+  return cleaned.slice(0, maxChars).trimEnd();
+}
+
+export function canonicalizeReportUrl(raw: string): string | null {
+  const trimmed = decodeXmlEntities(raw).trim();
+  if (!trimmed) return null;
+  const unwrapped = trimmed.replace(/^https?:\/\/[^/?#*]+\/[^*?#]*\*(?=https?:\/\/)/i, '');
+  if (!/^https?:\/\//i.test(unwrapped)) return null;
+  try {
+    const url = new URL(unwrapped);
+    if (url.username || url.password) return null;
+    url.hash = '';
+    for (const key of [...url.searchParams.keys()]) {
+      const lower = key.toLowerCase();
+      if (lower.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(lower)) {
+        url.searchParams.delete(key);
+      }
+    }
+    url.searchParams.sort();
+    const href = url.href;
+    return href.length <= MAX_URL_CHARS ? href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parses RFC 2822, ISO-8601, and European timezone abbreviations (CET/CEST).
+ * Fails closed on missing, unparseable, or future-beyond-tolerance timestamps.
+ */
+export function parseSourceTimestamp(
+  raw: string,
+  nowMs: number,
+  maxAgeMs: number = resolveMaxAgeMs(),
+): { ok: true; timestampMs: number } | { ok: false; reason: 'missing_date' | 'future_date' | 'expired_age' } {
+  const trimmed = decodeXmlEntities(raw).trim();
+  if (!trimmed) return { ok: false, reason: 'missing_date' };
+  const normalizedZone = trimmed.replace(/\b(CET|CEST|WET|WEST|EET|EEST)\b/g, (abbr) =>
+    TIMEZONE_ABBREV_OFFSETS[abbr] ?? abbr,
+  );
+  const parsedMs = new Date(normalizedZone).getTime();
+  if (Number.isNaN(parsedMs) || parsedMs <= 0) return { ok: false, reason: 'missing_date' };
+  if (parsedMs > nowMs + FUTURE_DATE_TOLERANCE_MS) return { ok: false, reason: 'future_date' };
+  const clampedMs = Math.min(parsedMs, nowMs);
+  if (maxAgeMs > 0 && clampedMs < nowMs - maxAgeMs) return { ok: false, reason: 'expired_age' };
+  return { ok: true, timestampMs: clampedMs };
+}
+
+function extractXmlTag(block: string, tag: string): string {
+  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
+  const match = block.match(re);
+  return match?.[1]?.trim() ?? '';
+}
+
+function extractAtomLink(block: string): string {
+  const alternate = block.match(/<link\b[^<>]*rel=["']alternate["'][^<>]*href=["']([^"']+)["']/i)
+    ?? block.match(/<link\b[^<>]*href=["']([^"']+)["'][^<>]*rel=["']alternate["']/i)
+    ?? block.match(/<link\b[^<>]*href=["']([^"']+)["']/i);
+  return alternate?.[1]?.trim() ?? '';
+}
+
+function isHostAllowedForSource(canonicalUrl: string, allowedHosts: readonly string[]): boolean {
+  if (allowedHosts.length === 0) return true;
+  try {
+    const hostname = new URL(canonicalUrl).hostname.toLowerCase();
+    return allowedHosts.some((allowed) => {
+      const norm = allowed.toLowerCase();
+      return hostname === norm || hostname.endsWith(`.${norm}`);
+    });
+  } catch {
+    return false;
+  }
+}
+
+export function parseFeedReportsForRetention(
+  xml: string,
+  source: EuPublicSafetySourceSpec,
+  opts: {
+    nowMs?: number;
+    maxAgeMs?: number;
+    maxBackfillItems?: number;
+    retainedFrom?: RetainedFrom;
+  } = {},
+): ParsedRetentionBatch {
+  const nowMs = opts.nowMs ?? Date.now();
+  const maxAgeMs = opts.maxAgeMs ?? resolveMaxAgeMs();
+  const maxBackfill = Math.max(1, Math.min(opts.maxBackfillItems ?? MAX_BACKFILL_ITEMS_PER_SOURCE, MAX_BACKFILL_ITEMS_PER_SOURCE));
+  const retainedFrom = opts.retainedFrom ?? 'scheduled-ingestion';
+  const rejectedByReason = emptyRejectionCounts();
+
+  if (typeof xml !== 'string' || !xml.trim()) {
+    return { candidates: [], inputCount: 0, rejectedByReason, malformedFeed: true };
+  }
+
+  const trimmed = xml.trim();
+  const looksLikeFeed = /<(?:rss|feed|rdf:rdf)\b/i.test(trimmed.slice(0, 2048));
+  const itemMatches = [...trimmed.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].map((m) => m[1] ?? '');
+  const isAtom = itemMatches.length === 0;
+  const blocks = isAtom
+    ? [...trimmed.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)].map((m) => m[1] ?? '')
+    : itemMatches;
+
+  if (!looksLikeFeed && blocks.length === 0) {
+    return { candidates: [], inputCount: 0, rejectedByReason, malformedFeed: true };
+  }
+  if (blocks.length === 0) {
+    return { candidates: [], inputCount: 0, rejectedByReason, malformedFeed: false };
+  }
+
+  const validCandidates: ReportCandidate[] = [];
+  for (const block of blocks) {
+    if (!source.rights.commercialRedistribution) {
+      rejectedByReason.rights_ineligible++;
+      continue;
+    }
+
+    const rawTitle = extractXmlTag(block, 'title');
+    const title = normalizeText(rawTitle, MAX_TITLE_CHARS);
+    const rawLink = isAtom ? extractAtomLink(block) : extractXmlTag(block, 'link');
+    const canonicalUrl = canonicalizeReportUrl(rawLink);
+
+    if (!title || !canonicalUrl) {
+      rejectedByReason.malformed++;
+      continue;
+    }
+
+    if (!isHostAllowedForSource(canonicalUrl, source.allowedLinkHosts)) {
+      rejectedByReason.disallowed_link++;
+      continue;
+    }
+
+    const rawDate = isAtom
+      ? extractXmlTag(block, 'updated') || extractXmlTag(block, 'published')
+      : extractXmlTag(block, 'pubDate') || extractXmlTag(block, 'dc:date') || extractXmlTag(block, 'published');
+    const parsedDate = parseSourceTimestamp(rawDate, nowMs, maxAgeMs);
+    if (!parsedDate.ok) {
+      rejectedByReason[parsedDate.reason]++;
+      continue;
+    }
+
+    const rawGuid = isAtom ? extractXmlTag(block, 'id') : extractXmlTag(block, 'guid');
+    const correctionId = rawGuid ? normalizeText(rawGuid, 256) || null : null;
+
+    const rawDesc = isAtom
+      ? extractXmlTag(block, 'summary') || extractXmlTag(block, 'content')
+      : extractXmlTag(block, 'description') || extractXmlTag(block, 'content:encoded');
+    const permittedSnippet = source.rights.snippetAllowed && rawDesc
+      ? normalizeText(rawDesc, source.rights.maxSnippetChars)
+      : '';
+
+    validCandidates.push({
+      sourceId: source.sourceId,
+      category: source.category,
+      language: source.language,
+      canonicalUrl,
+      title,
+      permittedSnippet,
+      sourcePublishedAt: parsedDate.timestampMs,
+      correctionId,
+      geographicScope: source.geographicScope,
+      rights: source.rights,
+      retainedFrom,
+    });
+  }
+
+  validCandidates.sort((a, b) => b.sourcePublishedAt - a.sourcePublishedAt || a.canonicalUrl.localeCompare(b.canonicalUrl));
+
+  let kept = validCandidates;
+  if (validCandidates.length > maxBackfill) {
+    rejectedByReason.backfill_limit += validCandidates.length - maxBackfill;
+    kept = validCandidates.slice(0, maxBackfill);
+  }
+
+  return {
+    candidates: kept,
+    inputCount: blocks.length,
+    rejectedByReason,
+    malformedFeed: false,
+  };
+}
+
+export function computeRetryBackoffMs(consecutiveFailures: number): number {
+  if (consecutiveFailures <= 0) return 0;
+  const exponent = Math.min(consecutiveFailures - 1, 6);
+  return Math.min(BASE_RETRY_MS * (2 ** exponent), MAX_RETRY_MS);
+}
+
+export async function recordSourceFailure(
+  sourceId: string,
+  errorCode: string,
+  nowMs: number,
+  store: RetentionStorageAdapter,
+): Promise<IngestionCheckpoint> {
+  const prev = await store.getCheckpoint(sourceId);
+  const consecutiveFailures = (prev?.consecutiveFailures ?? 0) + 1;
+  const checkpoint: IngestionCheckpoint = {
+    sourceId,
+    lastRunAt: nowMs,
+    lastSuccessAt: prev?.lastSuccessAt ?? null,
+    lastPublishedAt: prev?.lastPublishedAt ?? null,
+    consecutiveFailures,
+    retryAfterMs: computeRetryBackoffMs(consecutiveFailures),
+    lagMs: prev?.lastPublishedAt != null ? Math.max(0, nowMs - prev.lastPublishedAt) : null,
+    lastErrorCode: errorCode,
+  };
+  await store.setCheckpoint(checkpoint, (MAX_RETENTION_DAYS + 1) * 86400);
+  return checkpoint;
+}
+
+export async function ingestReports(
+  batch: {
+    sourceId: string;
+    candidates: readonly ReportCandidate[];
+    preRejectedByReason?: Partial<Record<RejectionReason, number>>;
+    inputCount?: number;
+    upstreamFetchCount?: number;
+  },
+  store: RetentionStorageAdapter,
+  opts: {
+    nowMs?: number;
+    runId?: string;
+    revokedRead?: RevocationRead;
+    storageBudgetBytes?: number;
+    chunkSize?: number;
+  } = {},
+): Promise<{ reconciliation: IngestionReconciliation; checkpoint: IngestionCheckpoint }> {
+  const startedAt = opts.nowMs ?? Date.now();
+  const runId = opts.runId ?? `run-${startedAt}-${hashString(batch.sourceId).slice(0, 8)}`;
+  const storageBudgetBytes = opts.storageBudgetBytes ?? STORAGE_BUDGET_BYTES_PER_DAY_BUCKET;
+  const chunkSize = Math.max(1, opts.chunkSize ?? WRITE_CHUNK_SIZE);
+
+  const revoked = opts.revokedRead ?? await readRevokedUrlSet({ fresh: true });
+  if (!revoked.readable) {
+    throw new Error('Cannot ingest retained reports while revocation set is unreadable');
+  }
+
+  const rejectedByReason = emptyRejectionCounts();
+  if (batch.preRejectedByReason) {
+    for (const [reason, count] of Object.entries(batch.preRejectedByReason)) {
+      if (reason in rejectedByReason && typeof count === 'number' && count > 0) {
+        rejectedByReason[reason as RejectionReason] += count;
+      }
+    }
+  }
+
+  // Group candidates by UTC day bucket so each bucket is read once and written in deterministic chunks.
+  const byBucket = new Map<string, ReportCandidate[]>();
+  for (const candidate of batch.candidates) {
+    if (!candidate.rights.commercialRedistribution) {
+      rejectedByReason.rights_ineligible++;
+      continue;
+    }
+    if (revoked.urls.has(candidate.canonicalUrl)) {
+      rejectedByReason.revoked++;
+      continue;
+    }
+    const day = utcDayString(candidate.sourcePublishedAt);
+    const list = byBucket.get(day);
+    if (list) list.push(candidate);
+    else byBucket.set(day, [candidate]);
+  }
+
+  let duplicateCount = 0;
+  let updatedCorrectionCount = 0;
+  let storedCount = 0;
+  let newestPublishedAt: number | null = null;
+
+  for (const [day, candidates] of byBucket.entries()) {
+    const bucketKey = reportDayBucketKey(day);
+    const existingRaw = await store.hgetAll(bucketKey);
+    let bucketBytes = 0;
+    const existingById = new Map<string, RetainedReport>();
+
+    for (const [field, rawJson] of Object.entries(existingRaw)) {
+      bucketBytes += Buffer.byteLength(field, 'utf8') + Buffer.byteLength(rawJson, 'utf8');
+      try {
+        existingById.set(field, JSON.parse(rawJson) as RetainedReport);
+      } catch {
+        // Ignore corrupted legacy entries; a new write with the same reportId will heal them.
+      }
+    }
+
+    const toWrite: Array<readonly [string, string]> = [];
+    let maxRetentionDays = DEFAULT_RETENTION_DAYS;
+    const seenInBatch = new Set<string>();
+
+    for (const candidate of candidates) {
+      const reportId = computeReportId(candidate.sourceId, candidate.canonicalUrl);
+      if (seenInBatch.has(reportId)) {
+        duplicateCount++;
+        continue;
+      }
+      seenInBatch.add(reportId);
+
+      const retentionDays = Math.max(1, Math.min(candidate.rights.retentionDays, MAX_RETENTION_DAYS));
+      if (retentionDays > maxRetentionDays) maxRetentionDays = retentionDays;
+
+      const existing = existingById.get(reportId);
+      if (existing) {
+        const sameContent =
+          existing.title === candidate.title &&
+          existing.permittedSnippet === candidate.permittedSnippet &&
+          existing.correctionId === candidate.correctionId &&
+          existing.sourcePublishedAt === candidate.sourcePublishedAt;
+        if (sameContent) {
+          duplicateCount++;
+          if (newestPublishedAt === null || candidate.sourcePublishedAt > newestPublishedAt) {
+            newestPublishedAt = candidate.sourcePublishedAt;
+          }
+          continue;
+        }
+      }
+
+      const record: RetainedReport = {
+        reportId,
+        sourceId: candidate.sourceId,
+        category: candidate.category,
+        language: candidate.language,
+        canonicalUrl: candidate.canonicalUrl,
+        title: candidate.title,
+        permittedSnippet: candidate.rights.snippetAllowed
+          ? candidate.permittedSnippet.slice(0, candidate.rights.maxSnippetChars)
+          : '',
+        sourcePublishedAt: candidate.sourcePublishedAt,
+        ingestedAt: startedAt,
+        correctionId: candidate.correctionId,
+        revision: existing ? existing.revision + 1 : 1,
+        geographicScope: candidate.geographicScope,
+        eventLocation: null,
+        rights: candidate.rights,
+        retainedFrom: candidate.retainedFrom,
+      };
+
+      const serialized = JSON.stringify(record);
+      const addedBytes = Buffer.byteLength(reportId, 'utf8') + Buffer.byteLength(serialized, 'utf8');
+      if (!existing && bucketBytes + addedBytes > storageBudgetBytes) {
+        rejectedByReason.storage_budget++;
+        continue;
+      }
+
+      bucketBytes += addedBytes;
+      toWrite.push([reportId, serialized]);
+      if (existing) updatedCorrectionCount++;
+      else storedCount++;
+
+      if (newestPublishedAt === null || candidate.sourcePublishedAt > newestPublishedAt) {
+        newestPublishedAt = candidate.sourcePublishedAt;
+      }
+    }
+
+    const ttlSeconds = (maxRetentionDays + 1) * 86400;
+    for (let i = 0; i < toWrite.length; i += chunkSize) {
+      const chunk = toWrite.slice(i, i + chunkSize);
+      await store.hsetChunk(bucketKey, chunk, ttlSeconds);
+    }
+  }
+
+  const finishedAt = Date.now();
+  const prevCheckpoint = await store.getCheckpoint(batch.sourceId);
+  const effectiveLastPublishedAt =
+    newestPublishedAt !== null && prevCheckpoint?.lastPublishedAt != null
+      ? Math.max(newestPublishedAt, prevCheckpoint.lastPublishedAt)
+      : newestPublishedAt ?? prevCheckpoint?.lastPublishedAt ?? null;
+
+  // Checkpoint advances ONLY after every chunk write succeeded.
+  const checkpoint: IngestionCheckpoint = {
+    sourceId: batch.sourceId,
+    lastRunAt: startedAt,
+    lastSuccessAt: startedAt,
+    lastPublishedAt: effectiveLastPublishedAt,
+    consecutiveFailures: 0,
+    retryAfterMs: 0,
+    lagMs: effectiveLastPublishedAt !== null ? Math.max(0, startedAt - effectiveLastPublishedAt) : null,
+    lastErrorCode: null,
+  };
+  await store.setCheckpoint(checkpoint, (MAX_RETENTION_DAYS + 1) * 86400);
+
+  const rejectedCount = Object.values(rejectedByReason).reduce((sum, n) => sum + n, 0);
+  const derivedInputCount = rejectedCount + duplicateCount + updatedCorrectionCount + storedCount;
+  const reconciliation: IngestionReconciliation = {
+    runId,
+    startedAt,
+    finishedAt,
+    latencyMs: Math.max(0, finishedAt - startedAt),
+    inputCount: batch.inputCount ?? derivedInputCount,
+    rejectedCount,
+    rejectedByReason,
+    duplicateCount,
+    updatedCorrectionCount,
+    storedCount,
+    upstreamFetchCount: batch.upstreamFetchCount ?? 0,
+  };
+
+  if (store.setLastRunMetrics) {
+    await store.setLastRunMetrics(reconciliation, (MAX_RETENTION_DAYS + 1) * 86400);
+  }
+
+  return { reconciliation, checkpoint };
+}
+
+export function listRetentionDays(nowMs: number, days: number): string[] {
+  const clampedDays = Math.max(1, Math.min(days, MAX_RETENTION_DAYS));
+  const result: string[] = [];
+  for (let offset = 0; offset <= clampedDays; offset++) {
+    result.push(utcDayString(nowMs - offset * DAY_MS));
+  }
+  return result;
+}
+
+export async function purgeRevokedReports(
+  revokedUrls: ReadonlySet<string>,
+  store: RetentionStorageAdapter,
+  opts: { nowMs?: number; retentionDays?: number } = {},
+): Promise<{ purgedCount: number; scannedBuckets: number }> {
+  if (revokedUrls.size === 0) return { purgedCount: 0, scannedBuckets: 0 };
+  const nowMs = opts.nowMs ?? Date.now();
+  const days = listRetentionDays(nowMs, opts.retentionDays ?? MAX_RETENTION_DAYS);
+  let purgedCount = 0;
+
+  for (const day of days) {
+    const key = reportDayBucketKey(day);
+    const raw = await store.hgetAll(key);
+    const toDelete: string[] = [];
+    for (const [field, json] of Object.entries(raw)) {
+      try {
+        const parsed = JSON.parse(json) as Partial<RetainedReport>;
+        if (typeof parsed.canonicalUrl === 'string' && revokedUrls.has(parsed.canonicalUrl)) {
+          toDelete.push(field);
+        }
+      } catch {
+        // Leave non-JSON entries untouched.
+      }
+    }
+    if (toDelete.length > 0) {
+      purgedCount += await store.hdel(key, toDelete);
+    }
+  }
+
+  return { purgedCount, scannedBuckets: days.length };
+}
+
+export interface RetainedReportQuery {
+  sourceIds?: readonly string[];
+  languages?: readonly string[];
+  geographicScope?: string;
+  sinceMs?: number;
+  untilMs?: number;
+  retentionDays?: number;
+  limit?: number;
+}
+
+export interface RetainedReportReadResult {
+  reports: RetainedReport[];
+  state: 'complete' | 'unavailable';
+  readAt: string;
+  upstreamFetchCount: 0;
+}
+
+/**
+ * Reads retained reports strictly from Redis day buckets (zero upstream HTTP
+ * fetches). Fails closed whenever operator revocations cannot be read.
+ */
+export async function readRetainedReports(
+  query: RetainedReportQuery,
+  store: RetentionStorageAdapter,
+  opts: { nowMs?: number; revokedRead?: RevocationRead } = {},
+): Promise<RetainedReportReadResult> {
+  const nowMs = opts.nowMs ?? Date.now();
+  const readAt = new Date(nowMs).toISOString();
+  const revoked = opts.revokedRead ?? await readRevokedUrlSet();
+  if (!revoked.readable) {
+    return { reports: [], state: 'unavailable', readAt, upstreamFetchCount: 0 };
+  }
+
+  const days = listRetentionDays(nowMs, query.retentionDays ?? DEFAULT_RETENTION_DAYS);
+  const sourceFilter = query.sourceIds?.length ? new Set(query.sourceIds) : null;
+  const langFilter = query.languages?.length ? new Set(query.languages.map((l) => l.toLowerCase())) : null;
+  const scopeFilter = query.geographicScope?.trim().toUpperCase() || null;
+  const sinceMs = query.sinceMs ?? 0;
+  const untilMs = query.untilMs ?? Number.MAX_SAFE_INTEGER;
+  const limit = Math.max(1, Math.min(query.limit ?? 500, 2000));
+
+  const deduped = new Map<string, RetainedReport>();
+  for (const day of days) {
+    const raw = await store.hgetAll(reportDayBucketKey(day));
+    for (const json of Object.values(raw)) {
+      let item: RetainedReport;
+      try {
+        item = JSON.parse(json) as RetainedReport;
+      } catch {
+        continue;
+      }
+      if (!item || typeof item.canonicalUrl !== 'string' || revoked.urls.has(item.canonicalUrl)) continue;
+      if (!item.rights?.commercialRedistribution) continue;
+      if (sourceFilter && !sourceFilter.has(item.sourceId)) continue;
+      if (langFilter && !langFilter.has(item.language.toLowerCase())) continue;
+      if (scopeFilter && !item.geographicScope.some((code) => code.toUpperCase() === scopeFilter || code.toUpperCase().startsWith(`${scopeFilter}-`))) {
+        continue;
+      }
+      if (item.sourcePublishedAt < sinceMs || item.sourcePublishedAt > untilMs) continue;
+
+      const existing = deduped.get(item.reportId);
+      if (!existing || item.revision > existing.revision || item.ingestedAt > existing.ingestedAt) {
+        deduped.set(item.reportId, item);
+      }
+    }
+  }
+
+  const reports = [...deduped.values()]
+    .sort((a, b) => b.sourcePublishedAt - a.sourcePublishedAt || a.reportId.localeCompare(b.reportId))
+    .slice(0, limit);
+
+  return {
+    reports,
+    state: 'complete',
+    readAt,
+    upstreamFetchCount: 0,
+  };
+}
+
+export interface ScheduledSourceRunResult {
+  sourceId: string;
+  status: 'ok' | 'skipped-backoff' | 'malformed' | 'fetch-error';
+  reconciliation: IngestionReconciliation | null;
+  checkpoint: IngestionCheckpoint;
+  errorCode: string | null;
+}
+
+export interface ScheduledIngestionSummary {
+  runId: string;
+  startedAt: number;
+  finishedAt: number;
+  latencyMs: number;
+  upstreamFetchCount: number;
+  purgedRevokedCount: number;
+  inputCount: number;
+  rejectedCount: number;
+  rejectedByReason: Record<RejectionReason, number>;
+  duplicateCount: number;
+  updatedCorrectionCount: number;
+  storedCount: number;
+  sources: ScheduledSourceRunResult[];
+}
+
+export type FetchFeedXml = (
+  feedUrl: string,
+  signal: AbortSignal,
+) => Promise<{ ok: true; xml: string } | { ok: false; errorCode: string }>;
+
+/**
+ * Independent scheduled ingestion runner for EU public safety & local sources.
+ * Runs decoupled from dashboard requests, honors per-source retry backoff on
+ * provider downtime, purges operator-revoked URLs across active and historical
+ * buckets, and reconciles input/rejected/duplicate/correction/stored counts.
+ */
+export async function runScheduledReportIngestion(
+  sources: readonly EuPublicSafetySourceSpec[],
+  fetchXml: FetchFeedXml,
+  store: RetentionStorageAdapter,
+  opts: {
+    nowMs?: number;
+    runId?: string;
+    revokedRead?: RevocationRead;
+    perFeedTimeoutMs?: number;
+    storageBudgetBytes?: number;
+    chunkSize?: number;
+  } = {},
+): Promise<ScheduledIngestionSummary> {
+  const startedAt = opts.nowMs ?? Date.now();
+  const runId = opts.runId ?? `sched-${startedAt}`;
+  const perFeedTimeoutMs = opts.perFeedTimeoutMs ?? 12_000;
+
+  const revoked = opts.revokedRead ?? await readRevokedUrlSet({ fresh: true });
+  if (!revoked.readable) {
+    throw new Error('Cannot run scheduled report ingestion while revocation set is unreadable');
+  }
+
+  const purgeResult = await purgeRevokedReports(revoked.urls, store, { nowMs: startedAt });
+  const rejectedByReason = emptyRejectionCounts();
+  const sourceResults: ScheduledSourceRunResult[] = [];
+  let upstreamFetchCount = 0;
+  let inputCount = 0;
+  let duplicateCount = 0;
+  let updatedCorrectionCount = 0;
+  let storedCount = 0;
+
+  for (const source of sources) {
+    const prev = await store.getCheckpoint(source.sourceId);
+    if (prev && prev.retryAfterMs > 0 && startedAt < prev.lastRunAt + prev.retryAfterMs) {
+      sourceResults.push({
+        sourceId: source.sourceId,
+        status: 'skipped-backoff',
+        reconciliation: null,
+        checkpoint: prev,
+        errorCode: prev.lastErrorCode,
+      });
+      continue;
+    }
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), perFeedTimeoutMs);
+    let fetched: { ok: true; xml: string } | { ok: false; errorCode: string };
+    try {
+      upstreamFetchCount++;
+      fetched = await fetchXml(source.feedUrl, ctrl.signal);
+    } catch (err) {
+      const code = err instanceof Error ? err.name || 'FETCH_ERROR' : 'FETCH_ERROR';
+      fetched = { ok: false, errorCode: code };
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!fetched.ok) {
+      const checkpoint = await recordSourceFailure(source.sourceId, fetched.errorCode, startedAt, store);
+      sourceResults.push({
+        sourceId: source.sourceId,
+        status: 'fetch-error',
+        reconciliation: null,
+        checkpoint,
+        errorCode: fetched.errorCode,
+      });
+      continue;
+    }
+
+    const parsed = parseFeedReportsForRetention(fetched.xml, source, {
+      nowMs: startedAt,
+      retainedFrom: 'scheduled-ingestion',
+    });
+
+    if (parsed.malformedFeed) {
+      const checkpoint = await recordSourceFailure(source.sourceId, 'MALFORMED_FEED', startedAt, store);
+      sourceResults.push({
+        sourceId: source.sourceId,
+        status: 'malformed',
+        reconciliation: null,
+        checkpoint,
+        errorCode: 'MALFORMED_FEED',
+      });
+      continue;
+    }
+
+    const { reconciliation, checkpoint } = await ingestReports(
+      {
+        sourceId: source.sourceId,
+        candidates: parsed.candidates,
+        preRejectedByReason: parsed.rejectedByReason,
+        inputCount: parsed.inputCount,
+        upstreamFetchCount: 1,
+      },
+      store,
+      {
+        nowMs: startedAt,
+        runId: `${runId}:${source.sourceId}`,
+        revokedRead: revoked,
+        storageBudgetBytes: opts.storageBudgetBytes,
+        chunkSize: opts.chunkSize,
+      },
+    );
+
+    inputCount += reconciliation.inputCount;
+    duplicateCount += reconciliation.duplicateCount;
+    updatedCorrectionCount += reconciliation.updatedCorrectionCount;
+    storedCount += reconciliation.storedCount;
+    for (const reason of Object.keys(rejectedByReason) as RejectionReason[]) {
+      rejectedByReason[reason] += reconciliation.rejectedByReason[reason];
+    }
+
+    sourceResults.push({
+      sourceId: source.sourceId,
+      status: 'ok',
+      reconciliation,
+      checkpoint,
+      errorCode: null,
+    });
+  }
+
+  const finishedAt = Date.now();
+  const rejectedCount = Object.values(rejectedByReason).reduce((sum, n) => sum + n, 0);
+  const summary: ScheduledIngestionSummary = {
+    runId,
+    startedAt,
+    finishedAt,
+    latencyMs: Math.max(0, finishedAt - startedAt),
+    upstreamFetchCount,
+    purgedRevokedCount: purgeResult.purgedCount,
+    inputCount,
+    rejectedCount,
+    rejectedByReason,
+    duplicateCount,
+    updatedCorrectionCount,
+    storedCount,
+    sources: sourceResults,
+  };
+
+  if (store.setLastRunMetrics) {
+    await store.setLastRunMetrics(
+      {
+        runId: summary.runId,
+        startedAt: summary.startedAt,
+        finishedAt: summary.finishedAt,
+        latencyMs: summary.latencyMs,
+        inputCount: summary.inputCount,
+        rejectedCount: summary.rejectedCount,
+        rejectedByReason: summary.rejectedByReason,
+        duplicateCount: summary.duplicateCount,
+        updatedCorrectionCount: summary.updatedCorrectionCount,
+        storedCount: summary.storedCount,
+        upstreamFetchCount: summary.upstreamFetchCount,
+      },
+      (MAX_RETENTION_DAYS + 1) * 86400,
+    );
+  }
+
+  return summary;
+}
+
+/**
+ * Production Upstash Redis storage adapter reusing `server/_shared/redis.ts`.
+ */
+export function createRedisReportRetentionStore(): RetentionStorageAdapter {
+  return {
+    async hgetAll(key: string): Promise<Record<string, string>> {
+      if (!isRedisConfigured()) return {};
+      const res = await runRedisPipeline([['HGETALL', key]]);
+      const raw = res[0]?.result;
+      if (Array.isArray(raw)) {
+        const out: Record<string, string> = {};
+        for (let i = 0; i + 1 < raw.length; i += 2) {
+          out[String(raw[i])] = String(raw[i + 1]);
+        }
+        return out;
+      }
+      if (raw && typeof raw === 'object') {
+        return raw as Record<string, string>;
+      }
+      return {};
+    },
+    async hsetChunk(key: string, entries: ReadonlyArray<readonly [string, string]>, ttlSeconds: number): Promise<void> {
+      if (!isRedisConfigured() || entries.length === 0) return;
+      const args: Array<string | number> = ['HSET', key];
+      for (const [field, value] of entries) args.push(field, value);
+      const res = await runRedisPipeline([args, ['EXPIRE', key, ttlSeconds]]);
+      if (res.length !== 2 || res.some((r) => r?.error)) {
+        throw new Error(`Redis HSET chunk failed for ${key}`);
+      }
+    },
+    async hdel(key: string, fields: readonly string[]): Promise<number> {
+      if (!isRedisConfigured() || fields.length === 0) return 0;
+      const res = await runRedisPipeline([['HDEL', key, ...fields]]);
+      const deleted = Number(res[0]?.result ?? 0);
+      return Number.isFinite(deleted) ? deleted : 0;
+    },
+    async getCheckpoint(sourceId: string): Promise<IngestionCheckpoint | null> {
+      if (!isRedisConfigured()) return null;
+      return (await getCachedJson(reportCheckpointKey(sourceId))) as IngestionCheckpoint | null;
+    },
+    async setCheckpoint(checkpoint: IngestionCheckpoint, ttlSeconds: number): Promise<void> {
+      if (!isRedisConfigured()) return;
+      await setCachedJson(reportCheckpointKey(checkpoint.sourceId), checkpoint, ttlSeconds);
+    },
+    async setLastRunMetrics(metrics: IngestionReconciliation, ttlSeconds: number): Promise<void> {
+      if (!isRedisConfigured()) return;
+      await setCachedJson(reportLastRunMetricsKey(), metrics, ttlSeconds);
+    },
+    async getLastRunMetrics(): Promise<IngestionReconciliation | null> {
+      if (!isRedisConfigured()) return null;
+      return (await getCachedJson(reportLastRunMetricsKey())) as IngestionReconciliation | null;
+    },
+  };
+}

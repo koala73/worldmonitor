@@ -18,6 +18,7 @@ import {
   readCachedJson,
   runRedisPipeline,
   runRedisTransaction,
+  isRedisConfigured,
   REDIS_PIPELINE_TIMEOUT_MS,
 } from '../../../_shared/redis';
 // @ts-expect-error — JS module, no declaration file
@@ -43,6 +44,12 @@ import {
   type FailedDigestAttempt,
   type LastGoodRead,
 } from './_lastgood-store';
+import { getEuPublicSafetySourceByUrl } from '../../../../shared/eu-public-safety-sources';
+import {
+  createRedisReportRetentionStore,
+  ingestReports,
+  parseFeedReportsForRetention,
+} from './_report-retention';
 import { markNoCacheResponse, setResponseHeader } from '../../../_shared/response-headers';
 import { getUsageScope } from '../../../_shared/usage';
 import { sha256Hex } from '../../../_shared/hash';
@@ -1293,6 +1300,32 @@ const CACHE_TTL_COUNTRY_S = CACHE_TTL_HEALTHY_S * 2;
  * readers would then drop the pool. Returns the feed entry as stored, which is
  * what a cache hit returns.
  */
+async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: number): Promise<void> {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !isRedisConfigured()) return;
+  const spec = getEuPublicSafetySourceByUrl(feedUrl);
+  if (!spec) return;
+  try {
+    const parsed = parseFeedReportsForRetention(xml, spec, {
+      nowMs,
+      retainedFrom: 'beyond-feed-cap',
+    });
+    if (parsed.malformedFeed || parsed.candidates.length === 0) return;
+    const revokedRead = await readRevokedUrlSet();
+    await ingestReports(
+      {
+        sourceId: spec.sourceId,
+        candidates: parsed.candidates,
+        preRejectedByReason: parsed.rejectedByReason,
+        inputCount: parsed.inputCount,
+      },
+      createRedisReportRetentionStore(),
+      { nowMs, revokedRead },
+    );
+  } catch (err) {
+    console.warn(`[report-retention] pre-cap capture failed source=${spec.sourceId}:`, err instanceof Error ? err.message : String(err));
+  }
+}
+
 async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseResult, ttlSeconds: number): Promise<ParseResult> {
   const feedKey = rssFeedCacheKey(variant, feed.url);
   const eligibilityVersion = regionalEligibilityVersion(feed.url);
@@ -1445,6 +1478,9 @@ export async function fetchAndParseRss(
     // Long cache only for healthy parses; short cache for zero-from-zero so
     // transient upstream issues don't sticky-fail for an hour.
     const ttl = result.parsedTotal > 0 ? CACHE_TTL_HEALTHY_S : CACHE_TTL_EMPTY_S;
+    if (result.parsedTotal > 0) {
+      void retainEuPublicSafetyReports(text, feed.url, result.fetchedAt);
+    }
     return await writeFeedParse(feed, variant, result, ttl);
   } catch {
     return {
@@ -1559,6 +1595,7 @@ export async function refreshFeedCache(
   };
   if (source === 'direct' && direct.validators) result.validators = direct.validators;
   await writeFeedParse(feed, variant, result, CACHE_TTL_HEALTHY_S);
+  void retainEuPublicSafetyReports(text, feed.url, now);
   return 'updated';
 }
 
