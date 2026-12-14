@@ -56,6 +56,7 @@ export interface SubscriptionInfo {
 // Module-level state
 let currentSubscription: SubscriptionInfo | null = null;
 let subscriptionLoaded = false;
+let subscriptionSnapshotUserId: string | null = null;
 const listeners = new Set<(sub: SubscriptionInfo | null) => void>();
 let initialized = false;
 let unsubscribeConvex: (() => void) | null = null;
@@ -135,12 +136,14 @@ export async function initSubscriptionWatch(
     // Another initializer can attach while this one awaits the client/API.
     if (initialized || !isExpectedAccount()) return;
 
+    const watchUserId = _userId ?? getCurrentClerkUser()?.id ?? null;
     const unsubscribe = client.onUpdate(
       api.payments.billing.getSubscriptionForUser,
       {},
       (result: SubscriptionInfo | null) => {
         if (!isExpectedAccount()) return;
         currentSubscription = result;
+        subscriptionSnapshotUserId = watchUserId;
         subscriptionLoaded = true;
         notifySubscriptionListeners(result);
       },
@@ -149,6 +152,7 @@ export async function initSubscriptionWatch(
         console.warn('[billing] Subscription query error:', err.message);
         // Clear stale cached value so getSubscription() returns null (not old plan).
         currentSubscription = null;
+        subscriptionSnapshotUserId = null;
         subscriptionLoaded = true;
         notifySubscriptionListeners(null);
       },
@@ -215,6 +219,7 @@ export function destroySubscriptionWatch(): void {
   }
   initialized = false;
   subscriptionLoaded = false;
+  subscriptionSnapshotUserId = null;
   currentSubscription = null;
   // Keep listeners intact — PanelLayout registers them once and expects them
   // to survive auth transitions. Only the Convex transport is torn down.
@@ -236,6 +241,11 @@ export function getSubscription(): SubscriptionInfo | null {
  */
 export function isSubscriptionLoaded(): boolean {
   return subscriptionLoaded;
+}
+
+/** A successful read for this account, including a confirmed absence of a row. */
+export function hasSubscriptionSnapshotForUser(userId: string): boolean {
+  return subscriptionSnapshotUserId === userId;
 }
 
 export type ProActivationClaimOutcome =
