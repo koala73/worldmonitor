@@ -1096,6 +1096,8 @@ it('dispatches enabled notification rules through the default store, signed pinn
   assert.equal(JSON.parse(progress).state.consecutiveFailures, 0);
   assert.deepEqual(sent, []);
   dailyLimit = null;
+  // Unrelated rule edits (e.g. quiet hours) bump updatedAt without abandoning an active checkpoint
+  rule.updatedAt = BASE_NOW + 500;
   error = 'write';
   await assert.rejects(run, AggregateError);
   assert.deepEqual(sent, ['fr']);
@@ -1104,7 +1106,13 @@ it('dispatches enabled notification rules through the default store, signed pinn
   assert.equal(JSON.parse(progress).state.enabled, false);
   await run();
   assert.deepEqual(sent, ['fr', 'fr']);
-  // Restoring/re-saving the rule bumps updatedAt, starting fresh progress instead of reusing the disabled/expired key
+  // After resync_required disablement, re-saving/restoring the rule (newer updatedAt) resets progress
+  for (const [k, v] of progressByKey.entries()) {
+    const parsed = JSON.parse(v);
+    parsed.state.disabledReason = 'resync_required';
+    parsed.ruleUpdatedAt = BASE_NOW + 500;
+    progressByKey.set(k, JSON.stringify(parsed));
+  }
   rule.updatedAt = BASE_NOW + 1000;
   const restored = await run();
   assert.equal(restored.summaries.length, 1);
