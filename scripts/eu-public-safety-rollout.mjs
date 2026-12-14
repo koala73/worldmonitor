@@ -84,6 +84,14 @@ function main() {
     registry,
     benchmarkReport: rolloutBenchmark,
     holdoutBenchmarkReport: rolloutHoldoutBenchmark,
+    complianceByCountry: {
+      FR: {
+        holdoutContaminated: !francePilot.holdoutSeparation.clean,
+        holdoutEvaluated:
+          francePilot.holdoutSeparation.clean
+          && (pilotFixture.holdoutReferenceSet?.events ?? []).some((e) => e.country === 'FR' && e.eligible),
+      },
+    },
     franceBaselineReport: francePilot.baseline.dev,
     evidenceMode: 'synthetic_fixture',
   });
