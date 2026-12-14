@@ -49,21 +49,6 @@ const OFFICIAL_SOURCE_PATTERNS: readonly RegExp[] = [
   /\bsapeurs[-\s]?pompiers\b/,
 ];
 
-const WIRE_CREDIT_PATTERNS: ReadonlyArray<{ readonly family: string; readonly pattern: RegExp }> = [
-  {
-    family: 'afp',
-    pattern: /(?:\(\s*afp\s*\)|\b(?:avec|d[' ]?apres|selon|via|by)\s+(?:l[' ]?)?(?:afp|agence france[-\s]?presse)\b|(?:—|--|-|\|)\s*afp\b)/i,
-  },
-  {
-    family: 'reuters',
-    pattern: /(?:\(\s*reuters\s*\)|\b(?:avec|d[' ]?apres|selon|via|by)\s+reuters\b|(?:—|--|-|\|)\s*reuters\b)/i,
-  },
-  {
-    family: 'ap-news',
-    pattern: /(?:\(\s*ap\s*\)|\b(?:avec|d[' ]?apres|selon|via|by)\s+(?:associated press|ap)\b|(?:—|--|-|\|)\s*(?:ap|associated press)\b)/i,
-  },
-];
-
 const FRENCH_HISTORICAL_RE =
   /\b(?:il y a \d+\s+(?:ans?|decennies?|mois)|anniversaire|commemoration|commemor(?:e|er|ant|ee?s?)|retour sur|archives?|en memoire de|il y a (?:dix|vingt|trente|quarante|cinquante) ans)\b/;
 
@@ -95,7 +80,7 @@ const CLASS_RULES: ReadonlyArray<{ readonly incidentClass: IncidentClass; readon
   {
     incidentClass: 'security_threat',
     pattern:
-      /\b(?:bomb threat|suspicious package|colis suspect|alerte a la bombe|terror attack|attentat|shooting|fusillade|armed attacker|stabbing|attaque au couteau|hostage|prise d[' ]?otage|security perimeter|perimetre de securite|explosive device|engin explosif|evacuation.*security|security alert)\b/,
+      /\b(?:bomb threat|suspicious package|colis suspect|alerte a la bombe|terror attack|attentat|shooting|fusillade|armed attacker|stabbing|attaque au couteau|hostage|prise d[' ]?otage|security perimeter|perimetre de securite|explosive device|engin explosif|evacuation\b.{0,120}\bsecurity|security alert)\b/,
   },
   {
     incidentClass: 'industrial_accident',
@@ -161,25 +146,6 @@ function isGdeltSignal(report: RawIncidentReport): boolean {
   if (report.sourceType === 'UNREST_SOURCE_TYPE_GDELT') return true;
   if (report.authority === 'aggregator_signal') return true;
   return normalizeIncidentText(report.source) === 'gdelt';
-}
-
-function detectWireCredit(report: RawIncidentReport): PublisherFamilyId | undefined {
-  if (report.wireOrigin) {
-    const resolved = publisherFamilyFor(report.wireOrigin);
-    if (resolved) return asPublisherFamilyId(resolved);
-  }
-  const combined = [
-    report.title,
-    report.summary ?? '',
-    report.translatedTitle ?? '',
-    report.translatedSummary ?? '',
-  ].join(' ');
-  for (const { family, pattern } of WIRE_CREDIT_PATTERNS) {
-    if (pattern.test(combined)) {
-      return asPublisherFamilyId(family);
-    }
-  }
-  return undefined;
 }
 
 export function resolveReportAuthority(
@@ -449,7 +415,9 @@ export function classifyReport(
     originPublisher: report.originPublisher,
     originPublisherTrusted: report.originPublisherTrusted,
   });
-  const wireCredit = detectWireCredit(report);
+  // Only the intake adapter can attest a wire origin. Article credits are untrusted.
+  const origin = report.wireOrigin && publisherFamilyFor(report.wireOrigin);
+  const wireCredit = origin && WIRE_FAMILY_SET.has(origin) ? asPublisherFamilyId(origin) : undefined;
   const publisherFamily = wireCredit ?? asPublisherFamilyId(baseFamily || `label:${report.source}`);
   const syndicatedFrom = wireCredit && wireCredit !== baseFamily ? wireCredit : undefined;
   const lowConfidence = isGdeltSignal(report);

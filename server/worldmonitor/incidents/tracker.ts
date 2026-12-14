@@ -70,7 +70,7 @@ const ALLOWED_LIFECYCLE_TRANSITIONS: Readonly<Record<LifecycleState, readonly Li
   new: ['developing', 'resolved', 'withdrawn', 'unknown'],
   developing: ['developing', 'resolved', 'withdrawn', 'unknown'],
   resolved: ['developing', 'withdrawn', 'unknown'],
-  withdrawn: ['developing'],
+  withdrawn: ['developing', 'resolved'],
   unknown: ['developing', 'resolved', 'withdrawn'],
 };
 
@@ -213,6 +213,11 @@ function pickCanonicalSeverity(classified: readonly ClassifiedReport[]): Inciden
   return best;
 }
 
+// Keep late arrivals in evidence order, but never let a feed date outrun intake.
+function evidenceTime(report: RawIncidentReport): number {
+  return Math.min(report.publishedAt, report.ingestedAt ?? report.publishedAt);
+}
+
 function pickBestLocation(
   reports: readonly RawIncidentReport[],
   classified: readonly ClassifiedReport[],
@@ -224,34 +229,24 @@ function pickBestLocation(
   });
   const candidateReports = nonSignalReports.length > 0 ? nonSignalReports : reports;
 
-  // Corrections take precedence over earlier locations (most recent evidence time wins).
-  const corrections = candidateReports
-    .filter((r) => {
-      const c = classifiedById.get(asReportId(r.reportId));
-      return c?.inclusion.included && c.inclusion.reportKind === 'correction';
-    })
-    .sort((a, b) => {
-      if (b.publishedAt !== a.publishedAt) return b.publishedAt - a.publishedAt;
-      const bIng = b.ingestedAt ?? b.publishedAt;
-      const aIng = a.ingestedAt ?? a.publishedAt;
-      if (bIng !== aIng) return bIng - aIng;
-      return b.reportId.localeCompare(a.reportId);
-    });
-
-  for (const corr of corrections) {
-    const loc = geolocateReport(corr);
-    if (loc.precision !== 'unknown') return loc;
-  }
-
+  let bestCorrection: RawIncidentReport | undefined;
   let best: IncidentLocation | undefined;
   let bestScore = -1;
 
   for (const r of candidateReports) {
     const c = classifiedById.get(asReportId(r.reportId));
+    const correction = c?.inclusion.included && c.inclusion.reportKind === 'correction';
+    if (correction && c.authority !== 'official') continue;
     const loc = geolocateReport(r);
     const officialBonus = c?.authority === 'official' ? 5 : 0;
-    const score = PRECISION_RANK[loc.precision] * 10 + officialBonus;
-    if (score > bestScore) {
+    const score = PRECISION_RANK[loc.precision] * 10 + officialBonus + (correction ? 1 : 0);
+    const newerCorrection = correction && bestCorrection && (
+      evidenceTime(r) > evidenceTime(bestCorrection) ||
+      (evidenceTime(r) === evidenceTime(bestCorrection) &&
+        (r.ingestedAt ?? r.publishedAt) >= (bestCorrection.ingestedAt ?? bestCorrection.publishedAt))
+    );
+    if (score > bestScore || (score === bestScore && newerCorrection)) {
+      bestCorrection = correction ? r : undefined;
       best = loc;
       bestScore = score;
     }
@@ -505,7 +500,9 @@ export class IncidentTracker {
 
     const candidates: IncidentRecord[] = [];
     for (const inc of this.incidents.values()) {
-      if (inc.tombstone) continue;
+      // Only an exact event key or explicit target may recover a withdrawn record.
+      if (inc.tombstone && !(inc.tombstone.reason === 'withdrawn' &&
+        classified.authority === 'official' && report.externalEventKey)) continue;
 
       // Explicit externalEventKey mismatch always separates incidents.
       const existingKeys = new Set(
@@ -617,7 +614,7 @@ export class IncidentTracker {
       .map((r, i) => ({
         report: r,
         classified: classified[i]!,
-        publishedAt: r.publishedAt,
+        publishedAt: evidenceTime(r),
         at: r.ingestedAt ?? r.publishedAt,
       }))
       .sort((a, b) => {
@@ -633,13 +630,15 @@ export class IncidentTracker {
     let withdrawnAt: number | null = null;
 
     for (const item of chrono) {
-      const sig = item.classified.lifecycleSignal;
+      const official = item.classified.authority === 'official';
+      const sig = official ? item.classified.lifecycleSignal : null;
       if (sig === 'withdrawn') {
         if (canTransitionLifecycle(lifecycle, 'withdrawn')) {
           lifecycle = 'withdrawn';
+          resolvedAt = null;
           withdrawnAt = item.at;
         }
-      } else if (sig === 'reopened') {
+      } else if (sig === 'reopened' || (sig === 'active' && lifecycle === 'withdrawn')) {
         if (canTransitionLifecycle(lifecycle, 'developing')) {
           lifecycle = 'developing';
           reopenedAt = item.at;
@@ -650,6 +649,7 @@ export class IncidentTracker {
       } else if (sig === 'resolved') {
         if (canTransitionLifecycle(lifecycle, 'resolved')) {
           lifecycle = 'resolved';
+          withdrawnAt = null;
           resolvedAt = item.at;
         }
       } else if (chrono.length > 1 && lifecycle === 'new') {
@@ -676,7 +676,10 @@ export class IncidentTracker {
 
     let effectiveChangeKind: IncidentChangeKind = changeKind;
     let effectiveSummary = changeSummary;
-    if (changeKind === 'withdrawn' && lifecycle !== 'withdrawn') {
+    if (changeKind === 'reopened' && lifecycle !== 'developing') {
+      effectiveChangeKind = 'updated';
+      effectiveSummary = 'Recorded an older update without reopening the incident.';
+    } else if (changeKind === 'withdrawn' && lifecycle !== 'withdrawn') {
       effectiveChangeKind = 'updated';
       effectiveSummary = `Recorded older denial report without superseding newer ${lifecycle} state.`;
     } else if (changeKind === 'resolved' && lifecycle !== 'resolved') {
@@ -747,13 +750,19 @@ export class IncidentTracker {
       };
     }
 
-    if (!classified.inclusion.included) {
+    // Keep the classifier's observation for callers, without letting an untrusted
+    // claim create a new pin, alter an existing pin or count as confirmation.
+    if (!classified.inclusion.included || (classified.authority !== 'official' && (
+      classified.inclusion.reportKind === 'correction' || classified.inclusion.reportKind === 'denial' ||
+      classified.lifecycleSignal === 'withdrawn' || classified.lifecycleSignal === 'resolved' ||
+      classified.lifecycleSignal === 'reopened'
+    ))) {
       this.ingestedReportIds.add(reportId);
       return { status: 'excluded', classified };
     }
 
     const location = geolocateReport(report);
-    const ingestedAt = report.ingestedAt ?? report.publishedAt;
+    const ingestedAt = Math.min(report.ingestedAt ?? report.publishedAt, Date.now());
 
     if (report.targetIncidentId) {
       const resolvedTarget = this.resolveTargetIncident(asIncidentId(report.targetIncidentId));
@@ -779,7 +788,7 @@ export class IncidentTracker {
       return { status: 'excluded', classified };
     }
 
-    const ownedReport: RawIncidentReport = { ...report };
+    const ownedReport: RawIncidentReport = { ...report, ingestedAt };
 
     if (!matched) {
       if (
@@ -846,10 +855,13 @@ export class IncidentTracker {
     if (classified.inclusion.reportKind === 'denial' || classified.lifecycleSignal === 'withdrawn') {
       changeKind = 'withdrawn';
       changeSummary = `Withdrawn by denial report ${reportId} from ${ownedReport.source}.`;
-    } else if (classified.inclusion.reportKind === 'correction' && location.precision !== 'unknown') {
+    } else if (classified.inclusion.reportKind === 'correction' && location.precision !== 'unknown' &&
+      PRECISION_RANK[location.precision] >= PRECISION_RANK[matched.location.precision]) {
       changeKind = 'location_corrected';
       changeSummary = `Location corrected to ${location.label} (${location.precision}) by ${ownedReport.source}.`;
-    } else if (matched.lifecycle === 'resolved' && classified.lifecycleSignal === 'reopened') {
+    } else if ((matched.lifecycle === 'resolved' && classified.lifecycleSignal === 'reopened') ||
+      (matched.lifecycle === 'withdrawn' && classified.authority === 'official' &&
+        (classified.lifecycleSignal === 'active' || classified.lifecycleSignal === 'reopened'))) {
       changeKind = 'reopened';
       changeSummary = `Reopened by report ${reportId} from ${ownedReport.source}.`;
     } else if (classified.lifecycleSignal === 'resolved') {
