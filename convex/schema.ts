@@ -1450,7 +1450,13 @@ export default defineSchema({
     userId: v.string(),
     startedAt: v.number(),
     endsAt: v.number(),
-    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings"), v.literal("soft_wall")),
+    source: v.union(
+      v.literal("d0"),
+      v.literal("s0"),
+      v.literal("s1"),
+      v.literal("settings"),
+      v.literal("soft_wall"),
+    ),
     provisionedRuleId: v.optional(v.id("alertRules")),
     // Set when the trial switched an existing "full" rule to the daily digest:
     // the rule's own delivery fields before the switch, written back at
@@ -1526,6 +1532,7 @@ export default defineSchema({
     sentAt: v.optional(v.number()),
     skippedReason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
+    offersTrial: v.optional(v.boolean()),
     payload: v.optional(
       v.object({
         to: v.string(),

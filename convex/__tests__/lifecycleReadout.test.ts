@@ -109,7 +109,18 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         planKey: "pro_monthly",
         features: getEntitlementFeatures("pro_monthly"),
         validUntil: READOUT_NOW + 15 * DAY_MS,
-        updatedAt: ENROLL_BASE + 5 * DAY_MS,
+        // Maintenance timestamp updated later than purchase must not move purchase past trial expiry
+        updatedAt: READOUT_NOW - HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "t_1",
+        dodoPaymentId: "pay_t1_day5",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: ENROLL_BASE + 5 * DAY_MS,
       });
       await ctx.db.insert("lifecycleEmails", {
         userId: "t_1",
@@ -305,11 +316,18 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       d0Dismissed: 1,
       followedCountry: 2,
       trialStarted: 2,
+      trialExpired: 2,
       trialSourceD0: 1,
       trialSourceS0: 1,
+      trialSourceS1: 0,
       trialSourceSoftWall: 0,
       trialSourceSettings: 0,
       paid: 1, // t_2 expired subscription excluded, t_3 free entitlement excluded
+      paidWithoutTrial: 0,
+      paidWithTrial: 1,
+      paidWithTrialWithin2h: 0,
+      paidWithTrialBeforeExpiry: 1,
+      paidAfterTrialExpired: 0, // bought on Day 5 of 7-day trial -> before trial.endsAt
       unsubscribed: 1,
       bouncedOrComplained: 0,
       matureDay2: 2,
@@ -326,7 +344,10 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       d0Shown: 0,
       followedCountry: 0,
       trialStarted: 0,
+      trialExpired: 0,
       paid: 1, // h_2 active subscription counted
+      paidWithoutTrial: 1,
+      paidWithTrial: 0,
       unsubscribed: 0,
       bouncedOrComplained: 1,
       matureDay2: 2,
@@ -439,5 +460,406 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     });
     expect(forcedRes).toEqual({ sent: false, reason: "migrated_to_readouts" });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test("buckets trial-to-paid purchases at exact [0, 2h), [2h, expiry), and >= expiry boundaries while ignoring refunded/failed charges and pre-existing access", async () => {
+    const t = convexTest(schema, modules);
+    const trialStart = ENROLL_BASE + HOUR_MS;
+    const trialEnd = trialStart + DIGEST_TRIAL_DURATION_MS;
+
+    await t.run(async (ctx) => {
+      const seedTrialAccount = async (userId: string) => {
+        await ctx.db.insert("lifecycleEnrollments", {
+          userId,
+          cohort: "treatment",
+          enrolledAt: ENROLL_BASE,
+          emailVerifiedAt: ENROLL_BASE,
+          verifiedEmail: `${userId}@worldmonitor-qa.io`,
+        });
+        await ctx.db.insert("digestTrials", {
+          userId,
+          startedAt: trialStart,
+          endsAt: trialEnd,
+          source: "s1",
+        });
+      };
+
+      // 1. Exact 2h - 1ms boundary (pass charge + later entitlement maintenance) -> [0, 2h)
+      await seedTrialAccount("u_2h_minus_1");
+      await ctx.db.insert("entitlements", {
+        userId: "u_2h_minus_1",
+        planKey: "pro_monthly",
+        features: getEntitlementFeatures("pro_monthly"),
+        validUntil: READOUT_NOW + 15 * DAY_MS,
+        updatedAt: READOUT_NOW - HOUR_MS, // later maintenance must NOT shift out of [0, 2h)
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_2h_minus_1",
+        dodoPaymentId: "pay_fast",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: trialStart + 2 * HOUR_MS - 1,
+      });
+
+      // 2. Exact 2h boundary -> [2h, expiry)
+      await seedTrialAccount("u_exact_2h");
+      await ctx.db.insert("subscriptions", {
+        userId: "u_exact_2h",
+        dodoSubscriptionId: "sub_2h",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialStart + 2 * HOUR_MS,
+        currentPeriodEnd: READOUT_NOW + 15 * DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW,
+      });
+
+      // 3. Exact endsAt - 1ms boundary (with repeat subscription after expiry) -> [2h, expiry), NOT post-expiry
+      await seedTrialAccount("u_before_end");
+      await ctx.db.insert("subscriptions", {
+        userId: "u_before_end",
+        dodoSubscriptionId: "sub_first_during_trial",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "cancelled",
+        currentPeriodStart: trialEnd - 1,
+        currentPeriodEnd: trialEnd + DAY_MS,
+        rawPayload: {},
+        updatedAt: trialEnd + DAY_MS,
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: "u_before_end",
+        dodoSubscriptionId: "sub_repeat_after_expiry",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialEnd + 2 * DAY_MS,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW,
+      });
+
+      // 4. Exact endsAt boundary (with earlier refunded charge + failed sub during trial) -> >= expiry
+      await seedTrialAccount("u_at_end");
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_at_end",
+        dodoPaymentId: "pay_refunded",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: trialStart + 60_000,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_at_end",
+        dodoPaymentId: "pay_refunded",
+        type: "refund",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: { refund_id: "rf_1", is_partial: false },
+        occurredAt: trialStart + 120_000,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_at_end",
+        dodoPaymentId: "pay_failed_early",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "failed",
+        rawPayload: {},
+        occurredAt: trialStart + 180_000,
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: "u_at_end",
+        dodoSubscriptionId: "sub_settled_at_expiry",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialEnd,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW,
+      });
+
+      // 5. Pre-existing paid access (< trial.startedAt) -> counted in paidWithTrial, excluded from post-start buckets
+      await seedTrialAccount("u_pre_existing");
+      await ctx.db.insert("subscriptions", {
+        userId: "u_pre_existing",
+        dodoSubscriptionId: "sub_pre",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialStart - HOUR_MS,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW,
+      });
+
+      // 6. Pass bought at trial + 1h, followed by 110 failed events (> READOUT_PAYMENT_EVENTS_INLINE_CAP = 100), then full refund + new pass at trialEnd -> >= expiry via paginated overflow resolver
+      await seedTrialAccount("u_refund_past_50");
+      await ctx.db.insert("entitlements", {
+        userId: "u_refund_past_50",
+        planKey: "pro_monthly",
+        features: getEntitlementFeatures("pro_monthly"),
+        validUntil: READOUT_NOW + 20 * DAY_MS,
+        updatedAt: READOUT_NOW,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_refund_past_50",
+        dodoPaymentId: "pay_pass_early",
+        type: "charge",
+        amount: 2999,
+        currency: "USD",
+        status: "succeeded",
+        planKey: "pro_pass_30d",
+        rawPayload: {},
+        occurredAt: trialStart + HOUR_MS,
+      });
+      for (let i = 0; i < 110; i += 1) {
+        await ctx.db.insert("paymentEvents", {
+          userId: "u_refund_past_50",
+          dodoPaymentId: `pay_noise_${i}`,
+          type: "charge",
+          amount: 1999,
+          currency: "USD",
+          status: "failed",
+          rawPayload: {},
+          occurredAt: trialStart + HOUR_MS + 1_000 + i * 1_000,
+        });
+      }
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_refund_past_50",
+        dodoPaymentId: "pay_pass_early",
+        type: "refund",
+        amount: 2999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: { refund_id: "rf_past_50", is_partial: false },
+        occurredAt: trialStart + 3 * HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_refund_past_50",
+        dodoPaymentId: "pay_pass_post_expiry",
+        type: "charge",
+        amount: 2999,
+        currency: "USD",
+        status: "succeeded",
+        planKey: "pro_pass_30d",
+        rawPayload: {},
+        occurredAt: trialEnd + HOUR_MS,
+      });
+
+      // 7. Early subscription at trial + 1h whose charge was fully refunded (retained sub row) + new sub post-expiry -> >= expiry
+      await seedTrialAccount("u_refunded_sub");
+      await ctx.db.insert("subscriptions", {
+        userId: "u_refunded_sub",
+        dodoSubscriptionId: "sub_refunded_early",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "cancelled",
+        currentPeriodStart: trialStart + HOUR_MS,
+        currentPeriodEnd: trialStart + HOUR_MS,
+        rawPayload: {},
+        updatedAt: trialStart + 2 * HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_refunded_sub",
+        dodoPaymentId: "pay_sub_refunded_early",
+        dodoSubscriptionId: "sub_refunded_early",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: trialStart + HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_refunded_sub",
+        dodoPaymentId: "pay_sub_refunded_early",
+        dodoSubscriptionId: "sub_refunded_early",
+        type: "refund",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: { refund_id: "rf_sub_early", is_partial: false },
+        occurredAt: trialStart + 2 * HOUR_MS,
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: "u_refunded_sub",
+        dodoSubscriptionId: "sub_second_post_expiry",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialEnd + DAY_MS,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW,
+      });
+    });
+
+    // 8. Same dodoSubscriptionId created at trial + 1h whose first charge was refunded and later renewal survived post-expiry -> >= expiry
+    vi.setSystemTime(trialStart + HOUR_MS);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "u_same_sub_renewed",
+        cohort: "treatment",
+        enrolledAt: ENROLL_BASE,
+        emailVerifiedAt: ENROLL_BASE,
+        verifiedEmail: "u_same_sub_renewed@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("digestTrials", {
+        userId: "u_same_sub_renewed",
+        startedAt: trialStart,
+        endsAt: trialEnd,
+        source: "s1",
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: "u_same_sub_renewed",
+        dodoSubscriptionId: "sub_same_renewed",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialEnd + DAY_MS,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: trialEnd + DAY_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_same_sub_renewed",
+        dodoPaymentId: "pay_same_sub_first",
+        dodoSubscriptionId: "sub_same_renewed",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: trialStart + HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_same_sub_renewed",
+        dodoPaymentId: "pay_same_sub_first",
+        dodoSubscriptionId: "sub_same_renewed",
+        type: "refund",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: { refund_id: "rf_same_sub_first", is_partial: false },
+        occurredAt: trialStart + 2 * HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_same_sub_renewed",
+        dodoPaymentId: "pay_same_sub_renewal",
+        dodoSubscriptionId: "sub_same_renewed",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: trialEnd + DAY_MS,
+      });
+
+      // 9. Complimentary Pro grant without any purchase -> counted in active `paid` access, excluded from paid conversions & timing buckets
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "u_comp_only_trial",
+        cohort: "treatment",
+        enrolledAt: ENROLL_BASE,
+        emailVerifiedAt: ENROLL_BASE,
+        verifiedEmail: "u_comp_only_trial@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("digestTrials", {
+        userId: "u_comp_only_trial",
+        startedAt: trialStart,
+        endsAt: trialEnd,
+        source: "s1",
+      });
+      await ctx.db.insert("entitlements", {
+        userId: "u_comp_only_trial",
+        planKey: "pro_monthly",
+        features: getEntitlementFeatures("pro_monthly"),
+        validUntil: READOUT_NOW + 30 * DAY_MS,
+        compUntil: READOUT_NOW + 30 * DAY_MS,
+        compPlanKey: "pro_monthly",
+        updatedAt: trialStart + HOUR_MS,
+      });
+
+      // 10. Complimentary Pro grant created at trial + 1h alongside a real post-expiry purchase -> classified by purchase timestamp, never comp creation time
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "u_comp_then_bought",
+        cohort: "treatment",
+        enrolledAt: ENROLL_BASE,
+        emailVerifiedAt: ENROLL_BASE,
+        verifiedEmail: "u_comp_then_bought@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("digestTrials", {
+        userId: "u_comp_then_bought",
+        startedAt: trialStart,
+        endsAt: trialEnd,
+        source: "s1",
+      });
+      await ctx.db.insert("entitlements", {
+        userId: "u_comp_then_bought",
+        planKey: "pro_monthly",
+        features: getEntitlementFeatures("pro_monthly"),
+        validUntil: READOUT_NOW + 60 * DAY_MS,
+        compUntil: READOUT_NOW + 60 * DAY_MS,
+        compPlanKey: "pro_monthly",
+        updatedAt: trialEnd + DAY_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_comp_then_bought",
+        dodoPaymentId: "pay_after_comp",
+        type: "charge",
+        amount: 2999,
+        currency: "USD",
+        status: "succeeded",
+        planKey: "pro_pass_30d",
+        rawPayload: {},
+        occurredAt: trialEnd + DAY_MS,
+      });
+    });
+    vi.setSystemTime(READOUT_NOW);
+
+    const readout = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {});
+    expect(readout.truncated).toBe(false);
+    expect(readout.paymentTimingTruncated).toBe(false);
+    expect(readout.treatment).toMatchObject({
+      enrolled: 10,
+      trialStarted: 10,
+      trialExpired: 10,
+      trialSourceS1: 10,
+      paid: 10, // includes u_comp_only_trial active Pro access
+      paidWithoutTrial: 0,
+      paidWithTrial: 9, // excludes u_comp_only_trial (no purchase)
+      paidWithTrialWithin2h: 1, // u_2h_minus_1 only
+      paidWithTrialBeforeExpiry: 2, // u_exact_2h + u_before_end
+      paidAfterTrialExpired: 5, // u_at_end + u_refund_past_50 + u_refunded_sub + u_same_sub_renewed + u_comp_then_bought
+      paidTimingUnclassified: 0,
+    });
+
+    // When overflow payment history hits maxPaymentEventsPages before finishing (page 1 has trial+1h charge, page 2 has refund + post-expiry pass):
+    // - cohort enrollment `truncated` stays false
+    // - `paymentTimingTruncated` is true
+    // - u_refund_past_50's timing is left unclassified instead of falsely inflating [0, 2h)
+    const paymentCapped = await t.action(
+      internal.lifecycle.readout.getLifecycleExperimentReadout,
+      { maxPaymentEventsPages: 1 },
+    );
+    expect(paymentCapped.truncated).toBe(false);
+    expect(paymentCapped.treatmentTruncated).toBe(false);
+    expect(paymentCapped.paymentTimingTruncated).toBe(true);
+    expect(paymentCapped.treatment).toMatchObject({
+      paid: 10,
+      paidWithTrial: 9,
+      paidWithTrialWithin2h: 1, // NOT 2 — truncated u_refund_past_50 is excluded from [0, 2h)
+      paidWithTrialBeforeExpiry: 2,
+      paidAfterTrialExpired: 4, // u_refund_past_50 moved to paidTimingUnclassified
+      paidTimingUnclassified: 1,
+    });
   });
 });

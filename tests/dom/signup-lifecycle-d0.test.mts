@@ -17,6 +17,7 @@ import {
   canOfferSettingsDigestTrial,
   checkDigestTrialOfferState,
   createDigestTrialIntent,
+  digestTrialNoticeFromResult,
   isCheckoutOrProFlow,
   loadD0LifecycleState,
   loadDigestTrialNotice,
@@ -341,6 +342,9 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
 
     query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true });
     expect(await canOfferSettingsDigestTrial('user_offer_state')).toBe(true);
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true, day0Deferred: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
 
     query.mockResolvedValueOnce({ state: 'eligible', cohort: 'holdout', lifecycleActive: true });
     expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
@@ -889,5 +893,103 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     blocked5 = false;
     vi.advanceTimersByTime(600);
     expect(onReady5).not.toHaveBeenCalled();
+  });
+
+  it('surfaces the 48-hour deferment notice for early S1 and non-grandfathered S0 links while letting grandfathered S0 links through', async () => {
+    __setClerkInstanceForTests({
+      user: { id: 'user_early_notice', primaryEmailAddress: { emailAddress: 'early@worldmonitor-qa.io' } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const query = vi.fn().mockResolvedValue({
+      state: 'eligible',
+      cohort: 'treatment',
+      day0Deferred: true,
+    });
+    __setConvexClientForTests({
+      query,
+      mutation: vi.fn(async () => ({ ok: true })),
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured('user_early_notice', 1_000)).toBe(true);
+
+    expect(await loadDigestTrialNotice('user_early_notice', 's1')).toEqual({
+      state: 'ineligible',
+      message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+    });
+    // Without s0Grandfathered: true, a bare ?action=start-digest-trial link (< 48h) is also deferred
+    expect(await loadDigestTrialNotice('user_early_notice', 's0')).toEqual({
+      state: 'ineligible',
+      message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+    });
+    // A pre-deploy legacy S0 recipient (s0Grandfathered: true) still sees the trial confirmation offer
+    query.mockResolvedValueOnce({
+      state: 'eligible',
+      cohort: 'treatment',
+      day0Deferred: true,
+      s0Grandfathered: true,
+    });
+    expect(await loadDigestTrialNotice('user_early_notice', 's0')).toBeNull();
+
+    expect(
+      digestTrialNoticeFromResult({
+        ok: false,
+        code: 'TRIAL_DAY0_DEFERRED',
+        message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+        terminal: true,
+      }),
+    ).toEqual({
+      state: 'ineligible',
+      message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+    });
+  });
+
+  it('mounts s1-confirm overlay with lifecycle-s1 analytics, forwards source s1, and converts TRIAL_DAY0_DEFERRED into an ineligible notice', async () => {
+    const startTrial = vi
+      .fn<SignupLifecycleOverlayDeps['startTrial']>()
+      .mockResolvedValueOnce({
+        ok: true,
+        startedAt: Date.parse('2026-12-12T12:00:00Z'),
+        endsAt: Date.parse('2026-12-19T12:00:00Z'),
+        pausedRealtimeAlerts: false,
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        code: 'TRIAL_DAY0_DEFERRED',
+        message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+        terminal: true,
+      });
+
+    const handle = mountSignupLifecycleOverlay({
+      mode: 's1-confirm',
+      emailVerified: true,
+      deps: makeOverlayDeps({ startTrial }),
+    });
+    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    expect(startBtn.getAttribute('data-umami-event')).toBe('lifecycle-s1-confirm-trial');
+    expect(
+      el.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')?.getAttribute('data-umami-event'),
+    ).toBe('lifecycle-s1-dismiss');
+
+    startBtn.click();
+    await flush();
+    expect(startTrial).toHaveBeenCalledWith('s1');
+    handle.close();
+
+    // When loadDigestTrialNotice timed out and startDigestTrial returns TRIAL_DAY0_DEFERRED at click time:
+    const deferredHandle = mountSignupLifecycleOverlay({
+      mode: 's1-confirm',
+      emailVerified: true,
+      deps: makeOverlayDeps({ startTrial }),
+    });
+    const deferredEl = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    deferredEl.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
+    await flush();
+    expect(deferredEl.getAttribute('data-lifecycle-notice')).toBe('ineligible');
+    expect(deferredEl.querySelector('[data-lifecycle-start-trial]')).toBeNull();
+    expect(deferredEl.textContent).toContain('opens 48 hours after signup');
+    deferredHandle.close();
   });
 });

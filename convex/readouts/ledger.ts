@@ -1042,6 +1042,7 @@ const DIGEST_TRIALS_WINDOW_CAP = 5_000;
 export interface DigestTrialsSourceCounts {
   d0: number;
   s0: number;
+  s1: number;
   soft_wall: number;
   settings: number;
 }
@@ -1081,20 +1082,21 @@ export const collectDigestTrialsDailyWindow = internalQuery({
     const truncated = rows.length > DIGEST_TRIALS_WINDOW_CAP;
     const bounded = rows.slice(0, DIGEST_TRIALS_WINDOW_CAP);
 
-    const bySource: DigestTrialsSourceCounts = { d0: 0, s0: 0, soft_wall: 0, settings: 0 };
+    const bySource: DigestTrialsSourceCounts = { d0: 0, s0: 0, s1: 0, soft_wall: 0, settings: 0 };
     const byDay = new Map<string, DigestTrialsDailyRow>();
 
     for (const row of bounded) {
       const day = new Date(row.startedAt).toISOString().slice(0, 10);
       let entry = byDay.get(day);
       if (!entry) {
-        entry = { day, total: 0, bySource: { d0: 0, s0: 0, soft_wall: 0, settings: 0 } };
+        entry = { day, total: 0, bySource: { d0: 0, s0: 0, s1: 0, soft_wall: 0, settings: 0 } };
         byDay.set(day, entry);
       }
       entry.total += 1;
       if (
         row.source === "d0" ||
         row.source === "s0" ||
+        row.source === "s1" ||
         row.source === "soft_wall" ||
         row.source === "settings"
       ) {

@@ -30,6 +30,12 @@ import {
 } from "./lifecycle/verification";
 
 export const DIGEST_TRIAL_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * Minimum account age before proactive in-app surfaces (Settings, soft-walls)
+ * advertise the cardless 7-day digest trial, matching the Day-2+ (`S1`) email
+ * delay so Day-0/Day-1 buyers hit paid Pro checkout without diversion.
+ */
+export const DIGEST_TRIAL_DAY2_DEFER_MS = 2 * 24 * 60 * 60 * 1000;
 const FOLLOWED_COUNTRY_SCAN_LIMIT = 200;
 export const DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS = Date.parse("2026-12-04T21:45:00Z");
 
@@ -49,111 +55,153 @@ export type DigestTrialIneligibleReason =
   | "PRO_OR_LAPSED_PRO";
 
 export type DigestTrialEligibility =
-  | { eligible: true }
+  | { eligible: true; firstSeenAt: number }
   | { eligible: false; reason: "TRIAL_ALREADY_USED"; trialEndsAt: number }
   | { eligible: false; reason: Exclude<DigestTrialIneligibleReason, "TRIAL_ALREADY_USED"> };
+
+export interface DigestTrialEligibilityPreloaded {
+  deleting?: boolean;
+  existingTrial?: Doc<"digestTrials"> | null;
+  userRow?: Doc<"users"> | null;
+  entitlement?: Doc<"entitlements"> | null;
+  subscriptions?: ReadonlyArray<Doc<"subscriptions">>;
+  enterpriseAccount?: Awaited<ReturnType<typeof liveMemberAccount>>;
+  businessGrantsByUserId?: ReadonlyArray<Doc<"businessProGrants">>;
+}
+
+export function isDay0TrialDeferred(firstSeenAt: number, now: number): boolean {
+  return now - firstSeenAt < DIGEST_TRIAL_DAY2_DEFER_MS;
+}
+
+/**
+ * True only when the account actually received a legacy trial-offering `S0`
+ * welcome email (`status === "sent"` without `offersTrial === false`). Pre-deploy
+ * `S0` rows predate the `offersTrial` field (`undefined`), while post-deploy `S0`
+ * watch-setup emails stamp `offersTrial: false`.
+ */
+export async function hasGrandfatheredS0TrialOffer(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+): Promise<boolean> {
+  const s0Row = await ctx.db
+    .query("lifecycleEmails")
+    .withIndex("by_userId_stage", (q) => q.eq("userId", userId).eq("stage", "s0"))
+    .first();
+  return s0Row !== null && s0Row.status === "sent" && s0Row.offersTrial !== false;
+}
 
 export async function isDigestTrialEligible(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   normalizedEmail: string,
   now = Date.now(),
+  preloaded?: DigestTrialEligibilityPreloaded,
 ): Promise<DigestTrialEligibility> {
-  if (await isAccountDeleting(ctx, userId)) {
+  const deleting =
+    preloaded?.deleting !== undefined ? preloaded.deleting : await isAccountDeleting(ctx, userId);
+  if (deleting) {
     return { eligible: false, reason: "ACCOUNT_DELETING" };
   }
 
-  const existingTrial = await ctx.db
-    .query("digestTrials")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .first();
+  const [existingTrial, userRow, entitlement, subscription] = await Promise.all([
+    preloaded?.existingTrial !== undefined
+      ? Promise.resolve(preloaded.existingTrial)
+      : ctx.db
+          .query("digestTrials")
+          .withIndex("by_userId", (q) => q.eq("userId", userId))
+          .first(),
+    preloaded?.userRow !== undefined
+      ? Promise.resolve(preloaded.userRow)
+      : ctx.db
+          .query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", userId))
+          .first(),
+    preloaded?.entitlement !== undefined
+      ? Promise.resolve(preloaded.entitlement)
+      : ctx.db
+          .query("entitlements")
+          .withIndex("by_userId", (q) => q.eq("userId", userId))
+          .first(),
+    preloaded?.subscriptions !== undefined
+      ? Promise.resolve(preloaded.subscriptions[0] ?? null)
+      : ctx.db
+          .query("subscriptions")
+          .withIndex("by_userId", (q) => q.eq("userId", userId))
+          .first(),
+  ]);
+
   if (existingTrial) {
     return { eligible: false, reason: "TRIAL_ALREADY_USED", trialEndsAt: existingTrial.endsAt };
   }
-
-  const userRow = await ctx.db
-    .query("users")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .first();
   if (!userRow || userRow.firstSeenAt < getLifecycleLaunchCutoffMs()) {
     return { eligible: false, reason: "ACCOUNT_PRE_LAUNCH" };
   }
-
-  const entitlement = await ctx.db
-    .query("entitlements")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .first();
   if (entitlement && (entitlement.planKey !== "free" || entitlement.compUntil !== undefined)) {
     return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
   }
-
-  const subscription = await ctx.db
-    .query("subscriptions")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .first();
   if (subscription) {
     return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
   }
 
-  const customerByUser = await ctx.db
-    .query("customers")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .first();
-  if (customerByUser) {
-    return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
-  }
-
-  if (normalizedEmail) {
-    const customerByEmail = await ctx.db
+  const [
+    customerByUser,
+    customerByEmail,
+    enterpriseByUser,
+    enterpriseByEmail,
+    enterpriseAccount,
+    businessGrantByUser,
+    businessGrantByEmail,
+  ] = await Promise.all([
+    ctx.db
       .query("customers")
-      .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail))
-      .first();
-    if (customerByEmail) {
-      return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
-    }
-  }
-
-  const enterpriseByUser = await ctx.db
-    .query("enterpriseMembers")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .collect();
-  if (enterpriseByUser.some((row) => row.status === "active" || row.joinedAt !== undefined)) {
-    return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
-  }
-
-  if (normalizedEmail) {
-    const enterpriseByEmail = await ctx.db
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first(),
+    normalizedEmail
+      ? ctx.db
+          .query("customers")
+          .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail))
+          .first()
+      : Promise.resolve(null),
+    ctx.db
       .query("enterpriseMembers")
-      .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
-      .collect();
-    if (enterpriseByEmail.some((row) => row.status === "active" || row.joinedAt !== undefined)) {
-      return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
-    }
-  }
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .collect(),
+    normalizedEmail
+      ? ctx.db
+          .query("enterpriseMembers")
+          .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
+          .collect()
+      : Promise.resolve([]),
+    preloaded?.enterpriseAccount !== undefined
+      ? Promise.resolve(preloaded.enterpriseAccount)
+      : liveMemberAccount(ctx, userId, now),
+    preloaded?.businessGrantsByUserId !== undefined
+      ? Promise.resolve(preloaded.businessGrantsByUserId)
+      : ctx.db
+          .query("businessProGrants")
+          .withIndex("by_inviteeUserId", (q) => q.eq("inviteeUserId", userId))
+          .collect(),
+    normalizedEmail
+      ? ctx.db
+          .query("businessProGrants")
+          .withIndex("by_inviteeEmail", (q) => q.eq("inviteeEmail", normalizedEmail))
+          .collect()
+      : Promise.resolve([]),
+  ]);
 
-  if (await liveMemberAccount(ctx, userId, now)) {
+  if (
+    customerByUser ||
+    customerByEmail ||
+    enterpriseAccount ||
+    enterpriseByUser.some((row) => row.status === "active" || row.joinedAt !== undefined) ||
+    enterpriseByEmail.some((row) => row.status === "active" || row.joinedAt !== undefined) ||
+    businessGrantByUser.some((row) => row.status === "accepted" || row.acceptedAt !== undefined) ||
+    businessGrantByEmail.some((row) => row.status === "accepted" || row.acceptedAt !== undefined)
+  ) {
     return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
   }
 
-  const businessGrantByUser = await ctx.db
-    .query("businessProGrants")
-    .withIndex("by_inviteeUserId", (q) => q.eq("inviteeUserId", userId))
-    .collect();
-  if (businessGrantByUser.some((row) => row.status === "accepted" || row.acceptedAt !== undefined)) {
-    return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
-  }
-
-  if (normalizedEmail) {
-    const businessGrantByEmail = await ctx.db
-      .query("businessProGrants")
-      .withIndex("by_inviteeEmail", (q) => q.eq("inviteeEmail", normalizedEmail))
-      .collect();
-    if (businessGrantByEmail.some((row) => row.status === "accepted" || row.acceptedAt !== undefined)) {
-      return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
-    }
-  }
-
-  return { eligible: true };
+  return { eligible: true, firstSeenAt: userRow.firstSeenAt };
 }
 
 export const getDigestTrialByUserId = internalQuery({
@@ -175,17 +223,25 @@ export type MyDigestTrialStatus =
   | { state: "signed_out" }
   // No users row yet (a new account mid-signup): the client keeps the offer.
   | { state: "unknown" }
-  | { state: "eligible"; cohort?: "treatment" | "holdout"; lifecycleActive?: boolean }
+  | {
+      state: "eligible";
+      cohort?: "treatment" | "holdout";
+      lifecycleActive?: boolean;
+      day0Deferred?: boolean;
+      s0Grandfathered?: boolean;
+    }
   | { state: "active" | "ended"; endsAt: number }
   | { state: "ineligible"; reason: Exclude<DigestTrialIneligibleReason, "TRIAL_ALREADY_USED"> };
 
 /**
- * What the S0 email's start-trial link (and Settings trial CTA) should show.
- * An account that already has a trial sees its dates instead of a second offer
- * that the mutation would refuse. Email verification is left to
- * `startDigestTrial` and the overlay. When eligible, `cohort` and
- * `lifecycleActive` are included so Settings keeps both `holdout` and
- * not-yet-enrolled accounts out of the CTA while the experiment is live.
+ * What lifecycle trial email links (`S1` / legacy `S0`) and the Settings trial
+ * CTA should show. An account that already has a trial sees its dates instead
+ * of a second offer that the mutation would refuse. Email verification is left
+ * to `startDigestTrial` and the overlay. When eligible, `cohort`,
+ * `lifecycleActive`, `day0Deferred` (`firstSeenAt` < 48h old), and
+ * `s0Grandfathered` (whether a legacy trial-offering `S0` email was sent) are
+ * included so proactive in-app surfaces and non-grandfathered Day-0/1 links stay
+ * deferred while pre-deploy `S0` email links remain redeemable.
  */
 export const getMyDigestTrialStatus = query({
   args: {},
@@ -196,10 +252,16 @@ export const getMyDigestTrialStatus = query({
     const email = typeof identity.email === "string" ? identity.email.trim().toLowerCase() : "";
     const eligibility = await isDigestTrialEligible(ctx, identity.subject, email, now);
     if (eligibility.eligible) {
-      const enrollment = await ctx.db
-        .query("lifecycleEnrollments")
-        .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
-        .first();
+      const day0Deferred = isDay0TrialDeferred(eligibility.firstSeenAt, now);
+      const [enrollment, s0Grandfathered] = await Promise.all([
+        ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+          .first(),
+        day0Deferred
+          ? hasGrandfatheredS0TrialOffer(ctx, identity.subject)
+          : Promise.resolve(false),
+      ]);
       const lifecycleActive =
         process.env.LIFECYCLE_EMAILS_ENABLED === "true" &&
         now >= Math.max(DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS, getLifecycleLaunchCutoffMs());
@@ -207,6 +269,8 @@ export const getMyDigestTrialStatus = query({
         state: "eligible",
         ...(enrollment ? { cohort: enrollment.cohort } : {}),
         ...(lifecycleActive ? { lifecycleActive: true } : {}),
+        ...(day0Deferred ? { day0Deferred: true } : {}),
+        ...(s0Grandfathered ? { s0Grandfathered: true } : {}),
       };
     }
     if (eligibility.reason === "ACCOUNT_PRE_LAUNCH") {
@@ -228,7 +292,13 @@ export const getMyDigestTrialStatus = query({
 
 export const startDigestTrial = mutation({
   args: {
-    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings"), v.literal("soft_wall")),
+    source: v.union(
+      v.literal("d0"),
+      v.literal("s0"),
+      v.literal("s1"),
+      v.literal("settings"),
+      v.literal("soft_wall"),
+    ),
   },
   handler: async (
     ctx,
@@ -280,6 +350,17 @@ export const startDigestTrial = mutation({
         code: eligibility.reason,
         message: "This account is not eligible for the 7-day Pro digest trial.",
       });
+    }
+
+    if (isDay0TrialDeferred(eligibility.firstSeenAt, now)) {
+      const grandfatheredS0 =
+        args.source === "s0" && (await hasGrandfatheredS0TrialOffer(ctx, userId));
+      if (!grandfatheredS0) {
+        throw new ConvexError({
+          code: "TRIAL_DAY0_DEFERRED",
+          message: "The 7-day Pro digest trial opens 48 hours after signup.",
+        });
+      }
     }
 
     // Auto-provision the verified Clerk login email as a verified_account channel

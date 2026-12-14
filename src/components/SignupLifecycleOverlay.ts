@@ -24,10 +24,10 @@ export const SIGNUP_LIFECYCLE_OVERLAY_ID = 'wm-signup-lifecycle-overlay';
 const STYLE_ID = 'wm-signup-lifecycle-style';
 const FEATURED_COUNTRIES = ['US', 'UA', 'IR', 'IL', 'CN', 'TW'] as const;
 
-export type SignupLifecycleOverlayMode = 'd0' | 's0-confirm' | 'soft-wall-confirm';
+export type SignupLifecycleOverlayMode = 'd0' | 's0-confirm' | 's1-confirm' | 'soft-wall-confirm';
 
 export interface SignupLifecycleOverlayDeps {
-  startTrial: (source: 'd0' | 's0' | 'soft_wall') => Promise<StartDigestTrialResult>;
+  startTrial: (source: 'd0' | 's0' | 's1' | 'soft_wall') => Promise<StartDigestTrialResult>;
   followCountry?: (code: string) => Promise<FollowMutationResult>;
   followBeat?: (beatId: BeatId) => Promise<FollowBeatResult>;
   markAction?: (action: LifecycleD0Action) => Promise<boolean>;
@@ -375,16 +375,20 @@ export function mountSignupLifecycleOverlay(
   ensureStyles(doc);
 
   const isD0 = options.mode === 'd0';
-  const trialSource: 'd0' | 's0' | 'soft_wall' = isD0
+  const trialSource: 'd0' | 's0' | 's1' | 'soft_wall' = isD0
     ? 'd0'
     : options.mode === 'soft-wall-confirm'
       ? 'soft_wall'
-      : 's0';
+      : options.mode === 's1-confirm'
+        ? 's1'
+        : 's0';
   const umamiPrefix = isD0
     ? 'lifecycle-d0'
     : options.mode === 'soft-wall-confirm'
       ? 'lifecycle-soft-wall'
-      : 'lifecycle-s0';
+      : options.mode === 's1-confirm'
+        ? 'lifecycle-s1'
+        : 'lifecycle-s0';
   let trialStarted = false;
   let trialInFlight = false;
 

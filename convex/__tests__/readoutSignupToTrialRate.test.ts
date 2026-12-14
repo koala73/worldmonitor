@@ -49,27 +49,29 @@ function makeClerkOk(
 }
 
 function makeTrialsOk(
-  days: Array<{ day: string; d0: number; s0: number; soft_wall?: number; settings: number }>,
+  days: Array<{ day: string; d0: number; s0: number; s1?: number; soft_wall?: number; settings: number }>,
   truncated = false,
 ) {
   const mapped = days.map((d) => {
+    const s1 = d.s1 ?? 0;
     const softWall = d.soft_wall ?? 0;
     return {
       day: d.day,
-      total: d.d0 + d.s0 + softWall + d.settings,
-      bySource: { d0: d.d0, s0: d.s0, soft_wall: softWall, settings: d.settings },
+      total: d.d0 + d.s0 + s1 + softWall + d.settings,
+      bySource: { d0: d.d0, s0: d.s0, s1, soft_wall: softWall, settings: d.settings },
     };
   });
   const bySource = {
     d0: mapped.reduce((s, d) => s + d.bySource.d0, 0),
     s0: mapped.reduce((s, d) => s + d.bySource.s0, 0),
+    s1: mapped.reduce((s, d) => s + d.bySource.s1, 0),
     soft_wall: mapped.reduce((s, d) => s + d.bySource.soft_wall, 0),
     settings: mapped.reduce((s, d) => s + d.bySource.settings, 0),
   };
   const summary: DigestTrialsWindowSummary = {
     windowStartMs: Date.parse("2026-12-01T00:00:00Z"),
     windowEndMs: Date.parse("2026-12-08T00:00:00Z"),
-    totalTrials: bySource.d0 + bySource.s0 + bySource.soft_wall + bySource.settings,
+    totalTrials: bySource.d0 + bySource.s0 + bySource.s1 + bySource.soft_wall + bySource.settings,
     bySource,
     days: mapped,
     truncated,
@@ -117,6 +119,12 @@ describe("signup-to-trial-rate daily readout", () => {
         source: "d0",
       });
       await ctx.db.insert("digestTrials", {
+        userId: "u_d7_s1",
+        startedAt: Date.parse("2026-12-07T12:00:00Z"),
+        endsAt: Date.parse("2026-12-07T12:00:00Z") + 7 * DAY_MS,
+        source: "s1",
+      });
+      await ctx.db.insert("digestTrials", {
         userId: "u_d7_soft_wall",
         startedAt: Date.parse("2026-12-07T15:00:00Z"),
         endsAt: Date.parse("2026-12-07T15:00:00Z") + 7 * DAY_MS,
@@ -143,22 +151,22 @@ describe("signup-to-trial-rate daily readout", () => {
     });
 
     expect(summary.truncated).toBe(false);
-    expect(summary.totalTrials).toBe(5);
-    expect(summary.bySource).toEqual({ d0: 2, s0: 1, soft_wall: 1, settings: 1 });
+    expect(summary.totalTrials).toBe(6);
+    expect(summary.bySource).toEqual({ d0: 2, s0: 1, s1: 1, soft_wall: 1, settings: 1 });
     expect(summary.days).toEqual([
-      { day: "2026-12-06", total: 2, bySource: { d0: 1, s0: 1, soft_wall: 0, settings: 0 } },
-      { day: "2026-12-07", total: 3, bySource: { d0: 1, s0: 0, soft_wall: 1, settings: 1 } },
+      { day: "2026-12-06", total: 2, bySource: { d0: 1, s0: 1, s1: 0, soft_wall: 0, settings: 0 } },
+      { day: "2026-12-07", total: 4, bySource: { d0: 1, s0: 0, s1: 1, soft_wall: 1, settings: 1 } },
     ]);
   });
 
-  test("evaluates daily & 7-day trial/signup percentages, D0+S0 signup-flow split, and per-day table", () => {
+  test("evaluates daily & 7-day trial/signup percentages, lifecycle-flow split (including S1), and per-day table", () => {
     const clerkRes = makeClerkOk([
       { day: "2026-12-06", newAccounts: 100 },
       { day: "2026-12-07", newAccounts: 80 },
     ]);
     const trialsRes = makeTrialsOk([
-      { day: "2026-12-06", d0: 15, s0: 3, settings: 2 },
-      { day: "2026-12-07", d0: 16, s0: 2, settings: 2 },
+      { day: "2026-12-06", d0: 15, s0: 2, s1: 1, settings: 2 },
+      { day: "2026-12-07", d0: 16, s0: 1, s1: 1, settings: 2 },
     ]);
 
     const ev = evaluateSignupToTrialRate(clerkRes, trialsRes, {
@@ -186,12 +194,12 @@ describe("signup-to-trial-rate daily readout", () => {
         "Signups",
         "New trials",
         "Trial %",
-        "Signup-flow %",
-        "D0 / S0 / Soft-wall / Settings",
+        "Lifecycle-flow %",
+        "D0 / S0 / S1 / Soft-wall / Settings",
       ]);
       expect(table.rows).toEqual([
-        ["2026-12-06", "100", "20", "20.0%", "18.0%", "15 / 3 / 0 / 2"],
-        ["2026-12-07", "80", "20", "25.0%", "22.5%", "16 / 2 / 0 / 2"],
+        ["2026-12-06", "100", "20", "20.0%", "18.0%", "15 / 2 / 1 / 0 / 2"],
+        ["2026-12-07", "80", "20", "25.0%", "22.5%", "16 / 1 / 1 / 0 / 2"],
       ]);
     }
   });
@@ -233,12 +241,12 @@ describe("signup-to-trial-rate daily readout", () => {
   test("triggers amber guardrail when 7-day conversion rate falls below floor at sufficient sample", () => {
     const clerkRes = makeClerkOk([
       { day: "2026-12-06", newAccounts: SIGNUP_TRIAL_MIN_7D_SIGNUPS },
-      { day: "2026-12-07", newAccounts: 50 },
+      { day: "2026-12-07", newAccounts: 150 },
     ]);
-    // 4 / 150 = 2.67% < SIGNUP_TRIAL_LOW_RATE_PCT (5.0%)
+    // 2 / 250 = 0.80% < SIGNUP_TRIAL_LOW_RATE_PCT (1.0%)
     const trialsRes = makeTrialsOk([
-      { day: "2026-12-06", d0: 2, s0: 0, settings: 0 },
-      { day: "2026-12-07", d0: 2, s0: 0, settings: 0 },
+      { day: "2026-12-06", d0: 0, s0: 0, s1: 1, settings: 0 },
+      { day: "2026-12-07", d0: 0, s0: 0, s1: 1, settings: 0 },
     ]);
 
     const ev = evaluateSignupToTrialRate(clerkRes, trialsRes, {
@@ -328,15 +336,15 @@ describe("signup-to-trial-rate daily readout", () => {
           windowStartMs,
           windowEndMs,
           totalTrials: 70,
-          bySource: { d0: 56, s0: 7, soft_wall: 0, settings: 7 },
+          bySource: { d0: 56, s0: 7, s1: 0, soft_wall: 0, settings: 7 },
           days: [
-            { day: "2026-12-01", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
-            { day: "2026-12-02", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
-            { day: "2026-12-03", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
-            { day: "2026-12-04", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
-            { day: "2026-12-05", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
-            { day: "2026-12-06", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
-            { day: "2026-12-07", total: 10, bySource: { d0: 8, s0: 1, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-01", total: 10, bySource: { d0: 8, s0: 1, s1: 0, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-02", total: 10, bySource: { d0: 8, s0: 1, s1: 0, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-03", total: 10, bySource: { d0: 8, s0: 1, s1: 0, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-04", total: 10, bySource: { d0: 8, s0: 1, s1: 0, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-05", total: 10, bySource: { d0: 8, s0: 1, s1: 0, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-06", total: 10, bySource: { d0: 8, s0: 1, s1: 0, soft_wall: 0, settings: 1 } },
+            { day: "2026-12-07", total: 10, bySource: { d0: 8, s0: 1, s1: 0, soft_wall: 0, settings: 1 } },
           ],
           truncated: false,
         };

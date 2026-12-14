@@ -17,7 +17,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const SIGNUP_TRIAL_WINDOW_DAYS = 7;
 export const SIGNUP_TRIAL_MIN_DAILY_SIGNUPS = 20;
 export const SIGNUP_TRIAL_MIN_7D_SIGNUPS = 100;
-export const SIGNUP_TRIAL_LOW_RATE_PCT = 5.0;
+export const SIGNUP_TRIAL_LOW_RATE_PCT = 1.0;
 
 function fmtPct(num: number, denom: number): string {
   if (denom <= 0) return "n/a";
@@ -30,7 +30,7 @@ function calcPct(num: number, denom: number): number | null {
 }
 
 function emptyTrialRow(day: string): DigestTrialsDailyRow {
-  return { day, total: 0, bySource: { d0: 0, s0: 0, soft_wall: 0, settings: 0 } };
+  return { day, total: 0, bySource: { d0: 0, s0: 0, s1: 0, soft_wall: 0, settings: 0 } };
 }
 
 export function resolveCompleteUtcWindow(date: string, now: number): {
@@ -124,9 +124,10 @@ export function evaluateSignupToTrialRate(
   const latestTrials = latestTrialsRow.total;
   const latestD0 = latestTrialsRow.bySource.d0;
   const latestS0 = latestTrialsRow.bySource.s0;
+  const latestS1 = latestTrialsRow.bySource.s1 ?? 0;
   const latestSoftWall = latestTrialsRow.bySource.soft_wall;
   const latestSettings = latestTrialsRow.bySource.settings;
-  const latestSignupFlowTrials = latestD0 + latestS0 + latestSoftWall;
+  const latestSignupFlowTrials = latestD0 + latestS0 + latestS1 + latestSoftWall;
 
   const latestRatePct = calcPct(latestTrials, latestSignups);
   const latestSignupFlowRatePct = calcPct(latestSignupFlowTrials, latestSignups);
@@ -135,6 +136,7 @@ export function evaluateSignupToTrialRate(
   let rollingTrials = 0;
   let rollingD0 = 0;
   let rollingS0 = 0;
+  let rollingS1 = 0;
   let rollingSoftWall = 0;
   let rollingSettings = 0;
 
@@ -145,12 +147,13 @@ export function evaluateSignupToTrialRate(
       rollingTrials += tRow.total;
       rollingD0 += tRow.bySource.d0;
       rollingS0 += tRow.bySource.s0;
+      rollingS1 += tRow.bySource.s1 ?? 0;
       rollingSoftWall += tRow.bySource.soft_wall;
       rollingSettings += tRow.bySource.settings;
     }
   }
 
-  const rollingSignupFlowTrials = rollingD0 + rollingS0 + rollingSoftWall;
+  const rollingSignupFlowTrials = rollingD0 + rollingS0 + rollingS1 + rollingSoftWall;
   const rollingRatePct = calcPct(rollingTrials, rollingSignups);
   const rollingSignupFlowRatePct = calcPct(rollingSignupFlowTrials, rollingSignups);
 
@@ -229,12 +232,12 @@ export function evaluateSignupToTrialRate(
     verdict = "INCONCLUSIVE";
     needsAction = true;
     cause = `0 new digest trials on ${latestDay} despite ${latestSignups} Clerk signups.`;
-    nextAction = "Inspect Day-0 trial activation modal and startDigestTrial mutation for regressions.";
+    nextAction = "Inspect Day-2+ S1 trial email delivery and startDigestTrial mutation for regressions.";
   } else if (lowConversionRate) {
     verdict = "INCONCLUSIVE";
     needsAction = true;
     cause = `7-day trial/signup rate dropped to ${fmtPct(rollingTrials, rollingSignups)} (${rollingTrials}/${rollingSignups}), below ${SIGNUP_TRIAL_LOW_RATE_PCT.toFixed(1)}%.`;
-    nextAction = "Inspect Day-0 onboarding overlay, S0 welcome email, and soft-wall trial funnel.";
+    nextAction = "Inspect Day-2+ S1 trial email delivery and Notification Settings trial CTA.";
   }
 
   const primaryValue = trials.truncated
@@ -278,16 +281,16 @@ export function evaluateSignupToTrialRate(
         value: `${fmtPct(latestTrials, latestSignups)} (${latestTrials.toLocaleString("en-US")} trials / ${latestSignups.toLocaleString("en-US")} signups)`,
       },
       {
-        label: "Latest signup-flow (D0+S0+Soft-wall)",
-        value: `${fmtPct(latestSignupFlowTrials, latestSignups)} (D0 ${latestD0} · S0 ${latestS0} · Soft-wall ${latestSoftWall} · Settings ${latestSettings})`,
+        label: "Latest lifecycle-flow (D0+S0+S1+Soft-wall)",
+        value: `${fmtPct(latestSignupFlowTrials, latestSignups)} (D0 ${latestD0} · S0 ${latestS0} · S1 ${latestS1} · Soft-wall ${latestSoftWall} · Settings ${latestSettings})`,
       },
       {
         label: `${effectiveClerkDays.length}-day rolling`,
         value: `${fmtPct(rollingTrials, rollingSignups)} (${rollingTrials.toLocaleString("en-US")} trials / ${rollingSignups.toLocaleString("en-US")} signups)`,
       },
       {
-        label: `${effectiveClerkDays.length}-day signup-flow (D0+S0+Soft-wall)`,
-        value: `${fmtPct(rollingSignupFlowTrials, rollingSignups)} (D0 ${rollingD0} · S0 ${rollingS0} · Soft-wall ${rollingSoftWall} · Settings ${rollingSettings})`,
+        label: `${effectiveClerkDays.length}-day lifecycle-flow (D0+S0+S1+Soft-wall)`,
+        value: `${fmtPct(rollingSignupFlowTrials, rollingSignups)} (D0 ${rollingD0} · S0 ${rollingS0} · S1 ${rollingS1} · Soft-wall ${rollingSoftWall} · Settings ${rollingSettings})`,
       },
     ],
   });
@@ -301,19 +304,20 @@ export function evaluateSignupToTrialRate(
     detailSlots.push({
       kind: "table",
       title: `Per-day breakdown (UTC, last ${SIGNUP_TRIAL_WINDOW_DAYS} complete days)`,
-      headers: ["Day", "Signups", "New trials", "Trial %", "Signup-flow %", "D0 / S0 / Soft-wall / Settings"],
+      headers: ["Day", "Signups", "New trials", "Trial %", "Lifecycle-flow %", "D0 / S0 / S1 / Soft-wall / Settings"],
       rows: sortedDays.map((day) => {
         const c = clerkByDay.get(day);
         const t = trialsByDay.get(day) ?? emptyTrialRow(day);
         const signups = c?.newAccounts ?? null;
-        const signupFlow = t.bySource.d0 + t.bySource.s0 + t.bySource.soft_wall;
+        const s1 = t.bySource.s1 ?? 0;
+        const signupFlow = t.bySource.d0 + t.bySource.s0 + s1 + t.bySource.soft_wall;
         return [
           day,
           signups !== null ? signups.toLocaleString("en-US") : "n/a",
           t.total.toLocaleString("en-US"),
           signups !== null ? fmtPct(t.total, signups) : "n/a",
           signups !== null ? fmtPct(signupFlow, signups) : "n/a",
-          `${t.bySource.d0} / ${t.bySource.s0} / ${t.bySource.soft_wall} / ${t.bySource.settings}`,
+          `${t.bySource.d0} / ${t.bySource.s0} / ${s1} / ${t.bySource.soft_wall} / ${t.bySource.settings}`,
         ];
       }),
     });
@@ -325,7 +329,7 @@ export function evaluateSignupToTrialRate(
     lines: [
       `Evaluates complete UTC days [D-${SIGNUP_TRIAL_WINDOW_DAYS} .. D-1] so the 02:00 UTC digest never mixes partial-day counts.`,
       "Clerk new-account counts are ground truth; digestTrials are one-per-account post-launch trials.",
-      "Daily Trial % divides trials started on UTC day D by Clerk signups on day D. D0 activates at signup, while S0 and Settings may activate on a later day.",
+      "Cardless digest trials are deferred to Day-2+ unactivated S1 email cohorts and Day-2+ Settings; daily Trial % divides trials started on UTC day D by Clerk signups on day D.",
     ],
   });
 
@@ -359,7 +363,13 @@ export function evaluateSignupToTrialRate(
       rollingSignupFlowTrials,
       rollingRatePct,
       rollingSignupFlowRatePct,
-      bySource: { d0: rollingD0, s0: rollingS0, soft_wall: rollingSoftWall, settings: rollingSettings },
+      bySource: {
+        d0: rollingD0,
+        s0: rollingS0,
+        s1: rollingS1,
+        soft_wall: rollingSoftWall,
+        settings: rollingSettings,
+      },
     },
     detailSlots,
     immediateAlerts: [],

@@ -2,7 +2,6 @@ import { internal } from "../../_generated/api";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "../../lifecycle/copy";
 import { isLifecycleSendingEnabled } from "../../lifecycle/enrollment";
 import {
-  type CohortMetrics,
   type D0ReachMetrics,
   LIFECYCLE_D0_TIMING_FIX_MS,
   type LifecycleExperimentReadout,
@@ -253,9 +252,17 @@ export function evaluateLifecycleReadout(
       ],
     });
   }
-  if (r.truncated || highBounce) {
+  const unclassifiedPaymentTiming =
+    (treatment.paidTimingUnclassified ?? 0) + (holdout.paidTimingUnclassified ?? 0);
+  const hasPaymentTimingGap = Boolean(r.paymentTimingTruncated) || unclassifiedPaymentTiming > 0;
+  if (r.truncated || hasPaymentTimingGap || highBounce) {
     const lines: string[] = [];
     if (r.truncated) lines.push("Pagination cap reached; counts below are lower bounds.");
+    if (hasPaymentTimingGap) {
+      lines.push(
+        `Payment event history cap reached for ${unclassifiedPaymentTiming} account(s); trial-to-paid timing is left unclassified for incomplete histories.`,
+      );
+    }
     if (highBounce) {
       lines.push(
         `Bounce/complaint rate is ${fmtPct(treatment.bouncedOrComplained, treatment.enrolled)} (${treatment.bouncedOrComplained}/${treatment.enrolled}).`,
@@ -280,30 +287,38 @@ export function evaluateLifecycleReadout(
     ],
   });
 
-  const funnelRows: Array<[string, Exclude<keyof CohortMetrics, "d0Reach">]> = [
-    ["Enrolled", "enrolled"],
-    ["Verified", "verified"],
-    ["D0 shown", "d0Shown"],
-    ["Followed country", "followedCountry"],
-    ["Started trial", "trialStarted"],
-    ["Active paid", "paid"],
-    ["Unsubscribed", "unsubscribed"],
-    ["Bounced / complained", "bouncedOrComplained"],
+  const treatmentNoTrial = Math.max(0, treatment.enrolled - treatment.trialStarted);
+  const holdoutNoTrial = Math.max(0, holdout.enrolled - holdout.trialStarted);
+  const cohortTableRows: string[][] = [
+    ["Enrolled", treatment.enrolled.toLocaleString("en-US"), holdout.enrolled.toLocaleString("en-US")],
+    ["Verified", cohortCell(treatment.verified, treatment.enrolled), cohortCell(holdout.verified, holdout.enrolled)],
+    ["D0 shown", cohortCell(treatment.d0Shown, treatment.enrolled), cohortCell(holdout.d0Shown, holdout.enrolled)],
+    ["Followed country", cohortCell(treatment.followedCountry, treatment.enrolled), cohortCell(holdout.followedCountry, holdout.enrolled)],
+    ["Started trial", cohortCell(treatment.trialStarted, treatment.enrolled), cohortCell(holdout.trialStarted, holdout.enrolled)],
+    ["Active paid", cohortCell(treatment.paid, treatment.enrolled), cohortCell(holdout.paid, holdout.enrolled)],
+    ["  ↳ Paid direct (no trial)", ratioCell(treatment.paidWithoutTrial, treatmentNoTrial), ratioCell(holdout.paidWithoutTrial, holdoutNoTrial)],
+    ["  ↳ Started trial → paid", ratioCell(treatment.paidWithTrial, treatment.trialStarted), ratioCell(holdout.paidWithTrial, holdout.trialStarted)],
+    ["  ↳ Trial → paid [0, 2h)", ratioCell(treatment.paidWithTrialWithin2h, treatment.trialStarted), ratioCell(holdout.paidWithTrialWithin2h, holdout.trialStarted)],
+    ["  ↳ Trial → paid [2h, expiry)", ratioCell(treatment.paidWithTrialBeforeExpiry, treatment.trialStarted), ratioCell(holdout.paidWithTrialBeforeExpiry, holdout.trialStarted)],
+    ["  ↳ Expired trial → paid (>= expiry)", ratioCell(treatment.paidAfterTrialExpired, treatment.trialExpired), ratioCell(holdout.paidAfterTrialExpired, holdout.trialExpired)],
+    ...(unclassifiedPaymentTiming > 0
+      ? [
+          [
+            "  ↳ Trial → paid (timing unclassified)",
+            ratioCell(treatment.paidTimingUnclassified, treatment.trialStarted),
+            ratioCell(holdout.paidTimingUnclassified, holdout.trialStarted),
+          ],
+        ]
+      : []),
+    ["Unsubscribed", cohortCell(treatment.unsubscribed, treatment.enrolled), cohortCell(holdout.unsubscribed, holdout.enrolled)],
+    ["Bounced / complained", cohortCell(treatment.bouncedOrComplained, treatment.enrolled), cohortCell(holdout.bouncedOrComplained, holdout.enrolled)],
   ];
 
   detailSlots.push({
     kind: "table",
     title: "Cohort funnel (80/20 split)",
     headers: ["Stage", "Treatment", "Holdout"],
-    rows: funnelRows.map(([label, key]) => [
-      label,
-      key === "enrolled"
-        ? treatment.enrolled.toLocaleString("en-US")
-        : cohortCell(treatment[key], treatment.enrolled),
-      key === "enrolled"
-        ? holdout.enrolled.toLocaleString("en-US")
-        : cohortCell(holdout[key], holdout.enrolled),
-    ]),
+    rows: cohortTableRows,
   });
 
   detailSlots.push({
@@ -316,7 +331,7 @@ export function evaluateLifecycleReadout(
       },
       {
         label: "Trial sources",
-        value: `D0 ${treatment.trialSourceD0} · S0 ${treatment.trialSourceS0} · Soft-wall ${treatment.trialSourceSoftWall} · Settings ${treatment.trialSourceSettings}`,
+        value: `D0 ${treatment.trialSourceD0} · S0 ${treatment.trialSourceS0} · S1 ${treatment.trialSourceS1} · Soft-wall ${treatment.trialSourceSoftWall} · Settings ${treatment.trialSourceSettings}`,
       },
       {
         label: "Email engagement",
