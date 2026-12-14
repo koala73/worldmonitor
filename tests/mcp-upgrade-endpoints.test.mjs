@@ -394,6 +394,28 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     assert.equal(sent.returnUrl.includes('nonce='), false, 'never leak OAuth nonce to Dodo returnUrl');
   });
 
+  it('forwards the bound OAuth client bucket instead of the browser-supplied client', async () => {
+    const nonce = 'nonce_checkout_claude_12345';
+    const callback = 'https://claude.ai/api/mcp/auth_callback';
+    const { deps, relayCalls } = makeCheckoutDeps({
+      redisEntries: [
+        [`oauth:nonce:${nonce}`, { client_id: 'cid_claude', redirect_uri: callback, bind_hash: BIND_HASH }],
+        ['oauth:client:cid_claude', { client_name: 'Claude', redirect_uris: [callback] }],
+      ],
+    });
+    const response = await mcpUpgradeCheckoutHandler(new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer clerk-jwt',
+        'Content-Type': 'application/json',
+        Cookie: `${OAUTH_BIND_COOKIE}=${BIND_SECRET}`,
+      },
+      body: JSON.stringify({ nonce, mcpClientSource: 'chatgpt' }),
+    }), deps);
+    assert.equal(response.status, 200);
+    assert.equal(JSON.parse(relayCalls[0].init.body).mcpClientSource, 'claude');
+  });
+
   it('rejects inactive Clerk sessions, ineligible web users, paid users, and maps Convex 409/429/503 cleanly', async () => {
     // Inactive Clerk session -> 401
     const inactive = makeCheckoutDeps({ verifySessionActive: async () => 'inactive', redisEntries: [[mcpEligibleUserKey(USER_ID), '1']] });
