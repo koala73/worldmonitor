@@ -188,3 +188,24 @@ it('distinguishes explicit zero longitude from an omitted radius coordinate', ()
   assert.throws(() => validateRadiusQuery(new Request(url)));
   validateRadiusQuery(new Request(url + '&lon=0'));
 });
+
+it('delivers rebuilt incidents even when ID and revision match the prior snapshot', async () => {
+  const original = pin('rebuilt-1', now - 10, 1);
+  const snap = await executeListIncidents(queryDefaults, options([original]));
+  const rebuilt: IncidentRecord = {
+    ...original,
+    title: 'Corrected rail disruption at Berlin Ostbahnhof after signal fire',
+    timestamps: { ...original.timestamps, updatedAt: now + 5_000 },
+  };
+  const sync = await executeListIncidentChanges(
+    { ...filters, checkpoint: snap.syncCheckpoint },
+    options([rebuilt], now + 10_000),
+  );
+  assert.equal(sync.changes.length, 1);
+  assert.equal(sync.changes[0]?.changeType, 'upsert');
+  assert.equal(sync.changes[0]?.incident?.title, rebuilt.title);
+  assert.deepEqual(
+    (await executeListIncidentChanges({ ...filters, checkpoint: sync.nextCheckpoint }, options([rebuilt], now + 15_000))).changes,
+    [],
+  );
+});

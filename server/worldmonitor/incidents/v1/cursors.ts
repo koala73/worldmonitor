@@ -21,7 +21,7 @@ export const SYNC_CHECKPOINT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const MAX_CHECKPOINT_TOKEN_LENGTH = 8192;
 const MAX_SNAPSHOT_TOKEN_LENGTH = 4096;
 const MEMBERSHIP_PREFIX = 'incidents:membership:v1:';
-type Member = readonly [id: string, revision: number, hiddenSources?: string];
+type Member = readonly [id: string, revision: number, updatedAt?: number, hiddenSources?: string];
 type Membership = { members: readonly Member[] } | { compressed: string } | { key: string };
 const TOKEN_SIGNING_DOMAIN = 'wm-incidents-cursor-v1';
 
@@ -141,11 +141,14 @@ function timingSafeEqualStrings(a: string, b: string): boolean {
 }
 
 function member(record: IncidentRecord, revokedUrls: ReadonlySet<string>): Member {
-  // Source order is fixed within a revision. Store only positions, never revoked URLs.
+  // Include updatedAt (highly compressible across a window) plus hidden source positions so
+  // rebuilt records with a reset revision and partial revocations always emit upserts.
   const hidden = revokedUrls.size
     ? record.sources.flatMap((source, index) => source.originalUrl && revokedUrls.has(source.originalUrl) ? [index] : []).join(',')
     : '';
-  return hidden ? [record.id, record.revision, hidden] : [record.id, record.revision];
+  return hidden
+    ? [record.id, record.revision, record.timestamps.updatedAt, hidden]
+    : [record.id, record.revision, record.timestamps.updatedAt];
 }
 
 // Webhook subscriptions share this exact baseline but have no snapshot time bounds.
@@ -535,7 +538,7 @@ export async function computeIncidentChanges(
       const isNewToFilter = !prior;
       const changed = prior?.[1] === 0
         ? isAfterSyncWatermark(record.timestamps.updatedAt, record.revision, record.id, checkpoint)
-        : prior?.[1] !== entry[1] || prior[2] !== entry[2];
+        : prior?.[1] !== entry[1] || prior[2] !== entry[2] || prior[3] !== entry[3];
       if (!changed && prior?.[1] === 0) previous.set(record.id, entry);
       if (isNewToFilter || changed) {
         deltas.push({
