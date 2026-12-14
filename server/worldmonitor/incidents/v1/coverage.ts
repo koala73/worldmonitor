@@ -309,6 +309,9 @@ export function evaluateCountryCoverage(
   const measuredLagMs = lastUsableContentAt > 0 ? Math.max(0, nowMs - lastUsableContentAt) : 0;
 
   const classMap = new Map<IncidentClass, { expected: number; healthy: number; stale: number; lastUsable: number }>();
+  for (const cls of categoriesFilter) {
+    classMap.set(cls, { expected: 0, healthy: 0, stale: 0, lastUsable: 0 });
+  }
   for (let i = 0; i < expected.length; i++) {
     const spec = expected[i]!;
     const health = sources[i]!;
@@ -323,11 +326,15 @@ export function evaluateCountryCoverage(
     }
   }
 
+  let hasUnsupportedRequestedClass = false;
   const classCoverage: IncidentClassCoverage[] = [...classMap.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([incidentClass, entry]) => {
       let clsState: string;
-      if (entry.healthy === 0 && entry.stale === 0) clsState = 'outage';
+      if (entry.expected === 0) {
+        clsState = 'unsupported';
+        hasUnsupportedRequestedClass = true;
+      } else if (entry.healthy === 0 && entry.stale === 0) clsState = 'outage';
       else if (entry.healthy === 0 && entry.stale > 0) clsState = 'stale';
       else if (entry.healthy < entry.expected) clsState = 'partial';
       else clsState = 'healthy';
@@ -339,6 +346,10 @@ export function evaluateCountryCoverage(
         lastUsableContentAt: entry.lastUsable,
       };
     });
+
+  if (hasUnsupportedRequestedClass && state === 'healthy') {
+    state = 'partial';
+  }
 
   return {
     countryCode: code,
