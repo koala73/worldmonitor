@@ -543,6 +543,16 @@ export async function recordSourceFailure(
   return checkpoint;
 }
 
+function buildNormalizedRevokedUrlSet(urls: ReadonlySet<string>): Set<string> {
+  const normalized = new Set<string>();
+  for (const raw of urls) {
+    normalized.add(raw);
+    const canonical = canonicalizeReportUrl(raw);
+    if (canonical) normalized.add(canonical);
+  }
+  return normalized;
+}
+
 export async function ingestReports(
   batch: {
     sourceId: string;
@@ -569,6 +579,7 @@ export async function ingestReports(
   if (!revoked.readable) {
     throw new Error('Cannot ingest retained reports while revocation set is unreadable');
   }
+  const normalizedRevokedUrls = buildNormalizedRevokedUrlSet(revoked.urls);
 
   const rejectedByReason = emptyRejectionCounts();
   if (batch.preRejectedByReason) {
@@ -586,7 +597,7 @@ export async function ingestReports(
       rejectedByReason.rights_ineligible++;
       continue;
     }
-    if (revoked.urls.has(candidate.canonicalUrl)) {
+    if (normalizedRevokedUrls.has(candidate.canonicalUrl)) {
       rejectedByReason.revoked++;
       continue;
     }
@@ -749,6 +760,7 @@ export async function purgeRevokedReports(
   opts: { nowMs?: number; retentionDays?: number } = {},
 ): Promise<{ purgedCount: number; scannedBuckets: number }> {
   if (revokedUrls.size === 0) return { purgedCount: 0, scannedBuckets: 0 };
+  const normalizedRevokedUrls = buildNormalizedRevokedUrlSet(revokedUrls);
   const nowMs = opts.nowMs ?? Date.now();
   const days = listRetentionDays(nowMs, opts.retentionDays ?? MAX_RETENTION_DAYS);
   let purgedCount = 0;
@@ -760,7 +772,7 @@ export async function purgeRevokedReports(
     for (const [field, json] of Object.entries(raw)) {
       try {
         const parsed = JSON.parse(json) as Partial<RetainedReport>;
-        if (typeof parsed.canonicalUrl === 'string' && revokedUrls.has(parsed.canonicalUrl)) {
+        if (typeof parsed.canonicalUrl === 'string' && normalizedRevokedUrls.has(parsed.canonicalUrl)) {
           toDelete.push(field);
         }
       } catch {
@@ -807,6 +819,7 @@ export async function readRetainedReports(
   if (!revoked.readable) {
     return { reports: [], state: 'unavailable', readAt, upstreamFetchCount: 0 };
   }
+  const normalizedRevokedUrls = buildNormalizedRevokedUrlSet(revoked.urls);
 
   const days = listRetentionDays(nowMs, query.retentionDays ?? DEFAULT_RETENTION_DAYS);
   const sourceFilter = query.sourceIds?.length ? new Set(query.sourceIds) : null;
@@ -826,7 +839,7 @@ export async function readRetainedReports(
       } catch {
         continue;
       }
-      if (!item || typeof item.canonicalUrl !== 'string' || revoked.urls.has(item.canonicalUrl)) continue;
+      if (!item || typeof item.canonicalUrl !== 'string' || normalizedRevokedUrls.has(item.canonicalUrl)) continue;
       if (!item.rights?.commercialRedistribution) continue;
       if (sourceFilter && !sourceFilter.has(item.sourceId)) continue;
       if (langFilter && !langFilter.has(item.language.toLowerCase())) continue;
