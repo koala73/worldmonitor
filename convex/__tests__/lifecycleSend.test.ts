@@ -149,6 +149,7 @@ describe("signup lifecycle Resend sender (#11549)", () => {
     );
     expect(ledger?.status).toBe("sent");
     expect(ledger?.sentAt).toBe(POST_LAUNCH_NOW);
+    expect(ledger?.offersTrial).toBe(false);
     expect(ledger?.payload).toBeUndefined();
   });
 
@@ -202,6 +203,48 @@ describe("signup lifecycle Resend sender (#11549)", () => {
     });
     expect(abortedRes.sent).toBe(false);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test("429 retry abandons claimed S1 trial-offer email via stillWanted when user becomes trial_ineligible mid-retry", async () => {
+    const t = convexTest(schema, modules);
+    const s1UserId = await findTreatmentUserId("user_retry_s1_lapsed");
+    const matureFirstSeenAt = POST_LAUNCH_NOW - 53 * 60 * 60 * 1000;
+    await seedClaimedLifecycleUser(t, {
+      userId: s1UserId,
+      stage: "s1",
+      firstSeenAt: matureFirstSeenAt,
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      await t.run(async (ctx) => {
+        await ctx.db.insert("customers", {
+          userId: s1UserId,
+          dodoCustomerId: "cus_mid_retry_lapsed",
+          email: "reader@worldmonitor-inbox.io",
+          normalizedEmail: "reader@worldmonitor-inbox.io",
+          createdAt: POST_LAUNCH_NOW,
+          updatedAt: POST_LAUNCH_NOW,
+        });
+      });
+      return new Response("rate limited", { status: 429 });
+    });
+
+    const abortedRes = await t.action(internal.lifecycle.send.sendLifecycleEmail, {
+      userId: s1UserId,
+      stage: "s1",
+    });
+    expect(abortedRes).toEqual({ sent: false, reason: "trial_ineligible" });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    const ledger = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", s1UserId).eq("stage", "s1"))
+        .first(),
+    );
+    expect(ledger?.status).toBe("abandoned");
+    expect(ledger?.skippedReason).toBe("trial_ineligible");
+    expect(ledger?.offersTrial).toBe(true);
+    expect(ledger?.payload).toBeUndefined();
   });
 
   test("skips reserved test domains before hitting Resend and aborts if user upgraded to Pro", async () => {

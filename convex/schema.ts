@@ -1532,6 +1532,7 @@ export default defineSchema({
     sentAt: v.optional(v.number()),
     skippedReason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
+    offersTrial: v.optional(v.boolean()),
     payload: v.optional(
       v.object({
         to: v.string(),

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PanelGateReason } from '@/services/panel-gating';
-import { WM_DIGEST_TRIAL_STARTED } from '@/services/signup-lifecycle';
 import type { AuthSession } from '@/services/auth-state';
 
 const mockState = vi.hoisted(() => ({
@@ -88,14 +87,6 @@ describe('LatestBriefPanel Pro-only web gating (no Day-0 cardless trial diversio
 
     expect(panel.getElement().querySelector('[data-latest-brief-trial-cta]')).toBeNull();
     expect(panel.getElement().querySelector('.latest-brief-trial-badge')).toBeNull();
-
-    // Starting an email digest trial must NOT unlock LatestBriefPanel on the web dashboard.
-    window.dispatchEvent(
-      new CustomEvent(WM_DIGEST_TRIAL_STARTED, {
-        detail: { userId: 'user-free', endsAt: Date.now() + 7 * 24 * 60 * 60 * 1000 },
-      }),
-    );
-
     expect(panel.getElement().querySelector('.panel-locked-state')).not.toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
 

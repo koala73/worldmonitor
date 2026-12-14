@@ -119,6 +119,12 @@ describe("signup-to-trial-rate daily readout", () => {
         source: "d0",
       });
       await ctx.db.insert("digestTrials", {
+        userId: "u_d7_s1",
+        startedAt: Date.parse("2026-12-07T12:00:00Z"),
+        endsAt: Date.parse("2026-12-07T12:00:00Z") + 7 * DAY_MS,
+        source: "s1",
+      });
+      await ctx.db.insert("digestTrials", {
         userId: "u_d7_soft_wall",
         startedAt: Date.parse("2026-12-07T15:00:00Z"),
         endsAt: Date.parse("2026-12-07T15:00:00Z") + 7 * DAY_MS,
@@ -145,11 +151,11 @@ describe("signup-to-trial-rate daily readout", () => {
     });
 
     expect(summary.truncated).toBe(false);
-    expect(summary.totalTrials).toBe(5);
-    expect(summary.bySource).toEqual({ d0: 2, s0: 1, s1: 0, soft_wall: 1, settings: 1 });
+    expect(summary.totalTrials).toBe(6);
+    expect(summary.bySource).toEqual({ d0: 2, s0: 1, s1: 1, soft_wall: 1, settings: 1 });
     expect(summary.days).toEqual([
       { day: "2026-12-06", total: 2, bySource: { d0: 1, s0: 1, s1: 0, soft_wall: 0, settings: 0 } },
-      { day: "2026-12-07", total: 3, bySource: { d0: 1, s0: 0, s1: 0, soft_wall: 1, settings: 1 } },
+      { day: "2026-12-07", total: 4, bySource: { d0: 1, s0: 0, s1: 1, soft_wall: 1, settings: 1 } },
     ]);
   });
 

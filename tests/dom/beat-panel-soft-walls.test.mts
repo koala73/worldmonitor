@@ -95,10 +95,10 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
 
     const cta = bar!.querySelector<HTMLButtonElement>('[data-soft-wall-action="cta"]')!;
     expect(cta.textContent).toBe('Follow');
-    expect(cta.getAttribute('aria-label')).toBe('Follow Shipping: daily brief & alerts, free');
+    expect(cta.getAttribute('aria-label')).toBe('Follow Shipping: critical alerts, free');
     expect(bar!.querySelector('.wm-follow-prompt-name')?.textContent).toBe('Shipping');
     expect(bar!.querySelector('.wm-follow-prompt-tag')?.textContent).toBe('Free');
-    expect(bar!.querySelector('.wm-follow-prompt-meta')?.textContent).toBe('Daily brief & alerts');
+    expect(bar!.querySelector('.wm-follow-prompt-meta')?.textContent).toBe('Critical alerts');
     cta.click();
 
     expect(openClerkAuth).toHaveBeenCalledWith(true);

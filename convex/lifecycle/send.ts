@@ -169,12 +169,20 @@ function resolveCountryDisplayName(code: string): string {
   }
 }
 
-export async function hasPaidLifecycleAccess(
+interface PaidLifecycleAccessSnapshot {
+  paid: boolean;
+  subscriptions: Array<Doc<"subscriptions">>;
+  entitlement: Doc<"entitlements"> | null;
+  enterpriseAccount: Awaited<ReturnType<typeof liveMemberAccount>>;
+  businessGrantsByUserId: Array<Doc<"businessProGrants">>;
+}
+
+async function loadPaidLifecycleAccess(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   now: number,
-): Promise<boolean> {
-  const [subscriptions, entitlement, enterpriseAccount, grants] = await Promise.all([
+): Promise<PaidLifecycleAccessSnapshot> {
+  const [subscriptions, entitlement, enterpriseAccount, businessGrantsByUserId] = await Promise.all([
     ctx.db
       .query("subscriptions")
       .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -189,14 +197,30 @@ export async function hasPaidLifecycleAccess(
       .withIndex("by_inviteeUserId", (q) => q.eq("inviteeUserId", userId))
       .collect(),
   ]);
-  if (subscriptions.some((sub) => isCoveringAt(sub, now))) return true;
-  if (enterpriseAccount) return true;
-  if (grants.some((g) => g.status === "accepted")) return true;
-  if (!entitlement) return false;
-  return (
-    (entitlement.planKey !== "free" && entitlement.validUntil > now) ||
-    (entitlement.compUntil ?? 0) > now
-  );
+  const paid =
+    subscriptions.some((sub) => isCoveringAt(sub, now)) ||
+    Boolean(enterpriseAccount) ||
+    businessGrantsByUserId.some((g) => g.status === "accepted") ||
+    Boolean(
+      entitlement &&
+        ((entitlement.planKey !== "free" && entitlement.validUntil > now) ||
+          (entitlement.compUntil ?? 0) > now),
+    );
+  return {
+    paid,
+    subscriptions,
+    entitlement,
+    enterpriseAccount,
+    businessGrantsByUserId,
+  };
+}
+
+export async function hasPaidLifecycleAccess(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+  now: number,
+): Promise<boolean> {
+  return (await loadPaidLifecycleAccess(ctx, userId, now)).paid;
 }
 
 async function hasRecentIntelForUser(
@@ -379,8 +403,8 @@ export async function evaluateLifecycleEligibility(
   }
   if (isReservedTestEmailDomain(email)) return reject("reserved_test_domain", false);
 
-  const [paid, suppression, recentLifecycle, blackFridayRecent] = await Promise.all([
-    hasPaidLifecycleAccess(ctx, userId, now),
+  const [paidSnapshot, suppression, recentLifecycle, blackFridayRecent] = await Promise.all([
+    loadPaidLifecycleAccess(ctx, userId, now),
     findEmailSuppression(ctx, email),
     ctx.db
       .query("lifecycleEmails")
@@ -391,7 +415,7 @@ export async function evaluateLifecycleEligibility(
     blackFridayStampedSince(ctx, user, email, now - LIFECYCLE_BLACK_FRIDAY_QUIET_MS),
   ]);
 
-  if (paid) return reject("entitled", false);
+  if (paidSnapshot.paid) return reject("entitled", false);
   if (suppression) return reject("suppressed", false);
   if (recentLifecycle && recentLifecycle.status === "sent") {
     return reject("daily_cap", true);
@@ -434,6 +458,15 @@ export async function evaluateLifecycleEligibility(
         userId,
         email.trim().toLowerCase(),
         now,
+        {
+          deleting,
+          existingTrial: trial,
+          userRow: user,
+          entitlement: paidSnapshot.entitlement,
+          subscriptions: paidSnapshot.subscriptions,
+          enterpriseAccount: paidSnapshot.enterpriseAccount,
+          businessGrantsByUserId: paidSnapshot.businessGrantsByUserId,
+        },
       );
       return {
         ok: true,
@@ -539,7 +572,10 @@ export const storeLifecyclePayload = internalMutation({
     const claim = await openClaim(ctx, args.userId, args.stage);
     if (!claim) return null;
     if (claim.payload) return claim.payload;
-    await ctx.db.patch(claim._id, { payload: args.payload });
+    await ctx.db.patch(claim._id, {
+      payload: args.payload,
+      offersTrial: args.payload.html.includes("action=start-digest-trial"),
+    });
     return args.payload;
   },
 });

@@ -601,7 +601,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         updatedAt: READOUT_NOW,
       });
 
-      // 6. Pass bought at trial + 1h, followed by 55 failed events, then full refund (#57) + new pass at trialEnd -> >= expiry
+      // 6. Pass bought at trial + 1h, followed by 110 failed events (> READOUT_PAYMENT_EVENTS_INLINE_CAP = 100), then full refund + new pass at trialEnd -> >= expiry via paginated overflow resolver
       await seedTrialAccount("u_refund_past_50");
       await ctx.db.insert("entitlements", {
         userId: "u_refund_past_50",
@@ -621,7 +621,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         rawPayload: {},
         occurredAt: trialStart + HOUR_MS,
       });
-      for (let i = 0; i < 55; i += 1) {
+      for (let i = 0; i < 110; i += 1) {
         await ctx.db.insert("paymentEvents", {
           userId: "u_refund_past_50",
           dodoPaymentId: `pay_noise_${i}`,

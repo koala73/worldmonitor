@@ -784,12 +784,29 @@ describe("7-day Pro digest trial (#11548)", () => {
       day0Deferred: true,
     });
 
-    // Non-S0 sources are rejected server-side while account age < 48h
+    // Non-S0 sources (and forged S0 without a sent legacy S0 email) are rejected server-side while account age < 48h
     await expect(
       authed.mutation(api.digestTrials.startDigestTrial, { source: "s1" }),
     ).rejects.toThrow(/TRIAL_DAY0_DEFERRED|48 hours/i);
+    await expect(
+      authed.mutation(api.digestTrials.startDigestTrial, { source: "s0" }),
+    ).rejects.toThrow(/TRIAL_DAY0_DEFERRED|48 hours/i);
 
-    // Already-delivered legacy S0 email links remain redeemable during the first 48h
+    // Already-delivered legacy S0 email links (status === "sent", offersTrial !== false) remain redeemable during the first 48h
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleEmails", {
+        userId: VERIFIED_USER.subject,
+        stage: "s0",
+        status: "sent",
+        claimedAt: POST_LAUNCH_NOW - 30_000,
+        sentAt: POST_LAUNCH_NOW - 20_000,
+      });
+    });
+    expect(await authed.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
+      state: "eligible",
+      day0Deferred: true,
+      s0Grandfathered: true,
+    });
     await authed.mutation(api.digestTrials.startDigestTrial, { source: "s0" });
     const endsAt = POST_LAUNCH_NOW + DIGEST_TRIAL_DURATION_MS;
     expect(await authed.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
@@ -910,7 +927,7 @@ describe("7-day Pro digest trial (#11548)", () => {
     expect(trialRow?.source).toBe("soft_wall");
   });
 
-  test("enforces the 48-hour server age rule for d0, s1, settings, and soft_wall while grandfathering legacy s0 links", async () => {
+  test("enforces the 48-hour server age rule across all sources (including un-grandfathered s0) while grandfathering pre-deploy trial-offering s0 sends", async () => {
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
       await ctx.db.insert("users", {
@@ -920,6 +937,21 @@ describe("7-day Pro digest trial (#11548)", () => {
         firstSeenAt: POST_LAUNCH_NOW - DIGEST_TRIAL_DAY2_DEFER_MS + 1,
         lastSeenAt: POST_LAUNCH_NOW,
       });
+      await ctx.db.insert("users", {
+        userId: "user-legacy-s0",
+        email: "legacy-s0@example.org",
+        normalizedEmail: "legacy-s0@example.org",
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      // Pre-deploy S0 row: status === "sent" with offersTrial omitted (undefined)
+      await ctx.db.insert("lifecycleEmails", {
+        userId: "user-legacy-s0",
+        stage: "s0",
+        status: "sent",
+        claimedAt: POST_LAUNCH_NOW - 55_000,
+        sentAt: POST_LAUNCH_NOW - 50_000,
+      });
     });
 
     const early = t.withIdentity({
@@ -927,7 +959,8 @@ describe("7-day Pro digest trial (#11548)", () => {
       email: "early@example.org",
       emailVerified: true,
     });
-    for (const source of ["d0", "s1", "settings", "soft_wall"] as const) {
+    // All 5 sources — including caller-supplied source: "s0" without a sent trial-offering S0 ledger row — are deferred
+    for (const source of ["d0", "s0", "s1", "settings", "soft_wall"] as const) {
       const refusal = await early
         .mutation(api.digestTrials.startDigestTrial, { source })
         .then(() => null, (err: unknown) => err as { data?: unknown });
@@ -937,6 +970,49 @@ describe("7-day Pro digest trial (#11548)", () => {
         message: "The 7-day Pro digest trial opens 48 hours after signup.",
       });
     }
+
+    // Even after a post-deploy watch-setup S0 email is sent (offersTrial: false), source: "s0" remains deferred
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleEmails", {
+        userId: "user-early",
+        stage: "s0",
+        status: "sent",
+        claimedAt: POST_LAUNCH_NOW - 10_000,
+        sentAt: POST_LAUNCH_NOW - 5_000,
+        offersTrial: false,
+      });
+    });
+    expect(await early.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
+      state: "eligible",
+      day0Deferred: true,
+    });
+    const postDeployS0Refusal = await early
+      .mutation(api.digestTrials.startDigestTrial, { source: "s0" })
+      .then(() => null, (err: unknown) => err as { data?: unknown });
+    const postDeployS0Data =
+      typeof postDeployS0Refusal?.data === "string"
+        ? JSON.parse(postDeployS0Refusal.data)
+        : postDeployS0Refusal?.data;
+    expect(postDeployS0Data).toEqual({
+      code: "TRIAL_DAY0_DEFERRED",
+      message: "The 7-day Pro digest trial opens 48 hours after signup.",
+    });
+
+    // Meanwhile, a genuine pre-deploy S0 recipient (status === "sent", offersTrial !== false) is grandfathered
+    const legacyS0 = t.withIdentity({
+      subject: "user-legacy-s0",
+      email: "legacy-s0@example.org",
+      emailVerified: true,
+    });
+    expect(await legacyS0.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
+      state: "eligible",
+      day0Deferred: true,
+      s0Grandfathered: true,
+    });
+    const legacyStarted = await legacyS0.mutation(api.digestTrials.startDigestTrial, {
+      source: "s0",
+    });
+    expect(legacyStarted.startedAt).toBe(POST_LAUNCH_NOW);
 
     // Exact 48h boundary unlocks server-side startDigestTrial for S1
     vi.setSystemTime(POST_LAUNCH_NOW + 1);
