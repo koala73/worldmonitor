@@ -383,3 +383,28 @@ it('blocks equal-revision redelivery until REST confirms reentry, and ages out q
   await store.reconcile(async () => page, list, { from: now - 300000 }, now + 7 * 86400000);
   assert.equal(store.getPublicState().pinCount, 1);
 });
+
+it('excludes out-of-scope low-severity, wrong-country, and non-matching lifecycle webhooks from map pins', async () => {
+  const store = new IncidentMapStore();
+  const now = 1_780_000_200_000;
+  const query = { countries: ['FR'], minSeverity: 'medium', statuses: ['new', 'developing'] };
+  await store.backfill(async () => ({ incidents: [], syncCheckpoint: 'cp-0' }), query, now);
+
+  const lowFr = makeProtoIncident({ id: 'inc-low-fr', severity: 'low', revision: 1 });
+  const medDe = makeProtoIncident({ id: 'inc-med-de', severity: 'medium', revision: 1 });
+  medDe.location.countryCode = 'DE';
+  const resolvedFr = makeProtoIncident({ id: 'inc-res-fr', severity: 'high', lifecycle: 'resolved', revision: 1 });
+  const medFr = makeProtoIncident({ id: 'inc-med-fr', severity: 'medium', revision: 1 });
+
+  assert.equal(store.upsertIncident(lowFr), false);
+  assert.equal(store.upsertIncident(medDe), false);
+  assert.equal(store.upsertIncident(resolvedFr), false);
+  assert.equal(store.getPublicState().pinCount, 0);
+
+  assert.equal(store.upsertIncident(medFr), true);
+  assert.equal(store.getPublicState().pinCount, 1);
+
+  // Downgrading below minSeverity removes the pin
+  assert.equal(store.upsertIncident(makeProtoIncident({ id: 'inc-med-fr', severity: 'low', revision: 2 })), false);
+  assert.equal(store.getPublicState().pinCount, 0);
+});

@@ -230,6 +230,13 @@ function isCursorOrCheckpointError(err) {
 
 const DEFAULT_BACKFILL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SEEN_IDS = 5_000;
+const SEVERITY_RANK = Object.freeze({
+  unknown: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+  critical: 4,
+});
 
 function recordBoundedId(set, id) {
   if (set.size >= MAX_SEEN_IDS) {
@@ -248,6 +255,9 @@ export class IncidentMapStore {
     this.windowFromMs = 0;
     this.needsBackfill = false;
     this.windowTimeField = 'occurred_at';
+    this.queryMinSeverityRank = 0;
+    this.queryStatuses = null;
+    this.queryCountries = null;
     this.backfillQueue = null;
     this.coverage = null;
     this.upstreamUnavailable = false;
@@ -273,13 +283,29 @@ export class IncidentMapStore {
     return ts >= this.windowFromMs;
   }
 
+  matchesActiveQuery(incident) {
+    if (!this.isWithinWindow(incident)) return false;
+    if (this.queryMinSeverityRank > 0 && (SEVERITY_RANK[incident.severity] ?? 0) < this.queryMinSeverityRank) {
+      return false;
+    }
+    if (this.queryStatuses && incident.lifecycle && !this.queryStatuses.has(incident.lifecycle)) {
+      return false;
+    }
+    if (this.queryCountries && incident.location?.countryCode) {
+      if (!this.queryCountries.has(String(incident.location.countryCode).toUpperCase())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   upsertIncident(incident, authoritative = false) {
     const highest = this.highestRevisionById.get(incident.id) ?? 0;
     if (incident.revision < highest || (!authoritative && incident.revision === highest && !this.incidents.has(incident.id))) {
       return false;
     }
     this.highestRevisionById.set(incident.id, incident.revision);
-    if (!this.isWithinWindow(incident)) {
+    if (!this.matchesActiveQuery(incident)) {
       this.incidents.delete(incident.id);
       return false;
     }
@@ -369,6 +395,13 @@ export class IncidentMapStore {
       this.checkpoint = latestCheckpoint;
       this.windowFromMs = windowFromMs;
       this.windowTimeField = windowTimeField;
+      this.queryMinSeverityRank = query?.minSeverity ? (SEVERITY_RANK[query.minSeverity] ?? 0) : 0;
+      this.queryStatuses = Array.isArray(query?.statuses) && query.statuses.length > 0
+        ? new Set(query.statuses)
+        : null;
+      this.queryCountries = Array.isArray(query?.countries) && query.countries.length > 0
+        ? new Set(query.countries.map((c) => String(c).toUpperCase()))
+        : null;
       this.coverage = latestCoverage;
       this.upstreamUnavailable = upstreamUnavailable;
       for (const payload of queuedDuringBackfill) {
