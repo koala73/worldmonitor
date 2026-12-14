@@ -373,6 +373,30 @@ export function verifyRecoveryScenarios(scenarios = []) {
   };
 }
 
+function validateVerifiedEvidenceSlot(key, raw) {
+  const errors = [];
+  if (key === 'deploymentVersion') {
+    if (typeof raw.releaseSha !== 'string' || raw.releaseSha.trim().length === 0) {
+      errors.push('missing_release_sha');
+    }
+    if (typeof raw.deployedAtUtc !== 'string' || raw.deployedAtUtc.trim().length === 0) {
+      errors.push('missing_deployed_at_utc');
+    }
+  } else if (key === 'scheduledRuns') {
+    if (!Number.isInteger(raw.completedRuns) || raw.completedRuns <= 0) {
+      errors.push('non_positive_completed_runs');
+    }
+    if (typeof raw.windowUtc !== 'string' || raw.windowUtc.trim().length === 0) {
+      errors.push('missing_window_utc');
+    }
+  } else if (key === 'consumerOutput') {
+    if (raw.apiVerified !== true) errors.push('api_not_verified');
+    if (raw.webhookVerified !== true) errors.push('webhook_not_verified');
+    if (raw.mapRenderVerified !== true) errors.push('map_render_not_verified');
+  }
+  return errors;
+}
+
 export function evaluateEvidenceSlots(evidenceSlots = {}) {
   const required = ['deploymentVersion', 'scheduledRuns', 'consumerOutput'];
   const slots = {};
@@ -382,10 +406,12 @@ export function evaluateEvidenceSlots(evidenceSlots = {}) {
   for (const key of required) {
     const raw = evidenceSlots[key] ?? { status: 'pending_post_deploy' };
     const status = raw.status ?? 'pending_post_deploy';
-    slots[key] = { ...raw, status };
-    if (status === 'failed') {
+    const validationErrors = status === 'verified' ? validateVerifiedEvidenceSlot(key, raw) : [];
+    const effectiveStatus = validationErrors.length > 0 ? 'failed' : status;
+    slots[key] = { ...raw, status: effectiveStatus, validationErrors };
+    if (effectiveStatus === 'failed') {
       failedSlots.push(key);
-    } else if (status !== 'verified') {
+    } else if (effectiveStatus !== 'verified') {
       pendingSlots.push(key);
     }
   }
@@ -594,6 +620,8 @@ export function evaluatePilotDecision({
     if (!evidence.allVerified) {
       if (evidence.hasFailure && activeDeployment) {
         productionRolloutDecision = 'rollback';
+      } else if (evidence.hasFailure && evidenceMode === 'live_production') {
+        productionRolloutDecision = 'hold';
       } else {
         productionRolloutDecision = 'inconclusive';
       }

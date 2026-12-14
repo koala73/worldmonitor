@@ -83,6 +83,12 @@ describe('France public safety pilot validation harness (#12543)', () => {
     assert.equal(result.sanitization.sanitized, true);
   });
 
+  const VERIFIED_LIVE_EVIDENCE_SLOTS = {
+    deploymentVersion: { status: 'verified', releaseSha: 'abc1234', deployedAtUtc: '2026-12-07T00:00:00.000Z' },
+    scheduledRuns: { status: 'verified', completedRuns: 2016, windowUtc: '2026-12-07/2026-12-14' },
+    consumerOutput: { status: 'verified', apiVerified: true, webhookVerified: true, mapRenderVerified: true },
+  };
+
   it('reaches production go only when live_production mode and all three separate evidence slots are verified', () => {
     const result = evaluatePilotDecision({
       spec,
@@ -95,11 +101,7 @@ describe('France public safety pilot validation harness (#12543)', () => {
       candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
       observationWindows: pilotFixture.observationWindows,
       evidenceMode: 'live_production',
-      evidenceSlots: {
-        deploymentVersion: { status: 'verified', releaseSha: 'abc1234', deployedAtUtc: '2026-12-07T00:00:00.000Z' },
-        scheduledRuns: { status: 'verified', completedRuns: 2016, windowUtc: '2026-12-07/2026-12-14' },
-        consumerOutput: { status: 'verified', apiVerified: true, webhookVerified: true, mapRenderVerified: true },
-      },
+      evidenceSlots: VERIFIED_LIVE_EVIDENCE_SLOTS,
       recoveryScenarios: pilotFixture.recoveryScenarios,
       sourceHealth: pilotFixture.sourceHealth,
       costMetrics: pilotFixture.costMetrics,
@@ -109,6 +111,37 @@ describe('France public safety pilot validation harness (#12543)', () => {
     assert.equal(result.productionRolloutDecision.decision, 'go');
     assert.equal(result.productionRolloutDecision.widerRolloutAllowed, true);
     assert.deepEqual(result.productionRolloutDecision.reasons, []);
+
+    const contradictoryEvidence = evaluatePilotDecision({
+      spec,
+      country: 'FR',
+      devReferenceSet: devReference,
+      holdoutReferenceSet: pilotFixture.holdoutReferenceSet,
+      baselineCandidates: baselineFixture.candidates,
+      candidateCandidates: pilotFixture.candidateDevCandidates,
+      baselineHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
+      candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
+      observationWindows: pilotFixture.observationWindows,
+      evidenceMode: 'live_production',
+      evidenceSlots: {
+        deploymentVersion: { status: 'verified', releaseSha: null, deployedAtUtc: null },
+        scheduledRuns: { status: 'verified', completedRuns: 0, windowUtc: null },
+        consumerOutput: { status: 'verified', apiVerified: true, webhookVerified: false, mapRenderVerified: false },
+      },
+      recoveryScenarios: pilotFixture.recoveryScenarios,
+      sourceHealth: pilotFixture.sourceHealth,
+      costMetrics: pilotFixture.costMetrics,
+    });
+
+    assert.equal(contradictoryEvidence.evidenceSlots.allVerified, false);
+    assert.equal(contradictoryEvidence.evidenceSlots.hasFailure, true);
+    assert.deepEqual(contradictoryEvidence.evidenceSlots.failedSlots, [
+      'deploymentVersion',
+      'scheduledRuns',
+      'consumerOutput',
+    ]);
+    assert.equal(contradictoryEvidence.productionRolloutDecision.decision, 'hold');
+    assert.equal(contradictoryEvidence.productionRolloutDecision.widerRolloutAllowed, false);
   });
 
   it('marks insufficient holdout samples as inconclusive', () => {
@@ -123,11 +156,7 @@ describe('France public safety pilot validation harness (#12543)', () => {
       candidateHoldoutCandidates: [],
       observationWindows: pilotFixture.observationWindows,
       evidenceMode: 'live_production',
-      evidenceSlots: {
-        deploymentVersion: { status: 'verified' },
-        scheduledRuns: { status: 'verified' },
-        consumerOutput: { status: 'verified' },
-      },
+      evidenceSlots: VERIFIED_LIVE_EVIDENCE_SLOTS,
       recoveryScenarios: pilotFixture.recoveryScenarios,
     });
 
@@ -157,11 +186,7 @@ describe('France public safety pilot validation harness (#12543)', () => {
       candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
       observationWindows: pilotFixture.observationWindows,
       evidenceMode: 'live_production',
-      evidenceSlots: {
-        deploymentVersion: { status: 'verified' },
-        scheduledRuns: { status: 'verified' },
-        consumerOutput: { status: 'verified' },
-      },
+      evidenceSlots: VERIFIED_LIVE_EVIDENCE_SLOTS,
       recoveryScenarios: pilotFixture.recoveryScenarios,
     });
     assert.equal(contaminatedResult.pipelineDecision.decision, 'rollback');
@@ -179,11 +204,7 @@ describe('France public safety pilot validation harness (#12543)', () => {
       candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
       observationWindows: pilotFixture.observationWindows,
       evidenceMode: 'live_production',
-      evidenceSlots: {
-        deploymentVersion: { status: 'verified' },
-        scheduledRuns: { status: 'verified' },
-        consumerOutput: { status: 'verified' },
-      },
+      evidenceSlots: VERIFIED_LIVE_EVIDENCE_SLOTS,
       recoveryScenarios: pilotFixture.recoveryScenarios,
     });
     assert.equal(regressedResult.pipelineDecision.decision, 'rollback');
@@ -200,11 +221,7 @@ describe('France public safety pilot validation harness (#12543)', () => {
       candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates.slice(0, 8),
       observationWindows: pilotFixture.observationWindows,
       evidenceMode: 'live_production',
-      evidenceSlots: {
-        deploymentVersion: { status: 'verified' },
-        scheduledRuns: { status: 'verified' },
-        consumerOutput: { status: 'verified' },
-      },
+      evidenceSlots: VERIFIED_LIVE_EVIDENCE_SLOTS,
       recoveryScenarios: pilotFixture.recoveryScenarios,
     });
     assert.equal(holdoutMissedResult.pipelineDecision.decision, 'hold');
