@@ -155,7 +155,7 @@ export class Panel {
   private tooltipWrapper: HTMLElement | null = null;
   private tooltipDismiss: (() => void) | null = null;
   private tooltipKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
-  private tooltipViewportHandler: (() => void) | null = null;
+  private tooltipViewportHandler: ((e?: Event) => void) | null = null;
   private proPreviewEl: HTMLElement | null = null;
   private static activeTooltipClose: (() => void) | null = null;
   private resizeHandle: HTMLElement | null = null;
@@ -381,7 +381,10 @@ export class Panel {
           ev.stopPropagation();
           closeTooltip(true);
         };
-        this.tooltipViewportHandler = () => closeTooltip(false);
+        this.tooltipViewportHandler = (ev?: Event) => {
+          if (ev?.type === 'scroll' && ev.target instanceof Node && tooltip.contains(ev.target)) return;
+          closeTooltip(false);
+        };
         document.addEventListener('click', this.tooltipCloseHandler);
         document.addEventListener('keydown', this.tooltipKeydownHandler);
         window.addEventListener('resize', this.tooltipViewportHandler);
