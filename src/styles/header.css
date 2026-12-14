@@ -132,6 +132,21 @@ html.wm-pro-banner-reserved .pro-banner-slot {
   }
 }
 
+/* At phone widths (.header-right is flex: 0 0 auto with only the auth slot
+   visible), inline-size containment would zero #authWidgetMount's intrinsic
+   width and collapse the slot. Release containment and size the mount to its
+   active control (Sign In, pending skeleton, or UserButton) so it stays inside
+   the viewport while .header-left / .mobile-search-btn shrink (#12487). */
+@media (max-width: 768px) {
+  #authWidgetMount {
+    container-type: normal;
+    flex: 0 0 auto;
+    max-width: none;
+    min-width: 0;
+    min-height: 32px;
+  }
+}
+
 #missionPresetMount:empty,
 #unifiedSettingsMount:empty,
 #authWidgetMount:empty {

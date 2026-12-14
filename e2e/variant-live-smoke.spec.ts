@@ -1,5 +1,8 @@
 import { expect, test, type Request } from '@playwright/test';
-import { assertSignedOutAuthHydrationKeepsHeaderStable } from './header-reservation';
+import {
+  assertPhoneHeaderAuthStaysInViewport,
+  assertSignedOutAuthHydrationKeepsHeaderStable,
+} from './header-reservation';
 import {
   apiPath,
   captureLocalApiResponse,
@@ -281,5 +284,7 @@ test.describe('variant live reliability smoke', () => {
     expect(unexpected401, diagnostics).toEqual([]);
     expect(unexpectedPageErrors, diagnostics).toEqual([]);
     expect(panelDiagnostics.missingExpected, diagnostics).toEqual([]);
+
+    await assertPhoneHeaderAuthStaysInViewport(page);
   });
 });
