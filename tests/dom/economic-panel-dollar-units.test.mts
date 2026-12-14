@@ -2,7 +2,7 @@
  * FRED dollar units ($B, $T) put the dollar sign before the number in the
  * Economic panel's indicator values and changes.
  */
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/components/Panel', () => ({ Panel: class {
   content = document.body.appendChild(document.createElement('div'));
@@ -38,24 +38,37 @@ beforeEach(() => {
   document.body.replaceChildren();
 });
 
-it('shows M2 supply in trillions with the dollar sign first', () => {
-  const panel = new EconomicPanel();
-  panel.update(toFredSeries(batch({
-    M2SL: [['2026-09-01', 22300.4], ['2026-10-01', 22412.9]],
-    WALCL: [['2026-11-11', 6758867], ['2026-11-18', 6741452]],
-    UNRATE: [['2026-09-01', 4.4], ['2026-10-01', 4.3]],
-  })));
+// The panel formats numbers in the runtime's default locale; pin it per case.
+describe.each([
+  { locale: 'en-US', m2: '22.4', m2Fall: '22.3', m2Change: '0.1', walcl: '6,741.5', walclChange: '17.4', unrate: '4.3', unrateChange: '0.1' },
+  { locale: 'de-DE', m2: '22,4', m2Fall: '22,3', m2Change: '0,1', walcl: '6.741,5', walclChange: '17,4', unrate: '4,3', unrateChange: '0,1' },
+])('with the $locale default locale', (n) => {
+  beforeEach(() => {
+    const toLocaleString = Number.prototype.toLocaleString;
+    vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (this: number, locales, options) {
+      return toLocaleString.call(this, locales ?? n.locale, options);
+    });
+  });
 
-  expect(indicator(panel, 'M2SL')).toEqual({ value: '$22.4T', change: '+$0.1T' });
-  expect(indicator(panel, 'WALCL')).toEqual({ value: '$6,741.5B', change: '-$17.4B' });
-  expect(indicator(panel, 'UNRATE')).toEqual({ value: '4.3%', change: '-0.1%' });
-});
+  it('shows M2 supply in trillions with the dollar sign first', () => {
+    const panel = new EconomicPanel();
+    panel.update(toFredSeries(batch({
+      M2SL: [['2026-09-01', 22300.4], ['2026-10-01', 22412.9]],
+      WALCL: [['2026-11-11', 6758867], ['2026-11-18', 6741452]],
+      UNRATE: [['2026-09-01', 4.4], ['2026-10-01', 4.3]],
+    })));
 
-it('signs a falling M2 supply before the dollar sign', () => {
-  const panel = new EconomicPanel();
-  panel.update(toFredSeries(batch({
-    M2SL: [['2026-09-01', 22412.9], ['2026-10-01', 22300.4]],
-  })));
+    expect(indicator(panel, 'M2SL')).toEqual({ value: `$${n.m2}T`, change: `+$${n.m2Change}T` });
+    expect(indicator(panel, 'WALCL')).toEqual({ value: `$${n.walcl}B`, change: `-$${n.walclChange}B` });
+    expect(indicator(panel, 'UNRATE')).toEqual({ value: `${n.unrate}%`, change: `-${n.unrateChange}%` });
+  });
 
-  expect(indicator(panel, 'M2SL')).toEqual({ value: '$22.3T', change: '-$0.1T' });
+  it('signs a falling M2 supply before the dollar sign', () => {
+    const panel = new EconomicPanel();
+    panel.update(toFredSeries(batch({
+      M2SL: [['2026-09-01', 22412.9], ['2026-10-01', 22300.4]],
+    })));
+
+    expect(indicator(panel, 'M2SL')).toEqual({ value: `$${n.m2Fall}T`, change: `-$${n.m2Change}T` });
+  });
 });
