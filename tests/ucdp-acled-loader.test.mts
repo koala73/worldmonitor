@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ensureHydrated, __testing__ as bootstrapTesting } from '../src/services/bootstrap.ts';
+import { ensureHydrated, getHydratedData, __testing__ as bootstrapTesting } from '../src/services/bootstrap.ts';
 import { fetchUcdpEvents } from '../src/services/conflict/index.ts';
 
 const source = readFileSync(new URL('../src/app/data-loader.ts', import.meta.url), 'utf8');
@@ -16,7 +16,7 @@ const conflictEnd = source.indexOf('tasks.push(conflictsTask.then(() => undefine
   + 'tasks.push(conflictsTask.then(() => undefined));'.length;
 const conflictsBlock = source.slice(conflictStart, conflictEnd)
   .replace('const { fetchConflictEvents } = await conflictModPromise;', '');
-const run = new Function('tasks', 'fetchConflictEvents', 'ingestConflictsForCountryData', 'fetchUcdpEvents', 'ensureHydrated', 'dataFreshness',
+const run = new Function('tasks', 'fetchConflictEvents', 'ingestConflictsForCountryData', 'fetchUcdpEvents', 'ensureHydrated', 'getHydratedData', 'dataFreshness',
   'let ucdpReceived, ucdpFromCache;\n' + conflictsBlock + '\n' + closure);
 const dateMs = Date.parse('2026-09-16T00:00:00Z');
 const type = 'UCDP_VIOLENCE_TYPE_STATE_BASED';
@@ -36,6 +36,7 @@ for (const mapEnabled of [false, true]) {
       let mapped: unknown[] = [];
       let ingested: unknown[] = [];
       let ensureCalls = 0;
+      let discardCalls = 0;
       const tasks: Promise<void>[] = [];
       run.call({ctx: {intelligenceCache, mapLayers: {ucdpEvents: mapEnabled},
         panels: {'ucdp-events': {setEvents: (...args: unknown[]) => {rendered = args;}}},
@@ -48,9 +49,14 @@ for (const mapEnabled of [false, true]) {
         assert.equal(key, 'ucdpEvents');
         ensureCalls += 1;
         return hydrated;
+      }, (key: string) => {
+        assert.equal(key, 'ucdpEvents');
+        discardCalls += 1;
+        return undefined;
       }, {recordUpdate() {}, recordError() {assert.fail('unexpected loader failure');}});
       await Promise.all(tasks);
       assert.equal(ensureCalls, mapEnabled ? 0 : 1);
+      assert.equal(discardCalls, mapEnabled ? 1 : 0);
       assert.deepEqual(intelligenceCache.conflicts, [comparison]);
       assert.deepEqual(ingested, [comparison]);
       assert.deepEqual(rendered, [[row], mapEnabled ? undefined : aggregates]);
@@ -66,14 +72,13 @@ test('UCDP loading does not wait for ACLED', async () => {
     panels: {'ucdp-events': {setEvents: () => {rendered = true;}}}}, callbacks: {}},
   tasks, () => new Promise(() => {}), () => {}, async () => ({success: true, data: [], aggregates: {[type]: {count: 0, totalDeaths: 0}}}),
   async () => ({aggregates: {[type]: {count: 0, totalDeaths: 0}}}),
+  () => undefined,
   {recordUpdate() {}, recordError() {assert.fail('unexpected loader failure');}});
   await tasks[1];
   assert.equal(rendered, true);
 });
 
 test('dashboard refreshes stay on the CDN-shielded UCDP projection when the map layer is off (#12508)', async () => {
-  assert.equal(source.includes("getHydratedData('ucdpEvents')"), false,
-    'loadIntelligenceSignals must not drain ucdpEvents via one-shot getHydratedData');
   const originalFetch = globalThis.fetch;
   const requests: Array<{ url: string; credentials: RequestCredentials | undefined }> = [];
   const protoEvent = {
@@ -129,6 +134,7 @@ test('dashboard refreshes stay on the CDN-shielded UCDP projection when the map 
         () => {},
         fetchUcdpEvents,
         ensureHydrated,
+        getHydratedData,
         { recordUpdate() {}, recordError(src: string, err: string) { assert.fail(`${src}: ${err}`); } },
       );
       await Promise.all(tasks);
@@ -145,6 +151,84 @@ test('dashboard refreshes stay on the CDN-shielded UCDP projection when the map 
     assert.match(requests[0]!.url, /\/api\/bootstrap\?keys=ucdpEvents&public=1$/);
     assert.equal(requests[0]!.credentials, 'omit');
     assert.deepEqual(renderedCalls[1]?.[1], refreshedAggregates);
+  } finally {
+    globalThis.fetch = originalFetch;
+    bootstrapTesting.resetBootstrapForTests();
+  }
+});
+
+test('full-feed path discards boot projection so disabling the map layer later fetches fresh projection', async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: string[] = [];
+  const bootEvent = {
+    id: 'ucdp-boot-stale',
+    dateStart: dateMs,
+    dateEnd: dateMs,
+    location: { latitude: 15.5, longitude: 32.5 },
+    hasPreciseLocation: true,
+    locationName: 'Khartoum',
+    country: 'Sudan',
+    sideA: 'Government of Sudan',
+    sideB: 'RSF',
+    deathsBest: 1,
+    deathsLow: 1,
+    deathsHigh: 1,
+    violenceType: type,
+    sourceOriginal: 'Reuters',
+  };
+  const freshAggregates = { [type]: { count: 500, totalDeaths: 6000 } };
+
+  bootstrapTesting.resetBootstrapForTests();
+  bootstrapTesting.seedHydrationCacheForTests({
+    ucdpEvents: { events: [bootEvent], aggregates: { [type]: { count: 1, totalDeaths: 1 } } },
+  });
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    requests.push(url);
+    if (url.includes('/api/bootstrap?keys=ucdpEvents&public=1')) {
+      return new Response(JSON.stringify({
+        data: { ucdpEvents: { events: [{ ...bootEvent, id: 'ucdp-fresh' }], aggregates: freshAggregates } },
+        missing: [],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    throw new Error(`unexpected fetch to ${url}`);
+  }) as typeof fetch;
+
+  try {
+    const renderedCalls: unknown[][] = [];
+    const runWithLayer = async (mapEnabled: boolean) => {
+      const tasks: Promise<void>[] = [];
+      const ctx = {
+        intelligenceCache: {},
+        mapLayers: { ucdpEvents: mapEnabled },
+        panels: { 'ucdp-events': { setEvents: (...args: unknown[]) => { renderedCalls.push(args); } } },
+        map: { setUcdpEvents: () => {} },
+      };
+      run.call(
+        { ctx, callbacks: {}, showColdLoadError() {} },
+        tasks,
+        async () => ({ events: [], count: 0 }),
+        () => {},
+        mapEnabled
+          ? async () => ({ success: true, data: [{ id: 'full-1' }], fromCache: false, exposure: { source: 'full-feed', events: [] }, aggregates: undefined })
+          : fetchUcdpEvents,
+        ensureHydrated,
+        getHydratedData,
+        { recordUpdate() {}, recordError(src: string, err: string) { assert.fail(`${src}: ${err}`); } },
+      );
+      await Promise.all(tasks);
+    };
+
+    // Map layer starts on: full-feed path discards the boot projection.
+    await runWithLayer(true);
+    assert.equal(requests.length, 0);
+
+    // Later, user turns the map layer off: refresh must fetch fresh projection, not the discarded boot snapshot.
+    await runWithLayer(false);
+    assert.equal(requests.length, 1);
+    assert.match(requests[0]!, /\/api\/bootstrap\?keys=ucdpEvents&public=1$/);
+    assert.deepEqual(renderedCalls[1]?.[1], freshAggregates);
   } finally {
     globalThis.fetch = originalFetch;
     bootstrapTesting.resetBootstrapForTests();

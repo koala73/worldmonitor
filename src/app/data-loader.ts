@@ -4279,6 +4279,11 @@ export class DataLoaderManager implements AppModule {
         // ensureHydrated so 15-min refreshes stay on the CDN-shielded projection
         // URL instead of re-reading the full 1.5 MB key from Redis (#12508).
         const wantsFullUcdpSet = this.ctx.mapLayers.ucdpEvents;
+        if (wantsFullUcdpSet) {
+          // Discard any boot-time projection so disabling the layer hours later
+          // cannot roll the panel back to a stale snapshot.
+          getHydratedData('ucdpEvents');
+        }
         const hydratedUcdp = wantsFullUcdpSet
           ? undefined
           : await ensureHydrated('ucdpEvents') as import('@/services/conflict').HydratedUcdpPayload | undefined;
