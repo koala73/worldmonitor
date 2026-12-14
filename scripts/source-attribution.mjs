@@ -58,6 +58,7 @@ const STRUCTURED_CATALOG_FILES = new Set(['scripts/shared/regional-energy-feeds.
 const SOURCE_EXTENSIONS = new Set(['.cjs', '.js', '.mjs', '.ts', '.tsx']);
 const FEED_FILES = new Set([
   ...FEED_DECLARATION_FILES,
+  'scripts/shared/eu-public-safety-sources.js',
   // The live video catalog lists the broadcaster HLS streams Live News plays.
   // They are observed for completeness, but their playback transport is
   // excluded from the data provider count below.

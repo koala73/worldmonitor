@@ -3297,6 +3297,9 @@
       "status": "reviewed",
       "references": [
         {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
           "path": "scripts/shared/news-catalog.json"
         }
       ]
@@ -16964,7 +16967,7 @@
     {
       "host": "www.bfmtv.com",
       "provider": "BFMTV Police-Justice",
-      "kind": "feed+structured",
+      "kind": "feed",
       "observed": true,
       "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
       "attribution": "Credit BFMTV Police-Justice and link to the original publisher item.",
@@ -17332,7 +17335,7 @@
     {
       "host": "www.cert.cyber.gouv.fr",
       "provider": "CERT-FR (ANSSI)",
-      "kind": "feed+structured",
+      "kind": "feed",
       "observed": true,
       "license": "Licence Ouverte / Open Licence v2.0 (Etalab); commercial reuse permitted with attribution.",
       "attribution": "Credit CERT-FR (ANSSI) and link to the original advisory.",
@@ -18131,7 +18134,7 @@
     {
       "host": "www.dna.fr",
       "provider": "Dernières Nouvelles d'Alsace",
-      "kind": "feed+structured",
+      "kind": "feed",
       "observed": true,
       "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
       "attribution": "Credit Dernières Nouvelles d'Alsace and link to the original publisher item.",
@@ -19356,7 +19359,7 @@
     {
       "host": "www.ici.fr",
       "provider": "ICI (France Bleu)",
-      "kind": "feed+structured",
+      "kind": "feed",
       "observed": true,
       "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
       "attribution": "Credit ICI (France Bleu) and link to the original publisher item.",
@@ -19923,7 +19926,7 @@
     {
       "host": "www.ladepeche.fr",
       "provider": "La Dépêche du Midi",
-      "kind": "feed+structured",
+      "kind": "feed",
       "observed": true,
       "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
       "attribution": "Credit La Dépêche du Midi and link to the original publisher item.",
@@ -20122,7 +20125,7 @@
     {
       "host": "www.leprogres.fr",
       "provider": "Le Progrès",
-      "kind": "feed+structured",
+      "kind": "feed",
       "observed": true,
       "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
       "attribution": "Credit Le Progrès and link to the original publisher item.",
@@ -20843,7 +20846,7 @@
     {
       "host": "www.nicematin.com",
       "provider": "www.nicematin.com",
-      "kind": "feed+structured",
+      "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.nicematin.com and link to the original feed publisher.",
@@ -21211,7 +21214,7 @@
     {
       "host": "www.ouest-france.fr",
       "provider": "Ouest-France",
-      "kind": "feed+structured",
+      "kind": "feed",
       "observed": true,
       "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
       "attribution": "Credit Ouest-France and link to the original publisher item.",
@@ -22430,7 +22433,7 @@
     {
       "host": "www.sudouest.fr",
       "provider": "Sud Ouest",
-      "kind": "feed+structured",
+      "kind": "feed",
       "observed": true,
       "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
       "attribution": "Credit Sud Ouest and link to the original publisher item.",
