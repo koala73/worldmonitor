@@ -71,7 +71,7 @@ import { getCurrentLanguage, t } from '@/services/i18n';
 import { protoItemToNewsItem } from '@/services/news-digest-items';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { getCurrentTheme } from '@/utils';
-import { trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, type AnalystEntrySurface } from '@/services/analytics';
+import { trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, trackAnalystDiscoveryAvailable, type AnalystEntrySurface } from '@/services/analytics';
 import type { ProPreviewSection } from '@/components/ProPreviewSection';
 import { resolveMissionPreview, syncPanelPreview } from '@/services/mission-preview-registry';
 import { loadStoredMissionPreset } from '@/services/mission-presets';
@@ -1107,6 +1107,7 @@ export class PanelLayoutManager implements AppModule {
             hud.getBackdropElement(),
             hud.getWindowElement(),
           );
+          this.trackAnalystDiscovery(getAuthState());
           return hud;
         })
         .catch((err) => {
@@ -1707,6 +1708,17 @@ export class PanelLayoutManager implements AppModule {
     // bug documented at the proBlock wiring below.
     this.updateTabCapLock();
     this.analystFloatingHud?.refresh();
+    this.trackAnalystDiscovery(state);
+  }
+
+  private trackAnalystDiscovery(state: AuthSession): void {
+    if (!this.analystFloatingHud || state.isPending || (state.user && getEntitlementState() === null)) return;
+    const reason = getPanelGateReason(state, true);
+    if (reason === PanelGateReason.ANONYMOUS) {
+      trackAnalystDiscoveryAvailable('anonymous');
+    } else if (resolveBillingAwareGateReason(reason) === PanelGateReason.FREE_TIER) {
+      trackAnalystDiscoveryAvailable('free');
+    }
   }
 
   private gateReasonFor(

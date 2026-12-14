@@ -21,6 +21,7 @@ export interface AnalystPanelHandle {
   getElement(): HTMLElement;
   show(): void;
   focusInput?(): void;
+  setEntrySurface?(surface: AnalystEntrySurface | 'grid'): void;
   submitBriefQuery?(query: string): void;
 }
 
@@ -46,6 +47,7 @@ export interface AnalystOpenRequest {
 }
 
 interface DockedPanelHome {
+  panel: AnalystPanelHandle;
   panelEl: HTMLElement;
   homeParent: Node | null;
   homeMarker: HTMLElement | null;
@@ -541,7 +543,7 @@ export class AnalystFloatingHud {
 
     const angle: AnalystEntryAngle = request.angle ?? 'open';
     const tier = this.options.getTier();
-    trackAnalystEntryClick({
+    const complete = trackAnalystEntryClick({
       surface: request.surface,
       angle,
       tier,
@@ -577,6 +579,7 @@ export class AnalystFloatingHud {
     const signal = request.signal;
     const onAbort = (): void => {
       if (this.destroyed || generation !== this.openGeneration || !this.isOpen) return;
+      complete('cancelled');
       this.close('control', false);
     };
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -586,23 +589,32 @@ export class AnalystFloatingHud {
     }
     this.refresh();
 
-    let panel: AnalystPanelHandle | null = null;
+    const isCancelled = (): boolean =>
+      this.destroyed || !this.isOpen || generation !== this.openGeneration || Boolean(signal?.aborted);
+
+    let panel: AnalystPanelHandle | null;
     try {
       panel = await this.options.resolvePanel();
+      if (isCancelled()) {
+        complete('cancelled');
+        return false;
+      }
+      if (!panel) {
+        this.showUnavailableMessage();
+        complete('failed');
+        return false;
+      }
+
+      this.dockPanel(panel);
+      panel.setEntrySurface?.(request.surface);
+      this.refresh();
+      complete('succeeded');
+    } catch (error) {
+      complete(isCancelled() ? 'cancelled' : 'failed');
+      throw error;
     } finally {
       signal?.removeEventListener('abort', onAbort);
     }
-    if (this.destroyed || !this.isOpen || generation !== this.openGeneration || signal?.aborted) {
-      return false;
-    }
-
-    if (!panel) {
-      this.showUnavailableMessage();
-      return false;
-    }
-
-    this.dockPanel(panel);
-    this.refresh();
 
     if (request.query && this.options.isPro()) {
       panel.submitBriefQuery?.(request.query);
@@ -778,6 +790,7 @@ export class AnalystFloatingHud {
     }
 
     this.docked = {
+      panel,
       panelEl,
       homeParent: homeParent !== this.bodyEl ? homeParent : null,
       homeMarker,
@@ -794,7 +807,8 @@ export class AnalystFloatingHud {
     if (!state) return;
     this.docked = null;
 
-    const { panelEl, homeParent, homeMarker } = state;
+    const { panel, panelEl, homeParent, homeMarker } = state;
+    panel.setEntrySurface?.('grid');
     panelEl.classList.remove('analyst-panel-docked');
 
     const markerParent = homeMarker?.parentNode ?? null;
