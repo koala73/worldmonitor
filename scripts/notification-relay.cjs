@@ -1804,6 +1804,7 @@ function eventMatchesDeliveryScope(event, rule) {
 
 const WATCHLIST_STORY_EVENT_TYPE = 'watchlist_story_alert';
 const CHOKEPOINT_DISRUPTION_EVENT_TYPE = 'chokepoint_disruption';
+const INCIDENT_UPDATE_EVENT_TYPE = 'incident_update';
 
 /**
  * Per-rule eventTypes gate, extracted from the inline matching expression so
@@ -1831,6 +1832,8 @@ const OPT_IN_EVENT_TYPES = new Set([
   RESERVOIR_ALERT_EVENT_TYPE,
   // The "Intelligence findings" row: only rules that list the type receive findings.
   INTELLIGENCE_FINDING_EVENT_TYPE,
+  // Unified public safety incident updates and withdrawals (#12540).
+  INCIDENT_UPDATE_EVENT_TYPE,
 ]);
 
 function ruleMatchesEventType(rule, event) {
@@ -1911,7 +1914,8 @@ function webPushTagFor(event, userId) {
     : ORBITAL_SITE_EVENT_TYPES.includes(event?.eventType) ? event?.payload?.siteId
       : event?.eventType === RESERVOIR_ALERT_EVENT_TYPE ? event?.payload?.reservoirId
         : event?.eventType === INTELLIGENCE_FINDING_EVENT_TYPE ? event?.payload?.findingId
-          : null;
+          : event?.eventType === INCIDENT_UPDATE_EVENT_TYPE ? event?.payload?.incidentId
+            : null;
   return typeof subject === 'string' && subject
     ? `${event.eventType}:${subject}:${userId}`
     : `${event.eventType}:${userId}`;
@@ -1938,6 +1942,11 @@ function notifyBlockReason(rule, event) {
   // opt-in, so the realtime critical-only gate does not apply. They are not critical, so quiet
   // hours still silence them, or hold them under Batch (resolveQuietAction).
   if (event?.eventType === RESERVOIR_ALERT_EVENT_TYPE) return null;
+
+  // Incident updates carry their own subscription severity, geography, category, and lifecycle
+  // filters (matching GET /api/incidents/v1/list-incidents) and must deliver withdrawals and
+  // filter-exit removals regardless of realtime critical-only clamping.
+  if (event?.eventType === INCIDENT_UPDATE_EVENT_TYPE) return null;
 
   // Coerce (effective realtime + non-critical) → 'critical' before consulting
   // sensitivity in either branch. The mutation validators + migration make this

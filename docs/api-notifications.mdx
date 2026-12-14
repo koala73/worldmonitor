@@ -117,6 +117,43 @@ A Pro rule receives `intelligence_finding` only when its `eventTypes` lists it. 
 
 `POST /api/notify` rejects this event type: only the findings seeder publishes it.
 
+## Incident update webhooks
+
+An opt-in Pro/API subscription receives `incident_update` events whenever a unified public safety incident enters, updates within, leaves, or is withdrawn from the subscription's filter scope. `incident_update` is excluded from the Free tier, and `POST /api/notify` rejects it because only server-side incident delivery publishes it.
+
+- **Exact filter parity**: Subscriptions evaluate the same country, EU-27, bbox, radius, severity, category, lifecycle, confidence, and approximate/unknown location rules as `GET /api/incidents/v1/list-incidents` and `GET /api/incidents/v1/list-incident-changes`.
+- **Change kinds**: `upsert` (new or updated matching incident; includes `incident`), `withdrawn` (retracted or deleted incident; `incident` is `null`), and `removed` (incident left the subscription's filter, expired, or became restricted/revoked; `incident` is `null` so no restricted or downgraded data leaks).
+- **Retry and recovery contract**: Deliveries reuse the shared HMAC-SHA256 headers (`X-WM-Signature`, `X-WM-Timestamp`, `X-WM-Delivery-Id`, `X-WM-Event: incident_update`). Each attempt receives a fresh `X-WM-Delivery-Id` while `payload.eventId` stays stable across retries. Requests time out after 10 seconds, retry transient `408`/`429`/`5xx`/network failures up to 5 attempts with exponential backoff (`1s`..`30s`), and disable the subscription immediately on `401`/`403`/`404`/`410` (or after 10 consecutive failures spanning at least 24 hours). Store `payload.recovery.checkpoint` and call `GET /api/incidents/v1/list-incident-changes?checkpoint=...` to reconcile after an outage.
+- **Payload** (envelope v1):
+  ```json
+  {
+    "version": "1",
+    "eventType": "incident_update",
+    "severity": "high",
+    "timestamp": 1780000300000,
+    "payload": {
+      "eventId": "inc_evt_...",
+      "subscriptionId": "sub_fr_rail",
+      "incidentId": "inc-fr-paris",
+      "revision": 2,
+      "changeKind": "upsert",
+      "detailKind": "severity_changed",
+      "reason": "matched",
+      "timestamp": 1780000300000,
+      "occurredAt": 1779999000000,
+      "updatedAt": 1780000300000,
+      "replacementIds": [],
+      "recovery": {
+        "endpoint": "/api/incidents/v1/list-incident-changes",
+        "checkpoint": "eyJ2IjoxLC..."
+      },
+      "incident": { "id": "inc-fr-paris", "revision": 2, "title": "..." }
+    }
+  }
+  ```
+
+See [Incident feed API](/incident-feed#signed-incident-webhooks-incident_update) for France/EU query examples and the runnable developer map integration in `examples/incident-map/`.
+
 ## National air traffic collapse alerts
 
 `aviation_traffic_collapse` tells a user that airline departures have collapsed across a country, as in a national ground stop or an air traffic control system failure, and again when they recover. It covers the US, the UK, France, Germany, Spain and Italy. It is a broadcast type: a rule whose `eventTypes` is empty receives it, and a rule that lists event types receives it only when the list includes it. It is a global event (see [Realtime delivery scope](#realtime-delivery-scope)), so it reaches every realtime rule whatever its `countries` list.

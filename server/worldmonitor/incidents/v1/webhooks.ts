@@ -1,0 +1,613 @@
+import { hashString } from '../../../_shared/hash';
+import type { Incident, IncidentChange } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
+import type { IncidentRecord } from '../schema';
+import {
+  SYNC_CHECKPOINT_TTL_MS,
+  computeIncidentChanges,
+  decodeOpaqueToken,
+  encodeOpaqueToken,
+  verifySyncCheckpoint,
+  type SyncCheckpointPayload,
+} from './cursors';
+import {
+  computeAccessScopeHash,
+  computeSyncFilterHash,
+  matchIncident,
+  parseChangeFilter,
+  type AccessScope,
+  type NormalizedChangeFilter,
+} from './filters';
+import { toProtoIncident, type IncidentStoreSnapshot } from './store';
+
+export const INCIDENT_UPDATE_EVENT_TYPE = 'incident_update';
+export const INCIDENT_WEBHOOK_ENVELOPE_VERSION = '1';
+export const INCIDENT_WEBHOOK_RECOVERY_ENDPOINT = '/api/incidents/v1/list-incident-changes';
+export const INCIDENT_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300;
+
+export type IncidentWebhookChangeKind = 'upsert' | 'withdrawn' | 'removed';
+
+export interface IncidentWebhookRetryPolicy {
+  readonly maxAttempts: number;
+  readonly initialBackoffMs: number;
+  readonly maxBackoffMs: number;
+  readonly backoffMultiplier: number;
+  readonly timeoutMs: number;
+  readonly disableOnStatusCodes: readonly number[];
+  readonly maxConsecutiveFailures: number;
+  readonly failureWindowMs: number;
+}
+
+export const DEFAULT_INCIDENT_WEBHOOK_RETRY_POLICY: IncidentWebhookRetryPolicy = Object.freeze({
+  maxAttempts: 5,
+  initialBackoffMs: 1_000,
+  maxBackoffMs: 30_000,
+  backoffMultiplier: 2,
+  timeoutMs: 10_000,
+  disableOnStatusCodes: Object.freeze([401, 403, 404, 410]),
+  maxConsecutiveFailures: 10,
+  failureWindowMs: 24 * 60 * 60 * 1000,
+});
+
+export interface IncidentWebhookSubscriptionState {
+  enabled: boolean;
+  revoked: boolean;
+  disabledReason?: string | null;
+  consecutiveFailures: number;
+  firstFailureAtMs: number | null;
+}
+
+export interface IncidentWebhookSubscription {
+  readonly subscriptionId: string;
+  readonly userId: string;
+  readonly webhookUrl: string;
+  readonly signingSecret: string;
+  readonly accessScope: AccessScope;
+  readonly filter: NormalizedChangeFilter;
+  readonly checkpoint: string;
+  readonly variant?: string | null;
+  readonly state: IncidentWebhookSubscriptionState;
+}
+
+export interface IncidentWebhookRecoveryRef {
+  readonly endpoint: string;
+  readonly checkpoint: string;
+}
+
+export interface IncidentWebhookPayload {
+  readonly eventId: string;
+  readonly subscriptionId: string;
+  readonly incidentId: string;
+  readonly revision: number;
+  readonly changeKind: IncidentWebhookChangeKind;
+  readonly detailKind: string;
+  readonly reason: string;
+  readonly timestamp: number;
+  readonly occurredAt: number;
+  readonly updatedAt: number;
+  readonly replacementIds: readonly string[];
+  readonly recovery: IncidentWebhookRecoveryRef;
+  readonly incident: Incident | null;
+}
+
+export interface IncidentWebhookEnvelope {
+  readonly version: '1';
+  readonly eventType: typeof INCIDENT_UPDATE_EVENT_TYPE;
+  readonly severity: string;
+  readonly timestamp: number;
+  readonly payload: IncidentWebhookPayload;
+  readonly variant: string | null;
+}
+
+export interface BuildIncidentWebhookEventsResult {
+  readonly events: readonly IncidentWebhookEnvelope[];
+  readonly nextCheckpoint: string;
+  readonly hasMore: boolean;
+  readonly entitlementChanged: boolean;
+  readonly skippedReason: 'disabled' | 'revoked' | 'entitlement_downgraded' | 'store_unavailable' | null;
+}
+
+export interface IncidentWebhookDeliveryMetrics {
+  readonly eventId: string;
+  readonly incidentId: string;
+  readonly attempts: number;
+  readonly retries: number;
+  readonly delivered: boolean;
+  readonly disabledSubscription: boolean;
+  readonly lastStatus: number | null;
+  readonly lastError: string | null;
+  readonly deliveryLagMs: number | null;
+  readonly deliveryIds: readonly string[];
+}
+
+export interface IncidentWebhookDeliverDeps {
+  readonly fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
+  readonly now?: () => number;
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly randomId?: () => string;
+  readonly retryPolicy?: Partial<IncidentWebhookRetryPolicy>;
+}
+
+const HEX_BYTES = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+
+function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += HEX_BYTES[bytes[i]!]!;
+  }
+  return out;
+}
+
+function timingSafeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export async function signIncidentWebhookBody(
+  secret: string,
+  timestampSeconds: string,
+  deliveryId: string,
+  rawBody: string,
+): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await globalThis.crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = await globalThis.crypto.subtle.sign(
+    'HMAC',
+    key,
+    encoder.encode(`${timestampSeconds}.${deliveryId}.${rawBody}`),
+  );
+  return bytesToHex(new Uint8Array(sig));
+}
+
+export async function buildIncidentWebhookHeaders(opts: {
+  readonly body: string;
+  readonly secret: string | null | undefined;
+  readonly nowMs?: number;
+  readonly deliveryId?: string;
+}): Promise<Record<string, string>> {
+  const deliveryId = opts.deliveryId ?? globalThis.crypto.randomUUID();
+  const timestamp = String(Math.floor((opts.nowMs ?? Date.now()) / 1000));
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'User-Agent': 'worldmonitor-relay/1.0',
+    'X-WM-Delivery-Id': deliveryId,
+    'X-WM-Event': INCIDENT_UPDATE_EVENT_TYPE,
+    'X-WM-Timestamp': timestamp,
+  };
+  if (typeof opts.secret === 'string' && opts.secret.length > 0) {
+    const hex = await signIncidentWebhookBody(opts.secret, timestamp, deliveryId, opts.body);
+    headers['X-WM-Signature'] = `sha256=${hex}`;
+  }
+  return headers;
+}
+
+function readHeaderCaseInsensitive(headers: Record<string, string | string[] | undefined>, name: string): string {
+  const target = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === target) {
+      if (Array.isArray(v)) return v[0] ?? '';
+      return typeof v === 'string' ? v : '';
+    }
+  }
+  return '';
+}
+
+export async function verifyIncidentWebhookSignature(
+  rawBody: string,
+  headers: Record<string, string | string[] | undefined>,
+  signingSecret: string,
+  nowMs: number = Date.now(),
+  toleranceSeconds: number = INCIDENT_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS,
+): Promise<{ readonly ok: true; readonly deliveryId: string; readonly timestampSeconds: number } | { readonly ok: false; readonly reason: string }> {
+  if (!signingSecret) return { ok: false, reason: 'missing_secret' };
+  const tsRaw = readHeaderCaseInsensitive(headers, 'x-wm-timestamp').trim();
+  const deliveryId = readHeaderCaseInsensitive(headers, 'x-wm-delivery-id').trim();
+  const sig = readHeaderCaseInsensitive(headers, 'x-wm-signature').trim();
+  if (!tsRaw || !deliveryId) return { ok: false, reason: 'missing_headers' };
+  const tsNum = Number(tsRaw);
+  if (!Number.isFinite(tsNum) || Math.abs(nowMs / 1000 - tsNum) > toleranceSeconds) {
+    return { ok: false, reason: 'timestamp_out_of_window' };
+  }
+  const match = /^sha256=([0-9a-f]{64})$/.exec(sig);
+  if (!match) return { ok: false, reason: 'malformed_signature' };
+  const expectedHex = await signIncidentWebhookBody(signingSecret, tsRaw, deliveryId, rawBody);
+  if (!timingSafeEqualHex(match[1]!, expectedHex)) {
+    return { ok: false, reason: 'signature_mismatch' };
+  }
+  return { ok: true, deliveryId, timestampSeconds: tsNum };
+}
+
+export function buildIncidentWebhookEventId(
+  subscriptionId: string,
+  change: Pick<IncidentChange, 'incidentId' | 'revision' | 'changeType' | 'changeKind' | 'reason'>,
+): string {
+  const material = `${subscriptionId}:${change.incidentId}:${change.revision}:${change.changeType}:${change.changeKind}:${change.reason}`;
+  return `inc_evt_${hashString(material)}`;
+}
+
+function normalizeChangeKind(raw: string): IncidentWebhookChangeKind {
+  if (raw === 'withdrawn') return 'withdrawn';
+  if (raw === 'removed') return 'removed';
+  return 'upsert';
+}
+
+export async function createInitialSubscriptionCheckpoint(
+  snapshot: IncidentStoreSnapshot,
+  filter: NormalizedChangeFilter,
+  accessScope: AccessScope,
+  nowMs: number = Date.now(),
+): Promise<string> {
+  const deduped = new Map<string, IncidentRecord>();
+  for (const record of snapshot.records) {
+    const existing = deduped.get(record.id);
+    if (!existing || record.revision > existing.revision || record.timestamps.updatedAt > existing.timestamps.updatedAt) {
+      deduped.set(record.id, record);
+    }
+  }
+  const matchedIds: string[] = [];
+  let watermarkUpdatedAt = 0;
+  let watermarkRevision = 0;
+  let watermarkId = '';
+
+  for (const record of deduped.values()) {
+    const result = matchIncident(record, filter, accessScope, snapshot.revokedUrls, snapshot.restrictedIncidentIds);
+    if (result.matched) {
+      matchedIds.push(record.id);
+      if (
+        record.timestamps.updatedAt > watermarkUpdatedAt
+        || (record.timestamps.updatedAt === watermarkUpdatedAt && record.revision > watermarkRevision)
+        || (record.timestamps.updatedAt === watermarkUpdatedAt && record.revision === watermarkRevision && record.id.localeCompare(watermarkId) > 0)
+      ) {
+        watermarkUpdatedAt = record.timestamps.updatedAt;
+        watermarkRevision = record.revision;
+        watermarkId = record.id;
+      }
+    }
+  }
+
+  const sortedIds = [...new Set(matchedIds)].sort();
+  const payload: SyncCheckpointPayload = {
+    v: 1,
+    kind: 'sync',
+    filterHash: computeSyncFilterHash(filter),
+    accessHash: computeAccessScopeHash(accessScope),
+    watermarkUpdatedAt,
+    watermarkRevision,
+    watermarkId,
+    ...(sortedIds.length <= 80
+      ? { matchedIds: sortedIds }
+      : sortedIds.length <= 500
+        ? { matchedHashes: sortedIds.map((id) => hashString(id)).join(',') }
+        : { membershipTruncated: true }),
+    issuedAt: nowMs,
+    expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
+  };
+  return encodeOpaqueToken(payload);
+}
+
+/**
+ * Evaluates incident changes for a webhook subscription using the exact same
+ * filter, rights, revocation, and delta rules as `GET /api/incidents/v1/list-incident-changes`.
+ */
+export async function buildIncidentWebhookEvents(
+  subscription: IncidentWebhookSubscription,
+  snapshot: IncidentStoreSnapshot,
+  nowMs: number = Date.now(),
+): Promise<BuildIncidentWebhookEventsResult> {
+  if (subscription.state.revoked) {
+    return {
+      events: [],
+      nextCheckpoint: subscription.checkpoint,
+      hasMore: false,
+      entitlementChanged: false,
+      skippedReason: 'revoked',
+    };
+  }
+  if (!subscription.state.enabled) {
+    return {
+      events: [],
+      nextCheckpoint: subscription.checkpoint,
+      hasMore: false,
+      entitlementChanged: false,
+      skippedReason: 'disabled',
+    };
+  }
+  if (subscription.accessScope.tier < 1) {
+    return {
+      events: [],
+      nextCheckpoint: subscription.checkpoint,
+      hasMore: false,
+      entitlementChanged: true,
+      skippedReason: 'entitlement_downgraded',
+    };
+  }
+  if (snapshot.storeUnavailable) {
+    return {
+      events: [],
+      nextCheckpoint: subscription.checkpoint,
+      hasMore: false,
+      entitlementChanged: false,
+      skippedReason: 'store_unavailable',
+    };
+  }
+
+  const deduped = new Map<string, IncidentRecord>();
+  for (const record of snapshot.records) {
+    const existing = deduped.get(record.id);
+    if (!existing || record.revision > existing.revision || record.timestamps.updatedAt > existing.timestamps.updatedAt) {
+      deduped.set(record.id, record);
+    }
+  }
+  const allRecords = [...deduped.values()];
+
+  let checkpointPayload: SyncCheckpointPayload;
+  let entitlementChanged = false;
+  try {
+    checkpointPayload = await verifySyncCheckpoint(
+      subscription.checkpoint,
+      subscription.filter,
+      subscription.accessScope,
+      nowMs,
+    );
+  } catch (err) {
+    const decoded = await decodeOpaqueToken(subscription.checkpoint, 'checkpoint');
+    if (decoded.kind !== 'sync') throw err;
+    const expectedFilterHash = computeSyncFilterHash(subscription.filter);
+    if (decoded.filterHash !== expectedFilterHash || nowMs > decoded.expiresAt) {
+      throw err;
+    }
+    // Entitlement changed (e.g. commercial rights revoked while tier >= 1):
+    // re-evaluate against the new access scope so newly restricted incidents
+    // emit `removed` with `incident: null` and never leak payloads.
+    entitlementChanged = true;
+    checkpointPayload = {
+      ...decoded,
+      accessHash: computeAccessScopeHash(subscription.accessScope),
+    };
+  }
+
+  const result = await computeIncidentChanges(
+    allRecords,
+    checkpointPayload,
+    subscription.filter,
+    subscription.accessScope,
+    snapshot.revokedUrls,
+    snapshot.restrictedIncidentIds,
+    (rec) => toProtoIncident(rec, snapshot.revokedUrls),
+    nowMs,
+  );
+
+  const events: IncidentWebhookEnvelope[] = result.changes.map((change) => {
+    const changeKind = normalizeChangeKind(change.changeType);
+    const eventId = buildIncidentWebhookEventId(subscription.subscriptionId, change);
+    const incident = changeKind === 'removed' ? null : (change.incident ?? null);
+    const severity = incident?.severity && incident.severity !== 'unknown' ? incident.severity : 'medium';
+    const eventTimestamp = change.updatedAt > 0 ? change.updatedAt : nowMs;
+    return {
+      version: INCIDENT_WEBHOOK_ENVELOPE_VERSION,
+      eventType: INCIDENT_UPDATE_EVENT_TYPE,
+      severity,
+      timestamp: eventTimestamp,
+      variant: subscription.variant ?? 'full',
+      payload: {
+        eventId,
+        subscriptionId: subscription.subscriptionId,
+        incidentId: change.incidentId,
+        revision: change.revision,
+        changeKind,
+        detailKind: change.changeKind,
+        reason: change.reason,
+        timestamp: eventTimestamp,
+        occurredAt: change.occurredAt,
+        updatedAt: change.updatedAt,
+        replacementIds: [...change.replacementIds],
+        recovery: {
+          endpoint: INCIDENT_WEBHOOK_RECOVERY_ENDPOINT,
+          checkpoint: result.nextCheckpoint,
+        },
+        incident,
+      },
+    };
+  });
+
+  return {
+    events,
+    nextCheckpoint: result.nextCheckpoint,
+    hasMore: result.hasMore,
+    entitlementChanged,
+    skippedReason: null,
+  };
+}
+
+function isRetryableStatus(status: number, policy: IncidentWebhookRetryPolicy): boolean {
+  if (policy.disableOnStatusCodes.includes(status)) return false;
+  return status === 408 || status === 429 || status >= 500;
+}
+
+function recordFailureOnState(
+  state: IncidentWebhookSubscriptionState,
+  nowMs: number,
+  reason: string,
+  policy: IncidentWebhookRetryPolicy,
+  immediateDisable: boolean,
+): boolean {
+  state.consecutiveFailures += 1;
+  if (state.firstFailureAtMs === null) {
+    state.firstFailureAtMs = nowMs;
+  }
+  const spannedMs = nowMs - state.firstFailureAtMs;
+  if (
+    immediateDisable
+    || (state.consecutiveFailures >= policy.maxConsecutiveFailures && spannedMs >= policy.failureWindowMs)
+  ) {
+    state.enabled = false;
+    state.disabledReason = reason;
+    return true;
+  }
+  return false;
+}
+
+function resetFailureOnState(state: IncidentWebhookSubscriptionState): void {
+  state.consecutiveFailures = 0;
+  state.firstFailureAtMs = null;
+}
+
+/**
+ * Delivers one signed `incident_update` webhook envelope with bounded exponential
+ * backoff, per-attempt fresh `X-WM-Delivery-Id`, timeout enforcement, immediate
+ * disable on 401/403/404/410, and observed lag/retry metrics.
+ */
+export async function deliverIncidentWebhookEvent(
+  envelope: IncidentWebhookEnvelope,
+  subscription: IncidentWebhookSubscription,
+  deps: IncidentWebhookDeliverDeps = {},
+): Promise<IncidentWebhookDeliveryMetrics> {
+  const policy: IncidentWebhookRetryPolicy = {
+    ...DEFAULT_INCIDENT_WEBHOOK_RETRY_POLICY,
+    ...(deps.retryPolicy ?? {}),
+  };
+  const fetchImpl = deps.fetchImpl ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
+  const now = deps.now ?? (() => Date.now());
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const randomId = deps.randomId ?? (() => globalThis.crypto.randomUUID());
+
+  const body = JSON.stringify(envelope);
+  const deliveryIds: string[] = [];
+  let lastStatus: number | null = null;
+  let lastError: string | null = null;
+  let disabledSubscription = false;
+
+  for (let attempt = 1; attempt <= policy.maxAttempts; attempt++) {
+    if (!subscription.state.enabled || subscription.state.revoked) {
+      return {
+        eventId: envelope.payload.eventId,
+        incidentId: envelope.payload.incidentId,
+        attempts: attempt - 1,
+        retries: Math.max(0, attempt - 2),
+        delivered: false,
+        disabledSubscription: !subscription.state.enabled,
+        lastStatus,
+        lastError: subscription.state.revoked ? 'subscription_revoked' : 'subscription_disabled',
+        deliveryLagMs: null,
+        deliveryIds,
+      };
+    }
+
+    const attemptStartMs = now();
+    const deliveryId = randomId();
+    deliveryIds.push(deliveryId);
+    const headers = await buildIncidentWebhookHeaders({
+      body,
+      secret: subscription.signingSecret,
+      nowMs: attemptStartMs,
+      deliveryId,
+    });
+
+    try {
+      const response = await fetchImpl(subscription.webhookUrl, {
+        method: 'POST',
+        headers,
+        body,
+        signal: AbortSignal.timeout(policy.timeoutMs),
+      });
+      lastStatus = response.status;
+      if (response.ok) {
+        resetFailureOnState(subscription.state);
+        const deliveredAtMs = now();
+        return {
+          eventId: envelope.payload.eventId,
+          incidentId: envelope.payload.incidentId,
+          attempts: attempt,
+          retries: attempt - 1,
+          delivered: true,
+          disabledSubscription: false,
+          lastStatus: response.status,
+          lastError: null,
+          deliveryLagMs: Math.max(0, deliveredAtMs - envelope.timestamp),
+          deliveryIds,
+        };
+      }
+
+      lastError = `HTTP ${response.status}`;
+      const immediateDisable = policy.disableOnStatusCodes.includes(response.status);
+      disabledSubscription = recordFailureOnState(
+        subscription.state,
+        now(),
+        lastError,
+        policy,
+        immediateDisable,
+      );
+      if (disabledSubscription || !isRetryableStatus(response.status, policy)) {
+        return {
+          eventId: envelope.payload.eventId,
+          incidentId: envelope.payload.incidentId,
+          attempts: attempt,
+          retries: attempt - 1,
+          delivered: false,
+          disabledSubscription,
+          lastStatus,
+          lastError,
+          deliveryLagMs: null,
+          deliveryIds,
+        };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastError = /timeout|timed out|abort/i.test(msg) ? 'Request timed out' : msg;
+      lastStatus = null;
+      disabledSubscription = recordFailureOnState(
+        subscription.state,
+        now(),
+        lastError,
+        policy,
+        false,
+      );
+      if (disabledSubscription) {
+        return {
+          eventId: envelope.payload.eventId,
+          incidentId: envelope.payload.incidentId,
+          attempts: attempt,
+          retries: attempt - 1,
+          delivered: false,
+          disabledSubscription: true,
+          lastStatus: null,
+          lastError,
+          deliveryLagMs: null,
+          deliveryIds,
+        };
+      }
+    }
+
+    if (attempt < policy.maxAttempts) {
+      const backoffMs = Math.min(
+        policy.maxBackoffMs,
+        policy.initialBackoffMs * Math.pow(policy.backoffMultiplier, attempt - 1),
+      );
+      await sleep(backoffMs);
+    }
+  }
+
+  return {
+    eventId: envelope.payload.eventId,
+    incidentId: envelope.payload.incidentId,
+    attempts: policy.maxAttempts,
+    retries: policy.maxAttempts - 1,
+    delivered: false,
+    disabledSubscription,
+    lastStatus,
+    lastError,
+    deliveryLagMs: null,
+    deliveryIds,
+  };
+}
+
+export { parseChangeFilter };

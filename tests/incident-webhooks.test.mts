@@ -1,0 +1,862 @@
+import { afterEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createRequire } from 'node:module';
+
+import {
+  asIncidentId,
+  asPublisherFamilyId,
+  asReportId,
+  type IncidentClass,
+  type IncidentConfidence,
+  type IncidentLocation,
+  type IncidentRecord,
+  type IncidentSeverity,
+  type LifecycleState,
+} from '../server/worldmonitor/incidents/index.ts';
+import {
+  parseChangeFilter,
+  type AccessScope,
+} from '../server/worldmonitor/incidents/v1/filters.ts';
+import {
+  INCIDENT_UPDATE_EVENT_TYPE,
+  buildIncidentWebhookEvents,
+  buildIncidentWebhookHeaders,
+  createInitialSubscriptionCheckpoint,
+  deliverIncidentWebhookEvent,
+  verifyIncidentWebhookSignature,
+  type IncidentWebhookEnvelope,
+  type IncidentWebhookSubscription,
+} from '../server/worldmonitor/incidents/v1/webhooks.ts';
+import {
+  type IncidentDataSource,
+  type IncidentStoreSnapshot,
+} from '../server/worldmonitor/incidents/v1/store.ts';
+import { executeListIncidents } from '../server/worldmonitor/incidents/v1/list-incidents.ts';
+import { executeListIncidentChanges } from '../server/worldmonitor/incidents/v1/list-incident-changes.ts';
+import { isInternalNotifyEventType } from '../api/notify.ts';
+import type { Incident } from '../src/generated/server/worldmonitor/incidents/v1/service_server.ts';
+
+const require = createRequire(import.meta.url);
+const { buildWebhookDeliveryHeaders } = require('../scripts/lib/notification-webhook-signing.cjs');
+
+const BASE_NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+const COMMERCIAL_SCOPE: AccessScope = {
+  tier: 2,
+  commercialRedistributionAllowed: true,
+  principalScope: 'key-api-biz-1',
+};
+
+const PRO_NON_COMMERCIAL_SCOPE: AccessScope = {
+  tier: 1,
+  commercialRedistributionAllowed: false,
+  principalScope: 'key-pro-1',
+};
+
+const FREE_SCOPE: AccessScope = {
+  tier: 0,
+  commercialRedistributionAllowed: false,
+  principalScope: 'user-free-1',
+};
+
+function makeLocation(overrides: Partial<Extract<IncidentLocation, { precision: 'point' }>> = {}): IncidentLocation {
+  return {
+    precision: 'point',
+    label: 'Gare du Nord, Paris',
+    countryCode: 'FR',
+    coordinates: { latitude: 48.8809, longitude: 2.3553 },
+    uncertaintyRadiusKm: 0.5,
+    approximate: false,
+    eligibleForPreciseMapQuery: true,
+    provenance: 'official_notice',
+    redactedPersonalAddress: false,
+    adminCodes: { countryCode: 'FR', nuts1: 'FR1', nuts2: 'FR10', nuts3: 'FR101', inseeCode: '75056' },
+    ...overrides,
+  };
+}
+
+function makeIncident(overrides: {
+  id: string;
+  revision?: number;
+  title?: string;
+  incidentClass?: IncidentClass;
+  severity?: IncidentSeverity;
+  confidence?: IncidentConfidence;
+  lifecycle?: LifecycleState;
+  occurredAt?: number;
+  updatedAt?: number;
+  location?: IncidentLocation;
+  sourceUrl?: string;
+  changeKind?: 'created' | 'updated' | 'location_corrected' | 'resolved' | 'withdrawn';
+  tombstone?: IncidentRecord['tombstone'];
+}): IncidentRecord {
+  const occurredAt = overrides.occurredAt ?? BASE_NOW - 30 * MINUTE_MS;
+  const updatedAt = overrides.updatedAt ?? BASE_NOW - 10 * MINUTE_MS;
+  const revision = overrides.revision ?? 1;
+  const sourceUrl = overrides.sourceUrl ?? `https://prefecture.example.fr/notices/${overrides.id}`;
+  return {
+    id: asIncidentId(overrides.id),
+    revision,
+    title: overrides.title ?? `Incident ${overrides.id}`,
+    summary: `Summary for ${overrides.id}`,
+    originalLanguage: 'fr',
+    incidentClass: overrides.incidentClass ?? 'transport_disruption',
+    severity: overrides.severity ?? 'high',
+    confidence: overrides.confidence ?? 'confirmed',
+    corroboration: {
+      independentFamilyCount: 2,
+      totalReportCount: 2,
+      families: [asPublisherFamilyId('prefecture-fr'), asPublisherFamilyId('afp')],
+      hasOfficialConfirmation: true,
+      hasLowConfidenceOnly: false,
+    },
+    impact: {
+      evacuation: 'none',
+      disruptedServices: ['rail'],
+      closureArea: 'site',
+      durationMinutes: 60,
+      affectedPopulation: 'unknown',
+      casualties: { fatalities: 0, injuries: 0 },
+    },
+    lifecycle: overrides.lifecycle ?? 'new',
+    timestamps: {
+      occurredAt,
+      firstSeenAt: occurredAt + 2 * MINUTE_MS,
+      updatedAt,
+      resolvedAt: overrides.lifecycle === 'resolved' ? updatedAt : null,
+      withdrawnAt: overrides.lifecycle === 'withdrawn' ? updatedAt : null,
+      expiresAt: null,
+    },
+    location: overrides.location ?? makeLocation(),
+    sources: [
+      {
+        reportId: asReportId(`rep-${overrides.id}-1`),
+        source: 'Prefecture de Police',
+        publisherFamily: asPublisherFamilyId('prefecture-fr'),
+        authority: 'official',
+        language: 'fr',
+        originalTitle: overrides.title ?? `Incident ${overrides.id}`,
+        originalUrl: sourceUrl,
+        publishedAt: occurredAt,
+        ingestedAt: occurredAt + 2 * MINUTE_MS,
+        reportKind: 'current_incident',
+        isLowConfidenceSignal: false,
+      },
+    ],
+    tombstone: overrides.tombstone ?? null,
+    history: [
+      {
+        revision,
+        at: updatedAt,
+        changeKind: overrides.changeKind ?? (revision === 1 ? 'created' : 'updated'),
+        note: 'fixture update',
+        addedReportIds: [],
+      },
+    ],
+  };
+}
+
+function makeSnapshot(
+  records: IncidentRecord[],
+  opts: {
+    revokedUrls?: string[];
+    restrictedIncidentIds?: string[];
+    storeUnavailable?: boolean;
+  } = {},
+): IncidentStoreSnapshot {
+  return {
+    records,
+    revokedUrls: new Set(opts.revokedUrls ?? []),
+    restrictedIncidentIds: new Set(opts.restrictedIncidentIds ?? []),
+    sourceObservations: new Map(),
+    retentionDays: 30,
+    unavailableIntervals: [],
+    storeUnavailable: opts.storeUnavailable ?? false,
+  };
+}
+
+interface ControlledReceiver {
+  url: string;
+  close: () => Promise<void>;
+  setMode: (mode: 'ok' | 'fail_503' | 'timeout' | 'status_410' | 'status_401' | 'fail_twice_then_ok') => void;
+  setNowMs: (ms: number) => void;
+  accepted: Array<{ deliveryId: string; envelope: IncidentWebhookEnvelope }>;
+  rejected: Array<{ reason: string; status: number }>;
+  mapPins: Map<string, Incident>;
+  seenDeliveryIds: Set<string>;
+  seenEventIds: Set<string>;
+  lastCheckpoint: string | null;
+  requestCount: () => number;
+}
+
+async function startControlledReceiver(signingSecret: string, initialNowMs: number): Promise<ControlledReceiver> {
+  let mode: 'ok' | 'fail_503' | 'timeout' | 'status_410' | 'status_401' | 'fail_twice_then_ok' = 'ok';
+  let currentNowMs = initialNowMs;
+  let attempts = 0;
+  const accepted: ControlledReceiver['accepted'] = [];
+  const rejected: ControlledReceiver['rejected'] = [];
+  const mapPins = new Map<string, Incident>();
+  const seenDeliveryIds = new Set<string>();
+  const seenEventIds = new Set<string>();
+  let lastCheckpoint: string | null = null;
+
+  function applyEnvelopeToPins(envelope: IncidentWebhookEnvelope): void {
+    const p = envelope.payload;
+    lastCheckpoint = p.recovery.checkpoint;
+    const existing = mapPins.get(p.incidentId);
+    if (existing && p.revision > 0 && p.revision < existing.revision) {
+      return;
+    }
+    if (p.changeKind === 'upsert' && p.incident) {
+      mapPins.set(p.incidentId, p.incident);
+    } else {
+      mapPins.delete(p.incidentId);
+    }
+  }
+
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    attempts += 1;
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', async () => {
+      const rawBody = Buffer.concat(chunks).toString('utf8');
+      if (mode === 'timeout') {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        if (!res.writableEnded) {
+          res.writeHead(504);
+          res.end('gateway timeout');
+        }
+        return;
+      }
+      if (mode === 'fail_503') {
+        res.writeHead(503);
+        res.end('service unavailable');
+        return;
+      }
+      if (mode === 'fail_twice_then_ok' && attempts <= 2) {
+        res.writeHead(503);
+        res.end('transient outage');
+        return;
+      }
+      if (mode === 'status_410') {
+        res.writeHead(410);
+        res.end('gone');
+        return;
+      }
+      if (mode === 'status_401') {
+        res.writeHead(401);
+        res.end('unauthorized');
+        return;
+      }
+
+      const verified = await verifyIncidentWebhookSignature(rawBody, req.headers, signingSecret, currentNowMs);
+      if (!verified.ok) {
+        rejected.push({ reason: verified.reason, status: 401 });
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: verified.reason }));
+        return;
+      }
+
+      const envelope = JSON.parse(rawBody) as IncidentWebhookEnvelope;
+      if (seenDeliveryIds.has(verified.deliveryId) || seenEventIds.has(envelope.payload.eventId)) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, duplicate: true }));
+        return;
+      }
+
+      seenDeliveryIds.add(verified.deliveryId);
+      seenEventIds.add(envelope.payload.eventId);
+      accepted.push({ deliveryId: verified.deliveryId, envelope });
+      applyEnvelopeToPins(envelope);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+
+  return {
+    url: `http://127.0.0.1:${addr.port}/webhooks/incidents`,
+    close: () => new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+    setMode: (next) => { mode = next; },
+    setNowMs: (ms) => { currentNowMs = ms; },
+    accepted,
+    rejected,
+    mapPins,
+    seenDeliveryIds,
+    seenEventIds,
+    get lastCheckpoint() { return lastCheckpoint; },
+    requestCount: () => attempts,
+  };
+}
+
+describe('incident webhooks: signing, relay contract, and controlled test receiver (#12540)', () => {
+  const receiversToClose: ControlledReceiver[] = [];
+
+  afterEach(async () => {
+    while (receiversToClose.length > 0) {
+      const r = receiversToClose.pop()!;
+      await r.close();
+    }
+  });
+
+  it('rejects incident_update on /api/notify and matches shared HMAC-SHA256 signing headers byte-for-byte', async () => {
+    assert.equal(isInternalNotifyEventType(INCIDENT_UPDATE_EVENT_TYPE), true);
+
+    const secret = 'whsec_test_incident_parity_secret';
+    const body = JSON.stringify({ version: '1', eventType: INCIDENT_UPDATE_EVENT_TYPE, payload: { incidentId: 'inc-1' } });
+    const sharedHeaders = buildWebhookDeliveryHeaders({
+      body,
+      eventType: INCIDENT_UPDATE_EVENT_TYPE,
+      secret,
+      nowMs: BASE_NOW,
+      deliveryId: 'dlv-parity-1',
+    });
+    const incidentHeaders = await buildIncidentWebhookHeaders({
+      body,
+      secret,
+      nowMs: BASE_NOW,
+      deliveryId: 'dlv-parity-1',
+    });
+
+    assert.equal(incidentHeaders['X-WM-Signature'], sharedHeaders['X-WM-Signature']);
+    assert.equal(incidentHeaders['X-WM-Timestamp'], sharedHeaders['X-WM-Timestamp']);
+    assert.equal(incidentHeaders['X-WM-Delivery-Id'], sharedHeaders['X-WM-Delivery-Id']);
+    assert.equal(incidentHeaders['X-WM-Event'], INCIDENT_UPDATE_EVENT_TYPE);
+  });
+
+  it('verifies valid signatures and rejects altered body, timestamp, deliveryId, secret, or stale deliveries', async () => {
+    const secret = 'whsec_receiver_sig_test';
+    const receiver = await startControlledReceiver(secret, BASE_NOW);
+    receiversToClose.push(receiver);
+
+    const filter = parseChangeFilter({ countries: ['FR'], minSeverity: 'medium' });
+    const initialSnap = makeSnapshot([]);
+    const cp = await createInitialSubscriptionCheckpoint(initialSnap, filter, COMMERCIAL_SCOPE, BASE_NOW);
+
+    const nextSnap = makeSnapshot([makeIncident({ id: 'inc-fr-1', updatedAt: BASE_NOW + 1000 })]);
+    const sub: IncidentWebhookSubscription = {
+      subscriptionId: 'sub-fr-1',
+      userId: 'user-1',
+      webhookUrl: receiver.url,
+      signingSecret: secret,
+      accessScope: COMMERCIAL_SCOPE,
+      filter,
+      checkpoint: cp,
+      state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+    };
+
+    const built = await buildIncidentWebhookEvents(sub, nextSnap, BASE_NOW + 1500);
+    assert.equal(built.events.length, 1);
+
+    const metrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, {
+      now: () => BASE_NOW + 1600,
+    });
+    assert.equal(metrics.delivered, true);
+    assert.equal(metrics.attempts, 1);
+    assert.equal(metrics.retries, 0);
+    assert.equal(metrics.deliveryLagMs, 600);
+    assert.equal(receiver.accepted.length, 1);
+    assert.equal(receiver.mapPins.has('inc-fr-1'), true);
+
+    const rawBody = JSON.stringify(built.events[0]);
+    const validHeaders = await buildIncidentWebhookHeaders({
+      body: rawBody,
+      secret,
+      nowMs: BASE_NOW,
+      deliveryId: 'dlv-tamper-1',
+    });
+
+    // Altered body
+    const alteredResp = await fetch(receiver.url, {
+      method: 'POST',
+      headers: validHeaders,
+      body: rawBody.replace('inc-fr-1', 'inc-fr-999'),
+    });
+    assert.equal(alteredResp.status, 401);
+
+    // Altered timestamp
+    const badTsResp = await fetch(receiver.url, {
+      method: 'POST',
+      headers: { ...validHeaders, 'X-WM-Timestamp': String(Number(validHeaders['X-WM-Timestamp']) - 5) },
+      body: rawBody,
+    });
+    assert.equal(badTsResp.status, 401);
+
+    // Altered delivery ID
+    const badIdResp = await fetch(receiver.url, {
+      method: 'POST',
+      headers: { ...validHeaders, 'X-WM-Delivery-Id': 'dlv-forged' },
+      body: rawBody,
+    });
+    assert.equal(badIdResp.status, 401);
+
+    // Stale delivery (> 300s old)
+    const staleHeaders = await buildIncidentWebhookHeaders({
+      body: rawBody,
+      secret,
+      nowMs: BASE_NOW - 10 * MINUTE_MS,
+      deliveryId: 'dlv-stale-1',
+    });
+    const staleResp = await fetch(receiver.url, {
+      method: 'POST',
+      headers: staleHeaders,
+      body: rawBody,
+    });
+    assert.equal(staleResp.status, 401);
+
+    // Wrong secret
+    const wrongSecretHeaders = await buildIncidentWebhookHeaders({
+      body: rawBody,
+      secret: 'whsec_wrong_secret',
+      nowMs: BASE_NOW,
+      deliveryId: 'dlv-wrong-secret',
+    });
+    const wrongResp = await fetch(receiver.url, {
+      method: 'POST',
+      headers: wrongSecretHeaders,
+      body: rawBody,
+    });
+    assert.equal(wrongResp.status, 401);
+
+    assert.equal(receiver.rejected.length, 5);
+    assert.equal(receiver.accepted.length, 1);
+  });
+
+  it('handles duplicate deliveries, out-of-order revisions, timeout, retry, backoff, and recovery with lag/retry metrics', async () => {
+    const secret = 'whsec_retry_test';
+    const receiver = await startControlledReceiver(secret, BASE_NOW);
+    receiversToClose.push(receiver);
+
+    const filter = parseChangeFilter({ countries: ['FR'] });
+    const cp = await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW);
+    const snapV2 = makeSnapshot([
+      makeIncident({ id: 'inc-retry-1', revision: 2, title: 'Updated rev 2', updatedAt: BASE_NOW + 2000 }),
+    ]);
+    const sub: IncidentWebhookSubscription = {
+      subscriptionId: 'sub-retry-1',
+      userId: 'user-1',
+      webhookUrl: receiver.url,
+      signingSecret: secret,
+      accessScope: COMMERCIAL_SCOPE,
+      filter,
+      checkpoint: cp,
+      state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+    };
+
+    const built = await buildIncidentWebhookEvents(sub, snapV2, BASE_NOW + 2500);
+    assert.equal(built.events.length, 1);
+
+    // Simulate 2 transient 503 failures followed by recovery on attempt 3
+    receiver.setMode('fail_twice_then_ok');
+    const backoffs: number[] = [];
+    let clock = BASE_NOW + 2500;
+    const metrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, {
+      now: () => clock,
+      sleep: async (ms) => {
+        backoffs.push(ms);
+        clock += ms;
+      },
+      retryPolicy: { maxAttempts: 4, initialBackoffMs: 100, backoffMultiplier: 2, maxBackoffMs: 1000, timeoutMs: 2000 },
+    });
+
+    assert.equal(metrics.delivered, true);
+    assert.equal(metrics.attempts, 3);
+    assert.equal(metrics.retries, 2);
+    assert.deepEqual(backoffs, [100, 200]);
+    assert.equal(new Set(metrics.deliveryIds).size, 3, 'every attempt gets a fresh X-WM-Delivery-Id');
+    assert.equal(metrics.deliveryLagMs, 800);
+    assert.equal(sub.state.consecutiveFailures, 0);
+    assert.equal(receiver.mapPins.get('inc-retry-1')?.revision, 2);
+
+    // Duplicate delivery with same eventId is idempotently ignored
+    const dupMetrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, {
+      now: () => clock,
+    });
+    assert.equal(dupMetrics.delivered, true);
+    assert.equal(receiver.accepted.length, 1);
+
+    // Out-of-order stale revision 1 must not overwrite revision 2
+    const staleEnvelope: IncidentWebhookEnvelope = {
+      ...built.events[0]!,
+      payload: {
+        ...built.events[0]!.payload,
+        eventId: 'inc_evt_old_rev_1',
+        revision: 1,
+        incident: { ...built.events[0]!.payload.incident!, revision: 1, title: 'Stale rev 1' },
+      },
+    };
+    const oooMetrics = await deliverIncidentWebhookEvent(staleEnvelope, sub, { now: () => clock });
+    assert.equal(oooMetrics.delivered, true);
+    assert.equal(receiver.mapPins.get('inc-retry-1')?.revision, 2);
+    assert.equal(receiver.mapPins.get('inc-retry-1')?.title, 'Updated rev 2');
+
+    // Timeout exhaustion respects maxAttempts and records Request timed out
+    receiver.setMode('timeout');
+    const timeoutMetrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, {
+      now: () => clock,
+      sleep: async () => {},
+      retryPolicy: { maxAttempts: 2, initialBackoffMs: 10, timeoutMs: 40 },
+    });
+    assert.equal(timeoutMetrics.delivered, false);
+    assert.equal(timeoutMetrics.attempts, 2);
+    assert.equal(timeoutMetrics.retries, 1);
+    assert.equal(timeoutMetrics.lastError, 'Request timed out');
+  });
+
+  it('disables subscription immediately on 401/410 and skips disabled or revoked subscriptions', async () => {
+    const secret = 'whsec_disable_test';
+    const receiver = await startControlledReceiver(secret, BASE_NOW);
+    receiversToClose.push(receiver);
+
+    const filter = parseChangeFilter({ countries: ['FR'] });
+    const cp = await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW);
+    const snap = makeSnapshot([makeIncident({ id: 'inc-gone-1', updatedAt: BASE_NOW + 1000 })]);
+
+    const sub: IncidentWebhookSubscription = {
+      subscriptionId: 'sub-gone-1',
+      userId: 'user-1',
+      webhookUrl: receiver.url,
+      signingSecret: secret,
+      accessScope: COMMERCIAL_SCOPE,
+      filter,
+      checkpoint: cp,
+      state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+    };
+
+    const built = await buildIncidentWebhookEvents(sub, snap, BASE_NOW + 1500);
+    receiver.setMode('status_410');
+    const metrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, { now: () => BASE_NOW + 1500 });
+    assert.equal(metrics.delivered, false);
+    assert.equal(metrics.attempts, 1, '410 must not retry');
+    assert.equal(metrics.disabledSubscription, true);
+    assert.equal(sub.state.enabled, false);
+    assert.equal(sub.state.disabledReason, 'HTTP 410');
+
+    // Subsequent build skips disabled subscription
+    const skippedDisabled = await buildIncidentWebhookEvents(sub, snap, BASE_NOW + 2000);
+    assert.equal(skippedDisabled.skippedReason, 'disabled');
+    assert.equal(skippedDisabled.events.length, 0);
+
+    // Revoked subscription skips delivery
+    sub.state.enabled = true;
+    sub.state.revoked = true;
+    const skippedRevoked = await buildIncidentWebhookEvents(sub, snap, BASE_NOW + 2500);
+    assert.equal(skippedRevoked.skippedReason, 'revoked');
+    assert.equal(skippedRevoked.events.length, 0);
+  });
+
+  it('matches REST filter rules for entering/leaving bbox, severity, and lifecycle, and converges to REST snapshot after simulated outage', async () => {
+    const secret = 'whsec_convergence_test';
+    const receiver = await startControlledReceiver(secret, BASE_NOW);
+    receiversToClose.push(receiver);
+
+    // Paris bbox + minSeverity medium + active statuses (new, developing)
+    const parisBbox = '2.20,48.80,2.45,48.92';
+    const reqFilters = {
+      euOnly: true,
+      countries: ['FR'],
+      bbox: parisBbox,
+      minSeverity: 'medium',
+      statuses: ['new', 'developing'],
+    };
+    const filter = parseChangeFilter(reqFilters);
+
+    const incStay = makeIncident({
+      id: 'inc-stay',
+      revision: 1,
+      title: 'Station closure',
+      severity: 'high',
+      updatedAt: BASE_NOW - 5 * MINUTE_MS,
+    });
+    const incMoveOut = makeIncident({
+      id: 'inc-move-out',
+      revision: 1,
+      title: 'Incident initially in Paris',
+      severity: 'high',
+      updatedAt: BASE_NOW - 4 * MINUTE_MS,
+    });
+    const incResolve = makeIncident({
+      id: 'inc-resolve',
+      revision: 1,
+      title: 'Power outage in Paris',
+      severity: 'high',
+      updatedAt: BASE_NOW - 3 * MINUTE_MS,
+    });
+    const incWithdraw = makeIncident({
+      id: 'inc-withdraw',
+      revision: 1,
+      title: 'False alarm report',
+      severity: 'high',
+      updatedAt: BASE_NOW - 2 * MINUTE_MS,
+    });
+
+    let currentSnapshot = makeSnapshot([incStay, incMoveOut, incResolve, incWithdraw]);
+    const dataSource: IncidentDataSource = {
+      loadSnapshot: async () => currentSnapshot,
+    };
+
+    // 1. Initial REST backfill populates receiver pins and syncCheckpoint
+    const initialRest = await executeListIncidents(
+      {
+        ...reqFilters,
+        includeApproximate: false,
+        includeUnknownLocation: false,
+        from: 0,
+        to: 0,
+        timeField: 'occurred_at',
+        categories: [],
+        minConfidence: '',
+        pageSize: 50,
+      },
+      { nowMs: BASE_NOW, accessScope: COMMERCIAL_SCOPE, dataSource },
+    );
+    assert.equal(initialRest.incidents.length, 4);
+    for (const inc of initialRest.incidents) {
+      receiver.mapPins.set(inc.id, inc);
+    }
+
+    const sub: IncidentWebhookSubscription = {
+      subscriptionId: 'sub-paris-1',
+      userId: 'user-1',
+      webhookUrl: receiver.url,
+      signingSecret: secret,
+      accessScope: COMMERCIAL_SCOPE,
+      filter,
+      checkpoint: initialRest.syncCheckpoint,
+      state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+    };
+
+    // 2. Live webhook tick: inc-move-out moves to Lyon (outside Paris bbox -> removed),
+    //    inc-enter moves into Paris bbox (-> upsert)
+    const t1 = BASE_NOW + 5 * MINUTE_MS;
+    const incMovedToLyon = makeIncident({
+      id: 'inc-move-out',
+      revision: 2,
+      title: 'Corrected to Lyon',
+      severity: 'high',
+      updatedAt: t1,
+      changeKind: 'location_corrected',
+      location: makeLocation({
+        label: 'Lyon Part-Dieu',
+        coordinates: { latitude: 45.7606, longitude: 4.8594 },
+      }),
+    });
+    const incEnter = makeIncident({
+      id: 'inc-enter',
+      revision: 1,
+      title: 'New Paris transit disruption',
+      severity: 'critical',
+      updatedAt: t1 + 1000,
+    });
+    currentSnapshot = makeSnapshot([incStay, incMovedToLyon, incResolve, incWithdraw, incEnter]);
+
+    const tick1 = await buildIncidentWebhookEvents(sub, currentSnapshot, t1 + 2000);
+    const byId1 = new Map(tick1.events.map((e) => [e.payload.incidentId, e]));
+    assert.equal(byId1.get('inc-move-out')?.payload.changeKind, 'removed');
+    assert.equal(byId1.get('inc-move-out')?.payload.reason, 'left_filter:bbox');
+    assert.equal(byId1.get('inc-move-out')?.payload.incident, null);
+    assert.equal(byId1.get('inc-enter')?.payload.changeKind, 'upsert');
+    assert.equal(byId1.get('inc-enter')?.payload.reason, 'entered_filter');
+
+    receiver.setNowMs(t1 + 2000);
+    for (const ev of tick1.events) {
+      const m = await deliverIncidentWebhookEvent(ev, sub, { now: () => t1 + 2000 });
+      assert.equal(m.delivered, true);
+    }
+    assert.equal(receiver.mapPins.has('inc-move-out'), false);
+    assert.equal(receiver.mapPins.has('inc-enter'), true);
+
+    // 3. Simulated receiver outage while new, changed, moved, resolved, and withdrawn occur
+    const t2 = BASE_NOW + 15 * MINUTE_MS;
+    const incStayUpdated = makeIncident({
+      id: 'inc-stay',
+      revision: 2,
+      title: 'Station closure extended',
+      severity: 'critical',
+      updatedAt: t2,
+      changeKind: 'updated',
+    });
+    const incResolved = makeIncident({
+      id: 'inc-resolve',
+      revision: 2,
+      title: 'Power restored in Paris',
+      lifecycle: 'resolved',
+      updatedAt: t2 + 1000,
+      changeKind: 'resolved',
+    });
+    const incWithdrawn = makeIncident({
+      id: 'inc-withdraw',
+      revision: 2,
+      title: 'False alarm withdrawn',
+      lifecycle: 'withdrawn',
+      updatedAt: t2 + 2000,
+      changeKind: 'withdrawn',
+      tombstone: { reason: 'withdrawn', at: t2 + 2000, replacementIds: [], note: 'retracted by official source' },
+    });
+    const incDuringOutage = makeIncident({
+      id: 'inc-outage-new',
+      revision: 1,
+      title: 'Bridge closed during outage',
+      severity: 'high',
+      updatedAt: t2 + 3000,
+    });
+    currentSnapshot = makeSnapshot([
+      incStayUpdated,
+      incMovedToLyon,
+      incResolved,
+      incWithdrawn,
+      incEnter,
+      incDuringOutage,
+    ]);
+
+    const subTick2: IncidentWebhookSubscription = { ...sub, checkpoint: tick1.nextCheckpoint };
+    const tick2 = await buildIncidentWebhookEvents(subTick2, currentSnapshot, t2 + 4000);
+    receiver.setMode('fail_503');
+    for (const ev of tick2.events) {
+      const m = await deliverIncidentWebhookEvent(ev, subTick2, {
+        now: () => t2 + 4000,
+        sleep: async () => {},
+        retryPolicy: { maxAttempts: 2, initialBackoffMs: 5 },
+      });
+      assert.equal(m.delivered, false);
+    }
+
+    // 4. Receiver comes back online and reconciles via REST list-incident-changes using lastCheckpoint
+    assert.ok(receiver.lastCheckpoint, 'receiver kept recovery checkpoint from last delivered webhook');
+    let checkpoint = receiver.lastCheckpoint!;
+    let caughtUp = false;
+    while (!caughtUp) {
+      const page = await executeListIncidentChanges(
+        {
+          checkpoint,
+          ...reqFilters,
+          includeApproximate: false,
+          includeUnknownLocation: false,
+          categories: [],
+          minConfidence: '',
+          pageSize: 2,
+        },
+        { nowMs: t2 + 10_000, accessScope: COMMERCIAL_SCOPE, dataSource },
+      );
+      for (const ch of page.changes) {
+        if (ch.changeType === 'upsert' && ch.incident) {
+          receiver.mapPins.set(ch.incidentId, ch.incident);
+        } else {
+          receiver.mapPins.delete(ch.incidentId);
+        }
+      }
+      checkpoint = page.nextCheckpoint;
+      caughtUp = page.caughtUp && !page.hasMore;
+    }
+
+    // 5. Compare converged receiver state against a fresh REST list-incidents snapshot
+    const freshRest = await executeListIncidents(
+      {
+        ...reqFilters,
+        includeApproximate: false,
+        includeUnknownLocation: false,
+        from: 0,
+        to: 0,
+        timeField: 'occurred_at',
+        categories: [],
+        minConfidence: '',
+        pageSize: 50,
+      },
+      { nowMs: t2 + 10_000, accessScope: COMMERCIAL_SCOPE, dataSource },
+    );
+
+    const convergedSummary = [...receiver.mapPins.values()]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((i) => ({ id: i.id, revision: i.revision, title: i.title, lifecycle: i.lifecycle }));
+    const restSummary = [...freshRest.incidents]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((i) => ({ id: i.id, revision: i.revision, title: i.title, lifecycle: i.lifecycle }));
+
+    assert.deepEqual(convergedSummary, restSummary);
+    assert.deepEqual(
+      convergedSummary.map((i) => i.id),
+      ['inc-enter', 'inc-outage-new', 'inc-stay'],
+    );
+  });
+
+  it('prevents restricted-source and entitlement-downgrade data leakage', async () => {
+    const filter = parseChangeFilter({ countries: ['FR'] });
+    const openInc = makeIncident({ id: 'inc-open', updatedAt: BASE_NOW - 1000 });
+    const restrictedInc = makeIncident({
+      id: 'inc-restricted',
+      title: 'Restricted Partner Feed Item',
+      updatedAt: BASE_NOW - 500,
+    });
+    const revocableInc = makeIncident({
+      id: 'inc-revocable',
+      title: 'Revocable Article Item',
+      sourceUrl: 'https://partner.example.fr/story-42',
+      updatedAt: BASE_NOW - 400,
+    });
+
+    // Commercial subscriber initially receives all three
+    const snap1 = makeSnapshot([openInc, restrictedInc, revocableInc], {
+      restrictedIncidentIds: ['inc-restricted'],
+    });
+    const cpBiz = await createInitialSubscriptionCheckpoint(snap1, filter, COMMERCIAL_SCOPE, BASE_NOW);
+
+    // Non-commercial subscriber starting fresh must never see inc-restricted
+    const cpProEmpty = await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, PRO_NON_COMMERCIAL_SCOPE, BASE_NOW);
+    const proSub: IncidentWebhookSubscription = {
+      subscriptionId: 'sub-pro',
+      userId: 'user-pro',
+      webhookUrl: 'https://hooks.example.com/pro',
+      signingSecret: 'whsec_pro',
+      accessScope: PRO_NON_COMMERCIAL_SCOPE,
+      filter,
+      checkpoint: cpProEmpty,
+      state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+    };
+    const proEvents = await buildIncidentWebhookEvents(proSub, snap1, BASE_NOW + 1000);
+    assert.equal(proEvents.events.some((e) => e.payload.incidentId === 'inc-restricted'), false);
+    assert.equal(JSON.stringify(proEvents.events).includes('Restricted Partner Feed Item'), false);
+
+    // Commercial subscriber is downgraded to non-commercial AND revocableInc's source is revoked
+    const snap2 = makeSnapshot([openInc, restrictedInc, revocableInc], {
+      restrictedIncidentIds: ['inc-restricted'],
+      revokedUrls: ['https://partner.example.fr/story-42'],
+    });
+    const downgradedSub: IncidentWebhookSubscription = {
+      subscriptionId: 'sub-biz-downgraded',
+      userId: 'user-biz',
+      webhookUrl: 'https://hooks.example.com/biz',
+      signingSecret: 'whsec_biz',
+      accessScope: PRO_NON_COMMERCIAL_SCOPE,
+      filter,
+      checkpoint: cpBiz,
+      state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+    };
+    const downgraded = await buildIncidentWebhookEvents(downgradedSub, snap2, BASE_NOW + 2000);
+    assert.equal(downgraded.entitlementChanged, true);
+    const byId = new Map(downgraded.events.map((e) => [e.payload.incidentId, e]));
+    assert.equal(byId.get('inc-restricted')?.payload.changeKind, 'removed');
+    assert.equal(byId.get('inc-restricted')?.payload.reason, 'restricted_rights');
+    assert.equal(byId.get('inc-restricted')?.payload.incident, null);
+    assert.equal(byId.get('inc-revocable')?.payload.changeKind, 'removed');
+    assert.equal(byId.get('inc-revocable')?.payload.reason, 'revoked');
+    assert.equal(byId.get('inc-revocable')?.payload.incident, null);
+    assert.equal(JSON.stringify(downgraded.events).includes('Restricted Partner Feed Item'), false);
+    assert.equal(JSON.stringify(downgraded.events).includes('Revocable Article Item'), false);
+
+    // Downgrade all the way to free tier (tier 0) stops all deliveries
+    const freeSub: IncidentWebhookSubscription = {
+      ...downgradedSub,
+      accessScope: FREE_SCOPE,
+      checkpoint: downgraded.nextCheckpoint,
+    };
+    const freeResult = await buildIncidentWebhookEvents(freeSub, snap2, BASE_NOW + 3000);
+    assert.equal(freeResult.skippedReason, 'entitlement_downgraded');
+    assert.equal(freeResult.events.length, 0);
+  });
+});
