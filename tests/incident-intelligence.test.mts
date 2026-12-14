@@ -1586,3 +1586,22 @@ it('uses coordinate-derived codes and rejects distant points sharing a publisher
   }
   assert.equal(tracker.getIncident(first.id)?.sources.length, 1);
 });
+
+it('requires the article domain to confirm an aggregator publisher claim', () => {
+  const report = makeReport({ reportId: 'one', source: 'Regional feed', title: 'Power outage in Lyon',
+    originPublisherTrusted: true, url: 'https://local.example/article', originPublisher: 'Local Daily' });
+  const feedFamily = classifyReport({ ...report, originPublisher: undefined }).publisherFamily;
+  const pair = [report, { ...report, reportId: 'two', originPublisher: 'Reuters' }];
+  const classified = pair.map(r => classifyReport(r));
+  assert.deepEqual(classified.map(c => c.publisherFamily), [feedFamily, feedFamily]);
+  assert.equal(computeCorroboration(pair, classified).corroboration.independentFamilyCount, 1);
+  assert.equal(computeCorroboration(pair, []).corroboration.independentFamilyCount, 1);
+  const verified = { ...pair[1]!, url: 'https://www.reuters.com/world/story' };
+  assert.equal(classifyReport(verified).authority, 'wire');
+  for (const url of [undefined, 'invalid', 'https://reuters.com.example.org', 'file://reuters.com/a']) {
+    assert.equal(classifyReport({ ...verified, url }).publisherFamily, feedFamily);
+  }
+  assert.equal(classifyReport({ ...verified, originPublisherTrusted: false }).publisherFamily, feedFamily);
+  const mixed = [verified, { ...report, url: verified.url, title: 'Lyon residents report loss of power' }];
+  assert.equal(computeCorroboration(mixed, mixed.map(r => classifyReport(r))).corroboration.independentFamilyCount, 1);
+});

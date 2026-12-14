@@ -2,7 +2,7 @@ import { hasHistoricalMarker } from '../news/v1/_classifier';
 import {
   WIRE_FAMILIES,
   publisherFamilyFor,
-  publisherFamilyForItem,
+  publisherFamilyForDomain,
 } from '../../../shared/publisher-families.js';
 import { detectSyndication } from '../../../shared/syndication.js';
 import { wireAwareFamilyFor } from '../../../shared/wire-reprints.js';
@@ -410,16 +410,27 @@ function detectLifecycleSignal(
   return null;
 }
 
+function articleFamily(report: RawIncidentReport): string {
+  if (report.originPublisherTrusted !== true || !report.url) return '';
+  try {
+    const url = new URL(report.url);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? publisherFamilyForDomain(url.hostname) : '';
+  } catch {
+    return '';
+  }
+}
+
+function incidentPublisherFamily(report: RawIncidentReport): string {
+  const claim = publisherFamilyFor(report.originPublisher);
+  return claim && claim === articleFamily(report) ? claim : publisherFamilyFor(report.source);
+}
+
 export function classifyReport(
   report: RawIncidentReport,
   nowMs: number = report.ingestedAt ?? report.publishedAt,
 ): ClassifiedReport {
   const reportId = asReportId(report.reportId);
-  const baseFamily = publisherFamilyForItem({
-    source: report.source,
-    originPublisher: report.originPublisher,
-    originPublisherTrusted: report.originPublisherTrusted,
-  });
+  const baseFamily = incidentPublisherFamily(report);
   // Only the intake adapter can attest a wire origin. Article credits are untrusted.
   const origin = report.wireOrigin && publisherFamilyFor(report.wireOrigin);
   const wireCredit = origin && WIRE_FAMILY_SET.has(origin) ? asPublisherFamilyId(origin) : undefined;
@@ -646,8 +657,6 @@ export function computeCorroboration(
   const syndicationInputs = nonLowConfidenceReports.map((r) => ({
     report: r,
     source: r.source,
-    originPublisher: r.originPublisher,
-    originPublisherTrusted: r.originPublisherTrusted,
     title: r.translatedTitle || r.title,
     snippet: r.translatedSummary || r.summary || '',
   }));
@@ -655,7 +664,7 @@ export function computeCorroboration(
   const baseFamilyOf = (item: (typeof syndicationInputs)[number]): string => {
     const c = classifiedById.get(asReportId(item.report.reportId));
     if (c?.syndicatedFrom) return c.syndicatedFrom;
-    return c?.publisherFamily ?? publisherFamilyForItem(item);
+    return c?.publisherFamily ?? incidentPublisherFamily(item.report);
   };
 
   const wireAware = wireAwareFamilyFor(syndicationInputs, baseFamilyOf);
@@ -685,11 +694,20 @@ export function computeCorroboration(
     else parent.set(ra, rb);
   };
 
+  const domainOwner = new Map<string, string>();
   const keyOwner = new Map<string, string>();
   const itemFamilies: string[] = [];
   for (const item of syndicationInputs) {
     const synFam = syndication.familyOf(item) || baseFamilyOf(item);
     if (synFam && !parent.has(synFam)) parent.set(synFam, synFam);
+    // Alternating verified and unverified labels on one article domain must
+    // not count the configured feed and the verified owner independently.
+    const domain = articleFamily(item.report);
+    if (domain && synFam) {
+      const prior = domainOwner.get(domain);
+      if (prior) unionFamilies(prior, synFam);
+      else domainOwner.set(domain, synFam);
+    }
     const synKey = item.report.syndicationKey?.trim();
     if (synKey && synFam) {
       const existing = keyOwner.get(synKey);
