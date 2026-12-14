@@ -154,9 +154,9 @@ export async function fetchKenya({ now = Date.now(), fetchJsonFn } = {}) {
 // eTenders drops roughly one TCP connect in twenty from Railway and answers an
 // occasional HTTP 500; the next request succeeds. The reader's deadline clamps
 // every retry, and a Retry-After that cannot fit, to the 75s request budget.
-// Releases are newest first, but a single UTC day is empty on weekends and
-// PageSize=20 kept only a fifth of a weekday. Read a wider window and page
-// until the open feed is full or the upstream has no next page.
+// A single UTC day is empty on weekends and PageSize=20 kept only a fifth of
+// a weekday. Read a wider window and page until the open feed is full or the
+// upstream has no next page.
 const SOUTH_AFRICA_WINDOW_DAYS = 90;
 const SOUTH_AFRICA_MAX_PAGES = 5;
 const SOUTH_AFRICA_PAGE_SIZE = MAX_RECORDS;
