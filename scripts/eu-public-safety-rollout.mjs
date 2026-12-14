@@ -59,6 +59,13 @@ function main() {
     costMetrics: pilotFixture.costMetrics,
   });
 
+  if (!francePilot.sanitization.sanitized) {
+    if (asJson) console.log(JSON.stringify({ francePilot }));
+    else console.error('France pilot evidence failed sanitization.');
+    process.exitCode = 1;
+    return;
+  }
+
   const rolloutCandidates = [
     ...baselineFixture.candidates.filter((c) => c.country !== 'FR'),
     ...pilotFixture.candidateDevCandidates,
@@ -87,11 +94,9 @@ function main() {
     complianceByCountry: {
       FR: {
         holdoutContaminated: !francePilot.holdoutSeparation.clean,
-        holdoutEvaluated:
-          francePilot.holdoutSeparation.clean
-          && (pilotFixture.holdoutReferenceSet?.events ?? []).some((e) => e.country === 'FR' && e.eligible),
       },
     },
+    franceProductionDecision: francePilot.productionRolloutDecision,
     franceBaselineReport: francePilot.baseline.dev,
     evidenceMode: 'synthetic_fixture',
   });

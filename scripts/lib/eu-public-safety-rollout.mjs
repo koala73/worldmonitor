@@ -264,6 +264,7 @@ export function evaluatePerCountryGates({
   holdoutBenchmarkReport = null,
   complianceByCountry = {},
   franceBaselineReport = null,
+  franceProductionDecision = null,
   evidenceMode = 'synthetic_fixture',
 }) {
   const perCountry = {};
@@ -275,7 +276,8 @@ export function evaluatePerCountryGates({
   for (const record of registry.countries) {
     const code = record.country;
     const countryReport = benchmarkReport.perCountry[code];
-    const holdoutReport = holdoutBenchmarkReport?.perCountry?.[code] ?? null;
+    const holdoutReport = benchmarkReport.split === 'dev' && holdoutBenchmarkReport?.split === 'holdout'
+      ? holdoutBenchmarkReport.perCountry?.[code] : null;
 
     if (countryReport.observationStatus !== 'unobserved') {
       totalRecallNum += countryReport.recall.numerator;
@@ -292,8 +294,9 @@ export function evaluatePerCountryGates({
       unverifiedPromotedAsConfirmed: priorReasons.has('unverified_promoted_as_confirmed'),
       staleOrFailedNotDistinguished: priorReasons.has('stale_or_failed_not_distinguished_from_empty'),
       holdoutContaminated: priorReasons.has('holdout_set_contaminated'),
-      holdoutEvaluated: Boolean(holdoutReport && holdoutReport.stageCounts.referenceEligible > 0),
       ...(complianceByCountry[code] ?? {}),
+      holdoutEvaluated: holdoutReport?.stageCounts.referenceEligible > 0
+        && holdoutReport !== countryReport && complianceByCountry[code]?.holdoutEvaluated !== false,
     };
     const devGate = evaluateCountryGate({
       countryReport,
@@ -319,7 +322,7 @@ export function evaluatePerCountryGates({
     let recommendedAction = 'hold';
     if (devGate.verdict === 'inconclusive_unobserved' || devGate.verdict === 'thin_sample') {
       recommendedAction = 'inconclusive';
-    } else if (devGate.verdict === 'pass' && (!holdoutGate || holdoutGate.verdict === 'pass')) {
+    } else if (complianceFlags.holdoutEvaluated && devGate.verdict === 'pass' && holdoutGate?.verdict === 'pass') {
       recommendedAction =
         evidenceMode === 'live_production' && liveDeliveryVerified ? 'activate' : 'inconclusive';
     } else {
@@ -355,11 +358,13 @@ export function evaluatePerCountryGates({
   });
 
   const registryByCode = new Map(registry.countries.map((r) => [r.country, r]));
-  const widerActivationBlocked = franceRegression.regressed || perCountry.FR?.recommendedAction !== 'activate';
+  const widerActivationBlocked = franceProductionDecision?.decision !== 'go'
+    || franceProductionDecision.widerRolloutAllowed !== true
+    || franceRegression.regressed || perCountry.FR?.recommendedAction !== 'activate';
 
   if (widerActivationBlocked) {
     for (const code of Object.keys(perCountry)) {
-      if (code !== 'FR' && perCountry[code].recommendedAction === 'activate') {
+      if (perCountry[code].recommendedAction === 'activate') {
         perCountry[code].recommendedAction = 'hold';
         perCountry[code].publicCoverageMetadataUpdateAllowed = false;
         perCountry[code].followUp = registryByCode.get(code)?.followUp ?? null;

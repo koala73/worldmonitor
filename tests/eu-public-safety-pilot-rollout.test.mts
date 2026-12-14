@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -89,23 +90,108 @@ describe('France public safety pilot validation harness (#12543)', () => {
     consumerOutput: { status: 'verified', apiVerified: true, webhookVerified: true, mapRenderVerified: true },
   };
 
-  it('reaches production go only when live_production mode and all three separate evidence slots are verified', () => {
-    const result = evaluatePilotDecision({
-      spec,
-      country: 'FR',
-      devReferenceSet: devReference,
-      holdoutReferenceSet: pilotFixture.holdoutReferenceSet,
-      baselineCandidates: baselineFixture.candidates,
-      candidateCandidates: pilotFixture.candidateDevCandidates,
-      baselineHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
-      candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
+  const livePilot = {
+    spec,
+    country: 'FR',
+    devReferenceSet: devReference,
+    holdoutReferenceSet: pilotFixture.holdoutReferenceSet,
+    baselineCandidates: baselineFixture.candidates,
+    candidateCandidates: pilotFixture.candidateDevCandidates,
+    baselineHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
+    candidateHoldoutCandidates: pilotFixture.candidateHoldoutCandidates,
+    observationWindows: pilotFixture.observationWindows,
+    evidenceMode: 'live_production',
+    evidenceSlots: VERIFIED_LIVE_EVIDENCE_SLOTS,
+    recoveryScenarios: pilotFixture.recoveryScenarios,
+    sourceHealth: pilotFixture.sourceHealth,
+    costMetrics: pilotFixture.costMetrics,
+  };
+
+  it('requires a complete scored UTC week after deployment', () => {
+    for (const change of [
+      { completedRuns: 1 },
+      { windowUtc: '2026-12-07/2026-12-08' },
+      { windowUtc: '2026-12-01/2026-12-08' },
+      { windowUtc: '2026-12-08/2026-12-15' },
+      { windowUtc: 'invalid' },
+      { deployedAtUtc: '2026-12-07T00:00:01Z' },
+      { deployedAtUtc: '2026-02-30T00:00:00Z' },
+      { deployedAtUtc: 'invalid' },
+    ]) {
+      const evidenceSlots = structuredClone(VERIFIED_LIVE_EVIDENCE_SLOTS);
+      Object.assign('deployedAtUtc' in change ? evidenceSlots.deploymentVersion : evidenceSlots.scheduledRuns, change);
+      const result = evaluatePilotDecision({ ...livePilot, evidenceSlots });
+      assert.equal(result.productionRolloutDecision.widerRolloutAllowed, false, JSON.stringify(change));
+    }
+    for (const key of ['observationWindows', 'holdoutObservationWindows']) {
+      const result = evaluatePilotDecision({ ...livePilot, [key]: { FR: { observedHours: 167 } } });
+      assert.equal(result.evidenceSlots.allVerified, false);
+    }
+  });
+
+  it('requires incident IDs on both sides of each recovery probe', () => {
+    for (const [index, key] of [[0, 'expectedRecoveredIncidentIds'], [0, 'servedIncidentIds'],
+      [1, 'publishedDuringDisconnectIds'], [1, 'replayedIncidentIds']] as const) {
+      for (const value of [undefined, [], [' '], 'invalid']) {
+        const scenarios = structuredClone(pilotFixture.recoveryScenarios);
+        const target = key === 'servedIncidentIds' ? scenarios[index].afterRecovery : scenarios[index];
+        target[key] = value;
+        assert.deepEqual(verifyRecoveryScenarios(scenarios).failedTypes, [scenarios[index].type], key);
+      }
+    }
+  });
+
+  it('requires a distinct passing holdout and the France production decision before any activation', () => {
+    const liveRegistry = structuredClone(registry);
+    for (const record of liveRegistry.countries) {
+      record.verification.liveEvidence = {
+        scheduledIngestion: 'verified', apiDelivery: 'verified', webhookDelivery: 'verified',
+      };
+    }
+    const benchmarkReport = evaluateBenchmark({
+      spec, referenceSet: devReference, candidates: pilotFixture.candidateDevCandidates,
       observationWindows: pilotFixture.observationWindows,
-      evidenceMode: 'live_production',
-      evidenceSlots: VERIFIED_LIVE_EVIDENCE_SLOTS,
-      recoveryScenarios: pilotFixture.recoveryScenarios,
-      sourceHealth: pilotFixture.sourceHealth,
-      costMetrics: pilotFixture.costMetrics,
     });
+    const holdoutBenchmarkReport = evaluateBenchmark({
+      spec, referenceSet: pilotFixture.holdoutReferenceSet, candidates: pilotFixture.candidateHoldoutCandidates,
+      observationWindows: pilotFixture.observationWindows,
+    });
+    for (const report of [benchmarkReport, holdoutBenchmarkReport]) {
+      report.perCountry.DE = { ...report.perCountry.FR, country: 'DE' };
+    }
+    const input = {
+      spec, registry: liveRegistry, benchmarkReport, holdoutBenchmarkReport, evidenceMode: 'live_production',
+      complianceByCountry: { FR: { holdoutEvaluated: true } },
+      franceProductionDecision: evaluatePilotDecision(livePilot).productionRolloutDecision,
+    };
+    const allowed = evaluatePerCountryGates(input);
+    assert.equal(allowed.perCountry.DE.recommendedAction, 'activate');
+    const recoveryScenarios = structuredClone(pilotFixture.recoveryScenarios);
+    recoveryScenarios[1].replayedIncidentIds.pop();
+    const rollback = evaluatePilotDecision({ ...livePilot, activeDeployment: true, recoveryScenarios });
+    assert.equal(rollback.productionRolloutDecision.decision, 'rollback');
+    const failing = structuredClone(holdoutBenchmarkReport);
+    failing.perCountry.FR.recall.rate = 0;
+    for (const change of [
+      { benchmarkReport: holdoutBenchmarkReport },
+      { holdoutBenchmarkReport: benchmarkReport },
+      { holdoutBenchmarkReport: { ...benchmarkReport, split: 'holdout' } },
+      { holdoutBenchmarkReport: null },
+      { holdoutBenchmarkReport: failing },
+      { franceProductionDecision: undefined },
+      { franceProductionDecision: rollback.productionRolloutDecision },
+    ]) {
+      const result = evaluatePerCountryGates({ ...input, ...change });
+      assert.equal(result.widerActivationBlocked, true);
+      for (const code of ['FR', 'DE']) {
+        assert.equal(result.perCountry[code].publicCoverageMetadataUpdateAllowed, false);
+        assert.notEqual(result.perCountry[code].recommendedAction, 'activate');
+      }
+    }
+  });
+
+  it('reaches production go only when live_production mode and all three separate evidence slots are verified', () => {
+    const result = evaluatePilotDecision(livePilot);
 
     assert.equal(result.pipelineDecision.decision, 'go');
     assert.equal(result.productionRolloutDecision.decision, 'go');
@@ -326,6 +412,15 @@ describe('Wave 2 inventories and EU-27 full rollout registry (#12543)', () => {
     assert.equal(resolveLocalPlaceAlias('San Sebastian', 'ES', registry), 'Donostia-San Sebastián');
     assert.equal(resolveLocalPlaceAlias('Brussel', 'BE', registry), 'Bruxelles');
     assert.equal(resolveLocalPlaceAlias("'s-Gravenhage", 'NL', registry), 'Den Haag');
+  });
+
+  it('records the CLI fixture verdict for every country', () => {
+    const { waveEvaluation } = JSON.parse(execFileSync(process.execPath,
+      ['scripts/eu-public-safety-rollout.mjs', '--json'], { cwd: new URL('../', import.meta.url), encoding: 'utf8' }));
+    for (const { country, verification } of registry.countries) {
+      const verdict = waveEvaluation.perCountry[country].devGate.verdict;
+      assert.equal(verification.fixtureGateVerdict, verdict === 'pass' ? 'pass_on_synthetic_fixture' : verdict, country);
+    }
   });
 
   it('enforces per-country gate isolation so no country inherits a pass from an EU average, and detects France regression', () => {
@@ -587,6 +682,7 @@ describe('Wave 2 inventories and EU-27 full rollout registry (#12543)', () => {
     assert.equal(holdoutRegressed.pipelineDecision.decision, 'rollback');
     assert.ok(holdoutRegressed.pipelineDecision.reasons.includes('holdout_recall_regressed_vs_baseline'));
     assert.equal(holdoutRegressed.sanitization.sanitized, false);
+    assert.doesNotMatch(JSON.stringify(holdoutRegressed), /operatorEmail|leak@example.com/);
     assert.equal(holdoutRegressed.productionRolloutDecision.decision, 'rollback');
     assert.ok(holdoutRegressed.productionRolloutDecision.reasons.includes('evidence_sanitization_failed'));
 

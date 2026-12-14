@@ -154,7 +154,7 @@
       },
       "verification": {
         "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
-        "fixtureGateVerdict": "pass_on_synthetic_fixture",
+        "fixtureGateVerdict": "thin_sample",
         "liveEvidence": {
           "deploymentVersion": null,
           "scheduledIngestion": "pending_post_deploy",
@@ -237,7 +237,7 @@
       },
       "verification": {
         "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
-        "fixtureGateVerdict": "pass_on_synthetic_fixture",
+        "fixtureGateVerdict": "fail",
         "liveEvidence": {
           "deploymentVersion": null,
           "scheduledIngestion": "pending_post_deploy",
@@ -320,7 +320,7 @@
       },
       "verification": {
         "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
-        "fixtureGateVerdict": "pass_on_synthetic_fixture",
+        "fixtureGateVerdict": "thin_sample",
         "liveEvidence": {
           "deploymentVersion": null,
           "scheduledIngestion": "pending_post_deploy",
@@ -393,7 +393,7 @@
       },
       "verification": {
         "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
-        "fixtureGateVerdict": "pass_on_synthetic_fixture",
+        "fixtureGateVerdict": "thin_sample",
         "liveEvidence": {
           "deploymentVersion": null,
           "scheduledIngestion": "pending_post_deploy",
@@ -476,7 +476,7 @@
       },
       "verification": {
         "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
-        "fixtureGateVerdict": "pass_on_synthetic_fixture",
+        "fixtureGateVerdict": "thin_sample",
         "liveEvidence": {
           "deploymentVersion": null,
           "scheduledIngestion": "pending_post_deploy",

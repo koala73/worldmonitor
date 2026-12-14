@@ -313,6 +313,11 @@ export function verifyRecoveryScenarios(scenarios = []) {
 
   for (const scenario of scenarios) {
     const errors = [];
+    function incidentIds(ids, field) {
+      if (Array.isArray(ids) && ids.length && ids.every((id) => typeof id === 'string' && id.trim())) return ids;
+      errors.push(`${field} must contain non-empty incident IDs`);
+      return [];
+    }
     if (scenario.type === 'provider_outage') {
       const during = scenario.duringOutage ?? {};
       const after = scenario.afterRecovery ?? {};
@@ -325,8 +330,8 @@ export function verifyRecoveryScenarios(scenarios = []) {
       if (after.readStatus !== 'ok') {
         errors.push(`post-recovery readStatus must be ok (got ${String(after.readStatus)})`);
       }
-      const servedSet = new Set(after.servedIncidentIds ?? []);
-      const missingRecovered = (scenario.expectedRecoveredIncidentIds ?? []).filter((id) => !servedSet.has(id));
+      const servedSet = new Set(incidentIds(after.servedIncidentIds, 'servedIncidentIds'));
+      const missingRecovered = incidentIds(scenario.expectedRecoveredIncidentIds, 'expectedRecoveredIncidentIds').filter((id) => !servedSet.has(id));
       if (missingRecovered.length > 0) {
         errors.push(`missing recovered incidents after outage: ${missingRecovered.join(', ')}`);
       }
@@ -334,12 +339,12 @@ export function verifyRecoveryScenarios(scenarios = []) {
       if (!scenario.syncCursorUsed || typeof scenario.syncCursorUsed !== 'string') {
         errors.push('client disconnect recovery must use a non-empty sync cursor');
       }
-      const replayed = scenario.replayedIncidentIds ?? [];
+      const replayed = incidentIds(scenario.replayedIncidentIds, 'replayedIncidentIds');
       const uniqueReplayed = new Set(replayed);
       if (uniqueReplayed.size !== replayed.length) {
         errors.push(`client disconnect replay emitted ${replayed.length - uniqueReplayed.size} duplicate incident(s)`);
       }
-      const missed = (scenario.publishedDuringDisconnectIds ?? []).filter((id) => !uniqueReplayed.has(id));
+      const missed = incidentIds(scenario.publishedDuringDisconnectIds, 'publishedDuringDisconnectIds').filter((id) => !uniqueReplayed.has(id));
       if (missed.length > 0) {
         errors.push(`client disconnect replay dropped incidents: ${missed.join(', ')}`);
       }
@@ -373,21 +378,31 @@ export function verifyRecoveryScenarios(scenarios = []) {
   };
 }
 
-function validateVerifiedEvidenceSlot(key, raw) {
+function parseDeploymentUtc(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return null;
+  const ms = parseTimestampMs(value);
+  // Date.parse normalizes some impossible dates into the next month.
+  return ms !== null && new Date(ms).toISOString().startsWith(value.slice(0, 19)) ? ms : null;
+}
+
+function validateVerifiedEvidenceSlot(key, raw, deploymentMs, scoredWindow, fullyObserved) {
   const errors = [];
   if (key === 'deploymentVersion') {
     if (typeof raw.releaseSha !== 'string' || raw.releaseSha.trim().length === 0) {
       errors.push('missing_release_sha');
     }
-    if (typeof raw.deployedAtUtc !== 'string' || raw.deployedAtUtc.trim().length === 0) {
-      errors.push('missing_deployed_at_utc');
-    }
+    if (deploymentMs === null) errors.push('invalid_deployed_at_utc');
   } else if (key === 'scheduledRuns') {
-    if (!Number.isInteger(raw.completedRuns) || raw.completedRuns <= 0) {
-      errors.push('non_positive_completed_runs');
-    }
-    if (typeof raw.windowUtc !== 'string' || raw.windowUtc.trim().length === 0) {
-      errors.push('missing_window_utc');
+    if (!Number.isSafeInteger(raw.completedRuns) || raw.completedRuns < 7) errors.push('insufficient_completed_runs');
+    const start = parseTimestampMs(scoredWindow?.startUtc);
+    const end = parseTimestampMs(scoredWindow?.endUtc);
+    const dayMs = 86_400_000;
+    if (start === null || end === null || start % dayMs !== 0 || end - start !== 7 * dayMs
+      || end > Date.now() || deploymentMs === null || start < deploymentMs || !fullyObserved) {
+      errors.push('incomplete_post_deployment_week');
+    } else {
+      const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+      if (raw.windowUtc !== `${utcDay(start)}/${utcDay(end)}`) errors.push('scheduled_window_mismatch');
     }
   } else if (key === 'consumerOutput') {
     if (raw.apiVerified !== true) errors.push('api_not_verified');
@@ -397,7 +412,8 @@ function validateVerifiedEvidenceSlot(key, raw) {
   return errors;
 }
 
-export function evaluateEvidenceSlots(evidenceSlots = {}) {
+export function evaluateEvidenceSlots(evidenceSlots = {}, scoredWindow, fullyObserved = false) {
+  const deploymentMs = parseDeploymentUtc(evidenceSlots.deploymentVersion?.deployedAtUtc);
   const required = ['deploymentVersion', 'scheduledRuns', 'consumerOutput'];
   const slots = {};
   const pendingSlots = [];
@@ -406,7 +422,7 @@ export function evaluateEvidenceSlots(evidenceSlots = {}) {
   for (const key of required) {
     const raw = evidenceSlots[key] ?? { status: 'pending_post_deploy' };
     const status = raw.status ?? 'pending_post_deploy';
-    const validationErrors = status === 'verified' ? validateVerifiedEvidenceSlot(key, raw) : [];
+    const validationErrors = status === 'verified' ? validateVerifiedEvidenceSlot(key, raw, deploymentMs, scoredWindow, fullyObserved) : [];
     const effectiveStatus = validationErrors.length > 0 ? 'failed' : status;
     slots[key] = { ...raw, status: effectiveStatus, validationErrors };
     if (effectiveStatus === 'failed') {
@@ -503,7 +519,8 @@ export function evaluatePilotDecision({
   });
 
   const recovery = verifyRecoveryScenarios(recoveryScenarios);
-  const evidence = evaluateEvidenceSlots(evidenceSlots);
+  const evidence = evaluateEvidenceSlots(evidenceSlots, spec.window,
+    candidateDev.observationStatus === 'observed' && candidateHoldout.observationStatus === 'observed');
 
   const matchedInputDelta = {
     dev: {
@@ -674,10 +691,15 @@ export function evaluatePilotDecision({
   if (!report.sanitization.sanitized) {
     const nextDecision =
       report.productionRolloutDecision.decision === 'rollback' ? 'rollback' : 'hold';
-    report.productionRolloutDecision = {
-      decision: nextDecision,
-      widerRolloutAllowed: false,
-      reasons: [...new Set([...report.productionRolloutDecision.reasons, 'evidence_sanitization_failed'])],
+    // Even violation paths and scenario names can contain sensitive input.
+    return {
+      sanitization: { sanitized: false, violationCount: report.sanitization.violations.length },
+      pipelineDecision: { decision: pipelineDecision, reasons: [...hardFailureReasons, ...regressionReasons] },
+      productionRolloutDecision: {
+        decision: nextDecision,
+        widerRolloutAllowed: false,
+        reasons: ['evidence_sanitization_failed'],
+      },
     };
   }
 
