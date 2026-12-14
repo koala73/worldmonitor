@@ -83,6 +83,52 @@ test('VO uses bounded SEARCH, not the unavailable MAP route', async () => {
   assert.equal(requests.filter(url => url.hostname === 'www.gdacs.org').length, 6);
 });
 
+// GDACS MAP sends 0.87 MB for TC (impact polygons and tracks) and failed on 103
+// of ~336 Railway ticks in the week to 2026-12-14 (#12547). SEARCH returns the
+// same current storms as points in about 10 KB. Without `alertlevel` it answers
+// Orange and Red only, so a Green-only season reads as a 204 empty window.
+test('TC uses bounded SEARCH across every alert level, not the heavy MAP route', async () => {
+  const requests = [];
+  const storm = feature('TC', 1001353);
+  storm.properties.iscurrent = 'true';
+  const data = await run({ requests, types: { TC: [storm] } });
+  assert.deepEqual(data._gdacsFailedTypes, []);
+  assert.ok(data.events.some(event => event.id === 'gdacs-TC-1001353'));
+  const tc = requests.find(url => url.searchParams.get('eventlist') === 'TC');
+  assert.equal(tc.pathname.split('/').at(-1), 'SEARCH');
+  assert.equal(tc.searchParams.get('alertlevel'), 'Green;Orange;Red');
+  assert.equal(tc.searchParams.get('fromDate'), '2026-08-18');
+  assert.equal(tc.searchParams.get('toDate'), '2026-09-17');
+  assert.equal(tc.searchParams.get('pageSize'), '100');
+  assert.ok(!requests.some(url => url.pathname.endsWith('/MAP') && url.searchParams.get('eventtype') === 'TC'));
+});
+
+test('TC SEARCH keeps only current storms, as MAP did', async () => {
+  const current = feature('TC', 1001353);
+  current.properties.iscurrent = true;
+  const ended = feature('TC', 1001354);
+  const data = await run({ types: { TC: [current, ended] } });
+  assert.deepEqual(data._gdacsFailedTypes, []);
+  assert.deepEqual(data.events.filter(event => event.id.startsWith('gdacs-TC-')).map(event => event.id), ['gdacs-TC-1001353']);
+  assert.deepEqual(data._sourceSnapshots['gdacs:TC'].records.map(record => record.properties.eventid), [1001353]);
+});
+
+test('TC SEARCH 204 No Content is a verified empty window, not a source failure', async () => {
+  const data = await run({ gdacsEmpty: () => new Response(null, { status: 204 }) });
+  assert.ok(!data._gdacsFailedTypes.includes('TC'));
+  assert.equal(data._sourceSnapshots['gdacs:TC'].fetchedAt, NOW);
+});
+
+test('TC SEARCH with missing current state or a full page fails instead of guessing', async () => {
+  const unknown = feature('TC', 1001353);
+  delete unknown.properties.iscurrent;
+  const full = Array.from({ length: 100 }, (_, i) => feature('TC', 1001000 + i));
+  for (const storms of [[unknown], full]) {
+    const data = await run({ types: { TC: storms } });
+    assert.deepEqual(data._gdacsFailedTypes, ['TC']);
+  }
+});
+
 test('VO SEARCH 204 No Content is a verified empty window, not a source failure', async () => {
   // GDACS SEARCH answers an event-free date range with 204 and no body.
   const data = await run({ gdacsEmpty: url => url.pathname.endsWith('/SEARCH') ? new Response(null, { status: 204 }) : null });
@@ -194,14 +240,15 @@ test('an EONET event with missing geometry cannot replace last-good data as a va
 });
 
 test('GDACS impact polygons and tracks do not invalidate Point coverage or enter retained snapshots', async () => {
-  const point = feature('TC');
-  const data = await run({ types: { TC: [point,
+  // DR still comes from MAP, which mixes these shapes in with the points.
+  const point = feature('DR');
+  const data = await run({ types: { DR: [point,
     { ...point, geometry: { type: 'Polygon', coordinates: [[[1, 2], [2, 3], [1, 2]]] } },
     { ...point, geometry: { type: 'MultiPolygon', coordinates: [] } },
     { ...point, geometry: { type: 'LineString', coordinates: [[1, 2], [2, 3]] } },
   ] } });
   assert.deepEqual(data._gdacsFailedTypes, []);
-  assert.deepEqual(data._sourceSnapshots['gdacs:TC'].records, [point]);
+  assert.deepEqual(data._sourceSnapshots['gdacs:DR'].records, [point]);
 });
 
 test('retention uses source records hidden by the previous aggregate deduplication', async () => {
