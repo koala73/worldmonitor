@@ -442,6 +442,10 @@ export function buildCoverageBreakdown(
   }
   const measuredLagMs = lastUsableObservationAt > 0 ? Math.max(0, nowMs - lastUsableObservationAt) : 0;
 
+  const hasUnsupportedRequestedClass = supported.some((c) =>
+    c.classCoverage.some((cc) => cc.state === 'unsupported'),
+  );
+
   let state: 'healthy' | 'partial' | 'stale' | 'outage' | 'unsupported';
   let detail = '';
   if (supported.length === 0) {
@@ -455,12 +459,18 @@ export function buildCoverageBreakdown(
   } else if (healthySourceCount === 0 && staleSourceCount > 0) {
     state = 'stale';
     detail = 'Serving cached records older than the source freshness budget';
-  } else if (activeOutageCount > 0 || staleSourceCount > 0 || unsupportedCountries.length > 0) {
+  } else if (
+    activeOutageCount > 0
+    || staleSourceCount > 0
+    || unsupportedCountries.length > 0
+    || hasUnsupportedRequestedClass
+  ) {
     state = 'partial';
     const parts: string[] = [];
     if (activeOutageCount > 0) parts.push(`${activeOutageCount} source outage(s)`);
     if (staleSourceCount > 0) parts.push(`${staleSourceCount} stale source(s)`);
     if (unsupportedCountries.length > 0) parts.push(`unsupported: ${unsupportedCountries.join(', ')}`);
+    if (hasUnsupportedRequestedClass) parts.push('unsupported requested incident class(es)');
     detail = `Partial coverage: ${parts.join('; ')}`;
   } else {
     state = 'healthy';
