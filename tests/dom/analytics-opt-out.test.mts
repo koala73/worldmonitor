@@ -150,6 +150,20 @@ describe('product analytics opt-out', () => {
     }
   });
 
+  it('retries discovery after queue eviction and deduplicates a sent event', () => {
+    const discover = () => trackAnalystDiscoveryAvailable('anonymous', 'floating-hud');
+    discover();
+    for (let index = 0; index < 50; index += 1) track('search-open');
+    const tracker = installTracker();
+
+    discover();
+    discover();
+    expect(tracker.track).toHaveBeenCalledExactlyOnceWith(
+      'analyst-discovery-available',
+      { tier: 'anonymous', surface: 'floating-hud', deviceClass: 'desktop' },
+    );
+  });
+
   it('reports a write the browser refused instead of claiming the opt-out', () => {
     vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new DOMException('blocked', 'SecurityError');
@@ -305,6 +319,8 @@ describe('product analytics opt-out', () => {
         const umami = installTracker();
         emitAuth({ user: { id: 'user_2' }, isPending: false });
         track('search-open');
+        const discover = () => trackAnalystDiscoveryAvailable('free', 'mobile-strip');
+        discover();
         vi.advanceTimersByTime(20_000);
         expect(umami.identify).not.toHaveBeenCalled();
         expect(umami.track).not.toHaveBeenCalled();
@@ -313,6 +329,14 @@ describe('product analytics opt-out', () => {
         restoreFinished('user_2');
         expect(umami.identify).toHaveBeenCalled();
         expect(umami.track).not.toHaveBeenCalledWith('search-open', expect.anything());
+        expect(umami.track).not.toHaveBeenCalledWith('analyst-discovery-available', expect.anything());
+
+        discover();
+        discover();
+        expect(umami.track).toHaveBeenCalledExactlyOnceWith(
+          'analyst-discovery-available',
+          { tier: 'free', surface: 'mobile-strip', deviceClass: 'mobile' },
+        );
       } finally {
         vi.useRealTimers();
       }

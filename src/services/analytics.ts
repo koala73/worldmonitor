@@ -163,7 +163,7 @@ export function setAnalyticsOptOut(optOut: boolean): boolean {
 function applyStoredAnalyticsChoice(): void {
   if (isAnalyticsOptedOut()) {
     safeStorageSet(UMAMI_DISABLED_KEY, '1');
-    discardPendingUmamiCalls();
+    pendingUmamiCalls.length = 0;
     return;
   }
   initAnalytics();
@@ -255,6 +255,7 @@ type QueuedUmamiCall =
 type IdentifyCall = Extract<QueuedUmamiCall, { kind: 'identify' }>;
 
 const pendingUmamiCalls: QueuedUmamiCall[] = [];
+const sentAnalystDiscoveryKeys = new Set<string>();
 let umamiLoadScheduled = false;
 let umamiLoadStarted = false;
 let umamiLoadAttempts = 0;
@@ -586,13 +587,10 @@ function queueUmamiCall(call: QueuedUmamiCall): void {
   pendingUmamiCalls.push(call);
 }
 
-function discardPendingUmamiCalls(): void {
-  for (const call of pendingUmamiCalls) {
-    if (call.kind === 'track' && call.event === 'analyst-discovery-available') {
-      analystDiscoverySeen.delete(`${call.data?.tier}:${call.data?.surface}`);
-    }
+function analystDiscoveryKey(call: QueuedUmamiCall): string | undefined {
+  if (call.kind === 'track' && call.event === 'analyst-discovery-available') {
+    return `${call.data?.tier}:${call.data?.surface}`;
   }
-  pendingUmamiCalls.length = 0;
 }
 
 function clearScheduledIdentityRetry(): void {
@@ -758,6 +756,8 @@ function sendUmamiCall(call: QueuedUmamiCall): boolean {
       if (result && typeof (result as { catch?: unknown }).catch === 'function') {
         void (result as Promise<unknown>).catch(() => {});
       }
+      const discoveryKey = analystDiscoveryKey(call);
+      if (discoveryKey !== undefined) sentAnalystDiscoveryKeys.add(discoveryKey);
       return true;
     }
 
@@ -956,7 +956,7 @@ function releaseAccountRestoreHold(): void {
   accountRestoreSettledUserId = accountRestoreUserId;
   if (!accountRestoreHold) return;
   accountRestoreHold = false;
-  if (isAnalyticsOptedOut()) discardPendingUmamiCalls();
+  if (isAnalyticsOptedOut()) pendingUmamiCalls.length = 0;
   else flushPendingUmamiCalls();
 }
 
@@ -995,7 +995,7 @@ function onAccountRestoreAuth(state: AuthSession): void {
     && accountRestoreUserId !== null
     && accountRestoreUserId !== accountRestoreSettledUserId
   ) {
-    discardPendingUmamiCalls();
+    pendingUmamiCalls.length = 0;
   }
   accountRestoreUserId = userId;
   if (!accountRestoreGateOpen) {
@@ -1308,8 +1308,6 @@ export function bucketAnalystTier(input: {
   return 'unknown';
 }
 
-const analystDiscoverySeen = new Set<string>();
-
 export function trackAnalystDiscoveryAvailable(
   tier: 'anonymous' | 'free',
   surface: 'mobile-strip' | 'floating-hud',
@@ -1319,8 +1317,8 @@ export function trackAnalystDiscoveryAvailable(
   if (surface !== 'mobile-strip' && surface !== 'floating-hud') return;
   const deviceClass = surface === 'mobile-strip' ? 'mobile' : 'desktop';
   const key = `${tier}:${surface}`;
-  if (analystDiscoverySeen.has(key)) return;
-  analystDiscoverySeen.add(key);
+  // A queued event only suppresses duplicates while it is still in the queue.
+  if (sentAnalystDiscoveryKeys.has(key) || pendingUmamiCalls.some((call) => analystDiscoveryKey(call) === key)) return;
   trackPrivacyRestricted('analyst-discovery-available', { tier, deviceClass, surface });
 }
 
@@ -1546,7 +1544,7 @@ export function resetAnalyticsForTesting(): void {
   accountRestoreSettledUserId = null;
   latestIdentityRevision = 0;
   proFunnelReplaysAwaitingDelivery = 0;
-  analystDiscoverySeen.clear();
+  sentAnalystDiscoveryKeys.clear();
   layoutCustomizationsSent.clear();
   historyDemandSent.clear();
   resetLandingUtm();
