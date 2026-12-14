@@ -969,10 +969,15 @@ async function mountPlugin(): Promise<void> {
     if (!hostResultSeen) status.textContent = toolsAvailable ? 'Select a country to open its brief.' : 'This host cannot call the connected country tools.';
     if (queuedView) {
       const queued = queuedView;
+      queuedView = undefined;
       // A country the user chose during startup carries the picker topic; a successful open uses it up.
       const queuedTopic = !queued.fromHost && queued.raw && typeof queued.raw === 'object' ? (queued.raw as { topic?: unknown }).topic : undefined;
-      const opened = await open(queued.raw, false, queued.receipt, queued.fromHost) as { state?: string };
-      if (queuedTopic !== undefined && pickerTopic === queuedTopic && opened.state !== 'cancelled') pickerTopic = undefined;
+      try {
+        const opened = await open(queued.raw, false, queued.receipt, queued.fromHost) as { state?: string };
+        if (queuedTopic !== undefined && pickerTopic === queuedTopic && opened.state !== 'cancelled') pickerTopic = undefined;
+      } catch (error) {
+        handleCountryOpenError(error);
+      }
     }
   }
   void start().catch(error => { rejectReady(error); if (negotiationState === 'pending') negotiationState = 'unconfirmed'; renderConnection(); status.textContent = 'The ChatGPT host connection is unavailable. Reload the country view.'; });

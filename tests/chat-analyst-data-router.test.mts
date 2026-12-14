@@ -101,6 +101,14 @@ interface Harness {
   probesAnswered: number;
   /** The origin of each reachability probe, in the order they started. */
   probesStarted: string[];
+  /** Resolves once the first provider reachability probe enters the stub. */
+  probeEntered: Promise<void>;
+  /** Resolves once the first Redis GET enters the stub. */
+  redisGetEntered: Promise<void>;
+  /** Resolves once all in-flight probe stubs have settled. */
+  waitForProbes: () => Promise<void>;
+  /** Resolves once all in-flight Redis GET stubs have settled. */
+  waitForRedisGets: () => Promise<void>;
   restore: () => void;
 }
 
@@ -110,6 +118,8 @@ function withStubs(options: {
   redis?: Record<string, unknown>;
   /** How long the provider's reachability probe takes to answer. */
   probeDelayMs?: number;
+  /** Optional gate that holds provider reachability probes until released. */
+  holdProbe?: Promise<void>;
   /** The first provider's probe fails, so the client moves on to the next provider. */
   probeFails?: boolean;
   /** A second provider on its own origin, after OpenRouter in the route's provider order. */
@@ -118,6 +128,8 @@ function withStubs(options: {
   holdRedisSet?: Promise<void>;
   /** How long a Redis GET takes to answer. */
   redisGetDelayMs?: number;
+  /** Optional gate that holds Redis GET replies until released. */
+  holdRedisGet?: Promise<void>;
 }): Harness {
   const originalFetch = globalThis.fetch;
   const names = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'OPENROUTER_API_KEY', 'OLLAMA_API_URL', 'LLM_API_URL', 'LLM_API_KEY', 'LLM_MODEL'];
@@ -131,6 +143,12 @@ function withStubs(options: {
     process.env.LLM_API_KEY = 'second-test-key';
     process.env.LLM_MODEL = 'second-test-model';
   }
+  const inFlightProbes: Promise<unknown>[] = [];
+  const inFlightRedisGets: Promise<unknown>[] = [];
+  let markProbeEntered!: () => void;
+  const probeEntered = new Promise<void>((resolve) => { markProbeEntered = resolve; });
+  let markRedisGetEntered!: () => void;
+  const redisGetEntered = new Promise<void>((resolve) => { markRedisGetEntered = resolve; });
   const harness: Harness = {
     llmCalls: [],
     redisSets: [],
@@ -138,6 +156,14 @@ function withStubs(options: {
     redisGetsAnswered: 0,
     probesAnswered: 0,
     probesStarted: [],
+    probeEntered,
+    redisGetEntered,
+    async waitForProbes() {
+      await Promise.all(inFlightProbes.map((p) => p.catch(() => {})));
+    },
+    async waitForRedisGets() {
+      await Promise.all(inFlightRedisGets.map((p) => p.catch(() => {})));
+    },
     restore() {
       globalThis.fetch = originalFetch;
       for (const [name, value] of saved) {
@@ -154,10 +180,16 @@ function withStubs(options: {
       if (url.includes('/get/')) {
         const key = decodeURIComponent(url.split('/get/')[1] ?? '');
         harness.redisGets.push(key);
-        if (options.redisGetDelayMs) await new Promise((resolve) => setTimeout(resolve, options.redisGetDelayMs));
-        harness.redisGetsAnswered += 1;
-        const value = options.redis?.[key];
-        return json({ result: value === undefined ? null : JSON.stringify(value) });
+        markRedisGetEntered();
+        const task = (async () => {
+          if (options.holdRedisGet) await options.holdRedisGet;
+          if (options.redisGetDelayMs) await new Promise((resolve) => setTimeout(resolve, options.redisGetDelayMs));
+          harness.redisGetsAnswered += 1;
+          const value = options.redis?.[key];
+          return json({ result: value === undefined ? null : JSON.stringify(value) });
+        })();
+        inFlightRedisGets.push(task);
+        return task;
       }
       if (url.includes('/pipeline')) return json([{ result: [] }]);
       const command = JSON.parse(String(init?.body ?? '[]')) as unknown[];
@@ -171,10 +203,16 @@ function withStubs(options: {
       // The provider client probes the host before its first completion.
       if (init?.method !== 'POST') {
         harness.probesStarted.push(new URL(url).origin);
-        if (options.probeDelayMs) await new Promise((resolve) => setTimeout(resolve, options.probeDelayMs));
-        harness.probesAnswered += 1;
-        if (options.probeFails && url.includes('openrouter.ai')) throw new TypeError('fetch failed');
-        return new Response('ok', { status: 200 });
+        markProbeEntered();
+        const task = (async () => {
+          if (options.holdProbe) await options.holdProbe;
+          if (options.probeDelayMs) await new Promise((resolve) => setTimeout(resolve, options.probeDelayMs));
+          harness.probesAnswered += 1;
+          if (options.probeFails && url.includes('openrouter.ai')) throw new TypeError('fetch failed');
+          return new Response('ok', { status: 200 });
+        })();
+        inFlightProbes.push(task);
+        return task;
       }
       const body = JSON.parse(String(init?.body ?? '{}')) as { messages: Array<{ role: string; content: string }> };
       const system = body.messages.find((m) => m.role === 'system')?.content ?? '';
@@ -588,64 +626,100 @@ describe('routeDataTools', { concurrency: 1 }, () => {
     }
   });
 
-  it('returns no picks at its time budget when a provider probe is still out', async () => {
-    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), probeDelayMs: 300 });
-    const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
-    assert.deepEqual(route, { status: 'failed', picks: [] });
-    // Order, not elapsed time: the 40 ms budget timer is due before the 300 ms probe on any machine.
-    assert.equal(harness.probesAnswered, 0, 'the route returned while the probe was still out');
-    // The probe finishes before the stubs come down.
-    await new Promise((resolve) => setTimeout(resolve, 320));
+  it('returns no picks at its time budget when a provider probe is still out', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let releaseProbe!: () => void;
+    const holdProbe = new Promise<void>((resolve) => { releaseProbe = resolve; });
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdProbe });
+    try {
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.probeEntered;
+      t.mock.timers.tick(40);
+      const route = await routePromise;
+      assert.deepEqual(route, { status: 'failed', picks: [] });
+      assert.deepEqual(harness.probesStarted, ['https://openrouter.ai'], 'the provider probe started before the budget elapsed');
+      assert.equal(harness.probesAnswered, 0, 'the route returned while the probe was still out');
+    } finally {
+      releaseProbe();
+    }
+    await harness.waitForProbes();
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
     assert.equal(harness.probesAnswered, 1);
     assert.equal(harness.llmCalls.length, 0, 'no completion starts once the budget is spent');
   });
 
-  it('probes no other provider once its time budget is spent', async () => {
+  it('probes no other provider once its time budget is spent', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const restoreConsole = silenceConsole();
+    let releaseProbe!: () => void;
+    const holdProbe = new Promise<void>((resolve) => { releaseProbe = resolve; });
     try {
       // The first provider's probe fails after the budget. The client would then try the second provider.
-      harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), probeDelayMs: 150, probeFails: true, secondProvider: true });
-      const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdProbe, probeFails: true, secondProvider: true });
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.probeEntered;
+      t.mock.timers.tick(40);
+      const route = await routePromise;
       assert.deepEqual(route, { status: 'failed', picks: [] });
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      releaseProbe();
+      await harness.waitForProbes();
+      for (let i = 0; i < 4; i += 1) await Promise.resolve();
       assert.deepEqual(harness.probesStarted, ['https://openrouter.ai'], 'the second provider is not probed for a route that already returned');
       assert.equal(harness.llmCalls.length, 0);
     } finally {
+      releaseProbe();
       restoreConsole();
     }
   });
 
-  it('counts a slow cache read against its time budget', async () => {
-    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), redisGetDelayMs: 300 });
-    const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
-    assert.deepEqual(route, { status: 'failed', picks: [] });
-    // Order, not elapsed time: the 40 ms budget is due before the 300 ms cache read answers.
-    assert.equal(harness.redisGets.length, 1);
-    assert.equal(harness.redisGetsAnswered, 0, 'the route returned while the cache read was still out');
-    // The read finishes before the stubs come down, and no model call starts after it.
-    await new Promise((resolve) => setTimeout(resolve, 320));
+  it('counts a slow cache read against its time budget', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let releaseRedisGet!: () => void;
+    const holdRedisGet = new Promise<void>((resolve) => { releaseRedisGet = resolve; });
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdRedisGet });
+    try {
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.redisGetEntered;
+      t.mock.timers.tick(40);
+      const route = await routePromise;
+      assert.deepEqual(route, { status: 'failed', picks: [] });
+      assert.equal(harness.redisGets.length, 1);
+      assert.equal(harness.redisGetsAnswered, 0, 'the route returned while the cache read was still out');
+    } finally {
+      releaseRedisGet();
+    }
+    await harness.waitForRedisGets();
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
     assert.equal(harness.redisGetsAnswered, 1);
     assert.deepEqual(harness.probesStarted, [], 'no provider is probed once the budget is spent');
     assert.equal(harness.llmCalls.length, 0);
   });
 
-  it('spends no model call once the cache read has used the budget, even when the clock reads a millisecond to spare', async () => {
+  it('spends no model call once the cache read has used the budget, even when the clock reads a millisecond to spare', async (t) => {
     // A timer can fire a little before Date.now() reaches its due time, so the
     // budget left after a timed-out read can read as 1 ms, not 0.
-    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), redisGetDelayMs: 300 });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let releaseRedisGet!: () => void;
+    const holdRedisGet = new Promise<void>((resolve) => { releaseRedisGet = resolve; });
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdRedisGet });
     const realNow = Date.now;
     let calls = 0;
     // The deadline and the read timer see the true clock; every later read lags 5 ms.
     Date.now = () => (++calls > 2 ? realNow() - 5 : realNow());
     let route: DataRoute;
     try {
-      route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.redisGetEntered;
+      t.mock.timers.tick(40);
+      route = await routePromise;
     } finally {
       Date.now = realNow;
+      releaseRedisGet();
     }
     assert.deepEqual(route, { status: 'failed', picks: [] });
+    await harness.waitForRedisGets();
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
     assert.equal(harness.llmCalls.length, 0);
-    await new Promise((resolve) => setTimeout(resolve, 320));
   });
 
   it('returns a cache hit that answers inside its time budget', async () => {
