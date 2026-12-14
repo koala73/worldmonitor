@@ -59,20 +59,20 @@ export async function getPizzintStatus(
       return read.status === 'hit' ? read.value : null;
     } catch { failed = true; return null; }
   }
-  async function readScores() {
-    const scores = await readKey(SCORES_KEY) as { updatedAt?: unknown; tensionPairs?: unknown } | null;
-    // The history also carries the scores during rollout or a missed compact publish.
-    if (isFresh(scores?.updatedAt) && Array.isArray(scores?.tensionPairs)) return scores;
-    return readKey(TENSION_KEY);
-  }
-  // Read alongside the scores; a missing or failed evidence read leaves the
-  // scores as they are.
-  const [pizza, tensions, evidence] = await Promise.all([
+  const [pizza, scores, evidence] = await Promise.all([
     readKey(SEED_KEY),
-    req.includeGdelt ? readScores() : null,
+    req.includeGdelt ? readKey(SCORES_KEY) : null,
     req.includeGdelt ? readKey(EVIDENCE_KEY) : null,
   ]);
-  const seed = tensions as { updatedAt?: number; tensionPairs?: GetPizzintStatusResponse['tensionPairs'] } | null;
+  // Scores can expire while the other reads are in flight. Select them once
+  // after all three settle, preserving a fresh empty array as a valid result.
+  function freshPairs(value: unknown) {
+    const seed = value as { updatedAt?: unknown; tensionPairs?: GetPizzintStatusResponse['tensionPairs'] } | null;
+    return isFresh(seed?.updatedAt) && Array.isArray(seed?.tensionPairs) ? seed.tensionPairs : null;
+  }
+  const tensionPairs = req.includeGdelt
+    ? freshPairs(scores) ?? freshPairs(await readKey(TENSION_KEY)) ?? []
+    : [];
   const stored = evidence as { updatedAt?: number; live?: unknown } | null;
   const live = isFresh(stored?.updatedAt) && stored?.live && typeof stored.live === 'object' && !Array.isArray(stored.live)
     ? stored.live as Record<string, unknown>
@@ -82,10 +82,10 @@ export async function getPizzintStatus(
     .filter((item): item is TensionEvidence => item !== null);
   const response: GetPizzintStatusResponse = {
     pizzint: (pizza as GetPizzintStatusResponse | null)?.pizzint,
-    tensionPairs: isFresh(seed?.updatedAt) && Array.isArray(seed?.tensionPairs) ? seed.tensionPairs.filter(pair =>
+    tensionPairs: tensionPairs.filter(pair =>
       pair && pairs.some(config => config.id === pair.id)
       && Number.isFinite(pair.score) && pair.score >= 0 && pair.score <= 100
-      && Number.isFinite(pair.changePercent)).map(pair => ({ ...pair, evidence: evidenceFor(pair.id) })) : [],
+      && Number.isFinite(pair.changePercent)).map(pair => ({ ...pair, evidence: evidenceFor(pair.id) })),
   };
   return failed ? markNoStoreFallbackResponse(ctx.request, response) : response;
 }

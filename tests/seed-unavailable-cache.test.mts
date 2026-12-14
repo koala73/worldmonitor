@@ -484,6 +484,24 @@ it('reads fresh scores without fetching the history and falls back when scores e
   assert.deepEqual((await (await request(path)).json()).tensionPairs, [{ ...usaIran, evidence: [] }]);
 });
 
+it('falls back when compact scores expire while evidence is in flight', async (t) => {
+  mode = 'hit';
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  cache.set('gdelt:bulk:dyad-scores:v1', { updatedAt: now - 45 * 60_000 + 100, tensionPairs: [] });
+  cache.set('gdelt:bulk:dyad-tension:v1', { updatedAt: now, tensionPairs: [usaIran] });
+  const redisFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (decodeURIComponent(String(input)).includes('intelligence:tension-evidence:v1')) {
+      await new Promise(resolve => setImmediate(resolve));
+      now += 200;
+    }
+    return redisFetch(input, init);
+  };
+  const response = await request('intelligence/v1/get-pizzint-status?include_gdelt=true');
+  assert.deepEqual((await response.json()).tensionPairs, [{ ...usaIran, evidence: [] }]);
+});
+
 it('uses history when the compact score read fails', async () => {
   mode = 'hit';
   cache.set('gdelt:bulk:dyad-tension:v1', { updatedAt: Date.now(), tensionPairs: [usaIran] });
