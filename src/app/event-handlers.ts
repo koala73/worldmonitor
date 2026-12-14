@@ -1987,6 +1987,7 @@ export class EventHandlerManager implements AppModule {
       return false;
     }
     const priorSnapshot = source === 'user' ? this.snapshotMissionDashboardState() : null;
+    const priorTabId = source === 'user' ? (this.callbacks.getActiveTabId?.() ?? null) : null;
     const mapLayers = this.filterMissionLayersForCurrentRenderer(applied.mapLayers);
     const previousMapLayers = { ...this.ctx.mapLayers };
 
@@ -2027,6 +2028,11 @@ export class EventHandlerManager implements AppModule {
       showToast(`Mission preset applied: ${applied.preset.label}`, 8000, {
         label: 'Undo',
         onClick: () => {
+          if (this.ctx.isDestroyed) return;
+          if ((this.callbacks.getActiveTabId?.() ?? null) !== priorTabId) {
+            showToast('Switch back to the original tab to undo');
+            return;
+          }
           this.restoreMissionDashboardState(priorSnapshot);
           showToast('Previous layout restored');
         },
@@ -2099,6 +2105,7 @@ export class EventHandlerManager implements AppModule {
     presetId: string | null;
     mapView: MapView;
     mapZoom: number;
+    mapCenter: { lat: number; lon: number } | null;
     timeRange: string;
   } {
     const mapState = this.ctx.map?.getState();
@@ -2110,6 +2117,7 @@ export class EventHandlerManager implements AppModule {
       presetId: loadStoredMissionPreset()?.id ?? null,
       mapView: (mapState?.view ?? 'global') as MapView,
       mapZoom: mapState?.zoom ?? 2,
+      mapCenter: this.ctx.map?.getCenter?.() ?? null,
       timeRange: mapState?.timeRange ?? '7d',
     };
   }
@@ -2122,6 +2130,7 @@ export class EventHandlerManager implements AppModule {
     presetId: string | null;
     mapView: MapView;
     mapZoom: number;
+    mapCenter: { lat: number; lon: number } | null;
     timeRange: string;
   }): void {
     if (this.missionDataRefreshTimer) {
@@ -2145,6 +2154,9 @@ export class EventHandlerManager implements AppModule {
     this.ctx.map?.setLayers(this.ctx.mapLayers);
     this.applyMissionMapLayerTransitions(previousMapLayers, this.ctx.mapLayers);
     this.ctx.map?.setView(snapshot.mapView, snapshot.mapZoom);
+    if (snapshot.mapCenter) {
+      this.ctx.map?.setCenter?.(snapshot.mapCenter.lat, snapshot.mapCenter.lon, snapshot.mapZoom);
+    }
     this.ctx.map?.setTimeRange(snapshot.timeRange as '1h' | '6h' | '24h' | '48h' | '7d' | 'all');
     this.callbacks.mountLiveNewsIfReady?.();
     this.callbacks.syncDataFreshnessWithLayers();
@@ -2182,6 +2194,7 @@ export class EventHandlerManager implements AppModule {
 
   private resetMissionPreset(): void {
     const priorSnapshot = this.snapshotMissionDashboardState();
+    const priorTabId = this.callbacks.getActiveTabId?.() ?? null;
     const reset = resetMissionPresetState(
       this.ctx.panelSettings,
       this.getMissionDefaultLayers(),
@@ -2213,6 +2226,11 @@ export class EventHandlerManager implements AppModule {
     showToast('Mission preset reset', 8000, {
       label: 'Undo',
       onClick: () => {
+        if (this.ctx.isDestroyed) return;
+        if ((this.callbacks.getActiveTabId?.() ?? null) !== priorTabId) {
+          showToast('Switch back to the original tab to undo');
+          return;
+        }
         this.restoreMissionDashboardState(priorSnapshot);
         showToast('Previous layout restored');
       },
