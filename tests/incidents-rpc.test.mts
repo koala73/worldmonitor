@@ -1285,7 +1285,7 @@ describe('Incidents RPC — access control, quota, cache-key isolation, and sani
     assert.notEqual(deCov.state, 'healthy');
     assert.notEqual(covRes.summary?.state, 'healthy');
 
-    // 5. Truncated (>500 IDs) checkpoints never guess membership or emit removed deltas for out-of-filter revoked records.
+    // 5. Large (>500 IDs) checkpoints never emit removed deltas for out-of-filter revoked records.
     const bulkRecs = Array.from({ length: 505 }, (_, i) =>
       makeIncident({
         id: `inc_20261214_bulk_${String(i).padStart(4, '0')}`,
@@ -1293,8 +1293,8 @@ describe('Incidents RPC — access control, quota, cache-key isolation, and sani
         lat: 52.52,
         lon: 13.405,
         occurredAt: BASE_NOW - (i + 1) * 1_000,
-        firstSeenAt: BASE_NOW - (i + 1) * 1_000,
-        updatedAt: BASE_NOW - (i + 1) * 1_000,
+        firstSeenAt: BASE_NOW - 1_000,
+        updatedAt: BASE_NOW - 1_000,
       }),
     );
     const outOfFilterRevoked = makeIncident({
