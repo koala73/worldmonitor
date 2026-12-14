@@ -41,6 +41,14 @@ describe('incident classification and corroboration (#12535)', () => {
     assert.equal(check('Museum exhibition opens starting tomorrow in Lyon').included, false);
     assert.equal(check('Exposition prévue pour demain à Lyon').included, false);
     assert.equal(check('Scheduled strike in Lyon').reportKind, 'planned_action');
+    const trains = classifyReport(makeReport({ reportId: 'trains', title: 'No trains in Lyon starting tomorrow' }));
+    assert.equal(trains.inclusion.reportKind, 'planned_action');
+    assert.equal(trains.incidentClass, 'transport_disruption');
+    assert.deepEqual(trains.impact.disruptedServices, ['rail']);
+    const summary = 'Retour sur la crue du 2 décembre 2003';
+    const flood = (title: string) => classifyReport(makeReport({ reportId: 'flood', title, summary })).inclusion;
+    assert.equal(flood('Inondation à Lyon').reportKind, 'historical_reference');
+    assert.equal(flood('Alerte inondation à Lyon').reportKind, 'current_incident');
   });
 
   it('requires positive locality evidence and ignores invalid provider hints', () => {
@@ -48,6 +56,11 @@ describe('incident classification and corroboration (#12535)', () => {
       geolocateReport(makeReport({ reportId: 'geo', language: 'en', title, ...opts }));
     assert.equal(locate('Gas leak forces evacuation; residents say the weather was nice').precision, 'unknown');
     assert.equal(locate('Evacuation in Nice').label, 'Nice');
+    assert.equal(locate('Nice airport closed after gas leak').label, 'Nice');
+    assert.equal(locate('Nice Côte d’Azur Airport closed').label, 'Nice');
+    const providerGeometry = { latitude: 45.7641, longitude: 4.8358 };
+    assert.equal(locate('Industrial fire in Lyon; crews arrive from Marseille', { providerGeometry }).precision, 'point');
+    assert.equal(locate('Power outages hit Lyon and Marseille', { providerGeometry }).precision, 'multi_area');
     assert.equal(locate('Evacuation', { placeHints: ['Nice'] }).label, 'Nice');
     assert.equal(locate('Correction: the outage was not in Lyon or Marseille').precision, 'unknown');
     assert.equal(locate('Not in Lyon or Marseille but in Lille').label, 'Lille');
@@ -85,6 +98,13 @@ describe('incident classification and corroboration (#12535)', () => {
     assert.equal('coordinates' in region, false);
     assert.equal(publicIncidentSourceUrl('https://news.example/story?address=42#private'), 'https://news.example/story');
     assert.equal(publicIncidentSourceUrl('https://news.example/story?id=42'), 'https://news.example/story?id=42');
+    for (const key of ['id', 'article_id']) {
+      assert.equal(publicIncidentSourceUrl('https://news.example/story?' + key + '=42&utm_source=rss#private'),
+        'https://news.example/story?' + key + '=42');
+    }
+    for (const query of ['id=42&id=43', 'id=42&article_id=43', 'id=private']) {
+      assert.equal(publicIncidentSourceUrl('https://news.example/story?' + query), 'https://news.example/story');
+    }
     assert.equal(publicIncidentSourceUrl('javascript:alert(1)'), undefined);
     assert.equal(publicIncidentSourceUrl('https://user:pass@news.example/'), undefined);
   });
@@ -101,6 +121,35 @@ describe('incident classification and corroboration (#12535)', () => {
     assert.equal(next.impact.casualties.fatalities, 0);
     assert.equal(next.severity, original.severity);
     assert.equal(next.sources.length, 2);
+  });
+
+  it('links outages through supporting evidence without publishing lower-tier impact', () => {
+    const tracker = new IncidentTracker();
+    const first = tracker.ingestReport(makeReport({ reportId: 'grid', title: 'Power outage in Lyon', authority: 'official' })).incident!;
+    tracker.ingestReport(makeReport({ reportId: 'both', title: 'Power outage in Lyon interrupts water supply' }));
+    const last = tracker.ingestReport(makeReport({ reportId: 'water', title: 'Water outage in Lyon' })).incident!;
+    assert.equal(last.id, first.id);
+    assert.deepEqual(last.impact.disruptedServices, ['power']);
+  });
+
+  it('orders peer headlines and lineage by intake and protects the official event clock and place', () => {
+    const tracker = new IncidentTracker();
+    const first = makeReport({ reportId: 'first', title: 'Industrial fire in Lyon' });
+    const original = tracker.ingestReport(first).incident!;
+    const late = tracker.ingestReport({ ...first, reportId: 'backdated', title: 'Warehouse fire in Lyon',
+      publishedAt: BASE_TIME - 36 * HOUR, ingestedAt: undefined }).incident!;
+    assert.equal(late.title, first.title);
+    assert.equal(late.sources[0]!.reportId, first.reportId);
+    assert.equal(late.timestamps.firstSeenAt, first.ingestedAt);
+    const notice = { ...first, reportId: 'notice', authority: 'official' as const, ingestedAt: BASE_TIME + HOUR };
+    tracker.ingestReport(notice);
+    const media = tracker.ingestReport({ ...first, reportId: 'media', occurredAt: BASE_TIME - 16 * HOUR,
+      providerGeometry: { latitude: 45.7641, longitude: 4.8358 } }).incident!;
+    assert.equal(media.location.precision, 'locality');
+    assert.equal(media.timestamps.occurredAt, first.occurredAt);
+    const next = tracker.ingestReport({ ...notice, reportId: 'next', occurredAt: BASE_TIME + 4 * HOUR }).incident!;
+    assert.equal(next.id, original.id);
+    assert.equal(next.sources.length, 5);
   });
 
   it('does not count a denial as support and reopens by key only with official evidence', () => {
@@ -156,6 +205,11 @@ describe('incident classification and corroboration (#12535)', () => {
     assert.equal(updated.id, child!.id);
     assert.equal(updated.title, merged.title);
     assert.deepEqual(updated.location, locationOverride);
+    const corrected = restored.ingestReport({ ...report, reportId: 'four', authority: 'official',
+      title: 'Correction: Power outage in Lyon', targetIncidentId: updated.id }).incident!;
+    assert.equal(corrected.location.label, 'Lyon');
+    assert.equal(corrected.title, merged.title);
+    assert.deepEqual(corrected.splitOverrides, { title: true, location: false });
   });
 
   it('does not grant wire identity or corroboration for self-reported credits', () => {
@@ -1476,6 +1530,9 @@ it('prefers an official corrected locality to a contradictory media point', () =
     authority: 'official', targetIncidentId: fire.id, publishedAt: BASE_TIME + HOUR, ingestedAt: BASE_TIME + HOUR })).incident!;
   assert.match(corrected.location.label, /Lyon/);
   assert.equal(corrected.history.at(-1)?.changeKind, 'location_corrected');
+  const metadata = tracker.ingestReport(makeReport({ reportId: 'count', title: 'Correction: two injuries',
+    authority: 'official', targetIncidentId: fire.id, publishedAt: BASE_TIME + 2 * HOUR, ingestedAt: BASE_TIME + 2 * HOUR })).incident!;
+  assert.deepEqual(metadata.location, corrected.location);
 });
 
 it('keeps the location of numbered terminals and road closure durations', () => {
