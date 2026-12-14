@@ -551,7 +551,9 @@ const UPSTASH_ENABLED = !!(
 // Node's https module can't speak to a plain-http endpoint — resolve the
 // matching client once at startup instead of hardcoding https.request at
 // each upstash* call site below.
-const UPSTASH_HTTP_MODULE = UPSTASH_REDIS_REST_URL.startsWith('http://') ? http : https;
+// Metered so the relay's share of Upstash bandwidth can be attributed.
+const redisByteReporting = require('./lib/llm-telemetry.cjs').startRedisByteReporting('ais-relay');
+const UPSTASH_HTTP_MODULE = redisByteReporting.wrapNodeHttp(UPSTASH_REDIS_REST_URL.startsWith('http://') ? http : https);
 const RELAY_ENV_PREFIX = process.env.RELAY_ENV ? `${process.env.RELAY_ENV}:` : '';
 const OREF_REDIS_KEY = `${RELAY_ENV_PREFIX}relay:oref:history:v1`;
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';

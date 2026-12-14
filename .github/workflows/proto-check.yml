@@ -25,6 +25,7 @@ env:
     scripts/generate-scorecard-edge-mirrors.mjs
     scripts/lib/main-module.mjs
     scripts/lib/openapi-codegen.mjs
+    scripts/lib/redis-byte-meter.cjs
     scripts/openapi-inject-async-jobs.mjs
     scripts/openapi-inject-billing-verification.mjs
     scripts/openapi-inject-china-corridors.mjs
