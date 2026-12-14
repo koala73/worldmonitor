@@ -23,8 +23,23 @@ import { captureSilentError } from '../../../../api/_sentry-edge.js';
 import { isAppOwnedRedisKey } from '../../../../api/_redis-key-ownership.js';
 import { logCacheReadError, readCachedEnvelopeJson } from '../../../_shared/redis';
 import { unwrapEnvelope } from '../../../_shared/seed-envelope';
-import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
-import { displayNameForIso2, normalizeCountryToIso2 } from '../../../_shared/country-normalize';
+import { normalizeCountryToIso2 } from '../../../_shared/country-normalize';
+import {
+  MAX_DATASET_BLOCK_CHARS,
+  againstBaseline,
+  andList,
+  cappedList,
+  clean,
+  countryName,
+  int,
+  isRow,
+  num,
+  rows,
+  snapshotLine,
+  utcDay,
+  utcMinute,
+  type Row,
+} from './chat-analyst-format';
 import { unM49RegionCountries } from '../../../_shared/un-m49-regions';
 import ISO2_TO_ISO3 from '../../../../shared/iso2-to-iso3.js';
 import { DASHBOARD_LAYER_LABELS, DASHBOARD_PANEL_NAMES } from '../../../../shared/dashboard-vocabulary.generated';
@@ -37,6 +52,22 @@ import {
 } from '../../../../shared/analysis-mcp-adapters';
 import { hasGeoScope, matchPlaces, resolveGeoScope, type GeoScope } from './chat-analyst-geo-scope';
 import { normalizePhrase } from './chat-analyst-vocabulary';
+
+// The dataset catalog keeps these helpers on its public surface; the builders
+// and the tests import them from here.
+export {
+  MAX_DATASET_BLOCK_CHARS,
+  clean,
+  countryName,
+  int,
+  isRow,
+  num,
+  rows,
+  snapshotLine,
+  utcDay,
+  utcMinute,
+} from './chat-analyst-format';
+export type { Row } from './chat-analyst-format';
 
 export type AnalystDatasetId =
   | 'earthquakes'
@@ -67,8 +98,6 @@ export interface AnalystDatasetBlock {
 
 /** A question may load this many dataset blocks; the first ones it names win. */
 export const MAX_DATASET_BLOCKS = 4;
-/** No block's body may exceed this many characters. */
-export const MAX_DATASET_BLOCK_CHARS = 1800;
 
 export const DATASET_SECTION_PREFIX = 'World Monitor Data: ';
 export const DEFAULT_DATASET_FAILURE_LINE =
@@ -77,66 +106,9 @@ const DAY_MS = 86_400_000;
 
 // ── Small readers ────────────────────────────────────────────────────────────
 
-export type Row = Record<string, unknown>;
-
-export function isRow(v: unknown): v is Row {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
-}
-
-export function rows(v: unknown): Row[] {
-  return Array.isArray(v) ? v.filter(isRow) : [];
-}
-
-/** Feed text, line-collapsed and capped. */
-export function clean(v: unknown, max = 80): string {
-  return typeof v === 'string' ? sanitizeForPromptLine(v).slice(0, max).trim() : '';
-}
-
-/** A finite number from a number or a numeric string (seeders write both). */
-export function num(v: unknown): number | null {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'string' && v.trim() !== '') {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
-}
-
-export function int(n: number): string {
-  return Math.round(n).toLocaleString('en-US');
-}
-
 /** `1 transit`, `3 transits`. */
 export function plural(n: number, noun: string, many = `${noun}s`): string {
   return `${int(n)} ${Math.round(n) === 1 ? noun : many}`;
-}
-
-/** `a`, `a and b`, `a, b and c`. */
-function andList(items: readonly string[]): string {
-  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
-
-/**
- * The heading of a list that may be cut short, saying how many of how many it
- * holds: a capped list was read as complete (#12104). On a ranked list `ranked`
- * says what the unlisted rows are ("are no larger"); otherwise one not named is
- * not ruled out. Worded about the world, not the list: "not itemized" was
- * copied into answers. `floor` marks a total that is only a lower bound, and
- * `detail` breaks down the rows left out.
- */
-function cappedList(order: string, shown: number, total: number, opts: { ranked?: string; floor?: boolean; detail?: string } = {}): string {
-  if (shown >= total && !opts.floor) return `${order}:`;
-  const rest = opts.ranked
-    ? `${opts.floor ? 'the others' : `the other ${total - shown}`} ${opts.ranked}`
-    : `${opts.floor ? 'more' : `${total - shown} more`} are tracked${opts.detail ? `: ${opts.detail};` : ':'} one not named below is not ruled out`;
-  return `${order}, ${shown} of ${opts.floor ? 'at least ' : ''}${total} (${rest}):`;
-}
-
-/** `10% above`, `98% below`, `level with`: the model misjudged the direction itself (#12104). */
-function againstBaseline(value: number, baseline: number): string | null {
-  if (!Number.isFinite(value) || !Number.isFinite(baseline) || baseline <= 0) return null;
-  const pct = Math.round(((value - baseline) / baseline) * 100);
-  return pct === 0 ? 'level with' : `${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'}`;
 }
 
 /** The text cut at a line end, so a block never stops mid-figure. */
@@ -144,18 +116,6 @@ export function capLines(text: string, max: number): string {
   if (text.length <= max) return text;
   const cut = text.lastIndexOf('\n', max);
   return cut > 0 ? text.slice(0, cut) : text.slice(0, max);
-}
-
-export function utcMinute(ms: number | null): string {
-  if (ms === null || ms <= 0) return 'time unknown';
-  const d = new Date(ms);
-  return Number.isNaN(d.getTime()) ? 'time unknown' : `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-}
-
-export function utcDay(ms: number | null): string {
-  if (ms === null || ms <= 0) return 'date unknown';
-  const d = new Date(ms);
-  return Number.isNaN(d.getTime()) ? 'date unknown' : d.toISOString().slice(0, 10);
 }
 
 /** `SOME_ENUM_PREFIX_MAJOR` → `major`. */
@@ -172,10 +132,6 @@ export function countBy<T>(items: readonly T[], key: (item: T) => string): Array
     if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-}
-
-export function snapshotLine(fetchedAt: number | null): string {
-  return fetchedAt ? `Snapshot ${utcMinute(fetchedAt)}.` : '';
 }
 
 // ── Question scope ───────────────────────────────────────────────────────────
@@ -204,10 +160,6 @@ export function scopeCodes(scope: GeoScope): Set<string> {
 
 export function textInScope(scope: GeoScope, text: string): boolean {
   return text !== '' && matchPlaces(scope, text, undefined).score > 0;
-}
-
-export function countryName(code: unknown): string {
-  return clean(displayNameForIso2(code) ?? (typeof code === 'string' ? code : ''), 40);
 }
 
 // ── Earthquakes ──────────────────────────────────────────────────────────────
