@@ -853,6 +853,33 @@ test('public on-demand URL keeps ONE contract even when credentials are attached
   });
 });
 
+test('ucdpEvents projection serves anonymously through its single-key public URL within freshness headroom (#12508)', async () => {
+  await withMockedBootstrapAuth({
+    entitlement: null,
+    bootstrapPipelineBody: presentOnDemandPipelineBody({ events: [{ id: 'u1' }], aggregates: {} }),
+  }, async () => {
+    const anon = await handler(makePublicOnDemandRequest('ucdpEvents'));
+    assert.equal(anon.status, 200);
+    assertSharedCacheHeaders(anon);
+    assertPublicCorsHeaders(anon);
+    assert.match(anon.headers.get('cdn-cache-control') || '', /s-maxage=1800\b/);
+
+    const withCookie = await handler(makePublicOnDemandRequest('ucdpEvents', { Cookie: 'wm-session=whatever' }));
+    assert.equal(withCookie.status, 200);
+    assertSharedCacheHeaders(withCookie);
+    assertPublicCorsHeaders(withCookie);
+  });
+
+  await withMockedBootstrapAuth({ entitlement: null }, async () => {
+    const miss = await handler(makePublicOnDemandRequest('ucdpEvents'));
+    assert.equal(miss.status, 200);
+    assert.deepEqual(await miss.json(), { data: {}, missing: ['ucdpEvents'] });
+    assert.equal(miss.headers.get('cache-control'), 'no-store');
+    assertNonSharedCacheHeaders(miss);
+    assertPublicCorsHeaders(miss);
+  });
+});
+
 test('every Canada road key serves anonymously with a shield sized to its publisher', async () => {
   // #6763 moved canadaRoads and albertaRoads off the fast tier so they stop
   // riding a payload every visitor downloads. A TIERED key is rejected on this

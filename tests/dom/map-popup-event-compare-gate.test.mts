@@ -15,7 +15,6 @@ const gate = vi.hoisted(() => ({
 }));
 
 vi.mock('globe.gl', () => ({ default: vi.fn() }));
-vi.mock('@/config/orbital-watch-flag', () => ({ ORBITAL_WATCH_ENABLED: true }));
 vi.mock('@/services/orbital/archive-image', () => ({ loadArchiveImage: vi.fn(() => new Promise(() => {})) }));
 vi.mock('@/services/orbital/object-imagery', () => ({ loadObjectImagery: vi.fn(async () => ({ latest: null, nextPass: null })) }));
 vi.mock('@/services/panel-gating', async (importOriginal) => ({

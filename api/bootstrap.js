@@ -191,6 +191,13 @@ const ON_DEMAND_CACHE_PROFILES = {
     browser: 'max-age=300, stale-while-revalidate=300, stale-if-error=1800',
     cdn: 'public, s-maxage=1800, stale-while-revalidate=300, stale-if-error=3600',
   },
+  // UCDP projection publishes every 6h (360m) against a 420m health budget
+  // (#12508). Bounding the complete CDN serving window to 60m (30m fresh +
+  // 10m SWR + 20m SIE) keeps worst-case seed age + CDN cache within 420m.
+  ucdpEvents: {
+    browser: 'max-age=300, stale-while-revalidate=300, stale-if-error=900',
+    cdn: 'public, s-maxage=1800, stale-while-revalidate=600, stale-if-error=1200',
+  },
 };
 
 // The legacy unmarked weather URL: `?keys=weatherAlerts` with no credentials.

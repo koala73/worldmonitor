@@ -15,7 +15,6 @@ const harness = vi.hoisted(() => ({
 }));
 
 vi.mock('globe.gl', () => ({ default: vi.fn() }));
-vi.mock('@/config/orbital-watch-flag', () => ({ ORBITAL_WATCH_ENABLED: true }));
 vi.mock('@/services/orbital/archive-image', () => ({
   loadArchiveImage: vi.fn((_archive: string, _candidates: string[], options: { signal?: AbortSignal } = {}) =>
     new Promise<ArchiveImageResult>((resolve) => harness.archive.push({ resolve, signal: options.signal }))),

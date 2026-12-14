@@ -53,7 +53,6 @@ import { getCountryMapBbox, getCountriesGeoJson, getCountryAtCoordinates, getCou
 import { escapeHtml } from '@/utils/sanitize';
 import { hasPlottableCoords } from '@/utils/plottable-coords';
 import { baseTypeLabel, countPhrase, countryLabel, lookupLabel, repairShipStatusLabel, severityLabel, statusLabel } from './map-popup-i18n';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { trackedSatelliteType } from '@/services/orbital/yaogan-class';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
 import { intervalOverlapsTimeRange, outageTimeRangeCutoff, parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
@@ -116,7 +115,6 @@ export interface GlobeMapOptions {
 }
 
 const SAT_COUNTRY_COLORS: Record<string, string> = { CN: '#ff2020', RU: '#ff8800', US: '#4488ff', EU: '#44cc44', KR: '#aa66ff', IN: '#ff66aa', TR: '#ff4466', OTHER: '#ccccff' };
-const SAT_TYPE_EMOJI: Record<string, string> = { sar: '\u{1F4E1}', optical: '\u{1F4F7}', military: '\u{1F396}', sigint: '\u{1F4FB}', signals: '\u{1F4FB}' };
 const SAT_TYPE_LABEL: Record<string, string> = { sar: 'SAR Imaging', optical: 'Optical Imaging', military: 'Military', sigint: 'SIGINT', signals: 'Signals' };
 /** Yaogan signals objects relabelled, unidentified Yaogan objects dropped. */
 function orbitalLayerSatellites(positions: SatellitePosition[]): SatellitePosition[] {
@@ -2067,25 +2065,8 @@ export class GlobeMap {
              `<br><span style="opacity:.5;">${esc(d.threatLevel)}</span>` +
              (coverage ? `<br>${coverage}` : '');
     } else if (d._kind === 'satellite') {
-      const sc = SAT_COUNTRY_COLORS[d.country] || '#ccccff';
-      const altBand = d.alt < 2000 ? 'LEO' : d.alt < 35786 ? 'MEO' : 'GEO';
-      const operatorName = SAT_OPERATOR_NAME[d.country] || getCountryNameByCode(d.country) || d.country;
-      const overHit = getCountryAtCoordinates(d._lat, d._lng);
-      const overLabel = overHit ? countryLabel(overHit.name, overHit.code) : t('orbitalWatch.satelliteSites.card.ocean');
-      if (ORBITAL_WATCH_ENABLED) {
-        el.classList.add('osat-card');
-        html = `<div style="min-width:220px;"><div data-osat-card-body>${this.satelliteCardBodyHtml(d)}</div><div data-osat-sites></div></div>`;
-      } else html = `<div style="min-width:220px;">` +
-        `<span style="color:${sc};font-weight:bold;font-size:calc(12px * var(--wm-panel-effective-scale, 1));">${SAT_TYPE_EMOJI[d.type] || '\u{1F6F0}'} ${esc(d.name)}</span>` +
-        `<div style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0 6px;">${esc(t('orbitalWatch.satelliteSites.card.norad', { id: d.id }))}</div>` +
-        `<div style="display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));">` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.type')}</span><span>${esc(SAT_TYPE_LABEL[d.type] || d.type)}</span>` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.operator')}</span><span style="color:${sc}">${esc(operatorName)}</span>` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.over')}</span><span>${esc(overLabel)}</span>` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.altBand')}</span><span>${altBand} \u00B7 ${Math.round(d.alt)} km</span>` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.inclination')}</span><span>${d.inclination.toFixed(1)}\u00B0</span>` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.velocity')}</span><span>${d.velocity.toFixed(1)} km/s</span>` +
-        `</div></div>`;
+      el.classList.add('osat-card');
+      html = `<div style="min-width:220px;"><div data-osat-card-body>${this.satelliteCardBodyHtml(d)}</div><div data-osat-sites></div></div>`;
     } else if (d._kind === 'imageryScene') {
       html = `<span style="color:#00b4ff;font-weight:bold;">&#128752; ${esc(d.satellite)}</span>` +
              `<br><span style="opacity:.7;">${esc(formatSceneTime(d.datetime))}</span>`;
@@ -2218,7 +2199,7 @@ export class GlobeMap {
     el.addEventListener('mouseenter', () => {
       if (this.tooltipHideTimer) { clearTimeout(this.tooltipHideTimer); this.tooltipHideTimer = null; }
     });
-    const pinnedCard = ORBITAL_WATCH_ENABLED && d._kind === 'satellite';
+    const pinnedCard = d._kind === 'satellite';
     el.addEventListener('mouseleave', () => {
       if (pinnedCard) return;
       this.tooltipHideTimer = setTimeout(() => this.hideTooltip(), 2000);
@@ -4730,7 +4711,7 @@ export class GlobeMap {
   }
 
   public setSatellites(input: SatellitePosition[]): void {
-    const positions = ORBITAL_WATCH_ENABLED ? orbitalLayerSatellites(input) : input;
+    const positions = orbitalLayerSatellites(input);
     this.satelliteMarkers = positions.map(s => ({
       _kind: 'satellite' as const,
       _lat: s.lat,

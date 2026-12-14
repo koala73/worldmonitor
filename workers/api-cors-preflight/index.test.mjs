@@ -680,6 +680,7 @@ test('the credentialed bootstrap URL (no public=1) keeps the Origin-echoing shap
 const PUBLIC_SINGLE_KEY_URLS = [
   ['weather', 'https://api.worldmonitor.app/api/bootstrap?keys=weatherAlerts&public=1'],
   ['on-demand', 'https://api.worldmonitor.app/api/bootstrap?keys=forecasts&public=1'],
+  ['ucdp-projection', 'https://api.worldmonitor.app/api/bootstrap?keys=ucdpEvents&public=1'],
 ];
 
 for (const [label, url] of PUBLIC_SINGLE_KEY_URLS) {
