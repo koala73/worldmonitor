@@ -3,7 +3,6 @@ import { i18nEngine } from '@/services/i18n';
 import en from '@/locales/en.json';
 
 vi.mock('globe.gl', () => ({ default: vi.fn() }));
-vi.mock('@/config/orbital-watch-flag', () => ({ ORBITAL_WATCH_ENABLED: false }));
 
 import { MapPopup } from '@/components/MapPopup';
 import { formatDataCenterPower, renderAllDataCenterPopup } from '@/components/map-popup-all-data-center';

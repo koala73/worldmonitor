@@ -9,7 +9,6 @@ import type { EventAnchor, EventPair } from '@/services/orbital/event-imagery';
 import type { MatchedAcquisition } from '@/services/orbital/match';
 import type { ImageryTarget, ObjectImagery } from '@/services/orbital/object-imagery';
 
-vi.mock('@/config/orbital-watch-flag', () => ({ ORBITAL_WATCH_ENABLED: true }));
 vi.mock('@/services/orbital/archive-image', () => ({ loadArchiveImage: vi.fn(() => new Promise(() => {})) }));
 
 import { eventAnchorFor, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from '@/components/map-popup-imagery';

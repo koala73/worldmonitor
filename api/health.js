@@ -290,13 +290,6 @@ function fenceHealthMutations(commands, token) {
 // (server/worldmonitor/resilience/v1/_shared.ts).
 const IRAN_EVENTS_ENABLED = (process.env.IRAN_EVENTS_ENABLED ?? 'false').toLowerCase() === 'true';
 
-// Orbital Watch ships dark (#10710). Same switch and parse as the seeder
-// (scripts/seed-orbital-sites.mjs) and the orbital RPCs
-// (server/worldmonitor/orbital/v1/dark-launch.ts). While it is off the seeder
-// writes nothing, so these keys read NOT_CONFIGURED and claim no rollout deadline.
-const ORBITAL_WATCH_ENABLED = (process.env.ORBITAL_WATCH_ENABLED ?? '').trim().toLowerCase() === 'true';
-const DARK_LAUNCHED_KEYS = new Set(ORBITAL_WATCH_ENABLED ? [] : ['orbitalSites', 'orbitalWaterExtent']);
-
 const BOOTSTRAP_KEYS = {
   earthquakes:       'seismology:earthquakes:v1',
   outages:           'infra:outages:v1',
@@ -1097,14 +1090,12 @@ const SEED_META = {
   // 3-day rollup window, so it fills over about two days and then holds the whole registry.
   // minRecordCount sits below one run's count so a cold start's first run is not partial, and a
   // seeder that stops evaluating still drops under it as its records age out of the window.
-  // NOT_CONFIGURED while Orbital Watch is dark (DARK_LAUNCHED_KEYS). The deadline key is
-  // separate from the one claimed on 2026-11-14 while dark, so launch starts a fresh window.
+  // The deadline key is separate from the one claimed on 2026-11-14 while dark, so launch starts a fresh window.
   orbitalSites:     { key: 'seed-meta:orbital:sites', maxStaleMin: 4320, minRecordCount: 150, firstPublicationMaxWaitMin: 1440, activationKey: 'seed-activated:orbital:sites',
     rolloutDeadlineKey: 'health:rollout-deadline:orbital:sites:v1:launch',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10615, activationKey: 'seed-activated:orbital:sites' } },
   // Daily climate bundle member; 4320 = 3 missed days. Counts reservoirs with a radar reading in the
   // last 60 days; a few huge lakes no single scene covers never get one (#10714).
-  // NOT_CONFIGURED while Orbital Watch is dark (DARK_LAUNCHED_KEYS).
   orbitalWaterExtent: { key: 'seed-meta:orbital:water-extent', maxStaleMin: 4320, minRecordCount: 35, firstPublicationMaxWaitMin: 1440, activationKey: 'seed-activated:orbital:water-extent',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10714, activationKey: 'seed-activated:orbital:water-extent' } },
   unrestEvents:     { key: 'seed-meta:unrest:events',           maxStaleMin: 120 }, // 45min cron; 120 = 2h grace (was 75 = 30min buffer, too tight)
@@ -3782,7 +3773,7 @@ function fredRatesRolloutCommands(now, vercelEnv = process.env.VERCEL_ENV) {
 }
 
 const REGIONAL_ENERGY_ROLLOUT_NAMES = Object.keys(SEED_META)
-  .filter(name => SEED_META[name].firstPublicationMaxWaitMin != null && !DARK_LAUNCHED_KEYS.has(name));
+  .filter(name => SEED_META[name].firstPublicationMaxWaitMin != null);
 
 function regionalEnergyRolloutCommands(now, vercelEnv = process.env.VERCEL_ENV) {
   if (vercelEnv !== 'production') return [];
@@ -4970,8 +4961,7 @@ function classifyKey(name, redisKey, opts, ctx) {
   //
   // Skipped entirely for an unconfigured adapter, which by the NOT_CONFIGURED
   // rule below has nothing to be degraded ABOUT — so it also publishes no cause.
-  // A dark-launched feature (DARK_LAUNCHED_KEYS) is unconfigured in the same sense.
-  const notConfigured = sourceUnavailable || DARK_LAUNCHED_KEYS.has(name);
+  const notConfigured = sourceUnavailable;
   let fault = null;
   if (!notConfigured) {
     if (sourceBlocked && name !== 'crossStraitActivityJapanMod') {

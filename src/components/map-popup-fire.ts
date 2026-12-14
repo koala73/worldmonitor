@@ -7,7 +7,6 @@
  * The imagery row of every point popup (`map-popup-imagery`) is appended by
  * `MapPopup`, so a detection also gets the newest scene and the next pass.
  */
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { t, getCurrentLanguageTag } from '@/services/i18n';
 import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT } from '@/services/orbital/credits';
@@ -19,8 +18,8 @@ import { formatUtc } from './map-popup-imagery';
 
 export type { FireDetectionPopupData } from '@/services/orbital/fire-mosaic';
 
-/** The data a fire popup opens with, or null when this build has no fire popup or the fire is not a satellite detection. */
-export function fireDetectionPopupData(fire: unknown, enabled = ORBITAL_WATCH_ENABLED): FireDetectionPopupData | null {
+/** The data a fire popup opens with, or null when the fire is not a satellite detection. */
+export function fireDetectionPopupData(fire: unknown, enabled = true): FireDetectionPopupData | null {
   return enabled && isFirmsDetection(fire) ? fire : null;
 }
 
