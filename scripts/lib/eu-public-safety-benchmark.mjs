@@ -310,10 +310,20 @@ export function evaluateBenchmark({
       totalCandidateMissing += candMissingCount;
     }
 
+    const hasObservedIntervals = Array.isArray(obsEntry?.observedIntervals) && obsEntry.observedIntervals.length > 0;
+    const observableRefs = observationStatus === 'observed'
+      ? eligibleRefs
+      : observationStatus === 'partial_unobserved' && hasObservedIntervals
+        ? eligibleRefs.filter((ref) =>
+            isInIntervals(parseTimestampMs(ref.occurredAt) ?? parseTimestampMs(ref.publishedAt), obsEntry.observedIntervals),
+          )
+        : null;
+
     const minSampleSize = minSampleSizeForWave(spec, member.wave);
-    const thinSample = observationStatus !== 'unobserved' && eligibleRefs.length < minSampleSize;
+    const effectiveSampleCount = observableRefs ? observableRefs.length : eligibleRefs.length;
+    const thinSample = observationStatus !== 'unobserved' && effectiveSampleCount < minSampleSize;
     if (thinSample) {
-      thinSamples.push({ country: code, eligibleRefCount: eligibleRefs.length, minSampleSize });
+      thinSamples.push({ country: code, eligibleRefCount: effectiveSampleCount, minSampleSize });
     }
 
     const servedCandidates = countryCandidates.filter((c) => c.stage === 'served' || c.stage === 'mapped');
@@ -403,10 +413,7 @@ export function evaluateBenchmark({
     let recallRatio;
     if (observationStatus === 'observed') {
       recallRatio = makeRatio(matchedRefIds.size, eligibleRefs.length);
-    } else if (Array.isArray(obsEntry?.observedIntervals) && obsEntry.observedIntervals.length > 0) {
-      const observableRefs = eligibleRefs.filter((ref) =>
-        isInIntervals(parseTimestampMs(ref.occurredAt) ?? parseTimestampMs(ref.publishedAt), obsEntry.observedIntervals),
-      );
+    } else if (observableRefs !== null) {
       const observableIds = new Set(observableRefs.map((ref) => ref.id));
       const observableMatched = [...matchedRefIds].filter((id) => observableIds.has(id)).length;
       recallRatio = makeRatio(observableMatched, observableRefs.length);

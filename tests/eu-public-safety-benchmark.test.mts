@@ -260,5 +260,21 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     });
     assert.equal(partialInterval.perCountry.GR.recall.denominator, 0);
     assert.equal(partialInterval.perCountry.GR.recall.rate, null);
+
+    // Allowed observation gap with 15 total refs but only 1 inside observedIntervals must still fail minSampleSize (thin_sample)
+    const partialUndersized = evaluateBenchmark({
+      spec,
+      referenceSet: devReference,
+      candidates: baselineFixture.candidates,
+      observationWindows: {
+        FR: {
+          observedHours: 160,
+          observedIntervals: [{ startUtc: '2026-12-07T07:00:00.000Z', endUtc: '2026-12-07T09:00:00.000Z' }],
+        },
+      },
+      complianceFlags: { holdoutEvaluated: true },
+    });
+    assert.equal(partialUndersized.perCountry.FR.thinSample, true);
+    assert.equal(partialUndersized.perCountry.FR.gate.verdict, 'thin_sample');
   });
 });
