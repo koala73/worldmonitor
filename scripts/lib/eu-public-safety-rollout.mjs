@@ -301,14 +301,13 @@ export function evaluatePerCountryGates({
     const devGate = evaluateCountryGate({
       countryReport,
       spec,
-      split: benchmarkReport.split,
+      holdoutReport,
       complianceFlags,
     });
     const holdoutGate = holdoutReport
       ? evaluateCountryGate({
           countryReport: holdoutReport,
           spec,
-          split: 'holdout',
           complianceFlags,
         })
       : null;

@@ -11,6 +11,7 @@
 import { hasUsableCoordinates } from './eu-incident-audit.mjs';
 import {
   evaluateBenchmark,
+  evaluateCountryGate,
   haversineKm,
   matchCandidateToReference,
 } from './eu-public-safety-benchmark.mjs';
@@ -504,6 +505,9 @@ export function evaluatePilotDecision({
   const candidateDev = candidateDevEval.perCountry[country];
   const baselineHoldout = baselineHoldoutEval.perCountry[country];
   const candidateHoldout = candidateHoldoutEval.perCountry[country];
+  candidateDev.gate = evaluateCountryGate({
+    countryReport: candidateDev, spec, holdoutReport: candidateHoldout, complianceFlags: effectiveCompliance,
+  });
 
   const devDiagnostics = analyzeCountryDiagnostics({
     spec,
