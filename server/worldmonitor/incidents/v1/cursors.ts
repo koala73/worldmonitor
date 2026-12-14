@@ -1,4 +1,4 @@
-import { readCachedJson, setCachedJson } from '../../../_shared/redis';
+import { readCachedJson, runRedisPipeline, setCachedJson } from '../../../_shared/redis';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
 import type { Incident, IncidentChange } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
 import type { IncidentRecord } from '../schema';
@@ -152,8 +152,8 @@ function member(record: IncidentRecord, revokedUrls: ReadonlySet<string>): Membe
 }
 
 // Webhook subscriptions share this exact baseline but have no snapshot time bounds.
-export function encodeIncidentMembership(records: readonly IncidentRecord[], revokedUrls: ReadonlySet<string>): Promise<Membership> {
-  return encodeMembership(records.map(record => member(record, revokedUrls)));
+export function encodeIncidentMembership(records: readonly IncidentRecord[], revokedUrls: ReadonlySet<string>, accessScope: AccessScope): Promise<Membership> {
+  return encodeMembership(records.map(record => member(record, revokedUrls)), accessScope);
 }
 
 async function membershipKey(json: string): Promise<string> {
@@ -161,16 +161,34 @@ async function membershipKey(json: string): Promise<string> {
   return MEMBERSHIP_PREFIX + bytesToBase64Url(new Uint8Array(digest));
 }
 
-async function encodeMembership(members: readonly Member[]): Promise<Membership> {
+async function encodeMembership(members: readonly Member[], accessScope: AccessScope): Promise<Membership> {
   const json = JSON.stringify(members);
   // Reserve room for both cursor envelopes, including base64 expansion and HMAC.
-  if (new TextEncoder().encode(json).length <= 1800) return { members };
+  const size = new TextEncoder().encode(json).length;
+  if (size > 256 * 1024) {
+    throw new ValidationError([{ field: 'filter', description: 'Incident selection too large. Narrow the area or time range.' }]);
+  }
+  if (size <= 1800) return { members };
   const stream = new Response(json).body!.pipeThrough(new CompressionStream('gzip'));
   const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
   if (bytes.length <= 1350) return { compressed: btoa(String.fromCharCode(...bytes)) };
 
   const key = await membershipKey(json);
-  if (!await setCachedJson(key, members, SYNC_CHECKPOINT_TTL_MS / 1000)) {
+  // One extra hour permits reuse without extending the lifetime of old keys indefinitely.
+  const ttl = SYNC_CHECKPOINT_TTL_MS / 1000;
+  const [existing] = await runRedisPipeline([['TTL', key]]);
+  if (typeof existing?.result !== 'number') throw new Error('Unable to persist incident checkpoint membership');
+  if (existing.result > ttl) return { key };
+
+  // Charge new or renewed state before writing. Concurrent misses can overcharge,
+  // but cannot exceed the 4 MiB hourly allocation for this authenticated principal.
+  const budget = await membershipKey(JSON.stringify(['budget', accessScope.principalScope, Math.floor(Date.now() / 3600000)]));
+  const [used, expiry] = await runRedisPipeline([['INCRBY', budget, size], ['EXPIRE', budget, 7200]]);
+  if (typeof used?.result !== 'number' || expiry?.result !== 1) throw new Error('Unable to persist incident checkpoint membership');
+  if (used.result > 4 * 1024 * 1024) {
+    throw new ValidationError([{ field: 'filter', description: 'Hourly incident checkpoint storage limit reached. Narrow the selection or retry next hour.' }]);
+  }
+  if (!await setCachedJson(key, members, ttl + 3600)) {
     throw new Error('Unable to persist incident checkpoint membership');
   }
   return { key };
@@ -358,7 +376,7 @@ export async function paginateIncidentsSnapshot(
     : matchedRecords.filter(record => record.timestamps.firstSeenAt <= snapshotAt)
       .sort((a, b) => compareSnapshotOrder(a, b, filter.timeField))
       .map(record => member(record, revokedUrls));
-  const membership = activeCursor?.membership ?? await encodeMembership(frozen);
+  const membership = activeCursor?.membership ?? await encodeMembership(frozen, accessScope);
   const current = new Map<string, IncidentRecord>(matchedRecords.map(record => [record.id, record]));
   const pageRecords: IncidentRecord[] = [];
   let offset = activeCursor?.offset ?? 0;
@@ -653,7 +671,7 @@ export async function computeIncidentChanges(
     ...(checkpoint.timeField ? { timeField: checkpoint.timeField } : {}),
     ...(checkpoint.fromMs !== undefined ? { fromMs: checkpoint.fromMs } : {}),
     ...(checkpoint.toMs !== undefined ? { toMs: checkpoint.toMs } : {}),
-    membership: await encodeMembership([...previous.values()]),
+    membership: await encodeMembership([...previous.values()], accessScope),
     issuedAt: nowMs,
     expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
   });
