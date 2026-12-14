@@ -2180,7 +2180,7 @@ export class EventHandlerManager implements AppModule {
       this.missionDataRefreshTimer = null;
     }
     const previousMapLayers = { ...this.ctx.mapLayers };
-    this.ctx.panelSettings = structuredClone(snapshot.panelSettings);
+    this.ctx.panelSettings = this.limitMissionPanels(structuredClone(snapshot.panelSettings));
     this.ctx.mapLayers = { ...snapshot.mapLayers };
     saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);

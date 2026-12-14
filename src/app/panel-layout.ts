@@ -2316,7 +2316,9 @@ export class PanelLayoutManager implements AppModule {
   }
 
   public restoreActiveTabFocus(scope: TabScope | null): void {
-    this.setActiveTabFocus(scope, { suppressSuccessToast: true });
+    this.focusMap().keepMapView(() => {
+      this.setActiveTabFocus(scope, { suppressSuccessToast: true });
+    });
   }
 
   /** Say a focus needs a plan this account lacks (a gated mission preset). */

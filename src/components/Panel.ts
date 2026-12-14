@@ -327,7 +327,7 @@ export class Panel {
         if (Panel.activeTooltipClose === closeTooltip) {
           Panel.activeTooltipClose = null;
         }
-        if (restoreFocus && infoBtn.isConnected && this.isVisibleToUser()) {
+        if (restoreFocus && infoBtn.isConnected && this.element.isConnected && !this.element.classList.contains('hidden')) {
           infoBtn.focus();
         }
       };
