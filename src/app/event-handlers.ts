@@ -2025,17 +2025,18 @@ export class EventHandlerManager implements AppModule {
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
     if (priorSnapshot) {
+      const runUndo = () => {
+        if (this.ctx.isDestroyed) return;
+        if ((this.callbacks.getActiveTabId?.() ?? null) !== priorTabId) {
+          showToast('Switch back to the original tab to undo', 8000, { label: 'Undo', onClick: runUndo });
+          return;
+        }
+        this.restoreMissionDashboardState(priorSnapshot);
+        showToast('Previous layout restored');
+      };
       showToast(`Mission preset applied: ${applied.preset.label}`, 8000, {
         label: 'Undo',
-        onClick: () => {
-          if (this.ctx.isDestroyed) return;
-          if ((this.callbacks.getActiveTabId?.() ?? null) !== priorTabId) {
-            showToast('Switch back to the original tab to undo');
-            return;
-          }
-          this.restoreMissionDashboardState(priorSnapshot);
-          showToast('Previous layout restored');
-        },
+        onClick: runUndo,
       });
     } else {
       showToast(`Mission preset applied: ${applied.preset.label}`);
@@ -2117,7 +2118,7 @@ export class EventHandlerManager implements AppModule {
       presetId: loadStoredMissionPreset()?.id ?? null,
       mapView: (mapState?.view ?? 'global') as MapView,
       mapZoom: mapState?.zoom ?? 2,
-      mapCenter: this.ctx.map?.getCenter?.() ?? null,
+      mapCenter: publishedMapCentre(this.ctx.map?.getCenter?.() ?? null, window.location.href),
       timeRange: mapState?.timeRange ?? '7d',
     };
   }
@@ -2223,17 +2224,18 @@ export class EventHandlerManager implements AppModule {
     this.callbacks.syncDataFreshnessWithLayers();
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
+    const runUndo = () => {
+      if (this.ctx.isDestroyed) return;
+      if ((this.callbacks.getActiveTabId?.() ?? null) !== priorTabId) {
+        showToast('Switch back to the original tab to undo', 8000, { label: 'Undo', onClick: runUndo });
+        return;
+      }
+      this.restoreMissionDashboardState(priorSnapshot);
+      showToast('Previous layout restored');
+    };
     showToast('Mission preset reset', 8000, {
       label: 'Undo',
-      onClick: () => {
-        if (this.ctx.isDestroyed) return;
-        if ((this.callbacks.getActiveTabId?.() ?? null) !== priorTabId) {
-          showToast('Switch back to the original tab to undo');
-          return;
-        }
-        this.restoreMissionDashboardState(priorSnapshot);
-        showToast('Previous layout restored');
-      },
+      onClick: runUndo,
     });
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
