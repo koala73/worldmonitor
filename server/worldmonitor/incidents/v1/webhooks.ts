@@ -127,6 +127,7 @@ export interface IncidentWebhookDeliverDeps {
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly randomId?: () => string;
+  readonly stopAt?: number;
   readonly reserveDelivery?: () => Promise<boolean>;
   readonly saveProgress?: (sub: IncidentWebhookSubscription) => Promise<void>;
   readonly retryPolicy?: Partial<IncidentWebhookRetryPolicy>;
@@ -651,6 +652,8 @@ export async function dispatchIncidentWebhookCycle(
     // Persist it before attempting the next event, even when the next POST fails.
     const filter = { ...sub.filter, pageSize: 1 };
     for (let i = 0; i < sub.filter.pageSize; i++) {
+      // Finish in-flight acknowledgements, then resume at the saved checkpoint next run.
+      if (deps.stopAt !== undefined && now() >= deps.stopAt) break;
       let built: BuildIncidentWebhookEventsResult;
       try {
         if (!active.checkpoint && !snapshot.storeUnavailable && active.state.enabled

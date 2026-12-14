@@ -1131,3 +1131,36 @@ it('dispatches enabled notification rules through the default store, signed pinn
   assert.deepEqual(JSON.parse(progress).countries, ['FR']);
   assert.equal(progressByKey.size, 1);
 });
+
+it('isolates slow receivers, bounds concurrency and leaves retries for the next run', async () => {
+  const filter = parseChangeFilter({ countries: ['FR'] });
+  const checkpoint = await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW);
+  const rules = Array.from({ length: 8 }, (_, i) => ({
+    subscriptionId: String(i), userId: String(i), signingSecret: 'secret', webhookUrl: 'https://receiver.example/' + i,
+    accessScope: COMMERCIAL_SCOPE, filter, checkpoint,
+    state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+  }));
+  let active = 0, peak = 0, calls = 0;
+  const snapshot = makeSnapshot([makeIncident({ id: 'fr', updatedAt: BASE_NOW + 1 })]);
+  const deps = {
+    now: () => BASE_NOW + 2, loadSubscriptions: async () => rules, saveSubscriptions: async () => {},
+    dataSource: { loadSnapshot: async () => snapshot },
+    fetchImpl: async () => {
+      peak = Math.max(peak, ++active);
+      calls++;
+      await new Promise(resolve => setTimeout(resolve, 10));
+      active--;
+      return new Response(null, { status: 503 });
+    },
+  };
+  const result = await runIncidentWebhookDispatch(deps);
+  assert.ok(peak > 1 && peak <= 4);
+  assert.equal(calls, rules.length);
+  assert.equal(result.summaries.length, rules.length);
+  assert.ok(result.summaries.every((s: { nextCheckpoint: string }) => s.nextCheckpoint === checkpoint));
+  let time = BASE_NOW;
+  await assert.rejects(runIncidentWebhookDispatch({ ...deps, now: () => time,
+    loadSubscriptions: async () => { time += 250_000; return rules; },
+  }), AggregateError);
+  assert.equal(calls, rules.length);
+});

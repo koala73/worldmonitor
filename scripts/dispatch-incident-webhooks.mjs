@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { readCachedJson, setCachedJson } from '../server/_shared/redis.ts';
@@ -89,6 +89,7 @@ async function postWebhook(url, init) {
 
 export async function runIncidentWebhookDispatch(opts = {}) {
   const now = opts.now ?? Date.now;
+  const deadline = now() + 240_000;
   const dataSource = opts.dataSource ?? getIncidentDataSource();
   const rules = opts.loadSubscriptions ? await opts.loadSubscriptions()
     : (await require('./notification-relay.cjs').fetchEnabledRules()).filter(rule =>
@@ -99,16 +100,21 @@ export async function runIncidentWebhookDispatch(opts = {}) {
 
   const summaries = [];
   const failures = [];
-  for (const rule of rules) {
+  // Rotate the first rule so a saturated run cannot always defer the same tail.
+  const start = randomInt(rules.length);
+  let next = 0;
+  async function dispatchRule(rule) {
     try {
       const sub = opts.loadSubscriptions ? rule : await subscriptionFor(rule);
-      if (!sub) continue;
+      if (!sub) return;
       if (!opts.loadSubscriptions && !sub.state.enabled) {
         await saveProgress(sub);
-        continue;
+        return;
       }
+      const stopAt = Math.min(deadline, now() + 30_000);
       const result = await dispatchIncidentWebhookCycle([sub], snapshot, {
-        now, sleep: opts.sleep, retryPolicy: opts.retryPolicy,
+        now, sleep: opts.sleep, retryPolicy: opts.retryPolicy ?? { maxAttempts: 1 },
+        stopAt,
         fetchImpl: opts.fetchImpl ?? postWebhook,
         reserveDelivery: opts.loadSubscriptions ? undefined : async () => {
           const { tryReserveRelayWebhookSlot } = require('./notification-relay.cjs');
@@ -122,6 +128,13 @@ export async function runIncidentWebhookDispatch(opts = {}) {
       failures.push(error);
     }
   }
+  async function worker() {
+    while (next < rules.length && now() < deadline) {
+      await dispatchRule(rules[(start + next++) % rules.length]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, rules.length) }, worker));
+  if (next < rules.length) failures.push(new Error('Incident webhook run budget exhausted'));
   if (failures.length) throw new AggregateError(failures, 'Incident webhook dispatch failed');
   return { summaries, snapshotUnavailable: false };
 }
