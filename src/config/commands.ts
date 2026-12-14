@@ -1,6 +1,5 @@
 import type { MapLayers } from '@/types';
 import { CURATED_COUNTRIES } from '@/config/countries';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 // boundary-ignore: commands are built lazily at runtime via getAllCommands()
 import { getCurrentLanguage, getCurrentLanguageTag, t } from '@/services/i18n';
 import { toFlagEmoji } from '@/utils/country-flag';
@@ -34,10 +33,9 @@ export const LAYER_KEY_MAP: Record<string, keyof MapLayers> = {
   natural: 'natural',
 };
 
-// Orbital Watch ships dark (#10710).
-const ORBITAL_COMMANDS: Command[] = ORBITAL_WATCH_ENABLED
-  ? [{ id: 'orbital:search', keywords: ['satellite passes', 'satellite imagery', 'which satellites', 'imaged here', 'orbital watch', 'satellite lookup'], label: 'Satellite passes: find a place', icon: '\u{1F6F0}\uFE0F', category: 'actions' }]
-  : [];
+const ORBITAL_COMMANDS: Command[] = [
+  { id: 'orbital:search', keywords: ['satellite passes', 'satellite imagery', 'which satellites', 'imaged here', 'orbital watch', 'satellite lookup'], label: 'Satellite passes: find a place', icon: '\u{1F6F0}\uFE0F', category: 'actions' },
+];
 
 export const COMMANDS: Command[] = [
   // Navigation (region switching)

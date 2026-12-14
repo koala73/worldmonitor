@@ -588,7 +588,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(JSON.stringify(queried)).not.toContain("user_sub_1");
   });
 
-  test("#11508 wm-analyst-adoption & #10455 live-news-bloomberg-hls evaluate thresholds and Convex active subscribers accurately", async () => {
+  test("#11508 Analyst historical counts and #10455 HLS thresholds", async () => {
     const subs: ActivePayingSubscribersSummary = {
       asOfMs: ANALYST_ADOPTION_FINAL_MS,
       activePayingCount: 50,
@@ -602,8 +602,8 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       { asOfMs: ANALYST_ADOPTION_FINAL_MS, ageMs: 0, stale: false },
     );
 
-    // Analyst PASS (>=10% once-per-session locked-panel gate-hit exposure + paid questions > 0)
-    const analystPass = evaluateWmAnalystAdoption(
+    // A large gate event count cannot establish exposure among unique non-paying sessions.
+    const analystHighGateCount = evaluateWmAnalystAdoption(
       makeUmamiResult(
         { "analyst-question-sent": 85, "analyst-entry-click": 400, "gate-hit": 300 },
         {
@@ -620,12 +620,22 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       subsRes,
       { period: "2026-W51", now: ANALYST_ADOPTION_FINAL_MS + 1000 },
     );
-    expect(analystPass.verdict).toBe("PASS");
-    expect(analystPass.phase).toBe("final");
-    expect(analystPass.primaryNumeric).toBeCloseTo(10.4, 1);
+    expect(analystHighGateCount.verdict).toBe("INCONCLUSIVE");
+    expect(analystHighGateCount.phase).toBe("final");
+    expect(analystHighGateCount.primaryNumeric).toBeNull();
+    expect(analystHighGateCount.cause).toContain("Historical comparison unavailable");
+    expect(analystHighGateCount.snapshot).toMatchObject({
+      dashboardVisits: 2500,
+      questionsTotal: 85,
+      entryClicksTotal: 400,
+      chatAnalystGateHits: 260,
+      uniqueNonPayingSessions: null,
+      successfulOpens: null,
+      distinctPayingAskers: null,
+    });
     expect(ANALYST_USAGE_PROPERTY_SPLITS).toContainEqual({ event: "analyst-entry-click", propertyName: "surface" });
     expect(ANALYST_USAGE_PROPERTY_SPLITS).toContainEqual({ event: "analyst-entry-click", propertyName: "angle" });
-    const analystFacts = analystPass.detailSlots.find((s) => s.kind === "facts");
+    const analystFacts = analystHighGateCount.detailSlots.find((s) => s.kind === "facts");
     expect(analystFacts?.kind === "facts" ? analystFacts.rows.find((r) => r.label === "Entry surfaces")?.value : "").toBe(
       "command-palette=40 · floating-hud=290 · mobile-strip=70",
     );
@@ -633,7 +643,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       "open=310 · risks=30 · situation=60",
     );
 
-    // Exposure >= 10% with 0 questions reports missing question telemetry (not "below pass line")
+    // A complete source with zero recorded sends still cannot score adoption.
     const analystZeroQ = evaluateWmAnalystAdoption(
       makeUmamiResult(
         { "analyst-question-sent": 0, "analyst-entry-click": 100, "gate-hit": 500 },
@@ -644,7 +654,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       { period: "2026-W51", now: ANALYST_ADOPTION_FINAL_MS + 1000 },
     );
     expect(analystZeroQ.verdict).toBe("INCONCLUSIVE");
-    expect(analystZeroQ.cause).toContain("0 analyst-question-sent");
+    expect(analystZeroQ.snapshot).toMatchObject({ questionsTotal: 0, distinctPayingAskers: null });
 
     // Incomplete path coverage MUST block PASS/KILL and return INCONCLUSIVE running
     const incompleteAnalystUmami = makeUmamiResult(
@@ -666,9 +676,26 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(analystIncomplete.verdict).toBe("INCONCLUSIVE");
     expect(analystIncomplete.phase).toBe("running");
     expect(analystIncomplete.needsAction).toBe(true);
+    expect(analystIncomplete.snapshot).toMatchObject({ dashboardVisits: null, entryClicksTotal: null });
 
-    // Repeat dock opens (e.g. 50 sessions * 4 opens = 200 entry clicks) MUST NOT inflate
-    // session share to PASS when once-per-session locked gate-hits are only 50/2000 (2.5%)
+    const emptyUmami = makeUmamiResult({}, {}, {
+      "/dashboard": { visits: 0, visitors: 0, pageviews: 0 },
+    });
+    const finalOpts = { period: "2026-12-14", now: ANALYST_ADOPTION_FINAL_MS };
+    const analystEmpty = evaluateWmAnalystAdoption(emptyUmami, subsRes, finalOpts);
+    expect(analystEmpty.verdict).toBe("INCONCLUSIVE");
+    expect(analystEmpty.primaryNumeric).toBeNull();
+    expect(analystEmpty.snapshot).toMatchObject({ dashboardVisits: 0, successfulOpens: null });
+
+    const analystIncompleteSubs = evaluateWmAnalystAdoption(
+      emptyUmami,
+      { ...subsRes, value: { ...subs, truncated: true } },
+      finalOpts,
+    );
+    expect(analystIncompleteSubs.phase).toBe("running");
+    expect(analystIncompleteSubs.snapshot).toMatchObject({ dashboardVisits: 0, activePayingCount: null });
+
+    // Repeat attempts, failed attempts and reloads have no joinable IDs in these totals.
     const analystNoInflation = evaluateWmAnalystAdoption(
       makeUmamiResult(
         { "analyst-question-sent": 20, "analyst-entry-click": 200, "gate-hit": 50 },
@@ -681,11 +708,12 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       subsRes,
       { period: "2026-W51", now: ANALYST_ADOPTION_FINAL_MS + 1000 },
     );
-    expect(analystNoInflation.verdict).toBe("KILL");
+    expect(analystNoInflation.verdict).toBe("INCONCLUSIVE");
     expect(analystNoInflation.phase).toBe("final");
-    expect(analystNoInflation.primaryNumeric).toBeCloseTo(2.5, 1);
+    expect(analystNoInflation.primaryNumeric).toBeNull();
+    expect(analystNoInflation.snapshot).toMatchObject({ entryClicksTotal: 200, successfulOpens: null });
 
-    // Mid-window (day 3 of 14) exposure <= 5.6% MUST stay INCONCLUSIVE (running) — never fire premature KILL alert
+    // The historical readout waits for the full window before requesting a decision.
     const analystMidWindow = evaluateWmAnalystAdoption(
       makeUmamiResult(
         { "analyst-question-sent": 32, "analyst-entry-click": 821, "gate-hit": 1487 },

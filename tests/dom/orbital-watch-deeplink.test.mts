@@ -10,7 +10,6 @@ vi.mock('@/config/desktop-runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config/desktop-runtime')>()),
   isDesktopRuntime: () => desktop.value,
 }));
-vi.mock('@/config/orbital-watch-flag', () => ({ ORBITAL_WATCH_ENABLED: true }));
 // The timeline's event context reads the dashboard's point-free global feeds; these tests count search requests only.
 vi.mock('@/services/orbital/point-context', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/orbital/point-context')>()),

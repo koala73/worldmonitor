@@ -163,8 +163,7 @@ const SITE_SCHEMA = {
 };
 
 /**
- * The orbital REST endpoints answer 404 unless ORBITAL_WATCH_ENABLED=true (#10710),
- * so the tools are listed only while the feature is launched (#10721, #10768).
+ * Orbital Watch MCP tools, published at launch (#10721, #10768).
  * Turning it off again means setting this false, regenerating the server card and
  * docs, and bumping SERVER_VERSION.
  */

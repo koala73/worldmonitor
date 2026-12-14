@@ -32,8 +32,10 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 
 import { ensureHydrated } from '../src/services/bootstrap.ts';
 import { bootstrapTierKeyNames } from '../shared/bootstrap-tier-keys.js';
+import { classifyPublicBootstrapUrl } from '../api/_bootstrap-public-tier.js';
 
 const ON_DEMAND = new Set(bootstrapTierKeyNames('on-demand'));
+const SLOW = new Set(bootstrapTierKeyNames('slow'));
 
 const originalFetch = globalThis.fetch;
 let requested: string[] = [];
@@ -43,9 +45,10 @@ beforeEach(() => {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     requested.push(url);
-    // Mirror production: the public URL only serves on-demand keys.
-    const key = new URL(url, 'https://api.worldmonitor.app').searchParams.get('keys') ?? '';
-    if (!ON_DEMAND.has(key)) {
+    // Mirror production: reuse the server's public single-key classifier.
+    const parsed = new URL(url, 'https://api.worldmonitor.app');
+    const key = parsed.searchParams.get('keys') ?? '';
+    if (classifyPublicBootstrapUrl(parsed)?.authKind !== 'public-on-demand') {
       return new Response(JSON.stringify({ error: 'API key required' }), { status: 401 });
     }
     return new Response(JSON.stringify({ data: { [key]: { ok: true } } }), {
@@ -124,6 +127,13 @@ describe('ensureHydrated public on-demand key guard (WORLDMONITOR-XP)', () => {
     assert.deepEqual(await ensureHydrated('idmcIduDisplacement'), { ok: true });
     assert.equal(requested.length, 1);
     assert.match(requested[0] ?? '', /\/api\/bootstrap\?keys=idmcIduDisplacement&public=1$/);
+  });
+
+  it('refreshes the slow-tier ucdpEvents projection through its public single-key URL (#12508)', async () => {
+    assert.equal(SLOW.has('ucdpEvents'), true, 'ucdpEvents must stay in the slow tier for initial boot and the CLI');
+    assert.deepEqual(await ensureHydrated('ucdpEvents'), { ok: true });
+    assert.equal(requested.length, 1);
+    assert.match(requested[0] ?? '', /\/api\/bootstrap\?keys=ucdpEvents&public=1$/);
   });
 
   it('aborts the in-flight on-demand fetch when its sole caller aborts, and keeps shared fetches alive for remaining waiters', async () => {

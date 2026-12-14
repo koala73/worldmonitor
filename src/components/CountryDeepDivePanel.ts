@@ -1584,9 +1584,10 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     this.renderReservoirContext();
     this.rerenderWaterEvidence();
     // Asked on every update: the loader reuses its predictions for an hour and recomputes once one has elapsed.
-    if (!this.reservoirNextPassesInFlight) {
+    // Skipped in hosted plugin mode, where direct orbital RPC fetches are unmanaged.
+    if (this.source?.mode !== 'host' && !this.reservoirNextPassesInFlight) {
       this.reservoirNextPassesInFlight = true;
-      // Lazy: the loader returns null unless ORBITAL_WATCH_ENABLED, and keeps orbit code out of the brief's chunk.
+      // Lazy: keeps orbit code out of the brief's chunk.
       const signal = this.signal;
       void import('@/services/climate/reservoir-context-loader').then(({ loadReservoirNextPasses }) => loadReservoirNextPasses(STRATEGIC_RESERVOIR_SITES, { signal })).then((passes) => {
         // An aborted wait resolves null for a country or panel that is gone, not an answer to store.
