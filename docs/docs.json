@@ -1451,6 +1451,30 @@
       "destination": "/global-procurement-intelligence"
     },
     {
+      "source": "/api",
+      "destination": "/api-reference"
+    },
+    {
+      "source": "/zh/mcp",
+      "destination": "/zh/mcp-overview"
+    },
+    {
+      "source": "/self-hosting/llm-configuration",
+      "destination": "/self-hosting"
+    },
+    {
+      "source": "/ai-configuration",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/webhooks",
+      "destination": "/api-notifications"
+    },
+    {
+      "source": "/troubleshooting",
+      "destination": "/support"
+    },
+    {
       "source": "/zh/docs/getting-started",
       "destination": "/zh/getting-started"
     },

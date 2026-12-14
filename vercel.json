@@ -130,6 +130,7 @@
     { "source": "/compare/:slug([a-z0-9-]+)", "destination": "/compare/:slug/", "permanent": true },
     { "source": "/compare", "destination": "/compare/", "permanent": true },
     { "source": "/sources", "destination": "/sources/", "permanent": true },
+    { "source": "/docs/sources", "destination": "/sources/", "permanent": true },
     { "source": "/reference/changelog", "destination": "/reference/changelog/", "permanent": true },
     { "source": "/contact", "destination": "/docs/support", "permanent": false },
     { "source": "/support", "destination": "/docs/support", "permanent": false },
