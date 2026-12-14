@@ -431,9 +431,10 @@ describe('Pre-dashboard-cap report retention (#12533)', () => {
     assert.equal(readCorr.reports.length, 1);
     assert.equal(readCorr.reports[0]!.revision, 2);
 
-    // 3. Exact publisher retention TTL never exceeds retentionDays (7 days = 604800s)
-    const ttl = computeDayBucketTtlSeconds('2026-12-14', 7, day2Ms);
-    assert.ok(ttl > 0 && ttl <= 7 * 86400, `TTL ${ttl}s must stay within 7-day publisher retention limit`);
+    // 3. Bucket TTL is anchored to UTC day end so 23:55Z items survive their full 7 days, while never extending past dayEnd + 7d
+    const lateDayMs = Date.parse('2026-12-14T23:55:00Z');
+    const ttl = computeDayBucketTtlSeconds('2026-12-14', 7, lateDayMs);
+    assert.ok(ttl >= 7 * 86400 && ttl <= 8 * 86400, `TTL ${ttl}s must cover full 7d window for 23:55Z items without unbounded extension`);
 
     // Read path enforces item retentionDays even if bucket has not expired yet
     const afterExpiry = await readRetainedReports({ sourceIds: [source.sourceId], retentionDays: 14 }, store, {
@@ -442,7 +443,19 @@ describe('Pre-dashboard-cap report retention (#12533)', () => {
     });
     assert.equal(afterExpiry.reports.length, 0);
 
-    // 4. Pathological unclosed XML tags complete immediately in linear time (no ReDoS)
+    // 4. Dotted Turkish İ before an item never shifts UTF-16 slice offsets, and pathological unclosed tags run in linear time
+    const dottedXml = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+      <title>Dépêche İstanbul</title>
+      <item>
+        <title>Alerte après İstanbul</title>
+        <link>https://www.ici.fr/infos/after-istanbul</link>
+        <pubDate>${new Date(day2Ms - 60_000).toUTCString()}</pubDate>
+      </item>
+    </channel></rss>`;
+    const dottedParsed = parseFeedReportsForRetention(dottedXml, source, { nowMs: day2Ms });
+    assert.equal(dottedParsed.candidates.length, 1);
+    assert.equal(dottedParsed.candidates[0]!.canonicalUrl, 'https://www.ici.fr/infos/after-istanbul');
+
     const adversarialXml = `<rss><channel>${'<item><title>x'.repeat(2000)}</channel></rss>`;
     const startMs = Date.now();
     const advParsed = parseFeedReportsForRetention(adversarialXml, source, { nowMs: day2Ms });

@@ -298,14 +298,18 @@ export function parseSourceTimestamp(
 
 const MAX_XML_BYTES = 1_500_000;
 
+function asciiLower(s: string): string {
+  return s.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
+}
+
 function isTagBoundaryChar(ch: string | undefined): boolean {
   return ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '/';
 }
 
 function scanXmlBlocks(xml: string, tagName: string): string[] {
-  const lower = xml.toLowerCase();
-  const openToken = `<${tagName.toLowerCase()}`;
-  const closeToken = `</${tagName.toLowerCase()}>`;
+  const lower = asciiLower(xml);
+  const openToken = `<${asciiLower(tagName)}`;
+  const closeToken = `</${asciiLower(tagName)}>`;
   const blocks: string[] = [];
   let cursor = 0;
   while (cursor < lower.length) {
@@ -331,9 +335,9 @@ function scanXmlBlocks(xml: string, tagName: string): string[] {
 }
 
 function extractXmlTag(block: string, tag: string): string {
-  const lower = block.toLowerCase();
-  const openToken = `<${tag.toLowerCase()}`;
-  const closeToken = `</${tag.toLowerCase()}>`;
+  const lower = asciiLower(block);
+  const openToken = `<${asciiLower(tag)}`;
+  const closeToken = `</${asciiLower(tag)}>`;
   let cursor = 0;
   while (cursor < lower.length) {
     const start = lower.indexOf(openToken, cursor);
@@ -357,8 +361,8 @@ function extractXmlTag(block: string, tag: string): string {
 }
 
 function extractAttrValue(tagText: string, attrName: string): string {
-  const lower = tagText.toLowerCase();
-  const token = `${attrName.toLowerCase()}=`;
+  const lower = asciiLower(tagText);
+  const token = `${asciiLower(attrName)}=`;
   let cursor = 0;
   while (cursor < lower.length) {
     const idx = lower.indexOf(token, cursor);
@@ -381,7 +385,7 @@ function extractAttrValue(tagText: string, attrName: string): string {
 }
 
 function extractAtomLink(block: string): string {
-  const lower = block.toLowerCase();
+  const lower = asciiLower(block);
   let fallback = '';
   let cursor = 0;
   while (cursor < lower.length) {
@@ -566,10 +570,12 @@ function buildNormalizedRevokedUrlSet(urls: ReadonlySet<string>): Set<string> {
 export function computeDayBucketTtlSeconds(utcDay: string, retentionDays: number, nowMs: number): number {
   const clampedDays = Math.max(1, Math.min(retentionDays, MAX_RETENTION_DAYS));
   const dayStartMs = Date.parse(`${utcDay}T00:00:00.000Z`);
-  if (Number.isNaN(dayStartMs)) return clampedDays * 86400;
-  const expiresAtMs = dayStartMs + clampedDays * DAY_MS;
+  if (Number.isNaN(dayStartMs)) return (clampedDays + 1) * 86400;
+  // Expire relative to the end of the bucket's UTC day so items published near 23:59Z
+  // survive their full retentionDays; readRetainedReports enforces exact per-item cutoff.
+  const expiresAtMs = dayStartMs + (clampedDays + 1) * DAY_MS;
   const remainingSec = Math.floor((expiresAtMs - nowMs) / 1000);
-  return Math.max(60, Math.min(remainingSec, clampedDays * 86400));
+  return Math.max(60, Math.min(remainingSec, (clampedDays + 1) * 86400));
 }
 
 export async function ingestReports(
