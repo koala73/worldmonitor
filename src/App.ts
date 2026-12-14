@@ -378,8 +378,8 @@ export class App {
     },
     isSignInReady: () => isClerkReady(),
     openSignIn: () => this.state.authModal?.open(),
-    openTrialConfirm: (userId) => {
-      void this.openDigestTrialConfirm(userId);
+    openTrialConfirm: (userId, source) => {
+      void this.openDigestTrialConfirm(userId, undefined, source ?? 's0');
     },
   });
   private unsubDigestTrialIntent: (() => void) | null = null;
@@ -389,7 +389,7 @@ export class App {
   private async openDigestTrialConfirm(
     userId: string,
     countryCode?: string,
-    source: 's0' | 'soft_wall' = 's0',
+    source: 's0' | 's1' | 'soft_wall' = 's0',
     beatId?: BeatId,
   ): Promise<void> {
     const reservation = this.digestTrialD0Reservation ?? reserveD0Prompt();
@@ -404,7 +404,7 @@ export class App {
       ({ mountSignupLifecycleOverlay } = await import('@/components/SignupLifecycleOverlay'));
     } catch (err) {
       console.warn('[signup-lifecycle] failed to load trial confirmation overlay', err);
-      if (source === 's0') this.digestTrialIntent.restore();
+      if (source === 's0' || source === 's1') this.digestTrialIntent.restore();
       this.digestTrialD0Reservation?.release();
       this.digestTrialD0Reservation = null;
       return;
@@ -418,7 +418,12 @@ export class App {
     }
     const emailVerified = getAuthState().user?.emailVerified === true;
     const overlay = mountSignupLifecycleOverlay({
-      mode: source === 'soft_wall' ? 'soft-wall-confirm' : 's0-confirm',
+      mode:
+        source === 'soft_wall'
+          ? 'soft-wall-confirm'
+          : source === 's1'
+            ? 's1-confirm'
+            : 's0-confirm',
       emailVerified,
       recentCountryCode: beatId ? null : (countryCode ?? getLastViewedCountry()?.code ?? null),
       recentBeatId: beatId ?? null,

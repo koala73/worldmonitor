@@ -30,6 +30,12 @@ import {
 } from "./lifecycle/verification";
 
 export const DIGEST_TRIAL_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * Minimum account age before proactive in-app surfaces (Settings, soft-walls)
+ * advertise the cardless 7-day digest trial, matching the Day-2+ (`S1`) email
+ * delay so Day-0/Day-1 buyers hit paid Pro checkout without diversion.
+ */
+export const DIGEST_TRIAL_DAY2_DEFER_MS = 2 * 24 * 60 * 60 * 1000;
 const FOLLOWED_COUNTRY_SCAN_LIMIT = 200;
 export const DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS = Date.parse("2026-12-04T21:45:00Z");
 
@@ -175,17 +181,23 @@ export type MyDigestTrialStatus =
   | { state: "signed_out" }
   // No users row yet (a new account mid-signup): the client keeps the offer.
   | { state: "unknown" }
-  | { state: "eligible"; cohort?: "treatment" | "holdout"; lifecycleActive?: boolean }
+  | {
+      state: "eligible";
+      cohort?: "treatment" | "holdout";
+      lifecycleActive?: boolean;
+      day0Deferred?: boolean;
+    }
   | { state: "active" | "ended"; endsAt: number }
   | { state: "ineligible"; reason: Exclude<DigestTrialIneligibleReason, "TRIAL_ALREADY_USED"> };
 
 /**
- * What the S0 email's start-trial link (and Settings trial CTA) should show.
- * An account that already has a trial sees its dates instead of a second offer
- * that the mutation would refuse. Email verification is left to
- * `startDigestTrial` and the overlay. When eligible, `cohort` and
- * `lifecycleActive` are included so Settings keeps both `holdout` and
- * not-yet-enrolled accounts out of the CTA while the experiment is live.
+ * What lifecycle trial email links (`S1` / legacy `S0`) and the Settings trial
+ * CTA should show. An account that already has a trial sees its dates instead
+ * of a second offer that the mutation would refuse. Email verification is left
+ * to `startDigestTrial` and the overlay. When eligible, `cohort`,
+ * `lifecycleActive`, and `day0Deferred` (`firstSeenAt` < 48h old) are included
+ * so proactive in-app surfaces keep `holdout`, not-yet-enrolled, and Day-0/1
+ * accounts out of the cardless CTA while email deep-links remain redeemable.
  */
 export const getMyDigestTrialStatus = query({
   args: {},
@@ -196,17 +208,26 @@ export const getMyDigestTrialStatus = query({
     const email = typeof identity.email === "string" ? identity.email.trim().toLowerCase() : "";
     const eligibility = await isDigestTrialEligible(ctx, identity.subject, email, now);
     if (eligibility.eligible) {
-      const enrollment = await ctx.db
-        .query("lifecycleEnrollments")
-        .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
-        .first();
+      const [enrollment, userRow] = await Promise.all([
+        ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+          .first(),
+        ctx.db
+          .query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+          .first(),
+      ]);
       const lifecycleActive =
         process.env.LIFECYCLE_EMAILS_ENABLED === "true" &&
         now >= Math.max(DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS, getLifecycleLaunchCutoffMs());
+      const day0Deferred =
+        !userRow || now - userRow.firstSeenAt < DIGEST_TRIAL_DAY2_DEFER_MS;
       return {
         state: "eligible",
         ...(enrollment ? { cohort: enrollment.cohort } : {}),
         ...(lifecycleActive ? { lifecycleActive: true } : {}),
+        ...(day0Deferred ? { day0Deferred: true } : {}),
       };
     }
     if (eligibility.reason === "ACCOUNT_PRE_LAUNCH") {
@@ -228,7 +249,13 @@ export const getMyDigestTrialStatus = query({
 
 export const startDigestTrial = mutation({
   args: {
-    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings"), v.literal("soft_wall")),
+    source: v.union(
+      v.literal("d0"),
+      v.literal("s0"),
+      v.literal("s1"),
+      v.literal("settings"),
+      v.literal("soft_wall"),
+    ),
   },
   handler: async (
     ctx,

@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { api, internal } from "../_generated/api";
-import { DIGEST_TRIAL_DURATION_MS } from "../digestTrials";
+import { DIGEST_TRIAL_DAY2_DEFER_MS, DIGEST_TRIAL_DURATION_MS } from "../digestTrials";
 import { loadAlertCapabilities } from "../lib/alertCapabilities";
 
 const modules = import.meta.glob("../**/*.ts");
@@ -778,9 +778,12 @@ describe("7-day Pro digest trial (#11548)", () => {
       });
     });
     const authed = t.withIdentity(VERIFIED_USER);
-    expect(await authed.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({ state: "eligible" });
+    expect(await authed.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
+      state: "eligible",
+      day0Deferred: true,
+    });
 
-    await authed.mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    await authed.mutation(api.digestTrials.startDigestTrial, { source: "s1" });
     const endsAt = POST_LAUNCH_NOW + DIGEST_TRIAL_DURATION_MS;
     expect(await authed.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
       state: "active",
@@ -866,6 +869,7 @@ describe("7-day Pro digest trial (#11548)", () => {
     expect(await holdout.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
       state: "eligible",
       cohort: "holdout",
+      day0Deferred: true,
     });
 
     const treatment = t.withIdentity({
@@ -873,6 +877,14 @@ describe("7-day Pro digest trial (#11548)", () => {
       email: "treatment@example.org",
       emailVerified: true,
     });
+    expect(await treatment.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
+      state: "eligible",
+      cohort: "treatment",
+      day0Deferred: true,
+    });
+
+    // Once the account reaches Day 2 (>= 48h), day0Deferred clears for proactive surfaces.
+    vi.setSystemTime(POST_LAUNCH_NOW + DIGEST_TRIAL_DAY2_DEFER_MS);
     expect(await treatment.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
       state: "eligible",
       cohort: "treatment",

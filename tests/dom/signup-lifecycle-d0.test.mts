@@ -342,6 +342,9 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true });
     expect(await canOfferSettingsDigestTrial('user_offer_state')).toBe(true);
 
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true, day0Deferred: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
     query.mockResolvedValueOnce({ state: 'eligible', cohort: 'holdout', lifecycleActive: true });
     expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
 

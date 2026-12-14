@@ -22,9 +22,8 @@
 import { Panel } from './Panel';
 import { getClerkToken, clearClerkTokenCache } from '@/services/clerk';
 import { PanelGateReason, hasPremiumAccess, readClientEntitlementBelief } from '@/services/panel-gating';
-import { getAuthState, subscribeAuthState, type AuthSession } from '@/services/auth-state';
+import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import { getEntitlementState, onEntitlementChange } from '@/services/entitlements';
-import { isDesktopRuntime } from '@/services/desktop-runtime';
 import {
   classifyDenialResponse,
   isTransientDenial,
@@ -34,17 +33,8 @@ import {
   type PremiumDenialVerdict,
 } from '@/services/premium-denial';
 import { reportEntitlementDesync } from '@/services/entitlement-desync-telemetry';
-import { trackBriefThreadOpen, trackSoftWallCta } from '@/services/analytics';
-import {
-  recordSoftWallAttribution,
-  WM_LATEST_BRIEF_OPEN_TRIAL,
-  type LatestBriefOpenTrialDetail,
-} from '@/services/soft-wall';
+import { trackBriefThreadOpen } from '@/services/analytics';
 import { h, rawHtml, replaceChildren, clearChildren, trustedHtml, type TrustedHtml } from '@/utils/dom-utils';
-
-const WM_DIGEST_TRIAL_STARTED_EVENT = 'wm-digest-trial-started';
-const TRIAL_GATE_RETRY_MS = 4_000;
-const TRIAL_GATE_MAX_RETRIES = 2;
 
 interface LatestBriefReady {
   status: 'ready';
@@ -55,13 +45,11 @@ interface LatestBriefReady {
   /** Language of the brief the magazine link serves; "en" when no localized copy exists. */
   lang?: string;
   magazineUrl: string;
-  trialEndsAt?: number;
 }
 
 interface LatestBriefComposing {
   status: 'composing';
   issueDate: string;
-  trialEndsAt?: number;
 }
 
 type LatestBriefResponse = LatestBriefReady | LatestBriefComposing;
@@ -113,14 +101,6 @@ const COMPOSING_POLL_MS = 60_000;
  * resolves itself while a permanent one still terminates.
  */
 const MAX_TRANSIENT_DENIALS = 8;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function formatTrialDaysRemaining(endsAt: number, now = Date.now()): string {
-  const remainingMs = Math.max(0, endsAt - now);
-  const days = Math.ceil(remainingMs / DAY_MS);
-  if (days <= 1) return '7-day Pro trial · Last day';
-  return `7-day Pro trial · ${days} days left`;
-}
 
 export class LatestBriefPanel extends Panel {
   private refreshing = false;
@@ -130,20 +110,6 @@ export class LatestBriefPanel extends Panel {
   private unsubscribeAuth: (() => void) | null = null;
   private unsubscribeEntitlement: (() => void) | null = null;
   private onVisibility: (() => void) | null = null;
-  private onTrialStarted: EventListener | null = null;
-  private trialUserId: string | null = null;
-  private trialEndsAt: number | null = null;
-  private pendingExpiryResolutionUserId: string | null = null;
-  private trialExpiryTimerId: ReturnType<typeof setTimeout> | null = null;
-  private gateEvalSeq = 0;
-  private lastFreeGateAction: (() => void) | null = null;
-  private panelDestroyed = false;
-  /**
-   * Bounded re-check of the free-tier trial gate after a transient lookup
-   * failure (timeout / Convex error), so an active-trial user is not left on
-   * the upgrade CTA until they happen to switch tabs.
-   */
-  private trialGateRetryTimerId: ReturnType<typeof setTimeout> | null = null;
   /** Last Clerk user-id seen. Used to detect sign-in / sign-out transitions. */
   private lastUserId: string | null = null;
   /**
@@ -195,9 +161,6 @@ export class LatestBriefPanel extends Panel {
         return;
       }
       this.lastUserId = nextId;
-      this.clearTrialState();
-      this.lastFreeGateAction = null;
-      this.gateEvalSeq += 1;
       this.awaitingAccessSignal = false;
       this.inflightAbort?.abort();
       this.inflightAbort = null;
@@ -215,11 +178,6 @@ export class LatestBriefPanel extends Panel {
       // subscribes to auth-state at module load and drops its cache on
       // any id transition. No explicit call needed from the panel.
       if (nextId) {
-        // Clear any previous account's rendered brief immediately on direct
-        // account switch (A -> B) before gating or refresh settles.
-        if (!this.isLocked) {
-          this.renderLoading();
-        }
         void this.refresh();
       } else {
         // Sign-out. Don't leave the previous user's content on
@@ -237,78 +195,10 @@ export class LatestBriefPanel extends Panel {
     // the tab. Addresses the "composing → stays composing forever"
     // case where the composer completed while the tab was hidden.
     this.onVisibility = () => {
-      if (document.visibilityState !== 'visible') return;
-      if (this.isLocked && this.lastFreeGateAction && !isDesktopRuntime()) {
-        this.evaluateFreeTierTrialGate(this.lastFreeGateAction);
-        return;
-      }
-      void this.refresh();
+      if (document.visibilityState === 'visible') void this.refresh();
     };
     document.addEventListener('visibilitychange', this.onVisibility);
-    this.onTrialStarted = (event: Event) => {
-      const detail = (event as CustomEvent<{ userId?: unknown; endsAt?: unknown }>).detail;
-      const activeUserId = getAuthState().user?.id ?? null;
-      if (
-        !activeUserId ||
-        detail?.userId !== activeUserId ||
-        typeof detail.endsAt !== 'number' ||
-        detail.endsAt <= Date.now()
-      ) {
-        return;
-      }
-      this.setActiveTrial(activeUserId, detail.endsAt);
-      this.gateEvalSeq += 1;
-      if (this.isLocked) {
-        super.unlockPanel();
-      }
-      this.renderLoading();
-      void this.refresh();
-    };
-    window.addEventListener(WM_DIGEST_TRIAL_STARTED_EVENT, this.onTrialStarted);
     void this.refresh();
-  }
-
-  private clearTrialExpiryTimer(): void {
-    if (this.trialExpiryTimerId !== null) {
-      clearTimeout(this.trialExpiryTimerId);
-      this.trialExpiryTimerId = null;
-    }
-  }
-
-  private clearTrialState(clearPendingExpiry = true): void {
-    this.trialUserId = null;
-    this.trialEndsAt = null;
-    if (clearPendingExpiry) {
-      this.pendingExpiryResolutionUserId = null;
-    }
-    this.clearTrialExpiryTimer();
-  }
-
-  private setActiveTrial(userId: string, endsAt: number): void {
-    this.trialUserId = userId;
-    this.trialEndsAt = endsAt;
-    this.pendingExpiryResolutionUserId = null;
-    this.clearTrialExpiryTimer();
-    const delayMs = Math.min(Math.max(0, endsAt - Date.now()) + 1_000, 2_147_483_647);
-    this.trialExpiryTimerId = setTimeout(() => {
-      this.trialExpiryTimerId = null;
-      if (!this.panelDestroyed) {
-        void this.refresh();
-      }
-    }, delayMs);
-  }
-
-  private hasActiveDigestTrial(userId: string | null = getAuthState().user?.id ?? null): boolean {
-    return (
-      userId !== null &&
-      this.trialUserId === userId &&
-      this.trialEndsAt !== null &&
-      this.trialEndsAt > Date.now()
-    );
-  }
-
-  private hasBriefAccess(authState: AuthSession): boolean {
-    return hasPremiumAccess(authState) || this.hasActiveDigestTrial(authState.user?.id ?? null);
   }
 
   /**
@@ -335,27 +225,7 @@ export class LatestBriefPanel extends Panel {
     this.clearComposingPoll();
     // Check #1: gate before starting.
     const authState = getAuthState();
-    const currentUserId = authState.user?.id ?? null;
-    const trialJustExpired =
-      this.trialEndsAt !== null &&
-      this.trialUserId === currentUserId &&
-      this.trialEndsAt <= Date.now() &&
-      !hasPremiumAccess(authState);
-    if (trialJustExpired) {
-      if (this.lastFreeGateAction) {
-        this.clearTrialState();
-        super.showGatedCta(PanelGateReason.FREE_TIER, this.lastFreeGateAction);
-        return;
-      }
-      this.clearTrialState(false);
-      this.pendingExpiryResolutionUserId = currentUserId;
-      // Fall through to the canonical pre-fetch affirmative-denial / server denial path.
-    }
-    const resolvingExpiredTrial =
-      currentUserId !== null &&
-      this.pendingExpiryResolutionUserId === currentUserId &&
-      !hasPremiumAccess(authState);
-    if (this.isLocked || (!resolvingExpiredTrial && !this.hasBriefAccess(authState))) return;
+    if (this.isLocked || !hasPremiumAccess(authState)) return;
     // Per-user endpoint needs a Clerk userId. Desktop API key +
     // browser tester keys satisfy hasPremiumAccess but don't bind
     // to a Clerk user, so there's nothing to fetch.
@@ -386,11 +256,7 @@ export class LatestBriefPanel extends Panel {
     // a gate) locked legitimate Pro users out whenever the Convex
     // entitlement subscription was skipped or failed, which is a
     // worse failure mode.
-    if (
-      !this.hasActiveDigestTrial() &&
-      shouldSkipDoomedFetch(getEntitlementState() !== null, readClientEntitlementBelief(authState))
-    ) {
-      this.pendingExpiryResolutionUserId = null;
+    if (shouldSkipDoomedFetch(getEntitlementState() !== null, readClientEntitlementBelief(authState))) {
       this.renderUpgradeRequired();
       return;
     }
@@ -404,12 +270,8 @@ export class LatestBriefPanel extends Panel {
       // await (A→B) would otherwise paint user A's brief into user
       // B's session because getClerkToken caches for up to 50s
       // across account changes.
-      if (this.isLocked || (!resolvingExpiredTrial && !this.hasBriefAccess(getAuthState()))) return;
+      if (this.isLocked || !hasPremiumAccess(getAuthState())) return;
       if ((getAuthState().user?.id ?? null) !== requestUserId) return;
-      this.pendingExpiryResolutionUserId = null;
-      if (typeof data.trialEndsAt === 'number' && data.trialEndsAt > Date.now()) {
-        this.setActiveTrial(requestUserId, data.trialEndsAt);
-      }
       // We have data — retire any auto-retry countdown a previous transient
       // denial (entitlement_desync / access_denied) left armed, and refund the
       // retry budget so a later, unrelated desync gets its own full grace.
@@ -424,7 +286,7 @@ export class LatestBriefPanel extends Panel {
     } catch (err) {
       // AbortError comes from showGatedCta's abort() → render nothing.
       if ((err as { name?: string } | null)?.name === 'AbortError') return;
-      if (this.isLocked || (!resolvingExpiredTrial && !this.hasBriefAccess(getAuthState()))) return;
+      if (this.isLocked || !hasPremiumAccess(getAuthState())) return;
       if ((getAuthState().user?.id ?? null) !== requestUserId) return;
       // Terminal access errors render a CTA — retrying can't flip a
       // missing session or a genuinely free plan. Transient ones fall
@@ -438,11 +300,9 @@ export class LatestBriefPanel extends Panel {
         // a source-level regex — this branch is exactly where #5608 lived.
         switch (routeDenial(err.code, this.transientDenials, MAX_TRANSIENT_DENIALS)) {
           case 'sign_in':
-            this.pendingExpiryResolutionUserId = null;
             this.renderSignInRequired();
             return;
           case 'upgrade':
-            this.clearTrialState();
             this.renderUpgradeRequired();
             return;
           case 'give_up':
@@ -450,7 +310,6 @@ export class LatestBriefPanel extends Panel {
             // resolve and hasn't. An endless "verifying…" spinner is its own
             // kind of lie, and a permanently-contradicted client belief (a
             // stale Pro role on a free account) would spin here forever.
-            this.pendingExpiryResolutionUserId = null;
             this.renderDesyncExhausted();
             return;
           default:
@@ -499,157 +358,10 @@ export class LatestBriefPanel extends Panel {
    * three-gate sequence above.
    */
   public override showGatedCta(reason: PanelGateReason, onAction: () => void): void {
-    const seq = ++this.gateEvalSeq;
-    // If this signed-in free user already has an active 7-day Pro Daily Brief
-    // trial, keep LatestBriefPanel unlocked so they can read their brief on web.
-    if (reason === PanelGateReason.FREE_TIER && this.hasActiveDigestTrial()) {
-      this.lastFreeGateAction = onAction;
-      if (this.isLocked) {
-        super.unlockPanel();
-        this.renderLoading();
-        void this.refresh();
-      }
-      return;
-    }
-
     this.inflightAbort?.abort();
     this.inflightAbort = null;
     this.clearComposingPoll();
-    this.clearTrialState();
-    this.lastFreeGateAction = reason === PanelGateReason.FREE_TIER ? onAction : null;
     super.showGatedCta(reason, onAction);
-
-    if (isDesktopRuntime()) return;
-
-    if (reason === PanelGateReason.ANONYMOUS) {
-      this.applyTrialGatedCopy({
-        mode: 'anonymous',
-        desc: 'Get a personalised daily intelligence brief — start your free 7-day Pro trial, no card required.',
-        primaryLabel: 'Sign up free for 7-day Daily Brief',
-        secondaryLabel: 'Or sign in to an existing account',
-        onPrimary: () => {
-          recordSoftWallAttribution('latest-brief-trial');
-          trackSoftWallCta('latest-brief-trial');
-          void import('./soft-wall-auth').then(({ openSoftWallClerkAuth }) => {
-            void openSoftWallClerkAuth(true);
-          });
-        },
-        onSecondary: onAction,
-      });
-      return;
-    }
-
-    if (reason === PanelGateReason.FREE_TIER) {
-      this.evaluateFreeTierTrialGate(onAction, seq);
-    }
-  }
-
-  private clearTrialGateRetry(): void {
-    if (this.trialGateRetryTimerId !== null) {
-      clearTimeout(this.trialGateRetryTimerId);
-      this.trialGateRetryTimerId = null;
-    }
-  }
-
-  private evaluateFreeTierTrialGate(
-    onAction: () => void,
-    seq = ++this.gateEvalSeq,
-    attempt = 0,
-  ): void {
-    this.clearTrialGateRetry();
-    const userId = getAuthState().user?.id ?? null;
-    if (!userId) return;
-    void import('@/services/signup-lifecycle')
-      .then(async ({ loadDigestTrialNotice, checkDigestTrialOfferState }) => {
-        const [notice, offerState] = await Promise.all([
-          loadDigestTrialNotice(userId).catch(() => null),
-          checkDigestTrialOfferState(userId).catch(() => 'unavailable' as const),
-        ]);
-        if (
-          this.panelDestroyed ||
-          seq !== this.gateEvalSeq ||
-          (getAuthState().user?.id ?? null) !== userId
-        ) {
-          return;
-        }
-        if (notice?.state === 'active' && notice.endsAt > Date.now()) {
-          this.setActiveTrial(userId, notice.endsAt);
-          super.unlockPanel();
-          this.renderLoading();
-          void this.refresh();
-          return;
-        }
-        // Both lookups read the same Convex trial status. 'unavailable' means
-        // that read timed out or failed, so a null notice says nothing about
-        // whether a trial is active: retry a bounded number of times instead
-        // of leaving an active-trial user on the upgrade CTA.
-        if (
-          offerState === 'unavailable' &&
-          attempt < TRIAL_GATE_MAX_RETRIES &&
-          this.isLocked
-        ) {
-          this.trialGateRetryTimerId = setTimeout(() => {
-            this.trialGateRetryTimerId = null;
-            if (this.panelDestroyed || seq !== this.gateEvalSeq || !this.isLocked) return;
-            this.evaluateFreeTierTrialGate(onAction, seq, attempt + 1);
-          }, TRIAL_GATE_RETRY_MS);
-          return;
-        }
-        if (offerState !== 'eligible' || !this.isLocked) return;
-        this.applyTrialGatedCopy({
-          mode: 'free',
-          desc: 'Start a free 7-day Pro Daily Brief trial tailored to your followed beats & countries. No card required — stops cleanly after day 7.',
-          primaryLabel: 'Start 7-day Pro Daily Brief (Free)',
-          secondaryLabel: 'Or upgrade to full Pro',
-          onPrimary: () => {
-            trackSoftWallCta('latest-brief-trial');
-            if (typeof window !== 'undefined') {
-              const detail: LatestBriefOpenTrialDetail = { userId };
-              window.dispatchEvent(
-                new CustomEvent<LatestBriefOpenTrialDetail>(WM_LATEST_BRIEF_OPEN_TRIAL, { detail }),
-              );
-            }
-          },
-          onSecondary: onAction,
-        });
-      })
-      .catch(() => {
-        // Fail closed: keep default locked upgrade CTA; visibilitychange retries.
-      });
-  }
-
-  private applyTrialGatedCopy(options: {
-    mode: 'anonymous' | 'free';
-    desc: string;
-    primaryLabel: string;
-    secondaryLabel: string;
-    onPrimary: () => void;
-    onSecondary: () => void;
-  }): void {
-    const stateEl = this.content.querySelector<HTMLElement>('.panel-locked-state');
-    if (!stateEl) return;
-    const descEl = stateEl.querySelector<HTMLElement>('.panel-locked-desc');
-    if (descEl) descEl.textContent = options.desc;
-
-    const oldCta = stateEl.querySelector<HTMLButtonElement>('.panel-locked-cta');
-    const primaryBtn = h('button', { type: 'button', className: 'panel-locked-cta' }, options.primaryLabel);
-    primaryBtn.dataset.latestBriefTrialCta = options.mode;
-    primaryBtn.addEventListener('click', options.onPrimary);
-    if (oldCta) {
-      oldCta.replaceWith(primaryBtn);
-    } else {
-      stateEl.appendChild(primaryBtn);
-    }
-
-    stateEl.querySelector('.latest-brief-secondary-cta')?.remove();
-    const secondaryBtn = h(
-      'button',
-      { type: 'button', className: 'latest-brief-secondary-cta' },
-      options.secondaryLabel,
-    );
-    secondaryBtn.dataset.latestBriefUpgradeFallback = options.mode;
-    secondaryBtn.addEventListener('click', options.onSecondary);
-    stateEl.appendChild(secondaryBtn);
   }
 
   /**
@@ -823,20 +535,14 @@ export class LatestBriefPanel extends Panel {
     // DocumentFragment.
     const logoDiv = h('div', { className: 'latest-brief-logo' });
     logoDiv.appendChild(rawHtml(WM_LOGO_SVG));
-    const trialEndsAt = data.trialEndsAt ?? (this.hasActiveDigestTrial() ? this.trialEndsAt : null);
-    const bodyText = trialEndsAt !== null
-      ? 'Your 7-day Pro Daily Brief trial is active. Your first morning issue is being composed and will appear here and in your email.'
-      : `The editorial team at WorldMonitor is writing your ${data.issueDate} brief. Check back in a moment.`;
-    const nodes: HTMLElement[] = [logoDiv];
-    if (trialEndsAt !== null) {
-      nodes.push(h('div', { className: 'latest-brief-trial-badge' }, formatTrialDaysRemaining(trialEndsAt)));
-    }
-    nodes.push(
-      h('div', { className: 'latest-brief-empty-title' }, 'Your brief is composing.'),
-      h('div', { className: 'latest-brief-empty-body' }, bodyText),
-    );
     this.setContentNodes(
-      h('div', { className: 'latest-brief-card latest-brief-card--composing' }, ...nodes),
+      h('div', { className: 'latest-brief-card latest-brief-card--composing' },
+        logoDiv,
+        h('div', { className: 'latest-brief-empty-title' }, 'Your brief is composing.'),
+        h('div', { className: 'latest-brief-empty-body' },
+          `The editorial team at WorldMonitor is writing your ${data.issueDate} brief. Check back in a moment.`,
+        ),
+      ),
     );
   }
 
@@ -877,13 +583,6 @@ export class LatestBriefPanel extends Panel {
         h('div', { className: 'latest-brief-cover-title' }, 'WorldMonitor'),
         h('div', { className: 'latest-brief-cover-title' }, 'Brief.'),
         h('div', { className: 'latest-brief-cover-kicker' }, threadLabel),
-        ...((data.trialEndsAt ?? (this.hasActiveDigestTrial() ? this.trialEndsAt : null)) !== null
-          ? [h(
-              'div',
-              { className: 'latest-brief-trial-badge latest-brief-trial-badge--cover' },
-              formatTrialDaysRemaining((data.trialEndsAt ?? this.trialEndsAt)!),
-            )]
-          : []),
       ),
       h('div', { className: 'latest-brief-meta' },
         h('div', { className: 'latest-brief-greeting' }, data.greeting),
@@ -953,20 +652,12 @@ export class LatestBriefPanel extends Panel {
   }
 
   public override destroy(): void {
-    this.panelDestroyed = true;
-    this.gateEvalSeq += 1;
-    this.clearTrialGateRetry();
     this.clearComposingPoll();
-    this.clearTrialState();
     this.inflightAbort?.abort();
     this.inflightAbort = null;
     if (this.onVisibility) {
       document.removeEventListener('visibilitychange', this.onVisibility);
       this.onVisibility = null;
-    }
-    if (this.onTrialStarted) {
-      window.removeEventListener(WM_DIGEST_TRIAL_STARTED_EVENT, this.onTrialStarted);
-      this.onTrialStarted = null;
     }
     this.unsubscribeAuth?.();
     this.unsubscribeAuth = null;

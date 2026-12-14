@@ -187,7 +187,7 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
     expect(stagesSent(fetchSpy)).toEqual(["s0", "s2", "s3", "s4"]);
   });
 
-  test("S1 fires at +24h when no trial and no follow, and is deferred by rolling 24h cap if S0 went late", async () => {
+  test("S1 stays silent on Day 1, fires at Day 2 (+48h) when no trial and no follow, and respects the rolling 24h cap", async () => {
     const t = convexTest(schema, modules);
     const fetchSpy = mockResendOk();
     const userId = await findUserIdForCohort("treatment", "user_s1_cap");
@@ -207,24 +207,30 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
         emailVerifiedAt: T0,
         verifiedEmail: "nudge@worldmonitor-qa.io",
       });
-      // Suppose S0 was delayed and sent at T0 + 4h
+      // Suppose a prior lifecycle email went out late at T0 + 28h
       await ctx.db.insert("lifecycleEmails", {
         userId,
         stage: "s0",
         status: "sent",
-        claimedAt: T0 + 4 * HOUR_MS,
-        sentAt: T0 + 4 * HOUR_MS,
+        claimedAt: T0 + 28 * HOUR_MS,
+        sentAt: T0 + 28 * HOUR_MS,
       });
     });
 
-    // At T0 + 25h, only 21h passed since S0 -> rolling 24h cap defers S1
+    // Day 1 (T0 + 25h): before Day-2 (+48h) delay -> S1 does not fire
     vi.setSystemTime(T0 + 25 * HOUR_MS);
     await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
     await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
     expect(stagesSent(fetchSpy)).toEqual([]);
 
-    // At T0 + 29h (25h after S0), rolling 24h cap cleared -> S1 sends once
-    vi.setSystemTime(T0 + 29 * HOUR_MS);
+    // At T0 + 49h, Day-2 delay elapsed, but only 21h passed since S0 -> rolling 24h cap defers S1
+    vi.setSystemTime(T0 + 49 * HOUR_MS);
+    await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
+    expect(stagesSent(fetchSpy)).toEqual([]);
+
+    // At T0 + 53h (25h after S0), rolling 24h cap cleared -> S1 sends once
+    vi.setSystemTime(T0 + 53 * HOUR_MS);
     await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
     await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
     expect(stagesSent(fetchSpy)).toEqual(["s1"]);
@@ -703,7 +709,7 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
     const leaseUser = await findUserIdForCohort("treatment", "user_lease_guard");
     const retryUser = await findUserIdForCohort("treatment", "user_retry_same_tick");
 
-    const futureNextAttempt = T0 + 26 * HOUR_MS + 10 * 60_000;
+    const futureNextAttempt = T0 + 50 * HOUR_MS + 10 * 60_000;
     await t.run(async (ctx) => {
       // 1. Fresh-stage hold backoff: held S1 with future nextAttemptAt must not be overwritten by fresh S1 scan
       await ctx.db.insert("users", {
@@ -724,8 +730,8 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
         userId: backoffUser,
         stage: "s1",
         status: "held",
-        claimedAt: T0 + 25 * HOUR_MS,
-        expiresAt: T0 + 72 * HOUR_MS,
+        claimedAt: T0 + 49 * HOUR_MS,
+        expiresAt: T0 + 120 * HOUR_MS,
         nextAttemptAt: futureNextAttempt,
         skippedReason: "daily_cap",
       });
@@ -735,9 +741,9 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
         userId: leaseUser,
         stage: "s0",
         status: "claimed",
-        claimedAt: T0 + 26 * HOUR_MS - 6 * HOUR_MS - 5 * 60_000,
-        attemptAt: T0 + 26 * HOUR_MS - 5 * 60_000,
-        nextAttemptAt: T0 + 26 * HOUR_MS + 15 * 60_000,
+        claimedAt: T0 + 50 * HOUR_MS - 6 * HOUR_MS - 5 * 60_000,
+        attemptAt: T0 + 50 * HOUR_MS - 5 * 60_000,
+        nextAttemptAt: T0 + 50 * HOUR_MS + 15 * 60_000,
         idempotencyKey: `lifecycle/${leaseUser}/s0`,
       });
 
@@ -760,18 +766,18 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
         userId: retryUser,
         stage: "s0",
         status: "claimed",
-        claimedAt: T0 + 25 * HOUR_MS,
-        attemptAt: T0 + 25 * HOUR_MS,
-        nextAttemptAt: T0 + 25 * HOUR_MS + 20 * 60_000,
+        claimedAt: T0 + 49 * HOUR_MS,
+        attemptAt: T0 + 49 * HOUR_MS,
+        nextAttemptAt: T0 + 49 * HOUR_MS + 20 * 60_000,
         idempotencyKey: `lifecycle/${retryUser}/s0`,
       });
       await ctx.db.insert("lifecycleEmails", {
         userId: retryUser,
         stage: "s1",
         status: "held",
-        claimedAt: T0 + 25 * HOUR_MS,
-        expiresAt: T0 + 72 * HOUR_MS,
-        nextAttemptAt: T0 + 25 * HOUR_MS,
+        claimedAt: T0 + 49 * HOUR_MS,
+        expiresAt: T0 + 120 * HOUR_MS,
+        nextAttemptAt: T0 + 49 * HOUR_MS,
         skippedReason: "daily_cap",
       });
 
@@ -787,7 +793,7 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
       }
     });
 
-    vi.setSystemTime(T0 + 26 * HOUR_MS);
+    vi.setSystemTime(T0 + 50 * HOUR_MS);
     const scanRes = await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
     expect(scanRes.retried).toBe(1);
 
@@ -815,7 +821,7 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
     expect(backoffRow?.nextAttemptAt).toBe(futureNextAttempt);
     expect(leaseRow?.status).toBe("claimed");
     expect(retryS1Row?.status).toBe("held");
-    expect(retryS1Row?.nextAttemptAt).toBeGreaterThan(T0 + 26 * HOUR_MS);
+    expect(retryS1Row?.nextAttemptAt).toBeGreaterThan(T0 + 50 * HOUR_MS);
     expect(s1CursorRow?.value).toBeGreaterThan(T0);
 
     // Late markLifecycleSent succeeds even if a row was concurrently marked abandoned

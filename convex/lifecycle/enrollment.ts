@@ -5,7 +5,6 @@ import { assertAccountWritable, isAccountDeleting } from "../accountDeletion/gua
 import {
   DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS,
   getLifecycleLaunchCutoffMs,
-  isDigestTrialEligible,
 } from "../digestTrials";
 import {
   isIdentityEmailVerifiedWithFallback,
@@ -168,29 +167,10 @@ export const getD0LifecycleState = query({
       emailVerified: isIdentityEmailVerifiedWithFallback(identity, enrollment),
     };
 
-    if (enrollment.cohort !== "treatment" || enrollment.d0ShownAt !== undefined) {
-      return base;
-    }
-
-    const userRow = await ctx.db
-      .query("users")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .first();
-    if (
-      !userRow ||
-      userRow.firstSeenAt < getEffectiveLifecycleCutoffMs() ||
-      now - userRow.firstSeenAt > D0_SESSION_WINDOW_MS
-    ) {
-      return base;
-    }
-
-    const normalizedEmail = (identity.email ?? userRow.email ?? "").trim().toLowerCase();
-    const trialEligibility = await isDigestTrialEligible(ctx, userId, normalizedEmail, now);
-    if (!trialEligibility.eligible) {
-      return base;
-    }
-
-    return { ...base, eligible: true };
+    // Cardless 7-day digest trials are deferred off Day-0 dashboard surfaces
+    // to unactivated Day-2+ (`S1+`) email cohorts so immediate Day-0 buyers
+    // hit paid Pro checkout without diversion.
+    return base;
   },
 });
 

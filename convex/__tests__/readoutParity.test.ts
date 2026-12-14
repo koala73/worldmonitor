@@ -132,6 +132,78 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(table?.kind === "table" ? table.note : "").toContain("old bundle");
   });
 
+  test("lifecycle-experiment cohort funnel splits Started trial -> Active paid vs Paid direct (no trial) and S1 sources", () => {
+    const treatment = {
+      ...emptyCohortMetrics(),
+      enrolled: 1302,
+      verified: 1302,
+      d0Shown: 980,
+      followedCountry: 178,
+      trialStarted: 105,
+      trialExpired: 6,
+      trialSourceD0: 77,
+      trialSourceS0: 18,
+      trialSourceS1: 3,
+      trialSourceSoftWall: 4,
+      trialSourceSettings: 3,
+      paid: 31,
+      paidWithoutTrial: 27,
+      paidWithTrial: 4,
+      paidWithTrialDay0: 4,
+      paidAfterTrialDay0: 0,
+      paidAfterTrialExpired: 0,
+    };
+    const holdout = {
+      ...emptyCohortMetrics(),
+      enrolled: 314,
+      verified: 314,
+      followedCountry: 12,
+      paid: 10,
+      paidWithoutTrial: 10,
+    };
+    const readout: LifecycleExperimentReadout = {
+      generatedAt: Date.parse("2026-12-14T02:00:00Z"),
+      cutoffMs: Date.parse("2026-12-04T21:45:00Z"),
+      enabled: true,
+      truncated: false,
+      treatmentTruncated: false,
+      holdoutTruncated: false,
+      treatment,
+      holdout,
+      stages: emptyStages(),
+      topSkipReasons: [],
+      day8ReturnComparison: computeReturnLift({ returned: 4, mature: 100 }, { returned: 1, mature: 22 }),
+      day2ReturnComparison: computeReturnLift({ returned: 287, mature: 910 }, { returned: 69, mature: 226 }),
+    };
+
+    const ev = evaluateLifecycleReadout(okAdapterResult("convex-table", readout), {
+      period: "2026-12-14",
+      now: Date.parse("2026-12-14T02:00:00Z"),
+    });
+
+    const funnel = ev.detailSlots.find(
+      (s) => s.kind === "table" && s.title === "Cohort funnel (80/20 split)",
+    );
+    expect(funnel?.kind).toBe("table");
+    if (funnel?.kind === "table") {
+      expect(funnel.rows).toContainEqual(["Active paid", "31 (2.4%)", "10 (3.2%)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Paid direct (no trial)", "27/1,197 (2.3%)", "10/314 (3.2%)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Started trial → paid", "4/105 (3.8%)", "0/0 (n/a)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Trial paid Day 0 (<24h)", "4/105 (3.8%)", "0/0 (n/a)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Trial paid Day 1+ (>=24h)", "0/105 (0.0%)", "0/0 (n/a)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Expired 7d trial → paid", "0/6 (0.0%)", "0/0 (n/a)"]);
+    }
+
+    const sources = ev.detailSlots.find(
+      (s) => s.kind === "facts" && s.title === "D0 activation screen & trial sources (treatment)",
+    );
+    expect(sources?.kind).toBe("facts");
+    if (sources?.kind === "facts") {
+      const srcRow = sources.rows.find((r) => r.label === "Trial sources");
+      expect(srcRow?.value).toBe("D0 77 · S0 18 · S1 3 · Soft-wall 4 · Settings 3");
+    }
+  });
+
   test("#11616 lifecycle-experiment parity: mature lift, early sample, wind-down, and holdout-leak immediate alert", () => {
     const buildReadout = (opts: {
       tMature: number;

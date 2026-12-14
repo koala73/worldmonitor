@@ -178,7 +178,7 @@ function parseConvexError(
   return { code: 'UNKNOWN', message: defaultMessageForCode('UNKNOWN') };
 }
 
-export type DigestTrialSource = 'd0' | 's0' | 'settings' | 'soft_wall';
+export type DigestTrialSource = 'd0' | 's0' | 's1' | 'settings' | 'soft_wall';
 
 export async function startDigestTrialForUser(
   userId: string,
@@ -328,6 +328,7 @@ export async function checkDigestTrialOfferState(userId: string): Promise<Digest
     ]);
     if (!status) return 'unavailable';
     if (status.state !== 'eligible') return 'ineligible';
+    if (status.day0Deferred === true) return 'ineligible';
     if (status.cohort === 'holdout') return 'ineligible';
     if (status.lifecycleActive === true && status.cohort !== 'treatment') return 'ineligible';
     return 'eligible';
@@ -415,6 +416,8 @@ export function isCheckoutOrProFlow(
 
 type IntentStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
+export type EmailDigestTrialSource = 's0' | 's1';
+
 export interface DigestTrialIntentDeps {
   getAuth: () => { isPending: boolean; userId: string | null };
   /**
@@ -425,7 +428,7 @@ export interface DigestTrialIntentDeps {
    */
   isSignInReady?: () => boolean;
   openSignIn: () => void;
-  openTrialConfirm: (userId: string) => void;
+  openTrialConfirm: (userId: string, source?: EmailDigestTrialSource) => void;
   now?: () => number;
   storage?: IntentStorage | null;
 }
@@ -451,10 +454,12 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
   const storage = deps.storage === undefined ? defaultSessionStorage() : deps.storage;
   const now = deps.now ?? Date.now;
   let capturedAt: number | null = null;
+  let capturedSource: EmailDigestTrialSource = 's0';
   let lastClearedAt: number | null = null;
+  let lastClearedSource: EmailDigestTrialSource = 's0';
   let promptedSignIn = false;
 
-  const readStoredTimestamp = (): number | null => {
+  const parseStoredPayload = (): { savedAt: number; source: EmailDigestTrialSource } | null => {
     let raw: string | null = null;
     try {
       raw = storage?.getItem(PENDING_DIGEST_TRIAL_KEY) ?? null;
@@ -462,9 +467,14 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
       return null;
     }
     if (raw === null) return null;
-    const savedAt = Number(raw);
-    return Number.isFinite(savedAt) ? savedAt : null;
+    const [tsPart, srcPart] = raw.split(':');
+    const savedAt = Number(tsPart);
+    if (!Number.isFinite(savedAt)) return null;
+    return { savedAt, source: srcPart === 's1' ? 's1' : 's0' };
   };
+
+  const serializePayload = (ts: number, source: EmailDigestTrialSource): string =>
+    source === 's1' ? `${ts}:s1` : String(ts);
 
   const clear = (): void => {
     capturedAt = null;
@@ -476,9 +486,9 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
   };
 
   const storedFresh = (): boolean => {
-    const savedAt = readStoredTimestamp();
-    if (savedAt === null) return false;
-    if (now() - savedAt <= PENDING_DIGEST_TRIAL_TTL_MS) {
+    const parsed = parseStoredPayload();
+    if (parsed === null) return false;
+    if (now() - parsed.savedAt <= PENDING_DIGEST_TRIAL_TTL_MS) {
       return true;
     }
     clear();
@@ -507,6 +517,8 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
       if (url.searchParams.get(DIGEST_TRIAL_ACTION_PARAM) !== DIGEST_TRIAL_ACTION_VALUE) {
         return false;
       }
+      const utmContent = url.searchParams.get('utm_content');
+      capturedSource = utmContent === 's1' ? 's1' : 's0';
       url.searchParams.delete(DIGEST_TRIAL_ACTION_PARAM);
       const replace =
         replaceUrl ?? ((next: string) => window.history.replaceState(window.history.state, '', next));
@@ -518,7 +530,7 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
       capturedAt = now();
       lastClearedAt = null;
       try {
-        storage?.setItem(PENDING_DIGEST_TRIAL_KEY, String(capturedAt));
+        storage?.setItem(PENDING_DIGEST_TRIAL_KEY, serializePayload(capturedAt, capturedSource));
       } catch {
         // Storage unavailable; in-memory capture keeps working for this load.
       }
@@ -532,9 +544,16 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
       const auth = deps.getAuth();
       if (auth.isPending) return 'waiting';
       if (auth.userId) {
-        lastClearedAt = capturedAt ?? readStoredTimestamp();
+        const stored = parseStoredPayload();
+        const resolvedSource = capturedAt !== null ? capturedSource : (stored?.source ?? 's0');
+        lastClearedAt = capturedAt ?? stored?.savedAt ?? null;
+        lastClearedSource = resolvedSource;
         clear();
-        deps.openTrialConfirm(auth.userId);
+        if (resolvedSource === 's1') {
+          deps.openTrialConfirm(auth.userId, 's1');
+        } else {
+          deps.openTrialConfirm(auth.userId);
+        }
         return 'opened';
       }
       if (deps.isSignInReady && !deps.isSignInReady()) {
@@ -553,9 +572,10 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
         return false;
       }
       capturedAt = lastClearedAt;
+      capturedSource = lastClearedSource;
       lastClearedAt = null;
       try {
-        storage?.setItem(PENDING_DIGEST_TRIAL_KEY, String(capturedAt));
+        storage?.setItem(PENDING_DIGEST_TRIAL_KEY, serializePayload(capturedAt, capturedSource));
       } catch {
         // Storage unavailable; in-memory capture keeps working for this load.
       }

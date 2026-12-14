@@ -73,11 +73,18 @@ export interface CohortMetrics {
   d0Dismissed: number;
   followedCountry: number;
   trialStarted: number;
+  trialExpired: number;
   trialSourceD0: number;
   trialSourceS0: number;
+  trialSourceS1: number;
   trialSourceSoftWall: number;
   trialSourceSettings: number;
   paid: number;
+  paidWithoutTrial: number;
+  paidWithTrial: number;
+  paidWithTrialDay0: number;
+  paidAfterTrialDay0: number;
+  paidAfterTrialExpired: number;
   unsubscribed: number;
   bouncedOrComplained: number;
   matureDay2: number;
@@ -147,11 +154,18 @@ export function emptyCohortMetrics(): CohortMetrics {
     d0Dismissed: 0,
     followedCountry: 0,
     trialStarted: 0,
+    trialExpired: 0,
     trialSourceD0: 0,
     trialSourceS0: 0,
+    trialSourceS1: 0,
     trialSourceSoftWall: 0,
     trialSourceSettings: 0,
     paid: 0,
+    paidWithoutTrial: 0,
+    paidWithTrial: 0,
+    paidWithTrialDay0: 0,
+    paidAfterTrialDay0: 0,
+    paidAfterTrialExpired: 0,
     unsubscribed: 0,
     bouncedOrComplained: 0,
     matureDay2: 0,
@@ -206,11 +220,18 @@ function mergeCohortMetrics(target: CohortMetrics, delta: CohortMetrics): void {
   target.d0Dismissed += delta.d0Dismissed;
   target.followedCountry += delta.followedCountry;
   target.trialStarted += delta.trialStarted;
+  target.trialExpired += delta.trialExpired;
   target.trialSourceD0 += delta.trialSourceD0;
   target.trialSourceS0 += delta.trialSourceS0;
+  target.trialSourceS1 += delta.trialSourceS1;
   target.trialSourceSoftWall += delta.trialSourceSoftWall;
   target.trialSourceSettings += delta.trialSourceSettings;
   target.paid += delta.paid;
+  target.paidWithoutTrial += delta.paidWithoutTrial;
+  target.paidWithTrial += delta.paidWithTrial;
+  target.paidWithTrialDay0 += delta.paidWithTrialDay0;
+  target.paidAfterTrialDay0 += delta.paidAfterTrialDay0;
+  target.paidAfterTrialExpired += delta.paidAfterTrialExpired;
   target.unsubscribed += delta.unsubscribed;
   target.bouncedOrComplained += delta.bouncedOrComplained;
   target.matureDay2 += delta.matureDay2;
@@ -399,11 +420,14 @@ export const readLifecycleReadoutPage = internalQuery({
         if (enrollment.d0ShownAt === undefined) reach.notShownOlderThan1Day += 1;
       }
 
+      const trialIsExpired = trial !== null && trial.endsAt <= args.now;
       if (trial) {
         metrics.trialStarted += 1;
+        if (trialIsExpired) metrics.trialExpired += 1;
         reach.trialStarted += 1;
         if (trial.source === "d0") metrics.trialSourceD0 += 1;
         else if (trial.source === "s0") metrics.trialSourceS0 += 1;
+        else if (trial.source === "s1") metrics.trialSourceS1 += 1;
         else if (trial.source === "soft_wall") metrics.trialSourceSoftWall += 1;
         else if (trial.source === "settings") metrics.trialSourceSettings += 1;
       }
@@ -412,9 +436,28 @@ export const readLifecycleReadoutPage = internalQuery({
         entitlement !== null &&
         entitlement.planKey !== "free" &&
         entitlement.validUntil > args.now;
-      const hasActiveSubscription = subscriptions.some((sub) => hasAccessAt(sub, args.now));
+      const activeSubscriptions = subscriptions.filter((sub) => hasAccessAt(sub, args.now));
+      const hasActiveSubscription = activeSubscriptions.length > 0;
       if (hasPaidEntitlement || hasActiveSubscription) {
         metrics.paid += 1;
+        if (!trial) {
+          metrics.paidWithoutTrial += 1;
+        } else {
+          metrics.paidWithTrial += 1;
+          if (trialIsExpired) metrics.paidAfterTrialExpired += 1;
+          const paidCandidates = (activeSubscriptions.length > 0 ? activeSubscriptions : subscriptions)
+            .map((sub) => Math.min(sub._creationTime, sub.currentPeriodStart ?? sub._creationTime))
+            .filter((ts) => Number.isFinite(ts));
+          const earliestPaidAt =
+            paidCandidates.length > 0
+              ? Math.min(...paidCandidates)
+              : (entitlement?.updatedAt ?? entitlement?._creationTime ?? null);
+          if (earliestPaidAt !== null && earliestPaidAt - trial.startedAt < DAY_MS) {
+            metrics.paidWithTrialDay0 += 1;
+          } else {
+            metrics.paidAfterTrialDay0 += 1;
+          }
+        }
       }
 
       const ageMs = args.now - enrollment.enrolledAt;

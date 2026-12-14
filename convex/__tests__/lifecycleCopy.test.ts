@@ -62,9 +62,16 @@ describe("signup lifecycle copy and competitor overlap checker (#11549)", () => 
     }
   });
 
-  test("S0 targets ?action=start-digest-trial, S2 quotes canonical Pro price, and S4 links the followed country", () => {
+  test("S0 keeps Day 0 focused on watch setup + Pro plans, S1 offers the Day-2+ digest trial, S2 quotes canonical Pro price, and S4 links the followed country", () => {
     const s0 = buildLifecycleEmail(sampleInputFor("s0"));
-    expect(s0.ctaUrl).toContain("/dashboard?action=start-digest-trial");
+    expect(s0.ctaUrl).toContain("/dashboard?settings=notifications");
+    expect(s0.ctaUrl).not.toContain("action=start-digest-trial");
+    expect(s0.html).not.toContain("action=start-digest-trial");
+    expect(s0.html).toContain("/pro?");
+
+    const s1 = buildLifecycleEmail(sampleInputFor("s1"));
+    expect(s1.ctaUrl).toContain("/dashboard?action=start-digest-trial");
+    expect(s1.ctaUrl).toContain("utm_content=s1");
 
     const expectedCanonicalUsd = `$${(PRO_MONTHLY_CENTS / 100).toFixed(2)}`;
     const s2 = buildLifecycleEmail(sampleInputFor("s2"));

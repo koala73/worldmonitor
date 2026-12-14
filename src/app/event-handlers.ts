@@ -394,7 +394,7 @@ export interface EventHandlerCallbacks {
   openDigestTrialConfirm?: (
     userId: string,
     countryCode?: string,
-    source?: 's0' | 'soft_wall',
+    source?: 's0' | 's1' | 'soft_wall',
     beatId?: BeatId,
   ) => void;
 }

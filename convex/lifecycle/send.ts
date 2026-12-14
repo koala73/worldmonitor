@@ -42,8 +42,8 @@ const DAY_MS = 24 * HOUR_MS;
 
 export const LIFECYCLE_DAILY_CAP_MS = DAY_MS;
 export const LIFECYCLE_S0_MAX_AGE_MS = 6 * HOUR_MS;
-export const LIFECYCLE_S1_DELAY_MS = 24 * HOUR_MS;
-export const LIFECYCLE_S1_MAX_AGE_MS = 72 * HOUR_MS;
+export const LIFECYCLE_S1_DELAY_MS = 48 * HOUR_MS;
+export const LIFECYCLE_S1_MAX_AGE_MS = 120 * HOUR_MS;
 export const LIFECYCLE_S2_START_OFFSET_MS = 5 * DAY_MS;
 export const LIFECYCLE_S2_END_OFFSET_MS = 6 * DAY_MS;
 export const LIFECYCLE_S3_WINDOW_MS = 48 * HOUR_MS;

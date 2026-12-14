@@ -97,7 +97,7 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
 
     const d0State = await authed.query(api.lifecycle.enrollment.getD0LifecycleState, {});
     expect(d0State).toEqual({
-      eligible: true,
+      eligible: false,
       cohort: "treatment",
       d0ShownAt: null,
       d0Action: null,
@@ -399,7 +399,7 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
       api.lifecycle.enrollment.getD0LifecycleState,
       {},
     );
-    expect(d0WithOmitted.eligible).toBe(true);
+    expect(d0WithOmitted.eligible).toBe(false);
     expect(d0WithOmitted.emailVerified).toBe(true);
 
     // 3. Explicit `emailVerified: false` still fails closed on D0 state and clears stamp
