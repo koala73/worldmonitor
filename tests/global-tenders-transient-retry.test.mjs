@@ -165,3 +165,16 @@ test('a failed source records the transport failure code, not only "fetch failed
   assert.equal(statusFor(unlisted), 'fetch failed');
   assert.equal(statusFor(Object.assign(new Error('HTTP 500'), { status: 500 })), 'HTTP 500');
 });
+
+test('South Africa eTenders does not wait out a Retry-After longer than its request budget', async (t) => {
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempts++;
+    return new Response('busy', { status: 503, headers: { 'Retry-After': '100' } });
+  });
+  process.env.WM_SEED_RETRY_DELAY_MS = '0';
+  t.after(() => { delete process.env.WM_SEED_RETRY_DELAY_MS; });
+  await assert.rejects(fetchSouthAfrica({ now: Date.parse('2026-12-14T00:00:00Z'),
+    fetchJsonFn: (url, options) => seeder.fetchResponse(url, options).then((response) => response.json()) }), /HTTP 503/);
+  assert.equal(attempts, 1);
+});

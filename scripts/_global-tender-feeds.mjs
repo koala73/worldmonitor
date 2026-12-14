@@ -24,7 +24,8 @@ function reader(fetchFn, timeoutMs = 15_000) {
   return (url, options = {}) => {
     const remaining = expiresAt - Date.now();
     if (remaining <= 0) throw new Error('Procurement source exceeded its 75s request budget');
-    return fetchFn(url, { maxRetries: 0, retry429: false, ...options, timeoutMs: Math.min(options.timeoutMs ?? timeoutMs, remaining) });
+    return fetchFn(url, { maxRetries: 0, retry429: false, ...options, deadlineAt: expiresAt,
+      timeoutMs: Math.min(options.timeoutMs ?? timeoutMs, remaining) });
   };
 }
 
@@ -151,8 +152,8 @@ export async function fetchKenya({ now = Date.now(), fetchJsonFn } = {}) {
 }
 
 // eTenders drops roughly one TCP connect in twenty from Railway and answers an
-// occasional HTTP 500; the next request succeeds. Its one read can afford two
-// retries: 3 x 15s plus backoff stays inside the 75s request budget.
+// occasional HTTP 500; the next request succeeds. The reader's deadline clamps
+// every retry, and a Retry-After that cannot fit, to the 75s request budget.
 export async function fetchSouthAfrica({ now = Date.now(), fetchJsonFn } = {}) {
   const source = 'south-africa-etenders';
   const read = reader(fetchJsonFn);
