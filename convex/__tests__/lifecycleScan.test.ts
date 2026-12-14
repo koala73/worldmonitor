@@ -889,5 +889,66 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
     expect(sentBody.html).toContain("/dashboard?settings=notifications");
     expect(sentBody.html).not.toContain("action=start-digest-trial");
     expect(sentBody.text).not.toContain("action=start-digest-trial");
+
+    // Stored S1 trial-offer payload is abandoned (never sent stale) if recipient becomes trial-ineligible before retry
+    const retryStaleUser = await findUserIdForCohort("treatment", "user_s1_stale_retry");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: retryStaleUser,
+        email: "stale-s1@worldmonitor-qa.io",
+        normalizedEmail: "stale-s1@worldmonitor-qa.io",
+        firstSeenAt: T0,
+        lastSeenAt: T0,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: retryStaleUser,
+        cohort: "treatment",
+        enrolledAt: T0,
+        emailVerifiedAt: T0,
+        verifiedEmail: "stale-s1@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("lifecycleEmails", {
+        userId: retryStaleUser,
+        stage: "s1",
+        status: "claimed",
+        claimedAt: T0 + 59 * HOUR_MS,
+        attemptAt: T0 + 59 * HOUR_MS,
+        nextAttemptAt: T0 + 60 * HOUR_MS,
+        idempotencyKey: `lifecycle/${retryStaleUser}/s1`,
+        payload: {
+          to: "stale-s1@worldmonitor-qa.io",
+          subject: "Still exploring WorldMonitor? Try the daily Pro brief free for 7 days",
+          html: '<a href="https://www.worldmonitor.app/dashboard?action=start-digest-trial&utm_content=s1">Start 7-day free trial</a>',
+          text: "https://www.worldmonitor.app/dashboard?action=start-digest-trial&utm_content=s1",
+          unsubscribeUrl: null,
+        },
+      });
+      // Another checkout records a customer row on the recipient's email before retry
+      await ctx.db.insert("customers", {
+        userId: "other_checkout_account",
+        dodoCustomerId: "cus_shared_email",
+        email: "stale-s1@worldmonitor-qa.io",
+        normalizedEmail: "stale-s1@worldmonitor-qa.io",
+        createdAt: T0 + 59 * HOUR_MS + 60_000,
+        updatedAt: T0 + 59 * HOUR_MS + 60_000,
+      });
+    });
+
+    fetchSpy.mockClear();
+    const retryOutcome = await t.action(internal.lifecycle.send.sendLifecycleEmail, {
+      userId: retryStaleUser,
+      stage: "s1",
+    });
+    expect(retryOutcome).toEqual({ sent: false, reason: "trial_ineligible" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const abandonedRow = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", retryStaleUser).eq("stage", "s1"))
+        .first(),
+    );
+    expect(abandonedRow?.status).toBe("abandoned");
+    expect(abandonedRow?.skippedReason).toBe("trial_ineligible");
   });
 });

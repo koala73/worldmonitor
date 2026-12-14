@@ -885,6 +885,24 @@ export const sendLifecycleEmail = internalAction({
       return { sent: false, reason: "address_changed" };
     }
 
+    const payloadOffersTrial =
+      args.stage === "s1" && payload.html.includes("action=start-digest-trial");
+    if (payloadOffersTrial && preSend.trialEligible === false) {
+      await ctx.runMutation(internal.lifecycle.send.abandonLifecycleClaim, {
+        ...args,
+        reason: "trial_ineligible",
+      });
+      console.log(
+        JSON.stringify({
+          event: "lifecycle_email_abandoned",
+          userId: args.userId,
+          stage: args.stage,
+          reason: "trial_ineligible",
+        }),
+      );
+      return { sent: false, reason: "trial_ineligible" };
+    }
+
     const idempotencyKey = `lifecycle/${args.userId}/${args.stage}`;
     let lastStillWantedRejection: { reason: string; retryWithinWindow: boolean } | null = null;
     let result: Awaited<ReturnType<typeof sendResendEmail>>;
@@ -924,6 +942,13 @@ export const sendLifecycleEmail = internalAction({
             };
             return false;
           }
+          if (payloadOffersTrial && again.trialEligible === false) {
+            lastStillWantedRejection = {
+              reason: "trial_ineligible",
+              retryWithinWindow: false,
+            };
+            return false;
+          }
           return true;
         },
       });
@@ -941,12 +966,15 @@ export const sendLifecycleEmail = internalAction({
       if (result.reason === "withdrawn" && lastStillWantedRejection) {
         const rejection: { reason: string; retryWithinWindow: boolean } =
           lastStillWantedRejection;
-        if (rejection.reason === "address_changed") {
+        if (
+          rejection.reason === "address_changed" ||
+          rejection.reason === "trial_ineligible"
+        ) {
           await ctx.runMutation(internal.lifecycle.send.abandonLifecycleClaim, {
             ...args,
-            reason: "address_changed",
+            reason: rejection.reason,
           });
-          return { sent: false, reason: "address_changed" };
+          return { sent: false, reason: rejection.reason };
         }
         return settleNotSent(rejection.reason, rejection.retryWithinWindow);
       }

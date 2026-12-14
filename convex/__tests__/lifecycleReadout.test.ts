@@ -600,20 +600,121 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         rawPayload: {},
         updatedAt: READOUT_NOW,
       });
+
+      // 6. Pass bought at trial + 1h, followed by 55 failed events, then full refund (#57) + new pass at trialEnd -> >= expiry
+      await seedTrialAccount("u_refund_past_50");
+      await ctx.db.insert("entitlements", {
+        userId: "u_refund_past_50",
+        planKey: "pro_monthly",
+        features: getEntitlementFeatures("pro_monthly"),
+        validUntil: READOUT_NOW + 20 * DAY_MS,
+        updatedAt: READOUT_NOW,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_refund_past_50",
+        dodoPaymentId: "pay_pass_early",
+        type: "charge",
+        amount: 2999,
+        currency: "USD",
+        status: "succeeded",
+        planKey: "pro_pass_30d",
+        rawPayload: {},
+        occurredAt: trialStart + HOUR_MS,
+      });
+      for (let i = 0; i < 55; i += 1) {
+        await ctx.db.insert("paymentEvents", {
+          userId: "u_refund_past_50",
+          dodoPaymentId: `pay_noise_${i}`,
+          type: "charge",
+          amount: 1999,
+          currency: "USD",
+          status: "failed",
+          rawPayload: {},
+          occurredAt: trialStart + HOUR_MS + 1_000 + i * 1_000,
+        });
+      }
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_refund_past_50",
+        dodoPaymentId: "pay_pass_early",
+        type: "refund",
+        amount: 2999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: { refund_id: "rf_past_50", is_partial: false },
+        occurredAt: trialStart + 3 * HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_refund_past_50",
+        dodoPaymentId: "pay_pass_post_expiry",
+        type: "charge",
+        amount: 2999,
+        currency: "USD",
+        status: "succeeded",
+        planKey: "pro_pass_30d",
+        rawPayload: {},
+        occurredAt: trialEnd + HOUR_MS,
+      });
+
+      // 7. Early subscription at trial + 1h whose charge was fully refunded (retained sub row) + new sub post-expiry -> >= expiry
+      await seedTrialAccount("u_refunded_sub");
+      await ctx.db.insert("subscriptions", {
+        userId: "u_refunded_sub",
+        dodoSubscriptionId: "sub_refunded_early",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "cancelled",
+        currentPeriodStart: trialStart + HOUR_MS,
+        currentPeriodEnd: trialStart + HOUR_MS,
+        rawPayload: {},
+        updatedAt: trialStart + 2 * HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_refunded_sub",
+        dodoPaymentId: "pay_sub_refunded_early",
+        dodoSubscriptionId: "sub_refunded_early",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: trialStart + HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_refunded_sub",
+        dodoPaymentId: "pay_sub_refunded_early",
+        dodoSubscriptionId: "sub_refunded_early",
+        type: "refund",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: { refund_id: "rf_sub_early", is_partial: false },
+        occurredAt: trialStart + 2 * HOUR_MS,
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: "u_refunded_sub",
+        dodoSubscriptionId: "sub_second_post_expiry",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialEnd + DAY_MS,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW,
+      });
     });
 
     const readout = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {});
     expect(readout.treatment).toMatchObject({
-      enrolled: 5,
-      trialStarted: 5,
-      trialExpired: 5,
-      trialSourceS1: 5,
-      paid: 5,
+      enrolled: 7,
+      trialStarted: 7,
+      trialExpired: 7,
+      trialSourceS1: 7,
+      paid: 7,
       paidWithoutTrial: 0,
-      paidWithTrial: 5,
-      paidWithTrialWithin2h: 1, // u_2h_minus_1
+      paidWithTrial: 7,
+      paidWithTrialWithin2h: 1, // u_2h_minus_1 only
       paidWithTrialBeforeExpiry: 2, // u_exact_2h + u_before_end
-      paidAfterTrialExpired: 1, // u_at_end
+      paidAfterTrialExpired: 3, // u_at_end + u_refund_past_50 + u_refunded_sub
     });
   });
 });

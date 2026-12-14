@@ -16,7 +16,7 @@
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
-import { internalAction, internalQuery } from "../_generated/server";
+import { internalAction, internalQuery, type QueryCtx } from "../_generated/server";
 import { hasAccessAt } from "../payments/subscriptionHelpers";
 import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { alertExperimentId } from "../readouts/types";
@@ -261,8 +261,26 @@ function mergeStageMetrics(
   }
 }
 
-function earliestUnrefundedChargeAt(rows: ReadonlyArray<Doc<"paymentEvents">>): number | null {
-  const charges = new Map<string, { paidAt: number; amount: number }>();
+async function loadCompleteUserPaymentEvents(
+  ctx: QueryCtx,
+  userId: string,
+  now: number,
+): Promise<Array<Doc<"paymentEvents">>> {
+  return ctx.db
+    .query("paymentEvents")
+    .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", now))
+    .collect();
+}
+
+function resolveEarliestPaidAt(
+  subscriptions: ReadonlyArray<Doc<"subscriptions">>,
+  rows: ReadonlyArray<Doc<"paymentEvents">>,
+  entitlement: Doc<"entitlements"> | null,
+): number | null {
+  const charges = new Map<
+    string,
+    { paidAt: number; amount: number; subscriptionId?: string }
+  >();
   const refunded = new Map<string, number>();
   const fullyRefunded = new Set<string>();
   const seenRefunds = new Set<string>();
@@ -276,24 +294,58 @@ function earliestUnrefundedChargeAt(rows: ReadonlyArray<Doc<"paymentEvents">>): 
       if (refundId) seenRefunds.add(refundId);
       if (refund?.is_partial === false) fullyRefunded.add(row.dodoPaymentId);
       refunded.set(row.dodoPaymentId, (refunded.get(row.dodoPaymentId) ?? 0) + row.amount);
-    } else if (row.type === "charge" && row.status === "dispute_lost") {
-      disputeLost.add(row.dodoPaymentId);
-    } else if (
-      row.type === "charge" &&
-      (row.status === "succeeded" || row.status === "dispute_opened" || row.status === "dispute_won") &&
-      !charges.has(row.dodoPaymentId)
-    ) {
-      charges.set(row.dodoPaymentId, { paidAt: row.occurredAt, amount: row.amount });
+    } else if (row.type === "charge") {
+      if (row.status === "dispute_lost") disputeLost.add(row.dodoPaymentId);
+      if (
+        (row.status === "succeeded" ||
+          row.status === "dispute_opened" ||
+          row.status === "dispute_won" ||
+          row.status === "dispute_lost") &&
+        !charges.has(row.dodoPaymentId)
+      ) {
+        charges.set(row.dodoPaymentId, {
+          paidAt: row.occurredAt,
+          amount: row.amount,
+          ...(row.dodoSubscriptionId ? { subscriptionId: row.dodoSubscriptionId } : {}),
+        });
+      }
     }
   }
 
-  let earliest: number | null = null;
+  let earliestChargeAt: number | null = null;
+  const subChargeStats = new Map<string, { surviving: number; revoked: number }>();
   for (const [paymentId, charge] of charges) {
-    if (disputeLost.has(paymentId) || fullyRefunded.has(paymentId)) continue;
-    if ((refunded.get(paymentId) ?? 0) >= charge.amount && charge.amount > 0) continue;
-    if (earliest === null || charge.paidAt < earliest) earliest = charge.paidAt;
+    const isRevoked =
+      disputeLost.has(paymentId) ||
+      fullyRefunded.has(paymentId) ||
+      ((refunded.get(paymentId) ?? 0) >= charge.amount && charge.amount > 0);
+    if (charge.subscriptionId) {
+      const stats = subChargeStats.get(charge.subscriptionId) ?? { surviving: 0, revoked: 0 };
+      if (isRevoked) stats.revoked += 1;
+      else stats.surviving += 1;
+      subChargeStats.set(charge.subscriptionId, stats);
+    }
+    if (!isRevoked && (earliestChargeAt === null || charge.paidAt < earliestChargeAt)) {
+      earliestChargeAt = charge.paidAt;
+    }
   }
-  return earliest;
+
+  const subCandidates = subscriptions
+    .filter((sub) => {
+      const stats = subChargeStats.get(sub.dodoSubscriptionId);
+      // Exclude subscriptions whose recorded charges were all refunded or lost in dispute.
+      return !(stats && stats.revoked > 0 && stats.surviving === 0);
+    })
+    .map((sub) => Math.min(sub._creationTime, sub.currentPeriodStart ?? sub._creationTime))
+    .filter((ts) => Number.isFinite(ts));
+
+  const paidCandidates = [
+    ...subCandidates,
+    ...(earliestChargeAt !== null ? [earliestChargeAt] : []),
+  ];
+  return paidCandidates.length > 0
+    ? Math.min(...paidCandidates)
+    : (entitlement?._creationTime ?? null);
 }
 
 /** Abramowitz & Stegun 7.1.26 erfc approximation (max error < 1.5e-7). */
@@ -402,7 +454,7 @@ export const readLifecycleReadoutPage = internalQuery({
       else if (enrollment.d0Action === "beat_followed") metrics.d0BeatFollowed += 1;
       else if (enrollment.d0Action === "dismissed") metrics.d0Dismissed += 1;
 
-      const [user, trial, followed, entitlement, subscriptions, paymentEvents, emails, lifecycleClick] =
+      const [user, trial, followed, entitlement, subscriptions, emails, lifecycleClick] =
         await Promise.all([
           ctx.db
             .query("users")
@@ -424,12 +476,6 @@ export const readLifecycleReadoutPage = internalQuery({
             .query("subscriptions")
             .withIndex("by_userId", (q) => q.eq("userId", enrollment.userId))
             .take(10),
-          ctx.db
-            .query("paymentEvents")
-            .withIndex("by_userId_occurredAt", (q) =>
-              q.eq("userId", enrollment.userId).lte("occurredAt", args.now),
-            )
-            .take(50),
           ctx.db
             .query("lifecycleEmails")
             .withIndex("by_userId_stage", (q) => q.eq("userId", enrollment.userId))
@@ -487,18 +533,16 @@ export const readLifecycleReadoutPage = internalQuery({
           metrics.paidWithoutTrial += 1;
         } else {
           metrics.paidWithTrial += 1;
-          const subCandidates = subscriptions
-            .map((sub) => Math.min(sub._creationTime, sub.currentPeriodStart ?? sub._creationTime))
-            .filter((ts) => Number.isFinite(ts));
-          const earliestChargeAt = earliestUnrefundedChargeAt(paymentEvents);
-          const paidCandidates = [
-            ...subCandidates,
-            ...(earliestChargeAt !== null ? [earliestChargeAt] : []),
-          ];
-          const earliestPaidAt =
-            paidCandidates.length > 0
-              ? Math.min(...paidCandidates)
-              : (entitlement?._creationTime ?? null);
+          const paymentEvents = await loadCompleteUserPaymentEvents(
+            ctx,
+            enrollment.userId,
+            args.now,
+          );
+          const earliestPaidAt = resolveEarliestPaidAt(
+            subscriptions,
+            paymentEvents,
+            entitlement,
+          );
           if (earliestPaidAt !== null) {
             if (earliestPaidAt >= trial.endsAt) {
               if (trialIsExpired) metrics.paidAfterTrialExpired += 1;
