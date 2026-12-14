@@ -59,7 +59,7 @@ function atFreeCap(): { saved: Record<string, PanelConfig>; next: string } {
   return { saved, next: free[FREE_MAX_PANELS]! };
 }
 
-const pressed = (key: string) => row(key).querySelector('.panel-toggle-item')!.getAttribute('aria-checked');
+const checked = (key: string) => row(key).querySelector('.panel-toggle-item')!.getAttribute('aria-checked');
 const saveButton = () => document.querySelector<HTMLButtonElement>('.panels-save-layout')!;
 
 describe('UnifiedSettings panel rows', () => {
@@ -143,7 +143,7 @@ describe('UnifiedSettings panel rows', () => {
 
     row(next).querySelector<HTMLElement>('.panel-toggle-item')!.click();
 
-    expect(pressed(next)).toBe('false');
+    expect(checked(next)).toBe('false');
     expect(document.querySelector('.toast-notification')?.textContent).toContain(String(FREE_MAX_PANELS));
     expect(saveButton().disabled).toBe(true);
     saveButton().click();
@@ -171,13 +171,13 @@ describe('UnifiedSettings panel rows', () => {
 
     // Enabling the 40th real free panel succeeds despite locked teasers being enabled.
     row(slot40).querySelector<HTMLElement>('.panel-toggle-item')!.click();
-    expect(pressed(slot40)).toBe('true');
+    expect(checked(slot40)).toBe('true');
     expect(document.querySelector('.toast-notification')).toBeNull();
     expect(saveButton().disabled).toBe(false);
 
     // Enabling a 41st real free panel still hits the 40-panel free cap.
     row(slot41).querySelector<HTMLElement>('.panel-toggle-item')!.click();
-    expect(pressed(slot41)).toBe('false');
+    expect(checked(slot41)).toBe('false');
     expect(document.querySelector('.toast-notification')?.textContent).toContain(String(FREE_MAX_PANELS));
 
     settings.close();
@@ -191,13 +191,13 @@ describe('UnifiedSettings panel rows', () => {
     settings.open('panels');
 
     row(next).querySelector<HTMLElement>('.panel-toggle-item')!.click();
-    expect(pressed(next)).toBe('true');
+    expect(checked(next)).toBe('true');
     expect(saveButton().disabled).toBe(false);
 
     tier.pro = false;
     settings.refreshPanelToggles();
 
-    expect(pressed(next)).toBe('false');
+    expect(checked(next)).toBe('false');
     expect(saveButton().disabled).toBe(true);
     saveButton().click();
     expect(saves).toHaveLength(0);

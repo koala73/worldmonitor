@@ -3,6 +3,7 @@ import { isFirstDataReported, reportFirstData } from '@/bootstrap/first-data-mar
 import { invokeTauri } from '../services/tauri-bridge';
 import { t } from '../services/i18n';
 import { type DomChild, h, replaceChildren, safeHtml as sanitizeHtmlFragment, setTrustedHtml, trustedHtml, type TrustedHtml } from '../utils/dom-utils';
+import { isModalOpen } from '@/utils/open-modal';
 import { safeHtmlToString, type SafeHtml } from '@/utils/sanitize';
 import { trackGateHit, trackLayoutCustomized, trackPanelGateClick } from '@/services/analytics';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
@@ -322,23 +323,11 @@ export class Panel {
         if (tooltip.parentElement !== infoWrapper) {
           infoWrapper.appendChild(tooltip);
         }
-        if (this.tooltipCloseHandler) {
-          document.removeEventListener('click', this.tooltipCloseHandler);
-          this.tooltipCloseHandler = null;
-        }
-        if (this.tooltipKeydownHandler) {
-          document.removeEventListener('keydown', this.tooltipKeydownHandler);
-          this.tooltipKeydownHandler = null;
-        }
-        if (this.tooltipViewportHandler) {
-          window.removeEventListener('resize', this.tooltipViewportHandler);
-          window.removeEventListener('scroll', this.tooltipViewportHandler, true);
-          this.tooltipViewportHandler = null;
-        }
+        this.removeTooltipListeners();
         if (Panel.activeTooltipClose === closeTooltip) {
           Panel.activeTooltipClose = null;
         }
-        if (restoreFocus && infoBtn.isConnected) {
+        if (restoreFocus && infoBtn.isConnected && this.isVisibleToUser()) {
           infoBtn.focus();
         }
       };
@@ -378,15 +367,29 @@ export class Panel {
         };
         this.tooltipKeydownHandler = (ev: KeyboardEvent) => {
           if (ev.key !== 'Escape') return;
+          if (isModalOpen(document)) {
+            closeTooltip(false);
+            return;
+          }
+          ev.stopImmediatePropagation();
           ev.stopPropagation();
           closeTooltip(true);
         };
         this.tooltipViewportHandler = (ev?: Event) => {
-          if (ev?.type === 'scroll' && ev.target instanceof Node && tooltip.contains(ev.target)) return;
+          if (ev?.type === 'scroll') {
+            const target = ev.target;
+            if (target instanceof Node && tooltip.contains(target)) return;
+            const affectsAnchor = target === window
+              || target === document
+              || target === document.documentElement
+              || target === document.body
+              || (target instanceof Node && target.contains(infoBtn));
+            if (!affectsAnchor) return;
+          }
           closeTooltip(false);
         };
         document.addEventListener('click', this.tooltipCloseHandler);
-        document.addEventListener('keydown', this.tooltipKeydownHandler);
+        document.addEventListener('keydown', this.tooltipKeydownHandler, true);
         window.addEventListener('resize', this.tooltipViewportHandler);
         window.addEventListener('scroll', this.tooltipViewportHandler, true);
       };
@@ -1024,6 +1027,7 @@ export class Panel {
 
   private _applyCollapsed(btn: HTMLButtonElement, collapsed: boolean): void {
     this._collapsed = collapsed;
+    if (collapsed) this.tooltipDismiss?.();
     this.content.style.display = collapsed ? 'none' : '';
     this.element.classList.toggle('panel-collapsed', collapsed);
     // Collapsing can change the CSS row span (#8276), so refresh the separator.
@@ -1606,7 +1610,7 @@ export class Panel {
   // the locked-state CTA. The cache is cleared by unlockPanel on restore.
   private _snapshotContentForRestore(): void {
     if (this._savedContent !== null) return;
-    this._savedContent = Array.from(this.content.childNodes);
+    this._savedContent = Array.from(this.content.childNodes).filter((node) => node !== this.proPreviewEl);
     this.snapshotPrincipal = this.contentPrincipal;
   }
 
@@ -1701,22 +1705,15 @@ export class Panel {
     }
   }
 
-  /**
-   * The raw content primitive. It deliberately does NOT touch the error state:
-   * `showError` / `showRetrying` set the badge and then paint through here, so
-   * a clear inside this method would erase the state its own callers just set.
-   *
-   * Every such write invalidates `lastCommittedHtml`, so routing them through
-   * here makes that invariant structural instead of something each new call site
-   * has to remember. Do not call `replaceChildren(this.content, …)` directly —
-   * for a SUCCESSFUL render use `setContentNodes` / `setTrustedContent`, which
-   * add the error-state clear this method must not do.
-   */
   public getContentHost(): HTMLElement {
     return this.content;
   }
 
   public setProPreviewElement(el: HTMLElement | null): void {
+    const prev = this.proPreviewEl;
+    if (prev && prev !== el && this._savedContent) {
+      this._savedContent = this._savedContent.filter((node) => node !== prev);
+    }
     this.proPreviewEl = el;
     this.reattachProPreview();
   }
@@ -1737,6 +1734,17 @@ export class Panel {
     }
   }
 
+  /**
+   * The raw content primitive. It deliberately does NOT touch the error state:
+   * `showError` / `showRetrying` set the badge and then paint through here, so
+   * a clear inside this method would erase the state its own callers just set.
+   *
+   * Every such write invalidates `lastCommittedHtml`, so routing them through
+   * here makes that invariant structural instead of something each new call site
+   * has to remember. Do not call `replaceChildren(this.content, …)` directly —
+   * for a SUCCESSFUL render use `setContentNodes` / `setTrustedContent`, which
+   * add the error-state clear this method must not do.
+   */
   private replaceContent(...children: DomChild[]): void {
     // Structural, for the same reason `invalidateCommittedHtml` is: EVERY
     // immediate write must drop a queued one, and `showError` / `showRetrying` /
@@ -2068,6 +2076,22 @@ export class Panel {
     return error instanceof DOMException && error.name === 'AbortError';
   }
 
+  private removeTooltipListeners(): void {
+    if (this.tooltipCloseHandler) {
+      document.removeEventListener('click', this.tooltipCloseHandler);
+      this.tooltipCloseHandler = null;
+    }
+    if (this.tooltipKeydownHandler) {
+      document.removeEventListener('keydown', this.tooltipKeydownHandler, true);
+      this.tooltipKeydownHandler = null;
+    }
+    if (this.tooltipViewportHandler) {
+      window.removeEventListener('resize', this.tooltipViewportHandler);
+      window.removeEventListener('scroll', this.tooltipViewportHandler, true);
+      this.tooltipViewportHandler = null;
+    }
+  }
+
   public destroy(): void {
     this.destroyed = true;
     this.stopGateViewObserver();
@@ -2108,19 +2132,7 @@ export class Panel {
 
     this.tooltipDismiss?.();
     this.tooltipDismiss = null;
-    if (this.tooltipCloseHandler) {
-      document.removeEventListener('click', this.tooltipCloseHandler);
-      this.tooltipCloseHandler = null;
-    }
-    if (this.tooltipKeydownHandler) {
-      document.removeEventListener('keydown', this.tooltipKeydownHandler);
-      this.tooltipKeydownHandler = null;
-    }
-    if (this.tooltipViewportHandler) {
-      window.removeEventListener('resize', this.tooltipViewportHandler);
-      window.removeEventListener('scroll', this.tooltipViewportHandler, true);
-      this.tooltipViewportHandler = null;
-    }
+    this.removeTooltipListeners();
     if (this.tooltipEl && this.tooltipWrapper && this.tooltipEl.parentElement !== this.tooltipWrapper) {
       this.tooltipEl.remove();
     }

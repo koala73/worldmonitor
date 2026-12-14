@@ -1953,7 +1953,8 @@ export class App {
       waitForAisData: () => this.dataLoader.waitForAisData(),
       syncDataFreshnessWithLayers: () => this.dataLoader.syncDataFreshnessWithLayers(),
       applyPanelSettings: () => this.panelLayout.applyPanelSettings(),
-      applySavedPanelOrder: (panelOrder?: string[]) => this.panelLayout.applySavedPanelOrder(panelOrder),
+      applySavedPanelOrder: (panelOrder?: string[], bottomSet?: readonly string[]) =>
+        this.panelLayout.applySavedPanelOrder(panelOrder, bottomSet),
       stopLayerActivity: (layer) => this.dataLoader.stopLayerActivity(layer),
       mountLiveNewsIfReady: () => this.panelLayout.mountLiveNewsIfReady(),
       focusStorageFacility: (facilityId) => this.panelLayout.focusStorageFacility(facilityId),
@@ -1967,7 +1968,7 @@ export class App {
         return setInvestigationPinned(investigationId, true, SITE_VARIANT);
       },
       canUseFocus: () => this.panelLayout.canFocus(),
-      promptForFocus: () => this.panelLayout.promptForFocus(),
+      promptForFocus: (onComplete?: () => void) => this.panelLayout.promptForFocus(onComplete),
       showFocusGate: () => this.panelLayout.showFocusGateNotice(),
       openCountryBrief: (code, name) => {
         const resolvedName = name || getCountryNameByCode(code) || code;

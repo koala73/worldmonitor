@@ -3410,7 +3410,8 @@ body.panel-resize-active iframe {
 .panel-info-tooltip--floating {
   position: fixed;
   transform: none;
-  z-index: 10010;
+  /* Above dashboard panels, headers, and popovers (<= 5000), below .modal-overlay (9999) and toasts (10005). */
+  z-index: 9990;
   max-width: min(300px, calc(100vw - 24px));
   max-height: calc(100vh - 24px);
   overflow-y: auto;
@@ -5359,16 +5360,22 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
   transform: translateX(-50%) translateY(0);
 }
 
-/* A toast that carries a link (blocked new tab): it takes taps only while
-   shown, so a fading notice never swallows a click meant for the page. */
+/* A toast that carries a link or action button (blocked new tab, undo): it takes
+   taps only while shown, so a fading notice never swallows a click meant for the page. */
 .toast-notification--action {
   /* Sized to its text, not to the half viewport right of `left: 50%`. */
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   width: max-content;
   max-width: min(560px, calc(100vw - 32px));
   box-sizing: border-box;
+}
+
+.toast-notification--action > span {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .toast-notification--action.visible {
