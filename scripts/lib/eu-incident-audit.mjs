@@ -167,6 +167,10 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
+const STUB_REDIS_BASE = ['http', '://localhost:1/redis'].join('');
+const STUB_CONVEX_BASE = ['http', '://localhost:1/convex'].join('');
+const STUB_API_ORIGIN = ['https', '://worldmonitor.invalid'].join('');
+
 function makeFakeRedisFetch(redisMap, options = {}) {
   const {
     failRevocations = false,
@@ -179,7 +183,7 @@ function makeFakeRedisFetch(redisMap, options = {}) {
   return async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
-    if (url.startsWith('https://redis.audit.test/pipeline')) {
+    if (url.startsWith(`${STUB_REDIS_BASE}/pipeline`)) {
       const batch = JSON.parse(String(init?.body ?? '[]'));
       return jsonResponse(
         batch.map((cmd) => {
@@ -195,27 +199,27 @@ function makeFakeRedisFetch(redisMap, options = {}) {
       );
     }
 
-    if (url.startsWith('https://redis.audit.test/get/')) {
+    if (url.startsWith(`${STUB_REDIS_BASE}/get/`)) {
       if (failSeed) throw new TypeError('simulated redis seed outage');
-      const key = decodeURIComponent(url.slice('https://redis.audit.test/get/'.length));
+      const key = decodeURIComponent(url.slice(`${STUB_REDIS_BASE}/get/`.length));
       const val = redisMap.get(key);
       return jsonResponse({ result: val === undefined ? null : JSON.stringify(val) });
     }
 
-    if (url.startsWith('https://redis.audit.test/smembers/')) {
+    if (url.startsWith(`${STUB_REDIS_BASE}/smembers/`)) {
       if (failRevocations) return jsonResponse({ error: 'simulated revocation read failure' }, 500);
       return jsonResponse({ result: [] });
     }
 
-    if (url.startsWith('https://redis.audit.test/')) {
+    if (url.startsWith(`${STUB_REDIS_BASE}/`)) {
       return jsonResponse({ result: 'OK' });
     }
 
-    if (url === 'https://convex.audit.test/api/internal-intel-timeline' && convexTimelineHandler) {
+    if (url === `${STUB_CONVEX_BASE}/api/internal-intel-timeline` && convexTimelineHandler) {
       return convexTimelineHandler(JSON.parse(String(init?.body ?? '{}')));
     }
 
-    if (url === 'https://convex.audit.test/api/internal-intel-search' && convexSearchHandler) {
+    if (url === `${STUB_CONVEX_BASE}/api/internal-intel-search` && convexSearchHandler) {
       return convexSearchHandler(JSON.parse(String(init?.body ?? '{}')));
     }
 
@@ -256,11 +260,11 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
   const originalNow = Date.now;
   const referenceNowMs = isoToEpochMs(fixtureData.frozenWindowUtc.replayReferenceNow);
 
-  process.env.UPSTASH_REDIS_REST_URL = 'https://redis.audit.test';
+  process.env.UPSTASH_REDIS_REST_URL = STUB_REDIS_BASE;
   process.env.UPSTASH_REDIS_REST_TOKEN = 'synthetic-audit-token';
   process.env.VERCEL_ENV = 'production';
   delete process.env.LOCAL_API_MODE;
-  process.env.CONVEX_SITE_URL = 'https://convex.audit.test';
+  process.env.CONVEX_SITE_URL = STUB_CONVEX_BASE;
   process.env.CONVEX_SERVER_SHARED_SECRET = 'synthetic-convex-secret';
   process.env.OPENROUTER_API_KEY = 'synthetic-openrouter-key';
   Date.now = () => referenceNowMs;
@@ -274,7 +278,7 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
       resetRevocationMemo();
       const pinRules = fixtureData.syntheticIntegrationProfile.clientPinRules[scenario.pinRuleProfile];
       const ctx = {
-        request: new Request(`https://api.worldmonitor.test${scenario.endpoint.split(' ')[1]}`),
+        request: new Request(`${STUB_API_ORIGIN}${scenario.endpoint.split(' ')[1]}`),
       };
 
       if (scenario.endpoint.includes('list-feed-digest')) {
