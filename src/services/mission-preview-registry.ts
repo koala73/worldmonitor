@@ -73,7 +73,7 @@ export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPr
   'macro-market-watch': {
     panelKey: 'macro-signals',
     previewId: 'macro-depth',
-    unlockCopy: 'Pro unlocks deeper BTC liquidity regimes, ETF flow divergence, and macro cross-signals.',
+    unlockCopy: 'Pro unlocks expanded macro & commodities intelligence alongside your BTC market signals.',
     renderSample: () =>
       sample(
         sampleRow('Global M2 · 90d lead', '+4.2% · expanding', 'up'),

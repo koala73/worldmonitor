@@ -1721,10 +1721,19 @@ export class Panel {
     this.reattachProPreview();
   }
 
-  private reattachProPreview(): void {
+  private captureProPreviewFocus(): HTMLElement | null {
+    if (!this.proPreviewEl) return null;
+    const active = document.activeElement;
+    return active instanceof HTMLElement && this.proPreviewEl.contains(active) ? active : null;
+  }
+
+  private reattachProPreview(focused: HTMLElement | null = null): void {
     if (!this.proPreviewEl || this._locked) return;
     if (this.proPreviewEl.parentElement !== this.content || this.content.lastElementChild !== this.proPreviewEl) {
       this.content.appendChild(this.proPreviewEl);
+    }
+    if (focused && focused.isConnected && document.activeElement !== focused) {
+      focused.focus({ preventScroll: true });
     }
   }
 
@@ -1740,8 +1749,9 @@ export class Panel {
     // This does not self-cancel the debounce: `setContentImmediate` writes via
     // `setTrustedHtml` and never routes through here.
     this.cancelPendingContentWrite();
+    const previewFocus = this.captureProPreviewFocus();
     replaceChildren(this.content, ...children);
-    this.reattachProPreview();
+    this.reattachProPreview(previewFocus);
     this.invalidateCommittedHtml();
   }
 
@@ -1791,8 +1801,9 @@ export class Panel {
     this.clearErrorState();
     if (this._locked) return;
     this.cancelPendingContentWrite();
+    const previewFocus = this.captureProPreviewFocus();
     setTrustedHtml(this.content, html);
-    this.reattachProPreview();
+    this.reattachProPreview(previewFocus);
     this.invalidateCommittedHtml();
   }
 
@@ -1866,10 +1877,13 @@ export class Panel {
     const afterUpdate = this.pendingContentCallback;
     this.pendingContentCallback = null;
     if (this.lastCommittedHtml !== html) {
+      const previewFocus = this.captureProPreviewFocus();
       setTrustedHtml(this.content, trustedHtml(html, 'legacy direct innerHTML migration'));
       this.lastCommittedHtml = html;
+      this.reattachProPreview(previewFocus);
+    } else {
+      this.reattachProPreview();
     }
-    this.reattachProPreview();
     afterUpdate?.();
   }
 
@@ -1879,6 +1893,7 @@ export class Panel {
   }
 
   public hide(): void {
+    this.tooltipDismiss?.();
     this.element.classList.add('hidden');
     this.beatSoftWall?.refresh();
   }

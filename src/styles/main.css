@@ -5395,6 +5395,7 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
 .toast-notification-link {
   color: var(--accent);
   font-weight: 600;
+  min-width: 0;
   text-decoration: underline;
   text-underline-offset: 2px;
   /* A long hostname wraps inside the toast instead of running off a phone screen. */
