@@ -1326,6 +1326,13 @@ async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: 
   }
 }
 
+function scheduleEuPublicSafetyRetention(xml: string, feedUrl: string, nowMs: number): void {
+  const task = retainEuPublicSafetyReports(xml, feedUrl, nowMs);
+  const ctx = getUsageScope()?.ctx;
+  if (ctx) ctx.waitUntil(task);
+  else void task;
+}
+
 async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseResult, ttlSeconds: number): Promise<ParseResult> {
   const feedKey = rssFeedCacheKey(variant, feed.url);
   const eligibilityVersion = regionalEligibilityVersion(feed.url);
@@ -1479,7 +1486,7 @@ export async function fetchAndParseRss(
     // transient upstream issues don't sticky-fail for an hour.
     const ttl = result.parsedTotal > 0 ? CACHE_TTL_HEALTHY_S : CACHE_TTL_EMPTY_S;
     if (result.parsedTotal > 0) {
-      void retainEuPublicSafetyReports(text, feed.url, result.fetchedAt);
+      scheduleEuPublicSafetyRetention(text, feed.url, result.fetchedAt);
     }
     return await writeFeedParse(feed, variant, result, ttl);
   } catch {
@@ -1595,7 +1602,7 @@ export async function refreshFeedCache(
   };
   if (source === 'direct' && direct.validators) result.validators = direct.validators;
   await writeFeedParse(feed, variant, result, CACHE_TTL_HEALTHY_S);
-  void retainEuPublicSafetyReports(text, feed.url, now);
+  await retainEuPublicSafetyReports(text, feed.url, now);
   return 'updated';
 }
 
