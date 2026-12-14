@@ -152,7 +152,7 @@ describe('incident classification and corroboration (#12535)', () => {
     assert.equal(merged.title, 'Lille outage');
     assert.deepEqual(merged.location, locationOverride);
     restored.removeIncident(duplicate!.id, 'obsolete', BASE_TIME);
-    const updated = restored.ingestReport({ ...report, reportId: 'three', targetIncidentId: duplicate!.id }).incident!;
+    const updated = restored.ingestReport({ ...report, reportId: 'three', authority: 'official', targetIncidentId: duplicate!.id }).incident!;
     assert.equal(updated.id, child!.id);
     assert.equal(updated.title, merged.title);
     assert.deepEqual(updated.location, locationOverride);
@@ -716,6 +716,7 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
     const targetIncidentId = fire.id;
     for (const [index, claim] of ([
       { title: 'Correction: Industrial fire in Lyon', providerGeometry: { latitude: 45.75, longitude: 4.85 } },
+      { title: 'Power outage in Berlin', providerGeometry: { latitude: 52.52, longitude: 13.405 } },
       { title: 'False alarm in Paris (Reuters)' },
       { title: 'Industrial fire in Paris', lifecycleHint: 'resolved' },
       { title: 'Industrial fire in Paris', lifecycleHint: 'withdrawn' },

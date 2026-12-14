@@ -519,7 +519,7 @@ export class IncidentTracker {
     classified: ClassifiedReport,
     location: IncidentLocation,
   ): { readonly match?: IncidentRecord; readonly ambiguous?: boolean } {
-    if (report.targetIncidentId) {
+    if (report.targetIncidentId && classified.authority === 'official') {
       const target = this.resolveTargetIncident(asIncidentId(report.targetIncidentId));
       return target ? { match: target } : {};
     }
@@ -824,7 +824,9 @@ export class IncidentTracker {
 
     const { match: matched, ambiguous } = this.findMatchingIncident(report, classified, location);
 
-    if (ambiguous) {
+    // A publisher-provided target must also match independently.
+    if (ambiguous || (report.targetIncidentId && classified.authority !== 'official' &&
+      (!matched || matched.id !== this.resolveTargetIncident(asIncidentId(report.targetIncidentId))?.id))) {
       return { status: 'excluded', classified };
     }
 
