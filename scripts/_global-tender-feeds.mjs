@@ -154,14 +154,31 @@ export async function fetchKenya({ now = Date.now(), fetchJsonFn } = {}) {
 // eTenders drops roughly one TCP connect in twenty from Railway and answers an
 // occasional HTTP 500; the next request succeeds. The reader's deadline clamps
 // every retry, and a Retry-After that cannot fit, to the 75s request budget.
+// Releases are newest first, but a single UTC day is empty on weekends and
+// PageSize=20 kept only a fifth of a weekday. Read a wider window and page
+// until the open feed is full or the upstream has no next page.
+const SOUTH_AFRICA_WINDOW_DAYS = 90;
+const SOUTH_AFRICA_MAX_PAGES = 5;
+const SOUTH_AFRICA_PAGE_SIZE = MAX_RECORDS;
+
 export async function fetchSouthAfrica({ now = Date.now(), fetchJsonFn } = {}) {
   const source = 'south-africa-etenders';
   const read = reader(fetchJsonFn);
-  const payload = await read(urlWithParams('https://ocds-api.etenders.gov.za/api/OCDSReleases', {
-    PageNumber: 1, PageSize: 20, dateFrom: isoDay(now - DAY), dateTo: isoDay(now),
-  }), { maxRetries: 2 });
-  return finish(source, ocdsRecords(rows(payload?.releases, 'releases'), { source, countryCode: 'ZA', region: 'Africa',
-    noticeUrl: (release) => `https://www.etenders.gov.za/home/AdvertDetails/${encodeURIComponent(release.tender.id)}` }), now);
+  const noticeOptions = { source, countryCode: 'ZA', region: 'Africa',
+    noticeUrl: (release) => `https://www.etenders.gov.za/home/AdvertDetails/${encodeURIComponent(release.tender.id)}` };
+  const releases = [];
+  for (let page = 1; page <= SOUTH_AFRICA_MAX_PAGES; page += 1) {
+    const payload = await read(urlWithParams('https://ocds-api.etenders.gov.za/api/OCDSReleases', {
+      PageNumber: page, PageSize: SOUTH_AFRICA_PAGE_SIZE,
+      dateFrom: isoDay(now - SOUTH_AFRICA_WINDOW_DAYS * DAY), dateTo: isoDay(now),
+    }), { maxRetries: 2 });
+    const pageReleases = rows(payload?.releases, 'releases');
+    releases.push(...pageReleases);
+    const open = finish(source, ocdsRecords(releases, noticeOptions), now).records;
+    if (open.length >= MAX_RECORDS || pageReleases.length < SOUTH_AFRICA_PAGE_SIZE
+      || (payload?.links && !payload.links.next)) break;
+  }
+  return finish(source, ocdsRecords(releases, noticeOptions), now);
 }
 
 // Mercado Público answers failures with HTTP 200 and a { status, detail } body
