@@ -1,5 +1,4 @@
 import { CountrySectionError } from '@/services/country-brief-error';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { t } from '@/services/i18n';
 import { pipelineEndpointImageryTargets, pipelineStationImageryTargets } from '@/services/orbital/energy-imagery';
 import { Panel } from './Panel';
@@ -399,8 +398,8 @@ export class PipelineStatusPanel extends Panel {
       return;
     }
     const p = !this.detailLoading ? this.detail?.pipeline : null;
-    const endpoints = ORBITAL_WATCH_ENABLED && p ? pipelineEndpointImageryTargets(p) : [];
-    const stations = ORBITAL_WATCH_ENABLED && p ? pipelineStationImageryTargets(p.id, this.selectedClickPoint) : [];
+    const endpoints = p ? pipelineEndpointImageryTargets(p) : [];
+    const stations = p ? pipelineStationImageryTargets(p.id, this.selectedClickPoint) : [];
     const slot = this.content.querySelector<HTMLElement>('[data-orbital-endpoints-slot]');
     const keyParts = [
       ...endpoints.map((e) => `${e.role}@${e.target.point.lat},${e.target.point.lon}`),
@@ -596,9 +595,8 @@ export class PipelineStatusPanel extends Panel {
     const transit = p.transitCountries.length > 0
       ? ` via ${p.transitCountries.map(c => escapeHtml(iso2ToCountryName(c))).join(', ')}`
       : '';
-    const stationTargets = ORBITAL_WATCH_ENABLED ? pipelineStationImageryTargets(p.id) : [];
-    const hasImagery = ORBITAL_WATCH_ENABLED
-      && (pipelineEndpointImageryTargets(p).length > 0 || stationTargets.length > 0);
+    const stationTargets = pipelineStationImageryTargets(p.id);
+    const hasImagery = pipelineEndpointImageryTargets(p).length > 0 || stationTargets.length > 0;
     const hasOsmStations = stationTargets.some((s) => s.locationSource === 'openstreetmap');
     const stationAttribution = hasOsmStations
       ? '<div class="pp-ev-item pp-sub" data-station-osm-credit>Station coordinates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL 1.0)</div>'

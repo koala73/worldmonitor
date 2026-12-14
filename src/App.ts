@@ -69,7 +69,6 @@ import { isMissionPromptUrlEligible } from '@/services/mission-presets';
 import { scheduleOrbitalShareLink, takeOrbitalShareLink } from '@/app/orbital-share-link';
 import { openStockDeepLink } from '@/app/stock-deep-link';
 import { connectOrbitalLookupMap } from '@/services/orbital/lookup-host';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { overlayHistory, type OverlayId } from '@/utils/overlay-history';
 import type { ParsedMapUrlState } from '@/utils';
 import { markLcpDebug } from '@/utils/lcp-debug';
@@ -3247,7 +3246,7 @@ export class App {
     }
     this.pendingDeepLinkStoryCode = earlyParams.get('c') ?? null;
     this.pendingDeepLinkSearchQuery = readDashboardSearchQuery(window.location.search);
-    this.pendingOrbitalShareLink = ORBITAL_WATCH_ENABLED ? takeOrbitalShareLink() : null;
+    this.pendingOrbitalShareLink = takeOrbitalShareLink();
     connectOrbitalLookupMap(() => this.state.map);
     this.eventHandlers.setupUrlStateSync();
     if (import.meta.env.VITE_E2E === '1') {

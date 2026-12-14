@@ -5,7 +5,6 @@
  * in once the seeded site record or the in-browser lookup answers. The image is
  * painted from a blob URL so the object's position never sits in `img.src`.
  */
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { t, getCurrentLanguageTag } from '@/services/i18n';
 import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT, sceneCredit } from '@/services/orbital/credits';
@@ -185,8 +184,8 @@ export function eventAnchorFor(type: string, data: unknown): EventAnchor | null 
   }
 }
 
-/** Whether a popup of this type and data gets the row in this build. */
-export function hasImageryRow(type: string, data: unknown, enabled = ORBITAL_WATCH_ENABLED): boolean {
+/** Whether a popup of this type and data gets the imagery row. */
+export function hasImageryRow(type: string, data: unknown, enabled = true): boolean {
   return enabled && imageryTargetFor(type, data) !== null;
 }
 

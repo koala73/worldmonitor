@@ -6,7 +6,6 @@ import { orbitalSiteImageryTools, WATCHED_SITE_IMAGERY_TOOL } from '../api/mcp/r
 import { TOOL_REGISTRY, toolAccess } from '../api/mcp/registry/index.ts';
 import { getRequiredTier } from '../server/_shared/entitlement-check.ts';
 import { toCountryEvidence } from '../server/worldmonitor/orbital/v1/get-country-imagery-evidence.ts';
-import { orbitalWatchDarkResponse } from '../server/worldmonitor/orbital/v1/dark-launch.ts';
 import { countrySiteImagery, imageryCredits, siteImagery } from '../server/worldmonitor/orbital/v1/site-imagery.ts';
 import { buildWatchedSiteImagery, formatSiteImagery, imageryCountries } from '../server/worldmonitor/intelligence/v1/chat-analyst-site-imagery.ts';
 import { assembleAnalystContext } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
@@ -158,23 +157,12 @@ describe('analyst watched-site imagery', () => {
   });
 
   it('ranks a site the question names after its eighth content word first', async () => {
-    process.env.ORBITAL_WATCH_ENABLED = 'true';
     redisFixture({ 'orbital:sites:v1': INDEX, 'orbital:country:v1:IR': IR_ROLLUP });
     const ctx = await assembleAnalystContext('IR', 'geo', 'Tell me everything recent about imagery coverage across southern coastal areas including Chabahar');
     assert.match((ctx.watchedSiteImagery ?? '').split('\n')[1], /^- Chabahar:/);
   });
 
-  it('stays out of the analyst context while Orbital Watch is dark', async () => {
-    delete process.env.ORBITAL_WATCH_ENABLED;
-    const seen = redisFixture({ 'orbital:sites:v1': INDEX, 'orbital:country:v1:IR': IR_ROLLUP });
-    const ctx = await assembleAnalystContext('IR', 'geo', 'Bandar Abbas');
-    assert.equal(ctx.watchedSiteImagery, undefined);
-    assert.ok(!ctx.activeSources.includes('Imagery'));
-    assert.ok(!seen.some((url) => decodeURIComponent(url).includes('orbital:')), 'no orbital key is read while dark');
-  });
-
-  it('joins the context, the geo/military prompt and the sources when enabled', async () => {
-    process.env.ORBITAL_WATCH_ENABLED = 'true';
+  it('joins the context, the geo/military prompt and the sources', async () => {
     redisFixture({ 'orbital:sites:v1': INDEX, 'orbital:country:v1:IR': IR_ROLLUP });
     const ctx = await assembleAnalystContext('IR', 'military', 'Bandar Abbas');
     assert.match(ctx.watchedSiteImagery ?? '', /^Watched-Site Imagery — Iran/);
@@ -188,7 +176,6 @@ describe('analyst watched-site imagery', () => {
   });
 
   it('leaves the no-source-names rule without exception and hands the credit to the panel (#12020)', async () => {
-    process.env.ORBITAL_WATCH_ENABLED = 'true';
     redisFixture({ 'orbital:sites:v1': INDEX, 'orbital:country:v1:IR': IR_ROLLUP });
     const ctx = await assembleAnalystContext('IR', 'military', 'Bandar Abbas');
     const system = buildAnalystSystemPrompt(ctx, 'military');
@@ -204,35 +191,15 @@ describe('analyst watched-site imagery', () => {
 });
 
 describe('get_watched_site_imagery MCP tool', () => {
-  it('is listed under the same constant as the other orbital tools, whatever the runtime env', () => {
+  it('is listed under the same constant as the other orbital tools', () => {
     const names = [...ORBITAL_TOOLS.map((tool) => tool.name), WATCHED_SITE_IMAGERY_TOOL.name];
     assert.equal(names.length, 3);
     const listed = names.filter((name) => TOOL_REGISTRY.some((tool) => tool.name === name));
     assert.deepEqual(listed, ORBITAL_MCP_TOOLS_PUBLISHED ? names : [], 'all three orbital tools are listed together or not at all');
-    for (const env of [undefined, 'true', 'false']) {
-      if (env === undefined) delete process.env.ORBITAL_WATCH_ENABLED; else process.env.ORBITAL_WATCH_ENABLED = env;
-      for (const published of [false, true]) {
-        assert.deepEqual(orbitalSiteImageryTools(published), published ? [WATCHED_SITE_IMAGERY_TOOL] : [], `published=${published} env=${env}`);
-        assert.deepEqual(orbitalMcpTools(ORBITAL_TOOLS, published), published ? ORBITAL_TOOLS : [], `published=${published} env=${env}`);
-      }
+    for (const published of [false, true]) {
+      assert.deepEqual(orbitalSiteImageryTools(published), published ? [WATCHED_SITE_IMAGERY_TOOL] : [], `published=${published}`);
+      assert.deepEqual(orbitalMcpTools(ORBITAL_TOOLS, published), published ? ORBITAL_TOOLS : [], `published=${published}`);
     }
-  });
-
-  it('fails a dark call the way the other orbital tools do, without a downstream fetch', async () => {
-    delete process.env.ORBITAL_WATCH_ENABLED;
-    let fetches = 0;
-    globalThis.fetch = (async () => { fetches += 1; return orbitalWatchDarkResponse(); }) as typeof fetch;
-    const evidenceTool = ORBITAL_TOOLS.find((tool) => tool.name === 'get_country_imagery_evidence');
-    assert.ok(evidenceTool);
-    const viaRest = await evidenceTool._execute({ country_code: 'IR' }, 'https://worldmonitor.app', { kind: 'env_key', apiKey: 'wm_fixture' } as never).then(() => null, (err: unknown) => err);
-    assert.equal(fetches, 1);
-    const direct = await WATCHED_SITE_IMAGERY_TOOL._execute({ country_code: 'IR' }, 'https://worldmonitor.app', { kind: 'env_key', apiKey: 'wm_fixture' } as never).then(() => null, (err: unknown) => err);
-    assert.equal(fetches, 1, 'the dark check runs before any fetch');
-    assert.ok(viaRest instanceof Error && direct instanceof Error);
-    assert.equal(direct.constructor, viaRest.constructor);
-    assert.equal((direct as { status?: number }).status, 404);
-    assert.equal((viaRest as { status?: number }).status, 404);
-    assert.equal(direct.message, 'get-watched-site-imagery HTTP 404');
   });
 
   it('is a paid-plan tool over the Pro-tier country evidence endpoint', () => {
@@ -244,7 +211,6 @@ describe('get_watched_site_imagery MCP tool', () => {
   });
 
   it('projects the REST evidence, filters by site, and drops change flags', async () => {
-    process.env.ORBITAL_WATCH_ENABLED = 'true';
     const evidence = toCountryEvidence('IR', INDEX, IR_ROLLUP, NOW);
     const urls: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -310,7 +276,6 @@ describe('#12020 — imagery loads only for imagery questions or a named site', 
     'What about South Korea?',
   ]) {
     it(`"${question}" carries no imaging text in context, prompt or sources`, async () => {
-      process.env.ORBITAL_WATCH_ENABLED = 'true';
       redisFixture(TW_SUDAN_JAPAN);
       const ctx = await assembleAnalystContext(undefined, 'all', question, question);
       assert.equal(ctx.watchedSiteImagery, undefined);
@@ -322,7 +287,6 @@ describe('#12020 — imagery loads only for imagery questions or a named site', 
   }
 
   it('loads every site for a question about imagery, and keeps the credit out of the model-visible block', async () => {
-    process.env.ORBITAL_WATCH_ENABLED = 'true';
     redisFixture(TW_SUDAN_JAPAN);
     const question = 'When were the Taiwan sites last imaged by satellite?';
     const ctx = await assembleAnalystContext(undefined, 'all', question, question);
@@ -335,7 +299,6 @@ describe('#12020 — imagery loads only for imagery questions or a named site', 
   });
 
   it('loads only the named site when the question names one without asking for imagery', async () => {
-    process.env.ORBITAL_WATCH_ENABLED = 'true';
     redisFixture(TW_SUDAN_JAPAN);
     const question = 'Any news from the Port of Kaohsiung in Taiwan?';
     const ctx = await assembleAnalystContext(undefined, 'all', question, question);
@@ -380,7 +343,6 @@ describe('#12020 — imagery loads only for imagery questions or a named site', 
   });
 
   it('tells the model to state an image date once and never to write the credit', async () => {
-    process.env.ORBITAL_WATCH_ENABLED = 'true';
     redisFixture(TW_SUDAN_JAPAN);
     const question = 'When was the Port of Kaohsiung in Taiwan last imaged?';
     const ctx = await assembleAnalystContext(undefined, 'all', question, question);
