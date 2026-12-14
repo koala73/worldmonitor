@@ -123,9 +123,7 @@ function computeBaseSeed(
   const dayBucket = Math.floor(effectiveEventTime(report) / 86_400_000);
   const topicSlot = report.externalEventKey
     ? `ext:${normalizeIncidentText(report.externalEventKey)}`
-    : classified.impact.disruptedServices.length > 0
-      ? [...classified.impact.disruptedServices].sort().join(',')
-      : classified.incidentClass;
+    : classified.incidentClass;
   return `${classified.incidentClass}|${placeKey}|${dayBucket}|${topicSlot}`;
 }
 
@@ -261,7 +259,7 @@ function locationsCompatible(
   isCorrectionOrDenial: boolean,
 ): boolean {
   if (isCorrectionOrDenial) {
-    if (a.precision === 'unknown' || b.precision === 'unknown') return true;
+    if (a.precision === 'unknown' || b.precision === 'unknown') return false;
     return canonicalPlaceKey(a) === canonicalPlaceKey(b);
   }
   if (a.precision === 'unknown' || b.precision === 'unknown') return false;
@@ -499,10 +497,26 @@ export class IncidentTracker {
 
       if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
 
+      if (!isCorrectionOrDenial) {
+        const existingServices = inc.impact.disruptedServices;
+        const incomingServices = classified.impact.disruptedServices;
+        if (existingServices.length > 0 && incomingServices.length > 0) {
+          const sharesService = existingServices.some((s) => incomingServices.includes(s));
+          if (!sharesService) continue;
+        } else if (
+          inc.location.precision === 'locality' &&
+          location.precision === 'locality' &&
+          (existingServices.length > 0 || incomingServices.length > 0)
+        ) {
+          continue;
+        }
+      }
+
       candidates.push(inc);
     }
 
     if (candidates.length === 0) return undefined;
+    if (isCorrectionOrDenial && candidates.length > 1) return undefined;
     candidates.sort((a, b) => a.id.localeCompare(b.id));
     return candidates[0];
   }
@@ -672,15 +686,30 @@ export class IncidentTracker {
     this.reportSnapshots.set(reportId, report);
 
     if (!matched) {
-      let baseSeed = computeBaseSeed(report, classified, location);
+      const baseSeed = computeBaseSeed(report, classified, location);
       let candidateId = deterministicIncidentId(baseSeed);
       if (this.incidents.has(candidateId)) {
-        const disambiguator =
-          location.precision === 'point'
-            ? `${location.coordinates.latitude.toFixed(2)},${location.coordinates.longitude.toFixed(2)}`
-            : report.externalEventKey ?? report.reportId;
-        baseSeed = `${baseSeed}|${disambiguator}`;
-        candidateId = deterministicIncidentId(baseSeed);
+        const disambiguators: string[] = [];
+        if (classified.impact.disruptedServices.length > 0) {
+          disambiguators.push(`svc:${[...classified.impact.disruptedServices].sort().join(',')}`);
+        }
+        if (location.precision === 'point') {
+          disambiguators.push(
+            `pt:${location.coordinates.latitude.toFixed(4)},${location.coordinates.longitude.toFixed(4)}`,
+          );
+        }
+        if (report.externalEventKey) {
+          disambiguators.push(`ext:${normalizeIncidentText(report.externalEventKey)}`);
+        }
+        disambiguators.push(`rep:${report.reportId}`);
+        for (const disambiguator of disambiguators) {
+          candidateId = deterministicIncidentId(`${baseSeed}|${disambiguator}`);
+          if (!this.incidents.has(candidateId)) break;
+        }
+        let suffix = 1;
+        while (this.incidents.has(candidateId)) {
+          candidateId = deterministicIncidentId(`${baseSeed}|rep:${report.reportId}|${suffix++}`);
+        }
       }
 
       const created = this.buildIncidentFromReports(
