@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+
+import {
+  evaluateBenchmark,
+  evaluateCountryGate,
+  haversineKm,
+  validateBenchmarkSpec,
+} from '../scripts/lib/eu-public-safety-benchmark.mjs';
+
+const spec = JSON.parse(
+  readFileSync(new URL('./fixtures/eu-public-safety-benchmark/benchmark-spec.json', import.meta.url), 'utf8'),
+);
+const devReference = JSON.parse(
+  readFileSync(new URL('./fixtures/eu-public-safety-benchmark/reference-events.json', import.meta.url), 'utf8'),
+);
+const holdoutReference = JSON.parse(
+  readFileSync(new URL('./fixtures/eu-public-safety-benchmark/holdout-events.json', import.meta.url), 'utf8'),
+);
+const baselineFixture = JSON.parse(
+  readFileSync(new URL('./fixtures/eu-public-safety-benchmark/baseline-candidates.json', import.meta.url), 'utf8'),
+);
+
+describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () => {
+  it('freezes 7 consecutive complete UTC days, all 27 EU members, and disjoint rubric + holdout split', () => {
+    const check = validateBenchmarkSpec(spec);
+    assert.equal(check.valid, true, check.errors.join('; '));
+    assert.equal(spec.eu27.length, 27);
+    assert.equal(spec.window.completeUtcDays, 7);
+    assert.equal(spec.window.totalHours, 168);
+
+    const devIds = new Set(devReference.events.map((e: { id: string }) => e.id));
+    const holdoutIds = new Set(holdoutReference.events.map((e: { id: string }) => e.id));
+    for (const id of holdoutIds) {
+      assert.equal(devIds.has(id), false, `holdout event ${id} must not overlap dev reference set`);
+    }
+    assert.equal(devReference.split, 'dev');
+    assert.equal(holdoutReference.split, 'holdout');
+    assert.ok(holdoutReference.events.some((e: { eligible: boolean }) => e.eligible === false), 'holdout includes negative example');
+  });
+
+  it('computes per-country numerators, denominators, multilingual duplicates, locality accuracy, and delay quantiles', () => {
+    const result = evaluateBenchmark({
+      spec,
+      referenceSet: devReference,
+      candidates: baselineFixture.candidates,
+      observationWindows: baselineFixture.observationWindows,
+    });
+
+    assert.equal(result.eu27Count, 27);
+    assert.equal(Object.keys(result.perCountry).length, 27);
+
+    const fr = result.perCountry.FR;
+    assert.equal(fr.observationStatus, 'observed');
+    assert.equal(fr.thinSample, false);
+    assert.equal(fr.recall.numerator, 11);
+    assert.equal(fr.recall.denominator, 15);
+    assert.equal(fr.recall.rate, Number((11 / 15).toFixed(4)));
+
+    // 12 matched served records (11 unique refs + 1 multilingual EN duplicate on ref-fr-01) + 2 false positives
+    assert.equal(fr.precision.numerator, 12);
+    assert.equal(fr.precision.denominator, 14);
+    assert.equal(fr.duplicateRate.numerator, 1);
+    assert.equal(fr.duplicateRate.denominator, 12);
+
+    // 11 matched records with coordinates (cand-fr-03 has null location); cand-fr-05 is in Paris instead of Lille (>25km)
+    assert.equal(fr.localityAccuracy.numerator, 10);
+    assert.equal(fr.localityAccuracy.denominator, 11);
+    assert.ok(haversineKm({ latitude: 48.8566, longitude: 2.3522 }, { latitude: 50.6292, longitude: 3.0573 }) > 25);
+
+    // Delay excludes ref-fr-13 (publishedAt: null) rather than scoring it as 0 ms
+    assert.equal(fr.publicationToApiDelayMs.sampleCount, 11);
+    assert.equal(fr.publicationToApiDelayMs.missingTimestampCount, 1);
+    assert.ok(fr.publicationToApiDelayMs.median! > 0);
+    assert.ok(fr.publicationToApiDelayMs.p95! >= fr.publicationToApiDelayMs.median!);
+    assert.equal(fr.gate.verdict, 'pass');
+  });
+
+  it('reports unobserved windows, thin samples, and missing timestamps separately without scoring unknowns as zero', () => {
+    const result = evaluateBenchmark({
+      spec,
+      referenceSet: devReference,
+      candidates: baselineFixture.candidates,
+      observationWindows: baselineFixture.observationWindows,
+    });
+
+    // MT is unobserved: rates must be null, never 0, and gate must be inconclusive_unobserved
+    const mt = result.perCountry.MT;
+    assert.equal(mt.observationStatus, 'unobserved');
+    assert.equal(mt.recall.rate, null);
+    assert.equal(mt.precision.rate, null);
+    assert.equal(mt.duplicateRate.rate, null);
+    assert.equal(mt.localityAccuracy.rate, null);
+    assert.equal(mt.publicationToApiDelayMs.median, null);
+    assert.equal(mt.gate.verdict, 'inconclusive_unobserved');
+    assert.ok(result.separateReporting.unobservedWindows.some((w: { country: string }) => w.country === 'MT'));
+
+    // DE is observed but has 3 eligible events < Wave 1 minSampleSize (10) -> thin_sample
+    const de = result.perCountry.DE;
+    assert.equal(de.thinSample, true);
+    assert.equal(de.duplicateRate.numerator, 1);
+    assert.equal(de.duplicateRate.denominator, 3);
+    assert.equal(de.gate.verdict, 'thin_sample');
+    assert.ok(result.separateReporting.thinSamples.some((t: { country: string }) => t.country === 'DE'));
+
+    // IT has cand-it-01 with servedAt: null -> missing timestamp reported separately, delay is null (never 0)
+    const itReport = result.perCountry.IT;
+    assert.equal(itReport.publicationToApiDelayMs.sampleCount, 0);
+    assert.equal(itReport.publicationToApiDelayMs.missingTimestampCount, 1);
+    assert.equal(itReport.publicationToApiDelayMs.median, null);
+    assert.equal(result.separateReporting.missingTimestamps.byCountry.IT.candidateMissing, 1);
+    assert.equal(result.separateReporting.missingTimestamps.byCountry.FR.referenceMissing, 1);
+  });
+
+  it('enforces frozen hard failure rules for pilot and wave gates', () => {
+    const result = evaluateBenchmark({
+      spec,
+      referenceSet: devReference,
+      candidates: baselineFixture.candidates,
+      observationWindows: baselineFixture.observationWindows,
+    });
+
+    const fr = result.perCountry.FR;
+    const unverifiedFail = evaluateCountryGate({
+      countryReport: fr,
+      spec,
+      complianceFlags: { unverifiedPromotedAsConfirmed: true },
+    });
+    assert.equal(unverifiedFail.verdict, 'fail');
+    assert.ok(unverifiedFail.reasons.includes('unverified_promoted_as_confirmed'));
+
+    const staleConfusionFail = evaluateCountryGate({
+      countryReport: fr,
+      spec,
+      complianceFlags: { staleOrFailedNotDistinguished: true },
+    });
+    assert.equal(staleConfusionFail.verdict, 'fail');
+    assert.ok(staleConfusionFail.reasons.includes('stale_or_failed_not_distinguished_from_empty'));
+
+    // PL has 144/168 observed hours -> 14.3% unobserved > 10% limit -> inconclusive_unobserved
+    assert.equal(result.perCountry.PL.gate.verdict, 'inconclusive_unobserved');
+  });
+
+  it('matches candidates deterministically by country, category, time window, and locality without adjudicatedRefId', () => {
+    const unadjudicatedCandidates = baselineFixture.candidates.map((c: Record<string, unknown>) => {
+      const { adjudicatedRefId: _ignored, ...rest } = c;
+      return rest;
+    });
+    const result = evaluateBenchmark({
+      spec,
+      referenceSet: devReference,
+      candidates: unadjudicatedCandidates,
+      observationWindows: baselineFixture.observationWindows,
+    });
+    assert.equal(result.perCountry.FR.recall.numerator, 11);
+    assert.equal(result.perCountry.FR.precision.numerator, 12);
+    assert.equal(result.perCountry.FR.duplicateRate.numerator, 1);
+    assert.equal(result.perCountry.FR.localityAccuracy.numerator, 10);
+    assert.equal(result.perCountry.DE.recall.numerator, 2);
+  });
+});
