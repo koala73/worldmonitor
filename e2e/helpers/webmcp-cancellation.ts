@@ -53,6 +53,7 @@ async function installColdStartCancellationProbe(
       __wmWebMcpCancellationAbortRequestedAt?: number;
       __wmWebMcpCancellationController?: AbortController;
       __wmWebMcpCancellationProbeFailure?: string;
+      __wmWebMcpCancellationSettled?: boolean;
       __wmWebMcpCancellationTerminal?: Promise<CancellationTerminal>;
     };
 
@@ -121,31 +122,38 @@ async function installColdStartCancellationProbe(
         }
         const controller = new AbortController();
         target.__wmWebMcpCancellationController = controller;
+        target.__wmWebMcpCancellationSettled = false;
         const invokedBeforeUiReady = !isUiReady();
         const terminal = withTimeout(
           window.__wmExecuteWebMcpTool(provider, tool, toolInput, { signal: controller.signal }),
           30_000,
           'executeTool()',
         ).then(
-          (output) => ({
-            errorMessage: '',
-            invokedBeforeUiReady,
-            name: '',
-            output: parseOutput(output),
-            rejected: false,
-            settledAt: performance.now(),
-          }),
-          (error: unknown) => ({
-            errorMessage: error && typeof error === 'object' && 'message' in error
-              ? String(error.message).slice(0, 500)
-              : String(error).slice(0, 500),
-            invokedBeforeUiReady,
-            name: error && typeof error === 'object' && 'name' in error
-              ? String(error.name)
-              : 'unknown',
-            rejected: true,
-            settledAt: performance.now(),
-          }),
+          (output) => {
+            target.__wmWebMcpCancellationSettled = true;
+            return {
+              errorMessage: '',
+              invokedBeforeUiReady,
+              name: '',
+              output: parseOutput(output),
+              rejected: false,
+              settledAt: performance.now(),
+            };
+          },
+          (error: unknown) => {
+            target.__wmWebMcpCancellationSettled = true;
+            return {
+              errorMessage: error && typeof error === 'object' && 'message' in error
+                ? String(error.message).slice(0, 500)
+                : String(error).slice(0, 500),
+              invokedBeforeUiReady,
+              name: error && typeof error === 'object' && 'name' in error
+                ? String(error.name)
+                : 'unknown',
+              rejected: true,
+              settledAt: performance.now(),
+            };
+          },
         );
         target.__wmWebMcpCancellationTerminal = terminal;
       } catch (error) {
@@ -244,17 +252,19 @@ export async function runWebMcpCancellationScenario(
   const toolStart = await readToolStartMark(page, cancelTool);
   expect(toolStart).not.toBeNull();
   const targetCancellationSupported = Boolean(toolStart?.detail?.targetCancellationSupported);
-  const abortRequestedAt = await page.evaluate(() => {
+  const { abortRequestedAt, settledBeforeAbort } = await page.evaluate(() => {
     const target = window as Window & {
       __wmWebMcpCancellationAbortRequestedAt?: number;
       __wmWebMcpCancellationController?: AbortController;
+      __wmWebMcpCancellationSettled?: boolean;
     };
     const controller = target.__wmWebMcpCancellationController;
     if (!controller) throw new Error('Cold-start cancellation controller is unavailable.');
+    const settledBeforeAbort = Boolean(target.__wmWebMcpCancellationSettled);
     const requestedAt = performance.now();
     target.__wmWebMcpCancellationAbortRequestedAt = requestedAt;
     controller.abort();
-    return requestedAt;
+    return { abortRequestedAt: requestedAt, settledBeforeAbort };
   });
   const cancellation = await page.evaluate(async () => {
     const terminal = (window as Window & {
@@ -264,10 +274,17 @@ export async function runWebMcpCancellationScenario(
     return terminal;
   });
 
+  // Check ordering synchronously rather than requiring a strict performance.now()
+  // delta: Chromium coarsens performance.now() to 100us, so a microtask abort
+  // rejection can share the same timestamp bucket as abortRequestedAt (#12524).
+  expect(
+    settledBeforeAbort,
+    'caller abort must occur before terminal settlement; ordinary completion is not cancellation',
+  ).toBe(false);
   expect(
     abortRequestedAt,
-    'caller abort must occur before terminal settlement; ordinary completion is not cancellation',
-  ).toBeLessThan(cancellation.settledAt);
+    'caller abort timestamp must not follow terminal settlement',
+  ).toBeLessThanOrEqual(cancellation.settledAt);
 
   await waitForUiReadyMark(page);
   let afterMap: { view: string | null; zoom: number | null } | null = null;
@@ -321,6 +338,7 @@ export async function runWebMcpCancellationScenario(
     },
     cancellationOrder: {
       abortRequestedAt,
+      settledBeforeAbort,
       terminalSettledAt: cancellation.settledAt,
     },
     terminal: { ...cancellation, afterMap },

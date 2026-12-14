@@ -949,6 +949,78 @@ describe('proto codegen workflow trust boundaries (#3340)', () => {
     assert.match(merge.result.stdout, /stale against the PR merge result/i);
   });
 
+  it('retries transient buf.build remote module errors in generate jobs and fails fast on non-transient errors (#12525, #12526)', () => {
+    for (const [jobName, stepName] of [
+      ['internal-generate', exactHeadStepName],
+      ['internal-merge-freshness', mergeFreshnessStepName],
+    ] as const) {
+      const verdict = stepByName(jobName, stepName);
+      const generatedPaths = (workflow.env?.GENERATED_PATHS ?? '').split(/\s+/).filter(Boolean);
+
+      const runWithFakeMake = (failCount: number, errorMessage: string) => {
+        const temp = mkdtempSync(join(tmpdir(), 'wm-proto-retry-'));
+        const repo = join(temp, 'repo');
+        const fakeBin = join(temp, 'bin');
+        const countFile = join(temp, 'attempts');
+        const output = join(temp, 'output');
+        const githubPath = join(temp, 'github-path');
+        try {
+          mkdirSync(fakeBin, { recursive: true });
+          writeFileSync(countFile, '0');
+          writeFileSync(output, '');
+          writeFileSync(githubPath, '');
+          writeFileSync(
+            join(fakeBin, 'make'),
+            `#!/bin/sh
+set -eu
+if [ "\${1:-}" = generate ]; then
+  n=$(($(cat '${countFile}') + 1))
+  printf '%s' "$n" > '${countFile}'
+  if [ "$n" -le ${failCount} ]; then
+    echo '${errorMessage}' >&2
+    # Pad past the 64 KiB pipe buffer so pipefail + grep -q SIGPIPE regressions fail this test.
+    awk 'BEGIN { for (i = 0; i < 1500; i++) printf "padding-line-%04d-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n", i }' >&2
+    exit 2
+  fi
+fi
+exit 0
+`,
+            { mode: 0o755 },
+          );
+          seedGeneratedRepo(repo, generatedPaths);
+          const result = spawnSync('bash', ['-euo', 'pipefail', '-c', verdict.run ?? ''], {
+            cwd: repo,
+            encoding: 'utf8',
+            env: {
+              ...isolatedGitEnv(),
+              ...workflow.env,
+              BUF_RETRY_DELAY_SECONDS: '0',
+              GITHUB_OUTPUT: output,
+              GITHUB_PATH: githubPath,
+              OWNER_TRUSTED_HEAD: 'false',
+              PATH: `${fakeBin}:${process.env.PATH}`,
+              RUNNER_TEMP: temp,
+            },
+          });
+          return { status: result.status, attempts: Number(readFileSync(countFile, 'utf8')), stderr: result.stderr };
+        } finally {
+          rmSync(temp, { recursive: true, force: true });
+        }
+      };
+
+      const recovered = runWithFakeMake(
+        2,
+        'Failure: could not get module data for remote module "buf.build/bufbuild/protovalidate": internal: internal error',
+      );
+      assert.equal(recovered.status, 0, `${jobName} must recover from transient buf.build error: ${recovered.stderr}`);
+      assert.equal(recovered.attempts, 3);
+
+      const deterministicFailure = runWithFakeMake(1, 'syntax error in proto/worldmonitor/foo.proto');
+      assert.notEqual(deterministicFailure.status, 0, `${jobName} must fail on non-transient generate errors`);
+      assert.equal(deterministicFailure.attempts, 1, `${jobName} must not waste retries on non-transient errors`);
+    }
+  });
+
   it('runs merge freshness beside generation behind the same trust gate', () => {
     const merge = job('internal-merge-freshness');
     const generation = job('internal-generate');

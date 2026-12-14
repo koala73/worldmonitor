@@ -17,6 +17,7 @@ on:
     branches: [main]
     paths:
       - 'Makefile'
+      - 'proto/buf.lock'
       - '.github/workflows/go-tools-cache.yml'
   schedule:
     - cron: '37 4 * * 1'
@@ -39,7 +40,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          sparse-checkout: Makefile
+          sparse-checkout: |
+            Makefile
+            proto
           sparse-checkout-cone-mode: false
 
       # Same key as proto-check.yml's restore steps; tests/ci-cache-scope.test.mjs
@@ -50,6 +53,16 @@ jobs:
         with:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
+          lookup-only: true
+
+      # Same key as proto-check.yml's buf cache restore steps; tests/ci-cache-scope.test.mjs
+      # holds them equal so buf generate does not depend on live buf.build availability (#12525, #12526).
+      - name: Look up the buf BSR module cache
+        id: lookup-buf-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: buf-cache-${{ runner.os }}-${{ hashFiles('proto/buf.lock') }}
           lookup-only: true
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -80,3 +93,39 @@ jobs:
         with:
           path: ~/go/bin
           key: ${{ steps.lookup.outputs.cache-primary-key }}
+
+      - name: Restore cached buf binary to warm BSR module cache
+        if: steps.lookup.outputs.cache-hit == 'true' && steps.lookup-buf-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/go/bin
+          key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
+
+      - name: Warm buf BSR module cache
+        if: steps.lookup-buf-cache.outputs.cache-hit != 'true'
+        run: |
+          BUF_BIN="$HOME/go/bin/buf"
+          [ -x "$BUF_BIN" ] || { echo "::error::buf missing from $HOME/go/bin"; exit 1; }
+          export BUF_CACHE_DIR="$HOME/.cache/buf"
+          mkdir -p "$BUF_CACHE_DIR"
+          cd proto
+          attempt=1
+          while true; do
+            if "$BUF_BIN" build --exclude-source-info -o /dev/null; then
+              break
+            fi
+            if [ "$attempt" -ge 3 ]; then
+              exit 1
+            fi
+            echo "buf build failed on attempt $attempt; retrying..." >&2
+            sleep $(( attempt * 5 ))
+            attempt=$(( attempt + 1 ))
+          done
+          test -n "$(find "$BUF_CACHE_DIR" -type f -print -quit)" || { echo "::error::buf cache is empty"; exit 1; }
+
+      - name: Save the buf BSR module cache
+        if: steps.lookup-buf-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: ${{ steps.lookup-buf-cache.outputs.cache-primary-key }}
