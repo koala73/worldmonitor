@@ -1,0 +1,1114 @@
+import { afterEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import {
+  IncidentTracker,
+  type IncidentClass,
+  type IncidentConfidence,
+  type IncidentLocation,
+  type IncidentRecord,
+  type IncidentSeverity,
+  type IncidentTombstone,
+  type LifecycleState,
+  type LocationPrecision,
+  type RawIncidentReport,
+  type SourceAuthority,
+  asIncidentId,
+  asPublisherFamilyId,
+  asReportId,
+} from '../server/worldmonitor/incidents/index.ts';
+import {
+  EU27_COUNTRY_CODES,
+  buildIncidentCacheKey,
+  computeFilterHash,
+  parseBoundingBox,
+  parseListIncidentsFilter,
+  parseRadiusFilter,
+  type AccessScope,
+} from '../server/worldmonitor/incidents/v1/filters.ts';
+import {
+  SNAPSHOT_CURSOR_TTL_MS,
+  SYNC_CHECKPOINT_TTL_MS,
+  decodeOpaqueToken,
+  encodeOpaqueToken,
+} from '../server/worldmonitor/incidents/v1/cursors.ts';
+import {
+  EXPECTED_INCIDENT_SOURCES,
+  buildCoverageBreakdown,
+  expectedSourcesForCountry,
+  type ExpectedIncidentSource,
+  type SourceCheckpointObservation,
+} from '../server/worldmonitor/incidents/v1/coverage.ts';
+import {
+  resetIncidentDataSource,
+  setIncidentDataSource,
+  type IncidentDataSource,
+  type IncidentStoreSnapshot,
+} from '../server/worldmonitor/incidents/v1/store.ts';
+import { executeListIncidents } from '../server/worldmonitor/incidents/v1/list-incidents.ts';
+import { executeListIncidentChanges } from '../server/worldmonitor/incidents/v1/list-incident-changes.ts';
+import { executeGetIncidentCoverage } from '../server/worldmonitor/incidents/v1/get-incident-coverage.ts';
+import { incidentsHandler } from '../server/worldmonitor/incidents/v1/handler.ts';
+import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths.ts';
+import {
+  ValidationError,
+  type FilteredOutSummary,
+  type Incident,
+  type ServerContext,
+} from '../src/generated/server/worldmonitor/incidents/v1/service_server.ts';
+
+const BASE_NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+const PRO_SCOPE: AccessScope = {
+  tier: 1,
+  commercialRedistributionAllowed: false,
+  principalScope: 'key-pro-a',
+};
+
+const RESTRICTED_SCOPE: AccessScope = {
+  tier: 2,
+  commercialRedistributionAllowed: true,
+  principalScope: 'key-biz-a',
+};
+
+const EMPTY_FILTERED_OUT: FilteredOutSummary = {
+  restrictedRights: 0,
+  revoked: 0,
+  unknownLocation: 0,
+  approximateLocation: 0,
+};
+
+function makeContext(headers: Record<string, string> = {}): ServerContext {
+  const req = new Request('https://api.worldmonitor.app/api/incidents/v1/list-incidents', {
+    method: 'GET',
+    headers: {
+      'x-wm-plan-tier': 'pro',
+      'x-wm-api-key-hash': 'key-pro-a',
+      ...headers,
+    },
+  });
+  return {
+    request: req,
+    pathParams: {},
+    headers: {},
+  };
+}
+
+interface IncidentBuilderOpts {
+  id: string;
+  revision?: number;
+  title?: string;
+  summary?: string;
+  incidentClass?: IncidentClass;
+  severity?: IncidentSeverity;
+  confidence?: IncidentConfidence;
+  lifecycle?: LifecycleState;
+  occurredAt?: number;
+  updatedAt?: number;
+  firstSeenAt?: number;
+  country?: string;
+  lat?: number | null;
+  lon?: number | null;
+  precision?: LocationPrecision;
+  placeName?: string;
+  sources?: Array<{
+    url: string;
+    source: string;
+    authority?: SourceAuthority;
+    isLowConfidenceSignal?: boolean;
+  }>;
+  tombstone?: IncidentTombstone;
+}
+
+function buildLocation(opts: IncidentBuilderOpts): IncidentLocation {
+  const countryCode = opts.country ?? 'DE';
+  const label = opts.placeName ?? 'Berlin Hauptbahnhof';
+  const precision = opts.precision ?? (opts.lat === null || opts.lon === null ? 'unknown' : 'point');
+  const lat = opts.lat ?? 52.52;
+  const lon = opts.lon ?? 13.405;
+
+  if (precision === 'unknown') {
+    return {
+      precision: 'unknown',
+      label,
+      countryCode,
+      provenance: 'missing',
+      approximate: true,
+      redactedPersonalAddress: false,
+      eligibleForPreciseMapQuery: false,
+    };
+  }
+  if (precision === 'region') {
+    return {
+      precision: 'region',
+      label,
+      coordinates: { latitude: lat, longitude: lon },
+      uncertaintyRadiusKm: 25,
+      countryCode,
+      adminCodes: { countryCode, admin1: 'Berlin' },
+      provenance: 'gazetteer_disambiguated',
+      approximate: true,
+      redactedPersonalAddress: false,
+      eligibleForPreciseMapQuery: false,
+    };
+  }
+  if (precision === 'locality') {
+    return {
+      precision: 'locality',
+      label,
+      coordinates: { latitude: lat, longitude: lon },
+      uncertaintyRadiusKm: 5,
+      countryCode,
+      adminCodes: { countryCode, admin2: 'Berlin' },
+      provenance: 'provider_geometry',
+      approximate: true,
+      redactedPersonalAddress: false,
+      eligibleForPreciseMapQuery: true,
+    };
+  }
+  return {
+    precision: 'point',
+    label,
+    coordinates: { latitude: lat, longitude: lon },
+    uncertaintyRadiusKm: 0.2,
+    countryCode,
+    adminCodes: { countryCode, admin2: 'Berlin' },
+    provenance: 'provider_geometry',
+    approximate: false,
+    redactedPersonalAddress: false,
+    eligibleForPreciseMapQuery: true,
+  };
+}
+
+function makeIncident(opts: IncidentBuilderOpts): IncidentRecord {
+  const occurredAt = opts.occurredAt ?? BASE_NOW - 2 * HOUR_MS;
+  const updatedAt = opts.updatedAt ?? occurredAt + 10 * 60 * 1000;
+  const firstSeenAt = opts.firstSeenAt ?? occurredAt;
+  const rawSources = opts.sources ?? [
+    {
+      url: `https://official.example.eu/alerts/${opts.id}`,
+      source: 'EU Civil Protection',
+      authority: 'official' as const,
+    },
+  ];
+  const sources = rawSources.map((s, idx) => ({
+    reportId: asReportId(`rep-${opts.id}-${idx}`),
+    source: s.source,
+    publisherFamily: asPublisherFamilyId(`pub-${idx}`),
+    authority: s.authority ?? 'official',
+    language: 'en',
+    originalTitle: opts.title ?? `Incident ${opts.id}`,
+    originalUrl: s.url,
+    publishedAt: occurredAt,
+    ingestedAt: firstSeenAt,
+    reportKind: 'incident_report' as const,
+    isLowConfidenceSignal: s.isLowConfidenceSignal ?? false,
+  }));
+
+  const families = sources.map((s) => s.publisherFamily);
+  const hasOfficialConfirmation = sources.some((s) => s.authority === 'official');
+  const hasLowConfidenceOnly = sources.every((s) => s.isLowConfidenceSignal);
+
+  return {
+    id: asIncidentId(opts.id),
+    revision: opts.revision ?? 1,
+    title: opts.title ?? `Public safety incident ${opts.id}`,
+    summary: opts.summary ?? `Verified report for ${opts.id}.`,
+    originalLanguage: 'en',
+    translations: [],
+    incidentClass: opts.incidentClass ?? 'transport_disruption',
+    severity: opts.severity ?? 'high',
+    confidence: opts.confidence ?? 'confirmed',
+    corroboration: {
+      independentFamilyCount: families.length,
+      totalReportCount: sources.length,
+      families,
+      hasOfficialConfirmation,
+      hasLowConfidenceOnly,
+    },
+    impact: {
+      evacuation: 'none',
+      disruptedServices: ['rail'],
+      closureArea: 'corridor',
+      durationMinutes: 60,
+      affectedPopulation: 'unknown',
+      casualties: {
+        fatalities: 'unknown',
+        injuries: 'unknown',
+      },
+    },
+    location: buildLocation(opts),
+    lifecycle: opts.lifecycle ?? 'developing',
+    timestamps: {
+      occurredAt,
+      firstSeenAt,
+      updatedAt,
+      resolvedAt: opts.lifecycle === 'resolved' ? updatedAt : null,
+      withdrawnAt: opts.lifecycle === 'withdrawn' ? updatedAt : null,
+      expiresAt: null,
+    },
+    sources,
+    history: [
+      {
+        revision: opts.revision ?? 1,
+        recordedAt: updatedAt,
+        changeKind: opts.lifecycle === 'withdrawn' ? 'withdrawn' : 'created',
+        summary: 'Initial revision',
+        reportIds: sources.map((s) => s.reportId),
+      },
+    ],
+    tombstone: opts.tombstone,
+  };
+}
+
+function makeHealthyObservations(
+  countries: string[],
+  nowMs: number = BASE_NOW,
+): Map<string, SourceCheckpointObservation> {
+  const map = new Map<string, SourceCheckpointObservation>();
+  for (const country of countries) {
+    for (const src of expectedSourcesForCountry(country, EXPECTED_INCIDENT_SOURCES)) {
+      map.set(src.sourceId, {
+        sourceId: src.sourceId,
+        lastCheckAt: nowMs - 5 * 60 * 1000,
+        lastSuccessAt: nowMs - 5 * 60 * 1000,
+        lastUsableContentAt: nowMs - 15 * 60 * 1000,
+        consecutiveFailures: 0,
+        lastErrorCode: null,
+        missingIntervals: [],
+      });
+    }
+  }
+  return map;
+}
+
+function makeDataSource(snapshot: IncidentStoreSnapshot): IncidentDataSource {
+  return {
+    async loadSnapshot(): Promise<IncidentStoreSnapshot> {
+      return snapshot;
+    },
+  };
+}
+
+afterEach(() => {
+  resetIncidentDataSource();
+});
+
+describe('Incidents RPC — filters, geography, deduplication, and confidence', () => {
+  it('enforces EU-27 membership vs European non-members (CH, NO, GB) and country intersections', async () => {
+    const dataSource = makeDataSource({
+      records: [
+        makeIncident({ id: 'inc-de', country: 'DE', lat: 52.52, lon: 13.405 }),
+        makeIncident({ id: 'inc-fr', country: 'FR', lat: 48.8566, lon: 2.3522 }),
+        makeIncident({ id: 'inc-ch', country: 'CH', lat: 47.3769, lon: 8.5417 }),
+        makeIncident({ id: 'inc-no', country: 'NO', lat: 59.9139, lon: 10.7522 }),
+        makeIncident({ id: 'inc-gb', country: 'GB', lat: 51.5072, lon: -0.1276 }),
+      ],
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE', 'FR']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+
+    assert.equal(EU27_COUNTRY_CODES.length, 27);
+    assert.ok(!EU27_COUNTRY_CODES.includes('CH'));
+    assert.ok(!EU27_COUNTRY_CODES.includes('NO'));
+    assert.ok(!EU27_COUNTRY_CODES.includes('GB'));
+
+    const euRes = await executeListIncidents(
+      { euOnly: true, from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(euRes.incidents.map((i) => i.id).sort(), ['inc-de', 'inc-fr']);
+
+    const intersected = await executeListIncidents(
+      { euOnly: true, countries: ['DE', 'CH', 'GB'], from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(intersected.incidents.map((i) => i.id), ['inc-de']);
+
+    const emptyIntersection = await executeListIncidents(
+      { euOnly: true, countries: ['CH', 'NO', 'GB'], from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.equal(emptyIntersection.incidents.length, 0);
+    assert.equal(emptyIntersection.totalMatched, 0);
+
+    const nonEuExplicit = await executeListIncidents(
+      { euOnly: false, countries: ['CH', 'NO', 'GB'], from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(nonEuExplicit.incidents.map((i) => i.id).sort(), ['inc-ch', 'inc-gb', 'inc-no']);
+  });
+
+  it('validates bbox and radius inclusive boundaries and rejects invalid geometry', async () => {
+    const dataSource = makeDataSource({
+      records: [
+        makeIncident({ id: 'inc-inside', country: 'DE', lat: 52.52, lon: 13.405 }),
+        makeIncident({ id: 'inc-edge', country: 'DE', lat: 52.0, lon: 13.0 }),
+        makeIncident({ id: 'inc-outside', country: 'DE', lat: 53.55, lon: 9.99 }),
+      ],
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+
+    const bboxRes = await executeListIncidents(
+      { bbox: '13.0,52.0,14.0,53.0', from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(bboxRes.incidents.map((i) => i.id).sort(), ['inc-edge', 'inc-inside']);
+
+    const radiusRes = await executeListIncidents(
+      { lat: 52.52, lon: 13.405, radiusKm: 5, from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(radiusRes.incidents.map((i) => i.id), ['inc-inside']);
+
+    assert.throws(() => parseBoundingBox('14.0,52.0,13.0,53.0'), ValidationError);
+    assert.throws(() => parseBoundingBox('13.0,53.0,14.0,52.0'), ValidationError);
+    assert.throws(() => parseBoundingBox('-181,0,10,10'), ValidationError);
+    assert.throws(() => parseBoundingBox('bad-bbox'), ValidationError);
+
+    assert.throws(() => parseRadiusFilter(52.52, 13.405, 0), ValidationError);
+    assert.throws(() => parseRadiusFilter(52.52, 13.405, -10), ValidationError);
+    assert.throws(() => parseRadiusFilter(52.52, 13.405, 6000), ValidationError);
+    assert.throws(() => parseRadiusFilter(52.52, undefined, 10), ValidationError);
+    assert.throws(() => parseRadiusFilter(95, 13.405, 10), ValidationError);
+  });
+
+  it('enforces UTC time boundaries, bounded windows, and distinct occurred_at vs updated_at', async () => {
+    const startUtc = Date.UTC(2026, 5, 14, 0, 0, 0);
+    const endUtc = Date.UTC(2026, 5, 14, 23, 59, 59, 999);
+    const dataSource = makeDataSource({
+      records: [
+        makeIncident({ id: 'inc-start-edge', occurredAt: startUtc, updatedAt: endUtc + HOUR_MS }),
+        makeIncident({ id: 'inc-end-edge', occurredAt: endUtc, updatedAt: endUtc }),
+        makeIncident({ id: 'inc-before', occurredAt: startUtc - 1, updatedAt: startUtc + HOUR_MS }),
+      ],
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+
+    const byOccurred = await executeListIncidents(
+      { from: startUtc, to: endUtc, timeField: 'occurred_at' },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(byOccurred.incidents.map((i) => i.id).sort(), ['inc-end-edge', 'inc-start-edge']);
+
+    const byUpdated = await executeListIncidents(
+      { from: startUtc, to: endUtc, timeField: 'updated_at' },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(byUpdated.incidents.map((i) => i.id).sort(), ['inc-before', 'inc-end-edge']);
+
+    const startItem = byOccurred.incidents.find((i) => i.id === 'inc-start-edge');
+    assert.ok(startItem);
+    assert.equal(startItem.timestamps?.occurredAt, startUtc);
+    assert.equal(startItem.timestamps?.updatedAt, endUtc + HOUR_MS);
+    assert.notEqual(startItem.timestamps?.occurredAt, startItem.timestamps?.updatedAt);
+
+    assert.throws(
+      () => parseListIncidentsFilter({ from: BASE_NOW - 35 * DAY_MS, to: BASE_NOW }, BASE_NOW),
+      ValidationError,
+    );
+    assert.throws(
+      () => parseListIncidentsFilter({ from: BASE_NOW, to: BASE_NOW - HOUR_MS }, BASE_NOW),
+      ValidationError,
+    );
+  });
+
+  it('controls approximate and unknown-location visibility cleanly', async () => {
+    const dataSource = makeDataSource({
+      records: [
+        makeIncident({ id: 'inc-point', precision: 'point', lat: 52.52, lon: 13.405 }),
+        makeIncident({ id: 'inc-region', precision: 'region', lat: 52.5, lon: 13.4 }),
+        makeIncident({ id: 'inc-unknown', precision: 'unknown', lat: null, lon: null }),
+      ],
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+
+    const defaultRes = await executeListIncidents(
+      { from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(defaultRes.incidents.map((i) => i.id).sort(), ['inc-point', 'inc-region']);
+
+    const spatialExactOnly = await executeListIncidents(
+      { bbox: '13.0,52.0,14.0,53.0', includeApproximate: false, from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(spatialExactOnly.incidents.map((i) => i.id), ['inc-point']);
+
+    const spatialWithApprox = await executeListIncidents(
+      { bbox: '13.0,52.0,14.0,53.0', includeApproximate: true, from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(spatialWithApprox.incidents.map((i) => i.id).sort(), ['inc-point', 'inc-region']);
+
+    const withUnknown = await executeListIncidents(
+      { includeUnknownLocation: true, from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(withUnknown.incidents.map((i) => i.id).sort(), ['inc-point', 'inc-region', 'inc-unknown']);
+
+    const withUnknownAndBbox = await executeListIncidents(
+      { includeUnknownLocation: true, includeApproximate: true, bbox: '13.0,52.0,14.0,53.0', from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.deepEqual(withUnknownAndBbox.incidents.map((i) => i.id).sort(), ['inc-point', 'inc-region']);
+  });
+
+  it('deduplicates multi-report incidents via IncidentTracker and never promotes unverified signals to confirmed', async () => {
+    const tracker = new IncidentTracker();
+    const reportA: RawIncidentReport = {
+      reportId: 'rep-1',
+      source: 'Deutsche Bahn Official Alerts',
+      authority: 'official',
+      language: 'en',
+      title: 'Major rail disruption at Berlin Hauptbahnhof after signal fire',
+      summary: 'All regional and ICE trains suspended at Berlin Hauptbahnhof.',
+      url: 'https://bahn.example.de/alert/1',
+      publishedAt: BASE_NOW - HOUR_MS,
+      occurredAt: BASE_NOW - HOUR_MS,
+      ingestedAt: BASE_NOW - HOUR_MS,
+      providerGeometry: {
+        latitude: 52.525,
+        longitude: 13.369,
+        precision: 'point',
+        countryCode: 'DE',
+        label: 'Berlin Hauptbahnhof',
+      },
+      countryHint: 'DE',
+    };
+    const reportB: RawIncidentReport = {
+      ...reportA,
+      reportId: 'rep-2',
+      source: 'dpa News Wire',
+      authority: 'trusted_media',
+      url: 'https://dpa.example.de/story/1',
+      publishedAt: BASE_NOW - 55 * 60 * 1000,
+      ingestedAt: BASE_NOW - 55 * 60 * 1000,
+    };
+    const unverifiedSocial: RawIncidentReport = {
+      reportId: 'rep-social-1',
+      source: 'Unverified Social Stream',
+      authority: 'social',
+      language: 'en',
+      title: 'Unconfirmed rumor of power outage in Munich district',
+      summary: 'Single unverified social post claiming lights out in Munich.',
+      url: 'https://social.example/post/99',
+      publishedAt: BASE_NOW - 30 * 60 * 1000,
+      occurredAt: BASE_NOW - 30 * 60 * 1000,
+      ingestedAt: BASE_NOW - 30 * 60 * 1000,
+      providerGeometry: {
+        latitude: 48.1351,
+        longitude: 11.582,
+        precision: 'point',
+        countryCode: 'DE',
+        label: 'Munich',
+      },
+      countryHint: 'DE',
+    };
+
+    tracker.ingestReport(reportA);
+    tracker.ingestReport(reportB);
+    tracker.ingestReport(unverifiedSocial);
+
+    const serialized = tracker.serialize();
+    const dataSource = makeDataSource({
+      records: serialized.incidents,
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+
+    const allRes = await executeListIncidents(
+      { from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.equal(allRes.incidents.length, 2, 'duplicate rail reports collapse into one incident');
+
+    const railIncident = allRes.incidents.find((i) => i.sources.length === 2);
+    assert.ok(railIncident, 'corroborated incident cites both independent sources');
+    assert.equal(railIncident.confidence, 'confirmed');
+
+    const socialIncident = allRes.incidents.find((i) => i.sources.length === 1);
+    assert.ok(socialIncident);
+    assert.notEqual(socialIncident.confidence, 'confirmed', 'unverified social signal must never appear as confirmed');
+
+    const confirmedOnly = await executeListIncidents(
+      { minConfidence: 'confirmed', from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.equal(confirmedOnly.incidents.length, 1);
+    assert.equal(confirmedOnly.incidents[0]?.id, railIncident.id);
+  });
+});
+
+describe('Incidents RPC — pagination, resumable sync, and cursor/checkpoint invariants', () => {
+  it('paginates beyond dashboard caps (235 incidents) with equal timestamps and idempotent retries', async () => {
+    const sharedTime = BASE_NOW - 2 * HOUR_MS;
+    const records: IncidentRecord[] = [];
+    for (let i = 0; i < 235; i++) {
+      const id = `inc-${String(i).padStart(4, '0')}`;
+      records.push(
+        makeIncident({
+          id,
+          occurredAt: i < 40 ? sharedTime : sharedTime - i * 1000,
+          updatedAt: i < 40 ? sharedTime + 5000 : sharedTime - i * 1000 + 5000,
+        }),
+      );
+    }
+
+    const dataSource = makeDataSource({
+      records,
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+
+    const collected: Incident[] = [];
+    let cursor: string | undefined;
+    let pageCount = 0;
+    let firstCheckpoint = '';
+
+    do {
+      const page = await executeListIncidents(
+        { from: BASE_NOW - DAY_MS, to: BASE_NOW, pageSize: 50, cursor },
+        { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+      );
+      if (pageCount === 0) firstCheckpoint = page.syncCheckpoint;
+
+      const retry = await executeListIncidents(
+        { from: BASE_NOW - DAY_MS, to: BASE_NOW, pageSize: 50, cursor },
+        { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+      );
+      assert.deepEqual(
+        retry.incidents.map((x) => x.id),
+        page.incidents.map((x) => x.id),
+      );
+
+      collected.push(...page.incidents);
+      cursor = page.hasMore ? page.nextCursor : undefined;
+      pageCount++;
+    } while (cursor);
+
+    assert.equal(pageCount, 5);
+    assert.equal(collected.length, 235);
+    assert.equal(new Set(collected.map((i) => i.id)).size, 235, 'no duplicates across pages');
+    assert.ok(firstCheckpoint.length > 0);
+  });
+
+  it('reconstructs the exact same final map after mid-pagination updates, late arrivals, moved pins, withdrawals, and restarts', async () => {
+    const t0 = BASE_NOW;
+    const initialRecords: IncidentRecord[] = [
+      makeIncident({ id: 'inc-stay', revision: 1, lat: 52.52, lon: 13.405, occurredAt: t0 - 3 * HOUR_MS, updatedAt: t0 - 2 * HOUR_MS }),
+      makeIncident({ id: 'inc-update', revision: 1, lat: 52.51, lon: 13.4, occurredAt: t0 - 2 * HOUR_MS, updatedAt: t0 - HOUR_MS }),
+      makeIncident({ id: 'inc-move-out', revision: 1, lat: 52.5, lon: 13.39, occurredAt: t0 - 2 * HOUR_MS, updatedAt: t0 - HOUR_MS }),
+      makeIncident({ id: 'inc-withdraw', revision: 1, lat: 52.53, lon: 13.41, occurredAt: t0 - 2 * HOUR_MS, updatedAt: t0 - HOUR_MS }),
+      makeIncident({ id: 'inc-move-in', revision: 1, lat: 48.13, lon: 11.58, occurredAt: t0 - 2 * HOUR_MS, updatedAt: t0 - HOUR_MS }),
+    ];
+
+    let currentRecords = initialRecords;
+    const dataSource: IncidentDataSource = {
+      async loadSnapshot(nowMs: number): Promise<IncidentStoreSnapshot> {
+        return {
+          records: currentRecords,
+          revokedUrls: new Set(),
+          restrictedIncidentIds: new Set(),
+          sourceObservations: makeHealthyObservations(['DE'], nowMs),
+          retentionDays: 30,
+          unavailableIntervals: [],
+          storeUnavailable: false,
+        };
+      },
+    };
+
+    const bbox = '13.0,52.0,14.0,53.0';
+    const baseFilter = { bbox, from: t0 - DAY_MS, to: t0 + DAY_MS };
+
+    // Client takes page 1 (size 2) at t0.
+    const page1 = await executeListIncidents(
+      { ...baseFilter, pageSize: 2 },
+      { nowMs: t0, accessScope: PRO_SCOPE, dataSource },
+    );
+    const checkpoint = page1.syncCheckpoint;
+    assert.equal(page1.incidents.length, 2);
+    assert.equal(page1.hasMore, true);
+
+    // Mutate store mid-pagination at t1 = t0 + 60s.
+    const t1 = t0 + 60_000;
+    currentRecords = [
+      initialRecords[0]!,
+      makeIncident({ id: 'inc-update', revision: 2, title: 'Updated incident', lat: 52.51, lon: 13.4, occurredAt: t0 - 2 * HOUR_MS, updatedAt: t1 }),
+      makeIncident({ id: 'inc-move-out', revision: 2, lat: 48.13, lon: 11.58, occurredAt: t0 - 2 * HOUR_MS, updatedAt: t1 }),
+      makeIncident({ id: 'inc-withdraw', revision: 2, lifecycle: 'withdrawn', lat: 52.53, lon: 13.41, occurredAt: t0 - 2 * HOUR_MS, updatedAt: t1 }),
+      makeIncident({ id: 'inc-move-in', revision: 2, lat: 52.54, lon: 13.42, occurredAt: t0 - 2 * HOUR_MS, updatedAt: t1 }),
+      makeIncident({ id: 'inc-late', revision: 1, lat: 52.55, lon: 13.43, occurredAt: t0 - 4 * HOUR_MS, updatedAt: t1 }),
+    ];
+
+    const clientMap = new Map<string, Incident>();
+    for (const item of page1.incidents) clientMap.set(item.id, item);
+
+    let nextCursor: string | undefined = page1.nextCursor;
+    while (nextCursor) {
+      const p = await executeListIncidents(
+        { ...baseFilter, pageSize: 2, cursor: nextCursor },
+        { nowMs: t1, accessScope: PRO_SCOPE, dataSource },
+      );
+      for (const item of p.incidents) clientMap.set(item.id, item);
+      nextCursor = p.hasMore ? p.nextCursor : undefined;
+    }
+
+    // Client restarts and resumes from persisted checkpoint via listIncidentChanges.
+    const changesRes = await executeListIncidentChanges(
+      { checkpoint, bbox, pageSize: 50 },
+      { nowMs: t1, accessScope: PRO_SCOPE, dataSource },
+    );
+
+    const changeById = new Map(changesRes.changes.map((c) => [c.incidentId, c]));
+    assert.equal(changeById.get('inc-update')?.changeType, 'upsert');
+    assert.equal(changeById.get('inc-move-in')?.changeType, 'upsert');
+    assert.equal(changeById.get('inc-late')?.changeType, 'upsert');
+    assert.equal(changeById.get('inc-withdraw')?.changeType, 'withdrawn');
+    assert.equal(changeById.get('inc-move-out')?.changeType, 'removed');
+
+    for (const change of changesRes.changes) {
+      if (change.changeType === 'upsert' && change.incident) {
+        clientMap.set(change.incidentId, change.incident);
+      } else {
+        clientMap.delete(change.incidentId);
+      }
+    }
+
+    const fresh = await executeListIncidents(
+      { ...baseFilter, statuses: ['new', 'developing', 'resolved'], pageSize: 100 },
+      { nowMs: t1, accessScope: PRO_SCOPE, dataSource },
+    );
+    const freshIds = fresh.incidents.map((i) => `${i.id}@${i.revision}`).sort();
+    const clientIds = Array.from(clientMap.values())
+      .filter((i) => i.lifecycle !== 'withdrawn')
+      .map((i) => `${i.id}@${i.revision}`)
+      .sort();
+
+    assert.deepEqual(clientIds, freshIds, 'incremental sync must converge to the exact fresh snapshot map');
+  });
+
+  it('rejects expired, mismatched, and permission-downgraded cursors and checkpoints, and hides restricted/revoked records', async () => {
+    const dataSource = makeDataSource({
+      records: [
+        makeIncident({ id: 'inc-1', country: 'DE', lat: 52.52, lon: 13.405 }),
+        makeIncident({ id: 'inc-2', country: 'DE', lat: 52.51, lon: 13.4 }),
+        makeIncident({ id: 'inc-restricted', country: 'DE', lat: 52.5, lon: 13.39 }),
+        makeIncident({
+          id: 'inc-revoked',
+          country: 'DE',
+          lat: 52.49,
+          lon: 13.38,
+          sources: [{ url: 'https://revoked.example/bad', source: 'Revoked Source' }],
+        }),
+      ],
+      revokedUrls: new Set(['https://revoked.example/bad']),
+      restrictedIncidentIds: new Set(['inc-restricted']),
+      sourceObservations: makeHealthyObservations(['DE']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+
+    const restrictedPage = await executeListIncidents(
+      { countries: ['DE'], from: BASE_NOW - DAY_MS, to: BASE_NOW, pageSize: 1 },
+      { nowMs: BASE_NOW, accessScope: RESTRICTED_SCOPE, dataSource },
+    );
+    assert.equal(restrictedPage.totalMatched, 3, 'restricted scope sees inc-1, inc-2, inc-restricted (never revoked)');
+
+    const standardPage = await executeListIncidents(
+      { countries: ['DE'], from: BASE_NOW - DAY_MS, to: BASE_NOW, pageSize: 10 },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+    );
+    assert.equal(standardPage.totalMatched, 2);
+    assert.ok(!standardPage.incidents.some((i) => i.id === 'inc-restricted'));
+    assert.ok(!standardPage.incidents.some((i) => i.id === 'inc-revoked'));
+
+    // Permission downgrade rejects cursor issued under restricted scope.
+    await assert.rejects(
+      () =>
+        executeListIncidents(
+          { countries: ['DE'], from: BASE_NOW - DAY_MS, to: BASE_NOW, pageSize: 1, cursor: restrictedPage.nextCursor },
+          { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource },
+        ),
+      (err: unknown) =>
+        err instanceof ValidationError &&
+        err.violations.some((v) => v.description.includes('CURSOR_ACCESS_MISMATCH')),
+    );
+
+    // Filter mismatch rejects cursor.
+    await assert.rejects(
+      () =>
+        executeListIncidents(
+          { countries: ['FR'], from: BASE_NOW - DAY_MS, to: BASE_NOW, pageSize: 1, cursor: restrictedPage.nextCursor },
+          { nowMs: BASE_NOW, accessScope: RESTRICTED_SCOPE, dataSource },
+        ),
+      (err: unknown) =>
+        err instanceof ValidationError &&
+        err.violations.some((v) => v.description.includes('CURSOR_FILTER_MISMATCH')),
+    );
+
+    // Tampered cursor rejected.
+    await assert.rejects(
+      () =>
+        executeListIncidents(
+          { countries: ['DE'], from: BASE_NOW - DAY_MS, to: BASE_NOW, cursor: `${restrictedPage.nextCursor}tampered` },
+          { nowMs: BASE_NOW, accessScope: RESTRICTED_SCOPE, dataSource },
+        ),
+      (err: unknown) =>
+        err instanceof ValidationError &&
+        err.violations.some((v) => v.description.includes('CURSOR_MALFORMED')),
+    );
+
+    // Expired cursor rejected.
+    const decoded = decodeOpaqueToken(restrictedPage.nextCursor, 'cursor');
+    assert.equal(decoded.kind, 'snapshot');
+    const expiredCursor = encodeOpaqueToken({
+      ...decoded,
+      expiresAt: BASE_NOW - SNAPSHOT_CURSOR_TTL_MS - 1000,
+    });
+    await assert.rejects(
+      () =>
+        executeListIncidents(
+          { countries: ['DE'], from: BASE_NOW - DAY_MS, to: BASE_NOW, pageSize: 1, cursor: expiredCursor },
+          { nowMs: BASE_NOW, accessScope: RESTRICTED_SCOPE, dataSource },
+        ),
+      (err: unknown) =>
+        err instanceof ValidationError &&
+        err.violations.some((v) => v.description.includes('CURSOR_EXPIRED')),
+    );
+
+    // Expired checkpoint rejected.
+    const decodedCp = decodeOpaqueToken(restrictedPage.syncCheckpoint, 'checkpoint');
+    assert.equal(decodedCp.kind, 'sync');
+    const expiredCheckpoint = encodeOpaqueToken({
+      ...decodedCp,
+      expiresAt: BASE_NOW - SYNC_CHECKPOINT_TTL_MS - 1000,
+    });
+    await assert.rejects(
+      () =>
+        executeListIncidentChanges(
+          { countries: ['DE'], checkpoint: expiredCheckpoint },
+          { nowMs: BASE_NOW, accessScope: RESTRICTED_SCOPE, dataSource },
+        ),
+      (err: unknown) =>
+        err instanceof ValidationError &&
+        err.violations.some((v) => v.description.includes('CURSOR_EXPIRED')),
+    );
+  });
+});
+
+describe('Incidents RPC — country coverage, source freshness, outages, and recovery', () => {
+  const deSources: ExpectedIncidentSource[] = [
+    {
+      sourceId: 'de-police',
+      sourceClass: 'official_alert',
+      country: 'DE',
+      classes: ['security_threat', 'civil_unrest'],
+      infrequentNoticeSource: false,
+      checkBudgetMs: 30 * 60 * 1000,
+      contentFreshnessBudgetMs: 6 * HOUR_MS,
+    },
+    {
+      sourceId: 'de-nina-advisory',
+      sourceClass: 'official_alert',
+      country: 'DE',
+      classes: ['official_advisory', 'hazard_weather'],
+      infrequentNoticeSource: true,
+      checkBudgetMs: 60 * 60 * 1000,
+      contentFreshnessBudgetMs: 7 * DAY_MS,
+    },
+  ];
+
+  it('distinguishes healthy zero results, one provider down, all providers down, stale cached content, unsupported geography, and recovery', () => {
+    // 1. Healthy zero results (all expected sources fresh; infrequent notice source allowed older content).
+    const healthy = buildCoverageBreakdown(
+      ['DE'],
+      false,
+      [],
+      new Map<string, SourceCheckpointObservation>([
+        ['de-police', { sourceId: 'de-police', lastCheckAt: BASE_NOW - 5 * 60_000, lastSuccessAt: BASE_NOW - 5 * 60_000, lastUsableContentAt: BASE_NOW - 30 * 60_000, consecutiveFailures: 0 }],
+        ['de-nina-advisory', { sourceId: 'de-nina-advisory', lastCheckAt: BASE_NOW - 10 * 60_000, lastSuccessAt: BASE_NOW - 10 * 60_000, lastUsableContentAt: BASE_NOW - 3 * DAY_MS, consecutiveFailures: 0 }],
+      ]),
+      EMPTY_FILTERED_OUT,
+      BASE_NOW,
+      false,
+      deSources,
+    );
+    assert.equal(healthy.summary.state, 'healthy');
+    assert.equal(healthy.summary.activeOutageCount, 0);
+
+    // 2. Successful fetch of OLD content does NOT imply fresh incidents!
+    const staleContent = buildCoverageBreakdown(
+      ['DE'],
+      false,
+      [],
+      new Map<string, SourceCheckpointObservation>([
+        ['de-police', { sourceId: 'de-police', lastCheckAt: BASE_NOW - 2 * 60_000, lastSuccessAt: BASE_NOW - 2 * 60_000, lastUsableContentAt: BASE_NOW - 12 * HOUR_MS, consecutiveFailures: 0 }],
+        ['de-nina-advisory', { sourceId: 'de-nina-advisory', lastCheckAt: BASE_NOW - 10 * 60_000, lastSuccessAt: BASE_NOW - 10 * 60_000, lastUsableContentAt: BASE_NOW - 2 * DAY_MS, consecutiveFailures: 0 }],
+      ]),
+      EMPTY_FILTERED_OUT,
+      BASE_NOW,
+      false,
+      deSources,
+    );
+    assert.notEqual(staleContent.summary.state, 'healthy', 'fresh check with stale content must never report healthy');
+    assert.equal(staleContent.summary.staleSourceCount, 1);
+    const policeHealth = staleContent.countries[0]?.sources.find((s) => s.sourceId === 'de-police');
+    assert.equal(policeHealth?.state, 'stale');
+
+    // 3. One provider down -> partial.
+    const partialOutage = buildCoverageBreakdown(
+      ['DE'],
+      false,
+      [],
+      new Map<string, SourceCheckpointObservation>([
+        ['de-police', { sourceId: 'de-police', lastCheckAt: BASE_NOW - 5 * 60_000, lastSuccessAt: BASE_NOW - 3 * HOUR_MS, lastUsableContentAt: BASE_NOW - 3 * HOUR_MS, consecutiveFailures: 4, lastErrorCode: 'HTTP_503' }],
+        ['de-nina-advisory', { sourceId: 'de-nina-advisory', lastCheckAt: BASE_NOW - 5 * 60_000, lastSuccessAt: BASE_NOW - 5 * 60_000, lastUsableContentAt: BASE_NOW - DAY_MS, consecutiveFailures: 0 }],
+      ]),
+      EMPTY_FILTERED_OUT,
+      BASE_NOW,
+      false,
+      deSources,
+    );
+    assert.equal(partialOutage.summary.state, 'partial');
+    assert.equal(partialOutage.summary.activeOutageCount, 1);
+
+    // 4. All providers down -> outage.
+    const totalOutage = buildCoverageBreakdown(
+      ['DE'],
+      false,
+      [],
+      new Map<string, SourceCheckpointObservation>([
+        ['de-police', { sourceId: 'de-police', lastCheckAt: BASE_NOW - 5 * 60_000, lastSuccessAt: BASE_NOW - 5 * HOUR_MS, lastUsableContentAt: BASE_NOW - 5 * HOUR_MS, consecutiveFailures: 5 }],
+        ['de-nina-advisory', { sourceId: 'de-nina-advisory', lastCheckAt: BASE_NOW - 5 * 60_000, lastSuccessAt: BASE_NOW - 5 * HOUR_MS, lastUsableContentAt: BASE_NOW - 5 * HOUR_MS, consecutiveFailures: 5 }],
+      ]),
+      EMPTY_FILTERED_OUT,
+      BASE_NOW,
+      false,
+      deSources,
+    );
+    assert.equal(totalOutage.summary.state, 'outage');
+    assert.equal(totalOutage.summary.activeOutageCount, 2);
+
+    // 5. Unsupported geography -> unsupported (distinct from healthy zero).
+    const unsupported = buildCoverageBreakdown(
+      ['JP'],
+      false,
+      [],
+      new Map(),
+      EMPTY_FILTERED_OUT,
+      BASE_NOW,
+      false,
+      deSources,
+    );
+    assert.equal(unsupported.summary.state, 'unsupported');
+    assert.deepEqual(unsupported.summary.unsupportedCountries, ['JP']);
+    assert.equal(unsupported.countries[0]?.state, 'unsupported');
+
+    // 6. Recovery -> returns to healthy once checks + usable content recover.
+    const recovered = buildCoverageBreakdown(
+      ['DE'],
+      false,
+      [],
+      new Map<string, SourceCheckpointObservation>([
+        ['de-police', { sourceId: 'de-police', lastCheckAt: BASE_NOW, lastSuccessAt: BASE_NOW, lastUsableContentAt: BASE_NOW - 60_000, consecutiveFailures: 0 }],
+        ['de-nina-advisory', { sourceId: 'de-nina-advisory', lastCheckAt: BASE_NOW, lastSuccessAt: BASE_NOW, lastUsableContentAt: BASE_NOW - DAY_MS, consecutiveFailures: 0 }],
+      ]),
+      EMPTY_FILTERED_OUT,
+      BASE_NOW,
+      false,
+      deSources,
+    );
+    assert.equal(recovered.summary.state, 'healthy');
+    assert.equal(recovered.summary.activeOutageCount, 0);
+  });
+
+  it('returns fail-closed upstreamUnavailable on Redis outage and exposes country breakdown via getIncidentCoverage', async () => {
+    const downSource = makeDataSource({
+      records: [],
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: new Map(),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: true,
+    });
+
+    const listDown = await executeListIncidents(
+      { countries: ['DE'] },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource: downSource },
+    );
+    assert.equal(listDown.upstreamUnavailable, true);
+    assert.equal(listDown.incidents.length, 0);
+    assert.equal(listDown.coverage?.state, 'outage');
+
+    const covDown = await executeGetIncidentCoverage(
+      { countries: ['DE'] },
+      { nowMs: BASE_NOW, dataSource: downSource },
+    );
+    assert.equal(covDown.upstreamUnavailable, true);
+    assert.equal(covDown.summary?.state, 'outage');
+
+    const nowLive = Date.now();
+    const upSource = makeDataSource({
+      records: [],
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE', 'FR'], nowLive),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+    setIncidentDataSource(upSource);
+
+    const covUp = await incidentsHandler.getIncidentCoverage(makeContext(), { countries: ['DE', 'FR'] });
+    assert.equal(covUp.upstreamUnavailable, false);
+    assert.equal(covUp.summary?.state, 'healthy');
+    assert.deepEqual(covUp.countries.map((c) => c.countryCode).sort(), ['DE', 'FR']);
+    assert.ok(covUp.countries[0]!.classCoverage.length > 0, 'includes per-incident-class breakdown');
+  });
+});
+
+describe('Incidents RPC — access control, quota, cache-key isolation, and sanitized Business response', () => {
+  it('registers all 3 incident RPC routes in premium paths, entitlements, rate limits, and gateway cache tiers', () => {
+    const routes = [
+      '/api/incidents/v1/list-incidents',
+      '/api/incidents/v1/list-incident-changes',
+      '/api/incidents/v1/get-incident-coverage',
+    ];
+    for (const route of routes) {
+      assert.ok(PREMIUM_RPC_PATHS.has(route), `${route} must be in PREMIUM_RPC_PATHS`);
+    }
+
+    const root = resolve(import.meta.dirname, '..');
+    const entitlementSrc = readFileSync(resolve(root, 'server/_shared/entitlement-check.ts'), 'utf8');
+    const rateLimitSrc = readFileSync(resolve(root, 'server/_shared/rate-limit.ts'), 'utf8');
+    const gatewaySrc = readFileSync(resolve(root, 'server/gateway.ts'), 'utf8');
+
+    for (const route of routes) {
+      assert.ok(entitlementSrc.includes(`'${route}'`), `${route} must be registered in entitlement-check.ts`);
+      assert.ok(rateLimitSrc.includes(`'${route}'`), `${route} must be registered in rate-limit.ts`);
+      assert.ok(gatewaySrc.includes(`'${route}'`), `${route} must be registered in gateway.ts`);
+    }
+    assert.ok(
+      gatewaySrc.includes("'/api/incidents/v1/list-incident-changes': 'no-store'"),
+      'change stream must be no-store in gateway cache tiers',
+    );
+  });
+
+  it('isolates cache keys across every filter parameter and access scope', () => {
+    const baseFilter = parseListIncidentsFilter(
+      { euOnly: true, countries: ['DE'], minSeverity: 'medium', from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      BASE_NOW,
+    );
+    const diffCountry = parseListIncidentsFilter(
+      { euOnly: true, countries: ['FR'], minSeverity: 'medium', from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      BASE_NOW,
+    );
+    const diffSeverity = parseListIncidentsFilter(
+      { euOnly: true, countries: ['DE'], minSeverity: 'high', from: BASE_NOW - DAY_MS, to: BASE_NOW },
+      BASE_NOW,
+    );
+
+    const kBase = buildIncidentCacheKey('list-incidents', computeFilterHash(baseFilter), PRO_SCOPE);
+    const kCountry = buildIncidentCacheKey('list-incidents', computeFilterHash(diffCountry), PRO_SCOPE);
+    const kSeverity = buildIncidentCacheKey('list-incidents', computeFilterHash(diffSeverity), PRO_SCOPE);
+    const kOtherKey = buildIncidentCacheKey(
+      'list-incidents',
+      computeFilterHash(baseFilter),
+      { ...PRO_SCOPE, principalScope: 'key-pro-b' },
+    );
+    const kRestricted = buildIncidentCacheKey(
+      'list-incidents',
+      computeFilterHash(baseFilter),
+      RESTRICTED_SCOPE,
+    );
+
+    assert.equal(new Set([kBase, kCountry, kSeverity, kOtherKey, kRestricted]).size, 5);
+  });
+
+  it('produces a sanitized API Business response containing every required incident field without secrets or customer IDs', async () => {
+    setIncidentDataSource(
+      makeDataSource({
+        records: [
+          makeIncident({
+            id: 'inc-eu-sample-001',
+            country: 'DE',
+            lat: 52.525,
+            lon: 13.369,
+            incidentClass: 'transport_disruption',
+            severity: 'high',
+            confidence: 'confirmed',
+          }),
+        ],
+        revokedUrls: new Set(),
+        restrictedIncidentIds: new Set(),
+        sourceObservations: makeHealthyObservations(['DE']),
+        retentionDays: 30,
+        unavailableIntervals: [],
+        storeUnavailable: false,
+      }),
+    );
+
+    const res = await incidentsHandler.listIncidents(makeContext(), {
+      euOnly: true,
+      countries: ['DE'],
+      from: BASE_NOW - DAY_MS,
+      to: BASE_NOW,
+    });
+
+    assert.equal(res.incidents.length, 1);
+    const item = res.incidents[0]!;
+    assert.equal(item.id, 'inc-eu-sample-001');
+    assert.equal(item.revision, 1);
+    assert.ok(item.title.length > 0);
+    assert.ok(item.summary.length > 0);
+    assert.equal(item.incidentClass, 'transport_disruption');
+    assert.equal(item.severity, 'high');
+    assert.equal(item.confidence, 'confirmed');
+    assert.ok(item.impact);
+    assert.equal(item.lifecycle, 'developing');
+    assert.ok(item.timestamps?.occurredAt);
+    assert.ok(item.timestamps?.updatedAt);
+    assert.equal(item.location?.precision, 'point');
+    assert.equal(item.location?.countryCode, 'DE');
+    assert.ok(item.sources.length >= 1);
+    assert.ok(res.coverage);
+    assert.ok(res.syncCheckpoint.length > 0);
+
+    const serialized = JSON.stringify(res);
+    assert.ok(!serialized.includes('key-pro-a'), 'response must never leak caller API key hash');
+  });
+});
