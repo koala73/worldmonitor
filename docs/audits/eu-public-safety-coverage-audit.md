@@ -93,7 +93,7 @@ Machine-readable specification: `tests/fixtures/eu-public-safety-benchmark/bench
 
 | Country | Wave | Observation | Recall | Precision | Duplicate rate | Locality accuracy | Median / p95 delay | Verdict |
 | --- | ---: | --- | --- | --- | --- | --- | --- | --- |
-| `FR` | 0 | `observed` (168h) | 11/15 (73.3%) | 12/14 (85.7%) | 1/12 (8.3%) | 10/11 (90.9%) | 25m / 45m | `pass` |
+| `FR` | 0 | `observed` (168h) | 11/15 (73.3%) | 12/14 (85.7%) | 1/12 (8.3%) | 10/11 (90.9%) | 25m / 45m | `fail` (`holdout_evaluation_required`) |
 | `DE` | 1 | `observed` (168h) | 2/3 (66.7%) | 3/3 (100.0%) | 1/3 (33.3%) | 3/3 (100.0%) | 18m / 38m | `thin_sample` |
 | `IT` | 1 | `observed` (168h) | 1/1 (100.0%) | 1/1 (100.0%) | 0/1 (0.0%) | 1/1 (100.0%) | n/a / n/a | `thin_sample` |
 | `ES` | 1 | `observed` (168h) | 0/1 (0.0%) | n/a | n/a | n/a | n/a / n/a | `thin_sample` |

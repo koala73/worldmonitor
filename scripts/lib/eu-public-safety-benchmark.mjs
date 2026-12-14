@@ -143,6 +143,7 @@ function thresholdsForWave(spec, wave) {
 export function evaluateCountryGate({
   countryReport,
   spec,
+  split = 'dev',
   complianceFlags = {},
 }) {
   const hardFailures = [];
@@ -208,6 +209,14 @@ export function evaluateCountryGate({
     || countryReport.publicationToApiDelayMs.p95 > thresholds.maxP95DelayMs
   ) {
     failures.push('p95_delay_above_threshold');
+  }
+
+  if (
+    spec.hardFailureRules.requireHoldoutEvaluation
+    && split !== 'holdout'
+    && complianceFlags.holdoutEvaluated !== true
+  ) {
+    failures.push('holdout_evaluation_required');
   }
 
   return {
@@ -311,7 +320,12 @@ export function evaluateBenchmark({
           candidateMissing: candMissingCount,
         },
       };
-      report.gate = evaluateCountryGate({ countryReport: report, spec, complianceFlags });
+      report.gate = evaluateCountryGate({
+      countryReport: report,
+      spec,
+      split: referenceSet.split,
+      complianceFlags,
+    });
       perCountry[code] = report;
       continue;
     }
@@ -386,7 +400,12 @@ export function evaluateBenchmark({
         candidateMissing: candMissingCount,
       },
     };
-    report.gate = evaluateCountryGate({ countryReport: report, spec, complianceFlags });
+    report.gate = evaluateCountryGate({
+      countryReport: report,
+      spec,
+      split: referenceSet.split,
+      complianceFlags,
+    });
     perCountry[code] = report;
   }
 

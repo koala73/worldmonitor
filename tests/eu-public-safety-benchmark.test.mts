@@ -74,7 +74,24 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     assert.equal(fr.publicationToApiDelayMs.missingTimestampCount, 1);
     assert.ok(fr.publicationToApiDelayMs.median! > 0);
     assert.ok(fr.publicationToApiDelayMs.p95! >= fr.publicationToApiDelayMs.median!);
-    assert.equal(fr.gate.verdict, 'pass');
+    assert.equal(fr.gate.verdict, 'fail');
+    assert.deepEqual(fr.gate.reasons, ['holdout_evaluation_required']);
+
+    const frWithHoldout = evaluateCountryGate({
+      countryReport: fr,
+      spec,
+      split: 'dev',
+      complianceFlags: { holdoutEvaluated: true },
+    });
+    assert.equal(frWithHoldout.verdict, 'pass');
+    assert.deepEqual(frWithHoldout.reasons, []);
+
+    const frHoldoutSplit = evaluateCountryGate({
+      countryReport: fr,
+      spec,
+      split: 'holdout',
+    });
+    assert.equal(frHoldoutSplit.verdict, 'pass');
   });
 
   it('reports unobserved windows, thin samples, and missing timestamps separately without scoring unknowns as zero', () => {
