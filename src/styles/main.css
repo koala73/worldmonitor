@@ -3412,6 +3412,8 @@ body.panel-resize-active iframe {
   transform: none;
   z-index: 10010;
   max-width: min(300px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
 }
 
 .panel-info-tooltip--floating::before,
