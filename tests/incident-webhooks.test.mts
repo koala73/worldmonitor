@@ -24,10 +24,12 @@ import {
   buildIncidentWebhookHeaders,
   createInitialSubscriptionCheckpoint,
   deliverIncidentWebhookEvent,
+  dispatchIncidentWebhookCycle,
   verifyIncidentWebhookSignature,
   type IncidentWebhookEnvelope,
   type IncidentWebhookSubscription,
 } from '../server/worldmonitor/incidents/v1/webhooks.ts';
+import { runIncidentWebhookDispatch } from '../scripts/dispatch-incident-webhooks.mjs';
 import {
   type IncidentDataSource,
   type IncidentStoreSnapshot,
@@ -858,5 +860,80 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
     const freeResult = await buildIncidentWebhookEvents(freeSub, snap2, BASE_NOW + 3000);
     assert.equal(freeResult.skippedReason, 'entitlement_downgraded');
     assert.equal(freeResult.events.length, 0);
+  });
+
+  it('omits incident payload on withdrawals, preserves pre-batch recovery checkpoint, and runs worker dispatch cycles', async () => {
+    const filter = parseChangeFilter({ euOnly: true, countries: ['FR'] });
+    const incA = makeIncident({ id: 'inc-batch-a', revision: 1, title: 'Batch A', updatedAt: BASE_NOW - 10_000 });
+    const incB = makeIncident({ id: 'inc-batch-b', revision: 1, title: 'Batch B', updatedAt: BASE_NOW - 10_000 });
+    const snap0 = makeSnapshot([incA, incB]);
+    const cp0 = await createInitialSubscriptionCheckpoint(snap0, filter, COMMERCIAL_SCOPE, BASE_NOW);
+
+    // Withdraw incA and update incB in the same batch
+    const incAWithdrawn = makeIncident({
+      id: 'inc-batch-a',
+      revision: 2,
+      title: 'Batch A withdrawn',
+      lifecycle: 'withdrawn',
+      updatedAt: BASE_NOW + 5000,
+    });
+    const incBUpdated = makeIncident({
+      id: 'inc-batch-b',
+      revision: 2,
+      title: 'Batch B updated',
+      severity: 'critical',
+      updatedAt: BASE_NOW + 5000,
+    });
+    const snap1 = makeSnapshot([incAWithdrawn, incBUpdated]);
+
+    const secret = 'whsec_worker_cycle_secret';
+    const receiver = await startControlledReceiver(secret, BASE_NOW + 5000);
+    try {
+      const sub: IncidentWebhookSubscription = {
+        subscriptionId: 'sub-worker-cycle',
+        userId: 'user-worker',
+        webhookUrl: receiver.url,
+        signingSecret: secret,
+        accessScope: COMMERCIAL_SCOPE,
+        filter,
+        checkpoint: cp0,
+        state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+      };
+
+      const built = await buildIncidentWebhookEvents(sub, snap1, BASE_NOW + 5000);
+      assert.equal(built.events.length, 2);
+      const withdrawnEvt = built.events.find((e) => e.payload.incidentId === 'inc-batch-a');
+      const upsertEvt = built.events.find((e) => e.payload.incidentId === 'inc-batch-b');
+      assert.equal(withdrawnEvt?.payload.changeKind, 'withdrawn');
+      assert.equal(withdrawnEvt?.payload.incident, null, 'withdrawn event must omit incident payload');
+      assert.equal(withdrawnEvt?.payload.recovery.checkpoint, cp0, 'recovery checkpoint must be pre-batch checkpoint');
+      assert.equal(upsertEvt?.payload.recovery.checkpoint, cp0, 'sibling event must also carry pre-batch checkpoint');
+
+      // Run full worker dispatch entrypoint and verify checkpoint persists after delivery
+      let persisted: unknown[] = [];
+      const dispatched = await runIncidentWebhookDispatch({
+        now: () => BASE_NOW + 5000,
+        dataSource: { loadSnapshot: async () => snap1 },
+        loadSubscriptions: async () => [sub],
+        saveSubscriptions: async (subs) => { persisted = subs; },
+        sleep: async () => {},
+      });
+      assert.equal(dispatched.summaries.length, 1);
+      assert.equal(dispatched.summaries[0]?.deliveredCount, 2);
+      assert.equal(dispatched.summaries[0]?.checkpointAdvanced, true);
+      assert.equal(persisted.length, 1);
+
+      // Verify dispatchIncidentWebhookCycle keeps old checkpoint when delivery fails
+      receiver.setMode('fail_503');
+      const failedCycle = await dispatchIncidentWebhookCycle([sub], snap1, {
+        now: () => BASE_NOW + 6000,
+        sleep: async () => {},
+        retryPolicy: { maxAttempts: 2, initialBackoffMs: 1, maxBackoffMs: 2 },
+      });
+      assert.equal(failedCycle.summaries[0]?.checkpointAdvanced, false);
+      assert.equal(failedCycle.updatedSubscriptions[0]?.checkpoint, cp0);
+    } finally {
+      await receiver.close();
+    }
   });
 });

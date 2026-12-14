@@ -12,6 +12,7 @@ import {
 import {
   computeAccessScopeHash,
   computeSyncFilterHash,
+  isAccessScopeEntitledForIncidents,
   matchIncident,
   parseChangeFilter,
   type AccessScope,
@@ -321,7 +322,7 @@ export async function buildIncidentWebhookEvents(
       skippedReason: 'disabled',
     };
   }
-  if (subscription.accessScope.tier < 1) {
+  if (!isAccessScopeEntitledForIncidents(subscription.accessScope)) {
     return {
       events: [],
       nextCheckpoint: subscription.checkpoint,
@@ -389,7 +390,7 @@ export async function buildIncidentWebhookEvents(
   const events: IncidentWebhookEnvelope[] = result.changes.map((change) => {
     const changeKind = normalizeChangeKind(change.changeType);
     const eventId = buildIncidentWebhookEventId(subscription.subscriptionId, change);
-    const incident = changeKind === 'removed' ? null : (change.incident ?? null);
+    const incident = changeKind === 'upsert' ? (change.incident ?? null) : null;
     const severity = incident?.severity && incident.severity !== 'unknown' ? incident.severity : 'medium';
     const eventTimestamp = change.updatedAt > 0 ? change.updatedAt : nowMs;
     return {
@@ -412,7 +413,7 @@ export async function buildIncidentWebhookEvents(
         replacementIds: [...change.replacementIds],
         recovery: {
           endpoint: INCIDENT_WEBHOOK_RECOVERY_ENDPOINT,
-          checkpoint: result.nextCheckpoint,
+          checkpoint: subscription.checkpoint,
         },
         incident,
       },
@@ -608,6 +609,82 @@ export async function deliverIncidentWebhookEvent(
     deliveryLagMs: null,
     deliveryIds,
   };
+}
+
+export interface IncidentWebhookDispatchSummary {
+  readonly subscriptionId: string;
+  readonly deliveredCount: number;
+  readonly failedCount: number;
+  readonly checkpointAdvanced: boolean;
+  readonly nextCheckpoint: string;
+  readonly skippedReason: BuildIncidentWebhookEventsResult['skippedReason'];
+  readonly metrics: readonly IncidentWebhookDeliveryMetrics[];
+}
+
+export async function dispatchIncidentWebhookCycle(
+  subscriptions: readonly IncidentWebhookSubscription[],
+  snapshot: IncidentStoreSnapshot,
+  deps: IncidentWebhookDeliverDeps = {},
+): Promise<{
+  readonly summaries: readonly IncidentWebhookDispatchSummary[];
+  readonly updatedSubscriptions: readonly IncidentWebhookSubscription[];
+}> {
+  const now = deps.now ?? (() => Date.now());
+  const summaries: IncidentWebhookDispatchSummary[] = [];
+  const updatedSubscriptions: IncidentWebhookSubscription[] = [];
+
+  for (const sub of subscriptions) {
+    const initializedCheckpoint = sub.checkpoint
+      ? sub.checkpoint
+      : await createInitialSubscriptionCheckpoint(snapshot, sub.filter, sub.accessScope, now());
+    const activeSub: IncidentWebhookSubscription = sub.checkpoint
+      ? sub
+      : { ...sub, checkpoint: initializedCheckpoint };
+
+    const built = await buildIncidentWebhookEvents(activeSub, snapshot, now());
+    if (built.skippedReason) {
+      summaries.push({
+        subscriptionId: activeSub.subscriptionId,
+        deliveredCount: 0,
+        failedCount: 0,
+        checkpointAdvanced: false,
+        nextCheckpoint: activeSub.checkpoint,
+        skippedReason: built.skippedReason,
+        metrics: [],
+      });
+      updatedSubscriptions.push(activeSub);
+      continue;
+    }
+
+    const metrics: IncidentWebhookDeliveryMetrics[] = [];
+    let deliveredCount = 0;
+    let failedCount = 0;
+    for (const event of built.events) {
+      const m = await deliverIncidentWebhookEvent(event, activeSub, deps);
+      metrics.push(m);
+      if (m.delivered) {
+        deliveredCount += 1;
+      } else {
+        failedCount += 1;
+        if (m.disabledSubscription) break;
+      }
+    }
+
+    const checkpointAdvanced = failedCount === 0;
+    const nextCheckpoint = checkpointAdvanced ? built.nextCheckpoint : activeSub.checkpoint;
+    summaries.push({
+      subscriptionId: activeSub.subscriptionId,
+      deliveredCount,
+      failedCount,
+      checkpointAdvanced,
+      nextCheckpoint,
+      skippedReason: null,
+      metrics,
+    });
+    updatedSubscriptions.push({ ...activeSub, checkpoint: nextCheckpoint });
+  }
+
+  return { summaries, updatedSubscriptions };
 }
 
 export { parseChangeFilter };
