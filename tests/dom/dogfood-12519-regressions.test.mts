@@ -9,7 +9,10 @@ class TestPanel extends Panel {
   }
 
   public renderText(text: string): void {
-    this.setContentImmediate(`<div class="test-body">${text}</div>`);
+    const div = document.createElement('div');
+    div.className = 'test-body';
+    div.textContent = text;
+    this.setContentNodes(div);
   }
 }
 
