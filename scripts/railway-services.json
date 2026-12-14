@@ -2539,6 +2539,7 @@
       "scripts/shared/publisher-families.js",
       "scripts/shared/publisher-name.js",
       "scripts/shared/rankable-universe.mjs",
+      "scripts/shared/rss-feed-codec.mjs",
       "scripts/shared/sovereign-status.json"
     ],
     "cronSchedule": "30 0 * * *",
@@ -2578,6 +2579,7 @@
       "scripts/shared/news-catalog.json",
       "scripts/shared/outlet-profile.json",
       "scripts/shared/rankable-universe.mjs",
+      "scripts/shared/rss-feed-codec.mjs",
       "scripts/shared/sovereign-status.json"
     ],
     "cronSchedule": "*/30 * * * *",
