@@ -163,6 +163,15 @@ export function createIncidentMapServer(opts) {
     }
 
     if (req.method === 'POST' && reqUrl.pathname === '/api/reconcile') {
+      // Only the local example page may trigger upstream calls on the server key.
+      const host = req.headers.host;
+      const site = req.headers['sec-fetch-site'];
+      if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host ?? '') ||
+          req.headers.origin !== `http://${host}` || (site && site !== 'same-origin')) {
+        res.writeHead(403, { 'Cache-Control': 'no-store' });
+        res.end();
+        return;
+      }
       store
         .reconcile(fetchListIncidentChanges, fetchListIncidents, defaultQuery, now())
         .then((state) => {

@@ -207,7 +207,13 @@ describe('developer incident map example (#12540)', () => {
     await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
     const port = app.server.address().port;
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/api/reconcile`, { method: 'POST' });
+      const origin = `http://127.0.0.1:${port}`;
+      for (const headers of [{}, { origin: 'https://external.example' }, { origin, 'Sec-Fetch-Site': 'cross-site' }]) {
+        const blocked = await fetch(`${origin}/api/reconcile`, { method: 'POST', headers });
+        assert.equal(blocked.status, 403);
+      }
+      assert.deepEqual(logs, []);
+      const res = await fetch(`${origin}/api/reconcile`, { method: 'POST', headers: { origin } });
       assert.equal(res.status, 502);
       const body = await res.text();
       assert.equal(body.includes(secretKey), false);

@@ -257,7 +257,7 @@ export async function runCleanEnvironmentDemo() {
     // 3. Simulate expired checkpoint recovery (> 24h)
     clock = NOW + 26 * 60 * MINUTE_MS;
     snapshot = { ...snapshot, sourceObservations: healthyObservations(clock) };
-    const recovered = await (await fetch(`${baseUrl}/api/reconcile`, { method: 'POST', signal: AbortSignal.timeout(10_000) })).json();
+    const recovered = await (await fetch(`${baseUrl}/api/reconcile`, { method: 'POST', headers: { Origin: baseUrl }, signal: AbortSignal.timeout(10_000) })).json();
     assert.equal(recovered.syncMode, 'fallback_full_backfill');
     assert.equal(recovered.stats.expiredCheckpointRecoveries, 1);
     assert.equal(recovered.pinCount, 1);
