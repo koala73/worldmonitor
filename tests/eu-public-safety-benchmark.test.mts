@@ -292,5 +292,42 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     assert.equal(unknownTsResult.perCountry.GR.stageCounts.referenceEligible, 0);
     assert.equal(unknownTsResult.perCountry.GR.missingTimestamps.referenceMissing, 1);
     assert.equal(unknownTsResult.perCountry.GR.missingTimestamps.candidateMissing, 1);
+
+    // Empty observedIntervals array means 0 observed hours (unobserved), never NaN
+    const emptyIntervals = evaluateBenchmark({
+      spec,
+      referenceSet: devReference,
+      candidates: [],
+      observationWindows: { FR: { observedIntervals: [] } },
+      complianceFlags: { holdoutEvaluated: true },
+    });
+    assert.equal(emptyIntervals.perCountry.FR.observedHours, 0);
+    assert.equal(emptyIntervals.perCountry.FR.observationStatus, 'unobserved');
+    assert.equal(emptyIntervals.perCountry.FR.gate.verdict, 'inconclusive_unobserved');
+
+    // Exact 10% unobserved window (16.8h = 60,480,000 ms) is within the <=10% limit
+    const exact10PctGap = evaluateBenchmark({
+      spec,
+      referenceSet: devReference,
+      candidates: baselineFixture.candidates,
+      observationWindows: {
+        FR: {
+          observedIntervals: [{ startUtc: '2026-12-07T16:48:00.000Z', endUtc: '2026-12-14T00:00:00.000Z' }],
+        },
+      },
+      complianceFlags: { holdoutEvaluated: true },
+    });
+    assert.notEqual(exact10PctGap.perCountry.FR.gate.verdict, 'inconclusive_unobserved');
+
+    // Compliance hard failure overrides inconclusive_unobserved when coverage is incomplete
+    const hardFailUnderGap = evaluateBenchmark({
+      spec,
+      referenceSet: devReference,
+      candidates: baselineFixture.candidates,
+      observationWindows: { FR: { observedHours: 144 } },
+      complianceFlags: { unverifiedPromotedAsConfirmed: true },
+    });
+    assert.equal(hardFailUnderGap.perCountry.FR.gate.verdict, 'fail');
+    assert.ok(hardFailUnderGap.perCountry.FR.gate.reasons.includes('unverified_promoted_as_confirmed'));
   });
 });

@@ -155,8 +155,11 @@ export function evaluateCountryGate({
   complianceFlags = {},
 }) {
   const hardFailures = [];
-  const totalHours = spec.window.totalHours;
-  const unobservedShare = countryReport.unobservedHours / totalHours;
+  const totalWindowMs = spec.window.totalHours * HOUR_MS;
+  const unobservedMs = Number.isFinite(countryReport.unobservedMs)
+    ? countryReport.unobservedMs
+    : Math.round(countryReport.unobservedHours * HOUR_MS);
+  const maxUnobservedMs = Math.round(totalWindowMs * spec.hardFailureRules.maxUnobservedWindowShare);
 
   if (complianceFlags.unverifiedPromotedAsConfirmed) {
     hardFailures.push('unverified_promoted_as_confirmed');
@@ -177,9 +180,9 @@ export function evaluateCountryGate({
     }
   }
 
-  if (countryReport.observationStatus === 'unobserved' || unobservedShare > spec.hardFailureRules.maxUnobservedWindowShare) {
+  if (countryReport.observationStatus === 'unobserved' || unobservedMs > maxUnobservedMs) {
     return {
-      verdict: 'inconclusive_unobserved',
+      verdict: hardFailures.length > 0 ? 'fail' : 'inconclusive_unobserved',
       reasons: ['unobserved_window_exceeds_limit', ...hardFailures],
     };
   }
@@ -248,7 +251,6 @@ export function evaluateBenchmark({
   const includedSet = new Set(spec.publicImpactRubric.includedCategories);
   const windowStartMs = parseTimestampMs(spec.window.startUtc);
   const windowEndMs = parseTimestampMs(spec.window.endUtc);
-  const totalHours = spec.window.totalHours;
   const rules = spec.matchingRules;
 
   const isInFrozenWindow = (ms) => ms !== null && ms >= windowStartMs && ms < windowEndMs;
@@ -295,25 +297,29 @@ export function evaluateBenchmark({
   let totalReferenceMissing = 0;
   let totalCandidateMissing = 0;
 
+  const totalWindowMs = windowEndMs - windowStartMs;
+
   for (const member of spec.eu27) {
     const code = member.code;
     const obsEntry = observationWindows[code];
-    const hasObservedIntervals = Array.isArray(obsEntry?.observedIntervals) && obsEntry.observedIntervals.length > 0;
+    const hasObservedIntervals = Array.isArray(obsEntry?.observedIntervals);
     const mergedIntervals = hasObservedIntervals ? clipAndMergeIntervals(obsEntry.observedIntervals) : [];
-    const intervalHours = mergedIntervals.reduce((sum, [s, e]) => sum + (e - s) / HOUR_MS, 0);
-    const observedHours = hasObservedIntervals
-      ? Math.max(0, Math.min(totalHours, intervalHours))
-      : obsEntry
-        ? Math.max(0, Math.min(totalHours, obsEntry.observedHours))
+    const intervalMs = mergedIntervals.reduce((sum, [s, e]) => sum + (e - s), 0);
+    const observedMs = hasObservedIntervals
+      ? Math.max(0, Math.min(totalWindowMs, intervalMs))
+      : Number.isFinite(obsEntry?.observedHours)
+        ? Math.max(0, Math.min(totalWindowMs, Math.round(obsEntry.observedHours * HOUR_MS)))
         : 0;
-    const unobservedHours = totalHours - observedHours;
-    const observationStatus = observedHours === 0
+    const unobservedMs = totalWindowMs - observedMs;
+    const observedHours = observedMs / HOUR_MS;
+    const unobservedHours = unobservedMs / HOUR_MS;
+    const observationStatus = observedMs === 0
       ? 'unobserved'
-      : observedHours < totalHours
+      : observedMs < totalWindowMs
         ? 'partial_unobserved'
         : 'observed';
 
-    if (unobservedHours > 0) {
+    if (unobservedMs > 0) {
       unobservedWindows.push({ country: code, observedHours, unobservedHours, observationStatus });
     }
 
@@ -366,6 +372,8 @@ export function evaluateBenchmark({
         observationStatus,
         observedHours,
         unobservedHours,
+        observedMs,
+        unobservedMs,
         thinSample: false,
         minSampleSize,
         stageCounts: {
@@ -384,7 +392,7 @@ export function evaluateBenchmark({
           median: null,
           p95: null,
           sampleCount: 0,
-          missingTimestampCount: refMissingCount + candMissingCount,
+          missingTimestampCount: 0,
         },
         missingTimestamps: {
           referenceMissing: refMissingCount,
@@ -392,11 +400,11 @@ export function evaluateBenchmark({
         },
       };
       report.gate = evaluateCountryGate({
-      countryReport: report,
-      spec,
-      split: referenceSet.split,
-      complianceFlags,
-    });
+        countryReport: report,
+        spec,
+        split: referenceSet.split,
+        complianceFlags,
+      });
       perCountry[code] = report;
       continue;
     }
@@ -457,6 +465,8 @@ export function evaluateBenchmark({
       observationStatus,
       observedHours,
       unobservedHours,
+      observedMs,
+      unobservedMs,
       thinSample,
       minSampleSize,
       stageCounts: {
