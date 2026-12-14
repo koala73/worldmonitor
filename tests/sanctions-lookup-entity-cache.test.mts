@@ -62,6 +62,15 @@ test('REST screens US Consolidated Screening List rows and names their list in s
   assert.equal(response.source, 'CONSOLIDATED, CSL-EL, SDN, SEMA');
 });
 
+test('REST leaves out a company under a listed party, which its response cannot mark as unlisted', async t => {
+  const listed = { id: 'US-889:us_far_889-dahua-technology-company', name: 'Dahua Technology Company', et: 'entity', cc: [], pr: [], ids: ['lei:300300N9D1LNLAQ2HJ75'], sl: ['US-889'] };
+  const related = { id: 'US-889:us_far_889-us-dahua-technology-usa-inc', name: 'Dahua Technology USA Inc', et: 'entity', cc: [], pr: [], ids: ['uei:ABCDEFGH1234'], sl: [], lp: [listed.id] };
+  installIndex(t, [...index, listed, related]);
+  assert.deepEqual((await lookup('Dahua Technology')).results.map(r => r.id), [listed.id]);
+  assert.equal((await lookup('UEI ABCDEFGH1234')).total, 0);
+  assert.equal((await lookup('LEI 300300N9D1LNLAQ2HJ75')).results[0]?.id, listed.id);
+});
+
 test('REST rejects out-of-bounds queries without reading Redis', async t => {
   const requests = installIndex(t);
   for (const q of ['', 'x', 'x'.repeat(201)]) assert.equal((await lookup(q)).total, 0);
