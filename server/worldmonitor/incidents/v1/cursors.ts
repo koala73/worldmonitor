@@ -523,9 +523,9 @@ export async function computeIncidentChanges(
     }
 
     const isProhibited = match.reason === 'revoked' || match.reason === 'restricted_rights';
-    const shouldEmitExit = exactKnownIds !== null || knownHashes !== null
-      ? wasMatched
-      : wasMatched && isAfterSyncWatermark(record.timestamps.updatedAt, record.revision, record.id, checkpoint);
+    // Truncated (>500 IDs) checkpoints have unknown membership; never guess previous
+    // delivery or emit per-record removal deltas that could disclose out-of-filter IDs.
+    const shouldEmitExit = (exactKnownIds !== null || knownHashes !== null) && wasMatched;
 
     if (shouldEmitExit) {
       if (!isProhibited && (record.lifecycle === 'withdrawn' || record.tombstone)) {

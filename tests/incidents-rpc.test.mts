@@ -1290,5 +1290,63 @@ describe('Incidents RPC — access control, quota, cache-key isolation, and sani
     assert.equal(phClass.state, 'unsupported');
     assert.notEqual(deCov.state, 'healthy');
     assert.notEqual(covRes.summary?.state, 'healthy');
+
+    // 5. Truncated (>500 IDs) checkpoints never guess membership or emit removed deltas for out-of-filter revoked records.
+    const bulkRecs = Array.from({ length: 505 }, (_, i) =>
+      makeIncident({
+        id: `inc_20261214_bulk_${String(i).padStart(4, '0')}`,
+        country: 'DE',
+        lat: 52.52,
+        lon: 13.405,
+        occurredAt: BASE_NOW - (i + 1) * 1_000,
+        firstSeenAt: BASE_NOW - (i + 1) * 1_000,
+        updatedAt: BASE_NOW - (i + 1) * 1_000,
+      }),
+    );
+    const outOfFilterRevoked = makeIncident({
+      id: 'inc_fr_revoked_outside_de_filter',
+      country: 'FR',
+      lat: 48.8566,
+      lon: 2.3522,
+      occurredAt: BASE_NOW - 10_000,
+      firstSeenAt: BASE_NOW - 10_000,
+      updatedAt: BASE_NOW + 10_000,
+      revision: 2,
+      sources: [
+        {
+          source: 'gdelt-news',
+          publisherFamily: 'revoked-fr.example.eu',
+          authority: 'news_report',
+          title: 'Secret FR Revoked Record',
+          originalUrl: 'https://revoked-fr.example.eu/hidden',
+          publishedAt: BASE_NOW - 10_000,
+          ingestedAt: BASE_NOW - 9_000,
+          language: 'fr',
+          isLowConfidenceSignal: false,
+          commercialRedistributionAllowed: true,
+        },
+      ],
+    });
+    const bulkDs = makeDataSource({
+      records: [...bulkRecs, outOfFilterRevoked],
+      revokedUrls: new Set(['https://revoked-fr.example.eu/hidden']),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+    const bulkSnap = await executeListIncidents(
+      { countries: ['DE'], pageSize: 50 },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource: bulkDs },
+    );
+    const bulkSync = await executeListIncidentChanges(
+      { checkpoint: bulkSnap.syncCheckpoint, countries: ['DE'] },
+      { nowMs: BASE_NOW + 20_000, accessScope: PRO_SCOPE, dataSource: bulkDs },
+    );
+    assert.ok(
+      !bulkSync.changes.some((c) => c.incidentId === 'inc_fr_revoked_outside_de_filter'),
+      'truncated checkpoint must not emit removed deltas for out-of-filter revoked records',
+    );
   });
 });
