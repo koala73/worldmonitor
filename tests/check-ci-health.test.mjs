@@ -212,6 +212,47 @@ describe('timeout detector', () => {
     const findings = findTimeouts([{ run: superseded, attempt: 1, jobs: [job('unit-shard (5)', 'cancelled', 916)] }], [superseded, otherWorkflow]);
     assert.equal(findings.length, 1);
   });
+
+  it('ignores a cancelled job whose steps all succeeded through Complete job (#12520)', () => {
+    const stalled = {
+      ...job('docs-stats', 'cancelled', 767),
+      steps: [
+        { name: 'Set up job', conclusion: 'success' },
+        { name: 'Derived files are current (npm run generate)', conclusion: 'success' },
+        { name: 'Complete job', conclusion: 'success' },
+      ],
+    };
+    assert.deepEqual(findTimeouts([{ run: superseded, attempt: 1, jobs: [stalled] }]), []);
+
+    // A real timeout leaves the interrupted step cancelled even if Complete job runs.
+    const timedOut = {
+      ...job('unit-shard (5)', 'cancelled', 916),
+      steps: [
+        { name: 'Set up job', conclusion: 'success' },
+        { name: 'Data tests', conclusion: 'cancelled' },
+        { name: 'Complete job', conclusion: 'success' },
+      ],
+    };
+    assert.deepEqual(
+      findTimeouts([{ run: superseded, attempt: 1, jobs: [timedOut] }]).map((finding) => finding.title),
+      ['CI health (timeout): Test / unit-shard (5)'],
+    );
+  });
+
+  it('treats a slow-finalizing cancelled Test job as superseded when sibling jobs cancelled on the newer push (#12520)', () => {
+    // Run 49155685395: newer main push landed at 04:19:13; `changes` cancelled
+    // 11s later while `docs-stats` finalized 217s later at 04:22:50.
+    const newer = run({ id: 2, created_at: '2026-10-31T04:19:13Z' });
+    const findings = findTimeouts([{
+      run: superseded,
+      attempt: 1,
+      jobs: [
+        job('changes', 'cancelled', 564), // ends at 04:19:24 (+11s)
+        job('docs-stats', 'cancelled', 770), // ends at 04:22:50 (+217s)
+      ],
+    }], [superseded, newer]);
+    assert.deepEqual(findings, []);
+  });
 });
 
 describe('failing-main detector', () => {
