@@ -444,12 +444,12 @@ export function evaluateBenchmark({
     let matchedMissingTimestamp = 0;
     let reversedTimestampCount = 0;
     const recalledIds = new Set();
+    const observableIds = new Set(observableRefs?.map(ref => ref.id));
 
     for (const cand of servedCandidates) {
       const matchedRef = matchCandidateToReference(cand, eligibleRefs, rules);
-      const recallRef = observableRefs === eligibleRefs ? matchedRef
-        : observableRefs && matchCandidateToReference(cand, observableRefs, rules);
-      if (recallRef) recalledIds.add(recallRef.id);
+      // A gap changes the recall denominator, never the identity of the match.
+      if (matchedRef && observableIds.has(matchedRef.id)) recalledIds.add(matchedRef.id);
       if (matchedRef) {
         truePositiveServed++;
         if (matchedRefIds.has(matchedRef.id)) {

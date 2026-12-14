@@ -157,7 +157,11 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     assert.ok(!full.gate.reasons.includes('missing_timestamp_share_exceeds_limit'));
     candidates.pop();
     const partial = evaluate({ observedIntervals: [{ startUtc: '2026-12-08T12:00Z', endUtc: spec.window.endUtc }] });
-    assert.equal(partial.recall.rate, 1);
+    assert.equal(partial.recall.rate, 0, 'a gap cannot redirect the morning match to the evening event');
+    candidates[0].occurredAt = '2026-12-08T13:00Z';
+    const tied = evaluate({ observedIntervals: [{ startUtc: '2026-12-08T12:00Z', endUtc: spec.window.endUtc }] });
+    assert.equal(tied.recall.numerator, 0);
+    assert.equal(tied.precision.numerator, 0);
     assert.equal(partial.precision.rate, 1);
     assert.equal(matchCandidateToReference(candidates[0], [early, { ...early, id: 'tie' }], spec.matchingRules), null);
   });
