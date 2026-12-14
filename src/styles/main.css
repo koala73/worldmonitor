@@ -16715,7 +16715,9 @@ button.popup-link {
 
   #authWidgetMount {
     container-type: normal;
-    min-width: 1px !important;
+    flex: 0 0 auto;
+    max-width: none;
+    min-width: 0;
     min-height: 44px;
   }
 
