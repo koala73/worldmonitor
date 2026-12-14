@@ -1274,20 +1274,6 @@ input.panel-input {
   gap: 4px;
 }
 
-.ucdp-header .panel-tabs {
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-  overflow-x: visible;
-  -webkit-mask-image: none;
-  mask-image: none;
-  padding: 6px 8px 0;
-  gap: 2px;
-}
-
-.ucdp-header .panel-tab {
-  padding: 5px 7px;
-}
-
 /* ucdp-tabs: now uses shared .panel-tabs / .panel-tab */
 
 .ucdp-tab-count {
