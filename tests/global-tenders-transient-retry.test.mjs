@@ -178,3 +178,19 @@ test('South Africa eTenders does not wait out a Retry-After longer than its requ
     fetchJsonFn: (url, options) => seeder.fetchResponse(url, options).then((response) => response.json()) }), /HTTP 503/);
   assert.equal(attempts, 1);
 });
+
+test('a retry that runs out of request budget reports the upstream failure, not the budget', async (t) => {
+  let clock = Date.parse('2026-12-14T00:00:00Z');
+  t.mock.method(Date, 'now', () => clock);
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempts++;
+    clock += 76_000;
+    return new Response('error', { status: 500 });
+  });
+  process.env.WM_SEED_RETRY_DELAY_MS = '0';
+  t.after(() => { delete process.env.WM_SEED_RETRY_DELAY_MS; });
+  await assert.rejects(fetchSouthAfrica({ now: clock,
+    fetchJsonFn: (url, options) => seeder.fetchResponse(url, options).then((response) => response.json()) }), /HTTP 500/);
+  assert.equal(attempts, 1);
+});
