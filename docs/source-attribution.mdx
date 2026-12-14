@@ -12,7 +12,7 @@ The inventory is **generated, not hand-written**: `scripts/source-attribution.mj
 ## Observed Source Inventory
 
 {/* BEGIN GENERATED SOURCE ATTRIBUTION */}
-This generated inventory covers **1427 active source hosts** representing **1392 active providers** (**422 structured/API**, **990 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
+This generated inventory covers **1427 active source hosts** representing **1392 active providers** (**431 structured/API**, **990 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
 
 | Provider | Observed surface |
 | --- | --- |
@@ -172,7 +172,7 @@ This generated inventory covers **1427 active source hosts** representing **1392
 | belsat.eu (belsat.eu) | feed — scripts/shared/news-catalog.json |
 | bernama.com (bernama.com) | feed — scripts/shared/news-catalog.json |
 | besttime.app (besttime.app) | structured — scripts/ais-relay.cjs |
-| BFMTV Police-Justice (www.bfmtv.com) | feed — scripts/shared/news-catalog.json |
+| BFMTV Police-Justice (www.bfmtv.com) | feed+structured — scripts/shared/eu-public-safety-sources.js, scripts/shared/news-catalog.json |
 | bihus.info (bihus.info) | feed — scripts/shared/news-catalog.json |
 | Binance (binance.com) | feed — scripts/shared/news-catalog.json |
 | bitbucket.status.atlassian.com (bitbucket.status.atlassian.com) | operational-status — server/worldmonitor/infrastructure/v1/list-service-statuses.ts |
@@ -211,7 +211,7 @@ This generated inventory covers **1427 active source hosts** representing **1392
 | cdn.debugbear.com (cdn.debugbear.com) | structured — src/bootstrap/debugbear-rum.ts |
 | cdnlive.presstv.ir (cdnlive.presstv.ir) | Excluded / candidate — No current fetch observed |
 | CelesTrak (celestrak.org) | structured — scripts/_orbital-catalog.mjs, scripts/ais-relay.cjs |
-| CERT-FR (ANSSI) (www.cert.cyber.gouv.fr) | feed — scripts/shared/news-catalog.json |
+| CERT-FR (ANSSI) (www.cert.cyber.gouv.fr) | feed+structured — scripts/shared/eu-public-safety-sources.js, scripts/shared/news-catalog.json |
 | CFTC Commitments of Traders (publicreporting.cftc.gov) | structured — scripts/seed-cot.mjs |
 | CFTC public notices (www.cftc.gov) | structured — scripts/seed-regulatory-actions.mjs |
 | Chainwire (chainwire.org) | feed — scripts/shared/news-catalog.json |
@@ -312,7 +312,7 @@ This generated inventory covers **1427 active source hosts** representing **1392
 | delfi.lv (delfi.lv) | feed — scripts/shared/news-catalog.json |
 | demerarawaves.com (demerarawaves.com) | feed — scripts/shared/news-catalog.json |
 | dennikn.sk (dennikn.sk) | feed — scripts/shared/news-catalog.json |
-| Dernières Nouvelles d'Alsace (www.dna.fr) | feed — scripts/shared/news-catalog.json |
+| Dernières Nouvelles d'Alsace (www.dna.fr) | feed+structured — scripts/shared/eu-public-safety-sources.js, scripts/shared/news-catalog.json |
 | dev.events (dev.events) | structured — scripts/ais-relay.cjs, scripts/seed-research.mjs, server/worldmonitor/research/v1/list-tech-events.ts |
 | dev.to (dev.to) | feed — scripts/shared/news-catalog.json |
 | devops.com (devops.com) | feed — scripts/shared/news-catalog.json |
@@ -520,7 +520,7 @@ This generated inventory covers **1427 active source hosts** representing **1392
 | Hyperliquid (api.hyperliquid.xyz) | structured — scripts/seed-hyperliquid-flow.mjs |
 | i24newshebrew-cdn.encoders.immergo.tv (i24newshebrew-cdn.encoders.immergo.tv) | feed — src/config/live-video-sources.ts |
 | iccc.gov.pg (iccc.gov.pg) | structured — scripts/lib/regional-energy-feeds.mjs, scripts/shared/regional-energy-feeds.json |
-| ICI (France Bleu) (www.ici.fr) | feed — scripts/shared/news-catalog.json |
+| ICI (France Bleu) (www.ici.fr) | feed+structured — scripts/shared/eu-public-safety-sources.js, scripts/shared/news-catalog.json |
 | ici.radio-canada.ca (ici.radio-canada.ca) | feed — scripts/shared/news-catalog.json |
 | icilome.com (icilome.com) | feed — scripts/shared/news-catalog.json |
 | id.usembassy.gov (id.usembassy.gov) | structured — scripts/seed-security-advisories.mjs |
@@ -602,7 +602,7 @@ This generated inventory covers **1427 active source hosts** representing **1392
 | kuna.net.kw (kuna.net.kw) | feed — scripts/shared/news-catalog.json |
 | kuwaittimes.com (kuwaittimes.com) | feed — scripts/shared/news-catalog.json |
 | L'Orient Today (lorientlejour.com) | feed — scripts/shared/news-catalog.json |
-| La Dépêche du Midi (www.ladepeche.fr) | feed — scripts/shared/news-catalog.json |
+| La Dépêche du Midi (www.ladepeche.fr) | feed+structured — scripts/shared/eu-public-safety-sources.js, scripts/shared/news-catalog.json |
 | ladiaria.com.uy (ladiaria.com.uy) | feed — scripts/shared/news-catalog.json |
 | lahora.gt (lahora.gt) | feed — scripts/shared/news-catalog.json |
 | lanacion.com.py (lanacion.com.py) | feed — scripts/shared/news-catalog.json |
@@ -613,7 +613,7 @@ This generated inventory covers **1427 active source hosts** representing **1392
 | larepublica.pe (larepublica.pe) | feed — scripts/shared/news-catalog.json |
 | lavca.org (lavca.org) | Excluded / candidate — No current fetch observed |
 | lavoixdedjibouti.info (lavoixdedjibouti.info) | feed — scripts/shared/news-catalog.json |
-| Le Progrès (www.leprogres.fr) | feed — scripts/shared/news-catalog.json |
+| Le Progrès (www.leprogres.fr) | feed+structured — scripts/shared/eu-public-safety-sources.js, scripts/shared/news-catalog.json |
 | lecalame.info (lecalame.info) | feed — scripts/shared/news-catalog.json |
 | ledesk.ma (ledesk.ma) | feed — scripts/shared/news-catalog.json |
 | leFaso.net (lefaso.net) | feed — scripts/shared/news-catalog.json |
@@ -795,7 +795,7 @@ This generated inventory covers **1427 active source hosts** representing **1392
 | ott.tv5monde.com (ott.tv5monde.com) | feed — src/config/live-video-sources.ts |
 | ottawacitizen.com (ottawacitizen.com) | feed — scripts/shared/news-catalog.json |
 | otx.alienvault.com (otx.alienvault.com) | structured — scripts/seed-cyber-threats.mjs |
-| Ouest-France (www.ouest-france.fr) | feed — scripts/shared/news-catalog.json |
+| Ouest-France (www.ouest-france.fr) | feed+structured — scripts/shared/eu-public-safety-sources.js, scripts/shared/news-catalog.json |
 | Our World in Data (ourworldindata.org) | structured — scripts/seed-low-carbon-generation.mjs, server/worldmonitor/resilience/v1/_dimension-scorers.ts, server/worldmonitor/resilience/v1/_indicator-source-policy.ts |
 | Our World in Data (owid-public.owid.io) | structured — scripts/seed-owid-energy-mix.mjs |
 | outbreaknewstoday.com (outbreaknewstoday.com) | Excluded / candidate — No current fetch observed |
@@ -984,7 +984,7 @@ This generated inventory covers **1427 active source hosts** representing **1392
 | stream.ads.ottera.tv (stream.ads.ottera.tv) | Excluded / candidate — No current fetch observed |
 | streaming-live.rtp.pt (streaming-live.rtp.pt) | feed — src/config/live-video-sources.ts |
 | Studio Tamani (www.studiotamani.org) | feed — scripts/shared/news-catalog.json |
-| Sud Ouest (www.sudouest.fr) | feed — scripts/shared/news-catalog.json |
+| Sud Ouest (www.sudouest.fr) | feed+structured — scripts/shared/eu-public-safety-sources.js, scripts/shared/news-catalog.json |
 | sudantribune.net (sudantribune.net) | feed — scripts/shared/news-catalog.json |
 | sudanwarmonitor.com (sudanwarmonitor.com) | feed — scripts/shared/news-catalog.json |
 | sun.mv (sun.mv) | feed — scripts/shared/news-catalog.json |
@@ -1461,7 +1461,7 @@ This generated inventory covers **1427 active source hosts** representing **1392
 | www.newyorkfed.org (www.newyorkfed.org) | structured — scripts/ais-relay.cjs |
 | www.nexojornal.com.br (www.nexojornal.com.br) | feed — scripts/shared/news-catalog.json |
 | www.nfx.com (www.nfx.com) | Excluded / candidate — No current fetch observed |
-| www.nicematin.com (www.nicematin.com) | feed — scripts/shared/news-catalog.json |
+| www.nicematin.com (www.nicematin.com) | feed+structured — scripts/shared/eu-public-safety-sources.js, scripts/shared/news-catalog.json |
 | www.niggrid.org (www.niggrid.org) | structured — scripts/shared/regional-energy-feeds.json |
 | www.nknews.org (www.nknews.org) | feed — scripts/shared/news-catalog.json |
 | www.northernminer.com (www.northernminer.com) | feed — scripts/shared/news-catalog.json |

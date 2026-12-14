@@ -6,10 +6,12 @@ import {
   type EuPublicSafetySourceSpec,
 } from '../shared/eu-public-safety-sources.ts';
 import {
+  computeDayBucketTtlSeconds,
   ingestReports,
   parseFeedReportsForRetention,
   purgeRevokedReports,
   readRetainedReports,
+  reportDayBucketKey,
   runScheduledReportIngestion,
   type IngestionCheckpoint,
   type IngestionReconciliation,
@@ -362,5 +364,89 @@ describe('Pre-dashboard-cap report retention (#12533)', () => {
       assert.equal(apiRead.reports.length, 1);
     }
     assert.equal(fetchCalls, 1, 'API consumer reads must never trigger additional upstream fetches');
+  });
+
+  it('blocks tracked revoked URLs, tracks cross-day correction revisions, caps TTL to retentionDays, and scans malformed XML in linear time', async () => {
+    const day1Ms = Date.parse('2026-12-13T23:50:00Z');
+    const day2Ms = Date.parse('2026-12-14T00:15:00Z');
+    const source = getEuPublicSafetySource('ICI (France Bleu)')!;
+    const { store, hashes } = createFaultInjectableStore();
+
+    // 1. Tracked revocation URL suppresses and purges canonicalized report
+    const trackedRevoked = new Set(['https://www.ici.fr/infos/revoked-story?utm_source=digest&fbclid=abc']);
+    const trackedXml = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+      <item>
+        <title>Story to revoke</title>
+        <link>https://www.ici.fr/infos/revoked-story?at_medium=lien_RSS</link>
+        <pubDate>${new Date(day2Ms - 60_000).toUTCString()}</pubDate>
+      </item>
+    </channel></rss>`;
+    const parsedRevoked = parseFeedReportsForRetention(trackedXml, source, { nowMs: day2Ms });
+    const ingestedRevoked = await ingestReports(
+      { sourceId: source.sourceId, candidates: parsedRevoked.candidates, inputCount: 1 },
+      store,
+      { nowMs: day2Ms, revokedRead: { readable: true, urls: trackedRevoked } },
+    );
+    assert.equal(ingestedRevoked.reconciliation.rejectedByReason.revoked, 1);
+    assert.equal(ingestedRevoked.reconciliation.storedCount, 0);
+
+    // 2. Cross-day correction increments revision to 2 and removes superseded entry from prior UTC day bucket
+    const originalXml = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+      <item>
+        <title>Alerte initiale soir</title>
+        <link>https://www.ici.fr/infos/cross-day-1</link>
+        <guid>cd-v1</guid>
+        <pubDate>${new Date(day1Ms).toUTCString()}</pubDate>
+      </item>
+    </channel></rss>`;
+    const pDay1 = parseFeedReportsForRetention(originalXml, source, { nowMs: day1Ms });
+    await ingestReports(
+      { sourceId: source.sourceId, candidates: pDay1.candidates, inputCount: 1 },
+      store,
+      { nowMs: day1Ms, revokedRead: { readable: true, urls: new Set() } },
+    );
+    assert.equal(hashes.get(reportDayBucketKey('2026-12-13'))?.size, 1);
+
+    const correctionXml = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+      <item>
+        <title>RECTIFICATIF alerte matin</title>
+        <link>https://www.ici.fr/infos/cross-day-1</link>
+        <guid>cd-v2</guid>
+        <pubDate>${new Date(day2Ms).toUTCString()}</pubDate>
+      </item>
+    </channel></rss>`;
+    const pDay2 = parseFeedReportsForRetention(correctionXml, source, { nowMs: day2Ms });
+    const corrRes = await ingestReports(
+      { sourceId: source.sourceId, candidates: pDay2.candidates, inputCount: 1 },
+      store,
+      { nowMs: day2Ms, revokedRead: { readable: true, urls: new Set() } },
+    );
+    assert.equal(corrRes.reconciliation.updatedCorrectionCount, 1);
+    assert.equal(hashes.get(reportDayBucketKey('2026-12-13'))?.size ?? 0, 0, 'superseded entry removed from old UTC day bucket');
+
+    const readCorr = await readRetainedReports({ sourceIds: [source.sourceId] }, store, {
+      nowMs: day2Ms,
+      revokedRead: { readable: true, urls: new Set() },
+    });
+    assert.equal(readCorr.reports.length, 1);
+    assert.equal(readCorr.reports[0]!.revision, 2);
+
+    // 3. Exact publisher retention TTL never exceeds retentionDays (7 days = 604800s)
+    const ttl = computeDayBucketTtlSeconds('2026-12-14', 7, day2Ms);
+    assert.ok(ttl > 0 && ttl <= 7 * 86400, `TTL ${ttl}s must stay within 7-day publisher retention limit`);
+
+    // Read path enforces item retentionDays even if bucket has not expired yet
+    const afterExpiry = await readRetainedReports({ sourceIds: [source.sourceId], retentionDays: 14 }, store, {
+      nowMs: day2Ms + 7 * 24 * 60 * 60 * 1000 + 60_000,
+      revokedRead: { readable: true, urls: new Set() },
+    });
+    assert.equal(afterExpiry.reports.length, 0);
+
+    // 4. Pathological unclosed XML tags complete immediately in linear time (no ReDoS)
+    const adversarialXml = `<rss><channel>${'<item><title>x'.repeat(2000)}</channel></rss>`;
+    const startMs = Date.now();
+    const advParsed = parseFeedReportsForRetention(adversarialXml, source, { nowMs: day2Ms });
+    assert.ok(Date.now() - startMs < 500, 'linear-time XML scanner must not backtrack on unclosed tags');
+    assert.equal(advParsed.candidates.length, 0);
   });
 });
