@@ -354,6 +354,7 @@ export function evaluatePerCountryGates({
       : null,
   });
 
+  const registryByCode = new Map(registry.countries.map((r) => [r.country, r]));
   const widerActivationBlocked = franceRegression.regressed || perCountry.FR?.recommendedAction !== 'activate';
 
   if (widerActivationBlocked) {
@@ -361,6 +362,7 @@ export function evaluatePerCountryGates({
       if (code !== 'FR' && perCountry[code].recommendedAction === 'activate') {
         perCountry[code].recommendedAction = 'hold';
         perCountry[code].publicCoverageMetadataUpdateAllowed = false;
+        perCountry[code].followUp = registryByCode.get(code)?.followUp ?? null;
       }
     }
   }
