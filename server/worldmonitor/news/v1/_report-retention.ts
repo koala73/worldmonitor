@@ -286,17 +286,114 @@ export function parseSourceTimestamp(
   return { ok: true, timestampMs: clampedMs };
 }
 
+const MAX_XML_BYTES = 1_500_000;
+
+function isTagBoundaryChar(ch: string | undefined): boolean {
+  return ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '/';
+}
+
+function scanXmlBlocks(xml: string, tagName: string): string[] {
+  const lower = xml.toLowerCase();
+  const openToken = `<${tagName.toLowerCase()}`;
+  const closeToken = `</${tagName.toLowerCase()}>`;
+  const blocks: string[] = [];
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const start = lower.indexOf(openToken, cursor);
+    if (start < 0) break;
+    const afterName = start + openToken.length;
+    if (!isTagBoundaryChar(lower[afterName])) {
+      cursor = afterName;
+      continue;
+    }
+    const openEnd = lower.indexOf('>', afterName);
+    if (openEnd < 0) break;
+    if (lower[openEnd - 1] === '/') {
+      cursor = openEnd + 1;
+      continue;
+    }
+    const closeStart = lower.indexOf(closeToken, openEnd + 1);
+    if (closeStart < 0) break;
+    blocks.push(xml.slice(openEnd + 1, closeStart));
+    cursor = closeStart + closeToken.length;
+  }
+  return blocks;
+}
+
 function extractXmlTag(block: string, tag: string): string {
-  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
-  const match = block.match(re);
-  return match?.[1]?.trim() ?? '';
+  const lower = block.toLowerCase();
+  const openToken = `<${tag.toLowerCase()}`;
+  const closeToken = `</${tag.toLowerCase()}>`;
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const start = lower.indexOf(openToken, cursor);
+    if (start < 0) return '';
+    const afterName = start + openToken.length;
+    if (!isTagBoundaryChar(lower[afterName])) {
+      cursor = afterName;
+      continue;
+    }
+    const openEnd = lower.indexOf('>', afterName);
+    if (openEnd < 0) return '';
+    if (lower[openEnd - 1] === '/') {
+      cursor = openEnd + 1;
+      continue;
+    }
+    const closeStart = lower.indexOf(closeToken, openEnd + 1);
+    if (closeStart < 0) return '';
+    return block.slice(openEnd + 1, closeStart).trim();
+  }
+  return '';
+}
+
+function extractAttrValue(tagText: string, attrName: string): string {
+  const lower = tagText.toLowerCase();
+  const token = `${attrName.toLowerCase()}=`;
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const idx = lower.indexOf(token, cursor);
+    if (idx < 0) return '';
+    if (idx > 0 && !/\s/.test(lower[idx - 1] ?? '')) {
+      cursor = idx + token.length;
+      continue;
+    }
+    const quoteIdx = idx + token.length;
+    const quote = tagText[quoteIdx];
+    if (quote !== '"' && quote !== "'") {
+      cursor = quoteIdx;
+      continue;
+    }
+    const endQuote = tagText.indexOf(quote, quoteIdx + 1);
+    if (endQuote < 0) return '';
+    return tagText.slice(quoteIdx + 1, endQuote).trim();
+  }
+  return '';
 }
 
 function extractAtomLink(block: string): string {
-  const alternate = block.match(/<link\b[^<>]*rel=["']alternate["'][^<>]*href=["']([^"']+)["']/i)
-    ?? block.match(/<link\b[^<>]*href=["']([^"']+)["'][^<>]*rel=["']alternate["']/i)
-    ?? block.match(/<link\b[^<>]*href=["']([^"']+)["']/i);
-  return alternate?.[1]?.trim() ?? '';
+  const lower = block.toLowerCase();
+  let fallback = '';
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const start = lower.indexOf('<link', cursor);
+    if (start < 0) break;
+    const afterName = start + 5;
+    if (!isTagBoundaryChar(lower[afterName])) {
+      cursor = afterName;
+      continue;
+    }
+    const end = lower.indexOf('>', afterName);
+    if (end < 0) break;
+    const tagText = block.slice(start, end + 1);
+    const href = extractAttrValue(tagText, 'href');
+    if (href) {
+      const rel = extractAttrValue(tagText, 'rel').toLowerCase();
+      if (rel === 'alternate') return href;
+      if (!fallback) fallback = href;
+    }
+    cursor = end + 1;
+  }
+  return fallback;
 }
 
 function isHostAllowedForSource(canonicalUrl: string, allowedHosts: readonly string[]): boolean {
@@ -332,13 +429,12 @@ export function parseFeedReportsForRetention(
     return { candidates: [], inputCount: 0, rejectedByReason, malformedFeed: true };
   }
 
-  const trimmed = xml.trim();
+  const bounded = xml.length > MAX_XML_BYTES ? xml.slice(0, MAX_XML_BYTES) : xml;
+  const trimmed = bounded.trim();
   const looksLikeFeed = /<(?:rss|feed|rdf:rdf)\b/i.test(trimmed.slice(0, 2048));
-  const itemMatches = [...trimmed.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].map((m) => m[1] ?? '');
+  const itemMatches = scanXmlBlocks(trimmed, 'item');
   const isAtom = itemMatches.length === 0;
-  const blocks = isAtom
-    ? [...trimmed.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)].map((m) => m[1] ?? '')
-    : itemMatches;
+  const blocks = isAtom ? scanXmlBlocks(trimmed, 'entry') : itemMatches;
 
   if (!looksLikeFeed && blocks.length === 0) {
     return { candidates: [], inputCount: 0, rejectedByReason, malformedFeed: true };
