@@ -333,8 +333,9 @@ function resolveEarliestPaidAt(
   const subCandidates = subscriptions
     .filter((sub) => {
       const stats = subChargeStats.get(sub.dodoSubscriptionId);
-      // Exclude subscriptions whose recorded charges were all refunded or lost in dispute.
-      return !(stats && stats.revoked > 0 && stats.surviving === 0);
+      // Surviving charges already feed earliestChargeAt; drop creation-time candidates
+      // whenever a subscription has any revoked charge so a refunded initial charge cannot backdate a later renewal.
+      return !(stats && stats.revoked > 0);
     })
     .map((sub) => Math.min(sub._creationTime, sub.currentPeriodStart ?? sub._creationTime))
     .filter((ts) => Number.isFinite(ts));

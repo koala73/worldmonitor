@@ -703,18 +703,81 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       });
     });
 
+    // 8. Same dodoSubscriptionId created at trial + 1h whose first charge was refunded and later renewal survived post-expiry -> >= expiry
+    vi.setSystemTime(trialStart + HOUR_MS);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "u_same_sub_renewed",
+        cohort: "treatment",
+        enrolledAt: ENROLL_BASE,
+        emailVerifiedAt: ENROLL_BASE,
+        verifiedEmail: "u_same_sub_renewed@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("digestTrials", {
+        userId: "u_same_sub_renewed",
+        startedAt: trialStart,
+        endsAt: trialEnd,
+        source: "s1",
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: "u_same_sub_renewed",
+        dodoSubscriptionId: "sub_same_renewed",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: trialEnd + DAY_MS,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: trialEnd + DAY_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_same_sub_renewed",
+        dodoPaymentId: "pay_same_sub_first",
+        dodoSubscriptionId: "sub_same_renewed",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: trialStart + HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_same_sub_renewed",
+        dodoPaymentId: "pay_same_sub_first",
+        dodoSubscriptionId: "sub_same_renewed",
+        type: "refund",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: { refund_id: "rf_same_sub_first", is_partial: false },
+        occurredAt: trialStart + 2 * HOUR_MS,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "u_same_sub_renewed",
+        dodoPaymentId: "pay_same_sub_renewal",
+        dodoSubscriptionId: "sub_same_renewed",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        rawPayload: {},
+        occurredAt: trialEnd + DAY_MS,
+      });
+    });
+    vi.setSystemTime(READOUT_NOW);
+
     const readout = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {});
     expect(readout.treatment).toMatchObject({
-      enrolled: 7,
-      trialStarted: 7,
-      trialExpired: 7,
-      trialSourceS1: 7,
-      paid: 7,
+      enrolled: 8,
+      trialStarted: 8,
+      trialExpired: 8,
+      trialSourceS1: 8,
+      paid: 8,
       paidWithoutTrial: 0,
-      paidWithTrial: 7,
+      paidWithTrial: 8,
       paidWithTrialWithin2h: 1, // u_2h_minus_1 only
       paidWithTrialBeforeExpiry: 2, // u_exact_2h + u_before_end
-      paidAfterTrialExpired: 3, // u_at_end + u_refund_past_50 + u_refunded_sub
+      paidAfterTrialExpired: 4, // u_at_end + u_refund_past_50 + u_refunded_sub + u_same_sub_renewed
     });
   });
 });
