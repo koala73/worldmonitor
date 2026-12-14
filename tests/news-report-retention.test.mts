@@ -6,7 +6,7 @@ import {
   type EuPublicSafetySourceSpec,
 } from '../shared/eu-public-safety-sources.ts';
 import {
-  computeDayBucketTtlSeconds,
+  reportCheckpointKey,
   ingestReports,
   parseFeedReportsForRetention,
   purgeRevokedReports,
@@ -87,6 +87,35 @@ function buildFeedXml(host: string, count: number, baseMs: number, prefix: strin
     </item>`);
   }
   return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>${prefix}</title>${items.join('')}</channel></rss>`;
+}
+
+function bfmtvFeed(nowMs: number) {
+  return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+      <item>
+        <title>Intervention policière validée</title>
+        <link>https://www.bfmtv.com/police-justice/valid-1</link>
+        <pubDate>${new Date(nowMs - 300_000).toUTCString()}</pubDate>
+      </item>
+      <item>
+        <title>Doublon dans le même flux</title>
+        <link>https://www.bfmtv.com/police-justice/valid-1?utm_source=dup</link>
+        <pubDate>${new Date(nowMs - 300_000).toUTCString()}</pubDate>
+      </item>
+      <item>
+        <title>Contenu révoqué</title>
+        <link>https://www.bfmtv.com/police-justice/revoked-item</link>
+        <pubDate>${new Date(nowMs - 240_000).toUTCString()}</pubDate>
+      </item>
+      <item>
+        <title>Sans date</title>
+        <link>https://www.bfmtv.com/police-justice/no-date</link>
+      </item>
+      <item>
+        <title>Lien hors domaine</title>
+        <link>https://evil.example.com/spoofed</link>
+        <pubDate>${new Date(nowMs - 180_000).toUTCString()}</pubDate>
+      </item>
+    </channel></rss>`;
 }
 
 describe('Pre-dashboard-cap report retention (#12533)', () => {
@@ -300,32 +329,7 @@ describe('Pre-dashboard-cap report retention (#12533)', () => {
     const { store } = createFaultInjectableStore();
     const revokedUrls = new Set(['https://www.bfmtv.com/police-justice/revoked-item']);
 
-    const mixedXml = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
-      <item>
-        <title>Intervention policière validée</title>
-        <link>https://www.bfmtv.com/police-justice/valid-1</link>
-        <pubDate>${new Date(nowMs - 300_000).toUTCString()}</pubDate>
-      </item>
-      <item>
-        <title>Doublon dans le même flux</title>
-        <link>https://www.bfmtv.com/police-justice/valid-1?utm_source=dup</link>
-        <pubDate>${new Date(nowMs - 300_000).toUTCString()}</pubDate>
-      </item>
-      <item>
-        <title>Contenu révoqué</title>
-        <link>https://www.bfmtv.com/police-justice/revoked-item</link>
-        <pubDate>${new Date(nowMs - 240_000).toUTCString()}</pubDate>
-      </item>
-      <item>
-        <title>Sans date</title>
-        <link>https://www.bfmtv.com/police-justice/no-date</link>
-      </item>
-      <item>
-        <title>Lien hors domaine</title>
-        <link>https://evil.example.com/spoofed</link>
-        <pubDate>${new Date(nowMs - 180_000).toUTCString()}</pubDate>
-      </item>
-    </channel></rss>`;
+    const mixedXml = bfmtvFeed(nowMs);
 
     let fetchCalls = 0;
     const summary = await runScheduledReportIngestion(
@@ -416,12 +420,22 @@ describe('Pre-dashboard-cap report retention (#12533)', () => {
       </item>
     </channel></rss>`;
     const pDay2 = parseFeedReportsForRetention(correctionXml, source, { nowMs: day2Ms });
-    const corrRes = await ingestReports(
+    const correct = () => ingestReports(
       { sourceId: source.sourceId, candidates: pDay2.candidates, inputCount: 1 },
       store,
       { nowMs: day2Ms, revokedRead: { readable: true, urls: new Set() } },
     );
-    assert.equal(corrRes.reconciliation.updatedCorrectionCount, 1);
+    const remove = store.hdel;
+    store.hdel = async () => { throw new Error('interrupted HDEL'); };
+    await assert.rejects(correct(), /interrupted HDEL/);
+    const oldWindow = () => readRetainedReports({ untilMs: day1Ms }, store, {
+      nowMs: day2Ms, revokedRead: { readable: true, urls: new Set() },
+    });
+    assert.equal((await oldWindow()).reports.length, 0);
+    store.hdel = remove;
+    const corrRes = await correct();
+    assert.equal(corrRes.reconciliation.duplicateCount, 1);
+    assert.equal((await oldWindow()).reports.length, 0);
     assert.equal(hashes.get(reportDayBucketKey('2026-12-13'))?.size ?? 0, 0, 'superseded entry removed from old UTC day bucket');
 
     const readCorr = await readRetainedReports({ sourceIds: [source.sourceId] }, store, {
@@ -431,14 +445,9 @@ describe('Pre-dashboard-cap report retention (#12533)', () => {
     assert.equal(readCorr.reports.length, 1);
     assert.equal(readCorr.reports[0]!.revision, 2);
 
-    // 3. Bucket TTL is anchored to UTC day end so 23:55Z items survive their full 7 days, while never extending past dayEnd + 7d
-    const lateDayMs = Date.parse('2026-12-14T23:55:00Z');
-    const ttl = computeDayBucketTtlSeconds('2026-12-14', 7, lateDayMs);
-    assert.ok(ttl >= 7 * 86400 && ttl <= 8 * 86400, `TTL ${ttl}s must cover full 7d window for 23:55Z items without unbounded extension`);
-
-    // Read path enforces item retentionDays even if bucket has not expired yet
+    // 3. Read path also enforces the exact cutoff with a non-expiring test store.
     const afterExpiry = await readRetainedReports({ sourceIds: [source.sourceId], retentionDays: 14 }, store, {
-      nowMs: day2Ms + 7 * 24 * 60 * 60 * 1000 + 60_000,
+      nowMs: day2Ms + 7 * 24 * 60 * 60 * 1000,
       revokedRead: { readable: true, urls: new Set() },
     });
     assert.equal(afterExpiry.reports.length, 0);
@@ -462,4 +471,99 @@ describe('Pre-dashboard-cap report retention (#12533)', () => {
     assert.ok(Date.now() - startMs < 500, 'linear-time XML scanner must not backtrack on unclosed tags');
     assert.equal(advParsed.candidates.length, 0);
   });
+});
+
+it('assigns independent seven-day deadlines to early and late UTC publications', async () => {
+  const source = getEuPublicSafetySource('ICI (France Bleu)')!;
+  const early = Date.parse('2026-12-14T00:01:00Z');
+  const late = Date.parse('2026-12-14T23:59:00Z');
+  const week = 7 * 86400000;
+  const { store } = createFaultInjectableStore();
+  const write = store.hsetChunk;
+  const deadlines: number[] = [];
+  store.hsetChunk = async (key, entries) => {
+    for (const [, , deadline] of entries) deadlines.push(deadline);
+    await write(key, entries);
+  };
+  const candidates = [early, late].flatMap(time =>
+    parseFeedReportsForRetention(buildFeedXml('www.ici.fr', 1, time, String(time)), source, { nowMs: time }).candidates);
+  const revokedRead = { readable: true, urls: new Set<string>() };
+  await ingestReports({ sourceId: source.sourceId, candidates }, store, { nowMs: late, revokedRead });
+  assert.deepEqual(deadlines, [early + week, late + week]);
+  const remaining = await readRetainedReports({}, store, { nowMs: early + week, revokedRead });
+  assert.deepEqual(remaining.reports.map(row => row.sourcePublishedAt), [late]);
+});
+
+it('Railway replays BFMTV, repairs interrupted moves and rejects all-invalid ingestion', async (t) => {
+  const { checkpointKey, seedEuPublicSafetyReports, validate } = await import('../scripts/seed-eu-public-safety-reports.mjs');
+  const source = getEuPublicSafetySource('BFMTV Police-Justice')!;
+  const now = Date.parse('2026-12-14T23:59:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const env = process.env;
+  process.env = { ...env };
+  t.after(() => { process.env = env; });
+  process.env.UPSTASH_REDIS_REST_URL = 'https://redis.invalid';
+  process.env.UPSTASH_REDIS_REST_TOKEN = 'test';
+  const hashes = new Map<string, Map<string, string>>();
+  const checkpoints = new Map<string, string>();
+  let failDelete = false;
+  let xml = bfmtvFeed(now - 86400000);
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === source.feedUrl) return new Response(xml);
+    if (url !== 'https://redis.invalid/pipeline') return new Response(null, { status: 503 });
+    const commands = JSON.parse(String(init.body));
+    return Response.json(commands.map(([op, key, ...args]: string[]) => {
+      if (op === 'GET') return { result: checkpoints.get(key!) ?? null };
+      if (op === 'SET') {
+        checkpoints.set(key!, args[0]!);
+        return { result: 'OK' };
+      }
+      if (op === 'SMEMBERS') return { result: ['https://www.bfmtv.com/police-justice/revoked-item'] };
+      if (op === 'HGETALL') return { result: Object.fromEntries(hashes.get(key!) ?? []) };
+      if (op === 'HDEL') {
+        if (failDelete) return { error: 'interrupted HDEL' };
+        for (const field of args) hashes.get(key!)?.delete(field);
+        return { result: args.length };
+      }
+      assert.equal(op, 'EVAL');
+      assert.match(key!, /HPEXPIREAT/);
+      const bucket = args[1]!;
+      const rows = hashes.get(bucket) ?? new Map();
+      for (let i = 2; i < args.length; i += 3) {
+        const record = JSON.parse(args[i + 1]!);
+        assert.equal(args[i + 2], record.sourcePublishedAt + 7 * 86400000);
+        rows.set(args[i], args[i + 1]);
+      }
+      hashes.set(bucket, rows);
+      return { result: 1 };
+    }));
+  });
+  const first = await seedEuPublicSafetyReports();
+  assert.equal(first.storedCount, 1);
+  assert.equal(first.updatedCorrectionCount, 0);
+  for (const { sourceId } of first.sources) {
+    assert.equal(checkpointKey(sourceId), reportCheckpointKey(sourceId));
+    assert.ok(checkpoints.has(reportCheckpointKey(sourceId)));
+  }
+  const replay = await seedEuPublicSafetyReports();
+  assert.equal(validate(replay), true);
+  assert.equal(replay.updatedCorrectionCount, 0);
+  assert.equal(replay.storedCount, 0);
+  const oldDay = hashes.get(reportDayBucketKey('2026-12-13'))!;
+  assert.equal(JSON.parse([...oldDay.values()][0]!).title, 'Intervention policière validée');
+  xml = bfmtvFeed(now);
+  failDelete = true;
+  await assert.rejects(seedEuPublicSafetyReports(), /interrupted HDEL/);
+  failDelete = false;
+  assert.equal((await seedEuPublicSafetyReports()).updatedCorrectionCount, 0);
+  assert.equal(oldDay.size, 0);
+  const current = hashes.get(reportDayBucketKey('2026-12-14'))!;
+  assert.equal(JSON.parse([...current.values()][0]!).revision, 2);
+  xml = '<rss><channel><item><title>Undated</title><link>https://www.bfmtv.com/x</link></item></channel></rss>';
+  const edge = await runScheduledReportIngestion([source], async () => ({ ok: true, xml }),
+    createFaultInjectableStore().store, { nowMs: now, revokedRead: { readable: true, urls: new Set() } });
+  assert.equal(edge.sources[0]?.status, 'malformed');
+  checkpoints.clear();
+  assert.equal(validate(await seedEuPublicSafetyReports()), false);
+  assert.equal(JSON.parse(checkpoints.get(reportCheckpointKey(source.sourceId))!).lastSuccessAt, null);
 });

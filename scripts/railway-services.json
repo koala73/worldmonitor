@@ -875,6 +875,7 @@
       "scripts/shared/country-mention.js",
       "scripts/shared/country-names.json",
       "scripts/shared/eu-public-safety-sources.js",
+      "scripts/shared/report-retention.mjs",
       "scripts/shared/digest-acceptance.mjs",
       "scripts/shared/entity-extraction-core.js",
       "scripts/shared/entity-registry.js",

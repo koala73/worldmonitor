@@ -24,6 +24,7 @@ import type {
   SourceRightsPolicy,
 } from '../../../../shared/eu-public-safety-sources';
 import { readRevokedUrlSet, type RevocationRead } from '../../../_shared/digest-revocations';
+import { writeReportsCommand } from '../../../../scripts/shared/report-retention.mjs';
 import { hashString } from '../../../_shared/hash';
 import { getCachedJson, isRedisConfigured, runRedisPipeline, setCachedJson } from '../../../_shared/redis';
 import { FUTURE_DATE_TOLERANCE_MS, resolveMaxAgeMs } from './_rss-cache';
@@ -145,7 +146,7 @@ export interface ParsedRetentionBatch {
 
 export interface RetentionStorageAdapter {
   hgetAll(key: string): Promise<Record<string, string>>;
-  hsetChunk(key: string, entries: ReadonlyArray<readonly [string, string]>, ttlSeconds: number): Promise<void>;
+  hsetChunk(key: string, entries: ReadonlyArray<readonly [string, string, number]>): Promise<void>;
   hdel(key: string, fields: readonly string[]): Promise<number>;
   getCheckpoint(sourceId: string): Promise<IngestionCheckpoint | null>;
   setCheckpoint(checkpoint: IngestionCheckpoint, ttlSeconds: number): Promise<void>;
@@ -621,15 +622,13 @@ function buildNormalizedRevokedUrlSet(urls: ReadonlySet<string>): Set<string> {
   return normalized;
 }
 
-export function computeDayBucketTtlSeconds(utcDay: string, retentionDays: number, nowMs: number): number {
-  const clampedDays = Math.max(1, Math.min(retentionDays, MAX_RETENTION_DAYS));
-  const dayStartMs = Date.parse(`${utcDay}T00:00:00.000Z`);
-  if (Number.isNaN(dayStartMs)) return (clampedDays + 1) * 86400;
-  // Expire relative to the end of the bucket's UTC day so items published near 23:59Z
-  // survive their full retentionDays; readRetainedReports enforces exact per-item cutoff.
-  const expiresAtMs = dayStartMs + (clampedDays + 1) * DAY_MS;
-  const remainingSec = Math.floor((expiresAtMs - nowMs) / 1000);
-  return Math.max(60, Math.min(remainingSec, (clampedDays + 1) * 86400));
+function reportExpiresAt(report: Pick<RetainedReport, 'rights' | 'sourcePublishedAt'>): number {
+  return report.sourcePublishedAt + Math.min(report.rights.retentionDays, DEFAULT_RETENTION_DAYS) * DAY_MS;
+}
+
+function supersedes(item: RetainedReport, previous: RetainedReport): boolean {
+  return item.revision > previous.revision
+    || (item.revision === previous.revision && item.ingestedAt > previous.ingestedAt);
 }
 
 export async function ingestReports(
@@ -680,6 +679,10 @@ export async function ingestReports(
       rejectedByReason.revoked++;
       continue;
     }
+    if (!(reportExpiresAt(candidate) > startedAt)) {
+      rejectedByReason.expired_age++;
+      continue;
+    }
     const day = utcDayString(candidate.sourcePublishedAt);
     const list = byBucket.get(day);
     if (list) list.push(candidate);
@@ -708,7 +711,7 @@ export async function ingestReports(
         const parsed = JSON.parse(rawJson) as RetainedReport;
         byId.set(field, parsed);
         const prev = globalExistingById.get(field);
-        if (!prev || parsed.revision > prev.report.revision || parsed.ingestedAt > prev.report.ingestedAt) {
+        if (!prev || supersedes(parsed, prev.report)) {
           globalExistingById.set(field, { day: preloadDay, report: parsed });
         }
       } catch {
@@ -718,6 +721,12 @@ export async function ingestReports(
     bucketCache.set(preloadDay, { bytes: bucketBytes, byId });
   }
 
+  // A prior write may have succeeded before its old-day HDEL failed.
+  for (const [day, bucket] of bucketCache) {
+    const stale = [...bucket.byId.keys()].filter(id => globalExistingById.get(id)?.day !== day);
+    if (stale.length) await store.hdel(reportDayBucketKey(day), stale);
+  }
+
   const seenInBatch = new Set<string>();
 
   for (const [day, candidates] of byBucket.entries()) {
@@ -725,9 +734,8 @@ export async function ingestReports(
     const cachedBucket = bucketCache.get(day) ?? { bytes: 0, byId: new Map<string, RetainedReport>() };
     let bucketBytes = cachedBucket.bytes;
 
-    const toWrite: Array<readonly [string, string]> = [];
+    const toWrite: Array<readonly [string, string, number]> = [];
     const supersededByDay = new Map<string, string[]>();
-    let maxRetentionDays = DEFAULT_RETENTION_DAYS;
 
     for (const candidate of candidates) {
       const reportId = computeReportId(candidate.sourceId, candidate.canonicalUrl);
@@ -736,9 +744,6 @@ export async function ingestReports(
         continue;
       }
       seenInBatch.add(reportId);
-
-      const retentionDays = Math.max(1, Math.min(candidate.rights.retentionDays, MAX_RETENTION_DAYS));
-      if (retentionDays > maxRetentionDays) maxRetentionDays = retentionDays;
 
       const prior = globalExistingById.get(reportId);
       const existing = prior?.report;
@@ -799,7 +804,7 @@ export async function ingestReports(
 
       bucketBytes += netDelta;
       cachedBucket.byId.set(reportId, record);
-      toWrite.push([reportId, serialized]);
+      toWrite.push([reportId, serialized, reportExpiresAt(record)]);
       globalExistingById.set(reportId, { day, report: record });
       if (prior && prior.day !== day) {
         const staleList = supersededByDay.get(prior.day) ?? [];
@@ -814,10 +819,9 @@ export async function ingestReports(
       }
     }
 
-    const ttlSeconds = computeDayBucketTtlSeconds(day, maxRetentionDays, startedAt);
     for (let i = 0; i < toWrite.length; i += chunkSize) {
       const chunk = toWrite.slice(i, i + chunkSize);
-      await store.hsetChunk(bucketKey, chunk, ttlSeconds);
+      await store.hsetChunk(bucketKey, chunk);
     }
     for (const [oldDay, fields] of supersededByDay.entries()) {
       await store.hdel(reportDayBucketKey(oldDay), fields);
@@ -963,23 +967,22 @@ export async function readRetainedReports(
       }
       if (!item || typeof item.canonicalUrl !== 'string' || normalizedRevokedUrls.has(item.canonicalUrl)) continue;
       if (!item.rights?.commercialRedistribution) continue;
-      const itemRetentionDays = Math.max(1, Math.min(item.rights.retentionDays ?? DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS));
-      if (nowMs - item.sourcePublishedAt > itemRetentionDays * DAY_MS) continue;
+      if (!(reportExpiresAt(item) > nowMs)) continue;
       if (sourceFilter && !sourceFilter.has(item.sourceId)) continue;
       if (langFilter && !langFilter.has(item.language.toLowerCase())) continue;
       if (scopeFilter && !item.geographicScope.some((code) => code.toUpperCase() === scopeFilter || code.toUpperCase().startsWith(`${scopeFilter}-`))) {
         continue;
       }
-      if (item.sourcePublishedAt < sinceMs || item.sourcePublishedAt > untilMs) continue;
 
       const existing = deduped.get(item.reportId);
-      if (!existing || item.revision > existing.revision || item.ingestedAt > existing.ingestedAt) {
+      if (!existing || supersedes(item, existing)) {
         deduped.set(item.reportId, item);
       }
     }
   }
 
   const reports = [...deduped.values()]
+    .filter(item => item.sourcePublishedAt >= sinceMs && item.sourcePublishedAt <= untilMs)
     .sort((a, b) => b.sourcePublishedAt - a.sourcePublishedAt || a.reportId.localeCompare(b.reportId))
     .slice(0, limit);
 
@@ -1100,7 +1103,8 @@ export async function runScheduledReportIngestion(
       retainedFrom: 'scheduled-ingestion',
     });
 
-    if (parsed.malformedFeed) {
+    const allInvalid = parsed.inputCount > 0 && !parsed.candidates.length && !parsed.rejectedByReason.expired_age;
+    if (parsed.malformedFeed || allInvalid) {
       const checkpoint = await recordSourceFailure(source.sourceId, 'MALFORMED_FEED', startedAt, store);
       sourceResults.push({
         sourceId: source.sourceId,
@@ -1211,12 +1215,10 @@ export function createRedisReportRetentionStore(): RetentionStorageAdapter {
       }
       return {};
     },
-    async hsetChunk(key: string, entries: ReadonlyArray<readonly [string, string]>, ttlSeconds: number): Promise<void> {
+    async hsetChunk(key: string, entries: ReadonlyArray<readonly [string, string, number]>): Promise<void> {
       if (!isRedisConfigured() || entries.length === 0) return;
-      const args: Array<string | number> = ['HSET', key];
-      for (const [field, value] of entries) args.push(field, value);
-      const res = await runRedisPipeline([args, ['EXPIRE', key, ttlSeconds]]);
-      if (res.length !== 2 || res.some((r) => r?.error)) {
+      const res = await runRedisPipeline([writeReportsCommand(key, entries)]);
+      if (res.length !== 1 || res[0]?.error || res[0]?.result !== 1) {
         throw new Error(`Redis HSET chunk failed for ${key}`);
       }
     },

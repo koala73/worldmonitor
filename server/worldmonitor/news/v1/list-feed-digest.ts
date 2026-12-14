@@ -1329,6 +1329,7 @@ async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: 
       { nowMs, revokedRead },
     );
   } catch (err) {
+    captureSilentError(err, { tags: { operation: 'report-retention', source: spec.sourceId } });
     console.warn(`[report-retention] pre-cap capture failed source=${spec.sourceId}:`, err instanceof Error ? err.message : String(err));
   }
 }
