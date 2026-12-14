@@ -25,10 +25,14 @@ import {
   type RawIncidentReport,
   type ReportId,
   type SerializedIncidentStore,
+  type SourceAuthority,
   type SourceLineageEntry,
 } from './schema';
 
 const MATCH_TIME_WINDOW_MS = 18 * 60 * 60 * 1000;
+const AUTHORITY_RANK: Record<SourceAuthority, number> = {
+  official: 5, wire: 4, major_media: 3, local_media: 2, unknown: 1, aggregator_signal: 0,
+};
 const POINT_MATCH_MAX_KM = 5;
 const LOCALITY_MATCH_MAX_KM = 25;
 
@@ -373,6 +377,22 @@ function pickCanonicalHeadline(
   };
 }
 
+/** Only expose public article links. Never forward credentials, fragments or arbitrary query data. */
+export function publicIncidentSourceUrl(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const url = new URL(raw);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return undefined;
+    const path = decodeURIComponent(url.pathname);
+    if (path.includes('%') || redactPersonalAddress(path.replace(/[-_+/]+/g, ' ')).redacted) return undefined;
+    url.hash = '';
+    if (!/^\?(?:id|article_id)=\d+$/.test(url.search)) url.search = '';
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
 function redactMapText<T extends LocalizedText>(text: T): T {
   return {
     ...text,
@@ -467,7 +487,10 @@ export class IncidentTracker {
       title: redactPersonalAddress(inc.title).sanitized,
       summary: redactPersonalAddress(inc.summary).sanitized,
       translations: inc.translations.map(redactMapText),
-      sources: inc.sources.map(redactMapText),
+      sources: inc.sources.map(({ originalUrl, ...source }) => {
+        const url = publicIncidentSourceUrl(originalUrl);
+        return { ...redactMapText(source), ...(url ? { originalUrl: url } : {}) };
+      }),
       history: inc.history.map((entry) => ({ ...entry, summary: redactPersonalAddress(entry.summary).sanitized })),
     }));
   }
@@ -523,7 +546,8 @@ export class IncidentTracker {
         classified.incidentClass === 'unknown';
       if (!classMatch) continue;
 
-      const existingTime = inc.timestamps.occurredAt ?? inc.timestamps.firstSeenAt;
+      // Sources are sorted by publication time. Intake latency is not event time.
+      const existingTime = inc.timestamps.occurredAt ?? inc.sources[0]!.publishedAt;
       if (Math.abs(incomingTime - existingTime) > MATCH_TIME_WINDOW_MS) continue;
 
       if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
@@ -594,9 +618,14 @@ export class IncidentTracker {
     const sortedReports = [...reports].sort((a, b) => a.reportId.localeCompare(b.reportId));
     const classified = sortedReports.map((r) => classifyReport(r));
     const { corroboration, confidence } = computeCorroboration(sortedReports, classified);
-    const impact = mergeImpact(classified.map((c) => c.impact));
+    const supporting = classified.filter((c) => c.lifecycleSignal !== 'withdrawn' && c.inclusion.reportKind !== 'denial');
+    const topRank = Math.max(...supporting.map((c) => AUTHORITY_RANK[c.authority]));
+    const authoritative = supporting.filter((c) => AUTHORITY_RANK[c.authority] === topRank);
+    const impact = mergeImpact(authoritative.map((c) => c.impact));
     const incidentClass = pickCanonicalClass(classified);
-    const severity = pickCanonicalSeverity(classified);
+    const severity = pickCanonicalSeverity(authoritative);
+    if (prior?.splitOverrides?.location && changeKind !== 'location_corrected') locationOverride = prior.location;
+    if (prior?.splitOverrides?.title && changeKind !== 'location_corrected') titleOverride = prior.title;
     const location = locationOverride ?? pickBestLocation(sortedReports, classified);
     const headline = pickCanonicalHeadline(sortedReports, classified);
     const sources = sortedReports
@@ -656,7 +685,7 @@ export class IncidentTracker {
         lifecycle = 'developing';
       }
       const deadline = item.report.expiresAt;
-      if (typeof deadline === 'number' && Number.isFinite(deadline) && (reopenedAt === null || item.at >= reopenedAt)) {
+      if (typeof deadline === 'number' && Number.isFinite(deadline)) {
         expiresAt = Math.max(expiresAt ?? deadline, deadline);
       }
     }
@@ -712,6 +741,9 @@ export class IncidentTracker {
       id,
       revision,
       title: titleOverride ?? headline.title,
+      ...(locationOverride !== undefined || titleOverride !== undefined ? {
+        splitOverrides: { location: locationOverride !== undefined, title: titleOverride !== undefined },
+      } : {}),
       summary: headline.summary,
       originalLanguage: headline.originalLanguage,
       translations: buildTranslations(classified),
@@ -1114,7 +1146,7 @@ export class IncidentTracker {
   removeIncident(id: IncidentId, reason: string, at: number): IncidentRecord {
     const existing = this.incidents.get(id);
     if (!existing) throw new Error(`Incident not found for removal: ${id}`);
-    if (existing.tombstone?.reason === 'removed') return existing;
+    if (existing.tombstone && existing.tombstone.reason !== 'withdrawn') return existing;
 
     const revision = existing.revision + 1;
     const removed: IncidentRecord = {

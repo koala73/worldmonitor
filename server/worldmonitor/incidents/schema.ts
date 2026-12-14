@@ -300,6 +300,8 @@ export interface IncidentTombstone {
 }
 
 export interface IncidentRecord {
+  /** Preserve operator-selected fields across snapshot replay and evidence rebuilds. */
+  readonly splitOverrides?: { readonly location: boolean; readonly title: boolean };
   readonly id: IncidentId;
   readonly revision: number;
   readonly title: string;

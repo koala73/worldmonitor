@@ -11,6 +11,7 @@ import {
   evaluateTrackingFixtures,
   geolocateReport,
   isValidCoordinate,
+  publicIncidentSourceUrl,
   redactPersonalAddress,
   type ClassificationFixture,
   type GeolocationFixture,
@@ -33,6 +34,126 @@ function makeReport(overrides: Partial<RawIncidentReport> & { reportId: string; 
 }
 
 describe('incident classification and corroboration (#12535)', () => {
+  it('distinguishes current warnings and scheduled disruptions from background dates and exhibitions', () => {
+    const check = (title: string) => classifyReport(makeReport({ reportId: 'date', title })).inclusion;
+    assert.equal(check('Alerte inondation à Lyon ; le fleuve a aussi débordé il y a 2 mois').reportKind, 'current_incident');
+    assert.equal(check('Il y a 2 mois, inondation à Lyon').included, false);
+    assert.equal(check('Museum exhibition opens starting tomorrow in Lyon').included, false);
+    assert.equal(check('Exposition prévue pour demain à Lyon').included, false);
+    assert.equal(check('Scheduled strike in Lyon').reportKind, 'planned_action');
+  });
+
+  it('requires positive locality evidence and ignores invalid provider hints', () => {
+    const locate = (title: string, opts: Partial<RawIncidentReport> = {}) =>
+      geolocateReport(makeReport({ reportId: 'geo', language: 'en', title, ...opts }));
+    assert.equal(locate('Gas leak forces evacuation; residents say the weather was nice').precision, 'unknown');
+    assert.equal(locate('Evacuation in Nice').label, 'Nice');
+    assert.equal(locate('Evacuation', { placeHints: ['Nice'] }).label, 'Nice');
+    assert.equal(locate('Correction: the outage was not in Lyon or Marseille').precision, 'unknown');
+    assert.equal(locate('Not in Lyon or Marseille but in Lille').label, 'Lille');
+    const invalid = { latitude: 0, longitude: 0, countryCode: 'US' };
+    const paris = locate('Power outage in Paris', { providerGeometry: invalid });
+    assert.equal(paris.precision, 'locality');
+    assert.equal(paris.countryCode, 'FR');
+    const texas = locate('Power outage in Paris', { providerGeometry: invalid, countryHint: 'US' });
+    assert.equal(texas.precision, 'locality');
+    assert.equal(texas.countryCode, 'US');
+    const center = { latitude: 46.227638, longitude: 2.213749, countryCode: 'FR', label: 'France' };
+    assert.equal(locate('Power outage', { providerGeometry: center }).precision, 'unknown');
+    assert.equal(locate('Power outage', { providerGeometry: { ...center, precision: 'point' } }).precision, 'unknown');
+    const multi = locate('Power outages hit Lyon and Marseille', {
+      providerGeometry: { latitude: 50.63, longitude: 3.06 },
+    });
+    assert.equal(multi.precision, 'multi_area');
+    assert.match(multi.conflictNote!, /conflict/);
+  });
+
+  it('keeps directional addresses, sensitive links and exact regional coordinates off pins', () => {
+    const tracker = new IncidentTracker();
+    const providerGeometry = { latitude: 45.7641, longitude: 4.8358, label: '42 W. Oak St' };
+    const url = 'https://news.example/42-W.-Oak-St?address=42';
+    const report = makeReport({ reportId: 'address', title: 'Gas leak at 42 W. Oak St in Lyon', providerGeometry, url });
+    const internal = tracker.ingestReport(report).incident!;
+    assert.equal(internal.sources[0]!.originalUrl, url);
+    const pin = tracker.getActiveMapPins()[0]!;
+    assert.equal(pin.location.precision, 'locality');
+    assert.doesNotMatch(JSON.stringify(pin), /Oak|45\.7641/);
+    assert.equal(pin.sources[0]!.originalUrl, undefined);
+    const region = geolocateReport({ ...report, providerGeometry: { ...providerGeometry, precision: 'region' } });
+    assert.equal(region.precision, 'region');
+    assert.equal(region.eligibleForPreciseMapQuery, false);
+    assert.equal('coordinates' in region, false);
+    assert.equal(publicIncidentSourceUrl('https://news.example/story?address=42#private'), 'https://news.example/story');
+    assert.equal(publicIncidentSourceUrl('https://news.example/story?id=42'), 'https://news.example/story?id=42');
+    assert.equal(publicIncidentSourceUrl('javascript:alert(1)'), undefined);
+    assert.equal(publicIncidentSourceUrl('https://user:pass@news.example/'), undefined);
+  });
+
+  it('matches by publication despite late delivery and protects official impact', () => {
+    const tracker = new IncidentTracker();
+    const first = makeReport({ reportId: 'official', title: 'Power outage in Lyon', occurredAt: undefined,
+      authority: 'official', ingestedAt: BASE_TIME + 24 * HOUR, fatalities: 0 });
+    const original = tracker.ingestReport(first).incident!;
+    assert.equal(original.timestamps.firstSeenAt, first.ingestedAt);
+    const next = tracker.ingestReport({ ...first, reportId: 'local', authority: 'local_media',
+      publishedAt: BASE_TIME + HOUR, fatalities: 500 }).incident!;
+    assert.equal(next.id, original.id);
+    assert.equal(next.impact.casualties.fatalities, 0);
+    assert.equal(next.severity, original.severity);
+    assert.equal(next.sources.length, 2);
+  });
+
+  it('does not count a denial as support and reopens by key only with official evidence', () => {
+    const tracker = new IncidentTracker();
+    const local = makeReport({ reportId: 'local', title: 'Power outage in Lyon', externalEventKey: 'outage' });
+    const id = tracker.ingestReport(local).incident!.id;
+    const denial = { ...local, reportId: 'deny', source: 'Police', authority: 'official' as const, title: 'False alarm in Lyon' };
+    const withdrawn = tracker.ingestReport(denial).incident!;
+    assert.equal(withdrawn.lifecycle, 'withdrawn');
+    assert.equal(withdrawn.corroboration.hasOfficialConfirmation, false);
+    assert.equal(withdrawn.corroboration.independentFamilyCount, 1);
+    assert.equal(withdrawn.sources.length, 2);
+    const reopen = { ...local, reportId: 'open', lifecycleHint: 'reopened' as const,
+      publishedAt: BASE_TIME + HOUR, ingestedAt: BASE_TIME + HOUR };
+    assert.equal(tracker.ingestReport(reopen).status, 'excluded');
+    const live = tracker.ingestReport({ ...reopen, reportId: 'official', authority: 'official' }).incident!;
+    assert.equal(live.id, id);
+    assert.equal(live.lifecycle, 'developing');
+    assert.equal(live.confidence, 'confirmed');
+  });
+
+  it('retains deadlines published after a late reopening', () => {
+    const tracker = new IncidentTracker();
+    const report = makeReport({ reportId: 'start', authority: 'official', title: 'Power outage in Lyon' });
+    const targetIncidentId = tracker.ingestReport({ ...report, expiresAt: BASE_TIME + 9 * HOUR }).incident!.id;
+    tracker.ingestReport({ ...report, targetIncidentId, reportId: 'update', publishedAt: BASE_TIME + 3 * HOUR,
+      ingestedAt: BASE_TIME + 3 * HOUR, expiresAt: BASE_TIME + 4 * HOUR });
+    tracker.ingestReport({ ...report, targetIncidentId, reportId: 'reopen', lifecycleHint: 'reopened',
+      publishedAt: BASE_TIME + 2 * HOUR, ingestedAt: BASE_TIME + 5 * HOUR });
+    assert.equal(tracker.getIncident(targetIncidentId)?.timestamps.expiresAt, BASE_TIME + 4 * HOUR);
+    assert.equal(tracker.applyExpiry(BASE_TIME + 6 * HOUR)[0]?.lifecycle, 'unknown');
+  });
+
+  it('preserves split decisions across restart, merge and updates through a superseded ID', () => {
+    const tracker = new IncidentTracker();
+    const report = makeReport({ reportId: 'one', title: 'Power outage in Lyon' });
+    const id = tracker.ingestReport(report).incident!.id;
+    tracker.ingestReport({ ...report, reportId: 'two', targetIncidentId: id });
+    const locationOverride = geolocateReport({ ...report, title: 'Power outage in Lille' });
+    const [child, duplicate] = tracker.splitIncident(id, [
+      { reportIds: ['one'], titleOverride: 'Lille outage', locationOverride }, { reportIds: ['two'] },
+    ], 'corrected', BASE_TIME).created;
+    const restored = IncidentTracker.fromSnapshot(JSON.parse(JSON.stringify(tracker.serialize())));
+    const merged = restored.mergeIncidents(child!.id, duplicate!.id, 'duplicate', BASE_TIME).primary;
+    assert.equal(merged.title, 'Lille outage');
+    assert.deepEqual(merged.location, locationOverride);
+    restored.removeIncident(duplicate!.id, 'obsolete', BASE_TIME);
+    const updated = restored.ingestReport({ ...report, reportId: 'three', targetIncidentId: duplicate!.id }).incident!;
+    assert.equal(updated.id, child!.id);
+    assert.equal(updated.title, merged.title);
+    assert.deepEqual(updated.location, locationOverride);
+  });
+
   it('does not grant wire identity or corroboration for self-reported credits', () => {
     const plain = makeReport({ reportId: 'plain', source: 'Local Gazette', title: 'Industrial fire in Paris' });
     const claimed = {
@@ -824,6 +945,7 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
     tracker.ingestReport(
       makeReport({
         reportId: 'life-res',
+        publishedAt: BASE_TIME + 5 * HOUR,
         source: 'Prefecture du Rhone',
         language: 'fr',
         title: 'Fin d’alerte : incendie industriel maîtrisé à Lyon, évacuation levée',
@@ -837,6 +959,7 @@ describe('incident identity, deduplication, lifecycle, merge/split, and persiste
     tracker.ingestReport(
       makeReport({
         reportId: 'life-reopen',
+        publishedAt: BASE_TIME + 6 * HOUR,
         source: 'Prefecture du Rhone',
         language: 'fr',
         title: 'Alerte réactivée : nouvelle évacuation sur le site industriel de Lyon',

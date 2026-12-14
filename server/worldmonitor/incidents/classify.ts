@@ -62,7 +62,8 @@ const CORRECTION_RE =
   /(?:\b(?:correction|rectificatif|erratum|clarification)\b\s*:|\b(?:corrected location|updated location|location corrected|wrongly reported|erroneously reported|localisation corrigee|corrige la localisation)\b)/;
 
 const PLANNED_ACTION_RE =
-  /\b(?:preavis de greve|greve prevue|appel a la greve|manifestation prevue|fermeture prevue|planned strike|scheduled strike|scheduled closure|planned protest|planned demonstration|upcoming strike|will strike|starting tomorrow|a partir de demain|prevu(?:e|s)? (?:pour|le) )\b/;
+  /\b(?:preavis de greve|greve prevue|appel a la greve|manifestation prevue|fermeture prevue|planned strike|scheduled strike|scheduled closure|planned protest|planned demonstration|upcoming strike|will strike)\b/;
+const SCHEDULE_RE = /\b(?:starting tomorrow|a partir de demain|prevu(?:e|s)? (?:pour|le))\b/;
 
 const POLICY_NEWS_RE =
   /\b(?:parliament|assemblee nationale|senat|legislation|draft bill|projet de loi|policy debate|budget debate|rapport parlementaire|reforme|election campaign|diplomatic summit|editorial|opinion|tribune|minister proposes|ministry announces plan|white paper|consultation publique)\b/;
@@ -495,7 +496,7 @@ export function classifyReport(
   } else if (
     hasHistoricalMarker(report.title, nowMs) ||
     (report.translatedTitle ? hasHistoricalMarker(report.translatedTitle, nowMs) : false) ||
-    isFrenchRetrospective(normText, nowMs)
+    isFrenchRetrospective(normalizeIncidentText(report.title.split(/[;.!?]/, 1)[0]!), nowMs)
   ) {
     inclusion = {
       included: false,
@@ -514,7 +515,8 @@ export function classifyReport(
       reportKind: 'correction',
       reason: 'Correction report included to update incident metadata or location without changing identity.',
     };
-  } else if (PLANNED_ACTION_RE.test(normText)) {
+  } else if (PLANNED_ACTION_RE.test(normText) ||
+    (SCHEDULE_RE.test(normText) && (incidentClass !== 'unknown' || hasObservableConsequence(impact)))) {
     inclusion = {
       included: true,
       reportKind: 'planned_action',
@@ -611,6 +613,7 @@ export function computeCorroboration(
   let hasOfficialConfirmation = false;
   for (const r of reports) {
     const c = classifiedById.get(asReportId(r.reportId));
+    if (c?.lifecycleSignal === 'withdrawn' || c?.inclusion.reportKind === 'denial') continue;
     if (c?.authority === 'official') hasOfficialConfirmation = true;
     if (!c?.isLowConfidenceSignal) nonLowConfidenceReports.push(r);
   }
@@ -625,7 +628,7 @@ export function computeCorroboration(
         totalReportCount: reports.length,
         families: lowFamilies,
         hasOfficialConfirmation: false,
-        hasLowConfidenceOnly: true,
+        hasLowConfidenceOnly: classified.every((c) => c.isLowConfidenceSignal),
       },
       confidence: 'low_unverified',
     };
