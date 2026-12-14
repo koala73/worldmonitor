@@ -290,7 +290,7 @@ export async function createInitialSubscriptionCheckpoint(
     watermarkRevision,
     watermarkId,
     timeField: windowed.timeField,
-    membership: await encodeIncidentMembership(matchedRecords, snapshot.revokedUrls),
+    membership: await encodeIncidentMembership(matchedRecords, snapshot.revokedUrls, accessScope),
     issuedAt: nowMs,
     expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
   };

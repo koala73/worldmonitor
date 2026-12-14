@@ -1073,7 +1073,8 @@ it('dispatches enabled notification rules through the default store, signed pinn
     return Response.json({ result: null });
   });
 
-  const run = () => runIncidentWebhookDispatch({ now: () => BASE_NOW, retryPolicy: { maxAttempts: 1 } });
+  let dispatchTime = BASE_NOW;
+  const run = () => runIncidentWebhookDispatch({ now: () => dispatchTime, retryPolicy: { maxAttempts: 1 } });
   await run();
   assert.ok(progress);
   assert.doesNotMatch(progress, /secret-path|signing-secret|webhookEnvelope|accessScope/);
@@ -1118,4 +1119,15 @@ it('dispatches enabled notification rules through the default store, signed pinn
   assert.equal(restored.summaries.length, 1);
   assert.equal(restored.summaries[0]?.checkpointAdvanced, true);
   assert.equal(JSON.parse(progress).state.enabled, true);
+  rule.countries = ['DE'];
+  rule.updatedAt = dispatchTime += HOUR_MS;
+  await run();
+  assert.deepEqual(JSON.parse(progress).countries, ['DE']);
+  rule.countries = ['FR'];
+  rule.updatedAt = dispatchTime += 48 * HOUR_MS;
+  const returned = await run();
+  assert.equal(returned.summaries[0]?.checkpointAdvanced, true);
+  assert.equal(JSON.parse(progress).state.enabled, true);
+  assert.deepEqual(JSON.parse(progress).countries, ['FR']);
+  assert.equal(progressByKey.size, 1);
 });

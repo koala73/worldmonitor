@@ -39,14 +39,20 @@ async function subscriptionFor(rule) {
   const signingSecret = resolveWebhookSigningSecret(decrypt, channel.webhookSecret);
   if (!signingSecret) return null;
   const filter = parseChangeFilter({ countries: rule.countries });
-  const subscriptionId = createHash('sha256').update(JSON.stringify([
-    userId, variant, channel._id, channel.linkedAt, filter.countries,
-  ])).digest('hex');
-  const read = await readCachedJson(progressKey(subscriptionId));
+  const identity = [userId, variant, channel._id, channel.linkedAt];
+  const subscriptionId = createHash('sha256').update(JSON.stringify([...identity, filter.countries])).digest('hex');
+  const progressId = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+  const read = await readCachedJson(progressKey(progressId));
   if (read.status === 'error') throw read.error;
   let progress = read.status === 'hit' ? read.value : null;
   if (progress !== null && (!progress?.checkpoint || typeof progress.state?.enabled !== 'boolean')) {
     throw new Error('Invalid incident webhook progress');
+  }
+  // Keep one active baseline per rule/channel. Returning to an earlier selection
+  // must not resurrect a stale checkpoint from before the intervening edit.
+  if (progress && JSON.stringify(progress.countries) !== JSON.stringify(filter.countries)
+    && (progress.state.enabled || progress.state.disabledReason === 'resync_required')) {
+    progress = null;
   }
   const ruleUpdatedAt = typeof rule.updatedAt === 'number' ? rule.updatedAt : null;
   if (
@@ -60,7 +66,7 @@ async function subscriptionFor(rule) {
     progress = null;
   }
   return {
-    subscriptionId, userId, variant, webhookUrl: decrypt(channel.webhookEnvelope), signingSecret, filter,
+    progressId, subscriptionId, userId, variant, webhookUrl: decrypt(channel.webhookEnvelope), signingSecret, filter,
     ruleUpdatedAt,
     accessScope: { tier, principalScope: `user:${userId}`, commercialRedistributionAllowed: false },
     checkpoint: progress?.checkpoint ?? '',
@@ -68,11 +74,11 @@ async function subscriptionFor(rule) {
   };
 }
 
-async function saveProgress({ subscriptionId, checkpoint, state, ruleUpdatedAt }) {
+async function saveProgress({ progressId, checkpoint, state, ruleUpdatedAt, filter }) {
   const payload = typeof ruleUpdatedAt === 'number'
     ? { checkpoint, state, ruleUpdatedAt }
     : { checkpoint, state };
-  const saved = await setCachedJson(progressKey(subscriptionId), payload, 30 * 86400);
+  const saved = await setCachedJson(progressKey(progressId), { ...payload, countries: filter.countries }, 30 * 86400);
   if (!saved) throw new Error('Incident webhook progress write failed');
 }
 
