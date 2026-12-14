@@ -20,6 +20,11 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction):
   };
 
   let timer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleDismiss = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(dismiss, durationMs);
+  };
+
   if (action) {
     const text = document.createElement('span');
     text.textContent = msg;
@@ -30,6 +35,17 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction):
     btn.className = 'toast-notification-action';
     btn.textContent = action.label;
     let handled = false;
+    btn.addEventListener('focus', () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    });
+    btn.addEventListener('blur', () => {
+      if (!handled && el.isConnected) {
+        scheduleDismiss();
+      }
+    });
     btn.addEventListener('click', () => {
       if (handled) return;
       handled = true;
@@ -44,5 +60,5 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction):
 
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('visible'));
-  timer = setTimeout(dismiss, durationMs);
+  scheduleDismiss();
 }

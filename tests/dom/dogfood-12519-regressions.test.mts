@@ -28,12 +28,14 @@ describe('dogfood #12519 regressions', () => {
 
     const firstBtn = first.getElement().querySelector<HTMLButtonElement>('.panel-info-btn')!;
     const secondBtn = second.getElement().querySelector<HTMLButtonElement>('.panel-info-btn')!;
+    first.getElement().style.setProperty('--wm-panel-effective-scale', '1.5');
 
     firstBtn.click();
-    const visibleAfterFirst = document.querySelectorAll('.panel-info-tooltip.visible');
+    const visibleAfterFirst = document.querySelectorAll<HTMLElement>('.panel-info-tooltip.visible');
     expect(visibleAfterFirst).toHaveLength(1);
     expect(visibleAfterFirst[0]!.parentElement).toBe(document.body);
     expect(visibleAfterFirst[0]!.classList.contains('panel-info-tooltip--floating')).toBe(true);
+    expect(visibleAfterFirst[0]!.style.getPropertyValue('--wm-panel-effective-scale')).toBe('1.5');
     expect(firstBtn.getAttribute('aria-expanded')).toBe('true');
 
     secondBtn.click();

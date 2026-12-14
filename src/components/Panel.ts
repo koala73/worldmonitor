@@ -153,6 +153,7 @@ export class Panel {
   private tooltipCloseHandler: (() => void) | null = null;
   private tooltipEl: HTMLElement | null = null;
   private tooltipWrapper: HTMLElement | null = null;
+  private tooltipDismiss: (() => void) | null = null;
   private tooltipKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
   private tooltipViewportHandler: (() => void) | null = null;
   private proPreviewEl: HTMLElement | null = null;
@@ -316,6 +317,7 @@ export class Panel {
         tooltip.classList.remove('visible', 'panel-info-tooltip--floating');
         tooltip.style.left = '';
         tooltip.style.top = '';
+        tooltip.style.removeProperty('--wm-panel-effective-scale');
         infoBtn.setAttribute('aria-expanded', 'false');
         if (tooltip.parentElement !== infoWrapper) {
           infoWrapper.appendChild(tooltip);
@@ -341,9 +343,15 @@ export class Panel {
         }
       };
 
+      this.tooltipDismiss = () => closeTooltip(false);
+
       const openTooltip = (): void => {
         if (Panel.activeTooltipClose && Panel.activeTooltipClose !== closeTooltip) {
           Panel.activeTooltipClose();
+        }
+        const effectiveScale = getComputedStyle(this.element).getPropertyValue('--wm-panel-effective-scale').trim();
+        if (effectiveScale) {
+          tooltip.style.setProperty('--wm-panel-effective-scale', effectiveScale);
         }
         tooltip.classList.add('panel-info-tooltip--floating');
         document.body.appendChild(tooltip);
@@ -2080,6 +2088,8 @@ export class Panel {
     // for the lifetime of the Panel instance. PR #3814 review (Greptile P2).
     this._savedContent = null;
 
+    this.tooltipDismiss?.();
+    this.tooltipDismiss = null;
     if (this.tooltipCloseHandler) {
       document.removeEventListener('click', this.tooltipCloseHandler);
       this.tooltipCloseHandler = null;
