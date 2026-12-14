@@ -179,8 +179,23 @@ function createRedisByteMeter({ redisUrl, fetchImpl }) {
   // to one (command, family) group; a mixed pipeline is an even split, and a
   // multi-key command such as MGET is filed under its first key.
   function recordResponseBytes(call, byteLength) {
-    const total = call.commandCount || 1;
-    for (const share of call.shares) rowFor(share.name).resBytes += byteLength * (share.commands / total);
+    if (call.shares.length === 1) {
+      rowFor(call.shares[0].name).resBytes += byteLength;
+      return;
+    }
+    // Assign one byte per command in rounds. Carry the position across
+    // chunks so a stream of single bytes splits exactly like a single body.
+    const previous = call.remainder || 0;
+    const available = previous + byteLength;
+    const rounds = Math.floor(available / call.commandCount);
+    call.remainder = available % call.commandCount;
+    let offset = 0;
+    for (const share of call.shares) {
+      const before = Math.min(share.commands, Math.max(0, previous - offset));
+      const after = Math.min(share.commands, Math.max(0, call.remainder - offset));
+      rowFor(share.name).resBytes += rounds * share.commands + after - before;
+      offset += share.commands;
+    }
   }
 
   /**
@@ -259,7 +274,7 @@ function createRedisByteMeter({ redisUrl, fetchImpl }) {
         calls: row.calls,
         commands: row.commands,
         redis_req_bytes: Math.round(row.reqBytes),
-        redis_res_bytes: Math.round(row.resBytes),
+        redis_res_bytes: row.resBytes,
       };
     });
   }

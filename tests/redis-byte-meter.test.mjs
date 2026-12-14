@@ -128,6 +128,21 @@ describe('createRedisByteMeter', () => {
     assert.equal(cancelled, true);
   });
 
+  it('conserves an odd HSET/EXPIRE reply across chunk boundaries', async () => {
+    const body = JSON.stringify([['HSET', 'pool:audit', 'field', '1'], ['EXPIRE', 'pool:audit', 60]]);
+    const reply = new TextEncoder().encode('[{"result":1},{"result":1}]');
+    for (const size of [reply.length, 1]) {
+      const { meter } = meterReturning(() => new ReadableStream({
+        start(controller) {
+          for (let i = 0; i < reply.length; i += size) controller.enqueue(reply.slice(i, i + size));
+          controller.close();
+        },
+      }));
+      await (await meter.fetch(`${REDIS}/pipeline`, { method: 'POST', body })).text();
+      assert.deepEqual(meter.drain().map((r) => r.redis_res_bytes), [14, 13]);
+    }
+  });
+
   it('groups a pipeline by command and key family', async () => {
     const reply = JSON.stringify([{ result: 'a' }, { result: 'b' }, { result: 1 }]);
     const { meter } = meterReturning(() => reply);
