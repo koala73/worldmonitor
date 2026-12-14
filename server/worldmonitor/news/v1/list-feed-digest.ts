@@ -227,6 +227,9 @@ const COUNTRY_ITEMS_PER_FEED = 100;
 // the dashboard's ITEMS_PER_FEED=5 UI cap while bounding per-feed cache size.
 const ALERT_OVERFLOW_MAX_PER_FEED = 50;
 const MAX_ITEMS_PER_CATEGORY = 20;
+function capCategory(items: ParsedItem[]): ParsedItem[] {
+  return items.slice(0, MAX_ITEMS_PER_CATEGORY);
+}
 
 // Broad policy searches also return shopping deals and unrelated agency
 // reports. The AI Policy and Regulation panel keeps headlines about a digital
@@ -1299,14 +1302,6 @@ function storedFeed(entry: ParseResult) {
   return process.env.RSS_FEED_COMPRESSION === '1' ? encodeFeedEntry(entry) : entry;
 }
 
-/**
- * Stores a parse: digest rows under the feed key, the full variant's
- * retained country rows under their own key (see rssFeedCountryCacheKey).
- * Both keys go in one MULTI/EXEC: two separate writes from concurrent parses
- * could interleave into a feed entry and a pool from different parses, and
- * readers would then drop the pool. Returns the feed entry as stored, which is
- * what a cache hit returns.
- */
 async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: number): Promise<void> {
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !isRedisConfigured()) return;
   const spec = getEuPublicSafetySourceByUrl(feedUrl);
@@ -1317,8 +1312,7 @@ async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: 
       retainedFrom: 'beyond-feed-cap',
     });
     if (parsed.malformedFeed || parsed.candidates.length === 0) return;
-    const revokedRead = await readRevokedUrlSet();
-    await ingestReports(
+    const { reconciliation } = await ingestReports(
       {
         sourceId: spec.sourceId,
         candidates: parsed.candidates,
@@ -1326,8 +1320,11 @@ async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: 
         inputCount: parsed.inputCount,
       },
       createRedisReportRetentionStore(),
-      { nowMs, revokedRead },
+      { nowMs, captureOnly: true },
     );
+    if (reconciliation.rejectedByReason.storage_budget) {
+      console.warn('[report-retention] source budget exceeded', spec.sourceId, reconciliation.rejectedByReason.storage_budget);
+    }
   } catch (err) {
     captureSilentError(err, { tags: { operation: 'report-retention', source: spec.sourceId } });
     console.warn(`[report-retention] pre-cap capture failed source=${spec.sourceId}:`, err instanceof Error ? err.message : String(err));
@@ -1341,6 +1338,14 @@ function scheduleEuPublicSafetyRetention(xml: string, feedUrl: string, nowMs: nu
   else void task;
 }
 
+/**
+ * Stores a parse: digest rows under the feed key, the full variant's
+ * retained country rows under their own key (see rssFeedCountryCacheKey).
+ * Both keys go in one MULTI/EXEC: two separate writes from concurrent parses
+ * could interleave into a feed entry and a pool from different parses, and
+ * readers would then drop the pool. Returns the feed entry as stored, which is
+ * what a cache hit returns.
+ */
 async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseResult, ttlSeconds: number): Promise<ParseResult> {
   const feedKey = rssFeedCacheKey(variant, feed.url);
   const eligibilityVersion = regionalEligibilityVersion(feed.url);
@@ -1616,7 +1621,7 @@ export async function refreshFeedCache(
   };
   if (source === 'direct' && direct.validators) result.validators = direct.validators;
   await writeFeedParse(feed, variant, result, CACHE_TTL_HEALTHY_S);
-  await retainEuPublicSafetyReports(text, feed.url, now);
+  scheduleEuPublicSafetyRetention(text, feed.url, now);
   return 'updated';
 }
 
@@ -4866,7 +4871,7 @@ async function buildDigest(
         : items.filter((item) => typeof item.link !== 'string' || !revokedUrls.has(item.link));
       servableItems.push(...servable);
       ledgerDrops.perCategoryCap += Math.max(0, servable.length - MAX_ITEMS_PER_CATEGORY);
-      slicedByCategory.set(category, servable.slice(0, MAX_ITEMS_PER_CATEGORY));
+      slicedByCategory.set(category, capCategory(servable));
     }
 
     const allSliced = [...slicedByCategory.values()].flat();
@@ -5073,6 +5078,7 @@ async function publishAcceptedLabelCounts(response: ListFeedDigestResponse, dead
 
 /** Internal exports for unit tests only — do not import in production code. */
 export const __testing__ = {
+  capCategory,
   withRefreshSlot,
   FEED_REFRESH_CONCURRENCY,
   settleFeedProbes: async (): Promise<void> => {

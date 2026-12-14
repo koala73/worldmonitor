@@ -1,5 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readReportsCommand, writeReportsCommand } from '../scripts/shared/report-retention.mjs';
 
 import {
   getEuPublicSafetySource,
@@ -23,7 +28,7 @@ import {
 import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache.ts';
 
 const { ITEMS_PER_FEED, parseRssXml } = digestTesting;
-const MAX_ITEMS_PER_CATEGORY = 20;
+
 
 function createFaultInjectableStore(opts: { failOnChunkWriteNumber?: number } = {}) {
   const hashes = new Map<string, Map<string, string>>();
@@ -145,11 +150,15 @@ describe('Pre-dashboard-cap report retention (#12533)', () => {
     assert.equal(digestParse.items.length, ITEMS_PER_FEED, 'dashboard digest stays capped at 5 items per feed');
     assert.equal(digestParse.droppedFeedCap, 7, '7 tail items were dropped from the per-feed digest cap');
 
-    // Simulate category slice of 20 items across all 3 feeds
-    const allDigestItems = [laDepeche, ici, leProgres].flatMap((spec) =>
+    const extra = [getEuPublicSafetySource('Nice-Matin')!, getEuPublicSafetySource('Sud Ouest')!];
+    for (const spec of extra) {
+      xmlByUrl.set(spec.feedUrl, buildFeedXml(spec.allowedLinkHosts[0]!, 5, nowMs - 30_000, 'extra'));
+    }
+    const allDigestItems = [laDepeche, ici, leProgres, ...extra].flatMap((spec) =>
       parseRssXml(xmlByUrl.get(spec.feedUrl)!, { name: spec.sourceId, url: spec.feedUrl, lang: 'fr' }, 'full')?.items ?? [],
     );
-    assert.ok(allDigestItems.length <= MAX_ITEMS_PER_CATEGORY);
+    assert.equal(allDigestItems.length, 25);
+    assert.deepEqual(digestTesting.capCategory(allDigestItems), allDigestItems.slice(0, 20));
 
     // 2. Run pre-cap report ingestion independently of dashboard requests
     const { store } = createFaultInjectableStore();
@@ -507,9 +516,11 @@ it('Railway replays BFMTV, repairs interrupted moves and rejects all-invalid ing
   const hashes = new Map<string, Map<string, string>>();
   const checkpoints = new Map<string, string>();
   let failDelete = false;
+  const readDays = new Set<string>();
+  let active = source;
   let xml = bfmtvFeed(now - 86400000);
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    if (url === source.feedUrl) return new Response(xml);
+    if (url === active.feedUrl) return new Response(xml);
     if (url !== 'https://redis.invalid/pipeline') return new Response(null, { status: 503 });
     const commands = JSON.parse(String(init.body));
     return Response.json(commands.map(([op, key, ...args]: string[]) => {
@@ -519,7 +530,10 @@ it('Railway replays BFMTV, repairs interrupted moves and rejects all-invalid ing
         return { result: 'OK' };
       }
       if (op === 'SMEMBERS') return { result: ['https://www.bfmtv.com/police-justice/revoked-item'] };
-      if (op === 'HGETALL') return { result: Object.fromEntries(hashes.get(key!) ?? []) };
+      if (op === 'EVAL' && key!.includes('return rows')) {
+        readDays.add(args[1]!);
+        return { result: [...(hashes.get(args[1]!) ?? [])].flat() };
+      }
       if (op === 'HDEL') {
         if (failDelete) return { error: 'interrupted HDEL' };
         for (const field of args) hashes.get(key!)?.delete(field);
@@ -538,7 +552,28 @@ it('Railway replays BFMTV, repairs interrupted moves and rejects all-invalid ing
       return { result: 1 };
     }));
   });
+  active = getEuPublicSafetySource('CERT-FR')!;
+  for (const [suffix, body] of [
+    ['rss', '<rss><channel><item><title>Notice</title><link>https://www.cert.cyber.gouv.fr/rss</link><pubDate>Mon, 14 Dec 2026 12:00:00 WET</pubDate><content:encoded>Notice details</content:encoded></item></channel></rss>'],
+    ['atom', '<feed><entry><title>Notice</title><link rel="self" href="https://www.cert.cyber.gouv.fr/self"/><link rel="alternate" href="https://www.cert.cyber.gouv.fr/atom"/><updated>2026-12-14T12:00:00Z</updated><content>Notice details</content></entry></feed>'],
+  ] as const) {
+    xml = body;
+    const parsed = parseFeedReportsForRetention(xml, active, { nowMs: now });
+    assert.equal((await seedEuPublicSafetyReports()).storedCount, 1);
+    const saved = [...hashes.get(reportDayBucketKey('2026-12-14'))!.values()].map(value => JSON.parse(value)).find(row => row.canonicalUrl.endsWith('/' + suffix));
+    assert.equal(saved.sourcePublishedAt, parsed.candidates[0]!.sourcePublishedAt);
+    assert.equal(saved.permittedSnippet, 'Notice details');
+    assert.equal(saved.permittedSnippet, parsed.candidates[0]!.permittedSnippet);
+  }
+  xml = '<feed><entry><title>Notice</title><updated>2026-12-14T12:00:00Z</updated>' + '<link '.repeat(100000) + '</entry></feed>';
+  assert.equal((await seedEuPublicSafetyReports()).rejectedCount, 1);
+  active = source;
+  hashes.clear();
+  checkpoints.clear();
+  xml = bfmtvFeed(now - 86400000);
   const first = await seedEuPublicSafetyReports();
+  assert.equal(readDays.size, 8);
+  assert.ok(readDays.has(reportDayBucketKey('2026-12-07')));
   assert.equal(first.storedCount, 1);
   assert.equal(first.updatedCorrectionCount, 0);
   for (const { sourceId } of first.sources) {
@@ -563,7 +598,128 @@ it('Railway replays BFMTV, repairs interrupted moves and rejects all-invalid ing
   const edge = await runScheduledReportIngestion([source], async () => ({ ok: true, xml }),
     createFaultInjectableStore().store, { nowMs: now, revokedRead: { readable: true, urls: new Set() } });
   assert.equal(edge.sources[0]?.status, 'malformed');
+  assert.equal(edge.inputCount, 1);
+  assert.equal(edge.rejectedCount, 1);
+  assert.equal(edge.rejectedByReason.missing_date, 1);
+  checkpoints.clear();
+  xml = bfmtvFeed(now).replace('</rss>', '');
+  const truncated = await seedEuPublicSafetyReports();
+  assert.ok(truncated.inputCount > 0);
+  assert.equal(truncated.inputCount, truncated.rejectedCount);
+  xml = '<rss><channel><item><title>Undated</title><link>https://www.bfmtv.com/x</link></item></channel></rss>';
   checkpoints.clear();
   assert.equal(validate(await seedEuPublicSafetyReports()), false);
   assert.equal(JSON.parse(checkpoints.get(reportCheckpointKey(source.sourceId))!).lastSuccessAt, null);
+});
+
+it('isolates source budgets, releases stale bytes on replay and preserves Railway backoff during capture', async () => {
+  const nowMs = Date.parse('2026-12-14T12:00:00Z');
+  const { store, hashes, checkpoints } = createFaultInjectableStore();
+  const ici = getEuPublicSafetySource('ICI (France Bleu)')!;
+  const other = getEuPublicSafetySource('Nice-Matin')!;
+  const opts = { nowMs, revokedRead: { readable: true, urls: new Set<string>() } };
+  const rows = (source: EuPublicSafetySourceSpec, label: string) =>
+    parseFeedReportsForRetention(buildFeedXml(source.allowedLinkHosts[0]!, 1, nowMs, label), source, opts).candidates;
+  const first = rows(ici, 'first');
+  await ingestReports({ sourceId: ici.sourceId, candidates: first }, store, opts);
+  const today = reportDayBucketKey('2026-12-14');
+  const [[id, raw]] = [...hashes.get(today)!] as [[string, string]];
+  const size = Buffer.byteLength(id + raw);
+  const limited = { ...opts, storageBudgetBytes: size + 100 };
+  const blocked = await ingestReports({ sourceId: ici.sourceId, candidates: rows(ici, 'second') }, store, limited);
+  assert.equal(blocked.reconciliation.rejectedByReason.storage_budget, 1);
+  assert.equal((await readRetainedReports({}, store, opts)).state, 'partial');
+  const independent = await ingestReports({ sourceId: other.sourceId, candidates: rows(other, 'third') }, store, limited);
+  assert.equal(independent.reconciliation.storedCount, 1);
+
+  const tomorrow = reportDayBucketKey('2026-12-15');
+  hashes.set(tomorrow, new Map([[id, JSON.stringify({ ...JSON.parse(raw), revision: 2, sourcePublishedAt: nowMs + 86400000 })]]));
+  const failure = { ...blocked.checkpoint, retryAfterMs: 300000, lastErrorCode: 'HTTP_503', consecutiveFailures: 1 };
+  checkpoints.set(ici.sourceId, failure);
+  const replay = await ingestReports({ sourceId: ici.sourceId, candidates: rows(ici, 'second') }, store,
+    { ...limited, nowMs: nowMs + 86400000, captureOnly: true });
+  assert.equal(replay.reconciliation.storedCount, 1);
+  assert.equal(hashes.get(today)?.has(id), false);
+  assert.deepEqual(checkpoints.get(ici.sourceId), failure);
+  assert.deepEqual(await store.getLastRunMetrics?.(), independent.reconciliation);
+});
+
+for (const disabled of [false, true]) {
+  it(`real Redis enforces independent retention deadlines (field expiry disabled: ${disabled})`, async t => {
+    const cli = process.env.REDIS_CLI_BIN || 'redis-cli';
+    const server = process.env.REDIS_SERVER_BIN || 'redis-server';
+    if ([cli, server].some(bin => spawnSync(bin, ['--version']).status !== 0)) {
+      return t.skip('redis-server and redis-cli required');
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'reports-'));
+    const socket = join(dir, 'redis.sock');
+    t.after(() => {
+      spawnSync(cli, ['-s', socket, 'SHUTDOWN', 'NOSAVE']);
+      rmSync(dir, { recursive: true, force: true });
+    });
+    execFileSync(server, ['--port', '0', '--unixsocket', socket, '--save', '', '--appendonly', 'no',
+      ...(disabled ? ['--rename-command', 'HPEXPIREAT', ''] : []),
+      '--daemonize', 'yes', '--pidfile', join(dir, 'pid'), '--logfile', join(dir, 'log')]);
+    for (let i = 0; i < 50 && spawnSync(cli, ['-s', socket, 'PING']).status !== 0; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const redis = (...args: Array<string | number>) => execFileSync(cli, ['-s', socket, '--raw', ...args.map(String)], { encoding: 'utf8' }).trim();
+    const key = 'day';
+    const early = Date.now() + 60000;
+    const late = early + 3600000;
+    const result = redis(...writeReportsCommand(key, [['a:1', 'first', early], ['a:2', 'second', late]]));
+    if (disabled || !redis('COMMAND', 'INFO', 'HPEXPIREAT')) {
+      assert.notEqual(result, '1');
+      assert.equal(redis('HLEN', key), '0');
+      return;
+    }
+    assert.equal(result, '1');
+    assert.equal(redis('HPEXPIRETIME', key, 'FIELDS', 2, 'a:1', 'a:2'), [early, late].join('\n'));
+    assert.equal(redis('PTTL', key), '-1');
+    redis('HSET', key, 'b:1', 'separate');
+    assert.equal(redis(...readReportsCommand(key, 'b:')), 'b:1\nseparate');
+    redis('EVAL', "redis.call('HSET', KEYS[1], 'a:3', string.rep('x', 420000))", 1, key);
+    assert.match(redis(...readReportsCommand(key, 'a:')), /too large/);
+    assert.match(redis(...writeReportsCommand(key, [['a:4', 'extra', late]])), /budget exceeded/);
+    assert.equal(redis(...writeReportsCommand(key, [['b:2', 'independent', late]])), '1');
+  });
+}
+
+it('publishes a refresh while archive capture waits for fresh revocations', { timeout: 3000 }, async t => {
+  const { createRedisFetch } = await import('./helpers/fake-upstash-redis.mts');
+  const { runWithUsageScope } = await import('../server/_shared/usage.ts');
+  const { __resetRevocationMemoForTest, readRevokedUrlSet } = await import('../server/_shared/digest-revocations.ts');
+  const { refreshFeedCache } = await import('../server/worldmonitor/news/v1/list-feed-digest.ts');
+  const env = process.env;
+  process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.example', UPSTASH_REDIS_REST_TOKEN: 'test' };
+  delete process.env.LOCAL_API_MODE;
+  __resetRevocationMemoForTest();
+  t.after(() => { process.env = env; __resetRevocationMemoForTest(); });
+  const source = getEuPublicSafetySource('ICI (France Bleu)')!;
+  const feed = { name: source.sourceId, url: source.feedUrl, lang: 'fr' };
+  const xml = buildFeedXml('www.ici.fr', 1, Date.now() - 60000, 'revoked');
+  const redis = createRedisFetch({});
+  const pending = Promise.withResolvers<Response>();
+  const tasks: Promise<unknown>[] = [];
+  let reads = 0;
+  let archiveCommands = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === feed.url) return new Response(xml);
+    if (url.endsWith('/pipeline')) {
+      const [[verb]] = JSON.parse(String(init.body));
+      if (verb === 'SMEMBERS') return ++reads === 1 ? Response.json([{ result: [] }]) : pending.promise;
+      if (verb === 'EVAL') archiveCommands++;
+    }
+    return redis.fetchImpl(url, init);
+  });
+  await readRevokedUrlSet();
+  const outcome = await runWithUsageScope({
+    ctx: { waitUntil: task => { tasks.push(task); } }, requestId: 'test', customerId: null, route: 'test', tier: 0,
+  }, () => refreshFeedCache(feed, 'full', parseRssXml(xml, feed, 'full')!));
+  assert.equal(outcome, 'updated');
+  assert.equal(reads, 2);
+  assert.equal(tasks.length, 1);
+  pending.resolve(Response.json([{ result: ['https://www.ici.fr/actualites/revoked-incident-1'] }]));
+  await Promise.all(tasks);
+  assert.equal(archiveCommands, 0);
 });

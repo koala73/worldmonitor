@@ -97,3 +97,7 @@ For every subsequent EU member state (26 remaining countries):
 4. **Regenerate derived artifacts:** run `node scripts/source-attribution.mjs --write`, `npm run generate`, and `node scripts/generate-source-provenance-declarations.mjs`.
 5. **Preserve provenance without conflating publisher address with event location:** register `geographicScope` in `shared/eu-public-safety-sources.ts` and keep `eventLocation: null` at ingestion.
 6. **Verify with fixtures and separate live run evidence:** pass fixture tests (accents/encoding, local DST, missing dates, corrections, malformed XML, downtime) locally, and record post-deploy scheduled-run counts and health separately.
+
+## Storage prerequisites
+
+Both ingestion paths require Redis 7.4 or an equivalent service with Lua and hash field expiry (`HPEXPIREAT`). Verify support before activation. The writers reject storage when they cannot enforce each report's publication-based deadline. The 4 MiB daily budget is divided equally among registered sources. Check `storageBudgetRejected` in the scheduled summary for dropped records.

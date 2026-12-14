@@ -2,3 +2,8 @@ export function writeReportsCommand(
   key: string,
   entries: ReadonlyArray<readonly [string, string, number]>,
 ): Array<string | number>;
+export const DAY_BYTES: number;
+export const SOURCE_BYTES: number;
+export function extractAtomLink(block: string): string;
+export function normalizeReportZone(value: string): string;
+export function readReportsCommand(key: string, prefix?: string): Array<string | number>;

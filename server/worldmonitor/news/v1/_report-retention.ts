@@ -24,7 +24,7 @@ import type {
   SourceRightsPolicy,
 } from '../../../../shared/eu-public-safety-sources';
 import { readRevokedUrlSet, type RevocationRead } from '../../../_shared/digest-revocations';
-import { writeReportsCommand } from '../../../../scripts/shared/report-retention.mjs';
+import { DAY_BYTES, SOURCE_BYTES, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from '../../../../scripts/shared/report-retention.mjs';
 import { hashString } from '../../../_shared/hash';
 import { getCachedJson, isRedisConfigured, runRedisPipeline, setCachedJson } from '../../../_shared/redis';
 import { FUTURE_DATE_TOLERANCE_MS, resolveMaxAgeMs } from './_rss-cache';
@@ -33,7 +33,7 @@ export const REPORT_RETENTION_KEY_PREFIX = 'news:report-retention:v1';
 export const DEFAULT_RETENTION_DAYS = 7;
 export const MAX_RETENTION_DAYS = 14;
 export const MAX_BACKFILL_ITEMS_PER_SOURCE = 100;
-export const STORAGE_BUDGET_BYTES_PER_DAY_BUCKET = 4 * 1024 * 1024;
+export const STORAGE_BUDGET_BYTES_PER_DAY_BUCKET = DAY_BYTES;
 export const WRITE_CHUNK_SIZE = 25;
 export const BASE_RETRY_MS = 5 * 60 * 1000;
 export const MAX_RETRY_MS = 60 * 60 * 1000;
@@ -52,15 +52,6 @@ const TRACKING_QUERY_PARAMS = new Set([
   'xtor',
   'ref',
 ]);
-
-const TIMEZONE_ABBREV_OFFSETS: Readonly<Record<string, string>> = Object.freeze({
-  CET: '+0100',
-  CEST: '+0200',
-  WET: '+0000',
-  WEST: '+0100',
-  EET: '+0200',
-  EEST: '+0300',
-});
 
 export type RetainedFrom =
   | 'digest'
@@ -145,13 +136,13 @@ export interface ParsedRetentionBatch {
 }
 
 export interface RetentionStorageAdapter {
-  hgetAll(key: string): Promise<Record<string, string>>;
+  hgetAll(key: string, prefix?: string): Promise<Record<string, string>>;
   hsetChunk(key: string, entries: ReadonlyArray<readonly [string, string, number]>): Promise<void>;
   hdel(key: string, fields: readonly string[]): Promise<number>;
   getCheckpoint(sourceId: string): Promise<IngestionCheckpoint | null>;
   setCheckpoint(checkpoint: IngestionCheckpoint, ttlSeconds: number): Promise<void>;
   setLastRunMetrics?(metrics: IngestionReconciliation, ttlSeconds: number): Promise<void>;
-  getLastRunMetrics?(): Promise<IngestionReconciliation | null>;
+  getLastRunMetrics?(): Promise<IngestionReconciliation | { storageBudgetRejected: number } | null>;
 }
 
 export function reportDayBucketKey(utcDay: string): string {
@@ -335,10 +326,7 @@ export function parseSourceTimestamp(
 ): { ok: true; timestampMs: number } | { ok: false; reason: 'missing_date' | 'future_date' | 'expired_age' } {
   const trimmed = decodeXmlEntities(raw).trim();
   if (!trimmed) return { ok: false, reason: 'missing_date' };
-  const normalizedZone = trimmed.replace(/\b(CET|CEST|WET|WEST|EET|EEST)\b/g, (abbr) =>
-    TIMEZONE_ABBREV_OFFSETS[abbr] ?? abbr,
-  );
-  const parsedMs = new Date(normalizedZone).getTime();
+  const parsedMs = new Date(normalizeReportZone(trimmed)).getTime();
   if (Number.isNaN(parsedMs) || parsedMs <= 0) return { ok: false, reason: 'missing_date' };
   if (parsedMs > nowMs + FUTURE_DATE_TOLERANCE_MS) return { ok: false, reason: 'future_date' };
   const clampedMs = Math.min(parsedMs, nowMs);
@@ -410,56 +398,6 @@ function extractXmlTag(block: string, tag: string): string {
   return '';
 }
 
-function extractAttrValue(tagText: string, attrName: string): string {
-  const lower = asciiLower(tagText);
-  const token = `${asciiLower(attrName)}=`;
-  let cursor = 0;
-  while (cursor < lower.length) {
-    const idx = lower.indexOf(token, cursor);
-    if (idx < 0) return '';
-    if (idx > 0 && !/\s/.test(lower[idx - 1] ?? '')) {
-      cursor = idx + token.length;
-      continue;
-    }
-    const quoteIdx = idx + token.length;
-    const quote = tagText[quoteIdx];
-    if (quote !== '"' && quote !== "'") {
-      cursor = quoteIdx;
-      continue;
-    }
-    const endQuote = tagText.indexOf(quote, quoteIdx + 1);
-    if (endQuote < 0) return '';
-    return tagText.slice(quoteIdx + 1, endQuote).trim();
-  }
-  return '';
-}
-
-function extractAtomLink(block: string): string {
-  const lower = asciiLower(block);
-  let fallback = '';
-  let cursor = 0;
-  while (cursor < lower.length) {
-    const start = lower.indexOf('<link', cursor);
-    if (start < 0) break;
-    const afterName = start + 5;
-    if (!isTagBoundaryChar(lower[afterName])) {
-      cursor = afterName;
-      continue;
-    }
-    const end = lower.indexOf('>', afterName);
-    if (end < 0) break;
-    const tagText = block.slice(start, end + 1);
-    const href = extractAttrValue(tagText, 'href');
-    if (href) {
-      const rel = extractAttrValue(tagText, 'rel').toLowerCase();
-      if (rel === 'alternate') return href;
-      if (!fallback) fallback = href;
-    }
-    cursor = end + 1;
-  }
-  return fallback;
-}
-
 function isHostAllowedForSource(canonicalUrl: string, allowedHosts: readonly string[]): boolean {
   if (allowedHosts.length === 0) return true;
   try {
@@ -505,8 +443,9 @@ export function parseFeedReportsForRetention(
   const isAtom = itemMatches.length === 0;
   const blocks = isAtom ? scanXmlBlocks(trimmed, 'entry') : itemMatches;
 
-  if (!hasValidRoot && blocks.length === 0) {
-    return { candidates: [], inputCount: 0, rejectedByReason, malformedFeed: true };
+  if (!hasValidRoot) {
+    rejectedByReason.malformed = blocks.length;
+    return { candidates: [], inputCount: blocks.length, rejectedByReason, malformedFeed: true };
   }
   if (blocks.length === 0) {
     return { candidates: [], inputCount: 0, rejectedByReason, malformedFeed: false };
@@ -646,11 +585,12 @@ export async function ingestReports(
     revokedRead?: RevocationRead;
     storageBudgetBytes?: number;
     chunkSize?: number;
+    captureOnly?: boolean;
   } = {},
 ): Promise<{ reconciliation: IngestionReconciliation; checkpoint: IngestionCheckpoint }> {
   const startedAt = opts.nowMs ?? Date.now();
   const runId = opts.runId ?? `run-${startedAt}-${hashString(batch.sourceId).slice(0, 8)}`;
-  const storageBudgetBytes = opts.storageBudgetBytes ?? STORAGE_BUDGET_BYTES_PER_DAY_BUCKET;
+  const storageBudgetBytes = opts.storageBudgetBytes ?? SOURCE_BYTES;
   const chunkSize = Math.max(1, opts.chunkSize ?? WRITE_CHUNK_SIZE);
 
   const revoked = opts.revokedRead ?? await readRevokedUrlSet({ fresh: true });
@@ -695,21 +635,24 @@ export async function ingestReports(
   let newestPublishedAt: number | null = null;
 
   // Load active retention day buckets once so cross-day corrections find prior revisions.
-  const bucketCache = new Map<string, { bytes: number; byId: Map<string, RetainedReport> }>();
+  const prefix = sourceIdPrefix(batch.sourceId) + ':';
+  const bucketCache = new Map<string, { bytes: number; sizes: Map<string, number> }>();
   const globalExistingById = new Map<string, { day: string; report: RetainedReport }>();
   const daysToPreload = new Set<string>([
     ...byBucket.keys(),
-    ...(byBucket.size > 0 ? listRetentionDays(startedAt, MAX_RETENTION_DAYS) : []),
+    ...(byBucket.size > 0 ? listRetentionDays(startedAt, DEFAULT_RETENTION_DAYS) : []),
   ]);
   for (const preloadDay of daysToPreload) {
-    const existingRaw = await store.hgetAll(reportDayBucketKey(preloadDay));
+    const existingRaw = await store.hgetAll(reportDayBucketKey(preloadDay), prefix);
     let bucketBytes = 0;
-    const byId = new Map<string, RetainedReport>();
+    const sizes = new Map<string, number>();
     for (const [field, rawJson] of Object.entries(existingRaw)) {
-      bucketBytes += Buffer.byteLength(field, 'utf8') + Buffer.byteLength(rawJson, 'utf8');
+      if (!field.startsWith(prefix)) continue;
+      const size = Buffer.byteLength(field, 'utf8') + Buffer.byteLength(rawJson, 'utf8');
+      bucketBytes += size;
+      sizes.set(field, size);
       try {
         const parsed = JSON.parse(rawJson) as RetainedReport;
-        byId.set(field, parsed);
         const prev = globalExistingById.get(field);
         if (!prev || supersedes(parsed, prev.report)) {
           globalExistingById.set(field, { day: preloadDay, report: parsed });
@@ -718,20 +661,29 @@ export async function ingestReports(
         // Ignore corrupted legacy entries; a new write with the same reportId will heal them.
       }
     }
-    bucketCache.set(preloadDay, { bytes: bucketBytes, byId });
+    bucketCache.set(preloadDay, { bytes: bucketBytes, sizes });
+  }
+
+  async function removeRows(day: string, fields: string[]): Promise<void> {
+    await store.hdel(reportDayBucketKey(day), fields);
+    const bucket = bucketCache.get(day)!;
+    for (const field of fields) {
+      bucket.bytes -= bucket.sizes.get(field) ?? 0;
+      bucket.sizes.delete(field);
+    }
   }
 
   // A prior write may have succeeded before its old-day HDEL failed.
   for (const [day, bucket] of bucketCache) {
-    const stale = [...bucket.byId.keys()].filter(id => globalExistingById.get(id)?.day !== day);
-    if (stale.length) await store.hdel(reportDayBucketKey(day), stale);
+    const stale = [...bucket.sizes.keys()].filter(id => globalExistingById.has(id) && globalExistingById.get(id)?.day !== day);
+    if (stale.length) await removeRows(day, stale);
   }
 
   const seenInBatch = new Set<string>();
 
   for (const [day, candidates] of byBucket.entries()) {
     const bucketKey = reportDayBucketKey(day);
-    const cachedBucket = bucketCache.get(day) ?? { bytes: 0, byId: new Map<string, RetainedReport>() };
+    const cachedBucket = bucketCache.get(day)!;
     let bucketBytes = cachedBucket.bytes;
 
     const toWrite: Array<readonly [string, string, number]> = [];
@@ -791,10 +743,7 @@ export async function ingestReports(
       };
 
       const serialized = JSON.stringify(record);
-      const existingInDay = cachedBucket.byId.get(reportId);
-      const existingBytes = existingInDay
-        ? Buffer.byteLength(reportId, 'utf8') + Buffer.byteLength(JSON.stringify(existingInDay), 'utf8')
-        : 0;
+      const existingBytes = cachedBucket.sizes.get(reportId) ?? 0;
       const addedBytes = Buffer.byteLength(reportId, 'utf8') + Buffer.byteLength(serialized, 'utf8');
       const netDelta = addedBytes - existingBytes;
       if (bucketBytes + netDelta > storageBudgetBytes) {
@@ -803,7 +752,7 @@ export async function ingestReports(
       }
 
       bucketBytes += netDelta;
-      cachedBucket.byId.set(reportId, record);
+      cachedBucket.sizes.set(reportId, addedBytes);
       toWrite.push([reportId, serialized, reportExpiresAt(record)]);
       globalExistingById.set(reportId, { day, report: record });
       if (prior && prior.day !== day) {
@@ -824,12 +773,12 @@ export async function ingestReports(
       await store.hsetChunk(bucketKey, chunk);
     }
     for (const [oldDay, fields] of supersededByDay.entries()) {
-      await store.hdel(reportDayBucketKey(oldDay), fields);
+      await removeRows(oldDay, fields);
     }
   }
 
   const finishedAt = Date.now();
-  const prevCheckpoint = await store.getCheckpoint(batch.sourceId);
+  const prevCheckpoint = opts.captureOnly ? null : await store.getCheckpoint(batch.sourceId);
   const effectiveLastPublishedAt =
     newestPublishedAt !== null && prevCheckpoint?.lastPublishedAt != null
       ? Math.max(newestPublishedAt, prevCheckpoint.lastPublishedAt)
@@ -846,7 +795,7 @@ export async function ingestReports(
     lagMs: effectiveLastPublishedAt !== null ? Math.max(0, startedAt - effectiveLastPublishedAt) : null,
     lastErrorCode: null,
   };
-  await store.setCheckpoint(checkpoint, (MAX_RETENTION_DAYS + 1) * 86400);
+  if (!opts.captureOnly) await store.setCheckpoint(checkpoint, (MAX_RETENTION_DAYS + 1) * 86400);
 
   const rejectedCount = Object.values(rejectedByReason).reduce((sum, n) => sum + n, 0);
   const derivedInputCount = rejectedCount + duplicateCount + updatedCorrectionCount + storedCount;
@@ -864,7 +813,7 @@ export async function ingestReports(
     upstreamFetchCount: batch.upstreamFetchCount ?? 0,
   };
 
-  if (store.setLastRunMetrics) {
+  if (!opts.captureOnly && store.setLastRunMetrics) {
     await store.setLastRunMetrics(reconciliation, (MAX_RETENTION_DAYS + 1) * 86400);
   }
 
@@ -925,7 +874,8 @@ export interface RetainedReportQuery {
 
 export interface RetainedReportReadResult {
   reports: RetainedReport[];
-  state: 'complete' | 'unavailable';
+  state: 'complete' | 'partial' | 'unavailable';
+  storageBudgetRejected?: number;
   readAt: string;
   upstreamFetchCount: 0;
 }
@@ -986,9 +936,13 @@ export async function readRetainedReports(
     .sort((a, b) => b.sourcePublishedAt - a.sourcePublishedAt || a.reportId.localeCompare(b.reportId))
     .slice(0, limit);
 
+  const metrics = await store.getLastRunMetrics?.();
+  const storageBudgetRejected = metrics && 'storageBudgetRejected' in metrics
+    ? metrics.storageBudgetRejected : metrics?.rejectedByReason.storage_budget ?? 0;
   return {
     reports,
-    state: 'complete',
+    state: storageBudgetRejected ? 'partial' : 'complete',
+    storageBudgetRejected,
     readAt,
     upstreamFetchCount: 0,
   };
@@ -1105,6 +1059,10 @@ export async function runScheduledReportIngestion(
 
     const allInvalid = parsed.inputCount > 0 && !parsed.candidates.length && !parsed.rejectedByReason.expired_age;
     if (parsed.malformedFeed || allInvalid) {
+      inputCount += parsed.inputCount;
+      for (const reason of Object.keys(rejectedByReason) as RejectionReason[]) {
+        rejectedByReason[reason] += parsed.rejectedByReason[reason];
+      }
       const checkpoint = await recordSourceFailure(source.sourceId, 'MALFORMED_FEED', startedAt, store);
       sourceResults.push({
         sourceId: source.sourceId,
@@ -1196,11 +1154,11 @@ export async function runScheduledReportIngestion(
  */
 export function createRedisReportRetentionStore(): RetentionStorageAdapter {
   return {
-    async hgetAll(key: string): Promise<Record<string, string>> {
+    async hgetAll(key: string, prefix?: string): Promise<Record<string, string>> {
       if (!isRedisConfigured()) return {};
-      const res = await runRedisPipeline([['HGETALL', key]]);
+      const res = await runRedisPipeline([readReportsCommand(key, prefix)]);
       if (res.length !== 1 || res[0]?.error) {
-        throw new Error(`Redis HGETALL failed for ${key}`);
+        throw new Error(`Redis report read failed for ${key}`);
       }
       const raw = res[0]?.result;
       if (Array.isArray(raw)) {
@@ -1249,8 +1207,10 @@ export function createRedisReportRetentionStore(): RetentionStorageAdapter {
         console.warn('[report-retention] Redis last-run metrics SET failed');
       }
     },
-    async getLastRunMetrics(): Promise<IngestionReconciliation | null> {
+    async getLastRunMetrics() {
       if (!isRedisConfigured()) return null;
+      const scheduled = await getCachedJson(REPORT_RETENTION_KEY_PREFIX + ':last-run') as { storageBudgetRejected?: number } | null;
+      if (typeof scheduled?.storageBudgetRejected === 'number') return { storageBudgetRejected: scheduled.storageBudgetRejected };
       return (await getCachedJson(reportLastRunMetricsKey())) as IngestionReconciliation | null;
     },
   };
