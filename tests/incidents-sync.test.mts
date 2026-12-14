@@ -115,7 +115,7 @@ it('supports an unwindowed webhook baseline and rejects lossy legacy membership'
     accessHash: computeAccessScopeHash(accessScope), watermarkUpdatedAt: now,
     watermarkRevision: 1, watermarkId: 'other', issuedAt: now, expiresAt: now + day,
   } as const;
-  const checkpoint = await encodeOpaqueToken({ ...payload, membership: await encodeIncidentMembership([old], new Set()) });
+  const checkpoint = await encodeOpaqueToken({ ...payload, membership: await encodeIncidentMembership([old], new Set(), accessScope) });
   const live = options([{ ...old, revision: 2 }]);
   const sync = await executeListIncidentChanges({ ...filters, checkpoint }, live);
   assert.deepEqual(sync.changes.map(c => [c.incidentId, c.changeType]), [['old', 'upsert']]);
@@ -130,10 +130,20 @@ it('bounds large tokens and rejects lost or corrupt Redis state instead of ackno
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.invalid';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'offline';
   const cache = new Map<string, string>();
+  const budgets = new Map<string, number>();
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/pipeline')) {
+      const [[cmd, key, size], expiry] = JSON.parse(String(init.body));
+      if (cmd === 'TTL') return Response.json([{ result: cache.has(key) ? 89999 : -2 }]);
+      assert.equal(cmd, 'INCRBY');
+      assert.deepEqual(expiry.map(String), ['EXPIRE', key, '7200']);
+      const used = (budgets.get(key) ?? 0) + Number(size);
+      budgets.set(key, used);
+      return Response.json([{ result: used }, { result: 1 }]);
+    }
     if (init.method === 'POST') {
       const [, key, value, , ttl] = JSON.parse(String(init.body));
-      assert.equal(ttl, '86400');
+      assert.equal(ttl, '90000');
       cache.set(key, value);
       return Response.json({ result: 'OK' });
     }
@@ -143,6 +153,17 @@ it('bounds large tokens and rejects lost or corrupt Redis state instead of ackno
   const snap = await executeListIncidents(queryDefaults, options(rows));
   assert.ok(snap.nextCursor.length <= 4096 && snap.syncCheckpoint.length <= 8192);
   assert.equal(cache.size, 1);
+  const charged = [...budgets.values()][0]!;
+  await executeListIncidents(queryDefaults, options(rows));
+  assert.deepEqual([...budgets.values()], [charged]);
+  const budgetKey = [...budgets.keys()][0]!;
+  budgets.set(budgetKey, 4 * 1024 * 1024);
+  await assert.rejects(executeListIncidents(queryDefaults, options(rows.slice(2))), { name: 'ValidationError' });
+  assert.equal(cache.size, 1);
+  await executeListIncidents(queryDefaults, { ...options(rows.slice(2)), accessScope: { ...accessScope, principalScope: 'another' } });
+  assert.equal(cache.size, 2);
+  await assert.rejects(encodeIncidentMembership(Array(4000).fill(rows[0]), new Set(), accessScope), { name: 'ValidationError' });
+  budgets.set(budgetKey, charged);
   const last = await executeListIncidents({ ...queryDefaults, cursor: snap.nextCursor }, options(rows));
   assert.equal(last.syncCheckpoint, snap.syncCheckpoint);
   const sync = () => executeListIncidentChanges({ ...filters, checkpoint: snap.syncCheckpoint }, options(rows.slice(1)));
