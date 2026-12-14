@@ -127,6 +127,21 @@ test('South Africa stops paging when the latest page has no next link', async ()
   assert.equal(result.status.state, 'ok');
 });
 
+test('South Africa stops after five pages when full pages hold no open notices', async () => {
+  let requests = 0;
+  const page = (pageNumber) => Array.from({ length: 100 }, (_, index) => release({
+    ocid: `expired-${pageNumber}-${index}`, id: `expired-${pageNumber}-${index}`,
+    tender: { ...release().tender, id: `expired-${pageNumber}-${index}`, tenderPeriod: { endDate: '2026-10-01T00:00:00Z' } },
+  }));
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    requests += 1;
+    return { releases: page(new URL(url).searchParams.get('PageNumber')) };
+  } });
+  assert.equal(requests, 5);
+  assert.equal(result.records.length, 0);
+  assert.equal(result.status.state, 'ok');
+});
+
 test('a later OCDS cancellation suppresses an earlier active process in either response order', async () => {
   const active = release();
   const cancelled = { ocid: active.ocid, date: '2026-10-29T11:00:00Z', tender: { status: 'cancelled' } };
