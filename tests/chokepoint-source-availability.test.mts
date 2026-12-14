@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { listNavigationalWarnings } from '../server/worldmonitor/maritime/v1/list-navigational-warnings.ts';
+import { NGA_BROADCAST_WARN_URL, NGA_DAILY_MEMO_MAX_AGE_MS, NGA_DAILY_MEMO_URLS } from '../server/_shared/nga-broadcast-warnings.ts';
 import { CHOKEPOINTS, getChokepointStatus } from '../server/worldmonitor/supply-chain/v1/get-chokepoint-status.ts';
 
 const originalFetch = globalThis.fetch;
@@ -79,7 +80,7 @@ describe('chokepoint source availability', () => {
     assert.match(supplyChainProto, /bool ais_snapshot_available = 18;/);
     assert.match(supplyChainProto, /"normal" is an observed AIS level/);
     assert.match(maritimeHandler, /maritime:navwarnings:v3/);
-    assert.match(cableHealthHandler, /cable-health-nga-warnings-v2/);
+    assert.match(cableHealthHandler, /cable-health-nga-warnings-v3/);
   });
 
   it('marks a successful empty NGA response available and caches it', async () => {
@@ -100,6 +101,26 @@ describe('chokepoint source availability', () => {
     assert.equal(second.dataAvailable, true);
     assert.equal(ngaRequests, 1);
     assert.ok(harness.values.has('maritime:navwarnings:v3'));
+  });
+
+  it('expires cached daily memoranda no later than their maximum age', async () => {
+    // The memo fixtures are "IN FORCE AS OF 061440Z NOV 26".
+    Date.now = () => Date.UTC(2026, 10, 6, 14, 40) + NGA_DAILY_MEMO_MAX_AGE_MS - 10 * 60_000;
+    const memos = new Map(await Promise.all(NGA_DAILY_MEMO_URLS.map(async (url) => [
+      url,
+      await readFile(`tests/fixtures/nga-daily-memos/${url.slice(url.lastIndexOf('/') + 1)}`, 'utf8'),
+    ] as const)));
+    const harness = redisHarness(async (url) => url === NGA_BROADCAST_WARN_URL
+      ? new Response('maintenance', { status: 503 })
+      : new Response(memos.get(url)));
+    globalThis.fetch = harness.fetchImpl as typeof fetch;
+
+    const response = await listNavigationalWarnings({} as never, { area: '', pageSize: 0, cursor: '' });
+
+    assert.equal(response.dataAvailable, true);
+    assert.equal(response.warnings.length, 9);
+    const write = harness.writes.find((command) => command[1] === 'maritime:navwarnings:v3');
+    assert.deepEqual(write?.slice(3), ['EX', '600']);
   });
 
   it('filters one canonical broadcast for distinct area queries without refetching', async () => {
