@@ -43,7 +43,14 @@ export async function executeListIncidents(
       }
     : req;
 
-  const filter = parseListIncidentsFilter(effectiveReq, nowMs);
+  const parsedFilter = parseListIncidentsFilter(effectiveReq, nowMs);
+  const filter = decodedCursor
+    ? {
+        ...parsedFilter,
+        hasExplicitFrom: req.from && req.from > 0 ? true : decodedCursor.hasExplicitFrom,
+        hasExplicitTo: req.to && req.to > 0 ? true : decodedCursor.hasExplicitTo,
+      }
+    : parsedFilter;
   const activeCursor = decodedCursor
     ? await verifySnapshotCursor(decodedCursor, filter, accessScope, nowMs)
     : null;

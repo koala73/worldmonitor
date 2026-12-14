@@ -30,6 +30,8 @@ export interface SnapshotCursorPayload {
   readonly snapshotAt: number;
   readonly fromMs: number;
   readonly toMs: number;
+  readonly hasExplicitFrom: boolean;
+  readonly hasExplicitTo: boolean;
   readonly timeField: TimeField;
   readonly lastTime: number;
   readonly lastUpdatedAt: number;
@@ -367,6 +369,8 @@ export async function paginateIncidentsSnapshot(
       snapshotAt,
       fromMs: filter.from,
       toMs: filter.to,
+      hasExplicitFrom: filter.hasExplicitFrom,
+      hasExplicitTo: filter.hasExplicitTo,
       timeField: filter.timeField,
       lastTime: incidentSortTimeMs(last, filter.timeField),
       lastUpdatedAt: last.timestamps.updatedAt,
@@ -521,10 +525,7 @@ export async function computeIncidentChanges(
     const isProhibited = match.reason === 'revoked' || match.reason === 'restricted_rights';
     const shouldEmitExit = exactKnownIds !== null || knownHashes !== null
       ? wasMatched
-      : wasMatched && (
-          isProhibited
-          || isAfterSyncWatermark(record.timestamps.updatedAt, record.revision, record.id, checkpoint)
-        );
+      : wasMatched && isAfterSyncWatermark(record.timestamps.updatedAt, record.revision, record.id, checkpoint);
 
     if (shouldEmitExit) {
       if (!isProhibited && (record.lifecycle === 'withdrawn' || record.tombstone)) {

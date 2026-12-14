@@ -1181,6 +1181,8 @@ describe('Incidents RPC — access control, quota, cache-key isolation, and sani
       !JSON.stringify(corItem).includes('Revoked Source Title Must Not Leak'),
       'revoked citation title must not leak',
     );
+    assert.equal(corItem.corroboration?.totalReportCount, corItem.sources.length);
+    assert.equal(corItem.corroboration?.independentFamilyCount, corItem.corroboration?.families.length);
 
     // Advance clock by 5 seconds and follow cursor with omitted from/to.
     const page2 = await executeListIncidents(
@@ -1188,6 +1190,34 @@ describe('Incidents RPC — access control, quota, cache-key isolation, and sani
       { nowMs: BASE_NOW + 5_000, accessScope: PRO_SCOPE, dataSource: ds },
     );
     assert.equal(page2.incidents.length, 100);
+
+    // Syncing from page 2's checkpoint when `to` was omitted must still deliver brand-new incidents!
+    const liveArrival = makeIncident({
+      id: 'inc_live_after_page2',
+      country: 'DE',
+      lat: 52.52,
+      lon: 13.405,
+      occurredAt: BASE_NOW + 30_000,
+      firstSeenAt: BASE_NOW + 30_000,
+      updatedAt: BASE_NOW + 30_000,
+    });
+    const dsAfterArrival = makeDataSource({
+      records: [liveArrival, corroboratedWithRevoked, ...recs],
+      revokedUrls: new Set(['https://revoked.example.eu/story-1']),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+    const liveSync = await executeListIncidentChanges(
+      { checkpoint: page2.syncCheckpoint, euOnly: true, countries: ['DE'], lat: 0, lon: 0, radiusKm: 0 },
+      { nowMs: BASE_NOW + 40_000, accessScope: PRO_SCOPE, dataSource: dsAfterArrival },
+    );
+    assert.ok(
+      liveSync.changes.some((c) => c.incidentId === 'inc_live_after_page2' && c.changeType === 'upsert'),
+      'open-ended paginated sync must receive new incidents arriving after snapshotAt',
+    );
 
     // 3. Date-filtered snapshot must preserve explicit time bounds during list-incident-changes.
     const boundedSnap = await executeListIncidents(
@@ -1259,5 +1289,6 @@ describe('Incidents RPC — access control, quota, cache-key isolation, and sani
     assert.ok(phClass, 'unsupported requested class must be present in classCoverage');
     assert.equal(phClass.state, 'unsupported');
     assert.notEqual(deCov.state, 'healthy');
+    assert.notEqual(covRes.summary?.state, 'healthy');
   });
 });
