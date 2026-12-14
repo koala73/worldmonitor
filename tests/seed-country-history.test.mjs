@@ -229,6 +229,10 @@ test('the pool reader keeps country rows only from the same parse and credits tr
     'rss:feed:v11:full:https://other.example/rss': { parsedAt: 2, items: [] },
     'rss:feed-country:v1:full:https://other.example/rss': { parsedAt: 1, items: [{ source: 'Other', title: 'Old parse', link: 'https://other.example/1', publishedAt: now }] },
   };
+  const { encodeFeedEntry } = await import('../scripts/shared/rss-feed-codec.mjs');
+  const key = 'rss:feed:v11:full:https://wire.example/rss';
+  values[key] = encodeFeedEntry({ ...values[key], validators: { etag: 'x'.repeat(1024) } });
+  assert.ok(values[key].rssGzipV1);
   const pool = await readFeedPool('', '', async (_url, _token, args) => ({ result: args.slice(1).map(key => values[key] ? JSON.stringify(values[key]) : null) }), feeds);
   assert.equal(pool.feedsCached, 2);
   assert.deepEqual(pool.items.map(item => [item.title, item.source, item.category]), [['Digest row', 'Wire', 'politics'], ['Country row longer', 'Origin Daily', 'politics']]);
