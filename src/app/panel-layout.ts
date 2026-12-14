@@ -71,7 +71,7 @@ import { getCurrentLanguage, t } from '@/services/i18n';
 import { protoItemToNewsItem } from '@/services/news-digest-items';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { getCurrentTheme } from '@/utils';
-import { trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, type AnalystEntrySurface } from '@/services/analytics';
+import { trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, trackAnalystDiscoveryAvailable, type AnalystEntrySurface } from '@/services/analytics';
 import type { ProPreviewSection } from '@/components/ProPreviewSection';
 import { resolveMissionPreview, syncPanelPreview } from '@/services/mission-preview-registry';
 import { loadStoredMissionPreset } from '@/services/mission-presets';
@@ -86,7 +86,7 @@ import {
 } from '@/app/free-tier-gate';
 import { initEntitlementSubscription, destroyEntitlementSubscription, markEntitlementVerificationUnavailable, isEntitlementActive, hasTier, getEntitlementState, onEntitlementChange, hasTravelRiskAssessmentForAccount } from '@/services/entitlements';
 import { createEntitlementReloadController } from '@/services/entitlement-reload-controller';
-import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
+import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, hasSubscriptionSnapshotForUser, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
 import {
   BILLING_BANNER_DISMISS_KEYS,
   deriveBillingUxState,
@@ -1060,6 +1060,7 @@ export class PanelLayoutManager implements AppModule {
               });
             },
             resolvePanel: () => this.ensureAnalystPanelInstance(),
+            onLauncherAvailabilityChange: () => this.trackAnalystDiscovery(getAuthState()),
             onBeforeOpen: () => {
               const mapSection = document.getElementById('mapSection');
               if (mapSection?.classList.contains('live-news-fullscreen')) {
@@ -1107,6 +1108,7 @@ export class PanelLayoutManager implements AppModule {
             hud.getBackdropElement(),
             hud.getWindowElement(),
           );
+          this.trackAnalystDiscovery(getAuthState());
           return hud;
         })
         .catch((err) => {
@@ -1707,6 +1709,22 @@ export class PanelLayoutManager implements AppModule {
     // bug documented at the proBlock wiring below.
     this.updateTabCapLock();
     this.analystFloatingHud?.refresh();
+    this.trackAnalystDiscovery(state);
+  }
+
+  private trackAnalystDiscovery(state: AuthSession): void {
+    if (state.isPending) return;
+    const surface = this.analystFloatingHud?.getLauncherSurface();
+    if (!surface) return;
+    const reason = getPanelGateReason(state, true);
+    if (reason === PanelGateReason.ANONYMOUS) {
+      trackAnalystDiscoveryAvailable('anonymous', surface);
+    } else if (reason === PanelGateReason.FREE_TIER && state.user && hasSubscriptionSnapshotForUser(state.user.id)) {
+      const entitlement = getEntitlementState();
+      if (entitlement && deriveBillingUxState(getSubscription(), entitlement, Date.now()) === 'free') {
+        trackAnalystDiscoveryAvailable('free', surface);
+      }
+    }
   }
 
   private gateReasonFor(

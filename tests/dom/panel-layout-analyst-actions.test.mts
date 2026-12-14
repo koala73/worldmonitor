@@ -12,6 +12,25 @@ vi.mock('@/services/auth-state', async (importOriginal) => ({
   getAuthState: () => ({ user: authUser.current }),
 }));
 
+const discovery = vi.hoisted(() => ({
+  snapshotReady: false,
+  subscription: null as { status: 'active' | 'expired'; currentPeriodEnd: number } | null,
+  track: vi.fn(),
+}));
+vi.mock('@/services/billing', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/billing')>()),
+  getSubscription: () => discovery.subscription,
+  hasSubscriptionSnapshotForUser: () => discovery.snapshotReady,
+}));
+vi.mock('@/services/entitlements', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/entitlements')>()),
+  getEntitlementState: () => ({ planKey: 'free', validUntil: 0 }),
+}));
+vi.mock('@/services/analytics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/analytics')>()),
+  trackAnalystDiscoveryAvailable: discovery.track,
+}));
+
 import { initTestI18n } from './helpers/i18n.mts';
 import { PanelLayoutManager } from '@/app/panel-layout';
 import { loadFromStorage, saveToStorage } from '@/utils';
@@ -77,6 +96,30 @@ afterEach(() => {
   document.body.replaceChildren();
   localStorage.clear();
   authUser.current = { id: 'user_1' };
+  discovery.snapshotReady = false;
+  discovery.subscription = null;
+  discovery.track.mockClear();
+});
+
+it('waits for confirmed billing and excludes lapsed or still-covered subscriptions from Analyst discovery', () => {
+  const { layout } = layoutWith({ hud: makeHud(() => null) });
+  Reflect.set(layout, 'analystFloatingHud', { getLauncherSurface: () => 'floating-hud' });
+  const refresh = (): void => {
+    const track = Reflect.get(layout, 'trackAnalystDiscovery');
+    track.call(layout, { user: authUser.current, isPending: false });
+  };
+
+  refresh();
+  discovery.snapshotReady = true;
+  discovery.subscription = { status: 'active', currentPeriodEnd: Date.now() + 60_000 };
+  refresh();
+  discovery.subscription = { status: 'expired', currentPeriodEnd: 0 };
+  refresh();
+  expect(discovery.track).not.toHaveBeenCalled();
+
+  discovery.subscription = null;
+  refresh();
+  expect(discovery.track.mock.calls).toEqual([['free', 'floating-hud']]);
 });
 
 describe('Settings and billing handoffs from WM Analyst', () => {
