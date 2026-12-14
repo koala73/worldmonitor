@@ -88,7 +88,7 @@ describe('header auth layout alignment', () => {
     assert.match(body, /container-type:\s*normal\b/);
     assert.match(body, /flex:\s*0\s+0\s+auto\b/);
     assert.match(body, /min-width:\s*0\b/);
-    assert.match(body, /min-height:\s*44px\b/);
+    assert.match(body, /min-height:\s*32px\b/);
     assert.doesNotMatch(
       mainCss,
       /#authWidgetMount\s*\{[^{}]*min-width:\s*1px\s*!important/,

@@ -16718,7 +16718,7 @@ button.popup-link {
     flex: 0 0 auto;
     max-width: none;
     min-width: 0;
-    min-height: 44px;
+    min-height: 32px;
   }
 
   #authWidgetMount .auth-header-widget {
@@ -16726,8 +16726,19 @@ button.popup-link {
   }
 
   #authWidgetMount .auth-signin-btn {
-    min-height: 44px;
-    padding: 0 12px;
+    position: relative;
+    height: 32px;
+    padding: 0 10px;
+    font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+    line-height: 1;
+  }
+
+  /* Preserve a 44px vertical touch target without inflating the 32px pill to
+     the edges of the 45px mobile header (#12487). */
+  #authWidgetMount .auth-signin-btn::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
   }
 
   #authWidgetMount .auth-header-widget-pending {
@@ -16736,7 +16747,7 @@ button.popup-link {
 
   #authWidgetMount .auth-header-skeleton-signin {
     flex-basis: 72px;
-    height: 44px;
+    height: 32px;
   }
 
   #authWidgetMount .auth-clerk-user-button,

@@ -181,7 +181,8 @@ export const assertPhoneHeaderAuthStaysInViewport = async (page: Page): Promise<
       expect(layout.authMount!.width, `signed-out @ ${width}px authMount width`).toBeGreaterThanOrEqual(72);
       expect(layout.authMount!.right, `signed-out @ ${width}px authMount right`).toBeLessThanOrEqual(layout.viewport + 1);
       expect(layout.signInBtn!.width, `signed-out @ ${width}px signInBtn width`).toBeGreaterThanOrEqual(72);
-      expect(layout.signInBtn!.height, `signed-out @ ${width}px signInBtn height`).toBeGreaterThanOrEqual(44);
+      expect(layout.signInBtn!.height, `signed-out @ ${width}px signInBtn height`).toBeGreaterThanOrEqual(30);
+      expect(layout.signInBtn!.height, `signed-out @ ${width}px signInBtn height`).toBeLessThanOrEqual(34);
       expect(layout.signInBtn!.left, `signed-out @ ${width}px signInBtn left`).toBeGreaterThanOrEqual(0);
       expect(layout.signInBtn!.right, `signed-out @ ${width}px signInBtn right`).toBeLessThanOrEqual(layout.viewport + 1);
       expect(layout.headerLeft!.right, `signed-out @ ${width}px header overlap`).toBeLessThanOrEqual(layout.headerRight!.left + 1);
@@ -233,7 +234,8 @@ export const assertPhoneHeaderAuthStaysInViewport = async (page: Page): Promise<
       expect(pendingLayout.mountWidth, `pending @ ${width}px mount width`).toBeGreaterThanOrEqual(72);
       expect(pendingLayout.mountRight, `pending @ ${width}px mount right`).toBeLessThanOrEqual(pendingLayout.viewport + 1);
       expect(pendingLayout.skeletonWidth, `pending @ ${width}px skeleton width`).toBeGreaterThanOrEqual(70);
-      expect(pendingLayout.skeletonHeight, `pending @ ${width}px skeleton height`).toBeGreaterThanOrEqual(44);
+      expect(pendingLayout.skeletonHeight, `pending @ ${width}px skeleton height`).toBeGreaterThanOrEqual(30);
+      expect(pendingLayout.skeletonHeight, `pending @ ${width}px skeleton height`).toBeLessThanOrEqual(34);
       expect(pendingLayout.skeletonRight, `pending @ ${width}px skeleton right`).toBeLessThanOrEqual(pendingLayout.viewport + 1);
     }
   } finally {
