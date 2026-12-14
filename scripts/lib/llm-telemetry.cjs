@@ -113,10 +113,11 @@ function startRedisByteReporting(service) {
     const rows = meter.drain();
     if (rows.length === 0) return;
     const bytes = (row) => row.redis_req_bytes + row.redis_res_bytes;
+    const deploymentEnv = process.env.RAILWAY_ENVIRONMENT_NAME || process.env.RAILWAY_ENVIRONMENT || 'unknown';
     const top = [...rows].sort((a, b) => bytes(b) - bytes(a)).slice(0, REDIS_BYTES_LOG_TOP)
       .map((row) => `${row.redis_command} ${row.key_family}=${bytes(row)}`).join(', ');
-    console.log(`[redis-bytes] service=${service} sent=${rows.reduce((n, r) => n + r.redis_req_bytes, 0)} received=${rows.reduce((n, r) => n + r.redis_res_bytes, 0)} top: ${top}`);
-    if (deliver) void emitLlmEvents(buildRedisByteEvents(rows, { execution_plane: 'railway', service }));
+    console.log(`[redis-bytes] service=${service} sent=${rows.reduce((n, r) => n + r.redis_req_bytes, 0)} received=${rows.reduce((n, r) => n + r.redis_res_bytes, 0)} top: ${top} deployment_env=${deploymentEnv}`);
+    if (deliver) void emitLlmEvents(buildRedisByteEvents(rows, { execution_plane: 'railway', service, deployment_env: deploymentEnv }));
   };
   const flush = () => report(true);
   setInterval(flush, REDIS_BYTES_REPORT_INTERVAL_MS).unref();

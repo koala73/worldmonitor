@@ -32,6 +32,12 @@ function isRecordSegment(segment) {
  */
 function keyFamily(key) {
   if (typeof key !== 'string' || key.length === 0) return 'none';
+  // Short IDs and IPv6 groups look like ordinary words to isRecordSegment.
+  // Drop them before they consume the per-report row budget.
+  if (key.startsWith('rl:')) return 'rl:*';
+  if (key.startsWith('aviation:status:')) return 'aviation:status:*';
+  const aircraft = /^(military:aircraft:v[0-9]+):/.exec(key);
+  if (aircraft) return `${aircraft[1]}:*`;
   const segments = key.split(':');
   const kept = [];
   for (const segment of segments) {
@@ -68,12 +74,6 @@ function keyOf(command) {
   const name = String(command[0] || '').toUpperCase();
   if (name !== 'EVAL' && name !== 'EVALSHA') return command[1];
   return Number(command[2]) > 0 ? command[3] : undefined;
-}
-
-function argumentWeight(command) {
-  let weight = 0;
-  for (const argument of command) weight += String(argument).length + 3;
-  return weight;
 }
 
 /**
@@ -129,25 +129,33 @@ function createRedisByteMeter({ redisUrl, fetchImpl }) {
     const commands = commandsOf(path, text);
     const reqBytes = text !== null ? utf8Bytes(text) : Number(body && body.byteLength) || 0;
     if (!commands || commands.length === 0) {
-      return { reqBytes, shares: [{ name: 'unparsed|unparsed', commands: 1, share: 1 }] };
+      return { shares: [{ name: 'unparsed|unparsed', commands: 1, bytes: reqBytes }] };
     }
     const groups = new Map();
     let total = 0;
     for (const command of commands) {
       const name = `${String(command[0] || 'none').toUpperCase()}|${keyFamily(keyOf(command))}`;
-      const weight = argumentWeight(command);
+      // Only mixed requests need relative sizes. Include JSON escaping and
+      // UTF-8 expansion without re-encoding large single-command writes.
+      const weight = commands.length === 1 ? 1 : utf8Bytes(JSON.stringify(command));
       const group = groups.get(name) || { name, commands: 0, weight: 0 };
       group.commands += 1;
       group.weight += weight;
       groups.set(name, group);
       total += weight;
     }
-    const shares = [...groups.values()].map((group) => ({
-      name: group.name,
-      commands: group.commands,
-      share: total > 0 ? group.weight / total : 1 / groups.size,
-    }));
-    return { reqBytes, shares, commandCount: commands.length };
+    // Round cumulative boundaries so the groups sum to the actual body,
+    // including the outer brackets, separators and any whitespace.
+    let cumulative = 0;
+    let assigned = 0;
+    const shares = [...groups.values()].map((group) => {
+      cumulative += group.weight;
+      const boundary = Math.round(reqBytes * cumulative / total);
+      const bytes = boundary - assigned;
+      assigned = boundary;
+      return { name: group.name, commands: group.commands, bytes };
+    });
+    return { shares, commandCount: commands.length };
   }
 
   /** Counts one call's request; null when the call cannot be accounted. */
@@ -158,7 +166,7 @@ function createRedisByteMeter({ redisUrl, fetchImpl }) {
         const row = rowFor(share.name);
         if (index === 0) row.calls += 1;
         row.commands += share.commands;
-        row.reqBytes += call.reqBytes * share.share;
+        row.reqBytes += share.bytes;
       });
       return call;
     } catch {
@@ -222,12 +230,14 @@ function createRedisByteMeter({ redisUrl, fetchImpl }) {
     return pending.then((response) => {
       try {
         if (!response.body || typeof TransformStream !== 'function') return response;
+        // Allow small write acknowledgements to flow even for status-only
+        // callers. Backpressure resumes at 1 KiB (plus at most one chunk).
         const counted = response.body.pipeThrough(new TransformStream({
           transform(chunk, controller) {
             recordResponseBytes(call, chunk.byteLength);
             controller.enqueue(chunk);
           },
-        }));
+        }, undefined, { highWaterMark: 1024, size: (chunk) => chunk.byteLength }));
         return new Response(counted, { status: response.status, statusText: response.statusText, headers: response.headers });
       } catch {
         return response;

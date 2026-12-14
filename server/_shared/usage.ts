@@ -289,6 +289,7 @@ export interface RedisBytesEvent {
   _time: string;
   event_type: 'redis_bytes';
   execution_plane: 'vercel';
+  deployment_env: string;
   redis_command: string;
   key_family: string;
   calls: number;
@@ -771,7 +772,10 @@ let lastRedisBytesReportMs = Date.now();
 export function takeRedisBytesEvents(nowMs = Date.now()): RedisBytesEvent[] {
   if (!redisByteMeter || nowMs - lastRedisBytesReportMs < REDIS_BYTES_REPORT_INTERVAL_MS) return [];
   lastRedisBytesReportMs = nowMs;
-  return buildRedisByteEvents(redisByteMeter.drain(), { execution_plane: 'vercel' as const });
+  return buildRedisByteEvents(redisByteMeter.drain(), {
+    execution_plane: 'vercel' as const,
+    deployment_env: process.env.VERCEL_ENV || 'unknown',
+  });
 }
 
 export interface WaitUntilCtx {

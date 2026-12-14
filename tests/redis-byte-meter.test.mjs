@@ -67,6 +67,67 @@ describe('createRedisByteMeter', () => {
     assert.equal(meter.drain()[0].redis_req_bytes, Buffer.byteLength(body));
   });
 
+  it('groups short record IDs before they crowd unrelated keys out of the report', async () => {
+    const { meter } = meterReturning(() => '[]');
+    const commands = Array.from({ length: 450 }, (_, i) => ['GET', `military:aircraft:v1:${(0xab0000 + i).toString(16)}`]);
+    await (await meter.fetch(`${REDIS}/pipeline`, { body: JSON.stringify(commands) })).text();
+    await (await meter.fetch(`${REDIS}/get/conflict:ucdp-events:v1`)).text();
+    const rows = meter.drain();
+    assert.equal(rows.length, 2);
+    assert.equal(row(rows, 'GET', 'military:aircraft:v1:*').commands, 450);
+    assert.ok(row(rows, 'GET', 'conflict:ucdp-events:v1'));
+    assert.equal(keyFamily('aviation:status:EK123:2026-12-14'), 'aviation:status:*');
+    assert.equal(keyFamily('rl:2a01:abcd:efab:abcd::/64'), 'rl:*');
+  });
+
+  it('allocates pipeline bytes by serialized UTF-8 size and preserves the total', async () => {
+    const { meter } = meterReturning(() => '[]');
+    const commands = [['SET', 'news:one', '中'.repeat(1000)], ['SET', 'news:two', '"'.repeat(1000)]];
+    const body = JSON.stringify(commands);
+    await (await meter.fetch(`${REDIS}/multi-exec`, { body })).text();
+    const rows = meter.drain();
+    assert.equal(rows.reduce((n, r) => n + r.redis_req_bytes, 0), Buffer.byteLength(body));
+    for (const command of commands) {
+      const overhead = row(rows, 'SET', command[1]).redis_req_bytes - Buffer.byteLength(JSON.stringify(command));
+      assert.ok(overhead >= 0 && overhead <= 3, 'only brackets and comma are shared');
+    }
+  });
+
+  it('counts a small chunked acknowledgement even when only status is checked', async () => {
+    const reply = '{"result":"OK"}';
+    const { meter } = meterReturning(() => new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(reply.slice(0, 5)));
+        controller.enqueue(new TextEncoder().encode(reply.slice(5)));
+        controller.close();
+      },
+    }));
+    const response = await meter.fetch(REDIS, { body: '["SET","test","value"]' });
+    assert.ok(response.ok);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(meter.drain()[0].redis_res_bytes, reply.length);
+    assert.equal(await response.text(), reply);
+    assert.deepEqual(meter.drain(), []);
+  });
+
+  it('stops reading a large response until the caller consumes or cancels it', async () => {
+    let cancelled = false;
+    let chunks = 0;
+    const { meter } = meterReturning(() => new ReadableStream({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(1024));
+        if (++chunks === 64) controller.close();
+      },
+      cancel() { cancelled = true; },
+    }));
+    const response = await meter.fetch(`${REDIS}/get/large`);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(meter.drain()[0].redis_res_bytes, 1024);
+    await response.body.cancel();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(cancelled, true);
+  });
+
   it('groups a pipeline by command and key family', async () => {
     const reply = JSON.stringify([{ result: 'a' }, { result: 'b' }, { result: 1 }]);
     const { meter } = meterReturning(() => reply);

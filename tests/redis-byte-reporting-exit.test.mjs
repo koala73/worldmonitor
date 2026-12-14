@@ -23,9 +23,9 @@ test('a process that exits explicitly still logs its Redis byte totals', async (
   `;
   try {
     const { stdout } = await promisify(execFile)(process.execPath, ['-e', script], {
-      env: { PATH: process.env.PATH, UPSTASH_REDIS_REST_URL: base },
+      env: { PATH: process.env.PATH, UPSTASH_REDIS_REST_URL: base, RAILWAY_ENVIRONMENT_NAME: 'production' },
     });
-    assert.match(stdout, /\[redis-bytes\] service=exit-probe sent=33 received=23 top: GET conflict:ucdp-events:v1=56/);
+    assert.match(stdout, /\[redis-bytes\] service=exit-probe sent=33 received=23 top: GET conflict:ucdp-events:v1=56 deployment_env=production/);
   } finally {
     server.close();
   }
