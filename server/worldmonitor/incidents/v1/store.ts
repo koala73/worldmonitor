@@ -181,6 +181,25 @@ export function toProtoIncident(
   const visibleSources = revokedUrls && revokedUrls.size > 0
     ? record.sources.filter((src) => !(src.originalUrl && revokedUrls.has(src.originalUrl)))
     : record.sources;
+  const sourcesStripped = visibleSources.length !== record.sources.length;
+  const visibleFamilies = sourcesStripped
+    ? [...new Set(visibleSources.map((src) => src.publisherFamily))]
+    : [...record.corroboration.families];
+  const corroboration = sourcesStripped
+    ? {
+        independentFamilyCount: visibleFamilies.length,
+        totalReportCount: visibleSources.length,
+        families: visibleFamilies,
+        hasOfficialConfirmation: visibleSources.some((src) => src.authority === 'official'),
+        hasLowConfidenceOnly: visibleSources.length > 0 && visibleSources.every((src) => src.isLowConfidenceSignal),
+      }
+    : {
+        independentFamilyCount: record.corroboration.independentFamilyCount,
+        totalReportCount: record.corroboration.totalReportCount,
+        families: visibleFamilies,
+        hasOfficialConfirmation: record.corroboration.hasOfficialConfirmation,
+        hasLowConfidenceOnly: record.corroboration.hasLowConfidenceOnly,
+      };
   return {
     id: record.id,
     revision: record.revision,
@@ -190,13 +209,7 @@ export function toProtoIncident(
     incidentClass: record.incidentClass,
     severity: record.severity,
     confidence,
-    corroboration: {
-      independentFamilyCount: record.corroboration.independentFamilyCount,
-      totalReportCount: visibleSources.length,
-      families: [...record.corroboration.families],
-      hasOfficialConfirmation: record.corroboration.hasOfficialConfirmation,
-      hasLowConfidenceOnly: record.corroboration.hasLowConfidenceOnly,
-    },
+    corroboration,
     impact: {
       evacuation: record.impact.evacuation,
       disruptedServices: [...record.impact.disruptedServices],
