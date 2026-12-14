@@ -191,6 +191,7 @@ import {
 } from '@/app/responsive-zone-listener';
 import { stageVariantSelection } from '@/services/variant-panel-ownership';
 import { isMapUrlCentreClaimed, publishedMapCentre } from '@/app/orbital-map-focus';
+import type { TabScope } from '@/services/tab-focus';
 import { transferSourceGateOwnershipToUser as releaseSourceGateOwnership, stringSetsEqual } from '@/services/source-cap';
 
 /** Bound on each wait before the About-you card abstains for this load. */
@@ -389,6 +390,8 @@ export interface EventHandlerCallbacks {
    */
   canUseFocus?: () => boolean;
   promptForFocus?: (onComplete?: () => void) => void;
+  getActiveTabFocus?: () => TabScope | null;
+  restoreActiveTabFocus?: (scope: TabScope | null) => void;
   showFocusGate?: () => void;
   openCountryBrief?: (code: string, name?: string) => void;
   openDigestTrialConfirm?: (
@@ -409,6 +412,8 @@ interface MissionDashboardSnapshot {
   mapZoom: number;
   mapCenter: { lat: number; lon: number } | null;
   timeRange: string;
+  hasTabFocus: boolean;
+  tabFocus: TabScope | null;
 }
 
 export class EventHandlerManager implements AppModule {
@@ -2152,6 +2157,8 @@ export class EventHandlerManager implements AppModule {
 
   private snapshotMissionDashboardState(): MissionDashboardSnapshot {
     const mapState = this.ctx.map?.getState();
+    const hasTabFocus = typeof this.callbacks.getActiveTabFocus === 'function';
+    const tabFocus = hasTabFocus ? (this.callbacks.getActiveTabFocus?.() ?? null) : null;
     return {
       panelSettings: structuredClone(this.ctx.panelSettings),
       mapLayers: { ...this.ctx.mapLayers },
@@ -2162,6 +2169,8 @@ export class EventHandlerManager implements AppModule {
       mapZoom: mapState?.zoom ?? 2,
       mapCenter: publishedMapCentre(this.ctx.map?.getCenter?.() ?? null, window.location.href),
       timeRange: mapState?.timeRange ?? '7d',
+      hasTabFocus,
+      tabFocus: tabFocus ? structuredClone(tabFocus) : null,
     };
   }
 
@@ -2193,6 +2202,9 @@ export class EventHandlerManager implements AppModule {
     this.ctx.map?.setTimeRange(snapshot.timeRange as '1h' | '6h' | '24h' | '48h' | '7d' | 'all');
     this.callbacks.mountLiveNewsIfReady?.();
     this.callbacks.syncDataFreshnessWithLayers();
+    if (snapshot.hasTabFocus) {
+      this.callbacks.restoreActiveTabFocus?.(snapshot.tabFocus ? structuredClone(snapshot.tabFocus) : null);
+    }
     this.syncUrlState();
     this.renderMissionPresetControl();
   }

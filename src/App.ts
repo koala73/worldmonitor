@@ -1969,6 +1969,8 @@ export class App {
       },
       canUseFocus: () => this.panelLayout.canFocus(),
       promptForFocus: (onComplete?: () => void) => this.panelLayout.promptForFocus(onComplete),
+      getActiveTabFocus: () => this.panelLayout.getActiveTabFocus(),
+      restoreActiveTabFocus: (scope) => this.panelLayout.restoreActiveTabFocus(scope),
       showFocusGate: () => this.panelLayout.showFocusGateNotice(),
       openCountryBrief: (code, name) => {
         const resolvedName = name || getCountryNameByCode(code) || code;

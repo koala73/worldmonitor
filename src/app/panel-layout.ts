@@ -2310,6 +2310,15 @@ export class PanelLayoutManager implements AppModule {
     this.openFocusEditor('tabs', onComplete);
   }
 
+  public getActiveTabFocus(): TabScope | null {
+    const scope = this.activeTab()?.scope;
+    return scope ? structuredClone(scope) : null;
+  }
+
+  public restoreActiveTabFocus(scope: TabScope | null): void {
+    this.setActiveTabFocus(scope, { suppressSuccessToast: true });
+  }
+
   /** Say a focus needs a plan this account lacks (a gated mission preset). */
   public showFocusGateNotice(): void {
     this.showFocusGate('tabs');
