@@ -641,7 +641,29 @@ export async function dispatchIncidentWebhookCycle(
       ? sub
       : { ...sub, checkpoint: initializedCheckpoint };
 
-    const built = await buildIncidentWebhookEvents(activeSub, snapshot, now());
+    let built: BuildIncidentWebhookEventsResult;
+    try {
+      built = await buildIncidentWebhookEvents(activeSub, snapshot, now());
+    } catch {
+      const rebootstrapped = await createInitialSubscriptionCheckpoint(
+        snapshot,
+        activeSub.filter,
+        activeSub.accessScope,
+        now(),
+      );
+      summaries.push({
+        subscriptionId: activeSub.subscriptionId,
+        deliveredCount: 0,
+        failedCount: 0,
+        checkpointAdvanced: true,
+        nextCheckpoint: rebootstrapped,
+        skippedReason: null,
+        metrics: [],
+      });
+      updatedSubscriptions.push({ ...activeSub, checkpoint: rebootstrapped });
+      continue;
+    }
+
     if (built.skippedReason) {
       summaries.push({
         subscriptionId: activeSub.subscriptionId,
@@ -666,7 +688,7 @@ export async function dispatchIncidentWebhookCycle(
         deliveredCount += 1;
       } else {
         failedCount += 1;
-        if (m.disabledSubscription) break;
+        break;
       }
     }
 

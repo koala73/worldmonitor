@@ -923,15 +923,37 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
       assert.equal(dispatched.summaries[0]?.checkpointAdvanced, true);
       assert.equal(persisted.length, 1);
 
-      // Verify dispatchIncidentWebhookCycle keeps old checkpoint when delivery fails
-      receiver.setMode('fail_503');
-      const failedCycle = await dispatchIncidentWebhookCycle([sub], snap1, {
+      // Verify dispatchIncidentWebhookCycle keeps old checkpoint when delivery fails,
+      // stops the batch on first failure (does not reset failure streak on a later event),
+      // and isolates an expired checkpoint so later subscriptions still deliver.
+      let callIdx = 0;
+      const partialFailSub: IncidentWebhookSubscription = {
+        ...sub,
+        subscriptionId: 'sub-partial-fail',
+        state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+      };
+      const expiredSub: IncidentWebhookSubscription = {
+        ...sub,
+        subscriptionId: 'sub-expired-cp',
+        checkpoint: 'not-a-valid-checkpoint',
+        state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+      };
+      const mixedCycle = await dispatchIncidentWebhookCycle([expiredSub, partialFailSub], snap1, {
         now: () => BASE_NOW + 6000,
         sleep: async () => {},
-        retryPolicy: { maxAttempts: 2, initialBackoffMs: 1, maxBackoffMs: 2 },
+        retryPolicy: { maxAttempts: 1, initialBackoffMs: 1, maxBackoffMs: 2 },
+        fetchImpl: async () => {
+          callIdx += 1;
+          return new Response(null, { status: callIdx === 1 ? 503 : 200 });
+        },
       });
-      assert.equal(failedCycle.summaries[0]?.checkpointAdvanced, false);
-      assert.equal(failedCycle.updatedSubscriptions[0]?.checkpoint, cp0);
+      assert.equal(mixedCycle.summaries.length, 2);
+      assert.equal(mixedCycle.summaries[0]?.checkpointAdvanced, true, 'expired subscription must re-bootstrap instead of blocking cycle');
+      assert.notEqual(mixedCycle.updatedSubscriptions[0]?.checkpoint, 'not-a-valid-checkpoint');
+      assert.equal(mixedCycle.summaries[1]?.checkpointAdvanced, false);
+      assert.equal(mixedCycle.summaries[1]?.failedCount, 1);
+      assert.equal(mixedCycle.summaries[1]?.deliveredCount, 0, 'batch must stop on first failure so later events do not reset failure streak');
+      assert.equal(partialFailSub.state.consecutiveFailures, 1);
     } finally {
       await receiver.close();
     }
