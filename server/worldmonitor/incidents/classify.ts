@@ -194,24 +194,30 @@ function parseNumberToken(raw: string): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
+// duration_minutes is an int32. Validate after unit conversion so a large
+// input cannot become Infinity in memory and null in a persisted snapshot.
+function durationMinutes(value: number): number | 'unknown' {
+  return Number.isInteger(value) && value > 0 && value <= 0x7fffffff ? value : 'unknown';
+}
+
 function extractDurationMinutes(report: RawIncidentReport, normText: string): number | 'unknown' {
   if (typeof report.durationMinutes === 'number' && Number.isFinite(report.durationMinutes) && report.durationMinutes > 0) {
-    return Math.round(report.durationMinutes);
+    return durationMinutes(Math.round(report.durationMinutes));
   }
   const days = normText.match(/\b(\d+)\s*(?:days?|jours?)\b/);
   if (days?.[1]) {
     const n = parseNumberToken(days[1]);
-    if (n && n > 0) return n * 24 * 60;
+    if (n && n > 0) return durationMinutes(n * 24 * 60);
   }
   const hours = normText.match(/\b(\d+)\s*(?:hours?|hrs?|heures?)\b/);
   if (hours?.[1]) {
     const n = parseNumberToken(hours[1]);
-    if (n && n > 0) return n * 60;
+    if (n && n > 0) return durationMinutes(n * 60);
   }
   const mins = normText.match(/\b(\d+)\s*(?:minutes?|mins?)\b/);
   if (mins?.[1]) {
     const n = parseNumberToken(mins[1]);
-    if (n && n > 0) return n;
+    if (n && n > 0) return durationMinutes(n);
   }
   return 'unknown';
 }

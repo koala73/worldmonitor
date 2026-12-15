@@ -389,6 +389,8 @@ test('French places come from event evidence, including department disambiguatio
   for (const [text, expected] of [
     ['à Seysses, au sud de Toulouse', 'Seysses'],
     ['à la prison de Lille-Annœullin', 'Annœullin'],
+    ['à Saint-Étienne, Loire : trafic perturbé entre Nice et Marseille', 'Saint-Étienne'],
+    ['à Orange, Vaucluse : trafic perturbé entre Nice et Marseille', 'Orange'],
     ['à Èze : trafic perturbé entre Nice et Monaco', 'Èze'],
     ['à Kiev, sa famille est à l’abri en Bretagne', null],
     ['à Laval : trafic perturbé au Canada entre Montréal et Québec', null],
@@ -456,7 +458,7 @@ test('French locality matching preserves full commune names and distinguishes No
 
 test('French site clauses retain both affected towns without pinning route endpoints', async () => {
   for (const [site, expected] of [
-    ['Paris et Lyon', ['Lyon', 'Paris']], ['Paris, Lyon', ['Lyon', 'Paris']],
+    ['Paris et Lyon', ['Lyon', 'Paris']], ['Paris, Lyon', ['Lyon', 'Paris']], ['Lyon, Paris', ['Lyon', 'Paris']],
     ['Paris et à Lyon', ['Lyon', 'Paris']], ['Èze et Lyon', ['Lyon', 'Èze']],
     ['Strasbourg et Kehl', ['Kehl', 'Strasbourg']],
   ]) {
@@ -466,6 +468,17 @@ test('French site clauses retain both affected towns without pinning route endpo
     assert.equal(location.precision, 'multi_area', site);
     assert.deepEqual(location.areas.map(area => area.name).sort(), expected);
     assert.equal(location.eligibleForPreciseMapQuery, false);
+  }
+});
+
+test('oversized durations remain unknown and stable across a JSON storage round trip', async () => {
+  for (const duration of ['9'.repeat(307) + ' jours', '9'.repeat(307) + ' heures', '2147483648 minutes']) {
+    const rows = [{ ...report, title: 'Fuite de gaz à Lyon depuis ' + duration }];
+    const first = await produceIncidents(reader(rows), now);
+    const stored = JSON.parse(JSON.stringify(first));
+    const second = await produceIncidents(reader(rows, stored), now + 1);
+    assert.equal(second.store.incidents[0].revision, first.store.incidents[0].revision);
+    assert.equal(first.store.incidents[0].impact.durationMinutes, 'unknown');
   }
 });
 

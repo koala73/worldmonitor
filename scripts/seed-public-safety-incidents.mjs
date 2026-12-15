@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { register } from 'tsx/esm/api';
 import { getRedisCredentials, loadEnvFile, publishFencedPair, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
-import { frenchLocality, stripNearbyCities } from './shared/france-localities.mjs';
+import { frenchLocality, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
 const { buildMultiAreaLocation, geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
@@ -220,7 +220,7 @@ function locateReport(report) {
   // Distinguish the incident site from endpoints of a disrupted route.
   const site = title.match(/^(.+ [àÀ] [^:]+)\s*:\s*.*\bentre .+ et .+/u);
   if (site) {
-    const clause = redactPersonalAddress(site[1]).sanitized;
+    const clause = qualifySiteDepartment(redactPersonalAddress(site[1]).sanitized);
     const parts = clause.split(/(?:,\s*|\s+et\s+)(?:[àÀ] )?(?=\p{Lu})/u);
     if (parts.length > 1) {
       const sites = geolocateReport({ ...report, title: clause, summary: '' });

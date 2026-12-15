@@ -47,6 +47,16 @@ export function stripNearbyCities(text) {
     .replace(/\b(?:prison|centre pénitentiaire) de Lille-Annœullin/giu, 'prison d’Annœullin');
 }
 
+// A trailing department after a comma qualifies the preceding town. Paris
+// is also a city in its own right, so retain it in lists of affected cities.
+export function qualifySiteDepartment(clause) {
+  const comma = clause.lastIndexOf(',');
+  if (comma < 0) return clause;
+  const label = clause.slice(comma + 1).trim();
+  if (label.toLowerCase() === 'paris' || !departmentNames.has(label.toLowerCase())) return clause;
+  return clause.slice(0, comma) + ' (' + label + ')';
+}
+
 export function frenchLocality(text, fullEvidence = text) {
   // French-language articles can describe foreign events in namesake cities.
   if (foreignContext.test(normalize(fullEvidence))) return undefined;
