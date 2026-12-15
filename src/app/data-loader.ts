@@ -907,21 +907,30 @@ export class DataLoaderManager implements AppModule {
       const signal = deadline;
       const read = () => publicRpcFetch(url, { signal });
       const initial = await (adoptPrimedNewsDigest(url, signal) ?? read());
+      phase = 'response';
+      cfRay = digestCfRay(initial);
       let resp = initial;
       if (!firstFailure && isDegradedRateLimit(initial)) {
         // Spend the one retry here, including for an adopted prefetch. A failed
         // replay must not also trigger the generic 5xx/network retry below.
         handledRateLimit = true;
         if (this.digestBreaker.state === 'closed') {
-          resp = await retryDegradedDigest(initial, signal, async () => {
-            if (isPageUnloading() || navigator.onLine === false || this.digestCacheKey() !== requestKey) return initial;
-            // Count a retry only once the wait and cancellation checks pass.
-            firstFailure = {
-              error: new DigestHttpError(initial), deadlineExpired: false,
-              phase: 'response', cfRay: digestCfRay(initial),
-            };
-            return read();
-          });
+          try {
+            resp = await retryDegradedDigest(initial, signal, async () => {
+              if (isPageUnloading() || navigator.onLine === false || this.digestCacheKey() !== requestKey) return initial;
+              // Count a retry only once the wait and cancellation checks pass.
+              firstFailure = {
+                error: new DigestHttpError(initial), deadlineExpired: false,
+                phase: 'response', cfRay: digestCfRay(initial),
+              };
+              phase = 'before-headers';
+              cfRay = undefined;
+              return read();
+            });
+          } catch (err) {
+            // Deadline expiry during Retry-After still received the initial 503.
+            if (firstFailure || !signal.aborted) throw err;
+          }
         }
       }
       phase = 'response';
