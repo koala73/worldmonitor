@@ -724,7 +724,7 @@ function toArea(entry: GazetteerEntry): IncidentArea {
   };
 }
 
-function buildMultiAreaLocation(
+export function buildMultiAreaLocation(
   areas: readonly IncidentArea[],
   redactedPersonalAddress: boolean,
   conflictNote?: string,

@@ -323,8 +323,11 @@ function locationsCompatible(
   isCorrectionOrDenial: boolean,
 ): boolean {
   if (a.precision === 'unknown' || b.precision === 'unknown') return false;
-  if (a.precision === 'locality' && b.precision === 'locality' &&
-      a.adminCodes.inseeCode && b.adminCodes.inseeCode && a.adminCodes.inseeCode !== b.adminCodes.inseeCode) return false;
+  if (a.precision === 'locality' && b.precision === 'locality') {
+    // Separate towns across the French border can be closer than the matching radius.
+    if ((a.countryCode === 'FR') !== (b.countryCode === 'FR')) return false;
+    if (a.adminCodes.inseeCode && b.adminCodes.inseeCode && a.adminCodes.inseeCode !== b.adminCodes.inseeCode) return false;
+  }
   if (isCorrectionOrDenial && canonicalPlaceKey(a) !== canonicalPlaceKey(b)) return false;
 
   if (a.precision === 'point' && b.precision === 'point') {

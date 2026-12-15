@@ -435,6 +435,21 @@ test('French places come from event evidence, including department disambiguatio
   }
 });
 
+test('French site clauses retain both affected towns without pinning route endpoints', async () => {
+  for (const [site, expected] of [
+    ['Paris et Lyon', ['Lyon', 'Paris']], ['Paris, Lyon', ['Lyon', 'Paris']],
+    ['Paris et à Lyon', ['Lyon', 'Paris']], ['Èze et Lyon', ['Lyon', 'Èze']],
+    ['Strasbourg et Kehl', ['Kehl', 'Strasbourg']],
+  ]) {
+    const title = 'Fuite de gaz à ' + site + ' : trafic perturbé entre Nice et Marseille';
+    const { store } = await produceIncidents(reader([{ ...report, title }]), now);
+    const location = store.incidents[0].location;
+    assert.equal(location.precision, 'multi_area', site);
+    assert.deepEqual(location.areas.map(area => area.name).sort(), expected);
+    assert.equal(location.eligibleForPreciseMapQuery, false);
+  }
+});
+
 test('unchanged inputs reprocess stale location and class once, keeping the incident ID', async () => {
   const prior = await produceIncidents(reader([report]), now);
   const old = prior.store.incidents[0];
@@ -511,6 +526,12 @@ test('French grouping requires event evidence and considers every supporting hea
   assert.equal(question.confidence, 'single_source');
   assert.equal((await replay([shooting, 'Prise d’otage à Paris'])).length, 2);
   assert.equal((await replay([robbery, 'Braquage à Paris : un homme ouvre le feu', shooting])).length, 1);
+  const border = ['Des coups de feu à Strasbourg', 'Prise d’otage à Kehl'];
+  for (const titles of [border, border.toReversed()]) {
+    const events = await replay(titles);
+    assert.deepEqual(events.map(event => event.location.countryCode).sort(), ['DE', 'FR']);
+    assert.ok(events.every(event => event.confidence === 'single_source'));
+  }
   const multi = 'Des coups de feu à Paris et Lyon';
   const unrelated = 'Prise d’otage à Paris et Marseille';
   for (const titles of [[multi, unrelated], [unrelated, multi]]) {

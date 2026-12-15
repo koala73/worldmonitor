@@ -8,7 +8,7 @@ import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { frenchLocality, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
-const { geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
+const { buildMultiAreaLocation, geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
 const { IncidentTracker } = await import('../server/worldmonitor/incidents/tracker.ts');
 
 export const STORE_KEY = 'incidents:public-safety:v1:store';
@@ -220,8 +220,24 @@ function locateReport(report) {
   // Distinguish the incident site from endpoints of a disrupted route.
   const site = title.match(/^(.+ [àÀ] [^:]+)\s*:\s*.*\bentre .+ et .+/u);
   if (site) {
-    const explicit = frenchLocality(redactPersonalAddress(site[1]).sanitized, evidence);
-    if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
+    const clause = redactPersonalAddress(site[1]).sanitized;
+    const parts = clause.split(/(?:,\s*|\s+et\s+)(?:[àÀ] )?(?=\p{Lu})/u);
+    if (parts.length > 1) {
+      const sites = geolocateReport({ ...report, title: clause, summary: '' });
+      if (sites.precision === 'multi_area' && sites.areas.length >= parts.length) return { ...sites, redactedPersonalAddress: redacted };
+      // The general gazetteer may omit small communes. Check full foreign
+      // context once, then resolve the remaining names within the same list.
+      const first = frenchLocality(parts[0], evidence);
+      const places = first && [first, ...parts.slice(1).map(part => frenchLocality('à ' + part))];
+      if (places?.every(Boolean)) {
+        const areas = places.map(({ label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }) =>
+          ({ name: label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }));
+        return buildMultiAreaLocation(areas, redacted);
+      }
+    } else {
+      const explicit = frenchLocality(clause, evidence);
+      if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
+    }
   }
   const base = geolocateReport({ ...report, title, summary });
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
