@@ -541,11 +541,14 @@ test('ICI local assault advances freshness while newer unrelated news does not',
 
 test('late shooting updates require matching district and victim evidence within a day', async () => {
   const first = 'Des coups de feu dans le 10e arrondissement de Paris, un policier touché par balle';
-  for (const [district, victim, delay, count] of [
-    ['Xe', 'policier blessé', 19, 1], ['XIe', 'policier blessé', 19, 2],
-    ['Xe', 'passant blessé', 19, 2], ['Xe', 'policier blessé', 25, 2],
+  const recap = 'Un homme ouvre le feu dans le Xe arrondissement de Paris : policier blessé… Ce que l’on sait';
+  for (const [second, delay, count] of [
+    [recap, 19, 1], [recap.replace('Xe', 'XIe'), 19, 2],
+    [recap.replace('policier', 'passant'), 19, 2], [recap, 25, 2],
+    [recap.split('…')[0], 19, 2],
+    ['Ce que l’on sait de la nouvelle fusillade dans le Xe arrondissement de Paris : un autre policier blessé par balle', 19, 2],
   ]) {
-    const rows = [first, 'Un homme ouvre le feu dans le ' + district + ' arrondissement de Paris : ' + victim]
+    const rows = [first, second]
       .map((title, i) => ({ ...report, title, reportId: 'case:' + i, canonicalUrl: report.canonicalUrl + i,
         sourcePublishedAt: now - (1 - i) * delay * hour, ingestedAt: now - (1 - i) * delay * hour }));
     const { store } = await produceIncidents(reader(rows), now);

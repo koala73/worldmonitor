@@ -735,15 +735,19 @@ export class IncidentTracker {
         const existingTime = this.incidentMatchTime.get(id) ?? computeIncidentMatchTime(inc);
         const gap = Math.abs(incomingTime - existingTime);
         if (gap > MATCH_TIME_WINDOW_MS) {
-          // A next-day account may arrive after the normal cutoff. Require the
-          // same district and victim, and never override explicit event times.
-          if (gap > 24 * 60 * 60 * 1000 || report.occurredAt != null || inc.timestamps.occurredAt != null ||
+          // Only extend the window forward for an explicit recap. A district
+          // and an injured officer alone cannot identify a second day's story.
+          if (incomingTime < existingTime || gap > 24 * 60 * 60 * 1000 ||
+              report.occurredAt != null || inc.timestamps.occurredAt != null ||
               isCorrectionOrDenial || classified.isLowConfidenceSignal || classified.lifecycleSignal !== 'active' ||
               classified.incidentClass !== 'security_threat' || inc.incidentClass !== 'security_threat' ||
               location.precision !== 'locality' || location.countryCode !== 'FR' ||
               inc.location.precision !== 'locality' || !location.adminCodes.inseeCode ||
               location.adminCodes.inseeCode !== inc.location.adminCodes.inseeCode) continue;
-          const district = officerShootingDistrict(normalizeIncidentText(report.title));
+          const headline = normalizeIncidentText(report.title);
+          if (!/\bce que (?:l')?on sait\b/.test(headline) ||
+              /\b(?:nouve(?:au|lle|aux|lles)|autre|second(?:e)?|deuxieme)\b/.test(headline)) continue;
+          const district = officerShootingDistrict(headline);
           if (!district || !inc.sources.some(s => !s.isLowConfidenceSignal && s.reportKind === 'current_incident' &&
             officerShootingDistrict(normalizeIncidentText(s.originalTitle)) === district)) continue;
         }
