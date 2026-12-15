@@ -893,4 +893,62 @@ describe('Umami landingPageFamily conversion outcomes', () => {
     assert.equal(snapshot.landingPageOutcomes.byFamily.homepage.proConversions, null);
     assert.equal(snapshot.landingPageOutcomes.byFamily.homepage.proConversionRate, null);
   });
+
+  it('formats displayed conversion rates directly from counts and visits without double rounding', async () => {
+    const snapshot = await collectUmamiSnapshot({
+      transport: memoryTransport(responses({
+        [ENDPOINTS.events]: [
+          { x: 'sign-up', y: 2 },
+        ],
+        [ENDPOINTS.landingSignUps]: [
+          { value: 'country_pages', total: 1 },
+          { value: 'chokepoints', total: 1 },
+        ],
+      })),
+      observedAt: OBSERVED_AT,
+    });
+    snapshot.landingPageOutcomes.byFamily.country_pages = {
+      visits: 2118,
+      visitorDays: 2087,
+      entryPageviews: 2118,
+      dashboardInteractions: 26,
+      signUps: 1,
+      checkoutStarts: 0,
+      proConversions: 0,
+      apiActions: 0,
+      mcpActions: 0,
+      signUpRate: 0.0005,
+      proConversionRate: 0,
+    };
+    snapshot.landingPageOutcomes.byFamily.chokepoints = {
+      visits: 2000,
+      visitorDays: 1990,
+      entryPageviews: 2000,
+      dashboardInteractions: 10,
+      signUps: 1,
+      checkoutStarts: 0,
+      proConversions: 0,
+      apiActions: 0,
+      mcpActions: 0,
+      signUpRate: 0.0005,
+      proConversionRate: 0,
+    };
+    snapshot.landingPageOutcomes.byFamily.documentation = {
+      visits: 0,
+      visitorDays: 0,
+      entryPageviews: 0,
+      dashboardInteractions: 10,
+      signUps: 5,
+      checkoutStarts: 0,
+      proConversions: null,
+      apiActions: 0,
+      mcpActions: 0,
+      signUpRate: null,
+      proConversionRate: null,
+    };
+    const markdown = renderUmamiMarkdown(snapshot);
+    assert.match(markdown, /\| country_pages \| 2118 \| 2118 \| 26 \| 1 \| 0\.0% \| 0 \| 0 \| 0\.0% \|/);
+    assert.match(markdown, /\| chokepoints \| 2000 \| 2000 \| 10 \| 1 \| 0\.1% \| 0 \| 0 \| 0\.0% \|/);
+    assert.match(markdown, /\| documentation \| 0 \| 0 \| 10 \| 5 \| n\/a \| 0 \| n\/a \| n\/a \|/);
+  });
 });
