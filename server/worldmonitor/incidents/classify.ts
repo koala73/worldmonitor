@@ -751,7 +751,10 @@ export function computeCorroboration(
     // Short French RSS copies can lack both a wire credit and enough text for
     // shingling. Keep both attributions while counting identical evidence once.
     if (synFam && item.report.language === 'fr' && item.report.title.trim()) {
-      const copy = JSON.stringify([normalizeIncidentText(item.report.title), normalizeIncidentText(item.report.summary ?? '')]);
+      // Terminal punctuation alone supplies no additional evidence. Only the
+      // corroboration key changes, leaving question wording and classification intact.
+      const headline = normalizeIncidentText(item.report.title).replace(/[.?!…！？]+$/u, '').trimEnd();
+      const copy = JSON.stringify([headline, normalizeIncidentText(item.report.summary ?? '')]);
       const prior = copyOwner.get(copy);
       if (prior) unionFamilies(prior, synFam);
       else copyOwner.set(copy, synFam);

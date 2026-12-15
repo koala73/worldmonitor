@@ -486,6 +486,9 @@ test('French grouping requires event evidence and considers every supporting hea
   }
   const shooting = 'Des coups de feu à Paris';
   const robbery = 'Braquage à Paris';
+  const [question] = await replay([shooting, shooting + ' ?']);
+  assert.equal(question.sources.length, 2);
+  assert.equal(question.confidence, 'single_source');
   assert.equal((await replay([shooting, 'Prise d’otage à Paris'])).length, 2);
   assert.equal((await replay([robbery, 'Braquage à Paris : un homme ouvre le feu', shooting])).length, 1);
   const collision = 'Accident à Paris : 3 blessés dans la collision';
