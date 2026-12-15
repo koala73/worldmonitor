@@ -8360,8 +8360,13 @@ async function seedChokepointWarmPing() {
       return;
     }
     const data = await resp.json();
-    const count = data?.chokepoints?.length || 0;
-    console.log(`[Chokepoints] Warm-ping OK: ${count} chokepoints`);
+    const rows = Array.isArray(data?.chokepoints) ? data.chokepoints : [];
+    const nav = rows.filter(row => row?.navigationalWarningsAvailable === true).length;
+    if (!rows.length || nav < rows.length) {
+      console.warn(`[Chokepoints] [nga] Warm-ping degraded: navigation available on ${nav}/${rows.length} chokepoints`);
+    } else {
+      console.log(`[Chokepoints] Warm-ping OK: ${rows.length} chokepoints`);
+    }
     // seed-meta is written by the RPC handler when it fetches fresh data;
     // no direct write needed here.
     // The status key has a 5-min TTL, shorter than the tick, so the alert
@@ -8395,6 +8400,7 @@ const CABLE_HEALTH_RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1
 
 async function seedCableHealthWarmPing() {
   try {
+    const startedAt = Date.now();
     const resp = await fetch(CABLE_HEALTH_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
@@ -8406,10 +8412,20 @@ async function seedCableHealthWarmPing() {
       return;
     }
     const data = await resp.json();
-    const count = data?.cables ? Object.keys(data.cables).length : 0;
-    console.log(`[CableHealth] Warm-ping OK: ${count} cables`);
-    // seed-meta is written by getCableHealth handler only when source === 'fresh';
-    // writing it here would mark stale/cached responses as fresh.
+    const generatedAt = data?.generatedAt;
+    const ageMs = Date.now() - generatedAt;
+    if (!Number.isFinite(generatedAt) || generatedAt <= 0 || ageMs < 0 || ageMs >= 90 * 60_000
+        || !data.cables || typeof data.cables !== 'object' || Array.isArray(data.cables)) {
+      console.warn('[CableHealth] [nga] Warm-ping unavailable: no usable snapshot');
+      return;
+    }
+    const count = Object.keys(data.cables).length;
+    const asOf = new Date(generatedAt).toISOString();
+    if (generatedAt < startedAt) {
+      console.warn(`[CableHealth] [nga] Warm-ping retained: ${count} cables as of ${asOf}`);
+      return;
+    }
+    console.log(`[CableHealth] Warm-ping OK: ${count ? count + ' cables' : 'confirmed empty'} as of ${asOf}`);
   } catch (e) {
     console.warn('[CableHealth] Warm-ping error:', e?.message || e);
   }
