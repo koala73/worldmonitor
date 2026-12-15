@@ -37,17 +37,33 @@ export function normalizeLocalityName(name) {
 }
 
 // Freeze the incident independently of split-local labels and adjudications.
-export function referenceIdentity(event) {
+function referenceFields(event) {
   const lat = Number.isFinite(event.locality?.latitude) ? Number(event.locality.latitude.toFixed(3)) : null;
   const lon = Number.isFinite(event.locality?.longitude) ? Number(event.locality.longitude.toFixed(3)) : null;
-  return createHash('sha256').update(JSON.stringify([
+  return [
     event.country,
     event.category,
     parseTimestampMs(event.occurredAt) ?? parseTimestampMs(event.publishedAt),
     normalizeLocalityName(event.locality?.name),
     lat,
     lon,
-    normalizeLocalityName(event.impact),
+  ];
+}
+
+export function referenceIdentity(event) {
+  return createHash('sha256').update(JSON.stringify([
+    ...referenceFields(event), normalizeLocalityName(event.impact),
+  ])).digest('hex');
+}
+
+// The frozen export has no external notice ID. Match the source publication
+// independently of editable summary text, but never equate two unknown sources.
+export function publicationIdentity(event) {
+  const source = normalizeLocalityName(event.source);
+  const published = parseTimestampMs(event.publishedAt);
+  if (!source || published === null) return null;
+  return createHash('sha256').update(JSON.stringify([
+    ...referenceFields(event), source, published,
   ])).digest('hex');
 }
 
@@ -260,6 +276,7 @@ export function evaluateCountryGate({
   if (spec.hardFailureRules.requireHoldoutEvaluation && countryReport.split !== 'holdout') {
     const holdoutIds = new Set(holdoutReport?.referenceIds);
     const identities = new Set(holdoutReport?.referenceIdentities);
+    const publications = new Set(holdoutReport?.publicationIds);
     const holdoutMatchIds = new Set(holdoutReport?.adjudicatedMatchIds ?? []);
     if (countryReport.split !== 'dev' || holdoutReport?.split !== 'holdout'
       || holdoutReport.country !== countryReport.country || holdoutReport.wave !== countryReport.wave
@@ -267,12 +284,15 @@ export function evaluateCountryGate({
       || holdoutReport.minSampleSize !== minSampleSizeForWave(spec, countryReport.wave)
       || holdoutReport.windowStartUtc !== countryReport.windowStartUtc
       || holdoutReport.windowEndUtc !== countryReport.windowEndUtc
+      || ![countryReport, holdoutReport].every(report =>
+        Array.isArray(report.publicationIds) && Array.isArray(report.adjudicatedMatchIds))
       || !countryReport.referenceIds?.length || !holdoutIds.size
       || countryReport.referenceIdentities?.length !== countryReport.referenceIds.length
       || holdoutReport.referenceIdentities?.length !== holdoutReport.referenceIds.length
       || complianceFlags.holdoutEvaluated === false) {
       failures.push('holdout_evaluation_required');
     } else if (countryReport.referenceIds.some((id) => holdoutIds.has(id))
+      || countryReport.publicationIds.some(id => publications.has(id))
       || countryReport.referenceIdentities.some((key) => identities.has(key))
       || (countryReport.adjudicatedMatchIds ?? []).some((id) => holdoutMatchIds.has(id))) {
       failures.push('holdout_set_contaminated');
@@ -380,6 +400,7 @@ export function evaluateBenchmark({
       split: referenceSet.split,
       referenceIds: allCountryRefs.map((ref) => ref.id),
       referenceIdentities: allCountryRefs.map(referenceIdentity),
+      publicationIds: allCountryRefs.map(publicationIdentity).filter(Boolean),
       adjudicatedMatchIds: [...new Set(allCountryRefs.flatMap((ref) => ref.adjudicatedMatchIds ?? []))],
       windowStartUtc: spec.window.startUtc,
       windowEndUtc: spec.window.endUtc,

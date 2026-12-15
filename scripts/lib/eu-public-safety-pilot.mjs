@@ -15,6 +15,7 @@ import {
   haversineKm,
   matchCandidateToReference,
   parseTimestampMs,
+  publicationIdentity,
   referenceIdentity,
 } from './eu-public-safety-benchmark.mjs';
 
@@ -225,6 +226,7 @@ export function validateHoldoutSeparation(devReferenceSet, holdoutReferenceSet) 
 
   const devEvents = devReferenceSet?.events ?? [];
   const holdoutEvents = holdoutReferenceSet?.events ?? [];
+  const devPublications = new Set(devEvents.map(publicationIdentity).filter(Boolean));
   const devIdentities = new Set(devEvents.map(referenceIdentity));
   const devIds = new Set(devEvents.map((e) => e.id));
   const devMatchIds = new Set(devEvents.flatMap((e) => e.adjudicatedMatchIds ?? []));
@@ -233,7 +235,7 @@ export function validateHoldoutSeparation(devReferenceSet, holdoutReferenceSet) 
   const overlappingMatchIds = [];
 
   for (const event of holdoutEvents) {
-    if (devIds.has(event.id) || devIdentities.has(referenceIdentity(event))) {
+    if (devIds.has(event.id) || devPublications.has(publicationIdentity(event)) || devIdentities.has(referenceIdentity(event))) {
       overlappingEventIds.push(event.id);
     }
     for (const matchId of event.adjudicatedMatchIds ?? []) {
