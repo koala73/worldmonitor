@@ -3777,7 +3777,11 @@
       "health": {
         "evidence": "DŮKAZ O STAVU"
       },
-      "description": "Podmořský telekomunikační kabel přenášející mezinárodní internetový provoz. Tyto optické kabely tvoří páteř globální internetové konektivity a přenášejí přes 95 % mezikontinentálních dat."
+      "description": "Podmořský telekomunikační kabel přenášející mezinárodní internetový provoz. Tyto optické kabely tvoří páteř globální internetové konektivity a přenášejí přes 95 % mezikontinentálních dat.",
+      "history": "Poslední známý incident",
+      "routeHistory": "Historie trasy · Kabel nepotvrzen",
+      "routeNotice": "Oznámení o trase · Kabel nepotvrzen",
+      "countryContext": "Výpadek v zemi · Příčina nepotvrzena"
     },
     "repairShip": {
       "note": "Sledování opravárenského plavidla ukazuje aktivní nasazení k místu poruchy.",

@@ -3727,7 +3727,11 @@
       "health": {
         "evidence": "SAĞLIK KANITI"
       },
-      "description": "Uluslararasi internet trafigi tasiyan denizalti telekomünikasyon kablosu. Bu fiber optik kablolar kuresel internet baglantisinin omurgasini olusturur ve kitalar arasi verilerin %95'inden fazlasini tasir."
+      "description": "Uluslararasi internet trafigi tasiyan denizalti telekomünikasyon kablosu. Bu fiber optik kablolar kuresel internet baglantisinin omurgasini olusturur ve kitalar arasi verilerin %95'inden fazlasini tasir.",
+      "history": "Bilinen son olay",
+      "routeHistory": "Güzergâh geçmişi · Kablo doğrulanmadı",
+      "routeNotice": "Güzergâh bildirimi · Kablo doğrulanmadı",
+      "countryContext": "Ülkede kesinti · Neden doğrulanmadı"
     },
     "repairShip": {
       "note": "Onarım gemisi takibi, arıza bölgesine doğru aktif konuşlandırmayı göstermektedir.",

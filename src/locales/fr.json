@@ -3747,7 +3747,11 @@
       "health": {
         "evidence": "PREUVES D'ÉTAT"
       },
-      "description": "Câble de télécommunications sous-marin transportant le trafic Internet international. Ces câbles à fibres optiques constituent l'épine dorsale de la connectivité Internet mondiale, transmettant plus de 95 % des données intercontinentales."
+      "description": "Câble de télécommunications sous-marin transportant le trafic Internet international. Ces câbles à fibres optiques constituent l'épine dorsale de la connectivité Internet mondiale, transmettant plus de 95 % des données intercontinentales.",
+      "history": "Dernier incident connu",
+      "routeHistory": "Historique de la liaison · Câble non confirmé",
+      "routeNotice": "Avis sur la liaison · Câble non confirmé",
+      "countryContext": "Perturbation dans le pays · Cause non confirmée"
     },
     "repairShip": {
       "note": "Le suivi du navire de réparation indique un déploiement actif vers le site du défaut.",

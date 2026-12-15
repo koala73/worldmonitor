@@ -50,7 +50,7 @@ import { getWingbitsLiveFlight } from '@/services/wingbits';
 import { isFeatureAvailable } from '@/services/runtime-config';
 import { getNaturalEventIcon } from '@/services/eonet';
 import { getHotspotEscalation, getEscalationChange24h } from '@/services/hotspot-escalation';
-import { getCableHealthRecord } from '@/services/cable-health';
+import { getCableHealthRecord, getLastCableIncident } from '@/services/cable-health';
 import { nameToCountryCode } from '@/services/country-geometry';
 import { sparkline } from '@/utils/sparkline';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
@@ -437,6 +437,7 @@ export class MapPopup {
       ? `<button class="map-popup-sheet-handle" aria-label="${t('common.close')}"></button>${content}`
       : content, "legacy direct innerHTML migration"));
     this.hydrateReservoirSections(this.popup);
+    if (data.type === 'cable') void this.loadCableEvidence(this.popup, data.data as UnderseaCable);
 
     // Get container's viewport position for absolute positioning
     const containerRect = this.container.getBoundingClientRect();
@@ -955,6 +956,8 @@ export class MapPopup {
   };
 
   public hide(origin: OverlayCloseOrigin = 'control'): void {
+    for (const timer of this.cableExpiryTimers) window.clearTimeout(timer);
+    this.cableExpiryTimers = [];
     this.reservoirScan?.abort();
     this.reservoirScan = null;
     this.transitChart?.destroy();
@@ -2681,6 +2684,64 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   }
 
 
+  private cableExpiryTimers: number[] = [];
+
+  private async loadCableEvidence(popup: HTMLElement, cable: UnderseaCable): Promise<void> {
+    const section = popup.querySelector<HTMLElement>('.cable-evidence');
+    if (!section) return;
+    const last = getLastCableIncident(cable.id);
+    const utc = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    const add = (label: string, source: string, summary: string, observed: number, expires: number, url?: string) => {
+      const heading = document.createElement('span');
+      heading.className = 'section-label';
+      heading.textContent = label;
+      const provider = document.createElement(url ? 'a' : 'strong');
+      if (provider instanceof HTMLAnchorElement && url) {
+        provider.href = url;
+        provider.target = '_blank';
+        provider.rel = 'noopener noreferrer';
+      }
+      provider.textContent = source;
+      const text = document.createElement('p');
+      text.className = 'popup-description';
+      text.append(provider, ' · ', summary);
+      const dates = document.createElement('small');
+      const stamp = (expired: boolean) => {
+        dates.textContent = utc(observed) + ' · ' + t(expired ? 'popups.expired' : 'popups.expires') + ' ' + utc(expires);
+      };
+      const remaining = expires - Date.now();
+      stamp(remaining <= 0);
+      if (remaining > 0) {
+        this.cableExpiryTimers.push(window.setTimeout(() => {
+          if (source === 'AARNet') {
+            heading.textContent = t('popups.cable.routeHistory');
+            stamp(true);
+          } else {
+            heading.remove();
+            text.remove();
+            dates.remove();
+          }
+        }, remaining));
+      }
+      section.hidden = false;
+      section.append(heading, text, dates);
+    };
+    if (last) add(t('popups.cable.history'), last.source, last.summary, Date.parse(last.ts), last.expiresAt);
+    try {
+      const { fetchCableEvidence } = await import('@/services/cable-evidence');
+      const observations = await fetchCableEvidence(cable);
+      if (this.popup !== popup) return;
+      for (const e of observations) {
+        const label = e.source !== 'AARNet' ? t('popups.cable.countryContext')
+          : e.expiresAt <= Date.now() ? t('popups.cable.routeHistory') : t('popups.cable.routeNotice');
+        add(label, e.source, e.summary, e.observedAt, e.expiresAt, e.url);
+      }
+      if (!section.hidden && !this.isMobileSheet) this.clampPopupToViewport();
+    } catch {
+      // Independent sources cannot change the cable status.
+    }
+  }
+
   private renderCablePopup(cable: UnderseaCable): string {
     const advisory = this.getLatestCableAdvisory(cable.id);
     const repairShip = this.getPriorityRepairShip(cable.id);
@@ -2771,6 +2832,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
             </ul>
           </div>
         ` : ''}
+        <div class="popup-section cable-evidence" hidden></div>
         <p class="popup-description">${t('popups.cable.description')}</p>
       </div>
     `;

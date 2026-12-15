@@ -3776,7 +3776,11 @@
       "health": {
         "evidence": "DOWODY STANU"
       },
-      "description": "Podmorski kabel telekomunikacyjny przenoszący międzynarodowy ruch internetowy. Te kable światłowodowe stanowią szkielet globalnej łączności internetowej, przesyłając ponad 95% danych międzykontynentalnych."
+      "description": "Podmorski kabel telekomunikacyjny przenoszący międzynarodowy ruch internetowy. Te kable światłowodowe stanowią szkielet globalnej łączności internetowej, przesyłając ponad 95% danych międzykontynentalnych.",
+      "history": "Ostatni znany incydent",
+      "routeHistory": "Historia trasy · Kabel niepotwierdzony",
+      "routeNotice": "Komunikat o trasie · Kabel niepotwierdzony",
+      "countryContext": "Zakłócenie w kraju · Przyczyna niepotwierdzona"
     },
     "repairShip": {
       "note": "Śledzenie statku naprawczego wskazuje na aktywne rozmieszczenie w kierunku miejsca awarii.",

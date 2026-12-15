@@ -13472,6 +13472,20 @@
       ]
     },
     {
+      "host": "status.aarnet.edu.au",
+      "provider": "status.aarnet.edu.au",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit status.aarnet.edu.au and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/cable-evidence.ts"
+        }
+      ]
+    },
+    {
       "host": "status.circleci.com",
       "provider": "status.circleci.com",
       "kind": "operational-status",

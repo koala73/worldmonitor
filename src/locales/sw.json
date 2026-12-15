@@ -3796,7 +3796,11 @@
       "health": {
         "evidence": "USHAHIDI WA AFYA"
       },
-      "description": "Kebo ya mawasiliano ya chini ya bahari inayobeba trafiki ya kimataifa ya mtandao. Kebo hizi za fiber optic huunda uti wa mgongo wa muunganisho wa mtandao wa kimataifa, na kusambaza zaidi ya 95% ya data baina ya mabara."
+      "description": "Kebo ya mawasiliano ya chini ya bahari inayobeba trafiki ya kimataifa ya mtandao. Kebo hizi za fiber optic huunda uti wa mgongo wa muunganisho wa mtandao wa kimataifa, na kusambaza zaidi ya 95% ya data baina ya mabara.",
+      "history": "Tukio la mwisho linalojulikana",
+      "routeHistory": "Historia ya njia · Kebo haijathibitishwa",
+      "routeNotice": "Taarifa ya njia · Kebo haijathibitishwa",
+      "countryContext": "Hitilafu nchini · Sababu haijathibitishwa"
     },
     "repairShip": {
       "note": "Ufuatiliaji wa meli ya ukarabati unaonyesha uwekaji amilifu kuelekea tovuti yenye hitilafu.",
