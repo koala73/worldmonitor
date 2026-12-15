@@ -10,7 +10,9 @@ const regionNames = new Intl.DisplayNames(['fr'], { type: 'region' });
 const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT']);
 const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code))
   .map(code => normalize(regionNames.of(code)).replace(/[^a-z'-]+/g, ' ').trim());
-const foreignContext = new RegExp('\\b(?:en|au|aux) (?:' + foreignNames.join('|') + '|belarus)\\b');
+// Local desks also qualify namesakes with a parenthetical country or region.
+const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'californie', 'texas', 'floride', 'louisiane'];
+const foreignContext = new RegExp('(?:\\b(?:en|au|aux) |\\(\\s*|^|,\\s+)(?:' + foreignPlaces.join('|') + ')(?=$|[\\s),.:;])');
 const index = new Map();
 for (const { name, region, communes } of departments) {
   for (const [inseeCode, label, latitude, longitude, uncertaintyRadiusKm] of communes) {
@@ -37,7 +39,7 @@ export function stripNearbyCities(text) {
 export function frenchLocality(text) {
   const context = ' ' + normalize(text).replace(/[^a-z'-]+/g, ' ') + ' ';
   // French-language articles can describe foreign events in namesake cities.
-  if (foreignContext.test(context)) return undefined;
+  if (foreignContext.test(normalize(text))) return undefined;
   const matches = new Map();
   for (const match of text.matchAll(PLACE)) {
     const prefix = text.slice(0, match.index);

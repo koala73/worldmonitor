@@ -299,14 +299,21 @@ function pickBestLocation(
 }
 
 // Different kinds of violence in the same municipality are not corroboration.
-function securitySubjects(title: string): string[] {
+function securitySubjects(text: string): string[] {
   const subjects: string[] = [];
-  const text = normalizeIncidentText(title);
+  if (/\b(?:otages?|hostage)\b/.test(text)) subjects.push('hostage');
+  if (/\b(?:attentat|terror attack)\b/.test(text)) subjects.push('terror');
+  if (/\b(?:agressee?s?|agression)\b/.test(text)) subjects.push('assault');
   if (/\b(?:braquage|vol a main armee)\b/.test(text)) subjects.push('robbery');
-  if (/\b(?:bombe|colis suspect)\b/.test(text)) subjects.push('bomb');
-  if (/\b(?:couteau|arme blanche|poignard\w*)\b/.test(text)) subjects.push('stabbing');
-  if (/\b(?:fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|tirs?|fusil|par balle)\b/.test(text)) subjects.push('shooting');
+  if (/\b(?:bombe|colis suspect|engin explosif|bomb threat|suspicious package|explosive device)\b/.test(text)) subjects.push('bomb');
+  if (/\b(?:stabbing|couteau|arme blanche|poignard\w*)\b/.test(text)) subjects.push('stabbing');
+  if (/\b(?:shooting|fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|tirs?|fusil|par balle)\b/.test(text)) subjects.push('shooting');
   return subjects;
+}
+
+function reportSubjects(title: string, summary?: string): string[] {
+  const subjects = securitySubjects(title);
+  return subjects.length || !summary ? subjects : securitySubjects(normalizeIncidentText(summary));
 }
 
 function locationsCompatible(
@@ -712,11 +719,23 @@ export class IncidentTracker {
             location.precision === 'locality' && location.countryCode === 'FR' &&
             inc.location.precision === 'locality' && !classified.isLowConfidenceSignal &&
             !inc.sources.every(source => source.isLowConfidenceSignal)) {
-          if (classified.incidentClass === 'unknown' || inc.incidentClass === 'unknown') continue;
-          if (classified.incidentClass === 'security_threat') {
-            const incoming = securitySubjects(report.title);
-            const existing = securitySubjects(inc.title);
-            if (incoming.length && existing.length && !incoming.some(subject => existing.includes(subject))) continue;
+          if (classified.incidentClass === 'unknown' || inc.incidentClass === 'unknown' ||
+              classified.incidentClass === 'security_threat') {
+            // Time and commune alone cannot establish corroboration. A supporting
+            // report can connect subjects omitted from the canonical headline.
+            const title = normalizeIncidentText(report.title);
+            const incoming = reportSubjects(title, report.summary);
+            if (!inc.sources.some(source => {
+              if (source.isLowConfidenceSignal || source.reportKind === 'denial') return false;
+              const prior = this.reportSnapshots.get(source.reportId);
+              if (!prior) return false;
+              const priorTitle = normalizeIncidentText(prior.title);
+              if (priorTitle === title) return true;
+              const existing = reportSubjects(priorTitle, prior.summary);
+              if (incoming.length && existing.length) return existing.some(subject => incoming.includes(subject));
+              return report.occurredAt != null && report.occurredAt === prior.occurredAt &&
+                classified.impact.disruptedServices.some(service => inc.impact.disruptedServices.includes(service));
+            })) continue;
           }
         }
         if (!isCorrectionOrDenial) {

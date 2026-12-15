@@ -394,6 +394,8 @@ test('French places come from event evidence, including department disambiguatio
     ['à Paris, dans le quartier de Strasbourg-Saint-Denis', 'Paris'],
     ['à Paris dans le quartier de Strasbourg-S', 'Paris'],
     ['à Montauban sur la ligne POLT (Paris-Orléans-Limoges-Toulouse)', 'Montauban'],
+    ['à Montauban (Canada)', null], ['à Laval, au Québec', null],
+    ['à Orange (Californie)', null], ['à Orange (Vaucluse)', 'Orange'],
     ['à Brest en Biélorussie', null], ['à Vienne (Autriche)', null],
     ['à Vienne en Autriche', null], ['à Montauban au Canada', null],
     ['à Brest', null], ['à Vienne', null],
@@ -473,4 +475,19 @@ test('a robbery and a shooting can describe the same incident in either report o
     assert.equal(store.incidents.length, 1);
     assert.equal(store.incidents[0].confidence, 'corroborated');
   }
+});
+
+test('French grouping requires event evidence and considers every supporting headline', async () => {
+  const sources = ['Ouest-France', 'Le Progrès'];
+  async function replay(titles) {
+    const rows = titles.map((title, i) => ({ ...report, reportId: String(i), title, sourceId: sources[i % 2],
+      canonicalUrl: (i % 2 ? 'https://www.leprogres.fr/' : 'https://www.ouest-france.fr/') + i }));
+    return (await produceIncidents(reader(rows, null, [], { sources }), now)).store.incidents;
+  }
+  const shooting = 'Des coups de feu à Paris';
+  const robbery = 'Braquage à Paris';
+  assert.equal((await replay([shooting, 'Prise d’otage à Paris'])).length, 2);
+  assert.equal((await replay([robbery, 'Braquage à Paris : un homme ouvre le feu', shooting])).length, 1);
+  const collision = 'Accident à Paris : 3 blessés dans la collision';
+  assert.equal((await replay([collision, collision])).length, 1);
 });
