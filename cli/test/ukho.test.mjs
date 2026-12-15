@@ -74,6 +74,18 @@ test('remove cancelled references regardless of order, retain replacements and u
   assert.deepEqual(out.match(/WZ \d+\/26/g), ['WZ 2/26', 'WZ 6/26', 'WZ 9/26']);
 });
 
+test('encoded CRLF after an expiry preserves both regional lists', async () => {
+  for (const crlf of ['&#xD;&#xA;', '&#13;&#10;']) {
+    const html = page([
+      ['WZ 1/26', `PRIVATE. CANCEL THIS MSG 151100 UTC DEC 26.${crlf}`],
+      ['WZ 2/26'], ['NAVAREA I 3/26'],
+    ]);
+    const coastal = await view(html, ['uk-coastal']);
+    assert.deepEqual(coastal.out.match(/WZ \d+\/26/g), ['WZ 2/26']);
+    assert.match((await view(html)).out, /NAVAREA I 3\/26/);
+  }
+});
+
 test('an empty filtered region is never evidence of safety', async () => {
   const { code, out } = await view(page([['NAVAREA I 8/26', 'PRIVATE. CANCEL THIS MSG AT 151200 UTC DEC 26.']]));
   assert.equal(code, 0);

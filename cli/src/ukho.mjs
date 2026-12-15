@@ -70,7 +70,7 @@ export function parseUkho(html, now) {
         || issued > asOf || !ref.endsWith(String(new Date(issued).getUTCFullYear()).slice(-2))
         || !/<\/tr>\s*$/.test(summary) || !/<\/section>\s*(?:<\/div>\s*)?<\/td>\s*<\/tr>\s*$/.test(detail)) throw new Error();
     const body = field(detail, 'pre', `Details_Description_${i}`)
-      .replace(/&#(?:xA|10);/gi, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+      .replace(/&#(?:x[AD]|10|13);/gi, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
     if (!body) throw new Error();
     const previous = warnings.get(ref);
     if (previous && (previous.issued !== issued || previous.body !== body)) throw new Error();
