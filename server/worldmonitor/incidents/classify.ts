@@ -544,6 +544,8 @@ export function classifyReport(
   const proposedOpening = incidentClass === 'unknown' &&
     /\b(?:projet .{0,40}pourrait voir le jour|pourrait ouvrir ses portes)\b/.test(normText);
   const impactText = proposedOpening ? normText.split(/[.!?;]+/).filter(sentence => {
+    // A date can describe the building rather than the evacuation.
+    if (/\b(?:evacuee?s?|evacuation) (?:ce matin|ce soir|cet apres-midi|aujourd'hui|en cours)\b/.test(sentence)) return true;
     const year = sentence.match(/\ben ((?:19|20)\d{2})\b/);
     return !(year && Number(year[1]) < new Date(nowMs).getUTCFullYear()) &&
       !/\b(?:avait|avaient) ete evacuee?s?\b/.test(sentence) && !isFrenchRetrospective(sentence, nowMs);

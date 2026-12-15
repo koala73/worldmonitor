@@ -51,6 +51,9 @@ it('excludes court dates and proposed openings without losing current incidents'
   assert.equal(classify(proposal, history).inclusion.included, false);
   assert.equal(classify(proposal, 'En 2024, un incendie a nécessité une évacuation.').inclusion.included, false);
   assert.equal(classify(proposal, history + ' Ce matin, 50 personnes ont été évacuées.').inclusion.included, true);
+  const current = classify(proposal, 'Le bâtiment construit en 2024 a été évacué ce matin.');
+  assert.equal(current.inclusion.reportKind, 'current_incident');
+  assert.equal(current.impact.evacuation, 'ordered');
   assert.equal(classify('Lyon. Ce projet pourrait voir le jour au musée',
     'Un point touristique pourrait ouvrir ses portes à la suite de l’incendie').inclusion.included, false);
 });
