@@ -62,6 +62,13 @@ export function __resetKeyPrefixCacheForTests(): void {
 
 export type CacheReadResult = { status: 'hit'; value: unknown } | { status: 'miss' } | { status: 'error'; error: unknown };
 
+/** Optional per-GET markers. No keys, response content or exception text. */
+export interface RedisReadTiming {
+  headersAt?: number;
+  bodyAt?: number;
+  failure?: 'timeout' | 'error';
+}
+
 /**
  * Cache read that keeps "miss" and "error" distinguishable. `getCachedJson`
  * collapses both to `null`, which is right for callers that degrade the same
@@ -77,6 +84,7 @@ async function readCachedJsonInternal(
   key: string,
   raw = false,
   unwrapSeedEnvelope = true,
+  timing?: RedisReadTiming,
 ): Promise<CacheReadResult> {
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     try {
@@ -97,8 +105,10 @@ async function readCachedJsonInternal(
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
     });
+    if (timing) timing.headersAt = performance.now();
     if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
     const data = (await resp.json()) as { result?: string; error?: string };
+    if (timing) timing.bodyAt = performance.now();
     if (data.error) throw new Error(`Redis command error: ${data.error}`);
     if (!data.result) return { status: 'miss' };
     // Envelope-aware by default — RPC consumers get the bare payload regardless
@@ -110,17 +120,22 @@ async function readCachedJsonInternal(
       value: unwrapSeedEnvelope ? unwrapEnvelope(parsed).data : parsed,
     };
   } catch (error) {
+    if (timing) timing.failure = isRedisReadTimeout(error) ? 'timeout' : 'error';
     return { status: 'error', error };
   }
 }
 
-export async function readCachedJson(key: string, raw = false): Promise<CacheReadResult> {
-  return readCachedJsonInternal(key, raw, true);
+export async function readCachedJson(key: string, raw = false, timing?: RedisReadTiming): Promise<CacheReadResult> {
+  return readCachedJsonInternal(key, raw, true, timing);
 }
 
 /** Status-aware read that preserves the runSeed contract envelope. */
 export async function readCachedEnvelopeJson(key: string, raw = false): Promise<CacheReadResult> {
   return readCachedJsonInternal(key, raw, false);
+}
+
+function isRedisReadTimeout(err: unknown): boolean {
+  return err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
 }
 
 export function logCacheReadError(key: string, err: unknown): void {
@@ -133,8 +148,7 @@ export function logCacheReadError(key: string, err: unknown): void {
   // runtimes incl. Vercel Edge); manual controller.abort() throws
   // 'AbortError'. Checking only 'AbortError' meant the [REDIS-TIMEOUT] log
   // never fired — every timeout fell through to the generic console.warn.
-  const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-  if (isTimeout) {
+  if (isRedisReadTimeout(err)) {
     console.error(`[REDIS-TIMEOUT] getCachedJson key=${key} timeoutMs=${REDIS_OP_TIMEOUT_MS}`);
   } else {
     console.warn('[redis] getCachedJson failed:', errMsg(err));
@@ -235,8 +249,8 @@ export async function getCachedRawString(key: string): Promise<string | null> {
   }
 }
 
-export async function getCachedJson(key: string, raw = false): Promise<unknown | null> {
-  const read = await readCachedJson(key, raw);
+export async function getCachedJson(key: string, raw = false, timing?: RedisReadTiming): Promise<unknown | null> {
+  const read = await readCachedJson(key, raw, timing);
   if (read.status === 'hit') return read.value;
   if (read.status === 'error') logCacheReadError(key, read.error);
   return null;

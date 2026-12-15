@@ -139,12 +139,12 @@ describe('Al Jazeera claim-pool depth feed', () => {
 
   it('starts depth warming before the batches and awaits it only after them', () => {
     const src = readFileSync(new URL('../server/worldmonitor/news/v1/list-feed-digest.ts', import.meta.url), 'utf8');
-    const start = src.indexOf('const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal);');
+    const start = src.indexOf('const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal, metrics);');
     const batches = src.indexOf('const attempts = await runFeedAttemptBatches(');
     const settle = src.indexOf('await depthWarming;');
     assert.ok(start > 0 && start < batches && batches < settle, 'warm, then run batches, then settle');
     const attempt = src.slice(batches, settle);
-    assert.match(attempt, /fetchAndParseRss\(feed, variant, deadlineController\.signal\)/);
+    assert.match(attempt, /fetchAndParseRss\(feed, variant, deadlineController\.signal, \{ metrics \}\)/);
     assert.doesNotMatch(attempt, /depth/i, 'no batch attempt waits on a depth fetch');
   });
 
