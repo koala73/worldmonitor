@@ -12,6 +12,7 @@ import {
   type ClosureArea,
   type DisruptedService,
   type EvacuationStatus,
+  type IncidentArea,
   type IncidentChangeKind,
   type IncidentClass,
   type IncidentId,
@@ -298,12 +299,35 @@ function pickBestLocation(
   };
 }
 
+// Different kinds of violence in the same municipality are not corroboration.
+function securitySubjects(text: string): string[] {
+  const subjects: string[] = [];
+  if (/\b(?:otages?|hostage)\b/.test(text)) subjects.push('hostage');
+  if (/\b(?:attentat|terror attack)\b/.test(text)) subjects.push('terror');
+  if (/\b(?:agressee?s?|agression)\b/.test(text)) subjects.push('assault');
+  if (/\b(?:braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?)\b/.test(text)) subjects.push('robbery');
+  if (/\b(?:bombe|colis suspect|engin explosif|bomb threat|suspicious package|explosive device)\b/.test(text)) subjects.push('bomb');
+  if (/\b(?:stabbing|couteau|arme blanche|poignard\w*)\b/.test(text)) subjects.push('stabbing');
+  if (/\b(?:shooting|fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|tirs?|fusil|par balles?)\b/.test(text)) subjects.push('shooting');
+  return subjects;
+}
+
+function reportSubjects(title: string, summary?: string): string[] {
+  const subjects = securitySubjects(title);
+  return subjects.length || !summary ? subjects : securitySubjects(normalizeIncidentText(summary));
+}
+
 function locationsCompatible(
   a: IncidentLocation,
   b: IncidentLocation,
   isCorrectionOrDenial: boolean,
 ): boolean {
   if (a.precision === 'unknown' || b.precision === 'unknown') return false;
+  if (a.precision === 'locality' && b.precision === 'locality') {
+    // Separate towns across the French border can be closer than the matching radius.
+    if ((a.countryCode === 'FR') !== (b.countryCode === 'FR')) return false;
+    if (a.adminCodes.inseeCode && b.adminCodes.inseeCode && a.adminCodes.inseeCode !== b.adminCodes.inseeCode) return false;
+  }
   if (isCorrectionOrDenial && canonicalPlaceKey(a) !== canonicalPlaceKey(b)) return false;
 
   if (a.precision === 'point' && b.precision === 'point') {
@@ -330,6 +354,14 @@ function locationsCompatible(
   }
 
   if (a.precision === 'multi_area' && b.precision === 'multi_area') {
+    // One common city does not identify a French multi-city event. Compare
+    // all places independently of headline order, preferring commune IDs.
+    if (a.countryCodes.includes('FR') || b.countryCodes.includes('FR')) {
+      const key = (area: IncidentArea) => area.countryCode + ':' + (area.adminCodes?.inseeCode ?? normalizeIncidentText(area.name));
+      const left = new Set(a.areas.map(key));
+      const right = new Set(b.areas.map(key));
+      return left.size === right.size && [...left].every(place => right.has(place));
+    }
     const aKeys = new Set(a.areas.map((x) => `${x.countryCode}:${normalizeIncidentText(x.name)}`));
     return b.areas.some((x) => aKeys.has(`${x.countryCode}:${normalizeIncidentText(x.name)}`));
   }
@@ -452,6 +484,8 @@ export interface SplitPartition {
 }
 
 export class IncidentTracker {
+  constructor(private readonly locate: (report: RawIncidentReport) => IncidentLocation = geolocateReport) {}
+
   private readonly incidents = new Map<IncidentId, IncidentRecord>();
   private readonly ingestedReportIds = new Set<ReportId>();
   private readonly reportToIncident = new Map<ReportId, IncidentId>();
@@ -499,7 +533,7 @@ export class IncidentTracker {
     const id = asReportId(report.reportId);
     const cached = this.locationCache.get(id);
     if (cached && this.reportSnapshots.get(id) === report) return cached;
-    const result = geolocateReport(report);
+    const result = this.locate(report);
     if (this.reportSnapshots.get(id) === report) {
       this.locationCache.set(id, result);
     }
@@ -693,6 +727,31 @@ export class IncidentTracker {
 
         if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
 
+        if (!isCorrectionOrDenial && classified.lifecycleSignal === 'active' &&
+            ((location.precision === 'locality' && location.countryCode === 'FR' && inc.location.precision === 'locality') ||
+             (location.precision === 'multi_area' && inc.location.precision === 'multi_area' &&
+              location.countryCodes.includes('FR') && inc.location.countryCodes.includes('FR'))) &&
+            !classified.isLowConfidenceSignal &&
+            !inc.sources.every(source => source.isLowConfidenceSignal)) {
+          if (classified.incidentClass === 'unknown' || inc.incidentClass === 'unknown' ||
+              classified.incidentClass === 'security_threat') {
+            // Time and overlapping places alone cannot establish corroboration. A supporting
+            // report can connect subjects omitted from the canonical headline.
+            const title = normalizeIncidentText(report.title);
+            const incoming = reportSubjects(title, report.summary);
+            if (!inc.sources.some(source => {
+              if (source.isLowConfidenceSignal || source.reportKind === 'denial') return false;
+              const prior = this.reportSnapshots.get(source.reportId);
+              if (!prior) return false;
+              const priorTitle = normalizeIncidentText(prior.title);
+              if (priorTitle === title) return true;
+              const existing = reportSubjects(priorTitle, prior.summary);
+              if (incoming.length && existing.length) return existing.some(subject => incoming.includes(subject));
+              return report.occurredAt != null && report.occurredAt === prior.occurredAt &&
+                classified.impact.disruptedServices.some(service => inc.impact.disruptedServices.includes(service));
+            })) continue;
+          }
+        }
         if (!isCorrectionOrDenial) {
           const isServiceDefinedClass =
             inc.incidentClass === 'infrastructure_outage' ||
@@ -957,7 +1016,7 @@ export class IncidentTracker {
       return { status: 'excluded', classified };
     }
 
-    const location = geolocateReport(report);
+    const location = this.locate(report);
     const now = Date.now();
     const ingestedAt = Math.min(report.ingestedAt ?? now, now);
 

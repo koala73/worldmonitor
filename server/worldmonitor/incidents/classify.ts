@@ -55,6 +55,21 @@ const FRENCH_HISTORICAL_RE =
 const FRENCH_FULL_DATE_RE =
   /\b\d{1,2}\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+((?:19|20)\d{2})\b/;
 
+// Apply these to headlines only. Excerpts often describe a previous event.
+const FRENCH_FOLLOWUP_RE =
+  /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
+const FRENCH_VIOLENCE_RE =
+  /\b(?:coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|(?:blesse|touche|tue)e?s? par balles?|blesse .{1,40} par balles?|tirs? (?:au fusil|contre (?:les|des) policiers)|braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?|coups? de couteau|a l'arme blanche|poignardee?s?|(?:policiers?|pompiers?|gendarmes?|agents?|passants?|homme|femme) (?:ont ete |a ete )?agressee?s?)\b/;
+const FRENCH_FIRE_RE =
+  /\b(?:incendie criminel|(?:incendie|feu) (?:ravage|detruit|embrase|se declare)|feu de (?:bateaux?|navires?|maison|garage|voiture)|(?:prend|prennent|pris) feu|(?:devoree?s?|detruite?s?|ravagee?s?|embrasee?s?) par les flammes|en flammes)\b/;
+const FRENCH_FIRE_SITE_RE =
+  /\b(?:ports?|bateaux?|navires?|immeubles?|maisons?|appartements?|garages?|usines?|entrepots?|batiments?|ecoles?|hotels?|voitures?|vehicules?)\b/;
+const FRENCH_TRANSPORT_RE =
+  /\b(?:trafic ferroviaire|circulation|trains?|metros?|trams?|tramways?|funiculaires?|lignes?|routes?|autoroutes?|[adn]\d+|tunnels?|ponts?)\b.{0,48}\b(?:coupe|ferme|bloque|perturbe|interrompu|suspendu)e?s?\b|\b(?:fermeture (?:du|des|de la) (?:tunnel|pont|route|gare)|avions?.{0,30}collision|collision.{0,30}avions?)\b/;
+const FRENCH_WEATHER_BACKGROUND_RE =
+  /\b(?:tempete|seisme) (?:politique|electoral|mediatique|financier)|\bavalanche de (?:critiques|reactions|messages)|\b(?:possible tempete|canicule de (?:juin|juillet|aout).{0,36}surmortalite|previsions? meteo|risque d[e']|attendue?s?|annoncee?s?|envisagee?s?|prevue?s?|pour demain|semaine prochaine)\b/;
+const HEAT_BONUS_RE = /\bprimes? (?:de )?[«"']?\s*canicule\b/g;
+
 const DENIAL_RE =
   /\b(?:false alarm|hoax|authorities deny|police deny|officials deny|denied reports|no threat found|unfounded|dementi|dement(?:ent|i|ie)?|fausse alerte|aucune menace|canular|infondee?)\b/;
 
@@ -68,8 +83,19 @@ const SCHEDULE_RE = /\b(?:starting tomorrow|a partir de demain|prevu(?:e|s)? (?:
 const POLICY_NEWS_RE =
   /\b(?:parliament|assemblee nationale|senat|legislation|draft bill|projet de loi|policy debate|budget debate|rapport parlementaire|reforme|election campaign|diplomatic summit|editorial|opinion|tribune|minister proposes|ministry announces plan|white paper|consultation publique)\b/;
 
+// Scope forecasts to the recovery phrase so a different clause can still
+// report an actual resolution. Use the same signal for inclusion and status.
+const RECOVERY_PHRASE = /\b(?:reouverture|reouverte?s?|reprise du trafic|reprise normale|reopened|(?:normal service|service|traffic) resumed)\b/;
+const FUTURE_MARKER = /\b(?:demain|apres-demain|semaine prochaine|sera|seront|devrait|devraient|(?:prevu|attendu|annonce|envisage|espere|programme|reporte)e?s?|tomorrow|next week|will|expected|scheduled|planned|postponed)\b/;
+const RECOVERY_LINK = String.raw`(?: (?:a|au|la|le|du|de|des|pour|est|sont|aura|ete|etre|route|autoroute|to|be|is|for|on|the|road|by|until)){0,3} `;
+const FORECAST_RECOVERY_RE = new RegExp(
+  FUTURE_MARKER.source + RECOVERY_LINK + RECOVERY_PHRASE.source + '|' +
+  RECOVERY_PHRASE.source + RECOVERY_LINK + FUTURE_MARKER.source,
+  'g',
+);
+
 const RESOLUTION_RE =
-  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|reopened|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic|reprise normale|reouvert(?:e|s)?|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
+  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|reopened|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic|reprise normale|reouverte?s?|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
 
 const STANDALONE_RESOLUTION_RE =
   /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic|reprise normale|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
@@ -121,9 +147,9 @@ const CLASS_RULES: ReadonlyArray<{ readonly incidentClass: IncidentClass; readon
 ];
 
 const SERVICE_PATTERNS: ReadonlyArray<{ readonly service: DisruptedService; readonly pattern: RegExp }> = [
-  { service: 'rail', pattern: /\b(?:rail|train|trains|sncf|tgv|rer|metro|eurostar|gare|railway|ferroviaire)\b/ },
-  { service: 'road', pattern: /\b(?:road|highway|motorway|autoroute|tunnel|bridge|pont|traffic|routier|peripherique)\b/ },
-  { service: 'air', pattern: /\b(?:airport|aeroport|flight|flights|vols?|airspace|espace aerien)\b/ },
+  { service: 'rail', pattern: /\b(?:rail|train|trains|sncf|tgv|rer|metros?|trams?|tramways?|funiculaires?|eurostar|gare|railway|ferroviaire)\b/ },
+  { service: 'road', pattern: /\b(?:road|highway|motorway|autoroutes?|routes?|[adn]\d+|tunnel|bridge|pont|traffic|routier|peripherique)\b/ },
+  { service: 'air', pattern: /\b(?:airport|aeroport|avions?|flight|flights|vols?|airspace|espace aerien)\b/ },
   { service: 'power', pattern: /\b(?:power|electricity|electricite|courant|blackout|grid|enedis|rte|substation)\b/ },
   { service: 'water', pattern: /\b(?:water supply|drinking water|eau potable|coupure d[' ]?eau|water outage)\b/ },
   { service: 'telecom', pattern: /\b(?:telecom|mobile network|internet outage|panne reseau|fiber cut|5g|4g)\b/ },
@@ -167,8 +193,8 @@ function isFrenchRetrospective(normText: string, nowMs: number): boolean {
   const match = normText.match(FRENCH_FULL_DATE_RE);
   if (match && match[1]) {
     const year = Number.parseInt(match[1], 10);
-    const currentYear = new Date(nowMs).getUTCFullYear();
-    if (year < currentYear - 1) return true;
+    // Leave room for reports published just after New Year's Eve.
+    if (year < new Date(nowMs - 7 * 86_400_000).getUTCFullYear()) return true;
   }
   return false;
 }
@@ -179,24 +205,30 @@ function parseNumberToken(raw: string): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
+// duration_minutes is an int32. Validate after unit conversion so a large
+// input cannot become Infinity in memory and null in a persisted snapshot.
+function durationMinutes(value: number): number | 'unknown' {
+  return Number.isInteger(value) && value > 0 && value <= 0x7fffffff ? value : 'unknown';
+}
+
 function extractDurationMinutes(report: RawIncidentReport, normText: string): number | 'unknown' {
   if (typeof report.durationMinutes === 'number' && Number.isFinite(report.durationMinutes) && report.durationMinutes > 0) {
-    return Math.round(report.durationMinutes);
+    return durationMinutes(Math.round(report.durationMinutes));
   }
   const days = normText.match(/\b(\d+)\s*(?:days?|jours?)\b/);
   if (days?.[1]) {
     const n = parseNumberToken(days[1]);
-    if (n && n > 0) return n * 24 * 60;
+    if (n && n > 0) return durationMinutes(n * 24 * 60);
   }
   const hours = normText.match(/\b(\d+)\s*(?:hours?|hrs?|heures?)\b/);
   if (hours?.[1]) {
     const n = parseNumberToken(hours[1]);
-    if (n && n > 0) return n * 60;
+    if (n && n > 0) return durationMinutes(n * 60);
   }
   const mins = normText.match(/\b(\d+)\s*(?:minutes?|mins?)\b/);
   if (mins?.[1]) {
     const n = parseNumberToken(mins[1]);
-    if (n && n > 0) return n;
+    if (n && n > 0) return durationMinutes(n);
   }
   return 'unknown';
 }
@@ -268,7 +300,7 @@ function extractCasualties(
 function extractEvacuation(normText: string): EvacuationStatus {
   if (/\b(?:no evacuation|pas d[' ]?evacuation)\b/.test(normText)) return 'none';
   if (
-    /\b(?:evacuation (?:order|obligatoire|en cours|at|of|in|a|de|du|des)|mandatory evacuation|ordered to evacuate|evacuated|ordre d[' ]?evacuation|evacuee?s?)\b/.test(
+    /\b(?:evacuation (?:order|obligatoire|en cours|at|of|in|a|de|du|des|d'un|d'une)|mandatory evacuation|ordered to evacuate|evacuated|ordre d[' ]?evacuation|evacuee?s?)\b/.test(
       normText,
     )
   ) {
@@ -305,8 +337,8 @@ function extractClosureArea(normText: string): ClosureArea {
 const DISRUPTION_CONTEXT_RE =
   /\b(?:outage|suspended|halted|closed|closure|evacuat|strike|fire|flood|flooding|inondation|crue|leak|fuite|threat|attack|attentat|disrupt|interrompu|ferme|fermeture|coupure|panne|greve|alerte|bloque|blocage|deraillement|derailment|accident|urgence|emergency|vigilance|warning|riot|emeute|clashes|affrontements|colis suspect|perimetre de securite|incendie)\b/;
 
-function extractObservableImpact(report: RawIncidentReport, normText: string): ObservableImpact {
-  const hasDisruption = DISRUPTION_CONTEXT_RE.test(normText) || isScheduledRailSuspension(normText);
+function extractObservableImpact(report: RawIncidentReport, normText: string, transport: boolean): ObservableImpact {
+  const hasDisruption = transport || DISRUPTION_CONTEXT_RE.test(normText.replace(/\bfrole la fermeture\b/g, '')) || isScheduledRailSuspension(normText);
   const disruptedServices: DisruptedService[] = [];
   if (hasDisruption) {
     for (const { service, pattern } of SERVICE_PATTERNS) {
@@ -339,9 +371,19 @@ function isScheduledRailSuspension(normText: string): boolean {
   return /\bno trains (?:in |from |to |starting tomorrow\b)/.test(normText) && SCHEDULE_RE.test(normText);
 }
 
-function detectIncidentClass(normText: string): IncidentClass {
+function detectIncidentClass(normText: string, title: string): IncidentClass {
+  // A blockade in response to an earlier fire describes the protest site.
+  if (/\b(?:prison|centre penitentiaire) .{0,60}bloquee? apres\b/.test(title) &&
+      /\b(?:mobilisation|blocage|intersyndicale)\b/.test(normText)) return 'civil_unrest';
   for (const { incidentClass, pattern } of CLASS_RULES) {
     if (pattern.test(normText)) return incidentClass;
+    if (incidentClass === 'security_threat' && FRENCH_VIOLENCE_RE.test(title)) return incidentClass;
+    if (incidentClass === 'industrial_accident' && !/\b(?:forets?|vegetation|broussailles)\b/.test(title) &&
+        (FRENCH_FIRE_RE.test(title) || (/\b(?:incendie|brulent|ont brule|partent en fumee)\b/.test(title) &&
+          FRENCH_FIRE_SITE_RE.test(title)))) {
+      return incidentClass;
+    }
+    if (incidentClass === 'transport_disruption' && FRENCH_TRANSPORT_RE.test(title)) return incidentClass;
   }
   return isScheduledRailSuspension(normText) ? 'transport_disruption' : 'unknown';
 }
@@ -447,7 +489,9 @@ export function classifyReport(
   ]
     .filter(Boolean)
     .join(' ');
-  const normText = normalizeIncidentText(combinedRaw);
+  const title = typeof report.title === 'string' ? normalizeIncidentText(report.title) : '';
+  const combined = normalizeIncidentText(combinedRaw);
+  const normText = combined.replace(HEAT_BONUS_RE, 'prime');
 
   const localizedText = {
     language: report.language.trim().toLowerCase() || 'unknown',
@@ -457,7 +501,8 @@ export function classifyReport(
     ...(report.translatedSummary ? { translatedSummary: report.translatedSummary } : {}),
   };
 
-  if (lowConfidence) {
+  const validTitle = /\p{L}/u.test(title) && !/\$content\./.test(title);
+  if (lowConfidence && validTitle) {
     return {
       reportId,
       inclusion: {
@@ -484,11 +529,23 @@ export function classifyReport(
     };
   }
 
-  const impact = extractObservableImpact(report, normText);
-  const incidentClass = detectIncidentClass(normText);
+  const incidentClass = detectIncidentClass(normText, title);
+  const impact = extractObservableImpact(report, normText, incidentClass === 'transport_disruption');
 
+  // Only the recovery may be forecast. A forecast closure is not an observed impact.
+  const resolutionText = normText.replace(FORECAST_RECOVERY_RE, ' ');
+  const recovery = title.search(FORECAST_RECOVERY_RE);
+  const beforeRecovery = recovery >= 0 ? title.slice(0, recovery) : '';
+  const observedWeatherImpact = incidentClass === 'hazard_weather' &&
+    (/\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?|prives? de courant)\b/.test(title) ||
+      (impact.disruptedServices.length > 0 && !FRENCH_WEATHER_BACKGROUND_RE.test(beforeRecovery) &&
+        /\b(?:fermeture|fermee?s?|coupee?s?|interrompue?s?)\b/.test(beforeRecovery)));
+  const medicalTransfer = /\bmalaise\b/.test(title) &&
+    /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);
   let inclusion: InclusionDecision;
-  if (report.reportKindHint) {
+  if (!validTitle) {
+    inclusion = { included: false, reportKind: 'unrelated', reason: 'Missing or invalid headline.' };
+  } else if (report.reportKindHint) {
     if (report.reportKindHint === 'historical_reference') {
       inclusion = {
         included: false,
@@ -511,7 +568,8 @@ export function classifyReport(
   } else if (
     hasHistoricalMarker(report.title, nowMs) ||
     (report.translatedTitle ? hasHistoricalMarker(report.translatedTitle, nowMs) : false) ||
-    isFrenchRetrospective(normalizeIncidentText(report.title.split(/[;.!?]/, 1)[0]!), nowMs) ||
+    FRENCH_FOLLOWUP_RE.test(title) ||
+    isFrenchRetrospective(title.split(/[;!?]/, 1)[0]!, nowMs) ||
     (!/\b(?:alerte|vigilance|en cours|aujourd'hui|warning|today|ongoing)\b/.test(normalizeIncidentText(report.title)) &&
       [report.summary, report.translatedTitle, report.translatedSummary].some(text =>
         text && /^(?:retour sur|archives?|commemoration|anniversaire)\b/.test(normalizeIncidentText(text))))
@@ -533,17 +591,23 @@ export function classifyReport(
       reportKind: 'correction',
       reason: 'Correction report included to update incident metadata or location without changing identity.',
     };
+  } else if (
+    (incidentClass === 'hazard_weather' && !observedWeatherImpact && FRENCH_WEATHER_BACKGROUND_RE.test(title) &&
+      !/\b(?:vigilance|alerte)\b/.test(title)) ||
+    (incidentClass === 'unknown' && (combined !== normText || medicalTransfer || /\b(?:fermee? administrativement|quels numeros appeler|comment .{0,40}prepare|accuse d.avoir|depuis deux mois)\b/.test(title)))
+  ) {
+    inclusion = { included: false, reportKind: 'unrelated', reason: 'Background coverage without an active public-safety event.' };
   } else if (PLANNED_ACTION_RE.test(normText) ||
-    (SCHEDULE_RE.test(normText) && (incidentClass !== 'unknown' || hasObservableConsequence(impact)))) {
+    (!observedWeatherImpact && SCHEDULE_RE.test(normText) && (incidentClass !== 'unknown' || hasObservableConsequence(impact)))) {
     inclusion = {
       included: true,
       reportKind: 'planned_action',
       reason: `Planned public-impact action (${incidentClass}) included with scheduled status.`,
     };
   } else if (
-    STANDALONE_RESOLUTION_RE.test(normText) ||
+    STANDALONE_RESOLUTION_RE.test(resolutionText) ||
     REOPENING_RE.test(normText) ||
-    (Boolean(report.targetIncidentId) && (RESOLUTION_RE.test(normText) || Boolean(report.lifecycleHint)))
+    (Boolean(report.targetIncidentId) && (RESOLUTION_RE.test(resolutionText) || Boolean(report.lifecycleHint)))
   ) {
     inclusion = {
       included: true,
@@ -589,7 +653,7 @@ export function classifyReport(
     : 'unknown';
 
   const lifecycleSignal = inclusion.included
-    ? detectLifecycleSignal(report, effectiveKind, normText)
+    ? detectLifecycleSignal(report, effectiveKind, resolutionText)
     : null;
 
   return {
@@ -668,7 +732,13 @@ export function computeCorroboration(
   };
 
   const wireAware = wireAwareFamilyFor(syndicationInputs, baseFamilyOf);
-  const syndication = detectSyndication(syndicationInputs, wireAware);
+  const syndication = detectSyndication(syndicationInputs, wireAware, ({ report }) => {
+    if (report.language !== 'fr' || !report.title.trim()) return undefined;
+    // Terminal punctuation alone supplies no additional evidence. Keep short
+    // copies subject to the same publisher and reprint guards as longer text.
+    const headline = normalizeIncidentText(report.title).replace(/[.?!…！？]+$/u, '').trimEnd();
+    return JSON.stringify([headline, normalizeIncidentText(report.summary ?? '')]);
+  });
 
   // Merge syndication families transitively so a family sharing a syndicationKey with
   // another family cannot re-enter as an independent source via a differently worded copy.

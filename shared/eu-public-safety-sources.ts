@@ -25,6 +25,8 @@ export interface SourceRightsPolicy {
 export interface EuPublicSafetySourceSpec {
   sourceId: string;
   feedUrl: string;
+  /** Additional publisher section for scheduled incident ingestion only. */
+  safetyFeedUrl?: string;
   allowedLinkHosts: readonly string[];
   country: string;
   language: string;

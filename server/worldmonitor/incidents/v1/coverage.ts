@@ -35,6 +35,7 @@ export interface SourceCheckpointObservation {
   readonly lastCheckAt: number | null;
   readonly lastSuccessAt: number | null;
   readonly lastUsableContentAt: number | null;
+  readonly locatedByClass?: ReadonlyMap<IncidentClass, number>;
   readonly consecutiveFailures: number;
   readonly lastErrorCode?: string | null;
   readonly missingIntervals?: readonly IncidentTimeInterval[];
@@ -81,7 +82,7 @@ export const EXPECTED_INCIDENT_SOURCES: readonly ExpectedIncidentSource[] = Obje
     sourceId,
     sourceClass: 'regional-press',
     country: 'FR',
-    classes: ['civil_unrest', 'transport_disruption', 'hazard_weather', 'industrial_accident'],
+    classes: ['civil_unrest', 'security_threat', 'transport_disruption', 'hazard_weather', 'industrial_accident'],
     infrequentNoticeSource: false,
     checkBudgetMs: CONTINUOUS_CHECK_BUDGET_MS,
     contentFreshnessBudgetMs: CONTINUOUS_CONTENT_BUDGET_MS,
@@ -292,7 +293,15 @@ export function evaluateCountryCoverage(
     };
   }
 
-  const sources = expected.map((spec) => evaluateSourceHealth(spec, observations.get(spec.sourceId), nowMs));
+  function sourceHealth(spec: ExpectedIncidentSource, classes: readonly IncidentClass[]) {
+    const obs = observations.get(spec.sourceId);
+    if (!obs?.locatedByClass || !classes.length) return evaluateSourceHealth(spec, obs, nowMs);
+    const { locatedByClass } = obs;
+    const latest = Math.max(0, ...classes.filter(cls => spec.classes.includes(cls))
+      .map(cls => locatedByClass.get(cls) ?? 0));
+    return evaluateSourceHealth(spec, { ...obs, lastUsableContentAt: latest || null }, nowMs);
+  }
+  const sources = expected.map(spec => sourceHealth(spec, categoriesFilter));
   const healthySources = sources.filter((s) => s.state === 'healthy').length;
   const staleSources = sources.filter((s) => s.state === 'stale').length;
   const failedSources = sources.filter((s) => s.state === 'failed').length;
@@ -329,9 +338,9 @@ export function evaluateCountryCoverage(
   }
   for (let i = 0; i < expected.length; i++) {
     const spec = expected[i]!;
-    const health = sources[i]!;
     for (const cls of spec.classes) {
       if (categoriesFilter.length > 0 && !categoriesFilter.includes(cls)) continue;
+      const health = sourceHealth(spec, [cls]);
       const entry = classMap.get(cls) ?? { expected: 0, healthy: 0, stale: 0, sources: [] };
       entry.expected += 1;
       if (health.state === 'healthy') entry.healthy += 1;

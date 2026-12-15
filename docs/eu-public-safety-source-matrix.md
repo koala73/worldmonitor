@@ -52,6 +52,37 @@ All sources below were probed live on 2026-12-14 with `User-Agent: WorldMonitor/
 | **Nice-Matin** | Regional press | `https://www.nicematin.com/rss` | HTTP 200, 50 items, dated `2026-12-14` (`+0100`) | `fr` | `FR-PAC` | Open RSS; publisher metadata terms | Credit Nice-Matin + canonical link | Headline, URL, timestamp, short excerpt (7 days) | Title: yes; Snippet: restricted (metadata/excerpt only); Canonical URL: yes; Source time: yes; Full text: no |
 | **BFMTV Police-Justice** | National public safety vertical | `https://www.bfmtv.com/rss/police-justice/` | HTTP 200, 30 items, dated `2026-12-14` (`GMT`) | `fr` | `FR` | Open RSS; publisher metadata terms | Credit BFMTV Police-Justice + canonical link | Headline, URL, timestamp, short excerpt (7 days) | Title: yes; Snippet: restricted (metadata/excerpt only); Canonical URL: yes; Source time: yes; Full text: no |
 
+### France security coverage and intake review (2026-12-15)
+
+The French `security_threat` filter includes all six regional papers, ICI, BFMTV Police-Justice and CERT-FR. Le Progrès supplied the only located French security record in the production audit. The shared EU Civil Protection feed does not cover this class.
+
+The scheduled checkpoint records successful fetches separately from accepted reports. In the audit, ICI and BFMTV had 90 and 45 retained reports respectively, with zero incidents created by either source. Continuous feeds with a recent successful check and no usable content are stale. A quiet official notice feed can remain healthy. The unfiltered source view uses the latest accepted publication. For each class, the reader uses the newest eligible located evidence in the country from that publisher. It excludes revoked records, tombstones and low-confidence signals. Class freshness cannot establish completeness.
+
+The scheduled collector also reads [Le Progrès](https://www.leprogres.fr/faits-divers-justice/rss) and [DNA](https://www.dna.fr/faits-divers-justice/rss) local justice sections. Each returned 20 items on 15 December. Each section shares its existing publisher's attribution, rights, canonical report IDs, storage cap and 100-item collection limit. The last-run summary reports individual feed failures and rejection counts by reason. A working sibling can still contribute.
+
+#### Commune reference data
+
+The producer uses a 2026-12-15 snapshot of the French government’s [API Découpage administratif](https://geo.api.gouv.fr/decoupage-administratif/communes), Licence Ouverte / Open Licence 2.0. It includes 34,875 communes across 101 departments. To refresh, inspect the export before regenerating and review the diff.
+
+```sh
+curl -fLsS -A WorldMonitor/1.0 'https://geo.api.gouv.fr/communes?fields=nom,code,departement,centre,surface,region,mairie&format=json&geometry=centre' -o communes.json
+node scripts/generate-france-communes.mjs < communes.json
+```
+
+The worker uses INSEE identifiers and approximate centres. The uncertainty radius is the equivalent-area diameter rounded up in kilometres with a 5 km floor. If town hall lies outside this estimate, the worker uses the town hall point and increases the radius to include the original centre. The estimate does not bound the commune. Names shared by multiple communes need department evidence. Reference data alone does not extend news coverage.
+
+Before recommending France, use an independent seven-day holdout and the hard gates in `tests/fixtures/eu-public-safety-benchmark/benchmark-spec.json`. Require at least 70% recall, 80% precision and 80% locality accuracy, at most 15% duplicates, median delay at most 30 minutes and p95 at most two hours. Keep publication, ingestion, API visibility and receiver timestamps separate. Development replays cannot certify these thresholds.
+
+Direct RSS checks with the repository feed validator found no additional source that passed both access and redistribution checks.
+
+| Candidate | Probe | Decision |
+| --- | --- | --- |
+| [Franceinfo](https://www.franceinfo.fr/titres.rss) | 30 RSS items | [Terms §8.1](https://www.franceinfo.fr/cgu.html) grant personal and private use. No separate commercial RSS grant verified. Keep out of incident intake. |
+| [Libération](https://www.liberation.fr/arc/outboundfeeds/rss-all/?outputType=xml) | 50 RSS items | [Legal notice](https://www.liberation.fr/mentions-legales/) returned HTTP 403. The attribution ledger marks this feed for terms review. Keep out of incident intake pending confirmation. |
+| Ministère de l'Intérieur and Préfecture d'Île-de-France | Both HTTP 403 | The endpoints listed below remain inaccessible. |
+| Préfecture de Police (Paris) | HTML, zero RSS items | No usable feed at the listed endpoint. |
+| CERT-FR | 40 RSS items | Already registered. |
+
 ### Structured Official Candidates (Deferred to Dedicated Seeders)
 
 | Source | Class | Endpoint | Probe (2026-12-14) | License & Blocker / Next Step |

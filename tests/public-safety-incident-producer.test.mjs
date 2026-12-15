@@ -12,6 +12,7 @@ const {
   reportCheckpointKey,
   resetIncidentSnapshotMemoForTests,
 } = await import('../server/worldmonitor/incidents/v1/store.ts');
+const { __resetRevocationMemoForTest } = await import('../server/_shared/digest-revocations.ts');
 const { EXPECTED_INCIDENT_SOURCES } = await import('../server/worldmonitor/incidents/v1/coverage.ts');
 
 const now = Date.UTC(2026, 11, 13, 12);
@@ -39,7 +40,7 @@ function reader(rows, prior, revoked = [], opts = {}) {
   const priorReconcile = opts.omitReconcileState ? null : (prior?.reconcileState ?? null);
   return async (command, key, cursor) => {
     if (key === 'news:report-retention:v1:last-run') {
-      return envelope({ finishedAt: opts.finishedAt ?? now, sources: [{ sourceId: report.sourceId, status: 'ok' }] });
+      return envelope({ finishedAt: opts.finishedAt ?? now, sources: (opts.sources ?? [report.sourceId]).map(sourceId => ({ sourceId, status: 'ok' })) });
     }
     if (key === STORE_KEY) return priorStore ? envelope(priorStore) : null;
     if (key === RECONCILE_STATE_KEY) return priorReconcile ? JSON.stringify(priorReconcile) : null;
@@ -64,6 +65,8 @@ function reader(rows, prior, revoked = [], opts = {}) {
 }
 
 function mockRedisPipeline(t, handler) {
+  // Each fixture owns its SMEMBERS result, including successive mocks in one test.
+  __resetRevocationMemoForTest();
   const env = process.env;
   process.env = {
     ...env,
@@ -140,6 +143,7 @@ test('retained reports publish a lean serving store + compact hashed reconcile s
   assert.equal(snapshot.records[0].title, correction.title);
   const ofObs = snapshot.sourceObservations.get('Ouest-France');
   assert.deepEqual(ofObs, {
+    locatedByClass: new Map(),
     sourceId: 'Ouest-France',
     lastCheckAt: now - 5 * 60_000,
     lastSuccessAt: now - 5 * 60_000,
@@ -379,4 +383,224 @@ test('excluded reports cannot refresh source coverage', async () => {
   assert.deepEqual(only.store.contentBySource, {});
   const mixed = await produceIncidents(reader([report, excluded]), now);
   assert.equal(mixed.store.contentBySource[report.sourceId].publishedAt, report.sourcePublishedAt);
+});
+
+test('French places come from event evidence, including department disambiguation and nearby-city qualifiers', async () => {
+  const regional = await produceIncidents(reader([{ ...report, title: 'Fuite de gaz à Orange en Occitanie' }]), now);
+  assert.equal(regional.store.incidents[0].location.precision, 'region');
+  assert.equal(regional.store.incidents[0].location.eligibleForPreciseMapQuery, false);
+  for (const [text, expected] of [
+    ['à Seysses, au sud de Toulouse', 'Seysses'],
+    ['à la prison de Lille-Annœullin', 'Annœullin'],
+    ['à Saint-Étienne, Loire : trafic perturbé entre Nice et Marseille', 'Saint-Étienne'],
+    ['à Orange, Vaucluse : trafic perturbé entre Nice et Marseille', 'Orange'],
+    ['à Èze : trafic perturbé entre Nice et Monaco', 'Èze'],
+    ['à Kiev, sa famille est à l’abri en Bretagne', null],
+    ['à Laval : trafic perturbé au Canada entre Montréal et Québec', null],
+    ['signalée par les secours en Essonne : intervention à Grigny', null],
+    ['à Grigny après le départ de renforts venus de l’Essonne', null],
+    ['à Grigny. Essonne : autre intervention', null],
+    ['à Grigny (Essonne)', 'Grigny'], ['à Grigny, dans l’Essonne', 'Grigny'],
+    ['Métropole de Lyon. Évacuation à Saint-Genis-Laval', 'Saint-Genis-Laval'],
+    ['à Montauban', 'Montauban'], ['au port de Hyères', 'Hyères'],
+    ['à Samatan dans le Gers', 'Samatan'], ['à Lafrançaise', 'Lafrançaise'],
+    ['dans le tunnel de Toulon', 'Toulon'], ['. Essonne : évacuation à Grigny', 'Grigny'],
+    ['à Paris, dans le quartier de Strasbourg-Saint-Denis', 'Paris'],
+    ['à Paris dans le quartier de Strasbourg-S', 'Paris'],
+    ['à Montauban sur la ligne POLT (Paris-Orléans-Limoges-Toulouse)', 'Montauban'],
+    ['à Montauban (Canada)', null], ['à Laval, au Québec', null],
+    ['signalée. Loire. Départ des secours', null], ['à Loiré', 'Loiré'],
+    ['à Granville', 'Granville'], ['à Port Said', null], ['à Port', 'Port'], ['à Port (Ain)', 'Port'],
+    ['à Lagos', null], ['à Cologne', null], ['à Sion, dans le canton du Valais', null],
+    ['à Lagos (Pyrénées-Atlantiques)', 'Lagos'], ['à Cologne dans le Gers', 'Cologne'],
+    ['à Orange, dans la province de Mendoza', null],
+    ['à Orange dans la province de Québec', null], ['à Orange, canton du Valais', null],
+    ['à Montauban, dans le nord du Canada', null],
+    ['à Orange dans le Gers et intervention des pompiers', null],
+    ['à Orange dans le Vaucluse et intervention des pompiers', 'Orange'],
+    ['à Orange dans le Gers', null], ['à Orange, en Isère', null],
+    ['à Orange dans le Vaucluse après une alerte', 'Orange'], ['à Orange en pleine rue', 'Orange'],
+    ['. Gers : intervention à Orange', null],
+    ['à Orange (New Jersey)', null], ['à Orange (84)', 'Orange'],
+    ['à Orange (Californie)', null], ['à Orange (Vaucluse)', 'Orange'],
+    ['à Brest en Biélorussie', null], ['à Vienne (Autriche)', null],
+    ['à Vienne en Autriche', null], ['à Montauban au Canada', null],
+    ['à Brest', null], ['à Vienne', null],
+    ['à Solesmes', null], ['à Venise', null], ['à Venise sur la place Saint-Marc', null],
+    ['à Venise en Italie', null], ['à Venise (Doubs)', 'Venise'],
+    ['à Brest dans le Finistère', 'Brest'], ['à Vienne en Isère', 'Vienne'],
+    ['à Grigny', null], ['à la gare de Lyon', null], ['à New York', null],
+    ['au sud de Toulouse', null], ['à la suite de travaux', null],
+  ]) {
+    const result = await produceIncidents(reader([{ ...report, title: 'Fuite de gaz ' + text }]), now);
+    const loc = result.store.incidents[0].location;
+    if (!expected) assert.equal(loc.precision, 'unknown', text);
+    else {
+      if (expected === 'Granville') {
+        assert.deepEqual(loc.coordinates, { latitude: 48.8376, longitude: -1.5971 });
+        assert.ok(loc.uncertaintyRadiusKm >= 13);
+      }
+      assert.equal(loc.label, expected, text);
+      assert.equal(loc.precision, 'locality');
+      assert.ok(loc.approximate);
+      assert.ok(loc.adminCodes.inseeCode);
+    }
+  }
+});
+
+test('French locality matching preserves full commune names and distinguishes Nord from a direction', async () => {
+  for (const [site, code] of [
+    ['Aure sur Mer', '14591'], ['Aure', '08031'], ['Aure sur Seine', null], ['Aure en Meuse', null],
+    ['Solesmes dans le nord de la Sarthe', '72336'], ['Solesmes dans le Nord', '59571'],
+    ['Solesmes dans le nord du pays', null],
+  ]) {
+    const { store } = await produceIncidents(reader([{ ...report, title: 'Fuite de gaz à ' + site }]), now);
+    const loc = store.incidents[0].location;
+    if (code) assert.equal(loc.adminCodes.inseeCode, code, site);
+    else assert.equal(loc.precision, 'unknown', site);
+  }
+});
+
+test('multi-area reports retain distinct INSEE codes for same-name communes', async () => {
+  const title = 'Fuite de gaz à Saint-Aubin (Aisne) et Saint-Aubin (Jura) : trafic perturbé entre Nice et Marseille';
+  const { store } = await produceIncidents(reader([{ ...report, title }]), now);
+  const location = store.incidents[0].location;
+  assert.equal(location.precision, 'multi_area');
+  assert.deepEqual(location.areas.map(area => area.adminCodes.inseeCode).sort(), ['02671', '39476']);
+});
+
+test('French site clauses retain both affected towns without pinning route endpoints', async () => {
+  for (const [site, expected] of [
+    ['Paris et Lyon', ['Lyon', 'Paris']], ['Paris, Lyon', ['Lyon', 'Paris']], ['Lyon, Paris', ['Lyon', 'Paris']],
+    ['Paris et à Lyon', ['Lyon', 'Paris']], ['Èze et Lyon', ['Lyon', 'Èze']],
+    ['Strasbourg et Kehl', ['Kehl', 'Strasbourg']],
+  ]) {
+    const title = 'Fuite de gaz à ' + site + ' : trafic perturbé entre Nice et Marseille';
+    const { store } = await produceIncidents(reader([{ ...report, title }]), now);
+    const location = store.incidents[0].location;
+    assert.equal(location.precision, 'multi_area', site);
+    assert.deepEqual(location.areas.map(area => area.name).sort(), expected);
+    assert.equal(location.eligibleForPreciseMapQuery, false);
+  }
+});
+
+test('oversized durations remain unknown and stable across a JSON storage round trip', async () => {
+  for (const duration of ['9'.repeat(307) + ' jours', '9'.repeat(307) + ' heures', '2147483648 minutes']) {
+    const rows = [{ ...report, title: 'Fuite de gaz à Lyon depuis ' + duration }];
+    const first = await produceIncidents(reader(rows), now);
+    const stored = JSON.parse(JSON.stringify(first));
+    const second = await produceIncidents(reader(rows, stored), now + 1);
+    assert.equal(second.store.incidents[0].revision, first.store.incidents[0].revision);
+    assert.equal(first.store.incidents[0].impact.durationMinutes, 'unknown');
+  }
+});
+
+test('unchanged inputs reprocess stale location and class once, keeping the incident ID', async () => {
+  const prior = await produceIncidents(reader([report]), now);
+  const old = prior.store.incidents[0];
+  old.location.label = 'Lyon';
+  old.incidentClass = 'unknown';
+  const fixed = await produceIncidents(reader([report], prior), now + 1);
+  const current = fixed.store.incidents[0];
+  assert.equal(current.id, old.id);
+  assert.equal(current.location.label, 'Paris');
+  assert.equal(current.incidentClass, 'security_threat');
+  assert.equal(current.revision, old.revision + 1);
+  const stable = await produceIncidents(reader([report], fixed), now + 2);
+  assert.deepEqual(stable.store.incidents, fixed.store.incidents);
+});
+
+test('French replay groups independent reports without merging other events or nearby communes', async () => {
+  const sources = ['Ouest-France', 'Le Progrès'];
+  const rows = [
+    'Un policier blessé par balle à Paris dans le quartier de Strasbourg-Saint-Denis',
+    'Des coups de feu à Paris, un policier blessé',
+    'Braquage d’une bijouterie à Paris',
+    'Plusieurs bateaux détruits par les flammes au port de Hyères',
+    'Un incendie ravage trois bateaux à Hyères',
+    'Un incendie ravage trois bateaux à Toulon',
+    'Strasbourg. Grève pour une « prime canicule »',
+  ].map((title, i) => ({ ...report, reportId: String(i), title, sourceId: sources[i % 2],
+    canonicalUrl: (i % 2 ? 'https://www.leprogres.fr/' : 'https://www.ouest-france.fr/') + i }));
+  const run = prior => produceIncidents(reader(rows, prior, [], { sources }), now);
+  const result = await run();
+  const incidents = result.store.incidents;
+  assert.deepEqual(incidents.map(r => [r.location.label, r.sources.length]).sort(), [
+    ['Hyères', 2], ['Paris', 1], ['Paris', 2], ['Toulon', 1],
+  ]);
+  assert.equal(incidents.find(r => r.location.label === 'Paris' && r.sources.length === 2).confidence, 'corroborated');
+  assert.deepEqual((await run(JSON.parse(JSON.stringify(result)))).store.incidents, incidents);
+});
+
+test('coverage separates located classes and ignores later revocation and unlocated reports', async t => {
+  const weather = { ...report, reportId: 'weather', title: 'Tempête à Paris', canonicalUrl: 'https://www.ouest-france.fr/weather' };
+  const other = { ...report, reportId: 'other', title: 'Fusillade en pleine rue', canonicalUrl: 'https://www.ouest-france.fr/other' };
+  const { store } = await produceIncidents(reader([report, weather, other]), now);
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [report.canonicalUrl] };
+    if (cmd[0] === 'GET') return { result: envelope(store) };
+    return { result: cmd.slice(1).map(() => JSON.stringify({ lastSuccessAt: now, lastRunAt: now })) };
+  }));
+  const coverage = await new RedisIncidentDataSource().loadSnapshot(now, { includeRecords: false });
+  assert.deepEqual([...coverage.sourceObservations.get(report.sourceId).locatedByClass], [['hazard_weather', weather.sourcePublishedAt]]);
+});
+
+test('a robbery and a shooting can describe the same incident in either report order', async () => {
+  const sources = ['Ouest-France', 'Le Progrès'];
+  const titles = ['Braquage à Paris : un homme ouvre le feu', 'Des coups de feu à Paris'];
+  for (const ordered of [titles, titles.toReversed()]) {
+    const rows = ordered.map((title, i) => ({ ...report, reportId: String(i), title, sourceId: sources[i],
+      canonicalUrl: i ? 'https://www.leprogres.fr/local' : report.canonicalUrl }));
+    const { store } = await produceIncidents(reader(rows, null, [], { sources }), now);
+    assert.equal(store.incidents.length, 1);
+    assert.equal(store.incidents[0].confidence, 'corroborated');
+  }
+});
+
+test('French grouping requires event evidence and considers every supporting headline', async () => {
+  const sources = ['Ouest-France', 'Le Progrès'];
+  async function replay(titles) {
+    const rows = titles.map((title, i) => ({ ...report, reportId: String(i), title, sourceId: sources[i % 2],
+      canonicalUrl: (i % 2 ? 'https://www.leprogres.fr/' : 'https://www.ouest-france.fr/') + i }));
+    return (await produceIncidents(reader(rows, null, [], { sources }), now)).store.incidents;
+  }
+  const shooting = 'Des coups de feu à Paris';
+  const robbery = 'Braquage à Paris';
+  for (const pair of [
+    ['Fusillade à Paris', 'Un homme blessé par balles à Paris'],
+    [robbery, 'Un homme braqué puis séquestré à Paris'],
+  ]) {
+    const events = await replay(pair);
+    assert.equal(events.length, 1, pair[1]);
+    assert.equal(events[0].confidence, 'corroborated', pair[1]);
+  }
+  const [question] = await replay([shooting, shooting + ' ?']);
+  assert.equal(question.sources.length, 2);
+  assert.equal(question.confidence, 'single_source');
+  assert.equal((await replay([shooting, 'Prise d’otage à Paris'])).length, 2);
+  assert.equal((await replay([robbery, 'Braquage à Paris : un homme ouvre le feu', shooting])).length, 1);
+  const border = ['Des coups de feu à Strasbourg', 'Prise d’otage à Kehl'];
+  for (const titles of [border, border.toReversed()]) {
+    const events = await replay(titles);
+    assert.deepEqual(events.map(event => event.location.countryCode).sort(), ['DE', 'FR']);
+    assert.ok(events.every(event => event.confidence === 'single_source'));
+  }
+  const multi = 'Des coups de feu à Paris et Lyon';
+  const unrelated = 'Prise d’otage à Paris et Marseille';
+  for (const titles of [[multi, unrelated], [unrelated, multi]]) {
+    const events = await replay(titles);
+    assert.equal(events.length, 2);
+    assert.ok(events.every(event => event.location.precision === 'multi_area' && event.confidence === 'single_source'));
+  }
+  assert.equal((await replay([multi, 'Fusillade à Paris et Marseille'])).length, 2);
+  assert.equal((await replay([multi, 'Prise d’otage à Lyon et Paris'])).length, 2);
+  const related = await replay([multi, 'Fusillade à Lyon et Paris']);
+  assert.equal(related.length, 1);
+  assert.equal(related[0].sources.length, 2);
+  const collision = 'Accident à Paris : 3 blessés dans la collision';
+  const copies = await replay([collision, collision]);
+  assert.equal(copies.length, 1);
+  assert.equal(copies[0].sources.length, 2);
+  assert.equal(copies[0].corroboration.independentFamilyCount, 1);
+  assert.equal(copies[0].confidence, 'single_source');
 });

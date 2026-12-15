@@ -564,7 +564,12 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
   const regionNorm = report.regionHint ? normalizeIncidentText(report.regionHint) : '';
   const hintNorms = (report.placeHints ?? []).map((h) => normalizeIncidentText(h)).filter(Boolean);
   const searchCorpus = [normBody, regionNorm, ...hintNorms].filter(Boolean).join(' | ');
-  const aliasSearchCorpus = searchCorpus.replace(LANDMARK_FALSE_CITY_RE, 'gare_paris');
+  // Strasbourg–Saint-Denis is a Paris neighbourhood, not a second affected city.
+  const aliasSearchCorpus = searchCorpus.replace(LANDMARK_FALSE_CITY_RE, 'gare_paris')
+    // A retained excerpt can end halfway through the neighbourhood name.
+    .replace(/\bquartier de (strasbourg-[a-z-]*)$/g, (phrase, district: string) =>
+      /\bparis\b/.test(searchCorpus) && 'strasbourg-saint-denis'.startsWith(district) ? 'quartier_paris' : phrase)
+    .replace(/\bstrasbourg[-– ]saint[-– ]denis\b/g, 'quartier_paris');
 
   // Group matched gazetteer entries by alias so same-name places disambiguate cleanly.
   const byAlias = new Map<string, GazetteerEntry[]>();
@@ -719,14 +724,16 @@ function toArea(entry: GazetteerEntry): IncidentArea {
   };
 }
 
-function buildMultiAreaLocation(
+export function buildMultiAreaLocation(
   areas: readonly IncidentArea[],
   redactedPersonalAddress: boolean,
   conflictNote?: string,
 ): IncidentLocation {
   const uniqueAreas: IncidentArea[] = [];
   for (const area of areas) {
-    if (!uniqueAreas.some((u) => u.name === area.name && u.countryCode === area.countryCode)) {
+    const code = area.adminCodes?.inseeCode;
+    if (!uniqueAreas.some(u => u.countryCode === area.countryCode &&
+        (code && u.adminCodes?.inseeCode ? code === u.adminCodes.inseeCode : u.name === area.name))) {
       uniqueAreas.push(area);
     }
   }

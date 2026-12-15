@@ -5,7 +5,7 @@ description: "Unified public safety incident API, incremental change sync, signe
 
 This page answers one question: how do I integrate real-time public safety incidents and global risk signals into an application or map? World Monitor exposes a unified public safety incident API alongside specialized conflict, unrest, news, and history feeds through REST, an MCP server, official SDKs, and HMAC-SHA256 signed webhooks. Plans are self-serve at [worldmonitor.app/pro](https://www.worldmonitor.app/pro).
 
-> The unified incident producer and webhook dispatcher require separate provisioning. Confirm coverage for each country before relying on results.
+> France is a pilot. The hosted producer runs at 10 and 40 minutes past each hour UTC. The dispatcher checks enabled subscriptions every five minutes. Neither schedule guarantees delivery time. Check coverage before relying on results.
 
 ## Choosing between reports, incidents, and history
 
@@ -24,6 +24,12 @@ REST calls go to `https://api.worldmonitor.app` with a server-side `X-WorldMonit
 ## Unified Public Safety Incident API
 
 The unified incident API deduplicates multi-source public safety reports into versioned incident records with explicit location precision, source attribution, and coverage telemetry.
+
+### Reading the France pilot
+
+Start with `countries=FR` and no severity or confidence threshold. Inspect `sources`, location precision and status before narrowing the query. Add `categories=security_threat` on both the list and coverage routes to check security reports. A successful fetch can contain only unrelated news. For continuous publishers, class freshness uses the publication time of eligible, located incidents in that class and country. Official notice feeds may be quiet between alerts. An empty result cannot establish that an area is safe.
+
+French commune pins use approximate centres from [France’s administrative geography API](https://geo.api.gouv.fr/decoupage-administratif/communes) (December 2026, Licence Ouverte 2.0). Render the uncertainty ring. A commune centre gives no street address, and the radius is an estimate. Ambiguous reports can lack a location. A country filter excludes reports without country evidence even when `include_unknown_location=true`.
 
 ### Server-side France and EU queries
 
@@ -76,7 +82,7 @@ curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
 | `categories`, `min_severity`, `statuses`, `min_confidence` | Filter by incident class, minimum severity (`low`, `medium`, `high`, `critical`), lifecycle (`new`, `developing`, `resolved`, `withdrawn`, `unknown`), and minimum confidence (`low_unverified`, `single_source`, `corroborated`, `confirmed`). |
 | Pagination & cursor TTL | `page_size` defaults to `50` (maximum `200`). Snapshot `nextCursor` values expire after **1 hour** and are bound to the normalized filter and access scope. |
 | Incremental sync & checkpoint TTL | Pass the snapshot’s `syncCheckpoint` as `GET /api/incidents/v1/list-incident-changes?checkpoint=<syncCheckpoint>` with the exact same filters. Checkpoints expire after **24 hours**; on HTTP `400` (`CURSOR_EXPIRED` / `CURSOR_FILTER_MISMATCH` / `CURSOR_ACCESS_MISMATCH`), re-run `list-incidents` from page 1. |
-| Retention & latency | The planned worker refreshes twice an hour and keeps up to **seven days** of data. Retention can be shorter near expiry. Production latency is unverified. Always inspect `coverage.state` (`healthy`, `partial`, `stale`, `outage`, `unsupported`) and `upstreamUnavailable` on every response. |
+| Retention & latency | Reports remain available for up to **seven days**. An incident can leave the active set earlier. Expiry without evidence of resolution changes its status to `unknown`. Production latency is unverified. Always inspect `coverage.state` (`healthy`, `partial`, `stale`, `outage`, `unsupported`) and `upstreamUnavailable` on every response. |
 
 ### Source methodology and permitted reuse
 
