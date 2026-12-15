@@ -2762,6 +2762,9 @@
       "retrying": "重试中…",
       "dismiss": "关闭"
     },
+    "checkoutPendingBanner": {
+      "message": "我们无法确认您的付款。如果您已批准付款，您的套餐将自动开始。如果没有，请重试。"
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "第 {{current}} 步，共 {{total}} 步",

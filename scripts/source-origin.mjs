@@ -83,6 +83,7 @@ const HOST_ORIGINS = Object.freeze({
   "azattyk.org": "CZ",
   "bdnews24.com": "BD",
   "bernama.com": "MY",
+  "bfmtv.com": "FR",
   "birgun.net": "TR",
   "brecorder.com": "PK",
   "caixinglobal.com": "CN",

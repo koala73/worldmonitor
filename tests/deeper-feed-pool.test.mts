@@ -10,12 +10,14 @@ import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { __testing__ } from '../server/worldmonitor/news/v1/list-feed-digest.ts';
 import { publisherFamilyFor } from '../shared/publisher-families.js';
 import { selectSourcesUnderCap } from '../src/services/source-cap';
+import { EU_PUBLIC_SAFETY_SOURCES } from '../shared/eu-public-safety-sources.ts';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
 
-// Opt-in packs appended after this one.
+// Opt-in and later packs appended after this one.
 const laterAdditions = new Set<string>([
   ...JSON.parse(readFileSync('shared/country-news-opt-ins.json', 'utf8')),
   ...JSON.parse(readFileSync('shared/publisher-direct-opt-ins.json', 'utf8')),
+  ...EU_PUBLIC_SAFETY_SOURCES.map((s) => s.sourceId),
 ]);
 const { parseRssXml } = __testing__;
 

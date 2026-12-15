@@ -657,3 +657,12 @@ it('accepts the daily CII writer command and rejects modified scripts', () => {
   assert.deepEqual(Array.from(gate.commandForExecution(command)), command.map(String));
   assert.equal(accepts(gate, ['EVAL', `${command[1]} `, ...command.slice(2)]), false);
 });
+
+it('accepts only the exact report retention scripts', async () => {
+  const { readReportsCommand, writeReportsCommand } = await import('../scripts/shared/report-retention.mjs');
+  const gate = buildGate();
+  for (const command of [readReportsCommand('day', 'ici:'), writeReportsCommand('day', [['ici:1', '{}', Date.now()]])]) {
+    assert.equal(accepts(gate, command), true);
+    assert.equal(accepts(gate, ['EVAL', command[1] + ' ', ...command.slice(2)]), false);
+  }
+});
