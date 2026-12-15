@@ -14,6 +14,17 @@ import {
 import { parseDeploymentUtc, scanForDisallowedEvidence } from './eu-public-safety-pilot.mjs';
 
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+function parseCompletedSevenDayWindow(windowUtc) {
+  if (typeof windowUtc !== 'string') return null;
+  const match = windowUtc.match(/^(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/);
+  if (!match) return null;
+  const winStart = parseTimestampMs(`${match[1]}T00:00:00.000Z`);
+  const winEnd = parseTimestampMs(`${match[2]}T00:00:00.000Z`);
+  if (winStart === null || winEnd === null || winEnd - winStart !== 7 * DAY_MS) return null;
+  return { start: winStart, end: winEnd };
+}
 
 export const EU27_CANONICAL_CODES = Object.freeze([
   'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI',
@@ -325,9 +336,14 @@ export function evaluatePerCountryGates({
 
     const live = record.verification?.liveEvidence ?? {};
     const deployed = parseDeploymentUtc(live.deployedAtUtc);
-    const completedWeek = start !== null && end !== null && start % day === 0 && end - start === 7 * day
-      && deployed !== null && deployed <= start && end <= Date.now()
-      && live.sevenDayWindowUtc === `${spec.window.startUtc.slice(0, 10)}/${spec.window.endUtc.slice(0, 10)}`
+    const specWindowValid = start !== null && end !== null && start % day === 0 && end - start === 7 * day && end <= Date.now();
+    const specWindowLabel = specWindowValid ? `${spec.window.startUtc.slice(0, 10)}/${spec.window.endUtc.slice(0, 10)}` : null;
+    const liveWindow = parseCompletedSevenDayWindow(live.sevenDayWindowUtc);
+    const windowMatches = code === 'FR'
+      ? liveWindow !== null && deployed !== null && deployed <= liveWindow.start && liveWindow.end <= end
+      : live.sevenDayWindowUtc === specWindowLabel && deployed !== null && deployed <= start;
+    const completedWeek = specWindowValid
+      && windowMatches
       && countryReport.observationStatus === 'observed' && holdoutReport?.observationStatus === 'observed';
     const liveDeliveryVerified =
       live.scheduledIngestion === 'verified'

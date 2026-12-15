@@ -268,6 +268,91 @@ describe('France public safety pilot validation harness (#12543)', () => {
     }
   });
 
+  it('allows later-week country activation when France was verified in an earlier completed week', (t) => {
+    const shiftIso = (iso: string, days: number) => new Date(Date.parse(iso) + days * 86_400_000).toISOString();
+    const shiftEvents = <T extends Record<string, unknown>>(rows: T[], days: number): T[] =>
+      rows.map((row) => ({
+        ...row,
+        ...(typeof row.occurredAt === 'string' ? { occurredAt: shiftIso(row.occurredAt, days) } : {}),
+        ...(typeof row.publishedAt === 'string' ? { publishedAt: shiftIso(row.publishedAt, days) } : {}),
+        ...(typeof row.servedAt === 'string' ? { servedAt: shiftIso(row.servedAt, days) } : {}),
+      }));
+
+    const week2Spec = {
+      ...spec,
+      window: {
+        ...spec.window,
+        startUtc: '2026-12-14T00:00:00.000Z',
+        endUtc: '2026-12-21T00:00:00.000Z',
+      },
+    };
+    const week2DevReport = evaluateBenchmark({
+      spec: week2Spec,
+      referenceSet: { ...devReference, events: shiftEvents(devReference.events, 7) },
+      candidates: shiftEvents(pilotFixture.candidateDevCandidates, 7),
+      observationWindows: pilotFixture.observationWindows,
+    });
+    const week2HoldoutReport = evaluateBenchmark({
+      spec: week2Spec,
+      referenceSet: { ...pilotFixture.holdoutReferenceSet, events: shiftEvents(pilotFixture.holdoutReferenceSet.events, 7) },
+      candidates: shiftEvents(pilotFixture.candidateHoldoutCandidates, 7),
+      observationWindows: pilotFixture.observationWindows,
+    });
+    for (const report of [week2DevReport, week2HoldoutReport]) {
+      report.perCountry.DE = { ...report.perCountry.FR, country: 'DE' };
+    }
+
+    const week1PilotDecision = evaluatePilotDecision(livePilot).productionRolloutDecision;
+    t.mock.timers.setTime(Date.parse('2026-12-22T00:00:00Z'));
+
+    const liveRegistry = structuredClone(registry);
+    const frRecord = liveRegistry.countries.find((row: { country: string }) => row.country === 'FR');
+    frRecord.verification.liveEvidence = {
+      deploymentVersion: 'abc1234',
+      deployedAtUtc: '2026-12-07T00:00:00.000Z',
+      sevenDayWindowUtc: '2026-12-07/2026-12-14',
+      liveGateVerdict: 'pass',
+      scheduledIngestion: 'verified',
+      apiDelivery: 'verified',
+      webhookDelivery: 'verified',
+    };
+    const deRecord = liveRegistry.countries.find((row: { country: string }) => row.country === 'DE');
+    deRecord.verification.liveEvidence = {
+      deploymentVersion: 'def5678',
+      deployedAtUtc: '2026-12-14T00:00:00.000Z',
+      sevenDayWindowUtc: '2026-12-14/2026-12-21',
+      liveGateVerdict: 'pass',
+      scheduledIngestion: 'verified',
+      apiDelivery: 'verified',
+      webhookDelivery: 'verified',
+    };
+
+    const week2Input = {
+      spec: week2Spec,
+      registry: liveRegistry,
+      benchmarkReport: week2DevReport,
+      holdoutBenchmarkReport: week2HoldoutReport,
+      evidenceMode: 'live_production',
+      franceProductionDecision: week1PilotDecision,
+    };
+
+    const evaluated = evaluatePerCountryGates(week2Input);
+    assert.equal(evaluated.widerActivationBlocked, false);
+    assert.equal(evaluated.perCountry.FR.liveDeliveryVerified, true);
+    assert.equal(evaluated.perCountry.DE.recommendedAction, 'activate');
+    assert.equal(stageCountryActivation(liveRegistry, 'DE', 'active', week2Input).allowed, true);
+
+    const staleDe = structuredClone(liveRegistry);
+    staleDe.countries.find((row: { country: string }) => row.country === 'DE').verification.liveEvidence.sevenDayWindowUtc =
+      '2026-12-07/2026-12-14';
+    assert.equal(stageCountryActivation(staleDe, 'DE', 'active', week2Input).allowed, false);
+
+    const futureFr = structuredClone(liveRegistry);
+    futureFr.countries.find((row: { country: string }) => row.country === 'FR').verification.liveEvidence.sevenDayWindowUtc =
+      '2026-12-21/2026-12-28';
+    assert.equal(evaluatePerCountryGates({ ...week2Input, registry: futureFr }).widerActivationBlocked, true);
+  });
+
   it('reaches production go only when live_production mode and all three separate evidence slots are verified', () => {
     const result = evaluatePilotDecision(livePilot);
 
