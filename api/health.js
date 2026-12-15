@@ -680,6 +680,7 @@ const STANDALONE_KEYS = {
   foodPricesIbge: 'economic:food-prices:ibge:v1',
   foodPricesGastat: 'economic:food-prices:gastat:v1',
   foodPricesInsee: 'economic:food-prices:insee:v1',
+  foodPricesMic: 'economic:food-prices:mic:v1',
 
   worldCpiImf:           'seed-meta:economic:world-cpi-imf',
   worldCpiEurostat:      'seed-meta:economic:world-cpi-eurostat',
@@ -2545,6 +2546,12 @@ const SEED_META = {
     activationKey: 'seed-activated:economic:food-prices-insee',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 12060, activationKey: 'seed-activated:economic:food-prices-insee' },
   },
+  foodPricesMic: {
+    key: 'seed-meta:economic:food-prices-mic',
+    maxStaleMin: 64800,
+    activationKey: 'seed-activated:economic:food-prices-mic',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12568, activationKey: 'seed-activated:economic:food-prices-mic' },
+  },
   worldCpiImf: {
     key: 'seed-meta:economic:world-cpi-imf',
     maxStaleMin: 4320,
@@ -3248,7 +3255,7 @@ const ON_DEMAND_KEYS = new Set([
   'foodPricesFewssd', 'foodPricesFewsss', 'foodPricesFewsye', 'foodPricesFewsht',
   'foodPricesTwmoa', 'foodPricesGeostat', 'foodPricesPricecatcher', 'foodPricesMcba',
   'foodPricesCso', 'foodPricesStatec', 'foodPricesFoagfruit', 'foodPricesFoagegg', 'foodPricesFoagmilk',
-  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesGastat', 'foodPricesInsee',
+  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesGastat', 'foodPricesInsee', 'foodPricesMic',
   'regionalEnergyPgcb',
   'regionalEnergyPetrobangla',
   'regionalEnergyNiso',
@@ -3677,6 +3684,7 @@ const ACTIVATION_MARKERS = {
   foodPricesIbge: SEED_META.foodPricesIbge.activationKey,
   foodPricesGastat: SEED_META.foodPricesGastat.activationKey,
   foodPricesInsee: SEED_META.foodPricesInsee.activationKey,
+  foodPricesMic: SEED_META.foodPricesMic.activationKey,
 
   torontoTfs: SEED_META.torontoTfs.activationKey,
   torontoTps: SEED_META.torontoTps.activationKey,
