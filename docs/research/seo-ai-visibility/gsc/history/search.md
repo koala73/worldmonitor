@@ -158,4 +158,3 @@ AI columns before 2026-05 read n/a because Google did not measure them, not beca
 | https://www.worldmonitor.app/blog/ | blog | 2460 | 7 |
 | https://www.worldmonitor.app/blog/posts/osint-for-everyone-open-source-intelligence-democratized/ | blog | 2374 | 237 |
 | https://www.worldmonitor.app/crises/myanmar-civil-war/ | crises | 2259 | 14 |
-

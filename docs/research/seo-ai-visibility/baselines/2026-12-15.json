@@ -28,6 +28,7 @@
           "label": "28d",
           "startDate": "2026-11-17",
           "endDate": "2026-12-14",
+          "declaredPages": 810,
           "metrics": {
             "indexedPages": 785,
             "impressions": 997414,
@@ -40,6 +41,7 @@
           "label": "90d",
           "startDate": "2026-09-16",
           "endDate": "2026-12-14",
+          "declaredPages": 810,
           "metrics": {
             "indexedPages": 785,
             "impressions": 1872016,
@@ -1897,58 +1899,59 @@
   "opportunities": [
     {
       "priority": 1,
-      "title": "Find out why brand searches click through less often",
-      "evidence": "Search Console 28d brand CTR fell from 59.7% (2026-10-06 to 2026-11-02) to 56.5% (2026-10-13 to 2026-11-09) while brand impressions rose from 62,770 to 68,241 and brand position moved from 1.24 to 1.31. The query \"world monitor\" fell from 68.4% (18,817 of 27,492) to 63.3% (19,479 of 30,789). The site CTR fell from 16.7% to 14.3% as impressions rose 23.2%: at the earlier week's brand, non-brand and anonymized CTRs, this week's mix gives 15.3%, so the mix explains 1.3 of the 2.3 points and lower CTR inside each segment, led by brand, explains the rest.",
-      "experiment": "By hand, compare the result Google shows for \"world monitor\" with the homepage title and description, and look for a same-name site, sitelink change or result feature taking the click. Change one thing at a time and note the date. Do not scrape result pages.",
-      "successCriteria": "From 2026-11-17 the reviewed-query rows for q26 \"world monitor\" and q27 \"worldmonitor\" are reported every week, and q26 returns to a 28d CTR of at least 68% at position 1.3 or better.",
+      "title": "Keep branded search CTR high on the primary brand queries",
+      "evidence": "In the 28 days to 2026-12-14, Search Console site-wide brand CTR is 63.7% (31,991 clicks on 50,198 impressions at position 1.38). Reviewed query q01 \"world monitor\" is at 66.7% CTR (13,045 of 19,572 at position 1.20) and q02 \"worldmonitor\" is at 54.7% CTR (4,783 of 8,737 at position 1.20).",
+      "experiment": "By hand, compare the result Google shows for \"world monitor\" and \"worldmonitor\" with the homepage title, description, and sitelinks, and look for a same-name site or SERP feature absorbing brand clicks. Change one element at a time and record the date. Do not scrape result pages.",
+      "successCriteria": "The reviewed-query rows for q01 \"world monitor\" and q02 \"worldmonitor\" remain reported every week, with q01 reaching a 28d CTR of at least 68% at position 1.3 or better and q02 rising above 60%.",
       "queryIds": [
-        "q21"
+        "q01",
+        "q02"
       ]
     },
     {
       "priority": 2,
-      "title": "Get the declined documentation pages indexed or retired",
-      "evidence": "Search Console indexes 345 of the 411 declared documentation URLs (83.9%): 51 crawled and declined, 11 discovered but not crawled, 4 unknown to Google. That is 51 of the site's 53 crawled-and-declined HTML pages; every other family with more than 20 URLs is above 94%. Site-wide, 896 of 972 declared HTML pages are indexed. Bing reports 1,613 URLs in its index, but it counts every URL it holds, not the declared set, so the two numbers are not comparable.",
-      "experiment": "List the 51 crawled-and-declined documentation URLs from the URL Inspection results, then merge, improve or noindex each one, and keep the sitemap to the pages that remain.",
-      "successCriteria": "The Documentation page-family row shows indexed pages rising from 345 toward the declared count, and the site indexedPages rises from 896, with no indexed page lost in other families.",
+      "title": "Get the remaining declined documentation pages indexed or retired",
+      "evidence": "After the documentation sitemap narrowed to 187 declared URLs, Search Console indexes 172 of 187 documentation pages (92.0%): 14 crawled and declined, and 1 excluded by a noindex tag. Those 14 pages account for two-thirds of the site's 21 crawled-and-declined HTML URLs; every other family with more than 20 URLs is above 95% indexed. Site-wide, 785 of 810 declared HTML pages (96.9%) are indexed.",
+      "experiment": "Audit the 14 crawled-and-declined documentation URLs and the 1 noindex-excluded documentation URL from the 2026-12-15 URL Inspection results, then strengthen, consolidate, or remove each from the docs sitemap.",
+      "successCriteria": "The Documentation page-family row rises from 172 of 187 indexed (92.0%) toward at least 98% of the declared documentation corpus, reducing site-wide crawled-and-declined HTML pages from 21 without losing indexed pages in other families.",
       "queryIds": [
-        "q05",
-        "q14",
-        "q22"
+        "q23"
       ]
     },
     {
       "priority": 3,
-      "title": "Rank for \"global conflict tracker\" with a page built for it",
-      "evidence": "On 2026-11-13, \"global conflict tracker\" had 499 Search Console impressions and 1 click in the 28 days to 2026-11-12, at position 8.8 (810 impressions at 12.2 over 90 days). Google splits it between the homepage (position 9.4) and the best-global-conflict-trackers-2026 blog post (11.6). The reviewed q08 \"live geopolitical crisis tracker with sources\" was not reported in either window.",
-      "experiment": "Make one page the answer: name the job in the crises hub title and heading, link it from the homepage and the trackers post, and keep the post as the comparison.",
-      "successCriteria": "The reviewed-query row for q33 \"global conflict tracker\" reaches position 5 or better with at least 2% CTR over 28d.",
+      "title": "Rank in the top 5 for \"global conflict tracker\" and live-war queries",
+      "evidence": "In the 28 days to 2026-12-14, q09 \"global conflict tracker\" earned 1,696 impressions and 19 clicks (1.1% CTR, position 7.78), q10 \"what wars are going on right now\" earned 2,014 impressions and 19 clicks (0.9% CTR, position 3.79), and q17 \"world conflict tracker\" earned 131 impressions and 2 clicks (1.5% CTR, position 18.08). DataForSEO Labs also reports Google AI Overview citations for /crises/ on both q09 and q17.",
+      "experiment": "Strengthen /crises/ as the canonical live conflict tracker with clear headings, scannable active-conflict summaries, and internal links from the homepage and comparison articles while keeping comparison posts distinct.",
+      "successCriteria": "The reviewed-query row for q09 \"global conflict tracker\" reaches position 5.0 or better with at least 2% CTR over 28d, q10 \"what wars are going on right now\" rises above 2% CTR, and q17 \"world conflict tracker\" moves into the top 10.",
       "queryIds": [
-        "q08"
+        "q09",
+        "q10",
+        "q17"
       ]
     },
     {
       "priority": 4,
-      "title": "Close the gap between Perplexity and GPT in AI answers",
-      "evidence": "The first weekly answerrank run (2026-11-11) named World Monitor in 13 of 195 model answers. Perplexity named it in 7 of 39 and cited worldmonitor.app in 18 of 39; GPT with web search named it in 0 of 39 and cited it in 4 of 39, and searched in only 19 of 39. Umami counted 71 Perplexity, 10 Claude and 6 ChatGPT visitor-days from 2026-10-13 to 2026-11-09, against 72,938 from search.",
-      "experiment": "For the questions GPT answered with search but without World Monitor, list the pages it cited and make the matching first-party page state the comparison those pages make, with dated sources. Rerun nothing by hand; the weekly answerrank run measures the change.",
-      "successCriteria": "The ChatGPT and Perplexity visitor-days in the scorecard's referral row rise above 6 and 71 per 28 days, and the weekly answerrank snapshot reports GPT web answers citing worldmonitor.app more than 4 of 39 times without a declined verdict.",
+      "title": "Close the gap between Perplexity and GPT in AI answers and grow AI referrals",
+      "evidence": "Under the 24-question answerrank contract (72 answers per variant; inputs digest sha256:936bab0a3c9d004f521e5c8ace378096b5466d06ab39d991555fc9f9987f1e14), the 2026-12-15 run named World Monitor in 56 of 360 answers (15.6%) and cited worldmonitor.app in 73 of 216 web-enabled answers (33.8%). Perplexity named it in 25 of 72 (34.7%) and cited it in 33 of 72 (45.8%), whereas GPT +web named it in 9 of 72 (12.5%), searched in 37 of 72 (51.4%), and cited it in 15 of 72 (20.8%). Over the 28 days to 2026-12-14, the scorecard referral rows report 3,783 ChatGPT sessions and 92 Perplexity sessions (Umami referrer-family totals: 3,786 ChatGPT and 94 Perplexity visitor-days).",
+      "experiment": "For buyer questions where GPT +web searched without naming or citing World Monitor, inspect the cited third-party pages and ensure the matching first-party comparison, category, and methodology pages state those facts directly with dated sources. Measure changes only through the weekly answerrank run.",
+      "successCriteria": "Under the 24-question answerrank contract (sha256:936bab0a3c9d004f521e5c8ace378096b5466d06ab39d991555fc9f9987f1e14), GPT +web web-answer citation rate rises above 25% (from 20.8%, 15 of 72) without a declined verdict, and 28d AI referral traffic grows past 3,783 ChatGPT sessions / 92 Perplexity sessions in the scorecard (and above 3,786 / 94 visitor-days in umami/).",
       "queryIds": [
-        "q01",
-        "q02",
-        "q12"
+        "q06",
+        "q07",
+        "q16"
       ]
     },
     {
       "priority": 5,
-      "title": "Index the developer pages that branded API and MCP searches land on",
-      "evidence": "Search Console indexes 3 of the 4 declared developer/MCP URLs (one crawled and declined); the family had 193 impressions and 10 clicks in the 28 days to 2026-11-09, down from 14 clicks the week before. On 2026-11-13, \"world monitor api\" had 142 impressions and 84 clicks over 90 days and \"world monitor mcp\" 108 and 63, both near position 1, while the long developer queries q11-q15 were never reported.",
-      "experiment": "Find the declined developer/MCP URL in the URL Inspection results and fix or retire it, and link /docs/api-reference and /docs/mcp-overview from every developer page.",
-      "successCriteria": "The Developer / MCP page-family row shows 4 of 4 indexed, and from 2026-11-17 the reviewed-query rows for q28 \"world monitor api\" and q29 \"world monitor mcp\" are reported every week.",
+      "title": "Improve ranking for branded MCP and Pro evaluation searches",
+      "evidence": "All 4 of 4 declared Developer / MCP URLs are now indexed (retiring the earlier 3-of-4 indexing goal), and q03 \"world monitor api\" holds position 1.00 (18 impressions, 11 clicks, 61.1% CTR over 28d). However, q04 \"world monitor mcp\" averages position 12.50 (30 impressions, 16 clicks, 53.3% CTR) and q05 \"world monitor pro\" averages position 16.50 (26 impressions, 2 clicks, 7.7% CTR), leaving high-intent developer and pricing queries off page one.",
+      "experiment": "Strengthen internal links, page titles, and structured metadata pointing to /docs/mcp-overview, /agent/, and /pro from the homepage, docs navigation, and developer hub so canonical pages rank in the top 3 for branded MCP and Pro queries.",
+      "successCriteria": "All 4 declared Developer / MCP URLs stay indexed, q03 \"world monitor api\" holds position 1.5 or better, q04 \"world monitor mcp\" improves from position 12.50 to position 3.0 or better over 28d, and q05 \"world monitor pro\" improves from position 16.50 to position 3.0 or better with at least 25% CTR.",
       "queryIds": [
-        "q11",
-        "q12",
-        "q24"
+        "q03",
+        "q04",
+        "q05"
       ]
     }
   ],
