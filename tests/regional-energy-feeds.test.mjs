@@ -181,6 +181,17 @@ describe('regional energy source observations', () => {
     assert.ok(rows.some(r => r.metric === 'exchange.net' && r.value < 0));
   });
 
+  it('skips blank ONS cells and keeps the other measurements for that hour', () => {
+    const header = 'id_subsistema;nom_subsistema;din_instante;val_gerhidraulica;val_gertermica;val_gereolica;val_gersolar;val_carga;val_intercambio';
+    const row = (hour, thermal) => `SIN;SISTEMA INTERLIGADO NACIONAL;2026-12-11 ${hour}:00:00;60000.5;${thermal};17000.25;0.0;83000.75;-1.5`;
+    const points = parseOns([header, row('00', ''), row('01', '  '), row('02', '9000.5')].join('\n'));
+    assert.deepEqual(points.filter(p => p.metric === 'generation.thermal').map(p => [p.period, p.value]), [['2026-12-11T05:00:00.000Z', 9000.5]]);
+    assert.equal(points.filter(p => p.metric === 'demand').length, 3);
+    assert.equal(points.filter(p => p.metric === 'generation.solar' && p.value === 0).length, 3);
+    assert.throws(() => parseOns([header, row('00', 'n/d')].join('\n')), /Invalid energy measurement/);
+    assert.throws(() => parseOns([header, 'SIN;SISTEMA INTERLIGADO NACIONAL;2026-12-11 00:00:00;;;;;;'].join('\n')));
+  });
+
   it('reads ANP monthly trade in cubic metres without mixing products or USD revenue', () => {
     const rows = parseAnpTrade(fixture('anpTradeCsv.csv'));
     assert.ok(rows.some(r => r.metric === 'fuel.imports' && r.value === 1397657.37 && r.period === '2026-05'));
