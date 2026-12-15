@@ -255,3 +255,16 @@ it('syncs skipped rows after recovery and preserves rolling bounds when clients 
     options([...rows, pin('new', now + 2)], now + 2));
   assert.deepEqual(sync.changes.map(c => c.incidentId + ':' + c.changeType).sort(), ['b:upsert', 'edge:removed', 'new:upsert']);
 });
+
+it('tracks later-page removals and unseen revisions through paginated sync from page one', async () => {
+  const rows = [pin('a', now), pin('b', now - 1), pin('c', now - 2)];
+  const first = await executeListIncidents({ ...queryDefaults, pageSize: 1 }, options(rows));
+  const rest = await executeListIncidents({ ...queryDefaults, cursor: first.nextCursor }, options(rows));
+  assert.deepEqual(rest.incidents.map(r => r.id), ['b', 'c']);
+  const live = options([rows[0]!, rows[2]!], now + 1);
+  const delta = await executeListIncidentChanges({ ...filters, checkpoint: first.syncCheckpoint, pageSize: 1 }, live);
+  assert.deepEqual(delta.changes.map(c => [c.incidentId, c.changeType]), [['c', 'upsert']]);
+  const last = await executeListIncidentChanges({ ...filters, checkpoint: delta.nextCheckpoint, pageSize: 1 }, live);
+  assert.deepEqual(last.changes.map(c => [c.incidentId, c.changeType]), [['b', 'removed']]);
+  assert.deepEqual((await executeListIncidentChanges({ ...filters, checkpoint: last.nextCheckpoint }, live)).changes, []);
+});

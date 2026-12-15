@@ -551,8 +551,12 @@ export async function prepareIncidentChangeBatch(
   const previous = new Map<string, Member>();
   if (checkpoint.membership) {
     const entries = await readMembership(checkpoint.membership, 'checkpoint');
-    for (const entry of entries.slice(0, checkpoint.deliveredThrough)) {
-      if (entry[0]) previous.set(entry[0], entry);
+    // A client may keep page one's checkpoint while appending later pages.
+    // Keep unseen IDs for removals, but never acknowledge a revision until
+    // delivered. The internal -1 survives delta pagination (0 is legacy).
+    const delivered = checkpoint.deliveredThrough ?? entries.length;
+    for (const [index, entry] of entries.entries()) {
+      if (entry[0]) previous.set(entry[0], index < delivered ? entry : [entry[0], -1]);
     }
   } else if (!checkpoint.timeField && checkpoint.matchedIds) {
     // #12561 bootstraps webhooks with exact IDs only. Upgrade unchanged rows

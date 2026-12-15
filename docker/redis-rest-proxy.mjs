@@ -731,6 +731,16 @@ const SEED_LOCK_RENEW_SCRIPT = [
   "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
   "return {1, ''}",
 ].join('\n');
+const SEED_LOCK_FENCED_PAIR_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  "if current ~= ARGV[1] then return {0, current or ''} end",
+  "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
+  "redis.call('MSET', KEYS[2], ARGV[3], KEYS[3], ARGV[4])",
+  "redis.call('EXPIRE', KEYS[2], ARGV[5])",
+  "redis.call('EXPIRE', KEYS[3], ARGV[5])",
+  "return {1, ''}",
+].join('\n');
+
 const SEED_LOCK_FENCED_SET_SCRIPT = [
   "local current = redis.call('GET', KEYS[1])",
   'if current ~= ARGV[1] then',
@@ -1168,6 +1178,7 @@ const ALLOWED_EVAL_SCRIPTS = new Set([
   LEGACY_COMPARE_AND_DELETE_SCRIPT,
   SEED_LOCK_RENEW_SCRIPT,
   SEED_LOCK_FENCED_SET_SCRIPT,
+  SEED_LOCK_FENCED_PAIR_SCRIPT,
   CABLE_HEALTH_REPAIR_SCRIPT,
   WEBHOOK_OWNER_INDEX_REMOVE_EXPIRED_SCRIPT,
   SOURCE_RETRY_CLAIM_SCRIPT,

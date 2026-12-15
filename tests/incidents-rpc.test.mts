@@ -700,7 +700,7 @@ describe('Incidents RPC — pagination, resumable sync, and cursor/checkpoint in
     assert.equal(changeById.get('inc-update')?.changeType, 'upsert');
     assert.equal(changeById.get('inc-move-in')?.changeType, 'upsert');
     assert.equal(changeById.get('inc-late')?.changeType, 'upsert');
-    assert.equal(changeById.has('inc-withdraw'), false, 'page one never delivered the withdrawn row');
+    assert.equal(changeById.get('inc-withdraw')?.changeType, 'withdrawn');
     assert.equal(changeById.get('inc-move-out')?.changeType, 'removed');
 
     for (const change of changesRes.changes) {
