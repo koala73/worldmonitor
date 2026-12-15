@@ -21,8 +21,8 @@ for (const { code, nom, centre, departement, region, surface } of rows) {
   departments.get(departement.code).communes.push([code, nom, lat, lon, radius]);
 }
 if (departments.size !== 101 || seen.size < 34000) throw new Error('Incomplete commune export');
-const lines = [...departments.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, dept]) => {
-  dept.communes.sort(([a], [b]) => a.localeCompare(b));
+const lines = [...departments.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr-FR')).map(([, dept]) => {
+  dept.communes.sort(([a], [b]) => a.localeCompare(b, 'fr-FR'));
   return JSON.stringify(dept);
 });
 writeFileSync(new URL('./shared/france-communes.json', import.meta.url), '[\n' + lines.join(',\n') + '\n]\n');

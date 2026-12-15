@@ -515,6 +515,8 @@ export function classifyReport(
   const incidentClass = detectIncidentClass(normText, title);
   const impact = extractObservableImpact(report, normText, incidentClass === 'transport_disruption');
 
+  const observedWeatherImpact = incidentClass === 'hazard_weather' &&
+    /\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?|prives? de courant)\b/.test(title);
   let inclusion: InclusionDecision;
   if (!validTitle) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Missing or invalid headline.' };
@@ -565,13 +567,13 @@ export function classifyReport(
       reason: 'Correction report included to update incident metadata or location without changing identity.',
     };
   } else if (
-    (incidentClass === 'hazard_weather' && FRENCH_WEATHER_BACKGROUND_RE.test(title) &&
-      !/\b(?:vigilance|alerte|evacuee?s?|inondee?s?)\b/.test(title)) ||
+    (incidentClass === 'hazard_weather' && !observedWeatherImpact && FRENCH_WEATHER_BACKGROUND_RE.test(title) &&
+      !/\b(?:vigilance|alerte)\b/.test(title)) ||
     (incidentClass === 'unknown' && (combined !== normText || /\b(?:malaise|fermee? administrativement|quels numeros appeler|comment .{0,40}prepare|accuse d.avoir|depuis deux mois)\b/.test(title)))
   ) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Background coverage without an active public-safety event.' };
   } else if (PLANNED_ACTION_RE.test(normText) ||
-    (SCHEDULE_RE.test(normText) && (incidentClass !== 'unknown' || hasObservableConsequence(impact)))) {
+    (!observedWeatherImpact && SCHEDULE_RE.test(normText) && (incidentClass !== 'unknown' || hasObservableConsequence(impact)))) {
     inclusion = {
       included: true,
       reportKind: 'planned_action',

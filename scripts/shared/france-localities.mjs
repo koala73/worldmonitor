@@ -1,7 +1,16 @@
 // Only the offline producer loads commune data. No API request or client bundle needs it.
+import centroids from '../data/country-centroids.json' with { type: 'json' };
 import departments from './france-communes.json' with { type: 'json' };
 
 const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
+// These French names also denote prominent foreign cities. Require evidence
+// of the French department even if there is just one domestic match.
+const internationalNames = new Set(['brest', 'vienne', 'valence']);
+const regionNames = new Intl.DisplayNames(['fr'], { type: 'region' });
+const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT']);
+const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code))
+  .map(code => normalize(regionNames.of(code)).replace(/[^a-z'-]+/g, ' ').trim());
+const foreignContext = new RegExp('\\b(?:en|au|aux) (?:' + foreignNames.join('|') + '|belarus)\\b');
 const index = new Map();
 for (const { name, region, communes } of departments) {
   for (const [inseeCode, label, latitude, longitude, uncertaintyRadiusKm] of communes) {
@@ -19,6 +28,8 @@ const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord
 
 export function stripNearbyCities(text) {
   return text.replace(NEARBY, ' ')
+    // The cities expanding a line acronym describe its route, not a derailment site.
+    .replace(/\bligne [A-Z]{2,8} \(\p{Lu}[\p{L}'’]+(?:[-–]\p{Lu}[\p{L}'’]+){2,}\)/gu, 'ligne')
     // A prison name can include the regional hub as well as its actual commune.
     .replace(/\b(?:prison|centre pénitentiaire) de Lille-Annœullin/giu, 'prison d’Annœullin');
 }
@@ -26,7 +37,7 @@ export function stripNearbyCities(text) {
 export function frenchLocality(text) {
   const context = ' ' + normalize(text).replace(/[^a-z'-]+/g, ' ') + ' ';
   // French-language articles can describe foreign events in namesake cities.
-  if (/\b(?:en allemagne|en belgique|en suisse|au canada|aux etats-unis|en espagne|en italie|en chine|en colombie|au royaume-uni)\b/.test(context)) return undefined;
+  if (foreignContext.test(context)) return undefined;
   const matches = new Map();
   for (const match of text.matchAll(PLACE)) {
     const prefix = text.slice(0, match.index);
@@ -34,9 +45,11 @@ export function frenchLocality(text) {
     const name = match[1];
     const after = text.slice(match.index + match[0].length);
     if (!match[0].slice(0, -name.length).trim().match(/(?:à|de|d['’])$/iu) && !/^\s*[.:]/.test(after)) continue;
-    const choices = index.get(normalize(name));
+    const key = normalize(name);
+    const choices = index.get(key);
     if (!choices) continue;
     const qualified = choices.filter(c => context.includes(' ' + normalize(c.department) + ' '));
+    if (internationalNames.has(key) && qualified.length !== 1) continue;
     const selected = qualified.length === 1 ? qualified[0] : choices.length === 1 ? choices[0] : null;
     if (selected) matches.set(selected.inseeCode, selected);
   }

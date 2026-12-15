@@ -299,13 +299,14 @@ function pickBestLocation(
 }
 
 // Different kinds of violence in the same municipality are not corroboration.
-function securitySubject(title: string): string | undefined {
+function securitySubjects(title: string): string[] {
+  const subjects: string[] = [];
   const text = normalizeIncidentText(title);
-  if (/\b(?:braquage|vol a main armee)\b/.test(text)) return 'robbery';
-  if (/\b(?:bombe|colis suspect)\b/.test(text)) return 'bomb';
-  if (/\b(?:couteau|arme blanche|poignard\w*)\b/.test(text)) return 'stabbing';
-  if (/\b(?:fusillade|coups? de feu|ouvert le feu|ouvre le feu|tirs?|fusil|par balle)\b/.test(text)) return 'shooting';
-  return undefined;
+  if (/\b(?:braquage|vol a main armee)\b/.test(text)) subjects.push('robbery');
+  if (/\b(?:bombe|colis suspect)\b/.test(text)) subjects.push('bomb');
+  if (/\b(?:couteau|arme blanche|poignard\w*)\b/.test(text)) subjects.push('stabbing');
+  if (/\b(?:fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|tirs?|fusil|par balle)\b/.test(text)) subjects.push('shooting');
+  return subjects;
 }
 
 function locationsCompatible(
@@ -713,9 +714,9 @@ export class IncidentTracker {
             !inc.sources.every(source => source.isLowConfidenceSignal)) {
           if (classified.incidentClass === 'unknown' || inc.incidentClass === 'unknown') continue;
           if (classified.incidentClass === 'security_threat') {
-            const incoming = securitySubject(report.title);
-            const existing = securitySubject(inc.title);
-            if (incoming && existing && incoming !== existing) continue;
+            const incoming = securitySubjects(report.title);
+            const existing = securitySubjects(inc.title);
+            if (incoming.length && existing.length && !incoming.some(subject => existing.includes(subject))) continue;
           }
         }
         if (!isCorrectionOrDenial) {

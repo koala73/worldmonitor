@@ -89,3 +89,9 @@ it('rejects background stories even when the excerpt contains incident cues', ()
   assert.equal(warning.inclusion.included, true);
   assert.equal(classify('Strasbourg. Grève des trains pour la prime canicule').incidentClass, 'transport_disruption');
 });
+
+it('retains observed storm impacts when recovery is forecast', () => {
+  const storm = classify('Tempête à Nice : un mort, reprise du trafic prévue demain');
+  assert.equal(storm.inclusion.reportKind, 'current_incident');
+  assert.equal(storm.incidentClass, 'hazard_weather');
+});

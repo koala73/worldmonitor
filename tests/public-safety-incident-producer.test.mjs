@@ -392,6 +392,12 @@ test('French places come from event evidence, including department disambiguatio
     ['à Samatan dans le Gers', 'Samatan'], ['à Lafrançaise', 'Lafrançaise'],
     ['dans le tunnel de Toulon', 'Toulon'], ['Essonne : évacuation à Grigny', 'Grigny'],
     ['à Paris, dans le quartier de Strasbourg-Saint-Denis', 'Paris'],
+    ['à Paris dans le quartier de Strasbourg-S', 'Paris'],
+    ['à Montauban sur la ligne POLT (Paris-Orléans-Limoges-Toulouse)', 'Montauban'],
+    ['à Brest en Biélorussie', null], ['à Vienne (Autriche)', null],
+    ['à Vienne en Autriche', null], ['à Montauban au Canada', null],
+    ['à Brest', null], ['à Vienne', null],
+    ['à Brest dans le Finistère', 'Brest'], ['à Vienne en Isère', 'Vienne'],
     ['à Grigny', null], ['à la gare de Lyon', null], ['à New York', null],
     ['au sud de Toulouse', null], ['à la suite de travaux', null],
   ]) {
@@ -455,4 +461,16 @@ test('coverage separates located classes and ignores later revocation and unloca
   }));
   const coverage = await new RedisIncidentDataSource().loadSnapshot(now, { includeRecords: false });
   assert.deepEqual([...coverage.sourceObservations.get(report.sourceId).locatedByClass], [['hazard_weather', weather.sourcePublishedAt]]);
+});
+
+test('a robbery and a shooting can describe the same incident in either report order', async () => {
+  const sources = ['Ouest-France', 'Le Progrès'];
+  const titles = ['Braquage à Paris : un homme ouvre le feu', 'Des coups de feu à Paris'];
+  for (const ordered of [titles, titles.toReversed()]) {
+    const rows = ordered.map((title, i) => ({ ...report, reportId: String(i), title, sourceId: sources[i],
+      canonicalUrl: i ? 'https://www.leprogres.fr/local' : report.canonicalUrl }));
+    const { store } = await produceIncidents(reader(rows, null, [], { sources }), now);
+    assert.equal(store.incidents.length, 1);
+    assert.equal(store.incidents[0].confidence, 'corroborated');
+  }
 });
