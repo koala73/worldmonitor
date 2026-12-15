@@ -183,6 +183,9 @@ describe('France public safety pilot validation harness (#12543)', () => {
     assert.ok(candidate.servedAt);
     assert.equal(parseTimestampMs(candidate.servedAt), 8640000000000000);
     assert.equal(parseTimestampMs('+275760-02-30T00:00:00.000Z'), null);
+    assert.equal(parseTimestampMs('+002026-12-07T08:00:00.000Z'), Date.parse('2026-12-07T08:00:00Z'));
+    assert.equal(parseTimestampMs('+002026-02-29T08:00:00Z'), null);
+    assert.equal(parseTimestampMs('+002024-02-29'), Date.parse('2024-02-29'));
     const location = { ...devReference.events[0].locality };
     location.latitude += 25.004 * 180 / (Math.PI * 6371);
     const diag = analyzeCountryDiagnostics({ spec, referenceSet: devReference, country: 'FR',
@@ -363,7 +366,24 @@ describe('France public safety pilot validation harness (#12543)', () => {
     assert.equal(evaluated.perCountry.DE.recommendedAction, 'activate');
     assert.equal(stageCountryActivation(liveRegistry, 'DE', 'active', week2Input).allowed, true);
 
+    const baseline = week2Input.franceBaselineReport;
+    const reordered = {
+      ...baseline,
+      referenceIds: [...baseline.referenceIds].reverse(),
+      referenceIdentities: [...baseline.referenceIdentities].reverse(),
+      scoringIdentities: [...baseline.scoringIdentities].reverse(),
+    };
+    assert.equal(checkFranceRegression({ baselineFrReport: reordered, currentFrReport: week2DevReport.perCountry.FR }).evaluated, true);
+    const changedEvents = shiftEvents(devReference.events, 7);
+    changedEvents[0] = { ...changedEvents[0], adjudicatedMatchIds: ['different'] };
+    const relabeled = evaluateBenchmark({
+      spec: week2Spec, referenceSet: { ...devReference, events: changedEvents },
+      candidates: shiftEvents(baselineFixture.candidates, 7), observationWindows: pilotFixture.observationWindows,
+    }).perCountry.FR;
     for (const franceBaselineReport of [
+      { ...baseline, referenceIds: ['replacement', ...baseline.referenceIds.slice(1)] },
+      { ...baseline, referenceIds: [...baseline.referenceIds].reverse() },
+      relabeled,
       undefined,
       evaluatePilotDecision(livePilot).baseline.dev,
       { ...week2Input.franceBaselineReport, precision: { rate: null } },

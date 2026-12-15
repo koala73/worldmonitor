@@ -230,9 +230,15 @@ export function checkFranceRegression({ baselineFrReport, currentFrReport, toler
 
   // An earlier pilot approval remains valid, but the regression comparison
   // must cover the same France dev sample in the current scoring week.
+  const sample = report => JSON.stringify(report.referenceIds.map((id, i) =>
+    [id, report.referenceIdentities[i], report.scoringIdentities[i]]).sort(([a], [b]) => a.localeCompare(b)));
   const comparable = [baselineFrReport, currentFrReport].every(report =>
     report?.country === 'FR' && report.split === 'dev' && report.observationStatus === 'observed'
-    && Array.isArray(report.referenceIdentities) && report.referenceIdentities.length > 0
+    && Array.isArray(report.referenceIds) && report.referenceIds.length > 0
+    && new Set(report.referenceIds).size === report.referenceIds.length
+    && [report.referenceIds, report.referenceIdentities, report.scoringIdentities].every(values =>
+      Array.isArray(values) && values.length === report.referenceIds.length
+      && values.every(value => typeof value === 'string' && value.trim()))
     && Object.keys(deltas).every(metric => {
       const rate = report[metric]?.rate;
       return Number.isFinite(rate) && rate >= 0 && rate <= 1;
@@ -241,8 +247,7 @@ export function checkFranceRegression({ baselineFrReport, currentFrReport, toler
       const start = parseTimestampMs(baselineFrReport[field]);
       return start !== null && start === parseTimestampMs(currentFrReport[field]);
     })
-    && JSON.stringify([...baselineFrReport.referenceIdentities].sort())
-      === JSON.stringify([...currentFrReport.referenceIdentities].sort());
+    && sample(baselineFrReport) === sample(currentFrReport);
   if (!comparable) {
     return { evaluated: false, regressed: false, reasons: ['france_regression_evidence_unavailable'], deltas };
   }

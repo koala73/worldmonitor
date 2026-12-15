@@ -71,8 +71,11 @@ export function parseTimestampMs(value) {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) <= 8.64e15 ? value : null;
   if (typeof value !== 'string') return null;
-  const day = value.match(/^((?:[+-]\d{6}|\d{4})-\d{2}-\d{2})(?:T|$)/)?.[1];
-  if (!day || new Date(day).toJSON()?.slice(0, day.length) !== day) return null;
+  const day = value.match(/^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})(?=T|$)/);
+  if (!day) return null;
+  const date = new Date(day[0]);
+  if (date.getUTCFullYear() !== Number(day[1]) || date.getUTCMonth() + 1 !== Number(day[2])
+    || date.getUTCDate() !== Number(day[3])) return null;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : null;
 }
@@ -400,6 +403,12 @@ export function evaluateBenchmark({
       split: referenceSet.split,
       referenceIds: allCountryRefs.map((ref) => ref.id),
       referenceIdentities: allCountryRefs.map(referenceIdentity),
+      // Regression requires the same scoring inputs, even for relabeled rows
+      // that must still count as the same incident for holdout screening.
+      scoringIdentities: allCountryRefs.map(ref => createHash('sha256').update(JSON.stringify([
+        ref.id, ref.eligible, ref.impact, parseTimestampMs(ref.publishedAt),
+        ref.locality?.latitude, ref.locality?.longitude, [...(ref.adjudicatedMatchIds ?? [])].sort(),
+      ])).digest('hex')),
       publicationIds: allCountryRefs.map(publicationIdentity).filter(Boolean),
       adjudicatedMatchIds: [...new Set(allCountryRefs.flatMap((ref) => ref.adjudicatedMatchIds ?? []))],
       windowStartUtc: spec.window.startUtc,
