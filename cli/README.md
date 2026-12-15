@@ -131,6 +131,12 @@ Data commands map to MCP `tools/call`. `call get_sources` is the sole credential
 - `forecasts` — scenario forecasts (`--domain`, `--region`)
 - `maritime <ISO>` — maritime / port activity for a country
 
+For regional warning references during an NGA outage, run `wm ukho navarea-i`
+for the northeast Atlantic or `wm ukho uk-coastal` for UK coastal warnings.
+Both commands read the [UK Hydrographic Office list](https://msi.admiralty.co.uk/RadioNavigationalWarnings)
+directly without an API key. Output requires a terminal. Check the time of the
+list and consult official broadcasts before making navigation decisions.
+
 MCP and REST:
 
 - `tools` — list every MCP tool (public — no key needed)

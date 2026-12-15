@@ -81,6 +81,23 @@ worldmonitor conflicts --country IR --limit 5        # recent conflict events
 worldmonitor markets --asset_class crypto            # crypto quotes
 ```
 
+## Check regional warnings during an NGA outage
+
+Run one of these commands in a terminal. The CLI reads the [UK Hydrographic Office list](https://msi.admiralty.co.uk/RadioNavigationalWarnings) directly. It needs no WorldMonitor key.
+
+```sh
+wm ukho navarea-i    # Northeast Atlantic
+wm ukho uk-coastal   # UK coastal warnings (WZ)
+```
+
+Check the time UKHO marked the list in force. The CLI withholds lists older than 24 hours. This cutoff is a WorldMonitor precaution. Individual warnings can remain in force for weeks.
+
+The viewer shows references and issue times. It skips summaries, rig lists and notices with time limits it cannot interpret. An unclear cancellation can make the entire list unavailable. A missing reference does not establish safe conditions. Follow [official maritime safety broadcasts](https://msi.admiralty.co.uk/RadioNavigationalWarnings/About).
+
+Open the official list for the text. [UKHO terms](https://www.admiralty.co.uk/terms-and-conditions) restrict redistribution, so the viewer has no export or server cache.
+
+This regional check leaves the NGA API’s `dataAvailable` value, chokepoint scores and cable health unchanged.
+
 ## Any tool, any argument
 
 The curated table stays small on purpose — every registered tool is reachable via `call`, and any unrecognised `--key value` becomes a tool argument, so nothing needs special wiring:

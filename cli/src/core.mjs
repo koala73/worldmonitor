@@ -398,6 +398,9 @@ DASHBOARD
                            Vite dev server instead
                            (--hosted, --port <n>, --no-open, --url <url>)
 
+REGIONAL NAVIGATION WARNINGS (terminal only, no key required)
+  ukho <navarea-i|uk-coastal>  View dated UKHO warning references
+
 DATA COMMANDS (MCP tools/call — need --api-key except call get_sources)
   world                    Live global situation brief
   country <ISO>            AI strategic brief for a country (ISO alpha-2)
