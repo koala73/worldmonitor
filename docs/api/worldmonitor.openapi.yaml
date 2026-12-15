@@ -14077,6 +14077,731 @@ paths:
                                 oneOf:
                                     - $ref: '#/components/schemas/Error'
                                     - $ref: '#/components/schemas/GatewayError'
+    /api/incidents/v1/list-incidents:
+        get:
+            tags:
+                - IncidentsService
+            summary: ListIncidents
+            description: Query deduplicated public safety incidents with geographic, time, category, severity, confidence, and status filters plus coverage metadata. PRO-gated. Requires entitlement tier >= 1.
+            operationId: ListIncidents
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            parameters:
+                - name: eu_only
+                  in: query
+                  description: Restrict to EU-27 member states. Intersects with `countries` when both are set.
+                  required: false
+                  example: true
+                  schema:
+                    type: boolean
+                - name: countries
+                  in: query
+                  description: ISO 3166-1 alpha-2 country codes (up to 50). Intersects with `eu_only`.
+                  required: false
+                  style: form
+                  explode: true
+                  example:
+                      - "US"
+                  schema:
+                    type: array
+                    items:
+                        type: string
+                - name: bbox
+                  in: query
+                  description: Bounding box as "minLon,minLat,maxLon,maxLat" in WGS84 decimal degrees.
+                  required: false
+                  example: "-74.10,40.60,-73.70,40.90"
+                  schema:
+                    type: string
+                - name: lat
+                  in: query
+                  description: Center latitude in decimal degrees [-90, 90] for radius search.
+                  required: false
+                  example: 40.7128
+                  schema:
+                    type: number
+                    format: double
+                - name: lon
+                  in: query
+                  description: Center longitude in decimal degrees [-180, 180] for radius search.
+                  required: false
+                  example: -74.006
+                  schema:
+                    type: number
+                    format: double
+                - name: radius_km
+                  in: query
+                  description: Search radius in kilometers (0 < radius_km <= 5000). Requires lat and lon.
+                  required: false
+                  example: 1.5
+                  schema:
+                    type: number
+                    format: double
+                - name: include_approximate
+                  in: query
+                  description: Include region and multi_area approximate locations in spatial queries.
+                  required: false
+                  example: true
+                  schema:
+                    type: boolean
+                - name: include_unknown_location
+                  in: query
+                  description: Include unknown-location incidents on non-spatial queries (always excluded on bbox/radius).
+                  required: false
+                  example: true
+                  schema:
+                    type: boolean
+                - name: from
+                  in: query
+                  description: Inclusive lower time bound, Unix epoch ms.
+                  required: false
+                  example: "1717200000000"
+                  schema:
+                    type: string
+                    format: int64
+                - name: to
+                  in: query
+                  description: Inclusive upper time bound, Unix epoch ms.
+                  required: false
+                  example: "1717200000000"
+                  schema:
+                    type: string
+                    format: int64
+                - name: time_field
+                  in: query
+                  description: 'Time field to filter and sort by: "occurred_at" (default) or "updated_at".'
+                  required: false
+                  example: "occurred_at"
+                  schema:
+                    type: string
+                - name: categories
+                  in: query
+                  description: Incident classes to include (empty means all classes).
+                  required: false
+                  style: form
+                  explode: true
+                  example:
+                      - "transport_disruption"
+                  schema:
+                    type: array
+                    items:
+                        type: string
+                - name: min_severity
+                  in: query
+                  description: 'Minimum severity threshold: low, medium, high, or critical.'
+                  required: false
+                  example: "medium"
+                  schema:
+                    type: string
+                - name: statuses
+                  in: query
+                  description: 'Lifecycle statuses to include (default: new, developing).'
+                  required: false
+                  style: form
+                  explode: true
+                  example:
+                      - "new"
+                      - "developing"
+                  schema:
+                    type: array
+                    items:
+                        type: string
+                - name: min_confidence
+                  in: query
+                  description: 'Minimum confidence threshold: low_unverified, single_source, corroborated, or confirmed.'
+                  required: false
+                  example: "corroborated"
+                  schema:
+                    type: string
+                - name: page_size
+                  in: query
+                  description: Page size (default 50, max 200).
+                  required: false
+                  example: 25
+                  schema:
+                    type: integer
+                    format: int32
+                - name: cursor
+                  in: query
+                  description: Opaque continuation cursor bound to filters, access scope, and snapshot watermark.
+                  required: false
+                  example: "next-page-token"
+                  schema:
+                    type: string
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "coverage":
+                                    "activeOutageCount": 1
+                                    "degradedCountries":
+                                        - "example"
+                                    "detail": "example"
+                                    "expectedSourceCount": 1
+                                    "filteredOut":
+                                        "approximateLocation": 1
+                                        "restrictedRights": 1
+                                        "revoked": 1
+                                        "unknownLocation": 1
+                                "hasMore": true
+                                "incidents":
+                                    - "confidence": "corroborated"
+                                      "corroboration":
+                                          "families":
+                                              - "example"
+                                          "hasLowConfidenceOnly": true
+                                          "hasOfficialConfirmation": true
+                                          "independentFamilyCount": 1
+                                          "totalReportCount": 1
+                                      "id": "example-id"
+                                      "impact":
+                                          "affectedPopulation": 1
+                                          "closureArea": "example"
+                                          "disruptedServices":
+                                              - "example"
+                                          "durationMinutes": 42
+                                          "evacuation": "example"
+                                      "incidentClass": "transport_disruption"
+                                "nextCursor": "next-page-token"
+                                "retention":
+                                    "measuredLagMs": 1
+                                    "newestAvailableAt": 1717200000000
+                                    "oldestRetrievableAt": 1717200000000
+                                    "retentionDays": 7
+                                    "unavailableIntervals":
+                                        - "from": 1
+                                          "reason": "example"
+                                          "to": 1
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_incidents_v1_ListIncidentsResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/incidents/v1/list-incident-changes:
+        get:
+            tags:
+                - IncidentsService
+            summary: ListIncidentChanges
+            description: Stream ordered incident revisions, withdrawals, and filter-exit removals from a snapshot-to-change sync checkpoint. PRO-gated. Requires entitlement tier >= 1.
+            operationId: ListIncidentChanges
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            parameters:
+                - name: checkpoint
+                  in: query
+                  description: Opaque checkpoint from ListIncidentsResponse.sync_checkpoint or a previous change page.
+                  required: true
+                  example: "example"
+                  schema:
+                    type: string
+                - name: eu_only
+                  in: query
+                  description: Restrict synced incidents to EU-27 member states; must match the checkpoint filter.
+                  required: false
+                  example: true
+                  schema:
+                    type: boolean
+                - name: countries
+                  in: query
+                  description: ISO 3166-1 alpha-2 country codes to filter by; must match the checkpoint filter.
+                  required: false
+                  style: form
+                  explode: true
+                  example:
+                      - "US"
+                  schema:
+                    type: array
+                    items:
+                        type: string
+                - name: bbox
+                  in: query
+                  description: Bounding box as "minLon,minLat,maxLon,maxLat" in decimal degrees; must match the checkpoint filter.
+                  required: false
+                  example: "-74.10,40.60,-73.70,40.90"
+                  schema:
+                    type: string
+                - name: lat
+                  in: query
+                  description: Center latitude in decimal degrees for radius filtering; must be paired with lon and radius_km.
+                  required: false
+                  example: 40.7128
+                  schema:
+                    type: number
+                    format: double
+                - name: lon
+                  in: query
+                  description: Center longitude in decimal degrees for radius filtering; must be paired with lat and radius_km.
+                  required: false
+                  example: -74.006
+                  schema:
+                    type: number
+                    format: double
+                - name: radius_km
+                  in: query
+                  description: Search radius in kilometers (great-circle Haversine); must be paired with lat and lon.
+                  required: false
+                  example: 1.5
+                  schema:
+                    type: number
+                    format: double
+                - name: include_approximate
+                  in: query
+                  description: Include approximate (region or multi_area) locations in spatial bbox/radius queries.
+                  required: false
+                  example: true
+                  schema:
+                    type: boolean
+                - name: include_unknown_location
+                  in: query
+                  description: Include incidents with unknown location precision when no spatial filter is active.
+                  required: false
+                  example: true
+                  schema:
+                    type: boolean
+                - name: categories
+                  in: query
+                  description: Incident classes to include (e.g. civil_unrest, security_threat, transport_disruption).
+                  required: false
+                  style: form
+                  explode: true
+                  example:
+                      - "transport_disruption"
+                  schema:
+                    type: array
+                    items:
+                        type: string
+                - name: min_severity
+                  in: query
+                  description: 'Minimum severity threshold: low, medium, high, or critical.'
+                  required: false
+                  example: "medium"
+                  schema:
+                    type: string
+                - name: statuses
+                  in: query
+                  description: Lifecycle states to include (new, developing, resolved, withdrawn, unknown).
+                  required: false
+                  style: form
+                  explode: true
+                  example:
+                      - "new"
+                      - "developing"
+                  schema:
+                    type: array
+                    items:
+                        type: string
+                - name: min_confidence
+                  in: query
+                  description: 'Minimum confidence threshold: low_unverified, single_source, corroborated, or confirmed.'
+                  required: false
+                  example: "corroborated"
+                  schema:
+                    type: string
+                - name: page_size
+                  in: query
+                  description: Maximum number of changes to return per page (default 50, max 200).
+                  required: false
+                  example: 25
+                  schema:
+                    type: integer
+                    format: int32
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "caughtUp": true
+                                "changes":
+                                    - "changeKind": "example"
+                                      "changeType": "upsert"
+                                      "incident":
+                                          "confidence": "corroborated"
+                                          "corroboration":
+                                              "families":
+                                                  - "example"
+                                              "hasLowConfidenceOnly": true
+                                              "hasOfficialConfirmation": true
+                                              "independentFamilyCount": 1
+                                              "totalReportCount": 1
+                                          "id": "example-id"
+                                          "impact":
+                                              "affectedPopulation": 1
+                                              "closureArea": "example"
+                                              "disruptedServices":
+                                                  - "example"
+                                              "durationMinutes": 42
+                                              "evacuation": "example"
+                                          "incidentClass": "transport_disruption"
+                                      "incidentId": "example-id"
+                                      "occurredAt": 1717200000000
+                                "coverage":
+                                    "activeOutageCount": 1
+                                    "degradedCountries":
+                                        - "example"
+                                    "detail": "example"
+                                    "expectedSourceCount": 1
+                                    "filteredOut":
+                                        "approximateLocation": 1
+                                        "restrictedRights": 1
+                                        "revoked": 1
+                                        "unknownLocation": 1
+                                "hasMore": true
+                                "nextCheckpoint": "example"
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_incidents_v1_ListIncidentChangesResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/incidents/v1/get-incident-coverage:
+        get:
+            tags:
+                - IncidentsService
+            summary: GetIncidentCoverage
+            description: Inspect per-country and per-class source freshness, usable observation time, lag, missing intervals, and active outages. PRO-gated. Requires entitlement tier >= 1.
+            operationId: GetIncidentCoverage
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            parameters:
+                - name: eu_only
+                  in: query
+                  description: Restrict coverage evaluation to EU-27 member states (intersects with countries when both are provided).
+                  required: false
+                  example: true
+                  schema:
+                    type: boolean
+                - name: countries
+                  in: query
+                  description: ISO 3166-1 alpha-2 country codes to evaluate coverage for (defaults to EU-27 when omitted).
+                  required: false
+                  style: form
+                  explode: true
+                  example:
+                      - "US"
+                  schema:
+                    type: array
+                    items:
+                        type: string
+                - name: categories
+                  in: query
+                  description: Incident classes to scope per-class source coverage evaluation.
+                  required: false
+                  style: form
+                  explode: true
+                  example:
+                      - "transport_disruption"
+                  schema:
+                    type: array
+                    items:
+                        type: string
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "countries":
+                                    - "activeOutages":
+                                        - "example"
+                                      "classCoverage":
+                                          - "expectedSources": 1
+                                            "healthySources": 1
+                                            "incidentClass": "transport_disruption"
+                                            "lastUsableContentAt": 1717200000000
+                                            "state": "example"
+                                      "countryCode": "US"
+                                      "expectedSources": 1
+                                      "failedSources": 1
+                                "generatedAt": 1717200000000
+                                "summary":
+                                    "activeOutageCount": 1
+                                    "degradedCountries":
+                                        - "example"
+                                    "detail": "example"
+                                    "expectedSourceCount": 1
+                                    "filteredOut":
+                                        "approximateLocation": 1
+                                        "restrictedRights": 1
+                                        "revoked": 1
+                                        "unknownLocation": 1
+                                "upstreamUnavailable": false
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_incidents_v1_GetIncidentCoverageResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
     /api/infrastructure/v1/list-internet-outages:
         get:
             tags:
@@ -51966,6 +52691,760 @@ components:
                     type: string
                 assetUrl:
                     type: string
+        worldmonitor_incidents_v1_ListIncidentsRequest:
+            type: object
+            properties:
+                euOnly:
+                    type: boolean
+                    description: Restrict to EU-27 member states. Intersects with `countries` when both are set.
+                countries:
+                    type: array
+                    items:
+                        type: string
+                        maxItems: 50
+                        description: ISO 3166-1 alpha-2 country codes (up to 50). Intersects with `eu_only`.
+                    maxItems: 50
+                bbox:
+                    type: string
+                    maxLength: 128
+                    description: Bounding box as "minLon,minLat,maxLon,maxLat" in WGS84 decimal degrees.
+                lat:
+                    type: number
+                    format: double
+                    description: Center latitude in decimal degrees [-90, 90] for radius search.
+                lon:
+                    type: number
+                    format: double
+                    description: Center longitude in decimal degrees [-180, 180] for radius search.
+                radiusKm:
+                    type: number
+                    format: double
+                    description: Search radius in kilometers (0 < radius_km <= 5000). Requires lat and lon.
+                includeApproximate:
+                    type: boolean
+                    description: Include region and multi_area approximate locations in spatial queries.
+                includeUnknownLocation:
+                    type: boolean
+                    description: Include unknown-location incidents on non-spatial queries (always excluded on bbox/radius).
+                from:
+                    type: integer
+                    minimum: 0
+                    format: int64
+                    description: 'Inclusive lower time bound, Unix epoch ms.. Warning: Values > 2^53 may lose precision in JavaScript'
+                to:
+                    type: integer
+                    minimum: 0
+                    format: int64
+                    description: 'Inclusive upper time bound, Unix epoch ms.. Warning: Values > 2^53 may lose precision in JavaScript'
+                timeField:
+                    type: string
+                    maxLength: 32
+                    description: 'Time field to filter and sort by: "occurred_at" (default) or "updated_at".'
+                categories:
+                    type: array
+                    items:
+                        type: string
+                        maxItems: 16
+                        description: Incident classes to include (empty means all classes).
+                    maxItems: 16
+                minSeverity:
+                    type: string
+                    maxLength: 16
+                    description: 'Minimum severity threshold: low, medium, high, or critical.'
+                statuses:
+                    type: array
+                    items:
+                        type: string
+                        maxItems: 8
+                        description: 'Lifecycle statuses to include (default: new, developing).'
+                    maxItems: 8
+                minConfidence:
+                    type: string
+                    maxLength: 32
+                    description: 'Minimum confidence threshold: low_unverified, single_source, corroborated, or confirmed.'
+                pageSize:
+                    type: integer
+                    maximum: 200
+                    minimum: 0
+                    format: int32
+                    description: Page size (default 50, max 200).
+                cursor:
+                    type: string
+                    maxLength: 4096
+                    description: Opaque continuation cursor bound to filters, access scope, and snapshot watermark.
+            description: |-
+                ListIncidentsRequest queries deduplicated public safety incidents with
+                 intersecting geographic, time, category, severity, confidence, and status filters.
+        worldmonitor_incidents_v1_ListIncidentsResponse:
+            type: object
+            properties:
+                incidents:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_incidents_v1_Incident'
+                nextCursor:
+                    type: string
+                syncCheckpoint:
+                    type: string
+                snapshotAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                totalMatched:
+                    type: integer
+                    format: int32
+                hasMore:
+                    type: boolean
+                retention:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentRetentionMeta'
+                coverage:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentCoverageSummary'
+                upstreamUnavailable:
+                    type: boolean
+            description: |-
+                ListIncidentsResponse returns one page of deduplicated incidents with a
+                 snapshot-to-change sync checkpoint and compact coverage metadata.
+        worldmonitor_incidents_v1_Incident:
+            type: object
+            properties:
+                id:
+                    type: string
+                revision:
+                    type: integer
+                    format: int32
+                title:
+                    type: string
+                summary:
+                    type: string
+                originalLanguage:
+                    type: string
+                incidentClass:
+                    type: string
+                    description: civil_unrest, security_threat, transport_disruption, infrastructure_outage, hazard_weather, public_health, industrial_accident, official_advisory, or unknown.
+                severity:
+                    type: string
+                    description: critical, high, medium, low, or unknown.
+                confidence:
+                    type: string
+                    description: confirmed, corroborated, single_source, or low_unverified.
+                corroboration:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentCorroboration'
+                impact:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentImpact'
+                lifecycle:
+                    type: string
+                    description: new, developing, resolved, withdrawn, or unknown.
+                timestamps:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentTimestamps'
+                location:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentLocation'
+                sources:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentSource'
+                tombstone:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentTombstone'
+            description: Incident is one deduplicated public safety incident with revision and provenance.
+        worldmonitor_incidents_v1_IncidentCorroboration:
+            type: object
+            properties:
+                independentFamilyCount:
+                    type: integer
+                    format: int32
+                totalReportCount:
+                    type: integer
+                    format: int32
+                families:
+                    type: array
+                    items:
+                        type: string
+                hasOfficialConfirmation:
+                    type: boolean
+                hasLowConfidenceOnly:
+                    type: boolean
+            description: IncidentCorroboration summarizes independent publisher confirmation.
+        worldmonitor_incidents_v1_IncidentImpact:
+            type: object
+            properties:
+                evacuation:
+                    type: string
+                    description: ordered, advised, none, or unknown.
+                disruptedServices:
+                    type: array
+                    items:
+                        type: string
+                        description: Disrupted infrastructure services (rail, road, air, power, water, telecom, hospital, school, port, public_building).
+                closureArea:
+                    type: string
+                    description: site, district, municipality, corridor, region, cross_border, none, or unknown.
+                durationMinutes:
+                    type: integer
+                    format: int32
+                    description: Duration in minutes, or -1 when unknown.
+                affectedPopulation:
+                    type: integer
+                    format: int32
+                    description: Affected population estimate, or -1 when unknown.
+                fatalities:
+                    type: integer
+                    format: int32
+                    description: Fatalities count, or -1 when unknown.
+                injuries:
+                    type: integer
+                    format: int32
+                    description: Injuries count, or -1 when unknown.
+            description: |-
+                IncidentImpact captures observable disruption and casualty figures.
+                 Negative values (-1) denote unknown counts.
+        worldmonitor_incidents_v1_IncidentTimestamps:
+            type: object
+            properties:
+                occurredAt:
+                    type: integer
+                    format: int64
+                    description: 'Event occurrence time, Unix epoch ms. 0 when unknown.. Warning: Values > 2^53 may lose precision in JavaScript'
+                firstSeenAt:
+                    type: integer
+                    format: int64
+                    description: 'First ingestion time, Unix epoch ms.. Warning: Values > 2^53 may lose precision in JavaScript'
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Last revision update time, Unix epoch ms.. Warning: Values > 2^53 may lose precision in JavaScript'
+                resolvedAt:
+                    type: integer
+                    format: int64
+                    description: 'Resolution time, Unix epoch ms. 0 when unresolved.. Warning: Values > 2^53 may lose precision in JavaScript'
+                withdrawnAt:
+                    type: integer
+                    format: int64
+                    description: 'Withdrawal time, Unix epoch ms. 0 when not withdrawn.. Warning: Values > 2^53 may lose precision in JavaScript'
+                expiresAt:
+                    type: integer
+                    format: int64
+                    description: 'Optional expiry time, Unix epoch ms. 0 when none.. Warning: Values > 2^53 may lose precision in JavaScript'
+            description: |-
+                IncidentTimestamps keeps event occurrence time strictly separate from
+                 revision update time so clients can distinguish late arrivals from recent events.
+        worldmonitor_incidents_v1_IncidentLocation:
+            type: object
+            properties:
+                precision:
+                    type: string
+                    description: point, locality, region, multi_area, or unknown.
+                renderMode:
+                    type: string
+                    description: exact_pin, locality_pin_with_ring, region_overlay, multi_area_overlay, or suppress_pin.
+                label:
+                    type: string
+                countryCode:
+                    type: string
+                    description: Primary ISO 3166-1 alpha-2 country code. Empty when unknown.
+                countryCodes:
+                    type: array
+                    items:
+                        type: string
+                        description: All ISO 3166-1 alpha-2 country codes affected (populated for multi_area).
+                latitude:
+                    type: number
+                    format: double
+                longitude:
+                    type: number
+                    format: double
+                hasCoordinates:
+                    type: boolean
+                uncertaintyRadiusKm:
+                    type: number
+                    format: double
+                approximate:
+                    type: boolean
+                eligibleForPreciseMapQuery:
+                    type: boolean
+                provenance:
+                    type: string
+                    description: provider_geometry, official_notice, gazetteer_disambiguated, multi_place_evidence, conflicting_evidence, or missing.
+                redactedPersonalAddress:
+                    type: boolean
+                conflictNote:
+                    type: string
+                adminCodes:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentAdminCodes'
+                areas:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentArea'
+            description: |-
+                IncidentLocation describes where an incident occurred and how map clients
+                 should render its precision without fabricating false point pins.
+        worldmonitor_incidents_v1_IncidentAdminCodes:
+            type: object
+            properties:
+                countryCode:
+                    type: string
+                nuts1:
+                    type: string
+                nuts2:
+                    type: string
+                nuts3:
+                    type: string
+                inseeCode:
+                    type: string
+                admin1:
+                    type: string
+                admin2:
+                    type: string
+            description: IncidentAdminCodes carries administrative identifiers for an incident location.
+        worldmonitor_incidents_v1_IncidentArea:
+            type: object
+            properties:
+                name:
+                    type: string
+                countryCode:
+                    type: string
+                precision:
+                    type: string
+                    description: point, locality, or region.
+                latitude:
+                    type: number
+                    format: double
+                longitude:
+                    type: number
+                    format: double
+                hasCoordinates:
+                    type: boolean
+                uncertaintyRadiusKm:
+                    type: number
+                    format: double
+                adminCodes:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentAdminCodes'
+            description: IncidentArea represents one affected locality in a multi-area incident.
+        worldmonitor_incidents_v1_IncidentSource:
+            type: object
+            properties:
+                reportId:
+                    type: string
+                source:
+                    type: string
+                publisherFamily:
+                    type: string
+                authority:
+                    type: string
+                    description: official, wire, major_media, local_media, aggregator_signal, or unknown.
+                language:
+                    type: string
+                originalTitle:
+                    type: string
+                originalUrl:
+                    type: string
+                publishedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                ingestedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                reportKind:
+                    type: string
+                    description: current_incident, planned_action, correction, or denial.
+                isLowConfidenceSignal:
+                    type: boolean
+            description: IncidentSource cites one underlying report contributing to an incident.
+        worldmonitor_incidents_v1_IncidentTombstone:
+            type: object
+            properties:
+                reason:
+                    type: string
+                    description: merged, split, withdrawn, or removed.
+                at:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                replacementIds:
+                    type: array
+                    items:
+                        type: string
+                note:
+                    type: string
+            description: IncidentTombstone records why a withdrawn, merged, or split incident ceased to be active.
+        worldmonitor_incidents_v1_IncidentRetentionMeta:
+            type: object
+            properties:
+                retentionDays:
+                    type: integer
+                    format: int32
+                oldestRetrievableAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                newestAvailableAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                measuredLagMs:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                unavailableIntervals:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentTimeInterval'
+            description: IncidentRetentionMeta exposes backfill depth, lag, and unavailable history windows.
+        worldmonitor_incidents_v1_IncidentTimeInterval:
+            type: object
+            properties:
+                from:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                to:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                reason:
+                    type: string
+            description: IncidentTimeInterval marks a bounded window where ingestion or history was unavailable.
+        worldmonitor_incidents_v1_IncidentCoverageSummary:
+            type: object
+            properties:
+                state:
+                    type: string
+                    description: healthy, partial, stale, outage, or unsupported.
+                degradedCountries:
+                    type: array
+                    items:
+                        type: string
+                unsupportedCountries:
+                    type: array
+                    items:
+                        type: string
+                expectedSourceCount:
+                    type: integer
+                    format: int32
+                healthySourceCount:
+                    type: integer
+                    format: int32
+                staleSourceCount:
+                    type: integer
+                    format: int32
+                activeOutageCount:
+                    type: integer
+                    format: int32
+                lastSuccessfulCheckAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                lastUsableObservationAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                measuredLagMs:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                filteredOut:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_FilteredOutSummary'
+                detail:
+                    type: string
+                    description: Human-readable explanation when state is not healthy.
+            description: IncidentCoverageSummary is the compact coverage envelope returned on every incident query.
+        worldmonitor_incidents_v1_FilteredOutSummary:
+            type: object
+            properties:
+                restrictedRights:
+                    type: integer
+                    format: int32
+                revoked:
+                    type: integer
+                    format: int32
+                unknownLocation:
+                    type: integer
+                    format: int32
+                approximateLocation:
+                    type: integer
+                    format: int32
+            description: FilteredOutSummary explains excluded records without exposing restricted content.
+        worldmonitor_incidents_v1_ListIncidentChangesRequest:
+            type: object
+            properties:
+                checkpoint:
+                    type: string
+                    maxLength: 8192
+                    minLength: 1
+                    description: Opaque checkpoint from ListIncidentsResponse.sync_checkpoint or a previous change page.
+                euOnly:
+                    type: boolean
+                    description: Restrict synced incidents to EU-27 member states; must match the checkpoint filter.
+                countries:
+                    type: array
+                    items:
+                        type: string
+                        maxItems: 50
+                        description: ISO 3166-1 alpha-2 country codes to filter by; must match the checkpoint filter.
+                    maxItems: 50
+                bbox:
+                    type: string
+                    maxLength: 128
+                    description: Bounding box as "minLon,minLat,maxLon,maxLat" in decimal degrees; must match the checkpoint filter.
+                lat:
+                    type: number
+                    format: double
+                    description: Center latitude in decimal degrees for radius filtering; must be paired with lon and radius_km.
+                lon:
+                    type: number
+                    format: double
+                    description: Center longitude in decimal degrees for radius filtering; must be paired with lat and radius_km.
+                radiusKm:
+                    type: number
+                    format: double
+                    description: Search radius in kilometers (great-circle Haversine); must be paired with lat and lon.
+                includeApproximate:
+                    type: boolean
+                    description: Include approximate (region or multi_area) locations in spatial bbox/radius queries.
+                includeUnknownLocation:
+                    type: boolean
+                    description: Include incidents with unknown location precision when no spatial filter is active.
+                categories:
+                    type: array
+                    items:
+                        type: string
+                        maxItems: 16
+                        description: Incident classes to include (e.g. civil_unrest, security_threat, transport_disruption).
+                    maxItems: 16
+                minSeverity:
+                    type: string
+                    maxLength: 16
+                    description: 'Minimum severity threshold: low, medium, high, or critical.'
+                statuses:
+                    type: array
+                    items:
+                        type: string
+                        maxItems: 8
+                        description: Lifecycle states to include (new, developing, resolved, withdrawn, unknown).
+                    maxItems: 8
+                minConfidence:
+                    type: string
+                    maxLength: 32
+                    description: 'Minimum confidence threshold: low_unverified, single_source, corroborated, or confirmed.'
+                pageSize:
+                    type: integer
+                    maximum: 200
+                    minimum: 0
+                    format: int32
+                    description: Maximum number of changes to return per page (default 50, max 200).
+            required:
+                - checkpoint
+            description: |-
+                ListIncidentChangesRequest resumes incremental incident sync from a
+                 sync_checkpoint bound to the exact filter set and caller access scope.
+        worldmonitor_incidents_v1_ListIncidentChangesResponse:
+            type: object
+            properties:
+                changes:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentChange'
+                nextCheckpoint:
+                    type: string
+                hasMore:
+                    type: boolean
+                caughtUp:
+                    type: boolean
+                snapshotAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                retention:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentRetentionMeta'
+                coverage:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentCoverageSummary'
+                upstreamUnavailable:
+                    type: boolean
+            description: |-
+                ListIncidentChangesResponse returns ordered incident upserts, withdrawals,
+                 and filter-exit removals so clients reconstruct the exact same state as a fresh snapshot.
+        worldmonitor_incidents_v1_IncidentChange:
+            type: object
+            properties:
+                changeType:
+                    type: string
+                    description: upsert, withdrawn, or removed.
+                incidentId:
+                    type: string
+                revision:
+                    type: integer
+                    format: int32
+                changeKind:
+                    type: string
+                    description: created, updated, location_corrected, reopened, resolved, withdrawn, merged, split, tombstoned, or filter_exit.
+                occurredAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                reason:
+                    type: string
+                replacementIds:
+                    type: array
+                    items:
+                        type: string
+                incident:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_Incident'
+            description: IncidentChange represents one deterministic delta in an incremental sync stream.
+        worldmonitor_incidents_v1_GetIncidentCoverageRequest:
+            type: object
+            properties:
+                euOnly:
+                    type: boolean
+                    description: Restrict coverage evaluation to EU-27 member states (intersects with countries when both are provided).
+                countries:
+                    type: array
+                    items:
+                        type: string
+                        maxItems: 50
+                        description: ISO 3166-1 alpha-2 country codes to evaluate coverage for (defaults to EU-27 when omitted).
+                    maxItems: 50
+                categories:
+                    type: array
+                    items:
+                        type: string
+                        maxItems: 16
+                        description: Incident classes to scope per-class source coverage evaluation.
+                    maxItems: 16
+            description: |-
+                GetIncidentCoverageRequest requests country-level and class-level source health,
+                 usable observation freshness, lag, missing intervals, and active outages.
+        worldmonitor_incidents_v1_GetIncidentCoverageResponse:
+            type: object
+            properties:
+                summary:
+                    $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentCoverageSummary'
+                countries:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_incidents_v1_CountryIncidentCoverage'
+                generatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                upstreamUnavailable:
+                    type: boolean
+            description: GetIncidentCoverageResponse exposes compact summary plus per-country breakdown.
+        worldmonitor_incidents_v1_CountryIncidentCoverage:
+            type: object
+            properties:
+                countryCode:
+                    type: string
+                isEu27:
+                    type: boolean
+                supported:
+                    type: boolean
+                state:
+                    type: string
+                    description: healthy, partial, stale, outage, or unsupported.
+                expectedSources:
+                    type: integer
+                    format: int32
+                healthySources:
+                    type: integer
+                    format: int32
+                staleSources:
+                    type: integer
+                    format: int32
+                failedSources:
+                    type: integer
+                    format: int32
+                lastSuccessfulCheckAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                lastUsableContentAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                measuredLagMs:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                missingIntervals:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentTimeInterval'
+                activeOutages:
+                    type: array
+                    items:
+                        type: string
+                classCoverage:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentClassCoverage'
+                sources:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_incidents_v1_IncidentSourceHealth'
+            description: |-
+                CountryIncidentCoverage provides the per-country breakdown of source health,
+                 usable observation time, lag, missing intervals, and active outages.
+        worldmonitor_incidents_v1_IncidentClassCoverage:
+            type: object
+            properties:
+                incidentClass:
+                    type: string
+                state:
+                    type: string
+                    description: healthy, partial, stale, outage, or unsupported.
+                expectedSources:
+                    type: integer
+                    format: int32
+                healthySources:
+                    type: integer
+                    format: int32
+                lastUsableContentAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+            description: IncidentClassCoverage summarizes source readiness for one incident class in a country.
+        worldmonitor_incidents_v1_IncidentSourceHealth:
+            type: object
+            properties:
+                sourceId:
+                    type: string
+                sourceClass:
+                    type: string
+                state:
+                    type: string
+                    description: healthy, stale, failed, or unknown.
+                lastCheckAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                lastSuccessAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                lastUsableContentAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                lagMs:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                consecutiveFailures:
+                    type: integer
+                    format: int32
+                infrequentNoticeSource:
+                    type: boolean
+                freshnessBudgetMs:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                detail:
+                    type: string
+            description: IncidentSourceHealth reports freshness and check state for one expected source.
         worldmonitor_infrastructure_v1_ListInternetOutagesRequest:
             type: object
             properties:

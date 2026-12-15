@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package worldmonitor.incidents.v1;
+
+import "sebuf/http/annotations.proto";
+import "worldmonitor/incidents/v1/get_incident_coverage.proto";
+import "worldmonitor/incidents/v1/list_incident_changes.proto";
+import "worldmonitor/incidents/v1/list_incidents.proto";
+
+// IncidentsService exposes unified public safety incidents, resumable incremental
+// sync, and per-country source coverage and freshness metadata.
+service IncidentsService {
+  option (sebuf.http.service_config) = {base_path: "/api/incidents/v1"};
+
+  // Query deduplicated public safety incidents with geographic, time, category, severity, confidence, and status filters plus coverage metadata.
+  rpc ListIncidents(ListIncidentsRequest) returns (ListIncidentsResponse) {
+    option (sebuf.http.config) = {path: "/list-incidents", method: HTTP_METHOD_GET};
+  }
+
+  // Stream ordered incident revisions, withdrawals, and filter-exit removals from a snapshot-to-change sync checkpoint.
+  rpc ListIncidentChanges(ListIncidentChangesRequest) returns (ListIncidentChangesResponse) {
+    option (sebuf.http.config) = {path: "/list-incident-changes", method: HTTP_METHOD_GET};
+  }
+
+  // Inspect per-country and per-class source freshness, usable observation time, lag, missing intervals, and active outages.
+  rpc GetIncidentCoverage(GetIncidentCoverageRequest) returns (GetIncidentCoverageResponse) {
+    option (sebuf.http.config) = {path: "/get-incident-coverage", method: HTTP_METHOD_GET};
+  }
+}

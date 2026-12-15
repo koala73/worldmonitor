@@ -336,11 +336,17 @@ function proxyConnectTunnel(targetHostname, proxyConfig, { timeoutMs = 20_000, t
   });
 }
 
-function readBoundedResponseStream(stream, maxResponseBytes = Infinity) {
+function readBoundedResponseStream(stream, maxResponseBytes = Infinity, truncateAtLimit = false) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let responseBytes = 0;
     stream.on('data', (chunk) => {
+      if (truncateAtLimit && responseBytes + chunk.byteLength >= maxResponseBytes) {
+        chunks.push(chunk.subarray(0, maxResponseBytes - responseBytes));
+        stream.destroy();
+        resolve(Buffer.concat(chunks));
+        return;
+      }
       responseBytes += chunk.byteLength;
       if (responseBytes > maxResponseBytes) {
         stream.destroy();
@@ -362,6 +368,7 @@ function proxyFetch(url, proxyConfig, {
   method = 'GET',
   body = null,
   maxResponseBytes = Infinity,
+  truncateAtLimit = false,
   timeoutMs = 20_000,
   signal,
   connectTunnel = proxyConnectTunnel,
@@ -424,7 +431,7 @@ function proxyFetch(url, proxyConfig, {
         if (enc === 'gzip') stream = resp.pipe(zlib.createGunzip());
         else if (enc === 'deflate') stream = resp.pipe(zlib.createInflate());
 
-        readBoundedResponseStream(stream, maxResponseBytes).then(
+        readBoundedResponseStream(stream, maxResponseBytes, truncateAtLimit).then(
           (buffer) => resolveOnce({
             ok: resp.statusCode >= 200 && resp.statusCode < 300,
             status: resp.statusCode,

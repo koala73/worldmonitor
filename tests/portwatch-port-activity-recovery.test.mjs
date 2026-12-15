@@ -817,3 +817,50 @@ describe('PortWatch atomic publication', () => {
     }), /Redis transaction failed: invalid response/);
   });
 });
+
+describe('PortWatch activity export', () => {
+  const HEADER = 'date,portid,portname,ISO3,portcalls_tanker,import_tanker,export_tanker';
+  const day = (back) => new Date(Date.parse('2026-12-04T00:00:00Z') - back * DAY).toISOString().slice(0, 10).replaceAll('-', '/');
+  const rows = (port, iso3) => Array.from({ length: 60 }, (_, i) => `${day(59 - i)},${port},${port},${iso3},1,0,0`);
+  const read = (lines) => portwatchSeed.parseActivityExport([new TextEncoder().encode([HEADER, ...lines].join('\n'))]);
+  const refs = (...ports) => new Map(ports.map((port) => [port, { lat: 1, lon: 2 }]));
+
+  it('does not cover a single-port country whose rows were cut off', async () => {
+    const lookup = await read([...rows('us1', 'USA'), ...rows('mc1', 'MCO').slice(0, -5)]);
+    assert.equal(lookup('USA', refs('us1')).maxDate, '2026-12-04');
+    assert.equal(lookup('MCO', refs('mc1')), null);
+  });
+
+  it('does not cover a single-port country whose full window ends before the newest day', async () => {
+    const older = Array.from({ length: 60 }, (_, i) => `${day(64 - i)},mc1,mc1,MCO,1,0,0`);
+    const lookup = await read([...rows('us1', 'USA'), ...older]);
+    assert.equal(lookup('MCO', refs('mc1')), null);
+  });
+
+  // The real file interleaves ports, so a cut can remove any day of a window.
+  it('does not cover a country with a day missing inside the window', async () => {
+    const lookup = await read([...rows('us1', 'USA'), ...rows('mc1', 'MCO').toSpliced(20, 1)]);
+    assert.equal(lookup('MCO', refs('mc1')), null);
+  });
+
+  for (const order of ['ascending', 'descending']) {
+    it(`keeps the final window when a long history arrives ${order}`, async () => {
+      const history = Array.from({ length: 400 }, (_, back) => `${day(back)},us1,us1,USA,${back < 60 ? 1 : 1000},0,0`);
+      if (order === 'ascending') history.reverse();
+      const acc = (await read(history))('USA', refs('us1')).portAccumMap.get('us1');
+      assert.deepEqual([acc.last30_calls, acc.last30_count, acc.prev30_calls], [30, 30, 30]);
+    });
+  }
+
+  it('does not cover a country with a port the reference list lacks', async () => {
+    const lookup = await read([...rows('us1', 'USA'), ...rows('us2', 'USA')]);
+    assert.equal(lookup('USA', refs('us1')), null);
+    assert.equal(lookup('USA', refs('us1', 'us2')).portAccumMap.size, 2);
+  });
+
+  for (const date of ['2026/02/30', '2026/13/01', '2026/12/04junk']) {
+    it(`rejects the export on the invalid date ${date}`, async () => {
+      await assert.rejects(read([`${date},us1,us1,USA,1,0,0`]), /invalid date/);
+    });
+  }
+});

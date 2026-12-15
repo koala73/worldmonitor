@@ -1,0 +1,254 @@
+syntax = "proto3";
+
+package worldmonitor.incidents.v1;
+
+import "sebuf/http/annotations.proto";
+
+// IncidentTimestamps keeps event occurrence time strictly separate from
+// revision update time so clients can distinguish late arrivals from recent events.
+message IncidentTimestamps {
+  // Event occurrence time, Unix epoch ms. 0 when unknown.
+  int64 occurred_at = 1 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // First ingestion time, Unix epoch ms.
+  int64 first_seen_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Last revision update time, Unix epoch ms.
+  int64 updated_at = 3 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Resolution time, Unix epoch ms. 0 when unresolved.
+  int64 resolved_at = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Withdrawal time, Unix epoch ms. 0 when not withdrawn.
+  int64 withdrawn_at = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Optional expiry time, Unix epoch ms. 0 when none.
+  int64 expires_at = 6 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+}
+
+// IncidentImpact captures observable disruption and casualty figures.
+// Negative values (-1) denote unknown counts.
+message IncidentImpact {
+  // ordered, advised, none, or unknown.
+  string evacuation = 1;
+  // Disrupted infrastructure services (rail, road, air, power, water, telecom, hospital, school, port, public_building).
+  repeated string disrupted_services = 2;
+  // site, district, municipality, corridor, region, cross_border, none, or unknown.
+  string closure_area = 3;
+  // Duration in minutes, or -1 when unknown.
+  int32 duration_minutes = 4;
+  // Affected population estimate, or -1 when unknown.
+  int32 affected_population = 5;
+  // Fatalities count, or -1 when unknown.
+  int32 fatalities = 6;
+  // Injuries count, or -1 when unknown.
+  int32 injuries = 7;
+}
+
+// IncidentAdminCodes carries administrative identifiers for an incident location.
+message IncidentAdminCodes {
+  string country_code = 1;
+  string nuts1 = 2;
+  string nuts2 = 3;
+  string nuts3 = 4;
+  string insee_code = 5;
+  string admin1 = 6;
+  string admin2 = 7;
+}
+
+// IncidentArea represents one affected locality in a multi-area incident.
+message IncidentArea {
+  string name = 1;
+  string country_code = 2;
+  // point, locality, or region.
+  string precision = 3;
+  double latitude = 4;
+  double longitude = 5;
+  bool has_coordinates = 6;
+  double uncertainty_radius_km = 7;
+  IncidentAdminCodes admin_codes = 8;
+}
+
+// IncidentLocation describes where an incident occurred and how map clients
+// should render its precision without fabricating false point pins.
+message IncidentLocation {
+  // point, locality, region, multi_area, or unknown.
+  string precision = 1;
+  // exact_pin, locality_pin_with_ring, region_overlay, multi_area_overlay, or suppress_pin.
+  string render_mode = 2;
+  string label = 3;
+  // Primary ISO 3166-1 alpha-2 country code. Empty when unknown.
+  string country_code = 4;
+  // All ISO 3166-1 alpha-2 country codes affected (populated for multi_area).
+  repeated string country_codes = 5;
+  double latitude = 6;
+  double longitude = 7;
+  bool has_coordinates = 8;
+  double uncertainty_radius_km = 9;
+  bool approximate = 10;
+  bool eligible_for_precise_map_query = 11;
+  // provider_geometry, official_notice, gazetteer_disambiguated, multi_place_evidence, conflicting_evidence, or missing.
+  string provenance = 12;
+  bool redacted_personal_address = 13;
+  string conflict_note = 14;
+  IncidentAdminCodes admin_codes = 15;
+  repeated IncidentArea areas = 16;
+}
+
+// IncidentCorroboration summarizes independent publisher confirmation.
+message IncidentCorroboration {
+  int32 independent_family_count = 1;
+  int32 total_report_count = 2;
+  repeated string families = 3;
+  bool has_official_confirmation = 4;
+  bool has_low_confidence_only = 5;
+}
+
+// IncidentSource cites one underlying report contributing to an incident.
+message IncidentSource {
+  string report_id = 1;
+  string source = 2;
+  string publisher_family = 3;
+  // official, wire, major_media, local_media, aggregator_signal, or unknown.
+  string authority = 4;
+  string language = 5;
+  string original_title = 6;
+  string original_url = 7;
+  int64 published_at = 8 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 ingested_at = 9 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // current_incident, planned_action, correction, or denial.
+  string report_kind = 10;
+  bool is_low_confidence_signal = 11;
+}
+
+// IncidentTombstone records why a withdrawn, merged, or split incident ceased to be active.
+message IncidentTombstone {
+  // merged, split, withdrawn, or removed.
+  string reason = 1;
+  int64 at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  repeated string replacement_ids = 3;
+  string note = 4;
+}
+
+// Incident is one deduplicated public safety incident with revision and provenance.
+message Incident {
+  string id = 1;
+  int32 revision = 2;
+  string title = 3;
+  string summary = 4;
+  string original_language = 5;
+  // civil_unrest, security_threat, transport_disruption, infrastructure_outage, hazard_weather, public_health, industrial_accident, official_advisory, or unknown.
+  string incident_class = 6;
+  // critical, high, medium, low, or unknown.
+  string severity = 7;
+  // confirmed, corroborated, single_source, or low_unverified.
+  string confidence = 8;
+  IncidentCorroboration corroboration = 9;
+  IncidentImpact impact = 10;
+  // new, developing, resolved, withdrawn, or unknown.
+  string lifecycle = 11;
+  IncidentTimestamps timestamps = 12;
+  IncidentLocation location = 13;
+  repeated IncidentSource sources = 14;
+  IncidentTombstone tombstone = 15;
+}
+
+// IncidentTimeInterval marks a bounded window where ingestion or history was unavailable.
+message IncidentTimeInterval {
+  int64 from = 1 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 to = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  string reason = 3;
+}
+
+// IncidentRetentionMeta exposes backfill depth, lag, and unavailable history windows.
+message IncidentRetentionMeta {
+  int32 retention_days = 1;
+  int64 oldest_retrievable_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 newest_available_at = 3 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 measured_lag_ms = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  repeated IncidentTimeInterval unavailable_intervals = 5;
+}
+
+// FilteredOutSummary explains excluded records without exposing restricted content.
+message FilteredOutSummary {
+  int32 restricted_rights = 1;
+  int32 revoked = 2;
+  int32 unknown_location = 3;
+  int32 approximate_location = 4;
+}
+
+// IncidentCoverageSummary is the compact coverage envelope returned on every incident query.
+message IncidentCoverageSummary {
+  // healthy, partial, stale, outage, or unsupported.
+  string state = 1;
+  repeated string degraded_countries = 2;
+  repeated string unsupported_countries = 3;
+  int32 expected_source_count = 4;
+  int32 healthy_source_count = 5;
+  int32 stale_source_count = 6;
+  int32 active_outage_count = 7;
+  int64 last_successful_check_at = 8 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 last_usable_observation_at = 9 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 measured_lag_ms = 10 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  FilteredOutSummary filtered_out = 11;
+  // Human-readable explanation when state is not healthy.
+  string detail = 12;
+}
+
+// IncidentSourceHealth reports freshness and check state for one expected source.
+message IncidentSourceHealth {
+  string source_id = 1;
+  string source_class = 2;
+  // healthy, stale, failed, or unknown.
+  string state = 3;
+  int64 last_check_at = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 last_success_at = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 last_usable_content_at = 6 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 lag_ms = 7 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int32 consecutive_failures = 8;
+  bool infrequent_notice_source = 9;
+  int64 freshness_budget_ms = 10 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  string detail = 11;
+}
+
+// IncidentClassCoverage summarizes source readiness for one incident class in a country.
+message IncidentClassCoverage {
+  string incident_class = 1;
+  // healthy, partial, stale, outage, or unsupported.
+  string state = 2;
+  int32 expected_sources = 3;
+  int32 healthy_sources = 4;
+  int64 last_usable_content_at = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+}
+
+// CountryIncidentCoverage provides the per-country breakdown of source health,
+// usable observation time, lag, missing intervals, and active outages.
+message CountryIncidentCoverage {
+  string country_code = 1;
+  bool is_eu27 = 2;
+  bool supported = 3;
+  // healthy, partial, stale, outage, or unsupported.
+  string state = 4;
+  int32 expected_sources = 5;
+  int32 healthy_sources = 6;
+  int32 stale_sources = 7;
+  int32 failed_sources = 8;
+  int64 last_successful_check_at = 9 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 last_usable_content_at = 10 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 measured_lag_ms = 11 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  repeated IncidentTimeInterval missing_intervals = 12;
+  repeated string active_outages = 13;
+  repeated IncidentClassCoverage class_coverage = 14;
+  repeated IncidentSourceHealth sources = 15;
+}
+
+// IncidentChange represents one deterministic delta in an incremental sync stream.
+message IncidentChange {
+  // upsert, withdrawn, or removed.
+  string change_type = 1;
+  string incident_id = 2;
+  int32 revision = 3;
+  // created, updated, location_corrected, reopened, resolved, withdrawn, merged, split, tombstoned, or filter_exit.
+  string change_kind = 4;
+  int64 occurred_at = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 updated_at = 6 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  string reason = 7;
+  repeated string replacement_ids = 8;
+  // Present for upsert and permitted withdrawn deltas; omitted for restricted or filter-exit removals.
+  Incident incident = 9;
+}
