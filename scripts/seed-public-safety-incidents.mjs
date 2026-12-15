@@ -250,13 +250,14 @@ export async function produceIncidents(read, now = Date.now()) {
   if (!Array.isArray(revoked)) throw new Error('Invalid revocation set');
   const tracker = new IncidentTracker();
   const reports = eligibleReports(latest, sources, buildRevokedSet(revoked), now);
-  tracker.ingestBatch(reports);
+  const results = tracker.ingestBatch(reports);
   tracker.applyExpiry(now);
   const result = reconcile(tracker.serialize(), previousStore, previousReconcile, now);
   // Keep only the newest eligible evidence per source. A later revocation
   // invalidates its freshness until the next rebuild selects a replacement.
   const newest = new Map();
-  for (const report of reports) {
+  for (const [index, report] of reports.entries()) {
+    if (results[index].status === 'excluded') continue;
     if ((newest.get(report.source)?.publishedAt ?? 0) < report.publishedAt) {
       newest.set(report.source, { publishedAt: report.publishedAt, url: canonical(report.url) });
     }

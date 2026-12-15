@@ -131,22 +131,24 @@ it('bounds large tokens and rejects lost or corrupt Redis state instead of ackno
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.invalid';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'offline';
   const cache = new Map<string, string>();
+  t.mock.method(Date, 'now', () => now);
+  let ambiguous = false;
   const budgets = new Map<string, number>();
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url.endsWith('/pipeline')) {
-      const [[cmd, key, size], expiry] = JSON.parse(String(init.body));
+      const [[cmd, key, size, , ttl], expiry] = JSON.parse(String(init.body));
       if (cmd === 'TTL') return Response.json([{ result: cache.has(key) ? 89999 : -2 }]);
+      if (cmd === 'SET') {
+        assert.equal(ttl, '90000');
+        if (ambiguous) return Response.json([{}]);
+        cache.set(key, size);
+        return Response.json([{ result: 'OK' }]);
+      }
       assert.equal(cmd, 'INCRBY');
       assert.deepEqual(expiry.map(String), ['EXPIRE', key, '7200']);
       const used = (budgets.get(key) ?? 0) + Number(size);
       budgets.set(key, used);
       return Response.json([{ result: used }, { result: 1 }]);
-    }
-    if (init.method === 'POST') {
-      const [, key, value, , ttl] = JSON.parse(String(init.body));
-      assert.equal(ttl, '90000');
-      cache.set(key, value);
-      return Response.json({ result: 'OK' });
     }
     return Response.json({ result: cache.get(decodeURIComponent(url.split('/get/')[1]!)) ?? null });
   });
@@ -171,6 +173,29 @@ it('bounds large tokens and rejects lost or corrupt Redis state instead of ackno
   assert.equal(budgets.get(budgetKey), charged);
   const sync = () => executeListIncidentChanges({ ...filters, checkpoint: last.syncCheckpoint }, options(rows.slice(1)));
   assert.equal((await sync()).changes[0]?.incidentId, rows[0]!.id);
+  ambiguous = true;
+  await assert.rejects(executeListIncidents(queryDefaults, options(rows.slice(7))), /Unable to persist/);
+  ambiguous = false;
+
+  // The initial and final selections fit, but additions sort before purges.
+  const large = Array.from({ length: 3075 }, (_, i) => pin(createHash('sha256').update(String(i)).digest('hex')));
+  const largeSnap = await executeListIncidents({ ...queryDefaults, pageSize: 200 }, options(large));
+  const additions = Array.from({ length: 100 }, (_, i) => pin('new-' + i, now + 1));
+  const untrimmed = [...large, ...additions].map(r => [r.id, r.revision, r.timestamps.updatedAt]);
+  assert.ok(Buffer.byteLength(JSON.stringify(untrimmed)) > 256 * 1024);
+  const live = options([...large.slice(200), ...additions], now + 2);
+  let checkpoint = largeSnap.syncCheckpoint;
+  let cursor = largeSnap.nextCursor;
+  while (cursor) {
+    const next = await executeListIncidents({ ...queryDefaults, pageSize: 200, cursor }, options(large));
+    checkpoint = next.syncCheckpoint;
+    cursor = next.nextCursor;
+  }
+  const added = await executeListIncidentChanges({ ...filters, checkpoint, pageSize: 100 }, live);
+  assert.equal(added.changes.filter(c => c.changeType === 'upsert').length, 100);
+  const removed = await executeListIncidentChanges({ ...filters, checkpoint: added.nextCheckpoint, pageSize: 200 }, live);
+  assert.equal(removed.changes.filter(c => c.changeType === 'removed').length, 200);
+  assert.equal(removed.hasMore, false);
   for (const key of cache.keys()) cache.set(key, '[]');
   await assert.rejects(sync, { name: 'ValidationError' });
   cache.clear();

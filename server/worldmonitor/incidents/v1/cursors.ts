@@ -1,4 +1,4 @@
-import { readCachedJson, runRedisPipeline, setCachedJson } from '../../../_shared/redis';
+import { readCachedJson, runRedisPipeline } from '../../../_shared/redis';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
 import type { Incident, IncidentChange } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
 import type { IncidentRecord } from '../schema';
@@ -168,11 +168,13 @@ async function membershipKey(json: string): Promise<string> {
   return MEMBERSHIP_PREFIX + bytesToBase64Url(new Uint8Array(digest));
 }
 
+const MAX_MEMBERSHIP_BYTES = 256 * 1024;
+
 async function encodeMembership(members: readonly Member[], accessScope: AccessScope): Promise<Membership> {
   const json = JSON.stringify(members);
   // Reserve room for both cursor envelopes, including base64 expansion and HMAC.
   const size = new TextEncoder().encode(json).length;
-  if (size > 256 * 1024) {
+  if (size > MAX_MEMBERSHIP_BYTES) {
     throw new ValidationError([{ field: 'filter', description: 'Incident selection too large. Narrow the area or time range.' }]);
   }
   if (size <= 1800) return { members };
@@ -195,7 +197,8 @@ async function encodeMembership(members: readonly Member[], accessScope: AccessS
   if (used.result > 4 * 1024 * 1024) {
     throw new ValidationError([{ field: 'filter', description: 'Hourly incident checkpoint storage limit reached. Narrow the selection or retry next hour.' }]);
   }
-  if (!await setCachedJson(key, members, ttl + 3600)) {
+  const [write] = await runRedisPipeline([['SET', key, json, 'EX', String(ttl + 3600)]]);
+  if (write?.result !== 'OK' || write.error) {
     throw new Error('Unable to persist incident checkpoint membership');
   }
   return { key };
@@ -665,8 +668,30 @@ export async function prepareIncidentChangeBatch(
       || a.incidentId.localeCompare(b.incidentId),
   );
 
+  // A purge can sort after additions. Keep its ID until delivery, but
+  // discard obsolete revisions. A returning record must be upserted.
+  for (const id of previous.keys()) {
+    if (!current.has(id)) previous.set(id, [id, -1]);
+  }
+  const encoder = new TextEncoder();
+  const entryBytes = (entry: Member) => encoder.encode(JSON.stringify(entry)).length + 1;
+  // Count one separator per entry and one byte for the remaining bracket.
+  let bytes = previous.size ? encoder.encode(JSON.stringify([...previous.values()])).length : 1;
   const page = deltas.slice(0, filter.pageSize);
-  const hasMore = deltas.length > filter.pageSize;
+
+  // Each incident has one delta. Size the ordered prefix before delivery
+  // so a consumer can safely acknowledge any prefix of this page.
+  for (const [index, delta] of page.entries()) {
+    const entry = current.get(delta.incidentId);
+    const old = previous.get(delta.incidentId);
+    bytes += (entry ? entryBytes(entry) : 0) - (old ? entryBytes(old) : 0);
+    if (bytes > MAX_MEMBERSHIP_BYTES) {
+      if (index === 0) return restart('checkpoint');
+      page.length = index;
+      break;
+    }
+  }
+  const hasMore = deltas.length > page.length;
 
   let nextWatermarkUpdatedAt = checkpoint.watermarkUpdatedAt;
   let nextWatermarkRevision = checkpoint.watermarkRevision;
