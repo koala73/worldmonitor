@@ -116,6 +116,14 @@ describe('chokepoint partial coverage', () => {
     return banners;
   }
 
+  it('explains the warning outage on both panels and the embed without suggesting recovery', async () => {
+    const data = coverageResponse(new Set());
+    for (const row of data.chokepoints) row.navigationalWarningsAvailable = false;
+    expect(await coverageBanners(data)).toEqual(Array(3).fill(
+      'Navigation warnings unavailable. AIS and transit data available for 13/13. Lower scores may reflect missing warnings.',
+    ));
+  });
+
   it('names the missing chokepoint instead of the outage banner when the rest are current', async () => {
     const banners = await coverageBanners(coverageResponse(new Set(['korea_strait'])));
     expect(banners).toEqual(Array(3).fill('Korea Strait transit data unavailable'));

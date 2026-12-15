@@ -440,6 +440,16 @@ describe('resolveHardSpec', () => {
     assert.equal(result.evidence.readTs, START + DAY_MS + 10);
   });
 
+  it('does not sample an incomplete disruption score as a measured decline', () => {
+    const parsed = parseMetricKey('supply_chain:chokepoints:v4|riskScore(route==Suez Canal)');
+    const row = { name: 'Suez Canal', disruptionScore: 15, navigationalWarningsAvailable: false };
+    const feed = { chokepoints: [row] };
+    assert.ok(Number.isNaN(extractMetricObservation(parsed, feed).value));
+    assert.ok(Number.isNaN(extractMetricValue(parsed, feed)));
+    row.navigationalWarningsAvailable = true;
+    assert.equal(extractMetricValue(parsed, feed), 15);
+  });
+
   it('reads the producer-shaped chokepoint record: name + disruptionScore, no riskScore', () => {
     const e = entry({
       spec: {

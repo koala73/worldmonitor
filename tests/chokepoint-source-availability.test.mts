@@ -310,6 +310,8 @@ describe('chokepoint source availability', () => {
 
     await new Promise<void>((resolve) => setImmediate(resolve));
     const meta = JSON.parse(harness.values.get('seed-meta:supply_chain:chokepoints') || '{}');
+    assert.equal(meta.usableCount, 13);
+    assert.deepEqual(meta.missingInputs, ['navigationalWarnings']);
     assert.equal(meta.recordCount, 0, 'health must count rows with complete source coverage');
     assert.equal(meta.uncoveredChokepoints?.length, 13);
   });
