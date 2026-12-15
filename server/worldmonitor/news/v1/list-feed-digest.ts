@@ -77,6 +77,7 @@ import {
   summarizeFeedAttempts,
   type FeedFetchAttempt,
 } from './_attempts';
+import { FeedReadMetrics } from './_feed-read-metrics';
 import {
   FORECAST_EVIDENCE_KEY,
   FORECAST_EVIDENCE_COVERAGE_KEY,
@@ -1391,7 +1392,7 @@ export async function fetchAndParseRss(
   feed: ServerFeed,
   variant: string,
   signal: AbortSignal,
-  opts?: { awaitRetention?: boolean },
+  opts?: { awaitRetention?: boolean; metrics?: FeedReadMetrics },
 ): Promise<ParseResult> {
   // Cache key is rss:feed:v11 from rssFeedCacheKey in _rss-cache.ts. Digest readers must call that helper so they share one prefix.
   const cacheKey = rssFeedCacheKey(variant, feed.url);
@@ -1400,8 +1401,14 @@ export async function fetchAndParseRss(
     // Read the cache on every call. A cached zero-item parse is the throttle.
     // setCachedJson writes it with CACHE_TTL_EMPTY_S, so the next request
     // within 5 minutes hits cache instead of upstream.
-    const stored = await getCachedJson(cacheKey);
+    const metrics = opts?.metrics;
+    const timing = metrics?.begin();
+    const stored = await getCachedJson(cacheKey, false, timing);
+    if (metrics && timing) metrics.finish(timing, stored);
+    const decodeStart = metrics && stored && typeof stored === 'object' && 'rssGzipV1' in stored
+      ? performance.now() : undefined;
     const cached = decodeFeedEntry(stored) as ParseResult | null;
+    if (metrics && decodeStart !== undefined) metrics.recordDecode(performance.now() - decodeStart, cached != null);
     if (cached && (cached.items.length === 0 || cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url))) {
       if (cached.parsedTotal === 0 && cached.items.length === 0) {
         // Only a cached prior fetch failure is negative. A valid RSS body
@@ -4497,10 +4504,10 @@ async function writeStoryTracking(
  * so a slow depth fetch never holds back a digest feed; the build's deadline
  * signal bounds it, and a failure is ignored. Its items never reach the digest.
  */
-async function warmDepthFeeds(entries: DigestFeedEntry[], variant: string, signal: AbortSignal): Promise<void> {
+async function warmDepthFeeds(entries: DigestFeedEntry[], variant: string, signal: AbortSignal, metrics?: FeedReadMetrics): Promise<void> {
   if (variant !== 'full') return;
   await Promise.allSettled(entries.flatMap(({ feed }) => feed.depthUrl
-    ? [fetchAndParseRss({ name: feed.name, url: feed.depthUrl, ...(feed.lang ? { lang: feed.lang } : {}) }, variant, signal)]
+    ? [fetchAndParseRss({ name: feed.name, url: feed.depthUrl, ...(feed.lang ? { lang: feed.lang } : {}) }, variant, signal, { metrics })]
     : []));
 }
 
@@ -4575,7 +4582,9 @@ async function buildDigest(
 
   try {
     const { allEntries, batches } = buildDigestFeedBatches(variant, lang);
-    const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal);
+    const metrics = process.env.LOCAL_API_MODE !== 'tauri-sidecar' && isRedisConfigured()
+      ? new FeedReadMetrics() : undefined;
+    const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal, metrics);
 
     const results = new Map<string, ParsedItem[]>();
     const buildStart = Date.now();
@@ -4585,7 +4594,7 @@ async function buildDigest(
       deadlineController.signal,
       async (entry) => {
         const { category, feed } = entry;
-        const result = await fetchAndParseRss(feed, variant, deadlineController.signal);
+        const result = await fetchAndParseRss(feed, variant, deadlineController.signal, { metrics });
         const outcome = classifyFeedAttempt(true, result.attempt ?? {
           source: 'cache', failure: null, negativeCache: false,
         }, {
@@ -4649,7 +4658,8 @@ async function buildDigest(
     // #7083 operator telemetry: one structured line per build with the
     // outcome histogram, per-category coverage, and the timings needed to
     // see which stage consumes the deadline. No host names or exceptions
-    // here — details stay in the [feed-fetch] lines.
+    // here — details stay in the [feed-fetch] lines. Group rss_redis by
+    // the runtime log's region and deploymentId, like the attempt outcomes.
     {
       const { byOutcome, byCategory, headroomMs } = summarizeFeedAttempts(
         attempts.attemptCategories,
@@ -4661,7 +4671,9 @@ async function buildDigest(
         `[digest-attempts] variant=${variant} lang=${lang} feeds=${allEntries.length} ` +
         `deadline_aborted=${deadlineAborted} first_start_ms=${attempts.firstStartMs ?? 'n/a'} ` +
         `first_completion_ms=${attempts.firstCompletionMs ?? 'n/a'} final_completion_ms=${attempts.finalCompletionMs ?? 'n/a'} ` +
-        `headroom_ms=${headroomMs} by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
+        `headroom_ms=${headroomMs} ` +
+        (metrics ? `rss_redis=${JSON.stringify(metrics.summary())} ` : '') +
+        `by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
       );
     }
 

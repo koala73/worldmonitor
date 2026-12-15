@@ -11,7 +11,8 @@ import {
 } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { feedRowsWithCountryItems, readFeedBatch, rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
-import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
+import { __resetKeyPrefixCacheForTests, getCachedJson } from '../server/_shared/redis';
+import { FeedReadMetrics } from '../server/worldmonitor/news/v1/_feed-read-metrics';
 import { createRedisFetch, type FakeRedisState } from './helpers/fake-upstash-redis.mts';
 
 const FEED = { name: 'Reuters World', url: 'https://feeds.example.org/world.xml' };
@@ -77,6 +78,76 @@ afterEach(async () => {
   __resetKeyPrefixCacheForTests();
 });
 
+describe('digest feed read measurements', () => {
+  it('reports nearest-rank stage timings and keeps the slowest read out of p95 for 20 samples', () => {
+    const metrics = new FeedReadMetrics();
+    for (let i = 20; i > 0; i--) {
+      const timing = metrics.begin();
+      timing.headersAt = timing.start + i;
+      timing.bodyAt = timing.headersAt + 2;
+      metrics.finish(timing, {});
+      metrics.recordDecode(0.25, true);
+    }
+    const report = metrics.summary();
+    assert.deepEqual(report.headers_ms, { n: 20, p50: 10, p95: 19, max: 20 });
+    assert.deepEqual(report.body_json_ms, { n: 20, p50: 2, p95: 2, max: 2 });
+    assert.equal(report.gzip_total_ms, 5);
+  });
+
+  it('counts overlapping depth and worker GETs per build without retaining feed identifiers', async () => {
+    install(() => new Response(null, { status: 503 }));
+    seed(await parsed(['Private headline']));
+    const metrics = new FeedReadMetrics();
+    const other = new FeedReadMetrics();
+    const signal = AbortSignal.timeout(1000);
+    const entry = { category: 'world', attemptId: 'world:0', feed: { ...FEED, depthUrl: FEED.url } };
+    await Promise.all([
+      __testing__.warmDepthFeeds([entry], VARIANT, signal, metrics),
+      ...Array.from({ length: 20 }, () => fetchAndParseRss(FEED, VARIANT, signal, { metrics })),
+      fetchAndParseRss(FEED, VARIANT, signal, { metrics: other }),
+    ]);
+    await fetchAndParseRss(FEED, VARIANT, signal, { metrics });
+    const report = metrics.summary();
+    assert.equal(other.summary().peak, 1);
+    assert.equal(report.peak, 21);
+    assert.deepEqual(report.in_flight_at_start, {
+      '1-9': { reads: 10, timeouts: 0 }, '10-19': { reads: 10, timeouts: 0 },
+      '20': { reads: 1, timeouts: 0 }, '21+': { reads: 1, timeouts: 0 },
+    });
+    assert.equal(report.headers_ms?.n, 22);
+    assert.equal(report.body_json_ms?.n, 22);
+    assert.equal(report.gzip_ms, null);
+    assert.equal(upstreamCalls.length, 0);
+    assert.doesNotMatch(JSON.stringify(report), /feeds\.example|Private headline|rss:feed/);
+  });
+
+  it('separates stalls before headers and in the body from errors and misses', async () => {
+    const metrics = new FeedReadMetrics();
+    const replies = [
+      () => { throw new DOMException('slow', 'TimeoutError'); },
+      () => new Response(new ReadableStream({ start(c) { c.error(new DOMException('slow', 'AbortError')); } })),
+      () => new Response(null, { status: 503 }),
+      () => Response.json({ result: null }),
+    ];
+    for (const reply of replies) {
+      globalThis.fetch = async () => reply();
+      const timing = metrics.begin();
+      const value = await getCachedJson(KEY, false, timing);
+      assert.equal(value, null);
+      metrics.finish(timing, value);
+    }
+    const report = metrics.summary();
+    assert.equal(report.peak, 1);
+    assert.equal(report.headers_ms?.n, 3);
+    assert.equal(report.body_json_ms?.n, 1);
+    assert.equal(report.header_timeouts, 1);
+    assert.equal(report.body_timeouts, 1);
+    assert.equal(report.errors, 1);
+    assert.equal(report.misses, 1);
+    assert.deepEqual(report.in_flight_at_start['1-9'], { reads: 4, timeouts: 2 });
+  });
+});
+
 describe('feed cache background refresh', () => {
   it('reads mixed entries, joins country rows and renews compressed parses across rollback', async () => {
     process.env.RSS_FEED_COMPRESSION = '1';
@@ -100,7 +171,10 @@ describe('feed cache background refresh', () => {
     assert.equal(await refreshFeedCache(FEED, VARIANT, entry), 'not-modified');
     assert.ok(JSON.parse(redis.redis.get(KEY)!).rssGzipV1);
     delete process.env.RSS_FEED_COMPRESSION;
-    const cached = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    const metrics = new FeedReadMetrics();
+    const cached = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000), { metrics });
+    assert.equal(metrics.summary().gzip_ms?.n, 1);
+    assert.equal(metrics.summary().invalid_gzip, 0);
     assert.deepEqual(cached.items, entry.items);
     assert.equal(upstreamCalls.length, 2);
     redis.redis.delete(`rss:feed-refresh-lock:v1:${VARIANT}:${FEED.url}`);
@@ -112,7 +186,9 @@ describe('feed cache background refresh', () => {
   it('throttles upstream failures after rejecting a corrupt compressed entry', async () => {
     install(() => new Response(null, { status: 503 }));
     redis.redis.set(KEY, JSON.stringify({ parsedAt: 1, rssGzipV1: 'invalid' }));
-    await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    const metrics = new FeedReadMetrics();
+    await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000), { metrics });
+    assert.equal(metrics.summary().invalid_gzip, 1);
     const next = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
     assert.equal(upstreamCalls.length, 1);
     assert.equal(next.attempt?.negativeCache, true);
