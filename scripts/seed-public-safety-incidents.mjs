@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { register } from 'tsx/esm/api';
-import { getRedisCredentials, loadEnvFile, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
+import { getRedisCredentials, loadEnvFile, publishFencedPair, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 
 register();
@@ -265,24 +265,8 @@ export async function produceIncidents(read, now = Date.now()) {
   return result;
 }
 
-export async function publishIncidentSnapshot(result, { canonicalKey, payload, ttlSeconds }) {
-  const { url, token } = getRedisCredentials();
-  const commands = [
-    ['MSET', canonicalKey, payload, RECONCILE_STATE_KEY, JSON.stringify(result.reconcileState)],
-    ['EXPIRE', canonicalKey, ttlSeconds],
-    ['EXPIRE', RECONCILE_STATE_KEY, ttlSeconds],
-  ];
-  const response = await fetch(`${url}/multi-exec`, {
-    method: 'POST', signal: AbortSignal.timeout(10_000),
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'WorldMonitor/1.0' },
-    body: JSON.stringify(commands),
-  });
-  if (!response.ok) throw new Error(`Incident publication failed: HTTP ${response.status}`);
-  const replies = await response.json();
-  if (!Array.isArray(replies) || replies.length !== commands.length || replies[0]?.result !== 'OK'
-    || replies.slice(1).some(reply => reply?.result !== 1)) {
-    throw new Error('Invalid incident publication transaction result');
-  }
+export async function publishIncidentSnapshot(result, context) {
+  await publishFencedPair(context, RECONCILE_STATE_KEY, JSON.stringify(result.reconcileState));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

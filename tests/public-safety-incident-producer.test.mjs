@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { ingestionGaps } from '../scripts/shared/report-retention.mjs';
 import { publishIncidentSnapshot, produceIncidents, RECONCILE_STATE_KEY, STORE_KEY } from '../scripts/seed-public-safety-incidents.mjs';
+import { SEED_LOCK_FENCED_PAIR_SCRIPT, SeedLockLostError } from '../scripts/_seed-utils.mjs';
 import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
 
 const {
@@ -330,25 +331,25 @@ test('RedisIncidentDataSource fails closed on revocation failure, missing/corrup
   );
 });
 
-test('publishes both generations with a single MSET and checks expiry results', async t => {
+test('fences both generations and rejects a lost lease at publication', async t => {
   const result = await produceIncidents(reader([report]), now);
   const payload = envelope(result.store);
   const env = process.env;
   process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'fixture', LOCAL_API_MODE: '' };
   t.after(() => { process.env = env; });
-  let expiry = 1;
+  const lockFence = { lockKey: 'seed-lock:incidents', runId: 'a', ttlMs: 120000 };
+  let reply = [1, ''];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(url, 'https://redis.invalid/multi-exec');
     assert.deepEqual(JSON.parse(init.body), [
-      ['MSET', STORE_KEY, payload, RECONCILE_STATE_KEY, JSON.stringify(result.reconcileState)],
-      ['EXPIRE', STORE_KEY, 7200], ['EXPIRE', RECONCILE_STATE_KEY, 7200],
+      'EVAL', SEED_LOCK_FENCED_PAIR_SCRIPT, 3, lockFence.lockKey, STORE_KEY, RECONCILE_STATE_KEY,
+      'a', 120000, payload, JSON.stringify(result.reconcileState), 7200,
     ]);
-    return Response.json([{ result: 'OK' }, { result: 1 }, { result: expiry }]);
+    return Response.json({ result: reply });
   });
-  const context = { canonicalKey: STORE_KEY, payload, ttlSeconds: 7200 };
+  const context = { canonicalKey: STORE_KEY, payload, ttlSeconds: 7200, lockFence };
   await publishIncidentSnapshot(result, context);
-  expiry = 0;
-  await assert.rejects(publishIncidentSnapshot(result, context), /transaction/);
+  reply = [0, 'b'];
+  await assert.rejects(publishIncidentSnapshot(result, context), SeedLockLostError);
 });
 
 test('recovered source retains a bounded gap and uses eligible evidence instead of a revoked publication', async t => {
