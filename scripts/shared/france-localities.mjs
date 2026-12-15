@@ -17,10 +17,15 @@ const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code))
 const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'californie', 'texas', 'floride', 'louisiane', 'valais', 'new jersey'];
 const foreignContext = new RegExp('(?:\\b(?:en|au|aux|du|des|de|de la|dans le|dans la) |\\(\\s*|^|,\\s+)(?:' + foreignPlaces.join('|') + ')(?=$|[\\s),.:;])');
 const departmentNames = new Set(departments.map(d => d.name.toLowerCase()));
+const administrativeNames = new Set(departments.flatMap(d => [normalize(d.name), normalize(d.region)]));
 const index = new Map();
+const namePrefixes = new Set();
 for (const { name, region, communes } of departments) {
   for (const [inseeCode, label, latitude, longitude, uncertaintyRadiusKm] of communes) {
     const key = normalize(label);
+    for (let i = key.indexOf(' '); i !== -1; i = key.indexOf(' ', i + 1)) {
+      namePrefixes.add(key.slice(0, i));
+    }
     const choices = index.get(key) ?? [];
     choices.push({ label, latitude, longitude, uncertaintyRadiusKm, inseeCode, department: name, region });
     index.set(key, choices);
@@ -49,12 +54,22 @@ export function frenchLocality(text, fullEvidence = text) {
   for (const match of text.matchAll(PLACE)) {
     const prefix = text.slice(0, match.index);
     if (/(?:\b(?:pas|ni|non|contrairement|jusqu|de retour|envoyes?)|qu['’])$/iu.test(prefix)) continue;
-    const name = match[1];
-    const after = text.slice(match.index + match[0].length);
-    const isHeading = !/(?:à|de|d['’])$/iu.test(match[0].slice(0, -name.length).trim());
+    const isHeading = !/(?:à|de|d['’])$/iu.test(match[0].slice(0, -match[1].length).trim());
+    // Extend only while the gazetteer contains a longer name with this prefix.
+    let name = match[1];
+    let after = text.slice(match.index + match[0].length);
+    while (namePrefixes.has(normalize(name))) {
+      const next = after.match(/^\s+([\p{L}’'-]+)/u);
+      if (!next) break;
+      const extended = name + ' ' + next[1];
+      const candidate = normalize(extended);
+      if (!index.has(candidate) && !namePrefixes.has(candidate)) break;
+      name = extended;
+      after = after.slice(next[0].length);
+    }
     if (isHeading && (!/^\s*[.:]/.test(after) || departmentNames.has(name.toLowerCase()))) continue;
     // Do not treat the first word of a longer place (Port Said) as a commune.
-    if (/^\s+\p{Lu}/u.test(after)) continue;
+    if (/^\s+(?:(?:sur|sous|de|du|des|la|le|les)\s+)*\p{Lu}/u.test(after)) continue;
     const key = normalize(name);
     const choices = index.get(key);
     if (!choices) continue;
@@ -67,17 +82,25 @@ export function frenchLocality(text, fullEvidence = text) {
     if (/^,?\s*(?:dans (?:le |la ))?(?:canton|province) (?:du |des |de |d')/.test(suffix)) continue;
     const parenthetical = suffix.match(/^\(([^)]*)\)/u)?.[1]?.trim();
     const qualifier = suffix.match(/^(?:,\s*)?(?:en |dans (?:le |la |les |l'))([a-z'-]+(?: [a-z'-]+)*)/u)?.[1];
+    // Only recognized administrative names constrain free prose such as
+    // "en pleine rue". A conflicting qualifier rules out even a unique name.
+    const qualifiers = [];
+    if (heading.length === 2 && administrativeNames.has(heading[0].trim())) qualifiers.push(heading[0].trim());
+    if (parenthetical !== undefined) qualifiers.push(parenthetical);
+    if (qualifier) {
+      // "nord de la Sarthe" describes part of Sarthe, not the Nord department.
+      const area = qualifier.replace(/^(?:nord|sud|est|ouest) (?:de la |de l'|du |des |de |d')/, '')
+        .split(/ (?:apres|avant|lors|ce|cette|ou|pour|suite a)\b/, 1)[0];
+      if (administrativeNames.has(area)) qualifiers.push(area);
+      else if (/^\s+en\s+\p{Lu}/u.test(after)) continue;
+    }
+    if (internationalNames.has(key) && !qualifiers.length) continue;
     const qualified = choices.filter(c => {
-      const department = normalize(c.department);
-      if (parenthetical !== undefined) {
-        const code = c.inseeCode.slice(0, c.inseeCode.startsWith('97') ? 3 : 2);
-        return parenthetical === department || parenthetical === code.toLowerCase() || parenthetical === normalize(c.region);
-      }
-      return qualifier === department || qualifier?.startsWith(department + ' ') ||
-        (heading.length === 2 && heading[0].trim() === department);
+      const code = c.inseeCode.slice(0, c.inseeCode.startsWith('97') ? 3 : 2);
+      return qualifiers.every(area =>
+        area === normalize(c.department) || area === code.toLowerCase() || area === normalize(c.region));
     });
-    if ((parenthetical !== undefined || internationalNames.has(key)) && qualified.length !== 1) continue;
-    const selected = qualified.length === 1 ? qualified[0] : choices.length === 1 ? choices[0] : null;
+    const selected = qualified.length === 1 ? qualified[0] : null;
     if (selected) matches.set(selected.inseeCode, selected);
   }
   if (matches.size !== 1) return undefined;

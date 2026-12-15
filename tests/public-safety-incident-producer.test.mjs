@@ -383,6 +383,9 @@ test('excluded reports cannot refresh source coverage', async () => {
 });
 
 test('French places come from event evidence, including department disambiguation and nearby-city qualifiers', async () => {
+  const regional = await produceIncidents(reader([{ ...report, title: 'Fuite de gaz à Orange en Occitanie' }]), now);
+  assert.equal(regional.store.incidents[0].location.precision, 'region');
+  assert.equal(regional.store.incidents[0].location.eligibleForPreciseMapQuery, false);
   for (const [text, expected] of [
     ['à Seysses, au sud de Toulouse', 'Seysses'],
     ['à la prison de Lille-Annœullin', 'Annœullin'],
@@ -408,6 +411,9 @@ test('French places come from event evidence, including department disambiguatio
     ['à Orange, dans la province de Mendoza', null],
     ['à Orange dans la province de Québec', null], ['à Orange, canton du Valais', null],
     ['à Montauban, dans le nord du Canada', null],
+    ['à Orange dans le Gers', null], ['à Orange, en Isère', null],
+    ['à Orange dans le Vaucluse après une alerte', 'Orange'], ['à Orange en pleine rue', 'Orange'],
+    ['. Gers : intervention à Orange', null],
     ['à Orange (New Jersey)', null], ['à Orange (84)', 'Orange'],
     ['à Orange (Californie)', null], ['à Orange (Vaucluse)', 'Orange'],
     ['à Brest en Biélorussie', null], ['à Vienne (Autriche)', null],
@@ -432,6 +438,19 @@ test('French places come from event evidence, including department disambiguatio
       assert.ok(loc.approximate);
       assert.ok(loc.adminCodes.inseeCode);
     }
+  }
+});
+
+test('French locality matching preserves full commune names and distinguishes Nord from a direction', async () => {
+  for (const [site, code] of [
+    ['Aure sur Mer', '14591'], ['Aure', '08031'], ['Aure sur Seine', null], ['Aure en Meuse', null],
+    ['Solesmes dans le nord de la Sarthe', '72336'], ['Solesmes dans le Nord', '59571'],
+    ['Solesmes dans le nord du pays', null],
+  ]) {
+    const { store } = await produceIncidents(reader([{ ...report, title: 'Fuite de gaz à ' + site }]), now);
+    const loc = store.incidents[0].location;
+    if (code) assert.equal(loc.adminCodes.inseeCode, code, site);
+    else assert.equal(loc.precision, 'unknown', site);
   }
 });
 
