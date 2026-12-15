@@ -189,6 +189,8 @@ describe('regional energy source observations', () => {
     assert.equal(points.filter(p => p.metric === 'demand').length, 3);
     assert.equal(points.filter(p => p.metric === 'generation.solar' && p.value === 0).length, 3);
     assert.throws(() => parseOns([header, row('00', 'n/d')].join('\n')), /Invalid energy measurement/);
+    // A series with no value anywhere fails the run, so the last good snapshot stays published.
+    assert.throws(() => parseOns([header, row('00', ''), row('01', '')].join('\n')), /generation\.thermal/);
     assert.throws(() => parseOns([header, 'SIN;SISTEMA INTERLIGADO NACIONAL;2026-12-11 00:00:00;;;;;;'].join('\n')));
   });
 
