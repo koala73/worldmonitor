@@ -1249,7 +1249,7 @@ it('isolates slow receivers, bounds concurrency and leaves retries for the next 
 });
 
 describe('incident webhooks: SSRF guard, redirects, 24h failure disablement, recovery filter, and relay branches', () => {
-  it('includes normalized recovery.filter, sets redirect: manual, and blocks unsafe URLs on default fetchImpl without retrying', async () => {
+  it('includes normalized recovery.filter, sets redirect: manual, and refuses delivery without an explicit transport', async (t) => {
     const filter = parseChangeFilter({ countries: ['FR'], minSeverity: 'high' });
     const cp = await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW);
     const snap = makeSnapshot([makeIncident({ id: 'inc-ssrf-1', updatedAt: BASE_NOW + 1000 })]);
@@ -1280,24 +1280,14 @@ describe('incident webhooks: SSRF guard, redirects, 24h failure disablement, rec
       radius: null,
     });
 
-    // Default fetchImpl blocks private/metadata/non-HTTPS URLs with ERR_SSRF_BLOCKED and zero retries
+    const fetchSpy = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 200 }));
+    const noTransport = { now: () => BASE_NOW + 2000 };
+    // @ts-expect-error Exercise an untyped caller that omitted the required transport.
+    await assert.rejects(deliverIncidentWebhookEvent(built.events[0]!, { ...sub, webhookUrl: 'https://receiver.example/hook' }, noTransport),
+      /requires an explicit transport/);
+    assert.equal(fetchSpy.mock.callCount(), 0);
+    assert.equal(sub.state.consecutiveFailures, 0);
     let sleepCalls = 0;
-    for (const unsafeUrl of ['http://example.com/hook', 'https://169.254.169.254/latest', 'https://10.0.0.1/hook', 'https://[::1]/hook']) {
-      const blockedSub: IncidentWebhookSubscription = {
-        ...sub,
-        webhookUrl: unsafeUrl,
-        state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
-      };
-      const metrics = await deliverIncidentWebhookEvent(built.events[0]!, blockedSub, {
-        now: () => BASE_NOW + 2000,
-        sleep: async () => { sleepCalls++; },
-        retryPolicy: { maxAttempts: 3, initialBackoffMs: 1 },
-      });
-      assert.equal(metrics.delivered, false);
-      assert.equal(metrics.attempts, 1, `SSRF block must not retry for ${unsafeUrl}`);
-      assert.equal(metrics.retries, 0);
-    }
-    assert.equal(sleepCalls, 0);
 
     // redirect: 'manual' is passed to fetchImpl and 3xx fails without following or retrying
     let seenRedirect: RequestRedirect | undefined;
@@ -1343,6 +1333,7 @@ describe('incident webhooks: SSRF guard, redirects, 24h failure disablement, rec
       'http://example.com/hook',
       'https://169.254.169.254/latest',
       'https://10.0.0.1/hook',
+      'https://[::1]/hook',
       'https://rebind-private.example/hook',
     ];
     const subs: IncidentWebhookSubscription[] = blockedUrls.map((webhookUrl, idx) => ({
