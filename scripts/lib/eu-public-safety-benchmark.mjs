@@ -8,6 +8,7 @@
  * frozen pass/fail gate evaluation for the France pilot and EU waves.
  */
 
+import { createHash } from 'node:crypto';
 import { EU27_COUNTRY_CODES, hasUsableCoordinates } from './eu-incident-audit.mjs';
 
 const EARTH_RADIUS_KM = 6371;
@@ -35,9 +36,47 @@ export function normalizeLocalityName(name) {
     .trim();
 }
 
-function parseTimestampMs(value) {
+// Freeze the incident independently of split-local labels and adjudications.
+function referenceFields(event) {
+  const lat = Number.isFinite(event.locality?.latitude) ? Number(event.locality.latitude.toFixed(3)) : null;
+  const lon = Number.isFinite(event.locality?.longitude) ? Number(event.locality.longitude.toFixed(3)) : null;
+  return [
+    event.country,
+    event.category,
+    parseTimestampMs(event.occurredAt) ?? parseTimestampMs(event.publishedAt),
+    normalizeLocalityName(event.locality?.name),
+    lat,
+    lon,
+  ];
+}
+
+export function referenceIdentity(event) {
+  // A split cannot rely on editable impact text or optional source metadata.
+  // Treat indistinguishable events at the same place and time conservatively.
+  return createHash('sha256').update(JSON.stringify(referenceFields(event))).digest('hex');
+}
+
+// The frozen export has no external notice ID. Match the source publication
+// independently of editable summary text, but never equate two unknown sources.
+export function publicationIdentity(event) {
+  const source = normalizeLocalityName(event.source);
+  const published = parseTimestampMs(event.publishedAt);
+  if (!source || published === null) return null;
+  return createHash('sha256').update(JSON.stringify([
+    ...referenceFields(event), source, published,
+  ])).digest('hex');
+}
+
+export function parseTimestampMs(value) {
   if (value === null || value === undefined || value === '') return null;
-  const ms = typeof value === 'number' ? value : Date.parse(value);
+  if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) <= 8.64e15 ? value : null;
+  if (typeof value !== 'string') return null;
+  const day = value.match(/^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})(?=T|$)/);
+  if (!day) return null;
+  const date = new Date(day[0]);
+  if (date.getUTCFullYear() !== Number(day[1]) || date.getUTCMonth() + 1 !== Number(day[2])
+    || date.getUTCDate() !== Number(day[3])) return null;
+  const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : null;
 }
 
@@ -239,16 +278,26 @@ export function evaluateCountryGate({
 
   if (spec.hardFailureRules.requireHoldoutEvaluation && countryReport.split !== 'holdout') {
     const holdoutIds = new Set(holdoutReport?.referenceIds);
+    const identities = new Set(holdoutReport?.referenceIdentities);
+    const publications = new Set(holdoutReport?.publicationIds);
+    const holdoutMatchIds = new Set(holdoutReport?.adjudicatedMatchIds ?? []);
     if (countryReport.split !== 'dev' || holdoutReport?.split !== 'holdout'
       || holdoutReport.country !== countryReport.country || holdoutReport.wave !== countryReport.wave
       || countryReport.windowStartUtc !== spec.window.startUtc || countryReport.windowEndUtc !== spec.window.endUtc
       || holdoutReport.minSampleSize !== minSampleSizeForWave(spec, countryReport.wave)
       || holdoutReport.windowStartUtc !== countryReport.windowStartUtc
       || holdoutReport.windowEndUtc !== countryReport.windowEndUtc
+      || ![countryReport, holdoutReport].every(report =>
+        Array.isArray(report.publicationIds) && Array.isArray(report.adjudicatedMatchIds))
       || !countryReport.referenceIds?.length || !holdoutIds.size
+      || countryReport.referenceIdentities?.length !== countryReport.referenceIds.length
+      || holdoutReport.referenceIdentities?.length !== holdoutReport.referenceIds.length
       || complianceFlags.holdoutEvaluated === false) {
       failures.push('holdout_evaluation_required');
-    } else if (countryReport.referenceIds.some((id) => holdoutIds.has(id))) {
+    } else if (countryReport.referenceIds.some((id) => holdoutIds.has(id))
+      || countryReport.publicationIds.some(id => publications.has(id))
+      || countryReport.referenceIdentities.some((key) => identities.has(key))
+      || (countryReport.adjudicatedMatchIds ?? []).some((id) => holdoutMatchIds.has(id))) {
       failures.push('holdout_set_contaminated');
     } else if (holdoutReport.gate?.verdict !== 'pass'
       || evaluateCountryGate({ countryReport: holdoutReport, spec, complianceFlags }).verdict !== 'pass') {
@@ -353,6 +402,15 @@ export function evaluateBenchmark({
     const provenance = {
       split: referenceSet.split,
       referenceIds: allCountryRefs.map((ref) => ref.id),
+      referenceIdentities: allCountryRefs.map(referenceIdentity),
+      // Regression requires the same scoring inputs, even for relabeled rows
+      // that must still count as the same incident for holdout screening.
+      scoringIdentities: allCountryRefs.map(ref => createHash('sha256').update(JSON.stringify([
+        ref.id, ref.eligible, ref.impact, parseTimestampMs(ref.publishedAt),
+        ref.locality?.latitude, ref.locality?.longitude, [...(ref.adjudicatedMatchIds ?? [])].sort(),
+      ])).digest('hex')),
+      publicationIds: allCountryRefs.map(publicationIdentity).filter(Boolean),
+      adjudicatedMatchIds: [...new Set(allCountryRefs.flatMap((ref) => ref.adjudicatedMatchIds ?? []))],
       windowStartUtc: spec.window.startUtc,
       windowEndUtc: spec.window.endUtc,
     };

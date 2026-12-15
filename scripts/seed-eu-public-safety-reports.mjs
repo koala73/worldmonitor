@@ -12,6 +12,7 @@ import {
   parseRetryAfterUncappedMs,
   MAX_RETRY_AFTER_MS,
 } from './_seed-utils.mjs';
+import proxyUtils from './_proxy-utils.cjs';
 import { EU_PUBLIC_SAFETY_SOURCES } from './shared/eu-public-safety-sources.js';
 import {
   SOURCE_BYTES,
@@ -379,19 +380,29 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
       ? [...new Set([...allowedHosts, currentUrl.hostname.toLowerCase()])]
       : [currentUrl.hostname.toLowerCase()];
 
+    // Railway gets 403 from Sud Ouest and intermittent 406 from Nice-Matin.
+    // Select the French exit once, before following validated redirects.
+    const proxy = ['www.sudouest.fr', 'www.nicematin.com'].includes(currentUrl.hostname)
+      ? proxyUtils.parseProxyConfigForAttempt(process.env.PROXY_URL, 0, { country: 'fr' })
+      : null;
+    const headers = {
+      'User-Agent': CHROME_UA,
+      Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+    };
     let resp = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       if (currentUrl.protocol !== 'https:' || !isAllowedHost(currentUrl.hostname, permittedHosts)) {
         return { ok: false, errorCode: 'DISALLOWED_REDIRECT' };
       }
-      resp = await globalThis.fetch(currentUrl.toString(), {
-        headers: {
-          'User-Agent': CHROME_UA,
-          Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
-        },
-        redirect: 'manual',
-        signal,
-      });
+      if (proxy) {
+        const result = await proxyUtils.proxyFetch(currentUrl.href, proxy, {
+          headers, signal, timeoutMs: FETCH_TIMEOUT_MS, maxResponseBytes: RSS_MAX_BYTES, truncateAtLimit: true,
+        });
+        if (result.ok) return { ok: true, xml: result.buffer.toString('utf8') };
+        resp = new Response(null, { status: result.status, headers: { location: result.location } });
+      } else {
+        resp = await globalThis.fetch(currentUrl.href, { headers, redirect: 'manual', signal });
+      }
       if (resp.status >= 300 && resp.status < 400) {
         const location = resp.headers.get('location');
         if (!location || hop === MAX_REDIRECTS) {

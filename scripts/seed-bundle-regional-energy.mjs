@@ -40,6 +40,7 @@ const SECTIONS = [
   { label: 'Regional-Energy-mepso', script: 'seed-regional-energy-mepso.mjs', seedMetaKey: 'energy:regional-mepso', canonicalKey: 'energy:regional:mepso:v1', completionMetaKey: 'seed-completion:energy:regional-mepso', expectedSourceVersion: 'regional-energy-mepso-v1', intervalMs: 21600000, timeoutMs: 120_000 },
   { label: 'Regional-Energy-osinergmin', script: 'seed-regional-energy-osinergmin.mjs', seedMetaKey: 'energy:regional-osinergmin', canonicalKey: 'energy:regional:osinergmin:v1', completionMetaKey: 'seed-completion:energy:regional-osinergmin', expectedSourceVersion: 'regional-energy-osinergmin-v1', intervalMs: 43200000, timeoutMs: 120_000 },
   { label: 'Regional-Energy-eppo', script: 'seed-regional-energy-eppo.mjs', seedMetaKey: 'energy:regional-eppo', canonicalKey: 'energy:regional:eppo:v1', completionMetaKey: 'seed-completion:energy:regional-eppo', expectedSourceVersion: 'regional-energy-eppo-v1', intervalMs: 43200000, timeoutMs: 120_000 },
+  { label: 'Regional-Energy-anre', script: 'seed-regional-energy-anre.mjs', seedMetaKey: 'energy:regional-anre', canonicalKey: 'energy:regional:anre:v1', completionMetaKey: 'seed-completion:energy:regional-anre', expectedSourceVersion: 'regional-energy-anre-v1', intervalMs: 86400000, timeoutMs: 120_000 },
 ];
 
 // A null claim means another run holds the lease, credentials are absent, or
