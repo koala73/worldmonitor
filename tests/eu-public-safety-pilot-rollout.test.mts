@@ -420,6 +420,27 @@ describe('France public safety pilot validation harness (#12543)', () => {
     assert.equal(result.productionRolloutDecision.widerRolloutAllowed, false);
   });
 
+  it('triggers rollback when reversed timestamps push invalid_timestamp_share_exceeds_limit over threshold', () => {
+    const devWithReversedTimestamps = pilotFixture.candidateDevCandidates.map(
+      (cand: Record<string, unknown>, idx: number) =>
+        idx < 4
+          ? {
+              ...cand,
+              servedAt: '2026-12-07T00:00:01.000Z',
+            }
+          : cand,
+    );
+    const result = evaluatePilotDecision({
+      ...livePilot,
+      candidateCandidates: devWithReversedTimestamps,
+    });
+    assert.ok(result.candidate.dev.gate.reasons.includes('invalid_timestamp_share_exceeds_limit'));
+    assert.equal(result.pipelineDecision.decision, 'rollback');
+    assert.ok(result.pipelineDecision.reasons.includes('invalid_timestamp_share_exceeds_limit'));
+    assert.equal(result.productionRolloutDecision.decision, 'rollback');
+    assert.equal(result.productionRolloutDecision.widerRolloutAllowed, false);
+  });
+
   it('adapts production IncidentRecord / ListIncidentsResponse payloads into benchmark candidates for evaluatePilotDecision', () => {
     const classCases = [
       ['transport_disruption', 'transport_closure'],

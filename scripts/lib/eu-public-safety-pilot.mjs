@@ -716,6 +716,7 @@ export function evaluatePilotDecision({
     'stale_or_failed_not_distinguished_from_empty',
     'holdout_set_contaminated',
     'missing_timestamp_share_exceeds_limit',
+    'invalid_timestamp_share_exceeds_limit',
   ]);
   for (const reason of [...candidateDev.gate.reasons, ...candidateHoldout.gate.reasons]) {
     if (HARD_FAILURE_CODES.has(reason) && !hardFailureReasons.includes(reason)) {
