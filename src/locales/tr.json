@@ -988,6 +988,7 @@
       "withheldNote": "W gizli",
       "productionCaption": "Fiili üretimdeki ülke payları. Haritadaki yataklar katmanı kaynakların nerede olduğunu, bu tablo ise onları kimin çıkardığını veya rafine ettiğini gösterir.",
       "productionProLocked": "Madencilik ve rafineri ülke payları için (üretici yoğunlaşma endeksi) aşama bazında yoğunlaşma ile PRO sürümüne yükseltin.",
+      "navigationWarningsUnavailable": "Seyir uyarılarına erişilemiyor. AIS ve geçiş verileri {{total}}/{{total}} nokta için mevcut, tam veri olan nokta sayısı 0. Eksik uyarılar puanları düşürebilir.",
       "partialTransitCoverage": "{{names}} transit verileri kullanılamıyor",
       "oilPipelinesUnavailable": "Petrol boru hattı verileri kullanılamıyor",
       "gasPipelinesUnavailable": "Gaz boru hattı verileri kullanılamıyor",

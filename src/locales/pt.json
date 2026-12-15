@@ -1781,6 +1781,7 @@
       "withheldNote": "W sigiloso",
       "productionCaption": "Participação dos países na produção real. A camada de jazidas do mapa mostra onde estão os recursos; esta tabela mostra quem os extrai ou refina.",
       "productionProLocked": "Atualize para PRO para participações de país de mina e refinaria com concentração (índice de concentração de produtor) por estágio.",
+      "navigationWarningsUnavailable": "Avisos de navegação indisponíveis. Dados de AIS e trânsito para {{total}}/{{total}}, cobertura completa para 0. A falta de avisos pode reduzir as pontuações.",
       "partialTransitCoverage": "Dados de trânsito indisponíveis para {{names}}",
       "oilPipelinesUnavailable": "Dados de oleoduto indisponíveis",
       "gasPipelinesUnavailable": "Dados de gasoduto indisponíveis",

@@ -980,6 +980,7 @@
       "withheldNote": "W riservato",
       "productionCaption": "Quote nazionali della produzione effettiva. Il livello dei giacimenti sulla mappa mostra dove si trovano le risorse; questa tabella mostra chi le estrae o le raffina.",
       "productionProLocked": "Esegui l'upgrade a PRO per quote di paesi di miniere e raffinerie con concentrazione (indice di concentrazione dei produttori) per fase.",
+      "navigationWarningsUnavailable": "Avvisi di navigazione non disponibili. Dati AIS e di transito per {{total}}/{{total}}, copertura completa per 0. I punteggi possono calare per la mancanza di avvisi.",
       "partialTransitCoverage": "Dati di transito non disponibili: {{names}}",
       "oilPipelinesUnavailable": "Dati sugli oleodotti non disponibili",
       "gasPipelinesUnavailable": "Dati sui gasdotti non disponibili",

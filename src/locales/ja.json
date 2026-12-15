@@ -984,6 +984,7 @@
       "withheldNote": "W 非公表",
       "productionCaption": "実際の生産量に占める各国のシェア。地図の鉱床レイヤーは資源の所在を、この表は誰が採掘・精製しているかを示します。",
       "productionProLocked": "PROにアップグレードして、鉱山・精製所の国別シェアおよび段階別の集中度（生産者集中度指数）を確認してください。",
+      "navigationWarningsUnavailable": "航行警報を取得できません。AIS・通航データは{{total}}/{{total}}地点で取得、全データが揃った地点は0です。警報の欠落によりスコアが低くなる場合があります。",
       "partialTransitCoverage": "通過データが利用できません：{{names}}",
       "oilPipelinesUnavailable": "石油パイプラインデータが利用不可",
       "gasPipelinesUnavailable": "ガスパイプラインデータが利用不可",

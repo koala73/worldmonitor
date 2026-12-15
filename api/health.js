@@ -4980,6 +4980,11 @@ function classifyKey(name, redisKey, opts, ctx) {
     : null;
   const contentFreshnessPending = contentFreshnessActivationWindow !== null;
 
+  const chokepointMeta = name === 'chokepoints' && hasData && metaCount != null
+    ? unwrapEnvelope(parseRedisValue(keyMetaValues.get(seedCfg.key))).data : null;
+  const usableCount = chokepointMeta?.usableCount;
+  const hasChokepointCoverage = Number.isInteger(usableCount)
+    && usableCount >= metaCount && usableCount <= seedCfg.minRecordCount;
   // When the data key is gone the meta count is meaningless; force records=0
   // so we never display the contradictory "EMPTY records=N>0" pair (item 1).
   const records = hasData ? (metaCount ?? 1) : 0;
@@ -5075,7 +5080,7 @@ function classifyKey(name, redisKey, opts, ctx) {
       ? fault
       : absent;
   } else if (fault) status = fault;
-  else if (records === 0) {
+  else if (records === 0 && !(hasChokepointCoverage && usableCount > 0)) {
     // hasData is true in this branch, so cascade can never apply (isCascadeCovered
     // short-circuits when hasData=true). Cascade only shields wholly absent keys.
     if (ZERO_RECORD_DATA_OK_KEYS.has(name)) status = seedStale === true ? 'STALE_SEED' : 'OK';
@@ -5173,6 +5178,14 @@ function classifyKey(name, redisKey, opts, ctx) {
   else status = 'OK';
 
   const entry = { status, records };
+  if (hasChokepointCoverage) {
+    entry.usableCount = usableCount;
+    entry.fullyCoveredCount = metaCount;
+    if (Array.isArray(chokepointMeta.missingInputs)) {
+      entry.missingInputs = ['navigationalWarnings', 'aisSnapshot', 'transit']
+        .filter(input => chokepointMeta.missingInputs.includes(input));
+    }
+  }
   // Target locations are optional; expose their failure without changing status.
   if (name === 'ddosAttacks' && meta.targetLocationsDegraded) entry.targetLocationsDegraded = true;
   // Source-level on-demand marker: "this key is RPC-populated or awaiting its
@@ -6759,6 +6772,7 @@ const SOURCE_INCIDENT_DIAGNOSTIC_FIELDS = [
   // Set by the composers after classification: chokepoint transits missing
   // their measurable inputs, the CII input audit, the read-model gate, and the
   // vulnerability floors a COVERAGE_PARTIAL compares against.
+  'usableCount', 'fullyCoveredCount', 'missingInputs',
   'missingMeasurable', 'missingCountries', 'ciiInputs', 'readModelReady', 'requiredVulnerabilityCoverage',
 ];
 // Per-field cap on the serialized value: a coverage block can list every
