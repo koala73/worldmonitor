@@ -58,6 +58,7 @@ const STRUCTURED_CATALOG_FILES = new Set(['scripts/shared/regional-energy-feeds.
 const SOURCE_EXTENSIONS = new Set(['.cjs', '.js', '.mjs', '.ts', '.tsx']);
 const FEED_FILES = new Set([
   ...FEED_DECLARATION_FILES,
+  'scripts/shared/eu-public-safety-sources.js',
   // The live video catalog lists the broadcaster HLS streams Live News plays.
   // They are observed for completeness, but their playback transport is
   // excluded from the data provider count below.
@@ -1079,6 +1080,25 @@ const PROVIDER_OVERRIDES = {
     attribution: 'UN Security Council Consolidated List; https://scsanctions.un.org/resources/xml/en/consolidated.xml',
     status: 'terms-review',
   },
+  'www.cert.cyber.gouv.fr': {
+    provider: 'CERT-FR (ANSSI)',
+    license: 'Licence Ouverte / Open Licence v2.0 (Etalab); commercial reuse permitted with attribution.',
+    attribution: 'Credit CERT-FR (ANSSI) and link to the original advisory.',
+    status: 'reviewed',
+  },
+  'civil-protection-humanitarian-aid.ec.europa.eu': {
+    provider: 'European Commission (DG ECHO / Civil Protection)',
+    license: 'European Commission reuse notice (Decision 2011/833/EU, CC BY 4.0); commercial reuse permitted with attribution.',
+    attribution: 'Credit European Commission DG ECHO and link to the original notice.',
+    status: 'reviewed',
+  },
+  'www.ici.fr': publisherMetadataFeed('ICI (France Bleu)'),
+  'www.ouest-france.fr': publisherMetadataFeed('Ouest-France'),
+  'www.sudouest.fr': publisherMetadataFeed('Sud Ouest'),
+  'www.ladepeche.fr': publisherMetadataFeed('La Dépêche du Midi'),
+  'www.leprogres.fr': publisherMetadataFeed('Le Progrès'),
+  'www.dna.fr': publisherMetadataFeed("Dernières Nouvelles d'Alsace"),
+  'www.bfmtv.com': publisherMetadataFeed('BFMTV Police-Justice'),
   'data.trade.gov': {
     provider: 'International Trade Administration (US Consolidated Screening List)',
     license: 'US government work. The ITA Data API terms of service (developer.trade.gov/terms-of-service) require the notice: This product uses the International Trade Administration\'s Data API but is not endorsed or certified by the International Trade Administration.',
@@ -1457,7 +1477,10 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // reviewed and back in the live catalog.
   // 2026-12-15 (#12568): identify e-Stat (www.e-stat.go.jp) as the MIC Retail
   // Price Survey publisher. Government of Japan Standard Terms of Use v2.0.
-  sha256: '26809229252354ee16cd46ddd0773a3b5a5ff75802dd577ffac8c2bf61cd3cda',
+  // 2026-12-14 (#12533): add French/EU public safety and regional press feeds
+  // (CERT-FR, DG ECHO / EU Civil Protection, ICI France Bleu, Ouest-France,
+  // Sud Ouest, La Dépêche du Midi, Le Progrès, DNA, BFMTV Police-Justice).
+  sha256: '01f54c3e05415b489556b0bd04b96b747594abbabefbabaf09d3fb30ecd42c4b',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
@@ -1503,7 +1526,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // SOURCE_ROOTS, so citing a host that is not already a registered source
   // invents a provider row for it. The B.C. catalogue URLs above are safe
   // because that host is itself an observed source; parallel.ai is not.
-  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review; plus PR #12165 NOAA SWPC curated sensor review and Issue #12060 Insee food-price publisher review; plus Issue #12568 MIC Retail Price Survey publisher review.',
+  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review; plus PR #12165 NOAA SWPC curated sensor review and Issue #12060 Insee food-price publisher review; plus Issue #12568 MIC Retail Price Survey publisher review; plus Issue #12533 French and EU public safety feed publisher review.',
 });
 
 export function providerIdentityDigest(providerOverrides = PROVIDER_OVERRIDES) {

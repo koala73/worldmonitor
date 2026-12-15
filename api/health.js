@@ -484,6 +484,7 @@ const STANDALONE_KEYS = {
   // Seeded by seed-cyber-incidents (#12333); read by the Cyber Incidents map
   // layer through the on-demand bootstrap URL.
   cyberIncidents: BOOTSTRAP_CACHE_KEYS.cyberIncidents,
+  euPublicSafetyReports: 'news:report-retention:v1:last-run',
   canadaAlertsAbSource: 'alerts:canada:alberta-aea:v1',
   canadaAlertsBcSource: 'alerts:canada:bc-evacuation:v1',
   canadaAlertsSkSource: 'alerts:canada:saskalert:v1',
@@ -976,6 +977,11 @@ const SEED_META = {
     key: 'seed-meta:cyber:incidents', maxStaleMin: 90,
     activationKey: 'seed-activated:cyber:incidents',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 12333, activationKey: 'seed-activated:cyber:incidents' },
+  },
+  euPublicSafetyReports: {
+    key: 'seed-meta:news:eu-public-safety-reports', maxStaleMin: 90,
+    activationKey: 'seed-activated:news:eu-public-safety-reports',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12533, activationKey: 'seed-activated:news:eu-public-safety-reports' },
   },
   // scripts/seed-conflict-intel.mjs cron runs every 15min, while HAPI is gated
   // to one bulk refresh every 2h. Bounded above by
@@ -3305,6 +3311,7 @@ const ON_DEMAND_KEYS = new Set([
   'globalTendersMalaysiaMyprocurement',
   'ukmtoIncidents',
   'cyberIncidents',
+  'euPublicSafetyReports',
   'hormuzMonitor',
   'openDataChokepoints',
   // Deployment-order bridge: Vercel can ship this reader before Railway's
@@ -3576,6 +3583,7 @@ const ACTIVATION_MARKERS = {
   globalTendersMalaysiaMyprocurement: SEED_META.globalTendersMalaysiaMyprocurement.activationKey,
   ukmtoIncidents: 'seed-activated:maritime:ukmto-incidents',
   cyberIncidents: SEED_META.cyberIncidents.activationKey,
+  euPublicSafetyReports: SEED_META.euPublicSafetyReports.activationKey,
   hormuzMonitor: SEED_META.hormuzMonitor.activationKey,
   openDataChokepoints: SEED_META.openDataChokepoints.activationKey,
   chinaCoverage: 'seed-activated:health:china-coverage',
@@ -4099,6 +4107,7 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   'ukmtoIncidents',
   // A week with no reported attack publishes {incidents: []} (zeroIsValid).
   'cyberIncidents',
+  'euPublicSafetyReports',
   ...EMPTY_DATA_OK_KEYS,
   'sanctionsChanges',
   'forecastArchive',

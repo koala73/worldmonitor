@@ -59,6 +59,8 @@ const EXCLUDED_FROM_MCP = new Map([
   // ===========================================================================
   ['news:feed-health:v1',
     'ops surface: per-feed validation status + silent-zero streaks published by the daily feed-validation workflow; consumed by api/health.js + operators, not a queryable news slice (#4920).'],
+  ['news:report-retention:v1:last-run',
+    'operational: scheduled EU/France public-safety pre-cap retention run summary (#12533); monitored by /api/health while retained reports are read from day buckets.'],
   ['open-data:chokepoints:v1:index',
     'published file archive: index of the daily CC BY 4.0 chokepoint open dataset served at /data/v1/chokepoints/; the same scores stay queryable through get_chokepoint_status.'],
   ['news:recall-benchmark:v1',
