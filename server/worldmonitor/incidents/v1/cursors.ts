@@ -511,15 +511,20 @@ export interface IncrementalChangesResult {
   readonly snapshotAt: number;
 }
 
+export interface PreparedIncidentChangeBatch {
+  readonly changes: readonly IncidentChange[];
+  readonly hasMore: boolean;
+  readonly applyDelivered: (index: number) => void;
+  readonly encodeCheckpoint: () => Promise<string>;
+}
+
 /**
- * Computes ordered incremental deltas from a verified `SyncCheckpointPayload`.
- *
- * Ordering: `(updatedAt ASC, revision ASC, incidentId ASC)` so applying changes
- * sequentially converges to the exact same final state as a fresh `list-incidents`
- * snapshot, including across equal timestamps, late arrivals, moved pins,
- * withdrawals, revocations, repeated pages, and client restarts.
+ * Prepares ordered incremental deltas from a verified `SyncCheckpointPayload`
+ * without encoding the next checkpoint up front, so callers such as webhook
+ * batch dispatch can advance membership per acknowledged event and encode
+ * the updated checkpoint once at the end of the batch.
  */
-export async function computeIncidentChanges(
+export async function prepareIncidentChangeBatch(
   allRecords: readonly IncidentRecord[],
   checkpoint: SyncCheckpointPayload,
   filter: NormalizedChangeFilter,
@@ -528,7 +533,7 @@ export async function computeIncidentChanges(
   restrictedIncidentIds: ReadonlySet<string> | undefined,
   toProto: (record: IncidentRecord) => Incident,
   nowMs: number,
-): Promise<IncrementalChangesResult> {
+): Promise<PreparedIncidentChangeBatch> {
   const previous = new Map<string, Member>();
   if (checkpoint.membership) {
     for (const entry of await readMembership(checkpoint.membership, 'checkpoint')) previous.set(entry[0], entry);
@@ -646,8 +651,21 @@ export async function computeIncidentChanges(
   let nextWatermarkRevision = checkpoint.watermarkRevision;
   let nextWatermarkId = checkpoint.watermarkId;
 
-  // Advance only delivered rows. A later page can contain older timestamps.
-  for (const delta of page) {
+  const protoChanges: IncidentChange[] = page.map((delta) => ({
+    changeType: delta.changeType,
+    incidentId: delta.incidentId,
+    revision: delta.revision,
+    changeKind: delta.changeKind,
+    occurredAt: delta.occurredAt,
+    updatedAt: delta.updatedAt,
+    reason: delta.reason,
+    replacementIds: delta.replacementIds,
+    ...(delta.record ? { incident: toProto(delta.record) } : {}),
+  }));
+
+  function applyDelivered(index: number): void {
+    const delta = page[index];
+    if (!delta) return;
     const entry = current.get(delta.incidentId);
     if (entry) previous.set(delta.incidentId, entry);
     else previous.delete(delta.incidentId);
@@ -666,39 +684,70 @@ export async function computeIncidentChanges(
     }
   }
 
-  const nextCheckpoint = await encodeOpaqueToken({
-    v: 1,
-    kind: 'sync',
-    filterHash: checkpoint.filterHash,
-    accessHash: checkpoint.accessHash,
-    watermarkUpdatedAt: nextWatermarkUpdatedAt,
-    watermarkRevision: nextWatermarkRevision,
-    watermarkId: nextWatermarkId,
-    ...(checkpoint.timeField ? { timeField: checkpoint.timeField } : {}),
-    ...(checkpoint.fromMs !== undefined ? { fromMs: checkpoint.fromMs } : {}),
-    ...(checkpoint.toMs !== undefined ? { toMs: checkpoint.toMs } : {}),
-    membership: await encodeMembership([...previous.values()], accessScope),
-    issuedAt: nowMs,
-    expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
-  });
-
-  const protoChanges: IncidentChange[] = page.map((delta) => ({
-    changeType: delta.changeType,
-    incidentId: delta.incidentId,
-    revision: delta.revision,
-    changeKind: delta.changeKind,
-    occurredAt: delta.occurredAt,
-    updatedAt: delta.updatedAt,
-    reason: delta.reason,
-    replacementIds: delta.replacementIds,
-    ...(delta.record ? { incident: toProto(delta.record) } : {}),
-  }));
+  async function encodeCheckpoint(): Promise<string> {
+    return encodeOpaqueToken({
+      v: 1,
+      kind: 'sync',
+      filterHash: checkpoint.filterHash,
+      accessHash: checkpoint.accessHash,
+      watermarkUpdatedAt: nextWatermarkUpdatedAt,
+      watermarkRevision: nextWatermarkRevision,
+      watermarkId: nextWatermarkId,
+      ...(checkpoint.timeField ? { timeField: checkpoint.timeField } : {}),
+      ...(checkpoint.fromMs !== undefined ? { fromMs: checkpoint.fromMs } : {}),
+      ...(checkpoint.toMs !== undefined ? { toMs: checkpoint.toMs } : {}),
+      membership: await encodeMembership([...previous.values()], accessScope),
+      issuedAt: nowMs,
+      expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
+    });
+  }
 
   return {
     changes: protoChanges,
-    nextCheckpoint,
     hasMore,
-    caughtUp: !hasMore,
+    applyDelivered,
+    encodeCheckpoint,
+  };
+}
+
+/**
+ * Computes ordered incremental deltas from a verified `SyncCheckpointPayload`.
+ *
+ * Ordering: `(updatedAt ASC, revision ASC, incidentId ASC)` so applying changes
+ * sequentially converges to the exact same final state as a fresh `list-incidents`
+ * snapshot, including across equal timestamps, late arrivals, moved pins,
+ * withdrawals, revocations, repeated pages, and client restarts.
+ */
+export async function computeIncidentChanges(
+  allRecords: readonly IncidentRecord[],
+  checkpoint: SyncCheckpointPayload,
+  filter: NormalizedChangeFilter,
+  accessScope: AccessScope,
+  revokedUrls: ReadonlySet<string>,
+  restrictedIncidentIds: ReadonlySet<string> | undefined,
+  toProto: (record: IncidentRecord) => Incident,
+  nowMs: number,
+): Promise<IncrementalChangesResult> {
+  const batch = await prepareIncidentChangeBatch(
+    allRecords,
+    checkpoint,
+    filter,
+    accessScope,
+    revokedUrls,
+    restrictedIncidentIds,
+    toProto,
+    nowMs,
+  );
+  // Advance all delivered rows on this page. A later page can contain older timestamps.
+  for (let i = 0; i < batch.changes.length; i++) {
+    batch.applyDelivered(i);
+  }
+  const nextCheckpoint = await batch.encodeCheckpoint();
+  return {
+    changes: [...batch.changes],
+    nextCheckpoint,
+    hasMore: batch.hasMore,
+    caughtUp: !batch.hasMore,
     snapshotAt: nowMs,
   };
 }

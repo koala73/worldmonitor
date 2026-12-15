@@ -47,18 +47,38 @@
   </main>
 
   <script>
+    function safeHttpUrl(raw) {
+      if (typeof raw !== 'string') return '';
+      const trimmed = raw.trim();
+      if (!trimmed) return '';
+      try {
+        const parsed = new URL(trimmed);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
+      } catch {
+        return '';
+      }
+    }
+
     function renderAttribution(sources) {
       const container = document.createElement('div');
       container.className = 'meta';
       container.textContent = 'Sources: ';
       (sources || []).forEach((src, i) => {
         if (i > 0) container.appendChild(document.createTextNode(', '));
-        const a = document.createElement('a');
-        a.href = src.url || '#';
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.textContent = src.source || 'Unknown source';
-        container.appendChild(a);
+        const label = src.source || 'Unknown source';
+        const href = safeHttpUrl(src.url);
+        if (href) {
+          const a = document.createElement('a');
+          a.href = href;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = label;
+          container.appendChild(a);
+        } else {
+          const span = document.createElement('span');
+          span.textContent = label;
+          container.appendChild(span);
+        }
       });
       return container;
     }

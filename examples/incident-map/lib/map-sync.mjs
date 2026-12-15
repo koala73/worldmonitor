@@ -90,12 +90,24 @@ export function describeCoverageBanner(coverage, upstreamUnavailable, totalIncid
   };
 }
 
+export function safeHttpUrl(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
+  } catch {
+    return '';
+  }
+}
+
 function buildAttribution(incident) {
   return (incident.sources ?? []).map((src) => ({
     source: src.source,
     publisherFamily: src.publisherFamily,
     authority: src.authority,
-    url: src.originalUrl,
+    url: safeHttpUrl(src.originalUrl),
     publishedAt: src.publishedAt,
   }));
 }
@@ -230,6 +242,7 @@ function isCursorOrCheckpointError(err) {
 
 const DEFAULT_BACKFILL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SEEN_IDS = 5_000;
+export const MAX_SYNC_PAGES = 100;
 const SEVERITY_RANK = Object.freeze({
   unknown: 0,
   low: 1,
@@ -237,6 +250,67 @@ const SEVERITY_RANK = Object.freeze({
   high: 3,
   critical: 4,
 });
+
+function normalizeBbox(bbox) {
+  if (!bbox) return null;
+  if (typeof bbox === 'string') {
+    const parts = bbox.split(',').map((p) => Number(p.trim()));
+    if (parts.length === 4 && parts.every(Number.isFinite)) {
+      return { minLon: parts[0], minLat: parts[1], maxLon: parts[2], maxLat: parts[3] };
+    }
+    return null;
+  }
+  if (typeof bbox === 'object' && [bbox.minLon, bbox.minLat, bbox.maxLon, bbox.maxLat].every(Number.isFinite)) {
+    return { minLon: bbox.minLon, minLat: bbox.minLat, maxLon: bbox.maxLon, maxLat: bbox.maxLat };
+  }
+  return null;
+}
+
+function normalizeRadius(query) {
+  if (query?.radius && typeof query.radius === 'object') {
+    const { lat, lon, radiusKm } = query.radius;
+    if ([lat, lon, radiusKm].every(Number.isFinite) && radiusKm > 0) {
+      return { lat, lon, radiusKm };
+    }
+    return null;
+  }
+  if (query?.lat !== undefined && query?.lon !== undefined && query?.radiusKm !== undefined) {
+    const lat = Number(query.lat);
+    const lon = Number(query.lon);
+    const radiusKm = Number(query.radiusKm);
+    if ([lat, lon, radiusKm].every(Number.isFinite) && radiusKm > 0) {
+      return { lat, lon, radiusKm };
+    }
+  }
+  return null;
+}
+
+function normalizeFilterList(values, transform = (v) => v) {
+  if (!Array.isArray(values) || values.length === 0) return [];
+  return [...new Set(values.map((v) => transform(String(v).trim())).filter(Boolean))].sort();
+}
+
+function normalizeRecoveryFilter(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const statuses = normalizeFilterList(raw.statuses, (s) => s.toLowerCase());
+  return {
+    euOnly: Boolean(raw.euOnly),
+    countries: normalizeFilterList(raw.countries, (c) => c.toUpperCase()),
+    categories: normalizeFilterList(raw.categories, (c) => c.toLowerCase()),
+    minSeverity: raw.minSeverity ? String(raw.minSeverity).trim().toLowerCase() : null,
+    statuses: statuses.length > 0 ? statuses : ['developing', 'new'],
+    minConfidence: raw.minConfidence ? String(raw.minConfidence).trim().toLowerCase() : null,
+    includeApproximate: Boolean(raw.includeApproximate),
+    includeUnknownLocation: Boolean(raw.includeUnknownLocation),
+    bbox: normalizeBbox(raw.bbox),
+    radius: normalizeRadius(raw),
+  };
+}
+
+function recoveryFilterMatchesQuery(recoveryFilter, query) {
+  if (!recoveryFilter || !query) return true;
+  return JSON.stringify(normalizeRecoveryFilter(recoveryFilter)) === JSON.stringify(normalizeRecoveryFilter(query));
+}
 
 function recordBoundedId(set, id) {
   if (set.size >= MAX_SEEN_IDS) {
@@ -247,11 +321,13 @@ function recordBoundedId(set, id) {
 }
 
 export class IncidentMapStore {
-  constructor() {
+  constructor(opts = {}) {
     this.incidents = new Map();
     this.highestRevisionById = new Map();
     this.checkpoint = '';
     this.lastWebhookRecoveryCheckpoint = '';
+    this.lastWebhookRecoveryFilter = null;
+    this.queryFilter = opts.query ? normalizeRecoveryFilter(opts.query) : null;
     this.windowFromMs = 0;
     this.needsBackfill = false;
     this.windowTimeField = 'occurred_at';
@@ -328,7 +404,7 @@ export class IncidentMapStore {
     return this.incidents.delete(incidentId);
   }
 
-  async backfill(fetchListIncidents, query, nowMs = Date.now()) {
+  async backfill(fetchListIncidents, query, nowMs = Date.now(), maxPages = MAX_SYNC_PAGES) {
     const nextMap = new Map();
     const nextRevisions = new Map();
     let cursor = '';
@@ -351,13 +427,16 @@ export class IncidentMapStore {
         nextRevisions.clear();
         latestCheckpoint = '';
         cursor = '';
+        let pages = 0;
         try {
           while (true) {
+            pages += 1;
             const page = await fetchListIncidents({ ...query, ...(cursor ? { cursor } : {}) });
             this.stats.pagesFetched += 1;
             latestCoverage = page.coverage ?? null;
             upstreamUnavailable = Boolean(page.upstreamUnavailable);
-            if (upstreamUnavailable || (page.hasMore && !page.nextCursor)) {
+            const nonAdvancingCursor = Boolean(page.hasMore) && (!page.nextCursor || page.nextCursor === cursor);
+            if (upstreamUnavailable || nonAdvancingCursor) {
               this.coverage = latestCoverage;
               this.upstreamUnavailable = true;
               this.syncMode = 'backfill_unavailable';
@@ -375,6 +454,9 @@ export class IncidentMapStore {
             }
             if (!page.hasMore || !page.nextCursor) {
               break;
+            }
+            if (pages >= maxPages) {
+              throw new Error(`Backfill pagination exceeded maxPages (${maxPages})`);
             }
             cursor = page.nextCursor;
           }
@@ -397,6 +479,7 @@ export class IncidentMapStore {
       this.incidents = nextMap;
       this.highestRevisionById = nextRevisions;
       this.checkpoint = latestCheckpoint;
+      this.queryFilter = normalizeRecoveryFilter(query ?? {});
       this.windowFromMs = windowFromMs;
       this.windowTimeField = windowTimeField;
       this.queryMinSeverityRank = query?.minSeverity ? (SEVERITY_RANK[query.minSeverity] ?? 0) : 0;
@@ -455,13 +538,15 @@ export class IncidentMapStore {
 
     if (payload.recovery?.checkpoint) {
       this.lastWebhookRecoveryCheckpoint = payload.recovery.checkpoint;
-      if (!this.checkpoint) {
+      this.lastWebhookRecoveryFilter = payload.recovery.filter ?? null;
+      if (!this.checkpoint && recoveryFilterMatchesQuery(payload.recovery.filter, this.queryFilter)) {
         this.checkpoint = payload.recovery.checkpoint;
       }
     }
 
     if (this.backfillQueue) {
       this.backfillQueue.push(payload);
+      return { ok: true, status: 200, duplicate: false };
     }
 
     if (payload.changeKind === 'upsert' && payload.incident) {
@@ -473,9 +558,12 @@ export class IncidentMapStore {
     return { ok: true, status: 200, duplicate: false };
   }
 
-  async reconcile(fetchListIncidentChanges, fetchListIncidents, query, nowMs = Date.now()) {
-    if (this.needsBackfill || !this.checkpoint) {
-      return this.backfill(fetchListIncidents, query, nowMs);
+  async reconcile(fetchListIncidentChanges, fetchListIncidents, query, nowMs = Date.now(), maxPages = MAX_SYNC_PAGES) {
+    const adoptedMismatchedWebhookCheckpoint = Boolean(this.checkpoint)
+      && this.checkpoint === this.lastWebhookRecoveryCheckpoint
+      && !recoveryFilterMatchesQuery(this.lastWebhookRecoveryFilter, query ?? {});
+    if (this.needsBackfill || !this.checkpoint || adoptedMismatchedWebhookCheckpoint) {
+      return this.backfill(fetchListIncidents, query, nowMs, maxPages);
     }
 
     if (!query?.from && !query?.to) {
@@ -485,8 +573,10 @@ export class IncidentMapStore {
       }
     }
     let currentCheckpoint = this.checkpoint;
+    let pages = 0;
     try {
       while (true) {
+        pages += 1;
         const page = await fetchListIncidentChanges({ ...query, checkpoint: currentCheckpoint });
         this.coverage = page.coverage ?? this.coverage;
         this.upstreamUnavailable = Boolean(page.upstreamUnavailable);
@@ -501,10 +591,15 @@ export class IncidentMapStore {
             this.removeIncident(change.incidentId, change.revision ?? 0);
           }
         }
-        if (page.nextCheckpoint) {
-          currentCheckpoint = page.nextCheckpoint;
+        const nextCheckpoint = page.nextCheckpoint || '';
+        const done = Boolean(page.caughtUp) && !page.hasMore;
+        if (!done && (!nextCheckpoint || nextCheckpoint === currentCheckpoint)) {
+          break;
         }
-        if (page.caughtUp && !page.hasMore) {
+        if (nextCheckpoint) {
+          currentCheckpoint = nextCheckpoint;
+        }
+        if (done || pages >= maxPages) {
           break;
         }
       }
@@ -515,7 +610,7 @@ export class IncidentMapStore {
     } catch (err) {
       if (isCursorOrCheckpointError(err)) {
         this.stats.expiredCheckpointRecoveries += 1;
-        const state = await this.backfill(fetchListIncidents, query, nowMs);
+        const state = await this.backfill(fetchListIncidents, query, nowMs, maxPages);
         if (this.needsBackfill) return state;
         this.syncMode = 'fallback_full_backfill';
         return { ...state, syncMode: this.syncMode };

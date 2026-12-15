@@ -2,6 +2,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { loadEnvFile } from './_env-file.mjs';
 import { readCachedJson, setCachedJson } from '../server/_shared/redis.ts';
 import { getIncidentDataSource } from '../server/worldmonitor/incidents/v1/store.ts';
 import { dispatchIncidentWebhookCycle, parseChangeFilter } from '../server/worldmonitor/incidents/v1/webhooks.ts';
@@ -68,7 +69,7 @@ async function subscriptionFor(rule) {
   return {
     progressId, subscriptionId, userId, variant, webhookUrl: decrypt(channel.webhookEnvelope), signingSecret, filter,
     ruleUpdatedAt,
-    accessScope: { tier, principalScope: `user:${userId}`, commercialRedistributionAllowed: false },
+    accessScope: { tier, principalScope: `user:${userId}`, commercialRedistributionAllowed: tier >= 2 },
     checkpoint: progress?.checkpoint ?? '',
     state: progress?.state ?? { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
   };
@@ -139,15 +140,37 @@ export async function runIncidentWebhookDispatch(opts = {}) {
   return { summaries, snapshotUnavailable: false };
 }
 
+function sanitizeErrorMeta(err) {
+  if (err instanceof AggregateError) {
+    return {
+      name: err.name,
+      count: err.errors.length,
+      errors: err.errors.map((sub) => ({
+        name: typeof sub?.name === 'string' ? sub.name : 'Error',
+        ...(typeof sub?.code === 'string' ? { code: sub.code } : {}),
+      })),
+    };
+  }
+  return {
+    name: typeof err?.name === 'string' ? err.name : 'Error',
+    ...(typeof err?.code === 'string' ? { code: err.code } : {}),
+  };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  loadEnvFile(import.meta.url);
   try {
     const { summaries, snapshotUnavailable } = await runIncidentWebhookDispatch();
     const failed = summaries.reduce((n, s) => n + s.failedCount, 0);
-    const ok = !snapshotUnavailable && !failed;
+    const ok = !snapshotUnavailable;
     console.log(JSON.stringify({ ok, snapshotUnavailable, subscriptions: summaries.length, failed }));
     if (!ok) process.exitCode = 1;
-  } catch {
-    console.error('Incident webhook dispatch failed');
+  } catch (err) {
+    console.error(JSON.stringify({
+      ok: false,
+      error: 'Incident webhook dispatch failed',
+      meta: sanitizeErrorMeta(err),
+    }));
     process.exitCode = 1;
   }
 }

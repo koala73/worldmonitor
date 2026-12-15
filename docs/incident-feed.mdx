@@ -44,10 +44,10 @@ curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
   --data-urlencode "page_size=50"
 ```
 
-Query across all EU-27 member states with radius filtering and explicit unlocated records:
+Query across all EU-27 member states with radius filtering (spatial queries always exclude unknown-location records; run a non-spatial query with `include_unknown_location=true` to list unlocated records separately):
 
 ```sh
-# EU-27 high+ incidents within 50 km of Paris, including approximate and unlocated records
+# EU-27 high+ incidents within 50 km of Paris, including approximate locations
 curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
   -H "X-WorldMonitor-Key: ${WORLDMONITOR_API_KEY}" \
   --data-urlencode "eu_only=true" \
@@ -55,7 +55,13 @@ curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
   --data-urlencode "lat=48.8566" \
   --data-urlencode "lon=2.3522" \
   --data-urlencode "radius_km=50" \
-  --data-urlencode "include_approximate=true" \
+  --data-urlencode "include_approximate=true"
+
+# Non-spatial EU-27 query including unlocated records
+curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
+  -H "X-WorldMonitor-Key: ${WORLDMONITOR_API_KEY}" \
+  --data-urlencode "eu_only=true" \
+  --data-urlencode "min_severity=high" \
   --data-urlencode "include_unknown_location=true"
 ```
 
@@ -64,17 +70,17 @@ curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
 | Parameter / Limit | Behavior |
 | --- | --- |
 | `eu_only`, `countries` | `eu_only=true` scopes to EU-27 ISO alpha-2 codes; `countries` accepts repeated ISO alpha-2 codes (e.g. `FR`, `DE`). |
-| `bbox`, `lat`/`lon`/`radius_km` | `bbox=minLon,minLat,maxLon,maxLat` or radius circle (mutually exclusive). Precise queries exclude approximate/region locations unless `include_approximate=true`. |
-| `include_unknown_location` | Default `false`. Set `true` to receive incidents without coordinates so your UI can list them separately instead of fabricating map pins. |
+| `bbox`, `lat`/`lon`/`radius_km` | `bbox=minLon,minLat,maxLon,maxLat` and/or radius circle. Combining `bbox` and `lat`/`lon`/`radius_km` AND-intersects both spatial bounds. Spatial queries always exclude unknown-location records, and exclude approximate/region locations unless `include_approximate=true`. |
+| `include_unknown_location` | Default `false`. Set `true` on non-spatial queries to receive incidents without coordinates so your UI can list them separately instead of fabricating map pins. |
 | `from`, `to`, `time_field` | Inclusive epoch milliseconds against `occurred_at` (default) or `updated_at`. |
-| `categories`, `min_severity`, `statuses`, `min_confidence` | Filter by incident class, minimum severity (`low`, `medium`, `high`, `critical`), lifecycle (`new`, `developing`, `resolved`, `withdrawn`), and minimum confidence (`low`, `medium`, `confirmed`). |
-| Pagination & cursor TTL | `page_size` defaults to `50` (maximum `100`). Snapshot `nextCursor` values expire after **1 hour** and are bound to the normalized filter and access scope. |
+| `categories`, `min_severity`, `statuses`, `min_confidence` | Filter by incident class, minimum severity (`low`, `medium`, `high`, `critical`), lifecycle (`new`, `developing`, `resolved`, `withdrawn`, `unknown`), and minimum confidence (`low_unverified`, `single_source`, `corroborated`, `confirmed`). |
+| Pagination & cursor TTL | `page_size` defaults to `50` (maximum `200`). Snapshot `nextCursor` values expire after **1 hour** and are bound to the normalized filter and access scope. |
 | Incremental sync & checkpoint TTL | Pass `syncCheckpoint` to `GET /api/incidents/v1/list-incident-changes` with the exact same filters. Checkpoints expire after **24 hours**; on HTTP `400` (`CURSOR_EXPIRED` / `CURSOR_FILTER_MISMATCH` / `CURSOR_ACCESS_MISMATCH`), re-run `list-incidents` from page 1. |
 | Retention & latency | The planned worker refreshes twice an hour and keeps up to **seven days** of data. Retention can be shorter near expiry. Production latency is unverified. Always inspect `coverage.state` (`healthy`, `partial`, `stale`, `outage`, `unsupported`) and `upstreamUnavailable` on every response. |
 
 ### Source methodology and permitted reuse
 
-Each unified incident aggregates independent publisher families (`corroboration.independentFamilyCount`, `hasOfficialConfirmation`), preserves original source links and authority labels (`official`, `wire`, `media`, `community`), and classifies location precision into `point` (`exact_pin`), `locality` (`locality_pin_with_ring`), `region` (`region_overlay`), `multi_area` (`multi_area_overlay`), or `unknown` (`suppress_pin`).
+Each unified incident aggregates independent publisher families (`corroboration.independentFamilyCount`, `hasOfficialConfirmation`), preserves original source links and authority labels (`official`, `wire`, `major_media`, `local_media`, `aggregator_signal`, `unknown`), and classifies location precision into `point` (`exact_pin`), `locality` (`locality_pin_with_ring`), `region` (`region_overlay`), `multi_area` (`multi_area_overlay`), or `unknown` (`suppress_pin`).
 
 Commercial redistribution and restricted-source access follow your plan's entitlement scope (`API Starter` for internal organizational use, `API Business` / `Enterprise` for customer-facing redistribution). Sources marked restricted or revoked are stripped at the server boundary; removal events omit incident payloads so downgraded or restricted entitlements cannot leak source text.
 

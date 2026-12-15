@@ -31,6 +31,7 @@ import {
 } from '../server/worldmonitor/incidents/v1/webhooks.ts';
 import { runIncidentWebhookDispatch } from '../scripts/dispatch-incident-webhooks.mjs';
 import {
+  resetIncidentSnapshotMemoForTests,
   type IncidentDataSource,
   type IncidentStoreSnapshot,
 } from '../server/worldmonitor/incidents/v1/store.ts';
@@ -358,6 +359,7 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
 
     const metrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, {
       now: () => BASE_NOW + 1600,
+      fetchImpl: globalThis.fetch,
     });
     assert.equal(metrics.delivered, true);
     assert.equal(metrics.attempts, 1);
@@ -460,6 +462,7 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
     let clock = BASE_NOW + 2500;
     const metrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, {
       now: () => clock,
+      fetchImpl: globalThis.fetch,
       sleep: async (ms) => {
         backoffs.push(ms);
         clock += ms;
@@ -479,6 +482,7 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
     // Duplicate delivery with same eventId is idempotently ignored
     const dupMetrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, {
       now: () => clock,
+      fetchImpl: globalThis.fetch,
     });
     assert.equal(dupMetrics.delivered, true);
     assert.equal(receiver.accepted.length, 1);
@@ -493,7 +497,10 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
         incident: { ...built.events[0]!.payload.incident!, revision: 1, title: 'Stale rev 1' },
       },
     };
-    const oooMetrics = await deliverIncidentWebhookEvent(staleEnvelope, sub, { now: () => clock });
+    const oooMetrics = await deliverIncidentWebhookEvent(staleEnvelope, sub, {
+      now: () => clock,
+      fetchImpl: globalThis.fetch,
+    });
     assert.equal(oooMetrics.delivered, true);
     assert.equal(receiver.mapPins.get('inc-retry-1')?.revision, 2);
     assert.equal(receiver.mapPins.get('inc-retry-1')?.title, 'Updated rev 2');
@@ -502,6 +509,7 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
     receiver.setMode('timeout');
     const timeoutMetrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, {
       now: () => clock,
+      fetchImpl: globalThis.fetch,
       sleep: async () => {},
       retryPolicy: { maxAttempts: 2, initialBackoffMs: 10, timeoutMs: 40 },
     });
@@ -533,7 +541,10 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
 
     const built = await buildIncidentWebhookEvents(sub, snap, BASE_NOW + 1500);
     receiver.setMode('status_410');
-    const metrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, { now: () => BASE_NOW + 1500 });
+    const metrics = await deliverIncidentWebhookEvent(built.events[0]!, sub, {
+      now: () => BASE_NOW + 1500,
+      fetchImpl: globalThis.fetch,
+    });
     assert.equal(metrics.delivered, false);
     assert.equal(metrics.attempts, 1, '410 must not retry');
     assert.equal(metrics.disabledSubscription, true);
@@ -668,7 +679,10 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
 
     receiver.setNowMs(t1 + 2000);
     for (const ev of tick1.events) {
-      const m = await deliverIncidentWebhookEvent(ev, sub, { now: () => t1 + 2000 });
+      const m = await deliverIncidentWebhookEvent(ev, sub, {
+        now: () => t1 + 2000,
+        fetchImpl: globalThis.fetch,
+      });
       assert.equal(m.delivered, true);
     }
     assert.equal(receiver.mapPins.has('inc-move-out'), false);
@@ -723,6 +737,7 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
     for (const ev of tick2.events) {
       const m = await deliverIncidentWebhookEvent(ev, subTick2, {
         now: () => t2 + 4000,
+        fetchImpl: globalThis.fetch,
         sleep: async () => {},
         retryPolicy: { maxAttempts: 2, initialBackoffMs: 5 },
       });
@@ -976,15 +991,18 @@ it('retains acknowledged membership across a failed sibling and requires resync 
   const a = makeIncident({ id: 'a', updatedAt: BASE_NOW + 1 });
   const b = makeIncident({ id: 'b', updatedAt: BASE_NOW + 2 });
   const saved: string[] = [];
+  let attempts = 0;
   const partial = await dispatchIncidentWebhookCycle([sub], makeSnapshot([a, b]), {
     now: () => BASE_NOW + 3, retryPolicy: { maxAttempts: 1 },
     saveProgress: async s => { saved.push(s.checkpoint); },
-    fetchImpl: async () => new Response(null, { status: saved.length ? 503 : 200 }),
+    fetchImpl: async () => new Response(null, { status: attempts++ ? 503 : 200 }),
   });
   const next = partial.updatedSubscriptions[0]!;
   assert.equal(partial.summaries[0]?.deliveredCount, 1);
+  assert.equal(partial.summaries[0]?.failedCount, 1);
   assert.notEqual(next.checkpoint, sub.checkpoint);
-  assert.deepEqual(saved, [next.checkpoint, next.checkpoint]);
+  assert.deepEqual(saved, [next.checkpoint]);
+  assert.equal(next.state.consecutiveFailures, 1);
   const moved = makeIncident({ id: 'a', revision: 2, updatedAt: BASE_NOW + 4, location: makeLocation({ countryCode: 'DE' }) });
   const replay = await buildIncidentWebhookEvents(next, makeSnapshot([moved, b]), BASE_NOW + 5);
   assert.deepEqual(replay.events.map(e => [e.payload.incidentId, e.payload.changeKind]), [['b', 'upsert'], ['a', 'removed']]);
@@ -1009,7 +1027,8 @@ it('dispatches enabled notification rules through the default store, signed pinn
   const previous = process.env;
   process.env = { ...previous, ...env };
   redis.__resetKeyPrefixCacheForTests();
-  t.after(() => { process.env = previous; redis.__resetKeyPrefixCacheForTests(); });
+  resetIncidentSnapshotMemoForTests();
+  t.after(() => { process.env = previous; redis.__resetKeyPrefixCacheForTests(); resetIncidentSnapshotMemoForTests(); });
   const Module = require('node:module');
   const load = Module._load;
   t.mock.method(Module, '_load', function (this: unknown, name: string, ...args: unknown[]) {
@@ -1053,7 +1072,18 @@ it('dispatches enabled notification rules through the default store, signed pinn
       if (path === '/relay/channels') return Response.json([channel]);
     }
     assert.equal(url.hostname, 'redis.example');
-    if (path === '/pipeline') return Response.json([{ result: [] }]);
+    if (path === '/pipeline') {
+      const cmds = JSON.parse(String(init.body)) as string[][];
+      return Response.json(cmds.map((cmd) => {
+        if (cmd[0] === 'GET' && cmd[1]?.endsWith('incidents:public-safety:v1:store')) {
+          return { result: JSON.stringify({ incidents: records }) };
+        }
+        if (cmd[0] === 'MGET') {
+          return { result: Array.from({ length: cmd.length - 1 }, () => null) };
+        }
+        return { result: [] };
+      }));
+    }
     if (path.endsWith('incidents:public-safety:v1:store')) return Response.json({ result: JSON.stringify({ incidents: records }) });
     if (path.includes('incidents:webhooks:')) {
       assert.match(path, /^\/get\/preview:12345678:incidents:webhooks:/);
@@ -1074,7 +1104,10 @@ it('dispatches enabled notification rules through the default store, signed pinn
   });
 
   let dispatchTime = BASE_NOW;
-  const run = () => runIncidentWebhookDispatch({ now: () => dispatchTime, retryPolicy: { maxAttempts: 1 } });
+  const run = () => {
+    resetIncidentSnapshotMemoForTests();
+    return runIncidentWebhookDispatch({ now: () => dispatchTime, retryPolicy: { maxAttempts: 1 } });
+  };
   await run();
   assert.ok(progress);
   assert.doesNotMatch(progress, /secret-path|signing-secret|webhookEnvelope|accessScope/);
@@ -1163,4 +1196,229 @@ it('isolates slow receivers, bounds concurrency and leaves retries for the next 
     loadSubscriptions: async () => { time += 250_000; return rules; },
   }), AggregateError);
   assert.equal(calls, rules.length);
+});
+
+describe('incident webhooks: SSRF guard, redirects, 24h failure disablement, recovery filter, and relay branches', () => {
+  it('includes normalized recovery.filter, sets redirect: manual, and blocks unsafe URLs on default fetchImpl without retrying', async () => {
+    const filter = parseChangeFilter({ countries: ['FR'], minSeverity: 'high' });
+    const cp = await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW);
+    const snap = makeSnapshot([makeIncident({ id: 'inc-ssrf-1', updatedAt: BASE_NOW + 1000 })]);
+
+    const sub: IncidentWebhookSubscription = {
+      subscriptionId: 'sub-ssrf-1',
+      userId: 'user-ssrf',
+      webhookUrl: 'https://169.254.169.254/latest',
+      signingSecret: 'whsec_ssrf',
+      accessScope: COMMERCIAL_SCOPE,
+      filter,
+      checkpoint: cp,
+      state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+    };
+
+    const built = await buildIncidentWebhookEvents(sub, snap, BASE_NOW + 1500);
+    assert.equal(built.events.length, 1);
+    assert.deepEqual(built.events[0]?.payload.recovery.filter, {
+      euOnly: false,
+      countries: ['FR'],
+      categories: [],
+      minSeverity: 'high',
+      statuses: ['new', 'developing'],
+      minConfidence: null,
+      includeApproximate: false,
+      includeUnknownLocation: false,
+      bbox: null,
+      radius: null,
+    });
+
+    // Default fetchImpl blocks private/metadata/non-HTTPS URLs with ERR_SSRF_BLOCKED and zero retries
+    let sleepCalls = 0;
+    for (const unsafeUrl of ['http://example.com/hook', 'https://169.254.169.254/latest', 'https://10.0.0.1/hook', 'https://[::1]/hook']) {
+      const blockedSub: IncidentWebhookSubscription = {
+        ...sub,
+        webhookUrl: unsafeUrl,
+        state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+      };
+      const metrics = await deliverIncidentWebhookEvent(built.events[0]!, blockedSub, {
+        now: () => BASE_NOW + 2000,
+        sleep: async () => { sleepCalls++; },
+        retryPolicy: { maxAttempts: 3, initialBackoffMs: 1 },
+      });
+      assert.equal(metrics.delivered, false);
+      assert.equal(metrics.attempts, 1, `SSRF block must not retry for ${unsafeUrl}`);
+      assert.equal(metrics.retries, 0);
+    }
+    assert.equal(sleepCalls, 0);
+
+    // redirect: 'manual' is passed to fetchImpl and 3xx fails without following or retrying
+    let seenRedirect: RequestRedirect | undefined;
+    const redirectSub: IncidentWebhookSubscription = {
+      ...sub,
+      webhookUrl: 'https://hooks.example.com/redirect',
+      state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+    };
+    const redirectMetrics = await deliverIncidentWebhookEvent(built.events[0]!, redirectSub, {
+      now: () => BASE_NOW + 2000,
+      sleep: async () => { sleepCalls++; },
+      retryPolicy: { maxAttempts: 3, initialBackoffMs: 1 },
+      fetchImpl: async (_url, init) => {
+        seenRedirect = init?.redirect;
+        return new Response(null, { status: 302, headers: { Location: 'http://169.254.169.254/latest' } });
+      },
+    });
+    assert.equal(seenRedirect, 'manual');
+    assert.equal(redirectMetrics.delivered, false);
+    assert.equal(redirectMetrics.attempts, 1);
+    assert.equal(redirectMetrics.lastStatus, 302);
+    assert.equal(sleepCalls, 0);
+  });
+
+  it('blocks SSRF URLs and private DNS resolutions in runIncidentWebhookDispatch using real assertNotificationWebhookDeliveryUrlSafe with zero retries', async (t) => {
+    const dns = require('node:dns').promises;
+    const transport = require('../scripts/lib/notification-webhook-ssrf.cjs');
+    const postSpy = t.mock.method(transport, 'postJsonWithPinnedAddress', async () => {
+      throw new Error('postJsonWithPinnedAddress must not be called for blocked targets');
+    });
+    t.mock.method(dns, 'lookup', async (hostname: string) => {
+      if (hostname === 'rebind-private.example') {
+        return [{ address: '10.0.0.1', family: 4 }];
+      }
+      throw new Error(`unexpected DNS lookup for ${hostname}`);
+    });
+
+    const filter = parseChangeFilter({ countries: ['FR'] });
+    const checkpoint = await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW);
+    const snapshot = makeSnapshot([makeIncident({ id: 'inc-ssrf-dispatch', updatedAt: BASE_NOW + 1000 })]);
+
+    const blockedUrls = [
+      'http://example.com/hook',
+      'https://169.254.169.254/latest',
+      'https://10.0.0.1/hook',
+      'https://rebind-private.example/hook',
+    ];
+    const subs: IncidentWebhookSubscription[] = blockedUrls.map((webhookUrl, idx) => ({
+      subscriptionId: `sub-ssrf-${idx}`,
+      userId: `user-${idx}`,
+      webhookUrl,
+      signingSecret: 'whsec_test',
+      accessScope: COMMERCIAL_SCOPE,
+      filter,
+      checkpoint,
+      state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+    }));
+
+    let sleepCalls = 0;
+    const result = await runIncidentWebhookDispatch({
+      now: () => BASE_NOW + 2000,
+      sleep: async () => { sleepCalls++; },
+      retryPolicy: { maxAttempts: 3, initialBackoffMs: 1 },
+      dataSource: { loadSnapshot: async () => snapshot },
+      loadSubscriptions: async () => subs,
+      saveSubscriptions: async () => {},
+    });
+
+    assert.equal(postSpy.mock.callCount(), 0, 'blocked URLs must never reach postJsonWithPinnedAddress');
+    assert.equal(sleepCalls, 0, 'ERR_SSRF_BLOCKED must never sleep/retry');
+    assert.equal(result.summaries.length, blockedUrls.length);
+    for (const summary of result.summaries) {
+      assert.equal(summary.deliveredCount, 0);
+      assert.equal(summary.failedCount, 1);
+      assert.equal(summary.checkpointAdvanced, false);
+      assert.equal(summary.metrics.length, 1);
+      assert.equal(summary.metrics[0]?.attempts, 1);
+      assert.equal(summary.metrics[0]?.retries, 0);
+    }
+  });
+
+  it('disables subscription after 10 consecutive 503 failures only once failures span >= 24h', async () => {
+    const filter = parseChangeFilter({ countries: ['FR'] });
+    const checkpoint = await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW);
+    const snap = makeSnapshot([makeIncident({ id: 'inc-streak', updatedAt: BASE_NOW + 1000 })]);
+    const sub: IncidentWebhookSubscription = {
+      subscriptionId: 'sub-streak',
+      userId: 'user-streak',
+      webhookUrl: 'https://hooks.example.com/streak',
+      signingSecret: 'whsec_streak',
+      accessScope: COMMERCIAL_SCOPE,
+      filter,
+      checkpoint,
+      state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+    };
+
+    const built = await buildIncidentWebhookEvents(sub, snap, BASE_NOW + 1500);
+    const event = built.events[0]!;
+    let clock = BASE_NOW + 2000;
+    const failFetch = async () => new Response(null, { status: 503 });
+
+    // 10 consecutive failures within < 24h (spaced 2h apart -> 18h total span) must NOT disable
+    for (let i = 0; i < 10; i++) {
+      const m = await deliverIncidentWebhookEvent(event, sub, {
+        now: () => clock,
+        fetchImpl: failFetch,
+        retryPolicy: { maxAttempts: 1 },
+      });
+      assert.equal(m.delivered, false);
+      assert.equal(m.disabledSubscription, false);
+      assert.equal(sub.state.enabled, true);
+      if (i < 9) clock += 2 * HOUR_MS;
+    }
+    assert.equal(sub.state.consecutiveFailures, 10);
+    assert.equal(sub.state.enabled, true, '10 failures spanning < 24h must keep subscription enabled');
+
+    // Still < 24h (23h59m after firstFailureAtMs) -> stays enabled
+    clock = sub.state.firstFailureAtMs! + 24 * HOUR_MS - MINUTE_MS;
+    const before24h = await deliverIncidentWebhookEvent(event, sub, {
+      now: () => clock,
+      fetchImpl: failFetch,
+      retryPolicy: { maxAttempts: 1 },
+    });
+    assert.equal(before24h.disabledSubscription, false);
+    assert.equal(sub.state.enabled, true);
+
+    // At >= 24h after firstFailureAtMs -> disables subscription
+    clock = sub.state.firstFailureAtMs! + 24 * HOUR_MS;
+    const at24h = await deliverIncidentWebhookEvent(event, sub, {
+      now: () => clock,
+      fetchImpl: failFetch,
+      retryPolicy: { maxAttempts: 1 },
+    });
+    assert.equal(at24h.disabledSubscription, true);
+    assert.equal(sub.state.enabled, false);
+    assert.equal(sub.state.disabledReason, 'HTTP 503');
+  });
+
+  it('notification-relay.cjs handles incident_update opt-in, web push tags, and non-critical withdrawals/removals', () => {
+    const relay = require('../scripts/notification-relay.cjs');
+    const withdrawalEvent = {
+      eventType: INCIDENT_UPDATE_EVENT_TYPE,
+      severity: 'medium',
+      payload: { incidentId: 'inc-fr-paris', changeKind: 'withdrawn' },
+    };
+    const removalEvent = {
+      eventType: INCIDENT_UPDATE_EVENT_TYPE,
+      severity: 'low',
+      payload: { incidentId: 'inc-fr-lyon', changeKind: 'removed' },
+    };
+    const broadcastEvent = {
+      eventType: 'rss_alert',
+      severity: 'critical',
+      payload: { title: 'Breaking' },
+    };
+
+    // ruleMatchesEventType requires explicit opt-in and does not narrow broadcast events
+    assert.equal(relay.ruleMatchesEventType({ eventTypes: [] }, withdrawalEvent), false);
+    assert.equal(relay.ruleMatchesEventType({ eventTypes: ['rss_alert'] }, withdrawalEvent), false);
+    assert.equal(relay.ruleMatchesEventType({ eventTypes: [INCIDENT_UPDATE_EVENT_TYPE] }, withdrawalEvent), true);
+    assert.equal(relay.ruleMatchesEventType({ eventTypes: [INCIDENT_UPDATE_EVENT_TYPE] }, broadcastEvent), true);
+
+    // webPushTagFor scopes by incidentId
+    assert.equal(relay.webPushTagFor(withdrawalEvent, 'user-42'), 'incident_update:inc-fr-paris:user-42');
+    assert.equal(relay.webPushTagFor({ eventType: INCIDENT_UPDATE_EVENT_TYPE, payload: {} }, 'user-42'), 'incident_update:user-42');
+
+    // notifyBlockReason allows non-critical withdrawals and removals under realtime critical-only rules
+    const realtimeRule = { digestMode: 'realtime', sensitivity: 'critical', eventTypes: [INCIDENT_UPDATE_EVENT_TYPE] };
+    assert.equal(relay.notifyBlockReason(realtimeRule, withdrawalEvent), null);
+    assert.equal(relay.notifyBlockReason(realtimeRule, removalEvent), null);
+    assert.equal(relay.shouldNotify(realtimeRule, withdrawalEvent), true);
+    assert.equal(relay.shouldNotify(realtimeRule, removalEvent), true);
+  });
 });

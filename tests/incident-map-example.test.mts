@@ -6,10 +6,15 @@ import { createConnection } from 'node:net';
 import {
   IncidentMapStore,
   describeCoverageBanner,
+  safeHttpUrl,
   toGeoJsonAndUnlocated,
 } from '../examples/incident-map/lib/map-sync.mjs';
 import { runCleanEnvironmentDemo } from '../examples/incident-map/demo.mjs';
-import { MAX_WEBHOOK_BODY_BYTES, createIncidentMapServer } from '../examples/incident-map/server.mjs';
+import {
+  MAX_WEBHOOK_BODY_BYTES,
+  createIncidentMapServer,
+  createRemoteIncidentClient,
+} from '../examples/incident-map/server.mjs';
 
 function makeProtoIncident(overrides = {}) {
   return {
@@ -428,4 +433,280 @@ it('excludes out-of-scope low-severity, wrong-country, and non-matching lifecycl
   // Downgrading below minSeverity removes the pin
   assert.equal(store.upsertIncident(makeProtoIncident({ id: 'inc-med-fr', severity: 'low', revision: 2 })), false);
   assert.equal(store.getPublicState().pinCount, 1);
+});
+
+it('preserves a brand-new incident delivered via signed webhook between backfill pages and deduplicates replays', async () => {
+  const store = new IncidentMapStore();
+  const now = 1_780_000_200_000;
+  const secret = 'whsec_mid_backfill';
+  const sign = (rawBody, deliveryId) => {
+    const ts = String(Math.floor(now / 1000));
+    const sig = createHmac('sha256', secret).update(`${ts}.${deliveryId}.${rawBody}`).digest('hex');
+    return {
+      'x-wm-timestamp': ts,
+      'x-wm-delivery-id': deliveryId,
+      'x-wm-signature': `sha256=${sig}`,
+    };
+  };
+
+  let releasePage2;
+  const page2Gate = new Promise((resolve) => { releasePage2 = resolve; });
+  let page1Returned;
+  const page1Done = new Promise((resolve) => { page1Returned = resolve; });
+
+  const backfillPromise = store.backfill(async (q) => {
+    if (!q.cursor) {
+      page1Returned();
+      return {
+        incidents: [makeProtoIncident({ id: 'inc-page-1', revision: 1 })],
+        hasMore: true,
+        nextCursor: 'cursor-2',
+        syncCheckpoint: 'cp-1',
+        coverage: { state: 'healthy', healthySourceCount: 2, expectedSourceCount: 2 },
+        upstreamUnavailable: false,
+      };
+    }
+    await page2Gate;
+    return {
+      incidents: [makeProtoIncident({ id: 'inc-page-2', revision: 1 })],
+      hasMore: false,
+      nextCursor: '',
+      syncCheckpoint: 'cp-2',
+      coverage: { state: 'healthy', healthySourceCount: 2, expectedSourceCount: 2 },
+      upstreamUnavailable: false,
+    };
+  }, { countries: ['FR'], pageSize: 1 }, now);
+
+  await page1Done;
+
+  // Signed upsert for brand-new incident arrives while page 2 is in flight
+  const rawBody = JSON.stringify({
+    version: '1',
+    eventType: 'incident_update',
+    payload: {
+      eventId: 'evt-mid-backfill-new',
+      incidentId: 'inc-brand-new',
+      revision: 1,
+      changeKind: 'upsert',
+      recovery: { endpoint: '/api/incidents/v1/list-incident-changes', checkpoint: 'cp-wh' },
+      incident: makeProtoIncident({ id: 'inc-brand-new', revision: 1, title: 'Arrived mid-backfill' }),
+    },
+  });
+  const first = store.applyWebhook(rawBody, sign(rawBody, 'del-mid-1'), secret, now);
+  assert.equal(first.ok, true);
+  assert.equal(first.duplicate, false);
+
+  // Duplicate delivery during backfill must still be deduplicated
+  const dup = store.applyWebhook(rawBody, sign(rawBody, 'del-mid-2'), secret, now);
+  assert.equal(dup.ok, true);
+  assert.equal(dup.duplicate, true);
+
+  // Live map must not have been mutated mid-backfill
+  assert.equal(store.incidents.has('inc-brand-new'), false);
+  assert.equal(store.highestRevisionById.has('inc-brand-new'), false);
+
+  releasePage2();
+  const state = await backfillPromise;
+  const ids = state.geojson.features.map((f) => f.id).sort();
+  assert.deepEqual(ids, ['inc-brand-new', 'inc-page-1', 'inc-page-2']);
+  assert.equal(state.stats.webhooksAccepted, 1);
+  assert.equal(state.stats.webhooksDuplicate, 1);
+});
+
+it('safeHttpUrl rejects javascript:, data:, and malformed URLs and sanitizes attribution', () => {
+  assert.equal(safeHttpUrl('https://prefecture.example.fr/notice?id=1'), 'https://prefecture.example.fr/notice?id=1');
+  assert.equal(safeHttpUrl('http://example.com/a'), 'http://example.com/a');
+  assert.equal(safeHttpUrl('javascript:alert(1)'), '');
+  assert.equal(safeHttpUrl('JAVASCRIPT:alert(1)'), '');
+  assert.equal(safeHttpUrl('data:text/html,<script>alert(1)</script>'), '');
+  assert.equal(safeHttpUrl('vbscript:msgbox(1)'), '');
+  assert.equal(safeHttpUrl('not a url'), '');
+  assert.equal(safeHttpUrl(''), '');
+  assert.equal(safeHttpUrl(null), '');
+
+  const inc = makeProtoIncident({ id: 'inc-xss' });
+  inc.sources = [
+    { ...inc.sources[0], originalUrl: 'javascript:alert(1)' },
+    { ...inc.sources[0], originalUrl: 'https://safe.example.fr/ok' },
+  ];
+  const { geojson } = toGeoJsonAndUnlocated([inc]);
+  assert.equal(geojson.features[0].properties.attribution[0].url, '');
+  assert.equal(geojson.features[0].properties.attribution[1].url, 'https://safe.example.fr/ok');
+});
+
+it('reconcile terminates cleanly on non-advancing checkpoint and guards mismatched recovery.filter', async () => {
+  const now = 1_780_000_200_000;
+  const store = new IncidentMapStore();
+  await store.backfill(async () => ({
+    incidents: [makeProtoIncident({ id: 'inc-1' })],
+    hasMore: false,
+    nextCursor: '',
+    syncCheckpoint: 'cp-stuck',
+    coverage: { state: 'healthy', healthySourceCount: 2, expectedSourceCount: 2 },
+    upstreamUnavailable: false,
+  }), { countries: ['FR'] }, now);
+
+  let changeCalls = 0;
+  const state = await store.reconcile(
+    async (q) => {
+      changeCalls += 1;
+      return {
+        changes: [],
+        caughtUp: false,
+        hasMore: true,
+        nextCheckpoint: q.checkpoint, // non-advancing!
+        coverage: { state: 'healthy', healthySourceCount: 2, expectedSourceCount: 2 },
+        upstreamUnavailable: false,
+      };
+    },
+    async () => assert.fail('unexpected backfill'),
+    { countries: ['FR'] },
+    now,
+  );
+  assert.equal(changeCalls, 1, 'reconcile must stop immediately on non-advancing checkpoint');
+  assert.equal(state.syncMode, 'reconciled');
+
+  // Guard adopting payload.recovery.checkpoint when recovery.filter does not match store query
+  const guarded = new IncidentMapStore({ query: { countries: ['FR'] } });
+  const secret = 'whsec_filter_guard';
+  const sign = (rawBody, deliveryId) => {
+    const ts = String(Math.floor(now / 1000));
+    const sig = createHmac('sha256', secret).update(`${ts}.${deliveryId}.${rawBody}`).digest('hex');
+    return {
+      'x-wm-timestamp': ts,
+      'x-wm-delivery-id': deliveryId,
+      'x-wm-signature': `sha256=${sig}`,
+    };
+  };
+  const mismatchedBody = JSON.stringify({
+    version: '1',
+    eventType: 'incident_update',
+    payload: {
+      eventId: 'evt-mismatch',
+      incidentId: 'inc-de',
+      revision: 1,
+      changeKind: 'upsert',
+      recovery: {
+        endpoint: '/api/incidents/v1/list-incident-changes',
+        checkpoint: 'cp-de-only',
+        filter: {
+          euOnly: false,
+          countries: ['DE'],
+          categories: [],
+          minSeverity: null,
+          statuses: ['new', 'developing'],
+          minConfidence: null,
+          includeApproximate: false,
+          includeUnknownLocation: false,
+          bbox: null,
+          radius: null,
+        },
+      },
+      incident: makeProtoIncident({ id: 'inc-de' }),
+    },
+  });
+  guarded.applyWebhook(mismatchedBody, sign(mismatchedBody, 'del-mm-1'), secret, now);
+  assert.equal(guarded.checkpoint, '', 'mismatched recovery.filter must not adopt checkpoint');
+
+  const matchingBody = JSON.stringify({
+    version: '1',
+    eventType: 'incident_update',
+    payload: {
+      eventId: 'evt-match',
+      incidentId: 'inc-fr',
+      revision: 1,
+      changeKind: 'upsert',
+      recovery: {
+        endpoint: '/api/incidents/v1/list-incident-changes',
+        checkpoint: 'cp-fr-match',
+        filter: {
+          euOnly: false,
+          countries: ['FR'],
+          categories: [],
+          minSeverity: null,
+          statuses: ['new', 'developing'],
+          minConfidence: null,
+          includeApproximate: false,
+          includeUnknownLocation: false,
+          bbox: null,
+          radius: null,
+        },
+      },
+      incident: makeProtoIncident({ id: 'inc-fr' }),
+    },
+  });
+  guarded.applyWebhook(matchingBody, sign(matchingBody, 'del-mm-2'), secret, now);
+  assert.equal(guarded.checkpoint, 'cp-fr-match', 'matching recovery.filter should adopt checkpoint');
+});
+
+it('createRemoteIncidentClient serializes GET paths, queries, X-WorldMonitor-Key header, and throws on non-OK', async (t) => {
+  const requests = [];
+  let nextStatus = 200;
+  let nextBody = JSON.stringify({ incidents: [], hasMore: false, nextCursor: '', syncCheckpoint: 'cp-1' });
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const url = input instanceof URL ? input : new URL(String(input));
+    requests.push({ url, method: init?.method, headers: init?.headers });
+    return new Response(nextBody, { status: nextStatus, headers: { 'Content-Type': 'application/json' } });
+  });
+
+  const client = createRemoteIncidentClient({
+    apiBaseUrl: 'https://api.worldmonitor.app',
+    apiKey: 'wm_test_key_123',
+  });
+
+  await client.fetchListIncidents({
+    euOnly: true,
+    countries: ['FR', 'DE'],
+    bbox: '1.4,48.1,3.5,49.2',
+    lat: 48.85,
+    lon: 2.35,
+    radiusKm: 50,
+    includeApproximate: true,
+    includeUnknownLocation: true,
+    from: 1000,
+    to: 2000,
+    timeField: 'updated_at',
+    categories: ['transport_disruption', 'hazard_weather'],
+    minSeverity: 'high',
+    statuses: ['new', 'developing'],
+    minConfidence: 'corroborated',
+    pageSize: 25,
+    cursor: 'cur-1',
+  });
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, 'GET');
+  assert.equal(requests[0].headers['X-WorldMonitor-Key'], 'wm_test_key_123');
+  assert.equal(requests[0].url.pathname, '/api/incidents/v1/list-incidents');
+  assert.equal(requests[0].url.searchParams.get('eu_only'), 'true');
+  assert.deepEqual(requests[0].url.searchParams.getAll('countries'), ['FR', 'DE']);
+  assert.equal(requests[0].url.searchParams.get('bbox'), '1.4,48.1,3.5,49.2');
+  assert.equal(requests[0].url.searchParams.get('lat'), '48.85');
+  assert.equal(requests[0].url.searchParams.get('lon'), '2.35');
+  assert.equal(requests[0].url.searchParams.get('radius_km'), '50');
+  assert.equal(requests[0].url.searchParams.get('include_approximate'), 'true');
+  assert.equal(requests[0].url.searchParams.get('include_unknown_location'), 'true');
+  assert.equal(requests[0].url.searchParams.get('from'), '1000');
+  assert.equal(requests[0].url.searchParams.get('to'), '2000');
+  assert.equal(requests[0].url.searchParams.get('time_field'), 'updated_at');
+  assert.deepEqual(requests[0].url.searchParams.getAll('categories'), ['transport_disruption', 'hazard_weather']);
+  assert.equal(requests[0].url.searchParams.get('min_severity'), 'high');
+  assert.deepEqual(requests[0].url.searchParams.getAll('statuses'), ['new', 'developing']);
+  assert.equal(requests[0].url.searchParams.get('min_confidence'), 'corroborated');
+  assert.equal(requests[0].url.searchParams.get('page_size'), '25');
+  assert.equal(requests[0].url.searchParams.get('cursor'), 'cur-1');
+
+  await client.fetchListIncidentChanges({ countries: ['FR'], checkpoint: 'cp-abc', pageSize: 50 });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].url.pathname, '/api/incidents/v1/list-incident-changes');
+  assert.equal(requests[1].url.searchParams.get('checkpoint'), 'cp-abc');
+  assert.deepEqual(requests[1].url.searchParams.getAll('countries'), ['FR']);
+  assert.equal(requests[1].url.searchParams.get('page_size'), '50');
+
+  nextStatus = 400;
+  nextBody = 'CURSOR_EXPIRED';
+  await assert.rejects(
+    client.fetchListIncidentChanges({ checkpoint: 'cp-old' }),
+    /HTTP 400: CURSOR_EXPIRED/,
+  );
 });

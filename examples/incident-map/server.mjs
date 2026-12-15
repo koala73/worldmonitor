@@ -67,21 +67,17 @@ export function createRemoteIncidentClient({ apiBaseUrl = 'https://api.worldmoni
 }
 
 export function createIncidentMapServer(opts) {
-  const store = opts.store ?? new IncidentMapStore();
+  const defaultQuery = opts.defaultQuery ?? {
+    countries: ['FR'],
+    pageSize: 50,
+  };
+  const store = opts.store ?? new IncidentMapStore({ query: defaultQuery });
   const apiKey = opts.apiKey ?? '';
   const webhookSecret = opts.webhookSecret ?? '';
   const secrets = [apiKey, webhookSecret].filter(Boolean);
   const log = opts.log ?? ((line) => console.log(line));
   const safeLog = (msg) => log(redactSecrets(msg, secrets));
   const now = opts.now ?? (() => Date.now());
-  const defaultQuery = opts.defaultQuery ?? {
-    euOnly: true,
-    countries: ['FR'],
-    minSeverity: 'medium',
-    includeUnknownLocation: true,
-    statuses: ['new', 'developing'],
-    pageSize: 50,
-  };
 
   const remote = !opts.fetchListIncidents || !opts.fetchListIncidentChanges
     ? createRemoteIncidentClient({ apiBaseUrl: opts.apiBaseUrl, apiKey })

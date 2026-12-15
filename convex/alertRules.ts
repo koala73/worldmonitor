@@ -19,6 +19,7 @@ import {
   ORBITAL_SITE_ALERT_EVENT_TYPES,
   RESERVOIR_ALERT_EVENT_TYPE,
   INTELLIGENCE_FINDING_EVENT_TYPE,
+  INCIDENT_UPDATE_EVENT_TYPE,
   resolveRuleEnabled,
   RULE_ENABLED_INTENTS,
   type ResolvedRuleEnabled,
@@ -416,6 +417,15 @@ async function assertIntelligenceFindingEntitlement(
   if (args.eventTypes?.includes(INTELLIGENCE_FINDING_EVENT_TYPE)) await assertProEntitlement(ctx, userId);
 }
 
+/** Incident update webhooks are Pro-only on every writer: asking for the event type creates the rule. */
+async function assertIncidentUpdateEntitlement(
+  ctx: MutationCtx,
+  userId: string,
+  args: { eventTypes?: string[] },
+): Promise<void> {
+  if (args.eventTypes?.includes(INCIDENT_UPDATE_EVENT_TYPE)) await assertProEntitlement(ctx, userId);
+}
+
 async function maybeClearAlertsEmailOptOut(
   ctx: MutationCtx,
   userId: string,
@@ -472,6 +482,7 @@ export const setAlertRulesForUser = internalMutation({
     await assertOrbitalAlertEntitlement(ctx, args.userId, args);
     await assertReservoirAlertEntitlement(ctx, args.userId, args);
     await assertIntelligenceFindingEntitlement(ctx, args.userId, args);
+    await assertIncidentUpdateEntitlement(ctx, args.userId, args);
     const { userId, ...rest } = args;
     const eventTypes = dedupeStrings(rest.eventTypes);
     const channels = dedupeStrings(rest.channels);
@@ -839,6 +850,7 @@ export const setNotificationConfigForUser = internalMutation({
     await assertOrbitalAlertEntitlement(ctx, args.userId, args);
     await assertReservoirAlertEntitlement(ctx, args.userId, args);
     await assertIntelligenceFindingEntitlement(ctx, args.userId, args);
+    await assertIncidentUpdateEntitlement(ctx, args.userId, args);
     const { userId, variant } = args;
     const eventTypes = args.eventTypes !== undefined ? dedupeStrings(args.eventTypes) : undefined;
     const channels = args.channels !== undefined ? dedupeStrings(args.channels) : undefined;

@@ -7,6 +7,7 @@ import {
   decodeOpaqueToken,
   encodeOpaqueToken,
   encodeIncidentMembership,
+  prepareIncidentChangeBatch,
   verifySyncCheckpoint,
   type SyncCheckpointPayload,
 } from './cursors';
@@ -71,9 +72,23 @@ export interface IncidentWebhookSubscription {
   readonly state: IncidentWebhookSubscriptionState;
 }
 
+export interface IncidentWebhookRecoveryFilter {
+  readonly euOnly: boolean;
+  readonly countries: readonly string[];
+  readonly categories: readonly string[];
+  readonly minSeverity: NormalizedChangeFilter['minSeverity'];
+  readonly statuses: readonly string[];
+  readonly minConfidence: NormalizedChangeFilter['minConfidence'];
+  readonly includeApproximate: boolean;
+  readonly includeUnknownLocation: boolean;
+  readonly bbox: NormalizedChangeFilter['bbox'];
+  readonly radius: NormalizedChangeFilter['radius'];
+}
+
 export interface IncidentWebhookRecoveryRef {
   readonly endpoint: string;
   readonly checkpoint: string;
+  readonly filter: IncidentWebhookRecoveryFilter;
 }
 
 export interface IncidentWebhookPayload {
@@ -246,27 +261,51 @@ function normalizeChangeKind(raw: string): IncidentWebhookChangeKind {
   return 'upsert';
 }
 
-export async function createInitialSubscriptionCheckpoint(
-  snapshot: IncidentStoreSnapshot,
-  filter: NormalizedChangeFilter,
-  accessScope: AccessScope,
-  nowMs: number = Date.now(),
-): Promise<string> {
+function buildRecoveryFilter(filter: NormalizedChangeFilter): IncidentWebhookRecoveryFilter {
+  return {
+    euOnly: filter.euOnly,
+    countries: [...filter.countries],
+    categories: [...filter.categories],
+    minSeverity: filter.minSeverity,
+    statuses: [...filter.statuses],
+    minConfidence: filter.minConfidence,
+    includeApproximate: filter.includeApproximate,
+    includeUnknownLocation: filter.includeUnknownLocation,
+    bbox: filter.bbox ? { ...filter.bbox } : null,
+    radius: filter.radius ? { ...filter.radius } : null,
+  };
+}
+
+function deduplicateSnapshotRecords(records: readonly IncidentRecord[]): IncidentRecord[] {
   const deduped = new Map<string, IncidentRecord>();
-  for (const record of snapshot.records) {
+  for (const record of records) {
     const existing = deduped.get(record.id);
     if (!existing || record.revision > existing.revision || record.timestamps.updatedAt > existing.timestamps.updatedAt) {
       deduped.set(record.id, record);
     }
   }
+  return [...deduped.values()];
+}
+
+function createInitialSubscriptionCheckpointFromRecords(
+  allRecords: readonly IncidentRecord[],
+  snapshot: IncidentStoreSnapshot,
+  filter: NormalizedChangeFilter,
+  accessScope: AccessScope,
+  nowMs: number,
+): Promise<string> {
   const matchedRecords: IncidentRecord[] = [];
-  const windowed = { ...filter, timeField: 'occurred_at' as const,
-    from: Math.max(0, nowMs - DEFAULT_WINDOW_DAYS * 86_400_000), to: nowMs };
+  const windowed = {
+    ...filter,
+    timeField: 'occurred_at' as const,
+    from: Math.max(0, nowMs - DEFAULT_WINDOW_DAYS * 86_400_000),
+    to: nowMs,
+  };
   let watermarkUpdatedAt = 0;
   let watermarkRevision = 0;
   let watermarkId = '';
 
-  for (const record of deduped.values()) {
+  for (const record of allRecords) {
     const result = matchIncident(record, windowed, accessScope, snapshot.revokedUrls, snapshot.restrictedIncidentIds);
     if (result.matched) {
       matchedRecords.push(record);
@@ -282,20 +321,113 @@ export async function createInitialSubscriptionCheckpoint(
     }
   }
 
-  const payload: SyncCheckpointPayload = {
-    v: 1,
-    kind: 'sync',
-    filterHash: computeSyncFilterHash(filter),
-    accessHash: computeAccessScopeHash(accessScope),
-    watermarkUpdatedAt,
-    watermarkRevision,
-    watermarkId,
-    timeField: windowed.timeField,
-    membership: await encodeIncidentMembership(matchedRecords, snapshot.revokedUrls, accessScope),
-    issuedAt: nowMs,
-    expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
-  };
-  return encodeOpaqueToken(payload);
+  return encodeIncidentMembership(matchedRecords, snapshot.revokedUrls, accessScope).then((membership) =>
+    encodeOpaqueToken({
+      v: 1,
+      kind: 'sync',
+      filterHash: computeSyncFilterHash(filter),
+      accessHash: computeAccessScopeHash(accessScope),
+      watermarkUpdatedAt,
+      watermarkRevision,
+      watermarkId,
+      timeField: windowed.timeField,
+      membership,
+      issuedAt: nowMs,
+      expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
+    }),
+  );
+}
+
+export async function createInitialSubscriptionCheckpoint(
+  snapshot: IncidentStoreSnapshot,
+  filter: NormalizedChangeFilter,
+  accessScope: AccessScope,
+  nowMs: number = Date.now(),
+): Promise<string> {
+  return createInitialSubscriptionCheckpointFromRecords(
+    deduplicateSnapshotRecords(snapshot.records),
+    snapshot,
+    filter,
+    accessScope,
+    nowMs,
+  );
+}
+
+async function resolveSubscriptionCheckpoint(
+  subscription: IncidentWebhookSubscription,
+  nowMs: number,
+): Promise<{ readonly payload: SyncCheckpointPayload; readonly entitlementChanged: boolean }> {
+  try {
+    const payload = await verifySyncCheckpoint(
+      subscription.checkpoint,
+      subscription.filter,
+      subscription.accessScope,
+      nowMs,
+    );
+    return { payload, entitlementChanged: false };
+  } catch (err) {
+    if (!(err instanceof ValidationError)
+      || !err.violations.some((v) => v.description.startsWith('CURSOR_ACCESS_MISMATCH'))) {
+      throw err;
+    }
+    const decoded = await decodeOpaqueToken(subscription.checkpoint, 'checkpoint');
+    if (decoded.kind !== 'sync') throw err;
+    const expectedFilterHash = computeSyncFilterHash(subscription.filter);
+    if (decoded.filterHash !== expectedFilterHash || nowMs > decoded.expiresAt) {
+      throw err;
+    }
+    // Entitlement changed (e.g. commercial rights revoked while tier >= 1):
+    // re-evaluate against the new access scope so newly restricted incidents
+    // emit `removed` with `incident: null` and never leak payloads.
+    return {
+      entitlementChanged: true,
+      payload: {
+        ...decoded,
+        accessHash: computeAccessScopeHash(subscription.accessScope),
+      },
+    };
+  }
+}
+
+function buildEnvelopesFromChanges(
+  subscription: IncidentWebhookSubscription,
+  changes: readonly IncidentChange[],
+  nowMs: number,
+): IncidentWebhookEnvelope[] {
+  const recoveryFilter = buildRecoveryFilter(subscription.filter);
+  return changes.map((change) => {
+    const changeKind = normalizeChangeKind(change.changeType);
+    const eventId = buildIncidentWebhookEventId(subscription.subscriptionId, change);
+    const incident = changeKind === 'upsert' ? (change.incident ?? null) : null;
+    const severity = incident?.severity && incident.severity !== 'unknown' ? incident.severity : 'medium';
+    const eventTimestamp = change.updatedAt > 0 ? change.updatedAt : nowMs;
+    return {
+      version: INCIDENT_WEBHOOK_ENVELOPE_VERSION,
+      eventType: INCIDENT_UPDATE_EVENT_TYPE,
+      severity,
+      timestamp: eventTimestamp,
+      variant: subscription.variant ?? 'full',
+      payload: {
+        eventId,
+        subscriptionId: subscription.subscriptionId,
+        incidentId: change.incidentId,
+        revision: change.revision,
+        changeKind,
+        detailKind: change.changeKind,
+        reason: change.reason,
+        timestamp: eventTimestamp,
+        occurredAt: change.occurredAt,
+        updatedAt: change.updatedAt,
+        replacementIds: [...change.replacementIds],
+        recovery: {
+          endpoint: INCIDENT_WEBHOOK_RECOVERY_ENDPOINT,
+          checkpoint: subscription.checkpoint,
+          filter: recoveryFilter,
+        },
+        incident,
+      },
+    };
+  });
 }
 
 /**
@@ -344,42 +476,8 @@ export async function buildIncidentWebhookEvents(
     };
   }
 
-  const deduped = new Map<string, IncidentRecord>();
-  for (const record of snapshot.records) {
-    const existing = deduped.get(record.id);
-    if (!existing || record.revision > existing.revision || record.timestamps.updatedAt > existing.timestamps.updatedAt) {
-      deduped.set(record.id, record);
-    }
-  }
-  const allRecords = [...deduped.values()];
-
-  let checkpointPayload: SyncCheckpointPayload;
-  let entitlementChanged = false;
-  try {
-    checkpointPayload = await verifySyncCheckpoint(
-      subscription.checkpoint,
-      subscription.filter,
-      subscription.accessScope,
-      nowMs,
-    );
-  } catch (err) {
-    if (!(err instanceof ValidationError)
-      || !err.violations.some(v => v.description.startsWith('CURSOR_ACCESS_MISMATCH'))) throw err;
-    const decoded = await decodeOpaqueToken(subscription.checkpoint, 'checkpoint');
-    if (decoded.kind !== 'sync') throw err;
-    const expectedFilterHash = computeSyncFilterHash(subscription.filter);
-    if (decoded.filterHash !== expectedFilterHash || nowMs > decoded.expiresAt) {
-      throw err;
-    }
-    // Entitlement changed (e.g. commercial rights revoked while tier >= 1):
-    // re-evaluate against the new access scope so newly restricted incidents
-    // emit `removed` with `incident: null` and never leak payloads.
-    entitlementChanged = true;
-    checkpointPayload = {
-      ...decoded,
-      accessHash: computeAccessScopeHash(subscription.accessScope),
-    };
-  }
+  const allRecords = deduplicateSnapshotRecords(snapshot.records);
+  const { payload: checkpointPayload, entitlementChanged } = await resolveSubscriptionCheckpoint(subscription, nowMs);
 
   const result = await computeIncidentChanges(
     allRecords,
@@ -392,38 +490,7 @@ export async function buildIncidentWebhookEvents(
     nowMs,
   );
 
-  const events: IncidentWebhookEnvelope[] = result.changes.map((change) => {
-    const changeKind = normalizeChangeKind(change.changeType);
-    const eventId = buildIncidentWebhookEventId(subscription.subscriptionId, change);
-    const incident = changeKind === 'upsert' ? (change.incident ?? null) : null;
-    const severity = incident?.severity && incident.severity !== 'unknown' ? incident.severity : 'medium';
-    const eventTimestamp = change.updatedAt > 0 ? change.updatedAt : nowMs;
-    return {
-      version: INCIDENT_WEBHOOK_ENVELOPE_VERSION,
-      eventType: INCIDENT_UPDATE_EVENT_TYPE,
-      severity,
-      timestamp: eventTimestamp,
-      variant: subscription.variant ?? 'full',
-      payload: {
-        eventId,
-        subscriptionId: subscription.subscriptionId,
-        incidentId: change.incidentId,
-        revision: change.revision,
-        changeKind,
-        detailKind: change.changeKind,
-        reason: change.reason,
-        timestamp: eventTimestamp,
-        occurredAt: change.occurredAt,
-        updatedAt: change.updatedAt,
-        replacementIds: [...change.replacementIds],
-        recovery: {
-          endpoint: INCIDENT_WEBHOOK_RECOVERY_ENDPOINT,
-          checkpoint: subscription.checkpoint,
-        },
-        incident,
-      },
-    };
-  });
+  const events = buildEnvelopesFromChanges(subscription, result.changes, nowMs);
 
   return {
     events,
@@ -432,6 +499,134 @@ export async function buildIncidentWebhookEvents(
     entitlementChanged,
     skippedReason: null,
   };
+}
+
+const DEFAULT_BLOCKED_METADATA_HOSTS = new Set([
+  'localhost',
+  '169.254.169.254',
+  'metadata.google.internal',
+  'metadata.internal',
+  'instance-data',
+  'metadata',
+  'computemetadata',
+  'link-local.s3.amazonaws.com',
+]);
+
+function makeSsrfBlockedError(message: string): Error & { code: string } {
+  const err = new Error(message) as Error & { code: string };
+  err.name = 'NotificationWebhookSsrfError';
+  err.code = 'ERR_SSRF_BLOCKED';
+  return err;
+}
+
+function parseIpv4Octets(value: string): [number, number, number, number] | null {
+  const parts = value.split('.');
+  if (parts.length !== 4) return null;
+  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : Number.NaN));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return nums as [number, number, number, number];
+}
+
+function isBlockedIpv4(octets: [number, number, number, number]): boolean {
+  const [a, b, c] = octets;
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 192 && b === 88 && c === 99) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && b === 51 && c === 100) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
+  return false;
+}
+
+function parseIpv6Hextets(value: string): number[] | null {
+  if (!value.includes(':')) return null;
+  if ((value.match(/::/g) ?? []).length > 1) return null;
+  const parseSide = (side: string): number[] | null => {
+    if (side === '') return [];
+    const tokens = side.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i]!;
+      if (tok.includes('.')) {
+        if (i !== tokens.length - 1) return null;
+        const octets = parseIpv4Octets(tok);
+        if (!octets) return null;
+        out.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/i.test(tok)) return null;
+        out.push(Number.parseInt(tok, 16));
+      }
+    }
+    return out;
+  };
+  const idx = value.indexOf('::');
+  if (idx === -1) {
+    const groups = parseSide(value);
+    return groups && groups.length === 8 ? groups : null;
+  }
+  const head = parseSide(value.slice(0, idx));
+  const tail = parseSide(value.slice(idx + 2));
+  if (!head || !tail) return null;
+  const missing = 8 - head.length - tail.length;
+  if (missing < 1) return null;
+  return [...head, ...new Array<number>(missing).fill(0), ...tail];
+}
+
+function isBlockedIpLiteral(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const ipv4 = parseIpv4Octets(normalized);
+  if (ipv4) return isBlockedIpv4(ipv4);
+  const hextets = parseIpv6Hextets(normalized);
+  if (!hextets) return false;
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = hextets as [number, number, number, number, number, number, number, number];
+  const fromPair = (hi: number, lo: number): [number, number, number, number] => [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff];
+  // Embedded IPv4: ::ffff:0:0/96, ::ffff:0:0:0/96, 64:ff9b::/96, 2002::/16, ::/96
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0xffff) return isBlockedIpv4(fromPair(h6, h7));
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) return isBlockedIpv4(fromPair(h6, h7));
+  if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return isBlockedIpv4(fromPair(h6, h7));
+  if (h0 === 0x2002) return isBlockedIpv4(fromPair(h1, h2));
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) {
+    if (h6 === 0 && (h7 === 0 || h7 === 1)) return true;
+    return isBlockedIpv4(fromPair(h6, h7));
+  }
+  if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0x0001) return true;
+  if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
+  if (h0 === 0x2001 && h1 < 0x0200) return true;
+  if (h0 === 0x2001 && h1 === 0x0db8) return true;
+  if ((h0 & 0xfe00) === 0xfc00) return true;
+  if ((h0 & 0xffc0) === 0xfe80) return true;
+  if ((h0 & 0xffc0) === 0xfec0) return true;
+  if ((h0 & 0xff00) === 0xff00) return true;
+  return false;
+}
+
+function assertSafeDefaultWebhookUrl(rawUrl: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw makeSsrfBlockedError('Webhook URL is not a valid URL');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw makeSsrfBlockedError('Webhook URL must use HTTPS');
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (DEFAULT_BLOCKED_METADATA_HOSTS.has(hostname) || hostname.endsWith('.localhost')) {
+    throw makeSsrfBlockedError('Webhook URL must not point to a local or metadata endpoint');
+  }
+  if (isBlockedIpLiteral(hostname)) {
+    throw makeSsrfBlockedError('Webhook URL must not point to a private/local address');
+  }
+}
+
+function isSsrfBlockedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const candidate = err as { code?: unknown; name?: unknown };
+  return candidate.code === 'ERR_SSRF_BLOCKED' || candidate.name === 'NotificationWebhookSsrfError';
 }
 
 function isRetryableStatus(status: number, policy: IncidentWebhookRetryPolicy): boolean {
@@ -481,7 +676,10 @@ export async function deliverIncidentWebhookEvent(
     ...DEFAULT_INCIDENT_WEBHOOK_RETRY_POLICY,
     ...(deps.retryPolicy ?? {}),
   };
-  const fetchImpl = deps.fetchImpl ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
+  const fetchImpl = deps.fetchImpl ?? (async (input: string, init?: RequestInit) => {
+    assertSafeDefaultWebhookUrl(input);
+    return globalThis.fetch(input, init);
+  });
   const now = deps.now ?? (() => Date.now());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const randomId = deps.randomId ?? (() => globalThis.crypto.randomUUID());
@@ -524,6 +722,7 @@ export async function deliverIncidentWebhookEvent(
         method: 'POST',
         headers,
         body,
+        redirect: 'manual',
         signal: AbortSignal.timeout(policy.timeoutMs),
       });
       lastStatus = response.status;
@@ -578,14 +777,14 @@ export async function deliverIncidentWebhookEvent(
         policy,
         false,
       );
-      if (disabledSubscription) {
+      if (disabledSubscription || isSsrfBlockedError(err)) {
         return {
           eventId: envelope.payload.eventId,
           incidentId: envelope.payload.incidentId,
           attempts: attempt,
           retries: attempt - 1,
           delivered: false,
-          disabledSubscription: true,
+          disabledSubscription,
           lastStatus: null,
           lastError,
           deliveryLagMs: null,
@@ -638,6 +837,7 @@ export async function dispatchIncidentWebhookCycle(
   const now = deps.now ?? (() => Date.now());
   const summaries: IncidentWebhookDispatchSummary[] = [];
   const updatedSubscriptions: IncidentWebhookSubscription[] = [];
+  const allRecords = snapshot.storeUnavailable ? [] : deduplicateSnapshotRecords(snapshot.records);
 
   for (const sub of subscriptions) {
     const evaluatedAt = now();
@@ -648,55 +848,129 @@ export async function dispatchIncidentWebhookCycle(
     let failedCount = 0;
     let checkpointAdvanced = false;
 
-    // A one-change REST page gives the exact membership after that acknowledgement.
-    // Persist it before attempting the next event, even when the next POST fails.
-    const filter = { ...sub.filter, pageSize: 1 };
-    for (let i = 0; i < sub.filter.pageSize; i++) {
-      // Finish in-flight acknowledgements, then resume at the saved checkpoint next run.
-      if (deps.stopAt !== undefined && now() >= deps.stopAt) break;
-      let built: BuildIncidentWebhookEventsResult;
+    const pushSummary = () => {
+      summaries.push({
+        subscriptionId: sub.subscriptionId,
+        deliveredCount,
+        failedCount,
+        checkpointAdvanced,
+        nextCheckpoint: active.checkpoint,
+        skippedReason,
+        metrics,
+      });
+      updatedSubscriptions.push(active);
+    };
+
+    if (deps.stopAt !== undefined && now() >= deps.stopAt) {
+      pushSummary();
+      continue;
+    }
+
+    if (active.state.revoked) {
+      skippedReason = 'revoked';
+      pushSummary();
+      continue;
+    }
+    if (!active.state.enabled) {
+      skippedReason = 'disabled';
+      pushSummary();
+      continue;
+    }
+    if (!isAccessScopeEntitledForIncidents(active.accessScope)) {
+      skippedReason = 'entitlement_downgraded';
+      pushSummary();
+      continue;
+    }
+    if (snapshot.storeUnavailable) {
+      skippedReason = 'store_unavailable';
+      pushSummary();
+      continue;
+    }
+
+    // Bootstrap an initial checkpoint once without delivering historical rows.
+    if (!active.checkpoint) {
+      let initialCheckpoint: string;
       try {
-        if (!active.checkpoint && !snapshot.storeUnavailable && active.state.enabled
-          && !active.state.revoked && isAccessScopeEntitledForIncidents(active.accessScope)) {
-          active = { ...active, checkpoint: await createInitialSubscriptionCheckpoint(
-            snapshot, filter, active.accessScope, evaluatedAt,
-          ) };
-        }
-        built = await buildIncidentWebhookEvents({ ...active, filter }, snapshot, evaluatedAt);
-      } catch (error) {
+        initialCheckpoint = await createInitialSubscriptionCheckpointFromRecords(
+          allRecords,
+          snapshot,
+          active.filter,
+          active.accessScope,
+          evaluatedAt,
+        );
+      } catch {
         failedCount++;
         skippedReason = 'checkpoint_error';
-        if (error instanceof ValidationError && error.violations.some(v => v.description.startsWith('CURSOR_EXPIRED'))) {
-          skippedReason = 'resync_required';
-          active.state.enabled = false;
-          active.state.disabledReason = skippedReason;
-          await deps.saveProgress?.(active);
-        }
+        pushSummary();
+        continue;
+      }
+      active = { ...active, checkpoint: initialCheckpoint };
+      checkpointAdvanced = true;
+      await deps.saveProgress?.(active);
+      pushSummary();
+      continue;
+    }
+
+    let batch;
+    try {
+      const { payload: checkpointPayload } = await resolveSubscriptionCheckpoint(active, evaluatedAt);
+      batch = await prepareIncidentChangeBatch(
+        allRecords,
+        checkpointPayload,
+        active.filter,
+        active.accessScope,
+        snapshot.revokedUrls,
+        snapshot.restrictedIncidentIds,
+        (rec) => toProtoIncident(rec, snapshot.revokedUrls),
+        evaluatedAt,
+      );
+    } catch (error) {
+      failedCount++;
+      skippedReason = 'checkpoint_error';
+      if (error instanceof ValidationError && error.violations.some((v) => v.description.startsWith('CURSOR_EXPIRED'))) {
+        skippedReason = 'resync_required';
+        active.state.enabled = false;
+        active.state.disabledReason = skippedReason;
+        await deps.saveProgress?.(active);
+      }
+      pushSummary();
+      continue;
+    }
+
+    const events = buildEnvelopesFromChanges(active, batch.changes, evaluatedAt);
+    if (events.length === 0) {
+      const refreshedCheckpoint = await batch.encodeCheckpoint();
+      checkpointAdvanced = true;
+      active = { ...active, checkpoint: refreshedCheckpoint };
+      await deps.saveProgress?.(active);
+      pushSummary();
+      continue;
+    }
+
+    // Deliver in order, advancing membership in memory per acknowledged event,
+    // and encode/persist the updated checkpoint once at the end of the batch.
+    for (let i = 0; i < events.length; i++) {
+      if (deps.stopAt !== undefined && now() >= deps.stopAt) break;
+      const result = await deliverIncidentWebhookEvent(events[i]!, active, deps);
+      metrics.push(result);
+      if (!result.delivered) {
+        failedCount++;
         break;
       }
-      skippedReason = built.skippedReason;
-      if (skippedReason) break;
-      const event = built.events[0];
-      if (event) {
-        const result = await deliverIncidentWebhookEvent(event, active, deps);
-        metrics.push(result);
-        if (!result.delivered) {
-          failedCount++;
-          await deps.saveProgress?.(active);
-          break;
-        }
-        deliveredCount++;
-      }
-      checkpointAdvanced = true;
-      active = { ...active, checkpoint: built.nextCheckpoint };
-      await deps.saveProgress?.(active);
-      if (!built.hasMore) break;
+      deliveredCount++;
+      batch.applyDelivered(i);
     }
-    summaries.push({
-      subscriptionId: sub.subscriptionId, deliveredCount, failedCount, checkpointAdvanced,
-      nextCheckpoint: active.checkpoint, skippedReason, metrics,
-    });
-    updatedSubscriptions.push(active);
+
+    if (deliveredCount > 0) {
+      const nextCheckpoint = await batch.encodeCheckpoint();
+      checkpointAdvanced = true;
+      active = { ...active, checkpoint: nextCheckpoint };
+      await deps.saveProgress?.(active);
+    } else if (failedCount > 0) {
+      await deps.saveProgress?.(active);
+    }
+
+    pushSummary();
   }
 
   return { summaries, updatedSubscriptions };

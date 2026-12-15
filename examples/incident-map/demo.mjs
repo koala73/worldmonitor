@@ -135,12 +135,13 @@ export async function runCleanEnvironmentDemo() {
     title: 'Unconfirmed regional rail warning',
     updatedAt: NOW - 5 * MINUTE_MS,
     location: {
-      precision: 'unknown',
-      label: 'France (unspecified locality)',
+      precision: 'region',
+      label: 'France (regional, no coordinates)',
       countryCode: 'FR',
+      uncertaintyRadiusKm: 40,
       approximate: true,
       eligibleForPreciseMapQuery: false,
-      provenance: 'missing',
+      provenance: 'official_notice',
       redactedPersonalAddress: false,
     },
   });
@@ -157,11 +158,7 @@ export async function runCleanEnvironmentDemo() {
   const dataSource = { loadSnapshot: async () => snapshot };
 
   const defaultQuery = {
-    euOnly: true,
     countries: ['FR'],
-    minSeverity: 'medium',
-    includeUnknownLocation: true,
-    statuses: ['new', 'developing'],
     pageSize: 2, // force multi-page cursor pagination
   };
 
@@ -247,7 +244,10 @@ export async function runCleanEnvironmentDemo() {
     assert.equal(built.events.length, 1);
     assert.equal(built.events[0].payload.changeKind, 'withdrawn');
 
-    const delivery = await deliverIncidentWebhookEvent(built.events[0], sub, { now: () => clock });
+    const delivery = await deliverIncidentWebhookEvent(built.events[0], sub, {
+      now: () => clock,
+      fetchImpl: globalThis.fetch,
+    });
     assert.equal(delivery.delivered, true);
 
     const afterWebhook = await (await fetch(`${baseUrl}/api/map-state`, { signal: AbortSignal.timeout(10_000) })).json();
