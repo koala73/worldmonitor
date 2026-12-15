@@ -19011,6 +19011,165 @@
           "browserOrder": 89.2
         }
       ]
+    },
+    {
+      "name": "CERT-FR",
+      "url": "https://www.cert.cyber.gouv.fr/feed/",
+      "lang": "fr",
+      "notes": [
+        "Official French national CSIRT (ANSSI) advisories and alerts; Licence Ouverte / Etalab 2.0 (#12533)."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "browserOrder": 260,
+          "serverOrder": 260
+        }
+      ]
+    },
+    {
+      "name": "EU Civil Protection",
+      "url": "https://civil-protection-humanitarian-aid.ec.europa.eu/node/2/rss_en",
+      "notes": [
+        "Official European Commission DG ECHO / ERCC civil protection and emergency notices; CC BY 4.0 (#12533)."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "browserOrder": 261,
+          "serverOrder": 261
+        }
+      ]
+    },
+    {
+      "name": "ICI (France Bleu)",
+      "url": "https://www.ici.fr/rss/a-la-une.xml",
+      "lang": "fr",
+      "notes": [
+        "Radio France public-service local news network across metropolitan France (#12533)."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "browserOrder": 262,
+          "serverOrder": 262
+        }
+      ]
+    },
+    {
+      "name": "Ouest-France",
+      "url": "https://www.ouest-france.fr/rss/une",
+      "lang": "fr",
+      "notes": [
+        "French regional daily covering Bretagne, Pays de la Loire, and Normandie (#12533)."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "browserOrder": 263,
+          "serverOrder": 263
+        }
+      ]
+    },
+    {
+      "name": "Sud Ouest",
+      "url": "https://www.sudouest.fr/essentiel/rss.xml",
+      "lang": "fr",
+      "notes": [
+        "French regional daily covering Nouvelle-Aquitaine (#12533)."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "browserOrder": 264,
+          "serverOrder": 264
+        }
+      ]
+    },
+    {
+      "name": "La Dépêche du Midi",
+      "url": "https://www.ladepeche.fr/rss.xml",
+      "lang": "fr",
+      "notes": [
+        "French regional daily covering Occitanie (#12533)."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "browserOrder": 265,
+          "serverOrder": 265
+        }
+      ]
+    },
+    {
+      "name": "Le Progrès",
+      "url": "https://www.leprogres.fr/rss",
+      "lang": "fr",
+      "notes": [
+        "French regional daily covering Auvergne-Rhône-Alpes (#12533)."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "browserOrder": 266,
+          "serverOrder": 266
+        }
+      ]
+    },
+    {
+      "name": "Dernières Nouvelles d'Alsace",
+      "url": "https://www.dna.fr/rss",
+      "lang": "fr",
+      "notes": [
+        "French regional daily covering Grand Est / Alsace (#12533)."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "browserOrder": 267,
+          "serverOrder": 267
+        }
+      ]
+    },
+    {
+      "name": "Nice-Matin",
+      "url": "https://www.nicematin.com/rss",
+      "lang": "fr",
+      "notes": [
+        "French regional daily covering Provence-Alpes-Côte d'Azur (#12533)."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "browserOrder": 268,
+          "serverOrder": 268
+        }
+      ]
+    },
+    {
+      "name": "BFMTV Police-Justice",
+      "url": "https://www.bfmtv.com/rss/police-justice/",
+      "lang": "fr",
+      "notes": [
+        "French national police, justice, and public safety vertical (#12533)."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "browserOrder": 269,
+          "serverOrder": 269
+        }
+      ]
     }
   ]
 }

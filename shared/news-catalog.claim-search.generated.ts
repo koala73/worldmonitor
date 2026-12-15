@@ -973,6 +973,10 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
     "url": "https://information.tv5monde.com/rss.xml"
   },
   {
+    "name": "EU Civil Protection",
+    "url": "https://civil-protection-humanitarian-aid.ec.europa.eu/node/2/rss_en"
+  },
+  {
     "name": "BBC Middle East",
     "url": "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml"
   },
