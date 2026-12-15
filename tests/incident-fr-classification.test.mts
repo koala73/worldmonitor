@@ -103,6 +103,7 @@ it('retains a current road closure when only the reopening is forecast', () => {
   const closure = classify('Tempête à Nice : fermeture de l’autoroute, réouverture prévue demain');
   assert.equal(closure.inclusion.reportKind, 'current_incident');
   assert.equal(closure.lifecycleSignal, 'active');
+  assert.equal(classify('Tempête à Nice : fermeture envisagée de l’autoroute, réouverture prévue vendredi').inclusion.included, false);
   assert.equal(classify('Tempête prévue demain : fermeture de l’autoroute envisagée').inclusion.included, false);
 });
 

@@ -403,6 +403,11 @@ test('French places come from event evidence, including department disambiguatio
     ['à Montauban (Canada)', null], ['à Laval, au Québec', null],
     ['signalée. Loire. Départ des secours', null], ['à Loiré', 'Loiré'],
     ['à Granville', 'Granville'], ['à Port Said', null], ['à Port', 'Port'], ['à Port (Ain)', 'Port'],
+    ['à Lagos', null], ['à Cologne', null], ['à Sion, dans le canton du Valais', null],
+    ['à Lagos (Pyrénées-Atlantiques)', 'Lagos'], ['à Cologne dans le Gers', 'Cologne'],
+    ['à Orange, dans la province de Mendoza', null],
+    ['à Orange dans la province de Québec', null], ['à Orange, canton du Valais', null],
+    ['à Montauban, dans le nord du Canada', null],
     ['à Orange (New Jersey)', null], ['à Orange (84)', 'Orange'],
     ['à Orange (Californie)', null], ['à Orange (Vaucluse)', 'Orange'],
     ['à Brest en Biélorussie', null], ['à Vienne (Autriche)', null],
@@ -513,6 +518,8 @@ test('French grouping requires event evidence and considers every supporting hea
     assert.equal(events.length, 2);
     assert.ok(events.every(event => event.location.precision === 'multi_area' && event.confidence === 'single_source'));
   }
+  assert.equal((await replay([multi, 'Fusillade à Paris et Marseille'])).length, 2);
+  assert.equal((await replay([multi, 'Prise d’otage à Lyon et Paris'])).length, 2);
   const related = await replay([multi, 'Fusillade à Lyon et Paris']);
   assert.equal(related.length, 1);
   assert.equal(related[0].sources.length, 2);

@@ -12,6 +12,7 @@ import {
   type ClosureArea,
   type DisruptedService,
   type EvacuationStatus,
+  type IncidentArea,
   type IncidentChangeKind,
   type IncidentClass,
   type IncidentId,
@@ -350,6 +351,14 @@ function locationsCompatible(
   }
 
   if (a.precision === 'multi_area' && b.precision === 'multi_area') {
+    // One common city does not identify a French multi-city event. Compare
+    // all places independently of headline order, preferring commune IDs.
+    if (a.countryCodes.includes('FR') || b.countryCodes.includes('FR')) {
+      const key = (area: IncidentArea) => area.countryCode + ':' + (area.adminCodes?.inseeCode ?? normalizeIncidentText(area.name));
+      const left = new Set(a.areas.map(key));
+      const right = new Set(b.areas.map(key));
+      return left.size === right.size && [...left].every(place => right.has(place));
+    }
     const aKeys = new Set(a.areas.map((x) => `${x.countryCode}:${normalizeIncidentText(x.name)}`));
     return b.areas.some((x) => aKeys.has(`${x.countryCode}:${normalizeIncidentText(x.name)}`));
   }

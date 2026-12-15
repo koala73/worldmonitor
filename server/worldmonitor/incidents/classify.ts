@@ -67,7 +67,7 @@ const FRENCH_FIRE_SITE_RE =
 const FRENCH_TRANSPORT_RE =
   /\b(?:trafic ferroviaire|circulation|trains?|metros?|trams?|tramways?|funiculaires?|lignes?|routes?|autoroutes?|[adn]\d+|tunnels?|ponts?)\b.{0,48}\b(?:coupe|ferme|bloque|perturbe|interrompu|suspendu)e?s?\b|\b(?:fermeture (?:du|des|de la) (?:tunnel|pont|route|gare)|avions?.{0,30}collision|collision.{0,30}avions?)\b/;
 const FRENCH_WEATHER_BACKGROUND_RE =
-  /\b(?:tempete|seisme) (?:politique|electoral|mediatique|financier)|\bavalanche de (?:critiques|reactions|messages)|\b(?:possible tempete|canicule de (?:juin|juillet|aout).{0,36}surmortalite|previsions? meteo|risque d[e']|attendue?s?|annoncee?s?|prevue?s?|pour demain|semaine prochaine)\b/;
+  /\b(?:tempete|seisme) (?:politique|electoral|mediatique|financier)|\bavalanche de (?:critiques|reactions|messages)|\b(?:possible tempete|canicule de (?:juin|juillet|aout).{0,36}surmortalite|previsions? meteo|risque d[e']|attendue?s?|annoncee?s?|envisagee?s?|prevue?s?|pour demain|semaine prochaine)\b/;
 const HEAT_BONUS_RE = /\bprimes? (?:de )?[«"']?\s*canicule\b/g;
 
 const DENIAL_RE =

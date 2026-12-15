@@ -5,14 +5,17 @@ import departments from './france-communes.json' with { type: 'json' };
 const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
 // These French names also denote prominent foreign cities. Require evidence
 // of the French department even if there is just one domestic match.
-const internationalNames = new Set(['brest', 'vienne', 'valence', 'venise']);
+const internationalNames = new Set([
+  'brest', 'cologne', 'durban', 'fribourg', 'joinville', 'lagos', 'laval', 'montreal',
+  'pointe-noire', 'sion', 'surat', 'trois-rivieres', 'valence', 'venise', 'vienne',
+]);
 const regionNames = new Intl.DisplayNames(['fr'], { type: 'region' });
 const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT']);
 const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code))
   .map(code => normalize(regionNames.of(code)).replace(/[^a-z'-]+/g, ' ').trim());
 // Local desks also qualify namesakes with a parenthetical country or region.
-const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'californie', 'texas', 'floride', 'louisiane'];
-const foreignContext = new RegExp('(?:\\b(?:en|au|aux) |\\(\\s*|^|,\\s+)(?:' + foreignPlaces.join('|') + ')(?=$|[\\s),.:;])');
+const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'californie', 'texas', 'floride', 'louisiane', 'valais', 'new jersey'];
+const foreignContext = new RegExp('(?:\\b(?:en|au|aux|du|des|de|de la|dans le|dans la) |\\(\\s*|^|,\\s+)(?:' + foreignPlaces.join('|') + ')(?=$|[\\s),.:;])');
 const departmentNames = new Set(departments.map(d => d.name.toLowerCase()));
 const index = new Map();
 for (const { name, region, communes } of departments) {
@@ -59,6 +62,9 @@ export function frenchLocality(text, fullEvidence = text) {
     // A department mentioned elsewhere may refer to a different event.
     const heading = normalize(prefix).split(/[.!?;]/).at(-1).split(':');
     const suffix = normalize(after).trimStart();
+    // A canton or province is not a French department qualifier. Do not
+    // fall back to a unique commune when that context cannot be verified.
+    if (/^,?\s*(?:dans (?:le |la ))?(?:canton|province) (?:du |des |de |d')/.test(suffix)) continue;
     const parenthetical = suffix.match(/^\(([^)]*)\)/u)?.[1]?.trim();
     const qualifier = suffix.match(/^(?:,\s*)?(?:en |dans (?:le |la |les |l'))([a-z'-]+(?: [a-z'-]+)*)/u)?.[1];
     const qualified = choices.filter(c => {
