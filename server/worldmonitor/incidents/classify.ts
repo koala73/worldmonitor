@@ -172,7 +172,10 @@ export function normalizeIncidentText(text: string): string {
 // Ignore only the negated phrase. A separate incident in the same headline
 // can still qualify, and this is not a withdrawal of an earlier report.
 export function withoutNegatedAssaults(normalizedText: string): string {
-  return normalizedText.replace(/\b(?:(?:pas|jamais|non)(?: (?:ete|etre))?|(?:nie|nient|sans) avoir ete|sans etre) agressee?s?\b/g, ' ');
+  return normalizedText
+    .replace(/\b(?:(?:pas|jamais|non)(?: (?:avoir ete|ete|etre))?|(?:nie|nient|sans) avoir ete|sans etre) agressee?s?\b/g, ' ')
+    .replace(/\b(?:aucune |(?:pas|jamais) d'|sans (?:une )?)agression\b/g, ' ')
+    .replace(/\bagression n'a (?:pas|jamais) eu lieu\b/g, ' ');
 }
 
 function isGdeltSignal(report: RawIncidentReport): boolean {

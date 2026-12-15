@@ -548,11 +548,15 @@ test('ICI local assault advances freshness while newer unrelated news does not',
 });
 
 test('a negated assault does not corroborate a different incident in the same city', async () => {
-  const rows = ['Nantes : une femme agressée en centre-ville',
-    'Braquage à Nantes : la victime n’a pas été agressée dans la rue']
-    .map((title, i) => ({ ...report, title, reportId: 'distinct:' + i, canonicalUrl: report.canonicalUrl + i }));
-  const { store } = await produceIncidents(reader(rows), now);
-  assert.equal(store.incidents.length, 2);
+  const sources = ['Ouest-France', 'Le Progrès'];
+  for (const denial of ['la victime n’a pas été agressée dans la rue', 'aucune agression',
+    'pas d’agression dans la rue', 'l’agression n’a pas eu lieu', 'elle affirme ne pas avoir été agressée']) {
+    const rows = ['Nantes : une femme agressée en centre-ville', 'Braquage à Nantes : ' + denial]
+      .map((title, i) => ({ ...report, title, sourceId: sources[i], reportId: 'distinct:' + i,
+        canonicalUrl: i ? 'https://www.leprogres.fr/item' : report.canonicalUrl }));
+    const { store } = await produceIncidents(reader(rows, null, [], { sources }), now);
+    assert.deepEqual(store.incidents.map(x => x.confidence), ['single_source', 'single_source'], denial);
+  }
 });
 
 test('late shooting updates require matching district and victim evidence within a day', async () => {

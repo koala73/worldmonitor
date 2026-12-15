@@ -31,7 +31,7 @@ it('recognizes independent French accounts of violence without requiring fusilla
 });
 
 it('ignores negated assault claims without discarding separate events', () => {
-  for (const phrase of ['n’a pas été', 'n’a jamais été', 'nie avoir été', 'ne serait pas', 'n’est pas']) {
+  for (const phrase of ['n’a pas été', 'n’a jamais été', 'nie avoir été', 'ne serait pas', 'n’est pas', 'affirme ne pas avoir été']) {
     const result = classify('Nantes : la présidente ' + phrase + ' agressée en centre-ville');
     assert.equal(result.inclusion.included, false, phrase);
   }
