@@ -153,6 +153,10 @@ describe('France public safety pilot validation harness (#12543)', () => {
     const reworded = { ...copy, impact: copy.impact.replace('90 minutes', 'ninety minutes') };
     assert.notEqual(reworded.impact, copy.impact);
     assert.equal(validateHoldoutSeparation(devReference, { split: 'holdout', events: [reworded] }).clean, false);
+    for (const missing of ['source', 'publishedAt']) {
+      const incomplete = { ...reworded, [missing]: null };
+      assert.equal(validateHoldoutSeparation(devReference, { split: 'holdout', events: [incomplete] }).clean, false, missing);
+    }
     const distinctCoords = {
       ...copy,
       locality: { ...copy.locality, latitude: copy.locality.latitude + 1, longitude: copy.locality.longitude + 1 },

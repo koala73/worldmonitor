@@ -51,9 +51,9 @@ function referenceFields(event) {
 }
 
 export function referenceIdentity(event) {
-  return createHash('sha256').update(JSON.stringify([
-    ...referenceFields(event), normalizeLocalityName(event.impact),
-  ])).digest('hex');
+  // A split cannot rely on editable impact text or optional source metadata.
+  // Treat indistinguishable events at the same place and time conservatively.
+  return createHash('sha256').update(JSON.stringify(referenceFields(event))).digest('hex');
 }
 
 // The frozen export has no external notice ID. Match the source publication
