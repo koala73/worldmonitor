@@ -9,7 +9,7 @@ import feeds from '../scripts/shared/regional-energy-feeds.json' with { type: 'j
 import { readXlsxWorkbook, xlsxSheetRows } from '../scripts/_xlsx-utils.mjs';
 import {
   ANRE_FETCH_HEADERS, ANRE_HOST, ANRE_PREFECTURE_SHEET, ANRE_RESULTS_URL,
-  discoverAnreWorkbook, parseAnrePrices,
+  assertAnreSurveyCurrent, discoverAnreWorkbook, parseAnrePrices,
 } from '../scripts/lib/regional-fuel-feeds.mjs';
 import { regionalFuelEntries, regionalFuelHasUsableFx } from '../scripts/seed-fuel-prices.mjs';
 
@@ -35,6 +35,11 @@ describe('Japan ANRE weekly retail prices', () => {
     const withOlder = `<a href="/statistics/petroleum_and_lpgas/pl007/xlsx/261202.xlsx"></a>${html}`;
     assert.deepEqual(discoverAnreWorkbook(withOlder), { day: PUBLISHED, url: workbookUrl });
     assert.throws(() => discoverAnreWorkbook(html.replaceAll('261209.xlsx', '261209s5.xlsx')), /Missing ANRE price workbook/);
+    const commented = html.replace(
+      '261209.xlsx"',
+      '261209.xlsx"></a><!-- <a href="/statistics/petroleum_and_lpgas/pl007/xlsx/261216.xlsx">',
+    );
+    assert.deepEqual(discoverAnreWorkbook(commented), { day: PUBLISHED, url: workbookUrl });
     assert.throws(() => discoverAnreWorkbook(html.replace(workbookUrl.replace('https://www.enecho.meti.go.jp', ''), 'https://evil.example/statistics/petroleum_and_lpgas/pl007/xlsx/261216.xlsx')), /Unapproved energy download URL/);
     assert.throws(() => discoverAnreWorkbook(null), /Invalid ANRE results page/);
   });
@@ -73,6 +78,8 @@ describe('Japan ANRE weekly retail prices', () => {
     const national = blank.findIndex(row => String(row[1] ?? '').replace(/\s/g, '') === '全国');
     blank[national] = blank[national].map((cell, index) => (index === 5 ? null : cell));
     assert.throws(() => parseAnrePrices(blank, PUBLISHED, NOW), /Missing ANRE Regular price for national/);
+    const repacked = sheetRows().map(row => row.map(cell => (typeof cell === 'string' ? cell.replaceAll('18', '20') : cell)));
+    assert.throws(() => parseAnrePrices(repacked, PUBLISHED, NOW), /Changed ANRE Kerosene store unit/);
   });
 
   it('fetches the results page and the workbook with a browser User-Agent and Referer', async () => {
@@ -94,13 +101,38 @@ describe('Japan ANRE weekly retail prices', () => {
     assert.equal(feed.maxContentAgeMin, 30240);
     assert.equal(feed.utcOffsetMin, 540);
     assert.match(feed.licence, /PDL1\.0/);
-    const data = await fetchRegionalEnergyFeed('anre', { fetchFn, nowMs: NOW });
+    const data = await fetchRegionalEnergyFeed('anre', { fetchFn, nowMs: NOW, readSnapshot: async () => null });
     assert.deepEqual(calls, [ANRE_RESULTS_URL, workbookUrl]);
     assert.equal(data.sourceId, 'anre');
     assert.equal(data.observedAt, `${SURVEY}T00:00:00.000Z`);
     assert.equal(data.observations.length, 280);
     assert.equal(data.dataUrls.at(-1), workbookUrl);
     assert.equal(new URL(ANRE_RESULTS_URL).hostname, ANRE_HOST);
+  });
+
+  it('rejects a regressing survey and a survey outside the 21 day budget, and keeps a same-day correction', async () => {
+    const bytes = fixture('anre-261209.xlsx');
+    const fetchFn = async url => {
+      if (url === ANRE_RESULTS_URL) return new Response(html);
+      if (url === workbookUrl) return new Response(bytes);
+      throw new Error(`unexpected request ${url}`);
+    };
+    const current = { observations: parseAnrePrices(sheetRows(), PUBLISHED, NOW) };
+    await assert.rejects(
+      fetchRegionalEnergyFeed('anre', {
+        fetchFn,
+        nowMs: NOW,
+        readSnapshot: async () => ({ observations: [{ period: '2026-12-14', metric: 'fuel.retail_price' }] }),
+      }),
+      /ANRE survey regresses/,
+    );
+    await assert.rejects(
+      fetchRegionalEnergyFeed('anre', { fetchFn, nowMs: Date.parse('2026-12-30T00:00:00Z'), readSnapshot: async () => null }),
+      /ANRE survey is outside its age limit/,
+    );
+    const corrected = await fetchRegionalEnergyFeed('anre', { fetchFn, nowMs: NOW, readSnapshot: async () => current });
+    assert.equal(corrected.observations[0].period, SURVEY);
+    assert.doesNotThrow(() => assertAnreSurveyCurrent(current.observations, current, NOW, 21));
   });
 });
 

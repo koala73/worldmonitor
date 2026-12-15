@@ -1033,8 +1033,11 @@ const anreDay = value => {
 // publication day, not the Monday the prices were surveyed.
 export function discoverAnreWorkbook(html) {
   if (typeof html !== 'string') throw new Error('Invalid ANRE results page');
+  // Comments are not published links. The page warns that a refresh can still
+  // show an older copy, and a commented newer file must not win.
+  const weekly = cleanHtml(html).split(/<h2\b[^>]*\bid=["']headline2["']/i)[0];
   let best;
-  for (const match of html.matchAll(ANRE_FILE)) {
+  for (const match of weekly.matchAll(ANRE_FILE)) {
     let day;
     try { day = ymd(2000 + Number(match[2]), match[3], match[4]); } catch { continue; }
     const url = publicUrl(new URL(match[1], ANRE_RESULTS_URL).href, [ANRE_HOST]);
@@ -1056,12 +1059,20 @@ const ANRE_PLACES = {
   '沖縄局': 'Okinawa', '九州沖縄局': 'Kyushu and Okinawa', '全国': 'national',
 };
 const ANRE_PRODUCTS = [
-  { name: 'High-octane', unit: 'JPY/l', min: 100, max: 300, match: label => label.startsWith('ハイオク') },
-  { name: 'Regular', unit: 'JPY/l', min: 100, max: 300, match: label => label.startsWith('レギュラー') },
-  { name: 'Diesel', unit: 'JPY/l', min: 100, max: 300, match: label => label.startsWith('軽油') },
-  { name: 'Kerosene store', unit: 'JPY/18l', min: 1000 + 500, max: 6000, match: label => label.startsWith('店頭') },
-  { name: 'Kerosene delivery', unit: 'JPY/18l', min: 1000 + 500, max: 6000, match: label => label.startsWith('配達') },
+  { name: 'High-octane', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('ハイオク') },
+  { name: 'Regular', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('レギュラー') },
+  { name: 'Diesel', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('軽油') },
+  { name: 'Kerosene store', unit: 'JPY/18l', min: 1000 + 500, max: 6000, pack: '18', match: label => label.startsWith('店頭') },
+  { name: 'Kerosene delivery', unit: 'JPY/18l', min: 1000 + 500, max: 6000, pack: '18', match: label => label.startsWith('配達') },
 ];
+
+function anreColumnUnit(rawHeader, product) {
+  const raw = String(rawHeader ?? '');
+  const label = anreNorm(raw);
+  if (!/[¥￥\\]/.test(raw) || !label.includes('㍑')) throw new Error(`Changed ANRE ${product.name} unit`);
+  const pack = label.match(/(\d+)(?=㍑)/)?.[1] ?? '';
+  if (pack !== product.pack) throw new Error(`Changed ANRE ${product.name} unit`);
+}
 
 /** Parse the prefecture sheet of one weekly ANRE workbook. `publishedOn` is the file name's day. */
 export function parseAnrePrices(rows, publishedOn, nowMs = Date.now()) {
@@ -1070,11 +1081,13 @@ export function parseAnrePrices(rows, publishedOn, nowMs = Date.now()) {
   const dates = headerAt >= 0 ? rows[headerAt + 1] : null;
   if (!dates) throw new Error('Unknown ANRE price sheet');
   const header = rows[headerAt].map(anreNorm);
+  const rawHeader = rows[headerAt];
   let survey;
   const columns = ANRE_PRODUCTS.map(product => {
     const cols = header.flatMap((label, index) => product.match(label) ? [index] : []);
     if (cols.length < 2) throw new Error('Changed ANRE price columns');
     const col = Math.max(...cols);
+    anreColumnUnit(rawHeader[col], product);
     const day = anreDay(dates[col]);
     if (!day) throw new Error('Missing ANRE survey date');
     const earlier = cols.filter(index => index !== col).map(index => anreDay(dates[index])).filter(Boolean);
@@ -1106,4 +1119,22 @@ export function parseAnrePrices(rows, publishedOn, nowMs = Date.now()) {
   }
   if (seen.size !== Object.keys(ANRE_PLACES).length) throw new Error('Incomplete ANRE survey');
   return [...points.values()];
+}
+
+// A stale results page must not replace a newer survey, and a survey older
+// than the feed's content budget must not publish. The same survey day can
+// still correct a price.
+export function assertAnreSurveyCurrent(points, previous, nowMs, maxAgeDays) {
+  const survey = points?.[0]?.period;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(survey ?? '') || points.some(point => point.period !== survey)) {
+    throw new Error('Missing ANRE survey date');
+  }
+  const ageMs = nowMs - Date.parse(`${survey}T00:00:00Z`);
+  if (!(ageMs >= 0) || ageMs > maxAgeDays * 86400000) throw new Error('ANRE survey is outside its age limit');
+  const saved = (previous?.observations ?? [])
+    .map(point => point?.period)
+    .filter(period => /^\d{4}-\d{2}-\d{2}$/.test(period ?? ''))
+    .sort()
+    .at(-1);
+  if (saved && survey < saved) throw new Error('ANRE survey regresses');
 }

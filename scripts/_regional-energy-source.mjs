@@ -33,6 +33,7 @@ import {
   OSINERGMIN_HOST, OSINERGMIN_CSV_URL, parseOsinergminPrices,
   EPPO_HOST, EPPO_MEDIA_URL, discoverEppoWorkbook, parseEppoRows,
   ANRE_HOST, ANRE_RESULTS_URL, ANRE_PREFECTURE_SHEET, ANRE_FETCH_HEADERS, discoverAnreWorkbook, parseAnrePrices,
+  assertAnreSurveyCurrent,
 } from './lib/regional-fuel-feeds.mjs';
 
 const USER_AGENT = 'WorldMonitor/1.0 (+https://www.worldmonitor.app)';
@@ -179,7 +180,12 @@ async function readFirstSheetRows(bytes, source) {
 
 // `pdfReader` is an injection seam for tests ONLY: it receives the downloaded
 // bytes and their URL and returns text items in place of pdfjs.
-export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs = Date.now(), pdfReader = null } = {}) {
+async function readRegionalSnapshot(key) {
+  const { readSeedSnapshot } = await import('./_seed-utils.mjs');
+  return readSeedSnapshot(key);
+}
+
+export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs = Date.now(), pdfReader = null, readSnapshot = null } = {}) {
   const feed = feeds.find(f => f.id === id);
   if (!feed) throw new Error(`Unknown regional energy feed ${id}`);
   const downloaded = [];
@@ -472,6 +478,8 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     const workbook = discoverAnreWorkbook(page);
     const rows = await readSheetRows(await read(workbook.url, 'bytes', undefined, undefined, 5_000_000, ANRE_FETCH_HEADERS), ANRE_PREFECTURE_SHEET, 'ANRE');
     points = parseAnrePrices(rows, workbook.day, nowMs);
+    const previous = readSnapshot ? await readSnapshot() : await readRegionalSnapshot(regionalEnergyKey(id));
+    assertAnreSurveyCurrent(points, previous, nowMs, feed.maxContentAgeMin / 1440);
   }
   if (feed.publishesAhead) points = inEffect(points, nowMs, feed.utcOffsetMin);
   const snapshot = buildFeedSnapshot(id, points, downloaded.at(-1), nowMs);
