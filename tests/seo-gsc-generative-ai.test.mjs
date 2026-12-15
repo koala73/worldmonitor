@@ -388,4 +388,22 @@ describe('Search Console history', () => {
       rmSync(outDir, { recursive: true, force: true });
     }
   });
+
+  it('writes history/search.md with a single trailing newline and no consecutive blank lines', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'wm-gsc-history-eof-'));
+    try {
+      const { written } = await runCli(
+        ['--fixtures', FIXTURES, '--out-dir', outDir, '--query-set', QUERY_SET],
+        { log: () => {} },
+      );
+      const historyMdPath = written.find((path) => path.endsWith('history/search.md'));
+      assert.ok(historyMdPath, 'expected history/search.md to be written');
+      const content = readFileSync(historyMdPath, 'utf8');
+      assert.ok(content.endsWith('\n'), 'history/search.md must end with a newline');
+      assert.ok(!content.endsWith('\n\n'), 'history/search.md must not have a trailing blank line');
+      assert.equal(content.includes('\n\n\n'), false, 'history/search.md must not have consecutive blank lines');
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
 });
