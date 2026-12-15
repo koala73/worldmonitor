@@ -427,9 +427,11 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
       export class ExportPanel {}
       export function getCurrentTheme() { return 'dark'; }
       export function setTheme() {}
-      export function showToast(message) {
+      export function showToast(message, durationMs, action) {
         globalThis.__missionToastMessages = globalThis.__missionToastMessages || [];
         globalThis.__missionToastMessages.push(message);
+        globalThis.__missionToastCalls = globalThis.__missionToastCalls || [];
+        globalThis.__missionToastCalls.push({ message, durationMs, action });
       }
     `],
     ['@/utils/after-paint', `
@@ -652,6 +654,7 @@ function resetMissionGlobals(): void {
   delete (globalThis as { __missionAisConfigured?: unknown }).__missionAisConfigured;
   delete (globalThis as { __missionFreshness?: unknown }).__missionFreshness;
   delete (globalThis as { __missionToastMessages?: unknown }).__missionToastMessages;
+  delete (globalThis as { __missionToastCalls?: unknown }).__missionToastCalls;
   delete (globalThis as { __missionAfterPaintTasks?: unknown }).__missionAfterPaintTasks;
   delete (globalThis as { __missionIsProUser?: unknown }).__missionIsProUser;
   delete (globalThis as { __missionIsProTierResolved?: unknown }).__missionIsProTierResolved;
@@ -721,11 +724,15 @@ describe('mission preset definitions', () => {
     );
   });
 
-  it('uses approachable first-run labels for broad audience personas', () => {
-    assert.equal(getMissionPreset('osint-newsroom')?.label, 'News Seeker');
-    assert.equal(getMissionPreset('osint-newsroom')?.shortLabel, 'News');
-    assert.equal(getMissionPreset('macro-market-watch')?.label, 'Stock Geek');
-    assert.equal(getMissionPreset('macro-market-watch')?.shortLabel, 'Stocks');
+  it('uses consistent plain-language labels for broad audience personas', () => {
+    assert.equal(getMissionPreset('osint-newsroom')?.label, 'Breaking World News');
+    assert.equal(getMissionPreset('osint-newsroom')?.shortLabel, 'Breaking World News');
+    assert.equal(getMissionPreset('macro-market-watch')?.label, 'Markets & Macro');
+    assert.equal(getMissionPreset('macro-market-watch')?.shortLabel, 'Markets & Macro');
+    assert.equal(getMissionPreset('crisis-desk')?.label, 'Crisis & Security');
+    assert.equal(getMissionPreset('crisis-desk')?.shortLabel, 'Crisis & Security');
+    assert.equal(getMissionPreset('country-watcher')?.label, 'Track a Country');
+    assert.equal(getMissionPreset('country-watcher')?.shortLabel, 'Track a Country');
     assert.equal(getMissionPreset('tech-ai-watch')?.label, 'Tech / AI Watcher');
     assert.equal(getMissionPreset('tech-ai-watch')?.shortLabel, 'Tech');
     assert.equal(getMissionPreset('good-news-explorer')?.label, 'Good News Explorer');
@@ -1220,6 +1227,7 @@ describe('mission preset persistence', () => {
 type MissionTestCallbacks = {
   appliedOrders: string[][];
   appliedOrderArgs: Array<string[] | undefined>;
+  appliedBottomArgs: Array<readonly string[] | undefined>;
   loadDataForLayer: string[];
   stopLayerActivity: string[];
   loadAllDataCalls: number;
@@ -1228,7 +1236,9 @@ type MissionTestCallbacks = {
   waitForAisCalls: number;
   applyPanelSettingsCalls: number;
   focusPrompts: number;
+  focusPromptCompletions: Array<(() => void) | undefined>;
   focusGates: number;
+  setActiveTabId: (tabId: string | null) => void;
 };
 
 type MissionHarness = {
@@ -1270,16 +1280,22 @@ async function waitForMissionTimers(): Promise<void> {
   await wait(320);
 }
 
-function makeMapSpy(options: { isGlobe?: boolean; isDeckGLActive?: boolean } = {}) {
+function makeMapSpy(options: {
+  isGlobe?: boolean;
+  isDeckGLActive?: boolean;
+  center?: { lat: number; lon: number };
+} = {}) {
   const state = {
     view: 'global',
     zoom: 2.3,
     timeRange: '7d',
     layers: { ...DEFAULT_MAP_LAYERS },
+    center: options.center ?? { lat: 0, lon: 0 },
   };
   const calls = {
     setLayers: [] as MapLayers[],
     setView: [] as Array<{ view: string; zoom?: number }>,
+    setCenter: [] as Array<{ lat: number; lon: number; zoom?: number }>,
     setTimeRange: [] as string[],
     setLayerLoading: [] as Array<{ layer: string; loading: boolean }>,
   };
@@ -1293,6 +1309,12 @@ function makeMapSpy(options: { isGlobe?: boolean; isDeckGLActive?: boolean } = {
       calls.setView.push({ view, zoom });
       state.view = view;
       state.zoom = zoom ?? (view === 'global' ? 2.3 : state.zoom);
+      state.center = { lat: 20, lon: 0 };
+    },
+    setCenter(lat: number, lon: number, zoom?: number) {
+      calls.setCenter.push({ lat, lon, zoom });
+      state.center = { lat, lon };
+      if (zoom !== undefined) state.zoom = zoom;
     },
     setTimeRange(timeRange: string) {
       calls.setTimeRange.push(timeRange);
@@ -1302,7 +1324,7 @@ function makeMapSpy(options: { isGlobe?: boolean; isDeckGLActive?: boolean } = {
       return { ...state };
     },
     getCenter() {
-      return { lat: 0, lon: 0 };
+      return { ...state.center };
     },
     isGlobeMode() {
       return options.isGlobe ?? false;
@@ -1323,6 +1345,8 @@ function createMissionHarness(options: {
   freeTierFallback?: boolean;
   /** The account may set a focus (Pro Business, API Business, Enterprise). */
   focusAllowed?: boolean;
+  /** Initial active tab id for tab-scoped Undo checks. */
+  activeTabId?: string | null;
   initialMissionPromptUrlEligible?: boolean;
   onApplyPanels?: (settings: Record<string, PanelConfig>) => void;
 } = {}): MissionHarness {
@@ -1333,9 +1357,11 @@ function createMissionHarness(options: {
   mount.id = 'missionPresetMount';
   document.body.appendChild(mount);
 
+  let currentTabId: string | null = options.activeTabId ?? 'tab-1';
   const callbacks: MissionTestCallbacks = {
     appliedOrders: [],
     appliedOrderArgs: [],
+    appliedBottomArgs: [],
     loadDataForLayer: [],
     stopLayerActivity: [],
     loadAllDataCalls: 0,
@@ -1344,7 +1370,11 @@ function createMissionHarness(options: {
     waitForAisCalls: 0,
     applyPanelSettingsCalls: 0,
     focusPrompts: 0,
+    focusPromptCompletions: [],
     focusGates: 0,
+    setActiveTabId: (tabId: string | null) => {
+      currentTabId = tabId;
+    },
   };
   const unifiedSettings = {
     refreshes: 0,
@@ -1423,15 +1453,20 @@ function createMissionHarness(options: {
       callbacks.applyPanelSettingsCalls += 1;
       options.onApplyPanels?.(ctx.panelSettings);
     },
-    applySavedPanelOrder: (panelOrder?: string[]) => {
+    applySavedPanelOrder: (panelOrder?: string[], bottomSet?: readonly string[]) => {
       callbacks.appliedOrderArgs.push(panelOrder);
+      callbacks.appliedBottomArgs.push(bottomSet);
       callbacks.appliedOrders.push([...(panelOrder ?? [])]);
     },
     stopLayerActivity: (layer: keyof MapLayers) => callbacks.stopLayerActivity.push(String(layer)),
     mountLiveNewsIfReady: () => { callbacks.mountLiveNewsCalls += 1; },
     isFreeTierFallbackActive: () => options.freeTierFallback === true,
+    getActiveTabId: () => currentTabId,
     canUseFocus: () => options.focusAllowed === true,
-    promptForFocus: () => { callbacks.focusPrompts += 1; },
+    promptForFocus: (onComplete?: () => void) => {
+      callbacks.focusPrompts += 1;
+      callbacks.focusPromptCompletions.push(onComplete);
+    },
     showFocusGate: () => { callbacks.focusGates += 1; },
   });
 
@@ -2048,10 +2083,15 @@ describe('mission preset shell integration', () => {
 
     assert.deepEqual(readJsonStorage<string[]>('panel-order'), priorOrder);
     assert.deepEqual(readJsonStorage<string[]>('panel-order-bottom-set'), priorBottom);
-    assert.equal(
+    assert.deepEqual(
       callbacks.appliedOrderArgs.at(-1),
-      undefined,
-      'rollback must reload layout from storage instead of forcing an empty bottom set',
+      priorOrder,
+      'rollback must pass the snapshotted panel order directly to applySavedPanelOrder',
+    );
+    assert.deepEqual(
+      callbacks.appliedBottomArgs.at(-1),
+      priorBottom,
+      'rollback must preserve the snapshotted bottom-panel set',
     );
     await waitForMissionTimers();
   });
@@ -2142,5 +2182,124 @@ describe('mission presets that ask for countries (#10453)', () => {
     await waitForMissionTimers();
     assert.equal(callbacks.focusPrompts, 0);
     assert.equal(callbacks.focusGates, 0);
+  });
+
+  it('defers the mission Undo toast until FocusEditor completes when a preset asks for countries', async () => {
+    type ToastCall = { message: string; durationMs?: number; action?: { label: string; onClick: () => void } };
+    const readToasts = () => ((globalThis as { __missionToastCalls?: ToastCall[] }).__missionToastCalls ?? []);
+
+    const { manager, callbacks } = createMissionHarness({ focusAllowed: true });
+    manager.applyMissionPreset('country-watcher');
+    assert.equal(callbacks.focusPrompts, 1);
+    assert.equal(readToasts().length, 0, 'Undo toast must wait until FocusEditor closes');
+
+    callbacks.focusPromptCompletions[0]?.();
+    const lastToast = readToasts().at(-1);
+    assert.equal(lastToast?.message, 'Mission preset applied: Track a Country');
+    assert.equal(lastToast?.durationMs, 8000);
+    assert.equal(lastToast?.action?.label, 'Undo');
+    await waitForMissionTimers();
+  });
+});
+
+describe('mission preset Undo and WebMCP mapCenter tracking (#12519)', () => {
+  type ToastCall = { message: string; durationMs?: number; action?: { label: string; onClick: () => void } };
+  const readToasts = () => ((globalThis as { __missionToastCalls?: ToastCall[] }).__missionToastCalls ?? []);
+
+  it('restores panels, layers, live DOM panel order, bottom set, map view/center, and preset on Undo', async () => {
+    const map = makeMapSpy({ center: { lat: 48.85, lon: 2.35 } });
+    const { ctx, callbacks, manager } = createMissionHarness({ map });
+
+    // No panel-order in localStorage yet: snapshot must fall back to the live DOM grids.
+    const panelsGrid = document.createElement('div');
+    panelsGrid.id = 'panelsGrid';
+    for (const key of ['markets', 'live-news', 'conflicts']) {
+      const el = document.createElement('div');
+      el.dataset.panel = key;
+      panelsGrid.appendChild(el);
+    }
+    const bottomGrid = document.createElement('div');
+    bottomGrid.id = 'mapBottomGrid';
+    const bottomEl = document.createElement('div');
+    bottomEl.dataset.panel = 'heatmap';
+    bottomGrid.appendChild(bottomEl);
+    document.body.appendChild(panelsGrid);
+    document.body.appendChild(bottomGrid);
+
+    const priorPanels = structuredClone(ctx.panelSettings);
+    const priorLayers = { ...ctx.mapLayers };
+
+    manager.applyMissionPreset('macro-market-watch');
+    const toast = readToasts().at(-1);
+    assert.equal(toast?.message, 'Mission preset applied: Markets & Macro');
+    assert.equal(toast?.action?.label, 'Undo');
+    assert.equal(loadStoredMissionPreset()?.id, 'macro-market-watch');
+
+    toast!.action!.onClick();
+    assert.deepEqual(ctx.panelSettings, priorPanels);
+    assert.deepEqual(ctx.mapLayers, priorLayers);
+    assert.equal(loadStoredMissionPreset(), null);
+    assert.deepEqual(callbacks.appliedOrderArgs.at(-1), ['markets', 'live-news', 'conflicts', 'heatmap']);
+    assert.deepEqual(callbacks.appliedBottomArgs.at(-1), ['heatmap']);
+    assert.deepEqual(map.calls.setCenter.at(-1), { lat: 48.85, lon: 2.35, zoom: 2.3 });
+    assert.equal(readToasts().at(-1)?.message, 'Previous layout restored');
+
+    await waitForMissionTimers();
+    assert.equal(callbacks.loadAllDataCalls, 0, 'Undo must cancel the pending mission data refresh timer');
+  });
+
+  it('guards Undo across tab switches, supports resetMissionPreset Undo, and ignores destroyed instances', async () => {
+    const { ctx, callbacks, manager } = createMissionHarness({ activeTabId: 'tab-a' });
+    manager.applyMissionPreset('supply-chain-risk');
+    assert.equal(loadStoredMissionPreset()?.id, 'supply-chain-risk');
+
+    manager.resetMissionPreset();
+    assert.equal(loadStoredMissionPreset(), null);
+    const resetToast = readToasts().at(-1);
+    assert.equal(resetToast?.message, 'Mission preset reset');
+    assert.equal(resetToast?.action?.label, 'Undo');
+
+    // Switching tabs blocks Undo and re-shows the Undo prompt until back on the original tab.
+    callbacks.setActiveTabId('tab-b');
+    resetToast!.action!.onClick();
+    assert.equal(loadStoredMissionPreset(), null);
+    const mismatchToast = readToasts().at(-1);
+    assert.equal(mismatchToast?.message, 'Switch back to the original tab to undo');
+    assert.equal(mismatchToast?.action?.label, 'Undo');
+
+    // Returning to the original tab lets Undo restore the prior mission preset.
+    callbacks.setActiveTabId('tab-a');
+    mismatchToast!.action!.onClick();
+    assert.equal(loadStoredMissionPreset()?.id, 'supply-chain-risk');
+    assert.equal(readToasts().at(-1)?.message, 'Previous layout restored');
+
+    // Clicking Undo after teardown must be a no-op.
+    manager.applyMissionPreset('macro-market-watch');
+    const destroyedToast = readToasts().at(-1);
+    ctx.isDestroyed = true;
+    const beforeCalls = callbacks.applyPanelSettingsCalls;
+    destroyedToast!.action!.onClick();
+    assert.equal(callbacks.applyPanelSettingsCalls, beforeCalls);
+    await waitForMissionTimers();
+  });
+
+  it('offers Undo on agent-applied presets and reports mapCenter changes in applyMissionPresetForWebMcp', async () => {
+    const map = makeMapSpy({ center: { lat: 20, lon: 0 } });
+    const { manager } = createMissionHarness({ map });
+
+    // Apply once so preset, panels, layers, view, zoom, and timeRange already match.
+    manager.applyMissionPresetForWebMcp('macro-market-watch');
+    const firstToast = readToasts().at(-1);
+    assert.equal(firstToast?.action?.label, 'Undo');
+
+    // Pan only the map center without changing view/zoom/panels/layers/preset.
+    map.setCenter(35.68, 139.69);
+    const outcome = manager.applyMissionPresetForWebMcp('macro-market-watch') as unknown as {
+      changed: boolean;
+      priorPresetId: string | null;
+    };
+    assert.equal(outcome.priorPresetId, 'macro-market-watch');
+    assert.equal(outcome.changed, true, 'WebMCP apply must report changed=true when only mapCenter changed');
+    await waitForMissionTimers();
   });
 });

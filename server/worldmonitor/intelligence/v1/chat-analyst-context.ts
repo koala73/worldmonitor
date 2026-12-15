@@ -45,7 +45,6 @@ import {
   CII_RISK_SCORE_CACHE_KEYS,
 } from '../../../_shared/cache-keys';
 import { CII_BASELINE_SHARE, CII_COMPONENT_WEIGHTS, CII_DRIVER_SHARE } from './_risk-config';
-import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
 import { extractLocalizedCountries } from './chat-analyst-localized-places';
@@ -2890,7 +2889,7 @@ export async function assembleAnalystContext(
   const needsGasFlows = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsOilStocksCover = iso2 != null && new Set(['economic', 'all']).has(resolvedDomain);
   const needsElectricityMix = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
-  const needsSiteImagery = isOrbitalWatchEnabled() && new Set(['geo', 'military', 'all']).has(resolvedDomain);
+  const needsSiteImagery = new Set(['geo', 'military', 'all']).has(resolvedDomain);
 
   // One instant for the prompt's "as of", the quotes' session labels and the
   // news lines' ages and after-close tags.

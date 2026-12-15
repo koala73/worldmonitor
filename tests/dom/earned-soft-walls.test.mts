@@ -105,7 +105,7 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     handle.close();
   });
 
-  it('falls back to the top featured hotspot when no recent country was viewed and updates CTA on chip click', async () => {
+  it('leaves the country unselected until a chip is clicked', async () => {
     const deps = makeOverlayDeps();
     const handle = mountSignupLifecycleOverlay({
       mode: 'd0',
@@ -116,10 +116,9 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
 
     const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
     const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.getAttribute('data-lifecycle-selected-country')).toBe('US');
-    expect(startBtn.textContent).toBe(
-      'Start 7-day Pro Daily Brief for United States',
-    );
+    expect(startBtn.hasAttribute('data-lifecycle-selected-country')).toBe(false);
+    expect(el.querySelector('[data-lifecycle-country][aria-pressed="true"]')).toBeNull();
+    expect(startBtn.textContent).toBe('Start 7-day Pro Daily Brief (Global)');
 
     const uaChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
     uaChip.click();

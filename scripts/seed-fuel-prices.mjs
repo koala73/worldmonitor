@@ -838,6 +838,18 @@ const REGIONAL_FUEL_SOURCES = [
     gasoline: null,
     diesel: { area: 'Diesel B5 S-50; median of distributors', unit: 'PEN/gal', grade: 'Diesel B5 S-50 (distributor midpoint)', perLitre: 1 / LITRES_PER_US_GALLON },
   },
+  {
+    // Bangkok reference pump prices (#12061), not a government control price.
+    id: 'eppo', code: 'TH', name: 'Thailand', currency: 'THB', flag: '🇹🇭', source: 'eppo.go.th', maxAgeDays: 21,
+    gasoline: { area: 'Gasohol 95 E10; Bangkok', unit: 'THB/l', grade: 'Gasohol 95 E10' },
+    diesel: { area: 'Diesel; Bangkok', unit: 'THB/l', grade: 'Diesel' },
+  },
+  {
+    // National cash averages from the weekly service-station survey (#12569).
+    id: 'anre', code: 'JP', name: 'Japan', currency: 'JPY', flag: '🇯🇵', source: 'enecho.meti.go.jp', maxAgeDays: 21,
+    gasoline: { area: 'Regular; national', unit: 'JPY/l', grade: 'Regular' },
+    diesel: { area: 'Diesel; national', unit: 'JPY/l', grade: 'Diesel' },
+  },
 ];
 export const REGIONAL_FUEL_CURRENCIES = [...new Set(REGIONAL_FUEL_SOURCES.map(s => s.currency))];
 

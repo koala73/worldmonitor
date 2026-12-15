@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 166991
+    "raw": 168224
   },
   "chunks": {
     "agent-ref": {
@@ -39,11 +39,11 @@
       "files": 1
     },
     "landing-utm": {
-      "raw": 5766,
+      "raw": 6021,
       "files": 1
     },
     "main": {
-      "raw": 105327,
+      "raw": 105631,
       "files": 1
     },
     "safe-storage": {
@@ -55,7 +55,7 @@
       "files": 1
     },
     "sentry-defer": {
-      "raw": 9034,
+      "raw": 9223,
       "files": 1
     },
     "sentry-plan-tags": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 18246,
+      "raw": 18731,
       "files": 1
     },
     "theme-manager": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1268529
+      "raw": 1299792
     },
     "chunks": {
       "App": {
-        "raw": 785020,
+        "raw": 802978,
         "files": 1
       },
       "ai-flow-settings": {
@@ -89,7 +89,7 @@
         "files": 1
       },
       "analytics": {
-        "raw": 59399,
+        "raw": 61258,
         "files": 1
       },
       "audience-profile": {
@@ -105,7 +105,7 @@
         "files": 1
       },
       "bootstrap": {
-        "raw": 32920,
+        "raw": 32936,
         "files": 1
       },
       "breakpoints": {
@@ -113,7 +113,7 @@
         "files": 1
       },
       "clerk": {
-        "raw": 24090,
+        "raw": 26447,
         "files": 1
       },
       "cloud-prefs-sync": {
@@ -121,7 +121,7 @@
         "files": 1
       },
       "convex-client": {
-        "raw": 5912,
+        "raw": 5920,
         "files": 1
       },
       "desktop-cloud-access-hint": {
@@ -141,7 +141,7 @@
         "files": 1
       },
       "feeds-meta": {
-        "raw": 59616,
+        "raw": 59956,
         "files": 1
       },
       "geo-convergence-lazy": {
@@ -149,11 +149,11 @@
         "files": 1
       },
       "hydration-handoff": {
-        "raw": 32097,
+        "raw": 32975,
         "files": 1
       },
       "i18n": {
-        "raw": 59180,
+        "raw": 59650,
         "files": 1
       },
       "i18n-url": {
@@ -161,8 +161,8 @@
         "files": 1
       },
       "index": {
-        "raw": 2028,
-        "files": 1
+        "raw": 8319,
+        "files": 2
       },
       "layout-batch": {
         "raw": 988,
@@ -173,7 +173,7 @@
         "files": 1
       },
       "map-layer-definitions": {
-        "raw": 16025,
+        "raw": 16147,
         "files": 1
       },
       "markets": {
@@ -197,7 +197,7 @@
         "files": 1
       },
       "panels": {
-        "raw": 39930,
+        "raw": 40035,
         "files": 1
       },
       "persistent-cache": {
@@ -225,7 +225,7 @@
         "files": 1
       },
       "tab-store": {
-        "raw": 15603,
+        "raw": 15667,
         "files": 1
       },
       "tauri-bridge": {
@@ -241,7 +241,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 28539,
+        "raw": 29334,
         "files": 1
       }
     }

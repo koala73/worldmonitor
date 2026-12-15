@@ -19,7 +19,7 @@ import {
 import { getEntitlementFeatures, PRODUCT_CATALOG } from '../convex/config/productCatalog.ts';
 import { buildMcpStructuredDenial, informOnlyNextStep } from '../api/mcp/upgrade.ts';
 import { MCP_UPGRADE_URL } from '../shared/mcp-attribution.ts';
-import { recommendedPlanForFeature } from '../api/mcp/checkout.ts';
+import { recommendedPlanForFeature } from '../api/mcp/plan-offers.ts';
 import { toolWeight, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 
 const TOOL = 'prepare_travel_risk_assessment';
@@ -54,9 +54,7 @@ function stubSourceReads() {
     const value = JSON.stringify({ ok: 1 });
     if (String(url).endsWith('/pipeline')) {
       const commands = JSON.parse(String(init?.body ?? '[]'));
-      return Response.json(commands.map(([verb, ...keys]) => (
-        verb === 'MGET' ? { result: keys.map(() => value) } : { result: value }
-      )));
+      return Response.json(commands.map(() => ({ result: value })));
     }
     return Response.json({ result: value });
   };
@@ -112,7 +110,7 @@ describe('prepare_travel_risk_assessment plan gate through mcpHandler', () => {
       assert.equal(pipe.count, 0, `${planKey}: a refused call charges nothing`);
       const expected = planKey.startsWith('api_') ? 'api_business' : 'pro_business_monthly';
       assert.equal(body.error.data.recommendedPlan, expected, planKey);
-      assert.equal(body.error.data.checkoutTool, undefined, 'only a free account is pointed at start_upgrade');
+      assert.equal('checkoutTool' in body.error.data, false, planKey);
       const upgradeUrl = planKey.startsWith('api_') ? MCP_UPGRADE_URL : `${MCP_UPGRADE_URL}#plan-proBusiness`;
       assert.equal(body.error.data.upgradeUrl, upgradeUrl, planKey);
     });
@@ -124,7 +122,7 @@ describe('prepare_travel_risk_assessment plan gate through mcpHandler', () => {
     assertPlanFeatureRefusal(response, body, 'free');
     assert.equal(pipe.count, 0, 'the free allowance is not spent on a refused call');
     assert.equal(body.error.data.recommendedPlan, 'pro_business_monthly', 'Pro lacks the feature, so Pro is not offered');
-    assert.equal(body.error.data.checkoutTool, 'start_upgrade');
+    assert.equal('checkoutTool' in body.error.data, false);
     assert.equal(body.error.data.upgradeUrl, `${MCP_UPGRADE_URL}#plan-proBusiness`);
   });
 

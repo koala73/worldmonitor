@@ -7,6 +7,7 @@ export const BOOTSTRAP_CACHE_KEYS: Readonly<Record<string, string> & {
 }>;
 export const BOOTSTRAP_TIERS: Readonly<Record<string, BootstrapTier>>;
 export const PUBLIC_WEATHER_BOOTSTRAP_KEY: 'weatherAlerts';
+export const PUBLIC_UCDP_BOOTSTRAP_KEY: 'ucdpEvents';
 
 export function bootstrapTierKeyNames(
   tier: BootstrapTier,

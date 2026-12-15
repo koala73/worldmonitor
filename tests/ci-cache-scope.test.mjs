@@ -185,4 +185,21 @@ describe('proto-check restores the Go tools cache go-tools-cache.yml writes on m
     assert.equal(save?.with?.key, '${{ steps.lookup.outputs.cache-primary-key }}');
     assert.equal(String(save.with.path).trim(), '~/go/bin');
   });
+
+  const bufCache = (s) => String(s.with?.path ?? '').trim() === '~/.cache/buf';
+
+  it('only restores ~/.cache/buf in proto-check.yml using the exact key go-tools-cache.yml saves (#12525, #12526)', () => {
+    const warmer = find('go-tools-cache.yml');
+    const lookup = steps(warmer).find((s) => s.id === 'lookup-buf-cache');
+    assert.equal(action(lookup), 'actions/cache/restore');
+    assert.equal(String(lookup.with.path).trim(), '~/.cache/buf');
+    const protoBufSteps = steps(find('proto-check.yml')).filter(bufCache);
+    assert.equal(protoBufSteps.length, 3, 'proto-breaking, internal-generate, and internal-merge-freshness must restore ~/.cache/buf');
+    for (const s of protoBufSteps) {
+      assert.equal(action(s), 'actions/cache/restore', `${s.name} must not save`);
+      assert.equal(s.with.key, lookup.with.key, `${s.name} key differs from go-tools-cache.yml`);
+    }
+    const save = steps(warmer).find((s) => action(s) === 'actions/cache/save' && bufCache(s));
+    assert.equal(save?.with?.key, '${{ steps.lookup-buf-cache.outputs.cache-primary-key }}');
+  });
 });

@@ -31,6 +31,9 @@ import {
   SEARG_CSV_URL, parseSeArgentinaPrices,
   OIL111_HOST, OIL111_REQUESTS, parseOil111Survey,
   OSINERGMIN_HOST, OSINERGMIN_CSV_URL, parseOsinergminPrices,
+  EPPO_HOST, EPPO_MEDIA_URL, discoverEppoWorkbook, parseEppoRows,
+  ANRE_HOST, ANRE_RESULTS_URL, ANRE_PREFECTURE_SHEET, ANRE_FETCH_HEADERS, discoverAnreWorkbook, parseAnrePrices,
+  assertAnreSurveyCurrent,
 } from './lib/regional-fuel-feeds.mjs';
 
 const USER_AGENT = 'WorldMonitor/1.0 (+https://www.worldmonitor.app)';
@@ -49,6 +52,8 @@ const DOWNLOAD_HOSTS = new Set([
   'datos.energia.gob.ar',
   OIL111_HOST,
   OSINERGMIN_HOST,
+  EPPO_HOST,
+  ANRE_HOST,
   'transparency.ems.rs', 'www.nosbih.ba', 'www.mepso.com.mk',
 ]);
 // NOS BiH answers its AJAX POST over HTTP/1.1 with neither a length nor
@@ -175,7 +180,14 @@ async function readFirstSheetRows(bytes, source) {
 
 // `pdfReader` is an injection seam for tests ONLY: it receives the downloaded
 // bytes and their URL and returns text items in place of pdfjs.
-export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs = Date.now(), pdfReader = null } = {}) {
+// A failed Redis read must not look like a missing key. Strict mode still
+// returns null when the key is absent, and throws on HTTP and envelope errors.
+export async function readAnreBaseline(readSeedSnapshot) {
+  const reader = readSeedSnapshot ?? (await import('./_seed-utils.mjs')).readSeedSnapshot;
+  return reader(regionalEnergyKey('anre'), { strict: true }); // pragma: allowlist secret
+}
+
+export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs = Date.now(), pdfReader = null, readSnapshot = null } = {}) {
   const feed = feeds.find(f => f.id === id);
   if (!feed) throw new Error(`Unknown regional energy feed ${id}`);
   const downloaded = [];
@@ -194,11 +206,11 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   };
   // `form` sends a urlencoded POST body; a redirect would drop it, so a POST must not redirect.
   // `timeoutMs` covers the whole response, body included.
-  const read = async (input, format = 'text', form = undefined, timeoutMs = 25000, maxBytes = 25_000_000) => {
+  const read = async (input, format = 'text', form = undefined, timeoutMs = 25000, maxBytes = 25_000_000, extraHeaders = undefined) => { // pragma: allowlist secret
     let url = new URL(input);
     for (let hop = 0; hop < 4; hop++) {
       approved(url);
-      const base = { 'User-Agent': USER_AGENT, ...(CLOSE_AFTER_RESPONSE.has(url.hostname) ? { Connection: 'close' } : {}) };
+      const base = { 'User-Agent': USER_AGENT, ...(extraHeaders ?? {}), ...(CLOSE_AFTER_RESPONSE.has(url.hostname) ? { Connection: 'close' } : {}) };
       const request = form === undefined
         ? { headers: base }
         : { method: 'POST', body: form, headers: { ...base, 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' } };
@@ -455,6 +467,21 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     // Fixed-width space-padded CSV (~27 MB for ~1,300 rows). Allow 40 MB and 75 s
     // inside the 120 s section timeout.
     points = parseOsinergminPrices(await read(OSINERGMIN_CSV_URL, 'text', undefined, 75000, 40_000_000), nowMs);
+  }
+  if (id === 'eppo') {
+    const workbook = discoverEppoWorkbook(await read(EPPO_MEDIA_URL, 'json'));
+    const prices = parseEppoRows(await readSheetRows(await read(workbook.url, 'bytes'), 'Oil Price Structure', 'EPPO'));
+    if (prices[0].period !== workbook.day) throw new Error('EPPO price sheet does not match its upload day');
+    points = prices;
+  }
+  if (id === 'anre') {
+    // The results page and the workbook both refuse a non-browser User-Agent.
+    const page = await read(ANRE_RESULTS_URL, 'text', undefined, undefined, 2_000_000, ANRE_FETCH_HEADERS);
+    const workbook = discoverAnreWorkbook(page);
+    const rows = await readSheetRows(await read(workbook.url, 'bytes', undefined, undefined, 5_000_000, ANRE_FETCH_HEADERS), ANRE_PREFECTURE_SHEET, 'ANRE');
+    points = parseAnrePrices(rows, workbook.day, nowMs);
+    const previous = readSnapshot ? await readSnapshot() : await readAnreBaseline();
+    assertAnreSurveyCurrent(points, previous, nowMs, feed.maxContentAgeMin / 1440);
   }
   if (feed.publishesAhead) points = inEffect(points, nowMs, feed.utcOffsetMin);
   const snapshot = buildFeedSnapshot(id, points, downloaded.at(-1), nowMs);

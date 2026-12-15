@@ -17,9 +17,7 @@ import {
   recordAnonymousWorkspaceCustomization,
   recordBeatPanelViewed,
   WM_BEAT_SOFT_WALL_OPEN_TRIAL,
-  WM_LATEST_BRIEF_OPEN_TRIAL,
   type BeatSoftWallOpenTrialDetail,
-  type LatestBriefOpenTrialDetail,
   type PendingBeatFollowIntent,
   type PendingCountryFollowIntent,
 } from '@/services/soft-wall';
@@ -60,7 +58,7 @@ export interface SoftWallControllerDeps {
   openDigestTrialConfirm?: (
     userId: string,
     countryCode?: string,
-    source?: 's0' | 'soft_wall',
+    source?: 's0' | 's1' | 'soft_wall',
     beatId?: BeatId,
   ) => void;
   getAuthState?: () => AuthSession;
@@ -206,9 +204,7 @@ export class SoftWallController {
   private softWallBeatFollowRecoveryCleanup: (() => void) | null = null;
   private workspaceSaveSyncCleanup: (() => void) | null = null;
   private workspaceSaveDeferTimer: number | null = null;
-  private latestBriefTrialRetryTimer: number | null = null;
   private readonly onBeatOpenTrial: EventListener;
-  private readonly onLatestBriefOpenTrial: EventListener;
   private readonly panelBeatSoftWallFactory: PanelBeatSoftWallFactory | null = null;
 
   constructor(deps: SoftWallControllerDeps) {
@@ -307,18 +303,8 @@ export class SoftWallController {
       if (auth.isPending || auth.user?.id !== userId) return;
       this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall', beatId);
     };
-    this.onLatestBriefOpenTrial = (event: Event): void => {
-      if (this.deps.isDestroyed() || this.deps.isDesktopApp) return;
-      const detail = (event as CustomEvent<LatestBriefOpenTrialDetail>).detail;
-      const userId = typeof detail?.userId === 'string' ? detail.userId : null;
-      if (!userId) return;
-      const auth = this.getAuth();
-      if (auth.isPending || auth.user?.id !== userId) return;
-      this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall');
-    };
     if (typeof window !== 'undefined') {
       window.addEventListener(WM_BEAT_SOFT_WALL_OPEN_TRIAL, this.onBeatOpenTrial);
-      window.addEventListener(WM_LATEST_BRIEF_OPEN_TRIAL, this.onLatestBriefOpenTrial);
     }
   }
 
@@ -349,10 +335,6 @@ export class SoftWallController {
     this.softWallBeatFollowRecoveryCleanup = null;
     this.workspaceSaveSyncCleanup?.();
     this.workspaceSaveSyncCleanup = null;
-    if (this.latestBriefTrialRetryTimer !== null) {
-      window.clearTimeout(this.latestBriefTrialRetryTimer);
-      this.latestBriefTrialRetryTimer = null;
-    }
   }
 
   public handleAuthState(state: AuthSession): void {
@@ -430,7 +412,6 @@ export class SoftWallController {
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener(WM_BEAT_SOFT_WALL_OPEN_TRIAL, this.onBeatOpenTrial);
-      window.removeEventListener(WM_LATEST_BRIEF_OPEN_TRIAL, this.onLatestBriefOpenTrial);
     }
     if (this.workspaceSaveDeferTimer !== null) {
       window.clearInterval(this.workspaceSaveDeferTimer);
@@ -448,8 +429,6 @@ export class SoftWallController {
       trackSoftWallSignup(attribution);
       if (attribution === 'workspace-save') {
         void this.confirmWorkspaceSaveSync(userId, gen);
-      } else if (attribution === 'latest-brief-trial') {
-        void this.resumeLatestBriefTrialPrompt(userId, gen);
       }
     }
 
@@ -461,38 +440,6 @@ export class SoftWallController {
     const pendingBeatFollow = peekPendingBeatFollow();
     if (pendingBeatFollow && !this.softWallBeatFollowInFlight) {
       void this.resumePendingBeatFollow(userId, pendingBeatFollow, gen);
-    }
-  }
-
-  private async resumeLatestBriefTrialPrompt(
-    userId: string,
-    gen: number,
-    attempt = 0,
-  ): Promise<void> {
-    try {
-      let state: 'eligible' | 'ineligible' | 'unavailable';
-      if (this.deps.canOfferDigestTrial) {
-        state = (await this.deps.canOfferDigestTrial(userId)) ? 'eligible' : 'ineligible';
-      } else {
-        const { checkDigestTrialOfferState } = await import('@/services/signup-lifecycle');
-        state = await checkDigestTrialOfferState(userId);
-      }
-      if (!this.isCurrentSession(userId, gen)) return;
-      if (state === 'eligible') {
-        this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall');
-      } else if (state === 'unavailable' && attempt < 2 && typeof window !== 'undefined') {
-        if (this.latestBriefTrialRetryTimer !== null) {
-          window.clearTimeout(this.latestBriefTrialRetryTimer);
-        }
-        this.latestBriefTrialRetryTimer = window.setTimeout(() => {
-          this.latestBriefTrialRetryTimer = null;
-          if (this.isCurrentSession(userId, gen)) {
-            void this.resumeLatestBriefTrialPrompt(userId, gen, attempt + 1);
-          }
-        }, 4_000);
-      }
-    } catch {
-      // Fail closed: never offer trial to holdout or unverified accounts on error.
     }
   }
 

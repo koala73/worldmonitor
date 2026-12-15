@@ -1,8 +1,7 @@
-// Handler-level contract for the 7-day Pro Daily Brief trial branch of
-// GET /api/latest-brief. tests/latest-brief-digest-trial.test.mts covers the
-// checkActiveDigestTrial helper on its own; these cases drive the whole handler
-// so a regression in how it maps the helper's answer (200 + trialEndsAt, 503,
-// 403, billingDenial precedence) fails here.
+// Handler-level Pro entitlement gate contract for GET /api/latest-brief.
+// Web brief reading requires paid Pro entitlement (`403 pro_required` for
+// confirmed free accounts even when an email digestTrial is active; retryable
+// `503` when entitlement verification is unavailable).
 
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -86,7 +85,6 @@ let privateKey: CryptoKey;
 
 let hasBrief = true;
 let entitlementResponse: () => Response | Promise<Response>;
-let trialResponse: () => Response | Promise<Response>;
 let trialLookups = 0;
 
 function installFetch(userId: string) {
@@ -106,12 +104,11 @@ function installFetch(userId: string) {
     if (url === `${CONVEX}/api/internal-entitlements`) return entitlementResponse();
     if (url === `${CONVEX}/api/internal-digest-trial`) {
       trialLookups += 1;
-      return trialResponse();
+      return Response.json({ active: true, endsAt: Date.now() + 3 * 24 * 60 * 60 * 1000 });
     }
     if (url.startsWith('https://api.clerk.com/v1/users/')) {
       return Response.json({ public_metadata: { plan: 'free' } });
     }
-    // Rate limiter, cache writes, telemetry: a 500 makes them fail open.
     return new Response('not mocked', { status: 500 });
   }) as typeof fetch;
 }
@@ -134,10 +131,9 @@ async function requestLatestBrief(userId: string) {
 }
 
 let userSeq = 0;
-// Fresh user per case: the entitlement layer keeps per-user negative caches.
 const nextUser = (label: string) => `user_trial_${label}_${++userSeq}`;
 
-describe('api/latest-brief digest-trial branch (handler)', () => {
+describe('api/latest-brief Pro-only web gate (no cardless trial web unlock)', () => {
   before(async () => {
     const keys = await generateKeyPair('RS256');
     privateKey = keys.privateKey as CryptoKey;
@@ -148,7 +144,6 @@ describe('api/latest-brief digest-trial branch (handler)', () => {
     hasBrief = true;
     trialLookups = 0;
     entitlementResponse = () => Response.json(entitlementRow(0));
-    trialResponse = () => Response.json({ active: false, endsAt: null });
   });
 
   after(() => {
@@ -157,62 +152,33 @@ describe('api/latest-brief digest-trial branch (handler)', () => {
     process.env = originalEnv;
   });
 
-  it('serves the ready brief with trialEndsAt to a free user with an active trial', async () => {
-    const endsAt = Date.now() + 3 * 24 * 60 * 60 * 1000;
-    trialResponse = () => Response.json({ active: true, endsAt });
-    const { res, body } = await requestLatestBrief(nextUser('ready'));
-    assert.equal(res.status, 200);
-    assert.equal(body.status, 'ready');
-    assert.equal(body.issueSlot, ISSUE_SLOT);
-    assert.equal(body.trialEndsAt, endsAt);
-    assert.equal(trialLookups, 1);
-  });
-
-  it('returns composing with trialEndsAt when the trial user has no brief yet', async () => {
-    const endsAt = Date.now() + 6 * 24 * 60 * 60 * 1000;
-    hasBrief = false;
-    trialResponse = () => Response.json({ active: true, endsAt });
-    const { res, body } = await requestLatestBrief(nextUser('composing'));
-    assert.equal(res.status, 200);
-    assert.equal(body.status, 'composing');
-    assert.equal(body.trialEndsAt, endsAt);
-  });
-
-  it('keeps 403 pro_required for a confirmed free user without an active trial', async () => {
-    trialResponse = () => Response.json({ active: false, endsAt: Date.now() - 1_000 });
-    const { res, body } = await requestLatestBrief(nextUser('inactive'));
+  it('returns 403 pro_required for confirmed free accounts without querying digestTrials', async () => {
+    const { res, body } = await requestLatestBrief(nextUser('free'));
     assert.equal(res.status, 403);
     assert.equal(body.error, 'pro_required');
     assert.equal(body.trialEndsAt, undefined);
+    assert.equal(trialLookups, 0);
   });
 
-  it('returns a retryable 503 (never 403) when the trial lookup fails', async () => {
-    trialResponse = () => new Response('boom', { status: 500 });
-    const failed = await requestLatestBrief(nextUser('lookup500'));
-    assert.equal(failed.res.status, 503);
-    assert.deepEqual(failed.body, { error: 'service_unavailable' });
-
-    trialResponse = () => { throw new TypeError('fetch failed'); };
-    const thrown = await requestLatestBrief(nextUser('lookupthrow'));
-    assert.equal(thrown.res.status, 503);
-    assert.deepEqual(thrown.body, { error: 'service_unavailable' });
-  });
-
-  it('returns the billing denial before any trial lookup when entitlement cannot be verified', async () => {
+  it('returns the retryable 503 billing denial when entitlement cannot be verified', async () => {
     entitlementResponse = () => new Response('convex down', { status: 503 });
-    trialResponse = () => Response.json({ active: true, endsAt: Date.now() + 60_000 });
-    const { res, body } = await requestLatestBrief(nextUser('billingdenial'));
+    const { res } = await requestLatestBrief(nextUser('billingdenial'));
     assert.equal(res.status, 503);
-    assert.notEqual(body.error, 'service_unavailable', 'must be the entitlement-verification denial, not the trial 503');
-    assert.equal(trialLookups, 0, 'the trial endpoint must not be called when billingDenial is set');
+    assert.equal(trialLookups, 0);
   });
 
-  it('serves a paid Pro user without a trial lookup or trialEndsAt', async () => {
+  it('serves ready and composing briefs to paid Pro users', async () => {
     entitlementResponse = () => Response.json(entitlementRow(1));
-    const { res, body } = await requestLatestBrief(nextUser('pro'));
-    assert.equal(res.status, 200);
-    assert.equal(body.status, 'ready');
-    assert.equal(body.trialEndsAt, undefined);
+    const ready = await requestLatestBrief(nextUser('pro_ready'));
+    assert.equal(ready.res.status, 200);
+    assert.equal(ready.body.status, 'ready');
+    assert.equal(ready.body.issueSlot, ISSUE_SLOT);
+    assert.equal(trialLookups, 0);
+
+    hasBrief = false;
+    const composing = await requestLatestBrief(nextUser('pro_composing'));
+    assert.equal(composing.res.status, 200);
+    assert.equal(composing.body.status, 'composing');
     assert.equal(trialLookups, 0);
   });
 });

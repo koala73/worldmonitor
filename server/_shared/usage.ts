@@ -18,6 +18,7 @@ import type { AuthKind } from './usage-identity';
 // import closure via redis.ts, and rate-limit.ts pulls @upstash/* packages
 // that seeder containers do not install (#5231).
 import { getClientIp, hasCloudflareTransitProof, UNKNOWN_CLIENT_IP } from './client-ip.js';
+import { buildRedisByteEvents, installRedisByteMeter } from '../../scripts/lib/redis-byte-meter.cjs';
 
 const AXIOM_DATASET = 'wm_api_usage';
 // US region endpoint. EU workspaces would use api.eu.axiom.co.
@@ -134,15 +135,13 @@ export type RequestReason =
   // Distinct from auth_401 so a backend outage never reads as a wave of
   // invalid credentials.
   | 'auth_unavailable'
-  // MCP refusal reasons emitted on HTTP 200 isError:true refusals and
-  // start_upgrade HTTP 200 -32002 business refusals so funnel drop-off is never
-  // misclassified as reason:'ok'.
+  // MCP refusal reasons emitted on HTTP 200 isError:true refusals so funnel
+  // drop-off is never misclassified as reason:'ok'.
   | 'mcp_refusal_upgrade_required'
   | 'mcp_refusal_allowance_exhausted'
   | 'mcp_refusal_payment_failed'
   | 'mcp_refusal_quota_exceeded'
   | 'mcp_refusal_lapsed_subscription'
-  | 'mcp_refusal_start_upgrade'
   // First-party /mcp-upgrade context verdicts (api/internal/mcp-upgrade-context.ts).
   | 'mcp_upgrade_eligible'
   | 'mcp_upgrade_already_active'
@@ -230,7 +229,7 @@ export interface RequestEvent {
   // allowance and bills as overage. Null when not counted on an account pool.
   overage: boolean | null;
   // Bounded MCP denial/refusal reason token (e.g. 'upgrade-required',
-  // 'allowance-exhausted', 'already-subscribed'); null on REST and non-refusal rows.
+  // 'allowance-exhausted'); null on REST and non-refusal rows.
   denial_reason: string | null;
   // Bounded upgrade plan offered on a non-ChatGPT MCP refusal (e.g.
   // 'pro_monthly_mcp'); null on REST, non-refusal, and inform-only ChatGPT rows.
@@ -283,7 +282,23 @@ export interface LlmCallEvent {
   mode?: string;
 }
 
-export type UsageEvent = RequestEvent | UpstreamEvent | LlmCallEvent;
+// Upstash bandwidth attribution: bytes this function instance exchanged with
+// Redis per command and key family since its last report. Instance totals,
+// not per request: concurrent requests share one meter.
+export interface RedisBytesEvent {
+  _time: string;
+  event_type: 'redis_bytes';
+  execution_plane: 'vercel';
+  deployment_env: string;
+  redis_command: string;
+  key_family: string;
+  calls: number;
+  commands: number;
+  redis_req_bytes: number;
+  redis_res_bytes: number;
+}
+
+export type UsageEvent = RequestEvent | UpstreamEvent | LlmCallEvent | RedisBytesEvent;
 
 // ---------- Builders (allowlisted primitives only) ----------
 
@@ -663,16 +678,20 @@ type ALSLike<T> = {
 };
 
 let scopeStore: ALSLike<UsageScope> | null = null;
+// Cache the promise, not the store: requests that arrive together on a cold
+// worker must share one store, or the earlier ones run inside a store that
+// getUsageScope() no longer reads.
+let scopeStorePromise: Promise<ALSLike<UsageScope> | null> | null = null;
 
-async function getScopeStore(): Promise<ALSLike<UsageScope> | null> {
-  if (scopeStore) return scopeStore;
-  try {
-    const mod = await import('node:async_hooks');
-    scopeStore = new mod.AsyncLocalStorage<UsageScope>();
-    return scopeStore;
-  } catch {
-    return null;
-  }
+function getScopeStore(): Promise<ALSLike<UsageScope> | null> {
+  scopeStorePromise ??= import('node:async_hooks').then(
+    (mod) => {
+      scopeStore = new mod.AsyncLocalStorage<UsageScope>();
+      return scopeStore;
+    },
+    () => null,
+  );
+  return scopeStorePromise;
 }
 
 export async function runWithUsageScope<R>(scope: UsageScope, fn: () => R | Promise<R>): Promise<R> {
@@ -704,6 +723,9 @@ export async function sendToAxiom(events: UsageEvent[]): Promise<void> {
     return;
   }
 
+  // Drained only once delivery will be attempted, so a closed breaker or a
+  // missing token keeps the totals for the next attempt.
+  const batch = [...events, ...takeRedisBytesEvents()];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TELEMETRY_TIMEOUT_MS);
   try {
@@ -713,7 +735,7 @@ export async function sendToAxiom(events: UsageEvent[]): Promise<void> {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(events),
+      body: JSON.stringify(batch),
       signal: controller.signal,
     });
     if (!resp.ok) {
@@ -733,6 +755,27 @@ export async function sendToAxiom(events: UsageEvent[]): Promise<void> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// ---------- Redis bandwidth ----------
+
+const REDIS_BYTES_REPORT_INTERVAL_MS = 5 * 60_000;
+const redisByteMeter = isUsageEnabled() ? installRedisByteMeter() : null;
+let lastRedisBytesReportMs = Date.now();
+
+/**
+ * The instance's Redis byte totals, at most once every five minutes; empty
+ * otherwise. sendToAxiom adds them to whatever delivery is already going out.
+ * Bytes an instance exchanges after its last report are lost when it is
+ * recycled, so the totals are a lower bound.
+ */
+export function takeRedisBytesEvents(nowMs = Date.now()): RedisBytesEvent[] {
+  if (!redisByteMeter || nowMs - lastRedisBytesReportMs < REDIS_BYTES_REPORT_INTERVAL_MS) return [];
+  lastRedisBytesReportMs = nowMs;
+  return buildRedisByteEvents(redisByteMeter.drain(), {
+    execution_plane: 'vercel' as const,
+    deployment_env: process.env.VERCEL_ENV || 'unknown',
+  });
 }
 
 export interface WaitUntilCtx {

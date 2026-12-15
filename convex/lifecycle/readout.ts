@@ -15,8 +15,13 @@
 
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
-import { internalAction, internalQuery } from "../_generated/server";
-import { hasAccessAt } from "../payments/subscriptionHelpers";
+import type { Doc } from "../_generated/dataModel";
+import { internalAction, internalQuery, type ActionCtx, type QueryCtx } from "../_generated/server";
+import {
+  hasAccessAt,
+  isPaymentChargeRevoked,
+  summarizePaymentRevocations,
+} from "../payments/subscriptionHelpers";
 import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { alertExperimentId } from "../readouts/types";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
@@ -32,10 +37,14 @@ export const DAY2_MATURE_MS = 2 * DAY_MS;
 export const DAY2_RETURN_OFFSET_MS = 1 * DAY_MS;
 export const DAY8_MATURE_MS = 8 * DAY_MS;
 export const DAY8_RETURN_OFFSET_MS = 7 * DAY_MS;
+export const TRIAL_IMMEDIATE_PAID_WINDOW_MS = 2 * HOUR_MS;
 export const MIN_ZTEST_PER_COHORT = 20;
 
 export const READOUT_PAGE_SIZE = 50;
 export const READOUT_MAX_PAGES_PER_COHORT = 400;
+export const READOUT_PAYMENT_EVENTS_INLINE_CAP = 100;
+export const READOUT_PAYMENT_EVENTS_PAGE_SIZE = 100;
+export const READOUT_PAYMENT_EVENTS_MAX_PAGES = 20;
 /**
  * After lifecycle sending is switched off to wind down the experiment, keep
  * evaluating readouts until the last enrolled account finishes a full 30-day
@@ -73,11 +82,19 @@ export interface CohortMetrics {
   d0Dismissed: number;
   followedCountry: number;
   trialStarted: number;
+  trialExpired: number;
   trialSourceD0: number;
   trialSourceS0: number;
+  trialSourceS1: number;
   trialSourceSoftWall: number;
   trialSourceSettings: number;
   paid: number;
+  paidWithoutTrial: number;
+  paidWithTrial: number;
+  paidWithTrialWithin2h: number;
+  paidWithTrialBeforeExpiry: number;
+  paidAfterTrialExpired: number;
+  paidTimingUnclassified: number;
   unsubscribed: number;
   bouncedOrComplained: number;
   matureDay2: number;
@@ -120,6 +137,7 @@ export interface LifecycleExperimentReadout {
   truncated: boolean;
   treatmentTruncated: boolean;
   holdoutTruncated: boolean;
+  paymentTimingTruncated?: boolean;
   treatment: CohortMetrics;
   holdout: CohortMetrics;
   stages: Record<LifecycleStage, StageMetrics>;
@@ -128,10 +146,37 @@ export interface LifecycleExperimentReadout {
   day2ReturnComparison: ReturnLiftStats;
 }
 
+export interface ReadoutPaymentEventRow {
+  dodoPaymentId: string;
+  dodoSubscriptionId?: string;
+  type: Doc<"paymentEvents">["type"];
+  status: Doc<"paymentEvents">["status"];
+  amount: number;
+  occurredAt: number;
+  rawPayload: { refund_id?: string; is_partial?: boolean } | null;
+}
+
+interface OverflowPaidUser {
+  userId: string;
+  hasActiveSubscription: boolean;
+  hasComplimentaryGrant: boolean;
+  trial: {
+    trialStartedAt: number;
+    trialEndsAt: number;
+    trialIsExpired: boolean;
+  } | null;
+  subscriptions: Array<{
+    dodoSubscriptionId: string;
+    _creationTime: number;
+    currentPeriodStart?: number;
+  }>;
+}
+
 interface ReadoutPageResult {
   metrics: CohortMetrics;
   stages: Record<LifecycleStage, StageMetrics>;
   skipReasons: Record<string, number>;
+  overflowPaidUsers: Array<OverflowPaidUser>;
   isDone: boolean;
   continueCursor: string;
 }
@@ -147,11 +192,19 @@ export function emptyCohortMetrics(): CohortMetrics {
     d0Dismissed: 0,
     followedCountry: 0,
     trialStarted: 0,
+    trialExpired: 0,
     trialSourceD0: 0,
     trialSourceS0: 0,
+    trialSourceS1: 0,
     trialSourceSoftWall: 0,
     trialSourceSettings: 0,
     paid: 0,
+    paidWithoutTrial: 0,
+    paidWithTrial: 0,
+    paidWithTrialWithin2h: 0,
+    paidWithTrialBeforeExpiry: 0,
+    paidAfterTrialExpired: 0,
+    paidTimingUnclassified: 0,
     unsubscribed: 0,
     bouncedOrComplained: 0,
     matureDay2: 0,
@@ -206,11 +259,19 @@ function mergeCohortMetrics(target: CohortMetrics, delta: CohortMetrics): void {
   target.d0Dismissed += delta.d0Dismissed;
   target.followedCountry += delta.followedCountry;
   target.trialStarted += delta.trialStarted;
+  target.trialExpired += delta.trialExpired;
   target.trialSourceD0 += delta.trialSourceD0;
   target.trialSourceS0 += delta.trialSourceS0;
+  target.trialSourceS1 += delta.trialSourceS1;
   target.trialSourceSoftWall += delta.trialSourceSoftWall;
   target.trialSourceSettings += delta.trialSourceSettings;
   target.paid += delta.paid;
+  target.paidWithoutTrial += delta.paidWithoutTrial;
+  target.paidWithTrial += delta.paidWithTrial;
+  target.paidWithTrialWithin2h += delta.paidWithTrialWithin2h;
+  target.paidWithTrialBeforeExpiry += delta.paidWithTrialBeforeExpiry;
+  target.paidAfterTrialExpired += delta.paidAfterTrialExpired;
+  target.paidTimingUnclassified += delta.paidTimingUnclassified;
   target.unsubscribed += delta.unsubscribed;
   target.bouncedOrComplained += delta.bouncedOrComplained;
   target.matureDay2 += delta.matureDay2;
@@ -235,6 +296,111 @@ function mergeStageMetrics(
     target[stage].held += delta[stage].held;
     target[stage].claimed += delta[stage].claimed;
     target[stage].abandoned += delta[stage].abandoned;
+  }
+}
+
+function extractMinimalRefundPayload(
+  rawPayload: unknown,
+): { refund_id?: string; is_partial?: boolean } | null {
+  if (!rawPayload || typeof rawPayload !== "object") return null;
+  const raw = rawPayload as { refund_id?: unknown; is_partial?: unknown };
+  const refundId = typeof raw.refund_id === "string" ? raw.refund_id : undefined;
+  const isPartial = typeof raw.is_partial === "boolean" ? raw.is_partial : undefined;
+  if (refundId === undefined && isPartial === undefined) return null;
+  return {
+    ...(refundId !== undefined ? { refund_id: refundId } : {}),
+    ...(isPartial !== undefined ? { is_partial: isPartial } : {}),
+  };
+}
+
+async function loadInlineUserPaymentEvents(
+  ctx: QueryCtx,
+  userId: string,
+  now: number,
+): Promise<Array<Doc<"paymentEvents">>> {
+  return ctx.db
+    .query("paymentEvents")
+    .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", now))
+    .take(READOUT_PAYMENT_EVENTS_INLINE_CAP + 1);
+}
+
+function resolveEarliestPaidAt(
+  subscriptions: ReadonlyArray<{
+    readonly dodoSubscriptionId: string;
+    readonly _creationTime: number;
+    readonly currentPeriodStart?: number;
+  }>,
+  rows: ReadonlyArray<ReadoutPaymentEventRow | Doc<"paymentEvents">>,
+): number | null {
+  const revocations = summarizePaymentRevocations(rows);
+  const charges = new Map<
+    string,
+    { paidAt: number; amount: number; subscriptionId?: string }
+  >();
+
+  for (const row of rows) {
+    if (
+      row.type === "charge" &&
+      (row.status === "succeeded" ||
+        row.status === "dispute_opened" ||
+        row.status === "dispute_won" ||
+        row.status === "dispute_lost") &&
+      !charges.has(row.dodoPaymentId)
+    ) {
+      charges.set(row.dodoPaymentId, {
+        paidAt: row.occurredAt,
+        amount: row.amount,
+        ...(row.dodoSubscriptionId ? { subscriptionId: row.dodoSubscriptionId } : {}),
+      });
+    }
+  }
+
+  let earliestChargeAt: number | null = null;
+  const subChargeStats = new Map<string, { surviving: number; revoked: number }>();
+  for (const [paymentId, charge] of charges) {
+    const isRevoked = isPaymentChargeRevoked(revocations, paymentId, charge.amount);
+    if (charge.subscriptionId) {
+      const stats = subChargeStats.get(charge.subscriptionId) ?? { surviving: 0, revoked: 0 };
+      if (isRevoked) stats.revoked += 1;
+      else stats.surviving += 1;
+      subChargeStats.set(charge.subscriptionId, stats);
+    }
+    if (!isRevoked && (earliestChargeAt === null || charge.paidAt < earliestChargeAt)) {
+      earliestChargeAt = charge.paidAt;
+    }
+  }
+
+  const subCandidates = subscriptions
+    .filter((sub) => {
+      const stats = subChargeStats.get(sub.dodoSubscriptionId);
+      // Surviving charges already feed earliestChargeAt; drop creation-time candidates
+      // whenever a subscription has any revoked charge so a refunded initial charge cannot backdate a later renewal.
+      return !(stats && stats.revoked > 0);
+    })
+    .map((sub) => Math.min(sub._creationTime, sub.currentPeriodStart ?? sub._creationTime))
+    .filter((ts) => Number.isFinite(ts));
+
+  const paidCandidates = [
+    ...subCandidates,
+    ...(earliestChargeAt !== null ? [earliestChargeAt] : []),
+  ];
+  return paidCandidates.length > 0 ? Math.min(...paidCandidates) : null;
+}
+
+function applyTrialPaidTimingBucket(
+  metrics: CohortMetrics,
+  trial: { trialStartedAt: number; trialEndsAt: number; trialIsExpired: boolean },
+  earliestPaidAt: number | null,
+): void {
+  if (earliestPaidAt === null) return;
+  if (earliestPaidAt >= trial.trialEndsAt) {
+    if (trial.trialIsExpired) metrics.paidAfterTrialExpired += 1;
+  } else if (earliestPaidAt >= trial.trialStartedAt) {
+    if (earliestPaidAt - trial.trialStartedAt < TRIAL_IMMEDIATE_PAID_WINDOW_MS) {
+      metrics.paidWithTrialWithin2h += 1;
+    } else {
+      metrics.paidWithTrialBeforeExpiry += 1;
+    }
   }
 }
 
@@ -334,6 +500,17 @@ export const readLifecycleReadoutPage = internalQuery({
     const metrics = emptyCohortMetrics();
     const stages = emptyStages();
     const skipReasons: Record<string, number> = {};
+    const pendingPaidUsers: Array<{
+      userId: string;
+      hasActiveSubscription: boolean;
+      hasComplimentaryGrant: boolean;
+      trial: {
+        trialStartedAt: number;
+        trialEndsAt: number;
+        trialIsExpired: boolean;
+      } | null;
+      subscriptions: Array<Doc<"subscriptions">>;
+    }> = [];
 
     for (const enrollment of page.page) {
       metrics.enrolled += 1;
@@ -399,11 +576,14 @@ export const readLifecycleReadoutPage = internalQuery({
         if (enrollment.d0ShownAt === undefined) reach.notShownOlderThan1Day += 1;
       }
 
+      const trialIsExpired = trial !== null && trial.endsAt <= args.now;
       if (trial) {
         metrics.trialStarted += 1;
+        if (trialIsExpired) metrics.trialExpired += 1;
         reach.trialStarted += 1;
         if (trial.source === "d0") metrics.trialSourceD0 += 1;
         else if (trial.source === "s0") metrics.trialSourceS0 += 1;
+        else if (trial.source === "s1") metrics.trialSourceS1 += 1;
         else if (trial.source === "soft_wall") metrics.trialSourceSoftWall += 1;
         else if (trial.source === "settings") metrics.trialSourceSettings += 1;
       }
@@ -412,9 +592,27 @@ export const readLifecycleReadoutPage = internalQuery({
         entitlement !== null &&
         entitlement.planKey !== "free" &&
         entitlement.validUntil > args.now;
-      const hasActiveSubscription = subscriptions.some((sub) => hasAccessAt(sub, args.now));
+      const hasComplimentaryGrant =
+        entitlement !== null &&
+        entitlement.compUntil !== undefined &&
+        entitlement.compUntil > args.now;
+      const activeSubscriptions = subscriptions.filter((sub) => hasAccessAt(sub, args.now));
+      const hasActiveSubscription = activeSubscriptions.length > 0;
       if (hasPaidEntitlement || hasActiveSubscription) {
         metrics.paid += 1;
+        pendingPaidUsers.push({
+          userId: enrollment.userId,
+          hasActiveSubscription,
+          hasComplimentaryGrant,
+          trial: trial
+            ? {
+                trialStartedAt: trial.startedAt,
+                trialEndsAt: trial.endsAt,
+                trialIsExpired,
+              }
+            : null,
+          subscriptions,
+        });
       }
 
       const ageMs = args.now - enrollment.enrolledAt;
@@ -478,10 +676,94 @@ export const readLifecycleReadoutPage = internalQuery({
       if (lifecycleClick !== null && userHadSentEmail) metrics.uniqueUsersClicked += 1;
     }
 
+    const overflowPaidUsers: Array<OverflowPaidUser> = [];
+    if (pendingPaidUsers.length > 0) {
+      const inlineEventBatches = await Promise.all(
+        pendingPaidUsers.map((candidate) =>
+          loadInlineUserPaymentEvents(ctx, candidate.userId, args.now),
+        ),
+      );
+      for (let idx = 0; idx < pendingPaidUsers.length; idx += 1) {
+        const candidate = pendingPaidUsers[idx]!;
+        const events = inlineEventBatches[idx]!;
+        if (events.length <= READOUT_PAYMENT_EVENTS_INLINE_CAP) {
+          const earliestPaidAt = resolveEarliestPaidAt(candidate.subscriptions, events);
+          if (earliestPaidAt !== null) {
+            if (!candidate.trial) {
+              metrics.paidWithoutTrial += 1;
+            } else {
+              metrics.paidWithTrial += 1;
+              applyTrialPaidTimingBucket(metrics, candidate.trial, earliestPaidAt);
+            }
+          }
+        } else {
+          overflowPaidUsers.push({
+            userId: candidate.userId,
+            hasActiveSubscription: candidate.hasActiveSubscription,
+            hasComplimentaryGrant: candidate.hasComplimentaryGrant,
+            trial: candidate.trial,
+            subscriptions: candidate.subscriptions.map((sub) => ({
+              dodoSubscriptionId: sub.dodoSubscriptionId,
+              _creationTime: sub._creationTime,
+              ...(sub.currentPeriodStart !== undefined
+                ? { currentPeriodStart: sub.currentPeriodStart }
+                : {}),
+            })),
+          });
+        }
+      }
+    }
+
     return {
       metrics,
       stages,
       skipReasons,
+      overflowPaidUsers,
+      isDone: page.isDone,
+      continueCursor: page.continueCursor,
+    };
+  },
+});
+
+interface UserPaymentEventsPageResult {
+  rows: Array<ReadoutPaymentEventRow>;
+  isDone: boolean;
+  continueCursor: string;
+}
+
+export const readUserPaymentEventsPage = internalQuery({
+  args: {
+    userId: v.string(),
+    now: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    numItems: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<UserPaymentEventsPageResult> => {
+    const numItems = Math.max(
+      1,
+      Math.min(
+        args.numItems ?? READOUT_PAYMENT_EVENTS_PAGE_SIZE,
+        READOUT_PAYMENT_EVENTS_PAGE_SIZE,
+      ),
+    );
+    const page = await ctx.db
+      .query("paymentEvents")
+      .withIndex("by_userId_occurredAt", (q) =>
+        q.eq("userId", args.userId).lte("occurredAt", args.now),
+      )
+      .paginate({ numItems, cursor: args.cursor });
+    return {
+      rows: page.page.map((row) => ({
+        dodoPaymentId: row.dodoPaymentId,
+        ...(row.dodoSubscriptionId !== undefined
+          ? { dodoSubscriptionId: row.dodoSubscriptionId }
+          : {}),
+        type: row.type,
+        status: row.status,
+        amount: row.amount,
+        occurredAt: row.occurredAt,
+        rawPayload: row.type === "refund" ? extractMinimalRefundPayload(row.rawPayload) : null,
+      })),
       isDone: page.isDone,
       continueCursor: page.continueCursor,
     };
@@ -579,21 +861,12 @@ export const getWeeklyReadoutState = internalQuery({
 });
 
 export async function collectLifecycleExperimentReadout(
-  ctx: {
-    runQuery: (
-      ref: typeof internal.lifecycle.readout.readLifecycleReadoutPage,
-      args: {
-        cohort: LifecycleCohort;
-        now: number;
-        cursor: string | null;
-        pageSize?: number;
-      },
-    ) => Promise<ReadoutPageResult>;
-  },
+  ctx: Pick<ActionCtx, "runQuery">,
   opts: {
     now?: number;
     pageSize?: number;
     maxPagesPerCohort?: number;
+    maxPaymentEventsPages?: number;
     deadlineMs?: number;
   } = {},
 ): Promise<LifecycleExperimentReadout> {
@@ -603,43 +876,90 @@ export async function collectLifecycleExperimentReadout(
     opts.pageSize ?? READOUT_PAGE_SIZE,
     opts.maxPagesPerCohort ?? READOUT_MAX_PAGES_PER_COHORT,
     opts.deadlineMs,
+    opts.maxPaymentEventsPages ?? READOUT_PAYMENT_EVENTS_MAX_PAGES,
   );
 }
 
 async function collectLifecycleReadout(
-  ctx: {
-    runQuery: (
-      ref: typeof internal.lifecycle.readout.readLifecycleReadoutPage,
-      args: {
-        cohort: LifecycleCohort;
-        now: number;
-        cursor: string | null;
-        pageSize?: number;
-      },
-    ) => Promise<ReadoutPageResult>;
-  },
+  ctx: Pick<ActionCtx, "runQuery">,
   now: number,
   pageSize = READOUT_PAGE_SIZE,
   maxPagesPerCohort = READOUT_MAX_PAGES_PER_COHORT,
   deadlineMs?: number,
+  maxPaymentEventsPages = READOUT_PAYMENT_EVENTS_MAX_PAGES,
 ): Promise<LifecycleExperimentReadout> {
   const treatment = emptyCohortMetrics();
   const holdout = emptyCohortMetrics();
   const stages = emptyStages();
   const skipReasons: Record<string, number> = {};
 
-  const scanCohort = async (cohort: LifecycleCohort, target: CohortMetrics): Promise<boolean> => {
+  const resolveOverflowPaidUser = async (
+    target: CohortMetrics,
+    candidate: OverflowPaidUser,
+  ): Promise<boolean> => {
+    const events: Array<ReadoutPaymentEventRow> = [];
     let cursor: string | null = null;
+    for (let pageIdx = 0; pageIdx < maxPaymentEventsPages; pageIdx += 1) {
+      if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
+        break;
+      }
+      const page: UserPaymentEventsPageResult = await ctx.runQuery(
+        internal.lifecycle.readout.readUserPaymentEventsPage,
+        {
+          userId: candidate.userId,
+          now,
+          cursor,
+          numItems: READOUT_PAYMENT_EVENTS_PAGE_SIZE,
+        },
+      );
+      events.push(...page.rows);
+      if (page.isDone) {
+        const earliestPaidAt = resolveEarliestPaidAt(candidate.subscriptions, events);
+        if (earliestPaidAt !== null) {
+          if (!candidate.trial) {
+            target.paidWithoutTrial += 1;
+          } else {
+            target.paidWithTrial += 1;
+            applyTrialPaidTimingBucket(target, candidate.trial, earliestPaidAt);
+          }
+        }
+        return false;
+      }
+      cursor = page.continueCursor;
+    }
+
+    // Incomplete payment history: never classify timing from a partial event window
+    // where a later unread page may refund an early charge.
+    const hasNonCompPaidAccess =
+      candidate.hasActiveSubscription || !candidate.hasComplimentaryGrant;
+    if (!candidate.trial) {
+      if (hasNonCompPaidAccess) target.paidWithoutTrial += 1;
+    } else {
+      if (hasNonCompPaidAccess) target.paidWithTrial += 1;
+      target.paidTimingUnclassified += 1;
+    }
+    return true;
+  };
+
+  const scanCohort = async (
+    cohort: LifecycleCohort,
+    target: CohortMetrics,
+  ): Promise<{ cohortTruncated: boolean; paymentTimingTruncated: boolean }> => {
+    let cursor: string | null = null;
+    let paymentTimingTruncated = false;
     for (let pageIdx = 0; pageIdx < maxPagesPerCohort; pageIdx += 1) {
       if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
-        return true;
+        return { cohortTruncated: true, paymentTimingTruncated };
       }
-      const res = await ctx.runQuery(internal.lifecycle.readout.readLifecycleReadoutPage, {
-        cohort,
-        now,
-        cursor,
-        pageSize,
-      });
+      const res: ReadoutPageResult = await ctx.runQuery(
+        internal.lifecycle.readout.readLifecycleReadoutPage,
+        {
+          cohort,
+          now,
+          cursor,
+          pageSize,
+        },
+      );
       mergeCohortMetrics(target, res.metrics);
       if (cohort === "treatment") {
         mergeStageMetrics(stages, res.stages);
@@ -647,15 +967,23 @@ async function collectLifecycleReadout(
           skipReasons[reason] = (skipReasons[reason] ?? 0) + count;
         }
       }
-      if (res.isDone) return false;
+      for (const overflow of res.overflowPaidUsers) {
+        const wasTruncated = await resolveOverflowPaidUser(target, overflow);
+        if (wasTruncated) paymentTimingTruncated = true;
+      }
+      if (res.isDone) return { cohortTruncated: false, paymentTimingTruncated };
       cursor = res.continueCursor;
     }
-    return true;
+    return { cohortTruncated: true, paymentTimingTruncated };
   };
 
-  const treatmentTruncated = await scanCohort("treatment", treatment);
-  const holdoutTruncated = await scanCohort("holdout", holdout);
+  const treatmentScan = await scanCohort("treatment", treatment);
+  const holdoutScan = await scanCohort("holdout", holdout);
+  const treatmentTruncated = treatmentScan.cohortTruncated;
+  const holdoutTruncated = holdoutScan.cohortTruncated;
   const truncated = treatmentTruncated || holdoutTruncated;
+  const paymentTimingTruncated =
+    treatmentScan.paymentTimingTruncated || holdoutScan.paymentTimingTruncated;
 
   const topSkipReasons = Object.entries(skipReasons)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -669,6 +997,7 @@ async function collectLifecycleReadout(
     truncated,
     treatmentTruncated,
     holdoutTruncated,
+    paymentTimingTruncated,
     treatment,
     holdout,
     stages,
@@ -692,6 +1021,7 @@ export const getLifecycleExperimentReadout = internalAction({
   args: {
     pageSize: v.optional(v.number()),
     maxPagesPerCohort: v.optional(v.number()),
+    maxPaymentEventsPages: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<LifecycleExperimentReadout> => {
     const now = Date.now();
@@ -699,7 +1029,14 @@ export const getLifecycleExperimentReadout = internalAction({
       1,
       Math.min(args.maxPagesPerCohort ?? READOUT_MAX_PAGES_PER_COHORT, READOUT_MAX_PAGES_PER_COHORT),
     );
-    return collectLifecycleReadout(ctx, now, args.pageSize, cap);
+    const paymentPagesCap = Math.max(
+      1,
+      Math.min(
+        args.maxPaymentEventsPages ?? READOUT_PAYMENT_EVENTS_MAX_PAGES,
+        READOUT_PAYMENT_EVENTS_MAX_PAGES,
+      ),
+    );
+    return collectLifecycleReadout(ctx, now, args.pageSize, cap, undefined, paymentPagesCap);
   },
 });
 

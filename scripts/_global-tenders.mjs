@@ -1,4 +1,5 @@
 import iso3ToIso2 from './shared/iso3-to-iso2.json' with { type: 'json' };
+import { failureCode } from './_global-tender-receipts.mjs';
 
 const TECHNOLOGY_TERMS = [
   ['artificial intelligence', 'AI'], ['machine learning', 'machine learning'], ['cybersecurity', 'cybersecurity'],
@@ -266,6 +267,15 @@ export function buildSnapshot({ results, sourceStatuses, fetchedAt = Date.now() 
   };
 }
 
+// Undici reports every transport failure as "fetch failed" and keeps the reason
+// in error.cause. Status errors are published, so append only an allow-listed code.
+function rejectionText(reason) {
+  const message = string(reason?.message);
+  const code = failureCode(reason);
+  return message && reason?.cause && code !== 'unknown' && !message.includes(code)
+    ? `${message} (${code})` : message;
+}
+
 export function mergeTenderSourceResults({ settled, sourceNames, previousSnapshot, attemptedAt = new Date().toISOString() }) {
   const previousTenders = Array.isArray(previousSnapshot?.tenders) ? previousSnapshot.tenders : [];
   const previousStatuses = new Map((Array.isArray(previousSnapshot?.sourceStatuses) ? previousSnapshot.sourceStatuses : [])
@@ -292,7 +302,7 @@ export function mergeTenderSourceResults({ settled, sourceNames, previousSnapsho
     const priorRecords = previousTenders.filter((tender) => tender?.source === source && isOpenOpportunity(tender, attemptedAtMs));
     const priorStatus = previousStatuses.get(source);
     const fulfilledStatus = result.status === 'fulfilled' ? result.value?.status : null;
-    const error = string(fulfilledStatus?.error || result.reason?.message || 'upstream request failed').slice(0, 200);
+    const error = string(fulfilledStatus?.error || rejectionText(result.reason) || 'upstream request failed').slice(0, 200);
     if (tracksTenderFreshness(source)) {
       // A bundle success or a failed source attempt is not a source success.
       const lastSuccessfulAt = firstString(priorStatus?.lastSuccessfulAt,

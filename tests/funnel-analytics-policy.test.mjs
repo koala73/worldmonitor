@@ -25,15 +25,25 @@ import { readFileSync } from 'node:fs';
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 const { trackApiAction } = await import('../src/services/analytics.ts');
 
-test('UMAMI_DOMAINS covers the canonical www host', () => {
+test('UMAMI_DOMAINS covers the canonical www host and all hosted variants', () => {
   const src = read('src/services/analytics.ts');
   const m = src.match(/const UMAMI_DOMAINS = '([^']+)'/);
   assert.ok(m, 'UMAMI_DOMAINS constant not found');
   const domains = m[1].split(',');
-  assert.ok(domains.includes('www.worldmonitor.app'),
-    'www.worldmonitor.app missing from UMAMI_DOMAINS — analytics dead on the canonical host');
-  assert.ok(domains.includes('worldmonitor.app'),
-    'apex worldmonitor.app missing from UMAMI_DOMAINS');
+  for (const host of [
+    'worldmonitor.app',
+    'www.worldmonitor.app',
+    'tech.worldmonitor.app',
+    'finance.worldmonitor.app',
+    'commodity.worldmonitor.app',
+    'happy.worldmonitor.app',
+    'energy.worldmonitor.app',
+  ]) {
+    assert.ok(
+      domains.includes(host),
+      `${host} missing from UMAMI_DOMAINS — analytics dead on hosted variant`,
+    );
+  }
 });
 
 test('funnel events exist in the typed catalog', () => {

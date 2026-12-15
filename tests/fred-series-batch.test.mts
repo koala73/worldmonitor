@@ -57,7 +57,7 @@ function configureRemoteRedis(): void {
   delete process.env.LOCAL_API_MODE;
 }
 
-function stubPipelineFetch(results: Array<{ result?: unknown }>): Array<{ url: string; init: RequestInit | undefined }> {
+function stubPipelineFetch(results: Array<{ result?: string }>): Array<{ url: string; init: RequestInit | undefined }> {
   const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     calls.push({ url: String(input), init });
@@ -89,15 +89,12 @@ describe('getFredSeriesBatch', () => {
       calls.push({ url: String(input), init });
       const commands = JSON.parse(String(init?.body));
       assert.deepEqual(commands, [
-        ['MGET', 'economic:fred:v1:CPIAUCSL:0', 'economic:fred:v1:FEDFUNDS:0'],
+        ['GET', 'economic:fred:v1:CPIAUCSL:0'],
+        ['GET', 'economic:fred:v1:FEDFUNDS:0'],
       ]);
       return new Response(JSON.stringify([
-        {
-          result: [
-            JSON.stringify({ series: fredSeries('CPIAUCSL') }),
-            JSON.stringify({ series: fredSeries('FEDFUNDS') }),
-          ],
-        },
+        { result: JSON.stringify({ series: fredSeries('CPIAUCSL') }) },
+        { result: JSON.stringify({ series: fredSeries('FEDFUNDS') }) },
       ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch;
 
@@ -111,8 +108,8 @@ describe('getFredSeriesBatch', () => {
     assert.equal(response.requested, 2);
     assert.equal(response.fetched, 2);
     assert.deepEqual(Object.keys(response.results), ['CPIAUCSL', 'FEDFUNDS']);
-    for (const key of JSON.parse(String(calls[0]!.init?.body))[0].slice(1)) {
-      assert.ok(retainedTtls.has(key), `FRED consumer MGET key ${key} must be retained on a failed seed`);
+    for (const [, key] of JSON.parse(String(calls[0]!.init?.body))) {
+      assert.ok(retainedTtls.has(key), `FRED consumer GET key ${key} must be retained on a failed seed`);
     }
     assert.deepEqual(response.results.FEDFUNDS?.observations, [
       { date: '2026-05-01', value: 2 },
@@ -123,7 +120,8 @@ describe('getFredSeriesBatch', () => {
   it('keeps partial Redis misses out of results without changing requested count', async () => {
     configureRemoteRedis();
     stubPipelineFetch([
-      { result: [JSON.stringify({ series: fredSeries('CPIAUCSL') }), null] },
+      { result: JSON.stringify({ series: fredSeries('CPIAUCSL') }) },
+      {},
     ]);
 
     const response = await getFredSeriesBatch(
@@ -138,7 +136,7 @@ describe('getFredSeriesBatch', () => {
 
   it('returns an empty success response when every Redis key misses', async () => {
     configureRemoteRedis();
-    stubPipelineFetch([{ result: [null, null] }]);
+    stubPipelineFetch([{}, {}]);
 
     const response = await getFredSeriesBatch(
       {} as never,

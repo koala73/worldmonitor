@@ -93,7 +93,7 @@ describe('stock research on the shared MCP endpoint', () => {
       }, headers), deps)).json();
       const tools = (await invoke(list)).result.tools.map(t => t.name);
       assert.ok(!tools.includes(stock));
-      assert.ok(tools.includes('get_market_data') && tools.includes('start_upgrade'));
+      assert.ok(tools.includes('get_market_data') && tools.includes('get_mcp_allowance'));
       const direct = await invoke(callBody(stock, { operation: 'history', symbols: ['AAPL'] }));
       assert.equal(direct.error.message, 'Unknown tool: get_stock_research');
       const described = (await invoke(callBody('describe_tool', { tool_name: stock }))).result.structuredContent;

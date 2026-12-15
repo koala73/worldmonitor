@@ -13,6 +13,7 @@ export const ADAPTER_KINDS = [
   "redis-shadow",
   "gsc-snapshot",
   "convex-table",
+  "axiom",
 ] as const;
 export type AdapterKind = (typeof ADAPTER_KINDS)[number];
 

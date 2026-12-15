@@ -1,58 +1,73 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkActiveDigestTrial } from '../api/latest-brief.ts';
+import { createDigestTrialIntent, type EmailDigestTrialSource } from '../src/services/signup-lifecycle.ts';
 
-describe('api/latest-brief checkActiveDigestTrial', () => {
-  it('returns active=true with endsAt when Convex confirms an active trial', async () => {
-    const prevUrl = process.env.CONVEX_SITE_URL;
-    const prevSecret = process.env.CONVEX_SERVER_SHARED_SECRET;
-    process.env.CONVEX_SITE_URL = 'https://example.convex.site';
-    process.env.CONVEX_SERVER_SHARED_SECRET = 'secret-123';
-    const endsAt = Date.now() + 3 * 24 * 60 * 60 * 1000;
-    try {
-      const result = await checkActiveDigestTrial('user_trial', async (url, init) => {
-        assert.equal(url, 'https://example.convex.site/api/internal-digest-trial');
-        assert.equal((init?.headers as Record<string, string>)['x-convex-shared-secret'], 'secret-123');
-        return new Response(JSON.stringify({ active: true, endsAt }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      });
-      assert.deepEqual(result, { status: 'active', endsAt });
-    } finally {
-      if (prevUrl === undefined) delete process.env.CONVEX_SITE_URL;
-      else process.env.CONVEX_SITE_URL = prevUrl;
-      if (prevSecret === undefined) delete process.env.CONVEX_SERVER_SHARED_SECRET;
-      else process.env.CONVEX_SERVER_SHARED_SECRET = prevSecret;
-    }
+describe('createDigestTrialIntent Day-2+ S1 vs legacy S0 attribution', () => {
+  it('preserves utm_content=s1 across capture, storage reload, and restore', () => {
+    const backing = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => backing.get(k) ?? null,
+      setItem: (k: string, v: string) => { backing.set(k, v); },
+      removeItem: (k: string) => { backing.delete(k); },
+    };
+
+    const opened: Array<{ userId: string; source?: EmailDigestTrialSource }> = [];
+    let authUserId: string | null = null;
+    const now = 1_797_200_000_000;
+
+    const intent = createDigestTrialIntent({
+      getAuth: () => ({ isPending: false, userId: authUserId }),
+      openSignIn: () => {},
+      openTrialConfirm: (userId, source) => { opened.push({ userId, source }); },
+      now: () => now,
+      storage,
+    });
+
+    let replacedUrl = '';
+    const captured = intent.capture(
+      { href: 'https://www.worldmonitor.app/dashboard?action=start-digest-trial&utm_source=email&utm_content=s1' },
+      (next) => { replacedUrl = next; },
+    );
+    assert.equal(captured, true);
+    assert.equal(replacedUrl.includes('action=start-digest-trial'), false);
+    assert.equal(intent.resume(), 'sign-in');
+
+    // Simulate page reload after sign-in using the same sessionStorage
+    authUserId = 'user_day2_s1';
+    const reloadedIntent = createDigestTrialIntent({
+      getAuth: () => ({ isPending: false, userId: authUserId }),
+      openSignIn: () => {},
+      openTrialConfirm: (userId, source) => { opened.push({ userId, source }); },
+      now: () => now + 5_000,
+      storage,
+    });
+
+    assert.equal(reloadedIntent.resume(), 'opened');
+    assert.deepEqual(opened, [{ userId: 'user_day2_s1', source: 's1' }]);
+
+    // Restore after failed chunk load preserves s1 source
+    assert.equal(reloadedIntent.restore(), true);
+    assert.equal(reloadedIntent.resume(), 'opened');
+    assert.deepEqual(opened.at(-1), { userId: 'user_day2_s1', source: 's1' });
   });
 
-  it('distinguishes confirmed inactive/expired trials from unavailable lookup failures', async () => {
-    const prevUrl = process.env.CONVEX_SITE_URL;
-    const prevSecret = process.env.CONVEX_SERVER_SHARED_SECRET;
-    process.env.CONVEX_SITE_URL = 'https://example.convex.site';
-    process.env.CONVEX_SERVER_SHARED_SECRET = 'secret-123';
-    try {
-      const expired = await checkActiveDigestTrial('user_expired', async () =>
-        new Response(JSON.stringify({ active: true, endsAt: Date.now() - 10_000 }), { status: 200 }),
-      );
-      assert.deepEqual(expired, { status: 'inactive' });
+  it('defaults legacy s0 email links without utm_content=s1 to source s0', () => {
+    const opened: Array<{ userId: string; source?: EmailDigestTrialSource }> = [];
+    const intent = createDigestTrialIntent({
+      getAuth: () => ({ isPending: false, userId: 'user_legacy_s0' }),
+      openSignIn: () => {},
+      openTrialConfirm: (userId, source) => { opened.push({ userId, source }); },
+      storage: null,
+    });
 
-      const errRes = await checkActiveDigestTrial('user_err', async () =>
-        new Response('error', { status: 500 }),
-      );
-      assert.deepEqual(errRes, { status: 'unavailable' });
-
-      delete process.env.CONVEX_SERVER_SHARED_SECRET;
-      const unconfigured = await checkActiveDigestTrial('user_unconf', async () => {
-        throw new Error('should not fetch');
-      });
-      assert.deepEqual(unconfigured, { status: 'unavailable' });
-    } finally {
-      if (prevUrl === undefined) delete process.env.CONVEX_SITE_URL;
-      else process.env.CONVEX_SITE_URL = prevUrl;
-      if (prevSecret === undefined) delete process.env.CONVEX_SERVER_SHARED_SECRET;
-      else process.env.CONVEX_SERVER_SHARED_SECRET = prevSecret;
-    }
+    assert.equal(
+      intent.capture(
+        { href: 'https://www.worldmonitor.app/dashboard?action=start-digest-trial&utm_content=s0' },
+        () => {},
+      ),
+      true,
+    );
+    assert.equal(intent.resume(), 'opened');
+    assert.deepEqual(opened, [{ userId: 'user_legacy_s0', source: undefined }]);
   });
 });

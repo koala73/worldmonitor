@@ -13,7 +13,7 @@ import {
 } from '@/bootstrap/bootstrap-transfer-rum';
 import { isDebugBearRumActive, reportBootstrapTransferRum } from '@/bootstrap/debugbear-rum';
 import { getWebVitalsFormFactor } from '@/bootstrap/web-vitals-utils';
-import { bootstrapTierKeyNames } from '../../shared/bootstrap-tier-keys.js';
+import { PUBLIC_UCDP_BOOTSTRAP_KEY, bootstrapTierKeyNames } from '../../shared/bootstrap-tier-keys.js';
 
 const hydrationCache = new Map<string, unknown>();
 const BOOTSTRAP_CACHE_PREFIX = 'bootstrap:tier:';
@@ -140,11 +140,13 @@ interface OnDemandInflightEntry {
 }
 const onDemandInflight = new Map<string, OnDemandInflightEntry>();
 
-// The on-demand keys `/api/bootstrap?keys=<name>&public=1` will serve without
-// credentials. The ON-DEMAND PORTION cannot drift: this set, the server's
-// allowlist (ON_DEMAND_KEYS, api/bootstrap.js) and the wm-session interceptor's
-// bypass set (PUBLIC_SINGLE_KEY_BOOTSTRAP_KEYS, wm-session.ts) all derive it
-// from the same `bootstrapTierKeyNames('on-demand')` call.
+// The keys `/api/bootstrap?keys=<name>&public=1` serves without credentials
+// through `ensureHydrated`: the on-demand tier plus `ucdpEvents` (which stays
+// in the slow tier for initial boot and the CLI, but refreshes its dashboard
+// projection through the CDN-shielded single-key URL, #12508). This set, the
+// server's allowlist (api/_bootstrap-public-tier.js), and the wm-session
+// interceptor's bypass set (PUBLIC_SINGLE_KEY_BOOTSTRAP_KEYS, wm-session.ts)
+// all derive from `shared/bootstrap-tier-keys.js`.
 //
 // The other two additionally accept PUBLIC_WEATHER_BOOTSTRAP_KEY on that URL
 // shape (#5386), so they are supersets of this one — that difference is
@@ -152,7 +154,10 @@ const onDemandInflight = new Map<string, OnDemandInflightEntry>();
 // tier-hydration path already covers it and its direct reader is
 // src/services/weather.ts; adding it here would only enable a fetch no caller
 // makes.
-const PUBLIC_ON_DEMAND_BOOTSTRAP_KEYS = new Set(bootstrapTierKeyNames('on-demand'));
+const PUBLIC_ON_DEMAND_BOOTSTRAP_KEYS = new Set([
+  ...bootstrapTierKeyNames('on-demand'),
+  PUBLIC_UCDP_BOOTSTRAP_KEY,
+]);
 const TIER_KEY_NAMES = {
   fast: new Set(bootstrapTierKeyNames('fast')),
   slow: new Set(bootstrapTierKeyNames('slow')),

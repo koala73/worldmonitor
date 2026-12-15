@@ -59,6 +59,9 @@ describe('claude-plugin bundle', () => {
     assert.ok(existsSync(join(PLUGIN, '.claude-plugin/icon.png')), 'icon.png is read once, at first portal save');
   });
 
+  // Keep /mcp. The plugin directory's automated review refuses a version whose
+  // MCP server URL differs from the live one (v1.0.3 tried /mcp/claude), and
+  // /mcp keeps the plugin's upgrade path, which /mcp/claude leaves out.
   it('declares exactly the connector URL the MCP registry publishes', () => {
     const mcp = JSON.parse(readFileSync(join(PLUGIN, '.mcp.json'), 'utf8'));
     const registryRemote = JSON.parse(readFileSync(join(ROOT, 'server.json'), 'utf8')).remotes[0].url;

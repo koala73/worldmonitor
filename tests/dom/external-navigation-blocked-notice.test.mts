@@ -12,7 +12,20 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/bootstrap/sentry-defer', () => ({ enqueueSentryCall: () => {} }));
+const sentry = vi.hoisted(() => ({
+  messages: [] as Array<{ message: string; reason: unknown }>,
+  breadcrumbs: [] as Array<{ category?: string; level?: string; data?: Record<string, unknown> }>,
+}));
+vi.mock('@/bootstrap/sentry-defer', () => ({
+  enqueueSentryCall: (fn: (client: unknown) => void) => fn({
+    captureMessage: (message: string, ctx?: { tags?: { reason?: unknown } }) => {
+      sentry.messages.push({ message, reason: ctx?.tags?.reason });
+    },
+    addBreadcrumb: (crumb: { category?: string; level?: string; data?: Record<string, unknown> }) => {
+      sentry.breadcrumbs.push(crumb);
+    },
+  }),
+}));
 vi.mock('@/services/i18n', () => ({
   t: (key: string, opts?: { host?: string }) => (opts?.host ? `${key}:${opts.host}` : key),
 }));
@@ -34,6 +47,8 @@ function notice(): HTMLElement | null {
 }
 
 beforeEach(() => {
+  sentry.messages.length = 0;
+  sentry.breadcrumbs.length = 0;
   openResult = null;
   assigned = [];
   vi.spyOn(window, 'open').mockImplementation(() => openResult);
@@ -126,5 +141,37 @@ describe('outcomes that need no notice', () => {
     expect(await openExternalUrl('http://news.example.com/', null, { sameTabFallback: false })).toBe('failed');
     await settle();
     expect(notice()).toBeNull();
+  });
+});
+
+describe('what a refused open reports', () => {
+  it('records a blocked tab as a breadcrumb, not a warning, once the link is offered', async () => {
+    // Since the link notice, a blocked tab is an expected state: in-app
+    // browsers, consoles and per-site pop-up settings refuse it every time.
+    await openExternalUrl(ARTICLE, null, { sameTabFallback: false });
+    await settle();
+    expect(sentry.messages).toEqual([]);
+    expect(sentry.breadcrumbs).toHaveLength(1);
+    expect(sentry.breadcrumbs[0]).toMatchObject({
+      category: 'external-navigation',
+      data: { reason: 'popup-blocked', origin: 'https://news.example.com' },
+    });
+    // The URL itself stays out of telemetry: portal session URLs are bearer-like.
+    expect(JSON.stringify(sentry.breadcrumbs)).not.toContain('story?id=7');
+  });
+
+  it('still warns when the opener refuses the URL outright', async () => {
+    await openExternalUrl('javascript:alert(1)', null, { sameTabFallback: false });
+    expect(sentry.messages).toEqual([
+      { message: '[external-navigation] open_url failed', reason: 'rejected-scheme' },
+    ]);
+  });
+
+  it('still warns when even the same-tab fallback throws', async () => {
+    vi.mocked(window.location.assign).mockImplementation(() => { throw new Error('refused'); });
+    expect(await openExternalUrl(ARTICLE)).toBe('failed');
+    expect(sentry.messages).toEqual([
+      { message: '[external-navigation] open_url failed', reason: 'same-tab-assign-failed' },
+    ]);
   });
 });

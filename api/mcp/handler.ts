@@ -66,7 +66,6 @@ import { emitTelemetry, principalIdForLog } from './telemetry';
 import { classifyAgentClientHints, sanitizeClientName } from '../../shared/agent-client-source';
 import { hashKeySync } from '../../server/_shared/usage-identity';
 import { buildMcpToolResultRefusal } from './upgrade';
-import { START_UPGRADE_TOOL } from './checkout';
 import { deriveRequestId } from '../../server/_shared/usage';
 import { attachRequestIdToErrors } from './request-id';
 import {
@@ -1054,7 +1053,7 @@ async function mcpHandlerInner(
       }
       return serveServerCard(req, corsHeaders, auth.context);
     }
-    // The general setup guide advertises checkout. Directory discovery uses
+    // The general setup guide links the pricing page. Directory discovery uses
     // the same restricted guide as resources/read.
     if (requestPolicy.directory) {
       usage.skip = true;
@@ -1288,12 +1287,10 @@ async function mcpHandlerInner(
   // call and a static `ui://` app-shell read. The aliases stay anonymous.
   const challengeAnonymous = (method === 'initialize' && (modernEra || !isGenericHttpClient(req)))
     || (modernEra && !isFreeTierToolCall && uiResourceReadUri === null);
-  const startUpgradeCall = method === 'tools/call' && toolCallName === START_UPGRADE_TOOL;
   const inputErrorsAsToolResults = modernEra || (protocolVersion !== null && protocolVersion >= '2025-11-25');
   if (challengeAnonymous && !hasCredentials(req) && !WELL_KNOWN_MCP_PATHS.has(requestPathname)) {
     const denied = await resolveAuthContext(req, deps, resourceMetadataUrl, corsHeaders, id, {
       handshake: method === 'initialize',
-      startUpgrade: startUpgradeCall,
     });
     if (!denied.ok) {
       usage.phase = 'auth';
@@ -1368,9 +1365,7 @@ async function mcpHandlerInner(
       }
     }
   } else {
-    const auth = await resolveAuthContext(req, deps, resourceMetadataUrl, corsHeaders, id, {
-      startUpgrade: startUpgradeCall,
-    });
+    const auth = await resolveAuthContext(req, deps, resourceMetadataUrl, corsHeaders, id);
     if (!auth.ok) {
       usage.phase = 'auth';
       return auth.response;

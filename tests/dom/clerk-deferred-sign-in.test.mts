@@ -1,0 +1,83 @@
+/**
+ * The header Sign In button is live before Clerk loads (#12481), so a click can
+ * arrive while the SDK is still deferred. openSignIn must force the load, open
+ * the modal once, and settle its promise so the button can leave its busy
+ * state. A browser whose cookie hid an existing session must not be sent into
+ * a sign-in flow once Clerk reveals that session.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+type FakeClerk = {
+  user: { id: string } | null;
+  load: ReturnType<typeof vi.fn>;
+  addListener: ReturnType<typeof vi.fn>;
+  openSignIn: ReturnType<typeof vi.fn>;
+  openSignUp: ReturnType<typeof vi.fn>;
+};
+
+const win = window as unknown as { Clerk?: FakeClerk; __internal_ClerkUICtor?: unknown };
+
+function installFakeClerk(user: FakeClerk['user']): FakeClerk {
+  const fake: FakeClerk = {
+    user,
+    load: vi.fn(async () => {}),
+    addListener: vi.fn(() => () => {}),
+    openSignIn: vi.fn(),
+    openSignUp: vi.fn(),
+  };
+  win.Clerk = fake;
+  win.__internal_ClerkUICtor = function ClerkUI() {};
+  return fake;
+}
+
+beforeAll(() => {
+  // A syntactically valid test key; the fake window.Clerk means no script loads.
+  vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA==');
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
+afterEach(() => {
+  delete win.Clerk;
+  delete win.__internal_ClerkUICtor;
+  vi.resetModules();
+});
+
+describe('Sign In clicked before Clerk loads', () => {
+  it('loads Clerk, opens the sign-in modal once, and settles', async () => {
+    const fake = installFakeClerk(null);
+    const clerk = await import('@/services/clerk');
+    expect(clerk.isClerkReady()).toBe(false);
+
+    await clerk.openSignIn();
+
+    expect(clerk.isClerkReady()).toBe(true);
+    expect(fake.load).toHaveBeenCalledTimes(1);
+    expect(fake.openSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open sign-in when the loaded Clerk already has a signed-in user', async () => {
+    const fake = installFakeClerk({ id: 'user_1' });
+    const clerk = await import('@/services/clerk');
+
+    await clerk.openSignIn();
+
+    expect(fake.load).toHaveBeenCalledTimes(1);
+    expect(fake.openSignIn).not.toHaveBeenCalled();
+  });
+
+  it('resolves rather than rejects when Clerk fails to load, and says so', async () => {
+    const fake = installFakeClerk(null);
+    fake.load.mockRejectedValue(new Error('network down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const clerk = await import('@/services/clerk');
+
+    await expect(clerk.openSignIn()).resolves.toBeUndefined();
+
+    expect(clerk.isClerkReady()).toBe(false);
+    expect(fake.openSignIn).not.toHaveBeenCalled();
+    expect(document.querySelector('.toast-notification')?.textContent).toContain('Sign in could not open.');
+  });
+});

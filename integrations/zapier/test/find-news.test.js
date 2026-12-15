@@ -27,7 +27,8 @@ describe('search find_news', () => {
   afterEach(() => nock.cleanAll());
 
   it('matches the keyword case-insensitively over headlines, most important first, de-duplicated by link', async () => {
-    nock(BASE_URL).get(PATHS.feedDigest).query({ variant: 'full' }).reply(200, DIGEST);
+    nock(BASE_URL).get(PATHS.feedDigest).matchHeader('x-worldmonitor-key', AUTH.apiKey)
+      .query({ variant: 'full' }).reply(200, DIGEST);
     const rows = await appTester(search.perform, { authData: AUTH, inputData: { keyword: 'HORMUZ' } });
     assert.deepEqual(rows.map((r) => r.title), ['Iran’s Guards Say Two Tankers Hit Mines In Strait Of Hormuz', 'Shipping insurers reprice Hormuz transits']);
     assert.equal(rows[0].id, 'https://www.rferl.org/a/1.html');

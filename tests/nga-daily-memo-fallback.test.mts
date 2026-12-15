@@ -4,8 +4,11 @@ import { describe, it } from 'node:test';
 
 import {
   NGA_BROADCAST_WARN_URL,
+  NGA_DAILY_MEMO_MAX_AGE_MS,
   NGA_DAILY_MEMO_URLS,
   fetchNgaBroadcastWarnings,
+  fetchNgaWarningEvidence,
+  ngaWarningSetTtlSeconds,
   parseNgaDailyMemo,
 } from '../server/_shared/nga-broadcast-warnings.ts';
 import { processNgaSignals } from '../server/worldmonitor/infrastructure/v1/get-cable-health.ts';
@@ -140,30 +143,84 @@ describe('NGA daily memo fallback', () => {
       ? new Promise((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)))
       : memoFetch(url);
     const started = performance.now();
-    const warnings = await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 400, fetchImpl, nowMs: NOW });
+    const set = await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 400, fetchImpl, nowMs: NOW });
     const elapsed = performance.now() - started;
-    assert.equal(warnings?.length, 9);
+    assert.equal(set?.warnings.length, 9);
     assert.ok(elapsed >= 180 && elapsed < 400, `elapsed ${elapsed}`);
   });
 
   it('serves the memoranda when the broadcast-warn API is in maintenance', async () => {
     const { requested, fetchImpl } = maintenanceFetch();
-    const warnings = await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW });
-    assert.ok(warnings);
+    const set = await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW });
+    assert.ok(set);
+    const { warnings } = set;
     assert.deepEqual(requested, [NGA_BROADCAST_WARN_URL, ...NGA_DAILY_MEMO_URLS]);
     assert.deepEqual(
       [...new Set(warnings.map((w) => w.navArea))],
       ['4', '12', 'A', 'P', 'C'],
     );
     assert.equal(warnings.length, 9);
+    assert.equal(set.expiresAtMs, AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS, 'the set expires with its memoranda');
+  });
+
+  it('expires a memo set with its oldest memorandum, wherever that memo sits', async () => {
+    const lan = NGA_DAILY_MEMO_URLS[2]!;
+    const older = MEMO_FIXTURES[lan]!.replace('IN FORCE AS OF 061440Z NOV 26.', 'IN FORCE AS OF 051440Z NOV 26.');
+    const newer = MEMO_FIXTURES[NGA_DAILY_MEMO_URLS[4]!]!.replace('IN FORCE AS OF 061440Z NOV 26.', 'IN FORCE AS OF 061500Z NOV 26.');
+    const { fetchImpl } = maintenanceFetch({
+      [lan]: () => new Response(older),
+      [NGA_DAILY_MEMO_URLS[4]!]: () => new Response(newer),
+    });
+    const set = await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW });
+    assert.equal(set?.expiresAtMs, AS_OF - 24 * 60 * 60 * 1000 + NGA_DAILY_MEMO_MAX_AGE_MS);
+  });
+
+  it('caps a memo set\'s cache lifetime at its memoranda\'s expiry', () => {
+    const memoSet = { warnings: [], expiresAtMs: AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS };
+    assert.equal(ngaWarningSetTtlSeconds(memoSet, 86400, NOW), 86400);
+    assert.equal(ngaWarningSetTtlSeconds(memoSet, 86400, AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS - 90_000), 90);
+    assert.equal(ngaWarningSetTtlSeconds(memoSet, 86400, AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS + 1), 1);
+    assert.equal(ngaWarningSetTtlSeconds({ warnings: [], expiresAtMs: null }, 3600, NOW), 3600);
   });
 
   it('feeds memo cable notices into cable-health signals', async () => {
     const { fetchImpl } = maintenanceFetch();
-    const warnings = await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW });
-    const signals = processNgaSignals(warnings!, NOW);
+    const set = await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW });
+    const signals = processNgaSignals(set!.warnings, NOW);
     assert.ok(signals.length > 0);
     assert.ok(signals.every((s) => s.evidence.every((e) => e.source === 'NGA')));
+  });
+
+  it('keeps usable areas and their individual clocks when siblings fail, without a global set', async () => {
+    const [iv, xii, lan, pac] = NGA_DAILY_MEMO_URLS;
+    const { fetchImpl } = maintenanceFetch({
+      [iv!]: () => { throw new Error('offline'); },
+      [xii!]: () => new Response('invalid'),
+      [lan!]: () => new Response(MEMO_FIXTURES[lan!]!.replace('061440Z NOV 26.', '011440Z NOV 26.')),
+      [pac!]: () => new Response(MEMO_FIXTURES[pac!]!.replace('061440Z NOV 26.', '051440Z NOV 26.')),
+    });
+    const options = { userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW };
+    const result = await fetchNgaWarningEvidence(options);
+    assert.equal(result.coverage, 'partial');
+    assert.equal(result.source, 'daily-memo');
+    assert.equal('set' in result, false);
+    assert.deepEqual(result.missingAreas, ['4', '12', 'A']);
+    assert.deepEqual(result.areas.map(a => [a.authority, a.asOfMs, a.expiresAtMs]), [
+      ['HYDROPAC', AS_OF - 86_400_000, AS_OF - 86_400_000 + NGA_DAILY_MEMO_MAX_AGE_MS],
+      ['HYDROARC', AS_OF, AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS],
+    ]);
+    assert.ok(result.areas[0]!.warnings.some(w => w.navArea === 'P' && w.msgNumber === 3229));
+    assert.equal(await fetchNgaBroadcastWarnings(options), null);
+  });
+
+  it('distinguishes expired fallback from a successful empty API response', async () => {
+    const options = { userAgent: 'test', timeoutMs: 1000, nowMs: AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS + 1 };
+    const expired = await fetchNgaWarningEvidence({ ...options, fetchImpl: maintenanceFetch().fetchImpl });
+    assert.equal(expired.coverage, 'unavailable');
+    assert.deepEqual(expired.areas, []);
+    assert.equal('set' in expired, false);
+    const empty = await fetchNgaWarningEvidence({ ...options, fetchImpl: async () => Response.json([]) });
+    assert.deepEqual(empty, { source: 'broadcast-warn', coverage: 'complete', set: { warnings: [], expiresAtMs: null } });
   });
 
   it('returns null when any memo is missing rather than reporting that area as quiet', async () => {
@@ -173,13 +230,16 @@ describe('NGA daily memo fallback', () => {
 
   it('does not touch the memoranda while the API answers', async () => {
     const { requested, fetchImpl } = maintenanceFetch({ [NGA_BROADCAST_WARN_URL]: () => Response.json({ 'broadcast-warn': [] }) });
-    assert.deepEqual(await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW }), []);
+    assert.deepEqual(
+      await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW }),
+      { warnings: [], expiresAtMs: null },
+    );
     assert.deepEqual(requested, [NGA_BROADCAST_WARN_URL]);
   });
 
   it('falls back when the API answers 200 with an unparseable body', async () => {
     const { fetchImpl } = maintenanceFetch({ [NGA_BROADCAST_WARN_URL]: () => new Response(MAINTENANCE_PAGE) });
-    const warnings = await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW });
-    assert.equal(warnings?.length, 9);
+    const set = await fetchNgaBroadcastWarnings({ userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW });
+    assert.equal(set?.warnings.length, 9);
   });
 });

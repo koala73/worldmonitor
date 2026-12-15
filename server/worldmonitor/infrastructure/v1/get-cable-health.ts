@@ -9,7 +9,12 @@ import type {
 
 import { cachedFetchJson, getCachedJson, runRedisPipeline, setCachedJson, setCachedJsonIfAbsent } from '../../../_shared/redis';
 import { CABLE_HEALTH_REPAIR_SCRIPT } from '../../../../shared/cable-health-repair-script.mjs';
-import { fetchNgaBroadcastWarnings, type NgaBroadcastWarning } from '../../../_shared/nga-broadcast-warnings';
+import {
+  fetchNgaBroadcastWarnings,
+  ngaWarningSetTtlSeconds,
+  type NgaBroadcastWarning,
+  type NgaBroadcastWarningSet,
+} from '../../../_shared/nga-broadcast-warnings';
 import { UPSTREAM_TIMEOUT_MS } from './_shared';
 import { CHROME_UA } from '../../../_shared/constants';
 import { extractCableShipName, isCableRelatedNotice, isFreshNotice } from '../../../../shared/nga-cable-notices';
@@ -29,8 +34,10 @@ const MAX_RETAINED_AGE_MS = 90 * 60 * 1000; // Same bound as the cable health se
 // STALE_SEED (warn).
 const CACHE_RETENTION_MS = 95 * 60 * 1000;
 export const CABLE_HEALTH_CACHE_TTL_SECONDS = CACHE_RETENTION_MS / 1000;
-const NGA_CACHE_KEY = 'cable-health-nga-warnings-v2';
-const NGA_CACHE_TTL = 86400; // 24h — raw NGA warnings are stable; long TTL survives relay downtime without hammering upstream
+const NGA_CACHE_KEY = 'cable-health-nga-warnings-v3';
+// 24h for the broadcast-warn API: raw NGA warnings are stable and the long TTL
+// avoids hammering upstream. A daily-memo set expires sooner, with its memoranda.
+const NGA_CACHE_TTL = 86400;
 
 // In-memory fallback: serves stale data when both Redis and NGA are down
 let fallbackCache: GetCableHealthResponse | null = null;
@@ -164,7 +171,7 @@ interface Signal {
 // NGA fetch
 // ========================================================================
 
-async function fetchNgaWarnings(): Promise<NgaWarning[] | null> {
+async function fetchNgaWarnings(): Promise<NgaBroadcastWarningSet | null> {
   // Null on failure: don't poison the NGA cache with empty data.
   return fetchNgaBroadcastWarnings({ userAgent: CHROME_UA, timeoutMs: UPSTREAM_TIMEOUT_MS });
 }
@@ -462,9 +469,14 @@ async function loadCableHealth(): Promise<GetCableHealthResponse> {
   try {
     // Refresh by age while the previous canonical payload remains available to
     // health/bootstrap readers. The entire load is coalesced, including NGA cache hits.
-    const ngaData = await cachedFetchJson<NgaWarning[]>(NGA_CACHE_KEY, NGA_CACHE_TTL, fetchNgaWarnings);
-    if (ngaData !== null) {
-      const signals = processNgaSignals(ngaData);
+    const ngaData = await cachedFetchJson<NgaBroadcastWarningSet>(
+      NGA_CACHE_KEY,
+      (set) => ngaWarningSetTtlSeconds(set, NGA_CACHE_TTL),
+      fetchNgaWarnings,
+    );
+    // The cache TTL only approximates the memo deadline; a read can still land past it.
+    if (ngaData !== null && (ngaData.expiresAtMs === null || Date.now() < ngaData.expiresAtMs)) {
+      const signals = processNgaSignals(ngaData.warnings);
       const cables = computeHealthMap(signals);
       const result = { generatedAt: Date.now(), cables };
       await publishSnapshot(result);

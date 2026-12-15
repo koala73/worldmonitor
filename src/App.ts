@@ -69,7 +69,6 @@ import { isMissionPromptUrlEligible } from '@/services/mission-presets';
 import { scheduleOrbitalShareLink, takeOrbitalShareLink } from '@/app/orbital-share-link';
 import { openStockDeepLink } from '@/app/stock-deep-link';
 import { connectOrbitalLookupMap } from '@/services/orbital/lookup-host';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { overlayHistory, type OverlayId } from '@/utils/overlay-history';
 import type { ParsedMapUrlState } from '@/utils';
 import { markLcpDebug } from '@/utils/lcp-debug';
@@ -378,8 +377,8 @@ export class App {
     },
     isSignInReady: () => isClerkReady(),
     openSignIn: () => this.state.authModal?.open(),
-    openTrialConfirm: (userId) => {
-      void this.openDigestTrialConfirm(userId);
+    openTrialConfirm: (userId, source) => {
+      void this.openDigestTrialConfirm(userId, undefined, source ?? 's0');
     },
   });
   private unsubDigestTrialIntent: (() => void) | null = null;
@@ -389,7 +388,7 @@ export class App {
   private async openDigestTrialConfirm(
     userId: string,
     countryCode?: string,
-    source: 's0' | 'soft_wall' = 's0',
+    source: 's0' | 's1' | 'soft_wall' = 's0',
     beatId?: BeatId,
   ): Promise<void> {
     const reservation = this.digestTrialD0Reservation ?? reserveD0Prompt();
@@ -404,13 +403,15 @@ export class App {
       ({ mountSignupLifecycleOverlay } = await import('@/components/SignupLifecycleOverlay'));
     } catch (err) {
       console.warn('[signup-lifecycle] failed to load trial confirmation overlay', err);
-      if (source === 's0') this.digestTrialIntent.restore();
+      if (source === 's0' || source === 's1') this.digestTrialIntent.restore();
       this.digestTrialD0Reservation?.release();
       this.digestTrialD0Reservation = null;
       return;
     }
     // An account that already has (or had) a trial sees that, not a second offer.
-    const notice = await loadDigestTrialNotice(userId);
+    const notice = await (source === 's0'
+      ? loadDigestTrialNotice(userId)
+      : loadDigestTrialNotice(userId, source));
     if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
       this.digestTrialD0Reservation?.release();
       this.digestTrialD0Reservation = null;
@@ -418,7 +419,12 @@ export class App {
     }
     const emailVerified = getAuthState().user?.emailVerified === true;
     const overlay = mountSignupLifecycleOverlay({
-      mode: source === 'soft_wall' ? 'soft-wall-confirm' : 's0-confirm',
+      mode:
+        source === 'soft_wall'
+          ? 'soft-wall-confirm'
+          : source === 's1'
+            ? 's1-confirm'
+            : 's0-confirm',
       emailVerified,
       recentCountryCode: beatId ? null : (countryCode ?? getLastViewedCountry()?.code ?? null),
       recentBeatId: beatId ?? null,
@@ -1947,7 +1953,8 @@ export class App {
       waitForAisData: () => this.dataLoader.waitForAisData(),
       syncDataFreshnessWithLayers: () => this.dataLoader.syncDataFreshnessWithLayers(),
       applyPanelSettings: () => this.panelLayout.applyPanelSettings(),
-      applySavedPanelOrder: (panelOrder?: string[]) => this.panelLayout.applySavedPanelOrder(panelOrder),
+      applySavedPanelOrder: (panelOrder?: string[], bottomSet?: readonly string[]) =>
+        this.panelLayout.applySavedPanelOrder(panelOrder, bottomSet),
       stopLayerActivity: (layer) => this.dataLoader.stopLayerActivity(layer),
       mountLiveNewsIfReady: () => this.panelLayout.mountLiveNewsIfReady(),
       focusStorageFacility: (facilityId) => this.panelLayout.focusStorageFacility(facilityId),
@@ -1961,7 +1968,9 @@ export class App {
         return setInvestigationPinned(investigationId, true, SITE_VARIANT);
       },
       canUseFocus: () => this.panelLayout.canFocus(),
-      promptForFocus: () => this.panelLayout.promptForFocus(),
+      promptForFocus: (onComplete?: () => void) => this.panelLayout.promptForFocus(onComplete),
+      getActiveTabFocus: () => this.panelLayout.getActiveTabFocus(),
+      restoreActiveTabFocus: (scope) => this.panelLayout.restoreActiveTabFocus(scope),
       showFocusGate: () => this.panelLayout.showFocusGateNotice(),
       openCountryBrief: (code, name) => {
         const resolvedName = name || getCountryNameByCode(code) || code;
@@ -3247,7 +3256,7 @@ export class App {
     }
     this.pendingDeepLinkStoryCode = earlyParams.get('c') ?? null;
     this.pendingDeepLinkSearchQuery = readDashboardSearchQuery(window.location.search);
-    this.pendingOrbitalShareLink = ORBITAL_WATCH_ENABLED ? takeOrbitalShareLink() : null;
+    this.pendingOrbitalShareLink = takeOrbitalShareLink();
     connectOrbitalLookupMap(() => this.state.map);
     this.eventHandlers.setupUrlStateSync();
     if (import.meta.env.VITE_E2E === '1') {

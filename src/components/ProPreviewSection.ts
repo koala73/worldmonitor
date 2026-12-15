@@ -162,10 +162,12 @@ export class ProPreviewSection {
 
     if (state === 'dismissed') {
       this.stopViewedTracking();
+      this.element.classList.add('pro-preview--dismissed');
       replaceChildren(this.element, this.renderReopenChip());
       return;
     }
 
+    this.element.classList.remove('pro-preview--dismissed');
     this.armViewedTracking();
     replaceChildren(this.element, ...this.renderPreviewBody(state === 'anonymous'));
   }

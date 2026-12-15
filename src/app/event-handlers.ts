@@ -191,6 +191,7 @@ import {
 } from '@/app/responsive-zone-listener';
 import { stageVariantSelection } from '@/services/variant-panel-ownership';
 import { isMapUrlCentreClaimed, publishedMapCentre } from '@/app/orbital-map-focus';
+import type { TabScope } from '@/services/tab-focus';
 import { transferSourceGateOwnershipToUser as releaseSourceGateOwnership, stringSetsEqual } from '@/services/source-cap';
 
 /** Bound on each wait before the About-you card abstains for this load. */
@@ -369,7 +370,7 @@ export interface EventHandlerCallbacks {
    * reconciliation the `map` key needs.
    */
   applyPanelSettings: () => void;
-  applySavedPanelOrder?: (panelOrder?: string[]) => void;
+  applySavedPanelOrder?: (panelOrder?: string[], bottomSet?: readonly string[]) => void;
   stopLayerActivity?: (layer: keyof MapLayers) => void;
   mountLiveNewsIfReady?: () => void;
   isFreeTierFallbackActive?: () => boolean;
@@ -383,20 +384,36 @@ export interface EventHandlerCallbacks {
   /**
    * Dashboard focus (#10453). `canUseFocus`: this account may set a focus.
    * `promptForFocus`: open the focus editor on the active tab (the presets
-   * that ask for countries). `showFocusGate`: say a focus needs a plan this
-   * account does not have. All three route to PanelLayoutManager, which owns
-   * the tabs.
+   * that ask for countries), invoking `onComplete` after it closes or bails.
+   * `showFocusGate`: say a focus needs a plan this account does not have.
+   * All three route to PanelLayoutManager, which owns the tabs.
    */
   canUseFocus?: () => boolean;
-  promptForFocus?: () => void;
+  promptForFocus?: (onComplete?: () => void) => void;
+  getActiveTabFocus?: () => TabScope | null;
+  restoreActiveTabFocus?: (scope: TabScope | null) => void;
   showFocusGate?: () => void;
   openCountryBrief?: (code: string, name?: string) => void;
   openDigestTrialConfirm?: (
     userId: string,
     countryCode?: string,
-    source?: 's0' | 'soft_wall',
+    source?: 's0' | 's1' | 'soft_wall',
     beatId?: BeatId,
   ) => void;
+}
+
+interface MissionDashboardSnapshot {
+  panelSettings: Record<string, PanelConfig>;
+  mapLayers: MapLayers;
+  panelOrder: string[];
+  bottomPanelIds: string[];
+  presetId: string | null;
+  mapView: MapView;
+  mapZoom: number;
+  mapCenter: { lat: number; lon: number } | null;
+  timeRange: string;
+  hasTabFocus: boolean;
+  tabFocus: TabScope | null;
 }
 
 export class EventHandlerManager implements AppModule {
@@ -1898,7 +1915,32 @@ export class EventHandlerManager implements AppModule {
   private snapshotEffectiveBottomPanelIds(): string[] {
     const bottomSet = this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY + '-bottom-set');
     if (bottomSet) return bottomSet;
-    return this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY + '-bottom') ?? [];
+    const legacyBottom = this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY + '-bottom');
+    if (legacyBottom) return legacyBottom;
+    const bottomGrid = document.getElementById('mapBottomGrid');
+    if (!bottomGrid) return [];
+    return Array.from(bottomGrid.children)
+      .map((el) => (el as HTMLElement).dataset?.panel)
+      .filter((key): key is string => Boolean(key && key !== 'map'));
+  }
+
+  private snapshotLivePanelOrder(): string[] {
+    const stored = this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY);
+    if (stored && stored.length > 0) return stored;
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const containerId of ['panelsGrid', 'mapBottomGrid']) {
+      const container = document.getElementById(containerId);
+      if (!container) continue;
+      for (const el of Array.from(container.children)) {
+        const key = (el as HTMLElement).dataset?.panel;
+        if (!key || key === 'map' || seen.has(key)) continue;
+        seen.add(key);
+        ids.push(key);
+      }
+    }
+    if (ids.length > 0) return ids;
+    return Object.keys(this.ctx.panelSettings).filter((key) => key !== 'map');
   }
 
   private scheduleMissionDataRefresh(): void {
@@ -1986,6 +2028,8 @@ export class EventHandlerManager implements AppModule {
       showToast('This mission is not available on this dashboard.');
       return false;
     }
+    const priorSnapshot = this.snapshotMissionDashboardState();
+    const priorTabId = this.callbacks.getActiveTabId?.() ?? null;
     const mapLayers = this.filterMissionLayersForCurrentRenderer(applied.mapLayers);
     const previousMapLayers = { ...this.ctx.mapLayers };
 
@@ -2022,16 +2066,43 @@ export class EventHandlerManager implements AppModule {
     this.callbacks.syncDataFreshnessWithLayers();
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
-    showToast(`Mission preset applied: ${applied.preset.label}`);
+    const showAppliedUndoToast = () => {
+      if (this.ctx.isDestroyed) return;
+      this.showMissionUndoToast(`Mission preset applied: ${applied.preset.label}`, priorSnapshot, priorTabId);
+    };
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
     // A mission about countries asks which ones. Never from an agent (it must
     // not open a dialog the user did not ask for), and never for a plan that
-    // cannot set a focus: Country Watcher still applies for those.
-    if (source === 'user' && applied.preset.asksForCountries && canFocus) {
-      this.callbacks.promptForFocus?.();
+    // cannot set a focus: Track a Country still applies for those. Defer the
+    // Undo toast until the focus dialog closes so its timer does not expire
+    // behind the modal overlay.
+    if (source === 'user' && applied.preset.asksForCountries && canFocus && this.callbacks.promptForFocus) {
+      this.callbacks.promptForFocus(showAppliedUndoToast);
+    } else {
+      showAppliedUndoToast();
     }
     return true;
+  }
+
+  private showMissionUndoToast(
+    message: string,
+    priorSnapshot: MissionDashboardSnapshot,
+    priorTabId: string | null,
+  ): void {
+    const runUndo = () => {
+      if (this.ctx.isDestroyed) return;
+      if ((this.callbacks.getActiveTabId?.() ?? null) !== priorTabId) {
+        showToast('Switch back to the original tab to undo', 8000, { label: 'Undo', onClick: runUndo });
+        return;
+      }
+      this.restoreMissionDashboardState(priorSnapshot);
+      showToast('Previous layout restored');
+    };
+    showToast(message, 8000, {
+      label: 'Undo',
+      onClick: runUndo,
+    });
   }
 
   /**
@@ -2067,11 +2138,15 @@ export class EventHandlerManager implements AppModule {
       }
       const nextPresetId = loadStoredMissionPreset()?.id ?? null;
       const mapState = this.ctx.map?.getState();
+      const nextMapCenter = publishedMapCentre(this.ctx.map?.getCenter?.() ?? null, window.location.href);
+      const mapCenterChanged = snapshot.mapCenter?.lat !== nextMapCenter?.lat
+        || snapshot.mapCenter?.lon !== nextMapCenter?.lon;
       const changed = snapshot.presetId !== nextPresetId
         || JSON.stringify(snapshot.panelSettings) !== JSON.stringify(this.ctx.panelSettings)
         || JSON.stringify(snapshot.mapLayers) !== JSON.stringify(this.ctx.mapLayers)
         || snapshot.mapView !== (mapState?.view ?? snapshot.mapView)
         || snapshot.mapZoom !== (mapState?.zoom ?? snapshot.mapZoom)
+        || mapCenterChanged
         || snapshot.timeRange !== (mapState?.timeRange ?? snapshot.timeRange);
       return { changed, priorPresetId: snapshot.presetId };
     } catch (error) {
@@ -2080,45 +2155,32 @@ export class EventHandlerManager implements AppModule {
     }
   }
 
-  private snapshotMissionDashboardState(): {
-    panelSettings: Record<string, PanelConfig>;
-    mapLayers: MapLayers;
-    panelOrder: string[];
-    bottomPanelIds: string[];
-    presetId: string | null;
-    mapView: MapView;
-    mapZoom: number;
-    timeRange: string;
-  } {
+  private snapshotMissionDashboardState(): MissionDashboardSnapshot {
     const mapState = this.ctx.map?.getState();
+    const hasTabFocus = typeof this.callbacks.getActiveTabFocus === 'function';
+    const tabFocus = hasTabFocus ? (this.callbacks.getActiveTabFocus?.() ?? null) : null;
     return {
       panelSettings: structuredClone(this.ctx.panelSettings),
       mapLayers: { ...this.ctx.mapLayers },
-      panelOrder: this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY) ?? [],
+      panelOrder: this.snapshotLivePanelOrder(),
       bottomPanelIds: this.snapshotEffectiveBottomPanelIds(),
       presetId: loadStoredMissionPreset()?.id ?? null,
       mapView: (mapState?.view ?? 'global') as MapView,
       mapZoom: mapState?.zoom ?? 2,
+      mapCenter: publishedMapCentre(this.ctx.map?.getCenter?.() ?? null, window.location.href),
       timeRange: mapState?.timeRange ?? '7d',
+      hasTabFocus,
+      tabFocus: tabFocus ? structuredClone(tabFocus) : null,
     };
   }
 
-  private restoreMissionDashboardState(snapshot: {
-    panelSettings: Record<string, PanelConfig>;
-    mapLayers: MapLayers;
-    panelOrder: string[];
-    bottomPanelIds: string[];
-    presetId: string | null;
-    mapView: MapView;
-    mapZoom: number;
-    timeRange: string;
-  }): void {
+  private restoreMissionDashboardState(snapshot: MissionDashboardSnapshot): void {
     if (this.missionDataRefreshTimer) {
       window.clearTimeout(this.missionDataRefreshTimer);
       this.missionDataRefreshTimer = null;
     }
     const previousMapLayers = { ...this.ctx.mapLayers };
-    this.ctx.panelSettings = structuredClone(snapshot.panelSettings);
+    this.ctx.panelSettings = this.limitMissionPanels(structuredClone(snapshot.panelSettings));
     this.ctx.mapLayers = { ...snapshot.mapLayers };
     saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
@@ -2129,14 +2191,20 @@ export class EventHandlerManager implements AppModule {
       clearMissionPreset();
     }
     this.applyPanelSettings();
-    this.callbacks.applySavedPanelOrder?.();
+    this.callbacks.applySavedPanelOrder?.(snapshot.panelOrder, snapshot.bottomPanelIds);
     this.ctx.unifiedSettings?.refreshPanelToggles();
     this.ctx.map?.setLayers(this.ctx.mapLayers);
     this.applyMissionMapLayerTransitions(previousMapLayers, this.ctx.mapLayers);
     this.ctx.map?.setView(snapshot.mapView, snapshot.mapZoom);
+    if (snapshot.mapCenter) {
+      this.ctx.map?.setCenter?.(snapshot.mapCenter.lat, snapshot.mapCenter.lon, snapshot.mapZoom);
+    }
     this.ctx.map?.setTimeRange(snapshot.timeRange as '1h' | '6h' | '24h' | '48h' | '7d' | 'all');
     this.callbacks.mountLiveNewsIfReady?.();
     this.callbacks.syncDataFreshnessWithLayers();
+    if (snapshot.hasTabFocus) {
+      this.callbacks.restoreActiveTabFocus?.(snapshot.tabFocus ? structuredClone(snapshot.tabFocus) : null);
+    }
     this.syncUrlState();
     this.renderMissionPresetControl();
   }
@@ -2170,6 +2238,8 @@ export class EventHandlerManager implements AppModule {
   }
 
   private resetMissionPreset(): void {
+    const priorSnapshot = this.snapshotMissionDashboardState();
+    const priorTabId = this.callbacks.getActiveTabId?.() ?? null;
     const reset = resetMissionPresetState(
       this.ctx.panelSettings,
       this.getMissionDefaultLayers(),
@@ -2198,7 +2268,7 @@ export class EventHandlerManager implements AppModule {
     this.callbacks.syncDataFreshnessWithLayers();
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
-    showToast('Mission preset reset');
+    this.showMissionUndoToast('Mission preset reset', priorSnapshot, priorTabId);
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
   }

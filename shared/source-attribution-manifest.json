@@ -906,19 +906,10 @@
           "path": "api/_usage-telemetry.js"
         },
         {
-          "path": "scripts/deploy-error-canary.mjs"
-        },
-        {
           "path": "scripts/lib/llm-telemetry.cjs"
         },
         {
-          "path": "scripts/llm-error-monitor.mjs"
-        },
-        {
           "path": "scripts/seed-forecasts.mjs"
-        },
-        {
-          "path": "scripts/triage-agent-feedback.mjs"
         },
         {
           "path": "server/_shared/usage.ts"
@@ -3291,6 +3282,23 @@
       "attribution": "Citizen TV — headlines and publisher links.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "civil-protection-humanitarian-aid.ec.europa.eu",
+      "provider": "European Commission (DG ECHO / Civil Protection)",
+      "kind": "feed",
+      "observed": true,
+      "license": "European Commission reuse notice (Decision 2011/833/EU, CC BY 4.0); commercial reuse permitted with attribution.",
+      "attribution": "Credit European Commission DG ECHO and link to the original notice.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -6846,9 +6854,6 @@
           "path": "src/app/desktop-updater.ts"
         },
         {
-          "path": "src/services/analytics.ts"
-        },
-        {
           "path": "src/services/github-star-prompt-state.ts"
         },
         {
@@ -7436,6 +7441,12 @@
       "attribution": "Credit hub.arcgis.com and link to the original upstream API/dataset.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/seed-portwatch-disruptions.mjs"
+        },
+        {
+          "path": "scripts/seed-portwatch-port-activity.mjs"
+        },
         {
           "path": "scripts/seed-portwatch.mjs"
         }
@@ -10157,6 +10168,9 @@
       "attribution": "Credit news.google.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/lib/google-news-article-link.cjs"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         },
@@ -13455,6 +13469,20 @@
       ]
     },
     {
+      "host": "status.aarnet.edu.au",
+      "provider": "status.aarnet.edu.au",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit status.aarnet.edu.au and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/cable-evidence.ts"
+        }
+      ]
+    },
+    {
       "host": "status.circleci.com",
       "provider": "status.circleci.com",
       "kind": "operational-status",
@@ -15518,6 +15546,26 @@
       ]
     },
     {
+      "host": "us-east-1.aws.edge.axiom.co",
+      "provider": "us-east-1.aws.edge.axiom.co",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/deploy-error-canary.mjs"
+        },
+        {
+          "path": "scripts/llm-error-monitor.mjs"
+        },
+        {
+          "path": "scripts/triage-agent-feedback.mjs"
+        }
+      ]
+    },
+    {
       "host": "us.sentry.io",
       "provider": "Sentry error tracking",
       "kind": "structured",
@@ -16934,6 +16982,23 @@
       ]
     },
     {
+      "host": "www.bfmtv.com",
+      "provider": "BFMTV Police-Justice",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit BFMTV Police-Justice and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.bgs.ac.uk",
       "provider": "British Geological Survey World Mineral Statistics",
       "kind": "structured",
@@ -17279,6 +17344,23 @@
       "attribution": "Credit www.cbsnews.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.cert.cyber.gouv.fr",
+      "provider": "CERT-FR (ANSSI)",
+      "kind": "feed",
+      "observed": true,
+      "license": "Licence Ouverte / Open Licence v2.0 (Etalab); commercial reuse permitted with attribution.",
+      "attribution": "Credit CERT-FR (ANSSI) and link to the original advisory.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -18067,6 +18149,23 @@
       ]
     },
     {
+      "host": "www.dna.fr",
+      "provider": "Dernières Nouvelles d'Alsace",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Dernières Nouvelles d'Alsace and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.dnevnik.bg",
       "provider": "www.dnevnik.bg",
       "kind": "feed",
@@ -18105,6 +18204,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.e-stat.go.jp",
+      "provider": "e-Stat (Statistics Bureau of Japan)",
+      "kind": "structured",
+      "observed": true,
+      "license": "Government of Japan Standard Terms of Use (Version 2.0), commercial reuse with attribution, stated compatible with CC BY 4.0 (e-Stat terms of use, read 2026-12-15)",
+      "attribution": "Credit the Ministry of Internal Affairs and Communications (MIC) Retail Price Survey and link the e-Stat table. Tokyo ward area only.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/food-prices-adapters/mic.mjs"
         }
       ]
     },
@@ -18300,6 +18413,20 @@
       ]
     },
     {
+      "host": "www.enecho.meti.go.jp",
+      "provider": "www.enecho.meti.go.jp",
+      "kind": "structured",
+      "observed": true, "allowlist": "pragma: allowlist secret",
+      "license": "Public Data License 1.0 (PDL1.0), which the Digital Agency states is compatible with CC BY 4.0; attribution required (ANRE site terms, read 2026-12-15)",
+      "attribution": "Credit the Agency for Natural Resources and Energy (ANRE), Ministry of Economy, Trade and Industry, Japan, weekly service-station price survey, and link to https://www.enecho.meti.go.jp/statistics/petroleum_and_lpgas/pl007/results.html; prefecture and national figures are survey averages including consumption tax, and USD conversions are derived values.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/regional-energy-feeds.json"
+        }
+      ]
+    },
+    {
       "host": "www.engadget.com",
       "provider": "www.engadget.com",
       "kind": "feed",
@@ -18338,6 +18465,20 @@
       "references": [
         {
           "path": "scripts/_epdk-crude-imports.mjs"
+        }
+      ]
+    },
+    {
+      "host": "www.eppo.go.th",
+      "provider": "www.eppo.go.th",
+      "kind": "structured",
+      "observed": true,
+      "license": "Unconfirmed (no licence stated on the petroleum price statistic page or the daily workbook; checked 2026-12-07)",
+      "attribution": "Credit the Energy Policy and Planning Office (EPPO), Thailand, and link to https://www.eppo.go.th/energy-statistics/petroleum-price-statistic/; Bangkok reference retail prices.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/regional-energy-feeds.json"
         }
       ]
     },
@@ -19261,6 +19402,23 @@
       ]
     },
     {
+      "host": "www.ici.fr",
+      "provider": "ICI (France Bleu)",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit ICI (France Bleu) and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.idl-reporteros.pe",
       "provider": "www.idl-reporteros.pe",
       "kind": "feed",
@@ -19811,6 +19969,23 @@
       ]
     },
     {
+      "host": "www.ladepeche.fr",
+      "provider": "La Dépêche du Midi",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit La Dépêche du Midi and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.lanacion.com.ar",
       "provider": "www.lanacion.com.ar",
       "kind": "feed",
@@ -19987,6 +20162,23 @@
       "attribution": "Credit www.lepaystchad.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.leprogres.fr",
+      "provider": "Le Progrès",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Le Progrès and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -20706,6 +20898,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
           "path": "scripts/shared/news-catalog.json"
         }
       ]
@@ -21056,6 +21251,23 @@
       "attribution": "Credit www.oslobodjenje.ba and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.ouest-france.fr",
+      "provider": "Ouest-France",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Ouest-France and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -22264,6 +22476,23 @@
       ]
     },
     {
+      "host": "www.sudouest.fr",
+      "provider": "Sud Ouest",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Sud Ouest and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.sunnyskyz.com",
       "provider": "www.sunnyskyz.com",
       "kind": "feed",
@@ -23326,9 +23555,6 @@
         },
         {
           "path": "api/mcp/auth.ts"
-        },
-        {
-          "path": "api/mcp/checkout.ts"
         },
         {
           "path": "api/mcp/skill-extension/generated.ts"

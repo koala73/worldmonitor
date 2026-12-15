@@ -40,11 +40,9 @@ function redisPipelineMock(valuesByKey) {
   return async (url, init) => {
     assert.match(String(url), /\/pipeline$/);
     const pipeline = JSON.parse(init.body);
-    const results = pipeline.map(([verb, ...keys]) => (
-      verb === 'MGET'
-        ? { result: keys.map((key) => (valuesByKey[key] != null ? envelope(valuesByKey[key]) : null)) }
-        : { result: valuesByKey[keys[0]] != null ? envelope(valuesByKey[keys[0]]) : null }
-    ));
+    const results = pipeline.map(([, key]) => ({
+      result: valuesByKey[key] != null ? envelope(valuesByKey[key]) : null,
+    }));
     return new Response(JSON.stringify(results));
   };
 }

@@ -643,11 +643,11 @@ function openLoadedClerkSignIn(): void {
   clerkInstance?.openSignIn({ appearance: getAppearance() });
 }
 
-function openClerkSurface(action: 'open-sign-in' | 'open-sign-up'): void {
+function openClerkSurface(action: 'open-sign-in' | 'open-sign-up'): Promise<void> {
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
     if (typeof document !== 'undefined') showToast('Sign-in is not available in this build.', 6000);
-    return;
+    return Promise.resolve();
   }
   const open = action === 'open-sign-in'
     ? openLoadedClerkSignIn
@@ -682,13 +682,19 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up'): void {
   };
   if (clerkInstance) {
     openForRuntime();
-    return;
+    return Promise.resolve();
   }
   // Deferred-load fast path: user clicked before the idle callback fired.
   // Force the load, then open once the SDK is live so the click never
-  // silently no-ops.
-  void initClerk()
-    .then(openForRuntime)
+  // silently no-ops. The header offers Sign In before Clerk loads when no
+  // session cookie is visible (#12481); if the load reveals a session anyway,
+  // there is nothing to sign in to, and on desktop opening would start a
+  // browser sign-in for an account that is already signed in.
+  return initClerk()
+    .then(() => {
+      if (clerkInstance?.user) return;
+      openForRuntime();
+    })
     .catch(onFail('clerk-load-failed'));
 }
 
@@ -724,9 +730,9 @@ async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
   });
 }
 
-/** Open the Clerk sign-in modal. */
-export function openSignIn(): void {
-  openClerkSurface('open-sign-in');
+/** Open the Clerk sign-in modal. Resolves once it opened or failed visibly; never rejects. */
+export function openSignIn(): Promise<void> {
+  return openClerkSurface('open-sign-in');
 }
 
 function summarizeClerkHydrationError(err: unknown): { name: string; message: string } {
@@ -925,8 +931,8 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
  * first-class action rather than hiding it behind Clerk's sign-in
  * footer link.
  */
-export function openSignUp(): void {
-  openClerkSurface('open-sign-up');
+export function openSignUp(): Promise<void> {
+  return openClerkSurface('open-sign-up');
 }
 
 /**

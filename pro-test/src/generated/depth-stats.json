@@ -1,7 +1,7 @@
 {
   "mapLayers": 63,
-  "feeds": 981,
-  "providers": 1382,
+  "feeds": 990,
+  "providers": 1395,
   "alertOrigins": 5,
   "chokepoints": 13,
   "instabilityCountries": 31,
@@ -11,7 +11,7 @@
   "aiDatacenters": 469,
   "hotspots": 29,
   "stockExchanges": 29,
-  "mcpTools": 101,
+  "mcpTools": 100,
   "commands": 630,
   "languages": 28
 }

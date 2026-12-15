@@ -3,6 +3,7 @@ import { isFirstDataReported, reportFirstData } from '@/bootstrap/first-data-mar
 import { invokeTauri } from '../services/tauri-bridge';
 import { t } from '../services/i18n';
 import { type DomChild, h, replaceChildren, safeHtml as sanitizeHtmlFragment, setTrustedHtml, trustedHtml, type TrustedHtml } from '../utils/dom-utils';
+import { isModalOpen } from '@/utils/open-modal';
 import { safeHtmlToString, type SafeHtml } from '@/utils/sanitize';
 import { trackGateHit, trackLayoutCustomized, trackPanelGateClick } from '@/services/analytics';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
@@ -151,6 +152,13 @@ export class Panel {
   protected panelId: string;
   private abortController: AbortController = new AbortController();
   private tooltipCloseHandler: (() => void) | null = null;
+  private tooltipEl: HTMLElement | null = null;
+  private tooltipWrapper: HTMLElement | null = null;
+  private tooltipDismiss: (() => void) | null = null;
+  private tooltipKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
+  private tooltipViewportHandler: ((e?: Event) => void) | null = null;
+  private proPreviewEl: HTMLElement | null = null;
+  private static activeTooltipClose: (() => void) | null = null;
   private resizeHandle: HTMLElement | null = null;
   private isResizing = false;
   private startY = 0;
@@ -288,23 +296,113 @@ export class Panel {
     }
 
     if (options.infoTooltip) {
-      const infoBtn = h('button', { className: 'panel-info-btn', 'aria-label': t('components.panel.showMethodologyInfo') }, '?');
+      const infoBtn = h('button', {
+        type: 'button',
+        className: 'panel-info-btn',
+        'aria-label': t('components.panel.showMethodologyInfo'),
+        'aria-expanded': 'false',
+      }, '?');
 
-      const tooltip = h('div', { className: 'panel-info-tooltip' });
+      const tooltip = h('div', { className: 'panel-info-tooltip', role: 'tooltip' });
       tooltip.appendChild(sanitizeHtmlFragment(options.infoTooltip));
-
-      infoBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        tooltip.classList.toggle('visible');
-      });
-
-      this.tooltipCloseHandler = () => tooltip.classList.remove('visible');
-      document.addEventListener('click', this.tooltipCloseHandler);
 
       const infoWrapper = document.createElement('div');
       infoWrapper.className = 'panel-info-wrapper';
       infoWrapper.appendChild(infoBtn);
       infoWrapper.appendChild(tooltip);
+      this.tooltipEl = tooltip;
+      this.tooltipWrapper = infoWrapper;
+
+      const closeTooltip = (restoreFocus = false): void => {
+        if (!tooltip.classList.contains('visible')) return;
+        tooltip.classList.remove('visible', 'panel-info-tooltip--floating');
+        tooltip.style.left = '';
+        tooltip.style.top = '';
+        tooltip.style.removeProperty('--wm-panel-effective-scale');
+        infoBtn.setAttribute('aria-expanded', 'false');
+        if (tooltip.parentElement !== infoWrapper) {
+          infoWrapper.appendChild(tooltip);
+        }
+        this.removeTooltipListeners();
+        if (Panel.activeTooltipClose === closeTooltip) {
+          Panel.activeTooltipClose = null;
+        }
+        if (restoreFocus && infoBtn.isConnected && this.element.isConnected && !this.element.classList.contains('hidden')) {
+          infoBtn.focus();
+        }
+      };
+
+      this.tooltipDismiss = () => closeTooltip(false);
+
+      const openTooltip = (): void => {
+        if (Panel.activeTooltipClose && Panel.activeTooltipClose !== closeTooltip) {
+          Panel.activeTooltipClose();
+        }
+        const effectiveScale = getComputedStyle(this.element).getPropertyValue('--wm-panel-effective-scale').trim();
+        if (effectiveScale) {
+          tooltip.style.setProperty('--wm-panel-effective-scale', effectiveScale);
+        }
+        tooltip.classList.add('panel-info-tooltip--floating');
+        document.body.appendChild(tooltip);
+        const btnRect = infoBtn.getBoundingClientRect();
+        const tipRect = tooltip.getBoundingClientRect();
+        const margin = 12;
+        const maxLeft = Math.max(margin, window.innerWidth - tipRect.width - margin);
+        const left = Math.min(Math.max(margin, btnRect.left + btnRect.width / 2 - tipRect.width / 2), maxLeft);
+        const belowTop = btnRect.bottom + 8;
+        const fitsBelow = belowTop + tipRect.height + margin <= window.innerHeight;
+        const top = fitsBelow
+          ? belowTop
+          : Math.max(margin, btnRect.top - tipRect.height - 8);
+        tooltip.style.left = `${Math.round(left)}px`;
+        tooltip.style.top = `${Math.round(top)}px`;
+        tooltip.classList.add('visible');
+        infoBtn.setAttribute('aria-expanded', 'true');
+        Panel.activeTooltipClose = closeTooltip;
+
+        this.tooltipCloseHandler = (ev?: MouseEvent) => {
+          const target = ev?.target as Node | null;
+          if (target && (tooltip.contains(target) || infoBtn.contains(target))) return;
+          closeTooltip(false);
+        };
+        this.tooltipKeydownHandler = (ev: KeyboardEvent) => {
+          if (ev.key !== 'Escape') return;
+          if (isModalOpen(document)) {
+            closeTooltip(false);
+            return;
+          }
+          ev.stopImmediatePropagation();
+          ev.stopPropagation();
+          closeTooltip(true);
+        };
+        this.tooltipViewportHandler = (ev?: Event) => {
+          if (ev?.type === 'scroll') {
+            const target = ev.target;
+            if (target instanceof Node && tooltip.contains(target)) return;
+            const affectsAnchor = target === window
+              || target === document
+              || target === document.documentElement
+              || target === document.body
+              || (target instanceof Node && target.contains(infoBtn));
+            if (!affectsAnchor) return;
+          }
+          closeTooltip(false);
+        };
+        document.addEventListener('click', this.tooltipCloseHandler);
+        document.addEventListener('keydown', this.tooltipKeydownHandler, true);
+        window.addEventListener('resize', this.tooltipViewportHandler);
+        window.addEventListener('scroll', this.tooltipViewportHandler, true);
+      };
+
+      infoBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (tooltip.classList.contains('visible')) {
+          closeTooltip(false);
+        } else {
+          openTooltip();
+        }
+      });
+
       headerLeft.appendChild(infoWrapper);
     }
 
@@ -929,6 +1027,7 @@ export class Panel {
 
   private _applyCollapsed(btn: HTMLButtonElement, collapsed: boolean): void {
     this._collapsed = collapsed;
+    if (collapsed) this.tooltipDismiss?.();
     this.content.style.display = collapsed ? 'none' : '';
     this.element.classList.toggle('panel-collapsed', collapsed);
     // Collapsing can change the CSS row span (#8276), so refresh the separator.
@@ -1511,7 +1610,7 @@ export class Panel {
   // the locked-state CTA. The cache is cleared by unlockPanel on restore.
   private _snapshotContentForRestore(): void {
     if (this._savedContent !== null) return;
-    this._savedContent = Array.from(this.content.childNodes);
+    this._savedContent = Array.from(this.content.childNodes).filter((node) => node !== this.proPreviewEl);
     this.snapshotPrincipal = this.contentPrincipal;
   }
 
@@ -1606,6 +1705,35 @@ export class Panel {
     }
   }
 
+  public getContentHost(): HTMLElement {
+    return this.content;
+  }
+
+  public setProPreviewElement(el: HTMLElement | null): void {
+    const prev = this.proPreviewEl;
+    if (prev && prev !== el && this._savedContent) {
+      this._savedContent = this._savedContent.filter((node) => node !== prev);
+    }
+    this.proPreviewEl = el;
+    this.reattachProPreview();
+  }
+
+  private captureProPreviewFocus(): HTMLElement | null {
+    if (!this.proPreviewEl) return null;
+    const active = document.activeElement;
+    return active instanceof HTMLElement && this.proPreviewEl.contains(active) ? active : null;
+  }
+
+  private reattachProPreview(focused: HTMLElement | null = null): void {
+    if (!this.proPreviewEl || this._locked) return;
+    if (this.proPreviewEl.parentElement !== this.content || this.content.lastElementChild !== this.proPreviewEl) {
+      this.content.appendChild(this.proPreviewEl);
+    }
+    if (focused && focused.isConnected && document.activeElement !== focused) {
+      focused.focus({ preventScroll: true });
+    }
+  }
+
   /**
    * The raw content primitive. It deliberately does NOT touch the error state:
    * `showError` / `showRetrying` set the badge and then paint through here, so
@@ -1629,7 +1757,9 @@ export class Panel {
     // This does not self-cancel the debounce: `setContentImmediate` writes via
     // `setTrustedHtml` and never routes through here.
     this.cancelPendingContentWrite();
+    const previewFocus = this.captureProPreviewFocus();
     replaceChildren(this.content, ...children);
+    this.reattachProPreview(previewFocus);
     this.invalidateCommittedHtml();
   }
 
@@ -1679,7 +1809,9 @@ export class Panel {
     this.clearErrorState();
     if (this._locked) return;
     this.cancelPendingContentWrite();
+    const previewFocus = this.captureProPreviewFocus();
     setTrustedHtml(this.content, html);
+    this.reattachProPreview(previewFocus);
     this.invalidateCommittedHtml();
   }
 
@@ -1753,8 +1885,12 @@ export class Panel {
     const afterUpdate = this.pendingContentCallback;
     this.pendingContentCallback = null;
     if (this.lastCommittedHtml !== html) {
+      const previewFocus = this.captureProPreviewFocus();
       setTrustedHtml(this.content, trustedHtml(html, 'legacy direct innerHTML migration'));
       this.lastCommittedHtml = html;
+      this.reattachProPreview(previewFocus);
+    } else {
+      this.reattachProPreview();
     }
     afterUpdate?.();
   }
@@ -1765,6 +1901,7 @@ export class Panel {
   }
 
   public hide(): void {
+    this.tooltipDismiss?.();
     this.element.classList.add('hidden');
     this.beatSoftWall?.refresh();
   }
@@ -1939,6 +2076,22 @@ export class Panel {
     return error instanceof DOMException && error.name === 'AbortError';
   }
 
+  private removeTooltipListeners(): void {
+    if (this.tooltipCloseHandler) {
+      document.removeEventListener('click', this.tooltipCloseHandler);
+      this.tooltipCloseHandler = null;
+    }
+    if (this.tooltipKeydownHandler) {
+      document.removeEventListener('keydown', this.tooltipKeydownHandler, true);
+      this.tooltipKeydownHandler = null;
+    }
+    if (this.tooltipViewportHandler) {
+      window.removeEventListener('resize', this.tooltipViewportHandler);
+      window.removeEventListener('scroll', this.tooltipViewportHandler, true);
+      this.tooltipViewportHandler = null;
+    }
+  }
+
   public destroy(): void {
     this.destroyed = true;
     this.stopGateViewObserver();
@@ -1977,10 +2130,15 @@ export class Panel {
     // for the lifetime of the Panel instance. PR #3814 review (Greptile P2).
     this._savedContent = null;
 
-    if (this.tooltipCloseHandler) {
-      document.removeEventListener('click', this.tooltipCloseHandler);
-      this.tooltipCloseHandler = null;
+    this.tooltipDismiss?.();
+    this.tooltipDismiss = null;
+    this.removeTooltipListeners();
+    if (this.tooltipEl && this.tooltipWrapper && this.tooltipEl.parentElement !== this.tooltipWrapper) {
+      this.tooltipEl.remove();
     }
+    this.tooltipEl = null;
+    this.tooltipWrapper = null;
+    this.proPreviewEl = null;
     this.removeRowTouchDocumentListeners();
     if (this.onTouchMove) {
       this.onTouchMove = null;

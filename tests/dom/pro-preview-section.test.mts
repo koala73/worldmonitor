@@ -232,19 +232,23 @@ describe('teardown', () => {
 describe('dismissal (R8)', () => {
   it('persists across instances and reopens only on explicit interaction', () => {
     const first = makeSection();
+    expect(first.getElement().classList.contains('pro-preview--dismissed')).toBe(false);
     const dismiss = first.getElement().querySelector('.pro-preview__dismiss') as HTMLButtonElement;
     expect(dismiss.getAttribute('aria-label')).toBe('Dismiss Pro preview');
     dismiss.click();
     expect(analytics.trackProPreviewDismissed).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel');
+    expect(first.getElement().classList.contains('pro-preview--dismissed')).toBe(true);
     expect(first.getElement().querySelector('.pro-preview__reopen')).not.toBeNull();
 
     // Simulated reload: a fresh instance sees the persisted dismissal.
     const second = makeSection();
     const el = second.getElement();
+    expect(el.classList.contains('pro-preview--dismissed')).toBe(true);
     expect(el.querySelector('.pro-preview__cta')).toBeNull();
     const reopen = el.querySelector('.pro-preview__reopen') as HTMLButtonElement;
     expect(reopen).not.toBeNull();
     reopen.click();
+    expect(el.classList.contains('pro-preview--dismissed')).toBe(false);
     expect(el.querySelector('.pro-preview__cta')?.textContent).toBe('Upgrade to Pro');
   });
 

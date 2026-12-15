@@ -77,7 +77,7 @@ const ALLOWED_COMMANDS = new Set([
   // EXPIREAT sets the same TTL EXPIRE does, from an absolute time. The air
   // traffic series pins each day hash to day end plus its retention.
   'TTL', 'EXPIRE', 'EXPIREAT', 'PEXPIRE', 'EXISTS', 'TYPE',
-  'HGET', 'HSET', 'HSETNX', 'HINCRBY', 'HDEL', 'HGETALL', 'HMGET', 'HMSET', 'HKEYS', 'HVALS', 'HEXISTS', 'HLEN',
+  'HGET', 'HSET', 'HSETNX', 'HINCRBY', 'HDEL', 'HGETALL', 'HSCAN', 'HMGET', 'HMSET', 'HKEYS', 'HVALS', 'HEXISTS', 'HLEN',
   'LPUSH', 'RPUSH', 'LPOP', 'RPOP', 'LRANGE', 'LLEN', 'LTRIM', 'LREM',
   'SADD', 'SREM', 'SMEMBERS', 'SISMEMBER', 'SCARD',
   // SSCAN is key-scoped set iteration; SMEMBERS already dumps the same set.
@@ -237,19 +237,6 @@ const RSS_FEED_RENEW_SCRIPT = [
   'local ok, entry = pcall(cjson.decode, current)',
   "if not ok or type(entry) ~= 'table' or entry.parsedAt ~= tonumber(ARGV[1]) then return 0 end",
   "redis.call('SET', KEYS[1], ARGV[2], 'PXAT', ARGV[3])",
-  'return 1',
-].join('\n');
-
-// PINNED COPY of shared/rss-feed-renew-script.mjs. A failed background retry
-// stores a feed failure again only while Redis still holds the failure it read,
-// so it cannot replace a healthy parse another build stored meanwhile.
-const RSS_FEED_FAILURE_RENEW_SCRIPT = [
-  "local current = redis.call('GET', KEYS[1])",
-  'if not current then return 0 end',
-  'local ok, entry = pcall(cjson.decode, current)',
-  "if not ok or type(entry) ~= 'table' or type(entry.attempt) ~= 'table' then return 0 end",
-  "if type(entry.attempt.failure) ~= 'string' or entry.retryAt ~= tonumber(ARGV[1]) then return 0 end",
-  "redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])",
   'return 1',
 ].join('\n');
 
@@ -744,6 +731,16 @@ const SEED_LOCK_RENEW_SCRIPT = [
   "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
   "return {1, ''}",
 ].join('\n');
+const SEED_LOCK_FENCED_PAIR_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  "if current ~= ARGV[1] then return {0, current or ''} end",
+  "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
+  "redis.call('MSET', KEYS[2], ARGV[3], KEYS[3], ARGV[4])",
+  "redis.call('EXPIRE', KEYS[2], ARGV[5])",
+  "redis.call('EXPIRE', KEYS[3], ARGV[5])",
+  "return {1, ''}",
+].join('\n');
+
 const SEED_LOCK_FENCED_SET_SCRIPT = [
   "local current = redis.call('GET', KEYS[1])",
   'if current ~= ARGV[1] then',
@@ -1117,7 +1114,59 @@ const DIGEST_DELIVERY_CLAIM_SCRIPT = [
   "",
 ].join('\n');
 
+const READ_REPORTS_SCRIPT = [
+  "",
+  "local key, prefix = KEYS[1], ARGV[1]",
+  "if redis.call('HLEN', key) > 8192 then return redis.error_reply('too many reports') end",
+  "local rows, bytes = {}, 0",
+  "local limit = prefix == '' and 4194304 or 419430",
+  "for _, field in ipairs(redis.call('HKEYS', key)) do",
+  "  if string.sub(field, 1, #prefix) == prefix then",
+  "    bytes = bytes + #field + redis.call('HSTRLEN', key, field)",
+  "    if bytes > limit then return redis.error_reply('report bucket too large') end",
+  "    table.insert(rows, field)",
+  "    table.insert(rows, redis.call('HGET', key, field))",
+  "  end",
+  "end",
+  "return rows",
+].join('\n');
+const WRITE_REPORTS_SCRIPT = [
+  "",
+  "local key = KEYS[1]",
+  "local prefix = string.match(ARGV[1], '^[^:]+:')",
+  "if not prefix or #ARGV % 3 ~= 0 then return redis.error_reply('invalid reports') end",
+  "local count = redis.call('HLEN', key)",
+  "if count > 8192 then return redis.error_reply('too many reports') end",
+  "local bytes, total = 0, 0",
+  "for _, field in ipairs(redis.call('HKEYS', key)) do",
+  "  local size = #field + redis.call('HSTRLEN', key, field)",
+  "  total = total + size",
+  "  if string.sub(field, 1, #prefix) == prefix then bytes = bytes + size end",
+  "end",
+  "local other = total - bytes",
+  "for i = 1, #ARGV, 3 do",
+  "  local field = ARGV[i]",
+  "  if string.sub(field, 1, #prefix) ~= prefix then return redis.error_reply('mixed sources') end",
+  "  bytes = bytes + #ARGV[i+1] - redis.call('HSTRLEN', key, field)",
+  "  if redis.call('HEXISTS', key, field) == 0 then bytes = bytes + #field; count = count + 1 end",
+  "end",
+  "if count > 8192 or bytes > 419430 or other + bytes > 4194304 then return redis.error_reply('report source budget exceeded') end",
+  "redis.call('HPEXPIREAT', key, ARGV[3], 'FIELDS', 1, '')",
+  "for i = 1, #ARGV, 3 do",
+  "  local field, value, deadline = ARGV[i], ARGV[i+1], ARGV[i+2]",
+  "  redis.call('HSET', key, field, value)",
+  "  local result = redis.pcall('HPEXPIREAT', key, deadline, 'FIELDS', 1, field)",
+  "  if result.err or (result[1] ~= 1 and result[1] ~= 2) then",
+  "    redis.call('HDEL', key, field)",
+  "    return redis.error_reply('report field expiry failed')",
+  "  end",
+  "end",
+  "return 1",
+].join('\n');
+
 const ALLOWED_EVAL_SCRIPTS = new Set([
+  READ_REPORTS_SCRIPT,
+  WRITE_REPORTS_SCRIPT,
   DIGEST_DELIVERY_CLAIM_SCRIPT,
   TENDER_RECEIPT_UPSERT_SCRIPT,
   HISTORY_COST_UPDATE_SCRIPT,
@@ -1129,13 +1178,13 @@ const ALLOWED_EVAL_SCRIPTS = new Set([
   LEGACY_COMPARE_AND_DELETE_SCRIPT,
   SEED_LOCK_RENEW_SCRIPT,
   SEED_LOCK_FENCED_SET_SCRIPT,
+  SEED_LOCK_FENCED_PAIR_SCRIPT,
   CABLE_HEALTH_REPAIR_SCRIPT,
   WEBHOOK_OWNER_INDEX_REMOVE_EXPIRED_SCRIPT,
   SOURCE_RETRY_CLAIM_SCRIPT,
   DIGEST_LASTGOOD_PUBLISH_SCRIPT,
   STORY_ALIAS_PUBLISH_SCRIPT,
   RSS_FEED_RENEW_SCRIPT,
-  RSS_FEED_FAILURE_RENEW_SCRIPT,
   MCP_QUOTA_RESERVE_SCRIPT,
   RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT,
   RESERVE_FREE_ACCOUNT_ALLOWANCE_V2_SCRIPT,

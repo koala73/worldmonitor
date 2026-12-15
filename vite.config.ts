@@ -646,6 +646,7 @@ function sebufApiPlugin(): Plugin {
       webcamServerMod, webcamHandlerMod,
       orbitalServerMod, orbitalHandlerMod,
       investigationsServerMod, investigationsHandlerMod,
+      incidentsServerMod, incidentsHandlerMod,
     ] = await Promise.all([
         import('./server/router'),
         import('./server/cors'),
@@ -730,6 +731,8 @@ function sebufApiPlugin(): Plugin {
         import('./server/worldmonitor/orbital/v1/handler'),
         import('./src/generated/server/worldmonitor/investigations/v1/service_server'),
         import('./server/worldmonitor/investigations/v1/handler'),
+        import('./src/generated/server/worldmonitor/incidents/v1/service_server'),
+        import('./server/worldmonitor/incidents/v1/handler'),
       ]);
 
     const serverOptions = {
@@ -777,6 +780,7 @@ function sebufApiPlugin(): Plugin {
       ...webcamServerMod.createWebcamServiceRoutes(webcamHandlerMod.webcamHandler, serverOptions),
       ...orbitalServerMod.createOrbitalServiceRoutes(orbitalHandlerMod.orbitalHandler, serverOptions),
       ...investigationsServerMod.createInvestigationsServiceRoutes(investigationsHandlerMod.investigationsHandler, serverOptions),
+      ...incidentsServerMod.createIncidentsServiceRoutes(incidentsHandlerMod.incidentsHandler, serverOptions),
     ];
     cachedCorsMod = corsMod;
     return routerMod.createRouter(allRoutes);

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const {
   trackAnalystEntryClick,
+  completeEntry,
   overlayOpenCancelable,
   overlayClose,
   overlaySubscribe,
@@ -17,8 +18,10 @@ const {
       overlaySubscribers.delete(listener);
     };
   });
+  const completeEntry = vi.fn();
   return {
-    trackAnalystEntryClick: vi.fn(),
+    completeEntry,
+    trackAnalystEntryClick: vi.fn(() => completeEntry),
     cancelHandle,
     overlayOpenCancelable: vi.fn((_name: string, _onClose: (origin: string) => void) => ({ cancel: cancelHandle })),
     overlayClose: vi.fn(),
@@ -31,6 +34,7 @@ const {
 });
 
 vi.mock('@/services/analytics', () => ({
+  ANALYTICS_OPT_IN_EVENT: 'wm:analytics-opt-in',
   trackAnalystEntryClick,
 }));
 
@@ -62,6 +66,7 @@ function makeGridWithAnalystPanel() {
     getElement: () => panelEl,
     show: vi.fn(),
     focusInput: vi.fn(),
+    setEntrySurface: vi.fn(),
     submitBriefQuery: vi.fn(),
   };
 
@@ -74,11 +79,46 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     document.body.className = '';
     sessionStorage.clear();
     trackAnalystEntryClick.mockClear();
+    completeEntry.mockClear();
     overlayOpenCancelable.mockClear();
     overlayClose.mockClear();
     overlaySubscribe.mockClear();
     overlaySubscribers.clear();
     cancelHandle.mockClear();
+  });
+
+  it('only reports a visible launcher and rechecks when playback or TV mode ends', async () => {
+    const surfaces: Array<string | null> = [];
+    const hud = new AnalystFloatingHud({
+      getVariant: () => 'full',
+      getActiveSourceCount: () => 0,
+      isPro: () => false,
+      getTier: () => 'anonymous',
+      resolvePanel: async () => null,
+      onLauncherAvailabilityChange: () => surfaces.push(hud.getLauncherSurface()),
+    });
+    const launcher = hud.getDockElement();
+    document.body.append(launcher);
+    try {
+      expect(hud.getLauncherSurface()).toBe('floating-hud');
+      // Simulate the CSS renderer's response to the mode attributes.
+      launcher.style.display = 'none';
+      document.body.classList.add('playback-mode');
+      await vi.waitFor(() => expect(surfaces).toEqual([null]));
+      document.documentElement.setAttribute('data-tv-mode', 'true');
+      document.body.classList.remove('playback-mode');
+      expect(hud.getLauncherSurface()).toBeNull();
+      await vi.waitFor(() => expect(surfaces.length).toBeGreaterThan(1));
+      expect(surfaces[surfaces.length - 1]).toBeNull();
+      launcher.style.display = '';
+      document.documentElement.removeAttribute('data-tv-mode');
+      await vi.waitFor(() => expect(surfaces[surfaces.length - 1]).toBe('floating-hud'));
+      window.dispatchEvent(new Event('wm:analytics-opt-in'));
+      expect(surfaces.slice(-2)).toEqual(['floating-hud', 'floating-hud']);
+    } finally {
+      document.documentElement.removeAttribute('data-tv-mode');
+      hud.destroy();
+    }
   });
 
   it('declares blocking reload policy, docks in place for free visitors, preserves grid marker, and reconciles via onAfterRestore on Escape', async () => {
@@ -131,6 +171,10 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       tier: 'free',
     });
 
+    expect(completeEntry).toHaveBeenCalledTimes(1);
+    expect(completeEntry).toHaveBeenCalledWith('succeeded');
+    expect(handle.setEntrySurface).toHaveBeenLastCalledWith('floating-hud');
+
     // Stacked modal above floating window must swallow Escape without closing the analyst window.
     const stackedModal = document.createElement('div');
     stackedModal.setAttribute('aria-modal', 'true');
@@ -146,6 +190,7 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     expect(panelEl.classList.contains('analyst-panel-docked')).toBe(false);
     expect(panelEl.classList.contains('hidden')).toBe(false);
     expect(onAfterRestore).toHaveBeenCalledWith(panelEl);
+    expect(handle.setEntrySurface).toHaveBeenLastCalledWith('grid');
     expect(Array.from(grid.children)).toEqual([before, panelEl, after]);
 
     hud.destroy();
@@ -263,6 +308,64 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     expect(sessionStorage.getItem('wm-analyst-hud-tucked')).toBeNull();
 
     hud.destroy();
+  });
+
+  it('reports the newly mounted launcher surface on breakpoint changes while closed', () => {
+    const originalMatchMedia = window.matchMedia;
+    let mobile = false;
+    const media = new EventTarget();
+    Object.defineProperty(media, 'matches', { get: () => mobile });
+    window.matchMedia = vi.fn().mockReturnValue(media);
+    const onLauncherAvailabilityChange = vi.fn();
+    const hud = new AnalystFloatingHud({
+      getVariant: () => 'full',
+      isPro: () => false,
+      getTier: () => 'free',
+      resolvePanel: async () => null,
+      onLauncherAvailabilityChange,
+    });
+
+    try {
+      document.body.append(hud.getDockElement(), hud.getMobileStripElement());
+      expect(hud.getLauncherSurface()).toBe('floating-hud');
+      mobile = true;
+      media.dispatchEvent(new Event('change'));
+      expect(hud.getIsOpen()).toBe(false);
+      expect(onLauncherAvailabilityChange).toHaveBeenCalledTimes(1);
+      expect(hud.getLauncherSurface()).toBe('mobile-strip');
+      hud.destroy();
+      media.dispatchEvent(new Event('change'));
+      expect(onLauncherAvailabilityChange).toHaveBeenCalledTimes(1);
+    } finally {
+      hud.destroy();
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('completes cancelled opens before their resolver settles', async () => {
+    const { handle } = makeGridWithAnalystPanel();
+    const resolvers: Array<(panel: typeof handle) => void> = [];
+    const hud = new AnalystFloatingHud({
+      getVariant: () => 'full',
+      isPro: () => false,
+      getTier: () => 'free',
+      resolvePanel: () => new Promise((resolve) => resolvers.push(resolve)),
+    });
+    document.body.append(hud.getDockElement(), hud.getWindowElement());
+
+    const first = hud.open({ surface: 'floating-hud' });
+    hud.close();
+    expect(completeEntry.mock.calls).toEqual([['cancelled']]);
+
+    const second = hud.open({ surface: 'mobile-strip' });
+    const third = hud.open({ surface: 'command-palette' });
+    expect(completeEntry.mock.calls).toEqual([['cancelled'], ['cancelled']]);
+    hud.destroy();
+    expect(completeEntry.mock.calls).toEqual([['cancelled'], ['cancelled'], ['cancelled']]);
+
+    for (const resolve of resolvers) resolve(handle);
+    await expect(Promise.all([first, second, third])).resolves.toEqual([false, false, false]);
+    expect(completeEntry).toHaveBeenCalledTimes(3);
   });
 
   it('syncs aria-modal, focus trap, and overlayHistory when crossing 768px while open, and follows moved dock markers', async () => {
@@ -440,6 +543,7 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     const dispatcher = createDispatcher();
     try {
       expect(await dispatcher.selectProgrammaticMatch(match)).toBe(false);
+      expect(completeEntry).toHaveBeenLastCalledWith('failed');
     } finally {
       window.removeEventListener('wm:open-analyst', failListener);
       failingHud.destroy();
@@ -479,6 +583,7 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       expect(slowHud.getIsOpen()).toBe(false);
       resolveSlow(handle);
       await Promise.resolve();
+      expect(completeEntry).toHaveBeenLastCalledWith('cancelled');
       expect(slowHud.getIsOpen()).toBe(false);
       expect(slowHud.getWindowElement().contains(slowPanelEl)).toBe(false);
     } finally {

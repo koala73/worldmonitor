@@ -98,6 +98,7 @@ import {
   RESERVOIR_ALERT_BELOW_PERCENT_MIN,
   RESERVOIR_ALERT_EVENT_TYPE,
   INTELLIGENCE_FINDING_EVENT_TYPE,
+  INCIDENT_UPDATE_EVENT_TYPE,
   RESERVOIR_ALERT_RESERVOIRS_MAX,
   type ReservoirAlertSettings,
   type RuleEnabledIntent,
@@ -119,6 +120,17 @@ const CHOKEPOINT_DISRUPTION_EVENT_TYPE = 'chokepoint_disruption';
 // Opt-in watched-site alerts, scoped by alertRules.orbitalSites (empty → none).
 const ORBITAL_WINDOW_EVENT_TYPE = 'orbital_imaging_window';
 const ORBITAL_CHANGE_EVENT_TYPE = 'orbital_site_change';
+// Event types toggled directly by checkboxes in the settings UI. Any other
+// event type already stored on the rule (such as API-managed `incident_update`
+// webhooks) must be preserved when saving unrelated settings in the dashboard.
+const UI_MANAGED_EVENT_TYPES = new Set<string>([
+  RESERVOIR_ALERT_EVENT_TYPE,
+  INTELLIGENCE_FINDING_EVENT_TYPE,
+  WATCHLIST_STORY_EVENT_TYPE,
+  CHOKEPOINT_DISRUPTION_EVENT_TYPE,
+  ORBITAL_WINDOW_EVENT_TYPE,
+  ORBITAL_CHANGE_EVENT_TYPE,
+]);
 
 type ReservoirOption = { id: string; name: string; country: string };
 let reservoirOptions: Promise<ReservoirOption[]> | null = null;
@@ -1860,7 +1872,13 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         // Reservoir level alert: the toggle is the opt-in; OFF clears the reservoir list.
         const reservoirOn = isPro && (reservoirEl?.checked ?? false);
         const findingsOn = isPro && (findingEl?.checked ?? false);
+        const preservedEventTypes = Array.from(new Set(
+          (watchlistRule?.eventTypes ?? []).filter(
+            (type) => !UI_MANAGED_EVENT_TYPES.has(type) && (isPro || type !== INCIDENT_UPDATE_EVENT_TYPE),
+          ),
+        ));
         const eventTypes = [
+          ...preservedEventTypes,
           ...(reservoirOn ? [RESERVOIR_ALERT_EVENT_TYPE] : []),
           ...(findingsOn ? [INTELLIGENCE_FINDING_EVENT_TYPE] : []),
           ...(watchlistOn ? [WATCHLIST_STORY_EVENT_TYPE] : []),

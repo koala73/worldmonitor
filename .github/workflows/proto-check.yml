@@ -25,6 +25,7 @@ env:
     scripts/generate-scorecard-edge-mirrors.mjs
     scripts/lib/main-module.mjs
     scripts/lib/openapi-codegen.mjs
+    scripts/lib/redis-byte-meter.cjs
     scripts/openapi-inject-async-jobs.mjs
     scripts/openapi-inject-billing-verification.mjs
     scripts/openapi-inject-china-corridors.mjs
@@ -59,6 +60,7 @@ env:
     server/_shared/cache-contract.ts
     server/_shared/client-ip.ts
     server/_shared/country-history-access.ts
+    server/_shared/incident-access.ts
     server/_shared/deprecation-policy.ts
     server/_shared/desktop-key-meter.ts
     server/_shared/desktop-key-principal.ts
@@ -289,9 +291,17 @@ jobs:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
 
+      # Restore-only: go-tools-cache.yml writes this key on main (#12525, #12526).
+      - name: Restore buf BSR module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: buf-cache-${{ runner.os }}-${{ hashFiles('proto/buf.lock') }}
+
       - name: Install buf
         run: |
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          echo "BUF_CACHE_DIR=$HOME/.cache/buf" >> "$GITHUB_ENV"
           export PATH="$(go env GOPATH)/bin:$PATH"
           make install-buf
         env:
@@ -359,6 +369,13 @@ jobs:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
 
+      # Restore-only: go-tools-cache.yml writes this key on main (#12525, #12526).
+      - name: Restore buf BSR module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: buf-cache-${{ runner.os }}-${{ hashFiles('proto/buf.lock') }}
+
       # Fork-controlled make can write GITHUB_PATH or GITHUB_ENV. GitHub
       # applies those files to later steps, so a fake git could hide drift.
       # Capture trusted make/git first, then keep install, generate, and the
@@ -394,8 +411,29 @@ jobs:
           GO_BIN="$(go env GOPATH)/bin"
           echo "$GO_BIN" >> "$GITHUB_PATH"
           export PATH="$GO_BIN:$PATH"
+          export BUF_CACHE_DIR="$HOME/.cache/buf"
           "$MAKE_BIN" install-buf install-plugins
-          "$MAKE_BIN" generate
+          run_make_generate_with_retry() {
+            local attempt=1 status=0 delay="${BUF_RETRY_DELAY_SECONDS:-5}" out
+            while true; do
+              if out=$("$MAKE_BIN" generate 2>&1); then
+                printf '%s\n' "$out"
+                return 0
+              else
+                status=$?
+              fi
+              printf '%s\n' "$out" >&2
+              if [ "$attempt" -ge 3 ] || ! grep -qE 'could not get module data for remote module|buf\.build|internal: internal error|connection reset|TLS handshake timeout' <<< "$out"; then
+                return "$status"
+              fi
+              echo "make generate hit transient buf.build error on attempt $attempt (exit $status); retrying..." >&2
+              if [ "$delay" -gt 0 ]; then
+                sleep $(( attempt * delay ))
+              fi
+              attempt=$(( attempt + 1 ))
+            done
+          }
+          run_make_generate_with_retry
 
           read -r -a GENERATED_PATH_ARRAY <<< "$GENERATED_PATHS"
           EXCLUSIONS=()
@@ -592,6 +630,13 @@ jobs:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
 
+      # Restore-only: go-tools-cache.yml writes this key on main (#12525, #12526).
+      - name: Restore buf BSR module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: buf-cache-${{ runner.os }}-${{ hashFiles('proto/buf.lock') }}
+
       - name: Install plugins, generate, and verify merge-result freshness
         env:
           GOPROXY: 'https://proxy.golang.org,direct'
@@ -621,8 +666,29 @@ jobs:
           GO_BIN="$(go env GOPATH)/bin"
           echo "$GO_BIN" >> "$GITHUB_PATH"
           export PATH="$GO_BIN:$PATH"
+          export BUF_CACHE_DIR="$HOME/.cache/buf"
           "$MAKE_BIN" install-buf install-plugins
-          "$MAKE_BIN" generate
+          run_make_generate_with_retry() {
+            local attempt=1 status=0 delay="${BUF_RETRY_DELAY_SECONDS:-5}" out
+            while true; do
+              if out=$("$MAKE_BIN" generate 2>&1); then
+                printf '%s\n' "$out"
+                return 0
+              else
+                status=$?
+              fi
+              printf '%s\n' "$out" >&2
+              if [ "$attempt" -ge 3 ] || ! grep -qE 'could not get module data for remote module|buf\.build|internal: internal error|connection reset|TLS handshake timeout' <<< "$out"; then
+                return "$status"
+              fi
+              echo "make generate hit transient buf.build error on attempt $attempt (exit $status); retrying..." >&2
+              if [ "$delay" -gt 0 ]; then
+                sleep $(( attempt * delay ))
+              fi
+              attempt=$(( attempt + 1 ))
+            done
+          }
+          run_make_generate_with_retry
 
           read -r -a GENERATED_PATH_ARRAY <<< "$GENERATED_PATHS"
           EXCLUSIONS=()

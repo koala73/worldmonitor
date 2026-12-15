@@ -30,6 +30,38 @@ const RAILWAY_SERVICE_REGISTRY = JSON.parse(
   readFileSync(resolve(repoRoot, 'scripts/railway-services.json'), 'utf8'),
 );
 
+// These live in world-monitor-incidents. The primary project must never try
+// to reconcile their service names against its own fleet.
+for (const [serviceName, dockerfile, command, schedule] of [
+  ['seed-public-safety-incidents', 'Dockerfile.seeders', 'node scripts/seed-public-safety-incidents.mjs', '10,40 * * * *'],
+  ['dispatch-incident-webhooks', 'Dockerfile.incident-webhooks', 'node --import tsx scripts/dispatch-incident-webhooks.mjs', '*/5 * * * *'],
+]) {
+  it(`pins the production image and schedule for ${serviceName}`, () => {
+    const configPath = `railway.${serviceName}.json`;
+    const { build, deploy } = JSON.parse(readFileSync(resolve(repoRoot, configPath), 'utf8'));
+    const entry = RAILWAY_SERVICE_REGISTRY.find(item => item.service === serviceName);
+    assert.equal(entry.railwayConfigFile, `/${configPath}`);
+    assert.equal(entry.dockerfile, dockerfile);
+    assert.ok(!managedRailwayServices(RAILWAY_SERVICE_REGISTRY).includes(entry));
+    assert.equal(build.builder, 'DOCKERFILE');
+    assert.equal(build.dockerfilePath, dockerfile);
+    assert.equal(deploy.startCommand, command);
+    assert.equal(deploy.cronSchedule, schedule);
+    assert.equal(deploy.restartPolicyType, 'NEVER');
+    const { unresolved, runtimeFiles, converged } = resolveRuntimeSurface(entry, repoRoot);
+    assert.deepEqual(unresolved, []);
+    assert.ok(converged);
+    assert.ok(runtimeFiles.has('scripts/data/country-centroids.json'), 'walk must reach geolocation data');
+    const missed = [...runtimeFiles].filter(file =>
+      !build.watchPatterns.some(pattern => pathPatternMatches(pattern, `/${file}`)));
+    assert.deepEqual(missed, [], `${serviceName} watch patterns omit runtime dependencies`);
+    for (const path of [configPath, dockerfile, `scripts/${serviceName}.mjs`]) {
+      assert.ok(existsSync(resolve(repoRoot, path)));
+      assert.ok(build.watchPatterns.includes(`/${path}`));
+    }
+  });
+}
+
 // A refusal from the patch builder is a verdict the registry-sync runner must
 // not retry: it carries CONFIGURATION_DRIFT_EXIT_CODE so the audit process
 // exits with it instead of the generic failure status.
@@ -419,10 +451,11 @@ function extractDeclaredRuntimeDependencies(files, repoRootDir) {
  */
 function dockerfileContainerContract(dockerfileName, repoRootDir) {
   const source = readFileSync(resolve(repoRootDir, dockerfileName), 'utf8');
-  const directories = [...parseDockerfileCopy(source).directories];
+  const { directories, files } = parseDockerfileCopy(source);
   return {
     // Anything the image copies in is somewhere a dynamic import can land.
-    dynamicRoots: directories.map((directory) => resolve(repoRootDir, directory)),
+    dynamicRoots: [...directories].map((directory) => resolve(repoRootDir, directory)),
+    dynamicFiles: new Set([...files].map(file => resolve(repoRootDir, file))),
     hasTsx: /^RUN\s+npm\s+install\b[^\n]*\stsx@/m.test(source)
       || /^ENV\s+NODE_OPTIONS="[^"]*tsx[^"]*"/m.test(source)
       || /^CMD\s+\[[^\]]*"--import",\s*"tsx"/m.test(source),
@@ -489,7 +522,8 @@ function resolveRuntimeSurface(entry, repoRootDir) {
       copyRootDirs: [scriptsDir, repoRootDir],
       dynamicRootDirs: container.dynamicRoots,
       installedPackages: new Set(),
-      hasTsx: container.hasTsx,
+      dynamicRootFiles: container.dynamicFiles,
+      hasTsx: container.hasTsx || rootsBootstrapTsx(roots),
     }));
     literals = extractLiteralPathDependencies(visited, repoRootDir);
     const before = roots.size;

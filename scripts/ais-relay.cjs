@@ -25,7 +25,7 @@ const crypto = require('crypto');
 const { isIP } = require('node:net');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
-const { parseProxyConfig, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
+const { parseProxyConfig, proxyFetch, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
 const { parseWidgetAgentResponse } = require('./_widget-response-parser.cjs');
 const { WIDGET_DATA_CATALOG, buildWidgetDataUrl } = require('./_widget-data-policy.cjs');
 const {
@@ -97,6 +97,7 @@ const {
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
 const labelPool = require('./lib/label-pool.cjs');
+const { createGoogleNewsTransport, googleNewsSiteHosts, payloadWithResolvedLink, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -388,6 +389,28 @@ const OPENSKY_ROUTE = OPENSKY_PROXY_ENABLED ? 'proxy' : 'direct';
 
 const PROXY_URL = process.env.PROXY_URL || ''; // generic residential proxy (US exit) — http://user:pass@host:port or host:port:user:pass (Decodo)
 
+// #12377: an alert read through a Google News search links the publisher's
+// article, not a news.google.com redirect, when Google names one on a site the
+// catalog searches. publishNotificationEvent asks only for a message it sends
+// (a won claim, or a repeat teed to API subscribers). Any failure keeps the
+// Google link.
+const GOOGLE_NEWS_ALERT_SITE_HOSTS = googleNewsSiteHosts(require('./shared/news-catalog.json'));
+const googleNewsAlertLinks = new Map();
+const googleNewsAlertTransport = createGoogleNewsTransport({
+  fetchImpl: (...args) => globalThis.fetch(...args),
+  proxyFetchImpl: PROXY_URL ? proxyFetch : null,
+  proxy: PROXY_URL ? { ...parseProxyUrl(PROXY_URL), tls: true } : null,
+});
+async function alertArticleLink(link) {
+  const { link: resolved, outcome } = await resolveGoogleNewsArticleLink(link, {
+    transport: googleNewsAlertTransport,
+    allowedHosts: GOOGLE_NEWS_ALERT_SITE_HOSTS,
+    cache: googleNewsAlertLinks,
+  });
+  if (outcome !== 'not-google' && outcome !== 'cached') console.log(`[Notify] Google News alert link: ${outcome}`);
+  return resolved;
+}
+
 // Tzeva Adom (primary) + OREF (fallback) siren alerts
 const TZEVA_ADOM_URL = 'https://api.tzevaadom.co.il/notifications';
 // user:pass@host:port, a proxy URL, or a Decodo login (host:port:user:pass),
@@ -528,7 +551,10 @@ const UPSTASH_ENABLED = !!(
 // Node's https module can't speak to a plain-http endpoint — resolve the
 // matching client once at startup instead of hardcoding https.request at
 // each upstash* call site below.
-const UPSTASH_HTTP_MODULE = UPSTASH_REDIS_REST_URL.startsWith('http://') ? http : https;
+// Metered so the relay's share of Upstash bandwidth can be attributed.
+const { flushPendingLlmEvents, startRedisByteReporting } = require('./lib/llm-telemetry.cjs');
+const redisByteReporting = startRedisByteReporting('ais-relay');
+const UPSTASH_HTTP_MODULE = redisByteReporting.wrapNodeHttp(UPSTASH_REDIS_REST_URL.startsWith('http://') ? http : https);
 const RELAY_ENV_PREFIX = process.env.RELAY_ENV ? `${process.env.RELAY_ENV}:` : '';
 const OREF_REDIS_KEY = `${RELAY_ENV_PREFIX}relay:oref:history:v1`;
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
@@ -1144,7 +1170,7 @@ async function settleNotificationPublishes() {
   while (dedupKeyPublishes.size > 0) await Promise.all(dedupKeyPublishes.values());
 }
 
-async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false }) {
+async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false, resolveLink }) {
   try {
     // Include variant in dedup key so each variant can independently publish the same title
     // (e.g. finance and world users both receive an alert for the same headline).
@@ -1186,7 +1212,15 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         const eventId = occurrenceEventIdFor(eventType, payload, publishedAt);
         if (eventId) payload = { ...payload, eventId };
       }
-      const msg = JSON.stringify({ eventType, payload, severity: dedupDecision.severity, ...(variant ? { variant } : {}), publishedAt });
+      // resolveLink runs only for a message that is about to be sent, after the
+      // event id is fixed, so the id never depends on whether it resolved.
+      const message = async () => JSON.stringify({
+        eventType,
+        payload: resolveLink ? await payloadWithResolvedLink(payload, resolveLink) : payload,
+        severity: dedupDecision.severity,
+        ...(variant ? { variant } : {}),
+        publishedAt,
+      });
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
         console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
@@ -1198,10 +1232,11 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         if (storyKey && fanout && !onlyIfUnclaimed) {
           const titleKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifySimpleHash(dedupMaterial)}`;
           const titleClaim = await upstashSetNx(titleKey, '1', 1800);
-          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, msg);
+          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, await message());
         }
         return true;
       }
+      const msg = await message();
       const ok = await upstashLpush('wm:events:queue', msg);
       if (ok) {
         unreleasedDedupClaims.delete(dedupKey);
@@ -6383,6 +6418,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
       variant,
       ...(storyKey ? { storyKey, dedupTtl: NEWS_STORY_DEDUP_TTL_SECONDS } : {}),
       ...(onlyIfUnclaimed ? { onlyIfUnclaimed } : {}),
+      // #12377: a Google News redirect becomes the publisher's article link.
+      resolveLink: alertArticleLink,
     }).catch(e => console.warn('[Notify] Classify publish error:', e?.message));
   };
 
@@ -8323,8 +8360,13 @@ async function seedChokepointWarmPing() {
       return;
     }
     const data = await resp.json();
-    const count = data?.chokepoints?.length || 0;
-    console.log(`[Chokepoints] Warm-ping OK: ${count} chokepoints`);
+    const rows = Array.isArray(data?.chokepoints) ? data.chokepoints : [];
+    const nav = rows.filter(row => row?.navigationalWarningsAvailable === true).length;
+    if (!rows.length || nav < rows.length) {
+      console.warn(`[Chokepoints] [nga] Warm-ping degraded: navigation available on ${nav}/${rows.length} chokepoints`);
+    } else {
+      console.log(`[Chokepoints] Warm-ping OK: ${rows.length} chokepoints`);
+    }
     // seed-meta is written by the RPC handler when it fetches fresh data;
     // no direct write needed here.
     // The status key has a 5-min TTL, shorter than the tick, so the alert
@@ -8358,6 +8400,7 @@ const CABLE_HEALTH_RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1
 
 async function seedCableHealthWarmPing() {
   try {
+    const startedAt = Date.now();
     const resp = await fetch(CABLE_HEALTH_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
@@ -8369,10 +8412,20 @@ async function seedCableHealthWarmPing() {
       return;
     }
     const data = await resp.json();
-    const count = data?.cables ? Object.keys(data.cables).length : 0;
-    console.log(`[CableHealth] Warm-ping OK: ${count} cables`);
-    // seed-meta is written by getCableHealth handler only when source === 'fresh';
-    // writing it here would mark stale/cached responses as fresh.
+    const generatedAt = data?.generatedAt;
+    const ageMs = Date.now() - generatedAt;
+    if (!Number.isFinite(generatedAt) || generatedAt <= 0 || ageMs < 0 || ageMs >= 90 * 60_000
+        || !data.cables || typeof data.cables !== 'object' || Array.isArray(data.cables)) {
+      console.warn('[CableHealth] [nga] Warm-ping unavailable: no usable snapshot');
+      return;
+    }
+    const count = Object.keys(data.cables).length;
+    const asOf = new Date(generatedAt).toISOString();
+    if (generatedAt < startedAt) {
+      console.warn(`[CableHealth] [nga] Warm-ping retained: ${count} cables as of ${asOf}`);
+      return;
+    }
+    console.log(`[CableHealth] Warm-ping OK: ${count ? count + ' cables' : 'confirmed empty'} as of ${asOf}`);
   } catch (e) {
     console.warn('[CableHealth] Warm-ping error:', e?.message || e);
   }
@@ -17461,6 +17514,10 @@ async function gracefulShutdown(signal) {
     try { upstreamSocket.terminate(); } catch {}
   }
   await transitTracker.flush(Date.now()).catch(error => console.warn('[Transit] Shutdown gate flush failed:', error.message));
+  // process.exit skips beforeExit, so report the Redis bytes counted since the
+  // last five-minute report. The delivery is bounded by its own 1.5 s timeout.
+  redisByteReporting.flush();
+  await flushPendingLlmEvents().catch(() => {});
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 12_000);
 }

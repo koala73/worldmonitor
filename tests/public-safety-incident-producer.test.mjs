@@ -1,0 +1,382 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { ingestionGaps } from '../scripts/shared/report-retention.mjs';
+import { publishIncidentSnapshot, produceIncidents, RECONCILE_STATE_KEY, STORE_KEY } from '../scripts/seed-public-safety-incidents.mjs';
+import { SEED_LOCK_FENCED_PAIR_SCRIPT, SeedLockLostError } from '../scripts/_seed-utils.mjs';
+import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
+
+const {
+  RedisIncidentDataSource,
+  INCIDENTS_STORE_REDIS_KEY,
+  INCIDENTS_SEED_META_KEY,
+  reportCheckpointKey,
+  resetIncidentSnapshotMemoForTests,
+} = await import('../server/worldmonitor/incidents/v1/store.ts');
+const { EXPECTED_INCIDENT_SOURCES } = await import('../server/worldmonitor/incidents/v1/coverage.ts');
+
+const now = Date.UTC(2026, 11, 13, 12);
+const hour = 3_600_000;
+const day = 86_400_000;
+const report = {
+  reportId: 'ouest-france:abc', sourceId: 'Ouest-France', revision: 1,
+  language: 'fr', canonicalUrl: 'https://www.ouest-france.fr/item',
+  title: 'Évacuation à la gare de Lyon à Paris après la découverte d’un colis suspect',
+  sourcePublishedAt: now - day, ingestedAt: now - day, retainedFrom: 'scheduled-ingestion',
+  geographicScope: ['FR'], permittedSnippet: 'Privileged text',
+  rights: { commercialRedistribution: true, retentionDays: 7, snippetAllowed: false },
+};
+
+afterEach(() => {
+  resetIncidentSnapshotMemoForTests();
+});
+
+function envelope(data, fetchedAt = now) {
+  return JSON.stringify(buildEnvelope({ fetchedAt, state: 'OK', recordCount: 1, schemaVersion: 1, sourceVersion: 'v1', data }));
+}
+
+function reader(rows, prior, revoked = [], opts = {}) {
+  const priorStore = prior?.store ?? (prior?.incidents ? prior : null);
+  const priorReconcile = opts.omitReconcileState ? null : (prior?.reconcileState ?? null);
+  return async (command, key, cursor) => {
+    if (key === 'news:report-retention:v1:last-run') {
+      return envelope({ finishedAt: opts.finishedAt ?? now, sources: [{ sourceId: report.sourceId, status: 'ok' }] });
+    }
+    if (key === STORE_KEY) return priorStore ? envelope(priorStore) : null;
+    if (key === RECONCILE_STATE_KEY) return priorReconcile ? JSON.stringify(priorReconcile) : null;
+    if (key === 'news:digest:revoked-urls:v1') return revoked;
+    assert.equal(command, 'HSCAN');
+    assert.equal(cursor, '0');
+    const pairs = rows
+      .filter(row => {
+        if (row && typeof row === 'object' && typeof row.__rawKey === 'string') {
+          return key === row.__rawKey;
+        }
+        return key === 'news:report-retention:v1:day:' + new Date(row.sourcePublishedAt).toISOString().slice(0, 10);
+      })
+      .flatMap(row => {
+        if (row && typeof row === 'object' && typeof row.__rawKey === 'string') {
+          return [row.__field, row.__value];
+        }
+        return [row.reportId, JSON.stringify(row)];
+      });
+    return ['0', pairs];
+  };
+}
+
+function mockRedisPipeline(t, handler) {
+  const env = process.env;
+  process.env = {
+    ...env,
+    UPSTASH_REDIS_REST_URL: 'https://redis.invalid',
+    UPSTASH_REDIS_REST_TOKEN: 'fixture',
+    LOCAL_API_MODE: '',
+  };
+  t.after(() => { process.env = env; });
+  return t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.ok(String(url).endsWith('/pipeline'), `expected /pipeline call, got ${url}`);
+    const commands = JSON.parse(String(init.body));
+    return Response.json(handler(commands));
+  });
+}
+
+test('retained reports publish a lean serving store + compact hashed reconcile state and same-ID corrections replace prior evidence once', async t => {
+  const initial = await produceIncidents(reader([report]), now);
+  assert.equal(initial.store.version, 1);
+  assert.equal(initial.store.incidents.length, 1);
+  // Lean serving payload must omit seeder-only fields.
+  assert.equal('reportSnapshots' in initial.store, false);
+  assert.equal('reportToIncident' in initial.store, false);
+  assert.equal('ingestedReportIds' in initial.store, false);
+  assert.ok(!JSON.stringify(initial).includes('Privileged text'));
+  assert.match(initial.reconcileState.reportHashes[report.reportId], /^[0-9a-f]{64}$/);
+  assert.equal(initial.reconcileState.reportToIncident[report.reportId], initial.store.incidents[0].id);
+
+  const correction = {
+    ...report, revision: 2, sourcePublishedAt: now, ingestedAt: now,
+    title: 'Évacuation à Marseille après la découverte d’un colis suspect',
+  };
+  const updated = await produceIncidents(reader([report, correction], initial), now);
+  assert.equal(updated.store.incidents[0].id, initial.store.incidents[0].id);
+  assert.equal(updated.store.incidents[0].revision, 2);
+  assert.equal(updated.store.incidents[0].sources.length, 1);
+  assert.equal(updated.store.incidents[0].title, correction.title);
+  assert.deepEqual(await produceIncidents(reader([correction], updated), now + 1000), updated);
+
+  // Legacy first-run fallback: when reconcile-state key is absent, migrate from legacy reportSnapshots on STORE_KEY.
+  const legacyPriorStore = {
+    version: 1,
+    incidents: initial.store.incidents,
+    reportToIncident: { [report.reportId]: initial.store.incidents[0].id },
+    reportSnapshots: { [report.reportId]: { legacy: true } },
+  };
+  const migrated = await produceIncidents(reader([correction], legacyPriorStore, [], { omitReconcileState: true }), now);
+  assert.equal(migrated.store.incidents[0].id, initial.store.incidents[0].id);
+  assert.equal(migrated.store.incidents[0].revision, 2);
+
+  assert.equal(STORE_KEY, INCIDENTS_STORE_REDIS_KEY);
+  const cpMap = new Map([
+    [
+      reportCheckpointKey('Ouest-France'),
+      JSON.stringify({
+        sourceId: 'Ouest-France',
+        lastRunAt: now - 5 * 60_000,
+        lastSuccessAt: now - 5 * 60_000,
+        lastPublishedAt: now - 15 * 60_000,
+        consecutiveFailures: 0,
+        lastErrorCode: null,
+      }),
+    ],
+  ]);
+  const fetchMock = mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [report.canonicalUrl + '?utm_source=feed#story'] };
+    if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) return { result: envelope(updated.store) };
+    if (cmd[0] === 'MGET') return { result: cmd.slice(1).map(k => cpMap.get(k) ?? null) };
+    return { result: null };
+  }));
+
+  const snapshot = await new RedisIncidentDataSource().loadSnapshot(now);
+  assert.equal(snapshot.storeUnavailable, false);
+  assert.ok(snapshot.revokedUrls.has(report.canonicalUrl));
+  assert.equal(snapshot.records[0].title, correction.title);
+  const ofObs = snapshot.sourceObservations.get('Ouest-France');
+  assert.deepEqual(ofObs, {
+    sourceId: 'Ouest-France',
+    lastCheckAt: now - 5 * 60_000,
+    lastSuccessAt: now - 5 * 60_000,
+    lastUsableContentAt: null,
+    consecutiveFailures: 0,
+    lastErrorCode: null,
+  });
+
+  // In-isolate 10s memoization serves repeat calls without extra Redis round-trips.
+  const callCountAfterFirst = fetchMock.mock.callCount();
+  const cached = await new RedisIncidentDataSource().loadSnapshot(now + 1000);
+  assert.equal(fetchMock.mock.callCount(), callCountAfterFirst);
+  assert.equal(cached.records[0].title, correction.title);
+});
+
+test('accepts beyond-feed-cap rows, skips single malformed row with warning, and rejects unknown retainedFrom', async () => {
+  const beyondCap = { ...report, reportId: 'ouest-france:cap-1', retainedFrom: 'beyond-feed-cap' };
+  const res = await produceIncidents(reader([beyondCap]), now);
+  assert.equal(res.store.incidents.length, 1);
+
+  const dayKey = 'news:report-retention:v1:day:' + new Date(report.sourcePublishedAt).toISOString().slice(0, 10);
+  // One valid row + one corrupt JSON row + one unknown retainedFrom row -> skips malformed, keeps valid.
+  const partial = await produceIncidents(reader([
+    report,
+    { __rawKey: dayKey, __field: 'bad-json', __value: '{not-json' },
+    { __rawKey: dayKey, __field: 'unknown-origin', __value: JSON.stringify({ ...report, reportId: 'unknown-origin', retainedFrom: 'rogue-import' }) },
+  ]), now);
+  assert.equal(partial.store.incidents.length, 1);
+  assert.equal(partial.store.incidents[0].sources[0].reportId, report.reportId);
+
+  // Every row in a non-empty bucket malformed (or unknown retainedFrom) -> throws fail-closed.
+  await assert.rejects(
+    produceIncidents(reader([
+      { __rawKey: dayKey, __field: 'unknown-origin', __value: JSON.stringify({ ...report, reportId: 'unknown-origin', retainedFrom: 'rogue-import' }) },
+    ]), now),
+    /malformed/i,
+  );
+});
+
+test('handles malformed revocation URLs and malformed row canonicalUrls without crashing the batch', async () => {
+  const badRow = { ...report, reportId: 'ouest-france:bad-url', canonicalUrl: 'not a valid url' };
+  const result = await produceIncidents(
+    reader([report, badRow], null, ['::malformed-revoked-url::', 'https://other.example/revoked']),
+    now,
+  );
+  assert.equal(result.store.incidents.length, 1);
+  assert.equal(result.store.incidents[0].sources[0].reportId, report.reportId);
+
+  // A valid revocation still applies even alongside a malformed revocation entry.
+  const revokedRes = await produceIncidents(
+    reader([report], null, ['::malformed-revoked-url::', report.canonicalUrl + '?utm_medium=social']),
+    now,
+  );
+  assert.equal(revokedRes.store.incidents.length, 0);
+});
+
+test('applyExpiry ages >48h local_media reports to unknown while keeping recent reports active', async () => {
+  const recent = await produceIncidents(reader([report]), now);
+  assert.ok(['new', 'developing'].includes(recent.store.incidents[0].lifecycle));
+
+  const staleReport = {
+    ...report,
+    reportId: 'ouest-france:old-72h',
+    sourcePublishedAt: now - 72 * hour,
+    ingestedAt: now - 72 * hour,
+  };
+  const expired = await produceIncidents(reader([staleReport]), now);
+  assert.equal(expired.store.incidents.length, 1);
+  assert.equal(expired.store.incidents[0].lifecycle, 'unknown');
+
+  // Reconciling an incident that crossed the 48h horizon transitions lifecycle to unknown and bumps revision.
+  const borderline = {
+    ...report,
+    reportId: 'ouest-france:borderline',
+    sourcePublishedAt: now - 47 * hour,
+    ingestedAt: now - 47 * hour,
+  };
+  const beforeExpiry = await produceIncidents(reader([borderline]), now);
+  assert.ok(['new', 'developing'].includes(beforeExpiry.store.incidents[0].lifecycle));
+  const afterExpiry = await produceIncidents(
+    reader([borderline], beforeExpiry, [], { finishedAt: now + 2 * hour }),
+    now + 2 * hour,
+  );
+  assert.equal(afterExpiry.store.incidents[0].id, beforeExpiry.store.incidents[0].id);
+  assert.equal(afterExpiry.store.incidents[0].lifecycle, 'unknown');
+  assert.equal(afterExpiry.store.incidents[0].revision, beforeExpiry.store.incidents[0].revision + 1);
+});
+
+test('expired, restricted and revoked reports leave no prior snapshots or lineage', async () => {
+  const prior = await produceIncidents(reader([report]), now);
+  for (const read of [
+    reader([report], prior, [report.canonicalUrl + '?utm_source=feed#story']),
+    reader([{ ...report, rights: { ...report.rights, commercialRedistribution: false } }], prior),
+    reader([{ ...report, sourcePublishedAt: now - 7 * day }], prior),
+    reader([{ ...report, sourcePublishedAt: now - 7 * day + 3600_000 }], prior),
+    reader([{ ...report, sourceId: 'Not in the last report run' }], prior),
+  ]) {
+    const result = await produceIncidents(read, now);
+    assert.equal(result.store.incidents.length, 0);
+    assert.ok(!JSON.stringify(result).includes(report.reportId));
+  }
+});
+
+test('unavailable upstream, malformed hash and unreadable revocations cannot publish an empty store', async () => {
+  const read = reader([]);
+  for (const [target, bad] of [['HSCAN', null], ['HSCAN', ['0', ['field']]], ['SMEMBERS', null], ['GET', null]]) {
+    await assert.rejects(produceIncidents((cmd, key, cursor) => cmd === target ? bad : read(cmd, key, cursor), now));
+  }
+  await assert.rejects(produceIncidents((cmd, key, cursor) => key.endsWith(':last-run')
+    ? envelope({ finishedAt: now, sources: [{ sourceId: report.sourceId, status: 'ok' }], storedCount: 1 })
+    : read(cmd, key, cursor), now), /all day hashes/);
+  await assert.rejects(produceIncidents(read, now + day), /stale/);
+  await assert.rejects(produceIncidents((cmd, key, cursor) => key === STORE_KEY ? 'bad' : read(cmd, key, cursor), now), /previous/);
+});
+
+test('RedisIncidentDataSource fails closed on revocation failure, missing/corrupt/stale store, and validates the serving payload for coverage', async t => {
+  // 1. Failed revocation SMEMBERS -> storeUnavailable: true.
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { error: 'ERR redis down' };
+    return { result: null };
+  }));
+  const revFailed = await new RedisIncidentDataSource().loadSnapshot(now);
+  assert.equal(revFailed.storeUnavailable, true);
+
+  // 2. Missing store -> storeUnavailable: true.
+  resetIncidentSnapshotMemoForTests();
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [] };
+    if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) return { result: null };
+    if (cmd[0] === 'MGET') return { result: EXPECTED_INCIDENT_SOURCES.map(() => null) };
+    return { result: null };
+  }));
+  const missingStore = await new RedisIncidentDataSource().loadSnapshot(now);
+  assert.equal(missingStore.storeUnavailable, true);
+
+  // 3. Corrupt store JSON -> storeUnavailable: true.
+  resetIncidentSnapshotMemoForTests();
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [] };
+    if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) return { result: '{corrupt-json' };
+    if (cmd[0] === 'MGET') return { result: EXPECTED_INCIDENT_SOURCES.map(() => null) };
+    return { result: null };
+  }));
+  const corruptStore = await new RedisIncidentDataSource().loadSnapshot(now);
+  assert.equal(corruptStore.storeUnavailable, true);
+
+  // 4. Stale store (_seed.fetchedAt > 90m) -> storeUnavailable: true.
+  resetIncidentSnapshotMemoForTests();
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [] };
+    if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) {
+      return { result: envelope({ version: 1, incidents: [] }, now - 95 * 60_000) };
+    }
+    if (cmd[0] === 'MGET') return { result: EXPECTED_INCIDENT_SOURCES.map(() => null) };
+    return { result: null };
+  }));
+  const staleStore = await new RedisIncidentDataSource().loadSnapshot(now);
+  assert.equal(staleStore.storeUnavailable, true);
+
+  // A present key and fresh metadata cannot establish readability.
+  resetIncidentSnapshotMemoForTests();
+  const seenCommands = [];
+  mockRedisPipeline(t, commands => {
+    seenCommands.push(...commands);
+    return commands.map(cmd => {
+      if (cmd[0] === 'SMEMBERS') return { result: [] };
+      if (cmd[0] === 'GET' && cmd[1] === INCIDENTS_SEED_META_KEY) {
+        return { result: JSON.stringify({ fetchedAt: now - 10 * 60_000, recordCount: 4, sourceVersion: 'public-safety-v1' }) };
+      }
+      if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) return { result: envelope({ version: 1 }) };
+      if (cmd[0] === 'EXISTS' && cmd[1] === STORE_KEY) return { result: 1 };
+      if (cmd[0] === 'MGET') {
+        return {
+          result: cmd.slice(1).map(k => (k === reportCheckpointKey('CERT-FR')
+            ? JSON.stringify({ sourceId: 'CERT-FR', lastRunAt: now - 60_000, lastSuccessAt: now - 60_000, lastPublishedAt: now - hour, consecutiveFailures: 0 })
+            : null)),
+        };
+      }
+      return { result: null };
+    });
+  });
+  const coverageSnap = await new RedisIncidentDataSource().loadSnapshot(now, { includeRecords: false });
+  assert.equal(coverageSnap.storeUnavailable, true);
+  assert.deepEqual(coverageSnap.records, []);
+  assert.ok(coverageSnap.sourceObservations.has('CERT-FR'));
+  assert.ok(
+    seenCommands.some(cmd => cmd[0] === 'GET' && cmd[1] === STORE_KEY),
+    'coverage must validate the same snapshot as listing',
+  );
+});
+
+test('fences both generations and rejects a lost lease at publication', async t => {
+  const result = await produceIncidents(reader([report]), now);
+  const payload = envelope(result.store);
+  const env = process.env;
+  process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'fixture', LOCAL_API_MODE: '' };
+  t.after(() => { process.env = env; });
+  const lockFence = { lockKey: 'seed-lock:incidents', runId: 'a', ttlMs: 120000 };
+  let reply = [1, ''];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.deepEqual(JSON.parse(init.body), [
+      'EVAL', SEED_LOCK_FENCED_PAIR_SCRIPT, 3, lockFence.lockKey, STORE_KEY, RECONCILE_STATE_KEY,
+      'a', 120000, payload, JSON.stringify(result.reconcileState), 7200,
+    ]);
+    return Response.json({ result: reply });
+  });
+  const context = { canonicalKey: STORE_KEY, payload, ttlSeconds: 7200, lockFence };
+  await publishIncidentSnapshot(result, context);
+  reply = [0, 'b'];
+  await assert.rejects(publishIncidentSnapshot(result, context), SeedLockLostError);
+});
+
+test('recovered source retains a bounded gap and uses eligible evidence instead of a revoked publication', async t => {
+  const recent = { ...report, reportId: 'recent', sourcePublishedAt: now - 1000, canonicalUrl: 'https://example.org/revoked' };
+  const { store } = await produceIncidents(reader([{ ...report, canonicalUrl: 'https://www.ouest-france.fr/eligible' }, recent], null, [recent.canonicalUrl]), now);
+  const failure = { consecutiveFailures: 1, lastRunAt: now - hour,
+    gaps: ingestionGaps({ lastRunAt: now - 2 * hour }, now - hour, true) };
+  const gaps = ingestionGaps(failure, now, false);
+  assert.deepEqual(ingestionGaps({ gaps }, now + 8 * day, false), []);
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [] };
+    if (cmd[0] === 'GET') return { result: envelope(store) };
+    return { result: cmd.slice(1).map(k => k === reportCheckpointKey(report.sourceId)
+      ? JSON.stringify({ gaps, lastSuccessAt: now, lastRunAt: now, lastPublishedAt: recent.sourcePublishedAt }) : null) };
+  }));
+  const source = new RedisIncidentDataSource();
+  const coverage = await source.loadSnapshot(now, { includeRecords: false });
+  assert.equal(coverage.sourceObservations.get(report.sourceId).lastUsableContentAt, report.sourcePublishedAt);
+  assert.deepEqual(coverage.unavailableIntervals, [{ from: now - 2 * hour, to: now, reason: 'source_unavailable:' + report.sourceId }]);
+  assert.equal((await source.loadSnapshot(now)).records.length, 1);
+});
+
+test('excluded reports cannot refresh source coverage', async () => {
+  const excluded = { ...report, reportId: 'excluded', sourcePublishedAt: now - 1000,
+    canonicalUrl: 'https://www.ouest-france.fr/sports', title: 'Fausse alerte à la gare de Lyon à Paris' };
+  const only = await produceIncidents(reader([excluded]), now);
+  assert.deepEqual(only.store.contentBySource, {});
+  const mixed = await produceIncidents(reader([report, excluded]), now);
+  assert.equal(mixed.store.contentBySource[report.sourceId].publishedAt, report.sourcePublishedAt);
+});

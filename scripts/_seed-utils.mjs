@@ -3,10 +3,10 @@
 
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { flushPendingLlmEvents } from './lib/llm-telemetry.cjs';
+import { flushPendingLlmEvents, startRedisByteReporting } from './lib/llm-telemetry.cjs';
 
 import { buildEnvelope, unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { MAX_DECODED_PAYLOAD_BYTES, encodeGzipPayload, parseStoredSeedJson } from './_seed-payload-codec.mjs';
@@ -19,12 +19,19 @@ import { isTestRuntime, loadEnvFile } from './_env-file.mjs';
 
 export { isTestRuntime, loadEnvFile };
 
+// Upstash bandwidth attribution for every seeder that imports this module.
+// Tests stub fetch themselves and must not print report lines.
+const redisByteReporting = isTestRuntime()
+  ? { flush() {} }
+  : startRedisByteReporting(basename(process.argv[1] || 'seeder'));
+
 // process.exit does not drain in-flight promises — drain any fire-and-forget
 // llm_call telemetry first (bounded by its 1.5s fetch timeout; a no-op when
 // nothing is pending). Used by every runSeed exit reachable after fetchFn,
 // where seeder LLM calls may have emitted events (#4954 review).
 async function exitAfterTelemetryFlush(code) {
   activeLockHeartbeat?.stop();
+  redisByteReporting.flush();
   try { await flushPendingLlmEvents(); } catch { /* never block exit */ }
   process.exit(code);
 }
@@ -520,6 +527,27 @@ export const SEED_LOCK_FENCED_SET_SCRIPT = [
   "return {1, ''}",
 ].join('\n');
 
+export const SEED_LOCK_FENCED_PAIR_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  "if current ~= ARGV[1] then return {0, current or ''} end",
+  "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
+  "redis.call('MSET', KEYS[2], ARGV[3], KEYS[3], ARGV[4])",
+  "redis.call('EXPIRE', KEYS[2], ARGV[5])",
+  "redis.call('EXPIRE', KEYS[3], ARGV[5])",
+  "return {1, ''}",
+].join('\n');
+
+export async function publishFencedPair({ lockFence, canonicalKey, payload, ttlSeconds }, extraKey, extraPayload) {
+  if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds <= 0) throw new Error('Invalid paired publication TTL');
+  const { lockKey, runId, ttlMs } = lockFence;
+  const { url, token } = getRedisCredentials();
+  const reply = await redisCommand(url, token, [
+    'EVAL', SEED_LOCK_FENCED_PAIR_SCRIPT, 3, lockKey, canonicalKey, extraKey,
+    runId, ttlMs, payload, extraPayload, ttlSeconds,
+  ], { timeoutMs: 10_000 });
+  assertFenceReply(reply, lockKey);
+}
+
 export class SeedLockLostError extends Error {
   constructor(lockKey, holder) {
     super(holder
@@ -676,10 +704,10 @@ export async function atomicPublish(canonicalKey, data, validateFn, ttlSeconds, 
   return await withRetry(
     async () => {
       if (options.publishAtomically) {
-        // A custom atomic publisher owns its Redis writes, so the fence can
-        // only be checked (and the lease renewed) just before it runs.
+        // Renew before staging. Custom publishers can fence their final write in Redis.
         if (options.lockFence) await options.lockFence.renew();
         await options.publishAtomically({
+          lockFence: options.lockFence,
           canonicalKey,
           payload,
           payloadValue,
@@ -1043,7 +1071,7 @@ export function parseRetryAfterMs(value) {
  *
  * So: sleep on the capped value, judge on the uncapped one.
  */
-function parseRetryAfterUncappedMs(value) {
+export function parseRetryAfterUncappedMs(value) {
   if (!value) return null;
   const seconds = Number(value);
   if (Number.isFinite(seconds) && seconds > 0) return seconds * 1000;
@@ -3001,6 +3029,7 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
       // process.exit does not drain in-flight promises — flush any
       // fire-and-forget llm_call telemetry (bounded by its 1.5s fetch
       // timeout; the runner's 5s SIGKILL grace leaves room).
+      redisByteReporting.flush();
       try { await flushPendingLlmEvents(); } catch { /* never block exit */ }
       process.exit(143);
     }

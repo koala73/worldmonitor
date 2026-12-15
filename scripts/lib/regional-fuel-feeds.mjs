@@ -914,3 +914,227 @@ export function parseOsinergminPrices(source, nowMs = Date.now(), { minDistribut
   }
   return [...points.values()];
 }
+
+// ---- Thailand EPPO: daily Bangkok retail price structure (#12061) ----
+// The daily workbook's first sheet is the English price structure. Its RETAIL
+// column is the reference pump price of the largest operator (the sheet notes
+// it is for public reference, not a government control price); the wholesale
+// columns are computed reference values, so only retail prices are published.
+// The two fuel-oil rows carry no retail price and are skipped.
+
+export const EPPO_HOST = 'www.eppo.go.th';
+export const EPPO_MEDIA_URL = `https://${EPPO_HOST}/wp-json/wp/v2/media?search=pt-price-st&per_page=30&orderby=date&order=desc&_fields=date,date_gmt,slug,source_url,mime_type`;
+const EPPO_FILE = /^https:\/\/www\.eppo\.go\.th\/wp-content\/uploads\/(20\d{2})\/(\d{2})\/pt-price-st-(20\d{2})-(\d{1,2})-(\d{1,2})(?:-\d+)?\.xlsx$/;
+
+// The newest pt-price-st workbook in the media library; a re-uploaded file for
+// the same day (the `-<n>` suffix) wins on its upload time. File names do not
+// zero-pad the month or day (pt-price-st-2026-9-30.xlsx).
+export function discoverEppoWorkbook(media) {
+  if (!Array.isArray(media)) throw new Error('Invalid EPPO media index');
+  let best;
+  for (const item of media) {
+    if (item?.mime_type && item.mime_type !== 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') continue;
+    const m = typeof item?.source_url === 'string' && item.source_url.match(EPPO_FILE);
+    // Uploaded in its own month, or the next one for a late month-end file. Older
+    // days re-uploaded in bulk (January files backfilled in April) are skipped.
+    const uploadLag = m && (Number(m[1]) * 12 + Number(m[2])) - (Number(m[3]) * 12 + Number(m[4]));
+    if (!m || uploadLag < 0 || uploadLag > 1) continue;
+    let day;
+    try { day = ymd(m[3], m[4], m[5]); } catch { continue; }
+    const postedAt = typeof item.date_gmt === 'string' ? item.date_gmt : '';
+    if (!best || day > best.day || (day === best.day && postedAt > best.postedAt)) {
+      best = { day, url: publicUrl(item.source_url, [EPPO_HOST]), postedAt };
+    }
+  }
+  if (!best) throw new Error('Missing EPPO price workbook');
+  return { day: best.day, url: best.url };
+}
+
+const EPPO_PRODUCTS = {
+  'GASOHOL95 E10': ['Gasohol 95 E10; Bangkok', 'THB/l'],
+  'GASOHOL91': ['Gasohol 91; Bangkok', 'THB/l'],
+  'GASOHOL95 E20': ['Gasohol 95 E20; Bangkok', 'THB/l'],
+  'GASOHOL95 E85': ['Gasohol 95 E85; Bangkok', 'THB/l'],
+  'ULG95 (Premium)': ['Premium ULG 95; Bangkok', 'THB/l'],
+  'H-DIESEL': ['Diesel; Bangkok', 'THB/l'],
+  'H-DIESEL B20': ['Diesel B20; Bangkok', 'THB/l'],
+  'FO 600 (1) 2%S': null,
+  'FO 1500 (2) 2%S': null,
+  'LPG (BAHT/KILOGRAM)': ['LPG; Bangkok', 'THB/kg'],
+};
+const EPPO_COLUMNS = ['EX-REFIN.', 'DISCOUNT', 'EXCISE TAX', 'M. TAX', 'OIL FUND', 'CONSV. FUND', 'WHOLESALE (WS)', 'VAT (WS)', 'WS&VAT', 'MARKETING MARGIN', 'VAT (MM)', 'RETAIL'];
+const eppoLabel = v => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : v);
+const eppoDay = v => {
+  if (v instanceof Date && Number.isFinite(v.getTime())) return v.toISOString().slice(0, 10);
+  if (Number.isInteger(v) && v > 30000 && v < 60000) return new Date(Date.UTC(1899, 11, 30) + v * 86400000).toISOString().slice(0, 10);
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+  return null;
+};
+
+/** Parse the English EPPO price-structure sheet into Bangkok retail prices. */
+export function parseEppoRows(sheetRows) {
+  const titleAt = sheetRows.findIndex(row => row.some(v => eppoLabel(v) === 'PRICE STRUCTURE OF PETROLEUM PRODUCT IN BANGKOK'));
+  const headerAt = sheetRows.findIndex(row => eppoLabel(row[1]) === 'UNIT: BAHT/LITRE' || row.some(v => eppoLabel(v) === 'UNIT: BAHT/LITRE'));
+  if (titleAt < 0 || headerAt < 0 || headerAt <= titleAt) throw new Error('Unknown EPPO price sheet');
+  const header = sheetRows[headerAt].map(eppoLabel);
+  const labelCol = header.indexOf('UNIT: BAHT/LITRE');
+  const retailCol = header.indexOf('RETAIL');
+  if (labelCol < 0 || retailCol < 0 || EPPO_COLUMNS.some(c => !header.includes(c))) throw new Error('Changed EPPO price columns');
+  let period;
+  for (const row of sheetRows.slice(titleAt, headerAt)) {
+    for (const v of row) { period = eppoDay(v); if (period) break; }
+    if (period) break;
+  }
+  if (!period) throw new Error('Missing EPPO price date');
+  validDay(period);
+  const points = new Map();
+  for (const row of sheetRows.slice(headerAt + 1)) {
+    const label = eppoLabel(row[labelCol]);
+    if (typeof label !== 'string' || !label) continue;
+    if (label === 'Exchange Rate') break;
+    if (!Object.hasOwn(EPPO_PRODUCTS, label)) throw new Error(`Unknown EPPO product ${label}`);
+    const product = EPPO_PRODUCTS[label];
+    if (!product) continue;
+    const raw = row[retailCol];
+    if (raw == null || raw === '') throw new Error(`Missing EPPO ${label} retail price`);
+    addUnique(points, positive(observation('fuel.retail_price', period, raw, product[1], product[0]), 5, 100, 'EPPO price'));
+  }
+  const expected = Object.values(EPPO_PRODUCTS).filter(Boolean).length;
+  if (points.size !== expected) throw new Error('Missing EPPO retail prices');
+  return [...points.values()];
+}
+
+// ---- Japan ANRE: weekly service-station price survey (#12569) ----
+// The results page links one detail workbook, named for its publication day
+// (YYMMDD.xlsx). The s5 file is the history back to 1990 and the letter-suffixed
+// files are other surveys, so only an unsuffixed detail file is the weekly release.
+// The prefecture sheet's newest columns are the Monday survey: high-octane,
+// regular and diesel in yen per litre, and kerosene store and delivery prices
+// per 18 litres, for every prefecture, bureau and the national average.
+// ANRE answers 403 unless the request sends a browser User-Agent and this page
+// as Referer (checked 2026-12-15). The WorldMonitor User-Agent is refused.
+
+export const ANRE_HOST = 'www.enecho.meti.go.jp';
+export const ANRE_RESULTS_URL = `https://${ANRE_HOST}/statistics/petroleum_and_lpgas/pl007/results.html`;
+export const ANRE_PREFECTURE_SHEET = '公表資料（都道府県別）';
+export const ANRE_FETCH_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+  Referer: ANRE_RESULTS_URL,
+};
+const ANRE_FILE = /href="([^"]*\/statistics\/petroleum_and_lpgas\/pl007\/xlsx\/(\d{2})(\d{2})(\d{2})\.xlsx)"/g;
+const anreNorm = value => String(value ?? '').replace(/[\s\u3000]/g, '').replace(/[¥￥\\]/g, ''); // pragma: allowlist secret
+const anreDay = value => {
+  if (value instanceof Date && Number.isFinite(value.getTime())) return validDay(value.toISOString().slice(0, 10));
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) return validDay(value.slice(0, 10));
+  return null;
+};
+
+// Newest unsuffixed detail workbook on the results page. The file name is the
+// publication day, not the Monday the prices were surveyed.
+export function discoverAnreWorkbook(html) {
+  if (typeof html !== 'string') throw new Error('Invalid ANRE results page');
+  // Comments are not published links. The page warns that a refresh can still
+  // show an older copy, and a commented newer file must not win.
+  const weekly = cleanHtml(html).split(/<h2\b[^>]*\bid=["']headline2["']/i)[0];
+  let best;
+  for (const match of weekly.matchAll(ANRE_FILE)) {
+    let day;
+    try { day = ymd(2000 + Number(match[2]), match[3], match[4]); } catch { continue; }
+    const url = publicUrl(new URL(match[1], ANRE_RESULTS_URL).href, [ANRE_HOST]);
+    if (!best || day > best.day) best = { day, url };
+  }
+  if (!best) throw new Error('Missing ANRE price workbook');
+  return best;
+}
+
+// Labels as printed, after spaces and the yen sign (stored as a backslash) are removed.
+const ANRE_PLACES = {
+  '北海道局': 'Hokkaido', '青森': 'Aomori', '岩手': 'Iwate', '宮城': 'Miyagi', '秋田': 'Akita', '山形': 'Yamagata', '福島': 'Fukushima', '東北局': 'Tohoku',
+  '茨城': 'Ibaraki', '栃木': 'Tochigi', '群馬': 'Gunma', '埼玉': 'Saitama', '千葉': 'Chiba', '東京': 'Tokyo', '神奈川': 'Kanagawa', '新潟': 'Niigata', '長野': 'Nagano', '山梨': 'Yamanashi', '静岡': 'Shizuoka', '関東局': 'Kanto',
+  '愛知': 'Aichi', '岐阜': 'Gifu', '三重': 'Mie', '富山': 'Toyama', '石川': 'Ishikawa', '中部局': 'Chubu',
+  '福井': 'Fukui', '滋賀': 'Shiga', '京都': 'Kyoto', '奈良': 'Nara', '大阪': 'Osaka', '兵庫': 'Hyogo', '和歌山': 'Wakayama', '近畿局': 'Kinki',
+  '鳥取': 'Tottori', '島根': 'Shimane', '岡山': 'Okayama', '広島': 'Hiroshima', '山口': 'Yamaguchi', '中国局': 'Chugoku',
+  '徳島': 'Tokushima', '香川': 'Kagawa', '愛媛': 'Ehime', '高知': 'Kochi', '四国局': 'Shikoku',
+  '福岡': 'Fukuoka', '佐賀': 'Saga', '長崎': 'Nagasaki', '熊本': 'Kumamoto', '大分': 'Oita', '宮崎': 'Miyazaki', '鹿児島': 'Kagoshima', '九州局': 'Kyushu',
+  '沖縄局': 'Okinawa', '九州沖縄局': 'Kyushu and Okinawa', '全国': 'national',
+};
+const ANRE_PRODUCTS = [
+  { name: 'High-octane', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('ハイオク') },
+  { name: 'Regular', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('レギュラー') },
+  { name: 'Diesel', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('軽油') },
+  { name: 'Kerosene store', unit: 'JPY/18l', min: 1000 + 500, max: 6000, pack: '18', match: label => label.startsWith('店頭') },
+  { name: 'Kerosene delivery', unit: 'JPY/18l', min: 1000 + 500, max: 6000, pack: '18', match: label => label.startsWith('配達') },
+];
+
+function anreColumnUnit(rawHeader, product) {
+  const raw = String(rawHeader ?? '');
+  const label = anreNorm(raw);
+  if (!/[¥￥\\]/.test(raw) || !label.includes('㍑')) throw new Error(`Changed ANRE ${product.name} unit`);
+  const pack = label.match(/(\d+)(?=㍑)/)?.[1] ?? '';
+  if (pack !== product.pack) throw new Error(`Changed ANRE ${product.name} unit`);
+}
+
+/** Parse the prefecture sheet of one weekly ANRE workbook. `publishedOn` is the file name's day. */
+export function parseAnrePrices(rows, publishedOn, nowMs = Date.now()) {
+  if (!Array.isArray(rows) || !rows.slice(0, 4).some(row => row?.some(cell => anreNorm(cell).includes('都道府県別')))) throw new Error('Unknown ANRE price sheet');
+  const headerAt = rows.findIndex(row => row?.some(cell => anreNorm(cell).startsWith('レギュラー')));
+  const dates = headerAt >= 0 ? rows[headerAt + 1] : null;
+  if (!dates) throw new Error('Unknown ANRE price sheet');
+  const header = rows[headerAt].map(anreNorm);
+  const rawHeader = rows[headerAt];
+  let survey;
+  const columns = ANRE_PRODUCTS.map(product => {
+    const cols = header.flatMap((label, index) => product.match(label) ? [index] : []);
+    if (cols.length < 2) throw new Error('Changed ANRE price columns');
+    const col = Math.max(...cols);
+    anreColumnUnit(rawHeader[col], product);
+    const day = anreDay(dates[col]);
+    if (!day) throw new Error('Missing ANRE survey date');
+    const earlier = cols.filter(index => index !== col).map(index => anreDay(dates[index])).filter(Boolean);
+    if (earlier.some(prior => prior >= day)) throw new Error('Changed ANRE price columns');
+    if (!survey) survey = day;
+    else if (survey !== day) throw new Error('ANRE products disagree on the survey date');
+    return { ...product, col };
+  });
+  const published = validDay(publishedOn);
+  const gapDays = (Date.parse(`${published}T00:00:00Z`) - Date.parse(`${survey}T00:00:00Z`)) / 86400000;
+  if (gapDays < 0 || gapDays > 7) throw new Error('ANRE survey date does not match its file');
+  const today = new Date(nowMs + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (survey > today) throw new Error('Future ANRE survey');
+  const points = new Map();
+  const seen = new Set();
+  for (const row of rows.slice(headerAt + 2)) {
+    const key = anreNorm(row?.[1]);
+    if (!key) continue;
+    if (!Object.hasOwn(ANRE_PLACES, key)) throw new Error(`Unknown ANRE area ${key}`);
+    if (seen.has(key)) throw new Error(`Duplicate ANRE area ${key}`);
+    seen.add(key);
+    const place = ANRE_PLACES[key];
+    for (const product of columns) {
+      const raw = row[product.col];
+      if (raw == null || raw === '') throw new Error(`Missing ANRE ${product.name} price for ${place}`);
+      addUnique(points, positive(observation('fuel.retail_price', survey, raw, product.unit, `${product.name}; ${place}`), product.min, product.max, 'ANRE price'));
+    }
+    if (key === '全国') break;
+  }
+  if (seen.size !== Object.keys(ANRE_PLACES).length) throw new Error('Incomplete ANRE survey');
+  return [...points.values()];
+}
+
+// A stale results page must not replace a newer survey, and a survey older
+// than the feed's content budget must not publish. The same survey day can
+// still correct a price.
+export function assertAnreSurveyCurrent(points, previous, nowMs, maxAgeDays) {
+  const survey = points?.[0]?.period;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(survey ?? '') || points.some(point => point.period !== survey)) {
+    throw new Error('Missing ANRE survey date');
+  }
+  const ageMs = nowMs - Date.parse(`${survey}T00:00:00Z`);
+  if (!(ageMs >= 0) || ageMs > maxAgeDays * 86400000) throw new Error('ANRE survey is outside its age limit');
+  const saved = (previous?.observations ?? [])
+    .map(point => point?.period)
+    .filter(period => /^\d{4}-\d{2}-\d{2}$/.test(period ?? ''))
+    .sort()
+    .at(-1);
+  if (saved && survey < saved) throw new Error('ANRE survey regresses');
+}

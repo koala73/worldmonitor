@@ -47,7 +47,7 @@ import {
 import { CABLE_HEALTH_REPAIR_SCRIPT } from '../shared/cable-health-repair-script.mjs';
 import { COMPARE_AND_DELETE_SCRIPT } from '../shared/compare-and-delete-script.cjs';
 import { RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT } from '../shared/free-account-allowance-scripts.mjs';
-import { SEED_LOCK_RENEW_SCRIPT, SEED_LOCK_FENCED_SET_SCRIPT } from '../scripts/_seed-utils.mjs';
+import { SEED_LOCK_RENEW_SCRIPT, SEED_LOCK_FENCED_SET_SCRIPT, SEED_LOCK_FENCED_PAIR_SCRIPT } from '../scripts/_seed-utils.mjs';
 import { recordHistoryCost } from '../scripts/lib/intel-history-cost.mjs';
 import { createTenderReceipt, writeTenderReceipt } from '../scripts/_global-tender-receipts.mjs';
 import { createDurableTransitTracker } from '../shared/chokepoint-transit-store.js';
@@ -435,11 +435,19 @@ describe('redis-rest-proxy command gate', () => {
     }
   });
 
+  it('allows the incident producer to scan retained reports and publish under its lease', () => {
+    const gate = buildGate();
+    const scan = ['HSCAN', 'news:report-retention:v1:day:2026-12-13', '0', 'COUNT', '500'];
+    const publish = ['EVAL', SEED_LOCK_FENCED_PAIR_SCRIPT, '3', 'seed-lock:incidents:public-safety',
+      'incidents:public-safety:v1:store', 'incidents:public-safety:v1:reconcile-state', 'run', '120000', '{}', '{}', '7200'];
+    for (const command of [scan, publish]) assert.deepEqual(gate.commandForExecution(command), command);
+  });
+
   it('pins the runSeed lock renew and fenced-publish scripts by exact bytes', () => {
     // Every runSeed publish sends these through a self-hosted proxy (SM-122);
     // unpinned, the canonical and seed-meta writes of every seeder 403.
     const gate = buildGate();
-    for (const [name, script] of Object.entries({ SEED_LOCK_RENEW_SCRIPT, SEED_LOCK_FENCED_SET_SCRIPT })) {
+    for (const [name, script] of Object.entries({ SEED_LOCK_RENEW_SCRIPT, SEED_LOCK_FENCED_SET_SCRIPT, SEED_LOCK_FENCED_PAIR_SCRIPT })) {
       assert.equal(gate.ALLOWED_EVAL_SCRIPTS.has(script), true, `${name} must be pinned in the proxy`);
       assert.equal(accepts(gate, ['EVAL', script, '2', 'seed-lock:a:b', 'a:b:v1']), true, `${name} must pass the gate`);
       assert.equal(accepts(gate, ['EVAL', `${script} `, '2', 'seed-lock:a:b', 'a:b:v1']), false,
@@ -656,4 +664,13 @@ it('accepts the daily CII writer command and rejects modified scripts', () => {
   const gate = buildGate();
   assert.deepEqual(Array.from(gate.commandForExecution(command)), command.map(String));
   assert.equal(accepts(gate, ['EVAL', `${command[1]} `, ...command.slice(2)]), false);
+});
+
+it('accepts only the exact report retention scripts', async () => {
+  const { readReportsCommand, writeReportsCommand } = await import('../scripts/shared/report-retention.mjs');
+  const gate = buildGate();
+  for (const command of [readReportsCommand('day', 'ici:'), writeReportsCommand('day', [['ici:1', '{}', Date.now()]])]) {
+    assert.equal(accepts(gate, command), true);
+    assert.equal(accepts(gate, ['EVAL', command[1] + ' ', ...command.slice(2)]), false);
+  }
 });

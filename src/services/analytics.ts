@@ -84,32 +84,28 @@ export type {
 const UMAMI_SCRIPT_SRC = 'https://abacus.worldmonitor.app/script.js';
 const UMAMI_COLLECTOR_ENDPOINT = new URL('/api/send', UMAMI_SCRIPT_SRC).href;
 const UMAMI_WEBSITE_ID = 'e8800335-c853-46a8-8497-c993ed2f58bc';
-// data-domains is temporarily reduced to the worldmonitor.app hosts + happy
-// while upstream Umami issue #4183 (https://github.com/umami-software/umami/issues/4183)
-// is open — v3.1.0 has a race in prisma.sessionData.updateMany() that returns HTTP 500
-// from /api/send for 4-8% of requests across all listed hosts. Self-hosted Umami has no
-// fix tag yet (master since 2026-04-17 has 22 commits but none touch sessionData). The
-// tracker self-disables when the current hostname isn't in data-domains — the same
-// mechanism that keeps energy.worldmonitor.app silent. Restore tech, finance, and
-// commodity once #4183 ships in a tagged release.
+// data-domains allowlist for the self-hosted Umami tracker.
 //
 // www.worldmonitor.app MUST be listed alongside the apex (#4931): the apex 301s
 // to www in production, and the tracker's data-domains check is an EXACT
 // hostname match (`!domains.includes(hostname)` → disabled) — with only the
 // apex listed, every event from the canonical host was silently dropped.
-// finance re-added 2026-09-04 (option 2, mission-funnel measurement): the
-// finance-only nq-day-trader mission was invisible to the funnel with the
-// tracker self-disabled there. Upstream #4183 still drops 4-8% of /api/send
-// on affected hosts — accepted noise; durable checkout markers already
-// tolerate collector failures. tech/commodity stay out until #4183 ships.
-const UMAMI_DOMAINS = 'worldmonitor.app,www.worldmonitor.app,happy.worldmonitor.app,finance.worldmonitor.app';
+//
+// tech, finance, and commodity were temporarily removed in #3841 while upstream
+// Umami issue #4183 (https://github.com/umami-software/umami/issues/4183) was
+// open. Upstream closed #4183 (7c030e4c5d) and WorldMonitor's managed Umami
+// image (Dockerfile.umami, #6034/#6051/#6057) ships the fix with the scheduled
+// write canary green, so all six hosted dashboard variants are enabled. Preview
+// and self-hosted origins stay excluded because the tracker self-disables when
+// location.hostname isn't listed.
+const UMAMI_DOMAINS = 'worldmonitor.app,www.worldmonitor.app,tech.worldmonitor.app,finance.worldmonitor.app,commodity.worldmonitor.app,happy.worldmonitor.app,energy.worldmonitor.app';
 const UMAMI_QUEUE_LIMIT = 50;
 
 /**
  * Whether the tracker is enabled on this host. It disables itself on any host
- * outside UMAMI_DOMAINS, so an event sent from tech, commodity, energy or a
- * self-hosted origin is dropped. Callers that move a signal from Sentry to
- * analytics use this to keep Sentry on the hosts analytics cannot see.
+ * outside UMAMI_DOMAINS, so an event sent from a preview or self-hosted origin
+ * is dropped. Callers that move a signal from Sentry to analytics use this to
+ * keep Sentry on the hosts analytics cannot see.
  */
 export function isAnalyticsHost(hostname: string = typeof location === 'undefined' ? '' : location.hostname): boolean {
   return UMAMI_DOMAINS.split(',').includes(hostname);
@@ -133,6 +129,7 @@ export { rememberLandingUtm };
 // ---------------------------------------------------------------------------
 
 export { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut };
+export const ANALYTICS_OPT_IN_EVENT = 'wm:analytics-opt-in';
 const UMAMI_DISABLED_KEY = 'umami.disabled';
 
 /**
@@ -167,6 +164,7 @@ function applyStoredAnalyticsChoice(): void {
   }
   initAnalytics();
   _syncIdentity();
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(ANALYTICS_OPT_IN_EVENT));
 }
 
 function onCloudPrefsApplied(event: Event): void {
@@ -253,6 +251,7 @@ type QueuedUmamiCall =
 type IdentifyCall = Extract<QueuedUmamiCall, { kind: 'identify' }>;
 
 const pendingUmamiCalls: QueuedUmamiCall[] = [];
+const sentAnalystDiscoveryKeys = new Set<string>();
 let umamiLoadScheduled = false;
 let umamiLoadStarted = false;
 let umamiLoadAttempts = 0;
@@ -316,7 +315,10 @@ const EVENTS = {
   // WM Analyst dashboard control & usage (#11508)
   'analyst-control-action': true,
   'analyst-question-sent': true,
+  'analyst-question-result': true,
   'analyst-entry-click': true,
+  'analyst-discovery-available': true,
+  'analyst-entry-result': true,
   // MCP
   'mcp-connect-attempt': true,
   'mcp-connect-success': true,
@@ -581,6 +583,12 @@ function queueUmamiCall(call: QueuedUmamiCall): void {
   pendingUmamiCalls.push(call);
 }
 
+function analystDiscoveryKey(call: QueuedUmamiCall): string | undefined {
+  if (call.kind === 'track' && call.event === 'analyst-discovery-available') {
+    return `${call.data?.tier}:${call.data?.surface}`;
+  }
+}
+
 function clearScheduledIdentityRetry(): void {
   if (identifyRetryTimer !== null) {
     clearTimeout(identifyRetryTimer);
@@ -744,6 +752,8 @@ function sendUmamiCall(call: QueuedUmamiCall): boolean {
       if (result && typeof (result as { catch?: unknown }).catch === 'function') {
         void (result as Promise<unknown>).catch(() => {});
       }
+      const discoveryKey = analystDiscoveryKey(call);
+      if (discoveryKey !== undefined) sentAnalystDiscoveryKeys.add(discoveryKey);
       return true;
     }
 
@@ -1294,16 +1304,66 @@ export function bucketAnalystTier(input: {
   return 'unknown';
 }
 
-export function trackAnalystQuestionSent(tier: AnalystTierBucket | string): void {
-  const safeTier: AnalystTierBucket = ANALYST_TIER_SET.has(tier) ? (tier as AnalystTierBucket) : 'unknown';
-  track('analyst-question-sent', { tier: safeTier });
+export function trackAnalystDiscoveryAvailable(
+  tier: 'anonymous' | 'free',
+  surface: 'mobile-strip' | 'floating-hud',
+): void {
+  if (isAnalyticsOptedOut()) return;
+  if (tier !== 'anonymous' && tier !== 'free') return;
+  if (surface !== 'mobile-strip' && surface !== 'floating-hud') return;
+  const deviceClass = surface === 'mobile-strip' ? 'mobile' : 'desktop';
+  const key = `${tier}:${surface}`;
+  // A queued event only suppresses duplicates while it is still in the queue.
+  if (sentAnalystDiscoveryKeys.has(key) || pendingUmamiCalls.some((call) => analystDiscoveryKey(call) === key)) return;
+  trackPrivacyRestricted('analyst-discovery-available', { tier, deviceClass, surface });
+}
+
+export type AnalystAttemptOutcome = 'succeeded' | 'failed' | 'cancelled';
+
+function trackAnalystAttempt(
+  startEvent: 'analyst-question-sent' | 'analyst-entry-click',
+  resultEvent: 'analyst-question-result' | 'analyst-entry-result',
+  dimensions: { tier: string; surface: string; angle?: string },
+): (outcome: AnalystAttemptOutcome) => void {
+  const crypto = globalThis.crypto;
+  const attemptId = crypto?.randomUUID?.()
+    ?? (crypto && Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, '0')).join(''));
+  const fields = { ...dimensions, deviceClass: analyticsDeviceClass() };
+  if (!attemptId) {
+    trackPrivacyRestricted(startEvent, fields);
+    return () => {};
+  }
+  const attempt = { ...fields, attemptId };
+  const start = performance.now();
+  trackPrivacyRestricted(startEvent, attempt);
+  let completed = false;
+  return (outcome) => {
+    if (completed) return;
+    completed = true;
+    trackPrivacyRestricted(resultEvent, {
+      ...attempt,
+      outcome: outcome === 'succeeded' || outcome === 'cancelled' ? outcome : 'failed',
+      durationMs: Math.max(0, Math.round(performance.now() - start)),
+    });
+  };
+}
+
+export function trackAnalystQuestionSent(
+  tier: AnalystTierBucket | string,
+  surface: string = 'grid',
+): (outcome: AnalystAttemptOutcome) => void {
+  return trackAnalystAttempt('analyst-question-sent', 'analyst-question-result', {
+    tier: ANALYST_TIER_SET.has(tier) ? tier : 'unknown',
+    surface: ANALYST_ENTRY_SURFACE_SET.has(surface) ? surface : 'grid',
+  });
 }
 
 export function trackAnalystEntryClick(props: {
   surface: AnalystEntrySurface | string;
   angle: AnalystEntryAngle | string;
   tier: AnalystTierBucket | string;
-}): void {
+}): (outcome: AnalystAttemptOutcome) => void {
   const surface: AnalystEntrySurface = ANALYST_ENTRY_SURFACE_SET.has(props.surface)
     ? (props.surface as AnalystEntrySurface)
     : 'floating-hud';
@@ -1313,7 +1373,7 @@ export function trackAnalystEntryClick(props: {
   const tier: AnalystTierBucket = ANALYST_TIER_SET.has(props.tier)
     ? (props.tier as AnalystTierBucket)
     : 'unknown';
-  track('analyst-entry-click', { surface, angle, tier });
+  return trackAnalystAttempt('analyst-entry-click', 'analyst-entry-result', { surface, angle, tier });
 }
 
 /**
@@ -1480,6 +1540,7 @@ export function resetAnalyticsForTesting(): void {
   accountRestoreSettledUserId = null;
   latestIdentityRevision = 0;
   proFunnelReplaysAwaitingDelivery = 0;
+  sentAnalystDiscoveryKeys.clear();
   layoutCustomizationsSent.clear();
   historyDemandSent.clear();
   resetLandingUtm();
@@ -2585,15 +2646,13 @@ export type SoftWallTrigger =
   | 'country-brief-follow'
   | 'country-brief-3rd'
   | 'workspace-save'
-  | 'beat-panel-follow'
-  | 'latest-brief-trial';
+  | 'beat-panel-follow';
 
 const SOFT_WALL_TRIGGERS: ReadonlySet<SoftWallTrigger> = new Set([
   'country-brief-follow',
   'country-brief-3rd',
   'workspace-save',
   'beat-panel-follow',
-  'latest-brief-trial',
 ]);
 
 export function normalizeSoftWallTrigger(trigger: string): SoftWallTrigger | null {

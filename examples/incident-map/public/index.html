@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>World Monitor Incident Map Example</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 24px; color: #111827; background: #f9fafb; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .banner { padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; border: 1px solid #d1d5db; background: #ffffff; }
+    .banner[data-kind="healthy"], .banner[data-kind="quiet"] { border-color: #10b981; background: #ecfdf5; }
+    .banner[data-kind="degraded"], .banner[data-kind="stale"] { border-color: #f59e0b; background: #fffbeb; }
+    .banner[data-kind="unavailable"], .banner[data-kind="unsupported"] { border-color: #ef4444; background: #fef2f2; }
+    .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+    .card { background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { padding: 10px 0; border-bottom: 1px solid #f3f4f6; }
+    .meta { font-size: 12px; color: #4b5563; margin-top: 4px; }
+    button { padding: 8px 14px; border-radius: 6px; border: 1px solid #d1d5db; background: #ffffff; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>EU Public Safety Incident Map</h1>
+      <div class="meta">Server-authenticated GeoJSON feed. API keys never enter the browser.</div>
+    </div>
+    <button id="reconcile-btn" type="button">Reconnect &amp; reconcile</button>
+  </header>
+
+  <section id="coverage-banner" class="banner" data-kind="healthy">
+    <strong id="coverage-label">Loading coverage…</strong>
+    <div id="coverage-detail" class="meta"></div>
+  </section>
+
+  <div id="sync-error" role="alert" class="banner" data-kind="unavailable" hidden></div>
+  <main class="grid">
+    <section class="card">
+      <h2>Mapped GeoJSON Features (<span id="pin-count">0</span>)</h2>
+      <ul id="pin-list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Unlocated Records (<span id="unlocated-count">0</span>)</h2>
+      <p class="meta">Listed separately instead of fabricating point coordinates.</p>
+      <ul id="unlocated-list"></ul>
+    </section>
+  </main>
+
+  <script>
+    function safeHttpUrl(raw) {
+      if (typeof raw !== 'string') return '';
+      const trimmed = raw.trim();
+      if (!trimmed) return '';
+      try {
+        const parsed = new URL(trimmed);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
+      } catch {
+        return '';
+      }
+    }
+
+    function renderAttribution(sources) {
+      const container = document.createElement('div');
+      container.className = 'meta';
+      container.textContent = 'Sources: ';
+      (sources || []).forEach((src, i) => {
+        if (i > 0) container.appendChild(document.createTextNode(', '));
+        const label = src.source || 'Unknown source';
+        const href = safeHttpUrl(src.url);
+        if (href) {
+          const a = document.createElement('a');
+          a.href = href;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = label;
+          container.appendChild(a);
+        } else {
+          const span = document.createElement('span');
+          span.textContent = label;
+          container.appendChild(span);
+        }
+      });
+      return container;
+    }
+
+    function renderState(state) {
+      const pinList = document.createDocumentFragment();
+      for (const feature of state.geojson.features) {
+        const li = document.createElement('li');
+        const [lon, lat] = feature.geometry.coordinates;
+        const title = document.createElement('strong');
+        title.textContent = `[${feature.properties.severity}] ${feature.properties.title}`;
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = `${feature.properties.locationLabel} (${lat.toFixed(4)}, ${lon.toFixed(4)}) · ${feature.properties.uncertaintyLabel} · rev ${feature.properties.revision}`;
+        li.appendChild(title);
+        li.appendChild(meta);
+        li.appendChild(renderAttribution(feature.properties.attribution));
+        pinList.appendChild(li);
+      }
+
+      const unlocatedList = document.createDocumentFragment();
+      for (const item of state.unlocated) {
+        const li = document.createElement('li');
+        const title = document.createElement('strong');
+        title.textContent = `[${item.severity}] ${item.title}`;
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = `${item.locationLabel} · reason: ${item.reason} · rev ${item.revision}`;
+        li.appendChild(title);
+        li.appendChild(meta);
+        li.appendChild(renderAttribution(item.attribution));
+        unlocatedList.appendChild(li);
+      }
+      const banner = document.getElementById('coverage-banner');
+      banner.dataset.kind = state.status.kind;
+      document.getElementById('coverage-label').textContent = state.status.label;
+      document.getElementById('coverage-detail').textContent = state.status.detail;
+      document.getElementById('pin-count').textContent = String(state.pinCount);
+      document.getElementById('unlocated-count').textContent = String(state.unlocatedCount);
+
+      document.getElementById('pin-list').replaceChildren(pinList);
+      document.getElementById('unlocated-list').replaceChildren(unlocatedList);
+    }
+
+    const reconnect = document.getElementById('reconcile-btn');
+    const error = document.getElementById('sync-error');
+    let requestId = 0;
+
+    async function refresh(reconcile = false) {
+      if (reconnect.disabled) return;
+      const id = ++requestId;
+      if (reconcile) reconnect.disabled = true;
+      try {
+        const res = await fetch(reconcile ? '/api/reconcile' : '/api/map-state', {
+          method: reconcile ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(10000),
+        });
+        if (!res.ok) throw new Error('Map request failed');
+        const state = await res.json();
+        if (id !== requestId) return;
+        renderState(state);
+        if (state.syncMode === 'reconcile_incomplete' || state.syncMode === 'reconcile_stalled') {
+          error.dataset.action = 'Reconnect';
+          error.textContent = 'Some changes are still pending. Reconnect to retry.';
+          error.hidden = false;
+        } else if (reconcile || error.dataset.action !== 'Reconnect') {
+          error.hidden = true;
+        }
+      } catch {
+        if (id !== requestId) return;
+        if (!reconcile && !error.hidden && error.dataset.action === 'Reconnect') return;
+        error.dataset.action = reconcile ? 'Reconnect' : 'Refresh';
+        error.textContent = `${error.dataset.action} failed. The map may be out of date. Try reconnecting.`;
+        error.hidden = false;
+      } finally {
+        if (reconcile) reconnect.disabled = false;
+      }
+    }
+
+    reconnect.addEventListener('click', () => refresh(true));
+    refresh();
+    setInterval(refresh, 15000);
+  </script>
+</body>
+</html>

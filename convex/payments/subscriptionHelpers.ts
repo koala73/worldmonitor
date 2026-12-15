@@ -28,7 +28,8 @@ import {
 } from "../lib/identitySigning";
 import { DEV_USER_ID, isDev } from "../lib/auth";
 import { isChargedEventType, recordUnattributedEvent } from "./unattributedPayments";
-import { normalizeCheckoutAttributionSource } from "../../shared/mcp-attribution";
+import { normalizeAgentClientSource } from "../../shared/agent-client-source";
+import { MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE, normalizeCheckoutAttributionSource } from "../../shared/mcp-attribution";
 import { acquisitionFromCheckoutMetadata } from "../../shared/acquisition-source";
 import { extractCorporateEmailDomain } from "../../shared/free-email-domains";
 import type { ConversionContext } from "./subscriptionEmails";
@@ -930,6 +931,64 @@ const DAY_MS = 86_400_000;
 
 type PassPaymentRow = Pick<Doc<"paymentEvents">, "dodoPaymentId" | "type" | "status" | "amount" | "planKey" | "rawPayload" | "occurredAt">;
 
+export type RevocablePaymentEventRow = Pick<
+  Doc<"paymentEvents">,
+  "dodoPaymentId" | "type" | "status" | "amount" | "rawPayload"
+>;
+
+export interface PaymentRevocationSummary {
+  readonly refunded: ReadonlyMap<string, number>;
+  readonly fullyRefunded: ReadonlySet<string>;
+  readonly disputeLost: ReadonlySet<string>;
+}
+
+/**
+ * Summarizes succeeded refunds (deduplicated by `refund_id` across webhook
+ * redeliveries, including zero-amount `is_partial === false` full refunds) and
+ * `dispute_lost` charge revocations across a user's `paymentEvents` rows.
+ */
+export function summarizePaymentRevocations(
+  rows: ReadonlyArray<RevocablePaymentEventRow>,
+): PaymentRevocationSummary {
+  const refunded = new Map<string, number>();
+  const fullyRefunded = new Set<string>();
+  const seenRefunds = new Set<string>();
+  const disputeLost = new Set<string>();
+  for (const row of rows) {
+    if (row.type === "refund" && row.status === "succeeded") {
+      const refund = row.rawPayload as { refund_id?: unknown; is_partial?: unknown } | null;
+      // Partial refunds add up, but one refund delivered under two webhook
+      // IDs must count once.
+      const refundId = typeof refund?.refund_id === "string" ? refund.refund_id : null;
+      if (refundId && seenRefunds.has(refundId)) continue;
+      if (refundId) seenRefunds.add(refundId);
+      // Dodo may send a full refund with no amount (stored as 0); its flag
+      // still says the whole payment went back.
+      if (refund?.is_partial === false) fullyRefunded.add(row.dodoPaymentId);
+      refunded.set(row.dodoPaymentId, (refunded.get(row.dodoPaymentId) ?? 0) + row.amount);
+    } else if (row.type === "charge" && row.status === "dispute_lost") {
+      disputeLost.add(row.dodoPaymentId);
+    }
+  }
+  return { refunded, fullyRefunded, disputeLost };
+}
+
+/**
+ * True when a charge was lost in a dispute, explicitly marked as a full refund,
+ * or had succeeded refunds totaling at least the charge amount in minor units.
+ */
+export function isPaymentChargeRevoked(
+  summary: PaymentRevocationSummary,
+  paymentId: string,
+  chargeAmount: number,
+): boolean {
+  return (
+    summary.disputeLost.has(paymentId) ||
+    summary.fullyRefunded.has(paymentId) ||
+    ((summary.refunded.get(paymentId) ?? 0) >= chargeAmount && chargeAmount > 0)
+  );
+}
+
 /** The pass plan a payment row bought, from the paid product first, then the checkout metadata. */
 export function passPlanForPayment(row: PassPaymentRow): string | null {
   const cart = (row.rawPayload as { product_cart?: Array<{ product_id?: unknown }> | null } | null)?.product_cart;
@@ -952,37 +1011,18 @@ export function passCoverageFromPayments(
   rows: ReadonlyArray<PassPaymentRow>,
   at: number,
 ): Array<{ planKey: string; currentPeriodEnd: number }> {
+  const revocations = summarizePaymentRevocations(rows);
   const charges = new Map<string, { planKey: string; paidAt: number; amount: number }>();
-  const refunded = new Map<string, number>();
-  const fullyRefunded = new Set<string>();
-  const seenRefunds = new Set<string>();
-  const disputeLost = new Set<string>();
   for (const row of rows) {
-    if (row.type === "refund" && row.status === "succeeded") {
-      const refund = row.rawPayload as { refund_id?: unknown; is_partial?: unknown } | null;
-      // Partial refunds add up, but one refund delivered under two webhook
-      // IDs must count once.
-      const refundId = typeof refund?.refund_id === "string" ? refund.refund_id : null;
-      if (refundId && seenRefunds.has(refundId)) continue;
-      if (refundId) seenRefunds.add(refundId);
-      // Dodo may send a full refund with no amount (stored as 0); its flag
-      // still says the whole payment went back.
-      if (refund?.is_partial === false) fullyRefunded.add(row.dodoPaymentId);
-      refunded.set(row.dodoPaymentId, (refunded.get(row.dodoPaymentId) ?? 0) + row.amount);
-    } else if (row.type === "charge" && row.status === "dispute_lost") {
-      disputeLost.add(row.dodoPaymentId);
-    } else if (row.type === "charge" && row.status === "succeeded" && !charges.has(row.dodoPaymentId)) {
+    if (row.type === "charge" && row.status === "succeeded" && !charges.has(row.dodoPaymentId)) {
       const planKey = passPlanForPayment(row);
       if (planKey) charges.set(row.dodoPaymentId, { planKey, paidAt: row.occurredAt, amount: row.amount });
     }
   }
   const endByPlan = new Map<string, number>();
-  const live = [...charges].filter(([paymentId, charge]) =>
-    !disputeLost.has(paymentId)
-    && !fullyRefunded.has(paymentId)
-    // Otherwise only refunds adding up to the whole charge, in minor units,
-    // revoke: a partial refund leaves part of the pass paid for.
-    && !((refunded.get(paymentId) ?? 0) >= charge.amount && charge.amount > 0));
+  const live = [...charges].filter(
+    ([paymentId, charge]) => !isPaymentChargeRevoked(revocations, paymentId, charge.amount),
+  );
   live.sort(([, a], [, b]) => a.paidAt - b.paidAt);
   for (const [, charge] of live) {
     const pass = PRODUCT_CATALOG[charge.planKey]!.pass!;
@@ -2205,10 +2245,18 @@ export function buildConversionContext(input: {
     ? referral.trim().slice(0, MAX_REFERRAL_CODE_LENGTH)
     : undefined;
   const country = typeof input.billingCountry === "string" ? input.billingCountry.trim().toUpperCase() : "";
+  const mcpAttribution = normalizeCheckoutAttributionSource(input.metadata?.wm_attribution);
+  const fromMcpUpgrade = mcpAttribution === MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE;
   return {
     purchasedAt: input.purchasedAt,
     acquisition: acquisitionFromCheckoutMetadata(input.metadata) ?? undefined,
-    mcpAttribution: normalizeCheckoutAttributionSource(input.metadata?.wm_attribution),
+    mcpAttribution,
+    mcpClientSource: fromMcpUpgrade
+      ? normalizeAgentClientSource(input.metadata?.wm_mcp_client)
+      : undefined,
+    mcpConnectedClientSource: fromMcpUpgrade
+      ? normalizeAgentClientSource(input.metadata?.wm_mcp_connected_client)
+      : undefined,
     referralCode,
     referrerEmail: referralCode ? input.referrerEmail?.trim() || undefined : undefined,
     billingCountry: COUNTRY_CODE.test(country) ? country : undefined,

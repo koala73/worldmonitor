@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it, type TestContext } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import {
   FEED_REFRESH_AFTER_MS,
-  feedRefreshPhaseMs,
   fetchAndParseRss,
   isDueForRefresh,
   refreshFeedCache,
   type ParseResult,
   __testing__,
 } from '../server/worldmonitor/news/v1/list-feed-digest';
-import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
+import { feedRowsWithCountryItems, readFeedBatch, rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
 import { createRedisFetch, type FakeRedisState } from './helpers/fake-upstash-redis.mts';
@@ -18,24 +17,13 @@ import { createRedisFetch, type FakeRedisState } from './helpers/fake-upstash-re
 const FEED = { name: 'Reuters World', url: 'https://feeds.example.org/world.xml' };
 const VARIANT = 'full';
 const KEY = rssFeedCacheKey(VARIANT, FEED.url);
-const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE', 'WS_RELAY_URL'] as const;
+const envKeys = ['RSS_FEED_COMPRESSION', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE', 'WS_RELAY_URL'] as const;
 const oldEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const originalFetch = globalThis.fetch;
 
 const rss = (titles: string[]) => `<?xml version="1.0"?><rss><channel>${titles.map((title, i) => `<item>
   <title>${title}</title><link>https://feeds.example.org/story-${i}</link>
   <pubDate>${new Date(Date.now() - (i + 1) * 3_600_000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`;
-
-// Runs the test's clock the given time after the feed's latest refresh slot,
-// so whether an entry is due does not depend on when the suite runs.
-function clockAfterRefreshSlot(t: TestContext, sinceSlot: number, feedUrl = FEED.url) {
-  const realNow = Date.now;
-  const now = realNow();
-  const elapsed = (((now - feedRefreshPhaseMs(feedUrl)) % FEED_REFRESH_AFTER_MS) + FEED_REFRESH_AFTER_MS) % FEED_REFRESH_AFTER_MS;
-  const skew = (sinceSlot - elapsed + FEED_REFRESH_AFTER_MS) % FEED_REFRESH_AFTER_MS;
-  Date.now = () => realNow() + skew;
-  t.after(() => { Date.now = realNow; });
-}
 
 type Upstream = (request: { headers: Headers }) => Response;
 let redis: FakeRedisState;
@@ -71,6 +59,7 @@ async function parsed(titles: string[], extra: Partial<ParseResult> = {}): Promi
 beforeEach(() => {
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+  delete process.env.RSS_FEED_COMPRESSION;
   delete process.env.VERCEL_ENV;
   delete process.env.LOCAL_API_MODE;
   delete process.env.WS_RELAY_URL;
@@ -89,11 +78,68 @@ afterEach(async () => {
 });
 
 describe('feed cache background refresh', () => {
-  it('replaces a regional feed parse cached before the region filter', async (t) => {
+  it('reads mixed entries, joins country rows and renews compressed parses across rollback', async () => {
+    process.env.RSS_FEED_COMPRESSION = '1';
+    const titles = Array.from({ length: 8 }, (_, i) => `Économie mondiale – 東京 ${i}`);
+    install(({ headers }) => headers.has('if-none-match')
+      ? new Response(null, { status: 304 })
+      : new Response(rss(titles), { headers: { etag: '"v1"' } }));
+    const fresh = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    const packed = JSON.parse(redis.redis.get(KEY)!);
+    assert.ok(packed.rssGzipV1);
+    assert.equal(packed.parsedAt, fresh.parsedAt);
+    const country = rssFeedCountryCacheKey(VARIANT, FEED.url);
+    const plain = await parsed(['Another feed']);
+    redis.redis.set(KEY + '2', JSON.stringify(plain));
+    redis.redis.set(KEY + '3', JSON.stringify({ ...packed, rssGzipV1: 'broken' }));
+    const batch = await readFeedBatch([KEY, country, KEY + '2', KEY + '3']);
+    assert.deepEqual(batch.get(KEY + '2'), JSON.parse(JSON.stringify(plain)));
+    assert.equal(batch.has(KEY + '3'), false);
+    const entry = batch.get(KEY) as ParseResult;
+    assert.deepEqual(feedRowsWithCountryItems(entry, batch.get(country)).map(row => (row as { title: string }).title), titles);
+    assert.equal(await refreshFeedCache(FEED, VARIANT, entry), 'not-modified');
+    assert.ok(JSON.parse(redis.redis.get(KEY)!).rssGzipV1);
+    delete process.env.RSS_FEED_COMPRESSION;
+    const cached = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    assert.deepEqual(cached.items, entry.items);
+    assert.equal(upstreamCalls.length, 2);
+    redis.redis.delete(`rss:feed-refresh-lock:v1:${VARIANT}:${FEED.url}`);
+    assert.equal(await refreshFeedCache(FEED, VARIANT, cached), 'not-modified');
+    assert.deepEqual(cachedEntry().items, entry.items);
+    assert.equal(upstreamCalls[2]?.get('if-none-match'), '"v1"');
+  });
+
+  it('throttles upstream failures after rejecting a corrupt compressed entry', async () => {
+    install(() => new Response(null, { status: 503 }));
+    redis.redis.set(KEY, JSON.stringify({ parsedAt: 1, rssGzipV1: 'invalid' }));
+    await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    const next = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    assert.equal(upstreamCalls.length, 1);
+    assert.equal(next.attempt?.negativeCache, true);
+    assert.equal(redis.expires.get(KEY), 300);
+  });
+
+  it('keeps a concurrent healthy write when a corrupt entry fails to refresh', async () => {
+    const healthy = await parsed(['New story'], { parsedAt: Date.now() });
+    install(() => {
+      seed(healthy);
+      return new Response(null, { status: 503 });
+    });
+    redis.redis.set(KEY, JSON.stringify({ parsedAt: 1, rssGzipV1: 'invalid' }));
+    await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    assert.equal(redis.redis.get(KEY), JSON.stringify(healthy));
+  });
+
+  it('refetches a corrupt compressed entry', async () => {
+    install(() => new Response(rss(['Recovered'])));
+    redis.redis.set(KEY, JSON.stringify({ parsedAt: 1, rssGzipV1: 'invalid' }));
+    const result = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    assert.equal(result.items[0]?.title, 'Recovered');
+    assert.equal(cachedEntry().items[0]?.title, 'Recovered');
+  });
+
+  it('replaces a regional feed parse cached before the region filter', async () => {
     const feed = VARIANT_FEEDS.full!.latam!.find(({ name }) => name === 'Reuters LatAm')!;
-    // The cached read must not start a refresh of its own, which would hold
-    // the lock the explicit refresh below needs.
-    clockAfterRefreshSlot(t, 30_000, feed.url);
     const key = rssFeedCacheKey(VARIANT, feed.url);
     const offRegion = 'Hezbollah chief vows more protests against Lebanese government';
     const onRegion = 'Mexico arrests four mayors';
@@ -117,52 +163,12 @@ describe('feed cache background refresh', () => {
     assert.deepEqual(JSON.parse(redis.redis.get(key)!).items.map(({ title }: { title: string }) => title), [onRegion]);
   });
 
-  it('is due only for a healthy parse confirmed before the latest point on its feed grid', async () => {
-    const slot = 100 * FEED_REFRESH_AFTER_MS + feedRefreshPhaseMs(FEED.url);
-    const now = slot + 30_000;
-    assert.equal(isDueForRefresh(await parsed(['A story']), now, FEED.url), false, 'an entry from before fetchedAt existed ages out instead');
-    assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: slot }), now, FEED.url), false);
-    assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: slot - 1 }), now, FEED.url), true);
-    assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: slot - 1 }), slot - 1, FEED.url), false, 'not before its slot');
-    for (const age of [FEED_REFRESH_AFTER_MS, FEED_REFRESH_AFTER_MS + 1, 2 * FEED_REFRESH_AFTER_MS]) {
-      for (const at of [slot, slot + 1, slot + 150_000, slot + FEED_REFRESH_AFTER_MS - 1]) {
-        assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: at - age }), at, FEED.url), true, `due ${age} ms after confirmation`);
-      }
-    }
-    assert.equal(isDueForRefresh({ items: [], parsedTotal: 0, droppedUndated: 0, fetchedAt: 0 }, now, FEED.url), false, 'a cached failure is never refreshed in the background');
-  });
-
-  it('places each feed at a fixed point of the cycle, spread across all of it', () => {
-    const urls = [...new Set(Object.values(VARIANT_FEEDS.full!).flat().map(({ url }) => url))];
-    const phases = urls.map(feedRefreshPhaseMs);
-    assert.deepEqual(urls.map(feedRefreshPhaseMs), phases, 'a feed keeps its phase');
-    const tenths = new Array(10).fill(0);
-    for (const phase of phases) {
-      assert.ok(phase >= 0 && phase < FEED_REFRESH_AFTER_MS, `phase ${phase}`);
-      tenths[Math.floor(phase / (FEED_REFRESH_AFTER_MS / 10))] += 1;
-    }
-    for (const count of tenths) assert.ok(count > urls.length / 20 && count < urls.length / 5, `tenths ${tenths}`);
-  });
-
-  it('spreads the refreshes of feeds one build stored across the cycle (#12439)', () => {
-    // One build stores every feed at once. Each later build, 16 s apart,
-    // refreshes what is due, and the refresh re-dates the entry. With one
-    // shared period the whole catalog comes due in a single build every five
-    // minutes, and that burst slows the builds it overlaps.
-    const urls = [...new Set(Object.values(VARIANT_FEEDS.full!).flat().map(({ url }) => url))];
-    const fetchedAt = new Map(urls.map((url) => [url, 0]));
-    let busiest = 0;
-    for (let now = 16_000; now <= 30 * 60_000; now += 16_000) {
-      let refreshed = 0;
-      for (const url of urls) {
-        if (!isDueForRefresh({ items: [], parsedTotal: 1, droppedUndated: 0, fetchedAt: fetchedAt.get(url) }, now, url)) continue;
-        fetchedAt.set(url, now);
-        refreshed += 1;
-      }
-      if (now >= 15 * 60_000) busiest = Math.max(busiest, refreshed);
-    }
-    assert.ok(urls.length > 500, `the full catalog has ${urls.length} feeds`);
-    assert.ok(busiest <= urls.length / 10, `the busiest build refreshed ${busiest} of ${urls.length} feeds`);
+  it('is due only for a healthy parse confirmed more than five minutes ago', async () => {
+    const now = Date.now();
+    assert.equal(isDueForRefresh(await parsed(['A story']), now), false, 'an entry from before fetchedAt existed ages out instead');
+    assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: now - FEED_REFRESH_AFTER_MS + 1000 }), now), false);
+    assert.equal(isDueForRefresh(await parsed(['A story'], { fetchedAt: now - FEED_REFRESH_AFTER_MS }), now), true);
+    assert.equal(isDueForRefresh({ items: [], parsedTotal: 0, droppedUndated: 0, fetchedAt: 0 }, now), false, 'a cached failure is never refreshed in the background');
   });
 
   it('stamps fetchedAt and the publisher validators on a foreground fetch', async () => {
@@ -213,10 +219,9 @@ describe('feed cache background refresh', () => {
     assert.equal(cachedEntry().items[0]?.title, 'Newer story', 'the next build reads the refreshed parse');
   });
 
-  it('does not ask upstream when the parse was confirmed since its latest refresh slot', async (t) => {
-    clockAfterRefreshSlot(t, 30_000);
+  it('does not ask upstream when the parse is fresh', async () => {
     install(() => { throw new Error('upstream must not be called'); });
-    seed(await parsed(['Story'], { fetchedAt: Date.now() - 20_000 }));
+    seed(await parsed(['Story'], { fetchedAt: Date.now() - 60_000 }));
     await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(upstreamCalls.length, 0);
@@ -598,188 +603,61 @@ describe('deadline-aborted fetches', () => {
   });
 });
 
-describe('failed feed retries (#12439)', () => {
-  const RETRY_MIN_MS = 5 * 60_000;
-  const RETRY_MAX_MS = RETRY_MIN_MS + 75_000;
-  const FAILED_TTL_S = 1800;
-  const failedEntry = (retryAt?: number): ParseResult => ({
-    items: [],
-    parsedTotal: 0,
-    droppedUndated: 0,
-    attempt: { source: 'direct', failure: 'direct-error', negativeCache: false },
-    ...(retryAt === undefined ? {} : { retryAt }),
+describe('background refresh slots (#12439)', () => {
+  const { withRefreshSlot, FEED_REFRESH_CONCURRENCY } = __testing__;
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  function fillSlots() {
+    const releases: Array<() => void> = [];
+    const running = Array.from({ length: FEED_REFRESH_CONCURRENCY }, () =>
+      withRefreshSlot(() => new Promise<void>((resolve) => releases.push(resolve))));
+    return { releases, running };
+  }
+
+  it('drops a queued task that waited past its budget, without running it', async () => {
+    const { releases, running } = fillSlots();
+    let ran = false;
+    const queued = withRefreshSlot(async () => { ran = true; return 'ran'; }, 20);
+    assert.equal(await queued, undefined);
+    assert.equal(ran, false);
+    // The dropped waiter left the queue: a freed slot goes to no one, and a new task runs at once.
+    for (const release of releases) release();
+    await Promise.all(running);
+    assert.equal(ran, false);
+    assert.equal(await withRefreshSlot(async () => 'next'), 'next');
   });
 
-  it('stores a failure with a retry time five to six minutes out, and serves it until then', async () => {
-    install(() => new Response('down', { status: 503 }));
-    const before = Date.now();
-    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
-    const entry = cachedEntry();
-    assert.ok(entry.retryAt! >= before + RETRY_MIN_MS && entry.retryAt! <= Date.now() + RETRY_MAX_MS, `retryAt ${entry.retryAt! - before} ms out`);
-    assert.equal(redis.expires.get(KEY), FAILED_TTL_S, 'the failure outlives its retry time, so no build refetches it');
-
-    const next = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
-    await __testing__.settleFeedProbes();
-    assert.equal(next.attempt?.negativeCache, true);
-    assert.equal(upstreamCalls.length, 1, 'a failure that is not yet due is neither refetched nor retried');
+  it('runs a queued task that gets a slot inside its budget', async () => {
+    const { releases, running } = fillSlots();
+    const queued = withRefreshSlot(async () => 'ran', 5_000);
+    releases[0]!();
+    assert.equal(await queued, 'ran');
+    for (const release of releases) release();
+    await Promise.all(running);
   });
 
-  it('serves a due failure without waiting on upstream, and the next build reads the recovered feed', async (t) => {
-    clockAfterRefreshSlot(t, 30_000);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    install(() => new Response(rss(['Back online']), { status: 200 }));
-    seed(failedEntry(Date.now() - 1));
-    const origin = globalThis.fetch;
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === FEED.url) await gate;
-      return origin(input, init);
-    }) as typeof fetch;
-
-    const served = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
-    assert.equal(served.attempt?.negativeCache, true, 'the build is not held up by a feed known to be failing');
-    assert.equal(served.items.length, 0);
-    release();
-    await __testing__.settleFeedProbes();
-    assert.equal(cachedEntry().items[0]?.title, 'Back online');
-    const next = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
-    assert.equal(next.items[0]?.title, 'Back online');
-  });
-
-  it('pushes the next retry out when a retry fails again', async () => {
-    install(() => new Response('still down', { status: 503 }));
-    const dueAt = Date.now() - 1;
-    seed(failedEntry(dueAt));
-    redis.expires.set(KEY, 40);
-    const before = Date.now();
-    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
-    await __testing__.settleFeedProbes();
-    assert.equal(upstreamCalls.length, 1, 'the due failure was retried once');
-    const entry = cachedEntry();
-    assert.equal(entry.attempt?.failure, 'direct-error');
-    assert.ok(entry.retryAt! >= before + RETRY_MIN_MS, 'the next retry is five minutes out again');
-    assert.equal(redis.expires.get(KEY), FAILED_TTL_S, 'the failure is kept for another half hour');
-
-    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
-    await __testing__.settleFeedProbes();
-    assert.equal(upstreamCalls.length, 1, 'the next build does not retry it again');
-  });
-
-  it('keeps a healthy parse another build stored while a retry waited on upstream', async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    install(() => new Response('down', { status: 503 }));
-    seed(failedEntry(Date.now() - 1));
-    const origin = globalThis.fetch;
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === FEED.url) await gate;
-      return origin(input, init);
-    }) as typeof fetch;
-
-    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
-    const healthy = await parsed(['Fetched by another build'], { fetchedAt: Date.now(), parsedAt: Date.now() });
-    seed(healthy);
-    redis.expires.set(KEY, 3600);
-    release();
-    await __testing__.settleFeedProbes();
-    assert.deepEqual(cachedEntry(), healthy, 'a failed retry must not replace a healthy parse');
-    assert.equal(redis.expires.get(KEY), 3600, 'nor change how long it lives');
-  });
-
-  it('a retry that finds a feed with no items replaces only the failure it read', async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    install(() => new Response(rss([]), { status: 200 }));
-    seed(failedEntry(Date.now() - 1));
-    const origin = globalThis.fetch;
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === FEED.url) await gate;
-      return origin(input, init);
-    }) as typeof fetch;
-
-    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
-    // The failure expired while the retry waited, and another build stored a healthy parse.
-    const healthy = await parsed(['Fetched by another build'], { fetchedAt: Date.now(), parsedAt: Date.now() });
-    seed(healthy);
-    redis.expires.set(KEY, 3600);
-    release();
-    await __testing__.settleFeedProbes();
-    assert.deepEqual(cachedEntry(), healthy, 'an empty answer must not replace a healthy parse');
-    assert.equal(redis.expires.get(KEY), 3600);
-
-    // A retry that still finds its own failure stores the empty answer.
-    const other = { name: 'Empty Feed', url: 'https://feeds.example.org/empty.xml' };
-    const otherKey = rssFeedCacheKey(VARIANT, other.url);
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (
-      String(input) === other.url ? new Response(rss([]), { status: 200 }) : origin(input, init)
-    )) as typeof fetch;
-    redis.redis.set(otherKey, JSON.stringify(failedEntry(Date.now() - 1)));
-    await fetchAndParseRss(other, VARIANT, new AbortController().signal);
-    await __testing__.settleFeedProbes();
-    const stored = JSON.parse(redis.redis.get(otherKey)!) as ParseResult;
-    assert.equal(stored.attempt?.failure, null, 'the feed answered, so it is no longer a failure');
-    assert.equal(stored.items.length, 0);
-    assert.equal(redis.expires.get(otherKey), 300);
-  });
-
-  it('retries a due failure once across concurrent builds', async () => {
-    install(() => new Response('down', { status: 503 }));
-    seed(failedEntry(Date.now() - 1));
-    await Promise.all([
-      fetchAndParseRss(FEED, VARIANT, new AbortController().signal),
-      fetchAndParseRss(FEED, VARIANT, new AbortController().signal),
-      fetchAndParseRss(FEED, VARIANT, new AbortController().signal),
-    ]);
-    await __testing__.settleFeedProbes();
-    assert.equal(upstreamCalls.length, 1);
-  });
-
-  it('retries a failure cached before retry times existed, and stores one', async () => {
-    install(() => new Response('down', { status: 503 }));
-    seed(failedEntry());
-    const before = Date.now();
-    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
-    await __testing__.settleFeedProbes();
-    assert.equal(upstreamCalls.length, 1);
-    assert.ok(cachedEntry().retryAt! >= before + RETRY_MIN_MS);
-  });
-
-  it('in the desktop sidecar stores a failed retry again, and leaves a healthy parse stored meanwhile', async () => {
-    process.env.LOCAL_API_MODE = 'tauri-sidecar';
-    install(() => new Response('down', { status: 503 }));
-    const { sidecarCacheGet, sidecarCacheSet } = await import('../server/_shared/sidecar-cache');
-    const sidecarFeed = { name: 'Sidecar Feed', url: 'https://feeds.example.org/sidecar.xml' };
-    const sidecarKey = rssFeedCacheKey(VARIANT, sidecarFeed.url);
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      if (String(input) === sidecarFeed.url) { upstreamCalls.push(new Headers()); return new Response('down', { status: 503 }); }
-      throw new Error(`unexpected fetch ${String(input)}`);
-    }) as typeof fetch;
-    sidecarCacheSet(sidecarKey, failedEntry(Date.now() - 1), 1800);
-    const before = Date.now();
-    await fetchAndParseRss(sidecarFeed, VARIANT, new AbortController().signal);
-    await __testing__.settleFeedProbes();
-    assert.equal(upstreamCalls.length, 1);
-    assert.ok((sidecarCacheGet(sidecarKey) as ParseResult).retryAt! >= before + RETRY_MIN_MS);
-
-    const otherFeed = { name: 'Sidecar Feed 2', url: 'https://feeds.example.org/sidecar-2.xml' };
-    const otherKey = rssFeedCacheKey(VARIANT, otherFeed.url);
-    const healthy = await parsed(['Fetched by another build']);
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      if (String(input) === otherFeed.url) { sidecarCacheSet(otherKey, healthy, 3600); return new Response('down', { status: 503 }); }
-      throw new Error(`unexpected fetch ${String(input)}`);
-    }) as typeof fetch;
-    sidecarCacheSet(otherKey, failedEntry(Date.now() - 1), 1800);
-    await fetchAndParseRss(otherFeed, VARIANT, new AbortController().signal);
-    await __testing__.settleFeedProbes();
-    assert.deepEqual(sidecarCacheGet(otherKey), healthy);
-  });
-
-  it('never retries a feed that answered with no items', async () => {
-    install(() => { throw new Error('upstream must not be called'); });
-    seed({ items: [], parsedTotal: 0, droppedUndated: 0, attempt: { source: 'direct', failure: null, negativeCache: false }, fetchedAt: 0 });
-    const served = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
-    await __testing__.settleFeedProbes();
-    assert.equal(served.attempt?.failure, null);
-    assert.equal(upstreamCalls.length, 0);
+  it('never runs more tasks than the cap while a slot changes hands', async () => {
+    // The gap between a slot being freed and the queued task resuming is a few
+    // microtasks wide, so a new task is started at each microtask offset.
+    for (let offset = 0; offset < 8; offset += 1) {
+      const { releases, running } = fillSlots();
+      let active = FEED_REFRESH_CONCURRENCY;
+      let peak = active;
+      const counted = () => withRefreshSlot(async () => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await tick();
+        active -= 1;
+      }, 5_000);
+      const queued = counted();
+      releases[0]!();
+      active -= 1;
+      for (let i = 0; i < offset; i += 1) await Promise.resolve();
+      const late = counted();
+      await Promise.all([queued, late]);
+      assert.equal(peak, FEED_REFRESH_CONCURRENCY, `late task at microtask offset ${offset}`);
+      for (const release of releases) release();
+      await Promise.all(running);
+    }
   });
 });

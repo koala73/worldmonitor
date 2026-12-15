@@ -108,6 +108,7 @@ const INTEL_TTL = 86_400;
 const TIMELINE_TTL = 7 * 86_400;
 const STATE_TTL = 14 * 86_400;
 const DYAD_TTL = 92 * 86_400;
+const DYAD_SCORES_KEY = 'gdelt:bulk:dyad-scores:v1';
 // Outlives the 30-day history so a long materializer outage resumes from the
 // stored days instead of rebuilding all of them.
 const COUNTRY_EVENTS_TTL = 32 * 86_400;
@@ -962,6 +963,16 @@ export async function afterPublish(data, _meta, deps = {}) {
     ],
   );
   outputOperations.push(
+    {
+      // Keep the replay cursor and daily buckets out of the dashboard read.
+      label: DYAD_SCORES_KEY,
+      run: () => _writeExtraKeyWithMeta(
+        DYAD_SCORES_KEY,
+        { updatedAt: data._dyads.updatedAt, tensionPairs: data._dyads.tensionPairs },
+        3 * GDELT_SNAPSHOT_INTERVAL_MS / 1000,
+        data._dyads.tensionPairs.length,
+      ),
+    },
     {
       label: GDELT_BULK_DYAD_KEY,
       run: () => _writeExtraKeyWithMeta(
