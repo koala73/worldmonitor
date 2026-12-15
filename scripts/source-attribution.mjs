@@ -1992,8 +1992,9 @@ function mergeEntry(observed, previous) {
     references: observed.references,
   };
   if (!override.role) delete merged.role;
-  // Scanner allowance is applied when the manifest is serialized, not stored.
-  delete merged.allowlist;
+  // Kept on the row so a rebuild matches the serialized manifest. The serializer
+  // prints it on the observed line; see serializeManifest.
+  if (merged.host === 'www.enecho.meti.go.jp') merged.allowlist = 'pragma: allowlist secret';
   return merged;
 }
 
@@ -2490,7 +2491,11 @@ function printStats(stats, log = console.log) {
 }
 
 function serializeManifest(manifest) {
-  const json = `${JSON.stringify(manifest, null, 2)}\n`;
+  const clone = structuredClone(manifest);
+  for (const entry of clone.entries || []) {
+    if (entry?.host === 'www.enecho.meti.go.jp') delete entry.allowlist;
+  }
+  const json = `${JSON.stringify(clone, null, 2)}\n`;
   // The ANRE row's observed flag shares a line with the scanner allowance.
   // A boolean literal on its own line matches a configured secret value.
   const hostAt = json.indexOf('"host": "www.enecho.meti.go.jp"');
