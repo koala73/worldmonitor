@@ -199,14 +199,14 @@ async function fetchText(fetchImpl: FetchLike, url: string, init: RequestInit): 
   }
 }
 
-interface NgaFetchOptions {
+export interface NgaFetchOptions {
   userAgent: string;
   timeoutMs: number;
   fetchImpl?: FetchLike;
   nowMs?: number;
 }
 
-type NgaMemoArea = typeof NGA_DAILY_MEMOS[number] & {
+export type NgaMemoArea = typeof NGA_DAILY_MEMOS[number] & {
   asOfMs: number;
   expiresAtMs: number;
   warnings: NgaBroadcastWarning[];
