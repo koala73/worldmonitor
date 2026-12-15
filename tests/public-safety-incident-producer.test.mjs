@@ -12,6 +12,7 @@ const {
   reportCheckpointKey,
   resetIncidentSnapshotMemoForTests,
 } = await import('../server/worldmonitor/incidents/v1/store.ts');
+const { __resetRevocationMemoForTest } = await import('../server/_shared/digest-revocations.ts');
 const { EXPECTED_INCIDENT_SOURCES } = await import('../server/worldmonitor/incidents/v1/coverage.ts');
 
 const now = Date.UTC(2026, 11, 13, 12);
@@ -64,6 +65,8 @@ function reader(rows, prior, revoked = [], opts = {}) {
 }
 
 function mockRedisPipeline(t, handler) {
+  // Each fixture owns its SMEMBERS result, including successive mocks in one test.
+  __resetRevocationMemoForTest();
   const env = process.env;
   process.env = {
     ...env,
