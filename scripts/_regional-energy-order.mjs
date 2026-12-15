@@ -25,6 +25,7 @@ export function regionalEnergyBackoff({ seed, data, failure, build, now }) {
     || !Number.isFinite(seed.newestItemAt) || seed.newestItemAt > now
     || typeof data.fetchedAt !== 'string' || !Array.isArray(data.observations) || !data.observations.length || data.observations.length > 2000
     || !Number.isFinite(failure?.at) || failure.at <= seed.fetchedAt || failure.at > now
+    || failure.snapshotFetchedAt !== seed.fetchedAt
     || !build || failure.build !== build || failure.sourceVersion !== seed.sourceVersion
     || !['GRACEFUL_FAIL', 'FAILED'].includes(failure.status)
     || !Number.isSafeInteger(failure.consecutiveFailures) || failure.consecutiveFailures < 1) return null;

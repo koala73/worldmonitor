@@ -892,6 +892,7 @@ export async function runBundle(label, sections, opts = {}) {
         ...(currentBuild ? { build: currentBuild } : {}),
         ...(failureBackoff ? {
           sourceVersion: section.expectedSourceVersion,
+          snapshotFetchedAt: freshness?.fetchedAt,
           consecutiveFailures: (backoff?.count ?? 0) + 1,
         } : {}),
       });

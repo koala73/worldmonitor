@@ -487,7 +487,7 @@ describe('regional energy failure backoff', () => {
   const seed = { fetchedAt, newestItemAt: fetchedAt, state: 'OK', recordCount: 1, sourceVersion: 'regional-energy-anp-v1' };
   const point = { metric: 'fuel.retail_price', area: 'BR', unit: 'BRL', period: new Date(fetchedAt).toISOString() };
   const data = { sourceId: 'anp', fetchedAt: point.period, observations: [point] };
-  const failure = { at: now + minute, status: 'GRACEFUL_FAIL', build: 'a', sourceVersion: seed.sourceVersion, consecutiveFailures: 9 };
+  const failure = { at: now + minute, snapshotFetchedAt: fetchedAt, status: 'GRACEFUL_FAIL', build: 'a', sourceVersion: seed.sourceVersion, consecutiveFailures: 9 };
   const retry = (overrides = {}) => regionalEnergyBackoff({ seed, data, failure, build: 'a', now: now + 15 * minute, ...overrides });
 
   it('counts failed bundle runs and resumes on the scheduled tick even after a slow child', () => {

@@ -2254,13 +2254,17 @@ test('regional backoff survives bundle restarts and retires on completed publica
     assert.match((await tick(60)).stderr, /status=BACKOFF failures=4/);
     assert.equal(redis.strings.get(key), before);
     assert.match((await tick(105)).stderr, /status=GRACEFUL_FAIL/);
-    assert.equal(JSON.parse(redis.strings.get(key)).consecutiveFailures, 5);
+    const streak = JSON.parse(redis.strings.get(key));
+    assert.equal(streak.consecutiveFailures, 5);
     redis.strings.delete(section.completionMetaKey);
     assert.match((await tick(120)).stderr, /status=GRACEFUL_FAIL/);
+    // A child completed publication before timing out in post-write verification.
     publish(start + 125 * 60_000);
+    redis.strings.set(key, JSON.stringify({ ...streak, at: start + 126 * 60_000, status: 'FAILED', reason: 'timeout' }));
     assert.match((await tick(135)).stdout, /Skipped, last seeded/);
     assert.match((await tick(720)).stderr, /status=GRACEFUL_FAIL/);
     assert.equal(JSON.parse(redis.strings.get(key)).consecutiveFailures, 1);
+    assert.match((await tick(735)).stderr, /status=GRACEFUL_FAIL/);
   } finally {
     cleanup();
     await redis.close();
