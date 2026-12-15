@@ -5,9 +5,12 @@
  * escape adds the missing Create an account action to that card only.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  CODE_HINT_DELAY_MS,
+  SIGN_IN_CODE_SUBTITLE,
+  SIGN_UP_CODE_SUBTITLE,
   installSignInSignUpEscape,
   installSignUpSignInEscape,
 } from '../../shared/clerk-sign-up-escape';
@@ -36,6 +39,54 @@ beforeEach(() => {
 
 afterEach(() => {
   while (disposers.length) disposers.pop()!();
+  vi.useRealTimers();
+});
+
+describe('email-code troubleshooting hint', () => {
+  it.each([
+    ['cl-signUp-emailCode', SIGN_UP_CODE_SUBTITLE, installSignUpSignInEscape, 'already have an account'],
+    ['cl-signIn-emailCode', SIGN_IN_CODE_SUBTITLE, installSignInSignUpEscape, 'may not have an account'],
+  ])('delays the warning on %s while keeping the escape action available', async (part, neutral, install, warning) => {
+    const card = clerkCard(part);
+    const subtitle = document.createElement('p');
+    subtitle.className = 'cl-headerSubtitle';
+    subtitle.textContent = neutral;
+    card.prepend(subtitle);
+    vi.useFakeTimers();
+    disposers.push(install(document, () => {}));
+
+    expect(subtitle.textContent).toBe(neutral);
+    expect(card.querySelector('[data-wm-sign-in-escape], [data-wm-sign-up-escape]')).not.toBeNull();
+    vi.advanceTimersByTime(CODE_HINT_DELAY_MS - 1);
+    expect(subtitle.textContent).toBe(neutral);
+    vi.advanceTimersByTime(1);
+    expect(subtitle.textContent).toContain(warning);
+
+    // Clerk replaces its subtitle while keeping the code card mounted.
+    const replacement = subtitle.cloneNode() as HTMLElement;
+    replacement.textContent = neutral;
+    subtitle.replaceWith(replacement);
+    await Promise.resolve();
+    expect(replacement.textContent).toContain(warning);
+  });
+
+  it('cancels the hint when the code card unmounts or the watcher is disposed', async () => {
+    vi.useFakeTimers();
+    const first = clerkCard('cl-signUp-emailCode');
+    const dispose = installSignUpSignInEscape(document, () => {});
+    disposers.push(dispose);
+    expect(vi.getTimerCount()).toBe(1);
+    first.remove();
+    await Promise.resolve();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const second = clerkCard('cl-signUp-emailCode');
+    await Promise.resolve();
+    expect(vi.getTimerCount()).toBe(1);
+    dispose();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(second.querySelector('[data-wm-sign-in-escape]')).toBeNull();
+  });
 });
 
 describe('sign-in code card escape to sign-up', () => {

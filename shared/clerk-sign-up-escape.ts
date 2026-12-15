@@ -16,21 +16,22 @@
 export const SIGN_UP_CODE_CARD_CLASS = 'cl-signUp-emailCode';
 
 /** Clerk localization for that card's subtitle (`signUp.emailCode.subtitle`). */
-export const SIGN_UP_CODE_SUBTITLE =
-  'Enter the code sent to your email. No code after a minute? This email may already have an account: use Sign in below.';
+export const SIGN_UP_CODE_SUBTITLE = 'Enter the code sent to your email.';
 
 /** Clerk's class for the card of flow `signIn`, part `emailCode`. */
 export const SIGN_IN_CODE_CARD_CLASS = 'cl-signIn-emailCode';
 
 /** Clerk localization for that card's subtitle (`signIn.emailCode.subtitle`). */
-export const SIGN_IN_CODE_SUBTITLE =
-  'Enter the code sent to your email. No code after a minute? This email may not have an account yet: use Create an account below.';
+export const SIGN_IN_CODE_SUBTITLE = 'Enter the code sent to your email.';
+
+export const CODE_HINT_DELAY_MS = 45_000;
 
 interface CodeCardEscape {
   readonly cardClass: string;
   readonly attr: string;
   readonly prompt: string;
   readonly action: string;
+  readonly troubleshootingSubtitle: string;
 }
 
 const SIGN_UP_CARD_ESCAPE: CodeCardEscape = {
@@ -38,6 +39,7 @@ const SIGN_UP_CARD_ESCAPE: CodeCardEscape = {
   attr: 'data-wm-sign-in-escape',
   prompt: 'Already have an account? ',
   action: 'Sign in',
+  troubleshootingSubtitle: 'Enter the code sent to your email. No code yet? This email may already have an account: use Sign in below.',
 };
 
 const SIGN_IN_CARD_ESCAPE: CodeCardEscape = {
@@ -45,6 +47,7 @@ const SIGN_IN_CARD_ESCAPE: CodeCardEscape = {
   attr: 'data-wm-sign-up-escape',
   prompt: 'New here? ',
   action: 'Create an account',
+  troubleshootingSubtitle: 'Enter the code sent to your email. No code yet? This email may not have an account yet: use Create an account below.',
 };
 
 function buildEscape(doc: Document, escape: CodeCardEscape, onAction: () => void): HTMLElement {
@@ -102,6 +105,18 @@ function installCodeCardEscape(
   const cardClass = escape.cardClass;
   const cardSelector = `.${cardClass}`;
   const rowSelector = `[${escape.attr}]`;
+  const cards = new Map<Element, { timer: ReturnType<typeof setTimeout> | null; expired: boolean }>();
+  const forgetCard = (card: Element): void => {
+    const state = cards.get(card);
+    if (state?.timer) clearTimeout(state.timer);
+    cards.delete(card);
+  };
+  const showHint = (card: Element): void => {
+    const subtitle = card.querySelector('.cl-headerSubtitle');
+    if (subtitle && subtitle.textContent !== escape.troubleshootingSubtitle) {
+      subtitle.textContent = escape.troubleshootingSubtitle;
+    }
+  };
   const removeOwnRow = (el: Element): void => {
     for (const row of el.querySelectorAll(`:scope > ${rowSelector}`)) row.remove();
   };
@@ -109,9 +124,23 @@ function installCodeCardEscape(
     // Clerk also puts the class on an ancestor of the card. Only the innermost
     // match is the card; decorating both renders a second row.
     if (card.getElementsByClassName(cardClass).length > 0) {
+      forgetCard(card);
       removeOwnRow(card);
       return;
     }
+    let state = cards.get(card);
+    if (!state) {
+      state = { timer: null, expired: false };
+      cards.set(card, state);
+      const current = state;
+      current.timer = setTimeout(() => {
+        current.timer = null;
+        if (cards.get(card) !== current || !card.isConnected) return;
+        current.expired = true;
+        showHint(card);
+      }, CODE_HINT_DELAY_MS);
+    }
+    if (state.expired) showHint(card);
     if (card.querySelector(rowSelector)) return;
     card.append(buildEscape(doc, escape, onAction));
     onShown?.();
@@ -137,6 +166,7 @@ function installCodeCardEscape(
           if (outer) decorateCard(outer);
         } else {
           // It left the code step: drop its own row, not a nested card's.
+          forgetCard(target);
           removeOwnRow(target);
         }
         continue;
@@ -147,11 +177,16 @@ function installCodeCardEscape(
         if (node instanceof Element) decorateTree(node);
       }
     }
+    // Unmounted cards should not retain a timer or an expired hint if reused.
+    for (const card of cards.keys()) {
+      if (!card.isConnected || !card.classList.contains(cardClass)) forgetCard(card);
+    }
   });
   observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   decorateTree(doc.documentElement);
   return () => {
     observer.disconnect();
+    for (const card of cards.keys()) forgetCard(card);
     for (const row of doc.querySelectorAll(rowSelector)) row.remove();
   };
 }
