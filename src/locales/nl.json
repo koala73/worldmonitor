@@ -3300,7 +3300,11 @@
       "health": {
         "evidence": "GEZONDHEIDSBEWIJS"
       },
-      "description": "Onderzeese telecommunicatiekabel voor internationaal internetverkeer. Deze glasvezelkabels vormen de ruggengraat van de wereldwijde internetconnectiviteit en verzenden meer dan 95% van de intercontinentale gegevens."
+      "description": "Onderzeese telecommunicatiekabel voor internationaal internetverkeer. Deze glasvezelkabels vormen de ruggengraat van de wereldwijde internetconnectiviteit en verzenden meer dan 95% van de intercontinentale gegevens.",
+      "history": "Laatste door de NGA gemelde activiteit",
+      "routeHistory": "Routegeschiedenis · Kabel niet bevestigd",
+      "routeNotice": "Routemelding · Kabel niet bevestigd",
+      "countryContext": "Storing in het land · Oorzaak niet bevestigd"
     },
     "repairShip": {
       "note": "Tracking van reparatieschip wijst op actieve inzet richting storingslocatie.",

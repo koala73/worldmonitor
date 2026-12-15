@@ -3748,7 +3748,11 @@
       "health": {
         "evidence": "EVIDENZE DI STATO"
       },
-      "description": "Cavo sottomarino per telecomunicazioni che trasporta traffico Internet internazionale. Questi cavi in fibra ottica costituiscono la spina dorsale della connettività Internet globale, trasmettendo oltre il 95% dei dati intercontinentali."
+      "description": "Cavo sottomarino per telecomunicazioni che trasporta traffico Internet internazionale. Questi cavi in fibra ottica costituiscono la spina dorsale della connettività Internet globale, trasmettendo oltre il 95% dei dati intercontinentali.",
+      "history": "Ultima attività segnalata dalla NGA",
+      "routeHistory": "Storico della tratta · Cavo non confermato",
+      "routeNotice": "Avviso sulla tratta · Cavo non confermato",
+      "countryContext": "Interruzione nel paese · Causa non confermata"
     },
     "repairShip": {
       "note": "Il tracciamento della nave riparatrice indica un dispiegamento attivo verso il sito del guasto.",

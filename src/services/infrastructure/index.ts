@@ -123,7 +123,7 @@ function setOutagesConfigured(configured: boolean | null): void {
   dataFreshness.setEnabled('outages', outagesConfigured !== false);
 }
 
-export async function fetchInternetOutages(): Promise<InternetOutage[]> {
+export async function fetchOutageReports(): Promise<ProtoOutage[]> {
   if (!isFeatureAvailable('internetOutages')) {
     setOutagesConfigured(false);
     return [];
@@ -149,7 +149,7 @@ export async function fetchInternetOutages(): Promise<InternetOutage[]> {
   if (resp.outages.length > 0) {
     outagesSeen = true;
     setOutagesConfigured(true);
-    return resp.outages.map(toOutage);
+    return resp.outages;
   }
 
   // Empty snapshots must not imply missing configuration. Keep unknown until
@@ -157,6 +157,10 @@ export async function fetchInternetOutages(): Promise<InternetOutage[]> {
   // across feature disablement so healthy empty cache can re-enable the layer.
   setOutagesConfigured(outagesSeen ? true : null);
   return [];
+}
+
+export async function fetchInternetOutages(): Promise<InternetOutage[]> {
+  return (await fetchOutageReports()).map(toOutage);
 }
 
 export function getOutagesDataState(): BreakerDataState {

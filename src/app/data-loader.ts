@@ -624,6 +624,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   destroy(): void {
+    clearTimeout(this.cableHealthExpiry);
     this.newsLoadGeneration += 1;
     this.geoEarthquakeGeneration += 1;
     this.geoProtestGeneration += 1;
@@ -4857,16 +4858,26 @@ export class DataLoaderManager implements AppModule {
       const activity = await fetchCableActivity();
       this.ctx.map?.setCableActivity(activity.advisories, activity.repairShips);
       const itemCount = activity.advisories.length + activity.repairShips.length;
-      this.ctx.statusPanel?.updateFeed('CableOps', { status: 'ok', itemCount });
+      this.ctx.statusPanel?.updateFeed('CableOps', { status: activity.dataAvailable ? 'ok' : 'error', itemCount });
     } catch {
       this.ctx.statusPanel?.updateFeed('CableOps', { status: 'error' });
     }
   }
 
+  private cableHealthExpiry?: ReturnType<typeof setTimeout>;
+
   async loadCableHealth(): Promise<void> {
     try {
-      const { fetchCableHealth } = await import('@/services/cable-health');
+      const { fetchCableHealth, CABLE_HEALTH_MAX_AGE_MS } = await import('@/services/cable-health');
       const healthData = await fetchCableHealth();
+      if (this.ctx.isDestroyed) return;
+      clearTimeout(this.cableHealthExpiry);
+      const remaining = Date.parse(healthData.generatedAt) + CABLE_HEALTH_MAX_AGE_MS - Date.now();
+      this.cableHealthExpiry = setTimeout(() => {
+        this.ctx.map?.setCableHealth({});
+        this.ctx.statusPanel?.updateFeed('CableHealth', { status: 'error', itemCount: 0 });
+        if (this.ctx.mapLayers.cables) void this.loadCableHealth();
+      }, remaining);
       this.ctx.map?.setCableHealth(healthData.cables);
       const cableIds = Object.keys(healthData.cables);
       const faultCount = cableIds.filter((id) => healthData.cables[id]?.status === 'fault').length;

@@ -3699,7 +3699,11 @@
       "health": {
         "evidence": "BẰNG CHỨNG TÌNH TRẠNG"
       },
-      "description": "Cáp viễn thông ngầm mang lưu lượng internet quốc tế. Các cáp quang này tạo thành xương sống kết nối internet toàn cầu, truyền tải hơn 95% dữ liệu liên lục địa."
+      "description": "Cáp viễn thông ngầm mang lưu lượng internet quốc tế. Các cáp quang này tạo thành xương sống kết nối internet toàn cầu, truyền tải hơn 95% dữ liệu liên lục địa.",
+      "history": "Hoạt động gần nhất do NGA báo cáo",
+      "routeHistory": "Lịch sử tuyến · Chưa xác nhận cáp",
+      "routeNotice": "Thông báo tuyến · Chưa xác nhận cáp",
+      "countryContext": "Gián đoạn trong nước · Chưa xác nhận nguyên nhân"
     },
     "repairShip": {
       "note": "Theo dõi tàu sửa chữa cho thấy triển khai tích cực hướng về vị trí sự cố.",

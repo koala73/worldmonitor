@@ -3300,7 +3300,11 @@
       "health": {
         "evidence": "HÄLSOBEVIS"
       },
-      "description": "Undervattens telekommunikationskabel för internationell internettrafik. Dessa fiberoptiska kablar utgör ryggraden i global internetanslutning och överför över 95 % av interkontinental data."
+      "description": "Undervattens telekommunikationskabel för internationell internettrafik. Dessa fiberoptiska kablar utgör ryggraden i global internetanslutning och överför över 95 % av interkontinental data.",
+      "history": "Senast rapporterade aktivitet enligt NGA",
+      "routeHistory": "Rutthistorik · Kabel ej bekräftad",
+      "routeNotice": "Ruttmeddelande · Kabel ej bekräftad",
+      "countryContext": "Störning i landet · Orsak ej bekräftad"
     },
     "repairShip": {
       "note": "Reparationsfartygets spårning indikerar aktiv utplacering mot felplatsen.",
