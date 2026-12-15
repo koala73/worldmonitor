@@ -730,19 +730,23 @@ async function parseRefsExport(body) {
  * of fetchCountryAccum's two windowed queries, anchored on the country's own
  * newest day: ages 0-29 are last30, 30-59 are prev30.
  *
- * fetch() accepts a gzip body that was cut off cleanly, and a cut file drops
- * whole ports, so a country counts only when every one of its reference ports
- * has a row on its newest day. Anything less returns null and is queried.
+ * fetch() accepts a gzip body that was cut off cleanly, and the file interleaves
+ * ports, so a cut can drop any port or day. A country counts only when every one
+ * of its reference ports has all 60 days up to the newest day in the file, as
+ * every port did on 2026-12-15. Anything less returns null and is queried.
  */
 export async function parseActivityExport(body) {
   const countries = new Map();
   const days = new Map();
+  let newestDay = Number.NEGATIVE_INFINITY;
   const dayOf = (value) => {
     let day = days.get(value);
     if (day === undefined) {
-      const m = /^(\d{4})[/-](\d{2})[/-](\d{2})/.exec(value);
-      day = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86_400_000 : Number.NaN;
-      if (!Number.isFinite(day)) throw new Error(`CSV export has an invalid date ${JSON.stringify(value)}`);
+      const iso = value.replaceAll('/', '-');
+      const ms = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? Date.parse(`${iso}T00:00:00Z`) : Number.NaN;
+      // Date.parse rolls 02-30 over to 03-02, so require the same date back.
+      if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== iso) throw new Error(`CSV export has an invalid date ${JSON.stringify(value)}`);
+      day = ms / 86_400_000;
       days.set(value, day);
     }
     return day;
@@ -751,10 +755,11 @@ export async function parseActivityExport(body) {
     ['date', 'date_'], ['portid'], ['portname'], ['ISO3'], ['portcalls_tanker'], ['import_tanker'], ['export_tanker'],
   ], ([date, portId, portname, iso3, ...metrics]) => {
     const day = dayOf(date);
+    if (day > newestDay) newestDay = day;
     let country = countries.get(iso3);
     if (!country) { country = { maxDay: day, ports: new Map() }; countries.set(iso3, country); }
-    // Rows arrive grouped by port, so a country's newest day is only known at
-    // the end. Dropping rows already outside the window keeps the buffer small.
+    // A country's newest day is only known at the end of the file. Dropping rows
+    // already outside the window keeps the buffer small.
     if (day > country.maxDay) country.maxDay = day;
     if (country.maxDay - day >= 60) return;
     const values = metrics.map(Number);
@@ -771,7 +776,12 @@ export async function parseActivityExport(body) {
     const country = countries.get(iso3);
     if (!country || !(refMap instanceof Map) || refMap.size === 0) return null;
     const { maxDay, ports } = country;
-    if (![...refMap.keys()].every((portId) => ports.get(portId)?.rows.has(maxDay))) return null;
+    if (maxDay !== newestDay) return null;
+    const hasFullWindow = (portId) => {
+      const rows = ports.get(portId)?.rows;
+      return rows !== undefined && Array.from({ length: 60 }, (_, age) => maxDay - age).every((day) => rows.has(day));
+    };
+    if (![...refMap.keys()].every(hasFullWindow)) return null;
     const portAccumMap = new Map();
     for (const [portId, { portname, rows }] of ports) {
       const acc = {

@@ -126,7 +126,7 @@ function runProducer(input: Record<string, any>, mode = 'complete', now = NOW, c
           ? ['portid,fullname,ISO3,lat,lon', ...countries.map(([iso3, iso2]) => iso2 + ',"Port, ' + iso2 + '",' + iso3 + ',1,2'),
             ...(mode === 'export-port-missing' ? ['XX-2,"Second",' + countries[5][0] + ',1,2'] : [])]
           : ['date,portid,portname,ISO3,portcalls_tanker,import_tanker,export_tanker', ...served.flatMap(([iso3, iso2]) =>
-            [60, 59, 30, 29, 0].map((back) => [day(back), iso2, '"Port, ' + iso2 + '"', iso3, 1, 10, 20].join(',')))];
+            Array.from({ length: 61 }, (_, back) => 60 - back).map((back) => [day(back), iso2, '"Port, ' + iso2 + '"', iso3, 1, 10, 20].join(',')))];
         return new Response('\\uFEFF' + lines.join('\\r\\n') + '\\r\\n', { headers: { 'x-amz-meta-contentlastmodified': new RealDate(EXPORT_EDIT).toISOString() } });
       }
       if (mode.startsWith('export-') && !u.pathname.endsWith('/query')) {
@@ -886,10 +886,10 @@ test('a spent query quota still publishes every country from the Hub exports', a
   assert.equal(payload.refreshFailure, undefined);
   assert.equal(payload.asof, '2026-09-09');
   assert.equal(payload.cacheWrittenAt, NOW);
-  // Day offsets 0 and 29 are the current window, 30 and 59 the previous one,
-  // and 60 is outside both: the same bounds the two windowed queries use.
+  // Days 0-29 are the current window, 30-59 the previous one, and 60 is outside
+  // both: the same bounds the two windowed queries use.
   assert.deepEqual(payload.ports.map((p: any) => [p.portId, p.portName, p.lat, p.lon, p.tankerCalls30d, p.prevTankerCalls30d, p.importTankerTonnes30d, p.exportTankerTonnes30d]),
-    [[countries[3][1], `Port, ${countries[3][1]}`, 1, 2, 2, 2, 20, 40]]);
+    [[countries[3][1], `Port, ${countries[3][1]}`, 1, 2, 30, 30, 300, 600]]);
   assert.equal(health(result.redis).status, 'OK');
 });
 
