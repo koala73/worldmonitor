@@ -1,9 +1,28 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
-import { decodeHtmlEntities } from './_html-entities.mjs';
+import {
+  loadEnvFile,
+  CHROME_UA,
+  runSeed,
+  withRetry,
+  SEED_REDIS_RETRY_ATTEMPTS,
+  SEED_REDIS_RETRY_BASE_MS,
+  isRetryableHttpStatus,
+  getResponseHeader,
+  parseRetryAfterUncappedMs,
+  MAX_RETRY_AFTER_MS,
+} from './_seed-utils.mjs';
 import { EU_PUBLIC_SAFETY_SOURCES } from './shared/eu-public-safety-sources.js';
-import { SOURCE_BYTES, boundedReportText, budgetOmissionEntry, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from './shared/report-retention.mjs';
+import {
+  SOURCE_BYTES,
+  boundedReportText,
+  budgetOmissionEntry,
+  decodeHtmlEntities,
+  extractAtomLink,
+  normalizeReportZone,
+  readReportsCommand,
+  writeReportsCommand,
+} from './shared/report-retention.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -25,7 +44,7 @@ const MAX_RETRY_MS = 60 * 60 * 1000;
 const CHECKPOINT_TTL_SECONDS = 30 * 86400;
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
-const CHUNK_SIZE = 25;
+const CHUNK_SIZE = 100;
 
 // Matches TRACKING_QUERY_PARAMS + utm_* in server/worldmonitor/news/v1/_report-retention.ts.
 const TRACKING_QUERY_PARAMS = new Set([
@@ -39,23 +58,6 @@ const TRACKING_QUERY_PARAMS = new Set([
   'xtor',
   'ref',
 ]);
-
-const FRENCH_NAMED_ENTITIES = {
-  laquo: '\u00AB',
-  raquo: '\u00BB',
-  euro: '\u20AC',
-  eacute: '\u00E9',
-  egrave: '\u00E8',
-  ecirc: '\u00EA',
-  agrave: '\u00E0',
-  ccedil: '\u00E7',
-  ocirc: '\u00F4',
-  ucirc: '\u00FB',
-  ugrave: '\u00F9',
-  icirc: '\u00EE',
-  iuml: '\u00EF',
-  oelig: '\u0153',
-};
 
 function asciiLower(s) {
   return s.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
@@ -132,10 +134,7 @@ function stripCdata(input) {
 }
 
 function decodeAllEntities(raw) {
-  return decodeHtmlEntities(stripCdata(raw)).replace(
-    /&([a-zA-Z]+);/g,
-    (match, name) => FRENCH_NAMED_ENTITIES[name.toLowerCase()] ?? match,
-  );
+  return decodeHtmlEntities(stripCdata(raw));
 }
 
 function stripHtmlTags(input) {
@@ -246,22 +245,43 @@ async function upstashPipeline(commands) {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token || commands.length === 0) return [];
-  const resp = await globalThis.fetch(`${url}/pipeline`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(commands),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!resp.ok) throw new Error(`Upstash pipeline HTTP ${resp.status}`);
-  const data = await resp.json();
-  if (!Array.isArray(data) || data.length !== commands.length) {
-    throw new Error(`Upstash pipeline returned malformed response (expected ${commands.length} results)`);
-  }
-  const failed = data.find((entry) => entry && entry.error);
-  if (failed) {
-    throw new Error(`Upstash pipeline command failed: ${failed.error}`);
-  }
-  return data;
+  return withRetry(
+    async () => {
+      const resp = await globalThis.fetch(`${url}/pipeline`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(commands),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!resp.ok) {
+        const err = new Error(`Upstash pipeline HTTP ${resp.status}`);
+        err.httpStatus = resp.status;
+        if (!isRetryableHttpStatus(resp.status)) {
+          err.nonRetryable = true;
+        } else if (resp.status === 429) {
+          const retryAfterMs = parseRetryAfterUncappedMs(getResponseHeader(resp.headers, 'Retry-After'));
+          if (retryAfterMs != null) {
+            err.retryAfterMs = retryAfterMs;
+            if (retryAfterMs > MAX_RETRY_AFTER_MS) err.nonRetryable = true;
+          }
+        }
+        throw err;
+      }
+      const data = await resp.json();
+      if (!Array.isArray(data) || data.length !== commands.length) {
+        throw new Error(`Upstash pipeline returned malformed response (expected ${commands.length} results)`);
+      }
+      const failed = data.find((entry) => entry && entry.error);
+      if (failed) {
+        const err = new Error(`Upstash pipeline command failed: ${failed.error}`);
+        err.nonRetryable = true;
+        throw err;
+      }
+      return data;
+    },
+    SEED_REDIS_RETRY_ATTEMPTS - 1,
+    SEED_REDIS_RETRY_BASE_MS,
+  );
 }
 
 async function readRevokedSet() {
@@ -270,14 +290,15 @@ async function readRevokedSet() {
   }
   const res = await upstashPipeline([['SMEMBERS', REVOCATIONS_KEY]]);
   const raw = res[0]?.result;
+  if (!Array.isArray(raw)) {
+    throw new Error('Invalid revocation set');
+  }
   const normalized = new Set();
-  if (Array.isArray(raw)) {
-    for (const u of raw) {
-      if (typeof u !== 'string') continue;
-      normalized.add(u);
-      const c = canonicalizeUrl(u);
-      if (c) normalized.add(c);
-    }
+  for (const u of raw) {
+    if (typeof u !== 'string') continue;
+    normalized.add(u);
+    const c = canonicalizeUrl(u);
+    if (c) normalized.add(c);
   }
   return normalized;
 }
@@ -416,7 +437,8 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
     }
     return { ok: true, xml: chunks.join('') };
   } catch (err) {
-    const code = err && typeof err === 'object' && 'name' in err && err.name === 'AbortError' ? 'TIMEOUT' : 'FETCH_ERROR';
+    const name = err && typeof err === 'object' && 'name' in err ? err.name : '';
+    const code = name === 'AbortError' || name === 'TimeoutError' ? 'TIMEOUT' : 'FETCH_ERROR';
     return { ok: false, errorCode: code };
   }
 }
@@ -430,12 +452,15 @@ export async function seedEuPublicSafetyReports() {
   // BEFORE snapshotting Redis buckets for writes.
   const fetchedFeeds = await Promise.all(
     EU_PUBLIC_SAFETY_SOURCES.map(async (spec) => {
+      if (spec.rights?.commercialRedistribution !== true) {
+        return { spec, prev: null, skipped: true, rightsIneligible: true, fetched: null };
+      }
       const prev = checkpoints.get(spec.sourceId) ?? null;
       if (prev && prev.retryAfterMs > 0 && startedAt < prev.lastRunAt + prev.retryAfterMs) {
-        return { spec, prev, skipped: true, fetched: null };
+        return { spec, prev, skipped: true, rightsIneligible: false, fetched: null };
       }
       const fetched = await fetchFeedXml(spec.feedUrl, AbortSignal.timeout(FETCH_TIMEOUT_MS), spec.allowedLinkHosts);
-      return { spec, prev, skipped: false, fetched };
+      return { spec, prev, skipped: false, rightsIneligible: false, fetched };
     }),
   );
 
@@ -451,15 +476,18 @@ export async function seedEuPublicSafetyReports() {
       const revoked = revokedUrls.has(report.canonicalUrl) || (canon && revokedUrls.has(canon));
       if (revoked || globalExistingById.get(field)?.day !== day) {
         const list = toPurgeByDay.get(day) ?? [];
-        list.push(field);
+        list.push({ field, rawBytes, revoked });
         toPurgeByDay.set(day, list);
-        const key = budgetKey(day, field);
-        sourceBytes.set(key, (sourceBytes.get(key) ?? 0) - rawBytes);
-        if (revoked) globalExistingById.delete(field);
       }
     }
-    for (const [day, fields] of toPurgeByDay.entries()) {
+    for (const [day, staleEntries] of toPurgeByDay.entries()) {
+      const fields = staleEntries.map((e) => e.field);
       await upstashPipeline([['HDEL', `${KEY_PREFIX}:day:${day}`, ...fields]]);
+      for (const { field, rawBytes, revoked } of staleEntries) {
+        const key = budgetKey(day, field);
+        sourceBytes.set(key, Math.max(0, (sourceBytes.get(key) ?? 0) - rawBytes));
+        if (revoked) globalExistingById.delete(field);
+      }
     }
   }
 
@@ -471,7 +499,11 @@ export async function seedEuPublicSafetyReports() {
   let storageBudgetRejected = 0;
   const sources = [];
 
-  for (const { spec, prev, skipped, fetched } of fetchedFeeds) {
+  for (const { spec, prev, skipped, rightsIneligible, fetched } of fetchedFeeds) {
+    if (rightsIneligible) {
+      sources.push({ sourceId: spec.sourceId, status: 'rights-ineligible' });
+      continue;
+    }
     if (skipped) {
       sources.push({ sourceId: spec.sourceId, status: 'retry-backoff', retryAfterMs: prev.retryAfterMs });
       continue;
@@ -547,6 +579,8 @@ export async function seedEuPublicSafetyReports() {
 
     candidates.sort((a, b) => b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl));
     const seen = new Set();
+    let sourceStored = 0;
+    let sourceUpdated = 0;
     for (const { block, title, canonicalUrl, clampedPubMs } of candidates) {
       const expiresAt = clampedPubMs + Math.min(spec.rights.retentionDays * DAY_MS, DEFAULT_MAX_AGE_MS);
       if (expiresAt <= writeNow || revokedUrls.has(canonicalUrl) || seen.size >= MAX_BACKFILL_ITEMS) {
@@ -567,6 +601,7 @@ export async function seedEuPublicSafetyReports() {
 
       const prior = globalExistingById.get(reportId);
       const existing = prior?.report;
+      let isPromotion = false;
       if (existing) {
         if (existing.sourceId !== spec.sourceId) { rejectedCount++; continue; }
         if (clampedPubMs < existing.sourcePublishedAt) { duplicateCount++; continue; }
@@ -576,9 +611,12 @@ export async function seedEuPublicSafetyReports() {
           existing.correctionId === correctionId &&
           existing.sourcePublishedAt === clampedPubMs;
         if (sameContent) {
-          duplicateCount++;
-          if (newestPublishedAt === null || clampedPubMs > newestPublishedAt) newestPublishedAt = clampedPubMs;
-          continue;
+          if (existing.retainedFrom === 'scheduled-ingestion') {
+            duplicateCount++;
+            if (newestPublishedAt === null || clampedPubMs > newestPublishedAt) newestPublishedAt = clampedPubMs;
+            continue;
+          }
+          isPromotion = true;
         }
       }
 
@@ -593,7 +631,7 @@ export async function seedEuPublicSafetyReports() {
         sourcePublishedAt: clampedPubMs,
         ingestedAt: writeNow,
         correctionId,
-        revision: existing ? (existing.revision ?? 1) + 1 : 1,
+        revision: existing ? (isPromotion ? (existing.revision ?? 1) : (existing.revision ?? 1) + 1) : 1,
         geographicScope: spec.geographicScope,
         eventLocation: null,
         rights: spec.rights,
@@ -623,44 +661,71 @@ export async function seedEuPublicSafetyReports() {
       globalExistingById.set(reportId, { day, report: record, rawBytes: addedBytes });
       if (prior && prior.day !== day) {
         const stale = supersededByDay.get(prior.day) ?? [];
-        stale.push(reportId);
+        stale.push({ field: reportId, rawBytes: prior.rawBytes });
         supersededByDay.set(prior.day, stale);
-        const oldKey = budgetKey(prior.day, reportId);
-        sourceBytes.set(oldKey, (sourceBytes.get(oldKey) ?? 0) - prior.rawBytes);
       }
-      if (existing) updatedCorrectionCount++;
-      else storedCount++;
+      if (existing) sourceUpdated++;
+      else sourceStored++;
       kept++;
       if (newestPublishedAt === null || clampedPubMs > newestPublishedAt) newestPublishedAt = clampedPubMs;
     }
 
-    for (const [key, entries] of writes) {
-      for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
-        const chunk = entries.slice(i, i + CHUNK_SIZE);
-        const [write] = await upstashPipeline([writeReportsCommand(key, chunk)]);
-        if (write?.result !== 1) throw new Error(`Report write failed for ${key}`);
+    try {
+      for (const [key, entries] of writes) {
+        for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
+          const chunk = entries.slice(i, i + CHUNK_SIZE);
+          const [write] = await upstashPipeline([writeReportsCommand(key, chunk)]);
+          if (write?.result !== 1) throw new Error(`Report write failed for ${key}`);
+        }
       }
-    }
-    for (const [oldDay, fields] of supersededByDay.entries()) {
-      await upstashPipeline([['HDEL', `${KEY_PREFIX}:day:${oldDay}`, ...fields]]);
-    }
+      for (const [oldDay, staleEntries] of supersededByDay.entries()) {
+        const fields = staleEntries.map((e) => e.field);
+        await upstashPipeline([['HDEL', `${KEY_PREFIX}:day:${oldDay}`, ...fields]]);
+        for (const { field, rawBytes } of staleEntries) {
+          const oldKey = budgetKey(oldDay, field);
+          sourceBytes.set(oldKey, Math.max(0, (sourceBytes.get(oldKey) ?? 0) - rawBytes));
+        }
+      }
 
-    const effectiveLastPublishedAt =
-      newestPublishedAt !== null && prev?.lastPublishedAt != null
-        ? Math.max(newestPublishedAt, prev.lastPublishedAt)
-        : newestPublishedAt ?? prev?.lastPublishedAt ?? null;
-    await writeCheckpoint({
-      sourceId: spec.sourceId,
-      lastRunAt: writeNow,
-      lastSuccessAt: writeNow,
-      lastPublishedAt: effectiveLastPublishedAt,
-      consecutiveFailures: 0,
-      retryAfterMs: 0,
-      lagMs: effectiveLastPublishedAt !== null ? Math.max(0, writeNow - effectiveLastPublishedAt) : null,
-      lastErrorCode: null,
-    });
+      const effectiveLastPublishedAt =
+        newestPublishedAt !== null && prev?.lastPublishedAt != null
+          ? Math.max(newestPublishedAt, prev.lastPublishedAt)
+          : newestPublishedAt ?? prev?.lastPublishedAt ?? null;
+      await writeCheckpoint({
+        sourceId: spec.sourceId,
+        lastRunAt: writeNow,
+        lastSuccessAt: writeNow,
+        lastPublishedAt: effectiveLastPublishedAt,
+        consecutiveFailures: 0,
+        retryAfterMs: 0,
+        lagMs: effectiveLastPublishedAt !== null ? Math.max(0, writeNow - effectiveLastPublishedAt) : null,
+        lastErrorCode: null,
+      });
 
-    sources.push({ sourceId: spec.sourceId, status: 'ok', kept, storageBudgetRejected: storageBudgetRejected - rejectedBefore });
+      storedCount += sourceStored;
+      updatedCorrectionCount += sourceUpdated;
+      sources.push({ sourceId: spec.sourceId, status: 'ok', kept, storageBudgetRejected: storageBudgetRejected - rejectedBefore });
+    } catch (err) {
+      const failures = (prev?.consecutiveFailures ?? 0) + 1;
+      const retryAfterMs = computeRetryDelayMs(failures);
+      const errorCode = 'WRITE_ERROR';
+      console.warn(`[eu-public-safety-reports] write failed for ${spec.sourceId}: ${err instanceof Error ? err.message : String(err)}`);
+      try {
+        await writeCheckpoint({
+          sourceId: spec.sourceId,
+          lastRunAt: writeNow,
+          lastSuccessAt: prev?.lastSuccessAt ?? null,
+          lastPublishedAt: prev?.lastPublishedAt ?? null,
+          consecutiveFailures: failures,
+          retryAfterMs,
+          lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
+          lastErrorCode: errorCode,
+        });
+      } catch (cpErr) {
+        console.warn(`[eu-public-safety-reports] failure checkpoint write failed for ${spec.sourceId}: ${cpErr instanceof Error ? cpErr.message : String(cpErr)}`);
+      }
+      sources.push({ sourceId: spec.sourceId, status: 'write-error', errorCode, retryAfterMs });
+    }
   }
 
   return {

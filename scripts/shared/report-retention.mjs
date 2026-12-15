@@ -12,6 +12,74 @@ const TIMEZONE_ABBREV_OFFSETS = Object.freeze({
   EEST: '+0300',
 });
 
+const NAMED_ENTITIES = Object.freeze({
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  rsquo: '\u2019',
+  lsquo: '\u2018',
+  rdquo: '\u201D',
+  ldquo: '\u201C',
+  laquo: '\u00AB',
+  raquo: '\u00BB',
+  ndash: '\u2013',
+  mdash: '\u2014',
+  hellip: '\u2026',
+  euro: '\u20AC',
+  eacute: '\u00E9',
+  egrave: '\u00E8',
+  ecirc: '\u00EA',
+  euml: '\u00EB',
+  agrave: '\u00E0',
+  acirc: '\u00E2',
+  ccedil: '\u00E7',
+  ocirc: '\u00F4',
+  ucirc: '\u00FB',
+  ugrave: '\u00F9',
+  icirc: '\u00EE',
+  iuml: '\u00EF',
+  oelig: '\u0153',
+  aelig: '\u00E6',
+  Eacute: '\u00C9',
+  Egrave: '\u00C8',
+  Ecirc: '\u00CA',
+  Euml: '\u00CB',
+  Agrave: '\u00C0',
+  Acirc: '\u00C2',
+  Ccedil: '\u00C7',
+  Ocirc: '\u00D4',
+  Ucirc: '\u00DB',
+  Ugrave: '\u00D9',
+  Icirc: '\u00CE',
+  Iuml: '\u00CF',
+  OElig: '\u0152',
+  AElig: '\u00C6',
+});
+
+const HTML_ENTITY_RE = /&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|([a-zA-Z][a-zA-Z0-9]*));/g;
+
+function decodeNumericEntity(cp) {
+  return Number.isInteger(cp) && cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)
+    ? String.fromCodePoint(cp)
+    : null;
+}
+
+export function decodeHtmlEntities(str) {
+  return String(str ?? '').replace(HTML_ENTITY_RE, (match, hex, dec, name) => {
+    if (hex !== undefined || dec !== undefined) {
+      const cp = hex !== undefined ? Number.parseInt(hex, 16) : Number.parseInt(dec, 10);
+      return decodeNumericEntity(cp) ?? match;
+    }
+    if (Object.hasOwn(NAMED_ENTITIES, name)) {
+      return NAMED_ENTITIES[name];
+    }
+    return match;
+  });
+}
+
 // Limit decoding and Unicode reordering work before the final display cap.
 // Preserve a CDATA wrapper when the input window ends inside its contents.
 export function boundedReportText(raw, maxChars) {
@@ -144,7 +212,7 @@ for i = 1, #ARGV, 3 do
   local field, value, deadline = ARGV[i], ARGV[i+1], ARGV[i+2]
   redis.call('HSET', key, field, value)
   local result = redis.pcall('HPEXPIREAT', key, deadline, 'FIELDS', 1, field)
-  if result.err or result[1] ~= 1 then
+  if result.err or (result[1] ~= 1 and result[1] ~= 2) then
     redis.call('HDEL', key, field)
     return redis.error_reply('report field expiry failed')
   end

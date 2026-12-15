@@ -1391,6 +1391,7 @@ export async function fetchAndParseRss(
   feed: ServerFeed,
   variant: string,
   signal: AbortSignal,
+  opts?: { awaitRetention?: boolean },
 ): Promise<ParseResult> {
   // Cache key is rss:feed:v11 from rssFeedCacheKey in _rss-cache.ts. Digest readers must call that helper so they share one prefix.
   const cacheKey = rssFeedCacheKey(variant, feed.url);
@@ -1504,6 +1505,13 @@ export async function fetchAndParseRss(
     // Long cache only for healthy parses; short cache for zero-from-zero so
     // transient upstream issues don't sticky-fail for an hour.
     const ttl = result.parsedTotal > 0 ? CACHE_TTL_HEALTHY_S : CACHE_TTL_EMPTY_S;
+    if (opts?.awaitRetention) {
+      const storedResult = await writeFeedParse(feed, variant, result, ttl);
+      if (result.parsedTotal > 0) {
+        await retainEuPublicSafetyReports(text, feed.url, result.fetchedAt);
+      }
+      return storedResult;
+    }
     if (result.parsedTotal > 0) {
       scheduleEuPublicSafetyRetention(text, feed.url, result.fetchedAt);
     }
@@ -1621,7 +1629,7 @@ export async function refreshFeedCache(
   };
   if (source === 'direct' && direct.validators) result.validators = direct.validators;
   await writeFeedParse(feed, variant, result, CACHE_TTL_HEALTHY_S);
-  scheduleEuPublicSafetyRetention(text, feed.url, now);
+  await retainEuPublicSafetyReports(text, feed.url, now);
   return 'updated';
 }
 
@@ -1679,7 +1687,7 @@ const feedProbes = new Set<Promise<void>>();
 function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
   const probe = withRefreshSlot(async () => {
     const locked = await setCachedJsonIfAbsent(`rss:feed-probe-lock:v1:${variant}:${feed.url}`, 1, FEED_PROBE_LOCK_S);
-    if (locked) await fetchAndParseRss(feed, variant, new AbortController().signal);
+    if (locked) await fetchAndParseRss(feed, variant, new AbortController().signal, { awaitRetention: true });
   }).catch(() => undefined);
   feedProbes.add(probe);
   void probe.finally(() => feedProbes.delete(probe));

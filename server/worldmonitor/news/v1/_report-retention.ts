@@ -24,17 +24,27 @@ import type {
   SourceRightsPolicy,
 } from '../../../../shared/eu-public-safety-sources';
 import { readRevokedUrlSet, type RevocationRead } from '../../../_shared/digest-revocations';
-import { DAY_BYTES, SOURCE_BYTES, boundedReportText, budgetOmissionEntry, extractAtomLink, normalizeReportZone, readReportsCommand, writeReportsCommand } from '../../../../scripts/shared/report-retention.mjs';
+import {
+  DAY_BYTES,
+  SOURCE_BYTES,
+  boundedReportText,
+  budgetOmissionEntry,
+  decodeHtmlEntities,
+  extractAtomLink,
+  normalizeReportZone,
+  readReportsCommand,
+  writeReportsCommand,
+} from '../../../../scripts/shared/report-retention.mjs';
 import { hashString } from '../../../_shared/hash';
 import { getCachedJson, isRedisConfigured, runRedisPipeline, setCachedJson } from '../../../_shared/redis';
-import { FUTURE_DATE_TOLERANCE_MS, resolveMaxAgeMs } from './_rss-cache';
+import { FUTURE_DATE_TOLERANCE_MS } from './_rss-cache';
 
 export const REPORT_RETENTION_KEY_PREFIX = 'news:report-retention:v1';
 export const DEFAULT_RETENTION_DAYS = 7;
 export const MAX_RETENTION_DAYS = 14;
 export const MAX_BACKFILL_ITEMS_PER_SOURCE = 100;
 export const STORAGE_BUDGET_BYTES_PER_DAY_BUCKET = DAY_BYTES;
-export const WRITE_CHUNK_SIZE = 25;
+export const WRITE_CHUNK_SIZE = 100;
 export const BASE_RETRY_MS = 5 * 60 * 1000;
 export const MAX_RETRY_MS = 60 * 60 * 1000;
 export const MAX_TITLE_CHARS = 500;
@@ -137,6 +147,7 @@ export interface ParsedRetentionBatch {
 
 export interface RetentionStorageAdapter {
   hgetAll(key: string, prefix?: string): Promise<Record<string, string>>;
+  hgetAllBatch?(keys: readonly string[], prefix?: string): Promise<Array<Record<string, string>>>;
   hsetChunk(key: string, entries: ReadonlyArray<readonly [string, string, number]>): Promise<void>;
   hdel(key: string, fields: readonly string[]): Promise<number>;
   getCheckpoint(sourceId: string): Promise<IngestionCheckpoint | null>;
@@ -214,45 +225,7 @@ function stripCdata(input: string): string {
 }
 
 export function decodeXmlEntities(raw: string): string {
-  const named: Record<string, string> = {
-    amp: '&',
-    lt: '<',
-    gt: '>',
-    quot: '"',
-    apos: "'",
-    nbsp: ' ',
-    rsquo: '\u2019',
-    lsquo: '\u2018',
-    rdquo: '\u201D',
-    ldquo: '\u201C',
-    laquo: '\u00AB',
-    raquo: '\u00BB',
-    ndash: '\u2013',
-    mdash: '\u2014',
-    hellip: '\u2026',
-    euro: '\u20AC',
-    eacute: '\u00E9',
-    egrave: '\u00E8',
-    ecirc: '\u00EA',
-    agrave: '\u00E0',
-    ccedil: '\u00E7',
-    ocirc: '\u00F4',
-    ucirc: '\u00FB',
-    ugrave: '\u00F9',
-    icirc: '\u00EE',
-    iuml: '\u00EF',
-    oelig: '\u0153',
-  };
-  return stripCdata(raw)
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
-      const cp = Number.parseInt(hex, 16);
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
-    })
-    .replace(/&#(\d+);/g, (_, dec: string) => {
-      const cp = Number.parseInt(dec, 10);
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
-    })
-    .replace(/&([a-zA-Z]+);/g, (match, name: string) => named[name.toLowerCase()] ?? match);
+  return decodeHtmlEntities(stripCdata(raw));
 }
 
 function stripHtmlTags(input: string): string {
@@ -322,7 +295,7 @@ export function canonicalizeReportUrl(raw: string): string | null {
 export function parseSourceTimestamp(
   raw: string,
   nowMs: number,
-  maxAgeMs: number = resolveMaxAgeMs(),
+  maxAgeMs: number = DEFAULT_RETENTION_DAYS * DAY_MS,
 ): { ok: true; timestampMs: number } | { ok: false; reason: 'missing_date' | 'future_date' | 'expired_age' } {
   const trimmed = decodeXmlEntities(raw).trim();
   if (!trimmed) return { ok: false, reason: 'missing_date' };
@@ -422,7 +395,7 @@ export function parseFeedReportsForRetention(
   } = {},
 ): ParsedRetentionBatch {
   const nowMs = opts.nowMs ?? Date.now();
-  const maxAgeMs = opts.maxAgeMs ?? resolveMaxAgeMs();
+  const maxAgeMs = opts.maxAgeMs ?? Math.min(source.rights.retentionDays, DEFAULT_RETENTION_DAYS) * DAY_MS;
   const maxBackfill = Math.max(1, Math.min(opts.maxBackfillItems ?? MAX_BACKFILL_ITEMS_PER_SOURCE, MAX_BACKFILL_ITEMS_PER_SOURCE));
   const retainedFrom = opts.retainedFrom ?? 'scheduled-ingestion';
   const rejectedByReason = emptyRejectionCounts();
@@ -570,6 +543,25 @@ function supersedes(item: RetainedReport, previous: RetainedReport): boolean {
     || (item.revision === previous.revision && item.ingestedAt > previous.ingestedAt);
 }
 
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      while (next < items.length) {
+        const idx = next++;
+        results[idx] = await fn(items[idx]!, idx);
+      }
+    }),
+  );
+  return results;
+}
+
 export async function ingestReports(
   batch: {
     sourceId: string;
@@ -593,7 +585,7 @@ export async function ingestReports(
   const storageBudgetBytes = opts.storageBudgetBytes ?? SOURCE_BYTES;
   const chunkSize = Math.max(1, opts.chunkSize ?? WRITE_CHUNK_SIZE);
 
-  const revoked = opts.revokedRead ?? await readRevokedUrlSet({ fresh: true });
+  const revoked = opts.revokedRead ?? await readRevokedUrlSet({ fresh: true, raw: true });
   if (!revoked.readable) {
     throw new Error('Cannot ingest retained reports while revocation set is unreadable');
   }
@@ -638,12 +630,26 @@ export async function ingestReports(
   const prefix = sourceIdPrefix(batch.sourceId) + ':';
   const bucketCache = new Map<string, { bytes: number; sizes: Map<string, number> }>();
   const globalExistingById = new Map<string, { day: string; report: RetainedReport }>();
-  const daysToPreload = new Set<string>([
-    ...byBucket.keys(),
-    ...(byBucket.size > 0 ? listRetentionDays(startedAt, DEFAULT_RETENTION_DAYS) : []),
-  ]);
-  for (const preloadDay of daysToPreload) {
-    const existingRaw = await store.hgetAll(reportDayBucketKey(preloadDay), prefix);
+  const daysToPreload = [
+    ...new Set<string>([
+      ...byBucket.keys(),
+      ...(byBucket.size > 0 ? listRetentionDays(startedAt, DEFAULT_RETENTION_DAYS) : []),
+    ]),
+  ];
+  const preloadResults = daysToPreload.length === 0
+    ? []
+    : store.hgetAllBatch
+      ? await store.hgetAllBatch(daysToPreload.map(reportDayBucketKey), prefix)
+      : await (async () => {
+          const out: Array<Record<string, string>> = [];
+          for (const preloadDay of daysToPreload) {
+            out.push(await store.hgetAll(reportDayBucketKey(preloadDay), prefix));
+          }
+          return out;
+        })();
+  for (let i = 0; i < daysToPreload.length; i++) {
+    const preloadDay = daysToPreload[i]!;
+    const existingRaw = preloadResults[i] ?? {};
     let bucketBytes = 0;
     const sizes = new Map<string, number>();
     for (const [field, rawJson] of Object.entries(existingRaw)) {
@@ -700,6 +706,7 @@ export async function ingestReports(
 
       const prior = globalExistingById.get(reportId);
       const existing = prior?.report;
+      let isPromotion = false;
       if (existing) {
         if (existing.sourceId !== candidate.sourceId) {
           rejectedByReason.malformed++;
@@ -715,13 +722,22 @@ export async function ingestReports(
           existing.correctionId === candidate.correctionId &&
           existing.sourcePublishedAt === candidate.sourcePublishedAt;
         if (sameContent) {
-          duplicateCount++;
-          if (newestPublishedAt === null || candidate.sourcePublishedAt > newestPublishedAt) {
-            newestPublishedAt = candidate.sourcePublishedAt;
+          if (candidate.retainedFrom === 'scheduled-ingestion' && existing.retainedFrom !== 'scheduled-ingestion') {
+            isPromotion = true;
+          } else {
+            duplicateCount++;
+            if (newestPublishedAt === null || candidate.sourcePublishedAt > newestPublishedAt) {
+              newestPublishedAt = candidate.sourcePublishedAt;
+            }
+            continue;
           }
-          continue;
         }
       }
+
+      const effectiveRetainedFrom: RetainedFrom =
+        existing?.retainedFrom === 'scheduled-ingestion'
+          ? 'scheduled-ingestion'
+          : candidate.retainedFrom;
 
       const record: RetainedReport = {
         reportId,
@@ -736,11 +752,11 @@ export async function ingestReports(
         sourcePublishedAt: candidate.sourcePublishedAt,
         ingestedAt: startedAt,
         correctionId: candidate.correctionId,
-        revision: existing ? existing.revision + 1 : 1,
+        revision: existing ? (isPromotion ? existing.revision : existing.revision + 1) : 1,
         geographicScope: candidate.geographicScope,
         eventLocation: null,
         rights: candidate.rights,
-        retainedFrom: candidate.retainedFrom,
+        retainedFrom: effectiveRetainedFrom,
       };
 
       const serialized = JSON.stringify(record);
@@ -896,7 +912,7 @@ export async function readRetainedReports(
 ): Promise<RetainedReportReadResult> {
   const nowMs = opts.nowMs ?? Date.now();
   const readAt = new Date(nowMs).toISOString();
-  const revoked = opts.revokedRead ?? await readRevokedUrlSet();
+  const revoked = opts.revokedRead ?? await readRevokedUrlSet({ raw: true });
   if (!revoked.readable) {
     return { reports: [], state: 'unavailable', readAt, upstreamFetchCount: 0 };
   }
@@ -910,19 +926,30 @@ export async function readRetainedReports(
   const untilMs = query.untilMs ?? Number.MAX_SAFE_INTEGER;
   const limit = Math.max(1, Math.min(query.limit ?? 500, 2000));
 
+  const omissionKeys = days.map((day) => `${REPORT_RETENTION_KEY_PREFIX}:omissions:${day}`);
+  const omissionBuckets = store.hgetAllBatch
+    ? await store.hgetAllBatch(omissionKeys)
+    : await mapWithConcurrency(omissionKeys, 4, (key) => store.hgetAll(key));
+  const dayBuckets = await mapWithConcurrency(days, 4, (day) => store.hgetAll(reportDayBucketKey(day)));
+
   const deduped = new Map<string, RetainedReport>();
   const omissions = new Map<string, { sourcePublishedAt: number; revision: number }>();
-  for (const day of days) {
-    const gaps = await store.hgetAll(`${REPORT_RETENTION_KEY_PREFIX}:omissions:${day}`);
+  for (let i = 0; i < days.length; i++) {
+    const gaps = omissionBuckets[i] ?? {};
     for (const [id, json] of Object.entries(gaps)) {
-      const gap = JSON.parse(json) as Pick<RetainedReport, 'sourceId' | 'sourcePublishedAt' | 'revision' | 'language' | 'geographicScope'> & { expiresAt: number };
+      let gap: Pick<RetainedReport, 'sourceId' | 'sourcePublishedAt' | 'revision' | 'language' | 'geographicScope'> & { expiresAt: number };
+      try {
+        gap = JSON.parse(json) as Pick<RetainedReport, 'sourceId' | 'sourcePublishedAt' | 'revision' | 'language' | 'geographicScope'> & { expiresAt: number };
+      } catch {
+        continue;
+      }
       if (gap.expiresAt <= nowMs || gap.sourcePublishedAt < sinceMs || gap.sourcePublishedAt > untilMs) continue;
       if (sourceFilter && !sourceFilter.has(gap.sourceId)) continue;
       if (langFilter && !langFilter.has(gap.language.toLowerCase())) continue;
       if (scopeFilter && !gap.geographicScope.some(code => code.toUpperCase() === scopeFilter || code.toUpperCase().startsWith(`${scopeFilter}-`))) continue;
       if ((omissions.get(id)?.sourcePublishedAt ?? 0) <= gap.sourcePublishedAt) omissions.set(id, gap);
     }
-    const raw = await store.hgetAll(reportDayBucketKey(day));
+    const raw = dayBuckets[i] ?? {};
     for (const json of Object.values(raw)) {
       let item: RetainedReport;
       try {
@@ -1020,7 +1047,7 @@ export async function runScheduledReportIngestion(
   const runId = opts.runId ?? `sched-${startedAt}`;
   const perFeedTimeoutMs = opts.perFeedTimeoutMs ?? 12_000;
 
-  const revoked = opts.revokedRead ?? await readRevokedUrlSet({ fresh: true });
+  const revoked = opts.revokedRead ?? await readRevokedUrlSet({ fresh: true, raw: true });
   if (!revoked.readable) {
     throw new Error('Cannot run scheduled report ingestion while revocation set is unreadable');
   }
@@ -1169,40 +1196,60 @@ export async function runScheduledReportIngestion(
   return summary;
 }
 
+function parseHashResult(rawValue: unknown): Record<string, string> {
+  if (Array.isArray(rawValue)) {
+    const out: Record<string, string> = {};
+    for (let i = 0; i + 1 < rawValue.length; i += 2) {
+      out[String(rawValue[i])] = String(rawValue[i + 1]);
+    }
+    return out;
+  }
+  if (rawValue && typeof rawValue === 'object') {
+    return rawValue as Record<string, string>;
+  }
+  return {};
+}
+
 /**
  * Production Upstash Redis storage adapter reusing `server/_shared/redis.ts`.
+ * Defaults to `raw = true` (unprefixed keys) to share the exact keyspace with
+ * the Railway scheduled seeder across production and preview deployments.
  */
-export function createRedisReportRetentionStore(): RetentionStorageAdapter {
+export function createRedisReportRetentionStore(options: { raw?: boolean } = {}): RetentionStorageAdapter {
+  const raw = options.raw ?? true;
   return {
     async hgetAll(key: string, prefix?: string): Promise<Record<string, string>> {
       if (!isRedisConfigured()) return {};
-      const res = await runRedisPipeline([readReportsCommand(key, prefix)]);
+      const res = await runRedisPipeline([readReportsCommand(key, prefix)], raw);
       if (res.length !== 1 || res[0]?.error) {
         throw new Error(`Redis report read failed for ${key}`);
       }
-      const raw = res[0]?.result;
-      if (Array.isArray(raw)) {
-        const out: Record<string, string> = {};
-        for (let i = 0; i + 1 < raw.length; i += 2) {
-          out[String(raw[i])] = String(raw[i + 1]);
+      return parseHashResult(res[0]?.result);
+    },
+    async hgetAllBatch(keys: readonly string[], prefix?: string): Promise<Array<Record<string, string>>> {
+      if (keys.length === 0) return [];
+      if (!isRedisConfigured()) return keys.map(() => ({}));
+      const res = await runRedisPipeline(keys.map((key) => readReportsCommand(key, prefix)), raw);
+      if (res.length !== keys.length) {
+        throw new Error(`Redis report batch read failed (expected ${keys.length} results, got ${res.length})`);
+      }
+      return res.map((entry, idx) => {
+        if (entry?.error) {
+          throw new Error(`Redis report read failed for ${keys[idx]}`);
         }
-        return out;
-      }
-      if (raw && typeof raw === 'object') {
-        return raw as Record<string, string>;
-      }
-      return {};
+        return parseHashResult(entry?.result);
+      });
     },
     async hsetChunk(key: string, entries: ReadonlyArray<readonly [string, string, number]>): Promise<void> {
       if (!isRedisConfigured() || entries.length === 0) return;
-      const res = await runRedisPipeline([writeReportsCommand(key, entries)]);
+      const res = await runRedisPipeline([writeReportsCommand(key, entries)], raw);
       if (res.length !== 1 || res[0]?.error || res[0]?.result !== 1) {
         throw new Error(`Redis HSET chunk failed for ${key}`);
       }
     },
     async hdel(key: string, fields: readonly string[]): Promise<number> {
       if (!isRedisConfigured() || fields.length === 0) return 0;
-      const res = await runRedisPipeline([['HDEL', key, ...fields]]);
+      const res = await runRedisPipeline([['HDEL', key, ...fields]], raw);
       if (res.length !== 1 || res[0]?.error) {
         throw new Error(`Redis HDEL failed for ${key}`);
       }
@@ -1211,27 +1258,27 @@ export function createRedisReportRetentionStore(): RetentionStorageAdapter {
     },
     async getCheckpoint(sourceId: string): Promise<IngestionCheckpoint | null> {
       if (!isRedisConfigured()) return null;
-      return (await getCachedJson(reportCheckpointKey(sourceId))) as IngestionCheckpoint | null;
+      return (await getCachedJson(reportCheckpointKey(sourceId), raw)) as IngestionCheckpoint | null;
     },
     async setCheckpoint(checkpoint: IngestionCheckpoint, ttlSeconds: number): Promise<void> {
       if (!isRedisConfigured()) return;
-      const ok = await setCachedJson(reportCheckpointKey(checkpoint.sourceId), checkpoint, ttlSeconds);
+      const ok = await setCachedJson(reportCheckpointKey(checkpoint.sourceId), checkpoint, ttlSeconds, raw);
       if (!ok) {
         throw new Error(`Redis checkpoint SET failed for ${checkpoint.sourceId}`);
       }
     },
     async setLastRunMetrics(metrics: IngestionReconciliation, ttlSeconds: number): Promise<void> {
       if (!isRedisConfigured()) return;
-      const ok = await setCachedJson(reportLastRunMetricsKey(), metrics, ttlSeconds);
+      const ok = await setCachedJson(reportLastRunMetricsKey(), metrics, ttlSeconds, raw);
       if (!ok) {
         console.warn('[report-retention] Redis last-run metrics SET failed');
       }
     },
     async getLastRunMetrics() {
       if (!isRedisConfigured()) return null;
-      const scheduled = await getCachedJson(REPORT_RETENTION_KEY_PREFIX + ':last-run') as { storageBudgetRejected?: number } | null;
+      const scheduled = await getCachedJson(REPORT_RETENTION_KEY_PREFIX + ':last-run', raw) as { storageBudgetRejected?: number } | null;
       if (typeof scheduled?.storageBudgetRejected === 'number') return { storageBudgetRejected: scheduled.storageBudgetRejected };
-      return (await getCachedJson(reportLastRunMetricsKey())) as IngestionReconciliation | null;
+      return (await getCachedJson(reportLastRunMetricsKey(), raw)) as IngestionReconciliation | null;
     },
   };
 }

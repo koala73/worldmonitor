@@ -1146,7 +1146,7 @@ const WRITE_REPORTS_SCRIPT = [
   "  local field, value, deadline = ARGV[i], ARGV[i+1], ARGV[i+2]",
   "  redis.call('HSET', key, field, value)",
   "  local result = redis.pcall('HPEXPIREAT', key, deadline, 'FIELDS', 1, field)",
-  "  if result.err or result[1] ~= 1 then",
+  "  if result.err or (result[1] ~= 1 and result[1] ~= 2) then",
   "    redis.call('HDEL', key, field)",
   "    return redis.error_reply('report field expiry failed')",
   "  end",
