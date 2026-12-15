@@ -1064,7 +1064,7 @@ export class DataLoaderManager implements AppModule {
     // Sentry WORLDMONITOR-1D4: only a failure that left the panels empty is an
     // incident. Every other outcome had news on screen, so it is a rate to
     // watch, not an issue to triage: counted in analytics instead. Hosts the
-    // analytics tracker is disabled on (tech, commodity, energy, self-host)
+    // analytics tracker is disabled on (preview and self-hosted origins)
     // keep reporting those outcomes to Sentry, except for recovered empty digests.
     const outcome = digestFailureOutcome(fallback, retry);
     if (outcome !== 'empty' && isAnalyticsHost()) {
