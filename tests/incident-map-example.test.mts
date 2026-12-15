@@ -181,7 +181,7 @@ describe('developer incident map example (#12540)', () => {
         coverage: { state: 'healthy', healthySourceCount: 2, expectedSourceCount: 2 },
         upstreamUnavailable: false,
       };
-    }, { countries: ['FR'], pageSize: 1 });
+    }, { countries: ['FR'], pageSize: 1 }, 1_780_000_200_000);
 
     assert.equal(state.pinCount, 2);
     assert.equal(state.stats.expiredCheckpointRecoveries, 1);
@@ -266,9 +266,9 @@ describe('developer incident map example (#12540)', () => {
 
     // 1. Remove at revision 2, then receive delayed revision 1 upsert -> must NOT resurrect
     store.removeIncident('inc-live', 2);
-    assert.equal(store.getPublicState().pinCount, 0);
+    assert.equal(store.getPublicState(nowMs).pinCount, 0);
     store.upsertIncident(makeProtoIncident({ id: 'inc-live', revision: 1 }));
-    assert.equal(store.getPublicState().pinCount, 0, 'stale revision must not resurrect removed pin');
+    assert.equal(store.getPublicState(nowMs).pinCount, 0, 'stale revision must not resurrect removed pin');
 
     // 2. Receive webhook B carrying a newer recovery checkpoint -> store.checkpoint must stay at cp-reconciled-0
     const secret = 'whsec_batch_recovery';
@@ -397,12 +397,12 @@ it('blocks equal-revision redelivery until REST confirms reentry, and ages out q
   assert.equal(store.upsertIncident(incident), false);
   const page = { caughtUp: true, nextCheckpoint: 'next' };
   await store.reconcile(async () => ({ ...page, changes: [{ changeType: 'upsert', incident }] }), list, {}, now);
-  assert.equal(store.getPublicState().pinCount, 1);
+  assert.equal(store.getPublicState(now).pinCount, 1);
   await store.reconcile(async () => page, list, {}, now + 7 * 86400000);
-  assert.equal(store.getPublicState().pinCount, 0);
+  assert.equal(store.getPublicState(now + 7 * 86400000).pinCount, 0);
   await store.backfill(list, { from: now - 300000 }, now);
   await store.reconcile(async () => page, list, { from: now - 300000 }, now + 7 * 86400000);
-  assert.equal(store.getPublicState().pinCount, 1);
+  assert.equal(store.getPublicState(now + 7 * 86400000).pinCount, 1);
 });
 
 it('excludes out-of-scope low-severity, wrong-country, and non-matching lifecycle webhooks from map pins', async () => {
@@ -424,15 +424,15 @@ it('excludes out-of-scope low-severity, wrong-country, and non-matching lifecycl
   assert.equal(store.upsertIncident(lowFr), false);
   assert.equal(store.upsertIncident(medDe), false);
   assert.equal(store.upsertIncident(resolvedFr), false);
-  assert.equal(store.getPublicState().pinCount, 0);
+  assert.equal(store.getPublicState(now).pinCount, 0);
 
   assert.equal(store.upsertIncident(medFr), true);
   assert.equal(store.upsertIncident(crossBorder), true, 'cross-border DE/FR incident must match FR query');
-  assert.equal(store.getPublicState().pinCount, 2);
+  assert.equal(store.getPublicState(now).pinCount, 2);
 
   // Downgrading below minSeverity removes the pin
   assert.equal(store.upsertIncident(makeProtoIncident({ id: 'inc-med-fr', severity: 'low', revision: 2 })), false);
-  assert.equal(store.getPublicState().pinCount, 1);
+  assert.equal(store.getPublicState(now).pinCount, 1);
 });
 
 it('preserves a brand-new incident delivered via signed webhook between backfill pages and deduplicates replays', async () => {
@@ -543,6 +543,88 @@ function deliverChange(store, now, payload) {
     'x-wm-timestamp': ts, 'x-wm-delivery-id': id, 'x-wm-signature': `sha256=${sig}`,
   }, 'test', now);
 }
+
+it('keeps a removal ahead of a pending changes page until a later REST observation', async () => {
+  const store = new IncidentMapStore();
+  const now = 1_780_000_200_000;
+  const incident = makeProtoIncident();
+  const list = async () => ({ incidents: [incident], syncCheckpoint: 'initial' });
+  await store.backfill(list, {}, now);
+  const page = { caughtUp: true, nextCheckpoint: 'next', changes: [{ changeType: 'upsert', incident }] };
+  const gate = Promise.withResolvers();
+  const pending = store.reconcile(() => gate.promise, list, {}, now);
+  deliverChange(store, now, { eventId: 'remove', incidentId: incident.id, changeKind: 'remove', revision: 1 });
+  gate.resolve(page);
+  assert.equal((await pending).pinCount, 0);
+  assert.equal((await store.reconcile(async () => page, list, {}, now)).pinCount, 1);
+});
+
+it('automatically confirms equal-revision webhook re-entry against a fresh snapshot', async () => {
+  const now = 1_780_000_200_000;
+  const store = new IncidentMapStore();
+  const incident = makeProtoIncident();
+  let eligible = true;
+  const list = async () => ({ incidents: eligible ? [incident] : [], syncCheckpoint: 'snapshot' });
+  await store.backfill(list, {}, now);
+  deliverChange(store, now, { eventId: 'remove', incidentId: incident.id, changeKind: 'remove', revision: 1 });
+  for (eligible of [false, true]) {
+    const payload = { eventId: String(eligible), incidentId: incident.id, changeKind: 'upsert', incident };
+    assert.equal(deliverChange(store, now, payload).duplicate, false);
+    assert.equal(store.getPublicState(now).pinCount, 0);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(store.getPublicState(now).pinCount, Number(eligible));
+  }
+  assert.equal(store.stats.backfills, 3);
+});
+
+it('does not revert a queued query change when confirming re-entry', async () => {
+  const store = new IncidentMapStore();
+  const now = 1_780_000_200_000;
+  const incident = makeProtoIncident();
+  const list = async () => ({ incidents: [incident], syncCheckpoint: 'initial' });
+  await store.backfill(list, {}, now);
+  const gate = Promise.withResolvers();
+  const pending = store.reconcile(() => gate.promise, list, {}, now);
+  const switched = store.backfill(async () => ({ incidents: [], syncCheckpoint: 'new' }), { countries: ['DE'] }, now);
+  deliverChange(store, now, { eventId: 'remove', incidentId: incident.id, changeKind: 'remove', revision: 1 });
+  deliverChange(store, now, { eventId: 'return', incidentId: incident.id, changeKind: 'upsert', incident });
+  gate.resolve({ caughtUp: true, nextCheckpoint: 'next' });
+  await Promise.all([pending, switched]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(store.checkpoint, 'new');
+  assert.equal(store.getPublicState(now).pinCount, 0);
+});
+
+it('refreshes rolling pin and unlocated counts on polling while preserving fixed windows', async () => {
+  const incident = makeProtoIncident();
+  const unlocated = makeProtoIncident({ id: 'unknown', location: { precision: 'unknown' } });
+  const start = incident.timestamps.occurredAt;
+  let clock = start;
+  const app = createIncidentMapServer({
+    now: () => clock,
+    fetchListIncidents: async () => ({ incidents: [incident, unlocated] }),
+    fetchListIncidentChanges: async () => assert.fail('poll should only read local state'),
+  });
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  try {
+    const poll = async () => {
+      const res = await fetch(`http://127.0.0.1:${app.server.address().port}/api/map-state`);
+      const state = await res.json();
+      return [state.pinCount, state.unlocatedCount, state.totalIncidents];
+    };
+    await app.backfill({ includeUnknownLocation: true });
+    clock += 7 * 86400000;
+    assert.deepEqual(await poll(), [1, 1, 2]);
+    clock++;
+    assert.deepEqual(await poll(), [0, 0, 0]);
+    for (const bounds of [{ from: start }, { to: start }, { from: start, to: start }]) {
+      await app.backfill({ ...bounds, includeUnknownLocation: true });
+      assert.deepEqual(await poll(), [1, 1, 2]);
+    }
+  } finally {
+    await new Promise(resolve => app.server.close(resolve));
+  }
+});
 
 it('applies REST category, confidence, EU, spatial, lifecycle and time limits to live updates', async () => {
   const now = 1_780_000_200_000;
@@ -802,6 +884,22 @@ it('createRemoteIncidentClient serializes GET paths, queries, X-WorldMonitor-Key
   assert.equal(requests[1].url.searchParams.get('checkpoint'), 'cp-abc');
   assert.deepEqual(requests[1].url.searchParams.getAll('countries'), ['FR']);
   assert.equal(requests[1].url.searchParams.get('page_size'), '50');
+
+  const spatial = {
+    bbox: { minLon: 2, minLat: 48, maxLon: 3, maxLat: 49 },
+    radius: { lat: 48.86, lon: 2.35, radiusKm: 5 },
+  };
+  const store = new IncidentMapStore();
+  await store.backfill(client.fetchListIncidents, spatial);
+  nextBody = JSON.stringify({ caughtUp: true, nextCheckpoint: 'cp-2' });
+  await store.reconcile(client.fetchListIncidentChanges, client.fetchListIncidents, spatial);
+  assert.equal(requests.length, 4);
+  for (const { url } of requests.slice(2)) {
+    assert.equal(url.searchParams.get('bbox'), '2,48,3,49');
+    assert.equal(url.searchParams.get('lat'), '48.86');
+    assert.equal(url.searchParams.get('lon'), '2.35');
+    assert.equal(url.searchParams.get('radius_km'), '5');
+  }
 
   nextStatus = 400;
   nextBody = 'CURSOR_EXPIRED';

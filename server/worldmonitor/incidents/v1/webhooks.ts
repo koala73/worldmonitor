@@ -53,6 +53,8 @@ export const DEFAULT_INCIDENT_WEBHOOK_RETRY_POLICY: IncidentWebhookRetryPolicy =
 });
 
 export interface IncidentWebhookSubscriptionState {
+  generation?: string;
+  pendingIds?: readonly string[];
   enabled: boolean;
   revoked: boolean;
   disabledReason?: string | null;
@@ -144,7 +146,7 @@ export interface IncidentWebhookDeliverDeps {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly randomId?: () => string;
   readonly stopAt?: number;
-  readonly reserveDelivery?: () => Promise<boolean>;
+  readonly reserveDelivery?: () => Promise<boolean | { allowed: boolean; release?: () => Promise<void> }>;
   readonly saveProgress?: (sub: IncidentWebhookSubscription) => Promise<void>;
   readonly retryPolicy?: Partial<IncidentWebhookRetryPolicy>;
 }
@@ -399,9 +401,12 @@ function buildEnvelopesFromChanges(
   nowMs: number,
 ): IncidentWebhookEnvelope[] {
   const recoveryFilter = buildRecoveryFilter(subscription.filter);
+  const namespace = subscription.state.generation
+    ? `${subscription.subscriptionId}:${subscription.state.generation}`
+    : subscription.subscriptionId;
   return changes.map((change, index) => {
     const changeKind = normalizeChangeKind(change.changeType);
-    const eventId = buildIncidentWebhookEventId(subscription.subscriptionId, change, sequence + index);
+    const eventId = buildIncidentWebhookEventId(namespace, change, sequence + index);
     const incident = changeKind === 'upsert' ? (change.incident ?? null) : null;
     const severity = incident?.severity && incident.severity !== 'unknown' ? incident.severity : 'medium';
     const eventTimestamp = change.updatedAt > 0 ? change.updatedAt : nowMs;
@@ -492,6 +497,7 @@ export async function buildIncidentWebhookEvents(
     snapshot.restrictedIncidentIds,
     (rec) => toProtoIncident(rec, snapshot.revokedUrls),
     nowMs,
+    subscription.state.pendingIds,
   );
 
   const events = buildEnvelopesFromChanges(subscription, result.changes, checkpointPayload.webhookSequence ?? 0, nowMs);
@@ -576,7 +582,9 @@ export async function deliverIncidentWebhookEvent(
       lastError = 'deadline_exceeded';
       break;
     }
-    if (blocked || (deps.reserveDelivery && !await deps.reserveDelivery())) {
+    const reservation = blocked || !deps.reserveDelivery ? true : await deps.reserveDelivery();
+    const slot = typeof reservation === 'boolean' ? { allowed: reservation } : reservation;
+    if (blocked || !slot.allowed) {
       return {
         eventId: envelope.payload.eventId,
         incidentId: envelope.payload.incidentId,
@@ -593,6 +601,7 @@ export async function deliverIncidentWebhookEvent(
 
     const attemptStartMs = now();
     if (deps.stopAt !== undefined && attemptStartMs >= deps.stopAt) {
+      await slot.release?.();
       lastError = 'deadline_exceeded';
       break;
     }
@@ -606,6 +615,7 @@ export async function deliverIncidentWebhookEvent(
 
     const remaining = Math.min(policy.timeoutMs, (deps.stopAt ?? Infinity) - now());
     if (remaining <= 0) {
+      await slot.release?.();
       lastError = 'deadline_exceeded';
       break;
     }
@@ -798,7 +808,10 @@ export async function dispatchIncidentWebhookCycle(
         pushSummary();
         continue;
       }
-      active = { ...active, checkpoint: initialCheckpoint };
+      active = {
+        ...active, checkpoint: initialCheckpoint,
+        state: { ...active.state, generation: crypto.randomUUID(), pendingIds: [] },
+      };
       checkpointAdvanced = true;
       await deps.saveProgress?.(active);
       pushSummary();
@@ -819,6 +832,7 @@ export async function dispatchIncidentWebhookCycle(
         snapshot.restrictedIncidentIds,
         (rec) => toProtoIncident(rec, snapshot.revokedUrls),
         evaluatedAt,
+        active.state.pendingIds,
       );
     } catch (error) {
       failedCount++;
@@ -843,11 +857,20 @@ export async function dispatchIncidentWebhookCycle(
       continue;
     }
 
-    // Deliver in order, advancing membership in memory per acknowledged event,
-    // and encode/persist the updated checkpoint once at the end of the batch.
+    // Journal only IDs before sending. Keep the attempted prefix until the
+    // checkpoint and its remaining pending IDs are saved in one progress write.
+    const pending = [...(active.state.pendingIds ?? [])];
+    active = { ...active, state: { ...active.state, pendingIds: pending } };
     for (let i = 0; i < events.length; i++) {
       if (deps.stopAt !== undefined && now() >= deps.stopAt) break;
-      const result = await deliverIncidentWebhookEvent(events[i]!, active, deps);
+      const event = events[i]!;
+      const added = i >= pending.length;
+      if (added) {
+        pending.push(event.payload.incidentId);
+        await deps.saveProgress?.(active);
+      }
+      const result = await deliverIncidentWebhookEvent(event, active, deps);
+      if (added && result.attempts === 0) pending.pop();
       metrics.push(result);
       if (!result.delivered) {
         failedCount++;
@@ -862,7 +885,10 @@ export async function dispatchIncidentWebhookCycle(
       if (!active.state.enabled) await deps.saveProgress?.(active);
       const nextCheckpoint = await batch.encodeCheckpoint();
       checkpointAdvanced = true;
-      active = { ...active, checkpoint: nextCheckpoint };
+      active = {
+        ...active, checkpoint: nextCheckpoint,
+        state: { ...active.state, pendingIds: pending.slice(deliveredCount) },
+      };
       await deps.saveProgress?.(active);
     } else if (failedCount > 0) {
       await deps.saveProgress?.(active);

@@ -90,21 +90,22 @@ Signed incident webhooks reuse World Monitor's existing HMAC-SHA256 webhook deli
 
 - **Subscription filters** — The notification rule supplies the country list. Other filters use the REST defaults. Run a full initial backfill and apply any additional map filters locally.
 - **Upserts, withdrawals, and filter exits** — Each event includes the incident ID, revision, change kind and a recovery checkpoint from before that change. An incident leaving the selected countries or losing source access emits a removal with a null incident body.
-- **Delivery guarantees and retries**: At-least-once delivery with a unique `X-WM-Delivery-Id` per attempt and a stable `eventId` across retries. The scheduled worker runs up to four subscriptions concurrently. It makes one attempt per event per run with a **10 second** timeout. After a transient failure it resumes from the last acknowledged checkpoint on the next five-minute run. It stops starting new events after 30 seconds per subscriber or four minutes per run. Permanent failures disable the incident subscription immediately on `401`, `403`, `404`, or `410` (or after **10 consecutive failures** spanning at least **24 hours**).
-- **Idempotency and outage recovery**: Deduplicate on `X-WM-Delivery-Id` and `payload.eventId`, ignore revisions older than your stored `revision` for an `incidentId`, and persist `payload.recovery.checkpoint`. After a receiver outage, call `GET /api/incidents/v1/list-incident-changes?checkpoint=<checkpoint>` with the subscription's filters and the same user identity and entitlements until `caughtUp: true`. An Enterprise credential with a different principal cannot resume a user checkpoint. On expiry (> 24 hours), `CURSOR_ACCESS_MISMATCH`, or `CURSOR_FILTER_MISMATCH`, run a full `list-incidents` backfill with the intended credential and filters. If the relay checkpoint also expired, reconnect the webhook and install the new signing secret to resume delivery.
+- **Delivery guarantees and retries**: At-least-once delivery with a unique `X-WM-Delivery-Id` per attempt and a stable `eventId` across retries. The scheduled worker runs up to four subscriptions concurrently. It makes one attempt per event per run with a **10 second** timeout. After a transient failure it resumes from the last acknowledged checkpoint on the next five-minute run. It stops starting new events after 30 seconds per subscriber or four minutes per run. Permanent failures disable the incident subscription immediately on `401`, `403`, `404`, or `410` (or after **10 consecutive failures** spanning at least **24 hours**). The dispatcher checks checkpoint expiry before sending. If the 24-hour checkpoint expires first, delivery stops with `resync_required` even if the HTTP failure threshold has not been reached.
+- **Idempotency and outage recovery**: Deduplicate on `X-WM-Delivery-Id` and `payload.eventId`. Apply an `expired_or_purged` removal with `revision: 0` before comparing revisions. Remove the incident and retain its highest known revision to reject delayed updates. For other events, ignore older revisions. Persist `payload.recovery.checkpoint`. After a receiver outage, call `GET /api/incidents/v1/list-incident-changes?checkpoint=<checkpoint>` with the subscription's filters and the same user identity and entitlements until `caughtUp: true`. An Enterprise credential with a different principal cannot resume a user checkpoint. On expiry (> 24 hours), `CURSOR_ACCESS_MISMATCH`, or `CURSOR_FILTER_MISMATCH`, run a full `list-incidents` backfill with the intended credential and filters. If the relay checkpoint also expired, reconnect the webhook and install the new signing secret to resume delivery.
 
 ## Developer map integration example
 
-A complete, zero-dependency server-side map integration lives in [`examples/incident-map/`](https://github.com/koala73/worldmonitor/tree/main/examples/incident-map). It demonstrates:
+A server-side map integration lives in [`examples/incident-map/`](https://github.com/koala73/worldmonitor/tree/main/examples/incident-map). It demonstrates:
 
 - Server-only `X-WorldMonitor-Key` authentication (redacting secrets from responses and logs so no credential reaches browser assets).
 - Cursor-paginated backfill (`nextCursor`) with automatic restart on expired cursors.
 - GeoJSON `FeatureCollection` conversion for `point`, `locality`, `region`, and `multi_area` locations with explicit uncertainty labels and source attribution, while listing `unknown` / `suppress_pin` records separately.
 - Monotonic `id` + `revision` pin upsert/removal, HMAC-SHA256 webhook verification, reconnect reconciliation via `list-incident-changes`, expired-checkpoint fallback, and distinct banners for `healthy`, `quiet`, `degraded` (`partial`), `stale`, `unavailable` (`outage` / `upstreamUnavailable`), and `unsupported` coverage states.
 
-Run the clean-environment fixture demo locally with Node 24:
+Use Node 24 from the repository root. Install the development dependencies, including `tsx`, before running the fixture demo. It needs no API key or configured cursor secret.
 
 ```sh
+npm ci --include=dev
 node --import tsx examples/incident-map/demo.mjs
 ```
 

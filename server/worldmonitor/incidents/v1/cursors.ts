@@ -552,7 +552,11 @@ export async function prepareIncidentChangeBatch(
   restrictedIncidentIds: ReadonlySet<string> | undefined,
   toProto: (record: IncidentRecord) => Incident,
   nowMs: number,
+  pendingWebhookIds: readonly string[] = [],
 ): Promise<PreparedIncidentChangeBatch> {
+  // The receiver may have applied these POSTs even if the response was lost.
+  // Re-evaluate access without treating an attempted revision as acknowledged.
+  const pending = new Map(pendingWebhookIds.map((id, index) => [id, index]));
   const previous = new Map<string, Member>();
   if (checkpoint.membership) {
     const entries = await readMembership(checkpoint.membership, 'checkpoint');
@@ -595,7 +599,7 @@ export async function prepareIncidentChangeBatch(
         ? isAfterSyncWatermark(record.timestamps.updatedAt, record.revision, record.id, checkpoint)
         : prior?.[1] !== entry[1] || prior[2] !== entry[2] || prior[3] !== entry[3];
       if (!changed && prior?.[1] === 0) previous.set(record.id, entry);
-      if (isNewToFilter || changed) {
+      if (isNewToFilter || changed || pending.has(record.id)) {
         deltas.push({
           changeType: record.lifecycle === 'withdrawn' ? 'withdrawn' : 'upsert',
           incidentId: record.id,
@@ -612,7 +616,7 @@ export async function prepareIncidentChangeBatch(
     }
 
     const isProhibited = match.reason === 'revoked' || match.reason === 'restricted_rights';
-    if (prior) {
+    if (prior || pending.has(record.id)) {
       if (!isProhibited && (record.lifecycle === 'withdrawn' || record.tombstone)) {
         deltas.push({
           changeType: 'withdrawn',
@@ -638,7 +642,7 @@ export async function prepareIncidentChangeBatch(
           occurredAt: incidentEffectiveOccurrenceMs(record),
           updatedAt: Math.max(record.timestamps.updatedAt, checkpoint.watermarkUpdatedAt),
           reason: isProhibited ? match.reason : `left_filter:${match.reason}`,
-          replacementIds: record.tombstone ? [...record.tombstone.replacementIds] : [],
+          replacementIds: [],
           // Never attach restricted/revoked or filter-exit payloads on removal.
           record: null,
         });
@@ -647,7 +651,8 @@ export async function prepareIncidentChangeBatch(
   }
 
   // Handle records that disappeared completely from the backing store (e.g., retention prune).
-  for (const prevId of previous.keys()) {
+  const knownIds = pending.size ? new Set([...previous.keys(), ...pending.keys()]) : previous.keys();
+  for (const prevId of knownIds) {
     if (!seen.has(prevId)) {
       deltas.push({
         changeType: 'removed',
@@ -663,9 +668,12 @@ export async function prepareIncidentChangeBatch(
     }
   }
 
+  // Preserve attempted positions across retries, even when a late arrival
+  // would otherwise sort first or push a pending incident off this page.
   deltas.sort(
     (a, b) =>
-      a.updatedAt - b.updatedAt
+      (pending.get(a.incidentId) ?? pending.size) - (pending.get(b.incidentId) ?? pending.size)
+      || a.updatedAt - b.updatedAt
       || a.revision - b.revision
       || a.incidentId.localeCompare(b.incidentId),
   );
@@ -778,6 +786,7 @@ export async function computeIncidentChanges(
   restrictedIncidentIds: ReadonlySet<string> | undefined,
   toProto: (record: IncidentRecord) => Incident,
   nowMs: number,
+  pendingWebhookIds: readonly string[] = [],
 ): Promise<IncrementalChangesResult> {
   const batch = await prepareIncidentChangeBatch(
     allRecords,
@@ -788,6 +797,7 @@ export async function computeIncidentChanges(
     restrictedIncidentIds,
     toProto,
     nowMs,
+    pendingWebhookIds,
   );
   // Advance all delivered rows on this page. A later page can contain older timestamps.
   for (let i = 0; i < batch.changes.length; i++) {

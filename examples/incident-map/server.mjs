@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { IncidentMapStore } from './lib/map-sync.mjs';
+import { IncidentMapStore, toRestQuery } from './lib/map-sync.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const INDEX_HTML = readFileSync(join(__dirname, 'public', 'index.html'), 'utf8');
@@ -44,7 +44,7 @@ function buildQueryParams(query) {
 export function createRemoteIncidentClient({ apiBaseUrl = 'https://api.worldmonitor.app', apiKey }) {
   async function getJson(path, query) {
     const url = new URL(path, apiBaseUrl);
-    url.search = buildQueryParams(query).toString();
+    url.search = buildQueryParams(toRestQuery(query)).toString();
     const res = await fetch(url, {
       method: 'GET',
       signal: AbortSignal.timeout(10_000),
@@ -120,7 +120,7 @@ export function createIncidentMapServer(opts) {
     }
 
     if (req.method === 'GET' && reqUrl.pathname === '/api/map-state') {
-      const payload = JSON.stringify(store.getPublicState());
+      const payload = JSON.stringify(store.getPublicState(now()));
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',

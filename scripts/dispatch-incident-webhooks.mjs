@@ -122,7 +122,7 @@ export async function runIncidentWebhookDispatch(opts = {}) {
         fetchImpl: opts.fetchImpl ?? postWebhook,
         reserveDelivery: opts.loadSubscriptions ? undefined : async () => {
           const { tryReserveRelayWebhookSlot } = require('./notification-relay.cjs');
-          return (await tryReserveRelayWebhookSlot(sub.userId, sub.accessScope.tier)).allowed;
+          return tryReserveRelayWebhookSlot(sub.userId, sub.accessScope.tier);
         },
         saveProgress: opts.saveSubscriptions ? undefined : saveProgress,
       });

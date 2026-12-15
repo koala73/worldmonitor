@@ -987,7 +987,7 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
       assert.equal(mixedCycle.summaries[1]?.checkpointAdvanced, false);
       assert.equal(mixedCycle.summaries[1]?.failedCount, 1);
       assert.equal(mixedCycle.summaries[1]?.deliveredCount, 0, 'batch must stop on first failure so later events do not reset failure streak');
-      assert.equal(partialFailSub.state.consecutiveFailures, 1);
+      assert.equal(mixedCycle.updatedSubscriptions[1]!.state.consecutiveFailures, 1);
     } finally {
       await receiver.close();
     }
@@ -1023,6 +1023,43 @@ it('distinguishes re-entry from retries and stops after a slow quota reservation
   assert.equal(sub.state.consecutiveFailures, 0);
 });
 
+it('retries a lost response ahead of earlier arrivals and corrects it after revocation', async () => {
+  const filter = parseChangeFilter({ countries: ['FR'], pageSize: 1 });
+  const sub: IncidentWebhookSubscription = {
+    subscriptionId: 'lost', userId: 'u', signingSecret: 'secret', webhookUrl: 'https://receiver.example',
+    accessScope: COMMERCIAL_SCOPE, filter,
+    checkpoint: await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW),
+    state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+  };
+  const sourceUrl = 'https://example.org/lost';
+  const a = makeIncident({ id: 'a', sourceUrl, updatedAt: BASE_NOW + 2 });
+  const b = makeIncident({ id: 'b', updatedAt: BASE_NOW + 1 });
+  const seen: IncidentWebhookEnvelope['payload'][] = [];
+  let durable = sub;
+  const send = async (snapshot: IncidentStoreSnapshot) => {
+    await dispatchIncidentWebhookCycle([structuredClone(durable)], snapshot, {
+      now: () => BASE_NOW + 5, retryPolicy: { maxAttempts: 1 },
+      saveProgress: async s => { durable = structuredClone(s); },
+      fetchImpl: async (_, init) => {
+        seen.push(JSON.parse(String(init?.body)).payload);
+        if (seen.length <= 2) throw new Error('lost response');
+        return new Response(null, { status: 200 });
+      },
+    });
+  };
+  await send(makeSnapshot([a]));
+  await send(makeSnapshot([b, a]));
+  assert.equal(seen[1]!.eventId, seen[0]!.eventId);
+  const revoked = makeSnapshot([a, b], { revokedUrls: [sourceUrl] });
+  await send(revoked);
+  assert.equal(seen[2]!.incidentId, 'a');
+  assert.equal(seen[2]!.changeKind, 'removed');
+  assert.equal(seen[2]!.incident, null);
+  assert.notEqual(seen[2]!.eventId, seen[0]!.eventId);
+  await send(revoked);
+  assert.equal(seen[3]!.incidentId, 'b');
+});
+
 it('retains acknowledged membership across a failed sibling and requires resync on expiry', async t => {
   const filter = parseChangeFilter({ countries: ['FR'] });
   const sub: IncidentWebhookSubscription = {
@@ -1047,7 +1084,8 @@ it('retains acknowledged membership across a failed sibling and requires resync 
   assert.equal(partial.summaries[0]?.deliveredCount, 1);
   assert.equal(partial.summaries[0]?.failedCount, 1);
   assert.notEqual(next.checkpoint, sub.checkpoint);
-  assert.deepEqual(saved, [next.checkpoint]);
+  assert.deepEqual(saved, [sub.checkpoint, sub.checkpoint, next.checkpoint]);
+  assert.deepEqual(next.state.pendingIds, ['b']);
   assert.equal(next.state.consecutiveFailures, 1);
   const moved = makeIncident({ id: 'a', revision: 2, updatedAt: BASE_NOW + 4, location: makeLocation({ countryCode: 'DE' }) });
   const replay = await buildIncidentWebhookEvents(next, makeSnapshot([moved, b]), BASE_NOW + 5);
@@ -1074,7 +1112,7 @@ it('retains acknowledged membership across a failed sibling and requires resync 
       return new Response(null, { status: 410 });
     },
   }), /checkpoint signing failed/);
-  assert.deepEqual(persisted, [false]);
+  assert.deepEqual(persisted, [true, true, false]);
 });
 
 it('dispatches enabled notification rules through the default store, signed pinned transport and progress keys', async t => {
@@ -1160,6 +1198,8 @@ it('dispatches enabled notification rules through the default store, signed pinn
   };
   await run();
   assert.ok(progress);
+  const firstGeneration = JSON.parse(progress).state.generation;
+  assert.ok(firstGeneration);
   assert.doesNotMatch(progress, /secret-path|signing-secret|webhookEnvelope|accessScope/);
   records = [makeIncident({ id: 'fr' }), makeIncident({ id: 'de', location: makeLocation({ countryCode: 'DE' }) })];
   tier = 0;
@@ -1184,12 +1224,13 @@ it('dispatches enabled notification rules through the default store, signed pinn
   rule.updatedAt = BASE_NOW + 500;
   error = 'write';
   await assert.rejects(run, AggregateError);
-  assert.deepEqual(sent, ['fr']);
+  assert.deepEqual(sent, [], 'failed pre-send journal write prevents delivery');
   error = '';
   await run();
   assert.equal(JSON.parse(progress).state.enabled, false);
+  assert.equal(JSON.parse(progress).state.generation, firstGeneration);
   await run();
-  assert.deepEqual(sent, ['fr', 'fr']);
+  assert.deepEqual(sent, ['fr']);
   // After resync_required disablement, re-saving/restoring the rule (newer updatedAt) resets progress
   for (const [k, v] of progressByKey.entries()) {
     const parsed = JSON.parse(v);
@@ -1212,6 +1253,7 @@ it('dispatches enabled notification rules through the default store, signed pinn
   assert.equal(returned.summaries[0]?.checkpointAdvanced, true);
   assert.equal(JSON.parse(progress).state.enabled, true);
   assert.deepEqual(JSON.parse(progress).countries, ['FR']);
+  assert.notEqual(JSON.parse(progress).state.generation, firstGeneration);
   assert.equal(progressByKey.size, 1);
 });
 

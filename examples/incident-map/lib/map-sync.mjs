@@ -288,6 +288,21 @@ function normalizeRadius(query) {
   return null;
 }
 
+export function toRestQuery(query = {}) {
+  const { radius, ...wire } = query;
+  if (radius) {
+    const point = normalizeRadius(query);
+    if (!point) throw new TypeError('Invalid radius');
+    Object.assign(wire, point);
+  }
+  if (query.bbox && typeof query.bbox === 'object') {
+    const box = normalizeBbox(query.bbox);
+    if (!box) throw new TypeError('Invalid bbox');
+    wire.bbox = [box.minLon, box.minLat, box.maxLon, box.maxLat].join(',');
+  }
+  return wire;
+}
+
 function normalizeFilterList(values, transform = (v) => v) {
   if (!Array.isArray(values) || values.length === 0) return [];
   return [...new Set(values.flatMap(v => String(v).split(',')).map(v => transform(v.trim())).filter(Boolean))].sort();
@@ -370,11 +385,11 @@ export class IncidentMapStore {
     };
   }
 
-  isWithinWindow(incident) {
+  isWithinWindow(incident, from = this.windowFromMs) {
     const ts = this.queryFilter.timeField === 'updated_at'
       ? incident.timestamps?.updatedAt
       : incident.timestamps?.occurredAt || incident.timestamps?.firstSeenAt;
-    return ts >= this.windowFromMs && (!this.queryFilter.to || ts <= this.queryFilter.to);
+    return ts >= from && (!this.queryFilter.to || ts <= this.queryFilter.to);
   }
 
   matchesActiveQuery(incident) {
@@ -409,10 +424,13 @@ export class IncidentMapStore {
     if (revision > highest || !this.highestRevisionById.has(incidentId)) {
       this.highestRevisionById.set(incidentId, revision);
     }
+    this.#pendingRemovals?.add(incidentId);
     return this.incidents.delete(incidentId);
   }
 
   #syncTail;
+  #snapshotSource;
+  #pendingRemovals;
 
   async #serialize(operation) {
     const previous = this.#syncTail;
@@ -433,16 +451,19 @@ export class IncidentMapStore {
 
   async #backfill(fetchListIncidents, query, nowMs, maxPages) {
     this.needsBackfill = true;
+    this.#snapshotSource = null;
     this.backfillQueue = [];
     try {
-      await this.#loadSnapshot(fetchListIncidents, query, nowMs, maxPages);
+      const wire = toRestQuery(query);
+      await this.#loadSnapshot(fetchListIncidents, wire, nowMs, maxPages);
+      if (!this.needsBackfill) this.#snapshotSource = { fetchListIncidents, query: wire, maxPages };
     } finally {
       // Replay acknowledged events on the new snapshot or the retained map on failure.
       const queue = this.backfillQueue;
       this.backfillQueue = null;
       for (const { payload, receivedAt } of queue) this.#applyChange(payload, receivedAt);
     }
-    return this.getPublicState();
+    return this.getPublicState(nowMs);
   }
 
   async #loadSnapshot(fetchListIncidents, query, nowMs, maxPages) {
@@ -534,7 +555,23 @@ export class IncidentMapStore {
   #applyChange(payload, receivedAt) {
     this.windowFromMs = Math.max(this.windowFromMs, windowStart(this.queryFilter, receivedAt));
     if (payload.changeKind === 'upsert' && payload.incident) {
-      this.upsertIncident(payload.incident);
+      const { incident } = payload;
+      // A checkpoint may still include the removed member, so changes alone
+      // cannot confirm re-entry. Only a fresh snapshot can break this tie.
+      if (!this.incidents.has(incident.id) && this.highestRevisionById.get(incident.id) === incident.revision
+        && this.matchesActiveQuery(incident) && !this.needsBackfill && this.#snapshotSource) {
+        this.needsBackfill = true;
+        const source = this.#snapshotSource;
+        void this.#serialize(() => {
+          // A queued snapshot may already have replaced the active query.
+          if (source !== this.#snapshotSource) return;
+          return this.#backfill(source.fetchListIncidents, source.query, receivedAt, source.maxPages);
+        }).catch(() => {
+          // #loadSnapshot exposes the failure and leaves the next reconcile in snapshot mode.
+        });
+      } else {
+        this.upsertIncident(incident);
+      }
     } else {
       this.removeIncident(payload.incidentId, payload.revision ?? 0);
     }
@@ -601,20 +638,24 @@ export class IncidentMapStore {
         if (!this.isWithinWindow(incident)) this.incidents.delete(id);
       }
     }
+    const wire = toRestQuery(query);
     let pages = 0;
     try {
       while (true) {
         pages += 1;
-        const page = await fetchListIncidentChanges({ ...query, checkpoint: this.checkpoint });
+        const removed = new Set();
+        this.#pendingRemovals = removed;
+        const page = await fetchListIncidentChanges({ ...wire, checkpoint: this.checkpoint });
+        this.#pendingRemovals = null;
         this.coverage = page.coverage ?? this.coverage;
         this.upstreamUnavailable = Boolean(page.upstreamUnavailable);
         if (page.upstreamUnavailable) {
           this.syncMode = 'reconcile_incomplete';
-          return this.getPublicState();
+          return this.getPublicState(nowMs);
         }
         for (const change of page.changes ?? []) {
           if (change.changeType === 'upsert' && change.incident) {
-            this.upsertIncident(change.incident, true);
+            this.upsertIncident(change.incident, !removed.has(change.incident.id));
           } else {
             this.removeIncident(change.incidentId, change.revision ?? 0);
           }
@@ -626,13 +667,14 @@ export class IncidentMapStore {
         if (done) break;
         if (stalled || pages >= maxPages) {
           this.syncMode = stalled ? 'reconcile_stalled' : 'reconcile_incomplete';
-          return this.getPublicState();
+          return this.getPublicState(nowMs);
         }
       }
       this.syncMode = 'reconciled';
       this.stats.reconciliations += 1;
-      return this.getPublicState();
+      return this.getPublicState(nowMs);
     } catch (err) {
+      this.#pendingRemovals = null;
       if (isCursorOrCheckpointError(err)) {
         this.stats.expiredCheckpointRecoveries += 1;
         const state = await this.#backfill(fetchListIncidents, query, nowMs, maxPages);
@@ -644,8 +686,11 @@ export class IncidentMapStore {
     }
   }
 
-  getPublicState() {
-    const sortedIncidents = [...this.incidents.values()].sort((a, b) => a.id.localeCompare(b.id));
+  getPublicState(nowMs = Date.now()) {
+    const from = Math.max(this.windowFromMs, windowStart(this.queryFilter, nowMs));
+    const sortedIncidents = [...this.incidents.values()]
+      .filter(incident => this.isWithinWindow(incident, from))
+      .sort((a, b) => a.id.localeCompare(b.id));
     const { geojson, unlocated } = toGeoJsonAndUnlocated(sortedIncidents);
     const status = describeCoverageBanner(this.coverage, this.upstreamUnavailable, sortedIncidents.length);
     return {

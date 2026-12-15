@@ -15,9 +15,10 @@ Runnable server-side map integration for World Monitor's Unified Public Safety I
 
 ## Clean-environment fixture demo (no API key required)
 
-Run against controlled France fixtures wired directly to the `#12538` handlers:
+Use Node 24 from the repository root. Install the development dependencies, including `tsx`, before running the France fixtures. The demo creates a temporary cursor secret.
 
 ```sh
+npm ci --include=dev
 node --import tsx examples/incident-map/demo.mjs
 ```
 

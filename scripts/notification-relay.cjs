@@ -512,12 +512,34 @@ async function getUserWebhookDailyLimit(userId, userTier) {
   }
 }
 
+const RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT = [
+  "if tonumber(redis.call('GET', KEYS[1]) or '0') <= 0 then return 0 end",
+  "return redis.call('DECR', KEYS[1])",
+].join(' ');
+
+async function evalWebhookCounter(script, counterKey, ...args) {
+  const res = await fetch(UPSTASH_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${UPSTASH_TOKEN}`,
+      'Content-Type': 'application/json',
+      'User-Agent': 'worldmonitor-relay/1.0',
+    },
+    body: JSON.stringify(['EVAL', script, '1', counterKey, ...args]),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Upstash EVAL HTTP ${res.status}`);
+  const data = await res.json();
+  if (data?.result == null) throw new Error('Missing webhook counter result');
+  return Number(data.result);
+}
+
 /**
  * Atomically reserves one UTC-day custom-webhook delivery slot for `userId`,
  * sharing the exact same per-account Redis key (`webhook:daily:<quotaTag>:<day>`)
  * as `shipping-webhook-worker.mjs`.
  *
- * Returns `{ allowed: true, unavailable: false, limit, count }` when admitted,
+ * Returns `{ allowed: true, unavailable: false, limit, count, release? }` when admitted,
  * `{ allowed: false, unavailable: false, limit, count }` when the daily cap is
  * genuinely exhausted, or `{ allowed: false, unavailable: true, limit, count: null }`
  * on transient Redis errors so retry-capable callers (e.g. tripwires) can retry
@@ -533,27 +555,21 @@ async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) 
     utcDayKey(nowMs),
   );
   try {
-    const res = await fetch(UPSTASH_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${UPSTASH_TOKEN}`,
-        'Content-Type': 'application/json',
-        'User-Agent': 'worldmonitor-relay/1.0',
-      },
-      body: JSON.stringify([
-        'EVAL',
-        RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT,
-        '1',
-        counterKey,
-        String(limit),
-        String(DAILY_COUNTER_TTL_SECONDS),
-      ]),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) throw new Error(`Upstash EVAL HTTP ${res.status}`);
-    const data = await res.json();
-    const count = Number(data?.result);
-    if (Number.isFinite(count) && count > 0) return { allowed: true, unavailable: false, limit, count };
+    const count = await evalWebhookCounter(RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey, String(limit), String(DAILY_COUNTER_TTL_SECONDS));
+    if (Number.isFinite(count) && count > 0) {
+      // Only for an unsent attempt. Never replay an ambiguous decrement.
+      let released = false;
+      const release = async () => {
+        if (released) return;
+        released = true;
+        try {
+          await evalWebhookCounter(RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey);
+        } catch {
+          console.warn('[relay] Could not release unused webhook daily slot');
+        }
+      };
+      return { allowed: true, unavailable: false, limit, count, release };
+    }
     return { allowed: false, unavailable: false, limit, count: limit };
   } catch (err) {
     console.warn(`[relay] Webhook daily cap check unavailable for ${userId}; suppressing send:`, err instanceof Error ? err.message : String(err));

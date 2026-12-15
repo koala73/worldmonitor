@@ -149,6 +149,7 @@
         }
       } catch {
         if (id !== requestId) return;
+        if (!reconcile && !error.hidden && error.dataset.action === 'Reconnect') return;
         error.dataset.action = reconcile ? 'Reconnect' : 'Refresh';
         error.textContent = `${error.dataset.action} failed. The map may be out of date. Try reconnecting.`;
         error.hidden = false;
