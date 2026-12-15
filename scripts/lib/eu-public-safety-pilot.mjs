@@ -16,7 +16,7 @@ import {
   matchCandidateToReference,
 } from './eu-public-safety-benchmark.mjs';
 
-const PRECISE_PIN_LEVELS = new Set(['point', 'exact', 'street', 'address', 'city']);
+const PRECISE_PIN_LEVELS = new Set(['point', 'exact', 'street', 'address', 'city', 'locality']);
 const DISALLOWED_KEY_PATTERNS = [
   /customer[_-]?id/i,
   /account[_-]?id/i,
@@ -28,9 +28,171 @@ const DISALLOWED_KEY_PATTERNS = [
 ];
 const DISALLOWED_VALUE_PATTERNS = [
   /\b(?:sk_live|sk_test|wm_live|whsec|ghp|gho)_[A-Za-z0-9_-]{8,}\b/,
+  /\b(?:wm|wme)_[a-f0-9]{40}\b/i,
+  /\bwms_[A-Za-z0-9._-]{12,}\b/,
   /\bBearer\s+[A-Za-z0-9._-]{12,}\b/,
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/,
 ];
+
+const PRODUCTION_INCIDENT_CLASS_TO_CATEGORY = Object.freeze({
+  transport_disruption: 'transport_closure',
+  infrastructure_outage: 'infrastructure_interruption',
+  civil_unrest: 'major_public_disturbance',
+  security_threat: 'major_public_disturbance',
+  hazard_weather: 'evacuation',
+  industrial_accident: 'evacuation',
+  official_advisory: 'official_safety_notice',
+  public_health: 'official_safety_notice',
+  unknown: 'unknown',
+  unspecified: 'unknown',
+});
+
+const PRODUCTION_LOCATION_PRECISION_VALUES = new Set([
+  'point',
+  'locality',
+  'region',
+  'multi_area',
+  'unknown',
+]);
+
+const PRODUCTION_CONFIDENCE_MAP = Object.freeze({
+  low_unverified: { confidence: 'CONFIDENCE_LEVEL_LOW', unverified: true },
+  single_source: { confidence: 'CONFIDENCE_LEVEL_MEDIUM', unverified: false },
+  corroborated: { confidence: 'CONFIDENCE_LEVEL_HIGH', unverified: false },
+  confirmed: { confidence: 'CONFIDENCE_LEVEL_HIGH', unverified: false },
+  unspecified: { confidence: 'CONFIDENCE_LEVEL_UNSPECIFIED', unverified: true },
+  unknown: { confidence: 'CONFIDENCE_LEVEL_UNSPECIFIED', unverified: true },
+});
+
+function normalizeEnumToken(value, prefix = '') {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  return prefix && lower.startsWith(prefix) ? lower.slice(prefix.length) : lower;
+}
+
+function normalizeIsoTimestamp(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const ms = parseTimestampMs(value);
+  return ms === null ? null : new Date(ms).toISOString();
+}
+
+export function adaptProductionIncidentToBenchmarkCandidate(record) {
+  if (!record || typeof record !== 'object') {
+    throw new TypeError('adaptProductionIncidentToBenchmarkCandidate requires an incident object');
+  }
+
+  const rawCountry = record.country
+    ?? record.countryCode
+    ?? record.country_code
+    ?? record.location?.country
+    ?? record.location?.countryCode
+    ?? record.location?.country_code
+    ?? (Array.isArray(record.affectedCountries) ? record.affectedCountries[0] : null)
+    ?? (Array.isArray(record.affected_countries) ? record.affected_countries[0] : null)
+    ?? null;
+  const country = typeof rawCountry === 'string' && rawCountry.trim()
+    ? rawCountry.trim().toUpperCase()
+    : null;
+
+  const rawIncidentClass = record.incidentClass ?? record.incident_class ?? record.class ?? null;
+  let category = 'unknown';
+  if (rawIncidentClass !== null && rawIncidentClass !== undefined && rawIncidentClass !== '') {
+    const normalizedClass = normalizeEnumToken(String(rawIncidentClass), 'incident_class_');
+    category = PRODUCTION_INCIDENT_CLASS_TO_CATEGORY[normalizedClass] ?? 'unknown';
+  } else if (typeof record.category === 'string' && record.category.trim()) {
+    const normalizedCat = normalizeEnumToken(record.category, 'incident_class_');
+    category = PRODUCTION_INCIDENT_CLASS_TO_CATEGORY[normalizedCat] ?? record.category.trim();
+  }
+
+  const rawLoc = record.location ?? null;
+  const rawPrecision = record.locationPrecision
+    ?? record.location_precision
+    ?? rawLoc?.precision
+    ?? rawLoc?.locationPrecision
+    ?? rawLoc?.location_precision
+    ?? null;
+  const normalizedPrecision = normalizeEnumToken(rawPrecision ?? '', 'location_precision_');
+  const locationPrecision = normalizedPrecision === 'unspecified'
+    ? 'unknown'
+    : PRODUCTION_LOCATION_PRECISION_VALUES.has(normalizedPrecision)
+      ? normalizedPrecision
+      : (normalizedPrecision || 'unknown');
+
+  const latitude = rawLoc?.latitude ?? rawLoc?.lat ?? record.latitude ?? record.lat;
+  const longitude = rawLoc?.longitude ?? rawLoc?.lon ?? rawLoc?.lng ?? record.longitude ?? record.lon ?? record.lng;
+  const parsedLocation = typeof latitude === 'number' && typeof longitude === 'number'
+    ? { latitude, longitude }
+    : null;
+  const hasCoordsFlag = record.hasCoordinates ?? record.has_coordinates ?? rawLoc?.hasCoordinates ?? rawLoc?.has_coordinates;
+  const suppressPin = Boolean(
+    record.suppressPin
+    ?? record.suppress_pin
+    ?? rawLoc?.suppressPin
+    ?? rawLoc?.suppress_pin
+    ?? false,
+  );
+  const coordsUsable = hasCoordsFlag !== false && hasUsableCoordinates(parsedLocation);
+  const location = coordsUsable ? parsedLocation : null;
+  const stage = coordsUsable && !suppressPin ? 'mapped' : 'served';
+
+  const localityName = record.localityName
+    ?? record.locality_name
+    ?? rawLoc?.localityName
+    ?? rawLoc?.locality_name
+    ?? rawLoc?.locality
+    ?? rawLoc?.name
+    ?? (typeof record.locality === 'string' ? record.locality : record.locality?.name)
+    ?? null;
+
+  const rawConfidence = record.confidence ?? record.incidentConfidence ?? record.incident_confidence ?? null;
+  const normalizedConfidence = normalizeEnumToken(rawConfidence ?? '', 'incident_confidence_');
+  let confidence = 'CONFIDENCE_LEVEL_UNSPECIFIED';
+  let unverified = true;
+  if (normalizedConfidence in PRODUCTION_CONFIDENCE_MAP) {
+    ({ confidence, unverified } = PRODUCTION_CONFIDENCE_MAP[normalizedConfidence]);
+  } else if (typeof rawConfidence === 'string' && rawConfidence.startsWith('CONFIDENCE_LEVEL_')) {
+    confidence = rawConfidence;
+    unverified = rawConfidence === 'CONFIDENCE_LEVEL_LOW' || rawConfidence === 'CONFIDENCE_LEVEL_UNSPECIFIED';
+  }
+
+  const occurredAt = normalizeIsoTimestamp(record.occurredAt ?? record.occurred_at);
+  const publishedAt = normalizeIsoTimestamp(
+    record.publishedAt ?? record.published_at ?? record.firstSeenAt ?? record.first_seen_at,
+  );
+  const servedAt = normalizeIsoTimestamp(
+    record.servedAt ?? record.served_at ?? record.updatedAt ?? record.updated_at,
+  );
+
+  const adapted = {
+    id: record.id ?? record.incidentId ?? record.incident_id ?? null,
+    incidentId: record.incidentId ?? record.incident_id ?? record.id ?? null,
+    country,
+    localityName,
+    location,
+    locationPrecision,
+    category,
+    language: record.language ?? record.primaryLanguage ?? record.primary_language ?? null,
+    occurredAt,
+    publishedAt,
+    servedAt,
+    stage,
+    confidence,
+    unverified,
+  };
+
+  const adjudicatedRefId = record.adjudicatedRefId ?? record.adjudicated_ref_id;
+  if (adjudicatedRefId) {
+    adapted.adjudicatedRefId = adjudicatedRefId;
+  }
+  const mergedRefIds = record.mergedRefIds ?? record.merged_ref_ids;
+  if (Array.isArray(mergedRefIds)) {
+    adapted.mergedRefIds = [...mergedRefIds];
+  }
+
+  return adapted;
+}
 
 function parseTimestampMs(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -615,6 +777,8 @@ export function evaluatePilotDecision({
     || !recovery.passed
     || devDiagnostics.falseMerges.length > 0
     || holdoutDiagnostics.falseMerges.length > 0
+    || devDiagnostics.falsePrecisePins.length > 0
+    || holdoutDiagnostics.falsePrecisePins.length > 0
     || evidence.hasFailure
   ) {
     pipelineDecision = 'hold';
@@ -633,6 +797,15 @@ export function evaluatePilotDecision({
     if (holdoutDiagnostics.falseMerges.length > 0) {
       pipelineReasons.push('holdout_false_merges_detected');
     }
+    if (devDiagnostics.falsePrecisePins.length > 0 || holdoutDiagnostics.falsePrecisePins.length > 0) {
+      pipelineReasons.push('false_precise_pins_detected');
+      if (devDiagnostics.falsePrecisePins.length > 0) {
+        pipelineReasons.push('dev_false_precise_pins_detected');
+      }
+      if (holdoutDiagnostics.falsePrecisePins.length > 0) {
+        pipelineReasons.push('holdout_false_precise_pins_detected');
+      }
+    }
     if (evidence.hasFailure) {
       pipelineReasons.push(...evidence.failedSlots.map((s) => `failed_evidence:${s}`));
     }
@@ -643,15 +816,16 @@ export function evaluatePilotDecision({
 
   if (pipelineDecision !== 'rollback') {
     if (evidenceMode !== 'live_production') {
-      productionRolloutDecision = 'inconclusive';
+      if (productionRolloutDecision === 'go') {
+        productionRolloutDecision = 'inconclusive';
+      }
       productionReasons.push('pre_deploy_synthetic_evidence_only');
     }
     if (!evidence.allVerified) {
-      if (evidence.hasFailure && activeDeployment) {
-        productionRolloutDecision = 'rollback';
-      } else if (evidence.hasFailure && evidenceMode === 'live_production') {
-        productionRolloutDecision = 'hold';
-      } else {
+      if (evidence.hasFailure) {
+        productionRolloutDecision = activeDeployment ? 'rollback' : 'hold';
+        productionReasons.push(...evidence.failedSlots.map((s) => `failed_evidence:${s}`));
+      } else if (productionRolloutDecision === 'go') {
         productionRolloutDecision = 'inconclusive';
       }
       productionReasons.push(...evidence.pendingSlots.map((s) => `pending_live_evidence:${s}`));

@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 
 import { evaluateBenchmark } from '../scripts/lib/eu-public-safety-benchmark.mjs';
 import {
+  adaptProductionIncidentToBenchmarkCandidate,
   analyzeCountryDiagnostics,
   evaluatePilotDecision,
   scanForDisallowedEvidence,
@@ -372,6 +373,234 @@ describe('France public safety pilot validation harness (#12543)', () => {
     });
     assert.equal(leakCheck.sanitized, false);
     assert.ok(leakCheck.violations.length >= 2);
+
+    const wmKeyHex = '0123456789abcdef0123456789abcdef01234567';
+    for (const credential of [
+      `wm_${wmKeyHex}`,
+      `wme_${wmKeyHex.toUpperCase()}`,
+      'wms_prod_session_token_9876543210',
+    ]) {
+      const credCheck = scanForDisallowedEvidence({ note: `leaked ${credential}` });
+      assert.equal(credCheck.sanitized, false, `must reject credential ${credential}`);
+      assert.equal(credCheck.violations[0].reason, 'disallowed_secret_or_pii_pattern');
+    }
+  });
+
+  it('flags mislocalized locality pins as falsePrecisePins and holds rollout even when localityAccuracy stays above threshold', () => {
+    const devWithMislocalizedLocality = pilotFixture.candidateDevCandidates.map((cand: Record<string, unknown>) =>
+      cand.id === 'cand-fr-05'
+        ? {
+            ...cand,
+            localityName: 'Paris',
+            location: { latitude: 48.8566, longitude: 2.3522 },
+            locationPrecision: 'locality',
+          }
+        : cand,
+    );
+
+    const diag = analyzeCountryDiagnostics({
+      spec,
+      referenceSet: devReference,
+      candidates: devWithMislocalizedLocality,
+      country: 'FR',
+    });
+    assert.equal(diag.falsePrecisePins.length, 1);
+    assert.equal(diag.falsePrecisePins[0].refId, 'ref-fr-05');
+    assert.equal(diag.falsePrecisePins[0].locationPrecision, 'locality');
+
+    const result = evaluatePilotDecision({
+      ...livePilot,
+      candidateCandidates: devWithMislocalizedLocality,
+    });
+    assert.equal(result.candidate.dev.gate.verdict, 'pass', '12/13 locality accuracy still clears 0.80 threshold');
+    assert.equal(result.pipelineDecision.decision, 'hold');
+    assert.ok(result.pipelineDecision.reasons.includes('false_precise_pins_detected'));
+    assert.ok(result.pipelineDecision.reasons.includes('dev_false_precise_pins_detected'));
+    assert.equal(result.productionRolloutDecision.decision, 'hold');
+    assert.equal(result.productionRolloutDecision.widerRolloutAllowed, false);
+  });
+
+  it('adapts production IncidentRecord / ListIncidentsResponse payloads into benchmark candidates for evaluatePilotDecision', () => {
+    const classCases = [
+      ['transport_disruption', 'transport_closure'],
+      ['INCIDENT_CLASS_INFRASTRUCTURE_OUTAGE', 'infrastructure_interruption'],
+      ['civil_unrest', 'major_public_disturbance'],
+      ['security_threat', 'major_public_disturbance'],
+      ['hazard_weather', 'evacuation'],
+      ['industrial_accident', 'evacuation'],
+      ['official_advisory', 'official_safety_notice'],
+      ['public_health', 'official_safety_notice'],
+      ['unknown', 'unknown'],
+    ] as const;
+
+    for (const [incidentClass, expectedCategory] of classCases) {
+      const adapted = adaptProductionIncidentToBenchmarkCandidate({
+        id: `prod-${incidentClass}`,
+        countryCode: 'fr',
+        incidentClass,
+        locationPrecision: 'locality',
+        location: { latitude: 48.8566, longitude: 2.3522, localityName: 'Paris' },
+        confidence: 'corroborated',
+        occurredAt: '2026-12-08T10:00:00.000Z',
+        firstSeenAt: '2026-12-08T10:05:00.000Z',
+        updatedAt: '2026-12-08T10:15:00.000Z',
+      });
+      assert.equal(adapted.category, expectedCategory, incidentClass);
+      assert.equal(adapted.country, 'FR');
+      assert.equal(adapted.locationPrecision, 'locality');
+      assert.equal(adapted.stage, 'mapped');
+      assert.equal(adapted.confidence, 'CONFIDENCE_LEVEL_HIGH');
+      assert.equal(adapted.unverified, false);
+      assert.equal(adapted.publishedAt, '2026-12-08T10:05:00.000Z');
+      assert.equal(adapted.servedAt, '2026-12-08T10:15:00.000Z');
+    }
+
+    const suppressedPin = adaptProductionIncidentToBenchmarkCandidate({
+      id: 'prod-suppressed',
+      country: 'FR',
+      incident_class: 'official_advisory',
+      location_precision: 'region',
+      location: { latitude: 48.8566, longitude: 2.3522 },
+      suppress_pin: true,
+      confidence: 'low_unverified',
+      occurred_at: '2026-12-08T10:00:00.000Z',
+      first_seen_at: '2026-12-08T10:02:00.000Z',
+      updated_at: '2026-12-08T10:10:00.000Z',
+    });
+    assert.equal(suppressedPin.stage, 'served');
+    assert.equal(suppressedPin.locationPrecision, 'region');
+    assert.equal(suppressedPin.confidence, 'CONFIDENCE_LEVEL_LOW');
+    assert.equal(suppressedPin.unverified, true);
+
+    const noCoords = adaptProductionIncidentToBenchmarkCandidate({
+      id: 'prod-nocoords',
+      country: 'FR',
+      incidentClass: 'public_health',
+      locationPrecision: 'multi_area',
+      hasCoordinates: false,
+      location: { latitude: 48.8566, longitude: 2.3522 },
+      confidence: 'single_source',
+      occurredAt: '2026-12-08T10:00:00.000Z',
+      publishedAt: '2026-12-08T10:05:00.000Z',
+      servedAt: '2026-12-08T10:12:00.000Z',
+    });
+    assert.equal(noCoords.stage, 'served');
+    assert.equal(noCoords.location, null);
+    assert.equal(noCoords.locationPrecision, 'multi_area');
+    assert.equal(noCoords.confidence, 'CONFIDENCE_LEVEL_MEDIUM');
+    assert.equal(noCoords.unverified, false);
+
+    const categoryToProdClass: Record<string, string> = {
+      transport_closure: 'transport_disruption',
+      infrastructure_interruption: 'infrastructure_outage',
+      major_public_disturbance: 'civil_unrest',
+      evacuation: 'industrial_accident',
+      official_safety_notice: 'official_advisory',
+    };
+
+    const toProdResponse = (candidates: Array<Record<string, unknown>>) => ({
+      incidents: candidates.map((c) => ({
+        id: c.id,
+        incidentId: c.incidentId,
+        countryCode: c.country,
+        incidentClass: categoryToProdClass[String(c.category)] ?? 'unknown',
+        locationPrecision: c.locationPrecision === 'city' ? 'locality' : c.locationPrecision,
+        location: {
+          ...(c.location as Record<string, unknown>),
+          localityName: c.localityName,
+        },
+        hasCoordinates: true,
+        suppress_pin: false,
+        confidence: 'confirmed',
+        language: c.language,
+        occurredAt: c.occurredAt,
+        firstSeenAt: c.publishedAt,
+        updatedAt: c.servedAt,
+        adjudicatedRefId: c.adjudicatedRefId,
+      })),
+    });
+
+    const devResponse = toProdResponse(pilotFixture.candidateDevCandidates);
+    const holdoutResponse = toProdResponse(pilotFixture.candidateHoldoutCandidates);
+
+    const adaptedPilot = evaluatePilotDecision({
+      ...livePilot,
+      candidateCandidates: devResponse.incidents.map(adaptProductionIncidentToBenchmarkCandidate),
+      candidateHoldoutCandidates: holdoutResponse.incidents.map(adaptProductionIncidentToBenchmarkCandidate),
+    });
+    assert.equal(adaptedPilot.pipelineDecision.decision, 'go');
+    assert.equal(adaptedPilot.productionRolloutDecision.decision, 'go');
+    assert.equal(adaptedPilot.productionRolloutDecision.widerRolloutAllowed, true);
+  });
+
+  it('never downgrades a hold decision to inconclusive under synthetic mode or pending slots, and escalates evidence failures regardless of mode', () => {
+    const syntheticHold = evaluatePilotDecision({
+      spec,
+      country: 'FR',
+      devReferenceSet: devReference,
+      holdoutReferenceSet: pilotFixture.holdoutReferenceSet,
+      baselineCandidates: baselineFixture.candidates,
+      candidateCandidates: pilotFixture.candidateDevCandidates,
+      baselineHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
+      candidateHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
+      observationWindows: pilotFixture.observationWindows,
+      evidenceMode: 'synthetic_fixture',
+      evidenceSlots: pilotFixture.evidenceSlots,
+      recoveryScenarios: pilotFixture.recoveryScenarios,
+    });
+    assert.equal(syntheticHold.pipelineDecision.decision, 'hold');
+    assert.equal(syntheticHold.productionRolloutDecision.decision, 'hold');
+    assert.equal(syntheticHold.productionRolloutDecision.widerRolloutAllowed, false);
+    assert.ok(syntheticHold.productionRolloutDecision.reasons.includes('pre_deploy_synthetic_evidence_only'));
+    assert.ok(syntheticHold.productionRolloutDecision.reasons.includes('pending_live_evidence:deploymentVersion'));
+
+    const livePendingHold = evaluatePilotDecision({
+      ...livePilot,
+      candidateHoldoutCandidates: pilotFixture.baselineHoldoutCandidates,
+      evidenceSlots: {
+        ...VERIFIED_LIVE_EVIDENCE_SLOTS,
+        consumerOutput: { status: 'pending_post_deploy', apiVerified: false, webhookVerified: false, mapRenderVerified: false },
+      },
+    });
+    assert.equal(livePendingHold.pipelineDecision.decision, 'hold');
+    assert.equal(livePendingHold.productionRolloutDecision.decision, 'hold');
+    assert.ok(livePendingHold.productionRolloutDecision.reasons.includes('pending_live_evidence:consumerOutput'));
+
+    const failedEvidenceSlots = {
+      deploymentVersion: { status: 'verified', releaseSha: null, deployedAtUtc: null },
+      scheduledRuns: { status: 'pending_post_deploy', completedRuns: 0, windowUtc: null },
+      consumerOutput: { status: 'pending_post_deploy', apiVerified: false, webhookVerified: false, mapRenderVerified: false },
+    };
+    const syntheticEvidenceFailure = evaluatePilotDecision({
+      ...livePilot,
+      evidenceMode: 'synthetic_fixture',
+      evidenceSlots: failedEvidenceSlots,
+      activeDeployment: false,
+    });
+    assert.equal(syntheticEvidenceFailure.evidenceSlots.hasFailure, true);
+    assert.equal(syntheticEvidenceFailure.productionRolloutDecision.decision, 'hold');
+    assert.ok(syntheticEvidenceFailure.productionRolloutDecision.reasons.includes('failed_evidence:deploymentVersion'));
+
+    const syntheticActiveEvidenceFailure = evaluatePilotDecision({
+      ...livePilot,
+      evidenceMode: 'synthetic_fixture',
+      evidenceSlots: failedEvidenceSlots,
+      activeDeployment: true,
+    });
+    assert.equal(syntheticActiveEvidenceFailure.productionRolloutDecision.decision, 'rollback');
+
+    const thinSampleEvidenceFailure = evaluatePilotDecision({
+      ...livePilot,
+      holdoutReferenceSet: thinHoldoutReference,
+      baselineHoldoutCandidates: [],
+      candidateHoldoutCandidates: [],
+      evidenceMode: 'synthetic_fixture',
+      evidenceSlots: failedEvidenceSlots,
+      activeDeployment: false,
+    });
+    assert.equal(thinSampleEvidenceFailure.pipelineDecision.decision, 'inconclusive');
+    assert.equal(thinSampleEvidenceFailure.productionRolloutDecision.decision, 'hold');
+    assert.ok(thinSampleEvidenceFailure.productionRolloutDecision.reasons.includes('failed_evidence:deploymentVersion'));
   });
 });
 
@@ -719,6 +948,35 @@ describe('Wave 2 inventories and EU-27 full rollout registry (#12543)', () => {
     assert.equal(preservedFailure.perCountry.DE.devGate.verdict, 'fail');
     assert.ok(preservedFailure.perCountry.DE.devGate.reasons.includes('unverified_promoted_as_confirmed'));
 
+    syntheticReport.perCountry.DE.gate = {
+      verdict: 'fail',
+      reasons: [
+        'unverified_promoted_as_confirmed',
+        'stale_or_failed_not_distinguished_from_empty',
+        'holdout_set_contaminated',
+      ],
+    };
+    const cannotClearPriorFailures = evaluatePerCountryGates({
+      spec,
+      registry: liveRegistry,
+      benchmarkReport: syntheticReport,
+      complianceByCountry: {
+        DE: {
+          holdoutEvaluated: true,
+          unverifiedPromotedAsConfirmed: false,
+          staleOrFailedNotDistinguished: false,
+          holdoutContaminated: false,
+        },
+      },
+      evidenceMode: 'live_production',
+    });
+    assert.equal(cannotClearPriorFailures.perCountry.DE.devGate.verdict, 'fail');
+    assert.ok(cannotClearPriorFailures.perCountry.DE.devGate.reasons.includes('unverified_promoted_as_confirmed'));
+    assert.ok(
+      cannotClearPriorFailures.perCountry.DE.devGate.reasons.includes('stale_or_failed_not_distinguished_from_empty'),
+    );
+    assert.ok(cannotClearPriorFailures.perCountry.DE.devGate.reasons.includes('holdout_set_contaminated'));
+
     syntheticReport.perCountry.DE.gate = { verdict: 'pass', reasons: [] };
     const blockedByFr = evaluatePerCountryGates({
       spec,
@@ -730,5 +988,33 @@ describe('Wave 2 inventories and EU-27 full rollout registry (#12543)', () => {
     assert.equal(blockedByFr.widerActivationBlocked, true);
     assert.equal(blockedByFr.perCountry.DE.recommendedAction, 'hold');
     assert.equal(blockedByFr.perCountry.DE.publicCoverageMetadataUpdateAllowed, false);
+  });
+
+  it('tracks the 10 approved France Wave 0 sources and records deferred sources in gaps and exclusions', () => {
+    const fr = registry.countries.find((c: { country: string }) => c.country === 'FR');
+    assert.ok(fr);
+    const sourceNames = fr.sources.map((s: { name: string }) => s.name);
+    assert.deepEqual(sourceNames, [
+      'CERT-FR',
+      'EU Civil Protection',
+      'ICI (France Bleu)',
+      'Ouest-France',
+      'Sud Ouest',
+      'La Dépêche du Midi',
+      'Le Progrès',
+      "Dernières Nouvelles d'Alsace",
+      'Nice-Matin',
+      'BFMTV Police-Justice',
+    ]);
+    for (const deferred of ['Météo-France Vigilance CAP', 'Bison Futé / DIR Highway Closures', 'Préfectures RSS']) {
+      assert.ok(
+        fr.knownGaps.some((g: string) => g.includes(deferred)),
+        `FR knownGaps should record deferred source ${deferred}`,
+      );
+      assert.ok(
+        fr.remainingExclusions.some((e: string) => e.includes(deferred)),
+        `FR remainingExclusions should record deferred source ${deferred}`,
+      );
+    }
   });
 });

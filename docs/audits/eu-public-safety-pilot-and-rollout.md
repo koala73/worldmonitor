@@ -30,10 +30,15 @@ Implementation: `scripts/lib/eu-public-safety-pilot.mjs` and `tests/fixtures/eu-
 
 ### Decision Rules
 
-- **`rollback`**: Triggered by any hard failure (`unverified_promoted_as_confirmed`, `stale_or_failed_not_distinguished_from_empty`, `holdout_set_contaminated`, `missing_timestamp_share_exceeds_limit`), primary-metric regression against baseline (> 0.05 drop), or recovery/evidence failure on an active deployment.
-- **`inconclusive`**: Triggered by insufficient samples (`thin_sample`), unobserved window > 10% (`inconclusive_unobserved`), pre-deploy synthetic evidence mode, or any pending live evidence slot.
-- **`hold`**: Triggered when observed sample size is sufficient and no rollback condition fired, but a frozen threshold, holdout gate, recovery check, or false-merge check failed.
-- **`go`**: Requires `evidenceMode: "live_production"`, all three separate live evidence slots verified, dev and holdout gates passing, recovery checks passing, zero false merges, no regression, and sanitized evidence.
+- **`rollback`**: Triggered by any hard failure (`unverified_promoted_as_confirmed`, `stale_or_failed_not_distinguished_from_empty`, `holdout_set_contaminated`, `missing_timestamp_share_exceeds_limit`), primary-metric regression against baseline (> 0.05 drop), or recovery/evidence failure on an active deployment (regardless of `evidenceMode`).
+- **`hold`**: Triggered when observed sample size is sufficient and no rollback condition fired, but a frozen threshold, holdout gate, recovery check, false-merge check, false-precise-pin check (`false_precise_pins_detected`, including `locality` pins), or evidence-slot validation failed (non-active deployment). A `hold` decision is never downgraded to `inconclusive` by synthetic evidence mode or pending live evidence slots.
+- **`inconclusive`**: Triggered by insufficient samples (`thin_sample`), unobserved window > 10% (`inconclusive_unobserved`), or stepping down an otherwise `go` decision when pre-deploy synthetic evidence mode or pending live evidence slots remain.
+- **`go`**: Requires `evidenceMode: "live_production"`, all three separate live evidence slots verified, dev and holdout gates passing, recovery checks passing, zero false merges, zero false precise pins, no regression, and sanitized evidence.
+
+### France Pilot Source Set (Wave 0)
+
+- **Onboarded live-verified sources (10):** `CERT-FR`, `EU Civil Protection`, `ICI (France Bleu)`, `Ouest-France`, `Sud Ouest`, `La Dépêche du Midi`, `Le Progrès`, `Dernières Nouvelles d'Alsace`, `Nice-Matin`, and `BFMTV Police-Justice`.
+- **Deferred / excluded sources:** `Météo-France Vigilance CAP`, `Bison Futé / DIR Highway Closures`, and `Préfectures RSS` (tracked in `FR.knownGaps` and `FR.remainingExclusions`).
 
 ## 2. Wave 2 Country Inventories (DE, IT, ES, BE, NL)
 

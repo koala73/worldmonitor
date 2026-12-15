@@ -23,38 +23,121 @@
       ],
       "sources": [
         {
-          "id": "fr-vigilance-meteo",
-          "name": "Meteo-France Vigilance CAP",
+          "id": "fr-cert-fr",
+          "name": "CERT-FR",
           "tier": "official_national",
+          "url": "https://www.cert.ssi.gouv.fr/feed/",
           "licensingStatus": "open_government_license",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 30,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-eu-civil-protection",
+          "name": "EU Civil Protection",
+          "tier": "official_eu",
+          "url": "https://civil-protection-humanitarian-aid.ec.europa.eu/node/1/rss_en",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 30,
+          "languages": ["en", "fr"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "fr-ici-france-bleu",
+          "name": "ICI (France Bleu)",
+          "tier": "public_broadcaster_regional",
+          "url": "https://www.francebleu.fr/rss/a-la-une.xml",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-ouest-france",
+          "name": "Ouest-France",
+          "tier": "regional_press",
+          "url": "https://www.ouest-france.fr/rss/une",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-sud-ouest",
+          "name": "Sud Ouest",
+          "tier": "regional_press",
+          "url": "https://www.sudouest.fr/essentiel/rss.xml",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-la-depeche-du-midi",
+          "name": "La Dépêche du Midi",
+          "tier": "regional_press",
+          "url": "https://www.ladepeche.fr/rss.xml",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-le-progres",
+          "name": "Le Progrès",
+          "tier": "regional_press",
+          "url": "https://www.leprogres.fr/rss",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-dna",
+          "name": "Dernières Nouvelles d'Alsace",
+          "tier": "regional_press",
+          "url": "https://www.dna.fr/rss",
+          "licensingStatus": "public_rss_metadata",
           "redistributionAllowed": true,
           "publishingCadenceMinutes": 15,
           "languages": ["fr"],
           "crossBorderAdvisory": true
         },
         {
-          "id": "fr-bison-fute-dir",
-          "name": "Bison Fute / DIR Highway Closures",
-          "tier": "official_national",
-          "licensingStatus": "open_government_license",
+          "id": "fr-nice-matin",
+          "name": "Nice-Matin",
+          "tier": "regional_press",
+          "url": "https://www.nicematin.com/rss",
+          "licensingStatus": "public_rss_metadata",
           "redistributionAllowed": true,
-          "publishingCadenceMinutes": 10,
+          "publishingCadenceMinutes": 15,
           "languages": ["fr"],
-          "crossBorderAdvisory": true
+          "crossBorderAdvisory": false
         },
         {
-          "id": "fr-prefectures-rss",
-          "name": "Prefectures Public Safety Bulletins",
-          "tier": "official_regional",
-          "licensingStatus": "open_public_sector",
+          "id": "fr-bfmtv-police-justice",
+          "name": "BFMTV Police-Justice",
+          "tier": "national_press",
+          "url": "https://www.bfmtv.com/rss/police-justice/",
+          "licensingStatus": "public_rss_metadata",
           "redistributionAllowed": true,
-          "publishingCadenceMinutes": 30,
+          "publishingCadenceMinutes": 10,
           "languages": ["fr"],
           "crossBorderAdvisory": false
         }
       ],
       "pollingIntervalMinutes": 5,
       "knownGaps": [
+        "Météo-France Vigilance CAP deferred/rejected pending direct open CAP endpoint verification",
+        "Bison Futé / DIR Highway Closures deferred/rejected pending redistribution-cleared structured feed onboarding",
+        "Préfectures RSS bulletins deferred/rejected due to non-uniform departmental portal coverage",
         "Overseas departments (DROM-COM) require separate timezone and geometry verification",
         "Municipal press releases lack uniform CAP XML feeds"
       ],
@@ -87,6 +170,9 @@
         "reason": "Awaiting prospective 7-day post-deploy live production evidence after #12533, #12535, #12538, and #12540 deploy."
       },
       "remainingExclusions": [
+        "Météo-France Vigilance CAP (excluded/deferred from Wave 0 live FR source set)",
+        "Bison Futé / DIR Highway Closures (excluded/deferred from Wave 0 live FR source set)",
+        "Préfectures RSS bulletins (excluded/deferred from Wave 0 live FR source set)",
         "DROM-COM overseas territories excluded until separate regional geometry validation completes"
       ]
     },

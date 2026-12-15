@@ -24,8 +24,8 @@
     }
   },
   "sourceHealth": {
-    "totalSources": 3,
-    "healthySources": 3,
+    "totalSources": 10,
+    "healthySources": 10,
     "degradedSources": 0,
     "availabilityRate": 1
   },
@@ -38,7 +38,7 @@
     {
       "id": "fr-provider-outage-recovery",
       "type": "provider_outage",
-      "provider": "fr-vigilance-meteo",
+      "provider": "fr-cert-fr",
       "duringOutage": {
         "readStatus": "failed_or_unavailable",
         "distinguishedFromEmpty": true

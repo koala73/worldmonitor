@@ -41,6 +41,7 @@ const VALID_LICENSING_STATUSES = new Set([
   'open_public_sector',
   'cc_by',
   'open_government_license',
+  'public_rss_metadata',
   'syndication_review_required',
   'pending_verification',
 ]);
@@ -290,13 +291,20 @@ export function evaluatePerCountryGates({
       ...(countryReport.gate?.reasons ?? []),
       ...(holdoutReport?.gate?.reasons ?? []),
     ]);
+    const countryCompliance = complianceByCountry[code] ?? {};
     const complianceFlags = {
-      unverifiedPromotedAsConfirmed: priorReasons.has('unverified_promoted_as_confirmed'),
-      staleOrFailedNotDistinguished: priorReasons.has('stale_or_failed_not_distinguished_from_empty'),
-      holdoutContaminated: priorReasons.has('holdout_set_contaminated'),
-      ...(complianceByCountry[code] ?? {}),
+      ...countryCompliance,
+      unverifiedPromotedAsConfirmed:
+        priorReasons.has('unverified_promoted_as_confirmed')
+        || Boolean(countryCompliance.unverifiedPromotedAsConfirmed),
+      staleOrFailedNotDistinguished:
+        priorReasons.has('stale_or_failed_not_distinguished_from_empty')
+        || Boolean(countryCompliance.staleOrFailedNotDistinguished),
+      holdoutContaminated:
+        priorReasons.has('holdout_set_contaminated')
+        || Boolean(countryCompliance.holdoutContaminated),
       holdoutEvaluated: holdoutReport?.stageCounts.referenceEligible > 0
-        && holdoutReport !== countryReport && complianceByCountry[code]?.holdoutEvaluated !== false,
+        && holdoutReport !== countryReport && countryCompliance.holdoutEvaluated !== false,
     };
     const devGate = evaluateCountryGate({
       countryReport,
