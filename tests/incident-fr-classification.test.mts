@@ -34,6 +34,12 @@ it('excludes court dates and proposed openings without losing current incidents'
   assert.equal(classify('Attentat déjoué à Saint-Étienne : trois hommes seront jugés en 2027 à Paris').inclusion.reportKind, 'historical_reference');
   assert.equal(classify('Lyon. Et si l’Office du tourisme revenait dans le quartier ? Ce projet pourrait voir le jour', 'Il pourrait ouvrir au musée Gadagne').inclusion.included, false);
   assert.equal(classify('Lyon. Incendie au musée : un projet de réouverture pourrait voir le jour').inclusion.included, true);
+  const evacuation = classify('Lyon. Le musée pourrait ouvrir ses portes demain après l’intervention des pompiers',
+    'Un incendie a nécessité l’évacuation de 50 personnes ce matin.');
+  assert.equal(evacuation.impact.evacuation, 'ordered');
+  assert.equal(evacuation.inclusion.reportKind, 'current_incident');
+  assert.equal(classify('Lyon. Ce projet pourrait voir le jour au musée',
+    'Un point touristique pourrait ouvrir ses portes à la suite de l’incendie').inclusion.included, false);
 });
 
 it('distinguishes harbour and building fires from forest fires', () => {

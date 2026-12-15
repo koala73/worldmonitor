@@ -355,16 +355,19 @@ function extractObservableImpact(report: RawIncidentReport, normText: string, tr
   };
 }
 
-function hasObservableConsequence(impact: ObservableImpact): boolean {
+function hasHumanImpact(impact: ObservableImpact): boolean {
   return (
     impact.evacuation === 'ordered' ||
     impact.evacuation === 'advised' ||
-    impact.disruptedServices.length > 0 ||
-    (impact.closureArea !== 'unknown' && impact.closureArea !== 'none') ||
     (impact.affectedPopulation !== 'unknown' && impact.affectedPopulation > 0) ||
     (impact.casualties.fatalities !== 'unknown' && impact.casualties.fatalities > 0) ||
     (impact.casualties.injuries !== 'unknown' && impact.casualties.injuries > 0)
   );
+}
+
+function hasObservableConsequence(impact: ObservableImpact): boolean {
+  return hasHumanImpact(impact) || impact.disruptedServices.length > 0 ||
+    (impact.closureArea !== 'unknown' && impact.closureArea !== 'none');
 }
 
 function isScheduledRailSuspension(normText: string): boolean {
@@ -541,7 +544,9 @@ export function classifyReport(
       (impact.disruptedServices.length > 0 && !FRENCH_WEATHER_BACKGROUND_RE.test(beforeRecovery) &&
         /\b(?:fermeture|fermee?s?|coupee?s?|interrompue?s?)\b/.test(beforeRecovery)));
   // A proposed opening can mention a venue and a district without disrupting either.
-  const proposedOpening = /\b(?:projet .{0,40}pourrait voir le jour|pourrait ouvrir ses portes)\b/.test(normText) &&
+  // Keep impacts extracted from the summary, even when the headline only mentions reopening.
+  const proposedOpening = !hasHumanImpact(impact) &&
+    /\b(?:projet .{0,40}pourrait voir le jour|pourrait ouvrir ses portes)\b/.test(normText) &&
     !/\b(?:incendie|accident|evacuation|evacuee?s?|fermeture|fermee?s?|blesses?|morts?)\b/.test(title);
   const medicalTransfer = /\bmalaise\b/.test(title) &&
     /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);

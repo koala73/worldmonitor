@@ -40,7 +40,7 @@ const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord
 
 // Consume both complete endpoints, including names such as Le Havre and
 // Porte de Paris. A following "à <town>" still identifies the incident site.
-const ROUTE_ENDPOINT = String.raw`\p{Lu}[\p{L}’'-]*(?: (?:(?:sur|sous|en|du|des|de(?: la)?|les?|la) |d['’])?\p{Lu}[\p{L}’'-]*)*`;
+const ROUTE_ENDPOINT = String.raw`\p{Lu}[\p{L}’'-]*(?: (?!À(?:\s|$))(?:(?:sur|sous|en|du|des|de(?: la)?|les?|la) |d['’])?\p{Lu}[\p{L}’'-]*)*`;
 const ROAD_DIRECTION = new RegExp(`\\b[Dd]ans le sens ${ROUTE_ENDPOINT} vers ${ROUTE_ENDPOINT}`, 'gu');
 
 export function stripNearbyCities(text) {

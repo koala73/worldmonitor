@@ -527,6 +527,10 @@ test('road direction does not override the commune named at the accident site', 
     title: 'Fuite de gaz dans le sens Le Havre vers Porte de Paris à Strasbourg',
   }]), now);
   assert.equal(store.incidents[0].location.label, 'Strasbourg');
+  const upper = await produceIncidents(reader([{ ...report,
+    title: 'Fuite de gaz dans le sens Colmar vers Strasbourg À Guémar',
+  }]), now);
+  assert.equal(upper.store.incidents[0].location.label, 'Guémar');
 });
 
 test('ICI local assault advances freshness while newer unrelated news does not', async () => {
