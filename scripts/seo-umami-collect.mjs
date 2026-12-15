@@ -1452,6 +1452,12 @@ function renderLandingPageOutcomes(landingPageOutcomes, lines) {
   lines.push('| Landing page family | Visits | Entry pageviews | Dashboard interactions | Sign-ups | Sign-up rate | Checkout starts | Pro conversions | Pro rate | API actions | MCP actions |');
   lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
   const cell = (value) => (value === null || value === undefined ? 'n/a' : String(value));
+  const displayRate = (numerator, denominator, fallback) => {
+    if (numerator === null || numerator === undefined || denominator === null || denominator === undefined) {
+      return fallback ?? null;
+    }
+    return denominator > 0 ? numerator / denominator : null;
+  };
   for (const [family, row] of Object.entries(landingPageOutcomes.byFamily ?? {})) {
     lines.push([
       `| ${family}`,
@@ -1459,10 +1465,10 @@ function renderLandingPageOutcomes(landingPageOutcomes, lines) {
       cell(row.entryPageviews),
       cell(row.dashboardInteractions),
       cell(row.signUps),
-      percent(row.signUpRate),
+      percent(displayRate(row.signUps, row.visits, row.signUpRate)),
       cell(row.checkoutStarts),
       cell(row.proConversions),
-      percent(row.proConversionRate),
+      percent(displayRate(row.proConversions, row.visits, row.proConversionRate)),
       cell(row.apiActions),
       `${cell(row.mcpActions)} |`,
     ].join(' | '));
