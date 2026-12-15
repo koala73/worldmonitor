@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "1.0.0",
+  "frozenAt": "2026-12-14T00:00:00.000Z",
+  "window": {
+    "startUtc": "2026-12-07T00:00:00.000Z",
+    "endUtc": "2026-12-14T00:00:00.000Z",
+    "completeUtcDays": 7,
+    "totalHours": 168
+  },
+  "eu27": [
+    { "code": "AT", "name": "Austria", "wave": 2 },
+    { "code": "BE", "name": "Belgium", "wave": 1 },
+    { "code": "BG", "name": "Bulgaria", "wave": 3 },
+    { "code": "HR", "name": "Croatia", "wave": 3 },
+    { "code": "CY", "name": "Cyprus", "wave": 3 },
+    { "code": "CZ", "name": "Czechia", "wave": 2 },
+    { "code": "DK", "name": "Denmark", "wave": 2 },
+    { "code": "EE", "name": "Estonia", "wave": 3 },
+    { "code": "FI", "name": "Finland", "wave": 2 },
+    { "code": "FR", "name": "France", "wave": 0 },
+    { "code": "DE", "name": "Germany", "wave": 1 },
+    { "code": "GR", "name": "Greece", "wave": 2 },
+    { "code": "HU", "name": "Hungary", "wave": 2 },
+    { "code": "IE", "name": "Ireland", "wave": 2 },
+    { "code": "IT", "name": "Italy", "wave": 1 },
+    { "code": "LV", "name": "Latvia", "wave": 3 },
+    { "code": "LT", "name": "Lithuania", "wave": 3 },
+    { "code": "LU", "name": "Luxembourg", "wave": 3 },
+    { "code": "MT", "name": "Malta", "wave": 3 },
+    { "code": "NL", "name": "Netherlands", "wave": 1 },
+    { "code": "PL", "name": "Poland", "wave": 1 },
+    { "code": "PT", "name": "Portugal", "wave": 2 },
+    { "code": "RO", "name": "Romania", "wave": 2 },
+    { "code": "SK", "name": "Slovakia", "wave": 3 },
+    { "code": "SI", "name": "Slovenia", "wave": 3 },
+    { "code": "ES", "name": "Spain", "wave": 1 },
+    { "code": "SE", "name": "Sweden", "wave": 2 }
+  ],
+  "publicImpactRubric": {
+    "includedCategories": [
+      "transport_closure",
+      "evacuation",
+      "infrastructure_interruption",
+      "major_public_disturbance",
+      "official_safety_notice"
+    ],
+    "excludedCategories": [
+      "commentary_opinion",
+      "routine_crime_no_wider_impact",
+      "sports_entertainment_traffic",
+      "scheduled_maintenance_no_disruption",
+      "retrospective_or_historical"
+    ]
+  },
+  "matchingRules": {
+    "requireExactCountry": true,
+    "maxTimeDeltaHours": 24,
+    "matchMaxDistanceKm": 50,
+    "localityAccuracyMaxKm": 25,
+    "allowLocalityNameFallback": true,
+    "requireCategoryMatch": true
+  },
+  "minSampleSizes": {
+    "wave0_france_pilot": 15,
+    "wave1": 10,
+    "wave2": 10,
+    "wave3": 5
+  },
+  "thresholds": {
+    "wave0_france_pilot": {
+      "minRecall": 0.7,
+      "minPrecision": 0.8,
+      "maxDuplicateRate": 0.15,
+      "minLocalityAccuracy": 0.8,
+      "maxMedianDelayMs": 1800000,
+      "maxP95DelayMs": 7200000
+    },
+    "subsequent_waves": {
+      "minRecall": 0.65,
+      "minPrecision": 0.75,
+      "maxDuplicateRate": 0.15,
+      "minLocalityAccuracy": 0.8,
+      "maxMedianDelayMs": 1800000,
+      "maxP95DelayMs": 7200000
+    }
+  },
+  "hardFailureRules": {
+    "maxUnobservedWindowShare": 0.1,
+    "maxMissingTimestampShare": 0.2,
+    "forbidUnverifiedPromotedAsConfirmed": true,
+    "requireStaleOrFailedDistinguishedFromEmpty": true,
+    "requireHoldoutEvaluation": true
+  }
+}

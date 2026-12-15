@@ -2781,6 +2781,9 @@
       "retrying": "Tekrar Deneniyor…",
       "dismiss": "Kapat"
     },
+    "checkoutPendingBanner": {
+      "message": "Ödemenizi doğrulayamadık. Ödemeyi onayladıysanız planınız otomatik olarak başlar. Onaylamadıysanız tekrar deneyin."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Adım {{current}} / {{total}}",

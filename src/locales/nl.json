@@ -2362,6 +2362,9 @@
       "retrying": "Opnieuw proberen…",
       "dismiss": "Verwijderen"
     },
+    "checkoutPendingBanner": {
+      "message": "We konden je betaling niet bevestigen. Als je die hebt goedgekeurd, start je abonnement automatisch. Zo niet, probeer het opnieuw."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Stap {{current}} van {{total}}",

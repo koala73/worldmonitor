@@ -2800,6 +2800,9 @@
       "retrying": "Nouvelle tentative…",
       "dismiss": "Rejeter"
     },
+    "checkoutPendingBanner": {
+      "message": "Nous n'avons pas pu confirmer votre paiement. Si vous l'avez approuvé, votre abonnement démarrera automatiquement. Sinon, réessayez."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Étape {{current}} sur {{total}}",

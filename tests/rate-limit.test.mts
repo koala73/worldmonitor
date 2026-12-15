@@ -537,7 +537,7 @@ describe('rate-limit fail-open / fail-closed posture (#3531 M9)', () => {
     assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'https://worldmonitor.app');
   });
 
-  it('paid-provider endpoint policies abort a stalled Redis fetch before failing closed (#6236)', async () => {
+  for (const guard of ['endpoint', 'pre-auth'] as const) it(`${guard} aborts a stalled Redis fetch before failing closed`, async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://fake-upstash.example';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'fake-token';
     let fetchAborted = false;
@@ -553,11 +553,10 @@ describe('rate-limit fail-open / fail-closed posture (#3531 M9)', () => {
       })) as typeof fetch;
     const mod = await importFreshRateLimitModule();
 
-    const res = await mod.checkEndpointRateLimit(
-      makeRequest({ 'x-real-ip': '203.0.113.7' }),
-      '/api/market/v1/get-insider-transactions',
-      {},
-    );
+    const request = makeRequest({ 'x-real-ip': '203.0.113.7' });
+    const res = guard === 'endpoint'
+      ? await mod.checkEndpointRateLimit(request, '/api/market/v1/get-insider-transactions', {})
+      : await mod.checkFailClosedScopedIpRateLimit(request, 'user-api-key:pre-auth-validation', 600, '60 s', {});
 
     assert.equal(fetchAborted, true, 'the Redis transport must be cancelled, not left pending');
     assert.equal(res?.status, 503);

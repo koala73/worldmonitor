@@ -113,6 +113,22 @@ describe('entitlement reload controller', () => {
     assert.equal(reloads, 1);
   });
 
+  it('reloads once when a pending payment settles after an unseeded boot', () => {
+    let reloads = 0;
+    const controller = createEntitlementReloadController({
+      storage: new MemoryStorage(),
+      reload: () => { reloads += 1; },
+    });
+
+    controller.handleSnapshot(false, 'pending-buyer');
+    controller.handleSnapshot(false, 'pending-buyer');
+    assert.equal(reloads, 0);
+    controller.handleSnapshot(true, 'pending-buyer');
+    controller.handleSnapshot(true, 'pending-buyer');
+
+    assert.equal(reloads, 1);
+  });
+
   it('does not let one account suppress another account activation', () => {
     const storage = new MemoryStorage();
     let reloads = 0;

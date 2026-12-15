@@ -484,6 +484,7 @@ const STANDALONE_KEYS = {
   // Seeded by seed-cyber-incidents (#12333); read by the Cyber Incidents map
   // layer through the on-demand bootstrap URL.
   cyberIncidents: BOOTSTRAP_CACHE_KEYS.cyberIncidents,
+  euPublicSafetyReports: 'news:report-retention:v1:last-run',
   canadaAlertsAbSource: 'alerts:canada:alberta-aea:v1',
   canadaAlertsBcSource: 'alerts:canada:bc-evacuation:v1',
   canadaAlertsSkSource: 'alerts:canada:saskalert:v1',
@@ -679,6 +680,7 @@ const STANDALONE_KEYS = {
   foodPricesIbge: 'economic:food-prices:ibge:v1',
   foodPricesGastat: 'economic:food-prices:gastat:v1',
   foodPricesInsee: 'economic:food-prices:insee:v1',
+  foodPricesMic: 'economic:food-prices:mic:v1',
 
   worldCpiImf:           'seed-meta:economic:world-cpi-imf',
   worldCpiEurostat:      'seed-meta:economic:world-cpi-eurostat',
@@ -806,6 +808,7 @@ const STANDALONE_KEYS = {
   regionalEnergyMepso:   'energy:regional:mepso:v1',
   regionalEnergyOsinergmin: 'energy:regional:osinergmin:v1',
   regionalEnergyEppo: 'energy:regional:eppo:v1',
+  regionalEnergyAnre: 'energy:regional:anre:v1',
   resilienceIntervals:      'resilience:intervals:v13:US',
   sprPolicies:              'energy:spr-policies:v1',
   pipelinesGas:             'energy:pipelines:gas:v1',
@@ -975,6 +978,11 @@ const SEED_META = {
     key: 'seed-meta:cyber:incidents', maxStaleMin: 90,
     activationKey: 'seed-activated:cyber:incidents',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 12333, activationKey: 'seed-activated:cyber:incidents' },
+  },
+  euPublicSafetyReports: {
+    key: 'seed-meta:news:eu-public-safety-reports', maxStaleMin: 90,
+    activationKey: 'seed-activated:news:eu-public-safety-reports',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12533, activationKey: 'seed-activated:news:eu-public-safety-reports' },
   },
   // scripts/seed-conflict-intel.mjs cron runs every 15min, while HAPI is gated
   // to one bulk refresh every 2h. Bounded above by
@@ -2538,6 +2546,12 @@ const SEED_META = {
     activationKey: 'seed-activated:economic:food-prices-insee',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 12060, activationKey: 'seed-activated:economic:food-prices-insee' },
   },
+  foodPricesMic: {
+    key: 'seed-meta:economic:food-prices-mic',
+    maxStaleMin: 64800,
+    activationKey: 'seed-activated:economic:food-prices-mic',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12568, activationKey: 'seed-activated:economic:food-prices-mic' },
+  },
   worldCpiImf: {
     key: 'seed-meta:economic:world-cpi-imf',
     maxStaleMin: 4320,
@@ -3020,6 +3034,9 @@ const SEED_META = {
     cutover: { mode: 'activation-marker', fromKey: null, issue: 11559, activationKey: 'seed-activated:energy:regional-osinergmin' } },
   regionalEnergyEppo: { key: 'seed-meta:energy:regional-eppo', maxStaleMin: 2160, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 30240, activationKey: 'seed-activated:energy:regional-eppo',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 12061, activationKey: 'seed-activated:energy:regional-eppo' } },
+  // Weekly ANRE survey, published Wednesday 14:00 JST. Daily poll; 21 days covers one missed week (#12569).
+  regionalEnergyAnre: { key: 'seed-meta:energy:regional-anre', maxStaleMin: 4320, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 30240, activationKey: 'seed-activated:energy:regional-anre',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12569, activationKey: 'seed-activated:energy:regional-anre' } },
   cryptoSectors:        { key: 'seed-meta:market:crypto-sectors',             maxStaleMin: 120 }, // relay loop every ~30min; 120min = 2h = 4x interval
   ddosAttacks:          { key: 'seed-meta:cf:radar:ddos',                    maxStaleMin: 60 }, // seed-internet-outages publishes the payload before advancing this clock; outages cron ~15min; 60 = 4x interval
   economicStress:       { key: 'seed-meta:economic:stress-index',            maxStaleMin: 180 }, // computed in seed-economy afterPublish; cron ~1h; 180min = 3x interval
@@ -3238,7 +3255,7 @@ const ON_DEMAND_KEYS = new Set([
   'foodPricesFewssd', 'foodPricesFewsss', 'foodPricesFewsye', 'foodPricesFewsht',
   'foodPricesTwmoa', 'foodPricesGeostat', 'foodPricesPricecatcher', 'foodPricesMcba',
   'foodPricesCso', 'foodPricesStatec', 'foodPricesFoagfruit', 'foodPricesFoagegg', 'foodPricesFoagmilk',
-  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesGastat', 'foodPricesInsee',
+  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesGastat', 'foodPricesInsee', 'foodPricesMic',
   'regionalEnergyPgcb',
   'regionalEnergyPetrobangla',
   'regionalEnergyNiso',
@@ -3269,6 +3286,7 @@ const ON_DEMAND_KEYS = new Set([
   'regionalEnergyMepso',
   'regionalEnergyOsinergmin',
   'regionalEnergyEppo',
+  'regionalEnergyAnre',
   // New ICESat-2 probe: absent before the first daily climate bundle run. firstPublicationMaxWaitMin
   // bounds the grace to one day; seed-activated:climate:reservoir-levels revokes it.
   'reservoirLevels',
@@ -3298,6 +3316,7 @@ const ON_DEMAND_KEYS = new Set([
   'globalTendersMalaysiaMyprocurement',
   'ukmtoIncidents',
   'cyberIncidents',
+  'euPublicSafetyReports',
   'hormuzMonitor',
   'openDataChokepoints',
   // Deployment-order bridge: Vercel can ship this reader before Railway's
@@ -3545,6 +3564,7 @@ const ACTIVATION_MARKERS = {
   regionalEnergyMepso: SEED_META.regionalEnergyMepso.activationKey,
   regionalEnergyOsinergmin: SEED_META.regionalEnergyOsinergmin.activationKey,
   regionalEnergyEppo: SEED_META.regionalEnergyEppo.activationKey,
+  regionalEnergyAnre: SEED_META.regionalEnergyAnre.activationKey,
   reservoirLevels: SEED_META.reservoirLevels.activationKey,
   nationalDebtTreasury: SEED_META.nationalDebtTreasury.activationKey,
   orbitalCatalog: SEED_META.orbitalCatalog.activationKey,
@@ -3569,6 +3589,7 @@ const ACTIVATION_MARKERS = {
   globalTendersMalaysiaMyprocurement: SEED_META.globalTendersMalaysiaMyprocurement.activationKey,
   ukmtoIncidents: 'seed-activated:maritime:ukmto-incidents',
   cyberIncidents: SEED_META.cyberIncidents.activationKey,
+  euPublicSafetyReports: SEED_META.euPublicSafetyReports.activationKey,
   hormuzMonitor: SEED_META.hormuzMonitor.activationKey,
   openDataChokepoints: SEED_META.openDataChokepoints.activationKey,
   chinaCoverage: 'seed-activated:health:china-coverage',
@@ -3663,6 +3684,7 @@ const ACTIVATION_MARKERS = {
   foodPricesIbge: SEED_META.foodPricesIbge.activationKey,
   foodPricesGastat: SEED_META.foodPricesGastat.activationKey,
   foodPricesInsee: SEED_META.foodPricesInsee.activationKey,
+  foodPricesMic: SEED_META.foodPricesMic.activationKey,
 
   torontoTfs: SEED_META.torontoTfs.activationKey,
   torontoTps: SEED_META.torontoTps.activationKey,
@@ -4091,6 +4113,7 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   'ukmtoIncidents',
   // A week with no reported attack publishes {incidents: []} (zeroIsValid).
   'cyberIncidents',
+  'euPublicSafetyReports',
   ...EMPTY_DATA_OK_KEYS,
   'sanctionsChanges',
   'forecastArchive',

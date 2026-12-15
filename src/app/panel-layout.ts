@@ -726,6 +726,10 @@ export class PanelLayoutManager implements AppModule {
       void import('@/components/checkout-failure-banner')
         .then(({ showCheckoutFailureBanner }) => showCheckoutFailureBanner(returnResult.rawStatus))
         .catch(() => {});
+    } else if (returnResult.kind === 'pending') {
+      void import('@/components/checkout-failure-banner')
+        .then(({ showCheckoutPendingBanner }) => showCheckoutPendingBanner())
+        .catch(() => {});
     }
     if (!returnedFromCheckout) {
       // #4934 round-2 F2: the entitlement watcher reloads the page the

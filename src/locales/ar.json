@@ -2857,6 +2857,9 @@
       "retrying": "جاري المحاولة…",
       "dismiss": "رفض"
     },
+    "checkoutPendingBanner": {
+      "message": "لم نتمكن من تأكيد دفعتك. إذا وافقت عليها، فستبدأ خطتك تلقائيًا. وإن لم توافق، فحاول مرة أخرى."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "الخطوة {{current}} من {{total}}",

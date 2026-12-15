@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { selectSourcesUnderCap } from '../src/services/source-cap';
+import { EU_PUBLIC_SAFETY_SOURCES } from '../shared/eu-public-safety-sources.ts';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
 
 interface FeedEntry { name: string; url: string | Record<string, string>; lang?: string }
@@ -22,10 +23,11 @@ interface FeedsModule {
   computeDefaultDisabledSources: (locale?: string) => string[];
 }
 
-// Opt-in packs appended after this one.
+// Opt-in and later packs appended after this one.
 const laterAdditions = new Set<string>([
   ...JSON.parse(readFileSync('shared/country-news-opt-ins.json', 'utf8')),
   ...JSON.parse(readFileSync('shared/publisher-direct-opt-ins.json', 'utf8')),
+  ...EU_PUBLIC_SAFETY_SOURCES.map((s) => s.sourceId),
 ]);
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tempDir = join(repoRoot, 'tmp-major-publisher-feeds-test');
