@@ -1649,6 +1649,13 @@ describe('freeze per-country developments capture', () => {
     const requested = [];
     stubFetch({ digestItems: countryDigestItems(), onRequest: (href, options) => requested.push({ href, options }) });
     const { snapshot } = await runFreeze({ serviceKey: 'test-key' });
+    const digests = requested.filter(({ href }) => href.includes('/list-feed-digest?'));
+    assert.equal(digests.length, COUNTRY_DIGEST_VARIANTS.length);
+    for (const { href, options } of digests) {
+      assert.equal(new URL(href).searchParams.get('public'), '1');
+      assert.equal(options.headers['X-WorldMonitor-Key'], undefined);
+      assert.equal(options.headers.Cookie, undefined);
+    }
     assert.equal(snapshot.coverage.serviceKeyPresent, true);
     const sudan = snapshot.countries.SD.developments;
     assert.equal(sudan.headlines.length, 2);

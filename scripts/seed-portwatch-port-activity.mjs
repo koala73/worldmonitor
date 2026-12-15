@@ -69,6 +69,18 @@ const ARCGIS_DATE_FIELD_FALLBACK = 'date';
 const EP4_BASE =
   'https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/PortWatch_ports_database/FeatureServer/0/query';
 
+// The Hub's CSV exports of the same two layers. They are cached files, not
+// queries, so they answer while the IMF organization's shared query quota is
+// spent (from 2026-12-14 every query, reference pages included, returned 429).
+const hubExportUrl = (itemId) =>
+  `https://hub.arcgis.com/api/download/v1/items/${itemId}/csv?redirect=true&layers=0`;
+const REFS_EXPORT_URL = hubExportUrl('acc668d199d1472abaaf2467133d4ca4');
+const ACTIVITY_EXPORT_URL = hubExportUrl('83b1bbc7b3354c5fb1f40673bb8f852e');
+const REFS_EXPORT_TIMEOUT = 15_000;
+// 95 MB gzipped, 680 MB and 6M rows expanded: 8s to download from a laptop.
+const ACTIVITY_EXPORT_TIMEOUT = 60_000;
+const LAYER_INFO_TIMEOUT = 10_000;
+
 const PAGE_SIZE = 2000;
 // WM 2026-05-18 re-measurement: live response-time probe from a residential
 // laptop on today's failing-country set (SLB, CMR, BHS, KWT, PAK, VIR, SEN,
@@ -634,6 +646,231 @@ export async function fetchAllPortRefs({
     offset += features.length;
   } while (body.exceededTransferLimit);
   return byIso3;
+}
+
+function splitCsvLine(line) {
+  if (!line.includes('"')) return line.split(',');
+  const cells = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (line[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { cells.push(cell); cell = ''; }
+    else cell += c;
+  }
+  if (quoted) throw new Error('CSV export has an unterminated quoted field');
+  cells.push(cell);
+  return cells;
+}
+
+// Streams rows to onRow as they arrive: the activity export is larger than the
+// longest string V8 can hold. `columns` lists accepted names per column, and
+// onRow receives the cells in that order.
+async function readCsvExport(body, columns, onRow) {
+  const decoder = new TextDecoder();
+  let rest = '';
+  let width = 0;
+  let indexes = null;
+  const onLine = (raw) => {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    if (line === '') return;
+    const cells = splitCsvLine(line);
+    if (!indexes) {
+      width = cells.length;
+      indexes = columns.map((names) => {
+        const index = cells.findIndex((cell) => names.includes(cell));
+        if (index < 0) throw new Error(`CSV export missing column ${names[0]}`);
+        return index;
+      });
+      return;
+    }
+    if (cells.length !== width) throw new Error('CSV export has a malformed row');
+    onRow(indexes.map((index) => cells[index]));
+  };
+  for await (const chunk of body) {
+    const text = rest + decoder.decode(chunk, { stream: true });
+    let start = 0;
+    for (let end = text.indexOf('\n'); end >= 0; end = text.indexOf('\n', start)) {
+      onLine(text.slice(start, end));
+      start = end + 1;
+    }
+    rest = text.slice(start);
+  }
+  onLine(rest + decoder.decode());
+  if (!indexes) throw new Error('CSV export is empty');
+}
+
+async function parseRefsExport(body) {
+  const byIso3 = new Map();
+  const seen = new Set();
+  await readCsvExport(body, [['portid'], ['ISO3'], ['lat'], ['lon']], ([portId, iso3, lat, lon]) => {
+    if (!portId || !/^[A-Z]{3}$/.test(iso3) || seen.has(portId)) {
+      throw new Error(`CSV export has an invalid reference row for ${portId}`);
+    }
+    const coords = { lat: Number(lat), lon: Number(lon) };
+    if (!Number.isFinite(coords.lat) || !Number.isFinite(coords.lon)) {
+      throw new Error(`CSV export has invalid coordinates for ${portId}`);
+    }
+    seen.add(portId);
+    if (!byIso3.has(iso3)) byIso3.set(iso3, new Map());
+    byIso3.get(iso3).set(portId, coords);
+  });
+  if (byIso3.size === 0) throw new Error('CSV export has no reference ports');
+  return byIso3;
+}
+
+/**
+ * Per-country activity from the Hub export of Daily_Ports_Data, as a lookup
+ * `(iso3, refMap) => { maxDate, portAccumMap } | null`. Totals use the bounds
+ * of fetchCountryAccum's two windowed queries, anchored on the country's own
+ * newest day: ages 0-29 are last30, 30-59 are prev30.
+ *
+ * The file interleaves ports, so a partial one can lack any port or day. A
+ * country counts only when its ports match the reference list and each has all
+ * 60 days up to the newest day in the file, as every port did on 2026-12-15.
+ * Anything less returns null and is queried.
+ */
+export async function parseActivityExport(body) {
+  const countries = new Map();
+  const days = new Map();
+  let newestDay = Number.NEGATIVE_INFINITY;
+  const dayOf = (value) => {
+    let day = days.get(value);
+    if (day === undefined) {
+      const iso = value.replaceAll('/', '-');
+      const ms = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? Date.parse(`${iso}T00:00:00Z`) : Number.NaN;
+      // Date.parse rolls 02-30 over to 03-02, so require the same date back.
+      if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== iso) throw new Error(`CSV export has an invalid date ${JSON.stringify(value)}`);
+      day = ms / 86_400_000;
+      days.set(value, day);
+    }
+    return day;
+  };
+  await readCsvExport(body, [
+    ['date', 'date_'], ['portid'], ['portname'], ['ISO3'], ['portcalls_tanker'], ['import_tanker'], ['export_tanker'],
+  ], ([date, portId, portname, iso3, ...metrics]) => {
+    const day = dayOf(date);
+    if (day > newestDay) newestDay = day;
+    let country = countries.get(iso3);
+    if (!country) { country = { maxDay: day, ports: new Map() }; countries.set(iso3, country); }
+    // A country's newest day is only known at the end of the file. Dropping rows
+    // already outside the window keeps the buffer small.
+    if (day > country.maxDay) country.maxDay = day;
+    if (country.maxDay - day >= 60) return;
+    const values = metrics.map(Number);
+    if (!portId || !values.every((value) => Number.isFinite(value) && value >= 0)) {
+      throw new Error(`CSV export has an invalid activity row for ${iso3}`);
+    }
+    let port = country.ports.get(portId);
+    if (!port) { port = { portname, rows: new Map() }; country.ports.set(portId, port); }
+    if (port.rows.has(day)) throw new Error(`CSV export has a duplicate activity row for ${portId}`);
+    port.rows.set(day, values);
+    // With oldest-first input every row passes the check above, so prune as the
+    // window moves instead of holding the full history.
+    if (port.rows.size > 120) {
+      for (const stored of port.rows.keys()) {
+        if (country.maxDay - stored >= 60) port.rows.delete(stored);
+      }
+    }
+  });
+
+  return (iso3, refMap) => {
+    const country = countries.get(iso3);
+    if (!country || !(refMap instanceof Map) || refMap.size === 0) return null;
+    const { maxDay, ports } = country;
+    if (maxDay !== newestDay) return null;
+    const hasFullWindow = (portId) => {
+      const rows = ports.get(portId)?.rows;
+      return rows !== undefined && Array.from({ length: 60 }, (_, age) => maxDay - age).every((day) => rows.has(day));
+    };
+    if (![...refMap.keys()].every(hasFullWindow)) return null;
+    // A port without reference coordinates would be published at 0,0.
+    if (![...ports.keys()].every((portId) => refMap.has(portId))) return null;
+    const portAccumMap = new Map();
+    for (const [portId, { portname, rows }] of ports) {
+      const acc = {
+        portname,
+        last30_calls: 0, last30_count: 0, last30_import: 0, last30_export: 0,
+        prev30_calls: 0,
+      };
+      let inWindow = false;
+      for (const [day, [calls, imports, exports_]] of rows) {
+        const age = maxDay - day;
+        if (age >= 60) continue;
+        inWindow = true;
+        if (age < 30) {
+          acc.last30_calls += calls;
+          acc.last30_count += 1;
+          acc.last30_import += imports;
+          acc.last30_export += exports_;
+        } else {
+          acc.prev30_calls += calls;
+        }
+      }
+      if (inWindow) portAccumMap.set(portId, acc);
+    }
+    return { maxDate: new Date(maxDay * 86_400_000).toISOString().slice(0, 10), portAccumMap };
+  };
+}
+
+// Layer metadata is not a query either, so it also answers while the quota is
+// spent. `current` is true only when the layer is known not to have been edited
+// since the export was generated. Returns null when the export is unusable.
+async function fetchHubExport({ label, url, layerUrl, timeoutMs, parse, signal }) {
+  const within = (ms) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
+  const t0 = Date.now();
+  try {
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': CHROME_UA, Accept: 'text/csv' },
+      signal: within(timeoutMs),
+    });
+    // 202 means the Hub is still generating the file.
+    if (resp.status !== 200) {
+      await resp.body?.cancel();
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    // fetch() rejects a body shorter than its declared length, but accepts one cut
+    // off cleanly without it.
+    if (!resp.headers.get('content-length')) {
+      await resp.body?.cancel();
+      throw new Error('no Content-Length');
+    }
+    // The Hub stores exports on either S3 or Azure, each with its own header.
+    const exportEditMs = Date.parse(resp.headers.get('x-amz-meta-contentlastmodified') ?? '')
+      || Number(resp.headers.get('x-ms-meta-lastEditDate'));
+    const data = await parse(resp.body);
+    const layerEditMs = await fetch(layerUrl, {
+      headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
+      signal: within(LAYER_INFO_TIMEOUT),
+    }).then((r) => r.json()).then((info) => Number(info?.editingInfo?.dataLastEditDate)).catch(() => 0);
+    const current = exportEditMs > 0 && layerEditMs > 0 && layerEditMs <= exportEditMs;
+    console.log(`  [port-activity] Hub ${label} export read (${((Date.now() - t0) / 1000).toFixed(1)}s, ${current ? 'current with the layer' : 'not known to be current'})`);
+    return { data, current };
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason ?? error;
+    console.warn(`  [port-activity] Hub ${label} export unusable (${error?.message || error}); querying ArcGIS`);
+    return null;
+  }
+}
+
+async function loadPortRefs({ signal, deadlineAt }) {
+  const refsExport = await fetchHubExport({
+    label: 'reference', url: REFS_EXPORT_URL, layerUrl: EP4_BASE.replace('/query', '?f=json'),
+    timeoutMs: REFS_EXPORT_TIMEOUT, parse: parseRefsExport, signal,
+  });
+  if (refsExport?.current) return { refsByIso3: refsExport.data, mayTrail: false };
+  try {
+    return { refsByIso3: await fetchAllPortRefs({ signal, deadlineAt }), mayTrail: false };
+  } catch (error) {
+    if (!refsExport || signal?.aborted) throw error;
+    console.warn(`  [port-activity] reference query failed (${error?.message || error}); using the Hub reference export`);
+    return { refsByIso3: refsExport.data, mayTrail: true };
+  }
 }
 
 function incompletePage(message) {
@@ -1708,7 +1945,7 @@ export async function fetchAll(progress, {
   if (progress) progress.stage = 'refs';
   console.log('  [port-activity] Fetching global port reference (EP4)...');
   const t0 = Date.now();
-  const refsByIso3 = await fetchAllPortRefs({
+  const { refsByIso3, mayTrail: refsMayTrail } = await loadPortRefs({
     signal,
     deadlineAt: refsDeadlineAt ?? runDeadlineAt,
   });
@@ -1737,6 +1974,44 @@ export async function fetchAll(progress, {
   const prevPayloads = await redisMgetJson(prevKeys);
   console.log(`  [port-activity] Loaded ${prevPayloads.filter(Boolean).length}/${prevKeys.length} cached payloads (${((Date.now() - cacheT0) / 1000).toFixed(1)}s)`);
 
+  if (progress) progress.stage = 'export';
+  const activityExport = await fetchHubExport({
+    label: 'activity', url: ACTIVITY_EXPORT_URL, layerUrl: EP3_SCHEMA,
+    timeoutMs: ACTIVITY_EXPORT_TIMEOUT, parse: parseActivityExport, signal,
+  });
+  const exportStartedAt = Date.now();
+  // A country's payload from the export, or null when the export cannot serve
+  // it. Never older than what is stored: the export can trail the layer.
+  const payloadFromExport = (iso3, prev, attemptedAt) => {
+    const refMap = refsByIso3.get(iso3);
+    const found = activityExport?.data(iso3, refMap);
+    if (!found || (typeof prev?.asof === 'string' && found.maxDate < prev.asof)) return null;
+    const ports = finalisePortsForCountry(found.portAccumMap, refMap);
+    if (!ports.length) return null;
+    const refreshedAt = Date.now();
+    return {
+      iso2: iso3ToIso2.get(iso3),
+      ports,
+      zeroActivity: false,
+      fetchedAt: new Date(refreshedAt).toISOString(),
+      contentAsOfChangedAt: contentClockFor(prev, found.maxDate, refreshedAt),
+      asof: found.maxDate,
+      cacheWrittenAt: refreshedAt,
+      refreshAttemptedAt: attemptedAt,
+    };
+  };
+  // A current export refreshes every country it covers; only the rest are
+  // queried. Otherwise the layer may be newer, so everything is queried first
+  // and the export only rescues what those queries fail to refresh.
+  const exportedPayloads = new Map();
+  if (activityExport?.current) {
+    eligibleIso3.forEach((iso3, i) => {
+      const payload = payloadFromExport(iso3, prevPayloads[i], exportStartedAt);
+      if (payload) exportedPayloads.set(iso3, payload);
+    });
+    console.log(`  [port-activity] source=hub-csv: ${exportedPayloads.size}/${eligibleIso3.length} countries`);
+  }
+
   // Preflight: maxDate check for every eligible country in parallel.
   // Each request is tiny (1 row outStatistics), so we push to PREFLIGHT_CONCURRENCY
   // which is higher than the expensive-fetch CONCURRENCY.
@@ -1748,7 +2023,9 @@ export async function fetchAll(progress, {
     if (signal?.aborted) throw signal.reason ?? new Error('aborted');
     const slice = eligibleIso3.slice(i, i + PREFLIGHT_CONCURRENCY);
     const settled = await Promise.allSettled(
-      slice.map((iso3) => fetchMaxDate(iso3, { signal, dateField, deadlineAt: preflightRetryDeadlineAt })),
+      slice.map((iso3) => (exportedPayloads.has(iso3)
+        ? { status: 'observed', maxDate: exportedPayloads.get(iso3).asof }
+        : fetchMaxDate(iso3, { signal, dateField, deadlineAt: preflightRetryDeadlineAt }))),
     );
     for (let j = 0; j < slice.length; j++) {
       const r = settled[j];
@@ -1801,6 +2078,11 @@ export async function fetchAll(progress, {
   const countryData = new Map();
   let needsFetch = [];
   let cacheHits = 0;
+  // Counts fresh upstream successes this run (Hub export or activity queries).
+  // cacheHits also counts as a current upstream observation.
+  // Served-stale entries do NOT count: they're prior-run data being held
+  // over, no upstream contact this run.
+  let freshFetchedCount = 0;
   const now = Date.now();
   // Reserve a full sweep plus one missed cron before the seven-day expiry.
   // Critical countries can consume their slots on every run. Without this
@@ -1814,6 +2096,11 @@ export async function fetchAll(progress, {
     const iso3 = eligibleIso3[i];
     const iso2 = iso3ToIso2.get(iso3);
     if (sourceAbsent.has(iso2)) continue;
+    if (exportedPayloads.has(iso3)) {
+      countryData.set(iso2, exportedPayloads.get(iso3));
+      freshFetchedCount++;
+      continue;
+    }
     const preflightObservation = preflightObservations[i];
     const upstreamMaxDate = preflightObservation?.status === 'observed'
       ? preflightObservation.maxDate
@@ -1863,6 +2150,7 @@ export async function fetchAll(progress, {
   // claiming the country is covered.
   const retryState = new Map();
   const refreshFailures = [];
+  const recoveredFromExport = new Set();
   const retainPriorState = (iso2, payload, evaluatedAt) => {
     const deferredState = classifyDeferredPayload(payload, evaluatedAt);
     if (deferredState.status === 'stale') {
@@ -1874,12 +2162,6 @@ export async function fetchAll(progress, {
     if (deferredState.status === 'expired') droppedTooOldCount++;
     else droppedNoCacheCount++;
   };
-  // Counts fresh upstream successes this run (fetched-fresh path, line ~904).
-  // cacheHits also counts as a current upstream observation.
-  // Served-stale entries do NOT count: they're prior-run data being held
-  // over, no upstream contact this run.
-  let freshFetchedCount = 0;
-
   const isOutOfCoverage = ({ prevPayload }) => classifyDeferredPayload(prevPayload, now).status !== 'stale';
   const coldFetchCap = needsFetch.some(isOutOfCoverage)
     ? MAX_RECOVERY_COLD_FETCH_PER_RUN
@@ -2017,6 +2299,16 @@ export async function fetchAll(progress, {
         const reason = Object.assign(new Error('invalid country activity outcome'), {
           refreshFailureCode: 'invalid_empty',
         });
+        errors.push(`${iso3}: ${reason.message}`);
+        retainFailedAttempt(batch[j], reason, attemptedAt);
+        continue;
+      }
+      // Reference ports from an older export can lack a port the layer has since
+      // gained. Keep last-good rather than publish that port at 0,0.
+      const unlistedPort = refsMayTrail
+        && [...portAccumMap.keys()].find((portId) => !refsByIso3.get(iso3).has(portId));
+      if (unlistedPort) {
+        const reason = incompletePage(`port ${unlistedPort} is not in the reference export`);
         errors.push(`${iso3}: ${reason.message}`);
         retainFailedAttempt(batch[j], reason, attemptedAt);
         continue;
@@ -2170,6 +2462,26 @@ export async function fetchAll(progress, {
     );
   }
 
+  // Countries the queries failed to refresh, this run or an earlier one, or that
+  // are out of coverage. Merely deferred ones keep their place in the rotation.
+  if (activityExport && !activityExport.current) {
+    eligibleIso3.forEach((iso3, i) => {
+      const iso2 = iso3ToIso2.get(iso3);
+      const state = countryData.get(iso2) ?? retryState.get(iso2);
+      if (sourceAbsent.has(iso2) || (countryData.has(iso2) && !state.refreshFailure)) return;
+      const payload = payloadFromExport(iso3, prevPayloads[i], state?.refreshAttemptedAt ?? exportStartedAt);
+      if (!payload) return;
+      if (countryData.has(iso2)) servedStaleCount--;
+      else if (classifyDeferredPayload(prevPayloads[i], Date.now()).status === 'expired') droppedTooOldCount--;
+      else droppedNoCacheCount--;
+      countryData.set(iso2, payload);
+      retryState.delete(iso2);
+      recoveredFromExport.add(iso2);
+      freshFetchedCount++;
+    });
+    if (recoveredFromExport.size > 0) console.log(`  [port-activity] source=hub-csv: recovered ${recoveredFromExport.size} countries whose queries failed`);
+  }
+
   if (errors.length) {
     console.warn(`  [port-activity] ${errors.length} country errors: ${errors.slice(0, 5).join('; ')}${errors.length > 5 ? ' ...' : ''}`);
   }
@@ -2189,7 +2501,7 @@ export async function fetchAll(progress, {
     expectedCountries,
     countryData,
     retryState,
-    refreshFailures,
+    refreshFailures: refreshFailures.filter(({ iso2 }) => !recoveredFromExport.has(iso2)),
     sourceAbsentCountries,
   });
   if (!coverage.complete) {

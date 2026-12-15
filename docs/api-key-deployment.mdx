@@ -33,6 +33,9 @@ Desktop App                          Cloud (Vercel)
 |----------|-------------|---------|
 | `WORLDMONITOR_VALID_KEYS` | Comma-separated list of valid API keys | `wm_abc123def456,wm_xyz789` |
 | `CONVEX_URL` | Convex deployment URL (from `npx convex deploy`) | `https://xyz-123.convex.cloud` |
+| `INCIDENTS_CURSOR_SECRET` | Required in production for incident list and sync, including the first page | Generate with `openssl rand -hex 32` |
+
+Set a dedicated value on every API replica in the same environment before enabling incident traffic. Keep it separate from Redis and Convex credentials. Verify that another replica accepts the first page's checkpoint. Rotation invalidates outstanding cursors and checkpoints.
 
 ### Generating API keys
 

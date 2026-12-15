@@ -7448,6 +7448,9 @@
           "path": "scripts/seed-portwatch-disruptions.mjs"
         },
         {
+          "path": "scripts/seed-portwatch-port-activity.mjs"
+        },
+        {
           "path": "scripts/seed-portwatch.mjs"
         }
       ]
@@ -18194,6 +18197,20 @@
       ]
     },
     {
+      "host": "www.e-stat.go.jp",
+      "provider": "e-Stat (Statistics Bureau of Japan)",
+      "kind": "structured",
+      "observed": true,
+      "license": "Government of Japan Standard Terms of Use (Version 2.0), commercial reuse with attribution, stated compatible with CC BY 4.0 (e-Stat terms of use, read 2026-12-15)",
+      "attribution": "Credit the Ministry of Internal Affairs and Communications (MIC) Retail Price Survey and link the e-Stat table. Tokyo ward area only.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/food-prices-adapters/mic.mjs"
+        }
+      ]
+    },
+    {
       "host": "www.earthquakescanada.nrcan.gc.ca",
       "provider": "Earthquakes Canada (NRCan)",
       "kind": "structured",
@@ -18381,6 +18398,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.enecho.meti.go.jp",
+      "provider": "www.enecho.meti.go.jp",
+      "kind": "structured",
+      "observed": true, "allowlist": "pragma: allowlist secret",
+      "license": "Public Data License 1.0 (PDL1.0), which the Digital Agency states is compatible with CC BY 4.0; attribution required (ANRE site terms, read 2026-12-15)",
+      "attribution": "Credit the Agency for Natural Resources and Energy (ANRE), Ministry of Economy, Trade and Industry, Japan, weekly service-station price survey, and link to https://www.enecho.meti.go.jp/statistics/petroleum_and_lpgas/pl007/results.html; prefecture and national figures are survey averages including consumption tax, and USD conversions are derived values.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/regional-energy-feeds.json"
         }
       ]
     },
