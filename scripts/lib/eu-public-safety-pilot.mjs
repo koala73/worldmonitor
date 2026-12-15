@@ -866,6 +866,8 @@ export function evaluatePilotDecision({
     productionRolloutDecision: {
       decision: productionRolloutDecision,
       widerRolloutAllowed: productionRolloutDecision === 'go',
+      verifiedReleaseSha: productionRolloutDecision === 'go' ? evidence.slots.deploymentVersion.releaseSha : null,
+      verifiedWindowUtc: productionRolloutDecision === 'go' ? evidence.slots.scheduledRuns.windowUtc : null,
       reasons: [...new Set(productionReasons)],
     },
   };

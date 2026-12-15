@@ -55,8 +55,8 @@ export function parseTimestampMs(value) {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) <= 8.64e15 ? value : null;
   if (typeof value !== 'string') return null;
-  const day = value.match(/^(\d{4}-\d{2}-\d{2})(?:T|$)/)?.[1];
-  if (!day || new Date(day).toJSON()?.slice(0, 10) !== day) return null;
+  const day = value.match(/^((?:[+-]\d{6}|\d{4})-\d{2}-\d{2})(?:T|$)/)?.[1];
+  if (!day || new Date(day).toJSON()?.slice(0, day.length) !== day) return null;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : null;
 }
@@ -260,6 +260,7 @@ export function evaluateCountryGate({
   if (spec.hardFailureRules.requireHoldoutEvaluation && countryReport.split !== 'holdout') {
     const holdoutIds = new Set(holdoutReport?.referenceIds);
     const identities = new Set(holdoutReport?.referenceIdentities);
+    const holdoutMatchIds = new Set(holdoutReport?.adjudicatedMatchIds ?? []);
     if (countryReport.split !== 'dev' || holdoutReport?.split !== 'holdout'
       || holdoutReport.country !== countryReport.country || holdoutReport.wave !== countryReport.wave
       || countryReport.windowStartUtc !== spec.window.startUtc || countryReport.windowEndUtc !== spec.window.endUtc
@@ -272,7 +273,8 @@ export function evaluateCountryGate({
       || complianceFlags.holdoutEvaluated === false) {
       failures.push('holdout_evaluation_required');
     } else if (countryReport.referenceIds.some((id) => holdoutIds.has(id))
-      || countryReport.referenceIdentities.some((key) => identities.has(key))) {
+      || countryReport.referenceIdentities.some((key) => identities.has(key))
+      || (countryReport.adjudicatedMatchIds ?? []).some((id) => holdoutMatchIds.has(id))) {
       failures.push('holdout_set_contaminated');
     } else if (holdoutReport.gate?.verdict !== 'pass'
       || evaluateCountryGate({ countryReport: holdoutReport, spec, complianceFlags }).verdict !== 'pass') {
@@ -378,6 +380,7 @@ export function evaluateBenchmark({
       split: referenceSet.split,
       referenceIds: allCountryRefs.map((ref) => ref.id),
       referenceIdentities: allCountryRefs.map(referenceIdentity),
+      adjudicatedMatchIds: [...new Set(allCountryRefs.flatMap((ref) => ref.adjudicatedMatchIds ?? []))],
       windowStartUtc: spec.window.startUtc,
       windowEndUtc: spec.window.endUtc,
     };

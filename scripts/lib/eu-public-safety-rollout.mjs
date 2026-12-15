@@ -279,9 +279,10 @@ export function evaluatePerCountryGates({
   franceProductionDecision = null,
   evidenceMode = 'synthetic_fixture',
 }) {
-  const start = parseDeploymentUtc(spec.window.startUtc);
-  const end = parseDeploymentUtc(spec.window.endUtc);
+  const start = parseTimestampMs(spec.window.startUtc);
+  const end = parseTimestampMs(spec.window.endUtc);
   const day = 86_400_000;
+  const specWaveByCode = new Map((spec.eu27 ?? []).map((member) => [member.code, member.wave]));
   const perCountry = {};
   let totalRecallNum = 0;
   let totalRecallDen = 0;
@@ -337,7 +338,8 @@ export function evaluatePerCountryGates({
     const live = record.verification?.liveEvidence ?? {};
     const deployed = parseDeploymentUtc(live.deployedAtUtc);
     const specWindowValid = start !== null && end !== null && start % day === 0 && end - start === 7 * day && end <= Date.now();
-    const specWindowLabel = specWindowValid ? `${spec.window.startUtc.slice(0, 10)}/${spec.window.endUtc.slice(0, 10)}` : null;
+    const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+    const specWindowLabel = specWindowValid ? `${utcDay(start)}/${utcDay(end)}` : null;
     const liveWindow = parseCompletedSevenDayWindow(live.sevenDayWindowUtc);
     const windowMatches = code === 'FR'
       ? liveWindow !== null && deployed !== null && deployed <= liveWindow.start && liveWindow.end <= end
@@ -353,10 +355,17 @@ export function evaluatePerCountryGates({
       && typeof live.deploymentVersion === 'string' && live.deploymentVersion.trim().length > 0
       && completedWeek;
 
+    const expectedWave = specWaveByCode.get(code) ?? record.benchmarkWave;
+    const reportMatchesSpec =
+      countryReport?.country === code
+      && countryReport?.wave === expectedWave
+      && holdoutReport?.country === code
+      && holdoutReport?.wave === expectedWave;
+
     let recommendedAction = 'hold';
     if (devGate.verdict === 'inconclusive_unobserved' || devGate.verdict === 'thin_sample') {
       recommendedAction = 'inconclusive';
-    } else if (complianceFlags.holdoutEvaluated && devGate.verdict === 'pass' && holdoutGate?.verdict === 'pass') {
+    } else if (reportMatchesSpec && complianceFlags.holdoutEvaluated && devGate.verdict === 'pass' && holdoutGate?.verdict === 'pass') {
       recommendedAction =
         evidenceMode === 'live_production' && liveDeliveryVerified ? 'activate' : 'inconclusive';
     } else {
@@ -392,8 +401,15 @@ export function evaluatePerCountryGates({
   });
 
   const registryByCode = new Map(registry.countries.map((r) => [r.country, r]));
+  const frLive = registryByCode.get('FR')?.verification?.liveEvidence;
+  const frApprovalMatchesEvidence =
+    typeof franceProductionDecision?.verifiedReleaseSha === 'string'
+    && typeof franceProductionDecision?.verifiedWindowUtc === 'string'
+    && frLive?.deploymentVersion === franceProductionDecision.verifiedReleaseSha
+    && frLive?.sevenDayWindowUtc === franceProductionDecision.verifiedWindowUtc;
   const widerActivationBlocked = franceProductionDecision?.decision !== 'go'
     || franceProductionDecision.widerRolloutAllowed !== true
+    || !frApprovalMatchesEvidence
     || franceRegression.regressed || perCountry.FR?.recommendedAction !== 'activate';
 
   if (widerActivationBlocked) {

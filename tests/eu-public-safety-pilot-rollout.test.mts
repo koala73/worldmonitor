@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, it } from 'node:test';
 
-import { evaluateBenchmark } from '../scripts/lib/eu-public-safety-benchmark.mjs';
+import { evaluateBenchmark, parseTimestampMs } from '../scripts/lib/eu-public-safety-benchmark.mjs';
 import {
   adaptProductionIncidentToBenchmarkCandidate,
   analyzeCountryDiagnostics,
@@ -174,6 +174,8 @@ describe('France public safety pilot validation harness (#12543)', () => {
     assert.equal(candidate.occurredAt, null);
     assert.equal(candidate.publishedAt, null);
     assert.ok(candidate.servedAt);
+    assert.equal(parseTimestampMs(candidate.servedAt), 8640000000000000);
+    assert.equal(parseTimestampMs('+275760-02-30T00:00:00.000Z'), null);
     const location = { ...devReference.events[0].locality };
     location.latitude += 25.004 * 180 / (Math.PI * 6371);
     const diag = analyzeCountryDiagnostics({ spec, referenceSet: devReference, country: 'FR',
@@ -213,8 +215,8 @@ describe('France public safety pilot validation harness (#12543)', () => {
       observationWindows: pilotFixture.observationWindows,
     });
     for (const report of [benchmarkReport, holdoutBenchmarkReport]) {
-      report.perCountry.NL = { ...report.perCountry.FR, country: 'NL' };
-      report.perCountry.DE = { ...report.perCountry.FR, country: 'DE' };
+      report.perCountry.NL = { ...report.perCountry.FR, country: 'NL', wave: 1, minSampleSize: 10 };
+      report.perCountry.DE = { ...report.perCountry.FR, country: 'DE', wave: 1, minSampleSize: 10 };
     }
     const input = {
       spec, registry: liveRegistry, benchmarkReport, holdoutBenchmarkReport, evidenceMode: 'live_production',
@@ -304,7 +306,7 @@ describe('France public safety pilot validation harness (#12543)', () => {
       observationWindows: pilotFixture.observationWindows,
     });
     for (const report of [week2DevReport, week2HoldoutReport]) {
-      report.perCountry.DE = { ...report.perCountry.FR, country: 'DE' };
+      report.perCountry.DE = { ...report.perCountry.FR, country: 'DE', wave: 1, minSampleSize: 10 };
     }
 
     const week1PilotDecision = evaluatePilotDecision(livePilot).productionRolloutDecision;
@@ -356,6 +358,56 @@ describe('France public safety pilot validation harness (#12543)', () => {
     futureFr.countries.find((row: { country: string }) => row.country === 'FR').verification.liveEvidence.sevenDayWindowUtc =
       '2026-12-21/2026-12-28';
     assert.equal(evaluatePerCountryGates({ ...week2Input, registry: futureFr }).widerActivationBlocked, true);
+
+    const mismatchedFrRelease = structuredClone(liveRegistry);
+    mismatchedFrRelease.countries.find((row: { country: string }) => row.country === 'FR').verification.liveEvidence.deploymentVersion =
+      'different-release';
+    assert.equal(evaluatePerCountryGates({ ...week2Input, registry: mismatchedFrRelease }).widerActivationBlocked, true);
+
+    const wrongWaveDev = structuredClone(week2DevReport);
+    const wrongWaveHoldout = structuredClone(week2HoldoutReport);
+    wrongWaveDev.perCountry.DE.wave = 3;
+    wrongWaveHoldout.perCountry.DE.wave = 3;
+    assert.equal(
+      stageCountryActivation(liveRegistry, 'DE', 'active', {
+        ...week2Input,
+        benchmarkReport: wrongWaveDev,
+        holdoutBenchmarkReport: wrongWaveHoldout,
+      }).allowed,
+      false,
+    );
+
+    const sharedMatchHoldout = structuredClone(week2HoldoutReport);
+    sharedMatchHoldout.perCountry.DE.adjudicatedMatchIds = [week2DevReport.perCountry.DE.adjudicatedMatchIds[0] ?? 'shared-match'];
+    const sharedMatchDev = structuredClone(week2DevReport);
+    sharedMatchDev.perCountry.DE.adjudicatedMatchIds = ['shared-match'];
+    sharedMatchHoldout.perCountry.DE.adjudicatedMatchIds = ['shared-match'];
+    const contaminatedGate = evaluatePerCountryGates({
+      ...week2Input,
+      benchmarkReport: sharedMatchDev,
+      holdoutBenchmarkReport: sharedMatchHoldout,
+    });
+    assert.ok(contaminatedGate.perCountry.DE.devGate.reasons.includes('holdout_set_contaminated'));
+
+    const dateOnlySpec = {
+      ...week2Spec,
+      window: { ...week2Spec.window, startUtc: '2026-12-14', endUtc: '2026-12-21' },
+    };
+    const dateOnlyDev = structuredClone(week2DevReport);
+    const dateOnlyHoldout = structuredClone(week2HoldoutReport);
+    for (const r of [dateOnlyDev, dateOnlyHoldout]) {
+      for (const code of ['FR', 'DE']) {
+        r.perCountry[code].windowStartUtc = '2026-12-14';
+        r.perCountry[code].windowEndUtc = '2026-12-21';
+      }
+    }
+    const dateOnlyEval = evaluatePerCountryGates({
+      ...week2Input,
+      spec: dateOnlySpec,
+      benchmarkReport: dateOnlyDev,
+      holdoutBenchmarkReport: dateOnlyHoldout,
+    });
+    assert.equal(dateOnlyEval.perCountry.DE.recommendedAction, 'activate');
   });
 
   it('reaches production go only when live_production mode and all three separate evidence slots are verified', () => {
