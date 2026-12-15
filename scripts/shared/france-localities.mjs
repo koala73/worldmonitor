@@ -30,16 +30,17 @@ const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord
 
 export function stripNearbyCities(text) {
   return text.replace(NEARBY, ' ')
+    // A relative's place of refuge is not evidence of the incident site.
+    .replace(/\b(?:sa famille|ses enfants|sa femme|sa fille|son fils|ses proches) (?:est |sont )?à l['’]abri (?:en|à) \p{Lu}[\p{L}’'-]*/gu, ' ')
     // The cities expanding a line acronym describe its route, not a derailment site.
     .replace(/\bligne [A-Z]{2,8} \(\p{Lu}[\p{L}'’]+(?:[-–]\p{Lu}[\p{L}'’]+){2,}\)/gu, 'ligne')
     // A prison name can include the regional hub as well as its actual commune.
     .replace(/\b(?:prison|centre pénitentiaire) de Lille-Annœullin/giu, 'prison d’Annœullin');
 }
 
-export function frenchLocality(text) {
-  const context = ' ' + normalize(text).replace(/[^a-z'-]+/g, ' ') + ' ';
+export function frenchLocality(text, fullEvidence = text) {
   // French-language articles can describe foreign events in namesake cities.
-  if (foreignContext.test(normalize(text))) return undefined;
+  if (foreignContext.test(normalize(fullEvidence))) return undefined;
   const matches = new Map();
   for (const match of text.matchAll(PLACE)) {
     const prefix = text.slice(0, match.index);
@@ -50,7 +51,15 @@ export function frenchLocality(text) {
     const key = normalize(name);
     const choices = index.get(key);
     if (!choices) continue;
-    const qualified = choices.filter(c => context.includes(' ' + normalize(c.department) + ' '));
+    // Accept a local desk heading or a qualifier immediately after the place.
+    // A department mentioned elsewhere may refer to a different event.
+    const heading = normalize(prefix).split(/[.!?;]/).at(-1).split(':');
+    const qualifier = normalize(after).trimStart().match(/^(?:\(\s*|(?:,\s*)?(?:en |dans (?:le |la |les |l')))([a-z'-]+(?: [a-z'-]+)*)/u)?.[1];
+    const qualified = choices.filter(c => {
+      const department = normalize(c.department);
+      return qualifier === department || qualifier?.startsWith(department + ' ') ||
+        (heading.length === 2 && heading[0].trim() === department);
+    });
     if (internationalNames.has(key) && qualified.length !== 1) continue;
     const selected = qualified.length === 1 ? qualified[0] : choices.length === 1 ? choices[0] : null;
     if (selected) matches.set(selected.inseeCode, selected);

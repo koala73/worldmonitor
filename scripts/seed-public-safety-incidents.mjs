@@ -216,15 +216,15 @@ function locateReport(report) {
   if (report.language !== 'fr') return geolocateReport(report);
   const title = stripNearbyCities(stripWireDateline(report.title).body);
   const summary = stripNearbyCities(stripWireDateline(report.summary).body);
+  const { sanitized: evidence, redacted } = redactPersonalAddress(title + '. ' + summary);
   // Distinguish the incident site from endpoints of a disrupted route.
   const site = title.match(/^(.+ [àÀ] [^:]+)\s*:\s*.*\bentre .+ et .+/u);
   if (site) {
-    const explicit = frenchLocality(redactPersonalAddress(site[1]).sanitized);
-    if (explicit) return { ...explicit, redactedPersonalAddress: redactPersonalAddress(title + '. ' + summary).redacted };
+    const explicit = frenchLocality(redactPersonalAddress(site[1]).sanitized, evidence);
+    if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
   }
   const base = geolocateReport({ ...report, title, summary });
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
-  const evidence = redactPersonalAddress(title + '. ' + summary).sanitized;
   const commune = frenchLocality(evidence);
   if (commune) return { ...commune, redactedPersonalAddress: base.redactedPersonalAddress };
   // Keep explicit national scope searchable without manufacturing a map pin.

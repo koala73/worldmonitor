@@ -70,6 +70,7 @@ it('rejects background stories even when the excerpt contains incident cues', ()
     ['Bretagne. Condamné à trois ans de prison', 'Une fusillade avait fait 2 blessés.'],
     ['Il écope de cinq ans de prison ferme après un braquage'],
     ['$content.TitleNoTags', 'Fusillade à Paris'],
+    ['Procès en appel de l’attentat à la basilique de Nice'],
     ['Procès du braquage de la bijouterie'],
     ['Deux policiers jugés pour violences', 'Des coups de feu avaient été tirés.'],
     ['Ain. Un an après l’incendie industriel, les familles témoignent'],
