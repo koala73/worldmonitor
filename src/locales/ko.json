@@ -3702,7 +3702,7 @@
       "history": "마지막으로 알려진 사고",
       "routeHistory": "경로 기록 · 케이블 미확인",
       "routeNotice": "경로 공지 · 케이블 미확인",
-      "countryContext": "국내 통신 장애 · 원인 미확인"
+      "countryContext": "해당 국가의 통신 장애 · 원인 미확인"
     },
     "repairShip": {
       "note": "수리선 추적 결과 장애 현장으로의 활성 배치가 확인됩니다.",
