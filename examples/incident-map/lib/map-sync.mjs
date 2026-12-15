@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { haversineKm } from '../../../shared/geo-distance.js';
 
 export const DEFAULT_TIMESTAMP_TOLERANCE_SECONDS = 300;
 
@@ -243,6 +244,8 @@ function isCursorOrCheckpointError(err) {
 const DEFAULT_BACKFILL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SEEN_IDS = 5_000;
 export const MAX_SYNC_PAGES = 100;
+const EU_COUNTRIES = new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE'.split(' '));
+const CONFIDENCE_RANK = { low_unverified: 1, single_source: 2, corroborated: 3, confirmed: 4 };
 const SEVERITY_RANK = Object.freeze({
   unknown: 0,
   low: 1,
@@ -287,13 +290,15 @@ function normalizeRadius(query) {
 
 function normalizeFilterList(values, transform = (v) => v) {
   if (!Array.isArray(values) || values.length === 0) return [];
-  return [...new Set(values.map((v) => transform(String(v).trim())).filter(Boolean))].sort();
+  return [...new Set(values.flatMap(v => String(v).split(',')).map(v => transform(v.trim())).filter(Boolean))].sort();
 }
 
-function normalizeRecoveryFilter(raw) {
-  if (!raw || typeof raw !== 'object') return null;
+function normalizeQuery(raw = {}) {
   const statuses = normalizeFilterList(raw.statuses, (s) => s.toLowerCase());
   return {
+    from: raw.from || 0,
+    to: raw.to || 0,
+    timeField: raw.timeField?.trim().toLowerCase() === 'updated_at' ? 'updated_at' : 'occurred_at',
     euOnly: Boolean(raw.euOnly),
     countries: normalizeFilterList(raw.countries, (c) => c.toUpperCase()),
     categories: normalizeFilterList(raw.categories, (c) => c.toLowerCase()),
@@ -307,9 +312,27 @@ function normalizeRecoveryFilter(raw) {
   };
 }
 
-function recoveryFilterMatchesQuery(recoveryFilter, query) {
-  if (!recoveryFilter || !query) return true;
-  return JSON.stringify(normalizeRecoveryFilter(recoveryFilter)) === JSON.stringify(normalizeRecoveryFilter(query));
+// Mirror matchIncident on the wire format. Approximation only restricts spatial queries.
+function matchesLocation(location, filter) {
+  if (filter.euOnly || filter.countries.length) {
+    const codes = [location?.countryCode, ...(location?.countryCodes ?? [])];
+    if (!codes.some(code => code && (!filter.euOnly || EU_COUNTRIES.has(code.toUpperCase()))
+      && (!filter.countries.length || filter.countries.includes(code.toUpperCase())))) return false;
+  }
+  const { bbox, radius } = filter;
+  if (!location || location.precision === 'unknown') return !bbox && !radius && filter.includeUnknownLocation;
+  if (!bbox && !radius) return true;
+  if (!location.eligibleForPreciseMapQuery && !filter.includeApproximate) return false;
+  const points = (location.precision === 'multi_area' ? location.areas ?? [] : [location])
+    .filter(point => point.hasCoordinates);
+  if (bbox && !points.some(({ longitude, latitude }) => longitude >= bbox.minLon && longitude <= bbox.maxLon
+    && latitude >= bbox.minLat && latitude <= bbox.maxLat)) return false;
+  return !radius || points.some(({ latitude, longitude }) =>
+    haversineKm(radius.lat, radius.lon, latitude, longitude) <= radius.radiusKm);
+}
+
+function windowStart(filter, nowMs) {
+  return filter.from || Math.max(0, (filter.to || nowMs) - DEFAULT_BACKFILL_WINDOW_MS);
 }
 
 function recordBoundedId(set, id) {
@@ -327,13 +350,9 @@ export class IncidentMapStore {
     this.checkpoint = '';
     this.lastWebhookRecoveryCheckpoint = '';
     this.lastWebhookRecoveryFilter = null;
-    this.queryFilter = opts.query ? normalizeRecoveryFilter(opts.query) : null;
-    this.windowFromMs = 0;
-    this.needsBackfill = false;
-    this.windowTimeField = 'occurred_at';
-    this.queryMinSeverityRank = 0;
-    this.queryStatuses = null;
-    this.queryCountries = null;
+    this.queryFilter = normalizeQuery(opts.query);
+    this.windowFromMs = windowStart(this.queryFilter, 0);
+    this.needsBackfill = true;
     this.backfillQueue = null;
     this.coverage = null;
     this.upstreamUnavailable = false;
@@ -352,31 +371,20 @@ export class IncidentMapStore {
   }
 
   isWithinWindow(incident) {
-    if (this.windowFromMs <= 0) return true;
-    const ts = this.windowTimeField === 'updated_at'
-      ? (incident.timestamps?.updatedAt ?? 0)
-      : (incident.timestamps?.occurredAt || incident.timestamps?.firstSeenAt || incident.timestamps?.updatedAt || 0);
-    return ts >= this.windowFromMs;
+    const ts = this.queryFilter.timeField === 'updated_at'
+      ? incident.timestamps?.updatedAt
+      : incident.timestamps?.occurredAt || incident.timestamps?.firstSeenAt;
+    return ts >= this.windowFromMs && (!this.queryFilter.to || ts <= this.queryFilter.to);
   }
 
   matchesActiveQuery(incident) {
-    if (!this.isWithinWindow(incident)) return false;
-    if (this.queryMinSeverityRank > 0 && (SEVERITY_RANK[incident.severity] ?? 0) < this.queryMinSeverityRank) {
-      return false;
-    }
-    if (this.queryStatuses && incident.lifecycle && !this.queryStatuses.has(incident.lifecycle)) {
-      return false;
-    }
-    if (this.queryCountries) {
-      const codes = [
-        ...(incident.location?.countryCode ? [incident.location.countryCode] : []),
-        ...(Array.isArray(incident.location?.countryCodes) ? incident.location.countryCodes : []),
-      ];
-      if (codes.length > 0 && !codes.some((c) => this.queryCountries.has(String(c).toUpperCase()))) {
-        return false;
-      }
-    }
-    return true;
+    const filter = this.queryFilter;
+    return this.isWithinWindow(incident)
+      && filter.statuses.includes(incident.lifecycle)
+      && (!filter.categories.length || filter.categories.includes(incident.incidentClass))
+      && (!filter.minSeverity || SEVERITY_RANK[incident.severity] >= SEVERITY_RANK[filter.minSeverity])
+      && (!filter.minConfidence || CONFIDENCE_RANK[incident.confidence] >= CONFIDENCE_RANK[filter.minConfidence])
+      && matchesLocation(incident.location, filter);
   }
 
   upsertIncident(incident, authoritative = false) {
@@ -404,7 +412,40 @@ export class IncidentMapStore {
     return this.incidents.delete(incidentId);
   }
 
-  async backfill(fetchListIncidents, query, nowMs = Date.now(), maxPages = MAX_SYNC_PAGES) {
+  #syncTail;
+
+  async #serialize(operation) {
+    const previous = this.#syncTail;
+    const { promise, resolve } = Promise.withResolvers();
+    this.#syncTail = promise;
+    if (previous) await previous;
+    try {
+      return await operation();
+    } finally {
+      if (this.#syncTail === promise) this.#syncTail = undefined;
+      resolve();
+    }
+  }
+
+  backfill(fetchListIncidents, query, nowMs = Date.now(), maxPages = MAX_SYNC_PAGES) {
+    return this.#serialize(() => this.#backfill(fetchListIncidents, query, nowMs, maxPages));
+  }
+
+  async #backfill(fetchListIncidents, query, nowMs, maxPages) {
+    this.needsBackfill = true;
+    this.backfillQueue = [];
+    try {
+      await this.#loadSnapshot(fetchListIncidents, query, nowMs, maxPages);
+    } finally {
+      // Replay acknowledged events on the new snapshot or the retained map on failure.
+      const queue = this.backfillQueue;
+      this.backfillQueue = null;
+      for (const { payload, receivedAt } of queue) this.#applyChange(payload, receivedAt);
+    }
+    return this.getPublicState();
+  }
+
+  async #loadSnapshot(fetchListIncidents, query, nowMs, maxPages) {
     const nextMap = new Map();
     const nextRevisions = new Map();
     let cursor = '';
@@ -412,14 +453,12 @@ export class IncidentMapStore {
     let latestCoverage = null;
     let upstreamUnavailable = false;
     let attempts = 0;
-    const windowTimeField = query?.timeField === 'updated_at' ? 'updated_at' : 'occurred_at';
-    const windowFromMs = typeof query?.from === 'number' && query.from > 0
-      ? query.from
-      : Math.max(0, (query?.to || nowMs) - DEFAULT_BACKFILL_WINDOW_MS);
+    const filter = normalizeQuery(query);
+    if (this.syncMode === 'idle') {
+      this.queryFilter = filter;
+      this.windowFromMs = windowStart(filter, nowMs);
+    }
 
-    this.needsBackfill = true;
-    const queuedDuringBackfill = [];
-    this.backfillQueue = queuedDuringBackfill;
     try {
       while (attempts < 2) {
         attempts += 1;
@@ -440,7 +479,7 @@ export class IncidentMapStore {
               this.coverage = latestCoverage;
               this.upstreamUnavailable = true;
               this.syncMode = 'backfill_unavailable';
-              return this.getPublicState();
+              return;
             }
             if (page.syncCheckpoint) {
               latestCheckpoint = page.syncCheckpoint;
@@ -479,30 +518,25 @@ export class IncidentMapStore {
       this.incidents = nextMap;
       this.highestRevisionById = nextRevisions;
       this.checkpoint = latestCheckpoint;
-      this.queryFilter = normalizeRecoveryFilter(query ?? {});
-      this.windowFromMs = windowFromMs;
-      this.windowTimeField = windowTimeField;
-      this.queryMinSeverityRank = query?.minSeverity ? (SEVERITY_RANK[query.minSeverity] ?? 0) : 0;
-      this.queryStatuses = Array.isArray(query?.statuses) && query.statuses.length > 0
-        ? new Set(query.statuses)
-        : null;
-      this.queryCountries = Array.isArray(query?.countries) && query.countries.length > 0
-        ? new Set(query.countries.map((c) => String(c).toUpperCase()))
-        : null;
+      this.queryFilter = filter;
+      this.windowFromMs = windowStart(filter, nowMs);
       this.coverage = latestCoverage;
       this.upstreamUnavailable = upstreamUnavailable;
-      for (const payload of queuedDuringBackfill) {
-        if (payload.changeKind === 'upsert' && payload.incident) {
-          this.upsertIncident(payload.incident);
-        } else {
-          this.removeIncident(payload.incidentId, payload.revision ?? 0);
-        }
-      }
       this.syncMode = 'backfilled';
       this.stats.backfills += 1;
-      return this.getPublicState();
-    } finally {
-      this.backfillQueue = null;
+    } catch (err) {
+      this.syncMode = 'backfill_unavailable';
+      this.upstreamUnavailable = true;
+      throw err;
+    }
+  }
+
+  #applyChange(payload, receivedAt) {
+    this.windowFromMs = Math.max(this.windowFromMs, windowStart(this.queryFilter, receivedAt));
+    if (payload.changeKind === 'upsert' && payload.incident) {
+      this.upsertIncident(payload.incident);
+    } else {
+      this.removeIncident(payload.incidentId, payload.revision ?? 0);
     }
   }
 
@@ -536,52 +570,46 @@ export class IncidentMapStore {
     recordBoundedId(this.seenEventIds, payload.eventId);
     this.stats.webhooksAccepted += 1;
 
+    // A webhook checkpoint may already include unchanged incidents missing from this map.
     if (payload.recovery?.checkpoint) {
       this.lastWebhookRecoveryCheckpoint = payload.recovery.checkpoint;
       this.lastWebhookRecoveryFilter = payload.recovery.filter ?? null;
-      if (!this.checkpoint && recoveryFilterMatchesQuery(payload.recovery.filter, this.queryFilter)) {
-        this.checkpoint = payload.recovery.checkpoint;
-      }
     }
 
     if (this.backfillQueue) {
-      this.backfillQueue.push(payload);
+      this.backfillQueue.push({ payload, receivedAt: nowMs });
       return { ok: true, status: 200, duplicate: false };
     }
 
-    if (payload.changeKind === 'upsert' && payload.incident) {
-      this.upsertIncident(payload.incident);
-    } else {
-      this.removeIncident(payload.incidentId, payload.revision ?? 0);
-    }
-    this.syncMode = 'webhook_live';
+    this.#applyChange(payload, nowMs);
+    if (!this.needsBackfill && !this.syncMode.startsWith('reconcile_')) this.syncMode = 'webhook_live';
     return { ok: true, status: 200, duplicate: false };
   }
 
-  async reconcile(fetchListIncidentChanges, fetchListIncidents, query, nowMs = Date.now(), maxPages = MAX_SYNC_PAGES) {
-    const adoptedMismatchedWebhookCheckpoint = Boolean(this.checkpoint)
-      && this.checkpoint === this.lastWebhookRecoveryCheckpoint
-      && !recoveryFilterMatchesQuery(this.lastWebhookRecoveryFilter, query ?? {});
-    if (this.needsBackfill || !this.checkpoint || adoptedMismatchedWebhookCheckpoint) {
-      return this.backfill(fetchListIncidents, query, nowMs, maxPages);
+  reconcile(fetchListIncidentChanges, fetchListIncidents, query, nowMs = Date.now(), maxPages = MAX_SYNC_PAGES) {
+    return this.#serialize(() => this.#reconcile(fetchListIncidentChanges, fetchListIncidents, query, nowMs, maxPages));
+  }
+
+  async #reconcile(fetchListIncidentChanges, fetchListIncidents, query, nowMs, maxPages) {
+    if (this.needsBackfill || !this.checkpoint || JSON.stringify(this.queryFilter) !== JSON.stringify(normalizeQuery(query))) {
+      return this.#backfill(fetchListIncidents, query, nowMs, maxPages);
     }
 
     if (!query?.from && !query?.to) {
-      this.windowFromMs = Math.max(0, nowMs - DEFAULT_BACKFILL_WINDOW_MS);
+      this.windowFromMs = windowStart(this.queryFilter, nowMs);
       for (const [id, incident] of this.incidents) {
         if (!this.isWithinWindow(incident)) this.incidents.delete(id);
       }
     }
-    let currentCheckpoint = this.checkpoint;
     let pages = 0;
     try {
       while (true) {
         pages += 1;
-        const page = await fetchListIncidentChanges({ ...query, checkpoint: currentCheckpoint });
+        const page = await fetchListIncidentChanges({ ...query, checkpoint: this.checkpoint });
         this.coverage = page.coverage ?? this.coverage;
         this.upstreamUnavailable = Boolean(page.upstreamUnavailable);
         if (page.upstreamUnavailable) {
-          this.syncMode = 'reconciled';
+          this.syncMode = 'reconcile_incomplete';
           return this.getPublicState();
         }
         for (const change of page.changes ?? []) {
@@ -593,24 +621,21 @@ export class IncidentMapStore {
         }
         const nextCheckpoint = page.nextCheckpoint || '';
         const done = Boolean(page.caughtUp) && !page.hasMore;
-        if (!done && (!nextCheckpoint || nextCheckpoint === currentCheckpoint)) {
-          break;
-        }
-        if (nextCheckpoint) {
-          currentCheckpoint = nextCheckpoint;
-        }
-        if (done || pages >= maxPages) {
-          break;
+        const stalled = !nextCheckpoint || nextCheckpoint === this.checkpoint;
+        if (nextCheckpoint) this.checkpoint = nextCheckpoint;
+        if (done) break;
+        if (stalled || pages >= maxPages) {
+          this.syncMode = stalled ? 'reconcile_stalled' : 'reconcile_incomplete';
+          return this.getPublicState();
         }
       }
-      this.checkpoint = currentCheckpoint;
       this.syncMode = 'reconciled';
       this.stats.reconciliations += 1;
       return this.getPublicState();
     } catch (err) {
       if (isCursorOrCheckpointError(err)) {
         this.stats.expiredCheckpointRecoveries += 1;
-        const state = await this.backfill(fetchListIncidents, query, nowMs, maxPages);
+        const state = await this.#backfill(fetchListIncidents, query, nowMs, maxPages);
         if (this.needsBackfill) return state;
         this.syncMode = 'fallback_full_backfill';
         return { ...state, syncMode: this.syncMode };

@@ -534,7 +534,100 @@ it('safeHttpUrl rejects javascript:, data:, and malformed URLs and sanitizes att
   assert.equal(geojson.features[0].properties.attribution[1].url, 'https://safe.example.fr/ok');
 });
 
-it('reconcile terminates cleanly on non-advancing checkpoint and guards mismatched recovery.filter', async () => {
+function deliverChange(store, now, payload) {
+  const raw = JSON.stringify({ payload });
+  const ts = String(Math.floor(now / 1000));
+  const id = payload.eventId;
+  const sig = createHmac('sha256', 'test').update(`${ts}.${id}.${raw}`).digest('hex');
+  return store.applyWebhook(raw, {
+    'x-wm-timestamp': ts, 'x-wm-delivery-id': id, 'x-wm-signature': `sha256=${sig}`,
+  }, 'test', now);
+}
+
+it('applies REST category, confidence, EU, spatial, lifecycle and time limits to live updates', async () => {
+  const now = 1_780_000_200_000;
+  const store = new IncidentMapStore();
+  const incident = makeProtoIncident();
+  const query = {
+    euOnly: true, countries: ['FR,US'], categories: ['TRANSPORT_DISRUPTION'], minConfidence: 'corroborated',
+    bbox: '2,48,3,49', lat: 48.88, lon: 2.35, radiusKm: 5, to: now, includeUnknownLocation: true,
+  };
+  const list = async () => ({ incidents: [], syncCheckpoint: 'initial' });
+  await store.backfill(list, query, now);
+  const located = patch => ({ location: { ...incident.location, eligibleForPreciseMapQuery: true, ...patch } });
+  const updates = [
+    located({}), { incidentClass: 'hazard_weather' }, { confidence: 'single_source' }, { lifecycle: 'resolved' },
+    located({ countryCode: 'US' }), located({ countryCode: '' }), located({ longitude: 2.9 }),
+    located({ precision: 'unknown' }), located({ eligibleForPreciseMapQuery: false }),
+    { timestamps: { occurredAt: now + 1 } },
+  ];
+  for (const [index, patch] of updates.entries()) {
+    const id = String(index);
+    const result = deliverChange(store, now, {
+      incidentId: id, eventId: id, changeKind: 'upsert', incident: { ...incident, ...located({}), ...patch, id },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(store.incidents.has(id), index === 0, JSON.stringify(patch));
+  }
+  const area = { ...incident, location: { precision: 'multi_area', countryCodes: ['FR'], areas: [incident.location] } };
+  await store.backfill(list, { ...query, includeApproximate: true }, now);
+  assert.equal(store.upsertIncident(area), true);
+  await store.backfill(list, { bbox: '0,0,1,1', includeApproximate: true }, now);
+  assert.equal(store.upsertIncident({ ...area, id: 'outside' }), false);
+  const unknown = { ...incident, id: 'unknown', ...located({ precision: 'unknown' }) };
+  await store.backfill(list, {}, now);
+  assert.equal(store.upsertIncident(unknown), false);
+  await store.backfill(list, { includeUnknownLocation: true }, now);
+  assert.equal(store.upsertIncident({ ...unknown, revision: 2 }), true);
+});
+
+it('replays accepted withdrawals on unavailable and rejected backfills and releases queued syncs', async () => {
+  const now = 1_780_000_200_000;
+  for (const throws of [false, true]) {
+    const store = new IncidentMapStore();
+    await store.backfill(async () => ({ incidents: [makeProtoIncident()], syncCheckpoint: 'old' }), {}, now);
+    const gate = Promise.withResolvers();
+    const pending = store.backfill(async () => {
+      await gate.promise;
+      if (throws) throw new Error('offline');
+      return { upstreamUnavailable: true };
+    }, {}, now);
+    let started = false;
+    const next = store.reconcile(() => assert.fail('must retry snapshot'), async () => {
+      started = true;
+      assert.equal(store.incidents.size, 0);
+      assert.equal(store.highestRevisionById.get('inc-1'), 2);
+      return { incidents: [], syncCheckpoint: 'new' };
+    }, {}, now);
+    await Promise.resolve();
+    assert.equal(started, false);
+    const withdrawal = { incidentId: 'inc-1', revision: 2, eventId: 'withdraw', changeKind: 'remove' };
+    assert.equal(deliverChange(store, now, withdrawal).duplicate, false);
+    gate.resolve();
+    if (throws) await assert.rejects(pending, /offline/);
+    else assert.equal((await pending).pinCount, 0);
+    assert.equal((await next).syncMode, 'backfilled');
+    assert.equal(deliverChange(store, now, withdrawal).duplicate, true);
+  }
+});
+
+it('resumes capped reconciliation from the last advancing checkpoint', async () => {
+  const now = 1_780_000_200_000;
+  const store = new IncidentMapStore();
+  const list = async () => ({ incidents: [], syncCheckpoint: 'start', coverage: { state: 'healthy' } });
+  await store.backfill(list, {}, now);
+  const state = await store.reconcile(async () => ({ caughtUp: false, hasMore: true, nextCheckpoint: 'progress' }), list, {}, now, 1);
+  assert.equal(state.syncMode, 'reconcile_incomplete');
+  assert.equal(state.stats.reconciliations, 0);
+  assert.equal(state.coverage.state, 'healthy');
+  const done = await store.reconcile(async ({ checkpoint }) => {
+    assert.equal(checkpoint, 'progress');
+    return { caughtUp: true, nextCheckpoint: 'done' };
+  }, list, {}, now);
+  assert.equal(done.syncMode, 'reconciled');
+});
+
+it('reports a stalled checkpoint and requires a snapshot even with a matching webhook', async () => {
   const now = 1_780_000_200_000;
   const store = new IncidentMapStore();
   await store.backfill(async () => ({
@@ -564,7 +657,8 @@ it('reconcile terminates cleanly on non-advancing checkpoint and guards mismatch
     now,
   );
   assert.equal(changeCalls, 1, 'reconcile must stop immediately on non-advancing checkpoint');
-  assert.equal(state.syncMode, 'reconciled');
+  assert.equal(state.syncMode, 'reconcile_stalled');
+  assert.equal(state.stats.reconciliations, 0);
 
   // Guard adopting payload.recovery.checkpoint when recovery.filter does not match store query
   const guarded = new IncidentMapStore({ query: { countries: ['FR'] } });
@@ -636,7 +730,13 @@ it('reconcile terminates cleanly on non-advancing checkpoint and guards mismatch
     },
   });
   guarded.applyWebhook(matchingBody, sign(matchingBody, 'del-mm-2'), secret, now);
-  assert.equal(guarded.checkpoint, 'cp-fr-match', 'matching recovery.filter should adopt checkpoint');
+  assert.equal(guarded.lastWebhookRecoveryCheckpoint, 'cp-fr-match');
+  assert.equal(guarded.checkpoint, '');
+  const snapshot = await guarded.reconcile(() => assert.fail('missing initial snapshot'), async () => ({
+    incidents: [makeProtoIncident({ id: 'inc-fr' }), makeProtoIncident({ id: 'unchanged' })], syncCheckpoint: 'full',
+  }), { countries: ['FR'] }, now);
+  assert.equal(snapshot.totalIncidents, 2);
+  assert.equal(guarded.checkpoint, 'full');
 });
 
 it('createRemoteIncidentClient serializes GET paths, queries, X-WorldMonitor-Key header, and throws on non-OK', async (t) => {

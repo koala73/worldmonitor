@@ -84,8 +84,11 @@ async function saveProgress({ progressId, checkpoint, state, ruleUpdatedAt, filt
 }
 
 async function postWebhook(url, init) {
-  const safe = await transport.assertNotificationWebhookDeliveryUrlSafe(url);
-  return transport.postJsonWithPinnedAddress(safe.url, init.body, init.headers, safe.resolvedAddresses);
+  const safe = await transport.assertNotificationWebhookDeliveryUrlSafe(url, undefined, init.signal);
+  return transport.postJsonWithPinnedAddress(safe.url, init.body, init.headers, safe.resolvedAddresses, {
+    signal: init.signal,
+    statusOnly: true,
+  });
 }
 
 export async function runIncidentWebhookDispatch(opts = {}) {

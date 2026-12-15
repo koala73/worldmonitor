@@ -41,6 +41,23 @@ import { isInternalNotifyEventType } from '../api/notify.ts';
 import type { Incident } from '../src/generated/server/worldmonitor/incidents/v1/service_server.ts';
 
 const require = createRequire(import.meta.url);
+
+const relayEnv = {
+  CONVEX_URL: 'https://fixture.convex.cloud', CONVEX_SITE_URL: 'https://fixture.convex.site',
+  CONVEX_NOTIFICATION_RELAY_SECRET: 'fixture-relay', UPSTASH_REDIS_REST_URL: 'https://redis.example',
+  UPSTASH_REDIS_REST_TOKEN: 'fixture-token', ENCRYPTION_KEY_V1: Buffer.alloc(32, 5).toString('base64'),
+  VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_SHA: '12345678',
+};
+
+function stubRelayMailer(t: import('node:test').TestContext) {
+  const Module = require('node:module');
+  const load = Module._load;
+  t.mock.method(Module, '_load', function (this: unknown, name: string, ...args: unknown[]) {
+    if (name === 'resend') return { Resend: class {} };
+    return load.call(this, name, ...args);
+  });
+}
+
 const { buildWebhookDeliveryHeaders } = require('../scripts/lib/notification-webhook-signing.cjs');
 
 const BASE_NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
@@ -137,8 +154,8 @@ function makeIncident(overrides: {
     sources: [
       {
         reportId: asReportId(`rep-${overrides.id}-1`),
-        source: 'Prefecture de Police',
-        publisherFamily: asPublisherFamilyId('prefecture-fr'),
+        source: 'CERT-FR',
+        publisherFamily: asPublisherFamilyId('CERT-FR'),
         authority: 'official',
         language: 'fr',
         originalTitle: overrides.title ?? `Incident ${overrides.id}`,
@@ -977,7 +994,36 @@ describe('incident webhooks: signing, relay contract, and controlled test receiv
   });
 });
 
-it('retains acknowledged membership across a failed sibling and requires resync on expiry', async () => {
+it('distinguishes re-entry from retries and stops after a slow quota reservation', async () => {
+  const filter = parseChangeFilter({ countries: ['FR'] });
+  const sub: IncidentWebhookSubscription = {
+    subscriptionId: 'reentry', userId: 'u', signingSecret: 'secret', webhookUrl: 'https://receiver.example',
+    accessScope: COMMERCIAL_SCOPE, filter,
+    checkpoint: await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW),
+    state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null },
+  };
+  const snapshot = makeSnapshot([makeIncident({ id: 'restricted' })], { restrictedIncidentIds: ['restricted'] });
+  const first = await buildIncidentWebhookEvents(sub, snapshot, BASE_NOW + 1);
+  const exit = await buildIncidentWebhookEvents({ ...sub, checkpoint: first.nextCheckpoint,
+    accessScope: PRO_NON_COMMERCIAL_SCOPE }, snapshot, BASE_NOW + 2);
+  assert.equal(exit.events[0]?.payload.changeKind, 'removed');
+  const restored = { ...sub, checkpoint: exit.nextCheckpoint };
+  const second = await buildIncidentWebhookEvents(restored, snapshot, BASE_NOW + 3);
+  const retry = await buildIncidentWebhookEvents(restored, snapshot, BASE_NOW + 4);
+  assert.notEqual(first.events[0]!.payload.eventId, second.events[0]!.payload.eventId);
+  assert.equal(second.events[0]!.payload.eventId, retry.events[0]!.payload.eventId);
+  let clock = BASE_NOW;
+  const metrics = await deliverIncidentWebhookEvent(first.events[0]!, sub, {
+    stopAt: BASE_NOW + 50, now: () => clock,
+    reserveDelivery: async () => { clock += 51; return true; },
+    fetchImpl: async () => { throw new Error('late delivery'); },
+  });
+  assert.equal(metrics.attempts, 0);
+  assert.equal(metrics.lastError, 'deadline_exceeded');
+  assert.equal(sub.state.consecutiveFailures, 0);
+});
+
+it('retains acknowledged membership across a failed sibling and requires resync on expiry', async t => {
   const filter = parseChangeFilter({ countries: ['FR'] });
   const sub: IncidentWebhookSubscription = {
     subscriptionId: 'prefix', userId: 'u', signingSecret: 'secret', webhookUrl: 'https://receiver.example',
@@ -1006,6 +1052,7 @@ it('retains acknowledged membership across a failed sibling and requires resync 
   const moved = makeIncident({ id: 'a', revision: 2, updatedAt: BASE_NOW + 4, location: makeLocation({ countryCode: 'DE' }) });
   const replay = await buildIncidentWebhookEvents(next, makeSnapshot([moved, b]), BASE_NOW + 5);
   assert.deepEqual(replay.events.map(e => [e.payload.incidentId, e.payload.changeKind]), [['b', 'upsert'], ['a', 'removed']]);
+  assert.equal(replay.events[0]?.payload.eventId, partial.summaries[0]?.metrics[1]?.eventId);
   const expired = await dispatchIncidentWebhookCycle([next], makeSnapshot([b]), {
     now: () => BASE_NOW + 25 * HOUR_MS,
     fetchImpl: async () => { throw new Error('unexpected send'); },
@@ -1014,27 +1061,30 @@ it('retains acknowledged membership across a failed sibling and requires resync 
   assert.equal(expired.summaries[0]?.failedCount, 1);
   assert.equal(expired.updatedSubscriptions[0]?.checkpoint, next.checkpoint);
   assert.equal(expired.updatedSubscriptions[0]?.state.enabled, false);
+
+  const terminal = { ...sub, state: { enabled: true, revoked: false, consecutiveFailures: 0, firstFailureAtMs: null } };
+  const persisted: boolean[] = [];
+  let sends = 0;
+  await assert.rejects(dispatchIncidentWebhookCycle([terminal], makeSnapshot([a, b]), {
+    now: () => BASE_NOW + 3,
+    saveProgress: async s => { persisted.push(s.state.enabled); },
+    fetchImpl: async () => {
+      if (++sends === 1) return new Response(null, { status: 200 });
+      t.mock.method(crypto.subtle, 'sign', async () => { throw new Error('checkpoint signing failed'); });
+      return new Response(null, { status: 410 });
+    },
+  }), /checkpoint signing failed/);
+  assert.deepEqual(persisted, [false]);
 });
 
 it('dispatches enabled notification rules through the default store, signed pinned transport and progress keys', async t => {
-  const env = {
-    CONVEX_URL: 'https://fixture.convex.cloud', CONVEX_SITE_URL: 'https://fixture.convex.site',
-    CONVEX_NOTIFICATION_RELAY_SECRET: 'fixture-relay', UPSTASH_REDIS_REST_URL: 'https://redis.example',
-    UPSTASH_REDIS_REST_TOKEN: 'fixture-token', ENCRYPTION_KEY_V1: Buffer.alloc(32, 5).toString('base64'),
-    VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_SHA: '12345678',
-  };
   const redis = await import('../server/_shared/redis.ts');
   const previous = process.env;
-  process.env = { ...previous, ...env };
+  process.env = { ...previous, ...relayEnv };
   redis.__resetKeyPrefixCacheForTests();
   resetIncidentSnapshotMemoForTests();
   t.after(() => { process.env = previous; redis.__resetKeyPrefixCacheForTests(); resetIncidentSnapshotMemoForTests(); });
-  const Module = require('node:module');
-  const load = Module._load;
-  t.mock.method(Module, '_load', function (this: unknown, name: string, ...args: unknown[]) {
-    if (name === 'resend') return { Resend: class {} };
-    return load.call(this, name, ...args);
-  });
+  stubRelayMailer(t);
   const { encrypt } = require('../scripts/lib/crypto.cjs');
   const transport = require('../scripts/lib/notification-webhook-ssrf.cjs');
   const destination = 'https://receiver.example/secret-path';
@@ -1386,7 +1436,11 @@ describe('incident webhooks: SSRF guard, redirects, 24h failure disablement, rec
     assert.equal(sub.state.disabledReason, 'HTTP 503');
   });
 
-  it('notification-relay.cjs handles incident_update opt-in, web push tags, and non-critical withdrawals/removals', () => {
+  it('notification-relay.cjs handles incident_update opt-in, web push tags, and non-critical withdrawals/removals', (t) => {
+    const previous = process.env;
+    process.env = { ...previous, ...relayEnv };
+    t.after(() => { process.env = previous; });
+    stubRelayMailer(t);
     const relay = require('../scripts/notification-relay.cjs');
     const withdrawalEvent = {
       eventType: INCIDENT_UPDATE_EVENT_TYPE,

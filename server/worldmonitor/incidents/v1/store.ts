@@ -1,5 +1,6 @@
 import { publicIncidentSourceUrl } from '../tracker';
 import { canonicalIncidentUrl } from '../../../../shared/incident-url';
+import { getEuPublicSafetySource } from '../../../../shared/eu-public-safety-sources';
 import { redactPersonalAddress } from '../geolocate';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { hashString } from '../../../_shared/hash';
@@ -362,7 +363,12 @@ function parseStorePayload(
     if (!store || typeof store !== 'object' || !Array.isArray(store.incidents)) {
       return { records: [], storeUnavailable: true };
     }
-    return { records: store.incidents, storeUnavailable: false, content: store.contentBySource };
+    // Retained reports can outlive their redistribution grant. A title or
+    // summary can combine sources, so dropping only the attribution is unsafe.
+    const records = store.incidents.filter((record: IncidentRecord) =>
+      record.sources.length > 0 && record.sources.every(src =>
+        getEuPublicSafetySource(src.source)?.rights?.commercialRedistribution === true));
+    return { records, storeUnavailable: false, content: store.contentBySource };
   } catch {
     return { records: [], storeUnavailable: true };
   }

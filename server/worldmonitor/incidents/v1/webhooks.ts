@@ -250,8 +250,9 @@ export async function verifyIncidentWebhookSignature(
 export function buildIncidentWebhookEventId(
   subscriptionId: string,
   change: Pick<IncidentChange, 'incidentId' | 'revision' | 'changeType' | 'changeKind' | 'reason'>,
+  sequence = 0,
 ): string {
-  const material = `${subscriptionId}:${change.incidentId}:${change.revision}:${change.changeType}:${change.changeKind}:${change.reason}`;
+  const material = `${subscriptionId}:${change.incidentId}:${change.revision}:${change.changeType}:${change.changeKind}:${change.reason}:${sequence}`;
   return `inc_evt_${hashString(material)}`;
 }
 
@@ -364,7 +365,7 @@ async function resolveSubscriptionCheckpoint(
       subscription.accessScope,
       nowMs,
     );
-    return { payload, entitlementChanged: false };
+    return { payload: { webhookSequence: 0, ...payload }, entitlementChanged: false };
   } catch (err) {
     if (!(err instanceof ValidationError)
       || !err.violations.some((v) => v.description.startsWith('CURSOR_ACCESS_MISMATCH'))) {
@@ -382,6 +383,7 @@ async function resolveSubscriptionCheckpoint(
     return {
       entitlementChanged: true,
       payload: {
+        webhookSequence: 0,
         ...decoded,
         accessHash: computeAccessScopeHash(subscription.accessScope),
       },
@@ -392,12 +394,13 @@ async function resolveSubscriptionCheckpoint(
 function buildEnvelopesFromChanges(
   subscription: IncidentWebhookSubscription,
   changes: readonly IncidentChange[],
+  sequence: number,
   nowMs: number,
 ): IncidentWebhookEnvelope[] {
   const recoveryFilter = buildRecoveryFilter(subscription.filter);
-  return changes.map((change) => {
+  return changes.map((change, index) => {
     const changeKind = normalizeChangeKind(change.changeType);
-    const eventId = buildIncidentWebhookEventId(subscription.subscriptionId, change);
+    const eventId = buildIncidentWebhookEventId(subscription.subscriptionId, change, sequence + index);
     const incident = changeKind === 'upsert' ? (change.incident ?? null) : null;
     const severity = incident?.severity && incident.severity !== 'unknown' ? incident.severity : 'medium';
     const eventTimestamp = change.updatedAt > 0 ? change.updatedAt : nowMs;
@@ -490,7 +493,7 @@ export async function buildIncidentWebhookEvents(
     nowMs,
   );
 
-  const events = buildEnvelopesFromChanges(subscription, result.changes, nowMs);
+  const events = buildEnvelopesFromChanges(subscription, result.changes, checkpointPayload.webhookSequence ?? 0, nowMs);
 
   return {
     events,
@@ -692,6 +695,10 @@ export async function deliverIncidentWebhookEvent(
 
   for (let attempt = 1; attempt <= policy.maxAttempts; attempt++) {
     const blocked = !subscription.state.enabled || subscription.state.revoked;
+    if (deps.stopAt !== undefined && now() >= deps.stopAt) {
+      lastError = 'deadline_exceeded';
+      break;
+    }
     if (blocked || (deps.reserveDelivery && !await deps.reserveDelivery())) {
       return {
         eventId: envelope.payload.eventId,
@@ -708,8 +715,11 @@ export async function deliverIncidentWebhookEvent(
     }
 
     const attemptStartMs = now();
+    if (deps.stopAt !== undefined && attemptStartMs >= deps.stopAt) {
+      lastError = 'deadline_exceeded';
+      break;
+    }
     const deliveryId = randomId();
-    deliveryIds.push(deliveryId);
     const headers = await buildIncidentWebhookHeaders({
       body,
       secret: subscription.signingSecret,
@@ -717,13 +727,19 @@ export async function deliverIncidentWebhookEvent(
       deliveryId,
     });
 
+    const remaining = Math.min(policy.timeoutMs, (deps.stopAt ?? Infinity) - now());
+    if (remaining <= 0) {
+      lastError = 'deadline_exceeded';
+      break;
+    }
+    deliveryIds.push(deliveryId);
     try {
       const response = await fetchImpl(subscription.webhookUrl, {
         method: 'POST',
         headers,
         body,
         redirect: 'manual',
-        signal: AbortSignal.timeout(policy.timeoutMs),
+        signal: AbortSignal.timeout(remaining),
       });
       lastStatus = response.status;
       if (response.ok) {
@@ -798,6 +814,7 @@ export async function deliverIncidentWebhookEvent(
         policy.maxBackoffMs,
         policy.initialBackoffMs * Math.pow(policy.backoffMultiplier, attempt - 1),
       );
+      if (deps.stopAt !== undefined && now() + backoffMs >= deps.stopAt) break;
       await sleep(backoffMs);
     }
   }
@@ -805,8 +822,8 @@ export async function deliverIncidentWebhookEvent(
   return {
     eventId: envelope.payload.eventId,
     incidentId: envelope.payload.incidentId,
-    attempts: policy.maxAttempts,
-    retries: policy.maxAttempts - 1,
+    attempts: deliveryIds.length,
+    retries: Math.max(0, deliveryIds.length - 1),
     delivered: false,
     disabledSubscription,
     lastStatus,
@@ -912,8 +929,10 @@ export async function dispatchIncidentWebhookCycle(
     }
 
     let batch;
+    let sequence: number;
     try {
       const { payload: checkpointPayload } = await resolveSubscriptionCheckpoint(active, evaluatedAt);
+      sequence = checkpointPayload.webhookSequence ?? 0;
       batch = await prepareIncidentChangeBatch(
         allRecords,
         checkpointPayload,
@@ -937,7 +956,7 @@ export async function dispatchIncidentWebhookCycle(
       continue;
     }
 
-    const events = buildEnvelopesFromChanges(active, batch.changes, evaluatedAt);
+    const events = buildEnvelopesFromChanges(active, batch.changes, sequence, evaluatedAt);
     if (events.length === 0) {
       const refreshedCheckpoint = await batch.encodeCheckpoint();
       checkpointAdvanced = true;
@@ -962,6 +981,8 @@ export async function dispatchIncidentWebhookCycle(
     }
 
     if (deliveredCount > 0) {
+      // Persist a terminal response even if storing the acknowledged prefix fails.
+      if (!active.state.enabled) await deps.saveProgress?.(active);
       const nextCheckpoint = await batch.encodeCheckpoint();
       checkpointAdvanced = true;
       active = { ...active, checkpoint: nextCheckpoint };

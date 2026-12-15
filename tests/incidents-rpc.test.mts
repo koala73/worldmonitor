@@ -42,6 +42,7 @@ import {
   type SourceCheckpointObservation,
 } from '../server/worldmonitor/incidents/v1/coverage.ts';
 import {
+  RedisIncidentDataSource,
   resetIncidentDataSource,
   resetIncidentSnapshotMemoForTests,
   setIncidentDataSource,
@@ -305,6 +306,30 @@ afterEach(() => {
 });
 
 describe('Incidents RPC — filters, geography, deduplication, and confidence', () => {
+  it('withholds seeded incidents if any source no longer has a redistribution grant', async (t) => {
+    const env = process.env;
+    process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'fixture', LOCAL_API_MODE: '' };
+    t.after(() => { process.env = env; });
+    const removed = { source: 'Removed publisher', url: 'https://removed.example/story' };
+    const incidents = [
+      makeIncident({ id: 'allowed' }),
+      makeIncident({ id: 'removed', sources: [removed] }),
+      makeIncident({ id: 'mixed', sources: [{ source: 'CERT-FR', url: 'https://www.cert.ssi.gouv.fr/story' }, removed] }),
+      makeIncident({ id: 'unattributed', sources: [] }),
+    ];
+    t.mock.method(globalThis, 'fetch', async (_url, init) => {
+      const commands: string[][] = JSON.parse(String(init.body));
+      return Response.json(commands.map(([command, ...keys]) => {
+        if (command === 'SMEMBERS') return { result: [] };
+        if (command === 'MGET') return { result: keys.map(() => null) };
+        return { result: JSON.stringify({ version: 1, incidents }) };
+      }));
+    });
+    const snapshot = await new RedisIncidentDataSource().loadSnapshot(BASE_NOW);
+    assert.equal(snapshot.storeUnavailable, false);
+    assert.deepEqual(snapshot.records.map(record => record.id), ['allowed']);
+  });
+
   it('enforces EU-27 membership vs European non-members (CH, NO, GB) and country intersections', async () => {
     const dataSource = makeDataSource({
       records: [

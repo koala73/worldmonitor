@@ -45,6 +45,8 @@ export interface SnapshotCursorPayload {
 }
 
 export interface SyncCheckpointPayload {
+  // Only webhook subscriptions need to distinguish repeat membership transitions.
+  readonly webhookSequence?: number;
   readonly v: 1;
   readonly kind: 'sync';
   readonly filterHash: string;
@@ -709,9 +711,11 @@ export async function prepareIncidentChangeBatch(
     ...(delta.record ? { incident: toProto(delta.record) } : {}),
   }));
 
+  let webhookSequence = checkpoint.webhookSequence;
   function applyDelivered(index: number): void {
     const delta = page[index];
     if (!delta) return;
+    if (webhookSequence !== undefined) webhookSequence++;
     const entry = current.get(delta.incidentId);
     if (entry) previous.set(delta.incidentId, entry);
     else previous.delete(delta.incidentId);
@@ -734,6 +738,7 @@ export async function prepareIncidentChangeBatch(
     return encodeOpaqueToken({
       v: 1,
       kind: 'sync',
+      ...(webhookSequence !== undefined ? { webhookSequence } : {}),
       filterHash: checkpoint.filterHash,
       accessHash: checkpoint.accessHash,
       watermarkUpdatedAt: nextWatermarkUpdatedAt,

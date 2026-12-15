@@ -250,7 +250,10 @@ export async function runCleanEnvironmentDemo() {
     });
     assert.equal(delivery.delivered, true);
 
-    const afterWebhook = await (await fetch(`${baseUrl}/api/map-state`, { signal: AbortSignal.timeout(10_000) })).json();
+    const stateResponse = await fetch(`${baseUrl}/api/map-state`, { signal: AbortSignal.timeout(10_000) });
+    assert.equal(stateResponse.status, 200);
+    const stateText = await stateResponse.text();
+    const afterWebhook = JSON.parse(stateText);
     assert.equal(afterWebhook.pinCount, 1);
     assert.equal(afterWebhook.geojson.features[0].id, 'inc-fr-paris');
 
@@ -263,12 +266,14 @@ export async function runCleanEnvironmentDemo() {
     assert.equal(recovered.pinCount, 1);
 
     // 4. Verify zero secret leakage in browser HTML, JSON state, or logs
-    const html = await (await fetch(`${baseUrl}/`, { signal: AbortSignal.timeout(10_000) })).text();
-    const stateText = JSON.stringify(recovered);
+    const htmlResponse = await fetch(`${baseUrl}/`, { signal: AbortSignal.timeout(10_000) });
+    assert.equal(htmlResponse.status, 200);
+    const html = await htmlResponse.text();
     const logsText = logs.join('\n');
     for (const secret of [SYNTHETIC_API_KEY, SYNTHETIC_WEBHOOK_SECRET]) {
       assert.equal(html.includes(secret), false, 'secret must not appear in browser HTML');
       assert.equal(stateText.includes(secret), false, 'secret must not appear in /api/map-state');
+      assert.equal(JSON.stringify(recovered).includes(secret), false, 'secret must not appear in /api/reconcile');
       assert.equal(logsText.includes(secret), false, 'secret must not appear in server logs');
     }
 
@@ -279,6 +284,8 @@ export async function runCleanEnvironmentDemo() {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  // Standalone fixture process only. Never sign demo cursors with production credentials.
+  process.env.INCIDENTS_CURSOR_SECRET = crypto.randomUUID();
   const result = await runCleanEnvironmentDemo();
   console.log(JSON.stringify({
     ok: true,

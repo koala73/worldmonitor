@@ -10,7 +10,7 @@ Runnable server-side map integration for World Monitor's Unified Public Safety I
 - Separate listing of `unknown` / `suppress_pin` / unlocated records without fabricating map coordinates.
 - Idempotent pin upsert and removal by `id` and monotonic `revision`.
 - Constant-time HMAC-SHA256 webhook signature verification (`X-WM-Signature`, `X-WM-Timestamp`, `X-WM-Delivery-Id`).
-- Reconnect reconciliation via `GET /api/incidents/v1/list-incident-changes` using `recovery.checkpoint`, with automatic full-backfill fallback when a checkpoint expires.
+- Reconnect reconciliation via `GET /api/incidents/v1/list-incident-changes` using the map’s own REST checkpoint. The map keeps webhook recovery metadata separately and runs a full backfill when its checkpoint expires.
 - Distinct coverage banners for `quiet` (healthy with 0 incidents), `degraded` (`partial`), `stale`, `unavailable` (`outage` / `upstreamUnavailable`), and `unsupported`.
 
 ## Clean-environment fixture demo (no API key required)
@@ -30,3 +30,5 @@ node examples/incident-map/server.mjs
 ```
 
 Then open `http://127.0.0.1:8787` in a browser. Configure your webhook receiver URL as `https://<your-host>/webhooks/incidents` in [notification settings](https://www.worldmonitor.app/dashboard?settings=notifications).
+
+Install the signing secret returned at registration as `WORLDMONITOR_WEBHOOK_SECRET` on the receiver. Enable the notification rule, select the `webhook` channel, and explicitly include `incident_update` in `eventTypes`. See the [incident webhook setup instructions](../../docs/api-notifications.mdx#incident-update-webhooks).
