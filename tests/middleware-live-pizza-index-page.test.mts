@@ -3,18 +3,24 @@ import assert from 'node:assert/strict';
 
 import middleware from '../middleware';
 import { isPublicSharedRpcRequest } from '../src/shared/public-rpc-cache.ts';
-import { MAX_PUBLISHED_PIZZA_INDEX_AGE_MS, renderPizzaIndexSection } from '../scripts/live-pages/pentagon-pizza-index.mjs';
+import { PIZZINT_LEVEL_LABELS } from '../scripts/crawlable-live-tools.mjs';
+import { MAX_PUBLISHED_PIZZA_INDEX_AGE_MS, pizzaIndexLiveMeta, renderPizzaIndexSection } from '../scripts/live-pages/pentagon-pizza-index.mjs';
 
 const PAGE_URL = 'https://www.worldmonitor.app/blog/glossary/pentagon-pizza-index/';
 const BUILT_URL = `${PAGE_URL}?wm-built=1`;
 const STATUS_BASE = 'https://www.worldmonitor.app/api/intelligence/v1/get-pizzint-status';
 const START = '<!--wm-live:pentagon-pizza-index-->';
 const END = '<!--/wm-live:pentagon-pizza-index-->';
+const STATIC_TITLE = 'Pentagon Pizza Index: Live Tracker &amp; Method | World Monitor';
+const STATIC_DESC = 'Live Pentagon Pizza Index: the current DEFCON-style level from pizza-shop busyness near the Pentagon, how the index is scored, and why it is not a forecast.';
 
 // The blog build ships the loading state when no reading is published, and
-// the dated published reading when one is.
-function builtPage(liveSection: string = renderPizzaIndexSection(null)): string {
-  return `<!doctype html><html><body><main>
+// the dated published reading when one is. Head tags match blog-site/src/layouts/Base.astro.
+function builtPage(liveSection: string = renderPizzaIndexSection(null), { withHead = true } = {}): string {
+  const head = withHead
+    ? `<head><meta charset="UTF-8"><title>${STATIC_TITLE}</title><meta name="description" content="${STATIC_DESC}"><link rel="canonical" href="${PAGE_URL}"><meta property="og:title" content="${STATIC_TITLE}"><meta property="og:description" content="${STATIC_DESC}"><meta name="twitter:title" content="${STATIC_TITLE}"><meta name="twitter:description" content="${STATIC_DESC}"></head>`
+    : '';
+  return `<!doctype html><html>${head}<body><main>
 <h1>Pentagon Pizza Index</h1>
 <p>The definition.</p>
 ${liveSection}
@@ -123,6 +129,16 @@ describe('live Pentagon Pizza Index page HTML', () => {
     assert.match(live, /data-live-fallback hidden/);
     assert.match(html, /<section class="faq">FAQ<\/section>/, 'the rest of the page is untouched');
 
+    const expectedTitle = 'Pentagon Pizza Index: Level 3 (Elevated Activity)';
+    const expectedDesc = 'Pentagon Pizza Index at Level 3 (Elevated Activity): live busyness at pizza venues near the Pentagon vs usual, how it is scored, and why it is not a forecast.';
+    assert.equal(html.match(/<title>([^<]+)<\/title>/)?.[1], expectedTitle);
+    assert.equal(html.match(/<meta name="description" content="([^"]+)"/)?.[1], expectedDesc);
+    assert.equal(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1], expectedTitle);
+    assert.equal(html.match(/<meta property="og:description" content="([^"]+)"/)?.[1], expectedDesc);
+    assert.equal(html.match(/<meta name="twitter:title" content="([^"]+)"/)?.[1], expectedTitle);
+    assert.equal(html.match(/<meta name="twitter:description" content="([^"]+)"/)?.[1], expectedDesc);
+    assert.match(html, new RegExp(`<link rel="canonical" href="${PAGE_URL}">`));
+
     assert.ok(calls.includes(BUILT_URL), 'the built page is fetched under its own cache key');
     const statusCall = calls.find((url) => url.startsWith(STATUS_BASE));
     assert.ok(statusCall && isPublicSharedRpcRequest(statusCall), `the reading is the anonymous public shape: ${statusCall}`);
@@ -163,9 +179,18 @@ describe('live Pentagon Pizza Index page HTML', () => {
       const { html } = await serve(status, builtPage(published(MAX_PUBLISHED_PIZZA_INDEX_AGE_MS + 60_000)));
       assert.equal(section(html), renderPizzaIndexSection(null));
       assert.doesNotMatch(html, /data-published-reading|Above Normal/);
+      assert.equal(html.match(/<title>([^<]+)<\/title>/)?.[1], STATIC_TITLE, 'keeps static glossary title on fallback');
+      assert.equal(html.match(/<meta name="description" content="([^"]+)"/)?.[1], STATIC_DESC, 'keeps static glossary description on fallback');
       assert.match(html, /<section class="faq">FAQ<\/section>/, 'the rest of the page is untouched');
     });
   }
+
+  it('fails open and still swaps the live section when expected head tags are missing', async () => {
+    const { response, html } = await serve(() => Response.json(statusPayload()), builtPage(renderPizzaIndexSection(null), { withHead: false }));
+    assert.equal(response.headers.get('x-wm-live-page'), 'pentagon-pizza-index');
+    assert.match(section(html), /<strong data-pizzint-level>3<\/strong>/);
+    assert.doesNotMatch(html, /<title>/);
+  });
 
   it('leaves the inner fetch, HEAD and other glossary pages on the static path', async () => {
     const calls = stubFetch(route(() => Response.json(statusPayload())));
@@ -186,5 +211,33 @@ describe('Pizza Index status public shape', () => {
     assert.equal(isPublicSharedRpcRequest(`${STATUS_BASE}?public=1&public=1`), false);
     assert.equal(isPublicSharedRpcRequest(STATUS_BASE), false);
     assert.equal(isPublicSharedRpcRequest(`${STATUS_BASE}?public=1`, 'POST'), false);
+  });
+});
+
+describe('pizzaIndexLiveMeta', () => {
+  it('builds bounded live title and description for every labelled level', () => {
+    for (const [level, label] of Object.entries(PIZZINT_LEVEL_LABELS)) {
+      const meta = pizzaIndexLiveMeta({
+        available: true,
+        level,
+        label,
+        updatedAt: Date.now(),
+        venues: [],
+      });
+      assert.ok(meta, `level ${level} returns live meta`);
+      assert.equal(meta!.title, `Pentagon Pizza Index: Level ${level} (${label})`);
+      assert.ok(meta!.title.length <= 60, `level ${level} title length ${meta!.title.length}`);
+      assert.ok(meta!.description.length >= 120 && meta!.description.length <= 160, `level ${level} desc length ${meta!.description.length}`);
+      assert.match(meta!.description, /not a forecast\.$/, `level ${level} description is not truncated`);
+      assert.equal(meta!.title.includes('\u2014'), false);
+      assert.equal(meta!.description.includes('\u2014'), false);
+    }
+  });
+
+  it('returns null for missing, mismatched, unknown, or inherited levels', () => {
+    assert.equal(pizzaIndexLiveMeta(null), null);
+    assert.equal(pizzaIndexLiveMeta({ available: true, level: '3', label: 'Normal Activity', updatedAt: 0, venues: [] }), null);
+    assert.equal(pizzaIndexLiveMeta({ available: true, level: '6', label: 'Elevated Activity', updatedAt: 0, venues: [] }), null);
+    assert.equal(pizzaIndexLiveMeta({ available: true, level: 'constructor', label: String(Object.prototype.constructor), updatedAt: 0, venues: [] }), null);
   });
 });

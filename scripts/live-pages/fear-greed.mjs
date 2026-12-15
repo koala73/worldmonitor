@@ -28,6 +28,10 @@ function round1(value) {
   return Math.round(value * 10) / 10;
 }
 
+function round2(value) {
+  return Math.round(value * 100) / 100;
+}
+
 export function fearGreedRecord(payload, now = Date.now()) {
   const score = finiteNumber(payload?.compositeScore);
   if (score === null || score < 0 || score > 100 || !payload?.compositeLabel) {
@@ -48,6 +52,7 @@ export function fearGreedRecord(payload, now = Date.now()) {
     })
     .filter(Boolean);
   const cnnScore = finiteNumber(payload.cnnFearGreed);
+  const cnnLabel = typeof payload.cnnLabel === 'string' ? payload.cnnLabel.trim() : '';
   const aaiiBull = finiteNumber(payload.aaiiBull);
   const aaiiBear = finiteNumber(payload.aaiiBear);
   // The handler sends vix: 0 when VIX is unavailable.
@@ -58,16 +63,19 @@ export function fearGreedRecord(payload, now = Date.now()) {
     label: String(payload.compositeLabel),
     previousScore: finiteNumber(payload.previousScore),
     categories,
-    cnn: cnnScore !== null && cnnScore > 0 && payload.cnnLabel ? { score: cnnScore, label: String(payload.cnnLabel) } : null,
+    cnn: cnnScore !== null && cnnScore > 0 && cnnScore <= 100 && cnnLabel ? { score: round1(cnnScore), label: cnnLabel } : null,
     aaii: aaiiBull !== null && aaiiBear !== null && aaiiBull + aaiiBear > 0 ? { bull: round1(aaiiBull), bear: round1(aaiiBear) } : null,
-    vix: vix !== null && vix > 0 ? vix : null,
+    vix: vix !== null && vix > 0 ? round2(vix) : null,
   };
 }
 
 function answerText(record) {
   if (!record) return 'World Monitor has no current Fear & Greed reading. The seeded index is older than 24 hours or unavailable.';
-  const parts = [`As of ${formatStaticDateTime(record.asOf)}, the World Monitor Fear & Greed Index reads ${record.score} out of 100, which is ${record.label}.`];
-  if (record.cnn) parts.push(`CNN's Fear & Greed Index reads ${record.cnn.score} (${record.cnn.label}).`);
+  // CNN first: it is the reading most searchers came for; the proprietary
+  // composite second, so the snippet stops contradicting the SERP.
+  const parts = record.cnn
+    ? [`As of ${formatStaticDateTime(record.asOf)}, CNN's Fear & Greed Index reads ${record.cnn.score} (${record.cnn.label}), and the World Monitor Fear & Greed Index reads ${record.score} out of 100, which is ${record.label}.`]
+    : [`As of ${formatStaticDateTime(record.asOf)}, the World Monitor Fear & Greed Index reads ${record.score} out of 100, which is ${record.label}.`];
   if (record.aaii) parts.push(`The latest AAII survey shows ${record.aaii.bull}% bullish and ${record.aaii.bear}% bearish.`);
   return parts.join(' ');
 }
@@ -105,8 +113,8 @@ ${cnnX !== null ? `            <circle cx="${cnnX.toFixed(1)}" cy="25" r="5" fil
 function bodyHtml(record) {
   if (!record) return '        <p class="tool-note">Open the live dashboard for the latest market sentiment panels.</p>';
   const metrics = [
-    metric('World Monitor index', String(record.score), record.label),
     record.cnn ? metric('CNN Fear & Greed', String(record.cnn.score), record.cnn.label) : '',
+    metric('World Monitor index', String(record.score), record.label),
     record.aaii ? metric('AAII bullish / bearish', `${record.aaii.bull}% / ${record.aaii.bear}%`) : '',
     record.vix !== null ? metric('VIX', String(record.vix)) : '',
   ].filter(Boolean).join('\n');
@@ -134,19 +142,29 @@ export const fearGreedPage = Object.freeze({
   title: 'Fear & Greed Index Today: Live Sentiment | World Monitor',
   h1: 'Fear & Greed Index today',
   question: 'What is the Fear & Greed Index today?',
-  description: 'Today\'s stock market Fear & Greed reading: World Monitor\'s ten-category composite beside CNN\'s index and the AAII sentiment survey, updated live.',
-  publishedDescription: 'Stock market Fear & Greed reading: World Monitor\'s ten-category composite beside CNN\'s index and the AAII sentiment survey, from the latest published reading.',
+  description: 'Today\'s Fear & Greed Index: CNN\'s stock reading beside World Monitor\'s ten-category composite and the AAII sentiment survey, updated live.',
+  publishedDescription: 'Fear & Greed Index readings: CNN\'s stock index beside World Monitor\'s ten-category composite and the AAII sentiment survey, latest published.',
   dashboardPanel: 'Fear & Greed',
   record: fearGreedRecord,
   liveMeta(record) {
     if (!record) return null;
-    const primary = `Fear & Greed Index: ${record.score} (${record.label}) | World Monitor`;
-    const title = primary.length <= 60
-      ? primary
-      : `Fear & Greed Today: ${record.score} (${record.label}) | World Monitor`.slice(0, 60);
-    const cnnClause = record.cnn ? `; CNN reads ${record.cnn.score} (${record.cnn.label})` : '';
+    // Lead with CNN, the number the bare query is mostly searching for
+    // (crypto is the other half; no crypto reading in this payload yet).
+    const candidates = record.cnn
+      ? [
+        `Fear & Greed Index Today: CNN ${record.cnn.score} (${record.cnn.label}), WM ${record.score}`,
+        `Fear & Greed Today: CNN ${record.cnn.score} (${record.cnn.label}), WM ${record.score}`,
+        `Fear & Greed Today: CNN ${record.cnn.score} (${record.cnn.label}) | World Monitor`,
+      ]
+      : [
+        `Fear & Greed Index: ${record.score} (${record.label}) | World Monitor`,
+        `Fear & Greed Today: ${record.score} (${record.label}) | World Monitor`,
+      ];
+    const title = (candidates.find((candidate) => candidate.length <= 60) ?? candidates.at(-1)).slice(0, 60);
     const vixClause = record.vix !== null ? ` VIX ${record.vix}.` : '';
-    const description = `Today's Fear & Greed Index is ${record.score}/100 (${record.label})${cnnClause}.${vixClause} Live 10-category composite & AAII survey.`.slice(0, 160);
+    const description = (record.cnn
+      ? `Fear & Greed Index today: CNN reads ${record.cnn.score} (${record.cnn.label}); World Monitor composite ${record.score} (${record.label}).${vixClause} Live 10-category breakdown & AAII survey.`
+      : `Today's stock market Fear & Greed Index is ${record.score}/100 (${record.label}).${vixClause} Live 10-category composite covering volatility, breadth & AAII survey.`).slice(0, 160);
     return { title, description };
   },
   renderSection(record, { live }) {
