@@ -46,6 +46,45 @@ async function web(failure: number | 'network', abort?: AbortController) {
   return fetch;
 }
 
+describe('digest rate-limit retry', () => {
+  it.each([
+    [429, 'degraded', '5'],
+    [503, 'normal', '5'],
+    [503, 'degraded', 'invalid'],
+    [503, 'degraded', '120'],
+  ] as const)('passes through %i %s with Retry-After %s', async (status, mode, delay) => {
+    const { retryDegradedDigest } = await import('@/services/digest-retry');
+    const response = new Response(null, { status, headers: { 'X-RateLimit-Mode': mode, 'Retry-After': delay } });
+    const read = vi.fn();
+    expect(await retryDegradedDigest(response, new AbortController().signal, read)).toBe(response);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('uses the supplied delay and returns a second denial without another wait', async () => {
+    const { retryDegradedDigest } = await import('@/services/digest-retry');
+    vi.useFakeTimers();
+    const response = new Response(null, { status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '7' } });
+    const read = vi.fn().mockResolvedValue(response);
+    const pending = retryDegradedDigest(response, new AbortController().signal, read);
+    await vi.advanceTimersByTimeAsync(6999);
+    expect(read).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toBe(response);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the wait with the original deadline', async () => {
+    const { retryDegradedDigest } = await import('@/services/digest-retry');
+    const response = new Response(null, { status: 503, headers: { 'X-RateLimit-Mode': 'degraded' } });
+    const controller = new AbortController();
+    const read = vi.fn();
+    const pending = retryDegradedDigest(response, controller.signal, read);
+    controller.abort();
+    await expect(pending).rejects.toBe(controller.signal.reason);
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
 describe('web generic fallback', () => {
   for (const form of ['relative', 'absolute', 'url', 'request', 'api-url', 'api-request'] as const) {
     for (const failure of [502, 503, 'network'] as const) {
@@ -106,6 +145,14 @@ describe('web generic fallback', () => {
       expect(new Headers(init?.headers).get('X-Test')).toBe('retained');
     }
   });
+  it('leaves a degraded digest response to the digest retry instead of immediately switching origins', async () => {
+    const native = await web(503);
+    const busy = new Response(null, { status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' } });
+    native.mockResolvedValueOnce(busy);
+    expect(await window.fetch('/api/news/v1/list-feed-digest?variant=full&lang=en&public=1')).toBe(busy);
+    expect(native).toHaveBeenCalledTimes(1);
+  });
+
   it('retains explicit billing denial retry for POST', async () => {
     vi.useFakeTimers();
     const native = await web(503);
@@ -119,6 +166,25 @@ describe('web generic fallback', () => {
 });
 
 describe('desktop generic recovery', () => {
+  it('does not immediately fall back to the cloud on a degraded digest even with a valid key', async () => {
+    vi.stubGlobal('__TAURI_INTERNALS__', {});
+    vi.doMock('@/services/runtime-config', () => ({
+      secretsReady: Promise.resolve(),
+      getSecretState: () => ({ present: true, valid: true }),
+    }));
+    try {
+      const native = vi.fn(async () => new Response('cloud'));
+      window.fetch = native;
+      const busy = new Response(null, { status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' } });
+      proxy.mockResolvedValue(busy);
+      (await import('@/services/runtime')).installRuntimeFetchPatch();
+      expect(await window.fetch('/api/news/v1/list-feed-digest?variant=full&lang=en&public=1')).toBe(busy);
+      expect(native).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('@/services/runtime-config');
+    }
+  });
+
   for (const form of ['relative', 'url', 'request'] as const) {
     for (const failure of [502, 'network'] as const) {
       it(`does not replay POST ${form} after ${failure}`, async () => {
