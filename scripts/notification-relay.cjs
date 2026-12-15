@@ -464,6 +464,11 @@ async function getUserTier(userId) {
 
 const RELAY_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-webhook-cap';
 
+function quotaSignal(budget, timeoutMs = 10_000) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return budget ? AbortSignal.any([budget, timeout]) : timeout;
+}
+
 /**
  * Resolves the user's UTC-day custom webhook delivery limit (Pro: 25,
  * Pro Business: 50, API Starter: 500, API Business / Enterprise default: 5,000;
@@ -471,11 +476,12 @@ const RELAY_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-webhook-cap';
  * branch so non-webhook channels (Telegram, Slack, Discord, Teams, Email,
  * Web Push) make zero extra Redis/Convex calls.
  */
-async function getUserWebhookDailyLimit(userId, userTier) {
+async function getUserWebhookDailyLimit(userId, userTier, budget) {
   if (!Number.isFinite(Number(userTier)) || Number(userTier) < 1) return 0;
+  const quotaRedis = (...args) => upstashRequest(args, { signal: quotaSignal(budget) });
   const cacheKey = `${RELAY_WEBHOOK_CAP_CACHE_PREFIX}:${userId}`;
   try {
-    const cached = await upstashRest('GET', cacheKey);
+    const cached = await quotaRedis('GET', cacheKey);
     if (cached === 'unlimited') return null;
     if (cached !== null && cached !== undefined) {
       const parsed = Number(cached);
@@ -490,24 +496,24 @@ async function getUserWebhookDailyLimit(userId, userTier) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
       body: JSON.stringify({ userId }),
-      signal: AbortSignal.timeout(5000),
+      signal: quotaSignal(budget, 5000),
     });
     if (!res.ok) {
-      await upstashRest('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
+      await quotaRedis('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
       return fallback;
     }
     const data = await res.json();
     if (data?.webhookDeliveriesPerDay === null) {
-      await upstashRest('SET', cacheKey, 'unlimited', 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
+      await quotaRedis('SET', cacheKey, 'unlimited', 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
       return null;
     }
     const resolved = isValidDailyCap(data?.webhookDeliveriesPerDay)
       ? data.webhookDeliveriesPerDay
       : resolveDailyDeliveryLimitByTier(data?.tier ?? userTier);
-    await upstashRest('SET', cacheKey, String(resolved), 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
+    await quotaRedis('SET', cacheKey, String(resolved), 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
     return resolved;
   } catch {
-    await upstashRest('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
+    await quotaRedis('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
     return fallback;
   }
 }
@@ -517,7 +523,7 @@ const RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT = [
   "return redis.call('DECR', KEYS[1])",
 ].join(' ');
 
-async function evalWebhookCounter(script, counterKey, ...args) {
+async function evalWebhookCounter(budget, script, counterKey, ...args) {
   const res = await fetch(UPSTASH_URL, {
     method: 'POST',
     headers: {
@@ -526,7 +532,7 @@ async function evalWebhookCounter(script, counterKey, ...args) {
       'User-Agent': 'worldmonitor-relay/1.0',
     },
     body: JSON.stringify(['EVAL', script, '1', counterKey, ...args]),
-    signal: AbortSignal.timeout(10_000),
+    signal: quotaSignal(budget),
   });
   if (!res.ok) throw new Error(`Upstash EVAL HTTP ${res.status}`);
   const data = await res.json();
@@ -545,8 +551,8 @@ async function evalWebhookCounter(script, counterKey, ...args) {
  * on transient Redis errors so retry-capable callers (e.g. tripwires) can retry
  * instead of silently dropping the alert.
  */
-async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) {
-  const limit = await getUserWebhookDailyLimit(userId, userTier);
+async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now(), budget) {
+  const limit = await getUserWebhookDailyLimit(userId, userTier, budget);
   if (limit === null) return { allowed: true, unavailable: false, limit: null, count: null };
   if (!isValidDailyCap(limit) || limit <= 0) return { allowed: false, unavailable: false, limit: 0, count: 0 };
   const counterKey = webhookDailyCounterKey(
@@ -555,7 +561,7 @@ async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) 
     utcDayKey(nowMs),
   );
   try {
-    const count = await evalWebhookCounter(RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey, String(limit), String(DAILY_COUNTER_TTL_SECONDS));
+    const count = await evalWebhookCounter(budget, RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey, String(limit), String(DAILY_COUNTER_TTL_SECONDS));
     if (Number.isFinite(count) && count > 0) {
       // Only for an unsent attempt. Never replay an ambiguous decrement.
       let released = false;
@@ -563,7 +569,7 @@ async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) 
         if (released) return;
         released = true;
         try {
-          await evalWebhookCounter(RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey);
+          await evalWebhookCounter(budget, RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey);
         } catch {
           console.warn('[relay] Could not release unused webhook daily slot');
         }

@@ -555,8 +555,11 @@ it('keeps a removal ahead of a pending changes page until a later REST observati
   const pending = store.reconcile(() => gate.promise, list, {}, now);
   deliverChange(store, now, { eventId: 'remove', incidentId: incident.id, changeKind: 'remove', revision: 1 });
   gate.resolve(page);
-  assert.equal((await pending).pinCount, 0);
-  assert.equal((await store.reconcile(async () => page, list, {}, now)).pinCount, 1);
+  const state = await pending;
+  assert.equal(state.pinCount, 0);
+  assert.equal(state.syncMode, 'reconcile_incomplete');
+  assert.equal(store.checkpoint, 'initial');
+  assert.equal((await store.reconcile(async () => assert.fail('must reload snapshot'), list, {}, now)).pinCount, 1);
 });
 
 it('automatically confirms equal-revision webhook re-entry against a fresh snapshot', async () => {

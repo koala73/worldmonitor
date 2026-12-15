@@ -655,10 +655,17 @@ export class IncidentMapStore {
         }
         for (const change of page.changes ?? []) {
           if (change.changeType === 'upsert' && change.incident) {
-            this.upsertIncident(change.incident, !removed.has(change.incident.id));
+            // This page may predate a signed removal. Its checkpoint would
+            // suppress re-entry at the same revision, so require a snapshot.
+            if (removed.has(change.incident.id)) this.needsBackfill = true;
+            else this.upsertIncident(change.incident, true);
           } else {
             this.removeIncident(change.incidentId, change.revision ?? 0);
           }
+        }
+        if (this.needsBackfill) {
+          this.syncMode = 'reconcile_incomplete';
+          return this.getPublicState(nowMs);
         }
         const nextCheckpoint = page.nextCheckpoint || '';
         const done = Boolean(page.caughtUp) && !page.hasMore;

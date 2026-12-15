@@ -115,14 +115,17 @@ export async function runIncidentWebhookDispatch(opts = {}) {
         await saveProgress(sub);
         return;
       }
-      const stopAt = Math.min(deadline, now() + 30_000);
+      // Leave the last second for a one-shot refund if quota arrives too late.
+      const ruleDeadline = Math.min(deadline, now() + 30_000);
+      const stopAt = ruleDeadline - 1_000;
+      const budget = AbortSignal.timeout(Math.max(0, ruleDeadline - now()));
       const result = await dispatchIncidentWebhookCycle([sub], snapshot, {
         now, sleep: opts.sleep, retryPolicy: opts.retryPolicy ?? { maxAttempts: 1 },
         stopAt,
         fetchImpl: opts.fetchImpl ?? postWebhook,
         reserveDelivery: opts.loadSubscriptions ? undefined : async () => {
           const { tryReserveRelayWebhookSlot } = require('./notification-relay.cjs');
-          return tryReserveRelayWebhookSlot(sub.userId, sub.accessScope.tier);
+          return tryReserveRelayWebhookSlot(sub.userId, sub.accessScope.tier, now(), budget);
         },
         saveProgress: opts.saveSubscriptions ? undefined : saveProgress,
       });
