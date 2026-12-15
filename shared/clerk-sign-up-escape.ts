@@ -26,12 +26,15 @@ export const SIGN_IN_CODE_SUBTITLE = 'Enter the code sent to your email.';
 
 export const CODE_HINT_DELAY_MS = 45_000;
 
+const CODE_HINT_ATTR = 'data-wm-code-hint';
+const CLERK_RESEND_BUTTON_SELECTOR = '.cl-formResendCodeLink';
+
 interface CodeCardEscape {
   readonly cardClass: string;
   readonly attr: string;
   readonly prompt: string;
   readonly action: string;
-  readonly troubleshootingSubtitle: string;
+  readonly troubleshootingHint: string;
 }
 
 const SIGN_UP_CARD_ESCAPE: CodeCardEscape = {
@@ -39,7 +42,7 @@ const SIGN_UP_CARD_ESCAPE: CodeCardEscape = {
   attr: 'data-wm-sign-in-escape',
   prompt: 'Already have an account? ',
   action: 'Sign in',
-  troubleshootingSubtitle: 'Enter the code sent to your email. No code yet? This email may already have an account: use Sign in below.',
+  troubleshootingHint: 'No code yet? This email may already have an account — use Sign in below.',
 };
 
 const SIGN_IN_CARD_ESCAPE: CodeCardEscape = {
@@ -47,15 +50,31 @@ const SIGN_IN_CARD_ESCAPE: CodeCardEscape = {
   attr: 'data-wm-sign-up-escape',
   prompt: 'New here? ',
   action: 'Create an account',
-  troubleshootingSubtitle: 'Enter the code sent to your email. No code yet? This email may not have an account yet: use Create an account below.',
+  troubleshootingHint: 'No code yet? This email may not have an account yet — use Create an account below.',
 };
 
 function buildEscape(doc: Document, escape: CodeCardEscape, onAction: () => void): HTMLElement {
+  const container = doc.createElement('div');
+  container.setAttribute(escape.attr, '');
+  container.style.margin = '16px 0 0';
+  container.style.textAlign = 'center';
+  container.style.fontSize = '13px';
+
+  // Mount the live region empty so screen readers announce the hint when it
+  // populates after the delay or a Resend click, without mutating Clerk's
+  // React-owned `.cl-headerSubtitle` node.
+  const hint = doc.createElement('p');
+  hint.setAttribute(CODE_HINT_ATTR, '');
+  hint.setAttribute('role', 'status');
+  hint.setAttribute('aria-live', 'polite');
+  hint.style.margin = '0';
+  hint.style.fontSize = '12px';
+  hint.style.lineHeight = '1.4';
+  hint.style.opacity = '0.85';
+  container.append(hint);
+
   const row = doc.createElement('p');
-  row.setAttribute(escape.attr, '');
-  row.style.margin = '16px 0 0';
-  row.style.textAlign = 'center';
-  row.style.fontSize = '13px';
+  row.style.margin = '0';
   row.append(doc.createTextNode(escape.prompt));
 
   const button = doc.createElement('button');
@@ -74,7 +93,8 @@ function buildEscape(doc: Document, escape: CodeCardEscape, onAction: () => void
     onAction();
   });
   row.append(button);
-  return row;
+  container.append(row);
+  return container;
 }
 
 /**
@@ -105,22 +125,55 @@ function installCodeCardEscape(
   const cardClass = escape.cardClass;
   const cardSelector = `.${cardClass}`;
   const rowSelector = `[${escape.attr}]`;
+  const hintSelector = `:scope > ${rowSelector} [${CODE_HINT_ATTR}]`;
   const cards = new Map<Element, { timer: ReturnType<typeof setTimeout> | null; expired: boolean }>();
+  const isInnermostCodeCard = (card: Element): boolean =>
+    card.isConnected
+    && card.classList.contains(cardClass)
+    && card.getElementsByClassName(cardClass).length === 0;
+  const clearHint = (card: Element): void => {
+    const hint = card.querySelector<HTMLElement>(hintSelector);
+    if (!hint) return;
+    if (hint.textContent) hint.textContent = '';
+    if (hint.style.marginBottom) hint.style.marginBottom = '';
+  };
   const forgetCard = (card: Element): void => {
     const state = cards.get(card);
-    if (state?.timer) clearTimeout(state.timer);
+    if (state?.timer !== null && state?.timer !== undefined) clearTimeout(state.timer);
     cards.delete(card);
+    clearHint(card);
   };
   const showHint = (card: Element): void => {
-    const subtitle = card.querySelector('.cl-headerSubtitle');
-    if (subtitle && subtitle.textContent !== escape.troubleshootingSubtitle) {
-      subtitle.textContent = escape.troubleshootingSubtitle;
+    const hint = card.querySelector<HTMLElement>(hintSelector);
+    if (!hint) return;
+    if (hint.textContent !== escape.troubleshootingHint) {
+      hint.textContent = escape.troubleshootingHint;
     }
+    if (hint.style.marginBottom !== '8px') {
+      hint.style.marginBottom = '8px';
+    }
+  };
+  const escalateCard = (card: Element): void => {
+    let state = cards.get(card);
+    if (!state) {
+      state = { timer: null, expired: false };
+      cards.set(card, state);
+    }
+    if (state.timer !== null) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+    state.expired = true;
+    showHint(card);
   };
   const removeOwnRow = (el: Element): void => {
     for (const row of el.querySelectorAll(`:scope > ${rowSelector}`)) row.remove();
   };
   const decorateCard = (card: Element): void => {
+    if (!card.isConnected) {
+      forgetCard(card);
+      return;
+    }
     // Clerk also puts the class on an ancestor of the card. Only the innermost
     // match is the card; decorating both renders a second row.
     if (card.getElementsByClassName(cardClass).length > 0) {
@@ -135,19 +188,34 @@ function installCodeCardEscape(
       const current = state;
       current.timer = setTimeout(() => {
         current.timer = null;
-        if (cards.get(card) !== current || !card.isConnected) return;
+        if (cards.get(card) !== current) return;
+        if (!isInnermostCodeCard(card)) {
+          forgetCard(card);
+          return;
+        }
         current.expired = true;
         showHint(card);
       }, CODE_HINT_DELAY_MS);
     }
+    if (!card.querySelector(`:scope > ${rowSelector}`)) {
+      card.append(buildEscape(doc, escape, onAction));
+      onShown?.();
+    }
     if (state.expired) showHint(card);
-    if (card.querySelector(rowSelector)) return;
-    card.append(buildEscape(doc, escape, onAction));
-    onShown?.();
   };
   const decorateTree = (root: Element): void => {
     if (root.classList.contains(cardClass)) decorateCard(root);
     for (const card of root.getElementsByClassName(cardClass)) decorateCard(card);
+  };
+  const onDocumentClick = (event: Event): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const resend = target.closest(CLERK_RESEND_BUTTON_SELECTOR);
+    if (!resend) return;
+    if ((resend as HTMLButtonElement).disabled || resend.getAttribute('aria-disabled') === 'true') return;
+    const card = resend.closest(cardSelector);
+    if (!card || !isInnermostCodeCard(card)) return;
+    escalateCard(card);
   };
   // A card enters inside an added subtree, or by a class change on an element
   // already present. Clerk can also replace a mounted card's children, which
@@ -177,14 +245,16 @@ function installCodeCardEscape(
         if (node instanceof Element) decorateTree(node);
       }
     }
-    // Unmounted cards should not retain a timer or an expired hint if reused.
+    // Unmounted or demoted cards should not retain a timer or an expired hint if reused.
     for (const card of cards.keys()) {
-      if (!card.isConnected || !card.classList.contains(cardClass)) forgetCard(card);
+      if (!isInnermostCodeCard(card)) forgetCard(card);
     }
   });
+  doc.addEventListener('click', onDocumentClick, true);
   observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   decorateTree(doc.documentElement);
   return () => {
+    doc.removeEventListener('click', onDocumentClick, true);
     observer.disconnect();
     for (const card of cards.keys()) forgetCard(card);
     for (const row of doc.querySelectorAll(rowSelector)) row.remove();
