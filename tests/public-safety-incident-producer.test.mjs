@@ -371,3 +371,12 @@ test('recovered source retains a bounded gap and uses eligible evidence instead 
   assert.deepEqual(coverage.unavailableIntervals, [{ from: now - 2 * hour, to: now, reason: 'source_unavailable:' + report.sourceId }]);
   assert.equal((await source.loadSnapshot(now)).records.length, 1);
 });
+
+test('excluded reports cannot refresh source coverage', async () => {
+  const excluded = { ...report, reportId: 'excluded', sourcePublishedAt: now - 1000,
+    canonicalUrl: 'https://www.ouest-france.fr/sports', title: 'Fausse alerte à la gare de Lyon à Paris' };
+  const only = await produceIncidents(reader([excluded]), now);
+  assert.deepEqual(only.store.contentBySource, {});
+  const mixed = await produceIncidents(reader([report, excluded]), now);
+  assert.equal(mixed.store.contentBySource[report.sourceId].publishedAt, report.sourcePublishedAt);
+});

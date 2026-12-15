@@ -22,6 +22,7 @@ import {
 } from '../server/worldmonitor/incidents/index.ts';
 import {
   EU27_COUNTRY_CODES,
+  isRecordRevoked,
   parseBoundingBox,
   parseListIncidentsFilter,
   parseRadiusFilter,
@@ -1574,21 +1575,16 @@ describe('Incidents RPC — access control, gateway HTTP integration, cursor sec
       sources: [
         {
           source: 'gdelt-news',
-          publisherFamily: 'revoked-fr.example.eu',
-          authority: 'news_report',
-          title: 'Secret FR Revoked Record',
-          originalUrl: 'https://revoked-fr.example.eu/hidden',
-          publishedAt: BASE_NOW - 10_000,
-          ingestedAt: BASE_NOW - 9_000,
-          language: 'fr',
-          isLowConfidenceSignal: false,
-          commercialRedistributionAllowed: true,
+          authority: 'local_media',
+          url: 'https://revoked-fr.example.eu/hidden',
         },
       ],
     });
+    const revokedOutside = new Set(['https://revoked-fr.example.eu/hidden']);
+    assert.ok(isRecordRevoked(outOfFilterRevoked, revokedOutside));
     const bulkDs = makeDataSource({
       records: [...bulkRecs, outOfFilterRevoked],
-      revokedUrls: new Set(['https://revoked-fr.example.eu/hidden']),
+      revokedUrls: revokedOutside,
       restrictedIncidentIds: new Set(),
       sourceObservations: makeHealthyObservations(['DE']),
       retentionDays: 30,

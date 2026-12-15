@@ -435,6 +435,14 @@ describe('redis-rest-proxy command gate', () => {
     }
   });
 
+  it('allows the incident producer to scan retained reports and publish under its lease', () => {
+    const gate = buildGate();
+    const scan = ['HSCAN', 'news:report-retention:v1:day:2026-12-13', '0', 'COUNT', '500'];
+    const publish = ['EVAL', SEED_LOCK_FENCED_PAIR_SCRIPT, '3', 'seed-lock:incidents:public-safety',
+      'incidents:public-safety:v1:store', 'incidents:public-safety:v1:reconcile-state', 'run', '120000', '{}', '{}', '7200'];
+    for (const command of [scan, publish]) assert.deepEqual(gate.commandForExecution(command), command);
+  });
+
   it('pins the runSeed lock renew and fenced-publish scripts by exact bytes', () => {
     // Every runSeed publish sends these through a self-hosted proxy (SM-122);
     // unpinned, the canonical and seed-meta writes of every seeder 403.
