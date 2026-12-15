@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { X509Certificate } from 'node:crypto';
-import { rootCertificates } from 'node:tls';
+import tls, { rootCertificates } from 'node:tls';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -300,8 +300,20 @@ describe('source discovery and publication boundary', () => {
     }
   });
 
-  it('pins Bangladesh intermediates and verifies issuer signatures against standard roots', () => {
+  it('routes the default NOS BiH fetch through TLS with the missing intermediate', async t => {
+    const stop = new Error('stop before opening a socket');
+    const connect = t.mock.method(tls, 'connect', () => { throw stop; });
+    await assert.rejects(fetchRegionalEnergyFeed('nosbih'), error => error.cause === stop);
+    const [options] = connect.mock.calls[0].arguments;
+    assert.equal(options.servername, 'www.nosbih.ba');
+    assert.notEqual(options.rejectUnauthorized, false);
+    const issuer = readFileSync(new URL('../scripts/data/regional-energy/nosbih-issuer.pem', import.meta.url), 'utf8');
+    assert.ok(options.ca?.includes(issuer));
+  });
+
+  it('pins regional energy intermediates and verifies issuer signatures against standard roots', () => {
     const fingerprints = {
+      nosbih: 'BF:BC:39:E9:FA:2B:84:C9:A9:23:37:E2:34:4E:E2:38:1D:8D:3D:3A:E8:EA:75:EF:4E:48:E5:80:7E:D8:0C:69',
       pgcb: '58:F0:F7:56:75:8E:93:FB:0B:6B:17:A3:6A:38:50:47:5D:68:BC:0D:6C:99:CB:E2:2A:1B:18:35:1C:89:FF:1F',
       petrobangla: '8C:54:C3:34:B6:6B:A4:E4:26:77:2A:F4:A3:F9:13:6C:19:A1:AE:C7:29:FD:B2:8C:53:5C:07:A5:A4:EF:22:E0',
     };
