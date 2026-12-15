@@ -14,6 +14,8 @@ import {
   evaluateCountryGate,
   haversineKm,
   matchCandidateToReference,
+  parseTimestampMs,
+  referenceIdentity,
 } from './eu-public-safety-benchmark.mjs';
 
 const PRECISE_PIN_LEVELS = new Set(['point', 'exact', 'street', 'address', 'city', 'locality']);
@@ -194,12 +196,6 @@ export function adaptProductionIncidentToBenchmarkCandidate(record) {
   return adapted;
 }
 
-function parseTimestampMs(value) {
-  if (value === null || value === undefined || value === '') return null;
-  const ms = typeof value === 'number' ? value : Date.parse(value);
-  return Number.isFinite(ms) ? ms : null;
-}
-
 function makeRatio(numerator, denominator) {
   return {
     numerator,
@@ -229,6 +225,7 @@ export function validateHoldoutSeparation(devReferenceSet, holdoutReferenceSet) 
 
   const devEvents = devReferenceSet?.events ?? [];
   const holdoutEvents = holdoutReferenceSet?.events ?? [];
+  const devIdentities = new Set(devEvents.map(referenceIdentity));
   const devIds = new Set(devEvents.map((e) => e.id));
   const devMatchIds = new Set(devEvents.flatMap((e) => e.adjudicatedMatchIds ?? []));
 
@@ -236,7 +233,7 @@ export function validateHoldoutSeparation(devReferenceSet, holdoutReferenceSet) 
   const overlappingMatchIds = [];
 
   for (const event of holdoutEvents) {
-    if (devIds.has(event.id)) {
+    if (devIds.has(event.id) || devIdentities.has(referenceIdentity(event))) {
       overlappingEventIds.push(event.id);
     }
     for (const matchId of event.adjudicatedMatchIds ?? []) {
@@ -247,7 +244,7 @@ export function validateHoldoutSeparation(devReferenceSet, holdoutReferenceSet) 
   }
 
   if (overlappingEventIds.length > 0) {
-    errors.push(`overlapping dev/holdout event IDs: ${overlappingEventIds.join(', ')}`);
+    errors.push(`overlapping dev/holdout events: ${overlappingEventIds.join(', ')}`);
   }
   if (overlappingMatchIds.length > 0) {
     errors.push(`overlapping dev/holdout adjudicatedMatchIds: ${overlappingMatchIds.join(', ')}`);
@@ -283,6 +280,10 @@ export function scanForDisallowedEvidence(payload, path = '$') {
     }
     if (typeof node === 'object') {
       for (const [key, value] of Object.entries(node)) {
+        if (DISALLOWED_VALUE_PATTERNS.some((pattern) => pattern.test(key))) {
+          violations.push({ path: currentPath, reason: 'disallowed_member_name' });
+          continue;
+        }
         const nextPath = `${currentPath}.${key}`;
         const keyDisallowed = DISALLOWED_KEY_PATTERNS.some((pattern) => pattern.test(key));
         if (keyDisallowed && value !== null && value !== undefined && value !== '') {
@@ -384,7 +385,7 @@ export function analyzeCountryDiagnostics({ spec, referenceSet, candidates, coun
 
     let distanceKm = null;
     if (hasUsableCoordinates(cand.location) && hasUsableCoordinates(matchedRef.locality)) {
-      distanceKm = Number(haversineKm(cand.location, matchedRef.locality).toFixed(2));
+      distanceKm = haversineKm(cand.location, matchedRef.locality);
     }
 
     const refPubMs = parseTimestampMs(matchedRef.publishedAt);
@@ -402,7 +403,7 @@ export function analyzeCountryDiagnostics({ spec, referenceSet, candidates, coun
       refId: matchedRef.id,
       category: matchedRef.category,
       localityName: matchedRef.locality?.name ?? null,
-      distanceKm,
+      distanceKm: distanceKm === null ? null : Number(distanceKm.toFixed(2)),
       delayMs,
       locationPrecision,
     });
@@ -419,7 +420,7 @@ export function analyzeCountryDiagnostics({ spec, referenceSet, candidates, coun
         refId: matchedRef.id,
         claimedLocality: cand.localityName ?? null,
         expectedLocality: matchedRef.locality?.name ?? null,
-        distanceKm,
+        distanceKm: distanceKm === null ? null : Number(distanceKm.toFixed(2)),
         locationPrecision,
       };
       wrongLocationRecords.push(wrongEntry);
@@ -499,7 +500,7 @@ export function verifyRecoveryScenarios(scenarios = []) {
         errors.push(`missing recovered incidents after outage: ${missingRecovered.join(', ')}`);
       }
     } else if (scenario.type === 'client_disconnect') {
-      if (!scenario.syncCursorUsed || typeof scenario.syncCursorUsed !== 'string') {
+      if (typeof scenario.syncCursorUsed !== 'string' || !scenario.syncCursorUsed.trim()) {
         errors.push('client disconnect recovery must use a non-empty sync cursor');
       }
       const replayed = incidentIds(scenario.replayedIncidentIds, 'replayedIncidentIds');
@@ -541,7 +542,7 @@ export function verifyRecoveryScenarios(scenarios = []) {
   };
 }
 
-function parseDeploymentUtc(value) {
+export function parseDeploymentUtc(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return null;
   const ms = parseTimestampMs(value);
   // Date.parse normalizes some impossible dates into the next month.
@@ -631,7 +632,7 @@ export function evaluatePilotDecision({
   const effectiveCompliance = {
     ...complianceFlags,
     holdoutContaminated: Boolean(complianceFlags.holdoutContaminated || !holdoutSeparation.clean),
-    holdoutEvaluated: holdoutSeparation.clean && (holdoutReferenceSet?.events ?? []).some((e) => e.country === country && e.eligible),
+    holdoutEvaluated: complianceFlags.holdoutEvaluated !== false && holdoutSeparation.clean && (holdoutReferenceSet?.events ?? []).some((e) => e.country === country && e.eligible),
   };
 
   const baselineDevEval = evaluateBenchmark({
@@ -639,7 +640,7 @@ export function evaluatePilotDecision({
     referenceSet: devReferenceSet,
     candidates: baselineCandidates,
     observationWindows,
-    complianceFlags: { ...effectiveCompliance, holdoutEvaluated: true },
+    complianceFlags: effectiveCompliance,
   });
   const candidateDevEval = evaluateBenchmark({
     spec,
@@ -667,6 +668,9 @@ export function evaluatePilotDecision({
   const candidateDev = candidateDevEval.perCountry[country];
   const baselineHoldout = baselineHoldoutEval.perCountry[country];
   const candidateHoldout = candidateHoldoutEval.perCountry[country];
+  baselineDev.gate = evaluateCountryGate({
+    countryReport: baselineDev, spec, holdoutReport: baselineHoldout, complianceFlags: effectiveCompliance,
+  });
   candidateDev.gate = evaluateCountryGate({
     countryReport: candidateDev, spec, holdoutReport: candidateHoldout, complianceFlags: effectiveCompliance,
   });

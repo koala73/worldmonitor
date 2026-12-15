@@ -9,8 +9,9 @@ import {
   evaluateCountryGate,
   haversineKm,
   normalizeLocalityName,
+  parseTimestampMs,
 } from './eu-public-safety-benchmark.mjs';
-import { scanForDisallowedEvidence } from './eu-public-safety-pilot.mjs';
+import { parseDeploymentUtc, scanForDisallowedEvidence } from './eu-public-safety-pilot.mjs';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -45,12 +46,6 @@ const VALID_LICENSING_STATUSES = new Set([
   'syndication_review_required',
   'pending_verification',
 ]);
-
-function parseTimestampMs(value) {
-  if (value === null || value === undefined || value === '') return null;
-  const ms = typeof value === 'number' ? value : Date.parse(value);
-  return Number.isFinite(ms) ? ms : null;
-}
 
 export function validateEu27Registry(registry, spec) {
   const errors = [];
@@ -88,6 +83,10 @@ export function validateEu27Registry(registry, spec) {
       errors.push(`${code}: must list at least one official or regional source`);
     } else {
       for (const src of record.sources) {
+        if (!src || typeof src !== 'object' || Array.isArray(src)) {
+          errors.push(`${code}: invalid source row`);
+          continue;
+        }
         if (!src.id || !src.name) {
           errors.push(`${code}: source missing id or name`);
         }
@@ -172,6 +171,7 @@ export function validateEu27Registry(registry, spec) {
 
   const sanitization = scanForDisallowedEvidence(registry);
   if (!sanitization.sanitized) {
+    errors.length = 0;
     errors.push(`registry contains disallowed secret or PII pattern (${sanitization.violations.length} violation(s))`);
   }
 
@@ -268,6 +268,9 @@ export function evaluatePerCountryGates({
   franceProductionDecision = null,
   evidenceMode = 'synthetic_fixture',
 }) {
+  const start = parseDeploymentUtc(spec.window.startUtc);
+  const end = parseDeploymentUtc(spec.window.endUtc);
+  const day = 86_400_000;
   const perCountry = {};
   let totalRecallNum = 0;
   let totalRecallDen = 0;
@@ -321,10 +324,18 @@ export function evaluatePerCountryGates({
       : null;
 
     const live = record.verification?.liveEvidence ?? {};
+    const deployed = parseDeploymentUtc(live.deployedAtUtc);
+    const completedWeek = start !== null && end !== null && start % day === 0 && end - start === 7 * day
+      && deployed !== null && deployed <= start && end <= Date.now()
+      && live.sevenDayWindowUtc === `${spec.window.startUtc.slice(0, 10)}/${spec.window.endUtc.slice(0, 10)}`
+      && countryReport.observationStatus === 'observed' && holdoutReport?.observationStatus === 'observed';
     const liveDeliveryVerified =
       live.scheduledIngestion === 'verified'
       && live.apiDelivery === 'verified'
-      && live.webhookDelivery === 'verified';
+      && live.webhookDelivery === 'verified'
+      && live.liveGateVerdict === 'pass'
+      && typeof live.deploymentVersion === 'string' && live.deploymentVersion.trim().length > 0
+      && completedWeek;
 
     let recommendedAction = 'hold';
     if (devGate.verdict === 'inconclusive_unobserved' || devGate.verdict === 'thin_sample') {
@@ -404,7 +415,7 @@ export function stageCountryActivation(
   registry,
   countryCode,
   targetState,
-  { gateVerdict, liveEvidenceVerified = false, francePilotPassed = false } = {},
+  evaluationInput = {},
 ) {
   if (!ACTIVATION_STATES.has(targetState)) {
     return { allowed: false, reason: `invalid_target_state:${targetState}`, updatedRegistry: registry };
@@ -415,14 +426,10 @@ export function stageCountryActivation(
   }
 
   if (targetState === 'active') {
-    if (countryCode !== 'FR' && !francePilotPassed) {
-      return { allowed: false, reason: 'france_pilot_must_pass_before_wider_activation', updatedRegistry: registry };
-    }
-    if (gateVerdict !== 'pass') {
-      return { allowed: false, reason: `country_gate_not_passed:${String(gateVerdict)}`, updatedRegistry: registry };
-    }
-    if (!liveEvidenceVerified) {
-      return { allowed: false, reason: 'live_delivery_evidence_required_for_activation', updatedRegistry: registry };
+    const evaluation = evaluationInput.spec && evaluationInput.benchmarkReport
+      ? evaluatePerCountryGates({ ...evaluationInput, registry }) : null;
+    if (evaluation?.perCountry[countryCode]?.recommendedAction !== 'activate') {
+      return { allowed: false, reason: 'country_activation_prerequisites_not_met', updatedRegistry: registry };
     }
   }
 
@@ -489,22 +496,17 @@ export function deduplicateCrossBorderIncidents(
 
   for (const incident of orderedIncidents) {
     const incTime = parseTimestampMs(incident.occurredAt) ?? parseTimestampMs(incident.publishedAt);
-    let target = null;
+    let target = incident.crossBorderKey
+      ? canonical.find((existing) => existing.crossBorderKey === incident.crossBorderKey) : null;
 
     for (const existing of canonical) {
-      if (incident.crossBorderKey && existing.crossBorderKey) {
-        if (incident.crossBorderKey === existing.crossBorderKey) {
-          target = existing;
-          break;
-        }
-        continue;
-      }
-
+      if (target || incTime === null) break;
+      if (incident.crossBorderKey && existing.crossBorderKey) continue;
       if (incident.category !== existing.category) continue;
       if ((existing.affectedCountries ?? [existing.country]).includes(incident.country)) continue;
 
       const existingTime = parseTimestampMs(existing.occurredAt) ?? parseTimestampMs(existing.publishedAt);
-      if (incTime !== null && existingTime !== null && Math.abs(incTime - existingTime) > maxTimeDeltaMs) {
+      if (existingTime === null || Math.abs(incTime - existingTime) > maxTimeDeltaMs) {
         continue;
       }
 
@@ -519,6 +521,7 @@ export function deduplicateCrossBorderIncidents(
 
     if (target) {
       duplicateCount++;
+      if (incident.crossBorderKey) target.crossBorderKey = incident.crossBorderKey;
       const countries = new Set([...(target.affectedCountries ?? [target.country]), incident.country]);
       target.affectedCountries = [...countries].sort();
       target.mergedIncidentIds = [...new Set([...(target.mergedIncidentIds ?? [target.id]), incident.id])];
@@ -595,7 +598,6 @@ export function queryEuIncidents({
 
   for (const record of registry?.countries ?? []) {
     const code = record.country;
-    if (acceptedOnly && record.activation?.state !== 'active') continue;
     const explicitHealth = countryHealth[code];
     if (explicitHealth?.status === 'failed_or_unavailable' || explicitHealth?.status === 'stale') {
       degradedCountries.push({
@@ -603,6 +605,8 @@ export function queryEuIncidents({
         status: explicitHealth.status,
         reason: explicitHealth.reason ?? null,
       });
+    } else if (acceptedOnly && record.activation?.state !== 'active') {
+      continue;
     } else if (explicitHealth?.status === 'ok') {
       healthyCountries.push(code);
       if (!countriesWithIncidents.has(code)) {

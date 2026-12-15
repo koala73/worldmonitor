@@ -8,6 +8,7 @@
  * frozen pass/fail gate evaluation for the France pilot and EU waves.
  */
 
+import { createHash } from 'node:crypto';
 import { EU27_COUNTRY_CODES, hasUsableCoordinates } from './eu-incident-audit.mjs';
 
 const EARTH_RADIUS_KM = 6371;
@@ -35,9 +36,19 @@ export function normalizeLocalityName(name) {
     .trim();
 }
 
-function parseTimestampMs(value) {
+// Freeze the incident independently of split-local labels and adjudications.
+export function referenceIdentity(event) {
+  return createHash('sha256').update(JSON.stringify([event.country, event.category, parseTimestampMs(event.occurredAt) ?? parseTimestampMs(event.publishedAt),
+    normalizeLocalityName(event.locality?.name), normalizeLocalityName(event.impact)])).digest('hex');
+}
+
+export function parseTimestampMs(value) {
   if (value === null || value === undefined || value === '') return null;
-  const ms = typeof value === 'number' ? value : Date.parse(value);
+  if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) <= 8.64e15 ? value : null;
+  if (typeof value !== 'string') return null;
+  const day = value.match(/^(\d{4}-\d{2}-\d{2})(?:T|$)/)?.[1];
+  if (!day || new Date(day).toJSON()?.slice(0, 10) !== day) return null;
+  const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : null;
 }
 
@@ -239,6 +250,7 @@ export function evaluateCountryGate({
 
   if (spec.hardFailureRules.requireHoldoutEvaluation && countryReport.split !== 'holdout') {
     const holdoutIds = new Set(holdoutReport?.referenceIds);
+    const identities = new Set(holdoutReport?.referenceIdentities);
     if (countryReport.split !== 'dev' || holdoutReport?.split !== 'holdout'
       || holdoutReport.country !== countryReport.country || holdoutReport.wave !== countryReport.wave
       || countryReport.windowStartUtc !== spec.window.startUtc || countryReport.windowEndUtc !== spec.window.endUtc
@@ -246,9 +258,12 @@ export function evaluateCountryGate({
       || holdoutReport.windowStartUtc !== countryReport.windowStartUtc
       || holdoutReport.windowEndUtc !== countryReport.windowEndUtc
       || !countryReport.referenceIds?.length || !holdoutIds.size
+      || countryReport.referenceIdentities?.length !== countryReport.referenceIds.length
+      || holdoutReport.referenceIdentities?.length !== holdoutReport.referenceIds.length
       || complianceFlags.holdoutEvaluated === false) {
       failures.push('holdout_evaluation_required');
-    } else if (countryReport.referenceIds.some((id) => holdoutIds.has(id))) {
+    } else if (countryReport.referenceIds.some((id) => holdoutIds.has(id))
+      || countryReport.referenceIdentities.some((key) => identities.has(key))) {
       failures.push('holdout_set_contaminated');
     } else if (holdoutReport.gate?.verdict !== 'pass'
       || evaluateCountryGate({ countryReport: holdoutReport, spec, complianceFlags }).verdict !== 'pass') {
@@ -353,6 +368,7 @@ export function evaluateBenchmark({
     const provenance = {
       split: referenceSet.split,
       referenceIds: allCountryRefs.map((ref) => ref.id),
+      referenceIdentities: allCountryRefs.map(referenceIdentity),
       windowStartUtc: spec.window.startUtc,
       windowEndUtc: spec.window.endUtc,
     };

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 
 import { evaluateBenchmark } from '../scripts/lib/eu-public-safety-benchmark.mjs';
 import {
@@ -85,6 +85,10 @@ describe('France public safety pilot validation harness (#12543)', () => {
     assert.equal(result.sanitization.sanitized, true);
   });
 
+  beforeEach((t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-15T00:00:00Z') });
+  });
+
   const VERIFIED_LIVE_EVIDENCE_SLOTS = {
     deploymentVersion: { status: 'verified', releaseSha: 'abc1234', deployedAtUtc: '2026-12-07T00:00:00.000Z' },
     scheduledRuns: { status: 'verified', completedRuns: 2016, windowUtc: '2026-12-07/2026-12-14' },
@@ -142,10 +146,56 @@ describe('France public safety pilot validation harness (#12543)', () => {
     }
   });
 
+  it('rejects relabeled events, explicit holdout vetoes and blank recovery cursors', () => {
+    const copy = { ...devReference.events[0], id: 'changed', adjudicatedMatchIds: [] };
+    const holdout = { split: 'holdout', events: [copy] };
+    assert.equal(validateHoldoutSeparation(devReference, holdout).clean, false);
+    copy.occurredAt = '2026-12-08T07:15:00Z';
+    assert.equal(validateHoldoutSeparation(devReference, holdout).clean, true);
+    const veto = evaluatePilotDecision({ ...livePilot, complianceFlags: { holdoutEvaluated: false } });
+    assert.notEqual(veto.productionRolloutDecision.decision, 'go');
+    const baseline = evaluatePilotDecision({ ...livePilot, baselineCandidates: livePilot.candidateCandidates,
+      baselineHoldoutCandidates: livePilot.candidateHoldoutCandidates });
+    assert.equal(baseline.baseline.dev.gate.verdict, 'pass');
+    const scenarios = structuredClone(livePilot.recoveryScenarios);
+    scenarios[1].syncCursorUsed = '  ';
+    assert.equal(verifyRecoveryScenarios(scenarios).passed, false);
+  });
+
+  it('bounds timestamps and compares the actual pin distance before rounding', () => {
+    const candidate = adaptProductionIncidentToBenchmarkCandidate({
+      occurredAt: '2026-11-31T00:00:00Z', publishedAt: 8640000000000001, servedAt: 8640000000000000,
+    });
+    assert.equal(candidate.occurredAt, null);
+    assert.equal(candidate.publishedAt, null);
+    assert.ok(candidate.servedAt);
+    const location = { ...devReference.events[0].locality };
+    location.latitude += 25.004 * 180 / (Math.PI * 6371);
+    const diag = analyzeCountryDiagnostics({ spec, referenceSet: devReference, country: 'FR',
+      candidates: [{ ...pilotFixture.candidateDevCandidates[0], location }] });
+    assert.equal(diag.falsePrecisePins[0].distanceKm, 25);
+  });
+
+  it('suppresses sensitive member names and invalid registry values', () => {
+    const name = 'person@example.org';
+    const result = evaluatePilotDecision({ ...livePilot, sourceHealth: { [name]: 1 } });
+    assert.equal(result.sanitization.sanitized, false);
+    assert.ok(!JSON.stringify(result).includes(name));
+    const bad = structuredClone(registry);
+    bad.countries[0].sources.push(null);
+    assert.ok(validateEu27Registry(bad, spec).errors.some((msg: string) => msg.includes('invalid source row')));
+    bad.countries[0].sources[0].licensingStatus = name;
+    const validation = validateEu27Registry(bad, spec);
+    assert.equal(validation.valid, false);
+    assert.ok(!JSON.stringify(validation.errors).includes(name));
+  });
+
   it('requires a distinct passing holdout and the France production decision before any activation', () => {
     const liveRegistry = structuredClone(registry);
     for (const record of liveRegistry.countries) {
       record.verification.liveEvidence = {
+        deploymentVersion: 'abc1234', deployedAtUtc: spec.window.startUtc,
+        sevenDayWindowUtc: '2026-12-07/2026-12-14', liveGateVerdict: 'pass',
         scheduledIngestion: 'verified', apiDelivery: 'verified', webhookDelivery: 'verified',
       };
     }
@@ -158,6 +208,7 @@ describe('France public safety pilot validation harness (#12543)', () => {
       observationWindows: pilotFixture.observationWindows,
     });
     for (const report of [benchmarkReport, holdoutBenchmarkReport]) {
+      report.perCountry.NL = { ...report.perCountry.FR, country: 'NL' };
       report.perCountry.DE = { ...report.perCountry.FR, country: 'DE' };
     }
     const input = {
@@ -165,6 +216,32 @@ describe('France public safety pilot validation harness (#12543)', () => {
       complianceByCountry: { FR: { holdoutEvaluated: true } },
       franceProductionDecision: evaluatePilotDecision(livePilot).productionRolloutDecision,
     };
+    const flags = { gateVerdict: 'pass', liveEvidenceVerified: true, francePilotPassed: true };
+    assert.equal(stageCountryActivation(registry, 'DE', 'active', flags).allowed, false);
+    assert.equal(stageCountryActivation(registry, 'DE', 'active', input).allowed, false);
+    for (const change of [{ deploymentVersion: '' }, { sevenDayWindowUtc: null },
+      { deployedAtUtc: spec.window.endUtc }, { liveGateVerdict: 'pending_post_deploy' }]) {
+      const partial = structuredClone(liveRegistry);
+      Object.assign(partial.countries.find((row: {country: string}) => row.country === 'DE').verification.liveEvidence, change);
+      assert.equal(stageCountryActivation(partial, 'DE', 'active', input).allowed, false);
+    }
+    const activatedDe = stageCountryActivation(liveRegistry, 'DE', 'active', input);
+    assert.equal(activatedDe.allowed, true);
+    const activatedNl = stageCountryActivation(activatedDe.updatedRegistry, 'NL', 'active', input);
+    assert.equal(activatedNl.allowed, true);
+    const afterRollback = rollbackCountry(activatedNl.updatedRegistry, 'DE', 'de_provider_latency_spike');
+    const deState = afterRollback.countries.find((c: { country: string }) => c.country === 'DE');
+    const nlState = afterRollback.countries.find((c: { country: string }) => c.country === 'NL');
+    const frState = afterRollback.countries.find((c: { country: string }) => c.country === 'FR');
+    assert.equal(deState.activation.state, 'rolled_back');
+    assert.equal(deState.activation.lastRollbackReason, 'de_provider_latency_spike');
+    assert.equal(nlState.activation.state, 'active');
+    assert.equal(frState.activation.state, 'pilot');
+    const query = queryEuIncidents({ registry: afterRollback, acceptedOnly: true,
+      incidents: [{ id: 'de', country: 'DE' }, { id: 'nl', country: 'NL' }],
+      countryHealth: { DE: { status: 'failed_or_unavailable' } } });
+    assert.deepEqual(query.items.map((row: {id: string}) => row.id), ['nl']);
+    assert.equal(query.coverage.degradedCountries[0].country, 'DE');
     const allowed = evaluatePerCountryGates(input);
     assert.equal(allowed.perCountry.DE.recommendedAction, 'activate');
     const recoveryScenarios = structuredClone(pilotFixture.recoveryScenarios);
@@ -716,38 +793,6 @@ describe('Wave 2 inventories and EU-27 full rollout registry (#12543)', () => {
     assert.ok(regression.reasons.includes('france_recall_regressed'));
   });
 
-  it('supports staged per-country activation gating and independent single-country rollback', () => {
-    const blockedBeforeFr = stageCountryActivation(registry, 'DE', 'active', {
-      gateVerdict: 'pass',
-      liveEvidenceVerified: true,
-      francePilotPassed: false,
-    });
-    assert.equal(blockedBeforeFr.allowed, false);
-    assert.equal(blockedBeforeFr.reason, 'france_pilot_must_pass_before_wider_activation');
-
-    const activatedDe = stageCountryActivation(registry, 'DE', 'active', {
-      gateVerdict: 'pass',
-      liveEvidenceVerified: true,
-      francePilotPassed: true,
-    });
-    assert.equal(activatedDe.allowed, true);
-
-    const activatedNl = stageCountryActivation(activatedDe.updatedRegistry, 'NL', 'active', {
-      gateVerdict: 'pass',
-      liveEvidenceVerified: true,
-      francePilotPassed: true,
-    });
-    assert.equal(activatedNl.allowed, true);
-
-    const afterRollback = rollbackCountry(activatedNl.updatedRegistry, 'DE', 'de_provider_latency_spike');
-    const deState = afterRollback.countries.find((c: { country: string }) => c.country === 'DE');
-    const nlState = afterRollback.countries.find((c: { country: string }) => c.country === 'NL');
-    const frState = afterRollback.countries.find((c: { country: string }) => c.country === 'FR');
-    assert.equal(deState.activation.state, 'rolled_back');
-    assert.equal(deState.activation.lastRollbackReason, 'de_provider_latency_spike');
-    assert.equal(nlState.activation.state, 'active');
-    assert.equal(frState.activation.state, 'pilot');
-  });
 
   it('deduplicates cross-border EU incidents, excludes nonmembers, paginates, and isolates single-country outages', () => {
     const incidents = [
@@ -810,6 +855,12 @@ describe('Wave 2 inventories and EU-27 full rollout registry (#12543)', () => {
         source: 'National Highways',
       },
     ];
+
+    const earlier = { ...incidents[2], id: 'a', crossBorderKey: null };
+    const exact = deduplicateCrossBorderIncidents([earlier, incidents[2], incidents[3]]);
+    assert.deepEqual(exact.incidents[0].affectedCountries, ['DE']);
+    assert.deepEqual(exact.incidents[1].affectedCountries, ['DE', 'NL']);
+    assert.equal(deduplicateCrossBorderIncidents([{ ...incidents[0], occurredAt: null }, incidents[1]]).duplicateCount, 0);
 
     const dedupCheck = deduplicateCrossBorderIncidents(incidents.slice(0, 4));
     assert.equal(dedupCheck.incidents.length, 2);
