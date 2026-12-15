@@ -24,7 +24,7 @@ export function showCheckoutPendingBanner(): void {
     padding: '10px 20px',
     background: '#1e40af',
     color: '#fff',
-    fontSize: '13px',
+    fontSize: 'calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))',
     textAlign: 'center',
     display: 'flex',
     alignItems: 'center',
@@ -47,7 +47,7 @@ export function showCheckoutPendingBanner(): void {
     color: '#fff',
     border: 'none',
     cursor: 'pointer',
-    fontSize: 'calc(18px * var(--wm-panel-effective-scale, 1))',
+    fontSize: 'calc(var(--fs-xl) * var(--wm-panel-effective-scale, 1))',
     padding: '0 4px',
     lineHeight: '1',
   });
