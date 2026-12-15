@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, runSeed, readCanonicalValue, writeExtraKeyWithMeta, writeExtraKeyWithMetaAtomically, sleep, resolveProxy, resolveProxyForConnect, fredFetchJson, curlFetch } from './_seed-utils.mjs';
+import {
+  loadEnvFile, CHROME_UA, runSeed, readCanonicalValue, writeExtraKeyWithMeta, writeExtraKeyWithMetaAtomically,
+  sleep, resolveProxy, resolveProxyForConnect,
+  fredFetchJson, curlFetch, getRedisCredentials, redisCommand, resolveSeedMetaKey,
+} from './_seed-utils.mjs';
+import { easternWallTime, eiaReleaseFor } from './shared/eia-release-calendar.mjs';
 import { calendarIsoDate } from './_calendar-date.mjs';
 
 loadEnvFile(import.meta.url);
@@ -620,68 +625,106 @@ export async function fetchRefineryInputs() {
   };
 }
 
+const DAY = 86_400_000;
+const SIX_HOURS = DAY / 4;
+
+// https://ir.eia.gov/ngs/schedule.html lists exceptions by release date.
+// Index by the Friday observed, including releases delayed past the next Friday.
+const GAS_RELEASES = {
+  '2024-12-27': '2025-01-03T10:30:00-05:00',
+  '2025-01-03': '2025-01-08T12:00:00-05:00',
+  '2025-06-13': '2025-06-18T12:00:00-04:00',
+  '2025-11-07': '2025-11-14T10:30:00-05:00',
+  '2025-11-21': '2025-11-26T12:00:00-05:00',
+  '2025-12-19': '2025-12-29T12:00:00-05:00',
+  '2025-12-26': '2025-12-31T12:00:00-05:00',
+  '2026-11-06': '2026-11-13T10:30:00-05:00',
+  '2026-11-20': '2026-11-25T12:00:00-05:00',
+  '2026-12-18': '2026-12-23T12:00:00-05:00',
+  '2027-11-05': '2027-11-10T12:00:00-05:00',
+  '2027-11-19': '2027-11-24T12:00:00-05:00',
+};
+
+export function weeklyRelease(source, now) {
+  const today = Math.floor(now / DAY) * DAY;
+  const friday = today - ((new Date(today).getUTCDay() + 2) % 7) * DAY;
+  for (let end = friday; end >= friday - 14 * DAY; end -= 7 * DAY) {
+    const period = new Date(end).toISOString().slice(0, 10);
+    const release = source === 'oil' ? eiaReleaseFor(end)
+      : GAS_RELEASES[period] ? Date.parse(GAS_RELEASES[period])
+      : easternWallTime(end + 6 * DAY, 10 * 60 + 30);
+    if (now >= release) return { period, inWindow: now - release < SIX_HOURS };
+  }
+  throw new Error('No recent EIA release');
+}
+
+const WEEKLY_SERIES = [
+  { key: KEYS.crudeInventories, source: 'oil', fetchData: fetchCrudeInventories, ttl: CRUDE_INVENTORIES_TTL },
+  { key: KEYS.natGasStorage, source: 'gas', fetchData: fetchNatGasStorage, ttl: NAT_GAS_TTL },
+  { key: KEYS.spr, source: 'oil', fetchData: fetchSprLevels, ttl: SPR_TTL },
+  { key: KEYS.refineryInputs, source: 'oil', fetchData: fetchRefineryInputs, ttl: REFINERY_INPUTS_TTL },
+];
+
+// Compare the exact snapshot read before the EIA request so an overlapping
+// run cannot overwrite a newer week or revision. Data and health age together.
+const PUBLISH_WEEKLY = `
+if (redis.call('GET', KEYS[1]) or '') ~= ARGV[1] then return 0 end
+if (redis.call('GET', KEYS[2]) or '') ~= ARGV[5] then return 0 end
+redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[4])
+redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[4])
+return 1`;
+
+export async function pollWeeklyEia(now = Date.now()) {
+  const { url, token } = getRedisCredentials();
+  const releases = { oil: weeklyRelease('oil', now), gas: weeklyRelease('gas', now) };
+  await Promise.all(WEEKLY_SERIES.map(async ({ key, source, fetchData, ttl }) => {
+    try {
+      const metaKey = resolveSeedMetaKey(key);
+      const { result: [raw, meta] } = await redisCommand(url, token, ['MGET', key, metaKey]);
+      const latest = calendarIsoDate(JSON.parse(raw)?.latestPeriod);
+      const age = now - JSON.parse(meta)?.fetchedAt;
+      const { period, inWindow } = releases[source];
+      if (!inWindow && latest >= period && age >= 0 && age < SIX_HOURS) return;
+
+      const data = await fetchData();
+      if (data.latestPeriod < latest || data.latestPeriod < period) {
+        console.warn(`  ${key}: received ${data.latestPeriod}, expected ${period}, cached ${latest}`);
+        return;
+      }
+      const stamp = { fetchedAt: now, recordCount: data.weeks.length };
+      const { result } = await redisCommand(url, token, [
+        'EVAL', PUBLISH_WEEKLY, 2, key, metaKey, raw ?? '', JSON.stringify(data), JSON.stringify(stamp), ttl, meta ?? '',
+      ]);
+      if (result !== 1) console.warn(`  ${key}: snapshot changed during fetch`);
+    } catch (error) {
+      console.warn(`  ${key} failed: ${error.message}`);
+    }
+  }));
+}
+
 // ─── Main: seed all economic data ───
 // NOTE: runSeed() calls process.exit(0) after writing the primary key.
 // All secondary keys MUST be written inside fetchAll() before returning.
 
 async function fetchAll() {
-  const [energyPrices, energyCapacity, macroSignals, crudeInventories, natGasStorage, sprLevels, refineryInputs] = await Promise.allSettled([
+  const [energyPrices, energyCapacity, macroSignals, weekly] = await Promise.allSettled([
     fetchEnergyPrices(),
     seedEnergyCapacity(),
     fetchMacroSignals(_curlProxyAuth),
-    fetchCrudeInventories(),
-    fetchNatGasStorage(),
-    fetchSprLevels(),
-    fetchRefineryInputs(),
+    pollWeeklyEia(),
   ]);
 
   const ep = energyPrices.status === 'fulfilled' ? energyPrices.value : null;
   const ms = macroSignals.status === 'fulfilled' ? macroSignals.value : null;
-  const ci = crudeInventories.status === 'fulfilled' ? crudeInventories.value : null;
-  const ng = natGasStorage.status === 'fulfilled' ? natGasStorage.value : null;
-  const spr = sprLevels.status === 'fulfilled' ? sprLevels.value : null;
-  const ru = refineryInputs.status === 'fulfilled' ? refineryInputs.value : null;
-
   if (energyPrices.status === 'rejected') console.warn(`  EnergyPrices failed: ${energyPrices.reason?.message || energyPrices.reason}`);
   if (energyCapacity.status === 'rejected') console.warn(`  EnergyCapacity failed: ${energyCapacity.reason?.message || energyCapacity.reason}`);
   if (macroSignals.status === 'rejected') console.warn(`  MacroSignals failed: ${macroSignals.reason?.message || macroSignals.reason}`);
-  if (crudeInventories.status === 'rejected') console.warn(`  CrudeInventories failed: ${crudeInventories.reason?.message || crudeInventories.reason}`);
-  if (natGasStorage.status === 'rejected') console.warn(`  NatGasStorage failed: ${natGasStorage.reason?.message || natGasStorage.reason}`);
-  if (sprLevels.status === 'rejected') console.warn(`  SPRLevels failed: ${sprLevels.reason?.message || sprLevels.reason}`);
-  if (refineryInputs.status === 'rejected') console.warn(`  RefineryInputs failed: ${refineryInputs.reason?.message || refineryInputs.reason}`);
+  if (weekly.status === 'rejected') console.warn('  Weekly EIA failed:', weekly.reason?.message);
 
   if (!ep && !ms) throw new Error('All EIA/macro fetches failed');
 
   // Write secondary keys BEFORE returning (runSeed calls process.exit after primary write)
   if (ms && !ms.unavailable && ms.totalCount > 0) await writeExtraKeyWithMeta(KEYS.macroSignals, ms, MACRO_TTL, ms.totalCount ?? 0);
-
-  const isValidWeek = (w) => typeof w.period === 'string' && typeof w.stocksMb === 'number' && Number.isFinite(w.stocksMb);
-  if (ci?.weeks?.length >= CRUDE_MIN_WEEKS && ci.weeks.every(isValidWeek)) {
-    await writeExtraKeyWithMeta(KEYS.crudeInventories, ci, CRUDE_INVENTORIES_TTL, ci.weeks.length);
-  } else if (ci) {
-    console.warn(`  CrudeInventories: skipped write — ${ci.weeks?.length ?? 0} weeks or schema invalid`);
-  }
-
-  const isValidNgWeek = (w) => typeof w.period === 'string' && typeof w.storBcf === 'number' && Number.isFinite(w.storBcf);
-  if (ng?.weeks?.length >= NAT_GAS_MIN_WEEKS && ng.weeks.every(isValidNgWeek)) {
-    await writeExtraKeyWithMeta(KEYS.natGasStorage, ng, NAT_GAS_TTL, ng.weeks.length);
-  } else if (ng) {
-    console.warn(`  NatGasStorage: skipped write — ${ng.weeks?.length ?? 0} weeks or schema invalid`);
-  }
-
-  const isValidSprWeek = (w) => typeof w.period === 'string' && typeof w.barrels === 'number' && Number.isFinite(w.barrels);
-  if (spr?.weeks?.length >= SPR_MIN_WEEKS && spr.weeks.every(isValidSprWeek)) {
-    await writeExtraKeyWithMeta(KEYS.spr, spr, SPR_TTL, spr.weeks.length);
-  } else if (spr) {
-    console.warn(`  SPRLevels: skipped write — ${spr.weeks?.length ?? 0} weeks or schema invalid`);
-  }
-
-  const isValidRuWeek = (w) => typeof w.period === 'string' && typeof w.inputsMbblpd === 'number' && Number.isFinite(w.inputsMbblpd);
-  if (ru?.weeks?.length >= REFINERY_MIN_WEEKS && ru.weeks.every(isValidRuWeek)) {
-    await writeExtraKeyWithMeta(KEYS.refineryInputs, ru, REFINERY_INPUTS_TTL, ru.weeks.length);
-  } else if (ru) {
-    console.warn(`  RefineryInputs: skipped write — ${ru.weeks?.length ?? 0} weeks or schema invalid`);
-  }
 
   return ep || { prices: [] };
 }

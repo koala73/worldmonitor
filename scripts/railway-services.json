@@ -2092,6 +2092,7 @@
       "scripts/_proxy-utils.cjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/seed-economy.mjs",
+      "scripts/shared/eia-release-calendar.mjs",
       "scripts/nixpacks.toml",
       "scripts/package.json",
       "scripts/railpack.json",
