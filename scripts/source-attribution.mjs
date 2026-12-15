@@ -58,6 +58,7 @@ const STRUCTURED_CATALOG_FILES = new Set(['scripts/shared/regional-energy-feeds.
 const SOURCE_EXTENSIONS = new Set(['.cjs', '.js', '.mjs', '.ts', '.tsx']);
 const FEED_FILES = new Set([
   ...FEED_DECLARATION_FILES,
+  'scripts/shared/eu-public-safety-sources.js',
   // The live video catalog lists the broadcaster HLS streams Live News plays.
   // They are observed for completeness, but their playback transport is
   // excluded from the data provider count below.
@@ -1072,6 +1073,25 @@ const PROVIDER_OVERRIDES = {
     attribution: 'UN Security Council Consolidated List; https://scsanctions.un.org/resources/xml/en/consolidated.xml',
     status: 'terms-review',
   },
+  'www.cert.cyber.gouv.fr': {
+    provider: 'CERT-FR (ANSSI)',
+    license: 'Licence Ouverte / Open Licence v2.0 (Etalab); commercial reuse permitted with attribution.',
+    attribution: 'Credit CERT-FR (ANSSI) and link to the original advisory.',
+    status: 'reviewed',
+  },
+  'civil-protection-humanitarian-aid.ec.europa.eu': {
+    provider: 'European Commission (DG ECHO / Civil Protection)',
+    license: 'European Commission reuse notice (Decision 2011/833/EU, CC BY 4.0); commercial reuse permitted with attribution.',
+    attribution: 'Credit European Commission DG ECHO and link to the original notice.',
+    status: 'reviewed',
+  },
+  'www.ici.fr': publisherMetadataFeed('ICI (France Bleu)'),
+  'www.ouest-france.fr': publisherMetadataFeed('Ouest-France'),
+  'www.sudouest.fr': publisherMetadataFeed('Sud Ouest'),
+  'www.ladepeche.fr': publisherMetadataFeed('La Dépêche du Midi'),
+  'www.leprogres.fr': publisherMetadataFeed('Le Progrès'),
+  'www.dna.fr': publisherMetadataFeed("Dernières Nouvelles d'Alsace"),
+  'www.bfmtv.com': publisherMetadataFeed('BFMTV Police-Justice'),
   'data.trade.gov': {
     provider: 'International Trade Administration (US Consolidated Screening List)',
     license: 'US government work. The ITA Data API terms of service (developer.trade.gov/terms-of-service) require the notice: This product uses the International Trade Administration\'s Data API but is not endorsed or certified by the International Trade Administration.',
@@ -1448,7 +1468,10 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // country-reachability publisher; data-use terms unconfirmed, terms-review.
   // 2026-12-12 (#12367): Georgia Tech granted commercial use in writing; IODA is
   // reviewed and back in the live catalog.
-  sha256: '24288566498b59d079c41c5ebb3922885a23d16c01468498d878dbe815c670fc',
+  // 2026-12-14 (#12533): add French/EU public safety and regional press feeds
+  // (CERT-FR, DG ECHO / EU Civil Protection, ICI France Bleu, Ouest-France,
+  // Sud Ouest, La Dépêche du Midi, Le Progrès, DNA, BFMTV Police-Justice).
+  sha256: '025debba1c8571fbcc58cbc2e35acba0cbebb38d814e3c7bb01a0f885cdbdf86',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as

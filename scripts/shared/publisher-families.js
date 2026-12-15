@@ -241,6 +241,7 @@ const PUBLISHER_FAMILY_DATA = {
   'rfi': { publisher: "RFI", labels: ["RFI", "RFI Afrique", "RFI Brasil"] },
   // Le Monde Libre controls Le Monde, Courrier international and Le Nouvel Obs.
   'groupe-le-monde': { publisher: "Groupe Le Monde", labels: ["Le Monde", "Le Monde à la une", "Le Monde International", "Courrier international", "Le Nouvel Obs"] },
+  'nice-matin': { publisher: "Nice-Matin", labels: ["Nice-Matin", "Monaco-Matin"] },
   'y-combinator': { publisher: "Y Combinator", labels: ["YC News", "Y Combinator Blog"] },
   'yahoo-finance': { publisher: "Yahoo Finance", labels: ["Yahoo Finance", "Yahoo Finance Commodities"] },
   'zdf': { publisher: "ZDF", labels: ["ZDFheute"] },
@@ -368,6 +369,7 @@ const PUBLISHER_FAMILY_DOMAINS = Object.freeze({
   'channel-4-news': ['channel4.com'],
   'nexo-jornal': ['nexojornal.com.br'],
   'le-figaro': ['lefigaro.fr'],
+  'nice-matin': ['nicematin.com'],
   'lexpress': ['lexpress.fr'],
   'tv5monde': ['tv5monde.com'],
   'news24': ['news24.com'],
