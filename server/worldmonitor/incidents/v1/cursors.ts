@@ -674,11 +674,8 @@ export async function computeIncidentChanges(
   let bytes = previous.size ? encoder.encode(JSON.stringify([...previous.values()])).length : 1;
   const page = deltas.slice(0, filter.pageSize);
 
-  let nextWatermarkUpdatedAt = checkpoint.watermarkUpdatedAt;
-  let nextWatermarkRevision = checkpoint.watermarkRevision;
-  let nextWatermarkId = checkpoint.watermarkId;
-
-  // Advance only delivered rows. A later page can contain older timestamps.
+  // Each incident has one delta. Size the ordered prefix before delivery
+  // so a consumer can safely acknowledge any prefix of this page.
   for (const [index, delta] of page.entries()) {
     const entry = current.get(delta.incidentId);
     const old = previous.get(delta.incidentId);
@@ -688,6 +685,16 @@ export async function computeIncidentChanges(
       page.length = index;
       break;
     }
+  }
+  const hasMore = deltas.length > page.length;
+
+  let nextWatermarkUpdatedAt = checkpoint.watermarkUpdatedAt;
+  let nextWatermarkRevision = checkpoint.watermarkRevision;
+  let nextWatermarkId = checkpoint.watermarkId;
+
+  // Advance only delivered rows. A later page can contain older timestamps.
+  for (const delta of page) {
+    const entry = current.get(delta.incidentId);
     if (entry) previous.set(delta.incidentId, entry);
     else previous.delete(delta.incidentId);
     if (
@@ -721,7 +728,6 @@ export async function computeIncidentChanges(
     expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
   });
 
-  const hasMore = deltas.length > page.length;
   const protoChanges: IncidentChange[] = page.map((delta) => ({
     changeType: delta.changeType,
     incidentId: delta.incidentId,
