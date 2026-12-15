@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as XLSX from '@e965/xlsx';
 import { collect, foodWorkbooks, newestListingUrl, parseMicWorkbook } from '../scripts/lib/food-prices-adapters/mic.mjs';
@@ -104,6 +105,17 @@ test('MIC reads the newest listing month and the two Table 2 food files, without
   assert.equal(files.fresh, 'https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040599002&fileKind=0');
   assert.throws(() => foodWorkbooks(LISTING.replace('「1001', '「1999')), /food workbooks missing/);
   assert.throws(() => foodWorkbooks('<p>no articles</p>'), /no tables/);
+});
+
+test('MIC discovery reads the November 2026 publisher pages', () => {
+  const cycle = readFileSync(new URL('./fixtures/food-prices/mic-cycle.html', import.meta.url), 'utf8');
+  const listing = readFileSync(new URL('./fixtures/food-prices/mic-listing.html', import.meta.url), 'utf8');
+  const url = newestListingUrl(cycle);
+  assert.match(url, /[?&]month=24101211(?:&|$)/);
+  assert.doesNotMatch(url, /month=24101210/);
+  const files = foodWorkbooks(listing);
+  assert.equal(files.staple, 'https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040533657&fileKind=0');
+  assert.equal(files.fresh, 'https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040533656&fileKind=0');
 });
 
 test('MIC collection follows the listing and publishes one November report', async () => {
