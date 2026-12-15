@@ -1541,3 +1541,297 @@ it('keeps the location of numbered terminals and road closure durations', () => 
     providerGeometry: { latitude: 49.01, longitude: 2.55, label: 'Terminal 2' } }));
   assert.equal(location.precision, 'point');
 });
+
+it('retains road closure impact counts without exposing street-first addresses', () => {
+  const title = 'Road closure in Lyon affects 5000 residents';
+  assert.equal(redactPersonalAddress(title).sanitized, title);
+  assert.equal(geolocateReport(makeReport({ reportId: 'road', title })).label, 'Lyon');
+  assert.equal(redactPersonalAddress('Road Victor Hugo 42 affects 5000 residents').redacted, true);
+});
+
+it('bounds future publication times on either side of outage matching', () => {
+  for (const firstFuture of [true, false]) {
+    const tracker = new IncidentTracker();
+    const first = makeReport({ reportId: 'one', title: 'Power outage in Lyon', occurredAt: undefined,
+      publishedAt: BASE_TIME + (firstFuture ? 48 : 0) * HOUR, ingestedAt: BASE_TIME });
+    const id = tracker.ingestReport(first).incident!.id;
+    const follow = tracker.ingestReport({ ...first, reportId: 'two', publishedAt: BASE_TIME + (firstFuture ? 1 : 48) * HOUR,
+      ingestedAt: BASE_TIME + HOUR });
+    assert.equal(follow.incident!.id, id);
+  }
+});
+
+it('accepts only newer official corrections explicitly rejecting the prior official point', () => {
+  for (const offset of [-1, 1]) {
+    const tracker = new IncidentTracker();
+    const first = tracker.ingestReport(makeReport({ reportId: 'paris', title: 'Industrial fire in Paris',
+      authority: 'official', providerGeometry: { latitude: 48.86, longitude: 2.35, label: 'Depot' } })).incident!;
+    const update = tracker.ingestReport(makeReport({ reportId: 'lyon', title: 'Correction: Industrial fire in Lyon, not Paris',
+      authority: 'official', targetIncidentId: first.id, publishedAt: BASE_TIME + offset * HOUR, ingestedAt: BASE_TIME + HOUR })).incident!;
+    assert.equal(update.location.label, offset > 0 ? 'Lyon' : first.location.label);
+    assert.equal(update.history.at(-1)?.changeKind, offset > 0 ? 'location_corrected' : 'updated');
+  }
+});
+
+it('uses coordinate-derived codes and rejects distant points sharing a publisher-supplied city key', () => {
+  const tracker = new IncidentTracker();
+  const first = tracker.ingestReport(makeReport({ reportId: 'paris', title: 'Power outage in Paris' })).incident!;
+  for (const [id, latitude, longitude] of [['lyon', 45.764, 4.8357], ['remote', 46.5, 3.1]] as const) {
+    const report = makeReport({ reportId: id, title: 'Power outage', providerGeometry: { latitude, longitude,
+      countryCode: 'FR', adminCodes: { inseeCode: '75056' } } });
+    const loc = geolocateReport(report);
+    assert.equal(loc.precision, 'point');
+    if (id === 'lyon') assert.equal(loc.adminCodes.inseeCode, '69123');
+    assert.notEqual(tracker.ingestReport(report).incident!.id, first.id);
+  }
+  assert.equal(tracker.getIncident(first.id)?.sources.length, 1);
+});
+
+it('requires the article domain to confirm an aggregator publisher claim', () => {
+  const report = makeReport({ reportId: 'one', source: 'Regional feed', title: 'Power outage in Lyon',
+    originPublisherTrusted: true, url: 'https://local.example/article', originPublisher: 'Local Daily' });
+  const feedFamily = classifyReport({ ...report, originPublisher: undefined }).publisherFamily;
+  const pair = [report, { ...report, reportId: 'two', originPublisher: 'Reuters' }];
+  const classified = pair.map(r => classifyReport(r));
+  assert.deepEqual(classified.map(c => c.publisherFamily), [feedFamily, feedFamily]);
+  assert.equal(computeCorroboration(pair, classified).corroboration.independentFamilyCount, 1);
+  assert.equal(computeCorroboration(pair, []).corroboration.independentFamilyCount, 1);
+  const verified = { ...pair[1]!, url: 'https://www.reuters.com/world/story' };
+  assert.equal(classifyReport(verified).authority, 'wire');
+  for (const url of [undefined, 'invalid', 'https://reuters.com.example.org', 'file://reuters.com/a']) {
+    assert.equal(classifyReport({ ...verified, url }).publisherFamily, feedFamily);
+  }
+  assert.equal(classifyReport({ ...verified, originPublisherTrusted: false }).publisherFamily, feedFamily);
+  const mixed = [verified, { ...report, url: verified.url, title: 'Lyon residents report loss of power' }];
+  assert.equal(computeCorroboration(mixed, mixed.map(r => classifyReport(r))).corroboration.independentFamilyCount, 1);
+});
+
+it('keeps Belgian coordinates near Lille in Belgium for single and multiple areas', () => {
+  const providerGeometry = { latitude: 50.7364, longitude: 3.2511, countryCode: 'BE', label: 'Mouscron' };
+  const report = makeReport({ reportId: 'border', title: 'Power outage', providerGeometry });
+  const single = geolocateReport(report);
+  assert.equal(single.precision, 'point');
+  assert.equal(single.countryCode, 'BE');
+  assert.equal(single.adminCodes.inseeCode, undefined);
+  const multi = geolocateReport({ ...report, secondaryGeometries: [{ latitude: 48.86, longitude: 2.35, countryCode: 'FR' }] });
+  assert.equal(multi.precision, 'multi_area');
+  assert.deepEqual(multi.areas.map(a => a.countryCode), ['BE', 'FR']);
+  assert.equal(multi.areas[0]?.adminCodes?.inseeCode, undefined);
+});
+
+it('matches an official locality denial at the edge of the gazetteer radius', () => {
+  const tracker = new IncidentTracker();
+  const fire = tracker.ingestReport(makeReport({ reportId: 'outer', title: 'Industrial fire in Lyon',
+    providerGeometry: { latitude: 46.01, longitude: 4.8357 } })).incident!;
+  const denial = tracker.ingestReport(makeReport({ reportId: 'deny', title: 'False alarm in Lyon',
+    authority: 'official', publishedAt: BASE_TIME + HOUR, ingestedAt: BASE_TIME + HOUR })).incident!;
+  assert.equal(denial.id, fire.id);
+  assert.equal(denial.lifecycle, 'withdrawn');
+});
+
+it('distinguishes rejected namesakes and recognizes coordinated location corrections', () => {
+  const tracker = new IncidentTracker();
+  const fire = tracker.ingestReport(makeReport({ reportId: 'depot', title: 'Power outage in Paris',
+    authority: 'official', providerGeometry: { latitude: 48.86, longitude: 2.35, label: 'Depot' } })).incident!;
+  const correct = (title: string, hour: number) => tracker.ingestReport(makeReport({ reportId: 'notice' + hour,
+    targetIncidentId: fire.id, title, authority: 'official', ingestedAt: BASE_TIME + hour * HOUR,
+    publishedAt: BASE_TIME + hour * HOUR })).incident!;
+  assert.deepEqual(correct('Correction: French power outage in Paris, France, not Paris, Texas', 1).location, fire.location);
+  const moved = correct('Correction: Power outage in Marseille, not Lyon or Paris', 2);
+  assert.equal(moved.location.label, 'Marseille');
+  assert.equal(moved.history.at(-1)?.changeKind, 'location_corrected');
+});
+
+it('retains a split override until a current correction wins location selection', () => {
+  const tracker = new IncidentTracker();
+  const report = makeReport({ reportId: 'fire1', title: 'Industrial fire in Lyon', authority: 'official',
+    providerGeometry: { latitude: 45.764, longitude: 4.8357 } });
+  const id = tracker.ingestReport(report).incident!.id;
+  tracker.ingestReport({ ...report, reportId: 'fire2', targetIncidentId: id });
+  const locationOverride = geolocateReport({ ...report, title: 'Industrial fire in Paris',
+    providerGeometry: { latitude: 48.86, longitude: 2.35 } });
+  const [child] = tracker.splitIncident(id, [{ reportIds: ['fire1'], locationOverride }, { reportIds: ['fire2'] }], 'split', BASE_TIME).created;
+  for (const offset of [-1, 1, 2]) {
+    const updated = tracker.ingestReport({ ...report, reportId: 'update' + offset, targetIncidentId: child!.id,
+      title: 'Correction: Industrial fire in Marseille, not Paris', publishedAt: BASE_TIME + offset * HOUR,
+      ingestedAt: BASE_TIME + 3 * HOUR, providerGeometry: offset === 2 ? { latitude: 43.2965, longitude: 5.3698 } : undefined }).incident!;
+    if (offset < 2) {
+      assert.deepEqual(updated.location, locationOverride);
+      assert.equal(updated.splitOverrides?.location, true);
+      assert.equal(updated.history.at(-1)?.changeKind, 'updated');
+    } else {
+      assert.equal(updated.location.label, 'Marseille');
+      assert.ok(!updated.splitOverrides?.location);
+      assert.equal(updated.history.at(-1)?.changeKind, 'location_corrected');
+    }
+  }
+});
+
+it('preserves routine street/place headlines with dates, times, and durations while redacting personal addresses', () => {
+  const safeHeadlines: Array<{ title: string; summary?: string; language: string }> = [
+    { title: 'Street protests in Paris on 14 July', language: 'en' },
+    { title: 'Évacuation place de la République à 14h', summary: 'Périmètre de sécurité à Paris.', language: 'fr' },
+    { title: 'Traffic halted on ring road in Paris for 3 hours', language: 'en' },
+    { title: 'Évacuation place de la République à Paris à 14:30', language: 'fr' },
+    { title: 'Manifestation place de la République le 14 juillet à Paris', language: 'fr' },
+  ];
+  for (const [idx, item] of safeHeadlines.entries()) {
+    const redacted = redactPersonalAddress(item.title);
+    assert.equal(redacted.redacted, false, item.title);
+    assert.equal(redacted.sanitized, item.title, item.title);
+
+    const loc = geolocateReport(makeReport({
+      reportId: `safe-headline-${idx}`,
+      language: item.language,
+      title: item.title,
+      ...(item.summary ? { summary: item.summary } : {}),
+    }));
+    assert.equal(loc.redactedPersonalAddress, false, item.title);
+    assert.equal(loc.precision, 'locality', item.title);
+    assert.equal(loc.countryCode, 'FR', item.title);
+    assert.equal(loc.label, 'Paris', item.title);
+  }
+
+  // Positive personal-address cases must still be redacted.
+  for (const [address, expectedRemaining] of [
+    ['12 rue de la Paix, Paris', 'Paris'],
+    ['Friedrichstraße 42, Berlin', 'Berlin'],
+    ['place de la République 14, Paris', 'Paris'],
+    ['Evacuation on street near rue de la Paix 12, Paris', 'Paris'],
+  ] as const) {
+    const res = redactPersonalAddress(address);
+    assert.equal(res.redacted, true, address);
+    assert.ok(!/\b(?:12|42|14)\b/.test(res.sanitized), address);
+    assert.ok(res.sanitized.includes(expectedRemaining), address);
+  }
+
+  for (const title of [
+    'Fuite de gaz au 12 rue de la Paix, Paris',
+    'Évacuation place de la République 14, Paris',
+  ]) {
+    const loc = geolocateReport(makeReport({ reportId: title, language: 'fr', title }));
+    assert.equal(loc.redactedPersonalAddress, true, title);
+    assert.equal(loc.precision, 'locality', title);
+    assert.equal(loc.label, 'Paris', title);
+  }
+});
+
+it('returns zero instead of one for empty-denominator classification and geolocation metrics', () => {
+  const emptyClass = evaluateClassificationFixtures([]);
+  assert.equal(emptyClass.total, 0);
+  assert.equal(emptyClass.inclusionAccuracy, 0);
+  assert.deepEqual(emptyClass.byCategory, {});
+  assert.deepEqual(emptyClass.highImpactMisses, []);
+
+  // Category with zero predicted positives (tp + fp === 0) reports 0 precision and 0 recall.
+  const missedClass = evaluateClassificationFixtures([
+    {
+      report: makeReport({ reportId: 'miss-1', language: 'en', title: 'Paris museum opens sculpture exhibit' }),
+      expectedIncluded: true,
+      expectedClass: 'security_threat',
+    },
+  ], BASE_TIME);
+  assert.equal(missedClass.byCategory['security_threat']?.precision, 0);
+  assert.equal(missedClass.byCategory['security_threat']?.recall, 0);
+
+  // Category with zero expected positives (tp + fn === 0) reports 0 precision and 0 recall.
+  const fpClass = evaluateClassificationFixtures([
+    {
+      report: makeReport({ reportId: 'fp-1', language: 'en', title: 'Power outage disrupts 5,000 homes in Lille' }),
+      expectedIncluded: false,
+      expectedClass: 'unknown',
+    },
+  ], BASE_TIME);
+  assert.equal(fpClass.byCategory['infrastructure_outage']?.precision, 0);
+  assert.equal(fpClass.byCategory['infrastructure_outage']?.recall, 0);
+
+  const emptyGeo = evaluateGeolocationFixtures([]);
+  assert.equal(emptyGeo.total, 0);
+  assert.equal(emptyGeo.localityAccuracy, 0);
+  assert.equal(emptyGeo.missingLocationCount, 0);
+  assert.equal(emptyGeo.falsePrecisePinCount, 0);
+
+  const nonLocalityGeo = evaluateGeolocationFixtures([
+    {
+      report: makeReport({ reportId: 'non-loc-1', language: 'fr', title: 'Vigilance orange inondation en Hauts-de-France' }),
+      expectedPrecision: 'region',
+    },
+  ]);
+  assert.equal(nonLocalityGeo.localityAccuracy, 0);
+  assert.equal(nonLocalityGeo.falsePrecisePinCount, 0);
+});
+
+it('ingests multi-report clusters and hundreds of distinct incidents quickly and deterministically', () => {
+  const reports: RawIncidentReport[] = [];
+
+  // 40 reports converging into one Paris rail-disruption cluster.
+  for (let i = 0; i < 40; i++) {
+    reports.push(
+      makeReport({
+        reportId: `cluster-${String(i).padStart(2, '0')}`,
+        source: `Outlet ${i % 10}`,
+        language: i % 2 === 0 ? 'fr' : 'en',
+        title: i % 2 === 0
+          ? `Trafic ferroviaire interrompu à Paris après incident signalé #${i}`
+          : `Train traffic suspended in Paris after rail fault update #${i}`,
+        publishedAt: BASE_TIME + i * 60 * 1000,
+        occurredAt: BASE_TIME - 10 * 60 * 1000,
+        ingestedAt: BASE_TIME + i * 60 * 1000 + 500,
+      }),
+    );
+  }
+
+  // 200 distinct incidents across classes, keys, and days.
+  const templates = [
+    (n: number) => `Power outage disrupts ${1000 + n} homes in Lyon`,
+    (n: number) => `Industrial fire reported at warehouse in Marseille (${n})`,
+    (n: number) => `Security alert forces evacuation in Toulouse (${n})`,
+    (n: number) => `Flood warning issued in Bordeaux (${n})`,
+  ];
+  for (let i = 0; i < 200; i++) {
+    const dayOffset = Math.floor(i / 4) * 24 * HOUR;
+    reports.push(
+      makeReport({
+        reportId: `distinct-${String(i).padStart(3, '0')}`,
+        source: `Regional Desk ${i % 8}`,
+        language: 'en',
+        title: templates[i % templates.length]!(i),
+        externalEventKey: `evt-distinct-${i}`,
+        publishedAt: BASE_TIME + dayOffset + (i % 4) * 1000,
+        occurredAt: BASE_TIME + dayOffset,
+        ingestedAt: BASE_TIME + dayOffset + (i % 4) * 1000 + 500,
+      }),
+    );
+  }
+
+  const startedAt = performance.now();
+  const forward = new IncidentTracker();
+  forward.ingestBatch(reports);
+  const elapsedMs = performance.now() - startedAt;
+
+  assert.equal(forward.listAllIncidents().length, 201);
+  assert.ok(elapsedMs < 2000, `Expected fast batch ingestion for 240 reports, got ${elapsedMs.toFixed(1)}ms`);
+
+  // Shuffled/reversed replay must yield identical incident IDs and report-to-incident mapping.
+  const reversed = new IncidentTracker();
+  reversed.ingestBatch([...reports].reverse());
+  assert.equal(reversed.listAllIncidents().length, 201);
+  assert.deepEqual(reversed.serialize().reportToIncident, forward.serialize().reportToIncident);
+
+  // Restoring from snapshot must preserve externalEventKey index lookup.
+  const restored = IncidentTracker.fromSnapshot(JSON.parse(JSON.stringify(forward.serialize())));
+  const targetId = forward.serialize().reportToIncident['distinct-042'];
+  const followUp = restored.ingestReport(
+    makeReport({
+      reportId: 'distinct-042-followup',
+      source: 'Prefecture',
+      language: 'en',
+      title: 'Update on security alert in Toulouse',
+      externalEventKey: 'evt-distinct-42',
+      publishedAt: BASE_TIME + 10 * 24 * HOUR + HOUR,
+      ingestedAt: BASE_TIME + 10 * 24 * HOUR + HOUR,
+    }),
+  );
+  assert.equal(followUp.status, 'updated');
+  assert.equal(followUp.incident?.id, targetId);
+});
