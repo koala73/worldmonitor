@@ -1137,7 +1137,7 @@ describe('Report retention hardening regression suite', () => {
     });
   });
 
-  it('routes only Sud Ouest via France and checks each redirect before proxying', async t => {
+  it('routes Sud Ouest and Nice-Matin via France and checks each redirect before proxying', async t => {
     const { fetchFeedXml } = await import('../scripts/seed-eu-public-safety-reports.mjs');
     const { default: proxy } = await import('../scripts/_proxy-utils.cjs');
     const env = process.env;
@@ -1156,9 +1156,12 @@ describe('Report retention hardening regression suite', () => {
     const read = () => fetchFeedXml(source.feedUrl, signal, source.allowedLinkHosts);
     assert.deepEqual(await read(), { ok: true, xml: '<rss/>' });
     assert.equal(tunnel.mock.callCount(), 2);
+    const nice = getEuPublicSafetySource('Nice-Matin')!;
+    assert.deepEqual(await fetchFeedXml(nice.feedUrl, signal, nice.allowedLinkHosts), { ok: true, xml: '<rss/>' });
+    assert.equal(tunnel.mock.callCount(), 3);
     tunnel.mock.mockImplementation(async () => ({ status: 302, location: 'https://example.org/feed' }));
     assert.deepEqual(await read(), { ok: false, errorCode: 'DISALLOWED_REDIRECT' });
-    assert.equal(tunnel.mock.callCount(), 3);
+    assert.equal(tunnel.mock.callCount(), 4);
     assert.equal(direct.mock.callCount(), 0);
     assert.equal((await fetchFeedXml('https://www.ici.fr/rss', signal)).xml, 'direct');
     delete process.env.PROXY_URL;

@@ -378,9 +378,9 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
       ? [...new Set([...allowedHosts, currentUrl.hostname.toLowerCase()])]
       : [currentUrl.hostname.toLowerCase()];
 
-    // Railway's direct exit gets a 403 from Sud Ouest. Keep the same French
-    // exit across validated redirects, without rerouting the other publishers.
-    const proxy = currentUrl.hostname === 'www.sudouest.fr'
+    // Railway gets 403 from Sud Ouest and intermittent 406 from Nice-Matin.
+    // Select the French exit once, before following validated redirects.
+    const proxy = ['www.sudouest.fr', 'www.nicematin.com'].includes(currentUrl.hostname)
       ? proxyUtils.parseProxyConfigForAttempt(process.env.PROXY_URL, 0, { country: 'fr' })
       : null;
     const headers = {
