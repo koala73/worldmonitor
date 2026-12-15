@@ -7448,6 +7448,9 @@
           "path": "scripts/seed-portwatch-disruptions.mjs"
         },
         {
+          "path": "scripts/seed-portwatch-port-activity.mjs"
+        },
+        {
           "path": "scripts/seed-portwatch.mjs"
         }
       ]
