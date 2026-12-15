@@ -29,7 +29,7 @@ export { MAX_PUBLISHED_PIZZA_INDEX_AGE_MS };
  * page at request time (the built page keeps the static glossary meta).
  * Null for anything that is not a labelled level, so the caller keeps the
  * built head. Titles stay within the 60-char live-meta cap: the longest
- * label ("Normal Activity") renders 48 chars without the site suffix.
+ * label ("Elevated Activity") renders 49 chars without the site suffix.
  */
 export function pizzaIndexLiveMeta(reading) {
   if (!reading || !Object.hasOwn(PIZZINT_LEVEL_LABELS, reading.level)) return null;

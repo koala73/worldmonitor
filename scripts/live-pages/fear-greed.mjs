@@ -28,6 +28,10 @@ function round1(value) {
   return Math.round(value * 10) / 10;
 }
 
+function round2(value) {
+  return Math.round(value * 100) / 100;
+}
+
 export function fearGreedRecord(payload, now = Date.now()) {
   const score = finiteNumber(payload?.compositeScore);
   if (score === null || score < 0 || score > 100 || !payload?.compositeLabel) {
@@ -48,6 +52,7 @@ export function fearGreedRecord(payload, now = Date.now()) {
     })
     .filter(Boolean);
   const cnnScore = finiteNumber(payload.cnnFearGreed);
+  const cnnLabel = typeof payload.cnnLabel === 'string' ? payload.cnnLabel.trim() : '';
   const aaiiBull = finiteNumber(payload.aaiiBull);
   const aaiiBear = finiteNumber(payload.aaiiBear);
   // The handler sends vix: 0 when VIX is unavailable.
@@ -58,9 +63,9 @@ export function fearGreedRecord(payload, now = Date.now()) {
     label: String(payload.compositeLabel),
     previousScore: finiteNumber(payload.previousScore),
     categories,
-    cnn: cnnScore !== null && cnnScore > 0 && payload.cnnLabel ? { score: cnnScore, label: String(payload.cnnLabel) } : null,
+    cnn: cnnScore !== null && cnnScore > 0 && cnnScore <= 100 && cnnLabel ? { score: round1(cnnScore), label: cnnLabel } : null,
     aaii: aaiiBull !== null && aaiiBear !== null && aaiiBull + aaiiBear > 0 ? { bull: round1(aaiiBull), bear: round1(aaiiBear) } : null,
-    vix: vix !== null && vix > 0 ? vix : null,
+    vix: vix !== null && vix > 0 ? round2(vix) : null,
   };
 }
 
@@ -145,16 +150,21 @@ export const fearGreedPage = Object.freeze({
     if (!record) return null;
     // Lead with CNN, the number the bare query is mostly searching for
     // (crypto is the other half; no crypto reading in this payload yet).
-    const primary = record.cnn
-      ? `Fear & Greed Index Today: CNN ${record.cnn.score} (${record.cnn.label}), WM ${record.score}`
-      : `Fear & Greed Index: ${record.score} (${record.label}) | World Monitor`;
-    const title = primary.length <= 60
-      ? primary
-      : `Fear & Greed Today: ${record.score} (${record.label}) | World Monitor`.slice(0, 60);
+    const candidates = record.cnn
+      ? [
+        `Fear & Greed Index Today: CNN ${record.cnn.score} (${record.cnn.label}), WM ${record.score}`,
+        `Fear & Greed Today: CNN ${record.cnn.score} (${record.cnn.label}), WM ${record.score}`,
+        `Fear & Greed Today: CNN ${record.cnn.score} (${record.cnn.label}) | World Monitor`,
+      ]
+      : [
+        `Fear & Greed Index: ${record.score} (${record.label}) | World Monitor`,
+        `Fear & Greed Today: ${record.score} (${record.label}) | World Monitor`,
+      ];
+    const title = (candidates.find((candidate) => candidate.length <= 60) ?? candidates.at(-1)).slice(0, 60);
     const vixClause = record.vix !== null ? ` VIX ${record.vix}.` : '';
     const description = (record.cnn
       ? `Fear & Greed Index today: CNN reads ${record.cnn.score} (${record.cnn.label}); World Monitor composite ${record.score} (${record.label}).${vixClause} Live 10-category breakdown & AAII survey.`
-      : `Today's Fear & Greed Index is ${record.score}/100 (${record.label}).${vixClause} Live 10-category composite & AAII survey.`).slice(0, 160);
+      : `Today's stock market Fear & Greed Index is ${record.score}/100 (${record.label}).${vixClause} Live 10-category composite covering volatility, breadth & AAII survey.`).slice(0, 160);
     return { title, description };
   },
   renderSection(record, { live }) {
