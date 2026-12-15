@@ -228,8 +228,23 @@ export function checkFranceRegression({ baselineFrReport, currentFrReport, toler
     duplicateRate: null,
   };
 
-  if (!baselineFrReport || !currentFrReport) {
-    return { regressed: false, reasons: [], deltas };
+  // An earlier pilot approval remains valid, but the regression comparison
+  // must cover the same France dev sample in the current scoring week.
+  const comparable = [baselineFrReport, currentFrReport].every(report =>
+    report?.country === 'FR' && report.split === 'dev' && report.observationStatus === 'observed'
+    && Array.isArray(report.referenceIdentities) && report.referenceIdentities.length > 0
+    && Object.keys(deltas).every(metric => {
+      const rate = report[metric]?.rate;
+      return Number.isFinite(rate) && rate >= 0 && rate <= 1;
+    }))
+    && ['windowStartUtc', 'windowEndUtc'].every(field => {
+      const start = parseTimestampMs(baselineFrReport[field]);
+      return start !== null && start === parseTimestampMs(currentFrReport[field]);
+    })
+    && JSON.stringify([...baselineFrReport.referenceIdentities].sort())
+      === JSON.stringify([...currentFrReport.referenceIdentities].sort());
+  if (!comparable) {
+    return { evaluated: false, regressed: false, reasons: ['france_regression_evidence_unavailable'], deltas };
   }
 
   const diff = (curr, base) =>
@@ -263,6 +278,7 @@ export function checkFranceRegression({ baselineFrReport, currentFrReport, toler
   }
 
   return {
+    evaluated: true,
     regressed: reasons.length > 0,
     reasons,
     deltas,
@@ -410,7 +426,7 @@ export function evaluatePerCountryGates({
   const widerActivationBlocked = franceProductionDecision?.decision !== 'go'
     || franceProductionDecision.widerRolloutAllowed !== true
     || !frApprovalMatchesEvidence
-    || franceRegression.regressed || perCountry.FR?.recommendedAction !== 'activate';
+    || !franceRegression.evaluated || franceRegression.regressed || perCountry.FR?.recommendedAction !== 'activate';
 
   if (widerActivationBlocked) {
     for (const code of Object.keys(perCountry)) {

@@ -225,6 +225,7 @@ describe('France public safety pilot validation harness (#12543)', () => {
       spec, registry: liveRegistry, benchmarkReport, holdoutBenchmarkReport, evidenceMode: 'live_production',
       complianceByCountry: { FR: { holdoutEvaluated: true } },
       franceProductionDecision: evaluatePilotDecision(livePilot).productionRolloutDecision,
+      franceBaselineReport: evaluatePilotDecision(livePilot).baseline.dev,
     };
     const flags = { gateVerdict: 'pass', liveEvidenceVerified: true, francePilotPassed: true };
     assert.equal(stageCountryActivation(registry, 'DE', 'active', flags).allowed, false);
@@ -344,6 +345,12 @@ describe('France public safety pilot validation harness (#12543)', () => {
       holdoutBenchmarkReport: week2HoldoutReport,
       evidenceMode: 'live_production',
       franceProductionDecision: week1PilotDecision,
+      franceBaselineReport: evaluateBenchmark({
+        spec: week2Spec,
+        referenceSet: { ...devReference, events: shiftEvents(devReference.events, 7) },
+        candidates: shiftEvents(baselineFixture.candidates, 7),
+        observationWindows: pilotFixture.observationWindows,
+      }).perCountry.FR,
     };
 
     const evaluated = evaluatePerCountryGates(week2Input);
@@ -351,6 +358,19 @@ describe('France public safety pilot validation harness (#12543)', () => {
     assert.equal(evaluated.perCountry.FR.liveDeliveryVerified, true);
     assert.equal(evaluated.perCountry.DE.recommendedAction, 'activate');
     assert.equal(stageCountryActivation(liveRegistry, 'DE', 'active', week2Input).allowed, true);
+
+    for (const franceBaselineReport of [
+      undefined,
+      evaluatePilotDecision(livePilot).baseline.dev,
+      { ...week2Input.franceBaselineReport, precision: { rate: null } },
+    ]) {
+      const incomplete = { ...week2Input, franceBaselineReport };
+      const blocked = evaluatePerCountryGates(incomplete);
+      assert.equal(blocked.widerActivationBlocked, true);
+      assert.equal(blocked.franceRegression.evaluated, false);
+      assert.equal(blocked.perCountry.DE.publicCoverageMetadataUpdateAllowed, false);
+      assert.equal(stageCountryActivation(liveRegistry, 'DE', 'active', incomplete).allowed, false);
+    }
 
     const staleDe = structuredClone(liveRegistry);
     staleDe.countries.find((row: { country: string }) => row.country === 'DE').verification.liveEvidence.sevenDayWindowUtc =
