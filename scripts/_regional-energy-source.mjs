@@ -180,9 +180,11 @@ async function readFirstSheetRows(bytes, source) {
 
 // `pdfReader` is an injection seam for tests ONLY: it receives the downloaded
 // bytes and their URL and returns text items in place of pdfjs.
-async function readRegionalSnapshot(key) {
-  const { readSeedSnapshot } = await import('./_seed-utils.mjs');
-  return readSeedSnapshot(key);
+// A failed Redis read must not look like a missing key. Strict mode still
+// returns null when the key is absent, and throws on HTTP and envelope errors.
+export async function readAnreBaseline(readSeedSnapshot) {
+  const reader = readSeedSnapshot ?? (await import('./_seed-utils.mjs')).readSeedSnapshot;
+  return reader(regionalEnergyKey('anre'), { strict: true }); // pragma: allowlist secret
 }
 
 export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs = Date.now(), pdfReader = null, readSnapshot = null } = {}) {
@@ -478,7 +480,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     const workbook = discoverAnreWorkbook(page);
     const rows = await readSheetRows(await read(workbook.url, 'bytes', undefined, undefined, 5_000_000, ANRE_FETCH_HEADERS), ANRE_PREFECTURE_SHEET, 'ANRE');
     points = parseAnrePrices(rows, workbook.day, nowMs);
-    const previous = readSnapshot ? await readSnapshot() : await readRegionalSnapshot(regionalEnergyKey(id));
+    const previous = readSnapshot ? await readSnapshot() : await readAnreBaseline();
     assertAnreSurveyCurrent(points, previous, nowMs, feed.maxContentAgeMin / 1440);
   }
   if (feed.publishesAhead) points = inEffect(points, nowMs, feed.utcOffsetMin);

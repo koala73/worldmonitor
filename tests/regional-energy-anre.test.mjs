@@ -4,7 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fetchRegionalEnergyFeed } from '../scripts/_regional-energy-source.mjs';
+import { fetchRegionalEnergyFeed, readAnreBaseline } from '../scripts/_regional-energy-source.mjs';
 import feeds from '../scripts/shared/regional-energy-feeds.json' with { type: 'json' };
 import { readXlsxWorkbook, xlsxSheetRows } from '../scripts/_xlsx-utils.mjs';
 import {
@@ -133,6 +133,29 @@ describe('Japan ANRE weekly retail prices', () => {
     const corrected = await fetchRegionalEnergyFeed('anre', { fetchFn, nowMs: NOW, readSnapshot: async () => current });
     assert.equal(corrected.observations[0].period, SURVEY);
     assert.doesNotThrow(() => assertAnreSurveyCurrent(current.observations, current, NOW, 21));
+  });
+
+  it('reads a missing baseline strictly and does not publish when that read fails', async () => {
+    const calls = [];
+    assert.equal(await readAnreBaseline(async (key, options) => {
+      calls.push([key, options]);
+      return null;
+    }), null);
+    assert.deepEqual(calls, [['energy:regional:anre:v1', { strict: true }]]); // pragma: allowlist secret
+    const bytes = fixture('anre-261209.xlsx');
+    const fetchFn = async url => {
+      if (url === ANRE_RESULTS_URL) return new Response(html);
+      if (url === workbookUrl) return new Response(bytes);
+      throw new Error(`unexpected request ${url}`);
+    };
+    await assert.rejects(
+      fetchRegionalEnergyFeed('anre', {
+        fetchFn,
+        nowMs: NOW,
+        readSnapshot: async () => { throw new Error('Redis snapshot read failed: HTTP 503'); },
+      }),
+      /Redis snapshot read failed/,
+    );
   });
 });
 
