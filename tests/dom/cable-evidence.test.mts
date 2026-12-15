@@ -88,6 +88,26 @@ it('matches only dated route lines and never promotes an operator update to a fa
   }]);
 });
 
+it('settles without a stalled Radar request and ignores reports arriving after the deadline', async () => {
+  vi.useFakeTimers({ now });
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(notice([update(now)]))));
+  feeds.ioda.mockResolvedValue({ countries: [] });
+  const event = { country: 'Singapore', title: 'Internet disruption', categories: ['Cloudflare Radar'], detectedAt: now, endedAt: 0 };
+  let release!: (events: typeof event[]) => void;
+  feeds.radar.mockReturnValue(new Promise(resolve => { release = resolve; }));
+  const show = vi.fn();
+  const settled = vi.fn();
+  const result = fetchCableEvidence(cable, show).then(settled);
+  await vi.advanceTimersByTimeAsync(5999);
+  expect(show.mock.calls[0]?.[0].source).toBe('AARNet');
+  expect(settled).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(settled).toHaveBeenCalledOnce();
+  release([event]);
+  await result;
+  expect(show).toHaveBeenCalledTimes(1);
+});
+
 it('uses original Radar detection time and excludes closed, stale, unrelated and undated reports', async () => {
   vi.useFakeTimers({ now });
   vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 503 })));

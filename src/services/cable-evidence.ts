@@ -1,5 +1,6 @@
 import type { UnderseaCable } from '@/types';
 import type { CountryConnectivity, InternetOutage } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
+import { withTimeout } from '@/utils/with-timeout';
 import { fetchInternetConnectivity, fetchOutageReports } from '@/services/infrastructure';
 
 const AARNET = 'https://status.aarnet.edu.au';
@@ -86,6 +87,8 @@ export async function fetchCableEvidence(cable: UnderseaCable, show: (item: Cabl
     }).then(r => r.ok ? r.json() : null)
       .then(feed => operatorNotices(cable, feed, Date.now()).forEach(show)) : null,
     fetchInternetConnectivity().then(data => connectivityEvidence(cable, data.countries, [], Date.now()).forEach(show)),
-    fetchOutageReports().then(reports => connectivityEvidence(cable, [], reports, Date.now()).forEach(show)),
+    // Limit the popup wait without cancelling the outage layer's shared request.
+    withTimeout(fetchOutageReports(), 6000, 'cable-radar')
+      .then(reports => connectivityEvidence(cable, [], reports, Date.now()).forEach(show)),
   ]);
 }
