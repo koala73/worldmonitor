@@ -17,22 +17,24 @@ vi.mock('@/services/i18n', () => ({
 
 const entitlement = vi.hoisted(() => {
   const listeners = new Set<() => void>();
-  const state = { active: null as boolean | null };
+  // null = no snapshot yet; otherwise the paid features the account holds.
+  const state = { features: null as readonly string[] | null };
   return {
     listeners,
     state,
-    publish(active: boolean | null) {
-      state.active = active;
+    publish(features: readonly string[]) {
+      state.features = features;
       for (const listener of [...listeners]) listener();
     },
   };
 });
 
 vi.mock('@/services/entitlements', () => ({
-  isEntitled: () => entitlement.state.active === true,
+  isEntitled: () => (entitlement.state.features?.length ?? 0) > 0,
+  hasFeature: (flag: string) => entitlement.state.features?.includes(flag) ?? false,
   onEntitlementChange: (listener: () => void) => {
     entitlement.listeners.add(listener);
-    if (entitlement.state.active !== null) listener();
+    if (entitlement.state.features !== null) listener();
     return () => entitlement.listeners.delete(listener);
   },
 }));
@@ -40,19 +42,27 @@ vi.mock('@/services/entitlements', () => ({
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { showCheckoutPendingBanner } from '@/components/checkout-failure-banner';
 
+const PRO = ['desktopKeyAccess'];
+const PRO_BUSINESS = ['desktopKeyAccess', 'tabFocus'];
+const API_STARTER = ['apiAccess'];
+
+function saveAttemptFor(productId: string): void {
+  saveCheckoutAttempt({
+    version: 2,
+    productId,
+    startedAt: Date.now(),
+    context: resolveCheckoutContext({ surface: 'dashboard' }),
+  });
+}
+
 describe('checkout pending banner', () => {
   beforeEach(() => {
     document.body.replaceChildren();
     sessionStorage.clear();
     startCheckout.mockClear();
     entitlement.listeners.clear();
-    entitlement.state.active = null;
-    saveCheckoutAttempt({
-      version: 2,
-      productId: DODO_PRODUCTS.PRO_MONTHLY,
-      startedAt: Date.now(),
-      context: resolveCheckoutContext({ surface: 'dashboard' }),
-    });
+    entitlement.state.features = null;
+    saveAttemptFor(DODO_PRODUCTS.PRO_MONTHLY);
   });
 
   afterEach(() => {
@@ -90,18 +100,40 @@ describe('checkout pending banner', () => {
 
   it('goes away when the plan unlocks, and stays while the account is still free', () => {
     showCheckoutPendingBanner();
-    entitlement.publish(false);
+    entitlement.publish([]);
     expect(document.getElementById('checkout-pending-banner')).not.toBeNull();
-    entitlement.publish(true);
+    entitlement.publish(PRO);
     expect(document.getElementById('checkout-pending-banner')).toBeNull();
     expect(entitlement.listeners.size).toBe(0);
   });
 
   it('does not stay up when the plan unlocked before the notice loaded', () => {
-    entitlement.publish(true);
+    entitlement.publish(PRO);
     showCheckoutPendingBanner();
     expect(document.getElementById('checkout-pending-banner')).toBeNull();
     expect(entitlement.listeners.size).toBe(0);
+  });
+
+  it.each([
+    ['API Business beside Pro Business', DODO_PRODUCTS.API_BUSINESS, PRO_BUSINESS, [...PRO_BUSINESS, ...API_STARTER]],
+    ['Pro beside API Starter', DODO_PRODUCTS.PRO_ANNUAL, API_STARTER, [...API_STARTER, ...PRO]],
+    ['Pro Business after a cancelled Pro', DODO_PRODUCTS.PRO_BUSINESS_MONTHLY, PRO, PRO_BUSINESS],
+  ])('keeps the notice for %s until that plan is active', (_name, productId, held, unlocked) => {
+    saveAttemptFor(productId);
+    entitlement.publish(held);
+    showCheckoutPendingBanner();
+    expect(document.getElementById('checkout-pending-banner')).not.toBeNull();
+    entitlement.publish(held);
+    expect(document.getElementById('checkout-pending-banner')).not.toBeNull();
+    entitlement.publish(unlocked);
+    expect(document.getElementById('checkout-pending-banner')).toBeNull();
+  });
+
+  it('goes away on any paid plan when the purchased product is unknown', () => {
+    sessionStorage.clear();
+    showCheckoutPendingBanner();
+    entitlement.publish(API_STARTER);
+    expect(document.getElementById('checkout-pending-banner')).toBeNull();
   });
 
   it('stops listening when dismissed', () => {

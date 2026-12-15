@@ -18,7 +18,8 @@ import {
   loadCheckoutAttempt,
   startCheckout,
 } from '@/services/checkout';
-import { isEntitled, onEntitlementChange } from '@/services/entitlements';
+import { DODO_PRODUCTS } from '@/config/products';
+import { hasFeature, isEntitled, onEntitlementChange } from '@/services/entitlements';
 import { t } from '@/services/i18n';
 import { classifySyntheticCheckoutError } from '@/services/checkout-errors';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
@@ -59,7 +60,8 @@ export function showCheckoutFailureBanner(rawStatus: string): void {
  * dismissing it keeps the saved attempt.
  */
 export function showCheckoutPendingBanner(): void {
-  if (document.getElementById(PENDING_BANNER_ID) || isEntitled()) return;
+  const productId = loadCheckoutAttempt()?.productId;
+  if (document.getElementById(PENDING_BANNER_ID) || isPurchaseActive(productId)) return;
 
   let unsubscribe = (): void => {};
   const banner = mountRetryBanner({
@@ -71,8 +73,34 @@ export function showCheckoutPendingBanner(): void {
   banner.element.setAttribute('role', 'status');
   // The plan can unlock without a page reload, so the notice retires itself.
   unsubscribe = onEntitlementChange(() => {
-    if (isEntitled()) banner.close();
+    if (isPurchaseActive(productId)) banner.close();
   });
+}
+
+const API_PRODUCTS: readonly string[] = [
+  DODO_PRODUCTS.API_STARTER_MONTHLY,
+  DODO_PRODUCTS.API_STARTER_ANNUAL,
+  DODO_PRODUCTS.API_BUSINESS,
+  DODO_PRODUCTS.API_BUSINESS_ANNUAL,
+  DODO_PRODUCTS.ENTERPRISE,
+];
+const PRO_BUSINESS_PRODUCTS: readonly string[] = [
+  DODO_PRODUCTS.PRO_BUSINESS_MONTHLY,
+  DODO_PRODUCTS.PRO_BUSINESS_ANNUAL,
+];
+
+/**
+ * Whether the plan being bought is active, not just any paid plan: Pro and API
+ * plans can be held together, and a cancelled Pro can buy Pro Business. Other
+ * same-family purchases are blocked at checkout. Reads features because a
+ * second plan is stored as an add-on and does not change `planKey`.
+ */
+function isPurchaseActive(productId: string | undefined): boolean {
+  if (!isEntitled()) return false;
+  if (!productId) return true;
+  if (API_PRODUCTS.includes(productId)) return hasFeature('apiAccess');
+  if (!hasFeature('desktopKeyAccess')) return false;
+  return !PRO_BUSINESS_PRODUCTS.includes(productId) || hasFeature('tabFocus');
 }
 
 interface RetryBannerOptions {
