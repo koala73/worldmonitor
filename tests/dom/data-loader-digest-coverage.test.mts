@@ -689,10 +689,18 @@ describe('digest coverage follows the selected browser response', () => {
 
     it('knows which hosts the analytics tracker runs on', async () => {
       const actual = await vi.importActual<typeof import('@/services/analytics')>('@/services/analytics');
-      for (const host of ['worldmonitor.app', 'www.worldmonitor.app', 'happy.worldmonitor.app', 'finance.worldmonitor.app']) {
+      for (const host of [
+        'worldmonitor.app',
+        'www.worldmonitor.app',
+        'tech.worldmonitor.app',
+        'finance.worldmonitor.app',
+        'commodity.worldmonitor.app',
+        'happy.worldmonitor.app',
+        'energy.worldmonitor.app',
+      ]) {
         expect(actual.isAnalyticsHost(host), host).toBe(true);
       }
-      for (const host of ['tech.worldmonitor.app', 'commodity.worldmonitor.app', 'energy.worldmonitor.app', 'self-host.example', '']) {
+      for (const host of ['self-host.example', 'localhost', '']) {
         expect(actual.isAnalyticsHost(host), host).toBe(false);
       }
     });
