@@ -53,10 +53,10 @@ it('resumes the original order and reports a page-one exit from the final checkp
   const live = [pin('b', now, 2), pin('c', now - 20), pin('arrival', now - 5)];
   const last = await executeListIncidents({ ...queryDefaults, cursor: first.nextCursor, pageSize: 2 }, options(live, now + 1));
   assert.deepEqual(last.incidents.map(i => i.id), ['b', 'c']);
-  assert.equal(last.syncCheckpoint, first.syncCheckpoint);
+  assert.notEqual(last.syncCheckpoint, first.syncCheckpoint);
   const sync = await executeListIncidentChanges({ ...filters, checkpoint: last.syncCheckpoint }, options(live, now + 2));
   assert.deepEqual(sync.changes.map(c => [c.incidentId, c.changeType]), [
-    ['arrival', 'upsert'], ['b', 'upsert'], ['a', 'removed'],
+    ['arrival', 'upsert'], ['a', 'removed'],
   ]);
 });
 
@@ -98,7 +98,8 @@ it('tracks partial citation revocation and restoration without a tracker revisio
 it('reconciles purges past 80 IDs and revocations past 500 without truncation', async () => {
   for (const count of [81, 501]) {
     const rows = Array.from({ length: count }, (_, index) => pin('pin-' + index));
-    const snap = await executeListIncidents(queryDefaults, options(rows));
+    let snap = await executeListIncidents(queryDefaults, options(rows));
+    while (snap.hasMore) snap = await executeListIncidents({ ...queryDefaults, cursor: snap.nextCursor }, options(rows));
     const live = options(rows.slice(1), now + 1, new Set(['https://rail.example/pin-1']));
     const sync = await executeListIncidentChanges({ ...filters, checkpoint: snap.syncCheckpoint }, live);
     assert.deepEqual(sync.changes.map(c => [c.incidentId, c.reason]), [
@@ -164,9 +165,11 @@ it('bounds large tokens and rejects lost or corrupt Redis state instead of ackno
   assert.equal(cache.size, 2);
   await assert.rejects(encodeIncidentMembership(Array(4000).fill(rows[0]), new Set(), accessScope), { name: 'ValidationError' });
   budgets.set(budgetKey, charged);
-  const last = await executeListIncidents({ ...queryDefaults, cursor: snap.nextCursor }, options(rows));
-  assert.equal(last.syncCheckpoint, snap.syncCheckpoint);
-  const sync = () => executeListIncidentChanges({ ...filters, checkpoint: snap.syncCheckpoint }, options(rows.slice(1)));
+  let last = snap;
+  while (last.hasMore) last = await executeListIncidents({ ...queryDefaults, cursor: last.nextCursor }, options(rows));
+  assert.notEqual(last.syncCheckpoint, snap.syncCheckpoint);
+  assert.equal(budgets.get(budgetKey), charged);
+  const sync = () => executeListIncidentChanges({ ...filters, checkpoint: last.syncCheckpoint }, options(rows.slice(1)));
   assert.equal((await sync()).changes[0]?.incidentId, rows[0]!.id);
   for (const key of cache.keys()) cache.set(key, '[]');
   await assert.rejects(sync, { name: 'ValidationError' });
@@ -239,4 +242,16 @@ it('delivers rebuilt incidents even when ID and revision match the prior snapsho
     (await executeListIncidentChanges({ ...filters, checkpoint: sync.nextCheckpoint }, options([rebuilt], now + 15_000))).changes,
     [],
   );
+});
+
+it('syncs skipped rows after recovery and preserves rolling bounds when clients echo resolved times', async () => {
+  const rows = [pin('a', now), pin('b', now - 1), pin('edge', now - 7 * day)];
+  const first = await executeListIncidents({ ...queryDefaults, pageSize: 1 }, options(rows));
+  const continuation = { ...queryDefaults, from: now - 7 * day, to: now, cursor: first.nextCursor };
+  await assert.rejects(executeListIncidents({ ...continuation, to: now - 1 }, options(rows)), ValidationError);
+  const last = await executeListIncidents(continuation, options([rows[0]!, rows[2]!], now + 1));
+  assert.deepEqual(last.incidents.map(r => r.id), ['edge']);
+  const sync = await executeListIncidentChanges({ ...filters, checkpoint: last.syncCheckpoint },
+    options([...rows, pin('new', now + 2)], now + 2));
+  assert.deepEqual(sync.changes.map(c => c.incidentId + ':' + c.changeType).sort(), ['b:upsert', 'edge:removed', 'new:upsert']);
 });

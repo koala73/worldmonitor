@@ -58,7 +58,7 @@ interface RetainedCheckpointRecord {
   sourceId?: string;
   lastRunAt?: number;
   lastSuccessAt?: number | null;
-  lastPublishedAt?: number | null;
+  gaps?: { from: number; to: number }[];
   consecutiveFailures?: number;
   lastErrorCode?: string | null;
 }
@@ -293,11 +293,9 @@ interface MemoizedSnapshot {
 }
 
 let fullSnapshotMemo: MemoizedSnapshot | null = null;
-let coverageSnapshotMemo: MemoizedSnapshot | null = null;
 
 export function resetIncidentSnapshotMemoForTests(): void {
   fullSnapshotMemo = null;
-  coverageSnapshotMemo = null;
 }
 
 function isMemoFresh(memo: MemoizedSnapshot | null, nowMs: number, wallNowMs: number): boolean {
@@ -306,7 +304,9 @@ function isMemoFresh(memo: MemoizedSnapshot | null, nowMs: number, wallNowMs: nu
     && Math.abs(nowMs - memo.snapshotNowMs) < SNAPSHOT_MEMO_TTL_MS;
 }
 
-function parseCheckpointBatch(rawValues: unknown): Map<string, SourceCheckpointObservation> | null {
+type SourceContent = Record<string, { publishedAt: number; url: string }>;
+function parseCheckpointBatch(rawValues: unknown, content: SourceContent, revoked: ReadonlySet<string>,
+  gaps: IncidentTimeInterval[], now: number): Map<string, SourceCheckpointObservation> | null {
   if (!Array.isArray(rawValues) || rawValues.length !== EXPECTED_INCIDENT_SOURCES.length) {
     return null;
   }
@@ -318,11 +318,23 @@ function parseCheckpointBatch(rawValues: unknown): Map<string, SourceCheckpointO
     try {
       const cp = unwrapEnvelope(JSON.parse(rawEntry)).data as RetainedCheckpointRecord | null;
       if (cp && typeof cp === 'object') {
+        const latest = content[spec.sourceId];
+        const gapStart = gaps.length;
+        const cutoff = now - 7 * 86_400_000;
+        for (const gap of Array.isArray(cp.gaps) ? cp.gaps : []) {
+          if (!Number.isFinite(gap?.from) || !Number.isFinite(gap?.to)) continue;
+          const from = Math.max(cutoff, gap.from);
+          const to = Math.min(now, gap.to);
+          if (to > from) gaps.push({ from, to, reason: `source_unavailable:${spec.sourceId}` });
+        }
         sourceObservations.set(spec.sourceId, {
           sourceId: spec.sourceId,
+          ...(gaps.length > gapStart ? { missingIntervals: gaps.slice(gapStart) } : {}),
           lastCheckAt: typeof cp.lastRunAt === 'number' ? cp.lastRunAt : null,
           lastSuccessAt: typeof cp.lastSuccessAt === 'number' ? cp.lastSuccessAt : null,
-          lastUsableContentAt: typeof cp.lastPublishedAt === 'number' ? cp.lastPublishedAt : null,
+          lastUsableContentAt: latest && typeof latest.url === 'string' && !revoked.has(latest.url)
+            && Number.isFinite(latest.publishedAt) && latest.publishedAt <= now && latest.publishedAt > cutoff
+            ? latest.publishedAt : null,
           consecutiveFailures: typeof cp.consecutiveFailures === 'number' ? cp.consecutiveFailures : 0,
           lastErrorCode: cp.lastErrorCode ?? null,
         });
@@ -337,7 +349,7 @@ function parseCheckpointBatch(rawValues: unknown): Map<string, SourceCheckpointO
 function parseStorePayload(
   rawStore: unknown,
   nowMs: number,
-): { readonly records: readonly IncidentRecord[]; readonly storeUnavailable: boolean } {
+): { readonly records: readonly IncidentRecord[]; readonly storeUnavailable: boolean; content?: SourceContent } {
   if (typeof rawStore !== 'string' || !rawStore) {
     return { records: [], storeUnavailable: true };
   }
@@ -346,26 +358,13 @@ function parseStorePayload(
     if (_seed && typeof _seed.fetchedAt === 'number' && nowMs - _seed.fetchedAt > INCIDENTS_STORE_MAX_STALE_MS) {
       return { records: [], storeUnavailable: true };
     }
-    const store = data as Pick<SerializedIncidentStore, 'version' | 'incidents'> | null;
+    const store = data as (Pick<SerializedIncidentStore, 'version' | 'incidents'> & { contentBySource?: SourceContent }) | null;
     if (!store || typeof store !== 'object' || !Array.isArray(store.incidents)) {
       return { records: [], storeUnavailable: true };
     }
-    return { records: store.incidents, storeUnavailable: false };
+    return { records: store.incidents, storeUnavailable: false, content: store.contentBySource };
   } catch {
     return { records: [], storeUnavailable: true };
-  }
-}
-
-function isSeedMetaUnavailable(rawMeta: unknown, rawExists: unknown, nowMs: number): boolean {
-  if (rawExists !== 1 || typeof rawMeta !== 'string' || !rawMeta) return true;
-  try {
-    const meta = unwrapEnvelope(JSON.parse(rawMeta)).data as { fetchedAt?: unknown } | null;
-    if (!meta || typeof meta !== 'object' || typeof meta.fetchedAt !== 'number' || !Number.isFinite(meta.fetchedAt)) {
-      return true;
-    }
-    return nowMs - meta.fetchedAt > INCIDENTS_STORE_MAX_STALE_MS;
-  } catch {
-    return true;
   }
 }
 
@@ -379,17 +378,9 @@ export class RedisIncidentDataSource implements IncidentDataSource {
   async loadSnapshot(nowMs: number, options?: LoadIncidentSnapshotOptions): Promise<IncidentStoreSnapshot> {
     const includeRecords = options?.includeRecords ?? true;
     const wallNowMs = Date.now();
-    if (includeRecords) {
-      if (isMemoFresh(fullSnapshotMemo, nowMs, wallNowMs)) {
-        return fullSnapshotMemo!.snapshot;
-      }
-    } else {
-      if (isMemoFresh(fullSnapshotMemo, nowMs, wallNowMs)) {
-        return fullSnapshotMemo!.snapshot;
-      }
-      if (isMemoFresh(coverageSnapshotMemo, nowMs, wallNowMs)) {
-        return coverageSnapshotMemo!.snapshot;
-      }
+    if (isMemoFresh(fullSnapshotMemo, nowMs, wallNowMs)) {
+      const cached = fullSnapshotMemo!.snapshot;
+      return includeRecords ? cached : { ...cached, records: [] };
     }
 
     const revoked = await readRevokedUrlSet({ raw: true });
@@ -419,42 +410,6 @@ export class RedisIncidentDataSource implements IncidentDataSource {
 
     const checkpointKeys = EXPECTED_INCIDENT_SOURCES.map((src) => reportCheckpointKey(src.sourceId));
 
-    if (!includeRecords) {
-      const pipeline = await runRedisPipeline(
-        [
-          ['GET', INCIDENTS_SEED_META_KEY],
-          ['EXISTS', INCIDENTS_STORE_REDIS_KEY],
-          ['MGET', ...checkpointKeys],
-        ],
-        true,
-      );
-      const metaEntry = pipeline[0];
-      const existsEntry = pipeline[1];
-      const cpEntry = pipeline[2];
-      const observations = pipeline.length === 3 && !cpEntry?.error
-        ? parseCheckpointBatch(cpEntry?.result)
-        : null;
-      const storeUnavailable = pipeline.length !== 3
-        || Boolean(metaEntry?.error)
-        || Boolean(existsEntry?.error)
-        || observations === null
-        || isSeedMetaUnavailable(metaEntry?.result, existsEntry?.result, nowMs);
-
-      const snapshot: IncidentStoreSnapshot = {
-        records: [],
-        revokedUrls,
-        restrictedIncidentIds: new Set(),
-        sourceObservations: observations ?? new Map(),
-        retentionDays: 7,
-        unavailableIntervals: [],
-        storeUnavailable,
-      };
-      if (!storeUnavailable) {
-        coverageSnapshotMemo = { snapshot, cachedAtWallMs: Date.now(), snapshotNowMs: nowMs };
-      }
-      return snapshot;
-    }
-
     // Read the store via the 5s pipeline budget (preserving the {_seed, data} envelope
     // for staleness verification) and batch all checkpoint reads into one MGET.
     const [storePipeline, cpPipeline] = await Promise.all([
@@ -467,9 +422,10 @@ export class RedisIncidentDataSource implements IncidentDataSource {
       ? parseStorePayload(storeEntry?.result, nowMs)
       : { records: [], storeUnavailable: true };
 
+    const unavailableIntervals: IncidentTimeInterval[] = [];
     const cpEntry = cpPipeline[0];
     const observations = cpPipeline.length === 1 && !cpEntry?.error
-      ? parseCheckpointBatch(cpEntry?.result)
+      ? parseCheckpointBatch(cpEntry?.result, parsedStore.content ?? {}, revokedUrls, unavailableIntervals, nowMs)
       : null;
 
     const storeUnavailable = parsedStore.storeUnavailable || observations === null;
@@ -479,13 +435,13 @@ export class RedisIncidentDataSource implements IncidentDataSource {
       restrictedIncidentIds: new Set(),
       sourceObservations: observations ?? new Map(),
       retentionDays: 7,
-      unavailableIntervals: [],
+      unavailableIntervals,
       storeUnavailable,
     };
     if (!storeUnavailable) {
       fullSnapshotMemo = { snapshot, cachedAtWallMs: Date.now(), snapshotNowMs: nowMs };
     }
-    return snapshot;
+    return includeRecords ? snapshot : { ...snapshot, records: [] };
   }
 }
 

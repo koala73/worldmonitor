@@ -28,6 +28,7 @@ import {
   DAY_BYTES,
   SOURCE_BYTES,
   boundedReportText,
+  ingestionGaps,
   budgetOmissionEntry,
   decodeHtmlEntities,
   extractAtomLink,
@@ -114,6 +115,7 @@ export interface ReportCandidate {
 }
 
 export interface IngestionCheckpoint {
+  gaps?: ReturnType<typeof ingestionGaps>;
   sourceId: string;
   lastRunAt: number;
   lastSuccessAt: number | null;
@@ -512,6 +514,7 @@ export async function recordSourceFailure(
   const consecutiveFailures = (prev?.consecutiveFailures ?? 0) + 1;
   const checkpoint: IngestionCheckpoint = {
     sourceId,
+    gaps: ingestionGaps(prev, nowMs, true),
     lastRunAt: nowMs,
     lastSuccessAt: prev?.lastSuccessAt ?? null,
     lastPublishedAt: prev?.lastPublishedAt ?? null,
@@ -808,6 +811,7 @@ export async function ingestReports(
   // Checkpoint advances ONLY after every chunk write succeeded.
   const checkpoint: IngestionCheckpoint = {
     sourceId: batch.sourceId,
+    gaps: ingestionGaps(prevCheckpoint, startedAt, false),
     lastRunAt: startedAt,
     lastSuccessAt: startedAt,
     lastPublishedAt: effectiveLastPublishedAt,

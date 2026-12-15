@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { produceIncidents, RECONCILE_STATE_KEY, STORE_KEY } from '../scripts/seed-public-safety-incidents.mjs';
+import { ingestionGaps } from '../scripts/shared/report-retention.mjs';
+import { publishIncidentSnapshot, produceIncidents, RECONCILE_STATE_KEY, STORE_KEY } from '../scripts/seed-public-safety-incidents.mjs';
 import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
 
 const {
@@ -141,7 +142,7 @@ test('retained reports publish a lean serving store + compact hashed reconcile s
     sourceId: 'Ouest-France',
     lastCheckAt: now - 5 * 60_000,
     lastSuccessAt: now - 5 * 60_000,
-    lastUsableContentAt: now - 15 * 60_000,
+    lastUsableContentAt: null,
     consecutiveFailures: 0,
     lastErrorCode: null,
   });
@@ -253,7 +254,7 @@ test('unavailable upstream, malformed hash and unreadable revocations cannot pub
   await assert.rejects(produceIncidents((cmd, key, cursor) => key === STORE_KEY ? 'bad' : read(cmd, key, cursor), now), /previous/);
 });
 
-test('RedisIncidentDataSource fails closed on revocation failure, missing/corrupt/stale store, and supports lightweight includeRecords: false coverage reads', async t => {
+test('RedisIncidentDataSource fails closed on revocation failure, missing/corrupt/stale store, and validates the serving payload for coverage', async t => {
   // 1. Failed revocation SMEMBERS -> storeUnavailable: true.
   mockRedisPipeline(t, commands => commands.map(cmd => {
     if (cmd[0] === 'SMEMBERS') return { error: 'ERR redis down' };
@@ -297,7 +298,7 @@ test('RedisIncidentDataSource fails closed on revocation failure, missing/corrup
   const staleStore = await new RedisIncidentDataSource().loadSnapshot(now);
   assert.equal(staleStore.storeUnavailable, true);
 
-  // 5. Lightweight includeRecords: false path checks seed-meta + EXISTS + MGET without downloading STORE_KEY.
+  // A present key and fresh metadata cannot establish readability.
   resetIncidentSnapshotMemoForTests();
   const seenCommands = [];
   mockRedisPipeline(t, commands => {
@@ -307,6 +308,7 @@ test('RedisIncidentDataSource fails closed on revocation failure, missing/corrup
       if (cmd[0] === 'GET' && cmd[1] === INCIDENTS_SEED_META_KEY) {
         return { result: JSON.stringify({ fetchedAt: now - 10 * 60_000, recordCount: 4, sourceVersion: 'public-safety-v1' }) };
       }
+      if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) return { result: envelope({ version: 1 }) };
       if (cmd[0] === 'EXISTS' && cmd[1] === STORE_KEY) return { result: 1 };
       if (cmd[0] === 'MGET') {
         return {
@@ -319,11 +321,52 @@ test('RedisIncidentDataSource fails closed on revocation failure, missing/corrup
     });
   });
   const coverageSnap = await new RedisIncidentDataSource().loadSnapshot(now, { includeRecords: false });
-  assert.equal(coverageSnap.storeUnavailable, false);
+  assert.equal(coverageSnap.storeUnavailable, true);
   assert.deepEqual(coverageSnap.records, []);
   assert.ok(coverageSnap.sourceObservations.has('CERT-FR'));
   assert.ok(
-    !seenCommands.some(cmd => cmd[0] === 'GET' && cmd[1] === STORE_KEY),
-    'includeRecords: false must not download the full incidents store payload',
+    seenCommands.some(cmd => cmd[0] === 'GET' && cmd[1] === STORE_KEY),
+    'coverage must validate the same snapshot as listing',
   );
+});
+
+test('publishes both generations with a single MSET and checks expiry results', async t => {
+  const result = await produceIncidents(reader([report]), now);
+  const payload = envelope(result.store);
+  const env = process.env;
+  process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'fixture', LOCAL_API_MODE: '' };
+  t.after(() => { process.env = env; });
+  let expiry = 1;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, 'https://redis.invalid/multi-exec');
+    assert.deepEqual(JSON.parse(init.body), [
+      ['MSET', STORE_KEY, payload, RECONCILE_STATE_KEY, JSON.stringify(result.reconcileState)],
+      ['EXPIRE', STORE_KEY, 7200], ['EXPIRE', RECONCILE_STATE_KEY, 7200],
+    ]);
+    return Response.json([{ result: 'OK' }, { result: 1 }, { result: expiry }]);
+  });
+  const context = { canonicalKey: STORE_KEY, payload, ttlSeconds: 7200 };
+  await publishIncidentSnapshot(result, context);
+  expiry = 0;
+  await assert.rejects(publishIncidentSnapshot(result, context), /transaction/);
+});
+
+test('recovered source retains a bounded gap and uses eligible evidence instead of a revoked publication', async t => {
+  const recent = { ...report, reportId: 'recent', sourcePublishedAt: now - 1000, canonicalUrl: 'https://example.org/revoked' };
+  const { store } = await produceIncidents(reader([{ ...report, canonicalUrl: 'https://www.ouest-france.fr/eligible' }, recent], null, [recent.canonicalUrl]), now);
+  const failure = { consecutiveFailures: 1, lastRunAt: now - hour,
+    gaps: ingestionGaps({ lastRunAt: now - 2 * hour }, now - hour, true) };
+  const gaps = ingestionGaps(failure, now, false);
+  assert.deepEqual(ingestionGaps({ gaps }, now + 8 * day, false), []);
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [] };
+    if (cmd[0] === 'GET') return { result: envelope(store) };
+    return { result: cmd.slice(1).map(k => k === reportCheckpointKey(report.sourceId)
+      ? JSON.stringify({ gaps, lastSuccessAt: now, lastRunAt: now, lastPublishedAt: recent.sourcePublishedAt }) : null) };
+  }));
+  const source = new RedisIncidentDataSource();
+  const coverage = await source.loadSnapshot(now, { includeRecords: false });
+  assert.equal(coverage.sourceObservations.get(report.sourceId).lastUsableContentAt, report.sourcePublishedAt);
+  assert.deepEqual(coverage.unavailableIntervals, [{ from: now - 2 * hour, to: now, reason: 'source_unavailable:' + report.sourceId }]);
+  assert.equal((await source.loadSnapshot(now)).records.length, 1);
 });
