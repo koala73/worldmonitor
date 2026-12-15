@@ -83,11 +83,22 @@ const SCHEDULE_RE = /\b(?:starting tomorrow|a partir de demain|prevu(?:e|s)? (?:
 const POLICY_NEWS_RE =
   /\b(?:parliament|assemblee nationale|senat|legislation|draft bill|projet de loi|policy debate|budget debate|rapport parlementaire|reforme|election campaign|diplomatic summit|editorial|opinion|tribune|minister proposes|ministry announces plan|white paper|consultation publique)\b/;
 
+// Scope forecasts to the recovery phrase so a different clause can still
+// report an actual resolution. Use the same signal for inclusion and status.
+const RECOVERY_PHRASE = /\b(?:reouverture|reouverte?s?|reprise du trafic|reprise normale|reopened|(?:normal service|service|traffic) resumed)\b/;
+const FUTURE_MARKER = /\b(?:demain|apres-demain|semaine prochaine|sera|seront|devrait|devraient|(?:prevu|attendu|annonce|envisage|espere|programme|reporte)e?s?|tomorrow|next week|will|expected|scheduled|planned|postponed)\b/;
+const RECOVERY_LINK = String.raw`(?: (?:a|au|la|le|du|de|des|pour|est|sont|aura|ete|etre|route|autoroute|to|be|is|for|on|the|road|by|until)){0,3} `;
+const FORECAST_RECOVERY_RE = new RegExp(
+  FUTURE_MARKER.source + RECOVERY_LINK + RECOVERY_PHRASE.source + '|' +
+  RECOVERY_PHRASE.source + RECOVERY_LINK + FUTURE_MARKER.source,
+  'g',
+);
+
 const RESOLUTION_RE =
-  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|reopened|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic(?! (?:prevue|attendue|annoncee)\b)|reprise normale|reouvert(?:e|s)?|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
+  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|reopened|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic|reprise normale|reouverte?s?|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
 
 const STANDALONE_RESOLUTION_RE =
-  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic(?! (?:prevue|attendue|annoncee)\b)|reprise normale|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
+  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic|reprise normale|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
 
 const REOPENING_RE =
   /\b(?:evacuation resumed|suspended again|closed again|re-?evacuated|alerte reactivee|nouvelle evacuation|nouvelle coupure|trafic de nouveau interrompu|service suspended again)\b/;
@@ -522,8 +533,9 @@ export function classifyReport(
   const impact = extractObservableImpact(report, normText, incidentClass === 'transport_disruption');
 
   // Only the recovery may be forecast. A forecast closure is not an observed impact.
-  const recovery = title.match(/\b(?:reouverture|reprise du trafic) (?:prevue|attendue|annoncee)\b/);
-  const beforeRecovery = recovery ? title.slice(0, recovery.index) : '';
+  const resolutionText = normText.replace(FORECAST_RECOVERY_RE, ' ');
+  const recovery = title.search(FORECAST_RECOVERY_RE);
+  const beforeRecovery = recovery >= 0 ? title.slice(0, recovery) : '';
   const observedWeatherImpact = incidentClass === 'hazard_weather' &&
     (/\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?|prives? de courant)\b/.test(title) ||
       (impact.disruptedServices.length > 0 && !FRENCH_WEATHER_BACKGROUND_RE.test(beforeRecovery) &&
@@ -593,9 +605,9 @@ export function classifyReport(
       reason: `Planned public-impact action (${incidentClass}) included with scheduled status.`,
     };
   } else if (
-    STANDALONE_RESOLUTION_RE.test(normText) ||
+    STANDALONE_RESOLUTION_RE.test(resolutionText) ||
     REOPENING_RE.test(normText) ||
-    (Boolean(report.targetIncidentId) && (RESOLUTION_RE.test(normText) || Boolean(report.lifecycleHint)))
+    (Boolean(report.targetIncidentId) && (RESOLUTION_RE.test(resolutionText) || Boolean(report.lifecycleHint)))
   ) {
     inclusion = {
       included: true,
@@ -641,7 +653,7 @@ export function classifyReport(
     : 'unknown';
 
   const lifecycleSignal = inclusion.included
-    ? detectLifecycleSignal(report, effectiveKind, normText)
+    ? detectLifecycleSignal(report, effectiveKind, resolutionText)
     : null;
 
   return {

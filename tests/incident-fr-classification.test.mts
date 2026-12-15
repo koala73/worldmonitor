@@ -112,3 +112,18 @@ it('retains a school evacuation after a medical incident', () => {
   assert.equal(school.inclusion.reportKind, 'current_incident');
   assert.equal(school.impact.evacuation, 'ordered');
 });
+
+it('distinguishes future reopening language from confirmed recovery', () => {
+  for (const forecast of [
+    'autoroute réouverte demain', 'demain la route sera réouverte', 'reprise du trafic envisagée',
+    'reprise normale espérée', 'reprise du trafic programmée', 'reprise du trafic reportée',
+    'road reopened tomorrow', 'road will be reopened', 'traffic resumed tomorrow',
+  ]) {
+    const result = classify('Tempête à Nice : fermeture de l’autoroute, ' + forecast);
+    assert.equal(result.inclusion.reportKind, 'current_incident', forecast);
+    assert.equal(result.lifecycleSignal, 'active', forecast);
+  }
+  for (const actual of ['autoroute réouverte', 'reprise du trafic', 'road reopened', 'traffic resumed']) {
+    assert.equal(classify('Tempête à Nice : ' + actual).lifecycleSignal, 'resolved', actual);
+  }
+});
