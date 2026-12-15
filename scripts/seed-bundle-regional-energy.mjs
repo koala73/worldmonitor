@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { runBundle } from './_bundle-runner.mjs';
 import { claimBundleTurn, acknowledgeBundleTurn } from './_bundle-turn.mjs';
-import { orderRegionalEnergySections } from './_regional-energy-order.mjs';
+import { orderRegionalEnergySections, regionalEnergyBackoff } from './_regional-energy-order.mjs';
 
 // Regional grid and fuel feeds (#9842, #9893, #10051). They run in their own service so the
 // daily energy-sources bundle keeps its cadence, and so a failing government
@@ -56,6 +56,7 @@ console.log(`[Bundle:regional-energy] turn ${claim.turn} — order: ${sections.m
 await runBundle('regional-energy', sections, {
   maxBundleMs: 570_000,
   prefetchFreshness: true,
+  failureBackoff: regionalEnergyBackoff,
   // Advance after every completed tick, including a non-zero one, so a failing
   // lead group cannot hold the first slot. A killed run repeats its turn after
   // the lease expires.
