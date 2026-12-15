@@ -108,6 +108,14 @@ two spaces. Its expected per-distributor midpoint medians for 2026-11-29
 PETRÓLEO INDUSTRIAL Nº 500: 15.36 PEN/gal) were computed independently from the
 full live file.
 
+`anre-261209.xlsx` (#12569) is ANRE's weekly detail workbook for the 9 Dec 2026
+release (`261209.xlsx`), fetched on 2026-12-15 with a browser User-Agent and the
+results page as Referer. `anre-results-2026-12-15.html` is that page's weekly
+retail section from the same fetch. The prefecture sheet's 7 Dec 2026 survey
+reads 182.7 yen/l high-octane, 171.8 regular and 161.5 diesel nationally, and
+kerosene at 2,630 yen per 18 litres at the pump and 2,822 delivered. Tokyo
+regular is 172.1 and Hokkaido regular is 172.6.
+
 `eppo-rows-2026-12-11.json` (#12061) holds the first sheet (rows 2 to 18) of
 EPPO's daily price-structure workbook `pt-price-st-2026-12-11.xlsx` as read on
 2026-12-13, with the sheet date cell stored as `{ date }` like the other
