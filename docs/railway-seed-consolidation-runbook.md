@@ -1659,6 +1659,21 @@ fetch('https://backboard.railway.com/graphql/v2',{method:'POST',
    if(cs.length)console.log(e.node.name.padEnd(40),cs.join(','));}))"
 ```
 
+#### Incident workers in a separate project
+
+The two crons run in the private `world-monitor-incidents` production project. The primary `world-monitor` project reached its service limit. Its registry sync and the query above do not cover these two services. Connect each service to `koala73/worldmonitor` on `main` at the repository root. Set its config path before connecting so Railway uses the worker image instead of the dashboard Dockerfile.
+
+| Service | Start command | Schedule | Setup |
+|---|---|---|---|
+| seed-public-safety-incidents | `node scripts/seed-public-safety-incidents.mjs` | `10,40 * * * *` UTC | Set the config file to `/railway.seed-public-safety-incidents.json`. Use the same Upstash REST URL and token as the retained EU reports job. Verify the first snapshot before starting dispatch. |
+| dispatch-incident-webhooks | `node --import tsx scripts/dispatch-incident-webhooks.mjs` | `*/5 * * * *` UTC | Set the config file to `/railway.dispatch-incident-webhooks.json`. Match the API's INCIDENTS_CURSOR_SECRET and Redis namespace, plus the relay's Convex URL, relay secret and all active notification encryption key versions. |
+
+Keep both workers on the production Upstash REST URL and token. On the dispatcher, set `CONVEX_URL`, `CONVEX_SITE_URL`, `CONVEX_NOTIFICATION_RELAY_SECRET`, and the relay's `ENCRYPTION_KEY_V<n>` values (or `NOTIFICATION_ENCRYPTION_KEY` for legacy v1). Keep `INCIDENTS_CURSOR_SECRET` identical to Vercel production. Rotate copied credentials in both projects.
+
+Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, restore the previous successful worker image and verify the next scheduled execution.
+
+#### Other standalone crons
+
 | Service | Start command | Inferred cadence | Domain |
 |---|---|---|---|
 | seed-aaii-sentiment | `node scripts/seed-aaii-sentiment.mjs` | weekly (21d TTL) | AAII bull/bear investor sentiment survey |
@@ -1666,8 +1681,6 @@ fetch('https://backboard.railway.com/graphql/v2',{method:'POST',
 | seed-commodity-quotes | `node scripts/seed-commodity-quotes.mjs` | ~30 min (30m TTL) | Commodity + extended-gold bootstrap quotes |
 | seed-crypto-sectors | `node scripts/seed-crypto-sectors.mjs` | **planned — not provisioned** | CoinGecko crypto sector performance |
 | seed-market-breadth | `node scripts/seed-market-breadth.mjs` | daily (30d history window) | S&P 500 breadth (% above 20/50/200-day, computed from the TradingView constituent scan) |
-| dispatch-incident-webhooks | `node --import tsx scripts/dispatch-incident-webhooks.mjs` | **planned — not provisioned** (`*/5 * * * *` UTC) | Install root and scripts dependencies including tsx. Enable only after incident snapshots are available. Match the API's INCIDENTS_CURSOR_SECRET and Redis namespace, plus the relay's Convex URL, relay secret and all active notification encryption key versions. |
-| seed-public-safety-incidents | `node scripts/seed-public-safety-incidents.mjs` | **planned — not provisioned** (`10,40 * * * *` UTC) | Use the repository root for the TypeScript tracker and install scripts dependencies. Enable after EU public safety report ingestion has published its first successful run. Requires the same Upstash REST URL and token. |
 | seed-weather-alerts | `node scripts/seed-weather-alerts.mjs` | **planned — not provisioned** | NWS active weather alerts |
 | seed-fx-yoy | `node scripts/seed-fx-yoy.mjs` | daily (25h TTL) | Wide-coverage FX YoY + 24m drawdown (resilience FX-stress inputs) |
 | seed-comtrade-bilateral-hs4 | `node scripts/seed-comtrade-bilateral-hs4.mjs` | **`0 6 1 * *` (monthly, verified 2026-07-27)** | UN Comtrade bilateral HS4 trade flows — scheduled consumer of the keyed 500-call daily Comtrade quota, which it shares with seed-comtrade-bilateral-hs4-ext on the 15th |

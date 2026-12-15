@@ -1,0 +1,24 @@
+# The dispatcher loads the API's TypeScript incident code and the relay's
+# delivery helpers. Both use the scripts lockfile, including tsx.
+FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+WORKDIR /app
+ENV npm_config_install_links=true
+COPY scripts/package.json scripts/package-lock.json ./scripts/
+COPY scripts/vendor/deepmerge/ ./scripts/vendor/deepmerge/
+RUN npm ci --prefix scripts --omit=dev --ignore-scripts --no-audit --no-fund \
+    && ln -s scripts/node_modules node_modules
+
+COPY scripts/ ./scripts/
+COPY shared/ ./shared/
+COPY server/_shared/ ./server/_shared/
+COPY server/worldmonitor/incidents/ ./server/worldmonitor/incidents/
+COPY server/worldmonitor/news/v1/_classifier.ts ./server/worldmonitor/news/v1/
+COPY src/generated/server/worldmonitor/incidents/ ./src/generated/server/worldmonitor/incidents/
+COPY package.json tsconfig.json tsconfig.api.json ./
+USER node
+# Verify both entry paths without starting a dispatch or contacting a provider.
+RUN node --import tsx --input-type=module -e "import './scripts/dispatch-incident-webhooks.mjs'" \
+    && CONVEX_URL=https://example.invalid CONVEX_NOTIFICATION_RELAY_SECRET=fixture \
+       UPSTASH_REDIS_REST_URL=https://example.invalid UPSTASH_REDIS_REST_TOKEN=fixture \
+       node -e "require('./scripts/notification-relay.cjs')"
+CMD ["node", "--import", "tsx", "scripts/dispatch-incident-webhooks.mjs"]
