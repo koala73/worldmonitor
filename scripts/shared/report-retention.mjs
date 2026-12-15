@@ -222,3 +222,17 @@ return 1`;
 export function writeReportsCommand(key, entries) {
   return ['EVAL', WRITE_REPORTS, 1, key, ...entries.flat()];
 }
+
+// A successful check closes the observed outage, but does not prove backfill.
+export function ingestionGaps(previous, now, failed) {
+  const cutoff = now - 7 * 86_400_000;
+  const gaps = (Array.isArray(previous?.gaps) ? previous.gaps : [])
+    .filter(g => Number.isFinite(g?.from) && Number.isFinite(g.to) && g.to > cutoff)
+    .map(g => ({ from: Math.max(g.from, cutoff), to: g.to }));
+  if (previous?.consecutiveFailures > 0 && gaps.length) {
+    gaps.at(-1).to = now;
+  } else if (failed || previous?.consecutiveFailures > 0) {
+    gaps.push({ from: Math.max(cutoff, previous?.lastRunAt ?? now), to: now });
+  }
+  return gaps;
+}

@@ -56,6 +56,7 @@ export interface SyncCheckpointPayload {
   readonly fromMs?: number;
   readonly toMs?: number;
   readonly membership?: Membership;
+  readonly deliveredThrough?: number;
   // Legacy webhook bootstrap payloads have no timeField or per-record revisions.
   readonly matchedIds?: readonly string[];
   readonly matchedHashes?: string;
@@ -382,15 +383,27 @@ export async function paginateIncidentsSnapshot(
     : matchedRecords.filter(record => record.timestamps.firstSeenAt <= snapshotAt)
       .sort((a, b) => compareSnapshotOrder(a, b, filter.timeField))
       .map(record => member(record, revokedUrls));
-  const membership = activeCursor?.membership ?? await encodeMembership(frozen, accessScope);
+  // Keep each frozen position. The consumed prefix records what was actually
+  // delivered, with an empty ID for a skipped row. Reuse unchanged Redis state.
+  const positions = [...frozen];
+  let modified = false;
   const current = new Map<string, IncidentRecord>(matchedRecords.map(record => [record.id, record]));
   const pageRecords: IncidentRecord[] = [];
   let offset = activeCursor?.offset ?? 0;
   while (offset < frozen.length && pageRecords.length < filter.pageSize) {
-    const record = current.get(frozen[offset++]![0]);
+    const original = frozen[offset]!;
+    const record = current.get(original[0]);
+    const delivered: Member = record ? member(record, revokedUrls) : ['', 0];
+    if (delivered[0] !== original[0] || delivered[1] !== original[1]
+      || delivered[2] !== original[2] || delivered[3] !== original[3]) {
+      positions[offset] = delivered;
+      modified = true;
+    }
+    offset++;
     if (record) pageRecords.push(record);
   }
   const hasMore = offset < frozen.length;
+  const membership = activeCursor && !modified ? activeCursor.membership : await encodeMembership(positions, accessScope);
 
   const filterHash = computeFilterHash(filter);
   const accessHash = computeAccessScopeHash(accessScope);
@@ -459,6 +472,7 @@ export async function paginateIncidentsSnapshot(
     ...(filter.hasExplicitFrom ? { fromMs: filter.from } : {}),
     ...(filter.hasExplicitTo ? { toMs: filter.to } : {}),
     membership,
+    deliveredThrough: offset,
     issuedAt: snapshotAt,
     expiresAt: snapshotAt + SYNC_CHECKPOINT_TTL_MS,
   });
@@ -536,7 +550,10 @@ export async function prepareIncidentChangeBatch(
 ): Promise<PreparedIncidentChangeBatch> {
   const previous = new Map<string, Member>();
   if (checkpoint.membership) {
-    for (const entry of await readMembership(checkpoint.membership, 'checkpoint')) previous.set(entry[0], entry);
+    const entries = await readMembership(checkpoint.membership, 'checkpoint');
+    for (const entry of entries.slice(0, checkpoint.deliveredThrough)) {
+      if (entry[0]) previous.set(entry[0], entry);
+    }
   } else if (!checkpoint.timeField && checkpoint.matchedIds) {
     // #12561 bootstraps webhooks with exact IDs only. Upgrade unchanged rows
     // on the first poll. Never guess membership from hashes or truncated state.

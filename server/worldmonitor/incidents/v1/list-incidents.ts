@@ -48,8 +48,8 @@ export async function executeListIncidents(
   const filter = decodedCursor
     ? {
         ...parsedFilter,
-        hasExplicitFrom: req.from && req.from > 0 ? true : decodedCursor.hasExplicitFrom,
-        hasExplicitTo: req.to && req.to > 0 ? true : decodedCursor.hasExplicitTo,
+        hasExplicitFrom: decodedCursor.hasExplicitFrom,
+        hasExplicitTo: decodedCursor.hasExplicitTo,
       }
     : parsedFilter;
   const activeCursor = decodedCursor

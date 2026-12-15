@@ -16,6 +16,7 @@ import { EU_PUBLIC_SAFETY_SOURCES } from './shared/eu-public-safety-sources.js';
 import {
   SOURCE_BYTES,
   boundedReportText,
+  ingestionGaps,
   budgetOmissionEntry,
   decodeHtmlEntities,
   extractAtomLink,
@@ -323,7 +324,8 @@ async function readCheckpoints() {
   return map;
 }
 
-async function writeCheckpoint(checkpoint) {
+async function writeCheckpoint(prev, checkpoint) {
+  checkpoint.gaps = ingestionGaps(prev, checkpoint.lastRunAt, checkpoint.consecutiveFailures > 0);
   if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return;
   await upstashPipeline([
     ['SET', checkpointKey(checkpoint.sourceId), JSON.stringify(checkpoint), 'EX', CHECKPOINT_TTL_SECONDS],
@@ -511,7 +513,7 @@ export async function seedEuPublicSafetyReports() {
     if (!fetched.ok) {
       const failures = (prev?.consecutiveFailures ?? 0) + 1;
       const retryAfterMs = computeRetryDelayMs(failures);
-      await writeCheckpoint({
+      await writeCheckpoint(prev, {
         sourceId: spec.sourceId,
         lastRunAt: writeNow,
         lastSuccessAt: prev?.lastSuccessAt ?? null,
@@ -563,7 +565,7 @@ export async function seedEuPublicSafetyReports() {
       rejectedCount += candidates.length;
       const failures = (prev?.consecutiveFailures ?? 0) + 1;
       const retryAfterMs = computeRetryDelayMs(failures);
-      await writeCheckpoint({
+      await writeCheckpoint(prev, {
         sourceId: spec.sourceId,
         lastRunAt: writeNow,
         lastSuccessAt: prev?.lastSuccessAt ?? null,
@@ -691,7 +693,7 @@ export async function seedEuPublicSafetyReports() {
         newestPublishedAt !== null && prev?.lastPublishedAt != null
           ? Math.max(newestPublishedAt, prev.lastPublishedAt)
           : newestPublishedAt ?? prev?.lastPublishedAt ?? null;
-      await writeCheckpoint({
+      await writeCheckpoint(prev, {
         sourceId: spec.sourceId,
         lastRunAt: writeNow,
         lastSuccessAt: writeNow,
@@ -711,7 +713,7 @@ export async function seedEuPublicSafetyReports() {
       const errorCode = 'WRITE_ERROR';
       console.warn(`[eu-public-safety-reports] write failed for ${spec.sourceId}: ${err instanceof Error ? err.message : String(err)}`);
       try {
-        await writeCheckpoint({
+        await writeCheckpoint(prev, {
           sourceId: spec.sourceId,
           lastRunAt: writeNow,
           lastSuccessAt: prev?.lastSuccessAt ?? null,

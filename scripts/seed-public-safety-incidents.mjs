@@ -249,9 +249,40 @@ export async function produceIncidents(read, now = Date.now()) {
   const revoked = await read('SMEMBERS', 'news:digest:revoked-urls:v1');
   if (!Array.isArray(revoked)) throw new Error('Invalid revocation set');
   const tracker = new IncidentTracker();
-  tracker.ingestBatch(eligibleReports(latest, sources, buildRevokedSet(revoked), now));
+  const reports = eligibleReports(latest, sources, buildRevokedSet(revoked), now);
+  tracker.ingestBatch(reports);
   tracker.applyExpiry(now);
-  return reconcile(tracker.serialize(), previousStore, previousReconcile, now);
+  const result = reconcile(tracker.serialize(), previousStore, previousReconcile, now);
+  // Keep only the newest eligible evidence per source. A later revocation
+  // invalidates its freshness until the next rebuild selects a replacement.
+  const newest = new Map();
+  for (const report of reports) {
+    if ((newest.get(report.source)?.publishedAt ?? 0) < report.publishedAt) {
+      newest.set(report.source, { publishedAt: report.publishedAt, url: canonical(report.url) });
+    }
+  }
+  result.store.contentBySource = Object.fromEntries(newest);
+  return result;
+}
+
+export async function publishIncidentSnapshot(result, { canonicalKey, payload, ttlSeconds }) {
+  const { url, token } = getRedisCredentials();
+  const commands = [
+    ['MSET', canonicalKey, payload, RECONCILE_STATE_KEY, JSON.stringify(result.reconcileState)],
+    ['EXPIRE', canonicalKey, ttlSeconds],
+    ['EXPIRE', RECONCILE_STATE_KEY, ttlSeconds],
+  ];
+  const response = await fetch(`${url}/multi-exec`, {
+    method: 'POST', signal: AbortSignal.timeout(10_000),
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'WorldMonitor/1.0' },
+    body: JSON.stringify(commands),
+  });
+  if (!response.ok) throw new Error(`Incident publication failed: HTTP ${response.status}`);
+  const replies = await response.json();
+  if (!Array.isArray(replies) || replies.length !== commands.length || replies[0]?.result !== 'OK'
+    || replies.slice(1).some(reply => reply?.result !== 1)) {
+    throw new Error('Invalid incident publication transaction result');
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -264,11 +295,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     publishTransform: result => result.store,
     validateFn: store => store.version === 1 && Array.isArray(store.incidents),
     declareRecords: store => store.incidents.length, zeroIsValid: true,
-    afterPublish: async result => {
-      await withRetry(() => redisCommand(url, token, [
-        'SET', RECONCILE_STATE_KEY, JSON.stringify(result.reconcileState), 'EX', String(TTL_SECONDS),
-      ]));
-    },
+    publishAtomically: publishIncidentSnapshot,
     afterFreshness: async () => {
       await withRetry(() => redisCommand(url, token, ['SET', 'seed-activated:incidents:public-safety', '1']));
     },
