@@ -849,6 +849,72 @@ describe('X Post budget key scope', () => {
     assert.equal(redis.store.get(COVERAGE_HOLD_KEY), '25');
   });
 
+  // Redis commits the script, then the reply is lost on the way back.
+  const lossyBudget = (redis, nowMs, loseReply) => {
+    let id = 0;
+    let reserveCalls = 0;
+    const budget = createXPostBudget({
+      ...X_SHARED_COVERAGE_MODEL,
+      now: () => nowMs,
+      idFactory: () => `lossy-${++id}`,
+      evalCommand: async (script, keys, args) => {
+        const result = runScript(script, keys, args, redis, script === ACK_RECEIPTS_LUA ? null : 6);
+        return script === RESERVE_LUA && loseReply(++reserveCalls) ? null : result;
+      },
+    });
+    return { budget, reserveCalls: () => reserveCalls };
+  };
+
+  it('Japan reads X once when the admission commits but its reply is lost', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    const { budget, reserveCalls } = lossyBudget(redis, nowMs, (call) => call === 1);
+    let requests = 0;
+    const read = () => fetchJapanXOutcome({ token: 'test', now: nowMs, budget, fetchFn: async () => {
+      requests++;
+      return Response.json({
+        data: [{ id: '123', author_id: JAPAN_X_ACCOUNT_ID, created_at: new Date(nowMs).toISOString(), text: 'Release' }],
+        meta: { result_count: 1 },
+      });
+    } });
+
+    const outcome = await read();
+    assert.deepEqual(outcome.errorCodes, []);
+    assert.equal(requests, 1);
+    assert.equal(reserveCalls(), 2);
+    assert.equal(redis.store.get(DAY_KEY), '1', 'one reservation, settled at one returned Post');
+    assert.equal(redis.store.get(COVERAGE_HOLD_KEY), String(DEFAULT_X_DAILY_COVERAGE_POSTS - JAPAN_MOD_X_SLOT_POSTS));
+
+    assert.deepEqual((await read()).errorCodes, ['JMOD_X_BUDGET_ALREADY_RUN'], 'another reservation cannot reuse the slot');
+    assert.equal(requests, 1);
+  });
+
+  it('stays closed and charges one reservation when both admission replies are lost', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    const { budget, reserveCalls } = lossyBudget(redis, nowMs, () => true);
+    const outcome = await budget.withReturnedPosts({ ...japanRead(1), execute: async () => assert.fail('X must not be called') });
+    assert.equal(outcome.allowed, false);
+    assert.equal(outcome.reason, 'budget_unavailable');
+    assert.equal(reserveCalls(), 2);
+    assert.equal(redis.store.get(DAY_KEY), String(JAPAN_MOD_X_SLOT_POSTS));
+  });
+
+  it('replays an own receipt-scoped reservation but not after its source window ends', () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    const reserve = (deadlineMs, reservationKey = RESERVATION_KEY) => runScript(
+      RESERVE_LUA, budgetKeys(reservationKey), reserveArgs(5, 500, 5, false, true, deadlineMs), redis, 6,
+    );
+    const first = reserve(nowMs + 1000);
+    assert.equal(first[0], 1);
+    const committed = new Map(redis.store);
+    assert.deepEqual(reserve(nowMs + 1000), first);
+    assert.equal(reserve(nowMs)[3], 7, 'an expired window is refused');
+    assert.equal(reserve(nowMs + 1000, `${RESERVATION_KEY}-other`)[3], 5, 'another reservation still sees the in-flight lock');
+    assert.deepEqual(redis.store, committed);
+  });
+
   it('keeps every producer admissible on the day the larger model deploys', async () => {
     const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
     const redis = makeRedis({
