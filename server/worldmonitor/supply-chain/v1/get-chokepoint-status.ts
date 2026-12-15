@@ -333,12 +333,6 @@ function makeInternalCtx(): { request: Request; pathParams: Record<string, strin
   return { request: new Request('http://internal'), pathParams: {}, headers: {} };
 }
 
-interface ChokepointFetchResult {
-  chokepoints: ChokepointInfo[];
-  sourceCoverageIncomplete: boolean;
-  hasAnyPublishedSource: boolean;
-}
-
 interface FlowEstimateEntry { currentMbd: number; baselineMbd: number; flowRatio: number; disrupted: boolean; source: string; hazardAlertLevel: string | null; hazardAlertName: string | null; latestDate?: string | null }
 
 // The taxonomy record lives in server/_shared/flow-source.ts (#6113) so this
@@ -512,7 +506,7 @@ export function buildChokepointLiveMonitor(
   return undefined;
 }
 
-async function fetchChokepointData(): Promise<ChokepointFetchResult> {
+async function fetchChokepointData() {
   const ctx = makeInternalCtx();
 
   const [navResult, vesselResult, transitSummariesData, flowsData, hormuzMonitorRaw] = await Promise.all([
@@ -531,16 +525,15 @@ async function fetchChokepointData(): Promise<ChokepointFetchResult> {
   ]);
 
   const summaries = transitSummariesData?.summaries ?? {};
-  const transitSummariesMissing = Object.keys(summaries).length === 0;
-
   const warnings = navResult.warnings || [];
   const disruptions: AisDisruption[] = vesselResult.snapshot?.disruptions || [];
   const navigationalWarningsAvailable = navResult.dataAvailable === true;
   const aisSnapshotAvailable = vesselResult.dataAvailable === true;
 
-  const sourceCoverageIncomplete = transitSummariesMissing
-    || !navigationalWarningsAvailable
-    || !aisSnapshotAvailable;
+  const missingInputs: string[] = [];
+  if (!navigationalWarningsAvailable) missingInputs.push('navigationalWarnings');
+  if (!aisSnapshotAvailable) missingInputs.push('aisSnapshot');
+  const sharedSourceMissing = missingInputs.length > 0;
   const warningsByChokepoint = groupWarningsByChokepoint(warnings);
   const disruptionsByChokepoint = groupDisruptionsByChokepoint(disruptions);
   const threatConfigFresh = isThreatConfigFresh();
@@ -574,9 +567,12 @@ async function fetchChokepointData(): Promise<ChokepointFetchResult> {
       descriptions.push(`Traffic down ${anomaly.dropPct}% vs 30-day baseline, vessels may be transiting dark (AIS off)`);
     }
     if (descriptions.length === 0) {
-      descriptions.push(sourceCoverageIncomplete || !transitMovementAvailable
+      descriptions.push(sharedSourceMissing || !transitMovementAvailable
         ? 'No active disruptions reported by available sources; source coverage incomplete'
         : 'No active disruptions');
+    }
+    if (!navigationalWarningsAvailable) {
+      descriptions.push('Navigation warnings unavailable; disruption score is a lower bound');
     }
     if (!threatConfigFresh) {
       descriptions.push(THREAT_CONFIG_STALE_NOTE);
@@ -649,15 +645,16 @@ async function fetchChokepointData(): Promise<ChokepointFetchResult> {
     };
   });
 
-  const hasAnyPublishedSource = navigationalWarningsAvailable
-    || aisSnapshotAvailable
-    || chokepoints.some((cp) => (
-      cp.transitSummary?.dataAvailable === true
-      || cp.transitSummary?.todayCountsAvailable === true
-      || cp.flowEstimate !== undefined
-    ));
+  const usableCount = chokepoints.filter(cp =>
+    cp.navigationalWarningsAvailable || cp.aisSnapshotAvailable
+    || cp.transitSummary?.dataAvailable || cp.transitSummary?.todayCountsAvailable
+    || cp.flowEstimate !== undefined
+  ).length;
 
-  return { chokepoints, sourceCoverageIncomplete, hasAnyPublishedSource };
+  const missingTransit = chokepoints.filter(cp => !cp.transitSummary?.dataAvailable);
+  if (missingTransit.length) missingInputs.push('transit');
+  const uncoveredIds = (sharedSourceMissing ? chokepoints : missingTransit).map(cp => cp.id);
+  return { chokepoints, usableCount, missingInputs, uncoveredIds };
 }
 
 export async function getChokepointStatus(
@@ -669,53 +666,26 @@ export async function getChokepointStatus(
       REDIS_CACHE_KEY,
       REDIS_CACHE_TTL,
       async () => {
-        const { chokepoints, sourceCoverageIncomplete, hasAnyPublishedSource } = await fetchChokepointData();
-        if (!hasAnyPublishedSource) return null;
-        // recordCount reflects the count of chokepoints with complete upstream data
-        // (not the canonical shape size — always 13). Lets api/health.js
-        // distinguish 13/13 healthy from a row-local transit shortfall or a
-        // global navigation/AIS outage through the minRecordCount threshold.
-        const coveredCount = chokepoints.filter((c) => (
-          c.transitSummary?.dataAvailable === true
-          && c.navigationalWarningsAvailable === true
-          && c.aisSnapshotAvailable === true
-        )).length;
-        // Persist WHICH ones are uncovered alongside the count. recordCount=11
-        // says two are missing and never which two, and the upstream usually
-        // recovers before anyone looks — on 2026-08-25 the partial ran ~4.5h and
-        // was already healthy by the time it was investigated. Bounded by the
-        // canonical set, so this cannot grow past 13 short ids.
-        const uncoveredIds = chokepoints
-          .filter((c) => (
-            c.transitSummary?.dataAvailable !== true
-            || c.navigationalWarningsAvailable !== true
-            || c.aisSnapshotAvailable !== true
-          ))
-          .map((c) => c.id);
-        // Response-level signal: if any canonical chokepoint lost upstream,
-        // flip upstreamUnavailable so clients can show a partial-coverage
-        // banner without breaking the cached response (data still useful).
-        const partialCoverage = coveredCount < chokepoints.length;
+        const { chokepoints, usableCount, missingInputs, uncoveredIds } = await fetchChokepointData();
+        if (!usableCount) return null;
+        const coveredCount = chokepoints.length - uncoveredIds.length;
         const response = {
           chokepoints,
           fetchedAt: new Date().toISOString(),
-          upstreamUnavailable: sourceCoverageIncomplete || partialCoverage,
+          upstreamUnavailable: missingInputs.length > 0,
         };
-        // Operator-facing only: api/health.js classifies this probe from
-        // minRecordCount and is deliberately left alone. Routing it through
-        // projectFailedDatasets would have surfaced it in the payload but also
-        // forced seedError, turning an upstream COVERAGE_PARTIAL into a
-        // SEED_ERROR — the wrong severity for a partial that self-heals.
-        // Healthy refreshes must still preserve the last shortfall — a full
-        // Redis SET that omits uncoveredChokepoints would erase the diagnostic
-        // the moment PortWatch recovers.
+        // Only uncovered IDs carry forward. Counts and missing inputs describe this refresh.
         void (async () => {
           const previous = uncoveredIds.length === 0
             ? await getCachedJson(CHOKEPOINT_SEED_META_KEY)
             : null;
           await setCachedJson(
             CHOKEPOINT_SEED_META_KEY,
-            buildChokepointSeedMeta(coveredCount, uncoveredIds, previous, Date.now()),
+            {
+              ...buildChokepointSeedMeta(coveredCount, uncoveredIds, previous, Date.now()),
+              usableCount,
+              missingInputs,
+            },
             CHOKEPOINT_SEED_META_TTL_SECONDS,
           );
         })().catch(() => {});

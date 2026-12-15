@@ -1659,6 +1659,21 @@ fetch('https://backboard.railway.com/graphql/v2',{method:'POST',
    if(cs.length)console.log(e.node.name.padEnd(40),cs.join(','));}))"
 ```
 
+#### Incident workers in a separate project
+
+The two crons run in the private `world-monitor-incidents` production project. The primary `world-monitor` project reached its service limit. Its registry sync and the query above do not cover these two services. Connect each service to `koala73/worldmonitor` on `main` at the repository root. Set its config path before connecting so Railway uses the worker image instead of the dashboard Dockerfile.
+
+| Service | Start command | Schedule | Setup |
+|---|---|---|---|
+| seed-public-safety-incidents | `node scripts/seed-public-safety-incidents.mjs` | `10,40 * * * *` UTC | Set the config file to `/railway.seed-public-safety-incidents.json`. Use the same Upstash REST URL and token as the retained EU reports job. Verify the first snapshot before starting dispatch. |
+| dispatch-incident-webhooks | `node --import tsx scripts/dispatch-incident-webhooks.mjs` | `*/5 * * * *` UTC | Set the config file to `/railway.dispatch-incident-webhooks.json`. Match the API's INCIDENTS_CURSOR_SECRET and Redis namespace, plus the relay's Convex URL, relay secret and all active notification encryption key versions. |
+
+Keep both workers on the production Upstash REST URL and token. On the dispatcher, set `CONVEX_URL`, `CONVEX_SITE_URL`, `CONVEX_NOTIFICATION_RELAY_SECRET`, and the relay's `ENCRYPTION_KEY_V<n>` values (or `NOTIFICATION_ENCRYPTION_KEY` for legacy v1). Keep `INCIDENTS_CURSOR_SECRET` identical to Vercel production. Rotate copied credentials in both projects.
+
+Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, restore the previous successful worker image and verify the next scheduled execution.
+
+#### Other standalone crons
+
 | Service | Start command | Inferred cadence | Domain |
 |---|---|---|---|
 | seed-aaii-sentiment | `node scripts/seed-aaii-sentiment.mjs` | weekly (21d TTL) | AAII bull/bear investor sentiment survey |

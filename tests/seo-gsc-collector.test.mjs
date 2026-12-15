@@ -444,10 +444,13 @@ describe('Search Console collector units', () => {
     const { snapshot } = await collect();
     const markdown = renderGscMarkdown(snapshot);
     assert.match(markdown, /## By page family/);
-    assert.match(markdown, /## By response kind/);
+    assert.match(markdown, /## By declared kind/);
+    assert.match(markdown, /### Observed response-kind mismatches/);
+    assert.match(markdown, /\| https:\/\/www\.worldmonitor\.app\/pricing\.md \| markdown-twin \| html \| text\/html; charset=utf-8 \|/);
     assert.match(markdown, /## By host/);
     assert.match(markdown, /## Sampling/);
     assert.match(markdown, /Property identifier: withheld/);
+    assert.ok(markdown.endsWith('\n') && !markdown.endsWith('\n\n'), 'markdown ends with a single newline');
   });
 
   it('rejects an empty inventory rather than reporting an empty snapshot', async () => {
@@ -1482,5 +1485,59 @@ describe('non-brand position buckets and mix-adjusted CTR', () => {
     assert.equal(pos3to5.queries, 1);
     assert.equal(pos3to5.impressions, 250);
     assert.equal(res.rows.every((row) => !('rawPosition' in row)), true);
+  });
+
+  it('excludes indexed states from Top declined reasons and labels requested vs last returned daily cutoff', async () => {
+    const { snapshot } = await collect();
+    const copy = structuredClone(snapshot);
+    copy.indexation.byFamily.documentation = {
+      declared: 187,
+      inspected: 187,
+      indexed: 172,
+      indexedReason: null,
+      indexedShare: { value: 172 / 187, numerator: 172, denominator: 187, basis: 'inspected', extrapolated: false, reason: null },
+      crawledNotIndexed: 14,
+      discoveredNotCrawled: 0,
+      servingNoindex: 0,
+      coverageStates: {
+        'Submitted and indexed': 172,
+        'Crawled - currently not indexed': 14,
+        'Excluded by ‘noindex’ tag': 1,
+      },
+    };
+    copy.performance.daily = {
+      status: 'available',
+      reason: null,
+      startDate: '2026-09-16',
+      endDate: '2026-12-14',
+      rows: [
+        { date: '2026-12-11', impressions: 100, clicks: 10, nonBrandImpressions: 60, nonBrandClicks: 4 },
+        { date: '2026-12-12', impressions: 120, clicks: 12, nonBrandImpressions: 70, nonBrandClicks: 5 },
+      ],
+    };
+    const markdown = renderGscMarkdown(copy);
+    assert.match(
+      markdown,
+      /\| documentation \| 187 \| 187 \| 172 \| 92\.0% \| Crawled - currently not indexed \(14\); Excluded by ‘noindex’ tag \(1\) \|/,
+    );
+    assert.match(markdown, /\| homepage \| 1 \| 1 \| 1 \| 100\.0% \| None \|/);
+    assert.doesNotMatch(markdown, /Submitted and indexed \(172\)/);
+    assert.match(
+      markdown,
+      /By property, requested 2026-09-16 to 2026-12-14, last returned date 2026-12-12, final data only\./,
+    );
+  });
+
+  it('exports declaredPages on complete GSC snapshots and null when incomplete', async () => {
+    const { snapshot } = await collect();
+    const complete = structuredClone(snapshot);
+    complete.indexation.sample.complete = true;
+    const exportedComplete = toScorecardSearchExport(complete);
+    assert.equal(exportedComplete.windows[0].declaredPages, complete.indexation.htmlPages.declared);
+
+    const incomplete = structuredClone(snapshot);
+    incomplete.indexation.sample.complete = false;
+    const exportedIncomplete = toScorecardSearchExport(incomplete);
+    assert.equal(exportedIncomplete.windows[0].declaredPages, null);
   });
 });

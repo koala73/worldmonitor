@@ -297,6 +297,18 @@ fifteen minutes, and each feed keeps its own interval gate. The daily
 `seed-bundle-energy-sources` service is unchanged, so a failing regional host
 retries only on this service's ticks.
 
+The bundle counts one failure per failed child, including timeouts. Retries
+inside that child count once. After failures 1–3 the next tick can retry.
+After failures 4–8 the bundle waits one hour, then three hours after each
+later failure. A completed publication, a new build or a new source version
+resets the count. A skipped tick logs `status=BACKOFF` with the count and
+next eligible time. It does not update the failure record or freshness clocks.
+
+Hourly feeds and feeds without a completed snapshot retry on every due tick.
+The bundle resumes those frequent checks at least one tick before the earliest
+fetch, content or series deadline. Expired data stays subject to normal health
+checks. Budget pressure can still defer an eligible feed.
+
 Every tick has a 570-second budget. Each regional child has a 120-second
 lifecycle deadline, including an 80-second fetch deadline and forty-second
 publish/cleanup reserve. Four timeout-plus-grace reservations and concurrent

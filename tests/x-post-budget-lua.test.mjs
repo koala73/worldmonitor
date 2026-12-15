@@ -16,7 +16,7 @@ import {
   xPostBudgetServiceStatus,
 } from '../scripts/lib/x-post-budget.cjs';
 import { pollXFeed } from '../scripts/lib/x-news-accounts.cjs';
-import { fetchJapanXOutcome } from '../scripts/cross-strait-activity/japan-x.mjs';
+import { fetchJapanXOutcome, JAPAN_X_ACCOUNT_ID } from '../scripts/cross-strait-activity/japan-x.mjs';
 import { MAX_COMPANY_MONITORING_X_RETURNED_POSTS } from '../scripts/lib/company-monitoring-x-provider.mjs';
 
 const DAY_KEY = 'intelligence:x-post-budget:v1:day:2026-09-02';
@@ -825,7 +825,13 @@ describe('X Post budget key scope', () => {
       [COVERAGE_HOLD_KEY]: 50, [COVERAGE_MODEL_KEY]: 'fixed-slots-v1:555' }, nowMs);
     const budget = sharedModelBudget(redis, nowMs);
     let requests = 0;
-    const fetchFn = async () => { requests++; return Response.json({ meta: { result_count: 0 } }); };
+    const fetchFn = async () => {
+      requests++;
+      return Response.json({
+        data: [{ id: '123', author_id: JAPAN_X_ACCOUNT_ID, created_at: new Date(nowMs).toISOString(), text: 'Release' }],
+        meta: { result_count: 1 },
+      });
+    };
     const first = await fetchJapanXOutcome({ token: 'test', now: nowMs, budget, fetchFn });
     assert.equal(first.ok, false);
     assert.equal(requests, 0);
@@ -838,6 +844,7 @@ describe('X Post budget key scope', () => {
     const replay = await fetchJapanXOutcome({ token: 'test', now: nowMs + 7200000, budget, fetchFn,
       previousSource: { xDiscovery: first.xDiscovery } });
     assert.equal(replay.ok, false);
+    assert.deepEqual(replay.errorCodes, ['JMOD_X_BUDGET_ALREADY_RUN']);
     assert.equal(requests, 1, 'a stale failed snapshot cannot reuse the accounted slot');
     assert.equal(redis.store.get(COVERAGE_HOLD_KEY), '25');
   });

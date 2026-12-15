@@ -154,4 +154,8 @@ export const PREMIUM_RPC_PATHS = new Set<string>([
   '/api/investigations/v1/vote-investigation',
   '/api/investigations/v1/pin-investigation',
   '/api/investigations/v1/get-investigation-user-state',
+  // Unified public safety incidents API (#12538): gated for Pro and API key callers.
+  '/api/incidents/v1/list-incidents',
+  '/api/incidents/v1/list-incident-changes',
+  '/api/incidents/v1/get-incident-coverage',
 ]);

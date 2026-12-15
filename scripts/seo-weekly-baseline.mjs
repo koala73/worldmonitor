@@ -181,6 +181,29 @@ function withoutStalledBing(sources, previous) {
 }
 
 /**
+ * Backfill `declaredPages` on an in-memory copy of an earlier baseline whose
+ * JSON predates the field, using its matching complete `gsc/<date>.json`
+ * snapshot, so comparisons separate sitemap changes from indexing regressions
+ * without editing historical baseline files.
+ */
+export function hydrateDeclaredPages(previousBaseline, previousGsc) {
+  if (!previousGsc || previousGsc.indexation?.sample?.complete !== true) return previousBaseline;
+  const declared = previousGsc.indexation?.htmlPages?.declared;
+  if (!Number.isInteger(declared) || declared < 0) return previousBaseline;
+  const windows = previousBaseline.search?.googleSearchConsole?.windows;
+  if (!Array.isArray(windows) || windows.every((window) => 'declaredPages' in window)) {
+    return previousBaseline;
+  }
+  const hydrated = structuredClone(previousBaseline);
+  for (const window of hydrated.search.googleSearchConsole.windows) {
+    if (!('declaredPages' in window)) {
+      window.declaredPages = Number.isFinite(window.metrics?.indexedPages) ? declared : null;
+    }
+  }
+  return hydrated;
+}
+
+/**
  * The baseline for `date` and its scorecard markdown. `previous` is the newest
  * earlier baseline; it is both the template and the comparison period. A
  * previous baseline measured with another query set is not compared: the
@@ -188,7 +211,14 @@ function withoutStalledBing(sources, previous) {
  * baseline was observed cannot validate it. The committed-baseline test
  * validates it against its own set in `query-sets/` instead.
  */
-export function buildWeeklyBaseline({ date, snapshots, querySet, previous, repositoryRevision }) {
+export function buildWeeklyBaseline({
+  date,
+  snapshots,
+  querySet,
+  previous,
+  previousGsc = null,
+  repositoryRevision,
+}) {
   invariant(previous, 'an earlier baseline is required as the template');
   const manifest = buildSourceManifest({ date, snapshots, querySet, template: previous });
   const { observedAt } = manifest;
@@ -204,7 +234,8 @@ export function buildWeeklyBaseline({ date, snapshots, querySet, previous, repos
   const scorecard = buildScorecard(querySet, baseline);
   const compared = previous.querySetId === querySet.querySetId;
   if (compared) {
-    scorecard.comparison = compareScorecards(buildScorecard(querySet, previous), scorecard);
+    const previousForComparison = hydrateDeclaredPages(previous, previousGsc);
+    scorecard.comparison = compareScorecards(buildScorecard(querySet, previousForComparison), scorecard);
   } else {
     scorecard.seriesStart = { previousBaselineId: previous.baselineId, previousQuerySetId: previous.querySetId };
   }
@@ -256,11 +287,13 @@ export async function runCli(argv, { log = console.log, now = Date.now } = {}) {
   };
   const querySet = readJson(join(dir, 'query-set.json'));
   const previous = readJson(previousPath);
+  const previousGsc = readOptional(join(dir, 'gsc', `${previous.baselineId}.json`));
   const { baseline, markdown, compared } = buildWeeklyBaseline({
     date,
     snapshots,
     querySet,
     previous,
+    previousGsc,
     repositoryRevision: options.repositoryRevision,
   });
   const written = [join(dir, 'baselines', `${date}.json`), join(dir, 'scorecards', `${date}.md`)];

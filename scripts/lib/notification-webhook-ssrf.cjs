@@ -264,7 +264,8 @@ async function defaultResolveHostname(hostname) {
   return records.map(record => record.address);
 }
 
-async function assertNotificationWebhookDeliveryUrlSafe(rawUrl, resolveHostname = defaultResolveHostname) {
+async function assertNotificationWebhookDeliveryUrlSafe(rawUrl, resolveHostname = defaultResolveHostname, signal) {
+  signal?.throwIfAborted();
   const urlError = blockedNotificationWebhookUrlReason(rawUrl);
   if (urlError) {
     throw new NotificationWebhookSsrfError(urlError);
@@ -272,12 +273,26 @@ async function assertNotificationWebhookDeliveryUrlSafe(rawUrl, resolveHostname 
 
   const url = new URL(rawUrl);
   let resolvedAddresses;
+  let onAbort;
   try {
-    resolvedAddresses = await resolveHostname(url.hostname);
+    // dns.lookup cannot be cancelled. Stop waiting and discard any late answer.
+    const lookup = resolveHostname(url.hostname);
+    resolvedAddresses = signal ? await Promise.race([
+      lookup,
+      new Promise((_, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, { once: true });
+        signal.throwIfAborted();
+      }),
+    ]) : await lookup;
   } catch (error) {
+    signal?.throwIfAborted();
     const message = error instanceof Error ? error.message : String(error);
     throw new NotificationWebhookSsrfError(`Webhook URL DNS resolution failed: ${message}`);
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
   }
+  signal?.throwIfAborted();
 
   if (!resolvedAddresses.length) {
     throw new NotificationWebhookSsrfError('Webhook URL DNS resolution returned no addresses');
@@ -340,7 +355,8 @@ function responseFromNode(statusCode, statusMessage, headers, body) {
   });
 }
 
-async function postJsonWithPinnedAddress(url, body, headers, resolvedAddresses) {
+async function postJsonWithPinnedAddress(url, body, headers, resolvedAddresses, { signal, statusOnly = false } = {}) {
+  signal?.throwIfAborted();
   const pinnedAddress = resolvedAddresses.find(address => address.includes('.')) || resolvedAddresses[0];
   if (!pinnedAddress) {
     throw new NotificationWebhookSsrfError('Webhook URL DNS resolution returned no addresses');
@@ -360,6 +376,7 @@ async function postJsonWithPinnedAddress(url, body, headers, resolvedAddresses) 
       fn(value);
     };
     const req = https.request({
+      signal,
       hostname: url.hostname,
       port: url.port || 443,
       path: `${url.pathname}${url.search}`,
@@ -371,9 +388,23 @@ async function postJsonWithPinnedAddress(url, body, headers, resolvedAddresses) 
       family,
       lookup: (_hostname, _options, callback) => callback(null, pinnedAddress, family),
     }, (res) => {
+      res.on('error', error => settle(reject, error));
+      if (res.statusCode && (res.statusCode < 200 || res.statusCode > 599)) {
+        const error = new Error(`webhook responded with out-of-range status ${res.statusCode}`);
+        error.code = 'WEBHOOK_INVALID_STATUS';
+        error.statusCode = res.statusCode;
+        settle(reject, error);
+        res.destroy();
+        return;
+      }
+      if (statusOnly) {
+        // A slow or broken response body cannot undo an acknowledged delivery.
+        settle(resolve, new Response(null, { status: res.statusCode || 502 }));
+        res.destroy();
+        return;
+      }
       const chunks = [];
       let totalBytes = 0;
-      res.on('error', error => settle(reject, error));
       res.on('data', chunk => {
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         totalBytes += buffer.length;
@@ -383,16 +414,9 @@ async function postJsonWithPinnedAddress(url, body, headers, resolvedAddresses) 
         }
         chunks.push(buffer);
       });
-      // A throw in this listener escapes the promise and kills the process:
-      // a callback answering `HTTP/1.1 999` made new Response() throw here.
+      // A throw in this listener escapes the promise and kills the process.
       res.on('end', () => {
         try {
-          if (res.statusCode && (res.statusCode < 200 || res.statusCode > 599)) {
-            const error = new Error(`webhook responded with out-of-range status ${res.statusCode}`);
-            error.code = 'WEBHOOK_INVALID_STATUS';
-            error.statusCode = res.statusCode;
-            throw error;
-          }
           const responseHeaders = new Headers();
           for (const [key, value] of Object.entries(res.headers)) {
             if (!value) continue;

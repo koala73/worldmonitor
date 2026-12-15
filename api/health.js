@@ -412,6 +412,7 @@ const STANDALONE_KEYS = {
   iodaConnectivity: 'infra:ioda-connectivity:v1',
   // Headline framing labels (scripts/seed-media-framing.mjs), read by ListMediaPerspective.
   mediaFraming: 'news:media-framing:v1:index',
+  publicSafetyIncidents: 'incidents:public-safety:v1:store',
   ukmtoIncidents: 'maritime:ukmto-incidents:v1',
   // ICESat-2 strategic reservoir levels (scripts/seed-reservoir-levels.mjs). Served by
   // /api/climate/v1/list-reservoir-levels with no dashboard consumer yet.
@@ -966,6 +967,11 @@ const SEED_META = {
       activationKey: 'seed-activated:infra:grid-disruption-clock',
     },
   },
+  publicSafetyIncidents: {
+    key: 'seed-meta:incidents:public-safety', maxStaleMin: 90,
+    activationKey: 'seed-activated:incidents:public-safety',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12538, activationKey: 'seed-activated:incidents:public-safety' },
+  },
   ukmtoIncidents: {
     key: 'seed-meta:maritime:ukmto-incidents', maxStaleMin: 75,
     activationKey: 'seed-activated:maritime:ukmto-incidents',
@@ -1317,7 +1323,15 @@ const SEED_META = {
   },
   // One X read per 12-hour UTC slot, run by a 3-hour bundle: a healthy read can
   // be 15h old, so 18h tolerates bundle lag but not a missed slot.
-  crossStraitActivityJapanMod:  { key: 'seed-meta:military:cross-strait-activity:japan-mod', maxStaleMin: 1080 },
+  crossStraitActivityJapanMod: {
+    key: 'seed-meta:military:cross-strait-activity:japan-mod',
+    maxStaleMin: 1080,
+    sourceFailure: {
+      warnAfterConsecutive: 2,
+      maxPendingMin: 210,
+      failureCodePattern: /^JMOD_X_BUDGET_UNAVAILABLE$/,
+    },
+  },
   chinaPolicyEvents: { key: 'seed-meta:china:policy-events', maxStaleMin: 2_160 },
   // decisionGroups (#6060): the seeder's afterPublish diagnostics name which
   // groups are quiet, stale, or unavailable, so a shortfall is actionable
@@ -3314,6 +3328,7 @@ const ON_DEMAND_KEYS = new Set([
   'globalTendersAlbaniaApp',
   'globalTendersDominicanRepublicDgcp',
   'globalTendersMalaysiaMyprocurement',
+  'publicSafetyIncidents',
   'ukmtoIncidents',
   'cyberIncidents',
   'euPublicSafetyReports',
@@ -3587,6 +3602,7 @@ const ACTIVATION_MARKERS = {
   globalTendersAlbaniaApp: SEED_META.globalTendersAlbaniaApp.activationKey,
   globalTendersDominicanRepublicDgcp: SEED_META.globalTendersDominicanRepublicDgcp.activationKey,
   globalTendersMalaysiaMyprocurement: SEED_META.globalTendersMalaysiaMyprocurement.activationKey,
+  publicSafetyIncidents: SEED_META.publicSafetyIncidents.activationKey,
   ukmtoIncidents: 'seed-activated:maritime:ukmto-incidents',
   cyberIncidents: SEED_META.cyberIncidents.activationKey,
   euPublicSafetyReports: SEED_META.euPublicSafetyReports.activationKey,
@@ -4111,6 +4127,7 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   'mediaFraming',
   'fuelShortages',
   'ukmtoIncidents',
+  'publicSafetyIncidents',
   // A week with no reported attack publishes {incidents: []} (zeroIsValid).
   'cyberIncidents',
   'euPublicSafetyReports',
@@ -4971,6 +4988,11 @@ function classifyKey(name, redisKey, opts, ctx) {
     : null;
   const contentFreshnessPending = contentFreshnessActivationWindow !== null;
 
+  const chokepointMeta = name === 'chokepoints' && hasData && metaCount != null
+    ? unwrapEnvelope(parseRedisValue(keyMetaValues.get(seedCfg.key))).data : null;
+  const usableCount = chokepointMeta?.usableCount;
+  const hasChokepointCoverage = Number.isInteger(usableCount)
+    && usableCount >= metaCount && usableCount <= seedCfg.minRecordCount;
   // When the data key is gone the meta count is meaningless; force records=0
   // so we never display the contradictory "EMPTY records=N>0" pair (item 1).
   const records = hasData ? (metaCount ?? 1) : 0;
@@ -5066,7 +5088,7 @@ function classifyKey(name, redisKey, opts, ctx) {
       ? fault
       : absent;
   } else if (fault) status = fault;
-  else if (records === 0) {
+  else if (records === 0 && !(hasChokepointCoverage && usableCount > 0)) {
     // hasData is true in this branch, so cascade can never apply (isCascadeCovered
     // short-circuits when hasData=true). Cascade only shields wholly absent keys.
     if (ZERO_RECORD_DATA_OK_KEYS.has(name)) status = seedStale === true ? 'STALE_SEED' : 'OK';
@@ -5164,6 +5186,14 @@ function classifyKey(name, redisKey, opts, ctx) {
   else status = 'OK';
 
   const entry = { status, records };
+  if (hasChokepointCoverage) {
+    entry.usableCount = usableCount;
+    entry.fullyCoveredCount = metaCount;
+    if (Array.isArray(chokepointMeta.missingInputs)) {
+      entry.missingInputs = ['navigationalWarnings', 'aisSnapshot', 'transit']
+        .filter(input => chokepointMeta.missingInputs.includes(input));
+    }
+  }
   // Target locations are optional; expose their failure without changing status.
   if (name === 'ddosAttacks' && meta.targetLocationsDegraded) entry.targetLocationsDegraded = true;
   // Source-level on-demand marker: "this key is RPC-populated or awaiting its
@@ -6750,6 +6780,7 @@ const SOURCE_INCIDENT_DIAGNOSTIC_FIELDS = [
   // Set by the composers after classification: chokepoint transits missing
   // their measurable inputs, the CII input audit, the read-model gate, and the
   // vulnerability floors a COVERAGE_PARTIAL compares against.
+  'usableCount', 'fullyCoveredCount', 'missingInputs',
   'missingMeasurable', 'missingCountries', 'ciiInputs', 'readModelReady', 'requiredVulnerabilityCoverage',
 ];
 // Per-field cap on the serialized value: a coverage block can list every

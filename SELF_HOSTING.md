@@ -53,6 +53,8 @@ These must be set in `.env` before `docker compose up -d`. Until all four are se
 | `REDIS_TOKEN` | Bearer token the REST proxy (`redis-rest`) requires on every request, and the value the app and relay send as `UPSTASH_REDIS_REST_TOKEN`. | `openssl rand -hex 32` |
 | `WM_SESSION_SECRET` | Signs the anonymous browser session used by self-hosted API routes. Must be at least 32 characters, or the app container exits on boot. | `openssl rand -hex 32` |
 
+**Incident list and sync.** Before enabling these routes, generate a dedicated secret with `openssl rand -hex 32` and set `INCIDENTS_CURSOR_SECRET` in `.env` on every API replica. Use the same value across replicas in one environment. Recreate the dashboard containers after configuration. Without the secret, even the first list page fails because it signs a sync checkpoint. After rotation, clients must start a new snapshot.
+
 > Earlier releases shipped `wm-local-token` as a default for the REST token. That default has been removed (#3804) — the proxy was only reachable from `127.0.0.1:8079` so external exposure required a hostile `docker-compose.override.yml`, but any user who flipped that binding to `0.0.0.0` was instantly authenticated by a publicly documented string. Fresh installs and existing clones both need to set `REDIS_TOKEN`, `REDIS_PASSWORD`, and `WM_SESSION_SECRET` in `.env` from this release onward.
 
 ## Self-hosted API authentication

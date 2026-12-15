@@ -646,6 +646,51 @@ describe('SEO and AI visibility baseline', () => {
       assert.doesNotThrow(() => validateBaseline(committed, measuredWith), name);
     }
   });
+
+  it('keeps the newest baseline opportunity queue aligned with the current query set', () => {
+    const baselinesDir = new URL(
+      '../docs/research/seo-ai-visibility/baselines/',
+      import.meta.url,
+    );
+    const newestName = readdirSync(baselinesDir)
+      .filter((name) => /^\d{4}-\d{2}-\d{2}\.json$/.test(name))
+      .sort()
+      .at(-1);
+    assert.ok(newestName, 'expected at least one dated baseline');
+    const newest = JSON.parse(readFileSync(new URL(newestName, baselinesDir), 'utf8'));
+    const currentSet = JSON.parse(
+      readFileSync(new URL('../docs/research/seo-ai-visibility/query-set.json', import.meta.url), 'utf8'),
+    );
+    assert.equal(newest.querySetId, currentSet.querySetId);
+    const byId = new Map(currentSet.queries.map((entry) => [entry.id, entry.query]));
+    for (const opportunity of newest.opportunities) {
+      const texts = [opportunity.evidence, opportunity.experiment, opportunity.successCriteria];
+      for (const text of texts) {
+        for (const match of text.matchAll(/\b(q\d{2})\b/g)) {
+          const id = match[1];
+          assert.ok(
+            byId.has(id),
+            `${newestName} opportunity "${opportunity.title}" references unknown query ID ${id}`,
+          );
+        }
+        for (const match of text.matchAll(/\b(q\d{2})\s+"([^"]+)"/g)) {
+          const [, id, quoted] = match;
+          assert.equal(
+            quoted,
+            byId.get(id),
+            `${newestName} opportunity "${opportunity.title}" pairs ${id} with "${quoted}", expected "${byId.get(id)}"`,
+          );
+        }
+      }
+      for (const match of opportunity.successCriteria.matchAll(/\b(q\d{2})\b/g)) {
+        const id = match[1];
+        assert.ok(
+          opportunity.queryIds.includes(id),
+          `${newestName} opportunity "${opportunity.title}" mentions ${id} in successCriteria but omits it from queryIds`,
+        );
+      }
+    }
+  });
 });
 
 describe('scorecard computation', () => {
@@ -1093,6 +1138,72 @@ describe('scorecard computation', () => {
     assert.match(
       markdown,
       /periods 2026-06-30\.\.2026-07-27 → 2026-07-31\.\.2026-08-27/,
+    );
+  });
+
+  it('separates declared corpus shrinkage from indexing regressions while still flagging surviving-URL losses', () => {
+    const makeBaseline = ({ id, observedAt, startDate, endDate, indexedPages, declaredPages }) => {
+      const copy = structuredClone(baseline);
+      copy.baselineId = id;
+      copy.observedAt = observedAt;
+      copy.search.googleSearchConsole = {
+        status: 'partial',
+        property: null,
+        reason: 'Window totals and complete inspection count.',
+        windows: [{
+          label: '28d',
+          startDate,
+          endDate,
+          declaredPages,
+          metrics: { indexedPages, impressions: 1000, clicks: 100, ctr: 0.1, averagePosition: 5 },
+        }],
+        queryRows: [],
+        pageFamilyRows: [],
+      };
+      return copy;
+    };
+
+    const prev = buildScorecard(querySet, makeBaseline({
+      id: '2026-12-08',
+      observedAt: '2026-12-08T12:00:00Z',
+      startDate: '2026-11-10',
+      endDate: '2026-12-07',
+      indexedPages: 954,
+      declaredPages: 1087,
+    }));
+    const shrunkHealthy = buildScorecard(querySet, makeBaseline({
+      id: '2026-12-15',
+      observedAt: '2026-12-15T12:00:00Z',
+      startDate: '2026-11-17',
+      endDate: '2026-12-14',
+      indexedPages: 785,
+      declaredPages: 810,
+    }));
+    shrunkHealthy.comparison = compareScorecards(prev, shrunkHealthy);
+    const healthyMd = formatScorecardMarkdown(shrunkHealthy);
+    assert.match(
+      healthyMd,
+      /Meaningful search changes: googleSearchConsole\.indexedPages \(28d\): 954 → 785 \(-169; declared 1087 → 810, indexed share 87\.8% → 96\.9%\)/,
+    );
+    assert.match(
+      healthyMd,
+      /- Declared inventory changes: googleSearchConsole \(28d\): declared 1087 → 810 \(-277\), indexed 954 → 785 \(-169\), indexed share 87\.8% → 96\.9%/,
+    );
+    assert.match(healthyMd, /- Indexing regressions: none or unavailable/);
+
+    const shrunkWithLoss = buildScorecard(querySet, makeBaseline({
+      id: '2026-12-15',
+      observedAt: '2026-12-15T12:00:00Z',
+      startDate: '2026-11-17',
+      endDate: '2026-12-14',
+      indexedPages: 750,
+      declaredPages: 1077,
+    }));
+    shrunkWithLoss.comparison = compareScorecards(prev, shrunkWithLoss);
+    const lossMd = formatScorecardMarkdown(shrunkWithLoss);
+    assert.match(
+      lossMd,
+      /- Indexing regressions: googleSearchConsole \(28d\): 954\/1087 \(87\.8%\) → 750\/1077 \(69\.6%\), at least 194 surviving URLs lost indexing/,
     );
   });
 

@@ -1021,6 +1021,7 @@
       "scripts/_upstash-rest.mjs",
       "scripts/_xlsx-utils.mjs",
       "scripts/_zip-expansion.mjs",
+      "scripts/data/regional-energy/nosbih-issuer.pem",
       "scripts/data/regional-energy/petrobangla-issuer.pem",
       "scripts/data/regional-energy/pgcb-issuer.pem",
       "scripts/lib/llm-telemetry.cjs",
@@ -2091,6 +2092,7 @@
       "scripts/_proxy-utils.cjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/seed-economy.mjs",
+      "scripts/shared/eia-release-calendar.mjs",
       "scripts/nixpacks.toml",
       "scripts/package.json",
       "scripts/railpack.json",
@@ -2723,6 +2725,24 @@
     ],
     "cronSchedule": "0 */6 * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
+  },
+  {
+    "entry": "scripts/dispatch-incident-webhooks.mjs",
+    "deployMode": "dockerfile",
+    "dockerfile": "Dockerfile.incident-webhooks",
+    "railwayConfigFile": "/railway.dispatch-incident-webhooks.json",
+    "service": "dispatch-incident-webhooks",
+    "requiredEnv": ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "CONVEX_URL", "CONVEX_NOTIFICATION_RELAY_SECRET", ["ENCRYPTION_KEY_V1", "NOTIFICATION_ENCRYPTION_KEY"], "INCIDENTS_CURSOR_SECRET"],
+    "documentedAt": "docs/railway-seed-consolidation-runbook.md#incident-workers-in-a-separate-project"
+  },
+  {
+    "entry": "scripts/seed-public-safety-incidents.mjs",
+    "deployMode": "dockerfile",
+    "dockerfile": "Dockerfile.seeders",
+    "railwayConfigFile": "/railway.seed-public-safety-incidents.json",
+    "service": "seed-public-safety-incidents",
+    "requiredEnv": ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+    "documentedAt": "docs/railway-seed-consolidation-runbook.md#incident-workers-in-a-separate-project"
   },
   {
     "entry": "scripts/seed-weather-alerts.mjs",

@@ -28,6 +28,7 @@ import {
   PIZZA_INDEX_PAGE_PATH,
   PIZZA_INDEX_SLUG,
   PIZZA_INDEX_STATUS_PATH,
+  pizzaIndexLiveMeta,
   pizzaIndexReading,
   renderPizzaIndexSection,
   withoutExpiredPizzaIndex,
@@ -713,7 +714,12 @@ function livePizzaIndexPage(url: URL): Promise<Response> {
       view = null;
     }
     if (view === null) return withoutExpiredPizzaIndex(html);
-    return replaceLiveSection(html, PIZZA_INDEX_SLUG, renderPizzaIndexSection(view));
+    const next = replaceLiveSection(html, PIZZA_INDEX_SLUG, renderPizzaIndexSection(view));
+    if (next === null) return null;
+    // Stamp the live level into the title/meta too; fail-open inside
+    // replaceLiveTopicHead if the built head tags do not match.
+    const meta = pizzaIndexLiveMeta(view);
+    return meta ? replaceLiveTopicHead(next, meta) : next;
   });
 }
 

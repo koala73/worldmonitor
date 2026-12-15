@@ -6854,9 +6854,6 @@
           "path": "src/app/desktop-updater.ts"
         },
         {
-          "path": "src/services/analytics.ts"
-        },
-        {
           "path": "src/services/github-star-prompt-state.ts"
         },
         {
@@ -13468,6 +13465,20 @@
         },
         {
           "path": "scripts/seed-capital-flows.mjs"
+        }
+      ]
+    },
+    {
+      "host": "status.aarnet.edu.au",
+      "provider": "status.aarnet.edu.au",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit status.aarnet.edu.au and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/cable-evidence.ts"
         }
       ]
     },

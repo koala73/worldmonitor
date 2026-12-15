@@ -610,12 +610,57 @@ ${topic.renderSection(null, { live: false })}
     });
     const res = await middleware(new Request(fgUrl, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 Chrome/131.0.0.0' } }));
     const html = await res!.text();
-    const title = html.match(/<title>([^<]+)<\/title>/)?.[1] ?? '';
-    const desc = html.match(/<meta name="description" content="([^"]+)"/)?.[1] ?? '';
-    assert.match(title, /56\.8 \(Neutral\)/);
+    const decodeEntities = (value: string) => value
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+    const rawTitle = html.match(/<title>([^<]+)<\/title>/)?.[1] ?? '';
+    const rawDesc = html.match(/<meta name="description" content="([^"]+)"/)?.[1] ?? '';
+    assert.match(rawTitle, /^Fear &amp; Greed Index Today: CNN 18 \(Extreme Fear\), WM 56\.8$/);
+    const title = decodeEntities(rawTitle);
+    const desc = decodeEntities(rawDesc);
     assert.ok(title.length <= 60, `live title length ${title.length}`);
     assert.match(desc, /CNN reads 18 \(Extreme Fear\)/);
-    assert.ok(desc.length <= 160, `live desc length ${desc.length}`);
+    assert.ok(desc.length >= 120 && desc.length <= 160, `live desc length ${desc.length}`);
+    assert.equal(html.match(/<meta property="og:title" content="([^"]+)"/)?.[1], rawTitle);
+    assert.equal(html.match(/<meta property="og:description" content="([^"]+)"/)?.[1], rawDesc);
+    assert.equal(html.match(/<meta name="twitter:title" content="([^"]+)"/)?.[1], rawTitle);
+    assert.equal(html.match(/<meta name="twitter:description" content="([^"]+)"/)?.[1], rawDesc);
+
+    const fgLiveMeta = (fg as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const unroundedVixMeta = fgLiveMeta(fg.record({
+      ...fearGreedPayload(new Date(NOW - 30 * 60_000).toISOString()),
+      compositeLabel: 'Extreme Greed',
+      cnnFearGreed: 85.44,
+      cnnLabel: 'Extreme Greed',
+      vix: 22.459999084472656,
+    }, NOW))!;
+    assert.ok(unroundedVixMeta.title.length <= 60, `unrounded title length ${unroundedVixMeta.title.length}`);
+    assert.match(unroundedVixMeta.title, /^Fear & Greed Index Today: CNN 85\.4 \(Extreme Greed\), WM 56\.8$/);
+    assert.match(unroundedVixMeta.description, /VIX 22\.46\. Live 10-category breakdown & AAII survey\.$/);
+    assert.ok(unroundedVixMeta.description.length >= 120 && unroundedVixMeta.description.length <= 160);
+
+    const noCnnMeta = fgLiveMeta(fg.record({
+      ...fearGreedPayload(new Date(NOW - 30 * 60_000).toISOString()),
+      cnnFearGreed: 0,
+      cnnLabel: '',
+      vix: 0,
+    }, NOW))!;
+    assert.equal(noCnnMeta.title, 'Fear & Greed Index: 56.8 (Neutral) | World Monitor');
+    assert.ok(noCnnMeta.title.length <= 60);
+    assert.ok(noCnnMeta.description.length >= 120 && noCnnMeta.description.length <= 160, `no-CNN desc length ${noCnnMeta.description.length}`);
+
+    const longCnnLabelMeta = fgLiveMeta({
+      asOf: new Date(NOW).toISOString(),
+      score: 56.8,
+      label: 'Neutral',
+      cnn: { score: 18.5, label: 'Very Extreme Fear' },
+      vix: null,
+    })!;
+    assert.match(longCnnLabelMeta.title, /^Fear & Greed Today: CNN 18\.5 \(Very Extreme Fear\), WM 56\.8$/);
+    assert.ok(longCnnLabelMeta.title.length <= 60);
 
     const debt = page('national-debt-clock');
     const debtLiveMeta = (debt as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta;

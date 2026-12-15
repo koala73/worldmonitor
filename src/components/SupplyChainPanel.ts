@@ -8,7 +8,7 @@ import type {
 } from '@/services/supply-chain';
 import { fetchBypassOptions, fetchChokepointHistory } from '@/services/supply-chain';
 import type { TransitDayCount } from '@/services/supply-chain';
-import { chokepointCoverageWarning } from '@/services/supply-chain/chokepoint-coverage';
+import { chokepointCoverageWarning, observedChokepointStatus } from '@/services/supply-chain/chokepoint-coverage';
 import type { ScenarioResult } from '@/config/scenario-templates';
 import { SCENARIO_TEMPLATES } from '@/config/scenario-templates';
 import { TransitChart } from '@/utils/transit-chart';
@@ -711,8 +711,9 @@ export class SupplyChainPanel extends Panel {
     return `<div class="trade-restrictions-list">
       ${[...this.chokepointData.chokepoints].sort((a, b) => b.disruptionScore - a.disruptionScore).map(cp => {
         const isAffectedByScenario = affectedSet.has(cp.id);
-        const statusClass = cp.status === 'red' ? 'status-active' : cp.status === 'yellow' ? 'status-notified' : 'status-terminated';
-        const statusDot = cp.status === 'red' ? 'sc-dot-red' : cp.status === 'yellow' ? 'sc-dot-yellow' : 'sc-dot-green';
+        const status = observedChokepointStatus(cp);
+        const statusClass = !status ? '' : status === 'red' ? 'status-active' : status === 'yellow' ? 'status-notified' : 'status-terminated';
+        const statusDot = status ? `sc-dot-${escapeHtml(status)}` : '';
         const sourceMetrics = [
           cp.navigationalWarningsAvailable === true
             ? `${cp.activeWarnings} ${t('components.supplyChain.warnings')}`
@@ -836,16 +837,17 @@ export class SupplyChainPanel extends Panel {
         const showProjection = isAffectedByScenario
           && projectedScore != null
           && projectedScore > cp.disruptionScore;
+        const score = `${cp.navigationalWarningsAvailable === false ? '≥' : ''}${cp.disruptionScore}/100`;
         const badgeHtml = showProjection
-          ? `<span class="trade-badge">${cp.disruptionScore}/100</span> <span class="trade-badge trade-badge--projected" style="color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 70%, white));background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);margin-left:4px">\u2192 ${projectedScore}/100</span>`
-          : `<span class="trade-badge">${cp.disruptionScore}/100</span>`;
+          ? `<span class="trade-badge">${score}</span> <span class="trade-badge trade-badge--projected" style="color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 70%, white));background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);margin-left:4px">\u2192 ${projectedScore}/100</span>`
+          : `<span class="trade-badge">${score}</span>`;
 
         return `<div class="trade-restriction-card${expanded ? ' expanded' : ''}${isAffectedByScenario ? ' scenario-affected' : ''}" data-cp-id="${escapeHtml(cp.id)}" style="cursor:pointer${isAffectedByScenario ? ';border-left:2px solid var(--semantic-critical)' : ''}">
           <div class="trade-restriction-header" role="button" tabindex="0" aria-expanded="${expanded ? 'true' : 'false'}">
             <span class="trade-country">${escapeHtml(cp.name)}</span>
             <span class="sc-status-dot ${statusDot}"></span>
             ${badgeHtml}
-            <span class="trade-status ${statusClass}">${escapeHtml(cp.status)}</span>
+            <span class="trade-status ${statusClass}">${escapeHtml(status || t('components.chokepointStrip.unknown'))}</span>
           </div>
           <div class="trade-restriction-body">
             ${expandedFacts}
@@ -938,13 +940,15 @@ export class SupplyChainPanel extends Panel {
     const cps = this.chokepointData.chokepoints;
     if (!cps?.length) return '';
 
+    const coverageWarning = chokepointCoverageWarning(this.chokepointData);
     const sorted = [...cps].sort((a, b) => b.disruptionScore - a.disruptionScore);
     const filtered = sorted.filter(cp => cp.disruptionScore > 0);
     const rows = (filtered.length > 0 ? filtered : sorted.slice(0, 5));
 
     const tableRows = rows.map(cp => {
       const ts = cp.transitSummary;
-      const statusDot = cp.status === 'red' ? 'sc-dot-red' : cp.status === 'yellow' ? 'sc-dot-yellow' : 'sc-dot-green';
+      const status = observedChokepointStatus(cp);
+      const statusDot = status ? `sc-dot-${escapeHtml(status)}` : '';
       const wowPct = ts?.wowChangePct ?? 0;
       const hasTransitCount = hasPublishedTransitCount(ts);
       const wowCell = wowPct !== 0
@@ -965,6 +969,7 @@ export class SupplyChainPanel extends Panel {
     }).join('');
 
     return `<div style="margin-bottom:8px">
+      ${coverageWarning ? `<div class="economic-warning">${escapeHtml(coverageWarning)}</div>` : ''}
       <div class="trade-sector" style="font-weight:var(--fw-strong);margin-bottom:4px">${t('components.supplyChain.corridorDisruption')}</div>
       <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
         <table class="wm-table sc-disruption-table">

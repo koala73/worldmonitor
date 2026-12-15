@@ -63,6 +63,7 @@ const EVENT_TIERS = Object.freeze({
   orbital_site_change: TIER_OPT_IN,
   reservoir_level_alert: TIER_OPT_IN,
   intelligence_finding: TIER_OPT_IN,
+  incident_update: TIER_OPT_IN,
   investigation_tripwire_triggered: TIER_OPT_IN,
 });
 

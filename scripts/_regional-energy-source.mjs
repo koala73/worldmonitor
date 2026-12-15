@@ -65,6 +65,7 @@ const ANP_PRICE_PAGE_URLS = ['precos', 'arquivos-precos'].map(dir => `https://ww
 export const regionalEnergyKey = id => `energy:regional:${id}:v1`;
 export const regionalEnergyMetaKey = id => `seed-meta:energy:regional-${id}`;
 const issuerAgents = new Map();
+// @railway-runtime-dependency ./data/regional-energy/nosbih-issuer.pem
 // @railway-runtime-dependency ./data/regional-energy/pgcb-issuer.pem
 // @railway-runtime-dependency ./data/regional-energy/petrobangla-issuer.pem
 
@@ -133,13 +134,14 @@ function sourceFetch(url, options) {
     return undiciFetch(url, { ...options, dispatcher: allowanceAgents.get(hostname) });
   }
   const issuer = {
+    'www.nosbih.ba': 'nosbih',
     'erp.powergrid.gov.bd': 'pgcb',
     'petrobangla.org.bd': 'petrobangla',
   }[hostname];
   if (!issuer) return globalThis.fetch(url, options);
   if (!issuerAgents.has(issuer)) {
     // These servers omit their intermediates. Complete their chains using
-    // the public Sectigo issuers, while retaining Node's roots and TLS checks.
+    // their public issuers, while retaining Node's roots and TLS checks.
     const intermediate = readFileSync(new URL(`./data/regional-energy/${issuer}-issuer.pem`, import.meta.url), 'utf8');
     issuerAgents.set(issuer, new Agent({ connect: { ca: [...rootCertificates, intermediate] } }));
   }

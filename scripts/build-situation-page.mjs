@@ -17,7 +17,7 @@ const SITUATION_SECTIONS = situationSections(CHOKEPOINT_REGISTRY);
 export { SITUATION_PAGE_PATH };
 
 /** Bump when the page copy changes so its lastmod advances without touching every sibling. */
-export const SITUATION_CONTENT_VERSION = '2026-11-26';
+export const SITUATION_CONTENT_VERSION = '2026-12-15';
 
 /** Every file whose change alters this page's HTML, for its lastmod clock. */
 export const SITUATION_PAGE_INPUT_PATHS = Object.freeze([
@@ -46,8 +46,8 @@ export const CRISIS_REGION_IDS = Object.freeze(CRISIS_REGIONS.map((region) => re
 // answer engine that read only those credited a product called "Monitor the
 // Situation" and never said World Monitor.
 const H1 = 'Monitor the situation with World Monitor';
-export const TITLE = 'Monitor the Situation: World Monitor Live Conflict Board';
-export const DESCRIPTION = `World Monitor's free live board: conflict trackers for ${listPhrase(CRISIS_REGIONS.map((region) => regionName(region)))}, with headlines, chokepoints and outages.`;
+export const TITLE = 'Monitor the Situation: Live Conflict Board | World Monitor';
+export const DESCRIPTION = `Monitoring the situation? World Monitor's free live conflict board for ${listPhrase(CRISIS_REGIONS.map((region) => regionName(region)))}, plus chokepoints and outages.`;
 
 function regionName(region) {
   return region.id === 'europe' || region.id === 'asia' || region.id === 'africa' ? region.label : `the ${region.label}`;
@@ -191,7 +191,7 @@ export function renderSituationPage({ baseUrl, lastmod, tpl, crises, livePulse, 
   });
   const body = `      <p class="eyebrow">Live board</p>
       <h1>${escapeHtml(H1)}</h1>
-      <p class="lede">World Monitor is a free live board of what is happening in the world now: conflicts, shipping chokepoints, internet outages and breaking headlines, with the time each reading was taken. The <a ${corpusHandoffAttributes({ source: 'worldmonitor-crises', campaign: 'monitor-the-situation', destination: 'dashboard', placement: 'hub-cta-dashboard' }, escapeHtml)} href="${escapeHtml(dashboardHref)}">live map</a> shows the same data with event-level detail and needs no account.</p>
+      <p class="lede">Monitoring the situation, the joke about refreshing the news you cannot change, works better with sources. World Monitor is a free live board of what is happening in the world now: conflicts, shipping chokepoints, internet outages and breaking headlines, with the time each reading was taken. The <a ${corpusHandoffAttributes({ source: 'worldmonitor-crises', campaign: 'monitor-the-situation', destination: 'dashboard', placement: 'hub-cta-dashboard' }, escapeHtml)} href="${escapeHtml(dashboardHref)}">live map</a> shows the same data with event-level detail and needs no account.</p>
 ${renderCorpusProductHandoff({
   baseUrl,
   source: 'worldmonitor-crises',
