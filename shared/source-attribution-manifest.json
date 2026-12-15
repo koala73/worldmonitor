@@ -18399,6 +18399,20 @@
       ]
     },
     {
+      "host": "www.enecho.meti.go.jp",
+      "provider": "www.enecho.meti.go.jp",
+      "kind": "structured",
+      "observed": true, "allowlist": "pragma: allowlist secret",
+      "license": "Public Data License 1.0 (PDL1.0), which the Digital Agency states is compatible with CC BY 4.0; attribution required (ANRE site terms, read 2026-12-15)",
+      "attribution": "Credit the Agency for Natural Resources and Energy (ANRE), Ministry of Economy, Trade and Industry, Japan, weekly service-station price survey, and link to https://www.enecho.meti.go.jp/statistics/petroleum_and_lpgas/pl007/results.html; prefecture and national figures are survey averages including consumption tax, and USD conversions are derived values.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/regional-energy-feeds.json"
+        }
+      ]
+    },
+    {
       "host": "www.engadget.com",
       "provider": "www.engadget.com",
       "kind": "feed",

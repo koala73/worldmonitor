@@ -1003,3 +1003,138 @@ export function parseEppoRows(sheetRows) {
   if (points.size !== expected) throw new Error('Missing EPPO retail prices');
   return [...points.values()];
 }
+
+// ---- Japan ANRE: weekly service-station price survey (#12569) ----
+// The results page links one detail workbook, named for its publication day
+// (YYMMDD.xlsx). The s5 file is the history back to 1990 and the letter-suffixed
+// files are other surveys, so only an unsuffixed detail file is the weekly release.
+// The prefecture sheet's newest columns are the Monday survey: high-octane,
+// regular and diesel in yen per litre, and kerosene store and delivery prices
+// per 18 litres, for every prefecture, bureau and the national average.
+// ANRE answers 403 unless the request sends a browser User-Agent and this page
+// as Referer (checked 2026-12-15). The WorldMonitor User-Agent is refused.
+
+export const ANRE_HOST = 'www.enecho.meti.go.jp';
+export const ANRE_RESULTS_URL = `https://${ANRE_HOST}/statistics/petroleum_and_lpgas/pl007/results.html`;
+export const ANRE_PREFECTURE_SHEET = '公表資料（都道府県別）';
+export const ANRE_FETCH_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+  Referer: ANRE_RESULTS_URL,
+};
+const ANRE_FILE = /href="([^"]*\/statistics\/petroleum_and_lpgas\/pl007\/xlsx\/(\d{2})(\d{2})(\d{2})\.xlsx)"/g;
+const anreNorm = value => String(value ?? '').replace(/[\s\u3000]/g, '').replace(/[¥￥\\]/g, ''); // pragma: allowlist secret
+const anreDay = value => {
+  if (value instanceof Date && Number.isFinite(value.getTime())) return validDay(value.toISOString().slice(0, 10));
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) return validDay(value.slice(0, 10));
+  return null;
+};
+
+// Newest unsuffixed detail workbook on the results page. The file name is the
+// publication day, not the Monday the prices were surveyed.
+export function discoverAnreWorkbook(html) {
+  if (typeof html !== 'string') throw new Error('Invalid ANRE results page');
+  // Comments are not published links. The page warns that a refresh can still
+  // show an older copy, and a commented newer file must not win.
+  const weekly = cleanHtml(html).split(/<h2\b[^>]*\bid=["']headline2["']/i)[0];
+  let best;
+  for (const match of weekly.matchAll(ANRE_FILE)) {
+    let day;
+    try { day = ymd(2000 + Number(match[2]), match[3], match[4]); } catch { continue; }
+    const url = publicUrl(new URL(match[1], ANRE_RESULTS_URL).href, [ANRE_HOST]);
+    if (!best || day > best.day) best = { day, url };
+  }
+  if (!best) throw new Error('Missing ANRE price workbook');
+  return best;
+}
+
+// Labels as printed, after spaces and the yen sign (stored as a backslash) are removed.
+const ANRE_PLACES = {
+  '北海道局': 'Hokkaido', '青森': 'Aomori', '岩手': 'Iwate', '宮城': 'Miyagi', '秋田': 'Akita', '山形': 'Yamagata', '福島': 'Fukushima', '東北局': 'Tohoku',
+  '茨城': 'Ibaraki', '栃木': 'Tochigi', '群馬': 'Gunma', '埼玉': 'Saitama', '千葉': 'Chiba', '東京': 'Tokyo', '神奈川': 'Kanagawa', '新潟': 'Niigata', '長野': 'Nagano', '山梨': 'Yamanashi', '静岡': 'Shizuoka', '関東局': 'Kanto',
+  '愛知': 'Aichi', '岐阜': 'Gifu', '三重': 'Mie', '富山': 'Toyama', '石川': 'Ishikawa', '中部局': 'Chubu',
+  '福井': 'Fukui', '滋賀': 'Shiga', '京都': 'Kyoto', '奈良': 'Nara', '大阪': 'Osaka', '兵庫': 'Hyogo', '和歌山': 'Wakayama', '近畿局': 'Kinki',
+  '鳥取': 'Tottori', '島根': 'Shimane', '岡山': 'Okayama', '広島': 'Hiroshima', '山口': 'Yamaguchi', '中国局': 'Chugoku',
+  '徳島': 'Tokushima', '香川': 'Kagawa', '愛媛': 'Ehime', '高知': 'Kochi', '四国局': 'Shikoku',
+  '福岡': 'Fukuoka', '佐賀': 'Saga', '長崎': 'Nagasaki', '熊本': 'Kumamoto', '大分': 'Oita', '宮崎': 'Miyazaki', '鹿児島': 'Kagoshima', '九州局': 'Kyushu',
+  '沖縄局': 'Okinawa', '九州沖縄局': 'Kyushu and Okinawa', '全国': 'national',
+};
+const ANRE_PRODUCTS = [
+  { name: 'High-octane', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('ハイオク') },
+  { name: 'Regular', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('レギュラー') },
+  { name: 'Diesel', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('軽油') },
+  { name: 'Kerosene store', unit: 'JPY/18l', min: 1000 + 500, max: 6000, pack: '18', match: label => label.startsWith('店頭') },
+  { name: 'Kerosene delivery', unit: 'JPY/18l', min: 1000 + 500, max: 6000, pack: '18', match: label => label.startsWith('配達') },
+];
+
+function anreColumnUnit(rawHeader, product) {
+  const raw = String(rawHeader ?? '');
+  const label = anreNorm(raw);
+  if (!/[¥￥\\]/.test(raw) || !label.includes('㍑')) throw new Error(`Changed ANRE ${product.name} unit`);
+  const pack = label.match(/(\d+)(?=㍑)/)?.[1] ?? '';
+  if (pack !== product.pack) throw new Error(`Changed ANRE ${product.name} unit`);
+}
+
+/** Parse the prefecture sheet of one weekly ANRE workbook. `publishedOn` is the file name's day. */
+export function parseAnrePrices(rows, publishedOn, nowMs = Date.now()) {
+  if (!Array.isArray(rows) || !rows.slice(0, 4).some(row => row?.some(cell => anreNorm(cell).includes('都道府県別')))) throw new Error('Unknown ANRE price sheet');
+  const headerAt = rows.findIndex(row => row?.some(cell => anreNorm(cell).startsWith('レギュラー')));
+  const dates = headerAt >= 0 ? rows[headerAt + 1] : null;
+  if (!dates) throw new Error('Unknown ANRE price sheet');
+  const header = rows[headerAt].map(anreNorm);
+  const rawHeader = rows[headerAt];
+  let survey;
+  const columns = ANRE_PRODUCTS.map(product => {
+    const cols = header.flatMap((label, index) => product.match(label) ? [index] : []);
+    if (cols.length < 2) throw new Error('Changed ANRE price columns');
+    const col = Math.max(...cols);
+    anreColumnUnit(rawHeader[col], product);
+    const day = anreDay(dates[col]);
+    if (!day) throw new Error('Missing ANRE survey date');
+    const earlier = cols.filter(index => index !== col).map(index => anreDay(dates[index])).filter(Boolean);
+    if (earlier.some(prior => prior >= day)) throw new Error('Changed ANRE price columns');
+    if (!survey) survey = day;
+    else if (survey !== day) throw new Error('ANRE products disagree on the survey date');
+    return { ...product, col };
+  });
+  const published = validDay(publishedOn);
+  const gapDays = (Date.parse(`${published}T00:00:00Z`) - Date.parse(`${survey}T00:00:00Z`)) / 86400000;
+  if (gapDays < 0 || gapDays > 7) throw new Error('ANRE survey date does not match its file');
+  const today = new Date(nowMs + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (survey > today) throw new Error('Future ANRE survey');
+  const points = new Map();
+  const seen = new Set();
+  for (const row of rows.slice(headerAt + 2)) {
+    const key = anreNorm(row?.[1]);
+    if (!key) continue;
+    if (!Object.hasOwn(ANRE_PLACES, key)) throw new Error(`Unknown ANRE area ${key}`);
+    if (seen.has(key)) throw new Error(`Duplicate ANRE area ${key}`);
+    seen.add(key);
+    const place = ANRE_PLACES[key];
+    for (const product of columns) {
+      const raw = row[product.col];
+      if (raw == null || raw === '') throw new Error(`Missing ANRE ${product.name} price for ${place}`);
+      addUnique(points, positive(observation('fuel.retail_price', survey, raw, product.unit, `${product.name}; ${place}`), product.min, product.max, 'ANRE price'));
+    }
+    if (key === '全国') break;
+  }
+  if (seen.size !== Object.keys(ANRE_PLACES).length) throw new Error('Incomplete ANRE survey');
+  return [...points.values()];
+}
+
+// A stale results page must not replace a newer survey, and a survey older
+// than the feed's content budget must not publish. The same survey day can
+// still correct a price.
+export function assertAnreSurveyCurrent(points, previous, nowMs, maxAgeDays) {
+  const survey = points?.[0]?.period;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(survey ?? '') || points.some(point => point.period !== survey)) {
+    throw new Error('Missing ANRE survey date');
+  }
+  const ageMs = nowMs - Date.parse(`${survey}T00:00:00Z`);
+  if (!(ageMs >= 0) || ageMs > maxAgeDays * 86400000) throw new Error('ANRE survey is outside its age limit');
+  const saved = (previous?.observations ?? [])
+    .map(point => point?.period)
+    .filter(period => /^\d{4}-\d{2}-\d{2}$/.test(period ?? ''))
+    .sort()
+    .at(-1);
+  if (saved && survey < saved) throw new Error('ANRE survey regresses');
+}

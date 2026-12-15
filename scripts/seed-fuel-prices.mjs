@@ -844,6 +844,12 @@ const REGIONAL_FUEL_SOURCES = [
     gasoline: { area: 'Gasohol 95 E10; Bangkok', unit: 'THB/l', grade: 'Gasohol 95 E10' },
     diesel: { area: 'Diesel; Bangkok', unit: 'THB/l', grade: 'Diesel' },
   },
+  {
+    // National cash averages from the weekly service-station survey (#12569).
+    id: 'anre', code: 'JP', name: 'Japan', currency: 'JPY', flag: '🇯🇵', source: 'enecho.meti.go.jp', maxAgeDays: 21,
+    gasoline: { area: 'Regular; national', unit: 'JPY/l', grade: 'Regular' },
+    diesel: { area: 'Diesel; national', unit: 'JPY/l', grade: 'Diesel' },
+  },
 ];
 export const REGIONAL_FUEL_CURRENCIES = [...new Set(REGIONAL_FUEL_SOURCES.map(s => s.currency))];
 

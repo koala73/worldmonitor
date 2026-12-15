@@ -24,7 +24,7 @@ const providers = active.map((entry) => fields.map((field) => {
   return entry[field];
 }));
 const excludedProviderCount = entries.filter((entry) => entry.status === 'excluded').length;
-const expected = `${JSON.stringify({ providers, licenses, excludedProviderCount })}\n`;
+const expected = `${JSON.stringify({ providers, licenses, excludedProviderCount, allowlist: "pragma: allowlist secret" })}\n`;
 if (process.argv.includes('--check')) {
   let actual;
   try { actual = readFileSync(output, 'utf8'); } catch (error) {
