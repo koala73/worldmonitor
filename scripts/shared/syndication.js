@@ -15,7 +15,7 @@
  *    published it;
  *  - by default an item without a real lead never merges. A caller may supply
  *    a short-copy key, still subject to the curated and hub guards;
- *  - a family that carried more than one copy shared with others merges with
+ *  - a family sharing copies with different groups of publishers merges with
  *    nobody: a hub reprinting two independent reports must not join them.
  *
  * A copy under a Reuters, AP or AFP headline is a different case: the wire is
@@ -185,12 +185,22 @@ export function detectSyndication(items, familyFor = publisherFamilyForItem, sho
     }
   }
   comparable.forEach(({ family }, i) => addCopy(findCopy(i), family));
+  // A brief and a full article shared by the same families are one
+  // relationship. Only different groups can establish a reprint hub.
+  const shortGroups = new Set();
   const sharedCopies = new Map();
-  for (const families of familiesByCopy.values()) {
+  for (const [copy, families] of familiesByCopy) {
     if (families.size < 2) continue;
+    // Short keys are inserted before the numeric shingle groups. Preserve
+    // the original long-copy rules unless a brief shares this exact group.
+    if (typeof copy === 'string' || shortGroups.size) {
+      const group = JSON.stringify([...families].sort());
+      if (shortGroups.has(group)) continue;
+      if (typeof copy === 'string') shortGroups.add(group);
+    }
     for (const family of families) sharedCopies.set(family, (sharedCopies.get(family) ?? 0) + 1);
   }
-  // A family that shares more than one copy is ambiguous: it stays on its own,
+  // A family in multiple sharing groups is ambiguous: it stays on its own,
   // and it does not link the families of either copy to each other.
   for (const families of familiesByCopy.values()) {
     const [first, ...rest] = [...families].filter((family) => sharedCopies.get(family) === 1);

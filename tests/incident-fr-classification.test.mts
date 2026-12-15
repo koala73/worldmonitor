@@ -77,6 +77,7 @@ it('rejects background stories even when the excerpt contains incident cues', ()
     ['Ain. Le 15 décembre 2025, une explosion frappe la ville', 'Un immeuble évacué.'],
     ['Victime d’un malaise, une personne évacuée par hélicoptère'],
     ['Un hôtel fermé administrativement par la mairie'],
+    ['Loire. La station de Chalmazel ouvre dès samedi', 'La station va ouvrir sa saison après avoir frôlé la fermeture définitive.'],
     ['Une explosion des prix des péages'],
     ['Un feu vert pour le projet du port'],
     ['…', 'Fusillade à Paris'],
@@ -95,4 +96,18 @@ it('retains observed storm impacts when recovery is forecast', () => {
   const storm = classify('Tempête à Nice : un mort, reprise du trafic prévue demain');
   assert.equal(storm.inclusion.reportKind, 'current_incident');
   assert.equal(storm.incidentClass, 'hazard_weather');
+  assert.equal(storm.lifecycleSignal, 'active');
+});
+
+it('retains a current road closure when only the reopening is forecast', () => {
+  const closure = classify('Tempête à Nice : fermeture de l’autoroute, réouverture prévue demain');
+  assert.equal(closure.inclusion.reportKind, 'current_incident');
+  assert.equal(closure.lifecycleSignal, 'active');
+  assert.equal(classify('Tempête prévue demain : fermeture de l’autoroute envisagée').inclusion.included, false);
+});
+
+it('retains a school evacuation after a medical incident', () => {
+  const school = classify('Un lycée évacué à Nice après un malaise');
+  assert.equal(school.inclusion.reportKind, 'current_incident');
+  assert.equal(school.impact.evacuation, 'ordered');
 });

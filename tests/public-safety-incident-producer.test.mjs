@@ -401,6 +401,9 @@ test('French places come from event evidence, including department disambiguatio
     ['à Paris dans le quartier de Strasbourg-S', 'Paris'],
     ['à Montauban sur la ligne POLT (Paris-Orléans-Limoges-Toulouse)', 'Montauban'],
     ['à Montauban (Canada)', null], ['à Laval, au Québec', null],
+    ['signalée. Loire. Départ des secours', null], ['à Loiré', 'Loiré'],
+    ['à Granville', 'Granville'], ['à Port Said', null], ['à Port', 'Port'], ['à Port (Ain)', 'Port'],
+    ['à Orange (New Jersey)', null], ['à Orange (84)', 'Orange'],
     ['à Orange (Californie)', null], ['à Orange (Vaucluse)', 'Orange'],
     ['à Brest en Biélorussie', null], ['à Vienne (Autriche)', null],
     ['à Vienne en Autriche', null], ['à Montauban au Canada', null],
@@ -415,6 +418,10 @@ test('French places come from event evidence, including department disambiguatio
     const loc = result.store.incidents[0].location;
     if (!expected) assert.equal(loc.precision, 'unknown', text);
     else {
+      if (expected === 'Granville') {
+        assert.deepEqual(loc.coordinates, { latitude: 48.8376, longitude: -1.5971 });
+        assert.ok(loc.uncertaintyRadiusKm >= 13);
+      }
       assert.equal(loc.label, expected, text);
       assert.equal(loc.precision, 'locality');
       assert.ok(loc.approximate);

@@ -475,12 +475,12 @@ async function fetchPublisher(spec) {
     const isAtom = !rss && head.includes('<feed') && tail.includes('</feed>');
     if (!rss && !isAtom) {
       malformedItems += scanXmlBlocks(xml, head.includes('<feed') ? 'entry' : 'item').length;
-      failedFeeds.push(urls[i]);
+      failedFeeds.push({ url: urls[i], errorCode: feed.ok ? 'MALFORMED_FEED' : feed.errorCode });
       continue;
     }
     for (const block of scanXmlBlocks(xml, isAtom ? 'entry' : 'item')) blocks.push({ block, isAtom });
   }
-  if (feeds.every(feed => !feed.ok)) return feeds[0];
+  if (feeds.every(feed => !feed.ok)) return { ...feeds[0], failedFeeds };
   return { ok: true, blocks, failedFeeds, malformedItems, malformed: failedFeeds.length === urls.length };
 }
 
@@ -562,7 +562,7 @@ export async function seedEuPublicSafetyReports() {
         lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
         lastErrorCode: fetched.errorCode,
       });
-      sources.push({ sourceId: spec.sourceId, status: 'fetch-error', errorCode: fetched.errorCode, retryAfterMs });
+      sources.push({ sourceId: spec.sourceId, status: 'fetch-error', failedFeeds: fetched.failedFeeds, errorCode: fetched.errorCode, retryAfterMs });
       continue;
     }
 
@@ -616,7 +616,7 @@ export async function seedEuPublicSafetyReports() {
         lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
         lastErrorCode: 'MALFORMED_FEED',
       });
-      sources.push({ sourceId: spec.sourceId, status: 'malformed-feed', rejections, errorCode: 'MALFORMED_FEED', retryAfterMs });
+      sources.push({ sourceId: spec.sourceId, status: 'malformed-feed', failedFeeds: fetched.failedFeeds, rejections, errorCode: 'MALFORMED_FEED', retryAfterMs });
       continue;
     }
 

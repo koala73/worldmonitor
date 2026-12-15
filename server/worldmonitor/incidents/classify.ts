@@ -84,10 +84,10 @@ const POLICY_NEWS_RE =
   /\b(?:parliament|assemblee nationale|senat|legislation|draft bill|projet de loi|policy debate|budget debate|rapport parlementaire|reforme|election campaign|diplomatic summit|editorial|opinion|tribune|minister proposes|ministry announces plan|white paper|consultation publique)\b/;
 
 const RESOLUTION_RE =
-  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|reopened|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic|reprise normale|reouvert(?:e|s)?|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
+  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|reopened|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic(?! (?:prevue|attendue|annoncee)\b)|reprise normale|reouvert(?:e|s)?|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
 
 const STANDALONE_RESOLUTION_RE =
-  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic|reprise normale|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
+  /\b(?:all clear|evacuation lifted|normal service resumed|service resumed|traffic resumed|alert lifted|levee d[' ]?alerte|fin d[' ]?alerte|reprise du trafic(?! (?:prevue|attendue|annoncee)\b)|reprise normale|evacuation levee|incident resolved|situation under control|situation maitrisee)\b/;
 
 const REOPENING_RE =
   /\b(?:evacuation resumed|suspended again|closed again|re-?evacuated|alerte reactivee|nouvelle evacuation|nouvelle coupure|trafic de nouveau interrompu|service suspended again)\b/;
@@ -321,7 +321,7 @@ const DISRUPTION_CONTEXT_RE =
   /\b(?:outage|suspended|halted|closed|closure|evacuat|strike|fire|flood|flooding|inondation|crue|leak|fuite|threat|attack|attentat|disrupt|interrompu|ferme|fermeture|coupure|panne|greve|alerte|bloque|blocage|deraillement|derailment|accident|urgence|emergency|vigilance|warning|riot|emeute|clashes|affrontements|colis suspect|perimetre de securite|incendie)\b/;
 
 function extractObservableImpact(report: RawIncidentReport, normText: string, transport: boolean): ObservableImpact {
-  const hasDisruption = transport || DISRUPTION_CONTEXT_RE.test(normText) || isScheduledRailSuspension(normText);
+  const hasDisruption = transport || DISRUPTION_CONTEXT_RE.test(normText.replace(/\bfrole la fermeture\b/g, '')) || isScheduledRailSuspension(normText);
   const disruptedServices: DisruptedService[] = [];
   if (hasDisruption) {
     for (const { service, pattern } of SERVICE_PATTERNS) {
@@ -515,8 +515,15 @@ export function classifyReport(
   const incidentClass = detectIncidentClass(normText, title);
   const impact = extractObservableImpact(report, normText, incidentClass === 'transport_disruption');
 
+  // Only the recovery may be forecast. A forecast closure is not an observed impact.
+  const recovery = title.match(/\b(?:reouverture|reprise du trafic) (?:prevue|attendue|annoncee)\b/);
+  const beforeRecovery = recovery ? title.slice(0, recovery.index) : '';
   const observedWeatherImpact = incidentClass === 'hazard_weather' &&
-    /\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?|prives? de courant)\b/.test(title);
+    (/\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?|prives? de courant)\b/.test(title) ||
+      (impact.disruptedServices.length > 0 && !FRENCH_WEATHER_BACKGROUND_RE.test(beforeRecovery) &&
+        /\b(?:fermeture|fermee?s?|coupee?s?|interrompue?s?)\b/.test(beforeRecovery)));
+  const medicalTransfer = /\bmalaise\b/.test(title) &&
+    /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);
   let inclusion: InclusionDecision;
   if (!validTitle) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Missing or invalid headline.' };
@@ -569,7 +576,7 @@ export function classifyReport(
   } else if (
     (incidentClass === 'hazard_weather' && !observedWeatherImpact && FRENCH_WEATHER_BACKGROUND_RE.test(title) &&
       !/\b(?:vigilance|alerte)\b/.test(title)) ||
-    (incidentClass === 'unknown' && (combined !== normText || /\b(?:malaise|fermee? administrativement|quels numeros appeler|comment .{0,40}prepare|accuse d.avoir|depuis deux mois)\b/.test(title)))
+    (incidentClass === 'unknown' && (combined !== normText || medicalTransfer || /\b(?:fermee? administrativement|quels numeros appeler|comment .{0,40}prepare|accuse d.avoir|depuis deux mois)\b/.test(title)))
   ) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Background coverage without an active public-safety event.' };
   } else if (PLANNED_ACTION_RE.test(normText) ||

@@ -65,11 +65,11 @@ The scheduled collector also reads [Le Progrès](https://www.leprogres.fr/faits-
 The producer uses a 2026-12-15 snapshot of the French government’s [API Découpage administratif](https://geo.api.gouv.fr/decoupage-administratif/communes), Licence Ouverte / Open Licence 2.0. It includes 34,875 communes across 101 departments. To refresh, inspect the export before regenerating and review the diff.
 
 ```sh
-curl -fLsS -A WorldMonitor/1.0 'https://geo.api.gouv.fr/communes?fields=nom,code,departement,centre,surface,region&format=json&geometry=centre' -o communes.json
+curl -fLsS -A WorldMonitor/1.0 'https://geo.api.gouv.fr/communes?fields=nom,code,departement,centre,surface,region,mairie&format=json&geometry=centre' -o communes.json
 node scripts/generate-france-communes.mjs < communes.json
 ```
 
-The worker uses INSEE identifiers and approximate centres. The uncertainty radius is the equivalent-area diameter rounded up in kilometres with a 5 km floor. It does not bound the commune. Names shared by multiple communes need department evidence. Reference data alone does not extend news coverage.
+The worker uses INSEE identifiers and approximate centres. The uncertainty radius is the equivalent-area diameter rounded up in kilometres with a 5 km floor. If town hall lies outside this estimate, the worker uses the town hall point and increases the radius to include the original centre. The estimate does not bound the commune. Names shared by multiple communes need department evidence. Reference data alone does not extend news coverage.
 
 Before recommending France, use an independent seven-day holdout and the hard gates in `tests/fixtures/eu-public-safety-benchmark/benchmark-spec.json`. Require at least 70% recall, 80% precision and 80% locality accuracy, at most 15% duplicates, median delay at most 30 minutes and p95 at most two hours. Keep publication, ingestion, API visibility and receiver timestamps separate. Development replays cannot certify these thresholds.
 

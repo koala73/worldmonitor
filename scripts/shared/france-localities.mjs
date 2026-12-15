@@ -13,6 +13,7 @@ const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code))
 // Local desks also qualify namesakes with a parenthetical country or region.
 const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'californie', 'texas', 'floride', 'louisiane'];
 const foreignContext = new RegExp('(?:\\b(?:en|au|aux) |\\(\\s*|^|,\\s+)(?:' + foreignPlaces.join('|') + ')(?=$|[\\s),.:;])');
+const departmentNames = new Set(departments.map(d => d.name.toLowerCase()));
 const index = new Map();
 for (const { name, region, communes } of departments) {
   for (const [inseeCode, label, latitude, longitude, uncertaintyRadiusKm] of communes) {
@@ -47,20 +48,29 @@ export function frenchLocality(text, fullEvidence = text) {
     if (/(?:\b(?:pas|ni|non|contrairement|jusqu|de retour|envoyes?)|qu['’])$/iu.test(prefix)) continue;
     const name = match[1];
     const after = text.slice(match.index + match[0].length);
-    if (!match[0].slice(0, -name.length).trim().match(/(?:à|de|d['’])$/iu) && !/^\s*[.:]/.test(after)) continue;
+    const isHeading = !/(?:à|de|d['’])$/iu.test(match[0].slice(0, -name.length).trim());
+    if (isHeading && (!/^\s*[.:]/.test(after) || departmentNames.has(name.toLowerCase()))) continue;
+    // Do not treat the first word of a longer place (Port Said) as a commune.
+    if (/^\s+\p{Lu}/u.test(after)) continue;
     const key = normalize(name);
     const choices = index.get(key);
     if (!choices) continue;
     // Accept a local desk heading or a qualifier immediately after the place.
     // A department mentioned elsewhere may refer to a different event.
     const heading = normalize(prefix).split(/[.!?;]/).at(-1).split(':');
-    const qualifier = normalize(after).trimStart().match(/^(?:\(\s*|(?:,\s*)?(?:en |dans (?:le |la |les |l')))([a-z'-]+(?: [a-z'-]+)*)/u)?.[1];
+    const suffix = normalize(after).trimStart();
+    const parenthetical = suffix.match(/^\(([^)]*)\)/u)?.[1]?.trim();
+    const qualifier = suffix.match(/^(?:,\s*)?(?:en |dans (?:le |la |les |l'))([a-z'-]+(?: [a-z'-]+)*)/u)?.[1];
     const qualified = choices.filter(c => {
       const department = normalize(c.department);
+      if (parenthetical !== undefined) {
+        const code = c.inseeCode.slice(0, c.inseeCode.startsWith('97') ? 3 : 2);
+        return parenthetical === department || parenthetical === code.toLowerCase() || parenthetical === normalize(c.region);
+      }
       return qualifier === department || qualifier?.startsWith(department + ' ') ||
         (heading.length === 2 && heading[0].trim() === department);
     });
-    if (internationalNames.has(key) && qualified.length !== 1) continue;
+    if ((parenthetical !== undefined || internationalNames.has(key)) && qualified.length !== 1) continue;
     const selected = qualified.length === 1 ? qualified[0] : choices.length === 1 ? choices[0] : null;
     if (selected) matches.set(selected.inseeCode, selected);
   }

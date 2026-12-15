@@ -1849,3 +1849,16 @@ it('keeps curated publishers and outlets linked only by a French reprint hub ind
   assert.deepEqual(families(copies), expected);
   assert.deepEqual(families(copies.toReversed()), expected);
 });
+
+it('counts the same publishers sharing a French article and brief as one independent source', () => {
+  const summary = 'Les secours sont intervenus ce matin dans le quartier et les habitants ont pu rentrer chez eux en fin de journée.';
+  const pair = ['Ouest-France', 'Le Progrès'];
+  const article = pair.map((source, i) => makeReport({ source, reportId: 'long-' + i, title: 'Incendie à Paris', summary }));
+  const brief = pair.toReversed().map((source, i) => makeReport({ source, reportId: 'brief-' + i, title: 'Feu à Paris' }));
+  for (const rows of [article, brief, [...article, ...brief], [...brief, ...article]]) {
+    const result = computeCorroboration(rows, rows.map(r => classifyReport(r)));
+    assert.equal(result.corroboration.totalReportCount, rows.length);
+    assert.equal(result.corroboration.independentFamilyCount, 1);
+    assert.equal(result.confidence, 'single_source');
+  }
+});
