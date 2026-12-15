@@ -76,8 +76,8 @@ read. Prices are cash averages at service stations, including consumption tax.
 The Monday survey is published on Wednesday at 14:00 JST, with a Thursday
 exception listed on the page, so the seeder checks once a day and keeps a
 survey for 21 days. The fuel-price panel shows the national regular and diesel
-averages in JPY/l. High-octane, kerosene and the prefecture and bureau rows stay
-on the country energy profile. Kerosene is priced per 18 litres.
+averages converted from JPY/l to US$/L. High-octane, kerosene and the prefecture and bureau rows stay
+on the country energy profile in the survey's own units. Kerosene is priced per 18 litres.
 
 The issue's three Western Balkan grid feeds follow the fuel-price batch. All
 three operators publish local clock hours (Central European Time, UTC+1 in
