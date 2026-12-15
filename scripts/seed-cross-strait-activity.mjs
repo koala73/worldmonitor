@@ -236,6 +236,20 @@ export async function writeSourceHealth(snapshot, writer = writeExtraKey, reader
       const attemptedAt = Date.parse(snapshot?.generatedAt ?? '');
       attemptMeta = sourceAttemptMeta(previous, source, attemptedAt);
       healthy = healthy && attemptMeta.consecutiveSourceFailures === 0;
+    } else if (source.id === 'japan-mod' && !healthy && !blocked && source.xDiscovery?.ok === false) {
+      const discovery = source.xDiscovery;
+      const errorCode = discovery.errorCodes?.[0];
+      if (/^JMOD_X_[A-Z0-9_]{1,57}$/.test(errorCode)) attemptMeta.errorCode = errorCode;
+      if (errorCode === 'JMOD_X_BUDGET_UNAVAILABLE' && discovery.consecutiveSourceFailures
+        && source.candidates?.length > 0) {
+        attemptMeta = {
+          errorCode,
+          lastSourceFailureCode: errorCode,
+          firstSourceFailureAt: discovery.firstSourceFailureAt,
+          lastSourceAttemptAt: Date.parse(discovery.checkedAt),
+          consecutiveSourceFailures: discovery.consecutiveSourceFailures,
+        };
+      }
     }
     const metaTtlSeconds = healthy || blocked
       ? CROSS_STRAIT_ACTIVITY_TTL_SECONDS
@@ -248,7 +262,7 @@ export async function writeSourceHealth(snapshot, writer = writeExtraKey, reader
     const writeMeta = () => writer(sourceHealthMetaKey(source.id), {
       fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : 0,
       recordCount: sourceRecordCount(snapshot, source.id),
-      sourceState: healthy ? 'ok' : (source.id === 'taiwan-mnd' ? 'degraded' : (blocked ? 'blocked' : 'error')),
+      sourceState: healthy ? 'ok' : (attemptMeta.consecutiveSourceFailures ? 'degraded' : (blocked ? 'blocked' : 'error')),
       stale: !healthy && !blocked,
       ...attemptMeta,
     }, metaTtlSeconds);

@@ -5,7 +5,8 @@ import xPostBudget from '../scripts/lib/x-post-budget.cjs';
 import { parseJapanXPosts, fetchJapanXOutcome, JAPAN_X_ACCOUNT_ID, JAPAN_X_SLOT_MS } from '../scripts/cross-strait-activity/japan-x.mjs';
 import { fetchCrossStraitActivitySnapshot, buildCrossStraitActivitySnapshot, parseTaiwanMndDetail, validateCrossStraitActivitySnapshot } from '../scripts/cross-strait-activity/adapters.mjs';
 import { isCrossStraitActivitySnapshot, buildCrossStraitActivityPanelModel } from '../src/components/cross-strait-activity-summary.ts';
-import { projectCrossStraitActivityBootstrap } from '../scripts/seed-cross-strait-activity.mjs';
+import { projectCrossStraitActivityBootstrap, writeSourceHealth } from '../scripts/seed-cross-strait-activity.mjs';
+import { __testing__ as health } from '../api/health.js';
 
 const now = Date.parse('2026-10-24T12:00:00Z');
 const payload = () => ({
@@ -139,7 +140,7 @@ test('budget denial and failed settlement cannot publish success', async () => {
 
 test('budget denial retries after one hour in the same slot and preserves the genuine clock until success', async () => {
   const previousSource = { candidates: parseJapanXPosts(payload()), lastSuccessAt: '2026-10-23T12:00:00.000Z' };
-  const deniedBudget = { withReturnedPosts: async () => ({ allowed: false }) };
+  const deniedBudget = { withReturnedPosts: async () => ({ allowed: false, reason: 'budget_unavailable' }) };
   const failed = await fetchOutcome({ previousSource, budget: deniedBudget });
   const retained = { ...previousSource, xDiscovery: failed.xDiscovery };
   const cached = await fetchOutcome({ previousSource: retained, now: now + 3600000 - 1,
@@ -155,6 +156,62 @@ test('budget denial retries after one hour in the same slot and preserves the ge
   assert.equal(recovered.ok, true);
   assert.equal(recovered.requestCount, 1);
   assert.equal(recovered.acquiredAt, new Date(now + 3600000).toISOString());
+});
+
+test('only a first transient budget failure with retained evidence can wait for the next bundle', async () => {
+  const minute = 60000;
+  const name = 'crossStraitActivityJapanMod';
+  const key = health.STANDALONE_KEYS[name];
+  const metaKey = health.SEED_META[name].key;
+  const japan = snapshot => snapshot.sources.find(source => source.id === 'japan-mod');
+  const classify = async (snapshot, at = now, bytes = 1024) => {
+    const writes = new Map();
+    await writeSourceHealth({ ...snapshot, sources: [japan(snapshot)] }, async (k, v) => writes.set(k, v));
+    return health.classifyKey(name, key, { allowOnDemand: true }, {
+      keyStrens: new Map([[key, bytes]]), keyErrors: new Map(), keyMetaErrors: new Map(),
+      keyMetaValues: new Map([[metaKey, JSON.stringify(writes.get(metaKey))]]), now: at,
+    });
+  };
+  const previous = publishableSnapshot(await fetchOutcome({ now: now - JAPAN_X_SLOT_MS }));
+  assert.equal((await classify(previous)).status, 'OK');
+  const deny = (snapshot, at, reason = 'budget_unavailable') => fetchOutcome({
+    previousSource: japan(snapshot), now: at, budget: { withReturnedPosts: async () => ({ allowed: false, reason }) },
+    fetchFn: () => assert.fail('no paid read'),
+  }).then(result => publishableSnapshot(result, snapshot));
+  const first = await deny(previous, now);
+  const noEvidence = structuredClone(previous);
+  japan(noEvidence).xDiscovery.postCount = 0;
+  assert.equal((await classify(await deny(noEvidence, now))).sourceFailurePendingUntil, undefined);
+  const pending = await classify(first);
+  assert.equal(pending.status, 'SEED_ERROR');
+  assert.equal(pending.records, 2);
+  assert.equal(pending.seedAgeMin, 720);
+  assert.equal(pending.sourceFailurePendingUntil, new Date(now + 210 * minute).toISOString());
+  assert.equal(health.healthStatusBucket(pending, now), 'ok');
+  const cached = await deny(first, now + minute);
+  assert.deepEqual(await classify(cached), pending);
+  assert.equal(health.healthStatusBucket(await classify(first, now + 210 * minute), now + 210 * minute), 'warn');
+  assert.equal((await classify(first, now, 0)).status, 'EMPTY');
+  const late = await deny(previous, now + 300 * minute);
+  assert.equal((await classify(late, now + 300 * minute)).sourceFailurePendingUntil,
+    new Date(now + 360 * minute).toISOString());
+  const retryAt = now + 180 * minute;
+  const repeated = await classify(await deny(first, retryAt), retryAt);
+  assert.equal(repeated.consecutiveSourceFailures, 2);
+  assert.equal(health.healthStatusBucket(repeated, retryAt), 'warn');
+  for (const reason of ['already_run', 'daily_limit', 'monthly_limit', 'coverage_model_mismatch']) {
+    const denied = await classify(await deny(previous, now, reason));
+    assert.equal(denied.errorCode, 'JMOD_X_BUDGET_' + reason.toUpperCase());
+    assert.equal(health.healthStatusBucket(denied, now), 'warn');
+  }
+  const empty = publishableSnapshot(await fetchOutcome({ previousSource: japan(first), now: retryAt,
+    fetchFn: async () => Response.json({ meta: { result_count: 0 } }) }), first);
+  assert.equal((await classify(empty, retryAt)).errorCode, 'JMOD_X_EMPTY_AFTER_FAILURE');
+  assert.deepEqual(japan(empty).candidates, japan(previous).candidates);
+  assert.equal(japan(empty).lastSuccessAt, japan(previous).lastSuccessAt);
+  const recovered = publishableSnapshot(await fetchOutcome({ previousSource: japan(empty), now: now + JAPAN_X_SLOT_MS }), empty);
+  assert.equal((await classify(recovered, now + JAPAN_X_SLOT_MS)).status, 'OK');
+  assert.equal(japan(recovered).lastSuccessAt, new Date(now + JAPAN_X_SLOT_MS).toISOString());
 });
 
 test('public Japan coverage distinguishes discovery from reviewed reports without exposing candidates', async () => {
