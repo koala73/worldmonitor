@@ -63,6 +63,7 @@ it('releases the original UTC-day counter only once even after an ambiguous Redi
   const signals: AbortSignal[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     signals.push(init.signal!);
+    init.signal!.throwIfAborted();
     if (!init.body) return Response.json({ result: '25' });
     commands.push(JSON.parse(String(init.body)));
     if (commands.length > 1) throw new Error('timeout');
@@ -70,11 +71,12 @@ it('releases the original UTC-day counter only once even after an ambiguous Redi
   });
   const relay = require('../scripts/notification-relay.cjs');
   const slot = await relay.tryReserveRelayWebhookSlot('user', 1, Date.UTC(2026, 0, 1), budget.signal);
+  budget.abort();
   await Promise.all([slot.release(), slot.release()]);
   await slot.release();
-  budget.abort();
   assert.equal(signals.length, 3);
-  assert.ok(signals.every(signal => signal.aborted), 'lookup, reservation and release share the rule deadline');
+  assert.ok(signals[0]!.aborted && signals[1]!.aborted);
+  assert.equal(signals[2]!.aborted, false, 'refund can reach Redis after the rule deadline');
   assert.equal(commands.length, 2);
   assert.match(commands[0]![3]!, /:2026-01-01$/);
   assert.equal(commands[1]![3], commands[0]![3]);

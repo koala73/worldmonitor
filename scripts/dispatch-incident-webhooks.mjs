@@ -104,6 +104,7 @@ export async function runIncidentWebhookDispatch(opts = {}) {
 
   const summaries = [];
   const failures = [];
+  const refunds = [];
   // Rotate the first rule so a saturated run cannot always defer the same tail.
   const start = randomInt(rules.length);
   let next = 0;
@@ -125,7 +126,10 @@ export async function runIncidentWebhookDispatch(opts = {}) {
         fetchImpl: opts.fetchImpl ?? postWebhook,
         reserveDelivery: opts.loadSubscriptions ? undefined : async () => {
           const { tryReserveRelayWebhookSlot } = require('./notification-relay.cjs');
-          return tryReserveRelayWebhookSlot(sub.userId, sub.accessScope.tier, now(), budget);
+          const slot = await tryReserveRelayWebhookSlot(sub.userId, sub.accessScope.tier, now(), budget);
+          if (!slot.release) return slot;
+          // Start cleanup immediately without holding a worker past its rule deadline.
+          return { allowed: slot.allowed, release: async () => { refunds.push(slot.release()); } };
         },
         saveProgress: opts.saveSubscriptions ? undefined : saveProgress,
       });
@@ -141,6 +145,8 @@ export async function runIncidentWebhookDispatch(opts = {}) {
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, rules.length) }, worker));
+  // Drain concurrent one-shot refunds before exit, at most two seconds after the last start.
+  await Promise.all(refunds);
   if (next < rules.length) failures.push(new Error('Incident webhook run budget exhausted'));
   if (failures.length) throw new AggregateError(failures, 'Incident webhook dispatch failed');
   return { summaries, snapshotUnavailable: false };

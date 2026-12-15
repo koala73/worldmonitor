@@ -569,7 +569,8 @@ async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now(), 
         if (released) return;
         released = true;
         try {
-          await evalWebhookCounter(budget, RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey);
+          // A confirmed reservation can arrive after the rule signal aborts.
+          await evalWebhookCounter(AbortSignal.timeout(2_000), RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey);
         } catch {
           console.warn('[relay] Could not release unused webhook daily slot');
         }
