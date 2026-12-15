@@ -1050,6 +1050,7 @@ describe('planned Railway service lifecycle', () => {
       // `node seed-comtrade-bilateral-hs4-ext.mjs` on cron 0 6 15 * *. Leaving
       // it planned would exempt a live cron from the watch-path and
       // deploy-drift checks, and the fleet guard would refuse the whole fleet.
+      'dispatch-incident-webhooks',
       'seed-crypto-sectors',
       // seed-investigations is deliberately ABSENT now: service
       // 7f20f833-57ca-4ffe-abfa-956f7bf788f9 runs `node seed-investigations.mjs`

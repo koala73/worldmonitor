@@ -1666,6 +1666,7 @@ fetch('https://backboard.railway.com/graphql/v2',{method:'POST',
 | seed-commodity-quotes | `node scripts/seed-commodity-quotes.mjs` | ~30 min (30m TTL) | Commodity + extended-gold bootstrap quotes |
 | seed-crypto-sectors | `node scripts/seed-crypto-sectors.mjs` | **planned — not provisioned** | CoinGecko crypto sector performance |
 | seed-market-breadth | `node scripts/seed-market-breadth.mjs` | daily (30d history window) | S&P 500 breadth (% above 20/50/200-day, computed from the TradingView constituent scan) |
+| dispatch-incident-webhooks | `node --import tsx scripts/dispatch-incident-webhooks.mjs` | **planned — not provisioned** (`*/5 * * * *` UTC) | Install root and scripts dependencies including tsx. Enable only after incident snapshots are available. Match the API's INCIDENTS_CURSOR_SECRET and Redis namespace, plus the relay's Convex URL, relay secret and all active notification encryption key versions. |
 | seed-public-safety-incidents | `node scripts/seed-public-safety-incidents.mjs` | **planned — not provisioned** (`10,40 * * * *` UTC) | Use the repository root for the TypeScript tracker and install scripts dependencies. Enable after EU public safety report ingestion has published its first successful run. Requires the same Upstash REST URL and token. |
 | seed-weather-alerts | `node scripts/seed-weather-alerts.mjs` | **planned — not provisioned** | NWS active weather alerts |
 | seed-fx-yoy | `node scripts/seed-fx-yoy.mjs` | daily (25h TTL) | Wide-coverage FX YoY + 24m drawdown (resilience FX-stress inputs) |

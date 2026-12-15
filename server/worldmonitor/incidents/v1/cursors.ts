@@ -45,6 +45,8 @@ export interface SnapshotCursorPayload {
 }
 
 export interface SyncCheckpointPayload {
+  // Only webhook subscriptions need to distinguish repeat membership transitions.
+  readonly webhookSequence?: number;
   readonly v: 1;
   readonly kind: 'sync';
   readonly filterHash: string;
@@ -528,15 +530,20 @@ export interface IncrementalChangesResult {
   readonly snapshotAt: number;
 }
 
+export interface PreparedIncidentChangeBatch {
+  readonly changes: readonly IncidentChange[];
+  readonly hasMore: boolean;
+  readonly applyDelivered: (index: number) => void;
+  readonly encodeCheckpoint: () => Promise<string>;
+}
+
 /**
- * Computes ordered incremental deltas from a verified `SyncCheckpointPayload`.
- *
- * Ordering: `(updatedAt ASC, revision ASC, incidentId ASC)` so applying changes
- * sequentially converges to the exact same final state as a fresh `list-incidents`
- * snapshot, including across equal timestamps, late arrivals, moved pins,
- * withdrawals, revocations, repeated pages, and client restarts.
+ * Prepares ordered incremental deltas from a verified `SyncCheckpointPayload`
+ * without encoding the next checkpoint up front, so callers such as webhook
+ * batch dispatch can advance membership per acknowledged event and encode
+ * the updated checkpoint once at the end of the batch.
  */
-export async function computeIncidentChanges(
+export async function prepareIncidentChangeBatch(
   allRecords: readonly IncidentRecord[],
   checkpoint: SyncCheckpointPayload,
   filter: NormalizedChangeFilter,
@@ -545,7 +552,11 @@ export async function computeIncidentChanges(
   restrictedIncidentIds: ReadonlySet<string> | undefined,
   toProto: (record: IncidentRecord) => Incident,
   nowMs: number,
-): Promise<IncrementalChangesResult> {
+  pendingWebhookIds: readonly string[] = [],
+): Promise<PreparedIncidentChangeBatch> {
+  // The receiver may have applied these POSTs even if the response was lost.
+  // Re-evaluate access without treating an attempted revision as acknowledged.
+  const pending = new Map(pendingWebhookIds.map((id, index) => [id, index]));
   const previous = new Map<string, Member>();
   if (checkpoint.membership) {
     const entries = await readMembership(checkpoint.membership, 'checkpoint');
@@ -588,7 +599,7 @@ export async function computeIncidentChanges(
         ? isAfterSyncWatermark(record.timestamps.updatedAt, record.revision, record.id, checkpoint)
         : prior?.[1] !== entry[1] || prior[2] !== entry[2] || prior[3] !== entry[3];
       if (!changed && prior?.[1] === 0) previous.set(record.id, entry);
-      if (isNewToFilter || changed) {
+      if (isNewToFilter || changed || pending.has(record.id)) {
         deltas.push({
           changeType: record.lifecycle === 'withdrawn' ? 'withdrawn' : 'upsert',
           incidentId: record.id,
@@ -605,7 +616,7 @@ export async function computeIncidentChanges(
     }
 
     const isProhibited = match.reason === 'revoked' || match.reason === 'restricted_rights';
-    if (prior) {
+    if (prior || pending.has(record.id)) {
       if (!isProhibited && (record.lifecycle === 'withdrawn' || record.tombstone)) {
         deltas.push({
           changeType: 'withdrawn',
@@ -631,7 +642,7 @@ export async function computeIncidentChanges(
           occurredAt: incidentEffectiveOccurrenceMs(record),
           updatedAt: Math.max(record.timestamps.updatedAt, checkpoint.watermarkUpdatedAt),
           reason: isProhibited ? match.reason : `left_filter:${match.reason}`,
-          replacementIds: record.tombstone ? [...record.tombstone.replacementIds] : [],
+          replacementIds: [],
           // Never attach restricted/revoked or filter-exit payloads on removal.
           record: null,
         });
@@ -640,7 +651,8 @@ export async function computeIncidentChanges(
   }
 
   // Handle records that disappeared completely from the backing store (e.g., retention prune).
-  for (const prevId of previous.keys()) {
+  const knownIds = pending.size ? new Set([...previous.keys(), ...pending.keys()]) : previous.keys();
+  for (const prevId of knownIds) {
     if (!seen.has(prevId)) {
       deltas.push({
         changeType: 'removed',
@@ -656,9 +668,12 @@ export async function computeIncidentChanges(
     }
   }
 
+  // Preserve attempted positions across retries, even when a late arrival
+  // would otherwise sort first or push a pending incident off this page.
   deltas.sort(
     (a, b) =>
-      a.updatedAt - b.updatedAt
+      (pending.get(a.incidentId) ?? pending.size) - (pending.get(b.incidentId) ?? pending.size)
+      || a.updatedAt - b.updatedAt
       || a.revision - b.revision
       || a.incidentId.localeCompare(b.incidentId),
   );
@@ -692,8 +707,23 @@ export async function computeIncidentChanges(
   let nextWatermarkRevision = checkpoint.watermarkRevision;
   let nextWatermarkId = checkpoint.watermarkId;
 
-  // Advance only delivered rows. A later page can contain older timestamps.
-  for (const delta of page) {
+  const protoChanges: IncidentChange[] = page.map((delta) => ({
+    changeType: delta.changeType,
+    incidentId: delta.incidentId,
+    revision: delta.revision,
+    changeKind: delta.changeKind,
+    occurredAt: delta.occurredAt,
+    updatedAt: delta.updatedAt,
+    reason: delta.reason,
+    replacementIds: delta.replacementIds,
+    ...(delta.record ? { incident: toProto(delta.record) } : {}),
+  }));
+
+  let webhookSequence = checkpoint.webhookSequence;
+  function applyDelivered(index: number): void {
+    const delta = page[index];
+    if (!delta) return;
+    if (webhookSequence !== undefined) webhookSequence++;
     const entry = current.get(delta.incidentId);
     if (entry) previous.set(delta.incidentId, entry);
     else previous.delete(delta.incidentId);
@@ -712,39 +742,73 @@ export async function computeIncidentChanges(
     }
   }
 
-  const nextCheckpoint = await encodeOpaqueToken({
-    v: 1,
-    kind: 'sync',
-    filterHash: checkpoint.filterHash,
-    accessHash: checkpoint.accessHash,
-    watermarkUpdatedAt: nextWatermarkUpdatedAt,
-    watermarkRevision: nextWatermarkRevision,
-    watermarkId: nextWatermarkId,
-    ...(checkpoint.timeField ? { timeField: checkpoint.timeField } : {}),
-    ...(checkpoint.fromMs !== undefined ? { fromMs: checkpoint.fromMs } : {}),
-    ...(checkpoint.toMs !== undefined ? { toMs: checkpoint.toMs } : {}),
-    membership: await encodeMembership([...previous.values()], accessScope),
-    issuedAt: nowMs,
-    expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
-  });
-
-  const protoChanges: IncidentChange[] = page.map((delta) => ({
-    changeType: delta.changeType,
-    incidentId: delta.incidentId,
-    revision: delta.revision,
-    changeKind: delta.changeKind,
-    occurredAt: delta.occurredAt,
-    updatedAt: delta.updatedAt,
-    reason: delta.reason,
-    replacementIds: delta.replacementIds,
-    ...(delta.record ? { incident: toProto(delta.record) } : {}),
-  }));
+  async function encodeCheckpoint(): Promise<string> {
+    return encodeOpaqueToken({
+      v: 1,
+      kind: 'sync',
+      ...(webhookSequence !== undefined ? { webhookSequence } : {}),
+      filterHash: checkpoint.filterHash,
+      accessHash: checkpoint.accessHash,
+      watermarkUpdatedAt: nextWatermarkUpdatedAt,
+      watermarkRevision: nextWatermarkRevision,
+      watermarkId: nextWatermarkId,
+      ...(checkpoint.timeField ? { timeField: checkpoint.timeField } : {}),
+      ...(checkpoint.fromMs !== undefined ? { fromMs: checkpoint.fromMs } : {}),
+      ...(checkpoint.toMs !== undefined ? { toMs: checkpoint.toMs } : {}),
+      membership: await encodeMembership([...previous.values()], accessScope),
+      issuedAt: nowMs,
+      expiresAt: nowMs + SYNC_CHECKPOINT_TTL_MS,
+    });
+  }
 
   return {
     changes: protoChanges,
-    nextCheckpoint,
     hasMore,
-    caughtUp: !hasMore,
+    applyDelivered,
+    encodeCheckpoint,
+  };
+}
+
+/**
+ * Computes ordered incremental deltas from a verified `SyncCheckpointPayload`.
+ *
+ * Ordering: `(updatedAt ASC, revision ASC, incidentId ASC)` so applying changes
+ * sequentially converges to the exact same final state as a fresh `list-incidents`
+ * snapshot, including across equal timestamps, late arrivals, moved pins,
+ * withdrawals, revocations, repeated pages, and client restarts.
+ */
+export async function computeIncidentChanges(
+  allRecords: readonly IncidentRecord[],
+  checkpoint: SyncCheckpointPayload,
+  filter: NormalizedChangeFilter,
+  accessScope: AccessScope,
+  revokedUrls: ReadonlySet<string>,
+  restrictedIncidentIds: ReadonlySet<string> | undefined,
+  toProto: (record: IncidentRecord) => Incident,
+  nowMs: number,
+  pendingWebhookIds: readonly string[] = [],
+): Promise<IncrementalChangesResult> {
+  const batch = await prepareIncidentChangeBatch(
+    allRecords,
+    checkpoint,
+    filter,
+    accessScope,
+    revokedUrls,
+    restrictedIncidentIds,
+    toProto,
+    nowMs,
+    pendingWebhookIds,
+  );
+  // Advance all delivered rows on this page. A later page can contain older timestamps.
+  for (let i = 0; i < batch.changes.length; i++) {
+    batch.applyDelivered(i);
+  }
+  const nextCheckpoint = await batch.encodeCheckpoint();
+  return {
+    changes: [...batch.changes],
+    nextCheckpoint,
+    hasMore: batch.hasMore,
+    caughtUp: !batch.hasMore,
     snapshotAt: nowMs,
   };
 }

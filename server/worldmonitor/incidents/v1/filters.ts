@@ -519,6 +519,10 @@ export function isRecordRevoked(record: IncidentRecord, revokedUrls: ReadonlySet
   return record.sources.some((s) => s.originalUrl && revokedUrls.has(s.originalUrl));
 }
 
+export function isAccessScopeEntitledForIncidents(accessScope: AccessScope): boolean {
+  return accessScope.commercialRedistributionAllowed || accessScope.tier >= 1;
+}
+
 export function isRecordRightsPermitted(
   record: IncidentRecord,
   accessScope: AccessScope,
@@ -527,7 +531,7 @@ export function isRecordRightsPermitted(
   if (restrictedIncidentIds?.has(record.id) && !accessScope.commercialRedistributionAllowed) {
     return false;
   }
-  if (!accessScope.commercialRedistributionAllowed && accessScope.tier < 1) {
+  if (!isAccessScopeEntitledForIncidents(accessScope)) {
     return false;
   }
   return true;

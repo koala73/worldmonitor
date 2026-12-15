@@ -37,11 +37,13 @@ import {
 import {
   EXPECTED_INCIDENT_SOURCES,
   buildCoverageBreakdown,
+  evaluateSourceHealth,
   expectedSourcesForCountry,
   type ExpectedIncidentSource,
   type SourceCheckpointObservation,
 } from '../server/worldmonitor/incidents/v1/coverage.ts';
 import {
+  RedisIncidentDataSource,
   resetIncidentDataSource,
   resetIncidentSnapshotMemoForTests,
   setIncidentDataSource,
@@ -305,6 +307,43 @@ afterEach(() => {
 });
 
 describe('Incidents RPC — filters, geography, deduplication, and confidence', () => {
+  it('withholds seeded incidents if any source no longer has a redistribution grant', async (t) => {
+    const env = process.env;
+    process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'fixture', LOCAL_API_MODE: '' };
+    t.after(() => { process.env = env; });
+    const removed = { source: 'Removed publisher', url: 'https://removed.example/story' };
+    // Simulate a scheduled official source disappearing from the rights registry.
+    const official = EXPECTED_INCIDENT_SOURCES.find(spec => spec.sourceId === 'CERT-FR')!;
+    const originalId = official.sourceId;
+    Object.assign(official, { sourceId: removed.source });
+    t.after(() => { Object.assign(official, { sourceId: originalId }); });
+    const contentBySource = {
+      [removed.source]: { publishedAt: BASE_NOW, url: removed.url },
+      'EU Civil Protection': { publishedAt: BASE_NOW, url: 'https://example.org/allowed' },
+    };
+    const incidents = [
+      makeIncident({ id: 'allowed' }),
+      makeIncident({ id: 'removed', sources: [removed] }),
+      makeIncident({ id: 'mixed', sources: [{ source: 'CERT-FR', url: 'https://www.cert.ssi.gouv.fr/story' }, removed] }),
+      makeIncident({ id: 'unattributed', sources: [] }),
+    ];
+    t.mock.method(globalThis, 'fetch', async (_url, init) => {
+      const commands: string[][] = JSON.parse(String(init.body));
+      return Response.json(commands.map(([command, ...keys]) => {
+        if (command === 'SMEMBERS') return { result: [] };
+        if (command === 'MGET') return { result: keys.map(() => JSON.stringify({ lastSuccessAt: BASE_NOW })) };
+        return { result: JSON.stringify({ version: 1, incidents, contentBySource }) };
+      }));
+    });
+    const snapshot = await new RedisIncidentDataSource().loadSnapshot(BASE_NOW);
+    assert.equal(snapshot.storeUnavailable, false);
+    assert.deepEqual(snapshot.records.map(record => record.id), ['allowed']);
+    assert.equal(snapshot.sourceObservations.get('EU Civil Protection')?.lastUsableContentAt, BASE_NOW);
+    const health = evaluateSourceHealth(official, snapshot.sourceObservations.get(removed.source), BASE_NOW);
+    assert.equal(health.lastUsableContentAt, 0);
+    assert.equal(health.state, 'failed');
+  });
+
   it('enforces EU-27 membership vs European non-members (CH, NO, GB) and country intersections', async () => {
     const dataSource = makeDataSource({
       records: [

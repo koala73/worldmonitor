@@ -36,11 +36,11 @@ function pin(id: string, time = now, revision = 1): IncidentRecord {
   };
 }
 
-function options(records: IncidentRecord[], nowMs = now, revokedUrls = new Set<string>()) {
+function options(records: IncidentRecord[], nowMs = now, revokedUrls = new Set<string>(), restrictedIncidentIds = new Set<string>()) {
   const dataSource: IncidentDataSource = {
     async loadSnapshot() {
       return {
-        records, revokedUrls, restrictedIncidentIds: new Set(), sourceObservations: new Map(),
+        records, revokedUrls, restrictedIncidentIds, sourceObservations: new Map(),
         retentionDays: 30, unavailableIntervals: [], storeUnavailable: false,
       };
     },
@@ -220,6 +220,17 @@ it('retires merged pins and reports their replacement to prior members', async (
   const result = await executeListIncidentChanges({ ...filters, checkpoint: snap.syncCheckpoint }, options([retired]));
   assert.equal(result.changes[0]?.changeType, 'withdrawn');
   assert.deepEqual(result.changes[0]?.replacementIds, ['b']);
+
+  for (const [reason, snapshot] of [
+    ['revoked', options([retired], now, new Set(['https://rail.example/a']))],
+    ['restricted_rights', options([retired], now, new Set(), new Set(['a']))],
+  ] as const) {
+    const { changes } = await executeListIncidentChanges({ ...filters, checkpoint: snap.syncCheckpoint }, snapshot);
+    assert.equal(changes[0]?.changeType, 'removed');
+    assert.equal(changes[0]?.reason, reason);
+    assert.equal(changes[0]?.incident, undefined);
+    assert.deepEqual(changes[0]?.replacementIds, []);
+  }
 });
 
 it('ignores caller headers and binds sync to the authenticated principal', async () => {

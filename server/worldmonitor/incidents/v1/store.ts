@@ -1,5 +1,6 @@
 import { publicIncidentSourceUrl } from '../tracker';
 import { canonicalIncidentUrl } from '../../../../shared/incident-url';
+import { getEuPublicSafetySource } from '../../../../shared/eu-public-safety-sources';
 import { redactPersonalAddress } from '../geolocate';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { hashString } from '../../../_shared/hash';
@@ -304,6 +305,10 @@ function isMemoFresh(memo: MemoizedSnapshot | null, nowMs: number, wallNowMs: nu
     && Math.abs(nowMs - memo.snapshotNowMs) < SNAPSHOT_MEMO_TTL_MS;
 }
 
+function hasRedistributionGrant(sourceId: string): boolean {
+  return getEuPublicSafetySource(sourceId)?.rights?.commercialRedistribution === true;
+}
+
 type SourceContent = Record<string, { publishedAt: number; url: string }>;
 function parseCheckpointBatch(rawValues: unknown, content: SourceContent, revoked: ReadonlySet<string>,
   gaps: IncidentTimeInterval[], now: number): Map<string, SourceCheckpointObservation> | null {
@@ -327,6 +332,9 @@ function parseCheckpointBatch(rawValues: unknown, content: SourceContent, revoke
           const to = Math.min(now, gap.to);
           if (to > from) gaps.push({ from, to, reason: `source_unavailable:${spec.sourceId}` });
         }
+        // A successful check alone can mark an infrequent feed healthy.
+        // Preserve historical gaps, but withhold coverage without a current grant.
+        if (!hasRedistributionGrant(spec.sourceId)) continue;
         sourceObservations.set(spec.sourceId, {
           sourceId: spec.sourceId,
           ...(gaps.length > gapStart ? { missingIntervals: gaps.slice(gapStart) } : {}),
@@ -362,7 +370,11 @@ function parseStorePayload(
     if (!store || typeof store !== 'object' || !Array.isArray(store.incidents)) {
       return { records: [], storeUnavailable: true };
     }
-    return { records: store.incidents, storeUnavailable: false, content: store.contentBySource };
+    // Retained reports can outlive their redistribution grant. A title or
+    // summary can combine sources, so dropping only the attribution is unsafe.
+    const records = store.incidents.filter((record: IncidentRecord) =>
+      record.sources.length > 0 && record.sources.every(src => hasRedistributionGrant(src.source)));
+    return { records, storeUnavailable: false, content: store.contentBySource };
   } catch {
     return { records: [], storeUnavailable: true };
   }

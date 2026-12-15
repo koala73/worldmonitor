@@ -1,22 +1,117 @@
 ---
 title: "Incident feed API"
-description: "Feed global incidents and risk signals into your app: conflict, unrest, news-cluster, and event-history endpoints, filters, webhooks, SDKs, and plans."
+description: "Unified public safety incident API, incremental change sync, signed incident webhooks, developer map integration, and conflict, unrest, news, and history feeds."
 ---
 
-This page answers one question: how do I pull global incidents and risk signals into an internal app? World Monitor exposes them through a REST API, an MCP server, official SDKs and signed alert webhooks. Plans are self-serve. You sign up and create a key at [worldmonitor.app/pro](https://www.worldmonitor.app/pro), with no sales call.
+This page answers one question: how do I integrate real-time public safety incidents and global risk signals into an application or map? World Monitor exposes a unified public safety incident API alongside specialized conflict, unrest, news, and history feeds through REST, an MCP server, official SDKs, and HMAC-SHA256 signed webhooks. Plans are self-serve at [worldmonitor.app/pro](https://www.worldmonitor.app/pro).
 
-There is no single "incident" endpoint today. Incidents come from the feeds below, each with its own record shape and retention. Pick the feed by the job:
+> The unified incident producer and webhook dispatcher require separate provisioning. Confirm coverage for each country before relying on results.
 
-| Job | REST route | MCP tool | Record |
-| --- | --- | --- | --- |
-| Geolocated armed-conflict events | `GET /api/conflict/v1/list-ucdp-events` | `get_conflict_events` | UCDP event |
-| Geolocated protests, riots and strikes | `GET /api/unrest/v1/list-unrest-events` | `get_conflict_events` | Unrest event |
-| Breaking stories, grouped across outlets | `GET /api/news/v1/list-feed-digest` (headlines) | `get_news_clusters` (clusters) | News item, news cluster |
-| Past events from the intelligence-history store | `GET /api/intelligence/v1/get-intel-timeline`, `POST /api/intelligence/v1/search-intel-history` | `get_intel_timeline`, `search_intel_history` | History record |
+## Choosing between reports, incidents, and history
 
-REST calls go to `https://api.worldmonitor.app` with an `X-WorldMonitor-Key: wm_...` header. See [Authentication](/usage-auth) for keys and [Rate limits](/usage-rate-limits) for per-plan quotas.
+Pick the feed by the job so you do not mix raw single-source headlines with deduplicated incidents or long-term archives:
 
-## The record each feed returns
+| Job | REST route | MCP tool | Record | When to use |
+| --- | --- | --- | --- | --- |
+| Deduplicated public safety incidents (France pilot, EU-27 filters) | `GET /api/incidents/v1/list-incidents`, `GET /api/incidents/v1/list-incident-changes`, `GET /api/incidents/v1/get-incident-coverage` | — | Unified incident | Live maps, alerting, and operations needing one deduplicated record per real-world incident, precision/uncertainty labels, lifecycle transitions, and signed webhooks. |
+| Raw breaking reports & headlines | `GET /api/news/v1/list-feed-digest` | `get_news_clusters` | News item / cluster | Early media monitoring and outlet-level coverage where you want individual headlines before incident corroboration. |
+| Geolocated armed-conflict events | `GET /api/conflict/v1/list-ucdp-events` | `get_conflict_events` | UCDP event | Trailing-year academic armed-conflict dataset (publishes with a multi-week lag). |
+| Geolocated protests, riots, and strikes | `GET /api/unrest/v1/list-unrest-events` | `get_conflict_events` | Unrest event | Short-window GDELT media-signal unrest feed (last ~2 hours on worldmonitor.app). |
+| Historical intelligence archive | `GET /api/intelligence/v1/get-intel-timeline`, `POST /api/intelligence/v1/search-intel-history` | `get_intel_timeline`, `search_intel_history` | History record | Multi-month country or region timelines (up to 180 days, no coordinates). |
+
+REST calls go to `https://api.worldmonitor.app` with a server-side `X-WorldMonitor-Key: wm_...` header. Keep API keys strictly on your backend — never ship `wm_` keys in browser bundles or client logs. See [Authentication](/usage-auth) and [Rate limits](/usage-rate-limits).
+
+## Unified Public Safety Incident API
+
+The unified incident API deduplicates multi-source public safety reports into versioned incident records with explicit location precision, source attribution, and coverage telemetry.
+
+### Server-side France and EU queries
+
+Query active France incidents with severity, time, and bounding-box filters (server-side only):
+
+```sh
+# Active medium+ incidents in France within an Ile-de-France bounding box
+curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
+  -H "X-WorldMonitor-Key: ${WORLDMONITOR_API_KEY}" \
+  --data-urlencode "eu_only=true" \
+  --data-urlencode "countries=FR" \
+  --data-urlencode "min_severity=medium" \
+  --data-urlencode "statuses=new" \
+  --data-urlencode "statuses=developing" \
+  --data-urlencode "bbox=1.44,48.12,3.56,49.24" \
+  --data-urlencode "from=$(( ($(date +%s) - 86400) * 1000 ))" \
+  --data-urlencode "time_field=occurred_at" \
+  --data-urlencode "page_size=50"
+```
+
+Query across all EU-27 member states with radius filtering (spatial queries always exclude unknown-location records; run a non-spatial query with `include_unknown_location=true` to list unlocated records separately):
+
+```sh
+# EU-27 high+ incidents within 50 km of Paris, including approximate locations
+curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
+  -H "X-WorldMonitor-Key: ${WORLDMONITOR_API_KEY}" \
+  --data-urlencode "eu_only=true" \
+  --data-urlencode "min_severity=high" \
+  --data-urlencode "lat=48.8566" \
+  --data-urlencode "lon=2.3522" \
+  --data-urlencode "radius_km=50" \
+  --data-urlencode "include_approximate=true"
+
+# Non-spatial EU-27 query including unlocated records
+curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
+  -H "X-WorldMonitor-Key: ${WORLDMONITOR_API_KEY}" \
+  --data-urlencode "eu_only=true" \
+  --data-urlencode "min_severity=high" \
+  --data-urlencode "include_unknown_location=true"
+```
+
+### Unified incident filters and limits
+
+| Parameter / Limit | Behavior |
+| --- | --- |
+| `eu_only`, `countries` | `eu_only=true` scopes to EU-27 ISO alpha-2 codes; `countries` accepts repeated ISO alpha-2 codes (e.g. `FR`, `DE`). |
+| `bbox`, `lat`/`lon`/`radius_km` | `bbox=minLon,minLat,maxLon,maxLat` and/or radius circle. Combining `bbox` and `lat`/`lon`/`radius_km` AND-intersects both spatial bounds. Spatial queries always exclude unknown-location records, and exclude approximate/region locations unless `include_approximate=true`. |
+| `include_unknown_location` | Default `false`. Set `true` on non-spatial queries to receive incidents without coordinates so your UI can list them separately instead of fabricating map pins. |
+| `from`, `to`, `time_field` | Inclusive epoch milliseconds against `occurred_at` (default) or `updated_at`. |
+| `categories`, `min_severity`, `statuses`, `min_confidence` | Filter by incident class, minimum severity (`low`, `medium`, `high`, `critical`), lifecycle (`new`, `developing`, `resolved`, `withdrawn`, `unknown`), and minimum confidence (`low_unverified`, `single_source`, `corroborated`, `confirmed`). |
+| Pagination & cursor TTL | `page_size` defaults to `50` (maximum `200`). Snapshot `nextCursor` values expire after **1 hour** and are bound to the normalized filter and access scope. |
+| Incremental sync & checkpoint TTL | Pass the snapshot’s `syncCheckpoint` as `GET /api/incidents/v1/list-incident-changes?checkpoint=<syncCheckpoint>` with the exact same filters. Checkpoints expire after **24 hours**; on HTTP `400` (`CURSOR_EXPIRED` / `CURSOR_FILTER_MISMATCH` / `CURSOR_ACCESS_MISMATCH`), re-run `list-incidents` from page 1. |
+| Retention & latency | The planned worker refreshes twice an hour and keeps up to **seven days** of data. Retention can be shorter near expiry. Production latency is unverified. Always inspect `coverage.state` (`healthy`, `partial`, `stale`, `outage`, `unsupported`) and `upstreamUnavailable` on every response. |
+
+### Source methodology and permitted reuse
+
+Each unified incident aggregates independent publisher families (`corroboration.independentFamilyCount`, `hasOfficialConfirmation`), preserves original source links and authority labels (`official`, `wire`, `major_media`, `local_media`, `aggregator_signal`, `unknown`), and classifies location precision into `point` (`exact_pin`), `locality` (`locality_pin_with_ring`), `region` (`region_overlay`), `multi_area` (`multi_area_overlay`), or `unknown` (`suppress_pin`).
+
+Commercial redistribution and restricted-source access follow your plan's entitlement scope (`API Starter` for internal organizational use, `API Business` / `Enterprise` for customer-facing redistribution). Sources marked restricted or revoked are stripped at the server boundary; removal events omit incident payloads so downgraded or restricted entitlements cannot leak source text.
+
+## Signed incident webhooks (`incident_update`)
+
+Signed incident webhooks reuse World Monitor's existing HMAC-SHA256 webhook delivery contract (`X-WM-Signature`, `X-WM-Timestamp`, `X-WM-Delivery-Id`, `X-WM-Event: incident_update`, envelope version `"1"`). See [Notifications & Integrations](/api-notifications#incident-update-webhooks) for the full payload schema and constant-time verification code.
+
+- **Subscription filters** — The notification rule supplies the country list. Other filters use the REST defaults. Run a full initial backfill and apply any additional map filters locally.
+- **Upserts, withdrawals, and filter exits** — Each event includes the incident ID, revision, change kind and a recovery checkpoint from before that change. An incident leaving the selected countries or losing source access emits a removal with a null incident body.
+- **Delivery guarantees and retries**: At-least-once delivery with a unique `X-WM-Delivery-Id` per attempt and a stable `eventId` across retries. The scheduled worker runs up to four subscriptions concurrently. It makes one attempt per event per run with a **10 second** timeout. After a transient failure it resumes from the last acknowledged checkpoint on the next five-minute run. It stops starting new events after 30 seconds per subscriber or four minutes per run. Permanent failures disable the incident subscription immediately on `401`, `403`, `404`, or `410` (or after **10 consecutive failures** spanning at least **24 hours**). The dispatcher checks checkpoint expiry before sending. If the 24-hour checkpoint expires first, delivery stops with `resync_required` even if the HTTP failure threshold has not been reached.
+- **Idempotency and outage recovery**: Deduplicate on `X-WM-Delivery-Id` and `payload.eventId`. Apply an `expired_or_purged` removal with `revision: 0` before comparing revisions. Remove the incident and retain its highest known revision to reject delayed updates. For other events, ignore older revisions. Persist `payload.recovery.checkpoint`. After a receiver outage, call `GET /api/incidents/v1/list-incident-changes?checkpoint=<checkpoint>` with the subscription's filters and the same user identity and entitlements until `caughtUp: true`. An Enterprise credential with a different principal cannot resume a user checkpoint. On expiry (> 24 hours), `CURSOR_ACCESS_MISMATCH`, or `CURSOR_FILTER_MISMATCH`, run a full `list-incidents` backfill with the intended credential and filters. If the relay checkpoint also expired, reconnect the webhook and install the new signing secret to resume delivery.
+
+## Developer map integration example
+
+A server-side map integration lives in [`examples/incident-map/`](https://github.com/koala73/worldmonitor/tree/main/examples/incident-map). It demonstrates:
+
+- Server-only `X-WorldMonitor-Key` authentication (redacting secrets from responses and logs so no credential reaches browser assets).
+- Cursor-paginated backfill (`nextCursor`) with automatic restart on expired cursors.
+- GeoJSON `FeatureCollection` conversion for `point`, `locality`, `region`, and `multi_area` locations with explicit uncertainty labels and source attribution, while listing `unknown` / `suppress_pin` records separately.
+- Monotonic `id` + `revision` pin upsert/removal, HMAC-SHA256 webhook verification, reconnect reconciliation via `list-incident-changes`, expired-checkpoint fallback, and distinct banners for `healthy`, `quiet`, `degraded` (`partial`), `stale`, `unavailable` (`outage` / `upstreamUnavailable`), and `unsupported` coverage states.
+
+Use Node 24 from the repository root. Install the development dependencies, including `tsx`, before running the fixture demo. It needs no API key or configured cursor secret.
+
+```sh
+npm ci --include=dev
+node --import tsx examples/incident-map/demo.mjs
+```
+
+## Legacy and specialized feeds
+
+The record shapes below apply to the specialized conflict, unrest, news, and history feeds.
 
 Field names below are the JSON names the routes return. Unrest, news and history records link to the original report when the producer had one; UCDP events name their original source in text.
 
