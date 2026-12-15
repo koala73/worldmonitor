@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { X509Certificate } from 'node:crypto';
-import { rootCertificates } from 'node:tls';
+import tls, { rootCertificates } from 'node:tls';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -298,6 +298,17 @@ describe('source discovery and publication boundary', () => {
       await assert.rejects(fetchRegionalEnergyFeed('pgcb', { fetchFn: async () => { calls++; return response; } }));
       assert.equal(calls, 1);
     }
+  });
+
+  it('routes the default NOS BiH fetch through TLS with the missing intermediate', async t => {
+    const stop = new Error('stop before opening a socket');
+    const connect = t.mock.method(tls, 'connect', () => { throw stop; });
+    await assert.rejects(fetchRegionalEnergyFeed('nosbih'), error => error.cause === stop);
+    const [options] = connect.mock.calls[0].arguments;
+    assert.equal(options.servername, 'www.nosbih.ba');
+    assert.notEqual(options.rejectUnauthorized, false);
+    const issuer = readFileSync(new URL('../scripts/data/regional-energy/nosbih-issuer.pem', import.meta.url), 'utf8');
+    assert.ok(options.ca?.includes(issuer));
   });
 
   it('pins regional energy intermediates and verifies issuer signatures against standard roots', () => {
