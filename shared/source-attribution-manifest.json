@@ -3288,6 +3288,23 @@
       ]
     },
     {
+      "host": "civil-protection-humanitarian-aid.ec.europa.eu",
+      "provider": "European Commission (DG ECHO / Civil Protection)",
+      "kind": "feed",
+      "observed": true,
+      "license": "European Commission reuse notice (Decision 2011/833/EU, CC BY 4.0); commercial reuse permitted with attribution.",
+      "attribution": "Credit European Commission DG ECHO and link to the original notice.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "civil.ge",
       "provider": "civil.ge",
       "kind": "feed",
@@ -16951,6 +16968,23 @@
       ]
     },
     {
+      "host": "www.bfmtv.com",
+      "provider": "BFMTV Police-Justice",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit BFMTV Police-Justice and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.bgs.ac.uk",
       "provider": "British Geological Survey World Mineral Statistics",
       "kind": "structured",
@@ -17296,6 +17330,23 @@
       "attribution": "Credit www.cbsnews.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.cert.cyber.gouv.fr",
+      "provider": "CERT-FR (ANSSI)",
+      "kind": "feed",
+      "observed": true,
+      "license": "Licence Ouverte / Open Licence v2.0 (Etalab); commercial reuse permitted with attribution.",
+      "attribution": "Credit CERT-FR (ANSSI) and link to the original advisory.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -18078,6 +18129,23 @@
       "attribution": "Credit www.dn.se and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.dna.fr",
+      "provider": "Dernières Nouvelles d'Alsace",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Dernières Nouvelles d'Alsace and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -19292,6 +19360,23 @@
       ]
     },
     {
+      "host": "www.ici.fr",
+      "provider": "ICI (France Bleu)",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit ICI (France Bleu) and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.idl-reporteros.pe",
       "provider": "www.idl-reporteros.pe",
       "kind": "feed",
@@ -19842,6 +19927,23 @@
       ]
     },
     {
+      "host": "www.ladepeche.fr",
+      "provider": "La Dépêche du Midi",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit La Dépêche du Midi and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.lanacion.com.ar",
       "provider": "www.lanacion.com.ar",
       "kind": "feed",
@@ -20018,6 +20120,23 @@
       "attribution": "Credit www.lepaystchad.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.leprogres.fr",
+      "provider": "Le Progrès",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Le Progrès and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -20737,6 +20856,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
           "path": "scripts/shared/news-catalog.json"
         }
       ]
@@ -21087,6 +21209,23 @@
       "attribution": "Credit www.oslobodjenje.ba and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.ouest-france.fr",
+      "provider": "Ouest-France",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Ouest-France and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -22289,6 +22428,23 @@
       "attribution": "Credit www.sudanspost.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.sudouest.fr",
+      "provider": "Sud Ouest",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Sud Ouest and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }

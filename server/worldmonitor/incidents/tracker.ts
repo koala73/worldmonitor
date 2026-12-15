@@ -1,0 +1,1417 @@
+import { haversineKm } from '../../../shared/geo-distance.js';
+import {
+  classifyReport,
+  computeCorroboration,
+  normalizeIncidentText,
+} from './classify';
+import { LOCALITY_RADIUS_KM, explicitlyRejectsPoint, geolocateReport, redactPersonalAddress } from './geolocate';
+import {
+  asIncidentId,
+  asReportId,
+  type ClassifiedReport,
+  type ClosureArea,
+  type DisruptedService,
+  type EvacuationStatus,
+  type IncidentChangeKind,
+  type IncidentClass,
+  type IncidentId,
+  type IncidentLocation,
+  type IncidentRecord,
+  type IncidentRevision,
+  type IncidentSeverity,
+  type LifecycleState,
+  type LocalizedText,
+  type ObservableImpact,
+  type RawIncidentReport,
+  type ReportId,
+  type SerializedIncidentStore,
+  type SourceAuthority,
+  type SourceLineageEntry,
+} from './schema';
+
+const MATCH_TIME_WINDOW_MS = 18 * 60 * 60 * 1000;
+const AUTHORITY_RANK: Record<SourceAuthority, number> = {
+  official: 5, wire: 4, major_media: 3, local_media: 2, unknown: 1, aggregator_signal: 0,
+};
+const POINT_MATCH_MAX_KM = 5;
+const LOCALITY_MATCH_MAX_KM = 25;
+
+const SEVERITY_RANK: Readonly<Record<IncidentSeverity, number>> = {
+  unknown: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+  critical: 4,
+};
+
+const EVACUATION_RANK: Readonly<Record<EvacuationStatus, number>> = {
+  unknown: 0,
+  none: 1,
+  advised: 2,
+  ordered: 3,
+};
+
+const CLOSURE_RANK: Readonly<Record<ClosureArea, number>> = {
+  unknown: 0,
+  none: 1,
+  site: 2,
+  district: 3,
+  municipality: 4,
+  corridor: 5,
+  region: 6,
+  cross_border: 7,
+};
+
+const PRECISION_RANK: Readonly<Record<IncidentLocation['precision'], number>> = {
+  unknown: 0,
+  region: 1,
+  multi_area: 2,
+  locality: 3,
+  point: 4,
+};
+
+const ALLOWED_LIFECYCLE_TRANSITIONS: Readonly<Record<LifecycleState, readonly LifecycleState[]>> = {
+  new: ['developing', 'resolved', 'withdrawn', 'unknown'],
+  developing: ['developing', 'resolved', 'withdrawn', 'unknown'],
+  resolved: ['developing', 'withdrawn', 'unknown'],
+  withdrawn: ['developing', 'resolved'],
+  unknown: ['developing', 'resolved', 'withdrawn'],
+};
+
+function fnv1a64Hex(input: string, seedOffset: bigint): string {
+  let h = (0xcbf29ce484222325n ^ seedOffset) & 0xffffffffffffffffn;
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  for (let i = 0; i < input.length; i++) {
+    h ^= BigInt(input.charCodeAt(i));
+    h = (h * prime) & mask;
+  }
+  return h.toString(16).padStart(16, '0');
+}
+
+function deterministicIncidentId(seed: string): IncidentId {
+  const hi = fnv1a64Hex(seed, 0n);
+  const lo = fnv1a64Hex(`${seed}|v1`, 0x9e3779b97f4a7c15n);
+  return asIncidentId(`inc_${hi}${lo.slice(0, 8)}`);
+}
+
+function canonicalPlaceKey(location: IncidentLocation): string {
+  switch (location.precision) {
+    case 'point':
+    case 'locality':
+      return `${location.countryCode}:${location.adminCodes.inseeCode ?? location.adminCodes.nuts3 ?? normalizeIncidentText(location.label)}`;
+    case 'region':
+      return `${location.countryCode}:region:${location.adminCodes.nuts2 ?? normalizeIncidentText(location.label)}`;
+    case 'multi_area':
+      return `multi:${location.areas
+        .map((a) => `${a.countryCode}:${normalizeIncidentText(a.name)}`)
+        .sort()
+        .join('+')}`;
+    case 'unknown':
+      return `unknown:${location.countryCode ?? 'xx'}`;
+  }
+}
+
+function effectiveEventTime(report: RawIncidentReport): number {
+  return typeof report.occurredAt === 'number' && Number.isFinite(report.occurredAt)
+    ? report.occurredAt
+    : evidenceTime(report);
+}
+
+function computeBaseSeed(
+  report: RawIncidentReport,
+  classified: ClassifiedReport,
+  location: IncidentLocation,
+): string {
+  const placeKey = canonicalPlaceKey(location);
+  const dayBucket = Math.floor(effectiveEventTime(report) / 86_400_000);
+  const topicSlot = report.externalEventKey
+    ? `ext:${normalizeIncidentText(report.externalEventKey)}`
+    : classified.incidentClass;
+  // Locality outages with disjoint services never match, even on the same day.
+  const services = !report.externalEventKey && location.precision !== 'point' &&
+    classified.incidentClass === 'infrastructure_outage' && classified.impact.disruptedServices.length
+    ? `|svc:${[...classified.impact.disruptedServices].sort().join(',')}`
+    : '';
+  return `${classified.incidentClass}|${placeKey}|${dayBucket}|${topicSlot}${services}`;
+}
+
+function mergeImpact(impacts: readonly ObservableImpact[]): ObservableImpact {
+  let evacuation: EvacuationStatus = 'unknown';
+  const serviceSet = new Set<DisruptedService>();
+  let closureArea: ClosureArea = 'unknown';
+  let durationMinutes: number | 'unknown' = 'unknown';
+  let affectedPopulation: number | 'unknown' = 'unknown';
+  let fatalities: number | 'unknown' = 'unknown';
+  let injuries: number | 'unknown' = 'unknown';
+
+  for (const impact of impacts) {
+    if (EVACUATION_RANK[impact.evacuation] > EVACUATION_RANK[evacuation]) {
+      evacuation = impact.evacuation;
+    }
+    for (const svc of impact.disruptedServices) serviceSet.add(svc);
+    if (CLOSURE_RANK[impact.closureArea] > CLOSURE_RANK[closureArea]) {
+      closureArea = impact.closureArea;
+    }
+    if (impact.durationMinutes !== 'unknown') {
+      durationMinutes =
+        durationMinutes === 'unknown'
+          ? impact.durationMinutes
+          : Math.max(durationMinutes, impact.durationMinutes);
+    }
+    if (impact.affectedPopulation !== 'unknown') {
+      affectedPopulation =
+        affectedPopulation === 'unknown'
+          ? impact.affectedPopulation
+          : Math.max(affectedPopulation, impact.affectedPopulation);
+    }
+    if (impact.casualties.fatalities !== 'unknown') {
+      fatalities =
+        fatalities === 'unknown'
+          ? impact.casualties.fatalities
+          : Math.max(fatalities, impact.casualties.fatalities);
+    }
+    if (impact.casualties.injuries !== 'unknown') {
+      injuries =
+        injuries === 'unknown'
+          ? impact.casualties.injuries
+          : Math.max(injuries, impact.casualties.injuries);
+    }
+  }
+
+  return {
+    evacuation,
+    disruptedServices: [...serviceSet].sort() as DisruptedService[],
+    closureArea,
+    durationMinutes,
+    affectedPopulation,
+    casualties: { fatalities, injuries },
+  };
+}
+
+function pickCanonicalClass(classified: readonly ClassifiedReport[]): IncidentClass {
+  const counts = new Map<IncidentClass, number>();
+  for (const c of classified) {
+    if (c.incidentClass === 'unknown') continue;
+    counts.set(c.incidentClass, (counts.get(c.incidentClass) ?? 0) + (c.authority === 'official' ? 3 : 1));
+  }
+  let best: IncidentClass = 'unknown';
+  let bestScore = 0;
+  for (const [cls, score] of counts) {
+    if (score > bestScore || (score === bestScore && cls < best)) {
+      best = cls;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function pickCanonicalSeverity(classified: readonly ClassifiedReport[]): IncidentSeverity {
+  let best: IncidentSeverity = 'unknown';
+  for (const c of classified) {
+    if (c.isLowConfidenceSignal) continue;
+    if (SEVERITY_RANK[c.severity] > SEVERITY_RANK[best]) {
+      best = c.severity;
+    }
+  }
+  return best;
+}
+
+// Keep late arrivals in evidence order, but never let a feed date outrun intake.
+function evidenceTime(report: Pick<RawIncidentReport, 'publishedAt' | 'ingestedAt'>): number {
+  return Math.min(report.publishedAt, report.ingestedAt ?? report.publishedAt);
+}
+
+function computeIncidentMatchTime(inc: IncidentRecord): number {
+  if (inc.timestamps.occurredAt !== null) return inc.timestamps.occurredAt;
+  const first = inc.sources[0];
+  if (!first) return inc.timestamps.firstSeenAt;
+  let bestRank = AUTHORITY_RANK[first.authority];
+  let bestTime = evidenceTime(first);
+  for (let i = 1; i < inc.sources.length; i++) {
+    const source = inc.sources[i]!;
+    const rank = AUTHORITY_RANK[source.authority];
+    const t = evidenceTime(source);
+    if (rank > bestRank || (rank === bestRank && t < bestTime)) {
+      bestRank = rank;
+      bestTime = t;
+    }
+  }
+  return bestTime;
+}
+
+function pickBestLocation(
+  reports: readonly RawIncidentReport[],
+  classified: readonly ClassifiedReport[],
+  getLocation: (report: RawIncidentReport) => IncidentLocation = geolocateReport,
+): { location: IncidentLocation; correctionId?: string } {
+  const classifiedById = new Map(classified.map((c) => [c.reportId, c]));
+  const nonSignalReports = reports.filter((r) => {
+    const c = classifiedById.get(asReportId(r.reportId));
+    return !c?.isLowConfidenceSignal;
+  });
+  const candidateReports = nonSignalReports.length > 0 ? nonSignalReports : reports;
+
+  // A newer targeted official correction can explicitly invalidate a more
+  // precise point. An ordinary locality mention must leave the point intact.
+  const corrections = candidateReports.filter(r => {
+    const c = classifiedById.get(asReportId(r.reportId));
+    return r.targetIncidentId && c?.authority === 'official' && c.inclusion.included &&
+      c.inclusion.reportKind === 'correction' && getLocation(r).precision === 'locality';
+  });
+  let bestCorrection: RawIncidentReport | undefined;
+  let best: IncidentLocation | undefined;
+  let bestScore = -1;
+
+  for (const r of candidateReports) {
+    const c = classifiedById.get(asReportId(r.reportId));
+    const correction = c?.inclusion.included && c.inclusion.reportKind === 'correction';
+    if (correction && c.authority !== 'official') continue;
+    const loc = getLocation(r);
+    if (loc.precision === 'point' && corrections.some(update =>
+      evidenceTime(update) > evidenceTime(r) && explicitlyRejectsPoint(update, loc))) continue;
+    // A location-free correction supplies no competing location evidence.
+    const official = c?.authority === 'official' && loc.precision !== 'unknown';
+    const score = (official ? 10 : 0) + PRECISION_RANK[loc.precision] * 2 + (correction ? 1 : 0);
+    const newerCorrection = correction && bestCorrection && (
+      evidenceTime(r) > evidenceTime(bestCorrection) ||
+      (evidenceTime(r) === evidenceTime(bestCorrection) &&
+        (r.ingestedAt ?? r.publishedAt) >= (bestCorrection.ingestedAt ?? bestCorrection.publishedAt))
+    );
+    if (score > bestScore || (score === bestScore && newerCorrection)) {
+      bestCorrection = correction ? r : undefined;
+      best = loc;
+      bestScore = score;
+    }
+  }
+
+  return {
+    correctionId: bestCorrection?.reportId,
+    location: best ?? {
+      precision: 'unknown',
+      label: 'Unknown location',
+      provenance: 'missing',
+      approximate: true,
+      eligibleForPreciseMapQuery: false,
+      redactedPersonalAddress: false,
+    },
+  };
+}
+
+function locationsCompatible(
+  a: IncidentLocation,
+  b: IncidentLocation,
+  isCorrectionOrDenial: boolean,
+): boolean {
+  if (a.precision === 'unknown' || b.precision === 'unknown') return false;
+  if (isCorrectionOrDenial && canonicalPlaceKey(a) !== canonicalPlaceKey(b)) return false;
+
+  if (a.precision === 'point' && b.precision === 'point') {
+    const dist = haversineKm(
+      a.coordinates.latitude,
+      a.coordinates.longitude,
+      b.coordinates.latitude,
+      b.coordinates.longitude,
+    );
+    return dist <= POINT_MATCH_MAX_KM;
+  }
+
+  if (
+    (a.precision === 'point' || a.precision === 'locality') &&
+    (b.precision === 'point' || b.precision === 'locality')
+  ) {
+    const dist = haversineKm(
+      a.coordinates.latitude,
+      a.coordinates.longitude,
+      b.coordinates.latitude,
+      b.coordinates.longitude,
+    );
+    return dist <= (isCorrectionOrDenial ? LOCALITY_RADIUS_KM : LOCALITY_MATCH_MAX_KM);
+  }
+
+  if (a.precision === 'multi_area' && b.precision === 'multi_area') {
+    const aKeys = new Set(a.areas.map((x) => `${x.countryCode}:${normalizeIncidentText(x.name)}`));
+    return b.areas.some((x) => aKeys.has(`${x.countryCode}:${normalizeIncidentText(x.name)}`));
+  }
+
+  return canonicalPlaceKey(a) === canonicalPlaceKey(b);
+}
+
+function toLineageEntry(report: RawIncidentReport, classified: ClassifiedReport): SourceLineageEntry {
+  const effectiveKind = classified.inclusion.included
+    ? classified.inclusion.reportKind
+    : classified.inclusion.reportKind === 'unrelated'
+      ? 'general_policy'
+      : classified.inclusion.reportKind;
+  return {
+    reportId: classified.reportId,
+    source: report.source,
+    publisherFamily: classified.publisherFamily,
+    authority: classified.authority,
+    language: classified.localizedText.language,
+    originalTitle: classified.localizedText.originalTitle,
+    ...(classified.localizedText.originalSummary
+      ? { originalSummary: classified.localizedText.originalSummary }
+      : {}),
+    ...(classified.localizedText.translatedTitle
+      ? { translatedTitle: classified.localizedText.translatedTitle }
+      : {}),
+    ...(classified.localizedText.translatedSummary
+      ? { translatedSummary: classified.localizedText.translatedSummary }
+      : {}),
+    ...(report.url ? { originalUrl: report.url } : {}),
+    publishedAt: report.publishedAt,
+    ingestedAt: report.ingestedAt ?? report.publishedAt,
+    reportKind: effectiveKind,
+    isLowConfidenceSignal: classified.isLowConfidenceSignal,
+    ...(classified.syndicatedFrom ? { syndicatedFrom: classified.syndicatedFrom } : {}),
+  };
+}
+
+function buildTranslations(classified: readonly ClassifiedReport[]): readonly LocalizedText[] {
+  const byKey = new Map<string, LocalizedText>();
+  for (const c of classified) {
+    const key = `${c.localizedText.language}:${c.localizedText.originalTitle}`;
+    if (!byKey.has(key)) byKey.set(key, c.localizedText);
+  }
+  return [...byKey.values()].sort((a, b) =>
+    a.language === b.language
+      ? a.originalTitle.localeCompare(b.originalTitle)
+      : a.language.localeCompare(b.language),
+  );
+}
+
+function pickCanonicalHeadline(
+  reports: readonly RawIncidentReport[],
+  classified: readonly ClassifiedReport[],
+): { readonly title: string; readonly summary: string; readonly originalLanguage: string } {
+  const byId = new Map(classified.map((c) => [c.reportId, c]));
+  const sorted = [...reports].sort((a, b) => {
+    const ca = byId.get(asReportId(a.reportId));
+    const cb = byId.get(asReportId(b.reportId));
+    const rank = AUTHORITY_RANK[cb!.authority] - AUTHORITY_RANK[ca!.authority];
+    if (rank) return rank;
+    const intake = (a.ingestedAt ?? a.publishedAt) - (b.ingestedAt ?? b.publishedAt);
+    if (intake) return intake;
+    return a.reportId.localeCompare(b.reportId);
+  });
+  const primary = sorted[0]!;
+  return {
+    title: primary.translatedTitle || primary.title,
+    summary: primary.translatedSummary || primary.summary || primary.translatedTitle || primary.title,
+    originalLanguage: primary.language.trim().toLowerCase() || 'unknown',
+  };
+}
+
+/** Only expose public article links. Never forward credentials, fragments or arbitrary query data. */
+export function publicIncidentSourceUrl(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const url = new URL(raw);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return undefined;
+    const path = decodeURIComponent(url.pathname);
+    if (path.includes('%') || redactPersonalAddress(path.replace(/[-_+/]+/g, ' ')).redacted) return undefined;
+    url.hash = '';
+    const selectors = [...url.searchParams].filter(([key]) => key === 'id' || key === 'article_id');
+    url.search = '';
+    if (selectors.length === 1 && /^\d+$/.test(selectors[0]![1])) {
+      url.searchParams.set(...selectors[0]!);
+    }
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+function redactMapText<T extends LocalizedText>(text: T): T {
+  return {
+    ...text,
+    originalTitle: redactPersonalAddress(text.originalTitle).sanitized,
+    ...(text.originalSummary && { originalSummary: redactPersonalAddress(text.originalSummary).sanitized }),
+    ...(text.translatedTitle && { translatedTitle: redactPersonalAddress(text.translatedTitle).sanitized }),
+    ...(text.translatedSummary && { translatedSummary: redactPersonalAddress(text.translatedSummary).sanitized }),
+  };
+}
+
+function canTransitionLifecycle(from: LifecycleState, to: LifecycleState): boolean {
+  if (from === to) return true;
+  return ALLOWED_LIFECYCLE_TRANSITIONS[from].includes(to);
+}
+
+export interface IngestResult {
+  readonly status: 'created' | 'updated' | 'duplicate' | 'excluded';
+  readonly incident?: IncidentRecord;
+  readonly classified: ClassifiedReport;
+  readonly location?: IncidentLocation;
+}
+
+export interface SplitPartition {
+  readonly reportIds: readonly string[];
+  readonly locationOverride?: IncidentLocation;
+  readonly titleOverride?: string;
+}
+
+export class IncidentTracker {
+  private readonly incidents = new Map<IncidentId, IncidentRecord>();
+  private readonly ingestedReportIds = new Set<ReportId>();
+  private readonly reportToIncident = new Map<ReportId, IncidentId>();
+  private readonly reportSnapshots = new Map<ReportId, RawIncidentReport>();
+  private readonly classifiedCache = new Map<ReportId, ClassifiedReport>();
+  private readonly locationCache = new Map<ReportId, IncidentLocation>();
+  private readonly externalEventKeyIndex = new Map<string, Set<IncidentId>>();
+  private readonly incidentEventKeys = new Map<IncidentId, readonly string[]>();
+  private readonly activeIncidentIds = new Set<IncidentId>();
+  private readonly activeByClass = new Map<IncidentClass, Set<IncidentId>>();
+  private readonly incidentMatchTime = new Map<IncidentId, number>();
+
+  static fromSnapshot(snapshot: SerializedIncidentStore): IncidentTracker {
+    if (snapshot.version !== 1) {
+      throw new Error(`Unsupported incident store snapshot version: ${String(snapshot.version)}`);
+    }
+    const tracker = new IncidentTracker();
+    for (const id of snapshot.ingestedReportIds) {
+      tracker.ingestedReportIds.add(asReportId(id));
+    }
+    for (const [rId, incId] of Object.entries(snapshot.reportToIncident)) {
+      tracker.reportToIncident.set(asReportId(rId), asIncidentId(incId));
+    }
+    for (const [rId, raw] of Object.entries(snapshot.reportSnapshots)) {
+      tracker.reportSnapshots.set(asReportId(rId), raw);
+    }
+    for (const inc of snapshot.incidents) {
+      tracker.setIncident(inc);
+    }
+    return tracker;
+  }
+
+  private getClassified(report: RawIncidentReport): ClassifiedReport {
+    const id = asReportId(report.reportId);
+    const cached = this.classifiedCache.get(id);
+    if (cached && this.reportSnapshots.get(id) === report) return cached;
+    const result = classifyReport(report);
+    if (this.reportSnapshots.get(id) === report) {
+      this.classifiedCache.set(id, result);
+    }
+    return result;
+  }
+
+  private getLocation(report: RawIncidentReport): IncidentLocation {
+    const id = asReportId(report.reportId);
+    const cached = this.locationCache.get(id);
+    if (cached && this.reportSnapshots.get(id) === report) return cached;
+    const result = geolocateReport(report);
+    if (this.reportSnapshots.get(id) === report) {
+      this.locationCache.set(id, result);
+    }
+    return result;
+  }
+
+  private storeReportSnapshot(
+    reportId: ReportId,
+    report: RawIncidentReport,
+    classified?: ClassifiedReport,
+    location?: IncidentLocation,
+  ): void {
+    const prev = this.reportSnapshots.get(reportId);
+    if (prev !== report) {
+      this.classifiedCache.delete(reportId);
+      this.locationCache.delete(reportId);
+    }
+    this.reportSnapshots.set(reportId, report);
+    if (classified) this.classifiedCache.set(reportId, classified);
+    if (location) this.locationCache.set(reportId, location);
+  }
+
+  private unindexIncident(prev: IncidentRecord): void {
+    const id = prev.id;
+    this.activeIncidentIds.delete(id);
+    const classSet = this.activeByClass.get(prev.incidentClass);
+    if (classSet) {
+      classSet.delete(id);
+      if (classSet.size === 0) this.activeByClass.delete(prev.incidentClass);
+    }
+    this.incidentMatchTime.delete(id);
+    const prevKeys = this.incidentEventKeys.get(id);
+    if (prevKeys) {
+      for (const key of prevKeys) {
+        const keySet = this.externalEventKeyIndex.get(key);
+        if (keySet) {
+          keySet.delete(id);
+          if (keySet.size === 0) this.externalEventKeyIndex.delete(key);
+        }
+      }
+      this.incidentEventKeys.delete(id);
+    }
+  }
+
+  private setIncident(inc: IncidentRecord): void {
+    const id = asIncidentId(inc.id);
+    const prev = this.incidents.get(id);
+    if (prev) this.unindexIncident(prev);
+    this.incidents.set(id, inc);
+
+    const eligibleForExternalKey = !inc.tombstone || inc.tombstone.reason === 'withdrawn';
+    if (eligibleForExternalKey) {
+      const keys = new Set<string>();
+      for (const s of inc.sources) {
+        const rawKey = this.reportSnapshots.get(s.reportId)?.externalEventKey;
+        if (rawKey) keys.add(normalizeIncidentText(rawKey));
+      }
+      if (keys.size > 0) {
+        const keyList = [...keys];
+        this.incidentEventKeys.set(id, keyList);
+        for (const key of keyList) {
+          let keySet = this.externalEventKeyIndex.get(key);
+          if (!keySet) {
+            keySet = new Set();
+            this.externalEventKeyIndex.set(key, keySet);
+          }
+          keySet.add(id);
+        }
+      }
+    }
+
+    if (!inc.tombstone) {
+      this.activeIncidentIds.add(id);
+      let classSet = this.activeByClass.get(inc.incidentClass);
+      if (!classSet) {
+        classSet = new Set();
+        this.activeByClass.set(inc.incidentClass, classSet);
+      }
+      classSet.add(id);
+      this.incidentMatchTime.set(id, computeIncidentMatchTime(inc));
+    }
+  }
+
+  serialize(): SerializedIncidentStore {
+    const incidents = [...this.incidents.values()].sort((a, b) => a.id.localeCompare(b.id));
+    const ingestedReportIds = [...this.ingestedReportIds].sort();
+    const reportToIncident: Record<string, IncidentId> = Object.create(null);
+    for (const [rId, incId] of [...this.reportToIncident.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      reportToIncident[rId] = incId;
+    }
+    const reportSnapshots: Record<string, RawIncidentReport> = Object.create(null);
+    for (const [rId, raw] of [...this.reportSnapshots.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      reportSnapshots[rId] = raw;
+    }
+    return {
+      version: 1,
+      incidents,
+      ingestedReportIds,
+      reportToIncident,
+      reportSnapshots,
+    };
+  }
+
+  getIncident(id: IncidentId): IncidentRecord | undefined {
+    return this.incidents.get(id);
+  }
+
+  listAllIncidents(): readonly IncidentRecord[] {
+    return [...this.incidents.values()].sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  getActiveMapPins(): readonly IncidentRecord[] {
+    return this.listAllIncidents().filter(
+      (inc) =>
+        !inc.tombstone &&
+        inc.lifecycle !== 'withdrawn' &&
+        !inc.corroboration.hasLowConfidenceOnly &&
+        inc.location.eligibleForPreciseMapQuery,
+    ).map((inc) => ({
+      ...inc,
+      title: redactPersonalAddress(inc.title).sanitized,
+      summary: redactPersonalAddress(inc.summary).sanitized,
+      translations: inc.translations.map(redactMapText),
+      sources: inc.sources.map(({ originalUrl, ...source }) => {
+        const url = publicIncidentSourceUrl(originalUrl);
+        return { ...redactMapText(source), ...(url ? { originalUrl: url } : {}) };
+      }),
+      history: inc.history.map((entry) => ({ ...entry, summary: redactPersonalAddress(entry.summary).sanitized })),
+    }));
+  }
+
+  private resolveTargetIncident(targetId: IncidentId): IncidentRecord | undefined {
+    let current = this.incidents.get(targetId);
+    const visited = new Set<IncidentId>();
+    while (current?.tombstone?.reason === 'merged' && current.tombstone.replacementIds.length > 0) {
+      if (visited.has(current.id)) break;
+      visited.add(current.id);
+      current = this.incidents.get(current.tombstone.replacementIds[0]!);
+    }
+    return current;
+  }
+
+  private findMatchingIncident(
+    report: RawIncidentReport,
+    classified: ClassifiedReport,
+    location: IncidentLocation,
+  ): { readonly match?: IncidentRecord; readonly ambiguous?: boolean } {
+    if (report.targetIncidentId && classified.authority === 'official') {
+      const target = this.resolveTargetIncident(asIncidentId(report.targetIncidentId));
+      return target ? { match: target } : {};
+    }
+
+    // Explicit externalEventKey mismatch always separates incidents.
+    if (report.externalEventKey) {
+      const incomingKey = normalizeIncidentText(report.externalEventKey);
+      const indexedIds = this.externalEventKeyIndex.get(incomingKey);
+      if (indexedIds) {
+        for (const id of indexedIds) {
+          const inc = this.incidents.get(id);
+          if (!inc) continue;
+          // Only an exact event key or explicit target may recover a withdrawn record.
+          if (inc.tombstone && !(inc.tombstone.reason === 'withdrawn' && classified.authority === 'official')) {
+            continue;
+          }
+          return { match: inc };
+        }
+      }
+      return {};
+    }
+
+    const incomingTime = effectiveEventTime(report);
+    const isCorrectionOrDenial =
+      classified.inclusion.included &&
+      (classified.inclusion.reportKind === 'correction' || classified.inclusion.reportKind === 'denial');
+
+    const pools =
+      classified.incidentClass === 'unknown'
+        ? [this.activeIncidentIds]
+        : [this.activeByClass.get(classified.incidentClass), this.activeByClass.get('unknown')];
+
+    const candidates: IncidentRecord[] = [];
+    for (const pool of pools) {
+      if (!pool) continue;
+      for (const id of pool) {
+        const inc = this.incidents.get(id);
+        if (!inc || inc.tombstone) continue;
+
+        // Lineage is in intake order. Match by publication within the strongest tier.
+        const existingTime = this.incidentMatchTime.get(id) ?? computeIncidentMatchTime(inc);
+        if (Math.abs(incomingTime - existingTime) > MATCH_TIME_WINDOW_MS) continue;
+
+        if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
+
+        if (!isCorrectionOrDenial) {
+          const isServiceDefinedClass =
+            inc.incidentClass === 'infrastructure_outage' ||
+            inc.incidentClass === 'transport_disruption' ||
+            classified.incidentClass === 'infrastructure_outage' ||
+            classified.incidentClass === 'transport_disruption';
+          const isPointProximity = inc.location.precision === 'point' && location.precision === 'point';
+          if (isServiceDefinedClass && !isPointProximity) {
+            const existingServices = inc.impact.disruptedServices;
+            const incomingServices = classified.impact.disruptedServices;
+            if (existingServices.length > 0 && incomingServices.length > 0) {
+              const sharesService = existingServices.some((s) => incomingServices.includes(s));
+              // A supporting report can link services without changing official impact.
+              if (!sharesService && !inc.sources.some(source => {
+                if (source.isLowConfidenceSignal || source.reportKind === 'denial') return false;
+                const raw = this.reportSnapshots.get(source.reportId);
+                if (!raw) return false;
+                const evidence = this.getClassified(raw);
+                return evidence.lifecycleSignal !== 'withdrawn' &&
+                  evidence.impact.disruptedServices.some(service => existingServices.includes(service)) &&
+                  evidence.impact.disruptedServices.some(service => incomingServices.includes(service));
+              })) continue;
+            }
+          }
+        }
+
+        candidates.push(inc);
+      }
+    }
+
+    if (candidates.length === 0) return {};
+    const isLifecycleUpdate =
+      isCorrectionOrDenial ||
+      classified.lifecycleSignal === 'resolved' ||
+      classified.lifecycleSignal === 'reopened';
+    if (isLifecycleUpdate) {
+      let narrowed = candidates;
+      if (classified.incidentClass !== 'unknown') {
+        const byClass = narrowed.filter((c) => c.incidentClass === classified.incidentClass);
+        if (byClass.length > 0) narrowed = byClass;
+      }
+      if (classified.impact.disruptedServices.length > 0) {
+        const exactService = narrowed.filter((c) =>
+          c.impact.disruptedServices.some((s) => classified.impact.disruptedServices.includes(s)),
+        );
+        if (exactService.length > 0) {
+          narrowed = exactService;
+        } else {
+          narrowed = narrowed.filter((c) => c.impact.disruptedServices.length === 0);
+        }
+      }
+      if (narrowed.length > 1) return { ambiguous: true };
+      if (narrowed.length === 0) return {};
+      return { match: narrowed[0] };
+    }
+    candidates.sort((a, b) => a.id.localeCompare(b.id));
+    return { match: candidates[0] };
+  }
+
+  private buildIncidentFromReports(
+    id: IncidentId,
+    reports: readonly RawIncidentReport[],
+    prior: IncidentRecord | undefined,
+    changeKind: IncidentChangeKind,
+    changeSummary: string,
+    recordedAt: number,
+    locationOverride?: IncidentLocation,
+    titleOverride?: string,
+    extraRevisionFields?: {
+      readonly correctionId?: string;
+      readonly supersededById?: IncidentId;
+      readonly splitIntoIds?: readonly IncidentId[];
+    },
+  ): IncidentRecord {
+    const sortedReports = [...reports].sort((a, b) => a.reportId.localeCompare(b.reportId));
+    const classified = sortedReports.map((r) => this.getClassified(r));
+    const { corroboration, confidence } = computeCorroboration(sortedReports, classified);
+    const supporting = classified.filter((c) => c.lifecycleSignal !== 'withdrawn' && c.inclusion.reportKind !== 'denial');
+    const topRank = Math.max(...supporting.map((c) => AUTHORITY_RANK[c.authority]));
+    const authoritative = supporting.filter((c) => AUTHORITY_RANK[c.authority] === topRank);
+    const impact = mergeImpact(authoritative.map((c) => c.impact));
+    const incidentClass = pickCanonicalClass(classified);
+    const severity = pickCanonicalSeverity(authoritative);
+    const selected = pickBestLocation(sortedReports, classified, (r) => this.getLocation(r));
+    if (changeKind === 'location_corrected' && selected.correctionId !== extraRevisionFields?.correctionId) {
+      changeKind = 'updated';
+      changeSummary = 'Recorded a correction without selecting its location.';
+    }
+    if (prior?.splitOverrides?.location && changeKind !== 'location_corrected') locationOverride = prior.location;
+    if (prior?.splitOverrides?.title) titleOverride = prior.title;
+    const location = locationOverride ?? selected.location;
+    const headline = pickCanonicalHeadline(sortedReports, classified);
+    const sources = sortedReports
+      .map((r, i) => toLineageEntry(r, classified[i]!))
+      .sort((a, b) => a.ingestedAt - b.ingestedAt || a.reportId.localeCompare(b.reportId));
+
+    const authoritativeIds = new Set(authoritative.map(c => c.reportId));
+    const occurredCandidates = sortedReports
+      .filter(r => authoritativeIds.has(asReportId(r.reportId)))
+      .map((r) => r.occurredAt)
+      .filter((t): t is number => typeof t === 'number' && Number.isFinite(t));
+    const occurredAt = occurredCandidates.length > 0 ? Math.min(...occurredCandidates) : null;
+    const firstSeenAt = sources[0]!.ingestedAt;
+    const updatedAt = Math.max(prior?.timestamps.updatedAt ?? 0, recordedAt);
+    // Derive lifecycle state deterministically from chronological lifecycle signals.
+    const chrono = sortedReports
+      .map((r, i) => ({
+        report: r,
+        classified: classified[i]!,
+        publishedAt: evidenceTime(r),
+        at: r.ingestedAt ?? r.publishedAt,
+      }))
+      .sort((a, b) => {
+        if (a.publishedAt !== b.publishedAt) return a.publishedAt - b.publishedAt;
+        if (a.at !== b.at) return a.at - b.at;
+        return a.report.reportId.localeCompare(b.report.reportId);
+      });
+
+    let reopenedAt: number | null = null;
+    let expiresAt: number | null = null;
+    let lifecycle: LifecycleState = 'new';
+    let resolvedAt: number | null = null;
+    let withdrawnAt: number | null = null;
+
+    for (const item of chrono) {
+      const official = item.classified.authority === 'official';
+      const sig = official ? item.classified.lifecycleSignal : null;
+      if (sig === 'withdrawn') {
+        if (canTransitionLifecycle(lifecycle, 'withdrawn')) {
+          lifecycle = 'withdrawn';
+          resolvedAt = null;
+          withdrawnAt = item.at;
+        }
+      } else if (sig === 'reopened' || (sig === 'active' && item.classified.inclusion.reportKind === 'current_incident' && lifecycle === 'withdrawn')) {
+        if (canTransitionLifecycle(lifecycle, 'developing')) {
+          lifecycle = 'developing';
+          reopenedAt = item.at;
+          expiresAt = null;
+          resolvedAt = null;
+          withdrawnAt = null;
+        }
+      } else if (sig === 'resolved') {
+        if (canTransitionLifecycle(lifecycle, 'resolved')) {
+          lifecycle = 'resolved';
+          withdrawnAt = null;
+          resolvedAt = item.at;
+        }
+      } else if (chrono.length > 1 && lifecycle === 'new') {
+        lifecycle = 'developing';
+      }
+      const deadline = item.report.expiresAt;
+      if (typeof deadline === 'number' && Number.isFinite(deadline)) {
+        expiresAt = Math.max(expiresAt ?? deadline, deadline);
+      }
+    }
+
+    const latestItem = chrono[chrono.length - 1];
+    if (
+      prior?.lifecycle === 'unknown' &&
+      (reopenedAt === null || reopenedAt <= prior.timestamps.updatedAt) &&
+      prior.timestamps.expiresAt !== null &&
+      latestItem &&
+      latestItem.publishedAt <= prior.timestamps.expiresAt &&
+      lifecycle !== 'resolved' &&
+      lifecycle !== 'withdrawn'
+    ) {
+      lifecycle = 'unknown';
+    }
+
+    let effectiveChangeKind: IncidentChangeKind = changeKind;
+    let effectiveSummary = changeSummary;
+    if (changeKind === 'location_corrected' && prior?.location.precision === 'point' && location.precision === 'point' &&
+      prior.location.coordinates.latitude === location.coordinates.latitude &&
+      prior.location.coordinates.longitude === location.coordinates.longitude && prior.location.label === location.label) {
+      effectiveChangeKind = 'updated';
+      effectiveSummary = 'Recorded a correction without changing the existing point.';
+    } else if (changeKind === 'reopened' && lifecycle !== 'developing') {
+      effectiveChangeKind = 'updated';
+      effectiveSummary = 'Recorded an older update without reopening the incident.';
+    } else if (changeKind === 'withdrawn' && lifecycle !== 'withdrawn') {
+      effectiveChangeKind = 'updated';
+      effectiveSummary = `Recorded older denial report without superseding newer ${lifecycle} state.`;
+    } else if (changeKind === 'resolved' && lifecycle !== 'resolved') {
+      effectiveChangeKind = 'updated';
+      effectiveSummary = `Recorded older resolution report without superseding newer ${lifecycle} state.`;
+    }
+
+    const revision = (prior?.revision ?? 0) + 1;
+    const revEntry: IncidentRevision = {
+      revision,
+      recordedAt,
+      changeKind: effectiveChangeKind,
+      summary: effectiveSummary,
+      reportIds: sortedReports.map((r) => asReportId(r.reportId)),
+      ...(extraRevisionFields?.supersededById ? { supersededById: extraRevisionFields.supersededById } : {}),
+      ...(extraRevisionFields?.splitIntoIds ? { splitIntoIds: extraRevisionFields.splitIntoIds } : {}),
+    };
+
+    const tombstone =
+      lifecycle === 'withdrawn'
+        ? {
+            reason: 'withdrawn' as const,
+            at: withdrawnAt ?? recordedAt,
+            replacementIds: [],
+            note: 'Withdrawn following denial or false alarm report.',
+          }
+        : undefined;
+
+    return {
+      id,
+      revision,
+      title: titleOverride ?? headline.title,
+      ...(locationOverride !== undefined || titleOverride !== undefined ? {
+        splitOverrides: { location: locationOverride !== undefined, title: titleOverride !== undefined },
+      } : {}),
+      summary: headline.summary,
+      originalLanguage: headline.originalLanguage,
+      translations: buildTranslations(classified),
+      incidentClass,
+      severity,
+      confidence,
+      corroboration,
+      impact,
+      location,
+      lifecycle,
+      timestamps: {
+        occurredAt,
+        firstSeenAt,
+        updatedAt,
+        resolvedAt,
+        withdrawnAt,
+        expiresAt,
+      },
+      sources,
+      history: [...(prior?.history ?? []), revEntry],
+      ...(tombstone ? { tombstone } : {}),
+    };
+  }
+
+  ingestReport(report: RawIncidentReport): IngestResult {
+    const reportId = asReportId(report.reportId);
+    const classified = classifyReport(report);
+
+    if (this.ingestedReportIds.has(reportId)) {
+      const existingIncId = this.reportToIncident.get(reportId);
+      const existing = existingIncId ? this.resolveTargetIncident(existingIncId) : undefined;
+      return {
+        status: 'duplicate',
+        ...(existing ? { incident: existing, location: existing.location } : {}),
+        classified,
+      };
+    }
+
+    // Keep the classifier's observation for callers, without letting an untrusted
+    // claim create a new pin, alter an existing pin or count as confirmation.
+    if (!classified.inclusion.included || (classified.authority !== 'official' && (
+      classified.inclusion.reportKind === 'correction' || classified.inclusion.reportKind === 'denial' ||
+      classified.lifecycleSignal === 'withdrawn' || classified.lifecycleSignal === 'resolved' ||
+      classified.lifecycleSignal === 'reopened'
+    ))) {
+      this.ingestedReportIds.add(reportId);
+      return { status: 'excluded', classified };
+    }
+
+    const location = geolocateReport(report);
+    const now = Date.now();
+    const ingestedAt = Math.min(report.ingestedAt ?? now, now);
+
+    if (report.targetIncidentId) {
+      const resolvedTarget = this.resolveTargetIncident(asIncidentId(report.targetIncidentId));
+      if (resolvedTarget?.tombstone && resolvedTarget.tombstone.reason !== 'withdrawn') {
+        this.ingestedReportIds.add(reportId);
+        return {
+          status: 'excluded',
+          classified: {
+            ...classified,
+            inclusion: {
+              included: false,
+              reportKind: 'unrelated',
+              reason: `Target incident ${resolvedTarget.id} is tombstoned (${resolvedTarget.tombstone.reason}) and cannot be reopened or updated.`,
+            },
+          },
+        };
+      }
+    }
+
+    const ownedReport: RawIncidentReport = { ...report, ingestedAt };
+    const { match: matched, ambiguous } = this.findMatchingIncident(ownedReport, classified, location);
+
+    // A publisher-provided target must also match independently.
+    if (ambiguous || (report.targetIncidentId && classified.authority !== 'official' &&
+      (!matched || matched.id !== this.resolveTargetIncident(asIncidentId(report.targetIncidentId))?.id))) {
+      return { status: 'excluded', classified };
+    }
+
+    if (!matched) {
+      if (
+        classified.lifecycleSignal === 'resolved' &&
+        classified.incidentClass === 'unknown' &&
+        classified.impact.disruptedServices.length === 0 &&
+        classified.impact.evacuation === 'unknown' &&
+        classified.impact.closureArea === 'unknown' &&
+        classified.impact.casualties.fatalities === 'unknown' &&
+        classified.impact.casualties.injuries === 'unknown' &&
+        classified.impact.affectedPopulation === 'unknown'
+      ) {
+        return { status: 'excluded', classified };
+      }
+      const baseSeed = computeBaseSeed(ownedReport, classified, location);
+      let candidateId = deterministicIncidentId(baseSeed);
+      if (this.incidents.has(candidateId)) {
+        const disambiguators: string[] = [];
+        if (classified.impact.disruptedServices.length > 0) {
+          disambiguators.push(`svc:${[...classified.impact.disruptedServices].sort().join(',')}`);
+        }
+        if (location.precision === 'point') {
+          disambiguators.push(
+            `pt:${location.coordinates.latitude.toFixed(4)},${location.coordinates.longitude.toFixed(4)}`,
+          );
+        }
+        if (ownedReport.externalEventKey) {
+          disambiguators.push(`ext:${normalizeIncidentText(ownedReport.externalEventKey)}`);
+        }
+        disambiguators.push(`rep:${ownedReport.reportId}`);
+        for (const disambiguator of disambiguators) {
+          candidateId = deterministicIncidentId(`${baseSeed}|${disambiguator}`);
+          if (!this.incidents.has(candidateId)) break;
+        }
+        let suffix = 1;
+        while (this.incidents.has(candidateId)) {
+          candidateId = deterministicIncidentId(`${baseSeed}|rep:${ownedReport.reportId}|${suffix++}`);
+        }
+      }
+
+      const ownedClassified = report.ingestedAt === ownedReport.ingestedAt ? classified : undefined;
+      this.storeReportSnapshot(reportId, ownedReport, ownedClassified, location);
+      const created = this.buildIncidentFromReports(
+        candidateId,
+        [ownedReport],
+        undefined,
+        classified.lifecycleSignal === 'withdrawn' ? 'withdrawn' : 'created',
+        `Created incident from ${ownedReport.source} (${classified.inclusion.reportKind}).`,
+        ingestedAt,
+      );
+      this.ingestedReportIds.add(reportId);
+      this.setIncident(created);
+      this.reportToIncident.set(reportId, candidateId);
+      return { status: 'created', incident: created, classified, location: created.location };
+    }
+
+    const existingReports = matched.sources
+      .map((s) => this.reportSnapshots.get(s.reportId))
+      .filter((r): r is RawIncidentReport => Boolean(r));
+    const allReports = [...existingReports, ownedReport];
+
+    let changeKind: IncidentChangeKind = 'updated';
+    let changeSummary = `Updated with report ${reportId} from ${ownedReport.source}.`;
+
+    if (classified.inclusion.reportKind === 'denial' || classified.lifecycleSignal === 'withdrawn') {
+      changeKind = 'withdrawn';
+      changeSummary = `Withdrawn by denial report ${reportId} from ${ownedReport.source}.`;
+    } else if (classified.inclusion.reportKind === 'correction' && location.precision !== 'unknown' &&
+      (!matched.splitOverrides?.location || !matched.sources.some(s => evidenceTime(s) > evidenceTime(ownedReport))) &&
+      (PRECISION_RANK[location.precision] >= PRECISION_RANK[matched.location.precision] ||
+        (location.precision === 'locality' && matched.location.precision === 'point' &&
+          !locationsCompatible(location, matched.location, false) &&
+          (!matched.sources.some(s => s.authority === 'official') ||
+            (ownedReport.targetIncidentId && explicitlyRejectsPoint(ownedReport, matched.location)))))) {
+      changeKind = 'location_corrected';
+      changeSummary = `Location corrected to ${location.label} (${location.precision}) by ${ownedReport.source}.`;
+    } else if ((matched.lifecycle === 'resolved' && classified.lifecycleSignal === 'reopened') ||
+      (matched.lifecycle === 'withdrawn' && classified.authority === 'official' &&
+        ((classified.lifecycleSignal === 'active' && classified.inclusion.reportKind === 'current_incident') || classified.lifecycleSignal === 'reopened'))) {
+      changeKind = 'reopened';
+      changeSummary = `Reopened by report ${reportId} from ${ownedReport.source}.`;
+    } else if (classified.lifecycleSignal === 'resolved') {
+      changeKind = 'resolved';
+      changeSummary = `Marked resolved by report ${reportId} from ${ownedReport.source}.`;
+    }
+
+    const ownedClassified = report.ingestedAt === ownedReport.ingestedAt ? classified : undefined;
+    this.storeReportSnapshot(reportId, ownedReport, ownedClassified, location);
+    const updated = this.buildIncidentFromReports(
+      matched.id,
+      allReports,
+      matched,
+      changeKind,
+      changeSummary,
+      ingestedAt,
+      undefined, undefined, { correctionId: ownedReport.reportId },
+    );
+    this.ingestedReportIds.add(reportId);
+    this.setIncident(updated);
+    this.reportToIncident.set(reportId, matched.id);
+    return { status: 'updated', incident: updated, classified, location: updated.location };
+  }
+
+  ingestBatch(reports: readonly RawIncidentReport[]): readonly IngestResult[] {
+    // Pick the same first report on replay, while returning results in caller order.
+    const ordered = reports.map((report, index) => ({ report, index })).sort(({ report: a }, { report: b }) =>
+      a.publishedAt - b.publishedAt ||
+      (a.ingestedAt ?? a.publishedAt) - (b.ingestedAt ?? b.publishedAt) ||
+      a.reportId.localeCompare(b.reportId),
+    );
+    const results: IngestResult[] = [];
+    for (const { report, index } of ordered) results[index] = this.ingestReport(report);
+    return results;
+  }
+
+  applyExpiry(nowMs: number): readonly IncidentRecord[] {
+    const changed: IncidentRecord[] = [];
+    for (const inc of this.incidents.values()) {
+      if (inc.tombstone) continue;
+      if (inc.timestamps.expiresAt === null || nowMs <= inc.timestamps.expiresAt) continue;
+      if (inc.lifecycle !== 'new' && inc.lifecycle !== 'developing') continue;
+
+      const revision = inc.revision + 1;
+      const updated: IncidentRecord = {
+        ...inc,
+        revision,
+        lifecycle: 'unknown',
+        timestamps: {
+          ...inc.timestamps,
+          updatedAt: Math.max(inc.timestamps.updatedAt, nowMs),
+        },
+        history: [
+          ...inc.history,
+          {
+            revision,
+            recordedAt: nowMs,
+            changeKind: 'updated',
+            summary: 'Incident expired without explicit resolution evidence; lifecycle set to unknown.',
+            reportIds: inc.sources.map((s) => s.reportId),
+          },
+        ],
+      };
+      this.setIncident(updated);
+      changed.push(updated);
+    }
+    return changed;
+  }
+
+  mergeIncidents(
+    primaryId: IncidentId,
+    duplicateId: IncidentId,
+    reason: string,
+    at: number,
+  ): { readonly primary: IncidentRecord; readonly tombstoned: IncidentRecord } {
+    if (primaryId === duplicateId) {
+      throw new Error('Cannot merge an incident into itself');
+    }
+    const primary = this.incidents.get(primaryId);
+    const duplicate = this.incidents.get(duplicateId);
+    if (!primary || !duplicate) {
+      throw new Error(`Incident not found for merge: ${primaryId} <- ${duplicateId}`);
+    }
+    if (duplicate.tombstone?.reason === 'merged' && duplicate.tombstone.replacementIds[0] === primaryId) {
+      return { primary, tombstoned: duplicate };
+    }
+    if (primary.tombstone && primary.tombstone.reason !== 'withdrawn') {
+      throw new Error(`Cannot merge into tombstoned incident ${primaryId} (${primary.tombstone.reason})`);
+    }
+    if (duplicate.tombstone && duplicate.tombstone.reason !== 'withdrawn') {
+      throw new Error(`Cannot merge tombstoned incident ${duplicateId} (${duplicate.tombstone.reason})`);
+    }
+
+    const reportMap = new Map<ReportId, RawIncidentReport>();
+    for (const s of [...primary.sources, ...duplicate.sources]) {
+      const snap = this.reportSnapshots.get(s.reportId);
+      if (snap) reportMap.set(s.reportId, snap);
+    }
+
+    const mergedPrimary = this.buildIncidentFromReports(
+      primary.id,
+      [...reportMap.values()],
+      primary,
+      'merged',
+      `Merged duplicate ${duplicateId} into ${primaryId}: ${reason}`,
+      at,
+    );
+
+    const dupRevision = duplicate.revision + 1;
+    const tombstonedDuplicate: IncidentRecord = {
+      ...duplicate,
+      revision: dupRevision,
+      timestamps: {
+        ...duplicate.timestamps,
+        updatedAt: Math.max(duplicate.timestamps.updatedAt, at),
+      },
+      tombstone: {
+        reason: 'merged',
+        at,
+        replacementIds: [primary.id],
+        note: reason,
+      },
+      history: [
+        ...duplicate.history,
+        {
+          revision: dupRevision,
+          recordedAt: at,
+          changeKind: 'tombstoned',
+          summary: `Superseded by merge into ${primaryId}: ${reason}`,
+          reportIds: duplicate.sources.map((s) => s.reportId),
+          supersededById: primary.id,
+        },
+      ],
+    };
+
+    this.setIncident(mergedPrimary);
+    this.setIncident(tombstonedDuplicate);
+    for (const s of duplicate.sources) {
+      this.reportToIncident.set(s.reportId, primary.id);
+    }
+
+    return { primary: mergedPrimary, tombstoned: tombstonedDuplicate };
+  }
+
+  splitIncident(
+    sourceId: IncidentId,
+    partitions: readonly SplitPartition[],
+    reason: string,
+    at: number,
+  ): { readonly tombstoned: IncidentRecord; readonly created: readonly IncidentRecord[] } {
+    const source = this.incidents.get(sourceId);
+    if (!source) throw new Error(`Incident not found for split: ${sourceId}`);
+    if (source.tombstone) {
+      throw new Error(`Incident ${sourceId} is already tombstoned (${source.tombstone.reason}) and cannot be split`);
+    }
+    if (partitions.length < 2) throw new Error('Split requires at least two partitions');
+
+    const sourceReportIds = new Set(source.sources.map((s) => s.reportId));
+    const seenAcrossPartitions = new Set<ReportId>();
+    const seenChildIds = new Set<IncidentId>();
+    const prepared: Array<{
+      readonly newId: IncidentId;
+      readonly child: IncidentRecord;
+      readonly partReports: readonly RawIncidentReport[];
+    }> = [];
+
+    for (const partition of partitions) {
+      const partReports: RawIncidentReport[] = [];
+      for (const rawId of partition.reportIds) {
+        const rid = asReportId(rawId);
+        if (!sourceReportIds.has(rid)) {
+          throw new Error(`Split partition report ${rid} does not belong to incident ${sourceId}`);
+        }
+        if (seenAcrossPartitions.has(rid)) {
+          throw new Error(`Split partition report ${rid} is duplicated across partitions for ${sourceId}`);
+        }
+        const snap = this.reportSnapshots.get(rid);
+        if (!snap) {
+          throw new Error(`Split partition report ${rid} has no stored snapshot for ${sourceId}`);
+        }
+        seenAcrossPartitions.add(rid);
+        partReports.push(snap);
+      }
+      if (partReports.length === 0) {
+        throw new Error(`Split partition has no known reports for ${sourceId}`);
+      }
+      const partKey = JSON.stringify(partReports.map((r) => asReportId(r.reportId)).sort());
+      const newId = deterministicIncidentId(`split|${sourceId}|${partKey}`);
+      if (seenChildIds.has(newId) || this.incidents.has(newId)) {
+        throw new Error(`Split partition collided on child incident ID ${newId} for ${sourceId}`);
+      }
+      seenChildIds.add(newId);
+      const child = this.buildIncidentFromReports(
+        newId,
+        partReports,
+        undefined,
+        'split',
+        `Split from ${sourceId}: ${reason}`,
+        at,
+        partition.locationOverride,
+        partition.titleOverride,
+      );
+      prepared.push({ newId, child, partReports });
+    }
+
+    if (seenAcrossPartitions.size !== sourceReportIds.size) {
+      throw new Error(`Split partitions must cover all reports for ${sourceId}`);
+    }
+
+    const created: IncidentRecord[] = [];
+    const replacementIds: IncidentId[] = [];
+    for (const item of prepared) {
+      this.setIncident(item.child);
+      for (const r of item.partReports) {
+        this.reportToIncident.set(asReportId(r.reportId), item.newId);
+      }
+      created.push(item.child);
+      replacementIds.push(item.newId);
+    }
+
+    const srcRevision = source.revision + 1;
+    const tombstoned: IncidentRecord = {
+      ...source,
+      revision: srcRevision,
+      timestamps: {
+        ...source.timestamps,
+        updatedAt: Math.max(source.timestamps.updatedAt, at),
+      },
+      tombstone: {
+        reason: 'split',
+        at,
+        replacementIds,
+        note: reason,
+      },
+      history: [
+        ...source.history,
+        {
+          revision: srcRevision,
+          recordedAt: at,
+          changeKind: 'tombstoned',
+          summary: `Split into ${replacementIds.join(', ')}: ${reason}`,
+          reportIds: source.sources.map((s) => s.reportId),
+          splitIntoIds: replacementIds,
+        },
+      ],
+    };
+
+    this.setIncident(tombstoned);
+    return { tombstoned, created };
+  }
+
+  removeIncident(id: IncidentId, reason: string, at: number): IncidentRecord {
+    const existing = this.incidents.get(id);
+    if (!existing) throw new Error(`Incident not found for removal: ${id}`);
+    if (existing.tombstone && existing.tombstone.reason !== 'withdrawn') return existing;
+
+    const revision = existing.revision + 1;
+    const removed: IncidentRecord = {
+      ...existing,
+      revision,
+      timestamps: {
+        ...existing.timestamps,
+        updatedAt: Math.max(existing.timestamps.updatedAt, at),
+      },
+      tombstone: {
+        reason: 'removed',
+        at,
+        replacementIds: [],
+        note: reason,
+      },
+      history: [
+        ...existing.history,
+        {
+          revision,
+          recordedAt: at,
+          changeKind: 'tombstoned',
+          summary: `Removed incident: ${reason}`,
+          reportIds: existing.sources.map((s) => s.reportId),
+        },
+      ],
+    };
+    this.setIncident(removed);
+    return removed;
+  }
+}
+
+export interface TrackingFixture {
+  readonly report: RawIncidentReport;
+  readonly expectedClusterKey: string;
+}
+
+export interface TrackingEvaluation {
+  readonly totalReports: number;
+  readonly excludedReportCount: number;
+  readonly duplicateCount: number;
+  readonly falseMergeCount: number;
+  readonly duplicateRate: number;
+  readonly falseMergeRate: number;
+}
+
+export function evaluateTrackingFixtures(fixtures: readonly TrackingFixture[]): TrackingEvaluation {
+  const tracker = new IncidentTracker();
+  const clusterToIncidents = new Map<string, Set<IncidentId>>();
+  const incidentToClusters = new Map<IncidentId, Set<string>>();
+  let excludedReportCount = 0;
+
+  for (const fixture of fixtures) {
+    const res = tracker.ingestReport(fixture.report);
+    if (!res.incident) {
+      excludedReportCount += 1;
+      continue;
+    }
+    const incId = res.incident.id;
+
+    let incSet = clusterToIncidents.get(fixture.expectedClusterKey);
+    if (!incSet) {
+      incSet = new Set();
+      clusterToIncidents.set(fixture.expectedClusterKey, incSet);
+    }
+    incSet.add(incId);
+
+    let clusterSet = incidentToClusters.get(incId);
+    if (!clusterSet) {
+      clusterSet = new Set();
+      incidentToClusters.set(incId, clusterSet);
+    }
+    clusterSet.add(fixture.expectedClusterKey);
+  }
+
+  let duplicateCount = 0;
+  for (const incSet of clusterToIncidents.values()) {
+    if (incSet.size > 1) duplicateCount += incSet.size - 1;
+  }
+
+  let falseMergeCount = 0;
+  for (const clusterSet of incidentToClusters.values()) {
+    if (clusterSet.size > 1) falseMergeCount += clusterSet.size - 1;
+  }
+
+  const totalClusters = clusterToIncidents.size;
+  return {
+    totalReports: fixtures.length,
+    excludedReportCount,
+    duplicateCount,
+    falseMergeCount,
+    duplicateRate: totalClusters === 0 ? 0 : duplicateCount / totalClusters,
+    falseMergeRate: totalClusters === 0 ? 0 : falseMergeCount / totalClusters,
+  };
+}

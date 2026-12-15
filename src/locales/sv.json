@@ -2362,6 +2362,9 @@
       "retrying": "Försöker igen…",
       "dismiss": "Stäng"
     },
+    "checkoutPendingBanner": {
+      "message": "Vi kunde inte bekräfta din betalning. Om du godkände den startar din plan automatiskt. Om inte, försök igen."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Steg {{current}} av {{total}}",
