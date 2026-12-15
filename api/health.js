@@ -6802,6 +6802,21 @@ function boundedIncidentValue(value) {
 }
 
 /**
+ * Whether this sweep should open Sentry source incidents.
+ *
+ * Preview/development Vercel deployments share Sentry with production but
+ * read deployment-prefixed Redis keys that no seeder fills (#12567).
+ * `isProductionBuild` (`VERCEL=1` && `VERCEL_ENV=production`) is the hosted
+ * production deployment. Non-Vercel runtimes (self-hosted, Railway) have no
+ * prefix and must keep reporting: `RELAY_GATE_MISCONFIGURED` omits off that
+ * build because it is a Vercel tenant-secret fault, not a source incident.
+ */
+function shouldReportSourceIncidents() {
+  const isProductionBuild = process.env.VERCEL === '1' && process.env.VERCEL_ENV === 'production';
+  return process.env.VERCEL !== '1' || isProductionBuild;
+}
+
+/**
  * Report one `<source>:<status>` incident to Sentry with the check fields that
  * say how stale it is and why it fired. Resolves true when Sentry accepted it.
  */
@@ -7571,7 +7586,8 @@ export async function handleHealth(req, ctx, options = {}) {
       previousSignature = result?.[0]?.error ? '' : (result?.[0]?.result ?? '');
       // An unreadable alert record cannot tell a new incident from one already
       // reported, so this sweep opens none and leaves the record for the next.
-      if (Array.isArray(result) && result[1] && !result[1].error
+      if (shouldReportSourceIncidents()
+        && Array.isArray(result) && result[1] && !result[1].error
         && parseAlertedIncidents(result[1].result) !== null) {
         const alertedRaw = result[1].result ?? null;
         const pending = reportableIncidentKeys(pendingIncidentKeys(alertedRaw, diagnostics.sigKeys), checks);

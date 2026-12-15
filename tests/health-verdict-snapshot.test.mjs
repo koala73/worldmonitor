@@ -26,11 +26,17 @@ const {
 const realFetch = globalThis.fetch;
 const realSetTimeout = globalThis.setTimeout;
 const realDateNow = Date.now;
+const INCIDENT_ENV_KEYS = ['VERCEL', 'VERCEL_ENV'];
+const savedIncidentEnv = Object.fromEntries(INCIDENT_ENV_KEYS.map((key) => [key, process.env[key]]));
 
 afterEach(() => {
   globalThis.fetch = realFetch;
   globalThis.setTimeout = realSetTimeout;
   Date.now = realDateNow;
+  for (const key of INCIDENT_ENV_KEYS) {
+    if (savedIncidentEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = savedIncidentEnv[key];
+  }
 });
 
 
@@ -1340,4 +1346,34 @@ test('handleHealth reports each incident until Sentry accepts it, then stays qui
   const retried = await sweep(failed.record);
   assert.deepEqual(retried.captures.map((capture) => capture.tags.health_source), [source], 'the next sweep retries it');
   assert.ok(JSON.parse(retried.record).includes(`${source}:${status}`));
+});
+
+test('handleHealth reports source incidents from a production build, not from preview', async () => {
+  const sweep = async () => {
+    const captures = [];
+    globalThis.fetch = sweepFetch({});
+    const response = await handleHealth(
+      new Request('https://api.worldmonitor.app/api/health?compact=1'),
+      undefined,
+      {
+        captureIncident: async (error, opts) => {
+          captures.push({ message: error.message, ...opts });
+          return true;
+        },
+      },
+    );
+    return { body: await response.json(), captures };
+  };
+
+  process.env.VERCEL = '1';
+  process.env.VERCEL_ENV = 'preview';
+  const preview = await sweep();
+  assert.notEqual(preview.body.dataStatus, 'OK', 'preview still diagnoses empty prefixed keys');
+  assert.equal(preview.captures.length, 0, 'preview must not open production-looking Sentry incidents');
+
+  process.env.VERCEL = '1';
+  process.env.VERCEL_ENV = 'production';
+  const production = await sweep();
+  assert.notEqual(production.body.dataStatus, 'OK');
+  assert.ok(production.captures.length > 0, 'a production build still reports source incidents');
 });
