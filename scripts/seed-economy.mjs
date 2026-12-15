@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 import {
-  loadEnvFile, CHROME_UA, runSeed, writeExtraKeyWithMeta, sleep, resolveProxy, resolveProxyForConnect,
+  loadEnvFile, CHROME_UA, runSeed, readCanonicalValue, writeExtraKeyWithMeta, writeExtraKeyWithMetaAtomically,
+  sleep, resolveProxy, resolveProxyForConnect,
   fredFetchJson, curlFetch, getRedisCredentials, redisCommand, resolveSeedMetaKey,
 } from './_seed-utils.mjs';
 import { easternWallTime, eiaReleaseFor } from './shared/eia-release-calendar.mjs';
@@ -115,75 +116,71 @@ async function fetchEnergyPrices() {
 // ─── EIA Energy Capacity (Solar, Wind, Coal) ───
 
 const CAPACITY_SOURCES = [
-  { code: 'SUN', name: 'Solar' },
-  { code: 'WND', name: 'Wind' },
-  { code: 'COL', name: 'Coal' },
+  { id: 'SOL', energySource: 'SUN', name: 'Solar' },
+  { id: 'WND', energySource: 'WND', name: 'Wind' },
+  { id: 'COL', energySource: 'COL', name: 'Coal' },
 ];
-const COAL_SUBTYPES = ['BIT', 'SUB', 'LIG', 'RC'];
 
-async function fetchCapacityForSource(sourceCode, apiKey, startYear) {
+export async function seedEnergyCapacity() {
+  const apiKey = process.env.EIA_API_KEY;
+  if (!apiKey) throw new Error('Missing EIA_API_KEY');
+  const currentYear = new Date().getUTCFullYear();
   const params = new URLSearchParams({
     api_key: apiKey,
     'data[]': 'capability',
     frequency: 'annual',
-    'facets[energysourceid][]': sourceCode,
-    'sort[0][column]': 'period',
-    'sort[0][direction]': 'desc',
+    'facets[stateId][]': 'US',
+    'facets[producertypeid][]': 'TOT',
+    // Allow for the annual publication lag across New Year.
+    start: String(currentYear - 21),
     length: '5000',
-    start: String(startYear),
   });
+  for (const { id } of CAPACITY_SOURCES) params.append('facets[energysourceid][]', id);
   const resp = await fetch(
     `https://api.eia.gov/v2/electricity/state-electricity-profiles/capability/data/?${params}`,
     { headers: { Accept: 'application/json', 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(15_000) },
   );
-  if (!resp.ok) return new Map();
-  const data = await resp.json();
-  const rows = data.response?.data || [];
-  const yearTotals = new Map();
+  if (!resp.ok) throw new Error(`EIA capacity HTTP ${resp.status}`);
+  const { response } = await resp.json();
+  const rows = response?.data;
+  if (response?.frequency !== 'annual' || !Array.isArray(rows) || !rows.length || Number(response.total) !== rows.length) {
+    throw new Error('Incomplete EIA capacity response');
+  }
+
+  const totals = new Map(CAPACITY_SOURCES.map(({ id }) => [id, new Map()]));
+  let latest = 0;
   for (const row of rows) {
-    if (row.period == null || row.capability == null) continue;
-    const year = parseInt(row.period, 10);
-    if (Number.isNaN(year)) continue;
-    const mw = typeof row.capability === 'number' ? row.capability : parseFloat(String(row.capability));
-    if (!Number.isFinite(mw)) continue;
-    yearTotals.set(year, (yearTotals.get(year) ?? 0) + mw);
-  }
-  return yearTotals;
-}
-
-async function fetchEnergyCapacity() {
-  const apiKey = process.env.EIA_API_KEY;
-  if (!apiKey) throw new Error('Missing EIA_API_KEY');
-  const currentYear = new Date().getFullYear();
-  const startYear = currentYear - 20;
-
-  const series = [];
-  for (const source of CAPACITY_SOURCES) {
-    try {
-      let yearTotals;
-      if (source.code === 'COL') {
-        yearTotals = await fetchCapacityForSource('COL', apiKey, startYear);
-        if (yearTotals.size === 0) {
-          const merged = new Map();
-          for (const sub of COAL_SUBTYPES) {
-            const subMap = await fetchCapacityForSource(sub, apiKey, startYear);
-            for (const [year, mw] of subMap) merged.set(year, (merged.get(year) ?? 0) + mw);
-          }
-          yearTotals = merged;
-        }
-      } else {
-        yearTotals = await fetchCapacityForSource(source.code, apiKey, startYear);
-      }
-      const data = Array.from(yearTotals.entries())
-        .sort(([a], [b]) => a - b)
-        .map(([year, mw]) => ({ year, capacityMw: mw }));
-      series.push({ energySource: source.code, name: source.name, data });
-    } catch (e) {
-      console.warn(`  EIA ${source.code}: ${e.message}`);
+    const years = totals.get(row.energysourceid);
+    const year = Number(row.period);
+    const mw = Number(row.capability);
+    if (!years || row.stateId !== 'US' || row.producertypeid !== 'TOT' || row['capability-units'] !== 'megawatts'
+        || typeof row.period !== 'string' || !/^\d{4}$/.test(row.period) || year < currentYear - 21 || year >= currentYear || years.has(year)
+        || (typeof row.capability !== 'string' && typeof row.capability !== 'number')
+        || !/^\d+(?:\.\d+)?$/.test(row.capability) || !Number.isFinite(mw) || mw <= 0) {
+      throw new Error('Invalid or duplicate EIA capacity observation');
     }
+    years.set(year, mw);
+    latest = Math.max(latest, year);
   }
-  console.log(`  Energy capacity: ${series.length} sources`);
-  return { series };
+
+  const series = CAPACITY_SOURCES.map(({ id, energySource, name }) => {
+    const data = Array.from({ length: 20 }, (_, i) => {
+      const year = latest - 19 + i;
+      const capacityMw = totals.get(id).get(year);
+      if (capacityMw === undefined) throw new Error(`Missing EIA capacity for ${id} in ${year}`);
+      return { year, capacityMw };
+    });
+    return { energySource, name, data };
+  });
+
+  const previous = await readCanonicalValue(KEYS.energyCapacity, { strict: true });
+  if (previous?.series?.some(s => s.data?.some(point => point.year > latest))) {
+    throw new Error('EIA capacity would replace newer history');
+  }
+  await writeExtraKeyWithMetaAtomically({
+    key: KEYS.energyCapacity, data: { series }, ttlSeconds: CAPACITY_TTL, recordCount: series.length,
+  });
+  console.log(`  Energy capacity: ${series.length} sources through ${latest}`);
 }
 
 // ─── Macro Signals (Yahoo, Alternative.me, Mempool) ───
@@ -712,13 +709,12 @@ export async function pollWeeklyEia(now = Date.now()) {
 async function fetchAll() {
   const [energyPrices, energyCapacity, macroSignals, weekly] = await Promise.allSettled([
     fetchEnergyPrices(),
-    fetchEnergyCapacity(),
+    seedEnergyCapacity(),
     fetchMacroSignals(_curlProxyAuth),
     pollWeeklyEia(),
   ]);
 
   const ep = energyPrices.status === 'fulfilled' ? energyPrices.value : null;
-  const ec = energyCapacity.status === 'fulfilled' ? energyCapacity.value : null;
   const ms = macroSignals.status === 'fulfilled' ? macroSignals.value : null;
   if (energyPrices.status === 'rejected') console.warn(`  EnergyPrices failed: ${energyPrices.reason?.message || energyPrices.reason}`);
   if (energyCapacity.status === 'rejected') console.warn(`  EnergyCapacity failed: ${energyCapacity.reason?.message || energyCapacity.reason}`);
@@ -728,8 +724,6 @@ async function fetchAll() {
   if (!ep && !ms) throw new Error('All EIA/macro fetches failed');
 
   // Write secondary keys BEFORE returning (runSeed calls process.exit after primary write)
-  if (ec?.series?.length > 0) await writeExtraKeyWithMeta(KEYS.energyCapacity, ec, CAPACITY_TTL, ec.series.length);
-
   if (ms && !ms.unavailable && ms.totalCount > 0) await writeExtraKeyWithMeta(KEYS.macroSignals, ms, MACRO_TTL, ms.totalCount ?? 0);
 
   return ep || { prices: [] };
