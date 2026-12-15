@@ -77,7 +77,7 @@ export function getLastCableIncident(cableId: string) {
   const record = cachedResponse.cables[cableId];
   if (snapshot > Date.now() || Date.now() - snapshot >= HISTORY_MS || !record || !['fault', 'degraded'].includes(record.status)) return;
   const evidence = record.evidence.find(e => e.source === 'NGA' && Date.parse(e.ts) > 0 && Date.parse(e.ts) <= snapshot);
-  if (evidence) return { ...evidence, expiresAt: snapshot + CABLE_HEALTH_MAX_AGE_MS };
+  if (evidence) return { ...evidence, expiresAt: snapshot + CABLE_HEALTH_MAX_AGE_MS, historyUntil: snapshot + HISTORY_MS };
 }
 
 function retainedResponse(): CableHealthResponse | null {

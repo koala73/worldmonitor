@@ -6,11 +6,12 @@ const AARNET = 'https://status.aarnet.edu.au';
 const CURRENT_MS = 90 * 60_000;
 const HISTORY_MS = 90 * 86_400_000;
 
-interface CableObservation {
+export interface CableObservation {
   source: 'AARNet' | 'IODA' | 'Cloudflare Radar';
   summary: string;
   observedAt: number;
   expiresAt: number;
+  historyUntil?: number;
   url?: string;
 }
 
@@ -46,7 +47,7 @@ function operatorNotices(cable: UnderseaCable, feed: unknown, now: number): Cabl
         if ((latest.get(origin)?.observedAt ?? 0) >= observedAt) continue;
         latest.set(origin, {
           source: 'AARNet', summary: line.trim().slice(0, 240), observedAt,
-          expiresAt: Math.min(observedAt + CURRENT_MS, resolved),
+          expiresAt: Math.min(observedAt + CURRENT_MS, resolved), historyUntil: observedAt + HISTORY_MS,
           url: `${AARNET}/incidents/${entry.id}`,
         });
       }
@@ -77,19 +78,14 @@ function connectivityEvidence(
   return result.filter(e => Number.isFinite(e.observedAt) && e.observedAt > 0 && e.observedAt <= now && now < e.expiresAt);
 }
 
-export async function fetchCableEvidence(cable: UnderseaCable): Promise<CableObservation[]> {
-  if (!cable.landingPoints?.length) return [];
-  const [operator, ioda, radar] = await Promise.allSettled([
+export async function fetchCableEvidence(cable: UnderseaCable, show: (item: CableObservation) => void): Promise<void> {
+  if (!cable.landingPoints?.length) return;
+  await Promise.allSettled([
     routes(cable).length ? fetch(`${AARNET}/api/v2/incidents.json`, {
       credentials: 'omit', signal: AbortSignal.timeout(6000),
-    }).then(r => r.ok ? r.json() : null) : null,
-    fetchInternetConnectivity(),
-    fetchOutageReports(),
+    }).then(r => r.ok ? r.json() : null)
+      .then(feed => operatorNotices(cable, feed, Date.now()).forEach(show)) : null,
+    fetchInternetConnectivity().then(data => connectivityEvidence(cable, data.countries, [], Date.now()).forEach(show)),
+    fetchOutageReports().then(reports => connectivityEvidence(cable, [], reports, Date.now()).forEach(show)),
   ]);
-  const now = Date.now();
-  return [
-    ...operatorNotices(cable, operator.status === 'fulfilled' ? operator.value : null, now),
-    ...connectivityEvidence(cable, ioda.status === 'fulfilled' ? ioda.value.countries : [],
-      radar.status === 'fulfilled' ? radar.value : [], now),
-  ];
 }

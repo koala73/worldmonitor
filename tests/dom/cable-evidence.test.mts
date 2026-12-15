@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { UNDERSEA_CABLES } from '@/config/geo-map';
-import { fetchCableEvidence } from '@/services/cable-evidence';
+import { fetchCableEvidence, type CableObservation } from '@/services/cable-evidence';
 import { fetchCableActivity } from '@/services/cable-activity';
 import { getCableHealthMap } from '@/services/cable-health';
 import { MapPopup } from '@/components/MapPopup';
@@ -37,9 +37,14 @@ it('keeps route history apart from unavailable NGA activity and health, then exp
   feeds.nga.mockResolvedValue({ dataAvailable: false, warnings: [] });
   expect(await fetchCableActivity()).toEqual({ dataAvailable: false, advisories: [], repairShips: [] });
   feeds.ioda.mockResolvedValue({ countries: [{ countryCode: 'SG', bgp: { latestAt: now - ttl + 100, band: 'outage' } }] });
-  feeds.radar.mockRejectedValue(new Error('offline'));
+  feeds.radar.mockReturnValue(new Promise(() => {}));
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(notice([update(now - ttl), update(now + 1), update(now - ttl - 1)]))));
   if (!i18nEngine.isInitialized) i18nEngine.init({ lng: 'en', resources: { en: en as Record<string, unknown> } });
+  const service = await import('@/services/cable-health');
+  const history = vi.spyOn(service, 'getLastCableIncident').mockReturnValue({
+    source: 'NGA', summary: 'Previous incident', ts: new Date(now - 86_400_000).toISOString(),
+    expiresAt: now - 86_400_000 + ttl, historyUntil: now + 100,
+  });
   const popup = new MapPopup(document.body);
   try {
     popup.show({ type: 'cable', data: cable, x: 10, y: 20 });
@@ -50,12 +55,19 @@ it('keeps route history apart from unavailable NGA activity and health, then exp
     expect(view.textContent).toContain('2026-12-15 08:30 UTC');
     expect(view.textContent).toContain('IODA');
     expect(view.querySelector('a')?.href).toBe('https://status.aarnet.edu.au/incidents/hw7m3sqmk63l');
+    expect(view.textContent).toContain('Previous incident');
     vi.advanceTimersByTime(100);
+    expect(view.textContent).not.toContain('Previous incident');
     expect(view.textContent).not.toContain('IODA');
     expect(view.textContent).toContain('AARNet');
     expect(getCableHealthMap()).toEqual({});
+    vi.advanceTimersByTime(90 * 86_400_000 - ttl - 101);
+    expect(view.textContent).toContain('AARNet');
+    vi.advanceTimersByTime(1);
+    expect(view.textContent).not.toContain('AARNet');
   } finally {
     popup.hide();
+    history.mockRestore();
   }
 });
 
@@ -67,8 +79,10 @@ it('matches only dated route lines and never promotes an operator update to a fa
   ]))));
   feeds.ioda.mockResolvedValue({ countries: [] });
   feeds.radar.mockResolvedValue([]);
-  expect(await fetchCableEvidence(cable)).toEqual([{
-    source: 'AARNet', summary: update(now).body, observedAt: now - 1, expiresAt: now - 1 + ttl,
+  const rows: CableObservation[] = [];
+  await fetchCableEvidence(cable, row => rows.push(row));
+  expect(rows).toEqual([{
+    source: 'AARNet', summary: update(now).body, observedAt: now - 1, expiresAt: now - 1 + ttl, historyUntil: now - 1 + 90 * 86_400_000,
     url: 'https://status.aarnet.edu.au/incidents/hw7m3sqmk63l',
   }]);
 });
@@ -80,7 +94,9 @@ it('uses original Radar detection time and excludes closed, stale, unrelated and
   const event = { country: 'Singapore', title: 'Internet disruption', categories: ['Cloudflare Radar'], detectedAt: now, endedAt: 0 };
   feeds.radar.mockResolvedValue([event, { ...event, endedAt: now }, { ...event, detectedAt: 0 },
     { ...event, country: 'France' }, { ...event, detectedAt: now - ttl }, { ...event, detectedAt: now + 1 }]);
-  expect(await fetchCableEvidence(cable)).toEqual([{
+  const rows: CableObservation[] = [];
+  await fetchCableEvidence(cable, row => rows.push(row));
+  expect(rows).toEqual([{
     source: 'Cloudflare Radar', summary: event.title, observedAt: now, expiresAt: now + ttl,
   }]);
 });

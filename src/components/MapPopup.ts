@@ -50,6 +50,7 @@ import { getWingbitsLiveFlight } from '@/services/wingbits';
 import { isFeatureAvailable } from '@/services/runtime-config';
 import { getNaturalEventIcon } from '@/services/eonet';
 import { getHotspotEscalation, getEscalationChange24h } from '@/services/hotspot-escalation';
+import type { CableObservation } from '@/services/cable-evidence';
 import { getCableHealthRecord, getLastCableIncident } from '@/services/cable-health';
 import { nameToCountryCode } from '@/services/country-geometry';
 import { sparkline } from '@/utils/sparkline';
@@ -2691,10 +2692,12 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     if (!section) return;
     const last = getLastCableIncident(cable.id);
     const utc = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
-    const add = (label: string, source: string, summary: string, observed: number, expires: number, url?: string) => {
+    const add = (item: Omit<CableObservation, 'source'> & { source: string }) => {
+      if (this.popup !== popup) return;
+      const { source, summary, observedAt, expiresAt, historyUntil, url } = item;
+      const row = document.createElement('div');
       const heading = document.createElement('span');
       heading.className = 'section-label';
-      heading.textContent = label;
       const provider = document.createElement(url ? 'a' : 'strong');
       if (provider instanceof HTMLAnchorElement && url) {
         provider.href = url;
@@ -2706,37 +2709,33 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
       text.className = 'popup-description';
       text.append(provider, ' · ', summary);
       const dates = document.createElement('small');
-      const stamp = (expired: boolean) => {
-        dates.textContent = utc(observed) + ' · ' + t(expired ? 'popups.expired' : 'popups.expires') + ' ' + utc(expires);
+      const refresh = () => {
+        const now = Date.now();
+        const expired = now >= expiresAt;
+        const deadline = expired ? historyUntil : expiresAt;
+        if (!deadline || now >= deadline) {
+          row.remove();
+          section.hidden = !section.childElementCount;
+          return;
+        }
+        heading.textContent = source === 'NGA' ? t('popups.cable.history')
+          : source !== 'AARNet' ? t('popups.cable.countryContext')
+          : expired ? t('popups.cable.routeHistory') : t('popups.cable.routeNotice');
+        dates.textContent = utc(observedAt) + ' · ' + t(expired ? 'popups.expired' : 'popups.expires') + ' ' + utc(expiresAt);
+        // A 90-day history window exceeds the browser's signed 32-bit timer limit.
+        this.cableExpiryTimers.push(window.setTimeout(refresh, Math.min(deadline - now, 2_147_483_647)));
       };
-      const remaining = expires - Date.now();
-      stamp(remaining <= 0);
-      if (remaining > 0) {
-        this.cableExpiryTimers.push(window.setTimeout(() => {
-          if (source === 'AARNet') {
-            heading.textContent = t('popups.cable.routeHistory');
-            stamp(true);
-          } else {
-            heading.remove();
-            text.remove();
-            dates.remove();
-          }
-        }, remaining));
-      }
+      row.append(heading, text, dates);
       section.hidden = false;
-      section.append(heading, text, dates);
+      if (source === 'AARNet') section.prepend(row);
+      else section.append(row);
+      refresh();
+      if (!this.isMobileSheet && popup.isConnected) this.clampPopupToViewport();
     };
-    if (last) add(t('popups.cable.history'), last.source, last.summary, Date.parse(last.ts), last.expiresAt);
+    if (last) add({ ...last, observedAt: Date.parse(last.ts) });
     try {
       const { fetchCableEvidence } = await import('@/services/cable-evidence');
-      const observations = await fetchCableEvidence(cable);
-      if (this.popup !== popup) return;
-      for (const e of observations) {
-        const label = e.source !== 'AARNet' ? t('popups.cable.countryContext')
-          : e.expiresAt <= Date.now() ? t('popups.cable.routeHistory') : t('popups.cable.routeNotice');
-        add(label, e.source, e.summary, e.observedAt, e.expiresAt, e.url);
-      }
-      if (!section.hidden && !this.isMobileSheet) this.clampPopupToViewport();
+      if (this.popup === popup) await fetchCableEvidence(cable, add);
     } catch {
       // Independent sources cannot change the cable status.
     }
