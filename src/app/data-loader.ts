@@ -915,13 +915,17 @@ export class DataLoaderManager implements AppModule {
         if (this.digestBreaker.state === 'closed') {
           resp = await retryDegradedDigest(initial, signal, async () => {
             if (isPageUnloading() || navigator.onLine === false || this.digestCacheKey() !== requestKey) return initial;
+            // Count a retry only once the wait and cancellation checks pass.
+            firstFailure = {
+              error: new DigestHttpError(initial), deadlineExpired: false,
+              phase: 'response', cfRay: digestCfRay(initial),
+            };
             return read();
           });
         }
       }
       phase = 'response';
-      const ray = resp.headers?.get?.('CF-Ray');
-      if (ray && /^[0-9a-f]{16}(?:-[a-z]{3})?$/i.test(ray)) cfRay = ray;
+      cfRay = digestCfRay(resp);
       if (!resp.ok) throw new DigestHttpError(resp);
       const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
       const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== requestLanguage);
@@ -6256,6 +6260,11 @@ export class DataLoaderManager implements AppModule {
 }
 
 export type DigestFetchFailureKind = 'timeout' | 'http-5xx' | 'http-4xx' | 'empty-body' | 'network' | 'other';
+
+function digestCfRay(response: Response): string | undefined {
+  const ray = response.headers?.get?.('CF-Ray');
+  return ray && /^[0-9a-f]{16}(?:-[a-z]{3})?$/i.test(ray) ? ray : undefined;
+}
 
 interface DigestFetchFailure {
   error: unknown;

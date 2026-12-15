@@ -920,13 +920,13 @@ describe('digest coverage follows the selected browser response', () => {
 
       it.each([200, 503])('waits five seconds for a degraded limiter and stops after the retry returns %i', async (status) => {
         const { internal } = await makeLoader();
-        const degraded = () => new Response(null, {
-          status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' },
+        const degraded = (ray: string) => new Response(null, {
+          status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5', 'CF-Ray': ray },
         });
         const fresh = digest('complete', 3);
         const fetch = vi.mocked(globalThis.fetch)
-          .mockResolvedValueOnce(degraded())
-          .mockResolvedValueOnce(status === 200 ? Response.json(fresh) : degraded());
+          .mockResolvedValueOnce(degraded('0123456789abcdef-LHR'))
+          .mockResolvedValueOnce(status === 200 ? Response.json(fresh) : degraded('fedcba9876543210-IAD'));
         vi.useFakeTimers();
         try {
           const pending = internal.tryFetchDigest();
@@ -937,6 +937,18 @@ describe('digest coverage follows the selected browser response', () => {
           expect(fetch).toHaveBeenCalledTimes(2);
           expect(fetch.mock.calls[1]![0]).toBe(fetch.mock.calls[0]![0]);
           expect(fetch.mock.calls[1]![1]?.credentials).toBe('omit');
+          if (status === 200) {
+            expect(mocks.track).toHaveBeenCalledWith('news-digest-degraded', expect.objectContaining({
+              outcome: 'recovered', failure: 'http-5xx',
+            }));
+          } else {
+            expect(captured()[0]!.ctx.tags).toMatchObject({
+              'digest.retry': 'failed', 'digest.retry.failure': 'http-5xx',
+            });
+            expect(captured()[0]!.ctx.extra).toMatchObject({
+              cfRay: '0123456789abcdef-LHR', retryCfRay: 'fedcba9876543210-IAD',
+            });
+          }
         } finally {
           vi.useRealTimers();
         }
@@ -955,6 +967,7 @@ describe('digest coverage follows the selected browser response', () => {
           await vi.advanceTimersByTimeAsync(4900);
           await pending;
           expect(fetch).toHaveBeenCalledTimes(1);
+          expect(captured()[0]!.ctx.tags).toMatchObject({ 'digest.retry': 'none' });
         } finally {
           vi.useRealTimers();
         }
