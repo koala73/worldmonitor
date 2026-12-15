@@ -1,3 +1,4 @@
+import { bindIncidentAccess } from './_shared/incident-access';
 import { bindAdmittedCallerIpKey, consumeSubRequestAdmission } from './_shared/sub-request-admission';
 import { bindCountryHistoryAccess, countryHistoryDays } from './_shared/country-history-access';
 import { hasCurrentEntitlementCoverage } from './_shared/entitlement-coverage';
@@ -458,6 +459,9 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/news/v1/list-country-headlines': 'fast',
   '/api/news/v1/list-media-perspective': 'fast',
   '/api/news/v1/list-news-pool': 'fast',
+  '/api/incidents/v1/list-incidents': 'no-store',
+  '/api/incidents/v1/list-incident-changes': 'no-store',
+  '/api/incidents/v1/get-incident-coverage': 'fast',
   // Account-private: one user's delivered alerts must never enter a shared cache.
   '/api/news/v1/list-sent-alerts': 'no-store',
   // #9796: cached feed rows for a panel's enabled sources below the category cap.
@@ -2895,6 +2899,18 @@ export function createDomainGateway(
       : request;
     if (subRequestAdmission.status === 'admitted' && subRequestAdmission.callerIpKey) {
       bindAdmittedCallerIpKey(requestForHandler, subRequestAdmission.callerIpKey);
+    }
+    if (pathname.startsWith('/api/incidents/v1/')) {
+      const principal = rateLimitPrincipalUserId ?? sessionUserId;
+      const tier = isEnterpriseAuth ? 3 : usage.tier ?? (principal && isTierGated ? 1 : 0);
+      if (principal || isEnterpriseAuth) {
+        const principalScope = isEnterpriseAuth ? `enterprise:${hashKeySync(enterpriseCredential)}` : `user:${principal}`;
+        bindIncidentAccess(requestForHandler, {
+          tier,
+          commercialRedistributionAllowed: isEnterpriseAuth || tier >= 2,
+          principalScope,
+        });
+      }
     }
     if (isCountryHistoryRpc) {
       const userId = sessionUserId ?? usage.sessionUserId;

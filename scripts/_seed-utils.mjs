@@ -527,6 +527,27 @@ export const SEED_LOCK_FENCED_SET_SCRIPT = [
   "return {1, ''}",
 ].join('\n');
 
+export const SEED_LOCK_FENCED_PAIR_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  "if current ~= ARGV[1] then return {0, current or ''} end",
+  "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
+  "redis.call('MSET', KEYS[2], ARGV[3], KEYS[3], ARGV[4])",
+  "redis.call('EXPIRE', KEYS[2], ARGV[5])",
+  "redis.call('EXPIRE', KEYS[3], ARGV[5])",
+  "return {1, ''}",
+].join('\n');
+
+export async function publishFencedPair({ lockFence, canonicalKey, payload, ttlSeconds }, extraKey, extraPayload) {
+  if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds <= 0) throw new Error('Invalid paired publication TTL');
+  const { lockKey, runId, ttlMs } = lockFence;
+  const { url, token } = getRedisCredentials();
+  const reply = await redisCommand(url, token, [
+    'EVAL', SEED_LOCK_FENCED_PAIR_SCRIPT, 3, lockKey, canonicalKey, extraKey,
+    runId, ttlMs, payload, extraPayload, ttlSeconds,
+  ], { timeoutMs: 10_000 });
+  assertFenceReply(reply, lockKey);
+}
+
 export class SeedLockLostError extends Error {
   constructor(lockKey, holder) {
     super(holder
@@ -683,10 +704,10 @@ export async function atomicPublish(canonicalKey, data, validateFn, ttlSeconds, 
   return await withRetry(
     async () => {
       if (options.publishAtomically) {
-        // A custom atomic publisher owns its Redis writes, so the fence can
-        // only be checked (and the lease renewed) just before it runs.
+        // Renew before staging. Custom publishers can fence their final write in Redis.
         if (options.lockFence) await options.lockFence.renew();
         await options.publishAtomically({
+          lockFence: options.lockFence,
           canonicalKey,
           payload,
           payloadValue,

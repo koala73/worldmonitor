@@ -641,6 +641,10 @@
                   {
                     "group": "Investigations",
                     "openapi": "api/InvestigationsService.openapi.yaml"
+                  },
+                  {
+                    "group": "Incidents",
+                    "openapi": "api/IncidentsService.openapi.yaml"
                   }
                 ]
               }
@@ -1302,6 +1306,10 @@
                   {
                     "group": "调查",
                     "openapi": "api/InvestigationsService.openapi.yaml"
+                  },
+                  {
+                    "group": "公共安全事件",
+                    "openapi": "api/IncidentsService.openapi.yaml"
                   }
                 ]
               }

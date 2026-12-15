@@ -2725,6 +2725,16 @@
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
   },
   {
+    "entry": "scripts/seed-public-safety-incidents.mjs",
+    "deployMode": "nixpacks-root-repo",
+    "lifecycle": "planned",
+    "service": "seed-public-safety-incidents",
+    "startCommand": "node scripts/seed-public-safety-incidents.mjs",
+    "requiredEnv": ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+    "cronSchedule": "10,40 * * * *",
+    "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-added-after-this-snapshot"
+  },
+  {
     "entry": "scripts/seed-weather-alerts.mjs",
     "deployMode": "nixpacks-root-repo",
     "lifecycle": "planned",

@@ -1066,6 +1066,7 @@ describe('planned Railway service lifecycle', () => {
       // `node seed-media-framing.mjs` on cron */30 * * * * with
       // OPENROUTER_API_KEY. Leaving it planned would exempt a live cron from
       // the watch-path and deploy-drift checks.
+      'seed-public-safety-incidents',
       'seed-service-statuses',
       // seed-ukmto-incidents (#9832) is deliberately ABSENT now: service
       // fa702bee-b70c-44de-9aca-9cea889e89fb runs
