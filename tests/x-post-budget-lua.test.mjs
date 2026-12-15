@@ -915,6 +915,37 @@ describe('X Post budget key scope', () => {
     assert.deepEqual(redis.store, committed);
   });
 
+  it('ignores a delayed first admission that reaches Redis after the retry settled', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    let delayed = null;
+    const budget = createXPostBudget({
+      ...X_SHARED_COVERAGE_MODEL,
+      now: () => nowMs,
+      idFactory: () => 'delayed',
+      evalCommand: async (script, keys, args) => {
+        if (script === RESERVE_LUA && !delayed) {
+          delayed = () => runScript(script, keys, args, redis, 6);
+          return null;
+        }
+        return runScript(script, keys, args, redis, 6);
+      },
+    });
+    const outcome = await budget.withReturnedPosts({
+      consumer: 'company-monitoring',
+      operation: 'search',
+      requestedPosts: 10,
+      execute: async () => ({ response: { ok: true, status: 200 }, body: { data: [{}, {}] } }),
+    });
+    assert.equal(outcome.completed, true);
+    const settled = new Map(redis.store);
+    assert.equal(settled.get(DAY_KEY), '2');
+
+    const late = delayed();
+    assert.deepEqual([late[0], late[3]], [0, 3]);
+    assert.deepEqual(redis.store, settled, 'no second charge and the settlement record survives');
+  });
+
   it('keeps every producer admissible on the day the larger model deploys', async () => {
     const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
     const redis = makeRedis({

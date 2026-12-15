@@ -77,6 +77,7 @@ function assertXPostBudgetAdmission(url, admission) {
 // A lost Redis reply is different: X has not been called yet. Repeating RESERVE
 // with the same reservation id returns the committed admission unchanged, so
 // the caller can ask again without charging twice or losing the slot.
+// A delayed first call that arrives after settlement is refused unchanged.
 const RESERVE_LUA = [
   'local requested = tonumber(ARGV[1])',
   'local coverageTotal = tonumber(ARGV[2]) or 0',
@@ -92,7 +93,9 @@ const RESERVE_LUA = [
   'local coverageRaw = redis.call("get", KEYS[5])',
   'local coverageHeld = tonumber(coverageRaw or "0") or 0',
   'local coverageModelRaw = redis.call("get", KEYS[9])',
-  'local isReplay = redis.call("get", KEYS[3]) == ARGV[1]',
+  'local ownReservation = redis.call("get", KEYS[3])',
+  'if ownReservation ~= false and string.match(ownReservation, "^settled:") then return {0, dayUsed, monthUsed, 3, coverageHeld, ""} end',
+  'local isReplay = ownReservation == ARGV[1]',
   'if hasReceipt and not isReplay then',
   '  local pendingReceipt = redis.call("get", KEYS[7])',
   '  if pendingReceipt ~= false then return {0, dayUsed, monthUsed, 4, coverageHeld, pendingReceipt} end',
