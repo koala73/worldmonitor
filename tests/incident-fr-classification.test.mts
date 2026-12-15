@@ -30,6 +30,12 @@ it('recognizes independent French accounts of violence without requiring fusilla
   }
 });
 
+it('excludes court dates and proposed openings without losing current incidents', () => {
+  assert.equal(classify('Attentat déjoué à Saint-Étienne : trois hommes seront jugés en 2027 à Paris').inclusion.reportKind, 'historical_reference');
+  assert.equal(classify('Lyon. Et si l’Office du tourisme revenait dans le quartier ? Ce projet pourrait voir le jour', 'Il pourrait ouvrir au musée Gadagne').inclusion.included, false);
+  assert.equal(classify('Lyon. Incendie au musée : un projet de réouverture pourrait voir le jour').inclusion.included, true);
+});
+
 it('distinguishes harbour and building fires from forest fires', () => {
   for (const title of [
     'Hyères. Plusieurs bateaux détruits par les flammes dans le port',

@@ -510,6 +510,39 @@ test('unchanged inputs reprocess stale location and class once, keeping the inci
   assert.deepEqual(stable.store.incidents, fixed.store.incidents);
 });
 
+test('road direction does not override the commune named at the accident site', async () => {
+  const { store } = await produceIncidents(reader([{ ...report,
+    title: "Guémar. Jusqu'à 10 km de bouchons sur la RD83 après un accident",
+    permittedSnippet: 'Accident au niveau de la commune de Guémar, dans le sens Colmar vers Strasbourg.',
+    rights: { ...report.rights, snippetAllowed: true, maxSnippetChars: 240 },
+  }]), now);
+  assert.equal(store.incidents[0].location.label, 'Guémar');
+});
+
+test('ICI local assault advances freshness while newer unrelated news does not', async () => {
+  const sourceId = 'ICI (France Bleu)';
+  const rows = ["Nantes : la présidente de l'université agressée en centre-ville par un individu masqué",
+    'Euro de handball : les Bleues arrachent le nul'].map((title, i) => ({ ...report, sourceId, title,
+    reportId: 'ici:' + i, canonicalUrl: 'https://www.ici.fr/' + i, sourcePublishedAt: now - (2 - i) * hour, ingestedAt: now }));
+  const { store } = await produceIncidents(reader(rows, null, [], { sources: [sourceId] }), now);
+  assert.equal(store.contentBySource[sourceId]?.publishedAt, now - 2 * hour);
+  assert.deepEqual(store.incidents.map(x => [x.location.label, x.incidentClass]), [['Nantes', 'security_threat']]);
+});
+
+test('late shooting updates require matching district and victim evidence within a day', async () => {
+  const first = 'Des coups de feu dans le 10e arrondissement de Paris, un policier touché par balle';
+  for (const [district, victim, delay, count] of [
+    ['Xe', 'policier blessé', 19, 1], ['XIe', 'policier blessé', 19, 2],
+    ['Xe', 'passant blessé', 19, 2], ['Xe', 'policier blessé', 25, 2],
+  ]) {
+    const rows = [first, 'Un homme ouvre le feu dans le ' + district + ' arrondissement de Paris : ' + victim]
+      .map((title, i) => ({ ...report, title, reportId: 'case:' + i, canonicalUrl: report.canonicalUrl + i,
+        sourcePublishedAt: now - (1 - i) * delay * hour, ingestedAt: now - (1 - i) * delay * hour }));
+    const { store } = await produceIncidents(reader(rows), now);
+    assert.equal(store.incidents.length, count, rows[1].title);
+  }
+});
+
 test('French replay groups independent reports without merging other events or nearby communes', async () => {
   const sources = ['Ouest-France', 'Le Progrès'];
   const rows = [

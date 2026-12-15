@@ -312,6 +312,16 @@ function securitySubjects(text: string): string[] {
   return subjects;
 }
 
+const ROMAN_DISTRICTS = 'i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx'.split(' ');
+
+function officerShootingDistrict(title: string): number {
+  const district = title.match(/\b(\d{1,2}|[ivx]{1,5})(?:er|e|eme) arrondissement\b/)?.[1];
+  if (!district || !/\bpolicier(?:e)? (?:blesse|touche)e?\b/.test(title) ||
+      !securitySubjects(title).includes('shooting')) return 0;
+  const number = Number(district) || ROMAN_DISTRICTS.indexOf(district) + 1;
+  return number <= ROMAN_DISTRICTS.length ? number : 0;
+}
+
 function reportSubjects(title: string, summary?: string): string[] {
   const subjects = securitySubjects(title);
   return subjects.length || !summary ? subjects : securitySubjects(normalizeIncidentText(summary));
@@ -723,7 +733,20 @@ export class IncidentTracker {
 
         // Lineage is in intake order. Match by publication within the strongest tier.
         const existingTime = this.incidentMatchTime.get(id) ?? computeIncidentMatchTime(inc);
-        if (Math.abs(incomingTime - existingTime) > MATCH_TIME_WINDOW_MS) continue;
+        const gap = Math.abs(incomingTime - existingTime);
+        if (gap > MATCH_TIME_WINDOW_MS) {
+          // A next-day account may arrive after the normal cutoff. Require the
+          // same district and victim, and never override explicit event times.
+          if (gap > 24 * 60 * 60 * 1000 || report.occurredAt != null || inc.timestamps.occurredAt != null ||
+              isCorrectionOrDenial || classified.isLowConfidenceSignal || classified.lifecycleSignal !== 'active' ||
+              classified.incidentClass !== 'security_threat' || inc.incidentClass !== 'security_threat' ||
+              location.precision !== 'locality' || location.countryCode !== 'FR' ||
+              inc.location.precision !== 'locality' || !location.adminCodes.inseeCode ||
+              location.adminCodes.inseeCode !== inc.location.adminCodes.inseeCode) continue;
+          const district = officerShootingDistrict(normalizeIncidentText(report.title));
+          if (!district || !inc.sources.some(s => !s.isLowConfidenceSignal && s.reportKind === 'current_incident' &&
+            officerShootingDistrict(normalizeIncidentText(s.originalTitle)) === district)) continue;
+        }
 
         if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
 

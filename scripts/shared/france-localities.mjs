@@ -40,6 +40,8 @@ const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord
 
 export function stripNearbyCities(text) {
   return text.replace(NEARBY, ' ')
+    // Traffic direction identifies route endpoints, not the accident site.
+    .replace(/\bdans le sens \p{Lu}[\p{L}’'-]* vers \p{Lu}[\p{L}’'-]*/gu, ' ')
     // A relative's place of refuge is not evidence of the incident site.
     .replace(/\b(?:sa famille|ses enfants|sa femme|sa fille|son fils|ses proches) (?:est |sont )?à l['’]abri (?:en|à) \p{Lu}[\p{L}’'-]*/gu, ' ')
     // The cities expanding a line acronym describe its route, not a derailment site.

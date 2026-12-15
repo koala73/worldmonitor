@@ -57,9 +57,9 @@ const FRENCH_FULL_DATE_RE =
 
 // Apply these to headlines only. Excerpts often describe a previous event.
 const FRENCH_FOLLOWUP_RE =
-  /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
+  /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|ser(?:a|ont) jugee?s?|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
 const FRENCH_VIOLENCE_RE =
-  /\b(?:coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|(?:blesse|touche|tue)e?s? par balles?|blesse .{1,40} par balles?|tirs? (?:au fusil|contre (?:les|des) policiers)|braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?|coups? de couteau|a l'arme blanche|poignardee?s?|(?:policiers?|pompiers?|gendarmes?|agents?|passants?|homme|femme) (?:ont ete |a ete )?agressee?s?)\b/;
+  /\b(?:coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|(?:blesse|touche|tue)e?s? par balles?|blesse .{1,40} par balles?|tirs? (?:au fusil|contre (?:les|des) policiers)|braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?|coups? de couteau|a l'arme blanche|poignardee?s?|(?:policiers?|pompiers?|gendarmes?|agents?|passants?|homme|femme) (?:ont ete |a ete )?agressee?s?|agressee?s? (?:en (?:plein )?centre-ville|dans la rue|par un individu))\b/;
 const FRENCH_FIRE_RE =
   /\b(?:incendie criminel|(?:incendie|feu) (?:ravage|detruit|embrase|se declare)|feu de (?:bateaux?|navires?|maison|garage|voiture)|(?:prend|prennent|pris) feu|(?:devoree?s?|detruite?s?|ravagee?s?|embrasee?s?) par les flammes|en flammes)\b/;
 const FRENCH_FIRE_SITE_RE =
@@ -540,6 +540,9 @@ export function classifyReport(
     (/\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?|prives? de courant)\b/.test(title) ||
       (impact.disruptedServices.length > 0 && !FRENCH_WEATHER_BACKGROUND_RE.test(beforeRecovery) &&
         /\b(?:fermeture|fermee?s?|coupee?s?|interrompue?s?)\b/.test(beforeRecovery)));
+  // A proposed opening can mention a venue and a district without disrupting either.
+  const proposedOpening = /\b(?:projet .{0,40}pourrait voir le jour|pourrait ouvrir ses portes)\b/.test(normText) &&
+    !/\b(?:incendie|accident|evacuation|evacuee?s?|fermeture|fermee?s?|blesses?|morts?)\b/.test(title);
   const medicalTransfer = /\bmalaise\b/.test(title) &&
     /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);
   let inclusion: InclusionDecision;
@@ -594,7 +597,8 @@ export function classifyReport(
   } else if (
     (incidentClass === 'hazard_weather' && !observedWeatherImpact && FRENCH_WEATHER_BACKGROUND_RE.test(title) &&
       !/\b(?:vigilance|alerte)\b/.test(title)) ||
-    (incidentClass === 'unknown' && (combined !== normText || medicalTransfer || /\b(?:fermee? administrativement|quels numeros appeler|comment .{0,40}prepare|accuse d.avoir|depuis deux mois)\b/.test(title)))
+    (incidentClass === 'unknown' && (combined !== normText || medicalTransfer || proposedOpening ||
+      /\b(?:fermee? administrativement|quels numeros appeler|comment .{0,40}prepare|accuse d.avoir|depuis deux mois)\b/.test(title)))
   ) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Background coverage without an active public-safety event.' };
   } else if (PLANNED_ACTION_RE.test(normText) ||
