@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
-import { orderRegionalEnergySections, REGIONAL_ENERGY_LEAD_GROUP_SIZE } from '../scripts/_regional-energy-order.mjs';
+import { regionalEnergyBackoff, orderRegionalEnergySections, REGIONAL_ENERGY_LEAD_GROUP_SIZE } from '../scripts/_regional-energy-order.mjs';
 import { claimBundleTurn, acknowledgeBundleTurn } from '../scripts/_bundle-turn.mjs';
 import { extractBundleSections } from './helpers/bundle-section-parser.mjs';
 import { sectionWorstCaseMs, BUNDLE_PREFLIGHT_HEADROOM_MS } from '../scripts/_bundle-runner.mjs';
@@ -489,5 +489,45 @@ describe('ANP workbook bounds', () => {
     // The sheet has no ANP header, so a bounded read ends in that parser error.
     assert.equal(child.status, 0, child.stderr.slice(-400));
     assert.match(child.stderr, /Missing ANP price header/);
+  });
+});
+
+describe('regional energy failure backoff', () => {
+  const minute = 60_000;
+  const now = Date.UTC(2026, 11, 15);
+  const fetchedAt = now - 20 * 60 * minute;
+  const seed = { fetchedAt, newestItemAt: fetchedAt, state: 'OK', recordCount: 1, sourceVersion: 'regional-energy-anp-v1' };
+  const point = { metric: 'fuel.retail_price', area: 'BR', unit: 'BRL', period: new Date(fetchedAt).toISOString() };
+  const data = { sourceId: 'anp', fetchedAt: point.period, observations: [point] };
+  const failure = { at: now + minute, snapshotFetchedAt: fetchedAt, status: 'GRACEFUL_FAIL', build: 'a', sourceVersion: seed.sourceVersion, consecutiveFailures: 9 };
+  const retry = (overrides = {}) => regionalEnergyBackoff({ seed, data, failure, build: 'a', now: now + 15 * minute, ...overrides });
+
+  it('counts failed bundle runs and resumes on the scheduled tick even after a slow child', () => {
+    const attempts = [];
+    let previous;
+    for (let min = 0; min < 1440; min += 15) {
+      const tick = now + min * minute;
+      const result = retry({ failure: previous, now: tick });
+      if (result?.until > tick) continue;
+      attempts.push(min);
+      previous = { ...failure, at: tick + 9 * minute, consecutiveFailures: (result?.count ?? 0) + 1 };
+    }
+    assert.deepEqual(attempts, [0, 15, 30, 45, 105, 165, 225, 285, 345, 525, 705, 885, 1065, 1245, 1425]);
+  });
+
+  it('reserves a tick before transport, content or individual series expires', () => {
+    const deadline = now + 60 * minute;
+    const older = { ...point, period: new Date(deadline - 21 * 86400000).toISOString() };
+    assert.equal(retry({ data: { ...data, observations: [older, { ...point, area: 'SP' }] } }).until, deadline - 15 * minute);
+    assert.equal(retry({ data: { ...data, observations: [older, point] } }).until, now + 180 * minute);
+    assert.equal(retry({ seed: { ...seed, newestItemAt: deadline - 120 * 86400000 } }).until, deadline - 15 * minute);
+    assert.equal(retry({ data: { ...data, fetchedAt: new Date(deadline - 3 * 86400000).toISOString() } }).until, deadline - 15 * minute);
+  });
+
+  it('ignores stale failure history, incomplete metadata and hourly sources', () => {
+    for (const change of [{ build: 'b' }, { failure: null }, { failure: { ...failure, sourceVersion: 'old' } },
+      { failure: { ...failure, at: fetchedAt - 1 } }, { seed: { ...seed, newestItemAt: null } },
+      { data: { ...data, observations: [{ ...point, period: 'bad' }] } },
+      { data: { ...data, sourceId: 'ems' } }]) assert.equal(retry(change), null);
   });
 });
