@@ -533,7 +533,16 @@ export function classifyReport(
   }
 
   const incidentClass = detectIncidentClass(normText, title);
-  const impact = extractObservableImpact(report, normText, incidentClass === 'transport_disruption');
+  // A proposed venue opening may reference a past evacuation. Keep separate
+  // current sentences and structured impact fields when assessing the proposal.
+  const proposedOpening = incidentClass === 'unknown' &&
+    /\b(?:projet .{0,40}pourrait voir le jour|pourrait ouvrir ses portes)\b/.test(normText);
+  const impactText = proposedOpening ? normText.split(/[.!?;]+/).filter(sentence => {
+    const year = sentence.match(/\ben ((?:19|20)\d{2})\b/);
+    return !(year && Number(year[1]) < new Date(nowMs).getUTCFullYear()) &&
+      !/\b(?:avait|avaient) ete evacuee?s?\b/.test(sentence) && !isFrenchRetrospective(sentence, nowMs);
+  }).join('. ') : normText;
+  const impact = extractObservableImpact(report, impactText, incidentClass === 'transport_disruption');
 
   // Only the recovery may be forecast. A forecast closure is not an observed impact.
   const resolutionText = normText.replace(FORECAST_RECOVERY_RE, ' ');
@@ -545,8 +554,7 @@ export function classifyReport(
         /\b(?:fermeture|fermee?s?|coupee?s?|interrompue?s?)\b/.test(beforeRecovery)));
   // A proposed opening can mention a venue and a district without disrupting either.
   // Keep impacts extracted from the summary, even when the headline only mentions reopening.
-  const proposedOpening = !hasHumanImpact(impact) &&
-    /\b(?:projet .{0,40}pourrait voir le jour|pourrait ouvrir ses portes)\b/.test(normText) &&
+  const proposalWithoutImpact = proposedOpening && !hasHumanImpact(impact) &&
     !/\b(?:incendie|accident|evacuation|evacuee?s?|fermeture|fermee?s?|blesses?|morts?)\b/.test(title);
   const medicalTransfer = /\bmalaise\b/.test(title) &&
     /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);
@@ -602,7 +610,7 @@ export function classifyReport(
   } else if (
     (incidentClass === 'hazard_weather' && !observedWeatherImpact && FRENCH_WEATHER_BACKGROUND_RE.test(title) &&
       !/\b(?:vigilance|alerte)\b/.test(title)) ||
-    (incidentClass === 'unknown' && (combined !== normText || medicalTransfer || proposedOpening ||
+    (incidentClass === 'unknown' && (combined !== normText || medicalTransfer || proposalWithoutImpact ||
       /\b(?:fermee? administrativement|quels numeros appeler|comment .{0,40}prepare|accuse d.avoir|depuis deux mois)\b/.test(title)))
   ) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Background coverage without an active public-safety event.' };

@@ -38,6 +38,11 @@ it('excludes court dates and proposed openings without losing current incidents'
     'Un incendie a nécessité l’évacuation de 50 personnes ce matin.');
   assert.equal(evacuation.impact.evacuation, 'ordered');
   assert.equal(evacuation.inclusion.reportKind, 'current_incident');
+  const proposal = 'Lyon. Ce projet pourrait voir le jour au musée';
+  const history = 'Le bâtiment avait été évacué en 2024 après un incendie.';
+  assert.equal(classify(proposal, history).inclusion.included, false);
+  assert.equal(classify(proposal, 'En 2024, un incendie a nécessité une évacuation.').inclusion.included, false);
+  assert.equal(classify(proposal, history + ' Ce matin, 50 personnes ont été évacuées.').inclusion.included, true);
   assert.equal(classify('Lyon. Ce projet pourrait voir le jour au musée',
     'Un point touristique pourrait ouvrir ses portes à la suite de l’incendie').inclusion.included, false);
 });

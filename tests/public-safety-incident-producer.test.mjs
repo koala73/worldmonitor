@@ -515,6 +515,8 @@ test('road direction does not override the commune named at the accident site', 
     ['Guémar', 'Colmar vers Strasbourg'],
     ['La Ferté-Bernard', 'Le Mans vers Paris'],
     ['Guémar', 'Colmar vers Porte de Paris'],
+    ['Guémar', 'le Havre vers Paris'],
+    ['Guémar', 'Strasbourg vers la Rochelle'],
   ]) {
     const { store } = await produceIncidents(reader([{ ...report,
       title: site + '. Accident sur la route',
@@ -527,10 +529,12 @@ test('road direction does not override the commune named at the accident site', 
     title: 'Fuite de gaz dans le sens Le Havre vers Porte de Paris à Strasbourg',
   }]), now);
   assert.equal(store.incidents[0].location.label, 'Strasbourg');
-  const upper = await produceIncidents(reader([{ ...report,
-    title: 'Fuite de gaz dans le sens Colmar vers Strasbourg À Guémar',
-  }]), now);
-  assert.equal(upper.store.incidents[0].location.label, 'Guémar');
+  for (const cue of ['À', 'Commune de', 'Ville de']) {
+    const upper = await produceIncidents(reader([{ ...report,
+      title: 'Fuite de gaz dans le sens Colmar vers Strasbourg ' + cue + ' Guémar',
+    }]), now);
+    assert.equal(upper.store.incidents[0].location.label, 'Guémar', cue);
+  }
 });
 
 test('ICI local assault advances freshness while newer unrelated news does not', async () => {
