@@ -147,6 +147,26 @@ describe('handleCheckoutReturn', () => {
     assert.deepEqual(handleCheckoutReturn(), { kind: 'failed', rawStatus: 'cancelled' });
   });
 
+  for (const status of ['pending', 'processing', 'requires_customer_action']) {
+    it(`returns { kind: "pending" } for status=${status}, which is neither paid nor declined`, () => {
+      setUrl(`${BASE_URL}?subscription_id=sub_X&status=${status}`);
+      assert.deepEqual(handleCheckoutReturn(), { kind: 'pending' });
+      assert.equal(_loc.href, BASE_URL, 'checkout params are removed');
+    });
+  }
+
+  it('does not promote a pending payment to success through a marker or overlay flag', () => {
+    setUrl(`${BASE_URL}?payment_id=pay_X&status=pending&wm_checkout=success`);
+    const result = handleCheckoutReturn();
+    assert.deepEqual(result, { kind: 'pending' });
+    assert.deepEqual(resolveCheckoutReturnRouting(result, true), { kind: 'none' });
+  });
+
+  it('ignores a pending status without a Dodo ID', () => {
+    setUrl(`${BASE_URL}?status=pending`);
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'none' });
+  });
+
   it('treats unknown status as failed (prefer surfacing over silent success)', () => {
     setUrl(`${BASE_URL}?subscription_id=sub_X&status=bogus_new_value`);
     assert.deepEqual(handleCheckoutReturn(), { kind: 'failed', rawStatus: 'bogus_new_value' });

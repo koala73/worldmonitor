@@ -2800,6 +2800,9 @@
       "retrying": "Reintentando…",
       "dismiss": "Descartar"
     },
+    "checkoutPendingBanner": {
+      "message": "No pudimos confirmar tu pago. Si lo aprobaste, tu plan comenzará automáticamente. Si no, inténtalo de nuevo."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Paso {{current}} de {{total}}",

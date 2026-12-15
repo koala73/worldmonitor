@@ -3008,6 +3008,9 @@
       "retrying": "Retrying…",
       "dismiss": "Dismiss"
     },
+    "checkoutPendingBanner": {
+      "message": "We couldn't confirm your payment. If you approved it, your plan starts automatically. If not, try again."
+    },
     "aboutYou": {
       "title": "Help us build World Monitor for you",
       "ariaLabel": "About you",

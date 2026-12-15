@@ -2819,6 +2819,9 @@
       "retrying": "Opakování…",
       "dismiss": "Zavřít"
     },
+    "checkoutPendingBanner": {
+      "message": "Vaši platbu se nepodařilo potvrdit. Pokud jste ji schválili, tarif se spustí automaticky. Pokud ne, zkuste to znovu."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Krok {{current}} z {{total}}",

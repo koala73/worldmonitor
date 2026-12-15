@@ -2819,6 +2819,9 @@
       "retrying": "Ponawianie…",
       "dismiss": "Odrzuć"
     },
+    "checkoutPendingBanner": {
+      "message": "Nie udało się potwierdzić płatności. Jeśli została przez Ciebie zatwierdzona, plan uruchomi się automatycznie. Jeśli nie, spróbuj ponownie."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Krok {{current}} z {{total}}",
