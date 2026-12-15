@@ -33,8 +33,8 @@ Decision rules before subscribing:
 ## License scope
 
 - **Pro — Personal license:** one named subscriber may use World Monitor for their own research, learning, investing and decisions. It does not cover employer, business or client use.
-- **Pro Business — Commercial license:** one named subscriber may use the dashboard, exports and included MCP / SDK allowance for company work, client analysis, reports, presentations and internal tools in that user's workflow. It does not cover a live customer-facing data product.
-- **API Starter — Commercial license for your organization:** the subscribing organization may use the API in private systems, dashboards, automations and internal tools. It does not permit customer redistribution.
+- **Pro Business — Commercial license:** one named subscriber may use the dashboard, exports and included OAuth MCP allowance for company work, client analysis, reports, presentations and internal tools in that user's workflow. It does not cover a live customer-facing data product.
+- **API Starter — Commercial license for your organization:** the subscribing organization may use the REST API and official SDKs in private systems, dashboards, automations and internal tools. It does not permit customer redistribution.
 - **API Business — Commercial license for your customers:** the subscribing organization has R1–R3 redistribution rights for customer-facing products. R1 covers derived facts and scores, R2 covers structured events without source text, and R3 covers attributed headlines and snippets of up to 200 characters for 30 days. R4 full source content is not redistributable. OpenSky data is display-only and is excluded from API, MCP, SDK, webhook and customer-redistribution outputs. The plan does not permit raw-data resale, shared API access or a standalone substitute for World Monitor.
 - **Enterprise — Custom agreement:** required for higher-volume redistribution, additional seats, white-labeling, standalone data feeds and custom deployments.
 
