@@ -30,6 +30,14 @@ it('recognizes independent French accounts of violence without requiring fusilla
   }
 });
 
+it('ignores negated assault claims without discarding separate events', () => {
+  for (const phrase of ['n’a pas été', 'n’a jamais été', 'nie avoir été', 'ne serait pas', 'n’est pas']) {
+    const result = classify('Nantes : la présidente ' + phrase + ' agressée en centre-ville');
+    assert.equal(result.inclusion.included, false, phrase);
+  }
+  assert.equal(classify('Nantes : elle n’a pas été agressée dans la rue mais une femme a été agressée').incidentClass, 'security_threat');
+});
+
 it('excludes court dates and proposed openings without losing current incidents', () => {
   assert.equal(classify('Attentat déjoué à Saint-Étienne : trois hommes seront jugés en 2027 à Paris').inclusion.reportKind, 'historical_reference');
   assert.equal(classify('Lyon. Et si l’Office du tourisme revenait dans le quartier ? Ce projet pourrait voir le jour', 'Il pourrait ouvrir au musée Gadagne').inclusion.included, false);

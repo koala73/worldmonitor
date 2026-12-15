@@ -169,6 +169,12 @@ export function normalizeIncidentText(text: string): string {
     .trim();
 }
 
+// Ignore only the negated phrase. A separate incident in the same headline
+// can still qualify, and this is not a withdrawal of an earlier report.
+export function withoutNegatedAssaults(normalizedText: string): string {
+  return normalizedText.replace(/\b(?:(?:pas|jamais|non)(?: (?:ete|etre))?|(?:nie|nient|sans) avoir ete|sans etre) agressee?s?\b/g, ' ');
+}
+
 function isGdeltSignal(report: RawIncidentReport): boolean {
   if (report.sourceType === 'UNREST_SOURCE_TYPE_GDELT') return true;
   if (report.authority === 'aggregator_signal') return true;
@@ -380,7 +386,7 @@ function detectIncidentClass(normText: string, title: string): IncidentClass {
       /\b(?:mobilisation|blocage|intersyndicale)\b/.test(normText)) return 'civil_unrest';
   for (const { incidentClass, pattern } of CLASS_RULES) {
     if (pattern.test(normText)) return incidentClass;
-    if (incidentClass === 'security_threat' && FRENCH_VIOLENCE_RE.test(title)) return incidentClass;
+    if (incidentClass === 'security_threat' && FRENCH_VIOLENCE_RE.test(withoutNegatedAssaults(title))) return incidentClass;
     if (incidentClass === 'industrial_accident' && !/\b(?:forets?|vegetation|broussailles)\b/.test(title) &&
         (FRENCH_FIRE_RE.test(title) || (/\b(?:incendie|brulent|ont brule|partent en fumee)\b/.test(title) &&
           FRENCH_FIRE_SITE_RE.test(title)))) {

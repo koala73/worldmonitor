@@ -547,6 +547,14 @@ test('ICI local assault advances freshness while newer unrelated news does not',
   assert.deepEqual(store.incidents.map(x => [x.location.label, x.incidentClass]), [['Nantes', 'security_threat']]);
 });
 
+test('a negated assault does not corroborate a different incident in the same city', async () => {
+  const rows = ['Nantes : une femme agressée en centre-ville',
+    'Braquage à Nantes : la victime n’a pas été agressée dans la rue']
+    .map((title, i) => ({ ...report, title, reportId: 'distinct:' + i, canonicalUrl: report.canonicalUrl + i }));
+  const { store } = await produceIncidents(reader(rows), now);
+  assert.equal(store.incidents.length, 2);
+});
+
 test('late shooting updates require matching district and victim evidence within a day', async () => {
   const first = 'Des coups de feu dans le 10e arrondissement de Paris, un policier touché par balle';
   const recap = 'Un homme ouvre le feu dans le Xe arrondissement de Paris : policier blessé… Ce que l’on sait';

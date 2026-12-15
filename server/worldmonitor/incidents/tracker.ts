@@ -3,6 +3,7 @@ import {
   classifyReport,
   computeCorroboration,
   normalizeIncidentText,
+  withoutNegatedAssaults,
 } from './classify';
 import { LOCALITY_RADIUS_KM, explicitlyRejectsPoint, geolocateReport, redactPersonalAddress } from './geolocate';
 import {
@@ -304,7 +305,7 @@ function securitySubjects(text: string): string[] {
   const subjects: string[] = [];
   if (/\b(?:otages?|hostage)\b/.test(text)) subjects.push('hostage');
   if (/\b(?:attentat|terror attack)\b/.test(text)) subjects.push('terror');
-  if (/\b(?:agressee?s?|agression)\b/.test(text)) subjects.push('assault');
+  if (/\b(?:agressee?s?|agression)\b/.test(withoutNegatedAssaults(text))) subjects.push('assault');
   if (/\b(?:braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?)\b/.test(text)) subjects.push('robbery');
   if (/\b(?:bombe|colis suspect|engin explosif|bomb threat|suspicious package|explosive device)\b/.test(text)) subjects.push('bomb');
   if (/\b(?:stabbing|couteau|arme blanche|poignard\w*)\b/.test(text)) subjects.push('stabbing');
