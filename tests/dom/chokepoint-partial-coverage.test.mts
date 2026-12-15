@@ -120,8 +120,24 @@ describe('chokepoint partial coverage', () => {
     const data = coverageResponse(new Set());
     for (const row of data.chokepoints) row.navigationalWarningsAvailable = false;
     expect(await coverageBanners(data)).toEqual(Array(3).fill(
-      'Navigation warnings unavailable. AIS and transit data available for 13/13. Lower scores may reflect missing warnings.',
+      'Navigation warnings unavailable. AIS and transit data for 13/13, 0 fully covered. Lower scores may reflect missing warnings.',
     ));
+  });
+
+  it('marks scores as lower bounds and keeps confirmed red without showing an all-clear', async () => {
+    const data = coverageResponse(new Set());
+    for (const row of data.chokepoints) row.navigationalWarningsAvailable = false;
+    Object.assign(data.chokepoints[0]!, { disruptionScore: 15 });
+    Object.assign(data.chokepoints[2]!, { status: 'red', disruptionScore: 70 });
+    const panel = new SupplyChainPanel();
+    panel.updateChokepointStatus(data);
+    await vi.advanceTimersByTimeAsync(151);
+    const el = panel.getElement();
+    expect(el.querySelector('[data-cp-id="suez"] .trade-badge')?.textContent).toBe('≥15/100');
+    expect(el.querySelector('[data-cp-id="suez"] .trade-status')?.textContent).toBe('unknown');
+    expect(el.querySelector('[data-cp-id="hormuz_strait"] .trade-status')?.textContent).toBe('red');
+    expect(el.querySelector('.sc-dot-green')).toBeNull();
+    panel.destroy();
   });
 
   it('names the missing chokepoint instead of the outage banner when the rest are current', async () => {

@@ -2215,6 +2215,7 @@
       "withheldNote": "W utajnione",
       "productionCaption": "Udziały krajów w rzeczywistej produkcji. Warstwa złóż na mapie pokazuje, gdzie znajdują się zasoby; ta tabela pokazuje, kto je wydobywa lub rafinuje.",
       "productionProLocked": "Uaktualnij do PRO, aby uzyskać udziały krajów górnictwwa i rafinacji z koncentracją (indeks koncentracji producenta) według etapu.",
+      "navigationWarningsUnavailable": "Ostrzeżenia nawigacyjne są niedostępne. Dane AIS i tranzytowe dla {{total}}/{{total}}, pełne dane dla 0. Brak ostrzeżeń może obniżyć wyniki.",
       "partialTransitCoverage": "Dane tranzytu niedostępne: {{names}}",
       "oilPipelinesUnavailable": "Dane dotyczące rurociągów naftowych są niedostępne",
       "gasPipelinesUnavailable": "Dane dotyczące rurociągów gazowych są niedostępne",

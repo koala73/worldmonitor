@@ -992,6 +992,7 @@
       "withheldNote": "W nedivulgat",
       "productionCaption": "Ponderea fiecărei țări în producția reală. Stratul de zăcăminte de pe hartă arată unde se află resursa; acest tabel arată cine o extrage sau o rafinează.",
       "productionProLocked": "Upgrade la PRO pentru ponderi de țară ale minelor și rafinăriilor cu concentrare (indice de concentrare a producătorilor) pe etapă.",
+      "navigationWarningsUnavailable": "Avertismentele de navigație nu sunt disponibile. Date AIS și de tranzit pentru {{total}}/{{total}}, acoperire completă pentru 0. Scorurile pot scădea din cauza avertismentelor lipsă.",
       "partialTransitCoverage": "Date de tranzit indisponibile pentru {{names}}",
       "oilPipelinesUnavailable": "Datele conductelor de petrol nu sunt disponibile",
       "gasPipelinesUnavailable": "Datele conductelor de gaze nu sunt disponibile",

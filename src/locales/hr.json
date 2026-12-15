@@ -1102,6 +1102,7 @@
       "withheldNote": "W neobjavljeno",
       "productionCaption": "Udio svake zemlje u stvarnoj proizvodnji. Sloj nalazišta na karti pokazuje gdje je resurs; ova tablica pokazuje tko ga vadi ili rafinira.",
       "productionProLocked": "Nadogradite se na PRO za udio rudnika i rafinerija po zemlji s koncentracijom (indeks koncentracije proizvođača) po fazi.",
+      "navigationWarningsUnavailable": "Navigacijska upozorenja nisu dostupna. Podaci o AIS-u i prolasku za {{total}}/{{total}}, potpuna pokrivenost za 0. Ocjene mogu pasti zbog nedostatka upozorenja.",
       "partialTransitCoverage": "Podaci o tranzitu nedostupni: {{names}}",
       "oilPipelinesUnavailable": "Podaci o naftovodima nisu dostupni",
       "gasPipelinesUnavailable": "Podaci o plinovodima nisu dostupni",

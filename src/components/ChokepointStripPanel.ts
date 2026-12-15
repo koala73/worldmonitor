@@ -2,7 +2,7 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { joinSafeHtml, safeHtml, unsafeRawHtml, type SafeHtml } from '@/utils/sanitize';
 import { fetchChokepointStatus, refreshChokepointStatusAfterHydration } from '@/services/supply-chain';
-import { chokepointCoverageWarning } from '@/services/supply-chain/chokepoint-coverage';
+import { chokepointCoverageWarning, observedChokepointStatus } from '@/services/supply-chain/chokepoint-coverage';
 import { chokepointStatusColor } from '@/services/supply-chain/chokepoint-status-color';
 import { attributionFooterHtml, ATTRIBUTION_FOOTER_CSS } from '@/utils/attribution-footer';
 import type { GetChokepointStatusResponse, ChokepointInfo } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
@@ -129,10 +129,11 @@ export class ChokepointStripPanel extends Panel {
       .filter((cp): cp is ChokepointInfo => !!cp);
 
     const chips = joinSafeHtml(ordered.map(cp => {
-      const color = chokepointStatusColor(cp.status);
+      const status = observedChokepointStatus(cp);
+      const color = chokepointStatusColor(status);
       const short = shortName(cp.id) || cp.name;
       const flow = formatFlow(cp);
-      const statusLabel = cp.status || t('components.chokepointStrip.unknown');
+      const statusLabel = status || t('components.chokepointStrip.unknown');
       const hasWarnings = cp.navigationalWarningsAvailable === true && cp.activeWarnings > 0;
       const warnings = hasWarnings
         ? safeHtml`<span class="cp-chip-warn">${cp.activeWarnings}</span>`
