@@ -489,5 +489,9 @@ test('French grouping requires event evidence and considers every supporting hea
   assert.equal((await replay([shooting, 'Prise d’otage à Paris'])).length, 2);
   assert.equal((await replay([robbery, 'Braquage à Paris : un homme ouvre le feu', shooting])).length, 1);
   const collision = 'Accident à Paris : 3 blessés dans la collision';
-  assert.equal((await replay([collision, collision])).length, 1);
+  const copies = await replay([collision, collision]);
+  assert.equal(copies.length, 1);
+  assert.equal(copies[0].sources.length, 2);
+  assert.equal(copies[0].corroboration.independentFamilyCount, 1);
+  assert.equal(copies[0].confidence, 'single_source');
 });

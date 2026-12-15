@@ -735,6 +735,7 @@ export function computeCorroboration(
 
   const domainOwner = new Map<string, string>();
   const keyOwner = new Map<string, string>();
+  const copyOwner = new Map<string, string>();
   const itemFamilies: string[] = [];
   for (const item of syndicationInputs) {
     const synFam = syndication.familyOf(item) || baseFamilyOf(item);
@@ -746,6 +747,14 @@ export function computeCorroboration(
       const prior = domainOwner.get(domain);
       if (prior) unionFamilies(prior, synFam);
       else domainOwner.set(domain, synFam);
+    }
+    // Short French RSS copies can lack both a wire credit and enough text for
+    // shingling. Keep both attributions while counting identical evidence once.
+    if (synFam && item.report.language === 'fr' && item.report.title.trim()) {
+      const copy = JSON.stringify([normalizeIncidentText(item.report.title), normalizeIncidentText(item.report.summary ?? '')]);
+      const prior = copyOwner.get(copy);
+      if (prior) unionFamilies(prior, synFam);
+      else copyOwner.set(copy, synFam);
     }
     const synKey = item.report.syndicationKey?.trim();
     if (synKey && synFam) {

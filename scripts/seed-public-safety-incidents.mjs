@@ -177,7 +177,8 @@ function reconcile(serialized, previousStore, previousReconcile, now) {
         && old.lifecycle === record.lifecycle
         // Derived evidence can change when classification or geography improves.
         && old.incidentClass === record.incidentClass && old.severity === record.severity
-        && old.confidence === record.confidence && isDeepStrictEqual(old.location, record.location)
+        && old.confidence === record.confidence && isDeepStrictEqual(old.corroboration, record.corroboration)
+        && isDeepStrictEqual(old.location, record.location)
         && isDeepStrictEqual(old.impact, record.impact)
         && ids.every(id =>
           previousReconcile?.reportToIncident?.[id] === old.id
