@@ -26,7 +26,7 @@ export async function executeGetIncidentCoverage(
     categories: req.categories,
   });
 
-  const snapshot = await dataSource.loadSnapshot(nowMs);
+  const snapshot = await dataSource.loadSnapshot(nowMs, { includeRecords: false });
   const emptyFilteredOut: FilteredOutSummary = {
     restrictedRights: 0,
     revoked: 0,

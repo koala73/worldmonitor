@@ -3,7 +3,8 @@ import { canonicalIncidentUrl } from '../../../../shared/incident-url';
 import { redactPersonalAddress } from '../geolocate';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { hashString } from '../../../_shared/hash';
-import { getCachedJson } from '../../../_shared/redis';
+import { runRedisPipeline } from '../../../_shared/redis';
+import { unwrapEnvelope } from '../../../_shared/seed-envelope';
 import type {
   Incident,
   IncidentAdminCodes,
@@ -45,8 +46,12 @@ export interface IncidentStoreSnapshot {
   readonly expectedSources?: readonly ExpectedIncidentSource[];
 }
 
+export interface LoadIncidentSnapshotOptions {
+  readonly includeRecords?: boolean;
+}
+
 export interface IncidentDataSource {
-  loadSnapshot(nowMs: number): Promise<IncidentStoreSnapshot>;
+  loadSnapshot(nowMs: number, options?: LoadIncidentSnapshotOptions): Promise<IncidentStoreSnapshot>;
 }
 
 interface RetainedCheckpointRecord {
@@ -58,7 +63,7 @@ interface RetainedCheckpointRecord {
   lastErrorCode?: string | null;
 }
 
-function reportCheckpointKey(sourceId: string): string {
+export function reportCheckpointKey(sourceId: string): string {
   return `${REPORT_RETENTION_KEY_PREFIX}:checkpoint:${hashString(sourceId)}`;
 }
 
@@ -278,6 +283,92 @@ export function computeRetentionMeta(
   };
 }
 
+const INCIDENTS_STORE_MAX_STALE_MS = 90 * 60_000;
+const SNAPSHOT_MEMO_TTL_MS = 10_000;
+
+interface MemoizedSnapshot {
+  readonly snapshot: IncidentStoreSnapshot;
+  readonly cachedAtWallMs: number;
+  readonly snapshotNowMs: number;
+}
+
+let fullSnapshotMemo: MemoizedSnapshot | null = null;
+let coverageSnapshotMemo: MemoizedSnapshot | null = null;
+
+export function resetIncidentSnapshotMemoForTests(): void {
+  fullSnapshotMemo = null;
+  coverageSnapshotMemo = null;
+}
+
+function isMemoFresh(memo: MemoizedSnapshot | null, nowMs: number, wallNowMs: number): boolean {
+  return memo !== null
+    && wallNowMs - memo.cachedAtWallMs < SNAPSHOT_MEMO_TTL_MS
+    && Math.abs(nowMs - memo.snapshotNowMs) < SNAPSHOT_MEMO_TTL_MS;
+}
+
+function parseCheckpointBatch(rawValues: unknown): Map<string, SourceCheckpointObservation> | null {
+  if (!Array.isArray(rawValues) || rawValues.length !== EXPECTED_INCIDENT_SOURCES.length) {
+    return null;
+  }
+  const sourceObservations = new Map<string, SourceCheckpointObservation>();
+  for (let i = 0; i < EXPECTED_INCIDENT_SOURCES.length; i++) {
+    const spec = EXPECTED_INCIDENT_SOURCES[i]!;
+    const rawEntry = rawValues[i];
+    if (typeof rawEntry !== 'string' || !rawEntry) continue;
+    try {
+      const cp = unwrapEnvelope(JSON.parse(rawEntry)).data as RetainedCheckpointRecord | null;
+      if (cp && typeof cp === 'object') {
+        sourceObservations.set(spec.sourceId, {
+          sourceId: spec.sourceId,
+          lastCheckAt: typeof cp.lastRunAt === 'number' ? cp.lastRunAt : null,
+          lastSuccessAt: typeof cp.lastSuccessAt === 'number' ? cp.lastSuccessAt : null,
+          lastUsableContentAt: typeof cp.lastPublishedAt === 'number' ? cp.lastPublishedAt : null,
+          consecutiveFailures: typeof cp.consecutiveFailures === 'number' ? cp.consecutiveFailures : 0,
+          lastErrorCode: cp.lastErrorCode ?? null,
+        });
+      }
+    } catch {
+      // Skip malformed individual checkpoint entry; source evaluates as failed.
+    }
+  }
+  return sourceObservations;
+}
+
+function parseStorePayload(
+  rawStore: unknown,
+  nowMs: number,
+): { readonly records: readonly IncidentRecord[]; readonly storeUnavailable: boolean } {
+  if (typeof rawStore !== 'string' || !rawStore) {
+    return { records: [], storeUnavailable: true };
+  }
+  try {
+    const { _seed, data } = unwrapEnvelope(JSON.parse(rawStore));
+    if (_seed && typeof _seed.fetchedAt === 'number' && nowMs - _seed.fetchedAt > INCIDENTS_STORE_MAX_STALE_MS) {
+      return { records: [], storeUnavailable: true };
+    }
+    const store = data as Pick<SerializedIncidentStore, 'version' | 'incidents'> | null;
+    if (!store || typeof store !== 'object' || !Array.isArray(store.incidents)) {
+      return { records: [], storeUnavailable: true };
+    }
+    return { records: store.incidents, storeUnavailable: false };
+  } catch {
+    return { records: [], storeUnavailable: true };
+  }
+}
+
+function isSeedMetaUnavailable(rawMeta: unknown, rawExists: unknown, nowMs: number): boolean {
+  if (rawExists !== 1 || typeof rawMeta !== 'string' || !rawMeta) return true;
+  try {
+    const meta = unwrapEnvelope(JSON.parse(rawMeta)).data as { fetchedAt?: unknown } | null;
+    if (!meta || typeof meta !== 'object' || typeof meta.fetchedAt !== 'number' || !Number.isFinite(meta.fetchedAt)) {
+      return true;
+    }
+    return nowMs - meta.fetchedAt > INCIDENTS_STORE_MAX_STALE_MS;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Default Redis-backed IncidentDataSource aligned with:
  * - PR #12552 (`SerializedIncidentStore` at `incidents:public-safety:v1:store`)
@@ -285,7 +376,22 @@ export function computeRetentionMeta(
  * - Fail-closed operator URL revocations (`readRevokedUrlSet`)
  */
 export class RedisIncidentDataSource implements IncidentDataSource {
-  async loadSnapshot(_nowMs: number): Promise<IncidentStoreSnapshot> {
+  async loadSnapshot(nowMs: number, options?: LoadIncidentSnapshotOptions): Promise<IncidentStoreSnapshot> {
+    const includeRecords = options?.includeRecords ?? true;
+    const wallNowMs = Date.now();
+    if (includeRecords) {
+      if (isMemoFresh(fullSnapshotMemo, nowMs, wallNowMs)) {
+        return fullSnapshotMemo!.snapshot;
+      }
+    } else {
+      if (isMemoFresh(fullSnapshotMemo, nowMs, wallNowMs)) {
+        return fullSnapshotMemo!.snapshot;
+      }
+      if (isMemoFresh(coverageSnapshotMemo, nowMs, wallNowMs)) {
+        return coverageSnapshotMemo!.snapshot;
+      }
+    }
+
     const revoked = await readRevokedUrlSet({ raw: true });
     if (!revoked.readable) {
       return {
@@ -311,44 +417,75 @@ export class RedisIncidentDataSource implements IncidentDataSource {
       }
     }
 
-    const [rawStore, ...checkpoints] = await Promise.all([
-      getCachedJson(INCIDENTS_STORE_REDIS_KEY, true).catch(() => null),
-      ...EXPECTED_INCIDENT_SOURCES.map((src) =>
-        getCachedJson(reportCheckpointKey(src.sourceId), true).catch(() => null),
-      ),
-    ]);
+    const checkpointKeys = EXPECTED_INCIDENT_SOURCES.map((src) => reportCheckpointKey(src.sourceId));
 
-    const store = rawStore as SerializedIncidentStore | null;
-    const records: readonly IncidentRecord[] = Array.isArray(store?.incidents) ? store.incidents : [];
+    if (!includeRecords) {
+      const pipeline = await runRedisPipeline(
+        [
+          ['GET', INCIDENTS_SEED_META_KEY],
+          ['EXISTS', INCIDENTS_STORE_REDIS_KEY],
+          ['MGET', ...checkpointKeys],
+        ],
+        true,
+      );
+      const metaEntry = pipeline[0];
+      const existsEntry = pipeline[1];
+      const cpEntry = pipeline[2];
+      const observations = pipeline.length === 3 && !cpEntry?.error
+        ? parseCheckpointBatch(cpEntry?.result)
+        : null;
+      const storeUnavailable = pipeline.length !== 3
+        || Boolean(metaEntry?.error)
+        || Boolean(existsEntry?.error)
+        || observations === null
+        || isSeedMetaUnavailable(metaEntry?.result, existsEntry?.result, nowMs);
 
-    const sourceObservations = new Map<string, SourceCheckpointObservation>();
-
-    for (let i = 0; i < EXPECTED_INCIDENT_SOURCES.length; i++) {
-      const spec = EXPECTED_INCIDENT_SOURCES[i]!;
-      const cp = checkpoints[i] as RetainedCheckpointRecord | null;
-      if (cp && typeof cp === 'object') {
-        sourceObservations.set(spec.sourceId, {
-          sourceId: spec.sourceId,
-          lastCheckAt: typeof cp.lastRunAt === 'number' ? cp.lastRunAt : null,
-          lastSuccessAt: typeof cp.lastSuccessAt === 'number' ? cp.lastSuccessAt : null,
-          lastUsableContentAt: typeof cp.lastPublishedAt === 'number' ? cp.lastPublishedAt : null,
-          consecutiveFailures: typeof cp.consecutiveFailures === 'number' ? cp.consecutiveFailures : 0,
-          lastErrorCode: cp.lastErrorCode ?? null,
-        });
+      const snapshot: IncidentStoreSnapshot = {
+        records: [],
+        revokedUrls,
+        restrictedIncidentIds: new Set(),
+        sourceObservations: observations ?? new Map(),
+        retentionDays: 7,
+        unavailableIntervals: [],
+        storeUnavailable,
+      };
+      if (!storeUnavailable) {
+        coverageSnapshotMemo = { snapshot, cachedAtWallMs: Date.now(), snapshotNowMs: nowMs };
       }
+      return snapshot;
     }
 
-    const storeUnavailable = store === null || !Array.isArray(store.incidents);
+    // Read the store via the 5s pipeline budget (preserving the {_seed, data} envelope
+    // for staleness verification) and batch all checkpoint reads into one MGET.
+    const [storePipeline, cpPipeline] = await Promise.all([
+      runRedisPipeline([['GET', INCIDENTS_STORE_REDIS_KEY]], true),
+      runRedisPipeline([['MGET', ...checkpointKeys]], true),
+    ]);
 
-    return {
-      records,
+    const storeEntry = storePipeline[0];
+    const parsedStore = storePipeline.length === 1 && !storeEntry?.error
+      ? parseStorePayload(storeEntry?.result, nowMs)
+      : { records: [], storeUnavailable: true };
+
+    const cpEntry = cpPipeline[0];
+    const observations = cpPipeline.length === 1 && !cpEntry?.error
+      ? parseCheckpointBatch(cpEntry?.result)
+      : null;
+
+    const storeUnavailable = parsedStore.storeUnavailable || observations === null;
+    const snapshot: IncidentStoreSnapshot = {
+      records: storeUnavailable ? [] : parsedStore.records,
       revokedUrls,
       restrictedIncidentIds: new Set(),
-      sourceObservations,
+      sourceObservations: observations ?? new Map(),
       retentionDays: 7,
       unavailableIntervals: [],
       storeUnavailable,
     };
+    if (!storeUnavailable) {
+      fullSnapshotMemo = { snapshot, cachedAtWallMs: Date.now(), snapshotNowMs: nowMs };
+    }
+    return snapshot;
   }
 }
 
@@ -365,4 +502,5 @@ export function setIncidentDataSource(source: IncidentDataSource): void {
 
 export function resetIncidentDataSource(): void {
   activeDataSource = new RedisIncidentDataSource();
+  resetIncidentSnapshotMemoForTests();
 }

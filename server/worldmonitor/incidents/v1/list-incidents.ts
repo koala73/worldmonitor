@@ -153,11 +153,8 @@ export const listIncidents: IncidentsServiceHandler['listIncidents'] = async (
   req: ListIncidentsRequest,
 ): Promise<ListIncidentsResponse> => {
   validateRadiusQuery(ctx.request);
-  const response = await executeListIncidents(req, {
+  markNoCacheResponse(ctx.request);
+  return executeListIncidents(req, {
     accessScope: resolveAccessScope(ctx.request),
   });
-  if (response.upstreamUnavailable || response.coverage?.state !== 'healthy') {
-    markNoCacheResponse(ctx.request);
-  }
-  return response;
 };

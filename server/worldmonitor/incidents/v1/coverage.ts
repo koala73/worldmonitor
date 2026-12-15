@@ -129,7 +129,7 @@ export function evaluateSourceHealth(
       lastCheckAt: 0,
       lastSuccessAt: 0,
       lastUsableContentAt: 0,
-      lagMs: 0,
+      lagMs: -1,
       consecutiveFailures: obs?.consecutiveFailures ?? 1,
       infrequentNoticeSource: spec.infrequentNoticeSource,
       freshnessBudgetMs: spec.contentFreshnessBudgetMs,
@@ -142,7 +142,7 @@ export function evaluateSourceHealth(
   const lastUsableContentAt = obs.lastUsableContentAt ?? 0;
   const checkAgeMs = lastSuccessAt > 0 ? Math.max(0, nowMs - lastSuccessAt) : Number.POSITIVE_INFINITY;
   const contentAgeMs = lastUsableContentAt > 0 ? Math.max(0, nowMs - lastUsableContentAt) : Number.POSITIVE_INFINITY;
-  const lagMs = lastUsableContentAt > 0 ? Math.max(0, nowMs - lastUsableContentAt) : 0;
+  const lagMs = lastUsableContentAt > 0 ? Math.max(0, nowMs - lastUsableContentAt) : -1;
 
   if (obs.consecutiveFailures > 0 || lastSuccessAt <= 0) {
     return {
@@ -202,7 +202,7 @@ export function evaluateSourceHealth(
       lastCheckAt,
       lastSuccessAt,
       lastUsableContentAt: 0,
-      lagMs: 0,
+      lagMs: -1,
       consecutiveFailures: 0,
       infrequentNoticeSource: false,
       freshnessBudgetMs: spec.contentFreshnessBudgetMs,
@@ -223,6 +223,39 @@ export function evaluateSourceHealth(
     freshnessBudgetMs: spec.contentFreshnessBudgetMs,
     detail: '',
   };
+}
+
+function aggregateSourceFreshness(
+  sources: readonly IncidentSourceHealth[],
+  nowMs: number,
+): { lastSuccessfulCheckAt: number; lastUsableContentAt: number; measuredLagMs: number } {
+  const continuous = sources.filter((s) => !s.infrequentNoticeSource);
+  // Reduce across active continuous sources with min() so one fresh feed cannot
+  // mask frozen siblings. Infrequent official notice feeds (e.g. CERT / DG ECHO)
+  // are only used when no continuous source is present in the scope.
+  const pool = continuous.length > 0 ? continuous : sources;
+  if (pool.length === 0) {
+    return { lastSuccessfulCheckAt: 0, lastUsableContentAt: 0, measuredLagMs: -1 };
+  }
+
+  const hasZeroCheckContinuous = continuous.length > 0 && continuous.some((s) => s.lastSuccessAt <= 0);
+  const positiveChecks = pool.map((s) => s.lastSuccessAt).filter((ts) => ts > 0);
+  const lastSuccessfulCheckAt = hasZeroCheckContinuous
+    ? 0
+    : positiveChecks.length > 0
+      ? Math.min(...positiveChecks)
+      : 0;
+
+  const hasZeroBasisContinuous = continuous.length > 0 && continuous.some((s) => s.lastUsableContentAt <= 0);
+  const positiveContent = pool.map((s) => s.lastUsableContentAt).filter((ts) => ts > 0);
+  const lastUsableContentAt = hasZeroBasisContinuous
+    ? 0
+    : positiveContent.length > 0
+      ? Math.min(...positiveContent)
+      : 0;
+
+  const measuredLagMs = lastUsableContentAt > 0 ? Math.max(0, nowMs - lastUsableContentAt) : -1;
+  return { lastSuccessfulCheckAt, lastUsableContentAt, measuredLagMs };
 }
 
 export function evaluateCountryCoverage(
@@ -251,7 +284,7 @@ export function evaluateCountryCoverage(
       failedSources: 0,
       lastSuccessfulCheckAt: 0,
       lastUsableContentAt: 0,
-      measuredLagMs: 0,
+      measuredLagMs: -1,
       missingIntervals: [],
       activeOutages: [],
       classCoverage: [],
@@ -276,12 +309,8 @@ export function evaluateCountryCoverage(
     state = 'healthy';
   }
 
-  let lastSuccessfulCheckAt = 0;
-  let lastUsableContentAt = 0;
   const missingIntervals: IncidentTimeInterval[] = [];
   for (const src of sources) {
-    if (src.lastSuccessAt > lastSuccessfulCheckAt) lastSuccessfulCheckAt = src.lastSuccessAt;
-    if (src.lastUsableContentAt > lastUsableContentAt) lastUsableContentAt = src.lastUsableContentAt;
     const obs = observations.get(src.sourceId);
     if (obs?.missingIntervals) {
       for (const interval of obs.missingIntervals) {
@@ -289,22 +318,25 @@ export function evaluateCountryCoverage(
       }
     }
   }
-  const measuredLagMs = lastUsableContentAt > 0 ? Math.max(0, nowMs - lastUsableContentAt) : 0;
+  const { lastSuccessfulCheckAt, lastUsableContentAt, measuredLagMs } = aggregateSourceFreshness(sources, nowMs);
 
-  const classMap = new Map<IncidentClass, { expected: number; healthy: number; stale: number; lastUsable: number }>();
+  const classMap = new Map<
+    IncidentClass,
+    { expected: number; healthy: number; stale: number; sources: IncidentSourceHealth[] }
+  >();
   for (const cls of categoriesFilter) {
-    classMap.set(cls, { expected: 0, healthy: 0, stale: 0, lastUsable: 0 });
+    classMap.set(cls, { expected: 0, healthy: 0, stale: 0, sources: [] });
   }
   for (let i = 0; i < expected.length; i++) {
     const spec = expected[i]!;
     const health = sources[i]!;
     for (const cls of spec.classes) {
       if (categoriesFilter.length > 0 && !categoriesFilter.includes(cls)) continue;
-      const entry = classMap.get(cls) ?? { expected: 0, healthy: 0, stale: 0, lastUsable: 0 };
+      const entry = classMap.get(cls) ?? { expected: 0, healthy: 0, stale: 0, sources: [] };
       entry.expected += 1;
       if (health.state === 'healthy') entry.healthy += 1;
       if (health.state === 'stale') entry.stale += 1;
-      if (health.lastUsableContentAt > entry.lastUsable) entry.lastUsable = health.lastUsableContentAt;
+      entry.sources.push(health);
       classMap.set(cls, entry);
     }
   }
@@ -321,12 +353,13 @@ export function evaluateCountryCoverage(
       else if (entry.healthy === 0 && entry.stale > 0) clsState = 'stale';
       else if (entry.healthy < entry.expected) clsState = 'partial';
       else clsState = 'healthy';
+      const classFreshness = aggregateSourceFreshness(entry.sources, nowMs);
       return {
         incidentClass,
         state: clsState,
         expectedSources: entry.expected,
         healthySources: entry.healthy,
-        lastUsableContentAt: entry.lastUsable,
+        lastUsableContentAt: classFreshness.lastUsableContentAt,
       };
     });
 
@@ -385,7 +418,7 @@ export function buildCoverageBreakdown(
         activeOutageCount: countries.reduce((acc, c) => acc + Math.max(1, c.expectedSources), 0),
         lastSuccessfulCheckAt: 0,
         lastUsableObservationAt: 0,
-        measuredLagMs: 0,
+        measuredLagMs: -1,
         filteredOut,
         detail: 'Incident store or revocation registry is unavailable; results cannot be trusted as quiet',
       },
@@ -417,13 +450,11 @@ export function buildCoverageBreakdown(
   const staleSourceCount = sourceList.filter((s) => s.state === 'stale').length;
   const activeOutageCount = sourceList.filter((s) => s.state === 'failed').length;
 
-  let lastSuccessfulCheckAt = 0;
-  let lastUsableObservationAt = 0;
-  for (const src of sourceList) {
-    if (src.lastSuccessAt > lastSuccessfulCheckAt) lastSuccessfulCheckAt = src.lastSuccessAt;
-    if (src.lastUsableContentAt > lastUsableObservationAt) lastUsableObservationAt = src.lastUsableContentAt;
-  }
-  const measuredLagMs = lastUsableObservationAt > 0 ? Math.max(0, nowMs - lastUsableObservationAt) : 0;
+  const {
+    lastSuccessfulCheckAt,
+    lastUsableContentAt: lastUsableObservationAt,
+    measuredLagMs,
+  } = aggregateSourceFreshness(sourceList, nowMs);
 
   const hasUnsupportedRequestedClass = supported.some((c) =>
     c.classCoverage.some((cc) => cc.state === 'unsupported'),
