@@ -38,8 +38,17 @@ export function normalizeLocalityName(name) {
 
 // Freeze the incident independently of split-local labels and adjudications.
 export function referenceIdentity(event) {
-  return createHash('sha256').update(JSON.stringify([event.country, event.category, parseTimestampMs(event.occurredAt) ?? parseTimestampMs(event.publishedAt),
-    normalizeLocalityName(event.locality?.name), normalizeLocalityName(event.impact)])).digest('hex');
+  const lat = Number.isFinite(event.locality?.latitude) ? Number(event.locality.latitude.toFixed(3)) : null;
+  const lon = Number.isFinite(event.locality?.longitude) ? Number(event.locality.longitude.toFixed(3)) : null;
+  return createHash('sha256').update(JSON.stringify([
+    event.country,
+    event.category,
+    parseTimestampMs(event.occurredAt) ?? parseTimestampMs(event.publishedAt),
+    normalizeLocalityName(event.locality?.name),
+    lat,
+    lon,
+    normalizeLocalityName(event.impact),
+  ])).digest('hex');
 }
 
 export function parseTimestampMs(value) {

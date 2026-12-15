@@ -150,6 +150,11 @@ describe('France public safety pilot validation harness (#12543)', () => {
     const copy = { ...devReference.events[0], id: 'changed', adjudicatedMatchIds: [] };
     const holdout = { split: 'holdout', events: [copy] };
     assert.equal(validateHoldoutSeparation(devReference, holdout).clean, false);
+    const distinctCoords = {
+      ...copy,
+      locality: { ...copy.locality, latitude: copy.locality.latitude + 1, longitude: copy.locality.longitude + 1 },
+    };
+    assert.equal(validateHoldoutSeparation(devReference, { split: 'holdout', events: [distinctCoords] }).clean, true);
     copy.occurredAt = '2026-12-08T07:15:00Z';
     assert.equal(validateHoldoutSeparation(devReference, holdout).clean, true);
     const veto = evaluatePilotDecision({ ...livePilot, complianceFlags: { holdoutEvaluated: false } });
