@@ -506,6 +506,16 @@ test('French grouping requires event evidence and considers every supporting hea
   assert.equal(question.confidence, 'single_source');
   assert.equal((await replay([shooting, 'Prise d’otage à Paris'])).length, 2);
   assert.equal((await replay([robbery, 'Braquage à Paris : un homme ouvre le feu', shooting])).length, 1);
+  const multi = 'Des coups de feu à Paris et Lyon';
+  const unrelated = 'Prise d’otage à Paris et Marseille';
+  for (const titles of [[multi, unrelated], [unrelated, multi]]) {
+    const events = await replay(titles);
+    assert.equal(events.length, 2);
+    assert.ok(events.every(event => event.location.precision === 'multi_area' && event.confidence === 'single_source'));
+  }
+  const related = await replay([multi, 'Fusillade à Lyon et Paris']);
+  assert.equal(related.length, 1);
+  assert.equal(related[0].sources.length, 2);
   const collision = 'Accident à Paris : 3 blessés dans la collision';
   const copies = await replay([collision, collision]);
   assert.equal(copies.length, 1);

@@ -716,12 +716,14 @@ export class IncidentTracker {
         if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
 
         if (!isCorrectionOrDenial && classified.lifecycleSignal === 'active' &&
-            location.precision === 'locality' && location.countryCode === 'FR' &&
-            inc.location.precision === 'locality' && !classified.isLowConfidenceSignal &&
+            ((location.precision === 'locality' && location.countryCode === 'FR' && inc.location.precision === 'locality') ||
+             (location.precision === 'multi_area' && inc.location.precision === 'multi_area' &&
+              location.countryCodes.includes('FR') && inc.location.countryCodes.includes('FR'))) &&
+            !classified.isLowConfidenceSignal &&
             !inc.sources.every(source => source.isLowConfidenceSignal)) {
           if (classified.incidentClass === 'unknown' || inc.incidentClass === 'unknown' ||
               classified.incidentClass === 'security_threat') {
-            // Time and commune alone cannot establish corroboration. A supporting
+            // Time and overlapping places alone cannot establish corroboration. A supporting
             // report can connect subjects omitted from the canonical headline.
             const title = normalizeIncidentText(report.title);
             const incoming = reportSubjects(title, report.summary);
