@@ -93,11 +93,12 @@ import { debounce, getCircuitBreakerCooldownInfo } from '@/utils';
 import { addLocalDays, localCalendarDaysUntil, localYmd } from '@/utils/local-date';
 import { isFeatureAvailable, isFeatureEnabled } from '@/services/runtime-config';
 import { hasPremiumAccess } from '@/services/panel-gating';
-import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
+import { isDesktopRuntime } from '@/services/runtime';
 import { filterFeedsByLanguage } from '@/services/feed-language';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { t, getCurrentLanguage } from '@/services/i18n';
 import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
+import { isDegradedRateLimit, retryDegradedDigest } from '@/services/digest-retry';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
 import { CANONICAL_API_BASE, resolveDashboardApiFallbackUrl } from '../../shared/checkout-api-origin';
@@ -749,10 +750,10 @@ export class DataLoaderManager implements AppModule {
     if (cached && now - cached.at < this.crossEditionDigestTtlMs) return cached.promise;
     const promise = (async (): Promise<ListFeedDigestResponse | null> => {
       try {
-        const resp = await publicRpcFetch(
-          toApiUrl(`/api/news/v1/list-feed-digest?variant=${encodeURIComponent(edition)}&lang=${encodeURIComponent(language)}`),
-          { signal: AbortSignal.timeout(this.digestRequestTimeoutMs) },
-        );
+        const signal = AbortSignal.timeout(this.digestRequestTimeoutMs);
+        const url = newsDigestUrl(encodeURIComponent(edition), encodeURIComponent(language));
+        const read = () => publicRpcFetch(url, { signal });
+        const resp = await retryDegradedDigest(await read(), signal, read);
         if (!resp.ok) return null;
         const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
         const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== language);
@@ -889,6 +890,7 @@ export class DataLoaderManager implements AppModule {
     let deadline: AbortSignal | null = null;
     let phase: DigestFetchFailure['phase'] = 'before-headers';
     let cfRay: string | undefined;
+    let handledRateLimit = false;
     try {
       markLcpDebug('wm:data:feed-digest-start');
       // App.init may already have started this request (news-digest-prefetch.ts);
@@ -902,7 +904,21 @@ export class DataLoaderManager implements AppModule {
         ? resolveDashboardApiFallbackUrl(primaryUrl.slice(CANONICAL_API_BASE.length), isDesktopRuntime()) ?? primaryUrl
         : primaryUrl;
       deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs(url)));
-      const resp = await (adoptPrimedNewsDigest(url, deadline) ?? publicRpcFetch(url, { signal: deadline }));
+      const signal = deadline;
+      const read = () => publicRpcFetch(url, { signal });
+      const initial = await (adoptPrimedNewsDigest(url, signal) ?? read());
+      let resp = initial;
+      if (!firstFailure && isDegradedRateLimit(initial)) {
+        // Spend the one retry here, including for an adopted prefetch. A failed
+        // replay must not also trigger the generic 5xx/network retry below.
+        handledRateLimit = true;
+        if (this.digestBreaker.state === 'closed') {
+          resp = await retryDegradedDigest(initial, signal, async () => {
+            if (isPageUnloading() || navigator.onLine === false || this.digestCacheKey() !== requestKey) return initial;
+            return read();
+          });
+        }
+      }
       phase = 'response';
       const ray = resp.headers?.get?.('CF-Ray');
       if (ray && /^[0-9a-f]{16}(?:-[a-z]{3})?$/i.test(ray)) cfRay = ray;
@@ -992,6 +1008,7 @@ export class DataLoaderManager implements AppModule {
       // timed out had mostly never reached the origin).
       if (
         !firstFailure
+        && !handledRateLimit
         && !fallback
         && currentKey === requestKey
         && this.digestBreaker.state === 'closed'

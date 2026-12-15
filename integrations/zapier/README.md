@@ -11,12 +11,12 @@ The app is registered on Zapier as integration 248027 and `.zapierapprc` links t
 | Zapier step | Kind | HTTP | Path |
 | --- | --- | --- | --- |
 | Account connection test | Auth | GET | `/api/intelligence/v1/get-country-risk?country_code=US` |
-| New Breaking News Alert | Instant (REST hook) trigger | POST, DELETE | `/api/v2/shipping/webhooks` with `eventType: news.breaking` and a `scope`; sample rows from GET `/api/news/v1/list-feed-digest?variant=full` |
+| New Breaking News Alert | Instant (REST hook) trigger | POST, DELETE | `/api/v2/shipping/webhooks` with `eventType: news.breaking` and a `scope`; sample rows from GET `/api/news/v1/list-feed-digest?variant=full&lang=en&public=1` |
 | New Large Market Move | Instant (REST hook) trigger | POST, DELETE | `/api/v2/shipping/webhooks` with `eventType: market.move` and a `scope`; sample rows from GET `/api/market/v1/list-market-quotes`, `list-commodity-quotes`, `list-crypto-quotes` |
 | New Natural Hazard | Instant (REST hook) trigger | POST, DELETE | `/api/v2/shipping/webhooks` with `eventType: natural.hazard` and a `scope`; sample rows from GET `/api/seismology/v1/list-earthquakes` and `/api/natural/v1/list-natural-events` |
 | New Chokepoint Disruption | Instant (REST hook) trigger | POST, DELETE | `/api/v2/shipping/webhooks` with `eventType: chokepoint.disruption`; sample rows from GET `/api/supply-chain/v1/get-chokepoint-status` |
 | New Country Risk Surge | Instant (REST hook) trigger | POST, DELETE | `/api/v2/shipping/webhooks` with `eventType: country.risk_surge`; sample rows from GET `/api/intelligence/v1/get-risk-scores` |
-| Find News by Keyword | Search | GET | `/api/news/v1/list-feed-digest?variant=` (keyword and category match run in the app; the API has no keyword parameter) |
+| Find News by Keyword | Search | GET | `/api/news/v1/list-feed-digest?variant={variant}&lang=en&public=1` (keyword and category match run in the app; the API has no keyword parameter) |
 | Find Strategic Risk Overview | Search | GET | `/api/intelligence/v1/get-risk-scores` (`strategicRisks[0]` plus the five highest `ciiScores`) |
 | List Monitored Countries (fills the Countries dropdown) | Hidden trigger | none | Reads `event-triggers.json` |
 | Find Country Risk | Search | GET | `/api/intelligence/v1/get-country-risk` |
@@ -54,7 +54,7 @@ New Disease Outbreak sorts by `publishedAt`, newest first. The API groups rows b
 
 API errors reach the Zap with the API's own message, and field-level `violations` name the rejected field.
 
-Auth uses the canonical header `X-WorldMonitor-Key`. `X-Api-Key` is an API alias and is not sent by this app.
+The keyword search and breaking-news sample read the public English digest without a key. Other requests use the canonical header `X-WorldMonitor-Key`. `X-Api-Key` is an API alias and is not sent by this app.
 
 `GET /api/health` is public and does not prove a key is valid, so the connection test does not use it.
 

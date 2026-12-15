@@ -1,6 +1,6 @@
 'use strict';
 
-const { AUTH_HEADER, USER_AGENT } = require('./constants');
+const { AUTH_HEADER, USER_AGENT, BASE_URL, PATHS } = require('./constants');
 
 const addAuthHeader = (request, _z, bundle) => {
   const headers = request.headers || {};
@@ -9,7 +9,11 @@ const addAuthHeader = (request, _z, bundle) => {
       delete headers[key];
     }
   }
-  headers[AUTH_HEADER] = bundle.authData.apiKey;
+  if (request.url === BASE_URL + PATHS.feedDigest && request.method === 'GET') {
+    request.params = { ...request.params, lang: 'en', public: '1' };
+  } else {
+    headers[AUTH_HEADER] = bundle.authData.apiKey;
+  }
   headers['User-Agent'] = USER_AGENT;
   request.headers = headers;
   return request;

@@ -918,6 +918,48 @@ describe('digest coverage follows the selected browser response', () => {
         }
       });
 
+      it.each([200, 503])('waits five seconds for a degraded limiter and stops after the retry returns %i', async (status) => {
+        const { internal } = await makeLoader();
+        const degraded = () => new Response(null, {
+          status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' },
+        });
+        const fresh = digest('complete', 3);
+        const fetch = vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(degraded())
+          .mockResolvedValueOnce(status === 200 ? Response.json(fresh) : degraded());
+        vi.useFakeTimers();
+        try {
+          const pending = internal.tryFetchDigest();
+          await vi.advanceTimersByTimeAsync(4999);
+          expect(fetch).toHaveBeenCalledTimes(1);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(await pending).toEqual(status === 200 ? { digest: fresh, servedStale: false } : null);
+          expect(fetch).toHaveBeenCalledTimes(2);
+          expect(fetch.mock.calls[1]![0]).toBe(fetch.mock.calls[0]![0]);
+          expect(fetch.mock.calls[1]![1]?.credentials).toBe('omit');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('does not replay a degraded digest after a language switch during Retry-After', async () => {
+        const { internal } = await makeLoader();
+        const fetch = vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, {
+          status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' },
+        }));
+        vi.useFakeTimers();
+        try {
+          const pending = internal.tryFetchDigest();
+          await vi.advanceTimersByTimeAsync(100);
+          mocks.getCurrentLanguage.mockReturnValue('fr');
+          await vi.advanceTimersByTimeAsync(4900);
+          await pending;
+          expect(fetch).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       it('retries once and renders the retry', async () => {
         const { internal } = await makeLoader();
         internal.digestCacheKey = () => 'digest:current';
