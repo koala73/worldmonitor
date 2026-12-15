@@ -145,7 +145,10 @@ export async function run(argv, io = {}) {
             headers: { 'user-agent': USER_AGENT, accept: 'text/html' },
             credentials: 'omit', redirect: 'error', signal,
           });
-          if (res.status !== 200 || res.redirected) throw new Error();
+          if (res.status !== 200 || res.redirected) {
+            await res.body?.cancel();
+            throw new Error();
+          }
           return res.text();
         });
         stdout(renderUkho(parseUkho(html, (io.now || Date.now)()), region));

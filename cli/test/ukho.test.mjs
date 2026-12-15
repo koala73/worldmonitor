@@ -126,6 +126,24 @@ test('reject incomplete, stale, future, unsafe and invalid data without leaking 
   assert.equal((await view(page(row, '141200 UTC Dec 26'))).code, 0);
 });
 
+test('month prefixes in ordinary words do not hide warning references', async () => {
+  const html = page([
+    ['WZ 1/26', '1 MARKER BUOY UNLIT.'], ['WZ 2/26', '2 DECEMBER 2026.'],
+    ['WZ 3/26', '14DEC26.'], ['WZ 4/26', '16 DEC 26.'],
+  ]);
+  const { out } = await view(html, ['uk-coastal']);
+  assert.deepEqual(out.match(/WZ \d+\/26/g), ['WZ 1/26']);
+});
+
+test('a stalled UKHO error body is cancelled without waiting for its contents', async () => {
+  let cancelled = false;
+  const body = new ReadableStream({ cancel() { cancelled = true; } });
+  const result = await view('', undefined, { fetch: async () => new Response(body, { status: 503 }) });
+  assert.equal(result.code, 1);
+  assert.equal(cancelled, true);
+  assert.equal(result.out, '');
+});
+
 test('transport errors never print response bodies or exception text', async () => {
   for (const fetch of [async () => new Response('PRIVATE', { status: 503 }), async () => { throw Error('PRIVATE'); }]) {
     const result = await view('', undefined, { fetch });

@@ -1,6 +1,8 @@
 export const UKHO_URL = 'https://msi.admiralty.co.uk/RadioNavigationalWarnings';
-const months = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
-const datedActivity = new RegExp('\\b\\d{1,6}\\s*(?:' + months.join('|') + ')[A-Z]*\\d*\\b');
+const fullMonths = 'JANUARY FEBRUARY MARCH APRIL MAY JUNE JULY AUGUST SEPTEMBER OCTOBER NOVEMBER DECEMBER'.split(' ');
+const months = fullMonths.map(month => month.slice(0, 3));
+const monthNames = [...months, 'SEPT', ...fullMonths].join('|');
+const datedActivity = new RegExp('\\b\\d{1,6}\\s*(?:' + monthNames + ')\\d*\\b');
 
 function timestamp(value) {
   const [, day, hour, minute, month, year] =
