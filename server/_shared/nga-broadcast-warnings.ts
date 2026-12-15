@@ -66,7 +66,7 @@ function startsMemoNotice(line: string): boolean {
   return MEMO_NOTICE_START_RE.test(trimmed) || parseDtg(trimmed) !== null;
 }
 
-export const NGA_DAILY_MEMO_URLS =NGA_DAILY_MEMOS.map(({ file }) => `https://msi.nga.mil/apology_objects/${file}`);
+export const NGA_DAILY_MEMO_URLS = NGA_DAILY_MEMOS.map(({ file }) => `https://msi.nga.mil/apology_objects/${file}`);
 
 // NGA republishes the memoranda on weekdays; four days spans a weekend without
 // presenting a frozen outage snapshot as the current in-force list.
@@ -113,7 +113,8 @@ export function parseNgaDailyMemo(
   authority: string,
   nowMs: number = Date.now(),
 ): NgaBroadcastWarning[] | null {
-  return readNgaDailyMemo(text, navArea, authority, nowMs)?.warnings ?? null;
+  const result = readNgaDailyMemo(text, navArea, authority, nowMs);
+  return result && 'warnings' in result ? result.warnings : null;
 }
 
 function readNgaDailyMemo(
@@ -121,13 +122,14 @@ function readNgaDailyMemo(
   navArea: string,
   authority: string,
   nowMs: number,
-): { asOfMs: number; warnings: NgaBroadcastWarning[] } | null {
+): { asOfMs: number; warnings: NgaBroadcastWarning[] } | { staleAsOfMs: number } | null {
   const lines = text.replace(/\r/g, '').split('\n');
   const headerIndex = lines.findIndex((line) => line.trim() !== '');
   const header = lines[headerIndex]?.trim().match(/^(.+) IN FORCE AS OF (\d{6}Z [A-Z]{3})(?: (\d{2}))?\.$/);
   const asOf = header ? parseHeaderAsOf(header[2]!, header[3], nowMs) : null;
   if (!header || header[1] !== authority || !asOf) return null;
-  if (asOf.ms > nowMs + 60 * 60 * 1000 || nowMs - asOf.ms > NGA_DAILY_MEMO_MAX_AGE_MS) return null;
+  if (asOf.ms > nowMs + 60 * 60 * 1000) return null;
+  if (nowMs - asOf.ms > NGA_DAILY_MEMO_MAX_AGE_MS) return { staleAsOfMs: asOf.ms };
 
   const idRe = new RegExp(`^${authority} (\\d+)/(\\d{2})(?:\\((\\w+)\\))?\\.?$`);
   const inForceSummaryRe = new RegExp(`^1\\. ${authority} WARNINGS IN FORCE AS OF \\d{6}Z [A-Z]{3}\\.?$`);
@@ -197,30 +199,42 @@ async function fetchText(fetchImpl: FetchLike, url: string, init: RequestInit): 
   }
 }
 
-/**
- * Active NGA broadcast warnings from the broadcast-warn API, or from the daily
- * memoranda when the API is down. Null when neither yields a complete set:
- * a partial set would report areas it never read as quiet. Callers that cache
- * the set must not keep it past `expiresAtMs`; see ngaWarningSetTtlSeconds.
- */
-export async function fetchNgaBroadcastWarnings(options: {
+export interface NgaFetchOptions {
   userAgent: string;
   timeoutMs: number;
   fetchImpl?: FetchLike;
   nowMs?: number;
-}): Promise<NgaBroadcastWarningSet | null> {
+}
+
+export type NgaMemoArea = typeof NGA_DAILY_MEMOS[number] & {
+  asOfMs: number;
+  expiresAtMs: number;
+  warnings: NgaBroadcastWarning[];
+};
+
+export type NgaWarningEvidence =
+  | { source: 'broadcast-warn'; coverage: 'complete'; set: NgaBroadcastWarningSet }
+  | { source: 'daily-memo'; coverage: 'complete'; set: NgaBroadcastWarningSet; areas: NgaMemoArea[] }
+  | { source: 'daily-memo'; coverage: 'partial' | 'unavailable'; areas: NgaMemoArea[]; missingAreas: string[] };
+
+/** Partial memos support positive matches only. They cannot establish an all-clear. */
+export async function fetchNgaWarningEvidence(options: NgaFetchOptions): Promise<NgaWarningEvidence> {
   const fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   // timeoutMs bounds the whole call, so callers' outer deadlines still hold.
   // The API gets half of it, leaving the memoranda time after an API hang.
   const deadline = AbortSignal.timeout(options.timeoutMs);
+  let apiFailure = 'request-failed';
   try {
     const res = await fetchImpl(NGA_BROADCAST_WARN_URL, {
       headers: { Accept: 'application/json', 'User-Agent': options.userAgent },
       signal: anyAbortSignal([deadline, AbortSignal.timeout(Math.floor(options.timeoutMs / 2))]),
     });
     if (res.ok) {
+      apiFailure = 'invalid-response';
       const parsed = parseNgaBroadcastWarnings(await res.json());
-      if (parsed !== null) return { warnings: parsed, expiresAtMs: null };
+      if (parsed !== null) return { source: 'broadcast-warn', coverage: 'complete', set: { warnings: parsed, expiresAtMs: null } };
+    } else {
+      apiFailure = `HTTP-${res.status}`;
     }
   } catch {
     // Fall through to the memoranda.
@@ -229,15 +243,32 @@ export async function fetchNgaBroadcastWarnings(options: {
   const init = { headers: { Accept: 'text/plain', 'User-Agent': options.userAgent }, signal: deadline };
   const texts = await Promise.all(NGA_DAILY_MEMO_URLS.map((url) => fetchText(fetchImpl, url, init)));
   const nowMs = options.nowMs ?? Date.now();
-  const warnings: NgaBroadcastWarning[] = [];
-  let oldestAsOfMs = Infinity;
+  const areas: NgaMemoArea[] = [];
+  const missingAreas: string[] = [];
+  const failures: string[] = [];
   for (const [index, memo] of NGA_DAILY_MEMOS.entries()) {
     const text = texts[index];
     const parsed = text == null ? null : readNgaDailyMemo(text, memo.navArea, memo.authority, nowMs);
-    if (parsed === null) return null;
-    warnings.push(...parsed.warnings);
-    oldestAsOfMs = Math.min(oldestAsOfMs, parsed.asOfMs);
+    if (parsed && 'warnings' in parsed) {
+      areas.push({ ...memo, ...parsed, expiresAtMs: parsed.asOfMs + NGA_DAILY_MEMO_MAX_AGE_MS });
+      continue;
+    }
+    missingAreas.push(memo.navArea);
+    const reason = parsed ? `stale@${new Date(parsed.staleAsOfMs).toISOString()}` : text == null ? 'unavailable' : 'invalid';
+    failures.push(`${memo.authority}=${reason}`);
   }
-  console.warn(`[nga] broadcast-warn API unavailable; using daily memoranda (${warnings.length} warnings)`);
-  return { warnings, expiresAtMs: oldestAsOfMs + NGA_DAILY_MEMO_MAX_AGE_MS };
+  const coverage = !missingAreas.length ? 'complete' : areas.length ? 'partial' : 'unavailable';
+  console.warn(`[nga] broadcast-warn=${apiFailure} memoCoverage=${coverage} valid=${areas.length}/${NGA_DAILY_MEMOS.length} ${failures.join(' ')}`.trimEnd());
+  if (coverage !== 'complete') return { source: 'daily-memo', coverage, areas, missingAreas };
+  const set = {
+    warnings: areas.flatMap(area => area.warnings),
+    expiresAtMs: Math.min(...areas.map(area => area.expiresAtMs)),
+  };
+  return { source: 'daily-memo', coverage, areas, set };
+}
+
+/** Global consumers must cache only complete sets, bounded by ngaWarningSetTtlSeconds. */
+export async function fetchNgaBroadcastWarnings(options: NgaFetchOptions): Promise<NgaBroadcastWarningSet | null> {
+  const evidence = await fetchNgaWarningEvidence(options);
+  return evidence.coverage === 'complete' ? evidence.set : null;
 }
