@@ -1,5 +1,6 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
+import { evalCommand } from './helpers/redis-lua.mjs';
 import { pollWeeklyEia, weeklyRelease } from '../scripts/seed-economy.mjs';
 
 const hour = 3_600_000;
@@ -49,17 +50,21 @@ function fixture(t) {
         period: new Date(Date.parse(state.period) - i * 7 * 24 * hour).toISOString().slice(0, 10),
         value: String(state.value - i),
       }));
+      if (series === 'WCESTUS1' && state.holdCrude) await state.holdCrude();
       return Response.json({ response: { data } });
     }
     const [op, ...args] = JSON.parse(options.body);
     if (op === 'MGET') return Response.json({ result: args.map(key => cache.get(key) ?? null) });
-    const [, , key, meta, previous, data, stamp, ttl, previousMeta] = args;
     assert.equal(op, 'EVAL');
-    assert.equal(Number(ttl), 21 * 86400);
-    if ((cache.get(key) ?? '') !== previous || (cache.get(meta) ?? '') !== previousMeta) return Response.json({ result: 0 });
-    cache.set(key, data);
-    cache.set(meta, stamp);
-    return Response.json({ result: 1 });
+    const result = evalCommand([op, ...args], (verb, [key, value, expiry, ttl]) => {
+      if (verb === 'GET') return cache.get(key);
+      assert.equal(verb, 'SET');
+      assert.equal(expiry, 'EX');
+      assert.equal(Number(ttl), 21 * 86400);
+      cache.set(key, value);
+      return 'OK';
+    });
+    return Response.json({ result });
   });
   return state;
 }
@@ -137,4 +142,44 @@ it('retries a missed release even with a recent successful check', async t => {
   await pollWeeklyEia(at + hour / 4);
   assert.deepEqual(state.calls.slice(4), ['WCSSTUS1']);
   assert.equal(JSON.parse(state.cache.get(spr)).latestPeriod, '2026-03-06');
+});
+
+it('rejects late crude writes after a newer week, a revision or a metadata-only refresh', async t => {
+  const state = fixture(t);
+  const at = Date.parse('2026-03-11T14:30Z');
+  const key = 'economic:crude-inventories:v1';
+  const meta = 'seed-meta:economic:crude-inventories';
+  for (const [period, value, delay] of [
+    ['2026-03-13', 420000, hour / 4],
+    ['2026-03-06', 420000, 0],
+    ['2026-03-06', 400000, hour / 4],
+  ]) {
+    state.cache.clear();
+    state.period = '2026-03-06';
+    state.value = 400000;
+    await pollWeeklyEia(at);
+
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    state.holdCrude = () => {
+      started.resolve();
+      return release.promise;
+    };
+    state.value = 410000;
+    const late = pollWeeklyEia(at);
+    await started.promise;
+    state.holdCrude = null;
+    state.period = period;
+    state.value = value;
+    await pollWeeklyEia(at + delay);
+    const snapshot = state.cache.get(key);
+    const stamp = state.cache.get(meta);
+    release.resolve();
+    await late;
+    assert.equal(JSON.parse(snapshot).latestPeriod, period);
+    assert.equal(JSON.parse(snapshot).weeks[0].stocksMb, value / 1000);
+    assert.equal(JSON.parse(stamp).fetchedAt, at + delay);
+    assert.equal(state.cache.get(key), snapshot);
+    assert.equal(state.cache.get(meta), stamp);
+  }
 });
