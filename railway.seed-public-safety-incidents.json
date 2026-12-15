@@ -11,6 +11,7 @@
       "/scripts/package*.json",
       "/scripts/vendor/**",
       "/scripts/seed-public-safety-incidents.mjs",
+      "/scripts/data/country-centroids.json",
       "/scripts/shared/**",
       "/scripts/_*.mjs",
       "/scripts/lib/**",

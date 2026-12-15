@@ -48,6 +48,13 @@ for (const [serviceName, dockerfile, command, schedule] of [
     assert.equal(deploy.startCommand, command);
     assert.equal(deploy.cronSchedule, schedule);
     assert.equal(deploy.restartPolicyType, 'NEVER');
+    const { unresolved, runtimeFiles, converged } = resolveRuntimeSurface(entry, repoRoot);
+    assert.deepEqual(unresolved, []);
+    assert.ok(converged);
+    assert.ok(runtimeFiles.has('scripts/data/country-centroids.json'), 'walk must reach geolocation data');
+    const missed = [...runtimeFiles].filter(file =>
+      !build.watchPatterns.some(pattern => pathPatternMatches(pattern, `/${file}`)));
+    assert.deepEqual(missed, [], `${serviceName} watch patterns omit runtime dependencies`);
     for (const path of [configPath, dockerfile, `scripts/${serviceName}.mjs`]) {
       assert.ok(existsSync(resolve(repoRoot, path)));
       assert.ok(build.watchPatterns.includes(`/${path}`));
@@ -444,10 +451,11 @@ function extractDeclaredRuntimeDependencies(files, repoRootDir) {
  */
 function dockerfileContainerContract(dockerfileName, repoRootDir) {
   const source = readFileSync(resolve(repoRootDir, dockerfileName), 'utf8');
-  const directories = [...parseDockerfileCopy(source).directories];
+  const { directories, files } = parseDockerfileCopy(source);
   return {
     // Anything the image copies in is somewhere a dynamic import can land.
-    dynamicRoots: directories.map((directory) => resolve(repoRootDir, directory)),
+    dynamicRoots: [...directories].map((directory) => resolve(repoRootDir, directory)),
+    dynamicFiles: new Set([...files].map(file => resolve(repoRootDir, file))),
     hasTsx: /^RUN\s+npm\s+install\b[^\n]*\stsx@/m.test(source)
       || /^ENV\s+NODE_OPTIONS="[^"]*tsx[^"]*"/m.test(source)
       || /^CMD\s+\[[^\]]*"--import",\s*"tsx"/m.test(source),
@@ -514,7 +522,8 @@ function resolveRuntimeSurface(entry, repoRootDir) {
       copyRootDirs: [scriptsDir, repoRootDir],
       dynamicRootDirs: container.dynamicRoots,
       installedPackages: new Set(),
-      hasTsx: container.hasTsx,
+      dynamicRootFiles: container.dynamicFiles,
+      hasTsx: container.hasTsx || rootsBootstrapTsx(roots),
     }));
     literals = extractLiteralPathDependencies(visited, repoRootDir);
     const before = roots.size;

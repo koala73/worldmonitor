@@ -11,6 +11,7 @@
       "/scripts/package*.json",
       "/scripts/vendor/**",
       "/scripts/dispatch-incident-webhooks.mjs",
+      "/scripts/data/country-centroids.json",
       "/scripts/shared/**",
       "/scripts/_*.mjs",
       "/scripts/lib/**",
@@ -18,6 +19,7 @@
       "/server/worldmonitor/incidents/**",
       "/server/worldmonitor/news/v1/_classifier.ts",
       "/scripts/notification-relay.cjs",
+      "/scripts/audit-alert-misses.mjs",
       "/server/_shared/**",
       "/src/generated/server/worldmonitor/incidents/**",
       "/tsconfig*.json"
