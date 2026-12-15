@@ -30,6 +30,31 @@ const RAILWAY_SERVICE_REGISTRY = JSON.parse(
   readFileSync(resolve(repoRoot, 'scripts/railway-services.json'), 'utf8'),
 );
 
+// These live in world-monitor-incidents. The primary project must never try
+// to reconcile their service names against its own fleet.
+for (const [serviceName, dockerfile, command, schedule] of [
+  ['seed-public-safety-incidents', 'Dockerfile.seeders', 'node scripts/seed-public-safety-incidents.mjs', '10,40 * * * *'],
+  ['dispatch-incident-webhooks', 'Dockerfile.incident-webhooks', 'node --import tsx scripts/dispatch-incident-webhooks.mjs', '*/5 * * * *'],
+]) {
+  it(`pins the production image and schedule for ${serviceName}`, () => {
+    const configPath = `railway.${serviceName}.json`;
+    const { build, deploy } = JSON.parse(readFileSync(resolve(repoRoot, configPath), 'utf8'));
+    const entry = RAILWAY_SERVICE_REGISTRY.find(item => item.service === serviceName);
+    assert.equal(entry.railwayConfigFile, `/${configPath}`);
+    assert.equal(entry.dockerfile, dockerfile);
+    assert.ok(!managedRailwayServices(RAILWAY_SERVICE_REGISTRY).includes(entry));
+    assert.equal(build.builder, 'DOCKERFILE');
+    assert.equal(build.dockerfilePath, dockerfile);
+    assert.equal(deploy.startCommand, command);
+    assert.equal(deploy.cronSchedule, schedule);
+    assert.equal(deploy.restartPolicyType, 'NEVER');
+    for (const path of [configPath, dockerfile, `scripts/${serviceName}.mjs`]) {
+      assert.ok(existsSync(resolve(repoRoot, path)));
+      assert.ok(build.watchPatterns.includes(`/${path}`));
+    }
+  });
+}
+
 // A refusal from the patch builder is a verdict the registry-sync runner must
 // not retry: it carries CONFIGURATION_DRIFT_EXIT_CODE so the audit process
 // exits with it instead of the generic failure status.
@@ -1050,7 +1075,6 @@ describe('planned Railway service lifecycle', () => {
       // `node seed-comtrade-bilateral-hs4-ext.mjs` on cron 0 6 15 * *. Leaving
       // it planned would exempt a live cron from the watch-path and
       // deploy-drift checks, and the fleet guard would refuse the whole fleet.
-      'dispatch-incident-webhooks',
       'seed-crypto-sectors',
       // seed-investigations is deliberately ABSENT now: service
       // 7f20f833-57ca-4ffe-abfa-956f7bf788f9 runs `node seed-investigations.mjs`
@@ -1067,7 +1091,6 @@ describe('planned Railway service lifecycle', () => {
       // `node seed-media-framing.mjs` on cron */30 * * * * with
       // OPENROUTER_API_KEY. Leaving it planned would exempt a live cron from
       // the watch-path and deploy-drift checks.
-      'seed-public-safety-incidents',
       'seed-service-statuses',
       // seed-ukmto-incidents (#9832) is deliberately ABSENT now: service
       // fa702bee-b70c-44de-9aca-9cea889e89fb runs
