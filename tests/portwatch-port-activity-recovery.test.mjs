@@ -843,6 +843,12 @@ describe('PortWatch activity export', () => {
     assert.equal(lookup('MCO', refs('mc1')), null);
   });
 
+  it('does not cover a country with a port the reference list lacks', async () => {
+    const lookup = await read([...rows('us1', 'USA'), ...rows('us2', 'USA')]);
+    assert.equal(lookup('USA', refs('us1')), null);
+    assert.equal(lookup('USA', refs('us1', 'us2')).portAccumMap.size, 2);
+  });
+
   for (const date of ['2026/02/30', '2026/13/01', '2026/12/04junk']) {
     it(`rejects the export on the invalid date ${date}`, async () => {
       await assert.rejects(read([`${date},us1,us1,USA,1,0,0`]), /invalid date/);

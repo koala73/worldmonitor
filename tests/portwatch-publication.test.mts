@@ -127,7 +127,8 @@ function runProducer(input: Record<string, any>, mode = 'complete', now = NOW, c
             ...(mode === 'export-port-missing' ? ['XX-2,"Second",' + countries[5][0] + ',1,2'] : [])]
           : ['date,portid,portname,ISO3,portcalls_tanker,import_tanker,export_tanker', ...served.flatMap(([iso3, iso2]) =>
             Array.from({ length: 61 }, (_, back) => 60 - back).map((back) => [day(back), iso2, '"Port, ' + iso2 + '"', iso3, 1, 10, 20].join(',')))];
-        return new Response('\\uFEFF' + lines.join('\\r\\n') + '\\r\\n', { headers: { 'x-amz-meta-contentlastmodified': new RealDate(EXPORT_EDIT).toISOString() } });
+        const csv = '\\uFEFF' + lines.join('\\r\\n') + '\\r\\n';
+        return new Response(csv, { headers: { ...(mode === 'export-no-length' ? {} : { 'content-length': String(new TextEncoder().encode(csv).length) }), 'x-amz-meta-contentlastmodified': new RealDate(EXPORT_EDIT).toISOString() } });
       }
       if (mode.startsWith('export-') && !u.pathname.endsWith('/query')) {
         return Response.json({
@@ -891,6 +892,16 @@ test('a spent query quota still publishes every country from the Hub exports', a
   assert.deepEqual(payload.ports.map((p: any) => [p.portId, p.portName, p.lat, p.lon, p.tankerCalls30d, p.prevTankerCalls30d, p.importTankerTonnes30d, p.exportTankerTonnes30d]),
     [[countries[3][1], `Port, ${countries[3][1]}`, 1, 2, 30, 30, 300, 600]]);
   assert.equal(health(result.redis).status, 'OK');
+});
+
+// fetch() rejects a short body only against a declared length, so without one a
+// cut reference file would publish its missing ports at 0,0.
+test('an export that does not declare its length is not used', async () => {
+  const result = await runProducer(fixtures(), 'export-no-length');
+
+  assert.equal(result.publishBlocked, true);
+  assert.match(result.logs, /Hub reference export unusable \(no Content-Length\)/);
+  assert.ok(result.requests.length > 0);
 });
 
 test('an export that trails the layer recovers only the countries whose queries failed', async () => {

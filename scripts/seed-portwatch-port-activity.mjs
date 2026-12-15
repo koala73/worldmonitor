@@ -730,10 +730,10 @@ async function parseRefsExport(body) {
  * of fetchCountryAccum's two windowed queries, anchored on the country's own
  * newest day: ages 0-29 are last30, 30-59 are prev30.
  *
- * fetch() accepts a gzip body that was cut off cleanly, and the file interleaves
- * ports, so a cut can drop any port or day. A country counts only when every one
- * of its reference ports has all 60 days up to the newest day in the file, as
- * every port did on 2026-12-15. Anything less returns null and is queried.
+ * The file interleaves ports, so a partial one can lack any port or day. A
+ * country counts only when its ports match the reference list and each has all
+ * 60 days up to the newest day in the file, as every port did on 2026-12-15.
+ * Anything less returns null and is queried.
  */
 export async function parseActivityExport(body) {
   const countries = new Map();
@@ -782,6 +782,8 @@ export async function parseActivityExport(body) {
       return rows !== undefined && Array.from({ length: 60 }, (_, age) => maxDay - age).every((day) => rows.has(day));
     };
     if (![...refMap.keys()].every(hasFullWindow)) return null;
+    // A port without reference coordinates would be published at 0,0.
+    if (![...ports.keys()].every((portId) => refMap.has(portId))) return null;
     const portAccumMap = new Map();
     for (const [portId, { portname, rows }] of ports) {
       const acc = {
@@ -824,6 +826,12 @@ async function fetchHubExport({ label, url, layerUrl, timeoutMs, parse, signal }
     if (resp.status !== 200) {
       await resp.body?.cancel();
       throw new Error(`HTTP ${resp.status}`);
+    }
+    // fetch() rejects a body shorter than its declared length, but accepts one cut
+    // off cleanly without it.
+    if (!resp.headers.get('content-length')) {
+      await resp.body?.cancel();
+      throw new Error('no Content-Length');
     }
     // The Hub stores exports on either S3 or Azure, each with its own header.
     const exportEditMs = Date.parse(resp.headers.get('x-amz-meta-contentlastmodified') ?? '')
