@@ -3849,7 +3849,7 @@
       "subtitle": "Undersea Fiber Optic Cable",
       "type": "SUBMARINE CABLE",
       "advisory": "FAULT ADVISORY",
-      "history": "LAST KNOWN INCIDENT",
+      "history": "LAST KNOWN NGA ACTIVITY",
       "routeHistory": "ROUTE HISTORY · CABLE UNCONFIRMED",
       "routeNotice": "ROUTE NOTICE · CABLE UNCONFIRMED",
       "countryContext": "COUNTRY DISRUPTION · CAUSE UNCONFIRMED",

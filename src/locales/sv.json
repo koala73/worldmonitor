@@ -3300,7 +3300,7 @@
         "evidence": "HÄLSOBEVIS"
       },
       "description": "Undervattens telekommunikationskabel för internationell internettrafik. Dessa fiberoptiska kablar utgör ryggraden i global internetanslutning och överför över 95 % av interkontinental data.",
-      "history": "Senast kända incident",
+      "history": "Senast rapporterade aktivitet enligt NGA",
       "routeHistory": "Rutthistorik · Kabel ej bekräftad",
       "routeNotice": "Ruttmeddelande · Kabel ej bekräftad",
       "countryContext": "Störning i landet · Orsak ej bekräftad"

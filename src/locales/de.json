@@ -3719,7 +3719,7 @@
         "evidence": "ZUSTANDSNACHWEIS"
       },
       "description": "Untersee-Telekommunikationskabel für den internationalen Internetverkehr. Diese Glasfaserkabel bilden das Rückgrat der globalen Internetkonnektivität und übertragen über 95 % der interkontinentalen Daten.",
-      "history": "Letzter bekannter Vorfall",
+      "history": "Letzte von der NGA gemeldete Aktivität",
       "routeHistory": "Streckenverlauf · Kabel unbestätigt",
       "routeNotice": "Streckenmeldung · Kabel unbestätigt",
       "countryContext": "Störung im Land · Ursache unbestätigt"

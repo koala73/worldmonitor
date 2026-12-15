@@ -3787,7 +3787,7 @@
   "popups.cable.description": "Undersea telecommunications cable carrying international internet traffic. These fiber optic cables form the backbone of global internet connectivity, transmitting over 95% of intercontinental data.",
   "popups.cable.fault": "FAULT",
   "popups.cable.health.evidence": "HEALTH EVIDENCE",
-  "popups.cable.history": "LAST KNOWN INCIDENT",
+  "popups.cable.history": "LAST KNOWN NGA ACTIVITY",
   "popups.cable.major": "MAJOR",
   "popups.cable.repairDeployment": "REPAIR DEPLOYMENT",
   "popups.cable.repairStatus.enRoute": "En Route",

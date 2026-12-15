@@ -3748,7 +3748,7 @@
         "evidence": "EVIDENCIA DE ESTADO"
       },
       "description": "Cable submarino de telecomunicaciones que transporta tráfico internacional de Internet. Estos cables de fibra óptica forman la columna vertebral de la conectividad global a Internet y transmiten más del 95% de los datos intercontinentales.",
-      "history": "Último incidente conocido",
+      "history": "Última actividad comunicada por la NGA",
       "routeHistory": "Historial de la ruta · Cable sin confirmar",
       "routeNotice": "Aviso de ruta · Cable sin confirmar",
       "countryContext": "Interrupción en el país · Causa sin confirmar"

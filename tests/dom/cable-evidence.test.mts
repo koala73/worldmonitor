@@ -42,7 +42,7 @@ it('keeps route history apart from unavailable NGA activity and health, then exp
   if (!i18nEngine.isInitialized) i18nEngine.init({ lng: 'en', resources: { en: en as Record<string, unknown> } });
   const service = await import('@/services/cable-health');
   const history = vi.spyOn(service, 'getLastCableIncident').mockReturnValue({
-    source: 'NGA', summary: 'Previous incident', ts: new Date(now - 86_400_000).toISOString(),
+    source: 'NGA', summary: 'Cable repair vessel on station', ts: new Date(now - 86_400_000).toISOString(),
     expiresAt: now - 86_400_000 + ttl, historyUntil: now + 100,
   });
   const popup = new MapPopup(document.body);
@@ -55,9 +55,10 @@ it('keeps route history apart from unavailable NGA activity and health, then exp
     expect(view.textContent).toContain('2026-12-15 08:30 UTC');
     expect(view.textContent).toContain('IODA');
     expect(view.querySelector('a')?.href).toBe('https://status.aarnet.edu.au/incidents/hw7m3sqmk63l');
-    expect(view.textContent).toContain('Previous incident');
+    expect(view.textContent).toContain('LAST KNOWN NGA ACTIVITY');
+    expect(view.textContent).toContain('Cable repair vessel on station');
     vi.advanceTimersByTime(100);
-    expect(view.textContent).not.toContain('Previous incident');
+    expect(view.textContent).not.toContain('Cable repair vessel on station');
     expect(view.textContent).not.toContain('IODA');
     expect(view.textContent).toContain('AARNet');
     expect(getCableHealthMap()).toEqual({});
