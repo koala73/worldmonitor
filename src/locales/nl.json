@@ -2362,6 +2362,9 @@
       "retrying": "Opnieuw proberen…",
       "dismiss": "Verwijderen"
     },
+    "checkoutPendingBanner": {
+      "message": "Je betaling is nog niet bevestigd. Je abonnement start automatisch zodra dat wel zo is. Controleer je bank of betaalapp voordat je opnieuw betaalt."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Stap {{current}} van {{total}}",

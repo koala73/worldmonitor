@@ -2819,6 +2819,9 @@
       "retrying": "Ponawianie…",
       "dismiss": "Odrzuć"
     },
+    "checkoutPendingBanner": {
+      "message": "Płatność nie została jeszcze potwierdzona. Plan uruchomi się automatycznie po jej potwierdzeniu. Zanim zapłacisz ponownie, sprawdź bank lub aplikację płatniczą."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Krok {{current}} z {{total}}",

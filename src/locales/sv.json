@@ -2362,6 +2362,9 @@
       "retrying": "Försöker igen…",
       "dismiss": "Stäng"
     },
+    "checkoutPendingBanner": {
+      "message": "Din betalning är inte bekräftad än. Din plan startar automatiskt när den har bekräftats. Kontrollera din bank eller betalningsapp innan du betalar igen."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Steg {{current}} av {{total}}",

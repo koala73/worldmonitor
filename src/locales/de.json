@@ -2781,6 +2781,9 @@
       "retrying": "Wird erneut versucht…",
       "dismiss": "Ausblenden"
     },
+    "checkoutPendingBanner": {
+      "message": "Ihre Zahlung ist noch nicht bestätigt. Ihr Tarif startet automatisch, sobald sie bestätigt ist. Prüfen Sie Ihre Bank oder Zahlungs-App, bevor Sie erneut zahlen."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Schritt {{current}} von {{total}}",

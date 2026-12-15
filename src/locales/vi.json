@@ -2762,6 +2762,9 @@
       "retrying": "Đang thử lại…",
       "dismiss": "Bỏ qua"
     },
+    "checkoutPendingBanner": {
+      "message": "Thanh toán của bạn chưa được xác nhận. Gói của bạn sẽ tự động bắt đầu sau khi được xác nhận. Hãy kiểm tra ngân hàng hoặc ứng dụng thanh toán trước khi thanh toán lại."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Bước {{current}} / {{total}}",

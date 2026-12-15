@@ -2800,6 +2800,9 @@
       "retrying": "Riprovando…",
       "dismiss": "Scarta"
     },
+    "checkoutPendingBanner": {
+      "message": "Il pagamento non è ancora confermato. Il piano si attiverà automaticamente dopo la conferma. Controlla la tua banca o l'app di pagamento prima di pagare di nuovo."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Passaggio {{current}} di {{total}}",

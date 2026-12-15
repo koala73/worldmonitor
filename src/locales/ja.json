@@ -2762,6 +2762,9 @@
       "retrying": "再試行中…",
       "dismiss": "閉じる"
     },
+    "checkoutPendingBanner": {
+      "message": "お支払いはまだ確認されていません。確認されるとプランが自動的に開始されます。再度お支払いになる前に、銀行または決済アプリをご確認ください。"
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "ステップ {{current}} / {{total}}",

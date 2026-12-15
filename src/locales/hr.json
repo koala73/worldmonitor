@@ -2872,6 +2872,9 @@
       "retrying": "Ponovno pokušavam…",
       "dismiss": "Odbaci"
     },
+    "checkoutPendingBanner": {
+      "message": "Vaše plaćanje još nije potvrđeno. Plan se automatski pokreće nakon potvrde. Prije ponovnog plaćanja provjerite banku ili aplikaciju za plaćanje."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Korak {{current}} od {{total}}",

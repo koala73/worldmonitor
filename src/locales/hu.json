@@ -2850,6 +2850,9 @@
       "retrying": "Újrapróbálás…",
       "dismiss": "Eltüntetés"
     },
+    "checkoutPendingBanner": {
+      "message": "A fizetés még nincs megerősítve. Az előfizetés a megerősítés után automatikusan elindul. Mielőtt újra fizetne, ellenőrizze a bankját vagy a fizetési alkalmazását."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "{{current}}. lépés / {{total}}",

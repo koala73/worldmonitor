@@ -2857,6 +2857,9 @@
       "retrying": "جاري المحاولة…",
       "dismiss": "رفض"
     },
+    "checkoutPendingBanner": {
+      "message": "لم يتم تأكيد دفعتك بعد. ستبدأ خطتك تلقائيًا عند تأكيدها. تحقق من البنك أو تطبيق الدفع قبل الدفع مرة أخرى."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "الخطوة {{current}} من {{total}}",

@@ -2800,6 +2800,9 @@
       "retrying": "Se încearcă din nou…",
       "dismiss": "Închide"
     },
+    "checkoutPendingBanner": {
+      "message": "Plata nu este confirmată încă. Planul începe automat după confirmare. Verificați banca sau aplicația de plată înainte de a plăti din nou."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Pasul {{current}} din {{total}}",

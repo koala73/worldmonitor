@@ -2819,6 +2819,9 @@
       "retrying": "Opakování…",
       "dismiss": "Zavřít"
     },
+    "checkoutPendingBanner": {
+      "message": "Vaše platba zatím není potvrzena. Tarif se spustí automaticky po jejím potvrzení. Než zaplatíte znovu, zkontrolujte banku nebo platební aplikaci."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Krok {{current}} z {{total}}",
