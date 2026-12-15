@@ -2782,7 +2782,7 @@
       "dismiss": "Kapat"
     },
     "checkoutPendingBanner": {
-      "message": "Ödemeniz henüz onaylanmadı. Onaylandığında planınız otomatik olarak başlar. Tekrar ödeme yapmadan önce bankanızı veya ödeme uygulamanızı kontrol edin."
+      "message": "Ödemenizi doğrulayamadık. Ödemeyi onayladıysanız planınız otomatik olarak başlar. Onaylamadıysanız tekrar deneyin."
     },
     "proActivation": {
       "badge": "PRO",

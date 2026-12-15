@@ -2782,7 +2782,7 @@
       "dismiss": "Ausblenden"
     },
     "checkoutPendingBanner": {
-      "message": "Ihre Zahlung ist noch nicht bestätigt. Ihr Tarif startet automatisch, sobald sie bestätigt ist. Prüfen Sie Ihre Bank oder Zahlungs-App, bevor Sie erneut zahlen."
+      "message": "Wir konnten Ihre Zahlung nicht bestätigen. Wenn Sie sie freigegeben haben, startet Ihr Tarif automatisch. Wenn nicht, versuchen Sie es erneut."
     },
     "proActivation": {
       "badge": "PRO",

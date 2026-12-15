@@ -2801,7 +2801,7 @@
       "dismiss": "Rejeter"
     },
     "checkoutPendingBanner": {
-      "message": "Votre paiement n'est pas encore confirmé. Votre abonnement démarrera automatiquement dès sa confirmation. Vérifiez votre banque ou votre application de paiement avant de payer à nouveau."
+      "message": "Nous n'avons pas pu confirmer votre paiement. Si vous l'avez approuvé, votre abonnement démarrera automatiquement. Sinon, réessayez."
     },
     "proActivation": {
       "badge": "PRO",

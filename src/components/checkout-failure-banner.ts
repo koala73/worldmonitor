@@ -1,4 +1,7 @@
 /**
+ * Checkout-return banners: declined (red) and unconfirmed (blue). Both offer
+ * the same retry.
+ *
  * Transient red banner shown when a Dodo checkout return carries
  * ?status=failed|declined|cancelled. Offers a single-click retry that
  * reopens the overlay with the exact product the user just tried to
@@ -15,12 +18,14 @@ import {
   loadCheckoutAttempt,
   startCheckout,
 } from '@/services/checkout';
+import { isEntitled, onEntitlementChange } from '@/services/entitlements';
 import { t } from '@/services/i18n';
 import { classifySyntheticCheckoutError } from '@/services/checkout-errors';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 
 
 const BANNER_ID = 'checkout-failure-banner';
+const PENDING_BANNER_ID = 'checkout-pending-banner';
 
 /**
  * Show the checkout-failure banner. Idempotent: a second call while
@@ -39,8 +44,52 @@ export function showCheckoutFailureBanner(rawStatus: string): void {
     fingerprint: ['dodo-checkout', 'declined'],
   }));
 
+  mountRetryBanner({
+    id: BANNER_ID,
+    background: '#dc2626',
+    message: t('components.checkoutFailureBanner.message', { defaultValue: "Payment couldn't be completed. No charge was made." }),
+    onDismiss: () => clearCheckoutAttempt('dismissed'),
+  });
+}
+
+/**
+ * Show the neutral banner for a return Dodo has not settled. Most are checkout
+ * sessions that expired before any payment, so it offers the retry. A wallet
+ * payment can still settle, so it does not say that no charge was made, and
+ * dismissing it keeps the saved attempt.
+ */
+export function showCheckoutPendingBanner(): void {
+  if (document.getElementById(PENDING_BANNER_ID) || isEntitled()) return;
+
+  let unsubscribe = (): void => {};
+  const banner = mountRetryBanner({
+    id: PENDING_BANNER_ID,
+    background: '#1e40af',
+    message: t('components.checkoutPendingBanner.message', { defaultValue: "We couldn't confirm your payment. If you approved it, your plan starts automatically. If not, try again." }),
+    onClose: () => unsubscribe(),
+  });
+  banner.element.setAttribute('role', 'status');
+  // The plan can unlock without a page reload, so the notice retires itself.
+  unsubscribe = onEntitlementChange(() => {
+    if (isEntitled()) banner.close();
+  });
+}
+
+interface RetryBannerOptions {
+  id: string;
+  background: string;
+  message: string;
+  onDismiss?: () => void;
+  onClose?: () => void;
+}
+
+function mountRetryBanner(options: RetryBannerOptions): { element: HTMLElement; close: () => void } {
   const banner = document.createElement('div');
-  banner.id = BANNER_ID;
+  const close = (): void => {
+    options.onClose?.();
+    banner.remove();
+  };
+  banner.id = options.id;
   Object.assign(banner.style, {
     position: 'fixed',
     top: '0',
@@ -48,7 +97,7 @@ export function showCheckoutFailureBanner(rawStatus: string): void {
     right: '0',
     zIndex: '99998',
     padding: '10px 20px',
-    background: '#dc2626',
+    background: options.background,
     color: '#fff',
     fontSize: '13px',
     textAlign: 'center',
@@ -65,7 +114,7 @@ export function showCheckoutFailureBanner(rawStatus: string): void {
   // attempt cleared, private-browsing storage, cross-device flow).
   // User can still dismiss and use the /pro pricing page normally.
   const retryButton = hasRetryTarget
-    ? `<button id="cf-retry-btn" style="background:#fff;color:#dc2626;border:none;border-radius:4px;padding:4px 12px;font-weight:600;font-size:calc(12px * var(--wm-panel-effective-scale, 1));cursor:pointer;white-space:nowrap;">${t('components.checkoutFailureBanner.retry', { defaultValue: 'Try again' })}</button>`
+    ? `<button id="cf-retry-btn" style="background:#fff;color:${options.background};border:none;border-radius:4px;padding:4px 12px;font-weight:600;font-size:calc(12px * var(--wm-panel-effective-scale, 1));cursor:pointer;white-space:nowrap;">${t('components.checkoutFailureBanner.retry', { defaultValue: 'Try again' })}</button>`
     : '';
 
   setTrustedHtml(banner, trustedHtml(`
@@ -74,7 +123,7 @@ export function showCheckoutFailureBanner(rawStatus: string): void {
       <line x1="12" y1="8" x2="12" y2="12"/>
       <line x1="12" y1="16" x2="12.01" y2="16"/>
     </svg>
-    <span id="cf-message">${t('components.checkoutFailureBanner.message', { defaultValue: "Payment couldn't be completed. No charge was made." })}</span>
+    <span id="cf-message">${options.message}</span>
     ${retryButton}
     <button id="cf-dismiss-btn" aria-label="${t('components.checkoutFailureBanner.dismiss', { defaultValue: 'Dismiss' })}" style="background:transparent;color:#fff;border:none;cursor:pointer;font-size:calc(18px * var(--wm-panel-effective-scale, 1));padding:0 4px;line-height:1;">&times;</button>
   `, "legacy direct innerHTML migration"));
@@ -120,7 +169,7 @@ export function showCheckoutFailureBanner(rawStatus: string): void {
         succeeded = false;
       }
       if (succeeded) {
-        banner.remove();
+        close();
       } else if (retryBtn) {
         retryBtn.disabled = false;
         retryBtn.removeAttribute('aria-busy');
@@ -131,7 +180,9 @@ export function showCheckoutFailureBanner(rawStatus: string): void {
 
   const dismissBtn = document.getElementById('cf-dismiss-btn');
   dismissBtn?.addEventListener('click', () => {
-    clearCheckoutAttempt('dismissed');
-    banner.remove();
+    options.onDismiss?.();
+    close();
   });
+
+  return { element: banner, close };
 }

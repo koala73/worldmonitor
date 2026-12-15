@@ -2363,7 +2363,7 @@
       "dismiss": "Stäng"
     },
     "checkoutPendingBanner": {
-      "message": "Din betalning är inte bekräftad än. Din plan startar automatiskt när den har bekräftats. Kontrollera din bank eller betalningsapp innan du betalar igen."
+      "message": "Vi kunde inte bekräfta din betalning. Om du godkände den startar din plan automatiskt. Om inte, försök igen."
     },
     "proActivation": {
       "badge": "PRO",

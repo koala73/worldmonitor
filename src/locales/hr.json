@@ -2873,7 +2873,7 @@
       "dismiss": "Odbaci"
     },
     "checkoutPendingBanner": {
-      "message": "Vaše plaćanje još nije potvrđeno. Plan se automatski pokreće nakon potvrde. Prije ponovnog plaćanja provjerite banku ili aplikaciju za plaćanje."
+      "message": "Nismo mogli potvrditi vaše plaćanje. Ako ste ga odobrili, plan se pokreće automatski. Ako niste, pokušajte ponovno."
     },
     "proActivation": {
       "badge": "PRO",

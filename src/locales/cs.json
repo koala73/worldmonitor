@@ -2820,7 +2820,7 @@
       "dismiss": "Zavřít"
     },
     "checkoutPendingBanner": {
-      "message": "Vaše platba zatím není potvrzena. Tarif se spustí automaticky po jejím potvrzení. Než zaplatíte znovu, zkontrolujte banku nebo platební aplikaci."
+      "message": "Vaši platbu se nepodařilo potvrdit. Pokud jste ji schválili, tarif se spustí automaticky. Pokud ne, zkuste to znovu."
     },
     "proActivation": {
       "badge": "PRO",

@@ -105,7 +105,7 @@ const WM_MARKER_SUCCESS = 'success';
  * Inspect current URL for Dodo return params. If found, cleans them
  * and returns the outcome discriminant. Callers:
  *  - `kind: 'success'` → show success banner, trigger entitlement unlock
- *  - `kind: 'pending'` → show neutral banner, no retry
+ *  - `kind: 'pending'` → show neutral banner with retry CTA
  *  - `kind: 'failed'`  → show failure banner with retry CTA
  *  - `kind: 'none'`    → no-op, this is a normal page load
  */

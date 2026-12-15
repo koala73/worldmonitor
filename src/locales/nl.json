@@ -2363,7 +2363,7 @@
       "dismiss": "Verwijderen"
     },
     "checkoutPendingBanner": {
-      "message": "Je betaling is nog niet bevestigd. Je abonnement start automatisch zodra dat wel zo is. Controleer je bank of betaalapp voordat je opnieuw betaalt."
+      "message": "We konden je betaling niet bevestigen. Als je die hebt goedgekeurd, start je abonnement automatisch. Zo niet, probeer het opnieuw."
     },
     "proActivation": {
       "badge": "PRO",

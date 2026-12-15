@@ -3009,7 +3009,7 @@
       "dismiss": "Dismiss"
     },
     "checkoutPendingBanner": {
-      "message": "Your payment isn't confirmed yet. Your plan starts automatically once it is. Check your bank or payment app before paying again."
+      "message": "We couldn't confirm your payment. If you approved it, your plan starts automatically. If not, try again."
     },
     "aboutYou": {
       "title": "Help us build World Monitor for you",

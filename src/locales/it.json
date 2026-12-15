@@ -2801,7 +2801,7 @@
       "dismiss": "Scarta"
     },
     "checkoutPendingBanner": {
-      "message": "Il pagamento non è ancora confermato. Il piano si attiverà automaticamente dopo la conferma. Controlla la tua banca o l'app di pagamento prima di pagare di nuovo."
+      "message": "Non siamo riusciti a confermare il pagamento. Se lo hai approvato, il piano si attiverà automaticamente. In caso contrario, riprova."
     },
     "proActivation": {
       "badge": "PRO",

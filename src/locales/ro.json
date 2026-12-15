@@ -2801,7 +2801,7 @@
       "dismiss": "Închide"
     },
     "checkoutPendingBanner": {
-      "message": "Plata nu este confirmată încă. Planul începe automat după confirmare. Verificați banca sau aplicația de plată înainte de a plăti din nou."
+      "message": "Nu am putut confirma plata. Dacă ați aprobat-o, planul începe automat. Dacă nu, încercați din nou."
     },
     "proActivation": {
       "badge": "PRO",

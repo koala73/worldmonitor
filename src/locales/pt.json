@@ -2380,7 +2380,7 @@
       "dismiss": "Descartar"
     },
     "checkoutPendingBanner": {
-      "message": "Seu pagamento ainda não foi confirmado. Seu plano começa automaticamente após a confirmação. Verifique seu banco ou aplicativo de pagamento antes de pagar novamente."
+      "message": "Não conseguimos confirmar seu pagamento. Se você o aprovou, seu plano começa automaticamente. Se não, tente novamente."
     },
     "proActivation": {
       "badge": "PRO",

@@ -2763,7 +2763,7 @@
       "dismiss": "關閉"
     },
     "checkoutPendingBanner": {
-      "message": "您的付款尚未確認。確認後，您的套餐將自動開始。再次付款前，請先檢視您的銀行或支付應用。"
+      "message": "我們無法確認您的付款。如果您已批准付款，您的套餐將自動開始。如果沒有，請重試。"
     },
     "proActivation": {
       "badge": "PRO",

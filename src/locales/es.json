@@ -2801,7 +2801,7 @@
       "dismiss": "Descartar"
     },
     "checkoutPendingBanner": {
-      "message": "Tu pago aún no está confirmado. Tu plan comenzará automáticamente cuando se confirme. Revisa tu banco o tu aplicación de pago antes de volver a pagar."
+      "message": "No pudimos confirmar tu pago. Si lo aprobaste, tu plan comenzará automáticamente. Si no, inténtalo de nuevo."
     },
     "proActivation": {
       "badge": "PRO",

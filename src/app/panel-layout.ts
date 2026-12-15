@@ -727,7 +727,7 @@ export class PanelLayoutManager implements AppModule {
         .then(({ showCheckoutFailureBanner }) => showCheckoutFailureBanner(returnResult.rawStatus))
         .catch(() => {});
     } else if (returnResult.kind === 'pending') {
-      void import('@/components/checkout-pending-banner')
+      void import('@/components/checkout-failure-banner')
         .then(({ showCheckoutPendingBanner }) => showCheckoutPendingBanner())
         .catch(() => {});
     }
