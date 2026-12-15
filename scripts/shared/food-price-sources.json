@@ -555,5 +555,18 @@
     "maxContentAgeDays": 100,
     "fetchBudgetMs": 30000,
     "attribution": "Source: Insee, IPC-PM-2015. Monthly average retail prices per kilogram in metropolitan France under the French Open Licence 2.0."
+  },
+  {
+    "id": "mic",
+    "name": "Japan MIC retail prices (Tokyo ward area)",
+    "country": "Japan",
+    "countryCode": "JP",
+    "url": "https://www.e-stat.go.jp/stat-search/files?toukei=00200571&tstat=000000680001&layout=datalist&cycle=1",
+    "cadence": "monthly",
+    "contextOnly": true,
+    "maxFetchAgeDays": 45,
+    "maxContentAgeDays": 100,
+    "fetchBudgetMs": 40000,
+    "attribution": "Ministry of Internal Affairs and Communications (MIC), Retail Price Survey (trend), Table 2, average retail prices in the Tokyo ward area (東京都区部). Government of Japan Standard Terms of Use (Version 2.0): commercial reuse with attribution. Published pack sizes kept. Fish, vegetables and fruit use the latest ten-day price when that month has no monthly figure."
   }
 ]
