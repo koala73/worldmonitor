@@ -5,12 +5,13 @@
  * the entitlement subscription. The saved attempt is kept for the same reason.
  */
 
+import { isEntitled, onEntitlementChange } from '@/services/entitlements';
 import { t } from '@/services/i18n';
 
 const BANNER_ID = 'checkout-pending-banner';
 
 export function showCheckoutPendingBanner(): void {
-  if (document.getElementById(BANNER_ID)) return;
+  if (document.getElementById(BANNER_ID) || isEntitled()) return;
 
   const banner = document.createElement('div');
   banner.id = BANNER_ID;
@@ -51,8 +52,17 @@ export function showCheckoutPendingBanner(): void {
     padding: '0 4px',
     lineHeight: '1',
   });
-  dismiss.addEventListener('click', () => banner.remove());
 
   banner.append(message, dismiss);
   document.body.appendChild(banner);
+
+  // The plan can unlock without a page reload, so the notice retires itself.
+  const unsubscribe = onEntitlementChange(() => {
+    if (isEntitled()) close();
+  });
+  function close(): void {
+    unsubscribe();
+    banner.remove();
+  }
+  dismiss.addEventListener('click', close);
 }
