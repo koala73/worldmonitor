@@ -1234,6 +1234,10 @@ function groupIndexation(records, declaredCounts, selector, groupIds) {
       withStatus,
       (record) => record.indexStatus.coverageState ?? 'unreported',
     );
+    const notIndexedCoverageStates = countBy(
+      withStatus.filter((record) => record.indexStatus.verdict !== INDEXED_VERDICT),
+      (record) => record.indexStatus.coverageState ?? 'unreported',
+    );
     groups[id] = {
       declared,
       inspected: inGroup.length,
@@ -1248,6 +1252,7 @@ function groupIndexation(records, declaredCounts, selector, groupIds) {
       ).length,
       servingNoindex: inGroup.filter((record) => record.noindex).length,
       coverageStates,
+      notIndexedCoverageStates,
     };
   }
   return groups;
@@ -2596,6 +2601,17 @@ export function weeklyTotals(rows) {
     });
 }
 
+function dailyRangeDescription(daily) {
+  const lastReturnedDate = daily.rows.at(-1)?.date ?? null;
+  return lastReturnedDate && lastReturnedDate !== daily.endDate
+    ? `requested ${daily.startDate} to ${daily.endDate}, last returned date ${lastReturnedDate}`
+    : `${daily.startDate} to ${daily.endDate}`;
+}
+
+function isIndexedCoverageState(state) {
+  return typeof state === 'string' && /^(?:submitted and indexed|indexed\b)/i.test(state);
+}
+
 function formatSignedPp(delta) {
   if (delta === null || delta === undefined) return 'n/a';
   const pp = delta * 100;
@@ -2674,7 +2690,7 @@ function renderSearchTotals(performance, { previousSnapshot = null } = {}) {
   if (daily.status === 'unavailable' || daily.rows.length === 0) {
     lines.push(`Not measured: ${daily.reason ?? 'the daily series returned no rows'}.`);
   } else {
-    lines.push(`By property, ${daily.startDate} to ${daily.endDate}, final data only. Each row is a seven-day period ending on the latest date, not a Monday-to-Sunday week. Days counts the dates Google returned; it omits a date with no data, and the oldest period can fall partly outside the window.`);
+    lines.push(`By property, ${dailyRangeDescription(daily)}, final data only. Each row is a seven-day period ending on the latest returned date, not a Monday-to-Sunday week. Days counts the dates Google returned; it omits a date with no data, and the oldest period can fall partly outside the window.`);
     lines.push('');
     lines.push('| Period | Days | Impressions | Clicks | Non-brand impressions | Non-brand clicks |');
     lines.push('|---|---:|---:|---:|---:|---:|');
@@ -2816,7 +2832,7 @@ function renderGenerativeAi(section) {
   if (daily.status !== 'available' || daily.rows.length === 0) {
     lines.push(`Not measured: ${daily.reason ?? 'the daily series returned no rows'}.`);
   } else {
-    lines.push(`By property, ${daily.startDate} to ${daily.endDate}, final data only. Each row is a seven-day period ending on the latest date Google returned for this series.`);
+    lines.push(`By property, ${dailyRangeDescription(daily)}, final data only. Each row is a seven-day period ending on the latest date Google returned for this series.`);
     lines.push('');
     lines.push('| Period | Days | AI impressions | AI clicks | AI CTR |');
     lines.push('|---|---:|---:|---:|---:|');
@@ -2873,10 +2889,11 @@ export function renderGscMarkdown(snapshot, { previousSnapshot = null } = {}) {
     `- Live-state disagreements flagged: ${snapshot.indexation.liveStateDisagreements.length}`,
   );
   lines.push('');
-  lines.push('Indexability is reported for HTML pages on their own. Render');
-  lines.push('subresources and machine-readable twins are counted under `kind`');
-  lines.push('below, because a coverage number that mixes them moves when the');
-  lines.push('docs build renames a chunk rather than when a page changes.');
+  lines.push('Indexability is reported for declared HTML pages on their own. Render');
+  lines.push('subresources and machine-readable twins are counted under `By declared kind`');
+  lines.push('below (with live `Content-Type` mismatches flagged separately), because a');
+  lines.push('coverage number that mixes them moves when the docs build renames a chunk');
+  lines.push('rather than when a page changes.');
   lines.push('');
 
   lines.push(...renderSearchTotals(snapshot.performance, { previousSnapshot }));
@@ -2905,11 +2922,16 @@ export function renderGscMarkdown(snapshot, { previousSnapshot = null } = {}) {
       );
       continue;
     }
-    const reasons = Object.entries(index.coverageStates)
-      .sort(([, left], [, right]) => right - left)
-      .slice(0, 2)
-      .map(([state, count]) => `${state} (${count})`)
-      .join('; ') || 'n/a';
+    const declinedEntries = index.notIndexedCoverageStates
+      ? Object.entries(index.notIndexedCoverageStates)
+      : Object.entries(index.coverageStates).filter(([state]) => !isIndexedCoverageState(state));
+    const reasons = index.indexed === null
+      ? 'n/a'
+      : declinedEntries
+        .sort(([leftState, left], [rightState, right]) => right - left || leftState.localeCompare(rightState))
+        .slice(0, 2)
+        .map(([state, count]) => `${state} (${count})`)
+        .join('; ') || 'None';
     lines.push([
       `| ${family}`,
       index.declared,
@@ -2926,9 +2948,11 @@ export function renderGscMarkdown(snapshot, { previousSnapshot = null } = {}) {
   }
   lines.push('');
 
-  lines.push('## By response kind');
+  lines.push('## By declared kind');
   lines.push('');
-  lines.push('| Kind | Declared | Inspected | Indexed | Crawled and declined | Discovered, not crawled | Serving noindex |');
+  lines.push('Grouped by declared URL kind from sitemap classification. Live probe `Content-Type` mismatches are listed below without removing the URL from its declared inventory.');
+  lines.push('');
+  lines.push('| Declared kind | Declared | Inspected | Indexed | Crawled and declined | Discovered, not crawled | Serving noindex |');
   lines.push('|---|---:|---:|---:|---:|---:|---:|');
   for (const kind of URL_KINDS) {
     const index = snapshot.indexation.byKind[kind];
@@ -2936,6 +2960,16 @@ export function renderGscMarkdown(snapshot, { previousSnapshot = null } = {}) {
     lines.push(`| ${kind} | ${index.declared} | ${index.inspected} | ${number(index.indexed)} | ${index.crawledNotIndexed} | ${index.discoveredNotCrawled} | ${index.servingNoindex} |`);
   }
   lines.push('');
+  if (snapshot.indexation.kindDisagreements?.length > 0) {
+    lines.push('### Observed response-kind mismatches');
+    lines.push('');
+    lines.push('| URL | Declared kind | Observed kind | Live Content-Type |');
+    lines.push('|---|---|---|---|');
+    for (const row of snapshot.indexation.kindDisagreements) {
+      lines.push(`| ${markdownCell(row.url)} | ${markdownCell(row.declaredKind)} | ${markdownCell(row.observedKind)} | ${markdownCell(row.contentType ?? 'n/a')} |`);
+    }
+    lines.push('');
+  }
 
   lines.push('## By host');
   lines.push('');
@@ -3124,6 +3158,7 @@ export function toScorecardSearchExport(snapshot, { querySet = null } = {}) {
       ctr: site ? site.ctr : null,
       position: site ? site.averagePosition : null,
       indexedPages: complete ? htmlPages.indexed : null,
+      declaredPages: complete ? htmlPages.declared : null,
       pageFamilyRows: Object.entries(window.byFamily)
         .filter(([, metrics]) => !truncated || metrics.urls > 0)
         .map(([pageFamily, metrics]) => ({
@@ -3279,7 +3314,7 @@ async function updateHistory({ transport, outDir, endDate, inventory, updatedAt,
     }
     const history = mergeGscHistory(existing, collected, { inventory, updatedAt });
     const json = assertNoSecrets(`${JSON.stringify(history, null, 2)}\n`, { property });
-    const markdown = assertNoSecrets(`${renderGscHistoryMarkdown(history)}\n`, { property });
+    const markdown = assertNoSecrets(renderGscHistoryMarkdown(history), { property });
     mkdirSync(directory, { recursive: true });
     const markdownPath = join(directory, HISTORY_FILE.replace(/\.json$/, '.md'));
     // Both files are written in full beside their targets before either is
