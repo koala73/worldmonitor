@@ -190,7 +190,13 @@ export function parseOns(source) {
   const { header, records } = csv(source, ';');
   const map = { val_gerhidraulica: 'generation.hydro', val_gertermica: 'generation.thermal', val_gereolica: 'generation.wind', val_gersolar: 'generation.solar', val_carga: 'demand', val_intercambio: 'exchange.net' };
   columns(header, ['id_subsistema', 'din_instante', ...Object.keys(map)]);
-  return required(records.filter(row => row.id_subsistema === 'SIN').flatMap(row => Object.entries(map).map(([key, metric]) => observation(metric, iso(row.din_instante, '-03:00'), row[key], 'MW', 'SIN'))));
+  const points = required(records.filter(row => row.id_subsistema === 'SIN').flatMap(row => Object.entries(map)
+    // ONS leaves a cell blank when it has no reading for that hour.
+    .filter(([key]) => row[key].trim() !== '')
+    .map(([key, metric]) => observation(metric, iso(row.din_instante, '-03:00'), row[key], 'MW', 'SIN'))));
+  const missing = Object.values(map).filter(metric => !points.some(point => point.metric === metric));
+  if (missing.length) throw new Error(`ONS has no values for ${missing.join(', ')}`);
+  return points;
 }
 
 export function parseAnpTrade(source) {

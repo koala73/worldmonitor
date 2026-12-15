@@ -2834,6 +2834,9 @@
       "retrying": "Inajaribu tena...",
       "dismiss": "Ondoa"
     },
+    "checkoutPendingBanner": {
+      "message": "Hatukuweza kuthibitisha malipo yako. Ikiwa uliyaidhinisha, mpango wako utaanza kiotomatiki. Ikiwa sivyo, jaribu tena."
+    },
     "frameworkSelector": {
       "label": "Mfumo wa Uchambuzi",
       "defaultNeutral": "Chaguomsingi (Isiyoegemea upande wowote)",

@@ -2850,6 +2850,9 @@
       "retrying": "Újrapróbálás…",
       "dismiss": "Eltüntetés"
     },
+    "checkoutPendingBanner": {
+      "message": "Nem tudtuk megerősíteni a fizetést. Ha jóváhagyta, az előfizetés automatikusan elindul. Ha nem, próbálja újra."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "{{current}}. lépés / {{total}}",

@@ -2762,6 +2762,9 @@
       "retrying": "Đang thử lại…",
       "dismiss": "Bỏ qua"
     },
+    "checkoutPendingBanner": {
+      "message": "Chúng tôi không thể xác nhận thanh toán của bạn. Nếu bạn đã chấp thuận, gói của bạn sẽ tự động bắt đầu. Nếu chưa, hãy thử lại."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Bước {{current}} / {{total}}",

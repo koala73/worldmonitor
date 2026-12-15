@@ -2762,6 +2762,9 @@
       "retrying": "재시도 중…",
       "dismiss": "닫기"
     },
+    "checkoutPendingBanner": {
+      "message": "결제를 확인할 수 없습니다. 결제를 승인하셨다면 플랜이 자동으로 시작됩니다. 승인하지 않으셨다면 다시 시도하세요."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "{{current}}단계 / {{total}}단계",
