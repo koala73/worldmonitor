@@ -940,6 +940,7 @@ export class SupplyChainPanel extends Panel {
     const cps = this.chokepointData.chokepoints;
     if (!cps?.length) return '';
 
+    const coverageWarning = chokepointCoverageWarning(this.chokepointData);
     const sorted = [...cps].sort((a, b) => b.disruptionScore - a.disruptionScore);
     const filtered = sorted.filter(cp => cp.disruptionScore > 0);
     const rows = (filtered.length > 0 ? filtered : sorted.slice(0, 5));
@@ -968,6 +969,7 @@ export class SupplyChainPanel extends Panel {
     }).join('');
 
     return `<div style="margin-bottom:8px">
+      ${coverageWarning ? `<div class="economic-warning">${escapeHtml(coverageWarning)}</div>` : ''}
       <div class="trade-sector" style="font-weight:var(--fw-strong);margin-bottom:4px">${t('components.supplyChain.corridorDisruption')}</div>
       <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
         <table class="wm-table sc-disruption-table">

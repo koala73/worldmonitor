@@ -137,6 +137,14 @@ describe('chokepoint partial coverage', () => {
     expect(el.querySelector('[data-cp-id="suez"] .trade-status')?.textContent).toBe('unknown');
     expect(el.querySelector('[data-cp-id="hormuz_strait"] .trade-status')?.textContent).toBe('red');
     expect(el.querySelector('.sc-dot-green')).toBeNull();
+    el.querySelector<HTMLButtonElement>('[data-tab="shipping"]')!.click();
+    await vi.advanceTimersByTimeAsync(151);
+    expect(el.querySelector('.sc-disruption-table')?.textContent).toContain('Suez Canal');
+    expect(el.querySelector('.economic-warning')?.textContent).toContain('Navigation warnings unavailable');
+    expect(el.querySelector('.sc-disruption-table .sc-dot-green')).toBeNull();
+    panel.updateChokepointStatus({ ...coverageResponse(new Set()), upstreamUnavailable: false });
+    await vi.advanceTimersByTimeAsync(151);
+    expect(el.querySelector('.economic-warning')).toBeNull();
     panel.destroy();
   });
 
