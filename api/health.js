@@ -807,6 +807,7 @@ const STANDALONE_KEYS = {
   regionalEnergyMepso:   'energy:regional:mepso:v1',
   regionalEnergyOsinergmin: 'energy:regional:osinergmin:v1',
   regionalEnergyEppo: 'energy:regional:eppo:v1',
+  regionalEnergyAnre: 'energy:regional:anre:v1',
   resilienceIntervals:      'resilience:intervals:v13:US',
   sprPolicies:              'energy:spr-policies:v1',
   pipelinesGas:             'energy:pipelines:gas:v1',
@@ -3026,6 +3027,9 @@ const SEED_META = {
     cutover: { mode: 'activation-marker', fromKey: null, issue: 11559, activationKey: 'seed-activated:energy:regional-osinergmin' } },
   regionalEnergyEppo: { key: 'seed-meta:energy:regional-eppo', maxStaleMin: 2160, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 30240, activationKey: 'seed-activated:energy:regional-eppo',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 12061, activationKey: 'seed-activated:energy:regional-eppo' } },
+  // Weekly ANRE survey, published Wednesday 14:00 JST. Daily poll; 21 days covers one missed week (#12569).
+  regionalEnergyAnre: { key: 'seed-meta:energy:regional-anre', maxStaleMin: 4320, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 30240, activationKey: 'seed-activated:energy:regional-anre',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12569, activationKey: 'seed-activated:energy:regional-anre' } },
   cryptoSectors:        { key: 'seed-meta:market:crypto-sectors',             maxStaleMin: 120 }, // relay loop every ~30min; 120min = 2h = 4x interval
   ddosAttacks:          { key: 'seed-meta:cf:radar:ddos',                    maxStaleMin: 60 }, // seed-internet-outages publishes the payload before advancing this clock; outages cron ~15min; 60 = 4x interval
   economicStress:       { key: 'seed-meta:economic:stress-index',            maxStaleMin: 180 }, // computed in seed-economy afterPublish; cron ~1h; 180min = 3x interval
@@ -3275,6 +3279,7 @@ const ON_DEMAND_KEYS = new Set([
   'regionalEnergyMepso',
   'regionalEnergyOsinergmin',
   'regionalEnergyEppo',
+  'regionalEnergyAnre',
   // New ICESat-2 probe: absent before the first daily climate bundle run. firstPublicationMaxWaitMin
   // bounds the grace to one day; seed-activated:climate:reservoir-levels revokes it.
   'reservoirLevels',
@@ -3552,6 +3557,7 @@ const ACTIVATION_MARKERS = {
   regionalEnergyMepso: SEED_META.regionalEnergyMepso.activationKey,
   regionalEnergyOsinergmin: SEED_META.regionalEnergyOsinergmin.activationKey,
   regionalEnergyEppo: SEED_META.regionalEnergyEppo.activationKey,
+  regionalEnergyAnre: SEED_META.regionalEnergyAnre.activationKey,
   reservoirLevels: SEED_META.reservoirLevels.activationKey,
   nationalDebtTreasury: SEED_META.nationalDebtTreasury.activationKey,
   orbitalCatalog: SEED_META.orbitalCatalog.activationKey,

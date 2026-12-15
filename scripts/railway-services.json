@@ -1034,6 +1034,7 @@
       "scripts/seed-bundle-regional-energy.mjs",
       "scripts/seed-regional-energy-anp.mjs",
       "scripts/seed-regional-energy-anptl.mjs",
+      "scripts/seed-regional-energy-anre.mjs",
       "scripts/seed-regional-energy-cammesa.mjs",
       "scripts/seed-regional-energy-coes.mjs",
       "scripts/seed-regional-energy-creg.mjs",

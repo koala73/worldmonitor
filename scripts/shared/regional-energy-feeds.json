@@ -342,5 +342,16 @@
     "maxContentAgeMin": 30240,
     "script": "seed-regional-energy-eppo.mjs",
     "utcOffsetMin": 420
+  },
+  {
+    "id": "anre",
+    "countryCode": "JP",
+    "name": "Japan ANRE weekly retail fuel prices",
+    "sourceUrl": "https://www.enecho.meti.go.jp/statistics/petroleum_and_lpgas/pl007/results.html",
+    "licence": "Public Data License 1.0 (PDL1.0), attribution required",
+    "intervalMin": 1440,
+    "maxContentAgeMin": 30240,
+    "script": "seed-regional-energy-anre.mjs",
+    "utcOffsetMin": 540
   }
 ]
