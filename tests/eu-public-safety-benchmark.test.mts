@@ -134,6 +134,14 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     const gate = (holdoutReport) => evaluateCountryGate({ spec: testSpec, countryReport, holdoutReport });
     const passing = evaluate(holdoutReference, candidates);
     assert.equal(gate(passing).verdict, 'pass');
+    assert.ok(countryReport.publicationIds.length > 0);
+    for (const missing of ['source', 'publishedAt']) {
+      const copy = { ...devReference.events[0], id: 'renamed', impact: 'Reworded', adjudicatedMatchIds: [], [missing]: null };
+      const duplicate = evaluate({ ...holdoutReference, events: [...holdoutReference.events, copy] }, candidates);
+      assert.ok(gate(duplicate).reasons.includes('holdout_set_contaminated'), missing);
+    }
+    const reused = { ...passing, publicationIds: [countryReport.publicationIds[0]] };
+    assert.ok(gate(reused).reasons.includes('holdout_set_contaminated'));
     assert.equal(evaluateCountryGate({ spec, countryReport, holdoutReport: passing }).verdict, 'fail');
     assert.equal(gate(evaluate(holdoutReference, [])).verdict, 'fail');
     assert.equal(gate(holdout.perCountry.FR).verdict, 'fail');
