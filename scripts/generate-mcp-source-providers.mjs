@@ -24,9 +24,7 @@ const providers = active.map((entry) => fields.map((field) => {
   return entry[field];
 }));
 const excludedProviderCount = entries.filter((entry) => entry.status === 'excluded').length;
-// The file is one line, so a commit scan sees every token on it. The marker
-// lets that scan allow the boolean tokens the rows already contain.
-const expected = `${JSON.stringify({ providers, licenses, excludedProviderCount, _allowlist: 'pragma: allowlist secret' })}\n`;
+const expected = `${JSON.stringify({ providers, licenses, excludedProviderCount })}\n`;
 if (process.argv.includes('--check')) {
   let actual;
   try { actual = readFileSync(output, 'utf8'); } catch (error) {

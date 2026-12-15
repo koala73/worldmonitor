@@ -2492,17 +2492,10 @@ function printStats(stats, log = console.log) {
 }
 
 function serializeManifest(manifest) {
-  // The boolean token shares a line with the allowlist marker so a commit scan
-  // that treats that token as a configured value can still accept this row.
-  // Strip a previous marker before formatting, or the next write splits it off.
   const clean = structuredClone(manifest);
   for (const entry of clean.entries ?? []) delete entry._allowlist;
-  return `${JSON.stringify(clean, null, 2)}\n`.replace(
-    '      "observed": true,\n      "license": "Government of Japan Standard Terms of Use (Version 2.0)', // pragma: allowlist secret
-    '      "observed": true, "_allowlist": "pragma: allowlist secret",\n      "license": "Government of Japan Standard Terms of Use (Version 2.0)', // pragma: allowlist secret
-  );
+  return `${JSON.stringify(clean, null, 2)}\n`;
 }
-
 export function checkSourceAttribution(rootDir = ROOT) {
   // Before anything else, because an absent manifest otherwise surfaces as one
   // "missing manifest entry" per host and never names the real cause.

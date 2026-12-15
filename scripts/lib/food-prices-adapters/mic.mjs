@@ -13,6 +13,8 @@ const MIN_FRESH = 40;
 
 const text = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 const monthKey = (year, month) => `${year}-${String(month).padStart(2, '0')}`;
+// The published month code repeats the month: 2026年11月 is 2026001111. The listing query's month token is not this code.
+const timeCode = (year, month) => Number(`${year}00${String(month).padStart(2, '0')}${String(month).padStart(2, '0')}`);
 
 function anchors(html, base) {
   return htmlElements(html, ['a']).flatMap(([open, inner]) => {
@@ -99,8 +101,12 @@ export function parseMicWorkbook(sheets, kind) {
     if (keepItem(kind, code, name)) items.push({ column, code, name, unit });
   }
   if (items.length > 250) throw new Error('MIC item list changed');
+  // Width includes eating-out, school-lunch and cut-flower columns that are filtered afterwards.
+  const width = Math.max(codes.length, names.length, units.length, axis.length);
+  if ([codes, names, units, axis].some(row => row.length !== width) || !text(names[width - 1])) throw new Error('MIC item columns changed');
 
   const byMonth = new Map();
+  const seenPeriod = new Set();
   for (const row of rows) {
     const match = /^(\d{4})年(\d{1,2})月$/.exec(text(row[9]));
     if (!match) continue;
@@ -108,8 +114,14 @@ export function parseMicWorkbook(sheets, kind) {
     const month = Number(match[2]);
     const key = monthKey(year, month);
     if (!isoDate(year, month, 1)) throw new Error(`MIC month changed: ${text(row[9])}`);
+    if (row.length !== width) throw new Error(`MIC price row width changed: ${row.length} columns, expected ${width}`);
+    if (Number(row[7]) !== timeCode(year, month)) throw new Error(`MIC time code ${row[7]} does not match ${text(row[9])}`);
+    const rank = periodRank(row);
+    const period = `${key}:${rank}`;
+    if (seenPeriod.has(period)) throw new Error(`MIC period repeated: ${text(row[9])} ${text(row[10]) || 'monthly'}`);
+    seenPeriod.add(period);
     if (!byMonth.has(key)) byMonth.set(key, []);
-    byMonth.get(key).push({ rank: periodRank(row), cells: row, year, month });
+    byMonth.get(key).push({ rank, cells: row, year, month });
   }
   const release = [...byMonth.keys()].sort().at(-1);
   const monthRows = release ? byMonth.get(release) : [];
@@ -161,6 +173,22 @@ export function newestListingUrl(html) {
   return months.at(-1).url;
 }
 
+/** Visible 調査年月 on the Table 2 listing. The month query parameter is an opaque publisher token. */
+export function listingSurveyMonth(html) {
+  const found = [];
+  for (const article of String(html).split(/<article\b/i).slice(1)) {
+    const body = plainText(article);
+    if (!body.includes('東京都区部小売価格') || !/表番号\s*2(?!\d)/.test(body)) continue;
+    const match = /調査年月\s*(\d{4})年(\d{1,2})月/.exec(body);
+    if (!match) throw new Error('MIC listing survey month missing');
+    found.push({ year: Number(match[1]), month: Number(match[2]) });
+  }
+  if (!found.length) throw new Error('MIC listing survey month missing');
+  if (found.some(month => month.year !== found[0].year || month.month !== found[0].month)) throw new Error('MIC listing survey months disagree');
+  if (!isoDate(found[0].year, found[0].month, 1)) throw new Error('MIC listing survey month changed');
+  return found[0];
+}
+
 /** Table 2 Tokyo food workbooks, chosen by title. File ids are whatever the listing publishes. */
 export function foodWorkbooks(html) {
   const articles = String(html).split(/<article\b/i).slice(1);
@@ -188,10 +216,20 @@ export function foodWorkbooks(html) {
 
 /** Read the newest Tokyo ward food prices from the cycle index, then the two Table 2 workbooks. */
 export async function collect(ctx) {
-  const listingUrl = newestListingUrl(await ctx.get(CYCLE_URL));
-  const files = foodWorkbooks(await ctx.get(listingUrl));
+  const cycle = await ctx.get(CYCLE_URL);
+  const listingUrl = newestListingUrl(cycle);
+  const years = [...String(cycle).matchAll(/<span>(\d{4})年<\/span>/g)];
+  const cycleYear = Number(years[0]?.[1]);
+  const listedLink = anchors(String(cycle).slice(years[0]?.index ?? 0, years[1]?.index ?? String(cycle).length), ORIGIN)
+    .find(link => link.url === listingUrl);
+  const cycleMonthNumber = Number(String(listedLink?.text ?? '').replace('月', ''));
+  const listing = await ctx.get(listingUrl);
+  const listed = listingSurveyMonth(listing);
+  if (listed.year !== cycleYear || listed.month !== cycleMonthNumber) throw new Error(`MIC listing ${listed.year}-${listed.month} is not the cycle month ${cycleYear}-${cycleMonthNumber}`);
+  const files = foodWorkbooks(listing);
   const staple = parseMicWorkbook(await ctx.readWorkbook(await ctx.get(files.staple, { binary: !0 })), 'staple');
   const fresh = parseMicWorkbook(await ctx.readWorkbook(await ctx.get(files.fresh, { binary: !0 })), 'fresh');
-  if (staple.monthKey !== fresh.monthKey) throw new Error(`MIC food files disagree on the newest month (${staple.monthKey} and ${fresh.monthKey})`);
+  const expected = monthKey(listed.year, listed.month);
+  if (staple.monthKey !== expected || fresh.monthKey !== expected) throw new Error(`MIC workbook month ${staple.monthKey}/${fresh.monthKey} is not the listed ${expected}`);
   return priceReport([...staple.observations, ...fresh.observations], listingUrl, ctx.now);
 }

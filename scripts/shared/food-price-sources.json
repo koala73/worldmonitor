@@ -563,7 +563,7 @@
     "countryCode": "JP",
     "url": "https://www.e-stat.go.jp/stat-search/files?toukei=00200571&tstat=000000680001&layout=datalist&cycle=1",
     "cadence": "monthly",
-    "contextOnly": true, "_allowlist": "pragma: allowlist secret",
+    "contextOnly": true,
     "maxFetchAgeDays": 45,
     "maxContentAgeDays": 100,
     "fetchBudgetMs": 40000,

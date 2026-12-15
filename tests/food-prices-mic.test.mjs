@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as XLSX from '@e965/xlsx';
-import { collect, foodWorkbooks, newestListingUrl, parseMicWorkbook } from '../scripts/lib/food-prices-adapters/mic.mjs';
-import { collectFoodSource } from '../scripts/lib/food-prices-fetch.mjs';
+import { collect, foodWorkbooks, listingSurveyMonth, newestListingUrl, parseMicWorkbook } from '../scripts/lib/food-prices-adapters/mic.mjs';
+import { collectFoodSource, readWorkbook } from '../scripts/lib/food-prices-fetch.mjs';
 import { mergeFoodSnapshot } from '../scripts/lib/food-prices-seed.mjs';
 import { buildFoodPriceSource, FOOD_PRICE_SOURCES } from '../server/worldmonitor/economic/v1/food-prices.ts';
 import fixture from './fixtures/food-prices/mic.fixture.mjs';
@@ -18,6 +18,7 @@ const CYCLE = `<ul><li><span>2026年</span></li>
 <li><a href="/stat-search/files?layout=datalist&amp;cycle=1&amp;toukei=00200571&amp;tstat=000000680001&amp;year=20250&amp;month=24101212&amp;result_back=1">12月</a></li></ul>`;
 
 const article = (table, title, id, range) => `<article class="stat-dataset_list-item"><span>表番号</span><span>${table}</span><span>${title}</span>
+<span>調査年月</span> 2026年11月
 <a href="/stat-search/files?stat_infid=${id}">${range}</a>
 <a href="/stat-search/file-download?statInfId=${id}&amp;fileKind=0">EXCEL</a>
 <a href="/stat-search/file-download?statInfId=${id}&amp;fileKind=4">EXCEL 閲覧用</a></article>`;
@@ -81,6 +82,46 @@ test('MIC prefers a monthly price, falls back within the month, and skips missin
   assert.throws(() => parseMicWorkbook([staple], 'staple'), /price cell changed/);
 });
 
+function workbook(rows) {
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'B002');
+  return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }));
+}
+
+test('MIC rejects a shifted or overlong price row and keeps an in-place blank', async () => {
+  const names = fixture.staple.find(row => row[11] === '品目');
+  const bread = names.indexOf('食パン');
+  const shifted = clone(fixture.staple);
+  shifted.find(row => row[9] === '2026年11月').splice(bread, 1);
+  await assert.rejects(async () => parseMicWorkbook(await readWorkbook(workbook(shifted)), 'staple'), /price row width changed/);
+  const overlong = clone(fixture.staple);
+  overlong.find(row => row[9] === '2026年11月').push(1);
+  await assert.rejects(async () => parseMicWorkbook(await readWorkbook(workbook(overlong)), 'staple'), /price row width changed/);
+  const blanked = clone(fixture.staple);
+  blanked.find(row => row[9] === '2026年11月')[bread] = null;
+  const parsed = parseMicWorkbook(await readWorkbook(workbook(blanked)), 'staple');
+  assert.equal(find(parsed.observations, '食パン'), undefined);
+  assert.equal(find(parsed.observations, 'うるち米(単一原料米,｢コシヒカリ｣)').price, 3544);
+  assert.equal(parsed.observations.length, 155);
+});
+
+test('MIC rejects a repeated period, a label that disagrees with the time code, and a listing for another month', async () => {
+  const fresh = clone(fixture.fresh);
+  const mid = fresh.find(row => row[10] === '中旬').map(cell => cell);
+  const cabbage = fresh.find(row => row[11] === '品目').indexOf('キャベツ');
+  mid[cabbage] = 999;
+  assert.throws(() => parseMicWorkbook([[...fresh, mid]], 'fresh'), /period repeated/);
+  const relabeled = clone(fixture.staple);
+  relabeled.find(row => row[9] === '2026年11月')[9] = '2026年12月';
+  assert.throws(() => parseMicWorkbook([relabeled], 'staple'), /time code/);
+  const december = LISTING.replaceAll('調査年月</span> 2026年11月', '調査年月</span> 2026年12月');
+  await assert.rejects(collect({
+    now: NOW,
+    get: async url => url.includes('month=999') ? december : CYCLE,
+    readWorkbook: async () => [fixture.staple],
+  }), /listing 2026-12 is not the cycle month/);
+});
+
 test('MIC fails closed when the staple monthly row, the food count, or the workbook identity is wrong', () => {
   const staple = clone(fixture.staple);
   const november = staple.find(row => row[9] === '2026年11月');
@@ -113,6 +154,7 @@ test('MIC discovery reads the November 2026 publisher pages', () => {
   const url = newestListingUrl(cycle);
   assert.match(url, /[?&]month=24101211(?:&|$)/);
   assert.doesNotMatch(url, /month=24101210/);
+  assert.deepEqual(listingSurveyMonth(listing), { year: 2026, month: 11 });
   const files = foodWorkbooks(listing);
   assert.equal(files.staple, 'https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040533657&fileKind=0');
   assert.equal(files.fresh, 'https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040533656&fileKind=0');

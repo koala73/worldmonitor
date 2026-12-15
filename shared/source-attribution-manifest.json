@@ -18197,7 +18197,7 @@
       "host": "www.e-stat.go.jp",
       "provider": "e-Stat (Statistics Bureau of Japan)",
       "kind": "structured",
-      "observed": true, "_allowlist": "pragma: allowlist secret",
+      "observed": true,
       "license": "Government of Japan Standard Terms of Use (Version 2.0), commercial reuse with attribution, stated compatible with CC BY 4.0 (e-Stat terms of use, read 2026-12-15)",
       "attribution": "Credit the Ministry of Internal Affairs and Communications (MIC) Retail Price Survey and link the e-Stat table. Tokyo ward area only.",
       "status": "reviewed",
