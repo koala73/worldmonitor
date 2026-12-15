@@ -38,10 +38,14 @@ for (const { name, region, communes } of departments) {
 const PLACE = /(?:^|[.:!?]\s+|\b(?:[Pp]ort|[Tt]unnel|[Cc]ommune|[Vv]ille|[Pp]rison|[Cc]oll[eè]ge|[Ll]ycée|[Ss]urveillante?(?: pénitentiaire)?|[Mm]aison d[’\x27]arrêt|[Cc]entre-ville|[Cc]entre commercial) (?:de |d['’])|(?:^|\s)[àÀ] )((?:[Ll]es? |[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]{2,})(?=$|[\s.,;:!?()«»])/gu;
 const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord|sud-est|sud-ouest|nord-est|nord-ouest)|[Àà] l['’](?:est|ouest)) de \p{Lu}[\p{L}’'-]*/gu;
 
+// Consume both complete endpoints, including names such as Le Havre and
+// Porte de Paris. A following "à <town>" still identifies the incident site.
+const ROUTE_ENDPOINT = String.raw`\p{Lu}[\p{L}’'-]*(?: (?:(?:sur|sous|en|du|des|de(?: la)?|les?|la) |d['’])?\p{Lu}[\p{L}’'-]*)*`;
+const ROAD_DIRECTION = new RegExp(`\\b[Dd]ans le sens ${ROUTE_ENDPOINT} vers ${ROUTE_ENDPOINT}`, 'gu');
+
 export function stripNearbyCities(text) {
   return text.replace(NEARBY, ' ')
-    // Traffic direction identifies route endpoints, not the accident site.
-    .replace(/\bdans le sens \p{Lu}[\p{L}’'-]* vers \p{Lu}[\p{L}’'-]*/gu, ' ')
+    .replace(ROAD_DIRECTION, ' ')
     // A relative's place of refuge is not evidence of the incident site.
     .replace(/\b(?:sa famille|ses enfants|sa femme|sa fille|son fils|ses proches) (?:est |sont )?à l['’]abri (?:en|à) \p{Lu}[\p{L}’'-]*/gu, ' ')
     // The cities expanding a line acronym describe its route, not a derailment site.
