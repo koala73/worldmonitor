@@ -1323,7 +1323,15 @@ const SEED_META = {
   },
   // One X read per 12-hour UTC slot, run by a 3-hour bundle: a healthy read can
   // be 15h old, so 18h tolerates bundle lag but not a missed slot.
-  crossStraitActivityJapanMod:  { key: 'seed-meta:military:cross-strait-activity:japan-mod', maxStaleMin: 1080 },
+  crossStraitActivityJapanMod: {
+    key: 'seed-meta:military:cross-strait-activity:japan-mod',
+    maxStaleMin: 1080,
+    sourceFailure: {
+      warnAfterConsecutive: 2,
+      maxPendingMin: 210,
+      failureCodePattern: /^JMOD_X_BUDGET_UNAVAILABLE$/,
+    },
+  },
   chinaPolicyEvents: { key: 'seed-meta:china:policy-events', maxStaleMin: 2_160 },
   // decisionGroups (#6060): the seeder's afterPublish diagnostics name which
   // groups are quiet, stale, or unavailable, so a shortfall is actionable
