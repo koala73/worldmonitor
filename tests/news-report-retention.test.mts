@@ -520,9 +520,11 @@ it('Railway replays BFMTV, repairs interrupted moves and rejects all-invalid ing
   let failDelete = false;
   const readDays = new Set<string>();
   let active = source;
+  let sectionXml = '';
   let xml = bfmtvFeed(now - 86400000);
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url === active.feedUrl) return new Response(xml);
+    if (url === active.safetyFeedUrl) return new Response(sectionXml);
     if (url !== 'https://redis.invalid/pipeline') return new Response(null, { status: 503 });
     const commands = JSON.parse(String(init.body));
     return Response.json(commands.map(([op, key, ...args]: string[]) => {
@@ -554,6 +556,25 @@ it('Railway replays BFMTV, repairs interrupted moves and rejects all-invalid ing
       return { result: 1 };
     }));
   });
+  active = getEuPublicSafetySource('Le Progrès')!;
+  assert.equal(active.safetyFeedUrl, 'https://www.leprogres.fr/faits-divers-justice/rss');
+  const items = (...ids: string[]) => '<rss><channel>' + ids.map(id =>
+    '<item><title>Accident à Lyon</title><link>https://www.leprogres.fr/' + id +
+    '</link><pubDate>Mon, 14 Dec 2026 12:00:00 GMT</pubDate></item>').join('') + '</channel></rss>';
+  xml = items('main', 'shared');
+  sectionXml = items('shared', 'local');
+  const both = await seedEuPublicSafetyReports();
+  assert.equal(both.storedCount, 3);
+  assert.equal(both.duplicateCount, 1);
+  sectionXml = '<rss><channel>';
+  xml = items('main-next');
+  assert.equal((await seedEuPublicSafetyReports()).storedCount, 1);
+  xml = '<html>Unavailable</html>';
+  sectionXml = items('local-next');
+  assert.equal((await seedEuPublicSafetyReports()).storedCount, 1);
+  hashes.clear();
+  checkpoints.clear();
+  readDays.clear();
   active = getEuPublicSafetySource('CERT-FR')!;
   for (const [suffix, body] of [
     ['rss', '<rss><channel><item><title>Notice</title><link>https://www.cert.cyber.gouv.fr/rss</link><pubDate>Mon, 14 Dec 2026 12:00:00 WET</pubDate><content:encoded>Notice details</content:encoded></item></channel></rss>'],

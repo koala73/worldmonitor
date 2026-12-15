@@ -456,6 +456,34 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
   }
 }
 
+// Section articles share the publisher's report IDs, deduplication, budget and
+// checkpoint. Keep each XML document separate so a truncated one cannot hide
+// a malformed boundary or invalidate a successful sibling.
+async function fetchPublisher(spec) {
+  const urls = spec.safetyFeedUrl ? [spec.feedUrl, spec.safetyFeedUrl] : [spec.feedUrl];
+  const feeds = await Promise.all(urls.map(url =>
+    fetchFeedXml(url, AbortSignal.timeout(FETCH_TIMEOUT_MS), spec.allowedLinkHosts)));
+  let malformedItems = 0;
+  const failedFeeds = [];
+  const blocks = [];
+  for (const [i, feed] of feeds.entries()) {
+    const xml = feed.ok ? feed.xml.trim() : '';
+    const head = asciiLower(xml.slice(0, 4096));
+    const tail = asciiLower(xml.slice(-4096));
+    const rss = (head.includes('<rss') && tail.includes('</rss>'))
+      || (head.includes('<rdf:rdf') && tail.includes('</rdf:rdf>'));
+    const isAtom = !rss && head.includes('<feed') && tail.includes('</feed>');
+    if (!rss && !isAtom) {
+      malformedItems += scanXmlBlocks(xml, head.includes('<feed') ? 'entry' : 'item').length;
+      failedFeeds.push(urls[i]);
+      continue;
+    }
+    for (const block of scanXmlBlocks(xml, isAtom ? 'entry' : 'item')) blocks.push({ block, isAtom });
+  }
+  if (feeds.every(feed => !feed.ok)) return feeds[0];
+  return { ok: true, blocks, failedFeeds, malformedItems, malformed: failedFeeds.length === urls.length };
+}
+
 export async function seedEuPublicSafetyReports() {
   const startedAt = Date.now();
   const checkpoints = await readCheckpoints();
@@ -472,7 +500,7 @@ export async function seedEuPublicSafetyReports() {
       if (prev && prev.retryAfterMs > 0 && startedAt < prev.lastRunAt + prev.retryAfterMs) {
         return { spec, prev, skipped: true, rightsIneligible: false, fetched: null };
       }
-      const fetched = await fetchFeedXml(spec.feedUrl, AbortSignal.timeout(FETCH_TIMEOUT_MS), spec.allowedLinkHosts);
+      const fetched = await fetchPublisher(spec);
       return { spec, prev, skipped: false, rightsIneligible: false, fetched };
     }),
   );
@@ -538,14 +566,17 @@ export async function seedEuPublicSafetyReports() {
       continue;
     }
 
-    const trimmedXml = fetched.xml.trim();
-    const lowerHead = asciiLower(trimmedXml.slice(0, 4096));
-    const lowerTail = asciiLower(trimmedXml.slice(-4096));
-    const isRss = (lowerHead.includes('<rss') && lowerTail.includes('</rss>'))
-      || (lowerHead.includes('<rdf:rdf') && lowerTail.includes('</rdf:rdf>'));
-    const isAtom = lowerHead.includes('<feed') && lowerTail.includes('</feed>');
-    const blocks = lowerHead.includes('<feed') && !isRss ? scanXmlBlocks(trimmedXml, 'entry') : scanXmlBlocks(trimmedXml, 'item');
-    inputCount += blocks.length;
+    const { blocks } = fetched;
+    const rejections = {};
+    function reject(reason) {
+      rejections[reason] = (rejections[reason] ?? 0) + 1;
+      rejectedCount++;
+    }
+    inputCount += blocks.length + fetched.malformedItems;
+    if (fetched.malformedItems) {
+      rejections.malformed = fetched.malformedItems;
+      rejectedCount += fetched.malformedItems;
+    }
     const writes = new Map();
     const supersededByDay = new Map();
     let kept = 0;
@@ -553,7 +584,7 @@ export async function seedEuPublicSafetyReports() {
     let newestPublishedAt = null;
 
     const candidates = [];
-    for (const block of blocks) {
+    for (const { block, isAtom } of blocks) {
       const title = normalizeText(extractXmlTag(block, 'title'), MAX_TITLE_CHARS);
       const rawLink = isAtom ? extractAtomLink(block) : extractXmlTag(block, 'link');
       const canonicalUrl = canonicalizeUrl(rawLink);
@@ -562,18 +593,17 @@ export async function seedEuPublicSafetyReports() {
         : extractXmlTag(block, 'pubDate') || extractXmlTag(block, 'dc:date') || extractXmlTag(block, 'published');
       const pubMs = Date.parse(normalizeReportZone(decodeAllEntities(rawDate).trim()));
       if (!title || !canonicalUrl || !Number.isFinite(pubMs) || pubMs > writeNow + FUTURE_TOLERANCE_MS) {
-        rejectedCount++;
+        reject(!title ? 'title' : !canonicalUrl ? 'url' : !Number.isFinite(pubMs) ? 'date' : 'future');
         continue;
       }
       const host = new URL(canonicalUrl).hostname;
-      if (!isAllowedHost(host, spec.allowedLinkHosts)) { rejectedCount++; continue; }
+      if (!isAllowedHost(host, spec.allowedLinkHosts)) { reject('host'); continue; }
 
       const clampedPubMs = Math.min(pubMs, writeNow);
-      candidates.push({ block, title, canonicalUrl, clampedPubMs });
+      candidates.push({ block, isAtom, title, canonicalUrl, clampedPubMs });
     }
 
-    if ((!isRss && !isAtom) || (blocks.length > 0 && !candidates.length)) {
-      rejectedCount += candidates.length;
+    if (fetched.malformed || (blocks.length > 0 && !candidates.length)) {
       const failures = (prev?.consecutiveFailures ?? 0) + 1;
       const retryAfterMs = computeRetryDelayMs(failures);
       await writeCheckpoint(prev, {
@@ -586,7 +616,7 @@ export async function seedEuPublicSafetyReports() {
         lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
         lastErrorCode: 'MALFORMED_FEED',
       });
-      sources.push({ sourceId: spec.sourceId, status: 'malformed-feed', errorCode: 'MALFORMED_FEED', retryAfterMs });
+      sources.push({ sourceId: spec.sourceId, status: 'malformed-feed', rejections, errorCode: 'MALFORMED_FEED', retryAfterMs });
       continue;
     }
 
@@ -594,10 +624,10 @@ export async function seedEuPublicSafetyReports() {
     const seen = new Set();
     let sourceStored = 0;
     let sourceUpdated = 0;
-    for (const { block, title, canonicalUrl, clampedPubMs } of candidates) {
+    for (const { block, isAtom, title, canonicalUrl, clampedPubMs } of candidates) {
       const expiresAt = clampedPubMs + Math.min(spec.rights.retentionDays * DAY_MS, DEFAULT_MAX_AGE_MS);
       if (expiresAt <= writeNow || revokedUrls.has(canonicalUrl) || seen.size >= MAX_BACKFILL_ITEMS) {
-        rejectedCount++;
+        reject(expiresAt <= writeNow ? 'expired' : revokedUrls.has(canonicalUrl) ? 'revoked' : 'backfillLimit');
         continue;
       }
       const day = utcDay(clampedPubMs);
@@ -616,7 +646,7 @@ export async function seedEuPublicSafetyReports() {
       const existing = prior?.report;
       let isPromotion = false;
       if (existing) {
-        if (existing.sourceId !== spec.sourceId) { rejectedCount++; continue; }
+        if (existing.sourceId !== spec.sourceId) { reject('sourceMismatch'); continue; }
         if (clampedPubMs < existing.sourcePublishedAt) { duplicateCount++; continue; }
         const sameContent =
           existing.title === title &&
@@ -662,7 +692,7 @@ export async function seedEuPublicSafetyReports() {
         omissions.push(budgetOmissionEntry(record, expiresAt));
         writes.set(omissionKey, omissions);
         storageBudgetRejected++;
-        rejectedCount++;
+        reject('storageBudget');
         continue;
       }
 
@@ -717,7 +747,8 @@ export async function seedEuPublicSafetyReports() {
 
       storedCount += sourceStored;
       updatedCorrectionCount += sourceUpdated;
-      sources.push({ sourceId: spec.sourceId, status: 'ok', kept, storageBudgetRejected: storageBudgetRejected - rejectedBefore });
+      sources.push({ sourceId: spec.sourceId, status: 'ok', kept, rejections, storageBudgetRejected: storageBudgetRejected - rejectedBefore,
+        ...(fetched.failedFeeds?.length ? { failedFeeds: fetched.failedFeeds } : {}) });
     } catch (err) {
       const failures = (prev?.consecutiveFailures ?? 0) + 1;
       const retryAfterMs = computeRetryDelayMs(failures);

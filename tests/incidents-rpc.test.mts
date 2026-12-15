@@ -42,6 +42,7 @@ import {
   type ExpectedIncidentSource,
   type SourceCheckpointObservation,
 } from '../server/worldmonitor/incidents/v1/coverage.ts';
+import { EU_PUBLIC_SAFETY_SOURCES } from '../shared/eu-public-safety-sources.ts';
 import {
   RedisIncidentDataSource,
   resetIncidentDataSource,
@@ -875,6 +876,33 @@ describe('Incidents RPC — pagination, resumable sync, and cursor/checkpoint in
 });
 
 describe('Incidents RPC — country coverage, source freshness, outages, and recovery', () => {
+  it('includes French regional security sources and distinguishes a successful check from an accepted report', () => {
+    const observations = makeHealthyObservations(['FR']);
+    observations.set('Ouest-France', { ...observations.get('Ouest-France')!,
+      locatedByClass: new Map([['hazard_weather', BASE_NOW - 10_000]]) });
+    for (const sourceId of ['BFMTV Police-Justice', 'CERT-FR']) {
+      observations.set(sourceId, { ...observations.get(sourceId)!, lastUsableContentAt: null });
+    }
+    const { countries } = buildCoverageBreakdown(
+      ['FR', 'DE'], false, ['security_threat'], observations, EMPTY_FILTERED_OUT, BASE_NOW, false,
+    );
+    const [fr, de] = countries;
+    const regional = EU_PUBLIC_SAFETY_SOURCES.filter(s => s.country === 'FR' && s.sourceClass === 'regional-press');
+    assert.deepEqual(fr.sources.filter(s => s.sourceClass === 'regional-press').map(s => s.sourceId).sort(),
+      regional.map(s => s.sourceId).sort());
+    assert.equal(fr.sources.find(s => s.sourceId === 'Le Progrès')?.state, 'healthy');
+    const bfm = fr.sources.find(s => s.sourceId === 'BFMTV Police-Justice')!;
+    assert.equal(bfm.lastSuccessAt, BASE_NOW - 5 * 60_000);
+    assert.equal(bfm.lastUsableContentAt, 0);
+    assert.equal(bfm.state, 'stale');
+    assert.equal(fr.sources.find(s => s.sourceId === 'CERT-FR')?.state, 'healthy');
+    assert.equal(fr.classCoverage[0].expectedSources, regional.length + 3);
+    assert.equal(fr.sources.find(s => s.sourceId === 'Ouest-France')?.state, 'stale');
+    assert.equal(fr.classCoverage[0].healthySources, regional.length + 1);
+    assert.equal(fr.classCoverage[0].state, 'partial');
+    assert.equal(de.state, 'unsupported');
+  });
+
   const deSources: ExpectedIncidentSource[] = [
     {
       sourceId: 'de-police',

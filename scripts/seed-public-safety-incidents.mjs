@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { register } from 'tsx/esm/api';
 import { getRedisCredentials, loadEnvFile, publishFencedPair, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { frenchLocality, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
+const { geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
 const { IncidentTracker } = await import('../server/worldmonitor/incidents/tracker.ts');
 
 export const STORE_KEY = 'incidents:public-safety:v1:store';
@@ -172,6 +175,10 @@ function reconcile(serialized, previousStore, previousReconcile, now) {
       record.id = old.id;
       const unchanged = ids.length === old.sources.length
         && old.lifecycle === record.lifecycle
+        // Derived evidence can change when classification or geography improves.
+        && old.incidentClass === record.incidentClass && old.severity === record.severity
+        && old.confidence === record.confidence && isDeepStrictEqual(old.location, record.location)
+        && isDeepStrictEqual(old.impact, record.impact)
         && ids.every(id =>
           previousReconcile?.reportToIncident?.[id] === old.id
           && previousReconcile?.reportHashes?.[id] === nextReportHashes[id]);
@@ -202,6 +209,26 @@ function reconcile(serialized, previousStore, previousReconcile, now) {
       reportHashes: nextReportHashes,
     },
   };
+}
+
+function locateReport(report) {
+  if (report.language !== 'fr') return geolocateReport(report);
+  const title = stripNearbyCities(stripWireDateline(report.title).body);
+  const summary = stripNearbyCities(stripWireDateline(report.summary).body);
+  // Distinguish the incident site from endpoints of a disrupted route.
+  const site = title.match(/^(.+ [àÀ] [^:]+)\s*:\s*.*\bentre .+ et .+/u);
+  if (site) {
+    const explicit = frenchLocality(redactPersonalAddress(site[1]).sanitized);
+    if (explicit) return { ...explicit, redactedPersonalAddress: redactPersonalAddress(title + '. ' + summary).redacted };
+  }
+  const base = geolocateReport({ ...report, title, summary });
+  if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
+  const evidence = redactPersonalAddress(title + '. ' + summary).sanitized;
+  const commune = frenchLocality(evidence);
+  if (commune) return { ...commune, redactedPersonalAddress: base.redactedPersonalAddress };
+  // Keep explicit national scope searchable without manufacturing a map pin.
+  if (/\ben France\b/u.test(evidence)) return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+  return base;
 }
 
 export async function produceIncidents(read, now = Date.now()) {
@@ -248,7 +275,7 @@ export async function produceIncidents(read, now = Date.now()) {
   }
   const revoked = await read('SMEMBERS', 'news:digest:revoked-urls:v1');
   if (!Array.isArray(revoked)) throw new Error('Invalid revocation set');
-  const tracker = new IncidentTracker();
+  const tracker = new IncidentTracker(locateReport);
   const reports = eligibleReports(latest, sources, buildRevokedSet(revoked), now);
   const results = tracker.ingestBatch(reports);
   tracker.applyExpiry(now);

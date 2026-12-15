@@ -564,7 +564,9 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
   const regionNorm = report.regionHint ? normalizeIncidentText(report.regionHint) : '';
   const hintNorms = (report.placeHints ?? []).map((h) => normalizeIncidentText(h)).filter(Boolean);
   const searchCorpus = [normBody, regionNorm, ...hintNorms].filter(Boolean).join(' | ');
-  const aliasSearchCorpus = searchCorpus.replace(LANDMARK_FALSE_CITY_RE, 'gare_paris');
+  // Strasbourg–Saint-Denis is a Paris neighbourhood, not a second affected city.
+  const aliasSearchCorpus = searchCorpus.replace(LANDMARK_FALSE_CITY_RE, 'gare_paris')
+    .replace(/\bstrasbourg[-– ]saint[-– ]denis\b/g, 'quartier_paris');
 
   // Group matched gazetteer entries by alias so same-name places disambiguate cleanly.
   const byAlias = new Map<string, GazetteerEntry[]>();

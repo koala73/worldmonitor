@@ -298,12 +298,24 @@ function pickBestLocation(
   };
 }
 
+// Different kinds of violence in the same municipality are not corroboration.
+function securitySubject(title: string): string | undefined {
+  const text = normalizeIncidentText(title);
+  if (/\b(?:braquage|vol a main armee)\b/.test(text)) return 'robbery';
+  if (/\b(?:bombe|colis suspect)\b/.test(text)) return 'bomb';
+  if (/\b(?:couteau|arme blanche|poignard\w*)\b/.test(text)) return 'stabbing';
+  if (/\b(?:fusillade|coups? de feu|ouvert le feu|ouvre le feu|tirs?|fusil|par balle)\b/.test(text)) return 'shooting';
+  return undefined;
+}
+
 function locationsCompatible(
   a: IncidentLocation,
   b: IncidentLocation,
   isCorrectionOrDenial: boolean,
 ): boolean {
   if (a.precision === 'unknown' || b.precision === 'unknown') return false;
+  if (a.precision === 'locality' && b.precision === 'locality' &&
+      a.adminCodes.inseeCode && b.adminCodes.inseeCode && a.adminCodes.inseeCode !== b.adminCodes.inseeCode) return false;
   if (isCorrectionOrDenial && canonicalPlaceKey(a) !== canonicalPlaceKey(b)) return false;
 
   if (a.precision === 'point' && b.precision === 'point') {
@@ -452,6 +464,8 @@ export interface SplitPartition {
 }
 
 export class IncidentTracker {
+  constructor(private readonly locate: (report: RawIncidentReport) => IncidentLocation = geolocateReport) {}
+
   private readonly incidents = new Map<IncidentId, IncidentRecord>();
   private readonly ingestedReportIds = new Set<ReportId>();
   private readonly reportToIncident = new Map<ReportId, IncidentId>();
@@ -499,7 +513,7 @@ export class IncidentTracker {
     const id = asReportId(report.reportId);
     const cached = this.locationCache.get(id);
     if (cached && this.reportSnapshots.get(id) === report) return cached;
-    const result = geolocateReport(report);
+    const result = this.locate(report);
     if (this.reportSnapshots.get(id) === report) {
       this.locationCache.set(id, result);
     }
@@ -693,6 +707,17 @@ export class IncidentTracker {
 
         if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
 
+        if (!isCorrectionOrDenial && classified.lifecycleSignal === 'active' &&
+            location.precision === 'locality' && location.countryCode === 'FR' &&
+            inc.location.precision === 'locality' && !classified.isLowConfidenceSignal &&
+            !inc.sources.every(source => source.isLowConfidenceSignal)) {
+          if (classified.incidentClass === 'unknown' || inc.incidentClass === 'unknown') continue;
+          if (classified.incidentClass === 'security_threat') {
+            const incoming = securitySubject(report.title);
+            const existing = securitySubject(inc.title);
+            if (incoming && existing && incoming !== existing) continue;
+          }
+        }
         if (!isCorrectionOrDenial) {
           const isServiceDefinedClass =
             inc.incidentClass === 'infrastructure_outage' ||
@@ -957,7 +982,7 @@ export class IncidentTracker {
       return { status: 'excluded', classified };
     }
 
-    const location = geolocateReport(report);
+    const location = this.locate(report);
     const now = Date.now();
     const ingestedAt = Math.min(report.ingestedAt ?? now, now);
 

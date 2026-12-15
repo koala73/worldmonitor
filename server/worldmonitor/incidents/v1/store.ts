@@ -17,6 +17,7 @@ import type {
 import {
   PRECISION_RENDER_POLICY,
   type AdminCodes,
+  type IncidentClass,
   type IncidentRecord,
   type SerializedIncidentStore,
 } from '../schema';
@@ -28,6 +29,8 @@ import {
 import {
   MAX_RETENTION_DAYS,
   incidentEffectiveOccurrenceMs,
+  extractIncidentCountryCodes,
+  isRecordRevoked,
   normalizeConfidenceForRead,
 } from './filters';
 
@@ -311,9 +314,24 @@ function hasRedistributionGrant(sourceId: string): boolean {
 
 type SourceContent = Record<string, { publishedAt: number; url: string }>;
 function parseCheckpointBatch(rawValues: unknown, content: SourceContent, revoked: ReadonlySet<string>,
-  gaps: IncidentTimeInterval[], now: number): Map<string, SourceCheckpointObservation> | null {
+  records: readonly IncidentRecord[], gaps: IncidentTimeInterval[], now: number): Map<string, SourceCheckpointObservation> | null {
   if (!Array.isArray(rawValues) || rawValues.length !== EXPECTED_INCIDENT_SOURCES.length) {
     return null;
+  }
+  // A recent weather article cannot establish local security coverage. Derive
+  // per-class freshness from the same rights-filtered snapshot the caller sees.
+  const located = new Map<string, Map<IncidentClass, number>>();
+  for (const record of records) {
+    if (record.tombstone || record.location.precision === 'unknown' || isRecordRevoked(record, revoked)) continue;
+    for (const country of extractIncidentCountryCodes(record.location)) {
+      for (const src of record.sources) {
+        if (src.isLowConfidenceSignal || !(src.publishedAt > now - MAX_RETENTION_DAYS * 86_400_000 && src.publishedAt <= now)) continue;
+        const key = country + ':' + src.source;
+        const stamps = located.get(key) ?? new Map<IncidentClass, number>();
+        stamps.set(record.incidentClass, Math.max(stamps.get(record.incidentClass) ?? 0, src.publishedAt));
+        located.set(key, stamps);
+      }
+    }
   }
   const sourceObservations = new Map<string, SourceCheckpointObservation>();
   for (let i = 0; i < EXPECTED_INCIDENT_SOURCES.length; i++) {
@@ -337,6 +355,7 @@ function parseCheckpointBatch(rawValues: unknown, content: SourceContent, revoke
         if (!hasRedistributionGrant(spec.sourceId)) continue;
         sourceObservations.set(spec.sourceId, {
           sourceId: spec.sourceId,
+          ...(!spec.infrequentNoticeSource ? { locatedByClass: located.get(spec.country + ':' + spec.sourceId) ?? new Map() } : {}),
           ...(gaps.length > gapStart ? { missingIntervals: gaps.slice(gapStart) } : {}),
           lastCheckAt: typeof cp.lastRunAt === 'number' ? cp.lastRunAt : null,
           lastSuccessAt: typeof cp.lastSuccessAt === 'number' ? cp.lastSuccessAt : null,
@@ -437,7 +456,7 @@ export class RedisIncidentDataSource implements IncidentDataSource {
     const unavailableIntervals: IncidentTimeInterval[] = [];
     const cpEntry = cpPipeline[0];
     const observations = cpPipeline.length === 1 && !cpEntry?.error
-      ? parseCheckpointBatch(cpEntry?.result, parsedStore.content ?? {}, revokedUrls, unavailableIntervals, nowMs)
+      ? parseCheckpointBatch(cpEntry?.result, parsedStore.content ?? {}, revokedUrls, parsedStore.records, unavailableIntervals, nowMs)
       : null;
 
     const storeUnavailable = parsedStore.storeUnavailable || observations === null;

@@ -39,7 +39,7 @@ function reader(rows, prior, revoked = [], opts = {}) {
   const priorReconcile = opts.omitReconcileState ? null : (prior?.reconcileState ?? null);
   return async (command, key, cursor) => {
     if (key === 'news:report-retention:v1:last-run') {
-      return envelope({ finishedAt: opts.finishedAt ?? now, sources: [{ sourceId: report.sourceId, status: 'ok' }] });
+      return envelope({ finishedAt: opts.finishedAt ?? now, sources: (opts.sources ?? [report.sourceId]).map(sourceId => ({ sourceId, status: 'ok' })) });
     }
     if (key === STORE_KEY) return priorStore ? envelope(priorStore) : null;
     if (key === RECONCILE_STATE_KEY) return priorReconcile ? JSON.stringify(priorReconcile) : null;
@@ -140,6 +140,7 @@ test('retained reports publish a lean serving store + compact hashed reconcile s
   assert.equal(snapshot.records[0].title, correction.title);
   const ofObs = snapshot.sourceObservations.get('Ouest-France');
   assert.deepEqual(ofObs, {
+    locatedByClass: new Map(),
     sourceId: 'Ouest-France',
     lastCheckAt: now - 5 * 60_000,
     lastSuccessAt: now - 5 * 60_000,
@@ -379,4 +380,79 @@ test('excluded reports cannot refresh source coverage', async () => {
   assert.deepEqual(only.store.contentBySource, {});
   const mixed = await produceIncidents(reader([report, excluded]), now);
   assert.equal(mixed.store.contentBySource[report.sourceId].publishedAt, report.sourcePublishedAt);
+});
+
+test('French places come from event evidence, including department disambiguation and nearby-city qualifiers', async () => {
+  for (const [text, expected] of [
+    ['à Seysses, au sud de Toulouse', 'Seysses'],
+    ['à la prison de Lille-Annœullin', 'Annœullin'],
+    ['à Èze : trafic perturbé entre Nice et Monaco', 'Èze'],
+    ['Métropole de Lyon. Évacuation à Saint-Genis-Laval', 'Saint-Genis-Laval'],
+    ['à Montauban', 'Montauban'], ['au port de Hyères', 'Hyères'],
+    ['à Samatan dans le Gers', 'Samatan'], ['à Lafrançaise', 'Lafrançaise'],
+    ['dans le tunnel de Toulon', 'Toulon'], ['Essonne : évacuation à Grigny', 'Grigny'],
+    ['à Paris, dans le quartier de Strasbourg-Saint-Denis', 'Paris'],
+    ['à Grigny', null], ['à la gare de Lyon', null], ['à New York', null],
+    ['au sud de Toulouse', null], ['à la suite de travaux', null],
+  ]) {
+    const result = await produceIncidents(reader([{ ...report, title: 'Fuite de gaz ' + text }]), now);
+    const loc = result.store.incidents[0].location;
+    if (!expected) assert.equal(loc.precision, 'unknown', text);
+    else {
+      assert.equal(loc.label, expected, text);
+      assert.equal(loc.precision, 'locality');
+      assert.ok(loc.approximate);
+      assert.ok(loc.adminCodes.inseeCode);
+    }
+  }
+});
+
+test('unchanged inputs reprocess stale location and class once, keeping the incident ID', async () => {
+  const prior = await produceIncidents(reader([report]), now);
+  const old = prior.store.incidents[0];
+  old.location.label = 'Lyon';
+  old.incidentClass = 'unknown';
+  const fixed = await produceIncidents(reader([report], prior), now + 1);
+  const current = fixed.store.incidents[0];
+  assert.equal(current.id, old.id);
+  assert.equal(current.location.label, 'Paris');
+  assert.equal(current.incidentClass, 'security_threat');
+  assert.equal(current.revision, old.revision + 1);
+  const stable = await produceIncidents(reader([report], fixed), now + 2);
+  assert.deepEqual(stable.store.incidents, fixed.store.incidents);
+});
+
+test('French replay groups independent reports without merging other events or nearby communes', async () => {
+  const sources = ['Ouest-France', 'Le Progrès'];
+  const rows = [
+    'Un policier blessé par balle à Paris dans le quartier de Strasbourg-Saint-Denis',
+    'Des coups de feu à Paris, un policier blessé',
+    'Braquage d’une bijouterie à Paris',
+    'Plusieurs bateaux détruits par les flammes au port de Hyères',
+    'Un incendie ravage trois bateaux à Hyères',
+    'Un incendie ravage trois bateaux à Toulon',
+    'Strasbourg. Grève pour une « prime canicule »',
+  ].map((title, i) => ({ ...report, reportId: String(i), title, sourceId: sources[i % 2],
+    canonicalUrl: (i % 2 ? 'https://www.leprogres.fr/' : 'https://www.ouest-france.fr/') + i }));
+  const run = prior => produceIncidents(reader(rows, prior, [], { sources }), now);
+  const result = await run();
+  const incidents = result.store.incidents;
+  assert.deepEqual(incidents.map(r => [r.location.label, r.sources.length]).sort(), [
+    ['Hyères', 2], ['Paris', 1], ['Paris', 2], ['Toulon', 1],
+  ]);
+  assert.equal(incidents.find(r => r.location.label === 'Paris' && r.sources.length === 2).confidence, 'corroborated');
+  assert.deepEqual((await run(JSON.parse(JSON.stringify(result)))).store.incidents, incidents);
+});
+
+test('coverage separates located classes and ignores later revocation and unlocated reports', async t => {
+  const weather = { ...report, reportId: 'weather', title: 'Tempête à Paris', canonicalUrl: 'https://www.ouest-france.fr/weather' };
+  const other = { ...report, reportId: 'other', title: 'Fusillade en pleine rue', canonicalUrl: 'https://www.ouest-france.fr/other' };
+  const { store } = await produceIncidents(reader([report, weather, other]), now);
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [report.canonicalUrl] };
+    if (cmd[0] === 'GET') return { result: envelope(store) };
+    return { result: cmd.slice(1).map(() => JSON.stringify({ lastSuccessAt: now, lastRunAt: now })) };
+  }));
+  const coverage = await new RedisIncidentDataSource().loadSnapshot(now, { includeRecords: false });
+  assert.deepEqual([...coverage.sourceObservations.get(report.sourceId).locatedByClass], [['hazard_weather', weather.sourcePublishedAt]]);
 });

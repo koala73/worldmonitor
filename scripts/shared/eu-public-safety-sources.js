@@ -109,6 +109,7 @@ export const EU_PUBLIC_SAFETY_SOURCES = Object.freeze([
   Object.freeze({
     sourceId: 'Le Progrès',
     feedUrl: 'https://www.leprogres.fr/rss',
+    safetyFeedUrl: 'https://www.leprogres.fr/faits-divers-justice/rss',
     allowedLinkHosts: Object.freeze(['www.leprogres.fr', 'leprogres.fr']),
     country: 'FR',
     language: 'fr',
@@ -121,6 +122,7 @@ export const EU_PUBLIC_SAFETY_SOURCES = Object.freeze([
   Object.freeze({
     sourceId: "Dernières Nouvelles d'Alsace",
     feedUrl: 'https://www.dna.fr/rss',
+    safetyFeedUrl: 'https://www.dna.fr/faits-divers-justice/rss',
     allowedLinkHosts: Object.freeze(['www.dna.fr', 'dna.fr']),
     country: 'FR',
     language: 'fr',
