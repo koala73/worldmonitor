@@ -1423,7 +1423,7 @@ function getScopedRatelimit(scope: string, limit: number, window: Duration): Rat
   if (!url || !token) return null;
 
   const rl = new Ratelimit({
-    redis: new Redis(upstashRedisOptions(url, token)),
+    redis: new Redis(upstashRedisOptions(url, token, { timeoutMs: ENDPOINT_REDIS_ABORT_TIMEOUT_MS })),
     limiter: Ratelimit.slidingWindow(limit, window),
     prefix: 'rl:scope',
     analytics: false,

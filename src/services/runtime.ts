@@ -1,3 +1,4 @@
+import { isDegradedRateLimit } from './digest-retry';
 import { createTimeoutSignal } from '@/services/timeout-signal';
 import { SITE_VARIANT } from '@/config/variant';
 import { safeStorageGet } from '@/utils/safe-storage';
@@ -454,6 +455,7 @@ export function installRuntimeFetchPatch(): void {
       if (debug) console.log(`[fetch] ${target} → ${response.status} (${Math.round(performance.now() - t0)}ms)`);
 
       if (!response.ok) {
+        if (isDegradedRateLimit(response) && target.split('?')[0] === '/api/news/v1/list-feed-digest') return response;
         if (!allowCloudFallback) {
           if (debug) console.log(`[fetch] local-only endpoint ${target} returned ${response.status}; skipping cloud fallback`);
           return response;
@@ -567,6 +569,11 @@ export function installWebApiRedirect(): void {
     ): Promise<Response> => {
       try {
         const redirectedResponse = await nativeFetch(redirectedInput, originalInit);
+        // An immediate origin fallback would bypass the digest's Retry-After.
+        if (isDegradedRateLimit(redirectedResponse)) {
+          const url = originalInput instanceof Request ? originalInput.url : originalInput;
+          if (new URL(url, window.location.href).pathname === '/api/news/v1/list-feed-digest') return redirectedResponse;
+        }
         if (!canRetryRequest(originalInput, originalInit) || !shouldFallbackToOrigin(redirectedResponse.status)) return redirectedResponse;
         return nativeFetch(originalInput, originalInit);
       } catch (error) {

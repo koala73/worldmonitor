@@ -103,7 +103,7 @@ export function mapLayerCoverageText(registry, fullVariant) {
 export function buildCoverageBullets({ stats, resilience }) {
   const attribution = stats.sourceAttribution;
   return [
-    `- ${count(attribution.providerCount)} active data providers across ${count(attribution.activeHosts)} observed source hosts (${count(attribution.structuredHosts)} structured/API, ${count(attribution.feedHosts)} news & OSINT feed, ${count(attribution.operationalStatusHosts)} operational-status; a host can be more than one), grouped into ${count(SOURCE_DOMAINS.length)} signal domains — full catalog at https://www.worldmonitor.app/sources/`,
+    `- ${count(attribution.providerCount)} active data providers across ${count(attribution.activeHosts)} observed source hosts (${count(attribution.structuredHosts)} structured/API, ${count(attribution.feedHosts)} news & OSINT feed, ${count(attribution.operationalStatusHosts)} operational-status; a host can be more than one), grouped into ${count(SOURCE_DOMAINS.length)} signal domains — complete catalog at https://www.worldmonitor.app/sources/`,
     // Two different "feed" counts exist and the homepage publishes the other
     // one, so this bullet names both rather than leaving an agent to reconcile
     // 724 against a hero stat of 461.
