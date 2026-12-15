@@ -1150,6 +1150,7 @@ describe('Report retention hardening regression suite', () => {
       assert.equal(config.auth, 'user-fixture-country-fr:pass');
       assert.equal(options.signal, signal);
       assert.equal(options.maxResponseBytes, 1_500_000);
+      assert.equal(options.truncateAtLimit, true);
       if (url === source.feedUrl) return { status: 302, location: '/next' };
       return { ok: true, status: 200, buffer: Buffer.from('<rss/>') };
     });

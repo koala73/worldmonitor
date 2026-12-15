@@ -394,7 +394,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
       }
       if (proxy) {
         const result = await proxyUtils.proxyFetch(currentUrl.href, proxy, {
-          headers, signal, timeoutMs: FETCH_TIMEOUT_MS, maxResponseBytes: RSS_MAX_BYTES,
+          headers, signal, timeoutMs: FETCH_TIMEOUT_MS, maxResponseBytes: RSS_MAX_BYTES, truncateAtLimit: true,
         });
         if (result.ok) return { ok: true, xml: result.buffer.toString('utf8') };
         resp = new Response(null, { status: result.status, headers: { location: result.location } });
