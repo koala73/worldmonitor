@@ -119,7 +119,8 @@ describe('trigger news_breaking (REST hook)', () => {
   });
 
   it('performList shapes digest headlines like deliveries, applies the scope, and keeps ids unique', async () => {
-    nock(BASE_URL, { badheaders: ['x-worldmonitor-key'] }).get(PATHS.feedDigest).query({ public: '1', lang: 'en', variant: 'full' }).reply(200, DIGEST);
+    nock(BASE_URL).get(PATHS.feedDigest).matchHeader('x-worldmonitor-key', AUTH.apiKey)
+      .query({ variant: 'full' }).reply(200, DIGEST);
     const rows = await appTester(trigger.performList, { authData: AUTH, inputData: { keywords: ['hormuz', 'microsoft'], importance_floor: '69' } });
     assert.deepEqual(rows.map((r) => r.title), ['Iran’s Guards Say Two Tankers Hit Mines In Strait Of Hormuz', 'Hackers breach Microsoft 365 tenants via supply-chain flaw']);
     assert.deepEqual(rows[0].matchedKeywords, ['hormuz']);
@@ -130,11 +131,11 @@ describe('trigger news_breaking (REST hook)', () => {
     assert.deepEqual(Object.keys(rows[0]).sort(), Object.keys(trigger.sample).sort(), 'sample rows and deliveries share one field set');
     assert.equal(new Set(rows.map((r) => r.id)).size, rows.length);
 
-    nock(BASE_URL, { badheaders: ['x-worldmonitor-key'] }).get(PATHS.feedDigest).query({ public: '1', lang: 'en', variant: 'full' }).reply(200, DIGEST);
+    nock(BASE_URL).get(PATHS.feedDigest).query({ variant: 'full' }).reply(200, DIGEST);
     const critical = await appTester(trigger.performList, { authData: AUTH, inputData: { severity_floor: 'critical' } });
     assert.deepEqual(critical.map((r) => r.severity), ['critical']);
 
-    nock(BASE_URL, { badheaders: ['x-worldmonitor-key'] }).get(PATHS.feedDigest).query({ public: '1', lang: 'en', variant: 'full' }).reply(200, DIGEST);
+    nock(BASE_URL).get(PATHS.feedDigest).query({ variant: 'full' }).reply(200, DIGEST);
     const fallback = await appTester(trigger.performList, { authData: AUTH, inputData: { keywords: ['nothing-matches-this'] } });
     assert.equal(fallback.length, 3, 'when the scope leaves nothing, the top headlines above the floor are shown so the editor has rows');
   });
