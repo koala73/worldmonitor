@@ -94,7 +94,9 @@ function passesBasicMatchChecks(candidate, ref, rules, candTime, maxTimeDeltaMs)
 }
 
 export function matchCandidateToReference(candidate, referenceEvents, rules) {
-  const candTime = parseTimestampMs(candidate.occurredAt) ?? parseTimestampMs(candidate.publishedAt);
+  const candTime = parseTimestampMs(candidate.occurredAt)
+    ?? parseTimestampMs(candidate.publishedAt)
+    ?? parseTimestampMs(candidate.servedAt);
   const maxTimeDeltaMs = (rules.maxTimeDeltaHours ?? 24) * HOUR_MS;
 
   if (candidate.adjudicatedRefId) {
@@ -178,13 +180,18 @@ export function evaluateCountryGate({
     hardFailures.push('holdout_set_contaminated');
   }
 
+  const missingCount = countryReport.publicationToApiDelayMs.missingTimestampCount;
+  const reversedCount = countryReport.publicationToApiDelayMs.reversedTimestampCount ?? 0;
   const matchedTotal = countryReport.publicationToApiDelayMs.sampleCount
-    + countryReport.publicationToApiDelayMs.missingTimestampCount
-    + (countryReport.publicationToApiDelayMs.reversedTimestampCount ?? 0);
+    + missingCount
+    + reversedCount;
   if (matchedTotal > 0) {
-    const missingShare = countryReport.publicationToApiDelayMs.missingTimestampCount / matchedTotal;
+    const missingShare = missingCount / matchedTotal;
+    const invalidShare = (missingCount + reversedCount) / matchedTotal;
     if (missingShare > spec.hardFailureRules.maxMissingTimestampShare) {
       hardFailures.push('missing_timestamp_share_exceeds_limit');
+    } else if (invalidShare > spec.hardFailureRules.maxMissingTimestampShare) {
+      hardFailures.push('invalid_timestamp_share_exceeds_limit');
     }
   }
 
@@ -458,11 +465,13 @@ export function evaluateBenchmark({
           matchedRefIds.add(matchedRef.id);
         }
 
-        if (cand.stage === 'mapped' && hasUsableCoordinates(cand.location) && hasUsableCoordinates(matchedRef.locality)) {
+        if (hasUsableCoordinates(matchedRef.locality)) {
           localityEvaluated++;
-          const distKm = haversineKm(cand.location, matchedRef.locality);
-          if (distKm <= (rules.localityAccuracyMaxKm ?? 25)) {
-            localityCorrect++;
+          if (cand.stage === 'mapped' && hasUsableCoordinates(cand.location)) {
+            const distKm = haversineKm(cand.location, matchedRef.locality);
+            if (distKm <= (rules.localityAccuracyMaxKm ?? 25)) {
+              localityCorrect++;
+            }
           }
         }
 

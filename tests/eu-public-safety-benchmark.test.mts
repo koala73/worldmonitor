@@ -56,7 +56,9 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     }).perCountry;
     assert.equal(FR.stageCounts.served, 14);
     assert.equal(FR.stageCounts.mapped, 0);
-    assert.equal(FR.localityAccuracy.rate, null);
+    assert.equal(FR.localityAccuracy.numerator, 0);
+    assert.equal(FR.localityAccuracy.denominator, 12);
+    assert.equal(FR.localityAccuracy.rate, 0);
     assert.ok(FR.gate.reasons.includes('locality_accuracy_below_threshold'));
   });
 
@@ -84,9 +86,9 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     assert.equal(fr.duplicateRate.numerator, 1);
     assert.equal(fr.duplicateRate.denominator, 12);
 
-    // 11 matched records with coordinates (cand-fr-03 has null location); cand-fr-05 is in Paris instead of Lille (>25km)
+    // 12 matched records whose reference event has coordinates (cand-fr-03 is unmapped with null location; cand-fr-05 is in Paris instead of Lille >25km)
     assert.equal(fr.localityAccuracy.numerator, 10);
-    assert.equal(fr.localityAccuracy.denominator, 11);
+    assert.equal(fr.localityAccuracy.denominator, 12);
     assert.ok(haversineKm({ latitude: 48.8566, longitude: 2.3522 }, { latitude: 50.6292, longitude: 3.0573 }) > 25);
 
     // Delay excludes ref-fr-13 (publishedAt: null) rather than scoring it as 0 ms
@@ -399,5 +401,225 @@ describe('frozen seven-day EU-27 public safety coverage benchmark (#12531)', () 
     });
     assert.equal(hardFailUnderGap.perCountry.FR.gate.verdict, 'fail');
     assert.ok(hardFailUnderGap.perCountry.FR.gate.reasons.includes('unverified_promoted_as_confirmed'));
+  });
+
+  it('penalizes unlocated served matches in localityAccuracy so a broken geocoder cannot pass the gate', () => {
+    const eligibleFrRefs = devReference.events.filter(
+      (e: { country: string; eligible: boolean }) => e.country === 'FR' && e.eligible,
+    );
+    assert.equal(eligibleFrRefs.length, 15);
+
+    const brokenGeocoderCandidates = eligibleFrRefs.slice(0, 13).map(
+      (ref: {
+        id: string;
+        country: string;
+        category: string;
+        occurredAt: string;
+        publishedAt: string | null;
+        locality: { name: string; latitude: number; longitude: number };
+      }, idx: number) => ({
+        id: `cand-broken-${ref.id}`,
+        country: ref.country,
+        category: ref.category,
+        localityName: ref.locality.name,
+        location: idx === 0 ? { latitude: ref.locality.latitude, longitude: ref.locality.longitude } : null,
+        stage: idx === 0 ? 'mapped' : 'served',
+        occurredAt: ref.occurredAt,
+        publishedAt: ref.publishedAt,
+        servedAt: ref.publishedAt
+          ? new Date(Date.parse(ref.publishedAt) + 10 * 60_000).toISOString()
+          : '2026-12-12T21:30:00.000Z',
+      }),
+    );
+
+    const testSpec = structuredClone(spec);
+    testSpec.minSampleSizes.wave0_france_pilot = 2;
+    const holdoutCandidates = holdoutReference.events
+      .filter((ref: { country: string; eligible: boolean }) => ref.country === 'FR' && ref.eligible)
+      .map((ref: { id: string; locality: unknown; publishedAt: string }) => ({
+        ...ref,
+        id: `candidate-${ref.id}`,
+        adjudicatedRefId: ref.id,
+        location: ref.locality,
+        stage: 'mapped',
+        servedAt: ref.publishedAt,
+      }));
+    const passingHoldout = evaluateBenchmark({
+      spec: testSpec,
+      referenceSet: holdoutReference,
+      candidates: holdoutCandidates,
+      observationWindows: baselineFixture.observationWindows,
+    }).perCountry.FR;
+    assert.equal(passingHoldout.gate.verdict, 'pass');
+
+    const devReport = evaluateBenchmark({
+      spec: testSpec,
+      referenceSet: devReference,
+      candidates: brokenGeocoderCandidates,
+      observationWindows: baselineFixture.observationWindows,
+    }).perCountry.FR;
+
+    assert.equal(devReport.recall.numerator, 13);
+    assert.equal(devReport.precision.numerator, 13);
+    assert.equal(devReport.localityAccuracy.numerator, 1);
+    assert.equal(devReport.localityAccuracy.denominator, 13);
+    assert.equal(devReport.localityAccuracy.rate, Number((1 / 13).toFixed(4)));
+    assert.equal(devReport.gate.verdict, 'fail');
+    assert.ok(devReport.gate.reasons.includes('locality_accuracy_below_threshold'));
+
+    const gatedWithHoldout = evaluateCountryGate({
+      spec: testSpec,
+      countryReport: devReport,
+      holdoutReport: passingHoldout,
+    });
+    assert.equal(gatedWithHoldout.verdict, 'fail');
+    assert.deepEqual(gatedWithHoldout.reasons, ['locality_accuracy_below_threshold']);
+  });
+
+  it('fails closed when reversed timestamps push invalid timestamp share above maxMissingTimestampShare', () => {
+    const testSpec = structuredClone(spec);
+    testSpec.minSampleSizes.wave0_france_pilot = 2;
+    const holdoutCandidates = holdoutReference.events
+      .filter((ref: { country: string; eligible: boolean }) => ref.country === 'FR' && ref.eligible)
+      .map((ref: { id: string; locality: unknown; publishedAt: string }) => ({
+        ...ref,
+        id: `candidate-${ref.id}`,
+        adjudicatedRefId: ref.id,
+        location: ref.locality,
+        stage: 'mapped',
+        servedAt: ref.publishedAt,
+      }));
+    const passingHoldout = evaluateBenchmark({
+      spec: testSpec,
+      referenceSet: holdoutReference,
+      candidates: holdoutCandidates,
+      observationWindows: baselineFixture.observationWindows,
+    }).perCountry.FR;
+
+    // 1) Pure reversed timestamps: 4 of 14 dated FR refs have servedAt < publishedAt (4/14 = 28.6% > 20%)
+    //    and 0 missing timestamps; all other metrics pass.
+    const datedFrRefs = devReference.events.filter(
+      (e: { country: string; eligible: boolean; publishedAt: string | null }) =>
+        e.country === 'FR' && e.eligible && e.publishedAt !== null,
+    );
+    const pureReversedCandidates = datedFrRefs.map(
+      (ref: {
+        id: string;
+        country: string;
+        category: string;
+        occurredAt: string;
+        publishedAt: string;
+        locality: { name: string; latitude: number; longitude: number };
+      }, idx: number) => ({
+        id: `cand-rev-${ref.id}`,
+        country: ref.country,
+        category: ref.category,
+        localityName: ref.locality.name,
+        location: { latitude: ref.locality.latitude, longitude: ref.locality.longitude },
+        stage: 'mapped',
+        occurredAt: ref.occurredAt,
+        publishedAt: ref.publishedAt,
+        servedAt: new Date(
+          Date.parse(ref.publishedAt) + (idx < 4 ? -5 * 60_000 : 10 * 60_000),
+        ).toISOString(),
+        adjudicatedRefId: ref.id,
+      }),
+    );
+    const pureReversedReport = evaluateBenchmark({
+      spec: testSpec,
+      referenceSet: devReference,
+      candidates: pureReversedCandidates,
+      observationWindows: baselineFixture.observationWindows,
+    }).perCountry.FR;
+    assert.equal(pureReversedReport.publicationToApiDelayMs.missingTimestampCount, 0);
+    assert.equal(pureReversedReport.publicationToApiDelayMs.reversedTimestampCount, 4);
+    const pureReversedGate = evaluateCountryGate({
+      spec: testSpec,
+      countryReport: pureReversedReport,
+      holdoutReport: passingHoldout,
+    });
+    assert.equal(pureReversedGate.verdict, 'fail');
+    assert.ok(pureReversedGate.reasons.includes('invalid_timestamp_share_exceeds_limit'));
+    assert.ok(!pureReversedGate.reasons.includes('missing_timestamp_share_exceeds_limit'));
+
+    // 2) Dilution attempt: 3 missing (3/15 = 20%, right at limit) + 2 reversed -> combined 5/15 = 33.3% > 20%
+    const eligibleFrRefs = devReference.events.filter(
+      (e: { country: string; eligible: boolean }) => e.country === 'FR' && e.eligible,
+    );
+    const dilutedCandidates = eligibleFrRefs.map(
+      (ref: {
+        id: string;
+        country: string;
+        category: string;
+        occurredAt: string;
+        publishedAt: string | null;
+        locality: { name: string; latitude: number; longitude: number };
+      }, idx: number) => {
+        let servedAt: string | null;
+        if (idx < 2) {
+          servedAt = null; // plus ref-fr-13 (publishedAt: null) => 3 missing total
+        } else if (idx < 4 && ref.publishedAt) {
+          servedAt = new Date(Date.parse(ref.publishedAt) - 5 * 60_000).toISOString();
+        } else {
+          servedAt = ref.publishedAt
+            ? new Date(Date.parse(ref.publishedAt) + 10 * 60_000).toISOString()
+            : '2026-12-12T21:30:00.000Z';
+        }
+        return {
+          id: `cand-dilute-${ref.id}`,
+          country: ref.country,
+          category: ref.category,
+          localityName: ref.locality.name,
+          location: { latitude: ref.locality.latitude, longitude: ref.locality.longitude },
+          stage: 'mapped',
+          occurredAt: ref.occurredAt,
+          publishedAt: ref.publishedAt,
+          servedAt,
+          adjudicatedRefId: ref.id,
+        };
+      },
+    );
+    const dilutedReport = evaluateBenchmark({
+      spec: testSpec,
+      referenceSet: devReference,
+      candidates: dilutedCandidates,
+      observationWindows: baselineFixture.observationWindows,
+    }).perCountry.FR;
+    assert.equal(dilutedReport.publicationToApiDelayMs.missingTimestampCount, 3);
+    assert.equal(dilutedReport.publicationToApiDelayMs.reversedTimestampCount, 2);
+    const dilutedGate = evaluateCountryGate({
+      spec: testSpec,
+      countryReport: dilutedReport,
+      holdoutReport: passingHoldout,
+    });
+    assert.equal(dilutedGate.verdict, 'fail');
+    assert.ok(dilutedGate.reasons.includes('invalid_timestamp_share_exceeds_limit'));
+  });
+
+  it('enforces maxTimeDeltaMs on servedAt-only candidates in matchCandidateToReference', () => {
+    const ref = devReference.events[0]; // ref-fr-01, occurredAt 2026-12-07T07:15:00.000Z
+    const staleServedOnly = {
+      id: 'cand-served-only-stale',
+      country: ref.country,
+      category: ref.category,
+      localityName: ref.locality.name,
+      location: { latitude: ref.locality.latitude, longitude: ref.locality.longitude },
+      occurredAt: null,
+      publishedAt: null,
+      servedAt: '2026-12-08T08:15:00.000Z', // 25 hours after ref.occurredAt (> 24h)
+      stage: 'mapped',
+    };
+    assert.equal(matchCandidateToReference(staleServedOnly, [ref], spec.matchingRules), null);
+    assert.equal(
+      matchCandidateToReference({ ...staleServedOnly, adjudicatedRefId: ref.id }, [ref], spec.matchingRules),
+      null,
+    );
+
+    const freshServedOnly = {
+      ...staleServedOnly,
+      id: 'cand-served-only-fresh',
+      servedAt: '2026-12-07T09:15:00.000Z', // 2 hours after ref.occurredAt (<= 24h)
+    };
+    assert.equal(matchCandidateToReference(freshServedOnly, [ref], spec.matchingRules)?.id, ref.id);
   });
 });
