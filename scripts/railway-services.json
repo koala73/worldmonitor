@@ -1021,6 +1021,7 @@
       "scripts/_upstash-rest.mjs",
       "scripts/_xlsx-utils.mjs",
       "scripts/_zip-expansion.mjs",
+      "scripts/data/regional-energy/nosbih-issuer.pem",
       "scripts/data/regional-energy/petrobangla-issuer.pem",
       "scripts/data/regional-energy/pgcb-issuer.pem",
       "scripts/lib/llm-telemetry.cjs",
