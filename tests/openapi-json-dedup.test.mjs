@@ -1084,7 +1084,8 @@ describe('public OpenAPI dedupe (real bundle)', () => {
     // 56: the orbital point-passes and country-evidence operations add two more.
     // 68: InvestigationsService timestamps/counters add 12 more.
     // 69: UserInvestigationVote.updated_at adds 1 more (#11556).
-    assert.equal(int64Stats.replacedRefs, 69);
+    // 94: IncidentsService timestamps/counters add 25 more (#12538).
+    assert.equal(int64Stats.replacedRefs, 94);
     // Described int64 fields (own comment + generated warning) keep their
     // comment beside the shared $ref; a regression to zero would silently give
     // back ~4 KB of the scanner budget.

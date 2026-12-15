@@ -377,8 +377,8 @@ says why (see [Query sets](#query-sets)). Nothing is written unless both files b
 and the step is `continue-on-error`, so a failure leaves the snapshots to ship
 alone with a note in the PR body. The opportunity queue is human-reviewed:
 edit it in the newest baseline when it no longer fits, and the next week
-carries the edit forward. The current queue was written into
-`baselines/2026-11-10.json` on 2026-11-13 from that week's data.
+carries the edit forward. The current queue was refreshed in
+`baselines/2026-12-15.json` against `seo-ai-visibility-v3` and that week's data.
 
 The collection context is site-wide: all countries, languages, devices and
 visitors, because every figure comes from a whole-property API. Until

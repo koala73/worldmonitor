@@ -13,3 +13,6 @@ export function budgetOmissionEntry(record: {
 }, expiresAt: number): [string, string, number];
 export function boundedReportText(raw: string, maxChars: number): string;
 export function decodeHtmlEntities(str: string): string;
+
+export type IngestionGap = { from: number; to: number };
+export function ingestionGaps(previous: { gaps?: IngestionGap[]; lastRunAt: number; consecutiveFailures: number } | null | undefined, now: number, failed: boolean): IngestionGap[];
