@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  URP_MANIFEST_URL, URP_RELEASE_URL, URP_SOURCES, URP_TIMEOUT_MS,
+  URP_MANIFEST_URL, URP_PREMIUM_MANIFEST_SHARE, URP_PREMIUM_URL, URP_RELEASE_URL, URP_SOURCES, URP_TIMEOUT_MS,
   ingestUsRestrictedEntries, parseUrpList, sha256Hex, urpFetchBudget,
 } from '../scripts/_us-restricted-sanctions.mjs';
 import { screenSanctions } from '../server/_shared/sanctions-screen.ts';
@@ -103,7 +103,7 @@ describe('US restricted-party list parsing', () => {
 describe('US restricted-party list ingest', () => {
   it('fetches the manifest and the four list files, skipping the interim BIOSECURE file', async () => {
     const { fetchFn, seen } = release();
-    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now });
+    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: '' });
     assert.equal(error, null);
     assert.deepEqual(URP_SOURCES.slice().sort(), ['US-1260H', 'US-889', 'US-FCC', 'US-UFLPA']);
     assert.deepEqual(Object.keys(lists).sort(), [...URP_SOURCES].sort());
@@ -116,7 +116,7 @@ describe('US restricted-party list ingest', () => {
 
   it('fails only the list whose file is unavailable or altered', async () => {
     const { fetchFn } = release({ status: { 'us_fcc_covered.jsonl': 502 }, files: { 'us_far_889.jsonl': Buffer.from('{}\n') } });
-    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now });
+    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: '' });
     assert.equal(error, null);
     assert.equal(lists['US-FCC'].error, 'URP_FETCH_FAILED');
     assert.equal(lists['US-889'].error, 'URP_HASH_MISMATCH');
@@ -127,7 +127,7 @@ describe('US restricted-party list ingest', () => {
   it('rejects a reported upstream failure while keeping the other lists from an older release', async () => {
     const reportedFailure = { ...manifest, errors: { us_fcc_covered: 'agency request failed' } };
     const { fetchFn, seen } = release({ files: { 'manifest.json': JSON.stringify(reportedFailure) } });
-    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now: now + 30 * 86400_000 });
+    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now: now + 30 * 86400_000, premiumKey: '' });
     assert.equal(error, null);
     assert.equal(lists['US-FCC'].error, 'URP_UPSTREAM_FAILED');
     assert.ok(!seen.some(({ url }) => url.endsWith('us_fcc_covered.jsonl')));
@@ -149,7 +149,7 @@ describe('US restricted-party list ingest', () => {
         setImmediate(() => deadline.abort(new DOMException('Deadline exceeded', 'TimeoutError')));
       });
     };
-    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now });
+    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: '' });
     assert.equal(error, null);
     assert.equal(lists['US-FCC'].error, 'URP_FETCH_DEADLINE');
     for (const source of ['US-1260H', 'US-889', 'US-UFLPA']) {
@@ -160,7 +160,7 @@ describe('US restricted-party list ingest', () => {
 
   it('fails every list when the manifest is unavailable', async () => {
     const { fetchFn } = release({ status: { 'manifest.json': 503 } });
-    assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, now }), { lists: {}, error: 'HTTP 503' });
+    assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: '' }), { lists: {}, error: 'HTTP 503' });
   });
 
   it('rejects off-host and non-HTTPS redirects before making another request', async () => {
@@ -170,7 +170,7 @@ describe('US restricted-party list ingest', () => {
         seen.push(url);
         return Response.redirect(location, 302);
       };
-      assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, now }), { lists: {}, error: 'URP_UNEXPECTED_HOST' });
+      assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: '' }), { lists: {}, error: 'URP_UNEXPECTED_HOST' });
       assert.deepEqual(seen, [URP_MANIFEST_URL]);
     }
   });
@@ -181,7 +181,7 @@ describe('US restricted-party list ingest', () => {
       requests += 1;
       return new Response(null, { status: 302, headers: { Location: './manifest.json' } });
     };
-    assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, now }), { lists: {}, error: 'URP_INVALID_REDIRECT' });
+    assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: '' }), { lists: {}, error: 'URP_INVALID_REDIRECT' });
     assert.equal(requests, 4);
   });
 
@@ -189,26 +189,203 @@ describe('US restricted-party list ingest', () => {
     assert.equal(urpFetchBudget(Date.now() + 1_000, Date.now()), 0);
     assert.equal(urpFetchBudget(Infinity, Date.now()), URP_TIMEOUT_MS);
     const { fetchFn, seen } = release();
-    assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, deadlineAt: Date.now() + 1_000 }), { lists: {}, error: 'URP_FETCH_DEADLINE' });
+    assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, deadlineAt: Date.now() + 1_000, premiumKey: '' }), { lists: {}, error: 'URP_FETCH_DEADLINE' });
     assert.equal(seen.length, 0);
+  });
+});
+
+// Rows the premium build adds to the 889 file, in its shape: a company under the
+// listed Dahua row (not listed itself) with identifiers, and one whose listed
+// party is not in the file.
+const PARENT = 'us_far_889-dahua-technology-company';
+const UNDER = {
+  DATA_SOURCE: 'US_FAR_889', RECORD_ID: 'us_far_889-us-example-usa-inc', RECORD_TYPE: 'ORGANIZATION', NAME_ORG: 'Example USA Inc',
+  NAMES: [{ NAME_TYPE: 'PRIMARY', NAME_ORG: 'Example USA Inc' }], LISTED: false, LIST_RELATION: 'us_entity_of_listed_party',
+  LISTED_ON: '2019-08-13', PARENT_NAME: 'Dahua Technology Company',
+  RELATIONSHIPS: [{ REL_POINTER_DOMAIN: 'US_FAR_889', REL_POINTER_KEY: PARENT, REL_POINTER_ROLE: 'UNDER_LISTED_PARTY' }],
+  IDENTIFIERS: [
+    { TRUSTED_ID_TYPE: 'US_UEI', TRUSTED_ID_NUMBER: 'ABCDEFGH1234' },
+    { TRUSTED_ID_TYPE: 'LEI', TRUSTED_ID_NUMBER: '5493001NTNQJDH60PM02' },
+    { TRUSTED_ID_TYPE: 'US_EIN', TRUSTED_ID_NUMBER: '12-3456789' },
+    { TRUSTED_ID_TYPE: 'SEC_CIK', TRUSTED_ID_NUMBER: '0001577552' },
+    { TRUSTED_ID_TYPE: 'TICKER', TRUSTED_ID_NUMBER: 'EXMP' },
+  ],
+};
+const ORPHAN = {
+  ...UNDER, RECORD_ID: 'us_far_889-us-orphan-inc', NAME_ORG: 'Orphan Inc', NAMES: [{ NAME_TYPE: 'PRIMARY', NAME_ORG: 'Orphan Inc' }],
+  RELATIONSHIPS: [{ REL_POINTER_DOMAIN: 'US_FAR_889', REL_POINTER_KEY: 'us_far_889-not-in-this-file', REL_POINTER_ROLE: 'UNDER_LISTED_PARTY' }],
+};
+
+// The premium build: the fixture release with those rows added to the 889 file, under a manifest whose hash and count match.
+function premium({ status = {} } = {}) {
+  const body = Buffer.concat([file('us_far_889.jsonl'), Buffer.from([UNDER, ORPHAN].map(row => `${JSON.stringify(row)}\n`).join(''))]);
+  const records = body.toString('utf8').split('\n').filter(line => line.trim()).length;
+  const lists = { ...manifest.lists, us_far_889: { ...manifest.lists.us_far_889, sha256: sha256Hex(body), records } };
+  const files = { 'manifest.json': JSON.stringify({ ...manifest, lists }), 'us_far_889.jsonl': body };
+  const free = release();
+  const seen = [];
+  const fetchFn = async (url, init) => {
+    seen.push({ url, init });
+    if (!url.startsWith(URP_PREMIUM_URL)) return free.fetchFn(url, init);
+    const name = url.slice(URP_PREMIUM_URL.length);
+    if (status[name]) return new Response('unauthorized', { status: status[name] });
+    return new Response(files[name] ?? file(name));
+  };
+  return { fetchFn, seen };
+}
+
+describe('optional premium source (US_RESTRICTED_PARTIES_KEY)', () => {
+  it('reads the premium build with the key and keeps the hash and count checks', async () => {
+    const { fetchFn, seen } = premium();
+    const { lists, error, premium: used } = await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: 'urp_test' });
+    assert.equal(error, null);
+    assert.equal(used, true);
+    for (const source of URP_SOURCES) assert.equal(lists[source].error, null);
+    assert.ok(!seen.some(({ url }) => url.startsWith(URP_RELEASE_URL)));
+    for (const { url, init } of seen) assert.equal(init.headers.Authorization, url.startsWith(URP_PREMIUM_URL) ? 'Bearer urp_test' : undefined);
+  });
+
+  it('keeps a company under a listed party out of the listings, tied to that party, with its identifiers', async () => {
+    const { fetchFn } = premium();
+    const { lists } = await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: 'urp_test' });
+    const list = lists['US-889'];
+    assert.deepEqual(list.records.map(r => r.id), [`US-889:${PARENT}`]);
+    assert.deepEqual(list.related.map(r => r.id), ['US-889:us_far_889-us-example-usa-inc'], 'a row whose listed party is not in the file is dropped');
+    const [row] = list.related;
+    assert.deepEqual(row.sourceLists, []);
+    assert.deepEqual(row._listedParents, [`US-889:${PARENT}`]);
+    // Prefixed like imo: ids; dashes and CIK zero-padding dropped; types screening does not match are not kept.
+    assert.deepEqual(row._identifiers, ['uei:ABCDEFGH1234', 'lei:5493001NTNQJDH60PM02', 'ein:123456789', 'cik:1577552']);
+  });
+
+  it('falls back to the free release when the premium manifest is refused', async () => {
+    const { fetchFn, seen } = premium({ status: { 'manifest.json': 401 } });
+    const { lists, error, premium: used } = await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: 'urp_test' });
+    assert.equal(error, null);
+    assert.equal(used, false);
+    assert.equal(lists['US-889'].error, null);
+    assert.deepEqual(lists['US-889'].related, []);
+    for (const { url, init } of seen) if (init.headers.Authorization) assert.ok(url.startsWith(URP_PREMIUM_URL));
+  });
+
+  it('gives a stalled premium manifest only its share of the deadline, then reads the free release', async t => {
+    const deadlines = new Map();
+    t.mock.method(AbortSignal, 'timeout', ms => {
+      const controller = new AbortController();
+      deadlines.set(ms, controller);
+      return controller.signal;
+    });
+    const share = Math.floor(URP_TIMEOUT_MS * URP_PREMIUM_MANIFEST_SHARE);
+    const expire = ms => deadlines.get(ms).abort(new DOMException('Deadline exceeded', 'TimeoutError'));
+    const fixture = premium();
+    const fetchFn = async (url, init) => {
+      if (url !== `${URP_PREMIUM_URL}manifest.json`) return fixture.fetchFn(url, init);
+      return new Promise((_, reject) => {
+        let stalled = true;
+        init.signal.addEventListener('abort', () => { stalled = false; reject(init.signal.reason); }, { once: true });
+        // The premium host never answers. Its share expires first; a request
+        // still waiting after that would run out the whole budget.
+        setImmediate(() => {
+          expire(share);
+          setImmediate(() => { if (stalled) expire(URP_TIMEOUT_MS); });
+        });
+      });
+    };
+    const { lists, error, premium: used } = await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: 'urp_test' });
+    assert.deepEqual([...deadlines.keys()], [URP_TIMEOUT_MS, share]);
+    assert.ok(share < URP_TIMEOUT_MS);
+    assert.equal(deadlines.get(URP_TIMEOUT_MS).signal.aborted, false);
+    assert.equal(error, null);
+    assert.equal(used, false);
+    for (const source of URP_SOURCES) assert.equal(lists[source].error, null);
+    assert.ok(fixture.seen.some(({ url }) => url === URP_MANIFEST_URL));
+    for (const { init } of fixture.seen) assert.equal(init.signal.aborted, false);
+  });
+
+  it('never contacts the premium host without a key', async () => {
+    const { fetchFn, seen } = premium();
+    const { error, premium: used } = await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: '' });
+    assert.equal(error, null);
+    assert.equal(used, false);
+    assert.ok(!seen.some(({ url }) => url.startsWith(URP_PREMIUM_URL)));
   });
 });
 
 describe('screening with the US restricted-party rows', () => {
   // The same fields the seeder writes into sanctions:entities:v1.
-  const indexRow = e => ({ id: e.id, name: e.name, et: 'entity', cc: e.countryCodes, pr: e.programs, al: e._aliases, ids: [], sl: e.sourceLists });
+  const indexRow = e => ({
+    id: e.id, name: e.name, et: 'entity', cc: e.countryCodes, pr: e.programs, al: e._aliases, ids: e._identifiers, sl: e.sourceLists,
+    ...(e._listedParents ? { lp: e._listedParents } : {}),
+  });
+  const index = lists => Object.values(lists).flatMap(list => [...list.records, ...(list.related ?? [])]).map(indexRow);
 
   it('returns FCC Covered List, UFLPA and 1260H names, including an alias', async () => {
     const { fetchFn } = release();
-    const { lists } = await ingestUsRestrictedEntries({ fetchFn, now });
-    const index = Object.values(lists).flatMap(list => list.records).map(indexRow);
-    const [fcc] = screenSanctions(index, 'China Mobile International USA');
+    const { lists } = await ingestUsRestrictedEntries({ fetchFn, now, premiumKey: '' });
+    const rows = index(lists);
+    const [fcc] = screenSanctions(rows, 'China Mobile International USA');
     assert.equal(fcc.id, 'US-FCC:us_fcc_covered-china-mobile-international-usa-inc');
     assert.equal(fcc.score, 100);
-    const [uflpa] = screenSanctions(index, 'Aksu Aodu Sugar Industry');
+    const [uflpa] = screenSanctions(rows, 'Aksu Aodu Sugar Industry');
     assert.deepEqual(uflpa.sl, ['US-UFLPA']);
-    const [alias] = screenSanctions(index, 'Qihoo 360');
+    const [alias] = screenSanctions(rows, 'Qihoo 360');
     assert.equal(alias.matched_on, 'alias');
     assert.deepEqual(alias.sl, ['US-1260H']);
+  });
+
+  it('matches a premium row by LEI, UEI, EIN or CIK, bare or prefixed, and names the listed party it is under', async () => {
+    const { lists } = await ingestUsRestrictedEntries({ fetchFn: premium().fetchFn, now, premiumKey: 'urp_test' });
+    const rows = index(lists);
+    for (const [query, matched] of [
+      ['LEI 5493001NTNQJDH60PM02', 'lei:5493001NTNQJDH60PM02'],
+      ['5493001ntnqjdh60pm02', 'lei:5493001NTNQJDH60PM02'],
+      ['uei:ABCDEFGH1234', 'uei:ABCDEFGH1234'],
+      ['ABCDEFGH1234', 'uei:ABCDEFGH1234'],
+      ['EIN 12-3456789', 'ein:123456789'],
+      ['123456789', 'ein:123456789'],
+      ['CIK 0001577552', 'cik:1577552'],
+      ['1577552', 'cik:1577552'],
+    ]) {
+      const matches = screenSanctions(rows, query);
+      assert.equal(matches.length, 1, query);
+      const [hit] = matches;
+      assert.deepEqual({ id: hit.id, score: hit.score, matched_on: hit.matched_on, matched_text: hit.matched_text },
+        { id: 'US-889:us_far_889-us-example-usa-inc', score: 100, matched_on: 'identifier', matched_text: matched }, query);
+      assert.deepEqual(hit.sl, [], 'not listed itself');
+      assert.deepEqual(hit.lp, [`US-889:${PARENT}`]);
+    }
+    // A value under another type's prefix is not that identifier.
+    assert.deepEqual(screenSanctions(rows, 'EIN 5493001NTNQJDH60PM02'), []);
+    assert.deepEqual(screenSanctions(rows, 'CIK 123456789'), []);
+    // The name still screens; the listed party stays a direct listing.
+    const [byName] = screenSanctions(rows, 'Example USA');
+    assert.equal(byName.matched_on, 'name');
+    assert.deepEqual(byName.lp, [`US-889:${PARENT}`]);
+    const [listed] = screenSanctions(rows, 'Dahua Technology Company');
+    assert.deepEqual(listed.sl, ['US-889']);
+    assert.equal(listed.lp, undefined);
+  });
+
+  it('matches a prefixed id exactly and only as its own type, and a one-character query only as a CIK', () => {
+    const rows = [
+      { id: 'US-889:us_far_889-alpha', name: 'Alpha 9 Holdings', et: 'entity', cc: [], pr: [], al: ['UEI ABCDEFGH1234'], ids: ['cik:9', 'ein:123456789'], sl: ['US-889'] },
+      { id: 'US-889:us_far_889-bravo', name: 'Bravo 90 Group', et: 'entity', cc: [], pr: [], al: [], ids: ['uei:EIN123456789'], sl: ['US-889'] },
+      { id: 'US-889:us_far_889-a-inc', name: 'A Inc', et: 'entity', cc: [], pr: [], al: [], ids: [], sl: ['US-889'] },
+      { id: 'US-889:us_far_889-lei-jun', name: 'Lei Jun', et: 'individual', cc: [], pr: [], al: [], ids: [], sl: ['US-889'] },
+      { id: 'US-889:us_far_889-letters', name: 'Letters Only Ltd', et: 'entity', cc: [], pr: [], al: [], ids: ['uei:ABCDEFGHJKLM'], sl: ['US-889'] },
+    ];
+    const hits = query => screenSanctions(rows, query).map(m => [m.id, m.matched_on]);
+    assert.deepEqual(hits('UEI ABCDEFGH1235'), [], 'one character off an alias is not that identifier');
+    assert.deepEqual(hits('UEI ABCDEFGH123'), [], 'a prefixed value that fits no UEI is still not a name');
+    assert.deepEqual(hits('EIN-123456789'), [['US-889:us_far_889-alpha', 'identifier']], 'an EIN query is not also read as a UEI');
+    assert.equal(screenSanctions(rows, 'ABCDEFGH1235')[0]?.matched_on, 'alias', 'a bare value can still be a name token');
+    assert.deepEqual(hits('9'), [['US-889:us_far_889-alpha', 'identifier']]);
+    assert.deepEqual(hits('A Inc'), [['US-889:us_far_889-a-inc', 'name']], 'a two-character query is a name even when it normalizes to one');
+    assert.deepEqual(hits('Lei Jun'), [['US-889:us_far_889-lei-jun', 'name']], 'a name that starts with a type word is a name');
+    for (const query of ['UEI:ABCDEFGHJKLM', 'uei abcdefghjklm']) {
+      assert.deepEqual(hits(query), [['US-889:us_far_889-letters', 'identifier']], `an all-letter UEI, ${query}`);
+    }
+    // Bare, it is also screened as a name, after the identifier match.
+    assert.deepEqual(hits('ABCDEFGHJKLM')[0], ['US-889:us_far_889-letters', 'identifier']);
   });
 });
