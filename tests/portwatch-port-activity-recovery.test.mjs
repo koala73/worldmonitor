@@ -843,6 +843,15 @@ describe('PortWatch activity export', () => {
     assert.equal(lookup('MCO', refs('mc1')), null);
   });
 
+  for (const order of ['ascending', 'descending']) {
+    it(`keeps the final window when a long history arrives ${order}`, async () => {
+      const history = Array.from({ length: 400 }, (_, back) => `${day(back)},us1,us1,USA,${back < 60 ? 1 : 1000},0,0`);
+      if (order === 'ascending') history.reverse();
+      const acc = (await read(history))('USA', refs('us1')).portAccumMap.get('us1');
+      assert.deepEqual([acc.last30_calls, acc.last30_count, acc.prev30_calls], [30, 30, 30]);
+    });
+  }
+
   it('does not cover a country with a port the reference list lacks', async () => {
     const lookup = await read([...rows('us1', 'USA'), ...rows('us2', 'USA')]);
     assert.equal(lookup('USA', refs('us1')), null);

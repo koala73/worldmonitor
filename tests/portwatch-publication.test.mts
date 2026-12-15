@@ -120,6 +120,7 @@ function runProducer(input: Record<string, any>, mode = 'complete', now = NOW, c
       if (u.hostname === 'hub.arcgis.com') {
         if (!mode.startsWith('export-')) return new Response('not found', { status: 404 });
         const isRefs = u.pathname.includes('acc668d199d1472abaaf2467133d4ca4');
+        if (mode === 'export-refs-trailing' && !isRefs) return new Response('not found', { status: 404 });
         const day = (back) => new RealDate(RealDate.parse(exportDate) - back * 86400000).toISOString().slice(0, 10).replaceAll('-', '/');
         const served = countries.filter((_, i) => !(mode === 'export-absent' && i === 5));
         const lines = isRefs
@@ -133,12 +134,12 @@ function runProducer(input: Record<string, any>, mode = 'complete', now = NOW, c
       if (mode.startsWith('export-') && !u.pathname.endsWith('/query')) {
         return Response.json({
           fields: [{ name: 'date', type: 'esriFieldTypeDateOnly' }],
-          editingInfo: { dataLastEditDate: EXPORT_EDIT + (mode.startsWith('export-trailing') ? 60000 : 0) },
+          editingInfo: { dataLastEditDate: EXPORT_EDIT + (mode.startsWith('export-trailing') || mode === 'export-refs-trailing' ? 60000 : 0) },
         });
       }
       requests.push(u.search);
       if (mode === 'export-absent' && u.searchParams.has('returnCountOnly')) return Response.json({ count: 0 });
-      const exportQueryable = mode === 'export-port-missing' || (mode.startsWith('export-trailing') && u.pathname.includes('PortWatch_ports_database'));
+      const exportQueryable = mode === 'export-port-missing' || (mode === 'export-refs-trailing' && !u.pathname.includes('PortWatch_ports_database')) || (mode.startsWith('export-trailing') && u.pathname.includes('PortWatch_ports_database'));
       if (mode.startsWith('export-') && !exportQueryable) {
         return Response.json({ error: { code: 429, message: 'Unable to perform query. Too many requests.' } });
       }
@@ -177,7 +178,9 @@ function runProducer(input: Record<string, any>, mode = 'complete', now = NOW, c
         if (offset > 0) return Response.json({ features: [], exceededTransferLimit: true });
         return Response.json({ features: [{ attributes: { portid: iso2, date: '2026-09-09', portcalls_tanker: 99 } }], exceededTransferLimit: true });
       }
-      return Response.json({ features: [{ attributes: { portid: iso2, ISO3: iso3, date: where.includes('<=') ? new RealDate(now - 40 * 86400000).toISOString().slice(0, 10) : currentDate, portcalls_tanker: 1, import_tanker: 0, export_tanker: 0 } }], exceededTransferLimit: false });
+      const newPort = mode === 'export-refs-trailing' && iso3 === countries[0][0]
+        ? [{ attributes: { portid: 'new-port', ISO3: iso3, date: currentDate, portcalls_tanker: 9 } }] : [];
+      return Response.json({ features: [...newPort, { attributes: { portid: iso2, ISO3: iso3, date: where.includes('<=') ? new RealDate(now - 40 * 86400000).toISOString().slice(0, 10) : currentDate, portcalls_tanker: 1, import_tanker: 0, export_tanker: 0 } }], exceededTransferLimit: false });
     };
     const producer = await import('./scripts/seed-portwatch-port-activity.mjs');
     let error = null;
@@ -902,6 +905,20 @@ test('an export that does not declare its length is not used', async () => {
   assert.equal(result.publishBlocked, true);
   assert.match(result.logs, /Hub reference export unusable \(no Content-Length\)/);
   assert.ok(result.requests.length > 0);
+});
+
+test('a reference export that trails the layer never publishes a port at 0,0', async () => {
+  const input = fixtures();
+  const [, unlisted] = countries[0];
+  for (const [, code] of countries) input[`${PREFIX}${code}`].cacheWrittenAt = NOW - DAY;
+  input[`${PREFIX}${unlisted}`].refreshAttemptedAt = 1;
+  const result = await runProducer(input, 'export-refs-trailing');
+
+  assert.match(result.logs, /using the Hub reference export/);
+  assert.deepEqual(result.redis[`${PREFIX}${unlisted}`].ports, input[`${PREFIX}${unlisted}`].ports, 'last-good is kept');
+  assert.deepEqual(result.redis[META].coverage.refreshFailures, [{ iso2: unlisted, code: 'incomplete_page' }]);
+  const refreshed = countries.filter(([, code]) => result.redis[`${PREFIX}${code}`].cacheWrittenAt === NOW);
+  assert.equal(refreshed.length, 29, 'the other queried countries still refresh');
 });
 
 test('an export that trails the layer recovers only the countries whose queries failed', async () => {

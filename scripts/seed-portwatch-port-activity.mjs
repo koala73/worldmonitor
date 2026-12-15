@@ -770,6 +770,13 @@ export async function parseActivityExport(body) {
     if (!port) { port = { portname, rows: new Map() }; country.ports.set(portId, port); }
     if (port.rows.has(day)) throw new Error(`CSV export has a duplicate activity row for ${portId}`);
     port.rows.set(day, values);
+    // With oldest-first input every row passes the check above, so prune as the
+    // window moves instead of holding the full history.
+    if (port.rows.size > 120) {
+      for (const stored of port.rows.keys()) {
+        if (country.maxDay - stored >= 60) port.rows.delete(stored);
+      }
+    }
   });
 
   return (iso3, refMap) => {
@@ -856,13 +863,13 @@ async function loadPortRefs({ signal, deadlineAt }) {
     label: 'reference', url: REFS_EXPORT_URL, layerUrl: EP4_BASE.replace('/query', '?f=json'),
     timeoutMs: REFS_EXPORT_TIMEOUT, parse: parseRefsExport, signal,
   });
-  if (refsExport?.current) return refsExport.data;
+  if (refsExport?.current) return { refsByIso3: refsExport.data, mayTrail: false };
   try {
-    return await fetchAllPortRefs({ signal, deadlineAt });
+    return { refsByIso3: await fetchAllPortRefs({ signal, deadlineAt }), mayTrail: false };
   } catch (error) {
     if (!refsExport || signal?.aborted) throw error;
     console.warn(`  [port-activity] reference query failed (${error?.message || error}); using the Hub reference export`);
-    return refsExport.data;
+    return { refsByIso3: refsExport.data, mayTrail: true };
   }
 }
 
@@ -1938,7 +1945,7 @@ export async function fetchAll(progress, {
   if (progress) progress.stage = 'refs';
   console.log('  [port-activity] Fetching global port reference (EP4)...');
   const t0 = Date.now();
-  const refsByIso3 = await loadPortRefs({
+  const { refsByIso3, mayTrail: refsMayTrail } = await loadPortRefs({
     signal,
     deadlineAt: refsDeadlineAt ?? runDeadlineAt,
   });
@@ -2292,6 +2299,16 @@ export async function fetchAll(progress, {
         const reason = Object.assign(new Error('invalid country activity outcome'), {
           refreshFailureCode: 'invalid_empty',
         });
+        errors.push(`${iso3}: ${reason.message}`);
+        retainFailedAttempt(batch[j], reason, attemptedAt);
+        continue;
+      }
+      // Reference ports from an older export can lack a port the layer has since
+      // gained. Keep last-good rather than publish that port at 0,0.
+      const unlistedPort = refsMayTrail
+        && [...portAccumMap.keys()].find((portId) => !refsByIso3.get(iso3).has(portId));
+      if (unlistedPort) {
+        const reason = incompletePage(`port ${unlistedPort} is not in the reference export`);
         errors.push(`${iso3}: ${reason.message}`);
         retainFailedAttempt(batch[j], reason, attemptedAt);
         continue;
