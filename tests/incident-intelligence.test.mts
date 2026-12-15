@@ -1835,3 +1835,17 @@ it('ingests multi-report clusters and hundreds of distinct incidents quickly and
   assert.equal(followUp.status, 'updated');
   assert.equal(followUp.incident?.id, targetId);
 });
+
+it('keeps curated publishers and outlets linked only by a French reprint hub independent', () => {
+  const first = 'Des coups de feu à Paris';
+  const second = 'Fusillade à Paris, deux blessés';
+  const families = (items: string[][]) => {
+    const reports = items.map(([source, title], i) => makeReport({ source, title: title!, reportId: String(i) }));
+    return computeCorroboration(reports, reports.map(r => classifyReport(r))).corroboration.families;
+  };
+  assert.deepEqual(families([['Le Monde', first], ['Le Figaro', first]]), ['groupe-le-monde', 'le-figaro']);
+  const copies = [['Ouest-France', first], ['Le Progrès', first], ['Le Progrès', second], ['Sud Ouest', second]];
+  const expected = ['label:le progrès', 'label:ouest-france', 'label:sud ouest'];
+  assert.deepEqual(families(copies), expected);
+  assert.deepEqual(families(copies.toReversed()), expected);
+});

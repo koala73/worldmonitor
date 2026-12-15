@@ -707,7 +707,13 @@ export function computeCorroboration(
   };
 
   const wireAware = wireAwareFamilyFor(syndicationInputs, baseFamilyOf);
-  const syndication = detectSyndication(syndicationInputs, wireAware);
+  const syndication = detectSyndication(syndicationInputs, wireAware, ({ report }) => {
+    if (report.language !== 'fr' || !report.title.trim()) return undefined;
+    // Terminal punctuation alone supplies no additional evidence. Keep short
+    // copies subject to the same publisher and reprint guards as longer text.
+    const headline = normalizeIncidentText(report.title).replace(/[.?!…！？]+$/u, '').trimEnd();
+    return JSON.stringify([headline, normalizeIncidentText(report.summary ?? '')]);
+  });
 
   // Merge syndication families transitively so a family sharing a syndicationKey with
   // another family cannot re-enter as an independent source via a differently worded copy.
@@ -735,7 +741,6 @@ export function computeCorroboration(
 
   const domainOwner = new Map<string, string>();
   const keyOwner = new Map<string, string>();
-  const copyOwner = new Map<string, string>();
   const itemFamilies: string[] = [];
   for (const item of syndicationInputs) {
     const synFam = syndication.familyOf(item) || baseFamilyOf(item);
@@ -747,17 +752,6 @@ export function computeCorroboration(
       const prior = domainOwner.get(domain);
       if (prior) unionFamilies(prior, synFam);
       else domainOwner.set(domain, synFam);
-    }
-    // Short French RSS copies can lack both a wire credit and enough text for
-    // shingling. Keep both attributions while counting identical evidence once.
-    if (synFam && item.report.language === 'fr' && item.report.title.trim()) {
-      // Terminal punctuation alone supplies no additional evidence. Only the
-      // corroboration key changes, leaving question wording and classification intact.
-      const headline = normalizeIncidentText(item.report.title).replace(/[.?!…！？]+$/u, '').trimEnd();
-      const copy = JSON.stringify([headline, normalizeIncidentText(item.report.summary ?? '')]);
-      const prior = copyOwner.get(copy);
-      if (prior) unionFamilies(prior, synFam);
-      else copyOwner.set(copy, synFam);
     }
     const synKey = item.report.syndicationKey?.trim();
     if (synKey && synFam) {

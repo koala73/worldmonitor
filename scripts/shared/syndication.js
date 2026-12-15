@@ -13,9 +13,8 @@
  *  - two curated families are never merged: the curated map already decided
  *    they are different publishers, and a shared wire copy does not change who
  *    published it;
- *  - an item without a real lead never merges: two outlets can write the same
- *    short headline independently, so a headline alone is not evidence of a
- *    shared copy;
+ *  - by default an item without a real lead never merges. A caller may supply
+ *    a short-copy key, still subject to the curated and hub guards;
  *  - a family that carried more than one copy shared with others merges with
  *    nobody: a hub reprinting two independent reports must not join them.
  *
@@ -114,9 +113,10 @@ export function copyContainment(a, b) {
  * @template {{ source?: unknown; title?: unknown; snippet?: unknown; description?: unknown }} T
  * @param {readonly T[]} items
  * @param {(item: T) => string} [familyFor] defaults to publisherFamilyForItem
+ * @param {(item: T) => string | undefined} [shortCopyKey] optional identity for items too short to shingle
  * @returns {SyndicationResult<T>}
  */
-export function detectSyndication(items, familyFor = publisherFamilyForItem) {
+export function detectSyndication(items, familyFor = publisherFamilyForItem, shortCopyKey) {
   const list = Array.isArray(items) ? items : [];
   const familyByItem = new Map();
   for (const item of list) familyByItem.set(item, familyFor(item) || '');
@@ -152,12 +152,21 @@ export function detectSyndication(items, familyFor = publisherFamilyForItem) {
     curatedOf.set(root, curatedA ?? curatedB ?? null);
   };
 
+  const familiesByCopy = new Map();
+  const addCopy = (copy, family) => {
+    if (!familiesByCopy.has(copy)) familiesByCopy.set(copy, new Set());
+    familiesByCopy.get(copy).add(family);
+  };
   const comparable = [];
   for (const item of list) {
     const family = familyByItem.get(item);
     if (!family) continue;
     const shingles = copyShingles(item);
     if (shingles) comparable.push({ family, shingles });
+    else if (shortCopyKey) {
+      const key = shortCopyKey(item);
+      if (key) addCopy(key, family); // String keys stay distinct from numeric shingle groups.
+    }
   }
   // Group ITEMS into copies first. Merging families pair by pair would let one
   // family that carried two different copies (a hub reprinting two outlets)
@@ -175,12 +184,7 @@ export function detectSyndication(items, familyFor = publisherFamilyForItem) {
       }
     }
   }
-  const familiesByCopy = new Map();
-  comparable.forEach(({ family }, i) => {
-    const copy = findCopy(i);
-    if (!familiesByCopy.has(copy)) familiesByCopy.set(copy, new Set());
-    familiesByCopy.get(copy).add(family);
-  });
+  comparable.forEach(({ family }, i) => addCopy(findCopy(i), family));
   const sharedCopies = new Map();
   for (const families of familiesByCopy.values()) {
     if (families.size < 2) continue;
