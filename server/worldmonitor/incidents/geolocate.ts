@@ -1,4 +1,4 @@
-import countryCentroids from '../../../scripts/data/country-centroids.json' with { type: 'json' };
+import countryCentroids from '../../../scripts/data/country-centroids.json';
 import { resolveCountryCode } from '../../../shared/country-code-resolve';
 import { haversineKm } from '../../../shared/geo-distance.js';
 import { normalizeIncidentText } from './classify';
@@ -399,8 +399,26 @@ const ENGLISH_ADDRESS_RE =
   /\b\d{1,5}[A-Za-z]?\s+(?:(?:[NS]\.?[EW]|[NSEW])\.? )?[A-Za-z][A-Za-z'-]+(?:\s+[A-Za-z][A-Za-z'-]+){0,3}\s+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Lane|Ln\.?|Drive|Dr\.?|Boulevard|Blvd\.?|Court|Ct\.?|Way)\b(?:\s*,?\s*(?:Apt\.?|Suite|Unit|#)\s*\w+)?/gi;
 
 // Street-first names, including compound street types such as Hauptstraße.
+// Middle words exclude clause/locative prepositions so headline phrases like
+// "Street protests in Paris on 14 July" or "place de la République à 14h" do not match,
+// while European street particles (de, du, des, la, l', d', van, der, den, del, della) stay allowed.
 const STREET_FIRST_RE =
-  /(?<![\p{L}\d'’-])(?:[\p{L}'’-]{1,64}(?:straße|strasse|straat|weg|gasse|platz|laan)|rue|avenue|boulevard|impasse|allée|allee|chemin|place|square|passage|calle|avenida|plaza|via|straße|strasse|straat|street|road|lane)(?: [\p{L}'’-]+){0,6} ?(?:, ?)?\d{1,5}[a-z]?\b/giu;
+  /(?<![\p{L}\d'’-])(?:[\p{L}'’-]{1,64}(?:straße|strasse|straat|weg|gasse|platz|laan)|rue|avenue|boulevard|impasse|allée|allee|chemin|place|square|passage|calle|avenida|plaza|via|straße|strasse|straat|street|road|lane)(?: (?!(?:in|on|at|near|for|during|after|before|with|from|until|to|à|au|en|dans|sur|pour|pendant|depuis|vers)(?![\p{L}\d'’-]))[\p{L}'’-]+){0,6} ?(?:, ?)?\d{1,5}[a-z]?\b/giu;
+
+const STREET_FIRST_CLAUSE_PREP_RE =
+  /(?<![\p{L}\d'’-])(?:in|on|at|near|for|during|after|before|with|from|until|to|à|au|en|dans|sur|pour|pendant|depuis|vers)(?![\p{L}\d'’-])/iu;
+
+const STREET_FIRST_DATE_PREP_BEFORE_NUM_RE =
+  /(?:^|\s)(?:on|le|du|au|since|depuis)$/iu;
+
+const STREET_FIRST_FRENCH_TIME_NUM_RE =
+  /^\d{1,2}h(?:\d{2})?$/i;
+
+const STREET_FIRST_TIME_OR_DURATION_AFTER_RE =
+  /^(?::\d{2}\b|\s*(?:a\.?m\.?|p\.?m\.?|h(?:\d{2})?|hrs?|hours?|heures?|minutes?|mins?|days?|jours?|weeks?|semaines?|months?|mois)(?![\p{L}\d]))/iu;
+
+const STREET_FIRST_MONTH_AFTER_RE =
+  /^\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre|januar|februar|m[aä]rz|maerz|juni|juli|oktober|dezember|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|janv|f[eé]vr|avr|juil|d[eé]c|okt|dez)\.?(?![\p{L}\d])/iu;
 
 const UNIT_ADDRESS_RE =
   /\b(?:apt\.?|appartement|suite|unit|etage|étage)\s*#?\s*[a-z0-9-]+\b|\bporte\s*#?\s*\d+[a-z]?\b/gi;
@@ -437,15 +455,42 @@ export function stripWireDateline(text: string): { readonly body: string; readon
   };
 }
 
+function isNonAddressStreetFirstMatch(match: string, after: string): boolean {
+  const numMatch = match.match(/(\d{1,5}[a-z]?)$/i);
+  if (!numMatch?.[1]) return false;
+  const trailingNum = numMatch[1];
+  if (STREET_FIRST_FRENCH_TIME_NUM_RE.test(trailingNum)) return true;
+  if (STREET_FIRST_TIME_OR_DURATION_AFTER_RE.test(after)) return true;
+  if (STREET_FIRST_MONTH_AFTER_RE.test(after)) return true;
+
+  // Strip the leading street/place noun and trailing number to inspect intervening words.
+  const withoutTrailingNum = match.slice(0, match.length - trailingNum.length).replace(/[\s,]+$/, '');
+  const firstSpace = withoutTrailingNum.indexOf(' ');
+  const middle = firstSpace === -1 ? '' : withoutTrailingNum.slice(firstSpace + 1);
+  if (middle) {
+    if (STREET_FIRST_DATE_PREP_BEFORE_NUM_RE.test(middle)) return true;
+    if (STREET_FIRST_CLAUSE_PREP_RE.test(middle)) return true;
+  }
+
+  if (/\b(?:affects?|affected|displaces?|impacts?|touche|affecte) \d+$/i.test(match) &&
+    /^ (?:residents?|people|households?|customers?|homes?|habitants?|personnes?|foyers?)\b/i.test(after)) {
+    return true;
+  }
+  if (/\b(?:closed|blocked|fermée?|bloquée?)\b/iu.test(match) &&
+    /^ (?:hours?|minutes?|days?|heures?|jours?)\b/i.test(after)) {
+    return true;
+  }
+  return false;
+}
+
 export function redactPersonalAddress(label: string): { readonly sanitized: string; readonly redacted: boolean } {
   let redacted = false;
   let out = label.replace(/\s+/g, ' ');
   for (const re of [FRENCH_ADDRESS_RE, ENGLISH_ADDRESS_RE, STREET_FIRST_RE, UNIT_ADDRESS_RE]) {
     out = out.replace(re, (match: string, offset: number, input: string) => {
-      if (re === STREET_FIRST_RE && /\b(?:affects?|affected|displaces?|impacts?|touche|affecte) \d+$/i.test(match) &&
-        /^ (?:residents?|people|households?|customers?|homes?|habitants?|personnes?|foyers?)\b/i.test(input.slice(offset + match.length))) return match;
-      if (re === STREET_FIRST_RE && /\b(?:closed|blocked|fermée?|bloquée?)\b/iu.test(match) &&
-        /^ (?:hours?|minutes?|days?|heures?|jours?)\b/i.test(input.slice(offset + match.length))) return match;
+      if (re === STREET_FIRST_RE && isNonAddressStreetFirstMatch(match, input.slice(offset + match.length))) {
+        return match;
+      }
       redacted = true;
       return '[redacted address]';
     });
@@ -462,6 +507,30 @@ export function redactPersonalAddress(label: string): { readonly sanitized: stri
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+interface CompiledGazetteerAlias {
+  readonly alias: string;
+  readonly re: RegExp;
+  readonly unicodeRe: RegExp;
+}
+
+interface CompiledGazetteerEntry {
+  readonly entry: GazetteerEntry;
+  readonly aliases: readonly CompiledGazetteerAlias[];
+}
+
+const COMPILED_GAZETTEER: readonly CompiledGazetteerEntry[] = GAZETTEER.map((entry) => ({
+  entry,
+  aliases: entry.aliases.map((alias) => ({
+    alias,
+    re: new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gi'),
+    unicodeRe: new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gu'),
+  })),
+}));
+
+const COMPILED_GAZETTEER_BY_ID = new Map<string, CompiledGazetteerEntry>(
+  COMPILED_GAZETTEER.map((compiled) => [compiled.entry.id, compiled]),
+);
 
 function resolveCountryHint(raw?: string): string | undefined {
   if (!raw) return undefined;
@@ -499,9 +568,9 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
 
   // Group matched gazetteer entries by alias so same-name places disambiguate cleanly.
   const byAlias = new Map<string, GazetteerEntry[]>();
-  for (const entry of GAZETTEER) {
-    const matchedAlias = entry.aliases.find((alias) => {
-      const re = new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gi');
+  for (const { entry, aliases } of COMPILED_GAZETTEER) {
+    const matched = aliases.find(({ alias, re }) => {
+      re.lastIndex = 0;
       for (const match of aliasSearchCorpus.matchAll(re)) {
         const prefix = aliasSearchCorpus.slice(Math.max(0, match.index - 160), match.index);
         if (/\b(?:crews|responders|firefighters) (?:arrive |arrived )?from $/.test(prefix)) continue;
@@ -515,10 +584,10 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
       }
       return false;
     });
-    if (!matchedAlias) continue;
-    const list = byAlias.get(matchedAlias) ?? [];
+    if (!matched) continue;
+    const list = byAlias.get(matched.alias) ?? [];
     list.push(entry);
-    byAlias.set(matchedAlias, list);
+    byAlias.set(matched.alias, list);
   }
 
   const chosen: GazetteerEntry[] = [];
@@ -605,8 +674,10 @@ export function explicitlyRejectsPoint(report: RawIncidentReport, point: Extract
   const locality = nearestGazetteerEntry(point.coordinates, point.countryCode);
   if (!locality) return false;
   const text = normalizeIncidentText([report.title, report.summary, report.translatedTitle, report.translatedSummary].join(' '));
-  for (const alias of locality.aliases) {
-    for (const match of text.matchAll(new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gu'))) {
+  const compiled = COMPILED_GAZETTEER_BY_ID.get(locality.id);
+  for (const { alias, unicodeRe } of compiled?.aliases ?? []) {
+    unicodeRe.lastIndex = 0;
+    for (const match of text.matchAll(unicodeRe)) {
       if (!NEGATED_PLACE_PREFIX.test(text.slice(Math.max(0, match.index - 160), match.index))) continue;
       // Bind an adjacent qualifier to this mention only, not to every namesake in the sentence.
       const end = match.index + alias.length;
@@ -1023,7 +1094,7 @@ export function evaluateGeolocationFixtures(
 
   return {
     total: fixtures.length,
-    localityAccuracy: localityTotal === 0 ? 1 : localityMatched / localityTotal,
+    localityAccuracy: localityTotal === 0 ? 0 : localityMatched / localityTotal,
     missingLocationCount,
     falsePrecisePinCount,
   };

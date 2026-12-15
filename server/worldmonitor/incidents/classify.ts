@@ -813,14 +813,14 @@ export function evaluateClassificationFixtures(
 
   const byCategory: Record<string, CategoryMetrics> = {};
   for (const [category, { tp, fp, fn }] of counts) {
-    const precision = tp + fp === 0 ? 1 : tp / (tp + fp);
-    const recall = tp + fn === 0 ? 1 : tp / (tp + fn);
+    const precision = tp + fp === 0 ? 0 : tp / (tp + fp);
+    const recall = tp + fn === 0 ? 0 : tp / (tp + fn);
     byCategory[category] = { category, tp, fp, fn, precision, recall };
   }
 
   return {
     total: fixtures.length,
-    inclusionAccuracy: fixtures.length === 0 ? 1 : inclusionCorrect / fixtures.length,
+    inclusionAccuracy: fixtures.length === 0 ? 0 : inclusionCorrect / fixtures.length,
     byCategory,
     highImpactMisses,
   };

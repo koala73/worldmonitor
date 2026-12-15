@@ -1666,3 +1666,172 @@ it('retains a split override until a current correction wins location selection'
     }
   }
 });
+
+it('preserves routine street/place headlines with dates, times, and durations while redacting personal addresses', () => {
+  const safeHeadlines: Array<{ title: string; summary?: string; language: string }> = [
+    { title: 'Street protests in Paris on 14 July', language: 'en' },
+    { title: 'Évacuation place de la République à 14h', summary: 'Périmètre de sécurité à Paris.', language: 'fr' },
+    { title: 'Traffic halted on ring road in Paris for 3 hours', language: 'en' },
+    { title: 'Évacuation place de la République à Paris à 14:30', language: 'fr' },
+    { title: 'Manifestation place de la République le 14 juillet à Paris', language: 'fr' },
+  ];
+  for (const [idx, item] of safeHeadlines.entries()) {
+    const redacted = redactPersonalAddress(item.title);
+    assert.equal(redacted.redacted, false, item.title);
+    assert.equal(redacted.sanitized, item.title, item.title);
+
+    const loc = geolocateReport(makeReport({
+      reportId: `safe-headline-${idx}`,
+      language: item.language,
+      title: item.title,
+      ...(item.summary ? { summary: item.summary } : {}),
+    }));
+    assert.equal(loc.redactedPersonalAddress, false, item.title);
+    assert.equal(loc.precision, 'locality', item.title);
+    assert.equal(loc.countryCode, 'FR', item.title);
+    assert.equal(loc.label, 'Paris', item.title);
+  }
+
+  // Positive personal-address cases must still be redacted.
+  for (const [address, expectedRemaining] of [
+    ['12 rue de la Paix, Paris', 'Paris'],
+    ['Friedrichstraße 42, Berlin', 'Berlin'],
+    ['place de la République 14, Paris', 'Paris'],
+    ['Evacuation on street near rue de la Paix 12, Paris', 'Paris'],
+  ] as const) {
+    const res = redactPersonalAddress(address);
+    assert.equal(res.redacted, true, address);
+    assert.ok(!/\b(?:12|42|14)\b/.test(res.sanitized), address);
+    assert.ok(res.sanitized.includes(expectedRemaining), address);
+  }
+
+  for (const title of [
+    'Fuite de gaz au 12 rue de la Paix, Paris',
+    'Évacuation place de la République 14, Paris',
+  ]) {
+    const loc = geolocateReport(makeReport({ reportId: title, language: 'fr', title }));
+    assert.equal(loc.redactedPersonalAddress, true, title);
+    assert.equal(loc.precision, 'locality', title);
+    assert.equal(loc.label, 'Paris', title);
+  }
+});
+
+it('returns zero instead of one for empty-denominator classification and geolocation metrics', () => {
+  const emptyClass = evaluateClassificationFixtures([]);
+  assert.equal(emptyClass.total, 0);
+  assert.equal(emptyClass.inclusionAccuracy, 0);
+  assert.deepEqual(emptyClass.byCategory, {});
+  assert.deepEqual(emptyClass.highImpactMisses, []);
+
+  // Category with zero predicted positives (tp + fp === 0) reports 0 precision and 0 recall.
+  const missedClass = evaluateClassificationFixtures([
+    {
+      report: makeReport({ reportId: 'miss-1', language: 'en', title: 'Paris museum opens sculpture exhibit' }),
+      expectedIncluded: true,
+      expectedClass: 'security_threat',
+    },
+  ], BASE_TIME);
+  assert.equal(missedClass.byCategory['security_threat']?.precision, 0);
+  assert.equal(missedClass.byCategory['security_threat']?.recall, 0);
+
+  // Category with zero expected positives (tp + fn === 0) reports 0 precision and 0 recall.
+  const fpClass = evaluateClassificationFixtures([
+    {
+      report: makeReport({ reportId: 'fp-1', language: 'en', title: 'Power outage disrupts 5,000 homes in Lille' }),
+      expectedIncluded: false,
+      expectedClass: 'unknown',
+    },
+  ], BASE_TIME);
+  assert.equal(fpClass.byCategory['infrastructure_outage']?.precision, 0);
+  assert.equal(fpClass.byCategory['infrastructure_outage']?.recall, 0);
+
+  const emptyGeo = evaluateGeolocationFixtures([]);
+  assert.equal(emptyGeo.total, 0);
+  assert.equal(emptyGeo.localityAccuracy, 0);
+  assert.equal(emptyGeo.missingLocationCount, 0);
+  assert.equal(emptyGeo.falsePrecisePinCount, 0);
+
+  const nonLocalityGeo = evaluateGeolocationFixtures([
+    {
+      report: makeReport({ reportId: 'non-loc-1', language: 'fr', title: 'Vigilance orange inondation en Hauts-de-France' }),
+      expectedPrecision: 'region',
+    },
+  ]);
+  assert.equal(nonLocalityGeo.localityAccuracy, 0);
+  assert.equal(nonLocalityGeo.falsePrecisePinCount, 0);
+});
+
+it('ingests multi-report clusters and hundreds of distinct incidents quickly and deterministically', () => {
+  const reports: RawIncidentReport[] = [];
+
+  // 40 reports converging into one Paris rail-disruption cluster.
+  for (let i = 0; i < 40; i++) {
+    reports.push(
+      makeReport({
+        reportId: `cluster-${String(i).padStart(2, '0')}`,
+        source: `Outlet ${i % 10}`,
+        language: i % 2 === 0 ? 'fr' : 'en',
+        title: i % 2 === 0
+          ? `Trafic ferroviaire interrompu à Paris après incident signalé #${i}`
+          : `Train traffic suspended in Paris after rail fault update #${i}`,
+        publishedAt: BASE_TIME + i * 60 * 1000,
+        occurredAt: BASE_TIME - 10 * 60 * 1000,
+        ingestedAt: BASE_TIME + i * 60 * 1000 + 500,
+      }),
+    );
+  }
+
+  // 200 distinct incidents across classes, keys, and days.
+  const templates = [
+    (n: number) => `Power outage disrupts ${1000 + n} homes in Lyon`,
+    (n: number) => `Industrial fire reported at warehouse in Marseille (${n})`,
+    (n: number) => `Security alert forces evacuation in Toulouse (${n})`,
+    (n: number) => `Flood warning issued in Bordeaux (${n})`,
+  ];
+  for (let i = 0; i < 200; i++) {
+    const dayOffset = Math.floor(i / 4) * 24 * HOUR;
+    reports.push(
+      makeReport({
+        reportId: `distinct-${String(i).padStart(3, '0')}`,
+        source: `Regional Desk ${i % 8}`,
+        language: 'en',
+        title: templates[i % templates.length]!(i),
+        externalEventKey: `evt-distinct-${i}`,
+        publishedAt: BASE_TIME + dayOffset + (i % 4) * 1000,
+        occurredAt: BASE_TIME + dayOffset,
+        ingestedAt: BASE_TIME + dayOffset + (i % 4) * 1000 + 500,
+      }),
+    );
+  }
+
+  const startedAt = performance.now();
+  const forward = new IncidentTracker();
+  forward.ingestBatch(reports);
+  const elapsedMs = performance.now() - startedAt;
+
+  assert.equal(forward.listAllIncidents().length, 201);
+  assert.ok(elapsedMs < 2000, `Expected fast batch ingestion for 240 reports, got ${elapsedMs.toFixed(1)}ms`);
+
+  // Shuffled/reversed replay must yield identical incident IDs and report-to-incident mapping.
+  const reversed = new IncidentTracker();
+  reversed.ingestBatch([...reports].reverse());
+  assert.equal(reversed.listAllIncidents().length, 201);
+  assert.deepEqual(reversed.serialize().reportToIncident, forward.serialize().reportToIncident);
+
+  // Restoring from snapshot must preserve externalEventKey index lookup.
+  const restored = IncidentTracker.fromSnapshot(JSON.parse(JSON.stringify(forward.serialize())));
+  const targetId = forward.serialize().reportToIncident['distinct-042'];
+  const followUp = restored.ingestReport(
+    makeReport({
+      reportId: 'distinct-042-followup',
+      source: 'Prefecture',
+      language: 'en',
+      title: 'Update on security alert in Toulouse',
+      externalEventKey: 'evt-distinct-42',
+      publishedAt: BASE_TIME + 10 * 24 * HOUR + HOUR,
+      ingestedAt: BASE_TIME + 10 * 24 * HOUR + HOUR,
+    }),
+  );
+  assert.equal(followUp.status, 'updated');
+  assert.equal(followUp.incident?.id, targetId);
+});
