@@ -18,6 +18,7 @@ const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'califor
 const foreignContext = new RegExp('(?:\\b(?:en|au|aux|du|des|de|de la|dans le|dans la) |\\(\\s*|^|,\\s+)(?:' + foreignPlaces.join('|') + ')(?=$|[\\s),.:;])');
 const departmentNames = new Set(departments.map(d => d.name.toLowerCase()));
 const administrativeNames = new Set(departments.flatMap(d => [normalize(d.name), normalize(d.region)]));
+const areaNamesByLength = [...administrativeNames].sort((a, b) => b.length - a.length);
 const index = new Map();
 const namePrefixes = new Set();
 for (const { name, region, communes } of departments) {
@@ -99,9 +100,9 @@ export function frenchLocality(text, fullEvidence = text) {
     if (parenthetical !== undefined) qualifiers.push(parenthetical);
     if (qualifier) {
       // "nord de la Sarthe" describes part of Sarthe, not the Nord department.
-      const area = qualifier.replace(/^(?:nord|sud|est|ouest) (?:de la |de l'|du |des |de |d')/, '')
-        .split(/ (?:apres|avant|lors|ce|cette|ou|pour|suite a)\b/, 1)[0];
-      if (administrativeNames.has(area)) qualifiers.push(area);
+      const scope = qualifier.replace(/^(?:nord|sud|est|ouest) (?:de la |de l'|du |des |de |d')/, '');
+      const area = areaNamesByLength.find(name => scope === name || scope.startsWith(name + ' '));
+      if (area) qualifiers.push(area);
       else if (/^\s+en\s+\p{Lu}/u.test(after)) continue;
     }
     if (internationalNames.has(key) && !qualifiers.length) continue;

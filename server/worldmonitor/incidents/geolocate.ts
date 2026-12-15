@@ -731,7 +731,9 @@ export function buildMultiAreaLocation(
 ): IncidentLocation {
   const uniqueAreas: IncidentArea[] = [];
   for (const area of areas) {
-    if (!uniqueAreas.some((u) => u.name === area.name && u.countryCode === area.countryCode)) {
+    const code = area.adminCodes?.inseeCode;
+    if (!uniqueAreas.some(u => u.countryCode === area.countryCode &&
+        (code && u.adminCodes?.inseeCode ? code === u.adminCodes.inseeCode : u.name === area.name))) {
       uniqueAreas.push(area);
     }
   }

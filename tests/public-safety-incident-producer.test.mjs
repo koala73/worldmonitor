@@ -416,6 +416,8 @@ test('French places come from event evidence, including department disambiguatio
     ['à Orange, dans la province de Mendoza', null],
     ['à Orange dans la province de Québec', null], ['à Orange, canton du Valais', null],
     ['à Montauban, dans le nord du Canada', null],
+    ['à Orange dans le Gers et intervention des pompiers', null],
+    ['à Orange dans le Vaucluse et intervention des pompiers', 'Orange'],
     ['à Orange dans le Gers', null], ['à Orange, en Isère', null],
     ['à Orange dans le Vaucluse après une alerte', 'Orange'], ['à Orange en pleine rue', 'Orange'],
     ['. Gers : intervention à Orange', null],
@@ -457,6 +459,14 @@ test('French locality matching preserves full commune names and distinguishes No
     if (code) assert.equal(loc.adminCodes.inseeCode, code, site);
     else assert.equal(loc.precision, 'unknown', site);
   }
+});
+
+test('multi-area reports retain distinct INSEE codes for same-name communes', async () => {
+  const title = 'Fuite de gaz à Saint-Aubin (Aisne) et Saint-Aubin (Jura) : trafic perturbé entre Nice et Marseille';
+  const { store } = await produceIncidents(reader([{ ...report, title }]), now);
+  const location = store.incidents[0].location;
+  assert.equal(location.precision, 'multi_area');
+  assert.deepEqual(location.areas.map(area => area.adminCodes.inseeCode).sort(), ['02671', '39476']);
 });
 
 test('French site clauses retain both affected towns without pinning route endpoints', async () => {
@@ -556,6 +566,14 @@ test('French grouping requires event evidence and considers every supporting hea
   }
   const shooting = 'Des coups de feu à Paris';
   const robbery = 'Braquage à Paris';
+  for (const pair of [
+    ['Fusillade à Paris', 'Un homme blessé par balles à Paris'],
+    [robbery, 'Un homme braqué puis séquestré à Paris'],
+  ]) {
+    const events = await replay(pair);
+    assert.equal(events.length, 1, pair[1]);
+    assert.equal(events[0].confidence, 'corroborated', pair[1]);
+  }
   const [question] = await replay([shooting, shooting + ' ?']);
   assert.equal(question.sources.length, 2);
   assert.equal(question.confidence, 'single_source');

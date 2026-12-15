@@ -305,10 +305,10 @@ function securitySubjects(text: string): string[] {
   if (/\b(?:otages?|hostage)\b/.test(text)) subjects.push('hostage');
   if (/\b(?:attentat|terror attack)\b/.test(text)) subjects.push('terror');
   if (/\b(?:agressee?s?|agression)\b/.test(text)) subjects.push('assault');
-  if (/\b(?:braquage|vol a main armee)\b/.test(text)) subjects.push('robbery');
+  if (/\b(?:braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?)\b/.test(text)) subjects.push('robbery');
   if (/\b(?:bombe|colis suspect|engin explosif|bomb threat|suspicious package|explosive device)\b/.test(text)) subjects.push('bomb');
   if (/\b(?:stabbing|couteau|arme blanche|poignard\w*)\b/.test(text)) subjects.push('stabbing');
-  if (/\b(?:shooting|fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|tirs?|fusil|par balle)\b/.test(text)) subjects.push('shooting');
+  if (/\b(?:shooting|fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|tirs?|fusil|par balles?)\b/.test(text)) subjects.push('shooting');
   return subjects;
 }
 
