@@ -612,7 +612,7 @@ ${topic.renderSection(null, { live: false })}
     const html = await res!.text();
     const title = html.match(/<title>([^<]+)<\/title>/)?.[1] ?? '';
     const desc = html.match(/<meta name="description" content="([^"]+)"/)?.[1] ?? '';
-    assert.match(title, /56\.8 \(Neutral\)/);
+    assert.match(title, /^Fear & Greed Index Today: CNN 18 \(Extreme Fear\), WM 56\.8$/);
     assert.ok(title.length <= 60, `live title length ${title.length}`);
     assert.match(desc, /CNN reads 18 \(Extreme Fear\)/);
     assert.ok(desc.length <= 160, `live desc length ${desc.length}`);
