@@ -22,8 +22,6 @@ import {
 } from '../server/worldmonitor/incidents/index.ts';
 import {
   EU27_COUNTRY_CODES,
-  buildIncidentCacheKey,
-  computeFilterHash,
   parseBoundingBox,
   parseListIncidentsFilter,
   parseRadiusFilter,
@@ -44,6 +42,7 @@ import {
 } from '../server/worldmonitor/incidents/v1/coverage.ts';
 import {
   resetIncidentDataSource,
+  resetIncidentSnapshotMemoForTests,
   setIncidentDataSource,
   type IncidentDataSource,
   type IncidentStoreSnapshot,
@@ -52,13 +51,17 @@ import { executeListIncidents } from '../server/worldmonitor/incidents/v1/list-i
 import { executeListIncidentChanges } from '../server/worldmonitor/incidents/v1/list-incident-changes.ts';
 import { executeGetIncidentCoverage } from '../server/worldmonitor/incidents/v1/get-incident-coverage.ts';
 import { incidentsHandler } from '../server/worldmonitor/incidents/v1/handler.ts';
+import { createDomainGateway, serverOptions } from '../server/gateway.ts';
+import { IncidentsServiceClient } from '../src/services/incidents/index.ts';
 import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths.ts';
 import {
   ValidationError,
+  createIncidentsServiceRoutes,
   type FilteredOutSummary,
   type Incident,
   type ServerContext,
 } from '../src/generated/server/worldmonitor/incidents/v1/service_server.ts';
+import { createRedisFetch } from './helpers/fake-upstash-redis.mts';
 
 const BASE_NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
 const HOUR_MS = 60 * 60 * 1000;
@@ -297,6 +300,7 @@ function makeDataSource(snapshot: IncidentStoreSnapshot): IncidentDataSource {
 
 afterEach(() => {
   resetIncidentDataSource();
+  resetIncidentSnapshotMemoForTests();
 });
 
 describe('Incidents RPC — filters, geography, deduplication, and confidence', () => {
@@ -956,6 +960,81 @@ describe('Incidents RPC — country coverage, source freshness, outages, and rec
     assert.equal(recovered.summary.activeOutageCount, 0);
   });
 
+  it('reduces multi-source continuous freshness with min() so one fresh feed cannot mask a stale or zero-basis peer', () => {
+    const twoContinuous: ExpectedIncidentSource[] = [
+      {
+        sourceId: 'fr-fresh',
+        sourceClass: 'regional-press',
+        country: 'FR',
+        classes: ['transport_disruption'],
+        infrequentNoticeSource: false,
+        checkBudgetMs: 90 * 60_000,
+        contentFreshnessBudgetMs: 6 * HOUR_MS,
+      },
+      {
+        sourceId: 'fr-stale',
+        sourceClass: 'regional-press',
+        country: 'FR',
+        classes: ['transport_disruption'],
+        infrequentNoticeSource: false,
+        checkBudgetMs: 90 * 60_000,
+        contentFreshnessBudgetMs: 6 * HOUR_MS,
+      },
+      {
+        sourceId: 'fr-advisory',
+        sourceClass: 'official-csirt',
+        country: 'FR',
+        classes: ['official_advisory'],
+        infrequentNoticeSource: true,
+        checkBudgetMs: 2 * HOUR_MS,
+        contentFreshnessBudgetMs: 72 * HOUR_MS,
+      },
+    ];
+
+    const mixed = buildCoverageBreakdown(
+      ['FR'],
+      false,
+      [],
+      new Map<string, SourceCheckpointObservation>([
+        ['fr-fresh', { sourceId: 'fr-fresh', lastCheckAt: BASE_NOW - 2 * 60_000, lastSuccessAt: BASE_NOW - 2 * 60_000, lastUsableContentAt: BASE_NOW - 10 * 60_000, consecutiveFailures: 0 }],
+        ['fr-stale', { sourceId: 'fr-stale', lastCheckAt: BASE_NOW - 5 * 60_000, lastSuccessAt: BASE_NOW - 5 * 60_000, lastUsableContentAt: BASE_NOW - 12 * HOUR_MS, consecutiveFailures: 0 }],
+        ['fr-advisory', { sourceId: 'fr-advisory', lastCheckAt: BASE_NOW - 10 * 60_000, lastSuccessAt: BASE_NOW - 10 * 60_000, lastUsableContentAt: BASE_NOW - 48 * HOUR_MS, consecutiveFailures: 0 }],
+      ]),
+      EMPTY_FILTERED_OUT,
+      BASE_NOW,
+      false,
+      twoContinuous,
+    );
+    assert.equal(mixed.summary.state, 'partial');
+    assert.equal(mixed.summary.lastSuccessfulCheckAt, BASE_NOW - 5 * 60_000);
+    assert.equal(mixed.summary.lastUsableObservationAt, BASE_NOW - 12 * HOUR_MS);
+    assert.equal(mixed.summary.measuredLagMs, 12 * HOUR_MS);
+    const frCov = mixed.countries[0]!;
+    assert.equal(frCov.lastUsableContentAt, BASE_NOW - 12 * HOUR_MS);
+    assert.equal(frCov.measuredLagMs, 12 * HOUR_MS);
+    const transportCls = frCov.classCoverage.find((c) => c.incidentClass === 'transport_disruption');
+    assert.equal(transportCls?.lastUsableContentAt, BASE_NOW - 12 * HOUR_MS);
+
+    // Zero-basis continuous peer must report unmeasured lag (-1), never misleading 0ms lag.
+    const zeroBasis = buildCoverageBreakdown(
+      ['FR'],
+      false,
+      [],
+      new Map<string, SourceCheckpointObservation>([
+        ['fr-fresh', { sourceId: 'fr-fresh', lastCheckAt: BASE_NOW - 2 * 60_000, lastSuccessAt: BASE_NOW - 2 * 60_000, lastUsableContentAt: BASE_NOW - 10 * 60_000, consecutiveFailures: 0 }],
+        ['fr-stale', { sourceId: 'fr-stale', lastCheckAt: BASE_NOW - 2 * 60_000, lastSuccessAt: BASE_NOW - 2 * 60_000, lastUsableContentAt: null, consecutiveFailures: 0 }],
+        ['fr-advisory', { sourceId: 'fr-advisory', lastCheckAt: BASE_NOW - 10 * 60_000, lastSuccessAt: BASE_NOW - 10 * 60_000, lastUsableContentAt: BASE_NOW - 48 * HOUR_MS, consecutiveFailures: 0 }],
+      ]),
+      EMPTY_FILTERED_OUT,
+      BASE_NOW,
+      false,
+      twoContinuous,
+    );
+    assert.equal(zeroBasis.summary.lastUsableObservationAt, 0);
+    assert.equal(zeroBasis.summary.measuredLagMs, -1);
+    assert.equal(zeroBasis.countries[0]?.measuredLagMs, -1);
+  });
+
   it('returns fail-closed upstreamUnavailable on Redis outage and exposes country breakdown via getIncidentCoverage', async () => {
     const downSource = makeDataSource({
       records: [],
@@ -1002,8 +1081,8 @@ describe('Incidents RPC — country coverage, source freshness, outages, and rec
   });
 });
 
-describe('Incidents RPC — access control, quota, cache-key isolation, and sanitized Business response', () => {
-  it('registers all 3 incident RPC routes in premium paths, entitlements, rate limits, and gateway cache tiers', () => {
+describe('Incidents RPC — access control, gateway HTTP integration, cursor secret, and sanitized Business response', () => {
+  it('registers all 3 incident RPC routes in premium paths, entitlements, and rate limits', () => {
     const routes = [
       '/api/incidents/v1/list-incidents',
       '/api/incidents/v1/list-incident-changes',
@@ -1016,48 +1095,234 @@ describe('Incidents RPC — access control, quota, cache-key isolation, and sani
     const root = resolve(import.meta.dirname, '..');
     const entitlementSrc = readFileSync(resolve(root, 'server/_shared/entitlement-check.ts'), 'utf8');
     const rateLimitSrc = readFileSync(resolve(root, 'server/_shared/rate-limit.ts'), 'utf8');
-    const gatewaySrc = readFileSync(resolve(root, 'server/gateway.ts'), 'utf8');
 
     for (const route of routes) {
       assert.ok(entitlementSrc.includes(`'${route}'`), `${route} must be registered in entitlement-check.ts`);
       assert.ok(rateLimitSrc.includes(`'${route}'`), `${route} must be registered in rate-limit.ts`);
-      assert.ok(gatewaySrc.includes(`'${route}'`), `${route} must be registered in gateway.ts`);
     }
-    assert.ok(
-      gatewaySrc.includes("'/api/incidents/v1/list-incident-changes': 'no-store'"),
-      'change stream must be no-store in gateway cache tiers',
+  });
+
+  it('fails closed in production when INCIDENTS_CURSOR_SECRET is unset instead of falling back to Redis/Convex tokens', async (t) => {
+    const savedEnv = { ...process.env };
+    t.after(() => {
+      for (const k of Object.keys(process.env)) {
+        if (!(k in savedEnv)) delete process.env[k];
+      }
+      Object.assign(process.env, savedEnv);
+    });
+
+    process.env.NODE_ENV = 'production';
+    delete process.env.INCIDENTS_CURSOR_SECRET;
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'redis-token-must-not-be-used';
+    process.env.CONVEX_SERVER_SHARED_SECRET = 'convex-secret-must-not-be-used';
+    process.env.WORLDMONITOR_API_SECRET = 'api-secret-must-not-be-used';
+
+    const ds = makeDataSource({
+      records: [makeIncident({ id: 'inc-prod-secret-test', country: 'DE' })],
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['DE']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+
+    await assert.rejects(
+      () => executeListIncidents({ countries: ['DE'], from: BASE_NOW - DAY_MS, to: BASE_NOW }, { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource: ds }),
+      /INCIDENTS_CURSOR_SECRET is required/,
     );
   });
 
-  it('isolates cache keys across every filter parameter and access scope', () => {
-    const baseFilter = parseListIncidentsFilter(
-      { euOnly: true, countries: ['DE'], minSeverity: 'medium', from: BASE_NOW - DAY_MS, to: BASE_NOW },
-      BASE_NOW,
-    );
-    const diffCountry = parseListIncidentsFilter(
-      { euOnly: true, countries: ['FR'], minSeverity: 'medium', from: BASE_NOW - DAY_MS, to: BASE_NOW },
-      BASE_NOW,
-    );
-    const diffSeverity = parseListIncidentsFilter(
-      { euOnly: true, countries: ['DE'], minSeverity: 'high', from: BASE_NOW - DAY_MS, to: BASE_NOW },
-      BASE_NOW,
+  it('enforces real HTTP gateway auth, commercial redistribution tiers, no-store headers, partial-radius 400, and zero-coordinate client serialization', async (t) => {
+    const savedEnv = { ...process.env };
+    const savedFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = savedFetch;
+      for (const k of Object.keys(process.env)) {
+        if (!(k in savedEnv)) delete process.env[k];
+      }
+      Object.assign(process.env, savedEnv);
+    });
+
+    const ENTERPRISE_KEY = 'incidents-gw-enterprise-key';
+    const PRO_USER_KEY = `wm_${'1'.repeat(40)}`;
+    const BUSINESS_USER_KEY = `wm_${'2'.repeat(40)}`;
+
+    process.env.WORLDMONITOR_VALID_KEYS = ENTERPRISE_KEY;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.incidents-gw.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'fake-redis-token';
+    process.env.CONVEX_SITE_URL = 'https://convex.incidents-gw.test';
+    process.env.CONVEX_SERVER_SHARED_SECRET = 'fake-convex-secret';
+
+    const { fetchImpl: redisFetch } = createRedisFetch({});
+    let activeUserTier = 1;
+    let activeUserId = 'user_pro_1';
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith('https://redis.incidents-gw.test')) {
+        return redisFetch(input, init);
+      }
+      if (url.endsWith('/api/internal-validate-api-key')) {
+        return Response.json({ id: `key_${activeUserId}`, userId: activeUserId, name: 'Test key', keyKind: 'api' });
+      }
+      if (url.endsWith('/api/internal-entitlements')) {
+        return Response.json({
+          planKey: activeUserTier >= 2 ? 'api_business' : 'pro',
+          validUntil: Date.now() + 86_400_000,
+          features: {
+            tier: activeUserTier,
+            apiAccess: true,
+            apiRateLimit: 600,
+            maxDashboards: 10,
+            prioritySupport: true,
+            exportFormats: ['json'],
+            mcpAccess: true,
+          },
+        });
+      }
+      return savedFetch(input, init);
+    }) as typeof fetch;
+
+    const nowLive = Date.now();
+    setIncidentDataSource(
+      makeDataSource({
+        records: [
+          makeIncident({ id: 'inc-meridian', country: 'GB', lat: 51.5, lon: 0, occurredAt: nowLive - HOUR_MS, updatedAt: nowLive - 30 * 60_000 }),
+          makeIncident({ id: 'inc-equator', country: 'EC', lat: 0, lon: 13.4, occurredAt: nowLive - HOUR_MS, updatedAt: nowLive - 30 * 60_000 }),
+          makeIncident({ id: 'inc-restricted-biz', country: 'DE', lat: 52.52, lon: 13.405, occurredAt: nowLive - HOUR_MS, updatedAt: nowLive - 30 * 60_000 }),
+        ],
+        revokedUrls: new Set(),
+        restrictedIncidentIds: new Set(['inc-restricted-biz']),
+        sourceObservations: makeHealthyObservations(['DE', 'FR'], nowLive),
+        retentionDays: 7,
+        unavailableIntervals: [],
+        storeUnavailable: false,
+      }),
     );
 
-    const kBase = buildIncidentCacheKey('list-incidents', computeFilterHash(baseFilter), PRO_SCOPE);
-    const kCountry = buildIncidentCacheKey('list-incidents', computeFilterHash(diffCountry), PRO_SCOPE);
-    const kSeverity = buildIncidentCacheKey('list-incidents', computeFilterHash(diffSeverity), PRO_SCOPE);
-    const kOtherKey = buildIncidentCacheKey(
-      'list-incidents',
-      computeFilterHash(baseFilter),
-      { ...PRO_SCOPE, principalScope: 'key-pro-b' },
-    );
-    const kRestricted = buildIncidentCacheKey(
-      'list-incidents',
-      computeFilterHash(baseFilter),
-      RESTRICTED_SCOPE,
-    );
+    const gateway = createDomainGateway(createIncidentsServiceRoutes(incidentsHandler, serverOptions));
 
-    assert.equal(new Set([kBase, kCountry, kSeverity, kOtherKey, kRestricted]).size, 5);
+    // 1. Unauthenticated request is rejected with 401.
+    const unauthRes = await gateway(new Request('https://api.worldmonitor.app/api/incidents/v1/list-incidents?countries=DE'));
+    assert.equal(unauthRes.status, 401);
+
+    // 2. Enterprise key succeeds, sees restricted record, and receives Cache-Control: no-store even when healthy.
+    const entRes = await gateway(new Request('https://api.worldmonitor.app/api/incidents/v1/list-incidents?countries=DE', {
+      headers: { 'X-WorldMonitor-Key': ENTERPRISE_KEY },
+    }));
+    assert.equal(entRes.status, 200);
+    assert.equal(entRes.headers.get('Cache-Control'), 'no-store');
+    assert.equal(entRes.headers.get('CDN-Cache-Control'), null);
+    const entBody = await entRes.json() as { incidents: Incident[]; syncCheckpoint: string };
+    assert.deepEqual(entBody.incidents.map((i) => i.id), ['inc-restricted-biz']);
+
+    // 3. list-incident-changes also returns Cache-Control: no-store.
+    const changesRes = await gateway(new Request(
+      `https://api.worldmonitor.app/api/incidents/v1/list-incident-changes?countries=DE&checkpoint=${encodeURIComponent(entBody.syncCheckpoint)}`,
+      { headers: { 'X-WorldMonitor-Key': ENTERPRISE_KEY } },
+    ));
+    assert.equal(changesRes.status, 200);
+    assert.equal(changesRes.headers.get('Cache-Control'), 'no-store');
+
+    // 4. Pro user key (tier 1) gets 200 with Cache-Control: no-store, but restricted record is hidden.
+    activeUserTier = 1;
+    activeUserId = 'user_pro_1';
+    const proRes = await gateway(new Request('https://api.worldmonitor.app/api/incidents/v1/list-incidents?countries=DE', {
+      headers: { 'X-WorldMonitor-Key': PRO_USER_KEY },
+    }));
+    assert.equal(proRes.status, 200);
+    assert.equal(proRes.headers.get('Cache-Control'), 'no-store');
+    const proBody = await proRes.json() as { incidents: Incident[] };
+    assert.equal(proBody.incidents.length, 0, 'Pro tier 1 must not receive commercially restricted records');
+
+    // 5. API Business user key (tier 2) receives commercial redistribution rights (Finding #46).
+    activeUserTier = 2;
+    activeUserId = 'user_business_2';
+    const bizRes = await gateway(new Request('https://api.worldmonitor.app/api/incidents/v1/list-incidents?countries=DE', {
+      headers: { 'X-WorldMonitor-Key': BUSINESS_USER_KEY },
+    }));
+    assert.equal(bizRes.status, 200);
+    const bizBody = await bizRes.json() as { incidents: Incident[] };
+    assert.deepEqual(bizBody.incidents.map((i) => i.id), ['inc-restricted-biz']);
+
+    // 6. Partial radius query (missing lon) returns HTTP 400.
+    const partialRadiusRes = await gateway(new Request('https://api.worldmonitor.app/api/incidents/v1/list-incidents?lat=51.5&radius_km=10', {
+      headers: { 'X-WorldMonitor-Key': ENTERPRISE_KEY },
+    }));
+    assert.equal(partialRadiusRes.status, 400);
+
+    // 7. IncidentsServiceClient preserves explicit lon=0 (Prime Meridian) and lat=0 (Equator) on radius queries.
+    const seenUrls: string[] = [];
+    const client = new IncidentsServiceClient('https://api.worldmonitor.app', {
+      defaultHeaders: { 'X-WorldMonitor-Key': ENTERPRISE_KEY },
+      fetch: async (input, init) => {
+        const reqUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        seenUrls.push(reqUrl);
+        return gateway(new Request(reqUrl, init));
+      },
+    });
+
+    const meridianList = await client.listIncidents({
+      euOnly: false,
+      countries: [],
+      bbox: '',
+      lat: 51.5,
+      lon: 0,
+      radiusKm: 10,
+      includeApproximate: false,
+      includeUnknownLocation: false,
+      from: 0,
+      to: 0,
+      timeField: '',
+      categories: [],
+      minSeverity: '',
+      statuses: [],
+      minConfidence: '',
+      pageSize: 10,
+    });
+    assert.deepEqual(meridianList.incidents.map((i) => i.id), ['inc-meridian']);
+    assert.equal(new URL(seenUrls[0]!).searchParams.get('lon'), '0');
+
+    const meridianChanges = await client.listIncidentChanges({
+      checkpoint: meridianList.syncCheckpoint,
+      euOnly: false,
+      countries: [],
+      bbox: '',
+      lat: 51.5,
+      lon: 0,
+      radiusKm: 10,
+      includeApproximate: false,
+      includeUnknownLocation: false,
+      categories: [],
+      minSeverity: '',
+      statuses: [],
+      minConfidence: '',
+      pageSize: 10,
+    });
+    assert.equal(meridianChanges.caughtUp, true);
+    assert.equal(new URL(seenUrls[1]!).searchParams.get('lon'), '0');
+
+    const equatorList = await client.listIncidents({
+      euOnly: false,
+      countries: [],
+      bbox: '',
+      lat: 0,
+      lon: 13.4,
+      radiusKm: 10,
+      includeApproximate: false,
+      includeUnknownLocation: false,
+      from: 0,
+      to: 0,
+      timeField: '',
+      categories: [],
+      minSeverity: '',
+      statuses: [],
+      minConfidence: '',
+      pageSize: 10,
+    });
+    assert.deepEqual(equatorList.incidents.map((i) => i.id), ['inc-equator']);
+    assert.equal(new URL(seenUrls[2]!).searchParams.get('lat'), '0');
   });
 
   it('produces a sanitized API Business response containing every required incident field without secrets or customer IDs', async () => {

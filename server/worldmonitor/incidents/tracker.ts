@@ -4,7 +4,7 @@ import {
   computeCorroboration,
   normalizeIncidentText,
 } from './classify';
-import { geolocateReport, redactPersonalAddress } from './geolocate';
+import { LOCALITY_RADIUS_KM, explicitlyRejectsPoint, geolocateReport, redactPersonalAddress } from './geolocate';
 import {
   asIncidentId,
   asReportId,
@@ -115,7 +115,7 @@ function canonicalPlaceKey(location: IncidentLocation): string {
 function effectiveEventTime(report: RawIncidentReport): number {
   return typeof report.occurredAt === 'number' && Number.isFinite(report.occurredAt)
     ? report.occurredAt
-    : report.publishedAt;
+    : evidenceTime(report);
 }
 
 function computeBaseSeed(
@@ -218,14 +218,33 @@ function pickCanonicalSeverity(classified: readonly ClassifiedReport[]): Inciden
 }
 
 // Keep late arrivals in evidence order, but never let a feed date outrun intake.
-function evidenceTime(report: RawIncidentReport): number {
+function evidenceTime(report: Pick<RawIncidentReport, 'publishedAt' | 'ingestedAt'>): number {
   return Math.min(report.publishedAt, report.ingestedAt ?? report.publishedAt);
+}
+
+function computeIncidentMatchTime(inc: IncidentRecord): number {
+  if (inc.timestamps.occurredAt !== null) return inc.timestamps.occurredAt;
+  const first = inc.sources[0];
+  if (!first) return inc.timestamps.firstSeenAt;
+  let bestRank = AUTHORITY_RANK[first.authority];
+  let bestTime = evidenceTime(first);
+  for (let i = 1; i < inc.sources.length; i++) {
+    const source = inc.sources[i]!;
+    const rank = AUTHORITY_RANK[source.authority];
+    const t = evidenceTime(source);
+    if (rank > bestRank || (rank === bestRank && t < bestTime)) {
+      bestRank = rank;
+      bestTime = t;
+    }
+  }
+  return bestTime;
 }
 
 function pickBestLocation(
   reports: readonly RawIncidentReport[],
   classified: readonly ClassifiedReport[],
-): IncidentLocation {
+  getLocation: (report: RawIncidentReport) => IncidentLocation = geolocateReport,
+): { location: IncidentLocation; correctionId?: string } {
   const classifiedById = new Map(classified.map((c) => [c.reportId, c]));
   const nonSignalReports = reports.filter((r) => {
     const c = classifiedById.get(asReportId(r.reportId));
@@ -233,6 +252,13 @@ function pickBestLocation(
   });
   const candidateReports = nonSignalReports.length > 0 ? nonSignalReports : reports;
 
+  // A newer targeted official correction can explicitly invalidate a more
+  // precise point. An ordinary locality mention must leave the point intact.
+  const corrections = candidateReports.filter(r => {
+    const c = classifiedById.get(asReportId(r.reportId));
+    return r.targetIncidentId && c?.authority === 'official' && c.inclusion.included &&
+      c.inclusion.reportKind === 'correction' && getLocation(r).precision === 'locality';
+  });
   let bestCorrection: RawIncidentReport | undefined;
   let best: IncidentLocation | undefined;
   let bestScore = -1;
@@ -241,7 +267,9 @@ function pickBestLocation(
     const c = classifiedById.get(asReportId(r.reportId));
     const correction = c?.inclusion.included && c.inclusion.reportKind === 'correction';
     if (correction && c.authority !== 'official') continue;
-    const loc = geolocateReport(r);
+    const loc = getLocation(r);
+    if (loc.precision === 'point' && corrections.some(update =>
+      evidenceTime(update) > evidenceTime(r) && explicitlyRejectsPoint(update, loc))) continue;
     // A location-free correction supplies no competing location evidence.
     const official = c?.authority === 'official' && loc.precision !== 'unknown';
     const score = (official ? 10 : 0) + PRECISION_RANK[loc.precision] * 2 + (correction ? 1 : 0);
@@ -257,16 +285,17 @@ function pickBestLocation(
     }
   }
 
-  return (
-    best ?? {
+  return {
+    correctionId: bestCorrection?.reportId,
+    location: best ?? {
       precision: 'unknown',
       label: 'Unknown location',
       provenance: 'missing',
       approximate: true,
       eligibleForPreciseMapQuery: false,
       redactedPersonalAddress: false,
-    }
-  );
+    },
+  };
 }
 
 function locationsCompatible(
@@ -274,11 +303,8 @@ function locationsCompatible(
   b: IncidentLocation,
   isCorrectionOrDenial: boolean,
 ): boolean {
-  if (isCorrectionOrDenial) {
-    if (a.precision === 'unknown' || b.precision === 'unknown') return false;
-    return canonicalPlaceKey(a) === canonicalPlaceKey(b);
-  }
   if (a.precision === 'unknown' || b.precision === 'unknown') return false;
+  if (isCorrectionOrDenial && canonicalPlaceKey(a) !== canonicalPlaceKey(b)) return false;
 
   if (a.precision === 'point' && b.precision === 'point') {
     const dist = haversineKm(
@@ -294,14 +320,13 @@ function locationsCompatible(
     (a.precision === 'point' || a.precision === 'locality') &&
     (b.precision === 'point' || b.precision === 'locality')
   ) {
-    if (canonicalPlaceKey(a) === canonicalPlaceKey(b)) return true;
     const dist = haversineKm(
       a.coordinates.latitude,
       a.coordinates.longitude,
       b.coordinates.latitude,
       b.coordinates.longitude,
     );
-    return dist <= LOCALITY_MATCH_MAX_KM;
+    return dist <= (isCorrectionOrDenial ? LOCALITY_RADIUS_KM : LOCALITY_MATCH_MAX_KM);
   }
 
   if (a.precision === 'multi_area' && b.precision === 'multi_area') {
@@ -431,15 +456,19 @@ export class IncidentTracker {
   private readonly ingestedReportIds = new Set<ReportId>();
   private readonly reportToIncident = new Map<ReportId, IncidentId>();
   private readonly reportSnapshots = new Map<ReportId, RawIncidentReport>();
+  private readonly classifiedCache = new Map<ReportId, ClassifiedReport>();
+  private readonly locationCache = new Map<ReportId, IncidentLocation>();
+  private readonly externalEventKeyIndex = new Map<string, Set<IncidentId>>();
+  private readonly incidentEventKeys = new Map<IncidentId, readonly string[]>();
+  private readonly activeIncidentIds = new Set<IncidentId>();
+  private readonly activeByClass = new Map<IncidentClass, Set<IncidentId>>();
+  private readonly incidentMatchTime = new Map<IncidentId, number>();
 
   static fromSnapshot(snapshot: SerializedIncidentStore): IncidentTracker {
     if (snapshot.version !== 1) {
       throw new Error(`Unsupported incident store snapshot version: ${String(snapshot.version)}`);
     }
     const tracker = new IncidentTracker();
-    for (const inc of snapshot.incidents) {
-      tracker.incidents.set(asIncidentId(inc.id), inc);
-    }
     for (const id of snapshot.ingestedReportIds) {
       tracker.ingestedReportIds.add(asReportId(id));
     }
@@ -449,7 +478,109 @@ export class IncidentTracker {
     for (const [rId, raw] of Object.entries(snapshot.reportSnapshots)) {
       tracker.reportSnapshots.set(asReportId(rId), raw);
     }
+    for (const inc of snapshot.incidents) {
+      tracker.setIncident(inc);
+    }
     return tracker;
+  }
+
+  private getClassified(report: RawIncidentReport): ClassifiedReport {
+    const id = asReportId(report.reportId);
+    const cached = this.classifiedCache.get(id);
+    if (cached && this.reportSnapshots.get(id) === report) return cached;
+    const result = classifyReport(report);
+    if (this.reportSnapshots.get(id) === report) {
+      this.classifiedCache.set(id, result);
+    }
+    return result;
+  }
+
+  private getLocation(report: RawIncidentReport): IncidentLocation {
+    const id = asReportId(report.reportId);
+    const cached = this.locationCache.get(id);
+    if (cached && this.reportSnapshots.get(id) === report) return cached;
+    const result = geolocateReport(report);
+    if (this.reportSnapshots.get(id) === report) {
+      this.locationCache.set(id, result);
+    }
+    return result;
+  }
+
+  private storeReportSnapshot(
+    reportId: ReportId,
+    report: RawIncidentReport,
+    classified?: ClassifiedReport,
+    location?: IncidentLocation,
+  ): void {
+    const prev = this.reportSnapshots.get(reportId);
+    if (prev !== report) {
+      this.classifiedCache.delete(reportId);
+      this.locationCache.delete(reportId);
+    }
+    this.reportSnapshots.set(reportId, report);
+    if (classified) this.classifiedCache.set(reportId, classified);
+    if (location) this.locationCache.set(reportId, location);
+  }
+
+  private unindexIncident(prev: IncidentRecord): void {
+    const id = prev.id;
+    this.activeIncidentIds.delete(id);
+    const classSet = this.activeByClass.get(prev.incidentClass);
+    if (classSet) {
+      classSet.delete(id);
+      if (classSet.size === 0) this.activeByClass.delete(prev.incidentClass);
+    }
+    this.incidentMatchTime.delete(id);
+    const prevKeys = this.incidentEventKeys.get(id);
+    if (prevKeys) {
+      for (const key of prevKeys) {
+        const keySet = this.externalEventKeyIndex.get(key);
+        if (keySet) {
+          keySet.delete(id);
+          if (keySet.size === 0) this.externalEventKeyIndex.delete(key);
+        }
+      }
+      this.incidentEventKeys.delete(id);
+    }
+  }
+
+  private setIncident(inc: IncidentRecord): void {
+    const id = asIncidentId(inc.id);
+    const prev = this.incidents.get(id);
+    if (prev) this.unindexIncident(prev);
+    this.incidents.set(id, inc);
+
+    const eligibleForExternalKey = !inc.tombstone || inc.tombstone.reason === 'withdrawn';
+    if (eligibleForExternalKey) {
+      const keys = new Set<string>();
+      for (const s of inc.sources) {
+        const rawKey = this.reportSnapshots.get(s.reportId)?.externalEventKey;
+        if (rawKey) keys.add(normalizeIncidentText(rawKey));
+      }
+      if (keys.size > 0) {
+        const keyList = [...keys];
+        this.incidentEventKeys.set(id, keyList);
+        for (const key of keyList) {
+          let keySet = this.externalEventKeyIndex.get(key);
+          if (!keySet) {
+            keySet = new Set();
+            this.externalEventKeyIndex.set(key, keySet);
+          }
+          keySet.add(id);
+        }
+      }
+    }
+
+    if (!inc.tombstone) {
+      this.activeIncidentIds.add(id);
+      let classSet = this.activeByClass.get(inc.incidentClass);
+      if (!classSet) {
+        classSet = new Set();
+        this.activeByClass.set(inc.incidentClass, classSet);
+      }
+      classSet.add(id);
+      this.incidentMatchTime.set(id, computeIncidentMatchTime(inc));
+    }
   }
 
   serialize(): SerializedIncidentStore {
@@ -521,72 +652,75 @@ export class IncidentTracker {
       return target ? { match: target } : {};
     }
 
+    // Explicit externalEventKey mismatch always separates incidents.
+    if (report.externalEventKey) {
+      const incomingKey = normalizeIncidentText(report.externalEventKey);
+      const indexedIds = this.externalEventKeyIndex.get(incomingKey);
+      if (indexedIds) {
+        for (const id of indexedIds) {
+          const inc = this.incidents.get(id);
+          if (!inc) continue;
+          // Only an exact event key or explicit target may recover a withdrawn record.
+          if (inc.tombstone && !(inc.tombstone.reason === 'withdrawn' && classified.authority === 'official')) {
+            continue;
+          }
+          return { match: inc };
+        }
+      }
+      return {};
+    }
+
     const incomingTime = effectiveEventTime(report);
     const isCorrectionOrDenial =
       classified.inclusion.included &&
       (classified.inclusion.reportKind === 'correction' || classified.inclusion.reportKind === 'denial');
 
+    const pools =
+      classified.incidentClass === 'unknown'
+        ? [this.activeIncidentIds]
+        : [this.activeByClass.get(classified.incidentClass), this.activeByClass.get('unknown')];
+
     const candidates: IncidentRecord[] = [];
-    for (const inc of this.incidents.values()) {
-      // Only an exact event key or explicit target may recover a withdrawn record.
-      if (inc.tombstone && !(inc.tombstone.reason === 'withdrawn' &&
-        classified.authority === 'official' && report.externalEventKey)) continue;
+    for (const pool of pools) {
+      if (!pool) continue;
+      for (const id of pool) {
+        const inc = this.incidents.get(id);
+        if (!inc || inc.tombstone) continue;
 
-      // Explicit externalEventKey mismatch always separates incidents.
-      const existingKeys = new Set(
-        inc.sources
-          .map((s) => this.reportSnapshots.get(s.reportId)?.externalEventKey)
-          .filter((k): k is string => Boolean(k))
-          .map((k) => normalizeIncidentText(k)),
-      );
-      if (report.externalEventKey) {
-        const incomingKey = normalizeIncidentText(report.externalEventKey);
-        if (existingKeys.has(incomingKey)) return { match: inc };
-        continue;
-      }
+        // Lineage is in intake order. Match by publication within the strongest tier.
+        const existingTime = this.incidentMatchTime.get(id) ?? computeIncidentMatchTime(inc);
+        if (Math.abs(incomingTime - existingTime) > MATCH_TIME_WINDOW_MS) continue;
 
-      const classMatch =
-        inc.incidentClass === classified.incidentClass ||
-        inc.incidentClass === 'unknown' ||
-        classified.incidentClass === 'unknown';
-      if (!classMatch) continue;
+        if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
 
-      // Lineage is in intake order. Match by publication within the strongest tier.
-      const existingTime = inc.timestamps.occurredAt ?? inc.sources.reduce((best, source) => {
-        const rank = AUTHORITY_RANK[source.authority] - AUTHORITY_RANK[best.authority];
-        return rank > 0 || (rank === 0 && source.publishedAt < best.publishedAt) ? source : best;
-      }).publishedAt;
-      if (Math.abs(incomingTime - existingTime) > MATCH_TIME_WINDOW_MS) continue;
-
-      if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
-
-      if (!isCorrectionOrDenial) {
-        const isServiceDefinedClass =
-          inc.incidentClass === 'infrastructure_outage' ||
-          inc.incidentClass === 'transport_disruption' ||
-          classified.incidentClass === 'infrastructure_outage' ||
-          classified.incidentClass === 'transport_disruption';
-        const isPointProximity = inc.location.precision === 'point' && location.precision === 'point';
-        if (isServiceDefinedClass && !isPointProximity) {
-          const existingServices = inc.impact.disruptedServices;
-          const incomingServices = classified.impact.disruptedServices;
-          if (existingServices.length > 0 && incomingServices.length > 0) {
-            const sharesService = existingServices.some((s) => incomingServices.includes(s));
-            // A supporting report can link services without changing official impact.
-            if (!sharesService && !inc.sources.some(source => {
-              if (source.isLowConfidenceSignal || source.reportKind === 'denial') return false;
-              const raw = this.reportSnapshots.get(source.reportId);
-              if (!raw) return false;
-              const evidence = classifyReport(raw);
-              return evidence.lifecycleSignal !== 'withdrawn' &&
-                evidence.impact.disruptedServices.some(service => existingServices.includes(service)) &&
-                evidence.impact.disruptedServices.some(service => incomingServices.includes(service));
-            })) continue;
+        if (!isCorrectionOrDenial) {
+          const isServiceDefinedClass =
+            inc.incidentClass === 'infrastructure_outage' ||
+            inc.incidentClass === 'transport_disruption' ||
+            classified.incidentClass === 'infrastructure_outage' ||
+            classified.incidentClass === 'transport_disruption';
+          const isPointProximity = inc.location.precision === 'point' && location.precision === 'point';
+          if (isServiceDefinedClass && !isPointProximity) {
+            const existingServices = inc.impact.disruptedServices;
+            const incomingServices = classified.impact.disruptedServices;
+            if (existingServices.length > 0 && incomingServices.length > 0) {
+              const sharesService = existingServices.some((s) => incomingServices.includes(s));
+              // A supporting report can link services without changing official impact.
+              if (!sharesService && !inc.sources.some(source => {
+                if (source.isLowConfidenceSignal || source.reportKind === 'denial') return false;
+                const raw = this.reportSnapshots.get(source.reportId);
+                if (!raw) return false;
+                const evidence = this.getClassified(raw);
+                return evidence.lifecycleSignal !== 'withdrawn' &&
+                  evidence.impact.disruptedServices.some(service => existingServices.includes(service)) &&
+                  evidence.impact.disruptedServices.some(service => incomingServices.includes(service));
+              })) continue;
+            }
           }
         }
-      }
 
-      candidates.push(inc);
+        candidates.push(inc);
+      }
     }
 
     if (candidates.length === 0) return {};
@@ -628,12 +762,13 @@ export class IncidentTracker {
     locationOverride?: IncidentLocation,
     titleOverride?: string,
     extraRevisionFields?: {
+      readonly correctionId?: string;
       readonly supersededById?: IncidentId;
       readonly splitIntoIds?: readonly IncidentId[];
     },
   ): IncidentRecord {
     const sortedReports = [...reports].sort((a, b) => a.reportId.localeCompare(b.reportId));
-    const classified = sortedReports.map((r) => classifyReport(r));
+    const classified = sortedReports.map((r) => this.getClassified(r));
     const { corroboration, confidence } = computeCorroboration(sortedReports, classified);
     const supporting = classified.filter((c) => c.lifecycleSignal !== 'withdrawn' && c.inclusion.reportKind !== 'denial');
     const topRank = Math.max(...supporting.map((c) => AUTHORITY_RANK[c.authority]));
@@ -641,9 +776,14 @@ export class IncidentTracker {
     const impact = mergeImpact(authoritative.map((c) => c.impact));
     const incidentClass = pickCanonicalClass(classified);
     const severity = pickCanonicalSeverity(authoritative);
+    const selected = pickBestLocation(sortedReports, classified, (r) => this.getLocation(r));
+    if (changeKind === 'location_corrected' && selected.correctionId !== extraRevisionFields?.correctionId) {
+      changeKind = 'updated';
+      changeSummary = 'Recorded a correction without selecting its location.';
+    }
     if (prior?.splitOverrides?.location && changeKind !== 'location_corrected') locationOverride = prior.location;
     if (prior?.splitOverrides?.title) titleOverride = prior.title;
-    const location = locationOverride ?? pickBestLocation(sortedReports, classified);
+    const location = locationOverride ?? selected.location;
     const headline = pickCanonicalHeadline(sortedReports, classified);
     const sources = sortedReports
       .map((r, i) => toLineageEntry(r, classified[i]!))
@@ -724,7 +864,12 @@ export class IncidentTracker {
 
     let effectiveChangeKind: IncidentChangeKind = changeKind;
     let effectiveSummary = changeSummary;
-    if (changeKind === 'reopened' && lifecycle !== 'developing') {
+    if (changeKind === 'location_corrected' && prior?.location.precision === 'point' && location.precision === 'point' &&
+      prior.location.coordinates.latitude === location.coordinates.latitude &&
+      prior.location.coordinates.longitude === location.coordinates.longitude && prior.location.label === location.label) {
+      effectiveChangeKind = 'updated';
+      effectiveSummary = 'Recorded a correction without changing the existing point.';
+    } else if (changeKind === 'reopened' && lifecycle !== 'developing') {
       effectiveChangeKind = 'updated';
       effectiveSummary = 'Recorded an older update without reopening the incident.';
     } else if (changeKind === 'withdrawn' && lifecycle !== 'withdrawn') {
@@ -834,15 +979,14 @@ export class IncidentTracker {
       }
     }
 
-    const { match: matched, ambiguous } = this.findMatchingIncident(report, classified, location);
+    const ownedReport: RawIncidentReport = { ...report, ingestedAt };
+    const { match: matched, ambiguous } = this.findMatchingIncident(ownedReport, classified, location);
 
     // A publisher-provided target must also match independently.
     if (ambiguous || (report.targetIncidentId && classified.authority !== 'official' &&
       (!matched || matched.id !== this.resolveTargetIncident(asIncidentId(report.targetIncidentId))?.id))) {
       return { status: 'excluded', classified };
     }
-
-    const ownedReport: RawIncidentReport = { ...report, ingestedAt };
 
     if (!matched) {
       if (
@@ -883,6 +1027,8 @@ export class IncidentTracker {
         }
       }
 
+      const ownedClassified = report.ingestedAt === ownedReport.ingestedAt ? classified : undefined;
+      this.storeReportSnapshot(reportId, ownedReport, ownedClassified, location);
       const created = this.buildIncidentFromReports(
         candidateId,
         [ownedReport],
@@ -892,8 +1038,7 @@ export class IncidentTracker {
         ingestedAt,
       );
       this.ingestedReportIds.add(reportId);
-      this.reportSnapshots.set(reportId, ownedReport);
-      this.incidents.set(candidateId, created);
+      this.setIncident(created);
       this.reportToIncident.set(reportId, candidateId);
       return { status: 'created', incident: created, classified, location: created.location };
     }
@@ -910,9 +1055,12 @@ export class IncidentTracker {
       changeKind = 'withdrawn';
       changeSummary = `Withdrawn by denial report ${reportId} from ${ownedReport.source}.`;
     } else if (classified.inclusion.reportKind === 'correction' && location.precision !== 'unknown' &&
+      (!matched.splitOverrides?.location || !matched.sources.some(s => evidenceTime(s) > evidenceTime(ownedReport))) &&
       (PRECISION_RANK[location.precision] >= PRECISION_RANK[matched.location.precision] ||
         (location.precision === 'locality' && matched.location.precision === 'point' &&
-          !matched.sources.some(s => s.authority === 'official') && !locationsCompatible(location, matched.location, false)))) {
+          !locationsCompatible(location, matched.location, false) &&
+          (!matched.sources.some(s => s.authority === 'official') ||
+            (ownedReport.targetIncidentId && explicitlyRejectsPoint(ownedReport, matched.location)))))) {
       changeKind = 'location_corrected';
       changeSummary = `Location corrected to ${location.label} (${location.precision}) by ${ownedReport.source}.`;
     } else if ((matched.lifecycle === 'resolved' && classified.lifecycleSignal === 'reopened') ||
@@ -925,6 +1073,8 @@ export class IncidentTracker {
       changeSummary = `Marked resolved by report ${reportId} from ${ownedReport.source}.`;
     }
 
+    const ownedClassified = report.ingestedAt === ownedReport.ingestedAt ? classified : undefined;
+    this.storeReportSnapshot(reportId, ownedReport, ownedClassified, location);
     const updated = this.buildIncidentFromReports(
       matched.id,
       allReports,
@@ -932,10 +1082,10 @@ export class IncidentTracker {
       changeKind,
       changeSummary,
       ingestedAt,
+      undefined, undefined, { correctionId: ownedReport.reportId },
     );
     this.ingestedReportIds.add(reportId);
-    this.reportSnapshots.set(reportId, ownedReport);
-    this.incidents.set(matched.id, updated);
+    this.setIncident(updated);
     this.reportToIncident.set(reportId, matched.id);
     return { status: 'updated', incident: updated, classified, location: updated.location };
   }
@@ -979,7 +1129,7 @@ export class IncidentTracker {
           },
         ],
       };
-      this.incidents.set(inc.id, updated);
+      this.setIncident(updated);
       changed.push(updated);
     }
     return changed;
@@ -1051,8 +1201,8 @@ export class IncidentTracker {
       ],
     };
 
-    this.incidents.set(primary.id, mergedPrimary);
-    this.incidents.set(duplicate.id, tombstonedDuplicate);
+    this.setIncident(mergedPrimary);
+    this.setIncident(tombstonedDuplicate);
     for (const s of duplicate.sources) {
       this.reportToIncident.set(s.reportId, primary.id);
     }
@@ -1128,7 +1278,7 @@ export class IncidentTracker {
     const created: IncidentRecord[] = [];
     const replacementIds: IncidentId[] = [];
     for (const item of prepared) {
-      this.incidents.set(item.newId, item.child);
+      this.setIncident(item.child);
       for (const r of item.partReports) {
         this.reportToIncident.set(asReportId(r.reportId), item.newId);
       }
@@ -1163,7 +1313,7 @@ export class IncidentTracker {
       ],
     };
 
-    this.incidents.set(source.id, tombstoned);
+    this.setIncident(tombstoned);
     return { tombstoned, created };
   }
 
@@ -1197,7 +1347,7 @@ export class IncidentTracker {
         },
       ],
     };
-    this.incidents.set(id, removed);
+    this.setIncident(removed);
     return removed;
   }
 }

@@ -104,7 +104,7 @@ paths:
                   in: query
                   description: 'Time field to filter and sort by: "occurred_at" (default) or "updated_at".'
                   required: false
-                  example: "2026-01-15T12:00:00Z"
+                  example: "occurred_at"
                   schema:
                     type: string
                 - name: categories
@@ -114,7 +114,7 @@ paths:
                   style: form
                   explode: true
                   example:
-                      - "example"
+                      - "transport_disruption"
                   schema:
                     type: array
                     items:
@@ -123,7 +123,7 @@ paths:
                   in: query
                   description: 'Minimum severity threshold: low, medium, high, or critical.'
                   required: false
-                  example: "watch"
+                  example: "medium"
                   schema:
                     type: string
                 - name: statuses
@@ -133,7 +133,8 @@ paths:
                   style: form
                   explode: true
                   example:
-                      - "example"
+                      - "new"
+                      - "developing"
                   schema:
                     type: array
                     items:
@@ -142,7 +143,7 @@ paths:
                   in: query
                   description: 'Minimum confidence threshold: low_unverified, single_source, corroborated, or confirmed.'
                   required: false
-                  example: "example"
+                  example: "corroborated"
                   schema:
                     type: string
                 - name: page_size
@@ -187,7 +188,7 @@ paths:
                                         "unknownLocation": 1
                                 "hasMore": true
                                 "incidents":
-                                    - "confidence": "example"
+                                    - "confidence": "corroborated"
                                       "corroboration":
                                           "families":
                                               - "example"
@@ -203,7 +204,7 @@ paths:
                                               - "example"
                                           "durationMinutes": 42
                                           "evacuation": "example"
-                                      "incidentClass": "example"
+                                      "incidentClass": "transport_disruption"
                                 "nextCursor": "next-page-token"
                                 "retention":
                                     "measuredLagMs": 1
@@ -389,7 +390,7 @@ paths:
                   style: form
                   explode: true
                   example:
-                      - "example"
+                      - "transport_disruption"
                   schema:
                     type: array
                     items:
@@ -398,7 +399,7 @@ paths:
                   in: query
                   description: 'Minimum severity threshold: low, medium, high, or critical.'
                   required: false
-                  example: "watch"
+                  example: "medium"
                   schema:
                     type: string
                 - name: statuses
@@ -408,7 +409,8 @@ paths:
                   style: form
                   explode: true
                   example:
-                      - "example"
+                      - "new"
+                      - "developing"
                   schema:
                     type: array
                     items:
@@ -417,7 +419,7 @@ paths:
                   in: query
                   description: 'Minimum confidence threshold: low_unverified, single_source, corroborated, or confirmed.'
                   required: false
-                  example: "example"
+                  example: "corroborated"
                   schema:
                     type: string
                 - name: page_size
@@ -445,9 +447,9 @@ paths:
                                 "caughtUp": true
                                 "changes":
                                     - "changeKind": "example"
-                                      "changeType": "all"
+                                      "changeType": "upsert"
                                       "incident":
-                                          "confidence": "example"
+                                          "confidence": "corroborated"
                                           "corroboration":
                                               "families":
                                                   - "example"
@@ -463,7 +465,7 @@ paths:
                                                   - "example"
                                               "durationMinutes": 42
                                               "evacuation": "example"
-                                          "incidentClass": "example"
+                                          "incidentClass": "transport_disruption"
                                       "incidentId": "example-id"
                                       "occurredAt": 1717200000000
                                 "coverage":
@@ -602,7 +604,7 @@ paths:
                   style: form
                   explode: true
                   example:
-                      - "example"
+                      - "transport_disruption"
                   schema:
                     type: array
                     items:
@@ -627,7 +629,7 @@ paths:
                                       "classCoverage":
                                           - "expectedSources": 1
                                             "healthySources": 1
-                                            "incidentClass": "example"
+                                            "incidentClass": "transport_disruption"
                                             "lastUsableContentAt": 1717200000000
                                             "state": "example"
                                       "countryCode": "US"

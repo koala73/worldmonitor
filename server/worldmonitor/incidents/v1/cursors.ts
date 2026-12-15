@@ -95,15 +95,21 @@ function fromBase64Url(encoded: string): string {
 
 const ephemeralSecret = crypto.randomUUID();
 
+function isTestEnvironment(env: NodeJS.ProcessEnv | undefined): boolean {
+  if (env?.NODE_ENV === 'production') return false;
+  if (env?.NODE_ENV === 'test' || Boolean(env?.NODE_TEST_CONTEXT)) return true;
+  if (env?.NODE_ENV && env.NODE_ENV !== 'test') return false;
+  return typeof process !== 'undefined'
+    && Array.isArray(process.execArgv)
+    && process.execArgv.some((arg) => arg === '--test');
+}
+
 function resolveTokenSigningSecret(): string {
   const env = typeof process !== 'undefined' && process.env ? process.env : undefined;
-  return (
-    env?.INCIDENTS_CURSOR_SECRET
-    || env?.WORLDMONITOR_API_SECRET
-    || env?.CONVEX_SERVER_SHARED_SECRET
-    || env?.UPSTASH_REDIS_REST_TOKEN
-    || ephemeralSecret
-  );
+  const configured = env?.INCIDENTS_CURSOR_SECRET?.trim();
+  if (configured) return configured;
+  if (isTestEnvironment(env)) return ephemeralSecret;
+  throw new Error('INCIDENTS_CURSOR_SECRET is required');
 }
 
 let cachedKeySecret = '';

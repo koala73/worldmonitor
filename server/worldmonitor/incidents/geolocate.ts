@@ -399,8 +399,26 @@ const ENGLISH_ADDRESS_RE =
   /\b\d{1,5}[A-Za-z]?\s+(?:(?:[NS]\.?[EW]|[NSEW])\.? )?[A-Za-z][A-Za-z'-]+(?:\s+[A-Za-z][A-Za-z'-]+){0,3}\s+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Lane|Ln\.?|Drive|Dr\.?|Boulevard|Blvd\.?|Court|Ct\.?|Way)\b(?:\s*,?\s*(?:Apt\.?|Suite|Unit|#)\s*\w+)?/gi;
 
 // Street-first names, including compound street types such as Hauptstraße.
+// Middle words exclude clause/locative prepositions so headline phrases like
+// "Street protests in Paris on 14 July" or "place de la République à 14h" do not match,
+// while European street particles (de, du, des, la, l', d', van, der, den, del, della) stay allowed.
 const STREET_FIRST_RE =
-  /(?<![\p{L}\d'’-])(?:[\p{L}'’-]{1,64}(?:straße|strasse|straat|weg|gasse|platz|laan)|rue|avenue|boulevard|impasse|allée|allee|chemin|place|square|passage|calle|avenida|plaza|via|straße|strasse|straat|street|road|lane)(?: [\p{L}'’-]+){0,6} ?(?:, ?)?\d{1,5}[a-z]?\b/giu;
+  /(?<![\p{L}\d'’-])(?:[\p{L}'’-]{1,64}(?:straße|strasse|straat|weg|gasse|platz|laan)|rue|avenue|boulevard|impasse|allée|allee|chemin|place|square|passage|calle|avenida|plaza|via|straße|strasse|straat|street|road|lane)(?: (?!(?:in|on|at|near|for|during|after|before|with|from|until|to|à|au|en|dans|sur|pour|pendant|depuis|vers)(?![\p{L}\d'’-]))[\p{L}'’-]+){0,6} ?(?:, ?)?\d{1,5}[a-z]?\b/giu;
+
+const STREET_FIRST_CLAUSE_PREP_RE =
+  /(?<![\p{L}\d'’-])(?:in|on|at|near|for|during|after|before|with|from|until|to|à|au|en|dans|sur|pour|pendant|depuis|vers)(?![\p{L}\d'’-])/iu;
+
+const STREET_FIRST_DATE_PREP_BEFORE_NUM_RE =
+  /(?:^|\s)(?:on|le|du|au|since|depuis)$/iu;
+
+const STREET_FIRST_FRENCH_TIME_NUM_RE =
+  /^\d{1,2}h(?:\d{2})?$/i;
+
+const STREET_FIRST_TIME_OR_DURATION_AFTER_RE =
+  /^(?::\d{2}\b|\s*(?:a\.?m\.?|p\.?m\.?|h(?:\d{2})?|hrs?|hours?|heures?|minutes?|mins?|days?|jours?|weeks?|semaines?|months?|mois)(?![\p{L}\d]))/iu;
+
+const STREET_FIRST_MONTH_AFTER_RE =
+  /^\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre|januar|februar|m[aä]rz|maerz|juni|juli|oktober|dezember|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|janv|f[eé]vr|avr|juil|d[eé]c|okt|dez)\.?(?![\p{L}\d])/iu;
 
 const UNIT_ADDRESS_RE =
   /\b(?:apt\.?|appartement|suite|unit|etage|étage)\s*#?\s*[a-z0-9-]+\b|\bporte\s*#?\s*\d+[a-z]?\b/gi;
@@ -437,13 +455,42 @@ export function stripWireDateline(text: string): { readonly body: string; readon
   };
 }
 
+function isNonAddressStreetFirstMatch(match: string, after: string): boolean {
+  const numMatch = match.match(/(\d{1,5}[a-z]?)$/i);
+  if (!numMatch?.[1]) return false;
+  const trailingNum = numMatch[1];
+  if (STREET_FIRST_FRENCH_TIME_NUM_RE.test(trailingNum)) return true;
+  if (STREET_FIRST_TIME_OR_DURATION_AFTER_RE.test(after)) return true;
+  if (STREET_FIRST_MONTH_AFTER_RE.test(after)) return true;
+
+  // Strip the leading street/place noun and trailing number to inspect intervening words.
+  const withoutTrailingNum = match.slice(0, match.length - trailingNum.length).replace(/[\s,]+$/, '');
+  const firstSpace = withoutTrailingNum.indexOf(' ');
+  const middle = firstSpace === -1 ? '' : withoutTrailingNum.slice(firstSpace + 1);
+  if (middle) {
+    if (STREET_FIRST_DATE_PREP_BEFORE_NUM_RE.test(middle)) return true;
+    if (STREET_FIRST_CLAUSE_PREP_RE.test(middle)) return true;
+  }
+
+  if (/\b(?:affects?|affected|displaces?|impacts?|touche|affecte) \d+$/i.test(match) &&
+    /^ (?:residents?|people|households?|customers?|homes?|habitants?|personnes?|foyers?)\b/i.test(after)) {
+    return true;
+  }
+  if (/\b(?:closed|blocked|fermée?|bloquée?)\b/iu.test(match) &&
+    /^ (?:hours?|minutes?|days?|heures?|jours?)\b/i.test(after)) {
+    return true;
+  }
+  return false;
+}
+
 export function redactPersonalAddress(label: string): { readonly sanitized: string; readonly redacted: boolean } {
   let redacted = false;
   let out = label.replace(/\s+/g, ' ');
   for (const re of [FRENCH_ADDRESS_RE, ENGLISH_ADDRESS_RE, STREET_FIRST_RE, UNIT_ADDRESS_RE]) {
     out = out.replace(re, (match: string, offset: number, input: string) => {
-      if (re === STREET_FIRST_RE && /\b(?:closed|blocked|fermée?|bloquée?)\b/iu.test(match) &&
-        /^ (?:hours?|minutes?|days?|heures?|jours?)\b/i.test(input.slice(offset + match.length))) return match;
+      if (re === STREET_FIRST_RE && isNonAddressStreetFirstMatch(match, input.slice(offset + match.length))) {
+        return match;
+      }
       redacted = true;
       return '[redacted address]';
     });
@@ -460,6 +507,30 @@ export function redactPersonalAddress(label: string): { readonly sanitized: stri
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+interface CompiledGazetteerAlias {
+  readonly alias: string;
+  readonly re: RegExp;
+  readonly unicodeRe: RegExp;
+}
+
+interface CompiledGazetteerEntry {
+  readonly entry: GazetteerEntry;
+  readonly aliases: readonly CompiledGazetteerAlias[];
+}
+
+const COMPILED_GAZETTEER: readonly CompiledGazetteerEntry[] = GAZETTEER.map((entry) => ({
+  entry,
+  aliases: entry.aliases.map((alias) => ({
+    alias,
+    re: new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gi'),
+    unicodeRe: new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gu'),
+  })),
+}));
+
+const COMPILED_GAZETTEER_BY_ID = new Map<string, CompiledGazetteerEntry>(
+  COMPILED_GAZETTEER.map((compiled) => [compiled.entry.id, compiled]),
+);
 
 function resolveCountryHint(raw?: string): string | undefined {
   if (!raw) return undefined;
@@ -486,6 +557,8 @@ interface DisambiguatedPlaces {
   readonly conflictNote?: string;
 }
 
+const NEGATED_PLACE_PREFIX = /\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?(?:[\p{L}'-]+(?:, | (?:or|and|ou|et|ni) )(?:(?:in|at|a|en) )?)*$/u;
+
 function findPlacesInEvidence(report: RawIncidentReport, normBody: string): DisambiguatedPlaces {
   const contextCountries = detectContextCountries(normBody, report);
   const regionNorm = report.regionHint ? normalizeIncidentText(report.regionHint) : '';
@@ -495,13 +568,13 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
 
   // Group matched gazetteer entries by alias so same-name places disambiguate cleanly.
   const byAlias = new Map<string, GazetteerEntry[]>();
-  for (const entry of GAZETTEER) {
-    const matchedAlias = entry.aliases.find((alias) => {
-      const re = new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gi');
+  for (const { entry, aliases } of COMPILED_GAZETTEER) {
+    const matched = aliases.find(({ alias, re }) => {
+      re.lastIndex = 0;
       for (const match of aliasSearchCorpus.matchAll(re)) {
         const prefix = aliasSearchCorpus.slice(Math.max(0, match.index - 160), match.index);
         if (/\b(?:crews|responders|firefighters) (?:arrive |arrived )?from $/.test(prefix)) continue;
-        if (/\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?(?:[\p{L}'-]+(?:, | (?:or|and|ou|et|ni) )(?:(?:in|at|a|en) )?)*$/u.test(prefix)) continue;
+        if (NEGATED_PLACE_PREFIX.test(prefix)) continue;
         if (alias === 'nice' && report.language.toLowerCase().startsWith('en') &&
           !hintNorms.includes(alias) && regionNorm !== alias &&
           !/^nice (?:cote d'azur )?airport\b/.test(aliasSearchCorpus.slice(match.index)) &&
@@ -511,10 +584,10 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
       }
       return false;
     });
-    if (!matchedAlias) continue;
-    const list = byAlias.get(matchedAlias) ?? [];
+    if (!matched) continue;
+    const list = byAlias.get(matched.alias) ?? [];
     list.push(entry);
-    byAlias.set(matchedAlias, list);
+    byAlias.set(matched.alias, list);
   }
 
   const chosen: GazetteerEntry[] = [];
@@ -581,18 +654,40 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
   return { entries: chosen, ...(conflictNote ? { conflictNote } : {}) };
 }
 
-function nearestGazetteerEntry(point: GeoPoint): GazetteerEntry | undefined {
+export const LOCALITY_RADIUS_KM = 30;
+
+function nearestGazetteerEntry(point: GeoPoint, country?: string): GazetteerEntry | undefined {
   let best: GazetteerEntry | undefined;
   let bestDist = Infinity;
   for (const entry of GAZETTEER) {
-    if (entry.precision !== 'locality') continue;
+    if (entry.precision !== 'locality' || (country && entry.countryCode !== country)) continue;
     const dist = haversineKm(point.latitude, point.longitude, entry.coordinates.latitude, entry.coordinates.longitude);
-    if (dist < bestDist && dist <= 30) {
+    if (dist < bestDist && dist <= LOCALITY_RADIUS_KM) {
       best = entry;
       bestDist = dist;
     }
   }
   return best;
+}
+
+export function explicitlyRejectsPoint(report: RawIncidentReport, point: Extract<IncidentLocation, { precision: 'point' }>): boolean {
+  const locality = nearestGazetteerEntry(point.coordinates, point.countryCode);
+  if (!locality) return false;
+  const text = normalizeIncidentText([report.title, report.summary, report.translatedTitle, report.translatedSummary].join(' '));
+  const compiled = COMPILED_GAZETTEER_BY_ID.get(locality.id);
+  for (const { alias, unicodeRe } of compiled?.aliases ?? []) {
+    unicodeRe.lastIndex = 0;
+    for (const match of text.matchAll(unicodeRe)) {
+      if (!NEGATED_PLACE_PREFIX.test(text.slice(Math.max(0, match.index - 160), match.index))) continue;
+      // Bind an adjacent qualifier to this mention only, not to every namesake in the sentence.
+      const end = match.index + alias.length;
+      const qualifier = text.slice(end, end + 48).match(/^(?:, | \(| )([\p{L}.-]+(?: [\p{L}.-]+)?)/u)?.[1];
+      const country = qualifier && (COUNTRY_CONTEXT_SIGNALS.find(({ pattern }) => pattern.test(qualifier))?.code
+        ?? resolveCountryHint(qualifier));
+      if (!country || country === locality.countryCode) return true;
+    }
+  }
+  return false;
 }
 
 function isPublisherHqFallback(
@@ -724,10 +819,10 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
 
   if (allValidGeoms.length >= 2) {
     const areas: IncidentArea[] = allValidGeoms.map((g, idx) => {
-      const nearest = nearestGazetteerEntry({ latitude: g.latitude, longitude: g.longitude });
+      const nearest = nearestGazetteerEntry(g, resolveCountryHint(g.countryCode));
       const countryCode =
-        resolveCountryHint(g.countryCode) ??
         nearest?.countryCode ??
+        resolveCountryHint(g.countryCode) ??
         resolveCountryHint(report.countryHint) ??
         'XX';
       const cleanedLabel = redactedPersonalAddress ? '' : g.label;
@@ -741,9 +836,9 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
         ...(safeCoords ? { coordinates: safeCoords } : {}),
         uncertaintyRadiusKm: g.uncertaintyRadiusKm ?? nearest?.uncertaintyRadiusKm ?? 5,
         adminCodes: {
-          countryCode,
-          ...(nearest?.adminCodes ?? {}),
           ...(g.adminCodes ?? {}),
+          ...(nearest?.adminCodes ?? {}),
+          countryCode,
         },
       };
     });
@@ -753,7 +848,7 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
   if (allValidGeoms.length === 1) {
     const geom = allValidGeoms[0]!;
     const point: GeoPoint = { latitude: geom.latitude, longitude: geom.longitude };
-    const nearest = nearestGazetteerEntry(point);
+    const nearest = nearestGazetteerEntry(point, resolveCountryHint(geom.countryCode));
 
     // Preserve explicit multi-area / cross-border evidence rather than collapsing to one pin,
     // without letting incidental city mentions override an official notice pin.
@@ -794,13 +889,13 @@ export function geolocateReport(report: RawIncidentReport): IncidentLocation {
     }
 
     const countryCode =
-      resolveCountryHint(geom.countryCode) ??
       nearest?.countryCode ??
+      resolveCountryHint(geom.countryCode) ??
       resolveCountryHint(report.countryHint) ??
       'XX';
     const adminCodes: AdminCodes = {
-      ...(nearest?.adminCodes ?? {}),
       ...(geom.adminCodes ?? {}),
+      ...(nearest?.adminCodes ?? {}),
       countryCode,
     };
     const precision = geom.precision ?? (redactedPersonalAddress ? 'locality' : 'point');
@@ -999,7 +1094,7 @@ export function evaluateGeolocationFixtures(
 
   return {
     total: fixtures.length,
-    localityAccuracy: localityTotal === 0 ? 1 : localityMatched / localityTotal,
+    localityAccuracy: localityTotal === 0 ? 0 : localityMatched / localityTotal,
     missingLocationCount,
     falsePrecisePinCount,
   };

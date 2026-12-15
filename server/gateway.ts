@@ -459,7 +459,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/news/v1/list-country-headlines': 'fast',
   '/api/news/v1/list-media-perspective': 'fast',
   '/api/news/v1/list-news-pool': 'fast',
-  '/api/incidents/v1/list-incidents': 'fast',
+  '/api/incidents/v1/list-incidents': 'no-store',
   '/api/incidents/v1/list-incident-changes': 'no-store',
   '/api/incidents/v1/get-incident-coverage': 'fast',
   // Account-private: one user's delivered alerts must never enter a shared cache.
@@ -2907,7 +2907,7 @@ export function createDomainGateway(
         const principalScope = isEnterpriseAuth ? `enterprise:${hashKeySync(enterpriseCredential)}` : `user:${principal}`;
         bindIncidentAccess(requestForHandler, {
           tier,
-          commercialRedistributionAllowed: isEnterpriseAuth,
+          commercialRedistributionAllowed: isEnterpriseAuth || tier >= 2,
           principalScope,
         });
       }

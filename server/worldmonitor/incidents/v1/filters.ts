@@ -702,14 +702,3 @@ export function computeAccessScopeHash(accessScope: AccessScope): string {
     }),
   );
 }
-
-export function buildIncidentCacheKey(
-  route: 'list-incidents' | 'get-incident-coverage',
-  filterHash: string,
-  accessScope: AccessScope,
-  extra: Record<string, string | number | boolean | undefined> = {},
-): string {
-  const accessHash = computeAccessScopeHash(accessScope);
-  const extraHash = hashString(JSON.stringify(extra));
-  return `incidents:rpc:v1:${route}:${accessHash}:${filterHash}:${extraHash}`;
-}
