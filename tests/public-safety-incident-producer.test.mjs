@@ -405,6 +405,8 @@ test('French places come from event evidence, including department disambiguatio
     ['à Brest en Biélorussie', null], ['à Vienne (Autriche)', null],
     ['à Vienne en Autriche', null], ['à Montauban au Canada', null],
     ['à Brest', null], ['à Vienne', null],
+    ['à Solesmes', null], ['à Venise', null], ['à Venise sur la place Saint-Marc', null],
+    ['à Venise en Italie', null], ['à Venise (Doubs)', 'Venise'],
     ['à Brest dans le Finistère', 'Brest'], ['à Vienne en Isère', 'Vienne'],
     ['à Grigny', null], ['à la gare de Lyon', null], ['à New York', null],
     ['au sud de Toulouse', null], ['à la suite de travaux', null],

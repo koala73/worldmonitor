@@ -5,7 +5,7 @@ import departments from './france-communes.json' with { type: 'json' };
 const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
 // These French names also denote prominent foreign cities. Require evidence
 // of the French department even if there is just one domestic match.
-const internationalNames = new Set(['brest', 'vienne', 'valence']);
+const internationalNames = new Set(['brest', 'vienne', 'valence', 'venise']);
 const regionNames = new Intl.DisplayNames(['fr'], { type: 'region' });
 const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT']);
 const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code))
