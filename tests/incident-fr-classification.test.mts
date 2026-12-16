@@ -88,6 +88,17 @@ it('excludes court dates and proposed openings without losing current incidents'
     'Un point touristique pourrait ouvrir ses portes à la suite de l’incendie').inclusion.included, false);
 });
 
+it('keeps a venue closed today when the report says it could open later', () => {
+  for (const [title, summary] of [
+    ['Paris. Le musée du Louvre pourrait ouvrir ses portes cet après-midi', 'Le musée est fermé depuis ce matin.'],
+    ['Paris. Le musée du Louvre pourrait ouvrir ses portes cet après-midi', 'Le musée est touché par une grève du personnel.'],
+    ['Nantes. Le musée pourrait ouvrir ses portes mercredi après une panne', 'Le bâtiment est privé de courant.'],
+  ]) assert.equal(classify(title, summary).inclusion.reportKind, 'current_incident', summary);
+  for (const summary of ['Le musée est fermé depuis 2019.', 'En 2024, une grève avait touché le musée.']) {
+    assert.equal(classify('Paris. Le musée du Louvre pourrait ouvrir ses portes en janvier', summary).inclusion.included, false, summary);
+  }
+});
+
 it('distinguishes harbour and building fires from forest fires', () => {
   for (const title of [
     'Hyères. Plusieurs bateaux détruits par les flammes dans le port',

@@ -517,6 +517,12 @@ test('road direction does not override the commune named at the accident site', 
     ['Guémar', 'Colmar vers Porte de Paris'],
     ['Guémar', 'le Havre vers Paris'],
     ['Guémar', 'Strasbourg vers la Rochelle'],
+    ['Guémar', 'Colmar-Strasbourg'],
+    ['Guémar', 'Colmar – Strasbourg'],
+    ['La Ferté-Bernard', 'Le Mans-Paris'],
+    ['Guémar', 'province-Paris'],
+    ['Guémar', 'province vers Paris'],
+    ['Guémar', 'Strasbourg'],
   ]) {
     const { store } = await produceIncidents(reader([{ ...report,
       title: site + '. Accident sur la route',
@@ -580,6 +586,27 @@ test('late shooting updates require matching district and victim evidence within
         sourcePublishedAt: now - (1 - i) * delay * hour, ingestedAt: now - (1 - i) * delay * hour }));
     const { store } = await produceIncidents(reader(rows), now);
     assert.equal(store.incidents.length, count, rows[1].title);
+  }
+});
+
+test('street assaults in one city merge only when a second detail matches', async () => {
+  const president = 'Nantes : la présidente de l’université agressée en centre-ville par un individu masqué';
+  for (const [first, second, count, snippet] of [
+    [president, 'Nantes : un livreur à vélo agressé dans la rue, il perd trois dents', 2],
+    [president, 'Nantes : une femme agressée en centre-ville par un individu', 2],
+    ['Nantes : un homme agressé dans la rue mardi soir', 'Nantes : mardi soir, un homme violemment agressé dans la rue', 2],
+    ['Loire-Atlantique. À Nantes, un lycéen agressé dans la rue', 'Loire-Atlantique. À Nantes, une retraitée agressée dans la rue', 2],
+    [president, 'Repérée par un individu masqué, la présidente de l’université de Nantes agressée en plein centre-ville', 1],
+    ['Nantes : deux lycéens agressés dans la rue', 'Nantes : une lycéenne agressée en centre-ville', 1],
+    [president, 'Nantes : Carine Bernault agressée en centre-ville', 1, 'Carine Bernault préside l’université.'],
+  ]) {
+    const rows = [first, second].map((title, i) => ({ ...report, title, reportId: 'assault:' + i,
+      sourceId: ['Ouest-France', 'Le Progrès'][i], canonicalUrl: i ? 'https://www.leprogres.fr/item' : report.canonicalUrl,
+      ...(snippet ? { permittedSnippet: snippet, rights: { ...report.rights, snippetAllowed: true, maxSnippetChars: 240 } } : {}),
+      sourcePublishedAt: now - (5 - i) * hour, ingestedAt: now - (5 - i) * hour }));
+    const { store } = await produceIncidents(reader(rows, null, [], { sources: ['Ouest-France', 'Le Progrès'] }), now);
+    assert.equal(store.incidents.length, count, second);
+    if (count === 2) assert.deepEqual(store.incidents.map(x => x.confidence), ['single_source', 'single_source'], second);
   }
 });
 

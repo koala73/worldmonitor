@@ -333,6 +333,38 @@ function reportSubjects(title: string, summary?: string): string[] {
   return subjects.length || !summary ? subjects : securitySubjects(normalizeIncidentText(summary));
 }
 
+const detailWords = (text: string): string[] =>
+  (text.match(/[a-z]{4,}/g) ?? []).map(word => word.replace(/(?:ne|e+)?s?$/, ''));
+
+// Words common to street-assault reports. They identify neither the victim nor the attacker.
+const GENERIC_ASSAULT_WORDS = new Set(detailWords(`
+  homme femme personne individu inconnu victime jeune auteur suspect agresse agresseur agression
+  violent violente violence violemment physiquement frappe blesse blessure grave gravement leger legerement hopital
+  centre ville rue plein pleine quartier commune place devant proche region departement
+  lundi mardi mercredi jeudi vendredi samedi dimanche matin matinee midi soir soiree nuit jour journee hier
+  aujourd semaine decembre janvier fevrier mars avril juin juillet aout septembre octobre novembre
+  police enquete ouverte plainte porte depose interpelle arrete garde parquet justice temoin appel
+  avoir avait etait etaient sont ete etre apres avant avec sans dans pour contre depuis pendant alors selon vers chez
+  elle elles leur leurs cette celui plusieurs deux trois quatre cinq dont mais comme plus tres tout toute
+  info direct video
+`));
+
+function assaultDetails(text: string, location: IncidentLocation): Set<string> {
+  const { admin1 = '', admin2 = '' } = location.precision === 'locality' ? location.adminCodes : {};
+  const place = new Set(detailWords(normalizeIncidentText(`${location.label} ${admin1} ${admin2}`)));
+  return new Set(detailWords(text).filter(word => word.length > 2 && !GENERIC_ASSAULT_WORDS.has(word) && !place.has(word)));
+}
+
+// Unrelated street assaults are common in one city. Require a headline word that
+// both reports use, such as the victim's role or name. Summaries alone are too broad.
+function sharesAssaultDetail(a: RawIncidentReport, b: RawIncidentReport, location: IncidentLocation): boolean {
+  const mentions = (from: RawIncidentReport, to: RawIncidentReport) => {
+    const known = assaultDetails(normalizeIncidentText(`${to.title} ${to.summary ?? ''}`), location);
+    return [...assaultDetails(normalizeIncidentText(from.title), location)].some(word => known.has(word));
+  };
+  return mentions(a, b) || mentions(b, a);
+}
+
 function locationsCompatible(
   a: IncidentLocation,
   b: IncidentLocation,
@@ -778,7 +810,11 @@ export class IncidentTracker {
               const priorTitle = normalizeIncidentText(prior.title);
               if (priorTitle === title) return true;
               const existing = reportSubjects(priorTitle, prior.summary);
-              if (incoming.length && existing.length) return existing.some(subject => incoming.includes(subject));
+              if (incoming.length && existing.length) {
+                const shared = existing.filter(subject => incoming.includes(subject));
+                return shared.some(subject => subject !== 'assault') ||
+                  (shared.length > 0 && sharesAssaultDetail(report, prior, location));
+              }
               return report.occurredAt != null && report.occurredAt === prior.occurredAt &&
                 classified.impact.disruptedServices.some(service => inc.impact.disruptedServices.includes(service));
             })) continue;

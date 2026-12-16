@@ -568,7 +568,8 @@ export function classifyReport(
   // A proposed opening can mention a venue and a district without disrupting either.
   // Keep impacts extracted from the summary, even when the headline only mentions reopening.
   const proposalWithoutImpact = proposedOpening && !hasHumanImpact(impact) &&
-    !/\b(?:incendie|accident|evacuation|evacuee?s?|fermeture|fermee?s?|blesses?|morts?)\b/.test(title);
+    !/\b(?:incendie|accident|evacuation|evacuee?s?|fermeture|fermee?s?|blesses?|morts?)\b/.test(title) &&
+    !/\b(?:greve|panne|fuite|prives? (?:de courant|d'electricite)|fermee?s? (?:depuis )?(?:ce matin|hier|aujourd'hui))\b/.test(impactText);
   const medicalTransfer = /\bmalaise\b/.test(title) &&
     /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);
   let inclusion: InclusionDecision;
