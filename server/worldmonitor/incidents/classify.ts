@@ -59,7 +59,7 @@ const FRENCH_TRIAL_MONTH_RE = new RegExp(String.raw`\bser(?:a|ont) jugee?s? en $
 function isFrenchTrialFollowup(title: string): boolean {
   const trial = title.search(FRENCH_TRIAL_MONTH_RE);
   // A relative date after the hearing date may describe the announcement.
-  return trial >= 0 && !/\b(?:ce matin|ce soir|cet apres-midi|cette nuit|hier|aujourd'hui|en cours)\b/.test(title.slice(0, trial));
+  return trial >= 0 && !/\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/.test(title.slice(0, trial));
 }
 
 const BUILDING_DATE_RE = new RegExp(
