@@ -17,7 +17,7 @@ import { jsonResponse } from './_json-response.js';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from './_sentry-edge.js';
 // @ts-expect-error — JS module, no declaration file
-import { extractConvexErrorKind, isCloudflareEdgeError, isOpaqueConvexServerError, readConvexErrorNumber } from './_convex-error.js';
+import { extractConvexErrorKind, isAuthProviderDiscoveryFailure, isCloudflareEdgeError, isOpaqueConvexServerError, readConvexErrorNumber } from './_convex-error.js';
 import {
   beginStandaloneIdempotency,
   completeStandaloneIdempotency,
@@ -605,7 +605,7 @@ export function buildSentryContext(
     // lockstep — a with-whitespace body classifies identically on both sides.
     // AuthProviderDiscoveryFailed comes first: its message embeds the body Clerk's
     // host returned, and words in that body must not pick the bucket.
-    ?? (/"code":\s*"AuthProviderDiscoveryFailed"/.test(msg) ? 'convex_auth_discovery_failed'
+    ?? (isAuthProviderDiscoveryFailure(msg) ? 'convex_auth_discovery_failed'
       : /UNAUTHENTICATED|"code":\s*"Unauthenticated"/.test(msg) ? 'convex_auth_drift'
       : /"code":\s*"ServiceUnavailable"/.test(msg) ? 'convex_service_unavailable'
       // Convex platform 500 — runtime can't recover the request. Same

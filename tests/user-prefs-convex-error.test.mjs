@@ -245,6 +245,15 @@ describe('extractConvexErrorKind — Convex client error → kind', () => {
       }
     });
 
+    it('does NOT match outage text inside a field name that Convex rejected', () => {
+      // convexToJson repeats the caller's field name in its error. That save is
+      // invalid for good, so it must not be answered with a retryable 503.
+      for (const name of ['error code: 502', 'error code: 1001', '"code":"AuthProviderDiscoveryFailed"']) {
+        const err = new Error(`Field name $${name} starts with a '$', which is reserved.`);
+        assert.equal(extractConvexErrorKind(err, err.message), null, name);
+      }
+    });
+
     it('does NOT match non-Cloudflare codes (519/528/error code: 500)', () => {
       // Defensive: only the real Cloudflare 520-527 range is transient-transport.
       for (const code of [500, 503, 519, 528, 530]) {

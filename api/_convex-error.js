@@ -22,8 +22,7 @@
  * optional whitespace a non-default serializer may emit after the colon
  * (`"code": "X"`). Convex's runtime uses `JSON.stringify` (no spaces) today, so
  * this is defensive — it keeps the whole platform-code family
- * (ServiceUnavailable / InternalServerError / WorkerOverloaded / Unauthenticated /
- * AuthProviderDiscoveryFailed)
+ * (ServiceUnavailable / InternalServerError / WorkerOverloaded / Unauthenticated)
  * from sharing a brittle no-whitespace assumption that would break them all at
  * once if an intermediary ever re-serialized the body. The `code` values are
  * fixed internal literals (no regex metacharacters), so interpolation is safe.
@@ -57,7 +56,9 @@ export function isOpaqueConvexServerError(msg) {
 /**
  * Match the plain-text body Cloudflare returns when it cannot reach the Convex
  * deployment: 520-527, 502, and 1001 (DNS resolution failed). The last two were
- * seen in production (WORLDMONITOR-PG). Other codes stay unclassified.
+ * seen in production (WORLDMONITOR-PG) and must be the whole message, because
+ * Convex's argument errors repeat caller-supplied field names. Other codes stay
+ * unclassified.
  *
  * Shared by response classification and Sentry tagging, like
  * {@link isOpaqueConvexServerError}.
@@ -66,7 +67,19 @@ export function isOpaqueConvexServerError(msg) {
  * @returns {boolean}
  */
 export function isCloudflareEdgeError(msg) {
-  return /error code:\s*(?:52[0-7]|502|1001)\b/i.test(msg);
+  return /error code:\s*52[0-7]\b/i.test(msg) || /^\s*error code:\s*(?:502|1001)\s*$/i.test(msg);
+}
+
+/**
+ * Match Convex's JSON body for a failed fetch of Clerk's OIDC discovery
+ * document. Anchored to the start for the same reason as 502 and 1001 above.
+ * Shared by response classification and Sentry tagging.
+ *
+ * @param {string} msg
+ * @returns {boolean}
+ */
+export function isAuthProviderDiscoveryFailure(msg) {
+  return /^\s*\{\s*"code":\s*"AuthProviderDiscoveryFailed"/.test(msg);
 }
 
 /**
@@ -101,7 +114,7 @@ export function extractConvexErrorKind(err, msg) {
   // substring matches below because the message embeds the body Clerk's host
   // returned. WORLDMONITOR-1M7: this was a 500, which the client does not retry.
   // Sentry tags it `convex_auth_discovery_failed`.
-  if (hasConvexCode(msg, 'AuthProviderDiscoveryFailed')) return 'SERVICE_UNAVAILABLE';
+  if (isAuthProviderDiscoveryFailure(msg)) return 'SERVICE_UNAVAILABLE';
   // Client-side fetch timeout (AbortSignal.timeout fires) — Convex stalled
   // long enough that we aborted before Vercel's 25s edge wall-clock could
   // kill the function with a generic 500. Same remediation as the platform

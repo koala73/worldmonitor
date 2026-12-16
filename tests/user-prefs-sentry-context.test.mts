@@ -225,6 +225,13 @@ describe('buildSentryContext — backwards-compat for non-CONFLICT callers', () 
     }
   });
 
+  it('outage text inside a rejected field name stays unknown', () => {
+    for (const name of ['error code: 502', 'error code: 1001', '"code":"AuthProviderDiscoveryFailed"']) {
+      const err = new Error(`Field name $${name} starts with a '$', which is reserved.`);
+      assert.equal(buildSentryContext(err, err.message, baseOpts).tags.error_shape, 'unknown', name);
+    }
+  });
+
   it('non-Cloudflare 5xx (error code: 500/503) does NOT classify as transport_cloudflare', () => {
     // Defensive: only the real Cloudflare 520-527 range is the CDN-transport
     // bucket. A bare "error code: 500" with no other signal stays 'unknown'.
