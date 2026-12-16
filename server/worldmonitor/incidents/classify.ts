@@ -52,8 +52,30 @@ const OFFICIAL_SOURCE_PATTERNS: readonly RegExp[] = [
 const FRENCH_HISTORICAL_RE =
   /\b(?:il y a \d+\s+(?:ans?|decennies?|mois)|anniversaire|commemoration|commemor(?:e|er|ant|ee?s?)|retour sur|archives?|en memoire de|il y a (?:dix|vingt|trente|quarante|cinquante) ans)\b/;
 
-const FRENCH_FULL_DATE_RE =
-  /\b\d{1,2}\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+((?:19|20)\d{2})\b/;
+const FRENCH_MONTH = /(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)/;
+const FRENCH_FULL_DATE_RE = new RegExp(String.raw`\b\d{1,2}\s+${FRENCH_MONTH.source}\s+((?:19|20)\d{2})\b`);
+const FRENCH_TRIAL_MONTH_RE = new RegExp(String.raw`\bser(?:a|ont) jugee?s? en ${FRENCH_MONTH.source}\b`);
+
+const RECENT_TIME_RE = /\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/;
+const EVENT_NOUN_RE = /\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage)\b/;
+// Allow a place with an optional article, without skipping an announcement clause.
+const PLACE_RE = /(?:(?:le|la|les) )?[a-z][a-z'-]*/;
+const EVENT_PLACE = `(?: (?:a|au|aux|en) ${PLACE_RE.source})?`;
+const RECENT_EVENT_RE = new RegExp(
+  `${EVENT_NOUN_RE.source}${EVENT_PLACE} (?:de |d'|survenue?s? |commis(?:es?)? )?${RECENT_TIME_RE.source}|` +
+  `${RECENT_TIME_RE.source}(?: matin| soir)?${EVENT_PLACE},? (?:une? |des |l')?${EVENT_NOUN_RE.source}`,
+);
+const FRENCH_OUTAGE_RE = /\b(?:panne|privee?s? (?:de courant|d'electricite)|sans (?:electricite|courant))\b/;
+const SERVICE_CLOSURE_RE = new RegExp(
+  /\b(?:ecoles?|lycees?|colleges?|hopital|hopitaux|gares?|routes?|mairies?|tribunaux|tribunal)/.source +
+  `(?: (?:de |du |des |d')${PLACE_RE.source})? ` +
+  /(?:est|sont|reste|restent) (?:fermee?s?|inaccessibles?)\b/.source,
+);
+
+function isFrenchTrialFollowup(title: string): boolean {
+  // On either side of the trial date, a time may refer only to the announcement.
+  return FRENCH_TRIAL_MONTH_RE.test(title) && !RECENT_EVENT_RE.test(title);
+}
 
 const BUILDING_DATE_RE = new RegExp(
   String.raw`\b((?:(?:puis|ensuite) (?:(?:(?:il|elle)s? )?(?:a|ont) ete )?|avant d'etre )(?:[a-z]+ment ){0,2})?` +
@@ -72,6 +94,7 @@ const FRENCH_FIRE_RE =
   /\b(?:incendie criminel|(?:incendie|feu) (?:ravage|detruit|embrase|se declare)|feu de (?:bateaux?|navires?|maison|garage|voiture)|(?:prend|prennent|pris) feu|(?:devoree?s?|detruite?s?|ravagee?s?|embrasee?s?) par les flammes|en flammes)\b/;
 const FRENCH_FIRE_SITE_RE =
   /\b(?:ports?|bateaux?|navires?|immeubles?|maisons?|appartements?|garages?|usines?|entrepots?|batiments?|ecoles?|hotels?|voitures?|vehicules?)\b/;
+const FRENCH_TRAFFIC_QUEUE_RE = /\b(?:km|kilometres?) de bouchons?\b/;
 const FRENCH_TRANSPORT_RE =
   /\b(?:trafic ferroviaire|circulation|trains?|metros?|trams?|tramways?|funiculaires?|lignes?|routes?|autoroutes?|[adn]\d+|tunnels?|ponts?)\b.{0,48}\b(?:coupe|ferme|bloque|perturbe|interrompu|suspendu)e?s?\b|\b(?:fermeture (?:du|des|de la) (?:tunnel|pont|route|gare)|avions?.{0,30}collision|collision.{0,30}avions?)\b/;
 const FRENCH_WEATHER_BACKGROUND_RE =
@@ -359,7 +382,9 @@ function extractObservableImpact(report: RawIncidentReport, normText: string, tr
   const disruptedServices: DisruptedService[] = [];
   if (hasDisruption) {
     for (const { service, pattern } of SERVICE_PATTERNS) {
-      if (pattern.test(normText)) disruptedServices.push(service);
+      if (pattern.test(normText) || (transport && service === 'road' && FRENCH_TRAFFIC_QUEUE_RE.test(normText))) {
+        disruptedServices.push(service);
+      }
     }
   }
   return {
@@ -403,7 +428,8 @@ function detectIncidentClass(normText: string, title: string): IncidentClass {
           FRENCH_FIRE_SITE_RE.test(title)))) {
       return incidentClass;
     }
-    if (incidentClass === 'transport_disruption' && FRENCH_TRANSPORT_RE.test(title)) return incidentClass;
+    if (incidentClass === 'transport_disruption' && (FRENCH_TRANSPORT_RE.test(title) ||
+        (/\b(?:accident|collision)\b/.test(title) && FRENCH_TRAFFIC_QUEUE_RE.test(title)))) return incidentClass;
   }
   return isScheduledRailSuspension(normText) ? 'transport_disruption' : 'unknown';
 }
@@ -578,9 +604,18 @@ export function classifyReport(
   // Keep impacts extracted from the summary, even when the headline only mentions reopening.
   const proposalWithoutImpact = proposedOpening && !hasHumanImpact(impact) &&
     !/\b(?:incendie|accident|evacuation|evacuee?s?|fermeture|fermee?s?|blesses?|morts?)\b/.test(title) &&
-    !/\b(?:greve|panne|fuite|prives? (?:de courant|d'electricite)|fermee?s? (?:depuis )?(?:ce matin|hier|aujourd'hui))\b/.test(impactText);
+    !FRENCH_OUTAGE_RE.test(impactText) &&
+    !/\b(?:greve|fuite|fermee?s? (?:depuis )?(?:ce matin|hier|aujourd'hui))\b/.test(impactText);
   const medicalTransfer = /\bmalaise\b/.test(title) &&
     /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);
+  const targetedLifecycle = Boolean(report.targetIncidentId) &&
+    (Boolean(report.lifecycleHint) || RESOLUTION_RE.test(resolutionText) || REOPENING_RE.test(normText) ||
+      DENIAL_RE.test(normText) || CORRECTION_RE.test(normText));
+  // A tribunal or site in a liquidation story is not a disrupted public service.
+  const businessClosure = !targetedLifecycle && /\bfermeture\b/.test(title) &&
+    /\b(?:liquidation judiciaire|plan social|emplois? (?:(?:seront|sera) )?supprimes?|fermeture definitive d(?:e |').{0,35}\bassociation)\b/.test(normText) &&
+    !hasHumanImpact(impact) && !FRENCH_OUTAGE_RE.test(normText) && !SERVICE_CLOSURE_RE.test(normText) &&
+    !/\b(?:incendie|accident|alerte|fuite|evacuation|greve|blocage)\b/.test(normText);
   let inclusion: InclusionDecision;
   if (!validTitle) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Missing or invalid headline.' };
@@ -608,6 +643,7 @@ export function classifyReport(
     hasHistoricalMarker(report.title, nowMs) ||
     (report.translatedTitle ? hasHistoricalMarker(report.translatedTitle, nowMs) : false) ||
     FRENCH_FOLLOWUP_RE.test(title) ||
+    (!targetedLifecycle && isFrenchTrialFollowup(title)) ||
     isFrenchRetrospective(title.split(/[;!?]/, 1)[0]!, nowMs) ||
     (!/\b(?:alerte|vigilance|en cours|aujourd'hui|warning|today|ongoing)\b/.test(normalizeIncidentText(report.title)) &&
       [report.summary, report.translatedTitle, report.translatedSummary].some(text =>
@@ -633,7 +669,7 @@ export function classifyReport(
   } else if (
     (incidentClass === 'hazard_weather' && !observedWeatherImpact && FRENCH_WEATHER_BACKGROUND_RE.test(title) &&
       !/\b(?:vigilance|alerte)\b/.test(title)) ||
-    (incidentClass === 'unknown' && (combined !== normText || medicalTransfer || proposalWithoutImpact ||
+    (incidentClass === 'unknown' && (combined !== normText || medicalTransfer || proposalWithoutImpact || businessClosure ||
       /\b(?:fermee? administrativement|quels numeros appeler|comment .{0,40}prepare|accuse d.avoir|depuis deux mois)\b/.test(title)))
   ) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Background coverage without an active public-safety event.' };
@@ -647,7 +683,7 @@ export function classifyReport(
   } else if (
     STANDALONE_RESOLUTION_RE.test(resolutionText) ||
     REOPENING_RE.test(normText) ||
-    (Boolean(report.targetIncidentId) && (RESOLUTION_RE.test(resolutionText) || Boolean(report.lifecycleHint)))
+    targetedLifecycle
   ) {
     inclusion = {
       included: true,

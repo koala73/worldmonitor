@@ -58,9 +58,48 @@ it('does not report advice or past testimony as a current street assault', () =>
 it('keeps a current attack when the suspect faces an imminent hearing', () => {
   for (const title of [
     'Attaque au couteau à Nantes : trois blessés, le suspect sera jugé lundi',
+    'Attaque au couteau ce matin à Nantes : le suspect sera jugé en janvier',
+    'Attaque au couteau cette nuit à Nantes : trois blessés, le suspect sera jugé en janvier',
+    'Attaque au couteau la nuit dernière à Nantes : le suspect sera jugé en janvier',
+    'Nantes : le suspect sera jugé en janvier après l’attaque au couteau de la nuit dernière',
+    'Nantes : le suspect sera jugé en janvier pour l’incendie survenu hier soir dans un immeuble',
+    'Attaque au couteau hier soir à Nantes : le suspect sera jugé en janvier',
+    'Nantes : hier soir, une attaque au couteau a fait trois blessés, le suspect sera jugé en janvier',
+    'Hier à Nantes, une attaque au couteau a fait trois blessés : le suspect sera jugé en janvier',
+    'Attaque au couteau à Nantes hier soir : le suspect sera jugé en janvier',
     'Incendie dans un immeuble à Nantes : 3 morts, le suspect sera jugé en comparution immédiate',
   ]) assert.equal(classify(title).inclusion.reportKind, 'current_incident', title);
   assert.equal(classify('Coups de feu à Nantes : un homme sera jugé en 2027').inclusion.reportKind, 'historical_reference');
+  assert.equal(classify('Coups de feu à Nantes : il sera jugé en janvier, a annoncé hier le parquet').inclusion.reportKind, 'historical_reference');
+  assert.equal(classify('Nantes : hier le parquet annonce que le suspect sera jugé en janvier pour l’attaque au couteau').inclusion.reportKind, 'historical_reference');
+  assert.equal(classify('Nantes : il sera jugé en janvier pour l’attaque au couteau, a annoncé le parquet la nuit dernière').inclusion.reportKind, 'historical_reference');
+  assert.equal(classify('Saint-Étienne. Projet d’attentat pendant les Jeux olympiques : le suspect sera jugé en janvier',
+    'Il sera jugé en janvier à Paris.').inclusion.reportKind, 'historical_reference');
+});
+
+it('excludes business closures without suppressing emergency closures', () => {
+  assert.equal(classify('Fermeture définitive de la plus grosse association de Saint-Laurent-du-Var',
+    'Fermeture des huit sites après la liquidation judiciaire prononcée par le tribunal de Grasse.').inclusion.included, false);
+  assert.equal(classify('Rhône. Fermeture « brutale » d’Eurocast Lyon : 90 emplois seront supprimés',
+    'Un plan social avec la fermeture du site.').inclusion.included, false);
+  assert.equal(classify('Fermeture du site après une fuite de gaz : 90 emplois menacés',
+    'Les salariés ont été évacués.').inclusion.included, true);
+  const outage = 'Fermeture du site après une panne : 90 emplois seront supprimés';
+  const jobs = 'Fermeture du site : 90 emplois seront supprimés';
+  assert.equal(classify(jobs + ', le responsable sera jugé en janvier').inclusion.reportKind, 'historical_reference');
+  assert.equal(classify(jobs, 'Le tribunal est près des écoles. Les usines sont fermées.').inclusion.included, false);
+  assert.equal(classify(jobs, 'Les écoles du quartier sont fermées').inclusion.included, true);
+  for (const summary of ['Les écoles de Nantes sont fermées', 'L’hôpital de Nantes est fermé',
+    'Les écoles de La Rochelle sont fermées', 'L’hôpital d’Angers est fermé']) {
+    assert.equal(classify(jobs, summary).inclusion.included, true, summary);
+  }
+  assert.equal(classify(jobs, 'Le site est sans électricité').inclusion.included, true);
+  assert.equal(classify(outage).inclusion.included, true);
+  for (const title of [outage, jobs]) {
+    const result = classify(title, 'Le site est privé de courant.');
+    assert.deepEqual(result.impact.disruptedServices, ['power']);
+    assert.equal(result.inclusion.included, true, title);
+  }
 });
 
 it('excludes court dates and proposed openings without losing current incidents', () => {
@@ -149,6 +188,8 @@ it('connects disruption to the affected transport service', () => {
     ['Métros et funiculaires encore perturbés ce mardi', 'rail'],
     ['Lyon. Le tram T6 coupé', 'rail'],
     ['La route départementale fermée après un accident', 'road'],
+    ['Guémar. Jusqu’à 10 km de bouchons sur la RD83 après un accident', 'road'],
+    ["Blotzheim. Deux blessés légers et plus de six kilomètres de bouchon après une collision sur l'A35", 'road'],
     ['Deux avions entrent en collision à l’aéroport', 'air'],
   ] as const) {
     const result = classify(title);

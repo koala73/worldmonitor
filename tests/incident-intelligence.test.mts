@@ -761,6 +761,42 @@ describe('incident geolocation with explicit precision and uncertainty (#12535)'
 });
 
 describe('incident identity, deduplication, lifecycle, merge/split, and persistence (#12535)', () => {
+  for (const title of [
+    'Fermeture du site : 90 emplois seront supprimés',
+    'Fermeture du site : 90 emplois seront supprimés, le responsable sera jugé en janvier',
+  ]) it('applies an official resolution despite the headline ' + title, () => {
+    const tracker = new IncidentTracker();
+    const fire = tracker.ingestReport(makeReport({
+      reportId: 'fire', source: 'Prefecture', title: 'Industrial fire in Paris',
+    })).incident!;
+    const update = makeReport({
+      reportId: 'resolved', source: 'Prefecture', language: 'fr', targetIncidentId: fire.id,
+      title, lifecycleHint: 'resolved',
+      publishedAt: BASE_TIME + HOUR, ingestedAt: BASE_TIME + HOUR,
+    });
+    tracker.ingestReport(update);
+    assert.equal(tracker.getIncident(fire.id)?.lifecycle, 'resolved');
+    assert.equal(tracker.ingestReport(update).status, 'duplicate');
+  });
+
+  it('lets only an official denial withdraw a targeted alert despite a trial month', () => {
+    const tracker = new IncidentTracker();
+    const fire = tracker.ingestReport(makeReport({
+      reportId: 'fire', source: 'Prefecture', title: 'Industrial fire in Paris',
+    })).incident!;
+    const denial = makeReport({
+      reportId: 'denial', source: 'Prefecture', targetIncidentId: fire.id,
+      title: 'Fausse alerte à Paris : le suspect sera jugé en janvier',
+      publishedAt: BASE_TIME + HOUR, ingestedAt: BASE_TIME + HOUR,
+    });
+    assert.equal(tracker.ingestReport({ ...denial, source: 'Le Monde', reportId: 'claim' }).status, 'excluded');
+    assert.equal(tracker.getIncident(fire.id)?.lifecycle, 'new');
+    tracker.ingestReport(denial);
+    assert.equal(tracker.getIncident(fire.id)?.lifecycle, 'withdrawn');
+    assert.equal(tracker.getActiveMapPins().length, 0);
+    assert.equal(tracker.ingestReport(denial).status, 'duplicate');
+  });
+
   it('protects an official pin and lets a newer official update reverse a future-dated withdrawal', () => {
     const tracker = new IncidentTracker();
     const fire = tracker.ingestReport(makeReport({
