@@ -55,6 +55,10 @@ const FRENCH_HISTORICAL_RE =
 const FRENCH_FULL_DATE_RE =
   /\b\d{1,2}\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+((?:19|20)\d{2})\b/;
 
+const BUILDING_DATE_RE = new RegExp(
+  String.raw`\b(?:construit|inaugure|renove|bati|ouvert)e?s? (?:en (?:19|20)\d{2}\b|le ${FRENCH_FULL_DATE_RE.source})`, 'g',
+);
+
 // Apply these to headlines only. Excerpts often describe a previous event.
 const FRENCH_FOLLOWUP_RE =
   /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|ser(?:a|ont) jugee?s? (?:.{0,30} )?en 20\d{2}|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
@@ -175,7 +179,7 @@ export function normalizeIncidentText(text: string): string {
 // can still qualify, and this is not a withdrawal of an earlier report.
 export function withoutNegatedAssaults(normalizedText: string): string {
   return normalizedText
-    .replace(/\b(?:(?:pas|jamais|non)(?: (?:avoir ete|ete|etre))?|(?:nie|nient|sans) avoir ete|sans etre|(?:personne|aucune? [a-z]+) n'(?:a ete|est))(?: [a-z]+ment)? agressee?s?\b/g, ' ')
+    .replace(/\b(?:(?:pas|jamais|non)(?: (?:avoir ete|ete|etre))?|(?:nie|nient|sans) avoir ete|sans etre|(?:personne|aucune? [a-z]+) n'(?:a ete|est)) (?:(?:[a-z]+ment )?agressee?s?|victimes? d'(?:une )?agression)\b/g, ' ')
     .replace(/\b(?:aucune |(?:pas|jamais) d'|sans (?:une )?)agression\b/g, ' ')
     .replace(/\bagression n'a (?:pas|jamais) eu lieu\b/g, ' ');
 }
@@ -549,11 +553,11 @@ export function classifyReport(
   const proposedOpening = incidentClass === 'unknown' &&
     /\b(?:projet .{0,40}pourrait voir le jour|pourrait ouvrir ses portes)\b/.test(normText);
   const impactText = proposedOpening ? normText.split(/[.!?;]+/).filter(sentence => {
-    // A date can describe the building rather than the evacuation.
-    if (/\b(?:evacuee?s?|evacuation)(?: en urgence| preventivement)?(?: par (?:les|des) [a-z]+)? (?:ce matin|ce soir|cet apres-midi|aujourd'hui|en cours)\b/.test(sentence)) return true;
-    const year = sentence.match(/\ben ((?:19|20)\d{2})\b/);
+    // Ignore building dates only. "Ce matin" can itself refer to a dated event.
+    const eventText = sentence.replace(BUILDING_DATE_RE, ' ');
+    const year = eventText.match(/\ben ((?:19|20)\d{2})\b/);
     return !(year && Number(year[1]) < new Date(nowMs).getUTCFullYear()) &&
-      !/\b(?:avait|avaient) ete evacuee?s?\b/.test(sentence) && !isFrenchRetrospective(sentence, nowMs);
+      !/\b(?:avait|avaient) ete evacuee?s?\b/.test(eventText) && !isFrenchRetrospective(eventText, nowMs);
   }).join('. ') : normText;
   const impact = extractObservableImpact(report, impactText, incidentClass === 'transport_disruption');
 

@@ -560,8 +560,9 @@ test('ICI local assault advances freshness while newer unrelated news does not',
 test('a negated assault does not corroborate a different incident in the same city', async () => {
   const sources = ['Ouest-France', 'Le Progrès'];
   for (const denial of ['la victime n’a pas été agressée dans la rue', 'aucune agression',
+    'la présidente n’a pas été victime d’une agression',
     'pas d’agression dans la rue', 'l’agression n’a pas eu lieu', 'elle affirme ne pas avoir été agressée']) {
-    const rows = ['Nantes : une femme agressée en centre-ville', 'Braquage à Nantes : ' + denial]
+    const rows = ['Nantes : la présidente agressée en centre-ville', 'Braquage à Nantes : ' + denial]
       .map((title, i) => ({ ...report, title, sourceId: sources[i], reportId: 'distinct:' + i,
         canonicalUrl: i ? 'https://www.leprogres.fr/item' : report.canonicalUrl }));
     const { store } = await produceIncidents(reader(rows, null, [], { sources }), now);
