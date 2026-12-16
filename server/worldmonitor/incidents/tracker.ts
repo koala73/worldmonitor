@@ -323,6 +323,11 @@ function officerShootingDistrict(title: string): number {
   return number <= ROMAN_DISTRICTS.length ? number : 0;
 }
 
+function reportsOfficerShootingIn(inc: IncidentRecord, district: number): boolean {
+  return inc.sources.some(s => !s.isLowConfidenceSignal && s.reportKind === 'current_incident' &&
+    officerShootingDistrict(normalizeIncidentText(s.originalTitle)) === district);
+}
+
 function reportSubjects(title: string, summary?: string): string[] {
   const subjects = securitySubjects(title);
   return subjects.length || !summary ? subjects : securitySubjects(normalizeIncidentText(summary));
@@ -746,11 +751,10 @@ export class IncidentTracker {
               inc.location.precision !== 'locality' || !location.adminCodes.inseeCode ||
               location.adminCodes.inseeCode !== inc.location.adminCodes.inseeCode) continue;
           const headline = normalizeIncidentText(report.title);
-          if (!/\bce que (?:l')?on sait\b/.test(headline) ||
+          if (!/\bce qu(?:e l)?'on sait\b/.test(headline) ||
               /\b(?:nouve(?:au|lle|aux|lles)|autre|second(?:e)?|deuxieme)\b/.test(headline)) continue;
           const district = officerShootingDistrict(headline);
-          if (!district || !inc.sources.some(s => !s.isLowConfidenceSignal && s.reportKind === 'current_incident' &&
-            officerShootingDistrict(normalizeIncidentText(s.originalTitle)) === district)) continue;
+          if (!district || !reportsOfficerShootingIn(inc, district)) continue;
         }
 
         if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
@@ -836,7 +840,10 @@ export class IncidentTracker {
       return { match: narrowed[0] };
     }
     candidates.sort((a, b) => a.id.localeCompare(b.id));
-    return { match: candidates[0] };
+    // IDs are hashes. Prefer the shooting in the named district over their order.
+    const district = officerShootingDistrict(normalizeIncidentText(report.title));
+    const sameDistrict = district ? candidates.find(inc => reportsOfficerShootingIn(inc, district)) : undefined;
+    return { match: sameDistrict ?? candidates[0] };
   }
 
   private buildIncidentFromReports(

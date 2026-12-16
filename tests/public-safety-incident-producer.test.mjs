@@ -535,6 +535,10 @@ test('road direction does not override the commune named at the accident site', 
     }]), now);
     assert.equal(upper.store.incidents[0].location.label, 'Guémar', cue);
   }
+  const foreign = await produceIncidents(reader([{ ...report,
+    title: 'Accident à Montreux : la route est coupée dans le sens Lausanne vers Sion en Suisse',
+  }]), now);
+  assert.notEqual(foreign.store.incidents[0].location.countryCode, 'FR');
 });
 
 test('ICI local assault advances freshness while newer unrelated news does not', async () => {
@@ -565,14 +569,32 @@ test('late shooting updates require matching district and victim evidence within
   for (const [second, delay, count] of [
     [recap, 19, 1], [recap.replace('Xe', 'XIe'), 19, 2],
     [recap.replace('policier', 'passant'), 19, 2], [recap, 25, 2],
+    [recap.replace('Ce que l’on sait', 'Ce qu’on sait'), 19, 1],
     [recap.split('…')[0], 19, 2],
-    ['Ce que l’on sait de la nouvelle fusillade dans le Xe arrondissement de Paris : un autre policier blessé par balle', 19, 2],
+    ['Nouvelle fusillade dans le Xe arrondissement de Paris : policier blessé par balle, ce que l’on sait', 19, 2],
+    ['Un autre policier blessé par balle dans le Xe arrondissement de Paris : ce que l’on sait', 19, 2],
+    ['Un second policier blessé par balle dans le Xe arrondissement de Paris : ce que l’on sait', 19, 2],
   ]) {
     const rows = [first, second]
       .map((title, i) => ({ ...report, title, reportId: 'case:' + i, canonicalUrl: report.canonicalUrl + i,
         sourcePublishedAt: now - (1 - i) * delay * hour, ingestedAt: now - (1 - i) * delay * hour }));
     const { store } = await produceIncidents(reader(rows), now);
     assert.equal(store.incidents.length, count, rows[1].title);
+  }
+});
+
+test('a district recap joins its own shooting when another district had one the same day', async () => {
+  const titles = ['Des coups de feu dans le 10e arrondissement de Paris, un policier touché par balle',
+    'Fusillade dans le 19e arrondissement de Paris : un mort et deux blessés',
+    'Un homme ouvre le feu dans le Xe arrondissement de Paris : policier blessé… Ce que l’on sait'];
+  // Incident IDs are hashes, so several dates cover both candidate orders.
+  for (let i = 0; i < 12; i += 1) {
+    const at = now - i * day;
+    const rows = titles.map((title, n) => ({ ...report, title, reportId: 'district:' + i + ':' + n,
+      canonicalUrl: report.canonicalUrl + i + '-' + n, sourcePublishedAt: at - [20, 1.5, 1][n] * hour, ingestedAt: at - [20, 1.5, 1][n] * hour }));
+    const { store } = await produceIncidents(reader(rows, null, [], { finishedAt: at }), at);
+    const groups = store.incidents.map(x => x.sources.map(s => s.reportId.split(':')[2]).sort().join()).sort();
+    assert.deepEqual(groups, ['0,2', '1'], String(i));
   }
 });
 

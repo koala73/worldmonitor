@@ -57,9 +57,11 @@ const FRENCH_FULL_DATE_RE =
 
 // Apply these to headlines only. Excerpts often describe a previous event.
 const FRENCH_FOLLOWUP_RE =
-  /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|ser(?:a|ont) jugee?s?|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
+  /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|ser(?:a|ont) jugee?s? (?:.{0,30} )?en 20\d{2}|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
+// "Être agressé dans la rue" is advice or fear unless it just happened ("vient
+// d'être"), and a past date is testimony.
 const FRENCH_VIOLENCE_RE =
-  /\b(?:coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|(?:blesse|touche|tue)e?s? par balles?|blesse .{1,40} par balles?|tirs? (?:au fusil|contre (?:les|des) policiers)|braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?|coups? de couteau|a l'arme blanche|poignardee?s?|(?:policiers?|pompiers?|gendarmes?|agents?|passants?|homme|femme) (?:ont ete |a ete )?agressee?s?|agressee?s? (?:en (?:plein )?centre-ville|dans la rue|par un individu))\b/;
+  /\b(?:coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|(?:blesse|touche|tue)e?s? par balles?|blesse .{1,40} par balles?|tirs? (?:au fusil|contre (?:les|des) policiers)|braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?|coups? de couteau|a l'arme blanche|poignardee?s?|(?:policiers?|pompiers?|gendarmes?|agents?|passants?|homme|femme) (?:ont ete |a ete )?agressee?s?|(?<!(?:(?<!vien(?:t|nent) d')\betre|\betes) )agressee?s? (?:en (?:plein )?centre-ville|dans la rue|par un individu)(?! (?:en (?:19|20)\d{2}|il y a (?:une?|deux|trois|\d+) (?:ans?|annees?|mois))\b))\b/;
 const FRENCH_FIRE_RE =
   /\b(?:incendie criminel|(?:incendie|feu) (?:ravage|detruit|embrase|se declare)|feu de (?:bateaux?|navires?|maison|garage|voiture)|(?:prend|prennent|pris) feu|(?:devoree?s?|detruite?s?|ravagee?s?|embrasee?s?) par les flammes|en flammes)\b/;
 const FRENCH_FIRE_SITE_RE =
@@ -173,7 +175,7 @@ export function normalizeIncidentText(text: string): string {
 // can still qualify, and this is not a withdrawal of an earlier report.
 export function withoutNegatedAssaults(normalizedText: string): string {
   return normalizedText
-    .replace(/\b(?:(?:pas|jamais|non)(?: (?:avoir ete|ete|etre))?|(?:nie|nient|sans) avoir ete|sans etre) agressee?s?\b/g, ' ')
+    .replace(/\b(?:(?:pas|jamais|non)(?: (?:avoir ete|ete|etre))?|(?:nie|nient|sans) avoir ete|sans etre|(?:personne|aucune? [a-z]+) n'(?:a ete|est))(?: [a-z]+ment)? agressee?s?\b/g, ' ')
     .replace(/\b(?:aucune |(?:pas|jamais) d'|sans (?:une )?)agression\b/g, ' ')
     .replace(/\bagression n'a (?:pas|jamais) eu lieu\b/g, ' ');
 }
@@ -548,7 +550,7 @@ export function classifyReport(
     /\b(?:projet .{0,40}pourrait voir le jour|pourrait ouvrir ses portes)\b/.test(normText);
   const impactText = proposedOpening ? normText.split(/[.!?;]+/).filter(sentence => {
     // A date can describe the building rather than the evacuation.
-    if (/\b(?:evacuee?s?|evacuation) (?:ce matin|ce soir|cet apres-midi|aujourd'hui|en cours)\b/.test(sentence)) return true;
+    if (/\b(?:evacuee?s?|evacuation)(?: en urgence| preventivement)?(?: par (?:les|des) [a-z]+)? (?:ce matin|ce soir|cet apres-midi|aujourd'hui|en cours)\b/.test(sentence)) return true;
     const year = sentence.match(/\ben ((?:19|20)\d{2})\b/);
     return !(year && Number(year[1]) < new Date(nowMs).getUTCFullYear()) &&
       !/\b(?:avait|avaient) ete evacuee?s?\b/.test(sentence) && !isFrenchRetrospective(sentence, nowMs);

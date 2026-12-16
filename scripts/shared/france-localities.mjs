@@ -40,8 +40,9 @@ const PLACE = new RegExp(String.raw`(?:^|[.:!?]\s+|\b${SITE_CUE.source}|(?:^|\s)
 const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord|sud-est|sud-ouest|nord-est|nord-ouest)|[Àà] l['’](?:est|ouest)) de \p{Lu}[\p{L}’'-]*/gu;
 
 // Consume both complete endpoints, including names such as Le Havre and
-// Porte de Paris. A following "à <town>" still identifies the incident site.
-const ROUTE_ENDPOINT = String.raw`(?:les? |la |l['’])?\p{Lu}[\p{L}’'-]*(?: (?!À(?:\s|$)|${SITE_CUE.source})(?:(?:sur|sous|en|du|des|de(?: la)?|les?|la) |d['’])?\p{Lu}[\p{L}’'-]*)*`;
+// Porte de Paris. A following "à <town>" still identifies the incident site,
+// and "en Suisse" stays as evidence of a foreign event.
+const ROUTE_ENDPOINT = String.raw`(?:les? |la |l['’])?\p{Lu}[\p{L}’'-]*(?: (?!À(?:\s|$)|${SITE_CUE.source})(?:(?:sur|sous|du|des|de(?: la)?|les?|la) |d['’])?\p{Lu}[\p{L}’'-]*)*`;
 const ROAD_DIRECTION = new RegExp(`\\b[Dd]ans le sens ${ROUTE_ENDPOINT} vers ${ROUTE_ENDPOINT}`, 'gu');
 
 export function stripNearbyCities(text) {
