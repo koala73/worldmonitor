@@ -33,6 +33,7 @@ async function readBoundedBody(
   source: BoundedBodySource,
   maxBytes: number,
   createTooLargeError: (maxBytes: number) => Error,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   if (!Number.isFinite(maxBytes) || maxBytes < 0) {
     throw new TypeError('maxBytes must be a non-negative finite number');
@@ -42,7 +43,10 @@ async function readBoundedBody(
   if (contentLengthRaw !== null && contentLengthRaw !== undefined && contentLengthRaw !== '') {
     const contentLength = Number(contentLengthRaw);
     if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-      if (source.body) await source.body.cancel().catch(() => {});
+      if (source.body) {
+        const cleanup = source.body.cancel().catch(() => {});
+        if (!signal) await cleanup;
+      }
       throw createTooLargeError(maxBytes);
     }
   }
@@ -59,15 +63,22 @@ async function readBoundedBody(
   let body = new Uint8Array(0);
   let total = 0;
   let cancelled = false;
-  const cancel = async () => {
+  const cancel = () => {
     if (cancelled) return;
     cancelled = true;
-    await reader.cancel().catch(() => {});
+    const cleanup = reader.cancel().catch(() => {});
+    // A timed read must not wait on the upstream cancellation hook.
+    if (!signal) return cleanup;
   };
 
+  signal?.addEventListener('abort', cancel, { once: true });
   try {
+    signal?.throwIfAborted();
     while (true) {
       const { done, value } = await reader.read();
+      // Cancelling a reader resolves its pending read as done. Discard any
+      // prefix already received instead of accepting it as a complete body.
+      signal?.throwIfAborted();
       if (done) break;
       if (!value || value.byteLength === 0) continue;
       if (total + value.byteLength > maxBytes) {
@@ -87,6 +98,8 @@ async function readBoundedBody(
   } catch (error) {
     await cancel();
     throw error;
+  } finally {
+    signal?.removeEventListener('abort', cancel);
   }
 
   return body.slice(0, total);
@@ -100,8 +113,9 @@ async function readBoundedBody(
 export async function readBoundedResponseBody(
   response: BoundedBodySource,
   maxBytes: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
-  return readBoundedBody(response, maxBytes, (limit) => new ResponseBodyTooLargeError(limit));
+  return readBoundedBody(response, maxBytes, (limit) => new ResponseBodyTooLargeError(limit), signal);
 }
 
 /**

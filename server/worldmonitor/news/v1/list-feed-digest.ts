@@ -1193,7 +1193,7 @@ async function fetchRssText(
     // Same 5 MiB ceiling the relay leg enforces; an oversized body throws
     // here and falls through to the relay like any other direct failure.
     const text = decodeFeedBody(
-      await readBoundedResponseBody(resp, RSS_MAX_BODY_BYTES),
+      await readBoundedResponseBody(resp, RSS_MAX_BODY_BYTES, controller.signal),
       resp.headers.get('content-type'),
     );
     // Defensive: upstream may return HTTP 200 with an HTML interstitial
@@ -1233,7 +1233,9 @@ async function fetchViaRelay(url: string, signal: AbortSignal): Promise<RelayTex
     });
     status = resp.status;
     if (!resp.ok) return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
-    const relayText = await resp.text();
+    const relayText = new TextDecoder().decode(
+      await readBoundedResponseBody(resp, RSS_MAX_BODY_BYTES, controller.signal),
+    );
     // Relay can also return CF-challenge HTML if the relay's IP is
     // challenged — apply the same sniff to keep the cache clean.
     return looksLikeRssXml(relayText)
@@ -1661,7 +1663,9 @@ async function withRefreshSlot<T>(
   task: () => Promise<T>,
   queueWaitMs = FEED_REFRESH_QUEUE_WAIT_MS,
 ): Promise<T | undefined> {
+  let queuedUntil: number | undefined;
   if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
+    queuedUntil = Date.now() + queueWaitMs;
     const acquired = await new Promise<boolean>((resolve) => {
       const waiter = (): void => {
         clearTimeout(timer);
@@ -1679,6 +1683,9 @@ async function withRefreshSlot<T>(
     refreshesRunning += 1;
   }
   try {
+    // A busy worker can hand off a slot before the expiry timer fires.
+    // Return through finally so the next waiter still gets the slot.
+    if (queuedUntil !== undefined && Date.now() >= queuedUntil) return undefined;
     return await task();
   } finally {
     const next = refreshQueue.shift();

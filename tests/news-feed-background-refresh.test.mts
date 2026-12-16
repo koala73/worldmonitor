@@ -690,6 +690,68 @@ describe('background refresh slots (#12439)', () => {
     return { releases, running };
   }
 
+  it('skips expired waiters even when slot handoff beats the timeout callback', async t => {
+    let now = 1000;
+    t.mock.method(Date, 'now', () => now);
+    const { releases, running } = fillSlots();
+    const expired = withRefreshSlot(async () => 'expired', 100);
+    const live = withRefreshSlot(async () => 'live', 500);
+    now += 101;
+    releases[0]!();
+    const results = await Promise.all([expired, live]);
+    for (const release of releases) release();
+    await Promise.all(running);
+    assert.deepEqual(results, [undefined, 'live']);
+  });
+
+  for (const leg of ['direct', 'relay']) {
+    it('frees the slot when the ' + leg + ' response body ignores fetch abort', async t => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      let cancelled = false;
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      const stalled = new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          stream = controller;
+          controller.enqueue(new TextEncoder().encode(rss(['Partial story'])));
+        },
+        cancel() {
+          cancelled = true;
+          return new Promise<void>(() => {});
+        },
+      }));
+      install(() => leg === 'direct' ? stalled : new Response(null, { status: 503 }));
+      if (leg === 'relay') {
+        process.env.WS_RELAY_URL = 'https://relay.example';
+        const origin = globalThis.fetch;
+        globalThis.fetch = async (input, init) =>
+          String(input).startsWith('https://relay.example/') ? stalled : origin(input, init);
+      }
+      const entry = await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 });
+      seed(entry);
+      const { releases, running } = fillSlots();
+      releases[0]!();
+      await running[0];
+      const refresh = withRefreshSlot(() => refreshFeedCache(FEED, VARIANT, entry));
+      let nextRan = false;
+      const next = withRefreshSlot(async () => { nextRan = true; });
+      try {
+        await tick();
+        assert.equal(stalled.body?.locked, true);
+        assert.equal(nextRan, false);
+        t.mock.timers.tick(8_000);
+        await tick();
+        assert.equal(nextRan, true);
+        assert.equal(cancelled, true);
+        assert.equal(await refresh, 'failed');
+        assert.equal(cachedEntry().items[0]?.title, 'Healthy story');
+      } finally {
+        if (!cancelled) stream.close();
+        for (const release of releases) release();
+        await Promise.all([...running, refresh, next]);
+      }
+    });
+  }
+
   it('drops a queued task that waited past its budget, without running it', async () => {
     const { releases, running } = fillSlots();
     let ran = false;
