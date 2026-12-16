@@ -167,18 +167,30 @@ export async function fetchSouthAfrica({ now = Date.now(), fetchJsonFn } = {}) {
   const noticeOptions = { source, countryCode: 'ZA', region: 'Africa',
     noticeUrl: (release) => `https://www.etenders.gov.za/home/AdvertDetails/${encodeURIComponent(release.tender.id)}` };
   const releases = [];
+  let failure;
   for (let page = 1; page <= SOUTH_AFRICA_MAX_PAGES; page += 1) {
-    const payload = await read(urlWithParams('https://ocds-api.etenders.gov.za/api/OCDSReleases', {
-      PageNumber: page, PageSize: SOUTH_AFRICA_PAGE_SIZE,
-      dateFrom: isoDay(now - SOUTH_AFRICA_WINDOW_DAYS * DAY), dateTo: isoDay(now),
-    }), { maxRetries: 2 });
+    let payload;
+    try {
+      payload = await read(urlWithParams('https://ocds-api.etenders.gov.za/api/OCDSReleases', {
+        PageNumber: page, PageSize: SOUTH_AFRICA_PAGE_SIZE,
+        dateFrom: isoDay(now - SOUTH_AFRICA_WINDOW_DAYS * DAY), dateTo: isoDay(now),
+      }), { maxRetries: 2 });
+    } catch (error) {
+      // Some releases make every page that holds them answer HTTP 500, retries
+      // included. Skip that page; stop on any other failure.
+      failure ??= error;
+      if (error?.status === 500) continue;
+      break;
+    }
     const pageReleases = rows(payload?.releases, 'releases');
     releases.push(...pageReleases);
     const open = finish(source, ocdsRecords(releases, noticeOptions), now).records;
     if (open.length >= MAX_RECORDS || pageReleases.length < SOUTH_AFRICA_PAGE_SIZE
       || (payload?.links && !payload.links.next)) break;
   }
-  return finish(source, ocdsRecords(releases, noticeOptions), now);
+  const result = finish(source, ocdsRecords(releases, noticeOptions), now);
+  if (failure && !result.records.length) throw failure;
+  return result;
 }
 
 // Mercado Público answers failures with HTTP 200 and a { status, detail } body

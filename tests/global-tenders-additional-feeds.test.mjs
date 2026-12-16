@@ -407,3 +407,30 @@ test('added sources retain last-good records only within their own 3-day success
   assert.equal(expired.sourceStatuses[0].state, 'error');
   assert.equal(expired.sourceStatuses[0].lastSuccessfulAt, new Date(NOW).toISOString());
 });
+
+test('South Africa skips a page that keeps answering HTTP 500 and reads the next one', async () => {
+  const pages = [];
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    const page = new URL(url).searchParams.get('PageNumber');
+    pages.push(page);
+    if (page === '1') throw Object.assign(new Error('HTTP 500'), { status: 500 });
+    return { releases: [release()] };
+  } });
+  assert.deepEqual(pages, ['1', '2']);
+  assert.equal(result.records.length, 1);
+});
+
+test('South Africa keeps notices already read when a later page fails', async () => {
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    if (new URL(url).searchParams.get('PageNumber') !== '1') throw new Error('fetch failed');
+    return { releases: Array.from({ length: 100 }, (_, i) => release({ ocid: `n-${i}`,
+      tender: { ...release().tender, id: `n-${i}`, ...(i ? { tenderPeriod: { endDate: '2026-10-01T00:00:00Z' } } : {}) } })) };
+  } });
+  assert.equal(result.records.length, 1);
+});
+
+test('South Africa fails when no page yields an open notice and a page failed', async () => {
+  await assert.rejects(fetchSouthAfrica({ now: NOW, fetchJsonFn: async () => {
+    throw Object.assign(new Error('HTTP 500'), { status: 500 });
+  } }), /HTTP 500/);
+});
