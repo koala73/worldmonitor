@@ -57,9 +57,11 @@ const FRENCH_FULL_DATE_RE =
 
 // Apply these to headlines only. Excerpts often describe a previous event.
 const FRENCH_FOLLOWUP_RE =
-  /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
+  /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|ser(?:a|ont) jugee?s? (?:.{0,30} )?en 20\d{2}|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
+// "Être agressé dans la rue" is advice or fear unless it just happened ("vient
+// d'être"), and a past date is testimony.
 const FRENCH_VIOLENCE_RE =
-  /\b(?:coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|(?:blesse|touche|tue)e?s? par balles?|blesse .{1,40} par balles?|tirs? (?:au fusil|contre (?:les|des) policiers)|braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?|coups? de couteau|a l'arme blanche|poignardee?s?|(?:policiers?|pompiers?|gendarmes?|agents?|passants?|homme|femme) (?:ont ete |a ete )?agressee?s?)\b/;
+  /\b(?:coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|(?:blesse|touche|tue)e?s? par balles?|blesse .{1,40} par balles?|tirs? (?:au fusil|contre (?:les|des) policiers)|braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?|coups? de couteau|a l'arme blanche|poignardee?s?|(?:policiers?|pompiers?|gendarmes?|agents?|passants?|homme|femme) (?:ont ete |a ete )?agressee?s?|(?<!(?:(?<!vien(?:t|nent) d')\betre|\betes) )agressee?s? (?:en (?:plein )?centre-ville|dans la rue|par un individu)(?! (?:en (?:19|20)\d{2}|il y a (?:une?|deux|trois|\d+) (?:ans?|annees?|mois))\b))\b/;
 const FRENCH_FIRE_RE =
   /\b(?:incendie criminel|(?:incendie|feu) (?:ravage|detruit|embrase|se declare)|feu de (?:bateaux?|navires?|maison|garage|voiture)|(?:prend|prennent|pris) feu|(?:devoree?s?|detruite?s?|ravagee?s?|embrasee?s?) par les flammes|en flammes)\b/;
 const FRENCH_FIRE_SITE_RE =
@@ -167,6 +169,15 @@ export function normalizeIncidentText(text: string): string {
     .replace(/\p{M}/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// Ignore only the negated phrase. A separate incident in the same headline
+// can still qualify, and this is not a withdrawal of an earlier report.
+export function withoutNegatedAssaults(normalizedText: string): string {
+  return normalizedText
+    .replace(/\b(?:(?:pas|jamais|non)(?: (?:avoir ete|ete|etre))?|(?:nie|nient|sans) avoir ete|sans etre|(?:personne|aucune? [a-z]+) n'(?:a ete|est))(?: [a-z]+ment)? agressee?s?\b/g, ' ')
+    .replace(/\b(?:aucune |(?:pas|jamais) d'|sans (?:une )?)agression\b/g, ' ')
+    .replace(/\bagression n'a (?:pas|jamais) eu lieu\b/g, ' ');
 }
 
 function isGdeltSignal(report: RawIncidentReport): boolean {
@@ -355,16 +366,19 @@ function extractObservableImpact(report: RawIncidentReport, normText: string, tr
   };
 }
 
-function hasObservableConsequence(impact: ObservableImpact): boolean {
+function hasHumanImpact(impact: ObservableImpact): boolean {
   return (
     impact.evacuation === 'ordered' ||
     impact.evacuation === 'advised' ||
-    impact.disruptedServices.length > 0 ||
-    (impact.closureArea !== 'unknown' && impact.closureArea !== 'none') ||
     (impact.affectedPopulation !== 'unknown' && impact.affectedPopulation > 0) ||
     (impact.casualties.fatalities !== 'unknown' && impact.casualties.fatalities > 0) ||
     (impact.casualties.injuries !== 'unknown' && impact.casualties.injuries > 0)
   );
+}
+
+function hasObservableConsequence(impact: ObservableImpact): boolean {
+  return hasHumanImpact(impact) || impact.disruptedServices.length > 0 ||
+    (impact.closureArea !== 'unknown' && impact.closureArea !== 'none');
 }
 
 function isScheduledRailSuspension(normText: string): boolean {
@@ -377,7 +391,7 @@ function detectIncidentClass(normText: string, title: string): IncidentClass {
       /\b(?:mobilisation|blocage|intersyndicale)\b/.test(normText)) return 'civil_unrest';
   for (const { incidentClass, pattern } of CLASS_RULES) {
     if (pattern.test(normText)) return incidentClass;
-    if (incidentClass === 'security_threat' && FRENCH_VIOLENCE_RE.test(title)) return incidentClass;
+    if (incidentClass === 'security_threat' && FRENCH_VIOLENCE_RE.test(withoutNegatedAssaults(title))) return incidentClass;
     if (incidentClass === 'industrial_accident' && !/\b(?:forets?|vegetation|broussailles)\b/.test(title) &&
         (FRENCH_FIRE_RE.test(title) || (/\b(?:incendie|brulent|ont brule|partent en fumee)\b/.test(title) &&
           FRENCH_FIRE_SITE_RE.test(title)))) {
@@ -530,7 +544,18 @@ export function classifyReport(
   }
 
   const incidentClass = detectIncidentClass(normText, title);
-  const impact = extractObservableImpact(report, normText, incidentClass === 'transport_disruption');
+  // A proposed venue opening may reference a past evacuation. Keep separate
+  // current sentences and structured impact fields when assessing the proposal.
+  const proposedOpening = incidentClass === 'unknown' &&
+    /\b(?:projet .{0,40}pourrait voir le jour|pourrait ouvrir ses portes)\b/.test(normText);
+  const impactText = proposedOpening ? normText.split(/[.!?;]+/).filter(sentence => {
+    // A date can describe the building rather than the evacuation.
+    if (/\b(?:evacuee?s?|evacuation)(?: en urgence| preventivement)?(?: par (?:les|des) [a-z]+)? (?:ce matin|ce soir|cet apres-midi|aujourd'hui|en cours)\b/.test(sentence)) return true;
+    const year = sentence.match(/\ben ((?:19|20)\d{2})\b/);
+    return !(year && Number(year[1]) < new Date(nowMs).getUTCFullYear()) &&
+      !/\b(?:avait|avaient) ete evacuee?s?\b/.test(sentence) && !isFrenchRetrospective(sentence, nowMs);
+  }).join('. ') : normText;
+  const impact = extractObservableImpact(report, impactText, incidentClass === 'transport_disruption');
 
   // Only the recovery may be forecast. A forecast closure is not an observed impact.
   const resolutionText = normText.replace(FORECAST_RECOVERY_RE, ' ');
@@ -540,6 +565,11 @@ export function classifyReport(
     (/\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?|prives? de courant)\b/.test(title) ||
       (impact.disruptedServices.length > 0 && !FRENCH_WEATHER_BACKGROUND_RE.test(beforeRecovery) &&
         /\b(?:fermeture|fermee?s?|coupee?s?|interrompue?s?)\b/.test(beforeRecovery)));
+  // A proposed opening can mention a venue and a district without disrupting either.
+  // Keep impacts extracted from the summary, even when the headline only mentions reopening.
+  const proposalWithoutImpact = proposedOpening && !hasHumanImpact(impact) &&
+    !/\b(?:incendie|accident|evacuation|evacuee?s?|fermeture|fermee?s?|blesses?|morts?)\b/.test(title) &&
+    !/\b(?:greve|panne|fuite|prives? (?:de courant|d'electricite)|fermee?s? (?:depuis )?(?:ce matin|hier|aujourd'hui))\b/.test(impactText);
   const medicalTransfer = /\bmalaise\b/.test(title) &&
     /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);
   let inclusion: InclusionDecision;
@@ -594,7 +624,8 @@ export function classifyReport(
   } else if (
     (incidentClass === 'hazard_weather' && !observedWeatherImpact && FRENCH_WEATHER_BACKGROUND_RE.test(title) &&
       !/\b(?:vigilance|alerte)\b/.test(title)) ||
-    (incidentClass === 'unknown' && (combined !== normText || medicalTransfer || /\b(?:fermee? administrativement|quels numeros appeler|comment .{0,40}prepare|accuse d.avoir|depuis deux mois)\b/.test(title)))
+    (incidentClass === 'unknown' && (combined !== normText || medicalTransfer || proposalWithoutImpact ||
+      /\b(?:fermee? administrativement|quels numeros appeler|comment .{0,40}prepare|accuse d.avoir|depuis deux mois)\b/.test(title)))
   ) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Background coverage without an active public-safety event.' };
   } else if (PLANNED_ACTION_RE.test(normText) ||

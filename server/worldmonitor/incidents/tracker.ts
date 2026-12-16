@@ -3,6 +3,7 @@ import {
   classifyReport,
   computeCorroboration,
   normalizeIncidentText,
+  withoutNegatedAssaults,
 } from './classify';
 import { LOCALITY_RADIUS_KM, explicitlyRejectsPoint, geolocateReport, redactPersonalAddress } from './geolocate';
 import {
@@ -304,7 +305,7 @@ function securitySubjects(text: string): string[] {
   const subjects: string[] = [];
   if (/\b(?:otages?|hostage)\b/.test(text)) subjects.push('hostage');
   if (/\b(?:attentat|terror attack)\b/.test(text)) subjects.push('terror');
-  if (/\b(?:agressee?s?|agression)\b/.test(text)) subjects.push('assault');
+  if (/\b(?:agressee?s?|agression)\b/.test(withoutNegatedAssaults(text))) subjects.push('assault');
   if (/\b(?:braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?)\b/.test(text)) subjects.push('robbery');
   if (/\b(?:bombe|colis suspect|engin explosif|bomb threat|suspicious package|explosive device)\b/.test(text)) subjects.push('bomb');
   if (/\b(?:stabbing|couteau|arme blanche|poignard\w*)\b/.test(text)) subjects.push('stabbing');
@@ -312,9 +313,56 @@ function securitySubjects(text: string): string[] {
   return subjects;
 }
 
+const ROMAN_DISTRICTS = 'i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx'.split(' ');
+
+function officerShootingDistrict(title: string): number {
+  const district = title.match(/\b(\d{1,2}|[ivx]{1,5})(?:er|e|eme) arrondissement\b/)?.[1];
+  if (!district || !/\bpolicier(?:e)? (?:blesse|touche)e?\b/.test(title) ||
+      !securitySubjects(title).includes('shooting')) return 0;
+  const number = Number(district) || ROMAN_DISTRICTS.indexOf(district) + 1;
+  return number <= ROMAN_DISTRICTS.length ? number : 0;
+}
+
+function reportsOfficerShootingIn(inc: IncidentRecord, district: number): boolean {
+  return inc.sources.some(s => !s.isLowConfidenceSignal && s.reportKind === 'current_incident' &&
+    officerShootingDistrict(normalizeIncidentText(s.originalTitle)) === district);
+}
+
 function reportSubjects(title: string, summary?: string): string[] {
   const subjects = securitySubjects(title);
   return subjects.length || !summary ? subjects : securitySubjects(normalizeIncidentText(summary));
+}
+
+const detailWords = (text: string): string[] =>
+  (text.match(/[a-z]{4,}/g) ?? []).map(word => word.replace(/(?:ne|e+)?s?$/, ''));
+
+// Words common to street-assault reports. They identify neither the victim nor the attacker.
+const GENERIC_ASSAULT_WORDS = new Set(detailWords(`
+  homme femme personne individu inconnu victime jeune auteur suspect agresse agresseur agression
+  violent violente violence violemment physiquement frappe blesse blessure grave gravement leger legerement hopital
+  centre ville rue plein pleine quartier commune place devant proche region departement
+  lundi mardi mercredi jeudi vendredi samedi dimanche matin matinee midi soir soiree nuit jour journee hier
+  aujourd semaine decembre janvier fevrier mars avril juin juillet aout septembre octobre novembre
+  police enquete ouverte plainte porte depose interpelle arrete garde parquet justice temoin appel
+  avoir avait etait etaient sont ete etre apres avant avec sans dans pour contre depuis pendant alors selon vers chez
+  elle elles leur leurs cette celui plusieurs deux trois quatre cinq dont mais comme plus tres tout toute
+  info direct video
+`));
+
+function assaultDetails(text: string, location: IncidentLocation): Set<string> {
+  const { admin1 = '', admin2 = '' } = location.precision === 'locality' ? location.adminCodes : {};
+  const place = new Set(detailWords(normalizeIncidentText(`${location.label} ${admin1} ${admin2}`)));
+  return new Set(detailWords(text).filter(word => word.length > 2 && !GENERIC_ASSAULT_WORDS.has(word) && !place.has(word)));
+}
+
+// Unrelated street assaults are common in one city. Require a headline word that
+// both reports use, such as the victim's role or name. Summaries alone are too broad.
+function sharesAssaultDetail(a: RawIncidentReport, b: RawIncidentReport, location: IncidentLocation): boolean {
+  const mentions = (from: RawIncidentReport, to: RawIncidentReport) => {
+    const known = assaultDetails(normalizeIncidentText(`${to.title} ${to.summary ?? ''}`), location);
+    return [...assaultDetails(normalizeIncidentText(from.title), location)].some(word => known.has(word));
+  };
+  return mentions(a, b) || mentions(b, a);
 }
 
 function locationsCompatible(
@@ -723,7 +771,23 @@ export class IncidentTracker {
 
         // Lineage is in intake order. Match by publication within the strongest tier.
         const existingTime = this.incidentMatchTime.get(id) ?? computeIncidentMatchTime(inc);
-        if (Math.abs(incomingTime - existingTime) > MATCH_TIME_WINDOW_MS) continue;
+        const gap = Math.abs(incomingTime - existingTime);
+        if (gap > MATCH_TIME_WINDOW_MS) {
+          // Only extend the window forward for an explicit recap. A district
+          // and an injured officer alone cannot identify a second day's story.
+          if (incomingTime < existingTime || gap > 24 * 60 * 60 * 1000 ||
+              report.occurredAt != null || inc.timestamps.occurredAt != null ||
+              isCorrectionOrDenial || classified.isLowConfidenceSignal || classified.lifecycleSignal !== 'active' ||
+              classified.incidentClass !== 'security_threat' || inc.incidentClass !== 'security_threat' ||
+              location.precision !== 'locality' || location.countryCode !== 'FR' ||
+              inc.location.precision !== 'locality' || !location.adminCodes.inseeCode ||
+              location.adminCodes.inseeCode !== inc.location.adminCodes.inseeCode) continue;
+          const headline = normalizeIncidentText(report.title);
+          if (!/\bce qu(?:e l)?'on sait\b/.test(headline) ||
+              /\b(?:nouve(?:au|lle|aux|lles)|autre|second(?:e)?|deuxieme)\b/.test(headline)) continue;
+          const district = officerShootingDistrict(headline);
+          if (!district || !reportsOfficerShootingIn(inc, district)) continue;
+        }
 
         if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
 
@@ -746,7 +810,11 @@ export class IncidentTracker {
               const priorTitle = normalizeIncidentText(prior.title);
               if (priorTitle === title) return true;
               const existing = reportSubjects(priorTitle, prior.summary);
-              if (incoming.length && existing.length) return existing.some(subject => incoming.includes(subject));
+              if (incoming.length && existing.length) {
+                const shared = existing.filter(subject => incoming.includes(subject));
+                return shared.some(subject => subject !== 'assault') ||
+                  (shared.length > 0 && sharesAssaultDetail(report, prior, location));
+              }
               return report.occurredAt != null && report.occurredAt === prior.occurredAt &&
                 classified.impact.disruptedServices.some(service => inc.impact.disruptedServices.includes(service));
             })) continue;
@@ -808,7 +876,10 @@ export class IncidentTracker {
       return { match: narrowed[0] };
     }
     candidates.sort((a, b) => a.id.localeCompare(b.id));
-    return { match: candidates[0] };
+    // IDs are hashes. Prefer the shooting in the named district over their order.
+    const district = officerShootingDistrict(normalizeIncidentText(report.title));
+    const sameDistrict = district ? candidates.find(inc => reportsOfficerShootingIn(inc, district)) : undefined;
+    return { match: sameDistrict ?? candidates[0] };
   }
 
   private buildIncidentFromReports(

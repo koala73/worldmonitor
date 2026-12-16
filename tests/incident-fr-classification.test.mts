@@ -23,10 +23,79 @@ it('recognizes independent French accounts of violence without requiring fusilla
     'Une surveillante tuée à l’arme blanche',
     'Une surveillante tuée de plusieurs coups de couteau',
     'Trois pompiers et un policier agressés à une station de tram',
+    'Rennes : un étudiant agressé dans la rue',
+    'Lille : une lycéenne agressée par un individu',
+    'Nantes : une lycéenne vient d’être agressée dans la rue',
+    'Nantes : la présidente de l’université agressée en plein centre-ville',
   ]) {
     const result = classify(title);
     assert.equal(result.inclusion.reportKind, 'current_incident', title);
     assert.equal(result.incidentClass, 'security_threat', title);
+  }
+});
+
+it('ignores negated assault claims without discarding separate events', () => {
+  for (const phrase of ['n’a pas été', 'n’a jamais été', 'nie avoir été', 'ne serait pas', 'n’est pas', 'affirme ne pas avoir été',
+    'n’a pas été violemment', 'n’a jamais été physiquement']) {
+    const result = classify('Nantes : la présidente ' + phrase + ' agressée en centre-ville');
+    assert.equal(result.inclusion.included, false, phrase);
+  }
+  for (const title of ['Nantes : personne n’a été agressée dans la rue', 'Nantes : aucune femme n’a été agressée dans la rue']) {
+    assert.equal(classify(title).inclusion.included, false, title);
+  }
+  assert.equal(classify('Nantes : elle n’a pas été agressée dans la rue mais une femme a été agressée').incidentClass, 'security_threat');
+});
+
+it('does not report advice or past testimony as a current street assault', () => {
+  for (const title of [
+    'Nantes : que faire si vous êtes agressé dans la rue ?',
+    'Nantes : des cours de self-défense pour ne plus avoir peur d’être agressée dans la rue',
+    'Lyon : agressé dans la rue en 2023, il attend toujours son indemnisation',
+    'Strasbourg : agressée dans la rue il y a un an, elle raconte son combat',
+  ]) assert.equal(classify(title).inclusion.included, false, title);
+});
+
+it('keeps a current attack when the suspect faces an imminent hearing', () => {
+  for (const title of [
+    'Attaque au couteau à Nantes : trois blessés, le suspect sera jugé lundi',
+    'Incendie dans un immeuble à Nantes : 3 morts, le suspect sera jugé en comparution immédiate',
+  ]) assert.equal(classify(title).inclusion.reportKind, 'current_incident', title);
+  assert.equal(classify('Coups de feu à Nantes : un homme sera jugé en 2027').inclusion.reportKind, 'historical_reference');
+});
+
+it('excludes court dates and proposed openings without losing current incidents', () => {
+  assert.equal(classify('Attentat déjoué à Saint-Étienne : trois hommes seront jugés en 2027 à Paris').inclusion.reportKind, 'historical_reference');
+  assert.equal(classify('Lyon. Et si l’Office du tourisme revenait dans le quartier ? Ce projet pourrait voir le jour', 'Il pourrait ouvrir au musée Gadagne').inclusion.included, false);
+  assert.equal(classify('Lyon. Incendie au musée : un projet de réouverture pourrait voir le jour').inclusion.included, true);
+  const evacuation = classify('Lyon. Le musée pourrait ouvrir ses portes demain après l’intervention des pompiers',
+    'Un incendie a nécessité l’évacuation de 50 personnes ce matin.');
+  assert.equal(evacuation.impact.evacuation, 'ordered');
+  assert.equal(evacuation.inclusion.reportKind, 'current_incident');
+  const proposal = 'Lyon. Ce projet pourrait voir le jour au musée';
+  const history = 'Le bâtiment avait été évacué en 2024 après un incendie.';
+  assert.equal(classify(proposal, history).inclusion.included, false);
+  assert.equal(classify(proposal, 'En 2024, un incendie a nécessité l’évacuation de 50 personnes.').inclusion.included, false);
+  assert.equal(classify(proposal, 'Le bâtiment avait été évacué après un incendie.').inclusion.included, false);
+  assert.equal(classify(proposal, 'Il y a dix ans, 50 personnes ont été évacuées du bâtiment.').inclusion.included, false);
+  assert.equal(classify('Lyon. L’ancien hôtel pourrait ouvrir ses portes en janvier', 'Le bâtiment avait été évacué après un incendie.').inclusion.included, false);
+  assert.equal(classify(proposal, history + ' Ce matin, 50 personnes ont été évacuées.').inclusion.included, true);
+  for (const timing of ['ce matin', 'en urgence ce matin', 'par les pompiers ce soir']) {
+    const current = classify(proposal, 'Le bâtiment construit en 2024 a été évacué ' + timing + '.');
+    assert.equal(current.inclusion.reportKind, 'current_incident', timing);
+    assert.equal(current.impact.evacuation, 'ordered', timing);
+  }
+  assert.equal(classify('Lyon. Ce projet pourrait voir le jour au musée',
+    'Un point touristique pourrait ouvrir ses portes à la suite de l’incendie').inclusion.included, false);
+});
+
+it('keeps a venue closed today when the report says it could open later', () => {
+  for (const [title, summary] of [
+    ['Paris. Le musée du Louvre pourrait ouvrir ses portes cet après-midi', 'Le musée est fermé depuis ce matin.'],
+    ['Paris. Le musée du Louvre pourrait ouvrir ses portes cet après-midi', 'Le musée est touché par une grève du personnel.'],
+    ['Nantes. Le musée pourrait ouvrir ses portes mercredi après une panne', 'Le bâtiment est privé de courant.'],
+  ]) assert.equal(classify(title, summary).inclusion.reportKind, 'current_incident', summary);
+  for (const summary of ['Le musée est fermé depuis 2019.', 'En 2024, une grève avait touché le musée.']) {
+    assert.equal(classify('Paris. Le musée du Louvre pourrait ouvrir ses portes en janvier', summary).inclusion.included, false, summary);
   }
 });
 
