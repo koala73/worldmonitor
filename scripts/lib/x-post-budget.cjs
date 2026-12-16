@@ -383,6 +383,27 @@ function unavailableStatus(period, options) {
   });
 }
 
+async function runBudgetAttempts(run, phase, id, day, trace) {
+  const reserve = phase === 'reserve';
+  const reservation = trace ? createHash('sha256').update(id).digest('hex').slice(0, 16) : undefined;
+  for (let attempt = 1; ; attempt++) {
+    trace?.(`${phase}_start`, { reservation, day, attempt });
+    const reply = await run();
+    const code = reserve ? nonNegativeAt(reply, 0) : integerAt(reply, 0);
+    if (trace) {
+      let result = 'unknown';
+      const validCounters = [1, 2, reserve ? 4 : 5].every(index => nonNegativeAt(reply, index) !== null);
+      if (validCounters && code !== null) {
+        if (reserve && code === 1) result = 'admitted';
+        if (reserve && code === 0) result = 'denied';
+        if (!reserve) result = code === 2 ? 'replayed' : code === 1 ? 'settled' : 'refused';
+      }
+      trace(`${phase}_reply`, { reservation, day, attempt, result });
+    }
+    if (code !== null || attempt === 2) return reply;
+  }
+}
+
 function createXPostBudget(options = {}) {
   const evalCommand = options.evalCommand;
   if (typeof evalCommand !== 'function') throw new Error('X Post budget requires evalCommand');
@@ -514,8 +535,7 @@ function createXPostBudget(options = {}) {
         return null;
       }
     };
-    let result = await runReserve();
-    if (nonNegativeAt(result, 0) === null) result = await runReserve();
+    const result = await runBudgetAttempts(runReserve, 'reserve', reservationId, period.day, request.trace);
     const admitted = nonNegativeAt(result, 0);
     const dailyUsed = nonNegativeAt(result, 1);
     const monthlyUsed = nonNegativeAt(result, 2);
@@ -638,8 +658,7 @@ function createXPostBudget(options = {}) {
         return null;
       }
     };
-    let result = await runSettle();
-    if (integerAt(result, 0) === null) result = await runSettle();
+    const result = await runBudgetAttempts(runSettle, 'settle', reservation.id, reservation.period.day, settlementOptions.trace);
     const settlementCode = integerAt(result, 0);
     const dailyUsed = nonNegativeAt(result, 1);
     const monthlyUsed = nonNegativeAt(result, 2);
@@ -689,6 +708,7 @@ function createXPostBudget(options = {}) {
   async function withReturnedPosts(request = {}) {
     if (typeof request.execute !== 'function') throw new Error('X Post budget requires execute');
     const admission = await reserve(request);
+    request.trace?.('admission', { result: admission.allowed ? 'allowed' : admission.reason });
     if (!admission.allowed) {
       if (admission.reason !== 'pending_receipt') return admission;
       let receipt;
@@ -724,6 +744,7 @@ function createXPostBudget(options = {}) {
     try {
       result = await request.execute(admission, issueXPostBudgetAdmission());
     } catch (error) {
+      request.trace?.('settlement', { result: 'skipped_request_failed' });
       await releaseReceiptInflight(admission.reservation);
       if (error && typeof error === 'object') error.xPostBudgetStatus = admission.status;
       throw error;
@@ -743,6 +764,7 @@ function createXPostBudget(options = {}) {
       else if (body.data == null && Array.isArray(body.errors) && body.errors.length > 0) returnedPosts = 0;
     }
     if (returnedPosts == null || returnedPosts > admission.reservation.reservedPosts) {
+      request.trace?.('settlement', { result: 'unsettled_response' });
       await releaseReceiptInflight(admission.reservation);
       return {
         allowed: true,
@@ -762,8 +784,9 @@ function createXPostBudget(options = {}) {
       }
     }
     const settlement = await settle(admission.reservation, returnedPosts, receipt, {
-      discardReceipt: !responseOk,
+      discardReceipt: !responseOk, trace: request.trace,
     });
+    request.trace?.('settlement', { result: settlement.settled ? 'settled' : settlement.reason || 'failed', returnedPosts });
     if (!settlement.settled) await releaseReceiptInflight(admission.reservation);
     return {
       allowed: true,
