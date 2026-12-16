@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { it, type TestContext } from 'node:test';
+import { DigestLifecycle, traceDigestGateway } from '../server/worldmonitor/news/v1/digest-lifecycle';
+import { getUsageScope, runWithUsageScope } from '../server/_shared/usage';
+
+const req = new Request('https://example.org/api/news/v1/list-feed-digest?lang=private');
+function observe(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const logs: string[] = [];
+  t.mock.method(console, 'info', (line: string) => logs.push(line));
+  const tasks: Promise<unknown>[] = [];
+  return {
+    ctx: { waitUntil(p: Promise<unknown>) { tasks.push(p); } },
+    tasks,
+    events: () => logs.map(line => {
+      assert.ok(line.startsWith('[digest-lifecycle] '));
+      assert.doesNotMatch(line, /private/);
+      return JSON.parse(line.slice(line.indexOf(' ') + 1));
+    }),
+  };
+}
+
+it('returns the same response before background work settles and tracks each original promise', async t => {
+  const { ctx, tasks, events } = observe(t);
+  const response = new Response('ok');
+  const probe = Promise.withResolvers<void>();
+  const refresh = Promise.withResolvers<void>();
+  const gateway = traceDigestGateway(async (_, scope) => {
+    assert.ok(scope instanceof DigestLifecycle);
+    return runWithUsageScope({ ctx: scope, requestId: 'private', customerId: null, route: 'digest', tier: 0 }, async () => {
+      const trace = getUsageScope()?.ctx;
+      assert.ok(trace instanceof DigestLifecycle);
+      trace.mark('feeds');
+      trace.mark('adoption');
+      trace.waitUntil(probe.promise, 'probe');
+      trace.waitUntil(refresh.promise, 'refresh');
+      trace.waitUntil(Promise.resolve(), 'retention');
+      return response;
+    });
+  });
+  assert.equal(await gateway(req, ctx), response);
+  assert.equal(tasks[0], probe.promise);
+  assert.equal(tasks[1], refresh.promise);
+  assert.equal(tasks.length, 3);
+  assert.equal(events()[0].status, 200);
+  assert.deepEqual(Object.keys(events()[0].stage_start_ms), ['feeds', 'adoption']);
+  probe.reject(new Error('private'));
+  await assert.rejects(tasks[0]!, /private/);
+  t.mock.timers.tick(30_000);
+  assert.deepEqual(events()[1].pending, { probe: 0, refresh: 1, retention: 0, other: 0 });
+  refresh.resolve();
+  await refresh.promise;
+  assert.deepEqual(events().map(e => e.event), ['gateway', 'slow', 'drained']);
+});
+
+it('snapshots a stuck dispatch independently of concurrent fast hits and propagates errors', async t => {
+  const { ctx, events } = observe(t);
+  const pending = Promise.withResolvers<Response>();
+  const slow = traceDigestGateway(async (_, trace) => {
+    assert.ok(trace instanceof DigestLifecycle);
+    trace.mark('feeds');
+    return pending.promise;
+  })(req, ctx);
+  await traceDigestGateway(async (_, trace) => {
+    trace?.waitUntil(Promise.resolve());
+    return new Response();
+  })(req, ctx);
+  t.mock.timers.tick(30_000);
+  assert.equal(events().length, 1);
+  assert.equal(events()[0].event, 'slow');
+  assert.equal(events()[0].status, undefined);
+  pending.reject(new Error('private'));
+  await assert.rejects(slow, /private/);
+  assert.equal(events()[1].status, 0);
+});
+
+it('leaves other routes and absent contexts alone and clears the timer on a failed response', async t => {
+  const { ctx, events } = observe(t);
+  const gateway = traceDigestGateway(async (request, context) => {
+    if (request !== req) assert.equal(context, ctx);
+    return new Response(null, { status: 503 });
+  });
+  await gateway(new Request('https://example.org/api/news/v1/other'), ctx);
+  await gateway(req);
+  assert.equal(events().length, 0);
+  await gateway(req, ctx);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(events().map(e => e.status), [503]);
+});
+
+it('keeps the original slow deadline for work registered after finish or drain', async t => {
+  const { ctx, events } = observe(t);
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const trace = new DigestLifecycle(ctx);
+  trace.finish(200);
+  const early = Promise.withResolvers<void>();
+  trace.waitUntil(early.promise, 'probe');
+  early.resolve();
+  await early.promise;
+  now = 12_000;
+  t.mock.timers.tick(now);
+  const late = Promise.withResolvers<void>();
+  trace.waitUntil(late.promise, 'refresh');
+  t.mock.timers.tick(17_999);
+  assert.equal(events().length, 0);
+  now = 30_000;
+  t.mock.timers.tick(1);
+  assert.equal(events().length, 1);
+  assert.equal(events()[0].event, 'slow');
+  assert.equal(events()[0].pending.refresh, 1);
+  late.resolve();
+  await late.promise;
+  const extra = Promise.withResolvers<void>();
+  trace.waitUntil(extra.promise);
+  t.mock.timers.tick(30_000);
+  assert.equal(events().filter(e => e.event === 'slow').length, 1);
+  extra.resolve();
+  await extra.promise;
+});

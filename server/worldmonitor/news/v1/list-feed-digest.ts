@@ -52,6 +52,7 @@ import {
   parseFeedReportsForRetention,
 } from './_report-retention';
 import { markNoCacheResponse, setResponseHeader } from '../../../_shared/response-headers';
+import { DigestLifecycle } from './digest-lifecycle';
 import { getUsageScope } from '../../../_shared/usage';
 import { sha256Hex } from '../../../_shared/hash';
 import { CHROME_UA } from '../../../_shared/constants';
@@ -1340,7 +1341,8 @@ async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: 
 function scheduleEuPublicSafetyRetention(xml: string, feedUrl: string, nowMs: number): void {
   const task = retainEuPublicSafetyReports(xml, feedUrl, nowMs);
   const ctx = getUsageScope()?.ctx;
-  if (ctx) ctx.waitUntil(task);
+  if (ctx instanceof DigestLifecycle) ctx.waitUntil(task, 'retention');
+  else if (ctx) ctx.waitUntil(task);
   else void task;
 }
 
@@ -1704,13 +1706,15 @@ function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
   feedProbes.add(probe);
   void probe.finally(() => feedProbes.delete(probe));
   const ctx = getUsageScope()?.ctx;
-  if (ctx) ctx.waitUntil(probe);
+  if (ctx instanceof DigestLifecycle) ctx.waitUntil(probe, 'probe');
+  else if (ctx) ctx.waitUntil(probe);
 }
 
 function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult): void {
   const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, cached)).catch(() => 'failed' as const);
   const ctx = getUsageScope()?.ctx;
-  if (ctx) ctx.waitUntil(refresh);
+  if (ctx instanceof DigestLifecycle) ctx.waitUntil(refresh, 'refresh');
+  else if (ctx) ctx.waitUntil(refresh);
   else void refresh;
 }
 
@@ -3054,6 +3058,11 @@ export function sliceDigestCategory(digest: ListFeedDigestResponse, category: st
   };
 }
 
+function digestTrace(): DigestLifecycle | undefined {
+  const ctx = getUsageScope()?.ctx;
+  return ctx instanceof DigestLifecycle ? ctx : undefined;
+}
+
 export async function listFeedDigest(
   ctx: ServerContext,
   req: ListFeedDigestRequest,
@@ -3062,7 +3071,10 @@ export async function listFeedDigest(
   if (category !== '' && (typeof category !== 'string' || !DIGEST_CATEGORY_PATTERN.test(category))) {
     throw new ValidationError([{ field: 'category', description: 'must be a digest category name' }]);
   }
+  const trace = digestTrace();
+  trace?.mark('handler');
   const digest = await listWholeFeedDigest(ctx, req);
+  trace?.mark('served');
   return category ? sliceDigestCategory(digest, category) : digest;
 }
 
@@ -3198,6 +3210,7 @@ async function listWholeFeedDigest(
     // Start the large body read only after degradation is known. It overlaps
     // attempt recovery and the already-running revocation read without adding
     // ~126KB of Redis I/O to every healthy/cache-hit request.
+    digestTrace()?.mark('fallback');
     const degradedSnapshotPromise = readAcceptedSnapshot<ListFeedDigestResponse>(variant, lang);
     const fallbackAttempt = Object.freeze({ at: attemptedAt, reason: fallbackReason });
     const attempt = knownAttempt ?? await settleBeforeDeadline(
@@ -3267,6 +3280,7 @@ async function listWholeFeedDigest(
           leaderSlot = beginDigestAttempt(variant, lang, attemptedAt);
           try {
             const result = await buildDigest(variant, lang, (await revokedPromise).urls);
+            digestTrace()?.mark('built');
             const totalItems = Object.values(result.categories).reduce((sum, b) => sum + b.items.length, 0);
             if (totalItems > 0) {
               leaderSlot = finishSuccessfulDigestAttempt(variant, lang, leaderSlot);
@@ -3306,6 +3320,7 @@ async function listWholeFeedDigest(
           cachePositiveResult: false,
           onPositiveResult: async (result) => {
             if (Date.now() - requestStart <= PUBLISH_DEADLINE_CUTOFF_MS) {
+              digestTrace()?.mark('publish');
               const publication = await settleBeforeDeadline(
                 publishAcceptedSnapshot(variant, lang, result, digestCacheKey, digestGateProfile(variant)),
                 responseDeadlineAt,
@@ -4581,6 +4596,8 @@ async function buildDigest(
   const feedCapDrops = new Map<string, number>();
   const categories: Record<string, CategoryBucket> = {};
   const digestStartedAt = Date.now();
+  const trace = digestTrace();
+  trace?.mark('feeds');
 
   const deadlineController = new AbortController();
   const deadlineTimeout = setTimeout(() => deadlineController.abort(), OVERALL_DEADLINE_MS);
@@ -4716,6 +4733,7 @@ async function buildDigest(
     // signal and the BREAKING/DEVELOPING phase tracker. Singleton
     // clusters hash exactly as before, so story:track keys for
     // uncorroborated stories are unchanged.
+    trace?.mark('identity');
     const identityByItem = await assignStoryIdentity(allItems, normalizeTitle, sha256Hex);
 
     // #4924 review P1: adopt a LIVE canonical before assigning hashes.
@@ -4763,11 +4781,13 @@ async function buildDigest(
     // is the wrong side of Upstash's 1000-command cap. readAdoptionState keeps
     // both reads for a hash in one atomic MULTI/EXEC call, validates the whole
     // response before applying either map, and enforces one digest deadline.
+    trace?.mark('adoption');
     const adoptionState = await readAdoptionState(
       memberHashes,
       freshnessCutoff,
       digestStartedAt + ADOPTION_DEADLINE_MS,
     );
+    trace?.mark('merge');
     const { aliasTargetByHash: adoptionAliases, trackFirstSeenByHash: adoptionTracks } = adoptionState;
     for (const [hash, target] of adoptionAliases) aliasTargetByHash.set(hash, target);
     for (const [hash, firstSeen] of adoptionTracks) trackFirstSeenByHash.set(hash, firstSeen);
@@ -4830,6 +4850,7 @@ async function buildDigest(
     // Enrich ALL items with the AI classification cache BEFORE scoring so that
     // importanceScore uses the final (post-LLM) threat level, and truncation
     // discards items based on their true score.
+    trace?.mark('enrichment');
     await enrichWithAiCache(allItems, lang);
 
     const entityCorroborationSignals = computeEntityCorroborationSignals(allItems);
@@ -4924,6 +4945,7 @@ async function buildDigest(
     // produce accurate, current StoryMeta without a second Redis round-trip.
     const uniqueHashes = [...new Set(titleHashes)];
     const unreadTracks = new Set<string>();
+    trace?.mark('tracks');
     const storyTracks = await readStoryTracks(uniqueHashes, storyTrackingDeadlineAt, unreadTracks)
       .catch(() => {
         for (const hash of uniqueHashes) unreadTracks.add(hash);
@@ -4942,6 +4964,7 @@ async function buildDigest(
     // Headline history for Cmd+K. Runs alongside the tracking writes below
     // (disjoint keys) under the same deadline, and is settled before the
     // response is assembled so the isolate cannot be frozen mid-write.
+    trace?.mark('writes');
     const headlineHistoryWrite = recordServedHeadlines(allSliced, variant, lang, storyTrackingDeadlineAt);
 
     // Record changes before persisting the new labels: a story whose entry
@@ -5025,6 +5048,7 @@ async function buildDigest(
     if (VARIANT_FEEDS[variant] && DIGEST_LANGUAGES.has(lang)) {
       // #4927 review P2: awaited — a fire-and-forget write can be killed
       // when the response finishes before the side write lands.
+      trace?.mark('coverage');
       await writeCoverageLedger(
         `news:coverage-ledger:v1:${variant}:${lang}`,
         ledger,
