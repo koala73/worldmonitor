@@ -74,6 +74,8 @@ it('excludes court dates and proposed openings without losing current incidents'
   const proposal = 'Lyon. Ce projet pourrait voir le jour au musée';
   const history = 'Le bâtiment avait été évacué en 2024 après un incendie.';
   for (const past of ['Le bâtiment a été évacué ce matin du 15 décembre 2024.',
+    'Le musée a été évacué puis reconstruit en 2024.',
+    'Le musée érigé en 1921 a été évacué puis reconstruit le 15 décembre 2024.',
     'Le musée agrandi en 2023 a été évacué ce matin du 15 décembre 2024.',
     'En 2024, le musée a été évacué ce matin après un incendie.']) {
     assert.equal(classify(proposal, past).inclusion.included, false, past);
@@ -82,6 +84,8 @@ it('excludes court dates and proposed openings without losing current incidents'
   for (const summary of [
     'Le musée agrandi en 2024 a été évacué ce matin.',
     'Le musée reconstruit en 2024 a été évacué ce matin.',
+    'Le musée érigé en 1921 a été évacué ce matin.',
+    'Évacuation du musée construit en 1921 ce matin.',
     'La salle reconstruite le 15 décembre 2024 a été évacuée ce matin.',
   ]) {
     const current = classify(proposal, summary);

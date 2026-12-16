@@ -56,7 +56,7 @@ const FRENCH_FULL_DATE_RE =
   /\b\d{1,2}\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+((?:19|20)\d{2})\b/;
 
 const BUILDING_DATE_RE = new RegExp(
-  String.raw`\b(?:(?:re)?construit|inaugure|renove|agrandi|bati|ouvert)e?s? (?:en (?:19|20)\d{2}\b|le ${FRENCH_FULL_DATE_RE.source})`, 'g',
+  String.raw`\b(?:(?:re)?construit|inaugure|renove|agrandi|bati|erige|ouvert)e?s? (?:en (?:19|20)\d{2}\b|le ${FRENCH_FULL_DATE_RE.source})`, 'g',
 );
 
 // Apply these to headlines only. Excerpts often describe a previous event.
@@ -553,8 +553,12 @@ export function classifyReport(
   const proposedOpening = incidentClass === 'unknown' &&
     /\b(?:projet .{0,40}pourrait voir le jour|pourrait ouvrir ses portes)\b/.test(normText);
   const impactText = proposedOpening ? normText.split(/[.!?;]+/).filter(sentence => {
-    // Ignore building dates only. "Ce matin" can itself refer to a dated event.
-    const eventText = sentence.replace(BUILDING_DATE_RE, ' ');
+    // Later work can date the evacuation itself ("évacué puis reconstruit en 2024").
+    // Still ignore dates describing the venue in "évacuation du musée construit en 1921".
+    const evacuation = sentence.search(/\b(?:evacuee?s?|evacuation)\b/);
+    const sequence = evacuation < 0 ? -1 : sentence.slice(evacuation).search(/\b(?:puis|ensuite|avant de|avant d)\b/);
+    const cutoff = sequence < 0 ? sentence.length : evacuation + sequence;
+    const eventText = sentence.slice(0, cutoff).replace(BUILDING_DATE_RE, ' ') + sentence.slice(cutoff);
     const year = eventText.match(/\ben ((?:19|20)\d{2})\b/);
     return !(year && Number(year[1]) < new Date(nowMs).getUTCFullYear()) &&
       !/\b(?:avait|avaient) ete evacuee?s?\b/.test(eventText) && !isFrenchRetrospective(eventText, nowMs);
