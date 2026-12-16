@@ -713,6 +713,31 @@ function resolvePipelineTimeoutMs(timeoutMs?: number): number {
 }
 
 /**
+ * What a failed multi-command request was doing, for its warning line. Callers
+ * see only `[]`. No keys, arguments, values or reply text: an EVAL is named by its script
+ * length. `elapsed_ms` well above `timeout_ms` means the worker was too busy to
+ * run the timer; close to it means the reply had not arrived.
+ */
+function pipelineFailureDetail(
+  err: unknown,
+  commands: RedisPipelineCommand[],
+  startedAt: number,
+  timeoutMs: number,
+  phase: 'headers' | 'body',
+): string {
+  const ops = new Map<string, number>();
+  for (const [name, script] of commands) {
+    const op = String(name).toUpperCase();
+    const label = op === 'EVAL' ? `EVAL[${String(script).length}]` : op;
+    ops.set(label, (ops.get(label) ?? 0) + 1);
+  }
+  const summary = [...ops].map(([op, count]) => `${op}x${count}`).join(',');
+  // A JSON SyntaxError message quotes the reply.
+  const reason = err instanceof SyntaxError ? 'invalid JSON response' : errMsg(err);
+  return `${reason} phase=${phase} elapsed_ms=${Math.round(performance.now() - startedAt)} timeout_ms=${timeoutMs} ops=${summary}`;
+}
+
+/**
  * Execute allowlisted Redis commands through Upstash's pipeline endpoint.
  *
  * `timeoutMs` can tighten, but never extend, the shared pipeline timeout. It
@@ -732,6 +757,9 @@ export async function runRedisPipeline(
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return [];
 
+  const requestTimeoutMs = resolvePipelineTimeoutMs(timeoutMs);
+  const startedAt = performance.now();
+  let phase: 'headers' | 'body' = 'headers';
   try {
     const response = await fetch(`${url}/pipeline`, {
       method: 'POST',
@@ -740,15 +768,18 @@ export async function runRedisPipeline(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: AbortSignal.timeout(resolvePipelineTimeoutMs(timeoutMs)),
+      signal: AbortSignal.timeout(requestTimeoutMs),
     });
+    phase = 'body';
     if (!response.ok) {
       console.warn(`[redis] runRedisPipeline HTTP ${response.status}`);
       return [];
     }
     return (await response.json()) as RedisCommandResult[];
   } catch (err) {
-    console.warn('[redis] runRedisPipeline failed:', errMsg(err));
+    // sentry-coverage-ok: callers treat an empty result as a failed pipeline and
+    // report it where it matters. Hundreds of these a day would flood Sentry.
+    console.warn('[redis] runRedisPipeline failed:', pipelineFailureDetail(err, commands, startedAt, requestTimeoutMs, phase));
     return [];
   }
 }
@@ -769,6 +800,9 @@ export async function runRedisTransaction(
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return [];
 
+  const requestTimeoutMs = resolvePipelineTimeoutMs(timeoutMs);
+  const startedAt = performance.now();
+  let phase: 'headers' | 'body' = 'headers';
   try {
     const response = await fetch(`${url}/multi-exec`, {
       method: 'POST',
@@ -778,13 +812,14 @@ export async function runRedisTransaction(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: AbortSignal.timeout(resolvePipelineTimeoutMs(timeoutMs)),
+      signal: AbortSignal.timeout(requestTimeoutMs),
     });
+    phase = 'body';
     if (!response.ok) {
       console.warn(`[redis] runRedisTransaction HTTP ${response.status}`);
       return [];
     }
-    const data = (await response.json().catch(() => null)) as RedisCommandResult[] | null;
+    const data = (await response.json()) as RedisCommandResult[] | null;
     if (!Array.isArray(data)) {
       console.warn('[redis] runRedisTransaction returned an invalid response');
       return [];
@@ -793,7 +828,7 @@ export async function runRedisTransaction(
   } catch (err) {
     // sentry-coverage-ok: callers treat an empty result as an unconfirmed
     // transaction and preserve the previous cache generation.
-    console.warn('[redis] runRedisTransaction failed:', errMsg(err));
+    console.warn('[redis] runRedisTransaction failed:', pipelineFailureDetail(err, commands, startedAt, requestTimeoutMs, phase));
     return [];
   }
 }
