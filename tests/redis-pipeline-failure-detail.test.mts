@@ -39,3 +39,22 @@ for (const [name, run] of [['runRedisPipeline', runRedisPipeline], ['runRedisTra
     });
   }
 }
+
+for (const [name, run] of [['runRedisPipeline', runRedisPipeline], ['runRedisTransaction', runRedisTransaction]] as const) {
+  it(`${name} does not log response text when the reply is not JSON`, async (t) => {
+    const env = process.env;
+    process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'token' };
+    delete process.env.LOCAL_API_MODE;
+    t.after(() => { process.env = env; });
+    const warnings: string[] = [];
+    t.mock.method(console, 'warn', (...args: unknown[]) => { warnings.push(args.join(' ')); });
+    t.mock.method(globalThis, 'fetch', async () => new Response('secret reply'));
+
+    assert.deepEqual(await run([['GET', SECRET]], true), []);
+
+    // V8 quotes the rejected input in its SyntaxError message.
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, new RegExp(`^\\[redis\\] ${name} failed: invalid JSON response phase=body `));
+    assert.doesNotMatch(warnings[0]!, /secret/);
+  });
+}

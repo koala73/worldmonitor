@@ -714,11 +714,12 @@ function resolvePipelineTimeoutMs(timeoutMs?: number): number {
 
 /**
  * What a failed multi-command request was doing, for its warning line. Callers
- * see only `[]`. No keys, arguments or values: an EVAL is named by its script
+ * see only `[]`. No keys, arguments, values or reply text: an EVAL is named by its script
  * length. `elapsed_ms` well above `timeout_ms` means the worker was too busy to
  * run the timer; close to it means the reply had not arrived.
  */
 function pipelineFailureDetail(
+  err: unknown,
   commands: RedisPipelineCommand[],
   startedAt: number,
   timeoutMs: number,
@@ -731,7 +732,9 @@ function pipelineFailureDetail(
     ops.set(label, (ops.get(label) ?? 0) + 1);
   }
   const summary = [...ops].map(([op, count]) => `${op}x${count}`).join(',');
-  return `phase=${phase} elapsed_ms=${Math.round(performance.now() - startedAt)} timeout_ms=${timeoutMs} ops=${summary}`;
+  // A JSON SyntaxError message quotes the reply.
+  const reason = err instanceof SyntaxError ? 'invalid JSON response' : errMsg(err);
+  return `${reason} phase=${phase} elapsed_ms=${Math.round(performance.now() - startedAt)} timeout_ms=${timeoutMs} ops=${summary}`;
 }
 
 /**
@@ -776,7 +779,7 @@ export async function runRedisPipeline(
   } catch (err) {
     // sentry-coverage-ok: callers treat an empty result as a failed pipeline and
     // report it where it matters. Hundreds of these a day would flood Sentry.
-    console.warn(`[redis] runRedisPipeline failed: ${errMsg(err)}`, pipelineFailureDetail(commands, startedAt, requestTimeoutMs, phase));
+    console.warn('[redis] runRedisPipeline failed:', pipelineFailureDetail(err, commands, startedAt, requestTimeoutMs, phase));
     return [];
   }
 }
@@ -825,7 +828,7 @@ export async function runRedisTransaction(
   } catch (err) {
     // sentry-coverage-ok: callers treat an empty result as an unconfirmed
     // transaction and preserve the previous cache generation.
-    console.warn(`[redis] runRedisTransaction failed: ${errMsg(err)}`, pipelineFailureDetail(commands, startedAt, requestTimeoutMs, phase));
+    console.warn('[redis] runRedisTransaction failed:', pipelineFailureDetail(err, commands, startedAt, requestTimeoutMs, phase));
     return [];
   }
 }
