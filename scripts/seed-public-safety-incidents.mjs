@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { register } from 'tsx/esm/api';
 import { getRedisCredentials, loadEnvFile, publishFencedPair, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { runFranceShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
 import { frenchLocality, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
@@ -248,7 +249,7 @@ function locateReport(report) {
   return base;
 }
 
-export async function produceIncidents(read, now = Date.now()) {
+export async function produceIncidents(read, now = Date.now(), onClassified = undefined) {
   const summary = unwrapEnvelope(await read('GET', PREFIX + ':last-run')).data;
   if (!summary?.sources?.some(source => source.status === 'ok') || !Number.isFinite(summary.finishedAt)
     || now - summary.finishedAt > 90 * 60_000) throw new Error('Missing or stale retained report run');
@@ -307,6 +308,7 @@ export async function produceIncidents(read, now = Date.now()) {
     }
   }
   result.store.contentBySource = Object.fromEntries(newest);
+  onClassified?.(reports, results);
   return result;
 }
 
@@ -318,7 +320,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   loadEnvFile(import.meta.url);
   const { url, token } = getRedisCredentials();
   const read = async (...args) => (await withRetry(() => redisCommand(url, token, args))).result;
-  await runSeed('incidents', 'public-safety', STORE_KEY, () => produceIncidents(read), {
+  const trial = shadowTrial(process.env.FRANCE_JEV_SHADOW_START_UTC);
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (process.env.FRANCE_JEV_SHADOW_START_UTC && (!trial || !apiKey)) {
+    console.warn('[incidents] Jev shadow disabled: check UTC start and OpenRouter credentials');
+  }
+  // Keep inputs outside the published store, reconcile state and seed metadata.
+  let shadowBatch;
+  const capture = trial && apiKey && Date.now() >= trial.start && Date.now() < trial.end
+    ? (reports, results) => { shadowBatch = { reports, results }; } : undefined;
+  await runSeed('incidents', 'public-safety', STORE_KEY, () => produceIncidents(read, Date.now(), capture), {
     ttlSeconds: TTL_SECONDS, maxStaleMin: 90, extendTtlOnFailure: false,
     sourceVersion: 'public-safety-v1', schemaVersion: 1,
     publishTransform: result => result.store,
@@ -327,6 +338,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     publishAtomically: publishIncidentSnapshot,
     afterFreshness: async () => {
       await withRetry(() => redisCommand(url, token, ['SET', 'seed-activated:incidents:public-safety', '1']));
+      if (shadowBatch) {
+        const redis = async (...args) => (await redisCommand(url, token, args, { timeoutMs: 2500 })).result;
+        const stats = await runFranceShadow({ ...shadowBatch, redis, trial, apiKey });
+        if (stats) console.log('[incidents] Jev shadow', stats);
+      }
     },
   });
 }
