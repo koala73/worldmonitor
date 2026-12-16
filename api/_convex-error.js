@@ -22,7 +22,8 @@
  * optional whitespace a non-default serializer may emit after the colon
  * (`"code": "X"`). Convex's runtime uses `JSON.stringify` (no spaces) today, so
  * this is defensive — it keeps the whole platform-code family
- * (ServiceUnavailable / InternalServerError / WorkerOverloaded / Unauthenticated)
+ * (ServiceUnavailable / InternalServerError / WorkerOverloaded / Unauthenticated /
+ * AuthProviderDiscoveryFailed)
  * from sharing a brittle no-whitespace assumption that would break them all at
  * once if an intermediary ever re-serialized the body. The `code` values are
  * fixed internal literals (no regex metacharacters), so interpolation is safe.
@@ -54,6 +55,21 @@ export function isOpaqueConvexServerError(msg) {
 }
 
 /**
+ * Match the plain-text body Cloudflare returns when it cannot reach the Convex
+ * deployment: 520-527, 502, and 1001 (DNS resolution failed). The last two were
+ * seen in production (WORLDMONITOR-PG). Other codes stay unclassified.
+ *
+ * Shared by response classification and Sentry tagging, like
+ * {@link isOpaqueConvexServerError}.
+ *
+ * @param {string} msg
+ * @returns {boolean}
+ */
+export function isCloudflareEdgeError(msg) {
+  return /error code:\s*(?:52[0-7]|502|1001)\b/i.test(msg);
+}
+
+/**
  * Extract the named-error `kind` from a Convex client throw. Prefers the
  * structured `err.data.kind` (server-side `ConvexError({ kind, ... })`),
  * falls back to substring-matching the legacy string-data error message
@@ -80,6 +96,12 @@ export function extractConvexErrorKind(err, msg) {
   // response with Retry-After so clients back off rather than treating
   // it as a permanent 500.
   if (hasConvexCode(msg, 'ServiceUnavailable')) return 'SERVICE_UNAVAILABLE';
+  // Convex could not fetch Clerk's OIDC discovery document, so it never judged
+  // the token. That is an outage to retry, not a 401. Checked before the
+  // substring matches below because the message embeds the body Clerk's host
+  // returned. WORLDMONITOR-1M7: this was a 500, which the client does not retry.
+  // Sentry tags it `convex_auth_discovery_failed`.
+  if (hasConvexCode(msg, 'AuthProviderDiscoveryFailed')) return 'SERVICE_UNAVAILABLE';
   // Client-side fetch timeout (AbortSignal.timeout fires) — Convex stalled
   // long enough that we aborted before Vercel's 25s edge wall-clock could
   // kill the function with a generic 500. Same remediation as the platform
@@ -112,16 +134,16 @@ export function extractConvexErrorKind(err, msg) {
   // Sentry's classifier tags these as `transport_network` so they're queryable
   // separately from genuine Convex 503s.
   if (/Network connection lost/i.test(msg)) return 'SERVICE_UNAVAILABLE';
-  // Cloudflare edge errors (520-527) fronting the Convex deployment: a
+  // Cloudflare edge errors (520-527, 502, 1001) fronting the Convex deployment: a
   // transient origin/connection failure where Cloudflare returns a text/HTML
-  // body containing `error code: 52x` instead of a JSON Convex response. The
+  // body containing `error code: N` instead of a JSON Convex response. The
   // HTTP client surfaces this as `Error('error code: 520...')` — `.data` is
   // undefined (the request never reached Convex's runtime). Same transient
   // retry-with-back-off remediation as the platform 503. WORLDMONITOR-PG: was
   // falling through to the 'unknown' error_shape bucket at error level instead
   // of 503 + Retry-After. Sentry's classifier tags these `transport_cloudflare`
   // so they stay queryable apart from genuine Convex platform 5xx.
-  if (/error code:\s*52[0-7]\b/i.test(msg)) return 'SERVICE_UNAVAILABLE';
+  if (isCloudflareEdgeError(msg)) return 'SERVICE_UNAVAILABLE';
   // Convex platform-level 401: when Clerk's OIDC token fails Convex's own
   // verification (token expired between our edge's `validateBearerToken`
   // and Convex's check, or Clerk JWKS rotated), the SDK surfaces a JSON
