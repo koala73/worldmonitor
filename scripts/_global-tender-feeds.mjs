@@ -178,10 +178,11 @@ export async function fetchSouthAfrica({ now = Date.now(), fetchJsonFn } = {}) {
       }), { maxRetries: 2 });
     } catch (error) {
       // Some releases make every page that holds them answer HTTP 500, retries
-      // included. Skip that page; stop on any other failure.
+      // included. Skip that page. Any other failure rejects the read, so the
+      // merge keeps last-good records instead of a partial page.
       failure ??= error;
-      if (error?.status === 500) continue;
-      break;
+      if (error?.status !== 500) throw failure;
+      continue;
     }
     const pageReleases = rows(payload?.releases, 'releases');
     releases.push(...pageReleases);

@@ -420,13 +420,16 @@ test('South Africa skips a page that keeps answering HTTP 500 and reads the next
   assert.equal(result.records.length, 1);
 });
 
-test('South Africa keeps notices already read when a later page fails', async () => {
-  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
-    if (new URL(url).searchParams.get('PageNumber') !== '1') throw new Error('fetch failed');
+test('South Africa keeps notices already read past an HTTP 500 page but rejects on any other page failure', async () => {
+  const readWithSecondPageFailing = (error) => fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    if (new URL(url).searchParams.get('PageNumber') !== '1') throw error;
     return { releases: Array.from({ length: 100 }, (_, i) => release({ ocid: `n-${i}`,
       tender: { ...release().tender, id: `n-${i}`, ...(i ? { tenderPeriod: { endDate: '2026-10-01T00:00:00Z' } } : {}) } })) };
   } });
-  assert.equal(result.records.length, 1);
+  const skipped = await readWithSecondPageFailing(Object.assign(new Error('HTTP 500'), { status: 500 }));
+  assert.equal(skipped.records.length, 1);
+  // A rejection lets the merge retain last-good records instead of replacing them with a partial read.
+  await assert.rejects(readWithSecondPageFailing(new Error('fetch failed')), /fetch failed/);
 });
 
 test('South Africa fails when no page yields an open notice and a page failed', async () => {
