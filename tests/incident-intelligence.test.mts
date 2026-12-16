@@ -761,14 +761,17 @@ describe('incident geolocation with explicit precision and uncertainty (#12535)'
 });
 
 describe('incident identity, deduplication, lifecycle, merge/split, and persistence (#12535)', () => {
-  it('applies official resolutions even when the update describes job cuts', () => {
+  for (const title of [
+    'Fermeture du site : 90 emplois seront supprimés',
+    'Fermeture du site : 90 emplois seront supprimés, le responsable sera jugé en janvier',
+  ]) it('applies an official resolution despite the headline ' + title, () => {
     const tracker = new IncidentTracker();
     const fire = tracker.ingestReport(makeReport({
       reportId: 'fire', source: 'Prefecture', title: 'Industrial fire in Paris',
     })).incident!;
     const update = makeReport({
       reportId: 'resolved', source: 'Prefecture', language: 'fr', targetIncidentId: fire.id,
-      title: 'Fermeture du site : 90 emplois seront supprimés', lifecycleHint: 'resolved',
+      title, lifecycleHint: 'resolved',
       publishedAt: BASE_TIME + HOUR, ingestedAt: BASE_TIME + HOUR,
     });
     tracker.ingestReport(update);

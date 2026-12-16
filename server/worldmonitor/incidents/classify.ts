@@ -57,17 +57,18 @@ const FRENCH_FULL_DATE_RE = new RegExp(String.raw`\b\d{1,2}\s+${FRENCH_MONTH.sou
 const FRENCH_TRIAL_MONTH_RE = new RegExp(String.raw`\bser(?:a|ont) jugee?s? en ${FRENCH_MONTH.source}\b`);
 
 const RECENT_TIME_RE = /\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/;
+const EVENT_NOUN_RE = /\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage)\b/;
 const RECENT_EVENT_RE = new RegExp(
-  String.raw`\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage) (?:de |d'|survenue?s? |commis(?:es?)? )?` +
-  RECENT_TIME_RE.source,
+  EVENT_NOUN_RE.source + / (?:de |d'|survenue?s? |commis(?:es?)? )?/.source + RECENT_TIME_RE.source + '|' +
+  RECENT_TIME_RE.source + /(?: matin| soir)?,? (?:une? |des |l')?/.source + EVENT_NOUN_RE.source,
 );
-const FRENCH_OUTAGE_RE = /\b(?:panne|privee?s? (?:de courant|d'electricite))\b/;
+const FRENCH_OUTAGE_RE = /\b(?:panne|privee?s? (?:de courant|d'electricite)|sans (?:electricite|courant))\b/;
+const SERVICE_CLOSURE_RE =
+  /\b(?:ecoles?|lycees?|colleges?|hopital|hopitaux|gares?|routes?|mairies?|tribunaux|tribunal)(?: (?:du|de la|des) [a-z'-]+)? (?:est|sont|reste|restent) (?:fermee?s?|inaccessibles?)\b/;
 
 function isFrenchTrialFollowup(title: string): boolean {
-  const trial = FRENCH_TRIAL_MONTH_RE.exec(title);
-  if (!trial || RECENT_TIME_RE.test(title.slice(0, trial.index))) return false;
-  // After the trial date, require a time attached to the event, not the announcement.
-  return !RECENT_EVENT_RE.test(title.slice(trial.index + trial[0].length));
+  // On either side of the trial date, a time may refer only to the announcement.
+  return FRENCH_TRIAL_MONTH_RE.test(title) && !RECENT_EVENT_RE.test(title);
 }
 
 const BUILDING_DATE_RE = new RegExp(
@@ -606,7 +607,7 @@ export function classifyReport(
   // A tribunal or site in a liquidation story is not a disrupted public service.
   const businessClosure = !targetedLifecycle && /\bfermeture\b/.test(title) &&
     /\b(?:liquidation judiciaire|plan social|emplois? (?:(?:seront|sera) )?supprimes?|fermeture definitive d(?:e |').{0,35}\bassociation)\b/.test(normText) &&
-    !hasHumanImpact(impact) && !FRENCH_OUTAGE_RE.test(normText) &&
+    !hasHumanImpact(impact) && !FRENCH_OUTAGE_RE.test(normText) && !SERVICE_CLOSURE_RE.test(normText) &&
     !/\b(?:incendie|accident|alerte|fuite|evacuation|greve|blocage)\b/.test(normText);
   let inclusion: InclusionDecision;
   if (!validTitle) {
@@ -635,7 +636,7 @@ export function classifyReport(
     hasHistoricalMarker(report.title, nowMs) ||
     (report.translatedTitle ? hasHistoricalMarker(report.translatedTitle, nowMs) : false) ||
     FRENCH_FOLLOWUP_RE.test(title) ||
-    isFrenchTrialFollowup(title) ||
+    (!targetedLifecycle && isFrenchTrialFollowup(title)) ||
     isFrenchRetrospective(title.split(/[;!?]/, 1)[0]!, nowMs) ||
     (!/\b(?:alerte|vigilance|en cours|aujourd'hui|warning|today|ongoing)\b/.test(normalizeIncidentText(report.title)) &&
       [report.summary, report.translatedTitle, report.translatedSummary].some(text =>
