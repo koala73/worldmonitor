@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { afterEach, test } from 'node:test';
 import { ingestionGaps } from '../scripts/shared/report-retention.mjs';
-import { publishIncidentSnapshot, produceIncidents, RECONCILE_STATE_KEY, STORE_KEY } from '../scripts/seed-public-safety-incidents.mjs';
+import { runFranceShadow, publishIncidentSnapshot, produceIncidents, RECONCILE_STATE_KEY, STORE_KEY } from '../scripts/seed-public-safety-incidents.mjs';
 import { SEED_LOCK_FENCED_PAIR_SCRIPT, SeedLockLostError } from '../scripts/_seed-utils.mjs';
 import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
+import { shadowTrial } from '../scripts/lib/france-jev-shadow.mjs';
+import { readFranceShadow } from '../scripts/report-france-jev-shadow.mjs';
 
 const {
   RedisIncidentDataSource,
@@ -81,6 +84,160 @@ function mockRedisPipeline(t, handler) {
     return Response.json(handler(commands));
   });
 }
+
+test('France shadow observes included and rejected reports without changing the published snapshot', async () => {
+  const trial = shadowTrial('2026-12-13T11:00:00Z');
+  const recent = { ...report, ingestedAt: now, sourcePublishedAt: now };
+  const rows = [
+    recent,
+    { ...recent, reportId: 'business', title: 'Fermeture du site : 90 emplois seront supprimés',
+      rights: { ...recent.rights, snippetAllowed: true, maxSnippetChars: 5 } },
+    { ...recent, reportId: 'revoked', canonicalUrl: 'https://example.org/gone' },
+    { ...recent, reportId: 'restricted', rights: { ...recent.rights, commercialRedistribution: false } },
+    { ...recent, reportId: 'foreign', sourceId: 'EU Civil Protection' },
+    { ...recent, reportId: 'english', language: 'en' },
+    { ...recent, reportId: 'previous', ingestedAt: now - 2 * hour },
+  ];
+  const read = reader(rows, null, ['https://example.org/gone'], { sources: [report.sourceId, 'EU Civil Protection'] });
+  const baseline = await produceIncidents(read, now);
+  let batch;
+  const observed = await produceIncidents(read, now, (reports, results) => { batch = { reports, results }; });
+  const requests = [];
+  const saved = [];
+  const redis = async (cmd, script, count, key, ...args) => {
+    if (cmd === 'SMEMBERS') return [];
+    assert.deepEqual([cmd, count, key], ['EVAL', 1, trial.key]);
+    if (script.includes('HSETNX')) return args.slice(3);
+    saved.push(...args);
+    return 1;
+  };
+  const fetchFn = async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push({ url, body });
+    const choice = body.state.startsWith('Fermeture') ? 'security_threat' : 'none';
+    return Response.json({ answers: { incident: { choice, confidence: 0.8 } }, usage: { cost: 0.00003 } });
+  };
+  const stats = await runFranceShadow({ ...batch, redis, trial, apiKey: 'secret', fetchFn, now: () => now });
+  assert.deepEqual(stats, { reserved: 2, completed: 2 });
+  assert.deepEqual(requests.map(r => r.body.state).sort(), [report.title, rows[1].title + '\nPrivi'].sort());
+  for (const { url, body } of requests) {
+    assert.equal(url, 'https://openrouter.ai/api/v1/decisions');
+    assert.equal(body.model, 'typesafe/jev-1.14');
+    assert.deepEqual(Object.keys(body).sort(), ['model', 'questions', 'state']);
+  }
+  assert.doesNotMatch(JSON.stringify(saved), /secret|Privi|emplois|https:|ouest-france|Paris/);
+  const summary = await readFranceShadow(async () => ['0', saved], trial);
+  assert.equal(summary.compared, 2);
+  assert.equal(summary.jevOnly, 1);
+  assert.equal(summary.rulesOnly, 1);
+  assert.equal(summary.reportedUsd, 0.00006);
+  assert.deepEqual(observed, baseline);
+});
+
+test('France shadow redacts before clipping and hashing and checks revocations at dispatch', async () => {
+  const trial = shadowTrial('2026-12-13T11:00:00Z');
+  const prefix = 'A'.repeat(495);
+  const recent = { ...report, ingestedAt: now, sourcePublishedAt: now,
+    rights: { ...report.rights, snippetAllowed: true, maxSnippetChars: 320 } };
+  const rows = [
+    { ...recent, title: prefix + ' 12 rue Pasteur', permittedSnippet: 'Incendie au 34 avenue Victor Hugo' },
+    { ...recent, reportId: 'split', title: 'Accident au 15', permittedSnippet: 'rue Lafayette' },
+    { ...recent, reportId: 'removed', canonicalUrl: 'https://example.org/removed' },
+  ];
+  let batch;
+  await produceIncidents(reader(rows), now, (reports, results) => { batch = { reports, results }; });
+  assert.equal(batch.reports.length, 3);
+  const sent = [];
+  let saved;
+  const redis = async (cmd, script, _count, _key, ...args) => {
+    if (cmd === 'SMEMBERS') {
+      assert.equal(script, 'news:digest:revoked-urls:v1');
+      return ['https://example.org/removed?utm_source=test'];
+    }
+    if (script.includes('HSETNX')) return args.slice(3);
+    saved = args;
+    return 1;
+  };
+  const fetchFn = async (_url, init) => {
+    sent.push(JSON.parse(init.body).state);
+    return Response.json({ answers: { incident: { choice: 'none' } } });
+  };
+  const stats = await runFranceShadow({ ...batch, trial, redis, apiKey: 'test', fetchFn, now: () => now });
+  assert.deepEqual(stats, { reserved: 2, completed: 2 });
+  assert.deepEqual(sent, [prefix + '\nIncendie au']);
+  assert.ok(saved.includes(createHash('sha256').update(JSON.stringify([report.reportId, sent[0]])).digest('hex')));
+  assert.doesNotMatch(JSON.stringify(saved), /Pasteur|Victor|Lafayette|example.org/);
+  assert.deepEqual((await readFranceShadow(async () => ['0', saved], trial)).errors, { revoked: 1 });
+});
+
+test('France shadow rechecks queued reports and fails closed on invalid or unavailable revocations', async () => {
+  const trial = shadowTrial('2026-12-13T11:00:00Z');
+  const reports = Array.from({ length: 13 }, (_, i) => ({
+    ...report, source: report.sourceId, reportId: String(i), title: String(i), ingestedAt: now, url: report.canonicalUrl,
+  }));
+  const sent = [];
+  let reads = 0;
+  let saved;
+  const redis = async (cmd, script, _count, _key, ...args) => {
+    if (cmd === 'SMEMBERS') {
+      reads++;
+      if (reads === 1) return [];
+      if (reads === 2) return [report.canonicalUrl];
+      if (reads === 3) return [null];
+      throw new Error('private');
+    }
+    if (script.includes('HSETNX')) return args.slice(3);
+    saved = args;
+    return 1;
+  };
+  await runFranceShadow({ reports, trial, redis, apiKey: 'test', now: () => now,
+    results: reports.map(() => ({ classified: { inclusion: { included: false } } })),
+    fetchFn: async (_url, init) => {
+      sent.push(JSON.parse(init.body).state);
+      return Response.json({ answers: { incident: { choice: 'none' } } });
+    },
+  });
+  assert.deepEqual(sent, ['12', '11', '10', '9']);
+  assert.deepEqual((await readFranceShadow(async () => ['0', saved], trial)).errors,
+    { revoked: 4, revocation_unavailable: 5 });
+});
+
+test('France shadow stays off outside an explicit seven-day trial and isolates failures', async () => {
+  const trial = shadowTrial('2026-12-13T12:00:00Z');
+  assert.equal(trial.end, now + 7 * day);
+  assert.equal(shadowTrial('2026-02-30T12:00:00Z'), null);
+  assert.equal(shadowTrial(undefined), null);
+  let calls = 0;
+  let saved;
+  const options = {
+    trial, apiKey: 'secret', now: () => now,
+    reports: ['bad', 'network', 'quota'].map(reportId => ({ ...report, reportId, title: reportId, url: report.canonicalUrl, source: report.sourceId, ingestedAt: now })),
+    results: Array(3).fill({ classified: { inclusion: { included: false } } }),
+    redis: async (_cmd, script, _count, _key, ...args) => {
+      calls++;
+      if (_cmd === 'SMEMBERS') return [];
+      if (script.includes('HSETNX')) return args.slice(3);
+      saved = args;
+      return 1;
+    },
+    fetchFn: async (_url, init) => {
+      const { state } = JSON.parse(init.body);
+      if (state === 'network') throw new Error('secret');
+      if (state === 'quota') return new Response('secret', { status: 429 });
+      return Response.json({ answers: { incident: { choice: 'secret' } } });
+    },
+  };
+  for (const off of [{ trial: null }, { apiKey: '' }, { now: () => now - 1 }, { now: () => trial.end }]) {
+    await runFranceShadow({ ...options, ...off });
+  }
+  assert.equal(calls, 0);
+  await runFranceShadow(options);
+  assert.doesNotMatch(JSON.stringify(saved), /secret/);
+  const summary = await readFranceShadow(async () => ['0', saved], trial);
+  assert.equal(summary.compared, 0);
+  assert.deepEqual(summary.errors, { invalid: 1, request: 1, http_429: 1 });
+  await assert.doesNotReject(runFranceShadow({ ...options, redis: async () => { throw new Error('secret'); } }));
+});
 
 test('retained reports publish a lean serving store + compact hashed reconcile state and same-ID corrections replace prior evidence once', async t => {
   const initial = await produceIncidents(reader([report]), now);

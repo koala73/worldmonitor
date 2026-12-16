@@ -1672,6 +1672,40 @@ Keep both workers on the production Upstash REST URL and token. On the dispatche
 
 Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, restore the previous successful worker image and verify the next scheduled execution.
 
+##### Optional France incident comparison
+
+On `seed-public-safety-incidents` only, set `OPENROUTER_API_KEY` and an explicit
+`FRANCE_JEV_SHADOW_START_UTC` in `YYYY-MM-DDTHH:mm:ssZ` format to start a seven-day trial.
+Leave the start blank to disable it. Keep the timestamp fixed across deployments.
+Changing it starts a separate trial with a fresh budget. This is independent of the AIS relay.
+
+After publication, the worker compares the classifier's inclusion and class with
+`typesafe/jev-1.14` via OpenRouter Decisions. Only eligible French-language reports
+from French feeds ingested during the trial and in the last two hours qualify.
+The input is the title (500 characters maximum) and up to 240 permitted snippet
+characters. The worker redacts personal addresses before clipping and hashing
+these fields and skips empty inputs or addresses that span both fields.
+Before each group of up to four requests, it reloads URL revocations. Revoked
+or expired reports and groups with failed or invalid revocation reads consume
+reservations without a model call. Revocation cannot recall requests already sent.
+This measures feed decisions before geolocation and merging.
+It cannot change pins, alerts, or freshness.
+
+Each run considers the newest 500 candidates and reserves up to 48 unseen inputs,
+with 4 concurrent requests, a 4-second request timeout and a 20-second model budget.
+The trial stops at 4,000 reservations. Failed or interrupted requests consume a
+reservation to prevent duplicate charges. The private hash expires 24 hours after
+the trial ends. It contains no article text. Each field is the SHA-256 hex digest
+of `JSON.stringify([reportId, state])`, where state joins the nonempty input
+fields with a newline. A changed input can be evaluated again.
+
+With the same start timestamp and Upstash credentials, run
+`node scripts/report-france-jev-shadow.mjs` for agreement counts, errors, pending
+reservations, reported USD cost and successful request latency. Add
+`--disagreements` for individual hashes and decisions. Pending includes interrupted
+runs. Missing costs and pending reservations make the reported total incomplete.
+Review disagreements against independently labeled reports before judging accuracy.
+
 #### Other standalone crons
 
 | Service | Start command | Inferred cadence | Domain |
