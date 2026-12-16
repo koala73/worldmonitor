@@ -601,8 +601,10 @@ export function classifyReport(
     !/\b(?:greve|fuite|fermee?s? (?:depuis )?(?:ce matin|hier|aujourd'hui))\b/.test(impactText);
   const medicalTransfer = /\bmalaise\b/.test(title) &&
     /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);
+  const targetedLifecycle = Boolean(report.targetIncidentId) &&
+    (RESOLUTION_RE.test(resolutionText) || Boolean(report.lifecycleHint));
   // A tribunal or site in a liquidation story is not a disrupted public service.
-  const businessClosure = /\bfermeture\b/.test(title) &&
+  const businessClosure = !targetedLifecycle && /\bfermeture\b/.test(title) &&
     /\b(?:liquidation judiciaire|plan social|emplois? (?:(?:seront|sera) )?supprimes?|fermeture definitive d(?:e |').{0,35}\bassociation)\b/.test(normText) &&
     !hasHumanImpact(impact) && !FRENCH_OUTAGE_RE.test(normText) &&
     !/\b(?:incendie|accident|alerte|fuite|evacuation|greve|blocage)\b/.test(normText);
@@ -673,7 +675,7 @@ export function classifyReport(
   } else if (
     STANDALONE_RESOLUTION_RE.test(resolutionText) ||
     REOPENING_RE.test(normText) ||
-    (Boolean(report.targetIncidentId) && (RESOLUTION_RE.test(resolutionText) || Boolean(report.lifecycleHint)))
+    targetedLifecycle
   ) {
     inclusion = {
       included: true,

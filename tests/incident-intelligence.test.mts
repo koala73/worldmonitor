@@ -761,6 +761,21 @@ describe('incident geolocation with explicit precision and uncertainty (#12535)'
 });
 
 describe('incident identity, deduplication, lifecycle, merge/split, and persistence (#12535)', () => {
+  it('applies official resolutions even when the update describes job cuts', () => {
+    const tracker = new IncidentTracker();
+    const fire = tracker.ingestReport(makeReport({
+      reportId: 'fire', source: 'Prefecture', title: 'Industrial fire in Paris',
+    })).incident!;
+    const update = makeReport({
+      reportId: 'resolved', source: 'Prefecture', language: 'fr', targetIncidentId: fire.id,
+      title: 'Fermeture du site : 90 emplois seront supprimés', lifecycleHint: 'resolved',
+      publishedAt: BASE_TIME + HOUR, ingestedAt: BASE_TIME + HOUR,
+    });
+    tracker.ingestReport(update);
+    assert.equal(tracker.getIncident(fire.id)?.lifecycle, 'resolved');
+    assert.equal(tracker.ingestReport(update).status, 'duplicate');
+  });
+
   it('protects an official pin and lets a newer official update reverse a future-dated withdrawal', () => {
     const tracker = new IncidentTracker();
     const fire = tracker.ingestReport(makeReport({
