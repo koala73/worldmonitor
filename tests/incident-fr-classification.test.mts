@@ -73,6 +73,35 @@ it('excludes court dates and proposed openings without losing current incidents'
   assert.equal(evacuation.inclusion.reportKind, 'current_incident');
   const proposal = 'Lyon. Ce projet pourrait voir le jour au musée';
   const history = 'Le bâtiment avait été évacué en 2024 après un incendie.';
+  for (const past of ['Le bâtiment a été évacué ce matin du 15 décembre 2024.',
+    'Le musée a été évacué puis reconstruit en 2024.',
+    'Le musée a été évacué, puis il a été reconstruit en 2024.',
+    'Les salles ont été évacuées, ensuite elles ont été entièrement rénovées en 2024.',
+    'Le musée ouvert depuis le 15 décembre 2020 a été évacué le 15 décembre 2024.',
+    'Le musée a été évacué puis entièrement reconstruit en 2024.',
+    'La salle a été évacuée avant d’être rénovée en 2024.',
+    'La salle a été évacuée avant d’être entièrement rénovée en 2024.',
+    'Le musée érigé en 1921 a été évacué puis reconstruit le 15 décembre 2024.',
+    'Le musée agrandi en 2023 a été évacué ce matin du 15 décembre 2024.',
+    'En 2024, le musée a été évacué ce matin après un incendie.']) {
+    assert.equal(classify(proposal, past).inclusion.included, false, past);
+  }
+  assert.equal(classify(proposal, 'Le musée inauguré le 15 décembre 2024 a été évacué en urgence ce matin.').impact.evacuation, 'ordered');
+  for (const summary of [
+    'Le musée agrandi en 2024 a été évacué ce matin.',
+    'Le musée reconstruit en 2024 a été évacué ce matin.',
+    'Le musée érigé en 1921 a été évacué ce matin.',
+    'Le musée ouvert depuis le 15 décembre 2024 a été évacué ce matin.',
+    'Le musée a été évacué ce matin, puis ils ont rejoint une salle ouverte depuis le 15 décembre 2024.',
+    'Le musée a été évacué ce matin, puis les visiteurs ont été accueillis dans une salle rénovée en 2024.',
+    'Le musée a été évacué ce matin, puis les visiteurs ont été accueillis dans une salle entièrement rénovée en 2024.',
+    'Évacuation du musée construit en 1921 ce matin.',
+    'La salle reconstruite le 15 décembre 2024 a été évacuée ce matin.',
+  ]) {
+    const current = classify(proposal, summary);
+    assert.equal(current.impact.evacuation, 'ordered', summary);
+    assert.equal(current.inclusion.reportKind, 'current_incident', summary);
+  }
   assert.equal(classify(proposal, history).inclusion.included, false);
   assert.equal(classify(proposal, 'En 2024, un incendie a nécessité l’évacuation de 50 personnes.').inclusion.included, false);
   assert.equal(classify(proposal, 'Le bâtiment avait été évacué après un incendie.').inclusion.included, false);
