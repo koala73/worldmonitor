@@ -946,6 +946,79 @@ describe('X Post budget key scope', () => {
     assert.deepEqual(redis.store, settled, 'no second charge and the settlement record survives');
   });
 
+  // Settlement commits, then its reply is lost on the way back.
+  const lossySettlementBudget = (redis, nowMs, loseReply) => {
+    let settleCalls = 0;
+    const budget = createXPostBudget({
+      ...X_SHARED_COVERAGE_MODEL,
+      now: () => nowMs,
+      idFactory: () => 'lossy-settlement',
+      evalCommand: async (script, keys, args) => {
+        const result = runScript(script, keys, args, redis, script === ACK_RECEIPTS_LUA ? null : 6);
+        return script === SETTLE_LUA && loseReply(++settleCalls) ? null : result;
+      },
+    });
+    return { budget, settleCalls: () => settleCalls };
+  };
+
+  it('Japan keeps a completed read when the settlement commits but its reply is lost', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    const { budget, settleCalls } = lossySettlementBudget(redis, nowMs, (call) => call === 1);
+    let requests = 0;
+    const outcome = await fetchJapanXOutcome({ token: 'test', now: nowMs, budget, fetchFn: async () => {
+      requests++;
+      return Response.json({
+        data: [{ id: '123', author_id: JAPAN_X_ACCOUNT_ID, created_at: new Date(nowMs).toISOString(), text: 'Release' }],
+        meta: { result_count: 1 },
+      });
+    } });
+    assert.deepEqual(outcome.errorCodes, []);
+    assert.equal(outcome.candidates.length, 1);
+    assert.equal(requests, 1);
+    assert.equal(settleCalls(), 2);
+    assert.equal(redis.store.get(DAY_KEY), '1', 'unused Posts are refunded once');
+    assert.equal(redis.store.get(MONTH_KEY), '1');
+  });
+
+  it('returns the stored receipt when a receipt-scoped settlement reply is lost', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    const { budget } = lossySettlementBudget(redis, nowMs, (call) => call === 1);
+    const receipt = { version: 1, posts: ['123'] };
+    const outcome = await budget.withReturnedPosts({
+      consumer: 'curated-feed',
+      operation: 'list-feed',
+      requestedPosts: 5,
+      receiptScope: 'list:1',
+      receiptFromResult: () => receipt,
+      execute: async () => ({ response: { ok: true, status: 200 }, body: { data: [{}] } }),
+    });
+    assert.equal(outcome.completed, true);
+    assert.deepEqual(outcome.receipt, receipt);
+    assert.equal(redis.store.get(outcome.receiptAck.key), outcome.receiptAck.expected);
+    assert.equal(redis.store.get(DAY_KEY), '1');
+  });
+
+  it('stays unsettled after two lost settlement replies and never repeats a refused one', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const read = (budget) => budget.withReturnedPosts({
+      ...japanRead(1),
+      execute: async () => ({ response: { ok: true, status: 200 }, body: { data: [{}] } }),
+    });
+    const lost = lossySettlementBudget(makeRedis({}, nowMs), nowMs, () => true);
+    const outcome = await read(lost.budget);
+    assert.equal(outcome.completed, false);
+    assert.equal(outcome.reason, 'budget_unavailable');
+    assert.equal(lost.settleCalls(), 2);
+
+    const answered = lossySettlementBudget(makeRedis({}, nowMs), nowMs, () => false);
+    const { reservation } = await answered.budget.reserve(japanRead(1));
+    assert.equal((await answered.budget.settle(reservation, 1)).settled, true);
+    assert.equal((await answered.budget.settle(reservation, 2)).reason, 'settlement_conflict');
+    assert.equal(answered.settleCalls(), 2, 'a readable refusal is not retried');
+  });
+
   it('keeps every producer admissible on the day the larger model deploys', async () => {
     const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
     const redis = makeRedis({
