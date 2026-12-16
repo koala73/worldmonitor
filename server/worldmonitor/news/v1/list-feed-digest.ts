@@ -1327,7 +1327,12 @@ async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: 
       console.warn('[report-retention] source budget exceeded', spec.sourceId, reconciliation.rejectedByReason.storage_budget);
     }
   } catch (err) {
-    captureSilentError(err, { tags: { operation: 'report-retention', source: spec.sourceId } });
+    captureSilentError(err, {
+      tags: { operation: 'report-retention', source: spec.sourceId },
+      // Edge frames are anonymous, so without this the capture joins unrelated
+      // issues that share its stack (Sentry WORLDMONITOR-ZR).
+      fingerprint: ['report-retention', 'pre-cap-capture', err instanceof Error ? err.name : 'non-error'],
+    });
     console.warn(`[report-retention] pre-cap capture failed source=${spec.sourceId}:`, err instanceof Error ? err.message : String(err));
   }
 }
