@@ -488,7 +488,7 @@ describe('redis-rest-proxy command gate', () => {
       [
         gate.LEGACY_X_POST_BUDGET_RESERVE_SCRIPT,
         gate.X_POST_BUDGET_RESERVE_SCRIPT,
-        '16673cafd28e2c29b645f1fd6c5a98465f9d4d6e4aa2af4b8e1d9ffb67de03ce',
+        'e2ca46c8a5db5eff44f4ea04c89a815e973a379c42210d48ab2825580461b128',
       ],
       [
         gate.LEGACY_X_POST_BUDGET_STATUS_SCRIPT,
