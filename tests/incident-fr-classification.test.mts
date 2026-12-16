@@ -79,9 +79,15 @@ it('excludes court dates and proposed openings without losing current incidents'
     assert.equal(classify(proposal, past).inclusion.included, false, past);
   }
   assert.equal(classify(proposal, 'Le musée inauguré le 15 décembre 2024 a été évacué en urgence ce matin.').impact.evacuation, 'ordered');
-  const expanded = classify(proposal, 'Le musée agrandi en 2024 a été évacué ce matin.');
-  assert.equal(expanded.impact.evacuation, 'ordered');
-  assert.equal(expanded.inclusion.reportKind, 'current_incident');
+  for (const summary of [
+    'Le musée agrandi en 2024 a été évacué ce matin.',
+    'Le musée reconstruit en 2024 a été évacué ce matin.',
+    'La salle reconstruite le 15 décembre 2024 a été évacuée ce matin.',
+  ]) {
+    const current = classify(proposal, summary);
+    assert.equal(current.impact.evacuation, 'ordered', summary);
+    assert.equal(current.inclusion.reportKind, 'current_incident', summary);
+  }
   assert.equal(classify(proposal, history).inclusion.included, false);
   assert.equal(classify(proposal, 'En 2024, un incendie a nécessité l’évacuation de 50 personnes.').inclusion.included, false);
   assert.equal(classify(proposal, 'Le bâtiment avait été évacué après un incendie.').inclusion.included, false);

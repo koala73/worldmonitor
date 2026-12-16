@@ -56,7 +56,7 @@ const FRENCH_FULL_DATE_RE =
   /\b\d{1,2}\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+((?:19|20)\d{2})\b/;
 
 const BUILDING_DATE_RE = new RegExp(
-  String.raw`\b(?:construit|inaugure|renove|agrandi|bati|ouvert)e?s? (?:en (?:19|20)\d{2}\b|le ${FRENCH_FULL_DATE_RE.source})`, 'g',
+  String.raw`\b(?:(?:re)?construit|inaugure|renove|agrandi|bati|ouvert)e?s? (?:en (?:19|20)\d{2}\b|le ${FRENCH_FULL_DATE_RE.source})`, 'g',
 );
 
 // Apply these to headlines only. Excerpts often describe a previous event.
