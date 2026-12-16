@@ -58,13 +58,19 @@ const FRENCH_TRIAL_MONTH_RE = new RegExp(String.raw`\bser(?:a|ont) jugee?s? en $
 
 const RECENT_TIME_RE = /\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/;
 const EVENT_NOUN_RE = /\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage)\b/;
+// Allow a place with an optional article, without skipping an announcement clause.
+const PLACE_RE = /(?:(?:le|la|les) )?[a-z][a-z'-]*/;
+const EVENT_PLACE = `(?: (?:a|au|aux|en) ${PLACE_RE.source})?`;
 const RECENT_EVENT_RE = new RegExp(
-  EVENT_NOUN_RE.source + / (?:de |d'|survenue?s? |commis(?:es?)? )?/.source + RECENT_TIME_RE.source + '|' +
-  RECENT_TIME_RE.source + /(?: matin| soir)?,? (?:une? |des |l')?/.source + EVENT_NOUN_RE.source,
+  `${EVENT_NOUN_RE.source}${EVENT_PLACE} (?:de |d'|survenue?s? |commis(?:es?)? )?${RECENT_TIME_RE.source}|` +
+  `${RECENT_TIME_RE.source}(?: matin| soir)?${EVENT_PLACE},? (?:une? |des |l')?${EVENT_NOUN_RE.source}`,
 );
 const FRENCH_OUTAGE_RE = /\b(?:panne|privee?s? (?:de courant|d'electricite)|sans (?:electricite|courant))\b/;
-const SERVICE_CLOSURE_RE =
-  /\b(?:ecoles?|lycees?|colleges?|hopital|hopitaux|gares?|routes?|mairies?|tribunaux|tribunal)(?: (?:du|de la|des) [a-z'-]+)? (?:est|sont|reste|restent) (?:fermee?s?|inaccessibles?)\b/;
+const SERVICE_CLOSURE_RE = new RegExp(
+  /\b(?:ecoles?|lycees?|colleges?|hopital|hopitaux|gares?|routes?|mairies?|tribunaux|tribunal)/.source +
+  `(?: (?:de |du |des |d')${PLACE_RE.source})? ` +
+  /(?:est|sont|reste|restent) (?:fermee?s?|inaccessibles?)\b/.source,
+);
 
 function isFrenchTrialFollowup(title: string): boolean {
   // On either side of the trial date, a time may refer only to the announcement.
@@ -603,7 +609,8 @@ export function classifyReport(
   const medicalTransfer = /\bmalaise\b/.test(title) &&
     /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);
   const targetedLifecycle = Boolean(report.targetIncidentId) &&
-    (RESOLUTION_RE.test(resolutionText) || Boolean(report.lifecycleHint));
+    (Boolean(report.lifecycleHint) || RESOLUTION_RE.test(resolutionText) || REOPENING_RE.test(normText) ||
+      DENIAL_RE.test(normText) || CORRECTION_RE.test(normText));
   // A tribunal or site in a liquidation story is not a disrupted public service.
   const businessClosure = !targetedLifecycle && /\bfermeture\b/.test(title) &&
     /\b(?:liquidation judiciaire|plan social|emplois? (?:(?:seront|sera) )?supprimes?|fermeture definitive d(?:e |').{0,35}\bassociation)\b/.test(normText) &&

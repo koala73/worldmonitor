@@ -65,6 +65,8 @@ it('keeps a current attack when the suspect faces an imminent hearing', () => {
     'Nantes : le suspect sera jugé en janvier pour l’incendie survenu hier soir dans un immeuble',
     'Attaque au couteau hier soir à Nantes : le suspect sera jugé en janvier',
     'Nantes : hier soir, une attaque au couteau a fait trois blessés, le suspect sera jugé en janvier',
+    'Hier à Nantes, une attaque au couteau a fait trois blessés : le suspect sera jugé en janvier',
+    'Attaque au couteau à Nantes hier soir : le suspect sera jugé en janvier',
     'Incendie dans un immeuble à Nantes : 3 morts, le suspect sera jugé en comparution immédiate',
   ]) assert.equal(classify(title).inclusion.reportKind, 'current_incident', title);
   assert.equal(classify('Coups de feu à Nantes : un homme sera jugé en 2027').inclusion.reportKind, 'historical_reference');
@@ -87,6 +89,10 @@ it('excludes business closures without suppressing emergency closures', () => {
   assert.equal(classify(jobs + ', le responsable sera jugé en janvier').inclusion.reportKind, 'historical_reference');
   assert.equal(classify(jobs, 'Le tribunal est près des écoles. Les usines sont fermées.').inclusion.included, false);
   assert.equal(classify(jobs, 'Les écoles du quartier sont fermées').inclusion.included, true);
+  for (const summary of ['Les écoles de Nantes sont fermées', 'L’hôpital de Nantes est fermé',
+    'Les écoles de La Rochelle sont fermées', 'L’hôpital d’Angers est fermé']) {
+    assert.equal(classify(jobs, summary).inclusion.included, true, summary);
+  }
   assert.equal(classify(jobs, 'Le site est sans électricité').inclusion.included, true);
   assert.equal(classify(outage).inclusion.included, true);
   for (const title of [outage, jobs]) {
