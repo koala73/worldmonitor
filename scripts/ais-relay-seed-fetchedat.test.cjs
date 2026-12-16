@@ -193,6 +193,34 @@ test('seedMarketQuotes: envelope fetchedAt matches seed-meta fetchedAt for one p
   assert.equal(seedMetaFetchedAt, envelopeFetchedAts[0], 'seed-meta.fetchedAt must equal the envelopes\' _seed.fetchedAt for one logical publish');
 });
 
+test('seedMarketQuotes refreshes the CN weekly index even when the daily move is unavailable', async () => {
+  const { seedMarketQuotes } = loadFunctions(['seedMarketQuotes', 'writeChinaCountryStockIndex']);
+  const { calls, upstashSet } = captureUpstashSet();
+  const symbol = '000001.SS';
+  let closes = [3300];
+  Object.assign(globalThis, {
+    MARKET_SYMBOLS: [symbol], MARKET_AUXILIARY_SYMBOLS: [], MARKET_META: new Map(),
+    CHINA_COUNTRY_STOCK_SYMBOL: symbol, YAHOO_ONLY: new Set([symbol]), FINNHUB_API_KEY: '',
+    MARKET_SEED_TTL: 7200, MARKET_YAHOO_REFRESH_INTERVAL_MS: 900_000,
+    _lastYahooMarketRefreshAt: 0, planYahooRefresh, upstashSet,
+    chinaCountryStockIndexHelpersPromise: import('./_country-stock-index.mjs'),
+    envelopeRead: async () => null, sleep: async () => {},
+    fetchYahooChartDirect: async (_, query) => query === '?range=1mo&interval=1d' ? { sparkline: closes } : null,
+  });
+
+  await seedMarketQuotes();
+  assert.deepEqual(calls, []);
+  closes = [3300, 3320, 3340, 3350, 3360, 3370];
+  globalThis._lastYahooMarketRefreshAt = 0;
+  await seedMarketQuotes();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].key, 'market:stock-index:v1:CN');
+  assert.equal(calls[0].value.price, 3370);
+  assert.equal(calls[0].ttlSeconds, 7200);
+  await seedMarketQuotes();
+  assert.equal(calls.length, 1, 'skip weekly refresh between bulk Yahoo cycles');
+});
+
 test('seedMarketQuotes: two consecutive cycles refresh only NQ auxiliaries after bulk Yahoo is throttled', async () => {
   const { seedMarketQuotes } = loadFunctions(['seedMarketQuotes']);
   const nqAuxiliary = ['NQ=F', 'QQQ', '^VXN', '^TNX'];
