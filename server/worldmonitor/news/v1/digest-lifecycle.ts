@@ -12,13 +12,23 @@ export class DigestLifecycle implements GatewayCtx {
   private readonly start = performance.now();
   private readonly stages: Partial<Record<Stage, number>> = {};
   private readonly pending = { refresh: 0, probe: 0, retention: 0, other: 0 };
-  private readonly timer = setTimeout(() => this.report('slow'), SLOW_MS);
+  private timer: ReturnType<typeof setTimeout>;
+  private slowReported = false;
   private status?: number;
   private count = 0;
 
   constructor(private readonly platform: GatewayCtx) {
+    this.timer = this.scheduleSnapshot(SLOW_MS);
+  }
+
+  private scheduleSnapshot(delay: number): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => {
+      this.slowReported = true;
+      this.report('slow');
+    }, delay);
     // Node timers can otherwise keep a worker alive. Edge timers are numbers.
-    (this.timer as { unref?: () => void }).unref?.();
+    (timer as { unref?: () => void }).unref?.();
+    return timer;
   }
 
   mark(stage: Stage): void {
@@ -29,6 +39,11 @@ export class DigestLifecycle implements GatewayCtx {
     this.platform.waitUntil(task);
     this.pending[kind]++;
     this.count++;
+    // finish or a previous drain cleared the timer. Late work shares the
+    // original request deadline and must not produce a second slow snapshot.
+    if (this.count === 1 && this.status !== undefined && !this.slowReported) {
+      this.timer = this.scheduleSnapshot(Math.max(0, SLOW_MS - (performance.now() - this.start)));
+    }
     const settled = () => {
       this.pending[kind]--;
       if (--this.count === 0 && this.status !== undefined) {

@@ -87,3 +87,34 @@ it('leaves other routes and absent contexts alone and clears the timer on a fail
   t.mock.timers.tick(60_000);
   assert.deepEqual(events().map(e => e.status), [503]);
 });
+
+it('keeps the original slow deadline for work registered after finish or drain', async t => {
+  const { ctx, events } = observe(t);
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const trace = new DigestLifecycle(ctx);
+  trace.finish(200);
+  const early = Promise.withResolvers<void>();
+  trace.waitUntil(early.promise, 'probe');
+  early.resolve();
+  await early.promise;
+  now = 12_000;
+  t.mock.timers.tick(now);
+  const late = Promise.withResolvers<void>();
+  trace.waitUntil(late.promise, 'refresh');
+  t.mock.timers.tick(17_999);
+  assert.equal(events().length, 0);
+  now = 30_000;
+  t.mock.timers.tick(1);
+  assert.equal(events().length, 1);
+  assert.equal(events()[0].event, 'slow');
+  assert.equal(events()[0].pending.refresh, 1);
+  late.resolve();
+  await late.promise;
+  const extra = Promise.withResolvers<void>();
+  trace.waitUntil(extra.promise);
+  t.mock.timers.tick(30_000);
+  assert.equal(events().filter(e => e.event === 'slow').length, 1);
+  extra.resolve();
+  await extra.promise;
+});
