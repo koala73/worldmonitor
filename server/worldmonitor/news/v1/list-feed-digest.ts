@@ -2807,14 +2807,18 @@ async function readAdoptionState(
   const trackFirstSeenByHash = new Map<string, number>();
   const incompleteHashes = new Set(memberHashes);
 
-  for (let offset = 0; offset < memberHashes.length; offset += ADOPTION_BATCH_SIZE) {
+  // Member hashes are unique, so each chunk updates disjoint map entries.
+  // A failed read stops new work but an in-flight peer can still finish.
+  let stopped = false;
+  async function readChunk(offset: number): Promise<void> {
     const chunk = memberHashes.slice(offset, offset + ADOPTION_BATCH_SIZE);
     const timeoutMs = redisTimeoutForDeadline(deadlineAt);
     if (timeoutMs === undefined) {
       console.warn(
         `[digest] story adoption deadline reached; skipped ${memberHashes.length - offset} member hash(es)`,
       );
-      break;
+      stopped = true;
+      return;
     }
 
     const adoptionResults = await runRedisTransaction([
@@ -2828,7 +2832,8 @@ async function readAdoptionState(
       console.warn(
         `[digest] story adoption chunk crossed deadline; skipped ${chunk.length} member hash(es)`,
       );
-      break;
+      stopped = true;
+      return;
     }
 
     const expectedLength = chunk.length * 2;
@@ -2842,7 +2847,8 @@ async function readAdoptionState(
       // A failed chunk is a Redis-health signal, not a per-key miss. Stop
       // here so later chunks cannot extend the cold-path work while the
       // adoption result is already unconfirmed.
-      break;
+      stopped = true;
+      return;
     }
 
     // A successful Redis response can still contain an unexpected command
@@ -2854,7 +2860,8 @@ async function readAdoptionState(
       && tracks.every(({ result }) => Array.isArray(result) && result.length >= 3);
     if (!validShapes) {
       console.warn('[digest] story adoption chunk returned invalid Redis value shapes');
-      break;
+      stopped = true;
+      return;
     }
 
     // Only a complete, error-free chunk is eligible for adoption. A normal
@@ -2896,7 +2903,9 @@ async function readAdoptionState(
     const unreadableTargetHashes = new Set<string>();
     if (targetHashes.length > 0) {
       const targetTimeoutMs = redisTimeoutForDeadline(deadlineAt);
-      if (targetTimeoutMs === undefined) {
+      if (stopped) {
+        for (const target of targetHashes) unreadableTargetHashes.add(target);
+      } else if (targetTimeoutMs === undefined) {
         console.warn(
           `[digest] story adoption target deadline reached; skipped ${targetHashes.length} track read(s)`,
         );
@@ -2969,11 +2978,18 @@ async function readAdoptionState(
     for (const hash of chunk) {
       if (!affectedByUnreadableTarget.has(hash)) incompleteHashes.delete(hash);
     }
-    if (unreadableTargetHashes.size > 0) {
-      // A transport/incomplete/deadline failure is a Redis-health signal, not
-      // a per-key miss. Stop here so later chunks cannot extend the cold-path
-      // work while adoption is already unconfirmed.
-      break;
+    if (unreadableTargetHashes.size > 0) stopped = true;
+  }
+
+  // Wait for both chunks (including target reads) before admitting another
+  // pair. A fast peer cannot run ahead while a slow transaction stalls.
+  for (let offset = 0; offset < memberHashes.length && !stopped; offset += ADOPTION_BATCH_SIZE * 2) {
+    const first = readChunk(offset);
+    const next = offset + ADOPTION_BATCH_SIZE;
+    if (next < memberHashes.length && !stopped) {
+      await Promise.all([first, readChunk(next)]);
+    } else {
+      await first;
     }
   }
 
