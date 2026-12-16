@@ -268,6 +268,79 @@ describe('news digest adoption-state reader', () => {
     assert.deepEqual([...skipped.incompleteHashes], ['late']);
   });
 
+  it('overlaps two batches, waits for both and keeps out-of-order results with their own hashes', async () => {
+    enableRedis();
+    const hashes = Array.from({ length: 801 }, (_, i) => `h${i}`);
+    const first = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    globalThis.fetch = async (_input, init) => {
+      const commands = JSON.parse(String(init?.body)) as string[][];
+      const key = commands[0]![1]!.split(':').pop()!;
+      calls.push(key);
+      if (key === 'h0') await first.promise;
+      return redisResponse(commands.map(([verb, redisKey]) => ({
+        result: verb === 'GET' ? redisKey!.split(':').pop() : ['1000', '2000', '1'],
+      })));
+    };
+
+    const pending = __testing__.readAdoptionState(hashes, 0, Date.now() + 6_000);
+    await new Promise(resolve => setImmediate(resolve));
+    const started = [...calls];
+    first.resolve();
+    const state = await pending;
+    assert.deepEqual(started, ['h0', 'h400']);
+    assert.deepEqual(calls, ['h0', 'h400', 'h800']);
+    assert.equal(state.incompleteHashes.size, 0);
+    for (const hash of hashes) assert.equal(state.aliasTargetByHash.get(hash), hash);
+  });
+
+  it('stops after a failed peer and suppresses outstanding alias follow-ups', async () => {
+    enableRedis();
+    const hashes = Array.from({ length: 801 }, (_, i) => `h${i}`);
+    let calls = 0;
+    globalThis.fetch = async (_input, init) => {
+      if (++calls === 1) return redisResponse([]);
+      await new Promise(resolve => setImmediate(resolve));
+      const commands = JSON.parse(String(init?.body)) as string[][];
+      return redisResponse(commands.map(([verb], index) => ({
+        result: verb === 'GET' ? (index === 0 ? 'external' : null) : [null, null, null],
+      })));
+    };
+
+    const state = await __testing__.readAdoptionState(hashes, 0, Date.now() + 6_000);
+    assert.equal(calls, 2);
+    assert.equal(state.incompleteHashes.size, 402);
+    assert.ok(state.incompleteHashes.has('h0'));
+    assert.ok(state.incompleteHashes.has('h400'));
+    assert.ok(!state.incompleteHashes.has('h401'));
+    assert.ok(state.incompleteHashes.has('h800'));
+    assert.equal(state.aliasTargetByHash.size, 0);
+  });
+
+  it('discards a late peer without losing the timely batch or starting another pair', async t => {
+    enableRedis();
+    let now = 1000;
+    t.mock.method(Date, 'now', () => now);
+    let calls = 0;
+    globalThis.fetch = async (_input, init) => {
+      if (++calls === 2) {
+        await new Promise(resolve => setImmediate(resolve));
+        now = 2001;
+      }
+      const commands = JSON.parse(String(init?.body)) as string[][];
+      return redisResponse(commands.map(([verb]) => ({
+        result: verb === 'GET' ? null : ['1', '2', '1'],
+      })));
+    };
+    const hashes = Array.from({ length: 801 }, (_, i) => `h${i}`);
+    const state = await __testing__.readAdoptionState(hashes, 0, 2000);
+    assert.equal(calls, 2);
+    assert.equal(state.trackFirstSeenByHash.size, 400);
+    assert.equal(state.incompleteHashes.size, 401);
+    assert.ok(state.incompleteHashes.has('h400'));
+    assert.ok(state.incompleteHashes.has('h800'));
+  });
+
   it('uses a short positive remainder as the Redis transaction timeout', async () => {
     enableRedis();
     const calls: number[] = [];
