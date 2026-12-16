@@ -56,8 +56,9 @@ const FRENCH_FULL_DATE_RE =
   /\b\d{1,2}\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+((?:19|20)\d{2})\b/;
 
 const BUILDING_DATE_RE = new RegExp(
-  String.raw`\b((?:(?:puis|ensuite) (?:(?:a|ont) ete )?|avant d'etre )(?:[a-z]+ment ){0,2})?` +
-  String.raw`(?:(?:re)?construit|inaugure|renove|agrandi|bati|erige|ouvert)e?s? (?:en (?:19|20)\d{2}\b|le ${FRENCH_FULL_DATE_RE.source})`, 'g',
+  String.raw`\b((?:(?:puis|ensuite) (?:(?:(?:il|elle)s? )?(?:a|ont) ete )?|avant d'etre )(?:[a-z]+ment ){0,2})?` +
+  String.raw`(?:(?:re)?construit|inaugure|renove|agrandi|bati|erige|ouvert)e?s? ` +
+  String.raw`(?:en (?:19|20)\d{2}\b|(?:depuis )?le ${FRENCH_FULL_DATE_RE.source})`, 'g',
 );
 
 // Apply these to headlines only. Excerpts often describe a previous event.
