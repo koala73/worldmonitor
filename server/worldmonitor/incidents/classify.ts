@@ -56,6 +56,12 @@ const FRENCH_MONTH = /(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septem
 const FRENCH_FULL_DATE_RE = new RegExp(String.raw`\b\d{1,2}\s+${FRENCH_MONTH.source}\s+((?:19|20)\d{2})\b`);
 const FRENCH_TRIAL_MONTH_RE = new RegExp(String.raw`\bser(?:a|ont) jugee?s? en ${FRENCH_MONTH.source}\b`);
 
+function isFrenchTrialFollowup(title: string): boolean {
+  const trial = title.search(FRENCH_TRIAL_MONTH_RE);
+  // A relative date after the hearing date may describe the announcement.
+  return trial >= 0 && !/\b(?:ce matin|ce soir|cet apres-midi|cette nuit|hier|aujourd'hui|en cours)\b/.test(title.slice(0, trial));
+}
+
 const BUILDING_DATE_RE = new RegExp(
   String.raw`\b((?:(?:puis|ensuite) (?:(?:(?:il|elle)s? )?(?:a|ont) ete )?|avant d'etre )(?:[a-z]+ment ){0,2})?` +
   String.raw`(?:(?:re)?construit|inaugure|renove|agrandi|bati|erige|ouvert)e?s? ` +
@@ -617,7 +623,7 @@ export function classifyReport(
     hasHistoricalMarker(report.title, nowMs) ||
     (report.translatedTitle ? hasHistoricalMarker(report.translatedTitle, nowMs) : false) ||
     FRENCH_FOLLOWUP_RE.test(title) ||
-    (FRENCH_TRIAL_MONTH_RE.test(title) && !/\b(?:ce matin|ce soir|aujourd'hui|en cours)\b/.test(title)) ||
+    isFrenchTrialFollowup(title) ||
     isFrenchRetrospective(title.split(/[;!?]/, 1)[0]!, nowMs) ||
     (!/\b(?:alerte|vigilance|en cours|aujourd'hui|warning|today|ongoing)\b/.test(normalizeIncidentText(report.title)) &&
       [report.summary, report.translatedTitle, report.translatedSummary].some(text =>

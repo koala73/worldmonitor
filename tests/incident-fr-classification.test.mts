@@ -59,9 +59,12 @@ it('keeps a current attack when the suspect faces an imminent hearing', () => {
   for (const title of [
     'Attaque au couteau à Nantes : trois blessés, le suspect sera jugé lundi',
     'Attaque au couteau ce matin à Nantes : le suspect sera jugé en janvier',
+    'Attaque au couteau cette nuit à Nantes : trois blessés, le suspect sera jugé en janvier',
+    'Attaque au couteau hier soir à Nantes : le suspect sera jugé en janvier',
     'Incendie dans un immeuble à Nantes : 3 morts, le suspect sera jugé en comparution immédiate',
   ]) assert.equal(classify(title).inclusion.reportKind, 'current_incident', title);
   assert.equal(classify('Coups de feu à Nantes : un homme sera jugé en 2027').inclusion.reportKind, 'historical_reference');
+  assert.equal(classify('Coups de feu à Nantes : il sera jugé en janvier, a annoncé hier le parquet').inclusion.reportKind, 'historical_reference');
   assert.equal(classify('Saint-Étienne. Projet d’attentat pendant les Jeux olympiques : le suspect sera jugé en janvier',
     'Il sera jugé en janvier à Paris.').inclusion.reportKind, 'historical_reference');
 });
