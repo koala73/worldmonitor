@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { register } from 'tsx/esm/api';
 import { getRedisCredentials, loadEnvFile, publishFencedPair, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
-import { runFranceShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
+import { runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
 import { frenchLocality, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
@@ -14,6 +14,7 @@ const { IncidentTracker } = await import('../server/worldmonitor/incidents/track
 
 export const STORE_KEY = 'incidents:public-safety:v1:store';
 export const RECONCILE_STATE_KEY = 'incidents:public-safety:v1:reconcile-state';
+const REVOKED_URLS = 'news:digest:revoked-urls:v1';
 const PREFIX = 'news:report-retention:v1';
 const DAY = 86_400_000;
 const DAYS = 7;
@@ -43,6 +44,19 @@ function buildRevokedSet(revoked) {
     }
   }
   return set;
+}
+
+export function runFranceShadow(options) {
+  return runShadow({
+    ...options,
+    redactPersonalAddress,
+    async loadRevocations() {
+      const urls = await options.redis('SMEMBERS', REVOKED_URLS);
+      if (!Array.isArray(urls) || urls.some(url => typeof url !== 'string')) throw new Error('Invalid revocation set');
+      const revoked = buildRevokedSet(urls);
+      return url => revoked.has(url) || revoked.has(canonical(url));
+    },
+  });
 }
 
 function parseBucketPairs(raw) {
@@ -291,7 +305,7 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
   if (latest.size === 0 && (summary.storedCount > 0 || summary.updatedCorrectionCount > 0)) {
     throw new Error('Retained report run wrote rows but all day hashes are empty');
   }
-  const revoked = await read('SMEMBERS', 'news:digest:revoked-urls:v1');
+  const revoked = await read('SMEMBERS', REVOKED_URLS);
   if (!Array.isArray(revoked)) throw new Error('Invalid revocation set');
   const tracker = new IncidentTracker(locateReport);
   const reports = eligibleReports(latest, sources, buildRevokedSet(revoked), now);

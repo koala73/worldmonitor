@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { runFranceShadow, shadowTrial } from '../scripts/lib/france-jev-shadow.mjs';
+import { runFranceShadow } from '../scripts/seed-public-safety-incidents.mjs';
+import { shadowTrial } from '../scripts/lib/france-jev-shadow.mjs';
 import { readFranceShadow } from '../scripts/report-france-jev-shadow.mjs';
 
 const cli = process.env.REDIS_CLI_BIN || 'redis-cli';
@@ -30,7 +31,7 @@ test('real Redis enforces Jev shadow reservations, replay, trial limits and expi
   const now = Date.now();
   const trial = shadowTrial(new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z'));
   const reports = Array.from({ length: 60 }, (_, i) => ({
-    reportId: String(i), title: 'Article ' + i, language: 'fr', source: 'Ouest-France', ingestedAt: now,
+    reportId: String(i), url: 'https://example.org/' + i, title: 'Article ' + i, language: 'fr', source: 'Ouest-France', ingestedAt: now,
   }));
   const calls = [];
   const run = () => runFranceShadow({

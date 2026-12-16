@@ -71,7 +71,7 @@ async function decide(state, apiKey, fetchFn, signal) {
 
 // Called only after public data and freshness have been committed. No mutation of
 // the tracker or its reports, and no model text, titles or URLs in telemetry.
-export async function runFranceShadow({ reports, results, redis, trial, apiKey, fetchFn = fetch, now = Date.now }) {
+export async function runFranceShadow({ reports, results, redis, trial, apiKey, redactPersonalAddress, loadRevocations, fetchFn = fetch, now = Date.now }) {
   if (!trial || !apiKey || now() < trial.start || now() >= trial.end) return;
   try {
     const at = now();
@@ -80,10 +80,14 @@ export async function runFranceShadow({ reports, results, redis, trial, apiKey, 
       const r = reports[i];
       if (r.language !== 'fr' || !FRANCE.has(r.source) || r.ingestedAt < Math.max(trial.start, at - 2 * 3600_000)
         || r.ingestedAt > at || (r.expiresAt != null && r.expiresAt <= at)) continue;
-      const state = [r.title.slice(0, 500), r.summary?.slice(0, 240)].filter(Boolean).join('\n');
+      const title = redactPersonalAddress(r.title).sanitized;
+      const snippet = redactPersonalAddress(r.summary ?? '').sanitized;
+      const state = [title.slice(0, 500), snippet.slice(0, 240)].filter(Boolean).join('\n');
+      // A street number and name can straddle the field boundary.
+      if (!state || redactPersonalAddress(state).redacted) continue;
       const id = createHash('sha256').update(JSON.stringify([r.reportId, state])).digest('hex');
       const { inclusion, incidentClass } = results[i].classified;
-      candidates.set(id, { state, rules: inclusion.included ? incidentClass : 'none' });
+      candidates.set(id, { state, url: r.url, expiresAt: r.expiresAt, rules: inclusion.included ? incidentClass : 'none' });
     }
     if (!candidates.size) return;
     const ids = await redis('EVAL', CLAIM, 1, trial.key, MAX_RUN, MAX_TRIAL, trial.end + DAY, ...candidates.keys());
@@ -91,19 +95,27 @@ export async function runFranceShadow({ reports, results, redis, trial, apiKey, 
     if (!ids.length) return;
     const budget = AbortSignal.timeout(Math.max(1, Math.min(20_000, trial.end - now())));
     const rows = [];
-    let next = 0;
-    async function worker() {
-      while (next < ids.length && !budget.aborted && now() < trial.end) {
-        const id = ids[next++];
-        const { state, rules } = candidates.get(id);
+    // Refresh after reservation and immediately before each group of concurrent sends.
+    for (let i = 0; i < ids.length && !budget.aborted && now() < trial.end; i += 4) {
+      const revoked = await loadRevocations().catch(() => null);
+      await Promise.all(ids.slice(i, i + 4).map(async id => {
+        const { state, rules, url, expiresAt } = candidates.get(id);
+        const current = now();
+        let error;
+        if (!revoked) error = 'revocation_unavailable';
+        else if (revoked(url)) error = 'revoked';
+        else if (budget.aborted || current >= trial.end || (expiresAt != null && expiresAt <= current)) error = 'expired';
+        if (error) {
+          rows.push(id, JSON.stringify({ at, rules, error, costUsd: 0 }));
+          return;
+        }
         const started = performance.now();
         const signal = AbortSignal.any([budget, AbortSignal.timeout(4000)]);
         const decision = await decide(state, apiKey, fetchFn, signal)
           .catch(() => ({ error: signal.aborted ? 'timeout' : 'request' }));
         rows.push(id, JSON.stringify({ at, rules, ...decision, ms: Math.round(performance.now() - started) }));
-      }
+      }));
     }
-    await Promise.all(Array.from({ length: 4 }, worker));
     if (rows.length && await redis('EVAL', SAVE, 1, trial.key, ...rows) !== 1) throw new Error();
     return { reserved: ids.length, completed: rows.length / 2 };
   } catch {

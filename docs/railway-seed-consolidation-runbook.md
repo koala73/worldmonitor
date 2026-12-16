@@ -1683,7 +1683,12 @@ After publication, the worker compares the classifier's inclusion and class with
 `typesafe/jev-1.14` via OpenRouter Decisions. Only eligible French-language reports
 from French feeds ingested during the trial and in the last two hours qualify.
 The input is the title (500 characters maximum) and up to 240 permitted snippet
-characters. This measures feed decisions before geolocation and merging.
+characters. The worker redacts personal addresses before clipping and hashing
+these fields and skips empty inputs or addresses that span both fields.
+Before each group of up to four requests, it reloads URL revocations. Revoked
+or expired reports and groups with failed or invalid revocation reads consume
+reservations without a model call. Revocation cannot recall requests already sent.
+This measures feed decisions before geolocation and merging.
 It cannot change pins, alerts, or freshness.
 
 Each run considers the newest 500 candidates and reserves up to 48 unseen inputs,
