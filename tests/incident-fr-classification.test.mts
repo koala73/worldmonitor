@@ -75,7 +75,9 @@ it('excludes court dates and proposed openings without losing current incidents'
   const history = 'Le bâtiment avait été évacué en 2024 après un incendie.';
   for (const past of ['Le bâtiment a été évacué ce matin du 15 décembre 2024.',
     'Le musée a été évacué puis reconstruit en 2024.',
+    'Le musée a été évacué puis entièrement reconstruit en 2024.',
     'La salle a été évacuée avant d’être rénovée en 2024.',
+    'La salle a été évacuée avant d’être entièrement rénovée en 2024.',
     'Le musée érigé en 1921 a été évacué puis reconstruit le 15 décembre 2024.',
     'Le musée agrandi en 2023 a été évacué ce matin du 15 décembre 2024.',
     'En 2024, le musée a été évacué ce matin après un incendie.']) {
@@ -87,6 +89,7 @@ it('excludes court dates and proposed openings without losing current incidents'
     'Le musée reconstruit en 2024 a été évacué ce matin.',
     'Le musée érigé en 1921 a été évacué ce matin.',
     'Le musée a été évacué ce matin, puis les visiteurs ont été accueillis dans une salle rénovée en 2024.',
+    'Le musée a été évacué ce matin, puis les visiteurs ont été accueillis dans une salle entièrement rénovée en 2024.',
     'Évacuation du musée construit en 1921 ce matin.',
     'La salle reconstruite le 15 décembre 2024 a été évacuée ce matin.',
   ]) {
