@@ -61,11 +61,14 @@ it('keeps a current attack when the suspect faces an imminent hearing', () => {
     'Attaque au couteau ce matin à Nantes : le suspect sera jugé en janvier',
     'Attaque au couteau cette nuit à Nantes : trois blessés, le suspect sera jugé en janvier',
     'Attaque au couteau la nuit dernière à Nantes : le suspect sera jugé en janvier',
+    'Nantes : le suspect sera jugé en janvier après l’attaque au couteau de la nuit dernière',
+    'Nantes : le suspect sera jugé en janvier pour l’incendie survenu hier soir dans un immeuble',
     'Attaque au couteau hier soir à Nantes : le suspect sera jugé en janvier',
     'Incendie dans un immeuble à Nantes : 3 morts, le suspect sera jugé en comparution immédiate',
   ]) assert.equal(classify(title).inclusion.reportKind, 'current_incident', title);
   assert.equal(classify('Coups de feu à Nantes : un homme sera jugé en 2027').inclusion.reportKind, 'historical_reference');
   assert.equal(classify('Coups de feu à Nantes : il sera jugé en janvier, a annoncé hier le parquet').inclusion.reportKind, 'historical_reference');
+  assert.equal(classify('Nantes : il sera jugé en janvier pour l’attaque au couteau, a annoncé le parquet la nuit dernière').inclusion.reportKind, 'historical_reference');
   assert.equal(classify('Saint-Étienne. Projet d’attentat pendant les Jeux olympiques : le suspect sera jugé en janvier',
     'Il sera jugé en janvier à Paris.').inclusion.reportKind, 'historical_reference');
 });
@@ -77,6 +80,13 @@ it('excludes business closures without suppressing emergency closures', () => {
     'Un plan social avec la fermeture du site.').inclusion.included, false);
   assert.equal(classify('Fermeture du site après une fuite de gaz : 90 emplois menacés',
     'Les salariés ont été évacués.').inclusion.included, true);
+  const outage = 'Fermeture du site après une panne : 90 emplois seront supprimés';
+  assert.equal(classify(outage).inclusion.included, true);
+  for (const title of [outage, 'Fermeture du site : 90 emplois seront supprimés']) {
+    const result = classify(title, 'Le site est privé de courant.');
+    assert.deepEqual(result.impact.disruptedServices, ['power']);
+    assert.equal(result.inclusion.included, true, title);
+  }
 });
 
 it('excludes court dates and proposed openings without losing current incidents', () => {

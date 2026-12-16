@@ -56,10 +56,18 @@ const FRENCH_MONTH = /(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septem
 const FRENCH_FULL_DATE_RE = new RegExp(String.raw`\b\d{1,2}\s+${FRENCH_MONTH.source}\s+((?:19|20)\d{2})\b`);
 const FRENCH_TRIAL_MONTH_RE = new RegExp(String.raw`\bser(?:a|ont) jugee?s? en ${FRENCH_MONTH.source}\b`);
 
+const RECENT_TIME_RE = /\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/;
+const RECENT_EVENT_RE = new RegExp(
+  String.raw`\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage) (?:de |d'|survenue?s? |commis(?:es?)? )?` +
+  RECENT_TIME_RE.source,
+);
+const FRENCH_OUTAGE_RE = /\b(?:panne|privee?s? (?:de courant|d'electricite))\b/;
+
 function isFrenchTrialFollowup(title: string): boolean {
-  const trial = title.search(FRENCH_TRIAL_MONTH_RE);
-  // A relative date after the hearing date may describe the announcement.
-  return trial >= 0 && !/\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/.test(title.slice(0, trial));
+  const trial = FRENCH_TRIAL_MONTH_RE.exec(title);
+  if (!trial || RECENT_TIME_RE.test(title.slice(0, trial.index))) return false;
+  // After the trial date, require a time attached to the event, not the announcement.
+  return !RECENT_EVENT_RE.test(title.slice(trial.index + trial[0].length));
 }
 
 const BUILDING_DATE_RE = new RegExp(
@@ -589,13 +597,15 @@ export function classifyReport(
   // Keep impacts extracted from the summary, even when the headline only mentions reopening.
   const proposalWithoutImpact = proposedOpening && !hasHumanImpact(impact) &&
     !/\b(?:incendie|accident|evacuation|evacuee?s?|fermeture|fermee?s?|blesses?|morts?)\b/.test(title) &&
-    !/\b(?:greve|panne|fuite|prives? (?:de courant|d'electricite)|fermee?s? (?:depuis )?(?:ce matin|hier|aujourd'hui))\b/.test(impactText);
+    !FRENCH_OUTAGE_RE.test(impactText) &&
+    !/\b(?:greve|fuite|fermee?s? (?:depuis )?(?:ce matin|hier|aujourd'hui))\b/.test(impactText);
   const medicalTransfer = /\bmalaise\b/.test(title) &&
     /\b(?:personne|victime|patient|homme|femme|enfant|eleve|conducteur|passager|il|elle) (?:a ete |est )?evacuee?\b/.test(title);
   // A tribunal or site in a liquidation story is not a disrupted public service.
   const businessClosure = /\bfermeture\b/.test(title) &&
     /\b(?:liquidation judiciaire|plan social|emplois? (?:(?:seront|sera) )?supprimes?|fermeture definitive d(?:e |').{0,35}\bassociation)\b/.test(normText) &&
-    !hasHumanImpact(impact) && !/\b(?:incendie|accident|alerte|fuite|evacuation|greve|blocage)\b/.test(normText);
+    !hasHumanImpact(impact) && !FRENCH_OUTAGE_RE.test(normText) &&
+    !/\b(?:incendie|accident|alerte|fuite|evacuation|greve|blocage)\b/.test(normText);
   let inclusion: InclusionDecision;
   if (!validTitle) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Missing or invalid headline.' };
