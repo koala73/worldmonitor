@@ -4732,6 +4732,7 @@ async function buildDigest(
         `deadline_aborted=${deadlineAborted} first_start_ms=${attempts.firstStartMs ?? 'n/a'} ` +
         `first_completion_ms=${attempts.firstCompletionMs ?? 'n/a'} final_completion_ms=${attempts.finalCompletionMs ?? 'n/a'} ` +
         `headroom_ms=${headroomMs} ` +
+        (trace ? `lifecycle_id=${trace.lifecycleId} ` : '') +
         (metrics ? `rss_redis=${JSON.stringify(metrics.summary())} ` : '') +
         `by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
       );

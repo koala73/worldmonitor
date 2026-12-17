@@ -10,7 +10,7 @@ import {
   liveTopicReading,
   liveTopicRpcPath,
 } from '../scripts/live-pages/index.mjs';
-import { finiteNumber, liveSectionMarkers, replaceLiveSection } from '../scripts/live-pages/common.mjs';
+import { finiteNumber, liveSectionMarkers, replaceLiveSection, replaceLiveTopicHead } from '../scripts/live-pages/common.mjs';
 import { debtAt } from '../scripts/live-pages/national-debt.mjs';
 import weoFiscalPeriods from '../scripts/shared/weo-fiscal-periods.mjs';
 import { isPublicSharedRpcRequest, LIVE_TOPIC_RPC_PATHS } from '../src/shared/public-rpc-cache.ts';
@@ -359,6 +359,24 @@ describe('live topic sections', () => {
     assert.equal(replaceLiveSection(`a${start}old${end}b`, 'x', 'new'), 'anewb');
     assert.equal(replaceLiveSection('no markers', 'x', 'new'), null);
     assert.equal(replaceLiveSection(`${start}1${end}${start}2${end}`, 'x', 'new'), null);
+  });
+
+  it('replaces live head tags only before </head>, ignoring body <title> tags and failing open on malformed heads', () => {
+    const head = '<head><title>Old</title><meta name="description" content="Old desc"><meta property="og:title" content="Old"><meta property="og:description" content="Old desc"><meta name="twitter:title" content="Old"><meta name="twitter:description" content="Old desc"></head>';
+    const body = '<body><svg><title>Fiji</title><title>Tanzania</title></svg></body>';
+    const meta = { title: 'New & Live', description: 'Live desc <1>' };
+    const updated = replaceLiveTopicHead(`<!doctype html><html>${head}${body}</html>`, meta);
+    assert.match(updated, /<head><title>New &amp; Live<\/title><meta name="description" content="Live desc &lt;1&gt;"><meta property="og:title" content="New &amp; Live"><meta property="og:description" content="Live desc &lt;1&gt;"><meta name="twitter:title" content="New &amp; Live"><meta name="twitter:description" content="Live desc &lt;1&gt;"><\/head>/);
+    assert.ok(updated.endsWith(`${body}</html>`), 'body SVG titles stay untouched');
+
+    const noHeadClose = `<!doctype html><html>${head.replace('</head>', '')}<body><p>ok</p></body></html>`;
+    assert.equal(replaceLiveTopicHead(noHeadClose, meta), noHeadClose, 'fails open without </head>');
+
+    const dupHeadTitle = `<!doctype html><html>${head.replace('<title>Old</title>', '<title>Old</title><title>Dup</title>')}${body}</html>`;
+    assert.equal(replaceLiveTopicHead(dupHeadTitle, meta), dupHeadTitle, 'fails open on duplicate <title> inside <head>');
+
+    const missingLastMeta = `<!doctype html><html>${head.replace('<meta name="twitter:description" content="Old desc">', '')}${body}</html>`;
+    assert.equal(replaceLiveTopicHead(missingLastMeta, meta), missingLastMeta, 'fails open when any required head meta tag is missing');
   });
 
   const pageTpl = {
