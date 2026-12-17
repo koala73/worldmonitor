@@ -408,8 +408,8 @@ describe("signup-to-trial-rate daily readout", () => {
       { id: "no_key", dueAt: day2Due, s1: { status: "held", skippedReason: "no_api_key" } },
       { id: "never_scanned", dueAt: day2Due },
       // Expected reasons for getting no offer.
-      { id: "activated", dueAt: day1Due, s1: { status: "skipped", skippedReason: "already_activated" } },
-      { id: "paid_skip", dueAt: day1Due, s1: { status: "skipped", skippedReason: "entitled" } },
+      { id: "activated", dueAt: day1Due, follow: true, s1: { status: "skipped", skippedReason: "already_activated" } },
+      { id: "paid_skip", dueAt: day1Due, paid: true, s1: { status: "skipped", skippedReason: "entitled" } },
       { id: "quiet", dueAt: day2Due, s1: { status: "held", skippedReason: "black_friday_recent" } },
       { id: "unverified", dueAt: day2Due, unverified: true },
       { id: "no_row_trial", dueAt: day2Due, trial: true },
@@ -433,6 +433,23 @@ describe("signup-to-trial-rate daily readout", () => {
       { id: "lapsed_no_row", dueAt: day1Due, lapsed: true },
       // Activity after the due time does not undo a missed offer.
       { id: "followed_later", dueAt: day1Due, follow: true, activatedAt: day1Due + HOUR_MS },
+      // The same, after a late scan recorded the follow or plan as its skip reason.
+      {
+        id: "followed_later_skipped",
+        dueAt: day2Due,
+        follow: true,
+        activatedAt: day2Due + HOUR_MS,
+        s1: { status: "skipped", skippedReason: "already_activated" },
+      },
+      {
+        id: "paid_later_skipped",
+        dueAt: day2Due,
+        paid: true,
+        activatedAt: day2Due + HOUR_MS,
+        s1: { status: "skipped", skippedReason: "entitled" },
+      },
+      // Other skip reasons are not a missed offer.
+      { id: "suppressed", dueAt: day2Due, s1: { status: "skipped", skippedReason: "suppressed" } },
       { id: "trial_later", dueAt: day1Due, trial: true, activatedAt: day1Due + HOUR_MS },
       { id: "paid_later", dueAt: day1Due, paid: true, activatedAt: day1Due + HOUR_MS },
     ];
@@ -494,12 +511,12 @@ describe("signup-to-trial-rate daily readout", () => {
       offersSent: 4,
       sentWithoutOffer: 2,
       // day 1: offer_day1, offer_late, sent_no_link, abandoned, followed_later, trial_later, paid_later
-      // day 2: offer_after, no_key, never_scanned, late_enrolled, late_verified
-      eligible: 12,
-      notSent: 7,
+      // day 2: offer_after, no_key, never_scanned, late_enrolled, late_verified, followed_later_skipped, paid_later_skipped
+      eligible: 14,
+      notSent: 9,
       days: [
         { day: "2026-12-16", offersSent: 2, sentWithoutOffer: 2, eligible: 7, notSent: 4 },
-        { day: "2026-12-17", offersSent: 2, sentWithoutOffer: 0, eligible: 5, notSent: 3 },
+        { day: "2026-12-17", offersSent: 2, sentWithoutOffer: 0, eligible: 7, notSent: 5 },
       ],
       truncated: false,
     });

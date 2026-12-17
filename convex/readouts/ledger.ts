@@ -1154,16 +1154,18 @@ interface S1TrialOffersPage {
 
 /** Held or skipped S1 rows with these reasons mean the pipeline failed the account, not the reverse. */
 const S1_PIPELINE_FAILURE_REASONS: ReadonlySet<string> = new Set(["disabled", "no_api_key", "window_closed"]);
+/** Skips for activity that may have begun after the account was due; `wasTrialOfferDue` compares the times. */
+const S1_ACTIVITY_SKIP_REASONS: ReadonlySet<string> = new Set(["already_activated", "entitled"]);
 /** The sender abandons a claim with these reasons on purpose, so they are not a missed offer. */
 const S1_EXPECTED_ABANDON_REASONS: ReadonlySet<string> = new Set(["trial_ineligible", "address_changed"]);
 
-/** Whether an unsent S1 row means the pipeline missed the account. No row at all counts as missed. */
-function isS1Missed(row: Doc<"lifecycleEmails"> | null): boolean {
+/** Whether an unsent S1 row can mean the pipeline missed the account. No row at all can. */
+function mayHaveMissedS1(row: Doc<"lifecycleEmails"> | null): boolean {
   if (!row || row.status === "claimed") return true;
   const reason = row.skippedReason ?? "";
   return row.status === "abandoned"
     ? !S1_EXPECTED_ABANDON_REASONS.has(reason)
-    : S1_PIPELINE_FAILURE_REASONS.has(reason);
+    : S1_PIPELINE_FAILURE_REASONS.has(reason) || S1_ACTIVITY_SKIP_REASONS.has(reason);
 }
 
 /**
@@ -1252,7 +1254,7 @@ export const readS1TrialOffersPage = internalQuery({
         if (dueAt < args.startMs || dueAt >= args.endMs) return;
         if (!offered) {
           if (dueAt >= user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS) return;
-          if (!sent && !isS1Missed(row)) return;
+          if (!sent && !mayHaveMissedS1(row)) return;
           if (!(await wasTrialOfferDue(ctx, user, dueAt))) return;
         }
         count(dueAt, "eligible");
