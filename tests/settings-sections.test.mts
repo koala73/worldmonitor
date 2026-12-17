@@ -406,7 +406,10 @@ describe('settings sidebar search', () => {
       };
       try {
         const search = (q: string, ui: unknown) => ids(searchNav(buildNav(facts()), q, searchTerms(translate(ui))).groups);
-        for (const query of ['iletişim', 'İLETİŞİM', 'ışık', 'IŞIK', 'PRIVACY', 'privacy']) {
+        for (const query of [
+          'iletişim', 'İLETİŞİM', 'İletişim'.normalize('NFD'), `${'İ'.toLowerCase()}letişim`,
+          'ışık', 'IŞIK', 'PRIVACY', 'privacy',
+        ]) {
           assert.deepEqual(search(query, tr), ['account', 'about'], `${query} on ${system}`);
         }
         assert.deepEqual(search('API', EN), search('api', EN), `API on ${system}`);

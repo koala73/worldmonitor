@@ -235,11 +235,13 @@ export function searchTerms(translate: Translate): (key: string) => readonly str
 }
 
 /**
- * Case-folds for search. Turkish pairs i with İ and ı with I, so every form of
- * the letter folds to a plain i: terms mix the UI language with English, and
- * neither language's casing rules fit both.
+ * Case-folds for search. Normalizes to NFC so decomposed diacritics (including
+ * NFD `I\u0307` from macOS clipboards) match precomposed catalogue entries, and
+ * folds every Turkish/English form of `i` (`I`, `İ`, `ı`, `i\u0307`) to plain
+ * `i`: terms mix the UI language with English, and neither language's casing
+ * rules fit both.
  */
-const foldCase = (text: string): string => text.replace(/[Iİı]/g, 'i').toLowerCase();
+const foldCase = (text: string): string => text.normalize('NFC').replace(/[Iİı]|i\u0307/g, 'i').toLowerCase();
 
 /**
  * Keeps the rows whose label, description or keywords contain every word of
