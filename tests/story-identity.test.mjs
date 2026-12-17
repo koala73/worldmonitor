@@ -903,7 +903,7 @@ describe('story key TTL ordering (#4924 external review P2)', () => {
     // states observed at different moments.
     assert.match(
       src,
-      /runRedisTransaction\(\[\s*\.\.\.chunk\.map\(\(h\) => \['GET', STORY_ALIAS_KEY\(h\)\]\),\s*\.\.\.chunk\.map\(\(h\) => \['HMGET', STORY_TRACK_KEY\(h\), 'firstSeen', 'lastSeen', 'anchorEligible'\]\),\s*\], false, timeoutMs\)/,
+      /runRedisTransaction\(\[\s*\.\.\.chunk\.map\(\(h\) => \['GET', STORY_ALIAS_KEY\(h\)\]\),\s*\.\.\.chunk\.map\(\(h\) => \['HMGET', STORY_TRACK_KEY\(h\), 'firstSeen', 'lastSeen', 'anchorEligible'\]\),\s*\], false, timeoutMs, measure\('member', offset, chunk\.length \* 2, timeoutMs\)\)/,
       'alias and story:track reads for a hash must share one atomic transaction',
     );
     // ...and that call must stay bounded: two commands per hash means the hash

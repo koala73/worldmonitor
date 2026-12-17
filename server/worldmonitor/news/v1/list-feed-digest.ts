@@ -19,6 +19,7 @@ import {
   readCachedJson,
   runRedisPipeline,
   runRedisTransaction,
+  type RedisTransactionTiming,
   isRedisConfigured,
   REDIS_PIPELINE_TIMEOUT_MS,
 } from '../../../_shared/redis';
@@ -2852,6 +2853,29 @@ async function readAdoptionState(
   const trackFirstSeenByHash = new Map<string, number>();
   const incompleteHashes = new Set(memberHashes);
 
+  const trace = digestTrace();
+  type ReadTiming = RedisTransactionTiming & {
+    kind: 'member' | 'target'; offset: number; commands: number;
+    remaining_ms: number; timeout_ms: number; slots: number; queued: number;
+  };
+  const reads: ReadTiming[] = [];
+  let omitted = 0;
+  function measure(kind: ReadTiming['kind'], offset: number, commands: number, timeoutMs: number) {
+    if (!trace) return undefined;
+    // Bound the log even if the feed catalog grows. Preserve dispatch order
+    // when the second chunk in a pair finishes first.
+    if (reads.length >= 24) {
+      omitted++;
+      return undefined;
+    }
+    const read: ReadTiming = {
+      kind, offset, commands, remaining_ms: deadlineAt - Date.now(), timeout_ms: timeoutMs,
+      slots: refreshesRunning, queued: refreshQueue.length,
+    };
+    reads.push(read);
+    return read;
+  }
+
   // Member hashes are unique, so each chunk updates disjoint map entries.
   // A failed read stops new work but an in-flight peer can still finish.
   let stopped = false;
@@ -2869,7 +2893,7 @@ async function readAdoptionState(
     const adoptionResults = await runRedisTransaction([
       ...chunk.map((h) => ['GET', STORY_ALIAS_KEY(h)]),
       ...chunk.map((h) => ['HMGET', STORY_TRACK_KEY(h), 'firstSeen', 'lastSeen', 'anchorEligible']),
-    ], false, timeoutMs);
+    ], false, timeoutMs, measure('member', offset, chunk.length * 2, timeoutMs));
 
     // A response that crossed the deadline is not a usable snapshot. Do this
     // check before applying either map so no half-read can influence adoption.
@@ -2962,6 +2986,7 @@ async function readAdoptionState(
           ]),
           false,
           targetTimeoutMs,
+          measure('target', offset, targetHashes.length, targetTimeoutMs),
         );
 
         // A response that crossed the deadline is not a usable target
@@ -3038,6 +3063,11 @@ async function readAdoptionState(
     }
   }
 
+  if (trace) {
+    console.info('[digest-adoption] ' + JSON.stringify({
+      lifecycle_id: trace.lifecycleId, members: memberHashes.length, incomplete: incompleteHashes.size, reads, omitted,
+    }));
+  }
   return { aliasTargetByHash, trackFirstSeenByHash, incompleteHashes };
 }
 
