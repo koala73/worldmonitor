@@ -1440,9 +1440,7 @@ export async function fetchAndParseRss(
       }
       // Serve the cached parse now; confirm it with upstream after the
       // response, so the next build sees new items without this one waiting.
-      // The refresh gets its own copy: the build labels these items in place
-      // for its edition (#12282), and a 304 renewal writes the items back.
-      if (isDueForRefresh(cached, Date.now())) scheduleFeedRefresh(feed, variant, structuredClone(cached));
+      if (isDueForRefresh(cached, Date.now())) scheduleFeedRefresh(feed, variant, cached, cacheKey);
       return cached;
     }
 
@@ -1736,11 +1734,28 @@ function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
   else if (ctx) ctx.waitUntil(probe);
 }
 
-function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult): void {
+// The Redis lock only runs after slot acquisition. Avoid queuing another
+// waitUntil for the same feed in this worker while the first build owns it.
+const scheduledRefreshes = new Map<string, number>();
+
+function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult, cacheKey: string): void {
   const ctx = getUsageScope()?.ctx;
+  const now = Date.now();
+  if ((scheduledRefreshes.get(cacheKey) ?? 0) > now) {
+    if (ctx instanceof DigestLifecycle) ctx.recordCoalescedRefresh();
+    return;
+  }
+  // A 304 writes this snapshot back. Copy before the build labels items in place (#12282).
+  const snapshot = structuredClone(cached);
+  // A lost invocation must not suppress future builds indefinitely.
+  const until = now + FEED_REFRESH_QUEUE_WAIT_MS;
+  scheduledRefreshes.set(cacheKey, until);
   const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh() : undefined;
-  const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, cached, undefined, trace?.mark))
-    .catch(() => 'failed' as const);
+  const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark))
+    .catch(() => 'failed' as const)
+    .finally(() => {
+      if (scheduledRefreshes.get(cacheKey) === until) scheduledRefreshes.delete(cacheKey);
+    });
   // Update stage counts before waitUntil's settlement handler logs the drain.
   if (trace) void refresh.then(trace.settle);
   if (ctx instanceof DigestLifecycle) ctx.waitUntil(refresh, 'refresh');

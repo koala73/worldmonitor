@@ -713,6 +713,69 @@ describe('background refresh slots (#12439)', () => {
     return { releases, running };
   }
 
+  it('serves overlapping builds without registering a second queued refresh and allows retry after failure', async t => {
+    install(() => new Response(null, { status: 503 }));
+    seed(await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 }));
+    const logs: string[] = [];
+    t.mock.method(console, 'info', (line: string) => logs.push(line));
+    const build = async () => {
+      const tasks: Promise<unknown>[] = [];
+      const ctx = new DigestLifecycle({ waitUntil(p) { tasks.push(p); } });
+      ctx.mark('feeds');
+      const result = await runWithUsageScope({ ctx, requestId: ctx.lifecycleId, customerId: null, route: 'digest', tier: 0 },
+        () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
+      ctx.finish(200);
+      assert.equal(result.items[0]?.title, 'Healthy story');
+      return tasks;
+    };
+    const { releases, running } = fillSlots();
+    let first: Promise<unknown>[], second: Promise<unknown>[];
+    try {
+      first = await build();
+      second = await build();
+    } finally {
+      for (const release of releases) release();
+      await Promise.all(running);
+    }
+    await Promise.all([...first, ...second]);
+    assert.equal(first.length, 1);
+    assert.equal(second.length, 0);
+    assert.ok(logs.some(line => line.includes('"coalesced":1')));
+    assert.equal(upstreamCalls.length, 1);
+    const retry = await build();
+    assert.equal(retry.length, 1);
+    assert.deepEqual(await Promise.all(retry), ['locked']);
+  });
+
+  it('keeps the replacement registered when a delayed queue timeout settles the old refresh', async t => {
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    install(() => new Response(null, { status: 503 }));
+    seed(await parsed(['Healthy story'], { fetchedAt: now - 600_000 }));
+    const tasks: Promise<unknown>[] = [];
+    const ctx = { waitUntil(p: Promise<unknown>) { tasks.push(p); } };
+    const build = () => runWithUsageScope({ ctx, requestId: 'test', customerId: null, route: 'digest', tier: 0 },
+      () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
+    const { releases, running } = fillSlots();
+    try {
+      await build();
+      now += 60_001;
+      // The old registration has expired, but its callback hasn't run yet.
+      t.mock.timers.tick(59_999);
+      await build();
+      assert.equal(tasks.length, 2);
+      t.mock.timers.tick(1);
+      assert.equal(await tasks[0], undefined);
+      await build();
+      assert.equal(tasks.length, 2);
+    } finally {
+      for (const release of releases) release();
+      await Promise.all([...running, ...tasks]);
+    }
+    assert.equal(upstreamCalls.length, 1);
+  });
+
   it('skips expired waiters even when slot handoff beats the timeout callback', async t => {
     let now = 1000;
     t.mock.method(Date, 'now', () => now);
