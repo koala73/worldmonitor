@@ -93,6 +93,17 @@ describe('framing decision eval: the committed captures', () => {
     for (const name of INCUMBENT_RUNS) assert.equal(runs[name]?.length, rows.length, name);
   });
 
+  it('record NO-GO for both arms, as captured on 2026-12-17', () => {
+    const jev = verdict(reference, runs, 'jev');
+    assert.equal(jev.complete, true);
+    assert.equal(jev.pass, false);
+    assert.deepEqual(jev.conditions, { macroF1Beat: false, falseSlantHold: true, missedSlantHold: false });
+    const gemini = verdict(reference, runs, 'gemini');
+    assert.equal(gemini.pass, false);
+    assert.equal(Math.max(...gemini.candidate.map((s) => s.falseSlant)), 0, 'Gemini Decision 2 called no neutral row slanted');
+    assert.equal(Math.min(...gemini.candidate.map((s) => s.missedSlant)), 27, 'and missed 27 of the 36 slanted ones');
+  });
+
   it('the rule is winnable: the incumbent is at no ceiling on any condition', () => {
     for (const name of INCUMBENT_RUNS) {
       const s = scoreRun(reference, runs[name]);
