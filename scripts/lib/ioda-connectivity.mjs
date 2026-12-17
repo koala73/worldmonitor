@@ -19,9 +19,17 @@ export const IODA_DATASOURCES = Object.freeze(['ping-slash24', 'bgp']);
  * The UI still states the caveat, since a long enough shutdown does.
  */
 export const BASELINE_DAYS = 28;
+/** Window for the newest readings. They are scored against a saved baseline. */
+export const READINGS_DAYS = 1;
+/**
+ * Every reading is scored as a 30-minute bin. IODA picks its step from the
+ * window (30 minutes over 28 days, 5 or 10 over one day), and its 30-minute
+ * values are the mean of the finer ones.
+ */
+export const BIN_SECONDS = 1800;
 /** Points-per-series cap. IODA answers 28 days with its 30-minute step (1,344 points). */
 export const MAX_POINTS = 2016;
-/** The current reading is the median of this many newest known readings. */
+/** The current reading is the median of this many newest known bins. */
 export const RECENT_READINGS = 3;
 /** Fewer known baseline points than this and the series reads as unknown. */
 export const MIN_KNOWN_POINTS = 12;
@@ -76,55 +84,70 @@ export function bandRank(band) {
 }
 
 /**
- * Score one IODA series.
+ * The known readings of one raw-signals series as 30-minute bins, oldest first,
+ * or null when the series has no usable timebase.
  *
- * `series` is one entry of the raw-signals response: `from` (unix seconds),
- * `step` (seconds) and `values` (numbers, with null for a missing bin). IODA
- * returns trailing nulls for bins it has not filled yet, so "newest" always
- * means the newest KNOWN reading, timed by its own bin.
- *
- * The current reading is the median of the newest RECENT_READINGS known
- * values, so one bad probe round is not an outage. The baseline is the median
- * of every older known value in the window. Returns `band: 'unknown'` with a
- * reason when the series cannot be trusted: too few points, a stale newest
- * reading, or a zero baseline.
+ * `series` has `from` (unix seconds), `step` (seconds) and `values` (numbers,
+ * with null for a missing reading). IODA returns trailing nulls for bins it has
+ * not filled yet, so "newest" always means the newest KNOWN bin. `latestAt` is
+ * the time of a bin's last reading.
  */
-export function scoreSeries(series, nowMs) {
-  const unknown = (reason, extra = {}) => ({ band: 'unknown', ratio: null, reason, ...extra });
-  if (!series || !Array.isArray(series.values)) return unknown('no-series');
+function knownBins(series) {
   const from = Number(series.from);
   const step = Number(series.step);
-  if (!Number.isFinite(from) || !Number.isFinite(step) || step <= 0) return unknown('bad-timebase');
-
-  const known = [];
+  if (!Number.isFinite(from) || !Number.isFinite(step) || step <= 0) return null;
+  const bins = new Map();
   series.values.forEach((value, index) => {
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      known.push({ value, atMs: (from + index * step) * 1000 });
-    }
+    if (typeof value !== 'number' || !Number.isFinite(value)) return;
+    const atSec = Math.floor((from + index * step) / BIN_SECONDS) * BIN_SECONDS;
+    const bin = bins.get(atSec) ?? { sum: 0, count: 0, latestAt: 0 };
+    bin.sum += value;
+    bin.count += 1;
+    bin.latestAt = (from + index * step) * 1000;
+    bins.set(atSec, bin);
   });
-  if (known.length < MIN_KNOWN_POINTS) return unknown('too-few-points', { points: known.length });
+  return [...bins.values()].map(({ sum, count, latestAt }) => ({ value: sum / count, latestAt }));
+}
 
-  const latestAt = known[known.length - 1].atMs;
-  if (nowMs - latestAt > MAX_READING_AGE_MS) {
-    return unknown('stale', { points: known.length, latestAt });
-  }
+/**
+ * A country's normal level from a BASELINE_DAYS series: the median of every
+ * known bin except the newest RECENT_READINGS. `baseline` is null when there
+ * are too few bins to trust.
+ */
+export function computeBaseline(series) {
+  const known = (Array.isArray(series?.values) && knownBins(series)) || [];
+  if (known.length < MIN_KNOWN_POINTS) return { baseline: null, points: known.length };
+  return { baseline: median(known.slice(0, -RECENT_READINGS).map((bin) => bin.value)), points: known.length };
+}
 
-  const recent = known.slice(-RECENT_READINGS).map((point) => point.value);
-  const baselineValues = known.slice(0, -RECENT_READINGS).map((point) => point.value);
-  const baseline = median(baselineValues);
-  if (!(baseline > 0)) return unknown('zero-baseline', { points: known.length, latestAt });
+/**
+ * Score the newest readings of one series against a baseline from
+ * computeBaseline.
+ *
+ * The current reading is the median of the newest RECENT_READINGS known bins,
+ * so one bad probe round is not an outage. Returns `band: 'unknown'` with a
+ * reason when the comparison cannot be trusted: no baseline, too few points, a
+ * stale newest reading, or a zero baseline.
+ */
+export function scoreSeries(series, saved, nowMs) {
+  const points = saved?.points ?? 0;
+  const unknown = (reason, extra = {}) => ({ band: 'unknown', ratio: null, reason, points, ...extra });
+  if (!series || !Array.isArray(series.values)) return unknown('no-series');
+  const known = knownBins(series);
+  if (!known) return unknown('bad-timebase');
+  if (!saved) return unknown('fetch-failed');
+  if (saved.baseline === null) return unknown('too-few-points');
 
-  const current = median(recent);
+  const latestAt = known.at(-1)?.latestAt;
+  if (latestAt === undefined) return unknown('stale');
+  if (nowMs - latestAt > MAX_READING_AGE_MS) return unknown('stale', { latestAt });
+  if (known.length < RECENT_READINGS) return unknown('too-few-points', { latestAt });
+  const { baseline } = saved;
+  if (!(baseline > 0)) return unknown('zero-baseline', { latestAt });
+
+  const current = median(known.slice(-RECENT_READINGS).map((bin) => bin.value));
   const ratio = current / baseline;
-  return {
-    band: bandForRatio(ratio),
-    ratio,
-    current,
-    baseline,
-    points: known.length,
-    latestAt,
-    reason: '',
-  };
+  return { band: bandForRatio(ratio), ratio, current, baseline, points, latestAt, reason: '' };
 }
 
 /**
@@ -169,11 +192,11 @@ export function indexSeriesByCountry(response, datasource) {
   return byCode;
 }
 
-/** The raw-signals URL for one or more countries and one datasource over the baseline window. */
-export function rawSignalsBatchUrl(countryCodes, datasource, nowMs) {
+/** The raw-signals URL for one or more countries and one datasource over the last `days`. */
+export function rawSignalsBatchUrl(countryCodes, datasource, nowMs, days = BASELINE_DAYS) {
   const codes = countryCodes.map((code) => encodeURIComponent(code)).join(',');
   const until = Math.floor(nowMs / 1000);
-  const from = until - BASELINE_DAYS * 86_400;
+  const from = until - days * 86_400;
   const params = new URLSearchParams({
     from: String(from),
     until: String(until),
