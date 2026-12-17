@@ -2483,9 +2483,10 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     // Shares are route-adjusted (Gulf share x the chokepoint's route factor);
     // only Hormuz carries every Gulf barrel.
     const shareLabel = result.chokepointId === 'hormuz_strait' ? 'Gulf crude' : 'Gulf crude on this route';
+    // English like the sentence around it, whose other branch prints a Gregorian year.
     const monthLabel = (m: string): string => {
       const [y, mo] = m.split('-').map(Number);
-      return y && mo ? new Date(Date.UTC(y, mo - 1, 1)).toLocaleString(getLocale(), { month: 'short', year: 'numeric', timeZone: 'UTC' }) : m;
+      return y && mo ? new Date(Date.UTC(y, mo - 1, 1)).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : m;
     };
     const span = (b: CrudeShareBaseline): string => b.basis === 'comtrade_annual'
       ? `${b.fromMonth.slice(0, 4)} annual`
