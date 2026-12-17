@@ -1,0 +1,4339 @@
+{
+ "note": "200 alert headlines (severity high or critical, Latin script, deduplicated by title) drawn with a fixed seed from the production importance score log on 2026-12-17. annotators.first and annotators.second are two model annotators (Claude Fable 5.2, GPT-5.5) labelling blind from the rubric below, before any matcher or decision model was scored. Not hand-labelled.",
+ "rubric": "For each news headline, list the countries the headline is about, as ISO 3166-1 alpha-2 codes, most central first, at most 4.\n\nA country counts when:\n- the reported event happens in it, or\n- its government, armed forces, institutions or people are a named principal party to the event (the actor or the target).\n\nHow a country is identified:\n- by name or demonym, or by a place inside it (Kyiv, Milwaukee, Gaza is PS, Riyadh, North Waziristan, Northern Ireland is GB);\n- by its leader, government body or state force when that is unambiguous (Zelensky is UA, the Fed is US, the Knesset is IL, the IRGC is IR, the Houthis are YE).\n\nThese do not count:\n- supranational bodies and alliances (EU, NATO, UN, WHO, G20, UKMTO);\n- seas, straits and regions on their own (Strait of Hormuz, Gulf of Aden, Middle East, Europe);\n- a company on its own (Nvidia, Apple, Microsoft): its home country is not implied;\n- the outlet's name at the end of the headline, or an account name (\"Kyiv Independent posted ...\");\n- a country that is only a descriptor of another party (\"Iran-backed Houthis\" does not make Iran a party) or only the maker of a product (\"Russian S-400s\").\n\nOrder: the country where the event happens first; with no location, the acting country first.\nAn empty list means no specific country: a market move, a company story, an incident at sea with no country named, or a headline that names none.\nUse only what the headline says. Do not look anything up.",
+ "rows": [
+  {
+   "id": 1,
+   "title": "Mertz vows to step up measures against Russia’s “shadow fleet” - Mezha.net",
+   "source": "Tanker & Shipping",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "DE",
+     "RU"
+    ],
+    "second": [
+     "DE",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 2,
+   "title": "Volunteer security guard hailed as hero after deadly mosque attack",
+   "source": "NBC News",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 3,
+   "title": "‘Holiday ceasefire’ called after Russian strikes on buses, car kill dozens in Ukraine",
+   "source": "Sydney Morning Herald",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 4,
+   "title": "US Won’t Bow to China Threats Over Chip Curbs, Trade Chief Says - Bloomberg.com",
+   "source": "Bloomberg.com",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "CN"
+    ],
+    "second": [
+     "US",
+     "CN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "CN",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 5,
+   "title": "EU expands sanctions against Russian propaganda and officials - UkrMedia News",
+   "source": "Trade & Tariffs",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU"
+    ],
+    "second": [
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 6,
+   "title": "Massive blast at Serbian explosives factory injures many, forces evacuations",
+   "source": "France 24",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RS"
+    ],
+    "second": [
+     "RS"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "RS"
+    ]
+   }
+  },
+  {
+   "id": 7,
+   "title": "Zelensky, Trump hold phone call following holiday ceasefire announcement",
+   "source": "Kyiv Independent",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "US"
+    ],
+    "second": [
+     "UA",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "UA"
+    ],
+    "mention": []
+   }
+  },
+  {
+   "id": 8,
+   "title": "Hawley Introduces Legislation Banning AI Chip Exports to China - Bloomberg Government News",
+   "source": "Semiconductor News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "CN"
+    ],
+    "second": [
+     "US",
+     "CN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN"
+    ]
+   }
+  },
+  {
+   "id": 9,
+   "title": "Pakistan warns US of threat from 25 militant groups operating from Afghanistan",
+   "source": "Winnipeg Free Press",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "PK",
+     "AF",
+     "US"
+    ],
+    "second": [
+     "AF",
+     "PK",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "PK"
+    ],
+    "mention": [
+     "AF",
+     "PK",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 10,
+   "title": "Data of 5 million Zurich Insurance customers in Hong Kong being sold on dark web",
+   "source": "South China Morning Post",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "HK"
+    ],
+    "second": [
+     "HK"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "HK"
+    ]
+   }
+  },
+  {
+   "id": 11,
+   "title": "Putin tells the G20 that Russia is open to peace with Ukraine, but European leaders hit back hard - AP News",
+   "source": "AP News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU",
+     "UA"
+    ],
+    "second": [
+     "RU",
+     "UA"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 12,
+   "title": "Hackers targeted over 80 federal, state, local government agencies through Microsoft flaw - Politico",
+   "source": "Politico",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 13,
+   "title": "CAN, Sultan Of Sokoto Condemn Plateau Killing, Move To Take Decisive Action",
+   "source": "Channels TV",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "NG"
+    ],
+    "second": [
+     "NG"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 14,
+   "title": "UK Imposes Sanctions on South Sudan Over Atrocities and Instability - Global Banking & Finance Review",
+   "source": "Trade & Tariffs",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "GB",
+     "SS"
+    ],
+    "second": [
+     "GB",
+     "SS"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "GB"
+    ],
+    "mention": [
+     "GB",
+     "SS"
+    ]
+   }
+  },
+  {
+   "id": 15,
+   "title": "‘Absolutely insane’: Dozens killed in Russian bus strikes, car bombing in Ukraine",
+   "source": "Sydney Morning Herald",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 16,
+   "title": "Canada Sanctions Five Iranian Officials and Two Entities Over Human Rights Abuses - IranWire",
+   "source": "Trade & Tariffs",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CA",
+     "IR"
+    ],
+    "second": [
+     "CA",
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "CA",
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 17,
+   "title": "Survivors describe Serbian explosives factory blasts hitting their homes - Reuters",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RS"
+    ],
+    "second": [
+     "RS"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "RS"
+    ]
+   }
+  },
+  {
+   "id": 18,
+   "title": "Military sends aid to riot-hit Papua as 5,100 evacuated",
+   "source": "Jakarta Post",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "ID"
+    ],
+    "second": [
+     "ID"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 19,
+   "title": "EXCLUSIVE: Inside the hunger zone in South Sudan as famine looms - Reuters",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "SS"
+    ],
+    "second": [
+     "SS"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "SS"
+    ]
+   }
+  },
+  {
+   "id": 20,
+   "title": "Israeli strikes kill 10 in Gaza: emergency workers",
+   "source": "The Daily Star",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "PS",
+     "IL"
+    ],
+    "second": [
+     "PS",
+     "IL"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": [
+     "IL",
+     "PS"
+    ]
+   }
+  },
+  {
+   "id": 21,
+   "title": "North Korea fires at least one ballistic missile",
+   "source": "Dhaka Tribune",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "KP"
+    ],
+    "second": [
+     "KP"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "KP"
+    ],
+    "mention": [
+     "KP"
+    ]
+   }
+  },
+  {
+   "id": 22,
+   "title": "Yemen's armed forces say they have carried out 854 strikes against Houthi - Al Arabiya English",
+   "source": "Al Arabiya English",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "YE"
+    ],
+    "second": [
+     "YE"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "YE"
+    ],
+    "mention": [
+     "YE"
+    ]
+   }
+  },
+  {
+   "id": 23,
+   "title": "France's Macron offers Russia sanctions relief for an armistice in Ukraine - Yahoo",
+   "source": "Trade & Tariffs",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "FR",
+     "RU",
+     "UA"
+    ],
+    "second": [
+     "UA",
+     "FR",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "FR"
+    ],
+    "mention": [
+     "FR",
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 24,
+   "title": "Panama Canal to cap ship transits due to El Nino drought - DW.com",
+   "source": "Strategic Chokepoints",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "PA"
+    ],
+    "second": [
+     "PA"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "PA"
+    ]
+   }
+  },
+  {
+   "id": 25,
+   "title": "Car explosion kills four in central Kyiv as police investigate suspected bombing",
+   "source": "NV EN",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA"
+    ],
+    "second": [
+     "UA"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "UA"
+    ],
+    "mention": []
+   }
+  },
+  {
+   "id": 26,
+   "title": "At Least 11 Killed in Serbia Explosions: What to Know",
+   "source": "New York Times World",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RS"
+    ],
+    "second": [
+     "RS"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "RS"
+    ]
+   }
+  },
+  {
+   "id": 27,
+   "title": "Worker Killed in Ukrainian Rocket Attack on Perm Region",
+   "source": "Moscow Times",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU",
+     "UA"
+    ],
+    "second": [
+     "RU",
+     "UA"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "UA"
+    ],
+    "mention": [
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 28,
+   "title": "Trump claims Turkey made deal to get rid of S-400, paving way to sale of F-35s - The Times of Israel",
+   "source": "The Times of Israel",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "TR",
+     "US"
+    ],
+    "second": [
+     "US",
+     "TR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "TR"
+    ],
+    "mention": [
+     "IL",
+     "TR"
+    ]
+   }
+  },
+  {
+   "id": 29,
+   "title": "US says 2 killed in strike on alleged drug-smuggling vessel in Pacific",
+   "source": "Dawn",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 30,
+   "title": "Apple challenges 'astonishing, unprecedented' $2 billion EU fine in Spotify case",
+   "source": "CNA",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 31,
+   "title": "One person dead and another injured after shooting at Milwaukee Islamic Da’wa Center",
+   "source": "Guardian World",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 32,
+   "title": "Brent edges higher as Houthi attacks on Saudi Arabia intensify - https://www.engine.online/",
+   "source": "OPEC News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "SA",
+     "YE"
+    ],
+    "second": [
+     "SA",
+     "YE"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "YE"
+    ],
+    "mention": [
+     "SA"
+    ]
+   }
+  },
+  {
+   "id": 33,
+   "title": "Multiple people shot near Charleston shopping center, police say",
+   "source": "Fox News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 34,
+   "title": "Russian drone hits car in Poltava Oblast, killing two people",
+   "source": "Ukrainska Pravda EN",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 35,
+   "title": "IRGC Navy said two more oil tankers exploded after striking mines in Strait of Hormuz - ABNA English",
+   "source": "Strategic Chokepoints",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "IR"
+    ],
+    "second": [
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": []
+   }
+  },
+  {
+   "id": 36,
+   "title": "Nepal calls for investigation of deadly Israeli strike on UN peacekeepers in Syria",
+   "source": "Dawn",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "SY",
+     "IL",
+     "NP"
+    ],
+    "second": [
+     "SY",
+     "IL",
+     "NP"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": [
+     "IL",
+     "NP",
+     "SY"
+    ]
+   }
+  },
+  {
+   "id": 37,
+   "title": "Australia warns against panic buying as Woolworths hack leaves some shelves bare - Reuters",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "AU"
+    ],
+    "second": [
+     "AU"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "AU"
+    ]
+   }
+  },
+  {
+   "id": 38,
+   "title": "Japan to raise core defence spending by 50% to $411 billion over five years",
+   "source": "Gulf News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "JP"
+    ],
+    "second": [
+     "JP"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "JP"
+    ]
+   }
+  },
+  {
+   "id": 39,
+   "title": "India coal mine blast death toll rises to 18, worst possible in two decades - Geo News",
+   "source": "Geo News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IN"
+    ],
+    "second": [
+     "IN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IN"
+    ],
+    "mention": [
+     "IN"
+    ]
+   }
+  },
+  {
+   "id": 40,
+   "title": "EXCLUSIVE: Zelenskiy says he would be willing to step down if Russia ends the war - Reuters",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 41,
+   "title": "Huge blast at Serbian explosives factory causes fatalities, injures hundreds",
+   "source": "Sydney Morning Herald",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RS"
+    ],
+    "second": [
+     "RS"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "RS"
+    ]
+   }
+  },
+  {
+   "id": 42,
+   "title": "Three tankers entering the restricted zone in the Strait of Hormuz hit… · Near East News - Howl.Link",
+   "source": "Pipelines & Chokepoints",
+   "severity": "critical",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 43,
+   "title": "Western leaders press Putin to end Ukraine war as Trump says ‘it takes two to tango’",
+   "source": "Cyprus Mail",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU",
+     "UA",
+     "US"
+    ],
+    "second": [
+     "UA",
+     "RU",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 44,
+   "title": "Kuwait condemns ‘dangerous escalation’ after Iranian drones target base used by US",
+   "source": "South China Morning Post",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "KW",
+     "IR",
+     "US"
+    ],
+    "second": [
+     "KW",
+     "IR",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR",
+     "KW",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 45,
+   "title": "10-Q: Nvidia discloses SEC, DOJ, Commerce, and multiple state probes into matters including Megaspeed, export controls, Huang's affairs, and board decisions (Ki",
+   "source": "TechMeme",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 46,
+   "title": "Security forces kill 11 terrorists in North Waziristan, 'dislodge prevailing threat': ISPR",
+   "source": "Dawn",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "PK"
+    ],
+    "second": [
+     "PK"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 47,
+   "title": "Knesset begins vote, with Eisenkot on verge of ousting Netanyahu as prime minister – live",
+   "source": "Guardian ME",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IL"
+    ],
+    "second": [
+     "IL"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": []
+   }
+  },
+  {
+   "id": 48,
+   "title": "Chip war thaw? Xi-Trump strike surprise cooperation deal in high-stakes talks - The Times of India",
+   "source": "The Times of India",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN",
+     "US"
+    ],
+    "second": [
+     "CN",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IN"
+    ],
+    "mention": [
+     "IN"
+    ]
+   }
+  },
+  {
+   "id": 49,
+   "title": "US sends nuclear ‘sniffer’ plane to Europe after Russia blast - Al Arabiya English",
+   "source": "Al Arabiya English",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "RU"
+    ],
+    "second": [
+     "RU",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "RU",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 50,
+   "title": "EU Sanctions Three Iranians over French Cyberattacks - WANA News Agency",
+   "source": "Trade & Tariffs",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IR",
+     "FR"
+    ],
+    "second": [
+     "FR",
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "FR"
+    ],
+    "mention": [
+     "FR",
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 51,
+   "title": "At least 5 dead in Kenya after hundreds eat hippo meat infected with anthrax - Dawn",
+   "source": "Dawn",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "KE"
+    ],
+    "second": [
+     "KE"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "KE"
+    ]
+   }
+  },
+  {
+   "id": 52,
+   "title": "Palestinian basketball player Musa killed in Israeli attack on Gaza",
+   "source": "Al Jazeera",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "PS",
+     "IL"
+    ],
+    "second": [
+     "PS",
+     "IL"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": [
+     "IL",
+     "PS"
+    ]
+   }
+  },
+  {
+   "id": 53,
+   "title": "Report: China's PLA tried to acquire Nvidia chips for 304 projects between June 2023 and September 2026; 64 requests involved hardware under US restrictions (Jo",
+   "source": "TechMeme",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN",
+     "US"
+    ],
+    "second": [
+     "CN",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 54,
+   "title": "Druzhba pipeline station in Russia catches fire after drone attack; Belarus reports normal oil flows - Belsat",
+   "source": "Pipelines & Chokepoints",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU",
+     "BY"
+    ],
+    "second": [
+     "RU",
+     "BY"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "BY",
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 55,
+   "title": "Poland moves to block Ukraine’s EU accession negotiations over agriculture — radio - TASS",
+   "source": "TASS",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "PL",
+     "UA"
+    ],
+    "second": [
+     "PL",
+     "UA"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "UA"
+    ],
+    "mention": [
+     "PL",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 56,
+   "title": "Iran Shuts Down Amid Energy Crisis, Flu Outbreak - Newsmax",
+   "source": "Energy Crisis & Shortages",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IR"
+    ],
+    "second": [
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 57,
+   "title": "PM Modi Among World Leaders Whose Passport Data Leaked In Cyberattack: Report",
+   "source": "NDTV",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IN"
+    ],
+    "second": [
+     "IN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IN"
+    ],
+    "mention": []
+   }
+  },
+  {
+   "id": 58,
+   "title": "Nigerian authorities confirm large-scale data breach of world leaders’ travel documents - AP News",
+   "source": "AP News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "NG"
+    ],
+    "second": [
+     "NG"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "NG"
+    ]
+   }
+  },
+  {
+   "id": 59,
+   "title": "Massive explosion rocks Serbia’s capital Belgrade as people urged to evacuate and emergency services rush to scene",
+   "source": "The Independent",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RS"
+    ],
+    "second": [
+     "RS"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "RS"
+    ]
+   }
+  },
+  {
+   "id": 60,
+   "title": "Unidentified Object Damages Qatari LNG Carrier Al Kharsaah in Strait of Hormuz: 16 outlets compared - NewsCord",
+   "source": "Natural Gas News",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "QA"
+    ],
+    "second": [
+     "QA"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "QA"
+    ]
+   }
+  },
+  {
+   "id": 61,
+   "title": "'All I Could Do Was Cry': Residents Describe Destruction After Serbian Factory Explosion - Radio Free Europe/Radio Liberty",
+   "source": "Radio Free Europe/Radio Liberty",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RS"
+    ],
+    "second": [
+     "RS"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "RS"
+    ]
+   }
+  },
+  {
+   "id": 62,
+   "title": "Ukraine: Woman found dead under rubble of Chernihiv shopping centre",
+   "source": "EuroNews",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA"
+    ],
+    "second": [
+     "UA"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "UA"
+    ],
+    "mention": [
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 63,
+   "title": "IRGC announces seizure of third US unmanned boat in Strait of Hormuz - Apa.az",
+   "source": "Shipping & Freight",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IR",
+     "US"
+    ],
+    "second": [
+     "IR",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 64,
+   "title": "Congress advances AI chip-tracking legislation to combat smuggling into China",
+   "source": "Seeking Alpha Tech",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "CN"
+    ],
+    "second": [
+     "US",
+     "CN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN"
+    ]
+   }
+  },
+  {
+   "id": 65,
+   "title": "Strong earthquake in northwest China kills at least 61 as rescuers search in freezing temperatures - AP News",
+   "source": "AP News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN"
+    ],
+    "second": [
+     "CN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN"
+    ]
+   }
+  },
+  {
+   "id": 66,
+   "title": "Kuwait condemns Israeli strike on Gaza as ceasefire violation - Kuwait Times",
+   "source": "Kuwait Times",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "PS",
+     "IL",
+     "KW"
+    ],
+    "second": [
+     "PS",
+     "IL",
+     "KW"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": [
+     "IL",
+     "KW",
+     "PS"
+    ]
+   }
+  },
+  {
+   "id": 67,
+   "title": "Fed raises rates, sees more to come in '27 - Axios",
+   "source": "Axios",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 68,
+   "title": "Tanker hit by unidentified projectile in Strait of Hormuz, triggering fire: UKMTO - Anadolu Ajansı",
+   "source": "Shipping & Freight",
+   "severity": "critical",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 69,
+   "title": "Poland plans bomb shelter construction drive amid fears of Russian attack - Reuters",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "PL",
+     "RU"
+    ],
+    "second": [
+     "PL",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "PL",
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 70,
+   "title": "Family of Chinese chef killed in subway attack arrive in US, Trump confirms",
+   "source": "Sky News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "CN"
+    ],
+    "second": [
+     "US",
+     "CN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 71,
+   "title": "BIS Now Requires Licenses for Quantum & Chip Technology Exports - ExecutiveGov",
+   "source": "Semiconductor News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 72,
+   "title": "United States:  Ecuadorian-U.S. Dual Citizen Charged in the United States for Providing Defense Services to the Chinese Military and Engaging in Money Launderin",
+   "source": "The St. Kitts-Nevis Observer",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "CN",
+     "EC"
+    ],
+    "second": [
+     "US",
+     "CN",
+     "EC"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "CN",
+     "EC",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 73,
+   "title": "Saudi-Led Coalition Intercepts 2 Houthi Missiles Fired At Riyadh",
+   "source": "NDTV",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "SA",
+     "YE"
+    ],
+    "second": [
+     "SA",
+     "YE"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "SA"
+    ],
+    "mention": [
+     "SA"
+    ]
+   }
+  },
+  {
+   "id": 74,
+   "title": "Nvidia Chip Smuggling to China Has Reached Industrial Scale, US Officials Warn - SFist",
+   "source": "Semiconductors",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN",
+     "US"
+    ],
+    "second": [
+     "CN",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 75,
+   "title": "'Faceless cowards' behind letter bombs have 'nothing to offer' NI, says PSNI chief",
+   "source": "TheJournal.ie",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "GB"
+    ],
+    "second": [
+     "GB"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 76,
+   "title": "As Nvidia chips grew in strength, China's military emerged as an eager buyer, records show - CBS News",
+   "source": "CBS News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN"
+    ],
+    "second": [
+     "CN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN"
+    ]
+   }
+  },
+  {
+   "id": 77,
+   "title": "Trump administration notifies WTO of plans to block Canadian businesses from selling to U.S. government",
+   "source": "CBC News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "CA"
+    ],
+    "second": [
+     "US",
+     "CA"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "CA",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 78,
+   "title": "Iran claims three US oil tankers hit naval mines in Strait of Hormuz - RBC-Ukraine",
+   "source": "Pipelines & Chokepoints",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "IR",
+     "US"
+    ],
+    "second": [
+     "IR",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR",
+     "UA",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 79,
+   "title": "NVIDIA CEO Jensen Huang Arrives at U.S. Capitol for Closed-Door Testimony - C-SPAN",
+   "source": "Semiconductor News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 80,
+   "title": "Live: Houthi drone intercepted over Riyadh as Yemen fighting kills dozens - Middle East Eye",
+   "source": "Middle East Eye",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "SA",
+     "YE"
+    ],
+    "second": [
+     "SA",
+     "YE"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "YE"
+    ],
+    "mention": [
+     "YE"
+    ]
+   }
+  },
+  {
+   "id": 81,
+   "title": "Houthi missile attack targets coast guard headquarters in Yemen’s Aden - Al Arabiya English",
+   "source": "Al Arabiya English",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "YE"
+    ],
+    "second": [
+     "YE"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "YE"
+    ],
+    "mention": [
+     "YE"
+    ]
+   }
+  },
+  {
+   "id": 82,
+   "title": "Musk was behind Starlink slowdown that let Russia breach our air defences, suggests Zelensky",
+   "source": "The Independent",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 83,
+   "title": "‘The most generous person’: Family mourn Kiwi killed in San Francisco hostage standoff",
+   "source": "Stuff NZ",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "NZ"
+    ],
+    "second": [
+     "US",
+     "NZ"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 84,
+   "title": "Congo's Ebola outbreak worsens as conflict obstructs response",
+   "source": "Africanews",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CD"
+    ],
+    "second": [
+     "CD"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 85,
+   "title": "US House blocks $1.15 trillion defense bill amid Iran war dispute",
+   "source": "Arab News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "IR"
+    ],
+    "second": [
+     "US",
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "IR",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 86,
+   "title": "Japan's Next 5-Year Defence Spending To Rise By 50 Pct To US$411 Bln - Bernama",
+   "source": "Bernama",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "JP"
+    ],
+    "second": [
+     "JP"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "JP",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 87,
+   "title": "U.S. endangered civilians by boarding troops at hotels amid Iran war, report says",
+   "source": "Washington Post World",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "IR"
+    ],
+    "second": [
+     "US",
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "IR",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 88,
+   "title": "Saudi-led coalition ‘thwarts Houthi drone attack on Riyadh tower’",
+   "source": "South China Morning Post",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "SA",
+     "YE"
+    ],
+    "second": [
+     "SA",
+     "YE"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "SA"
+    ],
+    "mention": [
+     "SA"
+    ]
+   }
+  },
+  {
+   "id": 89,
+   "title": "Russia, Ukraine agree holiday ceasefire: Will it hold?",
+   "source": "Al Jazeera",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 90,
+   "title": "NATO signs €2.4 billion contract for Patriot interceptor missiles",
+   "source": "Ukrainska Pravda EN",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 91,
+   "title": "Russian drone attack targets rescue workers in Zaporizhzhia district, four injured",
+   "source": "Ukrinform",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 92,
+   "title": "Tanker involved in security incident in Strait of Hormuz, UKMTO says - Iran International",
+   "source": "Iran International",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 93,
+   "title": "Trump says U.S., Vietnam sign trade deal that includes purchase of Boeing planes and end to nearly all tariffs on U.S. goods",
+   "source": "CP24",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "VN"
+    ],
+    "second": [
+     "US",
+     "VN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "US",
+     "VN"
+    ]
+   }
+  },
+  {
+   "id": 94,
+   "title": "Two dead after shooting at Milwaukee’s Islamic Dawah Center, officials say",
+   "source": "Antigua.news",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 95,
+   "title": "Coalition air defenses intercept Houthi cruise missile headed towards Riyadh - Arab News",
+   "source": "Arab News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "SA",
+     "YE"
+    ],
+    "second": [
+     "SA",
+     "YE"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "YE"
+    ],
+    "mention": []
+   }
+  },
+  {
+   "id": 96,
+   "title": "Battle against armed gangs leaves Haitian neighbourhood under siege - Al Jazeera",
+   "source": "Al Jazeera",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "HT"
+    ],
+    "second": [
+     "HT"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "HT"
+    ]
+   }
+  },
+  {
+   "id": 97,
+   "title": "[News] NVIDIA Reportedly Halts Shipments of Export-Compliant AI Chips to China, Including RTX Pro 5000 - TrendForce",
+   "source": "Semiconductor News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN"
+    ],
+    "second": [
+     "CN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN"
+    ]
+   }
+  },
+  {
+   "id": 98,
+   "title": "Israeli parliament to meet on Thursday to vote on Gadi Eisenkot government",
+   "source": "EuroNews",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IL"
+    ],
+    "second": [
+     "IL"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": [
+     "IL"
+    ]
+   }
+  },
+  {
+   "id": 99,
+   "title": "Iranian Navy: Fourth oil tanker catches fire after striking mine in Strait of Hormuz - ABNA English",
+   "source": "Shipping & Freight",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "IR"
+    ],
+    "second": [
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 100,
+   "title": "Brazil's Congress approves a 5% digital services tax on companies with €750M+ in global turnover, likely hitting Meta and Google, despite US tariff threats (Fin",
+   "source": "TechMeme",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "BR",
+     "US"
+    ],
+    "second": [
+     "BR",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "BR"
+    ],
+    "mention": [
+     "BR",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 101,
+   "title": "A Russian drone strike damages a hospital in Ukraine's Zaporizhzhia, injuring - Al Arabiya English",
+   "source": "Al Arabiya English",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 102,
+   "title": "Nvidia Chip Prices Jump 30% in China Black Market After US Curbs - Bloomberg.com",
+   "source": "Bloomberg.com",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN",
+     "US"
+    ],
+    "second": [
+     "CN",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 103,
+   "title": "Crude oil bounces off four-month lows on escalating Middle East tanker attacks",
+   "source": "Seeking Alpha",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 104,
+   "title": "OFFICE OF FOREIGN ASSETS CONTROL Russian Harmful Foreign Activities Sanctions Regulations 31 CFR part 587 GENERAL LICENSE NO. 1 - Office of Foreign Assets Contr",
+   "source": "Treasury",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "RU"
+    ],
+    "second": [
+     "US",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 105,
+   "title": "Russians strike Kherson and Stepanivka, injuring one person",
+   "source": "Ukrainska Pravda EN",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 106,
+   "title": "WHO calls for six-month truce to contain DR Congo Ebola outbreak",
+   "source": "Al Jazeera",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CD"
+    ],
+    "second": [
+     "CD"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "CD"
+    ]
+   }
+  },
+  {
+   "id": 107,
+   "title": "Russian strike on Zaporizhzhia apartment block kills one and injures eight",
+   "source": "Ukrinform",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 108,
+   "title": "Dozens killed in magnitude 5.8 earthquake in north-west China",
+   "source": "The National",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN"
+    ],
+    "second": [
+     "CN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN"
+    ]
+   }
+  },
+  {
+   "id": 109,
+   "title": "Bulgaria adopts law to take control of Russia’s Lukoil refinery - New Age BD",
+   "source": "Refinery & Disruptions",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "BG",
+     "RU"
+    ],
+    "second": [
+     "BG"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "BG",
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 110,
+   "title": "Zelenskiy ‘ready to step aside if Russia stops the war’",
+   "source": "Cyprus Mail",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 111,
+   "title": "Rescuers in India race to reach dozens of workers trapped underground after coal mine explosion",
+   "source": "Winnipeg Free Press",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IN"
+    ],
+    "second": [
+     "IN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IN"
+    ],
+    "mention": [
+     "IN"
+    ]
+   }
+  },
+  {
+   "id": 112,
+   "title": "Serbia blasts toll rises to 11 dead, more than 1,600 injured",
+   "source": "Dawn",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RS"
+    ],
+    "second": [
+     "RS"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "RS"
+    ]
+   }
+  },
+  {
+   "id": 113,
+   "title": "Car bombing that killed Ukrainian general linked to man with Russian passport — Slidstvo.Info",
+   "source": "NV EN",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "UA"
+    ],
+    "mention": [
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 114,
+   "title": "US Fed raises interest rates, signals more hikes to come despite Trump’s demand for a cut",
+   "source": "Gulf News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 115,
+   "title": "Trump vetoes second Epstein transparency bill",
+   "source": "NPR News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 116,
+   "title": "Pakistan's ISI Terror Module Busted In Punjab, Grenades, Drone Recovered",
+   "source": "NDTV",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IN",
+     "PK"
+    ],
+    "second": [
+     "IN",
+     "PK"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "PK"
+    ],
+    "mention": [
+     "PK"
+    ]
+   }
+  },
+  {
+   "id": 117,
+   "title": "Iran says five tankers hit naval mines in Strait of Hormuz By Reuters - Investing.com",
+   "source": "Shipping & Freight",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "IR"
+    ],
+    "second": [
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 118,
+   "title": "Russian attacks kill four people, including child, and injure 34 in Zaporizhzhia Oblast",
+   "source": "Ukrainska Pravda EN",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 119,
+   "title": "Hacker claims to have breached immigration systems in six countries",
+   "source": "EuroNews",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 120,
+   "title": "Gadi Eisenkot wins vote to become Israel’s prime minister, unseating Benjamin Netanyahu",
+   "source": "CTV News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IL"
+    ],
+    "second": [
+     "IL"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": [
+     "IL"
+    ]
+   }
+  },
+  {
+   "id": 121,
+   "title": "UKMTO reports 'illegal boarding' of vessel off Gulf of Aden - Middle East Eye",
+   "source": "Middle East Eye",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 122,
+   "title": "Kenya court rules Trump’s controversial health aid agreement unconstitutional",
+   "source": "The Independent",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "KE",
+     "US"
+    ],
+    "second": [
+     "KE",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "KE"
+    ]
+   }
+  },
+  {
+   "id": 123,
+   "title": "Trump says G20 summit is focusing on 'mostly peace' as he announces new Ukraine ceasefire - The National",
+   "source": "The National",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "UA"
+    ],
+    "second": [
+     "US",
+     "UA"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "UA"
+    ],
+    "mention": [
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 124,
+   "title": "Tanker Catches Fire in Strait of Hormuz - Tasnim",
+   "source": "Pipelines & Chokepoints",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 125,
+   "title": "Border patrol agent charged with murder over Minneapolis shooting",
+   "source": "Financial Times",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 126,
+   "title": "Israel’s Gadi Eisenkot wins confidence vote, ousting Netanyahu as PM",
+   "source": "Al Jazeera",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IL"
+    ],
+    "second": [
+     "IL"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": [
+     "IL"
+    ]
+   }
+  },
+  {
+   "id": 127,
+   "title": "Iran assassination threats over Soleimani killing could land Bolton in high-security prison",
+   "source": "Fox News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "IR"
+    ],
+    "second": [
+     "IR",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 128,
+   "title": "IRGC claims US MQ-9 drone flying over Bushehr shot down - Middle East Eye",
+   "source": "Middle East Eye",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IR",
+     "US"
+    ],
+    "second": [
+     "IR",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 129,
+   "title": "Russia attacks Ukraine with 152 drones, air defences down over hundred",
+   "source": "Ukrainska Pravda EN",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 130,
+   "title": "UN rights chief denounces killings in anti-gang offensive as thousands of Haitians flee",
+   "source": "Winnipeg Free Press",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "HT"
+    ],
+    "second": [
+     "HT"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "HT"
+    ]
+   }
+  },
+  {
+   "id": 131,
+   "title": "Canada’s Barrick Mining Could Exit Pakistan Project Following Deadly Attack - INDIA New England News",
+   "source": "Gold Majors",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "PK",
+     "CA"
+    ],
+    "second": [
+     "PK"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "PK"
+    ],
+    "mention": [
+     "CA",
+     "IN",
+     "PK"
+    ]
+   }
+  },
+  {
+   "id": 132,
+   "title": "Bengal mine explosion LIVE updates: 'Unbearable’ heat slows rescuers; ventilation restored up to Level 27 of 32",
+   "source": "The Hindu",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IN"
+    ],
+    "second": [
+     "IN"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 133,
+   "title": "Kyiv Independent posted a conflict update (2132037137021198404)",
+   "source": "Kyiv Independent",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [
+     "UA"
+    ],
+    "mention": []
+   }
+  },
+  {
+   "id": 134,
+   "title": "14 dead in earthquake in northwest China: state media",
+   "source": "Arab News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN"
+    ],
+    "second": [
+     "CN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN"
+    ]
+   }
+  },
+  {
+   "id": 135,
+   "title": "I had a very productive conversation with President Vladimir Putin, of Russia, during which he agreed to a Holiday Ceasefire from December 31st through January ",
+   "source": "Trump - Truth Social",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU"
+    ],
+    "second": [
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 136,
+   "title": "Energy briefs–an oil tanker attack, surging oil exports and an oil windfall tax - Oklahoma Energy Today",
+   "source": "Natural Gas & LNG",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 137,
+   "title": "Zelenskyy says more than 1,300 residential buildings in Kyiv were left without heating on Dec. 9",
+   "source": "NV EN",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA"
+    ],
+    "second": [
+     "UA"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "UA"
+    ],
+    "mention": []
+   }
+  },
+  {
+   "id": 138,
+   "title": "Ukrainian forces strike Russian logistics at three locations",
+   "source": "Ukrinform",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU",
+     "UA"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "UA"
+    ],
+    "mention": [
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 139,
+   "title": "EU unveils tools to fight back in case of China trade war - CNA",
+   "source": "CNA",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN"
+    ],
+    "second": [
+     "CN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN"
+    ]
+   }
+  },
+  {
+   "id": 140,
+   "title": "Gunman kills one at US mosque before being shot",
+   "source": "The Daily Star",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 141,
+   "title": "States Sue A.I. Companies Over ‘Ultrahazardous Activity’ - The New York Times",
+   "source": "The New York Times",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 142,
+   "title": "China vows measures after US tightens quantum and chip export controls - Crypto Briefing",
+   "source": "Semiconductors",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN",
+     "US"
+    ],
+    "second": [
+     "CN",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "CN"
+    ],
+    "mention": [
+     "CN",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 143,
+   "title": "Global Oil Prices Surge as Tanker Explosions Renew Strait of Hormuz Concerns - Goa Chronicle",
+   "source": "Pipelines & Chokepoints",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 144,
+   "title": "Serbia investigates deadly blasts that destroyed an explosives factory",
+   "source": "Caribbean Broadcasting Corporation (CBC)",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RS"
+    ],
+    "second": [
+     "RS"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "RS"
+    ]
+   }
+  },
+  {
+   "id": 145,
+   "title": "Microsoft Issues Emergency Patch for Another Actively Exploited IIS RCE Vulnerability",
+   "source": "The Hacker News",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 146,
+   "title": "Trump urges respect for Putin at G20 and powerful earthquake kills more than 60 in rural China: Morning Rundown",
+   "source": "NBC News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CN",
+     "US",
+     "RU"
+    ],
+    "second": [
+     "CN",
+     "US",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "CN"
+    ]
+   }
+  },
+  {
+   "id": 147,
+   "title": "Russian army attacks fuel and industrial infrastructure in Zhytomyr region",
+   "source": "Ukrinform",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 148,
+   "title": "Yemen's Iran-backed Houthi rebels strike skyscraper in Saudi capital, second hit in less than a week - AP News",
+   "source": "AP News",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "SA",
+     "YE"
+    ],
+    "second": [
+     "SA",
+     "YE"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "YE"
+    ],
+    "mention": [
+     "IR",
+     "SA",
+     "YE"
+    ]
+   }
+  },
+  {
+   "id": 149,
+   "title": "Reuters posted a breaking update (2132297041514492155)",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 150,
+   "title": "Exclusive: Turkey agrees to sell Russian S-400s to Indonesia in bid to secure US F-35s - Middle East Eye",
+   "source": "Middle East Eye",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "TR",
+     "ID",
+     "US"
+    ],
+    "second": [
+     "TR",
+     "ID",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "TR"
+    ],
+    "mention": [
+     "ID",
+     "RU",
+     "TR",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 151,
+   "title": "Deadly shooting at Milwaukee mosque a 'targeted attack' on Muslim community, police say",
+   "source": "CBC News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 152,
+   "title": "POLITICAL KILLINGS: Young children orphaned after UDM councillor and wife slain five weeks apart",
+   "source": "Daily Maverick",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "ZA"
+    ],
+    "second": [
+     "ZA"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 153,
+   "title": "Oil Price Today: Brent $85 as Two Tankers Hit Off Oman - FinanceFeeds",
+   "source": "OPEC News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "OM"
+    ],
+    "second": [
+     "OM"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "OM"
+    ]
+   }
+  },
+  {
+   "id": 154,
+   "title": "UN rights chief decries death toll of nearly 300 in Haiti anti-gang drive - Al Jazeera",
+   "source": "Al Jazeera",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "HT"
+    ],
+    "second": [
+     "HT"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "HT"
+    ]
+   }
+  },
+  {
+   "id": 155,
+   "title": "Iran is running out of money as Trump's sanctions squeeze the regime - The Jerusalem Post",
+   "source": "The Jerusalem Post",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IR",
+     "US"
+    ],
+    "second": [
+     "IR",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 156,
+   "title": "Yemeni military reports fresh clashes in Taiz and 675 strikes on Houthi positions",
+   "source": "Arab News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "YE"
+    ],
+    "second": [
+     "YE"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "YE"
+    ],
+    "mention": [
+     "YE"
+    ]
+   }
+  },
+  {
+   "id": 157,
+   "title": "India rescuers face 'unbearable' heat in race to save trapped miners - Bangkok Post",
+   "source": "Bangkok Post",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IN"
+    ],
+    "second": [
+     "IN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IN"
+    ],
+    "mention": [
+     "IN"
+    ]
+   }
+  },
+  {
+   "id": 158,
+   "title": "Jensen Huang returns to Capitol Hill as probes deepen into AI chip sales - PBS",
+   "source": "Semiconductor News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 159,
+   "title": "Oil shipments defy Iran attacks near Strait of Hormuz - Transport Topics",
+   "source": "Shipping & Freight",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IR"
+    ],
+    "second": [
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 160,
+   "title": "Russia says it will observe Ukraine ceasefire for Western Christmas",
+   "source": "Cyprus Mail",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU",
+     "UA"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 161,
+   "title": "Czech PM Babis says not clear who was behind large-scale cyberattack - Reuters",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CZ"
+    ],
+    "second": [
+     "CZ"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "CZ"
+    ]
+   }
+  },
+  {
+   "id": 162,
+   "title": "Strait Of Hormuz Latest: Tanker Ablaze After Mystery Strike As Iran Claims Mine Hits And Attacks Kuwait Base - International Business Times Australia",
+   "source": "Strategic Chokepoints",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "IR",
+     "KW"
+    ],
+    "second": [
+     "KW",
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "AU",
+     "IR",
+     "KW"
+    ]
+   }
+  },
+  {
+   "id": 163,
+   "title": "Israel digs into Oct 7 security failures, EU slaps more sanctions on Russia, UN struggles to agree on new leader - Yahoo",
+   "source": "Trade & Tariffs",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IL",
+     "RU"
+    ],
+    "second": [
+     "IL",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": [
+     "IL",
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 164,
+   "title": "UK PM warns world ‘possibly weeks away’ from dangerous AI incident",
+   "source": "Financial Times",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "GB"
+    ],
+    "second": [
+     "GB"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "GB"
+    ],
+    "mention": [
+     "GB"
+    ]
+   }
+  },
+  {
+   "id": 165,
+   "title": "Another Qatari LNG carrier attacked in Strait of Hormuz — SMI DIGITAL - https://www.shipmanagementinternational.com/",
+   "source": "Shipping & Freight",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "QA"
+    ],
+    "second": [
+     "QA"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "QA"
+    ]
+   }
+  },
+  {
+   "id": 166,
+   "title": "US space, energy and patent agencies hit by new AI hacking wave – Reuters - Armenpress",
+   "source": "Armenpress",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 167,
+   "title": "Former foundry in Brantford, Ont. reduced to rubble following devastating fire",
+   "source": "CTV News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "CA"
+    ],
+    "second": [
+     "CA"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 168,
+   "title": "South Korea impeaches Chief Justice Cho Hee-dae",
+   "source": "Antigua.news",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "KR"
+    ],
+    "second": [
+     "KR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "KR"
+    ],
+    "mention": [
+     "KR"
+    ]
+   }
+  },
+  {
+   "id": 169,
+   "title": "Police respond to Milwaukee shooting, mayor's office says possibly 'multiple victims'",
+   "source": "NPR News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 170,
+   "title": "North Korea fires ballistic missiles",
+   "source": "Dhaka Tribune",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "KP"
+    ],
+    "second": [
+     "KP"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "KP"
+    ],
+    "mention": [
+     "KP"
+    ]
+   }
+  },
+  {
+   "id": 171,
+   "title": "Iran claims drone attack on Kuwait airbase used by US military",
+   "source": "Daily Sabah",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "KW",
+     "IR",
+     "US"
+    ],
+    "second": [
+     "KW",
+     "IR",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR",
+     "KW",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 172,
+   "title": "Indonesia, US sign major deals on energy, AI and defense - Latest news from Azerbaijan",
+   "source": "Indonesia Tech",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "ID",
+     "US"
+    ],
+    "second": [
+     "ID",
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "AZ",
+     "ID",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 173,
+   "title": "Paramilitary drone hits house, kills woman in Sudan capital",
+   "source": "Arab News",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "SD"
+    ],
+    "second": [
+     "SD"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "SD"
+    ]
+   }
+  },
+  {
+   "id": 174,
+   "title": "Iran: Another tanker catches fire in Hormuz - Breakingthenews.net",
+   "source": "Tanker & Shipping",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "IR"
+    ],
+    "second": [
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 175,
+   "title": "Ethiopia’s Plans For Additional Nile Dams Stoke Fears Of War - Eurasia Review",
+   "source": "Africa News",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "ET"
+    ],
+    "second": [
+     "ET"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "ET"
+    ]
+   }
+  },
+  {
+   "id": 176,
+   "title": "EU envoys agree new Russia sanctions, banning Russian combatants and athletes - Reuters",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU"
+    ],
+    "second": [
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 177,
+   "title": "Pakistani forces nearing collapse",
+   "source": "The Daily Star",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "PK"
+    ],
+    "second": [
+     "PK"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "PK"
+    ],
+    "mention": [
+     "PK"
+    ]
+   }
+  },
+  {
+   "id": 178,
+   "title": "Tanker catches fire in Strait of Hormuz after projectile hit - Yahoo",
+   "source": "Shipping & Freight",
+   "severity": "critical",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 179,
+   "title": "Putin says he will strengthen Kaliningrad’s ‘military component’ after fake Macron-Burnham call",
+   "source": "NV EN",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU"
+    ],
+    "second": [
+     "RU",
+     "FR",
+     "GB"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": []
+   }
+  },
+  {
+   "id": 180,
+   "title": "France takes first step to develop long-range missile in bid to close Europe's strike gap - Reuters",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "FR"
+    ],
+    "second": [
+     "FR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "FR"
+    ],
+    "mention": [
+     "FR"
+    ]
+   }
+  },
+  {
+   "id": 181,
+   "title": "Urgent: Israeli parliament begins confidence vote on Eisenkot's proposed government - Xinhua",
+   "source": "Xinhua",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IL"
+    ],
+    "second": [
+     "IL"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": [
+     "IL"
+    ]
+   }
+  },
+  {
+   "id": 182,
+   "title": "Oil settles 3% higher on surprise US crude draw, Middle East tanker attacks - Reuters",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 183,
+   "title": "Houthis strike iconic Saudi skyscraper, second hit in less than a week",
+   "source": "France 24",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "SA",
+     "YE"
+    ],
+    "second": [
+     "SA",
+     "YE"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "SA"
+    ],
+    "mention": [
+     "SA"
+    ]
+   }
+  },
+  {
+   "id": 184,
+   "title": "Belgian government collapses amid months-long budget spat - Reuters",
+   "source": "Reuters",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "BE"
+    ],
+    "second": [
+     "BE"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "BE"
+    ]
+   }
+  },
+  {
+   "id": 185,
+   "title": "PM calls for emergency meeting after spate of cyberattacks",
+   "source": "Sydney Morning Herald",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 186,
+   "title": "Crude oil prices rise as reports of attacks on Saudi energy targets emerge - BusinessLine",
+   "source": "Energy Intel",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "SA"
+    ],
+    "second": [
+     "SA"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "SA"
+    ],
+    "mention": [
+     "SA"
+    ]
+   }
+  },
+  {
+   "id": 187,
+   "title": "Six injured as Russian missiles strike Kharkiv’s Kyivskyi district",
+   "source": "NV EN",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "UA",
+     "RU"
+    ],
+    "second": [
+     "UA",
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 188,
+   "title": "Anthropic, OpenAI, and Meta expose Russian war recruitment scheme",
+   "source": "The Next Web",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU"
+    ],
+    "second": [
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 189,
+   "title": "Trump signs trade agreement with Vietnam",
+   "source": "The Daily Star",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "VN"
+    ],
+    "second": [
+     "US",
+     "VN"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "VN"
+    ]
+   }
+  },
+  {
+   "id": 190,
+   "title": "Iran: Three Tankers Catch Fire After Striking Mines in Strait of Hormuz",
+   "source": "Jordan News",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "IR"
+    ],
+    "second": [
+     "IR"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 191,
+   "title": "Jensen Huang unveils sweeping plan to combat Nvidia chip diversion - Axios",
+   "source": "Axios",
+   "severity": "high",
+   "annotators": {
+    "first": [],
+    "second": []
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  },
+  {
+   "id": 192,
+   "title": "European Union stamps 22nd sanctions package banning Russian symbols - Inside The Games",
+   "source": "Trade & Tariffs",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU"
+    ],
+    "second": [
+     "RU"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU"
+    ]
+   }
+  },
+  {
+   "id": 193,
+   "title": "Russia Oil Output Plunges as Refinery Production Hits Post-Soviet Lows on Ukraine Strikes - EnergyNow.com",
+   "source": "Refinery & Disruptions",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "RU",
+     "UA"
+    ],
+    "second": [
+     "RU",
+     "UA"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "RU"
+    ],
+    "mention": [
+     "RU",
+     "UA"
+    ]
+   }
+  },
+  {
+   "id": 194,
+   "title": "UKMTO says tanker struck by projectile and set alight off Oman as it left Strait of Hormuz - investingLive",
+   "source": "Tanker & Shipping",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "OM"
+    ],
+    "second": [
+     "OM"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "OM"
+    ]
+   }
+  },
+  {
+   "id": 195,
+   "title": "Former Palestinian basketball international among 10 killed in Gaza strikes",
+   "source": "Antigua.news",
+   "severity": "critical",
+   "annotators": {
+    "first": [
+     "PS"
+    ],
+    "second": [
+     "PS"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IL"
+    ],
+    "mention": [
+     "PS"
+    ]
+   }
+  },
+  {
+   "id": 196,
+   "title": "Iran Says Ships Calling at Israeli Ports Face 24-Month Hormuz Ban - The Defense Post",
+   "source": "Strategic Chokepoints",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IR",
+     "IL"
+    ],
+    "second": [
+     "IR",
+     "IL"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IR"
+    ],
+    "mention": [
+     "IL",
+     "IR"
+    ]
+   }
+  },
+  {
+   "id": 197,
+   "title": "Thousands evacuated from a city near Haiti's capital as international forces battle local gangs - Toronto Star",
+   "source": "Toronto Star",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "HT"
+    ],
+    "second": [
+     "HT"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": [
+     "HT"
+    ]
+   }
+  },
+  {
+   "id": 198,
+   "title": "Hope and anguish as Indian miners remain trapped since Sunday",
+   "source": "BBC Asia",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "IN"
+    ],
+    "second": [
+     "IN"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "IN"
+    ],
+    "mention": [
+     "IN"
+    ]
+   }
+  },
+  {
+   "id": 199,
+   "title": "US sanctions 17 people, six firms, alleging ties to Bahamas drug ring - Charlotte Observer",
+   "source": "Trade & Tariffs",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US",
+     "BS"
+    ],
+    "second": [
+     "US",
+     "BS"
+    ]
+   },
+   "matchers": {
+    "panel": [
+     "US"
+    ],
+    "mention": [
+     "BS",
+     "US"
+    ]
+   }
+  },
+  {
+   "id": 200,
+   "title": "Fed raises rates for second time in three months as inflation persists - ABC10",
+   "source": "Economic Data",
+   "severity": "high",
+   "annotators": {
+    "first": [
+     "US"
+    ],
+    "second": [
+     "US"
+    ]
+   },
+   "matchers": {
+    "panel": [],
+    "mention": []
+   }
+  }
+ ]
+}
