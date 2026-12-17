@@ -74,20 +74,25 @@ function stressComponentCard(c: EconomicStressComponent): string {
   </div>`;
 }
 
+// Dollar units ($B, $T) put the dollar sign before the number.
+function withUnit(amount: number, unit: string): string {
+  const text = amount.toLocaleString(getLocale());
+  return unit.startsWith('$') ? `$${text}${unit.slice(1)}` : `${text}${unit}`;
+}
+
 function formatSeriesValue(series: FredSeries): string {
   if (series.value === null) return 'N/A';
-  if (series.unit === '$B') return `$${series.value.toLocaleString(getLocale())}B`;
-  return `${series.value.toLocaleString(getLocale())}${series.unit}`;
+  return withUnit(series.value, series.unit);
 }
 
 function formatSeriesChange(series: FredSeries): string {
   if (series.change === null) return 'No change';
   const sign = series.change > 0 ? '+' : '';
-  if (series.unit === '$B') {
-    const prefix = series.change < 0 ? '-$' : `${sign}$`;
-    return `${prefix}${Math.abs(series.change).toLocaleString(getLocale())}B`;
+  if (series.unit.startsWith('$')) {
+    const prefix = series.change < 0 ? '-' : sign;
+    return `${prefix}${withUnit(Math.abs(series.change), series.unit)}`;
   }
-  return `${sign}${series.change.toLocaleString(getLocale())}${series.unit}`;
+  return `${sign}${withUnit(series.change, series.unit)}`;
 }
 
 function getSeriesChangeClass(change: number | null): string {
