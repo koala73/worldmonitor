@@ -151,6 +151,8 @@ it('reports pending stage ages, completed maxima and outcomes without holding th
   pending.resolve();
   await Promise.all(tasks);
   assert.deepEqual(events().map(e => e.event), ['gateway', 'slow', 'stalled', 'drained']);
+  assert.ok(trace.lifecycleId);
+  assert.ok(events().every(event => event.lifecycle_id === trace.lifecycleId));
   assert.deepEqual(events()[3].refresh, {
     pending: {}, max_ms: { queue: 60_000, lock: 239_990 }, outcomes: { locked: 1, expired: 1, failed: 1 },
   });
@@ -185,4 +187,29 @@ it('rearms the stall snapshot after a drain without resetting the request deadli
   await write.promise;
   t.mock.timers.tick(240_000);
   assert.deepEqual(events().map(e => e.event), ['slow', 'drained', 'stalled', 'drained']);
+});
+
+it('separates overlapping dispatches even with identical request headers and reverse completion', async t => {
+  const { ctx, events } = observe(t);
+  const request = new Request(req, { headers: { 'x-request-id': 'private', 'x-vercel-id': 'private' } });
+  const work = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let next = 0;
+  const gateway = traceDigestGateway(async (_, trace) => {
+    assert.ok(trace instanceof DigestLifecycle);
+    trace.mark('feeds');
+    trace.waitUntil(work[next++]!.promise);
+    return new Response();
+  });
+  await gateway(request, ctx);
+  await gateway(request, ctx);
+  work[1]!.resolve();
+  await work[1]!.promise;
+  work[0]!.resolve();
+  await work[0]!.promise;
+  const logs = events();
+  assert.deepEqual(logs.map(e => e.event), ['gateway', 'gateway', 'drained', 'drained']);
+  const [first, second] = logs.map(e => e.lifecycle_id);
+  assert.ok(first && second);
+  assert.notEqual(first, second);
+  assert.deepEqual(logs.map(e => e.lifecycle_id), [first, second, second, first]);
 });
