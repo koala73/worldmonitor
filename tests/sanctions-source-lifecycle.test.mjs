@@ -27,6 +27,7 @@ const now = Date.UTC(2026, 8, 25);
 const RETAIN_MS = 48 * 3600000;
 const EXTENDED_RETAIN_MS = 7 * 86400000;
 const EXTENDED_SOURCES = ['US-1260H', 'US-UFLPA'];
+const retainMsFor = source => (source === EU_SOURCE || EXTENDED_SOURCES.includes(source) ? EXTENDED_RETAIN_MS : RETAIN_MS);
 const row = (source, i, countryCodes = []) => ({
   id: source === SEMA_SOURCE ? `sema-ca:iran:1-part-2:${i}` : `${source}:${i}`,
   name: `${source} Person ${i}`, sourceLists: [source], countryCodes, countryNames: countryCodes,
@@ -445,10 +446,12 @@ describe('sanctions source lifecycle', () => {
       assert.equal(data.totalCount, 85, `retained at +${(clock - now) / 3600000}h`);
       for (const [source, snapshot] of Object.entries(data._sourceSnapshots)) {
         assert.equal(snapshot.fetchedAt, now);
-        assert.equal(snapshot.retainedUntil, now + (EXTENDED_SOURCES.includes(source) ? EXTENDED_RETAIN_MS : RETAIN_MS));
+        assert.equal(snapshot.retainedUntil, now + retainMsFor(source));
       }
     }
-    const expired = await publish({ successes: [], stored, clock: now + RETAIN_MS });
+    const partlyExpired = await publish({ successes: [], stored, clock: now + RETAIN_MS });
+    assert.equal(partlyExpired.data.totalCount, 1, 'only the EU row outlives the 48h lists');
+    const expired = await publish({ successes: [], stored, clock: now + EXTENDED_RETAIN_MS });
     assert.equal(expired.data.totalCount, 0);
   });
 
@@ -472,14 +475,47 @@ describe('sanctions source lifecycle', () => {
     }
   });
 
+  it('keeps EU rows beyond the old 48-hour deadline and drops them at seven days', async () => {
+    const first = await publish();
+    const legacy = normalize(first.data._sourceSnapshots);
+    // Production state on the first run after deploy: a deadline written by the 48h build.
+    legacy[EU_SOURCE].retainedUntil = now + RETAIN_MS;
+    const stored = { version: 1, encoding: 'gzip-base64', data: gzipSync(JSON.stringify(legacy)).toString('base64') };
+    const previousState = { entryIds: normalize(first.options.extraKeys[0].transform(first.data).entryIds), observedAt: String(now) };
+    const successes = ['SDN', 'CONSOLIDATED', UK_SOURCE, UN_SOURCE, SEMA_SOURCE, 'CSL', 'URP'];
+    const inIndex = data => data._entityIndex.some(entry => entry.id === `${EU_SOURCE}:1`);
+
+    const down = await publish({ successes, stored, previousState, clock: now + RETAIN_MS });
+    const health = down.data._sourceHealth[EU_SOURCE];
+    assert.equal(health.status, 'retained');
+    assert.equal(health.lastSuccessAt, now, 'a retained miss never advances the success clock');
+    assert.equal(health.retainedUntil, now + EXTENDED_RETAIN_MS);
+    assert.equal(inIndex(down.data), true, 'EU names stay searchable');
+    assert.equal(down.data.totalCount, first.data.totalCount);
+    await down.options.afterPublish(down.data, {});
+    const meta = down.writes.find(([key]) => key === 'sanctions:entities:v1')[7];
+    assert.equal(meta.sourceState, 'degraded', 'the outage stays visible');
+    assert.equal(meta.errorCode, 'EU_INGEST_FAILED');
+
+    const retained = await save(down);
+    const last = await publish({ successes, stored: retained, previousState, clock: now + EXTENDED_RETAIN_MS - 1 });
+    assert.equal(last.data._sourceHealth[EU_SOURCE].status, 'retained');
+    const expired = await publish({ successes, stored: retained, previousState, clock: now + EXTENDED_RETAIN_MS });
+    assert.equal(expired.data._sourceHealth[EU_SOURCE].status, 'unavailable');
+    assert.equal(inIndex(expired.data), false);
+
+    const recovered = await publish({ stored: retained, previousState, clock: now + EXTENDED_RETAIN_MS - 1 });
+    assert.equal(recovered.data.newEntryCount, 0, 'recovery does not report the whole list as new designations');
+  });
+
   it('writes complete selected companions, including empty companions after expiry', async () => {
     const stored = await save(await publish());
     for (const clock of [now + 3600000, now + RETAIN_MS, now + EXTENDED_RETAIN_MS]) {
       const { data, options, writes } = await publish({ successes: [], stored, clock });
-      const count = clock < now + RETAIN_MS ? 85 : 0;
+      const count = clock < now + RETAIN_MS ? 85 : clock < now + EXTENDED_RETAIN_MS ? 1 : 0;
       // Retained CSL and US restricted-party rows are screened but never counted as sanctions pressure.
       const screened = clock < now + RETAIN_MS ? count + CSL_SOURCES.length * 40 + URP_SOURCES.length * 20
-        : clock < now + EXTENDED_RETAIN_MS ? EXTENDED_SOURCES.length * 20 : 0;
+        : clock < now + EXTENDED_RETAIN_MS ? count + EXTENDED_SOURCES.length * 20 : 0;
       assert.equal(options.publishTransform(data).totalCount, count);
       assert.equal(options.validateFn(options.publishTransform(data)), true);
       assert.equal(options.declareRecords(options.publishTransform(data)), count);
@@ -493,7 +529,7 @@ describe('sanctions source lifecycle', () => {
       assert.equal(index[7].sourceState, clock < now + RETAIN_MS ? 'degraded' : 'error');
       assert.equal(index[7].errorCode, 'SEMA_INGEST_FAILED');
       assert.deepEqual([...index[7].failedSources].sort(), ['CONSOLIDATED', 'SDN', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE, ...CSL_SOURCES, ...URP_SOURCES].sort());
-      assert.deepEqual(writes.find(([key]) => key === 'sanctions:country-counts:v1')[1], count ? { RU: 2 } : {});
+      assert.deepEqual(writes.find(([key]) => key === 'sanctions:country-counts:v1')[1], clock < now + RETAIN_MS ? { RU: 2 } : {});
     }
   });
 });
@@ -868,7 +904,9 @@ it('publishes retained success clocks through the last millisecond and unavailab
       assert.equal(meta.sourceHealth[SEMA_SOURCE].retainedUntil, retained ? now + RETAIN_MS : null);
       assert.equal(meta.sourceHealth[SEMA_SOURCE].quarantinedCount, retained ? 1 : null);
       assert.equal(meta.sourceHealth[SEMA_SOURCE].publishedAt, retained ? now - 2 * 86400000 : null);
-      assert.equal(projectCountrySanctions(canonical, 'IR', Number(canonical.fetchedAt)).state, retained ? 'observed' : 'unavailable');
+      assert.equal(meta.sourceHealth[EU_SOURCE].status, 'retained', 'EU outlives the 48h sources through the real publication guard');
+      assert.equal(meta.sourceHealth[EU_SOURCE].retainedUntil, now + EXTENDED_RETAIN_MS);
+      assert.equal(projectCountrySanctions(canonical, 'IR', Number(canonical.fetchedAt)).state, 'observed');
       assert.equal(projectCountrySanctions(canonical, 'IR', Number(canonical.fetchedAt)).partial, true);
       assert.equal(JSON.stringify(meta).includes('private-id'), false);
     }
