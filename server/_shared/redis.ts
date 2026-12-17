@@ -784,6 +784,13 @@ export async function runRedisPipeline(
   }
 }
 
+// Caller-owned, fresh for each request. Never retain commands or payloads.
+export interface RedisTransactionTiming {
+  headers_ms?: number;
+  elapsed_ms?: number;
+  outcome?: 'decoded' | 'invalid' | 'http_error' | 'timeout' | 'error';
+}
+
 /**
  * Execute allowlisted Redis commands in one MULTI/EXEC transaction.
  * `timeoutMs` can tighten, but never extend, the shared pipeline timeout.
@@ -792,6 +799,7 @@ export async function runRedisTransaction(
   commands: RedisPipelineCommand[],
   raw = false,
   timeoutMs?: number,
+  timing?: RedisTransactionTiming,
 ): Promise<RedisCommandResult[]> {
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') return [];
   if (commands.length === 0) return [];
@@ -814,22 +822,28 @@ export async function runRedisTransaction(
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
       signal: AbortSignal.timeout(requestTimeoutMs),
     });
+    if (timing) timing.headers_ms = Math.round(performance.now() - startedAt);
     phase = 'body';
     if (!response.ok) {
+      if (timing) timing.outcome = 'http_error';
       console.warn(`[redis] runRedisTransaction HTTP ${response.status}`);
       return [];
     }
     const data = (await response.json()) as RedisCommandResult[] | null;
+    if (timing) timing.outcome = Array.isArray(data) ? 'decoded' : 'invalid';
     if (!Array.isArray(data)) {
       console.warn('[redis] runRedisTransaction returned an invalid response');
       return [];
     }
     return data;
   } catch (err) {
+    if (timing) timing.outcome = err instanceof Error && err.name === 'TimeoutError' ? 'timeout' : 'error';
     // sentry-coverage-ok: callers treat an empty result as an unconfirmed
     // transaction and preserve the previous cache generation.
     console.warn('[redis] runRedisTransaction failed:', pipelineFailureDetail(err, commands, startedAt, requestTimeoutMs, phase));
     return [];
+  } finally {
+    if (timing) timing.elapsed_ms = Math.round(performance.now() - startedAt);
   }
 }
 
