@@ -73,12 +73,17 @@ export interface LifecycleSignupWindow {
  *   { label: "...", startsAt: Date.parse("<production deploy time>"), pr: <number> },
  * Use the time production started serving the change, not the merge time: the
  * "Convex deploy (prod)" step for a server change, the Vercel Production
- * deployment for a browser-only change. Nothing else needs editing.
+ * deployment for a browser-only change, the later of the two when the change
+ * needs both. No other code needs editing; the tests pin the list and the last
+ * window's "Signed up since" note, so update those with it.
  */
 export const LIFECYCLE_SIGNUP_WINDOWS: readonly LifecycleSignupWindow[] = [
   { label: "Day-0 screen about 46 s after signup, with trial", startsAt: LIFECYCLE_HARD_FLOOR_MS, pr: 11606 },
   { label: "Day-0 screen seconds after signup, with trial", startsAt: Date.parse("2026-12-12T09:43:41Z"), pr: 12390 },
   { label: "no Day-0 screen, trial offered in the S1 email at 48 h", startsAt: Date.parse("2026-12-14T07:24:21Z"), pr: 12506 },
+  // #12623 needs both sides: Convex was live at 08:21:11Z, the dashboard bundle at 08:27:45Z.
+  // Treatment accounts up to 24 h old at that time can also see the screen.
+  { label: "Day-0 follow screen without trial, trial offered in the S1 email at 48 h", startsAt: Date.parse("2026-12-17T08:27:45Z"), pr: 12623 },
 ];
 
 /** Index of the window an account signed up in; a start time belongs to its own window. */

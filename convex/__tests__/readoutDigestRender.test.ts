@@ -653,7 +653,7 @@ describe("generic digest & immediate-alert renderer", () => {
       for (const [idx, window] of LIFECYCLE_SIGNUP_WINDOWS.entries()) {
         expect(body).toContain(`Sign-up window ${idx + 1} (#${window.pr}): ${window.label}`);
       }
-      expect(body).toContain("This headline pools 3 different treatments.");
+      expect(body).toContain(`This headline pools ${LIFECYCLE_SIGNUP_WINDOWS.length} different treatments.`);
       expect(body).toContain("too early (n=0 vs 0, need 20 per arm)");
       expect(body).toContain("1 trial from 339 S1 offers in 7d (0.3%).");
     }
