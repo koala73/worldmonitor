@@ -134,8 +134,64 @@ test('France shadow observes included and rejected reports without changing the 
   assert.deepEqual(observed, baseline);
 });
 
+test('paired France shadow uses the revised Gemini prompt and isolates each model failure', async () => {
+  const start = '2026-12-13T11:00:00Z';
+  const trial = shadowTrial(start, start);
+  const reports = ['agree', 'additional', 'jev-fails', 'gemini-fails', 'different', 'jev-only'].map(title => ({
+    title, reportId: title, source: report.sourceId, language: 'fr', ingestedAt: now, url: report.canonicalUrl,
+  }));
+  const requests = [];
+  const saved = [];
+  const stats = await runFranceShadow({
+    trial, reports, apiKey: 'secret', now: () => now,
+    results: reports.map(() => ({ classified: { inclusion: { included: false } } })),
+    redis: async (cmd, script, _count, _key, ...args) => {
+      if (cmd === 'SMEMBERS') return [];
+      if (script.includes('HSETNX')) return args.slice(3);
+      saved.push(...args);
+      return 1;
+    },
+    fetchFn: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      requests.push(body);
+      const { state, model } = body;
+      const gemini = model === 'google/gemini-decision-2';
+      if (state === 'jev-fails' && !gemini) throw new Error('secret');
+      if (state === 'gemini-fails' && gemini) return new Response(null, { status: 429 });
+      let choice = 'none';
+      if (state === 'additional' && gemini) choice = 'security_threat';
+      if (state === 'jev-only' && !gemini) choice = 'unknown';
+      if (state === 'different') choice = gemini ? 'industrial_accident' : 'unknown';
+      return Response.json({ answers: { incident: { choice, confidence: 0.9 } }, usage: { cost: gemini ? 2 : 1 } });
+    },
+  });
+  assert.deepEqual(stats, { reserved: 6, completed: 6 });
+  assert.equal(requests.length, 12);
+  for (const { title } of reports) {
+    const pair = requests.filter(r => r.state === title);
+    assert.deepEqual(pair.map(r => r.model), ['typesafe/jev-1.14', 'google/gemini-decision-2']);
+    const [jev, gemini] = pair.map(r => r.questions.incident);
+    assert.deepEqual(gemini.criteria, jev.criteria);
+    assert.equal(gemini.instructions, jev.instructions.replace('current or imminent public safety incident',
+      'newly reported, ongoing or imminent public safety incident (including serious violence that has already ended)'));
+    assert.match(gemini.instructions, /newly reported/);
+  }
+  assert.doesNotMatch(JSON.stringify(saved), /secret|additional|https:|jev-fails/);
+  const summary = await readFranceShadow(async () => ['0', saved], trial);
+  assert.equal(summary.reportedUsd, 5);
+  assert.equal(summary.gemini.reportedUsd, 10);
+  assert.equal(summary.gemini.compared, 5);
+  assert.equal(summary.compared, 5);
+  assert.deepEqual(summary.errors, { request: 1 });
+  assert.deepEqual(summary.gemini.errors, { http_429: 1 });
+  assert.deepEqual(summary.paired, { compared: 4, exact: 1, jevOnly: 1, geminiOnly: 1,
+    differentClass: 1, jevMatchesRules: 2, geminiMatchesRules: 2 });
+  assert.equal(summary.disagreements.length, 3);
+});
+
 test('France shadow redacts before clipping and hashing and checks revocations at dispatch', async () => {
-  const trial = shadowTrial('2026-12-13T11:00:00Z');
+  const start = '2026-12-13T11:00:00Z';
+  const trial = shadowTrial(start, start);
   const prefix = 'A'.repeat(495);
   const recent = { ...report, ingestedAt: now, sourcePublishedAt: now,
     rights: { ...report.rights, snippetAllowed: true, maxSnippetChars: 320 } };
@@ -148,14 +204,14 @@ test('France shadow redacts before clipping and hashing and checks revocations a
   await produceIncidents(reader(rows), now, (reports, results) => { batch = { reports, results }; });
   assert.equal(batch.reports.length, 3);
   const sent = [];
-  let saved;
+  const saved = [];
   const redis = async (cmd, script, _count, _key, ...args) => {
     if (cmd === 'SMEMBERS') {
       assert.equal(script, 'news:digest:revoked-urls:v1');
       return ['https://example.org/removed?utm_source=test'];
     }
     if (script.includes('HSETNX')) return args.slice(3);
-    saved = args;
+    saved.push(...args);
     return 1;
   };
   const fetchFn = async (_url, init) => {
@@ -164,20 +220,21 @@ test('France shadow redacts before clipping and hashing and checks revocations a
   };
   const stats = await runFranceShadow({ ...batch, trial, redis, apiKey: 'test', fetchFn, now: () => now });
   assert.deepEqual(stats, { reserved: 2, completed: 2 });
-  assert.deepEqual(sent, [prefix + '\nIncendie au']);
+  assert.deepEqual(sent, Array(2).fill(prefix + '\nIncendie au'));
   assert.ok(saved.includes(createHash('sha256').update(JSON.stringify([report.reportId, sent[0]])).digest('hex')));
   assert.doesNotMatch(JSON.stringify(saved), /Pasteur|Victor|Lafayette|example.org/);
   assert.deepEqual((await readFranceShadow(async () => ['0', saved], trial)).errors, { revoked: 1 });
 });
 
 test('France shadow rechecks queued reports and fails closed on invalid or unavailable revocations', async () => {
-  const trial = shadowTrial('2026-12-13T11:00:00Z');
+  const start = '2026-12-13T11:00:00Z';
+  const trial = shadowTrial(start, start);
   const reports = Array.from({ length: 13 }, (_, i) => ({
     ...report, source: report.sourceId, reportId: String(i), title: String(i), ingestedAt: now, url: report.canonicalUrl,
   }));
   const sent = [];
   let reads = 0;
-  let saved;
+  const saved = [];
   const redis = async (cmd, script, _count, _key, ...args) => {
     if (cmd === 'SMEMBERS') {
       reads++;
@@ -187,7 +244,7 @@ test('France shadow rechecks queued reports and fails closed on invalid or unava
       throw new Error('private');
     }
     if (script.includes('HSETNX')) return args.slice(3);
-    saved = args;
+    saved.push(...args);
     return 1;
   };
   await runFranceShadow({ reports, trial, redis, apiKey: 'test', now: () => now,
@@ -197,7 +254,7 @@ test('France shadow rechecks queued reports and fails closed on invalid or unava
       return Response.json({ answers: { incident: { choice: 'none' } } });
     },
   });
-  assert.deepEqual(sent, ['12', '11', '10', '9']);
+  assert.deepEqual(sent, ['12', '12', '11', '11', '10', '10', '9', '9']);
   assert.deepEqual((await readFranceShadow(async () => ['0', saved], trial)).errors,
     { revoked: 4, revocation_unavailable: 5 });
 });

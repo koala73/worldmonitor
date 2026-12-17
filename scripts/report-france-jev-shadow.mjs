@@ -17,15 +17,46 @@ export async function readFranceShadow(redis, trial) {
     cursor = next;
   } while (cursor !== '0');
 
-  const summary = {
-    reserved: rows.size, pending: 0, errors: {}, compared: 0, exact: 0,
-    jevOnly: 0, rulesOnly: 0, differentClass: 0, reportedUsd: 0, missingCost: 0,
-  };
+  let geminiPending = 0;
+  const jev = [];
+  const gemini = [];
   const disagreements = [];
-  const times = [];
+  const paired = { compared: 0, exact: 0, jevOnly: 0, geminiOnly: 0, differentClass: 0, jevMatchesRules: 0, geminiMatchesRules: 0 };
   for (const [id, raw] of rows) {
-    if (raw === 'pending') { summary.pending++; continue; }
+    if (raw === 'pending') continue;
     const row = JSON.parse(raw);
+    if (row.pending === 'gemini') geminiPending++;
+    if (row.pending !== 'jev') jev.push({ ...row, choice: row.jev });
+    if (row.gemini) gemini.push({ ...row.gemini, rules: row.rules });
+    if (!row.pending && row.gemini && !row.error && !row.gemini.error) {
+      const other = row.gemini.choice;
+      paired.compared++;
+      if (row.jev === row.rules) paired.jevMatchesRules++;
+      if (other === row.rules) paired.geminiMatchesRules++;
+      if (row.jev === other) paired.exact++;
+      else if (row.jev === 'none') paired.geminiOnly++;
+      else if (other === 'none') paired.jevOnly++;
+      else paired.differentClass++;
+    }
+    if ((row.pending !== 'jev' && !row.error && row.rules !== row.jev) ||
+        (row.gemini && !row.gemini.error && row.rules !== row.gemini.choice)) {
+      disagreements.push({ id, ...row });
+    }
+  }
+  // Preserve the original top-level Jev metrics, including pre-Gemini history.
+  return {
+    reserved: rows.size, pending: rows.size - jev.length, ...summarize(jev, 'jevOnly'),
+    gemini: { pending: geminiPending, ...summarize(gemini, 'geminiOnly') }, paired, disagreements,
+  };
+}
+
+function summarize(rows, modelOnly) {
+  const summary = {
+    errors: {}, compared: 0, exact: 0, [modelOnly]: 0, rulesOnly: 0,
+    differentClass: 0, reportedUsd: 0, missingCost: 0,
+  };
+  const times = [];
+  for (const row of rows) {
     if (Number.isFinite(row.costUsd)) summary.reportedUsd += row.costUsd;
     else summary.missingCost++;
     if (row.error) {
@@ -34,15 +65,14 @@ export async function readFranceShadow(redis, trial) {
     }
     summary.compared++;
     times.push(row.ms);
-    if (row.rules === row.jev) { summary.exact++; continue; }
-    if (row.rules === 'none') summary.jevOnly++;
-    else if (row.jev === 'none') summary.rulesOnly++;
+    if (row.rules === row.choice) summary.exact++;
+    else if (row.rules === 'none') summary[modelOnly]++;
+    else if (row.choice === 'none') summary.rulesOnly++;
     else summary.differentClass++;
-    disagreements.push({ id, ...row });
   }
   times.sort((a, b) => a - b);
   const percentile = p => times[Math.ceil(times.length * p) - 1] ?? null;
-  return { ...summary, p50Ms: percentile(0.5), p95Ms: percentile(0.95), disagreements };
+  return { ...summary, p50Ms: percentile(0.5), p95Ms: percentile(0.95) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
