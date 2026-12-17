@@ -11,7 +11,7 @@ import { LIVE_TOPIC_PAGES } from './live-pages/index.mjs';
 import { LIVE_PAGE_RELATED, renderLiveDataLinks } from './live-pages/related-links.mjs';
 import { renderWorldMapSvg, WORLD_MAP_INPUT_PATHS } from './live-pages-world-map.mjs';
 
-export const LIVE_TOPIC_PAGES_CONTENT_VERSION = '2026-12-12';
+export const LIVE_TOPIC_PAGES_CONTENT_VERSION = '2026-12-17';
 export const LIVE_TOPIC_PAGES_INPUT_PATHS = Object.freeze([
   'scripts/build-live-topic-pages.mjs',
   'scripts/lib/corpus-product-handoff.mjs',

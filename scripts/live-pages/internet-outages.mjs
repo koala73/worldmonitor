@@ -142,6 +142,11 @@ ${rows}
         </div>`}`;
 }
 
+// Radar lists network disruptions, so a zero here says nothing about a platform
+// outage. Service Status covers cloud, developer and AI services (Azure, not
+// Meta) and sits on the Tech Monitor dashboard.
+const SERVICE_STATUS_NOTE = '        <p class="tool-note">This page counts country and network disruptions only. For cloud, developer and AI services such as Azure, AWS or OpenAI, see the <a href="https://tech.worldmonitor.app/dashboard">Service Status panel on Tech Monitor</a>.</p>';
+
 export const internetOutagesPage = Object.freeze({
   slug: 'internet-outages',
   path: '/tools/internet-outages/',
@@ -156,11 +161,17 @@ export const internetOutagesPage = Object.freeze({
   liveMeta(record) {
     if (!record) return null;
     if (record.ongoing === 0) {
-      const latestEnd = record.latestEndedAt ? ` (latest ended ${formatStaticDate(record.latestEndedAt)})` : '';
-      const countrySuffix = record.latestEnded?.country ? ` (${record.latestEnded.country})` : '';
+      const scope = 'Cloudflare Radar lists no ongoing country or network outage. App and cloud outages (Instagram, Azure) are not counted.';
+      const ended = record.latestEndedAt ? ` Latest ended ${formatStaticDate(record.latestEndedAt)}` : null;
+      const country = record.latestEnded?.country;
+      const candidates = [
+        ended && country ? `${scope}${ended} (${country}).` : null,
+        ended ? `${scope}${ended}.` : null,
+        scope,
+      ];
       return {
-        title: 'Internet Outages Worldwide: 0 Ongoing | World Monitor'.slice(0, 60),
-        description: `No ongoing internet disruptions confirmed by Cloudflare Radar; ${record.total} recent ${record.total === 1 ? 'event' : 'events'} ended${countrySuffix}${latestEnd}.`.slice(0, 160),
+        title: 'Internet Outages by Country & Network: None Ongoing',
+        description: candidates.find((text) => text && text.length <= 160),
       };
     }
     const countriesCount = record.ongoingCountries ?? record.countries;
@@ -181,13 +192,9 @@ export const internetOutagesPage = Object.freeze({
       const eyebrow = live
         ? (endedDate ? `No ongoing disruptions · Latest ended ${endedDate}` : 'No ongoing disruptions')
         : defaultLiveEyebrow(record, { live: false });
-      const lede = endedDate
-        ? (live
-          ? `No ongoing internet disruptions confirmed by Cloudflare Radar; the latest confirmed disruption ended on ${endedDate}.`
-          : `No ongoing internet disruptions in the published Cloudflare Radar reading; the latest confirmed disruption ended on ${endedDate}.`)
-        : (live
-          ? 'No ongoing internet disruptions confirmed in the current Cloudflare Radar window.'
-          : 'No ongoing internet disruptions in the published Cloudflare Radar reading.');
+      const reading = live ? 'confirmed by Cloudflare Radar' : 'in the published Cloudflare Radar reading';
+      const latest = endedDate ? `; the latest confirmed disruption ended on ${endedDate}` : '';
+      const lede = `No ongoing country or network disruptions ${reading}${latest}. App and cloud outages, such as Instagram or Azure, are not counted here.`;
       return { eyebrow, lede };
     }
     return {
@@ -199,11 +206,11 @@ export const internetOutagesPage = Object.freeze({
     const noneOngoing = Boolean(record && record.ongoing === 0);
     return renderLiveSection({
       slug: this.slug,
-      question: noneOngoing ? 'Are any internet disruptions ongoing?' : this.question,
+      question: noneOngoing ? 'Are any country or network internet disruptions ongoing?' : this.question,
       record,
       live,
       answer: internetOutagesAnswer(record),
-      bodyHtml: internetOutagesBody(record),
+      bodyHtml: `${SERVICE_STATUS_NOTE}\n${internetOutagesBody(record)}`,
       asOf: record?.asOf,
       sourceHtml: 'Source: Cloudflare Radar outage center (<a href="https://radar.cloudflare.com/outage-center" rel="nofollow">radar.cloudflare.com</a>).',
       ...(noneOngoing ? {
