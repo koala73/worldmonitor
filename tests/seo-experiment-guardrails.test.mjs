@@ -58,20 +58,22 @@ describe('SEO experiment register and freeze guardrails', () => {
     }
   });
 
-  it('prevents overlapping active experiments on the same page family', () => {
-    const activeByFamily = new Map();
+  it('prevents overlapping active experiments on the same page family or named page', () => {
+    const activeByScope = new Map();
     for (const exp of registry.experiments) {
       if (exp.status !== 'active') continue;
-      const list = activeByFamily.get(exp.family) ?? [];
-      for (const other of list) {
-        const overlaps = !(exp.freezeUntil < other.shippedAt || other.freezeUntil < exp.shippedAt);
-        assert.ok(
-          !overlaps,
-          `overlapping active experiments on family "${exp.family}": ${other.id} (${other.shippedAt}..${other.freezeUntil}) and ${exp.id} (${exp.shippedAt}..${exp.freezeUntil})`,
-        );
+      for (const scope of exp.pages ?? [exp.family]) {
+        const list = activeByScope.get(scope) ?? [];
+        for (const other of list) {
+          const overlaps = !(exp.freezeUntil < other.shippedAt || other.freezeUntil < exp.shippedAt);
+          assert.ok(
+            !overlaps,
+            `overlapping active experiments on "${scope}": ${other.id} (${other.shippedAt}..${other.freezeUntil}) and ${exp.id} (${exp.shippedAt}..${exp.freezeUntil})`,
+          );
+        }
+        list.push(exp);
+        activeByScope.set(scope, list);
       }
-      list.push(exp);
-      activeByFamily.set(exp.family, list);
     }
   });
 
