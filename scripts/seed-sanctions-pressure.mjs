@@ -43,9 +43,11 @@ const SOURCE_RETAIN_MS = 48 * 60 * 60 * 1000;
 // Accept deadlines written by earlier builds and calculate the current deadline
 // from the original successful fetch.
 const LEGACY_SOURCE_RETAIN_MS = 12 * 60 * 60 * 1000;
-// Allow a week for the upstream 1260H and UFLPA parsers to recover (#11966).
-const EXTENDED_SCREENING_RETAIN_MS = 7 * 24 * 60 * 60 * 1000;
-const SOURCE_SNAPSHOTS_TTL = EXTENDED_SCREENING_RETAIN_MS / 1000 + 6 * 60 * 60; // retention + one cron interval
+// Allow a week for the upstream 1260H and UFLPA parsers to recover (#11966), and
+// for the EU file server, whose November 2026 outage lasted at least 50h after the last good download.
+const EXTENDED_RETAIN_MS = 7 * 24 * 60 * 60 * 1000;
+const EXTENDED_RETAIN_SOURCES = new Set([EU_SOURCE, 'US-1260H', 'US-UFLPA']);
+const SOURCE_SNAPSHOTS_TTL = EXTENDED_RETAIN_MS / 1000 + 6 * 60 * 60; // retention + one cron interval
 const SNAPSHOT_MAX_BYTES = 32 * 1024 * 1024;
 // The bounded direct/proxy/signed recovery ladder can spend about 7 minutes
 // across both serial XML sources, plus the SEMA source. The CSL download goes
@@ -168,8 +170,7 @@ function failedSourceState(failed, sourceHealth) {
 }
 
 function selectSanctionsSourceSnapshot(source, result, previous, now, prior) {
-  const retainMs = source === 'US-1260H' || source === 'US-UFLPA'
-    ? EXTENDED_SCREENING_RETAIN_MS : SOURCE_RETAIN_MS;
+  const retainMs = EXTENDED_RETAIN_SOURCES.has(source) ? EXTENDED_RETAIN_MS : SOURCE_RETAIN_MS;
   const valid = !result.error && validSourceRecords(source, result.records)
     && Number.isSafeInteger(result.publishedAt) && result.publishedAt >= 0 && result.publishedAt <= now;
   const retained = previous?.version === 1
@@ -1072,7 +1073,7 @@ async function fetchSanctionsPressure() {
   }
 
   const now = Date.now();
-  if (!validPressureClock(String(now)) || now + EXTENDED_SCREENING_RETAIN_MS > 8640000000000000) {
+  if (!validPressureClock(String(now)) || now + EXTENDED_RETAIN_MS > 8640000000000000) {
     throw new Error('SANCTIONS_CLOCK_INVALID');
   }
   const _sourceSnapshots = {};
