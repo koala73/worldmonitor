@@ -366,7 +366,7 @@ export function evaluateSignupToTrialRate(
     lines: [
       `Evaluates complete UTC days [D-${SIGNUP_TRIAL_WINDOW_DAYS} .. D-1] so the 02:00 UTC digest never mixes partial-day counts.`,
       "Clerk new-account counts are ground truth; digestTrials are one-per-account post-launch trials.",
-      "Since #12506 the trial is offered in the S1 email, 48 h after signup, and in Settings from the same age. Zero trials on a day with offers going out is expected, not a fault.",
+      "Since #12506 the trial is offered in the S1 email, 48 h after signup, and in Settings from the same age. Zero trials on a day with offers going out is expected, not a fault. S1 emails sent before #12506 had no trial link and count as sent without it.",
       "S1 yield divides S1 trials started in the window by S1 offers sent in the window. A trial can come from an offer sent earlier. Trial % divides all trials started on a UTC day by that day's signups, who are mostly not yet old enough for the offer.",
       "Eligible = treatment accounts that reached 48 h with a verified email and no trial, followed country or paid plan. Eligible counts by the day an account reached 48 h; offers count by send day.",
       "Refused trial starts are not stored in Convex, so this section cannot show or alarm on them.",
