@@ -6,10 +6,12 @@ import {
   describeHeadDrift,
   experimentPaths,
   findHeadDrift,
+  frontMatterHead,
   headDigest,
   pageFamily,
   readPins,
   renderHeads,
+  servedHead,
   unrenderedScopes,
 } from '../scripts/seo-frozen-heads.mjs';
 
@@ -30,6 +32,16 @@ const registry = JSON.parse(
     'utf8',
   ),
 );
+
+/** Active experiments whose freeze covers a family that `exp` changes named pages in. */
+function overlappingExperiments(exp, experiments) {
+  const families = new Set(exp.pages.map(pageFamily));
+  return experiments.filter((other) => (
+    other.id !== exp.id && other.status === 'active'
+    && (families.has(other.family) || families.has(other.controlFamily))
+    && other.shippedAt <= exp.freezeUntil && exp.shippedAt <= other.freezeUntil
+  ));
+}
 
 describe('SEO experiment register and freeze guardrails', () => {
   it('validates schema, required fields, and minimum freeze window', () => {
@@ -82,16 +94,24 @@ describe('SEO experiment register and freeze guardrails', () => {
     for (const exp of registry.experiments) {
       if (exp.pages === undefined) continue;
       assert.ok(Array.isArray(exp.pages) && exp.pages.length > 0, `${exp.id}: pages must be a non-empty list`);
-      const families = new Set(exp.pages.map(pageFamily));
-      const overlapping = registry.experiments.filter((other) => (
-        other.id !== exp.id && other.status === 'active' && families.has(other.family)
-        && other.shippedAt <= exp.freezeUntil && exp.shippedAt <= other.freezeUntil
-      ));
+      const overlapping = overlappingExperiments(exp, registry.experiments);
       assert.deepEqual([...(exp.overlapsWith ?? [])].sort(), overlapping.map((other) => other.id).sort(), `${exp.id}: overlapsWith`);
       for (const other of overlapping) {
         assert.ok(other.readoutNotes?.includes(exp.id), `${other.id}: readoutNotes must say how to read it beside ${exp.id}`);
       }
     }
+  });
+
+  it('counts a changed control page as an overlap, and an unrelated family as none', () => {
+    const freeze = { status: 'active', shippedAt: '2026-12-12', freezeUntil: '2027-01-11' };
+    const others = [
+      { ...freeze, id: 'same-family', family: 'tools', controlFamily: 'crises' },
+      { ...freeze, id: 'same-control', family: 'crises', controlFamily: 'tools' },
+      { ...freeze, id: 'unrelated', family: 'blog', controlFamily: 'crises' },
+      { ...freeze, id: 'ended', family: 'tools', controlFamily: 'crises', freezeUntil: '2026-12-14' },
+    ];
+    const exp = { ...freeze, id: 'mixed', pages: ['/tools/internet-outages/'], controlFamily: 'chokepoints', shippedAt: '2026-12-15' };
+    assert.deepEqual(overlappingExperiments(exp, others).map((other) => other.id), ['same-family', 'same-control']);
   });
 });
 
@@ -140,6 +160,29 @@ describe('frozen titles and descriptions (#12620)', () => {
     assert.ok(risk.description.length <= 160 && risk.description.endsWith('...'), risk.description);
   });
 
+  it('reads a folded description whole', () => {
+    const post = (description) => `---\ntitle: "A title"\ndescription: ${description}\n---\nBody\n`;
+    const head = { title: 'A title', description: 'First half, second half.' };
+    assert.deepEqual(frontMatterHead(post('"First half, second half."'), '/blog/posts/a/'), head);
+    assert.deepEqual(frontMatterHead(post('>-\n  First half,\n  second half.'), '/blog/posts/a/'), head);
+  });
+
+  it('samples the one-outage, many-outage and no-outage wordings', () => {
+    const titles = heads.get('/tools/internet-outages/').map((row) => row.title);
+    for (const wording of [/1 Ongoing \(1 Country\)/, /2 Ongoing \(2 Countries\)/, /None Ongoing/]) {
+      assert.ok(titles.some((title) => wording.test(title)), `no outages title matches ${wording}`);
+    }
+  });
+
+  it('fails when a built page would not take its request-time head', () => {
+    const html = '<title>Built</title><meta name="description" content="Built.">';
+    const live = { title: 'Live & now', description: 'Live.' };
+    const rewrite = () => '<title>Live &amp; now</title><meta name="description" content="Live.">';
+    assert.deepEqual(servedHead(html, live, rewrite, '/tools/x/'), live);
+    assert.throws(() => servedHead(html, live, () => html, '/tools/x/'), /\/tools\/x\/: the built page would not take/);
+    assert.throws(() => servedHead(html, live, () => null, '/tools/x/'), /would not take/);
+  });
+
   it('refuses to record an experiment with a page or family it cannot render', () => {
     assert.deepEqual(unrenderedScopes({ family: 'tools', controlFamily: 'chokepoints' }, heads), []);
     assert.deepEqual(unrenderedScopes({ family: 'tools', controlFamily: 'homepage' }, heads), ['homepage']);
@@ -174,7 +217,7 @@ describe('frozen titles and descriptions (#12620)', () => {
         return rows;
       };
       assert.deepEqual(found(drift('/tools/fear-and-greed-index/', retitle(1, 'Fear & Greed Index: 56.8 (Neutral) | World Monitor'))), ['tools /tools/fear-and-greed-index/']);
-      assert.deepEqual(found(drift('/tools/internet-outages/', retitle(2, 'Internet Outages Worldwide: 0 Ongoing | World Monitor'))), ['tools /tools/internet-outages/']);
+      assert.deepEqual(found(drift('/tools/internet-outages/', retitle(3, 'Internet Outages Worldwide: 0 Ongoing | World Monitor'))), ['tools /tools/internet-outages/']);
       assert.deepEqual(found(drift('/blog/glossary/pentagon-pizza-index/', (rows) => rows.slice(0, 1))), ['blog /blog/glossary/pentagon-pizza-index/']);
       assert.deepEqual(found(drift('/monitor-the-situation/', retitle(0, 'Monitor the Situation: World Monitor Live Conflict Board'))), ['crises /monitor-the-situation/']);
     });

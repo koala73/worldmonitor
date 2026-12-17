@@ -65,8 +65,9 @@ Register an experiment in `experiments.json` before it ships. It freezes the
 title and description of every page in its `family` and `controlFamily` until
 `freezeUntil`. If it changes named pages across families, set `pages`, use
 `"family": "mixed"`, and list in `overlapsWith` each active experiment that
-freezes one of those families. Each of those needs a `readoutNotes` entry that
-names the new experiment. Then record the heads:
+freezes one of those families, as its own or as its control. Each of those
+needs a `readoutNotes` entry that names the new experiment. Then record the
+heads:
 
 ```sh
 node --import tsx scripts/seo-frozen-heads.mjs --capture <experiment-id>
@@ -81,10 +82,11 @@ note must say what changed and how the readout must treat the page. Do not edit
 
 The check has limits. It cannot render the homepage, `/docs/`, `/dashboard` or
 `/pro`, and `--capture` refuses an experiment on a family it cannot render. It
-renders one sample per branch of each request-time title, so a new branch needs
-a new sample in `LIVE_SAMPLES`. Blog heads are read from front matter and
-glossary data, so a change to an Astro template, or to the category and author
-pages, is not seen.
+renders one sample per wording of each request-time head, written into the
+built page by the middleware's own functions. A new wording needs a new sample
+in `LIVE_SAMPLES`. Blog heads are read from front matter and glossary data, so
+a change to an Astro template, or to the category and author pages, is not
+seen.
 
 The committed initial period is `2026-07-27`. It uses baseline contract v1 and
 contains a four-platform manual observation for `q01`. Search Console, Bing
