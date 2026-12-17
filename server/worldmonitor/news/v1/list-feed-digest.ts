@@ -52,7 +52,7 @@ import {
   parseFeedReportsForRetention,
 } from './_report-retention';
 import { markNoCacheResponse, setResponseHeader } from '../../../_shared/response-headers';
-import { DigestLifecycle } from './digest-lifecycle';
+import { DigestLifecycle, type FeedRefreshOutcome, type RefreshStage } from './digest-lifecycle';
 import { getUsageScope } from '../../../_shared/usage';
 import { sha256Hex } from '../../../_shared/hash';
 import { CHROME_UA } from '../../../_shared/constants';
@@ -1176,6 +1176,7 @@ async function fetchRssText(
   url: string,
   signal: AbortSignal,
   validators?: FeedValidators,
+  mark?: (stage: RefreshStage) => void,
 ): Promise<RssTextResult> {
   const { controller, cleanup, timedOut } = createTimeoutLinkedController(signal);
 
@@ -1187,11 +1188,13 @@ async function fetchRssText(
     };
     if (validators?.etag) headers['If-None-Match'] = validators.etag;
     if (validators?.lastModified) headers['If-Modified-Since'] = validators.lastModified;
+    mark?.('direct_headers');
     const resp = await fetch(url, { headers, signal: controller.signal });
     if (resp.status === 304 && validators) return { text: null, failure: null, notModified: true };
     if (!resp.ok) return { text: null, failure: 'direct-error' };
     // Same 5 MiB ceiling the relay leg enforces; an oversized body throws
     // here and falls through to the relay like any other direct failure.
+    mark?.('direct_body');
     const text = decodeFeedBody(
       await readBoundedResponseBody(resp, RSS_MAX_BODY_BYTES, controller.signal),
       resp.headers.get('content-type'),
@@ -1220,19 +1223,21 @@ interface RelayTextResult {
 }
 
 /** The Railway relay leg: a different IP for feeds that block Vercel. */
-async function fetchViaRelay(url: string, signal: AbortSignal): Promise<RelayTextResult> {
+async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: RefreshStage) => void): Promise<RelayTextResult> {
   const relayBase = getRelayBaseUrl();
   if (!relayBase) return { text: null, attempted: false, status: null, failure: null, bodyShape: 'no-relay' };
   const relayUrl = `${relayBase}/rss?url=${encodeURIComponent(url)}`;
   const { controller, cleanup, timedOut } = createTimeoutLinkedController(signal);
   let status: number | null = null;
   try {
+    mark?.('relay_headers');
     const resp = await fetch(relayUrl, {
       headers: getRelayHeaders({ Accept: RSS_ACCEPT }),
       signal: controller.signal,
     });
     status = resp.status;
     if (!resp.ok) return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
+    mark?.('relay_body');
     const relayText = new TextDecoder().decode(
       await readBoundedResponseBody(resp, RSS_MAX_BODY_BYTES, controller.signal),
     );
@@ -1556,7 +1561,7 @@ const FEED_REFRESH_CONCURRENCY = 20;
 // 300 s timeout (#12439). 60 s plus one task (at most about 30 s) stays far below it.
 const FEED_REFRESH_QUEUE_WAIT_MS = 60_000;
 
-export type FeedRefreshOutcome = 'locked' | 'not-modified' | 'updated' | 'failed';
+export type { FeedRefreshOutcome } from './digest-lifecycle';
 
 /**
  * Re-dates the entry a refresh read, only while Redis still holds that parse
@@ -1607,8 +1612,10 @@ export async function refreshFeedCache(
   variant: string,
   cached: ParseResult,
   signal: AbortSignal = AbortSignal.timeout(FEED_TIMEOUT_MS * 2),
+  mark?: (stage: RefreshStage) => void,
 ): Promise<FeedRefreshOutcome> {
   const cacheKey = rssFeedCacheKey(variant, feed.url);
+  mark?.('lock');
   const locked = await setCachedJsonIfAbsent(`rss:feed-refresh-lock:v1:${variant}:${feed.url}`, 1, FEED_REFRESH_LOCK_S);
   if (!locked) return 'locked';
 
@@ -1618,20 +1625,22 @@ export async function refreshFeedCache(
   const lastFullParse = cached.parsedAt ?? cached.fetchedAt ?? 0;
   const conditional = Date.now() - lastFullParse < CACHE_TTL_HEALTHY_S * 1000
     && cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url);
-  const direct = await fetchRssText(feed.url, signal, conditional ? cached.validators : undefined);
+  const direct = await fetchRssText(feed.url, signal, conditional ? cached.validators : undefined, mark);
   if (direct.notModified) {
     if (!conditional) return 'failed';
+    mark?.('renew');
     await renewFeedEntry(cacheKey, { ...cached, fetchedAt: Date.now() });
     return 'not-modified';
   }
   let text = direct.text;
   let source: 'direct' | 'relay' = 'direct';
   if (!text) {
-    const relay = await fetchViaRelay(feed.url, signal);
+    const relay = await fetchViaRelay(feed.url, signal, mark);
     if (!relay.text) return 'failed';
     text = relay.text;
     source = 'relay';
   }
+  mark?.('parse');
   const parsed = parseRssXml(text, feed, variant);
   // parsedTotal counts titled entries before the date gates, so it can be
   // positive with nothing usable. Only a parse with items replaces a healthy one.
@@ -1644,7 +1653,9 @@ export async function refreshFeedCache(
     parsedAt: now,
   };
   if (source === 'direct' && direct.validators) result.validators = direct.validators;
+  mark?.('write');
   await writeFeedParse(feed, variant, result, CACHE_TTL_HEALTHY_S);
+  mark?.('retention');
   await retainEuPublicSafetyReports(text, feed.url, now);
   return 'updated';
 }
@@ -1718,8 +1729,12 @@ function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
 }
 
 function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult): void {
-  const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, cached)).catch(() => 'failed' as const);
   const ctx = getUsageScope()?.ctx;
+  const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh() : undefined;
+  const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, cached, undefined, trace?.mark))
+    .catch(() => 'failed' as const);
+  // Update stage counts before waitUntil's settlement handler logs the drain.
+  if (trace) void refresh.then(trace.settle);
   if (ctx instanceof DigestLifecycle) ctx.waitUntil(refresh, 'refresh');
   else if (ctx) ctx.waitUntil(refresh);
   else void refresh;
