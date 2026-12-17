@@ -41,6 +41,7 @@ A stricter reading, computed after the runs and not part of the rule: the answer
 
 ## Limits
 
+- The questions were written from the rubric, and the rubric was written while reading the set. Its exclusions name cases that are in it: UKMTO is in 4 headlines, "Kyiv Independent posted" in 1, "Iran-backed" in 1 and "S-400" in 2. The matchers got no such help. The gap is wider than this can explain: counting every wrong matcher row as correct gives 181 and 171, against Jev's worst runs of 195 and 194. A set drawn after the questions were fixed would remove the doubt.
 - The labels come from two models. A person should check the rows before anything ships on this result, starting with the 6 the annotators split on.
 - Two scoring choices favour the decision models, both stated before the runs. A decision model gives one country and is right when either annotator listed it, while a matcher is wrong for any extra country it returns. In the panel universe a listed answer outside the 23 countries is not a miss.
 - The set is alert-severity headlines in Latin script, nearly all English. It says nothing about other scripts, which #8336 already excludes for Jev, or about low-severity headlines.
