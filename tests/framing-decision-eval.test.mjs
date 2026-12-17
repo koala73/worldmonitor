@@ -3,10 +3,14 @@
 // replay the committed captures so the recorded verdict cannot drift.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   ARMS, CANDIDATE_RUNS, FROZEN, INCUMBENT_RUNS, PRIMARY_ARM, QUESTION_SHA, RULE_SHA,
   assertFrozen, buildFramingDecisionRequest, fixtureShaOf, loadEvalSet, parseFramingDecision,
-  readCapture, scoreRun, verdict, withFallback,
+  readCapture, readCaptureFile, scoreRun, verdict, withFallback,
 } from '../scripts/lib/framing-decision-eval.mjs';
 
 const rows = loadEvalSet();
@@ -109,5 +113,26 @@ describe('framing decision eval: the committed captures', () => {
       const s = scoreRun(reference, runs[name]);
       assert.ok(s.macroF1 < 0.95 && s.falseSlant > 0, `${name} leaves room to beat`);
     }
+  });
+});
+
+describe('framing decision eval: a damaged capture', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'framing-capture-'));
+
+  it('a missing capture is an empty one', () => {
+    const missing = pathToFileURL(join(dir, 'none.json'));
+    assert.equal(readCaptureFile(missing), null);
+    assert.deepEqual(readCapture(missing), { runs: {}, meta: {} });
+  });
+
+  it('a capture that does not parse stops the read: treating it as empty would repeat paid runs and drop the saved ones', () => {
+    const broken = join(dir, 'broken.json');
+    writeFileSync(broken, '{"frozen": {');
+    assert.throws(() => readCaptureFile(pathToFileURL(broken)), /broken\.json/);
+    assert.throws(() => readCapture(pathToFileURL(broken)), /broken\.json/);
+  });
+
+  it('a capture that cannot be read stops the read', () => {
+    assert.throws(() => readCaptureFile(pathToFileURL(dir)), /EISDIR|capture/);
   });
 });

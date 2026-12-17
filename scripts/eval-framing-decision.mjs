@@ -11,12 +11,12 @@
 // to docs/research/media-framing-eval/decision-runs.json. It refuses a run name
 // outside the frozen list, a run already captured, a 401/402/403, and a
 // candidate run with more than 5% of rows unanswered.
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   ARMS, CANDIDATE_RUNS, CAPTURE_URL, DECISIONS_ENDPOINT, FROZEN, INCUMBENT_RUNS, MAX_UNANSWERED_SHARE,
   QUESTION_SHA, RULE_SHA, buildFramingDecisionRequest, fixtureShaOf, loadEvalSet, parseFramingDecision,
-  readCapture, scoreRun, verdict, withFallback,
+  readCapture, readCaptureFile, scoreRun, verdict, withFallback,
 } from './lib/framing-decision-eval.mjs';
 
 const args = process.argv.slice(2);
@@ -114,8 +114,7 @@ if (runName !== null) {
 
   // Re-read before writing, so two captures in a row never drop each other.
   const path = fileURLToPath(CAPTURE_URL);
-  let capture;
-  try { capture = JSON.parse(readFileSync(path, 'utf8')); } catch { capture = { frozen: FROZEN, runs: {} }; }
+  const capture = readCaptureFile() ?? { frozen: FROZEN, runs: {} };
   capture.runs[runName] = { capturedAt: new Date().toISOString(), ...meta, unanswered, labels };
   writeFileSync(`${path}.tmp`, `${JSON.stringify(capture, null, 1)}\n`);
   renameSync(`${path}.tmp`, path);

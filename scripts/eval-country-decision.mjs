@@ -75,7 +75,7 @@ if (args.includes('--render')) {
 const {
   ARMS, CANDIDATE_RUNS, CAPTURE_URL, DECISIONS_ENDPOINT, FROZEN, MAX_UNANSWERED_SHARE, NONE, QUESTION_SHA, REGION_CHOICES,
   RULE_SHA, UNIVERSES, buildCountryRequest, buildRegionRequest, candidatePredictions, countryChoices, fixtureShaOf,
-  loadEvalSet, matcherPredictions, parseChoice, readCapture, scoreRow, scoreRun, verdict,
+  loadEvalSet, matcherPredictions, parseChoice, readCapture, readCaptureFile, scoreRow, scoreRun, verdict,
 } = await import('./lib/country-decision-eval.mjs');
 
 const rows = loadEvalSet();
@@ -166,8 +166,7 @@ if (runName !== null) {
 
   // Re-read before writing, so two captures in a row never drop each other.
   const path = fileURLToPath(CAPTURE_URL);
-  let capture;
-  try { capture = JSON.parse(readFileSync(path, 'utf8')); } catch { capture = { frozen: FROZEN, runs: {} }; }
+  const capture = readCaptureFile() ?? { frozen: FROZEN, runs: {} };
   capture.runs[runName] = { capturedAt: new Date().toISOString(), ...meta, unanswered, answers };
   writeFileSync(`${path}.tmp`, `${JSON.stringify(capture, null, 1)}\n`);
   renameSync(`${path}.tmp`, path);

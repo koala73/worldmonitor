@@ -153,10 +153,24 @@ export function assertFrozen(rows = loadEvalSet()) {
   return actual;
 }
 
+/**
+ * The capture file as stored, or null when there is none yet. Anything else
+ * that goes wrong throws: reading a damaged capture as empty would repeat paid
+ * runs and write over the ones already saved.
+ */
+export function readCaptureFile(url = CAPTURE_URL) {
+  let text;
+  try { text = readFileSync(url, 'utf8'); } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw new Error(`cannot read the capture ${url}: ${error?.message}`);
+  }
+  try { return JSON.parse(text); } catch (error) { throw new Error(`the capture ${url} does not parse: ${error?.message}`); }
+}
+
 /** The captured runs, refusing any taken under another question, rule or set. */
 export function readCapture(url = CAPTURE_URL, rows = loadEvalSet()) {
-  let capture;
-  try { capture = JSON.parse(readFileSync(url, 'utf8')); } catch { return { runs: {}, meta: {} }; }
+  const capture = readCaptureFile(url);
+  if (!capture) return { runs: {}, meta: {} };
   for (const key of Object.keys(FROZEN)) {
     if (capture.frozen?.[key] !== FROZEN[key]) throw new Error(`framing-decision-eval: capture ${key} ${capture.frozen?.[key]} is not the frozen ${FROZEN[key]}`);
   }

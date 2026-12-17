@@ -3,10 +3,14 @@
 // the committed captures so the recorded verdict cannot drift.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   ALL_COUNTRIES, ARMS, CANDIDATE_RUNS, FROZEN, NONE, PANEL_COUNTRIES, PRIMARY_ARM, QUESTION_SHA, REGION_CHOICES, RULE_SHA, UNIVERSES,
   assertFrozen, buildCountryRequest, buildRegionRequest, candidatePredictions, countryChoices, fixtureShaOf, loadEvalSet,
-  matcherPredictions, parseChoice, readCapture, scoreRow, scoreRun, verdict,
+  matcherPredictions, parseChoice, readCapture, readCaptureFile, scoreRow, scoreRun, verdict,
 } from '../scripts/lib/country-decision-eval.mjs';
 
 const rows = loadEvalSet();
@@ -108,5 +112,26 @@ describe('country decision eval: the committed measurement', () => {
 
   it('no captured row went unanswered, so no row leans on the matcher fallback', () => {
     for (const name of Object.values(CANDIDATE_RUNS).flat()) assert.equal(runs[name].filter((answer) => answer === '').length, 0, name);
+  });
+});
+
+describe('country decision eval: a damaged capture', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'country-capture-'));
+
+  it('a missing capture is an empty one', () => {
+    const missing = pathToFileURL(join(dir, 'none.json'));
+    assert.equal(readCaptureFile(missing), null);
+    assert.deepEqual(readCapture(missing), { runs: {}, meta: {} });
+  });
+
+  it('a capture that does not parse stops the read: treating it as empty would repeat paid runs and drop the saved ones', () => {
+    const broken = join(dir, 'broken.json');
+    writeFileSync(broken, '{"frozen": {');
+    assert.throws(() => readCaptureFile(pathToFileURL(broken)), /broken\.json/);
+    assert.throws(() => readCapture(pathToFileURL(broken)), /broken\.json/);
+  });
+
+  it('a capture that cannot be read stops the read', () => {
+    assert.throws(() => readCaptureFile(pathToFileURL(dir)), /EISDIR|capture/);
   });
 });
