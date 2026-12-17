@@ -415,8 +415,8 @@ interface FollowPickerConfig<Id extends string> {
   follow: (id: Id) => Promise<{ ok: boolean; reason?: string }>;
   action: LifecycleD0Action;
   capMessage: string;
-  /** Called with the choice on offer, or the one followed last. */
-  onCurrent?: (id: Id | null) => void;
+  /** Called on each render with the choice on offer, or the one followed last. */
+  onRender?: (current: Id | null) => void;
 }
 
 /**
@@ -472,7 +472,7 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
         chip.disabled = inFlight.has(id);
         if (followed.has(id)) chip.textContent = `✓ ${labelOf(id)}`;
       }
-      config.onCurrent?.(choice ?? lastFollowed);
+      config.onRender?.(choice ?? lastFollowed);
       renderFollowButton();
     };
 
@@ -539,6 +539,7 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
     recentCountry && !featured.includes(recentCountry)
       ? [recentCountry, ...featured.slice(0, -1)]
       : featured;
+  const countryOptions = new Map<string, HTMLOptionElement>();
   const countries = createPicker<string>({
     kind: 'country',
     items: countryCodes.map((id) => ({ id, label: getCountryLabel(id) })),
@@ -548,6 +549,13 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
     follow: deps.followCountry,
     action: 'country_followed',
     capMessage: 'Free accounts can follow up to 3 countries.',
+    onRender: () => {
+      for (const [code, opt] of countryOptions) {
+        const on = followedCountries.has(code);
+        opt.disabled = on;
+        opt.textContent = on ? `✓ ${getCountryLabel(code)}` : getCountryLabel(code);
+      }
+    },
   });
   const beatTagline = doc.createElement('p');
   beatTagline.className = 'wm-lifecycle-focus-tagline';
@@ -560,21 +568,21 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
     follow: deps.followBeat,
     action: 'beat_followed',
     capMessage: `Free accounts can follow ${FREE_TIER_BEAT_LIMIT} beat (Pro unlocks all ${FLAGSHIP_BEATS.length}).`,
-    onCurrent: (id) => {
+    onRender: (id) => {
       beatTagline.textContent = (id && getBeat(id)?.tagline) ?? '';
     },
   });
 
   // Countries first for someone who arrived from a Country Brief, else Beats.
   let activeTab: 'beats' | 'countries' = recentCountry ? 'countries' : 'beats';
-  // Set while a click on the follow button itself is in flight, so a chip click
-  // does not flash the button in and out.
-  let followingFromButton = false;
+  // Tabs whose follow was started from the follow button and is in flight, so a
+  // chip click does not flash the button in and out.
+  const followingFromButton = new Set<typeof activeTab>();
 
   function renderFollowButton(): void {
     const onBeats = activeTab === 'beats';
     const current = (onBeats ? beats : countries).getChoice();
-    const show = current !== null && (!current.busy || followingFromButton);
+    const show = current !== null && (!current.busy || followingFromButton.has(activeTab));
     followBtn.hidden = !show;
     if (!current) return;
     const name = onBeats
@@ -586,12 +594,13 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
   }
 
   followBtn.addEventListener('click', async () => {
-    if (followingFromButton) return;
-    followingFromButton = true;
+    const tab = activeTab;
+    if (followingFromButton.has(tab)) return;
+    followingFromButton.add(tab);
     try {
-      await (activeTab === 'beats' ? beats : countries).followChoice();
+      await (tab === 'beats' ? beats : countries).followChoice();
     } finally {
-      followingFromButton = false;
+      followingFromButton.delete(tab);
     }
     if (shell.isClosed()) return;
     renderFollowButton();
@@ -608,7 +617,7 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
   select.setAttribute('data-umami-event', 'lifecycle-d0-follow-country');
   const placeholder = doc.createElement('option');
   placeholder.value = '';
-  placeholder.textContent = 'Or choose any country...';
+  placeholder.textContent = 'Or choose another country...';
   select.appendChild(placeholder);
 
   const sortedCountries = Object.entries(CURATED_COUNTRIES)
@@ -618,6 +627,7 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
     const opt = doc.createElement('option');
     opt.value = code;
     opt.textContent = name;
+    countryOptions.set(code, opt);
     select.appendChild(opt);
   }
   select.addEventListener('change', () => {

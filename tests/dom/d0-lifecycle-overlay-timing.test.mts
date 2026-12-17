@@ -22,7 +22,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const USER_ID = 'user-d0-toast';
-let d0Eligible = true;
+// undefined: a Convex deployment from before the field existed.
+let d0Eligible: boolean | undefined = true;
 const markShown = vi.fn(async (_userId: string) => true);
 const markAction = vi.fn(async (_userId: string, _action: string) => true);
 
@@ -151,6 +152,23 @@ describe('Day-0 follow screen', () => {
     expect(d0Open()).toBe(false);
     expect(markShown).not.toHaveBeenCalled();
     expect(await waitForD0PromptDecision(50)).toBe('not-due');
+  });
+
+  it('asks again later when Convex does not send the field yet', async () => {
+    d0Eligible = undefined;
+    await manager.maybeOpenD0LifecycleOverlay();
+    expect(d0Open()).toBe(false);
+    d0Eligible = true;
+    await manager.maybeOpenD0LifecycleOverlay();
+    await vi.waitFor(() => expect(d0Open()).toBe(true));
+  });
+
+  it('does not ask again after the server refused', async () => {
+    d0Eligible = false;
+    await manager.maybeOpenD0LifecycleOverlay();
+    d0Eligible = true;
+    await manager.maybeOpenD0LifecycleOverlay();
+    expect(d0Open()).toBe(false);
   });
 });
 

@@ -1536,11 +1536,13 @@ export class EventHandlerManager implements AppModule {
         isEntitled() ||
         blockedByOverlay
       ) {
-        // Keep the account retryable when `state === null` (failed/unavailable load)
+        // Keep the account retryable when `state === null` (failed/unavailable load),
+        // when the field is missing (Convex not deployed yet, so only an explicit
+        // `false` is a refusal),
         // or when activation timed out (`'unknown'`) rather than definitively opening.
         if (
           stillCurrent() &&
-          ((state !== null && !state.followPromptEligible) || isEntitled() || activation === 'will-open')
+          (state?.followPromptEligible === false || isEntitled() || activation === 'will-open')
         ) {
           this.d0EvaluatedUserIds.add(userId);
         } else if (

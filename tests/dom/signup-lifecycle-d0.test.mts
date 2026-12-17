@@ -650,6 +650,50 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(lateMarkAction).not.toHaveBeenCalled();
   });
 
+  it('keeps the follow button usable on the other tab while a follow is pending', async () => {
+    let finish: (res: { ok: true }) => void = () => {};
+    const deps = makeD0Deps({
+      followCountry: vi.fn(() => new Promise<{ ok: true }>((resolve) => { finish = resolve; })),
+    });
+    const { element } = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      recentCountryCode: 'JP',
+      recentBeatId: 'shipping',
+      deps,
+    });
+    const followBtn = element.querySelector<HTMLButtonElement>('[data-lifecycle-follow]')!;
+    followBtn.click();
+    expect(followBtn.textContent).toBe('Following Japan...');
+
+    element.querySelector<HTMLButtonElement>('[data-lifecycle-focus-tab="beats"]')!.click();
+    expect(followBtn.disabled).toBe(false);
+    followBtn.click();
+    expect(deps.followBeat).toHaveBeenCalledExactlyOnceWith('shipping');
+    finish({ ok: true });
+    await flush();
+    expect(deps.followCountry).toHaveBeenCalledOnce();
+    expect(deps.markAction).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks followed countries in the dropdown, before and after a follow', async () => {
+    const { element } = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      followedCountryCodes: ['DE'],
+      deps: makeD0Deps(),
+    });
+    const select = element.querySelector<HTMLSelectElement>('[data-lifecycle-country-select]')!;
+    const option = (code: string) => select.querySelector<HTMLOptionElement>(`option[value="${code}"]`)!;
+    // The list holds only the curated countries, so it does not promise every one.
+    expect(select.options[0]!.textContent).toBe('Or choose another country...');
+    expect([option('DE').textContent, option('DE').disabled]).toEqual(['✓ Germany', true]);
+    expect([option('FR').textContent, option('FR').disabled]).toEqual(['France', false]);
+
+    select.value = 'FR';
+    select.dispatchEvent(new Event('change'));
+    await flush();
+    expect([option('FR').textContent, option('FR').disabled]).toEqual(['✓ France', true]);
+  });
+
   it('exercises lifecycle RPC wrappers, parseConvexError terminal vs transient codes, and waitForUserRecordEnsured', async () => {
     // Sign-out settles pending waitForUserRecordEnsured waiter to false
     const pendingWait = waitForUserRecordEnsured('user_rpc_wait', 5_000);
