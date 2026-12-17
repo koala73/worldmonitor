@@ -26,6 +26,7 @@ import {
   markD0Shown,
   scheduleD0ModalCloseRetry,
   startDigestTrialForUser,
+  type D0LifecycleState,
   type StartDigestTrialResult,
 } from '@/services/signup-lifecycle';
 import {
@@ -707,13 +708,16 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
       },
       session: { getToken: async () => 'jwt_test' },
     } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
-    const query = vi.fn(async () => ({
+    const serverState: D0LifecycleState = {
       followPromptEligible: true,
-      cohort: 'treatment' as const,
+      cohort: 'treatment',
       d0ShownAt: null,
       d0Action: null,
+      followedCountries: ['JP'],
+      followedBeats: ['shipping'],
       emailVerified: true,
-    }));
+    };
+    const query = vi.fn(async () => serverState);
     const mutation = vi.fn();
     __setConvexClientForTests({
       query,
@@ -729,7 +733,7 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     await vi.advanceTimersByTimeAsync(5_100);
     const state = await loadPromise;
     vi.useRealTimers();
-    expect(state?.followPromptEligible).toBe(true);
+    expect(state).toEqual(serverState);
     expect(query).toHaveBeenCalledTimes(1);
 
     // markD0Shown & markD0Action invoke bound mutations
