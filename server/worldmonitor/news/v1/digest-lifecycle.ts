@@ -131,6 +131,7 @@ export class DigestLifecycle implements GatewayCtx {
   private report(event: 'gateway' | 'slow' | 'stalled' | 'drained'): void {
     console.info('[digest-lifecycle] ' + JSON.stringify({
       event, lifecycle_id: this.lifecycleId, elapsed_ms: Math.round(performance.now() - this.start),
+      execution_region: process.env.VERCEL_REGION ?? 'unknown',
       status: this.status, stage_start_ms: this.stages, pending: this.pending, refresh: this.refreshSnapshot(),
     }));
   }

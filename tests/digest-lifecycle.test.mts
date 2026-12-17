@@ -43,6 +43,7 @@ it('returns the same response before background work settles and tracks each ori
   assert.equal(tasks[1], refresh.promise);
   assert.equal(tasks.length, 3);
   assert.equal(events()[0].status, 200);
+  assert.equal(events()[0].execution_region, process.env.VERCEL_REGION ?? 'unknown');
   assert.deepEqual(Object.keys(events()[0].stage_start_ms), ['feeds', 'adoption']);
   probe.reject(new Error('private'));
   await assert.rejects(tasks[0]!, /private/);

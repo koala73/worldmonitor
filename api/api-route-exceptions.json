@@ -1053,6 +1053,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/news/v1/list-feed-digest.ts",
+      "category": "internal-helper",
+      "reason": "Vercel placement only. Re-exports the news sebuf gateway for the existing digest RPC. Remove with the exact route if the Virginia experiment ends.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/latest-brief.ts",
       "category": "deferred",
       "reason": "Returns the current user's latest brief. Auth-gated and Clerk-coupled; migrating requires modeling Brief in proto and auth context in handler. Deferred to brief/v1 service.",
