@@ -164,7 +164,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(tables.map((s) => s.note)).toEqual([
       "Signed up 2026-12-04 21:45 to 2026-12-12 09:43 UTC. Day 2+ return: +10.0 pp, p=0.004. Day 8+ return: +8.0 pp, p=0.100.",
       "Signed up 2026-12-12 09:43 to 2026-12-14 07:24 UTC. Day 2+ return: -0.8 pp, p=0.904. Day 8+ return: too early (n=0 vs 0, need 20 per arm).",
-      "Signed up since 2026-12-14 07:24 UTC. Day 2+ return: too early (n=60 vs 19, need 20 per arm). Day 8+ return: too early (n=0 vs 0, need 20 per arm).",
+      "Signed up 2026-12-14 07:24 to 2026-12-17 08:27 UTC. Day 2+ return: too early (n=60 vs 19, need 20 per arm). Day 8+ return: too early (n=0 vs 0, need 20 per arm).",
     ]);
 
     // The headline still reads the pooled cohorts, and says so.

@@ -411,12 +411,13 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       [11606, "2026-12-04T21:45:00.000Z"],
       [12390, "2026-12-12T09:43:41.000Z"], // Vercel Production deployment (browser-only change)
       [12506, "2026-12-14T07:24:21.000Z"], // Convex deploy (prod) step completed
+      [12623, "2026-12-17T08:27:45.000Z"], // Vercel Production alias, after Convex deploy (prod) at 08:21:11Z
     ]);
   });
 
   test("splits both arms by sign-up window across the #12390 and #12506 deploys", async () => {
     const t = convexTest(schema, modules);
-    const [, fast, deferred] = LIFECYCLE_SIGNUP_WINDOWS.map((w) => w.startsAt) as [number, number, number];
+    const [, fast, deferred] = LIFECYCLE_SIGNUP_WINDOWS.map((w) => w.startsAt) as [number, number, number, number];
     type Account = {
       id: string;
       cohort?: "holdout";
@@ -530,11 +531,13 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         matureDay8: 1,
       },
       { ...zero, enrolled: 2, paid: 1, paidWithoutTrial: 1, matureDay2: 2, returnedDay2: 1 },
+      zero, // #12623 window: no fixture accounts
     ]);
     expect(readout.holdout.signupWindows).toEqual([
       { ...zero, enrolled: 1, paid: 1, paidWithoutTrial: 1, matureDay2: 1, returnedDay2: 1, matureDay8: 1 },
       zero,
       { ...zero, enrolled: 1, followedCountry: 1, matureDay2: 1 },
+      zero,
     ]);
     expectWindowsSumToPooled(readout.treatment);
     expectWindowsSumToPooled(readout.holdout);
@@ -548,6 +551,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       [0, 0],
       [2, 0],
       [0, 1],
+      [0, 0],
     ]);
   });
 
