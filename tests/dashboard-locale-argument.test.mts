@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, it } from 'node:test';
+import ts from 'typescript';
+import { collectTsFiles } from '../scripts/lib/source-scan.mjs';
+
+// Without a locale these calls format in the browser's language, so a Turkish
+// dashboard on an English browser mixes "100,000" with "2.500" (#12615). Pass
+// getLocale() for dashboard text, or 'en-US' where the text is English only.
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const FORMAT_METHODS = new Set(['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']);
+
+function lacksLocale(argument: ts.Expression | undefined): boolean {
+  if (!argument) return true;
+  if (ts.isIdentifier(argument)) return argument.text === 'undefined';
+  return ts.isArrayLiteralExpression(argument) && argument.elements.length === 0;
+}
+
+function callsWithoutLocale(source: string): number[] {
+  const file = ts.createSourceFile('scan.ts', source, ts.ScriptTarget.Latest, true);
+  const lines: number[] = [];
+  const visit = (node: ts.Node): void => {
+    if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && ts.isPropertyAccessExpression(node.expression)) {
+      const { expression: receiver, name } = node.expression;
+      const formats = FORMAT_METHODS.has(name.text)
+        || (ts.isIdentifier(receiver) && receiver.text === 'Intl' && name.text.endsWith('Format'));
+      // Reading the browser's time zone is not formatting.
+      const readsOptions = ts.isPropertyAccessExpression(node.parent) && node.parent.name.text === 'resolvedOptions';
+      if (formats && !readsOptions && lacksLocale(node.arguments?.[0])) {
+        lines.push(file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return lines;
+}
+
+describe('number and date formatting names its locale (#12615)', () => {
+  it('recognizes a missing locale in each form', () => {
+    for (const source of [
+      'n.toLocaleString();',
+      'n?.toLocaleString();',
+      'd.toLocaleDateString(undefined, { month: "short" });',
+      'd.toLocaleTimeString([], { hour: "2-digit" });',
+      'new Intl.NumberFormat();',
+      'Intl.DateTimeFormat(undefined, {}).format(d);',
+      'new Intl.RelativeTimeFormat(undefined);',
+    ]) assert.deepEqual(callsWithoutLocale(source), [1], source);
+
+    for (const source of [
+      'n.toLocaleString(getLocale());',
+      'd.toLocaleDateString("en-US", {});',
+      'new Intl.NumberFormat(locale);',
+      'Intl.DateTimeFormat().resolvedOptions().timeZone;',
+      'n.toString();',
+    ]) assert.deepEqual(callsWithoutLocale(source), [], source);
+  });
+
+  it('finds no call without a locale in src/', () => {
+    const files = collectTsFiles(path.join(ROOT, 'src'), { readdirSync, lstatSync, join: path.join })
+      .filter((file: string) => !path.relative(ROOT, file).startsWith(path.join('src', 'generated')));
+    assert.ok(files.length > 700, `scanned only ${files.length} files`);
+    const found = files.flatMap((file: string) =>
+      callsWithoutLocale(readFileSync(file, 'utf8')).map((line) => `${path.relative(ROOT, file)}:${line}`));
+    assert.deepEqual(found, [], 'pass getLocale() from @/services/i18n (or @/utils/ui-locale where i18n cannot load), or \'en-US\' for English-only text');
+  });
+});

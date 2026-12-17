@@ -5,7 +5,7 @@ import { readSignalMapPoint } from '@/utils/signal-map-point';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
 import { getCSSColor } from '@/utils';
 import { getSignalContext, type SignalType } from '@/utils/analysis-constants';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { createFocusTrap, type FocusTrap } from '@/utils/focus-trap';
 import { declareOverlay } from '@/utils/open-modal';
@@ -512,7 +512,7 @@ export class SignalModal {
   }
 
   private formatTime(date: Date): string {
-    return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
   }
 
   public getElement(): HTMLElement {

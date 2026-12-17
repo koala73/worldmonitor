@@ -535,7 +535,7 @@ describe('sanctions frontend normalization parity', () => {
 it('lists vessel flag registries in their own section, not under countries', async () => {
   const stubs = new Map([
     ['./Panel', 'export class Panel { showLoading() {} setCount() {} setSafeContent(value) { this.rendered = value; } }'],
-    ['@/services/i18n', 'export function t(key) { return key; }'],
+    ['@/services/i18n', 'export function getLocale() { return "en-US"; } export function t(key) { return key; }'],
   ]);
   const result = await build({
     entryPoints: [resolve(root, 'src/components/SanctionsPressurePanel.ts')],
@@ -580,7 +580,7 @@ it('renders zero-record sanctions data as unavailable', async () => {
   globalThis[FRONTEND_STATE_KEY] = { unavailable };
   const stubs = new Map([
     ['./Panel', 'export class Panel { showLoading() {} setCount() {} setSafeContent(value) { this.rendered = value; } }'],
-    ['@/services/i18n', `export function t(key) { return key === 'components.sanctionsPressure.unavailable' ? globalThis.${FRONTEND_STATE_KEY}.unavailable : key; }`],
+    ['@/services/i18n', `export function getLocale() { return 'en-US'; } export function t(key) { return key === 'components.sanctionsPressure.unavailable' ? globalThis.${FRONTEND_STATE_KEY}.unavailable : key; }`],
   ]);
   const result = await build({
     entryPoints: [resolve(root, 'src/components/SanctionsPressurePanel.ts')],
@@ -604,7 +604,7 @@ it('renders issuing authority badges and filters designations by authority', asy
       constructor() { this.content = { addEventListener: (_type, fn) => globalThis.__sanctionsPanelListeners.push(fn) }; }
       showLoading() {} setCount() {} setSafeContent(value) { this.rendered = value; }
     }`],
-    ['@/services/i18n', 'export function t(key) { return key; }'],
+    ['@/services/i18n', 'export function getLocale() { return "en-US"; } export function t(key) { return key; }'],
   ]);
   globalThis.__sanctionsPanelListeners = listeners;
   const result = await build({

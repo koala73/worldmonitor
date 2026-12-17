@@ -10,6 +10,7 @@ vi.mock('@/components/Panel', () => ({ Panel: class {
   setContentNodes(...nodes: Node[]) { this.content.replaceChildren(...nodes); }
 } }));
 vi.mock('@/services/i18n', () => ({
+  getLocale: () => 'en-US',
   t: (key: string, params?: { count?: string }) => (params?.count ? `${key}:${params.count}` : key),
 }));
 vi.mock('@/services/bootstrap', () => ({ getHydratedData: () => hydrated.value }));

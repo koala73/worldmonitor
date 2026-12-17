@@ -19,7 +19,7 @@ import {
 } from '@/config/panels';
 import { isProUser } from '@/services/widget-store';
 import { SITE_VARIANT } from '@/config/variant';
-import { I18N_RESOURCES_LOADED_EVENT, t } from '@/services/i18n';
+import { I18N_RESOURCES_LOADED_EVENT, getLocale, t } from '@/services/i18n';
 import { copyText, dismissSecretCopyFallback } from '@/utils/copy-text';
 import { replaceRawI18nKeyPlaceholders } from '@/utils/i18n-raw-key-healer';
 import { createSettingsButton } from '@/components/settings-button';
@@ -1247,7 +1247,7 @@ export class UnifiedSettings {
       case 'count':
         return t('settings.summary.count', { on: String(summary.on), total: String(summary.total) });
       case 'total':
-        return new Intl.NumberFormat().format(summary.count);
+        return new Intl.NumberFormat(getLocale()).format(summary.count);
       case 'text':
         return t(summary.key);
       case 'account':
@@ -2065,7 +2065,7 @@ export class UnifiedSettings {
     // owner-only and the Manage Billing CTA (a Dodo 404) is not shown.
     if (sub === null) return t('settings.account.status.ownerManaged');
     if (!sub.currentPeriodEnd) return '';
-    const dateStr = new Date(sub.currentPeriodEnd).toLocaleDateString();
+    const dateStr = new Date(sub.currentPeriodEnd).toLocaleDateString(getLocale());
     if (sub.status === 'active') {
       return sub.cancelAtPeriodEnd
         ? t('settings.account.status.cancelScheduled', { date: dateStr })
@@ -2642,7 +2642,7 @@ export class UnifiedSettings {
     const error = this.planLimitNoticesError
       ? `<div class="api-keys-error api-plan-limit-notices-error" role="alert">${escapeHtml(this.planLimitNoticesError)}</div>`
       : '';
-    const nf = new Intl.NumberFormat();
+    const nf = new Intl.NumberFormat(getLocale());
     return `
       <div class="api-plan-limit-notices" aria-live="polite">
         ${error}
@@ -3305,7 +3305,7 @@ export class UnifiedSettings {
       return '';
     };
 
-    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
 
     const renderKey = (k: ApiKeyInfo) => {
       const isRevoked = !!k.revokedAt;
@@ -3550,7 +3550,7 @@ export class UnifiedSettings {
       return;
     }
 
-    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
 
     const renderKey = (k: EmbedKeyInfo) => {
       const isRevoked = !!k.revokedAt;
@@ -3821,7 +3821,7 @@ export class UnifiedSettings {
       return;
     }
 
-    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
     const formatRelative = (ts: number): string => {
       const ms = Date.now() - ts;
       const sec = Math.floor(ms / 1000);

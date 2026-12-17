@@ -1,4 +1,5 @@
 import { escapeHtml } from './sanitize';
+import { getLocale } from '@/utils/ui-locale';
 
 /**
  * Attribution footer for energy-atlas panels.
@@ -91,7 +92,7 @@ export function attributionFooterHtml(input: AttributionFooterInput): string {
 
   if (typeof input.sampleSize === 'number' && Number.isFinite(input.sampleSize)) {
     const label = input.sampleLabel || 'obs';
-    parts.push(`${input.sampleSize.toLocaleString()} ${escapeHtml(label)}`);
+    parts.push(`${input.sampleSize.toLocaleString(getLocale())} ${escapeHtml(label)}`);
   }
 
   const when = formatWhen(input.updatedAt);

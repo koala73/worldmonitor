@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { validateUrl } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { isDesktopRuntime } from '@/services/runtime';
 import { hasPremiumAccess, PanelGateReason } from '@/services/panel-gating';
 import { h, replaceChildren, safeHtml } from '@/utils/dom-utils';
@@ -319,7 +319,7 @@ export class TelegramIntelPanel extends Panel {
     const memberCopy = channel.memberCount == null
       ? ''
       : t('components.telegramIntel.previewMembers', {
-        count: new Intl.NumberFormat().format(channel.memberCount),
+        count: new Intl.NumberFormat(getLocale()).format(channel.memberCount),
       });
 
     replaceChildren(this.previewEl,

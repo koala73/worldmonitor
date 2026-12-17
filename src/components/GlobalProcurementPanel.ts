@@ -11,6 +11,7 @@ import { PanelGateReason } from '@/services/panel-gating';
 import { isMobileDevice } from '@/utils';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
+import { getLocale } from '@/services/i18n';
 
 type RequestHandler = (
   filters: GlobalTenderFilters,
@@ -684,7 +685,7 @@ export class GlobalProcurementPanel extends Panel {
     const data = this.data;
     if (!data) return '<div class="economic-empty">No procurement snapshot is available yet.</div>';
     const sourceSummary = data.sourceStatuses.map((source) => {
-      const lastSuccess = source.lastSuccessfulAt ? ` · last success ${new Date(source.lastSuccessfulAt).toLocaleString()}` : '';
+      const lastSuccess = source.lastSuccessfulAt ? ` · last success ${new Date(source.lastSuccessfulAt).toLocaleString(getLocale())}` : '';
       return `${source.source}: ${source.state} (${source.recordCount})${lastSuccess}`;
     }).join(' · ');
     // Partial availability gets no banner: healthy sources render normally and
@@ -704,10 +705,10 @@ export class GlobalProcurementPanel extends Panel {
 
     return `
       ${availability}
-      <div class="global-procurement-summary">Showing ${visible.toLocaleString()} of ${data.total.toLocaleString()} matching opportunities</div>
+      <div class="global-procurement-summary">Showing ${visible.toLocaleString(getLocale())} of ${data.total.toLocaleString(getLocale())} matching opportunities</div>
       ${cards ? `<div class="spending-list global-procurement-list">${cards}</div>` : ''}
       ${loadMore}
-      <div class="economic-footer"><span class="economic-source">${escapeHtml(sourceSummary)}${data.fetchedAt ? ` · snapshot ${escapeHtml(new Date(data.fetchedAt).toLocaleString())}` : ''}</span></div>
+      <div class="economic-footer"><span class="economic-source">${escapeHtml(sourceSummary)}${data.fetchedAt ? ` · snapshot ${escapeHtml(new Date(data.fetchedAt).toLocaleString(getLocale()))}` : ''}</span></div>
     `;
   }
 
@@ -1106,9 +1107,9 @@ export class GlobalProcurementPanel extends Panel {
     const daysUntilDeadline = deadline ? Math.ceil((deadline.getTime() - Date.now()) / 86_400_000) : null;
     const closingSoon = daysUntilDeadline !== null && daysUntilDeadline >= 0 && daysUntilDeadline <= 3;
     const amount = tender.money?.amount && tender.money.amount > 0
-      ? `${tender.money.currency || ''} ${tender.money.amount.toLocaleString()}`.trim()
+      ? `${tender.money.currency || ''} ${tender.money.amount.toLocaleString(getLocale())}`.trim()
       : '';
-    const meta = [tender.source, tender.buyer, tender.countryCode, amount, deadline ? `Closes ${deadline.toLocaleDateString()}` : '', closingSoon ? 'CLOSING SOON' : '']
+    const meta = [tender.source, tender.buyer, tender.countryCode, amount, deadline ? `Closes ${deadline.toLocaleDateString(getLocale())}` : '', closingSoon ? 'CLOSING SOON' : '']
       .filter((value): value is string => Boolean(value))
       .map((value) => escapeHtml(value))
       .join(' · ');

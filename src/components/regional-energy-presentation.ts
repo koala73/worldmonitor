@@ -1,4 +1,5 @@
 import type { RegionalEnergyFeed } from '@/generated/client/worldmonitor/intelligence/v1/service_client';
+import { getLocale } from '@/utils/ui-locale';
 
 // Plain-language presentation for the national energy feeds in the country deep-dive.
 // Source data keeps the provider's own codes and language; this module translates them for readers.
@@ -226,7 +227,7 @@ function unitLabel(unit: string): { text: string; currency: boolean } {
 
 export function formatRegionalValue(value: number, unit: string, signed = false): string {
   const { text, currency } = unitLabel(unit);
-  const number = value.toLocaleString('en-US', {
+  const number = value.toLocaleString(getLocale(), {
     minimumFractionDigits: currency ? 2 : 0,
     // Large grid figures read better whole; prices keep cents.
     maximumFractionDigits: currency ? 2 : Math.abs(value) >= 1000 ? 0 : Math.abs(value) >= 100 ? 1 : 2,

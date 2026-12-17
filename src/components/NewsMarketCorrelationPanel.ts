@@ -12,6 +12,7 @@ import {
 } from '@/services/news-market-correlation';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { getLocale } from '@/services/i18n';
 
 const MARKET_OPTIONS = [
   { symbol: '^GSPC', label: 'S&P 500' },
@@ -59,7 +60,7 @@ function extent(values: number[]): { min: number; max: number } {
 }
 
 function formatAxisValue(value: number): string {
-  if (Math.abs(value) >= 1000) return value.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  if (Math.abs(value) >= 1000) return value.toLocaleString(getLocale(), { maximumFractionDigits: 0 });
   if (Math.abs(value) >= 100) return value.toFixed(0);
   if (Math.abs(value) >= 10) return value.toFixed(1);
   return value.toFixed(2);
@@ -129,7 +130,7 @@ export function buildNewsMarketChart(
   // Three dated labels need about 240 units of plot; a narrower chart keeps the two ends.
   const xLabels = (chartWidth >= 240 ? [0, 0.5, 1] : [0, 1]).map((ratio) => {
     const timestamp = start + ratio * duration;
-    const label = new Date(timestamp).toLocaleString(undefined, {
+    const label = new Date(timestamp).toLocaleString(getLocale(), {
       month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
     });
     return `<text x="${x(timestamp).toFixed(1)}" y="${height - 7}" text-anchor="${ratio === 0 ? 'start' : ratio === 1 ? 'end' : 'middle'}" style="fill:var(--text-muted);font-size:var(--fs-xs)">${escapeHtml(label)}</text>`;
@@ -287,7 +288,7 @@ export class NewsMarketCorrelationPanel extends Panel {
         ? 'news-market-correlation__result--negative'
         : 'news-market-correlation__result--positive';
     this.chartInput = { news: newsPoints, market: market.points, windowHours, width: chartViewWidth(this.content.clientWidth) };
-    const freshness = payload.updatedAt ? new Date(payload.updatedAt).toLocaleString() : 'unknown';
+    const freshness = payload.updatedAt ? new Date(payload.updatedAt).toLocaleString(getLocale()) : 'unknown';
 
     const html = `<div class="news-market-correlation">
       <div class="news-market-correlation__controls">
