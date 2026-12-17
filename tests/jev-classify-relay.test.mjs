@@ -289,11 +289,12 @@ describe('jevRoute', () => {
     assert.equal(jevRoute({ JEV_SHADOW_ROUTE: 'openrouter', JEV_SHADOW_OPENROUTER_API_KEY: 'own' }).apiKey, 'own');
   });
 
-  it('docker compose hands the relay a key for the OpenRouter route', () => {
+  it('docker compose hands the relay the shadow key, and not the general OpenRouter key', () => {
     const compose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8');
     const relay = compose.slice(compose.indexOf('\n  ais-relay:'), compose.indexOf('\n  seeders:'));
     assert.match(relay, /JEV_SHADOW_ROUTE:/);
-    assert.match(relay, /JEV_SHADOW_OPENROUTER_API_KEY: "\$\{JEV_SHADOW_OPENROUTER_API_KEY:-\$\{OPENROUTER_API_KEY:-\}\}"/);
+    assert.match(relay, /JEV_SHADOW_OPENROUTER_API_KEY: "\$\{JEV_SHADOW_OPENROUTER_API_KEY:-\}"/);
+    assert.doesNotMatch(relay, /\$\{OPENROUTER_API_KEY/);
   });
 
   it('uses OpenRouter Decisions when asked', () => {
