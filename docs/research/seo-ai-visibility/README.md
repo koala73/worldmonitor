@@ -83,9 +83,16 @@ note must say what changed and how the readout must treat the page. Do not edit
 When the freeze has ended and the window's last day is final, record the result:
 set `status` to `completed` and add a `readout` with `recordedAt`, `source`, one
 entry in `results` per prediction (`prediction`, `verdict`, `measured`) and a
-`conclusion`. Leave the hypothesis and pass criteria as registered. A `verdict`
-is `pass`, `fail`, or `void` when a condition of the test was broken, such as an
-edit to a page that had to stay unchanged. Before you write it:
+`conclusion`. Leave the hypothesis and pass criteria as registered. Use one
+of these verdicts:
+
+- `pass` or `fail`: the result met, or missed, the registered criteria.
+- `inconclusive`: the test ran as planned and met neither the pass nor the fail
+  criteria.
+- `void`: a condition of the test was broken, such as an edit to a page that had
+  to stay unchanged.
+
+Before you write it:
 
 - List the edits to the pages in the window, and the core and spam updates on
   the [Search Status Dashboard](https://status.search.google.com/products/rGHU1u87FJnkP6W2GwMi/history)

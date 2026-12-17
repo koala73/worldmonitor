@@ -17,7 +17,7 @@ import {
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_STATUSES = new Set(['active', 'completed', 'aborted']);
-const VALID_VERDICTS = new Set(['pass', 'fail', 'void']);
+const VALID_VERDICTS = new Set(['pass', 'fail', 'inconclusive', 'void']);
 
 function assertValidIsoDate(value, label) {
   assert.match(value, DATE_PATTERN, `${label} must be YYYY-MM-DD`);
