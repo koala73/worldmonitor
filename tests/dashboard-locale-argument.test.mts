@@ -18,7 +18,7 @@ const FIXED_LOCALE_CALLS: Record<string, number> = {
   // English-only output.
   'src/app/country-intel.ts': 1, // model context
   'src/components/CountryBriefOutput.ts': 4, // country export
-  'src/components/CountryDeepDivePanel.ts': 2, // dates inside untranslated sentences
+  'src/components/CountryDeepDivePanel.ts': 3, // untranslated sentences
   'src/components/SpeciesComebackPanel.ts': 1, // chart default
   'src/components/claim-card.ts': 1, // /verify
   'src/plugin-country-main.ts': 1,

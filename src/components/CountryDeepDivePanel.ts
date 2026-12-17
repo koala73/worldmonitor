@@ -2491,7 +2491,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     const span = (b: CrudeShareBaseline): string => b.basis === 'comtrade_annual'
       ? `${b.fromMonth.slice(0, 4)} annual`
       : `${monthLabel(b.fromMonth)}–${monthLabel(b.toMonth)}`;
-    const kbd = (v: number): string => Math.round(v).toLocaleString(getLocale());
+    const kbd = (v: number): string => Math.round(v).toLocaleString('en-US');
     // Current flows count Gulf-origin crude already loading at Yanbu or
     // Fujairah and get no bypass recovery, so on Hormuz they are an upper bound.
     const figures = (b: CrudeShareBaseline, current = false): string => {
