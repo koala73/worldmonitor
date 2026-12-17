@@ -44,6 +44,10 @@ function lacksLocale(argument: ts.Expression | undefined): boolean {
   return ts.isArrayLiteralExpression(argument) && argument.elements.length === 0;
 }
 
+/** `Intl`, or `globalThis.Intl` and the like. */
+const isIntl = (receiver: ts.Expression): boolean =>
+  (ts.isPropertyAccessExpression(receiver) ? receiver.name : receiver).getText() === 'Intl';
+
 const fixesLocale = (argument: ts.Expression | undefined): boolean => !!argument && ts.isStringLiteralLike(argument);
 
 /** Lines of the formatting calls whose locale argument matches. */
@@ -54,7 +58,7 @@ function formatCalls(source: string, matches: (argument: ts.Expression | undefin
     if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && ts.isPropertyAccessExpression(node.expression)) {
       const { expression: receiver, name } = node.expression;
       const formats = FORMAT_METHODS.has(name.text)
-        || (ts.isIdentifier(receiver) && receiver.text === 'Intl' && name.text.endsWith('Format'));
+        || (isIntl(receiver) && name.text.endsWith('Format'));
       // Reading the browser's time zone is not formatting.
       const readsOptions = ts.isPropertyAccessExpression(node.parent) && node.parent.name.text === 'resolvedOptions';
       if (formats && !readsOptions && matches(node.arguments?.[0])) {
@@ -88,6 +92,8 @@ describe('number and date formatting names its locale (#12615)', () => {
       'new Intl.NumberFormat();',
       'Intl.DateTimeFormat(undefined, {}).format(d);',
       'new Intl.RelativeTimeFormat(undefined);',
+      'new globalThis.Intl.NumberFormat();',
+      'window.Intl.DateTimeFormat(undefined).format(d);',
     ]) assert.deepEqual(callsWithoutLocale(source), [1], source);
 
     for (const source of [
