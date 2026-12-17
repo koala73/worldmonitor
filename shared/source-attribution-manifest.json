@@ -10950,6 +10950,9 @@
           "path": "scripts/eval-classify-saudi-posts.mjs"
         },
         {
+          "path": "scripts/eval-decision-yesno.mjs"
+        },
+        {
           "path": "scripts/lib/brief-dedup-consts.mjs"
         },
         {
