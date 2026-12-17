@@ -12,6 +12,8 @@ import {
 import { feedRowsWithCountryItems, readFeedBatch, rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { __resetKeyPrefixCacheForTests, getCachedJson } from '../server/_shared/redis';
+import { runWithUsageScope } from '../server/_shared/usage';
+import { DigestLifecycle } from '../server/worldmonitor/news/v1/digest-lifecycle';
 import { FeedReadMetrics } from '../server/worldmonitor/news/v1/_feed-read-metrics';
 import { createRedisFetch, type FakeRedisState } from './helpers/fake-upstash-redis.mts';
 
@@ -690,6 +692,68 @@ describe('background refresh slots (#12439)', () => {
     return { releases, running };
   }
 
+  it('skips expired waiters even when slot handoff beats the timeout callback', async t => {
+    let now = 1000;
+    t.mock.method(Date, 'now', () => now);
+    const { releases, running } = fillSlots();
+    const expired = withRefreshSlot(async () => 'expired', 100);
+    const live = withRefreshSlot(async () => 'live', 500);
+    now += 101;
+    releases[0]!();
+    const results = await Promise.all([expired, live]);
+    for (const release of releases) release();
+    await Promise.all(running);
+    assert.deepEqual(results, [undefined, 'live']);
+  });
+
+  for (const leg of ['direct', 'relay']) {
+    it('frees the slot when the ' + leg + ' response body ignores fetch abort', async t => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      let cancelled = false;
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      const stalled = new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          stream = controller;
+          controller.enqueue(new TextEncoder().encode(rss(['Partial story'])));
+        },
+        cancel() {
+          cancelled = true;
+          return new Promise<void>(() => {});
+        },
+      }));
+      install(() => leg === 'direct' ? stalled : new Response(null, { status: 503 }));
+      if (leg === 'relay') {
+        process.env.WS_RELAY_URL = 'https://relay.example';
+        const origin = globalThis.fetch;
+        globalThis.fetch = async (input, init) =>
+          String(input).startsWith('https://relay.example/') ? stalled : origin(input, init);
+      }
+      const entry = await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 });
+      seed(entry);
+      const { releases, running } = fillSlots();
+      releases[0]!();
+      await running[0];
+      const refresh = withRefreshSlot(() => refreshFeedCache(FEED, VARIANT, entry));
+      let nextRan = false;
+      const next = withRefreshSlot(async () => { nextRan = true; });
+      try {
+        await tick();
+        assert.equal(stalled.body?.locked, true);
+        assert.equal(nextRan, false);
+        t.mock.timers.tick(8_000);
+        await tick();
+        assert.equal(nextRan, true);
+        assert.equal(cancelled, true);
+        assert.equal(await refresh, 'failed');
+        assert.equal(cachedEntry().items[0]?.title, 'Healthy story');
+      } finally {
+        if (!cancelled) stream.close();
+        for (const release of releases) release();
+        await Promise.all([...running, refresh, next]);
+      }
+    });
+  }
+
   it('drops a queued task that waited past its budget, without running it', async () => {
     const { releases, running } = fillSlots();
     let ran = false;
@@ -736,4 +800,39 @@ describe('background refresh slots (#12439)', () => {
       await Promise.all(running);
     }
   });
+});
+
+it('traces a scheduled relay refresh through a stalled body and cache write without logging feed data', async t => {
+  install(() => new Response(null, { status: 503 }));
+  process.env.WS_RELAY_URL = 'https://relay.example';
+  const origin = globalThis.fetch;
+  const body = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = body.writable.getWriter();
+  globalThis.fetch = async (input, init) =>
+    String(input).startsWith('https://relay.example/') ? new Response(body.readable) : origin(input, init);
+  seed(await parsed(['Healthy story'], { fetchedAt: Date.now() - FEED_REFRESH_AFTER_MS - 1 }));
+  const logs: string[] = [];
+  t.mock.method(console, 'info', (line: string) => logs.push(line));
+  const tasks: Promise<unknown>[] = [];
+  const trace = new DigestLifecycle({ waitUntil(p) { tasks.push(p); } });
+  trace.mark('feeds');
+  const cached = await runWithUsageScope({ ctx: trace, requestId: 'private', customerId: null, route: 'digest', tier: 0 },
+    () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
+  assert.equal(cached.items[0]?.title, 'Healthy story');
+  await writer.write(new TextEncoder().encode(rss(['Fresh story'])));
+  trace.finish(200);
+  await writer.close();
+  await Promise.all(tasks);
+  assert.equal(tasks.length, 1);
+  const events = logs.filter(line => line.startsWith('[digest-lifecycle] ')).map(line => {
+    assert.doesNotMatch(line, /private|example|story|Reuters/i);
+    return JSON.parse(line.slice(line.indexOf(' ') + 1));
+  });
+  assert.deepEqual(events.map(e => e.event), ['gateway', 'drained']);
+  assert.equal(events[0].refresh.pending.relay_body.count, 1);
+  assert.deepEqual(Object.keys(events[1].refresh.max_ms),
+    ['queue', 'lock', 'direct_headers', 'relay_headers', 'relay_body', 'parse', 'write', 'retention']);
+  assert.deepEqual(events[1].refresh.outcomes, { updated: 1 });
+  assert.deepEqual(events[1].refresh.pending, {});
+  assert.equal(cachedEntry().items[0]?.title, 'Fresh story');
 });

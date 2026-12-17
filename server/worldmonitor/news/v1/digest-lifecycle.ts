@@ -4,6 +4,11 @@ type Work = 'refresh' | 'probe' | 'retention' | 'other';
 type Stage = 'handler' | 'feeds' | 'identity' | 'adoption' | 'merge' | 'enrichment' | 'tracks'
   | 'writes' | 'coverage' | 'built' | 'publish' | 'fallback' | 'served';
 
+export type RefreshStage = 'queue' | 'lock' | 'direct_headers' | 'direct_body'
+  | 'relay_headers' | 'relay_body' | 'parse' | 'renew' | 'write' | 'retention';
+export type FeedRefreshOutcome = 'locked' | 'not-modified' | 'updated' | 'failed';
+
+const STALLED_MS = 240_000;
 const SLOW_MS = 30_000;
 
 // A request-local view of work registered with the platform. Never extend the
@@ -14,6 +19,10 @@ export class DigestLifecycle implements GatewayCtx {
   private readonly pending = { refresh: 0, probe: 0, retention: 0, other: 0 };
   private timer: ReturnType<typeof setTimeout>;
   private slowReported = false;
+  private stallCheck: 'idle' | 'armed' | 'reported' = 'idle';
+  private readonly active = new Set<{ stage: RefreshStage; since: number }>();
+  private readonly maxMs: Partial<Record<RefreshStage, number>> = {};
+  private readonly outcomes: Partial<Record<FeedRefreshOutcome | 'expired', number>> = {};
   private status?: number;
   private count = 0;
 
@@ -21,14 +30,69 @@ export class DigestLifecycle implements GatewayCtx {
     this.timer = this.scheduleSnapshot(SLOW_MS);
   }
 
-  private scheduleSnapshot(delay: number): ReturnType<typeof setTimeout> {
+  private scheduleSnapshot(delay: number, event: 'slow' | 'stalled' = 'slow'): ReturnType<typeof setTimeout> {
     const timer = setTimeout(() => {
+      if (event === 'stalled') {
+        this.stallCheck = this.active.size ? 'reported' : 'idle';
+        if (this.active.size) this.report('stalled');
+        return;
+      }
       this.slowReported = true;
       this.report('slow');
+      this.scheduleStallCheck();
     }, delay);
     // Node timers can otherwise keep a worker alive. Edge timers are numbers.
     (timer as { unref?: () => void }).unref?.();
     return timer;
+  }
+
+  private clearSnapshot(): void {
+    clearTimeout(this.timer);
+    if (this.stallCheck === 'armed') this.stallCheck = 'idle';
+  }
+
+  private scheduleStallCheck(): void {
+    if (!this.slowReported || !this.active.size || this.stallCheck !== 'idle') return;
+    this.stallCheck = 'armed';
+    this.timer = this.scheduleSnapshot(Math.max(0, STALLED_MS - (performance.now() - this.start)), 'stalled');
+  }
+
+  // No per-feed logs, timers or feed identifiers. Keep only live cursors and
+  // aggregate completed durations across refreshes belonging to this request.
+  beginRefresh() {
+    const cursor: { stage: RefreshStage; since: number } = { stage: 'queue', since: performance.now() };
+    this.active.add(cursor);
+    this.scheduleStallCheck();
+    const record = () => {
+      const now = performance.now();
+      const { stage, since } = cursor;
+      this.maxMs[stage] = Math.max(this.maxMs[stage] ?? 0, Math.round(now - since));
+      cursor.since = now;
+    };
+    return {
+      mark: (stage: RefreshStage) => {
+        record();
+        cursor.stage = stage;
+      },
+      settle: (result: FeedRefreshOutcome | undefined) => {
+        record();
+        this.active.delete(cursor);
+        const outcome = result ?? 'expired';
+        this.outcomes[outcome] = (this.outcomes[outcome] ?? 0) + 1;
+      },
+    };
+  }
+
+  private refreshSnapshot() {
+    if (!this.active.size && !Object.keys(this.outcomes).length) return undefined;
+    const pending: Partial<Record<RefreshStage, { count: number; oldest_ms: number }>> = {};
+    const now = performance.now();
+    for (const { stage, since } of this.active) {
+      const group = pending[stage] ??= { count: 0, oldest_ms: 0 };
+      group.count++;
+      group.oldest_ms = Math.max(group.oldest_ms, Math.round(now - since));
+    }
+    return { pending, max_ms: this.maxMs, outcomes: this.outcomes };
   }
 
   mark(stage: Stage): void {
@@ -47,7 +111,7 @@ export class DigestLifecycle implements GatewayCtx {
     const settled = () => {
       this.pending[kind]--;
       if (--this.count === 0 && this.status !== undefined) {
-        clearTimeout(this.timer);
+        this.clearSnapshot();
         if (this.stages.feeds !== undefined || performance.now() - this.start >= SLOW_MS) this.report('drained');
       }
     };
@@ -56,16 +120,16 @@ export class DigestLifecycle implements GatewayCtx {
 
   finish(status: number): void {
     this.status = status;
-    if (!this.count) clearTimeout(this.timer);
+    if (!this.count) this.clearSnapshot();
     if (this.stages.feeds !== undefined || status === 0 || status >= 500 || performance.now() - this.start >= SLOW_MS) {
       this.report('gateway');
     }
   }
 
-  private report(event: 'gateway' | 'slow' | 'drained'): void {
+  private report(event: 'gateway' | 'slow' | 'stalled' | 'drained'): void {
     console.info('[digest-lifecycle] ' + JSON.stringify({
       event, elapsed_ms: Math.round(performance.now() - this.start),
-      status: this.status, stage_start_ms: this.stages, pending: this.pending,
+      status: this.status, stage_start_ms: this.stages, pending: this.pending, refresh: this.refreshSnapshot(),
     }));
   }
 }
