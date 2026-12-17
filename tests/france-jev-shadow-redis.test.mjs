@@ -29,16 +29,23 @@ test('real Redis enforces Jev shadow reservations, replay, trial limits and expi
   assert.equal(redis('PING'), 'PONG');
 
   const now = Date.now();
-  const trial = shadowTrial(new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z'));
+  const start = new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const trial = shadowTrial(start);
+  const paired = shadowTrial(start, start);
+  assert.equal(paired.key, trial.key);
+  assert.equal(paired.end, trial.end);
+  assert.equal(shadowTrial(start, '2026-01-01T00:00:00Z').gemini, false);
   const reports = Array.from({ length: 60 }, (_, i) => ({
     reportId: String(i), url: 'https://example.org/' + i, title: 'Article ' + i, language: 'fr', source: 'Ouest-France', ingestedAt: now,
   }));
   const calls = [];
-  const run = () => runFranceShadow({
-    trial, reports, redis, apiKey: 'test', now: () => now,
+  const geminiCalls = [];
+  const run = (config = trial) => runFranceShadow({
+    trial: config, reports, redis, apiKey: 'test', now: () => now,
     results: reports.map(() => ({ classified: { inclusion: { included: false } } })),
     fetchFn: async (_url, init) => {
-      calls.push(JSON.parse(init.body).state);
+      const { model, state } = JSON.parse(init.body);
+      (model === 'google/gemini-decision-2' ? geminiCalls : calls).push(state);
       return Response.json({ answers: { incident: { choice: 'none' } } });
     },
   });
@@ -47,12 +54,15 @@ test('real Redis enforces Jev shadow reservations, replay, trial limits and expi
   const first = run();
   assert.equal(redis('HLEN', trial.key), 48);
   assert.equal(redis('PEXPIRETIME', trial.key), trial.end + 86_400_000);
-  const second = run();
+  const second = run(paired);
   assert.equal(redis('HLEN', trial.key), 60);
   assert.deepEqual(await Promise.all([first, second]), [
     { reserved: 48, completed: 48 }, { reserved: 12, completed: 12 },
   ]);
-  await run();
+  await run(paired);
+  assert.equal(geminiCalls.length, 12);
+  assert.equal(new Set(geminiCalls).size, 12);
+  assert.equal((await readFranceShadow(redis, trial)).paired.exact, 12);
   assert.equal(calls.length, 60);
   assert.equal(new Set(calls).size, 60);
   assert.equal((await readFranceShadow(redis, trial)).exact, 60);
@@ -62,8 +72,9 @@ test('real Redis enforces Jev shadow reservations, replay, trial limits and expi
   redis('EVAL', "for i=1,3939 do redis.call('HSET',KEYS[1],i,'pending') end return 1", 1, trial.key);
   reports[0].title = 'Correction A';
   reports[1].title = 'Correction B';
-  assert.deepEqual(await run(), { reserved: 1, completed: 1 });
-  await run();
+  assert.deepEqual(await run(paired), { reserved: 1, completed: 1 });
+  await run(paired);
+  assert.equal(geminiCalls.length, 13);
   assert.equal(calls.length, 61);
   assert.match(calls.at(-1), /^Correction /);
   assert.equal(redis('HLEN', trial.key), 4000);
