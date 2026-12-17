@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import {
   ARMS, CANDIDATE_RUNS, FROZEN, INCUMBENT_RUNS, PRIMARY_ARM, QUESTION_SHA, RULE_SHA,
   assertFrozen, buildFramingDecisionRequest, fixtureShaOf, loadEvalSet, parseFramingDecision,
-  readCapture, readCaptureFile, scoreRun, verdict, withFallback,
+  lockCapture, readCapture, readCaptureFile, scoreRun, verdict, withFallback,
 } from '../scripts/lib/framing-decision-eval.mjs';
 
 const rows = loadEvalSet();
@@ -130,6 +130,23 @@ describe('framing decision eval: a damaged capture', () => {
     writeFileSync(broken, '{"frozen": {');
     assert.throws(() => readCaptureFile(pathToFileURL(broken)), /broken\.json/);
     assert.throws(() => readCapture(pathToFileURL(broken)), /broken\.json/);
+  });
+
+  it('a capture that parses but is not a capture stops the read', () => {
+    for (const [file, body] of [['null.json', 'null'], ['false.json', 'false'], ['list.json', '[]'], ['noruns.json', '{"frozen":{}}'], ['runslist.json', '{"frozen":{},"runs":[]}']]) {
+      writeFileSync(join(dir, file), body);
+      assert.throws(() => readCaptureFile(pathToFileURL(join(dir, file))), /not a capture/, file);
+    }
+    writeFileSync(join(dir, 'empty.json'), '{"frozen":{},"runs":{}}');
+    assert.deepEqual(readCaptureFile(pathToFileURL(join(dir, 'empty.json'))), { frozen: {}, runs: {} });
+  });
+
+  it('one collection holds the capture at a time', () => {
+    const url = pathToFileURL(join(dir, 'locked.json'));
+    const release = lockCapture(url);
+    assert.throws(() => lockCapture(url), /another collection/);
+    release();
+    assert.doesNotThrow(() => lockCapture(url)());
   });
 
   it('a capture that cannot be read stops the read', () => {

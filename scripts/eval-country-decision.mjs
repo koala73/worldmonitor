@@ -75,7 +75,7 @@ if (args.includes('--render')) {
 const {
   ARMS, CANDIDATE_RUNS, CAPTURE_URL, DECISIONS_ENDPOINT, FROZEN, MAX_UNANSWERED_SHARE, NONE, QUESTION_SHA, REGION_CHOICES,
   RULE_SHA, UNIVERSES, buildCountryRequest, buildRegionRequest, candidatePredictions, countryChoices, fixtureShaOf,
-  loadEvalSet, matcherPredictions, parseChoice, readCapture, readCaptureFile, scoreRow, scoreRun, verdict,
+  loadEvalSet, matcherPredictions, parseChoice, lockCapture, readCapture, readCaptureFile, scoreRow, scoreRun, verdict,
 } = await import('./lib/country-decision-eval.mjs');
 
 const rows = loadEvalSet();
@@ -154,19 +154,21 @@ if (runName !== null) {
   if (!arm) { console.error(`--run must be one of ${Object.values(CANDIDATE_RUNS).flat().join(', ')}`); process.exit(2); }
   const apiKey = (process.env.OPENROUTER_API_KEY ?? '').trim();
   if (!apiKey) { console.error('missing OPENROUTER_API_KEY'); process.exit(2); }
+  // Held from the already-captured check to the write, and released on any exit.
+  mkdirSync(dirname(fileURLToPath(CAPTURE_URL)), { recursive: true });
+  process.on('exit', lockCapture());
   if (readCapture().runs[runName]) { console.error(`${runName} is already captured; a captured run is never replaced`); process.exit(2); }
 
-  // Before the paid calls: a run that could not be written would be asked twice.
-  mkdirSync(dirname(fileURLToPath(CAPTURE_URL)), { recursive: true });
   const { answers, meta } = await runCandidate(arm.model, apiKey);
   const unanswered = answers.filter((answer) => !answer).length;
   const refused = [401, 402, 403].filter((status) => meta.statuses[status]);
   if (refused.length) { console.error(`refusing to capture: HTTP ${refused.join(', ')}`); process.exit(1); }
   if (unanswered / rows.length > MAX_UNANSWERED_SHARE) { console.error(`refusing to capture: ${unanswered} of ${rows.length} rows unanswered (${JSON.stringify(meta.statuses)})`); process.exit(1); }
 
-  // Re-read before writing, so two captures in a row never drop each other.
+  // Re-read before writing: the lock keeps other collections out, not a hand edit.
   const path = fileURLToPath(CAPTURE_URL);
   const capture = readCaptureFile() ?? { frozen: FROZEN, runs: {} };
+  if (capture.runs[runName]) { console.error(`${runName} was captured meanwhile; a captured run is never replaced`); process.exit(2); }
   capture.runs[runName] = { capturedAt: new Date().toISOString(), ...meta, unanswered, answers };
   writeFileSync(`${path}.tmp`, `${JSON.stringify(capture, null, 1)}\n`);
   renameSync(`${path}.tmp`, path);

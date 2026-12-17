@@ -28,7 +28,8 @@
 //   - in the panel universe a listed answer outside the 23 countries is not a
 //     miss, though it attributes the headline to no panel country.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export const QUESTIONS_URL = new URL('../../tests/fixtures/country-attribution-questions.json', import.meta.url);
 export const EVAL_SET_URL = new URL('../../tests/fixtures/country-attribution-judged.json', import.meta.url);
@@ -161,7 +162,25 @@ export function readCaptureFile(url = CAPTURE_URL) {
     if (error?.code === 'ENOENT') return null;
     throw new Error(`cannot read the capture ${url}: ${error?.message}`);
   }
-  try { return JSON.parse(text); } catch (error) { throw new Error(`the capture ${url} does not parse: ${error?.message}`); }
+  let capture;
+  try { capture = JSON.parse(text); } catch (error) { throw new Error(`the capture ${url} does not parse: ${error?.message}`); }
+  const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (!isMap(capture) || !isMap(capture.runs)) throw new Error(`${url} is not a capture: it needs an object with a runs map`);
+  return capture;
+}
+
+/**
+ * Takes the capture for one collection and returns the release. A second
+ * collection started meanwhile would pass the already-captured check, pay for
+ * the same run and write over the first.
+ */
+export function lockCapture(url = CAPTURE_URL) {
+  const lock = `${fileURLToPath(url)}.lock`;
+  try { writeFileSync(lock, String(process.pid), { flag: 'wx' }); } catch (error) {
+    if (error?.code === 'EEXIST') throw new Error(`another collection holds ${lock}; remove it if that run is gone`);
+    throw error;
+  }
+  return () => rmSync(lock, { force: true });
 }
 
 /** The captured runs, refusing any taken under another question, rule or set. */

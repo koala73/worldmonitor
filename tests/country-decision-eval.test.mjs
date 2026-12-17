@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import {
   ALL_COUNTRIES, ARMS, CANDIDATE_RUNS, FROZEN, NONE, PANEL_COUNTRIES, PRIMARY_ARM, QUESTION_SHA, REGION_CHOICES, RULE_SHA, UNIVERSES,
   assertFrozen, buildCountryRequest, buildRegionRequest, candidatePredictions, countryChoices, fixtureShaOf, loadEvalSet,
-  matcherPredictions, parseChoice, readCapture, readCaptureFile, scoreRow, scoreRun, verdict,
+  matcherPredictions, parseChoice, lockCapture, readCapture, readCaptureFile, scoreRow, scoreRun, verdict,
 } from '../scripts/lib/country-decision-eval.mjs';
 
 const rows = loadEvalSet();
@@ -129,6 +129,23 @@ describe('country decision eval: a damaged capture', () => {
     writeFileSync(broken, '{"frozen": {');
     assert.throws(() => readCaptureFile(pathToFileURL(broken)), /broken\.json/);
     assert.throws(() => readCapture(pathToFileURL(broken)), /broken\.json/);
+  });
+
+  it('a capture that parses but is not a capture stops the read', () => {
+    for (const [file, body] of [['null.json', 'null'], ['false.json', 'false'], ['list.json', '[]'], ['noruns.json', '{"frozen":{}}'], ['runslist.json', '{"frozen":{},"runs":[]}']]) {
+      writeFileSync(join(dir, file), body);
+      assert.throws(() => readCaptureFile(pathToFileURL(join(dir, file))), /not a capture/, file);
+    }
+    writeFileSync(join(dir, 'empty.json'), '{"frozen":{},"runs":{}}');
+    assert.deepEqual(readCaptureFile(pathToFileURL(join(dir, 'empty.json'))), { frozen: {}, runs: {} });
+  });
+
+  it('one collection holds the capture at a time', () => {
+    const url = pathToFileURL(join(dir, 'locked.json'));
+    const release = lockCapture(url);
+    assert.throws(() => lockCapture(url), /another collection/);
+    release();
+    assert.doesNotThrow(() => lockCapture(url)());
   });
 
   it('a capture that cannot be read stops the read', () => {

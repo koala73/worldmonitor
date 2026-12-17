@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ARMS, CANDIDATE_RUNS, CAPTURE_URL, DECISIONS_ENDPOINT, FROZEN, INCUMBENT_RUNS, MAX_UNANSWERED_SHARE,
   QUESTION_SHA, RULE_SHA, buildFramingDecisionRequest, fixtureShaOf, loadEvalSet, parseFramingDecision,
-  readCapture, readCaptureFile, scoreRun, verdict, withFallback,
+  lockCapture, readCapture, readCaptureFile, scoreRun, verdict, withFallback,
 } from './lib/framing-decision-eval.mjs';
 
 const args = process.argv.slice(2);
@@ -102,6 +102,8 @@ if (runName !== null) {
   if (!arm && !INCUMBENT_RUNS.includes(runName)) { console.error(`--run must be one of ${[...INCUMBENT_RUNS, ...Object.values(CANDIDATE_RUNS).flat()].join(', ')}`); process.exit(2); }
   const apiKey = (process.env.OPENROUTER_API_KEY ?? '').trim();
   if (!apiKey) { console.error('missing OPENROUTER_API_KEY'); process.exit(2); }
+  // Held from the already-captured check to the write, and released on any exit.
+  process.on('exit', lockCapture());
   const existing = readCapture();
   if (existing.runs[runName]) { console.error(`${runName} is already captured; a captured run is never replaced`); process.exit(2); }
 
@@ -109,12 +111,13 @@ if (runName !== null) {
   const unanswered = labels.filter((label) => !label).length;
   const refused = [401, 402, 403].filter((status) => meta.statuses?.[status]);
   if (refused.length) { console.error(`refusing to capture: HTTP ${refused.join(', ')}`); process.exit(1); }
-  if (arm && unanswered / rows.length > MAX_UNANSWERED_SHARE) { console.error(`refusing to capture: ${unanswered} of ${rows.length} rows unanswered (${JSON.stringify(meta.statuses)})`); process.exit(1); }
-  if (!arm && unanswered === rows.length) { console.error('refusing to capture: the incumbent labelled nothing'); process.exit(1); }
+  // The incumbent reports no statuses, so a run cut short by a refused key shows only as unlabelled rows.
+  if (unanswered / rows.length > MAX_UNANSWERED_SHARE) { console.error(`refusing to capture: ${unanswered} of ${rows.length} rows unanswered (${JSON.stringify(meta.statuses)})`); process.exit(1); }
 
-  // Re-read before writing, so two captures in a row never drop each other.
+  // Re-read before writing: the lock keeps other collections out, not a hand edit.
   const path = fileURLToPath(CAPTURE_URL);
   const capture = readCaptureFile() ?? { frozen: FROZEN, runs: {} };
+  if (capture.runs[runName]) { console.error(`${runName} was captured meanwhile; a captured run is never replaced`); process.exit(2); }
   capture.runs[runName] = { capturedAt: new Date().toISOString(), ...meta, unanswered, labels };
   writeFileSync(`${path}.tmp`, `${JSON.stringify(capture, null, 1)}\n`);
   renameSync(`${path}.tmp`, path);
