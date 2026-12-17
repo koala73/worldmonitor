@@ -91,6 +91,24 @@ describe('locale-aware upper-casing of popup labels', () => {
   });
 });
 
+/** Records the text the story card draws: happy-dom has no canvas renderer. */
+function stubStoryCanvas(): Array<{ value: string; right: number; y: number }> {
+  const drawn: Array<{ value: string; right: number; y: number }> = [];
+  const context = new Proxy({} as Record<PropertyKey, unknown>, {
+    get: (target, prop) => {
+      if (prop === 'fillText') return (value: string, x: number, y: number) => drawn.push({ value, right: x + value.length * 10, y });
+      if (prop === 'measureText') return (value: string) => ({ width: value.length * 10 });
+      return prop in target ? target[prop] : () => undefined;
+    },
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+  vi.stubGlobal('Image', class {
+    onerror: (() => void) | null = null;
+    set src(_value: string) { this.onerror?.(); }
+  });
+  return drawn;
+}
+
 function mapPopupTitleAndBadge(data: unknown): string {
   const popup = new MapPopup(document.body);
   popup.show({ x: 100, y: 100, ...(data as object) } as Parameters<MapPopup['show']>[0]);
@@ -154,20 +172,7 @@ describe('locale-aware upper-casing of panel labels', () => {
 
   it('upper-cases the component labels of the story card', async () => {
     await useCatalogue('tr', tr as Record<string, unknown>);
-    const drawn: string[] = [];
-    const right: number[] = [];
-    const context = new Proxy({} as Record<PropertyKey, unknown>, {
-      get: (target, prop) => {
-        if (prop === 'fillText') return (value: string, x: number) => { drawn.push(value); right.push(x + value.length * 10); };
-        if (prop === 'measureText') return (value: string) => ({ width: value.length * 10 });
-        return prop in target ? target[prop] : () => undefined;
-      },
-    });
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
-    vi.stubGlobal('Image', class {
-      onerror: (() => void) | null = null;
-      set src(_value: string) { this.onerror?.(); }
-    });
+    const drawn = stubStoryCanvas();
     const story: StoryData = {
       countryCode: 'LB', countryName: 'Lebanon', news: [], theater: null, markets: [], convergence: null,
       cii: { score: 50, level: 'elevated', trend: 'stable', change24h: 0, components: { unrest: 1, conflict: 2, security: 3, information: 4 } },
@@ -175,7 +180,44 @@ describe('locale-aware upper-casing of panel labels', () => {
       signals: { protests: 0, militaryFlights: 0, militaryVessels: 0, outages: 0, gpsJammingHexes: 0 },
     };
     await renderStoryToCanvas(story);
-    expect(drawn).toEqual(expect.arrayContaining(['HUZURSUZLUK', 'ÇATIŞMA', 'ASKERİ FAALİYET', 'BİLGİ']));
-    expect(Math.max(...right), 'every label stays inside the 1080px card').toBeLessThanOrEqual(1080 - 72);
+    expect(drawn.map(({ value }) => value)).toEqual(expect.arrayContaining(['HUZURSUZLUK', 'ÇATIŞMA', 'ASKERİ FAALİYET', 'BİLGİ']));
+    expect(Math.max(...drawn.map(({ right }) => right)), 'every label stays inside the 1080px card').toBeLessThanOrEqual(1080 - 72);
+  });
+});
+
+describe('story card layout', () => {
+  it('keeps every combination of sections above the footer', async () => {
+    const drawn = stubStoryCanvas();
+    const footer = /^WORLDMONITOR\.APP$|^Real-time global|UTC$/;
+    const overlaps: string[] = [];
+    const missing: string[] = [];
+    const seen = new Set<string>();
+    const headline = { title: 'Headline', threatLevel: 'high' as const, sourceCount: 1 };
+    const theater = { theaterName: 'Theater', postureLevel: 'critical', totalAircraft: 9, totalVessels: 2, tankers: 0, awacs: 0 };
+    for (const hasCii of [true, false]) for (const signalTypes of [0, 1]) for (const signals of [0, 1]) for (const regions of [-1, 0, 1, 2]) for (const news of [0, 1, 2, 3, 4, 5])
+      for (const posture of [0, 1, 2, 3]) for (const markets of [0, 1, 2, 3, 4]) for (const bars of [0, 1, 2, 3]) for (const categories of [0, 1]) {
+        drawn.length = 0;
+        await renderStoryToCanvas({
+          countryCode: 'IR', countryName: 'Iran',
+          cii: hasCii ? { score: 50, level: 'elevated', trend: 'stable', change24h: 0, components: { unrest: 1, conflict: 2, security: 3, information: 4 } } : null,
+          news: Array.from({ length: news }, () => headline),
+          theater: posture ? { ...theater, fighters: posture & 1, strikeCapable: posture > 1 } : null,
+          markets: Array.from({ length: markets }, () => ({ title: 'Market', yesPrice: 50 })),
+          threats: { critical: bars > 0 ? 1 : 0, high: bars > 1 ? 1 : 0, medium: bars > 2 ? 1 : 0, categories: categories ? ['conflict'] : [] },
+          signals: { protests: signals, militaryFlights: 0, militaryVessels: 0, outages: 0, gpsJammingHexes: 0 },
+          convergence: regions < 0 ? null : { score: 50, signalTypes: signalTypes ? ['protest'] : [], regionalDescriptions: Array.from({ length: regions }, () => 'Region') },
+        });
+        for (const { value } of drawn) seen.add(value);
+        const values = drawn.map(({ value }) => value);
+        const expected = [posture && 'MILITARY POSTURE', markets && 'PREDICTION MARKETS', bars && 'THREAT BREAKDOWN', bars && ' Critical', bars > 2 && ' Medium'];
+        for (const label of expected) {
+          if (label && !values.includes(label)) missing.push(JSON.stringify({ label, hasCii, signalTypes, signals, regions, news, posture, markets, bars }));
+        }
+        const low = drawn.find(({ value, y }) => y > 1810 && !footer.test(value));
+        if (low) overlaps.push(JSON.stringify({ hasCii, signalTypes, signals, regions, news, posture, markets, bars, categories, low }));
+      }
+    expect(overlaps.length, overlaps[0]).toBe(0);
+    expect(missing.length, missing[0]).toBe(0);
+    expect([...seen]).toEqual(expect.arrayContaining(['TOP HEADLINES', 'MILITARY POSTURE', 'PREDICTION MARKETS', 'THREAT BREAKDOWN', 'Conflict']));
   });
 });
