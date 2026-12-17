@@ -1,7 +1,15 @@
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
-import { internalMutation, internalQuery } from "../_generated/server";
+import type { Doc } from "../_generated/dataModel";
+import { type ActionCtx, internalMutation, internalQuery, type QueryCtx } from "../_generated/server";
 import { ResendSendError } from "../lib/resendEmail";
+import { isDigestTrialEligible } from "../digestTrials";
+import { isLifecycleSendingEnabled } from "../lifecycle/enrollment";
+import {
+  LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS,
+  LIFECYCLE_S1_DELAY_MS,
+  LIFECYCLE_S1_MAX_AGE_MS,
+} from "../lifecycle/send";
 import { compareSubscriptionsByCoverage, hasAccessAt } from "../payments/subscriptionHelpers";
 import { renderDailyDigestEmail } from "./renderDigest";
 import {
@@ -1117,3 +1125,192 @@ export const collectDigestTrialsDailyWindow = internalQuery({
     };
   },
 });
+
+const S1_OFFERS_PAGE_SIZE = 100;
+const S1_OFFERS_MAX_PAGES = 100;
+
+export interface S1TrialOffersCounts {
+  /** S1 emails sent with the trial link, by send day. */
+  offersSent: number;
+  /** S1 emails sent without the trial link (lapsed Pro gets watch-setup copy), by send day. */
+  sentWithoutOffer: number;
+  /** Treatment accounts the S1 trial offer was right for, by the day S1 could first be sent to them. */
+  eligible: number;
+  /** Eligible accounts whose S1 was never sent. */
+  notSent: number;
+}
+
+export interface S1TrialOffersSummary extends S1TrialOffersCounts {
+  sendingEnabled: boolean;
+  days: Array<S1TrialOffersCounts & { day: string }>;
+  truncated: boolean;
+}
+
+interface S1TrialOffersPage {
+  days: Record<string, S1TrialOffersCounts>;
+  isDone: boolean;
+  continueCursor: string;
+}
+
+/** Held or skipped S1 rows with these reasons mean the pipeline failed the account, not the reverse. */
+const S1_PIPELINE_FAILURE_REASONS: ReadonlySet<string> = new Set(["disabled", "no_api_key", "window_closed"]);
+/** Skips for activity that may have begun after the account was due; `wasTrialOfferDue` compares the times. */
+const S1_ACTIVITY_SKIP_REASONS: ReadonlySet<string> = new Set(["already_activated", "entitled"]);
+/** The sender abandons a claim with these reasons on purpose, so they are not a missed offer. */
+const S1_EXPECTED_ABANDON_REASONS: ReadonlySet<string> = new Set(["trial_ineligible", "address_changed"]);
+
+/** Whether an unsent S1 row can mean the pipeline missed the account. No row at all can. */
+function mayHaveMissedS1(row: Doc<"lifecycleEmails"> | null): boolean {
+  if (!row || row.status === "claimed") return true;
+  const reason = row.skippedReason ?? "";
+  return row.status === "abandoned"
+    ? !S1_EXPECTED_ABANDON_REASONS.has(reason)
+    : S1_PIPELINE_FAILURE_REASONS.has(reason) || S1_ACTIVITY_SKIP_REASONS.has(reason);
+}
+
+/**
+ * Whether the S1 trial offer was right for this account at `at`. Uses start
+ * times, so a trial, follow or plan begun later does not hide a missed offer.
+ * Past and present payers get S1 without the trial link, so they are excluded.
+ */
+async function wasTrialOfferDue(ctx: QueryCtx, user: Doc<"users">, at: number): Promise<boolean> {
+  const email = user.email?.trim().toLowerCase();
+  if (!email) return false;
+  const { userId } = user;
+  const [trial, follow, subscription] = await Promise.all([
+    ctx.db.query("digestTrials").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
+    ctx.db.query("followedCountries").withIndex("by_user", (q) => q.eq("userId", userId)).first(),
+    ctx.db.query("subscriptions").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
+  ]);
+  if (trial && trial.startedAt <= at) return false;
+  if (follow && follow.addedAt <= at) return false;
+  if (subscription) return Math.min(subscription._creationTime, subscription.currentPeriodStart) > at;
+  const { eligible } = await isDigestTrialEligible(ctx, userId, email, at, {
+    existingTrial: null,
+    userRow: user,
+    subscriptions: [],
+  });
+  return eligible;
+}
+
+/**
+ * One page of treatment accounts that could have been due for the S1 trial
+ * offer in `[startMs, endMs)`, with zero-PII counts per UTC day. `lifecycleEmails`
+ * has no index by stage and send time, so this walks enrollments
+ * (`by_cohort_enrolledAt`) and reads each account's S1 row (`by_userId_stage`).
+ */
+export const readS1TrialOffersPage = internalQuery({
+  args: {
+    startMs: v.number(),
+    endMs: v.number(),
+    now: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    pageSize: v.number(),
+  },
+  handler: async (ctx, args): Promise<S1TrialOffersPage> => {
+    // S1 runs on `firstSeenAt`: due at 48 h, sendable until 120 h plus the claim
+    // retry window. Enrollment can come any time after sign-up but always before
+    // the send, so the upper bound is the window end.
+    const enrolledFrom = args.startMs - LIFECYCLE_S1_MAX_AGE_MS - LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS;
+    const page = await ctx.db
+      .query("lifecycleEnrollments")
+      .withIndex("by_cohort_enrolledAt", (q) =>
+        q.eq("cohort", "treatment").gte("enrolledAt", enrolledFrom).lt("enrolledAt", args.endMs),
+      )
+      .paginate({
+        numItems: Math.max(1, Math.min(args.pageSize, S1_OFFERS_PAGE_SIZE)),
+        cursor: args.cursor,
+      });
+
+    const days: Record<string, S1TrialOffersCounts> = {};
+    const count = (at: number, key: keyof S1TrialOffersCounts) => {
+      if (at < args.startMs || at >= args.endMs) return;
+      const day = new Date(at).toISOString().slice(0, 10);
+      days[day] ??= { offersSent: 0, sentWithoutOffer: 0, eligible: 0, notSent: 0 };
+      days[day][key] += 1;
+    };
+
+    await Promise.all(
+      page.page.map(async (enrollment) => {
+        const { userId } = enrollment;
+        const [row, user] = await Promise.all([
+          ctx.db
+            .query("lifecycleEmails")
+            .withIndex("by_userId_stage", (q) => q.eq("userId", userId).eq("stage", "s1"))
+            .first(),
+          ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
+        ]);
+        const sent = row?.status === "sent";
+        const offered = sent && row.offersTrial === true;
+        if (sent) count(row.sentAt ?? row.claimedAt, offered ? "offersSent" : "sentWithoutOffer");
+
+        if (!user || enrollment.emailVerifiedAt === undefined || !enrollment.verifiedEmail) return;
+        // The first moment S1 could be sent: 48 h old, enrolled and verified.
+        const dueAt = Math.max(
+          user.firstSeenAt + LIFECYCLE_S1_DELAY_MS,
+          enrollment.enrolledAt,
+          enrollment.emailVerifiedAt,
+        );
+        if (dueAt < args.startMs || dueAt >= args.endMs) return;
+        if (!offered) {
+          if (dueAt >= user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS) return;
+          if (!sent && !mayHaveMissedS1(row)) return;
+          if (!(await wasTrialOfferDue(ctx, user, dueAt))) return;
+        }
+        count(dueAt, "eligible");
+        if (!sent) count(dueAt, "notSent");
+      }),
+    );
+
+    return { days, isDone: page.isDone, continueCursor: page.continueCursor };
+  },
+});
+
+/** Pages `readS1TrialOffersPage` over the window; a cap or deadline hit sets `truncated`. */
+export async function collectS1TrialOffers(
+  ctx: Pick<ActionCtx, "runQuery">,
+  opts: {
+    startMs: number;
+    endMs: number;
+    now: number;
+    deadlineMs?: number;
+    pageSize?: number;
+    maxPages?: number;
+  },
+): Promise<S1TrialOffersSummary> {
+  const byDay = new Map<string, S1TrialOffersCounts>();
+  const total: S1TrialOffersCounts = { offersSent: 0, sentWithoutOffer: 0, eligible: 0, notSent: 0 };
+  let cursor: string | null = null;
+  let truncated = true;
+  for (let pageIdx = 0; pageIdx < (opts.maxPages ?? S1_OFFERS_MAX_PAGES); pageIdx += 1) {
+    if (opts.deadlineMs !== undefined && Date.now() >= opts.deadlineMs) break;
+    const page: S1TrialOffersPage = await ctx.runQuery(internal.readouts.ledger.readS1TrialOffersPage, {
+      startMs: opts.startMs,
+      endMs: opts.endMs,
+      now: opts.now,
+      cursor,
+      pageSize: opts.pageSize ?? S1_OFFERS_PAGE_SIZE,
+    });
+    for (const [day, counts] of Object.entries(page.days)) {
+      const row = byDay.get(day) ?? { offersSent: 0, sentWithoutOffer: 0, eligible: 0, notSent: 0 };
+      for (const key of Object.keys(total) as Array<keyof S1TrialOffersCounts>) {
+        row[key] += counts[key];
+        total[key] += counts[key];
+      }
+      byDay.set(day, row);
+    }
+    if (page.isDone) {
+      truncated = false;
+      break;
+    }
+    cursor = page.continueCursor;
+  }
+  return {
+    ...total,
+    sendingEnabled: isLifecycleSendingEnabled(opts.now),
+    days: [...byDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([day, counts]) => ({ day, ...counts })),
+    truncated,
+  };
+}

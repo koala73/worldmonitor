@@ -485,6 +485,7 @@
 *Could not find public function for 'readouts/ledger:markSendDelivered'*
 *Could not find public function for 'readouts/ledger:markSpecsFinalDelivered'*
 *Could not find public function for 'readouts/ledger:pruneOldReadoutBlobs'*
+*Could not find public function for 'readouts/ledger:readS1TrialOffersPage'*
 *Could not find public function for 'readouts/ledger:recordEvaluation'*
 *Could not find public function for 'readouts/ledger:replaceDeliveredDigestAfterForce'*
 *Could not find public function for 'readouts/ledger:scheduleReadoutRetry'*

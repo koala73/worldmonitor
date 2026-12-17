@@ -2,10 +2,13 @@ import { internal } from "../../_generated/api";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "../../lifecycle/copy";
 import { isLifecycleSendingEnabled } from "../../lifecycle/enrollment";
 import {
-  type D0ReachMetrics,
-  LIFECYCLE_D0_TIMING_FIX_MS,
+  type CohortMetrics,
+  computeReturnLift,
+  LIFECYCLE_SIGNUP_WINDOWS,
   type LifecycleExperimentReadout,
   MIN_ZTEST_PER_COHORT,
+  type ReturnLiftStats,
+  type SignupWindowMetrics,
   WIND_DOWN_FINAL_READOUT_GRACE_MS,
 } from "../../lifecycle/readout";
 import { fetchLifecycleCohortMetrics, type LifecycleQueryRunner } from "../adapters/convexTable";
@@ -48,15 +51,56 @@ function ratioCell(count: number, denom: number): string {
   return `${count.toLocaleString("en-US")}/${denom.toLocaleString("en-US")} (${fmtPct(count, denom)})`;
 }
 
-function d0ReachRows(before: D0ReachMetrics, after: D0ReachMetrics): string[][] {
-  const row = (label: string, cell: (m: D0ReachMetrics) => string) => [label, cell(before), cell(after)];
-  return [
-    row("Enrolled", (m) => m.enrolled.toLocaleString("en-US")),
-    row("D0 shown", (m) => cohortCell(m.shown, m.enrolled)),
-    row("D0 within 15 s of signup", (m) => cohortCell(m.shownWithin15s, m.enrolled)),
-    row("D0 never shown (accounts >= 24 h old)", (m) => ratioCell(m.notShownOlderThan1Day, m.olderThan1Day)),
-    row("Started trial", (m) => cohortCell(m.trialStarted, m.enrolled)),
-  ];
+function fmtUtcMinute(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+}
+
+function returnReadText(label: string, lift: ReturnLiftStats): string {
+  if (lift.treatmentMature < MIN_ZTEST_PER_COHORT || lift.holdoutMature < MIN_ZTEST_PER_COHORT) {
+    return `${label}: too early (n=${lift.treatmentMature} vs ${lift.holdoutMature}, need ${MIN_ZTEST_PER_COHORT} per arm).`;
+  }
+  return `${label}: ${fmtSignedPp(lift.diffPp)}, p=${fmtPValue(lift.pValue)}.`;
+}
+
+/** One treatment-vs-holdout table per sign-up window that has accounts. */
+function signupWindowSlots(treatment: CohortMetrics, holdout: CohortMetrics): DetailSlot[] {
+  return LIFECYCLE_SIGNUP_WINDOWS.flatMap((window, idx): DetailSlot[] => {
+    const t = treatment.signupWindows[idx]!;
+    const h = holdout.signupWindows[idx]!;
+    if (t.enrolled + h.enrolled === 0) return [];
+    const next = LIFECYCLE_SIGNUP_WINDOWS[idx + 1];
+    const signedUp = next
+      ? `Signed up ${fmtUtcMinute(window.startsAt)} to ${fmtUtcMinute(next.startsAt)} UTC.`
+      : `Signed up since ${fmtUtcMinute(window.startsAt)} UTC.`;
+    const day2 = computeReturnLift(
+      { returned: t.returnedDay2, mature: t.matureDay2 },
+      { returned: h.returnedDay2, mature: h.matureDay2 },
+    );
+    const day8 = computeReturnLift(
+      { returned: t.returnedDay8, mature: t.matureDay8 },
+      { returned: h.returnedDay8, mature: h.matureDay8 },
+    );
+    const row = (label: string, cell: (m: SignupWindowMetrics) => string) => [label, cell(t), cell(h)];
+    return [
+      {
+        kind: "table",
+        title: `Sign-up window ${idx + 1} (#${window.pr}): ${window.label}`,
+        headers: ["Signed up in this window", "Treatment", "Holdout"],
+        rows: [
+          row("Enrolled", (m) => m.enrolled.toLocaleString("en-US")),
+          row("D0 shown", (m) => cohortCell(m.d0Shown, m.enrolled)),
+          row("Followed country", (m) => cohortCell(m.followedCountry, m.enrolled)),
+          row("Started trial", (m) => cohortCell(m.trialStarted, m.enrolled)),
+          row("Active paid", (m) => cohortCell(m.paid, m.enrolled)),
+          row("  ↳ Paid direct (no trial)", (m) => ratioCell(m.paidWithoutTrial, m.enrolled - m.trialStarted)),
+          row("  ↳ Started trial → paid", (m) => ratioCell(m.paidWithTrial, m.trialStarted)),
+          row("Day 2+ return", (m) => ratioCell(m.returnedDay2, m.matureDay2)),
+          row("Day 8+ return", (m) => ratioCell(m.returnedDay8, m.matureDay8)),
+        ],
+        note: `${signedUp} ${returnReadText("Day 2+ return", day2)} ${returnReadText("Day 8+ return", day8)}`,
+      },
+    ];
+  });
 }
 
 export function evaluateLifecycleReadout(
@@ -271,6 +315,7 @@ export function evaluateLifecycleReadout(
     detailSlots.push({ kind: "alert_card", label: "Experiment caveats", severity: "amber", lines });
   }
 
+  const windowSlots = signupWindowSlots(treatment, holdout);
   detailSlots.push({
     kind: "facts",
     title: "Return lift comparison",
@@ -285,7 +330,24 @@ export function evaluateLifecycleReadout(
         value: `Treatment ${d2.treatmentReturned}/${d2.treatmentMature} (${fmtPct(d2.treatmentReturned, d2.treatmentMature)}) vs Holdout ${d2.holdoutReturned}/${d2.holdoutMature} (${fmtPct(d2.holdoutReturned, d2.holdoutMature)}) · ${fmtSignedPp(d2.diffPp)} · p=${fmtPValue(d2.pValue)}`,
       },
     ],
+    note:
+      windowSlots.length > 1
+        ? `This headline pools ${windowSlots.length} different treatments. The sign-up windows below compare treatment with holdout inside each one.`
+        : undefined,
   });
+
+  detailSlots.push(...windowSlots);
+  if (windowSlots.length > 1) {
+    detailSlots.push({
+      kind: "note",
+      title: "Reading the sign-up windows",
+      lines: [
+        "Accounts are grouped by sign-up time, and counts are as of now, so newer windows have had less time to act, pay or return.",
+        "Since #12506 the S1 email offers the trial, so accounts from an earlier window that reached 48 h after that deploy could also start one.",
+        "The pass and kill lines apply to the pooled headline only. A window's p-value is one of several looks, so read it as a hint.",
+      ],
+    });
+  }
 
   const treatmentNoTrial = Math.max(0, treatment.enrolled - treatment.trialStarted);
   const holdoutNoTrial = Math.max(0, holdout.enrolled - holdout.trialStarted);
@@ -338,14 +400,6 @@ export function evaluateLifecycleReadout(
         value: `${treatment.uniqueUsersEmailed} emailed · ${treatment.uniqueUsersClicked} clicked (${fmtPct(treatment.uniqueUsersClicked, treatment.uniqueUsersEmailed)})`,
       },
     ],
-  });
-
-  detailSlots.push({
-    kind: "table",
-    title: `Day-0 reach, treatment: before vs after the #12390 deploy (${new Date(LIFECYCLE_D0_TIMING_FIX_MS).toISOString().slice(0, 16).replace("T", " ")} UTC)`,
-    headers: ["Treatment", "Before", "After"],
-    rows: d0ReachRows(treatment.d0Reach.beforeTimingFix, treatment.d0Reach.afterTimingFix),
-    note: "Split by signup time. A tab opened before the deploy keeps the old bundle, so a few early After accounts can still show the old delay.",
   });
 
   detailSlots.push({
