@@ -17,8 +17,8 @@ const READ_ATTEMPTS = 3;
 const READ_TIMEOUT_MS = 10_000;
 
 // Convex reads change nothing, so a stalled or 5xx read is safe to repeat.
-// A 4xx other than 429 is an answer and fails at once. No retry starts unless
-// its full timeout fits before the run deadline.
+// A 4xx other than 429 is an answer and fails at once. No retry starts
+// within one read timeout of the run deadline.
 async function retryRead(read, { now, sleep, deadline }) {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -52,10 +52,15 @@ async function relayRead(path, userId) {
 
 async function subscriptionFor(rule, retry) {
   const { userId, variant } = rule;
-  const { tier } = await retryRead(() => relayRead('entitlement', userId), retry);
-  if (!Number.isInteger(tier) || tier < 1) return null;
-  // Read without deliveryChannels. Merely polling must not start a delivery attempt.
-  const channels = await retryRead(() => relayRead('channels', userId), retry);
+  // Retry both reads together so a slow channel read cannot outlive the tier it was authorized with.
+  const access = await retryRead(async () => {
+    const { tier } = await relayRead('entitlement', userId);
+    if (!Number.isInteger(tier) || tier < 1) return null;
+    // Read without deliveryChannels. Merely polling must not start a delivery attempt.
+    return { tier, channels: await relayRead('channels', userId) };
+  }, retry);
+  if (!access) return null;
+  const { tier, channels } = access;
   const channel = channels.find(c => c.channelType === 'webhook' && c.verified === true && c.userId === userId);
   if (!channel?.webhookSecret || !channel.webhookEnvelope) return null;
   const signingSecret = resolveWebhookSigningSecret(decrypt, channel.webhookSecret);

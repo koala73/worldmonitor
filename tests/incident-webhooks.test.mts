@@ -1314,6 +1314,15 @@ it('retries stalled Convex reads but not rejected ones, and still fails on an ou
   };
   assert.deepEqual(await run(), { summaries: [], snapshotUnavailable: false });
   assert.deepEqual(calls, ['/relay/enabled-rules', '/relay/entitlement', '/relay/entitlement']);
+
+  // Access can end while the channel read stalls, so its retry must not keep the earlier tier.
+  respond = (path, attempt) => {
+    if (path === '/relay/enabled-rules') return Response.json([rule]);
+    if (path === '/relay/entitlement') return Response.json({ tier: attempt === 1 ? 1 : 0 });
+    return attempt === 1 ? stall() : Response.json([]);
+  };
+  assert.deepEqual(await run(), { summaries: [], snapshotUnavailable: false });
+  assert.deepEqual(calls, ['/relay/enabled-rules', '/relay/entitlement', '/relay/channels', '/relay/entitlement']);
 });
 
 it('isolates slow receivers, bounds concurrency and leaves retries for the next run', async () => {
