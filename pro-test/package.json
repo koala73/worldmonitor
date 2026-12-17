@@ -28,7 +28,7 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "stream-json": "file:../vendor/stream-json",
-    "vite": "^7.3.7"
+    "vite": "^7.3.8"
   },
   "devDependencies": {
     "@clerk/clerk-js": "6.13.0",

@@ -282,7 +282,7 @@
     "sax": "^1.6.0",
     "tsx": "^4.21.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^6.4.5",
+    "vite": "^6.4.6",
     "vite-plugin-pwa": "^1.2.0",
     "vitest": "^4.1.12",
     "webmcp-types": "^0.1.3"
