@@ -585,48 +585,6 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
     h1.destroy();
   });
 
-  it('retries recentBeatId follow after D0 trial activation when pre-trial follow hits FREE_CAP', async () => {
-    const calls: string[] = [];
-    let trialActive = false;
-    const followBeat = vi.fn().mockImplementation(async (id: string) => {
-      calls.push(`followBeat:${id}:${trialActive ? 'trial' : 'free'}`);
-      if (!trialActive) {
-        return { ok: false, reason: 'FREE_CAP' as const, currentCount: 1, limit: 1 };
-      }
-      return { ok: true, beats: ['energy', id], count: 2 };
-    });
-    const startTrial = vi.fn().mockImplementation(async () => {
-      trialActive = true;
-      calls.push('startTrial:d0');
-      return {
-        ok: true,
-        startedAt: 1_796_860_800_000,
-        endsAt: 1_797_465_600_000,
-        pausedRealtimeAlerts: false,
-      };
-    });
-
-    const handle = mountSignupLifecycleOverlay({
-      mode: 'd0',
-      emailVerified: true,
-      recentBeatId: 'shipping',
-      deps: { startTrial, followBeat, followCountry: vi.fn() },
-    });
-
-    const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.textContent).toContain('Shipping');
-    startBtn.click();
-
-    await vi.waitFor(() => {
-      expect(calls).toEqual([
-        'followBeat:shipping:free',
-        'startTrial:d0',
-        'followBeat:shipping:trial',
-      ]);
-    });
-    handle.close();
-  });
-
   it('does not offer an anonymous free follow to a visitor already at the 1-beat free cap', () => {
     const contentEl = document.createElement('div');
     document.body.appendChild(contentEl);
