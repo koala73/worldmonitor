@@ -60,6 +60,8 @@ export const IODA_BATCH_SIZE = 20;
  * countries) finish inside the 330s sweep budget, which is enough to publish.
  */
 export const IODA_REQUEST_TIMEOUT_MS = 80_000;
+/** How long to wait for the body of a failed response. It only feeds the log. */
+export const IODA_ERROR_BODY_TIMEOUT_MS = 2_000;
 export const IODA_MAX_ATTEMPTS = 2;
 export const IODA_RETRY_DELAY_MS = 2_000;
 /**
@@ -91,6 +93,20 @@ export function sleepWithSignal(ms, signal) {
   });
 }
 
+/**
+ * IODA explains a rejected query in the body's `error`. Returns it as one
+ * escaped line, or '' when the body is not JSON or does not arrive in time.
+ */
+async function readErrorReason(resp, timeoutMs) {
+  const done = new AbortController();
+  try {
+    const body = await Promise.race([resp.json().catch(() => null), sleepWithSignal(timeoutMs, done.signal)]);
+    return body?.error ? JSON.stringify(body.error).slice(0, 200) : '';
+  } finally {
+    done.abort();
+  }
+}
+
 function chunkCountryCodes(watchlist, batchSize) {
   const safeSize = Number.isFinite(batchSize) && batchSize >= 1 ? Math.floor(batchSize) : IODA_BATCH_SIZE;
   const chunks = [];
@@ -100,7 +116,7 @@ function chunkCountryCodes(watchlist, batchSize) {
   return chunks;
 }
 
-async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, signal, remainingBudgetMs) {
+async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, signal, remainingBudgetMs, errorBodyTimeoutMs) {
   const resp = await fetchImpl(rawSignalsBatchUrl(countryCodes, datasource, nowMs), {
     headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
     signal,
@@ -115,10 +131,8 @@ async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, sign
       const uncappedRetryAfterMs = parseRetryAfterUncappedMs(getResponseHeader(resp?.headers, 'Retry-After'));
       if (uncappedRetryAfterMs != null) err.retryAfterMs = uncappedRetryAfterMs;
     }
-    // IODA explains a rejected query in the body's `error`; a proxy error page has no JSON.
-    const reason = (await resp.json().catch(() => null))?.error;
-    const detail = reason ? `: ${(typeof reason === 'string' ? reason : JSON.stringify(reason)).slice(0, 200)}` : '';
-    err.message = `IODA ${datasource} (${countryCodes.length} countries): HTTP ${resp.status}${detail}`;
+    const reason = await readErrorReason(resp, errorBodyTimeoutMs);
+    err.message = `IODA ${datasource} (${countryCodes.length} countries): HTTP ${resp.status}${reason && `: ${reason}`}`;
     throw err;
   }
   const body = await resp.json();
@@ -153,6 +167,7 @@ export async function fetchIodaConnectivity({
   watchlist = IODA_WATCHLIST,
   batchSize = IODA_BATCH_SIZE,
   requestTimeoutMs = IODA_REQUEST_TIMEOUT_MS,
+  errorBodyTimeoutMs = IODA_ERROR_BODY_TIMEOUT_MS,
   maxAttempts = IODA_MAX_ATTEMPTS,
   retryDelayMs = IODA_RETRY_DELAY_MS,
   fetchDeadlineAtMs = Infinity,
@@ -206,7 +221,7 @@ export async function fetchIodaConnectivity({
         try {
           const remainingBudgetMs = Number.isFinite(stopAtMs) ? Math.max(0, stopAtMs - Date.now()) : undefined;
           const signal = AbortSignal.any([AbortSignal.timeout(requestTimeoutMs), budget.signal]);
-          const byCode = await fetchSeriesBatch(fetchImpl, task.codes, task.datasource, nowMs, signal, remainingBudgetMs);
+          const byCode = await fetchSeriesBatch(fetchImpl, task.codes, task.datasource, nowMs, signal, remainingBudgetMs, errorBodyTimeoutMs);
           for (const code of task.codes) {
             scoresByCode.get(code)[task.datasource] = scoreSeries(byCode.get(code.toUpperCase()) ?? null, nowMs);
           }

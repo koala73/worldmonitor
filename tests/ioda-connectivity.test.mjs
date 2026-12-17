@@ -280,7 +280,11 @@ describe('IODA seeder fetch', () => {
     }).then(() => null, (err) => err);
 
     assert.equal((await run(async () => ({ error: 'time range must not exceed 7 days' })))?.preservableFetchFailure, true);
-    assert.match(warnings[0], /HTTP 400: time range must not exceed 7 days/);
+    assert.match(warnings[0], /HTTP 400: "time range must not exceed 7 days"/);
+
+    warnings.length = 0;
+    await run(async () => ({ error: 'bad\n=== Done (1ms) ===' }));
+    assert.ok(!warnings[0].includes('\n'), 'upstream text must not be able to start its own log line');
 
     warnings.length = 0;
     assert.equal((await run(async () => { throw new SyntaxError('Unexpected token <'); }))?.preservableFetchFailure, true);
@@ -682,6 +686,25 @@ describe('IODA seeder fetch', () => {
       assert.equal(ye.band, 'unknown');
       assert.equal(ye.activeProbing.reason, 'fetch-failed');
       assert.equal(ye.bgp.reason, 'fetch-failed');
+    });
+
+    it('does not let a stalled error body spend the budget of the requests behind it', async () => {
+      const started = Date.now();
+      const result = await fetchIodaConnectivity({
+        nowMs: NOW,
+        batchSize: 2,
+        retryDelayMs: 0,
+        errorBodyTimeoutMs: 20,
+        watchlist: [['YE', 'Yemen'], ['ZW', 'Zimbabwe'], ['IR', 'Iran'], ['SY', 'Syria']],
+        fetchDeadlineAtMs: started + IODA_PUBLISH_RESERVE_MS + 1_000,
+        fetchImpl: async (url, init) => {
+          const u = new URL(url);
+          if (u.pathname.endsWith('/YE,ZW')) return { ok: false, status: 400, json: () => hangs(url, init) };
+          return okResponse(batchBody(u.searchParams.get('datasource'), [['IR', Array(41).fill(100)], ['SY', Array(41).fill(100)]]));
+        },
+      });
+      assert.equal(result.measuredCount, 2);
+      assert.ok(Date.now() - started < 900);
     });
 
     it('rides out on last-good without retrying when the budget leaves too few countries', async () => {
