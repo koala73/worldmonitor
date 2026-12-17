@@ -42,7 +42,6 @@ function makeOverlayDeps(
       pausedRealtimeAlerts: false,
     })),
     followCountry: vi.fn(async () => ({ ok: true as const })),
-    markAction: vi.fn(async () => true),
     openNotificationsSettings: vi.fn(),
     ...overrides,
   };

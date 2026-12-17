@@ -1436,10 +1436,10 @@ export class EventHandlerManager implements AppModule {
   /**
    * True while a soft-wall follow is still resolving or its confirmation toast
    * is up. Both it and Day-0 wait on the first entitlement snapshot, so without
-   * this they mount together and Day-0 covers the toast. The toast goes first; Day-0 opens once it is gone. The controller
-   * consumes the intent and shows the toast in one tick, so there is no gap
-   * between the two checks. A retry toast stays until dismissed, so it does
-   * not hold Day-0.
+   * this they mount together and Day-0 covers the toast. The toast goes first;
+   * Day-0 opens once it is gone. The controller consumes the intent and shows
+   * the toast in one tick, so there is no gap between the two checks. A retry
+   * toast stays until dismissed, so it does not hold Day-0.
    */
   private isD0HeldBySoftWallFollow(): boolean {
     const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`);
