@@ -173,9 +173,11 @@ export async function renderStoryToCanvas(data: StoryData): Promise<HTMLCanvasEl
       { label: t('common.security').toLocaleUpperCase(lang), val: data.cii.components.security, color: '#ef4444' },
       { label: t('common.information').toLocaleUpperCase(lang), val: data.cii.components.information, color: '#8b5cf6' },
     ];
-    const compBarW = (barW - 24) / 3;
-    for (const comp of comps) {
-      const cx = PAD + comps.indexOf(comp) * (compBarW + 12);
+    // Two columns: long labels (Greek, Dutch) would run into the score in four.
+    const compBarW = (barW - 24) / 2;
+    for (const [index, comp] of comps.entries()) {
+      if (index === 2) y += 44;
+      const cx = PAD + (index % 2) * (compBarW + 24);
       ctx.fillStyle = '#777';
       ctx.font = '600 20px Inter, system-ui, sans-serif';
       ctx.fillText(comp.label, cx, y);

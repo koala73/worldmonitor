@@ -71,6 +71,9 @@ describe('locale-aware upper-casing of popup labels', () => {
     expect(popup).toContain('MÜLTECİLER');
     expect(popup).not.toContain('MÜLTECILER');
 
+    const thousands = text(renderDisplacementPopup(displacementFlowMarkers([{ ...flow, refugees: 100_000 }])[0]!));
+    expect(thousands).toContain('100.000');
+
     const crossBorder = text(renderCrossBorderPopup(arrival));
     expect(crossBorder).toContain('SINIR ÖTESİ');
     expect(crossBorder).not.toContain('SINIR ÖTESI');
@@ -152,9 +155,10 @@ describe('locale-aware upper-casing of panel labels', () => {
   it('upper-cases the component labels of the story card', async () => {
     await useCatalogue('tr', tr as Record<string, unknown>);
     const drawn: string[] = [];
+    const right: number[] = [];
     const context = new Proxy({} as Record<PropertyKey, unknown>, {
       get: (target, prop) => {
-        if (prop === 'fillText') return (value: string) => drawn.push(value);
+        if (prop === 'fillText') return (value: string, x: number) => { drawn.push(value); right.push(x + value.length * 10); };
         if (prop === 'measureText') return (value: string) => ({ width: value.length * 10 });
         return prop in target ? target[prop] : () => undefined;
       },
@@ -172,5 +176,6 @@ describe('locale-aware upper-casing of panel labels', () => {
     };
     await renderStoryToCanvas(story);
     expect(drawn).toEqual(expect.arrayContaining(['HUZURSUZLUK', 'ÇATIŞMA', 'ASKERİ FAALİYET', 'BİLGİ']));
+    expect(Math.max(...right), 'every label stays inside the 1080px card').toBeLessThanOrEqual(1080 - 72);
   });
 });

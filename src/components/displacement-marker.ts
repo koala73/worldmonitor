@@ -1,6 +1,6 @@
 import { geoInterpolate } from 'd3';
 import type { DisplacementFlow, DisplacementEventsData, InternalDisplacementData } from '@/services/displacement';
-import { getCurrentLanguageTag, t } from '@/services/i18n';
+import { getCurrentLanguageTag, getLocale, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
 
 /** One labelled fact shown in the popup's stats grid. */
@@ -90,7 +90,7 @@ export function createDisplacementMarker(item: DisplacementMarker): HTMLButtonEl
   const marker = document.createElement('button');
   marker.type = 'button';
   marker.className = `displacement-marker displacement-${item.kind}`;
-  marker.setAttribute('aria-label', `${item.title}: ${item.count.toLocaleString()} ${item.label} · ${item.source}`);
+  marker.setAttribute('aria-label', `${item.title}: ${item.count.toLocaleString(getLocale())} ${item.label} · ${item.source}`);
   // Preserve a 24px tap target even for a small figure. The dot's area scales
   // with people; routes use a diamond to distinguish them from local figures.
   const size = Math.min(36, Math.max(8, Math.sqrt(item.count) * 0.12));
@@ -127,7 +127,7 @@ export function renderDisplacementPopup(item: DisplacementMarker): string {
     <div class="popup-body">
       <p class="popup-location">${escapeHtml(item.title)}</p>
       <div class="popup-stats">
-        ${popupStat(sentenceCase(item.label), item.count.toLocaleString())}
+        ${popupStat(sentenceCase(item.label), item.count.toLocaleString(getLocale()))}
         ${item.details.map(detail => popupStat(detail.label, detail.value)).join('')}
       </div>
       <div class="popup-attribution">${escapeHtml(item.source)}</div>
