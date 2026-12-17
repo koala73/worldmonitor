@@ -61,6 +61,7 @@ export interface IncidentDataSource {
 interface RetainedCheckpointRecord {
   sourceId?: string;
   lastRunAt?: number;
+  lastPublishedAt?: number | null;
   lastSuccessAt?: number | null;
   gaps?: { from: number; to: number }[];
   consecutiveFailures?: number;
@@ -359,6 +360,7 @@ function parseCheckpointBatch(rawValues: unknown, content: SourceContent, revoke
           ...(gaps.length > gapStart ? { missingIntervals: gaps.slice(gapStart) } : {}),
           lastCheckAt: typeof cp.lastRunAt === 'number' ? cp.lastRunAt : null,
           lastSuccessAt: typeof cp.lastSuccessAt === 'number' ? cp.lastSuccessAt : null,
+          lastFeedPublishedAt: cp.lastPublishedAt ?? null,
           lastUsableContentAt: latest && typeof latest.url === 'string' && !revoked.has(latest.url)
             && Number.isFinite(latest.publishedAt) && latest.publishedAt <= now && latest.publishedAt > cutoff
             ? latest.publishedAt : null,

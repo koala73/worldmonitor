@@ -194,7 +194,7 @@ message IncidentCoverageSummary {
 message IncidentSourceHealth {
   string source_id = 1;
   string source_class = 2;
-  // healthy, stale, failed, or unknown.
+  // Incident coverage for the requested scope (healthy, stale or failed), independent of feed publication activity.
   string state = 3;
   int64 last_check_at = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
   int64 last_success_at = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
@@ -204,6 +204,12 @@ message IncidentSourceHealth {
   bool infrequent_notice_source = 9;
   int64 freshness_budget_ms = 10 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
   string detail = 11;
+  // Publisher feed health (healthy, stale or failed), independent of incident filters.
+  string feed_state = 12;
+  // Newest publication recorded by feed ingestion, or zero if unavailable
+  int64 last_feed_published_at = 13 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Age of that publication in milliseconds, or -1 if unavailable
+  int64 feed_lag_ms = 14 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
 }
 
 // IncidentClassCoverage summarizes source readiness for one incident class in a country.

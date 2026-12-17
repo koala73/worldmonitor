@@ -284,6 +284,7 @@ function makeHealthyObservations(
         sourceId: src.sourceId,
         lastCheckAt: nowMs - 5 * 60 * 1000,
         lastSuccessAt: nowMs - 5 * 60 * 1000,
+        lastFeedPublishedAt: nowMs - 10 * 60_000,
         lastUsableContentAt: nowMs - 15 * 60 * 1000,
         consecutiveFailures: 0,
         lastErrorCode: null,
@@ -876,6 +877,35 @@ describe('Incidents RPC — pagination, resumable sync, and cursor/checkpoint in
 });
 
 describe('Incidents RPC — country coverage, source freshness, outages, and recovery', () => {
+  it('tracks publisher activity separately from eligible incidents across gaps and recovery', () => {
+    const spec = EXPECTED_INCIDENT_SOURCES.find(s => s.sourceId === 'Sud Ouest')!;
+    const recent = BASE_NOW - 10 * 60_000;
+    const old = BASE_NOW - 17 * HOUR_MS;
+    const obs = { sourceId: spec.sourceId, lastCheckAt: BASE_NOW, lastSuccessAt: BASE_NOW,
+      lastFeedPublishedAt: recent, lastUsableContentAt: old, consecutiveFailures: 0 };
+    const health = (changes: Partial<SourceCheckpointObservation>) =>
+      evaluateSourceHealth(spec, { ...obs, ...changes }, BASE_NOW);
+    const quiet = health({});
+    assert.equal(quiet.feedState, 'healthy');
+    assert.equal(quiet.lastFeedPublishedAt, recent);
+    assert.equal(quiet.feedLagMs, 10 * 60_000);
+    assert.equal(quiet.state, 'stale');
+    assert.equal(quiet.lagMs, 17 * HOUR_MS);
+    const stalled = health({ lastFeedPublishedAt: old, lastUsableContentAt: recent });
+    assert.equal(stalled.feedState, 'stale');
+    assert.equal(stalled.state, 'healthy');
+    for (const lastFeedPublishedAt of [null, BASE_NOW + 1]) {
+      const missing = health({ lastFeedPublishedAt });
+      assert.equal(missing.feedState, 'stale');
+      assert.equal(missing.lastFeedPublishedAt, 0);
+      assert.equal(missing.feedLagMs, -1);
+    }
+    assert.equal(health({ consecutiveFailures: 1 }).feedState, 'failed');
+    assert.equal(health({ lastSuccessAt: BASE_NOW - 2 * HOUR_MS }).feedState, 'stale');
+    assert.equal(health({ consecutiveFailures: 0 }).feedState, 'healthy');
+    assert.equal(evaluateSourceHealth(spec, undefined, BASE_NOW).feedState, 'failed');
+  });
+
   it('includes French regional security sources and distinguishes a successful check from an accepted report', () => {
     const observations = makeHealthyObservations(['FR']);
     observations.set('Ouest-France', { ...observations.get('Ouest-France')!,
@@ -895,6 +925,8 @@ describe('Incidents RPC — country coverage, source freshness, outages, and rec
     assert.equal(bfm.lastSuccessAt, BASE_NOW - 5 * 60_000);
     assert.equal(bfm.lastUsableContentAt, 0);
     assert.equal(bfm.state, 'stale');
+    assert.equal(bfm.feedState, 'healthy');
+    assert.equal(fr.sources.find(s => s.sourceId === 'Ouest-France')?.feedState, 'healthy');
     assert.equal(fr.sources.find(s => s.sourceId === 'CERT-FR')?.state, 'healthy');
     assert.equal(fr.classCoverage[0].expectedSources, regional.length + 3);
     assert.equal(fr.sources.find(s => s.sourceId === 'Ouest-France')?.state, 'stale');
