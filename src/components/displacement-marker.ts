@@ -1,6 +1,6 @@
 import { geoInterpolate } from 'd3';
 import type { DisplacementFlow, DisplacementEventsData, InternalDisplacementData } from '@/services/displacement';
-import { t } from '@/services/i18n';
+import { getCurrentLanguageTag, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
 
 /** One labelled fact shown in the popup's stats grid. */
@@ -109,7 +109,7 @@ const BADGE_LABEL_KEYS: Record<DisplacementMarker['badge'], string> = {
   disaster: 'components.displacement.disaster',
 };
 
-const sentenceCase = (text: string): string => text.charAt(0).toLocaleUpperCase() + text.slice(1);
+const sentenceCase = (text: string): string => text.charAt(0).toLocaleUpperCase(getCurrentLanguageTag()) + text.slice(1);
 
 /** One cell of the shared `.popup-stats` grid; both arguments are escaped here. */
 export function popupStat(label: string, value: string): string {
@@ -120,8 +120,8 @@ export function popupStat(label: string, value: string): string {
 export function renderDisplacementPopup(item: DisplacementMarker): string {
   return `
     <div class="popup-header displacement">
-      <span class="popup-title">${escapeHtml(t('panels.displacement').toLocaleUpperCase())}</span>
-      <span class="popup-badge displacement-${item.badge}">${escapeHtml(t(BADGE_LABEL_KEYS[item.badge]).toLocaleUpperCase())}</span>
+      <span class="popup-title">${escapeHtml(t('panels.displacement').toLocaleUpperCase(getCurrentLanguageTag()))}</span>
+      <span class="popup-badge displacement-${item.badge}">${escapeHtml(t(BADGE_LABEL_KEYS[item.badge]).toLocaleUpperCase(getCurrentLanguageTag()))}</span>
       <button class="popup-close" aria-label="${escapeHtml(t('common.close'))}">×</button>
     </div>
     <div class="popup-body">
