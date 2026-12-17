@@ -22,10 +22,8 @@ import {
   IODA_ACTIVATION_KEY,
   IODA_BATCH_SIZE,
   IODA_LOCK_TTL_MS,
-  IODA_MAX_ATTEMPTS,
   IODA_PUBLISH_RESERVE_MS,
   IODA_REQUEST_TIMEOUT_MS,
-  IODA_RETRY_DELAY_MS,
   MIN_MEASURED_SHARE,
   declareRecords,
   fetchIodaConnectivity,
@@ -242,18 +240,55 @@ describe('IODA seeder fetch', () => {
     return fetchImpl;
   }
 
-  it('batches the full 49-country watchlist into one request per datasource', async () => {
-    const fetchImpl = fakeBatchFetch();
-    const result = await fetchIodaConnectivity({
+  // IODA answers 400 to any request for more than 20 entities over more than
+  // 7 days (enforced since 2026-12-16). The baseline needs 28 days.
+  it('keeps every full-watchlist request inside the IODA entity cap for a 28-day window', async () => {
+    const accepting = fakeBatchFetch();
+    const fetchImpl = async (url) => {
+      const u = new URL(url);
+      const codes = u.pathname.split('/').pop().split(',');
+      const days = (Number(u.searchParams.get('until')) - Number(u.searchParams.get('from'))) / 86_400;
+      assert.equal(days, 28);
+      if (codes.length > 20) {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({ error: 'time range must not exceed 7 days when querying more than 20 entities', data: null }),
+        };
+      }
+      return accepting(url);
+    };
+    const result = await fetchIodaConnectivity({ nowMs: NOW, retryDelayMs: 0, fetchImpl });
+    assert.equal(result.measuredCount, IODA_WATCHLIST.length);
+    for (const datasource of IODA_DATASOURCES) {
+      assert.deepEqual(
+        accepting.calls.filter((c) => c.datasource === datasource).flatMap((c) => c.codes),
+        IODA_WATCHLIST.map(([code]) => code),
+        `${datasource} must request every watchlist country exactly once`,
+      );
+    }
+  });
+
+  it('logs the reason IODA gives for a rejected request, and survives a non-JSON error page', async (t) => {
+    const warnings = [];
+    t.mock.method(console, 'warn', (line) => { warnings.push(String(line)); });
+    const run = (json) => fetchIodaConnectivity({
       nowMs: NOW,
       retryDelayMs: 0,
-      fetchImpl,
-    });
-    assert.equal(fetchImpl.calls.length, IODA_DATASOURCES.length);
-    assert.deepEqual(fetchImpl.calls.map((c) => c.datasource), [...IODA_DATASOURCES]);
-    assert.equal(fetchImpl.calls[0].codes.length, IODA_WATCHLIST.length);
-    assert.equal(result.measuredCount, IODA_WATCHLIST.length);
-    assert.equal(IODA_BATCH_SIZE >= IODA_WATCHLIST.length, true);
+      watchlist: [['IR', 'Iran'], ['SY', 'Syria']],
+      fetchImpl: async () => ({ ok: false, status: 400, json }),
+    }).then(() => null, (err) => err);
+
+    assert.equal((await run(async () => ({ error: 'time range must not exceed 7 days' })))?.preservableFetchFailure, true);
+    assert.match(warnings[0], /HTTP 400: "time range must not exceed 7 days"/);
+
+    warnings.length = 0;
+    await run(async () => ({ error: 'bad\n=== Done (1ms) ===' }));
+    assert.ok(!warnings[0].includes('\n'), 'upstream text must not be able to start its own log line');
+
+    warnings.length = 0;
+    assert.equal((await run(async () => { throw new SyntaxError('Unexpected token <'); }))?.preservableFetchFailure, true);
+    assert.match(warnings[0], /HTTP 400$/);
   });
 
   it('scores each country, keeps watchlist order, and marks omitted countries no-series', async () => {
@@ -543,10 +578,13 @@ describe('IODA seeder fetch', () => {
       init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
     });
 
-    it('fits all batched attempts plus backoff inside runSeed\'s fetch deadline', () => {
-      const batchesPerDatasource = Math.ceil(IODA_WATCHLIST.length / IODA_BATCH_SIZE);
-      const worstCaseMs = batchesPerDatasource * IODA_DATASOURCES.length * IODA_MAX_ATTEMPTS * IODA_REQUEST_TIMEOUT_MS
-        + (IODA_MAX_ATTEMPTS - 1) * IODA_RETRY_DELAY_MS;
+    // Not every attempt fits: 6 requests x 2 attempts x 80s is past the budget,
+    // and the budget abort handles that. What must fit is enough first-pass
+    // requests, each at its full timeout, to publish on both datasources.
+    it('fits a publishable first pass inside the sweep budget even when every request takes its full timeout', () => {
+      const minCountries = Math.ceil(IODA_WATCHLIST.length * MIN_MEASURED_SHARE);
+      const chunksToPublish = Math.ceil(minCountries / IODA_BATCH_SIZE);
+      const worstCaseMs = chunksToPublish * IODA_DATASOURCES.length * IODA_REQUEST_TIMEOUT_MS;
       const fetchDeadlineMs = resolveFetchDeadlineMs({ lockTtlMs: IODA_LOCK_TTL_MS });
       const sweepBudgetMs = fetchDeadlineMs - IODA_PUBLISH_RESERVE_MS;
       assert.ok(worstCaseMs < sweepBudgetMs, `worst-case ${worstCaseMs}ms must stay under ${sweepBudgetMs}ms budget`);
@@ -648,6 +686,25 @@ describe('IODA seeder fetch', () => {
       assert.equal(ye.band, 'unknown');
       assert.equal(ye.activeProbing.reason, 'fetch-failed');
       assert.equal(ye.bgp.reason, 'fetch-failed');
+    });
+
+    it('does not let a stalled error body spend the budget of the requests behind it', async () => {
+      const started = Date.now();
+      const result = await fetchIodaConnectivity({
+        nowMs: NOW,
+        batchSize: 2,
+        retryDelayMs: 0,
+        errorBodyTimeoutMs: 20,
+        watchlist: [['YE', 'Yemen'], ['ZW', 'Zimbabwe'], ['IR', 'Iran'], ['SY', 'Syria']],
+        fetchDeadlineAtMs: started + IODA_PUBLISH_RESERVE_MS + 1_000,
+        fetchImpl: async (url, init) => {
+          const u = new URL(url);
+          if (u.pathname.endsWith('/YE,ZW')) return { ok: false, status: 400, json: () => hangs(url, init) };
+          return okResponse(batchBody(u.searchParams.get('datasource'), [['IR', Array(41).fill(100)], ['SY', Array(41).fill(100)]]));
+        },
+      });
+      assert.equal(result.measuredCount, 2);
+      assert.ok(Date.now() - started < 900);
     });
 
     it('rides out on last-good without retrying when the budget leaves too few countries', async () => {
