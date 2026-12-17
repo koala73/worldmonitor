@@ -13,7 +13,7 @@
 //
 // Keyless. IODA's step at 28 days is 30 minutes, so a 30-minute cron reads
 // every new bin once. Country codes are batched comma-separated into one
-// request per datasource per chunk (2 requests for the 49-country watchlist)
+// request per datasource per chunk (6 requests for the 49-country watchlist)
 // and fetched sequentially with retries, stopping IODA_PUBLISH_RESERVE_MS
 // before runSeed's fetch deadline.
 
@@ -48,16 +48,16 @@ export const IODA_ACTIVATION_KEY = 'seed-activated:infra:ioda-connectivity';
 const CACHE_TTL = 21_600;
 export const IODA_LOCK_TTL_MS = 240_000;
 /**
- * Maximum countries per comma-separated IODA raw-signals request. Fits the
- * 49-country watchlist in one request per datasource (2 requests total instead
- * of 98), keeping load off Georgia Tech's nginx queue.
+ * Maximum countries per comma-separated IODA raw-signals request. IODA answers
+ * 400 "time range must not exceed 7 days when querying more than 20 entities"
+ * (enforced since 2026-12-16), and the baseline needs 28 days.
  */
-export const IODA_BATCH_SIZE = 50;
+export const IODA_BATCH_SIZE = 20;
 /**
  * Per-batch request timeout. IODA's nginx queue has been observed taking
- * 50-56s before answering a 49-country batch (2-3s backend compute); 80s
- * clears that queue while letting 2 datasources x 2 attempts (320s + 2s
- * backoff) fit inside the 330s sweep budget.
+ * 50-56s before answering (2-3s backend compute). 80s clears that queue and
+ * still lets the first two chunks on both datasources (4 requests, 320s, 40
+ * countries) finish inside the 330s sweep budget, which is enough to publish.
  */
 export const IODA_REQUEST_TIMEOUT_MS = 80_000;
 export const IODA_MAX_ATTEMPTS = 2;
@@ -115,7 +115,10 @@ async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, sign
       const uncappedRetryAfterMs = parseRetryAfterUncappedMs(getResponseHeader(resp?.headers, 'Retry-After'));
       if (uncappedRetryAfterMs != null) err.retryAfterMs = uncappedRetryAfterMs;
     }
-    err.message = `IODA ${datasource} (${countryCodes.length} countries): HTTP ${resp.status}`;
+    // IODA explains a rejected query in the body's `error`; a proxy error page has no JSON.
+    const reason = (await resp.json().catch(() => null))?.error;
+    const detail = reason ? `: ${(typeof reason === 'string' ? reason : JSON.stringify(reason)).slice(0, 200)}` : '';
+    err.message = `IODA ${datasource} (${countryCodes.length} countries): HTTP ${resp.status}${detail}`;
     throw err;
   }
   const body = await resp.json();
