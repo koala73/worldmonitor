@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { createLazyClient, getRpcBaseUrl } from '@/services/rpc-client';
 import { proFreshRpcFetch } from '@/services/premium-fetch';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { formatQuotePrice, formatChange, getChangeClass } from '@/utils';
 import { miniSparkline } from '@/utils/sparkline';
@@ -14,7 +14,7 @@ const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBas
 
 function observationDate(priceAt: number | undefined): string {
   if (!priceAt || !Number.isFinite(priceAt)) return '';
-  return new Date(priceAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return new Date(priceAt).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 function renderSection(title: string, quotes: GulfQuote[]): string {

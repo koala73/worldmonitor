@@ -28,6 +28,7 @@ import {
 } from '@/shared/storage-facility-registry-store';
 import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import { bindActivationKeys } from '@/utils/activation';
+import { getLocale } from '@/services/i18n';
 
 const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient(getRpcBaseUrl(), {
   fetch: rpcFetch,
@@ -100,7 +101,7 @@ function capacityLabel(f: StorageFacilityEntry): string {
   }
   if ((f.facilityType === 'spr' || f.facilityType === 'crude_tank_farm')
       && typeof f.capacityMb === 'number' && f.capacityMb > 0) {
-    return `${f.capacityMb.toLocaleString()} Mb`;
+    return `${f.capacityMb.toLocaleString(getLocale())} Mb`;
   }
   return '—';
 }

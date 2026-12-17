@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import type {
   CountrySanctionsPressure,
   FlagRegistrySanctionsPressure,
@@ -122,7 +122,7 @@ export class SanctionsPressurePanel extends Panel {
       : `<div class="economic-empty">${escapeHtml(t('components.sanctionsPressure.empty.programs'))}</div>`;
 
     const footer = [
-      t('components.sanctionsPressure.footer.updated', { time: data.fetchedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }),
+      t('components.sanctionsPressure.footer.updated', { time: data.fetchedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' }) }),
       data.datasetDate ? t('components.sanctionsPressure.footer.dataset', { date: data.datasetDate.toISOString().slice(0, 10) }) : '',
       t('components.sanctionsPressure.footer.source'),
     ].filter(Boolean).join(' · ');

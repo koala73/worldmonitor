@@ -43,7 +43,7 @@ import { STARTUP_ECOSYSTEMS } from '@/config/startup-ecosystems';
 import { TECH_HQS, ACCELERATORS } from '@/config/tech-geo';
 import { STOCK_EXCHANGES, FINANCIAL_CENTERS, CENTRAL_BANKS, COMMODITY_HUBS } from '@/config/finance-geo';
 import { trackSearchResultSelected, trackCountrySelected } from '@/services/analytics';
-import { getCurrentLanguage, t } from '@/services/i18n';
+import { getCurrentLanguage, getLocale, t } from '@/services/i18n';
 import { formatTime, saveToStorage, setTheme } from '@/utils';
 import { timeRangeCutoff } from '@/utils/time-range';
 import { withTimeout } from '@/utils/with-timeout';
@@ -1061,7 +1061,7 @@ export class SearchManager implements AppModule {
       this.ctx.searchModal.registerSource('techevent', this.ctx.latestTechEvents.map((e) => ({
         id: e.id,
         title: e.title,
-        subtitle: `${e.location} • ${new Date(e.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`,
+        subtitle: `${e.location} • ${new Date(e.startDate).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric' })}`,
         data: e,
       })), sourceOptions);
     }

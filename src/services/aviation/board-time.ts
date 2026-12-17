@@ -1,4 +1,5 @@
 import type { FlightInstance } from './index';
+import { getLocale } from '@/utils/ui-locale';
 
 /**
  * When a row of an airport flights board touches `airport`.
@@ -27,7 +28,7 @@ export function flightBoardClock(f: FlightInstance, airport: string): { at: Date
 export function formatFlightBoardTime(f: FlightInstance, airport: string): string {
     const clock = flightBoardClock(f, airport);
     if (!clock) return '—';
-    return clock.at.toLocaleTimeString([], {
+    return clock.at.toLocaleTimeString(getLocale(), {
         timeZone: clock.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short',
     });
 }

@@ -28,7 +28,7 @@ function fixture() {
   const context = { exports: {} as { Harness?: new () => any }, Date, Array, AbortController, clearTimeout, document,
     console: { error: (...args: unknown[]) => failures.push(args) }, BRIEF_SECTIONS, briefSectionState, summarizeCountryBrief,
     collectBriefSources, renderBriefSourcesFooter, renderBriefEvidenceFooter, formatIntelBrief, trustedHtml, setTrustedHtml,
-    t: (key: string) => key, showToast: (message: string) => failures.push(message), require: () => outputModule };
+    t: (key: string) => key, getLocale: () => 'en-US', showToast: (message: string) => failures.push(message), require: () => outputModule };
   vm.runInNewContext(executable, context);
   const panel = new context.exports.Harness!();
   panel.abortController = new AbortController(); Object.defineProperty(panel, 'signal', { get: () => panel.abortController.signal });

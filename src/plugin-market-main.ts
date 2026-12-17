@@ -65,7 +65,7 @@ function mount(): void {
     if (value === 'light' || value === 'dark') document.documentElement.dataset.theme = value;
   };
   const format = (value: number | null): string =>
-    value == null ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    value == null ? '—' : value.toLocaleString('en-US', { maximumFractionDigits: 2 });
   const renderQuote = (quote: RecordValue): HTMLElement => {
     const name = text(quote.name);
     const symbol = text(quote.display) || text(quote.displaySymbol) || text(quote.symbol) || text(quote.ticker) || name || 'Unknown asset';

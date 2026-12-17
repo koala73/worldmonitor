@@ -1,5 +1,5 @@
 import { getSnapshotTimestamps, getSnapshotAt, isStorageAvailable, type DashboardSnapshot } from '@/services/storage';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { trackPlaybackAction } from '@/services/analytics';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
@@ -196,7 +196,7 @@ export class PlaybackControl {
     const timestamp = this.timestamps[this.currentIndex];
     if (timestamp) {
       const date = new Date(timestamp);
-      display.textContent = date.toLocaleString('en-US', {
+      display.textContent = date.toLocaleString(getLocale(), {
         month: 'short',
         day: 'numeric',
         hour: '2-digit',

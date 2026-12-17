@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { h } from '@/utils/dom-utils';
 import type { InternetOutage } from '@/types';
 import type { ResolvedScope } from '@/services/tab-focus';
@@ -370,7 +370,7 @@ export class InternetDisruptionsPanel extends Panel {
   // ── Helpers ───────────────────────────────────────────────────────────────
 
   private formatDate(iso: string): string {
-    try { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
+    try { return new Date(iso).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' }); }
     catch { return iso; }
   }
 
@@ -379,7 +379,7 @@ export class InternetDisruptionsPanel extends Panel {
   }
 
   private formatEpoch(ms: number): string {
-    try { return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+    try { return new Date(ms).toLocaleString(getLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
     catch { return ''; }
   }
 }

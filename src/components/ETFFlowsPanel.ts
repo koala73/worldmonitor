@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { getRpcBaseUrl } from '@/services/rpc-client';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 
 import type { ListEtfFlowsResponse } from '@/generated/client/worldmonitor/market/v1/service_client';
@@ -13,7 +13,7 @@ function formatVolume(v: number): string {
   if (Math.abs(v) >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
   if (Math.abs(v) >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
   if (Math.abs(v) >= 1e3) return `${(v / 1e3).toFixed(0)}K`;
-  return v.toLocaleString();
+  return v.toLocaleString(getLocale());
 }
 
 function flowClass(direction: string): string {

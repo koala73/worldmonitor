@@ -1,5 +1,5 @@
 import { fetchCyberNetworkInfo } from '@/services/cyber-network';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
 import { copyText } from '@/utils/copy-text';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
@@ -8,7 +8,7 @@ import type { GetNetworkInfoResponse } from '@/generated/client/worldmonitor/cyb
 const label = (key: string) => escapeHtml(t(`popups.cyberThreat.network.${key}`));
 const copyButton = (value: string) => `<button type="button" class="cyber-copy" data-copy-network="${escapeHtml(value)}" aria-label="${label('copy')}: ${escapeHtml(value)}">${label('copy')}</button>`;
 const row = (name: string, value: string, copy = false) => `<div class="popup-stat"><span class="stat-label">${label(name)}</span><span class="stat-value">${escapeHtml(value || t('popups.cyberThreat.network.unknown'))}${value && copy ? copyButton(value) : ''}</span></div>`;
-const time = (value: string) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : '';
+const time = (value: string) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(getLocale()) : '';
 
 export function renderCyberNetworkSection(): string {
   return `<p class="popup-description">${label('privacy')}</p>

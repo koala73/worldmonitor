@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t, I18N_RESOURCES_LOADED_EVENT } from '@/services/i18n';
+import { getLocale, t, I18N_RESOURCES_LOADED_EVENT } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { fetchHormuzTracker } from '@/services/hormuz-tracker';
 import type { HormuzTrackerData, HormuzChart, HormuzSeries, HormuzLiveMonitor } from '@/services/hormuz-tracker';
@@ -26,7 +26,7 @@ function formatMbd(value: number): string {
 }
 
 function formatInt(value: unknown): string {
-  return Math.max(0, Math.round(finiteNum(value))).toLocaleString('en-US');
+  return Math.max(0, Math.round(finiteNum(value))).toLocaleString(getLocale());
 }
 
 function completeDayCutoff(lastPoll: string | null): string | null {

@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import type { FredSeries, BisData } from '@/services/economic';
 import { BLS_METRO_IDS } from '@/services/economic';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { isDesktopRuntime } from '@/services/runtime';
 import { isFeatureAvailable } from '@/services/runtime-config';
@@ -76,8 +76,8 @@ function stressComponentCard(c: EconomicStressComponent): string {
 
 function formatSeriesValue(series: FredSeries): string {
   if (series.value === null) return 'N/A';
-  if (series.unit === '$B') return `$${series.value.toLocaleString()}B`;
-  return `${series.value.toLocaleString()}${series.unit}`;
+  if (series.unit === '$B') return `$${series.value.toLocaleString(getLocale())}B`;
+  return `${series.value.toLocaleString(getLocale())}${series.unit}`;
 }
 
 function formatSeriesChange(series: FredSeries): string {
@@ -85,9 +85,9 @@ function formatSeriesChange(series: FredSeries): string {
   const sign = series.change > 0 ? '+' : '';
   if (series.unit === '$B') {
     const prefix = series.change < 0 ? '-$' : `${sign}$`;
-    return `${prefix}${Math.abs(series.change).toLocaleString()}B`;
+    return `${prefix}${Math.abs(series.change).toLocaleString(getLocale())}B`;
   }
-  return `${sign}${series.change.toLocaleString()}${series.unit}`;
+  return `${sign}${series.change.toLocaleString(getLocale())}${series.unit}`;
 }
 
 function getSeriesChangeClass(change: number | null): string {
@@ -262,7 +262,7 @@ export class EconomicPanel extends Panel {
     }
 
     const updateTime = this.lastUpdate
-      ? this.lastUpdate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      ? this.lastUpdate.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })
       : '';
 
     this.setSafeContent(unsafeRawHtml(`
@@ -530,7 +530,7 @@ export class EconomicPanel extends Panel {
     const needlePct = Math.min(100, Math.max(0, d.compositeScore)).toFixed(1);
     const cards = d.components.map((c) => stressComponentCard(c)).join('');
     const updatedNote = d.seededAt
-      ? `<div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-align:right;margin-top:8px">Updated ${new Date(d.seededAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</div>`
+      ? `<div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-align:right;margin-top:8px">Updated ${new Date(d.seededAt).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })}</div>`
       : '';
 
     return `<div style="padding:12px 0">

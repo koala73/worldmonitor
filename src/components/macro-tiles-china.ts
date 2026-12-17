@@ -16,12 +16,13 @@ import {
   recomputeChinaMacroPillars,
   validateChinaMacroAvailabilityBindings,
 } from '../../shared/china-macro-normalization';
+import { getLocale } from '@/utils/ui-locale';
 
 function chinaValueFmt(indicator: ChinaMacroIndicator, value: number): string {
   if (indicator.unit === '%') return `${value.toFixed(1)}%`;
   if (indicator.unit === 'index') return value.toFixed(2);
   if (indicator.unit.includes('per')) return value.toFixed(4);
-  return `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}${indicator.unit ? ` ${indicator.unit}` : ''}`;
+  return `${value.toLocaleString(getLocale(), { maximumFractionDigits: 2 })}${indicator.unit ? ` ${indicator.unit}` : ''}`;
 }
 
 const CHINA_STATE_LABELS: Record<string, string> = {

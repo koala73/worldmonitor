@@ -593,7 +593,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                 if (res.ok) {
                   trialBtn.textContent = '7-day trial active';
                   trialStatusEl.className = 'us-notif-trial-status us-notif-trial-status--ok';
-                  const expiry = new Intl.DateTimeFormat(undefined, {
+                  const expiry = new Intl.DateTimeFormat('en-US', {
                     month: 'short',
                     day: 'numeric',
                     year: 'numeric',

@@ -1238,7 +1238,7 @@ export class CountryIntelManager implements AppModule {
     }
 
     if (signals.displacementOutflow > 0) {
-      lines.push(`Displacement outflow: ${signals.displacementOutflow.toLocaleString()} persons`);
+      lines.push(`Displacement outflow: ${signals.displacementOutflow.toLocaleString('en-US')} persons`);
     }
     if (signals.climateStress > 0) {
       lines.push(`Climate stress: ${Math.round(signals.climateStress)}/100`);

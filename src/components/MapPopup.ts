@@ -3365,10 +3365,11 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   private getMarketStatus(hours: { open: string; close: string; timezone: string }): 'open' | 'closed' | 'unknown' {
     try {
       const now = new Date();
-      const formatter = new Intl.DateTimeFormat(undefined, {
+      // Parsed below, so the digits must be Latin whatever the dashboard language is.
+      const formatter = new Intl.DateTimeFormat('en-US', {
         hour: '2-digit',
         minute: '2-digit',
-        hour12: false,
+        hourCycle: 'h23',
         timeZone: hours.timezone,
       });
       const currentTime = formatter.format(now);

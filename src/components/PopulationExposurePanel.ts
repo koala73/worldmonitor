@@ -5,7 +5,7 @@ import {
   addExposureCoverage, enrichEventsWithExposure, exposureEventCountry, formatPopulation,
   ucdpExposureEvents, type EventForExposure, type ExposureSources,
 } from '@/services/population-exposure';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import type { ResolvedScope } from '@/services/tab-focus';
 import { fetchUcdpEvents } from '@/services/conflict';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeRow } from './panel-scope-filter';
@@ -166,7 +166,7 @@ export class PopulationExposurePanel extends Panel {
 
   private renderCoverage(coverage: ExposureCoverage | undefined) {
     if (!coverage || (coverage.totalEvents === 0 && !coverage.ucdpPending)) return safeHtml``;
-    const n = (value: number) => value.toLocaleString();
+    const n = (value: number) => value.toLocaleString(getLocale());
     const shown = coverage.totalEvents - coverage.withoutPreciseLocation - coverage.withoutEstimate - coverage.atOtherPlaces;
     return safeHtml`<div class="popexp-coverage">
       ${coverage.ucdpPending ? safeHtml`<div>${t('components.populationExposure.unrestCoverage')}</div>` : ''}
