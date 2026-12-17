@@ -151,6 +151,27 @@ describe('digest feed read measurements', () => {
 });
 
 describe('feed cache background refresh', () => {
+  it('cancels unread direct and relay error bodies without waiting for cleanup', async () => {
+    const cancelled: string[] = [];
+    const unavailable = (leg: string) => new Response(new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled.push(leg);
+        return new Promise<void>(() => {});
+      },
+    }), { status: 503 });
+    install(() => unavailable('direct'));
+    process.env.WS_RELAY_URL = 'https://relay.example';
+    const origin = globalThis.fetch;
+    globalThis.fetch = async (input, init) =>
+      String(input).startsWith('https://relay.example/') ? unavailable('relay') : origin(input, init);
+    const entry = await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 });
+    seed(entry);
+    const before = cachedEntry();
+    assert.equal(await refreshFeedCache(FEED, VARIANT, entry), 'failed');
+    assert.deepEqual(cancelled, ['direct', 'relay']);
+    assert.deepEqual(cachedEntry(), before);
+  });
+
   it('reads mixed entries, joins country rows and renews compressed parses across rollback', async () => {
     process.env.RSS_FEED_COMPRESSION = '1';
     const titles = Array.from({ length: 8 }, (_, i) => `Économie mondiale – 東京 ${i}`);
