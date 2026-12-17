@@ -19,6 +19,8 @@
     { "path": "/countries/argentina/", "label": "Argentina (travel-intent title)", "issue": 12396 },
     { "path": "/countries/turkey/", "label": "Turkey (CII title, control)", "issue": 12396 },
     { "path": "/countries/iraq/", "label": "Iraq (CII title, control)", "issue": 12396 },
-    { "path": "/countries/saudi-arabia/", "label": "Saudi Arabia (CII title, control)", "issue": 12396 }
+    { "path": "/countries/saudi-arabia/", "label": "Saudi Arabia (CII title, control)", "issue": 12396 },
+    { "path": "/blog/glossary/pentagon-pizza-index/", "label": "Pentagon Pizza Index (live title)", "issue": 12620 },
+    { "path": "/monitor-the-situation/", "label": "Monitor the situation (title)", "issue": 12620 }
   ]
 }

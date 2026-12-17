@@ -46,6 +46,10 @@ missing source cannot silently become a zero or a site-wide vanity score.
   queries Claude writes before recommending, unprompted brands injected into the
   first search, `cited_not_first_named` World Monitor pages, and a non-competitor
   third-party citation outreach queue. See `fanout/README.md`.
+- `experiments.json` — the experiment register: hypothesis, pass criteria,
+  freeze dates and readout notes. `frozen-heads.json` holds the titles and
+  descriptions each active experiment froze. See [Experiments](#experiments).
+- `watched-pages.json` — the pages the weekly snapshot reports one by one.
 - `scripts/seo-weekly-baseline.mjs` — turns one date's snapshots into
   `baselines/<date>.json` and `scorecards/<date>.md`. See
   [Weekly regeneration](#weekly-regeneration).
@@ -54,6 +58,35 @@ missing source cannot silently become a zero or a site-wide vanity score.
 - `tests/seo-ai-visibility-collector.test.mjs` and
   `tests/seo-ai-visibility-scorecard.test.mjs` — importer, schema, missingness,
   aggregation, comparison, and reproducibility coverage.
+
+## Experiments
+
+Register an experiment in `experiments.json` before it ships. It freezes the
+title and description of every page in its `family` and `controlFamily` until
+`freezeUntil`. If it changes named pages across families, set `pages`, use
+`"family": "mixed"`, and list in `overlapsWith` each active experiment that
+freezes one of those families, as its own or as its control. Each of those
+needs a `readoutNotes` entry that names the new experiment. Then record the
+heads:
+
+```sh
+node --import tsx scripts/seo-frozen-heads.mjs --capture <experiment-id>
+```
+
+`tests/seo-experiment-guardrails.test.mjs` renders every frozen page in CI and
+fails when a title or description changed. Body edits, new pages and weekly data
+refreshes pass. Hold the change until the freeze ends. If it cannot wait, add
+the `headChanges` entry that the failure prints to each experiment it names. The
+note must say what changed and how the readout must treat the page. Do not edit
+`frozen-heads.json` by hand.
+
+The check has limits. It cannot render the homepage, `/docs/`, `/dashboard` or
+`/pro`, and `--capture` refuses an experiment on a family it cannot render. It
+renders one sample per wording of each request-time head, written into the
+built page by the middleware's own functions. A new wording needs a new sample
+in `LIVE_SAMPLES`. Blog heads are read from front matter and glossary data, so
+a change to an Astro template, or to the category and author pages, is not
+seen.
 
 The committed initial period is `2026-07-27`. It uses baseline contract v1 and
 contains a four-platform manual observation for `q01`. Search Console, Bing
