@@ -401,6 +401,16 @@ describe('IODA seeder fetch', () => {
     assert.equal(first.countries[1].bgp.reason, 'too-few-points');
 
     assert.equal(saved.bgp.SY.dueAt, NOW + IODA_BASELINE_RECHECK_MS);
+
+    // A zero median cannot be scored against, so it counts as unusable too.
+    const zeroed = { SY: { bgp: [...Array(36).fill(0), 100, 100, 100, 100, 100] } };
+    const kept = await run(async () => savedBaselines(ageMs), fakeBatchFetch(zeroed));
+    assert.deepEqual(saved.bgp.SY, { baseline: 100, points: 1344, at: NOW - ageMs, dueAt: NOW + IODA_BASELINE_RECHECK_MS });
+    assert.equal(kept.countries[1].bgp.band, 'normal');
+
+    const zeroFirst = await run(async () => null, fakeBatchFetch(zeroed));
+    assert.equal(saved.bgp.SY.dueAt, NOW + IODA_BASELINE_RECHECK_MS);
+    assert.equal(zeroFirst.countries[1].bgp.reason, 'zero-baseline');
   });
 
   it('saves refreshed baselines even when the run falls short, and publishes when the save fails', async () => {

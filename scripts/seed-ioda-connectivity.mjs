@@ -303,11 +303,13 @@ export async function fetchIodaConnectivity({
     await sweep([...due.slice(start), ...due.slice(0, start)], BASELINE_DAYS, (datasource, code, series) => {
       const fresh = computeBaseline(series);
       const previous = baselines[datasource][code];
-      // A gap in IODA's history must not erase a baseline that is still usable.
-      const keepPrevious = fresh.baseline === null && Number.isFinite(previous?.baseline);
+      // scoreSeries cannot use a null or zero baseline, so neither may replace a
+      // saved one that still works, and both are rechecked sooner.
+      const usable = fresh.baseline > 0;
+      const keepPrevious = !usable && previous?.baseline > 0;
       baselines[datasource][code] = {
         ...(keepPrevious ? previous : { ...fresh, at: nowMs }),
-        dueAt: nowMs + (fresh.baseline === null ? IODA_BASELINE_RECHECK_MS : IODA_BASELINE_REFRESH_MS),
+        dueAt: nowMs + (usable ? IODA_BASELINE_REFRESH_MS : IODA_BASELINE_RECHECK_MS),
       };
       baselinesChanged = true;
     });
