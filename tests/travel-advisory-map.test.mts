@@ -421,7 +421,8 @@ describe('travel advisory map through the middleware', () => {
   const pageUrl = 'https://www.worldmonitor.app/tools/travel-advisory-map/';
   const builtUrl = `${pageUrl}?wm-built=1`;
   const figure = travelAdvisoriesPage.renderFigure({ worldMapSvg: renderWorldMapSvg });
-  const builtHtml = `<!doctype html><html><body><main><h1>Travel advisory map</h1>
+  const builtHead = `<head><title>${travelAdvisoriesPage.title}</title><meta name="description" content="${travelAdvisoriesPage.description}"><meta property="og:title" content="${travelAdvisoriesPage.title}"><meta property="og:description" content="${travelAdvisoriesPage.description}"><meta name="twitter:title" content="${travelAdvisoriesPage.title}"><meta name="twitter:description" content="${travelAdvisoriesPage.description}"></head>`;
+  const builtHtml = `<!doctype html><html>${builtHead}<body><main><h1>Travel advisory map</h1>
 ${figure}
 ${travelAdvisoriesPage.renderSection(null, { live: false })}
 </main></body></html>`;
@@ -442,7 +443,8 @@ ${travelAdvisoriesPage.renderSection(null, { live: false })}
 
   const request = () => new Request(pageUrl, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' } });
 
-  it('swaps in the current advice and leaves the map geometry untouched', async () => {
+  it('swaps in the current advice and live head metadata while leaving the map geometry untouched', async () => {
+    assert.ok((figure.match(/<title>/g)?.length ?? 0) > 100, 'the rendered world map carries SVG country titles');
     const calls = stubFetch(() => Response.json(payload({ fetchedAt: Date.now() - 30 * 60_000 })));
     const response = await middleware(request());
     assert.ok(response instanceof Response);
@@ -452,12 +454,21 @@ ${travelAdvisoriesPage.renderSection(null, { live: false })}
     assert.match(html, /the US State Department rates 2 countries Level 4: Do Not Travel/);
     assert.match(html, /\.advisory-figure\[data-view="US"\] :is\(\[data-iso2="AF"\],\[data-iso2="RU"\]\)\{fill:var\(--lvl-4\)\}/);
     assert.equal(new URL(calls.find((url) => url.includes(liveTopicRpcPath(travelAdvisoriesPage)))!).search, '?public=1');
-    const liveMeta = (travelAdvisoriesPage as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!(
-      travelAdvisoriesPage.record(payload({ fetchedAt: Date.now() - 30 * 60_000 })),
-    )!;
-    assert.match(liveMeta.title, /^Travel Advisory Map: 2 Do Not Travel \| World Monitor$/);
-    assert.ok(liveMeta.title.length <= 60);
-    assert.ok(liveMeta.description.length <= 160);
+
+    const headEnd = html.indexOf('</head>');
+    assert.ok(headEnd > 0, 'served page has a head');
+    const head = html.slice(0, headEnd);
+    const expectedTitle = 'Travel Advisory Map: 2 Do Not Travel | World Monitor';
+    const rawTitle = head.match(/<title>([^<]+)<\/title>/)?.[1] ?? '';
+    const rawDesc = head.match(/<meta name="description" content="([^"]+)"/)?.[1] ?? '';
+    assert.equal(rawTitle, expectedTitle);
+    assert.ok(rawTitle.length <= 60);
+    assert.match(rawDesc, /^Live travel warnings: US warns Do Not Travel for 2 countries, Australia 2\. US &amp; AU differ on \d+ destinations\.$/);
+    assert.ok(rawDesc.replace(/&amp;/g, '&').length <= 160);
+    assert.equal(head.match(/<meta property="og:title" content="([^"]+)"/)?.[1], expectedTitle);
+    assert.equal(head.match(/<meta property="og:description" content="([^"]+)"/)?.[1], rawDesc);
+    assert.equal(head.match(/<meta name="twitter:title" content="([^"]+)"/)?.[1], expectedTitle);
+    assert.equal(head.match(/<meta name="twitter:description" content="([^"]+)"/)?.[1], rawDesc);
   });
 
   it('keeps the built page when the registers are stale or the read fails', async () => {
