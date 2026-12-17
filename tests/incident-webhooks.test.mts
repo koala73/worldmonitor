@@ -1257,6 +1257,74 @@ it('dispatches enabled notification rules through the default store, signed pinn
   assert.equal(progressByKey.size, 1);
 });
 
+it('retries stalled Convex reads but not rejected ones, and still fails on an outage or a spent budget', async t => {
+  const redis = await import('../server/_shared/redis.ts');
+  const previous = process.env;
+  process.env = { ...previous, ...relayEnv };
+  redis.__resetKeyPrefixCacheForTests();
+  resetIncidentSnapshotMemoForTests();
+  t.after(() => { process.env = previous; redis.__resetKeyPrefixCacheForTests(); resetIncidentSnapshotMemoForTests(); });
+  stubRelayMailer(t);
+  t.mock.method(console, 'warn', () => {});
+  const rule = { userId: 'user', enabled: true, variant: 'full', channels: ['webhook'], eventTypes: ['incident_update'], countries: ['FR'] };
+  const stall = () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
+  let calls: string[] = [];
+  let respond: (path: string, attempt: number) => Response = () => Response.json([]);
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+    const { hostname, pathname } = new URL(input);
+    if (hostname !== 'fixture.convex.site') {
+      const store = { result: JSON.stringify({ incidents: [] }) };
+      if (pathname !== '/pipeline') return Response.json(store);
+      return Response.json((JSON.parse(String(init.body)) as string[][]).map(([command, ...keys]) =>
+        command === 'GET' ? store : { result: command === 'MGET' ? keys.map(() => null) : [] }));
+    }
+    calls.push(pathname);
+    return respond(pathname, calls.filter(path => path === pathname).length);
+  });
+  let now = BASE_NOW;
+  const run = () => {
+    calls = [];
+    return runIncidentWebhookDispatch({ now: () => now, sleep: async (ms: number) => { now += ms; } });
+  };
+
+  respond = (_path, attempt) => attempt === 1 ? stall() : Response.json([]);
+  assert.deepEqual(await run(), { summaries: [], snapshotUnavailable: false });
+  assert.equal(calls.length, 2, 'one stalled rules read is retried');
+
+  respond = (_path, attempt) => attempt === 1 ? new Response(null, { status: 503 }) : Response.json([]);
+  await run();
+  assert.equal(calls.length, 2, 'a 5xx is retried');
+
+  respond = stall;
+  await assert.rejects(run, { name: 'TimeoutError' });
+  assert.equal(calls.length, 3, 'an outage still fails after three attempts');
+
+  respond = () => new Response(null, { status: 401 });
+  await assert.rejects(run, /HTTP 401/);
+  assert.equal(calls.length, 1, 'a rejected credential is not retried');
+
+  respond = () => { now += 235_000; return stall(); };
+  await assert.rejects(run, { name: 'TimeoutError' });
+  assert.equal(calls.length, 1, 'no retry starts once the run budget cannot fit it');
+
+  // Tier 0 ends the rule after its entitlement read, so no delivery is attempted.
+  respond = (path, attempt) => {
+    if (path === '/relay/enabled-rules') return Response.json([rule]);
+    return attempt === 1 ? stall() : Response.json({ tier: 0 });
+  };
+  assert.deepEqual(await run(), { summaries: [], snapshotUnavailable: false });
+  assert.deepEqual(calls, ['/relay/enabled-rules', '/relay/entitlement', '/relay/entitlement']);
+
+  // Access can end while the channel read stalls, so its retry must not keep the earlier tier.
+  respond = (path, attempt) => {
+    if (path === '/relay/enabled-rules') return Response.json([rule]);
+    if (path === '/relay/entitlement') return Response.json({ tier: attempt === 1 ? 1 : 0 });
+    return attempt === 1 ? stall() : Response.json([]);
+  };
+  assert.deepEqual(await run(), { summaries: [], snapshotUnavailable: false });
+  assert.deepEqual(calls, ['/relay/enabled-rules', '/relay/entitlement', '/relay/channels', '/relay/entitlement']);
+});
+
 it('isolates slow receivers, bounds concurrency and leaves retries for the next run', async () => {
   const filter = parseChangeFilter({ countries: ['FR'] });
   const checkpoint = await createInitialSubscriptionCheckpoint(makeSnapshot([]), filter, COMMERCIAL_SCOPE, BASE_NOW);

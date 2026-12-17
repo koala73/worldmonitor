@@ -13,6 +13,27 @@ import transport from './lib/notification-webhook-ssrf.cjs';
 const require = createRequire(import.meta.url);
 const progressKey = id => `incidents:webhooks:v1:progress:${id}`;
 
+const READ_ATTEMPTS = 3;
+const READ_TIMEOUT_MS = 10_000;
+
+// Convex reads change nothing, so a stalled or 5xx read is safe to repeat.
+// A 4xx other than 429 is an answer and fails at once. No retry starts
+// within one read timeout of the run deadline.
+async function retryRead(read, { now, sleep, deadline }) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      const delayMs = attempt * 1_000;
+      if (attempt === READ_ATTEMPTS
+        || /HTTP (?!429)4\d\d$/.test(error?.message)
+        || now() + delayMs + READ_TIMEOUT_MS > deadline) throw error;
+      console.warn(`[incident-webhooks] Convex read attempt ${attempt}/${READ_ATTEMPTS} failed (${error?.name}), retrying in ${delayMs}ms`);
+      await sleep(delayMs);
+    }
+  }
+}
+
 async function relayRead(path, userId) {
   const site = process.env.CONVEX_SITE_URL ?? process.env.CONVEX_URL?.replace('.convex.cloud', '.convex.site');
   const response = await fetch(`${site}/relay/${path}`, {
@@ -23,18 +44,23 @@ async function relayRead(path, userId) {
       'User-Agent': 'worldmonitor-relay/1.0',
     },
     body: JSON.stringify({ userId }),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`Incident ${path} HTTP ${response.status}`);
   return response.json();
 }
 
-async function subscriptionFor(rule) {
+async function subscriptionFor(rule, retry) {
   const { userId, variant } = rule;
-  const { tier } = await relayRead('entitlement', userId);
-  if (!Number.isInteger(tier) || tier < 1) return null;
-  // Read without deliveryChannels. Merely polling must not start a delivery attempt.
-  const channels = await relayRead('channels', userId);
+  // Retry both reads together so a slow channel read cannot outlive the tier it was authorized with.
+  const access = await retryRead(async () => {
+    const { tier } = await relayRead('entitlement', userId);
+    if (!Number.isInteger(tier) || tier < 1) return null;
+    // Read without deliveryChannels. Merely polling must not start a delivery attempt.
+    return { tier, channels: await relayRead('channels', userId) };
+  }, retry);
+  if (!access) return null;
+  const { tier, channels } = access;
   const channel = channels.find(c => c.channelType === 'webhook' && c.verified === true && c.userId === userId);
   if (!channel?.webhookSecret || !channel.webhookEnvelope) return null;
   const signingSecret = resolveWebhookSigningSecret(decrypt, channel.webhookSecret);
@@ -94,9 +120,10 @@ async function postWebhook(url, init) {
 export async function runIncidentWebhookDispatch(opts = {}) {
   const now = opts.now ?? Date.now;
   const deadline = now() + 240_000;
+  const retry = { now, deadline, sleep: opts.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms))) };
   const dataSource = opts.dataSource ?? getIncidentDataSource();
   const rules = opts.loadSubscriptions ? await opts.loadSubscriptions()
-    : (await require('./notification-relay.cjs').fetchEnabledRules()).filter(rule =>
+    : (await retryRead(() => require('./notification-relay.cjs').fetchEnabledRules(), retry)).filter(rule =>
       rule.enabled === true && rule.channels?.includes('webhook') && rule.eventTypes?.includes('incident_update'));
   if (!rules.length) return { summaries: [], snapshotUnavailable: false };
   const snapshot = await dataSource.loadSnapshot(now());
@@ -110,7 +137,7 @@ export async function runIncidentWebhookDispatch(opts = {}) {
   let next = 0;
   async function dispatchRule(rule) {
     try {
-      const sub = opts.loadSubscriptions ? rule : await subscriptionFor(rule);
+      const sub = opts.loadSubscriptions ? rule : await subscriptionFor(rule, retry);
       if (!sub) return;
       if (!opts.loadSubscriptions && !sub.state.enabled) {
         await saveProgress(sub);
