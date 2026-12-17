@@ -427,6 +427,8 @@ describe('live topic sections', () => {
     assert.doesNotMatch(built, /right now/i);
     assert.match(built, /latest confirmed disruption ended on Oct 15, 2026/i);
 
+    assert.match(built, /<p class="lede">[^<]*Instagram or Azure, are not counted here\.<\/p>/);
+
     const emptyRecord = liveTopicReading(topic, { fetchedAt: NOW, outages: [] }, NOW);
     const emptyLiveSection = topic.renderSection(emptyRecord, { live: true });
     assert.doesNotMatch(emptyLiveSection, /Live reading|right now/i);
@@ -460,6 +462,17 @@ describe('live topic sections', () => {
     assert.equal(midnightRecord.latestEndedAt, null);
     assert.equal(midnightRecord.outages[0]?.endedAt, null);
     assert.equal(midnightRecord.outages[0]?.ongoing, true);
+  });
+});
+
+describe('internet outages scope', () => {
+  it('points to Service Status for cloud outages in every reading state', () => {
+    const topic = page('internet-outages');
+    const ongoing = liveTopicReading(topic, outagesPayload(), NOW);
+    const none = liveTopicReading(topic, { fetchedAt: NOW, outages: [] }, NOW);
+    for (const record of [ongoing, none, null]) {
+      assert.match(topic.renderSection(record, { live: true }), /href="https:\/\/tech\.worldmonitor\.app\/dashboard">Service Status panel/);
+    }
   });
 });
 
@@ -580,7 +593,7 @@ ${topic.renderSection(null, { live: false })}
       escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
       absoluteUrl: (base: string, path: string) => new URL(path, base).href,
       breadcrumbLd: () => ({}),
-      pageDocument: ({ body }: { body: string }) => `<!doctype html><html><body><main>${body}</main></body></html>`,
+      pageDocument: ({ title, body }: { title: string; body: string }) => `<!doctype html><html><head><title>${title}</title><meta name="description" content="built"><meta property="og:title" content="built"><meta property="og:description" content="built"><meta name="twitter:title" content="built"><meta name="twitter:description" content="built"></head><body><main>${body}</main></body></html>`,
     };
     const builtPage = renderLiveTopicPage({ page: outages, record: null, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl });
     const endedAt = Date.now() - 2 * DAY;
@@ -602,6 +615,8 @@ ${topic.renderSection(null, { live: false })}
     assert.doesNotMatch(html, /Live reading/);
     assert.doesNotMatch(html, /right now/i);
     assert.match(html, /latest confirmed disruption ended on /i);
+    assert.match(html, /<title>Internet Outages by Country &amp; Network: None Ongoing<\/title>/);
+    assert.match(html, /<meta name="description" content="Cloudflare Radar lists no ongoing country or network outage\.[^"]*are not counted\./);
   });
 
   it('stamps live title and description on fear-and-greed and national-debt when fresh, keeping meta lengths bounded', async () => {
@@ -711,8 +726,23 @@ ${topic.renderSection(null, { live: false })}
       outages: [outagesPayload(NOW - 20 * 60_000).outages[0]],
     };
     const zeroOutagesMeta = outagesLiveMeta(outagesPage.record(endedOnlyPayload, NOW))!;
-    assert.equal(zeroOutagesMeta.title, 'Internet Outages Worldwide: 0 Ongoing | World Monitor');
-    assert.doesNotMatch(`${zeroOutagesMeta.title} ${zeroOutagesMeta.description}`, /\b(?:live|right now)\b/i);
+    assert.equal(zeroOutagesMeta.title, 'Internet Outages by Country & Network: None Ongoing');
+    assert.equal(
+      zeroOutagesMeta.description,
+      'Cloudflare Radar lists no ongoing country or network outage. App and cloud outages (Instagram, Azure) are not counted. Latest ended Oct 15, 2026 (Namibia).',
+    );
+    const longCountryMeta = outagesLiveMeta(outagesPage.record({
+      ...endedOnlyPayload,
+      outages: [{ ...endedOnlyPayload.outages[0], country: 'Saint Vincent and the Grenadines' }],
+    }, NOW))!;
+    assert.match(longCountryMeta.description, /are not counted\. Latest ended Oct 15, 2026\.$/, 'drops the country rather than cutting the sentence');
+    const noOutagesMeta = outagesLiveMeta(outagesPage.record({ fetchedAt: NOW, outages: [] }, NOW))!;
+    assert.match(noOutagesMeta.description, /are not counted\.$/);
+    for (const meta of [zeroOutagesMeta, longCountryMeta, noOutagesMeta]) {
+      assert.ok(meta.title.length <= 60);
+      assert.ok(meta.description.length <= 160, `zero-state description length ${meta.description.length}`);
+      assert.doesNotMatch(`${meta.title} ${meta.description}`, /\b(?:live|right now)\b/i);
+    }
 
     const marketsPage = page('prediction-markets');
     const marketsLiveMeta = (marketsPage as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
