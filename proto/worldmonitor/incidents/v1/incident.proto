@@ -194,7 +194,7 @@ message IncidentCoverageSummary {
 message IncidentSourceHealth {
   string source_id = 1;
   string source_class = 2;
-  // Incident coverage for the requested scope, independent of feed publication activity.
+  // Incident coverage for the requested scope (healthy, stale or failed), independent of feed publication activity.
   string state = 3;
   int64 last_check_at = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
   int64 last_success_at = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];

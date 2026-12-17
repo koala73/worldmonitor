@@ -1607,7 +1607,7 @@ components:
                     type: string
                 state:
                     type: string
-                    description: Incident coverage for the requested scope, independent of feed publication activity.
+                    description: Incident coverage for the requested scope (healthy, stale or failed), independent of feed publication activity.
                 lastCheckAt:
                     type: integer
                     format: int64
