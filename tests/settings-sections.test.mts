@@ -412,6 +412,8 @@ describe('settings sidebar search', () => {
         ]) {
           assert.deepEqual(search(query, tr), ['account', 'about'], `${query} on ${system}`);
         }
+        const hu = { settings: { keywords: { sources: { 0: 'hírek' } } } };
+        assert.deepEqual(search('hi\u0307\u0301rek', hu), ['account', 'sources'], `hi\\u0307\\u0301rek on ${system}`);
         assert.deepEqual(search('API', EN), search('api', EN), `API on ${system}`);
         assert.ok(search('api', EN).length > 1, `api finds a row on ${system}`);
       } finally {

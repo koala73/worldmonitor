@@ -241,7 +241,7 @@ export function searchTerms(translate: Translate): (key: string) => readonly str
  * `i`: terms mix the UI language with English, and neither language's casing
  * rules fit both.
  */
-const foldCase = (text: string): string => text.normalize('NFC').replace(/[Iİı]|i\u0307/g, 'i').toLowerCase();
+const foldCase = (text: string): string => text.normalize('NFC').replace(/[Iİı]|i\u0307/g, 'i').toLowerCase().normalize('NFC');
 
 /**
  * Keeps the rows whose label, description or keywords contain every word of
