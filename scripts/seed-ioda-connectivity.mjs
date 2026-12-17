@@ -29,6 +29,7 @@ import {
   httpRetryError,
   markPreservableFetchFailure,
   parseRetryAfterUncappedMs,
+  raceFetchDeadline,
   readCanonicalValue,
   withRetry,
   writeExtraKey,
@@ -81,6 +82,8 @@ export const IODA_READINGS_BATCH_SIZE = 50;
 export const IODA_REQUEST_TIMEOUT_MS = 80_000;
 /** How long to wait for the body of a failed response. It only feeds the log. */
 export const IODA_ERROR_BODY_TIMEOUT_MS = 2_000;
+/** The save is optional, so it must end well inside IODA_PUBLISH_RESERVE_MS. */
+export const IODA_SAVE_TIMEOUT_MS = 10_000;
 export const IODA_MAX_ATTEMPTS = 2;
 export const IODA_RETRY_DELAY_MS = 2_000;
 /**
@@ -219,6 +222,7 @@ export async function fetchIodaConnectivity({
   errorBodyTimeoutMs = IODA_ERROR_BODY_TIMEOUT_MS,
   maxAttempts = IODA_MAX_ATTEMPTS,
   retryDelayMs = IODA_RETRY_DELAY_MS,
+  saveTimeoutMs = IODA_SAVE_TIMEOUT_MS,
   fetchDeadlineAtMs = Infinity,
 } = {}) {
   const baselines = usableBaselines(await loadBaselines(), watchlist, nowMs);
@@ -307,7 +311,7 @@ export async function fetchIodaConnectivity({
 
   if (baselinesChanged) {
     try {
-      await saveBaselines(baselines);
+      await raceFetchDeadline(saveBaselines(baselines), saveTimeoutMs, 'IODA baseline save');
     } catch (err) {
       console.warn(`  IODA: baselines not saved, the next run fetches them again: ${describeErr(err)}`);
     }
@@ -371,13 +375,20 @@ export async function markIodaActivated(url, token, { command = redisCommand, de
   await withRetry(() => command(url, token, ['SET', IODA_ACTIVATION_KEY, '1']), 2, delayMs);
 }
 
+/** Save the baselines, but only while `runId` still holds the seed lock. */
+export async function saveIodaBaselines(baselines, runId) {
+  await writeExtraKey(IODA_BASELINE_KEY, baselines, IODA_BASELINE_MAX_AGE_MS / 1000, undefined, {
+    lockFence: { lockKey: 'seed-lock:infra:ioda-connectivity', runId, ttlMs: IODA_LOCK_TTL_MS },
+  });
+}
+
 async function main() {
   loadEnvFile(import.meta.url);
   const { url, token } = getRedisCredentials();
-  await runSeed('infra', 'ioda-connectivity', IODA_CONNECTIVITY_KEY, ({ fetchDeadlineAtMs }) => fetchIodaConnectivity({
+  await runSeed('infra', 'ioda-connectivity', IODA_CONNECTIVITY_KEY, ({ fetchDeadlineAtMs, runId }) => fetchIodaConnectivity({
     fetchDeadlineAtMs,
     loadBaselines: () => readCanonicalValue(IODA_BASELINE_KEY, { strict: true }),
-    saveBaselines: (baselines) => writeExtraKey(IODA_BASELINE_KEY, baselines, IODA_BASELINE_MAX_AGE_MS / 1000),
+    saveBaselines: (baselines) => saveIodaBaselines(baselines, runId),
   }), {
     validateFn: validate,
     ttlSeconds: CACHE_TTL,

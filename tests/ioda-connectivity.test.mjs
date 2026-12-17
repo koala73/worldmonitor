@@ -21,6 +21,7 @@ import {
 } from '../scripts/lib/ioda-connectivity.mjs';
 import {
   IODA_ACTIVATION_KEY,
+  IODA_BASELINE_KEY,
   IODA_BASELINE_MAX_AGE_MS,
   IODA_BASELINE_RECHECK_MS,
   IODA_BASELINE_REFRESH_MS,
@@ -30,10 +31,12 @@ import {
   IODA_READINGS_BATCH_SIZE,
   IODA_REQUEST_TIMEOUT_MS,
   IODA_RETRY_DELAY_MS,
+  IODA_SAVE_TIMEOUT_MS,
   MIN_MEASURED_SHARE,
   declareRecords,
   fetchIodaConnectivity as fetchIoda,
   markIodaActivated,
+  saveIodaBaselines,
   sleepWithSignal,
   validate,
 } from '../scripts/seed-ioda-connectivity.mjs';
@@ -421,6 +424,47 @@ describe('IODA seeder fetch', () => {
       saveBaselines: async () => { throw new Error('redis down'); },
     });
     assert.equal(result.measuredCount, IODA_WATCHLIST.length);
+  });
+
+  it('publishes the readings when a baseline save hangs', async () => {
+    const started = Date.now();
+    const result = await Promise.race([
+      fetchIoda({
+        nowMs: NOW,
+        fetchImpl: fakeBatchFetch(),
+        saveTimeoutMs: 20,
+        saveBaselines: () => new Promise(() => {}),
+      }),
+      sleepWithSignal(1_000).then(() => assert.fail('the save held the readings back')),
+    ]);
+    assert.equal(result.measuredCount, IODA_WATCHLIST.length);
+    assert.ok(Date.now() - started < 900);
+    assert.ok(IODA_SAVE_TIMEOUT_MS < IODA_PUBLISH_RESERVE_MS);
+  });
+
+  it('saves baselines only while the run still holds the seed lock', async (t) => {
+    const env = { UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'token' };
+    for (const [name, value] of Object.entries(env)) {
+      const before = process.env[name];
+      process.env[name] = value;
+      t.after(() => { if (before === undefined) delete process.env[name]; else process.env[name] = before; });
+    }
+    let lockHolder = 'run-1';
+    const stored = new Map();
+    t.mock.method(globalThis, 'fetch', async (_url, init) => {
+      const [command, , , lockKey, key, runId, , payload] = JSON.parse(init.body);
+      assert.equal(command, 'EVAL', 'the save must go through the lock check');
+      assert.equal(lockKey, 'seed-lock:infra:ioda-connectivity');
+      const held = runId === lockHolder;
+      if (held) stored.set(key, payload);
+      return new Response(JSON.stringify({ result: held ? [1, ''] : [0, lockHolder] }));
+    });
+    await saveIodaBaselines({ bgp: {} }, 'run-1');
+    assert.equal(stored.get(IODA_BASELINE_KEY), '{"bgp":{}}');
+
+    lockHolder = 'run-2';
+    await assert.rejects(saveIodaBaselines({ bgp: { IR: {} } }, 'run-1'), { name: 'SeedLockLostError' });
+    assert.equal(stored.get(IODA_BASELINE_KEY), '{"bgp":{}}');
   });
 
   it('leaves the baseline refresh to a later run while readings are failing', async () => {
@@ -888,11 +932,11 @@ describe('IODA seeder fetch', () => {
 
     it('runs the production sweep against runSeed\'s fetch deadline', () => {
       const source = readFileSync(new URL('../scripts/seed-ioda-connectivity.mjs', import.meta.url), 'utf8');
-      assert.match(source, /\(\{ fetchDeadlineAtMs \}\) => fetchIodaConnectivity\(\{\s+fetchDeadlineAtMs,/,
+      assert.match(source, /\(\{ fetchDeadlineAtMs, runId \}\) => fetchIodaConnectivity\(\{\s+fetchDeadlineAtMs,/,
         'without the deadline the sweep has no budget and can outrun the fetch race again');
       assert.match(source, /readCanonicalValue\(IODA_BASELINE_KEY, \{ strict: true \}\)/,
         'a failed read must not look like a first run and overwrite saved baselines');
-      assert.match(source, /writeExtraKey\(IODA_BASELINE_KEY,/);
+      assert.match(source, /saveBaselines: \(baselines\) => saveIodaBaselines\(baselines, runId\)/);
     });
 
     it('sends no request once the budget is spent', async () => {
