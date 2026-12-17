@@ -53,6 +53,11 @@ export default async function ({ page, base, shot, log, expectVisible }) {
     }));
     assert(!card.overflowX && card.bottom <= height, `${name}: card fits the viewport`);
     await shot(`${name}-new-signup`);
+    await page.keyboard.press('Tab');
+    assert(
+      await overlay.evaluate((el) => el.contains(document.activeElement) && document.activeElement.matches('button')),
+      `${name}: Tab from the opening focus stays in the dialog`,
+    );
 
     await overlay.locator('[data-lifecycle-beat="shipping"]').click();
     await overlay.getByText('You now follow Shipping & Chokepoints.').waitFor();

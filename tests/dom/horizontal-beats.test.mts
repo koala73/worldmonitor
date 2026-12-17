@@ -30,6 +30,8 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     const followBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-follow]')!;
     expect(followBtn.hidden).toBe(true);
     expect(handle.element.querySelector('[aria-pressed="true"]')).toBeNull();
+    // Opening focus is on the text, so Enter does not dismiss the screen.
+    expect(document.activeElement).toBe(handle.element.querySelector('.wm-lifecycle-subtitle'));
 
     const shippingChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="shipping"]')!;
     shippingChip.click();

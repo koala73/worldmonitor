@@ -199,6 +199,9 @@ a.wm-lifecycle-primary {
 .wm-lifecycle-primary[hidden] {
   display: none;
 }
+.wm-lifecycle-primary[data-lifecycle-follow] {
+  margin-top: 10px;
+}
 .wm-lifecycle-primary:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -705,7 +708,9 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
 
   section.append(label, tabsWrap, beatsPane, countriesPane, followBtn, status);
   shell.card.appendChild(section);
-  return followBtn.hidden ? shell.dismissBtn : followBtn;
+  // With nothing preselected there is no default action: focus the text, not
+  // the exit, so Enter does not dismiss the screen.
+  return followBtn.hidden ? shell.subtitle : followBtn;
 }
 
 const TRIAL_CONFIRM_SOURCES = {
