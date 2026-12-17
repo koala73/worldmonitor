@@ -1434,13 +1434,12 @@ export class EventHandlerManager implements AppModule {
   }
 
   /**
-   * A soft-wall follow that is still resolving, or its confirmation toast,
-   * carries its own trial offer. Both it and Day-0 wait on the first
-   * entitlement snapshot, so without this they mount together and stack two
-   * offers. The toast goes first; Day-0 opens once it is gone. The controller
-   * consumes the intent and shows the toast in one tick, so there is no gap
-   * between the two checks. A retry toast carries no offer and stays until
-   * dismissed, so it does not hold Day-0.
+   * True while a soft-wall follow is still resolving or its confirmation toast
+   * is up. Both it and Day-0 wait on the first entitlement snapshot, so without
+   * this they mount together and Day-0 covers the toast. The toast goes first;
+   * Day-0 opens once it is gone. The controller consumes the intent and shows
+   * the toast in one tick, so there is no gap between the two checks. A retry
+   * toast stays until dismissed, so it does not hold Day-0.
    */
   private isD0HeldBySoftWallFollow(): boolean {
     const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`);
@@ -1533,21 +1532,23 @@ export class EventHandlerManager implements AppModule {
       if (
         !stillCurrent() ||
         activation !== 'not-due' ||
-        !state?.eligible ||
+        !state?.followPromptEligible ||
         isEntitled() ||
         blockedByOverlay
       ) {
-        // Keep the account retryable when `state === null` (failed/unavailable load)
+        // Keep the account retryable when `state === null` (failed/unavailable load),
+        // when the field is missing (Convex not deployed yet, so only an explicit
+        // `false` is a refusal),
         // or when activation timed out (`'unknown'`) rather than definitively opening.
         if (
           stillCurrent() &&
-          ((state !== null && !state.eligible) || isEntitled() || activation === 'will-open')
+          (state?.followPromptEligible === false || isEntitled() || activation === 'will-open')
         ) {
           this.d0EvaluatedUserIds.add(userId);
         } else if (
           stillCurrent() &&
           activation === 'not-due' &&
-          state?.eligible &&
+          state?.followPromptEligible &&
           !isEntitled() &&
           blockedByOverlay
         ) {
@@ -1559,7 +1560,7 @@ export class EventHandlerManager implements AppModule {
         } else if (
           stillCurrent() &&
           activation === 'unknown' &&
-          state?.eligible &&
+          state?.followPromptEligible &&
           !isEntitled()
         ) {
           this.scheduleD0RetryAfterActivationDecision(userId);
@@ -1608,11 +1609,11 @@ export class EventHandlerManager implements AppModule {
       void lifecycle.markD0Shown(userId);
       const overlay = mountSignupLifecycleOverlay({
         mode: 'd0',
-        emailVerified: state.emailVerified,
         recentCountryCode: getLastViewedCountry()?.code ?? null,
         recentBeatId: getLastViewedBeat(),
+        followedCountryCodes: state.followedCountries,
+        followedBeatIds: state.followedBeats,
         deps: {
-          startTrial: (source) => lifecycle.startDigestTrialForUser(userId, source),
           followCountry: (code) => followCountryWithRetry(userId, code, {
             isStillActive: stillCurrent,
             loadFollowedCountries: () => Promise.resolve({

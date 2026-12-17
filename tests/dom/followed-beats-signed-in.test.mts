@@ -30,6 +30,8 @@ import {
   FOLLOWED_BEATS_STORAGE_KEY,
   getAnonymousFollowedBeats,
   mergeAnonymousBeatsOnSignIn,
+  removeBeat,
+  WM_FOLLOWED_BEATS_CHANGED,
 } from '@/services/followed-beats';
 
 beforeEach(() => {
@@ -60,6 +62,28 @@ describe('followed-beats signed-in', () => {
     mutationMock.mockResolvedValue({ ok: true, beats: ['macro'], count: 1 });
     expect(await addBeat('macro')).toEqual({ ok: true, beats: ['macro'], count: 1 });
   });
+
+  it.each([['addBeat', addBeat], ['removeBeat', removeBeat]] as const)(
+    '%s announces the saved beats only while the same user is signed in',
+    async (_name, change) => {
+      const changed = vi.fn();
+      window.addEventListener(WM_FOLLOWED_BEATS_CHANGED, changed);
+      try {
+        mutationMock.mockResolvedValueOnce({ ok: true, beats: ['macro'], count: 1 });
+        await change('macro');
+        expect(changed).toHaveBeenCalledTimes(1);
+
+        mutationMock.mockImplementationOnce(async () => {
+          clerkState.id = 'user_other';
+          return { ok: true, beats: ['macro'], count: 1 };
+        });
+        await change('macro');
+        expect(changed).toHaveBeenCalledTimes(1);
+      } finally {
+        window.removeEventListener(WM_FOLLOWED_BEATS_CHANGED, changed);
+      }
+    },
+  );
 
   it('merges local beats on sign-in and clears local storage', async () => {
     localStorage.setItem(FOLLOWED_BEATS_STORAGE_KEY, JSON.stringify({ beats: ['energy'] }));

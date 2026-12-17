@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   mountSignupLifecycleOverlay,
   SIGNUP_LIFECYCLE_OVERLAY_ID,
-  type SignupLifecycleOverlayDeps,
+  type TrialConfirmDeps,
 } from '@/components/SignupLifecycleOverlay';
 import {
   dismissWorkspaceSavePill,
@@ -32,8 +32,8 @@ import { __setClerkInstanceForTests } from '@/services/clerk';
 import { __setConvexClientForTests, waitForUserRecordEnsured } from '@/services/convex-client';
 
 function makeOverlayDeps(
-  overrides: Partial<SignupLifecycleOverlayDeps> = {},
-): SignupLifecycleOverlayDeps {
+  overrides: Partial<TrialConfirmDeps> = {},
+): TrialConfirmDeps {
   return {
     startTrial: vi.fn(async () => ({
       ok: true as const,
@@ -42,7 +42,6 @@ function makeOverlayDeps(
       pausedRealtimeAlerts: false,
     })),
     followCountry: vi.fn(async () => ({ ok: true as const })),
-    markAction: vi.fn(async () => true),
     openNotificationsSettings: vi.fn(),
     ...overrides,
   };
@@ -68,67 +67,74 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     vi.restoreAllMocks();
   });
 
-  it('pre-selects the most recently viewed country in SignupLifecycleOverlay and follows it on 1-click trial start', async () => {
-    const deps = makeOverlayDeps();
+  it('offers to follow the most recently viewed country in one click on D0', async () => {
+    const followCountry = vi.fn(async () => ({ ok: true as const }));
+    const markAction = vi.fn(async () => true);
     const handle = mountSignupLifecycleOverlay({
       mode: 'd0',
-      emailVerified: true,
       recentCountryCode: 'JP',
-      deps,
+      deps: { followCountry, followBeat: vi.fn(), markAction },
     });
-
-    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
-    const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.getAttribute('data-lifecycle-selected-country')).toBe('JP');
-    expect(startBtn.textContent).toBe(
-      'Start 7-day Pro Daily Brief for Japan',
-    );
-    // Price terms are a separate line under the button, tied to it for
-    // screen readers, not a parenthetical in the label.
-    const note = el.querySelector<HTMLElement>('.wm-lifecycle-cta-note')!;
-    expect(note.textContent).toBe('FreeNo card · stops by itself after 7 days');
-    expect(startBtn.getAttribute('aria-describedby')).toBe(note.id);
-
+    const el = handle.element;
+    const followBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-follow]')!;
+    expect(followBtn.hidden).toBe(false);
+    expect(followBtn.textContent).toBe('Follow Japan');
+    expect(document.activeElement).toBe(followBtn);
     const jpChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="JP"]')!;
-    expect(jpChip).not.toBeNull();
     expect(jpChip.getAttribute('aria-pressed')).toBe('true');
+    expect(followCountry).not.toHaveBeenCalled();
 
-    startBtn.click();
+    followBtn.click();
+    expect(followBtn.disabled).toBe(true);
     await flush();
-
-    expect(deps.followCountry).toHaveBeenCalledWith('JP');
-    expect(deps.startTrial).toHaveBeenCalledWith('d0');
-    const followOrder = (deps.followCountry as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
-    const trialOrder = (deps.startTrial as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
-    expect(followOrder).toBeLessThan(trialOrder);
-    expect(deps.markAction).toHaveBeenCalledWith('trial_started');
+    expect(followCountry).toHaveBeenCalledExactlyOnceWith('JP');
+    expect(markAction).toHaveBeenCalledExactlyOnceWith('country_followed');
+    expect(jpChip.textContent).toBe('✓ Japan');
+    // Nothing is left to follow in one click; focus moves to the exit.
+    expect(followBtn.hidden).toBe(true);
+    expect(document.activeElement).toBe(el.querySelector('[data-lifecycle-dismiss]'));
     handle.close();
   });
 
-  it('leaves the country unselected until a chip is clicked', async () => {
-    const deps = makeOverlayDeps();
+  it('does not offer a country the account already follows', () => {
+    // E.g. it was followed from the soft wall that led to this signup.
     const handle = mountSignupLifecycleOverlay({
       mode: 'd0',
-      emailVerified: true,
-      recentCountryCode: null,
-      deps,
+      recentCountryCode: 'JP',
+      followedCountryCodes: ['JP'],
+      deps: { followCountry: vi.fn(), followBeat: vi.fn() },
     });
+    const el = handle.element;
+    expect(el.querySelector<HTMLButtonElement>('[data-lifecycle-follow]')!.hidden).toBe(true);
+    expect(el.querySelector('[data-lifecycle-country="JP"]')!.textContent).toBe('✓ Japan');
+    expect(el.querySelector('[data-lifecycle-dismiss]')!.textContent).toBe('Continue with free account');
+    handle.close();
+  });
 
-    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
-    const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.hasAttribute('data-lifecycle-selected-country')).toBe(false);
+  it('keeps a failed country follow retryable from the D0 button', async () => {
+    const followCountry = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ok: true });
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      deps: { followCountry, followBeat: vi.fn() },
+    });
+    const el = handle.element;
+    const followBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-follow]')!;
+    el.querySelector<HTMLButtonElement>('[data-lifecycle-focus-tab="countries"]')!.click();
     expect(el.querySelector('[data-lifecycle-country][aria-pressed="true"]')).toBeNull();
-    expect(startBtn.textContent).toBe('Start 7-day Pro Daily Brief (Global)');
+    expect(followBtn.hidden).toBe(true);
 
-    const uaChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
-    uaChip.click();
+    el.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!.click();
     await flush();
-
-    expect(startBtn.getAttribute('data-lifecycle-selected-country')).toBe('UA');
-    expect(startBtn.textContent).toBe(
-      'Start 7-day Pro Daily Brief for Ukraine',
-    );
-    expect(deps.followCountry).toHaveBeenCalledWith('UA');
+    expect(el.textContent).toContain('Could not follow that country right now');
+    expect(followBtn.hidden).toBe(false);
+    expect(followBtn.textContent).toBe('Follow Ukraine');
+    followBtn.click();
+    await flush();
+    expect(followCountry).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[data-lifecycle-country="UA"]')!.textContent).toBe('✓ Ukraine');
     handle.close();
   });
 
@@ -138,10 +144,14 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     ['a retryable failure', { ok: false as const, code: 'UNKNOWN' as const, message: 'Try again.', terminal: false }, false],
   ])('hides the trial price note after %s only when the offer is over', async (_label, result, hidden) => {
     const deps = makeOverlayDeps({ startTrial: vi.fn(async () => result) });
-    const handle = mountSignupLifecycleOverlay({ mode: 'd0', emailVerified: true, recentCountryCode: 'JP', deps });
+    const handle = mountSignupLifecycleOverlay({ mode: 's0-confirm', emailVerified: true, recentCountryCode: 'JP', deps });
     const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
     const note = el.querySelector<HTMLElement>('.wm-lifecycle-cta-note')!;
     expect(note.hidden).toBe(false);
+    // Price terms are a separate line under the button, tied to it for
+    // screen readers, not a parenthetical in the label.
+    expect(note.textContent).toBe('FreeNo card · stops by itself after 7 days');
+    expect(el.querySelector('[data-lifecycle-start-trial]')!.getAttribute('aria-describedby')).toBe(note.id);
     el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
     await flush();
     expect(note.hidden).toBe(hidden);
@@ -186,7 +196,7 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     });
   });
 
-  it('supports s0-confirm mode with recentCountryCode and followCountry, non-curated ISO-2 codes, and awaits in-flight chip follows', async () => {
+  it('supports s0-confirm mode with recentCountryCode and followCountry, non-curated ISO-2 codes, and follows before it starts the trial', async () => {
     const s0Deps = makeOverlayDeps();
     const s0Handle = mountSignupLifecycleOverlay({
       mode: 's0-confirm',
@@ -201,38 +211,10 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     await flush();
     expect(s0Deps.followCountry).toHaveBeenCalledWith('PT');
     expect(s0Deps.startTrial).toHaveBeenCalledWith('s0');
+    const followOrder = (s0Deps.followCountry as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    const trialOrder = (s0Deps.startTrial as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    expect(followOrder).toBeLessThan(trialOrder);
     s0Handle.close();
-
-    // Clicking a chip and immediately clicking Start must await the in-flight follow before startTrial
-    let resolveFollow!: (res: { ok: true }) => void;
-    const followCountry = vi.fn(
-      () => new Promise<{ ok: true }>((resolve) => { resolveFollow = resolve; }),
-    );
-    const startTrial = vi.fn(async () => ({
-      ok: true as const,
-      startedAt: Date.parse('2026-12-10T12:00:00Z'),
-      endsAt: Date.parse('2026-12-17T12:00:00Z'),
-      pausedRealtimeAlerts: false,
-    }));
-    const d0Handle = mountSignupLifecycleOverlay({
-      mode: 'd0',
-      emailVerified: true,
-      recentCountryCode: 'US',
-      deps: makeOverlayDeps({ followCountry, startTrial }),
-    });
-    const d0El = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
-    const uaChip = d0El.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
-    const startBtn = d0El.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    uaChip.click();
-    startBtn.click();
-    await flush();
-    expect(followCountry).toHaveBeenCalledTimes(1);
-    expect(startTrial).not.toHaveBeenCalled();
-
-    resolveFollow({ ok: true });
-    await flush();
-    expect(startTrial).toHaveBeenCalledWith('d0');
-    d0Handle.close();
   });
 
   it('does not invoke startTrial if SignupLifecycleOverlay is closed while pre-follow is pending', async () => {
@@ -247,7 +229,7 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
       pausedRealtimeAlerts: false,
     }));
     const handle = mountSignupLifecycleOverlay({
-      mode: 'd0',
+      mode: 's0-confirm',
       emailVerified: true,
       recentCountryCode: 'JP',
       deps: makeOverlayDeps({ followCountry, startTrial }),
@@ -811,38 +793,24 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     handle.remove();
   });
 
-  it('keeps followed country chips selectable in d0 without re-triggering followCountry', async () => {
+  it('does not follow a country twice when its D0 chip is clicked again', async () => {
     const followCountry = vi.fn(async () => ({ ok: true as const, count: 1 }));
+    const markAction = vi.fn(async () => true);
     const handle = mountSignupLifecycleOverlay({
       mode: 'd0',
-      emailVerified: true,
       recentCountryCode: 'PT',
-      deps: {
-        followCountry,
-        startTrial: vi.fn(async () => ({
-          ok: true as const,
-          startedAt: Date.UTC(2026, 4, 25),
-          endsAt: Date.UTC(2026, 5, 1),
-          pausedRealtimeAlerts: false,
-        })),
-      },
+      deps: { followCountry, followBeat: vi.fn(), markAction },
     });
-
-    const ptChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="PT"]')!;
-    const uaChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
-    ptChip.click();
-    await flush();
-    expect(ptChip.disabled).toBe(false);
-    expect(followCountry).toHaveBeenCalledTimes(1);
-
-    uaChip.click();
-    await flush();
-    expect(handle.element.querySelector('[data-lifecycle-start-trial]')!.textContent).toContain('Ukraine');
-
-    ptChip.click();
-    await flush();
-    expect(handle.element.querySelector('[data-lifecycle-start-trial]')!.textContent).toContain('Portugal');
-    expect(followCountry).toHaveBeenCalledTimes(2);
+    const chip = (code: string) => handle.element.querySelector<HTMLButtonElement>(`[data-lifecycle-country="${code}"]`)!;
+    for (const code of ['PT', 'UA', 'PT']) {
+      chip(code).click();
+      await flush();
+    }
+    expect(followCountry.mock.calls).toEqual([['PT'], ['UA']]);
+    expect(markAction).toHaveBeenCalledTimes(2);
+    expect(chip('PT').disabled).toBe(false);
+    expect(chip('PT').getAttribute('aria-pressed')).toBe('true');
+    expect(chip('UA').getAttribute('aria-pressed')).toBe('true');
     handle.remove();
   });
 
