@@ -1686,6 +1686,13 @@ return to Jev alone. Never move the original start to enable Gemini. Both use
 the same OpenRouter credential, sanitized input and categories. Gemini's prompt
 explicitly includes newly reported serious violence even if it has ended.
 
+**Rollback.** If Gemini was ever enabled, run the report from a checkout that
+supports both models until the trial hash expires, even if you clear the Gemini
+setting or roll back the worker. An interruption can leave a Gemini result
+without a Jev result. The Jev-only CLI counts that row as a completed Jev
+comparison and can report a false disagreement. Rerun affected reports with
+the updated CLI while the hash still exists. No replay or migration is needed.
+
 After publication, the worker compares the classifier's inclusion and class with
 `typesafe/jev-1.14` via OpenRouter Decisions. Only eligible French-language reports
 from French feeds ingested during the trial and in the last two hours qualify.
@@ -1714,7 +1721,8 @@ reservations, reported USD cost and successful request latency. Add
 `--disagreements` for individual hashes and decisions. Pending includes interrupted
 runs. Each paired result is saved as it arrives. Top-level `pending` counts
 reservations without a Jev result. `gemini.pending` counts Jev results still
-waiting for Gemini, excluding historical Jev-only rows. Missing costs and pending reservations make the reported total incomplete.
+waiting for Gemini, excluding historical Jev-only rows. Missing costs and pending
+reservations make the reported total incomplete.
 Top-level metrics cover Jev across the trial. `gemini` reports its own costs,
 errors, latency and agreement with the rules. Sum both reported USD fields for
 combined spend. `paired` counts only rows where both models succeeded and
