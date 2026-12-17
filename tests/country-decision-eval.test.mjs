@@ -95,4 +95,18 @@ describe('country decision eval: the committed measurement', () => {
     assert.deepEqual(score('panel', 'panel'), { n: 200, correct: 176, wrong: 5, missed: 19 });
     assert.deepEqual(score('mention', 'all'), { n: 200, correct: 161, wrong: 10, missed: 29 });
   });
+
+  it('record GO for both arms, as captured on 2026-12-17', () => {
+    const jev = verdict(rows, runs, 'jev');
+    assert.equal(jev.complete, true);
+    assert.equal(jev.pass, true);
+    assert.deepEqual(jev.universes.map((u) => [u.universe, Math.min(...u.candidate.map((s) => s.correct)), Math.max(...u.candidate.map((s) => s.wrong))]), [['panel', 195, 3], ['all', 194, 4]]);
+    const gemini = verdict(rows, runs, 'gemini');
+    assert.equal(gemini.pass, true);
+    for (const u of gemini.universes) assert.deepEqual(u.candidate.map((s) => s.correct), [200, 200]);
+  });
+
+  it('no captured row went unanswered, so no row leans on the matcher fallback', () => {
+    for (const name of Object.values(CANDIDATE_RUNS).flat()) assert.equal(runs[name].filter((answer) => answer === '').length, 0, name);
+  });
 });
