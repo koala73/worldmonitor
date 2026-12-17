@@ -14,6 +14,8 @@ const SLOW_MS = 30_000;
 // A request-local view of work registered with the platform. Never extend the
 // invocation to collect telemetry or change the promise the platform observes.
 export class DigestLifecycle implements GatewayCtx {
+  // Background logs may carry another invocation's platform request ID.
+  readonly lifecycleId = crypto.randomUUID();
   private readonly start = performance.now();
   private readonly stages: Partial<Record<Stage, number>> = {};
   private readonly pending = { refresh: 0, probe: 0, retention: 0, other: 0 };
@@ -128,7 +130,7 @@ export class DigestLifecycle implements GatewayCtx {
 
   private report(event: 'gateway' | 'slow' | 'stalled' | 'drained'): void {
     console.info('[digest-lifecycle] ' + JSON.stringify({
-      event, elapsed_ms: Math.round(performance.now() - this.start),
+      event, lifecycle_id: this.lifecycleId, elapsed_ms: Math.round(performance.now() - this.start),
       status: this.status, stage_start_ms: this.stages, pending: this.pending, refresh: this.refreshSnapshot(),
     }));
   }
