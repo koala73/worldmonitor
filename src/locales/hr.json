@@ -1102,6 +1102,7 @@
       "withheldNote": "W neobjavljeno",
       "productionCaption": "Udio svake zemlje u stvarnoj proizvodnji. Sloj nalazišta na karti pokazuje gdje je resurs; ova tablica pokazuje tko ga vadi ili rafinira.",
       "productionProLocked": "Nadogradite se na PRO za udio rudnika i rafinerija po zemlji s koncentracijom (indeks koncentracije proizvođača) po fazi.",
+      "navigationWarningsUnavailable": "Navigacijska upozorenja nisu dostupna. Podaci o AIS-u i prolasku za {{total}}/{{total}}, potpuna pokrivenost za 0. Ocjene mogu pasti zbog nedostatka upozorenja.",
       "partialTransitCoverage": "Podaci o tranzitu nedostupni: {{names}}",
       "oilPipelinesUnavailable": "Podaci o naftovodima nisu dostupni",
       "gasPipelinesUnavailable": "Podaci o plinovodima nisu dostupni",
@@ -2872,6 +2873,9 @@
       "retrying": "Ponovno pokušavam…",
       "dismiss": "Odbaci"
     },
+    "checkoutPendingBanner": {
+      "message": "Nismo mogli potvrditi vaše plaćanje. Ako ste ga odobrili, plan se pokreće automatski. Ako niste, pokušajte ponovno."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Korak {{current}} od {{total}}",
@@ -3828,7 +3832,11 @@
       "health": {
         "evidence": "DOKAZI O ZDRAVLJU"
       },
-      "description": "Podmorski telekomunikacijski kabel koji prenosi međunarodni internetski promet. Ti optički kabeli čine okosicu globalne internetske povezanosti, prenoseći preko 95% međukontinentalnih podataka."
+      "description": "Podmorski telekomunikacijski kabel koji prenosi međunarodni internetski promet. Ti optički kabeli čine okosicu globalne internetske povezanosti, prenoseći preko 95% međukontinentalnih podataka.",
+      "history": "Posljednja poznata aktivnost prema NGA-u",
+      "routeHistory": "Povijest rute · Kabel nije potvrđen",
+      "routeNotice": "Obavijest o ruti · Kabel nije potvrđen",
+      "countryContext": "Prekid u zemlji · Uzrok nije potvrđen"
     },
     "repairShip": {
       "note": "Praćenje broda za popravku pokazuje aktivno raspoređivanje prema mjestu kvara.",

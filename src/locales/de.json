@@ -976,6 +976,7 @@
       "withheldNote": "W = einbehalten",
       "productionCaption": "Länderanteile der tatsächlichen Produktion. Die Karte zeigt in der Depositen-Ebene, wo sich Rohstoffe befinden; diese Tabelle zeigt, wer sie abbaut oder verarbeitet.",
       "productionProLocked": "Upgrade auf PRO für Bergbau- und Raffinerie-Länderanteile mit Konzentration (Produzentenkonzentrationsindex) nach Stufe.",
+      "navigationWarningsUnavailable": "Navigationswarnungen nicht verfügbar. AIS- und Durchfahrtsdaten für {{total}}/{{total}}, vollständige Daten für 0. Fehlende Warnungen können die Werte senken.",
       "partialTransitCoverage": "Transitdaten nicht verfügbar: {{names}}",
       "oilPipelinesUnavailable": "Ölpipeline-Daten nicht verfügbar",
       "gasPipelinesUnavailable": "Gaspipeline-Daten nicht verfügbar",
@@ -2781,6 +2782,9 @@
       "retrying": "Wird erneut versucht…",
       "dismiss": "Ausblenden"
     },
+    "checkoutPendingBanner": {
+      "message": "Wir konnten Ihre Zahlung nicht bestätigen. Wenn Sie sie freigegeben haben, startet Ihr Tarif automatisch. Wenn nicht, versuchen Sie es erneut."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Schritt {{current}} von {{total}}",
@@ -3715,7 +3719,11 @@
       "health": {
         "evidence": "ZUSTANDSNACHWEIS"
       },
-      "description": "Untersee-Telekommunikationskabel für den internationalen Internetverkehr. Diese Glasfaserkabel bilden das Rückgrat der globalen Internetkonnektivität und übertragen über 95 % der interkontinentalen Daten."
+      "description": "Untersee-Telekommunikationskabel für den internationalen Internetverkehr. Diese Glasfaserkabel bilden das Rückgrat der globalen Internetkonnektivität und übertragen über 95 % der interkontinentalen Daten.",
+      "history": "Letzte von der NGA gemeldete Aktivität",
+      "routeHistory": "Streckenverlauf · Kabel unbestätigt",
+      "routeNotice": "Streckenmeldung · Kabel unbestätigt",
+      "countryContext": "Störung im Land · Ursache unbestätigt"
     },
     "repairShip": {
       "note": "Reparaturschiff-Tracking zeigt aktiven Einsatz zur Störungsstelle.",

@@ -988,6 +988,7 @@
       "withheldNote": "W gizli",
       "productionCaption": "Fiili üretimdeki ülke payları. Haritadaki yataklar katmanı kaynakların nerede olduğunu, bu tablo ise onları kimin çıkardığını veya rafine ettiğini gösterir.",
       "productionProLocked": "Madencilik ve rafineri ülke payları için (üretici yoğunlaşma endeksi) aşama bazında yoğunlaşma ile PRO sürümüne yükseltin.",
+      "navigationWarningsUnavailable": "Seyir uyarılarına erişilemiyor. AIS ve geçiş verileri {{total}}/{{total}} nokta için mevcut, tam veri olan nokta sayısı 0. Eksik uyarılar puanları düşürebilir.",
       "partialTransitCoverage": "{{names}} transit verileri kullanılamıyor",
       "oilPipelinesUnavailable": "Petrol boru hattı verileri kullanılamıyor",
       "gasPipelinesUnavailable": "Gaz boru hattı verileri kullanılamıyor",
@@ -2781,6 +2782,9 @@
       "retrying": "Tekrar Deneniyor…",
       "dismiss": "Kapat"
     },
+    "checkoutPendingBanner": {
+      "message": "Ödemenizi doğrulayamadık. Ödemeyi onayladıysanız planınız otomatik olarak başlar. Onaylamadıysanız tekrar deneyin."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Adım {{current}} / {{total}}",
@@ -3724,7 +3728,11 @@
       "health": {
         "evidence": "SAĞLIK KANITI"
       },
-      "description": "Uluslararasi internet trafigi tasiyan denizalti telekomünikasyon kablosu. Bu fiber optik kablolar kuresel internet baglantisinin omurgasini olusturur ve kitalar arasi verilerin %95'inden fazlasini tasir."
+      "description": "Uluslararasi internet trafigi tasiyan denizalti telekomünikasyon kablosu. Bu fiber optik kablolar kuresel internet baglantisinin omurgasini olusturur ve kitalar arasi verilerin %95'inden fazlasini tasir.",
+      "history": "NGA tarafından bildirilen son faaliyet",
+      "routeHistory": "Güzergâh geçmişi · Kablo doğrulanmadı",
+      "routeNotice": "Güzergâh bildirimi · Kablo doğrulanmadı",
+      "countryContext": "Ülkede kesinti · Neden doğrulanmadı"
     },
     "repairShip": {
       "note": "Onarım gemisi takibi, arıza bölgesine doğru aktif konuşlandırmayı göstermektedir.",

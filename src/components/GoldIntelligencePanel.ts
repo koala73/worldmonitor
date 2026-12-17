@@ -1,6 +1,6 @@
 import { createTimeoutSignal } from '@/services/timeout-signal';
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { toApiUrl } from '@/services/runtime';
 import { miniSparkline } from '@/utils/sparkline';
@@ -70,13 +70,13 @@ interface GoldIntelligenceData {
 
 function fmtPrice(v: number, decimals = 2): string {
   if (!Number.isFinite(v) || v <= 0) return '--';
-  return v >= 10000 ? Math.round(v).toLocaleString() : v.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return v >= 10000 ? Math.round(v).toLocaleString(getLocale()) : v.toLocaleString(getLocale(), { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
 function fmtInt(raw: string | number): string {
   const n = typeof raw === 'string' ? parseInt(raw, 10) : raw;
   if (!Number.isFinite(n)) return '--';
-  return Math.round(n).toLocaleString();
+  return Math.round(n).toLocaleString(getLocale());
 }
 
 function fmtPct(v: number, decimals = 2): string {
@@ -89,7 +89,7 @@ function fmtSignedInt(raw: string | number): string {
   const n = typeof raw === 'string' ? parseInt(raw, 10) : raw;
   if (!Number.isFinite(n)) return '--';
   const sign = n >= 0 ? '+' : '';
-  return `${sign}${Math.round(n).toLocaleString()}`;
+  return `${sign}${Math.round(n).toLocaleString(getLocale())}`;
 }
 
 function freshnessLabel(iso: string): { text: string; dot: string } {

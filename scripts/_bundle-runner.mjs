@@ -232,6 +232,11 @@ async function writeSectionOutcomes(label, commands) {
   return written;
 }
 
+function sectionEligibilityMs(section) {
+  const eligibilityMs = section.intervalMs * 0.8;
+  return eligibilityMs;
+}
+
 /**
  * Read section freshness for the interval gate.
  *
@@ -253,7 +258,7 @@ async function writeSectionOutcomes(label, commands) {
  * publish no seed-meta at all, and requiring an attestation from them would
  * mark them due on every tick — the #6806 failure this must not reintroduce.
  */
-export async function readSectionFreshness(section, readKey = readRedisKey) {
+export async function readSectionFreshness(section, readKey = readRedisKey, failureBackoff) {
   // Opt-in, per the invariant above: a section that declares no
   // `expectedSourceVersion` keeps its pre-migration clock byte-for-byte,
   // error markers included. The error-marker check exists only so a FAILED
@@ -289,7 +294,7 @@ export async function readSectionFreshness(section, readKey = readRedisKey) {
   // seed-meta read so the bundle doesn't over-run during the transition.
   if (section.canonicalKey) {
     const raw = await readKey(section.canonicalKey);
-    const { _seed } = unwrapEnvelope(raw);
+    const { _seed, data } = unwrapEnvelope(raw);
     if (_seed?.fetchedAt) {
       if (!acceptsVersion(_seed)) return null;
       if (!section.completionMetaKey) return { fetchedAt: _seed.fetchedAt };
@@ -300,7 +305,11 @@ export async function readSectionFreshness(section, readKey = readRedisKey) {
       // a completed run. Missing means the run never reached the final write.
       if (!Number.isFinite(completion?.fetchedAt)) return null;
       if (completion.fetchedAt !== _seed.fetchedAt) return null;
-      return { fetchedAt: _seed.fetchedAt };
+      const freshness = { fetchedAt: _seed.fetchedAt };
+      if (failureBackoff && Date.now() - _seed.fetchedAt >= sectionEligibilityMs(section)) {
+        freshness.backoff = await failureBackoff(section, _seed, data);
+      }
+      return freshness;
     }
     // Version migrations can opt out of the legacy seed-meta fallback. A
     // fresh meta entry for the old version must never suppress the first
@@ -547,7 +556,7 @@ function spawnSeed(scriptPath, { timeoutMs, label, bundleStartedAtMs, completion
  *   dependsOn?: string[],    // labels that MUST run earlier in the array
  *   requiredEnv?: string[],  // deployment config required before any section runs
  * }>} sections
- * @param {{ maxBundleMs?: number, prefetchFreshness?: boolean, onTerminalComplete?: () => Promise<void> | void }} [opts]
+ * @param {{ maxBundleMs?: number, prefetchFreshness?: boolean, failureBackoff?: Function, onTerminalComplete?: () => Promise<void> | void }} [opts]
  */
 /**
  * Env var carrying the per-member kill switch for a bundle, e.g.
@@ -725,13 +734,19 @@ export async function runBundle(label, sections, opts = {}) {
     console.log(`[Bundle:${label}] tick heartbeat ${bundleHeartbeatKey(label)}`);
   }
 
+  // A completed canonical section has used two of the three preflight reads.
+  const failureBackoff = opts.failureBackoff && (async (section, seed, data) => {
+    const failure = await readRedisKey(sectionFailureKey(label, section.label));
+    return opts.failureBackoff({ seed, data, failure, build: currentBuild, now: t0 });
+  });
+
   // Bundles with a simultaneous-fit invariant can opt into a bounded preflight:
   // all interval clocks start together so member count cannot consume the wall
   // budget before the first child. Keep the default sequential behavior for
   // large bundles, where an unbounded fan-out would create a Redis burst.
   const freshnessByLabel = opts.prefetchFreshness
     ? new Map(await Promise.all(sections.map(async (section) => (
-      [section.label, await readSectionFreshness(section)]
+      [section.label, await readSectionFreshness(section, readRedisKey, failureBackoff)]
     ))))
     : null;
 
@@ -769,13 +784,13 @@ export async function runBundle(label, sections, opts = {}) {
 
     const freshness = freshnessByLabel
       ? freshnessByLabel.get(section.label) || null
-      : await readSectionFreshness(section);
+      : await readSectionFreshness(section, readRedisKey, failureBackoff);
     let earlyRetry = false;
     if (freshness?.fetchedAt) {
       const now = Date.now();
       const elapsed = now - freshness.fetchedAt;
       const retryDue = Number.isFinite(freshness.retryAt) && now >= freshness.retryAt;
-      const eligibilityMs = section.intervalMs * 0.8;
+      const eligibilityMs = sectionEligibilityMs(section);
       earlyRetry = elapsed < eligibilityMs && retryDue;
       if (elapsed < eligibilityMs && !retryDue) {
         const agoMin = Math.round(elapsed / 60_000);
@@ -786,6 +801,13 @@ export async function runBundle(label, sections, opts = {}) {
         skipped++;
         continue;
       }
+    }
+
+    const backoff = freshness?.backoff;
+    if (backoff?.until > t0) {
+      console.warn(`[Bundle:${label}] section=${section.label} status=BACKOFF failures=${backoff.count} nextEligibleAt=${new Date(backoff.until).toISOString()}`);
+      skipped++;
+      continue;
     }
 
     const elapsedBundle = Date.now() - t0;
@@ -868,6 +890,11 @@ export async function runBundle(label, sections, opts = {}) {
         status,
         reason: (result.reason || 'unknown').replace(/\s+/g, ' '),
         ...(currentBuild ? { build: currentBuild } : {}),
+        ...(failureBackoff ? {
+          sourceVersion: section.expectedSourceVersion,
+          snapshotFetchedAt: freshness?.fetchedAt,
+          consecutiveFailures: (backoff?.count ?? 0) + 1,
+        } : {}),
       });
     }
   }

@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import type { FredSeries, BisData } from '@/services/economic';
 import { BLS_METRO_IDS } from '@/services/economic';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { isDesktopRuntime } from '@/services/runtime';
 import { isFeatureAvailable } from '@/services/runtime-config';
@@ -76,7 +76,7 @@ function stressComponentCard(c: EconomicStressComponent): string {
 
 // Dollar units ($B, $T) put the dollar sign before the number.
 function withUnit(amount: number, unit: string): string {
-  const text = amount.toLocaleString();
+  const text = amount.toLocaleString(getLocale());
   return unit.startsWith('$') ? `$${text}${unit.slice(1)}` : `${text}${unit}`;
 }
 
@@ -87,8 +87,12 @@ function formatSeriesValue(series: FredSeries): string {
 
 function formatSeriesChange(series: FredSeries): string {
   if (series.change === null) return 'No change';
-  const sign = series.change > 0 ? '+' : series.change < 0 ? '-' : '';
-  return `${sign}${withUnit(Math.abs(series.change), series.unit)}`;
+  const sign = series.change > 0 ? '+' : '';
+  if (series.unit.startsWith('$')) {
+    const prefix = series.change < 0 ? '-' : sign;
+    return `${prefix}${withUnit(Math.abs(series.change), series.unit)}`;
+  }
+  return `${sign}${withUnit(series.change, series.unit)}`;
 }
 
 function getSeriesChangeClass(change: number | null): string {
@@ -263,7 +267,7 @@ export class EconomicPanel extends Panel {
     }
 
     const updateTime = this.lastUpdate
-      ? this.lastUpdate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      ? this.lastUpdate.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })
       : '';
 
     this.setSafeContent(unsafeRawHtml(`
@@ -531,7 +535,7 @@ export class EconomicPanel extends Panel {
     const needlePct = Math.min(100, Math.max(0, d.compositeScore)).toFixed(1);
     const cards = d.components.map((c) => stressComponentCard(c)).join('');
     const updatedNote = d.seededAt
-      ? `<div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-align:right;margin-top:8px">Updated ${new Date(d.seededAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</div>`
+      ? `<div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-align:right;margin-top:8px">Updated ${new Date(d.seededAt).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })}</div>`
       : '';
 
     return `<div style="padding:12px 0">

@@ -16,7 +16,7 @@ import {
   xPostBudgetServiceStatus,
 } from '../scripts/lib/x-post-budget.cjs';
 import { pollXFeed } from '../scripts/lib/x-news-accounts.cjs';
-import { fetchJapanXOutcome } from '../scripts/cross-strait-activity/japan-x.mjs';
+import { fetchJapanXOutcome, JAPAN_X_ACCOUNT_ID } from '../scripts/cross-strait-activity/japan-x.mjs';
 import { MAX_COMPANY_MONITORING_X_RETURNED_POSTS } from '../scripts/lib/company-monitoring-x-provider.mjs';
 
 const DAY_KEY = 'intelligence:x-post-budget:v1:day:2026-09-02';
@@ -825,7 +825,13 @@ describe('X Post budget key scope', () => {
       [COVERAGE_HOLD_KEY]: 50, [COVERAGE_MODEL_KEY]: 'fixed-slots-v1:555' }, nowMs);
     const budget = sharedModelBudget(redis, nowMs);
     let requests = 0;
-    const fetchFn = async () => { requests++; return Response.json({ meta: { result_count: 0 } }); };
+    const fetchFn = async () => {
+      requests++;
+      return Response.json({
+        data: [{ id: '123', author_id: JAPAN_X_ACCOUNT_ID, created_at: new Date(nowMs).toISOString(), text: 'Release' }],
+        meta: { result_count: 1 },
+      });
+    };
     const first = await fetchJapanXOutcome({ token: 'test', now: nowMs, budget, fetchFn });
     assert.equal(first.ok, false);
     assert.equal(requests, 0);
@@ -838,8 +844,251 @@ describe('X Post budget key scope', () => {
     const replay = await fetchJapanXOutcome({ token: 'test', now: nowMs + 7200000, budget, fetchFn,
       previousSource: { xDiscovery: first.xDiscovery } });
     assert.equal(replay.ok, false);
+    assert.deepEqual(replay.errorCodes, ['JMOD_X_BUDGET_ALREADY_RUN']);
     assert.equal(requests, 1, 'a stale failed snapshot cannot reuse the accounted slot');
     assert.equal(redis.store.get(COVERAGE_HOLD_KEY), '25');
+  });
+
+  // Redis commits the script, then the reply is lost on the way back.
+  const lossyBudget = (redis, nowMs, loseReply) => {
+    let id = 0;
+    let reserveCalls = 0;
+    const budget = createXPostBudget({
+      ...X_SHARED_COVERAGE_MODEL,
+      now: () => nowMs,
+      idFactory: () => `lossy-${++id}`,
+      evalCommand: async (script, keys, args) => {
+        const result = runScript(script, keys, args, redis, script === ACK_RECEIPTS_LUA ? null : 6);
+        return script === RESERVE_LUA && loseReply(++reserveCalls) ? null : result;
+      },
+    });
+    return { budget, reserveCalls: () => reserveCalls };
+  };
+
+  const captureTrace = () => {
+    const events = [];
+    return { events, log: line => events.push(JSON.parse(line)) };
+  };
+
+  it('traces one Japan read without exposing credentials, Redis keys or response data', async () => {
+    const now = Date.parse('2026-09-02T14:15:00Z');
+    const { budget } = lossyBudget(makeRedis({}, now), now, () => false);
+    const { events, log } = captureTrace();
+    const outcome = await fetchJapanXOutcome({ token: 'private-token', now, budget, log,
+      fetchFn: async () => Response.json({ meta: { result_count: 0 }, extra: 'private-body' }) });
+    assert.equal(outcome.ok, true);
+    assert.deepEqual(events.map(e => e.stage), ['reserve_start', 'reserve_reply', 'admission',
+      'x_request', 'x_response', 'settle_start', 'settle_reply', 'settlement', 'outcome']);
+    assert.ok(events[0].runId);
+    assert.ok(events.every(e => e.runId === events[0].runId && e.slotUtc === '2026-09-02T12:00:00.000Z'));
+    assert.equal(events[1].result, 'admitted');
+    assert.equal(events[4].status, 200);
+    assert.equal(events[6].result, 'settled');
+    assert.doesNotMatch(JSON.stringify(events), /private-|lossy-|Authorization|api\.x\.com/);
+  });
+
+  it('leaves two missing replies ambiguous and never sends X a request', async () => {
+    const now = Date.parse('2026-09-02T12:00:00Z');
+    const { budget } = lossyBudget(makeRedis({}, now), now, () => true);
+    const { events, log } = captureTrace();
+    const outcome = await fetchJapanXOutcome({ token: 'test', now, budget, log, fetchFn: assert.fail });
+    assert.deepEqual(outcome.errorCodes, ['JMOD_X_BUDGET_UNAVAILABLE']);
+    assert.equal(outcome.requestCount, 0);
+    assert.deepEqual(events.filter(e => e.stage === 'reserve_reply').map(e => e.result), ['unknown', 'unknown']);
+    assert.equal(events.at(-2).result, 'budget_unavailable');
+    assert.ok(!events.some(e => e.stage === 'x_request'));
+  });
+
+  it('reports an unknown settlement after two lost replies without repeating X', async () => {
+    const now = Date.parse('2026-09-02T12:00:00Z');
+    const { budget } = lossySettlementBudget(makeRedis({}, now), now, () => true);
+    const { events, log } = captureTrace();
+    const outcome = await fetchJapanXOutcome({ token: 'test', now, budget, log,
+      fetchFn: async () => Response.json({ meta: { result_count: 0 } }) });
+    assert.deepEqual(outcome.errorCodes, ['JMOD_X_BUDGET_UNSETTLED']);
+    assert.equal(outcome.requestCount, 1);
+    assert.deepEqual(events.filter(e => e.stage === 'settle_reply').map(e => e.result), ['unknown', 'unknown']);
+    assert.equal(events.at(-2).result, 'budget_unavailable');
+  });
+
+  it('redacts transport errors and tolerates a broken log sink', async () => {
+    const now = Date.parse('2026-09-02T12:00:00Z');
+    const { events, log } = captureTrace();
+    for (const sink of [log, () => { throw new Error('log unavailable'); }]) {
+      const { budget } = lossyBudget(makeRedis({}, now), now, () => false);
+      const outcome = await fetchJapanXOutcome({ token: 'test', now, budget, log: sink,
+        fetchFn: async () => { throw new Error('JMOD_X_PRIVATE_TOKEN'); } });
+      assert.equal(outcome.requestCount, 1);
+      assert.equal(outcome.ok, false);
+    }
+    assert.equal(events.at(-3).stage, 'x_request');
+    assert.equal(events.at(-2).result, 'skipped_request_failed');
+    assert.equal(events.at(-1).result, 'failed');
+    assert.doesNotMatch(JSON.stringify(events), /PRIVATE_TOKEN/);
+  });
+
+  it('Japan reads X once when the admission commits but its reply is lost', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    const { budget, reserveCalls } = lossyBudget(redis, nowMs, (call) => call === 1);
+    let requests = 0;
+    const { events, log } = captureTrace();
+    const read = () => fetchJapanXOutcome({ token: 'test', now: nowMs, budget, log, fetchFn: async () => {
+      requests++;
+      return Response.json({
+        data: [{ id: '123', author_id: JAPAN_X_ACCOUNT_ID, created_at: new Date(nowMs).toISOString(), text: 'Release' }],
+        meta: { result_count: 1 },
+      });
+    } });
+
+    const outcome = await read();
+    assert.deepEqual(outcome.errorCodes, []);
+    assert.equal(requests, 1);
+    assert.deepEqual(events.filter(e => e.stage === 'reserve_reply').map(e => [e.attempt, e.result]),
+      [[1, 'unknown'], [2, 'admitted']]);
+    assert.match(events[0].reservation, /^[a-f0-9]{16}$/);
+    assert.equal(events[0].reservation, events[2].reservation);
+    assert.equal(reserveCalls(), 2);
+    assert.equal(redis.store.get(DAY_KEY), '1', 'one reservation, settled at one returned Post');
+    assert.equal(redis.store.get(COVERAGE_HOLD_KEY), String(DEFAULT_X_DAILY_COVERAGE_POSTS - JAPAN_MOD_X_SLOT_POSTS));
+
+    assert.deepEqual((await read()).errorCodes, ['JMOD_X_BUDGET_ALREADY_RUN'], 'another reservation cannot reuse the slot');
+    assert.equal(events.at(-2).result, 'already_run');
+    assert.notEqual(events.at(-1).runId, events[0].runId);
+    assert.equal(requests, 1);
+  });
+
+  it('stays closed and charges one reservation when both admission replies are lost', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    const { budget, reserveCalls } = lossyBudget(redis, nowMs, () => true);
+    const outcome = await budget.withReturnedPosts({ ...japanRead(1), execute: async () => assert.fail('X must not be called') });
+    assert.equal(outcome.allowed, false);
+    assert.equal(outcome.reason, 'budget_unavailable');
+    assert.equal(reserveCalls(), 2);
+    assert.equal(redis.store.get(DAY_KEY), String(JAPAN_MOD_X_SLOT_POSTS));
+  });
+
+  it('replays an own receipt-scoped reservation but not after its source window ends', () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    const reserve = (deadlineMs, reservationKey = RESERVATION_KEY) => runScript(
+      RESERVE_LUA, budgetKeys(reservationKey), reserveArgs(5, 500, 5, false, true, deadlineMs), redis, 6,
+    );
+    const first = reserve(nowMs + 1000);
+    assert.equal(first[0], 1);
+    const committed = new Map(redis.store);
+    assert.deepEqual(reserve(nowMs + 1000), first);
+    assert.equal(reserve(nowMs)[3], 7, 'an expired window is refused');
+    assert.equal(reserve(nowMs + 1000, `${RESERVATION_KEY}-other`)[3], 5, 'another reservation still sees the in-flight lock');
+    assert.deepEqual(redis.store, committed);
+  });
+
+  it('ignores a delayed first admission that reaches Redis after the retry settled', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    let delayed = null;
+    const budget = createXPostBudget({
+      ...X_SHARED_COVERAGE_MODEL,
+      now: () => nowMs,
+      idFactory: () => 'delayed',
+      evalCommand: async (script, keys, args) => {
+        if (script === RESERVE_LUA && !delayed) {
+          delayed = () => runScript(script, keys, args, redis, 6);
+          return null;
+        }
+        return runScript(script, keys, args, redis, 6);
+      },
+    });
+    const outcome = await budget.withReturnedPosts({
+      consumer: 'company-monitoring',
+      operation: 'search',
+      requestedPosts: 10,
+      execute: async () => ({ response: { ok: true, status: 200 }, body: { data: [{}, {}] } }),
+    });
+    assert.equal(outcome.completed, true);
+    const settled = new Map(redis.store);
+    assert.equal(settled.get(DAY_KEY), '2');
+
+    const late = delayed();
+    assert.deepEqual([late[0], late[3]], [0, 3]);
+    assert.deepEqual(redis.store, settled, 'no second charge and the settlement record survives');
+  });
+
+  // Settlement commits, then its reply is lost on the way back.
+  const lossySettlementBudget = (redis, nowMs, loseReply) => {
+    let settleCalls = 0;
+    const budget = createXPostBudget({
+      ...X_SHARED_COVERAGE_MODEL,
+      now: () => nowMs,
+      idFactory: () => 'lossy-settlement',
+      evalCommand: async (script, keys, args) => {
+        const result = runScript(script, keys, args, redis, script === ACK_RECEIPTS_LUA ? null : 6);
+        return script === SETTLE_LUA && loseReply(++settleCalls) ? null : result;
+      },
+    });
+    return { budget, settleCalls: () => settleCalls };
+  };
+
+  it('Japan keeps a completed read when the settlement commits but its reply is lost', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    const { budget, settleCalls } = lossySettlementBudget(redis, nowMs, (call) => call === 1);
+    const { events, log } = captureTrace();
+    let requests = 0;
+    const outcome = await fetchJapanXOutcome({ token: 'test', now: nowMs, budget, log, fetchFn: async () => {
+      requests++;
+      return Response.json({
+        data: [{ id: '123', author_id: JAPAN_X_ACCOUNT_ID, created_at: new Date(nowMs).toISOString(), text: 'Release' }],
+        meta: { result_count: 1 },
+      });
+    } });
+    assert.deepEqual(outcome.errorCodes, []);
+    assert.equal(outcome.candidates.length, 1);
+    assert.equal(requests, 1);
+    assert.deepEqual(events.filter(e => e.stage === 'settle_reply').map(e => [e.attempt, e.result]),
+      [[1, 'unknown'], [2, 'replayed']]);
+    assert.equal(settleCalls(), 2);
+    assert.equal(redis.store.get(DAY_KEY), '1', 'unused Posts are refunded once');
+    assert.equal(redis.store.get(MONTH_KEY), '1');
+  });
+
+  it('returns the stored receipt when a receipt-scoped settlement reply is lost', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const redis = makeRedis({}, nowMs);
+    const { budget } = lossySettlementBudget(redis, nowMs, (call) => call === 1);
+    const receipt = { version: 1, posts: ['123'] };
+    const outcome = await budget.withReturnedPosts({
+      consumer: 'curated-feed',
+      operation: 'list-feed',
+      requestedPosts: 5,
+      receiptScope: 'list:1',
+      receiptFromResult: () => receipt,
+      execute: async () => ({ response: { ok: true, status: 200 }, body: { data: [{}] } }),
+    });
+    assert.equal(outcome.completed, true);
+    assert.deepEqual(outcome.receipt, receipt);
+    assert.equal(redis.store.get(outcome.receiptAck.key), outcome.receiptAck.expected);
+    assert.equal(redis.store.get(DAY_KEY), '1');
+  });
+
+  it('stays unsettled after two lost settlement replies and never repeats a refused one', async () => {
+    const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
+    const read = (budget) => budget.withReturnedPosts({
+      ...japanRead(1),
+      execute: async () => ({ response: { ok: true, status: 200 }, body: { data: [{}] } }),
+    });
+    const lost = lossySettlementBudget(makeRedis({}, nowMs), nowMs, () => true);
+    const outcome = await read(lost.budget);
+    assert.equal(outcome.completed, false);
+    assert.equal(outcome.reason, 'budget_unavailable');
+    assert.equal(lost.settleCalls(), 2);
+
+    const answered = lossySettlementBudget(makeRedis({}, nowMs), nowMs, () => false);
+    const { reservation } = await answered.budget.reserve(japanRead(1));
+    assert.equal((await answered.budget.settle(reservation, 1)).settled, true);
+    assert.equal((await answered.budget.settle(reservation, 2)).reason, 'settlement_conflict');
+    assert.equal(answered.settleCalls(), 2, 'a readable refusal is not retried');
   });
 
   it('keeps every producer admissible on the day the larger model deploys', async () => {

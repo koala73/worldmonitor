@@ -1781,6 +1781,7 @@
       "withheldNote": "W sigiloso",
       "productionCaption": "Participação dos países na produção real. A camada de jazidas do mapa mostra onde estão os recursos; esta tabela mostra quem os extrai ou refina.",
       "productionProLocked": "Atualize para PRO para participações de país de mina e refinaria com concentração (índice de concentração de produtor) por estágio.",
+      "navigationWarningsUnavailable": "Avisos de navegação indisponíveis. Dados de AIS e trânsito para {{total}}/{{total}}, cobertura completa para 0. A falta de avisos pode reduzir as pontuações.",
       "partialTransitCoverage": "Dados de trânsito indisponíveis para {{names}}",
       "oilPipelinesUnavailable": "Dados de oleoduto indisponíveis",
       "gasPipelinesUnavailable": "Dados de gasoduto indisponíveis",
@@ -2378,6 +2379,9 @@
       "retry": "Tentar novamente",
       "retrying": "Tentando novamente…",
       "dismiss": "Descartar"
+    },
+    "checkoutPendingBanner": {
+      "message": "Não conseguimos confirmar seu pagamento. Se você o aprovou, seu plano começa automaticamente. Se não, tente novamente."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3323,7 +3327,11 @@
       "health": {
         "evidence": "EVIDÊNCIA DE ESTADO"
       },
-      "description": "Cabo submarino de telecomunicações que transporta tráfego internacional de Internet. Estes cabos de fibra óptica constituem a espinha dorsal da conectividade global à Internet, transmitindo mais de 95% dos dados intercontinentais."
+      "description": "Cabo submarino de telecomunicações que transporta tráfego internacional de Internet. Estes cabos de fibra óptica constituem a espinha dorsal da conectividade global à Internet, transmitindo mais de 95% dos dados intercontinentais.",
+      "history": "Última atividade relatada pela NGA",
+      "routeHistory": "Histórico da rota · Cabo não confirmado",
+      "routeNotice": "Aviso de rota · Cabo não confirmado",
+      "countryContext": "Interrupção no país · Causa não confirmada"
     },
     "repairShip": {
       "note": "O rastreamento do navio de reparo indica deslocamento ativo em direção ao local da falha.",

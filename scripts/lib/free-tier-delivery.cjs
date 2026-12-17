@@ -35,7 +35,7 @@ function freeTierAllowsEvent(tier, eventSeverity) {
 // rule: these opt-in types bypass the realtime sensitivity gate and carry no
 // country attribution, so the severity and scope rungs alone cannot be
 // relied on to stop them.
-const FREE_EXCLUDED_EVENT_TYPES = new Set(['orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert', 'intelligence_finding']);
+const FREE_EXCLUDED_EVENT_TYPES = new Set(['orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert', 'intelligence_finding', 'incident_update']);
 
 /** Whether a rule owner at `tier` may receive events of this type at all. */
 function freeTierAllowsEventType(tier, eventType) {

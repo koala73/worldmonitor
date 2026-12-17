@@ -1095,6 +1095,7 @@
       "withheldNote": "W haijawekwa wazi",
       "productionCaption": "Sehemu ya kila nchi katika uzalishaji halisi. Safu ya mashapo kwenye ramani inaonyesha rasilimali ilipo; jedwali hili linaonyesha nani anaichimba au kuisafisha.",
       "productionProLocked": "Panda kwa PRO kwa sehemu za nchi ya mgodi na rafinery na mkusanyiko (fahirisi ya mkusanyiko wa uzalishaji) kwa hatua.",
+      "navigationWarningsUnavailable": "Maonyo ya urambazaji hayapatikani. Data za AIS na upitaji kwa {{total}}/{{total}}, data kamili kwa 0. Kukosekana kwa maonyo kunaweza kupunguza alama.",
       "partialTransitCoverage": "{{names}} data ya usafiri haipatikani",
       "oilPipelinesUnavailable": "Data ya mabomba ya mafuta haipatikani",
       "gasPipelinesUnavailable": "Data ya mabomba ya gesi haipatikani",
@@ -2834,6 +2835,9 @@
       "retrying": "Inajaribu tena...",
       "dismiss": "Ondoa"
     },
+    "checkoutPendingBanner": {
+      "message": "Hatukuweza kuthibitisha malipo yako. Ikiwa uliyaidhinisha, mpango wako utaanza kiotomatiki. Ikiwa sivyo, jaribu tena."
+    },
     "frameworkSelector": {
       "label": "Mfumo wa Uchambuzi",
       "defaultNeutral": "Chaguomsingi (Isiyoegemea upande wowote)",
@@ -3793,7 +3797,11 @@
       "health": {
         "evidence": "USHAHIDI WA AFYA"
       },
-      "description": "Kebo ya mawasiliano ya chini ya bahari inayobeba trafiki ya kimataifa ya mtandao. Kebo hizi za fiber optic huunda uti wa mgongo wa muunganisho wa mtandao wa kimataifa, na kusambaza zaidi ya 95% ya data baina ya mabara."
+      "description": "Kebo ya mawasiliano ya chini ya bahari inayobeba trafiki ya kimataifa ya mtandao. Kebo hizi za fiber optic huunda uti wa mgongo wa muunganisho wa mtandao wa kimataifa, na kusambaza zaidi ya 95% ya data baina ya mabara.",
+      "history": "Shughuli ya mwisho iliyoripotiwa na NGA",
+      "routeHistory": "Historia ya njia · Kebo haijathibitishwa",
+      "routeNotice": "Taarifa ya njia · Kebo haijathibitishwa",
+      "countryContext": "Hitilafu nchini · Sababu haijathibitishwa"
     },
     "repairShip": {
       "note": "Ufuatiliaji wa meli ya ukarabati unaonyesha uwekaji amilifu kuelekea tovuti yenye hitilafu.",

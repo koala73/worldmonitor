@@ -462,6 +462,43 @@ describe('user-prefs POST write rate limit', () => {
   });
 });
 
+describe('user-prefs auth provider discovery outage', () => {
+  // The client retries 503 and 429 only. A 500 here ended the sync in an error state.
+  const discoveryFailure = async (): Promise<unknown> => {
+    throw new Error('{"code":"AuthProviderDiscoveryFailed","message":"Auth provider discovery of https://clerk.example.test failed: 409 Conflict"}');
+  };
+  const requests = {
+    GET: () => new Request('https://worldmonitor.app/api/user-prefs?variant=full', {
+      headers: { Origin: 'https://worldmonitor.app', Authorization: 'Bearer clerk-token' },
+    }),
+    POST: makePost,
+  };
+
+  for (const [method, makeRequest] of Object.entries(requests)) {
+    it(`answers ${method} with a retryable 503`, async () => {
+      process.env.CONVEX_URL = 'https://convex.test';
+      mock.method(console, 'warn', () => {});
+      mock.method(console, 'error', () => {});
+      __setUserPrefsDepsForTests({
+        validateBearerToken: async () => ({ valid: true, userId: TEST_USER_ID }),
+        checkScopedRateLimit: async () => ({
+          allowed: true,
+          limit: USER_PREFS_WRITE_RATE_LIMIT,
+          reset: TEST_NOW + 60_000,
+          degraded: false,
+        }),
+        createConvexClient: () => ({ setAuth(): void {}, query: discoveryFailure, mutation: discoveryFailure }),
+      });
+
+      const res = await handler(makeRequest());
+
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get('Retry-After'), '5');
+      assert.deepEqual(await res.json(), { error: 'SERVICE_UNAVAILABLE' });
+    });
+  }
+});
+
 describe('user-prefs variant boundary', () => {
   it('supports exactly the current app variants', () => {
     assert.deepEqual(PREFERENCE_VARIANTS, SITE_VARIANTS);

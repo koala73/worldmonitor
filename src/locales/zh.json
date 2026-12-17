@@ -984,6 +984,7 @@
       "withheldNote": "W 表示数据隐去",
       "productionCaption": "各国在实际产量中的份额。地图矿藏图层显示资源分布，此表显示由谁开采或冶炼。",
       "productionProLocked": "升级至PRO版本以获取按阶段分类的采矿和炼油厂国家份额及集中度（生产商集中度指数）。",
+      "navigationWarningsUnavailable": "无法获取航行警告。{{total}}/{{total}} 处有 AIS 和通行数据，0 处数据完整。缺少警告可能导致评分降低。",
       "partialTransitCoverage": "过境数据不可用：{{names}}",
       "oilPipelinesUnavailable": "石油管道数据不可用",
       "gasPipelinesUnavailable": "天然气管道数据不可用",
@@ -2762,6 +2763,9 @@
       "retrying": "重试中…",
       "dismiss": "关闭"
     },
+    "checkoutPendingBanner": {
+      "message": "我们无法确认您的付款。如果您已批准付款，您的套餐将自动开始。如果没有，请重试。"
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "第 {{current}} 步，共 {{total}} 步",
@@ -3695,7 +3699,11 @@
       "health": {
         "evidence": "健康状态证据"
       },
-      "description": "承载国际互联网流量的海底电信电缆。这些光纤电缆构成了全球互联网连接的骨干，传输超过95%的洲际数据。"
+      "description": "承载国际互联网流量的海底电信电缆。这些光纤电缆构成了全球互联网连接的骨干，传输超过95%的洲际数据。",
+      "history": "NGA 最近报告的活动",
+      "routeHistory": "线路历史 · 尚未确认具体海缆",
+      "routeNotice": "线路公告 · 尚未确认具体海缆",
+      "countryContext": "境内网络中断 · 原因未确认"
     },
     "repairShip": {
       "note": "维修船追踪显示正在向故障点进行活跃部署。",

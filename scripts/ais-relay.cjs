@@ -4349,6 +4349,15 @@ async function seedMarketQuotes() {
     await sleep(150);
   }
 
+  // A missing prior close blocks the daily move but can leave enough monthly history for the weekly index.
+  if (allYahoo.includes(CHINA_COUNTRY_STOCK_SYMBOL)) {
+    try {
+      await writeChinaCountryStockIndex();
+    } catch (err) {
+      console.warn(`[Market] China country index refresh failed: ${err.message}`);
+    }
+  }
+
   if (freshQuotes.length === 0) {
     console.warn('[Market] No quotes fetched — skipping Redis write');
     return 0;
@@ -4377,13 +4386,6 @@ async function seedMarketQuotes() {
   // Bootstrap-friendly fixed key — frontend hydrates from /api/bootstrap without RPC
   const ok2 = await envelopeWrite('market:stocks-bootstrap:v1', payload, MARKET_SEED_TTL, { fetchedAt, recordCount: quotes.length, sourceVersion: 'market-stocks' });
   const ok3 = await upstashSet('seed-meta:market:stocks', { fetchedAt, recordCount: quotes.length }, 604800);
-  if (freshQuotes.some((quote) => quote.symbol === CHINA_COUNTRY_STOCK_SYMBOL)) {
-    try {
-      await writeChinaCountryStockIndex();
-    } catch (err) {
-      console.warn(`[Market] China country index refresh failed: ${err.message}`);
-    }
-  }
   _lastEquityQuoteCount = quotes.length;
   console.log(`[Market] Seeded ${quotes.length}/${MARKET_SYMBOLS.length} quotes (${freshQuotes.length} fresh, ${retainedCount} retained; Yahoo ${yahooSuccessCount}/${allYahoo.length}, cadence ${MARKET_YAHOO_REFRESH_INTERVAL_MS / 60000}min; redis: ${ok && ok2 && ok3 ? 'OK' : 'PARTIAL'})`);
   // Fresh quotes only (#10873): a retained quote is a move already published
@@ -6014,11 +6016,11 @@ async function classifyFetchLlm(titles, maxTextChars = 200, options = {}) {
 
 // Jev shadow (scripts/lib/jev-classify-relay.cjs): observes the labels the LLM
 // chain already cached, and records disagreements. It decides nothing, and is
-// inert without TYPESAFE_API_KEY.
+// inert without a Jev route (TYPESAFE_API_KEY, or JEV_SHADOW_ROUTE=openrouter).
 const jevShadow = require('./lib/jev-classify-relay.cjs');
 const JEV_SHADOW_PUSH_SCRIPT = "redis.call('LPUSH', KEYS[1], ARGV[1]) redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[2]) - 1) redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3])) return 1";
 const observeJevShadow = jevShadow.createShadowObserver({
-  fetchJevLabel: (title, maxTextChars) => jevShadow.fetchJevLabel(title, maxTextChars, { apiKey: jevShadow.jevApiKey() }),
+  fetchJevLabel: (title, maxTextChars, opts) => jevShadow.fetchJevLabel(title, maxTextChars, { ...opts, ...jevShadow.jevRoute() }),
   record: (row) => upstashEval(JEV_SHADOW_PUSH_SCRIPT, [jevShadow.SHADOW_LOG_KEY], [JSON.stringify(row), jevShadow.SHADOW_LOG_MAX, jevShadow.SHADOW_LOG_TTL_S]),
 });
 
@@ -8360,8 +8362,13 @@ async function seedChokepointWarmPing() {
       return;
     }
     const data = await resp.json();
-    const count = data?.chokepoints?.length || 0;
-    console.log(`[Chokepoints] Warm-ping OK: ${count} chokepoints`);
+    const rows = Array.isArray(data?.chokepoints) ? data.chokepoints : [];
+    const nav = rows.filter(row => row?.navigationalWarningsAvailable === true).length;
+    if (!rows.length || nav < rows.length) {
+      console.warn(`[Chokepoints] [nga] Warm-ping degraded: navigation available on ${nav}/${rows.length} chokepoints`);
+    } else {
+      console.log(`[Chokepoints] Warm-ping OK: ${rows.length} chokepoints`);
+    }
     // seed-meta is written by the RPC handler when it fetches fresh data;
     // no direct write needed here.
     // The status key has a 5-min TTL, shorter than the tick, so the alert
@@ -8395,6 +8402,7 @@ const CABLE_HEALTH_RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1
 
 async function seedCableHealthWarmPing() {
   try {
+    const startedAt = Date.now();
     const resp = await fetch(CABLE_HEALTH_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
@@ -8406,10 +8414,20 @@ async function seedCableHealthWarmPing() {
       return;
     }
     const data = await resp.json();
-    const count = data?.cables ? Object.keys(data.cables).length : 0;
-    console.log(`[CableHealth] Warm-ping OK: ${count} cables`);
-    // seed-meta is written by getCableHealth handler only when source === 'fresh';
-    // writing it here would mark stale/cached responses as fresh.
+    const generatedAt = data?.generatedAt;
+    const ageMs = Date.now() - generatedAt;
+    if (!Number.isFinite(generatedAt) || generatedAt <= 0 || ageMs < 0 || ageMs >= 90 * 60_000
+        || !data.cables || typeof data.cables !== 'object' || Array.isArray(data.cables)) {
+      console.warn('[CableHealth] [nga] Warm-ping unavailable: no usable snapshot');
+      return;
+    }
+    const count = Object.keys(data.cables).length;
+    const asOf = new Date(generatedAt).toISOString();
+    if (generatedAt < startedAt) {
+      console.warn(`[CableHealth] [nga] Warm-ping retained: ${count} cables as of ${asOf}`);
+      return;
+    }
+    console.log(`[CableHealth] Warm-ping OK: ${count ? count + ' cables' : 'confirmed empty'} as of ${asOf}`);
   } catch (e) {
     console.warn('[CableHealth] Warm-ping error:', e?.message || e);
   }

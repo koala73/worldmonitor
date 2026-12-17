@@ -2,6 +2,7 @@
 // can import pulse HTML without loading `proxy.ts` → `import.meta.env.DEV`.
 
 import type { CommodityQuoteCurrency } from '@/types';
+import { getLocale } from '@/utils/ui-locale';
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -15,7 +16,7 @@ const SUB_CENT_ABS = 0.01;
 const MIN_DISPLAYED_ABS = 1e-8;
 
 function formatTinyPrice(price: number): string {
-  const floor = MIN_DISPLAYED_ABS.toLocaleString(undefined, { maximumFractionDigits: 8 });
+  const floor = MIN_DISPLAYED_ABS.toLocaleString(getLocale(), { maximumFractionDigits: 8 });
   return price < 0 ? `>-$${floor}` : `<$${floor}`;
 }
 
@@ -47,10 +48,10 @@ export function formatPrice(price: number | null | undefined): string {
   const abs = Math.abs(price);
   if (price !== 0 && abs < SUB_CENT_ABS) {
     if (abs < MIN_DISPLAYED_ABS) return formatTinyPrice(price);
-    return `$${price.toLocaleString(undefined, { maximumFractionDigits: 8 })}`;
+    return `$${price.toLocaleString(getLocale(), { maximumFractionDigits: 8 })}`;
   }
   if (price >= 1000) {
-    return `$${price.toLocaleString(undefined, {
+    return `$${price.toLocaleString(getLocale(), {
       minimumFractionDigits: 0,
       maximumFractionDigits: 0,
     })}`;
@@ -58,12 +59,12 @@ export function formatPrice(price: number | null | undefined): string {
   // Sub-dollar quotes (the old token list used six places) keep extra digits.
   // A one-cent price still shows two places, so $0.50 does not become $0.5.
   if (abs < 1) {
-    return `$${price.toLocaleString(undefined, {
+    return `$${price.toLocaleString(getLocale(), {
       minimumFractionDigits: 2,
       maximumFractionDigits: 6,
     })}`;
   }
-  return `$${price.toLocaleString(undefined, {
+  return `$${price.toLocaleString(getLocale(), {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;

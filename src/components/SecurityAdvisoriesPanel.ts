@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import type { SecurityAdvisory } from '@/services/security-advisories';
 import type { ResolvedScope } from '@/services/tab-focus';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeRow } from './panel-scope-filter';
@@ -134,7 +134,7 @@ export class SecurityAdvisoriesPanel extends Panel {
     if (minutes < 60) return t('components.securityAdvisories.time.minutesAgo', { count: String(minutes) });
     if (hours < 24) return t('components.securityAdvisories.time.hoursAgo', { count: String(hours) });
     if (days < 7) return t('components.securityAdvisories.time.daysAgo', { count: String(days) });
-    return date.toLocaleDateString();
+    return date.toLocaleDateString(getLocale());
   }
 
   private render(): void {

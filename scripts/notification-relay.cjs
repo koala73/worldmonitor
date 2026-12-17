@@ -464,6 +464,11 @@ async function getUserTier(userId) {
 
 const RELAY_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-webhook-cap';
 
+function quotaSignal(budget, timeoutMs = 10_000) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return budget ? AbortSignal.any([budget, timeout]) : timeout;
+}
+
 /**
  * Resolves the user's UTC-day custom webhook delivery limit (Pro: 25,
  * Pro Business: 50, API Starter: 500, API Business / Enterprise default: 5,000;
@@ -471,11 +476,12 @@ const RELAY_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-webhook-cap';
  * branch so non-webhook channels (Telegram, Slack, Discord, Teams, Email,
  * Web Push) make zero extra Redis/Convex calls.
  */
-async function getUserWebhookDailyLimit(userId, userTier) {
+async function getUserWebhookDailyLimit(userId, userTier, budget) {
   if (!Number.isFinite(Number(userTier)) || Number(userTier) < 1) return 0;
+  const quotaRedis = (...args) => upstashRequest(args, { signal: quotaSignal(budget) });
   const cacheKey = `${RELAY_WEBHOOK_CAP_CACHE_PREFIX}:${userId}`;
   try {
-    const cached = await upstashRest('GET', cacheKey);
+    const cached = await quotaRedis('GET', cacheKey);
     if (cached === 'unlimited') return null;
     if (cached !== null && cached !== undefined) {
       const parsed = Number(cached);
@@ -490,26 +496,48 @@ async function getUserWebhookDailyLimit(userId, userTier) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
       body: JSON.stringify({ userId }),
-      signal: AbortSignal.timeout(5000),
+      signal: quotaSignal(budget, 5000),
     });
     if (!res.ok) {
-      await upstashRest('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
+      await quotaRedis('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
       return fallback;
     }
     const data = await res.json();
     if (data?.webhookDeliveriesPerDay === null) {
-      await upstashRest('SET', cacheKey, 'unlimited', 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
+      await quotaRedis('SET', cacheKey, 'unlimited', 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
       return null;
     }
     const resolved = isValidDailyCap(data?.webhookDeliveriesPerDay)
       ? data.webhookDeliveriesPerDay
       : resolveDailyDeliveryLimitByTier(data?.tier ?? userTier);
-    await upstashRest('SET', cacheKey, String(resolved), 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
+    await quotaRedis('SET', cacheKey, String(resolved), 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
     return resolved;
   } catch {
-    await upstashRest('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
+    await quotaRedis('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
     return fallback;
   }
+}
+
+const RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT = [
+  "if tonumber(redis.call('GET', KEYS[1]) or '0') <= 0 then return 0 end",
+  "return redis.call('DECR', KEYS[1])",
+].join(' ');
+
+async function evalWebhookCounter(budget, script, counterKey, ...args) {
+  const res = await fetch(UPSTASH_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${UPSTASH_TOKEN}`,
+      'Content-Type': 'application/json',
+      'User-Agent': 'worldmonitor-relay/1.0',
+    },
+    body: JSON.stringify(['EVAL', script, '1', counterKey, ...args]),
+    signal: quotaSignal(budget),
+  });
+  if (!res.ok) throw new Error(`Upstash EVAL HTTP ${res.status}`);
+  const data = await res.json();
+  if (data?.result == null) throw new Error('Missing webhook counter result');
+  return Number(data.result);
 }
 
 /**
@@ -517,14 +545,14 @@ async function getUserWebhookDailyLimit(userId, userTier) {
  * sharing the exact same per-account Redis key (`webhook:daily:<quotaTag>:<day>`)
  * as `shipping-webhook-worker.mjs`.
  *
- * Returns `{ allowed: true, unavailable: false, limit, count }` when admitted,
+ * Returns `{ allowed: true, unavailable: false, limit, count, release? }` when admitted,
  * `{ allowed: false, unavailable: false, limit, count }` when the daily cap is
  * genuinely exhausted, or `{ allowed: false, unavailable: true, limit, count: null }`
  * on transient Redis errors so retry-capable callers (e.g. tripwires) can retry
  * instead of silently dropping the alert.
  */
-async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) {
-  const limit = await getUserWebhookDailyLimit(userId, userTier);
+async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now(), budget) {
+  const limit = await getUserWebhookDailyLimit(userId, userTier, budget);
   if (limit === null) return { allowed: true, unavailable: false, limit: null, count: null };
   if (!isValidDailyCap(limit) || limit <= 0) return { allowed: false, unavailable: false, limit: 0, count: 0 };
   const counterKey = webhookDailyCounterKey(
@@ -533,27 +561,22 @@ async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) 
     utcDayKey(nowMs),
   );
   try {
-    const res = await fetch(UPSTASH_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${UPSTASH_TOKEN}`,
-        'Content-Type': 'application/json',
-        'User-Agent': 'worldmonitor-relay/1.0',
-      },
-      body: JSON.stringify([
-        'EVAL',
-        RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT,
-        '1',
-        counterKey,
-        String(limit),
-        String(DAILY_COUNTER_TTL_SECONDS),
-      ]),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) throw new Error(`Upstash EVAL HTTP ${res.status}`);
-    const data = await res.json();
-    const count = Number(data?.result);
-    if (Number.isFinite(count) && count > 0) return { allowed: true, unavailable: false, limit, count };
+    const count = await evalWebhookCounter(budget, RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey, String(limit), String(DAILY_COUNTER_TTL_SECONDS));
+    if (Number.isFinite(count) && count > 0) {
+      // Only for an unsent attempt. Never replay an ambiguous decrement.
+      let released = false;
+      const release = async () => {
+        if (released) return;
+        released = true;
+        try {
+          // A confirmed reservation can arrive after the rule signal aborts.
+          await evalWebhookCounter(AbortSignal.timeout(2_000), RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey);
+        } catch {
+          console.warn('[relay] Could not release unused webhook daily slot');
+        }
+      };
+      return { allowed: true, unavailable: false, limit, count, release };
+    }
     return { allowed: false, unavailable: false, limit, count: limit };
   } catch (err) {
     console.warn(`[relay] Webhook daily cap check unavailable for ${userId}; suppressing send:`, err instanceof Error ? err.message : String(err));
@@ -1804,6 +1827,7 @@ function eventMatchesDeliveryScope(event, rule) {
 
 const WATCHLIST_STORY_EVENT_TYPE = 'watchlist_story_alert';
 const CHOKEPOINT_DISRUPTION_EVENT_TYPE = 'chokepoint_disruption';
+const INCIDENT_UPDATE_EVENT_TYPE = 'incident_update';
 
 /**
  * Per-rule eventTypes gate, extracted from the inline matching expression so
@@ -1831,6 +1855,8 @@ const OPT_IN_EVENT_TYPES = new Set([
   RESERVOIR_ALERT_EVENT_TYPE,
   // The "Intelligence findings" row: only rules that list the type receive findings.
   INTELLIGENCE_FINDING_EVENT_TYPE,
+  // Unified public safety incident updates and withdrawals (#12540).
+  INCIDENT_UPDATE_EVENT_TYPE,
 ]);
 
 function ruleMatchesEventType(rule, event) {
@@ -1911,7 +1937,8 @@ function webPushTagFor(event, userId) {
     : ORBITAL_SITE_EVENT_TYPES.includes(event?.eventType) ? event?.payload?.siteId
       : event?.eventType === RESERVOIR_ALERT_EVENT_TYPE ? event?.payload?.reservoirId
         : event?.eventType === INTELLIGENCE_FINDING_EVENT_TYPE ? event?.payload?.findingId
-          : null;
+          : event?.eventType === INCIDENT_UPDATE_EVENT_TYPE ? event?.payload?.incidentId
+            : null;
   return typeof subject === 'string' && subject
     ? `${event.eventType}:${subject}:${userId}`
     : `${event.eventType}:${userId}`;
@@ -1938,6 +1965,11 @@ function notifyBlockReason(rule, event) {
   // opt-in, so the realtime critical-only gate does not apply. They are not critical, so quiet
   // hours still silence them, or hold them under Batch (resolveQuietAction).
   if (event?.eventType === RESERVOIR_ALERT_EVENT_TYPE) return null;
+
+  // Incident updates carry their own subscription severity, geography, category, and lifecycle
+  // filters (matching GET /api/incidents/v1/list-incidents) and must deliver withdrawals and
+  // filter-exit removals regardless of realtime critical-only clamping.
+  if (event?.eventType === INCIDENT_UPDATE_EVENT_TYPE) return null;
 
   // Coerce (effective realtime + non-critical) → 'critical' before consulting
   // sensitivity in either branch. The mutation validators + migration make this
@@ -3390,6 +3422,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  fetchEnabledRules,
   processEvent,
   // Exported so the AI routing policy suite drives the real impact path.
   generateEventImpact,
@@ -3424,6 +3457,7 @@ module.exports = {
   // Exported so the effective-sensitivity coercion and the importance-score
   // threshold ladder are exercised directly rather than grepped from source.
   shouldNotify,
+  notifyBlockReason,
   ruleDropReason,
   // Exported for the same reason as eventMatchesCountryScope: the
   // notify-field-validation tests must exercise the real formatter, not a

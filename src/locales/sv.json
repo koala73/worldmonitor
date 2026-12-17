@@ -1770,6 +1770,7 @@
       "withheldNote": "W sekretessbelagt",
       "productionCaption": "Ländernas andelar av den faktiska produktionen. Kartans fyndighetslager visar var resurserna finns; tabellen visar vem som bryter eller förädlar dem.",
       "productionProLocked": "Uppgradera till PRO för gruv- och raffinaderiländsandelar med koncentration (producentkoncentrationsindex) per steg.",
+      "navigationWarningsUnavailable": "Navigationsvarningar är inte tillgängliga. AIS- och passagedata för {{total}}/{{total}}, full täckning för 0. Saknade varningar kan sänka poängen.",
       "partialTransitCoverage": "Transitdata otillgänglig: {{names}}",
       "oilPipelinesUnavailable": "Data om oljeledningar är inte tillgängliga",
       "gasPipelinesUnavailable": "Data om gasledningar är inte tillgängliga",
@@ -2361,6 +2362,9 @@
       "retry": "Försök igen",
       "retrying": "Försöker igen…",
       "dismiss": "Stäng"
+    },
+    "checkoutPendingBanner": {
+      "message": "Vi kunde inte bekräfta din betalning. Om du godkände den startar din plan automatiskt. Om inte, försök igen."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3296,7 +3300,11 @@
       "health": {
         "evidence": "HÄLSOBEVIS"
       },
-      "description": "Undervattens telekommunikationskabel för internationell internettrafik. Dessa fiberoptiska kablar utgör ryggraden i global internetanslutning och överför över 95 % av interkontinental data."
+      "description": "Undervattens telekommunikationskabel för internationell internettrafik. Dessa fiberoptiska kablar utgör ryggraden i global internetanslutning och överför över 95 % av interkontinental data.",
+      "history": "Senast rapporterade aktivitet enligt NGA",
+      "routeHistory": "Rutthistorik · Kabel ej bekräftad",
+      "routeNotice": "Ruttmeddelande · Kabel ej bekräftad",
+      "countryContext": "Störning i landet · Orsak ej bekräftad"
     },
     "repairShip": {
       "note": "Reparationsfartygets spårning indikerar aktiv utplacering mot felplatsen.",

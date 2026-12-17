@@ -1162,6 +1162,7 @@
       "noShipping": "Shipping rate data not available",
       "noMinerals": "Mineral data loading...",
       "upstreamUnavailable": "Supply chain data temporarily unavailable — showing cached data",
+      "navigationWarningsUnavailable": "Navigation warnings unavailable. AIS and transit data for {{total}}/{{total}}, 0 fully covered. Lower scores may reflect missing warnings.",
       "partialTransitCoverage": "{{names}} transit data unavailable",
       "oilPipelinesUnavailable": "Oil pipeline data unavailable",
       "gasPipelinesUnavailable": "Gas pipeline data unavailable",
@@ -3008,6 +3009,9 @@
       "retrying": "Retrying…",
       "dismiss": "Dismiss"
     },
+    "checkoutPendingBanner": {
+      "message": "We couldn't confirm your payment. If you approved it, your plan starts automatically. If not, try again."
+    },
     "aboutYou": {
       "title": "Help us build World Monitor for you",
       "ariaLabel": "About you",
@@ -3846,6 +3850,10 @@
       "subtitle": "Undersea Fiber Optic Cable",
       "type": "SUBMARINE CABLE",
       "advisory": "FAULT ADVISORY",
+      "history": "LAST KNOWN NGA ACTIVITY",
+      "routeHistory": "ROUTE HISTORY · CABLE UNCONFIRMED",
+      "routeNotice": "ROUTE NOTICE · CABLE UNCONFIRMED",
+      "countryContext": "COUNTRY DISRUPTION · CAUSE UNCONFIRMED",
       "repairDeployment": "REPAIR DEPLOYMENT",
       "repairStatus": {
         "onStation": "On Station",

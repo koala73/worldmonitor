@@ -6,7 +6,13 @@ import { getEntitlementFeatures } from "../config/productCatalog";
 import { DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS, DIGEST_TRIAL_DURATION_MS } from "../digestTrials";
 import { setResendRetrySleepForTests } from "../lib/resendEmail";
 import { LIFECYCLE_EMAILS_ENABLED_ENV } from "../lifecycle/enrollment";
-import { computeReturnLift, LIFECYCLE_D0_TIMING_FIX_MS } from "../lifecycle/readout";
+import {
+  type CohortMetrics,
+  computeReturnLift,
+  LIFECYCLE_SIGNUP_WINDOWS,
+  READOUT_PAYMENT_EVENTS_INLINE_CAP,
+  type SignupWindowMetrics,
+} from "../lifecycle/readout";
 
 const modules = import.meta.glob("../**/*.ts");
 
@@ -21,6 +27,15 @@ function mockResendOk(id = "re_readout_ok") {
     .mockImplementation(
       async () => new Response(JSON.stringify({ id }), { status: 200 }),
     );
+}
+
+/** Every per-window count must add up to the pooled count it splits. */
+function expectWindowsSumToPooled(cohort: CohortMetrics) {
+  expect(cohort.signupWindows).toHaveLength(LIFECYCLE_SIGNUP_WINDOWS.length);
+  for (const key of Object.keys(cohort.signupWindows[0]!) as Array<keyof SignupWindowMetrics>) {
+    const sum = cohort.signupWindows.reduce((total, w) => total + w[key], 0);
+    expect([key, sum]).toEqual([key, cohort[key]]);
+  }
 }
 
 describe("signup lifecycle weekly experiment readout (#11549)", () => {
@@ -389,25 +404,63 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(leakyReadout.holdout.holdoutLeakSent).toBe(1);
   });
 
-  test("splits treatment Day-0 reach and trial starts at the #12390 production deploy", async () => {
+  test("sign-up windows are ordered and start at the production deploys", () => {
+    const starts = LIFECYCLE_SIGNUP_WINDOWS.map((w) => w.startsAt);
+    expect(starts).toEqual([...starts].sort((a, b) => a - b));
+    expect(LIFECYCLE_SIGNUP_WINDOWS.map((w) => [w.pr, new Date(w.startsAt).toISOString()])).toEqual([
+      [11606, "2026-12-04T21:45:00.000Z"],
+      [12390, "2026-12-12T09:43:41.000Z"], // Vercel Production deployment (browser-only change)
+      [12506, "2026-12-14T07:24:21.000Z"], // Convex deploy (prod) step completed
+      [12623, "2026-12-17T08:27:45.000Z"], // Vercel Production alias, after Convex deploy (prod) at 08:21:11Z
+    ]);
+  });
+
+  test("splits both arms by sign-up window across the #12390 and #12506 deploys", async () => {
     const t = convexTest(schema, modules);
-    const before = LIFECYCLE_D0_TIMING_FIX_MS - 2 * HOUR_MS;
-    const accounts: Array<{ id: string; enrolledAt: number; d0AfterMs?: number; trial?: boolean }> = [
-      { id: "b_fast", enrolledAt: before, d0AfterMs: 15_000, trial: true }, // exact 15 s boundary -> within 15 s
-      { id: "b_slow", enrolledAt: before, d0AfterMs: 15_001 }, // 1 ms past 15 s -> not within 15 s
-      { id: "b_never", enrolledAt: before },
-      { id: "a_exact_deploy", enrolledAt: LIFECYCLE_D0_TIMING_FIX_MS, d0AfterMs: 3_000, trial: true }, // exact deploy ms -> after
-      { id: "a_never_exact_24h", enrolledAt: READOUT_NOW - DAY_MS }, // exact 24 h boundary -> counted as never shown
-      // 1 ms under a day old: not yet counted as never shown.
-      { id: "a_young", enrolledAt: READOUT_NOW - DAY_MS + 1 },
+    const [, fast, deferred] = LIFECYCLE_SIGNUP_WINDOWS.map((w) => w.startsAt) as [number, number, number, number];
+    type Account = {
+      id: string;
+      cohort?: "holdout";
+      enrolledAt: number;
+      /** Sign-up time when the enrollment was recorded late; default: at enrollment. */
+      signedUpAt?: number;
+      shown?: boolean;
+      trial?: boolean;
+      follow?: boolean;
+      paid?: boolean;
+      charges?: number;
+      seenAfterMs?: number;
+    };
+    const accounts: Account[] = [
+      { id: "w1_last_ms", enrolledAt: fast - 1, shown: true, trial: true, seenAfterMs: 7 * DAY_MS },
+      { id: "w1_h", cohort: "holdout", enrolledAt: fast - 1, paid: true, seenAfterMs: DAY_MS },
+      { id: "w2_first_ms", enrolledAt: fast, shown: true, follow: true },
+      // Signed up just before the deploy, enrolled just after it.
+      { id: "w2_last_ms", signedUpAt: deferred - 1, enrolledAt: deferred + 60_000, shown: true, trial: true, paid: true },
+      // Payment history past the inline cap is classified by the action, not the page query.
+      {
+        id: "w2_many_charges",
+        enrolledAt: deferred - 1,
+        trial: true,
+        paid: true,
+        charges: READOUT_PAYMENT_EVENTS_INLINE_CAP + 1,
+      },
+      { id: "w3_first_ms", enrolledAt: deferred, seenAfterMs: DAY_MS },
+      { id: "w3_paid", enrolledAt: deferred, paid: true, charges: READOUT_PAYMENT_EVENTS_INLINE_CAP + 1 },
+      { id: "w3_h", cohort: "holdout", enrolledAt: deferred, follow: true },
     ];
     await t.run(async (ctx) => {
       for (const a of accounts) {
         await ctx.db.insert("lifecycleEnrollments", {
           userId: a.id,
-          cohort: "treatment",
+          cohort: a.cohort ?? "treatment",
           enrolledAt: a.enrolledAt,
-          ...(a.d0AfterMs !== undefined ? { d0ShownAt: a.enrolledAt + a.d0AfterMs } : {}),
+          ...(a.shown ? { d0ShownAt: a.enrolledAt + 3_000 } : {}),
+        });
+        await ctx.db.insert("users", {
+          userId: a.id,
+          firstSeenAt: a.signedUpAt ?? a.enrolledAt,
+          lastSeenAt: a.enrolledAt + (a.seenAfterMs ?? 0),
         });
         if (a.trial) {
           await ctx.db.insert("digestTrials", {
@@ -417,29 +470,89 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
             source: "d0",
           });
         }
+        if (a.follow) {
+          await ctx.db.insert("followedCountries", { userId: a.id, country: "FR", addedAt: a.enrolledAt });
+        }
+        if (a.paid) {
+          await ctx.db.insert("subscriptions", {
+            userId: a.id,
+            dodoSubscriptionId: `sub_${a.id}`,
+            dodoProductId: "pdt_test",
+            planKey: "pro_monthly",
+            status: "active",
+            currentPeriodStart: a.enrolledAt + HOUR_MS,
+            currentPeriodEnd: READOUT_NOW + 30 * DAY_MS,
+            rawPayload: {},
+            updatedAt: a.enrolledAt + HOUR_MS,
+          });
+        }
+        for (let i = 0; i < (a.charges ?? 0); i += 1) {
+          await ctx.db.insert("paymentEvents", {
+            userId: a.id,
+            dodoPaymentId: `pay_${a.id}_${i}`,
+            type: "charge",
+            amount: 2999,
+            currency: "USD",
+            status: "succeeded",
+            rawPayload: {},
+            occurredAt: a.enrolledAt + HOUR_MS + i,
+          });
+        }
       }
     });
 
     const readout = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { pageSize: 2 });
 
-    expect(readout.treatment.d0Reach).toEqual({
-      beforeTimingFix: {
+    const zero = {
+      enrolled: 0,
+      d0Shown: 0,
+      followedCountry: 0,
+      trialStarted: 0,
+      paid: 0,
+      paidWithoutTrial: 0,
+      paidWithTrial: 0,
+      matureDay2: 0,
+      returnedDay2: 0,
+      matureDay8: 0,
+      returnedDay8: 0,
+    };
+    // READOUT_NOW is 2026-12-21 14:00 UTC, so the third window has no Day 8+ accounts yet.
+    expect(readout.treatment.signupWindows).toEqual([
+      { ...zero, enrolled: 1, d0Shown: 1, trialStarted: 1, matureDay2: 1, returnedDay2: 1, matureDay8: 1, returnedDay8: 1 },
+      {
+        ...zero,
         enrolled: 3,
-        shown: 2,
-        shownWithin15s: 1,
-        olderThan1Day: 3,
-        notShownOlderThan1Day: 1,
-        trialStarted: 1,
+        d0Shown: 2,
+        followedCountry: 1,
+        trialStarted: 2,
+        paid: 2,
+        paidWithTrial: 2,
+        matureDay2: 3,
+        matureDay8: 1,
       },
-      afterTimingFix: {
-        enrolled: 3,
-        shown: 1,
-        shownWithin15s: 1,
-        olderThan1Day: 2,
-        notShownOlderThan1Day: 1,
-        trialStarted: 1,
-      },
+      { ...zero, enrolled: 2, paid: 1, paidWithoutTrial: 1, matureDay2: 2, returnedDay2: 1 },
+      zero, // #12623 window: no fixture accounts
+    ]);
+    expect(readout.holdout.signupWindows).toEqual([
+      { ...zero, enrolled: 1, paid: 1, paidWithoutTrial: 1, matureDay2: 1, returnedDay2: 1, matureDay8: 1 },
+      zero,
+      { ...zero, enrolled: 1, followedCountry: 1, matureDay2: 1 },
+      zero,
+    ]);
+    expectWindowsSumToPooled(readout.treatment);
+    expectWindowsSumToPooled(readout.holdout);
+
+    // A payment history cut short still lands in the account's own window.
+    const capped = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {
+      maxPaymentEventsPages: 1,
     });
+    expect(capped.paymentTimingTruncated).toBe(true);
+    expect(capped.treatment.signupWindows.map((w) => [w.paidWithTrial, w.paidWithoutTrial])).toEqual([
+      [0, 0],
+      [2, 0],
+      [0, 1],
+      [0, 0],
+    ]);
   });
 
   test("sendWeeklyLifecycleReadout is a safe no-op stub after migration to generic daily readout dispatch", async () => {

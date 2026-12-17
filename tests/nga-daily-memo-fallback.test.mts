@@ -7,6 +7,7 @@ import {
   NGA_DAILY_MEMO_MAX_AGE_MS,
   NGA_DAILY_MEMO_URLS,
   fetchNgaBroadcastWarnings,
+  fetchNgaWarningEvidence,
   ngaWarningSetTtlSeconds,
   parseNgaDailyMemo,
 } from '../server/_shared/nga-broadcast-warnings.ts';
@@ -188,6 +189,38 @@ describe('NGA daily memo fallback', () => {
     const signals = processNgaSignals(set!.warnings, NOW);
     assert.ok(signals.length > 0);
     assert.ok(signals.every((s) => s.evidence.every((e) => e.source === 'NGA')));
+  });
+
+  it('keeps usable areas and their individual clocks when siblings fail, without a global set', async () => {
+    const [iv, xii, lan, pac] = NGA_DAILY_MEMO_URLS;
+    const { fetchImpl } = maintenanceFetch({
+      [iv!]: () => { throw new Error('offline'); },
+      [xii!]: () => new Response('invalid'),
+      [lan!]: () => new Response(MEMO_FIXTURES[lan!]!.replace('061440Z NOV 26.', '011440Z NOV 26.')),
+      [pac!]: () => new Response(MEMO_FIXTURES[pac!]!.replace('061440Z NOV 26.', '051440Z NOV 26.')),
+    });
+    const options = { userAgent: 'test', timeoutMs: 1000, fetchImpl, nowMs: NOW };
+    const result = await fetchNgaWarningEvidence(options);
+    assert.equal(result.coverage, 'partial');
+    assert.equal(result.source, 'daily-memo');
+    assert.equal('set' in result, false);
+    assert.deepEqual(result.missingAreas, ['4', '12', 'A']);
+    assert.deepEqual(result.areas.map(a => [a.authority, a.asOfMs, a.expiresAtMs]), [
+      ['HYDROPAC', AS_OF - 86_400_000, AS_OF - 86_400_000 + NGA_DAILY_MEMO_MAX_AGE_MS],
+      ['HYDROARC', AS_OF, AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS],
+    ]);
+    assert.ok(result.areas[0]!.warnings.some(w => w.navArea === 'P' && w.msgNumber === 3229));
+    assert.equal(await fetchNgaBroadcastWarnings(options), null);
+  });
+
+  it('distinguishes expired fallback from a successful empty API response', async () => {
+    const options = { userAgent: 'test', timeoutMs: 1000, nowMs: AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS + 1 };
+    const expired = await fetchNgaWarningEvidence({ ...options, fetchImpl: maintenanceFetch().fetchImpl });
+    assert.equal(expired.coverage, 'unavailable');
+    assert.deepEqual(expired.areas, []);
+    assert.equal('set' in expired, false);
+    const empty = await fetchNgaWarningEvidence({ ...options, fetchImpl: async () => Response.json([]) });
+    assert.deepEqual(empty, { source: 'broadcast-warn', coverage: 'complete', set: { warnings: [], expiresAtMs: null } });
   });
 
   it('returns null when any memo is missing rather than reporting that area as quiet', async () => {

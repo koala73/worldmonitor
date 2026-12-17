@@ -1,5 +1,6 @@
 import { Panel } from './Panel';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
+import { getLocale } from '@/services/i18n';
 
 interface CrossSourceSignal {
   id: string;
@@ -176,7 +177,7 @@ export class CrossSourceSignalsPanel extends Panel {
     }
 
     const evalTime = this.evaluatedAt
-      ? `Evaluated ${this.evaluatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      ? `Evaluated ${this.evaluatedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })}`
       : '';
 
     const compositeNote = this.compositeCount > 0

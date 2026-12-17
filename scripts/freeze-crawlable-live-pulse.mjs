@@ -1260,7 +1260,7 @@ export async function freezeCrawlableLivePulse({
   const digestVariantErrors = [];
   for (const variant of COUNTRY_DIGEST_VARIANTS) {
     try {
-      const digest = await authedGet(`/api/news/v1/list-feed-digest?variant=${variant}&lang=en`, token, base, authOpts);
+      const digest = await fetchJson(`${base}/api/news/v1/list-feed-digest?variant=${variant}&lang=en&public=1`, { apiBase: base });
       digestVariantStates[variant] = digest?.coverage?.state ?? null;
       if (variant === 'full') {
         headlineDigestState = digest?.coverage?.state ?? null;

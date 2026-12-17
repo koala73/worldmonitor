@@ -18,7 +18,7 @@ import {
 import { getCSSColor } from '@/utils';
 import { replaceChildren, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 
 const CHART_MARGIN = { top: 8, right: 12, bottom: 24, left: 40 };
 const CHART_HEIGHT = 90;
@@ -415,7 +415,7 @@ function formatAxisValue(value: number): string {
 }
 
 function formatTooltipValue(value: number): string {
-  if (value >= 1000) return value.toLocaleString('en-US', { maximumFractionDigits: 0 });
+  if (value >= 1000) return value.toLocaleString(getLocale(), { maximumFractionDigits: 0 });
   if (value >= 10) return value.toFixed(1);
   return value.toFixed(2);
 }

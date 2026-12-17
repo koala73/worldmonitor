@@ -70,9 +70,16 @@ function assertXPostBudgetAdmission(url, admission) {
 // matching the moment RESERVE started writing the literal "done", leaving dead
 // code that read as a working rollback. A failed once-per-day item therefore
 // stays consumed until its EXAT day expiry -- that is the intended trade, since
-// an unknown transport outcome must never be retried on the same paid budget.
+// an unknown X request outcome must never be retried on the same paid budget.
 // Unknown transport outcomes keep their full reservation because X may have
 // returned billable Posts before the connection failed.
+//
+// A lost Redis reply is different: X has not been called yet. Repeating RESERVE
+// with the same reservation id returns the committed admission unchanged, so
+// the caller can ask again without charging twice or losing the slot.
+// A delayed first call that arrives after settlement is refused unchanged.
+// Repeating SETTLE after a lost reply is also safe: a committed settlement with
+// the same count and receipt is returned as already settled, with no second refund.
 const RESERVE_LUA = [
   'local requested = tonumber(ARGV[1])',
   'local coverageTotal = tonumber(ARGV[2]) or 0',
@@ -88,7 +95,10 @@ const RESERVE_LUA = [
   'local coverageRaw = redis.call("get", KEYS[5])',
   'local coverageHeld = tonumber(coverageRaw or "0") or 0',
   'local coverageModelRaw = redis.call("get", KEYS[9])',
-  'if hasReceipt then',
+  'local ownReservation = redis.call("get", KEYS[3])',
+  'if ownReservation ~= false and string.match(ownReservation, "^settled:") then return {0, dayUsed, monthUsed, 3, coverageHeld, ""} end',
+  'local isReplay = ownReservation == ARGV[1]',
+  'if hasReceipt and not isReplay then',
   '  local pendingReceipt = redis.call("get", KEYS[7])',
   '  if pendingReceipt ~= false then return {0, dayUsed, monthUsed, 4, coverageHeld, pendingReceipt} end',
   '  if redis.call("exists", KEYS[8]) == 1 then return {0, dayUsed, monthUsed, 5, coverageHeld, ""} end',
@@ -98,6 +108,7 @@ const RESERVE_LUA = [
   '  local serverNowMs = (tonumber(serverTime[1]) * 1000) + math.floor(tonumber(serverTime[2]) / 1000)',
   '  if serverNowMs >= deadlineMs then return {0, dayUsed, monthUsed, 7, coverageHeld, ""} end',
   'end',
+  'if isReplay then return {1, dayUsed, monthUsed, 0, coverageHeld, ""} end',
   'local coverageEffectiveHeld = coverageHeld',
   'local coverageShouldWrite = false',
   'local hasCoverageState = coverageRaw ~= false or coverageModelRaw ~= false',
@@ -372,6 +383,27 @@ function unavailableStatus(period, options) {
   });
 }
 
+async function runBudgetAttempts(run, phase, id, day, trace) {
+  const reserve = phase === 'reserve';
+  const reservation = trace ? createHash('sha256').update(id).digest('hex').slice(0, 16) : undefined;
+  for (let attempt = 1; ; attempt++) {
+    trace?.(`${phase}_start`, { reservation, day, attempt });
+    const reply = await run();
+    const code = reserve ? nonNegativeAt(reply, 0) : integerAt(reply, 0);
+    if (trace) {
+      let result = 'unknown';
+      const validCounters = [1, 2, reserve ? 4 : 5].every(index => nonNegativeAt(reply, index) !== null);
+      if (validCounters && code !== null) {
+        if (reserve && code === 1) result = 'admitted';
+        if (reserve && code === 0) result = 'denied';
+        if (!reserve) result = code === 2 ? 'replayed' : code === 1 ? 'settled' : 'refused';
+      }
+      trace(`${phase}_reply`, { reservation, day, attempt, result });
+    }
+    if (code !== null || attempt === 2) return reply;
+  }
+}
+
 function createXPostBudget(options = {}) {
   const evalCommand = options.evalCommand;
   if (typeof evalCommand !== 'function') throw new Error('X Post budget requires evalCommand');
@@ -468,40 +500,42 @@ function createXPostBudget(options = {}) {
     const hasReceipt = rawReceiptScope !== '';
     const receiptScope = hasReceipt ? scopePart(rawReceiptScope) : 'none';
     const keys = keysFor(period, reservationId, onceScope, coverageId, receiptScope);
-    let result;
-    try {
-      result = await evalCommand(
-        RESERVE_LUA,
-        [
-          keys.dayKey,
-          keys.monthKey,
-          keys.reservationKey,
-          keys.onceKey,
-          keys.coverageHoldKey,
-          keys.coverageMarkerKey,
-          keys.receiptKey,
-          keys.inflightKey,
-          keys.coverageModelKey,
-        ],
-        [
-          String(requestedPosts),
-          String(coverageTotal),
-          String(dailyLimit),
-          String(monthlyLimit),
-          String(period.dayExpiresAtSeconds),
-          String(period.monthExpiresAtSeconds),
-          String(reservationTtlSeconds),
-          request.oncePerDay === true ? '1' : '0',
-          String(coverageUnitPosts),
-          hasCoverageUnit ? '1' : '0',
-          hasReceipt ? '1' : '0',
-          coverageModel,
-          String(deadlineMs),
-        ],
-      );
-    } catch {
-      result = null;
-    }
+    const runReserve = async () => {
+      try {
+        return await evalCommand(
+          RESERVE_LUA,
+          [
+            keys.dayKey,
+            keys.monthKey,
+            keys.reservationKey,
+            keys.onceKey,
+            keys.coverageHoldKey,
+            keys.coverageMarkerKey,
+            keys.receiptKey,
+            keys.inflightKey,
+            keys.coverageModelKey,
+          ],
+          [
+            String(requestedPosts),
+            String(coverageTotal),
+            String(dailyLimit),
+            String(monthlyLimit),
+            String(period.dayExpiresAtSeconds),
+            String(period.monthExpiresAtSeconds),
+            String(reservationTtlSeconds),
+            request.oncePerDay === true ? '1' : '0',
+            String(coverageUnitPosts),
+            hasCoverageUnit ? '1' : '0',
+            hasReceipt ? '1' : '0',
+            coverageModel,
+            String(deadlineMs),
+          ],
+        );
+      } catch {
+        return null;
+      }
+    };
+    const result = await runBudgetAttempts(runReserve, 'reserve', reservationId, period.day, request.trace);
     const admitted = nonNegativeAt(result, 0);
     const dailyUsed = nonNegativeAt(result, 1);
     const monthlyUsed = nonNegativeAt(result, 2);
@@ -599,30 +633,32 @@ function createXPostBudget(options = {}) {
       receiptHash = createHash('sha256').update(receiptJson).digest('hex');
     }
     const keys = keysFor(reservation.period, reservation.id);
-    let result;
-    try {
-      result = await evalCommand(
-        SETTLE_LUA,
-        [
-          keys.dayKey,
-          keys.monthKey,
-          keys.reservationKey,
-          keys.coverageHoldKey,
-          reservation.receiptKey || keys.receiptKey,
-          reservation.inflightKey || keys.inflightKey,
-        ],
-        [
-          String(actual),
-          String(reservation.period.dayExpiresAtSeconds),
-          hasReceiptScope ? '1' : '0',
-          receiptJson,
-          receiptHash,
-          storeReceipt ? '1' : '0',
-        ],
-      );
-    } catch {
-      result = null;
-    }
+    const runSettle = async () => {
+      try {
+        return await evalCommand(
+          SETTLE_LUA,
+          [
+            keys.dayKey,
+            keys.monthKey,
+            keys.reservationKey,
+            keys.coverageHoldKey,
+            reservation.receiptKey || keys.receiptKey,
+            reservation.inflightKey || keys.inflightKey,
+          ],
+          [
+            String(actual),
+            String(reservation.period.dayExpiresAtSeconds),
+            hasReceiptScope ? '1' : '0',
+            receiptJson,
+            receiptHash,
+            storeReceipt ? '1' : '0',
+          ],
+        );
+      } catch {
+        return null;
+      }
+    };
+    const result = await runBudgetAttempts(runSettle, 'settle', reservation.id, reservation.period.day, settlementOptions.trace);
     const settlementCode = integerAt(result, 0);
     const dailyUsed = nonNegativeAt(result, 1);
     const monthlyUsed = nonNegativeAt(result, 2);
@@ -672,6 +708,7 @@ function createXPostBudget(options = {}) {
   async function withReturnedPosts(request = {}) {
     if (typeof request.execute !== 'function') throw new Error('X Post budget requires execute');
     const admission = await reserve(request);
+    request.trace?.('admission', { result: admission.allowed ? 'allowed' : admission.reason });
     if (!admission.allowed) {
       if (admission.reason !== 'pending_receipt') return admission;
       let receipt;
@@ -707,6 +744,7 @@ function createXPostBudget(options = {}) {
     try {
       result = await request.execute(admission, issueXPostBudgetAdmission());
     } catch (error) {
+      request.trace?.('settlement', { result: 'skipped_request_failed' });
       await releaseReceiptInflight(admission.reservation);
       if (error && typeof error === 'object') error.xPostBudgetStatus = admission.status;
       throw error;
@@ -726,6 +764,7 @@ function createXPostBudget(options = {}) {
       else if (body.data == null && Array.isArray(body.errors) && body.errors.length > 0) returnedPosts = 0;
     }
     if (returnedPosts == null || returnedPosts > admission.reservation.reservedPosts) {
+      request.trace?.('settlement', { result: 'unsettled_response' });
       await releaseReceiptInflight(admission.reservation);
       return {
         allowed: true,
@@ -745,8 +784,9 @@ function createXPostBudget(options = {}) {
       }
     }
     const settlement = await settle(admission.reservation, returnedPosts, receipt, {
-      discardReceipt: !responseOk,
+      discardReceipt: !responseOk, trace: request.trace,
     });
+    request.trace?.('settlement', { result: settlement.settled ? 'settled' : settlement.reason || 'failed', returnedPosts });
     if (!settlement.settled) await releaseReceiptInflight(admission.reservation);
     return {
       allowed: true,

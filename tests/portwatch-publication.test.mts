@@ -70,6 +70,8 @@ function runProducer(input: Record<string, any>, mode = 'complete', now = NOW, c
     if (corruptRaw !== undefined) state.redis.set('${PREFIX}' + countries[0][1], corruptRaw);
     const currentDate = mode === 'moving'
       ? new RealDate(now - 86400000).toISOString().slice(0, 10) : '2026-09-09';
+    const EXPORT_EDIT = now - 3600000;
+    const exportDate = mode === 'export-trailing-older' ? '2026-09-01' : '2026-09-09';
     const requests = [];
     const activityCountries = new Set();
     globalThis.fetch = async (url, init) => {
@@ -113,7 +115,34 @@ function runProducer(input: Record<string, any>, mode = 'complete', now = NOW, c
         return state.fetchImpl(url, init);
       }
       if (!u.hostname.endsWith('arcgis.com')) throw new Error('Unexpected URL: ' + url);
+      // The Hub's CSV exports of the reference and activity layers. Absent
+      // unless the mode serves them, which leaves every other mode on queries.
+      if (u.hostname === 'hub.arcgis.com') {
+        if (!mode.startsWith('export-')) return new Response('not found', { status: 404 });
+        const isRefs = u.pathname.includes('acc668d199d1472abaaf2467133d4ca4');
+        if (mode === 'export-refs-trailing' && !isRefs) return new Response('not found', { status: 404 });
+        const day = (back) => new RealDate(RealDate.parse(exportDate) - back * 86400000).toISOString().slice(0, 10).replaceAll('-', '/');
+        const served = countries.filter((_, i) => !(mode === 'export-absent' && i === 5));
+        const lines = isRefs
+          ? ['portid,fullname,ISO3,lat,lon', ...countries.map(([iso3, iso2]) => iso2 + ',"Port, ' + iso2 + '",' + iso3 + ',1,2'),
+            ...(mode === 'export-port-missing' ? ['XX-2,"Second",' + countries[5][0] + ',1,2'] : [])]
+          : ['date,portid,portname,ISO3,portcalls_tanker,import_tanker,export_tanker', ...served.flatMap(([iso3, iso2]) =>
+            Array.from({ length: 61 }, (_, back) => 60 - back).map((back) => [day(back), iso2, '"Port, ' + iso2 + '"', iso3, 1, 10, 20].join(',')))];
+        const csv = '\\uFEFF' + lines.join('\\r\\n') + '\\r\\n';
+        return new Response(csv, { headers: { ...(mode === 'export-no-length' ? {} : { 'content-length': String(new TextEncoder().encode(csv).length) }), 'x-amz-meta-contentlastmodified': new RealDate(EXPORT_EDIT).toISOString() } });
+      }
+      if (mode.startsWith('export-') && !u.pathname.endsWith('/query')) {
+        return Response.json({
+          fields: [{ name: 'date', type: 'esriFieldTypeDateOnly' }],
+          editingInfo: { dataLastEditDate: EXPORT_EDIT + (mode.startsWith('export-trailing') || mode === 'export-refs-trailing' ? 60000 : 0) },
+        });
+      }
       requests.push(u.search);
+      if (mode === 'export-absent' && u.searchParams.has('returnCountOnly')) return Response.json({ count: 0 });
+      const exportQueryable = mode === 'export-port-missing' || (mode === 'export-refs-trailing' && !u.pathname.includes('PortWatch_ports_database')) || (mode.startsWith('export-trailing') && u.pathname.includes('PortWatch_ports_database'));
+      if (mode.startsWith('export-') && !exportQueryable) {
+        return Response.json({ error: { code: 429, message: 'Unable to perform query. Too many requests.' } });
+      }
       if (!u.pathname.endsWith('/query')) return Response.json({ fields: [{ name: 'date', type: 'esriFieldTypeDateOnly' }] });
       const offset = Number(u.searchParams.get('resultOffset'));
       if (u.pathname.includes('PortWatch_ports_database')) {
@@ -149,7 +178,9 @@ function runProducer(input: Record<string, any>, mode = 'complete', now = NOW, c
         if (offset > 0) return Response.json({ features: [], exceededTransferLimit: true });
         return Response.json({ features: [{ attributes: { portid: iso2, date: '2026-09-09', portcalls_tanker: 99 } }], exceededTransferLimit: true });
       }
-      return Response.json({ features: [{ attributes: { portid: iso2, ISO3: iso3, date: where.includes('<=') ? new RealDate(now - 40 * 86400000).toISOString().slice(0, 10) : currentDate, portcalls_tanker: 1, import_tanker: 0, export_tanker: 0 } }], exceededTransferLimit: false });
+      const newPort = mode === 'export-refs-trailing' && iso3 === countries[0][0]
+        ? [{ attributes: { portid: 'new-port', ISO3: iso3, date: currentDate, portcalls_tanker: 9 } }] : [];
+      return Response.json({ features: [...newPort, { attributes: { portid: iso2, ISO3: iso3, date: where.includes('<=') ? new RealDate(now - 40 * 86400000).toISOString().slice(0, 10) : currentDate, portcalls_tanker: 1, import_tanker: 0, export_tanker: 0 } }], exceededTransferLimit: false });
     };
     const producer = await import('./scripts/seed-portwatch-port-activity.mjs');
     let error = null;
@@ -840,6 +871,98 @@ test('failure history exempts only the member that carries it, not its batch', a
   const result = await runProducer(input, 'invalid-query');
   assert.match(result.logs, /CIRCUIT-BREAKER: \d+% of batch 1 rejected as invalid_query/);
   assert.match(result.logs, /Skipping remaining \d+ batches/);
+});
+
+// 2026-12-14: IMF's shared ArcGIS query quota stayed spent, so every query
+// (reference pages, max-date preflights, activity pages) answered 429 and the
+// 2026-12-15 00:00Z run died on its first reference page. The Hub's CSV exports
+// of the same layers are files, not queries, and kept answering.
+test('a spent query quota still publishes every country from the Hub exports', async () => {
+  const input = fixtures();
+  input[`${PREFIX}${countries[3][1]}`].refreshFailure = { code: 'rate_limited', consecutiveFailures: 2, lastAttemptAt: NOW - DAY / 2 };
+  const result = await runProducer(input, 'export-current');
+
+  assert.equal(result.error, null);
+  assert.equal(result.publishBlocked, false);
+  assert.deepEqual(result.requests, [], 'a current export costs no query');
+  assert.equal(result.redis[CANONICAL].length, 174);
+  const payload = result.redis[`${PREFIX}${countries[3][1]}`];
+  assert.equal(payload.refreshFailure, undefined);
+  assert.equal(payload.asof, '2026-09-09');
+  assert.equal(payload.cacheWrittenAt, NOW);
+  // Days 0-29 are the current window, 30-59 the previous one, and 60 is outside
+  // both: the same bounds the two windowed queries use.
+  assert.deepEqual(payload.ports.map((p: any) => [p.portId, p.portName, p.lat, p.lon, p.tankerCalls30d, p.prevTankerCalls30d, p.importTankerTonnes30d, p.exportTankerTonnes30d]),
+    [[countries[3][1], `Port, ${countries[3][1]}`, 1, 2, 30, 30, 300, 600]]);
+  assert.equal(health(result.redis).status, 'OK');
+});
+
+// fetch() rejects a short body only against a declared length, so without one a
+// cut reference file would publish its missing ports at 0,0.
+test('an export that does not declare its length is not used', async () => {
+  const result = await runProducer(fixtures(), 'export-no-length');
+
+  assert.equal(result.publishBlocked, true);
+  assert.match(result.logs, /Hub reference export unusable \(no Content-Length\)/);
+  assert.ok(result.requests.length > 0);
+});
+
+test('a reference export that trails the layer never publishes a port at 0,0', async () => {
+  const input = fixtures();
+  const [, unlisted] = countries[0];
+  for (const [, code] of countries) input[`${PREFIX}${code}`].cacheWrittenAt = NOW - DAY;
+  input[`${PREFIX}${unlisted}`].refreshAttemptedAt = 1;
+  const result = await runProducer(input, 'export-refs-trailing');
+
+  assert.match(result.logs, /using the Hub reference export/);
+  assert.deepEqual(result.redis[`${PREFIX}${unlisted}`].ports, input[`${PREFIX}${unlisted}`].ports, 'last-good is kept');
+  assert.deepEqual(result.redis[META].coverage.refreshFailures, [{ iso2: unlisted, code: 'incomplete_page' }]);
+  const refreshed = countries.filter(([, code]) => result.redis[`${PREFIX}${code}`].cacheWrittenAt === NOW);
+  assert.equal(refreshed.length, 29, 'the other queried countries still refresh');
+});
+
+test('an export that trails the layer recovers only the countries whose queries failed', async () => {
+  const input = fixtures();
+  for (const [, code] of countries) input[`${PREFIX}${code}`].cacheWrittenAt = NOW - DAY;
+  const result = await runProducer(input, 'export-trailing');
+
+  assert.ok(result.requests.length > 0, 'a newer layer is queried first');
+  assert.equal(result.error, null);
+  assert.equal(result.publishBlocked, false, result.logs);
+  const refreshed = countries.filter(([, code]) => result.redis[`${PREFIX}${code}`].cacheWrittenAt === NOW);
+  assert.equal(refreshed.length, 30, 'deferred countries keep their place in the rotation');
+  assert.equal(result.redis[META].coverage.refreshFailures.length, 0);
+});
+
+test('an export older than the stored observation never replaces it', async () => {
+  const input = fixtures();
+  for (const [, code] of countries) input[`${PREFIX}${code}`].cacheWrittenAt = NOW - DAY;
+  const result = await runProducer(input, 'export-trailing-older');
+
+  assert.equal(result.publishBlocked, true);
+  for (const [, code] of countries) {
+    assert.equal(result.redis[`${PREFIX}${code}`].asof, input[`${PREFIX}${code}`].asof);
+    assert.deepEqual(result.redis[`${PREFIX}${code}`].ports, input[`${PREFIX}${code}`].ports);
+  }
+});
+
+test('a country missing a reference port in the export is queried instead', async () => {
+  const result = await runProducer(fixtures(), 'export-port-missing');
+
+  assert.equal(result.error, null);
+  assert.ok(result.requests.length > 0);
+  const asked = new Set(result.requests.map((search: string) => new URLSearchParams(search).get('where')?.match(/ISO3='(\w+)'/)?.[1]));
+  assert.deepEqual([...asked], [countries[5][0]]);
+  assert.equal(result.redis[CANONICAL].length, 174);
+});
+
+test('a country with no rows in the export is still excluded as source-absent', async () => {
+  const result = await runProducer(fixtures(), 'export-absent');
+
+  assert.equal(result.error, null);
+  assert.equal(result.publishBlocked, false, result.logs);
+  assert.deepEqual(result.redis[CANONICAL].includes(countries[5][1]), false);
+  assert.equal(result.redis[CANONICAL].length, 173);
 });
 
 });

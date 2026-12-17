@@ -11,10 +11,11 @@ vi.mock('@/components/Panel', () => ({ Panel: class {
   setSafeContent(value: unknown) { this.content.innerHTML = String(value); }
   setDataBadge() {}
 } }));
-vi.mock('@/services/i18n', () => ({ t: (key: string) => key }));
+vi.mock('@/services/i18n', () => ({ t: (key: string) => key, getLocale: vi.fn() }));
 
 import { EconomicPanel } from '@/components/EconomicPanel';
 import { toFredSeries } from '@/services/economic/fred-series';
+import { getLocale } from '@/services/i18n';
 
 type BatchResults = Parameters<typeof toFredSeries>[0];
 
@@ -38,16 +39,12 @@ beforeEach(() => {
   document.body.replaceChildren();
 });
 
-// The panel formats numbers in the runtime's default locale; pin it per case.
 describe.each([
   { locale: 'en-US', m2: '22.4', m2Fall: '22.3', m2Change: '0.1', walcl: '6,741.5', walclChange: '17.4', unrate: '4.3', unrateChange: '0.1' },
   { locale: 'de-DE', m2: '22,4', m2Fall: '22,3', m2Change: '0,1', walcl: '6.741,5', walclChange: '17,4', unrate: '4,3', unrateChange: '0,1' },
-])('with the $locale default locale', (n) => {
+])('with the $locale dashboard locale', (n) => {
   beforeEach(() => {
-    const toLocaleString = Number.prototype.toLocaleString;
-    vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (this: number, locales, options) {
-      return toLocaleString.call(this, locales ?? n.locale, options);
-    });
+    vi.mocked(getLocale).mockReturnValue(n.locale);
   });
 
   it('shows M2 supply in trillions with the dollar sign first', () => {

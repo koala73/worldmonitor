@@ -93,11 +93,12 @@ import { debounce, getCircuitBreakerCooldownInfo } from '@/utils';
 import { addLocalDays, localCalendarDaysUntil, localYmd } from '@/utils/local-date';
 import { isFeatureAvailable, isFeatureEnabled } from '@/services/runtime-config';
 import { hasPremiumAccess } from '@/services/panel-gating';
-import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
+import { isDesktopRuntime } from '@/services/runtime';
 import { filterFeedsByLanguage } from '@/services/feed-language';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { t, getCurrentLanguage } from '@/services/i18n';
 import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
+import { isDegradedRateLimit, retryDegradedDigest } from '@/services/digest-retry';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
 import { CANONICAL_API_BASE, resolveDashboardApiFallbackUrl } from '../../shared/checkout-api-origin';
@@ -623,6 +624,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   destroy(): void {
+    clearTimeout(this.cableHealthExpiry);
     this.newsLoadGeneration += 1;
     this.geoEarthquakeGeneration += 1;
     this.geoProtestGeneration += 1;
@@ -749,10 +751,10 @@ export class DataLoaderManager implements AppModule {
     if (cached && now - cached.at < this.crossEditionDigestTtlMs) return cached.promise;
     const promise = (async (): Promise<ListFeedDigestResponse | null> => {
       try {
-        const resp = await publicRpcFetch(
-          toApiUrl(`/api/news/v1/list-feed-digest?variant=${encodeURIComponent(edition)}&lang=${encodeURIComponent(language)}`),
-          { signal: AbortSignal.timeout(this.digestRequestTimeoutMs) },
-        );
+        const signal = AbortSignal.timeout(this.digestRequestTimeoutMs);
+        const url = newsDigestUrl(encodeURIComponent(edition), encodeURIComponent(language));
+        const read = () => publicRpcFetch(url, { signal });
+        const resp = await retryDegradedDigest(await read(), signal, read);
         if (!resp.ok) return null;
         const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
         const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== language);
@@ -889,6 +891,7 @@ export class DataLoaderManager implements AppModule {
     let deadline: AbortSignal | null = null;
     let phase: DigestFetchFailure['phase'] = 'before-headers';
     let cfRay: string | undefined;
+    let handledRateLimit = false;
     try {
       markLcpDebug('wm:data:feed-digest-start');
       // App.init may already have started this request (news-digest-prefetch.ts);
@@ -902,10 +905,37 @@ export class DataLoaderManager implements AppModule {
         ? resolveDashboardApiFallbackUrl(primaryUrl.slice(CANONICAL_API_BASE.length), isDesktopRuntime()) ?? primaryUrl
         : primaryUrl;
       deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs(url)));
-      const resp = await (adoptPrimedNewsDigest(url, deadline) ?? publicRpcFetch(url, { signal: deadline }));
+      const signal = deadline;
+      const read = () => publicRpcFetch(url, { signal });
+      const initial = await (adoptPrimedNewsDigest(url, signal) ?? read());
       phase = 'response';
-      const ray = resp.headers?.get?.('CF-Ray');
-      if (ray && /^[0-9a-f]{16}(?:-[a-z]{3})?$/i.test(ray)) cfRay = ray;
+      cfRay = digestCfRay(initial);
+      let resp = initial;
+      if (!firstFailure && isDegradedRateLimit(initial)) {
+        // Spend the one retry here, including for an adopted prefetch. A failed
+        // replay must not also trigger the generic 5xx/network retry below.
+        handledRateLimit = true;
+        if (this.digestBreaker.state === 'closed') {
+          try {
+            resp = await retryDegradedDigest(initial, signal, async () => {
+              if (isPageUnloading() || navigator.onLine === false || this.digestCacheKey() !== requestKey) return initial;
+              // Count a retry only once the wait and cancellation checks pass.
+              firstFailure = {
+                error: new DigestHttpError(initial), deadlineExpired: false,
+                phase: 'response', cfRay: digestCfRay(initial),
+              };
+              phase = 'before-headers';
+              cfRay = undefined;
+              return read();
+            });
+          } catch (err) {
+            // Deadline expiry during Retry-After still received the initial 503.
+            if (firstFailure || !signal.aborted) throw err;
+          }
+        }
+      }
+      phase = 'response';
+      cfRay = digestCfRay(resp);
       if (!resp.ok) throw new DigestHttpError(resp);
       const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
       const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== requestLanguage);
@@ -992,6 +1022,7 @@ export class DataLoaderManager implements AppModule {
       // timed out had mostly never reached the origin).
       if (
         !firstFailure
+        && !handledRateLimit
         && !fallback
         && currentKey === requestKey
         && this.digestBreaker.state === 'closed'
@@ -1034,7 +1065,7 @@ export class DataLoaderManager implements AppModule {
     // Sentry WORLDMONITOR-1D4: only a failure that left the panels empty is an
     // incident. Every other outcome had news on screen, so it is a rate to
     // watch, not an issue to triage: counted in analytics instead. Hosts the
-    // analytics tracker is disabled on (tech, commodity, energy, self-host)
+    // analytics tracker is disabled on (preview and self-hosted origins)
     // keep reporting those outcomes to Sentry, except for recovered empty digests.
     const outcome = digestFailureOutcome(fallback, retry);
     if (outcome !== 'empty' && isAnalyticsHost()) {
@@ -4827,16 +4858,26 @@ export class DataLoaderManager implements AppModule {
       const activity = await fetchCableActivity();
       this.ctx.map?.setCableActivity(activity.advisories, activity.repairShips);
       const itemCount = activity.advisories.length + activity.repairShips.length;
-      this.ctx.statusPanel?.updateFeed('CableOps', { status: 'ok', itemCount });
+      this.ctx.statusPanel?.updateFeed('CableOps', { status: activity.dataAvailable ? 'ok' : 'error', itemCount });
     } catch {
       this.ctx.statusPanel?.updateFeed('CableOps', { status: 'error' });
     }
   }
 
+  private cableHealthExpiry?: ReturnType<typeof setTimeout>;
+
   async loadCableHealth(): Promise<void> {
     try {
-      const { fetchCableHealth } = await import('@/services/cable-health');
+      const { fetchCableHealth, CABLE_HEALTH_MAX_AGE_MS } = await import('@/services/cable-health');
       const healthData = await fetchCableHealth();
+      if (this.ctx.isDestroyed) return;
+      clearTimeout(this.cableHealthExpiry);
+      const remaining = Date.parse(healthData.generatedAt) + CABLE_HEALTH_MAX_AGE_MS - Date.now();
+      this.cableHealthExpiry = setTimeout(() => {
+        this.ctx.map?.setCableHealth({});
+        this.ctx.statusPanel?.updateFeed('CableHealth', { status: 'error', itemCount: 0 });
+        if (this.ctx.mapLayers.cables) void this.loadCableHealth();
+      }, remaining);
       this.ctx.map?.setCableHealth(healthData.cables);
       const cableIds = Object.keys(healthData.cables);
       const faultCount = cableIds.filter((id) => healthData.cables[id]?.status === 'fault').length;
@@ -6239,6 +6280,11 @@ export class DataLoaderManager implements AppModule {
 }
 
 export type DigestFetchFailureKind = 'timeout' | 'http-5xx' | 'http-4xx' | 'empty-body' | 'network' | 'other';
+
+function digestCfRay(response: Response): string | undefined {
+  const ray = response.headers?.get?.('CF-Ray');
+  return ray && /^[0-9a-f]{16}(?:-[a-z]{3})?$/i.test(ray) ? ray : undefined;
+}
 
 interface DigestFetchFailure {
   error: unknown;

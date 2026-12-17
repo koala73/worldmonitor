@@ -984,6 +984,7 @@
       "withheldNote": "W 비공개",
       "productionCaption": "실제 생산량의 국가별 점유율입니다. 지도의 매장지 레이어는 자원이 있는 곳을, 이 표는 누가 채굴하거나 정제하는지를 보여줍니다.",
       "productionProLocked": "PRO로 업그레이드하여 생산 단계별 광산 및 정유소 국가 비중과 집중도(생산업체 집중도 지수)를 확인하세요.",
+      "navigationWarningsUnavailable": "항행 경보를 불러올 수 없습니다. AIS 및 통항 데이터 {{total}}/{{total}}곳, 전체 데이터 0곳. 경보 누락으로 점수가 낮아질 수 있습니다.",
       "partialTransitCoverage": "통과 데이터 미제공: {{names}}",
       "oilPipelinesUnavailable": "석유 파이프라인 데이터를 사용할 수 없습니다",
       "gasPipelinesUnavailable": "가스 파이프라인 데이터를 사용할 수 없습니다",
@@ -2762,6 +2763,9 @@
       "retrying": "재시도 중…",
       "dismiss": "닫기"
     },
+    "checkoutPendingBanner": {
+      "message": "결제를 확인할 수 없습니다. 결제를 승인하셨다면 플랜이 자동으로 시작됩니다. 승인하지 않으셨다면 다시 시도하세요."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "{{current}}단계 / {{total}}단계",
@@ -3695,7 +3699,11 @@
       "health": {
         "evidence": "상태 근거"
       },
-      "description": "국제 인터넷 트래픽을 전송하는 해저 통신 케이블. 이 광섬유 케이블은 글로벌 인터넷 연결의 근간을 형성하며 대륙 간 데이터의 95% 이상을 전송합니다."
+      "description": "국제 인터넷 트래픽을 전송하는 해저 통신 케이블. 이 광섬유 케이블은 글로벌 인터넷 연결의 근간을 형성하며 대륙 간 데이터의 95% 이상을 전송합니다.",
+      "history": "NGA가 마지막으로 보고한 활동",
+      "routeHistory": "경로 기록 · 케이블 미확인",
+      "routeNotice": "경로 공지 · 케이블 미확인",
+      "countryContext": "해당 국가의 통신 장애 · 원인 미확인"
     },
     "repairShip": {
       "note": "수리선 추적 결과 장애 현장으로의 활성 배치가 확인됩니다.",

@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { axisTicks } from '@/utils/chart-axis-ticks';
 import { getHydratedData } from '@/services/bootstrap';
@@ -264,7 +264,7 @@ export class MarketBreadthPanel extends Panel {
       <div style="padding:12px 0">
         <div style="margin-bottom:8px">${legend}</div>
         <div style="border-radius:var(--radius-sm);background:var(--overlay-subtle);padding:4px 0">${chart}</div>
-        ${d.updatedAt ? `<div style="text-align:right;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:4px">${escapeHtml(new Date(d.updatedAt).toLocaleString())}</div>` : ''}
+        ${d.updatedAt ? `<div style="text-align:right;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:4px">${escapeHtml(new Date(d.updatedAt).toLocaleString(getLocale()))}</div>` : ''}
       </div>`;
 
     this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'));

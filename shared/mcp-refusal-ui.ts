@@ -270,7 +270,7 @@ export function parseMcpToolRefusal(
 function formatResetTimestamp(resetsAt: string): string {
   const date = new Date(resetsAt);
   if (!Number.isFinite(date.getTime())) return '';
-  return `Resets ${date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`;
+  return `Resets ${date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`;
 }
 
 function eyebrowForReason(reason: string): { label: string; tone: 'warn' | 'alert' | 'neutral' } {

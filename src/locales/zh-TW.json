@@ -984,6 +984,7 @@
       "withheldNote": "W 表示資料隱去",
       "productionCaption": "各國在實際產量中的份額。地圖礦藏圖層顯示資源分佈，此表顯示由誰開採或冶煉。",
       "productionProLocked": "升級至PRO版本以獲取按階段分類的採礦和煉油廠國家份額及集中度（生產商集中度指數）。",
+      "navigationWarningsUnavailable": "無法獲取航行警告。{{total}}/{{total}} 處有 AIS 和通行資料，0 處資料完整。缺少警告可能導致評分降低。",
       "partialTransitCoverage": "過境資料不可用：{{names}}",
       "oilPipelinesUnavailable": "石油管道資料不可用",
       "gasPipelinesUnavailable": "天然氣管道資料不可用",
@@ -2762,6 +2763,9 @@
       "retrying": "重試中…",
       "dismiss": "關閉"
     },
+    "checkoutPendingBanner": {
+      "message": "我們無法確認您的付款。如果您已批准付款，您的套餐將自動開始。如果沒有，請重試。"
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "第 {{current}} 步，共 {{total}} 步",
@@ -3695,7 +3699,11 @@
       "health": {
         "evidence": "健康狀態證據"
       },
-      "description": "承載國際網際網路流量的海底電信電纜。這些光纖電纜構成了全球網際網路連線的骨幹，傳輸超過95%的洲際資料。"
+      "description": "承載國際網際網路流量的海底電信電纜。這些光纖電纜構成了全球網際網路連線的骨幹，傳輸超過95%的洲際資料。",
+      "history": "NGA 最近報告的活動",
+      "routeHistory": "線路歷史 · 尚未確認具體海纜",
+      "routeNotice": "線路公告 · 尚未確認具體海纜",
+      "countryContext": "境內網路中斷 · 原因未確認"
     },
     "repairShip": {
       "note": "維修船追蹤顯示正在向故障點進行活躍部署。",

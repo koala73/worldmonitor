@@ -984,6 +984,7 @@
       "withheldNote": "W nezveřejněno",
       "productionCaption": "Podíl každé země na skutečné produkci. Vrstva ložisek na mapě ukazuje, kde se surovina nachází; tato tabulka ukazuje, kdo ji těží nebo rafinuje.",
       "productionProLocked": "Upgrade na PRO pro podíly zemí dolů a rafinerií s koncentrací (index koncentrace producenta) podle stupně.",
+      "navigationWarningsUnavailable": "Navigační výstrahy nejsou dostupné. AIS a údaje o průjezdech pro {{total}}/{{total}}, úplné pokrytí pro 0. Chybějící výstrahy mohou snížit skóre.",
       "partialTransitCoverage": "{{names}} - údaje o tranzitu nejsou dostupné",
       "oilPipelinesUnavailable": "Data o ropovodech nejsou dostupná",
       "gasPipelinesUnavailable": "Data o plynovodech nejsou dostupná",
@@ -2819,6 +2820,9 @@
       "retrying": "Opakování…",
       "dismiss": "Zavřít"
     },
+    "checkoutPendingBanner": {
+      "message": "Vaši platbu se nepodařilo potvrdit. Pokud jste ji schválili, tarif se spustí automaticky. Pokud ne, zkuste to znovu."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Krok {{current}} z {{total}}",
@@ -3774,7 +3778,11 @@
       "health": {
         "evidence": "DŮKAZ O STAVU"
       },
-      "description": "Podmořský telekomunikační kabel přenášející mezinárodní internetový provoz. Tyto optické kabely tvoří páteř globální internetové konektivity a přenášejí přes 95 % mezikontinentálních dat."
+      "description": "Podmořský telekomunikační kabel přenášející mezinárodní internetový provoz. Tyto optické kabely tvoří páteř globální internetové konektivity a přenášejí přes 95 % mezikontinentálních dat.",
+      "history": "Poslední známá aktivita podle NGA",
+      "routeHistory": "Historie trasy · Kabel nepotvrzen",
+      "routeNotice": "Oznámení o trase · Kabel nepotvrzen",
+      "countryContext": "Výpadek v zemi · Příčina nepotvrzena"
     },
     "repairShip": {
       "note": "Sledování opravárenského plavidla ukazuje aktivní nasazení k místu poruchy.",

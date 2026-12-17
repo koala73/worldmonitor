@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { ensureHydrated } from '@/services/bootstrap';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
@@ -96,7 +96,7 @@ export class GroceryBasketPanel extends Panel {
       wowSummary = `<div class="bm-wow-summary">Basket avg: <span class="${cls}">${sign}${Math.abs(avg).toFixed(1)}% WoW</span></div>`;
     }
 
-    const updatedAt = data.fetchedAt ? new Date(data.fetchedAt).toLocaleDateString() : '';
+    const updatedAt = data.fetchedAt ? new Date(data.fetchedAt).toLocaleDateString(getLocale()) : '';
     const coverageNote = normalized
       ? 'Rankings and WoW use full baskets.'
       : 'Awaiting standardized basket prices.';

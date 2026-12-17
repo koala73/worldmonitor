@@ -44,6 +44,7 @@ vi.mock('@/services/analysis-worker', () => ({
 
 await import('@/app/data-loader');
 const { INTEL_SOURCES } = await import('@/config/feeds');
+const { primeNewsDigest, resetPrimedNewsDigestForTests } = await import('@/services/news-digest-prefetch');
 
 interface SelectedNewsDigest {
   digest: ListFeedDigestResponse;
@@ -688,10 +689,18 @@ describe('digest coverage follows the selected browser response', () => {
 
     it('knows which hosts the analytics tracker runs on', async () => {
       const actual = await vi.importActual<typeof import('@/services/analytics')>('@/services/analytics');
-      for (const host of ['worldmonitor.app', 'www.worldmonitor.app', 'happy.worldmonitor.app', 'finance.worldmonitor.app']) {
+      for (const host of [
+        'worldmonitor.app',
+        'www.worldmonitor.app',
+        'tech.worldmonitor.app',
+        'finance.worldmonitor.app',
+        'commodity.worldmonitor.app',
+        'happy.worldmonitor.app',
+        'energy.worldmonitor.app',
+      ]) {
         expect(actual.isAnalyticsHost(host), host).toBe(true);
       }
-      for (const host of ['tech.worldmonitor.app', 'commodity.worldmonitor.app', 'energy.worldmonitor.app', 'self-host.example', '']) {
+      for (const host of ['self-host.example', 'localhost', '']) {
         expect(actual.isAnalyticsHost(host), host).toBe(false);
       }
     });
@@ -915,6 +924,147 @@ describe('digest coverage follows the selected browser response', () => {
           expect(retry![1]?.signal).not.toBe(first![1]?.signal);
         } finally {
           vi.unstubAllGlobals();
+        }
+      });
+
+      it.each([200, 503])('waits five seconds for a degraded limiter and stops after the retry returns %i', async (status) => {
+        const { internal } = await makeLoader();
+        const degraded = (ray: string) => new Response(null, {
+          status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5', 'CF-Ray': ray },
+        });
+        const fresh = digest('complete', 3);
+        const fetch = vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(degraded('0123456789abcdef-LHR'))
+          .mockResolvedValueOnce(status === 200 ? Response.json(fresh) : degraded('fedcba9876543210-IAD'));
+        vi.useFakeTimers();
+        try {
+          const pending = internal.tryFetchDigest();
+          await vi.advanceTimersByTimeAsync(4999);
+          expect(fetch).toHaveBeenCalledTimes(1);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(await pending).toEqual(status === 200 ? { digest: fresh, servedStale: false } : null);
+          expect(fetch).toHaveBeenCalledTimes(2);
+          expect(fetch.mock.calls[1]![0]).toBe(fetch.mock.calls[0]![0]);
+          expect(fetch.mock.calls[1]![1]?.credentials).toBe('omit');
+          if (status === 200) {
+            expect(mocks.track).toHaveBeenCalledWith('news-digest-degraded', expect.objectContaining({
+              outcome: 'recovered', failure: 'http-5xx',
+            }));
+          } else {
+            expect(captured()[0]!.ctx.tags).toMatchObject({
+              'digest.retry': 'failed', 'digest.retry.failure': 'http-5xx',
+            });
+            expect(captured()[0]!.ctx.extra).toMatchObject({
+              cfRay: '0123456789abcdef-LHR', retryCfRay: 'fedcba9876543210-IAD',
+            });
+          }
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('does not replay a degraded digest after a language switch during Retry-After', async () => {
+        const { internal } = await makeLoader();
+        const fetch = vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, {
+          status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' },
+        }));
+        vi.useFakeTimers();
+        try {
+          const pending = internal.tryFetchDigest();
+          await vi.advanceTimersByTimeAsync(100);
+          mocks.getCurrentLanguage.mockReturnValue('fr');
+          await vi.advanceTimersByTimeAsync(4900);
+          await pending;
+          expect(fetch).toHaveBeenCalledTimes(1);
+          expect(captured()[0]!.ctx.tags).toMatchObject({ 'digest.retry': 'none' });
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('preserves the initial degraded 503 telemetry when the deadline expires during Retry-After', async () => {
+        const { internal } = await makeLoader();
+        const fetch = vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, {
+          status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5', 'CF-Ray': '0123456789abcdef-LHR' },
+        }));
+        vi.useFakeTimers();
+        const controller = new AbortController();
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementationOnce(() => {
+          setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), 2000);
+          return controller.signal;
+        });
+        try {
+          const pending = internal.tryFetchDigest();
+          await vi.advanceTimersByTimeAsync(2000);
+          expect(await pending).toBeNull();
+          expect(fetch).toHaveBeenCalledTimes(1);
+          expect(captured()[0]!.ctx.tags).toMatchObject({
+            'digest.failure': 'http-5xx',
+            'digest.phase': 'response',
+            'digest.status': '503',
+            'digest.retry': 'none',
+          });
+          expect(captured()[0]!.ctx.extra).toMatchObject({ cfRay: '0123456789abcdef-LHR' });
+        } finally {
+          timeout.mockRestore();
+          vi.useRealTimers();
+        }
+      });
+
+      it('retries an adopted primed digest once after Retry-After on a degraded 503', async () => {
+        const { internal } = await makeLoader();
+        const fresh = digest('complete', 3);
+        const fetch = vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(new Response(null, {
+            status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5', 'CF-Ray': '0123456789abcdef-LHR' },
+          }))
+          .mockResolvedValueOnce(Response.json(fresh));
+        vi.useFakeTimers();
+        try {
+          primeNewsDigest();
+          expect(fetch).toHaveBeenCalledTimes(1);
+          const pending = internal.tryFetchDigest();
+          await vi.advanceTimersByTimeAsync(4999);
+          expect(fetch).toHaveBeenCalledTimes(1);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(await pending).toEqual({ digest: fresh, servedStale: false });
+          expect(fetch).toHaveBeenCalledTimes(2);
+          expect(fetch.mock.calls[1]![0]).toBe(fetch.mock.calls[0]![0]);
+          expect(fetch.mock.calls[1]![1]?.credentials).toBe('omit');
+          expect(mocks.track).toHaveBeenCalledWith('news-digest-degraded', expect.objectContaining({
+            outcome: 'recovered', failure: 'http-5xx',
+          }));
+        } finally {
+          resetPrimedNewsDigestForTests();
+          vi.useRealTimers();
+        }
+      });
+
+      it('retries a cross-edition digest once after Retry-After on a degraded 503', async () => {
+        const { internal } = await makeLoader();
+        const fresh = digest('complete', 3);
+        const fetch = vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(new Response(null, {
+            status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' },
+          }))
+          .mockResolvedValueOnce(Response.json(fresh));
+        vi.useFakeTimers();
+        try {
+          const pending = internal.fetchEditionDigest('tech', 'en');
+          await vi.advanceTimersByTimeAsync(4999);
+          expect(fetch).toHaveBeenCalledTimes(1);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(await pending).toEqual(fresh);
+          expect(fetch).toHaveBeenCalledTimes(2);
+          const url = new URL(String(fetch.mock.calls[0]![0]), 'https://worldmonitor.app');
+          expect(url.pathname).toBe('/api/news/v1/list-feed-digest');
+          expect(url.searchParams.get('variant')).toBe('tech');
+          expect(url.searchParams.get('lang')).toBe('en');
+          expect(url.searchParams.get('public')).toBe('1');
+          expect(fetch.mock.calls[1]![0]).toBe(fetch.mock.calls[0]![0]);
+          expect(fetch.mock.calls[1]![1]?.credentials).toBe('omit');
+        } finally {
+          vi.useRealTimers();
         }
       });
 

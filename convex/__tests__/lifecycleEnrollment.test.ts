@@ -4,6 +4,7 @@ import schema from "../schema";
 import { api } from "../_generated/api";
 import {
   assignLifecycleCohort,
+  D0_SESSION_WINDOW_MS,
   isLifecycleSendingEnabled,
   LIFECYCLE_EMAILS_ENABLED_ENV,
   LIFECYCLE_HARD_FLOOR_MS,
@@ -68,7 +69,7 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
     expect(holdoutCount).toBeLessThanOrEqual(250);
   });
 
-  test("ensureRecord insert synchronously enrolls treatment account, stamps emailVerifiedAt, and makes D0 eligible immediately", async () => {
+  test("ensureRecord insert synchronously enrolls treatment account, stamps emailVerifiedAt, and makes the D0 follow prompt eligible immediately", async () => {
     const t = convexTest(schema, modules);
     const treatmentUserId = await findUserIdForCohort("treatment", "user_treat");
     const authed = t.withIdentity({
@@ -97,12 +98,20 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
 
     const d0State = await authed.query(api.lifecycle.enrollment.getD0LifecycleState, {});
     expect(d0State).toEqual({
-      eligible: false,
+      followPromptEligible: true,
       cohort: "treatment",
       d0ShownAt: null,
       d0Action: null,
+      followedCountries: [],
+      followedBeats: [],
       emailVerified: true,
     });
+    // Bundles from before this field open a trial offer on `eligible`. It must
+    // stay absent, because the server refuses a Day-0 trial.
+    expect(d0State).not.toHaveProperty("eligible");
+    await expect(
+      authed.mutation(api.digestTrials.startDigestTrial, { source: "d0" }),
+    ).rejects.toThrow(/TRIAL_DAY0_DEFERRED/);
 
     // Repeat ensureRecord inside the 5-minute window remains read-only (no OCC writes)
     vi.setSystemTime(POST_LAUNCH_NOW + 30_000);
@@ -112,10 +121,10 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
     });
     expect(repeatRes).toEqual({ ok: true, action: "unchanged" });
 
-    // Marking D0 shown transitions eligible -> false; action records trial_started and preserves it across dismiss
+    // Marking D0 shown ends eligibility; action records trial_started and preserves it across dismiss
     const shownRes = await authed.mutation(api.lifecycle.enrollment.markD0Shown, {});
     expect(shownRes).toEqual({ ok: true, d0ShownAt: POST_LAUNCH_NOW + 30_000 });
-    expect((await authed.query(api.lifecycle.enrollment.getD0LifecycleState, {})).eligible).toBe(false);
+    expect((await authed.query(api.lifecycle.enrollment.getD0LifecycleState, {})).followPromptEligible).toBe(false);
 
     await authed.mutation(api.lifecycle.enrollment.markD0Action, { action: "trial_started" });
     await authed.mutation(api.lifecycle.enrollment.markD0Action, { action: "dismissed" });
@@ -181,8 +190,82 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
     expect(enrollment?.cohort).toBe("holdout");
 
     const d0State = await authed.query(api.lifecycle.enrollment.getD0LifecycleState, {});
-    expect(d0State.eligible).toBe(false);
+    expect(d0State.followPromptEligible).toBe(false);
     expect(d0State.cohort).toBe("holdout");
+
+    // Same account, same moment: only the cohort keeps the prompt closed.
+    await t.run((ctx) => ctx.db.patch(enrollment!._id, { cohort: "treatment" }));
+    expect(
+      (await authed.query(api.lifecycle.enrollment.getD0LifecycleState, {})).followPromptEligible,
+    ).toBe(true);
+  });
+
+  test("the D0 follow prompt reports existing follows, and closes after the first day or once the account has Pro", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await findUserIdForCohort("treatment", "user_d0_window");
+    const authed = t.withIdentity({
+      subject: userId,
+      tokenIdentifier: `clerk|${userId}`,
+      email: "window@worldmonitor.test",
+      emailVerified: true,
+    });
+    await authed.mutation(api.users.ensureRecord, { localeTag: "en-US", localePrimary: "en" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("followedCountries", { userId, country: "JP", addedAt: POST_LAUNCH_NOW });
+      await ctx.db.insert("followedBeats", { userId, beats: ["shipping"], updatedAt: POST_LAUNCH_NOW });
+    });
+    const read = () => authed.query(api.lifecycle.enrollment.getD0LifecycleState, {});
+
+    vi.setSystemTime(POST_LAUNCH_NOW + D0_SESSION_WINDOW_MS);
+    expect(await read()).toMatchObject({
+      followPromptEligible: true,
+      followedCountries: ["JP"],
+      followedBeats: ["shipping"],
+    });
+
+    vi.setSystemTime(POST_LAUNCH_NOW + D0_SESSION_WINDOW_MS + 1);
+    expect((await read()).followPromptEligible).toBe(false);
+
+    vi.setSystemTime(POST_LAUNCH_NOW + 60_000);
+    expect((await read()).followPromptEligible).toBe(true);
+    await t.run((ctx) =>
+      ctx.db.insert("customers", {
+        userId,
+        email: "window@worldmonitor.test",
+        normalizedEmail: "window@worldmonitor.test",
+        createdAt: POST_LAUNCH_NOW,
+        updatedAt: POST_LAUNCH_NOW,
+      }),
+    );
+    expect((await read()).followPromptEligible).toBe(false);
+  });
+
+  test("country_followed is recorded with the shown and dismissed times and survives a later dismiss", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await findUserIdForCohort("treatment", "user_country_d0");
+    const authed = t.withIdentity({
+      subject: userId,
+      tokenIdentifier: `clerk|${userId}`,
+      email: "country@worldmonitor.test",
+      emailVerified: true,
+    });
+    await authed.mutation(api.users.ensureRecord, { localeTag: "en-US", localePrimary: "en" });
+    await authed.mutation(api.lifecycle.enrollment.markD0Shown, {});
+    vi.setSystemTime(POST_LAUNCH_NOW + 5_000);
+    await authed.mutation(api.lifecycle.enrollment.markD0Action, { action: "country_followed" });
+    vi.setSystemTime(POST_LAUNCH_NOW + 9_000);
+    await authed.mutation(api.lifecycle.enrollment.markD0Action, { action: "dismissed" });
+    const row = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first(),
+    );
+    expect(row).toMatchObject({
+      d0ShownAt: POST_LAUNCH_NOW,
+      d0Action: "country_followed",
+      d0DismissedAt: POST_LAUNCH_NOW + 9_000,
+    });
   });
 
   test("when rollout gate is off or before launch floor, ensureRecord creates no enrollment and D0 is ineligible", async () => {
@@ -210,7 +293,7 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
     expect(enrollment).toBeNull();
 
     const d0State = await authed.query(api.lifecycle.enrollment.getD0LifecycleState, {});
-    expect(d0State.eligible).toBe(false);
+    expect(d0State.followPromptEligible).toBe(false);
   });
 
   test("unverified signup leaves emailVerifiedAt unset; deleting account is write-fenced", async () => {
@@ -249,7 +332,7 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
       });
     });
 
-    expect((await authed.query(api.lifecycle.enrollment.getD0LifecycleState, {})).eligible).toBe(false);
+    expect((await authed.query(api.lifecycle.enrollment.getD0LifecycleState, {})).followPromptEligible).toBe(false);
     await expect(authed.mutation(api.lifecycle.enrollment.markD0Shown, {})).rejects.toThrow();
     await expect(
       authed.mutation(api.lifecycle.enrollment.markD0Action, { action: "country_followed" }),
@@ -399,7 +482,7 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
       api.lifecycle.enrollment.getD0LifecycleState,
       {},
     );
-    expect(d0WithOmitted.eligible).toBe(false);
+    expect(d0WithOmitted.followPromptEligible).toBe(true);
     expect(d0WithOmitted.emailVerified).toBe(true);
 
     // 3. Explicit `emailVerified: false` still fails closed on D0 state and clears stamp

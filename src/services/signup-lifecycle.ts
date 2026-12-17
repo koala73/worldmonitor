@@ -14,10 +14,12 @@ const AUTH_WAIT_MS = 8_000;
 export type LifecycleD0Action = 'trial_started' | 'country_followed' | 'beat_followed' | 'dismissed';
 
 export interface D0LifecycleState {
-  eligible: boolean;
+  followPromptEligible: boolean;
   cohort: 'treatment' | 'holdout' | null;
   d0ShownAt: number | null;
   d0Action: LifecycleD0Action | null;
+  followedCountries: string[];
+  followedBeats: string[];
   emailVerified: boolean;
 }
 

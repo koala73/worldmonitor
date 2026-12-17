@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 167691
+    "raw": 168224
   },
   "chunks": {
     "agent-ref": {
@@ -43,7 +43,7 @@
       "files": 1
     },
     "main": {
-      "raw": 105583,
+      "raw": 105631,
       "files": 1
     },
     "safe-storage": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 18246,
+      "raw": 18731,
       "files": 1
     },
     "theme-manager": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1288873
+      "raw": 1299792
     },
     "chunks": {
       "App": {
-        "raw": 802197,
+        "raw": 802978,
         "files": 1
       },
       "ai-flow-settings": {
@@ -89,7 +89,7 @@
         "files": 1
       },
       "analytics": {
-        "raw": 59969,
+        "raw": 61258,
         "files": 1
       },
       "audience-profile": {
@@ -105,7 +105,7 @@
         "files": 1
       },
       "bootstrap": {
-        "raw": 32920,
+        "raw": 32936,
         "files": 1
       },
       "breakpoints": {
@@ -113,7 +113,7 @@
         "files": 1
       },
       "clerk": {
-        "raw": 24262,
+        "raw": 26447,
         "files": 1
       },
       "cloud-prefs-sync": {
@@ -141,7 +141,7 @@
         "files": 1
       },
       "feeds-meta": {
-        "raw": 59664,
+        "raw": 59956,
         "files": 1
       },
       "geo-convergence-lazy": {
@@ -153,7 +153,7 @@
         "files": 1
       },
       "i18n": {
-        "raw": 59676,
+        "raw": 59650,
         "files": 1
       },
       "i18n-url": {
@@ -161,8 +161,8 @@
         "files": 1
       },
       "index": {
-        "raw": 2028,
-        "files": 1
+        "raw": 8319,
+        "files": 2
       },
       "layout-batch": {
         "raw": 988,
@@ -225,7 +225,7 @@
         "files": 1
       },
       "tab-store": {
-        "raw": 15603,
+        "raw": 15667,
         "files": 1
       },
       "tauri-bridge": {
@@ -241,7 +241,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 29307,
+        "raw": 29334,
         "files": 1
       }
     }

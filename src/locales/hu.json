@@ -1095,6 +1095,7 @@
       "withheldNote": "W nem közölt",
       "productionCaption": "Az egyes országok részesedése a tényleges termelésből. A térkép lelőhelyrétege a nyersanyag helyét mutatja; ez a táblázat azt, hogy ki bányássza vagy finomítja.",
       "productionProLocked": "Frissítsen PRO-ra az erőmű- és finomítóország-részesedésekhez koncentrációval (szállítói koncentrációs index) szakaszonként.",
+      "navigationWarningsUnavailable": "A navigációs figyelmeztetések nem érhetők el. AIS- és áthaladási adatok: {{total}}/{{total}}, teljes lefedettség: 0. A hiányzó figyelmeztetések csökkenthetik a pontszámokat.",
       "partialTransitCoverage": "{{names}} tranzitadatai nem érhetők el",
       "oilPipelinesUnavailable": "Olajvezeték-adatok nem érhetők el",
       "gasPipelinesUnavailable": "Gázvezeték-adatok nem érhetők el",
@@ -2850,6 +2851,9 @@
       "retrying": "Újrapróbálás…",
       "dismiss": "Eltüntetés"
     },
+    "checkoutPendingBanner": {
+      "message": "Nem tudtuk megerősíteni a fizetést. Ha jóváhagyta, az előfizetés automatikusan elindul. Ha nem, próbálja újra."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "{{current}}. lépés / {{total}}",
@@ -3793,7 +3797,11 @@
       "health": {
         "evidence": "EGÉSZSÉGÜGYI BIZONYÍTÉK"
       },
-      "description": "Tengeralatti telekommunikációs kábel a nemzetközi internet forgalom szállítására. Ezek a száloptikai kábelek a globális internetkapcsolat gerincét képezik, az interkontinentális adatok 95%-át továbbítják."
+      "description": "Tengeralatti telekommunikációs kábel a nemzetközi internet forgalom szállítására. Ezek a száloptikai kábelek a globális internetkapcsolat gerincét képezik, az interkontinentális adatok 95%-át továbbítják.",
+      "history": "Az NGA által legutóbb jelentett tevékenység",
+      "routeHistory": "Útvonal előzményei · A kábel nem igazolt",
+      "routeNotice": "Útvonalértesítés · A kábel nem igazolt",
+      "countryContext": "Országon belüli zavar · Az ok nem igazolt"
     },
     "repairShip": {
       "note": "A javítóhajó követésből aktív bevetés látható a hibahely felé.",

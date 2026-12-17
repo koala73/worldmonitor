@@ -54,7 +54,7 @@ describe('/monitor-the-situation/ build', () => {
   it('publishes the page at its canonical URL with one live section per registry entry', () => {
     assert.match(html, /<link rel="canonical" href="https:\/\/www\.worldmonitor\.app\/monitor-the-situation\/">/);
     assert.match(html, /<h1>Monitor the situation with World Monitor<\/h1>/);
-    assert.match(html, /<title>Monitor the Situation: World Monitor Live Conflict Board<\/title>/);
+    assert.match(html, /<title>Monitor the Situation: Live Conflict Board \| World Monitor<\/title>/);
     const hubRows = buildChokepointHubRows(data.chokepoints, data.livePulse);
     for (const section of SITUATION_SECTIONS) {
       const rendered = sectionOf(html, section);

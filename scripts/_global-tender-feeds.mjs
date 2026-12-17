@@ -154,14 +154,45 @@ export async function fetchKenya({ now = Date.now(), fetchJsonFn } = {}) {
 // eTenders drops roughly one TCP connect in twenty from Railway and answers an
 // occasional HTTP 500; the next request succeeds. The reader's deadline clamps
 // every retry, and a Retry-After that cannot fit, to the 75s request budget.
+const SOUTH_AFRICA_NOTICE = { source: 'south-africa-etenders', countryCode: 'ZA', region: 'Africa',
+  noticeUrl: (release) => `https://www.etenders.gov.za/home/AdvertDetails/${encodeURIComponent(release.tender.id)}` };
+const SOUTH_AFRICA_API_URL = 'https://ocds-api.etenders.gov.za/api/OCDSReleases';
+// A single UTC day is empty on weekends and PageSize=20 kept only a fifth of
+// a weekday. Read a wider window and page until the record cap is reached or
+// the upstream has no next page.
+const SOUTH_AFRICA_WINDOW_DAYS = 90;
+const SOUTH_AFRICA_MAX_PAGES = 5;
+const SOUTH_AFRICA_PAGE_SIZE = MAX_RECORDS;
+
 export async function fetchSouthAfrica({ now = Date.now(), fetchJsonFn } = {}) {
-  const source = 'south-africa-etenders';
+  const { source } = SOUTH_AFRICA_NOTICE;
   const read = reader(fetchJsonFn);
-  const payload = await read(urlWithParams('https://ocds-api.etenders.gov.za/api/OCDSReleases', {
-    PageNumber: 1, PageSize: 20, dateFrom: isoDay(now - DAY), dateTo: isoDay(now),
-  }), { maxRetries: 2 });
-  return finish(source, ocdsRecords(rows(payload?.releases, 'releases'), { source, countryCode: 'ZA', region: 'Africa',
-    noticeUrl: (release) => `https://www.etenders.gov.za/home/AdvertDetails/${encodeURIComponent(release.tender.id)}` }), now);
+  const releases = [];
+  let failure;
+  for (let page = 1; page <= SOUTH_AFRICA_MAX_PAGES; page += 1) {
+    let payload;
+    try {
+      payload = await read(urlWithParams(SOUTH_AFRICA_API_URL, {
+        PageNumber: page, PageSize: SOUTH_AFRICA_PAGE_SIZE,
+        dateFrom: isoDay(now - SOUTH_AFRICA_WINDOW_DAYS * DAY), dateTo: isoDay(now),
+      }), { maxRetries: 2 });
+    } catch (error) {
+      // Some releases make every page that holds them answer HTTP 500, retries
+      // included. Skip that page. Any other failure rejects the read, so the
+      // merge keeps last-good records instead of a partial page.
+      failure ??= error;
+      if (error?.status !== 500) throw failure;
+      continue;
+    }
+    const pageReleases = rows(payload?.releases, 'releases');
+    releases.push(...pageReleases);
+    const open = finish(source, ocdsRecords(releases, SOUTH_AFRICA_NOTICE), now).records;
+    if (open.length >= MAX_RECORDS || pageReleases.length < SOUTH_AFRICA_PAGE_SIZE
+      || (payload?.links && !payload.links.next)) break;
+  }
+  const result = finish(source, ocdsRecords(releases, SOUTH_AFRICA_NOTICE), now);
+  if (failure && !result.records.length) throw failure;
+  return result;
 }
 
 // Mercado Público answers failures with HTTP 200 and a { status, detail } body

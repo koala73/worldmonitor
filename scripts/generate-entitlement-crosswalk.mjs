@@ -158,6 +158,7 @@ const MAP = [
   [/:\/api\/news\/v1\/list-sent-alerts$/,                 { cap: 'notifications.channels' }],
   [/:\/api\/intelligence\/v1\/deduct-situation$/,         { cap: 'intel.deduction' }],
   [/:\/api\/intelligence\/v1\/(search-intel-history|get-intel-timeline|get-similar-events)$/, { cap: 'intel.memory' }],
+  [/:\/api\/incidents\/v1\/(list-incidents|list-incident-changes|get-incident-coverage)$/, { cap: 'intel.memory' }],
   // get-country-coverage (#7526) is the agent-facing sibling of the country
   // brief: same country-intelligence depth, same Pro tier, no UI of its own.
   // Grouped here rather than given a new user-facing capability label, which
@@ -297,6 +298,7 @@ const SITE_MAP = [
   [/widget-store/,                            { cap: 'widgets.custom' }], // NOTE: matches no current gate
   [/^api\/v2\/shipping\/webhooks\//, { exclude: 'consumer of shipping premium gate — preserves billing verification denial', preds: ['resolvePremiumCallerIdentity'] }],
   [/entitlements|entitlement-check|premium-check|pro-entitlement|billing|payments\//, { exclude: 'entitlement plumbing — resolves/propagates state, gates nothing itself' , preds: ['apiAccess','isCallerPremium','resolvePremiumCallerIdentity','tier','travelRiskAssessment'] }],
+  [/server\/worldmonitor\/incidents\/v1\/filters\.ts/, { cap: 'intel.memory', preds: ['tier'] }],
   [/UnifiedSettings|data-loader|http\.ts|apiPlanLimitUsage|mcpProTokens|gateway\.ts|shipping/, { exclude: 'consumer of a gate mapped elsewhere — renders or forwards, does not define' , preds: ['apiAccess','hasPremiumAccess','isCallerPremium','isProUser','mcpAccess','tier'] }],
 ];
 
@@ -394,6 +396,7 @@ const SITE_BASELINE = {
   "server/gateway.ts::apiAccess": 1,
   "server/gateway.ts::embedAccess": 1,
   "server/gateway.ts::tier": 5,
+  "server/worldmonitor/incidents/v1/filters.ts::tier": 1,
   "server/worldmonitor/intelligence/v1/deduct-situation.ts::isCallerPremium": 1,
   "server/worldmonitor/intelligence/v1/get-country-intel-brief.ts::isCallerPremium": 1,
   "server/worldmonitor/military/v1/list-military-bases.ts::tier": 1,

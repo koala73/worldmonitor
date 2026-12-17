@@ -84,32 +84,28 @@ export type {
 const UMAMI_SCRIPT_SRC = 'https://abacus.worldmonitor.app/script.js';
 const UMAMI_COLLECTOR_ENDPOINT = new URL('/api/send', UMAMI_SCRIPT_SRC).href;
 const UMAMI_WEBSITE_ID = 'e8800335-c853-46a8-8497-c993ed2f58bc';
-// data-domains is temporarily reduced to the worldmonitor.app hosts + happy
-// while upstream Umami issue #4183 (https://github.com/umami-software/umami/issues/4183)
-// is open — v3.1.0 has a race in prisma.sessionData.updateMany() that returns HTTP 500
-// from /api/send for 4-8% of requests across all listed hosts. Self-hosted Umami has no
-// fix tag yet (master since 2026-04-17 has 22 commits but none touch sessionData). The
-// tracker self-disables when the current hostname isn't in data-domains — the same
-// mechanism that keeps energy.worldmonitor.app silent. Restore tech, finance, and
-// commodity once #4183 ships in a tagged release.
+// data-domains allowlist for the self-hosted Umami tracker.
 //
 // www.worldmonitor.app MUST be listed alongside the apex (#4931): the apex 301s
 // to www in production, and the tracker's data-domains check is an EXACT
 // hostname match (`!domains.includes(hostname)` → disabled) — with only the
 // apex listed, every event from the canonical host was silently dropped.
-// finance re-added 2026-09-04 (option 2, mission-funnel measurement): the
-// finance-only nq-day-trader mission was invisible to the funnel with the
-// tracker self-disabled there. Upstream #4183 still drops 4-8% of /api/send
-// on affected hosts — accepted noise; durable checkout markers already
-// tolerate collector failures. tech/commodity stay out until #4183 ships.
-const UMAMI_DOMAINS = 'worldmonitor.app,www.worldmonitor.app,happy.worldmonitor.app,finance.worldmonitor.app';
+//
+// tech, finance, and commodity were temporarily removed in #3841 while upstream
+// Umami issue #4183 (https://github.com/umami-software/umami/issues/4183) was
+// open. Upstream closed #4183 (7c030e4c5d) and WorldMonitor's managed Umami
+// image (Dockerfile.umami, #6034/#6051/#6057) ships the fix with the scheduled
+// write canary green, so all six hosted dashboard variants are enabled. Preview
+// and self-hosted origins stay excluded because the tracker self-disables when
+// location.hostname isn't listed.
+const UMAMI_DOMAINS = 'worldmonitor.app,www.worldmonitor.app,tech.worldmonitor.app,finance.worldmonitor.app,commodity.worldmonitor.app,happy.worldmonitor.app,energy.worldmonitor.app';
 const UMAMI_QUEUE_LIMIT = 50;
 
 /**
  * Whether the tracker is enabled on this host. It disables itself on any host
- * outside UMAMI_DOMAINS, so an event sent from tech, commodity, energy or a
- * self-hosted origin is dropped. Callers that move a signal from Sentry to
- * analytics use this to keep Sentry on the hosts analytics cannot see.
+ * outside UMAMI_DOMAINS, so an event sent from a preview or self-hosted origin
+ * is dropped. Callers that move a signal from Sentry to analytics use this to
+ * keep Sentry on the hosts analytics cannot see.
  */
 export function isAnalyticsHost(hostname: string = typeof location === 'undefined' ? '' : location.hostname): boolean {
   return UMAMI_DOMAINS.split(',').includes(hostname);

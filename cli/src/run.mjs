@@ -2,6 +2,7 @@
 // injectable IO bag (fetch/env/stdout/stderr) so it can be exercised offline in
 // tests, and returns a numeric exit code:
 //   0 success · 1 request/transport error · 2 usage error
+import { UKHO_URL, parseUkho, renderUkho } from './ukho.mjs';
 import {
   API_KEY_HEADER,
   AUTH_HINT,
@@ -130,6 +131,32 @@ export async function run(argv, io = {}) {
   try {
     if (!fetchImpl) {
       throw new Error('global fetch is unavailable — Node 18+ is required');
+    }
+
+    if (command === 'ukho') {
+      const [region] = parsed.positionals;
+      if (!outOptions.terminal || parsed.positionals.length !== 1 || !['navarea-i', 'uk-coastal'].includes(region)
+          || Object.keys(parsed.params).length || Object.keys(options).some(key => key !== 'timeout')) {
+        throw new UsageError('Use wm ukho <navarea-i|uk-coastal> [--timeout <ms>] on a terminal only.');
+      }
+      try {
+        const html = await withTimeout(options.timeout, async signal => {
+          const res = await fetchImpl(UKHO_URL, {
+            headers: { 'user-agent': USER_AGENT, accept: 'text/html' },
+            credentials: 'omit', redirect: 'error', signal,
+          });
+          if (res.status !== 200 || res.redirected) {
+            await res.body?.cancel();
+            throw new Error();
+          }
+          return res.text();
+        });
+        stdout(renderUkho(parseUkho(html, (io.now || Date.now)()), region));
+        return 0;
+      } catch {
+        stderr(`UKHO snapshot unavailable or invalid. Consult official broadcasts and ${UKHO_URL}\n`);
+        return 1;
+      }
     }
 
     const config = resolveConfig(env);

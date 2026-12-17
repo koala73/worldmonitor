@@ -992,6 +992,7 @@
       "withheldNote": "W nedivulgat",
       "productionCaption": "Ponderea fiecărei țări în producția reală. Stratul de zăcăminte de pe hartă arată unde se află resursa; acest tabel arată cine o extrage sau o rafinează.",
       "productionProLocked": "Upgrade la PRO pentru ponderi de țară ale minelor și rafinăriilor cu concentrare (indice de concentrare a producătorilor) pe etapă.",
+      "navigationWarningsUnavailable": "Avertismentele de navigație nu sunt disponibile. Date AIS și de tranzit pentru {{total}}/{{total}}, acoperire completă pentru 0. Scorurile pot scădea din cauza avertismentelor lipsă.",
       "partialTransitCoverage": "Date de tranzit indisponibile pentru {{names}}",
       "oilPipelinesUnavailable": "Datele conductelor de petrol nu sunt disponibile",
       "gasPipelinesUnavailable": "Datele conductelor de gaze nu sunt disponibile",
@@ -2800,6 +2801,9 @@
       "retrying": "Se încearcă din nou…",
       "dismiss": "Închide"
     },
+    "checkoutPendingBanner": {
+      "message": "Nu am putut confirma plata. Dacă ați aprobat-o, planul începe automat. Dacă nu, încercați din nou."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Pasul {{current}} din {{total}}",
@@ -3753,7 +3757,11 @@
       "health": {
         "evidence": "DOVENTE DE SĂNĂTATE"
       },
-      "description": "Cablu de telecomunicații submarin care transportă trafic internațional de internet. Aceste cabluri de fibră optică formează coloana vertebrală a conectivității globale la internet, transmitând peste 95% din datele intercontinentale."
+      "description": "Cablu de telecomunicații submarin care transportă trafic internațional de internet. Aceste cabluri de fibră optică formează coloana vertebrală a conectivității globale la internet, transmitând peste 95% din datele intercontinentale.",
+      "history": "Ultima activitate raportată de NGA",
+      "routeHistory": "Istoricul rutei · Cablu neconfirmat",
+      "routeNotice": "Notificare de rută · Cablu neconfirmat",
+      "countryContext": "Întrerupere în țară · Cauză neconfirmată"
     },
     "repairShip": {
       "note": "Urmărirea navei de reparații indică desfășurarea activă către locul defectului.",

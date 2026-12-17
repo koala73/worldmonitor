@@ -850,7 +850,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
+        image: mirror.gcr.io/library/postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
         env:
           POSTGRES_DB: consumer_prices_test
           POSTGRES_USER: postgres
@@ -1624,4 +1624,14 @@ jobs:
         # walks the import graph statically; this job actually executes the
         # COPY+install steps and surfaces native-dep / package-lock issues
         # the static walk can't see.
-        run: docker build -f Dockerfile.digest-notifications -t wm-digest .
+        shell: bash
+        run: |
+          file=Dockerfile.digest-notifications
+          base=$(awk '/^FROM / {print $2; exit}' "$file")
+          # Hosted runners can hit Docker Hub login limits. Only substitute
+          # the registry for a pinned Node image, never retry a failed build.
+          if [[ "$base" =~ ^node:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}$ ]] && ! docker pull "$base"; then
+            sed 's|^FROM node:|FROM mirror.gcr.io/library/node:|' "$file" | docker build -f - -t wm-digest .
+          else
+            docker build -f "$file" -t wm-digest .
+          fi

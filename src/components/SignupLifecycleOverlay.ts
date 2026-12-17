@@ -24,28 +24,49 @@ export const SIGNUP_LIFECYCLE_OVERLAY_ID = 'wm-signup-lifecycle-overlay';
 const STYLE_ID = 'wm-signup-lifecycle-style';
 const FEATURED_COUNTRIES = ['US', 'UA', 'IR', 'IL', 'CN', 'TW'] as const;
 
-export type SignupLifecycleOverlayMode = 'd0' | 's0-confirm' | 's1-confirm' | 'soft-wall-confirm';
-
-export interface SignupLifecycleOverlayDeps {
-  startTrial: (source: 'd0' | 's0' | 's1' | 'soft_wall') => Promise<StartDigestTrialResult>;
-  followCountry?: (code: string) => Promise<FollowMutationResult>;
-  followBeat?: (beatId: BeatId) => Promise<FollowBeatResult>;
+export interface D0FollowDeps {
+  followCountry: (code: string) => Promise<FollowMutationResult>;
+  followBeat: (beatId: BeatId) => Promise<FollowBeatResult>;
   markAction?: (action: LifecycleD0Action) => Promise<boolean>;
   openNotificationsSettings?: () => void;
 }
 
-export interface SignupLifecycleOverlayOptions {
-  mode: SignupLifecycleOverlayMode;
-  emailVerified: boolean;
-  /** Most recently viewed country ISO-2 code; pre-selected for the 1-click trial CTA. */
+export interface TrialConfirmDeps {
+  startTrial: (source: 's0' | 's1' | 'soft_wall') => Promise<StartDigestTrialResult>;
+  followCountry?: (code: string) => Promise<FollowMutationResult>;
+  followBeat?: (beatId: BeatId) => Promise<FollowBeatResult>;
+  openNotificationsSettings?: () => void;
+}
+
+interface OverlayBaseOptions {
+  /** Most recently viewed country ISO-2 code, offered as the one-click choice. */
   recentCountryCode?: string | null;
-  /** Most recently interacted horizontal beat; pre-selected when opening on Beats. */
+  /** Most recently interacted horizontal beat, offered as the one-click choice. */
   recentBeatId?: BeatId | null;
-  /** The account cannot start a trial: show this instead of the offer. */
-  notice?: DigestTrialNotice | null;
-  deps: SignupLifecycleOverlayDeps;
   onClose?: () => void;
 }
+
+/**
+ * The Day-0 screen: follow a country or a beat. It has no `startTrial`, because
+ * the server refuses a trial for an account under 48 hours old.
+ */
+export interface D0FollowOptions extends OverlayBaseOptions {
+  mode: 'd0';
+  /** Countries and beats the account already follows; shown as followed. */
+  followedCountryCodes?: readonly string[];
+  followedBeatIds?: readonly string[];
+  deps: D0FollowDeps;
+}
+
+export interface TrialConfirmOptions extends OverlayBaseOptions {
+  mode: 's0-confirm' | 's1-confirm' | 'soft-wall-confirm';
+  emailVerified: boolean;
+  /** The account cannot start a trial: show this instead of the offer. */
+  notice?: DigestTrialNotice | null;
+  deps: TrialConfirmDeps;
+}
+
+export type SignupLifecycleOverlayOptions = D0FollowOptions | TrialConfirmOptions;
 
 export interface SignupLifecycleOverlayHandle {
   readonly element: HTMLElement;
@@ -174,6 +195,12 @@ a.wm-lifecycle-primary {
 }
 .wm-lifecycle-primary:hover:not(:disabled) {
   background: #6ee79a;
+}
+.wm-lifecycle-primary[hidden] {
+  display: none;
+}
+.wm-lifecycle-primary[data-lifecycle-follow] {
+  margin-top: 10px;
 }
 .wm-lifecycle-primary:disabled {
   opacity: 0.6;
@@ -365,100 +392,365 @@ function noticeCopy(notice: DigestTrialNotice): { title: string; body: string } 
 let activeOverlayHandle: SignupLifecycleOverlayHandle | null = null;
 let focusTabsInstance = 0;
 
-export function mountSignupLifecycleOverlay(
-  options: SignupLifecycleOverlayOptions,
-): SignupLifecycleOverlayHandle {
+const getCountryLabel = (code: string): string =>
+  CURATED_COUNTRIES[code]?.name ?? iso2ToCountryName(code);
+
+/** The parts of the dialog frame that a mode's own section changes. */
+interface OverlayShell {
+  readonly overlay: HTMLElement;
+  readonly card: HTMLElement;
+  readonly title: HTMLElement;
+  readonly subtitle: HTMLElement;
+  readonly dismissBtn: HTMLButtonElement;
+  isClosed(): boolean;
+}
+
+interface FollowPickerConfig<Id extends string> {
+  kind: 'country' | 'beat';
+  items: ReadonlyArray<{ id: Id; label: string }>;
+  followed: Set<Id>;
+  /** Offered by the follow button before anything is clicked. */
+  initialChoice: Id | null;
+  labelOf: (id: Id) => string;
+  follow: (id: Id) => Promise<{ ok: boolean; reason?: string }>;
+  action: LifecycleD0Action;
+  capMessage: string;
+  /** Called on each render with the choice on offer, or the one followed last. */
+  onRender?: (current: Id | null) => void;
+}
+
+/**
+ * Appends the Day-0 follow section and returns the element to focus first. A chip follows on click. When the visitor arrived
+ * from a Country Brief or a beat panel, that choice is preselected and the
+ * follow button takes it in one click; otherwise the button stays hidden.
+ */
+function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): HTMLElement {
   const doc = document;
-  activeOverlayHandle?.close();
-  activeOverlayHandle = null;
-  doc.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)?.remove();
-  ensureStyles(doc);
+  const { deps } = options;
+  const recentCountry = toIso2(options.recentCountryCode);
+  const recentBeat = normalizeBeatId(options.recentBeatId);
+  const followedCountries = new Set(options.followedCountryCodes ?? []);
+  const followedBeats = new Set<BeatId>();
+  for (const raw of options.followedBeatIds ?? []) {
+    const id = normalizeBeatId(raw);
+    if (id) followedBeats.add(id);
+  }
 
-  const isD0 = options.mode === 'd0';
-  const trialSource: 'd0' | 's0' | 's1' | 'soft_wall' = isD0
-    ? 'd0'
-    : options.mode === 'soft-wall-confirm'
-      ? 'soft_wall'
-      : options.mode === 's1-confirm'
-        ? 's1'
-        : 's0';
-  const umamiPrefix = isD0
-    ? 'lifecycle-d0'
-    : options.mode === 'soft-wall-confirm'
-      ? 'lifecycle-soft-wall'
-      : options.mode === 's1-confirm'
-        ? 'lifecycle-s1'
-        : 'lifecycle-s0';
-  let trialStarted = false;
-  let trialInFlight = false;
+  const section = doc.createElement('div');
+  section.className = 'wm-lifecycle-section';
+  const label = doc.createElement('p');
+  label.className = 'wm-lifecycle-section-label';
+  const status = doc.createElement('p');
+  status.className = 'wm-lifecycle-status';
+  status.setAttribute('aria-live', 'polite');
+  const followBtn = doc.createElement('button');
+  followBtn.type = 'button';
+  followBtn.className = 'wm-lifecycle-primary';
+  followBtn.setAttribute('data-lifecycle-follow', '');
 
-  const normalizedRecent = toIso2(options.recentCountryCode);
-  let selectedCountryCode = normalizedRecent ?? (isD0 ? null : FEATURED_COUNTRIES[0]);
-  const normalizedRecentBeat = normalizeBeatId(options.recentBeatId);
-  const hasBeatFollow = isD0 && typeof options.deps.followBeat === 'function';
-  const softWallBeatId =
-    options.mode === 'soft-wall-confirm' && !normalizedRecent ? normalizedRecentBeat : null;
-  let selectedBeatId = normalizedRecentBeat;
-  // Default to Countries when the user just arrived from a Country Brief;
-  // otherwise lead with Horizontal Beats when beat follow is wired.
-  let activeFocusTab: 'beats' | 'countries' =
-    hasBeatFollow && !normalizedRecent ? 'beats' : 'countries';
-  const getCountryLabel = (code: string): string =>
-    CURATED_COUNTRIES[code]?.name ?? iso2ToCountryName(code);
-  const hasCountryFollow = typeof options.deps.followCountry === 'function';
-  const getPrimaryCtaLabel = (): string => {
-    if (activeFocusTab === 'beats' || softWallBeatId) {
-      const beat = selectedBeatId && getBeat(selectedBeatId);
-      if (beat) return `Start 7-day Pro Daily Brief for ${beat.shortLabel}`;
-    } else if (hasCountryFollow && selectedCountryCode) {
-      return `Start 7-day Pro Daily Brief for ${getCountryLabel(selectedCountryCode)}`;
-    }
-    return isD0 ? 'Start 7-day Pro Daily Brief (Global)' : 'Start 7-day Pro digest trial';
+  // The line under the chips reports the latest click, whichever tab it was on.
+  let statusSeq = 0;
+  const setStatus = (text: string, tone = ''): void => {
+    status.className = tone ? `wm-lifecycle-status wm-lifecycle-status--${tone}` : 'wm-lifecycle-status';
+    status.textContent = text;
   };
 
-  const overlay = doc.createElement('div');
-  overlay.id = SIGNUP_LIFECYCLE_OVERLAY_ID;
-  overlay.className = 'wm-lifecycle-overlay';
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-labelledby', 'wm-lifecycle-title');
-  declareOverlay(overlay, { reload: 'blocking' });
+  const createPicker = <Id extends string>(config: FollowPickerConfig<Id>) => {
+    const { followed, labelOf } = config;
+    const inFlight = new Set<Id>();
+    const chips = new Map<Id, HTMLButtonElement>();
+    const chipsEl = doc.createElement('div');
+    chipsEl.className = 'wm-lifecycle-chips';
+    let choice = config.initialChoice && !followed.has(config.initialChoice) ? config.initialChoice : null;
+    let lastFollowed: Id | null = null;
 
-  const card = doc.createElement('div');
-  card.className = 'wm-lifecycle-card';
+    const render = (): void => {
+      for (const [id, chip] of chips) {
+        const on = followed.has(id) || id === choice;
+        chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+        chip.classList.toggle('wm-lifecycle-chip--active', on);
+        chip.disabled = inFlight.has(id);
+        if (followed.has(id)) chip.textContent = `✓ ${labelOf(id)}`;
+      }
+      config.onRender?.(choice ?? lastFollowed);
+      renderFollowButton();
+    };
 
-  const header = doc.createElement('div');
-  header.className = 'wm-lifecycle-header';
-  const headingWrap = doc.createElement('div');
-  const kicker = doc.createElement('p');
-  kicker.className = 'wm-lifecycle-kicker';
-  kicker.textContent = isD0 ? 'Account ready' : '7-day Pro digest trial';
-  const title = doc.createElement('h2');
-  title.id = 'wm-lifecycle-title';
-  title.className = 'wm-lifecycle-title';
-  title.textContent = isD0
-    ? 'Start your 7-day Pro digest trial'
-    : 'Confirm your 7-day Pro digest trial';
-  headingWrap.append(kicker, title);
+    const follow = async (id: Id): Promise<void> => {
+      if (shell.isClosed() || followed.has(id) || inFlight.has(id)) return;
+      const name = labelOf(id);
+      const seq = ++statusSeq;
+      choice = id;
+      inFlight.add(id);
+      setStatus(`Following ${name}...`);
+      render();
+      let res: { ok: boolean; reason?: string };
+      try {
+        res = await config.follow(id);
+      } catch {
+        res = { ok: false };
+      }
+      inFlight.delete(id);
+      if (shell.isClosed()) return;
+      if (res.ok) {
+        followed.add(id);
+        lastFollowed = id;
+        shell.dismissBtn.textContent = 'Go to dashboard';
+        void deps.markAction?.(config.action);
+      }
+      // A refusal by the free limit cannot be retried, so it is not left selected.
+      if (choice === id && (res.ok || res.reason === 'FREE_CAP')) choice = null;
+      render();
+      if (seq !== statusSeq) return;
+      if (res.ok) {
+        setStatus(`You now follow ${name}.`, 'ok');
+      } else if (res.reason === 'FREE_CAP') {
+        setStatus(config.capMessage, 'warn');
+      } else {
+        setStatus(`Could not follow that ${config.kind} right now. Try again in a moment.`, 'error');
+      }
+    };
 
-  const closeBtn = doc.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'wm-lifecycle-close';
-  closeBtn.setAttribute('aria-label', 'Close');
-  closeBtn.setAttribute('data-umami-event', `${umamiPrefix}-close`);
-  closeBtn.textContent = '×';
-  header.append(headingWrap, closeBtn);
+    for (const { id, label: text } of config.items) {
+      const chip = doc.createElement('button');
+      chip.type = 'button';
+      chip.className = 'wm-lifecycle-chip';
+      chip.setAttribute(`data-lifecycle-${config.kind}`, id);
+      chip.setAttribute('data-umami-event', `lifecycle-d0-follow-${config.kind}`);
+      chip.textContent = text;
+      chip.addEventListener('click', () => {
+        void follow(id);
+      });
+      chips.set(id, chip);
+      chipsEl.appendChild(chip);
+    }
 
-  const subtitle = doc.createElement('p');
-  subtitle.id = 'wm-lifecycle-subtitle';
-  subtitle.className = 'wm-lifecycle-subtitle';
-  subtitle.tabIndex = -1;
-  overlay.setAttribute('aria-describedby', subtitle.id);
-  subtitle.textContent = isD0
-    ? 'Daily AI intelligence brief emailed every morning. No card required — it stops cleanly after day 7.'
-    : 'Start one free 7-day trial of the daily Pro intelligence brief. No payment method is required and nothing bills after day 7.';
+    return {
+      chipsEl,
+      render,
+      follow,
+      followChoice: () => (choice ? follow(choice) : Promise.resolve()),
+      getChoice: () => (choice ? { id: choice as string, busy: inFlight.has(choice) } : null),
+    };
+  };
 
-  // Trial section
+  const featured: readonly string[] = FEATURED_COUNTRIES;
+  const countryCodes =
+    recentCountry && !featured.includes(recentCountry)
+      ? [recentCountry, ...featured.slice(0, -1)]
+      : featured;
+  const countryOptions = new Map<string, HTMLOptionElement>();
+  const countries = createPicker<string>({
+    kind: 'country',
+    items: countryCodes.map((id) => ({ id, label: getCountryLabel(id) })),
+    followed: followedCountries,
+    initialChoice: recentCountry,
+    labelOf: getCountryLabel,
+    follow: deps.followCountry,
+    action: 'country_followed',
+    capMessage: 'Free accounts can follow up to 3 countries.',
+    onRender: () => {
+      for (const [code, opt] of countryOptions) {
+        const on = followedCountries.has(code);
+        opt.disabled = on;
+        opt.textContent = on ? `✓ ${getCountryLabel(code)}` : getCountryLabel(code);
+      }
+    },
+  });
+  const beatTagline = doc.createElement('p');
+  beatTagline.className = 'wm-lifecycle-focus-tagline';
+  const beats = createPicker<BeatId>({
+    kind: 'beat',
+    items: FLAGSHIP_BEATS,
+    followed: followedBeats,
+    initialChoice: recentBeat,
+    labelOf: (id) => getBeat(id)?.label ?? id,
+    follow: deps.followBeat,
+    action: 'beat_followed',
+    capMessage: `Free accounts can follow ${FREE_TIER_BEAT_LIMIT} beat (Pro unlocks all ${FLAGSHIP_BEATS.length}).`,
+    onRender: (id) => {
+      beatTagline.textContent = (id && getBeat(id)?.tagline) ?? '';
+    },
+  });
+
+  // Countries first for someone who arrived from a Country Brief, else Beats.
+  let activeTab: 'beats' | 'countries' = recentCountry ? 'countries' : 'beats';
+  // Tabs whose follow was started from the follow button and is in flight, so a
+  // chip click does not flash the button in and out.
+  const followingFromButton = new Set<typeof activeTab>();
+
+  function renderFollowButton(): void {
+    const onBeats = activeTab === 'beats';
+    const current = (onBeats ? beats : countries).getChoice();
+    const show = current !== null && (!current.busy || followingFromButton.has(activeTab));
+    followBtn.hidden = !show;
+    if (!current) return;
+    const name = onBeats
+      ? getBeat(current.id)?.shortLabel ?? current.id
+      : getCountryLabel(current.id);
+    followBtn.disabled = current.busy;
+    followBtn.textContent = current.busy ? `Following ${name}...` : `Follow ${name}`;
+    followBtn.setAttribute('data-umami-event', `lifecycle-d0-follow-${onBeats ? 'beat' : 'country'}`);
+  }
+
+  followBtn.addEventListener('click', async () => {
+    const tab = activeTab;
+    if (followingFromButton.has(tab)) return;
+    followingFromButton.add(tab);
+    try {
+      await (tab === 'beats' ? beats : countries).followChoice();
+    } finally {
+      followingFromButton.delete(tab);
+    }
+    if (shell.isClosed()) return;
+    renderFollowButton();
+    // Disabling or hiding the button drops its focus to the page.
+    if (doc.activeElement === doc.body || doc.activeElement === followBtn) {
+      (followBtn.hidden ? shell.dismissBtn : followBtn).focus();
+    }
+  });
+
+  const select = doc.createElement('select');
+  select.className = 'wm-lifecycle-select';
+  select.setAttribute('aria-label', 'Choose another country to follow');
+  select.setAttribute('data-lifecycle-country-select', '');
+  select.setAttribute('data-umami-event', 'lifecycle-d0-follow-country');
+  const placeholder = doc.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Or choose another country...';
+  select.appendChild(placeholder);
+
+  const sortedCountries = Object.entries(CURATED_COUNTRIES)
+    .map(([code, cfg]) => ({ code, name: cfg.name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const { code, name } of sortedCountries) {
+    const opt = doc.createElement('option');
+    opt.value = code;
+    opt.textContent = name;
+    countryOptions.set(code, opt);
+    select.appendChild(opt);
+  }
+  select.addEventListener('change', () => {
+    const code = select.value;
+    if (!code) return;
+    select.value = '';
+    void countries.follow(code);
+  });
+
+  const tabsWrap = doc.createElement('div');
+  tabsWrap.className = 'wm-lifecycle-focus-tabs';
+  tabsWrap.setAttribute('role', 'tablist');
+
+  const beatsTabBtn = doc.createElement('button');
+  beatsTabBtn.type = 'button';
+  beatsTabBtn.className = 'wm-lifecycle-chip';
+  beatsTabBtn.setAttribute('role', 'tab');
+  beatsTabBtn.setAttribute('data-lifecycle-focus-tab', 'beats');
+  beatsTabBtn.textContent = 'Beats';
+
+  const countriesTabBtn = doc.createElement('button');
+  countriesTabBtn.type = 'button';
+  countriesTabBtn.className = 'wm-lifecycle-chip';
+  countriesTabBtn.setAttribute('role', 'tab');
+  countriesTabBtn.setAttribute('data-lifecycle-focus-tab', 'countries');
+  countriesTabBtn.textContent = 'Countries';
+
+  tabsWrap.append(beatsTabBtn, countriesTabBtn);
+
+  const beatsPane = doc.createElement('div');
+  beatsPane.setAttribute('data-lifecycle-pane', 'beats');
+  const tabIdBase = `wm-lifecycle-focus-${++focusTabsInstance}`;
+  beatsTabBtn.id = `${tabIdBase}-beats-tab`;
+  countriesTabBtn.id = `${tabIdBase}-countries-tab`;
+  beatsPane.append(beats.chipsEl, beatTagline);
+
+  const countriesPane = doc.createElement('div');
+  countriesPane.setAttribute('data-lifecycle-pane', 'countries');
+  countriesPane.append(countries.chipsEl, select);
+
+  for (const [tabBtn, pane, name] of [
+    [beatsTabBtn, beatsPane, 'beats'],
+    [countriesTabBtn, countriesPane, 'countries'],
+  ] as const) {
+    pane.id = `${tabIdBase}-${name}-panel`;
+    pane.setAttribute('role', 'tabpanel');
+    pane.setAttribute('aria-labelledby', tabBtn.id);
+    tabBtn.setAttribute('aria-controls', pane.id);
+  }
+
+  const applyFocusTab = (tab: 'beats' | 'countries'): void => {
+    activeTab = tab;
+    const onBeats = tab === 'beats';
+    beatsTabBtn.classList.toggle('wm-lifecycle-chip--active', onBeats);
+    beatsTabBtn.setAttribute('aria-selected', onBeats ? 'true' : 'false');
+    beatsTabBtn.tabIndex = onBeats ? 0 : -1;
+    countriesTabBtn.classList.toggle('wm-lifecycle-chip--active', !onBeats);
+    countriesTabBtn.setAttribute('aria-selected', !onBeats ? 'true' : 'false');
+    countriesTabBtn.tabIndex = onBeats ? -1 : 0;
+    beatsPane.hidden = !onBeats;
+    countriesPane.hidden = onBeats;
+    label.textContent = onBeats
+      ? `Beats (free: ${FREE_TIER_BEAT_LIMIT}, Pro unlocks all ${FLAGSHIP_BEATS.length})`
+      : 'Countries (free: up to 3)';
+    renderFollowButton();
+  };
+
+  beatsTabBtn.addEventListener('click', () => applyFocusTab('beats'));
+  countriesTabBtn.addEventListener('click', () => applyFocusTab('countries'));
+  // Two tabs, so every arrow key moves to the other one; Home/End pick the ends.
+  tabsWrap.addEventListener('keydown', (event) => {
+    let next: 'beats' | 'countries' | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      next = activeTab === 'beats' ? 'countries' : 'beats';
+    } else if (event.key === 'Home') {
+      next = 'beats';
+    } else if (event.key === 'End') {
+      next = 'countries';
+    }
+    if (!next) return;
+    event.preventDefault();
+    applyFocusTab(next);
+    (next === 'beats' ? beatsTabBtn : countriesTabBtn).focus();
+  });
+  countries.render();
+  beats.render();
+  applyFocusTab(activeTab);
+
+  section.append(label, tabsWrap, beatsPane, countriesPane, followBtn, status);
+  shell.card.appendChild(section);
+  // With nothing preselected there is no default action: focus the text, not
+  // the exit, so Enter does not dismiss the screen.
+  return followBtn.hidden ? shell.subtitle : followBtn;
+}
+
+const TRIAL_CONFIRM_SOURCES = {
+  's0-confirm': { source: 's0', umamiPrefix: 'lifecycle-s0' },
+  's1-confirm': { source: 's1', umamiPrefix: 'lifecycle-s1' },
+  'soft-wall-confirm': { source: 'soft_wall', umamiPrefix: 'lifecycle-soft-wall' },
+} as const;
+
+/**
+ * Appends the trial offer behind the S0/S1 email links and the soft-wall
+ * prompts, and returns the element to focus first.
+ */
+function createTrialConfirmSection(options: TrialConfirmOptions, shell: OverlayShell): HTMLElement {
+  const doc = document;
+  const { deps } = options;
+  const { source: trialSource, umamiPrefix } = TRIAL_CONFIRM_SOURCES[options.mode];
+  const recentCountry = toIso2(options.recentCountryCode);
+  const countryCode = recentCountry ?? FEATURED_COUNTRIES[0];
+  const softWallBeatId =
+    options.mode === 'soft-wall-confirm' && !recentCountry
+      ? normalizeBeatId(options.recentBeatId)
+      : null;
+  let startLabel = 'Start 7-day Pro digest trial';
+  if (softWallBeatId) {
+    startLabel = `Start 7-day Pro Daily Brief for ${getBeat(softWallBeatId)?.shortLabel ?? softWallBeatId}`;
+  } else if (deps.followCountry) {
+    startLabel = `Start 7-day Pro Daily Brief for ${getCountryLabel(countryCode)}`;
+  }
+  let trialInFlight = false;
+
   const trialSection = doc.createElement('div');
   trialSection.className = 'wm-lifecycle-section';
   const trialLabel = doc.createElement('p');
@@ -468,7 +760,7 @@ export function mountSignupLifecycleOverlay(
   const facts = doc.createElement('ul');
   facts.className = 'wm-lifecycle-facts';
   for (const item of [
-    hasBeatFollow || softWallBeatId
+    softWallBeatId
       ? 'Morning AI brief synthesized across global events and your followed beats & countries'
       : 'Morning AI brief synthesized across global events and your followed countries',
     'Sent to your verified account email automatically — no extra setup',
@@ -483,17 +775,12 @@ export function mountSignupLifecycleOverlay(
   startBtn.type = 'button';
   startBtn.className = 'wm-lifecycle-primary';
   startBtn.setAttribute('data-lifecycle-start-trial', '');
-  if (selectedCountryCode) {
-    startBtn.setAttribute('data-lifecycle-selected-country', selectedCountryCode);
+  startBtn.setAttribute('data-lifecycle-selected-country', countryCode);
+  if (softWallBeatId) {
+    startBtn.setAttribute('data-lifecycle-selected-beat', softWallBeatId);
   }
-  if (selectedBeatId && (hasBeatFollow || softWallBeatId)) {
-    startBtn.setAttribute('data-lifecycle-selected-beat', selectedBeatId);
-  }
-  startBtn.setAttribute(
-    'data-umami-event',
-    isD0 ? 'lifecycle-d0-start-trial' : `${umamiPrefix}-confirm-trial`,
-  );
-  startBtn.textContent = getPrimaryCtaLabel();
+  startBtn.setAttribute('data-umami-event', `${umamiPrefix}-confirm-trial`);
+  startBtn.textContent = startLabel;
 
   // The price terms sit under the button as their own line instead of a
   // parenthetical at the end of the label; aria-describedby keeps them in
@@ -518,17 +805,16 @@ export function mountSignupLifecycleOverlay(
   }
 
   trialSection.append(trialLabel, facts, startBtn, ctaNote, trialStatus);
-  card.append(header, subtitle, trialSection);
+  shell.card.appendChild(trialSection);
 
   // Replaces the offer with the account's trial state. Used when the account
   // is known to be ineligible before the overlay opens, and when a start is
   // refused, so the user never sees an offer followed by an error.
   const showNotice = (notice: DigestTrialNotice, moveFocus: boolean): void => {
     const copy = noticeCopy(notice);
-    overlay.setAttribute('data-lifecycle-notice', notice.state);
-    if (notice.state === 'active') dismissBtn.textContent = 'Go to dashboard';
-    title.textContent = copy.title;
-    subtitle.textContent = copy.body;
+    shell.overlay.setAttribute('data-lifecycle-notice', notice.state);
+    shell.title.textContent = copy.title;
+    shell.subtitle.textContent = copy.body;
     if (notice.state === 'ended') {
       const proLink = doc.createElement('a');
       proLink.className = 'wm-lifecycle-primary';
@@ -549,366 +835,151 @@ export function mountSignupLifecycleOverlay(
     // After a refused start the clicked button is gone (and a disabled button
     // may already have dropped focus): move focus to the explanation so a
     // screen reader says why the offer went away.
-    if (moveFocus) subtitle.focus();
+    if (moveFocus) shell.subtitle.focus();
   };
 
-  let ensureSelectedFocusFollowed: (() => Promise<FollowMutationResult | null>) | null = null;
-  let retryD0BeatFollowAfterTrial: (() => Promise<BeatId | null>) | null = null;
+  startBtn.addEventListener('click', async () => {
+    if (shell.isClosed() || trialInFlight || startBtn.disabled) return;
+    trialInFlight = true;
+    startBtn.disabled = true;
+    startBtn.textContent = 'Starting trial...';
+    trialStatus.className = 'wm-lifecycle-status';
+    trialStatus.textContent = '';
 
-  if (isD0 && options.deps.followCountry) {
-    const followCountry = options.deps.followCountry;
-    const followSection = doc.createElement('div');
-    followSection.className = 'wm-lifecycle-section';
-    const followLabel = doc.createElement('p');
-    followLabel.className = 'wm-lifecycle-section-label';
-    followLabel.textContent = 'Brief focus country (free — up to 3 followed)';
-
-    const chips = doc.createElement('div');
-    chips.className = 'wm-lifecycle-chips';
-    const followStatus = doc.createElement('p');
-    followStatus.className = 'wm-lifecycle-status';
-    followStatus.setAttribute('aria-live', 'polite');
-
-    const followedSet = new Set<string>();
-    const inFlightCountries = new Map<string, Promise<void>>();
-    const chipMap = new Map<string, HTMLButtonElement>();
-    let followSeq = 0;
-
-    const updateSelectedCountry = (code: string): void => {
-      selectedCountryCode = code;
-      startBtn.setAttribute('data-lifecycle-selected-country', code);
-      if (!trialStarted && !trialInFlight) {
-        startBtn.textContent = getPrimaryCtaLabel();
+    let result: StartDigestTrialResult;
+    let preFollowFailureReason: string | null = null;
+    try {
+      try {
+        if (!softWallBeatId && deps.followCountry) {
+          const preFollowResult = await deps.followCountry(countryCode);
+          if (!preFollowResult.ok) preFollowFailureReason = preFollowResult.reason;
+        }
+      } catch {
+        // Never block trial activation if pre-follow fails.
+        preFollowFailureReason = 'UNKNOWN';
       }
-      for (const [chipCode, btn] of chipMap.entries()) {
-        const isSelected = chipCode === code;
-        btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-        btn.classList.toggle('wm-lifecycle-chip--active', isSelected || followedSet.has(chipCode));
-      }
-    };
+      if (shell.isClosed()) return;
+      result = await deps.startTrial(trialSource);
+    } catch {
+      result = {
+        ok: false,
+        code: 'UNKNOWN',
+        message: 'Could not start the digest trial right now. Please try again.',
+        terminal: false,
+      };
+    } finally {
+      trialInFlight = false;
+    }
 
-    const handleFollow = (code: string, name: string): Promise<void> => {
-      updateSelectedCountry(code);
-      if (closed || followedSet.has(code)) return Promise.resolve();
-      const existing = inFlightCountries.get(code);
-      if (existing) return existing;
-      const seq = ++followSeq;
-      const chipBtn = chipMap.get(code);
-      if (chipBtn) chipBtn.disabled = true;
-      followStatus.className = 'wm-lifecycle-status';
-      followStatus.textContent = `Following ${name}...`;
-      const promise = (async () => {
-        let res: { ok: boolean; reason?: string };
+    if (result.ok) {
+      let failedBeatId: BeatId | null = null;
+      if (softWallBeatId && deps.followBeat) {
         try {
-          res = await followCountry(code);
+          const beatRes = await deps.followBeat(softWallBeatId);
+          if (!beatRes.ok) failedBeatId = softWallBeatId;
         } catch {
-          res = { ok: false };
-        } finally {
-          inFlightCountries.delete(code);
+          failedBeatId = softWallBeatId;
         }
-        if (closed) return;
-        if (res.ok) {
-          followedSet.add(code);
-          if (chipBtn) {
-            chipBtn.classList.add('wm-lifecycle-chip--active');
-            chipBtn.textContent = `✓ ${name}`;
-            chipBtn.disabled = false;
-          }
-          if (seq === followSeq) {
-            followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
-            followStatus.textContent = `${name} added to your watchlist.`;
-          }
-          void options.deps.markAction?.('country_followed');
-        } else {
-          if (chipBtn && !followedSet.has(code)) chipBtn.disabled = false;
-          if (seq !== followSeq) return;
-          if (res.reason === 'FREE_CAP') {
-            followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
-            followStatus.textContent = 'Free accounts can follow up to 3 countries.';
-          } else {
-            followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
-            followStatus.textContent = 'Could not follow that country right now. Try again in a moment.';
-          }
-        }
-      })();
-      inFlightCountries.set(code, promise);
-      return promise;
-    };
-
-    const ensureCountryFollowed = async (): Promise<null> => {
-      if (selectedCountryCode) {
-        await handleFollow(selectedCountryCode, getCountryLabel(selectedCountryCode));
       }
-      return null;
-    };
-    ensureSelectedFocusFollowed = ensureCountryFollowed;
-
-    const featuredCountries: readonly string[] = FEATURED_COUNTRIES;
-    const displayedCountries = selectedCountryCode && !featuredCountries.includes(selectedCountryCode)
-      ? [selectedCountryCode, ...featuredCountries.slice(0, -1)]
-      : featuredCountries;
-
-    for (const code of displayedCountries) {
-      const label = getCountryLabel(code);
-      const chip = doc.createElement('button');
-      chip.type = 'button';
-      const isSelected = code === selectedCountryCode;
-      chip.className = isSelected ? 'wm-lifecycle-chip wm-lifecycle-chip--active' : 'wm-lifecycle-chip';
-      chip.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-      chip.setAttribute('data-lifecycle-country', code);
-      chip.setAttribute('data-umami-event', 'lifecycle-d0-follow-country');
-      chip.textContent = label;
-      chip.addEventListener('click', () => {
-        void handleFollow(code, label);
-      });
-      chipMap.set(code, chip);
-      chips.appendChild(chip);
+      if (shell.isClosed()) return;
+      startBtn.textContent = '7-day Pro digest trial active';
+      ctaNote.hidden = true;
+      trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
+      const expiry = formatExpiryDate(result.endsAt);
+      const baseText = result.pausedRealtimeAlerts
+        ? `Trial active through ${expiry}. Daily digests are enabled and your existing real-time alerts are paused until the trial ends.`
+        : `Trial active through ${expiry}. Your first daily Pro brief will arrive to your verified account email.`;
+      if (failedBeatId !== null) {
+        const beatLabel = getBeat(failedBeatId)?.label ?? getBeat(failedBeatId)?.shortLabel ?? failedBeatId;
+        trialStatus.textContent = `${baseText} ${beatLabel} could not be added right now — you can follow it in Notification Settings.`;
+      } else if (preFollowFailureReason !== null) {
+        const countryName = getCountryLabel(countryCode);
+        const followNote =
+          preFollowFailureReason === 'FREE_CAP'
+            ? ` ${countryName} was not added because your watchlist is full — unfollow a country in its Country Brief to make room.`
+            : ` ${countryName} could not be added to your watchlist right now — you can follow it from its Country Brief.`;
+        trialStatus.textContent = `${baseText}${followNote}`;
+      } else {
+        trialStatus.textContent = baseText;
+      }
+      return;
     }
+    if (shell.isClosed()) return;
 
-    const select = doc.createElement('select');
-    select.className = 'wm-lifecycle-select';
-    select.setAttribute('aria-label', 'Choose another country to follow');
-    select.setAttribute('data-lifecycle-country-select', '');
-    select.setAttribute('data-umami-event', 'lifecycle-d0-follow-country');
-    const placeholder = doc.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = 'Or choose any country...';
-    select.appendChild(placeholder);
-
-    const sortedCountries = Object.entries(CURATED_COUNTRIES)
-      .map(([code, cfg]) => ({ code, name: cfg.name }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    for (const { code, name } of sortedCountries) {
-      const opt = doc.createElement('option');
-      opt.value = code;
-      opt.textContent = name;
-      select.appendChild(opt);
+    const notice = digestTrialNoticeFromResult(result);
+    if (notice) {
+      showNotice(notice, true);
+      return;
     }
-    select.addEventListener('change', () => {
-      const code = select.value;
-      if (!code) return;
-      const name = CURATED_COUNTRIES[code]?.name ?? code;
-      select.value = '';
-      void handleFollow(code, name);
-    });
-
-    if (hasBeatFollow && options.deps.followBeat) {
-      const followBeat = options.deps.followBeat;
-      const tabsWrap = doc.createElement('div');
-      tabsWrap.className = 'wm-lifecycle-focus-tabs';
-      tabsWrap.setAttribute('role', 'tablist');
-
-      const beatsTabBtn = doc.createElement('button');
-      beatsTabBtn.type = 'button';
-      beatsTabBtn.className = 'wm-lifecycle-chip';
-      beatsTabBtn.setAttribute('role', 'tab');
-      beatsTabBtn.setAttribute('data-lifecycle-focus-tab', 'beats');
-      beatsTabBtn.textContent = 'Beats (Global)';
-
-      const countriesTabBtn = doc.createElement('button');
-      countriesTabBtn.type = 'button';
-      countriesTabBtn.className = 'wm-lifecycle-chip';
-      countriesTabBtn.setAttribute('role', 'tab');
-      countriesTabBtn.setAttribute('data-lifecycle-focus-tab', 'countries');
-      countriesTabBtn.textContent = 'Countries';
-
-      tabsWrap.append(beatsTabBtn, countriesTabBtn);
-
-      const beatsPane = doc.createElement('div');
-      beatsPane.setAttribute('data-lifecycle-pane', 'beats');
-      const tabIdBase = `wm-lifecycle-focus-${++focusTabsInstance}`;
-      beatsTabBtn.id = `${tabIdBase}-beats-tab`;
-      countriesTabBtn.id = `${tabIdBase}-countries-tab`;
-      const beatChips = doc.createElement('div');
-      beatChips.className = 'wm-lifecycle-chips';
-      const beatTagline = doc.createElement('p');
-      beatTagline.className = 'wm-lifecycle-focus-tagline';
-      beatTagline.textContent = selectedBeatId ? getBeat(selectedBeatId)?.tagline ?? '' : '';
-
-      const followedBeatsSet = new Set<BeatId>();
-      const inFlightBeats = new Map<BeatId, Promise<void>>();
-      const beatChipMap = new Map<BeatId, HTMLButtonElement>();
-      let confirmedBeatId = selectedBeatId;
-      let beatSeq = 0;
-
-      const updateSelectedBeat = (id: BeatId | null): void => {
-        selectedBeatId = id;
-        if (id) {
-          startBtn.setAttribute('data-lifecycle-selected-beat', id);
-        } else {
-          startBtn.removeAttribute('data-lifecycle-selected-beat');
-        }
-        beatTagline.textContent = id ? getBeat(id)?.tagline ?? '' : '';
-        if (!trialStarted && !trialInFlight && activeFocusTab === 'beats') {
-          startBtn.textContent = getPrimaryCtaLabel();
-        }
-        for (const [chipId, btn] of beatChipMap.entries()) {
-          const isSelected = chipId === id;
-          btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-          btn.classList.toggle('wm-lifecycle-chip--active', isSelected || followedBeatsSet.has(chipId));
-        }
-      };
-
-      const handleFollowBeat = (id: BeatId): Promise<void> => {
-        if (closed || followedBeatsSet.has(id)) {
-          confirmedBeatId = id;
-          updateSelectedBeat(id);
-          return Promise.resolve();
-        }
-        const existing = inFlightBeats.get(id);
-        if (existing) return existing;
-        updateSelectedBeat(id);
-        const seq = ++beatSeq;
-        const beatLabel = getBeat(id)?.label ?? id;
-        const chipBtn = beatChipMap.get(id);
-        if (chipBtn) chipBtn.disabled = true;
-        followStatus.className = 'wm-lifecycle-status';
-        followStatus.textContent = `Following ${beatLabel}...`;
-        const promise = (async () => {
-          let res: FollowBeatResult;
-          try {
-            res = await followBeat(id);
-          } catch {
-            res = { ok: false, reason: 'UNAVAILABLE' };
-          } finally {
-            inFlightBeats.delete(id);
-          }
-          if (closed) return;
-          if (res.ok) {
-            followedBeatsSet.add(id);
-            confirmedBeatId = id;
-            if (chipBtn) {
-              chipBtn.classList.add('wm-lifecycle-chip--active');
-              chipBtn.textContent = `✓ ${beatLabel}`;
-              chipBtn.disabled = false;
-            }
-            if (seq === beatSeq) {
-              followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
-              followStatus.textContent = `${beatLabel} saved to your beats.`;
-            }
-            void options.deps.markAction?.('beat_followed');
-          } else {
-            if (chipBtn && !followedBeatsSet.has(id)) chipBtn.disabled = false;
-            if (selectedBeatId === id) {
-              updateSelectedBeat(confirmedBeatId);
-            }
-            if (seq !== beatSeq) return;
-            if (res.reason === 'FREE_CAP') {
-              followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
-              followStatus.textContent = `Free accounts can follow ${FREE_TIER_BEAT_LIMIT} global beat (Pro unlocks all ${FLAGSHIP_BEATS.length}).`;
-            } else {
-              followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
-              followStatus.textContent = 'Could not follow that beat right now. Try again in a moment.';
-            }
-          }
-        })();
-        inFlightBeats.set(id, promise);
-        return promise;
-      };
-
-      for (const beat of FLAGSHIP_BEATS) {
-        const chip = doc.createElement('button');
-        chip.type = 'button';
-        const isSelected = beat.id === selectedBeatId;
-        chip.className = isSelected ? 'wm-lifecycle-chip wm-lifecycle-chip--active' : 'wm-lifecycle-chip';
-        chip.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-        chip.setAttribute('data-lifecycle-beat', beat.id);
-        chip.setAttribute('data-umami-event', 'lifecycle-d0-follow-beat');
-        chip.textContent = beat.label;
-        chip.addEventListener('click', () => {
-          void handleFollowBeat(beat.id);
-        });
-        beatChipMap.set(beat.id, chip);
-        beatChips.appendChild(chip);
-      }
-      beatsPane.append(beatChips, beatTagline);
-
-      const countriesPane = doc.createElement('div');
-      countriesPane.setAttribute('data-lifecycle-pane', 'countries');
-      countriesPane.append(chips, select);
-
-      for (const [tabBtn, pane, name] of [
-        [beatsTabBtn, beatsPane, 'beats'],
-        [countriesTabBtn, countriesPane, 'countries'],
-      ] as const) {
-        pane.id = `${tabIdBase}-${name}-panel`;
-        pane.setAttribute('role', 'tabpanel');
-        pane.setAttribute('aria-labelledby', tabBtn.id);
-        tabBtn.setAttribute('aria-controls', pane.id);
-      }
-
-      const applyFocusTab = (tab: 'beats' | 'countries'): void => {
-        activeFocusTab = tab;
-        const onBeats = tab === 'beats';
-        beatsTabBtn.classList.toggle('wm-lifecycle-chip--active', onBeats);
-        beatsTabBtn.setAttribute('aria-selected', onBeats ? 'true' : 'false');
-        beatsTabBtn.tabIndex = onBeats ? 0 : -1;
-        countriesTabBtn.classList.toggle('wm-lifecycle-chip--active', !onBeats);
-        countriesTabBtn.setAttribute('aria-selected', !onBeats ? 'true' : 'false');
-        countriesTabBtn.tabIndex = onBeats ? -1 : 0;
-        beatsPane.hidden = !onBeats;
-        countriesPane.hidden = onBeats;
-        followLabel.textContent = onBeats
-          ? `Brief focus beat (free — ${FREE_TIER_BEAT_LIMIT} global beat, Pro unlocks all ${FLAGSHIP_BEATS.length})`
-          : 'Brief focus country (free — up to 3 followed)';
-        if (!trialStarted && !trialInFlight) {
-          startBtn.textContent = getPrimaryCtaLabel();
-        }
-      };
-
-      beatsTabBtn.addEventListener('click', () => applyFocusTab('beats'));
-      countriesTabBtn.addEventListener('click', () => applyFocusTab('countries'));
-      // Two tabs, so every arrow key moves to the other one; Home/End pick the ends.
-      tabsWrap.addEventListener('keydown', (event) => {
-        let next: 'beats' | 'countries' | null = null;
-        if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-          next = activeFocusTab === 'beats' ? 'countries' : 'beats';
-        } else if (event.key === 'Home') {
-          next = 'beats';
-        } else if (event.key === 'End') {
-          next = 'countries';
-        }
-        if (!next) return;
-        event.preventDefault();
-        applyFocusTab(next);
-        (next === 'beats' ? beatsTabBtn : countriesTabBtn).focus();
-      });
-      applyFocusTab(activeFocusTab);
-
-      let pendingPostTrialBeatId: BeatId | null = null;
-      ensureSelectedFocusFollowed = async () => {
-        pendingPostTrialBeatId = null;
-        if (activeFocusTab === 'beats') {
-          const requestedBeat = selectedBeatId;
-          if (!requestedBeat) return null;
-          await handleFollowBeat(requestedBeat);
-          if (!followedBeatsSet.has(requestedBeat)) {
-            pendingPostTrialBeatId = requestedBeat;
-          }
-          return null;
-        }
-        return ensureCountryFollowed();
-      };
-      retryD0BeatFollowAfterTrial = async () => {
-        if (!pendingPostTrialBeatId || closed) return null;
-        const requestedBeat = pendingPostTrialBeatId;
-        pendingPostTrialBeatId = null;
-        await handleFollowBeat(requestedBeat);
-        return followedBeatsSet.has(requestedBeat) ? null : requestedBeat;
-      };
-
-      followSection.append(followLabel, tabsWrap, beatsPane, countriesPane, followStatus);
+    trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
+    trialStatus.textContent = result.message;
+    if (result.terminal) {
+      startBtn.disabled = true;
+      startBtn.textContent = 'Trial unavailable';
+      ctaNote.hidden = true;
     } else {
-      followSection.append(followLabel, chips, select, followStatus);
+      startBtn.disabled = false;
+      startBtn.textContent = startLabel;
     }
-    card.appendChild(followSection);
-  } else if (!softWallBeatId && options.deps.followCountry) {
-    const followCountry = options.deps.followCountry;
-    ensureSelectedFocusFollowed = async () => {
-      if (closed || !selectedCountryCode) return null;
-      return followCountry(selectedCountryCode);
-    };
-  }
+  });
+
+  if (options.notice) showNotice(options.notice, false);
+  return options.notice || startBtn.disabled ? shell.dismissBtn : startBtn;
+}
+
+export function mountSignupLifecycleOverlay(
+  options: SignupLifecycleOverlayOptions,
+): SignupLifecycleOverlayHandle {
+  const doc = document;
+  activeOverlayHandle?.close();
+  activeOverlayHandle = null;
+  doc.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)?.remove();
+  ensureStyles(doc);
+
+  const isD0 = options.mode === 'd0';
+  const umamiPrefix = options.mode === 'd0' ? 'lifecycle-d0' : TRIAL_CONFIRM_SOURCES[options.mode].umamiPrefix;
+
+  const overlay = doc.createElement('div');
+  overlay.id = SIGNUP_LIFECYCLE_OVERLAY_ID;
+  overlay.className = 'wm-lifecycle-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'wm-lifecycle-title');
+  declareOverlay(overlay, { reload: 'blocking' });
+
+  const card = doc.createElement('div');
+  card.className = 'wm-lifecycle-card';
+
+  const header = doc.createElement('div');
+  header.className = 'wm-lifecycle-header';
+  const headingWrap = doc.createElement('div');
+  const kicker = doc.createElement('p');
+  kicker.className = 'wm-lifecycle-kicker';
+  kicker.textContent = isD0 ? 'Account ready' : '7-day Pro digest trial';
+  const title = doc.createElement('h2');
+  title.id = 'wm-lifecycle-title';
+  title.className = 'wm-lifecycle-title';
+  title.textContent = isD0
+    ? 'Follow a country or a beat'
+    : 'Confirm your 7-day Pro digest trial';
+  headingWrap.append(kicker, title);
+
+  const closeBtn = doc.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'wm-lifecycle-close';
+  closeBtn.setAttribute('aria-label', 'Close');
+  closeBtn.setAttribute('data-umami-event', `${umamiPrefix}-close`);
+  closeBtn.textContent = '×';
+  header.append(headingWrap, closeBtn);
+
+  const subtitle = doc.createElement('p');
+  subtitle.id = 'wm-lifecycle-subtitle';
+  subtitle.className = 'wm-lifecycle-subtitle';
+  subtitle.tabIndex = -1;
+  overlay.setAttribute('aria-describedby', subtitle.id);
+  subtitle.textContent = isD0
+    ? 'A beat is a topic, such as shipping or energy. To get alerts for what you follow, open Notification settings.'
+    : 'Start one free 7-day trial of the daily Pro intelligence brief. No payment method is required and nothing bills after day 7.';
 
   // Footer
   const footer = doc.createElement('div');
@@ -928,115 +999,22 @@ export function mountSignupLifecycleOverlay(
   dismissBtn.className = 'wm-lifecycle-dismiss';
   dismissBtn.setAttribute('data-lifecycle-dismiss', '');
   dismissBtn.setAttribute('data-umami-event', `${umamiPrefix}-dismiss`);
-  const initialDismissLabel = isD0 ? 'Continue with free account' : 'Go to dashboard';
-  dismissBtn.textContent = initialDismissLabel;
+  dismissBtn.textContent = isD0 ? 'Continue with free account' : 'Go to dashboard';
 
   footer.append(settingsBtn, dismissBtn);
-  card.appendChild(footer);
-  overlay.appendChild(card);
-
-  startBtn.addEventListener('click', async () => {
-    if (closed || trialInFlight || startBtn.disabled) return;
-    trialInFlight = true;
-    startBtn.disabled = true;
-    startBtn.textContent = 'Starting trial...';
-    dismissBtn.textContent = 'Go to dashboard';
-    trialStatus.className = 'wm-lifecycle-status';
-    trialStatus.textContent = '';
-
-    let result: StartDigestTrialResult;
-    let preFollowFailureReason: string | null = null;
-    try {
-      try {
-        const preFollowResult = await ensureSelectedFocusFollowed?.();
-        if (preFollowResult && !preFollowResult.ok) {
-          preFollowFailureReason = preFollowResult.reason;
-        }
-      } catch {
-        // Never block trial activation if pre-follow fails.
-        if (!isD0 && hasCountryFollow) {
-          preFollowFailureReason = 'UNKNOWN';
-        }
-      }
-      if (closed) return;
-      result = await options.deps.startTrial(trialSource);
-    } catch {
-      result = {
-        ok: false,
-        code: 'UNKNOWN',
-        message: 'Could not start the digest trial right now. Please try again.',
-        terminal: false,
-      };
-    } finally {
-      trialInFlight = false;
-    }
-
-    if (result.ok) {
-      trialStarted = true;
-      void options.deps.markAction?.('trial_started');
-      let failedBeatId: BeatId | null = null;
-      if (softWallBeatId && options.deps.followBeat) {
-        try {
-          const beatRes = await options.deps.followBeat(softWallBeatId);
-          if (!beatRes.ok) failedBeatId = softWallBeatId;
-        } catch {
-          failedBeatId = softWallBeatId;
-        }
-      } else if (retryD0BeatFollowAfterTrial) {
-        try {
-          failedBeatId = await retryD0BeatFollowAfterTrial();
-        } catch {
-          failedBeatId = selectedBeatId;
-        }
-      }
-      if (closed) return;
-      startBtn.textContent = '7-day Pro digest trial active';
-      ctaNote.hidden = true;
-      trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
-      const expiry = formatExpiryDate(result.endsAt);
-      const baseText = result.pausedRealtimeAlerts
-        ? `Trial active through ${expiry}. Daily digests are enabled and your existing real-time alerts are paused until the trial ends.`
-        : `Trial active through ${expiry}. Your first daily Pro brief will arrive to your verified account email.`;
-      if (failedBeatId !== null) {
-        const beatLabel = getBeat(failedBeatId)?.label ?? getBeat(failedBeatId)?.shortLabel ?? failedBeatId;
-        trialStatus.textContent = `${baseText} ${beatLabel} could not be added right now — you can follow it in Notification Settings.`;
-      } else if (preFollowFailureReason !== null && selectedCountryCode) {
-        const countryName = getCountryLabel(selectedCountryCode);
-        const followNote =
-          preFollowFailureReason === 'FREE_CAP'
-            ? ` ${countryName} was not added because your watchlist is full — unfollow a country in its Country Brief to make room.`
-            : ` ${countryName} could not be added to your watchlist right now — you can follow it from its Country Brief.`;
-        trialStatus.textContent = `${baseText}${followNote}`;
-      } else {
-        trialStatus.textContent = baseText;
-      }
-      return;
-    }
-    if (closed) return;
-
-    dismissBtn.textContent = initialDismissLabel;
-    const notice = digestTrialNoticeFromResult(result);
-    if (notice) {
-      showNotice(notice, true);
-      return;
-    }
-    trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
-    trialStatus.textContent = result.message;
-    if (result.terminal) {
-      startBtn.disabled = true;
-      startBtn.textContent = 'Trial unavailable';
-      ctaNote.hidden = true;
-    } else {
-      startBtn.disabled = false;
-      startBtn.textContent = getPrimaryCtaLabel();
-    }
-  });
 
   let closed = false;
-  if (options.notice) showNotice(options.notice, false);
+  const shell: OverlayShell = { overlay, card, title, subtitle, dismissBtn, isClosed: () => closed };
+  card.append(header, subtitle);
+  overlay.appendChild(card);
+  const initialFocus = options.mode === 'd0'
+    ? createD0FollowSection(options, shell)
+    : createTrialConfirmSection(options, shell);
+  card.appendChild(footer);
+
   const focusTrap = createFocusTrap(overlay, {
     onEscape: () => dismiss(),
-    initialFocus: options.notice || startBtn.disabled ? dismissBtn : startBtn,
+    initialFocus,
   });
 
   let handle!: SignupLifecycleOverlayHandle;
@@ -1051,7 +1029,7 @@ export function mountSignupLifecycleOverlay(
 
   const dismiss = (): void => {
     if (closed) return;
-    void options.deps.markAction?.('dismissed');
+    if (options.mode === 'd0') void options.deps.markAction?.('dismissed');
     closeWithoutDismiss();
   };
 

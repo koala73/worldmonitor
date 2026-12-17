@@ -192,6 +192,7 @@ Force posture and strategic infrastructure, tracked from open sources in real ti
 - Registered military bases with operator attribution
 - Live military flight tracking (ADS-B) — see [Aviation & Airspace](#aviation-%26-airspace) for the provider chain
 - Naval vessel monitoring (AIS)
+- [UK Hydrographic Office radio warnings](https://msi.admiralty.co.uk/RadioNavigationalWarnings) for NAVAREA I and UK coastal waters, available through the [local CLI viewer](/cli#check-regional-warnings-during-an-nga-outage)
 - Nuclear facilities & gamma irradiators
 - APT cyber threat actor attribution
 - Spaceports & launch facilities
@@ -309,6 +310,7 @@ Macro, markets, and money — official statistics from central banks and statist
 | Bank of Russia | Official RUB exchange rates (~54 currencies) and the CBR key policy rate | [cbr.ru](https://www.cbr.ru) |
 | Eurostat | Euro Area CPI, GDP, unemployment, economic indicators | [ec.europa.eu/eurostat](https://ec.europa.eu/eurostat) |
 | Insee | Monthly retail prices for baguettes, tomatoes and apples in metropolitan France, in EUR per kilogram | [BDM IPC-PM-2015](https://bdm.insee.fr/series/sdmx/data/IPC-PM-2015?lastNObservations=1) |
+| MIC Retail Price Survey | Monthly average retail prices for foods in the Tokyo ward area, in yen per published pack. Fish, vegetables and fruit use the latest ten-day price when that month has no monthly figure | [e-Stat Table 2](https://www.e-stat.go.jp/stat-search/files?toukei=00200571&tstat=000000680001&layout=datalist&cycle=1) |
 | FRED — St. Louis Fed | US/global interest rates, macroeconomic series | [fred.stlouisfed.org](https://fred.stlouisfed.org) |
 | U.S. Bureau of Economic Analysis | U.S. GDP and PCE release times, and U.S. GDP actuals matched by publication date | [BEA GDP data](https://www.bea.gov/data/gdp/gross-domestic-product) |
 | World Bank Open Data | Development indicators, renewable energy, technology readiness | [data.worldbank.org](https://data.worldbank.org) |
@@ -357,6 +359,7 @@ Physical-economy fundamentals for the Energy and Commodity variants: storage, in
 | Taiwan MOEA Energy Administration | Weekly 92 unleaded and diesel pump surveys, TWD/l | [oil111 county survey](https://www2.moeaea.gov.tw/oil111/Gasoline/CountyCityAvg) |
 | Osinergmin (Peru) | Daily retail-distributor (minorista) diesel and fuel oil midpoint medians, PEN/gal (not station pump prices) | [SCOP daily register](https://www.osinergmin.gob.pe/seccion/centro_documental/hidrocarburos/SCOP/SCOP-DOCS/Reporte-Diario/CL-Registro-precios-DMIN.csv) |
 | Energy Policy and Planning Office (Thailand) | Daily Bangkok retail price structure for gasohol, premium gasoline and diesel in THB/l, and LPG in THB/kg (reference prices, not a government control price) | [Petroleum price statistic](https://www.eppo.go.th/energy-statistics/petroleum-price-statistic/) |
+| Agency for Natural Resources and Energy (Japan) | Weekly cash retail averages at service stations, including tax: national, bureau and prefecture high-octane, regular and diesel in JPY/l, and kerosene store and delivery prices in JPY per 18 l. Public Data License 1.0, attribution required | [Weekly fuel price survey](https://www.enecho.meti.go.jp/statistics/petroleum_and_lpgas/pl007/results.html) |
 | USGS Mineral Commodity Summaries | Annual mine and refinery production by country (public domain) | [sciencebase.gov MCS 2026](https://doi.org/10.5066/P1WKQ63T) |
 | BGS World Mineral Production | Cross-check / fill where USGS lacks a world table (attribution required) | [bgs.ac.uk world mineral statistics](https://www.bgs.ac.uk/mineralsuk/statistics/world-mineral-statistics/) |
 | Shanghai Gold Exchange | SHAU gold and SHAG silver daily AM/PM benchmarks | [official benchmark data](https://en.sge.com.cn/data_BenchmarkPrice) |
@@ -373,10 +376,11 @@ Deep dives: [Energy, fuel & aviation collection pipelines](/data-sources/energy-
 
 The physical and digital backbone: cables, pipelines, ports, datacenters, internet health, and live cyber threat intelligence.
 
-- Undersea cables with landing points, cable health advisories (NGA navigational warnings), and cable repair ship tracking
+- Undersea cables with landing points, cable health advisories (NGA navigational warnings), and repair ships reported in those warnings
 - Oil & gas pipelines
 - Data centers, drawn as circles sized by power (facility power for AI campuses, IT power for the other sites): AI campuses from the Epoch AI GPU Clusters and Frontier Data Centers datasets and the CNAS Sovereign AI Index, plus, on the WebGL map, OpenStreetMap data centers (ODbL, © OpenStreetMap contributors) merged with the PNNL Global Data Center Environmental Footprint dataset, whose locations and IT power are from 451 Research by S&P Global (CC BY 4.0, reprinted with permission of S&P Global). Free for everyone; coverage is uneven by country
 - Strategic ports grouped by container, oil, LNG, naval, mixed, and bulk roles, with throughput rankings
+- Cable popups show IODA disruptions and open Cloudflare Radar events in landing countries. These observations and open route updates expire 90 minutes after the source observation. They cannot establish a cable fault or restoration. When NGA coverage expires, the browser can show a dated NGA activity report from the last snapshot for up to 24 hours after that snapshot.
 - Internet outages (Cloudflare Radar), checked against IODA country reachability where IODA data is published. The panel shows where Radar and IODA disagree.
 - Critical mineral deposits
 - 19 global trade routes (container, energy, bulk) with multi-segment arcs through strategic chokepoints
@@ -389,12 +393,19 @@ The physical and digital backbone: cables, pipelines, ports, datacenters, intern
 | Provider | Data | Link |
 |----------|------|------|
 | Cloudflare Radar | Internet outages and traffic anomalies | [radar.cloudflare.com](https://radar.cloudflare.com) |
+| [AARNet](https://status.aarnet.edu.au) | Cable popups check Perth–Singapore and Guam–Singapore repair notices on demand. Notices describe routes shared by multiple systems. The latest matching update remains in route history for up to 90 days. | [Incident feed](https://status.aarnet.edu.au/api/v2/incidents.json) |
 | IODA (Georgia Tech) | Country reachability from active probing and BGP, scored against each country's 28-day median | [ioda.inetintel.cc.gatech.edu](https://ioda.inetintel.cc.gatech.edu) |
 | Submarine Cable Map | Global submarine cable infrastructure | [submarinecablemap.com](https://www.submarinecablemap.com) |
 | AbuseIPDB | Crowd-sourced malicious IP reports | [abuseipdb.com](https://www.abuseipdb.com) |
 | NVD (NIST) | CVE reference store for the CISA KEV subset: CVSS, CWE, affected products, KEV due dates (public domain) | [nvd.nist.gov](https://nvd.nist.gov/developers/vulnerabilities) |
 
 Deep dives: [Infrastructure cascade](/infrastructure-cascade) · [Supply chain panel](/panels/supply-chain)
+
+### EU public safety incidents
+
+The incident worker reads scheduled reports from the EU public safety retention hashes. It uses the latest revision of each report, keeps only commercially redistributable metadata and permitted excerpts, and excludes revoked links. Publisher coverage does not establish event location. The tracker groups eligible reports over a rolling seven-day window, shortened when publisher rights require it. Reports leave the snapshot two hours early so its full TTL fits within that window.
+
+The planned Railway cron runs every 30 minutes. It writes `incidents:public-safety:v1:store` with a two-hour TTL. Health marks the seed stale after 90 minutes. A successful read can yield zero incidents. Failed reads or stale upstream runs stop publication without extending the previous snapshot.
 
 ### Cyber Threat Intelligence Layer
 

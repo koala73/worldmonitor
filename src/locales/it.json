@@ -980,6 +980,7 @@
       "withheldNote": "W riservato",
       "productionCaption": "Quote nazionali della produzione effettiva. Il livello dei giacimenti sulla mappa mostra dove si trovano le risorse; questa tabella mostra chi le estrae o le raffina.",
       "productionProLocked": "Esegui l'upgrade a PRO per quote di paesi di miniere e raffinerie con concentrazione (indice di concentrazione dei produttori) per fase.",
+      "navigationWarningsUnavailable": "Avvisi di navigazione non disponibili. Dati AIS e di transito per {{total}}/{{total}}, copertura completa per 0. I punteggi possono calare per la mancanza di avvisi.",
       "partialTransitCoverage": "Dati di transito non disponibili: {{names}}",
       "oilPipelinesUnavailable": "Dati sugli oleodotti non disponibili",
       "gasPipelinesUnavailable": "Dati sui gasdotti non disponibili",
@@ -2800,6 +2801,9 @@
       "retrying": "Riprovando…",
       "dismiss": "Scarta"
     },
+    "checkoutPendingBanner": {
+      "message": "Non siamo riusciti a confermare il pagamento. Se lo hai approvato, il piano si attiverà automaticamente. In caso contrario, riprova."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Passaggio {{current}} di {{total}}",
@@ -3744,7 +3748,11 @@
       "health": {
         "evidence": "EVIDENZE DI STATO"
       },
-      "description": "Cavo sottomarino per telecomunicazioni che trasporta traffico Internet internazionale. Questi cavi in fibra ottica costituiscono la spina dorsale della connettività Internet globale, trasmettendo oltre il 95% dei dati intercontinentali."
+      "description": "Cavo sottomarino per telecomunicazioni che trasporta traffico Internet internazionale. Questi cavi in fibra ottica costituiscono la spina dorsale della connettività Internet globale, trasmettendo oltre il 95% dei dati intercontinentali.",
+      "history": "Ultima attività segnalata dalla NGA",
+      "routeHistory": "Storico della tratta · Cavo non confermato",
+      "routeNotice": "Avviso sulla tratta · Cavo non confermato",
+      "countryContext": "Interruzione nel paese · Causa non confermata"
     },
     "repairShip": {
       "note": "Il tracciamento della nave riparatrice indica un dispiegamento attivo verso il sito del guasto.",

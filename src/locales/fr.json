@@ -2211,6 +2211,7 @@
       "withheldNote": "W non divulgué",
       "productionCaption": "Parts nationales de la production réelle. La couche des gisements de la carte montre où se trouvent les ressources ; ce tableau montre qui les extrait ou les raffine.",
       "productionProLocked": "Passez à PRO pour les parts de pays des mines et raffineries avec concentration (indice de concentration des producteurs) par étape.",
+      "navigationWarningsUnavailable": "Avertissements de navigation indisponibles. Données AIS et de transit pour {{total}}/{{total}}, couverture complète pour 0. Les scores peuvent baisser faute d’avertissements.",
       "partialTransitCoverage": "Données de transit indisponibles : {{names}}",
       "oilPipelinesUnavailable": "Données des oléoducs indisponibles",
       "gasPipelinesUnavailable": "Données des gazoducs indisponibles",
@@ -2799,6 +2800,9 @@
       "retry": "Réessayer",
       "retrying": "Nouvelle tentative…",
       "dismiss": "Rejeter"
+    },
+    "checkoutPendingBanner": {
+      "message": "Nous n'avons pas pu confirmer votre paiement. Si vous l'avez approuvé, votre abonnement démarrera automatiquement. Sinon, réessayez."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3744,7 +3748,11 @@
       "health": {
         "evidence": "PREUVES D'ÉTAT"
       },
-      "description": "Câble de télécommunications sous-marin transportant le trafic Internet international. Ces câbles à fibres optiques constituent l'épine dorsale de la connectivité Internet mondiale, transmettant plus de 95 % des données intercontinentales."
+      "description": "Câble de télécommunications sous-marin transportant le trafic Internet international. Ces câbles à fibres optiques constituent l'épine dorsale de la connectivité Internet mondiale, transmettant plus de 95 % des données intercontinentales.",
+      "history": "Dernière activité signalée par la NGA",
+      "routeHistory": "Historique de la liaison · Câble non confirmé",
+      "routeNotice": "Avis sur la liaison · Câble non confirmé",
+      "countryContext": "Perturbation dans le pays · Cause non confirmée"
     },
     "repairShip": {
       "note": "Le suivi du navire de réparation indique un déploiement actif vers le site du défaut.",

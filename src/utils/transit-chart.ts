@@ -2,6 +2,7 @@ import type { TransitDayCount } from '../generated/client/worldmonitor/supply_ch
 import { getCSSColor } from '@/utils';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml } from '@/utils/sanitize';
+import { getLocale } from '@/utils/ui-locale';
 
 
 type ZoomWindow = 30 | 90 | 180;
@@ -249,7 +250,7 @@ export class TransitChart {
       const d = new Date(data[i]!.date + 'T00:00:00Z');
       const lx = xBar(i) + barW / 2;
       ctx.fillStyle = textColor;
-      ctx.fillText(d.toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }), lx, H - 5);
+      ctx.fillText(d.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', timeZone: 'UTC' }), lx, H - 5);
     }
 
     // Stacked bars

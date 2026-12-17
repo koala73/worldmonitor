@@ -2215,6 +2215,7 @@
       "withheldNote": "W utajnione",
       "productionCaption": "Udziały krajów w rzeczywistej produkcji. Warstwa złóż na mapie pokazuje, gdzie znajdują się zasoby; ta tabela pokazuje, kto je wydobywa lub rafinuje.",
       "productionProLocked": "Uaktualnij do PRO, aby uzyskać udziały krajów górnictwwa i rafinacji z koncentracją (indeks koncentracji producenta) według etapu.",
+      "navigationWarningsUnavailable": "Ostrzeżenia nawigacyjne są niedostępne. Dane AIS i tranzytowe dla {{total}}/{{total}}, pełne dane dla 0. Brak ostrzeżeń może obniżyć wyniki.",
       "partialTransitCoverage": "Dane tranzytu niedostępne: {{names}}",
       "oilPipelinesUnavailable": "Dane dotyczące rurociągów naftowych są niedostępne",
       "gasPipelinesUnavailable": "Dane dotyczące rurociągów gazowych są niedostępne",
@@ -2818,6 +2819,9 @@
       "retry": "Spróbuj ponownie",
       "retrying": "Ponawianie…",
       "dismiss": "Odrzuć"
+    },
+    "checkoutPendingBanner": {
+      "message": "Nie udało się potwierdzić płatności. Jeśli została przez Ciebie zatwierdzona, plan uruchomi się automatycznie. Jeśli nie, spróbuj ponownie."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3773,7 +3777,11 @@
       "health": {
         "evidence": "DOWODY STANU"
       },
-      "description": "Podmorski kabel telekomunikacyjny przenoszący międzynarodowy ruch internetowy. Te kable światłowodowe stanowią szkielet globalnej łączności internetowej, przesyłając ponad 95% danych międzykontynentalnych."
+      "description": "Podmorski kabel telekomunikacyjny przenoszący międzynarodowy ruch internetowy. Te kable światłowodowe stanowią szkielet globalnej łączności internetowej, przesyłając ponad 95% danych międzykontynentalnych.",
+      "history": "Ostatnia aktywność zgłoszona przez NGA",
+      "routeHistory": "Historia trasy · Kabel niepotwierdzony",
+      "routeNotice": "Komunikat o trasie · Kabel niepotwierdzony",
+      "countryContext": "Zakłócenie w kraju · Przyczyna niepotwierdzona"
     },
     "repairShip": {
       "note": "Śledzenie statku naprawczego wskazuje na aktywne rozmieszczenie w kierunku miejsca awarii.",

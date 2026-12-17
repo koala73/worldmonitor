@@ -2,11 +2,20 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
+  computeReturnLift,
+  emptyCohortMetrics,
+  emptyStages,
+  LIFECYCLE_SIGNUP_WINDOWS,
+} from "../lifecycle/readout";
+import { okAdapterResult } from "../readouts/adapters/index";
+import {
   buildDigestSubject,
   renderDailyDigestEmail,
   renderImmediateAlertEmail,
   sanitizeHttpsUrl,
 } from "../readouts/renderDigest";
+import { evaluateLifecycleReadout } from "../readouts/specs/lifecycleExperiment";
+import { evaluateSignupToTrialRate } from "../readouts/specs/signupToTrialRate";
 import type { DigestRenderedData } from "../readouts/types";
 
 function buildCompositeAllStatesFixture(): DigestRenderedData {
@@ -546,5 +555,107 @@ describe("generic digest & immediate-alert renderer", () => {
     expect(alert.html).toContain(`Schedule: ${expectedDetailLine}`);
     expect(alert.text).toContain(`Schedule: ${expectedDetailLine}`);
     expect(alert.text).toContain("This event will also appear in today's daily readout digest.");
+  });
+
+  test("lifecycle sign-up windows and the S1 trial yield render in the HTML and text digest", () => {
+    const now = Date.parse("2026-12-17T02:00:00Z");
+    const fresh = { asOfMs: now, ageMs: 0, stale: false };
+    const coverage = { complete: true, partial: false, truncated: false };
+    const treatment = emptyCohortMetrics();
+    const holdout = emptyCohortMetrics();
+    LIFECYCLE_SIGNUP_WINDOWS.forEach((_, idx) => {
+      treatment.signupWindows[idx]!.enrolled = 80;
+      holdout.signupWindows[idx]!.enrolled = 20;
+      treatment.enrolled += 80;
+      holdout.enrolled += 20;
+    });
+    const noReturns = computeReturnLift({ returned: 0, mature: 0 }, { returned: 0, mature: 0 });
+    const lifecycle = evaluateLifecycleReadout(
+      okAdapterResult(
+        "convex-table",
+        {
+          generatedAt: now,
+          cutoffMs: 0,
+          enabled: true,
+          truncated: false,
+          treatmentTruncated: false,
+          holdoutTruncated: false,
+          treatment,
+          holdout,
+          stages: emptyStages(),
+          topSkipReasons: [],
+          day8ReturnComparison: noReturns,
+          day2ReturnComparison: noReturns,
+        },
+        coverage,
+        fresh,
+      ),
+      { period: "2026-12-17", now },
+    );
+    const trial = evaluateSignupToTrialRate(
+      okAdapterResult(
+        "clerk",
+        {
+          windowStartMs: 0,
+          windowEndMs: 0,
+          days: [{ day: "2026-12-16", startMs: 0, endMs: 0, isFullDay: true, newAccounts: 176 }],
+          totalAccounts: 176,
+          fullDaysCount: 1,
+          fullDaysAccounts: 176,
+        },
+        coverage,
+        fresh,
+      ),
+      okAdapterResult(
+        "convex-table",
+        {
+          windowStartMs: 0,
+          windowEndMs: 0,
+          totalTrials: 1,
+          bySource: { d0: 0, s0: 0, s1: 1, soft_wall: 0, settings: 0 },
+          days: [],
+          truncated: false,
+        },
+        coverage,
+        fresh,
+      ),
+      okAdapterResult(
+        "convex-table",
+        {
+          sendingEnabled: true,
+          offersSent: 339,
+          sentWithoutOffer: 0,
+          eligible: 341,
+          notSent: 2,
+          days: [{ day: "2026-12-16", offersSent: 339, sentWithoutOffer: 0, eligible: 341, notSent: 2 }],
+          truncated: false,
+        },
+        coverage,
+        fresh,
+      ),
+      { period: "2026-12-17", now },
+    );
+    const base = buildCompositeAllStatesFixture();
+    const out = renderDailyDigestEmail({
+      ...base,
+      needsYou: [],
+      detailSections: [lifecycle, trial].map((ev) => ({
+        experimentId: ev.experimentId,
+        title: ev.experimentId,
+        linkedIssue: null,
+        period: ev.period,
+        verdict: ev.verdict,
+        phase: ev.phase,
+        slots: ev.detailSlots,
+      })),
+    });
+    for (const body of [out.html, out.text]) {
+      for (const [idx, window] of LIFECYCLE_SIGNUP_WINDOWS.entries()) {
+        expect(body).toContain(`Sign-up window ${idx + 1} (#${window.pr}): ${window.label}`);
+      }
+      expect(body).toContain(`This headline pools ${LIFECYCLE_SIGNUP_WINDOWS.length} different treatments.`);
+      expect(body).toContain("too early (n=0 vs 0, need 20 per arm)");
+      expect(body).toContain("1 trial from 339 S1 offers in 7d (0.3%).");
+    }
   });
 });

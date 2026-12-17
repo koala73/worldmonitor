@@ -26,15 +26,15 @@ Live tier/price/product-ID data (JSON): `GET https://www.worldmonitor.app/api/pr
 Decision rules before subscribing:
 
 1. **Match the license to who reads the output:** Pro is strictly personal use; Pro Business covers client work and internal reporting for 1 named user; API Starter covers internal organizational systems; API Business adds R1–R3 customer-facing redistribution rights.
-2. **Separate interactive AI use from programmatic API pipelines:** Pro and Pro Business include dashboard AI, scheduled digests, alert/digest webhook delivery, and MCP + SDK access (50 or 250 calls/day). Automated REST endpoints and API-managed webhook subscriptions start on API Starter.
+2. **Separate interactive AI use from programmatic API pipelines:** Pro and Pro Business include dashboard AI, scheduled digests, alert/digest webhook delivery, and OAuth MCP access (50 or 250 calls/day). Automated REST endpoints, keyed official SDKs, and API-managed webhook subscriptions start on API Starter.
 3. **Verify redistribution exclusions early:** API Business allows R1–R3 customer-facing redistribution, but OpenSky data is display-only (excluded from API, MCP, SDK, webhook, and customer-redistribution outputs) and R4 full source content is not redistributable.
 4. **Know when self-hosting replaces a subscription:** The core platform is AGPL-3.0 open source on GitHub. Self-host or run the desktop app with your own provider and LLM keys at $0 if you do not need hosted feeds, managed digests, or commercial redistribution.
 
 ## License scope
 
 - **Pro — Personal license:** one named subscriber may use World Monitor for their own research, learning, investing and decisions. It does not cover employer, business or client use.
-- **Pro Business — Commercial license:** one named subscriber may use the dashboard, exports and included MCP / SDK allowance for company work, client analysis, reports, presentations and internal tools in that user's workflow. It does not cover a live customer-facing data product.
-- **API Starter — Commercial license for your organization:** the subscribing organization may use the API in private systems, dashboards, automations and internal tools. It does not permit customer redistribution.
+- **Pro Business — Commercial license:** one named subscriber may use the dashboard, exports and included OAuth MCP allowance for company work, client analysis, reports, presentations and internal tools in that user's workflow. It does not cover a live customer-facing data product.
+- **API Starter — Commercial license for your organization:** the subscribing organization may use the REST API and official SDKs in private systems, dashboards, automations and internal tools. It does not permit customer redistribution.
 - **API Business — Commercial license for your customers:** the subscribing organization has R1–R3 redistribution rights for customer-facing products. R1 covers derived facts and scores, R2 covers structured events without source text, and R3 covers attributed headlines and snippets of up to 200 characters for 30 days. R4 full source content is not redistributable. OpenSky data is display-only and is excluded from API, MCP, SDK, webhook and customer-redistribution outputs. The plan does not permit raw-data resale, shared API access or a standalone substitute for World Monitor.
 - **Enterprise — Custom agreement:** required for higher-volume redistribution, additional seats, white-labeling, standalone data feeds and custom deployments.
 
@@ -61,9 +61,9 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Annual savings: 3 months free versus monthly billing
 - Best for: Investors, analysts, researchers, traders and operators who need the decision layer on top of the free dashboard
 - Seats: 1 named user
-- Includes: WM Analyst chat across live services with citations, Scenario Engine, Route Explorer, cost-shock modelling and supply-chain stress tests (chokepoints, cascades, vulnerability rankings), intel memory with historical search and similar-event lookup, physical metals divergence, mineral production concentration, sovereign debt series, personal AI digest, custom widget builder, the Resilience map layer, uncapped panels, sources and followed countries, and MCP access under one key
+- Includes: WM Analyst chat across live services with citations, Scenario Engine, Route Explorer, cost-shock modelling and supply-chain stress tests (chokepoints, cascades, vulnerability rankings), intel memory with historical search and similar-event lookup, physical metals divergence, mineral production concentration, sovereign debt series, personal AI digest, custom widget builder, the Resilience map layer, uncapped panels, sources and followed countries, and MCP access via OAuth
 - License: Personal use
-- Limits: 10 custom dashboards, 500 dashboard-AI requests/day, MCP + SDK 50 calls/day
+- Limits: 10 custom dashboards, 500 dashboard-AI requests/day, MCP 50 calls/day (OAuth)
 - Digest cadence: Daily, twice-daily or weekly
 - Delivery channels: Slack, Discord, Telegram, Microsoft Teams, email and webhook
 - Pros: Lowest paid tier with WM Analyst, Scenario Engine, Route Explorer, Resilience map layer, scheduled digests, alert rules, 50 MCP calls/day, and 2 desktop keys
@@ -79,7 +79,7 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Seats: 1 named user — a seat is one person, not a shared login
 - Includes: Everything in Pro, plus data export (CSV, JSON and PDF reports) and travel risk assessment drafts in the dashboard and over MCP
 - License: Commercial license included — use WorldMonitor for client work, internal tools and reporting
-- Limits: 25 custom dashboards, 2,500 dashboard-AI requests/day, MCP + SDK 250 calls/day
+- Limits: 25 custom dashboards, 2,500 dashboard-AI requests/day, MCP 250 calls/day (OAuth)
 - Support: Priority support
 - Pros: Adds commercial rights for client work and reporting, CSV/JSON/PDF export, Travel Risk Assessment drafts, 25 custom dashboards, 250 MCP calls/day, 3 desktop keys, and priority support for $10/month over Pro
 - Cons: Single named user only (no shared login or shared multi-user dashboards); no REST API key and no customer-facing data redistribution

@@ -10,6 +10,7 @@ import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { resolveLanguageTag } from '@/shared/language-tags';
 import { EXPLICIT_LOCALE_KEY, readQueryLanguage, stripQueryLanguage } from '@/utils/i18n-url';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
+import { I18N_ENGINE_KEY } from '@/utils/ui-locale';
 
 // Keep only first-paint English strings in the entry chunk. The full English
 // dictionary is loaded through localeModules so it can split like other locales.
@@ -34,7 +35,6 @@ export interface I18nResourcesLoadedDetail {
   language: SupportedLanguage;
 }
 
-const I18N_ENGINE_KEY = Symbol.for('worldmonitor.i18nEngine');
 const globalI18nStore = globalThis as Record<symbol, ReturnType<typeof createI18nEngine> | undefined>;
 export const i18nEngine = (globalI18nStore[I18N_ENGINE_KEY] ??= createI18nEngine());
 
@@ -249,14 +249,7 @@ export function getCurrentLanguageTag(): string {
   return normalizeLanguage(i18nEngine.language || 'en');
 }
 
-export function getLocale(): string {
-  // Script-sensitive: zh-TW formats dates, numbers and relative times differently
-  // from zh-CN. Tags that are already full BCP-47 locales fall through the map
-  // unchanged — it exists only to expand bare base codes.
-  const lang = getCurrentLanguageTag();
-  const map: Record<string, string> = { en: 'en-US', bg: 'bg-BG', cs: 'cs-CZ', el: 'el-GR', fa: 'fa-IR', zh: 'zh-CN', pt: 'pt-BR', ja: 'ja-JP', ko: 'ko-KR', ro: 'ro-RO', tr: 'tr-TR', th: 'th-TH', vi: 'vi-VN', hi: 'hi-IN' };
-  return map[lang] || lang;
-}
+export { getLocale } from '@/utils/ui-locale';
 
 export const LANGUAGES = [
   { code: 'en', label: 'English', flag: '🇬🇧' },

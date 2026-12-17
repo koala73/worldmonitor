@@ -1,0 +1,362 @@
+#!/usr/bin/env node
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { register } from 'tsx/esm/api';
+import { getRedisCredentials, loadEnvFile, publishFencedPair, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
+import { unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
+import { frenchLocality, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
+
+register();
+const { buildMultiAreaLocation, geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
+const { IncidentTracker } = await import('../server/worldmonitor/incidents/tracker.ts');
+
+export const STORE_KEY = 'incidents:public-safety:v1:store';
+export const RECONCILE_STATE_KEY = 'incidents:public-safety:v1:reconcile-state';
+const REVOKED_URLS = 'news:digest:revoked-urls:v1';
+const PREFIX = 'news:report-retention:v1';
+const DAY = 86_400_000;
+const DAYS = 7;
+const TTL_SECONDS = 7200;
+const LOCAL_MEDIA_EXPIRY_MS = 48 * 3_600_000;
+const HSCAN_COUNT = 500;
+const MAX_HSCAN_PAGES = 100;
+const MAX_BUCKET_FIELDS = 10_000;
+const MAX_BUCKET_BYTES = 8 * 1024 * 1024;
+const OFFICIAL = new Set(['CERT-FR', 'EU Civil Protection']);
+const ACCEPTED_RETAINED_FROM = new Set(['scheduled-ingestion', 'beyond-feed-cap']);
+const { canonicalIncidentUrl: canonical } = await import('../shared/incident-url.ts');
+
+function hashReportSnapshot(snapshot) {
+  return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+}
+
+function buildRevokedSet(revoked) {
+  const set = new Set();
+  for (const url of revoked) {
+    if (typeof url !== 'string') continue;
+    set.add(url);
+    try {
+      set.add(canonical(url));
+    } catch {
+      // Keep the raw entry for non-HTTP or malformed operator input.
+    }
+  }
+  return set;
+}
+
+export function runFranceShadow(options) {
+  return runShadow({
+    ...options,
+    redactPersonalAddress,
+    async loadRevocations() {
+      const urls = await options.redis('SMEMBERS', REVOKED_URLS);
+      if (!Array.isArray(urls) || urls.some(url => typeof url !== 'string')) throw new Error('Invalid revocation set');
+      const revoked = buildRevokedSet(urls);
+      return url => revoked.has(url) || revoked.has(canonical(url));
+    },
+  });
+}
+
+function parseBucketPairs(raw) {
+  const pairs = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? Object.entries(raw).flat() : null;
+  if (!pairs || pairs.length % 2) throw new Error('Invalid retained report hash');
+  return pairs;
+}
+
+async function readBucket(read, key, latest) {
+  let cursor = '0';
+  let pages = 0;
+  let totalRows = 0;
+  let validRows = 0;
+  let malformedRows = 0;
+  let totalBytes = 0;
+
+  do {
+    if (++pages > MAX_HSCAN_PAGES) {
+      throw new Error('Retained report bucket HSCAN exceeded page limit');
+    }
+    const reply = await read('HSCAN', key, cursor, 'COUNT', String(HSCAN_COUNT));
+    if (!Array.isArray(reply) || reply.length !== 2 || typeof reply[0] !== 'string') {
+      throw new Error('Invalid retained report hash');
+    }
+    cursor = reply[0];
+    const pairs = parseBucketPairs(reply[1]);
+    for (let i = 0; i < pairs.length; i += 2) {
+      const field = pairs[i];
+      const value = pairs[i + 1];
+      totalRows += 1;
+      totalBytes += Buffer.byteLength(typeof field === 'string' ? field : String(field ?? ''))
+        + Buffer.byteLength(typeof value === 'string' ? value : '');
+      if (totalRows > MAX_BUCKET_FIELDS || totalBytes > MAX_BUCKET_BYTES) {
+        throw new Error('Retained report bucket exceeded safety bound');
+      }
+      if (typeof field !== 'string' || typeof value !== 'string') {
+        malformedRows += 1;
+        continue;
+      }
+      let row;
+      try {
+        row = JSON.parse(value);
+      } catch {
+        malformedRows += 1;
+        continue;
+      }
+      if (!row || typeof row !== 'object' || typeof row.retainedFrom !== 'string'
+        || !ACCEPTED_RETAINED_FROM.has(row.retainedFrom)) {
+        malformedRows += 1;
+        continue;
+      }
+      if (!row.reportId || row.reportId !== field || !Number.isSafeInteger(row.revision) || row.revision < 1
+        || !Number.isFinite(row.sourcePublishedAt) || !Number.isFinite(row.ingestedAt)
+        || typeof row.sourceId !== 'string' || !row.sourceId
+        || typeof row.title !== 'string' || !row.title
+        || typeof row.language !== 'string' || !row.language
+        || typeof row.canonicalUrl !== 'string' || !row.canonicalUrl) {
+        malformedRows += 1;
+        continue;
+      }
+      validRows += 1;
+      // A cross-day correction writes the replacement before deleting the old field.
+      const old = latest.get(row.reportId);
+      if (!old || row.revision > old.revision || (row.revision === old.revision && row.ingestedAt > old.ingestedAt)) {
+        latest.set(row.reportId, row);
+      }
+    }
+  } while (cursor !== '0');
+
+  if (malformedRows > 0) {
+    console.warn(`[seed-public-safety-incidents] skipped ${malformedRows} malformed retained report row(s) in ${key}`);
+  }
+  if (totalRows > 0 && validRows === 0) {
+    throw new Error(`All ${totalRows} retained report row(s) in bucket were malformed`);
+  }
+}
+
+function eligibleReports(latest, sources, revoked, now) {
+  const reports = [];
+  for (const row of latest.values()) {
+    const rights = row.rights;
+    // A failed next run must not leave a report in Redis beyond its rights window.
+    if (!sources.has(row.sourceId) || rights?.commercialRedistribution !== true || !Number.isInteger(rights.retentionDays)
+      || rights.retentionDays < 1 || row.sourcePublishedAt + Math.min(DAYS, rights.retentionDays) * DAY <= now + TTL_SECONDS * 1000
+      || row.sourcePublishedAt > now) continue;
+    let canonicalUrl;
+    try {
+      canonicalUrl = canonical(row.canonicalUrl);
+    } catch {
+      continue;
+    }
+    if (revoked.has(row.canonicalUrl) || revoked.has(canonicalUrl)) continue;
+    const summary = rights.snippetAllowed === true && Number.isInteger(rights.maxSnippetChars) && rights.maxSnippetChars > 0
+      ? (row.permittedSnippet ?? '').slice(0, Math.min(320, rights.maxSnippetChars)) : '';
+    const authority = OFFICIAL.has(row.sourceId) ? 'official' : 'local_media';
+    const expiresAt = Number.isFinite(row.expiresAt)
+      ? row.expiresAt
+      : authority === 'local_media'
+        ? row.sourcePublishedAt + LOCAL_MEDIA_EXPIRY_MS
+        : null;
+    reports.push({
+      reportId: row.reportId, source: row.sourceId, language: row.language,
+      authority,
+      title: row.title, summary, url: row.canonicalUrl,
+      publishedAt: row.sourcePublishedAt, ingestedAt: row.ingestedAt,
+      expiresAt,
+      // geographicScope describes the publisher, never the event.
+    });
+  }
+  return reports.sort((a, b) => a.ingestedAt - b.ingestedAt || a.reportId.localeCompare(b.reportId));
+}
+
+// Rebuild from current evidence so removed text, locations and corroboration
+// cannot survive in aggregates. Reconcile identity by surviving report IDs,
+// since a corrected place or date can change the tracker's initial ID.
+function reconcile(serialized, previousStore, previousReconcile, now) {
+  const prior = new Map(previousStore?.incidents.map(record => [record.id, record]));
+  const used = new Set();
+  const nextReportToIncident = {};
+  const nextReportHashes = {};
+
+  for (const record of serialized.incidents) {
+    const ids = record.sources.map(source => source.reportId);
+    for (const id of ids) {
+      nextReportHashes[id] = hashReportSnapshot(serialized.reportSnapshots[id]);
+    }
+    const old = ids
+      .map(id => prior.get(previousReconcile?.reportToIncident?.[id]))
+      .find(item => item && !used.has(item.id));
+    if (old) {
+      record.id = old.id;
+      const unchanged = ids.length === old.sources.length
+        && old.lifecycle === record.lifecycle
+        // Derived evidence can change when classification or geography improves.
+        && old.incidentClass === record.incidentClass && old.severity === record.severity
+        && old.confidence === record.confidence && isDeepStrictEqual(old.corroboration, record.corroboration)
+        && isDeepStrictEqual(old.location, record.location)
+        && isDeepStrictEqual(old.impact, record.impact)
+        && ids.every(id =>
+          previousReconcile?.reportToIncident?.[id] === old.id
+          && previousReconcile?.reportHashes?.[id] === nextReportHashes[id]);
+      if (unchanged) {
+        Object.assign(record, old);
+      } else {
+        record.revision = old.revision + 1;
+        record.timestamps.firstSeenAt = Math.min(old.timestamps.firstSeenAt, record.timestamps.firstSeenAt);
+        record.timestamps.updatedAt = now;
+        const history = old.history.filter(entry => entry.recordedAt > now - DAYS * DAY && entry.reportIds.every(id => ids.includes(id)));
+        record.history = [...history.slice(-31), {
+          revision: record.revision, recordedAt: now, changeKind: record.tombstone ? 'withdrawn' : 'updated',
+          summary: 'Retained report evidence changed.', reportIds: ids,
+        }];
+      }
+    } else if (prior.has(record.id) || used.has(record.id)) {
+      record.id = 'inc_' + createHash('sha256').update(ids.join('\0')).digest('hex').slice(0, 24);
+    }
+    used.add(record.id);
+    for (const id of ids) nextReportToIncident[id] = record.id;
+  }
+
+  return {
+    store: { version: 1, incidents: serialized.incidents },
+    reconcileState: {
+      version: 1,
+      reportToIncident: nextReportToIncident,
+      reportHashes: nextReportHashes,
+    },
+  };
+}
+
+function locateReport(report) {
+  if (report.language !== 'fr') return geolocateReport(report);
+  const title = stripNearbyCities(stripWireDateline(report.title).body);
+  const summary = stripNearbyCities(stripWireDateline(report.summary).body);
+  const { sanitized: evidence, redacted } = redactPersonalAddress(title + '. ' + summary);
+  // Distinguish the incident site from endpoints of a disrupted route.
+  const site = title.match(/^(.+ [àÀ] [^:]+)\s*:\s*.*\bentre .+ et .+/u);
+  if (site) {
+    const clause = qualifySiteDepartment(redactPersonalAddress(site[1]).sanitized);
+    const parts = clause.split(/(?:,\s*|\s+et\s+)(?:[àÀ] )?(?=\p{Lu})/u);
+    if (parts.length > 1) {
+      const sites = geolocateReport({ ...report, title: clause, summary: '' });
+      if (sites.precision === 'multi_area' && sites.areas.length >= parts.length) return { ...sites, redactedPersonalAddress: redacted };
+      // The general gazetteer may omit small communes. Check full foreign
+      // context once, then resolve the remaining names within the same list.
+      const first = frenchLocality(parts[0], evidence);
+      const places = first && [first, ...parts.slice(1).map(part => frenchLocality('à ' + part))];
+      if (places?.every(Boolean)) {
+        const areas = places.map(({ label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }) =>
+          ({ name: label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }));
+        return buildMultiAreaLocation(areas, redacted);
+      }
+    } else {
+      const explicit = frenchLocality(clause, evidence);
+      if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
+    }
+  }
+  const base = geolocateReport({ ...report, title, summary });
+  if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
+  const commune = frenchLocality(evidence);
+  if (commune) return { ...commune, redactedPersonalAddress: base.redactedPersonalAddress };
+  // Keep explicit national scope searchable without manufacturing a map pin.
+  if (/\ben France\b/u.test(evidence)) return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+  return base;
+}
+
+export async function produceIncidents(read, now = Date.now(), onClassified = undefined) {
+  const summary = unwrapEnvelope(await read('GET', PREFIX + ':last-run')).data;
+  if (!summary?.sources?.some(source => source.status === 'ok') || !Number.isFinite(summary.finishedAt)
+    || now - summary.finishedAt > 90 * 60_000) throw new Error('Missing or stale retained report run');
+  const sources = new Set(summary.sources.map(source => source.sourceId));
+  const rawStore = await read('GET', STORE_KEY);
+  const previousStore = unwrapEnvelope(rawStore).data;
+  if (rawStore !== null && (previousStore?.version !== 1 || !Array.isArray(previousStore.incidents))) {
+    throw new Error('Invalid previous incident store');
+  }
+  const rawReconcile = await read('GET', RECONCILE_STATE_KEY);
+  let previousReconcile = null;
+  if (rawReconcile !== null) {
+    const parsedReconcile = unwrapEnvelope(rawReconcile).data;
+    if (parsedReconcile?.version !== 1
+      || !parsedReconcile.reportToIncident || typeof parsedReconcile.reportToIncident !== 'object'
+      || !parsedReconcile.reportHashes || typeof parsedReconcile.reportHashes !== 'object') {
+      throw new Error('Invalid previous incident reconcile state');
+    }
+    previousReconcile = parsedReconcile;
+  } else if (previousStore?.reportToIncident && previousStore?.reportSnapshots) {
+    // Graceful first-run fallback when migrating from legacy store payloads containing raw reportSnapshots.
+    const legacyHashes = {};
+    for (const [id, snapshot] of Object.entries(previousStore.reportSnapshots)) {
+      legacyHashes[id] = hashReportSnapshot(snapshot);
+    }
+    previousReconcile = {
+      version: 1,
+      reportToIncident: previousStore.reportToIncident,
+      reportHashes: legacyHashes,
+    };
+  }
+  const latest = new Map();
+  // Seven rolling days intersect eight UTC dates. Scan one hash at a time via
+  // bounded HSCAN pages so each REST response stays within Upstash's response cap.
+  for (let offset = DAYS; offset >= 0; offset--) {
+    const day = new Date(now - offset * DAY).toISOString().slice(0, 10);
+    await readBucket(read, PREFIX + ':day:' + day, latest);
+  }
+  if (latest.size === 0 && (summary.storedCount > 0 || summary.updatedCorrectionCount > 0)) {
+    throw new Error('Retained report run wrote rows but all day hashes are empty');
+  }
+  const revoked = await read('SMEMBERS', REVOKED_URLS);
+  if (!Array.isArray(revoked)) throw new Error('Invalid revocation set');
+  const tracker = new IncidentTracker(locateReport);
+  const reports = eligibleReports(latest, sources, buildRevokedSet(revoked), now);
+  const results = tracker.ingestBatch(reports);
+  tracker.applyExpiry(now);
+  const result = reconcile(tracker.serialize(), previousStore, previousReconcile, now);
+  // Keep only the newest eligible evidence per source. A later revocation
+  // invalidates its freshness until the next rebuild selects a replacement.
+  const newest = new Map();
+  for (const [index, report] of reports.entries()) {
+    if (results[index].status === 'excluded') continue;
+    if ((newest.get(report.source)?.publishedAt ?? 0) < report.publishedAt) {
+      newest.set(report.source, { publishedAt: report.publishedAt, url: canonical(report.url) });
+    }
+  }
+  result.store.contentBySource = Object.fromEntries(newest);
+  onClassified?.(reports, results);
+  return result;
+}
+
+export async function publishIncidentSnapshot(result, context) {
+  await publishFencedPair(context, RECONCILE_STATE_KEY, JSON.stringify(result.reconcileState));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  loadEnvFile(import.meta.url);
+  const { url, token } = getRedisCredentials();
+  const read = async (...args) => (await withRetry(() => redisCommand(url, token, args))).result;
+  const trial = shadowTrial(process.env.FRANCE_JEV_SHADOW_START_UTC, process.env.FRANCE_GEMINI_SHADOW_FOR_TRIAL_UTC);
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (process.env.FRANCE_JEV_SHADOW_START_UTC && (!trial || !apiKey)) {
+    console.warn('[incidents] Jev shadow disabled: check UTC start and OpenRouter credentials');
+  }
+  // Keep inputs outside the published store, reconcile state and seed metadata.
+  let shadowBatch;
+  const capture = trial && apiKey && Date.now() >= trial.start && Date.now() < trial.end
+    ? (reports, results) => { shadowBatch = { reports, results }; } : undefined;
+  await runSeed('incidents', 'public-safety', STORE_KEY, () => produceIncidents(read, Date.now(), capture), {
+    ttlSeconds: TTL_SECONDS, maxStaleMin: 90, extendTtlOnFailure: false,
+    sourceVersion: 'public-safety-v1', schemaVersion: 1,
+    publishTransform: result => result.store,
+    validateFn: store => store.version === 1 && Array.isArray(store.incidents),
+    declareRecords: store => store.incidents.length, zeroIsValid: true,
+    publishAtomically: publishIncidentSnapshot,
+    afterFreshness: async () => {
+      await withRetry(() => redisCommand(url, token, ['SET', 'seed-activated:incidents:public-safety', '1']));
+      if (shadowBatch) {
+        const redis = async (...args) => (await redisCommand(url, token, args, { timeoutMs: 2500 })).result;
+        const stats = await runFranceShadow({ ...shadowBatch, redis, trial, apiKey });
+        if (stats) console.log(trial.gemini ? '[incidents] Jev + Gemini shadow' : '[incidents] Jev shadow', stats);
+      }
+    },
+  });
+}

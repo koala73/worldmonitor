@@ -1726,6 +1726,64 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
           "url": "https://information.tv5monde.com/rss.xml",
           "lang": "fr",
           "fetchInAllLanguages": true
+        },
+        {
+          "name": "CERT-FR",
+          "url": "https://www.cert.cyber.gouv.fr/feed/",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "EU Civil Protection",
+          "url": "https://civil-protection-humanitarian-aid.ec.europa.eu/node/2/rss_en"
+        },
+        {
+          "name": "ICI (France Bleu)",
+          "url": "https://www.ici.fr/rss/a-la-une.xml",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Ouest-France",
+          "url": "https://www.ouest-france.fr/rss/une",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Sud Ouest",
+          "url": "https://www.sudouest.fr/essentiel/rss.xml",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "La Dépêche du Midi",
+          "url": "https://www.ladepeche.fr/rss.xml",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Le Progrès",
+          "url": "https://www.leprogres.fr/rss",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Dernières Nouvelles d'Alsace",
+          "url": "https://www.dna.fr/rss",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Nice-Matin",
+          "url": "https://www.nicematin.com/rss",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "BFMTV Police-Justice",
+          "url": "https://www.bfmtv.com/rss/police-justice/",
+          "lang": "fr",
+          "digestLang": "fr"
         }
       ],
       "middleeast": [

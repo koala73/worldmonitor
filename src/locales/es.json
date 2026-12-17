@@ -980,6 +980,7 @@
       "withheldNote": "W: dato reservado",
       "productionCaption": "Participación de cada país en la producción real. La capa de yacimientos del mapa muestra dónde están los recursos; esta tabla muestra quién los extrae o refina.",
       "productionProLocked": "Actualiza a PRO para obtener acciones de minas y refinerías por país con concentración (índice de concentración de productores) por etapa.",
+      "navigationWarningsUnavailable": "Avisos de navegación no disponibles. Datos AIS y de tránsito para {{total}}/{{total}}, cobertura completa para 0. La falta de avisos puede reducir las puntuaciones.",
       "partialTransitCoverage": "Datos de tránsito no disponibles para {{names}}",
       "oilPipelinesUnavailable": "Datos de oleoductos no disponibles",
       "gasPipelinesUnavailable": "Datos de gasoductos no disponibles",
@@ -2800,6 +2801,9 @@
       "retrying": "Reintentando…",
       "dismiss": "Descartar"
     },
+    "checkoutPendingBanner": {
+      "message": "No pudimos confirmar tu pago. Si lo aprobaste, tu plan comenzará automáticamente. Si no, inténtalo de nuevo."
+    },
     "proActivation": {
       "badge": "PRO",
       "progress": "Paso {{current}} de {{total}}",
@@ -3744,7 +3748,11 @@
       "health": {
         "evidence": "EVIDENCIA DE ESTADO"
       },
-      "description": "Cable submarino de telecomunicaciones que transporta tráfico internacional de Internet. Estos cables de fibra óptica forman la columna vertebral de la conectividad global a Internet y transmiten más del 95% de los datos intercontinentales."
+      "description": "Cable submarino de telecomunicaciones que transporta tráfico internacional de Internet. Estos cables de fibra óptica forman la columna vertebral de la conectividad global a Internet y transmiten más del 95% de los datos intercontinentales.",
+      "history": "Última actividad comunicada por la NGA",
+      "routeHistory": "Historial de la ruta · Cable sin confirmar",
+      "routeNotice": "Aviso de ruta · Cable sin confirmar",
+      "countryContext": "Interrupción en el país · Causa sin confirmar"
     },
     "repairShip": {
       "note": "El rastreo del buque de reparación indica despliegue activo hacia el sitio de la falla.",

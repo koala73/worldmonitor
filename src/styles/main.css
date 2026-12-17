@@ -10917,6 +10917,26 @@ a.prediction-link:hover {
   margin-bottom: 10px;
 }
 
+.cable-evidence .section-label {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  margin-top: 10px;
+}
+
+.cable-evidence .popup-description {
+  overflow-wrap: anywhere;
+  margin-bottom: 3px;
+}
+
+.cable-evidence a {
+  color: var(--text);
+}
+
+.cable-evidence small {
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-muted);
+}
+
 .datacenter-details {
   border-top: 1px solid var(--border);
   margin: 10px 0;

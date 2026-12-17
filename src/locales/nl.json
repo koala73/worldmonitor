@@ -1770,6 +1770,7 @@
       "withheldNote": "W achtergehouden",
       "productionCaption": "Landaandelen in de werkelijke productie. De kaartlaag met afzettingen toont waar grondstoffen liggen; deze tabel toont wie ze delft of raffineert.",
       "productionProLocked": "Upgrade naar PRO voor aandelen mijn- en raffinaderijen per land met concentratie (producentenconcentratie-index) per fase.",
+      "navigationWarningsUnavailable": "Navigatiewaarschuwingen niet beschikbaar. AIS- en doorvaartgegevens voor {{total}}/{{total}}, volledige dekking voor 0. Ontbrekende waarschuwingen kunnen de scores verlagen.",
       "partialTransitCoverage": "{{names}} transitgegevens niet beschikbaar",
       "oilPipelinesUnavailable": "Oliepijplijngegevens niet beschikbaar",
       "gasPipelinesUnavailable": "Gaspijplijngegevens niet beschikbaar",
@@ -2361,6 +2362,9 @@
       "retry": "Opnieuw proberen",
       "retrying": "Opnieuw proberen…",
       "dismiss": "Verwijderen"
+    },
+    "checkoutPendingBanner": {
+      "message": "We konden je betaling niet bevestigen. Als je die hebt goedgekeurd, start je abonnement automatisch. Zo niet, probeer het opnieuw."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3296,7 +3300,11 @@
       "health": {
         "evidence": "GEZONDHEIDSBEWIJS"
       },
-      "description": "Onderzeese telecommunicatiekabel voor internationaal internetverkeer. Deze glasvezelkabels vormen de ruggengraat van de wereldwijde internetconnectiviteit en verzenden meer dan 95% van de intercontinentale gegevens."
+      "description": "Onderzeese telecommunicatiekabel voor internationaal internetverkeer. Deze glasvezelkabels vormen de ruggengraat van de wereldwijde internetconnectiviteit en verzenden meer dan 95% van de intercontinentale gegevens.",
+      "history": "Laatste door de NGA gemelde activiteit",
+      "routeHistory": "Routegeschiedenis · Kabel niet bevestigd",
+      "routeNotice": "Routemelding · Kabel niet bevestigd",
+      "countryContext": "Storing in het land · Oorzaak niet bevestigd"
     },
     "repairShip": {
       "note": "Tracking van reparatieschip wijst op actieve inzet richting storingslocatie.",

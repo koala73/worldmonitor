@@ -95,6 +95,7 @@ async function loadNationalDebtPanel() {
       }
     `],
     ['i18n-stub', `
+      export function getLocale() { return 'en-US'; }
       export function t(key, options = {}) {
         return typeof options.defaultValue === 'string' ? options.defaultValue : key;
       }

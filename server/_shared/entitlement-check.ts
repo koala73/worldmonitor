@@ -287,6 +287,10 @@ const ENDPOINT_ENTITLEMENTS: Record<string, number> = {
   '/api/investigations/v1/vote-investigation': 1,
   '/api/investigations/v1/pin-investigation': 1,
   '/api/investigations/v1/get-investigation-user-state': 1,
+  // Unified public safety incidents RPCs (#12538).
+  '/api/incidents/v1/list-incidents': 1,
+  '/api/incidents/v1/list-incident-changes': 1,
+  '/api/incidents/v1/get-incident-coverage': 1,
 };
 
 const CONVEX_INTERNAL_ENTITLEMENTS_PATH = '/api/internal-entitlements';
