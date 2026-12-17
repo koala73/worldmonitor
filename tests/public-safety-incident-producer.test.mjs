@@ -141,14 +141,14 @@ test('paired France shadow uses the revised Gemini prompt and isolates each mode
     title, reportId: title, source: report.sourceId, language: 'fr', ingestedAt: now, url: report.canonicalUrl,
   }));
   const requests = [];
-  let saved;
+  const saved = [];
   const stats = await runFranceShadow({
     trial, reports, apiKey: 'secret', now: () => now,
     results: reports.map(() => ({ classified: { inclusion: { included: false } } })),
     redis: async (cmd, script, _count, _key, ...args) => {
       if (cmd === 'SMEMBERS') return [];
       if (script.includes('HSETNX')) return args.slice(3);
-      saved = args;
+      saved.push(...args);
       return 1;
     },
     fetchFn: async (_url, init) => {
@@ -204,14 +204,14 @@ test('France shadow redacts before clipping and hashing and checks revocations a
   await produceIncidents(reader(rows), now, (reports, results) => { batch = { reports, results }; });
   assert.equal(batch.reports.length, 3);
   const sent = [];
-  let saved;
+  const saved = [];
   const redis = async (cmd, script, _count, _key, ...args) => {
     if (cmd === 'SMEMBERS') {
       assert.equal(script, 'news:digest:revoked-urls:v1');
       return ['https://example.org/removed?utm_source=test'];
     }
     if (script.includes('HSETNX')) return args.slice(3);
-    saved = args;
+    saved.push(...args);
     return 1;
   };
   const fetchFn = async (_url, init) => {
@@ -234,7 +234,7 @@ test('France shadow rechecks queued reports and fails closed on invalid or unava
   }));
   const sent = [];
   let reads = 0;
-  let saved;
+  const saved = [];
   const redis = async (cmd, script, _count, _key, ...args) => {
     if (cmd === 'SMEMBERS') {
       reads++;
@@ -244,7 +244,7 @@ test('France shadow rechecks queued reports and fails closed on invalid or unava
       throw new Error('private');
     }
     if (script.includes('HSETNX')) return args.slice(3);
-    saved = args;
+    saved.push(...args);
     return 1;
   };
   await runFranceShadow({ reports, trial, redis, apiKey: 'test', now: () => now,

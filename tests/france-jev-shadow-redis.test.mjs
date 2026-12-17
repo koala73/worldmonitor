@@ -40,7 +40,7 @@ test('real Redis enforces Jev shadow reservations, replay, trial limits and expi
   }));
   const calls = [];
   const geminiCalls = [];
-  const run = (config = trial) => runFranceShadow({
+  const run = (config = trial, overrides = {}) => runFranceShadow({
     trial: config, reports, redis, apiKey: 'test', now: () => now,
     results: reports.map(() => ({ classified: { inclusion: { included: false } } })),
     fetchFn: async (_url, init) => {
@@ -48,6 +48,7 @@ test('real Redis enforces Jev shadow reservations, replay, trial limits and expi
       (model === 'google/gemini-decision-2' ? geminiCalls : calls).push(state);
       return Response.json({ answers: { incident: { choice: 'none' } } });
     },
+    ...overrides,
   });
 
   // Both calls reserve before either worker saves. Pending inputs must already count.
@@ -89,4 +90,38 @@ test('real Redis enforces Jev shadow reservations, replay, trial limits and expi
   await late;
   assert.equal(calls.length, 62);
   assert.equal(redis('EXISTS', trial.key), 0);
+
+  // Hold one response open and read the durable result before releasing it.
+  for (const slow of ['google/gemini-decision-2', 'typesafe/jev-1.14']) {
+    const release = Promise.withResolvers();
+    const written = Promise.withResolvers();
+    const worker = run(paired, {
+      redis: (...args) => {
+        const result = redis(...args);
+        if (args[0] === 'EVAL' && result === 1) written.resolve(args);
+        return result;
+      },
+      fetchFn: async (_url, init) => {
+        if (JSON.parse(init.body).model === slow) await release.promise;
+        return Response.json({ answers: { incident: { choice: 'none' } }, usage: { cost: 0.01 } });
+      },
+    });
+    const partialWrite = await written.promise;
+    const partial = await readFranceShadow(redis, trial);
+    const jevFirst = slow.startsWith('google/');
+    assert.equal(partial.pending, jevFirst ? 0 : 1);
+    assert.equal(partial.gemini.pending, jevFirst ? 1 : 0);
+    assert.equal(partial.reportedUsd, jevFirst ? 0.01 : 0);
+    assert.equal(partial.gemini.reportedUsd, jevFirst ? 0 : 0.01);
+    assert.equal(partial.paired.compared, 0);
+    assert.deepEqual(partial.disagreements, []);
+    assert.equal(await run(paired), undefined);
+    release.resolve();
+    assert.deepEqual(await worker, { reserved: 1, completed: 1 });
+    assert.equal(redis(...partialWrite), 0);
+    const full = await readFranceShadow(redis, trial);
+    assert.equal(full.paired.exact, 1);
+    assert.equal(full.reportedUsd + full.gemini.reportedUsd, 0.02);
+    redis('PEXPIRE', trial.key, 0);
+  }
 });

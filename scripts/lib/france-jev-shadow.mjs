@@ -63,6 +63,12 @@ if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
 redis.call('HSET', KEYS[1], unpack(ARGV))
 return 1`;
 
+// A delayed first write must never replace a completed pair.
+const SAVE_FIRST = `
+if redis.call('HGET', KEYS[1], ARGV[1]) ~= 'pending' then return 0 end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+return 1`;
+
 async function decide(model, state, apiKey, fetchFn, signal) {
   const response = await fetchFn('https://openrouter.ai/api/v1/decisions', {
     method: 'POST', redirect: 'error', signal,
@@ -112,6 +118,7 @@ export async function runFranceShadow({ reports, results, redis, trial, apiKey, 
     if (!ids.length) return;
     const budget = AbortSignal.timeout(Math.max(1, Math.min(20_000, trial.end - now())));
     const rows = [];
+    let completed = 0;
     // Refresh after reservation and immediately before each group of concurrent sends.
     for (let i = 0; i < ids.length && !budget.aborted && now() < trial.end; i += 4) {
       const revoked = await loadRevocations().catch(() => null);
@@ -124,14 +131,34 @@ export async function runFranceShadow({ reports, results, redis, trial, apiKey, 
         else if (budget.aborted || current >= trial.end || (expiresAt != null && expiresAt <= current)) error = 'expired';
         // One reservation covers both calls. Never backfill a Jev-only row.
         const run = model => error ? { error, costUsd: 0 } : measure(model, state, apiKey, fetchFn, budget);
-        const [{ choice: jev, ...metrics }, gemini] = await Promise.all([
-          run(JEV), trial.gemini ? run(GEMINI) : undefined,
-        ]);
-        rows.push(id, JSON.stringify({ at, rules, jev, ...metrics, gemini }));
+        if (!trial.gemini || error) {
+          const { choice: jev, ...metrics } = await run(JEV);
+          rows.push(id, JSON.stringify({ at, rules, jev, ...metrics, gemini: trial.gemini ? metrics : undefined }));
+          return;
+        }
+        // Snapshot each outcome immediately. The second snapshot contains both
+        // results even if the first Redis request failed or is still in flight.
+        const row = { at, rules };
+        let first = true;
+        const record = async (model, other) => {
+          const result = await run(model);
+          if (model === GEMINI) row.gemini = result;
+          else {
+            const { choice, ...metrics } = result;
+            Object.assign(row, { jev: choice }, metrics);
+          }
+          const pending = first ? other : undefined;
+          first = false;
+          const saved = await redis('EVAL', pending ? SAVE_FIRST : SAVE, 1, trial.key, id, JSON.stringify({ ...row, pending }));
+          if (!pending && saved !== 1) throw new Error();
+          if (!pending) completed++;
+        };
+        const writes = await Promise.allSettled([record(JEV, 'gemini'), record(GEMINI, 'jev')]);
+        if (writes.some(write => write.status === 'rejected')) console.warn('[incidents] Shadow result write failed');
       }));
     }
     if (rows.length && await redis('EVAL', SAVE, 1, trial.key, ...rows) !== 1) throw new Error();
-    return { reserved: ids.length, completed: rows.length / 2 };
+    return { reserved: ids.length, completed: completed + rows.length / 2 };
   } catch {
     console.warn('[incidents] Jev shadow unavailable');
   }

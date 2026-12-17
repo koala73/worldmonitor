@@ -1712,7 +1712,9 @@ With the same start timestamp and Upstash credentials, run
 `node scripts/report-france-jev-shadow.mjs` for agreement counts, errors, pending
 reservations, reported USD cost and successful request latency. Add
 `--disagreements` for individual hashes and decisions. Pending includes interrupted
-runs. Missing costs and pending reservations make the reported total incomplete.
+runs. Each paired result is saved as it arrives. Top-level `pending` counts
+reservations without a Jev result. `gemini.pending` counts Jev results still
+waiting for Gemini, excluding historical Jev-only rows. Missing costs and pending reservations make the reported total incomplete.
 Top-level metrics cover Jev across the trial. `gemini` reports its own costs,
 errors, latency and agreement with the rules. Sum both reported USD fields for
 combined spend. `paired` counts only rows where both models succeeded and

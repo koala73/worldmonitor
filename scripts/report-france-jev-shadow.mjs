@@ -17,6 +17,7 @@ export async function readFranceShadow(redis, trial) {
     cursor = next;
   } while (cursor !== '0');
 
+  let geminiPending = 0;
   const jev = [];
   const gemini = [];
   const disagreements = [];
@@ -24,9 +25,10 @@ export async function readFranceShadow(redis, trial) {
   for (const [id, raw] of rows) {
     if (raw === 'pending') continue;
     const row = JSON.parse(raw);
-    jev.push({ ...row, choice: row.jev });
+    if (row.pending === 'gemini') geminiPending++;
+    if (row.pending !== 'jev') jev.push({ ...row, choice: row.jev });
     if (row.gemini) gemini.push({ ...row.gemini, rules: row.rules });
-    if (row.gemini && !row.error && !row.gemini.error) {
+    if (!row.pending && row.gemini && !row.error && !row.gemini.error) {
       const other = row.gemini.choice;
       paired.compared++;
       if (row.jev === row.rules) paired.jevMatchesRules++;
@@ -36,7 +38,7 @@ export async function readFranceShadow(redis, trial) {
       else if (other === 'none') paired.jevOnly++;
       else paired.differentClass++;
     }
-    if ((!row.error && row.rules !== row.jev) ||
+    if ((row.pending !== 'jev' && !row.error && row.rules !== row.jev) ||
         (row.gemini && !row.gemini.error && row.rules !== row.gemini.choice)) {
       disagreements.push({ id, ...row });
     }
@@ -44,7 +46,7 @@ export async function readFranceShadow(redis, trial) {
   // Preserve the original top-level Jev metrics, including pre-Gemini history.
   return {
     reserved: rows.size, pending: rows.size - jev.length, ...summarize(jev, 'jevOnly'),
-    gemini: summarize(gemini, 'geminiOnly'), paired, disagreements,
+    gemini: { pending: geminiPending, ...summarize(gemini, 'geminiOnly') }, paired, disagreements,
   };
 }
 
