@@ -421,6 +421,8 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       id: string;
       cohort?: "holdout";
       enrolledAt: number;
+      /** Sign-up time when the enrollment was recorded late; default: at enrollment. */
+      signedUpAt?: number;
       shown?: boolean;
       trial?: boolean;
       follow?: boolean;
@@ -432,7 +434,8 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       { id: "w1_last_ms", enrolledAt: fast - 1, shown: true, trial: true, seenAfterMs: 7 * DAY_MS },
       { id: "w1_h", cohort: "holdout", enrolledAt: fast - 1, paid: true, seenAfterMs: DAY_MS },
       { id: "w2_first_ms", enrolledAt: fast, shown: true, follow: true },
-      { id: "w2_last_ms", enrolledAt: deferred - 1, shown: true, trial: true, paid: true },
+      // Signed up just before the deploy, enrolled just after it.
+      { id: "w2_last_ms", signedUpAt: deferred - 1, enrolledAt: deferred + 60_000, shown: true, trial: true, paid: true },
       // Payment history past the inline cap is classified by the action, not the page query.
       {
         id: "w2_many_charges",
@@ -455,7 +458,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         });
         await ctx.db.insert("users", {
           userId: a.id,
-          firstSeenAt: a.enrolledAt,
+          firstSeenAt: a.signedUpAt ?? a.enrolledAt,
           lastSeenAt: a.enrolledAt + (a.seenAfterMs ?? 0),
         });
         if (a.trial) {

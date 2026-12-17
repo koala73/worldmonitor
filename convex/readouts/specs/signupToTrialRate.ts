@@ -196,8 +196,10 @@ export function evaluateSignupToTrialRate(
         ? { when: `in ${SIGNUP_TRIAL_WINDOW_DAYS}d`, counts: offers }
         : null;
   const s1Trials = trials.bySource.s1;
-  const s1YieldPct = calcPct(s1Trials, offers.offersSent);
-  const yieldLine = `${plural(s1Trials, "trial")} from ${plural(offers.offersSent, "S1 offer")} in ${SIGNUP_TRIAL_WINDOW_DAYS}d (${fmtPct(s1Trials, offers.offersSent)}).`;
+  // A partial offer count would inflate the yield, so it needs both reads complete.
+  const s1YieldPct = truncated ? null : calcPct(s1Trials, offers.offersSent);
+  const s1Yield = truncated ? "n/a" : fmtPct(s1Trials, offers.offersSent);
+  const yieldLine = `${plural(s1Trials, "trial")} from ${plural(offers.offersSent, "S1 offer")} in ${SIGNUP_TRIAL_WINDOW_DAYS}d (${s1Yield}).`;
 
   const guardrails: GuardrailResult[] = [
     {
@@ -274,12 +276,12 @@ export function evaluateSignupToTrialRate(
   }
 
   const primaryValue =
-    `S1 ${s1Trials}/${offers.offersSent} offers (${fmtPct(s1Trials, offers.offersSent)}) in ${SIGNUP_TRIAL_WINDOW_DAYS}d` +
+    `S1 ${s1Trials}/${offers.offersSent} offers (${s1Yield}) in ${SIGNUP_TRIAL_WINDOW_DAYS}d` +
     ` · all sources ${latestTrials}/${latestSignups} signups${latestDay ? ` on ${latestDay}` : ""}, ${rollingTrials}/${rollingSignups} in ${SIGNUP_TRIAL_WINDOW_DAYS}d` +
     (truncated ? " · counts are lower bounds [truncated]" : "");
 
   const vsPassKill = truncated
-    ? "truncated lower bound"
+    ? "truncated read"
     : !offers.sendingEnabled
       ? "lifecycle emails off"
       : stoppedOffers
@@ -293,7 +295,7 @@ export function evaluateSignupToTrialRate(
       kind: "alert_card",
       label: "Bounded scan cap reached",
       severity: "amber",
-      lines: [`${truncatedSources} read hit its bounded cap; counts and percentages are lower bounds.`],
+      lines: [`${truncatedSources} read hit its bounded cap; counts are lower bounds and the S1 yield is not shown.`],
     });
   }
 
@@ -368,7 +370,7 @@ export function evaluateSignupToTrialRate(
       "Clerk new-account counts are ground truth; digestTrials are one-per-account post-launch trials.",
       "Since #12506 the trial is offered in the S1 email, 48 h after signup, and in Settings from the same age. Zero trials on a day with offers going out is expected, not a fault. S1 emails sent before #12506 had no trial link and count as sent without it.",
       "S1 yield divides S1 trials started in the window by S1 offers sent in the window. A trial can come from an offer sent earlier. Trial % divides all trials started on a UTC day by that day's signups, who are mostly not yet old enough for the offer.",
-      "Eligible = treatment accounts that reached 48 h with a verified email and no trial, followed country or paid plan. Eligible counts by the day an account reached 48 h; offers count by send day.",
+      "Eligible = treatment accounts that reached 48 h with a verified email and no trial, followed country, or current or past paid plan at that time. Eligible counts by the day S1 could first be sent; offers count by send day.",
       "Refused trial starts are not stored in Convex, so this section cannot show or alarm on them.",
     ],
   });
@@ -384,7 +386,7 @@ export function evaluateSignupToTrialRate(
     cause,
     primaryLabel: "Trials per S1 offer (7d)",
     primaryValue,
-    primaryNumeric: truncated ? null : s1YieldPct,
+    primaryNumeric: s1YieldPct,
     vsPassKill,
     windowProgress: latestDay
       ? `${latestDay} (rolling ${effectiveClerkDays.length}d)`

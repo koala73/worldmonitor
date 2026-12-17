@@ -382,12 +382,18 @@ describe("signup-to-trial-rate daily readout", () => {
     type Account = {
       id: string;
       dueAt: number;
+      /** Enrollment after sign-up (late Clerk event or scan); default: at sign-up. */
+      enrolledAt?: number;
+      verifiedAt?: number;
       s1?: S1Row;
       cohort?: "holdout";
       unverified?: boolean;
       trial?: boolean;
       follow?: boolean;
       paid?: boolean;
+      /** When the trial, follow or plan started; default: before the account was due. */
+      activatedAt?: number;
+      lapsed?: boolean;
     };
     const accounts: Account[] = [
       { id: "offer_day1", dueAt: day1Due, s1: { status: "sent", sentAt: day1Due + 60_000, offersTrial: true } },
@@ -411,23 +417,44 @@ describe("signup-to-trial-rate daily readout", () => {
       { id: "no_row_paid", dueAt: day2Due, paid: true },
       { id: "holdout", dueAt: day1Due, cohort: "holdout" },
       { id: "not_due_yet", dueAt: endMs },
+      // Enrolled 12 h after sign-up: S1 is still due 48 h after sign-up.
+      {
+        id: "late_enrolled",
+        dueAt: endMs - HOUR_MS,
+        enrolledAt: endMs - HOUR_MS - 36 * HOUR_MS,
+        s1: { status: "sent", sentAt: endMs - HOUR_MS, offersTrial: true },
+      },
+      // Could not be sent before it verified, so it counts on that day.
+      { id: "late_verified", dueAt: day1Due, verifiedAt: day2Due },
+      // The sender withheld these on purpose.
+      { id: "lost_eligibility", dueAt: day1Due, s1: { status: "abandoned", skippedReason: "trial_ineligible" } },
+      { id: "moved_address", dueAt: day1Due, s1: { status: "abandoned", skippedReason: "address_changed" } },
+      { id: "lapsed_no_link", dueAt: day1Due, lapsed: true, s1: { status: "sent", sentAt: day1Due, offersTrial: false } },
+      { id: "lapsed_no_row", dueAt: day1Due, lapsed: true },
+      // Activity after the due time does not undo a missed offer.
+      { id: "followed_later", dueAt: day1Due, follow: true, activatedAt: day1Due + HOUR_MS },
+      { id: "trial_later", dueAt: day1Due, trial: true, activatedAt: day1Due + HOUR_MS },
+      { id: "paid_later", dueAt: day1Due, paid: true, activatedAt: day1Due + HOUR_MS },
     ];
     await t.run(async (ctx) => {
       for (const a of accounts) {
-        const enrolledAt = a.dueAt - 2 * DAY_MS;
+        const firstSeenAt = a.dueAt - 2 * DAY_MS;
+        const enrolledAt = a.enrolledAt ?? firstSeenAt;
+        const verifiedAt = a.verifiedAt ?? enrolledAt;
+        const activatedAt = a.activatedAt ?? enrolledAt;
         const email = `${a.id}@worldmonitor-qa.io`;
         await ctx.db.insert("users", {
           userId: a.id,
           email,
           normalizedEmail: email,
-          firstSeenAt: enrolledAt,
-          lastSeenAt: enrolledAt,
+          firstSeenAt,
+          lastSeenAt: firstSeenAt,
         });
         await ctx.db.insert("lifecycleEnrollments", {
           userId: a.id,
           cohort: a.cohort ?? "treatment",
           enrolledAt,
-          ...(a.unverified ? {} : { emailVerifiedAt: enrolledAt, verifiedEmail: email }),
+          ...(a.unverified ? {} : { emailVerifiedAt: verifiedAt, verifiedEmail: email }),
         });
         if (a.s1) {
           await ctx.db.insert("lifecycleEmails", { userId: a.id, stage: "s1", claimedAt: a.dueAt, ...a.s1 });
@@ -435,25 +462,25 @@ describe("signup-to-trial-rate daily readout", () => {
         if (a.trial) {
           await ctx.db.insert("digestTrials", {
             userId: a.id,
-            startedAt: a.dueAt,
-            endsAt: a.dueAt + 7 * DAY_MS,
+            startedAt: activatedAt,
+            endsAt: activatedAt + 7 * DAY_MS,
             source: "settings",
           });
         }
         if (a.follow) {
-          await ctx.db.insert("followedCountries", { userId: a.id, country: "FR", addedAt: enrolledAt });
+          await ctx.db.insert("followedCountries", { userId: a.id, country: "FR", addedAt: activatedAt });
         }
-        if (a.paid) {
+        if (a.paid || a.lapsed) {
           await ctx.db.insert("subscriptions", {
             userId: a.id,
             dodoSubscriptionId: `sub_${a.id}`,
             dodoProductId: "pdt_test",
             planKey: "pro_monthly",
-            status: "active",
-            currentPeriodStart: enrolledAt,
-            currentPeriodEnd: endMs + 30 * DAY_MS,
+            status: a.lapsed ? "expired" : "active",
+            currentPeriodStart: activatedAt,
+            currentPeriodEnd: a.lapsed ? activatedAt + HOUR_MS : endMs + 30 * DAY_MS,
             rawPayload: {},
-            updatedAt: enrolledAt,
+            updatedAt: activatedAt,
           });
         }
       }
@@ -464,14 +491,15 @@ describe("signup-to-trial-rate daily readout", () => {
     const summary = await collectS1TrialOffers({ runQuery }, { startMs, endMs, now, pageSize: 3 });
     expect(summary).toEqual({
       sendingEnabled: true,
-      offersSent: 3,
-      sentWithoutOffer: 1,
-      // day 1: offer_day1, offer_late, sent_no_link, abandoned; day 2: offer_after, no_key, never_scanned
-      eligible: 7,
-      notSent: 3,
+      offersSent: 4,
+      sentWithoutOffer: 2,
+      // day 1: offer_day1, offer_late, sent_no_link, abandoned, followed_later, trial_later, paid_later
+      // day 2: offer_after, no_key, never_scanned, late_enrolled, late_verified
+      eligible: 12,
+      notSent: 7,
       days: [
-        { day: "2026-12-16", offersSent: 2, sentWithoutOffer: 1, eligible: 4, notSent: 1 },
-        { day: "2026-12-17", offersSent: 1, sentWithoutOffer: 0, eligible: 3, notSent: 2 },
+        { day: "2026-12-16", offersSent: 2, sentWithoutOffer: 2, eligible: 7, notSent: 4 },
+        { day: "2026-12-17", offersSent: 2, sentWithoutOffer: 0, eligible: 5, notSent: 3 },
       ],
       truncated: false,
     });
@@ -499,7 +527,7 @@ describe("signup-to-trial-rate daily readout", () => {
     expect(ev.guardrails.find((g) => g.id === "s1_offers_not_sent")?.triggered).toBe(false);
     expect(ev.primaryNumeric).toBeNull();
     expect(ev.primaryValue).toContain("lower bounds [truncated]");
-    expect(ev.vsPassKill).toContain("truncated lower bound");
+    expect(ev.vsPassKill).toBe("truncated read");
     expect(ev.cause).toContain("bounded cap");
     expect(ev.nextAction).toContain("cap");
 
@@ -512,6 +540,17 @@ describe("signup-to-trial-rate daily readout", () => {
     );
     expect(cutShort.guardrails.filter((g) => g.triggered).map((g) => g.id)).toEqual(["truncated_scan"]);
     expect(cutShort.cause).toContain("S1");
+
+    // A partial offer count would inflate the yield (10/5 here), so none is shown or stored.
+    const partial = evaluateSignupToTrialRate(
+      clerkRes,
+      makeTrialsOk([{ day: "2026-12-07", d0: 0, s0: 0, s1: 10, settings: 0 }]),
+      makeOffersOk([{ day: "2026-12-07", offersSent: 5, eligible: 5 }], { truncated: true }),
+      { period: "2026-12-08", now: Date.parse("2026-12-08T02:00:00Z") },
+    );
+    expect(partial.primaryValue).toContain("S1 10/5 offers (n/a) in 7d");
+    expect((partial.snapshot as { s1YieldPct: unknown }).s1YieldPct).toBeNull();
+    expect(JSON.stringify(partial)).not.toMatch(/200\.0%|percentages are lower bounds/);
   });
 
   test("returns BROKEN naming the failed source when Clerk or Convex fails", () => {

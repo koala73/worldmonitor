@@ -3,11 +3,10 @@ import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { type ActionCtx, internalMutation, internalQuery, type QueryCtx } from "../_generated/server";
 import { ResendSendError } from "../lib/resendEmail";
+import { isDigestTrialEligible } from "../digestTrials";
 import { isLifecycleSendingEnabled } from "../lifecycle/enrollment";
 import {
-  hasPaidLifecycleAccess,
   LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS,
-  LIFECYCLE_S0_MAX_AGE_MS,
   LIFECYCLE_S1_DELAY_MS,
   LIFECYCLE_S1_MAX_AGE_MS,
 } from "../lifecycle/send";
@@ -1135,7 +1134,7 @@ export interface S1TrialOffersCounts {
   offersSent: number;
   /** S1 emails sent without the trial link (lapsed Pro gets watch-setup copy), by send day. */
   sentWithoutOffer: number;
-  /** Treatment accounts due for S1 that nothing expected rules out, by the day they reached 48 h. */
+  /** Treatment accounts the S1 trial offer was right for, by the day S1 could first be sent to them. */
   eligible: number;
   /** Eligible accounts whose S1 was never sent. */
   notSent: number;
@@ -1155,22 +1154,41 @@ interface S1TrialOffersPage {
 
 /** Held or skipped S1 rows with these reasons mean the pipeline failed the account, not the reverse. */
 const S1_PIPELINE_FAILURE_REASONS: ReadonlySet<string> = new Set(["disabled", "no_api_key", "window_closed"]);
+/** The sender abandons a claim with these reasons on purpose, so they are not a missed offer. */
+const S1_EXPECTED_ABANDON_REASONS: ReadonlySet<string> = new Set(["trial_ineligible", "address_changed"]);
 
-/** Whether a due account with no S1 row should have got one. */
-async function isS1EligibleWithoutRow(
-  ctx: QueryCtx,
-  enrollment: Doc<"lifecycleEnrollments">,
-  now: number,
-): Promise<boolean> {
-  if (enrollment.emailVerifiedAt === undefined || !enrollment.verifiedEmail) return false;
-  const { userId } = enrollment;
-  const [user, trial, follow, paid] = await Promise.all([
-    ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
+/** Whether an unsent S1 row means the pipeline missed the account. No row at all counts as missed. */
+function isS1Missed(row: Doc<"lifecycleEmails"> | null): boolean {
+  if (!row || row.status === "claimed") return true;
+  const reason = row.skippedReason ?? "";
+  return row.status === "abandoned"
+    ? !S1_EXPECTED_ABANDON_REASONS.has(reason)
+    : S1_PIPELINE_FAILURE_REASONS.has(reason);
+}
+
+/**
+ * Whether the S1 trial offer was right for this account at `at`. Uses start
+ * times, so a trial, follow or plan begun later does not hide a missed offer.
+ * Past and present payers get S1 without the trial link, so they are excluded.
+ */
+async function wasTrialOfferDue(ctx: QueryCtx, user: Doc<"users">, at: number): Promise<boolean> {
+  const email = user.email?.trim().toLowerCase();
+  if (!email) return false;
+  const { userId } = user;
+  const [trial, follow, subscription] = await Promise.all([
     ctx.db.query("digestTrials").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
     ctx.db.query("followedCountries").withIndex("by_user", (q) => q.eq("userId", userId)).first(),
-    hasPaidLifecycleAccess(ctx, userId, now),
+    ctx.db.query("subscriptions").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
   ]);
-  return Boolean(user?.email) && !trial && !follow && !paid;
+  if (trial && trial.startedAt <= at) return false;
+  if (follow && follow.addedAt <= at) return false;
+  if (subscription) return Math.min(subscription._creationTime, subscription.currentPeriodStart) > at;
+  const { eligible } = await isDigestTrialEligible(ctx, userId, email, at, {
+    existingTrial: null,
+    userRow: user,
+    subscriptions: [],
+  });
+  return eligible;
 }
 
 /**
@@ -1188,14 +1206,14 @@ export const readS1TrialOffersPage = internalQuery({
     pageSize: v.number(),
   },
   handler: async (ctx, args): Promise<S1TrialOffersPage> => {
-    // S1 is due 48 h after `firstSeenAt` and can go out until 120 h plus the
-    // claim retry window. An account enrolls at most S0_MAX_AGE after that.
+    // S1 runs on `firstSeenAt`: due at 48 h, sendable until 120 h plus the claim
+    // retry window. Enrollment can come any time after sign-up but always before
+    // the send, so the upper bound is the window end.
     const enrolledFrom = args.startMs - LIFECYCLE_S1_MAX_AGE_MS - LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS;
-    const enrolledBefore = args.endMs - LIFECYCLE_S1_DELAY_MS + LIFECYCLE_S0_MAX_AGE_MS;
     const page = await ctx.db
       .query("lifecycleEnrollments")
       .withIndex("by_cohort_enrolledAt", (q) =>
-        q.eq("cohort", "treatment").gte("enrolledAt", enrolledFrom).lt("enrolledAt", enrolledBefore),
+        q.eq("cohort", "treatment").gte("enrolledAt", enrolledFrom).lt("enrolledAt", args.endMs),
       )
       .paginate({
         numItems: Math.max(1, Math.min(args.pageSize, S1_OFFERS_PAGE_SIZE)),
@@ -1212,25 +1230,33 @@ export const readS1TrialOffersPage = internalQuery({
 
     await Promise.all(
       page.page.map(async (enrollment) => {
-        const dueAt = enrollment.enrolledAt + LIFECYCLE_S1_DELAY_MS;
-        const row = await ctx.db
-          .query("lifecycleEmails")
-          .withIndex("by_userId_stage", (q) => q.eq("userId", enrollment.userId).eq("stage", "s1"))
-          .first();
-        if (row?.status === "sent") {
-          count(row.sentAt ?? row.claimedAt, row.offersTrial === true ? "offersSent" : "sentWithoutOffer");
-          count(dueAt, "eligible");
-          return;
-        }
+        const { userId } = enrollment;
+        const [row, user] = await Promise.all([
+          ctx.db
+            .query("lifecycleEmails")
+            .withIndex("by_userId_stage", (q) => q.eq("userId", userId).eq("stage", "s1"))
+            .first(),
+          ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
+        ]);
+        const sent = row?.status === "sent";
+        const offered = sent && row.offersTrial === true;
+        if (sent) count(row.sentAt ?? row.claimedAt, offered ? "offersSent" : "sentWithoutOffer");
+
+        if (!user || enrollment.emailVerifiedAt === undefined || !enrollment.verifiedEmail) return;
+        // The first moment S1 could be sent: 48 h old, enrolled and verified.
+        const dueAt = Math.max(
+          user.firstSeenAt + LIFECYCLE_S1_DELAY_MS,
+          enrollment.enrolledAt,
+          enrollment.emailVerifiedAt,
+        );
         if (dueAt < args.startMs || dueAt >= args.endMs) return;
-        const eligible = row
-          ? row.status === "claimed" ||
-            row.status === "abandoned" ||
-            S1_PIPELINE_FAILURE_REASONS.has(row.skippedReason ?? "")
-          : await isS1EligibleWithoutRow(ctx, enrollment, args.now);
-        if (!eligible) return;
+        if (!offered) {
+          if (dueAt >= user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS) return;
+          if (!sent && !isS1Missed(row)) return;
+          if (!(await wasTrialOfferDue(ctx, user, dueAt))) return;
+        }
         count(dueAt, "eligible");
-        count(dueAt, "notSent");
+        if (!sent) count(dueAt, "notSent");
       }),
     );
 

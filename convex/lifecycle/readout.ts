@@ -82,8 +82,8 @@ export const LIFECYCLE_SIGNUP_WINDOWS: readonly LifecycleSignupWindow[] = [
 ];
 
 /** Index of the window an account signed up in; a start time belongs to its own window. */
-export function lifecycleSignupWindowIndex(enrolledAt: number): number {
-  return Math.max(0, LIFECYCLE_SIGNUP_WINDOWS.filter((w) => enrolledAt >= w.startsAt).length - 1);
+export function lifecycleSignupWindowIndex(signedUpAt: number): number {
+  return Math.max(0, LIFECYCLE_SIGNUP_WINDOWS.filter((w) => signedUpAt >= w.startsAt).length - 1);
 }
 
 const SIGNUP_WINDOW_METRICS = [
@@ -537,11 +537,7 @@ export const readLifecycleReadoutPage = internalQuery({
     }> = [];
 
     for (const enrollment of page.page) {
-      const windowIndex = lifecycleSignupWindowIndex(enrollment.enrolledAt);
-      const count = (key: SignupWindowMetric) => countAccount(metrics, windowIndex, key);
-      count("enrolled");
       if (enrollment.emailVerifiedAt !== undefined) metrics.verified += 1;
-      if (enrollment.d0ShownAt !== undefined) count("d0Shown");
       if (enrollment.d0Action === "trial_started") metrics.d0TrialStarted += 1;
       else if (enrollment.d0Action === "country_followed") metrics.d0CountryFollowed += 1;
       else if (enrollment.d0Action === "beat_followed") metrics.d0BeatFollowed += 1;
@@ -586,6 +582,11 @@ export const readLifecycleReadoutPage = internalQuery({
             .first(),
         ]);
 
+      // Enrollment can lag sign-up (late Clerk event or scan), so group by sign-up time.
+      const windowIndex = lifecycleSignupWindowIndex(user?.firstSeenAt ?? enrollment.enrolledAt);
+      const count = (key: SignupWindowMetric) => countAccount(metrics, windowIndex, key);
+      count("enrolled");
+      if (enrollment.d0ShownAt !== undefined) count("d0Shown");
       if (followed) count("followedCountry");
 
       const trialIsExpired = trial !== null && trial.endsAt <= args.now;
