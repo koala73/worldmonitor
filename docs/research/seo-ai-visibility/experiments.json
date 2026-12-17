@@ -10,14 +10,36 @@
     {
       "id": "exp-2026-11-homepage-freeze",
       "family": "homepage",
-      "status": "active",
+      "status": "completed",
       "shippedAt": "2026-11-17",
       "freezeUntil": "2026-12-14",
       "hypothesis": "Holding welcome.html and / metadata frozen until 2026-12-14 isolates the late-November Google non-brand drop (core-update rollout volatility vs. #10918 snippet change) and keeps forward predictions P1-P3 testable.",
       "controlFamily": "tools",
       "primaryMetric": "gsc_nonbrand_clicks_per_day",
       "passCriteria": "P1: /tools/ + /crises/ >= 150 clicks/day (12-01..12-14); P2: homepage non-brand <= 320/day (permanent) or >= 400/day (rollout recovery) with zero homepage edits.",
-      "readoutNotes": "Added 2026-12-12, after the fact (#12396). The pass criteria above are unchanged. #12372 and #12381 changed the control family on 2026-12-12: request-time titles on five /tools/ pages, two new /tools/ pages, and the /crises/ title and metrics strip. Read P1 over 2026-12-01..2026-12-11 as the primary window and report 2026-12-01..2026-12-14 next to it."
+      "readoutNotes": "Added 2026-12-12, after the fact (#12396). The pass criteria above are unchanged. #12372 and #12381 changed the control family on 2026-12-12: request-time titles on five /tools/ pages, two new /tools/ pages, and the /crises/ title and metrics strip. Read P1 over 2026-12-01..2026-12-11 as the primary window and report 2026-12-01..2026-12-14 next to it.",
+      "readout": {
+        "recordedAt": "2026-12-17",
+        "source": "Search Console web search, final data only, read 2026-12-17. Dates are Pacific Time. P1 sums page rows whose URL contains /tools/ or /crises/. P2 is the page https://www.worldmonitor.app/ with Google's non-branded classification. P3 is Google's branded classification by country, all pages.",
+        "results": [
+          {
+            "prediction": "P1: /tools/ + /crises/ get at least 150 clicks/day.",
+            "verdict": "pass",
+            "measured": "209 clicks/day for 2026-12-01..2026-12-11, the primary window (2,299 clicks), and 206 for 2026-12-01..2026-12-14 (2,888 clicks). Non-brand clicks alone give 208 for the primary window. Three pages supply 97% of the /tools/ clicks: internet-outages, fear-and-greed-index and national-debt-clock."
+          },
+          {
+            "prediction": "P2: homepage non-brand clicks stay at or below 320/day (permanent) or return to 400/day or more (rollout recovery), with zero homepage edits. The prediction as first written on 2026-11-29 adds: if a homepage change ships, P2 is void.",
+            "verdict": "void",
+            "measured": "234 clicks/day for 2026-12-01..2026-12-14 (3,282 clicks; highest day 363), against 412 for 2026-11-03..2026-11-16. The last seven days averaged 199. The clicks did not come back, but the condition was not met. The title and description did not change, but #11540, #11574, #11577, #11600, #11693 and #11750 changed visible homepage text or styling after 2026-11-29, and #11833, #11837, #11846, #11912, #11961 and #12426 changed its structured data. Google also released the December 2026 core update on 2026-12-02, and it was still rolling out on 2026-12-17. A spam update ran on 2026-12-08 and 2026-12-09."
+          },
+          {
+            "prediction": "P3: brand clicks from India, Turkey and Indonesia keep falling, so the week of 2026-12-07 is below the 1,614 of the week of 2026-11-16. The register named P3 but did not define it. This is the wording written on 2026-11-29.",
+            "verdict": "fail",
+            "measured": "1,720 clicks for 2026-12-07..2026-12-13, against 1,614 for 2026-11-16..2026-11-22. India rose from 932 to 1,292. Turkey fell from 399 to 282 and Indonesia from 283 to 146."
+          }
+        ],
+        "conclusion": "The experiment did not answer its question. Homepage non-brand clicks fell by about 40% and had not recovered by 2026-12-14, but this data cannot separate the November core update (2026-11-10..2026-11-24) from the #10918 snippet change (2026-11-17), because they overlapped and the homepage was not held still afterwards. Do not cite this as evidence for or against the #10918 title and description. Part of the fall is a labelling change: Google counted most homepage clicks for \"monitor the situation\" as non-brand in 2026-11-03..2026-11-16 (207 of 240) and as brand in 2026-12-01..2026-12-14 (196 of 201). Counting that query as non-brand in both windows gives 414 and 248 clicks/day, so it explains about 12 of the 177 clicks/day lost and does not change the result."
+      }
     },
     {
       "id": "exp-2026-12-audience-25-blog-pillars",

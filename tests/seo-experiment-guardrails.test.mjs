@@ -17,6 +17,7 @@ import {
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_STATUSES = new Set(['active', 'completed', 'aborted']);
+const VALID_VERDICTS = new Set(['pass', 'fail', 'void']);
 
 function assertValidIsoDate(value, label) {
   assert.match(value, DATE_PATTERN, `${label} must be YYYY-MM-DD`);
@@ -68,6 +69,30 @@ describe('SEO experiment register and freeze guardrails', () => {
       assert.ok(typeof exp.controlFamily === 'string' && exp.controlFamily !== exp.family, `${exp.id}: distinct controlFamily required`);
       assert.ok(typeof exp.primaryMetric === 'string' && exp.primaryMetric.length > 0, `${exp.id}: primaryMetric required`);
       assert.ok(typeof exp.passCriteria === 'string' && exp.passCriteria.trim().length >= 10, `${exp.id}: passCriteria required`);
+    }
+  });
+
+  it('records a readout on every completed experiment and on no active one', () => {
+    for (const exp of registry.experiments) {
+      if (exp.status === 'active') {
+        assert.equal(exp.readout, undefined, `${exp.id}: set status to completed when you record its readout`);
+        continue;
+      }
+      if (exp.status !== 'completed') continue;
+      const { readout } = exp;
+      assert.ok(readout, `${exp.id}: a completed experiment needs a readout`);
+      assertValidIsoDate(readout.recordedAt, `${exp.id}: readout.recordedAt`);
+      assert.ok(readout.recordedAt > exp.freezeUntil, `${exp.id}: readout recorded before the freeze ended`);
+      assert.ok(Array.isArray(readout.results) && readout.results.length > 0, `${exp.id}: readout.results required`);
+      for (const result of readout.results) {
+        assert.ok(VALID_VERDICTS.has(result.verdict), `${exp.id}: invalid verdict ${result.verdict}`);
+        for (const field of ['prediction', 'measured']) {
+          assert.ok(typeof result[field] === 'string' && result[field].trim().length >= 10, `${exp.id}: result ${field} required`);
+        }
+      }
+      for (const field of ['source', 'conclusion']) {
+        assert.ok(typeof readout[field] === 'string' && readout[field].trim().length >= 20, `${exp.id}: readout.${field} required`);
+      }
     }
   });
 

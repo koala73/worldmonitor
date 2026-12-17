@@ -80,6 +80,21 @@ the `headChanges` entry that the failure prints to each experiment it names. The
 note must say what changed and how the readout must treat the page. Do not edit
 `frozen-heads.json` by hand.
 
+When the freeze has ended and the window's last day is final, record the result:
+set `status` to `completed` and add a `readout` with `recordedAt`, `source`, one
+entry in `results` per prediction (`prediction`, `verdict`, `measured`) and a
+`conclusion`. Leave the hypothesis and pass criteria as registered. A `verdict`
+is `pass`, `fail`, or `void` when a condition of the test was broken, such as an
+edit to a page that had to stay unchanged. Before you write it:
+
+- List the edits to the pages in the window, and the core and spam updates on
+  the [Search Status Dashboard](https://status.search.google.com/products/rGHU1u87FJnkP6W2GwMi/history)
+  that overlap it.
+- Check which queries moved if the metric uses Google's branded classification.
+  Google can label one query as brand on one day and non-brand on the next, as
+  it did with "monitor the situation" in November 2026. The weekly snapshot uses
+  its own fixed pattern and does not have this problem.
+
 The check has limits. It cannot render the homepage, `/docs/`, `/dashboard` or
 `/pro`, and `--capture` refuses an experiment on a family it cannot render. It
 renders one sample per wording of each request-time head, written into the
