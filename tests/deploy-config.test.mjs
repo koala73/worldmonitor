@@ -6034,6 +6034,9 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
     'use-cases',
     'reference',
     'sources',
+    'accuracy',
+    'monitor-the-situation',
+    'changelog',
   ];
 
   it('keeps the docs host regex as the single shared-content host list', () => {

@@ -3,6 +3,10 @@
 // template does not obscure the corpus orchestration and other page families.
 
 import { createHash } from 'node:crypto';
+import {
+  INDEXABLE_ROBOTS_CONTENT,
+  SOURCES_PAGINATION_ROBOTS_CONTENT,
+} from '../shared/seo-robots.mjs';
 import { sourcesBookmarkScript, sourcesSearchScript } from './crawlable-sources-search.mjs';
 
 import {
@@ -905,6 +909,7 @@ export function buildSourcePages(sourceCatalog) {
         path: `/sources/${domain.id}/${number === 1 ? '' : `page/${number}/`}`,
         name: `${domain.name}${number === 1 ? '' : ` — page ${number}`}`,
         domainId: domain.id,
+        pageNumber: number,
         providers: providers.slice(offset, offset + 60),
       });
     }
@@ -1304,6 +1309,12 @@ ${providerCards}
       { name: 'Sources', path: '/sources/' },
       ...(sourcePage ? [{ name: sourcePage.name, path }] : []),
     ]),
+    // Pagination beyond each domain index is crawlable for humans but
+    // intentionally noindex + omitted from the root sitemap, like the
+    // changelog pagination. Page 1 stays indexable.
+    robots: (sourcePage?.pageNumber ?? 1) === 1
+      ? INDEXABLE_ROBOTS_CONTENT
+      : SOURCES_PAGINATION_ROBOTS_CONTENT,
     body,
     bodyClass: 'sources-page',
     headerNav: sourceNav,

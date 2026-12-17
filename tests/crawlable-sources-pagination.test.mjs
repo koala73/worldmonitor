@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { buildSourcePages } from '../scripts/crawlable-sources-page.mjs';
+import { buildSourcePages, renderSourcesIndex } from '../scripts/crawlable-sources-page.mjs';
 import { sourcesBookmarkScript } from '../scripts/crawlable-sources-search.mjs';
 import { Window } from 'happy-dom';
 
@@ -38,4 +38,31 @@ it('recovers a provider bookmark moved by pagination without fetching for a curr
   // page behind a 30s timer; window.close() leaves it running, so the file
   // took 30s for 7ms of tests. happyDOM.close() aborts the navigation.
   await window.happyDOM.close();
+});
+
+it('noindexes sources pagination beyond page 1, keeping page 1 indexable', () => {
+  const catalog = Array.from({ length: 61 }, (_, i) => ({
+    provider: `source-${i}.example`, displayName: `Source ${i}`, domainId: 'news',
+    hosts: [`source-${i}.example`], kinds: ['feed'],
+  }));
+  const pages = buildSourcePages(catalog);
+  assert.deepEqual(pages.map(({ pageNumber }) => pageNumber), [1, 2]);
+  const captured = [];
+  const helpers = {
+    absoluteUrl: (base, path) => new URL(path, base).href,
+    breadcrumbLd: () => null,
+    dataCatalogLd: () => ({}),
+    escapeHtml: (value) => String(value),
+    pageDocument: (options) => { captured.push(options); return ''; },
+  };
+  const stats = { providerCount: catalog.length, activeHosts: catalog.length, structuredHosts: 0, feedHosts: catalog.length };
+  for (const sourcePage of pages) {
+    renderSourcesIndex({
+      sourceStats: stats, sourceCatalog: sourcePage.providers,
+      baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-12-17',
+      helpers, sourcePage, siblingPages: pages,
+    });
+  }
+  assert.match(captured[0].robots, /^index, follow/);
+  assert.equal(captured[1].robots, 'noindex, follow');
 });

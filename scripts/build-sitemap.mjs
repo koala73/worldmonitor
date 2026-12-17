@@ -112,11 +112,10 @@ export const STATIC_ROUTE_MANIFEST = Object.freeze([
     'pro-test/src/locales',
     'src/config/products.ts',
   ]),
-  route('https://worldmonitor.app/mcp', 'mcp', [
-    'api/mcp.ts',
-    'api/mcp',
-    'public/mcp-server.md',
-  ]),
+  // No /mcp entry: it is the MCP endpoint, not an HTML page, and its
+  // canonical is the machine-readable /mcp-server.md, which stays out of
+  // every sitemap with the other twins below. A sitemap lists only
+  // canonical, indexable URLs.
   route(`${SITE_ORIGIN}/agent/`, 'agent', [
     'public/agent/index.html',
   ]),
