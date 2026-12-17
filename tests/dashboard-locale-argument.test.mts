@@ -24,6 +24,7 @@ const FIXED_LOCALE_CALLS: Record<string, number> = {
   'src/plugin-country-main.ts': 1,
   'src/plugin-main.ts': 1,
   'src/plugin-market-main.ts': 2,
+  'src/services/notifications-settings.ts': 1, // untranslated trial sentence
   'src/services/pro-business-upgrade-copy.ts': 2, // matches the /pro prices
   'src/verify-main.ts': 1,
   // Parts that code reads or lays out itself.

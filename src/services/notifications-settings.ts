@@ -77,7 +77,7 @@ import {
   type EntitlementVerificationStatus,
 } from '@/services/entitlements';
 import { resolveAlertCapabilities } from '../../shared/alert-capabilities';
-import { LANGUAGES, getLocale, t } from '@/services/i18n';
+import { LANGUAGES, t } from '@/services/i18n';
 import { loadBriefLanguage, saveBriefLanguage } from '@/services/brief-language';
 import {
   getWatchlistAlertScope,
@@ -593,7 +593,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                 if (res.ok) {
                   trialBtn.textContent = '7-day trial active';
                   trialStatusEl.className = 'us-notif-trial-status us-notif-trial-status--ok';
-                  const expiry = new Intl.DateTimeFormat(getLocale(), {
+                  const expiry = new Intl.DateTimeFormat('en-US', {
                     month: 'short',
                     day: 'numeric',
                     year: 'numeric',

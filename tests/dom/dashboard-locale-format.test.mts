@@ -77,7 +77,7 @@ describe('a Turkish dashboard on an en-US browser', () => {
 
   it('formats dates in Turkish', async () => {
     const panel = new PredictionPanel();
-    panel.renderPredictions([{ title: 'Test', yesPrice: 50, endDate: '2026-12-31T12:00:00Z', source: 'polymarket' } as never]);
+    panel.renderPredictions([{ title: 'Test', yesPrice: 50, endDate: '2026-12-31T12:00:00', source: 'polymarket' } as never]);
     expect(await textOf(panel, '.prediction-meta')).toContain('31 Ara 2026');
     panel.destroy();
   });
