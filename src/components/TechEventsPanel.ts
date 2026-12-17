@@ -158,10 +158,15 @@ export class TechEventsPanel extends Panel {
     const isSoon = !isToday && event.startDate <= localYmd(addLocalDays(now, 2));
     const isThisWeek = event.startDate <= localYmd(addLocalDays(now, 7));
 
-    const dateStr = startDate.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
-    const endDateStr = endDate > startDate && endDate.toDateString() !== startDate.toDateString()
-      ? ` - ${endDate.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })}`
-      : '';
+    const dateRange = (locale: string): string => {
+      const format = (date: Date): string => date.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
+      return endDate > startDate && endDate.toDateString() !== startDate.toDateString()
+        ? `${format(startDate)} - ${format(endDate)}`
+        : format(startDate);
+    };
+    // Only the number: some locales add a word or a dot to a day on its own.
+    const badgeDay = new Intl.DateTimeFormat(getLocale(), { day: 'numeric' }).formatToParts(startDate)
+      .find(part => part.type === 'day')?.value ?? '';
 
     const typeIcons: Record<string, string> = {
       conference: '🎤',
@@ -190,7 +195,7 @@ export class TechEventsPanel extends Panel {
     return h('div', { className },
       h('div', { className: 'event-date' },
         h('span', { className: 'event-month' }, startDate.toLocaleDateString(getLocale(), { month: 'short' }).toLocaleUpperCase(getLocale())),
-        h('span', { className: 'event-day' }, String(startDate.getDate())),
+        h('span', { className: 'event-day' }, badgeDay),
         isToday ? h('span', { className: 'today-badge' }, t('components.techEvents.today')) : false,
         isSoon ? h('span', { className: 'soon-badge' }, t('components.techEvents.soon')) : false,
       ),
@@ -203,7 +208,7 @@ export class TechEventsPanel extends Panel {
             : false,
         ),
         h('div', { className: 'event-meta' },
-          h('span', { className: 'event-dates' }, `${dateStr}${endDateStr}`),
+          h('span', { className: 'event-dates' }, dateRange(getLocale())),
           event.location
             ? h('span', { className: 'event-location' }, event.location)
             : false,
@@ -215,7 +220,7 @@ export class TechEventsPanel extends Panel {
               e.preventDefault();
               e.stopPropagation();
 
-              let geoContext = `Event details: ${event.title} (${event.type}) taking place from ${dateStr}${endDateStr}. Location: ${event.location || 'Unknown/Virtual'}.`;
+              let geoContext = `Event details: ${event.title} (${event.type}) taking place from ${dateRange('en-US')}. Location: ${event.location || 'Unknown/Virtual'}.`;
 
               if (this.getLatestNews) {
                 const newsCtx = buildNewsContext(this.getLatestNews);
