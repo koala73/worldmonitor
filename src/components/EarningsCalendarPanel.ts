@@ -51,7 +51,7 @@ function dateLabel(dateStr: string): string {
   const formatted = d.toLocaleDateString(getLocale(), { weekday: 'short', month: 'short', day: 'numeric' });
   if (days === 0) return t('components.earningsCalendar.today', { date: formatted });
   if (days === 1) return t('components.earningsCalendar.tomorrow', { date: formatted });
-  return formatted.toUpperCase().replace(',', ' ·');
+  return formatted.toLocaleUpperCase(getLocale()).replace(',', ' ·');
 }
 
 function renderEntry(e: EarningsEntry): string {

@@ -1,6 +1,6 @@
 import { geoInterpolate } from 'd3';
 import type { DisplacementFlow, DisplacementEventsData, InternalDisplacementData } from '@/services/displacement';
-import { t } from '@/services/i18n';
+import { getCurrentLanguageTag, getLocale, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
 
 /** One labelled fact shown in the popup's stats grid. */
@@ -90,7 +90,7 @@ export function createDisplacementMarker(item: DisplacementMarker): HTMLButtonEl
   const marker = document.createElement('button');
   marker.type = 'button';
   marker.className = `displacement-marker displacement-${item.kind}`;
-  marker.setAttribute('aria-label', `${item.title}: ${item.count.toLocaleString()} ${item.label} · ${item.source}`);
+  marker.setAttribute('aria-label', `${item.title}: ${item.count.toLocaleString(getLocale())} ${item.label} · ${item.source}`);
   // Preserve a 24px tap target even for a small figure. The dot's area scales
   // with people; routes use a diamond to distinguish them from local figures.
   const size = Math.min(36, Math.max(8, Math.sqrt(item.count) * 0.12));
@@ -109,7 +109,7 @@ const BADGE_LABEL_KEYS: Record<DisplacementMarker['badge'], string> = {
   disaster: 'components.displacement.disaster',
 };
 
-const sentenceCase = (text: string): string => text.charAt(0).toLocaleUpperCase() + text.slice(1);
+const sentenceCase = (text: string): string => text.charAt(0).toLocaleUpperCase(getCurrentLanguageTag()) + text.slice(1);
 
 /** One cell of the shared `.popup-stats` grid; both arguments are escaped here. */
 export function popupStat(label: string, value: string): string {
@@ -120,14 +120,14 @@ export function popupStat(label: string, value: string): string {
 export function renderDisplacementPopup(item: DisplacementMarker): string {
   return `
     <div class="popup-header displacement">
-      <span class="popup-title">${escapeHtml(t('panels.displacement').toLocaleUpperCase())}</span>
-      <span class="popup-badge displacement-${item.badge}">${escapeHtml(t(BADGE_LABEL_KEYS[item.badge]).toLocaleUpperCase())}</span>
+      <span class="popup-title">${escapeHtml(t('panels.displacement').toLocaleUpperCase(getCurrentLanguageTag()))}</span>
+      <span class="popup-badge displacement-${item.badge}">${escapeHtml(t(BADGE_LABEL_KEYS[item.badge]).toLocaleUpperCase(getCurrentLanguageTag()))}</span>
       <button class="popup-close" aria-label="${escapeHtml(t('common.close'))}">×</button>
     </div>
     <div class="popup-body">
       <p class="popup-location">${escapeHtml(item.title)}</p>
       <div class="popup-stats">
-        ${popupStat(sentenceCase(item.label), item.count.toLocaleString())}
+        ${popupStat(sentenceCase(item.label), item.count.toLocaleString(getLocale()))}
         ${item.details.map(detail => popupStat(detail.label, detail.value)).join('')}
       </div>
       <div class="popup-attribution">${escapeHtml(item.source)}</div>
