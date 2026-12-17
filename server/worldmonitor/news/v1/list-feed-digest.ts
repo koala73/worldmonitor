@@ -1191,7 +1191,12 @@ async function fetchRssText(
     mark?.('direct_headers');
     const resp = await fetch(url, { headers, signal: controller.signal });
     if (resp.status === 304 && validators) return { text: null, failure: null, notModified: true };
-    if (!resp.ok) return { text: null, failure: 'direct-error' };
+    if (!resp.ok) {
+      // The finally block clears the fetch timer. Discard the unread body
+      // now without delaying relay fallback on upstream cleanup.
+      void resp.body?.cancel().catch(() => {});
+      return { text: null, failure: 'direct-error' };
+    }
     // Same 5 MiB ceiling the relay leg enforces; an oversized body throws
     // here and falls through to the relay like any other direct failure.
     mark?.('direct_body');
@@ -1236,7 +1241,10 @@ async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: Re
       signal: controller.signal,
     });
     status = resp.status;
-    if (!resp.ok) return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
+    if (!resp.ok) {
+      void resp.body?.cancel().catch(() => {});
+      return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
+    }
     mark?.('relay_body');
     const relayText = new TextDecoder().decode(
       await readBoundedResponseBody(resp, RSS_MAX_BODY_BYTES, controller.signal),
