@@ -34,6 +34,7 @@ export interface SourceCheckpointObservation {
   readonly sourceId: string;
   readonly lastCheckAt: number | null;
   readonly lastSuccessAt: number | null;
+  readonly lastFeedPublishedAt?: number | null;
   readonly lastUsableContentAt: number | null;
   readonly locatedByClass?: ReadonlyMap<IncidentClass, number>;
   readonly consecutiveFailures: number;
@@ -107,122 +108,58 @@ export function expectedSourcesForCountry(
   return catalog.filter((src) => src.country === code || (isEu && src.country === 'EU'));
 }
 
-/**
- * Classifies one source's health while strictly separating:
- * - `lastSuccessAt` (HTTP/parser check succeeded)
- * - `lastUsableContentAt` (newest usable report timestamp)
- *
- * A successful fetch of old content does NOT mark a continuous source healthy;
- * it transitions to `stale`. Infrequent official notice feeds (CERT / DG ECHO)
- * remain healthy when checks succeed and content is within their longer notice
- * budget (or when no new advisory has been published yet after a healthy check).
- */
+// Both clocks depend on successful ingestion. Only incident coverage depends
+// on classification, revocations and the requested location and class.
 export function evaluateSourceHealth(
   spec: ExpectedIncidentSource,
   obs: SourceCheckpointObservation | undefined,
   nowMs: number,
 ): IncidentSourceHealth {
-  if (!obs || (obs.lastCheckAt === null && obs.lastSuccessAt === null)) {
-    return {
-      sourceId: spec.sourceId,
-      sourceClass: spec.sourceClass,
-      state: 'failed',
-      lastCheckAt: 0,
-      lastSuccessAt: 0,
-      lastUsableContentAt: 0,
-      lagMs: -1,
-      consecutiveFailures: obs?.consecutiveFailures ?? 1,
-      infrequentNoticeSource: spec.infrequentNoticeSource,
-      freshnessBudgetMs: spec.contentFreshnessBudgetMs,
-      detail: 'No successful source check recorded',
-    };
-  }
-
-  const lastCheckAt = obs.lastCheckAt ?? obs.lastSuccessAt ?? 0;
-  const lastSuccessAt = obs.lastSuccessAt ?? 0;
-  const lastUsableContentAt = obs.lastUsableContentAt ?? 0;
-  const checkAgeMs = lastSuccessAt > 0 ? Math.max(0, nowMs - lastSuccessAt) : Number.POSITIVE_INFINITY;
-  const contentAgeMs = lastUsableContentAt > 0 ? Math.max(0, nowMs - lastUsableContentAt) : Number.POSITIVE_INFINITY;
+  const lastCheckAt = obs?.lastCheckAt ?? obs?.lastSuccessAt ?? 0;
+  const lastSuccessAt = obs?.lastSuccessAt ?? 0;
+  const failed = lastSuccessAt <= 0 || lastSuccessAt > nowMs || (obs?.consecutiveFailures ?? 0) > 0;
+  const overdue = nowMs - lastSuccessAt > spec.checkBudgetMs;
+  const published = obs?.lastFeedPublishedAt ?? 0;
+  const lastFeedPublishedAt = Number.isSafeInteger(published) && published > 0 && published <= nowMs ? published : 0;
+  const feedLagMs = lastFeedPublishedAt ? nowMs - lastFeedPublishedAt : -1;
+  const lastUsableContentAt = obs?.lastUsableContentAt ?? 0;
   const lagMs = lastUsableContentAt > 0 ? Math.max(0, nowMs - lastUsableContentAt) : -1;
 
-  if (obs.consecutiveFailures > 0 || lastSuccessAt <= 0) {
-    return {
-      sourceId: spec.sourceId,
-      sourceClass: spec.sourceClass,
-      state: 'failed',
-      lastCheckAt,
-      lastSuccessAt,
-      lastUsableContentAt,
-      lagMs,
-      consecutiveFailures: Math.max(1, obs.consecutiveFailures),
-      infrequentNoticeSource: spec.infrequentNoticeSource,
-      freshnessBudgetMs: spec.contentFreshnessBudgetMs,
-      detail: obs.lastErrorCode
-        ? `Source fetch failing (${obs.lastErrorCode})`
-        : 'Source fetch failing',
-    };
+  function freshness(ageMs: number) {
+    if (failed) return 'failed';
+    if (overdue || ageMs > spec.contentFreshnessBudgetMs) return 'stale';
+    if (ageMs < 0 && !spec.infrequentNoticeSource) return 'stale';
+    return 'healthy';
   }
 
-  if (checkAgeMs > spec.checkBudgetMs) {
-    return {
-      sourceId: spec.sourceId,
-      sourceClass: spec.sourceClass,
-      state: 'stale',
-      lastCheckAt,
-      lastSuccessAt,
-      lastUsableContentAt,
-      lagMs,
-      consecutiveFailures: 0,
-      infrequentNoticeSource: spec.infrequentNoticeSource,
-      freshnessBudgetMs: spec.contentFreshnessBudgetMs,
-      detail: `Last successful check exceeded ${Math.round(spec.checkBudgetMs / MINUTE_MS)}m budget`,
-    };
-  }
-
-  if (lastUsableContentAt > 0 && contentAgeMs > spec.contentFreshnessBudgetMs) {
-    return {
-      sourceId: spec.sourceId,
-      sourceClass: spec.sourceClass,
-      state: 'stale',
-      lastCheckAt,
-      lastSuccessAt,
-      lastUsableContentAt,
-      lagMs,
-      consecutiveFailures: 0,
-      infrequentNoticeSource: spec.infrequentNoticeSource,
-      freshnessBudgetMs: spec.contentFreshnessBudgetMs,
-      detail: 'Recent check succeeded, but usable content is older than freshness budget',
-    };
-  }
-
-  if (lastUsableContentAt === 0 && !spec.infrequentNoticeSource) {
-    return {
-      sourceId: spec.sourceId,
-      sourceClass: spec.sourceClass,
-      state: 'stale',
-      lastCheckAt,
-      lastSuccessAt,
-      lastUsableContentAt: 0,
-      lagMs: -1,
-      consecutiveFailures: 0,
-      infrequentNoticeSource: false,
-      freshnessBudgetMs: spec.contentFreshnessBudgetMs,
-      detail: 'Recent check succeeded, but no usable incident content has been observed yet',
-    };
+  const state = freshness(lagMs);
+  let detail = '';
+  if (failed) {
+    if (!lastCheckAt) detail = 'No successful source check recorded';
+    else detail = obs?.lastErrorCode ? `Source fetch failing (${obs.lastErrorCode})` : 'Source fetch failing';
+  } else if (overdue) {
+    detail = `Last successful check exceeded ${Math.round(spec.checkBudgetMs / MINUTE_MS)}m budget`;
+  } else if (state === 'stale') {
+    detail = lastUsableContentAt
+      ? 'Recent check succeeded, but usable incident content is older than the freshness budget'
+      : 'Recent check succeeded, but no usable incident content has been observed yet';
   }
 
   return {
     sourceId: spec.sourceId,
     sourceClass: spec.sourceClass,
-    state: 'healthy',
+    state,
     lastCheckAt,
     lastSuccessAt,
+    feedState: freshness(feedLagMs),
+    lastFeedPublishedAt,
+    feedLagMs,
     lastUsableContentAt,
     lagMs,
-    consecutiveFailures: 0,
+    consecutiveFailures: failed ? Math.max(1, obs?.consecutiveFailures ?? 0) : 0,
     infrequentNoticeSource: spec.infrequentNoticeSource,
     freshnessBudgetMs: spec.contentFreshnessBudgetMs,
-    detail: '',
+    detail,
   };
 }
 

@@ -266,6 +266,9 @@ export interface IncidentSourceHealth {
   infrequentNoticeSource: boolean;
   freshnessBudgetMs: number;
   detail: string;
+  feedState: string;
+  lastFeedPublishedAt: number;
+  feedLagMs: number;
 }
 
 export interface FieldViolation {
