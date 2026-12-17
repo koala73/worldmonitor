@@ -118,3 +118,71 @@ it('keeps the original slow deadline for work registered after finish or drain',
   extra.resolve();
   await extra.promise;
 });
+
+it('reports pending stage ages, completed maxima and outcomes without holding the response', async t => {
+  const { ctx, events, tasks } = observe(t);
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const trace = new DigestLifecycle(ctx);
+  trace.mark('feeds');
+  const first = trace.beginRefresh();
+  const second = trace.beginRefresh();
+  const expired = trace.beginRefresh();
+  const pending = Promise.withResolvers<void>();
+  trace.waitUntil(pending.promise, 'refresh');
+  now = 10;
+  first.mark('lock');
+  now = 25;
+  second.mark('lock');
+  trace.finish(200);
+  assert.deepEqual(events()[0].refresh.pending, {
+    queue: { count: 1, oldest_ms: 25 }, lock: { count: 2, oldest_ms: 15 },
+  });
+  now = 30_000;
+  second.settle('locked');
+  t.mock.timers.tick(now);
+  assert.equal(events()[1].refresh.pending.lock.oldest_ms, 29_990);
+  now = 60_000;
+  expired.settle(undefined);
+  now = 240_000;
+  t.mock.timers.tick(210_000);
+  assert.deepEqual(events()[2].refresh.pending, { lock: { count: 1, oldest_ms: 239_990 } });
+  first.settle('failed');
+  pending.resolve();
+  await Promise.all(tasks);
+  assert.deepEqual(events().map(e => e.event), ['gateway', 'slow', 'stalled', 'drained']);
+  assert.deepEqual(events()[3].refresh, {
+    pending: {}, max_ms: { queue: 60_000, lock: 239_990 }, outcomes: { locked: 1, expired: 1, failed: 1 },
+  });
+});
+
+it('rearms the stall snapshot after a drain without resetting the request deadline', async t => {
+  const { ctx, events } = observe(t);
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const trace = new DigestLifecycle(ctx);
+  const first = trace.beginRefresh();
+  const task = Promise.withResolvers<void>();
+  trace.waitUntil(task.promise, 'refresh');
+  trace.finish(200);
+  now = 30_000;
+  t.mock.timers.tick(now);
+  first.settle('updated');
+  task.resolve();
+  await task.promise;
+  now = 40_000;
+  t.mock.timers.tick(10_000);
+  const late = trace.beginRefresh();
+  late.mark('write');
+  const write = Promise.withResolvers<void>();
+  trace.waitUntil(write.promise, 'refresh');
+  now = 240_000;
+  t.mock.timers.tick(200_000);
+  assert.deepEqual(events().map(e => e.event), ['slow', 'drained', 'stalled']);
+  assert.deepEqual(events()[2].refresh.pending, { write: { count: 1, oldest_ms: 200_000 } });
+  late.settle('updated');
+  write.resolve();
+  await write.promise;
+  t.mock.timers.tick(240_000);
+  assert.deepEqual(events().map(e => e.event), ['slow', 'drained', 'stalled', 'drained']);
+});
