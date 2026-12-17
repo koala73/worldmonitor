@@ -6016,11 +6016,11 @@ async function classifyFetchLlm(titles, maxTextChars = 200, options = {}) {
 
 // Jev shadow (scripts/lib/jev-classify-relay.cjs): observes the labels the LLM
 // chain already cached, and records disagreements. It decides nothing, and is
-// inert without TYPESAFE_API_KEY.
+// inert without a Jev route (TYPESAFE_API_KEY, or JEV_SHADOW_ROUTE=openrouter).
 const jevShadow = require('./lib/jev-classify-relay.cjs');
 const JEV_SHADOW_PUSH_SCRIPT = "redis.call('LPUSH', KEYS[1], ARGV[1]) redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[2]) - 1) redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3])) return 1";
 const observeJevShadow = jevShadow.createShadowObserver({
-  fetchJevLabel: (title, maxTextChars) => jevShadow.fetchJevLabel(title, maxTextChars, { apiKey: jevShadow.jevApiKey() }),
+  fetchJevLabel: (title, maxTextChars, opts) => jevShadow.fetchJevLabel(title, maxTextChars, { ...opts, ...jevShadow.jevRoute() }),
   record: (row) => upstashEval(JEV_SHADOW_PUSH_SCRIPT, [jevShadow.SHADOW_LOG_KEY], [JSON.stringify(row), jevShadow.SHADOW_LOG_MAX, jevShadow.SHADOW_LOG_TTL_S]),
 });
 

@@ -10959,6 +10959,9 @@
           "path": "scripts/lib/france-jev-shadow.mjs"
         },
         {
+          "path": "scripts/lib/jev-classify-relay.cjs"
+        },
+        {
           "path": "scripts/regional-snapshot/weekly-brief.mjs"
         }
       ]
