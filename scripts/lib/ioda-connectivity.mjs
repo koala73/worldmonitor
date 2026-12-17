@@ -89,7 +89,8 @@ export function bandRank(band) {
  *
  * `series` has `from` (unix seconds), `step` (seconds) and `values` (numbers,
  * with null for a missing reading). IODA returns trailing nulls for bins it has
- * not filled yet, so "newest" always means the newest KNOWN bin.
+ * not filled yet, so "newest" always means the newest KNOWN bin. `latestAt` is
+ * the time of a bin's last reading.
  */
 function knownBins(series) {
   const from = Number(series.from);
@@ -99,12 +100,13 @@ function knownBins(series) {
   series.values.forEach((value, index) => {
     if (typeof value !== 'number' || !Number.isFinite(value)) return;
     const atSec = Math.floor((from + index * step) / BIN_SECONDS) * BIN_SECONDS;
-    const bin = bins.get(atSec) ?? { sum: 0, count: 0 };
+    const bin = bins.get(atSec) ?? { sum: 0, count: 0, latestAt: 0 };
     bin.sum += value;
     bin.count += 1;
+    bin.latestAt = (from + index * step) * 1000;
     bins.set(atSec, bin);
   });
-  return [...bins].map(([atSec, { sum, count }]) => ({ value: sum / count, atMs: atSec * 1000 }));
+  return [...bins.values()].map(({ sum, count, latestAt }) => ({ value: sum / count, latestAt }));
 }
 
 /**
@@ -136,7 +138,7 @@ export function scoreSeries(series, saved, nowMs) {
   if (!saved) return unknown('fetch-failed');
   if (saved.baseline === null) return unknown('too-few-points');
 
-  const latestAt = known.at(-1)?.atMs;
+  const latestAt = known.at(-1)?.latestAt;
   if (latestAt === undefined) return unknown('stale');
   if (nowMs - latestAt > MAX_READING_AGE_MS) return unknown('stale', { latestAt });
   if (known.length < RECENT_READINGS) return unknown('too-few-points', { latestAt });

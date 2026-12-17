@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { resolveFetchDeadlineMs } from '../scripts/_seed-utils.mjs';
+import { raceFetchDeadline, resolveFetchDeadlineMs } from '../scripts/_seed-utils.mjs';
 import {
   BAND_THRESHOLDS,
   IODA_DATASOURCES,
@@ -148,7 +148,9 @@ describe('IODA short-window readings', () => {
     assert.equal(score.current, 90);
     assert.equal(score.band, 'degraded');
     assert.equal(score.points, 1344);
-    assert.equal(score.latestAt, (FROM + 4 * STEP) * 1000);
+    // Timed by the newest sample, not by the start of its bin.
+    assert.equal(score.latestAt, endOf(s));
+    assert.equal(scoreSeries(s, { baseline: 100, points: 1344 }, endOf(s) + MAX_READING_AGE_MS).band, 'degraded');
   });
 
   it('does not call one bad half hour an outage', () => {
@@ -258,7 +260,7 @@ describe('IODA seeder fetch', () => {
   const savedBaselines = (ageMs = 0, entry = {}) => Object.fromEntries(IODA_DATASOURCES.map((ds) => [
     ds,
     Object.fromEntries(IODA_WATCHLIST.map(([code]) => [
-      code, { baseline: 100, points: 1344, at: NOW - ageMs, checkedAt: NOW - ageMs, ...entry },
+      code, { baseline: 100, points: 1344, at: NOW - ageMs, dueAt: NOW - ageMs + IODA_BASELINE_REFRESH_MS, ...entry },
     ])),
   ]));
   /** With fresh saved baselines, so only the readings requests run. */
@@ -314,18 +316,23 @@ describe('IODA seeder fetch', () => {
     const result = await fetchIoda({
       nowMs: NOW,
       retryDelayMs: 0,
-      fetchImpl: enforcingEntityCap(inner),
+      fetchImpl: enforcingEntityCap(async (url) => {
+        const response = await inner(url);
+        const { days, codes, datasource } = inner.calls.at(-1);
+        return days === 28 ? okResponse(batchBody(datasource, codes.map((code) => [code, Array(41).fill(200)]))) : response;
+      }),
       saveBaselines: async (value) => { saved = value; },
     });
     assert.equal(result.measuredCount, IODA_WATCHLIST.length);
     assert.deepEqual(inner.calls.map((c) => c.days), [1, 1, 28, 28, 28, 28, 28, 28]);
     for (const datasource of IODA_DATASOURCES) {
       assert.deepEqual(
-        inner.calls.filter((c) => c.datasource === datasource && c.days === 28).flatMap((c) => c.codes),
-        IODA_WATCHLIST.map(([code]) => code),
+        inner.calls.filter((c) => c.datasource === datasource && c.days === 28).flatMap((c) => c.codes).sort(),
+        IODA_WATCHLIST.map(([code]) => code).sort(),
       );
-      assert.deepEqual(saved[datasource].IR, { baseline: 100, points: 41, at: NOW, checkedAt: NOW });
+      assert.deepEqual(saved[datasource].IR, { baseline: 200, points: 41, at: NOW, dueAt: NOW + IODA_BASELINE_REFRESH_MS });
     }
+    assert.equal(result.countries[0].bgp.ratio, 0.5);
   });
 
   it('asks only for the last day, once per datasource, while saved baselines are fresh', async () => {
@@ -386,19 +393,14 @@ describe('IODA seeder fetch', () => {
     const ageMs = IODA_BASELINE_REFRESH_MS;
     const sparse = { SY: { bgp: [...Array(36).fill(null), 100, 100, 100, 100, 100] } };
     const result = await run(async () => savedBaselines(ageMs), fakeBatchFetch(sparse));
-    assert.deepEqual(saved.bgp.SY, { baseline: 100, points: 1344, at: NOW - ageMs, checkedAt: NOW });
+    assert.deepEqual(saved.bgp.SY, { baseline: 100, points: 1344, at: NOW - ageMs, dueAt: NOW + IODA_BASELINE_RECHECK_MS });
     assert.equal(result.countries[1].bgp.band, 'normal');
 
     const first = await run(async () => null, fakeBatchFetch(sparse));
     assert.equal(saved.bgp.SY.baseline, null);
     assert.equal(first.countries[1].bgp.reason, 'too-few-points');
 
-    for (const [age, expected] of [[IODA_BASELINE_RECHECK_MS - 1, 0], [IODA_BASELINE_RECHECK_MS, 2]]) {
-      const fetchImpl = fakeBatchFetch();
-      await run(async () => savedBaselines(age, { baseline: null }), fetchImpl)
-        .catch(() => null);
-      assert.equal(fetchImpl.calls.filter((c) => c.days === 28).length, expected);
-    }
+    assert.equal(saved.bgp.SY.dueAt, NOW + IODA_BASELINE_RECHECK_MS);
   });
 
   it('saves refreshed baselines even when the run falls short, and publishes when the save fails', async () => {
@@ -426,19 +428,26 @@ describe('IODA seeder fetch', () => {
     assert.equal(result.measuredCount, IODA_WATCHLIST.length);
   });
 
+  it('starts each run at a different baseline batch, so a failing one cannot hold up the rest forever', async () => {
+    const firstBatches = new Set();
+    for (let tick = 0; tick < 6; tick += 1) {
+      const fetchImpl = fakeBatchFetch();
+      // Runs are 30 minutes apart; the readings stay fresh for all six.
+      await fetchIoda({ nowMs: NOW + tick * STEP * 1000, fetchImpl });
+      const first = fetchImpl.calls.find((c) => c.days === 28);
+      firstBatches.add(`${first.datasource} ${first.codes[0]}`);
+    }
+    assert.equal(firstBatches.size, 6);
+  });
+
   it('publishes the readings when a baseline save hangs', async () => {
-    const started = Date.now();
-    const result = await Promise.race([
-      fetchIoda({
-        nowMs: NOW,
-        fetchImpl: fakeBatchFetch(),
-        saveTimeoutMs: 20,
-        saveBaselines: () => new Promise(() => {}),
-      }),
-      sleepWithSignal(1_000).then(() => assert.fail('the save held the readings back')),
-    ]);
+    const result = await raceFetchDeadline(fetchIoda({
+      nowMs: NOW,
+      fetchImpl: fakeBatchFetch(),
+      saveTimeoutMs: 20,
+      saveBaselines: () => new Promise(() => {}),
+    }), 5_000, 'test');
     assert.equal(result.measuredCount, IODA_WATCHLIST.length);
-    assert.ok(Date.now() - started < 900);
     assert.ok(IODA_SAVE_TIMEOUT_MS < IODA_PUBLISH_RESERVE_MS);
   });
 

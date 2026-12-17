@@ -49,7 +49,7 @@ import {
 
 export const IODA_CONNECTIVITY_KEY = 'infra:ioda-connectivity:v1';
 /**
- * Saved 28-day medians, `{ [datasource]: { [code]: { baseline, points, at, checkedAt } } }`.
+ * Saved 28-day medians, `{ [datasource]: { [code]: { baseline, points, at, dueAt } } }`.
  * Seeder state, not a dataset: if refreshes keep failing, entries expire, the
  * scores read unknown and the iodaConnectivity health check goes stale.
  */
@@ -59,8 +59,9 @@ export const IODA_ACTIVATION_KEY = 'seed-activated:infra:ioda-connectivity';
 // older than six hours already scores as unknown inside the payload.
 const CACHE_TTL = 21_600;
 const HOUR_MS = 3_600_000;
+const CRON_INTERVAL_MS = HOUR_MS / 2;
 export const IODA_BASELINE_REFRESH_MS = 24 * HOUR_MS;
-/** A country IODA returned no usable history for is checked again sooner. */
+/** After a refresh without usable history for a country, try again sooner. */
 export const IODA_BASELINE_RECHECK_MS = 2 * HOUR_MS;
 /** Past this age a saved baseline is not used, and the country reads unknown. */
 export const IODA_BASELINE_MAX_AGE_MS = 7 * 24 * HOUR_MS;
@@ -179,8 +180,7 @@ function isBaselineExpired(entry, nowMs) {
 }
 
 function isBaselineDue(entry, nowMs) {
-  if (!entry) return true;
-  return nowMs - entry.checkedAt >= (entry.baseline === null ? IODA_BASELINE_RECHECK_MS : IODA_BASELINE_REFRESH_MS);
+  return !entry || nowMs >= entry.dueAt;
 }
 
 /** Saved baselines for the current watchlist, without expired or malformed entries. */
@@ -190,7 +190,7 @@ function usableBaselines(saved, watchlist, nowMs) {
     Object.fromEntries(watchlist.flatMap(([code]) => {
       const entry = saved?.[datasource]?.[code];
       const valid = entry && (entry.baseline === null || Number.isFinite(entry.baseline))
-        && Number.isFinite(entry.checkedAt) && !isBaselineExpired(entry, nowMs);
+        && Number.isFinite(entry.dueAt) && !isBaselineExpired(entry, nowMs);
       return valid ? [[code, entry]] : [];
     })),
   ]));
@@ -297,12 +297,18 @@ export async function fetchIodaConnectivity({
     // With readings still missing IODA is struggling; leave the refresh to a later run.
     const due = missing > 0 ? [] : tasksFor(baselineBatchSize)
       .filter(({ datasource, codes }) => codes.some((code) => isBaselineDue(baselines[datasource][code], nowMs)));
-    await sweep(due, BASELINE_DAYS, (datasource, code, series) => {
+    // Start at a different batch each 30-minute run, so batches that keep timing
+    // out cannot use up the budget of the same healthy ones every time.
+    const start = Math.floor(nowMs / CRON_INTERVAL_MS) % Math.max(1, due.length);
+    await sweep([...due.slice(start), ...due.slice(0, start)], BASELINE_DAYS, (datasource, code, series) => {
       const fresh = computeBaseline(series);
       const previous = baselines[datasource][code];
       // A gap in IODA's history must not erase a baseline that is still usable.
       const keepPrevious = fresh.baseline === null && Number.isFinite(previous?.baseline);
-      baselines[datasource][code] = { ...(keepPrevious ? previous : { ...fresh, at: nowMs }), checkedAt: nowMs };
+      baselines[datasource][code] = {
+        ...(keepPrevious ? previous : { ...fresh, at: nowMs }),
+        dueAt: nowMs + (fresh.baseline === null ? IODA_BASELINE_RECHECK_MS : IODA_BASELINE_REFRESH_MS),
+      };
       baselinesChanged = true;
     });
   } finally {
@@ -313,7 +319,7 @@ export async function fetchIodaConnectivity({
     try {
       await raceFetchDeadline(saveBaselines(baselines), saveTimeoutMs, 'IODA baseline save');
     } catch (err) {
-      console.warn(`  IODA: baselines not saved, the next run fetches them again: ${describeErr(err)}`);
+      console.warn(`  IODA: baseline save not confirmed, the next run may fetch them again: ${describeErr(err)}`);
     }
   }
 
