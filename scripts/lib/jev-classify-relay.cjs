@@ -12,7 +12,8 @@
 // Two routes reach Jev (jevRoute):
 //   - TypeSafe direct: TYPESAFE_API_KEY set. Model jev-1.13.0, the version the
 //     judged sets were captured on.
-//   - OpenRouter Decisions: JEV_SHADOW_ROUTE=openrouter plus OPENROUTER_API_KEY.
+//   - OpenRouter Decisions: JEV_SHADOW_ROUTE=openrouter plus OPENROUTER_API_KEY,
+//     or JEV_SHADOW_OPENROUTER_API_KEY for a key with a budget of its own.
 //     Model typesafe/jev-1.14 (OpenRouter does not serve 1.13), billed to the
 //     OpenRouter account. Added after the TypeSafe account ran out of credit
 //     and the shadow answered nothing for at least 11 days (#12625).
@@ -71,7 +72,9 @@ const jevApiKey = (env = process.env) => trimmed(env.TYPESAFE_API_KEY);
  */
 function jevRoute(env = process.env) {
   if (trimmed(env.JEV_SHADOW_ROUTE).toLowerCase() === 'openrouter') {
-    const apiKey = trimmed(env.OPENROUTER_API_KEY);
+    // A key of its own keeps the shadow's spend and rate limits off the key the
+    // labeller itself runs on; without one it shares OPENROUTER_API_KEY.
+    const apiKey = trimmed(env.JEV_SHADOW_OPENROUTER_API_KEY) || trimmed(env.OPENROUTER_API_KEY);
     return apiKey ? { name: 'openrouter', apiKey, model: OPENROUTER_JEV_MODEL, endpoint: OPENROUTER_DECISIONS_ENDPOINT } : null;
   }
   const apiKey = jevApiKey(env);
@@ -139,6 +142,9 @@ const isAlertLevel = (level) => level === 'critical' || level === 'high';
 function createShadowObserver({ env = process.env, fetchJevLabel: fetchLabel, record, warn = console.warn, now = Date.now }) {
   let pausedUntil = 0;
   let unansweredStreak = 0;
+  // Why each title of the current unanswered streak got no answer. It lives as
+  // long as the streak does, so a refusal in an earlier chunk still counts.
+  let streakFailures = new Map();
 
   return async function observe(variant, labelled, maxTextChars = 200) {
     const route = jevRoute(env);
@@ -146,20 +152,26 @@ function createShadowObserver({ env = process.env, fetchJevLabel: fetchLabel, re
     const subjects = labelled.filter((entry) => !hasNonLatinLetters(entry.title));
     if (subjects.length === 0) return null;
 
-    const failures = new Map();
-    const onFailure = (reason) => failures.set(reason, (failures.get(reason) || 0) + 1);
-    const answers = await mapWithConcurrency(subjects, JEV_CONCURRENCY, async (entry) => {
-      try { return await fetchLabel(entry.title, maxTextChars, { onFailure }); } catch { onFailure('network'); return null; }
+    const reasonOf = new Array(subjects.length);
+    const answers = await mapWithConcurrency(subjects, JEV_CONCURRENCY, async (entry, i) => {
+      const onFailure = (reason) => { reasonOf[i] = reason; };
+      try { return await fetchLabel(entry.title, maxTextChars, { onFailure }); } catch { reasonOf[i] = 'network'; return null; }
     });
 
     const tally = { asked: subjects.length, answered: 0, agreed: 0, alertFlips: 0 };
-    let longestStreak = unansweredStreak;
+    let tripped = null;
     for (let i = 0; i < subjects.length; i++) {
       const answer = answers[i];
       // Consecutive, in title order, across chunks: counted per chunk, one
       // answer among 49 timeouts reset the streak and the pause never came.
-      if (!answer) { unansweredStreak += 1; longestStreak = Math.max(longestStreak, unansweredStreak); continue; }
+      if (!answer) {
+        unansweredStreak += 1;
+        if (reasonOf[i]) streakFailures.set(reasonOf[i], (streakFailures.get(reasonOf[i]) || 0) + 1);
+        if (unansweredStreak >= JEV_BREAKER_MIN_ATTEMPTS) tripped = streakFailures;
+        continue;
+      }
       unansweredStreak = 0;
+      streakFailures = new Map();
       tally.answered += 1;
       const { title, level } = subjects[i];
       if (answer.l === level) { tally.agreed += 1; continue; }
@@ -170,15 +182,18 @@ function createShadowObserver({ env = process.env, fetchJevLabel: fetchLabel, re
       } catch { /* an unrecorded disagreement is a lost observation, nothing more */ }
     }
 
-    if (longestStreak >= JEV_BREAKER_MIN_ATTEMPTS) {
-      const reasons = [...failures].sort((a, b) => b[1] - a[1]);
-      const refused = JEV_REFUSED_STATUSES.has(reasons[0]?.[0]);
+    if (tripped) {
+      const reasons = [...tripped].sort((a, b) => b[1] - a[1]);
+      // Any refusal in the streak takes the long pause, however many of the
+      // other titles timed out: the refusal is the part that will not clear.
+      const refused = reasons.some(([reason]) => JEV_REFUSED_STATUSES.has(reason));
       const cooldownMs = refused ? JEV_REFUSED_COOLDOWN_MS : JEV_BREAKER_COOLDOWN_MS;
       warn(`[Classify] Jev shadow answered none of the last ${JEV_BREAKER_MIN_ATTEMPTS} titles in a row`
         + ` (${route.name}: ${reasons.map(([reason, count]) => `${reason} x${count}`).join(', ') || 'no reason reported'});`
         + ` ${refused ? 'the key or billing is refused, ' : ''}pausing it for ${cooldownMs / 60000}min`);
       pausedUntil = now() + cooldownMs;
       unansweredStreak = 0;
+      streakFailures = new Map();
     }
     return tally;
   };

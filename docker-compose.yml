@@ -109,6 +109,7 @@ services:
       TYPESAFE_API_KEY: "${TYPESAFE_API_KEY:-}"
       TYPESAFE_BASE_URL: "${TYPESAFE_BASE_URL:-}"
       JEV_SHADOW_ROUTE: "${JEV_SHADOW_ROUTE:-}"
+      JEV_SHADOW_OPENROUTER_API_KEY: "${JEV_SHADOW_OPENROUTER_API_KEY:-${OPENROUTER_API_KEY:-}}"
       # Classify reads list-feed-digest from this install, not production (#7437).
       # Do not depends_on worldmonitor here — the app already depends_on ais-relay.
       # Transient connection retries cover the compose boot race instead.

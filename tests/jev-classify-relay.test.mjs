@@ -118,6 +118,32 @@ describe('Jev shadow observer', () => {
     assert.equal(h.asked.length, 10, 'and is tried again after 6 hours');
   });
 
+  it('takes the long pause when any call in the streak was refused, even if most timed out', async () => {
+    let clock = 0;
+    const failures = { T0: 'network', T1: 'network', T2: 'network', T3: 'http_402', T4: 'http_402' };
+    const h = harness({ now: () => clock, failures });
+    await h.observe('full', Array.from({ length: 5 }, (_, i) => ({ title: `T${i}`, level: 'low' })));
+    assert.match(h.warnings[0], /key or billing/);
+    assert.match(h.warnings[0], /360min/);
+  });
+
+  it('remembers a refusal across chunks of the same unanswered streak', async () => {
+    const h = harness({ failures: { A0: 'http_402', A1: 'http_402', A2: 'http_402', A3: 'http_402', B0: 'network' } });
+    await h.observe('full', ['A0', 'A1', 'A2', 'A3'].map((title) => ({ title, level: 'low' })));
+    assert.deepEqual(h.warnings, [], 'four unanswered titles do not open the breaker yet');
+    await h.observe('full', [{ title: 'B0', level: 'low' }]);
+    assert.match(h.warnings[0], /http_402 x4, network x1/);
+    assert.match(h.warnings[0], /360min/);
+  });
+
+  it('forgets earlier failures once Jev answers again', async () => {
+    const h = harness({ labels: { OK: answer('low') }, failures: { A0: 'http_402', '*': 'network' } });
+    await h.observe('full', [{ title: 'A0', level: 'low' }, { title: 'OK', level: 'low' }]);
+    await h.observe('full', Array.from({ length: 5 }, (_, i) => ({ title: `N${i}`, level: 'low' })));
+    assert.match(h.warnings[0], /network x5/);
+    assert.match(h.warnings[0], /10min/);
+  });
+
   it('names a timeout or network failure too, and keeps the 10 minute pause for it', async () => {
     let clock = 0;
     const h = harness({ now: () => clock, failures: { '*': 'network' } });
@@ -255,6 +281,19 @@ describe('jevRoute', () => {
 
   it('defaults to TypeSafe direct, as before', () => {
     assert.deepEqual(jevRoute({ TYPESAFE_API_KEY: ' k ' }), { name: 'typesafe', apiKey: 'k', model: 'jev-1.13.0' });
+  });
+
+  it('prefers a key of its own, so the shadow need not share the labeller\'s balance and limits', () => {
+    const route = jevRoute({ JEV_SHADOW_ROUTE: 'openrouter', JEV_SHADOW_OPENROUTER_API_KEY: 'own', OPENROUTER_API_KEY: 'shared' });
+    assert.equal(route.apiKey, 'own');
+    assert.equal(jevRoute({ JEV_SHADOW_ROUTE: 'openrouter', JEV_SHADOW_OPENROUTER_API_KEY: 'own' }).apiKey, 'own');
+  });
+
+  it('docker compose hands the relay a key for the OpenRouter route', () => {
+    const compose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8');
+    const relay = compose.slice(compose.indexOf('\n  ais-relay:'), compose.indexOf('\n  seeders:'));
+    assert.match(relay, /JEV_SHADOW_ROUTE:/);
+    assert.match(relay, /JEV_SHADOW_OPENROUTER_API_KEY: "\$\{JEV_SHADOW_OPENROUTER_API_KEY:-\$\{OPENROUTER_API_KEY:-\}\}"/);
   });
 
   it('uses OpenRouter Decisions when asked', () => {
