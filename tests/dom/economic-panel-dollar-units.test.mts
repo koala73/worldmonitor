@@ -39,6 +39,16 @@ beforeEach(() => {
   document.body.replaceChildren();
 });
 
+it('keeps the locale direction mark on negative percentage changes', () => {
+  vi.mocked(getLocale).mockReturnValue('ar-EG');
+  const panel = new EconomicPanel();
+  panel.update(toFredSeries(batch({
+    UNRATE: [['2026-09-01', 4.4], ['2026-10-01', 4.3]],
+  })));
+
+  expect(indicator(panel, 'UNRATE').change).toBe(`${(-0.1).toLocaleString('ar-EG')}%`);
+});
+
 describe.each([
   { locale: 'en-US', m2: '22.4', m2Fall: '22.3', m2Change: '0.1', walcl: '6,741.5', walclChange: '17.4', unrate: '4.3', unrateChange: '0.1' },
   { locale: 'de-DE', m2: '22,4', m2Fall: '22,3', m2Change: '0,1', walcl: '6.741,5', walclChange: '17,4', unrate: '4,3', unrateChange: '0,1' },
