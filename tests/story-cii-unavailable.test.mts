@@ -32,8 +32,8 @@ describe('story CII unavailable state', () => {
     const source = readFileSync(resolve(root, 'src/services/story-renderer.ts'), 'utf8')
       .replace("import type { StoryData } from './story-data';", '')
       .replace(
-        "import { getLocale, t } from './i18n';",
-        "const getLocale = () => 'en-US'; const t = (key: string) => key === 'common.unavailable' ? 'UNAVAILABLE' : key;",
+        "import { getCurrentLanguageTag, getLocale, t } from './i18n';",
+        "const getCurrentLanguageTag = () => 'en'; const getLocale = () => 'en-US'; const t = (key: string) => key === 'common.unavailable' ? 'UNAVAILABLE' : key;",
       );
     const { renderStoryToCanvas } = await importSource(source) as {
       renderStoryToCanvas: (data: ReturnType<typeof emptyStory>) => Promise<unknown>;

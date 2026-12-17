@@ -143,6 +143,7 @@ async function compileCountryDeepDivePanelBundle(resilienceWidgetMode) {
       export const ME_STRIKE_BOUNDS = [];
     `],
     ['i18n-stub', `
+      export function getCurrentLanguageTag() { return 'en'; }
       export function t(key, params) {
         if (params && typeof params.count === 'number') {
           return key + ':' + params.count;

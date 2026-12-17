@@ -17,7 +17,7 @@ import { getCountryCentroid, ME_STRIKE_BOUNDS } from '@/services/country-geometr
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import type { CountryScore } from '@/services/country-instability';
-import { t } from '@/services/i18n';
+import { getCurrentLanguageTag, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
 import { reservoirCard, reservoirSummaryLine, sortReservoirCards } from './reservoir-card';
 import type { ReservoirNextPass } from '@/services/orbital/reservoir-next-pass-expiry';
@@ -735,7 +735,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       const severity = this.toThreatLevel(item.threat?.level);
       const levelKey = severity === 'info' ? 'low' : severity === 'medium' ? 'moderate' : severity;
       const severityLabel = t(`countryBrief.levels.${levelKey}`);
-      const sevBadge = this.badge(severityLabel.toUpperCase(), `cdp-severity-badge sev-${severity}`);
+      const sevBadge = this.badge(severityLabel.toLocaleUpperCase(getCurrentLanguageTag()), `cdp-severity-badge sev-${severity}`);
       sevBadge.setAttribute('title', 'Article severity: how serious the event is. Independent of source tier.');
       top.append(sevBadge);
 
