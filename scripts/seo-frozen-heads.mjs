@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { GLOSSARY_TERMS } from '../blog-site/src/data/glossary.ts';
+import { glossaryHead } from '../blog-site/src/lib/glossary-head.ts';
 import { CHOKEPOINT_REGISTRY } from '../src/config/chokepoint-registry.ts';
 import { buildCorpus, countryMetaDescription } from './build-crawlable-corpus.mjs';
 import { chokepointHubHead } from './chokepoint-hub-live.mjs';
@@ -121,12 +122,14 @@ function builtHead(html, path) {
   return { title: maskData(decodeEntities(title)), description: maskData(decodeEntities(description)) };
 }
 
-// A ranked country's description is picked by length, so its wording follows
-// the rank's digit count. A fixed rank leaves only the copy.
-function countryHead(head) {
-  if (!/## of #|low-confidence|unpublished/.test(head.description)) return head;
+// A country without an instability score is described by its resilience
+// standing, which a weekly refresh can change, and by whichever wording fits the
+// length. So every standing is rendered, from a fixed rank.
+function countryHeads(head) {
+  if (!/## of #|low-confidence|unpublished/.test(head.description)) return [head];
   const name = head.description.split(/ country risk| risk and resilience| risk profile| risk:/)[0];
-  return { ...head, description: countryMetaDescription({ name, rank: 100, rankedCount: 170 }) };
+  return [{ rank: 100, rankedCount: 170 }, { lowConfidence: true }, {}]
+    .map((standing) => ({ ...head, description: countryMetaDescription({ name, ...standing }) }));
 }
 
 async function corpusHeads() {
@@ -136,7 +139,7 @@ async function corpusHeads() {
     return globSync('**/index.html', { cwd: outDir }).map((file) => {
       const path = `/${file.split('\\').join('/').replace(/index\.html$/, '')}`;
       const head = builtHead(readFileSync(join(outDir, file), 'utf8'), path);
-      return [path, [path.startsWith('/countries/') ? countryHead(head) : head]];
+      return [path, path.startsWith('/countries/') ? countryHeads(head) : [head]];
     });
   } finally {
     rmSync(outDir, { recursive: true, force: true });
@@ -151,7 +154,8 @@ function sourceFields(text, pattern, path) {
 }
 
 // The blog is an Astro build, so its heads are read from the fields the
-// templates print. A change to a template itself is not seen.
+// templates print. Only the glossary template's rules are shared; a change to
+// another template is not seen.
 function blogHeads() {
   const read = (file) => readFileSync(join(ROOT, file), 'utf8');
   const content = (dir, prefix) => globSync('**/*.md', { cwd: join(ROOT, dir) }).map((file) => {
@@ -164,10 +168,10 @@ function blogHeads() {
       const props = read(`blog-site/src/pages/${file}.astro`).match(/<Base\b([^>]*)>/)?.[1] ?? '';
       return [path, [sourceFields(props, /\b(title|metaTitle|description)="([^"]*)"/g, path)]];
     });
-  const glossary = GLOSSARY_TERMS.map((term) => [`/blog/glossary/${term.slug}/`, [{
-    title: term.metaTitle ?? term.abbr ?? term.term,
-    description: term.metaDescription ?? term.short,
-  }]]);
+  const glossary = GLOSSARY_TERMS.map((term) => {
+    const { title, description } = glossaryHead(term);
+    return [`/blog/glossary/${term.slug}/`, [{ title: maskData(title), description: maskData(description) }]];
+  });
   return [
     ...indexes,
     ...glossary,
@@ -217,6 +221,15 @@ export function experimentPaths(experiment, heads) {
     return family === experiment.controlFamily
       || (experiment.pages ? experiment.pages.includes(path) : family === experiment.family);
   }).sort();
+}
+
+/** The pages and families of an experiment that renderHeads cannot render. */
+export function unrenderedScopes(experiment, heads) {
+  const families = new Set([...heads.keys()].map(pageFamily));
+  return [
+    ...(experiment.pages?.filter((path) => !heads.has(path)) ?? [experiment.family].filter((family) => !families.has(family))),
+    ...[experiment.controlFamily].filter((family) => !families.has(family)),
+  ];
 }
 
 function isFrozen(experiment, today) {
@@ -271,14 +284,11 @@ async function capture(id) {
   const pins = readPins();
   if (pins.experiments[id]) throw new Error(`${id} already has recorded heads. Record a change in its headChanges instead.`);
   const heads = await renderHeads();
-  const paths = experimentPaths(experiment, heads);
-  const missing = experiment.pages?.filter((path) => !heads.has(path)) ?? [];
-  if (missing.length > 0 || !paths.some((path) => pageFamily(path) !== experiment.controlFamily)) {
-    throw new Error(`${id}: no rendered page for ${missing.join(', ') || `the ${experiment.family} family`}. Teach renderHeads to render it first.`);
-  }
+  const missing = unrenderedScopes(experiment, heads);
+  if (missing.length > 0) throw new Error(`${id}: no rendered page for ${missing.join(', ')}. Teach renderHeads to render it first.`);
   pins.experiments[id] = {
     capturedOn: new Date().toISOString().slice(0, 10),
-    heads: Object.fromEntries(paths.map((path) => [path, headDigest(heads.get(path))])),
+    heads: Object.fromEntries(experimentPaths(experiment, heads).map((path) => [path, headDigest(heads.get(path))])),
   };
   writeFileSync(join(ROOT, PINS_PATH), `${JSON.stringify(pins, null, 2)}\n`);
   console.log(`${id}: recorded ${Object.keys(pins.experiments[id].heads).length} heads`);

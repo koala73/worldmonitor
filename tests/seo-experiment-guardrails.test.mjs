@@ -10,6 +10,7 @@ import {
   pageFamily,
   readPins,
   renderHeads,
+  unrenderedScopes,
 } from '../scripts/seo-frozen-heads.mjs';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -121,6 +122,32 @@ describe('frozen titles and descriptions (#12620)', () => {
         for (const path of paths) assert.ok(pinned[path], `${exp.id}: ${path} is not a page this experiment froze`);
       }
     }
+  });
+
+  it('holds every wording a country description can take, whatever its standing this week', () => {
+    const monaco = heads.get('/countries/monaco/').map((row) => row.description);
+    for (const wording of [/ranked #|: #/, /a low-confidence/, /an unpublished/]) {
+      assert.ok(monaco.some((description) => wording.test(description)), `no Monaco description matches ${wording}`);
+    }
+  });
+
+  it('reads glossary heads as the page prints them, without the weekly counts', () => {
+    const [cri] = heads.get('/blog/glossary/country-resilience-index/');
+    assert.equal(cri.title, 'CRI Definition | World Monitor');
+    assert.match(cri.description, /ranking # of # countries\.$/);
+    const [risk] = heads.get('/blog/glossary/strategic-risk/');
+    assert.equal(risk.title, 'Strategic Risk Definition | World Monitor');
+    assert.ok(risk.description.length <= 160 && risk.description.endsWith('...'), risk.description);
+  });
+
+  it('refuses to record an experiment with a page or family it cannot render', () => {
+    assert.deepEqual(unrenderedScopes({ family: 'tools', controlFamily: 'chokepoints' }, heads), []);
+    assert.deepEqual(unrenderedScopes({ family: 'tools', controlFamily: 'homepage' }, heads), ['homepage']);
+    assert.deepEqual(unrenderedScopes({ family: 'homepage', controlFamily: 'tools' }, heads), ['homepage']);
+    assert.deepEqual(
+      unrenderedScopes({ family: 'mixed', pages: ['/crises/', '/pro'], controlFamily: 'tools' }, heads),
+      ['/pro'],
+    );
   });
 
   describe('replays', () => {
