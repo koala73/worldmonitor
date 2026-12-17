@@ -10956,6 +10956,9 @@
           "path": "scripts/lib/company-monitoring-classifier-client.mjs"
         },
         {
+          "path": "scripts/lib/decision-yesno-eval.mjs"
+        },
+        {
           "path": "scripts/lib/france-jev-shadow.mjs"
         },
         {
