@@ -173,6 +173,30 @@ describe('climate anomalies', () => {
     assert.equal(anomaly.type, 'ANOMALY_TYPE_WARM');
   });
 
+  it('uses each included day\'s calendar-month normal across the new year', () => {
+    const zone = { name: 'Cross-month Zone', lat: 1, lon: 2 };
+    const normalsIndex = indexZoneNormals({
+      normals: [{ zone: zone.name, months: [
+        { month: 12, tempMean: 10, precipMean: 5 },
+        { month: 1, tempMean: 3, precipMean: 1 },
+      ] }],
+    });
+    const payload = { daily: {
+      time: ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02'],
+      temperature_2m_mean: [10, 10, 10, 10, 10, 3, 3],
+      precipitation_sum: [5, 5, 5, 5, 5, 1, 1],
+    } };
+
+    const [anomaly] = buildClimateAnomaliesFromBatch([zone], [payload], normalsIndex);
+    assert.equal(anomaly.tempDelta, 0);
+    assert.equal(anomaly.precipDelta, 0);
+    assert.equal(anomaly.severity, 'ANOMALY_SEVERITY_NORMAL');
+    assert.equal(anomaly.period, '2026-12-27 to 2027-01-02');
+
+    normalsIndex.delete(`${zone.name}:12`);
+    assert.deepEqual(buildClimateAnomaliesFromBatch([zone], [payload], normalsIndex), []);
+  });
+
   it('maps batched archive payloads back to the correct zones', () => {
     const zones = [
       { name: 'Zone A', lat: 1, lon: 2 },

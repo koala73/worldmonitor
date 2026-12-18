@@ -70,6 +70,10 @@ export function indexZoneNormals(payload) {
 }
 
 export function buildClimateAnomaly(zone, daily, monthlyNormal) {
+  return buildClimateAnomalyWithNormals(zone, daily, () => monthlyNormal);
+}
+
+function buildClimateAnomalyWithNormals(zone, daily, normalForDate) {
   const observations = [];
   const times = daily?.time ?? [];
   const temps = daily?.temperature_2m_mean ?? [];
@@ -90,8 +94,16 @@ export function buildClimateAnomaly(zone, daily, monthlyNormal) {
   if (observations.length < 7) return null;
 
   const recent = observations.slice(-7);
-  const tempDelta = round(avg(recent.map((entry) => entry.temp)) - monthlyNormal.tempMean);
-  const precipDelta = round(avg(recent.map((entry) => entry.precip)) - monthlyNormal.precipMean);
+  // Use the same dates and weights for the observations and their normals.
+  const normals = [];
+  for (const { date } of recent) {
+    const normal = normalForDate(date);
+    if (!normal) return null;
+    normals.push(normal);
+  }
+
+  const tempDelta = round(avg(recent.map((entry) => entry.temp)) - avg(normals.map((normal) => normal.tempMean)));
+  const precipDelta = round(avg(recent.map((entry) => entry.precip)) - avg(normals.map((normal) => normal.precipMean)));
 
   return {
     zone: zone.name,
@@ -105,16 +117,14 @@ export function buildClimateAnomaly(zone, daily, monthlyNormal) {
 }
 
 export function buildClimateAnomalyFromResponse(zone, payload, normalsIndex) {
-  const latestDate = payload?.daily?.time?.filter((value) => typeof value === 'string').at(-1);
-  if (!latestDate) return null;
-  const month = Number(latestDate.slice(5, 7));
-  const monthlyNormal = normalsIndex.get(`${zone.name}:${month}`);
-  if (!monthlyNormal) {
-    console.warn(`  [CLIMATE] Missing monthly normal for ${zone.name} month ${month}; skipping zone`);
-    return null;
-  }
-
-  return buildClimateAnomaly(zone, payload.daily, monthlyNormal);
+  return buildClimateAnomalyWithNormals(zone, payload?.daily, (date) => {
+    const month = Number(date.slice(5, 7));
+    const monthlyNormal = normalsIndex.get(`${zone.name}:${month}`);
+    if (!monthlyNormal) {
+      console.warn(`  [CLIMATE] Missing monthly normal for ${zone.name} month ${month}; skipping zone`);
+    }
+    return monthlyNormal;
+  });
 }
 
 export function buildClimateAnomaliesFromBatch(zones, batchPayloads, normalsIndex) {
