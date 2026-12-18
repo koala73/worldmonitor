@@ -294,6 +294,27 @@ describe('run with a stored sign-in', () => {
     assert.match(io.err, /^Note: your World Monitor sign-in has expired/);
   });
 
+  // A free account calling a Pro tool, or past its daily allowance, is refused
+  // for the plan, not the token: no renewal, no retry, and the server's
+  // reason reaches the user.
+  for (const [label, status, error] of [
+    ['a tool the plan does not include', 403, { code: -31002, message: 'get_world_brief needs a Pro plan.', data: { reason: 'upgrade-required', upgradeUrl: 'https://www.worldmonitor.app/pro' } }],
+    ['an exhausted daily allowance', 429, { code: -31029, message: 'Daily allowance used.', data: { reason: 'allowance-exhausted' } }],
+  ]) {
+    it(`prints the server's refusal for ${label} and keeps the sign-in`, async () => {
+      const home = tempHome();
+      saveCredentials(creds(), {}, home);
+      const before = readFileSync(credentialsPath({}, home), 'utf8');
+      const { fetchImpl, calls } = fakeServer({ '/mcp': () => response(status, { jsonrpc: '2.0', id: 1, error }) });
+      const io = collect(home);
+      assert.equal(await run(['world'], { ...io, fetch: fetchImpl }), 1);
+      assert.deepEqual(calls.map((c) => c.path), ['/mcp']);
+      assert.ok(io.err.includes(error.message));
+      assert.equal(io.err.includes('sign-in has expired'), false);
+      assert.equal(readFileSync(credentialsPath({}, home), 'utf8'), before);
+    });
+  }
+
   it('uses a pair another process saved instead of replaying the rotated refresh token', async () => {
     const home = tempHome();
     saveCredentials(creds(), {}, home);

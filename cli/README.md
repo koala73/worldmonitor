@@ -104,12 +104,14 @@ worldmonitor login
 # ...or use an API key (https://worldmonitor.app/pro), which takes precedence
 export WORLDMONITOR_API_KEY=wm_xxxxxxxx
 
+worldmonitor markets --asset_class crypto
+worldmonitor conflicts --country IR --limit 5
+worldmonitor call get_cyber_threats --min_severity 7
+
+# These need a Pro plan or an API key
 worldmonitor world                       # live global situation brief
 worldmonitor country IR                  # AI strategic brief for a country
-worldmonitor risk DE                      # country risk / resilience scores
-worldmonitor conflicts --country IR --limit 5
-worldmonitor markets --asset_class crypto
-worldmonitor call get_cyber_threats --min_severity 7
+worldmonitor risk DE                     # country risk / resilience scores
 ```
 
 ## Commands
@@ -120,7 +122,7 @@ Account:
   free-account tools (`markets`, `conflicts`, `news`, `disasters`, `cyber`,
   and more) within the free daily allowance. The sign-in is saved to
   `~/.config/worldmonitor/credentials.json` (mode 0600), renewed on its own,
-  and sent only to the default MCP endpoint. `--no-open` prints the link
+  and sent only to the MCP endpoint you signed in to. `--no-open` prints the link
   instead of opening a browser; with `--port <n>`, forward that port over
   `ssh -L <n>:127.0.0.1:<n>` to sign in on a remote machine.
 - `logout` — revoke the sign-in and delete it from this machine

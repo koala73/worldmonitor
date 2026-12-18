@@ -58,7 +58,7 @@ worldmonitor logout     # revokes the sign-in and deletes it from this machine
 
 `login` signs in over OAuth, the same way MCP clients such as Claude connect. A free account covers the free-account tools, such as `markets`, `conflicts`, `news`, `disasters` and `cyber`, within the free daily allowance; tools such as `world`, `country` and `risk` need a Pro plan. Run `worldmonitor call get_mcp_allowance` to see what your account has left.
 
-The sign-in is saved to `~/.config/worldmonitor/credentials.json` (or `$XDG_CONFIG_HOME/worldmonitor/credentials.json`), readable only by your user. The CLI renews it on its own; if it expires or is revoked, the CLI tells you to run `worldmonitor login` again. It is sent only to the default MCP endpoint, never to a `--mcp-url` you pass.
+The sign-in is saved to `~/.config/worldmonitor/credentials.json` (or `$XDG_CONFIG_HOME/worldmonitor/credentials.json`), readable only by your user. The CLI renews it on its own; if it expires or is revoked, the CLI tells you to run `worldmonitor login` again. It is sent only to the MCP endpoint you signed in to: the default one, unless you ran `worldmonitor login --mcp-url <url>`. A data command with a different `--mcp-url` sends no sign-in.
 
 On a machine without a browser, such as an SSH session, run `worldmonitor login --no-open --port 8765`. The CLI prints the sign-in link and waits on `127.0.0.1:8765`. Forward that port from your own computer with `ssh -L 8765:127.0.0.1:8765 <host>`, then open the link there. The CLI waits up to 5 minutes.
 
