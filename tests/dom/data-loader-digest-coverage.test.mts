@@ -528,6 +528,53 @@ describe('digest coverage follows the selected browser response', () => {
       expect(ctx.digestCoverage?.state).toBe('complete');
     });
 
+    it('settles waitForNewsLoad and releases the news latch when destroyed mid-load', async () => {
+      const { ctx, loader, hydration, loadNews } = await slowDigestLoader(new Promise(() => {}));
+      hydration.newsLoadLeaseMs = 60_000;
+      await hydration.newsHydrationTask(false);
+      // Queue a replay that must be suppressed after teardown.
+      await hydration.newsHydrationTask(true);
+      expect(ctx.inFlight.has('news')).toBe(true);
+
+      const waitPromise = hydration.waitForNewsLoad();
+      ctx.isDestroyed = true;
+      loader.destroy();
+
+      await waitPromise;
+      expect(ctx.inFlight.has('news')).toBe(false);
+      expect(loadNews).toHaveBeenCalledOnce();
+    });
+
+    it('does not let a late loadPersistedDigest overwrite a fresher retained digest', async () => {
+      const { internal } = await slowDigestLoader(Promise.resolve({ digest: digest('complete'), servedStale: false }));
+      // Restore the real prototype loadPersistedDigest over makeLoader's own-property stub.
+      delete (internal as unknown as Record<string, unknown>).loadPersistedDigest;
+      const cacheInternals = internal as unknown as {
+        digestCacheKey(): string;
+        getRetainedDigest(key?: string): ListFeedDigestResponse | null;
+        loadPersistedDigest(key?: string): Promise<ListFeedDigestResponse | null>;
+        readSavedDigest(key: string): Promise<ListFeedDigestResponse | null>;
+        lastGoodDigest: { key: string; data: ListFeedDigestResponse } | null;
+        lastGoodDigestWriteSeq: number;
+      };
+      const key = cacheInternals.digestCacheKey();
+      let resolveSaved!: (value: ListFeedDigestResponse | null) => void;
+      cacheInternals.readSavedDigest = () => new Promise((resolve) => { resolveSaved = resolve; });
+
+      const pendingRead = cacheInternals.loadPersistedDigest(key);
+      const freshDigest = digest('complete');
+      freshDigest.generatedAt = '2026-12-19T01:00:00Z';
+      cacheInternals.lastGoodDigest = { key, data: freshDigest };
+      cacheInternals.lastGoodDigestWriteSeq += 1;
+
+      const olderSavedDigest = digest('complete');
+      olderSavedDigest.generatedAt = '2026-12-18T20:00:00Z';
+      resolveSaved(olderSavedDigest);
+      await pendingRead;
+
+      expect(cacheInternals.getRetainedDigest(key)?.generatedAt).toBe('2026-12-19T01:00:00Z');
+    });
+
     it('re-indexes search when the late digest commits', async () => {
       let resolveDigest!: (value: SelectedNewsDigest | null) => void;
       const { hydration, updateSearchIndex } = await slowDigestLoader(new Promise((resolve) => { resolveDigest = resolve; }));

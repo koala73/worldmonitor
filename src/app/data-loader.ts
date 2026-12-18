@@ -501,7 +501,7 @@ export class DataLoaderManager implements AppModule {
   private readonly digestFirstPaintGraceMs = 1500;
   /** Upper bound on a single news hydration load before releasing the `news` latch (#6683, #12676). */
   private newsLoadLeaseMs = 120_000;
-  private activeNewsLoadLeaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private cancelActiveNewsLoadLease: (() => void) | null = null;
   /** A news hydration request that arrived while a news load was still running. */
   private newsHydrationReplay: { forceAll: boolean } | null = null;
   /** The running news hydration load, including the part after first paint. */
@@ -523,6 +523,7 @@ export class DataLoaderManager implements AppModule {
    */
   private readonly customCategoryMergedItemLimit = 40;
   private lastGoodDigest: ScopedDigest<ListFeedDigestResponse> | null = null;
+  private lastGoodDigestWriteSeq = 0;
   private readonly digestPersistenceQueue = new DigestPersistenceQueue<ListFeedDigestResponse>({
     cacheMaxAgeMs: this.persistedDigestMaxAgeMs,
     read: (key) => getPersistentCache<ListFeedDigestResponse>(key),
@@ -635,10 +636,8 @@ export class DataLoaderManager implements AppModule {
 
   destroy(): void {
     clearTimeout(this.cableHealthExpiry);
-    if (this.activeNewsLoadLeaseTimer !== null) {
-      clearTimeout(this.activeNewsLoadLeaseTimer);
-      this.activeNewsLoadLeaseTimer = null;
-    }
+    this.cancelActiveNewsLoadLease?.();
+    this.cancelActiveNewsLoadLease = null;
     this.newsLoadGeneration += 1;
     this.geoEarthquakeGeneration += 1;
     this.geoProtestGeneration += 1;
@@ -1005,6 +1004,7 @@ export class DataLoaderManager implements AppModule {
         return { digest: data, servedStale: true };
       }
       this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
+      this.lastGoodDigestWriteSeq += 1;
       // A retry that answered with no stories left the panels as empty as the
       // failure did, so it is not a recovery.
       if (firstFailure) this.reportDigestFetchFailure(firstFailure, 'none', digestHasItems(data) ? 'recovered' : 'failed');
@@ -1258,11 +1258,15 @@ export class DataLoaderManager implements AppModule {
   }
 
   private async loadPersistedDigest(key = this.digestCacheKey()): Promise<ListFeedDigestResponse | null> {
+    const writeSeqAtStart = this.lastGoodDigestWriteSeq;
     const data = await this.readSavedDigest(key);
     // Do not let an IndexedDB read started for a previous language complete
-    // into the new language's in-memory fallback.
+    // into the new language's in-memory fallback, or overwrite a fresher digest
+    // that landed while the persisted read was in flight.
     if (!data || key !== this.digestCacheKey()) return null;
-    this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, key, data);
+    if (this.lastGoodDigestWriteSeq === writeSeqAtStart) {
+      this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, key, data);
+    }
     return data;
   }
 
@@ -2711,9 +2715,20 @@ export class DataLoaderManager implements AppModule {
       markFirstPaint = () => { releasedAtFirstPaint = true; resolve(); };
     });
     let leaseTimer: ReturnType<typeof setTimeout> | undefined;
-    const lease = new Promise<'expired'>((resolve) => {
-      leaseTimer = setTimeout(() => resolve('expired'), this.newsLoadLeaseMs);
-      this.activeNewsLoadLeaseTimer = leaseTimer;
+    let cancelLease!: () => void;
+    const lease = new Promise<'expired' | 'cancelled'>((resolve) => {
+      cancelLease = () => {
+        if (leaseTimer !== undefined) {
+          clearTimeout(leaseTimer);
+          leaseTimer = undefined;
+        }
+        resolve('cancelled');
+      };
+      leaseTimer = setTimeout(() => {
+        leaseTimer = undefined;
+        resolve('expired');
+      }, this.newsLoadLeaseMs);
+      this.cancelActiveNewsLoadLease = cancelLease;
     });
     let load!: Promise<void>;
     load = (async () => {
@@ -2725,6 +2740,7 @@ export class DataLoaderManager implements AppModule {
           rawLoad.then(() => 'completed' as const),
           lease,
         ]);
+        if (outcome === 'cancelled') return;
         if (outcome === 'expired') {
           // Invalidate the abandoned load's generation so a late settlement
           // cannot commit stale headlines, clusters, or loadedNewsSignature,
@@ -2747,9 +2763,10 @@ export class DataLoaderManager implements AppModule {
       } finally {
         if (leaseTimer !== undefined) {
           clearTimeout(leaseTimer);
-          if (this.activeNewsLoadLeaseTimer === leaseTimer) {
-            this.activeNewsLoadLeaseTimer = null;
-          }
+          leaseTimer = undefined;
+        }
+        if (this.cancelActiveNewsLoadLease === cancelLease) {
+          this.cancelActiveNewsLoadLease = null;
         }
         this.ctx.inFlight.delete('news');
         if (this.activeNewsLoad === load) {
