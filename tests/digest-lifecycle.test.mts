@@ -92,7 +92,7 @@ it('leaves other routes and absent contexts alone and clears the timer on a fail
 it('keeps the original slow deadline for work registered after finish or drain', async t => {
   const { ctx, events } = observe(t);
   let now = 0;
-  t.mock.method(performance, 'now', () => now);
+  t.mock.method(Date, 'now', () => now);
   const trace = new DigestLifecycle(ctx);
   trace.finish(200);
   const early = Promise.withResolvers<void>();
@@ -123,7 +123,7 @@ it('keeps the original slow deadline for work registered after finish or drain',
 it('reports pending stage ages, completed maxima and outcomes without holding the response', async t => {
   const { ctx, events, tasks } = observe(t);
   let now = 0;
-  t.mock.method(performance, 'now', () => now);
+  t.mock.method(Date, 'now', () => now);
   const trace = new DigestLifecycle(ctx);
   trace.mark('feeds');
   const first = trace.beginRefresh();
@@ -131,11 +131,15 @@ it('reports pending stage ages, completed maxima and outcomes without holding th
   const expired = trace.beginRefresh();
   const pending = Promise.withResolvers<void>();
   trace.waitUntil(pending.promise, 'refresh');
+  t.mock.method(performance, 'now', () => 0);
   now = 10;
   first.mark('lock');
   now = 25;
+  trace.mark('identity');
   second.mark('lock');
   trace.finish(200);
+  assert.equal(events()[0].elapsed_ms, 25);
+  assert.equal(events()[0].stage_start_ms.identity, 25);
   assert.deepEqual(events()[0].refresh.pending, {
     queue: { count: 1, oldest_ms: 25 }, lock: { count: 2, oldest_ms: 15 },
   });
@@ -162,7 +166,7 @@ it('reports pending stage ages, completed maxima and outcomes without holding th
 it('rearms the stall snapshot after a drain without resetting the request deadline', async t => {
   const { ctx, events } = observe(t);
   let now = 0;
-  t.mock.method(performance, 'now', () => now);
+  t.mock.method(Date, 'now', () => now);
   const trace = new DigestLifecycle(ctx);
   const first = trace.beginRefresh();
   const task = Promise.withResolvers<void>();

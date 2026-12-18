@@ -1752,7 +1752,15 @@ function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseRes
   const until = now + FEED_REFRESH_QUEUE_WAIT_MS;
   scheduledRefreshes.set(cacheKey, until);
   const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh() : undefined;
-  const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark))
+  // Register waitUntil now, but keep refresh locks and publisher traffic
+  // out of this digest's foreground work. Waiting consumes the queue budget.
+  const run = async () => {
+    if (ctx instanceof DigestLifecycle && !await settleBeforeDeadline(ctx.gatewayFinished, until, false)) return undefined;
+    const remaining = until - Date.now();
+    if (remaining <= 0) return undefined;
+    return withRefreshSlot(() => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark), remaining);
+  };
+  const refresh = run()
     .catch(() => 'failed' as const)
     .finally(() => {
       if (scheduledRefreshes.get(cacheKey) === until) scheduledRefreshes.delete(cacheKey);
