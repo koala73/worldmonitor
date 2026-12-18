@@ -1810,14 +1810,6 @@ function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
 type ScheduledRefresh = { until: number; release?: () => void };
 const scheduledRefreshes = new Map<string, ScheduledRefresh>();
 
-function feedHostForLog(url: string): string {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return 'invalid-url';
-  }
-}
-
 function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult, cacheKey: string): void {
   const ctx = getUsageScope()?.ctx;
   const now = Date.now();
@@ -1841,7 +1833,7 @@ function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseRes
     void ctx.gatewayFinished.then(resolve);
   }) : undefined;
   scheduledRefreshes.set(cacheKey, entry);
-  const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh(feedHostForLog(feed.url)) : undefined;
+  const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh() : undefined;
   const refresh = withRefreshSlot(
     () => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark),
     FEED_REFRESH_QUEUE_WAIT_MS,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it, type TestContext } from 'node:test';
-import { DigestLifecycle, traceDigestGateway, __testing__ as lifecycleTesting } from '../server/worldmonitor/news/v1/digest-lifecycle';
+import { DigestLifecycle, traceDigestGateway } from '../server/worldmonitor/news/v1/digest-lifecycle';
 import { getUsageScope, runWithUsageScope } from '../server/_shared/usage';
 
 const req = new Request('https://example.org/api/news/v1/list-feed-digest?lang=private');
@@ -219,153 +219,57 @@ it('separates overlapping dispatches even with identical request headers and rev
   assert.deepEqual(logs.map(e => e.lifecycle_id), [first, second, second, first]);
 });
 
-// Worker vitals (#12439): requests that time out share a worker whose memory
-// doubles, which no request-scoped line could show.
-function workerVitals(t: TestContext, rss: { mb: number }) {
-  const { worker, stopSampling, RSS_ALERT_MB } = lifecycleTesting;
-  const readMemory = worker.readMemory;
-  worker.readMemory = () => ({ rss: rss.mb, heap: 1, external: 2, buffers: 3 });
-  worker.nextAlertMb = RSS_ALERT_MB;
-  worker.maxLagMs = 0;
-  worker.lastMemoryCheckAt = 0;
-  const alerts: Array<Record<string, any>> = [];
-  t.mock.method(console, 'warn', (line: string) => {
-    if (line.startsWith('[digest-lifecycle] ')) alerts.push(JSON.parse(line.slice(line.indexOf(' ') + 1)));
-  });
-  t.after(() => {
-    worker.readMemory = readMemory;
-    worker.live.clear();
-    worker.inflight.clear();
-    stopSampling();
-  });
-  return alerts;
-}
-
-it('names the worker and its memory on every lifecycle line', async t => {
-  const rss = { mb: 640 };
-  workerVitals(t, rss);
+// Requests that time out come in groups from one worker that stops logging
+// (#12439). The request's own line has to say which worker it ran on and what
+// else that worker had in hand.
+it('names the worker and the work it holds on every lifecycle line', async t => {
   const { ctx, events } = observe(t);
-  const run = () => traceDigestGateway(async (_, trace) => {
-    assert.ok(trace instanceof DigestLifecycle);
-    trace.mark('feeds');
-    return new Response();
-  })(req, ctx);
-  await run();
-  rss.mb = 700;
-  await run();
-  const [first, second] = events();
-  assert.match(first.worker, /^[0-9a-f]{8}$/);
-  assert.equal(second.worker, first.worker);
-  assert.notEqual(second.lifecycle_id, first.lifecycle_id);
-  assert.deepEqual(first.mem, { rss: 640, heap: 1, external: 2, buffers: 3 });
-  assert.equal(second.mem.rss, 700);
-  assert.equal(first.live, 0);
-});
-
-it('reports what a worker is doing each time its memory crosses an alert step', async t => {
-  const rss = { mb: 800 };
-  const alerts = workerVitals(t, rss);
-  const { sampleWorker, RSS_ALERT_MB, RSS_ALERT_STEP_MB, SAMPLE_MS, worker } = lifecycleTesting;
-  const { ctx } = observe(t);
-  const background = Promise.withResolvers<void>();
-  const building = Promise.withResolvers<Response>();
-  await traceDigestGateway(async (_, trace) => {
-    assert.ok(trace instanceof DigestLifecycle);
-    trace.mark('feeds');
-    trace.beginRefresh('queued.example');
-    trace.beginRefresh('feeds.example').mark('direct_body');
-    trace.waitUntil(background.promise, 'refresh');
-    return new Response();
-  })(req, ctx);
-  const inBuild = traceDigestGateway(async (_, trace) => {
-    trace?.waitUntil(Promise.resolve());
-    (trace as DigestLifecycle).mark('feeds');
-    (trace as DigestLifecycle).mark('identity');
-    return building.promise;
-  })(req, ctx);
+  const held = Promise.withResolvers<void>();
   const other = Promise.withResolvers<Response>();
   const search = traceDigestGateway(async () => other.promise)(
     new Request('https://example.org/api/news/v1/search-headlines?q=private'), ctx);
   const odd = traceDigestGateway(async () => other.promise)(
     new Request('https://example.org/api/news/v1/Private%20Path'), ctx);
-
-  const start = Date.now();
-  sampleWorker(start);
-  assert.equal(alerts.length, 0, 'a healthy worker stays silent');
-
-  rss.mb = RSS_ALERT_MB + 20;
-  sampleWorker(start + SAMPLE_MS + 4_000);
-  assert.equal(alerts.length, 1);
-  const alert = alerts[0]!;
-  assert.equal(alert.event, 'memory');
-  assert.equal(alert.mem.rss, RSS_ALERT_MB + 20);
-  assert.equal(alert.lag_ms, 4_000);
-  assert.deepEqual(alert.inflight, { 'list-feed-digest': 1, 'search-headlines': 1, other: 1 });
-  assert.deepEqual(alert.digest_stages, { background: 1, identity: 1 });
-  assert.deepEqual(alert.refresh, { queue: { count: 1 }, direct_body: { count: 1, hosts: ['feeds.example'] } });
-  assert.doesNotMatch(JSON.stringify(alert), /private/i);
-
-  sampleWorker(start + 2 * SAMPLE_MS + 4_000);
-  assert.equal(alerts.length, 1, 'no repeat until the next step');
-  rss.mb = RSS_ALERT_MB + 2 * RSS_ALERT_STEP_MB + 1;
-  sampleWorker(start + 3 * SAMPLE_MS + 4_000);
-  sampleWorker(start + 4 * SAMPLE_MS + 4_000);
-  assert.equal(alerts.length, 2, 'one line for a jump over two steps');
-
-  background.resolve();
-  building.resolve(new Response());
-  other.resolve(new Response());
-  await Promise.all([inBuild, search, odd]);
-  await background.promise;
-  assert.equal(worker.live.size, 0);
-  assert.equal(worker.inflight.size, 0);
-  sampleWorker();
-  assert.equal(worker.timer, undefined, 'an idle worker stops sampling');
-});
-
-it('keeps serving when the runtime has no memory reading', async t => {
-  workerVitals(t, { mb: 0 });
-  lifecycleTesting.worker.readMemory = () => undefined;
-  const { ctx, events } = observe(t);
-  const response = await traceDigestGateway(async (_, trace) => {
-    (trace as DigestLifecycle).mark('feeds');
-    return new Response('ok');
-  })(req, ctx);
-  assert.equal(await response.text(), 'ok');
-  lifecycleTesting.sampleWorker();
-  assert.equal(events()[0].mem, undefined);
-});
-
-it('checks memory at a stage change when the sampling timer cannot run', async t => {
-  const rss = { mb: 800 };
-  const alerts = workerVitals(t, rss);
-  const { RSS_ALERT_MB, worker } = lifecycleTesting;
-  const { ctx } = observe(t);
-  const building = Promise.withResolvers<Response>();
-  let trace!: DigestLifecycle;
-  const pending = traceDigestGateway(async (_, scope) => {
-    trace = scope as DigestLifecycle;
+  const run = (background?: Promise<void>) => traceDigestGateway(async (_, trace) => {
+    assert.ok(trace instanceof DigestLifecycle);
     trace.mark('feeds');
-    return building.promise;
+    if (background) trace.waitUntil(background, 'refresh');
+    return new Response();
   })(req, ctx);
-  await Promise.resolve();
-  assert.equal(alerts.length, 0);
 
-  // No sampler tick happens here: only the stage change can see the growth.
-  rss.mb = RSS_ALERT_MB + 300;
-  worker.lastMemoryCheckAt = 0;
-  trace.mark('identity');
-  assert.equal(alerts.length, 1);
-  assert.deepEqual(alerts[0]!.digest_stages, { identity: 1 });
+  await run(held.promise);
+  await run();
+  const [first, second] = events();
+  assert.match(first.worker, /^[0-9a-f]{8}$/);
+  assert.equal(second.worker, first.worker, 'one worker keeps one id');
+  assert.notEqual(second.lifecycle_id, first.lifecycle_id);
+  assert.equal(first.live, 1, 'counts the reporting digest while its background work is pending');
+  assert.equal(second.live, 2, 'counts the earlier digest that is still refreshing');
+  assert.deepEqual(first.inflight, { 'search-headlines': 1, other: 1, 'list-feed-digest': 1 });
 
-  // A burst of marks reads the process once per interval.
-  let reads = 0;
-  const read = worker.readMemory;
-  worker.readMemory = () => { reads++; return read(); };
-  const cursor = trace.beginRefresh('feeds.example');
-  for (const stage of ['lock', 'direct_headers', 'direct_body', 'parse'] as const) cursor.mark(stage);
-  assert.equal(reads, 0);
+  held.resolve();
+  await held.promise;
+  other.resolve(new Response());
+  await Promise.all([search, odd]);
+  await run();
+  const drained = events()[2];
+  const last = events().at(-1);
+  assert.equal(drained.event, 'drained');
+  assert.equal(drained.live, 0, 'a drained digest is no longer held');
+  assert.equal(last.live, 1);
+  assert.deepEqual(last.inflight, { 'list-feed-digest': 1 });
+});
 
-  building.resolve(new Response());
-  await pending;
+it('releases its place on the worker when dispatch throws', async t => {
+  const { ctx, events } = observe(t);
+  await assert.rejects(traceDigestGateway(async () => { throw new Error('boom'); })(req, ctx));
+  await assert.rejects(traceDigestGateway(async () => { throw new Error('boom'); })(
+    new Request('https://example.org/api/news/v1/search-headlines'), ctx));
+  await traceDigestGateway(async (_, trace) => {
+    (trace as DigestLifecycle).mark('feeds');
+    return new Response();
+  })(req, ctx);
+  const last = events().at(-1);
+  assert.equal(last.live, 1);
+  assert.deepEqual(last.inflight, { 'list-feed-digest': 1 });
 });
