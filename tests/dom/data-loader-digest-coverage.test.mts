@@ -478,6 +478,56 @@ describe('digest coverage follows the selected browser response', () => {
       }
     });
 
+    it('clears loadedNewsSignature on lease expiry so restoring an earlier work-list still reloads', async () => {
+      const { ctx, internal, hydration } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      const politics = [{ key: 'politics', feeds: [{ name: 'Reuters', url: 'https://fixture.test/rss' }], isCustom: false }];
+      const withEnergy = [...politics, { key: 'energy', feeds: [{ name: 'Oil', url: 'https://fixture.test/oil' }], isCustom: false }];
+      internal.resolveEnabledNewsCategories = () => politics;
+      await hydration.newsHydrationTask(false);
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+
+      // Switch to withEnergy and let the load stall past its lease.
+      hydration.newsLoadLeaseMs = 30;
+      internal.resolveEnabledNewsCategories = () => withEnergy;
+      internal.tryFetchDigest = () => new Promise(() => {});
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await hydration.newsHydrationTask(false);
+        await hydration.waitForNewsLoad();
+        expect(ctx.inFlight.has('news')).toBe(false);
+
+        // Restoring the earlier politics work-list must still request a reload.
+        internal.resolveEnabledNewsCategories = () => politics;
+        expect(hydration.wantsNewsHydration(false)).toBe(true);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('does not let a superseded digest coverage report overwrite a newer load status', async () => {
+      const { ctx, internal } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      const reportCoverage = internal as unknown as {
+        beginNewsLoad(): number;
+        reportDigestCoverage(
+          digest: ListFeedDigestResponse | null,
+          stateOverride?: 'stale' | 'unavailable',
+          deviceCause?: 'device' | 'switching',
+          generation?: number,
+        ): void;
+      };
+      const staleGen = reportCoverage.beginNewsLoad();
+      const freshGen = reportCoverage.beginNewsLoad();
+      reportCoverage.reportDigestCoverage(digest('complete'), undefined, 'device', freshGen);
+      expect(ctx.digestCoverage?.state).toBe('complete');
+
+      reportCoverage.reportDigestCoverage(null, 'unavailable', 'device', staleGen);
+      expect(ctx.digestCoverage?.state).toBe('complete');
+    });
+
     it('re-indexes search when the late digest commits', async () => {
       let resolveDigest!: (value: SelectedNewsDigest | null) => void;
       const { hydration, updateSearchIndex } = await slowDigestLoader(new Promise((resolve) => { resolveDigest = resolve; }));

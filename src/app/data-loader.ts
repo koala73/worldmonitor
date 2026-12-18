@@ -883,6 +883,7 @@ export class DataLoaderManager implements AppModule {
    */
   private async tryFetchDigest(
     firstFailure: DigestFetchFailure | null = null,
+    generation = this.newsLoadGeneration,
   ): Promise<SelectedNewsDigest | null> {
     const now = Date.now();
     // Capture request and persistence scope together. Sampling the language again
@@ -894,7 +895,7 @@ export class DataLoaderManager implements AppModule {
     if (this.digestBreaker.state === 'open') {
       if (now < this.digestBreaker.cooldownUntil) {
         const fallback = this.getRetainedDigest(requestKey) ?? await this.loadPersistedDigest(requestKey);
-        this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable');
+        this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'device', generation);
         return fallback ? { digest: fallback, servedStale: true } : null;
       }
       this.digestBreaker.state = 'half-open';
@@ -988,7 +989,7 @@ export class DataLoaderManager implements AppModule {
         // scope's persistent cache, but it must not become live data or an
         // in-memory fallback for the language now active.
         const fallback = this.getRetainedDigest(currentKey) ?? await this.loadPersistedDigest(currentKey);
-        this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'switching');
+        this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'switching', generation);
         return fallback ? { digest: fallback, servedStale: true } : null;
       }
       if (isCrossLanguageFallback) {
@@ -996,18 +997,18 @@ export class DataLoaderManager implements AppModule {
         const existingLocal = retainedLocal ?? await this.loadPersistedDigest(currentKey);
         if (existingLocal && digestHasItems(existingLocal)) {
           if (firstFailure) this.reportDigestFetchFailure(firstFailure, retainedLocal ? 'retained' : 'saved', 'recovered');
-          this.reportDigestCoverage(existingLocal, 'stale');
+          this.reportDigestCoverage(existingLocal, 'stale', 'device', generation);
           return { digest: existingLocal, servedStale: true };
         }
         if (firstFailure) this.reportDigestFetchFailure(firstFailure, 'none', digestHasItems(data) ? 'recovered' : 'failed');
-        this.reportDigestCoverage(data);
+        this.reportDigestCoverage(data, undefined, 'device', generation);
         return { digest: data, servedStale: true };
       }
       this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
       // A retry that answered with no stories left the panels as empty as the
       // failure did, so it is not a recovery.
       if (firstFailure) this.reportDigestFetchFailure(firstFailure, 'none', digestHasItems(data) ? 'recovered' : 'failed');
-      this.reportDigestCoverage(data);
+      this.reportDigestCoverage(data, undefined, 'device', generation);
       return { digest: data, servedStale: data.coverage?.servedStale === true };
     } catch (e) {
       // Read before any await: a slow fallback read below can outlast the
@@ -1039,13 +1040,14 @@ export class DataLoaderManager implements AppModule {
         && !handledRateLimit
         && !fallback
         && currentKey === requestKey
+        && this.isCurrentNewsLoad(generation)
         && this.digestBreaker.state === 'closed'
         && isRetryableDigestFailure(e, deadlineExpired)
         && !(typeof navigator !== 'undefined' && navigator.onLine === false)
         && !isPageUnloading()
       ) {
         console.info('[News] Retrying the digest once: no saved copy to show');
-        return this.tryFetchDigest(failure);
+        return this.tryFetchDigest(failure, generation);
       }
       // A copy with no items puts nothing on screen, so it is not a fallback.
       const shownFallback = digestHasItems(fallback) ? (retained ? 'retained' : 'saved') : 'none';
@@ -1055,7 +1057,7 @@ export class DataLoaderManager implements AppModule {
         firstFailure ? 'failed' : 'none',
         firstFailure ? failure : undefined,
       );
-      this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable');
+      this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'device', generation);
       return fallback ? { digest: fallback, servedStale: true } : null;
     }
   }
@@ -1186,7 +1188,9 @@ export class DataLoaderManager implements AppModule {
     // Why this browser is showing its own copy: its request failed, or the
     // request answered for a language the user has since left.
     deviceCause: 'device' | 'switching' = 'device',
+    generation = this.newsLoadGeneration,
   ): void {
+    if (!this.isCurrentNewsLoad(generation)) return;
     const cov = digest?.coverage;
     const generatedMs = digest ? Date.parse(digest.generatedAt) : NaN;
     const contentAgeFromGeneratedAt = Number.isFinite(generatedMs)
@@ -2713,7 +2717,6 @@ export class DataLoaderManager implements AppModule {
     });
     let load!: Promise<void>;
     load = (async () => {
-      let expired = false;
       try {
         const rawLoad = this.loadNews({ onFirstPaint: markFirstPaint });
         // Silence a late rejection if the lease expires before rawLoad settles.
@@ -2723,10 +2726,12 @@ export class DataLoaderManager implements AppModule {
           lease,
         ]);
         if (outcome === 'expired') {
-          expired = true;
           // Invalidate the abandoned load's generation so a late settlement
-          // cannot commit stale headlines, clusters, or loadedNewsSignature.
+          // cannot commit stale headlines, clusters, or loadedNewsSignature,
+          // and drop the previous signature so restoring an earlier work-list
+          // still triggers a fresh load.
           this.newsLoadGeneration += 1;
+          this.loadedNewsSignature = null;
           if (!this.ctx.isDestroyed) {
             console.warn(
               `[App] news load lease expired after ${this.newsLoadLeaseMs}ms without settling — releasing latch`,
@@ -2752,7 +2757,7 @@ export class DataLoaderManager implements AppModule {
         }
         const replay = this.newsHydrationReplay;
         this.newsHydrationReplay = null;
-        if (replay && !this.ctx.isDestroyed && (expired || this.shouldHydrateNews(replay.forceAll))) {
+        if (replay && !this.ctx.isDestroyed && this.shouldHydrateNews(replay.forceAll)) {
           void this.newsHydrationTask(replay.forceAll);
         }
       }
@@ -2785,7 +2790,7 @@ export class DataLoaderManager implements AppModule {
 
     // Fire digest fetch early, but do not let a slow digest stall the category
     // first paint. Fast digests still take the optimized digest-backed path.
-    const digestPromise = this.tryFetchDigest().catch((error) => {
+    const digestPromise = this.tryFetchDigest(null, generation).catch((error) => {
       console.warn('[News] Digest fetch failed before category load:', error);
       return null;
     });
