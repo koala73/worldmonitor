@@ -1320,9 +1320,13 @@ function storedFeed(entry: ParseResult) {
   return process.env.RSS_FEED_COMPRESSION === '1' ? encodeFeedEntry(entry) : entry;
 }
 
-async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: number): Promise<void> {
-  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !isRedisConfigured()) return;
+function retentionSource(feedUrl: string) {
   const spec = getEuPublicSafetySourceByUrl(feedUrl);
+  return spec && process.env.LOCAL_API_MODE !== 'tauri-sidecar' && isRedisConfigured() ? spec : undefined;
+}
+
+async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: number): Promise<void> {
+  const spec = retentionSource(feedUrl);
   if (!spec) return;
   try {
     const parsed = parseFeedReportsForRetention(xml, spec, {
@@ -1563,6 +1567,9 @@ export const FEED_REFRESH_AFTER_MS = 5 * 60_000;
 const FEED_REFRESH_LOCK_S = 120;
 // Bounds a build's background fan-out; the rest wait for a free slot.
 const FEED_REFRESH_CONCURRENCY = 20;
+// A completed gateway can release hundreds of ordinary refreshes at once.
+// Leave the last slot available for immediate work, including report capture.
+const DEFERRED_REFRESH_LIMIT = FEED_REFRESH_CONCURRENCY - 1;
 // How long a task may wait for a slot. Every queued task is held by
 // ctx.waitUntil, so an unbounded wait could keep the function alive to its
 // 300 s timeout (#12439). 60 s plus one task (at most about 30 s) stays far below it.
@@ -1668,7 +1675,8 @@ export async function refreshFeedCache(
 }
 
 let refreshesRunning = 0;
-const refreshQueue: Array<() => void> = [];
+const immediateRefreshQueue: Array<() => void> = [];
+const deferredRefreshQueue: Array<() => void> = [];
 
 /**
  * Runs a background feed task in one of FEED_REFRESH_CONCURRENCY slots. A task
@@ -1680,21 +1688,38 @@ const refreshQueue: Array<() => void> = [];
 async function withRefreshSlot<T>(
   task: () => Promise<T>,
   queueWaitMs = FEED_REFRESH_QUEUE_WAIT_MS,
+  ready?: Promise<void>,
 ): Promise<T | undefined> {
-  let queuedUntil: number | undefined;
-  if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
-    queuedUntil = Date.now() + queueWaitMs;
+  const queue = ready ? deferredRefreshQueue : immediateRefreshQueue;
+  const limit = ready ? DEFERRED_REFRESH_LIMIT : FEED_REFRESH_CONCURRENCY;
+  let deadline: { wall: number; elapsed: number } | undefined;
+  if (ready || refreshesRunning >= limit) {
+    deadline = { wall: Date.now() + queueWaitMs, elapsed: performance.now() + queueWaitMs };
     const acquired = await new Promise<boolean>((resolve) => {
+      // Keep a single relative timer across both waits. Recomputing the
+      // remaining time at dispatch completion can extend it on clock rollback.
+      let expired = false;
       const waiter = (): void => {
         clearTimeout(timer);
         resolve(true);
       };
       const timer = setTimeout(() => {
-        const index = refreshQueue.indexOf(waiter);
-        if (index >= 0) refreshQueue.splice(index, 1);
+        expired = true;
+        const index = queue.indexOf(waiter);
+        if (index >= 0) queue.splice(index, 1);
         resolve(false);
       }, queueWaitMs);
-      refreshQueue.push(waiter);
+      const enqueue = () => {
+        if (expired) return;
+        if (refreshesRunning >= limit) {
+          queue.push(waiter);
+        } else {
+          refreshesRunning += 1;
+          waiter();
+        }
+      };
+      if (ready) void ready.then(enqueue);
+      else enqueue();
     });
     if (!acquired) return undefined;
   } else {
@@ -1703,10 +1728,14 @@ async function withRefreshSlot<T>(
   try {
     // A busy worker can hand off a slot before the expiry timer fires.
     // Return through finally so the next waiter still gets the slot.
-    if (queuedUntil !== undefined && Date.now() >= queuedUntil) return undefined;
+    // The elapsed clock also catches a wall-clock rollback during that race.
+    if (deadline && (Date.now() >= deadline.wall || performance.now() >= deadline.elapsed)) return undefined;
     return await task();
   } finally {
-    const next = refreshQueue.shift();
+    // The running count includes the slot being handed off. Never pass the
+    // reserved slot to a deferred waiter, even when its timer is still live.
+    const next = immediateRefreshQueue.shift()
+      ?? (refreshesRunning <= DEFERRED_REFRESH_LIMIT ? deferredRefreshQueue.shift() : undefined);
     if (next) next();
     else refreshesRunning -= 1;
   }
@@ -1737,25 +1766,41 @@ function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
 
 // The Redis lock only runs after slot acquisition. Avoid queuing another
 // waitUntil for the same feed in this worker while the first build owns it.
-const scheduledRefreshes = new Map<string, number>();
+type ScheduledRefresh = { until: number; release?: () => void };
+const scheduledRefreshes = new Map<string, ScheduledRefresh>();
 
 function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult, cacheKey: string): void {
   const ctx = getUsageScope()?.ctx;
   const now = Date.now();
-  if ((scheduledRefreshes.get(cacheKey) ?? 0) > now) {
-    if (ctx instanceof DigestLifecycle) ctx.recordCoalescedRefresh();
+  const existing = scheduledRefreshes.get(cacheKey);
+  if (existing && existing.until > now) {
+    if (ctx instanceof DigestLifecycle) {
+      ctx.recordCoalescedRefresh();
+      // A stalled owner must not block a healthy follower. The first
+      // participating gateway to finish releases the one registered task.
+      if (existing.release) void ctx.gatewayFinished.then(existing.release);
+    }
     return;
   }
   // A 304 writes this snapshot back. Copy before the build labels items in place (#12282).
   const snapshot = structuredClone(cached);
-  // A lost invocation must not suppress future builds indefinitely.
-  const until = now + FEED_REFRESH_QUEUE_WAIT_MS;
-  scheduledRefreshes.set(cacheKey, until);
+  const entry: ScheduledRefresh = { until: now + FEED_REFRESH_QUEUE_WAIT_MS };
+  // Retention reads the uncapped feed. A report can leave it before dispatch
+  // finishes, so keep those sources on the original slot and lock path.
+  const ready = ctx instanceof DigestLifecycle && !retentionSource(feed.url) ? new Promise<void>(resolve => {
+    entry.release = resolve;
+    void ctx.gatewayFinished.then(resolve);
+  }) : undefined;
+  scheduledRefreshes.set(cacheKey, entry);
   const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh() : undefined;
-  const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark))
+  const refresh = withRefreshSlot(
+    () => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark),
+    FEED_REFRESH_QUEUE_WAIT_MS,
+    ready,
+  )
     .catch(() => 'failed' as const)
     .finally(() => {
-      if (scheduledRefreshes.get(cacheKey) === until) scheduledRefreshes.delete(cacheKey);
+      if (scheduledRefreshes.get(cacheKey) === entry) scheduledRefreshes.delete(cacheKey);
     });
   // Update stage counts before waitUntil's settlement handler logs the drain.
   if (trace) void refresh.then(trace.settle);
@@ -2870,7 +2915,7 @@ async function readAdoptionState(
     }
     const read: ReadTiming = {
       kind, offset, commands, remaining_ms: deadlineAt - Date.now(), timeout_ms: timeoutMs,
-      slots: refreshesRunning, queued: refreshQueue.length,
+      slots: refreshesRunning, queued: immediateRefreshQueue.length + deferredRefreshQueue.length,
     };
     reads.push(read);
     return read;
