@@ -322,14 +322,64 @@ describe('run', () => {
     assert.deepEqual(JSON.parse(io.out), { tools: [] });
   });
 
-  it('returns exit 1 and hints on an MCP auth error', async () => {
+  it('names the rejected key without the OAuth advice when a sent key is refused', async () => {
     const io = collect();
-    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32001, message: 'Authentication required.' } });
+    // The production refusal for an unknown key carries the same OAuth nextStep.
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      error: {
+        code: -32001,
+        message: 'Invalid API key',
+        data: { reason: 'no-account', nextStep: 'Connect via OAuth (see the WWW-Authenticate header) to sign in with a free account.' },
+      },
+    });
     const { fetchImpl } = stubFetch({ body });
-    const code = await run(['risk', 'IR'], { ...io, fetch: fetchImpl, env: {} });
+    const code = await run(['risk', 'IR', '--api-key', 'wm_bad'], { ...io, fetch: fetchImpl, env: {} });
     assert.equal(code, 1);
-    assert.match(io.err, /Authentication required/);
+    assert.doesNotMatch(io.err, /OAuth|free account/);
+    assert.match(io.err, /^Error: Invalid API key\./);
     assert.match(io.err, /--api-key/);
+    assert.match(io.err, /WORLDMONITOR_API_KEY/);
+    assert.doesNotMatch(io.err, /needs a key/);
+  });
+
+  it('escapes terminal and text-direction controls in a rejected-key reason', async () => {
+    const io = collect();
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32001, message: '\u001b]0;pwned\u0007Invalid \u202eAPI key' } });
+    const { fetchImpl } = stubFetch({ body });
+    const code = await run(['risk', 'IR', '--api-key', 'wm_bad'], { ...io, fetch: fetchImpl, env: {} });
+    assert.equal(code, 1);
+    assert.doesNotMatch(io.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/);
+    assert.ok(io.err.startsWith('Error: \\u001b]0;pwned\\u0007Invalid \\u202eAPI key.'), io.err);
+  });
+
+  it('replaces the OAuth sign-in refusal with a key instruction when no key was sent', async () => {
+    const io = collect();
+    // The production refusal for a keyless call. Its OAuth wording is for MCP
+    // clients that can sign in; the CLI cannot, so none of it may reach the user.
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      error: {
+        code: -32001,
+        message: 'Sign-in required. Connect with OAuth (your client opens World Monitor sign-in; a free account works) or send an API key in the X-WorldMonitor-Key header.',
+        data: {
+          reason: 'no-account',
+          nextStep: 'Connect via OAuth (see the WWW-Authenticate header) to sign in with a free account, or call get_sources, which needs no credential.',
+        },
+      },
+    });
+    const { fetchImpl } = stubFetch({ body });
+    const code = await run(['markets'], { ...io, fetch: fetchImpl, env: {} });
+    assert.equal(code, 1);
+    assert.equal(io.out, '');
+    assert.doesNotMatch(io.err, /OAuth|free account|Sign-in/);
+    assert.match(io.err, /^Error: get_market_data needs an API key\./);
+    assert.match(io.err, /--api-key/);
+    assert.match(io.err, /WORLDMONITOR_API_KEY/);
+    assert.match(io.err, /worldmonitor tools/);
+    assert.match(io.err, /worldmonitor call get_sources/);
   });
 
   it('returns exit 1 on MCP HTTP transport errors', async () => {

@@ -25,6 +25,7 @@ All notable changes to World Monitor are documented here.
 
 ### Fixed
 
+- **The CLI tells you to pass an API key when a data command is refused** (#12672, npm `worldmonitor` 0.2.3). A keyless `worldmonitor markets` printed the MCP server's refusal, which said to sign in with OAuth and that a free account works. The CLI cannot sign in with OAuth, so that advice could not be followed. The CLI now prints a short message that names the tool and how to pass a key, and lists the commands that work without one (`worldmonitor tools`, `worldmonitor call get_sources`). A rejected key prints the server's reason and lists where to check the key.
 - **REST country parameter accepts both spellings** (#12657): the API names the country query parameter `countryCode` on the Resilience and Scorecard services and `country_code` on the others. A request using the other spelling got a 400 on camelCase routes and, worse, a 200 with an empty result on snake_case routes such as `get-country-port-activity`. The gateway now copies whichever spelling the caller sends to the other name, so every GET endpoint accepts either; when both are sent, each route reads its documented one.
 - Following a country during signup now schedules free weekly updates to your verified email address. You can unsubscribe from the emails and keep your followed countries.
 - New accounts see the first-day screen again, to follow a country or a beat. It no longer offers the daily brief trial, which opens 48 hours after signup. Choose **Continue with free account** to skip it.
