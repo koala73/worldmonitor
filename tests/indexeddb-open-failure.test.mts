@@ -274,12 +274,59 @@ describe('baseline write transaction aborted at commit', () => {
     });
     const storage = await freshStorage();
     const hung = Symbol('hung');
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const outcome = await Promise.race([
       storage.updateBaseline('news:intel', 3).then(() => 'resolved', (err: unknown) => err),
-      new Promise((resolve) => setTimeout(() => resolve(hung), 500)),
-    ]);
+      new Promise((resolve) => { timer = setTimeout(() => resolve(hung), 500); }),
+    ]).finally(() => { if (timer !== undefined) clearTimeout(timer); });
     assert.notEqual(outcome, hung, 'an aborted write must settle');
     assert.ok(outcome instanceof DOMException && outcome.name === 'QuotaExceededError', `expected the abort error, got ${String(outcome)}`);
+  });
+
+  it('updateBaseline surfaces request-level error when tx.onerror fires before tx.error is populated', async () => {
+    const store = {
+      get() {
+        const request: FakeRequest = { onsuccess: null, onerror: null, onupgradeneeded: null };
+        queueMicrotask(() => { request.onsuccess?.(); });
+        return request;
+      },
+      put() {
+        return { onsuccess: null, onerror: null, onupgradeneeded: null };
+      },
+    };
+    const fakeDb = {
+      onclose: null,
+      objectStoreNames: { contains: () => true },
+      transaction(_name: string, mode: string) {
+        const tx = {
+          oncomplete: null as null | (() => void),
+          onerror: null as null | ((event?: { target?: { error?: DOMException | null } }) => void),
+          onabort: null as null | (() => void),
+          error: null as DOMException | null,
+          objectStore: () => store,
+        };
+        queueMicrotask(() => {
+          if (mode === 'readwrite') {
+            const reqErr = new DOMException('quota exceeded', 'QuotaExceededError');
+            // Per IndexedDB spec, tx.error is still null when the request error bubbles to tx.onerror.
+            tx.onerror?.({ target: { error: reqErr } });
+            tx.error = reqErr;
+            tx.onabort?.();
+          } else {
+            tx.oncomplete?.();
+          }
+        });
+        return tx;
+      },
+    };
+    installIndexedDB(() => {
+      const request: FakeRequest = { onsuccess: null, onerror: null, onupgradeneeded: null };
+      queueMicrotask(() => { request.result = fakeDb; request.onsuccess?.(); });
+      return request;
+    });
+    const storage = await freshStorage();
+    const outcome = await storage.updateBaseline('news:intel', 3).then(() => 'resolved', (err: unknown) => err);
+    assert.ok(outcome instanceof DOMException && outcome.name === 'QuotaExceededError', `expected request QuotaExceededError, got ${String(outcome)}`);
   });
 });
 
@@ -289,11 +336,53 @@ describe('baseline write transaction aborted at commit', () => {
 // behind it.
 describe('persistent-cache write aborted at commit', () => {
   const originalWindow = (globalThis as { window?: unknown }).window;
+  const originalWarn = console.warn;
   afterEach(() => {
     (globalThis as { window?: unknown }).window = originalWindow;
+    console.warn = originalWarn;
   });
 
-  it('setPersistentCache settles when the IndexedDB transaction aborts', async () => {
+  it('setPersistentCache logs request-level error instead of null when tx.onerror fires with null tx.error', async () => {
+    const warnings: unknown[][] = [];
+    console.warn = (...args: unknown[]) => { warnings.push(args); };
+    const fakeDb = {
+      onclose: null,
+      objectStoreNames: { contains: () => true },
+      transaction() {
+        const tx = {
+          oncomplete: null as null | (() => void),
+          onerror: null as null | ((event?: { target?: { error?: DOMException | null } }) => void),
+          onabort: null as null | (() => void),
+          error: null as DOMException | null,
+          objectStore: () => ({ put: () => ({}) }),
+        };
+        queueMicrotask(() => {
+          const reqErr = new DOMException('invalid key', 'DataError');
+          tx.onerror?.({ target: { error: reqErr } });
+          tx.error = reqErr;
+          tx.onabort?.();
+        });
+        return tx;
+      },
+    };
+    const indexedDB = {
+      open() {
+        const request: FakeRequest = { onsuccess: null, onerror: null, onupgradeneeded: null };
+        queueMicrotask(() => { request.result = fakeDb; request.onsuccess?.(); });
+        return request;
+      },
+    };
+    (globalThis as { indexedDB?: unknown }).indexedDB = indexedDB;
+    (globalThis as { window?: unknown }).window = { indexedDB };
+    const cache = await import(`../src/services/persistent-cache.ts?case=${Math.random()}`);
+    await cache.setPersistentCache('digest:last-good', { items: [] });
+    const loggedError = warnings.find((args) => String(args[0]).includes('IndexedDB write failed'))?.[1];
+    assert.ok(loggedError instanceof DOMException && loggedError.name === 'DataError', `expected DataError, got ${String(loggedError)}`);
+  });
+
+  it('setPersistentCache settles and marks storage quota exceeded when the IndexedDB transaction aborts', async () => {
+    console.warn = () => {};
+    let openCount = 0;
     const fakeDb = {
       onclose: null,
       objectStoreNames: { contains: () => true },
@@ -314,6 +403,7 @@ describe('persistent-cache write aborted at commit', () => {
     };
     const indexedDB = {
       open() {
+        openCount += 1;
         const request: FakeRequest = { onsuccess: null, onerror: null, onupgradeneeded: null };
         queueMicrotask(() => { request.result = fakeDb; request.onsuccess?.(); });
         return request;
@@ -321,12 +411,19 @@ describe('persistent-cache write aborted at commit', () => {
     };
     (globalThis as { indexedDB?: unknown }).indexedDB = indexedDB;
     (globalThis as { window?: unknown }).window = { indexedDB };
+    const quota = await import('../src/utils/storage-quota.ts');
+    assert.equal(quota.isStorageQuotaExceeded(), false, 'quota flag starts unset before abort');
     const cache = await import(`../src/services/persistent-cache.ts?case=${Math.random()}`);
     const hung = Symbol('hung');
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const outcome = await Promise.race([
       cache.setPersistentCache('digest:last-good', { items: [] }).then(() => 'settled', () => 'settled'),
-      new Promise((resolve) => setTimeout(() => resolve(hung), 500)),
-    ]);
+      new Promise((resolve) => { timer = setTimeout(() => resolve(hung), 500); }),
+    ]).finally(() => { if (timer !== undefined) clearTimeout(timer); });
     assert.equal(outcome, 'settled', 'an aborted cache write must settle');
+    assert.equal(quota.isStorageQuotaExceeded(), true, 'quota abort must reach markStorageQuotaExceeded');
+    // Subsequent writes short-circuit before touching IndexedDB.
+    await cache.setPersistentCache('digest:last-good', { items: [] });
+    assert.equal(openCount, 1);
   });
 });

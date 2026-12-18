@@ -499,6 +499,9 @@ export class DataLoaderManager implements AppModule {
   // First paint does not wait on this: it renders after digestFirstPaintGraceMs.
   private readonly digestRequestTimeoutMs = 25_000;
   private readonly digestFirstPaintGraceMs = 1500;
+  /** Upper bound on a single news hydration load before releasing the `news` latch (#6683, #12676). */
+  private newsLoadLeaseMs = 120_000;
+  private activeNewsLoadLeaseTimer: ReturnType<typeof setTimeout> | null = null;
   /** A news hydration request that arrived while a news load was still running. */
   private newsHydrationReplay: { forceAll: boolean } | null = null;
   /** The running news hydration load, including the part after first paint. */
@@ -632,6 +635,10 @@ export class DataLoaderManager implements AppModule {
 
   destroy(): void {
     clearTimeout(this.cableHealthExpiry);
+    if (this.activeNewsLoadLeaseTimer !== null) {
+      clearTimeout(this.activeNewsLoadLeaseTimer);
+      this.activeNewsLoadLeaseTimer = null;
+    }
     this.newsLoadGeneration += 1;
     this.geoEarthquakeGeneration += 1;
     this.geoProtestGeneration += 1;
@@ -2076,6 +2083,7 @@ export class DataLoaderManager implements AppModule {
     generation = this.newsLoadGeneration,
     recordSelectedFreshness: (servedStale: boolean) => void = () => undefined,
   ): Promise<NewsItem[]> {
+    if (!this.isCurrentNewsLoad(generation)) return [];
     try {
       const digest = digestSelection?.digest;
       const digestServedStale = digestSelection?.servedStale ?? true;
@@ -2367,6 +2375,7 @@ export class DataLoaderManager implements AppModule {
     recordSelectedFreshness: (servedStale: boolean) => void = () => undefined,
     recordCrossEditionMiss: (missed: boolean) => void = () => undefined,
   ): Promise<NewsItem[]> {
+    if (!this.isCurrentNewsLoad(generation)) return [];
     const enabledIntelSources = INTEL_SOURCES.filter(f => !this.ctx.disabledSources.has(f.name));
     const enabledIntelNames = new Set(enabledIntelSources.map(f => f.name));
     const intelPanel = this.ctx.newsPanels['intel'];
@@ -2675,20 +2684,53 @@ export class DataLoaderManager implements AppModule {
     const firstPaint = new Promise<void>((resolve) => {
       markFirstPaint = () => { releasedAtFirstPaint = true; resolve(); };
     });
-    const load = (async () => {
+    let leaseTimer: ReturnType<typeof setTimeout> | undefined;
+    const lease = new Promise<'expired'>((resolve) => {
+      leaseTimer = setTimeout(() => resolve('expired'), this.newsLoadLeaseMs);
+      this.activeNewsLoadLeaseTimer = leaseTimer;
+    });
+    let load!: Promise<void>;
+    load = (async () => {
+      let expired = false;
       try {
-        await this.loadNews({ onFirstPaint: markFirstPaint });
+        const rawLoad = this.loadNews({ onFirstPaint: markFirstPaint });
+        // Silence a late rejection if the lease expires before rawLoad settles.
+        void rawLoad.catch(() => {});
+        const outcome = await Promise.race([
+          rawLoad.then(() => 'completed' as const),
+          lease,
+        ]);
+        if (outcome === 'expired') {
+          expired = true;
+          // Invalidate the abandoned load's generation so a late settlement
+          // cannot commit stale headlines, clusters, or loadedNewsSignature.
+          this.newsLoadGeneration += 1;
+          if (!this.ctx.isDestroyed) {
+            console.warn(
+              `[App] news load lease expired after ${this.newsLoadLeaseMs}ms without settling — releasing latch`,
+            );
+          }
+          return;
+        }
         // runLoadAllData indexed search when the task resolved, before these
         // headlines were committed.
         if (releasedAtFirstPaint && !this.ctx.isDestroyed) this.updateSearchIndex();
       } catch (e) {
         if (!this.ctx.isDestroyed) console.error('[App] news failed:', e);
       } finally {
+        if (leaseTimer !== undefined) {
+          clearTimeout(leaseTimer);
+          if (this.activeNewsLoadLeaseTimer === leaseTimer) {
+            this.activeNewsLoadLeaseTimer = null;
+          }
+        }
         this.ctx.inFlight.delete('news');
-        this.activeNewsLoad = null;
+        if (this.activeNewsLoad === load) {
+          this.activeNewsLoad = null;
+        }
         const replay = this.newsHydrationReplay;
         this.newsHydrationReplay = null;
-        if (replay && !this.ctx.isDestroyed && this.shouldHydrateNews(replay.forceAll)) {
+        if (replay && !this.ctx.isDestroyed && (expired || this.shouldHydrateNews(replay.forceAll))) {
           void this.newsHydrationTask(replay.forceAll);
         }
       }
@@ -2728,6 +2770,7 @@ export class DataLoaderManager implements AppModule {
     const fallbackKey = this.digestCacheKey();
     const retainedDigest = this.getRetainedDigest(fallbackKey);
     const savedDigest = retainedDigest ?? await this.loadPersistedDigest(fallbackKey);
+    if (!this.isCurrentNewsLoad(generation)) return;
     // The entry script already fetched the first panel's category on its own
     // (first-headlines-prefetch.ts). Until this session's first digest lands
     // it stands in for that category, newer than anything persisted, so the

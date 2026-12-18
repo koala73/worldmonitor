@@ -60,12 +60,18 @@ async function getFromIndexedDb<T>(key: string): Promise<CacheEnvelope<T> | null
   });
 }
 
+function transactionError(tx: IDBTransaction, event?: Event): DOMException {
+  return tx.error
+    ?? (event?.target as IDBRequest | null)?.error
+    ?? new DOMException('IndexedDB transaction failed', 'UnknownError');
+}
+
 async function setInIndexedDb<T>(payload: CacheEnvelope<T>): Promise<void> {
   const db = await getCacheDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(CACHE_STORE, 'readwrite');
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
     tx.objectStore(CACHE_STORE).put(payload);
   });
@@ -76,7 +82,7 @@ async function deleteFromIndexedDbByPrefix(prefix: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(CACHE_STORE, 'readwrite');
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = (event) => reject(transactionError(tx, event));
     tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
 
     const store = tx.objectStore(CACHE_STORE);
@@ -193,7 +199,7 @@ export async function deletePersistentCache(key: string): Promise<void> {
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(CACHE_STORE, 'readwrite');
         tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        tx.onerror = (event) => reject(transactionError(tx, event));
         tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
         tx.objectStore(CACHE_STORE).delete(key);
       });

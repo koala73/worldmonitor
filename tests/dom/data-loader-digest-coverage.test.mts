@@ -217,6 +217,7 @@ describe('digest coverage follows the selected browser response', () => {
   describe('a slow digest does not hold the hydration queue (#10323 review)', () => {
     type HydrationInternals = {
       digestFirstPaintGraceMs: number;
+      newsLoadLeaseMs: number;
       runHydrationTasks(tasks: Array<{ name: string; task: () => Promise<void> }>, forceAll: boolean): Promise<void>;
       newsHydrationTask(forceAll: boolean): Promise<void>;
       wantsNewsHydration(forceAll: boolean): boolean;
@@ -341,6 +342,46 @@ describe('digest coverage follows the selected browser response', () => {
       await refresh;
       await hydration.waitForNewsLoad();
       expect(hydration.wantsNewsHydration(false)).toBe(false);
+    });
+
+    it('releases the news latch and replays pending changes if a scheduled refresh stalls past its lease', async () => {
+      const { ctx, loader, internal, hydration, loadNews } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      const politics = [{ key: 'politics', feeds: [{ name: 'Reuters', url: 'https://fixture.test/rss' }], isCustom: false }];
+      const withEnergy = [...politics, { key: 'energy', feeds: [{ name: 'Oil', url: 'https://fixture.test/oil' }], isCustom: false }];
+      internal.resolveEnabledNewsCategories = () => politics;
+      await hydration.newsHydrationTask(false);
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+
+      hydration.newsLoadLeaseMs = 30;
+      let resolveStalledDigest!: (value: SelectedNewsDigest | null) => void;
+      internal.tryFetchDigest = () => new Promise((resolve) => { resolveStalledDigest = resolve; });
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await runLaneWithLease(NEWS_REFRESH_LANE, () => loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+        expect(ctx.inFlight.has('news')).toBe(true);
+
+        // User enables energy while the scheduled refresh is stalled.
+        internal.resolveEnabledNewsCategories = () => withEnergy;
+        internal.tryFetchDigest = async () => ({ digest: digest('complete'), servedStale: false });
+        await hydration.newsHydrationTask(false);
+
+        // Once the lease expires, waitForNewsLoad unblocks and the replay loads withEnergy.
+        await hydration.waitForNewsLoad();
+        expect(ctx.inFlight.has('news')).toBe(false);
+        expect(hydration.wantsNewsHydration(false)).toBe(false);
+        expect(loadNews).toHaveBeenCalledTimes(3);
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('news load lease expired'));
+
+        // A late settlement of the abandoned load must not overwrite loadedNewsSignature.
+        resolveStalledDigest({ digest: digest('complete'), servedStale: false });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(hydration.wantsNewsHydration(false)).toBe(false);
+        expect(ctx.inFlight.has('news')).toBe(false);
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
 
     it('re-indexes search when the late digest commits', async () => {
