@@ -343,6 +343,7 @@ it('logs once a second what the worker is refreshing, and stops when refreshes a
   hold(2_500);
   advance(1_000);
   assert.equal(lines[1].lag_ms, 2_500);
+  assert.equal(lines[1].at - lines[0].at, 3_500, 'each line carries the worker clock');
 
   parsing.mark('write');
   body.mark('parse', 700);

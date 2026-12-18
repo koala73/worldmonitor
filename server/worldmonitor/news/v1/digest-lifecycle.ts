@@ -55,7 +55,8 @@ function takeTickCounts() {
 }
 
 function logRefresh(fields: Record<string, unknown>): void {
-  console.info('[digest-refresh] ' + JSON.stringify({ worker: WORKER_ID, ...fields }));
+  // `at` is this worker's clock. Lines written while the loop is busy can share a log timestamp.
+  console.info('[digest-refresh] ' + JSON.stringify({ worker: WORKER_ID, at: Date.now(), ...fields }));
 }
 
 function armTick(): void {
