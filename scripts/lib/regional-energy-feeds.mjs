@@ -620,6 +620,19 @@ export function parseEmsLive(payload, day) {
   return points;
 }
 
+// The PHP fatal error dload/get_results.php has answered with since
+// 2026-12-16 ("Call to undefined method PDO::close()"), for every day.
+export const isEmsCrashPage = body => /<b>Fatal error<\/b>:\s+Uncaught Error/.test(String(body));
+
+// A past day read from the live endpoint: [realised S01..S24, signed row]. The
+// first row equals the realised row dload publishes (see the fixture README),
+// so it stands in while dload is down. Today's DATUMVREME rows, or null, give
+// no consolidated day.
+export function parseEmsConsolidated(payload, day) {
+  if (!(Array.isArray(payload) && payload.length === 2 && payload.every(isEmsHourRow))) return [];
+  return parseEmsRealised([null, [payload[0]]], day);
+}
+
 // Realised hourly load ("Остварена потрошња"), consolidated about two days
 // later: [D-1 forecast, [realised, unlabelled]]. Only the realised row is read.
 export function parseEmsRealised(payload, day) {

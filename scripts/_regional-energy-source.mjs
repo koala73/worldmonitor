@@ -14,7 +14,7 @@ import {
   ICCC_INDEX_URL, discoverPngFuelPosts, parsePngFuelPost,
   FCCC_INDEX_URL, discoverFijiFuelPdfs, parseFijiFuel,
   MEM_MAX_UPLOADS_PER_MONTH, memUploadFolders, memWorkbookUrl, parseMemPriceRows,
-  localDay, previousDay, emsLiveUrl, emsRealisedUrl, emsJson, parseEmsLive, parseEmsRealised,
+  localDay, previousDay, emsLiveUrl, emsRealisedUrl, emsJson, parseEmsLive, parseEmsRealised, isEmsCrashPage, parseEmsConsolidated,
   NOSBIH_AJAX_URL, nosbihForm, parseNosbih, MEPSO_HOME_URL, discoverMepsoPdfs, parseMepso,
 } from './lib/regional-energy-feeds.mjs';
 import {
@@ -445,7 +445,10 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     let realised = [];
     for (let back = 1; back <= 3 && !realised.length; back++) {
       const day = previousDay(today, back);
-      realised = parseEmsRealised(emsJson(await read(emsRealisedUrl(day))), day);
+      const body = await read(emsRealisedUrl(day), 'text');
+      realised = isEmsCrashPage(body)
+        ? parseEmsConsolidated(emsJson(await read(emsLiveUrl(day))), day)
+        : parseEmsRealised(emsJson(body), day);
     }
     points = [...live, ...realised];
   }

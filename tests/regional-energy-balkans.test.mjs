@@ -255,6 +255,38 @@ describe('Balkan grid feeds through the regional source', () => {
     assert.equal(data.observedAt, '2026-11-24T22:00:00.000Z');
   });
 
+  it('EMS reads a past day from the live endpoint when the realised endpoint crashes', async () => {
+    // From 2026-12-16 dload/get_results.php answered every day with a PHP
+    // fatal error, and the whole feed failed although aload still served.
+    const fatal = raw('ems-realised-2026-12-16-fatal.txt');
+    const served = {
+      [emsLiveUrl('2026-11-26')]: raw('ems-live-2026-11-26.json'),
+      [emsRealisedUrl('2026-11-25')]: fatal,
+      [emsLiveUrl('2026-11-25')]: raw('ems-live-2026-11-25.txt'),
+      [emsRealisedUrl('2026-11-24')]: fatal,
+      [emsLiveUrl('2026-11-24')]: raw('ems-live-2026-11-24-consolidated.json'),
+    };
+    const calls = [];
+    const fetchFn = async url => {
+      calls.push(url);
+      return new Response(served[url] ?? 'unexpected', { status: url in served ? 200 : 500 });
+    };
+    const data = await fetchRegionalEnergyFeed('ems', { fetchFn, nowMs: NOW });
+    assert.deepEqual(calls, Object.keys(served));
+    assert.equal(data.observations.filter(p => p.area === 'provisional').length, 3);
+    assert.equal(data.observations.filter(p => p.area === '').length, 8);
+    assert.equal(data.observedAt, '2026-11-26T01:00:00.000Z');
+  });
+
+  it('EMS still fails on a realised response it cannot read that is not the crash page', async () => {
+    const served = {
+      [emsLiveUrl('2026-11-26')]: raw('ems-live-2026-11-26.json'),
+      [emsRealisedUrl('2026-11-25')]: '<html>maintenance</html>',
+    };
+    const fetchFn = async url => new Response(served[url] ?? 'unexpected', { status: url in served ? 200 : 500 });
+    await assert.rejects(fetchRegionalEnergyFeed('ems', { fetchFn, nowMs: NOW }), /Invalid EMS response/);
+  });
+
   it('NOS BiH posts yesterday and today with Connection: close', async () => {
     const forms = [];
     const fetchFn = async (url, options) => {

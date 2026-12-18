@@ -51,6 +51,11 @@ shape (hourly values S01 to S24, then a signed row) instead of the
 `DATUMVREME` rows; its first row equals the realised row in
 `ems-realised-2026-11-24.json`.
 
+`ems-realised-2026-12-16-fatal.txt` is EMS's unmodified `dload/get_results.php`
+response for 16 December, captured on 2026-12-18. From 2026-12-16 the endpoint
+answered every day with this PHP fatal error, so the seeder reads the day's
+consolidated row from `aload/get_results.php` instead.
+
 `ems-live-2026-12-08-gap.json` is EMS's unmodified `aload/get_results.php`
 response for 8 December, captured on 2026-12-08 with a WorldMonitor
 User-Agent. It skips the 14:00 local hour: row `20261208_14` (13:00) is
