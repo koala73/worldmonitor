@@ -631,7 +631,10 @@ export const isEmsCrashPage = body => /<b>Fatal error<\/b>:\s+Uncaught Error/.te
 // changed response and fails rather than silently dropping the realised day.
 export function parseEmsConsolidated(payload, day) {
   if (payload === null) return [];
-  if (Array.isArray(payload) && payload.length > 0 && payload.every(row => typeof row?.DATUMVREME === 'string')) return [];
+  if (Array.isArray(payload) && payload.length > 0 && payload.every(row => typeof row?.DATUMVREME === 'string')) {
+    parseEmsLive(payload, day); // validates the rows; a damaged day fails instead of being skipped
+    return [];
+  }
   if (!(Array.isArray(payload) && payload.length === 2 && payload.every(isEmsHourRow))) {
     throw new Error(`Changed EMS consolidated load: ${JSON.stringify(payload)?.slice(0, 200)}`);
   }

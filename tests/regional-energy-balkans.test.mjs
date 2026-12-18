@@ -286,6 +286,8 @@ describe('Balkan grid feeds through the regional source', () => {
     assert.equal(parseEmsConsolidated(consolidated, '2026-11-24').length, 24);
     assert.deepEqual(parseEmsConsolidated(null, '2026-11-25'), [], 'no data for the day');
     assert.deepEqual(parseEmsConsolidated(emsJson(raw('ems-live-2026-11-26.json')), '2026-11-26'), [], 'still served as today');
+    assert.throws(() => parseEmsConsolidated([{ DATUMVREME: '20261125_01' }], '2026-11-25'), /Changed EMS live load row/,
+      'damaged rows of a day still served as today fail rather than skip it');
   });
 
   it('EMS still fails on a realised response it cannot read that is not the crash page', async () => {
