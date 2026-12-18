@@ -455,8 +455,8 @@ it('waits out the rest of the second when the runtime fires the heartbeat timer 
   trace.finish(200);
 });
 
-it('stops re-arming a heartbeat that keeps firing early, and resumes on the next stage change', async t => {
-  const { ctx, lines, advance } = refreshLines(t);
+it('logs from a stage change when the heartbeat timer keeps firing early', async t => {
+  const { ctx, lines, advance, hold } = refreshLines(t);
   const trace = new DigestLifecycle(ctx);
   const refresh = trace.beginRefresh('feed.example');
   refresh.mark('direct_headers');
@@ -464,10 +464,16 @@ it('stops re-arming a heartbeat that keeps firing early, and resumes on the next
   advance(5_000);
   assert.equal(lines.length, 0, 'the sixth early call leaves no timer');
 
+  // Every later timer fires early too: only stage changes can write the line.
   refresh.mark('direct_body');
-  advance(1_000);
-  assert.deepEqual(lines.map(line => line.event), ['tick']);
+  assert.deepEqual(lines.map(line => [line.via, line.lag_ms]), [['stage', 4_000]]);
   assert.deepEqual(lines[0].holding, [['feed.example', 'direct_body', 0]]);
-  refresh.settle('failed');
+  for (let i = 0; i < 6; i++) t.mock.timers.tick(1_000);
+  hold(1_900);
+  refresh.mark('parse', 500);
+  assert.equal(lines.length, 1, 'under two seconds since the last line');
+  hold(100);
+  refresh.settle('updated');
+  assert.deepEqual([lines[1].via, lines[1].lag_ms, lines[1].settled, lines[1].parsed.count], ['stage', 1_000, 1, 1]);
   trace.finish(200);
 });

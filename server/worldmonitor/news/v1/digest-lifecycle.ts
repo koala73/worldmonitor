@@ -38,6 +38,8 @@ type RefreshCursor = { stage: RefreshStage; since: number; host?: string; chars:
 const ticker = {
   timer: undefined as ReturnType<typeof setTimeout> | undefined,
   due: 0,
+  // When this burst of work began, or when its last `tick` line was written. 0 while idle.
+  anchor: 0,
   early: 0,
   settled: 0,
   parsed: 0,
@@ -87,21 +89,22 @@ function tick(): void {
     else ticker.timer = undefined;
     return;
   }
-  logTick(now);
+  logTick(now, Math.max(0, now - ticker.due));
 }
 
 // In production the line stopped for the rest of a worker's life on a third of
-// workers, while their refreshes kept changing stage. A timer a full second
-// overdue is taken as dropped: write its line now and let this request arm a new one.
-function replaceDroppedTick(): void {
+// workers, while their refreshes kept changing stage. Whether the runtime drops
+// the timer or keeps firing it early, a stage change that finds no line for two
+// seconds writes it and lets this request arm a new timer.
+function tickFromStage(): void {
   const now = Date.now();
-  if (now < ticker.due + TICK_MS) return;
-  clearTimeout(ticker.timer);
-  logTick(now, 'stage');
+  if (now - ticker.anchor < 2 * TICK_MS) return;
+  if (ticker.timer !== undefined) clearTimeout(ticker.timer);
+  logTick(now, now - ticker.anchor - TICK_MS, 'stage');
 }
 
-/** `via` is set when a stage change wrote the line because the timer had not run. */
-function logTick(now: number, via?: 'stage'): void {
+/** `via` is set when a stage change wrote the line because the timer had not. */
+function logTick(now: number, lagMs: number, via?: 'stage'): void {
   const stages: Partial<Record<RefreshStage, number>> = {};
   const holding: Array<[string, RefreshStage, number]> = [];
   let working = false;
@@ -115,11 +118,13 @@ function logTick(now: number, via?: 'stage'): void {
   const counts = takeTickCounts();
   if (!working && !counts.settled && !counts.parsed.count) {
     ticker.timer = undefined;
+    ticker.anchor = 0;
     return;
   }
+  ticker.anchor = now;
   holding.sort((a, b) => b[2] - a[2]);
   logRefresh({
-    event: 'tick', via, lag_ms: Math.max(0, now - ticker.due), live: worker.live.size, stages, holding, ...counts,
+    event: 'tick', via, lag_ms: lagMs, live: worker.live.size, stages, holding, ...counts,
   });
   armTick();
 }
@@ -225,15 +230,16 @@ export class DigestLifecycle implements GatewayCtx {
         if (stage === 'parse' && cursor.chars >= LARGE_BODY_CHARS) {
           logRefresh({ event: 'large', host: cursor.host, chars: cursor.chars });
         }
+        if (ticker.anchor === 0) ticker.anchor = Date.now();
         if (ticker.timer === undefined) armTick();
-        else replaceDroppedTick();
+        tickFromStage();
       },
       settle: (result: FeedRefreshOutcome | undefined) => {
         record();
         this.active.delete(cursor);
-        if (ticker.timer !== undefined) {
+        if (ticker.anchor !== 0) {
           ticker.settled++;
-          replaceDroppedTick();
+          tickFromStage();
         }
         const outcome = result ?? 'expired';
         this.outcomes[outcome] = (this.outcomes[outcome] ?? 0) + 1;
@@ -332,5 +338,6 @@ export function resetWorkerForTests(): void {
   worker.inflight.clear();
   if (ticker.timer !== undefined) clearTimeout(ticker.timer);
   ticker.timer = undefined;
+  ticker.anchor = 0;
   takeTickCounts();
 }
