@@ -15,6 +15,7 @@ import {
   storySimilarity,
   isSameStory,
   clusterTexts,
+  clusterTextsAsync,
   setStoryVectorProvider,
   setFeatureHashSalt,
   activeFeatureHashSalt,
@@ -142,6 +143,31 @@ describe('storyVector / cosineSimilarity', () => {
 });
 
 describe('clusterTexts', () => {
+  it('runs a timer scheduled by the last vectorizer call before scoring finishes', async () => {
+    const titles = Array.from({ length: 600 }, (_, i) => 'Weather district ' + i);
+    titles.push('Oil tanker strike closes port', 'Oil tanker strike closes harbor');
+    const vector = Float64Array.of(1);
+    let timer;
+    let timerRan = false;
+    let scoredAfterTimer = false;
+    setStoryVectorProvider(title => {
+      if (title === titles.at(-1)) timer = setTimeout(() => { timerRan = true; }, 0);
+      return {
+        get u() {
+          if (title === titles.at(-1)) scoredAfterTimer = timerRan;
+          return vector;
+        },
+        b: vector,
+      };
+    });
+    try {
+      await clusterTextsAsync(titles);
+      assert.equal(scoredAfterTimer, true);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   it('skips dense projections for lexical batches but keeps them for public vectors and custom providers', (t) => {
     const dense = t.mock.method(globalThis, 'Float64Array');
     const titles = ['Markets rally after inflation slows', 'Markets close on a public holiday'];
@@ -386,6 +412,32 @@ const sha256Hex = async (text) => createHash('sha256').update(text).digest('hex'
 const normalizeTitle = (title) => title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
 
 describe('assignStoryIdentity (#4919 acceptance)', () => {
+  it('lets pending timers run inside a large digest without splitting cross-batch matches', async () => {
+    const items = Array.from({ length: 600 }, (_, i) => ({
+      title: 'Local weather bulletin for district ' + i,
+      source: 'Reuters',
+    }));
+    items[0].title = 'Iran threatens to close Strait of Hormuz';
+    items.push({ title: items[0].title + ' — live updates', source: 'BBC' });
+    const expected = clusterTexts(items.map(item => item.title));
+    let timerRan = false;
+    const timer = setTimeout(() => { timerRan = true; }, 0);
+    try {
+      const assigned = await assignStoryIdentity(items, normalizeTitle, sha256Hex);
+      assert.equal(timerRan, true);
+      const groups = new Map();
+      for (const [i, item] of items.entries()) {
+        const { titleHash } = assigned.get(item);
+        if (!groups.has(titleHash)) groups.set(titleHash, []);
+        groups.get(titleHash).push(i);
+      }
+      assert.deepEqual([...groups.values()], expected);
+      assert.equal(assigned.get(items[0]).corroborationCount, 2);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   it('REGRESSION: corroboration rises when the same event arrives with different wording', async () => {
     // Under the old exact-hash identity these three wordings were three
     // separate stories with corroborationCount=1 each.
