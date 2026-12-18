@@ -2152,8 +2152,10 @@ export class DataLoaderManager implements AppModule {
         if (panel && options.recordBaselineSample) {
           try {
             const baseline = await updateBaseline(`news:${category}`, items.length);
-            const deviation = calculateDeviation(items.length, baseline);
-            panel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
+            if (this.isCurrentNewsLoad(generation)) {
+              const deviation = calculateDeviation(items.length, baseline);
+              panel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
+            }
           } catch (e) { console.warn(`[Baseline] news:${category} write failed:`, e); }
         }
 
@@ -2164,6 +2166,7 @@ export class DataLoaderManager implements AppModule {
       // category and merge them, source-fair, up to the custom-panel limit.
       if (isCustom) {
         const crossEdition = await this.crossEditionCategoryItems(category);
+        if (!this.isCurrentNewsLoad(generation)) return [];
         if (crossEdition) {
           // While a carrying edition's digest is missing, its sources keep the
           // panel's last items instead of dropping out.
@@ -2248,6 +2251,7 @@ export class DataLoaderManager implements AppModule {
         getRssModule(),
         hasUrls ? Promise.resolve(null) : import('@/config/feeds'),
       ]);
+      if (!this.isCurrentNewsLoad(generation)) return [];
       const enabledFullFeeds = hasUrls
         ? (enabledFeeds as unknown as import('@/types').Feed[])
         : (() => {
@@ -2274,14 +2278,14 @@ export class DataLoaderManager implements AppModule {
       let pendingItems: NewsItem[] | null = null;
 
       const flushPendingRender = () => {
-        if (!pendingItems) return;
+        if (!pendingItems || !this.isCurrentNewsLoad(generation)) return;
         this.renderNewsForCategory(category, pendingItems);
         pendingItems = null;
         lastRenderTime = Date.now();
       };
 
       const scheduleRender = (partialItems: NewsItem[]) => {
-        if (!panel) return;
+        if (!panel || !this.isCurrentNewsLoad(generation)) return;
         pendingItems = partialItems;
         const elapsed = Date.now() - lastRenderTime;
         if (elapsed >= renderIntervalMs) {
@@ -2304,11 +2308,18 @@ export class DataLoaderManager implements AppModule {
       const items = await fetchCategoryFeeds(fallbackFeeds, {
         batchSize: this.outageFallbackBatchSize,
         onBatch: (partialItems) => {
+          if (!this.isCurrentNewsLoad(generation)) return;
           scheduleRender(partialItems);
           this.flashMapForNews(partialItems);
           this.queueBreakingNewsCheck(partialItems, generation);
         },
       });
+      if (renderTimeout) {
+        clearTimeout(renderTimeout);
+        renderTimeout = null;
+        pendingItems = null;
+      }
+      if (!this.isCurrentNewsLoad(generation)) return [];
 
       const failures = getFeedFailures();
       const failedFeeds = fallbackFeeds.filter(f => failures.has(f.name));
@@ -2316,12 +2327,6 @@ export class DataLoaderManager implements AppModule {
       this.setNewsRefreshDegraded(category, allFailed);
       this.renderNewsForCategory(category, items);
       if (panel) {
-        if (renderTimeout) {
-          clearTimeout(renderTimeout);
-          renderTimeout = null;
-          pendingItems = null;
-        }
-
         if (items.length === 0 && failedFeeds.length > 0) {
           const names = failedFeeds.map(f => f.name).join(', ');
           panel.showError(`${t('common.noNewsAvailable')} (${names} failed)`);
@@ -2330,11 +2335,15 @@ export class DataLoaderManager implements AppModule {
         if (options.recordBaselineSample && !allFailed) {
           try {
             const baseline = await updateBaseline(`news:${category}`, items.length);
-            const deviation = calculateDeviation(items.length, baseline);
-            panel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
+            if (this.isCurrentNewsLoad(generation)) {
+              const deviation = calculateDeviation(items.length, baseline);
+              panel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
+            }
           } catch (e) { console.warn(`[Baseline] news:${category} write failed:`, e); }
         }
       }
+
+      if (!this.isCurrentNewsLoad(generation)) return [];
 
       const feedLabel = category.charAt(0).toUpperCase() + category.slice(1);
       if (allFailed) {
@@ -2355,6 +2364,7 @@ export class DataLoaderManager implements AppModule {
 
       return items;
     } catch (error) {
+      if (!this.isCurrentNewsLoad(generation)) return [];
       this.ctx.statusPanel?.updateFeed(category.charAt(0).toUpperCase() + category.slice(1), {
         status: 'error',
         errorMessage: String(error),
@@ -2434,10 +2444,13 @@ export class DataLoaderManager implements AppModule {
       if (intelPanel && options.recordBaselineSample) {
         try {
           const baseline = await updateBaseline('news:intel', intel.length);
-          const deviation = calculateDeviation(intel.length, baseline);
-          intelPanel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
+          if (this.isCurrentNewsLoad(generation)) {
+            const deviation = calculateDeviation(intel.length, baseline);
+            intelPanel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
+          }
         } catch (e) { console.warn('[Baseline] news:intel write failed:', e); }
       }
+      if (!this.isCurrentNewsLoad(generation)) return [];
       this.ctx.statusPanel?.updateFeed('Intel', { status: 'ok', itemCount: intel.length });
       this.flashMapForNews(intel);
       return intel;
@@ -2452,10 +2465,13 @@ export class DataLoaderManager implements AppModule {
       if (intelPanel && options.recordBaselineSample) {
         try {
           const baseline = await updateBaseline('news:intel', staleIntel.length);
-          const deviation = calculateDeviation(staleIntel.length, baseline);
-          intelPanel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
+          if (this.isCurrentNewsLoad(generation)) {
+            const deviation = calculateDeviation(staleIntel.length, baseline);
+            intelPanel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
+          }
         } catch (e) { console.warn('[Baseline] news:intel write failed:', e); }
       }
+      if (!this.isCurrentNewsLoad(generation)) return [];
       this.ctx.statusPanel?.updateFeed('Intel', { status: 'ok', itemCount: staleIntel.length });
       return staleIntel;
     }
@@ -2478,6 +2494,7 @@ export class DataLoaderManager implements AppModule {
         getRssModule(),
         import('@/config/feeds'),
       ]);
+      if (!this.isCurrentNewsLoad(generation)) return [];
       const enabledFullIntelSources = fullFeedsMod.INTEL_SOURCES.filter(
         (f) => !this.ctx.disabledSources.has(f.name),
       );
@@ -2487,7 +2504,9 @@ export class DataLoaderManager implements AppModule {
       );
       console.warn(`[News] Intel digest missing, outage fallback fetching ${fallbackIntelFeeds.length}/${enabledFullIntelSources.length} feeds`);
       intel = await fetchCategoryFeeds(fallbackIntelFeeds, { batchSize: this.outageFallbackBatchSize });
+      if (!this.isCurrentNewsLoad(generation)) return [];
     } catch (e) {
+      if (!this.isCurrentNewsLoad(generation)) return [];
       recordSelectedFreshness(false);
       delete this.ctx.newsByCategory['intel'];
       console.error('[App] Intel feed failed:', e);
@@ -2499,10 +2518,13 @@ export class DataLoaderManager implements AppModule {
     if (intelPanel && options.recordBaselineSample) {
       try {
         const baseline = await updateBaseline('news:intel', intel.length);
-        const deviation = calculateDeviation(intel.length, baseline);
-        intelPanel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
+        if (this.isCurrentNewsLoad(generation)) {
+          const deviation = calculateDeviation(intel.length, baseline);
+          intelPanel.setDeviation(deviation.zScore, deviation.percentChange, deviation.level);
+        }
       } catch (e) { console.warn('[Baseline] news:intel write failed:', e); }
     }
+    if (!this.isCurrentNewsLoad(generation)) return [];
     this.ctx.statusPanel?.updateFeed('Intel', { status: 'ok', itemCount: intel.length });
     this.flashMapForNews(intel);
     return intel;
@@ -2973,6 +2995,7 @@ export class DataLoaderManager implements AppModule {
         this.ctx.map?.setNewsLocations(geoLocated);
       }
     } catch (error) {
+      if (!this.isCurrentNewsLoad(generation)) return;
       console.error('[App] Clustering failed, clusters unchanged:', error);
       this.callPanel('insights', 'updateInsights', []);
       if (isPanelInVariantDefaults('threat-timeline')) {

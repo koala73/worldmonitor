@@ -384,6 +384,100 @@ describe('digest coverage follows the selected browser response', () => {
       }
     });
 
+    it('does not let an expired cross-edition category load overwrite a newer render with disabled sources', async () => {
+      const made = await makeLoader();
+      const ctx = (made.loader as unknown as { ctx: AppContext }).ctx;
+      ctx.map = { setNewsLocations: vi.fn(), updateHotspotActivity: vi.fn() } as unknown as AppContext['map'];
+      ctx.monitors = [];
+      ctx.inFlight = new Set();
+      ctx.disabledSources = new Set();
+      const hydration = made.internal as unknown as HydrationInternals & {
+        crossEditionCategoryItems(category: string): Promise<{ items: Array<{ source: string; title: string; link: string; pubDate: Date; isAlert: boolean }>; servedStale: boolean; complete: boolean } | null>;
+      };
+      hydration.digestFirstPaintGraceMs = 0;
+      hydration.newsLoadLeaseMs = 30;
+      made.internal.resolveEnabledNewsCategories = () => [{
+        key: 'customTech',
+        feeds: [
+          { name: 'OldSource', url: 'https://fixture.test/old' },
+          { name: 'NewSource', url: 'https://fixture.test/new' },
+        ],
+        isCustom: true,
+      }];
+      made.internal.tryFetchDigest = async () => ({ digest: digest('complete'), servedStale: false });
+      made.internal.loadIntelNews = async () => [];
+      made.internal.clusterNewsForGeneration = async () => ({ clusters: [] });
+
+      let resolveStalledCrossEdition!: (value: { items: Array<{ source: string; title: string; link: string; pubDate: Date; isAlert: boolean }>; servedStale: boolean; complete: boolean } | null) => void;
+      hydration.crossEditionCategoryItems = () => new Promise((resolve) => {
+        resolveStalledCrossEdition = resolve;
+      });
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const refresh = runLaneWithLease(NEWS_REFRESH_LANE, () => made.loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+        await vi.waitFor(() => expect(resolveStalledCrossEdition).toBeTypeOf('function'));
+
+        // While the first load is stalled inside the real loadNewsCategory, the user disables OldSource.
+        ctx.disabledSources.add('OldSource');
+        hydration.crossEditionCategoryItems = async () => ({
+          items: [
+            { source: 'OldSource', title: 'Disabled story', link: 'https://fixture.test/old/1', pubDate: new Date(), isAlert: false },
+            { source: 'NewSource', title: 'Fresh story', link: 'https://fixture.test/new/1', pubDate: new Date(), isAlert: false },
+          ],
+          servedStale: false,
+          complete: true,
+        });
+        await hydration.newsHydrationTask(false);
+
+        await refresh;
+        await hydration.waitForNewsLoad();
+        expect(ctx.newsByCategory['customTech']?.map((item) => item.source)).toEqual(['NewSource']);
+
+        // The abandoned load's cross-edition fetch now resolves with OldSource captured as enabled.
+        resolveStalledCrossEdition({
+          items: [
+            { source: 'OldSource', title: 'Stale disabled story', link: 'https://fixture.test/old/0', pubDate: new Date(), isAlert: false },
+          ],
+          servedStale: false,
+          complete: true,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(ctx.newsByCategory['customTech']?.map((item) => item.source)).toEqual(['NewSource']);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('does not let a superseded clustering rejection clear insights or threat-timeline panels', async () => {
+      const { ctx, loader, internal, hydration } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      hydration.newsLoadLeaseMs = 30;
+      const callPanel = vi.fn();
+      (internal as unknown as { callPanel: typeof callPanel }).callPanel = callPanel;
+
+      let rejectStalledClustering!: (reason: unknown) => void;
+      internal.clusterNewsForGeneration = () => new Promise((_resolve, reject) => {
+        rejectStalledClustering = reject;
+      });
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await runLaneWithLease(NEWS_REFRESH_LANE, () => loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+        await hydration.waitForNewsLoad();
+
+        rejectStalledClustering(new Error('chunk load failed'));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(callPanel).not.toHaveBeenCalledWith('insights', 'updateInsights', []);
+        expect(callPanel).not.toHaveBeenCalledWith('threat-timeline', 'refresh', []);
+      } finally {
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
+
     it('re-indexes search when the late digest commits', async () => {
       let resolveDigest!: (value: SelectedNewsDigest | null) => void;
       const { hydration, updateSearchIndex } = await slowDigestLoader(new Promise((resolve) => { resolveDigest = resolve; }));
