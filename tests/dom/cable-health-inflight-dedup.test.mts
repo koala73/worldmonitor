@@ -60,6 +60,7 @@ function makeHealthResponse(now: number): CableHealthResponse {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -172,6 +173,55 @@ describe('cable health one-flight dedup (#12678)', () => {
 
     nextDeferred.resolve(makeHealthResponse(Date.now()));
     await activeRefresh;
+    expect(ctx.inFlight.has('cableHealth')).toBe(false);
+    loader.destroy();
+  });
+
+  it('releases the shared cableHealth key when the 20s RPC deadline aborts a stalled fetch', async () => {
+    const { ctx, loader } = makeCtx(true);
+    vi.spyOn(cableActivityService, 'fetchCableActivity').mockResolvedValue(emptyActivity);
+
+    const timeoutControllers = new Map<number, AbortController>();
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((delay) => {
+      const controller = new AbortController();
+      timeoutControllers.set(delay, controller);
+      return controller.signal;
+    });
+
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (fetchMock.mock.calls.length === 1) {
+        return await new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          const rpcDeadline = timeoutControllers.get(20_000);
+          expect(signal).toBeInstanceOf(AbortSignal);
+          expect(rpcDeadline).toBeDefined();
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+          queueMicrotask(() => {
+            rpcDeadline?.abort(new DOMException('deadline', 'TimeoutError'));
+            expect(signal?.aborted).toBe(true);
+            expect(timeoutControllers.get(120_000)?.signal.aborted).toBe(false);
+          });
+        });
+      }
+
+      return new Response(JSON.stringify({
+        generatedAt: Date.now(),
+        cables: {},
+      }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await loader.loadDataForLayer('cables');
+    expect(ctx.inFlight.has('cables')).toBe(false);
+    expect(ctx.inFlight.has('cableHealth')).toBe(false);
+
+    // Key is released after the 20s timeout so a subsequent refresh can retry.
+    await runLaneWithLease('cableHealth', () => loader.loadCableHealth(), undefined, 60_000, ctx.inFlight);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(timeoutSpy.mock.calls.map(([delay]) => delay)).toEqual([20_000, 120_000, 20_000, 120_000]);
     expect(ctx.inFlight.has('cableHealth')).toBe(false);
     loader.destroy();
   });
