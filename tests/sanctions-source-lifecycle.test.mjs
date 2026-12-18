@@ -513,24 +513,36 @@ describe('sanctions source lifecycle', () => {
   it('does not count a list as new designations when it recovers after its retained rows expired', async () => {
     const first = await publish();
     const stateOf = run => normalize(run.options.extraKeys[0].transform(run.data));
+    const historyOf = run => normalize(run.data._changes);
     const successes = ['SDN', 'CONSOLIDATED', UK_SOURCE, UN_SOURCE, SEMA_SOURCE, 'CSL', 'URP'];
 
-    // The run that drops the expired EU rows writes the state the recovery run reads.
-    const expired = await publish({ successes, stored: await save(first), previousState: stateOf(first),
-      clock: now + EU_RETAIN_MS });
+    // A Canadian designation before the outage gives the change log an event to keep.
+    const added = await publish({ successes, stored: await save(first), previousState: stateOf(first), history: historyOf(first),
+      activated: true, clock: now + 6 * 3600000, semaRecords: [...canadian, row(SEMA_SOURCE, 81)] });
+    assert.equal(added.data._changes.events.length, 1);
+
+    // The run that drops the expired EU rows writes the state and history the recovery run reads.
+    const expired = await publish({ successes, stored: await save(added), previousState: stateOf(added),
+      history: historyOf(added), activated: true, clock: now + EU_RETAIN_MS,
+      semaRecords: [...canadian, row(SEMA_SOURCE, 81)] });
     assert.equal(expired.data._sourceHealth[EU_SOURCE].status, 'unavailable');
     assert.equal(expired.data.newEntryCount, 0);
+    assert.equal(expired.data._changes.events.filter(event => event.list === EU_SOURCE).length, 0, 'expiry logs no removals');
 
-    const recovered = await publish({ stored: await save(expired), previousState: stateOf(expired),
-      clock: now + EU_RETAIN_MS + 6 * 3600000 });
+    const stored = await save(expired);
+    const recover = io => publish({ stored, previousState: stateOf(expired), history: historyOf(expired),
+      activated: true, clock: now + EU_RETAIN_MS + 6 * 3600000, semaRecords: [...canadian, row(SEMA_SOURCE, 81)], io });
+    const recovered = await recover();
     assert.equal(recovered.data._sourceHealth[EU_SOURCE].status, 'ok');
     assert.equal(recovered.data.newEntryCount, 0, 'the returning EU list is not a wave of new designations');
-    assert.equal(recovered.data._changes.events.length, 0, 'the change log records no additions either');
+    const changes = recovered.data._changes;
+    assert.equal(changes.events.filter(event => event.list === EU_SOURCE).length, 0, 'the change log records no EU additions');
+    assert.deepEqual(normalize(changes.events.map(({ list, op }) => ({ list, op }))), [{ list: SEMA_SOURCE, op: 'added' }],
+      'the earlier event survives the outage');
+    assert.ok(changes.gaps.some(gap => gap.list === EU_SOURCE && gap.reason === 'unavailable'), 'the outage stays recorded as a gap');
 
     // A designation published during the outage is still new on recovery.
-    const delta = await publish({ stored: await save(expired), previousState: stateOf(expired),
-      clock: now + EU_RETAIN_MS + 6 * 3600000,
-      io: { ingestEuEntries: async () => ({ records: [row(EU_SOURCE, 1, []), row(EU_SOURCE, 2, [])], publishedAtMs: now, error: null }) } });
+    const delta = await recover({ ingestEuEntries: async () => ({ records: [row(EU_SOURCE, 1, []), row(EU_SOURCE, 2, [])], publishedAtMs: now, error: null }) });
     assert.equal(delta.data.newEntryCount, 1);
     assert.deepEqual(normalize(delta.data.entries.filter(entry => entry.isNew).map(entry => entry.id)), [`${EU_SOURCE}:2`]);
   });
