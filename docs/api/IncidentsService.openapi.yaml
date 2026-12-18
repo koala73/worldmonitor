@@ -1607,7 +1607,7 @@ components:
                     type: string
                 state:
                     type: string
-                    description: healthy, stale, failed, or unknown.
+                    description: Incident coverage for the requested scope (healthy, stale or failed), independent of feed publication activity.
                 lastCheckAt:
                     type: integer
                     format: int64
@@ -1635,4 +1635,15 @@ components:
                     description: 'Warning: Values > 2^53 may lose precision in JavaScript'
                 detail:
                     type: string
+                feedState:
+                    type: string
+                    description: Publisher feed health (healthy, stale or failed), independent of incident filters.
+                lastFeedPublishedAt:
+                    type: integer
+                    format: int64
+                    description: 'Newest publication recorded by feed ingestion, or zero if unavailable. Warning: Values > 2^53 may lose precision in JavaScript'
+                feedLagMs:
+                    type: integer
+                    format: int64
+                    description: 'Age of that publication in milliseconds, or -1 if unavailable. Warning: Values > 2^53 may lose precision in JavaScript'
             description: IncidentSourceHealth reports freshness and check state for one expected source.

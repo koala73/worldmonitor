@@ -532,12 +532,27 @@ function sameParties(a, b) {
 }
 
 export function cosineSimilarity(a, b) {
+  return scorePair(a, b, -Infinity);
+}
+
+// Only clustering needs a threshold decision. Public callers need the exact
+// score, even for pairs well below the threshold.
+function scorePair(a, b, threshold) {
   if (!a || !b) return 0;
   // Exact lexical features prevent hash collisions and salt changes from
   // changing identity. External embedding providers keep dense cosine.
-  const score = a.f && b.f
-    ? Math.min(featureDot(a.f.u, b.f.u), featureDot(a.f.b, b.f.b))
-    : Math.min(dot(a.u, b.u), dot(a.b, b.b));
+  let score;
+  if (a.f && b.f) {
+    const uniform = featureDot(a.f.u, b.f.u);
+    // The minimum cannot exceed the uniform score. Skip the boosted scan
+    // only below both the requested threshold and the same-parties floor.
+    // Containment can still rescue a pair at any score, so keep checking it.
+    score = uniform < threshold && uniform < SAME_PARTIES_SCORE_FLOOR
+      ? uniform
+      : Math.min(uniform, featureDot(a.f.b, b.f.b));
+  } else {
+    score = Math.min(dot(a.u, b.u), dot(a.b, b.b));
+  }
   // Rescue only applies to lexical vectors carrying token sets — a
   // semantic provider's vectors skip it (semantic cosine already
   // handles truncation).
@@ -690,7 +705,7 @@ export function clusterTexts(texts, opts = {}) {
     }
     for (const j of candidates) {
       if (find(i) === find(j)) continue;
-      if (cosineSimilarity(vectors[i], vectors[j]) >= threshold) union(i, j);
+      if (scorePair(vectors[i], vectors[j], threshold) >= threshold) union(i, j);
     }
   }
 

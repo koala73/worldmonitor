@@ -29,6 +29,13 @@ The unified incident API deduplicates multi-source public safety reports into ve
 
 Start with `countries=FR` and no severity or confidence threshold. Inspect `sources`, location precision and status before narrowing the query. Add `categories=security_threat` on both the list and coverage routes to check security reports. A successful fetch can contain only unrelated news. For continuous publishers, class freshness uses the publication time of eligible, located incidents in that class and country. Official notice feeds may be quiet between alerts. An empty result cannot establish that an area is safe.
 
+Read the two clocks on each entry in `sources` separately.
+
+- `feedState` measures ingestion health using the last successful check and the newest publication recorded by the feed worker. `lastFeedPublishedAt` and `feedLagMs` give its timestamp and age, even when the article was unrelated to safety. Category filters do not change these fields.
+- `state`, `lastUsableContentAt` and `lagMs` describe incident coverage. A publisher can have a healthy feed and stale incident coverage. Only incident coverage contributes to the country and class summaries.
+
+An unavailable publication time appears as `0` with a lag of `-1`. A failed or overdue check affects both states.
+
 French commune pins use approximate centres from [France’s administrative geography API](https://geo.api.gouv.fr/decoupage-administratif/communes) (December 2026, Licence Ouverte 2.0). Render the uncertainty ring. A commune centre gives no street address, and the radius is an estimate. Ambiguous reports can lack a location. A country filter excludes reports without country evidence even when `include_unknown_location=true`.
 
 ### Server-side France and EU queries

@@ -27,6 +27,7 @@ export class DigestLifecycle implements GatewayCtx {
   private readonly outcomes: Partial<Record<FeedRefreshOutcome | 'expired', number>> = {};
   private status?: number;
   private count = 0;
+  private coalesced = 0;
 
   constructor(private readonly platform: GatewayCtx) {
     this.timer = this.scheduleSnapshot(SLOW_MS);
@@ -85,8 +86,12 @@ export class DigestLifecycle implements GatewayCtx {
     };
   }
 
+  recordCoalescedRefresh(): void {
+    this.coalesced++;
+  }
+
   private refreshSnapshot() {
-    if (!this.active.size && !Object.keys(this.outcomes).length) return undefined;
+    if (!this.coalesced && !this.active.size && !Object.keys(this.outcomes).length) return undefined;
     const pending: Partial<Record<RefreshStage, { count: number; oldest_ms: number }>> = {};
     const now = performance.now();
     for (const { stage, since } of this.active) {
@@ -94,7 +99,7 @@ export class DigestLifecycle implements GatewayCtx {
       group.count++;
       group.oldest_ms = Math.max(group.oldest_ms, Math.round(now - since));
     }
-    return { pending, max_ms: this.maxMs, outcomes: this.outcomes };
+    return { pending, max_ms: this.maxMs, outcomes: this.outcomes, coalesced: this.coalesced || undefined };
   }
 
   mark(stage: Stage): void {

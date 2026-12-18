@@ -155,6 +155,30 @@ describe('clusterTexts', () => {
     assert.deepEqual(clusterTexts(titles), [[0, 1]]);
   });
 
+  it('skips a redundant boosted scan but preserves exact scores and low thresholds', (t) => {
+    const titles = ['Iran warns markets after tanker seizure', 'Turkey warns investors of currency crisis'];
+    const vectors = titles.map(storyVector);
+    const reads = vectors.map(v => t.mock.method(v.f.b, 'get'));
+    setStoryVectorProvider(title => vectors[titles.indexOf(title)]);
+    assert.deepEqual(clusterTexts(titles), [[0], [1]]);
+    assert.ok(reads.every(read => read.mock.callCount() === 0));
+
+    // Uniform cosine is ~0.132, boosted is ~0.086. At 0.1 both views matter.
+    const exact = storySimilarity(...titles);
+    assert.ok(exact > 0 && exact < 0.1);
+    assert.ok(reads.some(read => read.mock.callCount() > 0));
+    assert.deepEqual(clusterTexts(titles, { threshold: 0.1 }), [[0], [1]]);
+    assert.deepEqual(clusterTexts(titles, { threshold: exact }), [[0, 1]]);
+  });
+
+  it('still rescues a truncated headline below the same-parties score floor', () => {
+    const short = 'Oil tanker strike closes port';
+    const titles = [short, short + ' markets'.repeat(15)];
+    assert.equal(storySimilarity(...titles), 0.9);
+    assert.deepEqual(clusterTexts(titles, { threshold: 0.9 }), [[0, 1]]);
+    assert.deepEqual(clusterTexts(titles, { threshold: 0.91 }), [[0], [1]]);
+  });
+
   it('still merges the labeled positives after stopwords leave the candidate index', () => {
     const texts = POSITIVE_PAIRS.flat();
     const clusters = clusterTexts(texts);
@@ -903,7 +927,7 @@ describe('story key TTL ordering (#4924 external review P2)', () => {
     // states observed at different moments.
     assert.match(
       src,
-      /runRedisTransaction\(\[\s*\.\.\.chunk\.map\(\(h\) => \['GET', STORY_ALIAS_KEY\(h\)\]\),\s*\.\.\.chunk\.map\(\(h\) => \['HMGET', STORY_TRACK_KEY\(h\), 'firstSeen', 'lastSeen', 'anchorEligible'\]\),\s*\], false, timeoutMs\)/,
+      /runRedisTransaction\(\[\s*\.\.\.chunk\.map\(\(h\) => \['GET', STORY_ALIAS_KEY\(h\)\]\),\s*\.\.\.chunk\.map\(\(h\) => \['HMGET', STORY_TRACK_KEY\(h\), 'firstSeen', 'lastSeen', 'anchorEligible'\]\),\s*\], false, timeoutMs, measure\('member', offset, chunk\.length \* 2, timeoutMs\)\)/,
       'alias and story:track reads for a hash must share one atomic transaction',
     );
     // ...and that call must stay bounded: two commands per hash means the hash

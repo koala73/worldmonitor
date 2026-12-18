@@ -361,6 +361,7 @@ test('retained reports publish a lean serving store + compact hashed reconcile s
     sourceId: 'Ouest-France',
     lastCheckAt: now - 5 * 60_000,
     lastSuccessAt: now - 5 * 60_000,
+    lastFeedPublishedAt: now - 15 * 60_000,
     lastUsableContentAt: null,
     consecutiveFailures: 0,
     lastErrorCode: null,
