@@ -6556,11 +6556,18 @@ function buildManifest({ data, baseUrl, changelogPageCount }) {
         index: '/compare/',
         routes: COMPARISON_PAGES.map((page) => page.path),
       },
-      sources: {
-        count: buildSourcePages(data.sourceCatalog).length + 1,
-        index: '/sources/',
-        routes: buildSourcePages(data.sourceCatalog).map((page) => page.path),
-      },
+      sources: (() => {
+        const sourcePages = buildSourcePages(data.sourceCatalog);
+        // count remains total generated pages (index + domain page 1 + pagination).
+        // routes is the sitemap inventory only — page/2+ stay noindex and
+        // are omitted from the root sitemap, matching changelog (#7380).
+        return {
+          count: sourcePages.length + 1,
+          index: '/sources/',
+          routes: sourcePages.filter((page) => page.pageNumber === 1).map((page) => page.path),
+          paginationRoutes: sourcePages.filter((page) => page.pageNumber > 1).map((page) => page.path),
+        };
+      })(),
       glossary: {
         count: glossaryRoutes.length,
         index: '/blog/glossary/',

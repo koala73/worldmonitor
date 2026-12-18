@@ -2587,8 +2587,15 @@ describe('crawlable corpus generator', () => {
       assert.equal(manifest.sections.situation.count, 1);
       assert.equal(manifest.sections.situation.index, '/monitor-the-situation/');
   assert.equal(manifest.sections.comparisons.count, 22);
-      assert.equal(manifest.sections.sources.count, manifest.sections.sources.routes.length + 1);
+      assert.equal(
+        manifest.sections.sources.count,
+        manifest.sections.sources.routes.length + manifest.sections.sources.paginationRoutes.length + 1,
+      );
       assert.ok(manifest.sections.sources.routes.length > 1);
+      assert.ok(
+        manifest.sections.sources.paginationRoutes.length >= 1,
+        'generator must still emit sources pagination routes',
+      );
       assert.equal(manifest.generatorContentVersion, '2026-09-01');
       const sitemapEntries = buildSitemapEntries({
         repoRoot,
@@ -2608,6 +2615,12 @@ describe('crawlable corpus generator', () => {
       assert.ok(corpusLocations.has('/sources/'), 'root sitemap must publish the sources catalog');
       for (const route of manifest.sections.sources.routes) {
         assert.ok(corpusLocations.has(route), `${route} must be published in the sitemap`);
+      }
+      for (const route of manifest.sections.sources.paginationRoutes) {
+        assert.ok(!corpusLocations.has(route), `${route} is noindex pagination and must stay out of the sitemap`);
+        const html = read(outDir, `${route.slice(1)}index.html`);
+        assert.match(html, /<meta name="robots" content="noindex, follow">/, `${route} must carry noindex, follow`);
+        assert.match(html, new RegExp(`<link rel="canonical" href="https://www\\.worldmonitor\\.app${route.replace(/\//g, '\\/')}">`), `${route} must self-canonicalize`);
       }
       const manifestLocations = new Set([
         manifest.sections.countries.index,
@@ -4626,7 +4639,11 @@ describe('crawlable corpus generator', () => {
       );
 
       const sourcesPage = read(outDir, 'sources/index.html');
-      const sourcePages = manifest.sections.sources.routes.map((route) => ({
+      const allSourceRoutes = [
+        ...manifest.sections.sources.routes,
+        ...manifest.sections.sources.paginationRoutes,
+      ];
+      const sourcePages = allSourceRoutes.map((route) => ({
         route, html: read(outDir, `${route.slice(1)}index.html`),
       }));
       const sourcesCatalogHtml = sourcePages.map(({ html }) => html).join('\n');
@@ -4656,7 +4673,10 @@ describe('crawlable corpus generator', () => {
       const sourceNodes = jsonLdObjects(sourcesPage);
       const directoryList = sourceNodes.find((node) => node['@type'] === 'CollectionPage').mainEntity;
       assert.equal(directoryList.numberOfItems, sourcePages.length);
-      assert.deepEqual(directoryList.itemListElement.map((entry) => new URL(entry.url).pathname), manifest.sections.sources.routes);
+      assert.deepEqual(
+        directoryList.itemListElement.map((entry) => new URL(entry.url).pathname).sort(),
+        [...allSourceRoutes].sort(),
+      );
       const unescapeAttribute = decodeHtmlAttribute;
       const listedProviders = [];
       const listedUrls = [];
@@ -6216,7 +6236,10 @@ describe('crawlable corpus generator', () => {
     const { outDir, manifest } = await defaultCorpusBuild();
     const titles = new Map();
     const seen = new Map();
-    for (const route of manifest.sections.sources.routes) {
+    for (const route of [
+      ...manifest.sections.sources.routes,
+      ...manifest.sections.sources.paginationRoutes,
+    ]) {
       const window = new Window();
       try {
         window.document.write(read(outDir, `${route.slice(1)}index.html`));

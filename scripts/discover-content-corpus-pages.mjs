@@ -201,7 +201,20 @@ export function discoverContentCorpusPages({ publicDir = join(REPO_ROOT, 'public
         continue;
       }
 
-      if (noindex && !isSourcesPagination) {
+      // Sources pagination page/2+ are intentionally noindex and omitted from
+      // the sitemap, like changelog pagination. Still validate their canonical.
+      if (noindex && isSourcesPagination) {
+        const normalizedRelative = relativePath.split(sep).join('/');
+        const canonicalHref = getLinkHref(html, 'canonical');
+        if (!canonicalHref) {
+          throw new Error(normalizedRelative + ' is missing a canonical link');
+        }
+        const canonical = normalizeHref(canonicalHref);
+        assertCanonicalMatchesFile({ canonical, relativePath: normalizedRelative, prefix });
+        continue;
+      }
+
+      if (noindex) {
         throw new Error(relativePath.split(sep).join('/') + ' is noindex but would be added to sitemap');
       }
 
