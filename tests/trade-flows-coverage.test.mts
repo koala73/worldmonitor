@@ -551,7 +551,6 @@ function freshStats() {
   return {
     pairsAttempted: 0, pairsSeeded: 0, upstreamFailures: 0,
     emptyPairs: 0, emptyPairIds: [] as string[], incompleteYearsDropped: 0,
-    upstreamFailedKeys: [] as string[],
   };
 }
 
@@ -571,8 +570,6 @@ describe('fetchFlowPair', () => {
       'half a bilateral relationship must not be stored under a key served as complete');
     assert.equal(stats.upstreamFailures, 1);
     assert.equal(stats.pairsSeeded, 0);
-    assert.deepEqual(stats.upstreamFailedKeys, ['trade:flows:v2:840:000'],
-      'the pair WTO failed to answer keeps its last good key');
   });
 
   test('a 204 on one indicator still blocks publication of the other', async () => {
@@ -913,47 +910,6 @@ describe('publishTradeFlows', () => {
 
     assert.ok(!written.some((c) => c[1] === 'seed-meta:trade:flows'),
       'a zero-write run must not stamp a fresh timestamp over a healthy record');
-  });
-
-  /** Capture the EXPIRE pipelines the publish path issues. */
-  function capturePipelines(): unknown[][][] {
-    const pipelines: unknown[][][] = [];
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      if (!String(input).startsWith(REDIS_HOST)) throw new Error(`unexpected fetch to ${String(input)}`);
-      const body = JSON.parse(String(init?.body));
-      if (String(input).endsWith('/pipeline')) {
-        pipelines.push(body);
-        return new Response(JSON.stringify(body.map(() => ({ result: 1 }))), { status: 200 });
-      }
-      return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
-    }) as typeof fetch;
-    return pipelines;
-  }
-
-  test('a WTO outage keeps the last good pairs and manifest alive', async () => {
-    // 2026-12-17/18: WTO answered HTTP 500 to every request for a day. No pair
-    // was rewritten, so every last-good key was 1.6h from expiring while health
-    // still read 259 records. Annual data a day old is still the right answer.
-    const pipelines = capturePipelines();
-    await publishTradeFlows({
-      ...RUN,
-      flows: {},
-      manifest: { ...RUN.manifest, reporterListIsFallback: true },
-      retainKeys: ['trade:flows:v2:840:000', 'trade:flows:v2:156:000'],
-    });
-
-    const expires = pipelines.flat();
-    assert.deepEqual(expires, [
-      ['EXPIRE', 'trade:flows:v2:840:000', TRADE_TTL],
-      ['EXPIRE', 'trade:flows:v2:156:000', TRADE_TTL],
-      ['EXPIRE', COVERAGE_KEY, TRADE_TTL],
-    ]);
-  });
-
-  test('a published manifest is not extended again', async () => {
-    const pipelines = capturePipelines();
-    await publishTradeFlows({ ...RUN, retainKeys: ['trade:flows:v2:156:000'] });
-    assert.deepEqual(pipelines.flat(), [['EXPIRE', 'trade:flows:v2:156:000', TRADE_TTL]]);
   });
 
   test('a partial write failure is reported as partial, not as full coverage', async () => {

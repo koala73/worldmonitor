@@ -665,9 +665,6 @@ export async function fetchFlowPair(reporter, partner, flows, stats, now = new D
   const importsData = importsResult.status === 'fulfilled' ? importsResult.value : null;
   if (!exportsData || !importsData) {
     stats.upstreamFailures++;
-    // The pair's last good key is still the right answer for annual data; the
-    // publish step keeps it alive rather than letting a WTO outage expire it.
-    stats.upstreamFailedKeys?.push(tradeFlowSeedKey(reporter, partner));
     return;
   }
   // Bound the payload by the window we asked for. WTO's `max` caps rows
@@ -737,7 +734,6 @@ export async function fetchTradeFlows() {
     emptyPairs: 0,
     emptyPairIds: [],
     incompleteYearsDropped: 0,
-    upstreamFailedKeys: [],
   };
 
   for (const [reporter, partner] of pairs) {
@@ -745,9 +741,8 @@ export async function fetchTradeFlows() {
     if (!process.env.NODE_TEST_CONTEXT) await sleep(500);
   }
 
-  const { upstreamFailedKeys, ...counters } = stats;
   const coverage = {
-    ...counters,
+    ...stats,
     startYear: now.getFullYear() - TRADE_FLOW_SEED_YEARS,
     endYear: now.getFullYear(),
   };
@@ -802,9 +797,6 @@ export async function fetchTradeFlows() {
   return {
     coverage,
     flows,
-    // Last good keys of pairs WTO failed to answer this run; publishTradeFlows
-    // extends them. Kept out of the manifest, which is served data.
-    retainKeys: upstreamFailedKeys,
     //
     // The run counters ride here rather than in seed-meta's `coverage` field.
     // api/health.js parses that field with the consumer-prices page/retailer
@@ -816,7 +808,7 @@ export async function fetchTradeFlows() {
       pairs: advertised,
       startYear: coverage.startYear,
       endYear: coverage.endYear,
-      stats: counters,
+      stats,
       // Carried run-to-run so a pair must answer empty repeatedly before it
       // becomes a cacheable `not_covered`. Only currently-empty pairs appear —
       // a pair that produced data resets by omission.
@@ -883,7 +875,7 @@ export function dominantFailureMode(coverage) {
  * named, and the meta record is what health reads as "this fleet is fresh" — so
  * the meta goes last, after everything it vouches for is in Redis.
  */
-export async function publishTradeFlows({ flows, manifest, retainKeys = [] }) {
+export async function publishTradeFlows({ flows, manifest }) {
   // Per-key isolation. writeExtraKey already retries transient failures, so a
   // throw here is exhaustion or a permanent 4xx — for ONE pair. Letting it
   // propagate would discard every pair after it (already fetched, already in
@@ -930,13 +922,6 @@ export async function publishTradeFlows({ flows, manifest, retainKeys = [] }) {
     : manifest.pairs.length === 0
       ? 'the run advertised zero pairs'
       : null;
-  // A pair WTO failed to answer keeps its last good key for another TTL, and so
-  // does the previous manifest when this run cannot replace it. Without this a
-  // WTO outage longer than one TTL expired the whole fleet while health still
-  // reported the last good record count. Freshness is untouched: the seed-meta
-  // record still ages into STALE_SEED, which is the alarm.
-  const keepAlive = [...retainKeys, ...(untrustworthy ? [TRADE_FLOW_COVERAGE_KEY] : [])];
-  if (keepAlive.length > 0) await extendExistingTtl(keepAlive, TRADE_TTL);
   if (untrustworthy) {
     console.warn(`  Trade flows: not publishing a coverage manifest — ${untrustworthy}`);
   } else {
@@ -1164,9 +1149,6 @@ export async function fetchTariffTrends() {
   // seed_missing (fault); a successful batch that produced no usable rows for
   // a code removes it so a miss is not_covered (contract answer).
   const emptyAnswered = new Set();
-  // Reporters in a batch WTO failed to answer; publishTariffTrends keeps their
-  // last good keys alive.
-  const retainKeys = [];
   let minYear = Number.POSITIVE_INFINITY;
   let maxYear = Number.NEGATIVE_INFINITY;
 
@@ -1181,7 +1163,6 @@ export async function fetchTariffTrends() {
     });
     if (!data) {
       // Upstream failure for the whole batch — leave these codes advertised.
-      for (const reporter of batch) retainKeys.push(tariffTrendSeedKey(reporter));
       await sleep(1000);
       continue;
     }
@@ -1235,7 +1216,7 @@ export async function fetchTariffTrends() {
     `  Tariff trends: ${Object.keys(trends).length} countries `
     + `(${reporters.length} advertised, ${emptyAnswered.size} empty)`,
   );
-  return { trends, manifest, retainKeys };
+  return { trends, manifest };
 }
 
 /**
@@ -1246,7 +1227,7 @@ export async function fetchTariffTrends() {
  * named, and the meta record is what health reads as "this fleet is fresh" —
  * so the meta goes last, after everything it vouches for is in Redis.
  */
-export async function publishTariffTrends({ trends, manifest, retainKeys = [] }) {
+export async function publishTariffTrends({ trends, manifest }) {
   const failedKeys = [];
   for (const [key, data] of Object.entries(trends)) {
     try {
@@ -1270,10 +1251,6 @@ export async function publishTariffTrends({ trends, manifest, retainKeys = [] })
     : !Array.isArray(manifest.reporters) || manifest.reporters.length === 0
       ? 'the run advertised zero reporters'
       : null;
-  // Same retention as publishTradeFlows: a WTO outage must not expire the last
-  // good series or the manifest that names them.
-  const keepAlive = [...retainKeys, ...(untrustworthy ? [TARIFF_COVERAGE_KEY] : [])];
-  if (keepAlive.length > 0) await extendExistingTtl(keepAlive, TARIFF_TTL);
   if (untrustworthy) {
     console.warn(`  Tariff trends: not publishing a coverage manifest — ${untrustworthy}`);
   } else {
@@ -1474,7 +1451,46 @@ function parseCustomsRows(rows) {
 
 // ─── Main ───
 
+/**
+ * Give every key the last good coverage manifests name, and the manifests
+ * themselves, one more TTL before any WTO call.
+ *
+ * WTO data is annual, so a day-old series is still the right answer. Without
+ * this, a WTO outage longer than one TTL expired the whole fleet: on
+ * 2026-12-17/18 WTO answered HTTP 500 to every request, nothing was rewritten,
+ * and all 428 keys came within 1.6h of expiring while seed-meta still reported
+ * full counts. Running first, from the previous manifest, also covers what a
+ * publish-time extension cannot: a run that ends at the fetch deadline, a
+ * fallback reporter list that omits a code (918, the EU tariff series), and an
+ * unset WTO_API_KEY. A good run then rewrites each key with a fresh TTL.
+ * Freshness is untouched: seed-meta still ages into STALE_SEED, the alarm.
+ */
+export async function retainLastGoodTradeKeys() {
+  const fleets = [
+    {
+      index: TRADE_FLOW_COVERAGE_KEY, ttl: TRADE_TTL, field: 'pairs',
+      key: (id) => (/^[0-9]{3}:[0-9]{3}$/.test(id) ? tradeFlowSeedKey(...id.split(':')) : null),
+    },
+    {
+      index: TARIFF_COVERAGE_KEY, ttl: TARIFF_TTL, field: 'reporters',
+      key: (id) => (/^[0-9]{3}$/.test(id) ? tariffTrendSeedKey(id) : null),
+    },
+  ];
+  for (const fleet of fleets) {
+    try {
+      const manifest = await verifySeedKey(fleet.index);
+      const ids = Array.isArray(manifest?.[fleet.field]) ? manifest[fleet.field] : null;
+      if (!ids) continue;
+      const keys = ids.map((id) => (typeof id === 'string' ? fleet.key(id) : null)).filter(Boolean);
+      await extendExistingTtl([fleet.index, ...keys], fleet.ttl, { allowMissingKeys: keys });
+    } catch (err) {
+      console.warn(`  Trade retention: could not extend ${fleet.index}: ${err?.message || err}`);
+    }
+  }
+}
+
 async function fetchAll() {
+  await retainLastGoodTradeKeys();
   await fetchWtoReporters();
   const [shipping, scfi, ccfi, bdi, barriers, restrictions, flows, tariffs, customs, usHts] = await Promise.allSettled([
     fetchShippingRates(),
