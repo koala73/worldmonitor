@@ -1695,7 +1695,17 @@ export async function refreshFeedCache(
 
 let refreshesRunning = 0;
 const immediateRefreshQueue: Array<() => void> = [];
-const deferredRefreshQueue: Array<() => void> = [];
+// A single full build can queue hundreds of feeds. Rotate waiting digests
+// after each handoff so a later build need not wait for that entire burst.
+const deferredRefreshQueues: Array<{ id: string; waiters: Array<() => void> }> = [];
+
+function nextDeferredRefresh(): (() => void) | undefined {
+  const group = deferredRefreshQueues.shift();
+  if (!group) return undefined;
+  const next = group.waiters.shift();
+  if (group.waiters.length) deferredRefreshQueues.push(group);
+  return next;
+}
 
 /**
  * Runs a background feed task in one of FEED_REFRESH_CONCURRENCY slots. A task
@@ -1708,8 +1718,8 @@ async function withRefreshSlot<T>(
   task: () => Promise<T>,
   queueWaitMs = FEED_REFRESH_QUEUE_WAIT_MS,
   ready?: Promise<void>,
+  lifecycleId = '',
 ): Promise<T | undefined> {
-  const queue = ready ? deferredRefreshQueue : immediateRefreshQueue;
   const limit = ready ? DEFERRED_REFRESH_LIMIT : FEED_REFRESH_CONCURRENCY;
   let deadline: { wall: number; elapsed: number } | undefined;
   if (ready || refreshesRunning >= limit) {
@@ -1718,6 +1728,7 @@ async function withRefreshSlot<T>(
       // Keep a single relative timer across both waits. Recomputing the
       // remaining time at dispatch completion can extend it on clock rollback.
       let expired = false;
+      let queue = immediateRefreshQueue;
       const waiter = (): void => {
         clearTimeout(timer);
         resolve(true);
@@ -1725,12 +1736,23 @@ async function withRefreshSlot<T>(
       const timer = setTimeout(() => {
         expired = true;
         const index = queue.indexOf(waiter);
-        if (index >= 0) queue.splice(index, 1);
+        if (index >= 0) {
+          queue.splice(index, 1);
+          if (ready && !queue.length) {
+            const group = deferredRefreshQueues.findIndex(g => g.waiters === queue);
+            if (group >= 0) deferredRefreshQueues.splice(group, 1);
+          }
+        }
         resolve(false);
       }, queueWaitMs);
       const enqueue = () => {
         if (expired) return;
         if (refreshesRunning >= limit) {
+          if (ready) {
+            const group = deferredRefreshQueues.find(g => g.id === lifecycleId);
+            queue = group?.waiters ?? [];
+            if (!group) deferredRefreshQueues.push({ id: lifecycleId, waiters: queue });
+          }
           queue.push(waiter);
         } else {
           refreshesRunning += 1;
@@ -1754,7 +1776,7 @@ async function withRefreshSlot<T>(
     // The running count includes the slot being handed off. Never pass the
     // reserved slot to a deferred waiter, even when its timer is still live.
     const next = immediateRefreshQueue.shift()
-      ?? (refreshesRunning <= DEFERRED_REFRESH_LIMIT ? deferredRefreshQueue.shift() : undefined);
+      ?? (refreshesRunning <= DEFERRED_REFRESH_LIMIT ? nextDeferredRefresh() : undefined);
     if (next) next();
     else refreshesRunning -= 1;
   }
@@ -1816,6 +1838,7 @@ function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseRes
     () => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark),
     FEED_REFRESH_QUEUE_WAIT_MS,
     ready,
+    ctx instanceof DigestLifecycle ? ctx.lifecycleId : undefined,
   )
     .catch(() => 'failed' as const)
     .finally(() => {
@@ -2934,7 +2957,8 @@ async function readAdoptionState(
     }
     const read: ReadTiming = {
       kind, offset, commands, remaining_ms: deadlineAt - Date.now(), timeout_ms: timeoutMs,
-      slots: refreshesRunning, queued: immediateRefreshQueue.length + deferredRefreshQueue.length,
+      slots: refreshesRunning,
+      queued: deferredRefreshQueues.reduce((n, group) => n + group.waiters.length, immediateRefreshQueue.length),
     };
     reads.push(read);
     return read;

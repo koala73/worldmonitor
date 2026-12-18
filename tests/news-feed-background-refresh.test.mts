@@ -713,6 +713,59 @@ describe('background refresh slots (#12439)', () => {
     return { releases, running };
   }
 
+  it('alternates waiting digests while preserving feed order within each digest', async () => {
+    redis = createRedisFetch({});
+    const started: string[] = [];
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.host === 'redis.example') return redis.fetchImpl(input, init);
+      started.push(url.pathname);
+      return new Response(null, { status: 503 });
+    };
+    const entry = JSON.stringify(await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 }));
+    const tasks: Promise<unknown>[] = [];
+    const { releases, running } = fillSlots();
+    try {
+      for (const names of [['a1', 'a2', 'a3'], ['b1', 'b2']]) {
+        const ctx = new DigestLifecycle({ waitUntil(p) { tasks.push(p); } });
+        for (const name of names) {
+          const feed = { name, url: `https://feeds.example.org/${name}` };
+          redis.redis.set(rssFeedCacheKey(VARIANT, feed.url), entry);
+          await runWithUsageScope({ ctx, requestId: ctx.lifecycleId, customerId: null, route: 'digest', tier: 0 },
+            () => fetchAndParseRss(feed, VARIANT, new AbortController().signal));
+        }
+        ctx.finish(200);
+        await tick();
+      }
+      releases[0]!(); // Reserved slot.
+      releases[1]!(); // One ordinary slot cycles through both digests.
+      await Promise.all(tasks);
+      assert.deepEqual(started, ['/a1', '/b1', '/a2', '/b2', '/a3']);
+    } finally {
+      for (const release of releases) release();
+      await Promise.all([...running, ...tasks]);
+    }
+  });
+
+  it('removes an expired digest without stranding the next waiting digest', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { releases, running } = fillSlots();
+    const expired = withRefreshSlot(async () => 'late', 10, Promise.resolve(), 'first');
+    const live = withRefreshSlot(async () => 'ran', 5_000, Promise.resolve(), 'second');
+    try {
+      await tick();
+      t.mock.timers.tick(10);
+      assert.equal(await expired, undefined);
+      releases[0]!();
+      releases[1]!();
+      await tick();
+      assert.equal(await Promise.race([live, Promise.resolve('stranded')]), 'ran');
+    } finally {
+      for (const release of releases) release();
+      await Promise.all(running);
+    }
+  });
+
   it('serves overlapping builds without registering a second queued refresh and allows retry after failure', async t => {
     install(() => new Response(null, { status: 503 }));
     seed(await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 }));
