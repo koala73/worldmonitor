@@ -2352,7 +2352,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "ArXiv AI",
-          "url": "https://export.arxiv.org/rss/cs.AI"
+          "url": "https://rss.arxiv.org/rss/cs.AI"
         }
       ],
       "finance": [
@@ -5725,11 +5725,11 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "ArXiv AI",
-          "url": "https://export.arxiv.org/rss/cs.AI"
+          "url": "https://rss.arxiv.org/rss/cs.AI"
         },
         {
           "name": "ArXiv ML",
-          "url": "https://export.arxiv.org/rss/cs.LG"
+          "url": "https://rss.arxiv.org/rss/cs.LG"
         },
         {
           "name": "AI Weekly",
