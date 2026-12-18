@@ -344,14 +344,14 @@ describe('run', () => {
     assert.doesNotMatch(io.err, /needs a key/);
   });
 
-  it('strips terminal control characters from a rejected-key reason', async () => {
+  it('escapes terminal and text-direction controls in a rejected-key reason', async () => {
     const io = collect();
-    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32001, message: '\u001b]0;pwned\u0007Invalid API key' } });
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32001, message: '\u001b]0;pwned\u0007Invalid \u202eAPI key' } });
     const { fetchImpl } = stubFetch({ body });
     const code = await run(['risk', 'IR', '--api-key', 'wm_bad'], { ...io, fetch: fetchImpl, env: {} });
     assert.equal(code, 1);
-    assert.doesNotMatch(io.err, /[\u0000-\u0009\u000b-\u001f\u007f]/);
-    assert.match(io.err, /^Error: \]0;pwnedInvalid API key\./);
+    assert.doesNotMatch(io.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/);
+    assert.ok(io.err.startsWith('Error: \\u001b]0;pwned\\u0007Invalid \\u202eAPI key.'), io.err);
   });
 
   it('replaces the OAuth sign-in refusal with a key instruction when no key was sent', async () => {

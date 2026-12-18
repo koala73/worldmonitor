@@ -34,8 +34,8 @@ export const AUTH_HINT =
 // can sign in with OAuth, which the CLI cannot do, so the CLI names the key.
 export function mcpAuthMessage(rpc, error, keySent) {
   if (keySent) {
-    // Server text reaches a terminal: drop control characters (escape sequences).
-    const raw = String((error && error.message) || '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim();
+    // Server text reaches a terminal: escape control and text-direction characters.
+    const raw = escapeTerminalControls(String((error && error.message) || '')).trim();
     const reason = raw.replace(/\.+$/, '') || 'API key rejected';
     return `Error: ${reason}. Check the key passed with --api-key or set in WORLDMONITOR_API_KEY (keys: https://worldmonitor.app/pro).`;
   }
