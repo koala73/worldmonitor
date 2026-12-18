@@ -122,7 +122,8 @@ Account:
   free-account tools (`markets`, `conflicts`, `news`, `disasters`, `cyber`,
   and more) within the free daily allowance. The sign-in is saved to
   `~/.config/worldmonitor/credentials.json` (mode 0600 on macOS and Linux; on Windows it
-  takes your user profile folder's permissions), renewed on its own,
+  takes the permissions of the folder it is saved in: your user profile unless
+  $XDG_CONFIG_HOME points elsewhere), renewed on its own,
   and sent only to the MCP endpoint you signed in to. `--no-open` prints the link
   instead of opening a browser; with `--port <n>`, forward that port over
   `ssh -L <n>:127.0.0.1:<n>` to sign in on a remote machine.

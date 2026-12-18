@@ -58,7 +58,7 @@ worldmonitor logout     # revokes the sign-in and deletes it from this machine
 
 `login` 通过 OAuth 登录，与 Claude 等 MCP 客户端的连接方式相同。免费账户可在每日免费额度内使用免费账户工具，例如 `markets`、`conflicts`、`news`、`disasters` 和 `cyber`；`world`、`country` 和 `risk` 等工具需要 Pro 套餐。运行 `worldmonitor call get_mcp_allowance` 可查看账户剩余额度。
 
-登录信息保存在 `~/.config/worldmonitor/credentials.json`（或 `$XDG_CONFIG_HOME/worldmonitor/credentials.json`），在 macOS 和 Linux 上仅当前用户可读（权限 0600；在 Windows 上沿用用户配置文件夹的权限）。CLI 会自动续期；如果登录已过期或被撤销，CLI 会提示你重新运行 `worldmonitor login`。登录凭据只会发送到你登录时使用的 MCP 端点：默认端点，除非你运行的是 `worldmonitor login --mcp-url <url>`。数据命令若指定了其他 `--mcp-url`，不会发送登录凭据。登录需要 HTTPS 端点，或本机上的纯 HTTP 服务器（`localhost`、`127.0.0.1`）。
+登录信息保存在 `~/.config/worldmonitor/credentials.json`（或 `$XDG_CONFIG_HOME/worldmonitor/credentials.json`），在 macOS 和 Linux 上仅当前用户可读（权限 0600；在 Windows 上沿用其所在文件夹的权限，除非 `XDG_CONFIG_HOME` 指向别处，该文件夹即用户配置文件夹）。CLI 会自动续期；如果登录已过期或被撤销，CLI 会提示你重新运行 `worldmonitor login`。登录凭据只会发送到你登录时使用的 MCP 端点：默认端点，除非你运行的是 `worldmonitor login --mcp-url <url>`。数据命令若指定了其他 `--mcp-url`，不会发送登录凭据。登录需要 HTTPS 端点，或本机上的纯 HTTP 服务器（`localhost`、`127.0.0.1`）。
 
 在没有浏览器的机器上（例如 SSH 会话），运行 `worldmonitor login --no-open --port 8765`。CLI 会打印登录链接，并在 `127.0.0.1:8765` 上等待。在你自己的电脑上用 `ssh -L 8765:127.0.0.1:8765 <host>` 转发该端口，然后在那里打开链接。CLI 最多等待 5 分钟。
 
