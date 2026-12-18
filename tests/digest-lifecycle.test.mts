@@ -218,3 +218,82 @@ it('separates overlapping dispatches even with identical request headers and rev
   assert.notEqual(first, second);
   assert.deepEqual(logs.map(e => e.lifecycle_id), [first, second, second, first]);
 });
+
+// Requests that time out come in groups from one worker that stops logging
+// (#12439). The request's own line has to say which worker it ran on and what
+// else that worker had in hand.
+it('names the worker and the work it holds on every lifecycle line', async t => {
+  const { ctx, events } = observe(t);
+  const held = Promise.withResolvers<void>();
+  const other = Promise.withResolvers<Response>();
+  const search = traceDigestGateway(async () => other.promise)(
+    new Request('https://example.org/api/news/v1/search-headlines?q=private'), ctx);
+  const odd = traceDigestGateway(async () => other.promise)(
+    new Request('https://example.org/api/news/v1/Private%20Path'), ctx);
+  const run = (background?: Promise<void>) => traceDigestGateway(async (_, trace) => {
+    assert.ok(trace instanceof DigestLifecycle);
+    trace.mark('feeds');
+    if (background) trace.waitUntil(background, 'refresh');
+    return new Response();
+  })(req, ctx);
+
+  await run(held.promise);
+  await run();
+  const [first, second] = events();
+  assert.match(first.worker, /^[0-9a-f]{8}$/);
+  assert.equal(second.worker, first.worker, 'one worker keeps one id');
+  assert.notEqual(second.lifecycle_id, first.lifecycle_id);
+  assert.equal(first.live, 1, 'counts the reporting digest while its background work is pending');
+  assert.equal(second.live, 2, 'counts the earlier digest that is still refreshing');
+  assert.deepEqual(first.inflight, { 'search-headlines': 1, other: 1, 'list-feed-digest': 1 });
+
+  held.resolve();
+  await held.promise;
+  other.resolve(new Response());
+  await Promise.all([search, odd]);
+  await run();
+  const drained = events()[2];
+  const last = events().at(-1);
+  assert.equal(drained.event, 'drained');
+  assert.equal(drained.live, 0, 'a drained digest is no longer held');
+  assert.equal(last.live, 1);
+  assert.deepEqual(last.inflight, { 'list-feed-digest': 1 });
+});
+
+it('releases its place on the worker when dispatch throws', async t => {
+  const { ctx, events } = observe(t);
+  await assert.rejects(traceDigestGateway(async () => { throw new Error('boom'); })(req, ctx));
+  await assert.rejects(traceDigestGateway(async () => { throw new Error('boom'); })(
+    new Request('https://example.org/api/news/v1/search-headlines'), ctx));
+  await traceDigestGateway(async (_, trace) => {
+    (trace as DigestLifecycle).mark('feeds');
+    return new Response();
+  })(req, ctx);
+  const last = events().at(-1);
+  assert.equal(last.live, 1);
+  assert.deepEqual(last.inflight, { 'list-feed-digest': 1 });
+});
+
+it('counts a digest again when work is registered after it drained', async t => {
+  const { ctx, events } = observe(t);
+  let trace!: DigestLifecycle;
+  await traceDigestGateway(async (_, scope) => {
+    trace = scope as DigestLifecycle;
+    trace.mark('feeds');
+    return new Response();
+  })(req, ctx);
+  assert.equal(events().at(-1).live, 1);
+
+  const late = Promise.withResolvers<void>();
+  trace.waitUntil(late.promise, 'refresh');
+  await traceDigestGateway(async (_, scope) => {
+    (scope as DigestLifecycle).mark('feeds');
+    return new Response();
+  })(req, ctx);
+  assert.equal(events().at(-1).live, 2, 'late work puts the first digest back on the worker');
+
+  late.resolve();
+  await late.promise;
+  assert.equal(events().at(-1).event, 'drained');
+  assert.equal(events().at(-1).live, 0);
+});

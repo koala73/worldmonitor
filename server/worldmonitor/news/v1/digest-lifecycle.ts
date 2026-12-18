@@ -11,6 +11,32 @@ export type FeedRefreshOutcome = 'locked' | 'not-modified' | 'updated' | 'failed
 const STALLED_MS = 240_000;
 const SLOW_MS = 30_000;
 
+// Requests that hit the 300 s limit come in groups from one worker that stops
+// logging, and Vercel reports about twice the usual peak memory for them
+// (#12439). This runtime cannot read its own memory, so every line names its
+// worker and what that worker holds. Vercel's per-request memory can then be
+// joined to a worker by request ID.
+const WORKER_ID = crypto.randomUUID().slice(0, 8);
+const worker = {
+  // Digest requests whose dispatch or background work has not finished.
+  live: new Set<DigestLifecycle>(),
+  // News requests in dispatch, by route.
+  inflight: new Map<string, number>(),
+};
+const KNOWN_ROUTE = /^[a-z][a-z-]{0,48}$/;
+
+function enterRoute(pathname: string): () => void {
+  const name = pathname.replace(/\/+$/, '').split('/').pop() ?? '';
+  // The path is caller text. Keep unknown shapes out of the log.
+  const route = KNOWN_ROUTE.test(name) ? name : 'other';
+  worker.inflight.set(route, (worker.inflight.get(route) ?? 0) + 1);
+  return () => {
+    const left = (worker.inflight.get(route) ?? 1) - 1;
+    if (left > 0) worker.inflight.set(route, left);
+    else worker.inflight.delete(route);
+  };
+}
+
 // A request-local view of work registered with the platform. Never extend the
 // invocation to collect telemetry or change the promise the platform observes.
 export class DigestLifecycle implements GatewayCtx {
@@ -35,6 +61,7 @@ export class DigestLifecycle implements GatewayCtx {
 
   constructor(private readonly platform: GatewayCtx) {
     this.timer = this.scheduleSnapshot(SLOW_MS);
+    worker.live.add(this);
   }
 
   private scheduleSnapshot(delay: number, event: 'slow' | 'stalled' = 'slow'): ReturnType<typeof setTimeout> {
@@ -114,6 +141,7 @@ export class DigestLifecycle implements GatewayCtx {
     this.platform.waitUntil(task);
     this.pending[kind]++;
     this.count++;
+    worker.live.add(this);
     // finish or a previous drain cleared the timer. Late work shares the
     // original request deadline and must not produce a second slow snapshot.
     if (this.count === 1 && this.status !== undefined && !this.slowReported) {
@@ -123,6 +151,7 @@ export class DigestLifecycle implements GatewayCtx {
       this.pending[kind]--;
       if (--this.count === 0 && this.status !== undefined) {
         this.clearSnapshot();
+        worker.live.delete(this);
         if (this.stages.feeds !== undefined || Date.now() - this.start >= SLOW_MS) this.report('drained');
       }
     };
@@ -137,12 +166,14 @@ export class DigestLifecycle implements GatewayCtx {
     if (this.stages.feeds !== undefined || status === 0 || status >= 500 || Date.now() - this.start >= SLOW_MS) {
       this.report('gateway');
     }
+    if (!this.count) worker.live.delete(this);
   }
 
   private report(event: 'gateway' | 'slow' | 'stalled' | 'drained'): void {
     console.info('[digest-lifecycle] ' + JSON.stringify({
       event, lifecycle_id: this.lifecycleId, elapsed_ms: Date.now() - this.start,
       execution_region: process.env.VERCEL_REGION ?? 'unknown',
+      worker: WORKER_ID, live: worker.live.size, inflight: Object.fromEntries(worker.inflight),
       status: this.status, stage_start_ms: this.stages, pending: this.pending, refresh: this.refreshSnapshot(),
     }));
   }
@@ -150,17 +181,23 @@ export class DigestLifecycle implements GatewayCtx {
 
 export function traceDigestGateway(dispatch: (req: Request, ctx?: GatewayCtx) => Promise<Response>) {
   return async (req: Request, ctx?: GatewayCtx): Promise<Response> => {
-    if (!ctx?.waitUntil || !/^\/api\/news\/v1\/list-feed-digest\/*$/.test(new URL(req.url).pathname)) {
-      return dispatch(req, ctx);
-    }
-    const trace = new DigestLifecycle(ctx);
-    let status = 0;
+    const { pathname } = new URL(req.url);
+    const leaveRoute = enterRoute(pathname);
     try {
-      const response = await dispatch(req, trace);
-      status = response.status;
-      return response;
+      if (!ctx?.waitUntil || !/^\/api\/news\/v1\/list-feed-digest\/*$/.test(pathname)) {
+        return await dispatch(req, ctx);
+      }
+      const trace = new DigestLifecycle(ctx);
+      let status = 0;
+      try {
+        const response = await dispatch(req, trace);
+        status = response.status;
+        return response;
+      } finally {
+        trace.finish(status);
+      }
     } finally {
-      trace.finish(status);
+      leaveRoute();
     }
   };
 }
