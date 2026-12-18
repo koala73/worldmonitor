@@ -227,6 +227,7 @@ function workerVitals(t: TestContext, rss: { mb: number }) {
   worker.readMemory = () => ({ rss: rss.mb, heap: 1, external: 2, buffers: 3 });
   worker.nextAlertMb = RSS_ALERT_MB;
   worker.maxLagMs = 0;
+  worker.lastMemoryCheckAt = 0;
   const alerts: Array<Record<string, any>> = [];
   t.mock.method(console, 'warn', (line: string) => {
     if (line.startsWith('[digest-lifecycle] ')) alerts.push(JSON.parse(line.slice(line.indexOf(' ') + 1)));
@@ -333,4 +334,38 @@ it('keeps serving when the runtime has no memory reading', async t => {
   assert.equal(await response.text(), 'ok');
   lifecycleTesting.sampleWorker();
   assert.equal(events()[0].mem, undefined);
+});
+
+it('checks memory at a stage change when the sampling timer cannot run', async t => {
+  const rss = { mb: 800 };
+  const alerts = workerVitals(t, rss);
+  const { RSS_ALERT_MB, worker } = lifecycleTesting;
+  const { ctx } = observe(t);
+  const building = Promise.withResolvers<Response>();
+  let trace!: DigestLifecycle;
+  const pending = traceDigestGateway(async (_, scope) => {
+    trace = scope as DigestLifecycle;
+    trace.mark('feeds');
+    return building.promise;
+  })(req, ctx);
+  await Promise.resolve();
+  assert.equal(alerts.length, 0);
+
+  // No sampler tick happens here: only the stage change can see the growth.
+  rss.mb = RSS_ALERT_MB + 300;
+  worker.lastMemoryCheckAt = 0;
+  trace.mark('identity');
+  assert.equal(alerts.length, 1);
+  assert.deepEqual(alerts[0]!.digest_stages, { identity: 1 });
+
+  // A burst of marks reads the process once per interval.
+  let reads = 0;
+  const read = worker.readMemory;
+  worker.readMemory = () => { reads++; return read(); };
+  const cursor = trace.beginRefresh('feeds.example');
+  for (const stage of ['lock', 'direct_headers', 'direct_body', 'parse'] as const) cursor.mark(stage);
+  assert.equal(reads, 0);
+
+  building.resolve(new Response());
+  await pending;
 });

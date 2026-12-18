@@ -22,6 +22,9 @@ const SAMPLE_MS = 500;
 const RSS_ALERT_MB = 1100;
 const RSS_ALERT_STEP_MB = 150;
 const MAX_ALERT_HOSTS = 20;
+// Stage changes also check memory, because a worker in trouble runs its timers
+// late or never. Bound how often those checks read the process.
+const MEMORY_CHECK_MIN_MS = 100;
 
 type WorkerMemory = { rss: number; heap: number; external: number; buffers: number };
 type RefreshCursor = { stage: RefreshStage; since: number; host?: string };
@@ -48,6 +51,7 @@ const worker = {
   lastSampleAt: 0,
   maxLagMs: 0,
   nextAlertMb: RSS_ALERT_MB,
+  lastMemoryCheckAt: 0,
 };
 
 function takeLoopLag(): number {
@@ -62,9 +66,9 @@ function stopSampling(): void {
   worker.lastSampleAt = 0;
 }
 
-function sampleWorker(now = Date.now()): void {
-  if (worker.lastSampleAt) worker.maxLagMs = Math.max(worker.maxLagMs, now - worker.lastSampleAt - SAMPLE_MS);
-  worker.lastSampleAt = now;
+function checkWorkerMemory(now = Date.now()): void {
+  if (now - worker.lastMemoryCheckAt < MEMORY_CHECK_MIN_MS) return;
+  worker.lastMemoryCheckAt = now;
   const mem = worker.readMemory();
   if (mem && mem.rss >= worker.nextAlertMb) {
     while (worker.nextAlertMb <= mem.rss) worker.nextAlertMb += RSS_ALERT_STEP_MB;
@@ -90,6 +94,12 @@ function sampleWorker(now = Date.now()): void {
       inflight: Object.fromEntries(worker.inflight), digest_stages: stages, refresh,
     }));
   }
+}
+
+function sampleWorker(now = Date.now()): void {
+  if (worker.lastSampleAt) worker.maxLagMs = Math.max(worker.maxLagMs, now - worker.lastSampleAt - SAMPLE_MS);
+  worker.lastSampleAt = now;
+  checkWorkerMemory(now);
   if (!worker.live.size && !worker.inflight.size) stopSampling();
 }
 
@@ -193,6 +203,7 @@ export class DigestLifecycle implements GatewayCtx {
       mark: (stage: RefreshStage) => {
         record();
         cursor.stage = stage;
+        checkWorkerMemory();
       },
       settle: (result: FeedRefreshOutcome | undefined) => {
         record();
@@ -221,10 +232,12 @@ export class DigestLifecycle implements GatewayCtx {
 
   mark(stage: Stage): void {
     this.stages[stage] = Date.now() - this.start;
+    checkWorkerMemory();
   }
 
   waitUntil(task: Promise<unknown>, kind: Work = 'other'): void {
     this.platform.waitUntil(task);
+    checkWorkerMemory();
     this.pending[kind]++;
     this.count++;
     // finish or a previous drain cleared the timer. Late work shares the
@@ -245,6 +258,7 @@ export class DigestLifecycle implements GatewayCtx {
 
   finish(status: number): void {
     this.status = status;
+    checkWorkerMemory();
     // The gateway calls finish in finally, including on a thrown dispatch.
     this.releaseRefreshes();
     if (!this.count) {
@@ -290,4 +304,4 @@ export function traceDigestGateway(dispatch: (req: Request, ctx?: GatewayCtx) =>
 }
 
 /** Internal exports for unit tests only. */
-export const __testing__ = { worker, sampleWorker, stopSampling, RSS_ALERT_MB, RSS_ALERT_STEP_MB, SAMPLE_MS };
+export const __testing__ = { worker, sampleWorker, MEMORY_CHECK_MIN_MS, stopSampling, RSS_ALERT_MB, RSS_ALERT_STEP_MB, SAMPLE_MS };
