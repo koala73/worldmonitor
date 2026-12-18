@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import {
@@ -274,6 +276,9 @@ function collect() {
   let out = '';
   let err = '';
   return {
+    // An empty home: a sign-in stored on the machine running the tests must
+    // never reach a stubbed request.
+    home: mkdtempSync(join(tmpdir(), 'wm-cli-home-')),
     stdout: (s) => {
       out += s;
     },
@@ -354,10 +359,10 @@ describe('run', () => {
     assert.ok(io.err.startsWith('Error: \\u001b]0;pwned\\u0007Invalid \\u202eAPI key.'), io.err);
   });
 
-  it('replaces the OAuth sign-in refusal with a key instruction when no key was sent', async () => {
+  it('replaces the OAuth sign-in refusal with login and key instructions when no credential was sent', async () => {
     const io = collect();
     // The production refusal for a keyless call. Its OAuth wording is for MCP
-    // clients that can sign in; the CLI cannot, so none of it may reach the user.
+    // hosts; the CLI says which command to run instead.
     const body = JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
@@ -374,8 +379,9 @@ describe('run', () => {
     const code = await run(['markets'], { ...io, fetch: fetchImpl, env: {} });
     assert.equal(code, 1);
     assert.equal(io.out, '');
-    assert.doesNotMatch(io.err, /OAuth|free account|Sign-in/);
-    assert.match(io.err, /^Error: get_market_data needs an API key\./);
+    assert.doesNotMatch(io.err, /OAuth|WWW-Authenticate/);
+    assert.match(io.err, /^Error: get_market_data needs sign-in\./);
+    assert.match(io.err, /worldmonitor login/);
     assert.match(io.err, /--api-key/);
     assert.match(io.err, /WORLDMONITOR_API_KEY/);
     assert.match(io.err, /worldmonitor tools/);

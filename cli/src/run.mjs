@@ -2,18 +2,34 @@
 // injectable IO bag (fetch/env/stdout/stderr) so it can be exercised offline in
 // tests, and returns a numeric exit code:
 //   0 success · 1 request/transport error · 2 usage error
+import { homedir } from 'node:os';
 import { UKHO_URL, parseUkho, renderUkho } from './ukho.mjs';
+import {
+  AuthError,
+  LOGIN_TIMEOUT_MS,
+  bearerFor,
+  deleteCredentials,
+  isExpiring,
+  loadCredentials,
+  login,
+  refresh,
+  revoke,
+  saveCredentials,
+} from './auth.mjs';
 import {
   API_KEY_HEADER,
   AUTH_HINT,
+  DEFAULT_MCP_URL,
   DEFAULT_SPEC_URL,
   HELP,
+  LOGIN_EXPIRED_MESSAGE,
   MCP_AUTH_ERROR_CODE,
   USER_AGENT,
   UsageError,
   VERSION,
   dashboardOptions,
   formatOutput,
+  isPublicRpc,
   mcpAuthMessage,
   parseArgs,
   planRequest,
@@ -161,6 +177,15 @@ export async function run(argv, io = {}) {
     }
 
     const config = resolveConfig(env);
+    const home = io.home || homedir();
+
+    if (command === 'login' || command === 'logout') {
+      const mcpUrl = options.mcpUrl || config.mcpUrl || DEFAULT_MCP_URL;
+      return command === 'login'
+        ? await runLogin({ parsed, mcpUrl, env, home, fetchImpl, stdout, stderr, io })
+        : await runLogout({ env, home, fetchImpl, stdout, timeout: options.timeout });
+    }
+
     const plan = planRequest(parsed, config);
 
     if (plan.kind === 'list') {
@@ -181,43 +206,170 @@ export async function run(argv, io = {}) {
       return 0;
     }
 
-    const { res, value } = await withTimeout(options.timeout, async (signal) => {
+    const send = (headers) => withTimeout(options.timeout, async (signal) => {
       // redirect: 'manual' — fetch forwards X-WorldMonitor-Key to a redirect
       // target on any host. The 3xx is reported as a failed request instead.
-      const res = await fetchImpl(plan.url, { method: plan.method, headers: plan.headers, body: plan.body, redirect: 'manual', signal });
+      const res = await fetchImpl(plan.url, { method: plan.method, headers, body: plan.body, redirect: 'manual', signal });
       return { res, value: parseBody(await res.text(), res.headers) };
     });
 
-    if (plan.kind === 'mcp') {
-      if (value && typeof value === 'object' && value.error && typeof value.error === 'object') {
-        if (value.error.code === MCP_AUTH_ERROR_CODE) {
-          stderr(`${mcpAuthMessage(plan.rpc, value.error, Boolean(plan.headers[API_KEY_HEADER]))}\n`);
-          return 1;
-        }
-        stderr(`${formatOutput(value.error, errOptions)}\n`);
-        return 1;
-      }
+    if (plan.kind !== 'mcp') {
+      const { res, value } = await send(plan.headers);
       if (!res.ok) {
         stderr(`${formatOutput(value, errOptions)}\n`);
         if (res.status === 401) stderr(`${AUTH_HINT}\n`);
         return 1;
       }
-      const result = value && typeof value === 'object' && 'result' in value ? value.result : value;
-      stdout(`${formatOutput(result, outOptions)}\n`);
+      stdout(`${formatOutput(value, outOptions)}\n`);
       return 0;
     }
 
-    // plan.kind === 'rest'
-    if (!res.ok) {
-      stderr(`${formatOutput(value, errOptions)}\n`);
-      if (res.status === 401) stderr(`${AUTH_HINT}\n`);
+    const keySent = Boolean(plan.headers[API_KEY_HEADER]);
+    const session = keySent ? null : new LoginSession({ env, home, fetchImpl, mcpUrl: plan.url, timeout: options.timeout });
+    let token = session ? await session.token() : undefined;
+    const withBearer = (t) => (t ? { ...plan.headers, authorization: `Bearer ${t}` } : plan.headers);
+    let { res, value } = await send(withBearer(token));
+    if (token && isAuthRefusal(res, value)) {
+      // The access token may have been revoked, or rotated by another
+      // process: renew once and retry.
+      token = await session.token({ force: true });
+      if (token) {
+        ({ res, value } = await send(withBearer(token)));
+        if (isAuthRefusal(res, value)) session.dead = true;
+      } else {
+        session.dead = true;
+      }
+    }
+    let sent = keySent ? 'key' : undefined;
+    if (session && session.dead) {
+      if (isPublicRpc(plan.rpc)) {
+        // A dead login must not break the calls that need no credential.
+        if (token || isAuthRefusal(res, value)) ({ res, value } = await send(plan.headers));
+        stderr(`${LOGIN_EXPIRED_MESSAGE.replace(/^Error: /, 'Note: ')}\n`);
+      } else {
+        sent = 'login';
+      }
+    }
+
+    if (value && typeof value === 'object' && value.error && typeof value.error === 'object') {
+      if (value.error.code === MCP_AUTH_ERROR_CODE) {
+        stderr(`${mcpAuthMessage(plan.rpc, value.error, sent)}\n`);
+        return 1;
+      }
+      stderr(`${formatOutput(value.error, errOptions)}\n`);
       return 1;
     }
-    stdout(`${formatOutput(value, outOptions)}\n`);
+    if (!res.ok) {
+      stderr(`${formatOutput(value, errOptions)}\n`);
+      if (res.status === 401) stderr(`${sent === 'login' ? LOGIN_EXPIRED_MESSAGE : AUTH_HINT}\n`);
+      return 1;
+    }
+    const result = value && typeof value === 'object' && 'result' in value ? value.result : value;
+    stdout(`${formatOutput(result, outOptions)}\n`);
     return 0;
   } catch (err) {
     return fail(err);
   }
+}
+
+function isAuthRefusal(res, value) {
+  if (value && typeof value === 'object' && value.error && typeof value.error === 'object') {
+    return value.error.code === MCP_AUTH_ERROR_CODE;
+  }
+  return res.status === 401;
+}
+
+// The stored login for one MCP endpoint, renewed at most once per invocation.
+// Refresh tokens rotate and a late replay revokes the whole family, so the
+// file is re-read right before renewing (another process may have renewed it)
+// and the new pair is saved before it is used.
+class LoginSession {
+  constructor({ env, home, fetchImpl, mcpUrl, timeout }) {
+    Object.assign(this, { env, home, fetchImpl, mcpUrl, timeout });
+    this.creds = loadCredentials(env, home);
+    this.renewed = false;
+    this.dead = false;
+  }
+
+  async token({ force = false } = {}) {
+    if (this.dead || !bearerFor(this.creds, this.mcpUrl)) return undefined;
+    if (!force && !isExpiring(this.creds)) return this.creds.access_token;
+    if (this.renewed) {
+      if (force) this.dead = true;
+      return force ? undefined : this.creds.access_token;
+    }
+    this.renewed = true;
+    const latest = loadCredentials(this.env, this.home);
+    if (latest && bearerFor(latest, this.mcpUrl) && latest.access_token !== this.creds.access_token && !isExpiring(latest)) {
+      this.creds = latest;
+      return latest.access_token;
+    }
+    if (latest && bearerFor(latest, this.mcpUrl)) this.creds = latest;
+    try {
+      const next = await withTimeout(this.timeout, (signal) => refresh(this.creds, { fetchImpl: this.fetchImpl, signal }));
+      saveCredentials(next, this.env, this.home);
+      this.creds = next;
+      return next.access_token;
+    } catch (err) {
+      if (err instanceof AuthError && err.invalidGrant) {
+        this.dead = true;
+        return undefined;
+      }
+      throw err;
+    }
+  }
+}
+
+async function runLogin({ parsed, mcpUrl, env, home, fetchImpl, stdout, stderr, io }) {
+  const opts = dashboardOptions(parsed);
+  const port = opts.port === undefined ? 0 : Number(opts.port);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError('--port must be a port number (1-65535).');
+  let open;
+  if (!opts.noOpen) open = io.openUrl || (await import('./tui/video.mjs')).openExternal;
+  const previous = loadCredentials(env, home);
+  const controller = new AbortController();
+  // The sign-in waits for a person, so it gets its own deadline rather than
+  // the per-request --timeout.
+  const timer = setTimeout(() => controller.abort(), LOGIN_TIMEOUT_MS + 60_000);
+  try {
+    const creds = await login({
+      fetchImpl,
+      mcpUrl,
+      port,
+      open,
+      stderr,
+      signal: controller.signal,
+      ...(io.loginOverrides || {}),
+    });
+    saveCredentials(creds, env, home);
+    if (previous && previous.refresh_token !== creds.refresh_token) {
+      await revoke(previous, { fetchImpl }).catch(() => false);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  stdout('Signed in to World Monitor. Data commands now use this account; --api-key or WORLDMONITOR_API_KEY still take precedence.\n');
+  stdout('A free account covers some data tools with a small daily allowance. Check it with `worldmonitor call get_mcp_allowance`.\n');
+  return 0;
+}
+
+async function runLogout({ env, home, fetchImpl, stdout, timeout }) {
+  const creds = loadCredentials(env, home);
+  if (!creds) {
+    stdout('Not signed in.\n');
+    return 0;
+  }
+  let revoked = false;
+  try {
+    revoked = await withTimeout(timeout, (signal) => revoke(creds, { fetchImpl, signal }));
+  } catch {
+    revoked = false;
+  }
+  deleteCredentials(env, home);
+  stdout(revoked
+    ? 'Signed out. The sign-in was revoked and removed from this machine.\n'
+    : 'Signed out on this machine. The server could not confirm the revocation; the sign-in stops working when it expires.\n');
+  return 0;
 }
 
 export default run;

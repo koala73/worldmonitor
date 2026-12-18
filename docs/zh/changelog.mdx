@@ -10,6 +10,7 @@ World Monitor 的所有重要变更均记录于此。通过 [RSS](https://www.wo
 
 ### 新增
 
+- **`worldmonitor login`：CLI 可用你的 World Monitor 账户登录**（npm `worldmonitor` 0.2.3）。`worldmonitor login` 会在浏览器中通过 OAuth 打开 World Monitor 登录，与 Claude 等 MCP 客户端的连接方式相同，之后数据命令都会使用该账户。免费账户可在每日免费额度内使用免费账户工具，例如 `markets`、`conflicts` 和 `news`，因此试用 CLI 不再需要付费 API 密钥。登录信息保存在 `~/.config/worldmonitor/credentials.json`，仅当前用户可读，会自动续期，且只发送到默认的 MCP 端点。`worldmonitor logout` 会撤销登录。API 密钥仍然优先。`--no-open` 和 `--port` 让你可以通过 `ssh -L` 在远程机器上登录。
 - **新价格数据源：日本每周零售油价**（#12569）：油价面板新增日本一行，显示全国普通汽油和柴油价格（美元/升），由经济产业省资源能源厅（ANRE）每周加油站现金价格调查换算而来。该数据源还存储高辛烷值汽油以及各都道府县和经济产业局均价（日元/升），以及店头和配送煤油价格（日元/18升），这些价格不在面板中显示。调查结果以公共数据许可 1.0 发布。
 - **新价格数据源：泰国曼谷零售油价**（#12061）：油价面板新增泰国一行，显示 Gasohol 95 E10 和柴油价格（美元/升），由泰国能源政策与规划办公室（EPPO）每日价格结构工作簿中的曼谷零售参考价换算而来。该数据源还存储工作簿中的 Gasohol 91、E20、E85、高级汽油和 B20 价格（泰铢/升）以及液化石油气价格（泰铢/千克），这些价格不在面板中显示。
 - **AI 数据中心地图图层：新增 Epoch AI Frontier 园区，每个园区按电力大小显示为圆圈**（所有用户免费）：该图层加入 Epoch AI Frontier Data Centers 数据集中的 AI 园区，每个园区现在显示为紫色圆圈，面积按同一比例反映设施电力，因此吉瓦级园区在任何缩放级别都显示为最大的圆圈，不再是大小相同的方块和计数气泡。未报告电力的园区按 GPU 数量估算大小。3D 地球仪绘制相同的圆圈；SVG 地图仅为 GPU 或 H100 等效数量至少 10,000 的园区绘制圆圈。
@@ -32,7 +33,7 @@ World Monitor 的所有重要变更均记录于此。通过 [RSS](https://www.wo
 
 ### 修复
 
-- **数据命令被拒绝时，CLI 会提示传入 API 密钥**（#12672，npm `worldmonitor` 0.2.3）。此前不带密钥运行 `worldmonitor markets` 会直接打印 MCP 服务器的拒绝信息，其中说要通过 OAuth 登录、免费账户即可使用。CLI 无法通过 OAuth 登录，这条建议无从执行。现在 CLI 会打印一条简短提示，说明哪个工具需要密钥以及如何传入，并列出无需密钥即可使用的命令（`worldmonitor tools`、`worldmonitor call get_sources`）。密钥被拒绝时，会打印服务器给出的原因，并列出应检查密钥的位置。
+- **数据命令被拒绝时，CLI 会提示传入 API 密钥**（#12672，npm `worldmonitor` 0.2.3）。此前不带密钥运行 `worldmonitor markets` 会直接打印 MCP 服务器的拒绝信息，其中说要通过 OAuth 登录、免费账户即可使用。CLI 当时无法通过 OAuth 登录，这条建议无从执行。现在 CLI 会打印一条简短提示，说明哪个工具需要登录，以及如何用 `worldmonitor login` 登录或传入密钥，并列出无需密钥即可使用的命令（`worldmonitor tools`、`worldmonitor call get_sources`）。密钥被拒绝时，会打印服务器给出的原因，并列出应检查密钥的位置。
 - 注册时关注国家会为你的已验证邮箱安排免费的每周更新。退订邮件后，你关注的国家仍保留在关注列表中。
 - 新账户会再次看到首日页面，可在其中关注国家或专题。该页面不再提供每日简报试用；试用在注册 48 小时后开放。选择 **Continue with free account**（继续使用免费账户）可跳过该页面。
 

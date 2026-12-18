@@ -98,8 +98,10 @@ CLI never runs a dev server from the current directory. Flags:
 # Discover every tool — public, no key needed
 worldmonitor tools
 
-# All data commands except `call get_sources` need a subscription API key
-# (get one at https://worldmonitor.app/pro)
+# All data commands except `call get_sources` need an account: sign in
+# with your browser (a free account covers the free-account tools)...
+worldmonitor login
+# ...or use an API key (https://worldmonitor.app/pro), which takes precedence
 export WORLDMONITOR_API_KEY=wm_xxxxxxxx
 
 worldmonitor world                       # live global situation brief
@@ -112,12 +114,23 @@ worldmonitor call get_cyber_threats --min_severity 7
 
 ## Commands
 
+Account:
+
+- `login` — sign in with your browser over OAuth. A free account covers the
+  free-account tools (`markets`, `conflicts`, `news`, `disasters`, `cyber`,
+  and more) within the free daily allowance. The sign-in is saved to
+  `~/.config/worldmonitor/credentials.json` (mode 0600), renewed on its own,
+  and sent only to the default MCP endpoint. `--no-open` prints the link
+  instead of opening a browser; with `--port <n>`, forward that port over
+  `ssh -L <n>:127.0.0.1:<n>` to sign in on a remote machine.
+- `logout` — revoke the sign-in and delete it from this machine
+
 Dashboard:
 
 - `tui` (or no command on a terminal) — interactive terminal dashboard
 - `web` — the original web dashboard (dev server in a checkout, hosted otherwise)
 
-Data commands map to MCP `tools/call`. `call get_sources` is the sole credential-free, daily-quota-free data call; its anonymous path has a separate fail-closed ceiling of 10 calls/minute/IP. Every other data command requires `--api-key`:
+Data commands map to MCP `tools/call`. `call get_sources` is the sole credential-free, daily-quota-free data call; its anonymous path has a separate fail-closed ceiling of 10 calls/minute/IP. Every other data command needs `worldmonitor login` or `--api-key`:
 
 - `world` — live global situation brief
 - `country <ISO>` — AI strategic brief for a country (ISO 3166-1 alpha-2)
@@ -167,8 +180,10 @@ See the [JMESPath guide](https://worldmonitor.app/docs/mcp-jmespath) for worked 
 - `--timeout <ms>` — request timeout (default 30000)
 - `--theme <id>`, `--no-anim`, `--fps <n>` — dashboard only; other commands
   pass them to the API as parameters
-- `--hosted`, `--port <n>`, `--no-open`, `--url <url>` — `web` only; other
-  commands pass them to the API as parameters
+- `--hosted`, `--url <url>` — `web` only; other commands pass them to the API
+  as parameters
+- `--port <n>`, `--no-open` — `web` and `login` only; other commands pass them
+  to the API as parameters
 - `--raw` — print the response body verbatim; on a terminal, control
   characters print as `\uXXXX` escapes
 - `--compact` — print single-line JSON
