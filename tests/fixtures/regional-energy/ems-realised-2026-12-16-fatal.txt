@@ -1,0 +1,9 @@
+<br />
+<b>Warning</b>:  mysqli_fetch_assoc() expects parameter 1 to be mysqli_result, object given in <b>/var/www/tr/balanceareaprofile/dload/get_results.php</b> on line <b>15</b><br />
+<br />
+<b>Warning</b>:  mysqli_free_result() expects parameter 1 to be mysqli_result, object given in <b>/var/www/tr/balanceareaprofile/dload/get_results.php</b> on line <b>19</b><br />
+<br />
+<b>Fatal error</b>:  Uncaught Error: Call to undefined method PDO::close() in /var/www/tr/balanceareaprofile/dload/get_results.php:20
+Stack trace:
+#0 {main}
+  thrown in <b>/var/www/tr/balanceareaprofile/dload/get_results.php</b> on line <b>20</b><br />

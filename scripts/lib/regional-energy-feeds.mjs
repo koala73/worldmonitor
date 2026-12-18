@@ -615,9 +615,33 @@ export function parseEmsLive(payload, day) {
     }
     previous = hour;
     const start = wallClockUtc(day, previous * 60);
-    if (start !== null) points.push(observation('demand', new Date(start).toISOString(), gridMw(row.value, 'EMS'), 'MW', 'provisional'));
+    // Validated before the timestamp guard: a damaged value in the hour a DST
+    // change repeats is still a changed response, even though that hour is dropped.
+    const mw = gridMw(row.value, 'EMS');
+    if (start !== null) points.push(observation('demand', new Date(start).toISOString(), mw, 'MW', 'provisional'));
   });
   return points;
+}
+
+// The PHP fatal error dload/get_results.php has answered with since
+// 2026-12-16 ("Call to undefined method PDO::close()"), for every day.
+export const isEmsCrashPage = body => /<b>Fatal error<\/b>:\s+Uncaught Error/.test(String(body));
+
+// A past day read from the live endpoint: [realised S01..S24, signed row]. The
+// first row equals the realised row dload publishes (see the fixture README),
+// so it stands in while dload is down. null, or the day still served as
+// today's DATUMVREME rows, gives no consolidated day; any other shape is a
+// changed response and fails rather than silently dropping the realised day.
+export function parseEmsConsolidated(payload, day) {
+  if (payload === null) return [];
+  if (Array.isArray(payload) && payload.length > 0 && payload.every(row => typeof row?.DATUMVREME === 'string')) {
+    parseEmsLive(payload, day); // validates the rows; a damaged day fails instead of being skipped
+    return [];
+  }
+  if (!(Array.isArray(payload) && payload.length === 2 && payload.every(isEmsHourRow))) {
+    throw new Error(`Changed EMS consolidated load: ${JSON.stringify(payload)?.slice(0, 200)}`);
+  }
+  return parseEmsRealised([null, [payload[0]]], day);
 }
 
 // Realised hourly load ("Остварена потрошња"), consolidated about two days
@@ -628,9 +652,12 @@ export function parseEmsRealised(payload, day) {
   if (realised === undefined || realised === null) return [];
   const keys = Array.from({ length: 24 }, (_, i) => `S${pad2(i + 1)}`);
   if (typeof realised !== 'object' || Object.keys(realised).join() !== keys.join()) throw new Error('Changed EMS realised load row');
+  // Validated before the DST guard: a damaged value on a 23- or 25-hour day is
+  // still a changed response, even though that day is not published.
+  const values = keys.map(key => gridMw(realised[key], 'EMS'));
   const start = localDayStart(day);
   if (start === null) return [];
-  return keys.map((key, i) => observation('demand', hourStart(start, i), gridMw(realised[key], 'EMS'), 'MW'));
+  return values.map((value, i) => observation('demand', hourStart(start, i), value, 'MW'));
 }
 
 // NOS BiH: the production page's table, returned inside JSON by WordPress AJAX.
