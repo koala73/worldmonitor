@@ -391,3 +391,19 @@ it('logs a large body before parsing it and a slow parse after it', async t => {
   large.settle('updated');
   trace.finish(200);
 });
+
+it('names the slowest parse even when every parse took under a millisecond', async t => {
+  const { ctx, lines, advance } = refreshLines(t);
+  const trace = new DigestLifecycle(ctx);
+  const first = trace.beginRefresh('first.example');
+  const second = trace.beginRefresh('second.example');
+  first.mark('parse', 300);
+  first.mark('write');
+  second.mark('parse', 900);
+  second.mark('write');
+  advance(1_000);
+  assert.deepEqual(lines[0].parsed, { count: 2, chars: 1_200, slowest: ['second.example', 900, 0] });
+  first.settle('updated');
+  second.settle('updated');
+  trace.finish(200);
+});

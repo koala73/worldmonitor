@@ -176,7 +176,7 @@ export class DigestLifecycle implements GatewayCtx {
       const ms = now - since;
       ticker.parsed++;
       ticker.parsedChars += cursor.chars;
-      if (ms >= (ticker.slowest?.[2] ?? 1)) ticker.slowest = [cursor.host ?? 'unknown', cursor.chars, ms];
+      if (ticker.slowest === undefined || ms >= ticker.slowest[2]) ticker.slowest = [cursor.host ?? 'unknown', cursor.chars, ms];
       if (ms >= SLOW_PARSE_MS) logRefresh({ event: 'slow_parse', host: cursor.host, chars: cursor.chars, ms });
     };
     return {
