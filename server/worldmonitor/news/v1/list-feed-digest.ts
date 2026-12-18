@@ -1320,9 +1320,13 @@ function storedFeed(entry: ParseResult) {
   return process.env.RSS_FEED_COMPRESSION === '1' ? encodeFeedEntry(entry) : entry;
 }
 
-async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: number): Promise<void> {
-  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !isRedisConfigured()) return;
+function retentionSource(feedUrl: string) {
   const spec = getEuPublicSafetySourceByUrl(feedUrl);
+  return spec && process.env.LOCAL_API_MODE !== 'tauri-sidecar' && isRedisConfigured() ? spec : undefined;
+}
+
+async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: number): Promise<void> {
+  const spec = retentionSource(feedUrl);
   if (!spec) return;
   try {
     const parsed = parseFeedReportsForRetention(xml, spec, {
@@ -1682,9 +1686,9 @@ async function withRefreshSlot<T>(
   queueWaitMs = FEED_REFRESH_QUEUE_WAIT_MS,
   ready?: Promise<void>,
 ): Promise<T | undefined> {
-  let queuedUntil: number | undefined;
+  let deadline: { wall: number; elapsed: number } | undefined;
   if (ready || refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
-    queuedUntil = Date.now() + queueWaitMs;
+    deadline = { wall: Date.now() + queueWaitMs, elapsed: performance.now() + queueWaitMs };
     const acquired = await new Promise<boolean>((resolve) => {
       // Keep a single relative timer across both waits. Recomputing the
       // remaining time at dispatch completion can extend it on clock rollback.
@@ -1718,7 +1722,8 @@ async function withRefreshSlot<T>(
   try {
     // A busy worker can hand off a slot before the expiry timer fires.
     // Return through finally so the next waiter still gets the slot.
-    if (queuedUntil !== undefined && Date.now() >= queuedUntil) return undefined;
+    // The elapsed clock also catches a wall-clock rollback during that race.
+    if (deadline && (Date.now() >= deadline.wall || performance.now() >= deadline.elapsed)) return undefined;
     return await task();
   } finally {
     const next = refreshQueue.shift();
@@ -1771,7 +1776,9 @@ function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseRes
   // A 304 writes this snapshot back. Copy before the build labels items in place (#12282).
   const snapshot = structuredClone(cached);
   const entry: ScheduledRefresh = { until: now + FEED_REFRESH_QUEUE_WAIT_MS };
-  const ready = ctx instanceof DigestLifecycle ? new Promise<void>(resolve => {
+  // Retention reads the uncapped feed. A report can leave it before dispatch
+  // finishes, so keep those sources on the original slot and lock path.
+  const ready = ctx instanceof DigestLifecycle && !retentionSource(feed.url) ? new Promise<void>(resolve => {
     entry.release = resolve;
     void ctx.gatewayFinished.then(resolve);
   }) : undefined;

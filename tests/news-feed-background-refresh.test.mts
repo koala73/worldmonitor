@@ -812,6 +812,22 @@ describe('background refresh slots (#12439)', () => {
     });
   }
 
+  it('rejects a late gateway handoff when the wall clock rolls back and the timer is delayed', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let wall = Date.now();
+    let elapsed = 0;
+    t.mock.method(Date, 'now', () => wall);
+    t.mock.method(performance, 'now', () => elapsed);
+    let ran = false;
+    const gateway = Promise.withResolvers<void>();
+    const refresh = withRefreshSlot(async () => { ran = true; }, 60_000, gateway.promise);
+    elapsed += 60_001;
+    wall += 50_001;
+    gateway.resolve();
+    await refresh;
+    assert.equal(ran, false);
+  });
+
   for (const finish of [true, false]) {
     it(`expires a deferred refresh when the gateway ${finish ? 'finishes late' : 'never finishes'}`, async t => {
       t.mock.timers.enable({ apis: ['setTimeout'] });

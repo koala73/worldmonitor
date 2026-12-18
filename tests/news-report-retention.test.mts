@@ -979,6 +979,7 @@ describe('Report retention hardening regression suite', () => {
     const { fetchAndParseRss } = await import('../server/worldmonitor/news/v1/list-feed-digest.ts');
     const env = process.env;
     process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.capture.invalid', UPSTASH_REDIS_REST_TOKEN: 'test' };
+    delete process.env.RSS_FEED_COMPRESSION;
     delete process.env.LOCAL_API_MODE;
     __resetRevocationMemoForTest();
     t.after(() => { process.env = env; __resetRevocationMemoForTest(); });
@@ -1025,6 +1026,28 @@ describe('Report retention hardening regression suite', () => {
     assert.equal(retainedByField.size, 8);
     for (const json of retainedByField.values()) {
       assert.equal(JSON.parse(json).retainedFrom, 'beyond-feed-cap');
+    }
+
+    // A due cache hit must capture short-lived reports even if dispatch stalls.
+    const { DigestLifecycle } = await import('../server/worldmonitor/news/v1/digest-lifecycle.ts');
+    const key = rssFeedCacheKey('full', feed.url);
+    const cached = JSON.parse(redis.redis.get(key)!);
+    redis.redis.set(key, JSON.stringify({ ...cached, fetchedAt: now - 600_000 }));
+    retainedByField.clear();
+    waitUntilTasks.length = 0;
+    const ctx = new DigestLifecycle({ waitUntil(task) { waitUntilTasks.push(task); } });
+    try {
+      const hit = await runWithUsageScope(
+        { ctx, requestId: 'stalled', customerId: null, route: 'digest', tier: 0 },
+        () => fetchAndParseRss(feed, 'full', new AbortController().signal),
+      );
+      assert.equal(hit.fetchedAt, now - 600_000);
+      assert.equal(waitUntilTasks.length, 1);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.equal(retainedByField.size, 8, 'refresh must retain beyond-cap reports before dispatch finishes');
+    } finally {
+      ctx.finish(200);
+      await Promise.all(waitUntilTasks);
     }
 
     // Background probe call ({ awaitRetention: true }): awaits retention inline with zero nested waitUntil
