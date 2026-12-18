@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { fetchRegionalEnergyFeed } from '../scripts/_regional-energy-source.mjs';
 import feeds from '../scripts/shared/regional-energy-feeds.json' with { type: 'json' };
 import {
-  localDay, localDayStart, wallClockUtc, emsJson, emsLiveUrl, emsRealisedUrl, parseEmsLive, parseEmsRealised,
+  localDay, localDayStart, wallClockUtc, emsJson, emsLiveUrl, emsRealisedUrl, parseEmsLive, parseEmsRealised, parseEmsConsolidated,
   NOSBIH_AJAX_URL, nosbihForm, parseNosbih, MEPSO_HOME_URL, discoverMepsoPdfs, parseMepso,
 } from '../scripts/lib/regional-energy-feeds.mjs';
 
@@ -276,6 +276,16 @@ describe('Balkan grid feeds through the regional source', () => {
     assert.equal(data.observations.filter(p => p.area === 'provisional').length, 3);
     assert.equal(data.observations.filter(p => p.area === '').length, 8);
     assert.equal(data.observedAt, '2026-11-26T01:00:00.000Z');
+  });
+
+  it('EMS rejects a consolidated live day whose shape changed', () => {
+    const consolidated = emsJson(raw('ems-live-2026-11-24-consolidated.json'));
+    const { S24, ...short } = consolidated[0];
+    assert.throws(() => parseEmsConsolidated([short, consolidated[1]], '2026-11-24'), /Changed EMS (consolidated|realised) load/);
+    assert.throws(() => parseEmsConsolidated([consolidated[0]], '2026-11-24'), /Changed EMS consolidated load/);
+    assert.equal(parseEmsConsolidated(consolidated, '2026-11-24').length, 24);
+    assert.deepEqual(parseEmsConsolidated(null, '2026-11-25'), [], 'no data for the day');
+    assert.deepEqual(parseEmsConsolidated(emsJson(raw('ems-live-2026-11-26.json')), '2026-11-26'), [], 'still served as today');
   });
 
   it('EMS still fails on a realised response it cannot read that is not the crash page', async () => {
