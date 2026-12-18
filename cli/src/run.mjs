@@ -182,7 +182,7 @@ export async function run(argv, io = {}) {
     if (command === 'login' || command === 'logout') {
       const mcpUrl = options.mcpUrl || config.mcpUrl || DEFAULT_MCP_URL;
       return command === 'login'
-        ? await runLogin({ parsed, mcpUrl, env, home, fetchImpl, stdout, stderr, io })
+        ? await runLogin({ parsed, mcpUrl, env, home, fetchImpl, stdout, stderr, io, timeout: options.timeout })
         : await runLogout({ env, home, fetchImpl, stdout, timeout: options.timeout });
     }
 
@@ -226,14 +226,27 @@ export async function run(argv, io = {}) {
 
     const keySent = Boolean(plan.headers[API_KEY_HEADER]);
     const session = keySent ? null : new LoginSession({ env, home, fetchImpl, mcpUrl: plan.url, timeout: options.timeout });
-    let token = session ? await session.token() : undefined;
+    // A renewal that fails for a transient reason (timeout, 5xx) fails a call
+    // that needs the sign-in, but a public call goes out without it and the
+    // saved sign-in is kept for later.
+    const renew = async (opts) => {
+      try {
+        return await session.token(opts);
+      } catch (err) {
+        if (!isPublicRpc(plan.rpc)) throw err;
+        return null;
+      }
+    };
+    let token = session ? await renew() : undefined;
     const withBearer = (t) => (t ? { ...plan.headers, authorization: `Bearer ${t}` } : plan.headers);
     let { res, value } = await send(withBearer(token));
     if (token && isAuthRefusal(res, value)) {
       // The access token may have been revoked, or rotated by another
       // process: renew once and retry.
-      token = await session.token({ force: true });
-      if (token) {
+      token = await renew({ force: true });
+      if (token === null) {
+        ({ res, value } = await send(plan.headers));
+      } else if (token) {
         ({ res, value } = await send(withBearer(token)));
         if (isAuthRefusal(res, value)) session.dead = true;
       } else {
@@ -307,7 +320,10 @@ class LoginSession {
     if (latest && bearerFor(latest, this.mcpUrl)) this.creds = latest;
     try {
       const next = await withTimeout(this.timeout, (signal) => refresh(this.creds, { fetchImpl: this.fetchImpl, signal }));
-      saveCredentials(next, this.env, this.home);
+      // Save only over the pair just renewed: a `login` or `logout` that
+      // finished meanwhile wins, and this process uses its pair for this call.
+      const onDisk = loadCredentials(this.env, this.home);
+      if (onDisk && onDisk.refresh_token === this.creds.refresh_token) saveCredentials(next, this.env, this.home);
       this.creds = next;
       return next.access_token;
     } catch (err) {
@@ -320,7 +336,7 @@ class LoginSession {
   }
 }
 
-async function runLogin({ parsed, mcpUrl, env, home, fetchImpl, stdout, stderr, io }) {
+async function runLogin({ parsed, mcpUrl, env, home, fetchImpl, stdout, stderr, io, timeout }) {
   const opts = dashboardOptions(parsed);
   const port = opts.port === undefined ? 0 : Number(opts.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError('--port must be a port number (1-65535).');
@@ -343,7 +359,8 @@ async function runLogin({ parsed, mcpUrl, env, home, fetchImpl, stdout, stderr, 
     });
     saveCredentials(creds, env, home);
     if (previous && previous.refresh_token !== creds.refresh_token) {
-      await revoke(previous, { fetchImpl }).catch(() => false);
+      // Best effort, bounded like logout: the new sign-in is already saved.
+      await withTimeout(timeout, (signal) => revoke(previous, { fetchImpl, signal })).catch(() => false);
     }
   } finally {
     clearTimeout(timer);

@@ -315,6 +315,36 @@ describe('run with a stored sign-in', () => {
     });
   }
 
+  it('does not overwrite a sign-in another process saved while this one renewed', async () => {
+    const home = tempHome();
+    saveCredentials(creds({ expires_at: 0 }), {}, home);
+    const { fetchImpl } = fakeServer({
+      '/oauth/token': () => {
+        // `worldmonitor login` as another account finishes mid-renewal.
+        saveCredentials(creds({ client_id: 'client-new', access_token: 'access-new', refresh_token: 'refresh-new' }), {}, home);
+        return response(200, { access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 3600 });
+      },
+      '/mcp': () => rpcResult({ ok: 1 }),
+    });
+    assert.equal(await run(['markets'], { ...collect(home), fetch: fetchImpl }), 0);
+    assert.equal(loadCredentials({}, home).refresh_token, 'refresh-new');
+  });
+
+  it('keeps public calls working when renewal fails for a transient reason', async () => {
+    const home = tempHome();
+    saveCredentials(creds({ expires_at: 0 }), {}, home);
+    const before = readFileSync(credentialsPath({}, home), 'utf8');
+    const { fetchImpl, calls } = fakeServer({
+      '/oauth/token': () => response(503, { error: 'temporarily_unavailable' }),
+      '/mcp': () => rpcResult({ tools: [] }),
+    });
+    const io = collect(home);
+    assert.equal(await run(['tools'], { ...io, fetch: fetchImpl }), 0);
+    assert.deepEqual(JSON.parse(io.out), { tools: [] });
+    assert.equal(calls.at(-1).headers.authorization, undefined);
+    assert.equal(readFileSync(credentialsPath({}, home), 'utf8'), before);
+  });
+
   it('uses a pair another process saved instead of replaying the rotated refresh token', async () => {
     const home = tempHome();
     saveCredentials(creds(), {}, home);
@@ -360,6 +390,37 @@ describe('login and logout commands', () => {
     assert.equal(loadCredentials({}, home).access_token, 'access-2');
     const revoked = calls.filter((c) => c.path === '/oauth/revoke').map((c) => [c.body.token, c.body.client_id]);
     assert.deepEqual(revoked, [['old-r', 'old-client'], ['old-a', 'old-client']]);
+  });
+
+  it('login does not wait on a stalled revocation of the sign-in it replaces', async () => {
+    const home = tempHome();
+    saveCredentials(creds({ access_token: 'old-a', refresh_token: 'old-r' }), {}, home);
+    const { fetchImpl: base } = fakeServer({
+      '/.well-known/oauth-authorization-server': () => response(200, META),
+      '/oauth/register': () => response(201, { client_id: 'client-2' }),
+      '/oauth/token': () => response(200, { access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 3600 }),
+    });
+    const fetchImpl = (url, init = {}) => (new URL(url).pathname === '/oauth/revoke'
+      ? new Promise((_, reject) => {
+        // Like fetch: an aborted signal rejects at once, and an abort later
+        // rejects the pending request.
+        if (init.signal?.aborted) reject(init.signal.reason);
+        init.signal?.addEventListener('abort', () => reject(init.signal.reason));
+      })
+      : base(url, init));
+    const openUrl = (href) => {
+      const q = new URL(href).searchParams;
+      const redirect = new URL(q.get('redirect_uri'));
+      redirect.searchParams.set('code', 'c');
+      redirect.searchParams.set('state', q.get('state'));
+      setImmediate(() => fetch(redirect).then((r) => r.text()));
+      return { ok: true };
+    };
+    const io = collect(home);
+    const started = Date.now();
+    assert.equal(await run(['login', '--timeout', '200'], { ...io, fetch: fetchImpl, openUrl }), 0);
+    assert.ok(Date.now() - started < 3000);
+    assert.equal(loadCredentials({}, home).access_token, 'access-2');
   });
 
   it('logout revokes both tokens and removes the file', async () => {

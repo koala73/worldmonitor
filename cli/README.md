@@ -101,7 +101,7 @@ worldmonitor tools
 # All data commands except `call get_sources` need an account: sign in
 # with your browser (a free account covers the free-account tools)...
 worldmonitor login
-# ...or use an API key (https://worldmonitor.app/pro), which takes precedence
+# ...or use an API key (https://www.worldmonitor.app/pro), which takes precedence
 export WORLDMONITOR_API_KEY=wm_xxxxxxxx
 
 worldmonitor markets --asset_class crypto
