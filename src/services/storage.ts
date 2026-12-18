@@ -140,6 +140,8 @@ async function withTransaction<T>(
         } else {
           tx.oncomplete = () => resolve(undefined as T);
           tx.onerror = () => reject(tx.error);
+          // A commit-time failure (QuotaExceededError) fires only `abort`.
+          tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
         }
       });
     } catch (err: unknown) {

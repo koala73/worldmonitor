@@ -228,3 +228,105 @@ describe('baseline read-modify-write on a healthy connection', () => {
     assert.equal(puts.length, 1);
   });
 });
+
+// A readwrite transaction that fails at commit (QuotaExceededError, a
+// browser-initiated close) fires only `abort`, never `error` or `complete`.
+// updateBaseline then never settled, and neither did the news load awaiting
+// it, which holds the `news` latch and the premium-brief wait (#12681).
+describe('baseline write transaction aborted at commit', () => {
+  it('updateBaseline rejects instead of hanging', async () => {
+    const store = {
+      get() {
+        const request: FakeRequest = { onsuccess: null, onerror: null, onupgradeneeded: null };
+        queueMicrotask(() => { request.onsuccess?.(); });
+        return request;
+      },
+      put() {
+        return { onsuccess: null, onerror: null, onupgradeneeded: null };
+      },
+    };
+    const fakeDb = {
+      onclose: null,
+      objectStoreNames: { contains: () => true },
+      transaction(_name: string, mode: string) {
+        const tx = {
+          oncomplete: null as null | (() => void),
+          onerror: null as null | (() => void),
+          onabort: null as null | (() => void),
+          error: null as DOMException | null,
+          objectStore: () => store,
+        };
+        queueMicrotask(() => {
+          if (mode === 'readwrite') {
+            tx.error = new DOMException('quota exceeded', 'QuotaExceededError');
+            tx.onabort?.();
+          } else {
+            tx.oncomplete?.();
+          }
+        });
+        return tx;
+      },
+    };
+    installIndexedDB(() => {
+      const request: FakeRequest = { onsuccess: null, onerror: null, onupgradeneeded: null };
+      queueMicrotask(() => { request.result = fakeDb; request.onsuccess?.(); });
+      return request;
+    });
+    const storage = await freshStorage();
+    const hung = Symbol('hung');
+    const outcome = await Promise.race([
+      storage.updateBaseline('news:intel', 3).then(() => 'resolved', (err: unknown) => err),
+      new Promise((resolve) => setTimeout(() => resolve(hung), 500)),
+    ]);
+    assert.notEqual(outcome, hung, 'an aborted write must settle');
+    assert.ok(outcome instanceof DOMException && outcome.name === 'QuotaExceededError', `expected the abort error, got ${String(outcome)}`);
+  });
+});
+
+// The persistent cache's IndexedDB writes had the same gap. A quota failure
+// arrives at commit as `abort`, so setPersistentCache hung instead of reaching
+// its isQuotaError branch, and the serialized digest persistence queue stalled
+// behind it.
+describe('persistent-cache write aborted at commit', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  afterEach(() => {
+    (globalThis as { window?: unknown }).window = originalWindow;
+  });
+
+  it('setPersistentCache settles when the IndexedDB transaction aborts', async () => {
+    const fakeDb = {
+      onclose: null,
+      objectStoreNames: { contains: () => true },
+      transaction() {
+        const tx = {
+          oncomplete: null as null | (() => void),
+          onerror: null as null | (() => void),
+          onabort: null as null | (() => void),
+          error: null as DOMException | null,
+          objectStore: () => ({ put: () => ({}) }),
+        };
+        queueMicrotask(() => {
+          tx.error = new DOMException('quota exceeded', 'QuotaExceededError');
+          tx.onabort?.();
+        });
+        return tx;
+      },
+    };
+    const indexedDB = {
+      open() {
+        const request: FakeRequest = { onsuccess: null, onerror: null, onupgradeneeded: null };
+        queueMicrotask(() => { request.result = fakeDb; request.onsuccess?.(); });
+        return request;
+      },
+    };
+    (globalThis as { indexedDB?: unknown }).indexedDB = indexedDB;
+    (globalThis as { window?: unknown }).window = { indexedDB };
+    const cache = await import(`../src/services/persistent-cache.ts?case=${Math.random()}`);
+    const hung = Symbol('hung');
+    const outcome = await Promise.race([
+      cache.setPersistentCache('digest:last-good', { items: [] }).then(() => 'settled', () => 'settled'),
+      new Promise((resolve) => setTimeout(() => resolve(hung), 500)),
+    ]);
+    assert.equal(outcome, 'settled', 'an aborted cache write must settle');
+  });
+});
