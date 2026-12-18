@@ -385,6 +385,25 @@ describe('run with a stored sign-in', () => {
     assert.match(io.err, /^Note: could not renew your World Monitor sign-in \(Renewing your sign-in failed \(temporarily_unavailable\)\); sent this request without it\.\n$/);
   });
 
+  it('never switches to a different sign-in another process saved mid-command', async () => {
+    const home = tempHome();
+    saveCredentials(creds(), {}, home);
+    const { fetchImpl, calls } = fakeServer({
+      '/oauth/token': () => response(400, { error: 'invalid_grant' }),
+      '/mcp': () => {
+        // `worldmonitor login` as another account finishes while this runs.
+        saveCredentials(creds({ client_id: 'client-b', access_token: 'access-b', refresh_token: 'refresh-b' }), {}, home);
+        return rpcAuthError();
+      },
+    });
+    const io = collect(home);
+    assert.equal(await run(['markets'], { ...io, fetch: fetchImpl }), 1);
+    assert.equal(calls.some((c) => c.headers.authorization === 'Bearer access-b'), false);
+    assert.equal(calls.find((c) => c.path === '/oauth/token').body.client_id, 'client-1');
+    assert.equal(io.err, `${LOGIN_EXPIRED_MESSAGE}\n`);
+    assert.equal(loadCredentials({}, home).refresh_token, 'refresh-b');
+  });
+
   it('uses a pair another process saved instead of replaying the rotated refresh token', async () => {
     const home = tempHome();
     saveCredentials(creds(), {}, home);
@@ -461,6 +480,48 @@ describe('login and logout commands', () => {
     assert.equal(await run(['login', '--timeout', '200'], { ...io, fetch: fetchImpl, openUrl }), 0);
     assert.ok(Date.now() - started < 3000);
     assert.equal(loadCredentials({}, home).access_token, 'access-2');
+  });
+
+  it('login revokes the sign-in its save displaced, not the one it started from', async () => {
+    const home = tempHome();
+    saveCredentials(creds({ access_token: 'old-a', refresh_token: 'old-r', client_id: 'old-client' }), {}, home);
+    const { fetchImpl, calls } = fakeServer({
+      '/.well-known/oauth-authorization-server': () => response(200, META),
+      '/oauth/register': () => response(201, { client_id: 'client-2' }),
+      '/oauth/token': () => {
+        // Another `worldmonitor login` finished while this one waited for consent.
+        saveCredentials(creds({ access_token: 'mid-a', refresh_token: 'mid-r', client_id: 'mid-client' }), {}, home);
+        return response(200, { access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 3600 });
+      },
+      '/oauth/revoke': () => response(200, {}),
+    });
+    const openUrl = (href) => {
+      const q = new URL(href).searchParams;
+      const redirect = new URL(q.get('redirect_uri'));
+      redirect.searchParams.set('code', 'c');
+      redirect.searchParams.set('state', q.get('state'));
+      setImmediate(() => fetch(redirect).then((r) => r.text()));
+      return { ok: true };
+    };
+    assert.equal(await run(['login'], { ...collect(home), fetch: fetchImpl, openUrl }), 0);
+    assert.equal(loadCredentials({}, home).access_token, 'access-2');
+    const revoked = calls.filter((c) => c.path === '/oauth/revoke').map((c) => [c.body.token, c.body.client_id]);
+    assert.deepEqual(revoked, [['mid-r', 'mid-client'], ['mid-a', 'mid-client']]);
+  });
+
+  it('logout keeps a newer sign-in another process saved while it revoked', async () => {
+    const home = tempHome();
+    saveCredentials(creds(), {}, home);
+    const { fetchImpl } = fakeServer({
+      '/oauth/revoke': (call) => {
+        if (call.body.token === 'refresh-1') saveCredentials(creds({ client_id: 'client-b', access_token: 'access-b', refresh_token: 'refresh-b' }), {}, home);
+        return response(200, {});
+      },
+    });
+    const io = collect(home);
+    assert.equal(await run(['logout'], { ...io, fetch: fetchImpl }), 0);
+    assert.equal(loadCredentials({}, home).refresh_token, 'refresh-b');
+    assert.match(io.out, /newer sign-in/);
   });
 
   it('logout revokes both tokens and removes the file', async () => {

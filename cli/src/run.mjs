@@ -315,12 +315,15 @@ class LoginSession {
       return force ? undefined : this.creds.access_token;
     }
     this.renewed = true;
-    const latest = loadCredentials(this.env, this.home);
-    if (latest && bearerFor(latest, this.mcpUrl) && latest.access_token !== this.creds.access_token && !isExpiring(latest)) {
+    // Adopt a pair from the file only if it is the same sign-in (each
+    // `login` registers its own client), so a command never switches accounts.
+    const loaded = loadCredentials(this.env, this.home);
+    const latest = loaded && loaded.client_id === this.creds.client_id && bearerFor(loaded, this.mcpUrl) ? loaded : null;
+    if (latest && latest.access_token !== this.creds.access_token && !isExpiring(latest)) {
       this.creds = latest;
       return latest.access_token;
     }
-    if (latest && bearerFor(latest, this.mcpUrl)) this.creds = latest;
+    if (latest) this.creds = latest;
     try {
       const next = await withTimeout(this.timeout, (signal) => refresh(this.creds, { fetchImpl: this.fetchImpl, signal }));
       // Save only over the pair just renewed: a `login` or `logout` that
@@ -349,7 +352,6 @@ async function runLogin({ parsed, mcpUrl, env, home, fetchImpl, stdout, stderr, 
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError('--port must be a port number (1-65535).');
   let open;
   if (!opts.noOpen) open = io.openUrl || (await import('./tui/video.mjs')).openExternal;
-  const previous = loadCredentials(env, home);
   const controller = new AbortController();
   // The sign-in waits for a person, so it gets its own deadline rather than
   // the per-request --timeout.
@@ -364,10 +366,13 @@ async function runLogin({ parsed, mcpUrl, env, home, fetchImpl, stdout, stderr, 
       signal: controller.signal,
       ...(io.loginOverrides || {}),
     });
+    // Revoke the sign-in this save replaces, read just before it, not the one
+    // on disk before consent: another `login` may have finished meanwhile.
+    const displaced = loadCredentials(env, home);
     saveCredentials(creds, env, home);
-    if (previous && previous.refresh_token !== creds.refresh_token) {
+    if (displaced && displaced.refresh_token !== creds.refresh_token) {
       // Best effort, bounded like logout: the new sign-in is already saved.
-      await withTimeout(timeout, (signal) => revoke(previous, { fetchImpl, signal })).catch(() => false);
+      await withTimeout(timeout, (signal) => revoke(displaced, { fetchImpl, signal })).catch(() => false);
     }
   } finally {
     clearTimeout(timer);
@@ -388,6 +393,13 @@ async function runLogout({ env, home, fetchImpl, stdout, timeout }) {
     revoked = await withTimeout(timeout, (signal) => revoke(creds, { fetchImpl, signal }));
   } catch {
     revoked = false;
+  }
+  // Remove only the sign-in that was revoked: a `login` that finished while
+  // this waited saved a different one, which stays.
+  const current = loadCredentials(env, home);
+  if (current && current.client_id !== creds.client_id) {
+    stdout('Signed out of the previous sign-in. A newer sign-in saved while this ran was kept; run `worldmonitor logout` again to remove it.\n');
+    return 0;
   }
   deleteCredentials(env, home);
   stdout(revoked
