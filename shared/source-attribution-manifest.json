@@ -5820,7 +5820,7 @@
     {
       "host": "export.arxiv.org",
       "provider": "export.arxiv.org",
-      "kind": "feed+structured",
+      "kind": "structured",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit export.arxiv.org and link to the original feed publisher.",
@@ -5828,9 +5828,6 @@
       "references": [
         {
           "path": "scripts/seed-research.mjs"
-        },
-        {
-          "path": "scripts/shared/news-catalog.json"
         }
       ]
     },
@@ -12169,6 +12166,20 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit rss.art19.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "rss.arxiv.org",
+      "provider": "export.arxiv.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit rss.arxiv.org and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {

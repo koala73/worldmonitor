@@ -99,6 +99,12 @@ const publisherMetadataFeed = (provider) => ({
  * become a provider rename or regroup.
  */
 export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
+  'arxiv-export': Object.freeze({
+    provider: 'export.arxiv.org',
+    memberHosts: Object.freeze(['export.arxiv.org', 'rss.arxiv.org']),
+    reason: 'arXiv serves the same research archive through its export API and dedicated RSS host.',
+    reviewReference: 'arXiv cs.AI and cs.LG RSS migration review 2026-12-18',
+  }),
   cnn: Object.freeze({
     provider: 'CNN',
     memberHosts: Object.freeze(['cnn.com', 'www.cnn.com']),
@@ -339,6 +345,8 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
 });
 
 const PROVIDER_OVERRIDES = {
+  'export.arxiv.org': { provider: 'export.arxiv.org', identityGroup: 'arxiv-export' },
+  'rss.arxiv.org': { provider: 'export.arxiv.org', identityGroup: 'arxiv-export' },
   'catalogue.data.wa.gov.au': {
     license: "CC-BY-4.0 (FuelWatch Historic Fuel Prices dataset licence on catalogue.data.wa.gov.au, read 2026-11-26; the monthly CSVs are served from warsydprdstafuelwatch.blob.core.windows.net)",
     attribution: "Credit FuelWatch, Government of Western Australia, FuelWatch Historic Fuel Prices, and link to https://catalogue.data.wa.gov.au/dataset/fuelwatch-historic-fuel-prices; medians across stations and USD conversions are derived values.",
@@ -1461,6 +1469,7 @@ const PROVIDER_OVERRIDES = {
 // a provider-bearing override a separate, explicit lifecycle event instead of
 // something `--write` can silently normalize into the manifest.
 export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
+  // 2026-12-18: keep the existing arXiv export identity when moving RSS to its dedicated host.
   // 2026-11-29 (PR #11525): group Batch 2 direct www. vertical feed/sitemap
   // hosts with surviving apex Google News hosts (Arabian Business, Bloomberg,
   // Kitco; terms review unchanged).
@@ -1485,7 +1494,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // 2026-12-14 (#12533): add French/EU public safety and regional press feeds
   // (CERT-FR, DG ECHO / EU Civil Protection, ICI France Bleu, Ouest-France,
   // Sud Ouest, La Dépêche du Midi, Le Progrès, DNA, BFMTV Police-Justice).
-  sha256: '01f54c3e05415b489556b0bd04b96b747594abbabefbabaf09d3fb30ecd42c4b',
+  sha256: 'aa0db300df5e58d1b535b0546756788ab4497d73d4c5901457771c5b0b8804ec',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
