@@ -339,8 +339,12 @@ async function runSignalAggregator(
 
 const HYDRATION_TIER_ONE = new Set(['news', 'markets', 'intelligence']);
 
-/** The RefreshScheduler lane that calls `DataLoaderManager.refreshNews()`. */
-export const NEWS_REFRESH_LANE = 'news';
+/**
+ * The RefreshScheduler lane that calls `DataLoaderManager.refreshNews()`. Not
+ * `news`: that inFlight key belongs to newsHydrationTask, whose replay a lane
+ * holding it would strand (#12676).
+ */
+export const NEWS_REFRESH_LANE = 'newsRefresh';
 const HYDRATION_TIER_TWO = new Set([
   'natural',
   'firms',
@@ -2524,8 +2528,7 @@ export class DataLoaderManager implements AppModule {
    * The category set is what the load actually keys on, so re-run when it has
    * changed (tab switch, mission preset, panel toggle) and skip when it has not
    * (viewport entry, scroll, playback exit). Periodic refresh stays owned by
-   * RefreshScheduler's `news` loop at REFRESH_INTERVALS.feeds, which calls
-   * loadNews() directly and is unaffected by this gate.
+   * refreshNews() at REFRESH_INTERVALS.feeds, which is unaffected by this gate.
    */
   private shouldHydrateNews(forceAll: boolean): boolean {
     if (forceAll || this.loadedNewsSignature === null) return true;
@@ -2644,9 +2647,12 @@ export class DataLoaderManager implements AppModule {
     return generation === this.committedNewsGeneration && !servedStale;
   }
 
-  /** The scheduled news refresh. */
+  /**
+   * The scheduled news refresh. It shares newsHydrationTask's latch and replay
+   * with loadAllData, and skips the work-list gate, so it reloads every tick.
+   */
   refreshNews(): Promise<void> {
-    return this.loadNews();
+    return this.newsHydrationTask(false);
   }
 
   /**
