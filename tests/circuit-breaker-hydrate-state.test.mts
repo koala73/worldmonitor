@@ -200,4 +200,95 @@ describe('CircuitBreaker — hydratePersistentCache lastDataState (#6781 / audit
       clearAllCircuitBreakers();
     }
   });
+
+  it('clearCache() during an in-flight hydratePersistentCache does not repopulate the in-memory cache (#12677)', async () => {
+    const mod = await import(`${CIRCUIT_BREAKER_URL}?t=${Date.now()}-hydrate-clear-race`);
+    const { createCircuitBreaker, clearAllCircuitBreakers } = mod;
+    clearAllCircuitBreakers();
+
+    try {
+      const breakerName = 'Hydrate Clear Race Test';
+      const updatedAt = Date.now();
+      storage.setItem(
+        `worldmonitor-persistent-cache:breaker:${breakerName}`,
+        JSON.stringify({
+          key: `breaker:${breakerName}`,
+          updatedAt,
+          data: { value: 'stale-persisted' },
+        }),
+      );
+
+      const breaker = createCircuitBreaker({
+        name: breakerName,
+        cacheTtlMs: 60_000,
+        persistCache: true,
+      });
+
+      const pendingHydrate = (breaker as unknown as {
+        hydratePersistentCache: (cacheKey: string) => Promise<void>;
+      }).hydratePersistentCache('__default__');
+
+      breaker.clearCache();
+      await pendingHydrate;
+
+      assert.equal(
+        breaker.getCached(),
+        null,
+        'in-flight hydration must not repopulate the cache after clearCache()',
+      );
+    } finally {
+      clearAllCircuitBreakers();
+    }
+  });
+
+  it('clearCache() while execute() awaits persistent hydration prevents its live continuation from refilling cache (#12677)', async () => {
+    const mod = await import(`${CIRCUIT_BREAKER_URL}?t=${Date.now()}-execute-hydrate-clear-race`);
+    const { createCircuitBreaker, clearAllCircuitBreakers } = mod;
+    clearAllCircuitBreakers();
+
+    try {
+      const breakerName = 'Execute Hydrate Clear Race Test';
+      const persistStorageKey = `worldmonitor-persistent-cache:breaker:${breakerName}`;
+      storage.setItem(
+        persistStorageKey,
+        JSON.stringify({
+          key: `breaker:${breakerName}`,
+          updatedAt: Date.now(),
+          data: { value: 'stale-persisted' },
+        }),
+      );
+
+      const breaker = createCircuitBreaker<{ value: string }>({
+        name: breakerName,
+        cacheTtlMs: 60_000,
+        persistCache: true,
+      });
+
+      const pendingExecute = breaker.execute(
+        async () => ({ value: 'pre-clear-live' }),
+        { value: 'fallback' },
+      );
+
+      // Clear immediately while execute() is suspended awaiting hydratePersistentCache.
+      breaker.clearCache();
+
+      const result = await pendingExecute;
+      assert.deepEqual(result, { value: 'pre-clear-live' });
+      // Allow any fire-and-forget persistent cache microtasks to settle.
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      assert.equal(
+        breaker.getCached(),
+        null,
+        'execute() started before clearCache() must not cache its live continuation in memory',
+      );
+      assert.equal(
+        storage.getItem(persistStorageKey),
+        null,
+        'execute() started before clearCache() must not write its live continuation back to persistent storage',
+      );
+    } finally {
+      clearAllCircuitBreakers();
+    }
+  });
 });

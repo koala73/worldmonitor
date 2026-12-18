@@ -450,3 +450,138 @@ test('getCachedOrDefault honors the cache TTL', async () => {
     'an expired entry must not bypass the TTL through getCachedOrDefault',
   );
 });
+
+for (const clearMethod of ['clearCache', 'clearMemoryCache'] as const) {
+  test(`an in-flight live request during ${clearMethod}() does not repopulate the cleared cache (#12677)`, async () => {
+    clearAllCircuitBreakers();
+    const breaker = createCircuitBreaker<string[]>({
+      name: `state-contract-inflight-${clearMethod}`,
+      cacheTtlMs: 30 * 60 * 1000,
+      persistCache: false,
+    });
+
+    const held = createDeferred();
+    const inFlight = breaker.execute(async () => {
+      await held.promise;
+      return ['premium-row'];
+    }, []);
+
+    // Wait one microtask so the live fetch is in flight, then clear.
+    await sleep(0);
+    breaker[clearMethod]();
+
+    held.resolve();
+    assert.deepEqual(await inFlight, ['premium-row']);
+    assert.equal(breaker.getCached(), null, `${clearMethod}() must prevent the in-flight response from caching`);
+
+    let secondCalls = 0;
+    const next = await breaker.execute(async () => {
+      secondCalls += 1;
+      return ['free-row'];
+    }, []);
+    assert.equal(secondCalls, 1, 'the call after clear must run its own fetch instead of reading a stale cache hit');
+    assert.deepEqual(next, ['free-row']);
+  });
+
+  test(`an in-flight SWR background refresh during ${clearMethod}() does not repopulate the cleared cache (#12677)`, async () => {
+    clearAllCircuitBreakers();
+    const breaker = createCircuitBreaker<string[]>({
+      name: `state-contract-swr-inflight-${clearMethod}`,
+      cacheTtlMs: 40,
+      persistCache: false,
+    });
+
+    await breaker.execute(async () => ['initial'], []);
+    await sleep(50);
+
+    const held = createDeferred();
+    const staleHit = await breaker.execute(async () => {
+      await held.promise;
+      return ['pre-clear-refresh'];
+    }, []);
+    assert.deepEqual(staleHit, ['initial']);
+
+    breaker[clearMethod]();
+    held.resolve();
+    await sleep(10);
+
+    assert.equal(breaker.getCached(), null, `${clearMethod}() must block the in-flight SWR refresh from writing back`);
+
+    let nextCalls = 0;
+    const next = await breaker.execute(async () => {
+      nextCalls += 1;
+      return ['post-clear-live'];
+    }, []);
+    assert.equal(nextCalls, 1);
+    assert.deepEqual(next, ['post-clear-live']);
+  });
+}
+
+test('an invalidated SWR refresh with evictOnRefreshFailure does not evict a newer post-clear cache entry (#12677)', async () => {
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<string[]>({
+    name: 'state-contract-swr-evict-after-clear',
+    cacheTtlMs: 40,
+    persistCache: false,
+  });
+
+  const opts = {
+    shouldCache: (rows: string[]) => rows.length > 0,
+    evictOnRefreshFailure: true,
+  };
+  await breaker.execute(async () => ['initial'], [], opts);
+  await sleep(50);
+
+  const held = createDeferred();
+  await breaker.execute(async () => {
+    await held.promise;
+    return [];
+  }, [], opts);
+
+  breaker.clearCache();
+  await breaker.execute(async () => ['post-clear-fresh'], [], opts);
+  assert.deepEqual(breaker.getCached(), ['post-clear-fresh']);
+
+  held.resolve();
+  await sleep(10);
+  assert.deepEqual(
+    breaker.getCached(),
+    ['post-clear-fresh'],
+    'an abandoned SWR refresh returning non-cacheable data must not evict a newer post-clear entry',
+  );
+});
+
+test('single-key clearCache(key) blocks only that key in flight and protects a newer post-clear write (#12677)', async () => {
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<string>({
+    name: 'state-contract-keyed-clear-inflight',
+    cacheTtlMs: 60_000,
+    persistCache: false,
+  });
+
+  const heldA1 = createDeferred();
+  const heldB = createDeferred();
+  const reqA1 = breaker.execute(async () => {
+    await heldA1.promise;
+    return 'stale-A';
+  }, 'fallback', { cacheKey: 'A' });
+  const reqB = breaker.execute(async () => {
+    await heldB.promise;
+    return 'fresh-B';
+  }, 'fallback', { cacheKey: 'B' });
+
+  await sleep(0);
+  breaker.clearCache('A');
+
+  // A new post-clear request for A finishes before the abandoned pre-clear request.
+  const reqA2 = await breaker.execute(async () => 'post-clear-A', 'fallback', { cacheKey: 'A' });
+  assert.equal(reqA2, 'post-clear-A');
+
+  heldA1.resolve();
+  heldB.resolve();
+  assert.equal(await reqA1, 'stale-A');
+  assert.equal(await reqB, 'fresh-B');
+
+  assert.equal(breaker.getCached('A'), 'post-clear-A', 'pre-clear A must not overwrite post-clear A');
+  assert.equal(breaker.getCached('B'), 'fresh-B', 'unrelated key B must still cache');
+});

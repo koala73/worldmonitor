@@ -85,6 +85,10 @@ export class CircuitBreaker<T> {
   private recoveryProbeCacheKey: string | null = null;
   private recoveryProbeRequired = false;
   private recoveryProbeGeneration = 0;
+  private cacheClearSeq = 0;
+  private globalCacheClearSeq = 0;
+  private keyCacheClearSeq = new Map<string, number>();
+  private inFlightCacheOps = new Map<string, number>();
   private maxCacheEntries: number;
   private persistentStaleCeilingMs: number;
   private recoveryProbeTimeoutMs: number;
@@ -210,6 +214,44 @@ export class CircuitBreaker<T> {
     this.persistentLoadedKeys.delete(cacheKey);
   }
 
+  private retainCacheOperation(cacheKey: string): void {
+    this.inFlightCacheOps.set(cacheKey, (this.inFlightCacheOps.get(cacheKey) ?? 0) + 1);
+  }
+
+  private beginCacheOperation(cacheKey: string): number {
+    const startSeq = this.cacheClearSeq;
+    this.retainCacheOperation(cacheKey);
+    return startSeq;
+  }
+
+  private endCacheOperation(cacheKey: string): void {
+    const remaining = (this.inFlightCacheOps.get(cacheKey) ?? 1) - 1;
+    if (remaining <= 0) {
+      this.inFlightCacheOps.delete(cacheKey);
+      this.keyCacheClearSeq.delete(cacheKey);
+    } else {
+      this.inFlightCacheOps.set(cacheKey, remaining);
+    }
+  }
+
+  private invalidateCacheKeyOperations(cacheKey: string): void {
+    if (this.inFlightCacheOps.has(cacheKey)) {
+      this.cacheClearSeq += 1;
+      this.keyCacheClearSeq.set(cacheKey, this.cacheClearSeq);
+    }
+  }
+
+  private invalidateAllCacheOperations(): void {
+    this.cacheClearSeq += 1;
+    this.globalCacheClearSeq = this.cacheClearSeq;
+    this.keyCacheClearSeq.clear();
+  }
+
+  private isCacheClearedSince(cacheKey: string, startSeq: number): boolean {
+    return this.globalCacheClearSeq > startSeq
+      || (this.keyCacheClearSeq.get(cacheKey) ?? 0) > startSeq;
+  }
+
   private evictOldest(): void {
     const oldest = this.cache.keys().next().value;
     if (oldest !== undefined) {
@@ -234,10 +276,13 @@ export class CircuitBreaker<T> {
     const existingPromise = this.persistentLoadPromises.get(cacheKey);
     if (existingPromise) return existingPromise;
 
-    const loadPromise = (async () => {
+    const startSeq = this.beginCacheOperation(cacheKey);
+    let loadPromise!: Promise<void>;
+    loadPromise = (async () => {
       try {
         const { getPersistentCache } = await import('../services/persistent-cache');
         const entry = await getPersistentCache<T>(this.getPersistKey(cacheKey));
+        if (this.isCacheClearedSince(cacheKey, startSeq)) return;
         if (entry == null || entry.data === undefined || entry.data === null) return;
 
         const age = Date.now() - entry.updatedAt;
@@ -263,8 +308,13 @@ export class CircuitBreaker<T> {
       } catch (err) {
         console.warn(`[${this.name}] Persistent cache hydration failed:`, err);
       } finally {
-        this.persistentLoadedKeys.add(cacheKey);
-        this.persistentLoadPromises.delete(cacheKey);
+        if (!this.isCacheClearedSince(cacheKey, startSeq)) {
+          this.persistentLoadedKeys.add(cacheKey);
+        }
+        if (this.persistentLoadPromises.get(cacheKey) === loadPromise) {
+          this.persistentLoadPromises.delete(cacheKey);
+        }
+        this.endCacheOperation(cacheKey);
       }
     })();
 
@@ -381,6 +431,7 @@ export class CircuitBreaker<T> {
   clearCache(cacheKey?: string): void {
     if (cacheKey !== undefined) {
       const resolvedKey = this.resolveCacheKey(cacheKey);
+      this.invalidateCacheKeyOperations(resolvedKey);
       this.evictCacheKey(resolvedKey);
       if (this.persistEnabled) {
         this.deletePersistentCache(resolvedKey);
@@ -388,6 +439,7 @@ export class CircuitBreaker<T> {
       return;
     }
 
+    this.invalidateAllCacheOperations();
     this.cache.clear();
     this.backgroundRefreshPromises.clear();
     this.persistentLoadPromises.clear();
@@ -402,9 +454,12 @@ export class CircuitBreaker<T> {
    *  persisted fallback that a concurrent hydration may still need. */
   clearMemoryCache(cacheKey?: string): void {
     if (cacheKey !== undefined) {
-      this.evictCacheKey(this.resolveCacheKey(cacheKey));
+      const resolvedKey = this.resolveCacheKey(cacheKey);
+      this.invalidateCacheKeyOperations(resolvedKey);
+      this.evictCacheKey(resolvedKey);
       return;
     }
+    this.invalidateAllCacheOperations();
     this.cache.clear();
     this.backgroundRefreshPromises.clear();
     this.persistentLoadPromises.clear();
@@ -484,200 +539,214 @@ export class CircuitBreaker<T> {
       maxServeAgeMs === undefined
       || (Number.isFinite(entry.timestamp) && Date.now() - entry.timestamp < maxServeAgeMs)
     );
+    const startSeq = this.beginCacheOperation(cacheKey);
 
-    // Hydrate from persistent storage on first call (~1-5ms IndexedDB read)
-    if (this.persistEnabled && !this.persistentLoadedKeys.has(cacheKey)) {
-      await this.hydratePersistentCache(cacheKey);
-    }
-
-    let cachedEntry = this.getCacheEntry(cacheKey);
-
-    // If the cached data fails the shouldCache predicate, or is older than
-    // the caller's maxServeAgeMs, evict it and fetch fresh rather than
-    // serving known-invalid or too-old data.
-    // The default shouldCache (() => true) never returns false, so this only
-    // fires when an explicit predicate is passed.
-    // deletePersistentCache is fire-and-forget; on the rare case that
-    // hydratePersistentCache runs again before the delete commits, the entry
-    // is evicted once more — safe and self-resolving.
-    if (cachedEntry !== null && (!shouldCache(cachedEntry.data as R) || !isServable(cachedEntry))) {
-      this.evictCacheKey(cacheKey);
-      if (this.persistEnabled) this.deletePersistentCache(cacheKey);
-      cachedEntry = null;
-    }
-
-    if (this.isStateOnCooldown()) {
-      console.log(`[${this.name}] Currently unavailable, ${this.getCooldownRemaining()}s remaining`);
-      if (cachedEntry !== null) {
-        this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
-        this.touchCacheKey(cacheKey);
-        return cachedEntry.data as R;
-      }
-      this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
-      return defaultValue;
-    }
-
-    if (this.recoveryProbeInFlight) {
-      if (cachedEntry !== null) {
-        this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
-        this.touchCacheKey(cacheKey);
-        return cachedEntry.data as R;
-      }
-      const pending = this.recoveryProbePromise;
-      const probeCacheKey = this.recoveryProbeCacheKey;
-      if (pending) {
-        const outcome = await pending;
-        if (outcome.kind === 'success') {
-          if (probeCacheKey === cacheKey) return outcome.data as R;
-        } else {
-          this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
-          return defaultValue;
-        }
-      }
-    }
-
-    if (
-      !forceRefresh
-      && cachedEntry !== null
-      && this.isCacheEntryFresh(cachedEntry)
-    ) {
-      this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
-      this.touchCacheKey(cacheKey);
-      return cachedEntry.data as R;
-    }
-
-    // Stale-while-revalidate: if we have stale cached data (outside TTL but
-    // within the 24h persistent ceiling), return it instantly and refresh in
-    // the background. A forced refresh takes this same coalesced path even for
-    // a fresh entry, preserving it as fallback while awaiting the refresh.
-    // Skip SWR when cacheTtlMs === 0.
-    if (cachedEntry !== null && this.cacheTtlMs > 0) {
-      this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
-      this.touchCacheKey(cacheKey);
-      // Fire-and-forget background refresh — guard against concurrent SWR fetches
-      // so that multiple callers with the same stale cache key don't each
-      // spawn a parallel request.
-      let refreshPromise = this.backgroundRefreshPromises.get(cacheKey);
-      if (!refreshPromise) {
-        const recoveryProbe = this.beginRecoveryProbeIfCooldownExpired(cacheKey);
-        const probeGeneration = this.recoveryProbeGeneration;
-        refreshPromise = (async (): Promise<StaleRefreshOutcome<T>> => {
-          try {
-            const result = recoveryProbe
-              ? await this.runWithTimeout(fn, this.recoveryProbeTimeoutMs)
-              : await fn();
-            if (recoveryProbe && !this.isCurrentRecoveryProbe(probeGeneration)) {
-              return { kind: 'failed' };
-            }
-            const now = Date.now();
-            this.markSuccess(now);
-            if (shouldCache(result)) {
-              this.writeCacheEntry(result, cacheKey, now);
-              return { kind: 'cacheable', data: result };
-            }
-            if (evictOnRefreshFailure) {
-              // Caller opted into surfacing the degraded state. Evict the
-              // stale entry so the NEXT call sees no cache, falls through
-              // to the live path, and surfaces the degraded shape. Without
-              // this, SWR keeps serving the stale entry indefinitely
-              // because (a) the read-side shouldCache check passes on the
-              // previously-good cached value, and (b) every refresh sees
-              // the same condition and silently skips writing again.
-              // Opt-in by design — see option doc. (#3795 review-2 P1.)
-              this.evictCacheKey(cacheKey);
-              if (this.persistEnabled) this.deletePersistentCache(cacheKey);
-            }
-            // Else: preserve the stale entry across transient upstream
-            // blips so the user keeps seeing valid (if old) data. This is
-            // the default and matches the market-quote use case.
-            return { kind: 'not-cacheable' };
-          } catch (e) {
-            if (options.ignoreError?.(e)) {
-              if (recoveryProbe) this.requireRecoveryProbeRetry(probeGeneration);
-              return { kind: 'failed' };
-            }
-            if (recoveryProbe && !this.isCurrentRecoveryProbe(probeGeneration)) {
-              return { kind: 'failed' };
-            }
-            console.warn(`[${this.name}] Background refresh failed:`, e);
-            this.recordFailure(String(e));
-            return { kind: 'failed' };
-          }
-        })().finally(() => {
-          if (recoveryProbe) this.finishRecoveryProbe(probeGeneration);
-          this.backgroundRefreshPromises.delete(cacheKey);
-        });
-        this.backgroundRefreshPromises.set(cacheKey, refreshPromise);
-        if (recoveryProbe) {
-          this.recoveryProbePromise = refreshPromise.then((outcome) => (
-            outcome.kind === 'cacheable'
-              ? { kind: 'success', data: outcome.data }
-              : { kind: 'failed' }
-          ));
-        }
+    try {
+      // Hydrate from persistent storage on first call (~1-5ms IndexedDB read)
+      if (this.persistEnabled && !this.persistentLoadedKeys.has(cacheKey)) {
+        await this.hydratePersistentCache(cacheKey);
       }
 
-      if (forceRefresh || staleRefreshMode === 'await') {
-        const outcome = await refreshPromise;
-        if (outcome.kind === 'cacheable') {
-          return outcome.data as R;
-        }
+      let cachedEntry = this.getCacheEntry(cacheKey);
 
-        const fallbackEntry = this.getCacheEntry(cacheKey);
-        if (fallbackEntry !== null && isServable(fallbackEntry)) {
-          this.lastDataState = { mode: 'cached', timestamp: fallbackEntry.timestamp, offline };
+      // If the cached data fails the shouldCache predicate, or is older than
+      // the caller's maxServeAgeMs, evict it and fetch fresh rather than
+      // serving known-invalid or too-old data.
+      // The default shouldCache (() => true) never returns false, so this only
+      // fires when an explicit predicate is passed.
+      // deletePersistentCache is fire-and-forget; on the rare case that
+      // hydratePersistentCache runs again before the delete commits, the entry
+      // is evicted once more — safe and self-resolving.
+      if (cachedEntry !== null && (!shouldCache(cachedEntry.data as R) || !isServable(cachedEntry))) {
+        this.evictCacheKey(cacheKey);
+        if (this.persistEnabled) this.deletePersistentCache(cacheKey);
+        cachedEntry = null;
+      }
+
+      if (this.isStateOnCooldown()) {
+        console.log(`[${this.name}] Currently unavailable, ${this.getCooldownRemaining()}s remaining`);
+        if (cachedEntry !== null) {
+          this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
           this.touchCacheKey(cacheKey);
-          return fallbackEntry.data as R;
+          return cachedEntry.data as R;
         }
-
         this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
         return defaultValue;
       }
-      return cachedEntry.data as R;
-    }
 
-    const recoveryProbe = this.beginRecoveryProbeIfCooldownExpired(cacheKey);
-    const probeGeneration = this.recoveryProbeGeneration;
-    const liveWork = (async (): Promise<RecoveryProbeOutcome<T>> => {
-      try {
-        const result = recoveryProbe
-          ? await this.runWithTimeout(fn, this.recoveryProbeTimeoutMs)
-          : await fn();
-        if (recoveryProbe && !this.isCurrentRecoveryProbe(probeGeneration)) {
-          return { kind: 'failed' };
+      if (this.recoveryProbeInFlight) {
+        if (cachedEntry !== null) {
+          this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
+          this.touchCacheKey(cacheKey);
+          return cachedEntry.data as R;
         }
-        const now = Date.now();
-        this.markSuccess(now);
-        if (shouldCache(result)) {
-          this.writeCacheEntry(result, cacheKey, now);
+        const pending = this.recoveryProbePromise;
+        const probeCacheKey = this.recoveryProbeCacheKey;
+        if (pending) {
+          const outcome = await pending;
+          if (outcome.kind === 'success') {
+            if (probeCacheKey === cacheKey) return outcome.data as R;
+          } else {
+            this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
+            return defaultValue;
+          }
         }
-        return { kind: 'success', data: result };
-      } catch (e) {
-        if (options.ignoreError?.(e)) {
-          if (recoveryProbe) this.requireRecoveryProbeRetry(probeGeneration);
-          throw e;
-        }
-        if (recoveryProbe && !this.isCurrentRecoveryProbe(probeGeneration)) {
-          return { kind: 'failed' };
-        }
-        const msg = String(e);
-        console.error(`[${this.name}] Failed:`, msg);
-        this.recordFailure(msg);
-        this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
-        return { kind: 'failed' };
-      } finally {
-        if (recoveryProbe) this.finishRecoveryProbe(probeGeneration);
       }
-    })();
-    if (recoveryProbe) {
-      this.recoveryProbePromise = liveWork.then(
-        (outcome) => outcome,
-        () => ({ kind: 'failed' }),
-      );
+
+      if (
+        !forceRefresh
+        && cachedEntry !== null
+        && this.isCacheEntryFresh(cachedEntry)
+      ) {
+        this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
+        this.touchCacheKey(cacheKey);
+        return cachedEntry.data as R;
+      }
+
+      // Stale-while-revalidate: if we have stale cached data (outside TTL but
+      // within the 24h persistent ceiling), return it instantly and refresh in
+      // the background. A forced refresh takes this same coalesced path even for
+      // a fresh entry, preserving it as fallback while awaiting the refresh.
+      // Skip SWR when cacheTtlMs === 0.
+      if (cachedEntry !== null && this.cacheTtlMs > 0) {
+        this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
+        this.touchCacheKey(cacheKey);
+        // Fire-and-forget background refresh — guard against concurrent SWR fetches
+        // so that multiple callers with the same stale cache key don't each
+        // spawn a parallel request.
+        let refreshPromise = this.backgroundRefreshPromises.get(cacheKey);
+        if (!refreshPromise) {
+          const recoveryProbe = this.beginRecoveryProbeIfCooldownExpired(cacheKey);
+          const probeGeneration = this.recoveryProbeGeneration;
+          // Retain an extra refcount because background SWR outlives execute().
+          this.retainCacheOperation(cacheKey);
+          let activeRefresh!: Promise<StaleRefreshOutcome<T>>;
+          activeRefresh = (async (): Promise<StaleRefreshOutcome<T>> => {
+            try {
+              const result = recoveryProbe
+                ? await this.runWithTimeout(fn, this.recoveryProbeTimeoutMs)
+                : await fn();
+              if (recoveryProbe && !this.isCurrentRecoveryProbe(probeGeneration)) {
+                return { kind: 'failed' };
+              }
+              const now = Date.now();
+              this.markSuccess(now);
+              if (shouldCache(result)) {
+                if (!this.isCacheClearedSince(cacheKey, startSeq)) {
+                  this.writeCacheEntry(result, cacheKey, now);
+                }
+                return { kind: 'cacheable', data: result };
+              }
+              if (evictOnRefreshFailure && !this.isCacheClearedSince(cacheKey, startSeq)) {
+                // Caller opted into surfacing the degraded state. Evict the
+                // stale entry so the NEXT call sees no cache, falls through
+                // to the live path, and surfaces the degraded shape. Without
+                // this, SWR keeps serving the stale entry indefinitely
+                // because (a) the read-side shouldCache check passes on the
+                // previously-good cached value, and (b) every refresh sees
+                // the same condition and silently skips writing again.
+                // Opt-in by design — see option doc. (#3795 review-2 P1.)
+                this.evictCacheKey(cacheKey);
+                if (this.persistEnabled) this.deletePersistentCache(cacheKey);
+              }
+              // Else: preserve the stale entry across transient upstream
+              // blips so the user keeps seeing valid (if old) data. This is
+              // the default and matches the market-quote use case.
+              return { kind: 'not-cacheable' };
+            } catch (e) {
+              if (options.ignoreError?.(e)) {
+                if (recoveryProbe) this.requireRecoveryProbeRetry(probeGeneration);
+                return { kind: 'failed' };
+              }
+              if (recoveryProbe && !this.isCurrentRecoveryProbe(probeGeneration)) {
+                return { kind: 'failed' };
+              }
+              console.warn(`[${this.name}] Background refresh failed:`, e);
+              this.recordFailure(String(e));
+              return { kind: 'failed' };
+            }
+          })().finally(() => {
+            if (recoveryProbe) this.finishRecoveryProbe(probeGeneration);
+            if (this.backgroundRefreshPromises.get(cacheKey) === activeRefresh) {
+              this.backgroundRefreshPromises.delete(cacheKey);
+            }
+            this.endCacheOperation(cacheKey);
+          });
+          refreshPromise = activeRefresh;
+          this.backgroundRefreshPromises.set(cacheKey, refreshPromise);
+          if (recoveryProbe) {
+            this.recoveryProbePromise = refreshPromise.then((outcome) => (
+              outcome.kind === 'cacheable'
+                ? { kind: 'success', data: outcome.data }
+                : { kind: 'failed' }
+            ));
+          }
+        }
+
+        if (forceRefresh || staleRefreshMode === 'await') {
+          const outcome = await refreshPromise;
+          if (outcome.kind === 'cacheable') {
+            return outcome.data as R;
+          }
+
+          const fallbackEntry = this.getCacheEntry(cacheKey);
+          if (fallbackEntry !== null && isServable(fallbackEntry)) {
+            this.lastDataState = { mode: 'cached', timestamp: fallbackEntry.timestamp, offline };
+            this.touchCacheKey(cacheKey);
+            return fallbackEntry.data as R;
+          }
+
+          this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
+          return defaultValue;
+        }
+        return cachedEntry.data as R;
+      }
+
+      const recoveryProbe = this.beginRecoveryProbeIfCooldownExpired(cacheKey);
+      const probeGeneration = this.recoveryProbeGeneration;
+      const liveWork = (async (): Promise<RecoveryProbeOutcome<T>> => {
+        try {
+          const result = recoveryProbe
+            ? await this.runWithTimeout(fn, this.recoveryProbeTimeoutMs)
+            : await fn();
+          if (recoveryProbe && !this.isCurrentRecoveryProbe(probeGeneration)) {
+            return { kind: 'failed' };
+          }
+          const now = Date.now();
+          this.markSuccess(now);
+          if (shouldCache(result) && !this.isCacheClearedSince(cacheKey, startSeq)) {
+            this.writeCacheEntry(result, cacheKey, now);
+          }
+          return { kind: 'success', data: result };
+        } catch (e) {
+          if (options.ignoreError?.(e)) {
+            if (recoveryProbe) this.requireRecoveryProbeRetry(probeGeneration);
+            throw e;
+          }
+          if (recoveryProbe && !this.isCurrentRecoveryProbe(probeGeneration)) {
+            return { kind: 'failed' };
+          }
+          const msg = String(e);
+          console.error(`[${this.name}] Failed:`, msg);
+          this.recordFailure(msg);
+          this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
+          return { kind: 'failed' };
+        } finally {
+          if (recoveryProbe) this.finishRecoveryProbe(probeGeneration);
+        }
+      })();
+      if (recoveryProbe) {
+        this.recoveryProbePromise = liveWork.then(
+          (outcome) => outcome,
+          () => ({ kind: 'failed' }),
+        );
+      }
+      const liveOutcome = await liveWork;
+      if (liveOutcome.kind === 'success') return liveOutcome.data as R;
+      return defaultValue;
+    } finally {
+      this.endCacheOperation(cacheKey);
     }
-    const liveOutcome = await liveWork;
-    if (liveOutcome.kind === 'success') return liveOutcome.data as R;
-    return defaultValue;
   }
 }
 
