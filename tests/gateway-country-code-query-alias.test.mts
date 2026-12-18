@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { installRedis } from './helpers/fake-upstash-redis.mts';
 import { issueSessionToken } from '../api/_session.js';
+import { issueSubRequestAdmission, SUB_REQUEST_MARKER_HEADER } from '../server/_shared/sub-request-admission.ts';
+import { __resetRateLimitForTest } from '../server/_shared/rate-limit.ts';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -77,6 +79,45 @@ describe('country code query alias (#12657)', { concurrency: 1 }, () => {
     const res = await call('intelligence', SNAKE_ROUTE, 'countryCode=DE');
     assert.equal(res.status, 200, res.text);
     assert.equal(res.body.echoed, 'DE');
+  });
+
+  it('HEAD accepts the other spelling, like GET', async () => {
+    const gateway = await gatewayFor('scorecard');
+    const response = await gateway(new Request(`https://api.worldmonitor.app${CAMEL_ROUTE}?country_code=DE`, {
+      method: 'HEAD',
+      headers: { 'X-WorldMonitor-Key': session, 'x-real-ip': '192.0.2.10' },
+    }));
+    assert.equal(response.status, 200);
+  });
+
+  it('a batch admission bound to the caller query is honoured, not charged twice', async () => {
+    const redis = installRedis({});
+    __resetRateLimitForTest();
+    const limiterKeys: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? init.body : '';
+      for (const match of body.matchAll(/"(rl:[^"]+)"/g)) limiterKeys.push(match[1]!);
+      return redis.fetchImpl(input, init);
+    }) as typeof fetch;
+    const { createDomainGateway } = await import('../server/gateway.ts');
+    let seen = '';
+    const gateway = createDomainGateway([{
+      method: 'GET',
+      path: SNAKE_ROUTE,
+      handler: async (request: Request) => {
+        seen = new URL(request.url).searchParams.get('country_code') ?? '';
+        return Response.json({ ok: true });
+      },
+    }]);
+    const url = `https://api.worldmonitor.app${SNAKE_ROUTE}?countryCode=DE`;
+    const headers: Record<string, string> = { 'X-WorldMonitor-Key': session, 'x-real-ip': '192.0.2.10' };
+    const admission = await issueSubRequestAdmission(new Request(url, { headers }));
+    assert.ok(admission);
+    const response = await gateway(new Request(url, { headers: { ...headers, [SUB_REQUEST_MARKER_HEADER]: admission } }));
+    await response.text();
+    assert.equal(response.status, 200);
+    assert.equal(seen, 'DE', 'the handler still receives the mirrored country_code');
+    assert.deepEqual(limiterKeys, [], 'an admitted sub-request must not be charged by the gateway limiter again');
   });
 
   it('the documented spelling wins when a caller sends both', async () => {

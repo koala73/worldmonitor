@@ -860,6 +860,16 @@ function applyPostToGetCompatFields(searchParams: URLSearchParams, fields: PostT
 // both are present the request is left alone, so the documented one wins.
 const COUNTRY_CODE_QUERY_ALIASES = ['countryCode', 'country_code'] as const;
 
+// Applied only to the request handed to the route handler, after rate limits,
+// sub-request admission and idempotency have read the caller's own URL: a
+// prepaid batch admission is bound to the exact query the caller sent.
+export function withCountryCodeQueryAlias(request: Request): Request {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return request;
+  const url = new URL(request.url);
+  if (!mirrorCountryCodeQueryAlias(url)) return request;
+  return new Request(url.toString(), { method: request.method, headers: request.headers, signal: request.signal });
+}
+
 export function mirrorCountryCodeQueryAlias(url: URL): boolean {
   const [camel, snake] = COUNTRY_CODE_QUERY_ALIASES;
   const hasCamel = url.searchParams.has(camel);
@@ -2350,12 +2360,6 @@ export function createDomainGateway(
         }
       }
     }
-    if (matchedHandler && request.method === 'GET') {
-      const aliasUrl = new URL(request.url);
-      if (mirrorCountryCodeQueryAlias(aliasUrl)) {
-        request = new Request(aliasUrl.toString(), { method: 'GET', headers: request.headers });
-      }
-    }
     if (!matchedHandler) {
       const allowed = router.allowedMethods(rawPathname);
       if (allowed.length > 0) {
@@ -2914,13 +2918,14 @@ export function createDomainGateway(
     // it, since raw credential headers are unvalidated at that point. Absent
     // a resolved principal the marker stays unset and handlers fall back to
     // the caller's IP, matching this gateway's own attribution.
+    const aliasedRequest = withCountryCodeQueryAlias(request);
     const requestForHandler = rateLimitPrincipalUserId
       ? withTrustedRateLimitPrincipal(
-          request,
+          aliasedRequest,
           rateLimitPrincipalUserId,
           isUserApiKey ? 'api_key' : 'session',
         )
-      : request;
+      : aliasedRequest;
     if (subRequestAdmission.status === 'admitted' && subRequestAdmission.callerIpKey) {
       bindAdmittedCallerIpKey(requestForHandler, subRequestAdmission.callerIpKey);
     }
