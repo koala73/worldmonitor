@@ -103,7 +103,7 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
     provider: 'export.arxiv.org',
     memberHosts: Object.freeze(['export.arxiv.org', 'rss.arxiv.org']),
     reason: 'arXiv serves the same research archive through its export API and dedicated RSS host.',
-    reviewReference: '2026-12-18 arXiv cs.AI and cs.LG RSS migration',
+    reviewReference: 'arXiv cs.AI and cs.LG RSS migration review 2026-12-18',
   }),
   cnn: Object.freeze({
     provider: 'CNN',
