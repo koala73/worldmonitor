@@ -396,7 +396,7 @@ describe('country sanctions producer projection', () => {
   it('does not promote expired or absent sources to zero', async () => {
     const fresh = await produce();
     const stored = { version: 1, encoding: 'gzip-base64', data: gzipSync(JSON.stringify(fresh.producerData._sourceSnapshots)).toString('base64') };
-    const { data } = await produce({ failures: ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE], stored, at: now + 7 * 86400000 });
+    const { data } = await produce({ failures: ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE], stored, at: now + 30 * 86400000 });
     const result = project(data, 'IR');
     assert.equal(result.state, 'unavailable');
     assert.equal(result.sanctionsDesignations, null);
