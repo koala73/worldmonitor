@@ -25,14 +25,34 @@ const worker = {
 };
 
 // A worker that times out goes quiet seconds after it starts a refresh
-// backlog. While any refresh holds feed data, log once a second which feeds
-// those are, so the last line before the silence names the candidates.
+// backlog. While any refresh is past the queue, log once a second which feeds
+// hold data and what was parsed since the last line, so the last lines before
+// the silence name the candidates and show whether the loop was running.
 const TICK_MS = 1_000;
-const LARGE_BODY_CHARS = 1_000_000;
+const LARGE_BODY_CHARS = 250_000;
 const SLOW_PARSE_MS = 500;
 const HOLDS_DATA: ReadonlySet<RefreshStage> = new Set(['direct_body', 'relay_body', 'parse', 'write', 'retention']);
 type RefreshCursor = { stage: RefreshStage; since: number; host?: string; chars: number };
-const ticker = { timer: undefined as ReturnType<typeof setTimeout> | undefined, due: 0, settled: 0 };
+const ticker = {
+  timer: undefined as ReturnType<typeof setTimeout> | undefined,
+  due: 0,
+  settled: 0,
+  parsed: 0,
+  parsedChars: 0,
+  slowest: undefined as [string, number, number] | undefined,
+};
+
+function takeTickCounts() {
+  const counts = {
+    settled: ticker.settled,
+    parsed: { count: ticker.parsed, chars: ticker.parsedChars, slowest: ticker.slowest },
+  };
+  ticker.settled = 0;
+  ticker.parsed = 0;
+  ticker.parsedChars = 0;
+  ticker.slowest = undefined;
+  return counts;
+}
 
 function logRefresh(fields: Record<string, unknown>): void {
   console.info('[digest-refresh] ' + JSON.stringify({ worker: WORKER_ID, ...fields }));
@@ -49,26 +69,23 @@ function tick(): void {
   const now = Date.now();
   const stages: Partial<Record<RefreshStage, number>> = {};
   const holding: Array<[string, RefreshStage, number]> = [];
-  let chars = 0;
+  let working = false;
   for (const trace of worker.live) {
     for (const cursor of trace.refreshCursors()) {
       stages[cursor.stage] = (stages[cursor.stage] ?? 0) + 1;
-      if (!HOLDS_DATA.has(cursor.stage)) continue;
-      holding.push([cursor.host ?? 'unknown', cursor.stage, cursor.chars]);
-      chars += cursor.chars;
+      if (cursor.stage !== 'queue') working = true;
+      if (HOLDS_DATA.has(cursor.stage)) holding.push([cursor.host ?? 'unknown', cursor.stage, cursor.chars]);
     }
   }
-  if (!holding.length) {
+  const counts = takeTickCounts();
+  if (!working && !counts.settled && !counts.parsed.count) {
     ticker.timer = undefined;
-    ticker.settled = 0;
     return;
   }
   holding.sort((a, b) => b[2] - a[2]);
   logRefresh({
-    event: 'tick', lag_ms: Math.max(0, now - ticker.due), live: worker.live.size,
-    stages, chars, holding, settled: ticker.settled,
+    event: 'tick', lag_ms: Math.max(0, now - ticker.due), live: worker.live.size, stages, holding, ...counts,
   });
-  ticker.settled = 0;
   armTick();
 }
 
@@ -155,9 +172,12 @@ export class DigestLifecycle implements GatewayCtx {
       const { stage, since } = cursor;
       this.maxMs[stage] = Math.max(this.maxMs[stage] ?? 0, now - since);
       cursor.since = now;
-      if (stage === 'parse' && now - since >= SLOW_PARSE_MS) {
-        logRefresh({ event: 'slow_parse', host: cursor.host, chars: cursor.chars, ms: now - since });
-      }
+      if (stage !== 'parse') return;
+      const ms = now - since;
+      ticker.parsed++;
+      ticker.parsedChars += cursor.chars;
+      if (ms >= (ticker.slowest?.[2] ?? 1)) ticker.slowest = [cursor.host ?? 'unknown', cursor.chars, ms];
+      if (ms >= SLOW_PARSE_MS) logRefresh({ event: 'slow_parse', host: cursor.host, chars: cursor.chars, ms });
     };
     return {
       /** `chars` is the length of the feed text this refresh now holds. */
@@ -169,7 +189,7 @@ export class DigestLifecycle implements GatewayCtx {
         if (stage === 'parse' && cursor.chars >= LARGE_BODY_CHARS) {
           logRefresh({ event: 'large', host: cursor.host, chars: cursor.chars });
         }
-        if (HOLDS_DATA.has(stage) && ticker.timer === undefined) armTick();
+        if (ticker.timer === undefined) armTick();
       },
       settle: (result: FeedRefreshOutcome | undefined) => {
         record();
@@ -272,5 +292,5 @@ export function resetWorkerForTests(): void {
   worker.inflight.clear();
   if (ticker.timer !== undefined) clearTimeout(ticker.timer);
   ticker.timer = undefined;
-  ticker.settled = 0;
+  takeTickCounts();
 }

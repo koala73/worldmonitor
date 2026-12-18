@@ -315,7 +315,7 @@ function refreshLines(t: TestContext) {
   return { ctx, lines, advance: (ms: number) => { now += ms; t.mock.timers.tick(ms); }, hold: (ms: number) => { now += ms; } };
 }
 
-it('logs once a second which feeds hold data on the worker, and stops when none do', async t => {
+it('logs once a second what the worker is refreshing, and stops when refreshes are only queued', async t => {
   const { ctx, lines, advance, hold } = refreshLines(t);
   const first = new DigestLifecycle(ctx);
   const second = new DigestLifecycle(ctx);
@@ -323,10 +323,10 @@ it('logs once a second which feeds hold data on the worker, and stops when none 
   const waiting = first.beginRefresh('headers.example');
   const body = first.beginRefresh('body.example');
   const parsing = second.beginRefresh('parse.example');
-  waiting.mark('direct_headers');
   advance(5_000);
-  assert.equal(lines.length, 0, 'waiting for headers holds no feed data');
+  assert.equal(lines.length, 0, 'queued refreshes do no work');
 
+  waiting.mark('direct_headers');
   body.mark('direct_body');
   parsing.mark('parse', 40_000);
   advance(1_000);
@@ -337,7 +337,7 @@ it('logs once a second which feeds hold data on the worker, and stops when none 
   assert.equal(lines[0].live, 2);
   assert.deepEqual(lines[0].stages, { queue: 1, direct_headers: 1, direct_body: 1, parse: 1 });
   assert.deepEqual(lines[0].holding, [['parse.example', 'parse', 40_000], ['body.example', 'direct_body', 0]]);
-  assert.equal(lines[0].chars, 40_000);
+  assert.deepEqual(lines[0].parsed, { count: 0, chars: 0 });
 
   // The loop was held for 2.5 s past the next tick.
   hold(2_500);
@@ -345,19 +345,26 @@ it('logs once a second which feeds hold data on the worker, and stops when none 
   assert.equal(lines[1].lag_ms, 2_500);
 
   parsing.mark('write');
+  body.mark('parse', 700);
   body.settle('failed');
   advance(1_000);
-  // The parse stage lasted 4.5 s, so leaving it also logged a slow parse.
+  // The first parse stage lasted 4.5 s, so leaving it also logged a slow parse.
   assert.deepEqual(lines.map(line => line.event), ['tick', 'tick', 'slow_parse', 'tick']);
   assert.equal(lines[2].ms, 4_500);
   assert.deepEqual(lines[3].holding, [['parse.example', 'write', 40_000]]);
+  assert.deepEqual(lines[3].parsed, { count: 2, chars: 40_700, slowest: ['parse.example', 40_000, 4_500] });
   assert.equal(lines[3].settled, 1);
 
   parsing.settle('updated');
-  advance(10_000);
-  assert.equal(lines.length, 4, 'no line once nothing holds data');
-  queued.settle(undefined);
+  advance(1_000);
+  assert.deepEqual(lines[4].holding, []);
+  assert.deepEqual(lines[4].stages, { queue: 1, direct_headers: 1 });
+  assert.deepEqual(lines[4].parsed, { count: 0, chars: 0 });
   waiting.settle('failed');
+  advance(10_000);
+  assert.equal(lines.length, 6, 'one last line reports the settlement, then silence');
+  assert.equal(lines[5].settled, 1);
+  queued.settle(undefined);
   first.finish(200);
   second.finish(200);
 });
@@ -366,19 +373,19 @@ it('logs a large body before parsing it and a slow parse after it', async t => {
   const { ctx, lines, hold } = refreshLines(t);
   const trace = new DigestLifecycle(ctx);
   const small = trace.beginRefresh('small.example');
-  small.mark('parse', 999_999);
+  small.mark('parse', 249_999);
   hold(499);
   small.mark('write');
   assert.equal(lines.length, 0);
 
   const large = trace.beginRefresh('large.example');
-  large.mark('parse', 1_000_000);
+  large.mark('parse', 250_000);
   assert.deepEqual(lines.map(({ event, host, chars }) => ({ event, host, chars })),
-    [{ event: 'large', host: 'large.example', chars: 1_000_000 }]);
+    [{ event: 'large', host: 'large.example', chars: 250_000 }]);
   hold(500);
   large.mark('write');
   assert.deepEqual(lines.slice(1).map(({ event, host, chars, ms }) => ({ event, host, chars, ms })),
-    [{ event: 'slow_parse', host: 'large.example', chars: 1_000_000, ms: 500 }]);
+    [{ event: 'slow_parse', host: 'large.example', chars: 250_000, ms: 500 }]);
   assert.ok(lines.every(line => /^[0-9a-f]{8}$/.test(line.worker)));
   small.settle('updated');
   large.settle('updated');
