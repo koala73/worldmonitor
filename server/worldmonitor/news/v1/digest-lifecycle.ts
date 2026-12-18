@@ -19,8 +19,8 @@ export class DigestLifecycle implements GatewayCtx {
   // Use the feed and adoption deadline clock. Edge performance.now() can
   // advance less than the wall time consumed by the feed workers.
   private readonly start = Date.now();
-  private releaseRefreshes!: (finished: boolean) => void;
-  readonly gatewayFinished = new Promise<boolean>(resolve => { this.releaseRefreshes = resolve; });
+  private releaseRefreshes!: () => void;
+  readonly gatewayFinished = new Promise<void>(resolve => { this.releaseRefreshes = resolve; });
   private readonly stages: Partial<Record<Stage, number>> = {};
   private readonly pending = { refresh: 0, probe: 0, retention: 0, other: 0 };
   private timer: ReturnType<typeof setTimeout>;
@@ -132,7 +132,7 @@ export class DigestLifecycle implements GatewayCtx {
   finish(status: number): void {
     this.status = status;
     // The gateway calls finish in finally, including on a thrown dispatch.
-    this.releaseRefreshes(true);
+    this.releaseRefreshes();
     if (!this.count) this.clearSnapshot();
     if (this.stages.feeds !== undefined || status === 0 || status >= 500 || Date.now() - this.start >= SLOW_MS) {
       this.report('gateway');

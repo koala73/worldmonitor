@@ -1680,21 +1680,36 @@ const refreshQueue: Array<() => void> = [];
 async function withRefreshSlot<T>(
   task: () => Promise<T>,
   queueWaitMs = FEED_REFRESH_QUEUE_WAIT_MS,
+  ready?: Promise<void>,
 ): Promise<T | undefined> {
   let queuedUntil: number | undefined;
-  if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
+  if (ready || refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
     queuedUntil = Date.now() + queueWaitMs;
     const acquired = await new Promise<boolean>((resolve) => {
+      // Keep a single relative timer across both waits. Recomputing the
+      // remaining time at dispatch completion can extend it on clock rollback.
+      let expired = false;
       const waiter = (): void => {
         clearTimeout(timer);
         resolve(true);
       };
       const timer = setTimeout(() => {
+        expired = true;
         const index = refreshQueue.indexOf(waiter);
         if (index >= 0) refreshQueue.splice(index, 1);
         resolve(false);
       }, queueWaitMs);
-      refreshQueue.push(waiter);
+      const enqueue = () => {
+        if (expired) return;
+        if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
+          refreshQueue.push(waiter);
+        } else {
+          refreshesRunning += 1;
+          waiter();
+        }
+      };
+      if (ready) void ready.then(enqueue);
+      else enqueue();
     });
     if (!acquired) return undefined;
   } else {
@@ -1737,33 +1752,39 @@ function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
 
 // The Redis lock only runs after slot acquisition. Avoid queuing another
 // waitUntil for the same feed in this worker while the first build owns it.
-const scheduledRefreshes = new Map<string, number>();
+type ScheduledRefresh = { until: number; release?: () => void };
+const scheduledRefreshes = new Map<string, ScheduledRefresh>();
 
 function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult, cacheKey: string): void {
   const ctx = getUsageScope()?.ctx;
   const now = Date.now();
-  if ((scheduledRefreshes.get(cacheKey) ?? 0) > now) {
-    if (ctx instanceof DigestLifecycle) ctx.recordCoalescedRefresh();
+  const existing = scheduledRefreshes.get(cacheKey);
+  if (existing && existing.until > now) {
+    if (ctx instanceof DigestLifecycle) {
+      ctx.recordCoalescedRefresh();
+      // A stalled owner must not block a healthy follower. The first
+      // participating gateway to finish releases the one registered task.
+      if (existing.release) void ctx.gatewayFinished.then(existing.release);
+    }
     return;
   }
   // A 304 writes this snapshot back. Copy before the build labels items in place (#12282).
   const snapshot = structuredClone(cached);
-  // A lost invocation must not suppress future builds indefinitely.
-  const until = now + FEED_REFRESH_QUEUE_WAIT_MS;
-  scheduledRefreshes.set(cacheKey, until);
+  const entry: ScheduledRefresh = { until: now + FEED_REFRESH_QUEUE_WAIT_MS };
+  const ready = ctx instanceof DigestLifecycle ? new Promise<void>(resolve => {
+    entry.release = resolve;
+    void ctx.gatewayFinished.then(resolve);
+  }) : undefined;
+  scheduledRefreshes.set(cacheKey, entry);
   const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh() : undefined;
-  // Register waitUntil now, but keep refresh locks and publisher traffic
-  // out of this digest's foreground work. Waiting consumes the queue budget.
-  const run = async () => {
-    if (ctx instanceof DigestLifecycle && !await settleBeforeDeadline(ctx.gatewayFinished, until, false)) return undefined;
-    const remaining = until - Date.now();
-    if (remaining <= 0) return undefined;
-    return withRefreshSlot(() => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark), remaining);
-  };
-  const refresh = run()
+  const refresh = withRefreshSlot(
+    () => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark),
+    FEED_REFRESH_QUEUE_WAIT_MS,
+    ready,
+  )
     .catch(() => 'failed' as const)
     .finally(() => {
-      if (scheduledRefreshes.get(cacheKey) === until) scheduledRefreshes.delete(cacheKey);
+      if (scheduledRefreshes.get(cacheKey) === entry) scheduledRefreshes.delete(cacheKey);
     });
   // Update stage counts before waitUntil's settlement handler logs the drain.
   if (trace) void refresh.then(trace.settle);
