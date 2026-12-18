@@ -409,15 +409,32 @@ it('names the slowest parse even when every parse took under a millisecond', asy
   trace.finish(200);
 });
 
-it('stays silent when the runtime fires the heartbeat timer early, and resumes on the next stage change', async t => {
+it('waits out the rest of the second when the runtime fires the heartbeat timer early', async t => {
   const { ctx, lines, advance } = refreshLines(t);
   const trace = new DigestLifecycle(ctx);
   const refresh = trace.beginRefresh('feed.example');
   refresh.mark('direct_headers');
   // The timer fires although the worker's clock has not moved.
   t.mock.timers.tick(1_000);
-  t.mock.timers.tick(1_000);
   assert.equal(lines.length, 0);
+
+  // No stage change follows: the refresh settles from the stage it was in.
+  refresh.settle('failed');
+  advance(1_000);
+  assert.deepEqual(lines.map(line => line.event), ['tick']);
+  assert.equal(lines[0].settled, 1);
+  assert.equal(lines[0].lag_ms, 0);
+  trace.finish(200);
+});
+
+it('stops re-arming a heartbeat that keeps firing early, and resumes on the next stage change', async t => {
+  const { ctx, lines, advance } = refreshLines(t);
+  const trace = new DigestLifecycle(ctx);
+  const refresh = trace.beginRefresh('feed.example');
+  refresh.mark('direct_headers');
+  for (let i = 0; i < 6; i++) t.mock.timers.tick(1_000);
+  advance(5_000);
+  assert.equal(lines.length, 0, 'the sixth early call leaves no timer');
 
   refresh.mark('direct_body');
   advance(1_000);
