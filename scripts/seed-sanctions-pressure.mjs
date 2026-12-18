@@ -43,11 +43,16 @@ const SOURCE_RETAIN_MS = 48 * 60 * 60 * 1000;
 // Accept deadlines written by earlier builds and calculate the current deadline
 // from the original successful fetch.
 const LEGACY_SOURCE_RETAIN_MS = 12 * 60 * 60 * 1000;
-// Allow a week for the upstream 1260H and UFLPA parsers to recover (#11966), and
-// for the EU file server, whose November 2026 outage lasted at least 50h after the last good download.
+// Allow a week for the upstream 1260H and UFLPA parsers to recover (#11966).
 const EXTENDED_RETAIN_MS = 7 * 24 * 60 * 60 * 1000;
-const EXTENDED_RETAIN_SOURCES = new Set([EU_SOURCE, 'US-1260H', 'US-UFLPA']);
-const SOURCE_SNAPSHOTS_TTL = EXTENDED_RETAIN_MS / 1000 + 6 * 60 * 60; // retention + one cron interval
+const EXTENDED_RETAIN_SOURCES = new Set(['US-1260H', 'US-UFLPA']);
+// The EU list has no second public source: on 2026-12-17 the Commission's file
+// server began redirecting every download to EU Login, and its own sanctions
+// tracker and OpenSanctions stopped with it (#12666). Names listed before the
+// outage stay designated, so keep serving them for 30 days.
+const EU_RETAIN_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_RETAIN_MS = EU_RETAIN_MS;
+const SOURCE_SNAPSHOTS_TTL = MAX_RETAIN_MS / 1000 + 6 * 60 * 60; // retention + one cron interval
 const SNAPSHOT_MAX_BYTES = 32 * 1024 * 1024;
 // The bounded direct/proxy/signed recovery ladder can spend about 7 minutes
 // across both serial XML sources, plus the SEMA source. The CSL download goes
@@ -170,12 +175,14 @@ function failedSourceState(failed, sourceHealth) {
 }
 
 function selectSanctionsSourceSnapshot(source, result, previous, now, prior) {
-  const retainMs = EXTENDED_RETAIN_SOURCES.has(source) ? EXTENDED_RETAIN_MS : SOURCE_RETAIN_MS;
+  const retainMs = source === EU_SOURCE ? EU_RETAIN_MS
+    : EXTENDED_RETAIN_SOURCES.has(source) ? EXTENDED_RETAIN_MS : SOURCE_RETAIN_MS;
   const valid = !result.error && validSourceRecords(source, result.records)
     && Number.isSafeInteger(result.publishedAt) && result.publishedAt >= 0 && result.publishedAt <= now;
   const retained = previous?.version === 1
     && Number.isSafeInteger(previous.fetchedAt) && previous.fetchedAt > 0 && previous.fetchedAt <= now
     && (previous.retainedUntil === previous.fetchedAt + retainMs
+      || (source === EU_SOURCE && previous.retainedUntil === previous.fetchedAt + EXTENDED_RETAIN_MS)
       || previous.retainedUntil === previous.fetchedAt + SOURCE_RETAIN_MS
       || previous.retainedUntil === previous.fetchedAt + LEGACY_SOURCE_RETAIN_MS)
     && now < previous.fetchedAt + retainMs
@@ -1073,7 +1080,7 @@ async function fetchSanctionsPressure() {
   }
 
   const now = Date.now();
-  if (!validPressureClock(String(now)) || now + EXTENDED_RETAIN_MS > 8640000000000000) {
+  if (!validPressureClock(String(now)) || now + MAX_RETAIN_MS > 8640000000000000) {
     throw new Error('SANCTIONS_CLOCK_INVALID');
   }
   const _sourceSnapshots = {};
@@ -1115,6 +1122,16 @@ async function fetchSanctionsPressure() {
     for (const entry of entries) {
       entry.isNew = !previousIds.has(entry.id);
     }
+  }
+
+  // A source with no rows left keeps its last known IDs in the baseline, so its
+  // return after an outage is not counted as thousands of new designations.
+  const unavailableSources = PRESSURE_SOURCES.filter(source => _sourceHealth[source].status === 'unavailable');
+  // Merged entries also record the IDs they absorbed, so a row that stands alone
+  // once the list holding its primary ID drops out is already known.
+  const stateIds = new Set(entries.flatMap(entry => [entry.id, ...(entry.mergedIds ?? [])]));
+  for (const id of previousIds) {
+    if (unavailableSources.some(source => validSourceId(source, id))) stateIds.add(id);
   }
 
   const sortedEntries = [...entries].sort(sortEntries);
@@ -1218,7 +1235,7 @@ async function fetchSanctionsPressure() {
     _countryCounts: buildCountryCounts(entries),
     _state: {
       observedAt: String(now),
-      entryIds: entries.map((entry) => entry.id),
+      entryIds: [...stateIds],
     },
   };
 }

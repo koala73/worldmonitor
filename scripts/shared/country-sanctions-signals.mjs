@@ -13,7 +13,7 @@ export const MAX_COUNTRY_SANCTIONS_BYTES = 4096;
 const DATE_MAX = 8640000000000000;
 const RETAIN_MS = 48 * 3600000;
 // Must match the per-source retention in scripts/seed-sanctions-pressure.mjs.
-const EXTENDED_RETAIN_MS = { 'eu-fsf': 7 * 86400000 };
+const EXTENDED_RETAIN_MS = { 'eu-fsf': 30 * 86400000 };
 const MAX_STALE_MS = 720 * 60000;
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const clock = value => Number.isSafeInteger(value) && value > 0 && value <= DATE_MAX;
