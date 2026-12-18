@@ -59,7 +59,7 @@ describe('prediction MCP card parity with the website presentation', () => {
     assert.match(text, /Kalshi/);
     assert.match(text, /Yes 14%/);
     assert.match(text, /Vol: \$10\.8M/);
-    const date = new Date(event.markets[0].close_time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const date = new Date(event.markets[0].close_time).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     assert.ok(text.includes(`Closes: ${date}`));
     assert.deepEqual(pools, original);
   });
@@ -104,7 +104,7 @@ describe('prediction MCP card parity with the website presentation', () => {
     assert.match(text, /Yes 62%/);
     assert.match(text, /No 38%/);
     assert.match(text, /Vol: \$1\.3M/);
-    const expectedDate = new Date(market.endDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const expectedDate = new Date(market.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     assert.ok(text.includes(`Closes: ${expectedDate}`));
     assert.match(text, /Lean Yes/);
     assert.match(text, /Polymarket/);

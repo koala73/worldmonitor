@@ -118,3 +118,44 @@ describe('number and date formatting names its locale (#12615)', () => {
     assert.deepEqual(found, FIXED_LOCALE_CALLS, 'pass getLocale() for dashboard text; list English-only or parsed text in FIXED_LOCALE_CALLS');
   });
 });
+
+// MCP App cards are English-only, so their embedded scripts must pin 'en-US'
+// instead of following the host browser's language (#12630). These scripts live
+// inside template strings, so the TypeScript AST cannot see their calls.
+const MCP_LOCALE_CALL = /\btoLocale(?:String|DateString|TimeString)\(\s*([^,)\n]*)/g;
+
+function mcpCallsWithoutLocale(source: string): number[] {
+  return [...source.matchAll(MCP_LOCALE_CALL)]
+    .filter((match) => !/^["']en-US["']/.test(match[1]!.trim()))
+    .map((match) => source.slice(0, match.index).split('\n').length);
+}
+
+describe('MCP App cards keep their English formatting (#12630)', () => {
+  const mcpSources = [
+    ...readdirSync(path.join(ROOT, 'api/mcp/ui'))
+      .filter((name) => name.endsWith('.ts'))
+      .map((name) => `api/mcp/ui/${name}`),
+    'shared/mcp-refusal-ui.ts',
+  ].map((file) => ({ file, source: readFileSync(path.join(ROOT, file), 'utf8') }));
+
+  it('recognizes a call without a fixed locale', () => {
+    for (const source of [
+      'n.toLocaleString()',
+      'n.toLocaleString(undefined, {})',
+      'd.toLocaleDateString({ month: "short" })',
+      'd.toLocaleTimeString([])',
+    ]) assert.deepEqual(mcpCallsWithoutLocale(source), [1], source);
+
+    for (const source of [
+      'n.toLocaleString("en-US")',
+      "d.toLocaleDateString('en-US', {})",
+      'n.toLocaleString("en-US", { month: "short" })',
+    ]) assert.deepEqual(mcpCallsWithoutLocale(source), [], source);
+  });
+
+  it("finds no toLocale* call without 'en-US' in MCP App scripts", () => {
+    const found = mcpSources.flatMap(({ file, source }) =>
+      mcpCallsWithoutLocale(source).map((line) => `${file}:${line}`));
+    assert.deepEqual(found, [], "MCP App cards are English-only; pass 'en-US' to toLocale* calls");
+  });
+});
