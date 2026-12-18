@@ -15,6 +15,7 @@ import {
   storySimilarity,
   isSameStory,
   clusterTexts,
+  clusterTextsAsync,
   setStoryVectorProvider,
   setFeatureHashSalt,
   activeFeatureHashSalt,
@@ -142,6 +143,31 @@ describe('storyVector / cosineSimilarity', () => {
 });
 
 describe('clusterTexts', () => {
+  it('runs a timer scheduled by the last vectorizer call before scoring finishes', async () => {
+    const titles = Array.from({ length: 600 }, (_, i) => 'Weather district ' + i);
+    titles.push('Oil tanker strike closes port', 'Oil tanker strike closes harbor');
+    const vector = Float64Array.of(1);
+    let timer;
+    let timerRan = false;
+    let scoredAfterTimer = false;
+    setStoryVectorProvider(title => {
+      if (title === titles.at(-1)) timer = setTimeout(() => { timerRan = true; }, 0);
+      return {
+        get u() {
+          if (title === titles.at(-1)) scoredAfterTimer = timerRan;
+          return vector;
+        },
+        b: vector,
+      };
+    });
+    try {
+      await clusterTextsAsync(titles);
+      assert.equal(scoredAfterTimer, true);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   it('skips dense projections for lexical batches but keeps them for public vectors and custom providers', (t) => {
     const dense = t.mock.method(globalThis, 'Float64Array');
     const titles = ['Markets rally after inflation slows', 'Markets close on a public holiday'];
