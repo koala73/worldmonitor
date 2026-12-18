@@ -30,6 +30,23 @@ export const MCP_AUTH_ERROR_CODE = -32001;
 export const AUTH_HINT =
   'Hint: this call needs a key — pass --api-key or set WORLDMONITOR_API_KEY (get one at https://worldmonitor.app/pro).';
 
+// Replace the MCP server's -32001 refusal. Its advice is for MCP clients that
+// can sign in with OAuth, which the CLI cannot do, so the CLI names the key.
+export function mcpAuthMessage(rpc, error, keySent) {
+  if (keySent) {
+    // Server text reaches a terminal: drop control characters (escape sequences).
+    const raw = String((error && error.message) || '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim();
+    const reason = raw.replace(/\.+$/, '') || 'API key rejected';
+    return `Error: ${reason}. Check the key passed with --api-key or set in WORLDMONITOR_API_KEY (keys: https://worldmonitor.app/pro).`;
+  }
+  const name = rpc && rpc.method === 'tools/call' && rpc.params && rpc.params.name;
+  const subject = name || 'This call';
+  return [
+    `Error: ${subject} needs an API key. Pass --api-key or set WORLDMONITOR_API_KEY (get one at https://worldmonitor.app/pro).`,
+    'Without a key, `worldmonitor tools` and `worldmonitor call get_sources` work.',
+  ].join('\n');
+}
+
 // Thrown for bad invocations so run.mjs can exit with a distinct status (2) and
 // print usage rather than a stack trace.
 export class UsageError extends Error {

@@ -14,6 +14,7 @@ import {
   VERSION,
   dashboardOptions,
   formatOutput,
+  mcpAuthMessage,
   parseArgs,
   planRequest,
   renderListing,
@@ -189,10 +190,11 @@ export async function run(argv, io = {}) {
 
     if (plan.kind === 'mcp') {
       if (value && typeof value === 'object' && value.error && typeof value.error === 'object') {
-        stderr(`${formatOutput(value.error, errOptions)}\n`);
         if (value.error.code === MCP_AUTH_ERROR_CODE) {
-          stderr(`${AUTH_HINT}\n`);
+          stderr(`${mcpAuthMessage(plan.rpc, value.error, Boolean(plan.headers[API_KEY_HEADER]))}\n`);
+          return 1;
         }
+        stderr(`${formatOutput(value.error, errOptions)}\n`);
         return 1;
       }
       if (!res.ok) {
