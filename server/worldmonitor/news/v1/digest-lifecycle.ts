@@ -42,17 +42,19 @@ const ticker = {
   settled: 0,
   parsed: 0,
   parsedChars: 0,
+  parsedMs: 0,
   slowest: undefined as [string, number, number] | undefined,
 };
 
 function takeTickCounts() {
   const counts = {
     settled: ticker.settled,
-    parsed: { count: ticker.parsed, chars: ticker.parsedChars, slowest: ticker.slowest },
+    parsed: { count: ticker.parsed, chars: ticker.parsedChars, ms: ticker.parsedMs, slowest: ticker.slowest },
   };
   ticker.settled = 0;
   ticker.parsed = 0;
   ticker.parsedChars = 0;
+  ticker.parsedMs = 0;
   ticker.slowest = undefined;
   return counts;
 }
@@ -85,6 +87,21 @@ function tick(): void {
     else ticker.timer = undefined;
     return;
   }
+  logTick(now);
+}
+
+// In production the line stopped for the rest of a worker's life on a third of
+// workers, while their refreshes kept changing stage. A timer a full second
+// overdue is taken as dropped: write its line now and let this request arm a new one.
+function replaceDroppedTick(): void {
+  const now = Date.now();
+  if (now < ticker.due + TICK_MS) return;
+  clearTimeout(ticker.timer);
+  logTick(now, 'stage');
+}
+
+/** `via` is set when a stage change wrote the line because the timer had not run. */
+function logTick(now: number, via?: 'stage'): void {
   const stages: Partial<Record<RefreshStage, number>> = {};
   const holding: Array<[string, RefreshStage, number]> = [];
   let working = false;
@@ -102,7 +119,7 @@ function tick(): void {
   }
   holding.sort((a, b) => b[2] - a[2]);
   logRefresh({
-    event: 'tick', lag_ms: Math.max(0, now - ticker.due), live: worker.live.size, stages, holding, ...counts,
+    event: 'tick', via, lag_ms: Math.max(0, now - ticker.due), live: worker.live.size, stages, holding, ...counts,
   });
   armTick();
 }
@@ -194,6 +211,7 @@ export class DigestLifecycle implements GatewayCtx {
       const ms = now - since;
       ticker.parsed++;
       ticker.parsedChars += cursor.chars;
+      ticker.parsedMs += ms;
       if (ticker.slowest === undefined || ms >= ticker.slowest[2]) ticker.slowest = [cursor.host ?? 'unknown', cursor.chars, ms];
       if (ms >= SLOW_PARSE_MS) logRefresh({ event: 'slow_parse', host: cursor.host, chars: cursor.chars, ms });
     };
@@ -208,11 +226,15 @@ export class DigestLifecycle implements GatewayCtx {
           logRefresh({ event: 'large', host: cursor.host, chars: cursor.chars });
         }
         if (ticker.timer === undefined) armTick();
+        else replaceDroppedTick();
       },
       settle: (result: FeedRefreshOutcome | undefined) => {
         record();
         this.active.delete(cursor);
-        if (ticker.timer !== undefined) ticker.settled++;
+        if (ticker.timer !== undefined) {
+          ticker.settled++;
+          replaceDroppedTick();
+        }
         const outcome = result ?? 'expired';
         this.outcomes[outcome] = (this.outcomes[outcome] ?? 0) + 1;
       },
