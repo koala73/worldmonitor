@@ -428,7 +428,11 @@ export async function requestDevicePosition(timeout = 10_000): Promise<DevicePos
     const position = await new Promise<GeolocationPosition>((resolve, reject) => {
       navigator.geolocation.getCurrentPosition(resolve, reject, { timeout, maximumAge: 60_000 });
     });
-    return { ok: true, lat: position.coords.latitude, lon: position.coords.longitude };
+    const { latitude: lat, longitude: lon } = position.coords;
+    // Spoofing extensions can return a fix off the globe (latitude and longitude swapped),
+    // and maplibre throws on a latitude outside ±90.
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return { ok: false, reason: 'unavailable' };
+    return { ok: true, lat, lon };
   } catch (error) {
     const denied = typeof error === 'object' && error !== null && (error as GeolocationPositionError).code === 1;
     return { ok: false, reason: denied ? 'denied' : 'unavailable' };
