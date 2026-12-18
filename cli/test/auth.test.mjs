@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -201,6 +202,25 @@ describe('login', () => {
         return { status: res.status };
       },
     });
+    assert.equal(browserResults[0].status, 400);
+    assert.equal(value.access_token, 'access-1');
+  });
+
+  it('survives a request whose target is not a valid URL', async () => {
+    const { value, error, browserResults } = await driveLogin({
+      beforeApprove: async (q) => {
+        // `GET //` makes new URL() throw; a local process can send it.
+        const { port } = new URL(q.get('redirect_uri'));
+        return new Promise((resolve) => {
+          const sock = connect(Number(port), '127.0.0.1', () => sock.end('GET // HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n'));
+          let data = '';
+          sock.on('data', (d) => (data += d));
+          sock.on('close', () => resolve({ status: Number(data.split(' ')[1]) }));
+          sock.on('error', () => resolve({ status: 0 }));
+        });
+      },
+    });
+    assert.equal(error, undefined);
     assert.equal(browserResults[0].status, 400);
     assert.equal(value.access_token, 'access-1');
   });

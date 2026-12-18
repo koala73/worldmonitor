@@ -163,7 +163,15 @@ function waitForCallback(server, { state, timeoutMs, signal }) {
     const onAbort = () => finish(reject, new AuthError('Sign-in cancelled.'));
     signal?.addEventListener?.('abort', onAbort, { once: true });
     server.on('request', (req, res) => {
-      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      // A request target such as `//` is not a valid URL and would throw out
+      // of this handler and end the process; refuse it like any stray request.
+      let url;
+      try {
+        url = new URL(req.url || '/', 'http://127.0.0.1');
+      } catch {
+        res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('Bad request');
+        return;
+      }
       if (req.method !== 'GET' || url.pathname !== '/callback') {
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
         return;
