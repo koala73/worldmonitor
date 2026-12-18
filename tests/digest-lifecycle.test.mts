@@ -408,3 +408,21 @@ it('names the slowest parse even when every parse took under a millisecond', asy
   second.settle('updated');
   trace.finish(200);
 });
+
+it('stays silent when the runtime fires the heartbeat timer early, and resumes on the next stage change', async t => {
+  const { ctx, lines, advance } = refreshLines(t);
+  const trace = new DigestLifecycle(ctx);
+  const refresh = trace.beginRefresh('feed.example');
+  refresh.mark('direct_headers');
+  // The timer fires although the worker's clock has not moved.
+  t.mock.timers.tick(1_000);
+  t.mock.timers.tick(1_000);
+  assert.equal(lines.length, 0);
+
+  refresh.mark('direct_body');
+  advance(1_000);
+  assert.deepEqual(lines.map(line => line.event), ['tick']);
+  assert.deepEqual(lines[0].holding, [['feed.example', 'direct_body', 0]]);
+  refresh.settle('failed');
+  trace.finish(200);
+});

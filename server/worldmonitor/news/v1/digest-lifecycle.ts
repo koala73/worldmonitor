@@ -29,6 +29,7 @@ const worker = {
 // hold data and what was parsed since the last line, so the last lines before
 // the silence name the candidates and show whether the loop was running.
 const TICK_MS = 1_000;
+const EARLY_MS = 50;
 const LARGE_BODY_CHARS = 250_000;
 const SLOW_PARSE_MS = 500;
 const HOLDS_DATA: ReadonlySet<RefreshStage> = new Set(['direct_body', 'relay_body', 'parse', 'write', 'retention']);
@@ -68,6 +69,13 @@ function armTick(): void {
 
 function tick(): void {
   const now = Date.now();
+  // On a preview the runtime ran this callback well before its second was up,
+  // several times in one millisecond. Drop such a call; the next stage change
+  // arms the timer again.
+  if (now < ticker.due - EARLY_MS) {
+    ticker.timer = undefined;
+    return;
+  }
   const stages: Partial<Record<RefreshStage, number>> = {};
   const holding: Array<[string, RefreshStage, number]> = [];
   let working = false;
