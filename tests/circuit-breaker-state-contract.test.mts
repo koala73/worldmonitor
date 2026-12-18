@@ -592,3 +592,41 @@ test('single-key clearCache(key) blocks only that key in flight and protects a n
   assert.equal(breaker.getCached('A'), 'post-clear-A', 'pre-clear A must not overwrite post-clear A');
   assert.equal(breaker.getCached('B'), 'fresh-B', 'unrelated key B must still cache');
 });
+
+test('SWR callback that clears memory cache synchronously before first await does not register in backgroundRefreshPromises (#12677)', async () => {
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<string[]>({
+    name: 'state-contract-swr-sync-clear-in-fn',
+    cacheTtlMs: 30,
+    persistCache: false,
+  });
+
+  await breaker.execute(async () => ['initial'], []);
+  await sleep(45);
+
+  const held = createDeferred();
+  // Trigger SWR background refresh where fn() clears memory cache synchronously
+  // before yielding at its first await and seeds a replacement entry.
+  const staleResult = await breaker.execute(async () => {
+    breaker.clearMemoryCache();
+    breaker.recordSuccess(['seeded-replacement']);
+    await held.promise;
+    return ['pre-clear-refresh'];
+  }, []);
+  assert.deepEqual(staleResult, ['initial']);
+
+  // A subsequent forced refresh must run its own callback rather than joining
+  // the invalidated refresh promise.
+  let forcedCalls = 0;
+  const forcedResult = await breaker.execute(async () => {
+    forcedCalls += 1;
+    return ['forced-fresh'];
+  }, [], { forceRefresh: true });
+  assert.equal(forcedCalls, 1);
+  assert.deepEqual(forcedResult, ['forced-fresh']);
+  assert.deepEqual(breaker.getCachedOrDefaultStale([]), ['forced-fresh']);
+
+  held.resolve();
+  await sleep(10);
+  assert.deepEqual(breaker.getCachedOrDefaultStale([]), ['forced-fresh']);
+});

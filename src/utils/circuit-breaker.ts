@@ -677,7 +677,7 @@ export class CircuitBreaker<T> {
             this.endCacheOperation(cacheKey);
           });
           refreshPromise = activeRefresh;
-          if (!alreadyCleared) {
+          if (!this.isCacheClearedSince(cacheKey, startSeq)) {
             this.backgroundRefreshPromises.set(cacheKey, refreshPromise);
           }
           if (recoveryProbe) {
