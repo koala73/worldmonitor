@@ -1567,6 +1567,9 @@ export const FEED_REFRESH_AFTER_MS = 5 * 60_000;
 const FEED_REFRESH_LOCK_S = 120;
 // Bounds a build's background fan-out; the rest wait for a free slot.
 const FEED_REFRESH_CONCURRENCY = 20;
+// A completed gateway can release hundreds of ordinary refreshes at once.
+// Leave the last slot available for immediate work, including report capture.
+const DEFERRED_REFRESH_LIMIT = FEED_REFRESH_CONCURRENCY - 1;
 // How long a task may wait for a slot. Every queued task is held by
 // ctx.waitUntil, so an unbounded wait could keep the function alive to its
 // 300 s timeout (#12439). 60 s plus one task (at most about 30 s) stays far below it.
@@ -1672,7 +1675,8 @@ export async function refreshFeedCache(
 }
 
 let refreshesRunning = 0;
-const refreshQueue: Array<() => void> = [];
+const immediateRefreshQueue: Array<() => void> = [];
+const deferredRefreshQueue: Array<() => void> = [];
 
 /**
  * Runs a background feed task in one of FEED_REFRESH_CONCURRENCY slots. A task
@@ -1686,8 +1690,10 @@ async function withRefreshSlot<T>(
   queueWaitMs = FEED_REFRESH_QUEUE_WAIT_MS,
   ready?: Promise<void>,
 ): Promise<T | undefined> {
+  const queue = ready ? deferredRefreshQueue : immediateRefreshQueue;
+  const limit = ready ? DEFERRED_REFRESH_LIMIT : FEED_REFRESH_CONCURRENCY;
   let deadline: { wall: number; elapsed: number } | undefined;
-  if (ready || refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
+  if (ready || refreshesRunning >= limit) {
     deadline = { wall: Date.now() + queueWaitMs, elapsed: performance.now() + queueWaitMs };
     const acquired = await new Promise<boolean>((resolve) => {
       // Keep a single relative timer across both waits. Recomputing the
@@ -1699,14 +1705,14 @@ async function withRefreshSlot<T>(
       };
       const timer = setTimeout(() => {
         expired = true;
-        const index = refreshQueue.indexOf(waiter);
-        if (index >= 0) refreshQueue.splice(index, 1);
+        const index = queue.indexOf(waiter);
+        if (index >= 0) queue.splice(index, 1);
         resolve(false);
       }, queueWaitMs);
       const enqueue = () => {
         if (expired) return;
-        if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
-          refreshQueue.push(waiter);
+        if (refreshesRunning >= limit) {
+          queue.push(waiter);
         } else {
           refreshesRunning += 1;
           waiter();
@@ -1726,7 +1732,10 @@ async function withRefreshSlot<T>(
     if (deadline && (Date.now() >= deadline.wall || performance.now() >= deadline.elapsed)) return undefined;
     return await task();
   } finally {
-    const next = refreshQueue.shift();
+    // The running count includes the slot being handed off. Never pass the
+    // reserved slot to a deferred waiter, even when its timer is still live.
+    const next = immediateRefreshQueue.shift()
+      ?? (refreshesRunning <= DEFERRED_REFRESH_LIMIT ? deferredRefreshQueue.shift() : undefined);
     if (next) next();
     else refreshesRunning -= 1;
   }
@@ -2906,7 +2915,7 @@ async function readAdoptionState(
     }
     const read: ReadTiming = {
       kind, offset, commands, remaining_ms: deadlineAt - Date.now(), timeout_ms: timeoutMs,
-      slots: refreshesRunning, queued: refreshQueue.length,
+      slots: refreshesRunning, queued: immediateRefreshQueue.length + deferredRefreshQueue.length,
     };
     reads.push(read);
     return read;
