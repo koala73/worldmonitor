@@ -338,6 +338,9 @@ async function runSignalAggregator(
 }
 
 const HYDRATION_TIER_ONE = new Set(['news', 'markets', 'intelligence']);
+
+/** The RefreshScheduler lane that calls `DataLoaderManager.refreshNews()`. */
+export const NEWS_REFRESH_LANE = 'news';
 const HYDRATION_TIER_TWO = new Set([
   'natural',
   'firms',
@@ -2639,6 +2642,11 @@ export class DataLoaderManager implements AppModule {
 
   private canNotifyForCommittedNews(generation: number, servedStale: boolean): boolean {
     return generation === this.committedNewsGeneration && !servedStale;
+  }
+
+  /** The scheduled news refresh. */
+  refreshNews(): Promise<void> {
+    return this.loadNews();
   }
 
   /**

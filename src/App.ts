@@ -195,7 +195,7 @@ import { scheduleAfterFirstPaint } from '@/utils/after-paint';
 import type { SearchManager } from '@/app/search-manager';
 import { RefreshScheduler } from '@/app/refresh-scheduler';
 import { PanelLayoutManager } from '@/app/panel-layout';
-import { DataLoaderManager } from '@/app/data-loader';
+import { DataLoaderManager, NEWS_REFRESH_LANE } from '@/app/data-loader';
 import { EventHandlerManager } from '@/app/event-handlers';
 import {
   FreeTierGate,
@@ -4267,7 +4267,7 @@ export class App {
 
   private setupRefreshIntervals(): void {
     // Always refresh news for all variants
-    this.refreshScheduler.scheduleRefresh('news', () => this.dataLoader.loadNews(), REFRESH_INTERVALS.feeds);
+    this.refreshScheduler.scheduleRefresh(NEWS_REFRESH_LANE, () => this.dataLoader.refreshNews(), REFRESH_INTERVALS.feeds);
     // Registration (and its immediate first hydration) is deferred to
     // post-paint idle: freshness badges are below-the-fold decoration, so the
     // fetch must not compete with the LCP-window requests (#4907, #4890).

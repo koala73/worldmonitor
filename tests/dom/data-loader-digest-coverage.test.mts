@@ -42,7 +42,8 @@ vi.mock('@/services/analysis-worker', () => ({
   },
 }));
 
-await import('@/app/data-loader');
+const { NEWS_REFRESH_LANE } = await import('@/app/data-loader');
+const { runLaneWithLease } = await import('@/app/refresh-scheduler');
 const { INTEL_SOURCES } = await import('@/config/feeds');
 const { primeNewsDigest, resetPrimedNewsDigestForTests } = await import('@/services/news-digest-prefetch');
 
@@ -314,6 +315,30 @@ describe('digest coverage follows the selected browser response', () => {
       internal.tryFetchDigest = async () => ({ digest: digest('complete'), servedStale: false });
       resolveDigest({ digest: digest('complete'), servedStale: false });
       await vi.waitFor(() => expect(loadNews).toHaveBeenCalledTimes(3));
+      await hydration.waitForNewsLoad();
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+    });
+
+    it('applies a work-list change made while the scheduled news refresh runs (#12676)', async () => {
+      const { ctx, loader, internal, hydration } = await slowDigestLoader(Promise.resolve({ digest: digest('complete'), servedStale: false }));
+      const politics = [{ key: 'politics', feeds: [{ name: 'Reuters', url: 'https://fixture.test/rss' }], isCustom: false }];
+      const withEnergy = [...politics, { key: 'energy', feeds: [{ name: 'Oil', url: 'https://fixture.test/oil' }], isCustom: false }];
+      internal.resolveEnabledNewsCategories = () => politics;
+      await hydration.newsHydrationTask(false);
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+
+      let resolveDigest: ((value: SelectedNewsDigest | null) => void) | undefined;
+      internal.tryFetchDigest = () => new Promise((resolve) => { resolveDigest = resolve; });
+      const refresh = runLaneWithLease(NEWS_REFRESH_LANE, () => loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+      await vi.waitFor(() => expect(resolveDigest).toBeTypeOf('function'));
+
+      internal.resolveEnabledNewsCategories = () => withEnergy;
+      expect(hydration.wantsNewsHydration(false)).toBe(true);
+      await hydration.newsHydrationTask(false);
+
+      internal.tryFetchDigest = async () => ({ digest: digest('complete'), servedStale: false });
+      resolveDigest!({ digest: digest('complete'), servedStale: false });
+      await refresh;
       await hydration.waitForNewsLoad();
       expect(hydration.wantsNewsHydration(false)).toBe(false);
     });
