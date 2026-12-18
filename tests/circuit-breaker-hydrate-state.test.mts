@@ -291,4 +291,114 @@ describe('CircuitBreaker — hydratePersistentCache lastDataState (#6781 / audit
       clearAllCircuitBreakers();
     }
   });
+
+  it('a synchronous clearMemoryCache() inside revivePersistedData prevents stale cache insertion (#12677)', async () => {
+    const mod = await import(`${CIRCUIT_BREAKER_URL}?t=${Date.now()}-reviver-clear`);
+    const { createCircuitBreaker, clearAllCircuitBreakers } = mod;
+    clearAllCircuitBreakers();
+
+    try {
+      const breakerName = 'Reviver Clear Test';
+      storage.setItem(
+        `worldmonitor-persistent-cache:breaker:${breakerName}`,
+        JSON.stringify({
+          key: `breaker:${breakerName}`,
+          updatedAt: Date.now(),
+          data: { value: 'revived-stale' },
+        }),
+      );
+
+      let breakerRef: { clearMemoryCache: () => void } | null = null;
+      const breaker = createCircuitBreaker<{ value: string }>({
+        name: breakerName,
+        cacheTtlMs: 60_000,
+        persistCache: true,
+        revivePersistedData: (data) => {
+          breakerRef?.clearMemoryCache();
+          return data;
+        },
+      });
+      breakerRef = breaker;
+
+      await (breaker as unknown as {
+        hydratePersistentCache: (cacheKey: string) => Promise<void>;
+      }).hydratePersistentCache('__default__');
+
+      assert.equal(
+        breaker.getCached(),
+        null,
+        'hydration must not insert an entry after revivePersistedData called clearMemoryCache()',
+      );
+    } finally {
+      clearAllCircuitBreakers();
+    }
+  });
+
+  it('clearMemoryCache() during hydration does not let a pre-clear execute() publish a doomed SWR refresh for a later forceRefresh (#12677)', async () => {
+    const mod = await import(`${CIRCUIT_BREAKER_URL}?t=${Date.now()}-swr-after-hydrate-clear`);
+    const { createCircuitBreaker, clearAllCircuitBreakers } = mod;
+    clearAllCircuitBreakers();
+
+    try {
+      const breakerName = 'Hydrate Clear SWR Coalesce Test';
+      storage.setItem(
+        `worldmonitor-persistent-cache:breaker:${breakerName}`,
+        JSON.stringify({
+          key: `breaker:${breakerName}`,
+          updatedAt: Date.now(),
+          data: { value: 'persisted' },
+        }),
+      );
+
+      const breaker = createCircuitBreaker<{ value: string }>({
+        name: breakerName,
+        cacheTtlMs: 60_000,
+        persistCache: true,
+      });
+
+      let releasePreClearRefresh!: () => void;
+      const preClearRefreshHeld = new Promise<void>((resolve) => { releasePreClearRefresh = resolve; });
+      const preClearExecute = breaker.execute(
+        async () => {
+          await preClearRefreshHeld;
+          return { value: 'pre-clear-refresh' };
+        },
+        { value: 'fallback' },
+        { forceRefresh: true },
+      );
+
+      // Clear while preClearExecute is suspended on hydration, then seed a post-clear entry
+      // so preClearExecute enters the SWR branch when it resumes.
+      breaker.clearMemoryCache();
+      breaker.recordSuccess({ value: 'post-clear-seed' });
+
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // A post-clear forceRefresh must run its own fetch and update the cache instead of
+      // coalescing onto the doomed pre-clear refresh.
+      let postClearCalls = 0;
+      const forced = await breaker.execute(
+        async () => {
+          postClearCalls += 1;
+          return { value: 'post-clear-forced' };
+        },
+        { value: 'fallback' },
+        { forceRefresh: true },
+      );
+
+      assert.equal(postClearCalls, 1);
+      assert.deepEqual(forced, { value: 'post-clear-forced' });
+      assert.deepEqual(breaker.getCached(), { value: 'post-clear-forced' });
+
+      releasePreClearRefresh();
+      await preClearExecute;
+      assert.deepEqual(
+        breaker.getCached(),
+        { value: 'post-clear-forced' },
+        'the doomed pre-clear refresh must not overwrite the post-clear forced refresh',
+      );
+    } finally {
+      clearAllCircuitBreakers();
+    }
+  });
 });

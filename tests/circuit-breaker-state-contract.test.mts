@@ -538,14 +538,21 @@ test('an invalidated SWR refresh with evictOnRefreshFailure does not evict a new
     return [];
   }, [], opts);
 
+  // Join the in-flight refresh before clearing so we can deterministically await its completion.
+  const refreshSettled = breaker.execute(
+    async () => ['must-not-run'],
+    [],
+    { ...opts, staleRefreshMode: 'await' },
+  );
+
   breaker.clearCache();
   await breaker.execute(async () => ['post-clear-fresh'], [], opts);
-  assert.deepEqual(breaker.getCached(), ['post-clear-fresh']);
+  assert.deepEqual(breaker.getCachedOrDefaultStale([]), ['post-clear-fresh']);
 
   held.resolve();
-  await sleep(10);
+  await refreshSettled;
   assert.deepEqual(
-    breaker.getCached(),
+    breaker.getCachedOrDefaultStale([]),
     ['post-clear-fresh'],
     'an abandoned SWR refresh returning non-cacheable data must not evict a newer post-clear entry',
   );

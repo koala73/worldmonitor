@@ -291,6 +291,7 @@ export class CircuitBreaker<T> {
         // Only hydrate if in-memory cache is empty (don't overwrite live data)
         if (this.getCacheEntry(cacheKey) === null) {
           const data = this.revivePersistedData ? this.revivePersistedData(entry.data) : entry.data;
+          if (this.isCacheClearedSince(cacheKey, startSeq)) return;
           this.cache.set(cacheKey, { data, timestamp: entry.updatedAt });
           this.evictIfNeeded();
           // lastDataState is intentionally left untouched here. hydrate only
@@ -613,10 +614,13 @@ export class CircuitBreaker<T> {
         this.touchCacheKey(cacheKey);
         // Fire-and-forget background refresh — guard against concurrent SWR fetches
         // so that multiple callers with the same stale cache key don't each
-        // spawn a parallel request.
+        // spawn a parallel request. An execute() call already invalidated by a
+        // clear (e.g. during hydration) must not register a doomed refresh that
+        // post-clear callers could coalesce onto.
+        const alreadyCleared = this.isCacheClearedSince(cacheKey, startSeq);
         let refreshPromise = this.backgroundRefreshPromises.get(cacheKey);
-        if (!refreshPromise) {
-          const recoveryProbe = this.beginRecoveryProbeIfCooldownExpired(cacheKey);
+        if (!refreshPromise && (!alreadyCleared || forceRefresh || staleRefreshMode === 'await')) {
+          const recoveryProbe = alreadyCleared ? false : this.beginRecoveryProbeIfCooldownExpired(cacheKey);
           const probeGeneration = this.recoveryProbeGeneration;
           // Retain an extra refcount because background SWR outlives execute().
           this.retainCacheOperation(cacheKey);
@@ -673,7 +677,9 @@ export class CircuitBreaker<T> {
             this.endCacheOperation(cacheKey);
           });
           refreshPromise = activeRefresh;
-          this.backgroundRefreshPromises.set(cacheKey, refreshPromise);
+          if (!alreadyCleared) {
+            this.backgroundRefreshPromises.set(cacheKey, refreshPromise);
+          }
           if (recoveryProbe) {
             this.recoveryProbePromise = refreshPromise.then((outcome) => (
               outcome.kind === 'cacheable'
@@ -683,7 +689,7 @@ export class CircuitBreaker<T> {
           }
         }
 
-        if (forceRefresh || staleRefreshMode === 'await') {
+        if ((forceRefresh || staleRefreshMode === 'await') && refreshPromise) {
           const outcome = await refreshPromise;
           if (outcome.kind === 'cacheable') {
             return outcome.data as R;
