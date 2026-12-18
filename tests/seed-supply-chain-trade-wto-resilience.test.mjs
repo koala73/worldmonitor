@@ -171,6 +171,8 @@ describe('fetchTariffTrends: per-batch isolation under timeout', () => {
     // Codes only in the timed-out batch stay advertised (upstream failure),
     // while the empty-answered survivors of batch 2 are removed.
     assert.ok(result.manifest.reporters.includes('840'));
+    // The timed-out batch's reporters keep their last good keys alive.
+    assert.deepEqual(result.retainKeys, batch1.map((code) => `trade:tariffs:v2:${code}`));
   });
 });
 

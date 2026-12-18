@@ -514,6 +514,32 @@ describe('publishTariffTrends', () => {
     assert.ok(!redisWrites.some(({ key }) => key === TARIFF_META_KEY));
   });
 
+  test('a WTO outage keeps the last good reporters and manifest alive', async () => {
+    // 2026-12-17/18: WTO answered HTTP 500 to every batch for a day, and every
+    // last-good key came within 1.6h of expiring while health read 167 records.
+    const pipelines: unknown[][][] = [];
+    const fetchRedis = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) === `${REDIS_HOST}/pipeline`) {
+        const body = JSON.parse(String(init?.body));
+        pipelines.push(body);
+        return new Response(JSON.stringify(body.map(() => ({ result: 1 }))), { status: 200 });
+      }
+      return fetchRedis(input, init);
+    }) as typeof fetch;
+    await publishTariffTrends({
+      trends: {},
+      manifest: { reporters: ['156', '840'], startYear: 2015, endYear: 2025,
+        fetchedAt: '2026-12-18T00:00:00.000Z', reporterListIsFallback: true },
+      retainKeys: [seedTariffTrendSeedKey('156'), seedTariffTrendSeedKey('840')],
+    });
+    assert.deepEqual(pipelines.flat(), [
+      ['EXPIRE', seedTariffTrendSeedKey('156'), TARIFF_TTL],
+      ['EXPIRE', seedTariffTrendSeedKey('840'), TARIFF_TTL],
+      ['EXPIRE', TARIFF_COVERAGE_KEY, TARIFF_TTL],
+    ]);
+  });
+
   test('writes nothing when the fleet is empty (leaves prior meta alone)', async () => {
     redisStore.set(TARIFF_META_KEY, { fetchedAt: 1, recordCount: 99 });
     await publishTariffTrends({
