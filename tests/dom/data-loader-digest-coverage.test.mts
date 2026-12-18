@@ -42,7 +42,8 @@ vi.mock('@/services/analysis-worker', () => ({
   },
 }));
 
-await import('@/app/data-loader');
+const { NEWS_REFRESH_LANE } = await import('@/app/data-loader');
+const { runLaneWithLease } = await import('@/app/refresh-scheduler');
 const { INTEL_SOURCES } = await import('@/config/feeds');
 const { primeNewsDigest, resetPrimedNewsDigestForTests } = await import('@/services/news-digest-prefetch');
 
@@ -216,6 +217,7 @@ describe('digest coverage follows the selected browser response', () => {
   describe('a slow digest does not hold the hydration queue (#10323 review)', () => {
     type HydrationInternals = {
       digestFirstPaintGraceMs: number;
+      newsLoadLeaseMs: number;
       runHydrationTasks(tasks: Array<{ name: string; task: () => Promise<void> }>, forceAll: boolean): Promise<void>;
       newsHydrationTask(forceAll: boolean): Promise<void>;
       wantsNewsHydration(forceAll: boolean): boolean;
@@ -316,6 +318,261 @@ describe('digest coverage follows the selected browser response', () => {
       await vi.waitFor(() => expect(loadNews).toHaveBeenCalledTimes(3));
       await hydration.waitForNewsLoad();
       expect(hydration.wantsNewsHydration(false)).toBe(false);
+    });
+
+    it('applies a work-list change made while the scheduled news refresh runs (#12676)', async () => {
+      const { ctx, loader, internal, hydration } = await slowDigestLoader(Promise.resolve({ digest: digest('complete'), servedStale: false }));
+      const politics = [{ key: 'politics', feeds: [{ name: 'Reuters', url: 'https://fixture.test/rss' }], isCustom: false }];
+      const withEnergy = [...politics, { key: 'energy', feeds: [{ name: 'Oil', url: 'https://fixture.test/oil' }], isCustom: false }];
+      internal.resolveEnabledNewsCategories = () => politics;
+      await hydration.newsHydrationTask(false);
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+
+      let resolveDigest: ((value: SelectedNewsDigest | null) => void) | undefined;
+      internal.tryFetchDigest = () => new Promise((resolve) => { resolveDigest = resolve; });
+      const refresh = runLaneWithLease(NEWS_REFRESH_LANE, () => loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+      await vi.waitFor(() => expect(resolveDigest).toBeTypeOf('function'));
+
+      internal.resolveEnabledNewsCategories = () => withEnergy;
+      expect(hydration.wantsNewsHydration(false)).toBe(true);
+      await hydration.newsHydrationTask(false);
+
+      internal.tryFetchDigest = async () => ({ digest: digest('complete'), servedStale: false });
+      resolveDigest!({ digest: digest('complete'), servedStale: false });
+      await refresh;
+      await hydration.waitForNewsLoad();
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+    });
+
+    it('releases the news latch and replays pending changes if a scheduled refresh stalls past its lease', async () => {
+      const { ctx, loader, internal, hydration, loadNews } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      const politics = [{ key: 'politics', feeds: [{ name: 'Reuters', url: 'https://fixture.test/rss' }], isCustom: false }];
+      const withEnergy = [...politics, { key: 'energy', feeds: [{ name: 'Oil', url: 'https://fixture.test/oil' }], isCustom: false }];
+      internal.resolveEnabledNewsCategories = () => politics;
+      await hydration.newsHydrationTask(false);
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+
+      hydration.newsLoadLeaseMs = 30;
+      let resolveStalledDigest!: (value: SelectedNewsDigest | null) => void;
+      internal.tryFetchDigest = () => new Promise((resolve) => { resolveStalledDigest = resolve; });
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await runLaneWithLease(NEWS_REFRESH_LANE, () => loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+        expect(ctx.inFlight.has('news')).toBe(true);
+
+        // User enables energy while the scheduled refresh is stalled.
+        internal.resolveEnabledNewsCategories = () => withEnergy;
+        internal.tryFetchDigest = async () => ({ digest: digest('complete'), servedStale: false });
+        await hydration.newsHydrationTask(false);
+
+        // Once the lease expires, waitForNewsLoad unblocks and the replay loads withEnergy.
+        await hydration.waitForNewsLoad();
+        expect(ctx.inFlight.has('news')).toBe(false);
+        expect(hydration.wantsNewsHydration(false)).toBe(false);
+        expect(loadNews).toHaveBeenCalledTimes(3);
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('news load lease expired'));
+
+        // A late settlement of the abandoned load must not overwrite loadedNewsSignature.
+        resolveStalledDigest({ digest: digest('complete'), servedStale: false });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(hydration.wantsNewsHydration(false)).toBe(false);
+        expect(ctx.inFlight.has('news')).toBe(false);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('does not let an expired cross-edition category load overwrite a newer render with disabled sources', async () => {
+      const made = await makeLoader();
+      const ctx = (made.loader as unknown as { ctx: AppContext }).ctx;
+      ctx.map = { setNewsLocations: vi.fn(), updateHotspotActivity: vi.fn() } as unknown as AppContext['map'];
+      ctx.monitors = [];
+      ctx.inFlight = new Set();
+      ctx.disabledSources = new Set();
+      const hydration = made.internal as unknown as HydrationInternals & {
+        crossEditionCategoryItems(category: string): Promise<{ items: Array<{ source: string; title: string; link: string; pubDate: Date; isAlert: boolean }>; servedStale: boolean; complete: boolean } | null>;
+      };
+      hydration.digestFirstPaintGraceMs = 0;
+      hydration.newsLoadLeaseMs = 30;
+      made.internal.resolveEnabledNewsCategories = () => [{
+        key: 'customTech',
+        feeds: [
+          { name: 'OldSource', url: 'https://fixture.test/old' },
+          { name: 'NewSource', url: 'https://fixture.test/new' },
+        ],
+        isCustom: true,
+      }];
+      made.internal.tryFetchDigest = async () => ({ digest: digest('complete'), servedStale: false });
+      made.internal.loadIntelNews = async () => [];
+      made.internal.clusterNewsForGeneration = async () => ({ clusters: [] });
+
+      let resolveStalledCrossEdition!: (value: { items: Array<{ source: string; title: string; link: string; pubDate: Date; isAlert: boolean }>; servedStale: boolean; complete: boolean } | null) => void;
+      hydration.crossEditionCategoryItems = () => new Promise((resolve) => {
+        resolveStalledCrossEdition = resolve;
+      });
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const refresh = runLaneWithLease(NEWS_REFRESH_LANE, () => made.loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+        await vi.waitFor(() => expect(resolveStalledCrossEdition).toBeTypeOf('function'));
+
+        // While the first load is stalled inside the real loadNewsCategory, the user disables OldSource.
+        ctx.disabledSources.add('OldSource');
+        hydration.crossEditionCategoryItems = async () => ({
+          items: [
+            { source: 'OldSource', title: 'Disabled story', link: 'https://fixture.test/old/1', pubDate: new Date(), isAlert: false },
+            { source: 'NewSource', title: 'Fresh story', link: 'https://fixture.test/new/1', pubDate: new Date(), isAlert: false },
+          ],
+          servedStale: false,
+          complete: true,
+        });
+        await hydration.newsHydrationTask(false);
+
+        await refresh;
+        await hydration.waitForNewsLoad();
+        expect(ctx.newsByCategory['customTech']?.map((item) => item.source)).toEqual(['NewSource']);
+
+        // The abandoned load's cross-edition fetch now resolves with OldSource captured as enabled.
+        resolveStalledCrossEdition({
+          items: [
+            { source: 'OldSource', title: 'Stale disabled story', link: 'https://fixture.test/old/0', pubDate: new Date(), isAlert: false },
+          ],
+          servedStale: false,
+          complete: true,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(ctx.newsByCategory['customTech']?.map((item) => item.source)).toEqual(['NewSource']);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('does not let a superseded clustering rejection clear insights or threat-timeline panels', async () => {
+      const { ctx, loader, internal, hydration } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      hydration.newsLoadLeaseMs = 30;
+      const callPanel = vi.fn();
+      (internal as unknown as { callPanel: typeof callPanel }).callPanel = callPanel;
+
+      let rejectStalledClustering!: (reason: unknown) => void;
+      internal.clusterNewsForGeneration = () => new Promise((_resolve, reject) => {
+        rejectStalledClustering = reject;
+      });
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await runLaneWithLease(NEWS_REFRESH_LANE, () => loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+        await hydration.waitForNewsLoad();
+
+        rejectStalledClustering(new Error('chunk load failed'));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(callPanel).not.toHaveBeenCalledWith('insights', 'updateInsights', []);
+        expect(callPanel).not.toHaveBeenCalledWith('threat-timeline', 'refresh', []);
+      } finally {
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('clears loadedNewsSignature on lease expiry so restoring an earlier work-list still reloads', async () => {
+      const { ctx, internal, hydration } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      const politics = [{ key: 'politics', feeds: [{ name: 'Reuters', url: 'https://fixture.test/rss' }], isCustom: false }];
+      const withEnergy = [...politics, { key: 'energy', feeds: [{ name: 'Oil', url: 'https://fixture.test/oil' }], isCustom: false }];
+      internal.resolveEnabledNewsCategories = () => politics;
+      await hydration.newsHydrationTask(false);
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+
+      // Switch to withEnergy and let the load stall past its lease.
+      hydration.newsLoadLeaseMs = 30;
+      internal.resolveEnabledNewsCategories = () => withEnergy;
+      internal.tryFetchDigest = () => new Promise(() => {});
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await hydration.newsHydrationTask(false);
+        await hydration.waitForNewsLoad();
+        expect(ctx.inFlight.has('news')).toBe(false);
+
+        // Restoring the earlier politics work-list must still request a reload.
+        internal.resolveEnabledNewsCategories = () => politics;
+        expect(hydration.wantsNewsHydration(false)).toBe(true);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('does not let a superseded digest coverage report overwrite a newer load status', async () => {
+      const { ctx, internal } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      const reportCoverage = internal as unknown as {
+        beginNewsLoad(): number;
+        reportDigestCoverage(
+          digest: ListFeedDigestResponse | null,
+          stateOverride?: 'stale' | 'unavailable',
+          deviceCause?: 'device' | 'switching',
+          generation?: number,
+        ): void;
+      };
+      const staleGen = reportCoverage.beginNewsLoad();
+      const freshGen = reportCoverage.beginNewsLoad();
+      reportCoverage.reportDigestCoverage(digest('complete'), undefined, 'device', freshGen);
+      expect(ctx.digestCoverage?.state).toBe('complete');
+
+      reportCoverage.reportDigestCoverage(null, 'unavailable', 'device', staleGen);
+      expect(ctx.digestCoverage?.state).toBe('complete');
+    });
+
+    it('settles waitForNewsLoad and releases the news latch when destroyed mid-load', async () => {
+      const { ctx, loader, hydration, loadNews } = await slowDigestLoader(new Promise(() => {}));
+      hydration.newsLoadLeaseMs = 60_000;
+      await hydration.newsHydrationTask(false);
+      // Queue a replay that must be suppressed after teardown.
+      await hydration.newsHydrationTask(true);
+      expect(ctx.inFlight.has('news')).toBe(true);
+
+      const waitPromise = hydration.waitForNewsLoad();
+      ctx.isDestroyed = true;
+      loader.destroy();
+
+      await waitPromise;
+      expect(ctx.inFlight.has('news')).toBe(false);
+      expect(loadNews).toHaveBeenCalledOnce();
+    });
+
+    it('does not let a late loadPersistedDigest overwrite a fresher retained digest', async () => {
+      const { internal } = await slowDigestLoader(Promise.resolve({ digest: digest('complete'), servedStale: false }));
+      // Restore the real prototype loadPersistedDigest over makeLoader's own-property stub.
+      delete (internal as unknown as Record<string, unknown>).loadPersistedDigest;
+      const cacheInternals = internal as unknown as {
+        digestCacheKey(): string;
+        getRetainedDigest(key?: string): ListFeedDigestResponse | null;
+        loadPersistedDigest(key?: string): Promise<ListFeedDigestResponse | null>;
+        readSavedDigest(key: string): Promise<ListFeedDigestResponse | null>;
+        lastGoodDigest: { key: string; data: ListFeedDigestResponse } | null;
+        lastGoodDigestWriteSeq: number;
+      };
+      const key = cacheInternals.digestCacheKey();
+      let resolveSaved!: (value: ListFeedDigestResponse | null) => void;
+      cacheInternals.readSavedDigest = () => new Promise((resolve) => { resolveSaved = resolve; });
+
+      const pendingRead = cacheInternals.loadPersistedDigest(key);
+      const freshDigest = digest('complete');
+      freshDigest.generatedAt = '2026-12-19T01:00:00Z';
+      cacheInternals.lastGoodDigest = { key, data: freshDigest };
+      cacheInternals.lastGoodDigestWriteSeq += 1;
+
+      const olderSavedDigest = digest('complete');
+      olderSavedDigest.generatedAt = '2026-12-18T20:00:00Z';
+      resolveSaved(olderSavedDigest);
+      await pendingRead;
+
+      expect(cacheInternals.getRetainedDigest(key)?.generatedAt).toBe('2026-12-19T01:00:00Z');
     });
 
     it('re-indexes search when the late digest commits', async () => {
