@@ -1856,6 +1856,8 @@
       "region": "区域",
       "fires": "火灾",
       "high": "高强度",
+      "fireHeat": "火场热辐射 (MW)",
+      "fireHeatTooltip": "火灾辐射功率衡量火灾释放的热量，单位为兆瓦。",
       "total": "总计",
       "never": "从未",
       "time": {

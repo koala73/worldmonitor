@@ -1220,6 +1220,8 @@
       "region": "Região",
       "fires": "Incêndios",
       "high": "Alto",
+      "fireHeat": "Calor do incêndio (MW)",
+      "fireHeatTooltip": "A potência radiativa do incêndio mede o calor liberado, em megawatts.",
       "total": "Total",
       "never": "nunca",
       "time": {

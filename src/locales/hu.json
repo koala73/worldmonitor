@@ -2018,6 +2018,8 @@
       "region": "Régió",
       "fires": "Tüzek",
       "high": "Magas",
+      "fireHeat": "Tűz hője (MW)",
+      "fireHeatTooltip": "A tűz sugárzási teljesítménye a felszabaduló hőt méri megawattban.",
       "total": "Összes",
       "never": "soha",
       "time": {

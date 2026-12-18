@@ -1856,6 +1856,8 @@
       "region": "지역",
       "fires": "화재",
       "high": "높음",
+      "fireHeat": "화재 열 (MW)",
+      "fireHeatTooltip": "화재 복사 전력은 방출되는 열을 메가와트 단위로 측정합니다.",
       "total": "합계",
       "never": "없음",
       "time": {

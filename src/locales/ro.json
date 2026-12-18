@@ -1884,6 +1884,8 @@
       "region": "Regiunea",
       "fires": "Incendii",
       "high": "Mare",
+      "fireHeat": "Căldura incendiului (MW)",
+      "fireHeatTooltip": "Puterea radiantă a incendiului măsoară căldura eliberată, în megawați.",
       "total": "Total",
       "never": "niciodată",
       "time": {

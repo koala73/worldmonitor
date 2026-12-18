@@ -2127,6 +2127,8 @@
       "region": "Region",
       "fires": "Fires",
       "high": "High",
+      "fireHeat": "Fire heat (MW)",
+      "fireHeatTooltip": "Fire radiative power measures heat released by the fire, in megawatts.",
       "total": "Total",
       "never": "never",
       "time": {
