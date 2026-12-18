@@ -1757,6 +1757,8 @@
       "region": "Regione",
       "fires": "Incendi",
       "high": "Alto",
+      "fireHeat": "Calore dell'incendio (MW)",
+      "fireHeatTooltip": "La potenza radiante dell'incendio misura il calore rilasciato, in megawatt.",
       "total": "Totale",
       "never": "mai",
       "time": {

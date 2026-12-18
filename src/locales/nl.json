@@ -1208,6 +1208,8 @@
       "region": "Regio",
       "fires": "Branden",
       "high": "Hoog",
+      "fireHeat": "Brandwarmte (MW)",
+      "fireHeatTooltip": "De stralingskracht van de brand meet de vrijgegeven warmte in megawatt.",
       "total": "Totaal",
       "never": "nooit",
       "time": {

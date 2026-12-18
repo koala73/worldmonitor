@@ -2034,6 +2034,8 @@
       "region": "Regija",
       "fires": "Požari",
       "high": "Visoko",
+      "fireHeat": "Toplina požara (MW)",
+      "fireHeatTooltip": "Snaga zračenja požara mjeri oslobođenu toplinu u megavatima.",
       "total": "Ukupno",
       "never": "nikad",
       "time": {

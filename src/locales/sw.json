@@ -2017,6 +2017,8 @@
       "region": "Mkoa",
       "fires": "Moto",
       "high": "Juu",
+      "fireHeat": "Joto la moto (MW)",
+      "fireHeatTooltip": "Nguvu ya mionzi ya moto hupima joto linalotolewa kwa megawati.",
       "total": "Jumla",
       "never": "kamwe",
       "time": {

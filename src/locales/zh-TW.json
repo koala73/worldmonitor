@@ -1856,6 +1856,8 @@
       "region": "區域",
       "fires": "火災",
       "high": "高強度",
+      "fireHeat": "火場熱輻射 (MW)",
+      "fireHeatTooltip": "火災輻射功率衡量火災釋放的熱量，單位為兆瓦。",
       "total": "總計",
       "never": "從未",
       "time": {

@@ -75,6 +75,18 @@ describe('a Turkish dashboard on an en-US browser', () => {
     panel.destroy();
   });
 
+  it('translates the fires header and keeps the totals aligned in Turkish', async () => {
+    const panel = new SatelliteFiresPanel();
+    panel.update({ regions: [{ region: 'Iran', fires: [], fireCount: 1, totalFrp: 10, highIntensityCount: 0, possibleExplosionCount: 0 }], agencyReports: [], sources: [], shownCount: 1 } as never, 1);
+    await vi.advanceTimersByTimeAsync(1000);
+    const header = panel.getElement().querySelector('.fires-table thead th:nth-child(4)');
+    expect(header?.textContent).toBe('Yangın ısısı (MW)');
+    expect(header?.getAttribute('title')).toBe('Yangın ışınım gücü, açığa çıkan ısıyı megavat cinsinden ölçer.');
+    const cells = Array.from(panel.getElement().querySelectorAll('.fires-table .fire-totals td'));
+    expect(cells.map((cell) => cell.className)).toEqual(['', 'fire-count', 'fire-hi', 'fire-frp']);
+    panel.destroy();
+  });
+
   it('formats dates in Turkish', async () => {
     const panel = new PredictionPanel();
     panel.renderPredictions([{ title: 'Test', yesPrice: 50, endDate: '2026-12-31T12:00:00', source: 'polymarket' } as never]);
