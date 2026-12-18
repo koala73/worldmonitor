@@ -619,13 +619,40 @@ const MAX_CANDIDATE_BUCKET = 250;
  *   smallest member index; members ascending
  */
 export function clusterTexts(texts, opts = {}) {
+  const steps = clusterSteps(texts, opts);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+// A full digest can occupy the worker for seconds. Give other requests'
+// fetch timers a turn during vectorization and scoring. Keep one index and
+// union-find across batches so titles can still match across any boundary.
+export async function clusterTextsAsync(texts, opts = {}) {
+  const steps = clusterSteps(texts, opts);
+  let step = steps.next();
+  while (!step.done) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    step = steps.next();
+  }
+  return step.value;
+}
+
+const CLUSTER_BATCH_SIZE = 256;
+
+function* clusterSteps(texts, opts) {
   const threshold = typeof opts.threshold === 'number' ? opts.threshold : STORY_SIMILARITY_THRESHOLD;
   // Lexical pairs use exact feature maps in cosineSimilarity. Skipping both
   // unused projections saves 8 KiB per headline across a full digest.
-  const vectors = activeVectorizer === lexicalStoryVector
-    ? texts.map((t) => lexicalStoryVector(t, false))
-    : texts.map((t) => storyVector(t));
-  const tokenViews = texts.map((t) => candidateTokenSets(t));
+  const vectorize = activeVectorizer;
+  const vectors = [];
+  const tokenViews = [];
+  for (let i = 0; i < texts.length; i++) {
+    if (i > 0 && i % CLUSTER_BATCH_SIZE === 0) yield;
+    const text = texts[i];
+    vectors.push(vectorize === lexicalStoryVector ? lexicalStoryVector(text, false) : vectorize(text));
+    tokenViews.push(candidateTokenSets(text));
+  }
   const tokenSets = tokenViews.map(({ primary, fallback }) => primary.size ? primary : fallback);
   const needsFallback = tokenViews.some(({ primary }) => primary.size === 0);
 
@@ -685,6 +712,7 @@ export function clusterTexts(texts, opts = {}) {
   }
 
   for (let i = 0; i < texts.length; i++) {
+    if (i > 0 && i % CLUSTER_BATCH_SIZE === 0) yield;
     if (!vectors[i]) continue;
     const candidates = new Set();
     for (const token of tokenSets[i]) {

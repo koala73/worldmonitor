@@ -386,6 +386,32 @@ const sha256Hex = async (text) => createHash('sha256').update(text).digest('hex'
 const normalizeTitle = (title) => title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
 
 describe('assignStoryIdentity (#4919 acceptance)', () => {
+  it('lets pending timers run inside a large digest without splitting cross-batch matches', async () => {
+    const items = Array.from({ length: 600 }, (_, i) => ({
+      title: 'Local weather bulletin for district ' + i,
+      source: 'Reuters',
+    }));
+    items[0].title = 'Iran threatens to close Strait of Hormuz';
+    items.push({ title: items[0].title + ' — live updates', source: 'BBC' });
+    const expected = clusterTexts(items.map(item => item.title));
+    let timerRan = false;
+    const timer = setTimeout(() => { timerRan = true; }, 0);
+    try {
+      const assigned = await assignStoryIdentity(items, normalizeTitle, sha256Hex);
+      assert.equal(timerRan, true);
+      const groups = new Map();
+      for (const [i, item] of items.entries()) {
+        const { titleHash } = assigned.get(item);
+        if (!groups.has(titleHash)) groups.set(titleHash, []);
+        groups.get(titleHash).push(i);
+      }
+      assert.deepEqual([...groups.values()], expected);
+      assert.equal(assigned.get(items[0]).corroborationCount, 2);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   it('REGRESSION: corroboration rises when the same event arrives with different wording', async () => {
     // Under the old exact-hash identity these three wordings were three
     // separate stories with corroborationCount=1 each.
