@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 
 import {
   API_KEY_HEADER,
@@ -19,6 +19,10 @@ import {
   summarizeSpec,
 } from '../src/core.mjs';
 import { run } from '../src/run.mjs';
+
+// Every test home lives under one directory, removed when the file finishes.
+const HOMES = mkdtempSync(join(tmpdir(), 'wm-cli-home-'));
+after(() => rmSync(HOMES, { recursive: true, force: true }));
 
 describe('version', () => {
   it('escapes terminal controls from a fetched OpenAPI listing', async () => {
@@ -278,7 +282,7 @@ function collect() {
   return {
     // An empty home: a sign-in stored on the machine running the tests must
     // never reach a stubbed request.
-    home: mkdtempSync(join(tmpdir(), 'wm-cli-home-')),
+    home: mkdtempSync(join(HOMES, 'h-')),
     stdout: (s) => {
       out += s;
     },

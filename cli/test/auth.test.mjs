@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 
 import {
   AuthError,
@@ -26,7 +26,10 @@ const META = {
   revocation_endpoint: `${ISSUER}/oauth/revoke`,
 };
 
-const tempHome = () => mkdtempSync(join(tmpdir(), 'wm-auth-'));
+// Every test home lives under one directory, removed when the file finishes.
+const HOMES = mkdtempSync(join(tmpdir(), 'wm-auth-'));
+after(() => rmSync(HOMES, { recursive: true, force: true }));
+const tempHome = () => mkdtempSync(join(HOMES, 'h-'));
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 function response(status, body, contentType = 'application/json') {
