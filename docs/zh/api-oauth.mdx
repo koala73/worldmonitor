@@ -75,6 +75,7 @@ WorldMonitor 运行一个最小化的 OAuth 2.1 授权服务器,目前其面向�
 - `code_challenge_method=S256`
 - `state` — 不透明值
 - `scope`(可选)
+- `prompt`(可选) — `create`([OpenID Connect prompt=create](https://openid.net/specs/openid-connect-prompt-create-1_0.html))让未登录用户看到注册表单而不是登录表单，之后继续同一流程。同意页始终显示。其他值会被忽略。AS 元数据公布 `prompt_values_supported: ["consent", "create"]`。
 
 **授权响应**:重定向到 `redirect_uri`,携带 `code`、`state`(请求中提供时)与 `iss`。`iss` 为发起流程的主机 AS 元数据中的 `issuer`([RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207));元数据公布 `authorization_response_iss_parameter_supported: true`。
 

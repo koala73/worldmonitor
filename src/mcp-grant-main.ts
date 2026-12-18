@@ -31,11 +31,13 @@ import {
   getCurrentClerkUser,
   isClerkSignInOpen,
   openSignIn,
+  openSignUp,
   subscribeClerk,
 } from '@/services/clerk';
 import {
   classifyGrantDenial,
   describeGrantDelay,
+  grantArrivalOpensSignUp,
   grantClientDisplay,
   retryableGrantDelayMs,
   routeGrantContextDenial,
@@ -220,6 +222,9 @@ function showSignInView(message: string | null): void {
  * view through `reactToAuth` first, which is what tells the two apart.
  */
 function promptSignIn(): void {
+  // Only the first, automatic open honours prompt=create. The Sign in button
+  // after a dismissal opens sign-in, for a visitor who already has an account.
+  const signUp = !signInPrompted && grantArrivalOpensSignUp(window.location.search);
   signInPrompted = true;
   stopSignInWatch();
   showSignInView(null);
@@ -233,7 +238,8 @@ function promptSignIn(): void {
     },
   });
   signInWatch = watch;
-  openSignIn();
+  if (signUp) openSignUp();
+  else openSignIn();
 }
 
 const PAID_SCOPE_ITEMS = [

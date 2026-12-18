@@ -145,9 +145,16 @@ function clientRedirectStillAllowed(client, redirectUri) {
 // approves. OpenAI's app review rejects plan offers inside ChatGPT, so a
 // ChatGPT sign-in names no plan; `surface` only changes the grant page's copy
 // and carries no client data.
-function grantPageUrl(nonce, redirectUri) {
+// OpenID Connect prompt=create (https://openid.net/specs/openid-connect-prompt-create-1_0.html):
+// the client asks for account creation, so a signed-out visitor on the grant
+// page gets Clerk's sign-up form instead of sign-in. `prompt` is a
+// space-delimited list. Other values are ignored: consent is always shown, and
+// none and login cannot be honoured because the Clerk session lives only in
+// the browser. The AS metadata lists only consent and create for this reason.
+function grantPageUrl(nonce, redirectUri, prompt) {
   const chatgpt = redirectDisplayHost(redirectUri) === 'chatgpt.com';
-  return `https://worldmonitor.app/mcp-grant?nonce=${encodeURIComponent(nonce)}${chatgpt ? '&surface=chatgpt' : ''}`;
+  const create = (prompt ?? '').split(/\s+/).includes('create');
+  return `https://worldmonitor.app/mcp-grant?nonce=${encodeURIComponent(nonce)}${chatgpt ? '&surface=chatgpt' : ''}${create ? '&prompt=create' : ''}`;
 }
 
 // The binding cookie is scoped to Domain=worldmonitor.app only on our own hosts
@@ -443,7 +450,7 @@ export default async function handler(req) {
     // links back here (?nonce=<n>) for the API-key path, so this page would
     // only repeat it.
     if (grantPageCanRedeem(req)) {
-      const headers = new Headers({ Location: grantPageUrl(nonce, redirect_uri), 'Cache-Control': 'no-store' });
+      const headers = new Headers({ Location: grantPageUrl(nonce, redirect_uri, p.get('prompt')), 'Cache-Control': 'no-store' });
       headers.append('Set-Cookie', oauthBindCookieHeader(bindValue, req, bind_cookie));
       return new Response(null, { status: 302, headers });
     }
