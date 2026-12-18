@@ -892,6 +892,42 @@ describe('background refresh slots (#12439)', () => {
   });
 
   for (const leg of ['direct', 'relay']) {
+    it('releases the slot when ' + leg + ' headers ignore abort and discards a late response', async t => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      install(() => new Response(null, { status: 503 }));
+      if (leg === 'relay') process.env.WS_RELAY_URL = 'https://relay.example';
+      const origin = globalThis.fetch;
+      const late = Promise.withResolvers<Response>();
+      let signal: AbortSignal | null | undefined;
+      globalThis.fetch = async (input, init) => {
+        if (leg === 'direct' ? String(input) === FEED.url : String(input).startsWith('https://relay.example/')) {
+          signal = init?.signal;
+          return late.promise;
+        }
+        return origin(input, init);
+      };
+      const entry = await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 });
+      seed(entry);
+      const outcome: unknown[] = [];
+      const refresh = withRefreshSlot(() => refreshFeedCache(FEED, VARIANT, entry))
+        .then(result => outcome.push(result));
+      const response = new Response(rss(['Late story']));
+      try {
+        await tick();
+        assert.equal(signal?.aborted, false);
+        t.mock.timers.tick(8_000);
+        await tick();
+        assert.equal(signal?.aborted, true);
+        assert.deepEqual(outcome, ['failed']);
+      } finally {
+        late.resolve(response);
+        await refresh;
+        await tick();
+      }
+      assert.equal(response.bodyUsed, true, 'cancel the late body');
+      assert.equal(cachedEntry().items[0]?.title, 'Healthy story');
+    });
+
     it('frees the slot when the ' + leg + ' response body ignores fetch abort', async t => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       let cancelled = false;

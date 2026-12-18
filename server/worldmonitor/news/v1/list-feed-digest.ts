@@ -1173,6 +1173,28 @@ export function decodeFeedBody(bytes: Uint8Array, contentType: string | null): s
   return new TextDecoder().decode(bytes);
 }
 
+// A transport can leave fetch pending after abort. Stop waiting for headers
+// on the same signal as the body reader, and discard any late response.
+async function fetchRssHeaders(url: string, headers: HeadersInit, signal: AbortSignal): Promise<Response> {
+  const request = fetch(url, { headers, signal });
+  let onAbort: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([aborted, request]);
+  } catch (error) {
+    if (signal.aborted) {
+      void request.then(resp => resp.body?.cancel()).catch(() => {});
+    }
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', onAbort!);
+  }
+}
+
 async function fetchRssText(
   url: string,
   signal: AbortSignal,
@@ -1190,7 +1212,7 @@ async function fetchRssText(
     if (validators?.etag) headers['If-None-Match'] = validators.etag;
     if (validators?.lastModified) headers['If-Modified-Since'] = validators.lastModified;
     mark?.('direct_headers');
-    const resp = await fetch(url, { headers, signal: controller.signal });
+    const resp = await fetchRssHeaders(url, headers, controller.signal);
     if (resp.status === 304 && validators) return { text: null, failure: null, notModified: true };
     if (!resp.ok) {
       // The finally block clears the fetch timer. Discard the unread body
@@ -1237,10 +1259,7 @@ async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: Re
   let status: number | null = null;
   try {
     mark?.('relay_headers');
-    const resp = await fetch(relayUrl, {
-      headers: getRelayHeaders({ Accept: RSS_ACCEPT }),
-      signal: controller.signal,
-    });
+    const resp = await fetchRssHeaders(relayUrl, getRelayHeaders({ Accept: RSS_ACCEPT }), controller.signal);
     status = resp.status;
     if (!resp.ok) {
       void resp.body?.cancel().catch(() => {});
