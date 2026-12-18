@@ -366,6 +366,7 @@ describe('run with a stored sign-in', () => {
     assert.deepEqual(JSON.parse(io.out), { tools: [] });
     assert.equal(calls.at(-1).headers.authorization, undefined);
     assert.equal(readFileSync(credentialsPath({}, home), 'utf8'), before);
+    assert.match(io.err, /^Note: could not renew your World Monitor sign-in \(Renewing your sign-in failed \(temporarily_unavailable\)\); sent this request without it\.\n$/);
   });
 
   it('uses a pair another process saved instead of replaying the rotated refresh token', async () => {

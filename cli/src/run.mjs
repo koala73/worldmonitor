@@ -29,6 +29,7 @@ import {
   VERSION,
   dashboardOptions,
   formatOutput,
+  escapeTerminalControls,
   isPublicRpc,
   mcpAuthMessage,
   parseArgs,
@@ -234,6 +235,8 @@ export async function run(argv, io = {}) {
         return await session.token(opts);
       } catch (err) {
         if (!isPublicRpc(plan.rpc)) throw err;
+        const reason = escapeTerminalControls(String(err && err.message ? err.message : err).replace(/\.$/, ''));
+        stderr(`Note: could not renew your World Monitor sign-in (${reason}); sent this request without it.\n`);
         return null;
       }
     };
