@@ -273,3 +273,27 @@ it('releases its place on the worker when dispatch throws', async t => {
   assert.equal(last.live, 1);
   assert.deepEqual(last.inflight, { 'list-feed-digest': 1 });
 });
+
+it('counts a digest again when work is registered after it drained', async t => {
+  const { ctx, events } = observe(t);
+  let trace!: DigestLifecycle;
+  await traceDigestGateway(async (_, scope) => {
+    trace = scope as DigestLifecycle;
+    trace.mark('feeds');
+    return new Response();
+  })(req, ctx);
+  assert.equal(events().at(-1).live, 1);
+
+  const late = Promise.withResolvers<void>();
+  trace.waitUntil(late.promise, 'refresh');
+  await traceDigestGateway(async (_, scope) => {
+    (scope as DigestLifecycle).mark('feeds');
+    return new Response();
+  })(req, ctx);
+  assert.equal(events().at(-1).live, 2, 'late work puts the first digest back on the worker');
+
+  late.resolve();
+  await late.promise;
+  assert.equal(events().at(-1).event, 'drained');
+  assert.equal(events().at(-1).live, 0);
+});
