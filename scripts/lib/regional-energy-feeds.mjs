@@ -615,7 +615,10 @@ export function parseEmsLive(payload, day) {
     }
     previous = hour;
     const start = wallClockUtc(day, previous * 60);
-    if (start !== null) points.push(observation('demand', new Date(start).toISOString(), gridMw(row.value, 'EMS'), 'MW', 'provisional'));
+    // Validated before the timestamp guard: a damaged value in the hour a DST
+    // change repeats is still a changed response, even though that hour is dropped.
+    const mw = gridMw(row.value, 'EMS');
+    if (start !== null) points.push(observation('demand', new Date(start).toISOString(), mw, 'MW', 'provisional'));
   });
   return points;
 }
