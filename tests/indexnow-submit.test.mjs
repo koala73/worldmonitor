@@ -55,23 +55,29 @@ after(() => {
 });
 
 describe('IndexNow submission', () => {
-  it('registers the canonical apex MCP endpoint in its own same-host batch', () => {
+  it('registers www without a bare-apex batch now that /mcp is out of sitemap-main', () => {
     assert.equal(importFetchCalls.length, 0, 'importing the module must not submit URLs');
 
-    const batch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'worldmonitor.app');
-    assert.equal(batch.host, 'worldmonitor.app');
-    assert.equal(batch.keyLocation, `https://worldmonitor.app/${batch.key}.txt`);
-    assert.deepEqual(batch.urls, ['https://worldmonitor.app/mcp']);
+    assert.equal(
+      indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'worldmonitor.app'),
+      undefined,
+      'bare apex has no sitemap-main entries and must not register an empty batch',
+    );
     const wwwBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'www.worldmonitor.app');
+    assert.equal(wwwBatch.host, 'www.worldmonitor.app');
+    assert.equal(wwwBatch.keyLocation, `https://www.worldmonitor.app/${wwwBatch.key}.txt`);
     assert.ok(
       wwwBatch.urls.includes('https://www.worldmonitor.app/blog/authors/elie-habib/'),
       'www batch must submit the canonical Elie Habib author archive',
     );
-    assert.notEqual(batch.key, wwwBatch.key, 'apex and www must use independently verified keys');
+    assert.ok(
+      wwwBatch.urls.includes('https://www.worldmonitor.app/mcp-server.md'),
+      'www batch must still announce the machine-readable MCP server guide',
+    );
     assert.equal(
-      readFileSync(new URL(`../public/${batch.key}.txt`, import.meta.url), 'utf8').trim(),
-      batch.key,
-      'the deployed apex key file must match the configured key',
+      readFileSync(new URL(`../public/${wwwBatch.key}.txt`, import.meta.url), 'utf8').trim(),
+      wwwBatch.key,
+      'the deployed www key file must match the configured key',
     );
   });
 
@@ -82,10 +88,9 @@ describe('IndexNow submission', () => {
     const wwwSitemapUrls = sitemapUrls.filter((url) => new URL(url).hostname === 'www.worldmonitor.app');
     const apexSitemapUrls = sitemapUrls.filter((url) => new URL(url).hostname === 'worldmonitor.app');
     const wwwBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'www.worldmonitor.app');
-    const apexBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'worldmonitor.app');
 
+    assert.deepEqual(apexSitemapUrls, [], 'sitemap-main must not carry bare-apex URLs');
     for (const url of wwwSitemapUrls) assert.ok(wwwBatch.urls.includes(url), `${url} must be submitted`);
-    for (const url of apexSitemapUrls) assert.ok(apexBatch.urls.includes(url), `${url} must be submitted`);
     for (const url of [
       'https://www.worldmonitor.app/blog/',
       'https://www.worldmonitor.app/blog/glossary/',
@@ -102,7 +107,6 @@ describe('IndexNow submission', () => {
       assert.ok(wwwBatch.urls.includes(url), `${url} must still be announced to IndexNow`);
     }
     assert.equal(new Set(wwwBatch.urls).size, wwwBatch.urls.length, 'www batch must not contain duplicates');
-    assert.equal(new Set(apexBatch.urls).size, apexBatch.urls.length, 'apex batch must not contain duplicates');
   });
 
   it('submits every web variant the app actually serves', () => {
@@ -152,17 +156,17 @@ describe('IndexNow submission', () => {
   });
 
   it('bounds every request so one stalled endpoint cannot consume the job', async () => {
-    // fetch has no default deadline, and seven hosts are submitted sequentially
+    // fetch has no default deadline, and all hosts are submitted sequentially
     // inside one job — without this, a hung endpoint strands the later hosts.
     const requests = [];
-    const apexBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'worldmonitor.app');
+    const targetBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'tech.worldmonitor.app');
     const fetchImpl = async (url, init) => {
       requests.push({ url: String(url), init });
-      if (String(url) === apexBatch.keyLocation) return new Response(apexBatch.key, { status: 200 });
+      if (String(url) === targetBatch.keyLocation) return new Response(targetBatch.key, { status: 200 });
       return new Response(null, { status: 202 });
     };
 
-    await indexNow.submitIndexNowBatch(apexBatch, {
+    await indexNow.submitIndexNowBatch(targetBatch, {
       endpoints: ['https://api.indexnow.org/IndexNow'],
       fetchImpl,
     });
@@ -185,7 +189,7 @@ describe('IndexNow submission', () => {
     };
 
     await assert.rejects(
-      indexNow.verifyIndexNowKey(indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'worldmonitor.app'), {
+      indexNow.verifyIndexNowKey(indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'www.worldmonitor.app'), {
         fetchImpl,
       }),
       /direct 200/i,
@@ -196,7 +200,7 @@ describe('IndexNow submission', () => {
 
   it('does not notify search engines when host ownership verification fails', async () => {
     const requests = [];
-    const apexBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'worldmonitor.app');
+    const targetBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'www.worldmonitor.app');
     const fetchImpl = async (url, init) => {
       requests.push({ url: String(url), init });
       return new Response(null, {
@@ -206,46 +210,46 @@ describe('IndexNow submission', () => {
     };
 
     await assert.rejects(
-      indexNow.submitIndexNowBatch(apexBatch, {
+      indexNow.submitIndexNowBatch(targetBatch, {
         endpoints: ['https://api.indexnow.org/IndexNow'],
         fetchImpl,
       }),
       /direct 200/i,
     );
-    assert.deepEqual(requests.map(({ url }) => url), [apexBatch.keyLocation]);
+    assert.deepEqual(requests.map(({ url }) => url), [targetBatch.keyLocation]);
   });
 
   it('does not notify search engines when a direct key response has the wrong body', async () => {
     const requests = [];
-    const apexBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'worldmonitor.app');
+    const targetBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'www.worldmonitor.app');
     const fetchImpl = async (url, init) => {
       requests.push({ url: String(url), init });
       return new Response('wrong-indexnow-key', { status: 200 });
     };
 
     await assert.rejects(
-      indexNow.submitIndexNowBatch(apexBatch, {
+      indexNow.submitIndexNowBatch(targetBatch, {
         endpoints: ['https://api.indexnow.org/IndexNow'],
         fetchImpl,
       }),
       /key body does not match/i,
     );
-    assert.deepEqual(requests.map(({ url }) => url), [apexBatch.keyLocation]);
+    assert.deepEqual(requests.map(({ url }) => url), [targetBatch.keyLocation]);
   });
 
-  it('submits the apex-specific key and canonical URL after ownership verification', async () => {
+  it('submits the host key and canonical URLs after ownership verification', async () => {
     const requests = [];
-    const apexBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'worldmonitor.app');
+    const variantBatch = indexNow.INDEXNOW_BATCHES.find(({ host }) => host === 'tech.worldmonitor.app');
     const endpoint = 'https://www.bing.com/IndexNow';
     const fetchImpl = async (url, init) => {
       requests.push({ url: String(url), init });
-      if (String(url) === apexBatch.keyLocation) {
-        return new Response(apexBatch.key, { status: 200 });
+      if (String(url) === variantBatch.keyLocation) {
+        return new Response(variantBatch.key, { status: 200 });
       }
       return new Response(null, { status: 202 });
     };
 
-    const results = await indexNow.submitIndexNowBatch(apexBatch, {
+    const results = await indexNow.submitIndexNowBatch(variantBatch, {
       endpoints: [endpoint],
       fetchImpl,
     });
@@ -253,10 +257,10 @@ describe('IndexNow submission', () => {
     assert.equal(results[0].status, 'fulfilled');
     assert.equal(results[0].value.status, 202);
     assert.deepEqual(JSON.parse(requests[1].init.body), {
-      host: 'worldmonitor.app',
-      key: apexBatch.key,
-      keyLocation: apexBatch.keyLocation,
-      urlList: ['https://worldmonitor.app/mcp'],
+      host: 'tech.worldmonitor.app',
+      key: variantBatch.key,
+      keyLocation: variantBatch.keyLocation,
+      urlList: ['https://tech.worldmonitor.app/', 'https://tech.worldmonitor.app/dashboard'],
     });
   });
 

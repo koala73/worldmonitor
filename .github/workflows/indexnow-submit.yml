@@ -28,8 +28,9 @@ jobs:
         )
       ) && (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
     runs-on: ubuntu-latest
-    # Seven hosts are now submitted sequentially rather than two; each request
-    # carries its own 15s deadline (REQUEST_TIMEOUT_MS), so this bounds a stuck
+    # Six hosts (www plus the five dashboard variants) are submitted
+    # sequentially; each request carries its own 15s deadline
+    # (REQUEST_TIMEOUT_MS), so this bounds a stuck
     # run rather than being the only thing that ever stops one.
     timeout-minutes: 10
     steps:
