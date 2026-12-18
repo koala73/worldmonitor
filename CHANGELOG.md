@@ -25,6 +25,7 @@ All notable changes to World Monitor are documented here.
 
 ### Fixed
 
+- **REST country parameter accepts both spellings** (#12657): the API names the country query parameter `countryCode` on the Resilience and Scorecard services and `country_code` on the others. A request using the other spelling got a 400 on camelCase routes and, worse, a 200 with an empty result on snake_case routes such as `get-country-port-activity`. The gateway now copies whichever spelling the caller sends to the other name, so every GET endpoint accepts either; when both are sent, each route reads its documented one.
 - Following a country during signup now schedules free weekly updates to your verified email address. You can unsubscribe from the emails and keep your followed countries.
 - New accounts see the first-day screen again, to follow a country or a beat. It no longer offers the daily brief trial, which opens 48 hours after signup. Choose **Continue with free account** to skip it.
 
