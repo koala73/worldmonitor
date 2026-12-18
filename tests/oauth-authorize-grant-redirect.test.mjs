@@ -138,6 +138,25 @@ describe('GET /oauth/authorize goes straight to the grant page', () => {
     assert.equal(res.headers.get('Location'), `https://worldmonitor.app/mcp-grant?nonce=${nonce}&surface=chatgpt&prompt=create`);
   });
 
+  it('keeps prompt=create on the API-key view and the preview consent page that link back to the grant page', async () => {
+    installRedisStub();
+    const { nonce, cookie } = await startFlow({ prompt: 'create' });
+    assert.equal(JSON.parse(store.get(`oauth:nonce:${nonce}`)).prompt_create, true);
+    const keyHtml = await (await keyView(nonce, cookie)).text();
+    assert.ok(keyHtml.includes(`href="https://worldmonitor.app/mcp-grant?nonce=${nonce}&amp;prompt=create"`) || keyHtml.includes(`href="https://worldmonitor.app/mcp-grant?nonce=${nonce}&prompt=create"`), 'API-key view sign-in link keeps prompt=create');
+
+    installRedisStub();
+    const preview = await startFlow({ host: 'wm-preview.vercel.app', prompt: 'create' });
+    const previewHtml = await preview.res.text();
+    assert.match(previewHtml, new RegExp(`mcp-grant\\?nonce=${preview.nonce}(&amp;|&)prompt=create`), 'preview consent CTA keeps prompt=create');
+  });
+
+  it('stores no prompt_create when the client did not ask for it', async () => {
+    installRedisStub();
+    const { nonce } = await startFlow({ prompt: 'consent' });
+    assert.equal('prompt_create' in JSON.parse(store.get(`oauth:nonce:${nonce}`)), false);
+  });
+
   it('ignores other prompt values', async () => {
     for (const prompt of ['consent', 'login', 'none', 'created']) {
       installRedisStub();

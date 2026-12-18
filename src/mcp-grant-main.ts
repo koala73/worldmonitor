@@ -222,9 +222,11 @@ function showSignInView(message: string | null): void {
  * view through `reactToAuth` first, which is what tells the two apart.
  */
 function promptSignIn(): void {
-  // Only the first, automatic open honours prompt=create. The Sign in button
-  // after a dismissal opens sign-in, for a visitor who already has an account.
-  const signUp = !signInPrompted && grantArrivalOpensSignUp(window.location.search);
+  // Only the first, automatic open for a visitor who arrived signed out
+  // honours prompt=create. The Sign in button after a dismissal, and a 401
+  // re-prompt for someone already seen signed in, open sign-in: they have an
+  // account.
+  const signUp = !signInPrompted && !sawSignedInUser && grantArrivalOpensSignUp(window.location.search);
   signInPrompted = true;
   stopSignInWatch();
   showSignInView(null);

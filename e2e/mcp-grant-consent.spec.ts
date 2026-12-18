@@ -69,6 +69,7 @@ async function stubClerkModule(
       body: `
         let user = ${initialUser};
         window.__openSignInCount = 0;
+        window.__openSignUpCount = 0;
         window.__dismissClerkSignIn = () => {
           document.querySelector('.cl-modalBackdrop')?.remove();
         };
@@ -108,6 +109,16 @@ async function stubClerkModule(
         export function openSignIn() {
           ${openSignInBody}
           window.__openSignInCount += 1;
+          if (!document.querySelector('.cl-modalBackdrop')) {
+            const backdrop = document.createElement('div');
+            backdrop.className = 'cl-modalBackdrop';
+            document.body.appendChild(backdrop);
+          }
+        }
+        // Same modal stand-in as openSignIn, counted apart so a test can tell
+        // which form the page asked for (prompt=create opens sign-up).
+        export function openSignUp() {
+          window.__openSignUpCount += 1;
           if (!document.querySelector('.cl-modalBackdrop')) {
             const backdrop = document.createElement('div');
             backdrop.className = 'cl-modalBackdrop';
@@ -1064,6 +1075,56 @@ test.describe('MCP grant consent page (#5654)', () => {
     await expect(page.locator('#signInBtn')).toBeVisible();
   });
 
+  // OpenID Connect prompt=create: /oauth/authorize forwards it so an agent
+  // connecting for a new user lands on account creation.
+  test('prompt=create opens sign-up first, and the later Sign in button opens sign-in', async ({ page }) => {
+    await stubClerkModule(page, { signedOut: true });
+    await stubContextSuccess(page);
+
+    await page.goto(`${GRANT_PAGE}&prompt=create`);
+    await dismissClerkSignIn(page);
+    await expect(page.locator('#signInBtn')).toBeVisible();
+    const counts = () => page.evaluate(() => {
+      const w = window as unknown as { __openSignInCount: number; __openSignUpCount: number };
+      return { signIn: w.__openSignInCount, signUp: w.__openSignUpCount };
+    });
+    expect(await counts()).toEqual({ signIn: 0, signUp: 1 });
+
+    await page.locator('#signInBtn').click();
+    await page.waitForFunction(() => Boolean(document.querySelector('.cl-modalBackdrop')));
+    expect(await counts()).toEqual({ signIn: 1, signUp: 1 });
+
+    await page.evaluate(() => {
+      (window as unknown as { __completeClerkSignIn: () => void }).__completeClerkSignIn();
+    });
+    await expect(page.locator('#consent')).toBeVisible();
+  });
+
+  test('without prompt=create a signed-out arrival opens sign-in', async ({ page }) => {
+    await stubClerkModule(page, { signedOut: true });
+    await stubContextSuccess(page);
+
+    await page.goto(GRANT_PAGE);
+    await page.waitForFunction(() => Boolean(document.querySelector('.cl-modalBackdrop')));
+    expect(await page.evaluate(() => {
+      const w = window as unknown as { __openSignInCount: number; __openSignUpCount: number };
+      return { signIn: w.__openSignInCount, signUp: w.__openSignUpCount };
+    })).toEqual({ signIn: 1, signUp: 0 });
+  });
+
+  test('prompt=create does not send a signed-in visitor re-prompted by a 401 to sign-up', async ({ page }) => {
+    await stubClerkModule(page);
+    await stubContextError(page, 'UNAUTHENTICATED', 401);
+
+    await page.goto(`${GRANT_PAGE}&prompt=create`);
+    await page.waitForFunction(
+      () => (window as unknown as { __openSignInCount: number }).__openSignInCount > 0,
+    );
+    expect(
+      await page.evaluate(() => (window as unknown as { __openSignUpCount: number }).__openSignUpCount),
+    ).toBe(0);
+  });
+
   test('401 from context triggers sign-in (consent never renders)', async ({ page }) => {
     await page.addInitScript(() => {
       (window as unknown as { __openSignInCalled: boolean }).__openSignInCalled = false;
@@ -1276,6 +1337,7 @@ test.describe('MCP Grant Consent — single consent screen', () => {
           export function getCurrentClerkUser() { return null; }
           export function isClerkSignInOpen() { return false; }
           export function openSignIn() {}
+          export function openSignUp() {}
           export function subscribeClerk() { return () => {}; }
           export function signOut() { return Promise.resolve(); }
         `,
