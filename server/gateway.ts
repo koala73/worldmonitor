@@ -852,6 +852,34 @@ function applyPostToGetCompatFields(searchParams: URLSearchParams, fields: PostT
   }
 }
 
+// The REST API spells the country query parameter `countryCode` on some routes
+// and `country_code` on others (#12657). Each generated route reads only its
+// own spelling, so a caller using the other one got a 400 on camelCase routes
+// and a silent empty 200 on snake_case routes. When only one spelling is
+// present, copy it to the other; a route reads whichever one it declares. When
+// both are present the request is left alone, so the documented one wins.
+const COUNTRY_CODE_QUERY_ALIASES = ['countryCode', 'country_code'] as const;
+
+// Applied only to the request handed to the route handler, after rate limits,
+// sub-request admission and idempotency have read the caller's own URL: a
+// prepaid batch admission is bound to the exact query the caller sent.
+export function withCountryCodeQueryAlias(request: Request): Request {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return request;
+  const url = new URL(request.url);
+  if (!mirrorCountryCodeQueryAlias(url)) return request;
+  return new Request(url.toString(), { method: request.method, headers: request.headers, signal: request.signal });
+}
+
+export function mirrorCountryCodeQueryAlias(url: URL): boolean {
+  const [camel, snake] = COUNTRY_CODE_QUERY_ALIASES;
+  const hasCamel = url.searchParams.has(camel);
+  const hasSnake = url.searchParams.has(snake);
+  if (hasCamel === hasSnake) return false;
+  const [from, to] = hasCamel ? [camel, snake] : [snake, camel];
+  url.searchParams.set(to, url.searchParams.get(from) ?? '');
+  return true;
+}
+
 function postToGetCompatErrorBody(parsed: Exclude<PostToGetCompatParse, { status: 'ok' }>): Record<string, unknown> {
   if (parsed.status === 'too_large') return { error: 'malformed_request' };
   if (parsed.status === 'malformed_json') return { error: 'Invalid JSON body for POST compatibility' };
@@ -2890,13 +2918,14 @@ export function createDomainGateway(
     // it, since raw credential headers are unvalidated at that point. Absent
     // a resolved principal the marker stays unset and handlers fall back to
     // the caller's IP, matching this gateway's own attribution.
+    const aliasedRequest = withCountryCodeQueryAlias(request);
     const requestForHandler = rateLimitPrincipalUserId
       ? withTrustedRateLimitPrincipal(
-          request,
+          aliasedRequest,
           rateLimitPrincipalUserId,
           isUserApiKey ? 'api_key' : 'session',
         )
-      : request;
+      : aliasedRequest;
     if (subRequestAdmission.status === 'admitted' && subRequestAdmission.callerIpKey) {
       bindAdmittedCallerIpKey(requestForHandler, subRequestAdmission.callerIpKey);
     }

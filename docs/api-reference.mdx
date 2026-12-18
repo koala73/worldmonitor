@@ -9,7 +9,7 @@ WorldMonitor exposes its data through a family of versioned REST services. Every
 https://api.worldmonitor.app/api/<service>/v1/<rpc-name>
 ```
 
-`<rpc-name>` is kebab-case (e.g. `list-ucdp-events`, `get-chokepoint-status`, `get-resilience-ranking`). Auth is the same on every service — pass a user API key such as `X-WorldMonitor-Key: wm_0123456789abcdef0123456789abcdef01234567`, an operator-issued enterprise key, or use the dashboard's browser session where supported. See [Authentication](/usage-auth) for details.
+`<rpc-name>` is kebab-case (e.g. `list-ucdp-events`, `get-chokepoint-status`, `get-resilience-ranking`). Query parameters use the name shown in each operation's spec. The country parameter is `country_code` on most services and `countryCode` on the Resilience and Scorecard services; every GET endpoint accepts either spelling. Auth is the same on every service — pass a user API key such as `X-WorldMonitor-Key: wm_0123456789abcdef0123456789abcdef01234567`, an operator-issued enterprise key, or use the dashboard's browser session where supported. See [Authentication](/usage-auth) for details.
 
 The grouped pages in the left sidebar render OpenAPI specs — request parameters, response schemas, and try-it-out — for the documented service groups. The bundled spec remains the complete machine-readable source.
 
