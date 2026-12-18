@@ -652,9 +652,12 @@ export function parseEmsRealised(payload, day) {
   if (realised === undefined || realised === null) return [];
   const keys = Array.from({ length: 24 }, (_, i) => `S${pad2(i + 1)}`);
   if (typeof realised !== 'object' || Object.keys(realised).join() !== keys.join()) throw new Error('Changed EMS realised load row');
+  // Validated before the DST guard: a damaged value on a 23- or 25-hour day is
+  // still a changed response, even though that day is not published.
+  const values = keys.map(key => gridMw(realised[key], 'EMS'));
   const start = localDayStart(day);
   if (start === null) return [];
-  return keys.map((key, i) => observation('demand', hourStart(start, i), gridMw(realised[key], 'EMS'), 'MW'));
+  return values.map((value, i) => observation('demand', hourStart(start, i), value, 'MW'));
 }
 
 // NOS BiH: the production page's table, returned inside JSON by WordPress AJAX.

@@ -291,6 +291,11 @@ describe('Balkan grid feeds through the regional source', () => {
     const dst = [0, 1, 2].map(h => ({ DATUMVREME: `20261025_0${h + 1}`, time: `2026-10-25 0${h}:00:00`, value: 4000 }));
     assert.equal(parseEmsLive(dst, '2026-10-25').length, 2);
     assert.throws(() => parseEmsLive([dst[0], dst[1], { ...dst[2], value: undefined }], '2026-10-25'), /Invalid energy measurement/);
+    // The same on the consolidated shape: the 25-hour day is not published, but
+    // a damaged value in it is still a changed response.
+    const wide = [consolidated[0], consolidated[1]];
+    assert.deepEqual(parseEmsConsolidated(wide, '2026-10-25'), []);
+    assert.throws(() => parseEmsConsolidated([{ ...consolidated[0], S03: null }, consolidated[1]], '2026-10-25'), /Invalid energy measurement/);
     assert.throws(() => parseEmsConsolidated([{ DATUMVREME: '20261125_01' }], '2026-11-25'), /Changed EMS live load row/,
       'damaged rows of a day still served as today fail rather than skip it');
   });
