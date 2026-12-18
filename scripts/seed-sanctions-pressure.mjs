@@ -1127,7 +1127,9 @@ async function fetchSanctionsPressure() {
   // A source with no rows left keeps its last known IDs in the baseline, so its
   // return after an outage is not counted as thousands of new designations.
   const unavailableSources = PRESSURE_SOURCES.filter(source => _sourceHealth[source].status === 'unavailable');
-  const stateIds = new Set(entries.map((entry) => entry.id));
+  // Merged entries also record the IDs they absorbed, so a row that stands alone
+  // once the list holding its primary ID drops out is already known.
+  const stateIds = new Set(entries.flatMap(entry => [entry.id, ...(entry.mergedIds ?? [])]));
   for (const id of previousIds) {
     if (unavailableSources.some(source => validSourceId(source, id))) stateIds.add(id);
   }

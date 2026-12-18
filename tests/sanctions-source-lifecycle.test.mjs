@@ -547,6 +547,27 @@ describe('sanctions source lifecycle', () => {
     assert.deepEqual(normalize(delta.data.entries.filter(entry => entry.isNew).map(entry => entry.id)), [`${EU_SOURCE}:2`]);
   });
 
+  it('does not count a merged member as new when the list that held its primary ID drops out', async () => {
+    // One vessel on the EU and UK lists merges under the EU ID, with the UK ID absorbed.
+    const vessel = source => ({ ...row(source, 1, []), name: 'Shared Tanker', entityType: 'SANCTIONS_ENTITY_TYPE_VESSEL',
+      _identifiers: ['imo:9123456'] });
+    const io = {
+      ingestEuEntries: async () => ({ records: [vessel(EU_SOURCE)], publishedAtMs: now - 86400000, error: null }),
+      ingestUkEntries: async () => ({ records: [vessel(UK_SOURCE)], publishedAtMs: now - 86400000, error: null }),
+    };
+    const first = await publish({ io });
+    const merged = first.data._entityIndex.find(entry => entry.id === `${EU_SOURCE}:1`);
+    assert.deepEqual(normalize(merged.sl), [EU_SOURCE, UK_SOURCE].sort(), 'the fixture merges the two rows');
+    assert.ok(!first.data._entityIndex.some(entry => entry.id === `${UK_SOURCE}:1`));
+    const previousState = normalize(first.options.extraKeys[0].transform(first.data));
+
+    const expired = await publish({ successes: ['SDN', 'CONSOLIDATED', UK_SOURCE, UN_SOURCE, SEMA_SOURCE, 'CSL', 'URP'],
+      stored: await save(first), previousState, clock: now + EU_RETAIN_MS, io: { ingestUkEntries: io.ingestUkEntries } });
+    assert.equal(expired.data._sourceHealth[EU_SOURCE].status, 'unavailable');
+    assert.ok(expired.data._entityIndex.some(entry => entry.id === `${UK_SOURCE}:1`), 'the UK row now stands alone');
+    assert.equal(expired.data.newEntryCount, 0, 'a designation already known under the merged ID is not new');
+  });
+
   it('writes complete selected companions, including empty companions after expiry', async () => {
     const stored = await save(await publish());
     for (const clock of [now + 3600000, now + RETAIN_MS, now + EXTENDED_RETAIN_MS, now + EU_RETAIN_MS]) {
