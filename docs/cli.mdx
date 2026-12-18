@@ -42,11 +42,29 @@ See **[Terminal Dashboard](/cli-dashboard)** for every view, key, theme, option 
 worldmonitor tools
 ```
 
-You'll get the complete live tool registry back as JSON. Everything else that returns *data* is a `tools/call` and needs a user API key.
+You'll get the complete live tool registry back as JSON. Everything else that returns *data* is a `tools/call` and needs a sign-in or a user API key.
 
 ## Authenticate
 
-Data commands map to MCP `tools/call`. Except for `worldmonitor call get_sources`, they require a subscription API key. Grab one at [worldmonitor.app/pro](https://www.worldmonitor.app/pro), then either pass it per-call or export it once:
+Data commands map to MCP `tools/call`. Except for `worldmonitor call get_sources`, they need a World Monitor account. Sign in with your browser, or use an API key.
+
+### Sign in
+
+```sh
+worldmonitor login      # opens World Monitor sign-in in your browser
+worldmonitor markets    # data commands now use your account
+worldmonitor logout     # revokes the sign-in and deletes it from this machine
+```
+
+`login` signs in over OAuth, the same way MCP clients such as Claude connect. A free account covers the free-account tools, such as `markets`, `conflicts`, `news`, `disasters` and `cyber`, within the free daily allowance; tools such as `world`, `country` and `risk` need a Pro plan. Run `worldmonitor call get_mcp_allowance` to see what your account has left.
+
+The sign-in is saved to `~/.config/worldmonitor/credentials.json` (or `$XDG_CONFIG_HOME/worldmonitor/credentials.json`), readable only by your user on macOS and Linux (mode 0600; on Windows it takes the permissions of the folder it is saved in, which is your user profile unless `XDG_CONFIG_HOME` points elsewhere). The CLI renews it on its own; if it expires or is revoked, the CLI tells you to run `worldmonitor login` again. It is sent only to the MCP endpoint you signed in to: the default one, unless you ran `worldmonitor login --mcp-url <url>`. A data command with a different `--mcp-url` sends no sign-in. Signing in needs an HTTPS endpoint, or plain HTTP to a server on this machine (`localhost`, `127.0.0.1`).
+
+On a machine without a browser, such as an SSH session, run `worldmonitor login --no-open --port 8765`. The CLI prints the sign-in link and waits on `127.0.0.1:8765`. Forward that port from your own computer with `ssh -L 8765:127.0.0.1:8765 <host>`, then open the link there. The CLI waits up to 5 minutes.
+
+### API key
+
+API keys come with the API plans. Grab one at [worldmonitor.app/pro](https://www.worldmonitor.app/pro), then either pass it per-call or export it once. A key takes precedence over a sign-in:
 
 ```sh
 export WORLDMONITOR_API_KEY=wm_xxxxxxxx
@@ -55,7 +73,7 @@ worldmonitor risk IR                       # reads the key from the environment
 worldmonitor risk IR --api-key wm_xxxxxxxx # pass it explicitly
 ```
 
-The key is sent as the `X-WorldMonitor-Key` header. See [Authentication](/usage-auth) for how keys, OAuth, and browser sessions differ, and [Rate Limits](/usage-rate-limits) for the per-plan allowances. If you call a subscription-gated data command with no key, the CLI exits `1` and prints a hint telling you exactly which flag to pass.
+The key is sent as the `X-WorldMonitor-Key` header. See [Authentication](/usage-auth) for how keys, OAuth, and browser sessions differ, and [Rate Limits](/usage-rate-limits) for the per-plan allowances. If you call a data command without signing in or passing a key, the CLI exits `1` and tells you to run `worldmonitor login` or pass `--api-key`.
 
 ## Data commands
 
@@ -143,7 +161,8 @@ worldmonitor list cyber                   # list documented REST operations from
 | `--args <json>` | Typed arguments object for a tool call |
 | `--timeout <ms>` | Request timeout (default `30000`) |
 | `--theme <id>`, `--no-anim`, `--fps <n>` | Terminal dashboard only ([options](/cli-dashboard#options)); other commands pass them to the API |
-| `--hosted`, `--port <n>`, `--no-open`, `--url <url>` | `web` command only; other commands pass them to the API |
+| `--hosted`, `--url <url>` | `web` command only; other commands pass them to the API |
+| `--port <n>`, `--no-open` | `web` and `login` only; other commands pass them to the API |
 | `--raw` | Print the response body verbatim. On a terminal, control characters print as `\uXXXX` escapes |
 | `--compact` | Print single-line JSON |
 | `-h, --help` · `-v, --version` | Help / version |

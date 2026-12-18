@@ -5,8 +5,9 @@
 //
 // The CLI is MCP-first. The MCP server (https://worldmonitor.app/mcp) is the
 // live, documented agent surface: `tools/list` is public. `get_sources` is the
-// only data tool callable without a key; other `tools/call` operations use a
-// user API key. A small REST escape hatch (`health`, `get <path>`) and an
+// only data tool callable without credentials; other `tools/call` operations
+// use a user API key or the OAuth sign-in from `worldmonitor login`
+// (./auth.mjs). A small REST escape hatch (`health`, `get <path>`) and an
 // OpenAPI listing (`list`) round it out for host-relative and self-hosted use.
 
 export const VERSION = '0.2.3';
@@ -30,21 +31,33 @@ export const MCP_AUTH_ERROR_CODE = -32001;
 export const AUTH_HINT =
   'Hint: this call needs a key — pass --api-key or set WORLDMONITOR_API_KEY (get one at https://worldmonitor.app/pro).';
 
-// Replace the MCP server's -32001 refusal. Its advice is for MCP clients that
-// can sign in with OAuth, which the CLI cannot do, so the CLI names the key.
-export function mcpAuthMessage(rpc, error, keySent) {
-  if (keySent) {
+// Replace the MCP server's -32001 refusal. Its advice names OAuth flows of MCP
+// hosts; the CLI says what to run. `sent` is 'key', 'login', or undefined.
+export function mcpAuthMessage(rpc, error, sent) {
+  if (sent === 'key') {
     // Server text reaches a terminal: escape control and text-direction characters.
     const raw = escapeTerminalControls(String((error && error.message) || '')).trim();
     const reason = raw.replace(/\.+$/, '') || 'API key rejected';
     return `Error: ${reason}. Check the key passed with --api-key or set in WORLDMONITOR_API_KEY (keys: https://worldmonitor.app/pro).`;
   }
+  if (sent === 'login') return LOGIN_EXPIRED_MESSAGE;
   const name = rpc && rpc.method === 'tools/call' && rpc.params && rpc.params.name;
   const subject = name || 'This call';
   return [
-    `Error: ${subject} needs an API key. Pass --api-key or set WORLDMONITOR_API_KEY (get one at https://worldmonitor.app/pro).`,
-    'Without a key, `worldmonitor tools` and `worldmonitor call get_sources` work.',
+    `Error: ${subject} needs sign-in. Run \`worldmonitor login\` (a free account covers some data tools) or pass --api-key / set WORLDMONITOR_API_KEY (keys: https://worldmonitor.app/pro).`,
+    'Without signing in, `worldmonitor tools` and `worldmonitor call get_sources` work.',
   ].join('\n');
+}
+
+export const LOGIN_EXPIRED_MESSAGE =
+  'Error: your World Monitor sign-in has expired or was revoked. Run `worldmonitor login` to sign in again.';
+
+// Calls the MCP server answers without any credential. A dead stored login
+// must not break them, so they are retried anonymously.
+export function isPublicRpc(rpc) {
+  if (!rpc) return false;
+  if (rpc.method === 'tools/list' || rpc.method === 'prompts/list' || rpc.method === 'resources/list') return true;
+  return rpc.method === 'tools/call' && rpc.params && rpc.params.name === 'get_sources';
 }
 
 // Thrown for bad invocations so run.mjs can exit with a distinct status (2) and
@@ -418,7 +431,12 @@ DASHBOARD
 REGIONAL NAVIGATION WARNINGS (terminal only, no key required)
   ukho <navarea-i|uk-coastal>  View dated UKHO warning references
 
-DATA COMMANDS (MCP tools/call — need --api-key except call get_sources)
+ACCOUNT
+  login                    Sign in with your World Monitor account in the browser.
+                           A free account covers some data tools (--no-open, --port <n>)
+  logout                   Sign out and revoke the stored sign-in
+
+DATA COMMANDS (MCP tools/call — need login or --api-key, except call get_sources)
   world                    Live global situation brief
   country <ISO>            AI strategic brief for a country (ISO alpha-2)
   risk <ISO>               Country risk / resilience scores
@@ -442,7 +460,8 @@ REST
   list [service]           List documented REST operations (from the live spec)
 
 FLAGS
-  --api-key <key>          User API key (or env WORLDMONITOR_API_KEY)
+  --api-key <key>          User API key (or env WORLDMONITOR_API_KEY); takes
+                           precedence over a login
   --mcp-url <url>          MCP endpoint (default ${DEFAULT_MCP_URL})
   --base-url <url>         REST base (default ${DEFAULT_BASE_URL})
   --args <json>            Typed arguments object for a tool call
@@ -454,9 +473,11 @@ FLAGS
   -v, --version            Print version
 
 Any other --key value pair becomes a tool/request parameter, e.g.
+  worldmonitor login
+  worldmonitor markets
   worldmonitor risk IR --api-key wm_xxx
   worldmonitor conflicts --country IR --limit 5 --api-key wm_xxx
   worldmonitor call get_market_data --asset_class crypto --api-key wm_xxx
   worldmonitor tools
 
-Get an API key at https://worldmonitor.app/pro · docs https://worldmonitor.app/docs/cli`;
+Sign in with worldmonitor login, or get an API key at https://worldmonitor.app/pro · docs https://worldmonitor.app/docs/cli`;
