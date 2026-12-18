@@ -308,6 +308,12 @@ export interface PreciseCoordinates {
 }
 
 const SESSION_KEY_COORDS = 'wm-geo-coords';
+
+// Spoofing extensions can return a fix off the globe (latitude and longitude swapped),
+// and maplibre throws on a latitude outside ±90. NaN fails both comparisons.
+function isOnGlobe(lat: number, lon: number): boolean {
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+}
 const SESSION_KEY_REGION = 'wm-geo-region';
 
 function getCachedCoords(): PreciseCoordinates | null {
@@ -315,7 +321,7 @@ function getCachedCoords(): PreciseCoordinates | null {
     const raw = sessionStorage.getItem(SESSION_KEY_COORDS);
     if (!raw) return null;
     const { lat, lon } = JSON.parse(raw);
-    if (typeof lat === 'number' && typeof lon === 'number') return { lat, lon };
+    if (typeof lat === 'number' && typeof lon === 'number' && isOnGlobe(lat, lon)) return { lat, lon };
   } catch { /* ignore */ }
   return null;
 }
@@ -364,6 +370,7 @@ export async function resolvePreciseUserCoordinates(timeout = 5000): Promise<Pre
         }),
       ]);
     const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+    if (!isOnGlobe(coords.lat, coords.lon)) return null;
     cacheCoords(coords);
     return coords;
   } catch {
@@ -428,7 +435,9 @@ export async function requestDevicePosition(timeout = 10_000): Promise<DevicePos
     const position = await new Promise<GeolocationPosition>((resolve, reject) => {
       navigator.geolocation.getCurrentPosition(resolve, reject, { timeout, maximumAge: 60_000 });
     });
-    return { ok: true, lat: position.coords.latitude, lon: position.coords.longitude };
+    const { latitude: lat, longitude: lon } = position.coords;
+    if (!isOnGlobe(lat, lon)) return { ok: false, reason: 'unavailable' };
+    return { ok: true, lat, lon };
   } catch (error) {
     const denied = typeof error === 'object' && error !== null && (error as GeolocationPositionError).code === 1;
     return { ok: false, reason: denied ? 'denied' : 'unavailable' };
