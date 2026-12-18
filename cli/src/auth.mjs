@@ -65,8 +65,21 @@ export function pkcePair(random = randomBytes) {
 
 // The stored login is sent only to the MCP endpoint it was issued for, so a
 // --mcp-url or WORLDMONITOR_MCP_URL pointing elsewhere never receives it.
+// Tokens travel only over HTTPS, or plain HTTP to this machine (a local
+// self-hosted server); anything else would expose them on the network.
+export function isSecureEndpoint(url) {
+  let u;
+  try {
+    u = new URL(String(url));
+  } catch {
+    return false;
+  }
+  if (u.protocol === 'https:') return true;
+  return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+}
+
 export function bearerFor(creds, mcpUrl) {
-  return creds && creds.mcp_url === mcpUrl ? creds.access_token : undefined;
+  return creds && creds.mcp_url === mcpUrl && isSecureEndpoint(mcpUrl) ? creds.access_token : undefined;
 }
 
 export function isExpiring(creds, now = Date.now()) {
@@ -104,6 +117,9 @@ function requireEndpoint(meta, field, issuerOrigin) {
 
 export async function discover(fetchImpl, mcpUrl, signal) {
   const origin = new URL(mcpUrl).origin;
+  // The metadata, token and revocation endpoints must share this origin, so
+  // checking it here keeps every sign-in request on HTTPS.
+  if (!isSecureEndpoint(mcpUrl)) throw new AuthError(`Sign-in needs HTTPS: ${origin} is plain HTTP and not this machine.`);
   const res = await fetchImpl(`${origin}/.well-known/oauth-authorization-server`, {
     headers: { 'user-agent': USER_AGENT, accept: 'application/json' },
     redirect: 'manual',

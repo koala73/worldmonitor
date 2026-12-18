@@ -127,6 +127,13 @@ describe('credentials file', () => {
     assert.equal(loadCredentials(env, home), null);
   });
 
+  it('never sends a token over plain HTTP to a non-loopback host', () => {
+    const remote = 'http://mcp.example/mcp';
+    assert.equal(bearerFor(creds({ mcp_url: remote }), remote), undefined);
+    const local = 'http://127.0.0.1:8787/mcp';
+    assert.equal(bearerFor(creds({ mcp_url: local }), local), 'access-1');
+  });
+
   it('sends the token only to the MCP endpoint it was issued for', () => {
     assert.equal(bearerFor(creds(), DEFAULT_MCP_URL), 'access-1');
     assert.equal(bearerFor(creds(), 'https://evil.example/mcp'), undefined);
@@ -234,6 +241,15 @@ describe('login', () => {
   it('rejects a response from another issuer', async () => {
     const { error } = await driveLogin({ approve: (q) => ({ code: 'c', state: q.get('state'), iss: 'https://evil.example' }) });
     assert.match(error.message, /unexpected issuer/);
+  });
+
+  it('refuses to sign in over plain HTTP to a non-loopback host', async () => {
+    const calls = [];
+    const fetchImpl = async (url) => { calls.push(url); return response(404, {}); };
+    const err = await login({ fetchImpl, mcpUrl: 'http://mcp.example/mcp', open: () => ({ ok: true }), stderr: () => {}, timeoutMs: 1000 }).catch((e) => e);
+    assert.ok(err instanceof AuthError);
+    assert.match(err.message, /needs HTTPS/);
+    assert.deepEqual(calls, []);
   });
 
   it('refuses metadata that sends tokens to another host', async () => {

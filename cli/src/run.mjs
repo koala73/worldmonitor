@@ -325,6 +325,10 @@ class LoginSession {
       const next = await withTimeout(this.timeout, (signal) => refresh(this.creds, { fetchImpl: this.fetchImpl, signal }));
       // Save only over the pair just renewed: a `login` or `logout` that
       // finished meanwhile wins, and this process uses its pair for this call.
+      // No lock spans this read and the rename in saveCredentials. There is no
+      // await between them, so only another process's `login` or `logout`
+      // landing in that sub-millisecond gap is affected: its new sign-in is
+      // replaced, or the file it removed comes back with this renewed pair.
       const onDisk = loadCredentials(this.env, this.home);
       if (onDisk && onDisk.refresh_token === this.creds.refresh_token) saveCredentials(next, this.env, this.home);
       this.creds = next;
