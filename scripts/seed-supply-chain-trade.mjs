@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, runSeed, writeExtraKey, writeExtraKeyWithMeta, writeSeedMeta, sleep, verifySeedKey, resolveProxyForConnect, fredFetchJson, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, runSeed, writeExtraKey, extendExistingTtl, writeExtraKeyWithMeta, writeSeedMeta, sleep, verifySeedKey, resolveProxyForConnect, fredFetchJson, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
 import { tokensToContentMeta, DAY_MIN } from './_content-age-helpers.mjs';
 import { createRequire as _createRequire } from 'node:module';
 import {
@@ -1451,7 +1451,46 @@ function parseCustomsRows(rows) {
 
 // ─── Main ───
 
+/**
+ * Give every key the last good coverage manifests name, and the manifests
+ * themselves, one more TTL before any WTO call.
+ *
+ * WTO data is annual, so a day-old series is still the right answer. Without
+ * this, a WTO outage longer than one TTL expired the whole fleet: on
+ * 2026-12-17/18 WTO answered HTTP 500 to every request, nothing was rewritten,
+ * and all 428 keys came within 1.6h of expiring while seed-meta still reported
+ * full counts. Running first, from the previous manifest, also covers what a
+ * publish-time extension cannot: a run that ends at the fetch deadline, a
+ * fallback reporter list that omits a code (918, the EU tariff series), and an
+ * unset WTO_API_KEY. A good run then rewrites each key with a fresh TTL.
+ * Freshness is untouched: seed-meta still ages into STALE_SEED, the alarm.
+ */
+export async function retainLastGoodTradeKeys() {
+  const fleets = [
+    {
+      index: TRADE_FLOW_COVERAGE_KEY, ttl: TRADE_TTL, field: 'pairs',
+      key: (id) => (/^[0-9]{3}:[0-9]{3}$/.test(id) ? tradeFlowSeedKey(...id.split(':')) : null),
+    },
+    {
+      index: TARIFF_COVERAGE_KEY, ttl: TARIFF_TTL, field: 'reporters',
+      key: (id) => (/^[0-9]{3}$/.test(id) ? tariffTrendSeedKey(id) : null),
+    },
+  ];
+  for (const fleet of fleets) {
+    try {
+      const manifest = await verifySeedKey(fleet.index);
+      const ids = Array.isArray(manifest?.[fleet.field]) ? manifest[fleet.field] : null;
+      if (!ids) continue;
+      const keys = ids.map((id) => (typeof id === 'string' ? fleet.key(id) : null)).filter(Boolean);
+      await extendExistingTtl([fleet.index, ...keys], fleet.ttl, { allowMissingKeys: keys });
+    } catch (err) {
+      console.warn(`  Trade retention: could not extend ${fleet.index}: ${err?.message || err}`);
+    }
+  }
+}
+
 async function fetchAll() {
+  await retainLastGoodTradeKeys();
   await fetchWtoReporters();
   const [shipping, scfi, ccfi, bdi, barriers, restrictions, flows, tariffs, customs, usHts] = await Promise.allSettled([
     fetchShippingRates(),
