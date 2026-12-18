@@ -145,9 +145,21 @@ function clientRedirectStillAllowed(client, redirectUri) {
 // approves. OpenAI's app review rejects plan offers inside ChatGPT, so a
 // ChatGPT sign-in names no plan; `surface` only changes the grant page's copy
 // and carries no client data.
-function grantPageUrl(nonce, redirectUri) {
+// OpenID Connect prompt=create (https://openid.net/specs/openid-connect-prompt-create-1_0.html):
+// the client asks for account creation, so a signed-out visitor on the grant
+// page gets Clerk's sign-up form instead of sign-in. `prompt` is a
+// space-delimited list. Other values are ignored: consent is always shown, and
+// none and login cannot be honoured because the Clerk session lives only in
+// the browser. The AS metadata lists only consent and create for this reason.
+// The nonce stores the result as `prompt_create`, so every page that links back
+// to the grant page (API-key view, consent retry) keeps the sign-up intent.
+function promptAsksForCreate(prompt) {
+  return (prompt ?? '').split(/\s+/).includes('create');
+}
+
+function grantPageUrl(nonce, redirectUri, create = false) {
   const chatgpt = redirectDisplayHost(redirectUri) === 'chatgpt.com';
-  return `https://worldmonitor.app/mcp-grant?nonce=${encodeURIComponent(nonce)}${chatgpt ? '&surface=chatgpt' : ''}`;
+  return `https://worldmonitor.app/mcp-grant?nonce=${encodeURIComponent(nonce)}${chatgpt ? '&surface=chatgpt' : ''}${create ? '&prompt=create' : ''}`;
 }
 
 // The binding cookie is scoped to Domain=worldmonitor.app only on our own hosts
@@ -201,7 +213,7 @@ export function consentPage(params, nonce, errorMsg = '', { apiKeyMode = false }
   // oauth:nonce:<nonce> itself to recover client metadata + mint a grant.
   // A ChatGPT sign-in names no plan and links nowhere near /pro.
   const chatgpt = redirectHost === 'chatgpt.com';
-  const proCtaHref = grantPageUrl(nonce, redirect_uri);
+  const proCtaHref = grantPageUrl(nonce, redirect_uri, params.prompt_create === true);
   const ctaNote = emaSetup
     ? 'Only an admin of your World Monitor Enterprise account can approve.'
     : chatgpt ? 'A free account works.' : 'A free account works. Pro raises the daily allowance.';
@@ -434,7 +446,8 @@ export default async function handler(req) {
     const bind_cookie = `${OAUTH_BIND_COOKIE}_${nonce}`;
     const bindValue = resolveOAuthBindValue(req, bind_cookie);
     const bind_hash = await hashOAuthBindValue(bindValue);
-    const nonceStored = await redisSet(`oauth:nonce:${nonce}`, { client_id, redirect_uri, code_challenge, state, iss, requested_scope, bind_cookie, bind_hash, created_at: Date.now() }, 600);
+    const prompt_create = promptAsksForCreate(p.get('prompt'));
+    const nonceStored = await redisSet(`oauth:nonce:${nonce}`, { client_id, redirect_uri, code_challenge, state, iss, requested_scope, bind_cookie, bind_hash, ...(prompt_create ? { prompt_create } : {}), created_at: Date.now() }, 600);
     if (!nonceStored) {
       return htmlError('Service Unavailable', 'Authorization service is temporarily unavailable. Please try again shortly.');
     }
@@ -443,14 +456,14 @@ export default async function handler(req) {
     // links back here (?nonce=<n>) for the API-key path, so this page would
     // only repeat it.
     if (grantPageCanRedeem(req)) {
-      const headers = new Headers({ Location: grantPageUrl(nonce, redirect_uri), 'Cache-Control': 'no-store' });
+      const headers = new Headers({ Location: grantPageUrl(nonce, redirect_uri, prompt_create), 'Cache-Control': 'no-store' });
       headers.append('Set-Cookie', oauthBindCookieHeader(bindValue, req, bind_cookie));
       return new Response(null, { status: 302, headers });
     }
     const page = consentPage({
       ...clientDisplayInfo(client),
       client_name: client.client_name ?? 'Unknown Client',
-      redirect_uri, client_id, response_type: 'code', code_challenge, code_challenge_method: 'S256', state, requested_scope,
+      redirect_uri, client_id, response_type: 'code', code_challenge, code_challenge_method: 'S256', state, requested_scope, prompt_create,
     }, nonce);
     page.headers.append('Set-Cookie', oauthBindCookieHeader(bindValue, req, bind_cookie));
     return page;

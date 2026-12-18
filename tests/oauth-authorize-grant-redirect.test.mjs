@@ -71,7 +71,7 @@ after(() => {
 
 const { default: authorizeHandler } = await import('../api/oauth/authorize.js');
 
-function authorizeUrl(host, { redirectUri = REDIRECT_URI, scope } = {}) {
+function authorizeUrl(host, { redirectUri = REDIRECT_URI, scope, prompt } = {}) {
   const url = new URL(`https://${host}/oauth/authorize`);
   url.search = new URLSearchParams({
     client_id: CLIENT_ID,
@@ -81,14 +81,15 @@ function authorizeUrl(host, { redirectUri = REDIRECT_URI, scope } = {}) {
     code_challenge_method: 'S256',
     state: 'client_state',
     ...(scope ? { scope } : {}),
+    ...(prompt ? { prompt } : {}),
   }).toString();
   return url;
 }
 
-async function startFlow({ host = 'api.worldmonitor.app', redirectUri = REDIRECT_URI, scope } = {}) {
+async function startFlow({ host = 'api.worldmonitor.app', redirectUri = REDIRECT_URI, scope, prompt } = {}) {
   store.set(`oauth:client:${CLIENT_ID}`, JSON.stringify({ client_name: 'Claude', redirect_uris: [REDIRECT_URI, CHATGPT_REDIRECT_URI] }));
   const before = new Set(store.keys());
-  const res = await authorizeHandler(new Request(authorizeUrl(host, { redirectUri, scope }), { headers: { host } }));
+  const res = await authorizeHandler(new Request(authorizeUrl(host, { redirectUri, scope, prompt }), { headers: { host } }));
   const nonceKey = [...store.keys()].find((k) => k.startsWith('oauth:nonce:') && !before.has(k));
   const setCookie = res.headers.get('Set-Cookie') ?? '';
   return {
@@ -122,6 +123,46 @@ describe('GET /oauth/authorize goes straight to the grant page', () => {
     const { res, nonce } = await startFlow({ redirectUri: CHATGPT_REDIRECT_URI });
     assert.equal(res.status, 302);
     assert.equal(res.headers.get('Location'), `https://worldmonitor.app/mcp-grant?nonce=${nonce}&surface=chatgpt`);
+  });
+
+  it('carries prompt=create to the grant page so a new user lands on sign-up', async () => {
+    installRedisStub();
+    const { res, nonce } = await startFlow({ prompt: 'create' });
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('Location'), `https://worldmonitor.app/mcp-grant?nonce=${nonce}&prompt=create`);
+  });
+
+  it('reads create from a space-delimited prompt list, next to the ChatGPT flag', async () => {
+    installRedisStub();
+    const { res, nonce } = await startFlow({ redirectUri: CHATGPT_REDIRECT_URI, prompt: 'consent create' });
+    assert.equal(res.headers.get('Location'), `https://worldmonitor.app/mcp-grant?nonce=${nonce}&surface=chatgpt&prompt=create`);
+  });
+
+  it('keeps prompt=create on the API-key view and the preview consent page that link back to the grant page', async () => {
+    installRedisStub();
+    const { nonce, cookie } = await startFlow({ prompt: 'create' });
+    assert.equal(JSON.parse(store.get(`oauth:nonce:${nonce}`)).prompt_create, true);
+    const keyHtml = await (await keyView(nonce, cookie)).text();
+    assert.ok(keyHtml.includes(`href="https://worldmonitor.app/mcp-grant?nonce=${nonce}&amp;prompt=create"`) || keyHtml.includes(`href="https://worldmonitor.app/mcp-grant?nonce=${nonce}&prompt=create"`), 'API-key view sign-in link keeps prompt=create');
+
+    installRedisStub();
+    const preview = await startFlow({ host: 'wm-preview.vercel.app', prompt: 'create' });
+    const previewHtml = await preview.res.text();
+    assert.match(previewHtml, new RegExp(`mcp-grant\\?nonce=${preview.nonce}(&amp;|&)prompt=create`), 'preview consent CTA keeps prompt=create');
+  });
+
+  it('stores no prompt_create when the client did not ask for it', async () => {
+    installRedisStub();
+    const { nonce } = await startFlow({ prompt: 'consent' });
+    assert.equal('prompt_create' in JSON.parse(store.get(`oauth:nonce:${nonce}`)), false);
+  });
+
+  it('ignores other prompt values', async () => {
+    for (const prompt of ['consent', 'login', 'none', 'created']) {
+      installRedisStub();
+      const { res, nonce } = await startFlow({ prompt });
+      assert.equal(res.headers.get('Location'), `https://worldmonitor.app/mcp-grant?nonce=${nonce}`, prompt);
+    }
   });
 
   it('redirects from the apex and www hosts too', async () => {

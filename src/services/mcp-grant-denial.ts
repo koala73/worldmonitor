@@ -234,6 +234,15 @@ export interface GrantClientContext {
 }
 
 /**
+ * OpenID Connect prompt=create: api/oauth/authorize.js forwards `prompt=create`
+ * when the client asked for account creation, and a signed-out arrival then
+ * opens Clerk's sign-up form instead of sign-in.
+ */
+export function grantArrivalOpensSignUp(search: string): boolean {
+  return new URLSearchParams(search).get('prompt') === 'create';
+}
+
+/**
  * #9244: what the consent card adds for a CIMD client. A DCR context carries
  * no `client_host`, so it renders without the publisher line.
  */
