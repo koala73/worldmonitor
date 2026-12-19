@@ -407,23 +407,18 @@ export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
     }
     lines.push('');
     const maxAlerts = 8;
-    for (const a of report.alerts.slice(0, maxAlerts)) {
-      if (a.scope === 'dead-leg') {
-        lines.push(formatDeadLegTelegramLine(a, report.options.deadLegWindowHours));
-        continue;
-      }
+    const rateAlerts = report.alerts.filter((a) => a.scope !== 'dead-leg');
+    for (const a of rateAlerts.slice(0, maxAlerts)) {
       const pct = (a.errorRate * 100).toFixed(1);
       const label = a.scope === 'stage'
         ? `${sanitizeTelegramText(a.provider, 40)} | ${sanitizeTelegramText(a.model, 60)} | ${sanitizeTelegramText(a.stage, 60)}`
         : `${sanitizeTelegramText(a.provider, 40)} (provider aggregate)`;
       lines.push(`- ${label}: ${a.errors}/${a.total} (${pct}%)${formatBreakdownNote(a)}`);
     }
-    if (report.alerts.length > maxAlerts) {
-      lines.push(`...and ${report.alerts.length - maxAlerts} more failing scope(s)`);
+    if (rateAlerts.length > maxAlerts) {
+      lines.push(`...and ${rateAlerts.length - maxAlerts} more failing scope(s)`);
     }
-    if (report.deadLegError) {
-      lines.push('', `Dead-leg check failed: ${sanitizeTelegramText(report.deadLegError, 300)}`);
-    }
+    pushDeadLegStatus(lines, report);
   } else if (kind === 'no-telemetry') {
     lines.push('WorldMonitor LLM Monitor Alert: zero llm_call telemetry rows observed');
     if (report?.window?.from && report?.window?.to) {
@@ -443,6 +438,7 @@ export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
     if (report?.window?.from && report?.window?.to) {
       lines.push(`Window: ${report.window.from} .. ${report.window.to}`);
     }
+    pushDeadLegStatus(lines, report);
   } else if (kind === 'test-ok' && report) {
     const threshPct = (report.options.errorRateThreshold * 100).toFixed(1);
     const overallPct = (report.overallErrorRate * 100).toFixed(2);
@@ -571,10 +567,16 @@ export async function runLlmErrorMonitor({
   ]);
   if (primary.status === 'rejected') {
     const err = primary.reason;
+    const alerts = deadLeg.status === 'fulfilled'
+      ? evaluateDeadLegs({ rows: deadLeg.value, window: deadLegWindow, options, priorAlerts: [] })
+      : [];
+    for (const alert of alerts) {
+      log.error(`::error::llm-error-monitor: ${alert.summary}`);
+    }
     await sendTelegramAlert({
       botToken,
       chatId,
-      text: formatTelegramAlertText({ kind: 'query-error', err, report: { window }, runUrl }),
+      text: formatTelegramAlertText({ kind: 'query-error', err, report: { window, alerts, options }, runUrl }),
       fetchImpl,
       log,
       sleep,

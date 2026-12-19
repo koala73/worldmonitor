@@ -360,6 +360,31 @@ describe('runLlmErrorMonitor', () => {
     assert.match(fx.sent.at(-1), /Dead-leg check failed: Axiom APL query failed: HTTP 504/);
   });
 
+  it('still names dead legs when the short-window query fails', async () => {
+    const fx = deadLegFixture({ stageTotals: [], deadLeg: gemmaDead });
+    const failPrimary = async (url, init) => {
+      if (!String(url).includes('api.telegram.org') && /by provider, model, stage/.test(JSON.parse(init.body).apl)) {
+        return new Response('upstream timeout', { status: 504 });
+      }
+      return fx.fetchImpl(url, init);
+    };
+    await assert.rejects(runWith({ ...fx, fetchImpl: failPrimary }), /HTTP 504/);
+    assert.match(fx.sent.at(-1), /LLM Monitor Failed: Axiom APL query failed: HTTP 504/);
+    assert.match(fx.sent.at(-1), /gemma-4-26b-a4b-it:free: 0 of 6 calls succeeded in 168h/);
+    assert.ok(fx.errors.some((m) => /0 of 6 calls succeeded/.test(m)), 'dead leg logged as a workflow error');
+  });
+
+  it('keeps dead legs in Telegram when many rate alerts fill the list', async () => {
+    const manyStages = Array.from({ length: 9 }, (_, i) => ({
+      group: { provider: `p${i}`, model: `m${i}`, stage: 'critical_signals' },
+      aggregations: [{ op: 'total', value: 10 }, { op: 'errors', value: 10 }],
+    }));
+    const fx = deadLegFixture({ stageTotals: manyStages, deadLeg: gemmaDead });
+    const result = await runWith(fx);
+    assert.equal(result.reason, 'threshold-exceeded');
+    assert.match(fx.sent.at(-1), /gemma-4-26b-a4b-it:free: 0 of 6 calls succeeded in 168h/);
+  });
+
   it('fails the run when only the dead-leg query fails', async () => {
     const fx = deadLegFixture({ stageTotals: healthyStage, deadLeg: 'fail' });
     const result = await runWith(fx);
