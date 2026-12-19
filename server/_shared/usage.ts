@@ -514,6 +514,7 @@ export function deriveIpCity(req: Request): string | null {
   const raw = req.headers.get('x-vercel-ip-city');
   if (!raw) return null;
   // Vercel URL-encodes city names with spaces ("New%20York").
+  if (!raw.includes('%')) return raw;
   try {
     return decodeURIComponent(raw);
   } catch {

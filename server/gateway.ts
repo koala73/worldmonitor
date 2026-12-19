@@ -796,8 +796,36 @@ type PostToGetCompatParse =
  * 404/405. Body-read failures return 400. The 1 MB byte cap and
  * 200-values-per-key cap from #3550 still bound expansion cost.
  */
+const UTF8_ENCODER = new TextEncoder();
+const UTF8_DECODER = new TextDecoder();
+const CACHE_TIER_OVERRIDE_ENV_KEY_CACHE = new Map<string, string>();
+
+function getCacheTierOverrideEnvKey(pathname: string): string {
+  let envKey = CACHE_TIER_OVERRIDE_ENV_KEY_CACHE.get(pathname);
+  if (envKey === undefined) {
+    const slashIdx = pathname.lastIndexOf('/');
+    const rpcName = slashIdx === -1 ? pathname : pathname.slice(slashIdx + 1);
+    envKey = `CACHE_TIER_OVERRIDE_${rpcName.replace(/-/g, '_').toUpperCase()}`;
+    if (CACHE_TIER_OVERRIDE_ENV_KEY_CACHE.size < 512) {
+      CACHE_TIER_OVERRIDE_ENV_KEY_CACHE.set(pathname, envKey);
+    }
+  }
+  return envKey;
+}
+
+function setHeadersFromRecord(target: Headers, source: Record<string, string>): void {
+  for (const key in source) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) {
+      target.set(key, source[key]!);
+    }
+  }
+}
+
 function parsePostToGetCompatBody(bodyText: string): PostToGetCompatParse {
-  if (new TextEncoder().encode(bodyText).byteLength >= POST_TO_GET_MAX_BODY_BYTES) {
+  if (
+    bodyText.length * 3 >= POST_TO_GET_MAX_BODY_BYTES &&
+    UTF8_ENCODER.encode(bodyText).byteLength >= POST_TO_GET_MAX_BODY_BYTES
+  ) {
     return { status: 'too_large' };
   }
   if (bodyText.trim().length === 0) {
@@ -865,6 +893,15 @@ const COUNTRY_CODE_QUERY_ALIASES = ['countryCode', 'country_code'] as const;
 // prepaid batch admission is bound to the exact query the caller sent.
 export function withCountryCodeQueryAlias(request: Request): Request {
   if (request.method !== 'GET' && request.method !== 'HEAD') return request;
+  const qIdx = request.url.indexOf('?');
+  if (qIdx === -1) return request;
+  if (
+    request.url.indexOf('countryCode', qIdx) === -1 &&
+    request.url.indexOf('country_code', qIdx) === -1 &&
+    request.url.indexOf('%', qIdx) === -1
+  ) {
+    return request;
+  }
   const url = new URL(request.url);
   if (!mirrorCountryCodeQueryAlias(url)) return request;
   return new Request(url.toString(), { method: request.method, headers: request.headers, signal: request.signal });
@@ -1232,7 +1269,8 @@ export function createDomainGateway(
   const router = createRouter(routes);
 
   async function dispatch(originalRequest: Request, ctx?: GatewayCtx): Promise<Response> {
-    const originalPathname = new URL(originalRequest.url).pathname;
+    const originalUrl = new URL(originalRequest.url);
+    const originalPathname = originalUrl.pathname;
 
     // Vercel resolves versioned API paths such as
     // `/api/forecast/v1/get-forecast-scorecard.md` to the more-specific
@@ -2994,20 +3032,14 @@ export function createDomainGateway(
     // header, retryable marker and status override set by an authenticated
     // caller's handler.
     const mergedHeaders = new Headers(response.headers);
-    for (const [key, value] of Object.entries(corsHeaders)) {
-      mergedHeaders.set(key, value);
-    }
+    setHeadersFromRecord(mergedHeaders, corsHeaders);
     const extraHeaders = drainResponseHeaders(requestForHandler);
     if (extraHeaders) {
-      for (const [key, value] of Object.entries(extraHeaders)) {
-        mergedHeaders.set(key, value);
-      }
+      setHeadersFromRecord(mergedHeaders, extraHeaders);
     }
     appendDeprecationPolicyLink(mergedHeaders);
     if (accountResponseHeaders) {
-      for (const [key, value] of Object.entries(accountResponseHeaders)) {
-        mergedHeaders.set(key, value);
-      }
+      setHeadersFromRecord(mergedHeaders, accountResponseHeaders);
     }
     const retryableResponse = drainRetryableResponse(requestForHandler);
 
@@ -3049,11 +3081,10 @@ export function createDomainGateway(
     if (response.status === 200 && (request.method === 'GET' || request.method === 'HEAD') && response.body) {
       const bodyBytes = await response.arrayBuffer();
 
-      const bodyStr = new TextDecoder().decode(bodyBytes);
+      const bodyStr = UTF8_DECODER.decode(bodyBytes);
       const noStoreReason = getRpcNoStoreReasonFromJson(bodyStr, { pathname });
 
-      const rpcName = pathname.split('/').pop() ?? '';
-      const envOverride = process.env[`CACHE_TIER_OVERRIDE_${rpcName.replace(/-/g, '_').toUpperCase()}`] as CacheTier | undefined;
+      const envOverride = process.env[getCacheTierOverrideEnvKey(pathname)] as CacheTier | undefined;
       const mapTier = RPC_CACHE_TIER[pathname];
       // The route's own declared tier (an env override wins over the map for
       // normal tiers). A route declared no-store is a hard freshness/privacy
@@ -3109,8 +3140,11 @@ export function createDomainGateway(
         // re-invoking the function, so a disallowed origin could read a cached ACAO: * response.
       }
       mergedHeaders.delete('X-No-Cache');
-      const responseSearchParams = new URL(request.url).searchParams;
-      if (!responseSearchParams.has('_debug')) {
+      const hasResponseQuery = request.url.indexOf('?') !== -1;
+      const responseSearchParams = hasResponseQuery
+        ? (request.url === originalRequest.url ? originalUrl.searchParams : new URL(request.url).searchParams)
+        : null;
+      if (!responseSearchParams?.has('_debug')) {
         mergedHeaders.delete('X-Cache-Tier');
       }
 
@@ -3122,7 +3156,7 @@ export function createDomainGateway(
       // via their requestBody and their responses are not cached/ETagged here.
       // See server/_shared/response-projection.ts + /docs/mcp-jmespath.
       let responseView = new Uint8Array(bodyBytes);
-      const jmespathExpr = responseSearchParams.get('jmespath');
+      const jmespathExpr = responseSearchParams?.get('jmespath') ?? null;
       if (jmespathExpr && (mergedHeaders.get('Content-Type') ?? '').includes('application/json')) {
         let projection = projectJsonResponse(bodyStr, jmespathExpr);
         if (projection.ok) {
@@ -3168,7 +3202,7 @@ export function createDomainGateway(
             },
           });
         }
-        responseView = new TextEncoder().encode(projection.body);
+        responseView = UTF8_ENCODER.encode(projection.body);
         // The projected body has a different length than the handler's — drop any
         // stale Content-Length so the runtime recomputes it (a leftover value
         // would truncate the response).
