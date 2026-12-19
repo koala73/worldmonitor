@@ -24,6 +24,8 @@ export const DEFAULT_LLM_ERROR_MONITOR_OPTIONS = Object.freeze({
   minCalls: 3,
   minErrors: 2,
   aggregateMinCalls: 10,
+  deadLegWindowHours: 168,
+  deadLegMinCalls: 5,
 });
 
 function parseBoundedNumber(raw, { min, max, integer = false, fallback }) {
@@ -70,16 +72,27 @@ export function parseMonitorOptionsFromEnv(env = process.env) {
       integer: true,
       fallback: DEFAULT_LLM_ERROR_MONITOR_OPTIONS.aggregateMinCalls,
     }),
+    deadLegWindowHours: parseBoundedNumber(env.LLM_DEAD_LEG_WINDOW_HOURS, {
+      min: 1,
+      max: 720,
+      fallback: DEFAULT_LLM_ERROR_MONITOR_OPTIONS.deadLegWindowHours,
+    }),
+    deadLegMinCalls: parseBoundedNumber(env.LLM_DEAD_LEG_MIN_CALLS, {
+      min: 1,
+      max: 100_000,
+      integer: true,
+      fallback: DEFAULT_LLM_ERROR_MONITOR_OPTIONS.deadLegMinCalls,
+    }),
   };
 }
 
 /** Build Axiom APL query aggregating llm_call outcomes by provider, model, stage. */
-export function buildLlmErrorApl(window) {
+export function buildLlmErrorApl(window, { byStage = true } = {}) {
   return [
     "['wm_api_usage']",
     `| where _time >= datetime('${window.from}') and _time < datetime('${window.to}')`,
     "| where event_type == 'llm_call'",
-    "| summarize total = count(), errors = countif(ok == false), http404 = countif(reason == 'http_404'), http402 = countif(reason == 'http_402'), http429 = countif(reason == 'http_429'), http5xx = countif(reason startswith 'http_5'), timeout = countif(reason == 'timeout'), length = countif(reason == 'length'), truncated = countif(reason == 'truncated') by provider, model, stage",
+    `| summarize total = count(), errors = countif(ok == false), http404 = countif(reason == 'http_404'), http402 = countif(reason == 'http_402'), http429 = countif(reason == 'http_429'), http5xx = countif(reason startswith 'http_5'), timeout = countif(reason == 'timeout'), length = countif(reason == 'length'), truncated = countif(reason == 'truncated') by ${byStage ? 'provider, model, stage' : 'provider, model'}`,
   ].join('\n');
 }
 
@@ -205,7 +218,42 @@ export function evaluateLlmErrors({ rows, window, options } = {}) {
   };
 }
 
-async function queryLlmErrors(window, { token, fetchImpl = (...args) => globalThis.fetch(...args) }) {
+function evaluateDeadLegs({ rows, window, options, priorAlerts }) {
+  const legKey = (provider, model) => `${provider}\u0000${model}`;
+  const stageAlerts = priorAlerts.filter((a) => a.scope === 'stage');
+  const alreadyAlerted = new Set(stageAlerts.map((a) => legKey(a.provider, a.model)));
+  const alerts = [];
+  for (const row of rows) {
+    if (row.total < options.deadLegMinCalls || row.errors < row.total) continue;
+    if (alreadyAlerted.has(legKey(row.provider, row.model))) {
+      for (const a of stageAlerts) {
+        if (legKey(a.provider, a.model) === legKey(row.provider, row.model)) a.deadLeg = true;
+      }
+      continue;
+    }
+    alerts.push({
+      scope: 'dead-leg',
+      provider: row.provider,
+      model: row.model,
+      total: row.total,
+      errors: row.errors,
+      errorRate: 1,
+      http404: row.http404,
+      http402: row.http402,
+      http429: row.http429,
+      http5xx: row.http5xx,
+      timeout: row.timeout,
+      length: row.length,
+      truncated: row.truncated,
+      summary:
+        `${row.provider} | ${row.model}: 0 of ${row.total} calls succeeded in ${options.deadLegWindowHours}h` +
+        `${formatBreakdownNote(row)} (${window.from}..${window.to})`,
+    });
+  }
+  return alerts.sort((a, b) => b.total - a.total);
+}
+
+async function queryLlmErrors(window, { token, fetchImpl = (...args) => globalThis.fetch(...args), byStage = true } = {}) {
   const resp = await fetchImpl(AXIOM_APL_URL, {
     method: 'POST',
     headers: {
@@ -214,7 +262,7 @@ async function queryLlmErrors(window, { token, fetchImpl = (...args) => globalTh
       'User-Agent': 'WorldMonitor llm-error-monitor (+https://www.worldmonitor.app)',
     },
     body: JSON.stringify({
-      apl: buildLlmErrorApl(window),
+      apl: buildLlmErrorApl(window, { byStage }),
       startTime: window.from,
       endTime: window.to,
     }),
@@ -250,7 +298,7 @@ async function queryLlmErrors(window, { token, fetchImpl = (...args) => globalTh
     if (
       typeof provider !== 'string' || !provider.trim()
       || typeof model !== 'string' || !model.trim()
-      || typeof stage !== 'string' || !stage.trim()
+      || (byStage && (typeof stage !== 'string' || !stage.trim()))
       || !Number.isSafeInteger(total) || total < 0
       || !Number.isSafeInteger(errors) || errors < 0 || errors > total
       || !Number.isSafeInteger(http404) || http404 < 0
@@ -277,14 +325,21 @@ function writeStepSummary(summaryPath, report) {
     `- Window: \`${report.window?.from}\` .. \`${report.window?.to}\``,
     `- Overall: **${report.totalErrors}/${report.totalCalls}** errors (**${overallPct}%**)`,
     `- Qualifying alerts: **${report.alerts.length}**`,
-    '',
   ];
+  if (report.deadLegWindow && report.alerts.some((a) => a.scope === 'dead-leg' || a.deadLeg)) {
+    lines.push(`- Dead-leg window (${report.options.deadLegWindowHours}h): \`${report.deadLegWindow.from}\` .. \`${report.deadLegWindow.to}\``);
+  }
+  if (report.deadLegError) {
+    lines.push(`- Dead-leg check failed: ${report.deadLegError}`);
+  }
+  lines.push('');
   if (report.alerts.length > 0) {
     lines.push('### Failing Scopes', '', '| Scope | Provider | Model | Stage | Errors / Total | Rate | Breakdown |', '|---|---|---|---|---|---|---|');
     for (const a of report.alerts) {
       const breakdown = formatBreakdownNote(a).trim() || '—';
+      const scope = a.deadLeg ? `${a.scope} (0 ok in ${report.options.deadLegWindowHours}h)` : a.scope;
       lines.push(
-        `| ${a.scope} | \`${a.provider}\` | \`${a.model ?? '*'}\` | \`${a.stage ?? '*'}\` | ${a.errors}/${a.total} | ${(a.errorRate * 100).toFixed(1)}% | ${breakdown} |`,
+        `| ${scope} | \`${a.provider}\` | \`${a.model ?? '*'}\` | \`${a.stage ?? '*'}\` | ${a.errors}/${a.total} | ${(a.errorRate * 100).toFixed(1)}% | ${breakdown} |`,
       );
     }
     lines.push('');
@@ -328,9 +383,27 @@ export function buildGitHubRunUrl(env = process.env) {
   return `${server}/${repo}/actions/runs/${runId}`;
 }
 
+function formatDeadLegTelegramLine(a, windowHours) {
+  return `- ${sanitizeTelegramText(a.provider, 40)} | ${sanitizeTelegramText(a.model, 60)}: ` +
+    `0 of ${a.total} calls succeeded in ${windowHours}h${formatBreakdownNote(a)}`;
+}
+
+function pushDeadLegStatus(lines, report) {
+  const deadLegs = (report?.alerts ?? []).filter((a) => a.scope === 'dead-leg');
+  if (deadLegs.length > 0) {
+    lines.push('', `Dead legs (${report.options.deadLegWindowHours}h):`);
+    for (const a of deadLegs.slice(0, 8)) lines.push(formatDeadLegTelegramLine(a, report.options.deadLegWindowHours));
+  }
+  if (report?.deadLegError) {
+    lines.push('', `Dead-leg check failed: ${sanitizeTelegramText(report.deadLegError, 300)}`);
+  }
+}
+
 /** Format a plain-text Telegram notification bounded below Telegram's 4096-char limit. */
 export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
   const lines = [];
+  const runLines = runUrl ? ['', `Run: ${runUrl}`] : [];
+  let runLinesPlaced = false;
   if (kind === 'threshold-exceeded' && report) {
     const threshPct = (report.options.errorRateThreshold * 100).toFixed(1);
     const overallPct = (report.overallErrorRate * 100).toFixed(2);
@@ -341,21 +414,44 @@ export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
     }
     lines.push('');
     const maxAlerts = 8;
-    for (const a of report.alerts.slice(0, maxAlerts)) {
+    const rateAlerts = report.alerts
+      .filter((a) => a.scope !== 'dead-leg')
+      .sort((a, b) => Number(Boolean(b.deadLeg)) - Number(Boolean(a.deadLeg)));
+    // Dead legs and the run link are built first so long rate lines cannot push them past the length cap.
+    const tail = [];
+    pushDeadLegStatus(tail, report);
+    tail.push(...runLines);
+    const moreLineReserve = 50;
+    let used = [...lines, ...tail].join('\n').length + moreLineReserve;
+    let shown = 0;
+    for (const a of rateAlerts.slice(0, maxAlerts)) {
       const pct = (a.errorRate * 100).toFixed(1);
       const label = a.scope === 'stage'
         ? `${sanitizeTelegramText(a.provider, 40)} | ${sanitizeTelegramText(a.model, 60)} | ${sanitizeTelegramText(a.stage, 60)}`
         : `${sanitizeTelegramText(a.provider, 40)} (provider aggregate)`;
-      lines.push(`- ${label}: ${a.errors}/${a.total} (${pct}%)${formatBreakdownNote(a)}`);
+      const line = `- ${label}: ${a.errors}/${a.total} (${pct}%)${formatBreakdownNote(a)}`;
+      if (used + line.length + 1 > TELEGRAM_MAX_TEXT_LENGTH) break;
+      lines.push(line);
+      used += line.length + 1;
+      shown += 1;
     }
-    if (report.alerts.length > maxAlerts) {
-      lines.push(`...and ${report.alerts.length - maxAlerts} more failing scope(s)`);
+    if (rateAlerts.length > shown) {
+      lines.push(`...and ${rateAlerts.length - shown} more failing scope(s)`);
     }
+    lines.push(...tail);
+    runLinesPlaced = true;
   } else if (kind === 'no-telemetry') {
     lines.push('WorldMonitor LLM Monitor Alert: zero llm_call telemetry rows observed');
     if (report?.window?.from && report?.window?.to) {
       lines.push(`Window: ${report.window.from} .. ${report.window.to}`);
     }
+    pushDeadLegStatus(lines, report);
+  } else if (kind === 'dead-leg-query-error') {
+    lines.push('WorldMonitor LLM Monitor Failed: the dead-leg check could not run');
+    if (report?.deadLegWindow?.from && report?.deadLegWindow?.to) {
+      lines.push(`Window: ${report.deadLegWindow.from} .. ${report.deadLegWindow.to}`);
+    }
+    pushDeadLegStatus(lines, report);
   } else if (kind === 'not-configured') {
     lines.push('WorldMonitor LLM Monitor Error: AXIOM_API_TOKEN is not set');
   } else if (kind === 'query-error') {
@@ -363,6 +459,7 @@ export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
     if (report?.window?.from && report?.window?.to) {
       lines.push(`Window: ${report.window.from} .. ${report.window.to}`);
     }
+    pushDeadLegStatus(lines, report);
   } else if (kind === 'test-ok' && report) {
     const threshPct = (report.options.errorRateThreshold * 100).toFixed(1);
     const overallPct = (report.overallErrorRate * 100).toFixed(2);
@@ -372,9 +469,7 @@ export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
     lines.push('WorldMonitor LLM Error Monitor notification');
   }
 
-  if (runUrl) {
-    lines.push('', `Run: ${runUrl}`);
-  }
+  if (!runLinesPlaced) lines.push(...runLines);
 
   const text = lines.join('\n');
   if (text.length <= TELEGRAM_MAX_TEXT_LENGTH) return text;
@@ -480,14 +575,27 @@ export async function runLlmErrorMonitor({
     to: new Date(now).toISOString(),
   };
 
-  let rows;
-  try {
-    rows = await queryLlmErrors(window, { token, fetchImpl });
-  } catch (err) {
+  const deadLegWindow = {
+    from: new Date(now - options.deadLegWindowHours * 3_600_000).toISOString(),
+    to: window.to,
+  };
+
+  const [primary, deadLeg] = await Promise.allSettled([
+    queryLlmErrors(window, { token, fetchImpl }),
+    queryLlmErrors(deadLegWindow, { token, fetchImpl, byStage: false }),
+  ]);
+  if (primary.status === 'rejected') {
+    const err = primary.reason;
+    const alerts = deadLeg.status === 'fulfilled'
+      ? evaluateDeadLegs({ rows: deadLeg.value, window: deadLegWindow, options, priorAlerts: [] })
+      : [];
+    for (const alert of alerts) {
+      log.error(`::error::llm-error-monitor: ${alert.summary}`);
+    }
     await sendTelegramAlert({
       botToken,
       chatId,
-      text: formatTelegramAlertText({ kind: 'query-error', err, report: { window }, runUrl }),
+      text: formatTelegramAlertText({ kind: 'query-error', err, report: { window, alerts, options }, runUrl }),
       fetchImpl,
       log,
       sleep,
@@ -495,7 +603,14 @@ export async function runLlmErrorMonitor({
     throw err;
   }
 
-  const report = evaluateLlmErrors({ rows, window, options });
+  const report = evaluateLlmErrors({ rows: primary.value, window, options });
+  report.deadLegWindow = deadLegWindow;
+  if (deadLeg.status === 'fulfilled') {
+    report.alerts.push(...evaluateDeadLegs({ rows: deadLeg.value, window: deadLegWindow, options, priorAlerts: report.alerts }));
+  } else {
+    report.deadLegError = redactSecret(deadLeg.reason?.message ?? deadLeg.reason, token);
+    log.error(`::error::llm-error-monitor: dead-leg query failed: ${report.deadLegError}`);
+  }
   try {
     writeStepSummary(summaryPath, report);
   } catch (err) {
@@ -504,6 +619,9 @@ export async function runLlmErrorMonitor({
 
   if (report.noTelemetry) {
     log.error(`::error::llm-error-monitor: zero llm_call telemetry rows observed in ${window.from}..${window.to}`);
+    for (const alert of report.alerts) {
+      log.error(`::error::llm-error-monitor: ${alert.summary}`);
+    }
     const telegram = await sendTelegramAlert({
       botToken,
       chatId,
@@ -523,6 +641,17 @@ export async function runLlmErrorMonitor({
 
   for (const alert of report.alerts) {
     log.error(`::error::llm-error-monitor: ${alert.summary}`);
+  }
+  if (report.alerts.length === 0 && report.deadLegError) {
+    const telegram = await sendTelegramAlert({
+      botToken,
+      chatId,
+      text: formatTelegramAlertText({ kind: 'dead-leg-query-error', report, runUrl }),
+      fetchImpl,
+      log,
+      sleep,
+    });
+    return { ok: false, reason: 'dead-leg-query-error', report, telegram };
   }
   if (report.alerts.length === 0) {
     log.log('llm-error-monitor: all LLM providers and stages below threshold');
