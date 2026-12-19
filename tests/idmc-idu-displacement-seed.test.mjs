@@ -8,6 +8,7 @@ import {
   isAllowedHdxUrl,
   normalizeEvents,
   contentMeta,
+  createPacer,
   fetchIduDisplacement,
   MAX_FILES_PER_RUN,
   seedOptions,
@@ -587,6 +588,35 @@ describe('fetchIduDisplacement', () => {
       downloaded.push(...calls.filter((url) => url.endsWith('.csv')));
     }
     assert.ok(downloaded.includes('https://data.humdata.org/dl/cac.csv'), downloaded.join(' '));
+  });
+
+  it('spaces actual request starts even after the event loop stalls past several slots', async () => {
+    const pace = createPacer(50);
+    const released = [];
+    const waits = [1, 2, 3, 4].map(() => pace().then(() => released.push(Date.now())));
+    const until = Date.now() + 250;
+    while (Date.now() < until) { /* stall the event loop past every reserved slot */ }
+    await Promise.all(waits);
+    for (let i = 1; i < released.length; i++) assert.ok(released[i] - released[i - 1] >= 45, `gap ${released[i] - released[i - 1]} ms`);
+  });
+
+  it('rotates a changed file that keeps failing behind the other changed files', async () => {
+    console.warn = () => {};
+    const codes = ['caa', 'cab', 'cac'];
+    const urls = Object.fromEntries(codes.map((c) => [`https://data.humdata.org/dl/${c}.csv`, csv([row({ id: c, iso3: c.toUpperCase() })])]));
+    const cache = memoryCache();
+    stub(codes.map((c) => pkg(c)), urls);
+    await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache });
+    // caa now fails every time; a run may try only one file.
+    const failing = { ...urls, 'https://data.humdata.org/dl/caa.csv': () => new Response('not found', { status: 404 }) };
+    const tried = [];
+    for (let run = 1; run <= 3; run++) {
+      const calls = stub(codes.map((c) => pkg(c, undefined, '2026-10-21T00:00:00')), failing);
+      await fetchIduDisplacement({ nowMs: NOW + run * 1000, minIntervalMs: 0, request: viaFetch, cache, maxFiles: 1 });
+      tried.push(...calls.filter((url) => url.endsWith('.csv')));
+    }
+    assert.ok(tried.includes('https://data.humdata.org/dl/cab.csv') && tried.includes('https://data.humdata.org/dl/cac.csv'), tried.join(' '));
+    assert.equal(cache.store.files.CAA.events.length, 1);
   });
 
   it('keeps a row dated after the download, and publishes it once its date arrives', async () => {

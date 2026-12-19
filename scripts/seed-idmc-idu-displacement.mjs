@@ -115,15 +115,20 @@ export function hdxHttpsRequest(url, { headers, signal } = {}, get = httpsGet) {
   });
 }
 
-// Hands out request slots at least `intervalMs` apart, in call order, so
-// concurrent workers share one rate.
-function createPacer(intervalMs) {
-  let nextAt = 0;
-  return async () => {
-    const now = Date.now();
-    const at = Math.max(now, nextAt);
-    nextAt = at + intervalMs;
-    if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
+// Releases callers one at a time, in call order, at least `intervalMs` after
+// the previous release, so concurrent workers share one rate. Each wait is
+// measured from the actual release, so a stalled event loop cannot let
+// several requests start together.
+export function createPacer(intervalMs) {
+  let lastAt = -Infinity;
+  let gate = Promise.resolve();
+  return () => {
+    gate = gate.then(async () => {
+      const wait = lastAt + intervalMs - Date.now();
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      lastAt = Date.now();
+    });
+    return gate;
   };
 }
 
@@ -366,16 +371,18 @@ export async function fetchIduDisplacement({
   for (const { countryCode } of datasets) {
     if (cached[countryCode]) files[countryCode] = cached[countryCode];
   }
-  // Files never downloaded first, then changed files by oldest refresh, so the
-  // per-run cap cannot keep passing over the same country.
-  const refreshedAt = (code) => (files[code] ? Number(files[code].refreshedAt) || 0 : -1);
+  // Files never downloaded first, then changed files by oldest attempt, so the
+  // per-run cap cannot keep passing over a country, and a file that keeps
+  // failing cannot hold the front of the queue.
+  const attemptedAt = (code) => (files[code] ? Number(files[code].attemptedAt ?? files[code].refreshedAt) || 0 : -1);
   const due = datasets
     .filter(({ countryCode, url, lastModified }) => url
       && (!files[countryCode] || !lastModified || files[countryCode].lastModified !== lastModified))
-    .sort((a, b) => refreshedAt(a.countryCode) - refreshedAt(b.countryCode));
+    .sort((a, b) => attemptedAt(a.countryCode) - attemptedAt(b.countryCode));
   const queue = due.slice(0, maxFiles);
   const failed = new Set(datasets.filter(({ url }) => !url).map(({ countryCode }) => countryCode));
   let downloaded = 0;
+  let attempted = 0;
   // The first 429 ends the downloads: the workers stop taking files instead
   // of sending every remaining one into the limit.
   let rateLimited = null;
@@ -384,16 +391,21 @@ export async function fetchIduDisplacement({
       const { countryCode, url, lastModified } = queue.shift();
       try {
         const rows = parseIduCsv(await fetchCsv(url, { stopped: () => rateLimited !== null, pace, request }));
-        files[countryCode] = { lastModified, refreshedAt: nowMs, events: cacheableEvents(rows, nowMs) };
+        files[countryCode] = { lastModified, refreshedAt: nowMs, attemptedAt: nowMs, events: cacheableEvents(rows, nowMs) };
         downloaded += 1;
       } catch (err) {
         if (err?.rateLimited) rateLimited ??= err;
         failed.add(countryCode);
+        // Keeps the last good events and moves the file behind the others.
+        if (files[countryCode] && !err?.rateLimited) {
+          files[countryCode] = { ...files[countryCode], attemptedAt: nowMs };
+          attempted += 1;
+        }
         console.warn(`  WARN: IDU ${countryCode} ${files[countryCode] ? 'kept from cache' : 'skipped'}: ${err?.message || err}`);
       }
     }
   }));
-  if (downloaded > 0) {
+  if (downloaded > 0 || attempted > 0) {
     try {
       await cache.write(files);
     } catch (err) {
