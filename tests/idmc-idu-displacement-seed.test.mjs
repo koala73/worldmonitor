@@ -407,6 +407,20 @@ describe('fetchIduDisplacement', () => {
     }
   });
 
+  it('does not follow a redirect that arrives after the run is rate-limited', async () => {
+    console.warn = () => {};
+    const s3 = 'https://s3.us-east-1.amazonaws.com/hdx-production-filestore/resources/r/afg.csv?Signature=s';
+    const calls = stub([pkg('sdn'), pkg('afg')], {
+      'https://data.humdata.org/dl/sdn.csv': () => new Response('Too many requests', { status: 429 }),
+      'https://data.humdata.org/dl/afg.csv': () => new Promise((resolve) => {
+        setTimeout(() => resolve(redirect(s3)()), 5);
+      }),
+      [s3]: csv([row()]),
+    });
+    await assert.rejects(fetchIduDisplacement({ nowMs: NOW }), /HDX rate-limited the run/);
+    assert.ok(!calls.includes(s3));
+  });
+
   it('follows the download redirect to the HDX file store', async () => {
     const s3 = 'https://s3.us-east-1.amazonaws.com/hdx-production-filestore/resources/r/sdn.csv?Signature=s';
     const calls = stub([pkg('sdn')], {

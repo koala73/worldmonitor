@@ -73,9 +73,9 @@ export function isAllowedHdxUrl(value) {
 // been rate-limited elsewhere.
 async function hdxGet(url, read, stopped = () => false) {
   return withRetry(async () => {
-    if (stopped()) throw nonRetryable(`HDX ${url}: not requested, the run was rate-limited`);
     let current = url;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (stopped()) throw nonRetryable(`HDX ${current}: not requested, the run was rate-limited`);
       if (!isAllowedHdxUrl(current)) throw nonRetryable(`HDX: refusing ${hop ? 'redirect to ' : ''}${current}`);
       const resp = await fetch(current, {
         headers: { Accept: 'application/json, text/csv', 'User-Agent': HDX_USER_AGENT },
