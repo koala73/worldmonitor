@@ -186,6 +186,8 @@ export class Panel {
   private colSpanReconcileRaf: number | null = null;
   private readonly contentDebounceMs = 150;
   private pendingContentHtml: string | null = null;
+  /** Set once `setSafeContentFirstPaint` has put real content on screen. */
+  private firstPaintCommitted = false;
   /**
    * The exact string last written by `setContentImmediate`, or `null` when the
    * content was replaced by any other path (loading/error/locked states, clear,
@@ -1827,6 +1829,18 @@ export class Panel {
    */
   public setSafeContentImmediate(html: SafeHtml, afterUpdate?: () => void): void {
     this.setContentHtml(safeHtmlToString(html), afterUpdate, true);
+  }
+
+  /**
+   * First-paint twin of `setSafeContent`, for a panel's real content only. It
+   * commits at once until one write has landed, so the 150 ms coalescing timer
+   * does not delay the largest contentful paint. Later writes coalesce as usual.
+   */
+  protected setSafeContentFirstPaint(html: SafeHtml, afterUpdate?: () => void): void {
+    this.setContentHtml(safeHtmlToString(html), () => {
+      this.firstPaintCommitted = true;
+      afterUpdate?.();
+    }, !this.firstPaintCommitted);
   }
 
   /**

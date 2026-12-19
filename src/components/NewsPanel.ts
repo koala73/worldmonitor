@@ -78,7 +78,6 @@ export class NewsPanel extends Panel {
   private onRelatedAssetsFocus?: (assets: RelatedAsset[], originLabel: string) => void;
   private onRelatedAssetsClear?: () => void;
   private isFirstRender = true;
-  private hasPaintedNews = false;
   private translateAllowed = false;
   private readonly accessUnsubscribers: Array<() => void> = [];
   /** Cluster ids that arrived while the user was away (#4923) — their NEW
@@ -717,17 +716,10 @@ export class NewsPanel extends Panel {
       })
       .join('');
 
-    const onPainted = () => {
-      this.hasPaintedNews = true;
+    this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
       this.revealSearchItem();
       this.reportDataPainted(() => this.firstVisibleNewsItem());
-    };
-    const payload = unsafeRawHtml(html, 'legacy Panel.setContent() migration');
-    if (!this.hasPaintedNews) {
-      this.setSafeContentImmediate(payload, onPainted);
-    } else {
-      this.setSafeContent(payload, onPainted);
-    }
+    });
   }
 
   private renderClusters(clusters: ClusteredEvent[]): void {
@@ -819,17 +811,10 @@ export class NewsPanel extends Panel {
       const html = prepared
         .map(p => this.renderClusterHtmlSafely(p.cluster, p.isNew, p.shouldHighlight, p.showNewTag))
         .join('');
-      const onPainted = () => {
-        this.hasPaintedNews = true;
+      this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
         this.revealSearchItem();
         this.reportDataPainted(() => this.firstVisibleNewsItem());
-      };
-      const payload = unsafeRawHtml(html, 'legacy Panel.setContent() migration');
-      if (!this.hasPaintedNews) {
-        this.setSafeContentImmediate(payload, onPainted);
-      } else {
-        this.setSafeContent(payload, onPainted);
-      }
+      });
     }
     this.refreshRelatedAssetsAfterLazyTables(sorted);
   }

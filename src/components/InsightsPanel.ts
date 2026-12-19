@@ -227,7 +227,7 @@ export class InsightsPanel extends Panel {
     const briefMetaHtml = this.renderWorldBriefMeta(sources, extrasHtml);
     const briefHtml = this.composeWorldBrief(briefLeadHtml, briefMetaHtml);
     this.setDataBadge('cached');
-    this.setSafeContentImmediate(unsafeRawHtml(
+    this.setSafeContentFirstPaint(unsafeRawHtml(
       briefHtml,
       'renderWorldBrief formats and links the cached summary (#4890 early brief paint)',
     ), () => {
@@ -453,7 +453,7 @@ export class InsightsPanel extends Panel {
             )
           );
         if (!preserved) {
-          this.setSafeContentImmediate(unsafeRawHtml(
+          this.setSafeContentFirstPaint(unsafeRawHtml(
             this.composeWorldBrief(preSentimentLeadHtml, preSentimentMetaHtml),
             'renderWorldBrief formats and links the server summary (#7118 pre-sentiment paint)',
           ), () => {
@@ -767,7 +767,7 @@ export class InsightsPanel extends Panel {
       return;
     }
 
-    this.setSafeContentImmediate(unsafeRawHtml(`
+    this.setSafeContentFirstPaint(unsafeRawHtml(`
       ${briefHtml}
       ${tailHtml}
     `, 'legacy Panel.setContent() migration'), () => {
