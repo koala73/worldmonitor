@@ -88,8 +88,15 @@ invitation event and report unmatched dismissals separately. Never pool legacy
 views with open samples. Keep Crisis Desk separate.
 
 The browser suppresses agent-driven intersections and deduplicates invitations
-and sample views per tab, mission, panel and assignment. Count a tab only once
-per mission and panel for rollback, even if signing in adds a second exposure.
+and sample views per tab, mission, panel and assignment. This per-tab limit
+applies only in the browser. Events carry no tab identifier.
+
+For rollback, count each collector session once per mission and panel, even
+when several tabs or a sign-in produce multiple invitations in that session.
+Count at most one matching dismissal in the same session. If session identifiers
+are unavailable, mark the rate inconclusive. Raw event totals cannot establish
+the session rate.
+
 For the content comparison, segment by `previewArm` (`historical` or
 `illustrative`) and exclude unassigned views.
 
