@@ -941,6 +941,13 @@ async function doCheckout(
     // "Processing…" (HAR-confirmed; see #4449/#4450). Dodo documents redirect as
     // the primary flow. The overlay Initialize/onEvent machinery above is left
     // dormant pending removal.
+    // A cold Back navigation loses React state. Keep only a pricing hint on
+    // this entry, never the one-use URL intent that would restart checkout.
+    try {
+      window.history.replaceState({ ...window.history.state, pricingProductId: productId }, '');
+    } catch {
+      // History can be unavailable in embedded browsers. Payment still works.
+    }
     window.location.assign(hostedCheckoutUrl);
     redirecting = true;
 

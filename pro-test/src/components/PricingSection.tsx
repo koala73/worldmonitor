@@ -388,7 +388,11 @@ export function PricingSection({
   desktopHandoff?: DesktopCheckoutHandoff;
 }) {
   // Capture the product before App consumes the one-use sign-in URL.
-  const [resumeProduct] = useState(() => parseCheckoutIntentFromSearch(window.location.search)?.productId);
+  const [resumeProduct] = useState(() => {
+    const previous: unknown = window.history.state?.pricingProductId;
+    return parseCheckoutIntentFromSearch(window.location.search)?.productId
+      ?? (typeof previous === 'string' ? previous : undefined);
+  });
   const [selectedBilling, setBilling] = useState<'monthly' | 'annual'>();
   const [defaultBilling, setDefaultBilling] = useState<'monthly' | 'annual'>(() => {
     const planKey = new URLSearchParams(window.location.search).get('wm_reactivate_plan');

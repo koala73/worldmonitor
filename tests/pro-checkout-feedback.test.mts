@@ -76,6 +76,7 @@ async function fixture(options: {
         pageListeners.get(type)?.delete(fn);
       },
       location: { href: browser.location.href, assign: (url: string) => navigations.push(url) },
+      history: browser.history,
       sessionStorage: browser.sessionStorage,
       umami: { track: (event: string, data?: Record<string, unknown>) => analyticsEvents.push({ event, data }) },
       setTimeout: browser.setTimeout.bind(browser), clearTimeout: browser.clearTimeout.bind(browser),
@@ -300,6 +301,7 @@ it('clears the old error and redirects when a later attempt succeeds', async () 
   try {
     assert.equal(await f.checkout.startCheckout('synthetic-product'), true);
     assert.deepEqual(f.navigations, ['https://checkout.dodopayments.com/test']);
+    assert.deepEqual(window.history.state, { pricingProductId: 'synthetic-product' });
     assert.equal(f.analyticsEvents.find(item => item.event === 'checkout-start')?.data?.vw, 'narrow-split');
     assert.equal(document.querySelector('[role="alert"]'), null);
   } finally {
