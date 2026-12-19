@@ -1529,9 +1529,6 @@ export default defineConfig(({ mode, command }) => {
               ) {
                 return 'deck-stack';
               }
-              if (id.includes('/d3/')) {
-                return 'd3';
-              }
               if (id.includes('/topojson-client/')) {
                 return 'topojson';
               }
