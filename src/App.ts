@@ -1531,7 +1531,7 @@ export class App {
       // A brand-new profile has no stored disabledFeeds yet. computeDefaultDisabledSources(userLang)
       // already incorporates every default-on, opt-in, and locale-boosted source in the current
       // catalog, so replaying the v3..v10 returning-user migrations is a ~75ms no-op.
-      if (!localStorage.getItem(baseKey) && localStorage.getItem(STORAGE_KEYS.disabledFeeds) === null) {
+      if (!safeStorageGet(baseKey) && safeStorageGet(STORAGE_KEYS.disabledFeeds) === null) {
         const defaultDisabled = computeDefaultDisabledSources(userLang);
         if (saveToStorage(STORAGE_KEYS.disabledFeeds, defaultDisabled)) {
           for (const key of [
