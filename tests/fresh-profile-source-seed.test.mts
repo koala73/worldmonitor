@@ -201,9 +201,12 @@ describe('fresh-profile source seed', () => {
 
   for (const stored of ['{"a":true}', '5', 'true', 'null', 'not json']) {
     it(`replaces an unusable stored list (${stored}) with defaults`, () => {
-      const store = new Map([[LIST, stored]]);
-      boot(store, 'de');
-      assert.deepEqual(sortedList(store), [...deps.computeDefaultDisabledSources('de')].sort());
+      // A surviving country-coverage marker says nothing about a value that is not a list.
+      for (const markers of [[], [['worldmonitor-country-coverage-optin-v1', 'done']]] as Array<Array<[string, string]>>) {
+        const store = new Map<string, string>([[LIST, stored], ...markers]);
+        boot(store, 'de');
+        assert.deepEqual(sortedList(store), [...deps.computeDefaultDisabledSources('de')].sort());
+      }
     });
   }
 

@@ -1541,7 +1541,7 @@ export class App {
       // Settings import does not check the shape of a stored value, so it may not be a list.
       const unmarkedSources = new Set<string>(Array.isArray(unmarkedList) ? unmarkedList : []);
       const settledMigrations = new Set<string>();
-      if (lacksBaseMarker && (safeStorageGet('worldmonitor-country-coverage-optin-v1') !== null
+      if (Array.isArray(unmarkedList) && (safeStorageGet('worldmonitor-country-coverage-optin-v1') !== null
         || COUNTRY_COVERAGE_OPT_IN_SOURCES.some(name => unmarkedSources.has(name)))) {
         settledMigrations.add('worldmonitor-country-coverage-optin-v1');
         // Each later rollout needs its own evidence: the list can predate it.
