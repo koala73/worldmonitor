@@ -121,6 +121,9 @@ async function freshCache() {
 
 let idbRows: Map<string, unknown>;
 
+// Lets a write that was just started reach `write_cache_entry`.
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 beforeEach(() => {
   desktop.enabled = true;
   tauri.entries.clear();
@@ -169,15 +172,16 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
     expect(localStorage.getItem('worldmonitor-persistent-cache:breaker:other')).not.toBeNull();
   });
 
-  it('a desktop write that fails after a delete does not fall back and restore the entry', async () => {
+  it('a desktop write that fails while a delete waits does not survive the delete', async () => {
     const cache = await freshCache();
     const hold = { fail: true, release: () => {} };
     tauri.holdNextWrite = hold;
     const write = cache.setPersistentCache('news:big', { stale: true });
+    await tick();
 
-    await cache.deletePersistentCache('news:big');
+    const del = cache.deletePersistentCache('news:big');
     hold.release();
-    await write;
+    await Promise.all([write, del]);
 
     expect(idbRows.has('news:big')).toBe(false);
     expect(localStorage.getItem('worldmonitor-persistent-cache:news:big')).toBeNull();
@@ -188,53 +192,89 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
     const hold = { fail: true, release: () => {} };
     tauri.holdNextWrite = hold;
     const write = cache.setPersistentCache('news:big', { fresh: true });
-    await cache.deletePersistentCache('news:other');
+    await tick();
+    const other = cache.deletePersistentCache('news:other');
     hold.release();
-    await write;
+    await Promise.all([write, other]);
 
     expect(idbRows.has('news:big')).toBe(true);
   });
 
-  it('a desktop write that succeeds after a delete removes what it stored', async () => {
+  it('a desktop write that lands after a delete was requested does not survive it', async () => {
     const cache = await freshCache();
     const hold = { fail: false, lands: 'late' as const, release: () => {} };
     tauri.holdNextWrite = hold;
     const write = cache.setPersistentCache('news:big', { stale: true });
+    await tick();
 
-    await cache.deletePersistentCache('news:big');
+    const del = cache.deletePersistentCache('news:big');
     hold.release();
-    await write;
+    await Promise.all([write, del]);
 
     expect(tauri.entries.has('news:big')).toBe(false);
     expect(idbRows.has('news:big')).toBe(false);
     expect(localStorage.getItem('worldmonitor-persistent-cache:news:big')).toBeNull();
   });
 
-  it('a desktop write that succeeds after a prefix delete removes what it stored', async () => {
+  it('a desktop write that lands after a prefix delete was requested does not survive it', async () => {
     const cache = await freshCache();
     const hold = { fail: false, lands: 'late' as const, release: () => {} };
     tauri.holdNextWrite = hold;
     const write = cache.setPersistentCache('breaker:news:a', 1);
+    await tick();
 
-    await cache.deletePersistentCacheByPrefix('breaker:news:');
+    const del = cache.deletePersistentCacheByPrefix('breaker:news:');
     hold.release();
-    await write;
+    await Promise.all([write, del]);
 
     expect(tauri.entries.has('breaker:news:a')).toBe(false);
   });
 
-  it('a late invalidated write does not remove a newer write made after the delete', async () => {
+  it('a write made after the delete keeps its value when an older write lands late', async () => {
     const cache = await freshCache();
-    const hold = { fail: false, lands: 'early' as const, release: () => {} };
+    const hold = { fail: false, lands: 'late' as const, release: () => {} };
     tauri.holdNextWrite = hold;
-    // Stored before the delete; only its reply arrives after the newer write.
     const stale = cache.setPersistentCache('news:big', { version: 1 });
+    await tick();
 
-    await cache.deletePersistentCache('news:big');
-    await cache.setPersistentCache('news:big', { version: 2 });
+    const del = cache.deletePersistentCache('news:big');
+    const fresh = cache.setPersistentCache('news:big', { version: 2 });
     hold.release();
-    await stale;
+    await Promise.all([stale, del, fresh]);
 
     expect(JSON.parse(tauri.entries.get('news:big') ?? 'null')?.data).toEqual({ version: 2 });
+    expect(await cache.getPersistentCache('news:big')).toMatchObject({ data: { version: 2 } });
+  });
+
+  it('a newer write that falls back does not leave the older late write in Tauri', async () => {
+    // Reported in review: write A lands late, a delete runs, then write B fails
+    // on Tauri and falls back to browser storage.
+    const cache = await freshCache();
+    const hold = { fail: false, lands: 'late' as const, release: () => {} };
+    tauri.holdNextWrite = hold;
+    const stale = cache.setPersistentCache('news:big', { version: 1 });
+    await tick();
+
+    const del = cache.deletePersistentCache('news:big');
+    tauri.failWrites = true;
+    const fresh = cache.setPersistentCache('news:big', { version: 2 });
+    hold.release();
+    await Promise.all([stale, del, fresh]);
+
+    expect(tauri.entries.has('news:big')).toBe(false);
+    expect((idbRows.get('news:big') as { data?: unknown } | undefined)?.data).toEqual({ version: 2 });
+  });
+
+  it('operations on other keys do not wait for a slow write', async () => {
+    const cache = await freshCache();
+    const hold = { fail: false, lands: 'late' as const, release: () => {} };
+    tauri.holdNextWrite = hold;
+    const slow = cache.setPersistentCache('news:slow', 1);
+    await tick();
+
+    await cache.setPersistentCache('news:other', 2);
+    expect(tauri.entries.has('news:other')).toBe(true);
+    hold.release();
+    await slow;
   });
 });

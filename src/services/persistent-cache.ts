@@ -152,52 +152,57 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
   }
 }
 
-// Desktop writes still waiting on `write_cache_entry`. A delete marks the ones
-// it covers, so a write that finishes after the delete cannot bring the entry
-// back: a failed one does not fall back to browser storage, and a successful
-// one removes what it stored unless a newer write for the key has started
-// since (#12687).
-type PendingDesktopWrite = { key: string; seq: number; invalidatedAt: number | null };
+// Writes and deletes for the same key run one after another (#12687). A write
+// that fails on one backend falls through to the next, so a delete has to see
+// where it landed, and a write that starts after a delete must land after it.
+// Running them in order covers every interleaving of a slow write, a delete
+// and a newer write, on every backend. Reads are not queued.
+const keyQueues = new Map<string, Promise<void>>();
+const prefixDeletes = new Set<{ prefix: string; done: Promise<void> }>();
 
-const pendingDesktopWrites = new Set<PendingDesktopWrite>();
-// Sequence number of the latest desktop write started per key. Entries are
-// kept, so the map is bounded by the number of distinct cache keys.
-const latestDesktopWriteSeq = new Map<string, number>();
-let desktopWriteSeq = 0;
+function settled(promise: Promise<void>): Promise<void> {
+  return promise.then(() => undefined, () => undefined);
+}
 
-function invalidatePendingDesktopWrites(matches: (key: string) => boolean): void {
-  for (const write of pendingDesktopWrites) {
-    if (matches(write.key)) write.invalidatedAt = desktopWriteSeq;
+function runForKey(key: string, op: () => Promise<void>): Promise<void> {
+  const before = [...prefixDeletes].filter((entry) => key.startsWith(entry.prefix)).map((entry) => entry.done);
+  const previous = keyQueues.get(key);
+  if (previous) before.push(previous);
+  const result = Promise.all(before).then(op);
+  const tail = settled(result);
+  keyQueues.set(key, tail);
+  void tail.then(() => {
+    if (keyQueues.get(key) === tail) keyQueues.delete(key);
+  });
+  return result;
+}
+
+function runForPrefix(prefix: string, op: () => Promise<void>): Promise<void> {
+  const before: Promise<void>[] = [];
+  for (const [key, tail] of keyQueues) {
+    if (key.startsWith(prefix)) before.push(tail);
   }
+  for (const entry of prefixDeletes) {
+    if (entry.prefix.startsWith(prefix) || prefix.startsWith(entry.prefix)) before.push(entry.done);
+  }
+  const result = Promise.all(before).then(op);
+  const entry = { prefix, done: settled(result) };
+  prefixDeletes.add(entry);
+  void entry.done.then(() => prefixDeletes.delete(entry));
+  return result;
 }
 
-function startedAfterInvalidation(write: PendingDesktopWrite): boolean {
-  return write.invalidatedAt !== null
-    && (latestDesktopWriteSeq.get(write.key) ?? 0) > write.invalidatedAt;
+export function setPersistentCache<T>(key: string, data: T, updatedAt = Date.now()): Promise<void> {
+  return runForKey(key, () => writeToFirstWorkingBackend({ key, data, updatedAt }));
 }
 
-export async function setPersistentCache<T>(key: string, data: T, updatedAt = Date.now()): Promise<void> {
-  const payload: CacheEnvelope<T> = { key, data, updatedAt };
-
+async function writeToFirstWorkingBackend<T>(payload: CacheEnvelope<T>): Promise<void> {
   if (isDesktopRuntime()) {
-    const write: PendingDesktopWrite = { key, seq: ++desktopWriteSeq, invalidatedAt: null };
-    pendingDesktopWrites.add(write);
-    latestDesktopWriteSeq.set(key, write.seq);
     try {
-      await invokeTauri<void>('write_cache_entry', { key, value: JSON.stringify(payload) });
-      if (write.invalidatedAt !== null && !startedAfterInvalidation(write)) {
-        try {
-          await invokeTauri<void>('delete_cache_entry', { key });
-        } catch {
-          // Best effort, like the delete that invalidated this write
-        }
-      }
+      await invokeTauri<void>('write_cache_entry', { key: payload.key, value: JSON.stringify(payload) });
       return;
     } catch (error) {
-      if (write.invalidatedAt !== null) return;
       console.warn('[persistent-cache] Desktop write failed; falling back to browser storage', error);
-    } finally {
-      pendingDesktopWrites.delete(write);
     }
   }
 
@@ -214,7 +219,7 @@ export async function setPersistentCache<T>(key: string, data: T, updatedAt = Da
 
   if (isStorageQuotaExceeded()) return;
   try {
-    localStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(payload));
+    localStorage.setItem(`${CACHE_PREFIX}${payload.key}`, JSON.stringify(payload));
   } catch (error) {
     if (isQuotaError(error)) markStorageQuotaExceeded();
   }
@@ -231,63 +236,63 @@ async function deleteFromIndexedDb(key: string): Promise<void> {
   });
 }
 
-// A write that fails on one backend falls through to the next (Tauri, then
-// IndexedDB, then localStorage), so an entry can live in any of them. Deletes
-// therefore clear every backend instead of stopping at the first that
-// succeeds (#12687).
-export async function deletePersistentCache(key: string): Promise<void> {
-  if (isDesktopRuntime()) {
-    invalidatePendingDesktopWrites((pending) => pending === key);
+// An entry can live in any backend a write fell through to, so deletes clear
+// every backend instead of stopping at the first that succeeds (#12687).
+export function deletePersistentCache(key: string): Promise<void> {
+  return runForKey(key, async () => {
+    if (isDesktopRuntime()) {
+      try {
+        await invokeTauri<void>('delete_cache_entry', { key });
+      } catch {
+        // Still clear browser storage below
+      }
+    }
+
+    if (isIndexedDbAvailable()) {
+      try {
+        await deleteFromIndexedDb(key);
+      } catch (error) {
+        console.warn('[persistent-cache] IndexedDB delete failed', error);
+        cacheDbPromise = null;
+      }
+    }
+
+    if (isStorageQuotaExceeded()) return;
     try {
-      await invokeTauri<void>('delete_cache_entry', { key });
+      localStorage.removeItem(`${CACHE_PREFIX}${key}`);
     } catch {
-      // Still clear browser storage below
+      // Ignore
     }
-  }
-
-  if (isIndexedDbAvailable()) {
-    try {
-      await deleteFromIndexedDb(key);
-    } catch (error) {
-      console.warn('[persistent-cache] IndexedDB delete failed', error);
-      cacheDbPromise = null;
-    }
-  }
-
-  if (isStorageQuotaExceeded()) return;
-  try {
-    localStorage.removeItem(`${CACHE_PREFIX}${key}`);
-  } catch {
-    // Ignore
-  }
+  });
 }
 
 export async function deletePersistentCacheByPrefix(prefix: string): Promise<void> {
   validateBreakerPrefix(prefix);
 
-  if (isDesktopRuntime()) {
-    invalidatePendingDesktopWrites((pending) => pending.startsWith(prefix));
+  await runForPrefix(prefix, async () => {
+    if (isDesktopRuntime()) {
+      try {
+        await invokeTauri<void>('delete_cache_entries_by_prefix', { prefix });
+      } catch {
+        // Still clear browser storage below
+      }
+    }
+
+    if (isIndexedDbAvailable()) {
+      try {
+        await deleteFromIndexedDbByPrefix(prefix);
+      } catch (error) {
+        console.warn('[persistent-cache] IndexedDB prefix delete failed', error);
+        cacheDbPromise = null;
+      }
+    }
+
     try {
-      await invokeTauri<void>('delete_cache_entries_by_prefix', { prefix });
+      deleteFromLocalStorageByPrefix(prefix);
     } catch {
-      // Still clear browser storage below
+      // Ignore
     }
-  }
-
-  if (isIndexedDbAvailable()) {
-    try {
-      await deleteFromIndexedDbByPrefix(prefix);
-    } catch (error) {
-      console.warn('[persistent-cache] IndexedDB prefix delete failed', error);
-      cacheDbPromise = null;
-    }
-  }
-
-  try {
-    deleteFromLocalStorageByPrefix(prefix);
-  } catch {
-    // Ignore
-  }
+  });
 }
 
 export function cacheAgeMs(updatedAt: number): number {
