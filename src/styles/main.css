@@ -32482,7 +32482,7 @@ body.map-width-resizing {
   border-radius: var(--radius-sm);
 }
 .pro-preview__summary::-webkit-details-marker { display: none; }
-.pro-preview__summary:hover { background: var(--bg-hover); }
+.pro-preview__summary:hover { background: var(--overlay-light); }
 .pro-preview__hint { margin-inline-start: auto; color: var(--text-dim); font-size: var(--fs-sm); }
 .pro-preview__hint::after { content: ' ▾'; }
 .pro-preview details[open] .pro-preview__hint::after { content: ' ▴'; }

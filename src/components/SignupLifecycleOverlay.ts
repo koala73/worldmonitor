@@ -9,6 +9,7 @@ import {
 } from '../../shared/beats';
 import { iso2ToCountryName, toIso2 } from '@/utils/country-codes';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
+import { getLocale } from '@/services/i18n';
 import { openExternalUrl } from '@/services/external-navigation';
 import type { FollowBeatResult } from '@/services/followed-beats';
 import type { FollowMutationResult } from '@/services/followed-countries';
@@ -463,7 +464,7 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
     if (offerShown || !deps.canShowProOffer?.()) return;
     const plan = productFacts.plans.find((p) => p.planKey === 'pro_monthly' && p.currentForCheckout && p.billingPeriod === 'monthly');
     if (!plan?.price) return;
-    const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: plan.priceCurrency }).format(plan.price);
+    const price = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: plan.priceCurrency }).format(plan.price);
     const benefit = doc.createElement('p');
     benefit.className = 'wm-lifecycle-subtitle';
     benefit.textContent = kind === 'beat'

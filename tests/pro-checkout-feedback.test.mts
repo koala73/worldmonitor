@@ -291,10 +291,22 @@ it('reports a sign-up modal failure with the checkout-sign-up tag', async () => 
   });
 });
 
+it('keeps only a display hint when signup returns and authentication fails', async () => {
+  const f = await fixture({ clerkError: true });
+  Object.assign(window.location, {
+    pathname: '/pro', search: '?wm_checkout_product=annual&wm_checkout_discount=discount', hash: '#pricing',
+  });
+  assert.equal(await f.checkout.tryResumeCheckoutFromUrl(), false);
+  assert.deepEqual(window.history.state, { pricingProductId: 'annual' });
+  assert.equal(browser.location.search, '');
+  assert.equal(f.requests(), 0);
+});
+
 it('clears the old error and redirects when a later attempt succeeds', async () => {
   const f = await fixture({ response: async () => Response.json({}, { status: 500 }) });
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
   assert.ok(document.querySelector('[role="alert"]'));
+  assert.deepEqual(window.history.state, { pricingProductId: 'synthetic-product' });
   f.options.response = async () => Response.json({ checkout_url: 'https://checkout.dodopayments.com/test' });
   // The redirect hold arms a timer that must not outlive the test.
   mock.timers.enable({ apis: ['setTimeout'] });
