@@ -88,10 +88,10 @@ function makeSection() {
 // visibility-gated (a render is not a view), so tests drive intersection
 // explicitly via intersectAll().
 const ioInstances: Array<{ cb: IntersectionObserverCallback; targets: Element[] }> = [];
-function intersectAll(): void {
+function intersectAll(visible = true): void {
   for (const inst of ioInstances) {
     inst.cb(
-      inst.targets.map((t) => ({ isIntersecting: true, intersectionRatio: 1, target: t }) as IntersectionObserverEntry),
+      inst.targets.map((t) => ({ isIntersecting: visible, intersectionRatio: visible ? 1 : 0, target: t }) as IntersectionObserverEntry),
       {} as IntersectionObserver,
     );
   }
@@ -346,10 +346,37 @@ it('keeps both exposures observable after an agent-suppressed intersection', asy
     billingListeners.forEach(listener => listener());
     expect(section.getElement().querySelector('summary')).toBe(observedSummary);
     expect(section.getElement().querySelector('details')?.open).toBe(true);
+    intersectAll(false);
     intersectAll();
     intersectAll();
     expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();
     expect(analytics.trackProPreviewViewed).toHaveBeenCalledOnce();
+  } finally {
+    section.destroy();
+    vi.useRealTimers();
+  }
+});
+
+it('does not count an agent invitation when billing hides and restores a visible preview', async () => {
+  const { suppressNextAgentPanelView } = await import('@/services/agent-analytics-privacy');
+  vi.useFakeTimers();
+  const section = makeSection();
+  try {
+    suppressNextAgentPanelView('gdelt-intel');
+    intersectAll();
+    state.billingRefined = true;
+    billingListeners.forEach(listener => listener());
+    expect(section.getElement().hidden).toBe(true);
+    vi.advanceTimersByTime(5_001);
+    state.billingRefined = false;
+    billingListeners.forEach(listener => listener());
+    expect(section.getElement().hidden).toBe(false);
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).not.toHaveBeenCalled();
+    intersectAll(false);
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();
+    expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
   } finally {
     section.destroy();
     vi.useRealTimers();

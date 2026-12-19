@@ -86,6 +86,7 @@ export class ProPreviewSection {
   private renderedUserId?: string;
   private trackedArm?: PreviewArm;
   private invitationTracked = false;
+  private suppressedInvitationVisible = false;
   private viewedTracked = false;
   private viewedObserver: IntersectionObserver | null = null;
   private unsubscribeAuth: (() => void) | null = null;
@@ -208,15 +209,22 @@ export class ProPreviewSection {
     }
     if ((this.invitationTracked && this.viewedTracked) || typeof IntersectionObserver === 'undefined') return;
     this.viewedObserver = new IntersectionObserver((entries) => {
-      if (isAgentPanelViewSuppressed(this.props.panelKey)) return;
+      const suppressed = isAgentPanelViewSuppressed(this.props.panelKey);
       for (const entry of entries) {
-        if (!entry.isIntersecting || entry.intersectionRatio < 0.3 || !this.element.contains(entry.target)) continue;
+        if (!this.element.contains(entry.target)) continue;
+        const visible = entry.isIntersecting && entry.intersectionRatio >= 0.3;
         if (entry.target === summary && !this.invitationTracked) {
+          // Rebuilding a visible summary after a billing update isn't a new exposure.
+          if (!visible || suppressed) {
+            this.suppressedInvitationVisible = visible;
+            continue;
+          }
+          if (this.suppressedInvitationVisible) continue;
           this.invitationTracked = true;
           this.viewedObserver?.unobserve(summary);
           trackProPreviewInvitation(this.props.missionId, this.props.panelKey, arm);
         }
-        if (entry.target === body && !this.viewedTracked && body.closest('details')?.open) {
+        if (entry.target === body && visible && !suppressed && !this.viewedTracked && body.closest('details')?.open) {
           this.viewedTracked = true;
           this.viewedObserver?.unobserve(body);
           trackProPreviewViewed(this.props.missionId, this.props.panelKey, arm);
