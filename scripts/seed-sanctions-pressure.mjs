@@ -20,6 +20,7 @@ import { SANCTIONS_MAX_CONTENT_AGE_MIN, SANCTIONS_SOURCE_VERSION, SEMA_SOURCE, S
 import { EU_SOURCE, EU_TIMEOUT_MS, ingestEuEntries } from './_eu-sanctions.mjs';
 import { UK_SOURCE, UK_TIMEOUT_MS, ingestUkEntries } from './_uk-sanctions.mjs';
 import { UN_SOURCE, UN_TIMEOUT_MS, ingestUnEntries } from './_un-sanctions.mjs';
+import { assertSanctionsCountSourcesMapped } from './shared/sanctions-count-authorities.js';
 
 loadEnvFile(import.meta.url);
 
@@ -93,6 +94,9 @@ const OFAC_SOURCES = [
 // UK, UN and SEMA; CSL export-control lists and the US restricted-party lists
 // (1260H, Section 889, FCC Covered List, UFLPA) feed screening and the change feed.
 const PRESSURE_SOURCES = [...OFAC_SOURCES.map(({ label }) => label), EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE];
+// Fail the seed before publishing if a new pressure source has no authority label
+// in the country-brief wording.
+assertSanctionsCountSourcesMapped(PRESSURE_SOURCES);
 const SCREENING_SOURCES = [...CSL_SOURCES, ...URP_SOURCES];
 
 function sourceIngestErrorCode(source) {

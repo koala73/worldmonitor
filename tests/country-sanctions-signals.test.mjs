@@ -12,6 +12,7 @@ import { UN_SOURCE, UN_TIMEOUT_MS } from '../scripts/_un-sanctions.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS } from '../scripts/_csl-sanctions.mjs';
 import { URP_ROW_ID, URP_SOURCES } from '../scripts/_us-restricted-sanctions.mjs';
 import { buildSanctionsChanges } from '../scripts/_sanctions-changes.mjs';
+import { assertSanctionsCountSourcesMapped } from '../scripts/shared/sanctions-count-authorities.js';
 
 const seed = readFileSync('scripts/seed-sanctions-pressure.mjs', 'utf8');
 const pure = seed.replace(/^import\s.*$/gm, '').replace(/loadEnvFile\([^)]+\);/, '').split('async function fetchSource')[0];
@@ -51,7 +52,7 @@ async function produce({ previousState = { entryIds: ['SDN:1', 'CONSOLIDATED:1',
     Date: class extends Date { static now() { return at; } },
     SEMA_SOURCE, SEMA_TIMEOUT_MS, EU_SOURCE, EU_TIMEOUT_MS, UK_SOURCE, UK_TIMEOUT_MS, UN_SOURCE, UN_TIMEOUT_MS,
     CSL_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, SANCTIONS_MAX_CONTENT_AGE_MIN: 43200, projectCountrySanctions,
-    mergeSanctionEntries, semaTargetCountry, sanctionsListContentMeta, buildSanctionsChanges,
+    mergeSanctionEntries, semaTargetCountry, sanctionsListContentMeta, buildSanctionsChanges, assertSanctionsCountSourcesMapped,
     verifySeedKey: async () => previousState,
     readSeedSnapshot: async key => key === 'sanctions:source-snapshots:v1' ? stored : null,
     readExistingSeedMetaStrict: async () => null,

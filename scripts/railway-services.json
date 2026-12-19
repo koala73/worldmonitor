@@ -2656,7 +2656,8 @@
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-name-to-iso2.cjs",
       "scripts/shared/country-names.json",
-      "scripts/shared/country-sanctions-signals.mjs"
+      "scripts/shared/country-sanctions-signals.mjs",
+      "scripts/shared/sanctions-count-authorities.js"
     ],
     "cronSchedule": "0 */6 * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
