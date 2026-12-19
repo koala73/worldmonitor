@@ -584,6 +584,13 @@ describe('lead-preserving hydration keeps unchanged .brief-para when metadata ch
     expect(contentOf(panel).querySelector('.brief-para')).toBe(initialPara);
     expect(contentOf(panel).querySelector('.insights-brief-details')).not.toBeNull();
     expect(contentOf(panel).querySelector('.insights-brief-freshness')).not.toBeNull();
+
+    // A second refresh replaces the sections below the brief instead of stacking them.
+    await panel.updateInsights([]);
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+    expect(contentOf(panel).querySelector('.brief-para')).toBe(initialPara);
+    expect(contentOf(panel).querySelectorAll('.insights-stats')).toHaveLength(1);
+    expect(contentOf(panel).querySelectorAll('.insights-brief-sources')).toHaveLength(1);
     panel.destroy();
   });
 

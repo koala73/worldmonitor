@@ -1531,27 +1531,35 @@ export class App {
       // A brand-new profile has no stored disabledFeeds yet. computeDefaultDisabledSources(userLang)
       // already incorporates every default-on, opt-in, and locale-boosted source in the current
       // catalog, so replaying the v3..v10 returning-user migrations is a ~75ms no-op.
-      if (!safeStorageGet(baseKey) && safeStorageGet(STORAGE_KEYS.disabledFeeds) === null) {
-        const defaultDisabled = computeDefaultDisabledSources(userLang);
-        if (saveToStorage(STORAGE_KEYS.disabledFeeds, defaultDisabled)) {
-          for (const key of [
-            baseKey,
-            frontlineKey,
-            strategicKey,
-            regionalRolloutKey,
-            canadaArcticKey,
-            canadaDepthKey,
-            crisisDeskOptInKey,
-            curatedRegionalOptInKey,
-            germanRssKey,
-          ]) {
-            safeStorageSet(key, 'done');
+      // A stored list with the country-coverage marker but no base marker came from this same
+      // catalog on a boot that could not save the base marker. Its choices must not be reset.
+      const needsSourceSeed = safeStorageGet(STORAGE_KEYS.disabledFeeds) === null;
+      const seededWithoutBaseMarker = !needsSourceSeed
+        && safeStorageGet('worldmonitor-country-coverage-optin-v1') !== null;
+      if (!safeStorageGet(baseKey) && (needsSourceSeed || seededWithoutBaseMarker)) {
+        // Markers go first because removing them after a failed list save needs no free space.
+        // The base marker goes last so that it never claims a migration that is still unmarked.
+        const migrationKeys = [
+          frontlineKey,
+          strategicKey,
+          regionalRolloutKey,
+          canadaArcticKey,
+          canadaDepthKey,
+          crisisDeskOptInKey,
+          curatedRegionalOptInKey,
+          germanRssKey,
+          ...(needsSourceSeed && userLang !== 'en' ? [`worldmonitor-locale-boost-${userLang}`] : []),
+          baseKey,
+        ];
+        const marked = migrationKeys.every(key => safeStorageSetChecked(key, 'done'));
+        if (needsSourceSeed) {
+          const defaultDisabled = computeDefaultDisabledSources(userLang);
+          if (marked && saveToStorage(STORAGE_KEYS.disabledFeeds, defaultDisabled)) {
+            const total = getTotalFeedCount();
+            console.log(`[App] Sources reduction: ${defaultDisabled.length} disabled, ${total - defaultDisabled.length} enabled`);
+          } else {
+            for (const key of migrationKeys) safeStorageRemoveChecked(key);
           }
-          if (userLang !== 'en') {
-            safeStorageSet(`worldmonitor-locale-boost-${userLang}`, 'done');
-          }
-          const total = getTotalFeedCount();
-          console.log(`[App] Sources reduction: ${defaultDisabled.length} disabled, ${total - defaultDisabled.length} enabled`);
         }
       } else {
         if (!localStorage.getItem(baseKey)) {
@@ -1817,7 +1825,7 @@ export class App {
           saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
           console.log(`[App] Locale boost (${userLang}): enabled ${current.length - updated.length} sources`);
         }
-        localStorage.setItem(localeKey, 'done');
+        safeStorageSet(localeKey, 'done');
       }
       if (sessionDisabledSources) {
         const sessionDisabled = new Set(sessionDisabledSources);
