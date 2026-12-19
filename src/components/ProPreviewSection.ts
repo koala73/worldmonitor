@@ -81,6 +81,7 @@ export class ProPreviewSection {
   private readonly element: HTMLElement;
   private readonly props: ProPreviewProps;
   private authState: AuthSession;
+  private trackedArm?: PreviewArm;
   private invitationTracked = false;
   private viewedTracked = false;
   private viewedObserver: IntersectionObserver | null = null;
@@ -179,8 +180,9 @@ export class ProPreviewSection {
       h('span', { className: 'pro-preview__hint' }, 'Preview'),
     );
     const userId = this.authState.user?.id;
+    // The low bit alone matches recovery shard parity, coupling both tests.
     const arm = userId && this.props.renderControl
-      ? (parseInt(hashString(`preview-content:${userId}`), 36) % 2 === 0 ? 'historical' : 'illustrative')
+      ? (parseInt(hashString(`preview-content:${userId}`), 36) % 100 < 50 ? 'historical' : 'illustrative')
       : undefined;
     const body = h('div', { className: 'pro-preview__body' }, ...this.renderPreviewBody(state === 'anonymous', arm));
     const details = document.createElement('details');
@@ -192,6 +194,11 @@ export class ProPreviewSection {
 
   private observeVisibility(summary: HTMLElement, body: HTMLElement, arm?: PreviewArm): void {
     this.stopViewedTracking();
+    if (arm !== this.trackedArm) {
+      this.trackedArm = arm;
+      this.viewedTracked = false;
+      this.invitationTracked = false;
+    }
     if ((this.invitationTracked && this.viewedTracked) || typeof IntersectionObserver === 'undefined') return;
     this.viewedObserver = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -199,7 +206,7 @@ export class ProPreviewSection {
         if (entry.target === summary && !this.invitationTracked) {
           this.invitationTracked = true;
           this.viewedObserver?.unobserve(summary);
-          trackProPreviewInvitation(this.props.missionId, this.props.panelKey);
+          trackProPreviewInvitation(this.props.missionId, this.props.panelKey, arm);
         }
         if (entry.target === body && !this.viewedTracked && body.closest('details')?.open) {
           this.viewedTracked = true;
@@ -231,7 +238,7 @@ export class ProPreviewSection {
     const cta = h('button', {
       type: 'button',
       className: 'panel-locked-cta pro-preview__cta',
-      onclick: () => void this.onCtaClick(anonymous),
+      onclick: () => void this.onCtaClick(anonymous, arm),
     }, anonymous ? 'Sign In' : 'Upgrade to Pro') as HTMLButtonElement;
     cta.dataset.dashboardInteraction = anonymous ? 'signin' : 'upgrade';
 
@@ -275,7 +282,7 @@ export class ProPreviewSection {
     }, 'Pro preview');
   }
 
-  private async onCtaClick(anonymous: boolean): Promise<void> {
+  private async onCtaClick(anonymous: boolean, arm?: PreviewArm): Promise<void> {
     if (anonymous) {
       trackProPreviewSignIn(this.props.missionId, this.props.panelKey);
       try {
@@ -289,7 +296,7 @@ export class ProPreviewSection {
       return;
     }
 
-    trackProPreviewCta(this.props.missionId, this.props.panelKey);
+    trackProPreviewCta(this.props.missionId, this.props.panelKey, arm);
     try {
       const { openUpgradePlans } = await import('@/services/upgrade-flow');
       await openUpgradePlans({

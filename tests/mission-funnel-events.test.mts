@@ -244,6 +244,17 @@ describe('pro-preview-viewed integrity (review: denominator must not inflate)', 
     );
   });
 
+  it('counts an assigned exposure once even after an anonymous view in the same tab', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const { calls } = installWindow();
+    analytics.resetProPreviewViewedForTesting();
+    analytics.trackProPreviewViewed('osint-newsroom', 'gdelt-intel');
+    analytics.trackProPreviewViewed('osint-newsroom', 'gdelt-intel', 'historical');
+    analytics.trackProPreviewViewed('osint-newsroom', 'gdelt-intel', 'historical');
+    assert.deepEqual(calls.filter(c => c.name === 'pro-preview-viewed').map(c => c.data?.previewArm), [undefined, 'historical']);
+  });
+
   it('suppresses viewed inside the agent panel-suppression window', async () => {
     const analytics = await import('../src/services/analytics.ts');
     const privacy = await import('../src/services/agent-analytics-privacy.ts');

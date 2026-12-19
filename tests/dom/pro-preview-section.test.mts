@@ -201,7 +201,7 @@ describe('CTA attribution', () => {
     const el = makeSection().getElement();
     (el.querySelector('.pro-preview__cta') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(openUpgradePlans).toHaveBeenCalled());
-    expect(analytics.trackProPreviewCta).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel');
+    expect(analytics.trackProPreviewCta).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel', undefined);
     expect(openUpgradePlans).toHaveBeenCalledWith({
       missionId: 'osint-newsroom',
       panelKey: 'gdelt-intel',
@@ -299,7 +299,7 @@ it('identifies the historical examples and links to their public sources', async
 it('keeps placement fixed while comparing the old sample with a dated example for free accounts', async () => {
   const { resolveMissionPreview } = await import('@/services/mission-preview-registry');
   const spec = resolveMissionPreview('macro-market-watch', 'macro-signals')!;
-  for (const [id, arm] of [['user1', 'illustrative'], ['user2', 'historical']] as const) {
+  for (const [id, arm] of [['user1', 'illustrative'], ['user2', 'illustrative'], ['user4', 'historical'], ['user5', 'historical']] as const) {
     state.auth.user = { id };
     const section = new ProPreviewSection(spec);
     const el = section.getElement();
@@ -310,4 +310,23 @@ it('keeps placement fixed while comparing the old sample with a dated example fo
     expect(analytics.trackProPreviewViewed).toHaveBeenLastCalledWith(spec.missionId, spec.panelKey, arm);
     section.destroy();
   }
+});
+
+it('records the assigned sample after signing in through an anonymous preview', async () => {
+  const { resolveMissionPreview } = await import('@/services/mission-preview-registry');
+  state.auth.user = null;
+  state.gateReason = 'ANONYMOUS';
+  const section = new ProPreviewSection(resolveMissionPreview('macro-market-watch', 'macro-signals')!);
+  const el = section.getElement();
+  el.querySelector('summary')!.click();
+  intersectAll();
+  state.auth.user = { id: 'user1' };
+  state.gateReason = 'FREE_TIER';
+  billingListeners.forEach(listener => listener());
+  intersectAll();
+  expect(analytics.trackProPreviewViewed).toHaveBeenCalledTimes(2);
+  expect(analytics.trackProPreviewViewed).toHaveBeenLastCalledWith('macro-market-watch', 'macro-signals', 'illustrative');
+  el.querySelector<HTMLButtonElement>('.pro-preview__cta')!.click();
+  expect(analytics.trackProPreviewCta).toHaveBeenCalledWith('macro-market-watch', 'macro-signals', 'illustrative');
+  section.destroy();
 });
