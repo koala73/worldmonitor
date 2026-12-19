@@ -385,6 +385,21 @@ describe('runLlmErrorMonitor', () => {
     assert.match(fx.sent.at(-1), /gemma-4-26b-a4b-it:free: 0 of 6 calls succeeded in 168h/);
   });
 
+  it('keeps a rate-flagged dead leg in Telegram when many rate alerts fill the list', async () => {
+    const manyStages = Array.from({ length: 8 }, (_, i) => ({
+      group: { provider: `p${i}`, model: `m${i}`, stage: 'critical_signals' },
+      aggregations: [{ op: 'total', value: 10 }, { op: 'errors', value: 10 }],
+    }));
+    manyStages.push({
+      group: { provider: 'openrouter-free', model: 'google/gemma-4-26b-a4b-it:free', stage: 'brief' },
+      aggregations: [{ op: 'total', value: 5 }, { op: 'errors', value: 5 }, { op: 'http429', value: 5 }],
+    });
+    const fx = deadLegFixture({ stageTotals: manyStages, deadLeg: gemmaDead });
+    const result = await runWith(fx);
+    assert.equal(result.report.alerts.filter((a) => a.scope === 'dead-leg').length, 0, 'rate alert stands in for the dead leg');
+    assert.match(fx.sent.at(-1), /gemma-4-26b-a4b-it:free \| brief: 5\/5/);
+  });
+
   it('fails the run when only the dead-leg query fails', async () => {
     const fx = deadLegFixture({ stageTotals: healthyStage, deadLeg: 'fail' });
     const result = await runWith(fx);

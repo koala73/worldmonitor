@@ -220,13 +220,17 @@ export function evaluateLlmErrors({ rows, window, options } = {}) {
 
 function evaluateDeadLegs({ rows, window, options, priorAlerts }) {
   const legKey = (provider, model) => `${provider}\u0000${model}`;
-  const alreadyAlerted = new Set(
-    priorAlerts.filter((a) => a.scope === 'stage').map((a) => legKey(a.provider, a.model)),
-  );
+  const stageAlerts = priorAlerts.filter((a) => a.scope === 'stage');
+  const alreadyAlerted = new Set(stageAlerts.map((a) => legKey(a.provider, a.model)));
   const alerts = [];
   for (const row of rows) {
     if (row.total < options.deadLegMinCalls || row.errors < row.total) continue;
-    if (alreadyAlerted.has(legKey(row.provider, row.model))) continue;
+    if (alreadyAlerted.has(legKey(row.provider, row.model))) {
+      for (const a of stageAlerts) {
+        if (legKey(a.provider, a.model) === legKey(row.provider, row.model)) a.deadLeg = true;
+      }
+      continue;
+    }
     alerts.push({
       scope: 'dead-leg',
       provider: row.provider,
@@ -407,7 +411,9 @@ export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
     }
     lines.push('');
     const maxAlerts = 8;
-    const rateAlerts = report.alerts.filter((a) => a.scope !== 'dead-leg');
+    const rateAlerts = report.alerts
+      .filter((a) => a.scope !== 'dead-leg')
+      .sort((a, b) => Number(Boolean(b.deadLeg)) - Number(Boolean(a.deadLeg)));
     for (const a of rateAlerts.slice(0, maxAlerts)) {
       const pct = (a.errorRate * 100).toFixed(1);
       const label = a.scope === 'stage'
