@@ -25,6 +25,7 @@ const PROVIDER_MAX_AGE_MS = 30 * 60_000;
 // health's pending window through the next run before the 30-minute expiry.
 const PROVIDER_POLICY = {
   usgs: { retries: 1, refreshAfterMs: 0 },
+  emsc: { retries: 1, refreshAfterMs: 0 },
   // fetchAtomViaProxy already rotates three exits; an outer retry buys three more paid ones.
   nrcan: { retries: 0, refreshAfterMs: 15 * 60_000 },
 };
@@ -449,41 +450,52 @@ function haversineDistanceKm(a, b) {
   return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-function isCrossAgencyMatch(usgs, nrcan) {
-  const timeDelta = Math.abs(usgs.occurredAt - nrcan.occurredAt);
-  const magnitudeDelta = Math.abs(usgs.magnitude - nrcan.magnitude);
+function isCrossAgencyMatch(a, b) {
+  const timeDelta = Math.abs(a.occurredAt - b.occurredAt);
+  const magnitudeDelta = Math.abs(a.magnitude - b.magnitude);
   return timeDelta <= EARTHQUAKE_DEDUP_TIME_MS
     && magnitudeDelta <= EARTHQUAKE_DEDUP_MAGNITUDE + 1e-9
-    && haversineDistanceKm(usgs, nrcan) <= EARTHQUAKE_DEDUP_DISTANCE_KM;
+    && haversineDistanceKm(a, b) <= EARTHQUAKE_DEDUP_DISTANCE_KM;
 }
 
-export function mergeEarthquakeFeeds(usgsEvents = [], nrcanEvents = [], nowMs = Date.now()) {
-  const claimedIds = new Set();
-  const usgs = uniquePublishableById(usgsEvents, nowMs, claimedIds);
-  const nrcan = uniquePublishableById(nrcanEvents, nowMs, claimedIds);
-  const usgsCandidates = usgs.map(() => []);
-  const nrcanCandidates = nrcan.map(() => []);
-
-  for (let usgsIndex = 0; usgsIndex < usgs.length; usgsIndex += 1) {
-    for (let nrcanIndex = 0; nrcanIndex < nrcan.length; nrcanIndex += 1) {
-      if (!isCrossAgencyMatch(usgs[usgsIndex], nrcan[nrcanIndex])) continue;
-      usgsCandidates[usgsIndex].push(nrcanIndex);
-      nrcanCandidates[nrcanIndex].push(usgsIndex);
+// Only collapse mutually unique pairs. An ambiguous aftershock sequence must
+// survive, and two events from the incoming agency must never match each other.
+function mergeAgency(primary, incoming, keepAgencyIds) {
+  const candidates = primary.map(() => []);
+  const counts = incoming.map(() => 0);
+  for (let i = 0; i < primary.length; i++) {
+    for (let j = 0; j < incoming.length; j++) {
+      if (!isCrossAgencyMatch(primary[i], incoming[j])) continue;
+      candidates[i].push(j);
+      counts[j]++;
     }
   }
 
-  const duplicateNrcan = new Set();
-  for (let usgsIndex = 0; usgsIndex < usgsCandidates.length; usgsIndex += 1) {
-    const candidates = usgsCandidates[usgsIndex];
-    if (candidates.length !== 1) continue;
-    const nrcanIndex = candidates[0];
-    if (nrcanCandidates[nrcanIndex].length === 1) duplicateNrcan.add(nrcanIndex);
-  }
+  const matched = new Set();
+  const winners = primary.map((event, i) => {
+    const [j] = candidates[i];
+    if (candidates[i].length !== 1 || counts[j] !== 1) return event;
+    matched.add(j);
+    if (!keepAgencyIds) return event;
+    const other = incoming[j];
+    return {
+      ...event,
+      agencyIds: { ...event.agencyIds, [event.source]: event.id, [other.source]: other.id },
+    };
+  });
+  return [...winners, ...incoming.filter((_eq, j) => !matched.has(j))];
+}
 
-  return [
-    ...usgs,
-    ...nrcan.filter((_eq, index) => !duplicateNrcan.has(index)),
-  ];
+// Prefer USGS, then NRCan, then EMSC for all reported fields. Compare the
+// next agency to the winner, never through a chain of near neighbours.
+// Preserve the original two-feed output shape until EMSC is configured.
+export function mergeEarthquakeFeeds(usgsEvents = [], nrcanEvents = [], nowMs = Date.now(), emscEvents) {
+  const claimedIds = new Set();
+  const usgs = uniquePublishableById(usgsEvents, nowMs, claimedIds);
+  const nrcan = uniquePublishableById(nrcanEvents, nowMs, claimedIds);
+  const primary = mergeAgency(usgs, nrcan, emscEvents !== undefined);
+  if (emscEvents === undefined) return primary;
+  return mergeAgency(primary, uniquePublishableById(emscEvents, nowMs, claimedIds), true);
 }
 
 function usableProvider(snapshot, source, nowMs) {
@@ -504,9 +516,10 @@ function isFreshProvider(snapshot, source, nowMs) {
     && nowMs - snapshot.fetchedAt < PROVIDER_POLICY[source].refreshAfterMs;
 }
 
-export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, previousSources, nowMs = Date.now() }) {
-  const sources = ['usgs', 'nrcan'];
+export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, fetchEmsc, previousSources, nowMs = Date.now() }) {
   const fetchers = { usgs: fetchUsgs, nrcan: fetchNrcan };
+  if (fetchEmsc) fetchers.emsc = fetchEmsc;
+  const sources = Object.keys(fetchers);
   const fresh = Object.fromEntries(sources.map(source => [source, isFreshProvider(previousSources?.[source], source, nowMs)]));
   const results = await Promise.allSettled(sources.map(source => (fresh[source] ? null : withRetry(async () => {
     try { return await fetchers[source](); }
@@ -551,12 +564,15 @@ export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, previousSo
   }
   const failureDetail = failureDetails.join('; ');
   if (failureDetail) console.warn(`[earthquakes] upstream failure: ${failureDetail}`);
-  if (!available.usgs && !available.nrcan) {
+  if (!sources.some(source => available[source])) {
     // Per-provider retries are already exhausted; runSeed must not multiply them.
     throw Object.assign(new Error(`All earthquake upstreams failed (${failureDetail})`), { nonRetryable: true });
   }
   return {
-    earthquakes: mergeEarthquakeFeeds(available.usgs?.earthquakes, available.nrcan?.earthquakes, nowMs),
+    earthquakes: mergeEarthquakeFeeds(
+      available.usgs?.earthquakes, available.nrcan?.earthquakes, nowMs,
+      fetchEmsc ? (available.emsc?.earthquakes ?? []) : undefined,
+    ),
     _providerSnapshots: snapshots,
     _failedSources: failedSources,
     _failureDetail: failureDetail,
@@ -567,6 +583,10 @@ export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, previousSo
     _usgsOldestAt: available.usgs?.oldestAt ?? null,
     _nrcanNewestAt: available.nrcan?.newestAt ?? null,
     _nrcanOldestAt: available.nrcan?.oldestAt ?? null,
+    ...(fetchEmsc && {
+      _emscNewestAt: available.emsc?.newestAt ?? null,
+      _emscOldestAt: available.emsc?.oldestAt ?? null,
+    }),
   };
 }
 
@@ -578,12 +598,12 @@ export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, previousSo
 export function earthquakesContentMeta(data, nowMs = Date.now()) {
   const newestParts = [];
   const oldestParts = [];
-  for (const newest of [data?._usgsNewestAt, data?._nrcanNewestAt]) {
+  for (const newest of [data?._usgsNewestAt, data?._nrcanNewestAt, data?._emscNewestAt]) {
     if (Number.isFinite(newest) && newest > 0 && newest <= nowMs + CLOCK_SKEW_MS) {
       newestParts.push(newest);
     }
   }
-  for (const oldest of [data?._usgsOldestAt, data?._nrcanOldestAt]) {
+  for (const oldest of [data?._usgsOldestAt, data?._nrcanOldestAt, data?._emscOldestAt]) {
     if (Number.isFinite(oldest) && oldest > 0) oldestParts.push(oldest);
   }
   if (newestParts.length === 0) return null;
