@@ -341,7 +341,11 @@ it('keeps both exposures observable after an agent-suppressed intersection', asy
     intersectAll();
     expect(analytics.trackProPreviewInvitation).not.toHaveBeenCalled();
     expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+    const observedSummary = section.getElement().querySelector('summary');
     vi.advanceTimersByTime(5_001);
+    billingListeners.forEach(listener => listener());
+    expect(section.getElement().querySelector('summary')).toBe(observedSummary);
+    expect(section.getElement().querySelector('details')?.open).toBe(true);
     intersectAll();
     intersectAll();
     expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();

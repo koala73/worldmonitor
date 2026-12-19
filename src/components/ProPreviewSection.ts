@@ -82,6 +82,8 @@ export class ProPreviewSection {
   private readonly element: HTMLElement;
   private readonly props: ProPreviewProps;
   private authState: AuthSession;
+  private renderedState?: PreviewState;
+  private renderedUserId?: string;
   private trackedArm?: PreviewArm;
   private invitationTracked = false;
   private viewedTracked = false;
@@ -157,6 +159,11 @@ export class ProPreviewSection {
 
   private render(): void {
     const state = this.resolveState();
+    const userId = this.authState.user?.id;
+    // A billing refresh must not restart observation of an agent-suppressed view.
+    if (state === this.renderedState && userId === this.renderedUserId) return;
+    this.renderedState = state;
+    this.renderedUserId = userId;
 
     if (state === 'resolving' || state === 'degraded' || state === 'entitled') {
       this.stopViewedTracking();
@@ -180,7 +187,6 @@ export class ProPreviewSection {
       this.props.title,
       h('span', { className: 'pro-preview__hint' }, 'Preview'),
     );
-    const userId = this.authState.user?.id;
     // The low bit alone matches recovery shard parity, coupling both tests.
     const arm = userId && this.props.renderControl
       ? (parseInt(hashString(`preview-content:${userId}`), 36) % 100 < 50 ? 'historical' : 'illustrative')

@@ -1181,6 +1181,19 @@ describe("D2: the follow-up", () => {
     expect((await ledgerRows(t)).find(row => row.step === "d2")?.productId).toBe(PRO_MONTHLY);
   });
 
+  test("D2 reports the selected plan's cancellation even if another plan failed later", async () => {
+    mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    await seedSession(t, { occurredAt: T0 - HOUR_MS });
+    await runScan(t);
+    await seedPayment(t, "cancelled", { occurredAt: T0 });
+    vi.setSystemTime(T0 + CHECKOUT_RECOVERY_D2_DELAY_MS + MINUTE_MS);
+    await seedPayment(t, "failed", { planKey: "pro_annual", dodoPaymentId: "pay_annual" });
+    const preview = await t.query(internal.payments.checkoutRecoveryEmails.previewCheckoutRecovery, { lookbackHours: 72 });
+    expect(preview.rows[0]).toMatchObject({ d2: "would_send", d2Payment: "cancelled" });
+  });
+
   test("a monthly treatment account retries a frozen annual email as annual", async () => {
     const fetchMock = mockResend();
     const logs = vi.spyOn(console, "log").mockImplementation(() => {});

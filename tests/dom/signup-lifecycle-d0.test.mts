@@ -208,6 +208,21 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(deps.markAction).toHaveBeenCalledWith(`${kind}_followed`);
   });
 
+  it.each(['canShowProOffer', 'onProOfferShown'] as const)('finishes a saved follow when %s throws', async (callback) => {
+    const deps = makeD0Deps({ canShowProOffer: () => true, [callback]: () => { throw new Error('offer unavailable'); } });
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
+    const chip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
+    chip.click();
+    await flush();
+    expect(chip.disabled).toBe(false);
+    expect(chip.textContent).toBe('✓ Ukraine');
+    expect(handle.element.textContent).toContain('You now follow Ukraine.');
+    chip.click();
+    expect(deps.followCountry).toHaveBeenCalledTimes(1);
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!.click();
+    expect(handle.isConnected).toBe(false);
+  });
+
   it('keeps the offer hidden after a failed follow', async () => {
     const deps = makeD0Deps({ canShowProOffer: () => true, followBeat: async () => { throw new Error('offline'); } });
     const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });

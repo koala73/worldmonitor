@@ -30,8 +30,10 @@ module graph).
 | `mission-picker-dismissed` | Mission picker close, keep-default, Escape, and outside-click handlers | `trigger`: `auto` \| `manual` \| `agent`; `surface`: `desktop` \| `mobile`; `reason`: `close` \| `escape` \| `outside` \| `keep-default` | Separates explicit dismissal (`close`, `escape`, `keep-default`, which suppresses future auto-opens) from accidental outside clicks (`outside`, which leaves auto-open eligibility intact) |
 | `mission-selected` | `applyMissionPreset`, after the preset persists | `missionId` (bucketed), `source`: `user` \| `agent` | `agent` = WebMCP apply |
 | `panel-viewed` | IntersectionObserver in `setupPanelViewTracking` (≥30% visible) | `panelKey` (bucketed) | Global denominator. Deduped **once per panel per tab session** (sessionStorage, KTD5); late-mounted panels join via a MutationObserver. Agent-driven views suppressed by `agent-analytics-privacy` (search flows and agent mission applies) |
-| `pro-preview-viewed` | `ProPreviewSection` (Release 1) | `missionId`, `panelKey` | First VIEW, not render: emits when the preview first intersects the viewport, once per preview per tab session, and is suppressed for agent-driven mounts (WebMCP mission applies and panel enables use the same per-panel suppression window as `panel-viewed`) |
-| `pro-preview-cta` | `ProPreviewSection` (Release 1) | `missionId`, `panelKey` | Upgrade CTA clicked |
+| `pro-preview-invitation` | Collapsible preview summary | `missionId`, `panelKey`, optional `previewArm` | At least 30% of the invitation is visible. Use this exposure for the weekly rollback check. |
+| `pro-preview-viewed` | Open preview body | `missionId`, `panelKey`, optional `previewArm` | At least 30% of the open sample is visible. Crisis Desk retains its separate widget measurement. |
+| `pro-preview-signin` | Signed-out preview | `missionId`, `panelKey` | Sign-in clicked |
+| `pro-preview-cta` | Signed-in preview | `missionId`, `panelKey`, optional `previewArm` | Upgrade clicked |
 | `pro-preview-dismissed` | `ProPreviewSection` (Release 1) | `missionId`, `panelKey` | Dismissal persists; the guardrail metric |
 | `checkout-start` | `startCheckout` → `trackCheckoutStart` | `surface` now includes `mission-preview`; `variant`, `deviceClass`; `missionId` (ambient mission context on generic surfaces, preview-attributed on `mission-preview`), optional `panelKey` | Attribution rides the durable pending-conversion entry and the post-sign-in resume intent, so both the replay (`replayed: true`) and the `dashboard-resume` re-emit carry it; entries are re-sanitized on replay (storage is attacker-writable) |
 | `mission-returned-after-purchase` | checkout-return reconciliation (Release 1) | `missionId`, `panelKey`, `surface` when known | Completion-side attribution, carried on the durable checkout-attempt record (the pending-conversion entry is usually collector-confirmed and cleared before the redirect). `surface: mission-preview` marks preview-originated purchases and is the only case that scrolls back to the originating panel |
@@ -66,7 +68,7 @@ baselines exist — this section records how, not numbers.
    in a dated section: minimum meaningful lift in attributed
    checkout-starts, and the maximum tolerated declines in free mission
    continuation (`mission-selected` repeat rate) and preview dismissal rate.
-3. **Weekly guardrail read**: per treated mission — `pro-preview-viewed` →
+3. **Weekly guardrail read**: per treated mission — use the exposure defined below →
    `pro-preview-cta` vs `pro-preview-dismissed`, plus free-continuation
    trend. Breach → remove that mission's entry from the preview registry
    (per-mission rollback, KTD3).
@@ -75,6 +77,21 @@ baselines exist — this section records how, not numbers.
    the clean treated-vs-untouched window is weeks 2–4; after Release 2 adds
    universal panels to all missions (week 4+), the contrast becomes
    "preview + panels vs panels-only" — do not pool across that boundary.
+
+## Collapsible previews · #12491
+
+Record the UTC rollout boundary. For each registry mission after rollout, divide
+dismissed sessions by sessions with a visible `pro-preview-invitation`. Keep
+the 50% threshold, 200 exposed sessions minimum and free-continuation rules
+below. Match dismissals to exposed sessions. Exclude old bundles without the
+invitation event and report unmatched dismissals separately. Never pool legacy
+views with open samples. Keep Crisis Desk separate.
+
+The browser suppresses agent-driven intersections and deduplicates invitations
+and sample views per tab, mission, panel and assignment. Count a tab only once
+per mission and panel for rollback, even if signing in adds a second exposure.
+For the content comparison, segment by `previewArm` (`historical` or
+`illustrative`) and exclude unassigned views.
 
 ## Pre-registered thresholds — set 2026-09-04, before Release 1 exposure
 

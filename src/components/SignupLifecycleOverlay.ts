@@ -522,7 +522,11 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
         lastFollowed = id;
         shell.dismissBtn.textContent = 'Go to dashboard';
         void deps.markAction?.(config.action);
-        showProOffer(name, config.kind);
+        try {
+          showProOffer(name, config.kind);
+        } catch {
+          // Offer eligibility and analytics must never block a saved follow.
+        }
       }
       // A refusal by the free limit cannot be retried, so it is not left selected.
       if (choice === id && (res.ok || res.reason === 'FREE_CAP')) choice = null;

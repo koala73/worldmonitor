@@ -162,7 +162,7 @@ type RecoveryReady = {
   offeredPlanKey: string;
   productId: string;
   email: string;
-  paymentState: "no_payment" | "failed" | "authentication";
+  paymentState: "no_payment" | "failed" | "authentication" | "cancelled";
 };
 type RecoveryVerdict = RecoveryReady | { ok: false; reason: RecoverySkipReason };
 
@@ -297,6 +297,7 @@ async function paymentGate(
       payment.occurredAt <= episodeEndAt &&
       (payment.planKey === undefined || payment.planKey === chosenPlanKey),
   );
+  if (latestEpisodePayment?.status === "cancelled") return { skip: null, paymentState: "cancelled" };
   return {
     skip: null,
     paymentState: isAuthFailurePayment(latestEpisodePayment)
