@@ -6,7 +6,7 @@ import { makeLuaRedis, type LuaRedis } from "./_lua-redis";
 // @ts-expect-error CommonJS module without types
 import budgetModule from "../../scripts/lib/x-post-budget.cjs";
 
-const { createXPostBudget } = budgetModule as { createXPostBudget: (o: Record<string, unknown>) => any };
+const { createXPostBudget, RESERVE_LUA } = budgetModule as { createXPostBudget: (o: Record<string, unknown>) => any; RESERVE_LUA: string };
 
 const START = Date.parse("2026-09-02T12:00:00.000Z");
 const DEADLINE = START + 4_000;   // the source slot ends four seconds in
@@ -18,12 +18,12 @@ type Act =
   | { op: "ack" }
   | { op: "tick" };
 
-interface App { redis: LuaRedis; budget: any; open: any[]; acks: any[]; loseNext: number; advanceOnLoss: number; n: number; slot: number }
+interface App { redis: LuaRedis; budget: any; open: any[]; acks: any[]; loseNext: number; advanceOnLoss: number; n: number; slot: number; lostAdmitted: boolean }
 
 const app = host<App, Act, unknown, { open: number; acks: number; nowMs: number }>({
   open: () => {
     const redis = makeLuaRedis(START);
-    const a = { redis, open: [], acks: [], loseNext: 0, advanceOnLoss: 0, n: 0, slot: 0 } as unknown as App;
+    const a = { redis, open: [], acks: [], loseNext: 0, advanceOnLoss: 0, n: 0, slot: 0, lostAdmitted: false } as unknown as App;
     a.budget = createXPostBudget({
       dailyLimit: DAILY,
       monthlyLimit: 10_000,
@@ -33,6 +33,8 @@ const app = host<App, Act, unknown, { open: number; acks: number; nowMs: number 
         const reply = redis.eval(script, keys, args);
         if (a.loseNext > 0) {
           a.loseNext -= 1;
+          // Whether the reply that never arrived was an admission (RESERVE answers {1, ...}).
+          a.lostAdmitted = Array.isArray(reply) && Number(reply[0]) === 1 && script === RESERVE_LUA;
           redis.clock.nowMs += a.advanceOnLoss;   // the lost reply took this long to time out
           throw new Error("reply lost");
         }
@@ -46,6 +48,8 @@ const app = host<App, Act, unknown, { open: number; acks: number; nowMs: number 
     if (act.op === "reserve") {
       a.loseNext = act.lose === "first" ? 1 : 0;
       a.advanceOnLoss = act.slowRetry ? 1_500 : 0;
+      a.lostAdmitted = false;
+      const startedBeforeDeadline = a.redis.clock.nowMs < DEADLINE;
       a.slot += 1;
       // The curated List read's shape (x-news-accounts.cjs): one coverage unit per slot.
       const res = await a.budget.reserve({
@@ -61,7 +65,9 @@ const app = host<App, Act, unknown, { open: number; acks: number; nowMs: number 
       a.loseNext = 0;
       if (res.allowed) a.open.push(res.reservation);
       const k = dayKey();
-      return { allowed: res.allowed, reason: res.reason ?? null, posts: act.posts, dayUsed: Number(k ? a.redis.store.get(k) : 0),
+      // #12702's shape: an admission whose reply was lost, retried only after the slot ended.
+      const lostAdmissionRetriedLate = a.lostAdmitted && startedBeforeDeadline && a.redis.clock.nowMs >= DEADLINE;
+      return { allowed: res.allowed, reason: res.reason ?? null, posts: act.posts, lostAdmissionRetriedLate, dayUsed: Number(k ? a.redis.store.get(k) : 0),
         inflight: [...a.redis.store.keys()].some((x) => x.includes("receipt-inflight")) };
     }
     if (act.op === "settle") {
@@ -120,7 +126,7 @@ export default test<Act, State, { app: typeof app }>({
       w.state.held -= Number(r.reserved);
       w.state.spent += Number(r.actual);
     }
-    if (sent.action.op === "reserve" && r.reason === "source_window_expired"
+    if (sent.action.op === "reserve" && r.reason === "source_window_expired" && r.lostAdmissionRetriedLate
       && Number(r.dayUsed) !== w.state.held + w.state.spent) {
       knownBug("expired-replay-keeps-charge", { issue: "koala73/worldmonitor#12702" });
     }
