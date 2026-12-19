@@ -20,7 +20,7 @@ import { SANCTIONS_MAX_CONTENT_AGE_MIN, SANCTIONS_SOURCE_VERSION, SEMA_SOURCE, S
 import { EU_SOURCE, EU_TIMEOUT_MS, ingestEuEntries } from './_eu-sanctions.mjs';
 import { UK_SOURCE, UK_TIMEOUT_MS, ingestUkEntries } from './_uk-sanctions.mjs';
 import { UN_SOURCE, UN_TIMEOUT_MS, ingestUnEntries } from './_un-sanctions.mjs';
-import { assertSanctionsCountSourcesMapped } from '../shared/sanctions-count-authorities.js';
+import { assertSanctionsCountSourcesMapped } from './shared/sanctions-count-authorities.js';
 
 loadEnvFile(import.meta.url);
 
