@@ -20,7 +20,7 @@ import {
 import {
   QATARENERGY_PDF_URL, parseQatarFuel,
   ERB_INDEX_URL, discoverErbBuildUps, parseErbBuildUp,
-  npaMediaUrl, discoverNpaWorkbook, parseNpaExPumpRows, parseNpaIndicatorRows,
+  NPA_DOCUMENTS_URL, discoverNpaWorkbook, assertNpaListingCurrent, parseNpaExPumpRows,
   SONABHY_PAGE_URL, SONABHY_API_HOSTS, discoverSonabhyState, discoverSonabhyApi, parseSonabhyTariffs,
   ZERA_HOME_URL, parseZeraPrices,
   DOE_HOST, DOE_MEDIA_HOST, DOE_NCR_PAGE_URL, discoverDoeNcrPdfs, parseDoeNcrPrices,
@@ -184,15 +184,17 @@ async function readFirstSheetRows(bytes, source) {
 // bytes and their URL and returns text items in place of pdfjs.
 // A failed Redis read must not look like a missing key. Strict mode still
 // returns null when the key is absent, and throws on HTTP and envelope errors.
-export async function readAnreBaseline(readSeedSnapshot) {
+export async function readFeedBaseline(id, readSeedSnapshot) {
   const reader = readSeedSnapshot ?? (await import('./_seed-utils.mjs')).readSeedSnapshot;
-  return reader(regionalEnergyKey('anre'), { strict: true }); // pragma: allowlist secret
+  return reader(regionalEnergyKey(id), { strict: true }); // pragma: allowlist secret
 }
+export const readAnreBaseline = readSeedSnapshot => readFeedBaseline('anre', readSeedSnapshot);
 
 export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs = Date.now(), pdfReader = null, readSnapshot = null } = {}) {
   const feed = feeds.find(f => f.id === id);
   if (!feed) throw new Error(`Unknown regional energy feed ${id}`);
   const downloaded = [];
+  const baseline = () => (readSnapshot ? readSnapshot() : readFeedBaseline(id));
   const approved = url => {
     if (url.protocol !== 'https:' || url.username || url.password || url.port || !DOWNLOAD_HOSTS.has(url.hostname)) throw new Error('Unapproved regional energy URL');
   };
@@ -364,20 +366,12 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     if (!points?.length) throw new Error('No erb pump price release in effect');
   }
   if (id === 'npa') {
-    // The two lookups and the two downloads are independent, so each pair
-    // runs together: the fetch phase has 80 s, the host answers in 5-20 s,
-    // and the 3 MB listing workbook took 3 s to 47 s on 2026-11-02. The
-    // worst case is then 20 s + 55 s.
-    const [listing, indicators] = await Promise.all([
-      read(npaMediaUrl('Ex-Pump Prices of OMCs'), 'json', undefined, 20000).then(media => discoverNpaWorkbook(media, 'expump')),
-      read(npaMediaUrl('Petroleum Price Indicators'), 'json', undefined, 20000).then(media => discoverNpaWorkbook(media, 'indicators')),
-    ]);
-    const [listingBytes, indicatorBytes] = await Promise.all([read(listing.url, 'bytes', undefined, 55000), read(indicators.url, 'bytes', undefined, 20000)]);
+    const listing = discoverNpaWorkbook(await read(NPA_DOCUMENTS_URL, 'json', undefined, 20000));
+    assertNpaListingCurrent(listing.day, await baseline());
     // The workbook keeps one sheet per day with the newest first; only that
     // sheet is read, and it must be the day the upload is named for.
-    const prices = parseNpaExPumpRows(await readFirstSheetRows(listingBytes, 'NPA'));
-    if (prices[0].period !== listing.day) throw new Error('NPA listing sheet does not match its upload day');
-    points = [...prices, ...parseNpaIndicatorRows(await readSheetRows(indicatorBytes, 'Media Publication', 'NPA'))];
+    points = parseNpaExPumpRows(await readFirstSheetRows(await read(listing.url, 'bytes', undefined, 55000), 'NPA'));
+    if (points[0].period !== listing.day) throw new Error('NPA listing sheet does not match its upload day');
   }
   if (id === 'sonabhy') {
     const state = await read(discoverSonabhyState(await read(SONABHY_PAGE_URL)));
@@ -485,7 +479,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     const workbook = discoverAnreWorkbook(page);
     const rows = await readSheetRows(await read(workbook.url, 'bytes', undefined, undefined, 5_000_000, ANRE_FETCH_HEADERS), ANRE_PREFECTURE_SHEET, 'ANRE');
     points = parseAnrePrices(rows, workbook.day, nowMs);
-    const previous = readSnapshot ? await readSnapshot() : await readAnreBaseline();
+    const previous = await baseline();
     assertAnreSurveyCurrent(points, previous, nowMs, feed.maxContentAgeMin / 1440);
   }
   if (feed.publishesAhead) points = inEffect(points, nowMs, feed.utcOffsetMin);

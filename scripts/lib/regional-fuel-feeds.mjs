@@ -130,28 +130,36 @@ export function parseErbBuildUp(items, period) {
   return [...points.values()];
 }
 
-// ---- Ghana NPA: ex-pump price listing and price indicators (XLSX via WP media) ----
+// ---- Ghana NPA: ex-pump price listing (XLSX via the industry-data documents portal) ----
 
 const NPA_HOST = 'npa.gov.gh';
-export const npaMediaUrl = title => `https://${NPA_HOST}/wp-json/wp/v2/media?search=${encodeURIComponent(title)}&per_page=10&orderby=date&order=desc&_fields=id,date,date_gmt,title,source_url,mime_type`;
-const NPA_TITLES = {
-  expump: new RegExp(`^Ex-Pump Prices of OMCs and LPGMCs as of (\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH_RE}),? (20\\d{2})`, 'i'),
-  indicators: new RegExp(`^Petroleum Price Indicators \\(As of (\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH_RE}),? (20\\d{2})\\)`, 'i'),
-};
+// The portal's default order is newest upload first, so the first page holds
+// any new listing; the computation templates in the same category carry a
+// different title.
+export const NPA_DOCUMENTS_URL = `https://${NPA_HOST}/api/industry-data/documents?category=Ex-Pump+Prices&search=Ex+Pump+Prices+of+OMCs&fileType=xlsx&pageSize=20`;
+const NPA_LISTING_TITLE = new RegExp(`^Ex[- ]Pump Prices of OMCs and LPGMCs as of (\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH_RE}),? (20\\d{2})`, 'i');
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-// Re-uploads carry "(1)" or "Copy" suffixes; the newest "as of" day wins, then the newest upload.
-export function discoverNpaWorkbook(media, kind) {
-  if (!Array.isArray(media)) throw new Error('Invalid NPA media index');
-  const pattern = NPA_TITLES[kind];
-  if (!pattern) throw new Error('Unknown NPA workbook');
-  const files = media.flatMap(item => {
-    const m = decodeTitle(item?.title?.rendered ?? '').match(pattern);
-    if (!m || item.mime_type !== XLSX_MIME || typeof item.source_url !== 'string' || typeof item.date_gmt !== 'string') return [];
-    return [{ day: ymd(m[3], monthIndex(m[2]), m[1]), url: publicUrl(item.source_url, [NPA_HOST]), uploadedAt: item.date_gmt }];
+// Re-uploads carry "revised" or "1" suffixes; the newest "as of" day wins, then the newest upload.
+export function discoverNpaWorkbook(index) {
+  if (!Array.isArray(index?.documents)) throw new Error('Invalid NPA documents index');
+  const files = index.documents.flatMap(doc => {
+    const m = typeof doc?.title === 'string' ? npaLabel(doc.title).match(NPA_LISTING_TITLE) : null;
+    if (!m || doc.mimeType !== XLSX_MIME || typeof doc.fileUrl !== 'string' || typeof doc.publishedAt !== 'string') return [];
+    return [{ day: ymd(m[3], monthIndex(m[2]), m[1]), url: publicUrl(new URL(doc.fileUrl, `https://${NPA_HOST}/`).href, [NPA_HOST]), uploadedAt: doc.publishedAt }];
   }).sort((a, b) => b.day.localeCompare(a.day) || b.uploadedAt.localeCompare(a.uploadedAt));
-  if (!files.length) throw new Error(`Missing NPA ${kind} workbook`);
+  if (!files.length) throw new Error('Missing NPA ex-pump workbook');
   return files[0];
+}
+
+export function assertNpaListingCurrent(day, previous) {
+  const saved = (previous?.observations ?? [])
+    .filter(point => typeof point?.metric === 'string' && point.metric.startsWith('fuel.retail_price'))
+    .map(point => point.period)
+    .filter(period => /^\d{4}-\d{2}-\d{2}$/.test(period ?? ''))
+    .sort()
+    .at(-1);
+  if (saved && day < saved) throw new Error(`NPA listing regresses: ${day} is older than saved ${saved}`);
 }
 
 const npaLabel = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : v);
@@ -197,37 +205,6 @@ export function parseNpaExPumpRows(sheetRows) {
   return [...points.values()];
 }
 const titleCase = s => s.split(' ').map(w => (/^[A-Z]{2,}\d*$/.test(w) && !/^RON\d*$|^LPG$|^MGO$/.test(w) ? w[0] + w.slice(1).toLowerCase() : w)).join(' ');
-
-const NPA_INDICATORS = {
-  'Crude Oil (USD/BBL)': ['Crude Oil', 'USD/bbl'],
-  'Petrol (USD/MT)': ['Petrol', 'USD/MT'],
-  'Diesel (USD/MT)': ['Diesel', 'USD/MT'],
-  'LPG (USD/MT)': ['LPG', 'USD/MT'],
-  'Jet/Kerosene (USD/MT)': ['Jet/Kerosene', 'USD/MT'],
-  'Fuel Oil (USD/MT)': ['Fuel Oil', 'USD/MT'],
-};
-
-// The "Media Publication" sheet: average FOB prices behind the price build-up
-// (PBU) in effect, dated from the window's effective day. The estimated next
-// window and the exchange-rate row are not read.
-export function parseNpaIndicatorRows(sheetRows) {
-  const header = sheetRows.find(row => row.some(v => typeof v === 'string' && /^Average FOB Prices for the PBU Effective /i.test(npaLabel(v))));
-  if (!header) throw new Error('Changed NPA indicator header');
-  const column = header.findIndex(v => typeof v === 'string' && /^Average FOB Prices for the PBU Effective /i.test(npaLabel(v)));
-  const e = npaLabel(header[column]).match(/Effective (\d{1,2})(?:st|nd|rd|th)? ([A-Za-z]+),? (20\d{2})/);
-  if (!e) throw new Error('Changed NPA indicator header');
-  const period = ymd(e[3], monthIndex(e[2]), e[1]);
-  const points = new Map();
-  for (const row of sheetRows) {
-    const known = NPA_INDICATORS[npaLabel(row[1])];
-    if (!known) continue;
-    const raw = row[column];
-    if (raw == null || raw === '') throw new Error(`Missing NPA ${known[0]} indicator`);
-    addUnique(points, positive(observation('fuel.fob_price', period, Number(number(raw).toFixed(4)), known[1], known[0]), 10, 10000, 'NPA indicator'));
-  }
-  if (points.size !== Object.keys(NPA_INDICATORS).length) throw new Error('Missing NPA indicator rows');
-  return [...points.values()];
-}
 
 // ---- Burkina Faso SONABHY: official retail tariffs (Strapi JSON behind a Nuxt page) ----
 
