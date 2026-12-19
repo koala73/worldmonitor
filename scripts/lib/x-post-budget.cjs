@@ -78,6 +78,8 @@ function assertXPostBudgetAdmission(url, admission) {
 // with the same reservation id returns the committed admission unchanged, so
 // the caller can ask again without charging twice or losing the slot.
 // A delayed first call that arrives after settlement is refused unchanged.
+// A retry refused because the source window ended in the meantime settles its
+// own reservation at zero, so the committed charge and lock do not outlive it.
 // Repeating SETTLE after a lost reply is also safe: a committed settlement with
 // the same count and receipt is returned as already settled, with no second refund.
 const RESERVE_LUA = [
@@ -581,6 +583,20 @@ function createXPostBudget(options = {}) {
         6: 'coverage_model_mismatch',
         7: 'source_window_expired',
       }[reasonCode] || 'daily_limit';
+      if (reasonCode === 7) {
+        // A first RESERVE whose reply was lost may have committed this id before
+        // the retry was refused here. X was never called, so settle it at zero:
+        // that refunds the posts and drops the in-flight receipt lock. Without a
+        // committed reservation SETTLE writes nothing. Best effort (#12702).
+        const released = await settle({
+          id: reservationId,
+          reservedPosts: requestedPosts,
+          period,
+          ...(hasReceipt ? { receiptKey: keys.receiptKey, inflightKey: keys.inflightKey } : {}),
+        }, 0, null, { discardReceipt: true }).catch(() => null);
+        // Report the counters after the refund, not the ones read before it.
+        if (released?.settled) return { allowed: false, reason, status: released.status };
+      }
       return { allowed: false, reason, status };
     }
     return {
