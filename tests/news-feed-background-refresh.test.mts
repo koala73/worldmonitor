@@ -945,6 +945,97 @@ describe('background refresh slots (#12439)', () => {
     });
   }
 
+  describe('while a digest is being built (#12439)', () => {
+    const { withDigestBuild, FEED_REFRESH_BUILD_CONCURRENCY } = __testing__;
+
+    function schedule(count: number) {
+      const releases: Array<() => void> = [];
+      const tasks = Array.from({ length: count }, () =>
+        withRefreshSlot(() => new Promise<void>((resolve) => releases.push(resolve))));
+      const settle = async () => {
+        // Each release can hand its slot to a waiter, which then registers its own release.
+        for (let done = 0; done < count; done++) {
+          while (releases.length === 0) await tick();
+          releases.shift()!();
+        }
+        await Promise.all(tasks);
+      };
+      return { started: () => releases.length, settle };
+    }
+
+    it('starts only a few refreshes during the build and the rest as soon as it ends', async () => {
+      // A build that started 20 refreshes at once spent twice as long in its
+      // own stages and ran out of time for story adoption in half its runs.
+      let duringBuild = -1;
+      let batch!: ReturnType<typeof schedule>;
+      await withDigestBuild(async () => {
+        batch = schedule(FEED_REFRESH_CONCURRENCY + 5);
+        await tick();
+        duringBuild = batch.started();
+      });
+      try {
+        // Not zero: a worker pauses once its response is sent (#12691), so
+        // refresh I/O must already be under way before the build returns.
+        assert.equal(duringBuild, FEED_REFRESH_BUILD_CONCURRENCY);
+        // Without waiting for any running refresh to finish.
+        assert.equal(batch.started(), FEED_REFRESH_CONCURRENCY);
+      } finally {
+        await batch.settle();
+      }
+    });
+
+    it('does not hand a finished slot to a waiter while the build is over its cap', async () => {
+      const before = schedule(FEED_REFRESH_CONCURRENCY);
+      const during = { started: 0 };
+      let queued!: Promise<unknown>;
+      let release!: () => void;
+      const build = withDigestBuild(() => new Promise<void>((resolve) => { release = resolve; }));
+      try {
+        queued = withRefreshSlot(async () => { during.started += 1; });
+        await before.settle();
+        await tick();
+        // Twenty slots emptied, and the build still admits the waiter because fewer than its cap are running.
+        assert.equal(during.started, 1);
+      } finally {
+        release();
+        await build;
+        await queued;
+      }
+    });
+
+    it('keeps the build cap until the last overlapping build ends', async () => {
+      let releaseFirst!: () => void;
+      let releaseSecond!: () => void;
+      const first = withDigestBuild(() => new Promise<void>((resolve) => { releaseFirst = resolve; }));
+      const second = withDigestBuild(() => new Promise<void>((resolve) => { releaseSecond = resolve; }));
+      const batch = schedule(FEED_REFRESH_CONCURRENCY);
+      try {
+        releaseFirst();
+        await first;
+        await tick();
+        assert.equal(batch.started(), FEED_REFRESH_BUILD_CONCURRENCY);
+        releaseSecond();
+        await second;
+        assert.equal(batch.started(), FEED_REFRESH_CONCURRENCY);
+      } finally {
+        releaseFirst();
+        releaseSecond();
+        await Promise.all([first, second]);
+        await batch.settle();
+      }
+    });
+
+    it('lifts the cap when the build throws', async () => {
+      await assert.rejects(withDigestBuild(async () => { throw new Error('build failed'); }), /build failed/);
+      const batch = schedule(FEED_REFRESH_CONCURRENCY);
+      try {
+        assert.equal(batch.started(), FEED_REFRESH_CONCURRENCY);
+      } finally {
+        await batch.settle();
+      }
+    });
+  });
+
   it('drops a queued task that waited past its budget, without running it', async () => {
     const { releases, running } = fillSlots();
     let ran = false;
