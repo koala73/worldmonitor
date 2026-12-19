@@ -1856,6 +1856,8 @@
       "region": "Khu vực",
       "fires": "Đám cháy",
       "high": "Cao",
+      "fireHeat": "Nhiệt của đám cháy (MW)",
+      "fireHeatTooltip": "Công suất bức xạ của đám cháy đo nhiệt lượng tỏa ra, tính bằng megawatt.",
       "total": "Tổng",
       "never": "chưa bao giờ",
       "time": {

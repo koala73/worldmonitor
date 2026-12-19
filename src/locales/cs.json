@@ -1874,6 +1874,8 @@
       "region": "Region",
       "fires": "Požáry",
       "high": "Vysoké",
+      "fireHeat": "Teplo požáru (MW)",
+      "fireHeatTooltip": "Sálavý výkon požáru udává množství uvolněného tepla v megawattech.",
       "total": "Celkem",
       "never": "nikdy",
       "time": {

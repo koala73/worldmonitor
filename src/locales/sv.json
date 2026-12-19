@@ -1208,6 +1208,8 @@
       "region": "Område",
       "fires": "Bränder",
       "high": "Hög",
+      "fireHeat": "Brandvärme (MW)",
+      "fireHeatTooltip": "Brandens strålningseffekt mäter den frigjorda värmen i megawatt.",
       "total": "Totalt",
       "never": "aldrig",
       "time": {
