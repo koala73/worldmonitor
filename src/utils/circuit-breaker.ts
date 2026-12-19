@@ -131,7 +131,7 @@ export class CircuitBreaker<T> {
    *  Call this only when creating that call — never when joining an in-flight
    *  SWR — so the matching finally always owns the flag.
    */
-  private beginRecoveryProbeIfCooldownExpired(cacheKey: string): boolean {
+  private beginRecoveryProbeIfCooldownExpired(cacheKey: string, ownerStartSeq: number): boolean {
     if (
       this.isStateOnCooldown()
       || this.recoveryProbeInFlight
@@ -145,7 +145,9 @@ export class CircuitBreaker<T> {
     this.recoveryProbeGeneration += 1;
     this.recoveryProbeInFlight = true;
     this.recoveryProbeCacheKey = cacheKey;
-    this.recoveryProbeClearSeq = this.cacheClearSeq;
+    // Waiters share the result only if no clear has hit this key since the
+    // owning execute() began; that is the same fence its own cache write uses.
+    this.recoveryProbeClearSeq = ownerStartSeq;
     return true;
   }
 
@@ -552,8 +554,6 @@ export class CircuitBreaker<T> {
         await this.hydratePersistentCache(cacheKey);
       }
 
-      let cachedEntry = this.getCacheEntry(cacheKey);
-
       // If the cached data fails the shouldCache predicate, or is older than
       // the caller's maxServeAgeMs, evict it and fetch fresh rather than
       // serving known-invalid or too-old data.
@@ -562,11 +562,16 @@ export class CircuitBreaker<T> {
       // deletePersistentCache is fire-and-forget; on the rare case that
       // hydratePersistentCache runs again before the delete commits, the entry
       // is evicted once more — safe and self-resolving.
-      if (cachedEntry !== null && (!shouldCache(cachedEntry.data as R) || !isServable(cachedEntry))) {
-        this.evictCacheKey(cacheKey);
-        if (this.persistEnabled) this.deletePersistentCache(cacheKey);
-        cachedEntry = null;
-      }
+      const readServableEntry = (): CacheEntry<T> | null => {
+        const entry = this.getCacheEntry(cacheKey);
+        if (entry !== null && (!shouldCache(entry.data as R) || !isServable(entry))) {
+          this.evictCacheKey(cacheKey);
+          if (this.persistEnabled) this.deletePersistentCache(cacheKey);
+          return null;
+        }
+        return entry;
+      };
+      let cachedEntry = readServableEntry();
 
       if (this.isStateOnCooldown()) {
         console.log(`[${this.name}] Currently unavailable, ${this.getCooldownRemaining()}s remaining`);
@@ -591,11 +596,12 @@ export class CircuitBreaker<T> {
         if (pending) {
           const outcome = await pending;
           if (outcome.kind === 'success') {
-            // A clear after the probe began makes its result pre-clear data:
-            // fall through and fetch instead of sharing it.
+            // A clear after the probe's owner began makes its result pre-clear
+            // data: don't share it, and dispatch from the cache as it is now.
             if (probeCacheKey === cacheKey && !this.isCacheClearedSince(cacheKey, probeClearSeq)) {
               return outcome.data as R;
             }
+            cachedEntry = readServableEntry();
           } else {
             this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
             return defaultValue;
@@ -625,11 +631,13 @@ export class CircuitBreaker<T> {
         // so that multiple callers with the same stale cache key don't each
         // spawn a parallel request. An execute() call already invalidated by a
         // clear (e.g. during hydration) must not register a doomed refresh that
-        // post-clear callers could coalesce onto.
+        // post-clear callers could coalesce onto. It still owns the recovery
+        // probe and its timeout; the probe's clear sequence keeps waiters from
+        // sharing its result.
         const alreadyCleared = this.isCacheClearedSince(cacheKey, startSeq);
         let refreshPromise = this.backgroundRefreshPromises.get(cacheKey);
         if (!refreshPromise && (!alreadyCleared || forceRefresh || staleRefreshMode === 'await')) {
-          const recoveryProbe = alreadyCleared ? false : this.beginRecoveryProbeIfCooldownExpired(cacheKey);
+          const recoveryProbe = this.beginRecoveryProbeIfCooldownExpired(cacheKey, startSeq);
           const probeGeneration = this.recoveryProbeGeneration;
           // Retain an extra refcount because background SWR outlives execute().
           this.retainCacheOperation(cacheKey);
@@ -717,7 +725,7 @@ export class CircuitBreaker<T> {
         return cachedEntry.data as R;
       }
 
-      const recoveryProbe = this.beginRecoveryProbeIfCooldownExpired(cacheKey);
+      const recoveryProbe = this.beginRecoveryProbeIfCooldownExpired(cacheKey, startSeq);
       const probeGeneration = this.recoveryProbeGeneration;
       const liveWork = (async (): Promise<RecoveryProbeOutcome<T>> => {
         try {

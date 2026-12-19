@@ -404,4 +404,53 @@ describe('CircuitBreaker — hydratePersistentCache lastDataState (#6781 / audit
       clearAllCircuitBreakers();
     }
   });
+
+  it('a forced refresh invalidated during hydration keeps the recovery-probe timeout (#12677)', async () => {
+    const mod = await import(`${CIRCUIT_BREAKER_URL}?t=${Date.now()}-forced-refresh-probe-timeout`);
+    const { createCircuitBreaker, clearAllCircuitBreakers } = mod;
+    clearAllCircuitBreakers();
+
+    try {
+      const breakerName = 'Hydrate Clear Probe Timeout Test';
+      const breaker = createCircuitBreaker<{ value: string }>({
+        name: breakerName,
+        cacheTtlMs: 60_000,
+        persistCache: true,
+        maxFailures: 2,
+        cooldownMs: 20,
+        recoveryProbeTimeoutMs: 50,
+      });
+
+      breaker.recordFailure('first');
+      breaker.recordFailure('second');
+      await new Promise((resolve) => setTimeout(resolve, 30));
+
+      // Never settles: only the recovery-probe timeout can end this call.
+      const forced = breaker.execute(
+        () => new Promise<{ value: string }>(() => {}),
+        { value: 'fallback' },
+        { forceRefresh: true },
+      );
+
+      // Clear while the call awaits hydration, then seed an entry without
+      // closing the expired cooldown, so the call resumes into the forced SWR path.
+      breaker.clearMemoryCache();
+      (breaker as unknown as {
+        writeCacheEntry: (data: { value: string }, cacheKey: string, timestamp: number) => void;
+      }).writeCacheEntry({ value: 'post-clear-seed' }, '__default__', Date.now());
+
+      const outcome = await Promise.race([
+        forced,
+        new Promise((resolve) => setTimeout(() => resolve('still pending'), 1_000)),
+      ]);
+      assert.deepEqual(
+        outcome,
+        { value: 'post-clear-seed' },
+        'the forced refresh must time out as a recovery probe and fall back to the cached entry',
+      );
+      assert.equal(breaker.isOnCooldown(), true, 'the timed-out probe reopens the cooldown');
+    } finally {
+      clearAllCircuitBreakers();
+    }
+  });
 });

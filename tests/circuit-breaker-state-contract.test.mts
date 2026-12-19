@@ -317,6 +317,41 @@ for (const { reset, clearsProbeKey, run } of activeProbeResets) {
   });
 }
 
+test('a waiter refused an invalidated probe result serves an entry written while it waited (#12677)', async () => {
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<number>({
+    name: 'state-contract-probe-waiter-reread',
+    maxFailures: 2,
+    cooldownMs: 20,
+    cacheTtlMs: 60_000,
+  });
+
+  breaker.recordFailure('first');
+  breaker.recordFailure('second');
+  await sleep(30);
+
+  const held = createDeferred();
+  const probe = breaker.execute(async () => {
+    await held.promise;
+    return 7;
+  }, 0, { cacheKey: 'A' });
+
+  breaker.clearMemoryCache();
+
+  let waiterCalls = 0;
+  const waiter = breaker.execute(async () => {
+    waiterCalls += 1;
+    return 9;
+  }, 0, { cacheKey: 'A' });
+
+  breaker.recordSuccess(5, 'A');
+  held.resolve();
+
+  assert.equal(await probe, 7);
+  assert.equal(await waiter, 5, 'the waiter must serve the entry written after the clear, not its pre-wait empty read');
+  assert.equal(waiterCalls, 0, 'a fresh entry makes a second fetch unnecessary');
+});
+
 test('joining an in-flight SWR after cooldown expiry does not latch the recovery probe', async () => {
   clearAllCircuitBreakers();
   const breaker = createCircuitBreaker<number>({
