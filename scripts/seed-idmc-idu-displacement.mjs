@@ -9,6 +9,9 @@
 // a 30-day window against the monthly mean of the 150 days before it, and
 // newlyReported7d counts figures by publication date instead.
 
+import { get as httpsGet } from 'node:https';
+import { Readable } from 'node:stream';
+
 import Papa from 'papaparse';
 
 import { calendarIsoDate } from './_calendar-date.mjs';
@@ -20,6 +23,10 @@ loadEnvFile(import.meta.url);
 
 export const IDU_CANONICAL_KEY = 'displacement:idmc-idu:v1';
 export const IDU_ACTIVATION_KEY = 'seed-activated:displacement:idmc-idu';
+// Each country's parsed events and the HDX last_modified they came from, so a
+// run downloads only the files that changed (#12708).
+export const IDU_FILE_CACHE_KEY = 'displacement:idmc-idu:files:v1';
+const FILE_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
 const HDX_SEARCH_URL = 'https://data.humdata.org/api/3/action/package_search';
 const HDX_ORGANIZATION = 'international-displacement-monitoring-centre-idmc';
 // HDX's bot rules challenge browser agents, block agents naming WorldMonitor, and
@@ -34,6 +41,16 @@ const CACHE_TTL_SECONDS = 3 * 24 * 60 * 60;
 const FETCH_CONCURRENCY = 6;
 const REQUEST_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 3;
+// HDX documents a 429 past 60 API calls a minute (docs.humdata.org,
+// "troubleshooting and error handling"); on 2026-12-19 it refused the 54th
+// call inside one minute. A run makes one call per country file, about 120,
+// so requests to HDX are spaced to 40 a minute; the S3 file-store hops they
+// redirect to are not HDX calls and are not spaced.
+export const HDX_MIN_INTERVAL_MS = 1500;
+// HDX refused the 45th to 54th download inside a few minutes on 2026-12-19, at
+// any spacing, and allowed downloads again within 15 minutes. A run therefore
+// downloads at most this many files; a cold cache fills over a few runs.
+export const MAX_FILES_PER_RUN = 40;
 // Largest file was 4.3 MB (PER) on 2026-10-20.
 const MAX_CSV_BYTES = 32 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -68,16 +85,52 @@ export function isAllowedHdxUrl(value) {
   return /^s3(\.[a-z0-9-]+)?\.amazonaws\.com$/.test(url.hostname) && url.pathname.startsWith('/hdx-production-filestore/');
 }
 
+// Since 2026-12-18 HDX answers 429 to every resource download made with Node's
+// fetch, with any User-Agent and at any rate, while node:https and curl from
+// the same address get the normal redirect (#12708). Downloads therefore use
+// node:https, one connection per request. Like fetch with redirect 'manual',
+// this returns a redirect unfollowed, so hdxGet checks every hop.
+export function hdxHttpsRequest(url, { headers, signal } = {}, get = httpsGet) {
+  return new Promise((resolve, reject) => {
+    const request = get(url, { agent: false, headers, signal }, (response) => {
+      const responseHeaders = new Headers();
+      for (const [name, value] of Object.entries(response.headers ?? {})) {
+        for (const item of Array.isArray(value) ? value : [value]) {
+          if (item !== undefined) responseHeaders.append(name, String(item));
+        }
+      }
+      resolve(new Response(Readable.toWeb(response), { status: response.statusCode ?? 500, headers: responseHeaders }));
+    });
+    request.on('error', reject);
+  });
+}
+
+// Hands out request slots at least `intervalMs` apart, in call order, so
+// concurrent workers share one rate.
+function createPacer(intervalMs) {
+  let nextAt = 0;
+  return async () => {
+    const now = Date.now();
+    const at = Math.max(now, nextAt);
+    nextAt = at + intervalMs;
+    if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
+  };
+}
+
 // Reads the body inside the retry so a dropped connection mid-download is
 // retried like a failed request. `stopped` ends the retries once the run has
-// been rate-limited elsewhere.
-async function hdxGet(url, read, stopped = () => false) {
+// been rate-limited elsewhere; `pace` spaces the requests to HDX itself.
+async function hdxGet(url, read, { stopped = () => false, pace = async () => {}, request = hdxHttpsRequest } = {}) {
   return withRetry(async () => {
     let current = url;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       if (stopped()) throw nonRetryable(`HDX ${current}: not requested, the run was rate-limited`);
       if (!isAllowedHdxUrl(current)) throw nonRetryable(`HDX: refusing ${hop ? 'redirect to ' : ''}${current}`);
-      const resp = await fetch(current, {
+      if (new URL(current).hostname === 'data.humdata.org') {
+        await pace();
+        if (stopped()) throw nonRetryable(`HDX ${current}: not requested, the run was rate-limited`);
+      }
+      const resp = await request(current, {
         headers: { Accept: 'application/json, text/csv', 'User-Agent': HDX_USER_AGENT },
         redirect: 'manual',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -106,9 +159,9 @@ async function hdxGet(url, read, stopped = () => false) {
 }
 
 /** Lists the IDU event datasets and their CSV resource. */
-export async function listIduDatasets() {
+export async function listIduDatasets({ pace, request } = {}) {
   const query = new URLSearchParams({ fq: `organization:${HDX_ORGANIZATION}`, rows: String(SEARCH_ROWS) });
-  const body = await hdxGet(`${HDX_SEARCH_URL}?${query}`, (resp) => resp.json());
+  const body = await hdxGet(`${HDX_SEARCH_URL}?${query}`, (resp) => resp.json(), { pace, request });
   if (body?.success !== true) throw new Error('HDX package_search returned success=false');
   const { count, results } = body.result ?? {};
   if (!Array.isArray(results)) throw new Error('HDX package_search returned no results array');
@@ -120,19 +173,20 @@ export async function listIduDatasets() {
     if (!match) continue;
     const csv = (pkg.resources ?? [])
       .find((r) => String(r?.format ?? '').toUpperCase() === 'CSV' && isAllowedHdxUrl(r?.url));
-    datasets.push({ countryCode: match[1].toUpperCase(), url: csv?.url ?? null });
+    const lastModified = typeof csv?.last_modified === 'string' ? csv.last_modified : null;
+    datasets.push({ countryCode: match[1].toUpperCase(), url: csv?.url ?? null, lastModified });
   }
   return datasets;
 }
 
-async function fetchCsv(url, stopped) {
+async function fetchCsv(url, options) {
   return hdxGet(url, async (resp, finalUrl) => {
     const length = Number(resp.headers.get('content-length'));
     if (Number.isFinite(length) && length > MAX_CSV_BYTES) throw nonRetryable(`HDX ${finalUrl}: ${length} bytes exceeds ${MAX_CSV_BYTES}`);
     const text = await resp.text();
     if (text.length > MAX_CSV_BYTES) throw nonRetryable(`HDX ${finalUrl}: body exceeds ${MAX_CSV_BYTES} bytes`);
     return text;
-  }, stopped);
+  }, options);
 }
 
 export function parseIduCsv(text) {
@@ -255,47 +309,105 @@ export function summarizeCountries(events, { nowMs = Date.now() } = {}) {
     .sort((a, b) => b.displaced30d - a.displaced30d || b.baselineMonthly - a.baselineMonthly);
 }
 
-export async function fetchIduDisplacement({ nowMs = Date.now() } = {}) {
-  const datasets = await listIduDatasets();
+// The file cache lives in Redis next to the payload. A failed read fails the
+// run: treating it as empty would send every file to HDX at once.
+export const redisFileCache = {
+  async read() {
+    const creds = getOptionalUpstashCreds();
+    if (!creds) return {};
+    const { result } = await upstashCommand(creds, ['GET', IDU_FILE_CACHE_KEY]);
+    if (result == null) return {};
+    const files = JSON.parse(result);
+    if (!files || typeof files !== 'object' || Array.isArray(files)) throw new Error('IDU file cache is not an object');
+    return files;
+  },
+  async write(files) {
+    const creds = getOptionalUpstashCreds();
+    if (!creds) return;
+    await upstashCommand(creds, ['SET', IDU_FILE_CACHE_KEY, JSON.stringify(files), 'EX', String(FILE_CACHE_TTL_SECONDS)]);
+  },
+};
+
+// The events a later run can still need: displaced inside the window, or
+// published recently enough to count as newly reported. A file that has not
+// changed cannot gain newer events, so nothing else is kept.
+function cacheableEvents(events, nowMs) {
+  const from = windowStart(nowMs, WINDOW_DAYS);
+  const reportedFrom = windowStart(nowMs, NEWLY_REPORTED_DAYS);
+  return events.filter((ev) => ev.displacementDate >= from || ev.createdAt >= reportedFrom);
+}
+
+export async function fetchIduDisplacement({
+  nowMs = Date.now(),
+  minIntervalMs = HDX_MIN_INTERVAL_MS,
+  request,
+  cache = redisFileCache,
+  maxFiles = MAX_FILES_PER_RUN,
+} = {}) {
+  const cached = await cache.read();
+  const pace = createPacer(minIntervalMs);
+  const datasets = await listIduDatasets({ pace, request });
   if (datasets.length === 0) throw new Error('HDX lists no IDMC IDU event datasets');
 
-  const rows = [];
-  const missingCountries = [];
-  const queue = [...datasets];
-  // The first 429 ends the run: the workers stop taking files instead of
-  // sending every remaining one into the limit.
+  const files = {};
+  for (const { countryCode } of datasets) {
+    if (cached[countryCode]) files[countryCode] = cached[countryCode];
+  }
+  // Files never downloaded first, then files HDX has changed since.
+  const due = datasets
+    .filter(({ countryCode, url, lastModified }) => url
+      && (!files[countryCode] || !lastModified || files[countryCode].lastModified !== lastModified))
+    .sort((a, b) => Number(Boolean(files[a.countryCode])) - Number(Boolean(files[b.countryCode])));
+  const queue = due.slice(0, maxFiles);
+  const failed = new Set(datasets.filter(({ url }) => !url).map(({ countryCode }) => countryCode));
+  let downloaded = 0;
+  // The first 429 ends the downloads: the workers stop taking files instead
+  // of sending every remaining one into the limit.
   let rateLimited = null;
   await Promise.all(Array.from({ length: FETCH_CONCURRENCY }, async () => {
     while (queue.length > 0 && !rateLimited) {
-      const { countryCode, url } = queue.shift();
+      const { countryCode, url, lastModified } = queue.shift();
       try {
-        if (!url) throw new Error('no CSV resource');
-        rows.push(...parseIduCsv(await fetchCsv(url, () => rateLimited !== null)));
+        const rows = parseIduCsv(await fetchCsv(url, { stopped: () => rateLimited !== null, pace, request }));
+        files[countryCode] = { lastModified, events: cacheableEvents(normalizeEvents(rows, { nowMs }), nowMs) };
+        downloaded += 1;
       } catch (err) {
         if (err?.rateLimited) rateLimited ??= err;
-        missingCountries.push(countryCode);
-        console.warn(`  WARN: IDU ${countryCode} skipped: ${err?.message || err}`);
+        failed.add(countryCode);
+        console.warn(`  WARN: IDU ${countryCode} ${files[countryCode] ? 'kept from cache' : 'skipped'}: ${err?.message || err}`);
       }
     }
   }));
-  if (rateLimited) {
-    // runSeed retries the whole fetch, which would start every worker again.
-    throw nonRetryable(`IDU: HDX rate-limited the run (HTTP 429) after ${datasets.length - queue.length} of ${datasets.length} country files; stopped`);
-  }
-  if (missingCountries.length > MAX_MISSING_COUNTRIES) {
-    throw new Error(`IDU: ${missingCountries.length} of ${datasets.length} country files failed (${missingCountries.sort().join(', ')})`);
+  if (downloaded > 0) {
+    try {
+      await cache.write(files);
+    } catch (err) {
+      console.warn(`  WARN: IDU file cache write failed: ${err?.message || err}`);
+    }
   }
 
-  const allEvents = normalizeEvents(rows, { nowMs });
+  const missingCountries = datasets.map(({ countryCode }) => countryCode).filter((code) => !files[code]).sort();
+  const refreshed = `${downloaded} of ${due.length} changed files downloaded`;
+  if (missingCountries.length > MAX_MISSING_COUNTRIES) {
+    const pending = missingCountries.filter((code) => !failed.has(code)).length;
+    const progress = `${datasets.length - missingCountries.length} of ${datasets.length} countries cached`;
+    // runSeed retries the whole fetch, which would send the next files into the same limit.
+    if (rateLimited) throw nonRetryable(`IDU: HDX rate-limited the run (HTTP 429); ${refreshed}, ${progress}; the next run continues`);
+    if (pending > 0) throw nonRetryable(`IDU: filling the file cache, ${progress}; the next run continues`);
+    throw new Error(`IDU: ${missingCountries.length} of ${datasets.length} country files failed (${missingCountries.join(', ')})`);
+  }
+
+  const allEvents = Object.values(files).flatMap((file) => file.events)
+    .sort((a, b) => b.displacementDate.localeCompare(a.displacementDate) || b.figure - a.figure);
   const windowFrom = windowStart(nowMs, WINDOW_DAYS);
   const events = allEvents.filter((ev) => ev.displacementDate >= windowFrom);
   const countries = summarizeCountries(allEvents, { nowMs });
   const surges = countries.filter((c) => c.surge).map((c) => c.countryCode);
-  console.log(`  IDU: ${datasets.length} datasets, ${rows.length} rows, ${events.length} events in ${countries.length} countries since ${windowFrom}; surges: ${surges.join(', ') || 'none'}`);
+  console.log(`  IDU: ${datasets.length} datasets, ${refreshed}${rateLimited ? ' (HDX rate-limited the rest)' : ''}, ${events.length} events in ${countries.length} countries since ${windowFrom}; surges: ${surges.join(', ') || 'none'}`);
   return {
     source: 'IDMC Internal Displacement Updates (via HDX)',
     windowFrom,
-    missingCountries: missingCountries.sort(),
+    missingCountries,
     countries,
     events,
   };

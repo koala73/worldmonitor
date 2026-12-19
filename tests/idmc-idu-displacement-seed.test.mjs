@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { Readable } from 'node:stream';
 
 import {
   buildEvents,
@@ -7,13 +9,17 @@ import {
   normalizeEvents,
   contentMeta,
   fetchIduDisplacement,
+  MAX_FILES_PER_RUN,
+  seedOptions,
+  hdxHttpsRequest,
+  HDX_MIN_INTERVAL_MS,
   MAX_MISSING_COUNTRIES,
   MIN_COUNTRIES,
   parseIduCsv,
   summarizeCountries,
   validate,
 } from '../scripts/seed-idmc-idu-displacement.mjs';
-import { withRetry } from '../scripts/_seed-utils.mjs';
+import { resolveFetchDeadlineMs, withRetry } from '../scripts/_seed-utils.mjs';
 
 const NOW = Date.parse('2026-10-20T12:00:00Z');
 
@@ -257,14 +263,60 @@ describe('validate and contentMeta', () => {
   });
 });
 
+describe('hdxHttpsRequest', () => {
+  // A stand-in for node:https get that answers with the given status, headers and body.
+  function fakeGet(statusCode, headers, body, seen) {
+    return (url, options, onResponse) => {
+      seen.push({ url, options });
+      const response = Readable.from(body ? [Buffer.from(body)] : []);
+      response.statusCode = statusCode;
+      response.headers = headers;
+      queueMicrotask(() => onResponse(response));
+      return { on() { return this; } };
+    };
+  }
+
+  it('downloads with node:https on its own connection, since HDX answers fetch with 429', async () => {
+    const seen = [];
+    const resp = await hdxHttpsRequest('https://data.humdata.org/dl/sdn.csv', {
+      headers: { 'User-Agent': 'python-requests/2.32.3' },
+      signal: AbortSignal.timeout(1000),
+    }, fakeGet(200, { 'content-type': 'text/csv' }, 'id,country\n1,Sudan', seen));
+    assert.equal(resp.status, 200);
+    assert.equal(resp.headers.get('content-type'), 'text/csv');
+    assert.equal(await resp.text(), 'id,country\n1,Sudan');
+    assert.equal(seen[0].url, 'https://data.humdata.org/dl/sdn.csv');
+    assert.equal(seen[0].options.headers['User-Agent'], 'python-requests/2.32.3');
+    assert.equal(seen[0].options.agent, false);
+    assert.ok(seen[0].options.signal);
+  });
+
+  it('hands back a redirect unfollowed, so every hop is checked against the HDX hosts', async () => {
+    const resp = await hdxHttpsRequest('https://data.humdata.org/dl/sdn.csv', {}, fakeGet(302, { location: 'https://evil.example/x' }, '', []));
+    assert.equal(resp.status, 302);
+    assert.equal(resp.headers.get('location'), 'https://evil.example/x');
+  });
+});
+
 describe('fetchIduDisplacement', () => {
+  // The seeder downloads with node:https; these tests drive it through the fetch stub below.
+  const viaFetch = (url, init) => globalThis.fetch(url, init);
+  // An in-memory stand-in for the Redis file cache, so no test reaches Redis.
+  function memoryCache(initial = {}) {
+    const store = { files: structuredClone(initial), writes: 0 };
+    return {
+      store,
+      async read() { return structuredClone(store.files); },
+      async write(files) { store.files = structuredClone(files); store.writes += 1; },
+    };
+  }
   const originalFetch = globalThis.fetch;
   const originalWarn = console.warn;
   afterEach(() => { globalThis.fetch = originalFetch; console.warn = originalWarn; });
 
-  const pkg = (iso3, url = `https://data.humdata.org/dl/${iso3}.csv`) => ({
+  const pkg = (iso3, url = `https://data.humdata.org/dl/${iso3}.csv`, lastModified = '2026-10-19T08:00:00') => ({
     name: `${iso3}-idmc-idu-events`,
-    resources: url ? [{ format: 'CSV', url }] : [],
+    resources: url ? [{ format: 'CSV', url, last_modified: lastModified }] : [],
   });
 
   function stub(packages, files, { count = packages.length, search, headers = [] } = {}) {
@@ -292,7 +344,7 @@ describe('fetchIduDisplacement', () => {
         'https://data.humdata.org/dl/afg.csv': csv([row({ id: '9', iso3: 'AFG', country: 'Afghanistan' })]),
       },
     );
-    const data = await fetchIduDisplacement({ nowMs: NOW });
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() });
     const search = new URL(calls[0]);
     assert.equal(search.searchParams.get('fq'), 'organization:international-displacement-monitoring-centre-idmc');
     assert.ok(!calls.includes('https://data.humdata.org/dl/idp.csv'));
@@ -308,7 +360,7 @@ describe('fetchIduDisplacement', () => {
       ? new Response(csv([row()]))
       : new Response('{"error":"Blocked due to bot activity."}', { status: 406 }));
     stub([pkg('sdn')], { 'https://data.humdata.org/dl/sdn.csv': download }, { headers });
-    const data = await fetchIduDisplacement({ nowMs: NOW });
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() });
     assert.deepEqual(data.missingCountries, []);
     assert.equal(headers.length, 2);
     for (const h of headers) {
@@ -329,7 +381,7 @@ describe('fetchIduDisplacement', () => {
       headers,
       search: () => (bare() ? Response.json({ success: true, result: { count: 1, results: [pkg('sdn')] } }) : challenge()),
     });
-    const data = await fetchIduDisplacement({ nowMs: NOW });
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() });
     assert.deepEqual(data.countries.map((c) => c.countryCode), ['SDN']);
   });
 
@@ -337,13 +389,13 @@ describe('fetchIduDisplacement', () => {
     const calls = stub([], {}, {
       search: () => new Response(null, { status: 202, headers: { 'x-amzn-waf-action': 'challenge' } }),
     });
-    await assert.rejects(fetchIduDisplacement({ nowMs: NOW }), /HTTP 202 bot challenge/);
+    await assert.rejects(fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() }), /HTTP 202 bot challenge/);
     assert.equal(calls.length, 1);
   });
 
   it('fails when HDX truncates the dataset listing', async () => {
     stub([pkg('sdn')], {}, { count: 1001 });
-    await assert.rejects(fetchIduDisplacement({ nowMs: NOW }), /truncated: 1 of 1001/);
+    await assert.rejects(fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() }), /truncated: 1 of 1001/);
   });
 
   it(`skips up to ${MAX_MISSING_COUNTRIES} unreadable country files and reports them`, async () => {
@@ -355,7 +407,7 @@ describe('fetchIduDisplacement', () => {
         'https://data.humdata.org/dl/eth.csv': 'id,country\n1,Ethiopia',
       },
     );
-    const data = await fetchIduDisplacement({ nowMs: NOW });
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() });
     assert.deepEqual(data.missingCountries, ['AFG', 'ETH', 'YEM']);
     assert.equal(data.events.length, 1);
   });
@@ -363,7 +415,7 @@ describe('fetchIduDisplacement', () => {
   it('fails the run when more country files are unreadable than that', async () => {
     console.warn = () => {};
     stub([pkg('sdn', null), pkg('afg', null), pkg('eth', null), pkg('yem', null)], {});
-    await assert.rejects(fetchIduDisplacement({ nowMs: NOW }), /4 of 4 country files failed \(AFG, ETH, SDN, YEM\)/);
+    await assert.rejects(fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() }), /4 of 4 country files failed \(AFG, ETH, SDN, YEM\)/);
   });
 
   it('stops the whole run at the first 429 instead of retrying every country file into the limit', async () => {
@@ -375,7 +427,7 @@ describe('fetchIduDisplacement', () => {
       const limited = () => new Response('Too many requests', { status: 429 });
       const calls = stub(codes.map((c) => pkg(c)), Object.fromEntries(codes.map((c) => [`https://data.humdata.org/dl/${c}.csv`, limited])));
       // runSeed wraps the fetch in withRetry, so the run's own error must not be retried either.
-      await assert.rejects(withRetry(() => fetchIduDisplacement({ nowMs: NOW })), /HDX rate-limited the run \(HTTP 429\)/);
+      await assert.rejects(withRetry(() => fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() })), /HDX rate-limited the run \(HTTP 429\); 0 of 20 changed files downloaded, 0 of 20 countries cached/);
       assert.equal(calls.filter((url) => url.includes('package_search')).length, 1);
       const downloads = calls.filter((url) => !url.includes('package_search'));
       // Only the downloads already in flight when the first 429 lands: one per worker, none retried.
@@ -399,7 +451,8 @@ describe('fetchIduDisplacement', () => {
           setTimeout(() => resolve(new Response('upstream error', { status: 500 })), 5);
         }),
       });
-      await assert.rejects(fetchIduDisplacement({ nowMs: NOW }), /HDX rate-limited the run/);
+      const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() });
+      assert.deepEqual(data.missingCountries.sort(), ['AFG', 'SDN']);
       assert.equal(calls.filter((url) => url.endsWith('/afg.csv')).length, 1);
     } finally {
       if (previousDelay === undefined) delete process.env.WM_SEED_RETRY_DELAY_MS;
@@ -417,8 +470,102 @@ describe('fetchIduDisplacement', () => {
       }),
       [s3]: csv([row()]),
     });
-    await assert.rejects(fetchIduDisplacement({ nowMs: NOW }), /HDX rate-limited the run/);
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() });
+    assert.deepEqual(data.missingCountries.sort(), ['AFG', 'SDN']);
     assert.ok(!calls.includes(s3));
+  });
+
+  it('spaces its HDX requests under the documented 60-a-minute limit, but not the file-store hops', async () => {
+    const s3 = (c) => `https://s3.us-east-1.amazonaws.com/hdx-production-filestore/resources/r/${c}.csv?Signature=s`;
+    const times = [];
+    const codes = ['sdn', 'afg', 'eth'];
+    const files = {};
+    for (const c of codes) {
+      files[`https://data.humdata.org/dl/${c}.csv`] = () => { times.push(['hdx', Date.now()]); return redirect(s3(c))(); };
+      files[s3(c)] = () => { times.push(['s3', Date.now()]); return new Response(csv([row({ id: c, iso3: c.toUpperCase() })])); };
+    }
+    stub(codes.map((c) => pkg(c)), files);
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 60, request: viaFetch, cache: memoryCache() });
+    assert.equal(data.missingCountries.length, 0);
+    const hdx = times.filter(([host]) => host === 'hdx').map(([, t]) => t);
+    for (let i = 1; i < hdx.length; i++) assert.ok(hdx[i] - hdx[i - 1] >= 55, `HDX gap ${hdx[i] - hdx[i - 1]} ms`);
+    const firstS3 = times.find(([host]) => host === 's3')[1];
+    assert.ok(firstS3 - hdx[0] < 40, 'the file-store hop is not paced');
+  });
+
+  it('paces HDX at 40 requests a minute and leaves the run time to finish', async () => {
+    assert.ok(HDX_MIN_INTERVAL_MS >= 1500, `${HDX_MIN_INTERVAL_MS} ms`);
+    // The listing plus MAX_FILES_PER_RUN downloads, and a minute for the downloads still in flight.
+    const needed = (MAX_FILES_PER_RUN + 1) * HDX_MIN_INTERVAL_MS + 60_000;
+    const bundle = readFileSync(new URL('../scripts/seed-bundle-health.mjs', import.meta.url), 'utf8');
+    const sectionTimeoutMs = Number(bundle.match(/seed-idmc-idu-displacement\.mjs'[^\n]*timeoutMs: ([\d_]+)/)[1].replaceAll('_', ''));
+    // runSeed's default lock TTL applies when the seeder sets none.
+    const fetchDeadline = resolveFetchDeadlineMs({ lockTtlMs: seedOptions.lockTtlMs ?? 120_000, sectionTimeoutMs });
+    assert.ok(fetchDeadline >= needed, `fetch deadline ${fetchDeadline} ms < ${needed} ms`);
+  });
+
+  it('downloads at most MAX_FILES_PER_RUN files and fills a cold cache over several runs', async () => {
+    console.warn = () => {};
+    const codes = Array.from({ length: 7 }, (_, i) => `c${String.fromCharCode(97 + i)}a`);
+    const calls = stub(codes.map((c) => pkg(c)), Object.fromEntries(codes.map((c) => [`https://data.humdata.org/dl/${c}.csv`, csv([row({ id: c, iso3: c.toUpperCase() })])])));
+    const cache = memoryCache();
+    const run = () => fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache, maxFiles: 3 });
+    await assert.rejects(run(), /filling the file cache, 3 of 7 countries cached; the next run continues/);
+    // One country still missing is within the tolerance, so the second run publishes.
+    assert.deepEqual((await run()).missingCountries, ['CGA']);
+    const data = await run();
+    assert.equal(data.countries.length, 7);
+    assert.deepEqual(data.missingCountries, []);
+    assert.equal(calls.filter((url) => url.endsWith('.csv')).length, 7);
+  });
+
+  it('downloads only the files HDX changed since the cached copy', async () => {
+    const sdn = csv([row()]);
+    const afg = csv([row({ id: '9', iso3: 'AFG', country: 'Afghanistan' })]);
+    const cache = memoryCache();
+    stub([pkg('sdn'), pkg('afg')], { 'https://data.humdata.org/dl/sdn.csv': sdn, 'https://data.humdata.org/dl/afg.csv': afg });
+    await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache });
+    const calls = stub([pkg('sdn'), pkg('afg', undefined, '2026-10-20T09:00:00')], {
+      'https://data.humdata.org/dl/sdn.csv': sdn,
+      'https://data.humdata.org/dl/afg.csv': csv([row({ id: '9', iso3: 'AFG', country: 'Afghanistan', figure: '700' })]),
+    });
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache });
+    assert.deepEqual(calls.filter((url) => url.endsWith('.csv')), ['https://data.humdata.org/dl/afg.csv']);
+    assert.equal(data.countries.find((c) => c.countryCode === 'AFG').displaced30d, 700);
+    assert.equal(data.countries.find((c) => c.countryCode === 'SDN').displaced30d, 813);
+    assert.equal(cache.store.files.AFG.lastModified, '2026-10-20T09:00:00');
+  });
+
+  it('keeps a cached country when its changed file cannot be downloaded', async () => {
+    console.warn = () => {};
+    const cache = memoryCache();
+    stub([pkg('sdn')], { 'https://data.humdata.org/dl/sdn.csv': csv([row()]) });
+    await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache });
+    stub([pkg('sdn', undefined, '2026-10-20T09:00:00')], { 'https://data.humdata.org/dl/sdn.csv': () => new Response('Too many requests', { status: 429 }) });
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache });
+    assert.equal(data.events.length, 1);
+    assert.deepEqual(data.missingCountries, []);
+    assert.equal(cache.store.files.SDN.lastModified, '2026-10-19T08:00:00');
+  });
+
+  it('keeps only the cached events a later run can still count', async () => {
+    const cache = memoryCache();
+    stub([pkg('sdn')], {
+      'https://data.humdata.org/dl/sdn.csv': csv([
+        row({ id: 'recent' }),
+        row({ id: 'old', displacement_date: '2025-01-05', created_at: '2025-02-01' }),
+        row({ id: 'old-but-new', displacement_date: '2025-01-05', created_at: '2026-10-19' }),
+      ]),
+    });
+    await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache });
+    assert.deepEqual(cache.store.files.SDN.events.map((ev) => ev.id).sort(), ['old-but-new', 'recent']);
+  });
+
+  it('fails the run when the cache cannot be read, before asking HDX for anything', async () => {
+    const calls = stub([pkg('sdn')], { 'https://data.humdata.org/dl/sdn.csv': csv([row()]) });
+    const cache = { async read() { throw new Error('Upstash HTTP 503'); }, async write() {} };
+    await assert.rejects(fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache }), /Upstash HTTP 503/);
+    assert.equal(calls.length, 0);
   });
 
   it('follows the download redirect to the HDX file store', async () => {
@@ -427,7 +574,7 @@ describe('fetchIduDisplacement', () => {
       'https://data.humdata.org/dl/sdn.csv': redirect(s3),
       [s3]: csv([row()]),
     });
-    const data = await fetchIduDisplacement({ nowMs: NOW });
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() });
     assert.equal(data.events.length, 1);
     assert.ok(calls.includes(s3));
   });
@@ -437,7 +584,7 @@ describe('fetchIduDisplacement', () => {
     const calls = stub([pkg('sdn'), pkg('afg', 'http://169.254.169.254/latest/meta-data/')], {
       'https://data.humdata.org/dl/sdn.csv': redirect('http://10.0.0.5/internal'),
     });
-    const data = await fetchIduDisplacement({ nowMs: NOW });
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() });
     assert.deepEqual(data.missingCountries, ['AFG', 'SDN']);
     assert.ok(calls.every((url) => url.startsWith('https://data.humdata.org/')), calls.join(' '));
   });
@@ -450,7 +597,7 @@ describe('fetchIduDisplacement', () => {
         { format: 'CSV', url: 'https://data.humdata.org/dl/sdn.csv' },
       ],
     }], { 'https://data.humdata.org/dl/sdn.csv': csv([row()]) });
-    const data = await fetchIduDisplacement({ nowMs: NOW });
+    const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() });
     assert.deepEqual(data.missingCountries, []);
     assert.equal(data.events.length, 1);
   });
@@ -473,7 +620,7 @@ describe('fetchIduDisplacement', () => {
           }));
         },
       });
-      const data = await fetchIduDisplacement({ nowMs: NOW });
+      const data = await fetchIduDisplacement({ nowMs: NOW, minIntervalMs: 0, request: viaFetch, cache: memoryCache() });
       assert.equal(attempts, 2);
       assert.equal(data.events.length, 1);
       assert.deepEqual(data.missingCountries, []);
