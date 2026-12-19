@@ -14,7 +14,9 @@
  * The keyless checks read the listing and each model's /endpoints: the model
  * must be listed at zero price, not expire within EXPIRY_WARNING_DAYS, and keep
  * a zero-price endpoint whose provider OPENROUTER_PROVIDER_ROUTING does not
- * ignore. A listed model can still refuse calls (inkling:free answered 403
+ * ignore. When every such endpoint reports a degraded (negative) status, the
+ * endpoint check passes only if a real completion returns content, which needs
+ * the key (see endpointProblem). A listed model can still refuse calls (inkling:free answered 403
  * while listed) or accept a request and return empty assistant content, which
  * only the keyed completion check can see.
  */
@@ -57,15 +59,41 @@ function listingProblems(model, entry, now) {
   return problems;
 }
 
-/** Endpoints production can reach: zero price, not down, provider not ignored. */
-function usableEndpoints(endpoints, ignoredProviders) {
+/** Endpoints production can be routed to: zero price, provider not ignored. */
+function freeEndpoints(endpoints, ignoredProviders) {
   return (endpoints || []).filter((endpoint) => {
     const providerSlug = String(endpoint.tag || '').split('/')[0];
     return Number(endpoint.pricing?.prompt) === 0
       && Number(endpoint.pricing?.completion) === 0
-      && Number(endpoint.status ?? 0) >= 0
       && !ignoredProviders.includes(providerSlug);
   });
+}
+
+/**
+ * Why a model has no free endpoint production can rely on, or null when it has one.
+ *
+ * OpenRouter does not document the endpoint `status` field. Values below 0 track
+ * low recent uptime: on 2026-12-19 three free endpoints reported -5 at 0-52%
+ * 30-minute uptime, and nemotron-3.5-super-vl:free answered 14 of 14
+ * production-shape calls while its only endpoint reported -5. A negative status
+ * is therefore a degradation signal, not proof the endpoint is down.
+ *
+ * A model whose free endpoints are all degraded passes only when a real
+ * completion returned content (`answered === true`). Without a key
+ * (`answered === undefined`) it still fails: nothing else can tell a degraded
+ * endpoint from a dead one.
+ */
+function endpointProblem(model, endpoints, ignoredProviders, answered) {
+  const free = freeEndpoints(endpoints, ignoredProviders);
+  if (free.length === 0) {
+    return `${model} has no zero-price endpoint outside OPENROUTER_PROVIDER_ROUTING.ignore`;
+  }
+  if (free.some((endpoint) => Number(endpoint.status ?? 0) >= 0) || answered === true) return null;
+  const statuses = free.map((endpoint) => endpoint.status).join(', ');
+  const unconfirmed = answered === false
+    ? 'no real completion returned content'
+    : 'no OPENROUTER_API_KEY was set to confirm it with a real completion';
+  return `${model}'s only zero-price endpoints report a degraded status (${statuses}) and ${unconfirmed}`;
 }
 
 /**
@@ -85,6 +113,49 @@ function completionRefused(status) {
 function completionContentUsable(body) {
   const content = body?.choices?.[0]?.message?.content;
   return typeof content === 'string' && content.trim().length > 0;
+}
+
+/**
+ * One production-shape completion. Returns the HTTP status and parsed body.
+ * Production's request shape, so a routing or data-policy refusal shows up here
+ * the way it would in the seeders.
+ */
+async function requestCompletion(model) {
+  const response = await fetch(`${OPENROUTER_API}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      ...HEADERS,
+      Authorization: `Bearer ${API_KEY}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': 'https://worldmonitor.app',
+      'X-Title': 'World Monitor',
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: 'user', content: 'Reply with the word ok.' }],
+      max_tokens: 1,
+      reasoning: { enabled: false },
+      provider: OPENROUTER_PROVIDER_ROUTING,
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  return { status: response.status, body: await response.json().catch(() => ({})) };
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Whether any of a few completions returned content, to confirm a degraded
+ * endpoint still serves. A throw, a non-2xx status, or empty content counts as
+ * a failed attempt. `request` and `wait` are injectable for the fixture cases.
+ */
+async function answersCompletion(model, { attempts = 3, request = requestCompletion, wait = delay } = {}) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) await wait(2_000);
+    const { status, body } = await request(model).catch(() => ({ status: 0, body: {} }));
+    if (status >= 200 && status < 300 && completionContentUsable(body)) return true;
+  }
+  return false;
 }
 
 async function fetchJson(url, init = {}) {
@@ -118,14 +189,54 @@ describe('OpenRouter free chain policy', () => {
     assert.deepEqual(listingProblems('a/b:free', { ...free, expiration_date: '2026-12-31' }, now), []);
   });
 
-  it('counts only zero-price, healthy endpoints from providers production does not ignore', () => {
+  it('counts only zero-price endpoints from providers production does not ignore', () => {
     const endpoint = { tag: 'nvidia', status: 0, pricing: { prompt: '0', completion: '0' } };
     const ignored = ['novita', 'deepseek'];
-    assert.equal(usableEndpoints([endpoint], ignored).length, 1);
-    assert.equal(usableEndpoints([{ ...endpoint, tag: 'novita/fp8' }], ignored).length, 0);
-    assert.equal(usableEndpoints([{ ...endpoint, status: -2 }], ignored).length, 0);
-    assert.equal(usableEndpoints([{ ...endpoint, pricing: { prompt: '0.2', completion: '0' } }], ignored).length, 0);
-    assert.equal(usableEndpoints(undefined, ignored).length, 0);
+    assert.equal(endpointProblem('a/b:free', [endpoint], ignored), null);
+    assert.match(endpointProblem('a/b:free', [{ ...endpoint, tag: 'novita/fp8' }], ignored), /no zero-price endpoint/);
+    assert.match(endpointProblem('a/b:free', [{ ...endpoint, pricing: { prompt: '0.2', completion: '0' } }], ignored), /no zero-price endpoint/);
+    assert.match(endpointProblem('a/b:free', undefined, ignored), /no zero-price endpoint/);
+    // A degraded endpoint from an ignored provider is still no endpoint at all,
+    // even when a completion answered (it was served by someone else).
+    assert.match(endpointProblem('a/b:free', [{ ...endpoint, tag: 'novita', status: -5 }], ignored, true), /no zero-price endpoint/);
+  });
+
+  it('accepts a degraded-only endpoint only when a real completion returned content', () => {
+    // 2026-12-19: nvidia/nemotron-3.5-super-vl:free reported status -5 with 0%
+    // 30-minute uptime while it answered 14 of 14 production-shape calls.
+    const degraded = { tag: 'nvidia', status: -5, pricing: { prompt: '0', completion: '0' } };
+    assert.equal(endpointProblem('a/b:free', [degraded], [], true), null);
+    assert.match(endpointProblem('a/b:free', [degraded], [], false), /degraded status \(-5\).*no real completion returned content/);
+    assert.match(endpointProblem('a/b:free', [degraded], [], undefined), /degraded status \(-5\).*OPENROUTER_API_KEY/);
+    // One healthy endpoint is enough without a completion.
+    assert.equal(endpointProblem('a/b:free', [degraded, { ...degraded, tag: 'other', status: 0 }], []), null);
+    // A missing status counts as healthy, as before.
+    assert.equal(endpointProblem('a/b:free', [{ ...degraded, status: undefined }], []), null);
+  });
+
+  it('retries a degraded-endpoint confirmation until a completion returns content', async () => {
+    const run = async (replies) => {
+      const calls = [];
+      const waits = [];
+      const answered = await answersCompletion('a/b:free', {
+        request: async (model) => {
+          calls.push(model);
+          const reply = replies[calls.length - 1];
+          if (reply instanceof Error) throw reply;
+          return reply;
+        },
+        wait: async (ms) => { waits.push(ms); },
+      });
+      return { answered, calls: calls.length, waits };
+    };
+    const ok = { status: 200, body: { choices: [{ message: { content: 'ok' } }] } };
+    const empty = { status: 200, body: { choices: [{ message: { content: ' ' } }] } };
+    const limited = { status: 429, body: {} };
+
+    assert.deepEqual(await run([ok]), { answered: true, calls: 1, waits: [] });
+    assert.deepEqual(await run([limited, ok]), { answered: true, calls: 2, waits: [2_000] });
+    assert.deepEqual(await run([new Error('timeout'), empty, ok]), { answered: true, calls: 3, waits: [2_000, 2_000] });
+    assert.deepEqual(await run([limited, empty, new Error('timeout'), ok]), { answered: false, calls: 3, waits: [2_000, 2_000] });
   });
 
   it('fails a completion only when the model is gone or refused', () => {
@@ -154,14 +265,22 @@ describe(`OpenRouter free models live listing (${LIVE ? 'ENABLED' : 'SKIPPED - s
     assert.deepEqual(problems, [], `${problems.join('; ')}. ${REPLACE_HINT}`);
   });
 
-  it('keeps a usable free endpoint for every free-chain model', { timeout: 60_000 }, async () => {
-    const problems = [];
-    for (const model of FREE_CHAIN) {
+  it('keeps a usable free endpoint for every free-chain model', { timeout: 200_000 }, async () => {
+    const ignored = OPENROUTER_PROVIDER_ROUTING.ignore;
+    // Models run in parallel so the worst case (a 30 s listing fetch plus three
+    // 30 s completions and two 2 s waits, about 124 s) fits the timeout once,
+    // not once per model.
+    const results = await Promise.all(FREE_CHAIN.map(async (model) => {
       const { data } = await fetchJson(`${OPENROUTER_API}/models/${model}/endpoints`, { headers: HEADERS });
-      if (usableEndpoints(data?.endpoints, OPENROUTER_PROVIDER_ROUTING.ignore).length === 0) {
-        problems.push(`${model} has no zero-price, healthy endpoint outside OPENROUTER_PROVIDER_ROUTING.ignore`);
+      const problem = endpointProblem(model, data?.endpoints, ignored);
+      // Every free endpoint is degraded: only a real completion can tell
+      // degraded from dead, and only when the key is set.
+      if (problem && API_KEY && freeEndpoints(data?.endpoints, ignored).length > 0) {
+        return endpointProblem(model, data?.endpoints, ignored, await answersCompletion(model));
       }
-    }
+      return problem;
+    }));
+    const problems = results.filter(Boolean);
     assert.deepEqual(problems, [], `${problems.join('; ')}. ${REPLACE_HINT}`);
   });
 });
@@ -170,38 +289,15 @@ describe(`OpenRouter free models live completion (${LIVE && API_KEY ? 'ENABLED' 
   it('answers a real completion from every free-chain model', { timeout: 90_000 }, async () => {
     const problems = [];
     for (const model of FREE_CHAIN) {
-      const response = await fetch(`${OPENROUTER_API}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          ...HEADERS,
-          Authorization: `Bearer ${API_KEY}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://worldmonitor.app',
-          'X-Title': 'World Monitor',
-        },
-        // Production's request shape, so a routing or data-policy refusal
-        // shows up here the way it would in the seeders.
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: 'Reply with the word ok.' }],
-          max_tokens: 1,
-          reasoning: { enabled: false },
-          provider: OPENROUTER_PROVIDER_ROUTING,
-        }),
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (completionRefused(response.status)) {
+      const { status, body } = await requestCompletion(model);
+      if (completionRefused(status)) {
         // Only the message: the error body also carries the account's user_id,
         // which must not land in public Actions logs.
-        const body = await response.json().catch(() => ({}));
-        problems.push(`${model} refused a completion with HTTP ${response.status}: ${String(body?.error?.message || '').slice(0, 200)}`);
+        problems.push(`${model} refused a completion with HTTP ${status}: ${String(body?.error?.message || '').slice(0, 200)}`);
         continue;
       }
-      if (response.status >= 200 && response.status < 300) {
-        const body = await response.json().catch(() => ({}));
-        if (!completionContentUsable(body)) {
-          problems.push(`${model} returned HTTP ${response.status} with empty assistant content`);
-        }
+      if (status >= 200 && status < 300 && !completionContentUsable(body)) {
+        problems.push(`${model} returned HTTP ${status} with empty assistant content`);
       }
     }
     assert.deepEqual(problems, [], `${problems.join('; ')}. ${REPLACE_HINT}`);
