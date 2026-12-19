@@ -2263,13 +2263,17 @@ export function trackMissionSelected(missionId: string, source: 'user' | 'agent'
   });
 }
 
+export type PreviewArm = 'historical' | 'illustrative';
+
 function trackProPreviewEvent(
   event: 'pro-preview-invitation' | 'pro-preview-signin' | 'pro-preview-viewed' | 'pro-preview-cta' | 'pro-preview-dismissed' | 'mission-returned-after-purchase',
   missionId: string,
   panelKey: string,
+  arm?: PreviewArm,
 ): void {
   track(event, {
     ...missionFunnelFields(),
+    ...(arm && { previewArm: arm }),
     missionId: bucketMissionIdForAnalytics(missionId),
     panelKey: bucketPanelKeyForAnalytics(panelKey),
   });
@@ -2355,16 +2359,16 @@ export function trackProPreviewSignIn(missionId: string, panelKey: string): void
   trackProPreviewEvent('pro-preview-signin', missionId, panelKey);
 }
 
-export function trackProPreviewViewed(missionId: string, panelKey: string): void {
-  trackPreviewExposure('pro-preview-viewed', missionId, panelKey);
+export function trackProPreviewViewed(missionId: string, panelKey: string, arm?: PreviewArm): void {
+  trackPreviewExposure('pro-preview-viewed', missionId, panelKey, arm);
 }
 
-function trackPreviewExposure(event: 'pro-preview-viewed' | 'pro-preview-invitation', missionId: string, panelKey: string): void {
+function trackPreviewExposure(event: 'pro-preview-viewed' | 'pro-preview-invitation', missionId: string, panelKey: string, arm?: PreviewArm): void {
   if (isAgentPanelViewSuppressed(panelKey)) return;
   const id = `${event === 'pro-preview-invitation' ? 'invite:' : ''}${bucketMissionIdForAnalytics(missionId)}:${bucketPanelKeyForAnalytics(panelKey)}`;
   if (hasTrackedProPreviewViewed(id)) return;
   rememberProPreviewViewed(id);
-  trackProPreviewEvent(event, missionId, panelKey);
+  trackProPreviewEvent(event, missionId, panelKey, arm);
 }
 
 export function trackProPreviewCta(missionId: string, panelKey: string): void {

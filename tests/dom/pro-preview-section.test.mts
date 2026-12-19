@@ -172,7 +172,7 @@ describe('gating branches', () => {
     el.querySelector<HTMLButtonElement>('.pro-preview__cta')!.click();
     expect(analytics.trackProPreviewSignIn).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel');
     expect(analytics.trackProPreviewCta).not.toHaveBeenCalled();
-    expect(analytics.trackProPreviewViewed).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel');
+    expect(analytics.trackProPreviewViewed).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel', undefined);
   });
 
   it('settled free gets sample, copy, and an Upgrade CTA with no consent line (viewed once)', () => {
@@ -293,5 +293,21 @@ it('identifies the historical examples and links to their public sources', async
     const source = sample.querySelector('a')!;
     expect(new URL(source.href).hostname).toBe(host);
     expect(source.closest('[aria-hidden="true"]')).toBeNull();
+  }
+});
+
+it('keeps placement fixed while comparing the old sample with a dated example for free accounts', async () => {
+  const { resolveMissionPreview } = await import('@/services/mission-preview-registry');
+  const spec = resolveMissionPreview('macro-market-watch', 'macro-signals')!;
+  for (const [id, arm] of [['user1', 'illustrative'], ['user2', 'historical']] as const) {
+    state.auth.user = { id };
+    const section = new ProPreviewSection(spec);
+    const el = section.getElement();
+    expect(el.querySelector('summary')?.textContent).toContain('Macro signals');
+    el.querySelector('summary')!.click();
+    intersectAll();
+    expect(el.textContent).toContain(arm === 'historical' ? '18 Sep 2024' : 'Global M2');
+    expect(analytics.trackProPreviewViewed).toHaveBeenLastCalledWith(spec.missionId, spec.panelKey, arm);
+    section.destroy();
   }
 });

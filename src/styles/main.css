@@ -32462,7 +32462,6 @@ body.map-width-resizing {
   color: #e8e8e8;
 }
 
-/* Mission Pro preview (plan U4/U5) — sits above free content. */
 .pro-preview {
   margin: 0 0 6px;
   border: 1px solid var(--border-color, #2a3542);
@@ -32477,14 +32476,14 @@ body.map-width-resizing {
   gap: 8px;
   padding: 7px 10px;
   cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-strong);
   background: var(--bg-secondary);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 .pro-preview__summary::-webkit-details-marker { display: none; }
 .pro-preview__summary:hover { background: var(--bg-hover); }
-.pro-preview__hint { margin-inline-start: auto; color: var(--text-dim); font-size: 11px; }
+.pro-preview__hint { margin-inline-start: auto; color: var(--text-dim); font-size: var(--fs-sm); }
 .pro-preview__hint::after { content: ' ▾'; }
 .pro-preview details[open] .pro-preview__hint::after { content: ' ▴'; }
 .pro-preview__body { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; }

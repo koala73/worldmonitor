@@ -435,7 +435,6 @@ async function evaluateRecovery(
   // Marketing mail: every suppression reason blocks it, unsubscribes included.
   if (await findEmailSuppression(ctx, email)) return skip("suppressed");
 
-  // Stable 50/50 split across episodes. Even shards keep the annual offer.
   const resumeMonthly = step === "d2" && chosen.planKey === "pro_monthly" &&
     userIdToShard(`checkout-recovery-d2:${userId}`) % 2 === 1;
   const offered = step === "d2" && !resumeMonthly ? annualPlanFor(chosen) : chosen;
@@ -1056,8 +1055,9 @@ export const previewCheckoutRecovery = internalQuery({
       // `already_handled` or `episode_cap` without cancelling the follow-up.
       const sent = await latestSentD1(ctx, userId);
       const sentAt = sent?.sentAt;
+      let second: RecoveryVerdict | undefined;
       if (sent && sentAt !== undefined && now - sentAt <= CHECKOUT_RECOVERY_D2_MAX_AGE_MS) {
-        const second = await evaluateRecovery(ctx, {
+        second = await evaluateRecovery(ctx, {
           userId,
           step: "d2",
           now,
@@ -1071,12 +1071,8 @@ export const previewCheckoutRecovery = internalQuery({
         row.hoursAgo = hoursSince(sent.episodeAt);
         row.d2 = waiting ? "waiting" : second.ok ? "would_send" : second.reason;
         row.d2Basis = "sent_d1";
-        if (second.ok) {
-          row.d2Payment = second.paymentState;
-          row.d2Offer = second.offeredPlanKey;
-        }
       } else if (first.ok && now - first.episodeAt >= CHECKOUT_RECOVERY_D2_DELAY_MS) {
-        const second = await evaluateRecovery(ctx, {
+        second = await evaluateRecovery(ctx, {
           userId,
           step: "d2",
           now,
@@ -1086,10 +1082,10 @@ export const previewCheckoutRecovery = internalQuery({
         count(d2Projected, second);
         row.d2 = second.ok ? "would_send" : second.reason;
         row.d2Basis = "projected";
-        if (second.ok) {
-          row.d2Payment = second.paymentState;
-          row.d2Offer = second.offeredPlanKey;
-        }
+      }
+      if (second?.ok) {
+        row.d2Payment = second.paymentState;
+        row.d2Offer = second.offeredPlanKey;
       }
       rows.push(row);
     }
