@@ -706,18 +706,17 @@ describe('background refresh slots (#12439)', () => {
   const { withRefreshSlot, FEED_REFRESH_CONCURRENCY } = __testing__;
   const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-  // Slots belong to a request: pass its ctx to fill that request's slots.
-  function fillSlots(ctx?: object) {
+  function fillSlots() {
     const releases: Array<() => void> = [];
-    let running: Array<Promise<void | undefined>> = [];
-    const fill = () => {
-      running = Array.from({ length: FEED_REFRESH_CONCURRENCY }, () =>
-        withRefreshSlot(() => new Promise<void>((resolve) => releases.push(resolve))));
-    };
-    // The scope runner calls fill synchronously, so the slots are taken on return.
-    if (ctx) void runWithUsageScope({ ctx, requestId: 'fill', customerId: null, route: 'digest', tier: 0 } as never, async () => fill());
-    else fill();
+    const running = Array.from({ length: FEED_REFRESH_CONCURRENCY }, () =>
+      withRefreshSlot(() => new Promise<void>((resolve) => releases.push(resolve))));
     return { releases, running };
+  }
+
+  // Slots belong to a request: this fills the slots of the request that owns ctx.
+  async function fillRequestSlots(ctx: object) {
+    return runWithUsageScope({ ctx, requestId: 'fill', customerId: null, route: 'digest', tier: 0 } as never,
+      async () => fillSlots());
   }
 
   it('serves overlapping builds without registering a second queued refresh and allows retry after failure', async t => {
@@ -780,7 +779,7 @@ describe('background refresh slots (#12439)', () => {
       seed(await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 }));
       const tasks: Promise<unknown>[] = [];
       const ctx = new DigestLifecycle({ waitUntil(p) { tasks.push(p); } });
-      const { releases, running } = fillSlots(ctx);
+      const { releases, running } = await fillRequestSlots(ctx);
       try {
         await runWithUsageScope({ ctx, requestId: ctx.lifecycleId, customerId: null, route: 'digest', tier: 0 },
           () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
@@ -835,7 +834,7 @@ describe('background refresh slots (#12439)', () => {
     const ctx = { waitUntil(p: Promise<unknown>) { tasks.push(p); } };
     const build = () => runWithUsageScope({ ctx, requestId: 'test', customerId: null, route: 'digest', tier: 0 },
       () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
-    const { releases, running } = fillSlots(ctx);
+    const { releases, running } = await fillRequestSlots(ctx);
     try {
       await build();
       now += 60_001;
@@ -958,7 +957,7 @@ describe('background refresh slots (#12439)', () => {
     // sent. The worker then paused and both requests ran into the 300 s limit.
     const scope = () => ({ ctx: new DigestLifecycle({ waitUntil() {} }), requestId: 'r', customerId: null, route: 'digest', tier: 0 });
     const first = scope();
-    const { releases, running } = fillSlots(first.ctx);
+    const { releases, running } = await fillRequestSlots(first.ctx);
     let started = 0;
     const second = runWithUsageScope(scope(), () => withRefreshSlot(async () => { started += 1; }));
     try {
@@ -1065,7 +1064,7 @@ describe('background refresh slots (#12439)', () => {
     it('holds another request on the worker to the build cap without waking its waiters', async () => {
       const scope = (ctx: object) => ({ ctx, requestId: 'r', customerId: null, route: 'digest', tier: 0 }) as never;
       const draining = new DigestLifecycle({ waitUntil() {} });
-      const { releases, running } = fillSlots(draining);
+      const { releases, running } = await fillRequestSlots(draining);
       let started = 0;
       const queued = Array.from({ length: 2 }, () =>
         runWithUsageScope(scope(draining), () => withRefreshSlot(async () => { started += 1; })));
