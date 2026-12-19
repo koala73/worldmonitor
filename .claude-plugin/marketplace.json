@@ -1,0 +1,18 @@
+{
+  "name": "worldmonitor",
+  "owner": {
+    "name": "World Monitor",
+    "email": "support@worldmonitor.app"
+  },
+  "metadata": {
+    "description": "World Monitor agent skills and hosted MCP connector for source-backed global intelligence."
+  },
+  "plugins": [
+    {
+      "name": "worldmonitor",
+      "source": "./claude-plugin",
+      "description": "Source-backed world briefs, country risk, conflict, maritime chokepoints, hazards and market snapshots via the World Monitor MCP server.",
+      "category": "data"
+    }
+  ]
+}
