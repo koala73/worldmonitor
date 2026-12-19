@@ -588,12 +588,14 @@ function createXPostBudget(options = {}) {
         // the retry was refused here. X was never called, so settle it at zero:
         // that refunds the posts and drops the in-flight receipt lock. Without a
         // committed reservation SETTLE writes nothing. Best effort (#12702).
-        await settle({
+        const released = await settle({
           id: reservationId,
           reservedPosts: requestedPosts,
           period,
           ...(hasReceipt ? { receiptKey: keys.receiptKey, inflightKey: keys.inflightKey } : {}),
-        }, 0, null, { discardReceipt: true }).catch(() => {});
+        }, 0, null, { discardReceipt: true }).catch(() => null);
+        // Report the counters after the refund, not the ones read before it.
+        if (released?.settled) return { allowed: false, reason, status: released.status };
       }
       return { allowed: false, reason, status };
     }

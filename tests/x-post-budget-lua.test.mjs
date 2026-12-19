@@ -1016,6 +1016,8 @@ describe('X Post budget key scope', () => {
       const refused = await budget.reserve(read);
       assert.equal(refused.allowed, false);
       assert.equal(refused.reason, 'source_window_expired');
+      assert.equal(refused.status.dailyUsed, 0, 'the returned status reflects the refund');
+      assert.equal(refused.status.monthlyUsed, 0, 'the returned status reflects the refund');
       assert.equal(redis.store.get(DAY_KEY), '0', 'the day counter keeps no posts for a read that never ran');
       assert.equal(redis.store.get(MONTH_KEY), '0', 'the month counter keeps no posts for a read that never ran');
       const leftLocks = [...redis.store.keys()].filter(key => key.includes(':receipt-inflight:'));
