@@ -321,8 +321,11 @@ function writeStepSummary(summaryPath, report) {
     `- Window: \`${report.window?.from}\` .. \`${report.window?.to}\``,
     `- Overall: **${report.totalErrors}/${report.totalCalls}** errors (**${overallPct}%**)`,
     `- Qualifying alerts: **${report.alerts.length}**`,
-    '',
   ];
+  if (report.deadLegWindow && report.alerts.some((a) => a.scope === 'dead-leg')) {
+    lines.push(`- Dead-leg window (${report.options.deadLegWindowHours}h): \`${report.deadLegWindow.from}\` .. \`${report.deadLegWindow.to}\``);
+  }
+  lines.push('');
   if (report.alerts.length > 0) {
     lines.push('### Failing Scopes', '', '| Scope | Provider | Model | Stage | Errors / Total | Rate | Breakdown |', '|---|---|---|---|---|---|---|');
     for (const a of report.alerts) {
@@ -557,6 +560,7 @@ export async function runLlmErrorMonitor({
 
   const report = evaluateLlmErrors({ rows, window, options });
   report.alerts.push(...evaluateDeadLegs({ rows: deadLegRows, window: deadLegWindow, options, priorAlerts: report.alerts }));
+  report.deadLegWindow = deadLegWindow;
   try {
     writeStepSummary(summaryPath, report);
   } catch (err) {

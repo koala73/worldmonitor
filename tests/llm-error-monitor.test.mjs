@@ -250,10 +250,22 @@ describe('runLlmErrorMonitor', () => {
     };
     const quietLog = { log: () => {}, error: () => {}, warn: () => {} };
 
-    const dead = await runLlmErrorMonitor({
-      token: 'axiom-test-token', now, log: quietLog, summaryPath: '',
-      botToken: '123:abc', chatId: '42', fetchImpl: fetchFor(0),
-    });
+    const summaryDir = mkdtempSync(join(tmpdir(), 'llm-dead-leg-'));
+    const summaryPath = join(summaryDir, 'summary.md');
+    let dead;
+    let summaryMd;
+    try {
+      dead = await runLlmErrorMonitor({
+        token: 'axiom-test-token', now, log: quietLog, summaryPath,
+        botToken: '123:abc', chatId: '42', fetchImpl: fetchFor(0),
+      });
+      summaryMd = readFileSync(summaryPath, 'utf8');
+    } finally {
+      rmSync(summaryDir, { recursive: true, force: true });
+    }
+    // The step summary's heading names the 4h window; dead-leg rows need their own.
+    assert.match(summaryMd, /\| dead-leg \| `openrouter-free` \| `google\/gemma-4-26b-a4b-it:free` \|/);
+    assert.match(summaryMd, new RegExp(`Dead-leg window \\(168h\\): \`${new Date(now - 168 * 3_600_000).toISOString()}\``));
     assert.equal(dead.ok, false);
     assert.equal(dead.reason, 'threshold-exceeded');
     const deadAlerts = dead.report.alerts.filter((a) => a.scope === 'dead-leg');
