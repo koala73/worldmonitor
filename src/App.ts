@@ -1537,7 +1537,9 @@ export class App {
       // list that names one was seeded from a later catalog and holds user choices that the
       // migrations below must not reset, even if their markers are rejected again.
       const lacksBaseMarker = !needsSourceSeed && !safeStorageGet(baseKey);
-      const unmarkedSources = new Set(lacksBaseMarker ? loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []) : []);
+      const unmarkedList = lacksBaseMarker ? loadFromStorage<unknown>(STORAGE_KEYS.disabledFeeds, null) : null;
+      // Settings import does not check the shape of a stored value, so it may not be a list.
+      const unmarkedSources = new Set<string>(Array.isArray(unmarkedList) ? unmarkedList : []);
       const settledMigrations = new Set<string>();
       if (lacksBaseMarker && (safeStorageGet('worldmonitor-country-coverage-optin-v1') !== null
         || COUNTRY_COVERAGE_OPT_IN_SOURCES.some(name => unmarkedSources.has(name)))) {
@@ -1549,9 +1551,11 @@ export class App {
         if (PUBLISHER_DIRECT_OPT_IN_SOURCES.some(name => unmarkedSources.has(name))) {
           settledMigrations.add('worldmonitor-publisher-direct-optin-v1');
         }
+        // The boost enables all of its sources at once, so most of them being enabled means it ran.
+        // Going by one source would let a single manual choice pass for the boost, or undo it.
         const boosted = getLocaleBoostedSources(userLang);
-        if (userLang !== 'en'
-          && computeDefaultDisabledSources().some(name => boosted.has(name) && !unmarkedSources.has(name))) {
+        const boostOnly = userLang === 'en' ? [] : computeDefaultDisabledSources().filter(name => boosted.has(name));
+        if (boostOnly.filter(name => !unmarkedSources.has(name)).length > boostOnly.length / 2) {
           settledMigrations.add(`worldmonitor-locale-boost-${userLang}`);
         }
       }

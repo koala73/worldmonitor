@@ -64,7 +64,9 @@ function boot(store: Map<string, string>, lang: string, rejects: (key: string) =
     STORAGE_KEYS: { disabledFeeds: LIST },
     console: { log() {}, warn() {} },
     localStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: set },
-    loadFromStorage: (key: string, fallback: unknown) => (store.has(key) ? JSON.parse(store.get(key)!) : fallback),
+    loadFromStorage: (key: string, fallback: unknown) => {
+      try { return store.has(key) ? JSON.parse(store.get(key)!) : fallback; } catch { return fallback; }
+    },
     saveToStorage: (key: string, value: unknown) => attempt(() => set(key, JSON.stringify(value))),
     safeStorageGet: (key: string) => store.get(key) ?? null,
     safeStorageSet: (key: string, value: string) => { attempt(() => set(key, value)); },
@@ -187,6 +189,24 @@ describe('fresh-profile source seed', () => {
     assert.ok(sortedList(store).includes(disabled), 'the boost is not replayed over a later choice');
   });
 
+  it('still boosts a recovered English list in which one boosted source was already enabled', () => {
+    const boosted = deps.getLocaleBoostedSources('de');
+    const { disabled } = editedList();
+    const english = deps.computeDefaultDisabledSources('en').filter(name => name !== disabled);
+    assert.ok(english.filter(name => boosted.has(name)).length > 1);
+    const store = new Map([[LIST, JSON.stringify(english)]]);
+    boot(store, 'de');
+    assert.deepEqual(sortedList(store).filter(name => boosted.has(name)), []);
+  });
+
+  for (const stored of ['{"a":true}', '5', 'true', 'null', 'not json']) {
+    it(`replaces an unusable stored list (${stored}) with defaults`, () => {
+      const store = new Map([[LIST, stored]]);
+      boot(store, 'de');
+      assert.deepEqual(sortedList(store), [...deps.computeDefaultDisabledSources('de')].sort());
+    });
+  }
+
   it('adds a later opt-in pack to a recovered list that predates it', () => {
     const pack = new Set(deps.PUBLISHER_DIRECT_OPT_IN_SOURCES);
     const { saved } = editedList();
@@ -220,7 +240,12 @@ describe('fresh-profile source seed', () => {
     });
     assert.ok(writes >= 2, 'the boost writes a list and a marker');
     boot(halted, 'de');
-    assert.equal(sortedList(halted).includes(editedList().disabled), false);
+    const { disabled } = editedList();
+    assert.equal(sortedList(halted).includes(disabled), false);
+    assert.equal(halted.get('worldmonitor-locale-boost-de'), 'done', 'the retry completes the boost');
+    halted.set(LIST, JSON.stringify([...sortedList(halted), disabled]));
+    boot(halted, 'de');
+    assert.ok(sortedList(halted).includes(disabled), 'the completed boost is not replayed');
   });
 
   it('seeds defaults when the browser stops after the markers but before the list', () => {
