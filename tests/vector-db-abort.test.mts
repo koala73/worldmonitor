@@ -9,6 +9,20 @@ import { afterEach, describe, it } from 'node:test';
 
 type Handler = null | (() => void);
 
+type FakeRequest = {
+  result?: number;
+  error?: unknown;
+  onsuccess: Handler;
+  onerror: Handler;
+};
+
+type FakeCursor = {
+  result: null;
+  onsuccess: Handler;
+  onerror: Handler;
+  continue: () => void;
+};
+
 type FakeTx = {
   oncomplete: Handler;
   onerror: Handler;
@@ -17,7 +31,9 @@ type FakeTx = {
   objectStore: () => {
     put: () => void;
     clear: () => void;
-    index: () => { openCursor: () => { onsuccess: Handler; result: null; continue: () => void } };
+    count: () => FakeRequest;
+    index: () => { openCursor: () => FakeCursor };
+    openCursor: () => FakeCursor;
   };
 };
 
@@ -28,9 +44,18 @@ type FakeDb = {
   close: () => void;
 };
 
+type Behavior =
+  | { kind: 'abort'; error?: DOMException | null }
+  | { kind: 'complete' }
+  | { kind: 'count'; value: number };
+
 const originalIndexedDB = (globalThis as { indexedDB?: unknown }).indexedDB;
 
-function abortingTransaction(error: DOMException | null): FakeTx {
+function createCursor(): FakeCursor {
+  return { result: null, onsuccess: null, onerror: null, continue: () => {} };
+}
+
+function scriptedTransaction(behavior: Behavior): FakeTx {
   const tx: FakeTx = {
     oncomplete: null,
     onerror: null,
@@ -39,21 +64,36 @@ function abortingTransaction(error: DOMException | null): FakeTx {
     objectStore: () => ({
       put: () => {},
       clear: () => {},
-      index: () => ({ openCursor: () => ({ onsuccess: null, result: null, continue: () => {} }) }),
+      count: () => {
+        const request: FakeRequest = {
+          result: behavior.kind === 'count' ? behavior.value : 0,
+          onsuccess: null,
+          onerror: null,
+        };
+        if (behavior.kind === 'count') setTimeout(() => request.onsuccess?.(), 0);
+        return request;
+      },
+      index: () => ({ openCursor: createCursor }),
+      openCursor: createCursor,
     }),
   };
-  setTimeout(() => {
-    tx.error = error;
-    tx.onabort?.();
-  }, 0);
+  if (behavior.kind === 'abort') {
+    setTimeout(() => {
+      tx.error = behavior.error ?? null;
+      tx.onabort?.();
+    }, 0);
+  } else if (behavior.kind === 'complete') {
+    setTimeout(() => tx.oncomplete?.(), 0);
+  }
   return tx;
 }
 
-function installAbortingIndexedDB(transaction: () => FakeTx): void {
+function installScriptedIndexedDB(transactions: Behavior[]): void {
+  const remaining = [...transactions];
   const fakeDb: FakeDb = {
     onclose: null,
     objectStoreNames: { contains: () => true },
-    transaction,
+    transaction: () => scriptedTransaction(remaining.shift() ?? { kind: 'abort' }),
     close: () => {},
   };
   (globalThis as { indexedDB?: unknown }).indexedDB = {
@@ -83,6 +123,14 @@ function settleWithin<T>(promise: Promise<T>, ms = 1000): Promise<T> {
   ]);
 }
 
+const storedEntry = {
+  text: 'stored item',
+  embedding: new Float32Array([1, 2, 3]),
+  pubDate: 1,
+  source: 'test',
+  url: 'https://example.com',
+};
+
 afterEach(() => {
   (globalThis as { indexedDB?: unknown }).indexedDB = originalIndexedDB;
 });
@@ -90,37 +138,48 @@ afterEach(() => {
 describe('vector-db transaction aborts', () => {
   it('storeVectors rejects with the transaction error when a commit abort fires only onabort', async () => {
     const quota = new DOMException('Quota exceeded', 'QuotaExceededError');
-    installAbortingIndexedDB(() => abortingTransaction(quota));
+    installScriptedIndexedDB([{ kind: 'abort', error: quota }]);
     const vectorDb = await freshVectorDb();
     await assert.rejects(
-      settleWithin(vectorDb.storeVectors([{
-        text: 'stored item',
-        embedding: new Float32Array([1, 2, 3]),
-        pubDate: 1,
-        source: 'test',
-        url: 'https://example.com',
-      }])),
+      settleWithin(vectorDb.storeVectors([storedEntry])),
       (err: unknown) => err instanceof DOMException && err.name === 'QuotaExceededError' && err.message === 'Quota exceeded',
     );
   });
 
   it('storeVectors rejects with AbortError when the abort carries no transaction error', async () => {
-    installAbortingIndexedDB(() => abortingTransaction(null));
+    installScriptedIndexedDB([{ kind: 'abort', error: null }]);
     const vectorDb = await freshVectorDb();
     await assert.rejects(
-      settleWithin(vectorDb.storeVectors([{
-        text: 'stored item',
-        embedding: new Float32Array([1, 2, 3]),
-        pubDate: 1,
-        source: 'test',
-        url: 'https://example.com',
-      }])),
+      settleWithin(vectorDb.storeVectors([storedEntry])),
+      (err: unknown) => err instanceof DOMException && err.name === 'AbortError',
+    );
+  });
+
+  it('storeVectors rejects when the trim transaction aborts after a successful write', async () => {
+    const quota = new DOMException('Quota exceeded while trimming', 'QuotaExceededError');
+    installScriptedIndexedDB([
+      { kind: 'complete' },
+      { kind: 'count', value: 5001 },
+      { kind: 'abort', error: quota },
+    ]);
+    const vectorDb = await freshVectorDb();
+    await assert.rejects(
+      settleWithin(vectorDb.storeVectors([storedEntry])),
+      (err: unknown) => err instanceof DOMException && err.name === 'QuotaExceededError',
+    );
+  });
+
+  it('searchVectors rejects when the search transaction aborts', async () => {
+    installScriptedIndexedDB([{ kind: 'abort', error: null }]);
+    const vectorDb = await freshVectorDb();
+    await assert.rejects(
+      settleWithin(vectorDb.searchVectors([new Float32Array([1, 2, 3])], 1, 0, () => 1)),
       (err: unknown) => err instanceof DOMException && err.name === 'AbortError',
     );
   });
 
   it('resetStore rejects instead of hanging when clear aborts', async () => {
-    installAbortingIndexedDB(() => abortingTransaction(null));
+    installScriptedIndexedDB([{ kind: 'abort', error: null }]);
     const vectorDb = await freshVectorDb();
     await assert.rejects(
       settleWithin(vectorDb.resetStore()),
