@@ -209,6 +209,92 @@ describe('runLlmErrorMonitor', () => {
     }
   });
 
+  it('alerts on a low-volume leg with zero successes over the dead-leg window', async () => {
+    // 2026-12-19: google/gemma-4-26b-a4b-it:free answered 0 of 21 calls in 7
+    // days (every one HTTP 429) — about 5 a day across stages, so no 4 h
+    // (provider, model, stage) bucket ever reached the rate rule's floors.
+    const now = Date.UTC(2026, 11, 19, 8, 0, 0);
+    const queries = [];
+    const sent = [];
+    const shortWindow = {
+      group: { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash', stage: 'summarize-article' },
+      aggregations: [{ op: 'total', value: 300 }, { op: 'errors', value: 2 }],
+    };
+    const deadLegRows = (gemmaOk) => [
+      {
+        group: { provider: 'openrouter-free', model: 'google/gemma-4-26b-a4b-it:free' },
+        aggregations: [{ op: 'total', value: 21 }, { op: 'errors', value: 21 - gemmaOk }, { op: 'http429', value: 21 - gemmaOk }],
+      },
+      {
+        // Half-working backup: the rate rule's job, not a dead leg.
+        group: { provider: 'openrouter-free-backup', model: 'nvidia/nemotron-3.5-super-vl:free' },
+        aggregations: [{ op: 'total', value: 21 }, { op: 'errors', value: 9 }],
+      },
+      {
+        // Too few calls to call it dead.
+        group: { provider: 'openrouter', model: 'rare/model' },
+        aggregations: [{ op: 'total', value: 4 }, { op: 'errors', value: 4 }],
+      },
+    ];
+    const fetchFor = (gemmaOk) => async (url, init) => {
+      if (String(url).includes('api.telegram.org')) {
+        sent.push(JSON.parse(init.body).text);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      const body = JSON.parse(init.body);
+      queries.push(body);
+      const isStageQuery = /by provider, model, stage/.test(body.apl);
+      return new Response(JSON.stringify({
+        buckets: { totals: isStageQuery ? [shortWindow] : deadLegRows(gemmaOk) },
+      }), { status: 200 });
+    };
+    const quietLog = { log: () => {}, error: () => {}, warn: () => {} };
+
+    const dead = await runLlmErrorMonitor({
+      token: 'axiom-test-token', now, log: quietLog, summaryPath: '',
+      botToken: '123:abc', chatId: '42', fetchImpl: fetchFor(0),
+    });
+    assert.equal(dead.ok, false);
+    assert.equal(dead.reason, 'threshold-exceeded');
+    const deadAlerts = dead.report.alerts.filter((a) => a.scope === 'dead-leg');
+    assert.deepEqual(deadAlerts.map((a) => a.model), ['google/gemma-4-26b-a4b-it:free']);
+    assert.match(deadAlerts[0].summary, /0 of 21 calls succeeded/);
+    assert.match(deadAlerts[0].summary, /\[429:21\]/);
+    assert.match(sent.at(-1), /gemma-4-26b-a4b-it:free/);
+    assert.match(sent.at(-1), /0 of 21 calls succeeded in 168h/);
+
+    // The dead-leg query covers the default 7-day window.
+    const deadQuery = queries.find((q) => !/by provider, model, stage/.test(q.apl));
+    assert.ok(deadQuery, 'monitor ran a dead-leg query');
+    assert.equal(deadQuery.startTime, new Date(now - 168 * 3_600_000).toISOString());
+
+    // One success in the window clears it.
+    const alive = await runLlmErrorMonitor({
+      token: 'axiom-test-token', now, log: quietLog, summaryPath: '', fetchImpl: fetchFor(1),
+    });
+    assert.equal(alive.ok, true);
+    assert.equal(alive.reason, 'ok');
+  });
+
+  it('does not repeat a dead-leg alert for a model the rate rule already flagged', async () => {
+    const report = await runLlmErrorMonitor({
+      token: 'axiom-test-token',
+      now: Date.UTC(2026, 11, 19, 8, 0, 0),
+      log: { log: () => {}, error: () => {}, warn: () => {} },
+      summaryPath: '',
+      fetchImpl: async (_url, init) => {
+        const { apl } = JSON.parse(init.body);
+        const group = /by provider, model, stage/.test(apl)
+          ? { provider: 'openrouter', model: 'gone/model', stage: 'critical_signals' }
+          : { provider: 'openrouter', model: 'gone/model' };
+        return new Response(JSON.stringify({
+          buckets: { totals: [{ group, aggregations: [{ op: 'total', value: 10 }, { op: 'errors', value: 10 }, { op: 'http404', value: 10 }] }] },
+        }), { status: 200 });
+      },
+    });
+    assert.deepEqual(report.report.alerts.map((a) => a.scope), ['stage', 'provider']);
+  });
+
   it('executes main entrypoint when invoked directly via node CLI', () => {
     let exitStatus = 0;
     let stderrText = '';
@@ -298,9 +384,11 @@ describe('Telegram notifications', () => {
     assert.equal(result.reason, 'threshold-exceeded');
     assert.equal(result.telegram.sent, true);
     assert.equal(tgCalls, 2);
-    assert.equal(requests[1].url, 'https://api.telegram.org/bot123456:TEST_BOT_TOKEN/sendMessage');
-    assert.equal(requests[1].body.chat_id, '-100999888');
-    assert.match(requests[1].body.text, /critical_signals: 5\/5 \(100\.0%\)/);
+    // The rate query and the dead-leg query both run before the first Telegram send.
+    const firstTelegram = requests.find((r) => r.url.startsWith('https://api.telegram.org/'));
+    assert.equal(firstTelegram.url, 'https://api.telegram.org/bot123456:TEST_BOT_TOKEN/sendMessage');
+    assert.equal(firstTelegram.body.chat_id, '-100999888');
+    assert.match(firstTelegram.body.text, /critical_signals: 5\/5 \(100\.0%\)/);
 
     const healthyQuiet = await runLlmErrorMonitor({
       token: 'axiom-test-token',

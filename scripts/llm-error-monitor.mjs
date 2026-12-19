@@ -24,6 +24,13 @@ export const DEFAULT_LLM_ERROR_MONITOR_OPTIONS = Object.freeze({
   minCalls: 3,
   minErrors: 2,
   aggregateMinCalls: 10,
+  // Dead-leg rule: a (provider, model) with at least deadLegMinCalls calls and
+  // zero successes over deadLegWindowHours. It catches fallback legs too quiet
+  // for the rate rule: the free OpenRouter legs see about 5 calls a day across
+  // stages, so no 4 h bucket reaches minCalls. The window is 7 days because
+  // the Monday weekly briefs put about 20 calls on those legs every week.
+  deadLegWindowHours: 168,
+  deadLegMinCalls: 5,
 });
 
 function parseBoundedNumber(raw, { min, max, integer = false, fallback }) {
@@ -70,16 +77,27 @@ export function parseMonitorOptionsFromEnv(env = process.env) {
       integer: true,
       fallback: DEFAULT_LLM_ERROR_MONITOR_OPTIONS.aggregateMinCalls,
     }),
+    deadLegWindowHours: parseBoundedNumber(env.LLM_DEAD_LEG_WINDOW_HOURS, {
+      min: 1,
+      max: 720,
+      fallback: DEFAULT_LLM_ERROR_MONITOR_OPTIONS.deadLegWindowHours,
+    }),
+    deadLegMinCalls: parseBoundedNumber(env.LLM_DEAD_LEG_MIN_CALLS, {
+      min: 1,
+      max: 100_000,
+      integer: true,
+      fallback: DEFAULT_LLM_ERROR_MONITOR_OPTIONS.deadLegMinCalls,
+    }),
   };
 }
 
 /** Build Axiom APL query aggregating llm_call outcomes by provider, model, stage. */
-export function buildLlmErrorApl(window) {
+export function buildLlmErrorApl(window, { groupBy = 'provider, model, stage' } = {}) {
   return [
     "['wm_api_usage']",
     `| where _time >= datetime('${window.from}') and _time < datetime('${window.to}')`,
     "| where event_type == 'llm_call'",
-    "| summarize total = count(), errors = countif(ok == false), http404 = countif(reason == 'http_404'), http402 = countif(reason == 'http_402'), http429 = countif(reason == 'http_429'), http5xx = countif(reason startswith 'http_5'), timeout = countif(reason == 'timeout'), length = countif(reason == 'length'), truncated = countif(reason == 'truncated') by provider, model, stage",
+    `| summarize total = count(), errors = countif(ok == false), http404 = countif(reason == 'http_404'), http402 = countif(reason == 'http_402'), http429 = countif(reason == 'http_429'), http5xx = countif(reason startswith 'http_5'), timeout = countif(reason == 'timeout'), length = countif(reason == 'length'), truncated = countif(reason == 'truncated') by ${groupBy}`,
   ].join('\n');
 }
 
@@ -205,7 +223,39 @@ export function evaluateLlmErrors({ rows, window, options } = {}) {
   };
 }
 
-async function queryLlmErrors(window, { token, fetchImpl = (...args) => globalThis.fetch(...args) }) {
+/**
+ * Dead-leg alerts: (provider, model) rows with at least deadLegMinCalls calls
+ * and zero successes in the dead-leg window. A model the rate rule already
+ * flagged in this run is skipped so one failure produces one alert.
+ */
+function evaluateDeadLegs({ rows, window, options, alreadyAlerted }) {
+  const alerts = [];
+  for (const row of rows) {
+    if (row.total < options.deadLegMinCalls || row.errors < row.total) continue;
+    if (alreadyAlerted.has(`${row.provider}\u0000${row.model}`)) continue;
+    alerts.push({
+      scope: 'dead-leg',
+      provider: row.provider,
+      model: row.model,
+      total: row.total,
+      errors: row.errors,
+      errorRate: 1,
+      http404: row.http404,
+      http402: row.http402,
+      http429: row.http429,
+      http5xx: row.http5xx,
+      timeout: row.timeout,
+      length: row.length,
+      truncated: row.truncated,
+      summary:
+        `${row.provider} | ${row.model}: 0 of ${row.total} calls succeeded in ${options.deadLegWindowHours}h` +
+        `${formatBreakdownNote(row)} (${window.from}..${window.to})`,
+    });
+  }
+  return alerts.sort((a, b) => b.total - a.total);
+}
+
+async function queryLlmErrors(window, { token, fetchImpl = (...args) => globalThis.fetch(...args), groupBy } = {}) {
   const resp = await fetchImpl(AXIOM_APL_URL, {
     method: 'POST',
     headers: {
@@ -214,7 +264,7 @@ async function queryLlmErrors(window, { token, fetchImpl = (...args) => globalTh
       'User-Agent': 'WorldMonitor llm-error-monitor (+https://www.worldmonitor.app)',
     },
     body: JSON.stringify({
-      apl: buildLlmErrorApl(window),
+      apl: buildLlmErrorApl(window, groupBy ? { groupBy } : {}),
       startTime: window.from,
       endTime: window.to,
     }),
@@ -237,7 +287,8 @@ async function queryLlmErrors(window, { token, fetchImpl = (...args) => globalTh
     const byOp = new Map(aggs.map((a) => [a?.op, a?.value]));
     const provider = row?.group?.provider;
     const model = row?.group?.model;
-    const stage = row?.group?.stage;
+    // The dead-leg query groups without stage.
+    const stage = groupBy ? '*' : row?.group?.stage;
     const total = byOp.get('total');
     const errors = byOp.get('errors');
     const http404 = byOp.get('http404') ?? 0;
@@ -343,6 +394,13 @@ export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
     const maxAlerts = 8;
     for (const a of report.alerts.slice(0, maxAlerts)) {
       const pct = (a.errorRate * 100).toFixed(1);
+      if (a.scope === 'dead-leg') {
+        lines.push(
+          `- ${sanitizeTelegramText(a.provider, 40)} | ${sanitizeTelegramText(a.model, 60)}: ` +
+          `0 of ${a.total} calls succeeded in ${report.options.deadLegWindowHours}h${formatBreakdownNote(a)}`,
+        );
+        continue;
+      }
       const label = a.scope === 'stage'
         ? `${sanitizeTelegramText(a.provider, 40)} | ${sanitizeTelegramText(a.model, 60)} | ${sanitizeTelegramText(a.stage, 60)}`
         : `${sanitizeTelegramText(a.provider, 40)} (provider aggregate)`;
@@ -480,9 +538,16 @@ export async function runLlmErrorMonitor({
     to: new Date(now).toISOString(),
   };
 
+  const deadLegWindow = {
+    from: new Date(now - options.deadLegWindowHours * 3_600_000).toISOString(),
+    to: window.to,
+  };
+
   let rows;
+  let deadLegRows;
   try {
     rows = await queryLlmErrors(window, { token, fetchImpl });
+    deadLegRows = await queryLlmErrors(deadLegWindow, { token, fetchImpl, groupBy: 'provider, model' });
   } catch (err) {
     await sendTelegramAlert({
       botToken,
@@ -496,6 +561,10 @@ export async function runLlmErrorMonitor({
   }
 
   const report = evaluateLlmErrors({ rows, window, options });
+  const alreadyAlerted = new Set(
+    report.alerts.filter((a) => a.scope === 'stage').map((a) => `${a.provider}\u0000${a.model}`),
+  );
+  report.alerts.push(...evaluateDeadLegs({ rows: deadLegRows, window: deadLegWindow, options, alreadyAlerted }));
   try {
     writeStepSummary(summaryPath, report);
   } catch (err) {
