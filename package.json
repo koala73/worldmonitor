@@ -232,6 +232,8 @@
     "typecheck:dom-tests": "tsc --noEmit -p tsconfig.dom-tests.json",
     "typecheck:contract-tests": "tsc --noEmit -p tsconfig.contract-tests.json",
     "typecheck:e2e": "tsc --noEmit -p e2e/tsconfig.json",
+    "typecheck:convex": "tsc --noEmit -p convex/tsconfig.json",
+    "typecheck:pro": "npm --prefix pro-test run lint",
     "company-monitoring:digest": "tsx scripts/recompute-company-monitoring-digest.mjs",
     "company-monitoring:curation": "tsx scripts/company-monitoring-curation.mts",
     "company-monitoring:blind-evaluation": "tsx scripts/company-monitoring-blind-evaluation.mts",

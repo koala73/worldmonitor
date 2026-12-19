@@ -78,6 +78,7 @@ jobs:
           # prevent). git diff fails CLOSED: if it can't answer, the job errors
           # and the deploy doesn't silently skip.
           fetch-depth: 0
+          filter: blob:none
       - id: diff
         run: |
           set -euo pipefail
