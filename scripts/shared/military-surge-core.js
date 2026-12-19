@@ -530,6 +530,7 @@ export class MilitarySurgeEngine {
         const existing = this.activeSurges.get(surgeId);
         if (existing) {
           existing.currentCount = fighterCount;
+          existing.baselineCount = Math.round(baseline.fighter);
           existing.surgeMultiple = surgeMultiple;
           existing.aircraftTypes = aircraftTypes;
           existing.nearbyBases = Array.from(nearbyBasesSet);

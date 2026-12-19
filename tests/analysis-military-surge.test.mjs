@@ -189,6 +189,23 @@ describe('surge detection against regional baselines', () => {
     assert.equal(active[0].firstDetected.getTime(), firstDetected);
   });
 
+  it('refreshes the published baseline of an active fighter surge', () => {
+    const { engine, clock } = makeEngine();
+    const [alert] = engine.analyzeFlightsForSurge(flightsAt(4, AL_UDEID, { aircraftType: 'fighter' }));
+    assert.equal(alert.baselineCount, 2);
+    for (let tick = 0; tick < 4; tick += 1) {
+      clock.now += 10 * 60 * 1000;
+      engine.analyzeFlightsForSurge(flightsAt(4, AL_UDEID, { aircraftType: 'fighter' }));
+    }
+    // The sixth sample replaces the seeded baseline of 2 with the average, (5 * 4 + 10) / 6 = 5.
+    clock.now += 10 * 60 * 1000;
+    assert.deepEqual(engine.analyzeFlightsForSurge(flightsAt(10, AL_UDEID, { aircraftType: 'fighter' })), []);
+    const [active] = engine.getActiveSurges();
+    assert.equal(active.currentCount, 10);
+    assert.equal(active.baselineCount, 5);
+    assert.equal(active.surgeMultiple, 2);
+  });
+
   it('does not re-emit a sustained fighter surge past the expiry window', () => {
     const { engine, clock } = makeEngine();
     const flights = flightsAt(4, AL_UDEID, { aircraftType: 'fighter' });
