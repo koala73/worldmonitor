@@ -1,10 +1,11 @@
 // In-memory stand-in for the Upstash REST /pipeline endpoint, installed as
 // globalThis.fetch inside the tear host process. Supports the commands the
 // modules under test send. TTLs are accepted and ignored (no clock).
-export interface FakeUpstash { data: Map<string, string>; calls: number; failNext: number }
+export type Fault = { match: (cmds: unknown[][]) => boolean; mode: "down" | "lost" };
+export interface FakeUpstash { data: Map<string, string>; calls: number; failNext: number; faults: Fault[] }
 
 export function installFakeUpstash(): FakeUpstash {
-  const fake: FakeUpstash = { data: new Map(), calls: 0, failNext: 0 };
+  const fake: FakeUpstash = { data: new Map(), calls: 0, failNext: 0, faults: [] };
   process.env.UPSTASH_REDIS_REST_URL = "https://fake-upstash.test";
   process.env.UPSTASH_REDIS_REST_TOKEN = "fake";
   delete process.env.VERCEL_ENV;
@@ -36,8 +37,14 @@ export function installFakeUpstash(): FakeUpstash {
     await Promise.resolve();
     if (fake.failNext > 0) { fake.failNext -= 1; return new Response("down", { status: 503 }); }
     const cmds = JSON.parse(String(init?.body ?? "[]")) as unknown[][];
+    // A one-shot fault on the first pipeline it matches: "down" never runs the
+    // commands, "lost" runs them and drops the reply.
+    const fi = fake.faults.findIndex((f) => f.match(cmds));
+    const fault = fi >= 0 ? fake.faults.splice(fi, 1)[0] : null;
+    if (fault?.mode === "down") return new Response("down", { status: 503 });
     const out = cmds.map((c) => { try { return { result: run(c) }; } catch (e) { return { error: String(e) }; } });
     await Promise.resolve();
+    if (fault?.mode === "lost") throw new TypeError("fetch failed: reply lost");
     return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
   return fake;
