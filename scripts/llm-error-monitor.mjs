@@ -326,7 +326,7 @@ function writeStepSummary(summaryPath, report) {
     `- Overall: **${report.totalErrors}/${report.totalCalls}** errors (**${overallPct}%**)`,
     `- Qualifying alerts: **${report.alerts.length}**`,
   ];
-  if (report.deadLegWindow && report.alerts.some((a) => a.scope === 'dead-leg')) {
+  if (report.deadLegWindow && report.alerts.some((a) => a.scope === 'dead-leg' || a.deadLeg)) {
     lines.push(`- Dead-leg window (${report.options.deadLegWindowHours}h): \`${report.deadLegWindow.from}\` .. \`${report.deadLegWindow.to}\``);
   }
   if (report.deadLegError) {
@@ -337,8 +337,9 @@ function writeStepSummary(summaryPath, report) {
     lines.push('### Failing Scopes', '', '| Scope | Provider | Model | Stage | Errors / Total | Rate | Breakdown |', '|---|---|---|---|---|---|---|');
     for (const a of report.alerts) {
       const breakdown = formatBreakdownNote(a).trim() || '—';
+      const scope = a.deadLeg ? `${a.scope} (0 ok in ${report.options.deadLegWindowHours}h)` : a.scope;
       lines.push(
-        `| ${a.scope} | \`${a.provider}\` | \`${a.model ?? '*'}\` | \`${a.stage ?? '*'}\` | ${a.errors}/${a.total} | ${(a.errorRate * 100).toFixed(1)}% | ${breakdown} |`,
+        `| ${scope} | \`${a.provider}\` | \`${a.model ?? '*'}\` | \`${a.stage ?? '*'}\` | ${a.errors}/${a.total} | ${(a.errorRate * 100).toFixed(1)}% | ${breakdown} |`,
       );
     }
     lines.push('');

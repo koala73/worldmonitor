@@ -400,6 +400,30 @@ describe('runLlmErrorMonitor', () => {
     assert.match(fx.sent.at(-1), /gemma-4-26b-a4b-it:free \| brief: 5\/5/);
   });
 
+  it('marks a rate alert that stands in for a dead leg in the step summary', async () => {
+    const fx = deadLegFixture({
+      stageTotals: [{
+        group: { provider: 'openrouter-free', model: 'google/gemma-4-26b-a4b-it:free', stage: 'brief' },
+        aggregations: [{ op: 'total', value: 5 }, { op: 'errors', value: 5 }, { op: 'http429', value: 5 }],
+      }],
+      deadLeg: gemmaDead,
+    });
+    const dir = mkdtempSync(join(tmpdir(), 'llm-dead-leg-'));
+    let summaryMd;
+    try {
+      const summaryPath = join(dir, 'summary.md');
+      await runLlmErrorMonitor({
+        token: 'axiom-test-token', now: Date.UTC(2026, 11, 19, 8, 0, 0), summaryPath,
+        log: fx.log, fetchImpl: fx.fetchImpl,
+      });
+      summaryMd = readFileSync(summaryPath, 'utf8');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    assert.match(summaryMd, /\| stage \(0 ok in 168h\) \| `openrouter-free` \| `google\/gemma-4-26b-a4b-it:free` \| `brief` \|/);
+    assert.match(summaryMd, /Dead-leg window \(168h\): `2026-12-12T08:00:00\.000Z`/);
+  });
+
   it('fails the run when only the dead-leg query fails', async () => {
     const fx = deadLegFixture({ stageTotals: healthyStage, deadLeg: 'fail' });
     const result = await runWith(fx);
