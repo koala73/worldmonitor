@@ -21,14 +21,20 @@ export const SANCTIONS_COUNT_AUTHORITIES = Object.freeze([
 export const SANCTIONS_COUNT_AUTHORITIES_TEXT = 'US OFAC, Canada SEMA, EU, UK and UN';
 
 /**
- * Validate that every source merged into the country counts has an authority
- * label. Throws when a new source is added without updating the brief wording.
+ * Validate that the sources merged into the country counts match the mapped
+ * authority table. Throws when a source is added or removed without updating
+ * the brief wording.
  * @param {readonly string[]} sources
  */
 export function assertSanctionsCountSourcesMapped(sources) {
-  const unmapped = [...new Set(sources.filter((source) => !(source in SANCTIONS_COUNT_SOURCE_AUTHORITIES)))];
+  const sourceSet = new Set(sources);
+  const unmapped = [...sourceSet].filter((source) => !Object.hasOwn(SANCTIONS_COUNT_SOURCE_AUTHORITIES, source));
   if (unmapped.length) {
     throw new Error(`Sanctions country counts include unmapped source(s): ${unmapped.join(', ')}`);
+  }
+  const missing = Object.keys(SANCTIONS_COUNT_SOURCE_AUTHORITIES).filter((source) => !sourceSet.has(source));
+  if (missing.length) {
+    throw new Error(`Sanctions country counts are missing mapped source(s): ${missing.join(', ')}`);
   }
   return SANCTIONS_COUNT_AUTHORITIES_TEXT;
 }
