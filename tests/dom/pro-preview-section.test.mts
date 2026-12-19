@@ -175,6 +175,27 @@ describe('gating branches', () => {
     expect(analytics.trackProPreviewViewed).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel', undefined);
   });
 
+  it('counts a view only when at least 30% of the sample itself is visible', () => {
+    const el = makeSection().getElement();
+    el.querySelector('summary')!.click();
+    const sample = el.querySelector('.sample-marker');
+    const observer = ioInstances.at(-1)!;
+    function showSample(ratio: number) {
+      observer.cb(observer.targets.map(target => ({
+        target,
+        isIntersecting: target !== sample || ratio > 0,
+        intersectionRatio: target === sample ? ratio : 1,
+      }) as IntersectionObserverEntry), {} as IntersectionObserver);
+    }
+    showSample(0);
+    showSample(0.29);
+    expect(analytics.trackProPreviewInvitation).toHaveBeenCalledTimes(1);
+    expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+    showSample(0.3);
+    showSample(1);
+    expect(analytics.trackProPreviewViewed).toHaveBeenCalledTimes(1);
+  });
+
   it('settled free gets sample, copy, and an Upgrade CTA with no consent line (viewed once)', () => {
     const section = makeSection();
     const el = section.getElement();

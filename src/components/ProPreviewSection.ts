@@ -192,15 +192,15 @@ export class ProPreviewSection {
     const arm = userId && this.props.renderControl
       ? (parseInt(hashString(`preview-content:${userId}`), 36) % 100 < 50 ? 'historical' : 'illustrative')
       : undefined;
-    const body = h('div', { className: 'pro-preview__body' }, ...this.renderPreviewBody(state === 'anonymous', arm));
+    const { body, sampleEl } = this.renderPreviewBody(state === 'anonymous', arm);
     const details = document.createElement('details');
     details.append(summary, body);
     details.open = this.element.querySelector('details')?.open ?? false;
     replaceChildren(this.element, details);
-    this.observeVisibility(summary, body, arm);
+    this.observeVisibility(summary, sampleEl, arm);
   }
 
-  private observeVisibility(summary: HTMLElement, body: HTMLElement, arm?: PreviewArm): void {
+  private observeVisibility(summary: HTMLElement, sampleEl: HTMLElement, arm?: PreviewArm): void {
     this.stopViewedTracking();
     if (arm !== this.trackedArm) {
       this.trackedArm = arm;
@@ -219,7 +219,7 @@ export class ProPreviewSection {
           this.suppressedViews.delete(view);
           continue;
         }
-        if (view === 'sample' && !body.closest('details')?.open) continue;
+        if (view === 'sample' && !sampleEl.closest('details')?.open) continue;
         if (suppressed) this.suppressedViews.add(view);
         if (entry.intersectionRatio < 0.3 || this.suppressedViews.has(view)) continue;
         if (view === 'invitation' && !this.invitationTracked) {
@@ -229,14 +229,14 @@ export class ProPreviewSection {
         }
         if (view === 'sample' && !this.viewedTracked) {
           this.viewedTracked = true;
-          this.viewedObserver?.unobserve(body);
+          this.viewedObserver?.unobserve(sampleEl);
           trackProPreviewViewed(this.props.missionId, this.props.panelKey, arm);
         }
       }
       if (this.invitationTracked && this.viewedTracked) this.stopViewedTracking();
     }, { threshold: [0, 0.3] });
     if (!this.invitationTracked) this.viewedObserver.observe(summary);
-    if (!this.viewedTracked) this.viewedObserver.observe(body);
+    if (!this.viewedTracked) this.viewedObserver.observe(sampleEl);
   }
 
   private stopViewedTracking(): void {
@@ -244,7 +244,7 @@ export class ProPreviewSection {
     this.viewedObserver = null;
   }
 
-  private renderPreviewBody(anonymous: boolean, arm?: PreviewArm): HTMLElement[] {
+  private renderPreviewBody(anonymous: boolean, arm?: PreviewArm): { body: HTMLElement; sampleEl: HTMLElement } {
     const sampleEl = arm === 'illustrative' && this.props.renderControl
       ? this.props.renderControl() : this.props.renderSample();
     const badge = h('div', { className: 'pro-preview__badge' },
@@ -261,12 +261,8 @@ export class ProPreviewSection {
     }, anonymous ? 'Sign In' : 'Upgrade to Pro') as HTMLButtonElement;
     cta.dataset.dashboardInteraction = anonymous ? 'signin' : 'upgrade';
 
-    return [
-      badge,
-      sampleEl,
-      copy,
-      cta,
-    ];
+    const body = h('div', { className: 'pro-preview__body' }, badge, sampleEl, copy, cta);
+    return { body, sampleEl };
   }
 
   private renderDismissButton(): HTMLElement {
