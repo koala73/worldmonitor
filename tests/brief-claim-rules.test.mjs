@@ -21,7 +21,7 @@ const MARKET = {
 };
 const SANCTIONS = {
   id: 'E5', kind: 'sanctions', value: '1,234',
-  factText: 'Egypt is linked to 1,234 US OFAC and Canada SEMA sanctions designations, as of Sep 23, 2026.',
+  factText: 'Egypt is linked to 1,234 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists in the count published Sep 23, 2026.',
 };
 
 describe('evidenceNumbersGrounded', () => {
@@ -31,7 +31,7 @@ describe('evidenceNumbersGrounded', () => {
       ['Egypt has a Country Instability Index score of 62.3 of 100 as of Sep 23, 2026.', [CII]],
       ["Egypt's fiscal space scores 28 of 100 in the Country Resilience Index.", [FISCAL, ADVISORY]],
       ['Polymarket prices an Egypt IMF deal by December 31 at 41%, closing Dec 31, 2026.', [MARKET]],
-      ['Egypt is linked to 1,234 US OFAC and Canada SEMA sanctions designations.', [SANCTIONS]],
+      ['Egypt is linked to 1,234 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists in the count published Sep 23, 2026.', [SANCTIONS]],
       ['The travel advisory for Egypt is Exercise Increased Caution.', [ADVISORY]],
     ]) {
       assert.equal(evidenceNumbersGrounded(claim, cited), true, claim);
