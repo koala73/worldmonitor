@@ -985,21 +985,25 @@ describe('background refresh slots (#12439)', () => {
     });
 
     it('does not hand a finished slot to a waiter while the build is over its cap', async () => {
-      const before = schedule(FEED_REFRESH_CONCURRENCY);
-      const during = { started: 0 };
-      let queued!: Promise<unknown>;
+      const { releases, running } = fillSlots();
+      let started = 0;
       let release!: () => void;
       const build = withDigestBuild(() => new Promise<void>((resolve) => { release = resolve; }));
+      const queued = withRefreshSlot(async () => { started += 1; });
       try {
-        queued = withRefreshSlot(async () => { during.started += 1; });
-        await before.settle();
+        // Each finished refresh used to hand its slot to the waiter at once.
+        while (releases.length > FEED_REFRESH_BUILD_CONCURRENCY) {
+          releases.shift()!();
+          await tick();
+          assert.equal(started, 0, `${releases.length} refreshes still running`);
+        }
+        releases.shift()!();
         await tick();
-        // Twenty slots emptied, and the build still admits the waiter because fewer than its cap are running.
-        assert.equal(during.started, 1);
+        assert.equal(started, 1);
       } finally {
+        for (const rest of releases) rest();
         release();
-        await build;
-        await queued;
+        await Promise.all([...running, build, queued]);
       }
     });
 
