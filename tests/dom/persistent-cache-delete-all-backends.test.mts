@@ -12,7 +12,10 @@ const desktop = vi.hoisted(() => ({ enabled: true }));
 const tauri = vi.hoisted(() => ({
   entries: new Map<string, string>(),
   failWrites: false,
-  holdNextWrite: null as null | { release: () => void },
+  // Holds the next write until `release()`. `lands: 'early'` stores it at
+  // once (only the reply is late); `lands: 'late'` stores it on release, after
+  // anything that ran in between.
+  holdNextWrite: null as null | { fail: boolean; lands?: 'early' | 'late'; release: () => void },
 }));
 
 vi.mock('@/services/runtime', () => ({ isDesktopRuntime: () => desktop.enabled }));
@@ -21,15 +24,15 @@ vi.mock('@/services/tauri-bridge', () => ({
     const key = payload.key as string;
     switch (command) {
       case 'write_cache_entry': {
-        if (tauri.holdNextWrite === null && !tauri.failWrites) {
-          tauri.entries.set(key, payload.value as string);
-          return;
-        }
-        if (tauri.holdNextWrite) {
-          const hold = tauri.holdNextWrite;
-          await new Promise<void>((resolve) => { hold.release = resolve; });
-        }
-        throw new Error('cache payload exceeds 5 MiB');
+        const hold = tauri.holdNextWrite;
+        tauri.holdNextWrite = null;
+        const fail = hold ? hold.fail : tauri.failWrites;
+        const late = hold?.lands === 'late';
+        if (!fail && !late) tauri.entries.set(key, payload.value as string);
+        if (hold) await new Promise<void>((resolve) => { hold.release = resolve; });
+        if (fail) throw new Error('cache payload exceeds 5 MiB');
+        if (late) tauri.entries.set(key, payload.value as string);
+        return;
       }
       case 'read_cache_entry': {
         const raw = tauri.entries.get(key);
@@ -81,9 +84,7 @@ function installFakeIndexedDb(): Map<string, unknown> {
         pending++;
         const step = () => later(() => {
           if (index < keys.length) {
-            const primaryKey = keys[index++] as string;
-            req.result = { primaryKey, continue: step };
-            rows.delete(primaryKey);
+            req.result = { primaryKey: keys[index++] as string, continue: step };
             req.onsuccess?.();
           } else {
             req.result = null;
@@ -170,7 +171,7 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
 
   it('a desktop write that fails after a delete does not fall back and restore the entry', async () => {
     const cache = await freshCache();
-    const hold = { release: () => {} };
+    const hold = { fail: true, release: () => {} };
     tauri.holdNextWrite = hold;
     const write = cache.setPersistentCache('news:big', { stale: true });
 
@@ -184,7 +185,7 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
 
   it('a write that fails with no delete in between still falls back', async () => {
     const cache = await freshCache();
-    const hold = { release: () => {} };
+    const hold = { fail: true, release: () => {} };
     tauri.holdNextWrite = hold;
     const write = cache.setPersistentCache('news:big', { fresh: true });
     await cache.deletePersistentCache('news:other');
@@ -192,5 +193,48 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
     await write;
 
     expect(idbRows.has('news:big')).toBe(true);
+  });
+
+  it('a desktop write that succeeds after a delete removes what it stored', async () => {
+    const cache = await freshCache();
+    const hold = { fail: false, lands: 'late' as const, release: () => {} };
+    tauri.holdNextWrite = hold;
+    const write = cache.setPersistentCache('news:big', { stale: true });
+
+    await cache.deletePersistentCache('news:big');
+    hold.release();
+    await write;
+
+    expect(tauri.entries.has('news:big')).toBe(false);
+    expect(idbRows.has('news:big')).toBe(false);
+    expect(localStorage.getItem('worldmonitor-persistent-cache:news:big')).toBeNull();
+  });
+
+  it('a desktop write that succeeds after a prefix delete removes what it stored', async () => {
+    const cache = await freshCache();
+    const hold = { fail: false, lands: 'late' as const, release: () => {} };
+    tauri.holdNextWrite = hold;
+    const write = cache.setPersistentCache('breaker:news:a', 1);
+
+    await cache.deletePersistentCacheByPrefix('breaker:news:');
+    hold.release();
+    await write;
+
+    expect(tauri.entries.has('breaker:news:a')).toBe(false);
+  });
+
+  it('a late invalidated write does not remove a newer write made after the delete', async () => {
+    const cache = await freshCache();
+    const hold = { fail: false, lands: 'early' as const, release: () => {} };
+    tauri.holdNextWrite = hold;
+    // Stored before the delete; only its reply arrives after the newer write.
+    const stale = cache.setPersistentCache('news:big', { version: 1 });
+
+    await cache.deletePersistentCache('news:big');
+    await cache.setPersistentCache('news:big', { version: 2 });
+    hold.release();
+    await stale;
+
+    expect(JSON.parse(tauri.entries.get('news:big') ?? 'null')?.data).toEqual({ version: 2 });
   });
 });

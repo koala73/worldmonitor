@@ -153,27 +153,48 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
 }
 
 // Desktop writes still waiting on `write_cache_entry`. A delete marks the ones
-// it covers, so a write that then fails does not fall back to browser storage
-// and bring back the entry the delete just removed (#12687).
-const pendingDesktopWrites = new Set<{ key: string; invalidated: boolean }>();
+// it covers, so a write that finishes after the delete cannot bring the entry
+// back: a failed one does not fall back to browser storage, and a successful
+// one removes what it stored unless a newer write for the key has started
+// since (#12687).
+type PendingDesktopWrite = { key: string; seq: number; invalidatedAt: number | null };
+
+const pendingDesktopWrites = new Set<PendingDesktopWrite>();
+// Sequence number of the latest desktop write started per key. Entries are
+// kept, so the map is bounded by the number of distinct cache keys.
+const latestDesktopWriteSeq = new Map<string, number>();
+let desktopWriteSeq = 0;
 
 function invalidatePendingDesktopWrites(matches: (key: string) => boolean): void {
   for (const write of pendingDesktopWrites) {
-    if (matches(write.key)) write.invalidated = true;
+    if (matches(write.key)) write.invalidatedAt = desktopWriteSeq;
   }
+}
+
+function startedAfterInvalidation(write: PendingDesktopWrite): boolean {
+  return write.invalidatedAt !== null
+    && (latestDesktopWriteSeq.get(write.key) ?? 0) > write.invalidatedAt;
 }
 
 export async function setPersistentCache<T>(key: string, data: T, updatedAt = Date.now()): Promise<void> {
   const payload: CacheEnvelope<T> = { key, data, updatedAt };
 
   if (isDesktopRuntime()) {
-    const write = { key, invalidated: false };
+    const write: PendingDesktopWrite = { key, seq: ++desktopWriteSeq, invalidatedAt: null };
     pendingDesktopWrites.add(write);
+    latestDesktopWriteSeq.set(key, write.seq);
     try {
       await invokeTauri<void>('write_cache_entry', { key, value: JSON.stringify(payload) });
+      if (write.invalidatedAt !== null && !startedAfterInvalidation(write)) {
+        try {
+          await invokeTauri<void>('delete_cache_entry', { key });
+        } catch {
+          // Best effort, like the delete that invalidated this write
+        }
+      }
       return;
     } catch (error) {
-      if (write.invalidated) return;
+      if (write.invalidatedAt !== null) return;
       console.warn('[persistent-cache] Desktop write failed; falling back to browser storage', error);
     } finally {
       pendingDesktopWrites.delete(write);
