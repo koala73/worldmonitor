@@ -263,15 +263,10 @@ describe('store() (returned by a successful claim)', () => {
 
     await store(200, new TextEncoder().encode('{"ok":true}').buffer, 'application/json');
 
-    // SET got no answer, the re-read got none either, so the marker is released.
     expect(runRedisPipeline.mock.calls.map((c) => c[0][0][0])).toEqual(['SET', 'GET', 'DEL']);
   });
 });
 
-// An in-memory Redis behind runRedisPipeline. `loseNext` drops the reply of the
-// next pipeline after its commands ran; `failNext` fails the next pipeline
-// before anything ran; `down` fails every call. All look the same to the
-// caller: an empty pipeline.
 function installFakeRedis() {
   const redis = { data: new Map<string, string>(), loseNext: 0, failNext: 0, down: false };
   const { data } = redis;

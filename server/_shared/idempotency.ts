@@ -26,11 +26,6 @@
  * convenience, not an auth gate — a Redis outage must not 500 legitimate
  * traffic. 5xx responses are never cached (they release the lock) so a retry
  * after a transient upstream failure can still succeed.
- *
- * A lost reply is not an outage: the command may have run. When a claim or a
- * completion gets no answer, the key is read once. A claim that finds its own
- * owner-tagged marker proceeds, and a completion that finds itself stored is
- * kept, so neither leaves a lock nobody owns or deletes a record that landed.
  */
 
 import { getClientIp } from './client-ip';
@@ -84,16 +79,10 @@ const COMPLETED_TTL_SECONDS = 24 * 60 * 60;
 // in Redis.
 const MAX_STORED_BODY_BYTES = 256 * 1024;
 
-// Each claim writes its own random owner into the marker. A claim whose reply
-// was lost re-reads the key: finding its own marker proves the lock is ours, so
-// the request proceeds instead of failing open over its own lock (#12705).
-// `outcomeFromStoredRecord` reads any processing record as a conflict, so
-// markers written before the owner field still work.
 function processingMarker(): string {
   return JSON.stringify({ state: 'processing', owner: crypto.randomUUID() });
 }
 
-/** One GET of the key: its value, null when absent, undefined when Redis gave no usable answer. */
 async function readKey(redisKey: string): Promise<unknown> {
   const pipeline = await runRedisPipeline([['GET', redisKey]]);
   const entry = pipeline[0] as { result?: unknown; error?: unknown } | undefined;
@@ -393,9 +382,6 @@ export async function beginIdempotency(args: BeginIdempotencyArgs): Promise<Idem
       storeResult(resolved.redisKey, marker, status, body, contentType, resolved.reqHash),
   };
 
-  // Empty result: Redis was unreachable, or the claim ran and its reply was
-  // lost. Read the key once to tell them apart. Our own marker means the claim
-  // landed; another record is judged as usual; no answer or no key fails open.
   if (pipeline.length < 2) {
     const raw = await readKey(resolved.redisKey);
     if (raw === marker) return proceed;
@@ -448,8 +434,6 @@ async function storeResult(
       ['SET', redisKey, JSON.stringify(record), 'EX', String(COMPLETED_TTL_SECONDS)],
     ]);
     if (!isPipelineSuccess(pipeline[0] as { result?: unknown; error?: unknown } | undefined, 'OK')) {
-      // The SET may have landed with only its reply lost. Keep our completed
-      // record so a retry replays it; release only our own unanswered marker.
       const current = await readKey(redisKey);
       if (current === undefined || current === marker) await releaseProcessingLock(redisKey);
     }
