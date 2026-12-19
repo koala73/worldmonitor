@@ -117,6 +117,7 @@ export function storeVectors(
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
     });
 
     const count = await new Promise<number>((resolve, reject) => {
@@ -143,6 +144,7 @@ export function storeVectors(
         };
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
       });
     }
 
@@ -194,6 +196,7 @@ export function searchVectors(
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
     });
 
     return Array.from(best.values())
@@ -222,6 +225,7 @@ export function resetStore(): Promise<void> {
       tx.objectStore(STORE_NAME).clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
     });
     database.close();
     db = null;

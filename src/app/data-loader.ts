@@ -1711,7 +1711,10 @@ export class DataLoaderManager implements AppModule {
           await Promise.allSettled([this.loadAisSignals(), this.loadUkmtoIncidents()]);
           break;
         case 'cables':
-          await Promise.all([this.loadCableActivity(), this.loadCableHealth()]);
+          // Guard cable health under the shared 'cableHealth' inFlight key so
+          // the layer toggle one-flights with the refresh lane, loadAllData
+          // task, and expiry reload (#12678).
+          await Promise.all([this.loadCableActivity(), this.loadCableHealthGuarded()]);
           break;
         case 'protests':
           await this.loadProtests();
@@ -4968,6 +4971,16 @@ export class DataLoaderManager implements AppModule {
 
   private cableHealthExpiry?: ReturnType<typeof setTimeout>;
 
+  private async loadCableHealthGuarded(): Promise<void> {
+    if (this.ctx.isDestroyed || this.ctx.inFlight.has('cableHealth')) return;
+    this.ctx.inFlight.add('cableHealth');
+    try {
+      await this.loadCableHealth();
+    } finally {
+      this.ctx.inFlight.delete('cableHealth');
+    }
+  }
+
   async loadCableHealth(): Promise<void> {
     try {
       const { fetchCableHealth, CABLE_HEALTH_MAX_AGE_MS } = await import('@/services/cable-health');
@@ -4976,9 +4989,10 @@ export class DataLoaderManager implements AppModule {
       clearTimeout(this.cableHealthExpiry);
       const remaining = Date.parse(healthData.generatedAt) + CABLE_HEALTH_MAX_AGE_MS - Date.now();
       this.cableHealthExpiry = setTimeout(() => {
+        if (this.ctx.isDestroyed) return;
         this.ctx.map?.setCableHealth({});
         this.ctx.statusPanel?.updateFeed('CableHealth', { status: 'error', itemCount: 0 });
-        if (this.ctx.mapLayers.cables) void this.loadCableHealth();
+        if (this.ctx.mapLayers.cables) void this.loadCableHealthGuarded();
       }, remaining);
       this.ctx.map?.setCableHealth(healthData.cables);
       const cableIds = Object.keys(healthData.cables);
