@@ -50,6 +50,10 @@ export const SEED_VERIFY_RETRY_DELAY_MS = 500;
 const __seed_dirname = dirname(fileURLToPath(import.meta.url));
 
 export { CHROME_UA, MAX_PAYLOAD_BYTES };
+// api.eia.gov's Akamai edge answers 403 "Access Denied" to browser-style and
+// bare User-Agents (CHROME_UA, "node", "WorldMonitor/1.0") since 2026-12-19,
+// and 200 to an honest UA with a contact URL. Every EIA request sends this.
+export const EIA_USER_AGENT = 'WorldMonitor/1.0 (+https://www.worldmonitor.app)';
 
 /**
  * Resolve the CoinGecko base URL + auth header for the configured key tier.

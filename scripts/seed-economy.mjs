@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import {
-  loadEnvFile, CHROME_UA, runSeed, readCanonicalValue, writeExtraKeyWithMeta, writeExtraKeyWithMetaAtomically,
+  loadEnvFile, CHROME_UA, EIA_USER_AGENT, runSeed, readCanonicalValue, writeExtraKeyWithMeta, writeExtraKeyWithMetaAtomically,
   sleep, resolveProxy, resolveProxyForConnect,
   fredFetchJson, curlFetch, getRedisCredentials, redisCommand, resolveSeedMetaKey,
 } from './_seed-utils.mjs';
@@ -49,7 +49,7 @@ async function eiaFetchJson(url, label, { timeoutMs = 20_000, attempts = 3 } = {
   for (let i = 1; i <= attempts; i++) {
     try {
       const resp = await fetch(url, {
-        headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
+        headers: { Accept: 'application/json', 'User-Agent': EIA_USER_AGENT },
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (resp.ok) return await resp.json();
@@ -138,7 +138,7 @@ export async function seedEnergyCapacity() {
   for (const { id } of CAPACITY_SOURCES) params.append('facets[energysourceid][]', id);
   const resp = await fetch(
     `https://api.eia.gov/v2/electricity/state-electricity-profiles/capability/data/?${params}`,
-    { headers: { Accept: 'application/json', 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(15_000) },
+    { headers: { Accept: 'application/json', 'User-Agent': EIA_USER_AGENT }, signal: AbortSignal.timeout(15_000) },
   );
   if (!resp.ok) throw new Error(`EIA capacity HTTP ${resp.status}`);
   const { response } = await resp.json();
