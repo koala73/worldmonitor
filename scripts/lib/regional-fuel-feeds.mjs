@@ -133,9 +133,9 @@ export function parseErbBuildUp(items, period) {
 // ---- Ghana NPA: ex-pump price listing (XLSX via the industry-data documents portal) ----
 
 const NPA_HOST = 'npa.gov.gh';
-// The portal replaced the WordPress media library in 2026-12. Its default order
-// is newest upload first, so the first page holds any new listing; the
-// computation templates in the same category carry a different title.
+// The portal's default order is newest upload first, so the first page holds
+// any new listing; the computation templates in the same category carry a
+// different title.
 export const NPA_DOCUMENTS_URL = `https://${NPA_HOST}/api/industry-data/documents?category=Ex-Pump+Prices&search=Ex+Pump+Prices+of+OMCs&fileType=xlsx&pageSize=20`;
 const NPA_LISTING_TITLE = new RegExp(`^Ex[- ]Pump Prices of OMCs and LPGMCs as of (\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH_RE}),? (20\\d{2})`, 'i');
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -144,7 +144,7 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 export function discoverNpaWorkbook(index) {
   if (!Array.isArray(index?.documents)) throw new Error('Invalid NPA documents index');
   const files = index.documents.flatMap(doc => {
-    const m = typeof doc?.title === 'string' ? doc.title.replace(/\s+/g, ' ').trim().match(NPA_LISTING_TITLE) : null;
+    const m = typeof doc?.title === 'string' ? npaLabel(doc.title).match(NPA_LISTING_TITLE) : null;
     if (!m || doc.mimeType !== XLSX_MIME || typeof doc.fileUrl !== 'string' || typeof doc.publishedAt !== 'string') return [];
     return [{ day: ymd(m[3], monthIndex(m[2]), m[1]), url: publicUrl(new URL(doc.fileUrl, `https://${NPA_HOST}/`).href, [NPA_HOST]), uploadedAt: doc.publishedAt }];
   }).sort((a, b) => b.day.localeCompare(a.day) || b.uploadedAt.localeCompare(a.uploadedAt));
@@ -152,11 +152,7 @@ export function discoverNpaWorkbook(index) {
   return files[0];
 }
 
-// The portal still serves older listings, so a run can find one older than the
-// prices already saved; that must not replace them. Re-reading the saved day
-// can still correct a price.
-export function assertNpaListingCurrent(points, previous) {
-  const day = points?.[0]?.period;
+export function assertNpaListingCurrent(day, previous) {
   const saved = (previous?.observations ?? [])
     .filter(point => typeof point?.metric === 'string' && point.metric.startsWith('fuel.retail_price'))
     .map(point => point.period)

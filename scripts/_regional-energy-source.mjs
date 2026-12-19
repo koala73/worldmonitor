@@ -194,6 +194,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   const feed = feeds.find(f => f.id === id);
   if (!feed) throw new Error(`Unknown regional energy feed ${id}`);
   const downloaded = [];
+  const baseline = () => (readSnapshot ? readSnapshot() : readFeedBaseline(id));
   const approved = url => {
     if (url.protocol !== 'https:' || url.username || url.password || url.port || !DOWNLOAD_HOSTS.has(url.hostname)) throw new Error('Unapproved regional energy URL');
   };
@@ -365,14 +366,12 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     if (!points?.length) throw new Error('No erb pump price release in effect');
   }
   if (id === 'npa') {
-    // The host answers in 5-20 s and the 3 MB listing workbook took 3 s to
-    // 47 s on 2026-11-02, within the 80 s fetch phase.
     const listing = discoverNpaWorkbook(await read(NPA_DOCUMENTS_URL, 'json', undefined, 20000));
+    assertNpaListingCurrent(listing.day, await baseline());
     // The workbook keeps one sheet per day with the newest first; only that
     // sheet is read, and it must be the day the upload is named for.
     points = parseNpaExPumpRows(await readFirstSheetRows(await read(listing.url, 'bytes', undefined, 55000), 'NPA'));
     if (points[0].period !== listing.day) throw new Error('NPA listing sheet does not match its upload day');
-    assertNpaListingCurrent(points, readSnapshot ? await readSnapshot() : await readFeedBaseline('npa'));
   }
   if (id === 'sonabhy') {
     const state = await read(discoverSonabhyState(await read(SONABHY_PAGE_URL)));
@@ -480,7 +479,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     const workbook = discoverAnreWorkbook(page);
     const rows = await readSheetRows(await read(workbook.url, 'bytes', undefined, undefined, 5_000_000, ANRE_FETCH_HEADERS), ANRE_PREFECTURE_SHEET, 'ANRE');
     points = parseAnrePrices(rows, workbook.day, nowMs);
-    const previous = readSnapshot ? await readSnapshot() : await readAnreBaseline();
+    const previous = await baseline();
     assertAnreSurveyCurrent(points, previous, nowMs, feed.maxContentAgeMin / 1440);
   }
   if (feed.publishesAhead) points = inEffect(points, nowMs, feed.utcOffsetMin);
