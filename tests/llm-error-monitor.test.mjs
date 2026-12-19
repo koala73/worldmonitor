@@ -384,7 +384,6 @@ describe('Telegram notifications', () => {
     assert.equal(result.reason, 'threshold-exceeded');
     assert.equal(result.telegram.sent, true);
     assert.equal(tgCalls, 2);
-    // The rate query and the dead-leg query both run before the first Telegram send.
     const firstTelegram = requests.find((r) => r.url.startsWith('https://api.telegram.org/'));
     assert.equal(firstTelegram.url, 'https://api.telegram.org/bot123456:TEST_BOT_TOKEN/sendMessage');
     assert.equal(firstTelegram.body.chat_id, '-100999888');
