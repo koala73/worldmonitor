@@ -1240,6 +1240,8 @@ export class App {
       );
       // Load existing panel prefs (if any), disable panels not belonging to the new variant
       const newVariantKeys = new Set(VARIANT_DEFAULTS[currentVariant] ?? []);
+      // The floating launcher needs a registered panel even when its grid tile is disabled.
+      newVariantKeys.add('chat-analyst');
       const hadLegacyPanelLayoutState = localStorage.getItem(PANEL_ORDER_KEY) !== null
         || localStorage.getItem(PANEL_SPANS_KEY) !== null;
       panelSettings = applyVariantPanelLayoutTransition({
