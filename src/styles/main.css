@@ -32528,6 +32528,7 @@ body.map-width-resizing {
   font-size: 12px;
   opacity: 0.85;
 }
+.pro-preview__sample a { color: inherit; text-decoration: underline; }
 .pro-preview__row { display: flex; justify-content: space-between; gap: 12px; }
 .pro-preview__row-label { opacity: 0.75; }
 .pro-preview__row-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
