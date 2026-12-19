@@ -22,7 +22,7 @@ export interface MissionPreviewSpec {
   previewId: string;
   title: string;
   unlockCopy: string;
-  /** Static, shape-only sample — never live premium data (KTD2). */
+  /** Static sample — never live premium data (KTD2). */
   renderSample: () => HTMLElement;
 }
 const sampleRow = (label: string, value: string, tone?: 'up' | 'down'): HTMLElement =>
@@ -35,6 +35,14 @@ const sampleRow = (label: string, value: string, tone?: 'up' | 'down'): HTMLElem
 
 const sample = (...rows: HTMLElement[]): HTMLElement =>
   h('div', { className: 'pro-preview__sample', 'aria-hidden': 'true' }, ...rows);
+
+function historicalSample(date: string, observation: string, source: string, href: string): HTMLElement {
+  return h('div', { className: 'pro-preview__sample' },
+    h('strong', {}, `Historical · ${date}`),
+    h('span', {}, observation),
+    h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, source),
+  );
+}
 
 export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPreviewSpec>> = {
   'supply-chain-risk': {
@@ -64,26 +72,22 @@ export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPr
   'osint-newsroom': {
     panelKey: 'gdelt-intel',
     previewId: 'intel-memory',
-    title: 'Similar events',
-    unlockCopy: 'Pro unlocks intel memory — historical search, timelines, and similar-event lookup.',
-    renderSample: () =>
-      sample(
-        sampleRow('Similar event · 2024-06', 'Port strike, 78% signature match'),
-        sampleRow('Similar event · 2022-11', 'Grid failure, 64% match'),
-        sampleRow('Timeline depth', '36 months of context'),
-      ),
+    title: 'Event timelines',
+    unlockCopy: 'Use Pro to search past coverage and trace how the story unfolded after the first reports.',
+    renderSample: () => historicalSample(
+      '6 Feb 2023', 'A magnitude 7.8 earthquake struck near Pazarcık, Türkiye.',
+      'USGS earthquake record', 'https://earthquake.usgs.gov/earthquakes/eventpage/us6000jllz',
+    ),
   },
   'macro-market-watch': {
     panelKey: 'macro-signals',
     previewId: 'macro-depth',
     title: 'Macro signals',
-    unlockCopy: 'Pro unlocks expanded macro & commodities intelligence alongside your BTC market signals.',
-    renderSample: () =>
-      sample(
-        sampleRow('Global M2 · 90d lead', '+4.2% · expanding', 'up'),
-        sampleRow('Spot ETF flow divergence', '3d net inflow streak', 'up'),
-        sampleRow('BTC / QQQ regime', 'Risk-on · 0.68 corr'),
-      ),
+    unlockCopy: 'With Pro, compare macro and commodity trends alongside your BTC signals.',
+    renderSample: () => historicalSample(
+      '18 Sep 2024', 'The Fed cut its target rate by half a percentage point to 4.75–5.00%.',
+      'Federal Reserve statement', 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20240918a.htm',
+    ),
   },
 };
 

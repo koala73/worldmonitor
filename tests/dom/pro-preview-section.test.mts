@@ -280,3 +280,18 @@ describe('dismissal (R8)', () => {
     expect(section.getElement().querySelector('.pro-preview__cta')).not.toBeNull();
   });
 });
+
+it('identifies the historical examples and links to their public sources', async () => {
+  const { MISSION_PREVIEW_REGISTRY } = await import('@/services/mission-preview-registry');
+  for (const [mission, date, host] of [
+    ['macro-market-watch', '18 Sep 2024', 'www.federalreserve.gov'],
+    ['osint-newsroom', '6 Feb 2023', 'earthquake.usgs.gov'],
+  ] as const) {
+    const sample = MISSION_PREVIEW_REGISTRY[mission]!.renderSample();
+    expect(sample.textContent).toContain('Historical');
+    expect(sample.textContent).toContain(date);
+    const source = sample.querySelector('a')!;
+    expect(new URL(source.href).hostname).toBe(host);
+    expect(source.closest('[aria-hidden="true"]')).toBeNull();
+  }
+});
