@@ -10519,9 +10519,12 @@ async function seedPizzint() {
     // A BestTime row the scorer would call no live signal must not displace them.
     const besttimeLive = besttime?.locations.some(l => !pizzintNoLiveSignal(l));
     const fallback = besttimeLive || !hasFreshClosed ? besttime : null;
-    // The heartbeat needs every polled provider to have answered cleanly; a BestTime
-    // that answered no venue at all returns null.
-    const answered = primaryAnswered && (!besttimeKey || besttime?.answered === true);
+    // The heartbeat needs the source the poll relied on to have answered cleanly:
+    // BestTime when it was asked (every venue answered; one that answered none
+    // returns null), else PizzINT. PizzINT's own failure does not withhold it,
+    // since pizzint.watch has answered 402 DEPLOYMENT_DISABLED since 2026-12-19
+    // (#12711) and BestTime alone covers the venues.
+    const answered = besttimeKey ? besttime?.answered === true : primaryAnswered;
 
     const locations = fallback?.locations || raw.data.map((d) => ({
       placeId: d.place_id || '',
