@@ -428,6 +428,29 @@ describe('runLlmErrorMonitor', () => {
 });
 
 describe('Telegram notifications', () => {
+  it('keeps the dead-leg section and run link when long rate alerts fill the message', () => {
+    const big = { http404: 100000, http402: 100000, http429: 100000, http5xx: 100000, timeout: 100000, length: 100000, truncated: 100000 };
+    const rate = Array.from({ length: 8 }, (_, i) => ({
+      scope: 'stage', provider: `${'p'.repeat(38)}${i}`, model: `${'m'.repeat(58)}${i}`, stage: `${'s'.repeat(58)}${i}`,
+      total: 100000, errors: 100000, errorRate: 1, ...big,
+    }));
+    const dead = Array.from({ length: 8 }, (_, i) => ({
+      scope: 'dead-leg', provider: `${'d'.repeat(38)}${i}`, model: `${'x'.repeat(57)}${i}z`, total: 100000, errors: 100000, errorRate: 1, ...big,
+    }));
+    const report = {
+      options: { ...DEFAULT_LLM_ERROR_MONITOR_OPTIONS, deadLegWindowHours: 720 },
+      overallErrorRate: 1, totalErrors: 1, totalCalls: 1, rows: [],
+      window: { from: '2026-12-19T04:00:00.000Z', to: '2026-12-19T08:00:00.000Z' },
+      alerts: [...rate, ...dead],
+    };
+    const runUrl = 'https://github.com/koala73/worldmonitor/actions/runs/123456789';
+    const text = formatTelegramAlertText({ kind: 'threshold-exceeded', report, runUrl });
+    assert.ok(text.length <= 3800, `length ${text.length}`);
+    assert.match(text, /x{57}7z: 0 of 100000 calls succeeded/);
+    assert.match(text, /Run: https:\/\/github\.com\/koala73\/worldmonitor\/actions\/runs\/123456789$/);
+    assert.match(text, /more failing scope\(s\)/);
+  });
+
   it('formats sanitized, length-bounded alerts with optional GitHub Actions run links', () => {
     const runUrl = buildGitHubRunUrl({
       GITHUB_SERVER_URL: 'https://github.com',

@@ -401,6 +401,8 @@ function pushDeadLegStatus(lines, report) {
 /** Format a plain-text Telegram notification bounded below Telegram's 4096-char limit. */
 export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
   const lines = [];
+  const runLines = runUrl ? ['', `Run: ${runUrl}`] : [];
+  let runLinesPlaced = false;
   if (kind === 'threshold-exceeded' && report) {
     const threshPct = (report.options.errorRateThreshold * 100).toFixed(1);
     const overallPct = (report.overallErrorRate * 100).toFixed(2);
@@ -414,17 +416,29 @@ export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
     const rateAlerts = report.alerts
       .filter((a) => a.scope !== 'dead-leg')
       .sort((a, b) => Number(Boolean(b.deadLeg)) - Number(Boolean(a.deadLeg)));
+    // Dead legs and the run link are built first so long rate lines cannot push them past the length cap.
+    const tail = [];
+    pushDeadLegStatus(tail, report);
+    tail.push(...runLines);
+    const moreLineReserve = 50;
+    let used = [...lines, ...tail].join('\n').length + moreLineReserve;
+    let shown = 0;
     for (const a of rateAlerts.slice(0, maxAlerts)) {
       const pct = (a.errorRate * 100).toFixed(1);
       const label = a.scope === 'stage'
         ? `${sanitizeTelegramText(a.provider, 40)} | ${sanitizeTelegramText(a.model, 60)} | ${sanitizeTelegramText(a.stage, 60)}`
         : `${sanitizeTelegramText(a.provider, 40)} (provider aggregate)`;
-      lines.push(`- ${label}: ${a.errors}/${a.total} (${pct}%)${formatBreakdownNote(a)}`);
+      const line = `- ${label}: ${a.errors}/${a.total} (${pct}%)${formatBreakdownNote(a)}`;
+      if (used + line.length + 1 > TELEGRAM_MAX_TEXT_LENGTH) break;
+      lines.push(line);
+      used += line.length + 1;
+      shown += 1;
     }
-    if (rateAlerts.length > maxAlerts) {
-      lines.push(`...and ${rateAlerts.length - maxAlerts} more failing scope(s)`);
+    if (rateAlerts.length > shown) {
+      lines.push(`...and ${rateAlerts.length - shown} more failing scope(s)`);
     }
-    pushDeadLegStatus(lines, report);
+    lines.push(...tail);
+    runLinesPlaced = true;
   } else if (kind === 'no-telemetry') {
     lines.push('WorldMonitor LLM Monitor Alert: zero llm_call telemetry rows observed');
     if (report?.window?.from && report?.window?.to) {
@@ -454,9 +468,7 @@ export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
     lines.push('WorldMonitor LLM Error Monitor notification');
   }
 
-  if (runUrl) {
-    lines.push('', `Run: ${runUrl}`);
-  }
+  if (!runLinesPlaced) lines.push(...runLines);
 
   const text = lines.join('\n');
   if (text.length <= TELEGRAM_MAX_TEXT_LENGTH) return text;
