@@ -142,11 +142,17 @@ async function requestCompletion(model) {
   return { status: response.status, body: await response.json().catch(() => ({})) };
 }
 
-/** Whether any of a few completions returned content, to confirm a degraded endpoint serves. */
-async function answersCompletion(model, attempts = 3) {
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Whether any of a few completions returned content, to confirm a degraded
+ * endpoint still serves. A throw, a non-2xx status, or empty content counts as
+ * a failed attempt. `request` and `wait` are injectable for the fixture cases.
+ */
+async function answersCompletion(model, { attempts = 3, request = requestCompletion, wait = delay } = {}) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2_000));
-    const { status, body } = await requestCompletion(model).catch(() => ({ status: 0, body: {} }));
+    if (attempt > 0) await wait(2_000);
+    const { status, body } = await request(model).catch(() => ({ status: 0, body: {} }));
     if (status >= 200 && status < 300 && completionContentUsable(body)) return true;
   }
   return false;
@@ -208,6 +214,31 @@ describe('OpenRouter free chain policy', () => {
     assert.equal(endpointProblem('a/b:free', [{ ...degraded, status: undefined }], []), null);
   });
 
+  it('retries a degraded-endpoint confirmation until a completion returns content', async () => {
+    const run = async (replies) => {
+      const calls = [];
+      const waits = [];
+      const answered = await answersCompletion('a/b:free', {
+        request: async (model) => {
+          calls.push(model);
+          const reply = replies[calls.length - 1];
+          if (reply instanceof Error) throw reply;
+          return reply;
+        },
+        wait: async (ms) => { waits.push(ms); },
+      });
+      return { answered, calls: calls.length, waits };
+    };
+    const ok = { status: 200, body: { choices: [{ message: { content: 'ok' } }] } };
+    const empty = { status: 200, body: { choices: [{ message: { content: ' ' } }] } };
+    const limited = { status: 429, body: {} };
+
+    assert.deepEqual(await run([ok]), { answered: true, calls: 1, waits: [] });
+    assert.deepEqual(await run([limited, ok]), { answered: true, calls: 2, waits: [2_000] });
+    assert.deepEqual(await run([new Error('timeout'), empty, ok]), { answered: true, calls: 3, waits: [2_000, 2_000] });
+    assert.deepEqual(await run([limited, empty, new Error('timeout'), ok]), { answered: false, calls: 3, waits: [2_000, 2_000] });
+  });
+
   it('fails a completion only when the model is gone or refused', () => {
     for (const status of [200, 429, 500, 503]) assert.equal(completionRefused(status), false, `HTTP ${status}`);
     for (const status of [400, 401, 402, 403, 404]) assert.equal(completionRefused(status), true, `HTTP ${status}`);
@@ -236,17 +267,20 @@ describe(`OpenRouter free models live listing (${LIVE ? 'ENABLED' : 'SKIPPED - s
 
   it('keeps a usable free endpoint for every free-chain model', { timeout: 200_000 }, async () => {
     const ignored = OPENROUTER_PROVIDER_ROUTING.ignore;
-    const problems = [];
-    for (const model of FREE_CHAIN) {
+    // Models run in parallel so the worst case (a 30 s listing fetch plus three
+    // 30 s completions and two 2 s waits, about 124 s) fits the timeout once,
+    // not once per model.
+    const results = await Promise.all(FREE_CHAIN.map(async (model) => {
       const { data } = await fetchJson(`${OPENROUTER_API}/models/${model}/endpoints`, { headers: HEADERS });
-      let problem = endpointProblem(model, data?.endpoints, ignored);
+      const problem = endpointProblem(model, data?.endpoints, ignored);
       // Every free endpoint is degraded: only a real completion can tell
       // degraded from dead, and only when the key is set.
       if (problem && API_KEY && freeEndpoints(data?.endpoints, ignored).length > 0) {
-        problem = endpointProblem(model, data?.endpoints, ignored, await answersCompletion(model));
+        return endpointProblem(model, data?.endpoints, ignored, await answersCompletion(model));
       }
-      if (problem) problems.push(problem);
-    }
+      return problem;
+    }));
+    const problems = results.filter(Boolean);
     assert.deepEqual(problems, [], `${problems.join('; ')}. ${REPLACE_HINT}`);
   });
 });
