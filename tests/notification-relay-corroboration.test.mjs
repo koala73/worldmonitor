@@ -173,3 +173,28 @@ describe('Microsoft Teams cards (#9215 channel)', () => {
     assert.match(cardText(buildTeamsNoticePayload({ title: 'Held', lines })), /Coverage: single publisher/);
   });
 });
+
+describe('formatEventTitle — trailing publisher attribution', () => {
+  it('drops a trailing " - <source>" tail that repeats the Source: line', () => {
+    const event = rssAlert(1, { title: 'Death toll in Gaza strike rises to two - Middle East Eye', source: 'Middle East Eye' });
+    const text = relay.formatMessage(event);
+    assert.match(text, /^\[HIGH\] Death toll in Gaza strike rises to two$/m);
+    assert.match(text, /^Source: Middle East Eye/m);
+  });
+
+  it('is case- and whitespace-insensitive when matching the tail to the source', () => {
+    const event = rssAlert(1, { title: 'Markets rally on rate news -   middle east eye', source: 'Middle East Eye' });
+    assert.match(relay.formatMessage(event), /^\[HIGH\] Markets rally on rate news$/m);
+  });
+
+  it('keeps a tail that names a different publisher than the source', () => {
+    const event = rssAlert(1, { title: 'Live: Iran-US war - Al Jazeera', source: 'Reuters' });
+    assert.match(relay.formatMessage(event), /^\[HIGH\] Live: Iran-US war - Al Jazeera$/m);
+  });
+
+  it('keeps a tail when the event carries no source', () => {
+    const event = rssAlert(1, { title: 'Storm nears coast - Weather Desk' });
+    delete event.payload.source;
+    assert.match(relay.formatMessage(event), /^\[HIGH\] Storm nears coast - Weather Desk$/m);
+  });
+});
