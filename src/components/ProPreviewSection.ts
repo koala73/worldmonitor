@@ -1,3 +1,4 @@
+import { isAgentPanelViewSuppressed } from '@/services/agent-analytics-privacy';
 import { type AuthSession, getAuthState, subscribeAuthState } from '@/services/auth-state';
 import {
   getEntitlementVerificationStatus,
@@ -201,6 +202,7 @@ export class ProPreviewSection {
     }
     if ((this.invitationTracked && this.viewedTracked) || typeof IntersectionObserver === 'undefined') return;
     this.viewedObserver = new IntersectionObserver((entries) => {
+      if (isAgentPanelViewSuppressed(this.props.panelKey)) return;
       for (const entry of entries) {
         if (!entry.isIntersecting || entry.intersectionRatio < 0.3 || !this.element.contains(entry.target)) continue;
         if (entry.target === summary && !this.invitationTracked) {

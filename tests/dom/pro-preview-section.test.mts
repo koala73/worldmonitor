@@ -330,3 +330,24 @@ it('records the assigned sample after signing in through an anonymous preview', 
   expect(analytics.trackProPreviewCta).toHaveBeenCalledWith('macro-market-watch', 'macro-signals', 'illustrative');
   section.destroy();
 });
+
+it('keeps both exposures observable after an agent-suppressed intersection', async () => {
+  const { suppressNextAgentPanelView } = await import('@/services/agent-analytics-privacy');
+  vi.useFakeTimers();
+  const section = makeSection();
+  try {
+    section.getElement().querySelector('summary')!.click();
+    suppressNextAgentPanelView('gdelt-intel');
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).not.toHaveBeenCalled();
+    expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(5_001);
+    intersectAll();
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();
+    expect(analytics.trackProPreviewViewed).toHaveBeenCalledOnce();
+  } finally {
+    section.destroy();
+    vi.useRealTimers();
+  }
+});
