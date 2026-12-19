@@ -49,7 +49,8 @@ export class InsightsPanel extends Panel {
   private lastConvergenceZones: RegionalConvergence[] = [];
   private lastFocalPoints: FocalPoint[] = [];
   private lastClusters: ClusteredEvent[] = [];
-  private paintedBriefHtml: string | null = null;
+  private paintedBriefLeadHtml: string | null = null;
+  private paintedBriefMetaHtml: string | null = null;
   private aiFlowUnsubscribe: (() => void) | null = null;
   private frameworkUnsubscribe: (() => void) | null = null;
   private fwSelector: FrameworkSelector | null = null;
@@ -222,13 +223,16 @@ export class InsightsPanel extends Panel {
     if (!brief) return;
     if (this.signal.aborted || this.updateGeneration > 0) return;
 
-    const briefHtml = this.renderWorldBrief(brief, sources, scope, extrasHtml);
+    const briefLeadHtml = this.renderWorldBriefLead(brief, sources, scope);
+    const briefMetaHtml = this.renderWorldBriefMeta(sources, extrasHtml);
+    const briefHtml = this.composeWorldBrief(briefLeadHtml, briefMetaHtml);
     this.setDataBadge('cached');
     this.setSafeContentImmediate(unsafeRawHtml(
       briefHtml,
       'renderWorldBrief formats and links the cached summary (#4890 early brief paint)',
     ), () => {
-      this.paintedBriefHtml = briefHtml;
+      this.paintedBriefLeadHtml = briefLeadHtml;
+      this.paintedBriefMetaHtml = briefMetaHtml;
       this.reportDataPainted();
     });
   }
@@ -291,8 +295,13 @@ export class InsightsPanel extends Panel {
     return selected;
   }
 
+  private clearPaintedBriefState(): void {
+    this.paintedBriefLeadHtml = null;
+    this.paintedBriefMetaHtml = null;
+  }
+
   private setProgress(step: number, total: number, message: string): void {
-    this.paintedBriefHtml = null;
+    this.clearPaintedBriefState();
     const percent = Math.round((step / total) * 100);
     this.setSafeContent(unsafeRawHtml(`
       <div class="insights-progress">
@@ -331,7 +340,7 @@ export class InsightsPanel extends Panel {
     }
 
     if (clusters.length === 0) {
-      this.paintedBriefHtml = null;
+      this.clearPaintedBriefState();
       this.setDataBadge('unavailable');
       this.setSafeContent(unsafeRawHtml(`<div class="insights-empty">${t('components.insights.waitingForData')}</div>`, 'legacy Panel.setContent() migration'));
       return;
@@ -339,7 +348,7 @@ export class InsightsPanel extends Panel {
 
     // Fallback: full client-side pipeline (skip on mobile — too heavy)
     if (isMobileDevice()) {
-      this.paintedBriefHtml = null;
+      this.clearPaintedBriefState();
       this.setDataBadge('unavailable');
       this.setSafeContent(unsafeRawHtml(`<div class="insights-empty">${t('components.insights.waitingForData')}</div>`, 'legacy Panel.setContent() migration'));
       return;
@@ -364,7 +373,7 @@ export class InsightsPanel extends Panel {
       // Step 1: Signal aggregation (client-side, depends on real-time map data)
       // Do not overwrite an already-painted World Brief with a progress bar —
       // wiping and re-creating `.brief-para` resets Chrome's LCP clock.
-      if (!this.paintedBriefHtml) {
+      if (!this.paintedBriefLeadHtml) {
         this.setProgress(1, totalSteps, t('components.insights.loadingServerInsights'));
       }
 
@@ -384,7 +393,7 @@ export class InsightsPanel extends Panel {
       if (this.updateGeneration !== thisGeneration) return;
 
       // Step 2: Re-sort server stories by ISQ (shallow copy to avoid mutating cache)
-      if (!this.paintedBriefHtml) {
+      if (!this.paintedBriefLeadHtml) {
         this.setProgress(2, totalSteps, t('components.insights.analyzingSentiment'));
       }
       const focalFnServer = (code: string) => {
@@ -410,21 +419,46 @@ export class InsightsPanel extends Panel {
       const titles = sortedStories.slice(0, 5).map(s => s.primaryTitle);
 
       // #7118: the brief is already in hand, so paint it BEFORE the sentiment
-      // worker round trip rather than after. Skip if the exact same brief is
-      // already mounted so Chrome keeps the earlier LCP paint timestamp.
+      // worker round trip rather than after. Preserve the existing summary node
+      // when its text and citations already match (updating only details /
+      // freshness metadata separately) so Chrome keeps the earlier LCP paint.
       if (serverInsights.worldBrief) {
-        const preSentimentBriefHtml = this.renderWorldBrief(
+        const worldBriefSources = InsightsPanel.serverBriefSources(serverInsights);
+        const preSentimentLeadHtml = this.renderWorldBriefLead(
           serverInsights.worldBrief,
-          InsightsPanel.serverBriefSources(serverInsights),
+          worldBriefSources,
           'world',
+        );
+        const preSentimentMetaHtml = this.renderWorldBriefMeta(
+          worldBriefSources,
           this.renderBriefExtras(serverInsights),
         );
-        if (this.paintedBriefHtml !== preSentimentBriefHtml) {
+        const preserved = this.paintedBriefLeadHtml === preSentimentLeadHtml
+          && (
+            this.paintedBriefMetaHtml === preSentimentMetaHtml
+            || this.setSafeContentPreservingLead(
+              '.insights-brief',
+              null,
+              () => {
+                this.paintedBriefMetaHtml = preSentimentMetaHtml;
+                this.reportDataPainted();
+              },
+              {
+                afterSelector: '.insights-brief-text',
+                html: unsafeRawHtml(
+                  preSentimentMetaHtml,
+                  'renderWorldBrief updates details/freshness metadata without replacing summary node',
+                ),
+              },
+            )
+          );
+        if (!preserved) {
           this.setSafeContentImmediate(unsafeRawHtml(
-            preSentimentBriefHtml,
+            this.composeWorldBrief(preSentimentLeadHtml, preSentimentMetaHtml),
             'renderWorldBrief formats and links the server summary (#7118 pre-sentiment paint)',
           ), () => {
-            this.paintedBriefHtml = preSentimentBriefHtml;
+            this.paintedBriefLeadHtml = preSentimentLeadHtml;
+            this.paintedBriefMetaHtml = preSentimentMetaHtml;
             this.reportDataPainted();
           });
         }
@@ -520,7 +554,7 @@ export class InsightsPanel extends Panel {
       const importantClusters = importantItems.map(({ cluster }) => cluster);
 
       if (importantClusters.length === 0) {
-        this.paintedBriefHtml = null;
+        this.clearPaintedBriefState();
         this.setSafeContent(unsafeRawHtml(`<div class="insights-empty">${t('components.insights.noStories')}</div>`, 'legacy Panel.setContent() migration'));
         return;
       }
@@ -616,7 +650,7 @@ export class InsightsPanel extends Panel {
       this.renderInsights(importantItems, sentiments, worldBrief, briefSources, this.cachedBriefScope);
     } catch (error) {
       console.error('[InsightsPanel] Error:', error);
-      this.paintedBriefHtml = null;
+      this.clearPaintedBriefState();
       this.showError();
     }
   }
@@ -629,7 +663,11 @@ export class InsightsPanel extends Panel {
     briefScope: BriefScope,
   ): void {
     const clusters = items.map(({ cluster }) => cluster);
-    const briefHtml = worldBrief ? this.renderWorldBrief(worldBrief, worldBriefSources, briefScope) : '';
+    const briefLeadHtml = worldBrief ? this.renderWorldBriefLead(worldBrief, worldBriefSources, briefScope) : null;
+    const briefMetaHtml = worldBrief ? this.renderWorldBriefMeta(worldBriefSources) : null;
+    const briefHtml = briefLeadHtml && briefMetaHtml !== null
+      ? this.composeWorldBrief(briefLeadHtml, briefMetaHtml)
+      : '';
     const focalPointsHtml = this.renderFocalPoints();
     const convergenceHtml = this.renderConvergenceZones();
     const sentimentOverview = this.renderSentimentOverview(sentiments);
@@ -649,7 +687,8 @@ export class InsightsPanel extends Panel {
       </div>
       ${missedHtml}
     `, 'legacy Panel.setContent() migration'), () => {
-      this.paintedBriefHtml = briefHtml || null;
+      this.paintedBriefLeadHtml = briefLeadHtml;
+      this.paintedBriefMetaHtml = briefMetaHtml;
       this.reportDataPainted();
     });
   }
@@ -659,8 +698,14 @@ export class InsightsPanel extends Panel {
     sentiments: Array<{ label: string; score: number }> | null,
   ): void {
     const worldBriefSources = InsightsPanel.serverBriefSources(insights);
-    const briefHtml = insights.worldBrief
-      ? this.renderWorldBrief(insights.worldBrief, worldBriefSources, 'world', this.renderBriefExtras(insights))
+    const briefLeadHtml = insights.worldBrief
+      ? this.renderWorldBriefLead(insights.worldBrief, worldBriefSources, 'world')
+      : null;
+    const briefMetaHtml = insights.worldBrief
+      ? this.renderWorldBriefMeta(worldBriefSources, this.renderBriefExtras(insights))
+      : null;
+    const briefHtml = briefLeadHtml && briefMetaHtml !== null
+      ? this.composeWorldBrief(briefLeadHtml, briefMetaHtml)
       : '';
     if (insights.worldBrief) {
       // #4890: keep the persistent brief cache warm from the dominant server
@@ -698,12 +743,25 @@ export class InsightsPanel extends Panel {
     `;
 
     if (
-      briefHtml
-      && this.paintedBriefHtml === briefHtml
+      briefLeadHtml
+      && briefMetaHtml !== null
+      && this.paintedBriefLeadHtml === briefLeadHtml
       && this.setSafeContentPreservingLead(
         '.insights-brief',
         unsafeRawHtml(tailHtml, 'legacy Panel.setContent() migration'),
-        () => this.reportDataPainted(),
+        () => {
+          this.paintedBriefMetaHtml = briefMetaHtml;
+          this.reportDataPainted();
+        },
+        this.paintedBriefMetaHtml === briefMetaHtml
+          ? undefined
+          : {
+            afterSelector: '.insights-brief-text',
+            html: unsafeRawHtml(
+              briefMetaHtml,
+              'renderWorldBrief updates details/freshness metadata without replacing summary node',
+            ),
+          },
       )
     ) {
       return;
@@ -713,7 +771,8 @@ export class InsightsPanel extends Panel {
       ${briefHtml}
       ${tailHtml}
     `, 'legacy Panel.setContent() migration'), () => {
-      this.paintedBriefHtml = briefHtml || null;
+      this.paintedBriefLeadHtml = briefLeadHtml;
+      this.paintedBriefMetaHtml = briefMetaHtml;
       this.reportDataPainted();
     });
   }
@@ -840,18 +899,30 @@ export class InsightsPanel extends Panel {
     return linesHtml + footer;
   }
 
-  private renderWorldBrief(brief: string, sources: BriefSource[], scope: BriefScope, extrasHtml = ''): string {
+  private renderWorldBriefLead(brief: string, sources: BriefSource[], scope: BriefScope): string {
     const heading =
       scope === 'tech'      ? `🚀 ${t('components.insights.briefTech')}`
     : scope === 'commodity' ? `⛏️ ${t('components.insights.briefCommodity')}`
     : scope === 'energy'    ? `⚡ ${t('components.insights.briefEnergy')}`
     :                         `🌍 ${t('components.insights.briefWorld')}`;
     return `
-      <div class="insights-brief">
         <div class="insights-section-title">${heading}</div>
         <div class="insights-brief-text">${formatIntelBrief(brief, { sources })}</div>
+    `;
+  }
+
+  private renderWorldBriefMeta(sources: BriefSource[], extrasHtml = ''): string {
+    return `
         ${extrasHtml}
         ${renderBriefSourcesFooter(sources, { className: 'insights-brief-sources', maxSources: Math.max(6, sources.length) })}
+    `;
+  }
+
+  private composeWorldBrief(leadHtml: string, metaHtml: string): string {
+    return `
+      <div class="insights-brief">
+        ${leadHtml}
+        ${metaHtml}
       </div>
     `;
   }
@@ -1102,7 +1173,7 @@ export class InsightsPanel extends Panel {
   }
 
   private renderDisabledState(): void {
-    this.paintedBriefHtml = null;
+    this.clearPaintedBriefState();
     this.setSafeContent(unsafeRawHtml(`
       <div class="insights-disabled">
         <div class="insights-disabled-icon">⚡</div>
@@ -1116,7 +1187,7 @@ export class InsightsPanel extends Panel {
     this.updateGeneration++;
     // Reset brief cache so new provider settings take effect immediately
     this.cachedBrief = null;
-    this.paintedBriefHtml = null;
+    this.clearPaintedBriefState();
     this.lastBriefUpdate = 0;
     try {
       await deletePersistentCache(InsightsPanel.BRIEF_CACHE_KEY);

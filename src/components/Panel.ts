@@ -1832,27 +1832,47 @@ export class Panel {
   /**
    * Update panel content after an already-painted lead element (e.g. an early
    * LCP World Brief) without removing and re-inserting that lead DOM node.
-   * Preserves Chrome's LCP timestamp on the lead element while keeping Panel's
-   * lock bail, error-state clear, and pro-preview handling intact.
+   * When `leadTail` is supplied, replaces only siblings inside the lead element
+   * after `afterSelector` (e.g. details/freshness footer) while keeping the
+   * summary text node intact. When `tailHtml` is null, existing siblings after
+   * the lead element are left untouched.
    */
   protected setSafeContentPreservingLead(
     leadSelector: string,
-    tailHtml: SafeHtml,
+    tailHtml: SafeHtml | null,
     afterUpdate?: () => void,
+    leadTail?: { afterSelector: string; html: SafeHtml },
   ): boolean {
     this.clearErrorState();
     if (this._locked) return true;
     const lead = this.content.firstElementChild;
     if (!lead || !lead.matches(leadSelector)) return false;
+    let anchor: Element | null = null;
+    if (leadTail) {
+      anchor = lead.querySelector(leadTail.afterSelector);
+      if (!anchor || anchor.parentElement !== lead) return false;
+    }
     this.cancelPendingContentWrite();
     const previewFocus = this.captureProPreviewFocus();
-    while (lead.nextSibling) {
-      this.content.removeChild(lead.nextSibling);
+    if (anchor && leadTail) {
+      while (anchor.nextSibling) {
+        lead.removeChild(anchor.nextSibling);
+      }
+      const leadTemp = this.content.ownerDocument.createElement('div');
+      setTrustedHtml(leadTemp, trustedHtml(safeHtmlToString(leadTail.html), 'Panel.setSafeContentPreservingLead'));
+      while (leadTemp.firstChild) {
+        lead.appendChild(leadTemp.firstChild);
+      }
     }
-    const temp = this.content.ownerDocument.createElement('div');
-    setTrustedHtml(temp, trustedHtml(safeHtmlToString(tailHtml), 'Panel.setSafeContentPreservingLead'));
-    while (temp.firstChild) {
-      this.content.appendChild(temp.firstChild);
+    if (tailHtml !== null) {
+      while (lead.nextSibling) {
+        this.content.removeChild(lead.nextSibling);
+      }
+      const temp = this.content.ownerDocument.createElement('div');
+      setTrustedHtml(temp, trustedHtml(safeHtmlToString(tailHtml), 'Panel.setSafeContentPreservingLead'));
+      while (temp.firstChild) {
+        this.content.appendChild(temp.firstChild);
+      }
     }
     this.reattachProPreview(previewFocus);
     this.invalidateCommittedHtml();
