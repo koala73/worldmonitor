@@ -307,6 +307,68 @@ describe('runLlmErrorMonitor', () => {
     assert.deepEqual(report.report.alerts.map((a) => a.scope), ['stage', 'provider']);
   });
 
+  const deadLegFixture = ({ stageTotals, deadLeg }) => {
+    const sent = [];
+    const errors = [];
+    const fetchImpl = async (url, init) => {
+      if (String(url).includes('api.telegram.org')) {
+        sent.push(JSON.parse(init.body).text);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      const { apl } = JSON.parse(init.body);
+      if (/by provider, model, stage/.test(apl)) {
+        return new Response(JSON.stringify({ buckets: { totals: stageTotals } }), { status: 200 });
+      }
+      if (deadLeg === 'fail') return new Response('upstream timeout', { status: 504 });
+      return new Response(JSON.stringify({ buckets: { totals: deadLeg } }), { status: 200 });
+    };
+    const log = { log: () => {}, error: (m) => errors.push(m), warn: () => {} };
+    return { sent, errors, fetchImpl, log };
+  };
+  const gemmaDead = [{
+    group: { provider: 'openrouter-free', model: 'google/gemma-4-26b-a4b-it:free' },
+    aggregations: [{ op: 'total', value: 6 }, { op: 'errors', value: 6 }, { op: 'http429', value: 6 }],
+  }];
+  const failingStage = [{
+    group: { provider: 'openrouter', model: 'gone/model', stage: 'critical_signals' },
+    aggregations: [{ op: 'total', value: 10 }, { op: 'errors', value: 10 }, { op: 'http404', value: 10 }],
+  }];
+  const healthyStage = [{
+    group: { provider: 'openrouter', model: 'ok/model', stage: 'critical_signals' },
+    aggregations: [{ op: 'total', value: 10 }, { op: 'errors', value: 0 }],
+  }];
+  const runWith = (fx) => runLlmErrorMonitor({
+    token: 'axiom-test-token', now: Date.UTC(2026, 11, 19, 8, 0, 0), summaryPath: '',
+    botToken: '123:abc', chatId: '42', log: fx.log, fetchImpl: fx.fetchImpl,
+  });
+
+  it('still names a dead leg when the short window has no telemetry', async () => {
+    const fx = deadLegFixture({ stageTotals: [], deadLeg: gemmaDead });
+    const result = await runWith(fx);
+    assert.equal(result.reason, 'no-telemetry');
+    assert.match(fx.sent.at(-1), /zero llm_call telemetry/);
+    assert.match(fx.sent.at(-1), /gemma-4-26b-a4b-it:free: 0 of 6 calls succeeded in 168h/);
+    assert.ok(fx.errors.some((m) => /0 of 6 calls succeeded/.test(m)), 'dead leg logged as a workflow error');
+  });
+
+  it('keeps short-window rate alerts when the dead-leg query fails', async () => {
+    const fx = deadLegFixture({ stageTotals: failingStage, deadLeg: 'fail' });
+    const result = await runWith(fx);
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'threshold-exceeded');
+    assert.match(fx.sent.at(-1), /gone\/model \| critical_signals: 10\/10/);
+    assert.match(fx.sent.at(-1), /Dead-leg check failed: Axiom APL query failed: HTTP 504/);
+  });
+
+  it('fails the run when only the dead-leg query fails', async () => {
+    const fx = deadLegFixture({ stageTotals: healthyStage, deadLeg: 'fail' });
+    const result = await runWith(fx);
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'dead-leg-query-error');
+    assert.match(fx.sent.at(-1), /Dead-leg check failed: Axiom APL query failed: HTTP 504/);
+    assert.ok(fx.errors.some((m) => /dead-leg query failed/.test(m)));
+  });
+
   it('executes main entrypoint when invoked directly via node CLI', () => {
     let exitStatus = 0;
     let stderrText = '';
