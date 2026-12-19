@@ -1476,17 +1476,34 @@ function sendCompressed(req, res, statusCode, headers, body) {
   }
 }
 
-// Pre-compressed response: serve cached gzip/brotli buffer directly (zero CPU per request)
+// Pre-compressed response: serve cached gzip/brotli buffer directly (zero CPU per request).
+// While async pre-compression is still in flight, fall back to async sendCompressed()
+// so clients that require br/gzip (e.g. `Accept-Encoding: gzip, identity;q=0`) still
+// receive a negotiated encoding instead of raw identity JSON.
 function sendPreGzipped(req, res, statusCode, headers, rawBody, gzippedBody, brotliBody) {
   if (res.headersSent || res.writableEnded) return;
   const ae = req.headers['accept-encoding'] || '';
-  if (_acceptsEncoding(ae, 'br') && brotliBody) {
-    safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'br', 'Vary': _varyHeader(res) }, brotliBody);
-  } else if (_acceptsEncoding(ae, 'gzip') && gzippedBody) {
-    safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'gzip', 'Vary': _varyHeader(res) }, gzippedBody);
-  } else {
-    safeEnd(res, statusCode, headers, rawBody);
+  if (_acceptsEncoding(ae, 'br')) {
+    if (brotliBody) {
+      safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'br', 'Vary': _varyHeader(res) }, brotliBody);
+      return;
+    }
+    if (gzippedBody && _acceptsEncoding(ae, 'gzip')) {
+      safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'gzip', 'Vary': _varyHeader(res) }, gzippedBody);
+      return;
+    }
+    sendCompressed(req, res, statusCode, headers, rawBody);
+    return;
   }
+  if (_acceptsEncoding(ae, 'gzip')) {
+    if (gzippedBody) {
+      safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'gzip', 'Vary': _varyHeader(res) }, gzippedBody);
+      return;
+    }
+    sendCompressed(req, res, statusCode, headers, rawBody);
+    return;
+  }
+  safeEnd(res, statusCode, headers, rawBody);
 }
 
 // ─────────────────────────────────────────────────────────────
