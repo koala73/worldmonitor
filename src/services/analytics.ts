@@ -2274,6 +2274,7 @@ function trackProPreviewEvent(
   track(event, {
     ...missionFunnelFields(),
     ...(arm && { previewArm: arm }),
+    ...((event === 'pro-preview-invitation' || event === 'pro-preview-dismissed') && { previewLayout: 'collapsible' }),
     missionId: bucketMissionIdForAnalytics(missionId),
     panelKey: bucketPanelKeyForAnalytics(panelKey),
   });
@@ -2290,7 +2291,7 @@ function trackProPreviewEvent(
  * share one contract.
  */
 const PRO_PREVIEW_VIEWED_SESSION_KEY = 'wm-pro-preview-viewed-v1';
-const PRO_PREVIEW_DISMISSED_SESSION_KEY = 'wm-pro-preview-dismissed-v1';
+const PRO_PREVIEW_DISMISSED_SESSION_KEY = 'wm-pro-preview-dismissed-v2';
 let proPreviewViewedMemory = new Set<string>();
 let proPreviewDismissedMemory = new Set<string>();
 

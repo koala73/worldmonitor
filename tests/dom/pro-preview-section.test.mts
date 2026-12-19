@@ -88,10 +88,10 @@ function makeSection() {
 // visibility-gated (a render is not a view), so tests drive intersection
 // explicitly via intersectAll().
 const ioInstances: Array<{ cb: IntersectionObserverCallback; targets: Element[] }> = [];
-function intersectAll(visible = true): void {
+function intersectAll(visible = true, ratio = visible ? 1 : 0): void {
   for (const inst of ioInstances) {
     inst.cb(
-      inst.targets.map((t) => ({ isIntersecting: visible, intersectionRatio: visible ? 1 : 0, target: t }) as IntersectionObserverEntry),
+      inst.targets.map((t) => ({ isIntersecting: visible, intersectionRatio: ratio, target: t }) as IntersectionObserverEntry),
       {} as IntersectionObserver,
     );
   }
@@ -346,6 +346,10 @@ it('keeps both exposures observable after an agent-suppressed intersection', asy
     billingListeners.forEach(listener => listener());
     expect(section.getElement().querySelector('summary')).toBe(observedSummary);
     expect(section.getElement().querySelector('details')?.open).toBe(true);
+    intersectAll(true, 0.2);
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).not.toHaveBeenCalled();
+    expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
     intersectAll(false);
     intersectAll();
     intersectAll();
@@ -377,6 +381,37 @@ it('does not count an agent invitation when billing hides and restores a visible
     intersectAll();
     expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();
     expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+  } finally {
+    section.destroy();
+    vi.useRealTimers();
+  }
+});
+
+it.each(['reopen', 'sign-in'])('counts a fresh invitation on %s after agent suppression', async (action) => {
+  const { suppressNextAgentPanelView } = await import('@/services/agent-analytics-privacy');
+  const { resolveMissionPreview } = await import('@/services/mission-preview-registry');
+  vi.useFakeTimers();
+  state.auth.user = null;
+  state.gateReason = 'ANONYMOUS';
+  const section = new ProPreviewSection(resolveMissionPreview('macro-market-watch', 'macro-signals')!);
+  const el = section.getElement();
+  try {
+    el.querySelector('summary')!.click();
+    suppressNextAgentPanelView('macro-signals');
+    intersectAll();
+    vi.advanceTimersByTime(5_001);
+    if (action === 'reopen') {
+      el.querySelector<HTMLButtonElement>('.pro-preview__dismiss')!.click();
+      el.querySelector<HTMLButtonElement>('.pro-preview__reopen')!.click();
+    } else {
+      state.auth.user = { id: 'user1' };
+      state.gateReason = 'FREE_TIER';
+      billingListeners.forEach(listener => listener());
+    }
+    intersectAll();
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();
+    expect(analytics.trackProPreviewViewed).toHaveBeenCalledOnce();
   } finally {
     section.destroy();
     vi.useRealTimers();

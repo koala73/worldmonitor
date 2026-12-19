@@ -86,7 +86,7 @@ export class ProPreviewSection {
   private renderedUserId?: string;
   private trackedArm?: PreviewArm;
   private invitationTracked = false;
-  private suppressedInvitationVisible = false;
+  private readonly suppressedViews = new Set<'invitation' | 'sample'>();
   private viewedTracked = false;
   private viewedObserver: IntersectionObserver | null = null;
   private unsubscribeAuth: (() => void) | null = null;
@@ -204,6 +204,7 @@ export class ProPreviewSection {
     this.stopViewedTracking();
     if (arm !== this.trackedArm) {
       this.trackedArm = arm;
+      this.suppressedViews.clear();
       this.viewedTracked = false;
       this.invitationTracked = false;
     }
@@ -212,26 +213,28 @@ export class ProPreviewSection {
       const suppressed = isAgentPanelViewSuppressed(this.props.panelKey);
       for (const entry of entries) {
         if (!this.element.contains(entry.target)) continue;
-        const visible = entry.isIntersecting && entry.intersectionRatio >= 0.3;
-        if (entry.target === summary && !this.invitationTracked) {
-          // Rebuilding a visible summary after a billing update isn't a new exposure.
-          if (!visible || suppressed) {
-            this.suppressedInvitationVisible = visible;
-            continue;
-          }
-          if (this.suppressedInvitationVisible) continue;
+        const view = entry.target === summary ? 'invitation' : 'sample';
+        // A partial layout shift or a billing redraw is still the same exposure.
+        if (!entry.isIntersecting) {
+          this.suppressedViews.delete(view);
+          continue;
+        }
+        if (view === 'sample' && !body.closest('details')?.open) continue;
+        if (suppressed) this.suppressedViews.add(view);
+        if (entry.intersectionRatio < 0.3 || this.suppressedViews.has(view)) continue;
+        if (view === 'invitation' && !this.invitationTracked) {
           this.invitationTracked = true;
           this.viewedObserver?.unobserve(summary);
           trackProPreviewInvitation(this.props.missionId, this.props.panelKey, arm);
         }
-        if (entry.target === body && visible && !suppressed && !this.viewedTracked && body.closest('details')?.open) {
+        if (view === 'sample' && !this.viewedTracked) {
           this.viewedTracked = true;
           this.viewedObserver?.unobserve(body);
           trackProPreviewViewed(this.props.missionId, this.props.panelKey, arm);
         }
       }
       if (this.invitationTracked && this.viewedTracked) this.stopViewedTracking();
-    }, { threshold: 0.3 });
+    }, { threshold: [0, 0.3] });
     if (!this.invitationTracked) this.viewedObserver.observe(summary);
     if (!this.viewedTracked) this.viewedObserver.observe(body);
   }
@@ -290,6 +293,7 @@ export class ProPreviewSection {
       'aria-label': `Show Pro preview: ${this.props.unlockCopy}`,
       onclick: () => {
         setPreviewDismissed(this.props.previewId, false);
+        this.suppressedViews.clear();
         this.render();
         const details = this.element.querySelector('details');
         if (details) details.open = true;

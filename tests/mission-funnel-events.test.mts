@@ -372,5 +372,8 @@ describe('closed-vocabulary bucketing', () => {
     assert.equal(calls[0]!.data!.missionId, 'macro-market-watch');
     assert.equal(calls[0]!.data!.panelKey, 'macro-signals');
     assert.equal(calls[3]!.data!.panelKey, 'unknown');
+    analytics.trackProPreviewInvitation('macro-market-watch', 'macro-signals');
+    assert.equal(calls[2]!.data!.previewLayout, 'collapsible');
+    assert.equal(calls[4]!.data!.previewLayout, 'collapsible');
   });
 });
