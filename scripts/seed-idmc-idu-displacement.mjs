@@ -69,9 +69,11 @@ export function isAllowedHdxUrl(value) {
 }
 
 // Reads the body inside the retry so a dropped connection mid-download is
-// retried like a failed request.
-async function hdxGet(url, read) {
+// retried like a failed request. `stopped` ends the retries once the run has
+// been rate-limited elsewhere.
+async function hdxGet(url, read, stopped = () => false) {
   return withRetry(async () => {
+    if (stopped()) throw nonRetryable(`HDX ${url}: not requested, the run was rate-limited`);
     let current = url;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       if (!isAllowedHdxUrl(current)) throw nonRetryable(`HDX: refusing ${hop ? 'redirect to ' : ''}${current}`);
@@ -123,14 +125,14 @@ export async function listIduDatasets() {
   return datasets;
 }
 
-async function fetchCsv(url) {
+async function fetchCsv(url, stopped) {
   return hdxGet(url, async (resp, finalUrl) => {
     const length = Number(resp.headers.get('content-length'));
     if (Number.isFinite(length) && length > MAX_CSV_BYTES) throw nonRetryable(`HDX ${finalUrl}: ${length} bytes exceeds ${MAX_CSV_BYTES}`);
     const text = await resp.text();
     if (text.length > MAX_CSV_BYTES) throw nonRetryable(`HDX ${finalUrl}: body exceeds ${MAX_CSV_BYTES} bytes`);
     return text;
-  });
+  }, stopped);
 }
 
 export function parseIduCsv(text) {
@@ -268,7 +270,7 @@ export async function fetchIduDisplacement({ nowMs = Date.now() } = {}) {
       const { countryCode, url } = queue.shift();
       try {
         if (!url) throw new Error('no CSV resource');
-        rows.push(...parseIduCsv(await fetchCsv(url)));
+        rows.push(...parseIduCsv(await fetchCsv(url, () => rateLimited !== null)));
       } catch (err) {
         if (err?.rateLimited) rateLimited ??= err;
         missingCountries.push(countryCode);

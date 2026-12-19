@@ -275,7 +275,7 @@ describe('fetchIduDisplacement', () => {
       headers.push(new Headers(init?.headers));
       if (url.includes('package_search')) return search ? search() : Response.json({ success: true, result: { count, results: packages } });
       if (url in files) {
-        const file = typeof files[url] === 'function' ? files[url]() : files[url];
+        const file = typeof files[url] === 'function' ? await files[url]() : files[url];
         return file instanceof Response ? file : new Response(file);
       }
       return new Response('missing', { status: 404 });
@@ -381,6 +381,26 @@ describe('fetchIduDisplacement', () => {
       // Only the downloads already in flight when the first 429 lands: one per worker, none retried.
       assert.ok(downloads.length <= 6, `${downloads.length} downloads`);
       assert.equal(new Set(downloads).size, downloads.length);
+    } finally {
+      if (previousDelay === undefined) delete process.env.WM_SEED_RETRY_DELAY_MS;
+      else process.env.WM_SEED_RETRY_DELAY_MS = previousDelay;
+    }
+  });
+
+  it('does not retry another failed download once the run is rate-limited', async () => {
+    const previousDelay = process.env.WM_SEED_RETRY_DELAY_MS;
+    process.env.WM_SEED_RETRY_DELAY_MS = '0';
+    console.warn = () => {};
+    try {
+      const calls = stub([pkg('sdn'), pkg('afg')], {
+        'https://data.humdata.org/dl/sdn.csv': () => new Response('Too many requests', { status: 429 }),
+        // Fails after the 429 has landed, so its retry would start inside a stopped run.
+        'https://data.humdata.org/dl/afg.csv': () => new Promise((resolve) => {
+          setTimeout(() => resolve(new Response('upstream error', { status: 500 })), 5);
+        }),
+      });
+      await assert.rejects(fetchIduDisplacement({ nowMs: NOW }), /HDX rate-limited the run/);
+      assert.equal(calls.filter((url) => url.endsWith('/afg.csv')).length, 1);
     } finally {
       if (previousDelay === undefined) delete process.env.WM_SEED_RETRY_DELAY_MS;
       else process.env.WM_SEED_RETRY_DELAY_MS = previousDelay;
