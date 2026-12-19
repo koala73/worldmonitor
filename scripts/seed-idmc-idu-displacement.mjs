@@ -93,13 +93,23 @@ export function isAllowedHdxUrl(value) {
 export function hdxHttpsRequest(url, { headers, signal } = {}, get = httpsGet) {
   return new Promise((resolve, reject) => {
     const request = get(url, { agent: false, headers, signal }, (response) => {
-      const responseHeaders = new Headers();
-      for (const [name, value] of Object.entries(response.headers ?? {})) {
-        for (const item of Array.isArray(value) ? value : [value]) {
-          if (item !== undefined) responseHeaders.append(name, String(item));
+      // A throw here would escape the promise and end the process, so it rejects instead.
+      try {
+        const status = response.statusCode ?? 500;
+        const responseHeaders = new Headers();
+        for (const [name, value] of Object.entries(response.headers ?? {})) {
+          for (const item of Array.isArray(value) ? value : [value]) {
+            if (item !== undefined) responseHeaders.append(name, String(item));
+          }
         }
+        // Response refuses a body for these statuses.
+        const bodyless = status === 204 || status === 205 || status === 304;
+        if (bodyless) response.resume();
+        resolve(new Response(bodyless ? null : Readable.toWeb(response), { status, headers: responseHeaders }));
+      } catch (err) {
+        response.destroy();
+        reject(err);
       }
-      resolve(new Response(Readable.toWeb(response), { status: response.statusCode ?? 500, headers: responseHeaders }));
     });
     request.on('error', reject);
   });
@@ -212,13 +222,15 @@ const text = (value) => String(value ?? '').trim();
  * Normalizes IDU rows into events of any date up to today. Only "Recommended
  * figure" rows count: "Triangulation" rows cross-check the same displacement.
  */
-export function normalizeEvents(rows, { nowMs = Date.now() } = {}) {
+// `keepFuture` keeps rows dated after today, for the file cache: a file that
+// has not changed is not read again when their date arrives.
+export function normalizeEvents(rows, { nowMs = Date.now(), keepFuture = false } = {}) {
   const today = daysAgo(nowMs, 0);
   const events = [];
   for (const row of rows) {
     if (text(row?.role) !== 'Recommended figure') continue;
     const displacementDate = isoDate(row.displacement_date);
-    if (!displacementDate || displacementDate > today) continue;
+    if (!displacementDate || (!keepFuture && displacementDate > today)) continue;
     const figure = Number(row.figure);
     const latitude = Number(row.latitude);
     const longitude = Number(row.longitude);
@@ -331,10 +343,11 @@ export const redisFileCache = {
 // The events a later run can still need: displaced inside the window, or
 // published recently enough to count as newly reported. A file that has not
 // changed cannot gain newer events, so nothing else is kept.
-function cacheableEvents(events, nowMs) {
+function cacheableEvents(rows, nowMs) {
   const from = windowStart(nowMs, WINDOW_DAYS);
   const reportedFrom = windowStart(nowMs, NEWLY_REPORTED_DAYS);
-  return events.filter((ev) => ev.displacementDate >= from || ev.createdAt >= reportedFrom);
+  return normalizeEvents(rows, { nowMs, keepFuture: true })
+    .filter((ev) => ev.displacementDate >= from || ev.createdAt >= reportedFrom);
 }
 
 export async function fetchIduDisplacement({
@@ -353,11 +366,13 @@ export async function fetchIduDisplacement({
   for (const { countryCode } of datasets) {
     if (cached[countryCode]) files[countryCode] = cached[countryCode];
   }
-  // Files never downloaded first, then files HDX has changed since.
+  // Files never downloaded first, then changed files by oldest refresh, so the
+  // per-run cap cannot keep passing over the same country.
+  const refreshedAt = (code) => (files[code] ? Number(files[code].refreshedAt) || 0 : -1);
   const due = datasets
     .filter(({ countryCode, url, lastModified }) => url
       && (!files[countryCode] || !lastModified || files[countryCode].lastModified !== lastModified))
-    .sort((a, b) => Number(Boolean(files[a.countryCode])) - Number(Boolean(files[b.countryCode])));
+    .sort((a, b) => refreshedAt(a.countryCode) - refreshedAt(b.countryCode));
   const queue = due.slice(0, maxFiles);
   const failed = new Set(datasets.filter(({ url }) => !url).map(({ countryCode }) => countryCode));
   let downloaded = 0;
@@ -369,7 +384,7 @@ export async function fetchIduDisplacement({
       const { countryCode, url, lastModified } = queue.shift();
       try {
         const rows = parseIduCsv(await fetchCsv(url, { stopped: () => rateLimited !== null, pace, request }));
-        files[countryCode] = { lastModified, events: cacheableEvents(normalizeEvents(rows, { nowMs }), nowMs) };
+        files[countryCode] = { lastModified, refreshedAt: nowMs, events: cacheableEvents(rows, nowMs) };
         downloaded += 1;
       } catch (err) {
         if (err?.rateLimited) rateLimited ??= err;
@@ -388,22 +403,26 @@ export async function fetchIduDisplacement({
 
   const missingCountries = datasets.map(({ countryCode }) => countryCode).filter((code) => !files[code]).sort();
   const refreshed = `${downloaded} of ${due.length} changed files downloaded`;
+  const progress = `${datasets.length - missingCountries.length} of ${datasets.length} countries cached`;
+  // A rate-limited run fails even when the cache covers every country, so
+  // health shows the refresh did not happen. runSeed keeps the last good data,
+  // and does not retry: that would send the next files into the same limit.
+  if (rateLimited) throw nonRetryable(`IDU: HDX rate-limited the run (HTTP 429); ${refreshed}, ${progress}; the next run continues`);
   if (missingCountries.length > MAX_MISSING_COUNTRIES) {
     const pending = missingCountries.filter((code) => !failed.has(code)).length;
-    const progress = `${datasets.length - missingCountries.length} of ${datasets.length} countries cached`;
-    // runSeed retries the whole fetch, which would send the next files into the same limit.
-    if (rateLimited) throw nonRetryable(`IDU: HDX rate-limited the run (HTTP 429); ${refreshed}, ${progress}; the next run continues`);
     if (pending > 0) throw nonRetryable(`IDU: filling the file cache, ${progress}; the next run continues`);
     throw new Error(`IDU: ${missingCountries.length} of ${datasets.length} country files failed (${missingCountries.join(', ')})`);
   }
 
+  const today = daysAgo(nowMs, 0);
   const allEvents = Object.values(files).flatMap((file) => file.events)
+    .filter((ev) => ev.displacementDate <= today)
     .sort((a, b) => b.displacementDate.localeCompare(a.displacementDate) || b.figure - a.figure);
   const windowFrom = windowStart(nowMs, WINDOW_DAYS);
   const events = allEvents.filter((ev) => ev.displacementDate >= windowFrom);
   const countries = summarizeCountries(allEvents, { nowMs });
   const surges = countries.filter((c) => c.surge).map((c) => c.countryCode);
-  console.log(`  IDU: ${datasets.length} datasets, ${refreshed}${rateLimited ? ' (HDX rate-limited the rest)' : ''}, ${events.length} events in ${countries.length} countries since ${windowFrom}; surges: ${surges.join(', ') || 'none'}`);
+  console.log(`  IDU: ${datasets.length} datasets, ${refreshed}, ${events.length} events in ${countries.length} countries since ${windowFrom}; surges: ${surges.join(', ') || 'none'}`);
   return {
     source: 'IDMC Internal Displacement Updates (via HDX)',
     windowFrom,
