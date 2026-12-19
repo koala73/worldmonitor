@@ -13,6 +13,7 @@ import {
   summarizeCountries,
   validate,
 } from '../scripts/seed-idmc-idu-displacement.mjs';
+import { withRetry } from '../scripts/_seed-utils.mjs';
 
 const NOW = Date.parse('2026-10-20T12:00:00Z');
 
@@ -373,7 +374,9 @@ describe('fetchIduDisplacement', () => {
       const codes = Array.from({ length: 20 }, (_, i) => `c${String.fromCharCode(97 + Math.floor(i / 26))}${String.fromCharCode(97 + (i % 26))}`);
       const limited = () => new Response('Too many requests', { status: 429 });
       const calls = stub(codes.map((c) => pkg(c)), Object.fromEntries(codes.map((c) => [`https://data.humdata.org/dl/${c}.csv`, limited])));
-      await assert.rejects(fetchIduDisplacement({ nowMs: NOW }), /HDX rate-limited the run \(HTTP 429\)/);
+      // runSeed wraps the fetch in withRetry, so the run's own error must not be retried either.
+      await assert.rejects(withRetry(() => fetchIduDisplacement({ nowMs: NOW })), /HDX rate-limited the run \(HTTP 429\)/);
+      assert.equal(calls.filter((url) => url.includes('package_search')).length, 1);
       const downloads = calls.filter((url) => !url.includes('package_search'));
       // Only the downloads already in flight when the first 429 lands: one per worker, none retried.
       assert.ok(downloads.length <= 6, `${downloads.length} downloads`);

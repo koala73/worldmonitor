@@ -277,7 +277,8 @@ export async function fetchIduDisplacement({ nowMs = Date.now() } = {}) {
     }
   }));
   if (rateLimited) {
-    throw new Error(`IDU: HDX rate-limited the run (HTTP 429) after ${datasets.length - queue.length} of ${datasets.length} country files; stopped`);
+    // runSeed retries the whole fetch, which would start every worker again.
+    throw nonRetryable(`IDU: HDX rate-limited the run (HTTP 429) after ${datasets.length - queue.length} of ${datasets.length} country files; stopped`);
   }
   if (missingCountries.length > MAX_MISSING_COUNTRIES) {
     throw new Error(`IDU: ${missingCountries.length} of ${datasets.length} country files failed (${missingCountries.sort().join(', ')})`);
