@@ -1,3 +1,4 @@
+import { COMPARE_AND_DELETE_SCRIPT } from '../shared/compare-and-delete-script.cjs';
 import { redisPipeline } from './_upstash-json.js';
 
 export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
@@ -8,10 +9,6 @@ const KEY_PATTERN = /^[\x21-\x7e]{1,255}$/;
 const PROCESSING_TTL_SECONDS = 180;
 const DEFAULT_COMPLETED_TTL_SECONDS = 24 * 60 * 60;
 const MAX_STORED_BODY_BYTES = 256 * 1024;
-// Deletes the key only while it still holds this request's marker, so a
-// release can't erase a completion that landed or a later request's lock.
-const RELEASE_OWNED_MARKER_LUA =
-  "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
 
 function processingMarker() {
   return JSON.stringify({ state: 'processing', owner: crypto.randomUUID() });
@@ -161,8 +158,11 @@ function outcomeFromStoredRecord(raw, reqHash, idempotencyKey, corsHeaders) {
   };
 }
 
+// Deletes the key only while it still holds this request's marker, so a
+// release can't erase a completion that landed or a later request's lock.
+// The self-hosted Redis proxy allowlists this script by its exact bytes.
 async function releaseProcessingLock(redisKey, marker) {
-  await redisPipeline([['EVAL', RELEASE_OWNED_MARKER_LUA, '1', redisKey, marker]]);
+  await redisPipeline([['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', redisKey, marker]]);
 }
 
 export async function peekStandaloneIdempotency({

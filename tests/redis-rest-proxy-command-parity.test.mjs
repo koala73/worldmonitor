@@ -674,3 +674,45 @@ it('accepts only the exact report retention scripts', async () => {
     assert.equal(accepts(gate, ['EVAL', command[1] + ' ', ...command.slice(2)]), false);
   }
 });
+
+describe('Idempotency-Key lock release passes the proxy EVAL allowlist (#12705)', () => {
+  it('the standalone helper releases with a script the proxy accepts', async () => {
+    const sent = [];
+    const savedFetch = globalThis.fetch;
+    const savedUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const savedToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://upstash.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    globalThis.fetch = async (_url, init) => {
+      const commands = JSON.parse(String(init?.body ?? '[]'));
+      sent.push(...commands);
+      return Response.json(commands.map((c) => ({ result: c[0] === 'SET' ? 'OK' : c[0] === 'GET' ? null : 1 })));
+    };
+    try {
+      const { beginStandaloneIdempotency } = await import(`../api/_idempotency.js?parity=${Date.now()}`);
+      const out = await beginStandaloneIdempotency({
+        request: new Request('https://worldmonitor.app/api/x', { method: 'POST', body: '{}' }),
+        pathname: '/api/x',
+        scope: 'user:u1',
+        idempotencyKey: 'k1',
+        corsHeaders: {},
+      });
+      assert.equal(out.kind, 'proceed');
+      await out.release();
+    } finally {
+      globalThis.fetch = savedFetch;
+      process.env.UPSTASH_REDIS_REST_URL = savedUrl;
+      process.env.UPSTASH_REDIS_REST_TOKEN = savedToken;
+    }
+    const release = sent.find((c) => c[0] === 'EVAL');
+    assert.ok(release, 'release sent no EVAL');
+    assert.equal(accepts(buildGate(), release), true, 'proxy rejects the standalone release script');
+  });
+
+  it('the gateway module releases with the pinned compare-and-delete script', () => {
+    const source = readFileSync(resolve(repoRoot, 'server/_shared/idempotency.ts'), 'utf8');
+    assert.match(source, /from '\.\.\/\.\.\/shared\/compare-and-delete-script\.cjs'/);
+    assert.match(source, /\['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', redisKey, marker\]/);
+    assert.equal(accepts(buildGate(), ['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', 'idem:v1:x', 'marker']), true);
+  });
+});

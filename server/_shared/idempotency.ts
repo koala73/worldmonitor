@@ -28,6 +28,7 @@
  * after a transient upstream failure can still succeed.
  */
 
+import { COMPARE_AND_DELETE_SCRIPT } from '../../shared/compare-and-delete-script.cjs';
 import { getClientIp } from './client-ip';
 import { runRedisPipeline } from './redis';
 
@@ -306,11 +307,9 @@ function isPipelineSuccess(entry: { result?: unknown; error?: unknown } | undefi
 
 // Deletes the key only while it still holds this request's marker, so a
 // release can't erase a completion that landed or a later request's lock.
-export const RELEASE_OWNED_MARKER_LUA =
-  "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
-
+// The self-hosted Redis proxy allowlists this script by its exact bytes.
 async function releaseProcessingLock(redisKey: string, marker: string): Promise<void> {
-  await runRedisPipeline([['EVAL', RELEASE_OWNED_MARKER_LUA, '1', redisKey, marker]]);
+  await runRedisPipeline([['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', redisKey, marker]]);
 }
 
 /**

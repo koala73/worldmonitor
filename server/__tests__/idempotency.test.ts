@@ -17,7 +17,8 @@ vi.mock('../_shared/redis', async (importActual) => {
   return { ...actual, runRedisPipeline: (...a: unknown[]) => runRedisPipeline(...a) };
 });
 
-import { beginIdempotency, isValidIdempotencyKey, peekIdempotency, RELEASE_OWNED_MARKER_LUA } from '../_shared/idempotency';
+import { beginIdempotency, isValidIdempotencyKey, peekIdempotency } from '../_shared/idempotency';
+import { COMPARE_AND_DELETE_SCRIPT } from '../../shared/compare-and-delete-script.cjs';
 
 const PATH = '/api/scenario/v1/run-scenario';
 const BODY = JSON.stringify({ scenario: 'x' });
@@ -231,26 +232,26 @@ describe('store() (returned by a successful claim)', () => {
   test('5xx → owned-marker release', async () => {
     const store = await getStore();
     await store(503, new TextEncoder().encode('{}').buffer, 'application/json');
-    expect(lastCmd().slice(0, 2)).toEqual(['EVAL', RELEASE_OWNED_MARKER_LUA]);
+    expect(lastCmd().slice(0, 2)).toEqual(['EVAL', COMPARE_AND_DELETE_SCRIPT]);
   });
 
   test('transient 429 → owned-marker release', async () => {
     const store = await getStore();
     await store(429, new TextEncoder().encode('{"retry":true}').buffer, 'application/json');
-    expect(lastCmd().slice(0, 2)).toEqual(['EVAL', RELEASE_OWNED_MARKER_LUA]);
+    expect(lastCmd().slice(0, 2)).toEqual(['EVAL', COMPARE_AND_DELETE_SCRIPT]);
   });
 
   test('oversized body → owned-marker release', async () => {
     const store = await getStore();
     const big = new ArrayBuffer(256 * 1024 + 1);
     await store(200, big, 'application/json');
-    expect(lastCmd().slice(0, 2)).toEqual(['EVAL', RELEASE_OWNED_MARKER_LUA]);
+    expect(lastCmd().slice(0, 2)).toEqual(['EVAL', COMPARE_AND_DELETE_SCRIPT]);
   });
 
   test('non-text content-type → owned-marker release', async () => {
     const store = await getStore();
     await store(200, new ArrayBuffer(8), 'application/octet-stream');
-    expect(lastCmd().slice(0, 2)).toEqual(['EVAL', RELEASE_OWNED_MARKER_LUA]);
+    expect(lastCmd().slice(0, 2)).toEqual(['EVAL', COMPARE_AND_DELETE_SCRIPT]);
   });
 
   test('completed SET failure releases the processing marker', async () => {
@@ -277,7 +278,7 @@ function installFakeRedis() {
       if (name === 'GET') return { result: data.get(key) ?? null };
       if (name === 'EVAL') {
         const [script, , evalKey, owner] = [key, value, ...flags];
-        if (script !== RELEASE_OWNED_MARKER_LUA) throw new Error('fake redis: unknown script');
+        if (script !== COMPARE_AND_DELETE_SCRIPT) throw new Error('fake redis: unknown script');
         return { result: data.get(evalKey) === owner && data.delete(evalKey) ? 1 : 0 };
       }
       if (name === 'SET') {
