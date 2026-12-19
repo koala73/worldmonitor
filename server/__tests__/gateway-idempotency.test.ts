@@ -222,9 +222,8 @@ describe('gateway Idempotency-Key', () => {
   });
 
   test('Redis unavailable fails open — request executes without idempotency', async () => {
-    runRedisPipeline
-      .mockResolvedValueOnce([]) // read-only peek fails open
-      .mockResolvedValueOnce([]); // claim also fails open
+    // Redis is down: the peek, the claim and the claim's re-read all get no answer.
+    runRedisPipeline.mockResolvedValue([]);
     const res = await makeGateway()(post('key-failopen'), ctx);
     expect(handler).toHaveBeenCalledTimes(1);
     expect(res.status).toBe(200);

@@ -57,7 +57,10 @@ async function sha256Hex(str: string): Promise<string> {
     .join('');
 }
 
-beforeEach(() => runRedisPipeline.mockReset());
+// Block body: vitest runs a function returned from beforeEach as a cleanup hook.
+beforeEach(() => {
+  runRedisPipeline.mockReset();
+});
 
 describe('isValidIdempotencyKey', () => {
   test.each([
@@ -89,7 +92,7 @@ describe('beginIdempotency', () => {
   });
 
   test('empty pipeline (Redis down) → disabled (fail-open)', async () => {
-    runRedisPipeline.mockResolvedValueOnce([]);
+    runRedisPipeline.mockResolvedValue([]);
     expect((await begin('k1')).kind).toBe('disabled');
   });
 
@@ -255,11 +258,104 @@ describe('store() (returned by a successful claim)', () => {
     runRedisPipeline.mockReset();
     runRedisPipeline
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ result: 1 }]);
 
     await store(200, new TextEncoder().encode('{"ok":true}').buffer, 'application/json');
 
-    expect(runRedisPipeline.mock.calls[0][0][0][0]).toBe('SET');
-    expect(runRedisPipeline.mock.calls[1][0][0][0]).toBe('DEL');
+    // SET got no answer, the re-read got none either, so the marker is released.
+    expect(runRedisPipeline.mock.calls.map((c) => c[0][0][0])).toEqual(['SET', 'GET', 'DEL']);
+  });
+});
+
+// An in-memory Redis behind runRedisPipeline. `loseNext` drops the reply of the
+// next pipeline after its commands ran; `failNext` fails the next pipeline
+// before anything ran; `down` fails every call. All look the same to the
+// caller: an empty pipeline.
+function installFakeRedis() {
+  const redis = { data: new Map<string, string>(), loseNext: 0, failNext: 0, down: false };
+  const { data } = redis;
+  runRedisPipeline.mockImplementation(async (cmds: string[][]) => {
+    if (redis.down) return [];
+    if (redis.failNext > 0) {
+      redis.failNext -= 1;
+      return [];
+    }
+    const out = cmds.map(([name, key, value, ...flags]) => {
+      if (name === 'GET') return { result: data.get(key) ?? null };
+      if (name === 'DEL') return { result: data.delete(key) ? 1 : 0 };
+      if (name === 'SET') {
+        if (flags.includes('NX') && data.has(key)) return { result: null };
+        data.set(key, value);
+        return { result: 'OK' };
+      }
+      throw new Error(`fake redis: unsupported ${name}`);
+    });
+    if (redis.loseNext > 0) {
+      redis.loseNext -= 1;
+      return [];
+    }
+    return out;
+  });
+  return redis;
+}
+
+const OK_BODY = () => new TextEncoder().encode('{"ok":true}').buffer;
+
+describe('lost Redis replies (#12705)', () => {
+  test('a claim whose reply was lost still owns its lock: the request proceeds and a retry replays', async () => {
+    const redis = installFakeRedis();
+    redis.loseNext = 1;
+    const first = await begin('k1');
+    expect(first.kind).toBe('proceed');
+    if (first.kind !== 'proceed') return;
+    await first.store(201, OK_BODY(), 'application/json');
+
+    const retry = await begin('k1');
+    expect(retry.kind).toBe('replay');
+    if (retry.kind === 'replay') {
+      expect(retry.response.status).toBe(201);
+      expect(await retry.response.json()).toEqual({ ok: true });
+    }
+  });
+
+  test('a claim that never reached Redis still fails open and leaves no lock', async () => {
+    const redis = installFakeRedis();
+    redis.down = true;
+    expect((await begin('k1')).kind).toBe('disabled');
+    redis.down = false;
+    expect(redis.data.size).toBe(0);
+    expect((await begin('k1')).kind).toBe('proceed');
+  });
+
+  test('a lost claim reply on a key another request holds is a conflict, not a claim', async () => {
+    const redis = installFakeRedis();
+    const holder = await begin('k1');
+    expect(holder.kind).toBe('proceed');
+    redis.loseNext = 1;
+    expect((await begin('k1')).kind).toBe('conflict');
+  });
+
+  test('a completion whose reply was lost is kept, so a retry replays instead of executing again', async () => {
+    const redis = installFakeRedis();
+    const first = await begin('k1');
+    if (first.kind !== 'proceed') throw new Error('expected proceed');
+    redis.loseNext = 1;
+    await first.store(201, OK_BODY(), 'application/json');
+
+    const retry = await begin('k1');
+    expect(retry.kind).toBe('replay');
+    if (retry.kind === 'replay') expect(await retry.response.json()).toEqual({ ok: true });
+  });
+
+  test('a completion that never reached Redis releases the lock, so a retry executes', async () => {
+    const redis = installFakeRedis();
+    const first = await begin('k1');
+    if (first.kind !== 'proceed') throw new Error('expected proceed');
+    redis.failNext = 1;
+    await first.store(201, OK_BODY(), 'application/json');
+
+    expect(redis.data.size).toBe(0);
+    expect((await begin('k1')).kind).toBe('proceed');
   });
 });
