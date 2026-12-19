@@ -91,8 +91,10 @@ async function hdxGet(url, read) {
         await resp.body?.cancel().catch(() => {});
         const waf = resp.headers.get('x-amzn-waf-action');
         const err = new Error(`HDX ${current}: HTTP ${resp.status}${waf ? ` bot ${waf}` : ''}`);
-        // A missing or forbidden resource, or a challenge to this agent, stays that way within one run.
-        err.nonRetryable = resp.ok || (resp.status >= 400 && resp.status < 500 && resp.status !== 429);
+        // A missing or forbidden resource, a challenge to this agent, or a rate
+        // limit stays that way within one run: retrying a 429 only adds load.
+        err.nonRetryable = resp.ok || (resp.status >= 400 && resp.status < 500);
+        err.rateLimited = resp.status === 429;
         throw err;
       }
       return read(resp, current);
@@ -258,18 +260,25 @@ export async function fetchIduDisplacement({ nowMs = Date.now() } = {}) {
   const rows = [];
   const missingCountries = [];
   const queue = [...datasets];
+  // The first 429 ends the run: the workers stop taking files instead of
+  // sending every remaining one into the limit.
+  let rateLimited = null;
   await Promise.all(Array.from({ length: FETCH_CONCURRENCY }, async () => {
-    while (queue.length > 0) {
+    while (queue.length > 0 && !rateLimited) {
       const { countryCode, url } = queue.shift();
       try {
         if (!url) throw new Error('no CSV resource');
         rows.push(...parseIduCsv(await fetchCsv(url)));
       } catch (err) {
+        if (err?.rateLimited) rateLimited ??= err;
         missingCountries.push(countryCode);
         console.warn(`  WARN: IDU ${countryCode} skipped: ${err?.message || err}`);
       }
     }
   }));
+  if (rateLimited) {
+    throw new Error(`IDU: HDX rate-limited the run (HTTP 429) after ${datasets.length - queue.length} of ${datasets.length} country files; stopped`);
+  }
   if (missingCountries.length > MAX_MISSING_COUNTRIES) {
     throw new Error(`IDU: ${missingCountries.length} of ${datasets.length} country files failed (${missingCountries.sort().join(', ')})`);
   }

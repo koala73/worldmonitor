@@ -365,6 +365,25 @@ describe('fetchIduDisplacement', () => {
     await assert.rejects(fetchIduDisplacement({ nowMs: NOW }), /4 of 4 country files failed \(AFG, ETH, SDN, YEM\)/);
   });
 
+  it('stops the whole run at the first 429 instead of retrying every country file into the limit', async () => {
+    const previousDelay = process.env.WM_SEED_RETRY_DELAY_MS;
+    process.env.WM_SEED_RETRY_DELAY_MS = '0';
+    console.warn = () => {};
+    try {
+      const codes = Array.from({ length: 20 }, (_, i) => `c${String.fromCharCode(97 + Math.floor(i / 26))}${String.fromCharCode(97 + (i % 26))}`);
+      const limited = () => new Response('Too many requests', { status: 429 });
+      const calls = stub(codes.map((c) => pkg(c)), Object.fromEntries(codes.map((c) => [`https://data.humdata.org/dl/${c}.csv`, limited])));
+      await assert.rejects(fetchIduDisplacement({ nowMs: NOW }), /HDX rate-limited the run \(HTTP 429\)/);
+      const downloads = calls.filter((url) => !url.includes('package_search'));
+      // Only the downloads already in flight when the first 429 lands: one per worker, none retried.
+      assert.ok(downloads.length <= 6, `${downloads.length} downloads`);
+      assert.equal(new Set(downloads).size, downloads.length);
+    } finally {
+      if (previousDelay === undefined) delete process.env.WM_SEED_RETRY_DELAY_MS;
+      else process.env.WM_SEED_RETRY_DELAY_MS = previousDelay;
+    }
+  });
+
   it('follows the download redirect to the HDX file store', async () => {
     const s3 = 'https://s3.us-east-1.amazonaws.com/hdx-production-filestore/resources/r/sdn.csv?Signature=s';
     const calls = stub([pkg('sdn')], {
