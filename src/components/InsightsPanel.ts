@@ -49,6 +49,7 @@ export class InsightsPanel extends Panel {
   private lastConvergenceZones: RegionalConvergence[] = [];
   private lastFocalPoints: FocalPoint[] = [];
   private lastClusters: ClusteredEvent[] = [];
+  private paintedBriefHtml: string | null = null;
   private aiFlowUnsubscribe: (() => void) | null = null;
   private frameworkUnsubscribe: (() => void) | null = null;
   private fwSelector: FrameworkSelector | null = null;
@@ -194,6 +195,7 @@ export class InsightsPanel extends Panel {
     let brief = this.cachedBrief;
     let sources = this.cachedBriefSources;
     let scope = this.cachedBriefScope;
+    let extrasHtml = '';
     if (!brief) {
       let server = getServerInsights();
       if (!server) {
@@ -214,16 +216,21 @@ export class InsightsPanel extends Panel {
         brief = server.worldBrief;
         sources = InsightsPanel.serverBriefSources(server);
         scope = 'world';
+        extrasHtml = this.renderBriefExtras(server);
       }
     }
     if (!brief) return;
     if (this.signal.aborted || this.updateGeneration > 0) return;
 
+    const briefHtml = this.renderWorldBrief(brief, sources, scope, extrasHtml);
     this.setDataBadge('cached');
-    this.setSafeContent(unsafeRawHtml(
-      this.renderWorldBrief(brief, sources, scope),
+    this.setSafeContentImmediate(unsafeRawHtml(
+      briefHtml,
       'renderWorldBrief formats and links the cached summary (#4890 early brief paint)',
-    ), () => this.reportDataPainted());
+    ), () => {
+      this.paintedBriefHtml = briefHtml;
+      this.reportDataPainted();
+    });
   }
 
   private extractISQInput(cluster: ClusteredEvent): SignalQualityInput {
@@ -285,6 +292,7 @@ export class InsightsPanel extends Panel {
   }
 
   private setProgress(step: number, total: number, message: string): void {
+    this.paintedBriefHtml = null;
     const percent = Math.round((step / total) * 100);
     this.setSafeContent(unsafeRawHtml(`
       <div class="insights-progress">
@@ -323,6 +331,7 @@ export class InsightsPanel extends Panel {
     }
 
     if (clusters.length === 0) {
+      this.paintedBriefHtml = null;
       this.setDataBadge('unavailable');
       this.setSafeContent(unsafeRawHtml(`<div class="insights-empty">${t('components.insights.waitingForData')}</div>`, 'legacy Panel.setContent() migration'));
       return;
@@ -330,6 +339,7 @@ export class InsightsPanel extends Panel {
 
     // Fallback: full client-side pipeline (skip on mobile — too heavy)
     if (isMobileDevice()) {
+      this.paintedBriefHtml = null;
       this.setDataBadge('unavailable');
       this.setSafeContent(unsafeRawHtml(`<div class="insights-empty">${t('components.insights.waitingForData')}</div>`, 'legacy Panel.setContent() migration'));
       return;
@@ -352,7 +362,11 @@ export class InsightsPanel extends Panel {
       }
 
       // Step 1: Signal aggregation (client-side, depends on real-time map data)
-      this.setProgress(1, totalSteps, t('components.insights.loadingServerInsights'));
+      // Do not overwrite an already-painted World Brief with a progress bar —
+      // wiping and re-creating `.brief-para` resets Chrome's LCP clock.
+      if (!this.paintedBriefHtml) {
+        this.setProgress(1, totalSteps, t('components.insights.loadingServerInsights'));
+      }
 
       let signalSummary: ReturnType<typeof signalAggregator.getSummary>;
       if (SITE_VARIANT === 'full') {
@@ -370,7 +384,9 @@ export class InsightsPanel extends Panel {
       if (this.updateGeneration !== thisGeneration) return;
 
       // Step 2: Re-sort server stories by ISQ (shallow copy to avoid mutating cache)
-      this.setProgress(2, totalSteps, t('components.insights.analyzingSentiment'));
+      if (!this.paintedBriefHtml) {
+        this.setProgress(2, totalSteps, t('components.insights.analyzingSentiment'));
+      }
       const focalFnServer = (code: string) => {
         const fp = focalPointDetector.getFocalPointForCountry(code);
         return (fp && (fp.signalCount > 0 || fp.signalTypes.includes('active_strike'))) ? fp : null;
@@ -394,17 +410,24 @@ export class InsightsPanel extends Panel {
       const titles = sortedStories.slice(0, 5).map(s => s.primaryTitle);
 
       // #7118: the brief is already in hand, so paint it BEFORE the sentiment
-      // worker round trip rather than after. classifySentiment can cost
-      // seconds on first use while the ONNX model loads, and the brief is the
-      // field LCP element on ~38% of desktop /dashboard views (#7113). The
-      // full render below supersedes this; Panel drops a debounced
-      // setSafeContent write that has not committed yet, so when sentiment
-      // resolves inside the debounce window this paint costs nothing.
+      // worker round trip rather than after. Skip if the exact same brief is
+      // already mounted so Chrome keeps the earlier LCP paint timestamp.
       if (serverInsights.worldBrief) {
-        this.setSafeContent(unsafeRawHtml(
-          this.renderWorldBrief(serverInsights.worldBrief, InsightsPanel.serverBriefSources(serverInsights), 'world'),
-          'renderWorldBrief formats and links the server summary (#7118 pre-sentiment paint)',
-        ), () => this.reportDataPainted());
+        const preSentimentBriefHtml = this.renderWorldBrief(
+          serverInsights.worldBrief,
+          InsightsPanel.serverBriefSources(serverInsights),
+          'world',
+          this.renderBriefExtras(serverInsights),
+        );
+        if (this.paintedBriefHtml !== preSentimentBriefHtml) {
+          this.setSafeContentImmediate(unsafeRawHtml(
+            preSentimentBriefHtml,
+            'renderWorldBrief formats and links the server summary (#7118 pre-sentiment paint)',
+          ), () => {
+            this.paintedBriefHtml = preSentimentBriefHtml;
+            this.reportDataPainted();
+          });
+        }
       }
 
       let sentiments: Array<{ label: string; score: number }> | null = null;
@@ -497,6 +520,7 @@ export class InsightsPanel extends Panel {
       const importantClusters = importantItems.map(({ cluster }) => cluster);
 
       if (importantClusters.length === 0) {
+        this.paintedBriefHtml = null;
         this.setSafeContent(unsafeRawHtml(`<div class="insights-empty">${t('components.insights.noStories')}</div>`, 'legacy Panel.setContent() migration'));
         return;
       }
@@ -592,6 +616,7 @@ export class InsightsPanel extends Panel {
       this.renderInsights(importantItems, sentiments, worldBrief, briefSources, this.cachedBriefScope);
     } catch (error) {
       console.error('[InsightsPanel] Error:', error);
+      this.paintedBriefHtml = null;
       this.showError();
     }
   }
@@ -623,7 +648,10 @@ export class InsightsPanel extends Panel {
         ${breakingHtml}
       </div>
       ${missedHtml}
-    `, 'legacy Panel.setContent() migration'), () => this.reportDataPainted());
+    `, 'legacy Panel.setContent() migration'), () => {
+      this.paintedBriefHtml = briefHtml || null;
+      this.reportDataPainted();
+    });
   }
 
   private renderServerInsights(
@@ -656,8 +684,7 @@ export class InsightsPanel extends Panel {
     const provenanceHtml = this.renderProvenance(insights);
     const missedHtml = this.renderMissedStories();
 
-    this.setSafeContent(unsafeRawHtml(`
-      ${briefHtml}
+    const tailHtml = `
       ${focalPointsHtml}
       ${convergenceHtml}
       ${sentimentOverview}
@@ -668,7 +695,27 @@ export class InsightsPanel extends Panel {
         ${storiesHtml}
       </div>
       ${missedHtml}
-    `, 'legacy Panel.setContent() migration'), () => this.reportDataPainted());
+    `;
+
+    if (
+      briefHtml
+      && this.paintedBriefHtml === briefHtml
+      && this.setSafeContentPreservingLead(
+        '.insights-brief',
+        unsafeRawHtml(tailHtml, 'legacy Panel.setContent() migration'),
+        () => this.reportDataPainted(),
+      )
+    ) {
+      return;
+    }
+
+    this.setSafeContentImmediate(unsafeRawHtml(`
+      ${briefHtml}
+      ${tailHtml}
+    `, 'legacy Panel.setContent() migration'), () => {
+      this.paintedBriefHtml = briefHtml || null;
+      this.reportDataPainted();
+    });
   }
 
   private renderServerStories(
@@ -1055,6 +1102,7 @@ export class InsightsPanel extends Panel {
   }
 
   private renderDisabledState(): void {
+    this.paintedBriefHtml = null;
     this.setSafeContent(unsafeRawHtml(`
       <div class="insights-disabled">
         <div class="insights-disabled-icon">⚡</div>
@@ -1068,6 +1116,7 @@ export class InsightsPanel extends Panel {
     this.updateGeneration++;
     // Reset brief cache so new provider settings take effect immediately
     this.cachedBrief = null;
+    this.paintedBriefHtml = null;
     this.lastBriefUpdate = 0;
     try {
       await deletePersistentCache(InsightsPanel.BRIEF_CACHE_KEY);
