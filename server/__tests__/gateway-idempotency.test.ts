@@ -239,11 +239,11 @@ describe('gateway Idempotency-Key', () => {
     runRedisPipeline
       .mockResolvedValueOnce([{ result: null }]) // read-only peek miss
       .mockResolvedValueOnce([{ result: 'OK' }, { result: null }]) // claim
-      .mockResolvedValueOnce([{ result: 1 }]); // DEL
+      .mockResolvedValueOnce([{ result: 1 }]); // owned-marker release
     const res = await makeGateway()(post('key-5xx'), ctx);
     expect(res.status).toBe(503);
     const releaseCmd = runRedisPipeline.mock.calls[2][0][0];
-    expect(releaseCmd[0]).toBe('DEL');
+    expect(releaseCmd[0]).toBe('EVAL');
   });
 
   test('a transient 429 response is not cached — the lock is released for a retry', async () => {
@@ -256,11 +256,11 @@ describe('gateway Idempotency-Key', () => {
     runRedisPipeline
       .mockResolvedValueOnce([{ result: null }]) // read-only peek miss
       .mockResolvedValueOnce([{ result: 'OK' }, { result: null }]) // claim
-      .mockResolvedValueOnce([{ result: 1 }]); // DEL
+      .mockResolvedValueOnce([{ result: 1 }]); // owned-marker release
     const res = await makeGateway()(post('key-429'), ctx);
     expect(res.status).toBe(429);
     const releaseCmd = runRedisPipeline.mock.calls[2][0][0];
-    expect(releaseCmd[0]).toBe('DEL');
+    expect(releaseCmd[0]).toBe('EVAL');
   });
 
   test('an in-band retryable response releases the lock so the same key can recover', async () => {
@@ -306,7 +306,7 @@ describe('gateway Idempotency-Key', () => {
       errorType: 'ServiceError',
       statusDetail: 'entitlement_verification_unavailable',
     });
-    expect(runRedisPipeline.mock.calls[2][0][0][0]).toBe('DEL');
+    expect(runRedisPipeline.mock.calls[2][0][0][0]).toBe('EVAL');
 
     const recovered = await gateway(post('key-in-band-retryable'), ctx);
     expect(recovered.status).toBe(200);

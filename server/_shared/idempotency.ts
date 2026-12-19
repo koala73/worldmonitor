@@ -304,8 +304,13 @@ function isPipelineSuccess(entry: { result?: unknown; error?: unknown } | undefi
   return entry?.error == null && entry?.result === expected;
 }
 
-async function releaseProcessingLock(redisKey: string): Promise<void> {
-  await runRedisPipeline([['DEL', redisKey]]);
+// Deletes the key only while it still holds this request's marker, so a
+// release can't erase a completion that landed or a later request's lock.
+export const RELEASE_OWNED_MARKER_LUA =
+  "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
+
+async function releaseProcessingLock(redisKey: string, marker: string): Promise<void> {
+  await runRedisPipeline([['EVAL', RELEASE_OWNED_MARKER_LUA, '1', redisKey, marker]]);
 }
 
 /**
@@ -420,7 +425,7 @@ async function storeResult(
       body.byteLength > MAX_STORED_BODY_BYTES ||
       !isReplayableTextBody(contentType)
     ) {
-      await releaseProcessingLock(redisKey);
+      await releaseProcessingLock(redisKey, marker);
       return;
     }
     const record: CompletedRecord = {
@@ -434,13 +439,12 @@ async function storeResult(
       ['SET', redisKey, JSON.stringify(record), 'EX', String(COMPLETED_TTL_SECONDS)],
     ]);
     if (!isPipelineSuccess(pipeline[0] as { result?: unknown; error?: unknown } | undefined, 'OK')) {
-      const current = await readKey(redisKey);
-      if (current === undefined || current === marker) await releaseProcessingLock(redisKey);
+      await releaseProcessingLock(redisKey, marker);
     }
   } catch {
     // Best-effort persistence; a failure just means a retry re-executes.
     try {
-      await releaseProcessingLock(redisKey);
+      await releaseProcessingLock(redisKey, marker);
     } catch {
       // Ignore release failures; the processing marker still has a short TTL.
     }

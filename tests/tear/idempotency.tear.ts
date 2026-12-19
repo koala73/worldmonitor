@@ -93,8 +93,9 @@ async function handle(a: App, act: Act): Promise<Reply> {
     a.runs.set(respBody, { key: act.key, reqBody: act.body, status: act.status, respBody });
     await begun.store(act.status, new TextEncoder().encode(respBody).buffer as ArrayBuffer, "application/json");
     done();
-    // Whether this run's completion landed (a fault may have hit this store).
-    const stored = [...a.fake.data.values()].some((v) => {
+    // Whether this run's completion ever landed (a fault may have hit this store);
+    // a release that later deletes it is a bug the next retry exposes.
+    const stored = [...a.fake.written].some((v) => {
       try { const rec = JSON.parse(v); return rec.state === "completed" && rec.body === respBody; } catch { return false; }
     });
     return { kind: "proceed", key: act.key, reqBody: act.body, status: act.status, respBody, overlap, stored };

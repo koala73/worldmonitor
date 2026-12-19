@@ -2,6 +2,7 @@
 // globalThis.fetch inside the tear host process. Supports the commands the
 // modules under test send. TTLs are accepted and ignored (no clock).
 import { AsyncLocalStorage } from "node:async_hooks";
+import { RELEASE_OWNED_MARKER_LUA } from "../../server/_shared/idempotency";
 
 // The request a pipeline belongs to, so a fault fires only on its own request.
 export const requestScope = new AsyncLocalStorage<string>();
@@ -31,6 +32,12 @@ export function installFakeUpstash(): FakeUpstash {
         return "OK";
       }
       case "DEL": return d.delete(key) ? 1 : 0;
+      case "EVAL": {
+        // EVAL script numkeys key arg: only the idempotency owned-marker release.
+        if (key !== RELEASE_OWNED_MARKER_LUA) throw new Error("fake upstash: unsupported script");
+        const [, k, owner] = rest;
+        return d.get(k) === owner && d.delete(k) ? 1 : 0;
+      }
       case "INCR": case "DECR": case "INCRBY": {
         const by = name.toUpperCase() === "DECR" ? -1 : name.toUpperCase() === "INCRBY" ? Number(rest[0]) : 1;
         const n = Number(d.get(key) ?? 0) + by;
