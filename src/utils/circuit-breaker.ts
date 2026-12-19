@@ -573,40 +573,44 @@ export class CircuitBreaker<T> {
       };
       let cachedEntry = readServableEntry();
 
-      if (this.isStateOnCooldown()) {
-        console.log(`[${this.name}] Currently unavailable, ${this.getCooldownRemaining()}s remaining`);
-        if (cachedEntry !== null) {
-          this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
-          this.touchCacheKey(cacheKey);
-          return cachedEntry.data as R;
+      // Repeats only after waiting on a recovery probe whose result this call
+      // may not share: dispatch then restarts from the current cache, cooldown
+      // and probe state.
+      let awaitedProbe: Promise<RecoveryProbeOutcome<T>> | null = null;
+      for (;;) {
+        if (this.isStateOnCooldown()) {
+          console.log(`[${this.name}] Currently unavailable, ${this.getCooldownRemaining()}s remaining`);
+          if (cachedEntry !== null) {
+            this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
+            this.touchCacheKey(cacheKey);
+            return cachedEntry.data as R;
+          }
+          this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
+          return defaultValue;
         }
-        this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
-        return defaultValue;
-      }
 
-      if (this.recoveryProbeInFlight) {
+        if (!this.recoveryProbeInFlight) break;
         if (cachedEntry !== null) {
           this.lastDataState = { mode: 'cached', timestamp: cachedEntry.timestamp, offline };
           this.touchCacheKey(cacheKey);
           return cachedEntry.data as R;
         }
         const pending = this.recoveryProbePromise;
+        if (!pending || pending === awaitedProbe) break;
+        awaitedProbe = pending;
         const probeCacheKey = this.recoveryProbeCacheKey;
         const probeClearSeq = this.recoveryProbeClearSeq;
-        if (pending) {
-          const outcome = await pending;
-          if (outcome.kind === 'success') {
-            // A clear after the probe's owner began makes its result pre-clear
-            // data: don't share it, and dispatch from the cache as it is now.
-            if (probeCacheKey === cacheKey && !this.isCacheClearedSince(cacheKey, probeClearSeq)) {
-              return outcome.data as R;
-            }
-            cachedEntry = readServableEntry();
-          } else {
-            this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
-            return defaultValue;
-          }
+        const outcome = await pending;
+        if (outcome.kind !== 'success') {
+          this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
+          return defaultValue;
         }
+        // A clear after the probe's owner began makes its result pre-clear
+        // data, so it is shared only with callers of its own uncleared key.
+        if (probeCacheKey === cacheKey && !this.isCacheClearedSince(cacheKey, probeClearSeq)) {
+          return outcome.data as R;
+        }
+        cachedEntry = readServableEntry();
       }
 
       if (
@@ -713,7 +717,7 @@ export class CircuitBreaker<T> {
           }
 
           const fallbackEntry = this.getCacheEntry(cacheKey);
-          if (fallbackEntry !== null && isServable(fallbackEntry)) {
+          if (fallbackEntry !== null && shouldCache(fallbackEntry.data as R) && isServable(fallbackEntry)) {
             this.lastDataState = { mode: 'cached', timestamp: fallbackEntry.timestamp, offline };
             this.touchCacheKey(cacheKey);
             return fallbackEntry.data as R;

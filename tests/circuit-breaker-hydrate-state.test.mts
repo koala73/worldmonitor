@@ -405,10 +405,13 @@ describe('CircuitBreaker — hydratePersistentCache lastDataState (#6781 / audit
     }
   });
 
-  it('a forced refresh invalidated during hydration keeps the recovery-probe timeout (#12677)', async () => {
+  it('a forced refresh invalidated during hydration keeps the recovery-probe timeout (#12677)', async (t) => {
     const mod = await import(`${CIRCUIT_BREAKER_URL}?t=${Date.now()}-forced-refresh-probe-timeout`);
     const { createCircuitBreaker, clearAllCircuitBreakers } = mod;
     clearAllCircuitBreakers();
+    // Mocked clock: the cooldown assertion must not depend on real elapsed time.
+    let now = 1_000_000;
+    t.mock.method(Date, 'now', () => now);
 
     try {
       const breakerName = 'Hydrate Clear Probe Timeout Test';
@@ -423,7 +426,7 @@ describe('CircuitBreaker — hydratePersistentCache lastDataState (#6781 / audit
 
       breaker.recordFailure('first');
       breaker.recordFailure('second');
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      now += 30;
 
       // Never settles: only the recovery-probe timeout can end this call.
       const forced = breaker.execute(

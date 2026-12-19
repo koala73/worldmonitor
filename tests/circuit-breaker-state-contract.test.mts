@@ -352,6 +352,74 @@ test('a waiter refused an invalidated probe result serves an entry written while
   assert.equal(waiterCalls, 0, 'a fresh entry makes a second fetch unnecessary');
 });
 
+test('a waiter refused an invalidated probe result honors a cooldown reopened while it waited (#12677)', async (t) => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<number>({
+    name: 'state-contract-probe-waiter-cooldown',
+    maxFailures: 1,
+    cooldownMs: 20,
+    cacheTtlMs: 0,
+  });
+
+  breaker.recordFailure('first');
+  now += 30;
+
+  const held = createDeferred();
+  const probe = breaker.execute(async () => {
+    await held.promise;
+    return 7;
+  }, 0, {
+    cacheKey: 'A',
+    // Runs right after the probe's markSuccess: models another request
+    // failing and reopening cooldown before the waiter resumes.
+    shouldCache: () => {
+      breaker.recordFailure('concurrent failure');
+      return true;
+    },
+  });
+
+  breaker.clearMemoryCache('A');
+
+  let waiterCalls = 0;
+  const waiter = breaker.execute(async () => {
+    waiterCalls += 1;
+    return 9;
+  }, 0, { cacheKey: 'A' });
+
+  held.resolve();
+  assert.equal(await probe, 7);
+  assert.equal(await waiter, 0, 'with no servable entry and cooldown open, the waiter returns its default');
+  assert.equal(waiterCalls, 0, 'the waiter must not call upstream during cooldown');
+});
+
+test('an awaited refresh fallback applies the caller shouldCache predicate (#12677)', async () => {
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<number>({
+    name: 'state-contract-awaited-fallback-predicate',
+    cacheTtlMs: 60_000,
+  });
+
+  breaker.recordSuccess(5);
+  const held = createDeferred();
+  const forced = breaker.execute(async () => {
+    await held.promise;
+    return 0;
+  }, 99, {
+    forceRefresh: true,
+    shouldCache: (value) => value > 0,
+    evictOnRefreshFailure: true,
+  });
+
+  breaker.clearMemoryCache();
+  breaker.recordSuccess(-1);
+  held.resolve();
+
+  assert.equal(await forced, 99, 'an entry the caller predicate rejects is not served as the fallback');
+  assert.equal(breaker.getCached(), -1, 'the post-clear entry is left in place');
+});
+
 test('joining an in-flight SWR after cooldown expiry does not latch the recovery probe', async () => {
   clearAllCircuitBreakers();
   const breaker = createCircuitBreaker<number>({
