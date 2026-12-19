@@ -78,6 +78,7 @@ jobs:
           # prevent). git diff fails CLOSED: if it can't answer, the job errors
           # and the deploy doesn't silently skip.
           fetch-depth: 0
+          filter: blob:none
       - id: diff
         run: |
           set -euo pipefail
@@ -140,7 +141,7 @@ jobs:
           # a key merges green and production keeps enforcing the old rule.
           # tests/check-postmerge-deploys.test.mjs derives the real set from the
           # source and fails if this list stops covering it.
-          if git diff --name-only "$BEFORE" "$AFTER" -- \
+          CHANGED="$(git diff --no-renames --name-only "$BEFORE" "$AFTER" -- \
               'convex/' \
               'shared/checkout-errors.ts' \
               'shared/checkout-unavailable-telemetry.ts' \
@@ -172,7 +173,8 @@ jobs:
               'shared/plan-change-refusals.ts' \
               'shared/beats.ts' \
               'scripts/lib/company-monitoring-classification.mjs' \
-              'src/utils/country-codes.ts' | grep -q .; then
+              'src/utils/country-codes.ts')" || { echo "::error::git diff failed"; exit 1; }
+          if [ -n "$CHANGED" ]; then
             echo "convex=true" >> "$GITHUB_OUTPUT"
           else
             echo "convex=false" >> "$GITHUB_OUTPUT"
