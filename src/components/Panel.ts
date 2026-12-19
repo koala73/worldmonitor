@@ -1726,8 +1726,8 @@ export class Panel {
 
   private reattachProPreview(focused: HTMLElement | null = null): void {
     if (!this.proPreviewEl || this._locked) return;
-    if (this.proPreviewEl.parentElement !== this.content || this.content.lastElementChild !== this.proPreviewEl) {
-      this.content.appendChild(this.proPreviewEl);
+    if (this.proPreviewEl.parentElement !== this.content || this.content.firstElementChild !== this.proPreviewEl) {
+      this.content.prepend(this.proPreviewEl);
     }
     if (focused && focused.isConnected && document.activeElement !== focused) {
       focused.focus({ preventScroll: true });

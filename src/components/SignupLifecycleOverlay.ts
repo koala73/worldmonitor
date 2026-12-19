@@ -1,3 +1,4 @@
+import productFacts from '../../shared/product-facts.generated.json';
 import { CURATED_COUNTRIES } from '@/config/countries';
 import {
   FLAGSHIP_BEATS,
@@ -8,6 +9,7 @@ import {
 } from '../../shared/beats';
 import { iso2ToCountryName, toIso2 } from '@/utils/country-codes';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
+import { getLocale } from '@/services/i18n';
 import { openExternalUrl } from '@/services/external-navigation';
 import type { FollowBeatResult } from '@/services/followed-beats';
 import type { FollowMutationResult } from '@/services/followed-countries';
@@ -27,6 +29,8 @@ const FEATURED_COUNTRIES = ['US', 'UA', 'IR', 'IL', 'CN', 'TW'] as const;
 export interface D0FollowDeps {
   followCountry: (code: string) => Promise<FollowMutationResult>;
   followBeat: (beatId: BeatId) => Promise<FollowBeatResult>;
+  canShowProOffer?: () => boolean;
+  onProOfferShown?: () => void;
   markAction?: (action: LifecycleD0Action) => Promise<boolean>;
   openNotificationsSettings?: () => void;
 }
@@ -455,6 +459,27 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
     status.textContent = text;
   };
 
+  let offerShown = false;
+  const showProOffer = (name: string, kind: 'country' | 'beat'): void => {
+    if (offerShown || !deps.canShowProOffer?.()) return;
+    const plan = productFacts.plans.find((p) => p.planKey === 'pro_monthly' && p.currentForCheckout && p.billingPeriod === 'monthly');
+    if (!plan?.price) return;
+    const price = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: plan.priceCurrency }).format(plan.price);
+    const benefit = doc.createElement('p');
+    benefit.className = 'wm-lifecycle-subtitle';
+    benefit.textContent = kind === 'beat'
+      ? `Keep following ${name} for free. With Pro, you can follow all ${FLAGSHIP_BEATS.length} beats.`
+      : `Keep following ${name} for free. With Pro, you can follow unlimited countries.`;
+    const link = doc.createElement('a');
+    link.className = 'wm-lifecycle-primary';
+    link.href = plan.url;
+    link.textContent = `View Pro plans · ${price}/month`;
+    link.setAttribute('data-umami-event', 'lifecycle-d0-follow-pro-click');
+    section.append(benefit, link);
+    offerShown = true;
+    deps.onProOfferShown?.();
+  };
+
   const createPicker = <Id extends string>(config: FollowPickerConfig<Id>) => {
     const { followed, labelOf } = config;
     const inFlight = new Set<Id>();
@@ -497,6 +522,11 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
         lastFollowed = id;
         shell.dismissBtn.textContent = 'Go to dashboard';
         void deps.markAction?.(config.action);
+        try {
+          showProOffer(name, config.kind);
+        } catch {
+          // Offer eligibility and analytics must never block a saved follow.
+        }
       }
       // A refusal by the free limit cannot be retried, so it is not left selected.
       if (choice === id && (res.ok || res.reason === 'FREE_CAP')) choice = null;

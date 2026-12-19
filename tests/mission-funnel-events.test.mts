@@ -229,6 +229,9 @@ describe('pro-preview-viewed integrity (review: denominator must not inflate)', 
     const { calls } = installWindow();
     analytics.resetProPreviewViewedForTesting();
 
+    analytics.trackProPreviewInvitation('osint-newsroom', 'gdelt-intel');
+    analytics.trackProPreviewInvitation('osint-newsroom', 'gdelt-intel');
+    assert.equal(calls.filter((c) => c.name === 'pro-preview-invitation').length, 1);
     analytics.trackProPreviewViewed('osint-newsroom', 'gdelt-intel');
     analytics.trackProPreviewViewed('osint-newsroom', 'gdelt-intel');
     analytics.trackProPreviewViewed('crisis-desk', 'cii');
@@ -239,6 +242,17 @@ describe('pro-preview-viewed integrity (review: denominator must not inflate)', 
       ['osint-newsroom', 'crisis-desk'],
       'a second render of the same preview must not re-count',
     );
+  });
+
+  it('counts an assigned exposure once even after an anonymous view in the same tab', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const { calls } = installWindow();
+    analytics.resetProPreviewViewedForTesting();
+    analytics.trackProPreviewViewed('osint-newsroom', 'gdelt-intel');
+    analytics.trackProPreviewViewed('osint-newsroom', 'gdelt-intel', 'historical');
+    analytics.trackProPreviewViewed('osint-newsroom', 'gdelt-intel', 'historical');
+    assert.deepEqual(calls.filter(c => c.name === 'pro-preview-viewed').map(c => c.data?.previewArm), [undefined, 'historical']);
   });
 
   it('suppresses viewed inside the agent panel-suppression window', async () => {
@@ -358,5 +372,8 @@ describe('closed-vocabulary bucketing', () => {
     assert.equal(calls[0]!.data!.missionId, 'macro-market-watch');
     assert.equal(calls[0]!.data!.panelKey, 'macro-signals');
     assert.equal(calls[3]!.data!.panelKey, 'unknown');
+    analytics.trackProPreviewInvitation('macro-market-watch', 'macro-signals');
+    assert.equal(calls[2]!.data!.previewLayout, 'collapsible');
+    assert.equal(calls[4]!.data!.previewLayout, 'collapsible');
   });
 });

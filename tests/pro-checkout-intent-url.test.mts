@@ -24,6 +24,27 @@ import {
 } from '../pro-test/src/services/checkout-intent-url.ts';
 import { CHECKOUT_MISSION_PARAM, CHECKOUT_PANEL_PARAM } from '../shared/checkout-attribution.ts';
 import { CHECKOUT_HANDOFF_PARAM } from '../shared/desktop-checkout-handoff.ts';
+import { resumedBillingMode, resolveCheckoutProduct } from '../pro-test/src/components/pricing-billing-mode.ts';
+
+describe('checkout retry after authentication', () => {
+  const tier = { monthlyProductId: 'pdt_A', annualProductId: 'pdt_B' };
+  for (const productId of [tier.monthlyProductId, tier.annualProductId]) {
+    it(`keeps ${productId} selected after the return URL is consumed`, () => {
+      const url = new URL(buildCheckoutReturnUrl('https://www.worldmonitor.app/pro#pricing', productId));
+      const intent = parseCheckoutIntentFromSearch(url.search);
+      url.search = stripCheckoutIntentFromSearch(url.search);
+      assert.equal(parseCheckoutIntentFromSearch(url.search), null);
+      const billing = resumedBillingMode([{}, tier], intent?.productId);
+      assert.ok(billing);
+      assert.equal(resolveCheckoutProduct(tier, billing)?.productId, productId);
+    });
+  }
+
+  it('leaves the page default intact for missing or unknown products', () => {
+    assert.equal(resumedBillingMode([{}, tier]), undefined);
+    assert.equal(resumedBillingMode([tier], 'other_annual'), undefined);
+  });
+});
 
 describe('parseCheckoutIntentFromSearch', () => {
   it('returns null when no productId param is present (normal page load)', () => {

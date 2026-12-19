@@ -149,7 +149,7 @@ describe('dogfood #12519 regressions', () => {
     panel.renderText('7 free BTC signals');
     expect(panel.getContentHost().contains(previewEl)).toBe(true);
     expect(panel.getContentHost().querySelector('.test-body')?.textContent).toBe('7 free BTC signals');
-    expect(panel.getContentHost().lastElementChild).toBe(previewEl);
+    expect(panel.getContentHost().firstElementChild).toBe(previewEl);
     expect(document.activeElement).toBe(cta);
 
     // Locking snapshots free content without the Pro preview; clearing the preview while locked must not resurrect it on unlock.
@@ -166,7 +166,7 @@ describe('dogfood #12519 regressions', () => {
     panel.setProPreviewElement(livePreview);
     panel.showLocked();
     panel.unlockPanel();
-    expect(panel.getContentHost().lastElementChild).toBe(livePreview);
+    expect(panel.getContentHost().firstElementChild).toBe(livePreview);
 
     const spec = resolveMissionPreview('macro-market-watch', 'macro-signals');
     expect(spec?.unlockCopy).toContain('BTC');

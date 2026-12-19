@@ -10,7 +10,8 @@ import { activePromo, formatPromoEnd, type PromoCampaign } from '../../../shared
 
 // Static fallback from build-time generation (used while fetching live prices)
 import fallbackTiers from '../generated/tiers.json';
-import { resolveCheckoutProduct } from './pricing-billing-mode';
+import { resolveCheckoutProduct, resumedBillingMode } from './pricing-billing-mode';
+import { parseCheckoutIntentFromSearch } from '../services/checkout-intent-url';
 import { promoPricingForTier, type PromoPricing } from './pricing-promo';
 import { currentVisitorLocale, isMainlandChinaVisitor, weChatPassProductId } from './pricing-wechat-pass';
 
@@ -386,7 +387,14 @@ export function PricingSection({
   checkoutAttribution?: CheckoutAttribution;
   desktopHandoff?: DesktopCheckoutHandoff;
 }) {
-  const [billing, setBilling] = useState<'monthly' | 'annual'>(() => {
+  // Capture the product before App consumes the one-use sign-in URL.
+  const [resumeProduct] = useState(() => {
+    const previous: unknown = window.history.state?.pricingProductId;
+    return parseCheckoutIntentFromSearch(window.location.search)?.productId
+      ?? (typeof previous === 'string' ? previous : undefined);
+  });
+  const [selectedBilling, setBilling] = useState<'monthly' | 'annual'>();
+  const [defaultBilling, setDefaultBilling] = useState<'monthly' | 'annual'>(() => {
     const planKey = new URLSearchParams(window.location.search).get('wm_reactivate_plan');
     return planKey?.endsWith('_annual') ? 'annual' : 'monthly';
   });
@@ -401,13 +409,14 @@ export function PricingSection({
     ? phase.productId : null;
   const rateLimited = phase.kind === 'rate_limited';
   const TIERS = usePricingData();
+  const billing = selectedBilling ?? resumedBillingMode(TIERS, resumeProduct) ?? defaultBilling;
   const promo = useActivePromo();
   // The offer is yearly only, so a monthly default would hide it. A
   // reactivation link naming a plan still decides the starting mode.
   useEffect(() => {
     if (!promo) return;
     if (new URLSearchParams(window.location.search).get('wm_reactivate_plan')) return;
-    setBilling('annual');
+    setDefaultBilling('annual');
   }, [promo]);
   const promoTier = promo ? TIERS.find((tier) => tier.annualProductId === promo.productId) : undefined;
   const promoStripPricing = promoTier ? promoPricingForTier(promoTier, promo) : null;
