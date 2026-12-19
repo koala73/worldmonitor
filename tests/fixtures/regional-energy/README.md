@@ -66,11 +66,13 @@ Batch 3 fixtures (#10051) were captured on 2026-11-02 with the WorldMonitor
 User-Agent. `qatarenergy-items.json`, `erb-items-2026-11.json`,
 `anptl-items-2026-10-20.json` and `doe-ncr-items-2026-10-27.json` hold the text
 items extracted from every page of the provider PDFs. `erb-posts.json`,
-`anptl-posts.json`, `anptl-post-12450.json`, `npa-media-*.json` and
+`anptl-posts.json`, `anptl-post-12450.json` and
 `sonabhy-tarifs.json` are unmodified REST responses. `npa-expump-2026-10-16.json`
-holds the newest sheet of the ex-pump workbook and
-`npa-indicators-2026-10-20.json` the indicator sheet, as cell values with dates
+holds the newest sheet of the ex-pump workbook, as cell values with dates
 stored as `{ "date": ISO }`; the tests rebuild workbooks from these rows.
+`npa-documents-expump.json` is the unmodified first page of NPA's
+industry-data documents portal (`NPA_DOCUMENTS_URL`), captured on 2026-12-19
+after the portal replaced the WordPress media library.
 `sonabhy-page.html` keeps only the page's Nuxt state script tag and
 `sonabhy-state.js` is that state. `zera-home.html` is trimmed to the price
 widget, `creg-page.html` to the three newest price tables, `doe-ncr-page.html`
