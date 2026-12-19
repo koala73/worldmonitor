@@ -23,6 +23,112 @@ const worker = {
   // News requests in dispatch, by route.
   inflight: new Map<string, number>(),
 };
+
+// A worker that times out goes quiet seconds after it starts a refresh
+// backlog. While any refresh is past the queue, log once a second which feeds
+// hold data and what was parsed since the last line, so the last lines before
+// the silence name the candidates and show whether the loop was running.
+const TICK_MS = 1_000;
+const EARLY_MS = 50;
+const EARLY_RETRIES = 5;
+const LARGE_BODY_CHARS = 250_000;
+const SLOW_PARSE_MS = 500;
+const HOLDS_DATA: ReadonlySet<RefreshStage> = new Set(['direct_body', 'relay_body', 'parse', 'write', 'retention']);
+type RefreshCursor = { stage: RefreshStage; since: number; host?: string; chars: number };
+const ticker = {
+  timer: undefined as ReturnType<typeof setTimeout> | undefined,
+  due: 0,
+  // When this burst of work began, or when its last `tick` line was written. 0 while idle.
+  anchor: 0,
+  early: 0,
+  settled: 0,
+  parsed: 0,
+  parsedChars: 0,
+  parsedMs: 0,
+  slowest: undefined as [string, number, number] | undefined,
+};
+
+function takeTickCounts() {
+  const counts = {
+    settled: ticker.settled,
+    parsed: { count: ticker.parsed, chars: ticker.parsedChars, ms: ticker.parsedMs, slowest: ticker.slowest },
+  };
+  ticker.settled = 0;
+  ticker.parsed = 0;
+  ticker.parsedChars = 0;
+  ticker.parsedMs = 0;
+  ticker.slowest = undefined;
+  return counts;
+}
+
+function logRefresh(fields: Record<string, unknown>): void {
+  // `at` is this worker's clock. Lines written while the loop is busy can share a log timestamp.
+  console.info('[digest-refresh] ' + JSON.stringify({ worker: WORKER_ID, at: Date.now(), ...fields }));
+}
+
+function setTick(ms: number): void {
+  ticker.timer = setTimeout(tick, ms);
+  // Node timers can otherwise keep a worker alive. Edge timers are numbers.
+  (ticker.timer as { unref?: () => void }).unref?.();
+}
+
+function armTick(): void {
+  ticker.due = Date.now() + TICK_MS;
+  ticker.early = 0;
+  setTick(TICK_MS);
+}
+
+function tick(): void {
+  const now = Date.now();
+  // On a preview the runtime ran this callback well before its second was up,
+  // several times in one millisecond. Wait out the rest of the second, so a
+  // refresh stuck in one stage still gets its line. A timer that keeps firing
+  // early is dropped; the next stage change arms it again.
+  if (now < ticker.due - EARLY_MS) {
+    if (ticker.early++ < EARLY_RETRIES) setTick(ticker.due - now);
+    else ticker.timer = undefined;
+    return;
+  }
+  logTick(now, Math.max(0, now - ticker.due));
+}
+
+// In production the line stopped for the rest of a worker's life on a third of
+// workers, while their refreshes kept changing stage. Whether the runtime drops
+// the timer or keeps firing it early, a stage change that finds no line for two
+// seconds writes it and lets this request arm a new timer.
+function tickFromStage(): void {
+  const now = Date.now();
+  if (now - ticker.anchor < 2 * TICK_MS) return;
+  if (ticker.timer !== undefined) clearTimeout(ticker.timer);
+  logTick(now, now - ticker.anchor - TICK_MS, 'stage');
+}
+
+/** `via` is set when a stage change wrote the line because the timer had not. */
+function logTick(now: number, lagMs: number, via?: 'stage'): void {
+  const stages: Partial<Record<RefreshStage, number>> = {};
+  const holding: Array<[string, RefreshStage, number]> = [];
+  let working = false;
+  for (const trace of worker.live) {
+    for (const cursor of trace.refreshCursors()) {
+      stages[cursor.stage] = (stages[cursor.stage] ?? 0) + 1;
+      if (cursor.stage !== 'queue') working = true;
+      if (HOLDS_DATA.has(cursor.stage)) holding.push([cursor.host ?? 'unknown', cursor.stage, cursor.chars]);
+    }
+  }
+  const counts = takeTickCounts();
+  if (!working && !counts.settled && !counts.parsed.count) {
+    ticker.timer = undefined;
+    ticker.anchor = 0;
+    return;
+  }
+  ticker.anchor = now;
+  holding.sort((a, b) => b[2] - a[2]);
+  logRefresh({
+    event: 'tick', via, lag_ms: lagMs, live: worker.live.size, stages, holding, ...counts,
+  });
+  armTick();
+}
+
 const KNOWN_ROUTE = /^[a-z][a-z-]{0,48}$/;
 
 function enterRoute(pathname: string): () => void {
@@ -52,7 +158,7 @@ export class DigestLifecycle implements GatewayCtx {
   private timer: ReturnType<typeof setTimeout>;
   private slowReported = false;
   private stallCheck: 'idle' | 'armed' | 'reported' = 'idle';
-  private readonly active = new Set<{ stage: RefreshStage; since: number }>();
+  private readonly active = new Set<RefreshCursor>();
   private readonly maxMs: Partial<Record<RefreshStage, number>> = {};
   private readonly outcomes: Partial<Record<FeedRefreshOutcome | 'expired', number>> = {};
   private status?: number;
@@ -93,8 +199,12 @@ export class DigestLifecycle implements GatewayCtx {
 
   // No per-feed logs, timers or feed identifiers. Keep only live cursors and
   // aggregate completed durations across refreshes belonging to this request.
-  beginRefresh() {
-    const cursor: { stage: RefreshStage; since: number } = { stage: 'queue', since: Date.now() };
+  refreshCursors(): Iterable<RefreshCursor> {
+    return this.active;
+  }
+
+  beginRefresh(host?: string) {
+    const cursor: RefreshCursor = { stage: 'queue', since: Date.now(), host, chars: 0 };
     this.active.add(cursor);
     this.scheduleStallCheck();
     const record = () => {
@@ -102,15 +212,35 @@ export class DigestLifecycle implements GatewayCtx {
       const { stage, since } = cursor;
       this.maxMs[stage] = Math.max(this.maxMs[stage] ?? 0, now - since);
       cursor.since = now;
+      if (stage !== 'parse') return;
+      const ms = now - since;
+      ticker.parsed++;
+      ticker.parsedChars += cursor.chars;
+      ticker.parsedMs += ms;
+      if (ticker.slowest === undefined || ms >= ticker.slowest[2]) ticker.slowest = [cursor.host ?? 'unknown', cursor.chars, ms];
+      if (ms >= SLOW_PARSE_MS) logRefresh({ event: 'slow_parse', host: cursor.host, chars: cursor.chars, ms });
     };
     return {
-      mark: (stage: RefreshStage) => {
+      /** `chars` is the length of the feed text this refresh now holds. */
+      mark: (stage: RefreshStage, chars?: number) => {
         record();
         cursor.stage = stage;
+        if (chars !== undefined) cursor.chars = chars;
+        // Logged before the parse runs: a parse that never returns cannot report itself.
+        if (stage === 'parse' && cursor.chars >= LARGE_BODY_CHARS) {
+          logRefresh({ event: 'large', host: cursor.host, chars: cursor.chars });
+        }
+        if (ticker.anchor === 0) ticker.anchor = Date.now();
+        if (ticker.timer === undefined) armTick();
+        tickFromStage();
       },
       settle: (result: FeedRefreshOutcome | undefined) => {
         record();
         this.active.delete(cursor);
+        if (ticker.anchor !== 0) {
+          ticker.settled++;
+          tickFromStage();
+        }
         const outcome = result ?? 'expired';
         this.outcomes[outcome] = (this.outcomes[outcome] ?? 0) + 1;
       },
@@ -200,4 +330,14 @@ export function traceDigestGateway(dispatch: (req: Request, ctx?: GatewayCtx) =>
       leaveRoute();
     }
   };
+}
+
+/** Unit tests only: forget work left on this worker by an earlier test. */
+export function resetWorkerForTests(): void {
+  worker.live.clear();
+  worker.inflight.clear();
+  if (ticker.timer !== undefined) clearTimeout(ticker.timer);
+  ticker.timer = undefined;
+  ticker.anchor = 0;
+  takeTickCounts();
 }

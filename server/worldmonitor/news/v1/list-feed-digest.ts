@@ -1199,7 +1199,7 @@ async function fetchRssText(
   url: string,
   signal: AbortSignal,
   validators?: FeedValidators,
-  mark?: (stage: RefreshStage) => void,
+  mark?: (stage: RefreshStage, chars?: number) => void,
 ): Promise<RssTextResult> {
   const { controller, cleanup, timedOut } = createTimeoutLinkedController(signal);
 
@@ -1251,7 +1251,7 @@ interface RelayTextResult {
 }
 
 /** The Railway relay leg: a different IP for feeds that block Vercel. */
-async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: RefreshStage) => void): Promise<RelayTextResult> {
+async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: RefreshStage, chars?: number) => void): Promise<RelayTextResult> {
   const relayBase = getRelayBaseUrl();
   if (!relayBase) return { text: null, attempted: false, status: null, failure: null, bodyShape: 'no-relay' };
   const relayUrl = `${relayBase}/rss?url=${encodeURIComponent(url)}`;
@@ -1645,7 +1645,7 @@ export async function refreshFeedCache(
   variant: string,
   cached: ParseResult,
   signal: AbortSignal = AbortSignal.timeout(FEED_TIMEOUT_MS * 2),
-  mark?: (stage: RefreshStage) => void,
+  mark?: (stage: RefreshStage, chars?: number) => void,
 ): Promise<FeedRefreshOutcome> {
   const cacheKey = rssFeedCacheKey(variant, feed.url);
   mark?.('lock');
@@ -1673,7 +1673,7 @@ export async function refreshFeedCache(
     text = relay.text;
     source = 'relay';
   }
-  mark?.('parse');
+  mark?.('parse', text.length);
   const parsed = parseRssXml(text, feed, variant);
   // parsedTotal counts titled entries before the date gates, so it can be
   // positive with nothing usable. Only a parse with items replaces a healthy one.
@@ -1691,6 +1691,14 @@ export async function refreshFeedCache(
   mark?.('retention');
   await retainEuPublicSafetyReports(text, feed.url, now);
   return 'updated';
+}
+
+function feedHostForLog(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return 'invalid-url';
+  }
 }
 
 let refreshesRunning = 0;
@@ -1833,7 +1841,7 @@ function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseRes
     void ctx.gatewayFinished.then(resolve);
   }) : undefined;
   scheduledRefreshes.set(cacheKey, entry);
-  const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh() : undefined;
+  const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh(feedHostForLog(feed.url)) : undefined;
   const refresh = withRefreshSlot(
     () => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark),
     FEED_REFRESH_QUEUE_WAIT_MS,

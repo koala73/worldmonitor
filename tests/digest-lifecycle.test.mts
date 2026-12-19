@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { it, type TestContext } from 'node:test';
-import { DigestLifecycle, traceDigestGateway } from '../server/worldmonitor/news/v1/digest-lifecycle';
+import { DigestLifecycle, resetWorkerForTests, traceDigestGateway } from '../server/worldmonitor/news/v1/digest-lifecycle';
 import { getUsageScope, runWithUsageScope } from '../server/_shared/usage';
 
 const req = new Request('https://example.org/api/news/v1/list-feed-digest?lang=private');
 function observe(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  resetWorkerForTests();
+  t.after(resetWorkerForTests);
   const logs: string[] = [];
-  t.mock.method(console, 'info', (line: string) => logs.push(line));
+  // Refresh lines have their own tests below.
+  t.mock.method(console, 'info', (line: string) => { if (!line.startsWith('[digest-refresh] ')) logs.push(line); });
   const tasks: Promise<unknown>[] = [];
   return {
     ctx: { waitUntil(p: Promise<unknown>) { tasks.push(p); } },
@@ -296,4 +299,181 @@ it('counts a digest again when work is registered after it drained', async t => 
   await late.promise;
   assert.equal(events().at(-1).event, 'drained');
   assert.equal(events().at(-1).live, 0);
+});
+
+// A worker that times out goes quiet seconds after it starts a refresh
+// backlog (#12439). These lines say which feeds held data in those seconds.
+function refreshLines(t: TestContext) {
+  const { ctx } = observe(t);
+  const lines: Array<Record<string, any>> = [];
+  t.mock.method(console, 'info', (line: string) => {
+    assert.doesNotMatch(line, /private/);
+    if (line.startsWith('[digest-refresh] ')) lines.push(JSON.parse(line.slice(line.indexOf(' ') + 1)));
+  });
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
+  return { ctx, lines, advance: (ms: number) => { now += ms; t.mock.timers.tick(ms); }, hold: (ms: number) => { now += ms; } };
+}
+
+it('logs once a second what the worker is refreshing, and stops when refreshes are only queued', async t => {
+  const { ctx, lines, advance, hold } = refreshLines(t);
+  const first = new DigestLifecycle(ctx);
+  const second = new DigestLifecycle(ctx);
+  const queued = first.beginRefresh('queued.example');
+  const waiting = first.beginRefresh('headers.example');
+  const body = first.beginRefresh('body.example');
+  const parsing = second.beginRefresh('parse.example');
+  advance(5_000);
+  assert.equal(lines.length, 0, 'queued refreshes do no work');
+
+  waiting.mark('direct_headers');
+  body.mark('direct_body');
+  parsing.mark('parse', 40_000);
+  advance(1_000);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].event, 'tick');
+  assert.match(lines[0].worker, /^[0-9a-f]{8}$/);
+  assert.equal(lines[0].lag_ms, 0);
+  assert.equal(lines[0].live, 2);
+  assert.deepEqual(lines[0].stages, { queue: 1, direct_headers: 1, direct_body: 1, parse: 1 });
+  assert.deepEqual(lines[0].holding, [['parse.example', 'parse', 40_000], ['body.example', 'direct_body', 0]]);
+  assert.deepEqual(lines[0].parsed, { count: 0, chars: 0, ms: 0 });
+
+  // The loop was held for 2.5 s past the next tick.
+  hold(2_500);
+  advance(1_000);
+  assert.equal(lines[1].lag_ms, 2_500);
+  assert.equal(lines[1].at - lines[0].at, 3_500, 'each line carries the worker clock');
+
+  parsing.mark('write');
+  body.mark('parse', 700);
+  body.settle('failed');
+  advance(1_000);
+  // The first parse stage lasted 4.5 s, so leaving it also logged a slow parse.
+  assert.deepEqual(lines.map(line => line.event), ['tick', 'tick', 'slow_parse', 'tick']);
+  assert.equal(lines[2].ms, 4_500);
+  assert.deepEqual(lines[3].holding, [['parse.example', 'write', 40_000]]);
+  assert.deepEqual(lines[3].parsed, { count: 2, chars: 40_700, ms: 4_500, slowest: ['parse.example', 40_000, 4_500] });
+  assert.equal(lines[3].settled, 1);
+
+  parsing.settle('updated');
+  advance(1_000);
+  assert.deepEqual(lines[4].holding, []);
+  assert.deepEqual(lines[4].stages, { queue: 1, direct_headers: 1 });
+  assert.deepEqual(lines[4].parsed, { count: 0, chars: 0, ms: 0 });
+  waiting.settle('failed');
+  advance(10_000);
+  assert.equal(lines.length, 6, 'one last line reports the settlement, then silence');
+  assert.equal(lines[5].settled, 1);
+  queued.settle(undefined);
+  first.finish(200);
+  second.finish(200);
+});
+
+it('logs a large body before parsing it and a slow parse after it', async t => {
+  const { ctx, lines, hold } = refreshLines(t);
+  const trace = new DigestLifecycle(ctx);
+  const small = trace.beginRefresh('small.example');
+  small.mark('parse', 249_999);
+  hold(499);
+  small.mark('write');
+  assert.equal(lines.length, 0);
+
+  const large = trace.beginRefresh('large.example');
+  large.mark('parse', 250_000);
+  assert.deepEqual(lines.map(({ event, host, chars }) => ({ event, host, chars })),
+    [{ event: 'large', host: 'large.example', chars: 250_000 }]);
+  hold(500);
+  large.mark('write');
+  assert.deepEqual(lines.slice(1).map(({ event, host, chars, ms }) => ({ event, host, chars, ms })),
+    [{ event: 'slow_parse', host: 'large.example', chars: 250_000, ms: 500 }]);
+  assert.ok(lines.every(line => /^[0-9a-f]{8}$/.test(line.worker)));
+  small.settle('updated');
+  large.settle('updated');
+  trace.finish(200);
+});
+
+it('names the slowest parse even when every parse took under a millisecond', async t => {
+  const { ctx, lines, advance } = refreshLines(t);
+  const trace = new DigestLifecycle(ctx);
+  const first = trace.beginRefresh('first.example');
+  const second = trace.beginRefresh('second.example');
+  first.mark('parse', 300);
+  first.mark('write');
+  second.mark('parse', 900);
+  second.mark('write');
+  advance(1_000);
+  assert.deepEqual(lines[0].parsed, { count: 2, chars: 1_200, ms: 0, slowest: ['second.example', 900, 0] });
+  first.settle('updated');
+  second.settle('updated');
+  trace.finish(200);
+});
+
+it('logs from a stage change when the heartbeat timer never fires, then keeps a fresh timer', async t => {
+  const { ctx, lines, advance, hold } = refreshLines(t);
+  const trace = new DigestLifecycle(ctx);
+  const first = trace.beginRefresh('first.example');
+  const second = trace.beginRefresh('second.example');
+  first.mark('direct_headers');
+  // The runtime dropped the timer: 2.5 s pass and it has not run.
+  hold(2_500);
+  first.mark('parse', 9_000);
+  assert.deepEqual(lines.map(line => [line.event, line.via, line.lag_ms]), [['tick', 'stage', 1_500]]);
+  assert.deepEqual(lines[0].holding, [['first.example', 'parse', 9_000]]);
+
+  hold(40);
+  first.mark('write');
+  second.mark('direct_headers');
+  assert.equal(lines.length, 1, 'a stage change inside the second does not log');
+  advance(1_000);
+  assert.deepEqual(lines.map(line => line.via), ['stage', undefined], 'the dropped timer does not log a second line');
+  assert.deepEqual(lines[1].parsed, { count: 1, chars: 9_000, ms: 40, slowest: ['first.example', 9_000, 40] });
+
+  // Dropped again, and only settlements follow.
+  hold(2_000);
+  first.settle('updated');
+  assert.deepEqual([lines[2].via, lines[2].settled, lines[2].lag_ms], ['stage', 1, 1_000]);
+  second.settle('failed');
+  trace.finish(200);
+});
+
+it('waits out the rest of the second when the runtime fires the heartbeat timer early', async t => {
+  const { ctx, lines, advance } = refreshLines(t);
+  const trace = new DigestLifecycle(ctx);
+  const refresh = trace.beginRefresh('feed.example');
+  refresh.mark('direct_headers');
+  // The timer fires although the worker's clock has not moved.
+  t.mock.timers.tick(1_000);
+  assert.equal(lines.length, 0);
+
+  // No stage change follows: the refresh settles from the stage it was in.
+  refresh.settle('failed');
+  advance(1_000);
+  assert.deepEqual(lines.map(line => line.event), ['tick']);
+  assert.equal(lines[0].settled, 1);
+  assert.equal(lines[0].lag_ms, 0);
+  trace.finish(200);
+});
+
+it('logs from a stage change when the heartbeat timer keeps firing early', async t => {
+  const { ctx, lines, advance, hold } = refreshLines(t);
+  const trace = new DigestLifecycle(ctx);
+  const refresh = trace.beginRefresh('feed.example');
+  refresh.mark('direct_headers');
+  for (let i = 0; i < 6; i++) t.mock.timers.tick(1_000);
+  advance(5_000);
+  assert.equal(lines.length, 0, 'the sixth early call leaves no timer');
+
+  // Every later timer fires early too: only stage changes can write the line.
+  refresh.mark('direct_body');
+  assert.deepEqual(lines.map(line => [line.via, line.lag_ms]), [['stage', 4_000]]);
+  assert.deepEqual(lines[0].holding, [['feed.example', 'direct_body', 0]]);
+  for (let i = 0; i < 6; i++) t.mock.timers.tick(1_000);
+  hold(1_900);
+  refresh.mark('parse', 500);
+  assert.equal(lines.length, 1, 'under two seconds since the last line');
+  hold(100);
+  refresh.settle('updated');
+  assert.deepEqual([lines[1].via, lines[1].lag_ms, lines[1].settled, lines[1].parsed.count], ['stage', 1_000, 1, 1]);
+  trace.finish(200);
 });
