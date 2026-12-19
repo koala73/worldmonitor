@@ -713,6 +713,12 @@ describe('background refresh slots (#12439)', () => {
     return { releases, running };
   }
 
+  // Slots belong to a request: this fills the slots of the request that owns ctx.
+  async function fillRequestSlots(ctx: object) {
+    return runWithUsageScope({ ctx, requestId: 'fill', customerId: null, route: 'digest', tier: 0 } as never,
+      async () => fillSlots());
+  }
+
   it('serves overlapping builds without registering a second queued refresh and allows retry after failure', async t => {
     install(() => new Response(null, { status: 503 }));
     seed(await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 }));
@@ -773,7 +779,7 @@ describe('background refresh slots (#12439)', () => {
       seed(await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 }));
       const tasks: Promise<unknown>[] = [];
       const ctx = new DigestLifecycle({ waitUntil(p) { tasks.push(p); } });
-      const { releases, running } = fillSlots();
+      const { releases, running } = await fillRequestSlots(ctx);
       try {
         await runWithUsageScope({ ctx, requestId: ctx.lifecycleId, customerId: null, route: 'digest', tier: 0 },
           () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
@@ -828,7 +834,7 @@ describe('background refresh slots (#12439)', () => {
     const ctx = { waitUntil(p: Promise<unknown>) { tasks.push(p); } };
     const build = () => runWithUsageScope({ ctx, requestId: 'test', customerId: null, route: 'digest', tier: 0 },
       () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
-    const { releases, running } = fillSlots();
+    const { releases, running } = await fillRequestSlots(ctx);
     try {
       await build();
       now += 60_001;
@@ -945,6 +951,32 @@ describe('background refresh slots (#12439)', () => {
     });
   }
 
+  it('runs a second request\'s refresh while another request on the worker holds every slot', async () => {
+    // Production: a request whose refreshes all waited behind another
+    // request's slots had no work of its own in flight when its response was
+    // sent. The worker then paused and both requests ran into the 300 s limit.
+    const scope = () => ({ ctx: new DigestLifecycle({ waitUntil() {} }), requestId: 'r', customerId: null, route: 'digest', tier: 0 });
+    const first = scope();
+    const { releases, running } = await fillRequestSlots(first.ctx);
+    let started = 0;
+    const second = runWithUsageScope(scope(), () => withRefreshSlot(async () => { started += 1; }));
+    try {
+      await tick();
+      assert.equal(started, 1);
+      // The first request is still bound by its own cap.
+      let queued = 0;
+      const extra = runWithUsageScope(first, () => withRefreshSlot(async () => { queued += 1; }));
+      await tick();
+      assert.equal(queued, 0);
+      releases.shift()!();
+      await extra;
+      assert.equal(queued, 1);
+    } finally {
+      for (const release of releases) release();
+      await Promise.all([...running, second]);
+    }
+  });
+
   describe('while a digest is being built (#12439)', () => {
     const { withDigestBuild, FEED_REFRESH_BUILD_CONCURRENCY } = __testing__;
 
@@ -1026,6 +1058,38 @@ describe('background refresh slots (#12439)', () => {
         releaseSecond();
         await Promise.all([first, second]);
         await batch.settle();
+      }
+    });
+
+    it('holds another request on the worker to the build cap without waking its waiters', async () => {
+      const scope = (ctx: object) => ({ ctx, requestId: 'r', customerId: null, route: 'digest', tier: 0 }) as never;
+      const draining = new DigestLifecycle({ waitUntil() {} });
+      const { releases, running } = await fillRequestSlots(draining);
+      let started = 0;
+      const queued = Array.from({ length: 2 }, () =>
+        runWithUsageScope(scope(draining), () => withRefreshSlot(async () => { started += 1; })));
+      let endBuild!: () => void;
+      const build = runWithUsageScope(scope(new DigestLifecycle({ waitUntil() {} })),
+        () => withDigestBuild(() => new Promise<void>((resolve) => { endBuild = resolve; })));
+      try {
+        await tick();
+        while (releases.length > FEED_REFRESH_BUILD_CONCURRENCY) {
+          releases.shift()!();
+          await tick();
+          assert.equal(started, 0, `${releases.length} refreshes still running beside the build`);
+        }
+        endBuild();
+        await build;
+        await tick();
+        // The build ending must not reach into the other request's queue.
+        assert.equal(started, 0);
+        releases.shift()!();
+        await Promise.all(queued);
+        assert.equal(started, 2);
+      } finally {
+        endBuild();
+        for (const release of releases) release();
+        await Promise.all([...running, ...queued, build]);
       }
     });
 
