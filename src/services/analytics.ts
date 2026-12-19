@@ -430,6 +430,8 @@ const EVENTS = {
   'mission-picker-dismissed': true,
   'mission-selected': true,
   'panel-viewed': true,
+  'pro-preview-invitation': true,
+  'pro-preview-signin': true,
   'pro-preview-viewed': true,
   'pro-preview-cta': true,
   'pro-preview-dismissed': true,
@@ -2262,7 +2264,7 @@ export function trackMissionSelected(missionId: string, source: 'user' | 'agent'
 }
 
 function trackProPreviewEvent(
-  event: 'pro-preview-viewed' | 'pro-preview-cta' | 'pro-preview-dismissed' | 'mission-returned-after-purchase',
+  event: 'pro-preview-invitation' | 'pro-preview-signin' | 'pro-preview-viewed' | 'pro-preview-cta' | 'pro-preview-dismissed' | 'mission-returned-after-purchase',
   missionId: string,
   panelKey: string,
 ): void {
@@ -2345,12 +2347,24 @@ function rememberProPreviewViewed(id: string): void {
   }
 }
 
+export function trackProPreviewInvitation(missionId: string, panelKey: string): void {
+  trackPreviewExposure('pro-preview-invitation', missionId, panelKey);
+}
+
+export function trackProPreviewSignIn(missionId: string, panelKey: string): void {
+  trackProPreviewEvent('pro-preview-signin', missionId, panelKey);
+}
+
 export function trackProPreviewViewed(missionId: string, panelKey: string): void {
+  trackPreviewExposure('pro-preview-viewed', missionId, panelKey);
+}
+
+function trackPreviewExposure(event: 'pro-preview-viewed' | 'pro-preview-invitation', missionId: string, panelKey: string): void {
   if (isAgentPanelViewSuppressed(panelKey)) return;
-  const id = `${bucketMissionIdForAnalytics(missionId)}:${bucketPanelKeyForAnalytics(panelKey)}`;
+  const id = `${event === 'pro-preview-invitation' ? 'invite:' : ''}${bucketMissionIdForAnalytics(missionId)}:${bucketPanelKeyForAnalytics(panelKey)}`;
   if (hasTrackedProPreviewViewed(id)) return;
   rememberProPreviewViewed(id);
-  trackProPreviewEvent('pro-preview-viewed', missionId, panelKey);
+  trackProPreviewEvent(event, missionId, panelKey);
 }
 
 export function trackProPreviewCta(missionId: string, panelKey: string): void {

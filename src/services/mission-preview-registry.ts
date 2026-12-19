@@ -16,11 +16,11 @@ import { h } from '@/utils/dom-utils';
  * entries in Release 1 — the before/after read depends on it.
  */
 export interface MissionPreviewSpec {
-  /** Panel that hosts the preview, rendered after its free content (R6). */
+  /** Panel that hosts the preview, above its free content (R6). */
   panelKey: string;
   /** Stable id: dismissal persistence key + analytics preview identity. */
   previewId: string;
-  /** One line stating what unlocks (R7). */
+  title: string;
   unlockCopy: string;
   /** Static, shape-only sample — never live premium data (KTD2). */
   renderSample: () => HTMLElement;
@@ -40,6 +40,7 @@ export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPr
   'supply-chain-risk': {
     panelKey: 'supply-chain',
     previewId: 'supply-chain-depth',
+    title: 'Cost scenarios',
     unlockCopy: 'Pro unlocks chokepoint stress modelling and country-level cost-shock scenarios.',
     renderSample: () =>
       sample(
@@ -51,6 +52,7 @@ export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPr
   'energy-security': {
     panelKey: 'pipeline-status',
     previewId: 'energy-supply-depth',
+    title: 'Supply risks',
     unlockCopy: 'Pro unlocks supply-chain stress reads behind pipeline and grid status.',
     renderSample: () =>
       sample(
@@ -62,6 +64,7 @@ export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPr
   'osint-newsroom': {
     panelKey: 'gdelt-intel',
     previewId: 'intel-memory',
+    title: 'Similar events',
     unlockCopy: 'Pro unlocks intel memory — historical search, timelines, and similar-event lookup.',
     renderSample: () =>
       sample(
@@ -73,6 +76,7 @@ export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPr
   'macro-market-watch': {
     panelKey: 'macro-signals',
     previewId: 'macro-depth',
+    title: 'Macro signals',
     unlockCopy: 'Pro unlocks expanded macro & commodities intelligence alongside your BTC market signals.',
     renderSample: () =>
       sample(

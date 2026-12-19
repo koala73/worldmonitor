@@ -20,6 +20,8 @@ const state = {
 
 const analytics = {
   trackProPreviewViewed: vi.fn(),
+  trackProPreviewInvitation: vi.fn(),
+  trackProPreviewSignIn: vi.fn(),
   trackProPreviewCta: vi.fn(),
   trackProPreviewDismissed: vi.fn(),
 };
@@ -55,6 +57,7 @@ vi.mock('@/services/billing', () => ({
   },
 }));
 vi.mock('@/services/analytics', () => analytics);
+vi.mock('@/services/clerk', () => ({ openSignIn: vi.fn() }));
 vi.mock('@/services/upgrade-flow', () => ({ openUpgradePlans }));
 vi.mock('@/utils/legal-links', () => ({
   createCheckoutConsentElement: () => {
@@ -71,6 +74,7 @@ function makeSection() {
     missionId: 'osint-newsroom',
     panelKey: 'gdelt-intel',
     previewId: 'intel-memory',
+    title: 'Similar events',
     unlockCopy: 'Pro unlocks intel memory.',
     renderSample: () => {
       const el = document.createElement('div');
@@ -87,7 +91,7 @@ const ioInstances: Array<{ cb: IntersectionObserverCallback; targets: Element[] 
 function intersectAll(): void {
   for (const inst of ioInstances) {
     inst.cb(
-      inst.targets.map((t) => ({ isIntersecting: true, target: t }) as IntersectionObserverEntry),
+      inst.targets.map((t) => ({ isIntersecting: true, intersectionRatio: 1, target: t }) as IntersectionObserverEntry),
       {} as IntersectionObserver,
     );
   }
@@ -161,6 +165,13 @@ describe('gating branches', () => {
     // Render alone is not a view — only intersection emits.
     expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
     intersectAll();
+    expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();
+    expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+    el.querySelector('summary')!.click();
+    intersectAll();
+    el.querySelector<HTMLButtonElement>('.pro-preview__cta')!.click();
+    expect(analytics.trackProPreviewSignIn).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel');
+    expect(analytics.trackProPreviewCta).not.toHaveBeenCalled();
     expect(analytics.trackProPreviewViewed).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel');
   });
 
@@ -175,6 +186,10 @@ describe('gating branches', () => {
     expect(el.querySelector('.pro-preview__cta')?.textContent).toBe('Upgrade to Pro');
     // Below-fold renders never count; the first intersection counts once.
     expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+    const details = el.querySelector('details')!;
+    expect(details.open).toBe(false);
+    details.querySelector('summary')!.click();
+    expect(details.open).toBe(true);
     intersectAll();
     intersectAll();
     expect(analytics.trackProPreviewViewed).toHaveBeenCalledTimes(1);

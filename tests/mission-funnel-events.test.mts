@@ -229,6 +229,9 @@ describe('pro-preview-viewed integrity (review: denominator must not inflate)', 
     const { calls } = installWindow();
     analytics.resetProPreviewViewedForTesting();
 
+    analytics.trackProPreviewInvitation('osint-newsroom', 'gdelt-intel');
+    analytics.trackProPreviewInvitation('osint-newsroom', 'gdelt-intel');
+    assert.equal(calls.filter((c) => c.name === 'pro-preview-invitation').length, 1);
     analytics.trackProPreviewViewed('osint-newsroom', 'gdelt-intel');
     analytics.trackProPreviewViewed('osint-newsroom', 'gdelt-intel');
     analytics.trackProPreviewViewed('crisis-desk', 'cii');

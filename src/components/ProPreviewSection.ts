@@ -13,6 +13,8 @@ import { isProTierResolved } from '@/services/widget-store';
 import type { MissionPreviewSpec } from '@/services/mission-preview-registry';
 import {
   trackProPreviewCta,
+  trackProPreviewInvitation,
+  trackProPreviewSignIn,
   trackProPreviewDismissed,
   trackProPreviewViewed,
 } from '@/services/analytics';
@@ -21,7 +23,7 @@ import { onSubscriptionChange } from '@/services/billing';
 
 /**
  * The shared in-panel Pro preview (plan U4, R7-R9): a static sample of the
- * mission's gated depth, rendered AFTER the hosting panel's free content,
+ * mission's gated depth, collapsed above the hosting panel's free content,
  * with one upgrade invitation at a time and a persisted dismissal.
  *
  * State machine (plan HTD):
@@ -77,6 +79,7 @@ export class ProPreviewSection {
   private readonly element: HTMLElement;
   private readonly props: ProPreviewProps;
   private authState: AuthSession;
+  private invitationTracked = false;
   private viewedTracked = false;
   private viewedObserver: IntersectionObserver | null = null;
   private unsubscribeAuth: (() => void) | null = null;
@@ -168,32 +171,37 @@ export class ProPreviewSection {
     }
 
     this.element.classList.remove('pro-preview--dismissed');
-    this.armViewedTracking();
-    replaceChildren(this.element, ...this.renderPreviewBody(state === 'anonymous'));
+    const summary = h('summary', { className: 'pro-preview__summary' },
+      h('span', { className: 'pro-preview__badge-tag' }, 'PRO'),
+      this.props.title,
+      h('span', { className: 'pro-preview__hint' }, 'Preview'),
+    );
+    const body = h('div', { className: 'pro-preview__body' }, ...this.renderPreviewBody(state === 'anonymous'));
+    const details = document.createElement('details');
+    details.append(summary, body);
+    details.open = this.element.querySelector('details')?.open ?? false;
+    replaceChildren(this.element, details);
+    this.observeVisibility(summary, body);
   }
 
-  /**
-   * A render is not a view: the viewed emit waits for the element to actually
-   * intersect the viewport (below-fold mounts stay uncounted), and the
-   * analytics layer session-dedupes and agent-suppresses on top. Environments
-   * without IntersectionObserver emit immediately.
-   */
-  private armViewedTracking(): void {
-    if (this.viewedTracked) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      this.viewedTracked = true;
-      trackProPreviewViewed(this.props.missionId, this.props.panelKey);
-      return;
-    }
-    if (this.viewedObserver) return;
+  private observeVisibility(summary: HTMLElement, body: HTMLElement): void {
+    this.stopViewedTracking();
+    if (typeof IntersectionObserver === 'undefined') return;
     this.viewedObserver = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      this.viewedTracked = true;
-      this.viewedObserver?.disconnect();
-      this.viewedObserver = null;
-      trackProPreviewViewed(this.props.missionId, this.props.panelKey);
+      for (const entry of entries) {
+        if (!entry.isIntersecting || entry.intersectionRatio < 0.3 || !this.element.contains(entry.target)) continue;
+        if (entry.target === summary && !this.invitationTracked) {
+          this.invitationTracked = true;
+          trackProPreviewInvitation(this.props.missionId, this.props.panelKey);
+        }
+        if (entry.target === body && !this.viewedTracked && body.closest('details')?.open) {
+          this.viewedTracked = true;
+          trackProPreviewViewed(this.props.missionId, this.props.panelKey);
+        }
+      }
     }, { threshold: 0.3 });
-    this.viewedObserver.observe(this.element);
+    this.viewedObserver.observe(summary);
+    this.viewedObserver.observe(body);
   }
 
   private stopViewedTracking(): void {
@@ -204,7 +212,6 @@ export class ProPreviewSection {
   private renderPreviewBody(anonymous: boolean): HTMLElement[] {
     const sampleEl = this.props.renderSample();
     const badge = h('div', { className: 'pro-preview__badge' },
-      h('span', { className: 'pro-preview__badge-tag' }, 'PRO'),
       h('span', { className: 'pro-preview__badge-sample' }, 'Sample'),
       this.renderDismissButton(),
     );
@@ -236,6 +243,7 @@ export class ProPreviewSection {
         setPreviewDismissed(this.props.previewId, true);
         trackProPreviewDismissed(this.props.missionId, this.props.panelKey);
         this.render();
+        this.element.querySelector<HTMLButtonElement>('.pro-preview__reopen')?.focus();
       },
     }, '×');
   }
@@ -250,12 +258,16 @@ export class ProPreviewSection {
       onclick: () => {
         setPreviewDismissed(this.props.previewId, false);
         this.render();
+        const details = this.element.querySelector('details');
+        if (details) details.open = true;
+        details?.querySelector('summary')?.focus();
       },
     }, 'Pro preview');
   }
 
   private async onCtaClick(anonymous: boolean): Promise<void> {
     if (anonymous) {
+      trackProPreviewSignIn(this.props.missionId, this.props.panelKey);
       try {
         const module = await import('@/services/clerk');
         module.openSignIn();
