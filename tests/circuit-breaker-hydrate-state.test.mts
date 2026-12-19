@@ -201,7 +201,10 @@ describe('CircuitBreaker — hydratePersistentCache lastDataState (#6781 / audit
     }
   });
 
-  it('clearCache() during an in-flight hydratePersistentCache does not repopulate the in-memory cache (#12677)', async () => {
+  // clearMemoryCache() keeps the persisted entry, so the in-flight read still
+  // finds data and only the clear fence keeps it out of memory. clearCache()
+  // would also race a persistent delete, letting the test pass without a fence.
+  it('clearMemoryCache() during an in-flight hydratePersistentCache does not repopulate the in-memory cache (#12677)', async () => {
     const mod = await import(`${CIRCUIT_BREAKER_URL}?t=${Date.now()}-hydrate-clear-race`);
     const { createCircuitBreaker, clearAllCircuitBreakers } = mod;
     clearAllCircuitBreakers();
@@ -228,13 +231,13 @@ describe('CircuitBreaker — hydratePersistentCache lastDataState (#6781 / audit
         hydratePersistentCache: (cacheKey: string) => Promise<void>;
       }).hydratePersistentCache('__default__');
 
-      breaker.clearCache();
+      breaker.clearMemoryCache();
       await pendingHydrate;
 
       assert.equal(
         breaker.getCached(),
         null,
-        'in-flight hydration must not repopulate the cache after clearCache()',
+        'in-flight hydration must not repopulate the cache after clearMemoryCache()',
       );
     } finally {
       clearAllCircuitBreakers();

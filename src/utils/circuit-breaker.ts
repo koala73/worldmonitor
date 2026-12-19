@@ -83,6 +83,7 @@ export class CircuitBreaker<T> {
   private recoveryProbeInFlight = false;
   private recoveryProbePromise: Promise<RecoveryProbeOutcome<T>> | null = null;
   private recoveryProbeCacheKey: string | null = null;
+  private recoveryProbeClearSeq = 0;
   private recoveryProbeRequired = false;
   private recoveryProbeGeneration = 0;
   private cacheClearSeq = 0;
@@ -144,6 +145,7 @@ export class CircuitBreaker<T> {
     this.recoveryProbeGeneration += 1;
     this.recoveryProbeInFlight = true;
     this.recoveryProbeCacheKey = cacheKey;
+    this.recoveryProbeClearSeq = this.cacheClearSeq;
     return true;
   }
 
@@ -450,9 +452,11 @@ export class CircuitBreaker<T> {
     }
   }
 
-  /** Clear only the in-memory cache without touching persistent storage.
-   *  Use when the caller wants fresh live data but must not destroy the
-   *  persisted fallback that a concurrent hydration may still need. */
+  /** Clear only the in-memory cache and keep the persisted copy.
+   *  Like clearCache(), it fences work already in flight: a fetch, refresh,
+   *  hydration or recovery probe that began before the clear neither writes
+   *  the cache nor hands its result to callers that arrive after it. A
+   *  hydration that starts after the clear reads the persisted copy again. */
   clearMemoryCache(cacheKey?: string): void {
     if (cacheKey !== undefined) {
       const resolvedKey = this.resolveCacheKey(cacheKey);
@@ -583,10 +587,15 @@ export class CircuitBreaker<T> {
         }
         const pending = this.recoveryProbePromise;
         const probeCacheKey = this.recoveryProbeCacheKey;
+        const probeClearSeq = this.recoveryProbeClearSeq;
         if (pending) {
           const outcome = await pending;
           if (outcome.kind === 'success') {
-            if (probeCacheKey === cacheKey) return outcome.data as R;
+            // A clear after the probe began makes its result pre-clear data:
+            // fall through and fetch instead of sharing it.
+            if (probeCacheKey === cacheKey && !this.isCacheClearedSince(cacheKey, probeClearSeq)) {
+              return outcome.data as R;
+            }
           } else {
             this.lastDataState = { mode: 'unavailable', timestamp: null, offline };
             return defaultValue;

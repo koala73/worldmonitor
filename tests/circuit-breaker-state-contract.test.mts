@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  type CircuitBreaker,
   clearAllCircuitBreakers,
   createCircuitBreaker,
 } from '../src/utils/circuit-breaker';
@@ -265,7 +266,16 @@ test('an ignored cancelled probe keeps the next concurrent retry half-open', asy
   assert.equal(bypassCalls, 0, 'ignored cancellation must not reopen unrestricted live traffic');
 });
 
-for (const reset of ['clearCache', 'clearMemoryCache', 'recordSuccess'] as const) {
+const activeProbeResets = [
+  { reset: 'clearCache()', clearsProbeKey: true, run: (b: CircuitBreaker<number>) => b.clearCache() },
+  { reset: 'clearMemoryCache()', clearsProbeKey: true, run: (b: CircuitBreaker<number>) => b.clearMemoryCache() },
+  { reset: "clearCache('A')", clearsProbeKey: true, run: (b: CircuitBreaker<number>) => b.clearCache('A') },
+  { reset: "clearMemoryCache('A')", clearsProbeKey: true, run: (b: CircuitBreaker<number>) => b.clearMemoryCache('A') },
+  { reset: "clearMemoryCache('B')", clearsProbeKey: false, run: (b: CircuitBreaker<number>) => b.clearMemoryCache('B') },
+  { reset: 'recordSuccess', clearsProbeKey: false, run: (b: CircuitBreaker<number>) => b.recordSuccess(11, 'unrelated') },
+];
+
+for (const { reset, clearsProbeKey, run } of activeProbeResets) {
   test(`${reset} does not release an active recovery probe`, async () => {
     clearAllCircuitBreakers();
     const breaker = createCircuitBreaker<number>({
@@ -285,11 +295,7 @@ for (const reset of ['clearCache', 'clearMemoryCache', 'recordSuccess'] as const
       return 7;
     }, 0, { cacheKey: 'A' });
 
-    if (reset === 'recordSuccess') {
-      breaker.recordSuccess(11, 'unrelated');
-    } else {
-      breaker[reset]();
-    }
+    run(breaker);
 
     let bypassCalls = 0;
     const waiter = breaker.execute(async () => {
@@ -301,7 +307,13 @@ for (const reset of ['clearCache', 'clearMemoryCache', 'recordSuccess'] as const
     assert.equal(bypassCalls, 0, `${reset} must leave the active probe latch owned by that probe`);
     held.resolve();
     assert.equal(await probe, 7);
-    assert.equal(await waiter, 7);
+    if (clearsProbeKey) {
+      assert.equal(await waiter, 9, `a caller arriving after ${reset} must not receive the pre-clear probe result (#12677)`);
+      assert.equal(bypassCalls, 1, 'once the probe closes the breaker, the post-clear caller runs its own fetch');
+    } else {
+      assert.equal(await waiter, 7, `${reset} does not invalidate key A, so the waiter still shares the probe result`);
+      assert.equal(bypassCalls, 0);
+    }
   });
 }
 
