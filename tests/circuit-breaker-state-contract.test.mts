@@ -317,6 +317,72 @@ for (const { reset, clearsProbeKey, run } of activeProbeResets) {
   });
 }
 
+for (const probeOutcome of ['reject', 'timeout'] as const) {
+  test(`a failed recovery probe (${probeOutcome}) keeps the breaker closed at 1 failure when an older call succeeds during the probe (#12679)`, async () => {
+    clearAllCircuitBreakers();
+    const breaker = createCircuitBreaker<number>({
+      name: `state-contract-probe-concurrent-success-${probeOutcome}`,
+      maxFailures: 2,
+      cooldownMs: 20,
+      cacheTtlMs: 0,
+      persistCache: false,
+      recoveryProbeTimeoutMs: probeOutcome === 'timeout' ? 40 : 1000,
+    });
+
+    // Three calls start while the breaker is closed.
+    const slowOlder = createDeferred();
+    const olderCall = breaker.execute(async () => {
+      await slowOlder.promise;
+      return 42;
+    }, 0, { cacheKey: 'older' });
+
+    await breaker.execute(async () => {
+      throw new Error('fail-1');
+    }, 0, { cacheKey: 'f1' });
+    await breaker.execute(async () => {
+      throw new Error('fail-2');
+    }, 0, { cacheKey: 'f2' });
+    assert.equal(breaker.isOnCooldown(), true);
+
+    await sleep(30);
+
+    // A fourth call starts the half-open recovery probe (failures = maxFailures - 1 = 1).
+    const probeStarted = createDeferred();
+    const probeGate = createDeferred();
+    const probeCall = breaker.execute(async () => {
+      probeStarted.resolve();
+      await probeGate.promise;
+      throw new Error('probe-failed');
+    }, 0, { cacheKey: 'probe' });
+    await probeStarted.promise;
+
+    // While the probe is running, the older call succeeds and resets failures to 0.
+    slowOlder.resolve();
+    assert.equal(await olderCall, 42);
+
+    // Probe fails (or times out): records 1 failure (< maxFailures=2), leaving the breaker closed.
+    if (probeOutcome === 'reject') {
+      probeGate.resolve();
+    }
+    assert.equal(await probeCall, 0);
+    assert.equal(breaker.isOnCooldown(), false, 'breaker stays closed because the older call proved upstream responded');
+    assert.equal(breaker.getStatus(), 'ok');
+
+    // One additional failure now reaches maxFailures (2) and reopens cooldown, proving failures was 1.
+    let followUpRan = 0;
+    await breaker.execute(async () => {
+      followUpRan += 1;
+      throw new Error('follow-up-fail');
+    }, 0, { cacheKey: 'after' });
+    assert.equal(followUpRan, 1);
+    assert.equal(breaker.isOnCooldown(), true);
+    if (probeOutcome === 'timeout') {
+      probeGate.resolve();
+      await sleep(0);
+    }
+  });
+}
+
 test('a waiter refused an invalidated probe result serves an entry written while it waited (#12677)', async () => {
   clearAllCircuitBreakers();
   const breaker = createCircuitBreaker<number>({

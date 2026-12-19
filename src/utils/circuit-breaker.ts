@@ -48,7 +48,8 @@ export interface CircuitBreakerOptions<T = unknown> {
    *  Useful for time-sensitive data (e.g. risk scores → 1h). */
   persistentStaleCeilingMs?: number;
   /** Bound for a half-open recovery probe. Default 30s. A timed-out probe
-   *  reopens cooldown and ignores a late `fn()` settlement. */
+   *  records a failure (reopening cooldown unless a concurrent success reset
+   *  failures below `maxFailures - 1`) and ignores a late `fn()` settlement. */
   recoveryProbeTimeoutMs?: number;
 }
 
@@ -124,8 +125,11 @@ export class CircuitBreaker<T> {
   /** Move an expired or caller-cancelled breaker into one bounded recovery probe.
    *
    *  Cooldown reads must stay side-effect-free; recovery is decided only when
-   *  execute() is ready to start a new upstream call. Retaining one failure
-   *  below the threshold makes a failed probe reopen the breaker immediately.
+   *  execute() is ready to start a new upstream call. Setting failures to
+   *  `maxFailures - 1` makes a failed probe reopen the breaker immediately,
+   *  unless an older in-flight call or `recordSuccess()` succeeds during the
+   *  probe and resets `failures` to 0 (leaving a `maxFailures >= 2` breaker
+   *  closed at 1 failure, since the upstream just responded).
    *  Caller-owned cancellation keeps the next upstream call in half-open mode
    *  without starting a cooldown that would block unrelated callers.
    *  Call this only when creating that call — never when joining an in-flight
