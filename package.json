@@ -228,6 +228,7 @@
     "test:convex": "vitest run --config vitest.config.mts",
     "test:convex:tap": "vitest run --config vitest.config.mts --reporter=tap",
     "test:dom": "vitest run --config vitest.dom.config.mts",
+    "test:tear": "cd tests/tear && tear test --runs 200",
     "typecheck:dom-tests": "tsc --noEmit -p tsconfig.dom-tests.json",
     "typecheck:contract-tests": "tsc --noEmit -p tsconfig.contract-tests.json",
     "typecheck:e2e": "tsc --noEmit -p e2e/tsconfig.json",
@@ -248,6 +249,7 @@
     "lint:constraint-comments": "node scripts/lint-constraint-comments.mjs"
   },
   "devDependencies": {
+    "@anomaly/tear": "^0.4.0",
     "@axe-core/playwright": "^4.13.0",
     "@biomejs/biome": "^2.4.7",
     "@bufbuild/buf": "^1.66.0",
