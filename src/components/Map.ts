@@ -1,7 +1,9 @@
 import { bindMapControlDisclosure } from './map-control-disclosure';
 import { capEarthquakesForMobile, capIranEventsForMobile } from '@/config/map-density-caps';
 import { createTimeoutSignal } from '@/services/timeout-signal';
-import * as d3 from 'd3';
+import { geoEquirectangular, geoGraticule, geoPath, type GeoPath, type GeoProjection } from 'd3-geo';
+import { select, type Selection } from 'd3-selection';
+import { curveCardinal, line as d3Line } from 'd3-shape';
 import { UKMTO_SOURCE_URL, ukmtoIncidentLabel, type UkmtoMapIncident } from '../../shared/ukmto-incidents';
 import { iso2ToUnCode } from '../../shared/country-numeric-codes';
 import { FOCUS_CENTRES, type FocusFitBounds } from '@/utils/focus-map';
@@ -243,7 +245,7 @@ export class MapComponent {
 
   private container: HTMLElement;
   private controlDisclosureCleanups: (() => void)[] = [];
-  private svg: d3.Selection<SVGSVGElement, unknown, null, undefined>;
+  private svg: Selection<SVGSVGElement, unknown, null, undefined>;
   private wrapper: HTMLElement;
   private overlays: HTMLElement;
   private controlsEl: HTMLElement | null = null;
@@ -273,8 +275,8 @@ export class MapComponent {
   /** A focus fit requested while the map had no size (a collapsed mobile map). */
   private pendingFocusFit: { fit: FocusFitBounds; maxZoom: number; inset?: FocusFitInset } | null = null;
   private isResizing = false;
-  private baseLayerGroup: d3.Selection<SVGGElement, unknown, null, undefined> | null = null;
-  private dynamicLayerGroup: d3.Selection<SVGGElement, unknown, null, undefined> | null = null;
+  private baseLayerGroup: Selection<SVGGElement, unknown, null, undefined> | null = null;
+  private dynamicLayerGroup: Selection<SVGGElement, unknown, null, undefined> | null = null;
   private baseRendered = false;
   private baseWidth = 0;
   /** Size setCenter computed the pan for, when the base has not been rendered at it yet. */
@@ -476,7 +478,7 @@ export class MapComponent {
       });
     }
 
-    this.svg = d3.select(svgElement);
+    this.svg = select(svgElement);
     this.baseLayerGroup = this.svg.append('g').attr('class', 'map-base');
     this.dynamicLayerGroup = this.svg.append('g').attr('class', 'map-dynamic');
     this.popup = new MapPopup(container);
@@ -1600,7 +1602,7 @@ export class MapComponent {
     this.clusterGl.clear(this.clusterGl.COLOR_BUFFER_BIT);
   }
 
-  private renderClusterLayer(_projection: d3.GeoProjection): void {
+  private renderClusterLayer(_projection: GeoProjection): void {
     // WebGL clustering disabled - all layers use HTML markers for visual fidelity
     // (severity colors, emoji icons, magnitude sizing, animations)
     this.wrapper.classList.toggle('cluster-active', false);
@@ -1857,7 +1859,7 @@ export class MapComponent {
 
       // Setup projection for base elements
       const baseProjection = this.getProjection(width, height);
-      const basePath = d3.geoPath().projection(baseProjection);
+      const basePath = geoPath().projection(baseProjection);
 
       // Graticule
       this.renderGraticule(this.baseLayerGroup, basePath);
@@ -1958,7 +1960,7 @@ export class MapComponent {
   }
 
   private renderGrid(
-    group: d3.Selection<SVGGElement, unknown, null, undefined>,
+    group: Selection<SVGGElement, unknown, null, undefined>,
     width: number,
     height: number,
     yStart = 0
@@ -1988,7 +1990,7 @@ export class MapComponent {
       .attr('fill', `url(#${patternId})`);
   }
 
-  private getProjection(width: number, height: number): d3.GeoProjection {
+  private getProjection(width: number, height: number): GeoProjection {
     // Equirectangular with cropped latitude range (72°N to 56°S = 128°)
     // Shows Greenland/Iceland while trimming extreme polar regions
     const LAT_NORTH = 72;  // Includes Greenland (extends to ~83°N but 72 shows most)
@@ -2001,18 +2003,17 @@ export class MapComponent {
     const scaleForHeight = height / (LAT_RANGE * Math.PI / 180);
     const scale = Math.min(scaleForWidth, scaleForHeight);
 
-    return d3
-      .geoEquirectangular()
+    return geoEquirectangular()
       .scale(scale)
       .center([0, LAT_CENTER])
       .translate([width / 2, height / 2]);
   }
 
   private renderGraticule(
-    group: d3.Selection<SVGGElement, unknown, null, undefined>,
-    path: d3.GeoPath
+    group: Selection<SVGGElement, unknown, null, undefined>,
+    path: GeoPath
   ): void {
-    const graticule = d3.geoGraticule();
+    const graticule = geoGraticule();
     group
       .append('path')
       .datum(graticule())
@@ -2024,8 +2025,8 @@ export class MapComponent {
   }
 
   private renderCountries(
-    group: d3.Selection<SVGGElement, unknown, null, undefined>,
-    path: d3.GeoPath
+    group: Selection<SVGGElement, unknown, null, undefined>,
+    path: GeoPath
   ): void {
     if (!this.countryFeatures) return;
 
@@ -2041,13 +2042,12 @@ export class MapComponent {
       .attr('stroke-width', 0.7);
   }
 
-  private renderCables(projection: d3.GeoProjection): void {
+  private renderCables(projection: GeoProjection): void {
     if (!this.dynamicLayerGroup) return;
     const cableGroup = this.dynamicLayerGroup.append('g').attr('class', 'cables');
 
     UNDERSEA_CABLES.forEach((cable) => {
-      const lineGenerator = d3
-        .line<[number, number]>()
+      const lineGenerator = d3Line<[number, number]>()
         .x((d) => projection(d)?.[0] ?? 0)
         .y((d) => projection(d)?.[1] ?? 0);
 
@@ -2084,7 +2084,7 @@ export class MapComponent {
     });
   }
 
-  private renderPipelines(projection: d3.GeoProjection): void {
+  private renderPipelines(projection: GeoProjection): void {
     if (!this.dynamicLayerGroup) return;
     const pipelineGroup = this.dynamicLayerGroup.append('g').attr('class', 'pipelines');
     if (!this.destroyed) {
@@ -2095,11 +2095,10 @@ export class MapComponent {
     // Catalog pipelines follow their GEM route where the route files have one; a multi-line
     // route draws one path per line.
     resolveStaticPipelineRoutes(PIPELINES, getCachedPipelineRoutes()).forEach((pipeline) => {
-      const lineGenerator = d3
-        .line<[number, number]>()
+      const lineGenerator = d3Line<[number, number]>()
         .x((d) => projection(d)?.[0] ?? 0)
         .y((d) => projection(d)?.[1] ?? 0)
-        .curve(d3.curveCardinal.tension(0.5));
+        .curve(curveCardinal.tension(0.5));
 
       const color = PIPELINE_COLORS[pipeline.type] || getCSSColor('--text-dim');
       const opacity = pipeline.approximate ? 0.45 : 0.85;
@@ -2136,7 +2135,7 @@ export class MapComponent {
     });
   }
 
-  private renderConflicts(projection: d3.GeoProjection): void {
+  private renderConflicts(projection: GeoProjection): void {
     if (!this.dynamicLayerGroup) return;
     const conflictGroup = this.dynamicLayerGroup.append('g').attr('class', 'conflicts');
 
@@ -2168,7 +2167,7 @@ export class MapComponent {
     const useSanctions = this.state.layers.sanctions;
 
     this.baseLayerGroup.selectAll('.country').each(function (datum) {
-      const el = d3.select(this);
+      const el = select(this);
       const id = datum as { id?: number };
       if (!useSanctions) {
         el.attr('fill', defaultFill);
@@ -2191,7 +2190,7 @@ export class MapComponent {
     // readonly so a budget-filtered feed (#7112) can be passed straight in
     // without a defensive copy; the body only reads from it.
     items: readonly T[],
-    projection: d3.GeoProjection,
+    projection: GeoProjection,
     pixelRadius: number,
     getGroupKey?: (item: T) => string
   ): Array<{ items: T[]; center: [number, number]; pos: [number, number] }> {
@@ -2442,7 +2441,7 @@ export class MapComponent {
   }
 
   private planOverlayMarkerBudget(
-    projection: d3.GeoProjection,
+    projection: GeoProjection,
     slices: ReturnType<MapComponent['overlayFeedSlices']>,
   ): void {
     const groups: GlobeMarkerGroup<unknown>[] = [];
@@ -2584,7 +2583,7 @@ export class MapComponent {
    * applyTransform() applies before asking d3 for the geographic coordinate.
    */
   private getOverlayBudgetCentre(
-    projection: d3.GeoProjection,
+    projection: GeoProjection,
     width: number,
     height: number,
   ): LatLng {
@@ -2825,7 +2824,7 @@ export class MapComponent {
     };
   }
 
-  private renderOverlays(projection: d3.GeoProjection): void {
+  private renderOverlays(projection: GeoProjection): void {
     this.overlayRenderCount += 1;
     const focusKey = this.captureOverlayFocus();
     setTrustedHtml(this.overlays, trustedHtml('', "legacy direct innerHTML migration"));
@@ -2841,7 +2840,7 @@ export class MapComponent {
     try {
     if (this.state.layers.displacement) {
       const routeLayer = this.dynamicLayerGroup?.select('.overlays-svg');
-      const path = d3.geoPath().projection(projection);
+      const path = geoPath().projection(projection);
       for (const item of [...this.displacementFlows, ...this.internalDisplacement, ...this.displacementEvents]) {
         if (this.isOverlayMarkerCut(item)) continue;
         if (item.route) {
@@ -4451,7 +4450,7 @@ export class MapComponent {
   }
 
   private renderConflictEventMarkers(
-    projection: d3.GeoProjection,
+    projection: GeoProjection,
     conflictEvents: readonly AcledConflictEvent[],
   ): void {
     const visibleEvents = this.keepBudgetedMarkers(conflictEvents);
@@ -4651,7 +4650,7 @@ export class MapComponent {
     });
   }
 
-  private renderWaterways(projection: d3.GeoProjection): void {
+  private renderWaterways(projection: GeoProjection): void {
     STRATEGIC_WATERWAYS.forEach((waterway) => {
       if (this.isOverlayMarkerCut(waterway)) return;
       const pos = projection([waterway.lon, waterway.lat]);
@@ -4682,7 +4681,7 @@ export class MapComponent {
     });
   }
 
-  private renderAisDisruptions(projection: d3.GeoProjection): void {
+  private renderAisDisruptions(projection: GeoProjection): void {
     this.aisDisruptions.forEach((event) => {
       if (this.isOverlayMarkerCut(event)) return;
       const pos = projection([event.lon, event.lat]);
@@ -4718,7 +4717,7 @@ export class MapComponent {
     });
   }
 
-  private renderAisDensity(projection: d3.GeoProjection): void {
+  private renderAisDensity(projection: GeoProjection): void {
     if (!this.dynamicLayerGroup) return;
     const densityGroup = this.dynamicLayerGroup.append('g').attr('class', 'ais-density');
 
@@ -4744,7 +4743,7 @@ export class MapComponent {
     });
   }
 
-  private renderPorts(projection: d3.GeoProjection): void {
+  private renderPorts(projection: GeoProjection): void {
     PORTS.forEach((port) => {
       if (this.isOverlayMarkerCut(port)) return;
       const pos = projection([port.lon, port.lat]);
@@ -4787,7 +4786,7 @@ export class MapComponent {
     this.render();
   }
 
-  private renderAPTMarkers(projection: d3.GeoProjection): void {
+  private renderAPTMarkers(projection: GeoProjection): void {
     this.aptGroups.forEach((apt) => {
       if (this.isOverlayMarkerCut(apt)) return;
       const pos = projection([apt.lon, apt.lat]);
@@ -5625,7 +5624,7 @@ export class MapComponent {
     if (width > 0 && height > 0) this.placeOrbitalMarker(this.getProjection(width, height));
   }
 
-  private renderOrbitalTrack(projection: d3.GeoProjection): void {
+  private renderOrbitalTrack(projection: GeoProjection): void {
     const track = this.orbitalTrack;
     const group = this.dynamicLayerGroup;
     if (!track || !group) return;
@@ -5659,15 +5658,15 @@ export class MapComponent {
 
   /** The map draws one world, so orbital shapes are drawn three times, a world width apart, to show past ±180. */
   private static orbitalWorldCopies(
-    layer: d3.Selection<SVGGElement, unknown, null, undefined>,
-    projection: d3.GeoProjection,
-  ): Array<d3.Selection<SVGGElement, unknown, null, undefined>> {
+    layer: Selection<SVGGElement, unknown, null, undefined>,
+    projection: GeoProjection,
+  ): Array<Selection<SVGGElement, unknown, null, undefined>> {
     const world = MapComponent.orbitalWorldWidth(projection);
     return [0, -1, 1].map((turn) => layer.append('g').attr('class', 'orbital-world').attr('data-turn', turn)
       .attr('transform', turn ? `translate(${turn * world},0)` : null));
   }
 
-  private static orbitalWorldWidth(projection: d3.GeoProjection): number {
+  private static orbitalWorldWidth(projection: GeoProjection): number {
     return (projection([180, 0])?.[0] ?? 0) - (projection([-180, 0])?.[0] ?? 0);
   }
 
@@ -5679,18 +5678,18 @@ export class MapComponent {
   }
 
   /** Projects a longitude past ±180 a world width over, since the projection wraps it back into -180..180. */
-  private static orbitalProject(projection: d3.GeoProjection, [lon, lat]: [number, number]): [number, number] | null {
+  private static orbitalProject(projection: GeoProjection, [lon, lat]: [number, number]): [number, number] | null {
     const turns = Math.round(lon / 360);
     const xy = projection([lon - 360 * turns, lat]);
     return xy && turns ? [xy[0] + turns * MapComponent.orbitalWorldWidth(projection), xy[1]] : xy;
   }
 
-  private static orbitalPathData(projection: d3.GeoProjection, positions: Array<[number, number]>, close: boolean): string {
+  private static orbitalPathData(projection: GeoProjection, positions: Array<[number, number]>, close: boolean): string {
     const projected = positions.map((position) => MapComponent.orbitalProject(projection, position)).filter((xy): xy is [number, number] => xy !== null);
     return projected.length < 2 ? '' : `M${projected.map(([x, y]) => `${x},${y}`).join('L')}${close ? 'Z' : ''}`;
   }
 
-  private renderOrbitalTarget(projection: d3.GeoProjection): void {
+  private renderOrbitalTarget(projection: GeoProjection): void {
     const target = this.orbitalTarget;
     const xy = target ? projection([target.lon, target.lat]) : null;
     if (!xy || !this.dynamicLayerGroup) return;
@@ -5727,10 +5726,10 @@ export class MapComponent {
   }
 
   private static drawOrbitalLabel(
-    reticle: d3.Selection<SVGGElement, unknown, null, undefined>,
+    reticle: Selection<SVGGElement, unknown, null, undefined>,
     lines: string[],
     side: OrbitalLabelSide,
-  ): d3.Selection<SVGGElement, unknown, null, undefined> {
+  ): Selection<SVGGElement, unknown, null, undefined> {
     const width = 10 + 7 * Math.max(...lines.map((line) => line.length));
     const x = side === 'left' ? -20 - width : side === 'below' ? -width / 2 : 20;
     const label = reticle.append('g');
@@ -5757,7 +5756,7 @@ export class MapComponent {
     }, []));
   }
 
-  private placeOrbitalMarker(projection: d3.GeoProjection): void {
+  private placeOrbitalMarker(projection: GeoProjection): void {
     const track = this.orbitalTrack;
     if (!track || !this.orbitalMarkerNodes[0]?.isConnected) return;
     const aroundLon = this.orbitalAroundLon(track);

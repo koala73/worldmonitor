@@ -1,4 +1,4 @@
-import { geoInterpolate } from 'd3';
+import { geoInterpolate } from 'd3-geo';
 import type { DisplacementFlow, DisplacementEventsData, InternalDisplacementData } from '@/services/displacement';
 import { getCurrentLanguageTag, getLocale, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
