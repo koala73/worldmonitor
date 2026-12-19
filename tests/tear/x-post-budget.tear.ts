@@ -15,14 +15,15 @@ const DAILY = 50;
 type Act =
   | { op: "reserve"; posts: number; lose: "none" | "first"; slowRetry: boolean }
   | { op: "settle"; index: number; actual: number; lose: boolean }
+  | { op: "ack" }
   | { op: "tick" };
 
-interface App { redis: LuaRedis; budget: any; open: any[]; loseNext: number; advanceOnLoss: number; n: number; slot: number }
+interface App { redis: LuaRedis; budget: any; open: any[]; acks: any[]; loseNext: number; advanceOnLoss: number; n: number; slot: number }
 
-const app = host<App, Act, unknown, { open: number; nowMs: number }>({
+const app = host<App, Act, unknown, { open: number; acks: number; nowMs: number }>({
   open: () => {
     const redis = makeLuaRedis(START);
-    const a = { redis, open: [], loseNext: 0, advanceOnLoss: 0, n: 0, slot: 0 } as unknown as App;
+    const a = { redis, open: [], acks: [], loseNext: 0, advanceOnLoss: 0, n: 0, slot: 0 } as unknown as App;
     a.budget = createXPostBudget({
       dailyLimit: DAILY,
       monthlyLimit: 10_000,
@@ -71,13 +72,19 @@ const app = host<App, Act, unknown, { open: number; nowMs: number }>({
       a.advanceOnLoss = 0;
       const res = await a.budget.settle(r, actual, { version: 1, posts: actual });
       a.loseNext = 0;
+      if (res.receiptAck) a.acks.push(res.receiptAck);
       const k = dayKey();
       return { settled: res.settled, reason: res.reason ?? null, reserved: r.reservedPosts, actual, dayUsed: Number(k ? a.redis.store.get(k) : 0) };
+    }
+    if (act.op === "ack") {
+      // The poll cycle acknowledges a published receipt so the scope admits the next read.
+      if (await a.budget.ackReceipts(a.acks)) a.acks = [];
+      return null;
     }
     a.redis.clock.nowMs += 400;
     return null;
   },
-  observe: (a) => ({ open: a.open.length, nowMs: a.redis.clock.nowMs }),
+  observe: (a) => ({ open: a.open.length, acks: a.acks.length, nowMs: a.redis.clock.nowMs }),
 });
 
 // What the callers were told they hold or spent: the ledger must equal it.
@@ -91,6 +98,7 @@ export default test<Act, State, { app: typeof app }>({
   choices(w): Choice<Act>[] {
     const s = w.snapshots.app;
     const out: Choice<Act>[] = [choice<Act>({ op: "tick" })];
+    if (s?.acks) out.push(choice<Act>({ op: "ack" }));
     for (const posts of [5])
       for (const lose of ["none", "first"] as const)
         for (const slowRetry of [false, true])
