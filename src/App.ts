@@ -1534,14 +1534,28 @@ export class App {
       const needsSourceSeed = safeStorageGet(STORAGE_KEYS.disabledFeeds) === null;
       // A stored list can lack the base marker because storage rejected it, not because the
       // profile predates it. No country-coverage source existed before the base migration, so a
-      // list that names one was seeded from a current catalog and holds later user choices:
-      // no migration below may reset or rewrite it, even if its markers are rejected again.
-      const seededWithoutBaseMarker = !needsSourceSeed && !safeStorageGet(baseKey) && (
-        safeStorageGet('worldmonitor-country-coverage-optin-v1') !== null
-        || loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, [])
-          .some(name => COUNTRY_COVERAGE_OPT_IN_SOURCES.includes(name))
-      );
-      if (seededWithoutBaseMarker || (needsSourceSeed && !safeStorageGet(baseKey))) {
+      // list that names one was seeded from a later catalog and holds user choices that the
+      // migrations below must not reset, even if their markers are rejected again.
+      const lacksBaseMarker = !needsSourceSeed && !safeStorageGet(baseKey);
+      const unmarkedSources = new Set(lacksBaseMarker ? loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []) : []);
+      const settledMigrations = new Set<string>();
+      if (lacksBaseMarker && (safeStorageGet('worldmonitor-country-coverage-optin-v1') !== null
+        || COUNTRY_COVERAGE_OPT_IN_SOURCES.some(name => unmarkedSources.has(name)))) {
+        settledMigrations.add('worldmonitor-country-coverage-optin-v1');
+        // Each later rollout needs its own evidence: the list can predate it.
+        if (BRAZIL_OPT_IN_SOURCES.some(name => unmarkedSources.has(name))) {
+          settledMigrations.add('worldmonitor-brazil-optin-v1');
+        }
+        if (PUBLISHER_DIRECT_OPT_IN_SOURCES.some(name => unmarkedSources.has(name))) {
+          settledMigrations.add('worldmonitor-publisher-direct-optin-v1');
+        }
+        const boosted = getLocaleBoostedSources(userLang);
+        if (userLang !== 'en'
+          && computeDefaultDisabledSources().some(name => boosted.has(name) && !unmarkedSources.has(name))) {
+          settledMigrations.add(`worldmonitor-locale-boost-${userLang}`);
+        }
+      }
+      if (settledMigrations.size > 0 || (needsSourceSeed && !safeStorageGet(baseKey))) {
         // Markers go first because removing them after a failed list save needs no free space.
         // The base marker goes last so that it never claims a migration that is still unmarked.
         const migrationKeys = [
@@ -1553,12 +1567,8 @@ export class App {
           crisisDeskOptInKey,
           curatedRegionalOptInKey,
           germanRssKey,
-          ...(userLang !== 'en' ? [`worldmonitor-locale-boost-${userLang}`] : []),
-          ...(seededWithoutBaseMarker ? [
-            'worldmonitor-country-coverage-optin-v1',
-            'worldmonitor-brazil-optin-v1',
-            'worldmonitor-publisher-direct-optin-v1',
-          ] : []),
+          ...(needsSourceSeed && userLang !== 'en' ? [`worldmonitor-locale-boost-${userLang}`] : []),
+          ...settledMigrations,
           baseKey,
         ];
         const marked = migrationKeys.every(key => safeStorageSetChecked(key, 'done'));
@@ -1756,7 +1766,7 @@ export class App {
       sourcePreferencesMissing = sourceMigrationBaselineValue === null;
       const sourceMigrationBaseline = new Set(sourceMigrationBaselineValue ?? computeDefaultDisabledSources(userLang));
       const countryCoverageOptInKey = 'worldmonitor-country-coverage-optin-v1';
-      if (!seededWithoutBaseMarker && !safeStorageGet(countryCoverageOptInKey)) {
+      if (!settledMigrations.has(countryCoverageOptInKey) && !safeStorageGet(countryCoverageOptInKey)) {
         const current = loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
         const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
         const migrated = migrateCountryCoverageOptInsV12(blob, COUNTRY_COVERAGE_OPT_IN_SOURCES);
@@ -1777,7 +1787,7 @@ export class App {
         }
       }
       const brazilOptInKey = 'worldmonitor-brazil-optin-v1';
-      if (!seededWithoutBaseMarker && !safeStorageGet(brazilOptInKey)) {
+      if (!settledMigrations.has(brazilOptInKey) && !safeStorageGet(brazilOptInKey)) {
         const current = sessionDisabledSources ?? loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
         const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
         const migrated = migrateBrazilOptInsV11(blob, BRAZIL_OPT_IN_SOURCES);
@@ -1798,7 +1808,7 @@ export class App {
         }
       }
       const publisherDirectOptInKey = 'worldmonitor-publisher-direct-optin-v1';
-      if (!seededWithoutBaseMarker && !safeStorageGet(publisherDirectOptInKey)) {
+      if (!settledMigrations.has(publisherDirectOptInKey) && !safeStorageGet(publisherDirectOptInKey)) {
         const current = sessionDisabledSources ?? loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
         const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
         const migrated = migratePublisherDirectOptInsV13(blob, PUBLISHER_DIRECT_OPT_IN_SOURCES);
@@ -1826,19 +1836,21 @@ export class App {
       // i18next isn't initialized yet here in the constructor — `initI18n()` is
       // called later inside `init()`.
       const localeKey = `worldmonitor-locale-boost-${userLang}`;
-      // The marker goes first: a boosted list without it would be boosted again on the next
-      // boot, which re-enables sources the user disabled in between.
-      if (userLang !== 'en' && !seededWithoutBaseMarker && !safeStorageGet(localeKey)
-        && safeStorageSetChecked(localeKey, 'done')) {
+      if (userLang !== 'en' && !settledMigrations.has(localeKey) && !safeStorageGet(localeKey)) {
         const boosted = getLocaleBoostedSources(userLang);
-        if (boosted.size > 0) {
-          const current = sessionDisabledSources ?? loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
-          const updated = current.filter(name => !boosted.has(name));
-          if (sessionDisabledSources) sessionDisabledSources = updated;
-          if (saveToStorage(STORAGE_KEYS.disabledFeeds, updated)) {
+        const stored = safeStorageGet(STORAGE_KEYS.disabledFeeds);
+        const current = sessionDisabledSources ?? loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
+        const updated = current.filter(name => !boosted.has(name));
+        // The boost counts only once both the list and its marker are saved. Otherwise a later
+        // boot repeats it and re-enables sources the user disabled in between.
+        if (boosted.size === 0 || saveToStorage(STORAGE_KEYS.disabledFeeds, updated)) {
+          if (safeStorageSetChecked(localeKey, 'done')) {
+            if (sessionDisabledSources) sessionDisabledSources = updated;
             console.log(`[App] Locale boost (${userLang}): enabled ${current.length - updated.length} sources`);
+          } else if (stored === null) {
+            safeStorageRemoveChecked(STORAGE_KEYS.disabledFeeds);
           } else {
-            safeStorageRemoveChecked(localeKey);
+            safeStorageSetChecked(STORAGE_KEYS.disabledFeeds, stored);
           }
         }
       }

@@ -17,6 +17,7 @@ type Deps = Record<string, unknown> & {
   computeDefaultDisabledSources(lang?: string): string[];
   getLocaleBoostedSources(lang: string): Set<string>;
   COUNTRY_COVERAGE_OPT_IN_SOURCES: readonly string[];
+  PUBLISHER_DIRECT_OPT_IN_SOURCES: readonly string[];
   NEWS_LANGUAGES: Set<string>;
 };
 
@@ -107,8 +108,9 @@ describe('fresh-profile source seed', () => {
   function editedList(): { saved: string[]; enabled: string; disabled: string } {
     const enabled = deps.COUNTRY_COVERAGE_OPT_IN_SOURCES[0]!;
     const defaults = deps.computeDefaultDisabledSources('de');
-    const disabled = [...deps.getLocaleBoostedSources('de')].find(name => !defaults.includes(name))!;
-    assert.ok(defaults.includes(enabled) && disabled);
+    const disabled = deps.computeDefaultDisabledSources('en')
+      .find(name => deps.getLocaleBoostedSources('de').has(name))!;
+    assert.ok(defaults.includes(enabled) && disabled && !defaults.includes(disabled));
     return { saved: [...defaults.filter(name => name !== enabled), disabled].sort(), enabled, disabled };
   }
 
@@ -162,6 +164,71 @@ describe('fresh-profile source seed', () => {
     boot(store, 'de', key => key === LIST);
     boot(store, 'de');
     assert.equal(sortedList(store).includes(editedList().disabled), false);
+  });
+
+  it('keeps every source enabled when only the base marker was rejected', () => {
+    const store = new Map<string, string>();
+    boot(store, 'de', key => key === BASE);
+    store.set(LIST, '[]');
+    boot(store, 'de');
+    assert.deepEqual(sortedList(store), []);
+  });
+
+  it('boosts a language chosen after an English list lost its base marker', () => {
+    const store = new Map<string, string>();
+    boot(store, 'en', key => key !== LIST);
+    store.set(LIST, JSON.stringify(deps.computeDefaultDisabledSources('en')));
+
+    boot(store, 'de');
+    const { disabled } = editedList();
+    assert.equal(sortedList(store).includes(disabled), false, 'German sources are enabled');
+    store.set(LIST, JSON.stringify([...sortedList(store), disabled]));
+    boot(store, 'de');
+    assert.ok(sortedList(store).includes(disabled), 'the boost is not replayed over a later choice');
+  });
+
+  it('adds a later opt-in pack to a recovered list that predates it', () => {
+    const pack = new Set(deps.PUBLISHER_DIRECT_OPT_IN_SOURCES);
+    const { saved } = editedList();
+    const store = new Map([[LIST, JSON.stringify(saved.filter(name => !pack.has(name)))]]);
+    boot(store, 'de');
+    assert.deepEqual(sortedList(store), saved);
+  });
+
+  it('keeps the boost out of the session when the boosted list could not be saved', () => {
+    const store = new Map<string, string>();
+    boot(store, 'en');
+    store.delete('worldmonitor-brazil-optin-v1');
+    const session = boot(store, 'de', key => key !== 'worldmonitor-locale-boost-de');
+    assert.ok(session, 'the rejected opt-in marker keeps the sources in the session');
+    assert.ok(session.includes(editedList().disabled), 'an unsaved boost must not become a pending edit');
+    assert.equal(store.has('worldmonitor-locale-boost-de'), false);
+  });
+
+  it('retries the locale boost when the browser stops between its two writes', () => {
+    const store = new Map<string, string>();
+    boot(store, 'en');
+    const halted = new Map(store);
+    let writes = 0;
+    // Only the first write of the boost reaches storage.
+    boot(store, 'de', key => {
+      if (key === LIST || key === 'worldmonitor-locale-boost-de') {
+        writes += 1;
+        if (writes === 1) halted.set(key, key === LIST ? JSON.stringify(deps.computeDefaultDisabledSources('de')) : 'done');
+      }
+      return false;
+    });
+    assert.ok(writes >= 2, 'the boost writes a list and a marker');
+    boot(halted, 'de');
+    assert.equal(sortedList(halted).includes(editedList().disabled), false);
+  });
+
+  it('seeds defaults when the browser stops after the markers but before the list', () => {
+    const complete = new Map<string, string>();
+    boot(complete, 'de');
+    const store = new Map([...complete].filter(([key]) => key !== LIST && !/country-coverage|brazil|publisher-direct/.test(key)));
+    boot(store, 'de');
+    assert.deepEqual(sortedList(store), sortedList(complete));
   });
 
   it('seeds again on the next boot when the list itself could not be saved', () => {
