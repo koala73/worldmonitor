@@ -69,6 +69,17 @@ test('EMSC keeps the newest revision by unid before applying the magnitude filte
   assert.deepEqual(mergeEarthquakeFeeds([], [], NOW, parse(feature(), downgrade).earthquakes), []);
 });
 
+test('a sub-millisecond downgrade wins in either order without changing clock units', () => {
+  const older = feature(undefined, { lastupdate: '2026-12-11T08:59:10.123456Z' });
+  const newer = feature(undefined, { lastupdate: '2026-12-11T08:59:10.123789Z', mag: 4.4 });
+  for (const records of [[older, newer], [newer, older]]) {
+    const result = parse(...records);
+    assert.equal(result.newestAt, NOW - 49_877);
+    assert.equal(result.earthquakes[0].magnitude, 4.4);
+    assert.deepEqual(mergeEarthquakeFeeds([], [], NOW, result.earthquakes), []);
+  }
+});
+
 test('invalid rows, wrong catalogs and future timestamps cannot set the provider clock', () => {
   const data = parse(
     feature('a', { source_catalog: 'OTHER' }), feature('b', { lastupdate: iso(NOW + MIN) }),
@@ -105,6 +116,35 @@ test('ambiguous pairs stay distinct, including two reports from one agency', () 
   assert.equal(mergeEarthquakeFeeds([usgs], [], NOW, nearby).length, 3);
   const second = { ...usgs, id: 'another' };
   assert.equal(mergeEarthquakeFeeds([usgs, second], [], NOW, emsc.earthquakes).length, 3);
+});
+
+test('a reclassification clears the last EMSC event without reviving it on a later failure', async () => {
+  const fresh = await run(async () => emsc);
+  const blast = feature(undefined, { evtype: 'qb', lastupdate: iso(NOW) });
+  for (const records of [[feature(), blast], [blast, feature()], [blast]]) {
+    const corrected = await run(async () => parse(...records), fresh._providerSnapshots, NOW + MIN);
+    assert.deepEqual(corrected._failedSources, []);
+    assert.deepEqual(corrected._providerSnapshots.emsc.earthquakes, []);
+    assert.equal(corrected._emscNewestAt, NOW);
+    assert.equal(corrected.earthquakes[0].agencyIds.emsc, undefined);
+    const retained = await run(async () => parse(), corrected._providerSnapshots, NOW + 2 * MIN);
+    assert.deepEqual(retained._failedSources, ['emsc']);
+    assert.deepEqual(retained._providerSnapshots.emsc.earthquakes, []);
+    assert.equal(retained._providerSnapshots.emsc.fetchedAt, NOW + MIN);
+  }
+});
+
+test('empty or malformed responses cannot withdraw the last EMSC event', async () => {
+  const fresh = await run(async () => emsc);
+  for (const records of [
+    [], [feature(undefined, { evtype: null })], [feature(undefined, { evtype: 'zz' })],
+    [feature(undefined, { evtype: 'qb', mag: null })],
+  ]) {
+    const retained = await run(async () => parse(...records), fresh._providerSnapshots, NOW + MIN);
+    assert.deepEqual(retained._failedSources, ['emsc']);
+    assert.equal(retained.earthquakes[0].agencyIds.emsc, emsc.earthquakes[0].id);
+    assert.equal(retained._providerSnapshots.emsc.fetchedAt, NOW);
+  }
 });
 
 test('a rejected EMSC response keeps the previous clock until expiry and recovery replaces it', async () => {
