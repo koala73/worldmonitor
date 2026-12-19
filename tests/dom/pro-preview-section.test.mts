@@ -179,7 +179,7 @@ describe('gating branches', () => {
     const el = makeSection().getElement();
     el.querySelector('summary')!.click();
     const sample = el.querySelector('.sample-marker');
-    const observer = ioInstances.at(-1)!;
+    const observer = ioInstances[ioInstances.length - 1]!;
     function showSample(ratio: number) {
       observer.cb(observer.targets.map(target => ({
         target,
