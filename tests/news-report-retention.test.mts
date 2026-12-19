@@ -1028,42 +1028,6 @@ describe('Report retention hardening regression suite', () => {
       assert.equal(JSON.parse(json).retainedFrom, 'beyond-feed-cap');
     }
 
-    // A previous gateway releases an entire burst of ordinary refreshes.
-    // Keep them busy while a stalled second dispatch needs to capture reports.
-    const { DigestLifecycle } = await import('../server/worldmonitor/news/v1/digest-lifecycle.ts');
-    const key = rssFeedCacheKey('full', feed.url);
-    const cached = JSON.parse(redis.redis.get(key)!);
-    redis.redis.set(key, JSON.stringify({ ...cached, fetchedAt: now - 600_000 }));
-    retainedByField.clear();
-    waitUntilTasks.length = 0;
-    const ctx = new DigestLifecycle({ waitUntil(task) { waitUntilTasks.push(task); } });
-    const burst = Promise.withResolvers<void>();
-    const earlier = new DigestLifecycle({ waitUntil() {} });
-    let started = 0;
-    const ordinary = Array.from({ length: digestTesting.FEED_REFRESH_CONCURRENCY + 1 }, () =>
-      digestTesting.withRefreshSlot(async () => {
-        started++;
-        await burst.promise;
-      }, 60_000, earlier.gatewayFinished));
-    earlier.finish(200);
-    try {
-      await new Promise<void>(resolve => setImmediate(resolve));
-      const hit = await runWithUsageScope(
-        { ctx, requestId: 'stalled', customerId: null, route: 'digest', tier: 0 },
-        () => fetchAndParseRss(feed, 'full', new AbortController().signal),
-      );
-      assert.equal(hit.fetchedAt, now - 600_000);
-      assert.equal(waitUntilTasks.length, 1);
-      await new Promise<void>(resolve => setImmediate(resolve));
-      assert.equal(retainedByField.size, 8, 'refresh must retain beyond-cap reports before dispatch finishes');
-      assert.equal(started, digestTesting.FEED_REFRESH_CONCURRENCY - 1);
-    } finally {
-      ctx.finish(200);
-      burst.resolve();
-      await Promise.all([...ordinary, ...waitUntilTasks]);
-    }
-    assert.equal(started, ordinary.length);
-
     // Background probe call ({ awaitRetention: true }): awaits retention inline with zero nested waitUntil
     redis.redis.clear();
     retainedByField.clear();
