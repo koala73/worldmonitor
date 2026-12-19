@@ -12,10 +12,11 @@ import * as migrations from '../src/utils/cloud-prefs-migrations';
 // returning-user chain but not to the fresh-profile shortcut fails here.
 const LIST = 'worldmonitor-disabled-feeds';
 const BASE = 'worldmonitor-sources-reduction-v3';
-const COUNTRY_COVERAGE = 'worldmonitor-country-coverage-optin-v1';
 
 type Deps = Record<string, unknown> & {
   computeDefaultDisabledSources(lang?: string): string[];
+  getLocaleBoostedSources(lang: string): Set<string>;
+  COUNTRY_COVERAGE_OPT_IN_SOURCES: readonly string[];
   NEWS_LANGUAGES: Set<string>;
 };
 
@@ -40,13 +41,13 @@ before(async () => {
   assert.ok(start >= 0 && end > start, 'source migration block not found in src/App.ts');
   block = transpileModule(
     `let sessionDisabledSources; let sourcePreferencesMissing = false; const pendingSourceMigrationMarkers = [];\n{\n${
-      app.slice(start, end).replace('this.currentSourceCapLanguage()', 'bootLang')}\n}`,
+      app.slice(start, end).replace('this.currentSourceCapLanguage()', 'bootLang')}\n}\nsessionDisabledSources;`,
     {},
   ).outputText;
 });
 after(() => rmSync(tempDir, { recursive: true, force: true }));
 
-function boot(store: Map<string, string>, lang: string, rejects: (key: string) => boolean = () => false): void {
+function boot(store: Map<string, string>, lang: string, rejects: (key: string) => boolean = () => false): string[] | undefined {
   const set = (key: string, value: string): void => {
     if (rejects(key)) throw new Error(`rejected ${key}`);
     store.set(key, value);
@@ -54,7 +55,7 @@ function boot(store: Map<string, string>, lang: string, rejects: (key: string) =
   const attempt = (write: () => void): boolean => {
     try { write(); return true; } catch { return false; }
   };
-  runInNewContext(block, {
+  return runInNewContext(block, {
     ...deps,
     ...migrations,
     bootLang: lang,
@@ -67,8 +68,9 @@ function boot(store: Map<string, string>, lang: string, rejects: (key: string) =
     safeStorageGet: (key: string) => store.get(key) ?? null,
     safeStorageSet: (key: string, value: string) => { attempt(() => set(key, value)); },
     safeStorageSetChecked: (key: string, value: string) => attempt(() => set(key, value)),
+    safeStorageRemove: (key: string) => { store.delete(key); },
     safeStorageRemoveChecked: (key: string) => { store.delete(key); return true; },
-  });
+  }) as string[] | undefined;
 }
 
 const sortedList = (store: Map<string, string>): string[] => (JSON.parse(store.get(LIST)!) as string[]).sort();
@@ -100,28 +102,67 @@ describe('fresh-profile source seed', () => {
     }
   });
 
-  for (const [name, rejects] of [
-    ['only the base marker is rejected', (key: string) => key === BASE],
-    ['every marker is rejected', (key: string) => key !== LIST],
+  // A fresh German profile disables every opt-in source and enables the German
+  // ones. The user then enables one opt-in source and disables one German one.
+  function editedList(): { saved: string[]; enabled: string; disabled: string } {
+    const enabled = deps.COUNTRY_COVERAGE_OPT_IN_SOURCES[0]!;
+    const defaults = deps.computeDefaultDisabledSources('de');
+    const disabled = [...deps.getLocaleBoostedSources('de')].find(name => !defaults.includes(name))!;
+    assert.ok(defaults.includes(enabled) && disabled);
+    return { saved: [...defaults.filter(name => name !== enabled), disabled].sort(), enabled, disabled };
+  }
+
+  for (const [name, rejects, laterRejects] of [
+    ['only the base marker is rejected once', (key: string) => key === BASE, () => false],
+    ['every marker is rejected once', (key: string) => key !== LIST, () => false],
+    ['every marker is always rejected', (key: string) => key !== LIST, (key: string) => key !== LIST],
   ] as const) {
-    it(`keeps a later source choice when ${name} on first boot`, () => {
+    it(`keeps later source choices when ${name}`, () => {
       const store = new Map<string, string>();
       boot(store, 'de', rejects);
-      // The user edits sources in that session; the list save succeeds and
-      // persistSourcePreferences acknowledges the pending opt-in migrations.
-      store.set(LIST, '["user-choice"]');
-      store.set(COUNTRY_COVERAGE, 'done');
-      store.set('worldmonitor-brazil-optin-v1', 'done');
-      store.set('worldmonitor-publisher-direct-optin-v1', 'done');
-      store.set('worldmonitor-locale-boost-de', 'done');
+      // The list save lands. No marker is written here on purpose: the saved
+      // list alone has to prove that it was seeded from the current catalog.
+      const { saved } = editedList();
+      store.set(LIST, JSON.stringify(saved));
 
-      boot(store, 'de');
-      assert.deepEqual(sortedList(store), ['user-choice']);
-      assert.equal(store.get(BASE), 'done');
-      boot(store, 'de');
-      assert.deepEqual(sortedList(store), ['user-choice']);
+      for (let reload = 0; reload < 2; reload += 1) {
+        const session = boot(store, 'de', laterRejects);
+        assert.deepEqual(sortedList(store), saved, `stored list after reload ${reload + 1}`);
+        assert.deepEqual([...(session ?? saved)].sort(), saved, `session list after reload ${reload + 1}`);
+      }
     });
   }
+
+  it('still migrates a pre-v3 list, which cannot name a country-coverage source', () => {
+    const store = new Map([[LIST, JSON.stringify(['BBC World'])]]);
+    boot(store, 'de');
+    assert.deepEqual(sortedList(store), [...deps.computeDefaultDisabledSources('de')].sort());
+  });
+
+  it('never re-enables a boosted source because the locale marker was rejected', () => {
+    const marker = 'worldmonitor-locale-boost-de';
+    const store = new Map<string, string>();
+    boot(store, 'en');
+    const before = sortedList(store);
+
+    boot(store, 'de', key => key === marker);
+    assert.deepEqual(sortedList(store), before, 'an unmarked boost must not be applied');
+
+    boot(store, 'de');
+    const { disabled } = editedList();
+    assert.equal(sortedList(store).includes(disabled), false, 'the boost is retried once its marker lands');
+    store.set(LIST, JSON.stringify([...sortedList(store), disabled]));
+    boot(store, 'de');
+    assert.ok(sortedList(store).includes(disabled));
+  });
+
+  it('retries the locale boost when the boosted list could not be saved', () => {
+    const store = new Map<string, string>();
+    boot(store, 'en');
+    boot(store, 'de', key => key === LIST);
+    boot(store, 'de');
+    assert.equal(sortedList(store).includes(editedList().disabled), false);
+  });
 
   it('seeds again on the next boot when the list itself could not be saved', () => {
     const store = new Map<string, string>();
