@@ -26,6 +26,17 @@ import {
   type DesktopCheckoutHandoff,
 } from '../../../shared/desktop-checkout-handoff';
 
+export const CHECKOUT_CANCEL_PARAM = 'wm_checkout_cancel';
+
+export function cancelledCheckoutPlan(search: string, tiers: ReadonlyArray<{
+  monthlyProductId?: string; annualProductId?: string; localeKey: string;
+}>) {
+  const productId = new URLSearchParams(search).get(CHECKOUT_CANCEL_PARAM);
+  if (!productId) return null;
+  const tier = tiers.find((t) => t.monthlyProductId === productId || t.annualProductId === productId);
+  return tier ? { productId, hash: '#plan-' + tier.localeKey } : null;
+}
+
 export const CHECKOUT_PRODUCT_PARAM = 'wm_checkout_product';
 export const CHECKOUT_REF_PARAM = 'wm_checkout_ref';
 export const CHECKOUT_DISCOUNT_PARAM = 'wm_checkout_discount';
@@ -47,6 +58,7 @@ export interface CheckoutIntentFromUrl {
  */
 export function parseCheckoutIntentFromSearch(search: string): CheckoutIntentFromUrl | null {
   const params = new URLSearchParams(search);
+  if (params.has(CHECKOUT_CANCEL_PARAM)) return null;
   const productId = params.get(CHECKOUT_PRODUCT_PARAM);
   if (!productId) return null;
   const checkoutAttribution = parseMissionPreviewAttribution(
@@ -106,6 +118,7 @@ export function buildCheckoutReturnUrl(
   },
 ): string {
   const url = new URL(currentHref);
+  url.searchParams.delete(CHECKOUT_CANCEL_PARAM);
   url.searchParams.delete(CHECKOUT_PRODUCT_PARAM);
   url.searchParams.delete(CHECKOUT_REF_PARAM);
   url.searchParams.delete(CHECKOUT_DISCOUNT_PARAM);

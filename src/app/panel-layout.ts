@@ -71,7 +71,8 @@ import { getCurrentLanguage, t } from '@/services/i18n';
 import { protoItemToNewsItem } from '@/services/news-digest-items';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { getCurrentTheme } from '@/utils';
-import { trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, trackAnalystDiscoveryAvailable, type AnalystEntrySurface } from '@/services/analytics';
+import { safeHostedCheckoutUrl } from '@/services/hosted-checkout-url';
+import { trackHostedCheckoutReturn, trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, trackAnalystDiscoveryAvailable, type AnalystEntrySurface } from '@/services/analytics';
 import type { ProPreviewSection } from '@/components/ProPreviewSection';
 import { resolveMissionPreview, syncPanelPreview } from '@/services/mission-preview-registry';
 import { loadStoredMissionPreset } from '@/services/mission-presets';
@@ -634,6 +635,7 @@ export class PanelLayoutManager implements AppModule {
     //   1. Full-page Dodo redirect — handleCheckoutReturn() reads
     //      subscription_id/status URL params and cleans them.
     //   2. A legacy overlay-success flag left by an older tab.
+    const hostedReturn = new URLSearchParams(window.location.search).get('wm_checkout') === 'return';
     const returnResult = handleCheckoutReturn();
     const returnedFromOverlayFlag = consumePostCheckoutFlag();
     const routing = resolveCheckoutReturnRouting(returnResult, returnedFromOverlayFlag);
@@ -749,6 +751,8 @@ export class PanelLayoutManager implements AppModule {
     // are followed by a navigation (the Dodo redirect) that outlives any
     // in-page retry, so their durable markers replay here too.
     replayPendingConversionEvents();
+    // Write the new marker after replay so this boot cannot enqueue it twice.
+    if (hostedReturn) trackHostedCheckoutReturn(returnResult.kind, Boolean(safeHostedCheckoutUrl(document.referrer)));
     replayPendingMissionReturn();
 
     // Always register the payment-failure-banner listener — onSubscriptionChange

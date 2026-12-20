@@ -298,7 +298,7 @@ describe('Settings -> API Keys: which section each plan sees', () => {
     expect(text).not.toContain('Desktop keys');
   });
 
-  it('shows a free owner an upgrade prompt naming desktop keys as a Pro feature', () => {
+  it('shows a free owner an upgrade prompt naming desktop keys as a Pro feature', async () => {
     session.user = { id: 'A', name: 'User A', email: 'a@example.com', role: 'free' };
     entitlementState = freeState();
     openApiKeysPage();
@@ -309,14 +309,21 @@ describe('Settings -> API Keys: which section each plan sees', () => {
     expect(pro?.textContent).toContain('Upgrade to Pro');
     // "Upgrade to Pro" opens the /pro plan picker; only API Starter checks out
     // here, so the one Terms line sits between the two, above API Starter.
-    const starter = panel().querySelector('.api-keys-gate-btn');
+    const price = panel().querySelector('[data-api-starter-price]');
+    await vi.waitFor(() => expect(price?.textContent).toMatch(/USD\s99\.99 per month/));
+    expect(price?.parentElement?.textContent).toContain('Renews monthly. Checkout shows the final currency and tax.');
+    const starter = panel().querySelector<HTMLButtonElement>('.api-keys-gate-btn');
     expect(starter?.textContent).toBe('Upgrade to API Starter');
     const consents = panel().querySelectorAll('.checkout-consent');
     expect(consents).toHaveLength(1);
-    expect(pro!.compareDocumentPosition(consents[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pro!.compareDocumentPosition(price!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(price!.compareDocumentPosition(consents[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(consents[0]!.compareDocumentPosition(starter!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(createButton()).toBeNull();
     expect(listApiKeys).not.toHaveBeenCalled();
+    starter!.click();
+    const { DODO_PRODUCTS } = await import('@/config/products');
+    await vi.waitFor(() => expect(startCheckout).toHaveBeenCalledWith(DODO_PRODUCTS.API_STARTER_MONTHLY));
   });
 });
 

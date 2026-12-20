@@ -436,7 +436,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "panels/telegram-intel": {"datePublished":"2026-04-19","dateModified":"2026-09-15"},
   "panels/thermal-escalation": {"datePublished":"2026-04-19","dateModified":"2026-08-15"},
   "panels/threat-timeline": {"datePublished":"2026-06-11","dateModified":"2026-11-15"},
-  "panels/trade-policy": {"datePublished":"2026-04-19","dateModified":"2026-12-01"},
+  "panels/trade-policy": {"datePublished":"2026-04-19","dateModified":"2026-12-20"},
   "panels/world-clock": {"datePublished":"2026-04-19","dateModified":"2026-07-10"},
   "panels/wsb-ticker-scanner": {"datePublished":"2026-04-19","dateModified":"2026-08-16"},
   "panels/x-intel": {"datePublished":"2026-08-20","dateModified":"2026-09-04"},

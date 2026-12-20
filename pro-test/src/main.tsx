@@ -12,7 +12,7 @@ import {
   installDetachedNodeGuards,
   protectReactRootFromTranslators,
 } from './services/clerk-dom-safety';
-import { trackContentHandoff } from './services/checkout';
+import { consumeCheckoutCancellation, trackContentHandoff } from './services/checkout';
 import { captureContentAttributionFromUrl } from '../../shared/content-attribution';
 import { agentRefCookieStorage, captureAgentRefFromSearch } from '../../shared/agent-client-source';
 import { captureFirstTouchAcquisitionFromPage } from '../../shared/acquisition-source';
@@ -22,6 +22,7 @@ import './index.css';
 // account record is created. Kept in a parent-domain cookie, so the dashboard
 // on any variant host sees it; blocked cookies mean no attribution.
 captureAgentRefFromSearch(window.location.search, agentRefCookieStorage(document, window.location));
+consumeCheckoutCancellation();
 captureFirstTouchAcquisitionFromPage();
 const capturedContentAttribution = captureContentAttributionFromUrl();
 if (capturedContentAttribution) trackContentHandoff();
