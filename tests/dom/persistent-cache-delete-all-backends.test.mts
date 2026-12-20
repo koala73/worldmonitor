@@ -348,4 +348,53 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('a read that gives up waiting is a miss, not the entry being deleted', async () => {
+    const cache = await freshCache();
+    vi.useFakeTimers();
+    try {
+      // Stored at once, but the reply never comes, so the delete stays queued.
+      tauri.holdNextWrite = { fail: false, lands: 'early', release: () => {} };
+      void cache.setPersistentCache('news:a', 'old');
+      void cache.deletePersistentCache('news:a');
+      const read = cache.getPersistentCache('news:a');
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(tauri.entries.has('news:a')).toBe(true);
+      expect(await read).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a queued desktop write stores the value it was called with', async () => {
+    const cache = await freshCache();
+    const hold = { fail: false, release: () => {} };
+    tauri.holdNextWrite = hold;
+    const first = cache.setPersistentCache('news:a', { version: 1 });
+    const data = { version: 2 };
+    const second = cache.setPersistentCache('news:a', data);
+    data.version = 3;
+    await tick();
+    hold.release();
+    await Promise.all([first, second]);
+    expect(JSON.parse(tauri.entries.get('news:a') ?? 'null')?.data).toEqual({ version: 2 });
+  });
+
+  it('deletes settle and reach localStorage when IndexedDB never answers', async () => {
+    const cache = await freshCache();
+    vi.useFakeTimers();
+    try {
+      (window as unknown as { indexedDB: unknown }).indexedDB = { open: () => ({}) };
+      localStorage.setItem('worldmonitor-persistent-cache:breaker:news', '{}');
+      localStorage.setItem('worldmonitor-persistent-cache:breaker:news:a', '{}');
+      const settled: string[] = [];
+      void cache.deletePersistentCache('breaker:news').then(() => settled.push('key'));
+      void cache.deletePersistentCacheByPrefix('breaker:news:').then(() => settled.push('prefix'));
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(settled.sort()).toEqual(['key', 'prefix']);
+      expect(localStorage.length).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -127,7 +127,9 @@ function validateBreakerPrefix(prefix: string): void {
 
 export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<T> | null> {
   const pending = pendingForKey(key);
-  if (pending.length > 0) await waitAtMost(Promise.all(pending), READ_WAIT_MS);
+  // Reading storage before the pending operations finish could return an entry
+  // that is being deleted, so a wait that runs out is a miss.
+  if (pending.length > 0 && !(await settlesWithin(Promise.all(pending), READ_WAIT_MS))) return null;
 
   if (isDesktopRuntime()) {
     try {
@@ -163,25 +165,35 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
 // on their key, because callers such as CircuitBreaker.clearCache() do not
 // await the delete before the next read.
 //
-// Both waits are bounded, so a backend call that never settles cannot block its
+// Every wait is bounded, so a backend call that never settles cannot block its
 // key until reload. A read gives up early because a fetch is waiting on it. An
 // operation holds its place for longer, because a write that lands after it was
-// given up on could bring back an entry deleted in the meantime.
+// given up on could bring back an entry deleted in the meantime. A delete gives
+// each backend less than half of that, so it reaches all of them in its turn.
 const READ_WAIT_MS = 500;
 const OPERATION_HOLD_MS = 10_000;
+const BACKEND_DELETE_MS = 4_000;
 
 const keyQueues = new Map<string, Promise<void>>();
 const prefixDeletes = new Set<{ prefix: string; done: Promise<void> }>();
 
-function waitAtMost(promise: Promise<unknown>, ms: number): Promise<void> {
+/** Resolves true once `promise` settles either way, or false after `ms`. */
+function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
+    const timer = setTimeout(() => resolve(false), ms);
     const finish = () => {
       clearTimeout(timer);
-      resolve();
+      resolve(true);
     };
     promise.then(finish, finish);
   });
+}
+
+async function attemptDelete(deletion: Promise<void>): Promise<void> {
+  if (!(await settlesWithin(deletion, BACKEND_DELETE_MS))) {
+    throw new Error(`No answer within ${BACKEND_DELETE_MS} ms`);
+  }
+  return deletion;
 }
 
 function pendingForKey(key: string): Promise<void>[] {
@@ -198,7 +210,7 @@ function runAfter(before: Promise<void>[], op: () => Promise<void>): { result: P
   const done = new Promise<void>((resolve) => { release = resolve; });
   const start = () => {
     const result = op();
-    void waitAtMost(result, OPERATION_HOLD_MS).then(release);
+    void settlesWithin(result, OPERATION_HOLD_MS).then(release);
     return result;
   };
   return { result: before.length === 0 ? start() : Promise.all(before).then(start), done };
@@ -229,13 +241,24 @@ function runForPrefix(prefix: string, op: () => Promise<void>): Promise<void> {
 }
 
 export function setPersistentCache<T>(key: string, data: T, updatedAt = Date.now()): Promise<void> {
-  return runForKey(key, () => writeToFirstWorkingBackend({ key, data, updatedAt }));
-}
-
-async function writeToFirstWorkingBackend<T>(payload: CacheEnvelope<T>): Promise<void> {
+  const payload: CacheEnvelope<T> = { key, data, updatedAt };
+  // Serialized now because a queued write starts later, when the caller may
+  // have changed `data`.
+  let desktopValue: string | null = null;
   if (isDesktopRuntime()) {
     try {
-      await invokeTauri<void>('write_cache_entry', { key: payload.key, value: JSON.stringify(payload) });
+      desktopValue = JSON.stringify(payload);
+    } catch (error) {
+      console.warn('[persistent-cache] Desktop serialization failed; using browser storage', error);
+    }
+  }
+  return runForKey(key, () => writeToFirstWorkingBackend(payload, desktopValue));
+}
+
+async function writeToFirstWorkingBackend<T>(payload: CacheEnvelope<T>, desktopValue: string | null): Promise<void> {
+  if (desktopValue !== null) {
+    try {
+      await invokeTauri<void>('write_cache_entry', { key: payload.key, value: desktopValue });
       return;
     } catch (error) {
       console.warn('[persistent-cache] Desktop write failed; falling back to browser storage', error);
@@ -278,7 +301,7 @@ export function deletePersistentCache(key: string): Promise<void> {
   return runForKey(key, async () => {
     if (isDesktopRuntime()) {
       try {
-        await invokeTauri<void>('delete_cache_entry', { key });
+        await attemptDelete(invokeTauri<void>('delete_cache_entry', { key }));
       } catch {
         // Still clear browser storage below
       }
@@ -286,7 +309,7 @@ export function deletePersistentCache(key: string): Promise<void> {
 
     if (isIndexedDbAvailable()) {
       try {
-        await deleteFromIndexedDb(key);
+        await attemptDelete(deleteFromIndexedDb(key));
       } catch (error) {
         console.warn('[persistent-cache] IndexedDB delete failed', error);
         cacheDbPromise = null;
@@ -308,7 +331,7 @@ export async function deletePersistentCacheByPrefix(prefix: string): Promise<voi
   await runForPrefix(prefix, async () => {
     if (isDesktopRuntime()) {
       try {
-        await invokeTauri<void>('delete_cache_entries_by_prefix', { prefix });
+        await attemptDelete(invokeTauri<void>('delete_cache_entries_by_prefix', { prefix }));
       } catch {
         // Still clear browser storage below
       }
@@ -316,7 +339,7 @@ export async function deletePersistentCacheByPrefix(prefix: string): Promise<voi
 
     if (isIndexedDbAvailable()) {
       try {
-        await deleteFromIndexedDbByPrefix(prefix);
+        await attemptDelete(deleteFromIndexedDbByPrefix(prefix));
       } catch (error) {
         console.warn('[persistent-cache] IndexedDB prefix delete failed', error);
         cacheDbPromise = null;
