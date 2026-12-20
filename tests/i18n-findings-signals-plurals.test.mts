@@ -38,11 +38,11 @@ describe('intelligence findings and AI Insights signal counts', () => {
     it(`${name} pluralizes AI Insights news • signals counts`, () => {
       const t = translate(bundle);
       assert.equal(
-        t('components.insights.newsSignals', { news: 11, count: 1, signals: 1 }),
+        t('components.insights.newsSignals', { news: 11, count: 1 }),
         '11 news • 1 signal',
       );
       assert.equal(
-        t('components.insights.newsSignals', { news: 11, count: 2, signals: 2 }),
+        t('components.insights.newsSignals', { news: 11, count: 2 }),
         '11 news • 2 signals',
       );
     });
