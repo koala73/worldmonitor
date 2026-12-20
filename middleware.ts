@@ -295,7 +295,6 @@ export default function middleware(request: Request) {
     : withFirstTouch(request, response);
 }
 
-/** Repeat the first-touch cookie a page has just written, so it is server-set. */
 function reissueFirstTouch(request: Request): Response {
   const headers = new Headers({ 'cache-control': 'no-store' });
   const setCookie = BOT_UA.test(request.headers.get('user-agent') ?? '') ? null : reissueFirstTouchSetCookie({

@@ -170,11 +170,11 @@ export function parseAcquisitionSource(visit: AcquisitionVisit): AcquisitionSour
   }) ?? { referrer: DIRECT };
 }
 
-/** Read the stored first-touch record, clearing it when stale or malformed. */
-export function loadFirstTouchAcquisition(
+/** The stored first-touch record and its capture time, cleared when stale or malformed. */
+function readFirstTouchRecord(
   storage: AcquisitionStorage | null | undefined,
-  now = Date.now(),
-): AcquisitionSource | null {
+  now: number,
+): { source: AcquisitionSource; capturedAt: number } | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(ACQUISITION_COOKIE_NAME);
@@ -186,11 +186,19 @@ export function loadFirstTouchAcquisition(
       storage.removeItem(ACQUISITION_COOKIE_NAME);
       return null;
     }
-    return source;
+    return { source, capturedAt };
   } catch {
     try { storage.removeItem(ACQUISITION_COOKIE_NAME); } catch { /* storage unavailable */ }
     return null;
   }
+}
+
+/** Read the stored first-touch record, clearing it when stale or malformed. */
+export function loadFirstTouchAcquisition(
+  storage: AcquisitionStorage | null | undefined,
+  now = Date.now(),
+): AcquisitionSource | null {
+  return readFirstTouchRecord(storage, now)?.source ?? null;
 }
 
 /**
@@ -214,7 +222,6 @@ export function captureFirstTouchAcquisition(
   return loadFirstTouchAcquisition(storage, visit.now);
 }
 
-/** Whether a host shares the parent-domain cookie. */
 function isAcquisitionCookieHost(value: unknown): boolean {
   const hostname = typeof value === 'string' ? value.toLowerCase() : '';
   return hostname === ACQUISITION_COOKIE_DOMAIN || hostname.endsWith(`.${ACQUISITION_COOKIE_DOMAIN}`);
@@ -324,11 +331,9 @@ export function reissueFirstTouchSetCookie(input: {
 }): string | null {
   const jar = requestCookieJar(input.cookieHeader);
   const storage = acquisitionCookieStorage(jar, new URL(input.url));
-  const raw = storage.getItem(ACQUISITION_COOKIE_NAME);
-  const source = loadFirstTouchAcquisition(storage, input.now);
-  if (!raw || !source) return null;
-  const { capturedAt } = JSON.parse(raw) as { capturedAt: number };
-  storage.setItem(ACQUISITION_COOKIE_NAME, JSON.stringify({ ...source, capturedAt }));
+  const record = readFirstTouchRecord(storage, input.now);
+  if (!record) return null;
+  storage.setItem(ACQUISITION_COOKIE_NAME, JSON.stringify({ ...record.source, capturedAt: record.capturedAt }));
   return jar.writes[0] ?? null;
 }
 
