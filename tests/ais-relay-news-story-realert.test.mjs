@@ -66,7 +66,7 @@ async function startUpstash(t) {
   const queued = [];
   const apiFanout = [];
   // `coverage` maps a publisher-coverage key to [family, last seen] pairs.
-  const state = { failLpush: false, failLpushCount: 0, failSetNx: false, truncateDel: false, failDel: false, coverage: new Map() };
+  const state = { failLpush: false, failLpushCount: 0, failSetNx: false, truncateDel: false, failDel: false, onDedupWrite: null, coverage: new Map() };
   const run = (command) => {
     const [name, key, value, ...rest] = command;
     if (name === 'GET') return store.has(key) ? store.get(key).value : null;
@@ -83,6 +83,7 @@ async function startUpstash(t) {
       if (rest.includes('NX') && store.has(key)) return null;
       const ex = rest.indexOf('EX');
       store.set(key, { value, ttl: ex >= 0 ? Number(rest[ex + 1]) : null });
+      if (String(key).startsWith('wm:notif:scan-dedup:')) state.onDedupWrite?.(key);
       return 'OK';
     }
     if (name === 'DEL') return state.failDel ? 'ERR simulated outage' : (store.delete(key) ? 1 : 0);
@@ -168,8 +169,8 @@ async function startLlm(t) {
   return { url: `http://127.0.0.1:${port}`, state };
 }
 
-async function startRelay(t, { env = {} } = {}) {
-  const upstash = await startUpstash(t);
+async function startRelay(t, { env = {}, upstash: sharedUpstash } = {}) {
+  const upstash = sharedUpstash ?? await startUpstash(t);
   const digest = await startDigestApi(t);
   const llm = await startLlm(t);
   const child = spawn(process.execPath, [relayScript], {
@@ -212,7 +213,7 @@ async function startRelay(t, { env = {} } = {}) {
     const trigger = await get(port, '/__test/seed-classify');
     assert.equal(trigger.status, 200, `classify seam failed: ${trigger.body}\n${output}`);
   };
-  return { upstash, llm, cycle, output: () => output };
+  return { upstash, llm, cycle, child, output: () => output };
 }
 
 const titles = (events) => events.map((e) => e.payload.title);
@@ -576,4 +577,20 @@ test('a story whose queue write failed is not claimed, so the next sighting aler
   upstash.state.failLpush = false;
   await cycle([{ title: EGYPT_INDEPENDENT_TITLE, source: 'Reuters' }]);
   assert.deepEqual(titles(upstash.alerts()), [EGYPT_INDEPENDENT_TITLE], output());
+});
+
+test('a relay crash right when a dedup claim lands never drops the alert across restart (#12785)', async (t) => {
+  const first = await startRelay(t);
+  let killed = false;
+  first.upstash.state.onDedupWrite = () => {
+    if (killed) return;
+    killed = true;
+    first.child.kill('SIGKILL');
+  };
+  await first.cycle([{ title: CNN_TITLE, source: 'CNN World' }]).catch(() => {});
+  assert.equal(killed, true, 'the first relay must have written a dedup key before being killed');
+
+  const restarted = await startRelay(t, { upstash: first.upstash });
+  await restarted.cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
+  assert.deepEqual(titles(first.upstash.alerts()), [CNN_TITLE], restarted.output());
 });
