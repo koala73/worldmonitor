@@ -1905,7 +1905,7 @@ export const RPC_TOOLS: ToolDef[] = [
           // produced briefs about a country no headline covered.
           const terms = countryMentionTerms(countryCode);
           const countryItems = allItems.filter((item) => (
-            mentionsCountry(`${item.title ?? ''} ${item.snippet ?? ''}`, terms)
+            mentionsCountry(`${item.title ?? ''}\n\n${item.snippet ?? ''}`, terms)
             && isBriefRelevantTitle(item.title)
           ));
           const groundingItems = countryItems.slice(0, 15);

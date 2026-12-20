@@ -32,6 +32,7 @@ export function storyVector(text: string): StoryVector | null;
 export function cosineSimilarity(a: StoryVector | null, b: StoryVector | null): number;
 export function storySimilarity(textA: string, textB: string): number;
 export function isSameStory(textA: string, textB: string, threshold?: number): boolean;
+export function clusterTextsAsync(texts: string[], opts?: { threshold?: number }): Promise<number[][]>;
 export function clusterTexts(texts: string[], opts?: { threshold?: number }): number[][];
 
 export function deriveFeatureHashSalt(value: unknown): number;

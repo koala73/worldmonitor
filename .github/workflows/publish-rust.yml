@@ -36,6 +36,7 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.release_tag }}
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Verify release version and main ancestry
         id: commit

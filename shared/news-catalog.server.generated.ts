@@ -2258,7 +2258,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "ArXiv AI",
-          "url": "https://export.arxiv.org/rss/cs.AI"
+          "url": "https://rss.arxiv.org/rss/cs.AI"
         }
       ],
       "finance": [
@@ -5613,7 +5613,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "ArXiv AI",
-          "url": "https://export.arxiv.org/rss/cs.AI"
+          "url": "https://rss.arxiv.org/rss/cs.AI"
         },
         {
           "name": "AI Weekly",
@@ -5625,7 +5625,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "ArXiv ML",
-          "url": "https://export.arxiv.org/rss/cs.LG"
+          "url": "https://rss.arxiv.org/rss/cs.LG"
         },
         {
           "name": "MIT Research",

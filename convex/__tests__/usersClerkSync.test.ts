@@ -556,3 +556,103 @@ describe("users:backfillFromClerkBatch", () => {
     ).rejects.toThrow(/exceeds cap/);
   });
 });
+
+describe("signup intent", () => {
+  test("only a valid create can fill intent, including after an update or a replay", async () => {
+    const t = convexTest(schema, modules);
+    const send = async (id: string, type: string, wmSignupIntent: unknown) => {
+      const res = await postClerkEvent(t, {
+        type, data: { id, unsafe_metadata: { wmSignupIntent } },
+      });
+      expect(res.status).toBe(200);
+      return (await rowFor(t, id))?.signupIntent;
+    };
+    expect(await send("a", "user.created", "plan")).toBe("plan");
+    expect(await send("a", "user.updated", "follow")).toBe("plan");
+    expect(await send("a", "user.created", "trial")).toBe("plan");
+    expect(await send("b", "user.updated", "trial")).toBeUndefined();
+    expect(await send("b", "user.created", "workspace-save")).toBe("workspace-save");
+    expect(await send("c", "user.created", { value: "follow" })).toBeUndefined();
+    expect(await send("d", "user.created", "private@example.com")).toBeUndefined();
+  });
+
+  const day = 86_400_000;
+  const asOfMs = Date.now() - 1000;
+  const sinceMs = asOfMs - 7 * day;
+  const range = { sinceMs, untilMs: asOfMs, asOfMs, cursor: null };
+
+  test("counts mature accounts and first charges in half-open windows by event time", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      for (const [userId, firstSeenAt, signupIntent] of [
+        ["a", sinceMs, "plan"], ["b", sinceMs, "plan"], ["c", sinceMs, "plan"],
+        ["d", asOfMs - day, undefined], ["e", asOfMs - day + 1, "trial"],
+        ["f", sinceMs - 1, "plan"],
+      ] as const) {
+        await ctx.db.insert("users", { userId, firstSeenAt, lastSeenAt: firstSeenAt, signupIntent });
+      }
+      for (const [userId, offset] of [["a", day], ["a", 0], ["b", -1], ["b", 7 * day]] as const) {
+        await ctx.db.insert("checkoutSessionEvents", {
+          userId, productId: "pro", anonymous: false, occurredAt: sinceMs + offset,
+        });
+      }
+      for (const [userId, offset, amount, type, status] of [
+        ["a", day, 100, "charge", "succeeded"], ["a", 0, 100, "charge", "succeeded"],
+        ["b", -1, 100, "charge", "succeeded"], ["b", 20, 100, "charge", "succeeded"],
+        ["c", 1, 0, "charge", "succeeded"], ["c", 2, 100, "refund", "succeeded"],
+        ["c", 3, 100, "charge", "failed"], ["c", day, 100, "charge", "succeeded"],
+        ["d", 7 * day, 100, "charge", "succeeded"],
+      ] as const) {
+        await ctx.db.insert("paymentEvents", {
+          userId, type, amount, status, occurredAt: sinceMs + offset, currency: "USD",
+          dodoPaymentId: userId + offset, rawPayload: {},
+        });
+      }
+    });
+    const { day1, day7 } = await t.query(internal.users.signupIntentFunnel, range);
+    expect(day1.plan).toEqual({ accounts: 3, hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0 });
+    expect(day7.plan).toEqual({ accounts: 3, hostedCheckout: 1, firstPaid: 2, paidTimingUnknown: 0 });
+    expect(day1.unknown).toEqual({ accounts: 1, hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 0 });
+    expect(day7.unknown.accounts).toBe(0);
+    expect(day1.trial.accounts).toBe(0);
+  });
+
+  test("separates late reconciliation across each cutoff from known first payments", async () => {
+    const t = convexTest(schema, modules);
+    const start = Date.now() - 8 * day;
+    for (const [userId, pendingDay] of [["early", 0], ["late", 6], ["outside", 7]] as const) {
+      await t.run(async (ctx) => {
+        await ctx.db.insert("users", { userId, firstSeenAt: start, lastSeenAt: start, signupIntent: "plan" });
+      });
+      await t.mutation(internal.payments.billing.claimStuckPaymentReconciliation, {
+        userId, dodoPaymentId: "pay_" + userId, amount: 100, currency: "USD",
+        pendingOccurredAt: start + pendingDay * day, observedStatus: "succeeded", rawPayload: {},
+      });
+    }
+    const args = { sinceMs: start, untilMs: start + day, cursor: null };
+    const before = await t.query(internal.users.signupIntentFunnel, { ...args, asOfMs: start + 7 * day });
+    expect(before.day7.plan.paidTimingUnknown).toBe(0);
+    const after = await t.query(internal.users.signupIntentFunnel, { ...args, asOfMs: Date.now() });
+    expect(after.day1.plan).toEqual({ accounts: 3, hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 1 });
+    expect(after.day7.plan).toEqual({ accounts: 3, hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 2 });
+  });
+
+  test("continues across tied signup timestamps and rejects expired cohorts", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 101; i++) {
+        await ctx.db.insert("users", {
+          userId: String(i), firstSeenAt: sinceMs, lastSeenAt: sinceMs,
+        });
+      }
+    });
+    const first = await t.query(internal.users.signupIntentFunnel, range);
+    expect(first.isDone).toBe(false);
+    const last = await t.query(internal.users.signupIntentFunnel, { ...range, cursor: first.continueCursor });
+    expect(last.isDone).toBe(true);
+    expect(first.day7.unknown.accounts + last.day7.unknown.accounts).toBe(101);
+    await expect(t.query(internal.users.signupIntentFunnel, {
+      ...range, sinceMs: asOfMs - 91 * day,
+    })).rejects.toThrow("retention");
+  });
+});

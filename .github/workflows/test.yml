@@ -1156,6 +1156,12 @@ jobs:
       - run: npm run test:dom
         env:
           VITEST_MAX_THREADS: '4'
+      # tear model tests (tests/tear/) drive real modules through seeded action
+      # sequences; the tear CLI runs TypeScript models under Bun.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.0'
+      - run: npm run test:tear
 
   variant-smoke-shards:
     name: variant-smoke (${{ matrix.shard }})

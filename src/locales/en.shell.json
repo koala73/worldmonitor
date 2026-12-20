@@ -203,6 +203,24 @@
     "reservoirLevels": "Strategic Water Levels",
     "gridDisruptionClock": "US States Grid Disruption Clock"
   },
+  "alerts": {
+    "instabilityRising": "{{country}} Instability Rising",
+    "instabilityFalling": "{{country}} Instability Falling",
+    "indexRose": "Instability index rose from {{from}} to {{to}} ({{change}}). Driver: {{driver}}",
+    "indexFell": "Instability index fell from {{from}} to {{to}} ({{change}}). Driver: {{driver}}",
+    "geoAlert": "Geographic Alert: {{location}}",
+    "cascadeAlert": "Infrastructure Cascade Alert",
+    "alert": "Alert: {{location}}",
+    "multipleRegions": "Multiple Regions",
+    "trending": "\"{{term}}\" Trending - {{count}} mentions in {{hours}}h",
+    "eventsDetected": "{{count}} events detected: {{types}} ({{lat}}°, {{lon}}°)",
+    "eventTypes": {
+      "protest": "protests",
+      "military_flight": "military flights",
+      "military_vessel": "naval vessels",
+      "earthquake": "seismic activity"
+    }
+  },
   "common": {
     "dismiss": "Dismiss",
     "loading": "Loading...",
@@ -475,6 +493,7 @@
     "satellitePasses": "Satellite passes here"
   },
   "components": {
+    "tabCap": { "lockedAriaLabel": "Add tab — locked. {{reason}}" },
     "breakingNews": {
       "critical": "CRITICAL",
       "high": "HIGH",
@@ -483,6 +502,23 @@
       "viewPanel": "View related panel"
     },
     "deckgl": {
+      "measure": {
+        "title": "Measure distance",
+        "units": "Distance units"
+      },
+      "layersTitle": "Layers",
+      "layerGuide": "Layer Guide",
+      "layerSearch": "Search layers...",
+      "zoomIn": "Zoom In",
+      "zoomOut": "Zoom Out",
+      "resetView": "Reset View",
+      "timeRange": "Time range",
+      "timeAll": "All",
+      "explainLayer": "Explain {{layer}} layer",
+      "webcamEmojiMode": "emoji mode",
+      "webcamIconMode": "icon mode",
+      "webcamMarker": "Marker",
+      "webcamModeToggle": "Toggle webcam marker style",
       "tooltip": {
         "sinceDate": "since {{date}}"
       },
@@ -497,10 +533,15 @@
         "oceania": "Oceania"
       },
       "layerHelp": {
-        "title": "Map Layers Guide"
+        "title": "Map Layers Guide",
+        "labels": { "sanctions": "Sanctions" }
       },
       "legend": {
-        "title": "LEGEND"
+        "title": "LEGEND",
+        "highAlert": "High Alert",
+        "elevated": "Elevated",
+        "monitoring": "Monitoring",
+        "conflict": "Conflict Zone"
       }
     },
     "map": {
@@ -686,10 +727,44 @@
       "title": "Hormuz Trade Tracker"
     },
     "insights": {
-      "infoTooltip": "<strong>AI-Powered Analysis</strong><br>• <strong>World Brief</strong>: AI summary (OpenRouter)<br>• <strong>Sentiment</strong>: News tone analysis<br>• <strong>Velocity</strong>: Fast-moving stories<br>• <strong>Focal Points</strong>: Correlates news entities with map signals (military, protests, outages)<br><em>Desktop only • Powered by Llama 3.3 + Focal Point Detection</em>"
+      "infoTooltip": "<strong>AI-Powered Analysis</strong><br>• <strong>World Brief</strong>: AI summary (OpenRouter)<br>• <strong>Sentiment</strong>: News tone analysis<br>• <strong>Velocity</strong>: Fast-moving stories<br>• <strong>Focal Points</strong>: Correlates news entities with map signals (military, protests, outages)<br><em>Desktop only • Powered by Llama 3.3 + Focal Point Detection</em>",
+      "briefWorld": "WORLD BRIEF",
+      "briefStoryDetails": "Story details ({{count}})",
+      "briefFreshness": "Generated {{minutes}}m ago · newest source {{hours}}h old",
+      "focalPoints": "FOCAL POINTS",
+      "newsSignals_one": "{{news}} news • {{count}} signal",
+      "newsSignals_other": "{{news}} news • {{count}} signals",
+      "signalTypesEvents": "{{types}} signal types • {{events}} events",
+      "geographicConvergence": "GEOGRAPHIC CONVERGENCE",
+      "multiSource": "Multi-source",
+      "fastMoving": "Fast-moving",
+      "clusters": "Clusters",
+      "breakingConfirmed": "BREAKING & CONFIRMED",
+      "compiledFrom": "Compiled from {{stories}} stories across {{sources}} sources",
+      "sources_one": "{{count}} source",
+      "sources_other": "{{count}} sources",
+      "alert": "ALERT"
+    },
+    "exportGate": {
+      "signedOutDesc": "Sign in to export dashboard data as CSV, JSON or PDF.",
+      "upgradeDesc": "Data export (CSV, JSON, PDF) is included with Pro Business.",
+      "upgradeCta": "Upgrade to Pro Business",
+      "lockedAriaLabel": "Export data — locked. {{reason}}"
+    },
+    "frameworkSelector": {
+      "titlePrefix": "Framework: {{name}}",
+      "titleNone": "Analysis framework"
+    },
+    "mobileNav": {
+      "panelCategories": "Panel categories"
     },
     "intelligenceFindings": {
-      "title": "Intelligence Findings"
+      "title": "Intelligence Findings",
+      "none": "No recent intelligence findings",
+      "reviewRecommended_one": "{{count}} intelligence finding - review recommended",
+      "reviewRecommended_other": "{{count}} intelligence findings - review recommended",
+      "count_one": "{{count}} intelligence finding",
+      "count_other": "{{count}} intelligence findings"
     },
     "internetDisruptions": {
       "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: Cloudflare Radar outage reports by country, compared with IODA reachability measurements when IODA data is available</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>"
@@ -956,6 +1031,11 @@
     "tabNameAria": "Tab name",
     "team": "Team",
     "teamDashboards": "Team dashboards"
+  },
+  "focus": {
+    "tabButton": "Focus",
+    "tabButtonTitle": "Focus this tab on chosen countries",
+    "tabButtonTitleActive": "Edit this tab's focus"
   },
   "preferences":{"panelFontScale":"Text size","followGlobalFontScale":"Use global"},
   "countryHistory":{"title":"Daily country history"},

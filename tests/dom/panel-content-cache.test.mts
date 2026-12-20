@@ -130,6 +130,7 @@ describe('Panel content dirty-check', () => {
 
 interface ImmediateWriter {
   setSafeContentImmediate: (html: ReturnType<typeof unsafeRawHtml>, afterUpdate?: () => void) => void;
+  setSafeContentFirstPaint: (html: ReturnType<typeof unsafeRawHtml>, afterUpdate?: () => void) => void;
   contentDebounceTimer: ReturnType<typeof setTimeout> | null;
   pendingContentCallback: (() => void) | null;
   _locked: boolean;
@@ -241,5 +242,41 @@ describe('Panel immediate safe content commit (#7775)', () => {
     panel.destroy();
     vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS * 3);
     expect(callback).not.toHaveBeenCalled();
+  });
+});
+
+describe('Panel first-paint content commit', () => {
+  const firstPaint = (html: string, afterUpdate?: () => void): void =>
+    immediate().setSafeContentFirstPaint(unsafeRawHtml(html, 'test fixture'), afterUpdate);
+
+  it('commits the first real content at once and coalesces later writes', () => {
+    const painted = vi.fn();
+    firstPaint(BODY_A, painted);
+    expect(painted).toHaveBeenCalledTimes(1);
+    expect(content().querySelector('.probe-a')).not.toBeNull();
+
+    firstPaint(BODY_B, painted);
+    expect(content().querySelector('.probe-b')).toBeNull();
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+    expect(content().querySelector('.probe-b')).not.toBeNull();
+    expect(painted).toHaveBeenCalledTimes(2);
+  });
+
+  it('replaces a queued loading write', () => {
+    panel.setSafeContent(unsafeRawHtml(BODY_B, 'test fixture'));
+    firstPaint(BODY_A);
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS * 3);
+    expect(content().querySelector('.probe-a')).not.toBeNull();
+    expect(content().querySelector('.probe-b')).toBeNull();
+  });
+
+  it('does not use up the first paint while the panel is locked', () => {
+    immediate()._locked = true;
+    firstPaint(BODY_A);
+    expect(content().querySelector('.probe-a')).toBeNull();
+
+    immediate()._locked = false;
+    firstPaint(BODY_A);
+    expect(content().querySelector('.probe-a')).not.toBeNull();
   });
 });

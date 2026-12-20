@@ -131,7 +131,6 @@ export const getEntitlementsByUserId = internalQuery({
 export const AI_ROUTING_PROVIDER_NAMES = [
   "anthropic",
   "openrouter",
-  "openrouter-free",
   "openrouter-free-backup",
   "ollama",
   "generic",

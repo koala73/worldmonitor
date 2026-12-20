@@ -34,9 +34,12 @@ import {
   countryTermIndex,
   escapeRegExp,
   firstMentionPosition,
+  getCountryHeadlineContextTerms,
+  getCountryHeadlineNames,
   getCountrySearchTerms,
   getOtherCountryTerms,
   isCountryHeadline,
+  isCountryMentioned,
 } from '../../shared/country-headline-match';
 import {
   canonicalizeCountryCode,
@@ -160,6 +163,8 @@ type CountryPresentation = {
   signalDetailsPending: boolean;
   briefAccessNotice?: CountryIntelData['accessNotice'];
   briefAccessRevision?: number;
+  /** The brief fell back to signal rows and there were none, so a refresh may still fill it. */
+  emptySignalBrief?: boolean;
 };
 
 const AVIATION_SIGNAL_TIMEOUT_MS = 2500;
@@ -781,12 +786,14 @@ export class CountryIntelManager implements AppModule {
       });
       page.updateNews(filteredNews);
       const countrySearchTerms = CountryIntelManager.getCountrySearchTerms(country, code);
-      const hasCountryTerm = (headline: string): boolean => (
-        CountryIntelManager.firstMentionPosition(headline, countrySearchTerms) !== Infinity
-      );
       const coverageSignal = this.startCountryCoverageRequest();
       void import('@/services/country-coverage')
-        .then(({ fetchCountryCoverage }) => fetchCountryCoverage(country, countrySearchTerms, { signal: coverageSignal }))
+        .then(({ fetchCountryCoverage }) => fetchCountryCoverage(country, countrySearchTerms, {
+          signal: coverageSignal,
+          headlineNames: CountryIntelManager.getCountryHeadlineNames(country, code),
+          headlineContextTerms: CountryIntelManager.getCountryHeadlineContextTerms(code),
+          isCountryHeadline: title => CountryIntelManager.isCountryHeadline(title, country, code),
+        }))
         .then((coverage) => {
           if (
             coverageSignal.aborted
@@ -797,7 +804,7 @@ export class CountryIntelManager implements AppModule {
             CountryIntelManager.isCountryHeadline(item.title, country, code)
           ));
           if (countryHeadlines.length > 0) page.updateNews([...filteredNews, ...countryHeadlines]);
-          this.currentCoverageEvents = coverage.timelineEvents.filter(event => hasCountryTerm(event.label));
+          this.currentCoverageEvents = coverage.timelineEvents.filter(event => CountryIntelManager.isCountryMentioned(event.label, country, code));
           void this.mountCountryTimeline(code, country, this.currentCoverageEvents);
         })
         .catch((error) => {
@@ -862,8 +869,7 @@ export class CountryIntelManager implements AppModule {
         const stockData = await stockPromise;
         if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
         if (stockData?.available) {
-          const pct = parseFloat(stockData.weekChangePercent);
-          context.stockIndex = `${stockData.indexName}: ${stockData.price} (${pct >= 0 ? '+' : ''}${stockData.weekChangePercent}% week)`;
+          context.stockIndex = this.formatStockIndex(stockData);
         }
 
         let briefText = '';
@@ -917,6 +923,7 @@ export class CountryIntelManager implements AppModule {
 
         const accessNotice = briefResult?.accessNotice;
         presentation.briefAccessNotice = accessNotice;
+        presentation.emptySignalBrief = false;
         if (briefText) {
           this.ctx.countryBriefPage?.updateBrief({
             brief: briefText,
@@ -950,6 +957,7 @@ export class CountryIntelManager implements AppModule {
             if (lines.length > 0) {
               this.ctx.countryBriefPage?.updateBrief({ brief: lines.join('\n'), country, code, fallback: true, signalRows: true, accessNotice });
             } else {
+              presentation.emptySignalBrief = true;
               // Only the desktop app has a Settings field for the key; web
               // visitors get the page's neutral "unavailable" text.
               this.ctx.countryBriefPage?.updateBrief({
@@ -1051,9 +1059,13 @@ export class CountryIntelManager implements AppModule {
         // Signal-row assessments embed temporal status inline; refresh that copy
         // when chips change so unavailable/zero/global context stays consistent.
         // Local-model prose also carries the Fallback badge but is left alone.
-        if (page.isSignalRowsBrief?.()) {
-          const lines = this.buildFallbackSignalLines(score, signals, name, {});
-          if (lines.length > 0) {
+        const showsSignalRows = page.isSignalRowsBrief?.() === true;
+        if (showsSignalRows || presentation.emptySignalBrief) {
+          const { stock } = presentation;
+          const lines = this.buildFallbackSignalLines(score, signals, name, stock?.available ? { stockIndex: this.formatStockIndex(stock) } : {});
+          // Rows that cleared must go too; an already empty brief has nothing to redraw.
+          if (showsSignalRows || lines.length > 0) {
+            presentation.emptySignalBrief = lines.length === 0;
             page.updateBrief({ brief: lines.join('\n'), country: name, code, fallback: true, signalRows: true, accessNotice: presentation.briefAccessNotice });
           }
         }
@@ -1151,6 +1163,10 @@ export class CountryIntelManager implements AppModule {
   }
 
 
+  private formatStockIndex(stock: CountryStockSnapshot): string {
+    return `${stock.indexName}: ${stock.price} (${parseFloat(stock.weekChangePercent) >= 0 ? '+' : ''}${stock.weekChangePercent}% week)`;
+  }
+
   private buildFallbackSignalLines(
     score: CountryScore | null,
     signals: WebsiteCountrySignals,
@@ -1180,17 +1196,15 @@ export class CountryIntelManager implements AppModule {
     if (signals.aisDisruptions > 0) lines.push(`🚢 Maritime AIS disruptions: ${signals.aisDisruptions}`);
     if (signals.satelliteFires > 0) lines.push(`🔥 Satellite fire detections: ${signals.satelliteFires}`);
     if (signals.radiationAnomalies > 0) lines.push(`☢️ Radiation anomalies: ${signals.radiationAnomalies}`);
-    if (signals.temporalAnomalies === null) lines.push('⏱️ Country temporal anomaly observations unavailable.');
-    else if (signals.temporalAnomalies > 0) lines.push(`⏱️ Observed country temporal anomalies: ${signals.temporalAnomalies}`);
-    if ((signals.globalTemporalAnomalies ?? 0) > 0) {
-      lines.push(`Global context: ${signals.globalTemporalAnomalies} observed temporal anomalies; not attributed to this country.`);
-    }
+    if ((signals.temporalAnomalies ?? 0) > 0) lines.push(`⏱️ Observed country temporal anomalies: ${signals.temporalAnomalies}`);
     if (signals.thermalEscalations > 0) lines.push(`🌡️ Thermal escalation clusters: ${signals.thermalEscalations}`);
     if (signals.earthquakes > 0) lines.push(t('countryBrief.fallback.recentEarthquakes', { count: String(signals.earthquakes) }));
     if (signals.orefHistory24h > 0) lines.push(`🚨 Sirens in past 24h: ${signals.orefHistory24h}`);
     if (typeof context.stockIndex === 'string' && context.stockIndex) {
       lines.push(t('countryBrief.fallback.stockIndex', { value: context.stockIndex }));
     }
+    // A missing input qualifies the findings above; alone it is not a finding.
+    if (lines.length > 0 && signals.temporalAnomalies === null) lines.push('⏱️ Country temporal anomaly observations unavailable.');
     return lines;
   }
 
@@ -1896,6 +1910,18 @@ export class CountryIntelManager implements AppModule {
 
   static isCountryHeadline(title: string, country: string, code: string): boolean {
     return isCountryHeadline(title, country, code);
+  }
+
+  static isCountryMentioned(title: string, country: string, code: string): boolean {
+    return isCountryMentioned(title, country, code);
+  }
+
+  static getCountryHeadlineNames(country: string, code: string): string[] {
+    return getCountryHeadlineNames(country, code);
+  }
+
+  static getCountryHeadlineContextTerms(code: string): string[] {
+    return getCountryHeadlineContextTerms(code);
   }
 
   static resolveCountryName(code: string): string {

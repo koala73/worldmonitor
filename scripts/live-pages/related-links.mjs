@@ -17,7 +17,7 @@ const LIVE = Object.freeze({
   fearGreed: { href: '/tools/fear-and-greed-index/', label: 'Fear & Greed Index today' },
   travel: { href: '/tools/travel-advisory-map/', label: 'Travel advisory map: US, UK and Australian warnings by country' },
   radiation: { href: '/tools/radiation-monitor/', label: 'Real-time radiation monitor: EPA RadNet & Safecast sensors' },
-  earthquakes: { href: '/tools/earthquake-tracker/', label: 'Live earthquake tracker today: M4.5+ USGS & NRCan quakes' },
+  earthquakes: { href: '/tools/earthquake-tracker/', label: 'Live earthquake tracker today: M4.5+ USGS, NRCan & EMSC quakes' },
 });
 
 /**

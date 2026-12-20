@@ -17,7 +17,7 @@ import centroidClearance from './data/country-centroid-clearance.json' with { ty
 
 const require = createRequire(import.meta.url);
 const { callLLM } = require('./lib/llm-chain.cjs');
-const { OPENROUTER_FREE_BACKUP_MODEL, OPENROUTER_FREE_PRIMARY_MODEL } = require('./lib/llm-model-policy.cjs');
+const { OPENROUTER_FREE_BACKUP_MODEL } = require('./lib/llm-model-policy.cjs');
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -37,10 +37,9 @@ export const EXTRACT_CACHE_TTL_SECONDS = 14 * 24 * 60 * 60;
 export const ITEMS_PER_CALL = 25;
 export const MAX_CALLS_PER_RUN = 4;
 
-export const EXTRACTION_PROVIDERS = ['openrouter', 'openrouter-free', 'openrouter-free-backup'];
+export const EXTRACTION_PROVIDERS = ['openrouter', 'openrouter-free-backup'];
 export const EXTRACTION_MODELS = {
   openrouter: 'deepseek/deepseek-v4.1-flash',
-  'openrouter-free': OPENROUTER_FREE_PRIMARY_MODEL,
   'openrouter-free-backup': OPENROUTER_FREE_BACKUP_MODEL,
 };
 
@@ -326,7 +325,7 @@ export async function resolveExtractions({ candidates, cached, llm = callLLM, de
  * by index, so a misaligned verdict must not place another article's attack.
  */
 export function groundMentions(candidate, rawIncidents) {
-  const text = `${candidate.title}\n${candidate.snippet}`;
+  const text = `${candidate.title}\n\n${candidate.snippet}`;
   const byId = new Map();
   for (const raw of sanitizeRawIncidents(rawIncidents) ?? []) {
     const country = raw.country.toUpperCase();

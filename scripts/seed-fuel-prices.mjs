@@ -3,7 +3,7 @@
 import { unzipSync, strFromU8 } from 'fflate';
 import { readXlsxWorkbook, xlsxSheetRows } from './_xlsx-utils.mjs';
 import { assertZipExpansionWithin, callBounded } from './_zip-expansion.mjs';
-import { loadEnvFile, CHROME_UA, runSeed, readSeedSnapshot, writeExtraKey, getSharedFxRates, SHARED_FX_FALLBACKS, resolveProxyForConnect, httpsProxyFetchRaw } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, EIA_USER_AGENT, runSeed, readSeedSnapshot, writeExtraKey, getSharedFxRates, SHARED_FX_FALLBACKS, resolveProxyForConnect, httpsProxyFetchRaw } from './_seed-utils.mjs';
 import { WDS_VECTORS_URL, fetchApprovedWdsJson, parseVectorSeries } from './lib/statcan-wds.mjs';
 import { calendarIsoDate } from './_calendar-date.mjs';
 
@@ -278,7 +278,7 @@ export async function fetchUS_EIA({ baseDelayMs } = {}) {
     // so a single unretried blip rejects the whole publish — retry transient errors.
     const resp = await withFuelRetry('US', async () => {
       const r = await globalThis.fetch(url, {
-        headers: { 'User-Agent': CHROME_UA },
+        headers: { 'User-Agent': EIA_USER_AGENT },
         signal: AbortSignal.timeout(20000),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);

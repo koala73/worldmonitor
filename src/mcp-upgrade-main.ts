@@ -1,5 +1,6 @@
 import './bootstrap/abort-signal-fallbacks';
 import './bootstrap/dom-fallbacks';
+import './bootstrap/first-touch-page';
 import { createRequestTimeoutSignal } from '@/services/timeout-signal';
 import {
   getClerkSessionToken,
@@ -875,6 +876,8 @@ async function boot(): Promise<void> {
     btn.addEventListener('click', () => { void handleSwitchAccount(); });
   });
 
+  // A failed load keeps this listener queued for the next in-page sign-in.
+  subscribeClerk(() => { void reactToAuth(); });
   try {
     await initClerk();
   } catch {
@@ -882,7 +885,6 @@ async function boot(): Promise<void> {
     return;
   }
 
-  subscribeClerk(() => { void reactToAuth(); });
   await reactToAuth();
 }
 

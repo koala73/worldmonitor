@@ -1391,7 +1391,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "ArXiv AI",
-    "url": "https://export.arxiv.org/rss/cs.AI"
+    "url": "https://rss.arxiv.org/rss/cs.AI"
   },
   {
     "name": "CNBC",

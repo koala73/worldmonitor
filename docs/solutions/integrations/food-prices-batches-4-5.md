@@ -44,6 +44,9 @@ budget, so one hung exit cannot use up the time the others need. A gateway 4xx s
 reached the publisher. Without `PROXY_URL` (local runs) these sources fetch
 directly. Other food sources never use the proxy.
 
+Kyrgyzstan's `stat.gov.kg` joined the proxy route in December 2026: every Railway
+connection timed out from 17 December while other networks got 200.
+
 Initial fetch failures write an NX error receipt without a success timestamp or
 activation marker, so health reports `SEED_ERROR` before the first publish while
 preserving any existing success metadata.

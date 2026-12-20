@@ -338,7 +338,7 @@ describe('AI routing policy', () => {
       assert.equal(sent[1]?.body?.model, 'claude-sonnet-5-5');
     });
 
-    it('without an Anthropic key the chain is unchanged', async () => {
+    it('without an Anthropic key only the paid model is tried', async () => {
       delete process.env.ANTHROPIC_API_KEY;
       delete process.env.LLM_API_URL;
       delete process.env.LLM_API_KEY;
@@ -346,7 +346,7 @@ describe('AI routing policy', () => {
       const { sent } = stubUpstreams({ openrouterStatus: 402 });
       const result = await callLlmReasoning({ messages: [{ role: 'user', content: 'hi' }], enableReasoning: false });
       assert.equal(result, null);
-      assert.deepEqual(sent.map((s) => s.body?.model), ['deepseek/deepseek-v4-flash', 'google/gemma-4-26b-a4b-it:free']);
+      assert.deepEqual(sent.map((s) => s.body?.model), ['deepseek/deepseek-v4-flash']);
     });
   });
 

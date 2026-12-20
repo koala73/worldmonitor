@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   parseMapUrlState,
   buildMapUrl,
+  isDashboardPath,
   readDashboardSearchQuery,
   DASHBOARD_SEARCH_QUERY_MAX_CHARS,
   withMapCentreOf,
@@ -95,6 +96,13 @@ describe('parseMapUrlState coordinates at zero', () => {
     const state = parseMapUrlState('?lat=%20&lon=nope', EMPTY_LAYERS);
     assert.equal(state.lat, undefined);
     assert.equal(state.lon, undefined);
+  });
+});
+
+describe('isDashboardPath', () => {
+  it('accepts the dashboard and the static page it falls back to', () => {
+    for (const path of ['/dashboard', '/dashboard/', '/dashboard.html']) assert.equal(isDashboardPath(path), true, path);
+    for (const path of ['/', '/stocks', '/dashboard-tech.html', '/dashboard/x']) assert.equal(isDashboardPath(path), false, path);
   });
 });
 

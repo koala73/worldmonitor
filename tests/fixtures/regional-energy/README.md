@@ -35,7 +35,7 @@ the newest 40 dated rows and the source and note rows. Dates are stored as
 The Western Balkan grid fixtures (#10051) were captured on 2026-11-26 with the
 WorldMonitor User-Agent and are unmodified responses: `ems-live-2026-11-26.json`
 and `ems-live-2026-11-25.txt` (a PHP notice and `null`) from EMS's
-`aload/get_results.php`, `ems-realised-2026-11-2{4,5}.json` and
+`aload/get_results.php`, `ems-realised-2026-11-24.json` and
 `ems-realised-2026-10-25.json` (a DST change day) from `dload/get_results.php`,
 and `nosbih-2026-*.json` from the NOS BiH AJAX POST for 24 November (complete),
 26 November (partly metered) and 25 October (23 rows). `mepso-items-2026-11-23.json`
@@ -51,6 +51,10 @@ shape (hourly values S01 to S24, then a signed row) instead of the
 `DATUMVREME` rows; its first row equals the realised row in
 `ems-realised-2026-11-24.json`.
 
+The seeder no longer reads `dload/get_results.php`: from 2026-12-16 it answered
+every day with a PHP fatal error, and `aload/get_results.php` serves the same
+realised row. The two `ems-realised` fixtures remain as the record of that match.
+
 `ems-live-2026-12-08-gap.json` is EMS's unmodified `aload/get_results.php`
 response for 8 December, captured on 2026-12-08 with a WorldMonitor
 User-Agent. It skips the 14:00 local hour: row `20261208_14` (13:00) is
@@ -61,11 +65,15 @@ Batch 3 fixtures (#10051) were captured on 2026-11-02 with the WorldMonitor
 User-Agent. `qatarenergy-items.json`, `erb-items-2026-11.json`,
 `anptl-items-2026-10-20.json` and `doe-ncr-items-2026-10-27.json` hold the text
 items extracted from every page of the provider PDFs. `erb-posts.json`,
-`anptl-posts.json`, `anptl-post-12450.json`, `npa-media-*.json` and
+`anptl-posts.json`, `anptl-post-12450.json` and
 `sonabhy-tarifs.json` are unmodified REST responses. `npa-expump-2026-10-16.json`
-holds the newest sheet of the ex-pump workbook and
-`npa-indicators-2026-10-20.json` the indicator sheet, as cell values with dates
+holds the newest sheet of the ex-pump workbook, as cell values with dates
 stored as `{ "date": ISO }`; the tests rebuild workbooks from these rows.
+`npa-documents-expump.json` is the unmodified first page of NPA's
+industry-data documents portal (`NPA_DOCUMENTS_URL`), captured on 2026-12-19
+after the portal replaced the WordPress media library.
+`npa-industry-data.html` is the payload fragment of `NPA_INDUSTRY_DATA_URL` that
+holds the price floors, captured on 2026-12-20 with staff ids removed.
 `sonabhy-page.html` keeps only the page's Nuxt state script tag and
 `sonabhy-state.js` is that state. `zera-home.html` is trimmed to the price
 widget, `creg-page.html` to the three newest price tables, `doe-ncr-page.html`
@@ -114,7 +122,9 @@ results page as Referer. `anre-results-2026-12-15.html` is that page's weekly
 retail section from the same fetch. The prefecture sheet's 7 Dec 2026 survey
 reads 182.7 yen/l high-octane, 171.8 regular and 161.5 diesel nationally, and
 kerosene at 2,630 yen per 18 litres at the pump and 2,822 delivered. Tokyo
-regular is 172.1 and Hokkaido regular is 172.6.
+regular is 172.1 and Hokkaido regular is 172.6. `anre-results-2026-12-20.html`
+is the same weekly section fetched on 2026-12-20, after the site moved its files
+to `/files/<serial>.xlsx`.
 
 `eppo-rows-2026-12-11.json` (#12061) holds the first sheet (rows 2 to 18) of
 EPPO's daily price-structure workbook `pt-price-st-2026-12-11.xlsx` as read on

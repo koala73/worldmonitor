@@ -133,7 +133,7 @@ describe('relay recency for a re-headlined live blog (#10978, ADNOC)', () => {
   const publishedAt = Date.parse('2026-11-18T03:21:05Z');
   const firstSeen = Date.parse('2026-11-18T07:00:46.293Z');
   const queuedAt = Date.parse('2026-11-18T07:01:46.475Z');
-  const score = (recencyFrom) => {
+  const score = (recencyFrom, corroborationCount = 1) => {
     assert.ok(start > 0 && end > start, 'scoring block not found');
     const context = {
       relayGetSourceTier: (source) => tiers[source] ?? 4,
@@ -144,7 +144,7 @@ describe('relay recency for a re-headlined live blog (#10978, ADNOC)', () => {
     };
     vm.createContext(context);
     vm.runInContext(relaySrc.slice(start, end), context);
-    return vm.runInContext('relayComputeImportanceScore', context)('critical', 'Gulf News', 1, recencyFrom, {
+    return vm.runInContext('relayComputeImportanceScore', context)('critical', 'Gulf News', corroborationCount, recencyFrom, {
       title, classSource: 'llm', entityCorroborationCount: 0,
     });
   };
@@ -153,8 +153,10 @@ describe('relay recency for a re-headlined live blog (#10978, ADNOC)', () => {
     assert.equal(score(publishedAt), 81);
   });
 
-  it('reaches the bar from the first sighting, at the first ADNOC headline the relay saw', () => {
-    assert.equal(score(Math.max(publishedAt, firstSeen)), 83);
-    assert.ok(reachesRealtimeRules('critical', score(Math.max(publishedAt, firstSeen))));
+  it('lifts recency from the first sighting (83 lone, 86 corroborated past the global bar)', () => {
+    assert.equal(score(Math.max(publishedAt, firstSeen), 1), 83);
+    assert.equal(reachesRealtimeRules('critical', score(Math.max(publishedAt, firstSeen), 1)), false);
+    assert.equal(score(Math.max(publishedAt, firstSeen), 2), 86);
+    assert.ok(reachesRealtimeRules('critical', score(Math.max(publishedAt, firstSeen), 2)));
   });
 });

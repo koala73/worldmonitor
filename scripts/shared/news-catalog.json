@@ -2576,7 +2576,7 @@
     },
     {
       "name": "ArXiv AI",
-      "url": "https://export.arxiv.org/rss/cs.AI",
+      "url": "https://rss.arxiv.org/rss/cs.AI",
       "placements": [
         {
           "edition": "full",
@@ -7805,7 +7805,7 @@
     },
     {
       "name": "ArXiv ML",
-      "url": "https://export.arxiv.org/rss/cs.LG",
+      "url": "https://rss.arxiv.org/rss/cs.LG",
       "placements": [
         {
           "edition": "tech",

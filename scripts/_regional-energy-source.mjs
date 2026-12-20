@@ -14,13 +14,13 @@ import {
   ICCC_INDEX_URL, discoverPngFuelPosts, parsePngFuelPost,
   FCCC_INDEX_URL, discoverFijiFuelPdfs, parseFijiFuel,
   MEM_MAX_UPLOADS_PER_MONTH, memUploadFolders, memWorkbookUrl, parseMemPriceRows,
-  localDay, previousDay, emsLiveUrl, emsRealisedUrl, emsJson, parseEmsLive, parseEmsRealised,
+  localDay, previousDay, emsLoadUrl, emsJson, parseEmsLive, parseEmsConsolidated,
   NOSBIH_AJAX_URL, nosbihForm, parseNosbih, MEPSO_HOME_URL, discoverMepsoPdfs, parseMepso,
 } from './lib/regional-energy-feeds.mjs';
 import {
   QATARENERGY_PDF_URL, parseQatarFuel,
   ERB_INDEX_URL, discoverErbBuildUps, parseErbBuildUp,
-  npaMediaUrl, discoverNpaWorkbook, parseNpaExPumpRows, parseNpaIndicatorRows,
+  NPA_DOCUMENTS_URL, NPA_INDUSTRY_DATA_URL, discoverNpaWorkbook, npaListingRegresses, parseNpaExPumpRows, parseNpaPriceFloors,
   SONABHY_PAGE_URL, SONABHY_API_HOSTS, discoverSonabhyState, discoverSonabhyApi, parseSonabhyTariffs,
   ZERA_HOME_URL, parseZeraPrices,
   DOE_HOST, DOE_MEDIA_HOST, DOE_NCR_PAGE_URL, discoverDoeNcrPdfs, parseDoeNcrPrices,
@@ -184,15 +184,99 @@ async function readFirstSheetRows(bytes, source) {
 // bytes and their URL and returns text items in place of pdfjs.
 // A failed Redis read must not look like a missing key. Strict mode still
 // returns null when the key is absent, and throws on HTTP and envelope errors.
-export async function readAnreBaseline(readSeedSnapshot) {
+export async function readFeedBaseline(id, readSeedSnapshot) {
   const reader = readSeedSnapshot ?? (await import('./_seed-utils.mjs')).readSeedSnapshot;
-  return reader(regionalEnergyKey('anre'), { strict: true }); // pragma: allowlist secret
+  return reader(regionalEnergyKey(id), { strict: true }); // pragma: allowlist secret
 }
+export const readAnreBaseline = readSeedSnapshot => readFeedBaseline('anre', readSeedSnapshot);
+
+// EMS answers in about a second. An attempt makes at most four reads, and
+// runSeed stops fetching 80 s into the section, so one that hangs cannot use it
+// up. runSeed retries only when the attempt fails as a whole.
+const EMS_READ_TIMEOUT_MS = 12000;
+
+// Every partial run renews fetchedAt, so kept live hours would keep reading as
+// current. EMS's newest hour started about two hours ago; kept ones go once it
+// is three hours older than that, when a fully failed feed turns stale.
+const EMS_LIVE_KEEP_MS = 5 * 3600000;
+
+// EMS's load has two parts: today's operational hours (area "provisional") and
+// the newest consolidated day, which covers the hours after local midnight.
+// Either can break while the other works, so each is read on its own. A failed
+// part keeps its hours from the previous snapshot (live ones only while they
+// are recent) and is named in `failedPart`, which health counts. The attempt
+// fails when neither part can be read, nothing is left to publish, or the
+// previous snapshot cannot be read: publishing then would erase those hours.
+async function readEmsLoad({ read, baseline, nowMs }) {
+  const today = localDay(nowMs);
+  const readDay = async day => emsJson(await read(emsLoadUrl(day), 'text', undefined, EMS_READ_TIMEOUT_MS));
+  const parts = [{
+    name: 'live', area: 'provisional', load: async () => {
+      const points = parseEmsLive(await readDay(today), today);
+      // Hours appear a little over an hour behind, so none four
+      // hours into the local day is a fault. Elapsed time, not the clock hour:
+      // a clock change does not alter how fast EMS adds them.
+      if (!points.length && localDay(nowMs - 4 * 3600000) === today) throw new Error('EMS serves no live hours for today');
+      return points;
+    },
+  }, {
+    name: 'realised', area: '', load: async () => {
+      for (let back = 1; back <= 3; back++) {
+        const day = previousDay(today, back);
+        const points = parseEmsConsolidated(await readDay(day), day);
+        if (points.length) return points;
+      }
+      throw new Error('EMS serves no consolidated day in the last three');
+    },
+  }];
+  const points = [], failed = [];
+  for (const part of parts) {
+    try {
+      points.push(...await part.load());
+    } catch (error) {
+      console.warn(`  EMS ${part.name} load failed: ${error.message}`);
+      failed.push({ ...part, error });
+    }
+  }
+  if (!failed.length) return { points };
+  if (failed.length === parts.length) throw failed[0].error;
+  const [{ name, area, error }] = failed;
+  const kept = ((await baseline())?.observations ?? []).filter(p => p.area === area);
+  const newest = Math.max(...kept.map(p => Date.parse(p.period)));
+  if (name !== 'live' || nowMs - newest <= EMS_LIVE_KEEP_MS) points.push(...kept);
+  if (!points.length) throw error;
+  return { points, failedPart: name };
+}
+
+// Seed-meta fields for health's `sourceFailure` policy on regionalEnergyEms.
+// The count covers consecutive runs with either part failed. A null count
+// (unreadable history) makes health warn at once.
+export function emsFreshnessPatch(failedPart, previousMeta) {
+  if (!failedPart) return { sourceState: 'ok', errorCode: null, lastSourceFailureCode: null, consecutiveSourceFailures: 0 };
+  const code = `EMS_${failedPart.toUpperCase()}_FAILED`;
+  const count = previousMeta?.sourceState === 'degraded' ? previousMeta.consecutiveSourceFailures : 0;
+  return {
+    sourceState: 'degraded', errorCode: code, lastSourceFailureCode: code,
+    consecutiveSourceFailures: Number.isInteger(count) && count >= 0 ? Math.min(count + 1, 100) : null,
+  };
+}
+
+// Added by seed-regional-energy-ems.mjs to the shared seed options.
+export const EMS_SEED_OPTIONS = {
+  publishTransform: ({ _failedPart, ...snapshot }) => snapshot,
+  afterPublish: async ({ _failedPart }) => {
+    if (!_failedPart) return { freshnessMetaPatch: emsFreshnessPatch(null) };
+    const { readExistingSeedMetaStrict } = await import('./_seed-utils.mjs');
+    const previous = await readExistingSeedMetaStrict('energy', 'regional-ems').catch(() => ({ sourceState: 'degraded' }));
+    return { freshnessMetaPatch: emsFreshnessPatch(_failedPart, previous) };
+  },
+};
 
 export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs = Date.now(), pdfReader = null, readSnapshot = null } = {}) {
   const feed = feeds.find(f => f.id === id);
   if (!feed) throw new Error(`Unknown regional energy feed ${id}`);
   const downloaded = [];
+  const baseline = () => (readSnapshot ? readSnapshot() : readFeedBaseline(id));
   const approved = url => {
     if (url.protocol !== 'https:' || url.username || url.password || url.port || !DOWNLOAD_HOSTS.has(url.hostname)) throw new Error('Unapproved regional energy URL');
   };
@@ -208,7 +292,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   };
   // `form` sends a urlencoded POST body; a redirect would drop it, so a POST must not redirect.
   // `timeoutMs` covers the whole response, body included.
-  const read = async (input, format = 'text', form = undefined, timeoutMs = 25000, maxBytes = 25_000_000, extraHeaders = undefined) => { // pragma: allowlist secret
+  const read = async (input, format = 'text', form = undefined, timeoutMs = 25000, maxBytes = 25_000_000, extraHeaders = undefined, urls = downloaded) => { // pragma: allowlist secret
     let url = new URL(input);
     for (let hop = 0; hop < 4; hop++) {
       approved(url);
@@ -233,7 +317,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
         parts.push(chunk);
       }
       const bytes = Buffer.concat(parts);
-      downloaded.push(url.href);
+      urls.push(url.href);
       if (format === 'bytes') return bytes;
       const body = bytes.toString('utf8');
       return format === 'json' ? JSON.parse(body) : body;
@@ -246,6 +330,8 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   };
 
   let points;
+  let carriedUrls = [];
+  let failedPart;
   if (id === 'pgcb') points = parsePgcb(await read(feed.sourceUrl));
   if (id === 'niso') points = parseNiso(await read(feed.sourceUrl));
   if (id === 'petrobangla') {
@@ -364,20 +450,40 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     if (!points?.length) throw new Error('No erb pump price release in effect');
   }
   if (id === 'npa') {
-    // The two lookups and the two downloads are independent, so each pair
-    // runs together: the fetch phase has 80 s, the host answers in 5-20 s,
-    // and the 3 MB listing workbook took 3 s to 47 s on 2026-11-02. The
-    // worst case is then 20 s + 55 s.
-    const [listing, indicators] = await Promise.all([
-      read(npaMediaUrl('Ex-Pump Prices of OMCs'), 'json', undefined, 20000).then(media => discoverNpaWorkbook(media, 'expump')),
-      read(npaMediaUrl('Petroleum Price Indicators'), 'json', undefined, 20000).then(media => discoverNpaWorkbook(media, 'indicators')),
-    ]);
-    const [listingBytes, indicatorBytes] = await Promise.all([read(listing.url, 'bytes', undefined, 55000), read(indicators.url, 'bytes', undefined, 20000)]);
-    // The workbook keeps one sheet per day with the newest first; only that
-    // sheet is read, and it must be the day the upload is named for.
-    const prices = parseNpaExPumpRows(await readFirstSheetRows(listingBytes, 'NPA'));
-    if (prices[0].period !== listing.day) throw new Error('NPA listing sheet does not match its upload day');
-    points = [...prices, ...parseNpaIndicatorRows(await readSheetRows(indicatorBytes, 'Media Publication', 'NPA'))];
+    const listing = discoverNpaWorkbook(await read(NPA_DOCUMENTS_URL, 'json', undefined, 20000));
+    const previous = await baseline();
+    const readFloors = async () => {
+      const urls = [];
+      const parsed = parseNpaPriceFloors(await read(NPA_INDUSTRY_DATA_URL, 'text', undefined, undefined, undefined, undefined, urls), nowMs);
+      return { ...parsed, urls };
+    };
+    if (npaListingRegresses(listing.day, previous)) {
+      const floors = await readFloors();
+      downloaded.push(...floors.urls);
+      if (!floors.current) throw new Error(`NPA listing of ${listing.day} is older than the saved prices and no price floor in effect is listed`);
+      // Keep the newer saved prices, each with its own date, after the floors now in effect.
+      console.warn(`NPA listing of ${listing.day} is older than the saved prices; keeping those`);
+      points = [...floors.points, ...previous.observations.filter(p => p.metric !== 'fuel.price_floor')];
+      carriedUrls = previous.dataUrls ?? [];
+    } else {
+      // Beside a usable listing the floors are extra: they may fail, and they
+      // load alongside the workbook, with less time, so they cannot delay it.
+      const { raceFetchDeadline } = await import('./_seed-utils.mjs');
+      const [workbook, floors] = await Promise.all([
+        read(listing.url, 'bytes', undefined, 55000),
+        raceFetchDeadline(readFloors(), 40000, 'NPA price floors').catch(err => {
+          console.warn(`NPA price floors skipped: ${err?.message || err}`);
+          return { points: [], urls: [] };
+        }),
+      ]);
+      // The last link is the feed's main one, so the workbook stays there.
+      downloaded.unshift(...floors.urls);
+      // The workbook keeps one sheet per day with the newest first; only that
+      // sheet is read, and it must be the day the upload is named for.
+      const prices = parseNpaExPumpRows(await readFirstSheetRows(workbook, 'NPA'));
+      if (prices[0].period !== listing.day) throw new Error('NPA listing sheet does not match its upload day');
+      points = [...prices, ...floors.points];
+    }
   }
   if (id === 'sonabhy') {
     const state = await read(discoverSonabhyState(await read(SONABHY_PAGE_URL)));
@@ -438,16 +544,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     for (const request of OIL111_REQUESTS) points.push(...parseOil111Survey(await read(request.url, 'json', request.form), request, nowMs));
   }
   if (id === 'ems') {
-    // Today's operational hours, plus the newest consolidated day (about two
-    // days later) so the hours after local midnight still have a series.
-    const today = localDay(nowMs);
-    const live = parseEmsLive(emsJson(await read(emsLiveUrl(today))), today);
-    let realised = [];
-    for (let back = 1; back <= 3 && !realised.length; back++) {
-      const day = previousDay(today, back);
-      realised = parseEmsRealised(emsJson(await read(emsRealisedUrl(day))), day);
-    }
-    points = [...live, ...realised];
+    ({ points, failedPart } = await readEmsLoad({ read, baseline, nowMs }));
   }
   if (id === 'nosbih') {
     const today = localDay(nowMs);
@@ -479,15 +576,16 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   if (id === 'anre') {
     // The results page and the workbook both refuse a non-browser User-Agent.
     const page = await read(ANRE_RESULTS_URL, 'text', undefined, undefined, 2_000_000, ANRE_FETCH_HEADERS);
-    const workbook = discoverAnreWorkbook(page);
+    const workbook = discoverAnreWorkbook(page, nowMs);
     const rows = await readSheetRows(await read(workbook.url, 'bytes', undefined, undefined, 5_000_000, ANRE_FETCH_HEADERS), ANRE_PREFECTURE_SHEET, 'ANRE');
     points = parseAnrePrices(rows, workbook.day, nowMs);
-    const previous = readSnapshot ? await readSnapshot() : await readAnreBaseline();
+    const previous = await baseline();
     assertAnreSurveyCurrent(points, previous, nowMs, feed.maxContentAgeMin / 1440);
   }
   if (feed.publishesAhead) points = inEffect(points, nowMs, feed.utcOffsetMin);
   const snapshot = buildFeedSnapshot(id, points, downloaded.at(-1), nowMs);
-  return { ...snapshot, dataUrls: downloaded };
+  const dataUrls = carriedUrls.length ? [...new Set([...carriedUrls, ...downloaded])] : downloaded;
+  return { ...snapshot, dataUrls, ...(failedPart ? { _failedPart: failedPart } : {}) };
 }
 
 // Health reads a future newestItemAt as stale content. Date periods start at

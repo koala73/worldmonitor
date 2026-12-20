@@ -247,6 +247,26 @@ describe('geolocation off the readiness path (#7778)', () => {
     assert.equal(await userLocation.resolvePreciseUserCoordinates(5000), null);
   });
 
+  it('an off-globe fix, live or cached, never becomes the startup recenter point', async () => {
+    // A spoofed fix with latitude and longitude swapped puts latitude outside ±90,
+    // which maplibre rejects when App.ts recenters the mobile map on it.
+    installFixture({ permissionState: 'granted', position: { lat: -96.8, lon: 32.78 }, timezone: 'UTC' });
+    userLocation.__resetSharedPositionRequestForTests();
+    assert.equal(await userLocation.resolvePreciseUserCoordinates(5000), null);
+    assert.equal(sessionStorage.getItem('wm-geo-coords'), null, 'off-globe fix is not cached');
+
+    // A bad entry already in sessionStorage is skipped and a fresh fix is taken.
+    const calls = installFixture({
+      permissionState: 'granted',
+      position: { lat: 40.7, lon: -74 },
+      cachedCoords: { lat: -96.8, lon: 32.78 },
+      timezone: 'UTC',
+    });
+    userLocation.__resetSharedPositionRequestForTests();
+    assert.deepEqual(await userLocation.resolvePreciseUserCoordinates(5000), { lat: 40.7, lon: -74 });
+    assert.equal(calls.getPositionCalls(), 1);
+  });
+
   it('denied / prompt / missing geolocation / rejecting permissions API never prompt and fall back', async () => {
     for (const permissionState of ['denied', 'prompt', 'missing-geolocation', 'missing-api', 'rejecting-api'] as const) {
       installFixture({ permissionState, timezone: 'Europe/Berlin' });

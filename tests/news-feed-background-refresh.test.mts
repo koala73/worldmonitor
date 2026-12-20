@@ -702,6 +702,119 @@ describe('deadline-aborted fetches', () => {
   });
 });
 
+describe('feeds that hang (#12757)', () => {
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const aborted = (signal: AbortSignal | null | undefined) => new Promise<Response>((_, reject) => {
+    signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')), { once: true });
+  });
+
+  /** Lets one fetch of FEED run out its legs' own 8 s timers, then expires the cached failure. */
+  async function hangOnce(t: { mock: typeof import('node:test').mock }, direct: (signal: AbortSignal | null | undefined) => Promise<Response>) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    redis = createRedisFetch({});
+    upstreamCalls = [];
+    let waiting = 0;
+    let answer: (signal: AbortSignal | null | undefined) => Promise<Response> = direct;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      if (url.host === 'redis.example') return redis.fetchImpl(input, init);
+      waiting += 1;
+      if (url.host === 'relay.example') return aborted(init?.signal);
+      upstreamCalls.push(new Headers(init?.headers));
+      return answer(init?.signal);
+    }) as typeof fetch;
+    const first = fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    const legs = process.env.WS_RELAY_URL ? 2 : 1;
+    while (waiting < legs) {
+      await tick();
+      if (waiting > 0 && waiting < legs) t.mock.timers.tick(8_000);
+    }
+    t.mock.timers.tick(8_000);
+    assert.equal((await first).items.length, 0);
+    redis.redis.delete(KEY);
+    upstreamCalls = [];
+    return { answerWith: (next: typeof answer) => { answer = next; } };
+  }
+
+  async function settledWithin(promise: Promise<unknown>) {
+    let settled = false;
+    void promise.then(() => { settled = true; });
+    for (let i = 0; i < 200 && !settled; i += 1) await tick();
+    return settled;
+  }
+
+  it('does not hold the next digest build on a feed that hung, and serves it again once it answers', async (t) => {
+    const { answerWith } = await hangOnce(t as never, aborted);
+    let respond!: (response: Response) => void;
+    answerWith(() => new Promise<Response>((resolve) => { respond = resolve; }));
+
+    const build = fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    assert.equal(await settledWithin(build), true, 'the build must not wait on the feed');
+    const skipped = await build;
+    assert.equal(skipped.items.length, 0);
+    assert.equal(skipped.attempt?.negativeCache, true);
+    for (let i = 0; i < 200 && upstreamCalls.length < 1; i += 1) await tick();
+    assert.equal(upstreamCalls.length, 1, 'the feed is checked again in the background');
+
+    respond(new Response(rss(['Back again']), { status: 200 }));
+    await __testing__.settleFeedProbes();
+    const next = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    assert.equal(next.items[0]?.title, 'Back again');
+  });
+
+  it('does not hold the next digest build when the relay is the leg that hung', async (t) => {
+    process.env.WS_RELAY_URL = 'https://relay.example';
+    const { answerWith } = await hangOnce(t as never, async () => new Response(null, { status: 403 }));
+    answerWith(async () => new Response(rss(['Back again']), { status: 200 }));
+    const build = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    assert.equal(build.items.length, 0, 'the build leaves the feed to the background check');
+    await __testing__.settleFeedProbes();
+    assert.equal(cachedEntry().items[0]?.title, 'Back again');
+  });
+
+  it('does not hold the build on a hung depth feed', async (t) => {
+    const { answerWith } = await hangOnce(t as never, aborted);
+    const entry = { category: 'world', attemptId: 'world:0', feed: { name: FEED.name, url: 'https://feeds.example.org/head.xml', depthUrl: FEED.url } };
+    let respond!: (response: Response) => void;
+    answerWith(() => new Promise<Response>((resolve) => { respond = resolve; }));
+    const warming = __testing__.warmDepthFeeds([entry], VARIANT, new AbortController().signal);
+    assert.equal(await settledWithin(warming), true, 'depth warming must not wait on the feed');
+    for (let i = 0; i < 200 && upstreamCalls.length < 1; i += 1) await tick();
+    respond(new Response(rss(['Back again']), { status: 200 }));
+  });
+
+  it('forgets the hang before a healthy parse stored during it expires', async (t) => {
+    const { answerWith } = await hangOnce(t as never, aborted);
+    const [marker] = [...redis.redis.keys()].filter((key) => key.startsWith('rss:feed-hung:'));
+    answerWith(async () => new Response(rss(['Fetched by another build']), { status: 200 }));
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    // A hang lasts at most 16 s, so the marker is written at most that long after the healthy parse.
+    assert.ok(redis.expires.get(marker!)! + 16 < redis.expires.get(KEY)!, 'a build must not skip a feed whose healthy parse just expired');
+  });
+
+  it('fetches a feed that failed quickly again in the next build', async () => {
+    install(() => new Response(null, { status: 503 }));
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    redis.redis.delete(KEY);
+    install2xx();
+    const next = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    assert.equal(next.items[0]?.title, 'Recovered');
+  });
+
+  it('fetches a hung feed directly for a reader that asked only for that feed', async (t) => {
+    const { answerWith } = await hangOnce(t as never, aborted);
+    answerWith(async () => new Response(rss(['Back again']), { status: 200 }));
+    const read = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    assert.equal(read.items[0]?.title, 'Back again');
+  });
+
+  function install2xx() {
+    const { fetchImpl } = redis;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      (String(input).startsWith('https://redis.example') ? fetchImpl(input, init) : new Response(rss(['Recovered'])))) as typeof fetch;
+  }
+});
+
 describe('background refresh slots (#12439)', () => {
   const { withRefreshSlot, FEED_REFRESH_CONCURRENCY } = __testing__;
   const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -711,6 +824,12 @@ describe('background refresh slots (#12439)', () => {
     const running = Array.from({ length: FEED_REFRESH_CONCURRENCY }, () =>
       withRefreshSlot(() => new Promise<void>((resolve) => releases.push(resolve))));
     return { releases, running };
+  }
+
+  // Slots belong to a request: this fills the slots of the request that owns ctx.
+  async function fillRequestSlots(ctx: object) {
+    return runWithUsageScope({ ctx, requestId: 'fill', customerId: null, route: 'digest', tier: 0 } as never,
+      async () => fillSlots());
   }
 
   it('serves overlapping builds without registering a second queued refresh and allows retry after failure', async t => {
@@ -747,6 +866,77 @@ describe('background refresh slots (#12439)', () => {
     assert.deepEqual(await Promise.all(retry), ['locked']);
   });
 
+  it('starts a stale feed refresh while its digest is still being built', async () => {
+    // Production workers pause once their last response is sent (#12691), so
+    // a refresh held back until then can sit unrun until the 300 s limit.
+    install(() => new Response(rss(['Fresh story'])));
+    seed(await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 }));
+    const tasks: Promise<unknown>[] = [];
+    const ctx = new DigestLifecycle({ waitUntil(p) { tasks.push(p); } });
+    await runWithUsageScope({ ctx, requestId: ctx.lifecycleId, customerId: null, route: 'digest', tier: 0 },
+      () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
+    try {
+      assert.deepEqual(await Promise.all(tasks), ['updated']);
+      assert.equal(cachedEntry().items[0]?.title, 'Fresh story');
+    } finally {
+      ctx.finish(200);
+    }
+  });
+
+  for (const rollback of [0, 10_000]) {
+    it(`keeps one queue deadline across the gateway finishing with a ${rollback} ms clock rollback`, async t => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      let now = Date.now();
+      t.mock.method(Date, 'now', () => now);
+      install(() => new Response(null, { status: 503 }));
+      seed(await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 }));
+      const tasks: Promise<unknown>[] = [];
+      const ctx = new DigestLifecycle({ waitUntil(p) { tasks.push(p); } });
+      const { releases, running } = await fillRequestSlots(ctx);
+      try {
+        await runWithUsageScope({ ctx, requestId: ctx.lifecycleId, customerId: null, route: 'digest', tier: 0 },
+          () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
+        assert.equal(tasks.length, 1);
+        let settled = false;
+        void tasks[0]!.then(() => { settled = true; });
+        t.mock.timers.tick(40_000);
+        now += 40_000 - rollback;
+        ctx.finish(200);
+        await tick();
+        now += 19_999;
+        t.mock.timers.tick(19_999);
+        await tick();
+        assert.equal(settled, false);
+        now += 1;
+        t.mock.timers.tick(1);
+        await tick();
+        assert.equal(settled, true);
+        assert.equal(await tasks[0], undefined);
+      } finally {
+        for (const release of releases) release();
+        await Promise.all([...running, ...tasks]);
+      }
+      assert.equal(redis.redis.has(`rss:feed-refresh-lock:v1:${VARIANT}:${FEED.url}`), false);
+      assert.equal(upstreamCalls.length, 0);
+    });
+  }
+
+  it('rejects a late slot handoff when the wall clock rolls back and the timer is delayed', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let wall = Date.now();
+    let elapsed = 0;
+    t.mock.method(Date, 'now', () => wall);
+    t.mock.method(performance, 'now', () => elapsed);
+    let ran = false;
+    const { releases, running } = fillSlots();
+    const refresh = withRefreshSlot(async () => { ran = true; }, 60_000);
+    elapsed += 60_001;
+    wall += 50_001;
+    for (const release of releases) release();
+    await Promise.all([...running, refresh]);
+    assert.equal(ran, false);
+  });
+
   it('keeps the replacement registered when a delayed queue timeout settles the old refresh', async t => {
     let now = Date.now();
     t.mock.method(Date, 'now', () => now);
@@ -757,7 +947,7 @@ describe('background refresh slots (#12439)', () => {
     const ctx = { waitUntil(p: Promise<unknown>) { tasks.push(p); } };
     const build = () => runWithUsageScope({ ctx, requestId: 'test', customerId: null, route: 'digest', tier: 0 },
       () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
-    const { releases, running } = fillSlots();
+    const { releases, running } = await fillRequestSlots(ctx);
     try {
       await build();
       now += 60_001;
@@ -791,6 +981,42 @@ describe('background refresh slots (#12439)', () => {
   });
 
   for (const leg of ['direct', 'relay']) {
+    it('releases the slot when ' + leg + ' headers ignore abort and discards a late response', async t => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      install(() => new Response(null, { status: 503 }));
+      if (leg === 'relay') process.env.WS_RELAY_URL = 'https://relay.example';
+      const origin = globalThis.fetch;
+      const late = Promise.withResolvers<Response>();
+      let signal: AbortSignal | null | undefined;
+      globalThis.fetch = async (input, init) => {
+        if (leg === 'direct' ? String(input) === FEED.url : String(input).startsWith('https://relay.example/')) {
+          signal = init?.signal;
+          return late.promise;
+        }
+        return origin(input, init);
+      };
+      const entry = await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 });
+      seed(entry);
+      const outcome: unknown[] = [];
+      const refresh = withRefreshSlot(() => refreshFeedCache(FEED, VARIANT, entry))
+        .then(result => outcome.push(result));
+      const response = new Response(rss(['Late story']));
+      try {
+        await tick();
+        assert.equal(signal?.aborted, false);
+        t.mock.timers.tick(8_000);
+        await tick();
+        assert.equal(signal?.aborted, true);
+        assert.deepEqual(outcome, ['failed']);
+      } finally {
+        late.resolve(response);
+        await refresh;
+        await tick();
+      }
+      assert.equal(response.bodyUsed, true, 'cancel the late body');
+      assert.equal(cachedEntry().items[0]?.title, 'Healthy story');
+    });
+
     it('frees the slot when the ' + leg + ' response body ignores fetch abort', async t => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       let cancelled = false;
@@ -837,6 +1063,159 @@ describe('background refresh slots (#12439)', () => {
       }
     });
   }
+
+  it('runs a second request\'s refresh while another request on the worker holds every slot', async () => {
+    // Production: a request whose refreshes all waited behind another
+    // request's slots had no work of its own in flight when its response was
+    // sent. The worker then paused and both requests ran into the 300 s limit.
+    const scope = () => ({ ctx: new DigestLifecycle({ waitUntil() {} }), requestId: 'r', customerId: null, route: 'digest', tier: 0 });
+    const first = scope();
+    const { releases, running } = await fillRequestSlots(first.ctx);
+    let started = 0;
+    const second = runWithUsageScope(scope(), () => withRefreshSlot(async () => { started += 1; }));
+    try {
+      await tick();
+      assert.equal(started, 1);
+      // The first request is still bound by its own cap.
+      let queued = 0;
+      const extra = runWithUsageScope(first, () => withRefreshSlot(async () => { queued += 1; }));
+      await tick();
+      assert.equal(queued, 0);
+      releases.shift()!();
+      await extra;
+      assert.equal(queued, 1);
+    } finally {
+      for (const release of releases) release();
+      await Promise.all([...running, second]);
+    }
+  });
+
+  describe('while a digest is being built (#12439)', () => {
+    const { withDigestBuild, FEED_REFRESH_BUILD_CONCURRENCY } = __testing__;
+
+    function schedule(count: number) {
+      const releases: Array<() => void> = [];
+      const tasks = Array.from({ length: count }, () =>
+        withRefreshSlot(() => new Promise<void>((resolve) => releases.push(resolve))));
+      const settle = async () => {
+        // Each release can hand its slot to a waiter, which then registers its own release.
+        for (let done = 0; done < count; done++) {
+          while (releases.length === 0) await tick();
+          releases.shift()!();
+        }
+        await Promise.all(tasks);
+      };
+      return { started: () => releases.length, settle };
+    }
+
+    it('starts only a few refreshes during the build and the rest as soon as it ends', async () => {
+      // A build that started 20 refreshes at once spent twice as long in its
+      // own stages and ran out of time for story adoption in half its runs.
+      let duringBuild = -1;
+      let batch!: ReturnType<typeof schedule>;
+      await withDigestBuild(async () => {
+        batch = schedule(FEED_REFRESH_CONCURRENCY + 5);
+        await tick();
+        duringBuild = batch.started();
+      });
+      try {
+        // Not zero: a worker pauses once its response is sent (#12691), so
+        // refresh I/O must already be under way before the build returns.
+        assert.equal(duringBuild, FEED_REFRESH_BUILD_CONCURRENCY);
+        // Without waiting for any running refresh to finish.
+        assert.equal(batch.started(), FEED_REFRESH_CONCURRENCY);
+      } finally {
+        await batch.settle();
+      }
+    });
+
+    it('does not hand a finished slot to a waiter while the build is over its cap', async () => {
+      const { releases, running } = fillSlots();
+      let started = 0;
+      let release!: () => void;
+      const build = withDigestBuild(() => new Promise<void>((resolve) => { release = resolve; }));
+      const queued = withRefreshSlot(async () => { started += 1; });
+      try {
+        // Each finished refresh used to hand its slot to the waiter at once.
+        while (releases.length > FEED_REFRESH_BUILD_CONCURRENCY) {
+          releases.shift()!();
+          await tick();
+          assert.equal(started, 0, `${releases.length} refreshes still running`);
+        }
+        releases.shift()!();
+        await tick();
+        assert.equal(started, 1);
+      } finally {
+        for (const rest of releases) rest();
+        release();
+        await Promise.all([...running, build, queued]);
+      }
+    });
+
+    it('keeps the build cap until the last overlapping build ends', async () => {
+      let releaseFirst!: () => void;
+      let releaseSecond!: () => void;
+      const first = withDigestBuild(() => new Promise<void>((resolve) => { releaseFirst = resolve; }));
+      const second = withDigestBuild(() => new Promise<void>((resolve) => { releaseSecond = resolve; }));
+      const batch = schedule(FEED_REFRESH_CONCURRENCY);
+      try {
+        releaseFirst();
+        await first;
+        await tick();
+        assert.equal(batch.started(), FEED_REFRESH_BUILD_CONCURRENCY);
+        releaseSecond();
+        await second;
+        assert.equal(batch.started(), FEED_REFRESH_CONCURRENCY);
+      } finally {
+        releaseFirst();
+        releaseSecond();
+        await Promise.all([first, second]);
+        await batch.settle();
+      }
+    });
+
+    it('holds another request on the worker to the build cap without waking its waiters', async () => {
+      const scope = (ctx: object) => ({ ctx, requestId: 'r', customerId: null, route: 'digest', tier: 0 }) as never;
+      const draining = new DigestLifecycle({ waitUntil() {} });
+      const { releases, running } = await fillRequestSlots(draining);
+      let started = 0;
+      const queued = Array.from({ length: 2 }, () =>
+        runWithUsageScope(scope(draining), () => withRefreshSlot(async () => { started += 1; })));
+      let endBuild!: () => void;
+      const build = runWithUsageScope(scope(new DigestLifecycle({ waitUntil() {} })),
+        () => withDigestBuild(() => new Promise<void>((resolve) => { endBuild = resolve; })));
+      try {
+        await tick();
+        while (releases.length > FEED_REFRESH_BUILD_CONCURRENCY) {
+          releases.shift()!();
+          await tick();
+          assert.equal(started, 0, `${releases.length} refreshes still running beside the build`);
+        }
+        endBuild();
+        await build;
+        await tick();
+        // The build ending must not reach into the other request's queue.
+        assert.equal(started, 0);
+        releases.shift()!();
+        await Promise.all(queued);
+        assert.equal(started, 2);
+      } finally {
+        endBuild();
+        for (const release of releases) release();
+        await Promise.all([...running, ...queued, build]);
+      }
+    });
+
+    it('lifts the cap when the build throws', async () => {
+      await assert.rejects(withDigestBuild(async () => { throw new Error('build failed'); }), /build failed/);
+      const batch = schedule(FEED_REFRESH_CONCURRENCY);
+      try {
+        assert.equal(batch.started(), FEED_REFRESH_CONCURRENCY);
+      } finally {
+        await batch.settle();
+      }
+    });
+  });
 
   it('drops a queued task that waited past its budget, without running it', async () => {
     const { releases, running } = fillSlots();

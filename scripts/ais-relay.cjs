@@ -46,7 +46,6 @@ const OPENSKY_ACCOUNT_FINGERPRINT = openSkyAccountFingerprint(process.env.OPENSK
 const OPENSKY_COOLDOWN_KEY = cooldownKeyForAccount(OPENSKY_ACCOUNT_FINGERPRINT);
 const {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } = require('./lib/llm-model-policy.cjs');
 const xNewsAccounts = require('./lib/x-news-accounts.cjs');
@@ -1476,17 +1475,34 @@ function sendCompressed(req, res, statusCode, headers, body) {
   }
 }
 
-// Pre-compressed response: serve cached gzip/brotli buffer directly (zero CPU per request)
+// Pre-compressed response: serve cached gzip/brotli buffer directly (zero CPU per request).
+// While async pre-compression is still in flight, fall back to async sendCompressed()
+// so clients that require br/gzip (e.g. `Accept-Encoding: gzip, identity;q=0`) still
+// receive a negotiated encoding instead of raw identity JSON.
 function sendPreGzipped(req, res, statusCode, headers, rawBody, gzippedBody, brotliBody) {
   if (res.headersSent || res.writableEnded) return;
   const ae = req.headers['accept-encoding'] || '';
-  if (_acceptsEncoding(ae, 'br') && brotliBody) {
-    safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'br', 'Vary': _varyHeader(res) }, brotliBody);
-  } else if (_acceptsEncoding(ae, 'gzip') && gzippedBody) {
-    safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'gzip', 'Vary': _varyHeader(res) }, gzippedBody);
-  } else {
-    safeEnd(res, statusCode, headers, rawBody);
+  if (_acceptsEncoding(ae, 'br')) {
+    if (brotliBody) {
+      safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'br', 'Vary': _varyHeader(res) }, brotliBody);
+      return;
+    }
+    if (gzippedBody && _acceptsEncoding(ae, 'gzip')) {
+      safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'gzip', 'Vary': _varyHeader(res) }, gzippedBody);
+      return;
+    }
+    sendCompressed(req, res, statusCode, headers, rawBody);
+    return;
   }
+  if (_acceptsEncoding(ae, 'gzip')) {
+    if (gzippedBody) {
+      safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'gzip', 'Vary': _varyHeader(res) }, gzippedBody);
+      return;
+    }
+    sendCompressed(req, res, statusCode, headers, rawBody);
+    return;
+  }
+  safeEnd(res, statusCode, headers, rawBody);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -3032,7 +3048,9 @@ function orefPreSerializeResponses() {
     timestamp: ts,
     ...(orefState.lastError ? { error: orefState.lastError } : {}),
   });
-  orefState._alertsCache = { json: alertsJson, gzip: gzipSyncBuffer(alertsJson), brotli: brotliSyncBuffer(alertsJson) };
+  const alertsEntry = { json: alertsJson, gzip: null, brotli: null };
+  orefState._alertsCache = alertsEntry;
+  precompressCacheEntryAsync(alertsEntry, alertsJson);
 
   const historyJson = JSON.stringify({
     configured: SIREN_ALERTS_ENABLED,
@@ -3041,7 +3059,9 @@ function orefPreSerializeResponses() {
     totalHistoryCount: orefState.totalHistoryCount,
     timestamp: ts,
   });
-  orefState._historyCache = { json: historyJson, gzip: gzipSyncBuffer(historyJson), brotli: brotliSyncBuffer(historyJson) };
+  const historyEntry = { json: historyJson, gzip: null, brotli: null };
+  orefState._historyCache = historyEntry;
+  precompressCacheEntryAsync(historyEntry, historyJson);
 }
 
 async function orefBootstrapHistoryFromUpstream() {
@@ -5924,15 +5944,6 @@ const CLASSIFY_LLM_PROVIDERS = [
     // Pinned to that evidence by tests/classify-alert-label-precision.test.mjs;
     // re-measure with scripts/eval-classify-labels.mjs before changing either.
     model: 'deepseek/deepseek-v4.1-flash',
-    headers: (key) => ({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://worldmonitor.app', 'X-Title': 'World Monitor', 'User-Agent': CHROME_UA }),
-    extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
-    timeout: 30000,
-  },
-  {
-    name: 'openrouter-free',
-    envKey: 'OPENROUTER_API_KEY',
-    apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    model: OPENROUTER_FREE_PRIMARY_MODEL,
     headers: (key) => ({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://worldmonitor.app', 'X-Title': 'World Monitor', 'User-Agent': CHROME_UA }),
     extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
     timeout: 30000,
@@ -10519,9 +10530,12 @@ async function seedPizzint() {
     // A BestTime row the scorer would call no live signal must not displace them.
     const besttimeLive = besttime?.locations.some(l => !pizzintNoLiveSignal(l));
     const fallback = besttimeLive || !hasFreshClosed ? besttime : null;
-    // The heartbeat needs every polled provider to have answered cleanly; a BestTime
-    // that answered no venue at all returns null.
-    const answered = primaryAnswered && (!besttimeKey || besttime?.answered === true);
+    // The heartbeat needs the source the poll relied on to have answered cleanly:
+    // BestTime when it was asked (every venue answered; one that answered none
+    // returns null), else PizzINT. PizzINT's own failure does not withhold it,
+    // since pizzint.watch has answered 402 DEPLOYMENT_DISABLED since 2026-12-19
+    // (#12711) and BestTime alone covers the venues.
+    const answered = besttimeKey ? besttime?.answered === true : primaryAnswered;
 
     const locations = fallback?.locations || raw.data.map((d) => ({
       placeId: d.place_id || '',
@@ -10766,6 +10780,18 @@ function startDodoPriceSeedLoop() {
 }
 
 
+const BROTLI_CACHE_OPTIONS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } };
+
+function precompressCacheEntryAsync(entry, body) {
+  const buf = typeof body === 'string' ? Buffer.from(body) : body;
+  zlib.gzip(buf, (err, compressed) => {
+    if (!err) entry.gzip = compressed;
+  });
+  zlib.brotliCompress(buf, BROTLI_CACHE_OPTIONS, (err, compressed) => {
+    if (!err) entry.brotli = compressed;
+  });
+}
+
 function gzipSyncBuffer(body) {
   try {
     return zlib.gzipSync(typeof body === 'string' ? Buffer.from(body) : body);
@@ -10778,7 +10804,7 @@ function brotliSyncBuffer(body) {
   try {
     return zlib.brotliCompressSync(
       typeof body === 'string' ? Buffer.from(body) : body,
-      { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }
+      BROTLI_CACHE_OPTIONS
     );
   } catch {
     return null;
@@ -12685,24 +12711,28 @@ function touchCacheEntry(cache, key, entry) {
 }
 
 function cacheOpenSkyPositive(cacheKey, data) {
-  setBoundedCacheEntry(openskyResponseCache, cacheKey, {
+  const entry = {
     data,
-    gzip: gzipSyncBuffer(data),
-    brotli: brotliSyncBuffer(data),
+    gzip: null,
+    brotli: null,
     timestamp: Date.now(),
-  }, OPENSKY_CACHE_MAX_ENTRIES);
+  };
+  setBoundedCacheEntry(openskyResponseCache, cacheKey, entry, OPENSKY_CACHE_MAX_ENTRIES);
+  precompressCacheEntryAsync(entry, data);
 }
 
 function cacheOpenSkyNegative(cacheKey, status) {
   const now = Date.now();
   const body = JSON.stringify({ states: [], time: now });
-  setBoundedCacheEntry(openskyNegativeCache, cacheKey, {
+  const entry = {
     status,
     timestamp: now,
     body,
-    gzip: gzipSyncBuffer(body),
-    brotli: brotliSyncBuffer(body),
-  }, OPENSKY_NEGATIVE_CACHE_MAX_ENTRIES);
+    gzip: null,
+    brotli: null,
+  };
+  setBoundedCacheEntry(openskyNegativeCache, cacheKey, entry, OPENSKY_NEGATIVE_CACHE_MAX_ENTRIES);
+  precompressCacheEntryAsync(entry, body);
 }
 
 function quantizeCoordinate(value) {

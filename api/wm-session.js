@@ -57,10 +57,12 @@ function readCookie(req, name) {
   for (const part of raw.split(';')) {
     const trimmed = part.trim();
     if (!trimmed.startsWith(prefix)) continue;
+    const rawValue = trimmed.slice(prefix.length);
+    if (!rawValue.includes('%')) return rawValue;
     try {
-      return decodeURIComponent(trimmed.slice(prefix.length));
+      return decodeURIComponent(rawValue);
     } catch {
-      return trimmed.slice(prefix.length);
+      return rawValue;
     }
   }
   return '';

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-18",
   "rules": {
     "minFreezeDays": 14,
     "maxMonthlySeoCommits": 15,
@@ -10,14 +10,14 @@
     {
       "id": "exp-2026-11-homepage-freeze",
       "family": "homepage",
-      "status": "active",
+      "status": "completed",
       "shippedAt": "2026-11-17",
       "freezeUntil": "2026-12-14",
       "hypothesis": "Holding welcome.html and / metadata frozen until 2026-12-14 isolates the late-November Google non-brand drop (core-update rollout volatility vs. #10918 snippet change) and keeps forward predictions P1-P3 testable.",
       "controlFamily": "tools",
       "primaryMetric": "gsc_nonbrand_clicks_per_day",
       "passCriteria": "P1: /tools/ + /crises/ >= 150 clicks/day (12-01..12-14); P2: homepage non-brand <= 320/day (permanent) or >= 400/day (rollout recovery) with zero homepage edits.",
-      "readoutNotes": "Added 2026-12-12, after the fact (#12396). The pass criteria above are unchanged. #12372 and #12381 changed the control family on 2026-12-12: request-time titles on five /tools/ pages, two new /tools/ pages, and the /crises/ title and metrics strip. Read P1 over 2026-12-01..2026-12-11 as the primary window and report 2026-12-01..2026-12-14 next to it."
+      "readoutNotes": "Added 2026-12-12, after the fact (#12396). The pass criteria above are unchanged. #12372 and #12381 changed the control family on 2026-12-12: request-time titles on five /tools/ pages, two new /tools/ pages, and the /crises/ title and metrics strip. Read P1 over 2026-12-01..2026-12-11 as the primary window and report 2026-12-01..2026-12-14 next to it. Final readout 2026-12-18 via OpenSEO MCP `get_search_console_performance` (`dataState: 'final'`, confirmed all 14 dates 2026-12-01..2026-12-14 present via `dimensions: ['date']`; P1 queried with `dimensions: ['page']` + `page contains` `/tools/`, `/crises/`, `/monitor-the-situation/`; P2 queried with `dimensions: ['brandedClassification']` and `dimensions: ['query']` on `page equals https://www.worldmonitor.app/`): P1 PASS on both windows — primary 2026-12-01..2026-12-11 (11d): /tools/ 1,659 (150.8/day) + /crises/ 640 (58.2/day) = 2,299 clicks = 209.0/day (non-brand 208.2/day; 229.5/day incl. /monitor-the-situation/); full 2026-12-01..2026-12-14 (14d): /tools/ 2,072 (148.0/day) + /crises/ 816 (58.3/day) = 2,888 clicks = 206.3/day (non-brand 205.5/day; 227.4/day incl. /monitor-the-situation/). P2 lands in the <= 320/day (permanent / no rollout recovery) band under both brand-split methods — Google brandedClassification (includes anonymized queries): exact https://www.worldmonitor.app/ 14d = 3,282 non-brand clicks (234.4/day; 11d primary 249.1/day; pre-#10918 2026-11-01..2026-11-16 was 6,741 = 421.3/day, -44.4%), full homepage family incl. localized landings 14d = 3,678 (262.7/day; 11d 278.8/day); BRAND_QUERY_PATTERN cross-check on exact / query rows (matching scripts/seo-gsc-collect.mjs, omits anonymized queries): 14d = 1,760 non-brand clicks (125.7/day across 2,960 rows; 11d = 1,509 = 137.2/day across 2,619 rows; pre-#10918 = 3,270 = 204.4/day across 2,335 rows, -38.5%), consistent with committed gsc/2026-12-15.json 28d homepage family non-brand 3,933 (140.5/day). Head audit: zero <title> or <meta name=\"description\"> edits on pro-test/welcome.html during 2026-11-17..2026-12-14 (non-head chrome, schema sameAs, and weekly pulse refreshes landed separately). Verdict: homepage non-brand drop did not self-recover by 2026-12-14 while /tools/ + /crises/ held >200 clicks/day; freeze closed."
     },
     {
       "id": "exp-2026-12-audience-25-blog-pillars",

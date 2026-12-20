@@ -1,6 +1,9 @@
 import './bootstrap/abort-signal-fallbacks';
 import './bootstrap/dom-fallbacks';
+import './bootstrap/first-touch-page';
 import { createRequestTimeoutSignal } from '@/services/timeout-signal';
+import { SITE_DATA_BLOCKED_MESSAGE } from '../shared/clerk-umd-loader';
+import { classifyAuthUnavailableThrown } from '../shared/checkout-unavailable-telemetry';
 /**
  * Apex `/mcp-grant` page bootstrap.
  *
@@ -31,11 +34,13 @@ import {
   getCurrentClerkUser,
   isClerkSignInOpen,
   openSignIn,
+  openSignUp,
   subscribeClerk,
 } from '@/services/clerk';
 import {
   classifyGrantDenial,
   describeGrantDelay,
+  grantArrivalOpensSignUp,
   grantClientDisplay,
   retryableGrantDelayMs,
   routeGrantContextDenial,
@@ -220,6 +225,11 @@ function showSignInView(message: string | null): void {
  * view through `reactToAuth` first, which is what tells the two apart.
  */
 function promptSignIn(): void {
+  // Only the first, automatic open for a visitor who arrived signed out
+  // honours prompt=create. The Sign in button after a dismissal, and a 401
+  // re-prompt for someone already seen signed in, open sign-in: they have an
+  // account.
+  const signUp = !signInPrompted && !sawSignedInUser && grantArrivalOpensSignUp(window.location.search);
   signInPrompted = true;
   stopSignInWatch();
   showSignInView(null);
@@ -233,7 +243,8 @@ function promptSignIn(): void {
     },
   });
   signInWatch = watch;
-  openSignIn();
+  if (signUp) openSignUp();
+  else openSignIn();
 }
 
 const PAID_SCOPE_ITEMS = [
@@ -706,14 +717,21 @@ async function bootstrap(): Promise<void> {
     return;
   }
   show('keyAlt');
+  await startGrantSignIn(nonce);
+}
 
+async function startGrantSignIn(nonce: string): Promise<void> {
   try {
     await initClerk();
-  } catch {
-    showErrorView('Sign-in is unavailable. Please try again later.', 'Sign-in unavailable');
-    // Only sign-in is down; the authorization request itself is still valid,
-    // so the API-key form (served by api.worldmonitor.app, no Clerk) still works.
-    show('keyAlt');
+  } catch (error) {
+    const blocked = classifyAuthUnavailableThrown(error) === 'site_data_blocked';
+    showRetryableContextView(blocked ? SITE_DATA_BLOCKED_MESSAGE : 'Sign-in is unavailable. Please try again later.');
+    setText('errorTitle', 'Sign-in unavailable');
+    // After initialization, the same button retries only the grant context.
+    $('retryContextBtn').addEventListener('click', () => {
+      showContextLoading();
+      void startGrantSignIn(nonce);
+    }, { once: true });
     return;
   }
 

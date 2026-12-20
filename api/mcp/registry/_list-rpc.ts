@@ -144,7 +144,7 @@ export const RPC_COPY: Record<string, [string, Record<string, string>?]> = {
     { chokepoint_id: 'Canonical maritime chokepoint ID such as hormuz_strait or malacca_strait.' },
   ],
   get_signal_convergence: [
-    'Ranks one-degree cells by overlap and volume of protests, military flights, USNI fleet region centroids and USGS earthquakes over 24 hours. Alerts include location, domains and counts. With fresh inputs, an empty list means no cell met the threshold.',
+    'Ranks one-degree cells by overlap and volume of protests, military flights, USNI fleet region centroids and earthquakes over 24 hours. Alerts include location, domains and counts. With fresh inputs, an empty list means no cell met the threshold.',
     {
       lat: 'Center latitude in degrees. Requires lon and radius_km. Omit all three for global.',
       radius_km: 'Maximum great-circle distance in km from lat and lon to each cell center.',

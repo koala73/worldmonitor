@@ -11,7 +11,7 @@
 import {
   storyVector,
   cosineSimilarity,
-  clusterTexts,
+  clusterTextsAsync,
   STORY_SIMILARITY_THRESHOLD,
 } from '../../../../shared/story-identity.js';
 // #6428: corroboration counts PUBLISHERS. `item.source` is a feed label, and
@@ -78,7 +78,7 @@ export function deduplicateHeadlines(headlines) {
  * @returns {Promise<Map<T, { titleHash: string; corroborationCount: number }>>}
  */
 export async function assignStoryIdentity(items, normalizeTitle, sha256Hex) {
-  const clusters = clusterTexts(items.map((item) => item.title || ''));
+  const clusters = await clusterTextsAsync(items.map((item) => item.title || ''));
   const assignment = new Map();
   await Promise.all(clusters.map(async (indices) => {
     let canonical = null;

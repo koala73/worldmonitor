@@ -44,7 +44,7 @@ The `revenue` tab's US-Treasury feed is particularly sensitive — see the chang
 
 ### Trade-flow coverage
 
-`get-trade-flows` is served entirely from the Railway seed; it never calls WTO per request. What that seed contains is the whole supported space:
+`get-trade-flows` is served entirely from the Railway seed; it never calls WTO per request. When the WTO API is down, the seeder reads the same two indicators from WTO's [bulk download](https://stats.wto.org/) instead, which carries the same values. What that seed contains is the whole supported space:
 
 - **Reporter** — any 3-digit UN M49 code the WTO `/reporters` endpoint advertises. Empty defaults to `840` (United States).
 - **Partner** — `000` (World) only. The WTO indicators behind these rows, `ITS_MTV_AX` and `ITS_MTV_AM`, publish a World total and answer HTTP 204 for every named partner, so no bilateral pair is obtainable. Empty defaults to `000`.

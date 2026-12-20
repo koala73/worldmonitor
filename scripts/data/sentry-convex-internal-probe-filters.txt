@@ -421,6 +421,7 @@
 *Could not find public function for 'payments/checkoutRecoveryEmails:storeCheckoutRecoveryPayload'*
 *Could not find public function for 'payments/checkoutSessionLog:countCheckoutSessions'*
 *Could not find public function for 'payments/checkoutSessionLog:recordCheckoutSessionCreated'*
+*Could not find public function for 'payments/checkoutSessionLog:welcomeExperimentFunnel'*
 *Could not find public function for 'payments/passEmails:canSendPassEmail'*
 *Could not find public function for 'payments/passEmails:passReminderState'*
 *Could not find public function for 'payments/passEmails:recordPassReminderSent'*
@@ -506,6 +507,7 @@
 *Could not find public function for 'users:backfillFromClerkBatch'*
 *Could not find public function for 'users:getBriefLanguageForUser'*
 *Could not find public function for 'users:recordTermsAcceptance'*
+*Could not find public function for 'users:signupIntentFunnel'*
 *Could not find public function for 'users:syncFromClerkWebhook'*
 *Uncaught ConvexError: *"kind":"NO_UPGRADEABLE_PRO"*
 *Uncaught ConvexError: *"kind":"ALREADY_PRO_BUSINESS"*

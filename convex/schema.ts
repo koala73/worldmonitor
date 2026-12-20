@@ -1,3 +1,4 @@
+import { welcomeExperiment } from "./lib/welcomeExperiment";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { deliveryAttemptValidator, deliveryFailureValidator } from "./lib/notificationDelivery";
@@ -1404,6 +1405,8 @@ export default defineSchema({
     // OPTIONAL and not backfilled.
     signupRef: v.optional(v.string()),
     signupSource: v.optional(v.string()),
+    // Allowlisted Clerk signup context, client-reported for counts only.
+    signupIntent: v.optional(v.string()),
     // Black Friday 2026 broadcast stamps (convex/broadcast/blackFriday.ts):
     // the wave label that put this contact in a Resend segment, one pair per
     // send. Separate from proLaunchWave so the campaigns never block each other.
@@ -1903,13 +1906,17 @@ export default defineSchema({
     productId: v.string(),
     // Dodo session id; joins to a payment's `checkout_session_id`.
     sessionId: v.optional(v.string()),
+    // Monotonic evidence from a matching payment webhook. Missing means unknown.
+    paymentObserved: v.optional(v.union(v.literal("attempt"), v.literal("succeeded"))),
     checkoutChannel: v.optional(v.string()),
     attributionSource: v.optional(v.string()),
+    welcomeExperiment: v.optional(welcomeExperiment),
     anonymous: v.boolean(),
     occurredAt: v.number(),
   })
     .index("by_occurredAt", ["occurredAt"])
     .index("by_user", ["userId"])
+    .index("by_user_occurredAt", ["userId", "occurredAt"])
     .index("by_sessionId", ["sessionId"]),
 
   // Checkout recovery send ledger (#4815): one row per recovery email for one

@@ -979,6 +979,7 @@ describe('Report retention hardening regression suite', () => {
     const { fetchAndParseRss } = await import('../server/worldmonitor/news/v1/list-feed-digest.ts');
     const env = process.env;
     process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.capture.invalid', UPSTASH_REDIS_REST_TOKEN: 'test' };
+    delete process.env.RSS_FEED_COMPRESSION;
     delete process.env.LOCAL_API_MODE;
     __resetRevocationMemoForTest();
     t.after(() => { process.env = env; __resetRevocationMemoForTest(); });

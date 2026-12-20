@@ -52,8 +52,9 @@ import {
   replaceChokepointHubHead,
   replaceChokepointHubLd,
 } from './scripts/chokepoint-hub-live.mjs';
-import { firstTouchSetCookie } from './shared/acquisition-source';
-import { next } from '@vercel/functions/middleware';
+import { FIRST_TOUCH_REISSUE_PATH, firstTouchSetCookie, reissueFirstTouchSetCookie } from './shared/acquisition-source';
+import { DASHBOARD_SEARCH_HEADER } from './shared/shell-brief';
+import { next, rewrite } from '@vercel/functions/middleware';
 
 type LiveTopicPage = NonNullable<ReturnType<typeof liveTopicPageForPath>>;
 
@@ -283,20 +284,40 @@ function withSetCookie(response: Response, setCookie: string): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-// The static content pages (corpus, blog) run no capture script, and the
-// visit that reaches /pro from one of them would otherwise record /pro and
-// an internal referrer as the first touch. Page-script captures remain as
-// the fallback for desktop and self-hosted builds, which have no middleware.
 // A synchronous routing result stays synchronous.
 export default function middleware(request: Request) {
+  if (request.method === 'POST' && new URL(request.url).pathname === FIRST_TOUCH_REISSUE_PATH) {
+    return reissueFirstTouch(request);
+  }
   const response = route(request);
   return response instanceof Promise
     ? response.then((resolved) => withFirstTouch(request, resolved))
     : withFirstTouch(request, response);
 }
 
+function reissueFirstTouch(request: Request): Response {
+  const headers = new Headers({ 'cache-control': 'no-store' });
+  const setCookie = BOT_UA.test(request.headers.get('user-agent') ?? '') ? null : reissueFirstTouchSetCookie({
+    url: request.url,
+    cookieHeader: request.headers.get('cookie'),
+    now: Date.now(),
+  });
+  if (setCookie) headers.set('set-cookie', setCookie);
+  return new Response(null, { status: 204, headers });
+}
+
+/**
+ * Record the first touch on a response Cloudflare never stores: a URL with a
+ * query string, such as a campaign link. Cloudflare does not store a response
+ * that sets a cookie, and its rule (scripts/cloudflare-cache-rule.mjs) claims
+ * only URLs with no query, so every other page must leave here without one
+ * (#12752). Those pages record the visit in their own script, which also covers
+ * a page served from the cache, where this code never runs.
+ */
 function withFirstTouch(request: Request, response: Response | undefined): Response | undefined {
-  if (!isHumanPageNavigation(request, new URL(request.url))) return response;
+  const url = new URL(request.url);
+  if (!url.search) return response;
+  if (!isHumanPageNavigation(request, url)) return response;
   const setCookie = firstTouchSetCookie({
     url: request.url,
     cookieHeader: request.headers.get('cookie'),
@@ -413,6 +434,16 @@ function route(request: Request) {
     // matcher and fall through to public/404.html.
     if (!isKnownPublicPagePath(path)) {
       return originNotFoundResponse(path, request);
+    }
+
+    // The query stays out of the rewritten URL, which is the CDN cache key:
+    // every map state shares one cached page, and the app reads the query from
+    // the address bar. A header carries it for the one answer that needs it, the
+    // redirect to the static page.
+    if (path === '/dashboard' && (host === 'www.worldmonitor.app' || process.env.VERCEL_ENV === 'preview')) {
+      const headers = new Headers(request.headers);
+      headers.set(DASHBOARD_SEARCH_HEADER, url.search);
+      return rewrite(new URL('/api/dashboard-shell', url), { request: { headers } });
     }
 
     if (isLiveHtmlRequest(request, url)) {

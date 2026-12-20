@@ -10,6 +10,7 @@ import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { resolveLanguageTag } from '@/shared/language-tags';
 import { EXPLICIT_LOCALE_KEY, readQueryLanguage, stripQueryLanguage } from '@/utils/i18n-url';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
+import { markPendingTranslation } from '@/utils/pending-translation';
 import { I18N_ENGINE_KEY } from '@/utils/ui-locale';
 
 // Keep only first-paint English strings in the entry chunk. The full English
@@ -41,6 +42,8 @@ export const i18nEngine = (globalI18nStore[I18N_ENGINE_KEY] ??= createI18nEngine
 const SUPPORTED_LANGUAGE_SET = new Set<SupportedLanguage>(SUPPORTED_LANGUAGES);
 const loadedLanguages = new Set<SupportedLanguage>();
 const languageChangeGuard = new LatestRequestGuard();
+// True only while an English page runs on the shell and waits for the full text.
+let englishPending = false;
 
 // Lazy-load only the locale that's actually needed — all others stay out of the bundle.
 const localeModules = import.meta.glob<TranslationDictionary>(
@@ -92,6 +95,7 @@ async function ensureLanguageLoaded(lng: string): Promise<SupportedLanguage> {
 
   i18nEngine.addResourceBundle(normalized, translation, true, true);
   loadedLanguages.add(normalized);
+  if (normalized === 'en') englishPending = false;
   return normalized;
 }
 
@@ -180,6 +184,7 @@ export async function initI18n({ waitForFullTranslation = false }: { waitForFull
   });
 
   if (detectedLanguage === 'en') {
+    englishPending = true;
     if (waitForFullTranslation) await preloadEnglishTranslation();
     else void preloadEnglishTranslation();
   } else {
@@ -195,7 +200,8 @@ export async function initI18n({ waitForFullTranslation = false }: { waitForFull
 
 // Helper to translate
 export function t(key: string, options?: I18nTranslateOptions): string {
-  return i18nEngine.t(key, options);
+  const text = i18nEngine.t(key, options);
+  return englishPending && options && text === key ? markPendingTranslation(key, options) : text;
 }
 
 // Helper to change language. Persists to the explicit-choice key so the

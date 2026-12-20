@@ -1,12 +1,17 @@
 import { SITE_VARIANT } from '@/config/variant';
 import { safeStorageGet } from '@/utils/safe-storage';
 import { isAcceptedInsightsSnapshot } from '../../shared/insights-snapshot.js';
+import { PANELS_STORAGE_KEY, SHELL_BRIEF_PAINTED_MARK, shellBriefText } from '../../shared/shell-brief';
 import { reportFirstData } from './first-data-mark';
 import { shellHeadlinesExpected } from './shell-headlines';
 
 /**
  * Paints the server World Brief into the static boot skeleton as soon as the
- * fast bootstrap tier lands.
+ * fast bootstrap tier lands, when the page did not bring one with it.
+ *
+ * On www the HTML normally carries the brief already (api/dashboard-shell.ts),
+ * and this module only adopts it. This path covers the other hosts and a page
+ * served without a brief.
  *
  * #11588 moved World News and AI Insights into the first screen, so the first
  * panel text to paint became the LCP element. The brief is in the fast tier by
@@ -21,43 +26,6 @@ import { shellHeadlinesExpected } from './shell-headlines';
  * the original response, so hydration is unchanged.
  */
 
-const PANELS_STORAGE_KEY = 'worldmonitor-panels';
-export const SHELL_BRIEF_MAX_CHARS = 600;
-
-const FIXED_SECTION_HEADER = /^(?:SITUATION NOW|KEY RISKS|OUTLOOK|WATCH ITEMS)$/i;
-
-// Same rule as format-intel-brief.ts: "WHAT THIS MEANS FOR X" is a header only
-// in capitals, so a prose sentence that starts with those words is kept.
-function isSectionHeader(line: string): boolean {
-  const heading = line.replace(/:$/, '').trim();
-  return FIXED_SECTION_HEADER.test(heading)
-    || (/^WHAT THIS MEANS FOR \S/.test(heading) && heading === heading.toUpperCase());
-}
-
-/** Plain-text brief for the shell: no citations, emphasis markers, or section headers. */
-export function shellBriefText(raw: string): string {
-  const lines = raw
-    .split('\n')
-    .map((line) => line
-      .trim()
-      .replace(/^#{1,6}\s+/, '')
-      .replace(/\*\*/g, '')
-      .replace(/^(?:[•\-]\s*|\*\s+)/, '')
-      .trim())
-    .filter((line) => line && !isSectionHeader(line));
-  const text = lines
-    .join(' ')
-    .replace(/\s*\[E?\d+\](?:\s*\[E?\d+\])*/g, '')
-    .replace(/\s+([.,;:!?])/g, '$1')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  if (text.length <= SHELL_BRIEF_MAX_CHARS) return text;
-  const cut = text.slice(0, SHELL_BRIEF_MAX_CHARS);
-  const sentenceEnd = cut.lastIndexOf('. ');
-  if (sentenceEnd > SHELL_BRIEF_MAX_CHARS / 2) return cut.slice(0, sentenceEnd + 1);
-  return `${cut.slice(0, SHELL_BRIEF_MAX_CHARS - 1).trimEnd()}…`;
-}
-
 /** A visitor who turned AI Insights off should not see it while the dashboard loads. */
 function insightsPanelDisabled(): boolean {
   const saved = safeStorageGet(PANELS_STORAGE_KEY);
@@ -70,7 +38,20 @@ function insightsPanelDisabled(): boolean {
   }
 }
 
+const PAINTED_PANEL = '.skeleton-shell .skeleton-panel[data-shell-brief]';
+
+/** The page's own script painted the brief before any module ran: count it as first data, at the time it painted. */
+export function adoptPrepaintedShellBrief(): void {
+  if (typeof document === 'undefined') return;
+  const brief = document.querySelector(`${PAINTED_PANEL} .skeleton-panel-brief`);
+  if (!brief) return;
+  reportFirstData('shell-brief', brief, performance.getEntriesByName(SHELL_BRIEF_PAINTED_MARK, 'mark')[0]?.startTime);
+}
+
 export function paintShellWorldBrief(root: ParentNode, rawBrief: string): boolean {
+  // Any panel: the page's script always uses the second one, whatever happens
+  // to the headlines, and a second copy must not join it.
+  if (root.querySelector(PAINTED_PANEL)) return false;
   // World News is the first dashboard panel and AI Insights the second. The
   // brief takes the first skeleton panel only when no headlines are coming for
   // it (shell-headlines.ts), so a failed headline request still leaves real
@@ -78,7 +59,7 @@ export function paintShellWorldBrief(root: ParentNode, rawBrief: string): boolea
   const panels = root.querySelectorAll<HTMLElement>('.skeleton-shell .skeleton-grid .skeleton-panel');
   const first = panels[0];
   const panel = first && (shellHeadlinesExpected() || first.dataset.shellHeadlines !== undefined) ? panels[1] : first;
-  if (!panel || panel.dataset.shellBrief !== undefined) return false;
+  if (!panel) return false;
   const text = shellBriefText(rawBrief);
   if (!text) return false;
 
@@ -106,7 +87,7 @@ export function paintShellWorldBrief(root: ParentNode, rawBrief: string): boolea
 /** Whether the boot skeleton should show the brief; checked before cloning the fast tier. */
 export function isShellBriefWanted(): boolean {
   if (SITE_VARIANT !== 'full' || typeof document === 'undefined') return false;
-  if (!document.querySelector('.skeleton-shell')) return false;
+  if (!document.querySelector('.skeleton-shell') || document.querySelector(PAINTED_PANEL)) return false;
   return !insightsPanelDisabled();
 }
 

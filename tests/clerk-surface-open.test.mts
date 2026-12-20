@@ -609,7 +609,7 @@ describe('toDashboardAuthUnavailableReason & auth-unavailable DOM bridge', () =>
         },
       ]);
 
-      // 5. Chinese in-app WebView (MicroMessenger) suppresses clerk-load-failed BEFORE dispatching DOM event.
+      // In-app browsers suppress CDN errors and timeouts, but still report blocked site data.
       resetAuthUnavailableDedupeForTesting();
       tracked.length = 0;
       dispatched.length = 0;
@@ -619,8 +619,16 @@ describe('toDashboardAuthUnavailableReason & auth-unavailable DOM bridge', () =>
         value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.50' },
       });
       reportClerkSurfaceFailure('open-sign-in', 'clerk-load-failed', new Error('[clerk] failed to load'));
+      reportClerkSurfaceFailure('open-sign-in', 'clerk-load-failed', new DOMException('timed out', 'TimeoutError'));
       assert.equal(dispatched.length, 0);
       assert.equal(tracked.length, 0);
+      const { SiteDataBlockedError } = await import('../shared/clerk-umd-loader.ts');
+      reportClerkSurfaceFailure('open-sign-in', 'clerk-load-failed', new SiteDataBlockedError('blocked'));
+      assert.equal(dispatched.length, 1);
+      assert.deepEqual(tracked, [{
+        event: AUTH_UNAVAILABLE_EVENT,
+        payload: { surface: 'dashboard', reason: 'site_data_blocked', action: 'open-sign-in' },
+      }]);
     } finally {
       resetAuthUnavailableDedupeForTesting();
       if (prevWin) Object.defineProperty(globalThis, 'window', prevWin);

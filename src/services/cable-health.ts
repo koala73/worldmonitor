@@ -38,6 +38,7 @@ function toRecord(proto: ProtoCableHealthRecord): CableHealthRecord {
 let cachedResponse: CableHealthResponse | null = null;
 let cacheExpiry = 0;
 const LOCAL_CACHE_MS = 60_000;
+const CABLE_HEALTH_REQUEST_TIMEOUT_MS = 20_000;
 const HISTORY_MS = 24 * 60 * 60 * 1000;
 export const CABLE_HEALTH_MAX_AGE_MS = 90 * 60 * 1000;
 
@@ -94,7 +95,7 @@ export async function fetchCableHealth(): Promise<CableHealthResponse> {
   if (retained && now < cacheExpiry) return retained;
 
   const resp = await breaker.execute(async () => {
-    const response = await client.getCableHealth({});
+    const response = await client.getCableHealth({}, { signal: AbortSignal.timeout(CABLE_HEALTH_REQUEST_TIMEOUT_MS) });
     if (!isUsableResponse(response)) throw new Error('Cable health unavailable');
     return response;
   }, emptyFallback, {

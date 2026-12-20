@@ -549,6 +549,7 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
           fetch-depth: 0
+          filter: blob:none
 
       - name: Generate and update release notes
         env:

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  type CircuitBreaker,
   clearAllCircuitBreakers,
   createCircuitBreaker,
 } from '../src/utils/circuit-breaker';
@@ -265,7 +266,16 @@ test('an ignored cancelled probe keeps the next concurrent retry half-open', asy
   assert.equal(bypassCalls, 0, 'ignored cancellation must not reopen unrestricted live traffic');
 });
 
-for (const reset of ['clearCache', 'clearMemoryCache', 'recordSuccess'] as const) {
+const activeProbeResets = [
+  { reset: 'clearCache()', clearsProbeKey: true, run: (b: CircuitBreaker<number>) => b.clearCache() },
+  { reset: 'clearMemoryCache()', clearsProbeKey: true, run: (b: CircuitBreaker<number>) => b.clearMemoryCache() },
+  { reset: "clearCache('A')", clearsProbeKey: true, run: (b: CircuitBreaker<number>) => b.clearCache('A') },
+  { reset: "clearMemoryCache('A')", clearsProbeKey: true, run: (b: CircuitBreaker<number>) => b.clearMemoryCache('A') },
+  { reset: "clearMemoryCache('B')", clearsProbeKey: false, run: (b: CircuitBreaker<number>) => b.clearMemoryCache('B') },
+  { reset: 'recordSuccess', clearsProbeKey: false, run: (b: CircuitBreaker<number>) => b.recordSuccess(11, 'unrelated') },
+];
+
+for (const { reset, clearsProbeKey, run } of activeProbeResets) {
   test(`${reset} does not release an active recovery probe`, async () => {
     clearAllCircuitBreakers();
     const breaker = createCircuitBreaker<number>({
@@ -285,11 +295,7 @@ for (const reset of ['clearCache', 'clearMemoryCache', 'recordSuccess'] as const
       return 7;
     }, 0, { cacheKey: 'A' });
 
-    if (reset === 'recordSuccess') {
-      breaker.recordSuccess(11, 'unrelated');
-    } else {
-      breaker[reset]();
-    }
+    run(breaker);
 
     let bypassCalls = 0;
     const waiter = breaker.execute(async () => {
@@ -301,9 +307,184 @@ for (const reset of ['clearCache', 'clearMemoryCache', 'recordSuccess'] as const
     assert.equal(bypassCalls, 0, `${reset} must leave the active probe latch owned by that probe`);
     held.resolve();
     assert.equal(await probe, 7);
-    assert.equal(await waiter, 7);
+    if (clearsProbeKey) {
+      assert.equal(await waiter, 9, `a caller arriving after ${reset} must not receive the pre-clear probe result (#12677)`);
+      assert.equal(bypassCalls, 1, 'once the probe closes the breaker, the post-clear caller runs its own fetch');
+    } else {
+      assert.equal(await waiter, 7, `${reset} does not invalidate key A, so the waiter still shares the probe result`);
+      assert.equal(bypassCalls, 0);
+    }
   });
 }
+
+for (const probeOutcome of ['reject', 'timeout'] as const) {
+  test(`a failed recovery probe (${probeOutcome}) keeps the breaker closed at 1 failure when an older call succeeds during the probe (#12679)`, async () => {
+    clearAllCircuitBreakers();
+    const breaker = createCircuitBreaker<number>({
+      name: `state-contract-probe-concurrent-success-${probeOutcome}`,
+      maxFailures: 2,
+      cooldownMs: 20,
+      cacheTtlMs: 0,
+      persistCache: false,
+      recoveryProbeTimeoutMs: probeOutcome === 'timeout' ? 40 : 1000,
+    });
+
+    // Three calls start while the breaker is closed.
+    const slowOlder = createDeferred();
+    const olderCall = breaker.execute(async () => {
+      await slowOlder.promise;
+      return 42;
+    }, 0, { cacheKey: 'older' });
+
+    await breaker.execute(async () => {
+      throw new Error('fail-1');
+    }, 0, { cacheKey: 'f1' });
+    await breaker.execute(async () => {
+      throw new Error('fail-2');
+    }, 0, { cacheKey: 'f2' });
+    assert.equal(breaker.isOnCooldown(), true);
+
+    await sleep(30);
+
+    // A fourth call starts the half-open recovery probe (failures = maxFailures - 1 = 1).
+    const probeStarted = createDeferred();
+    const probeGate = createDeferred();
+    const probeCall = breaker.execute(async () => {
+      probeStarted.resolve();
+      await probeGate.promise;
+      throw new Error('probe-failed');
+    }, 0, { cacheKey: 'probe' });
+    await probeStarted.promise;
+
+    // While the probe is running, the older call succeeds and resets failures to 0.
+    slowOlder.resolve();
+    assert.equal(await olderCall, 42);
+
+    // Probe fails (or times out): records 1 failure (< maxFailures=2), leaving the breaker closed.
+    if (probeOutcome === 'reject') {
+      probeGate.resolve();
+    }
+    assert.equal(await probeCall, 0);
+    assert.equal(breaker.isOnCooldown(), false, 'breaker stays closed because the older call proved upstream responded');
+    assert.equal(breaker.getStatus(), 'ok');
+
+    // One additional failure now reaches maxFailures (2) and reopens cooldown, proving failures was 1.
+    let followUpRan = 0;
+    await breaker.execute(async () => {
+      followUpRan += 1;
+      throw new Error('follow-up-fail');
+    }, 0, { cacheKey: 'after' });
+    assert.equal(followUpRan, 1);
+    assert.equal(breaker.isOnCooldown(), true);
+    if (probeOutcome === 'timeout') {
+      probeGate.resolve();
+      await sleep(0);
+    }
+  });
+}
+
+test('a waiter refused an invalidated probe result serves an entry written while it waited (#12677)', async () => {
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<number>({
+    name: 'state-contract-probe-waiter-reread',
+    maxFailures: 2,
+    cooldownMs: 20,
+    cacheTtlMs: 60_000,
+  });
+
+  breaker.recordFailure('first');
+  breaker.recordFailure('second');
+  await sleep(30);
+
+  const held = createDeferred();
+  const probe = breaker.execute(async () => {
+    await held.promise;
+    return 7;
+  }, 0, { cacheKey: 'A' });
+
+  breaker.clearMemoryCache();
+
+  let waiterCalls = 0;
+  const waiter = breaker.execute(async () => {
+    waiterCalls += 1;
+    return 9;
+  }, 0, { cacheKey: 'A' });
+
+  breaker.recordSuccess(5, 'A');
+  held.resolve();
+
+  assert.equal(await probe, 7);
+  assert.equal(await waiter, 5, 'the waiter must serve the entry written after the clear, not its pre-wait empty read');
+  assert.equal(waiterCalls, 0, 'a fresh entry makes a second fetch unnecessary');
+});
+
+test('a waiter refused an invalidated probe result honors a cooldown reopened while it waited (#12677)', async (t) => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<number>({
+    name: 'state-contract-probe-waiter-cooldown',
+    maxFailures: 1,
+    cooldownMs: 20,
+    cacheTtlMs: 0,
+  });
+
+  breaker.recordFailure('first');
+  now += 30;
+
+  const held = createDeferred();
+  const probe = breaker.execute(async () => {
+    await held.promise;
+    return 7;
+  }, 0, {
+    cacheKey: 'A',
+    // Runs right after the probe's markSuccess: models another request
+    // failing and reopening cooldown before the waiter resumes.
+    shouldCache: () => {
+      breaker.recordFailure('concurrent failure');
+      return true;
+    },
+  });
+
+  breaker.clearMemoryCache('A');
+
+  let waiterCalls = 0;
+  const waiter = breaker.execute(async () => {
+    waiterCalls += 1;
+    return 9;
+  }, 0, { cacheKey: 'A' });
+
+  held.resolve();
+  assert.equal(await probe, 7);
+  assert.equal(await waiter, 0, 'with no servable entry and cooldown open, the waiter returns its default');
+  assert.equal(waiterCalls, 0, 'the waiter must not call upstream during cooldown');
+});
+
+test('an awaited refresh fallback applies the caller shouldCache predicate (#12677)', async () => {
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<number>({
+    name: 'state-contract-awaited-fallback-predicate',
+    cacheTtlMs: 60_000,
+  });
+
+  breaker.recordSuccess(5);
+  const held = createDeferred();
+  const forced = breaker.execute(async () => {
+    await held.promise;
+    return 0;
+  }, 99, {
+    forceRefresh: true,
+    shouldCache: (value) => value > 0,
+    evictOnRefreshFailure: true,
+  });
+
+  breaker.clearMemoryCache();
+  breaker.recordSuccess(-1);
+  held.resolve();
+
+  assert.equal(await forced, 99, 'an entry the caller predicate rejects is not served as the fallback');
+  assert.equal(breaker.getCached(), -1, 'the post-clear entry is left in place');
+});
 
 test('joining an in-flight SWR after cooldown expiry does not latch the recovery probe', async () => {
   clearAllCircuitBreakers();
@@ -449,4 +630,184 @@ test('getCachedOrDefault honors the cache TTL', async () => {
     { value: 'default' },
     'an expired entry must not bypass the TTL through getCachedOrDefault',
   );
+});
+
+for (const clearMethod of ['clearCache', 'clearMemoryCache'] as const) {
+  test(`an in-flight live request during ${clearMethod}() does not repopulate the cleared cache (#12677)`, async () => {
+    clearAllCircuitBreakers();
+    const breaker = createCircuitBreaker<string[]>({
+      name: `state-contract-inflight-${clearMethod}`,
+      cacheTtlMs: 30 * 60 * 1000,
+      persistCache: false,
+    });
+
+    const held = createDeferred();
+    const inFlight = breaker.execute(async () => {
+      await held.promise;
+      return ['premium-row'];
+    }, []);
+
+    // Wait one microtask so the live fetch is in flight, then clear.
+    await sleep(0);
+    breaker[clearMethod]();
+
+    held.resolve();
+    assert.deepEqual(await inFlight, ['premium-row']);
+    assert.equal(breaker.getCached(), null, `${clearMethod}() must prevent the in-flight response from caching`);
+
+    let secondCalls = 0;
+    const next = await breaker.execute(async () => {
+      secondCalls += 1;
+      return ['free-row'];
+    }, []);
+    assert.equal(secondCalls, 1, 'the call after clear must run its own fetch instead of reading a stale cache hit');
+    assert.deepEqual(next, ['free-row']);
+  });
+
+  test(`an in-flight SWR background refresh during ${clearMethod}() does not repopulate the cleared cache (#12677)`, async () => {
+    clearAllCircuitBreakers();
+    const breaker = createCircuitBreaker<string[]>({
+      name: `state-contract-swr-inflight-${clearMethod}`,
+      cacheTtlMs: 40,
+      persistCache: false,
+    });
+
+    await breaker.execute(async () => ['initial'], []);
+    await sleep(50);
+
+    const held = createDeferred();
+    const staleHit = await breaker.execute(async () => {
+      await held.promise;
+      return ['pre-clear-refresh'];
+    }, []);
+    assert.deepEqual(staleHit, ['initial']);
+
+    breaker[clearMethod]();
+    held.resolve();
+    await sleep(10);
+
+    assert.equal(breaker.getCached(), null, `${clearMethod}() must block the in-flight SWR refresh from writing back`);
+
+    let nextCalls = 0;
+    const next = await breaker.execute(async () => {
+      nextCalls += 1;
+      return ['post-clear-live'];
+    }, []);
+    assert.equal(nextCalls, 1);
+    assert.deepEqual(next, ['post-clear-live']);
+  });
+}
+
+test('an invalidated SWR refresh with evictOnRefreshFailure does not evict a newer post-clear cache entry (#12677)', async () => {
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<string[]>({
+    name: 'state-contract-swr-evict-after-clear',
+    cacheTtlMs: 40,
+    persistCache: false,
+  });
+
+  const opts = {
+    shouldCache: (rows: string[]) => rows.length > 0,
+    evictOnRefreshFailure: true,
+  };
+  await breaker.execute(async () => ['initial'], [], opts);
+  await sleep(50);
+
+  const held = createDeferred();
+  await breaker.execute(async () => {
+    await held.promise;
+    return [];
+  }, [], opts);
+
+  // Join the in-flight refresh before clearing so we can deterministically await its completion.
+  const refreshSettled = breaker.execute(
+    async () => ['must-not-run'],
+    [],
+    { ...opts, staleRefreshMode: 'await' },
+  );
+
+  breaker.clearCache();
+  await breaker.execute(async () => ['post-clear-fresh'], [], opts);
+  assert.deepEqual(breaker.getCachedOrDefaultStale([]), ['post-clear-fresh']);
+
+  held.resolve();
+  await refreshSettled;
+  assert.deepEqual(
+    breaker.getCachedOrDefaultStale([]),
+    ['post-clear-fresh'],
+    'an abandoned SWR refresh returning non-cacheable data must not evict a newer post-clear entry',
+  );
+});
+
+test('single-key clearCache(key) blocks only that key in flight and protects a newer post-clear write (#12677)', async () => {
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<string>({
+    name: 'state-contract-keyed-clear-inflight',
+    cacheTtlMs: 60_000,
+    persistCache: false,
+  });
+
+  const heldA1 = createDeferred();
+  const heldB = createDeferred();
+  const reqA1 = breaker.execute(async () => {
+    await heldA1.promise;
+    return 'stale-A';
+  }, 'fallback', { cacheKey: 'A' });
+  const reqB = breaker.execute(async () => {
+    await heldB.promise;
+    return 'fresh-B';
+  }, 'fallback', { cacheKey: 'B' });
+
+  await sleep(0);
+  breaker.clearCache('A');
+
+  // A new post-clear request for A finishes before the abandoned pre-clear request.
+  const reqA2 = await breaker.execute(async () => 'post-clear-A', 'fallback', { cacheKey: 'A' });
+  assert.equal(reqA2, 'post-clear-A');
+
+  heldA1.resolve();
+  heldB.resolve();
+  assert.equal(await reqA1, 'stale-A');
+  assert.equal(await reqB, 'fresh-B');
+
+  assert.equal(breaker.getCached('A'), 'post-clear-A', 'pre-clear A must not overwrite post-clear A');
+  assert.equal(breaker.getCached('B'), 'fresh-B', 'unrelated key B must still cache');
+});
+
+test('SWR callback that clears memory cache synchronously before first await does not register in backgroundRefreshPromises (#12677)', async () => {
+  clearAllCircuitBreakers();
+  const breaker = createCircuitBreaker<string[]>({
+    name: 'state-contract-swr-sync-clear-in-fn',
+    cacheTtlMs: 30,
+    persistCache: false,
+  });
+
+  await breaker.execute(async () => ['initial'], []);
+  await sleep(45);
+
+  const held = createDeferred();
+  // Trigger SWR background refresh where fn() clears memory cache synchronously
+  // before yielding at its first await and seeds a replacement entry.
+  const staleResult = await breaker.execute(async () => {
+    breaker.clearMemoryCache();
+    breaker.recordSuccess(['seeded-replacement']);
+    await held.promise;
+    return ['pre-clear-refresh'];
+  }, []);
+  assert.deepEqual(staleResult, ['initial']);
+
+  // A subsequent forced refresh must run its own callback rather than joining
+  // the invalidated refresh promise.
+  let forcedCalls = 0;
+  const forcedResult = await breaker.execute(async () => {
+    forcedCalls += 1;
+    return ['forced-fresh'];
+  }, [], { forceRefresh: true });
+  assert.equal(forcedCalls, 1);
+  assert.deepEqual(forcedResult, ['forced-fresh']);
+  assert.deepEqual(breaker.getCachedOrDefaultStale([]), ['forced-fresh']);
+
+  held.resolve();
+  await sleep(10);
+  assert.deepEqual(breaker.getCachedOrDefaultStale([]), ['forced-fresh']);
 });

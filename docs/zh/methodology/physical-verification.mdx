@@ -100,7 +100,7 @@ description: "全面解析 World Monitor 跨模态物理验证方法论：结合
 | `maritime` | UKMTO 与 NGA 航行警告（`maritime:ukmto-incidents:v1`、`maritime:navwarnings:v3`） | `6 h` 过期阈值 | 通过 `NAVWARN_ROUTINE_OR_EXERCISE_RE` 过滤例行演习/水文测绘，并用 `NAVWARN_INCIDENT_RE` 与 `NGA_COORD_RE` 识别敌对事件与坐标。内陆坐标（`maritime_inland_target`）或 UKMTO 责任区之外（`maritime_outside_ukmto_aor`）返回 `blind`。 |
 | `aviation` | NOTAM 关闭（`aviation:notam:closures:v2`）、FAA 延误（`aviation:delays:faa:v1`）、国际延误（`aviation:delays:intl:v3`） | NOTAM `240 分钟`；FAA `90 分钟`；国际 `120 分钟` | 匹配关闭与停飞警报。未被监测机场（`aviation_airport_not_covered`、`aviation_no_monitored_airport_nearby`）、具名机场冲突（`aviation_named_airport_conflict`）及未归档历史窗口返回 `blind`；实时正常起降返回 `quiet`。 |
 | `outage` | Cloudflare Radar 国家级断网（`infra:outages:v1`） | `60 分钟` 过期；`7 天` 保留窗 | Cloudflare Radar 仅提供归一化 ISO2 国家质心事件。电网故障说法（`outage_power_grid_not_monitored`）、缺少全国总断网支撑的点位级说法（`outage_point_scope_not_monitored`、`outage_subnational_scope_unverifiable`）及未解析国家返回 `blind`。 |
-| `seismic` | USGS / NRCan 目录（`seismology:earthquakes:v1`） | `60 分钟` 过期；`7 天` 保留；`M4.5+` 目录门槛（`±1.0` 容差） | 目录聚焦 `M4.5+` 地震。低于目录门槛（`seismic_below_catalog_magnitude_floor`）、低于检测阈值（`seismic_below_detection_threshold`）或未给出震级的说法（`seismic_magnitude_unspecified_below_floor`）返回 `blind` 而非 `quiet`。 |
+| `seismic` | USGS / NRCan / EMSC 目录（`seismology:earthquakes:v1`） | `60 分钟` 过期；`7 天` 保留；`M4.5+` 目录门槛（`±1.0` 容差） | 目录聚焦 `M4.5+` 地震。低于目录门槛（`seismic_below_catalog_magnitude_floor`）、低于检测阈值（`seismic_below_detection_threshold`）或未给出震级的说法（`seismic_magnitude_unspecified_below_floor`）返回 `blind` 而非 `quiet`。 |
 
 ## 媒体溯源、转发合并与旧图复用检测
 

@@ -593,6 +593,7 @@ const HOST_ORIGINS = Object.freeze({
   'en.wikipedia.org': null,
   'eurasianet.org': null,
   'export.arxiv.org': 'US',
+  'rss.arxiv.org': 'US',
   'feed.businesswire.com': 'US',
   'feed.infoq.com': 'US',
   'feeds.abcnews.com': 'US',
