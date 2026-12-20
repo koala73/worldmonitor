@@ -3147,9 +3147,10 @@ async function deliverToRules(event, outcome) {
     }
 
     // #10916: this user already had an alert for the same development under
-    // another outlet's wording. Users the earlier alert did not reach still get it.
+    // another outlet's wording, or hit the 4-hour cluster pacing cap. Keep the
+    // two buckets separate so rewrite-suppression audits stay accurate.
     if (rewrite.alreadyAlerted.has(rule.userId)) {
-      bump('repeat');
+      bump(rewrite.decision?.cooldown ? 'paced' : 'repeat');
       continue;
     }
 
@@ -3334,8 +3335,9 @@ async function deliverToRules(event, outcome) {
       bump('sendFailed');
     }
   }
-  await finishAlertRewrite(event, rewrite, reachedUsers, outcome.repeat ?? 0);
+  await finishAlertRewrite(event, rewrite, reachedUsers, (outcome.repeat ?? 0) + (outcome.paced ?? 0));
   if (outcome.repeat) outcome.repeatOf = { id: rewrite.decision.anchor.id, title: String(rewrite.decision.anchor.title).slice(0, 160) };
+  if (outcome.paced) outcome.pacedOf = { id: rewrite.decision.anchor.id, title: String(rewrite.decision.anchor.title).slice(0, 160) };
 
   if (outcome.freeSeverity) console.log(`[relay] Free-ladder severity clamp: dropped ${outcome.freeSeverity} rule(s) for non-critical event (severity=${eventSeverity})`);
   if (outcome.freeEventType) console.log(`[relay] Free-ladder event-type clamp: dropped ${outcome.freeEventType} rule(s) for Pro-only event type (${String(event.eventType ?? 'unknown').replace(/[\r\n]/g, ' ').slice(0, 80)})`);

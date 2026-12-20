@@ -60,6 +60,22 @@ describe('daily miss audit', () => {
     assert.equal(result.repeat[0].skippedUsers, 22);
   });
 
+  it('reports a cluster-paced follow-up separately from reworded repeats and misses', () => {
+    const result = auditMisses({
+      queued: [
+        queued('08:00', 'BBC World', DIRTY_BOMB, 88, { outcome: { matched: 22, sent: 22 } }),
+        queued('09:30', 'GMA News', REWORDED, 86, { outcome: { matched: 22, paced: 22, pacedOf: { id: 'full:abc', title: DIRTY_BOMB } } }),
+      ],
+      sent: [{ title: DIRTY_BOMB, sentAt: at('08:01') }],
+    });
+    assert.deepEqual(result.missed, []);
+    assert.deepEqual(result.repeat, []);
+    assert.equal(result.paced.length, 1);
+    assert.equal(result.paced[0].title, REWORDED);
+    assert.equal(result.paced[0].pacedOf.title, DIRTY_BOMB);
+    assert.equal(result.paced[0].skippedUsers, 22);
+  });
+
   it('reports an edition whose rules have no usable channel as a config gap with its edition', () => {
     const result = auditMisses({
       queued: [queued('13:00', 'OilPrice.com', 'Drone strike halts Abqaiq crude processing', 88, { variant: 'energy', outcome: { matched: 4, noChannelListed: 3, noChannelVerified: 1 } })],

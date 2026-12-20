@@ -1432,4 +1432,46 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       } finally { h.restore(); }
     });
   }
+
+  it('never applies cluster pacing to a compound roundup carrying an unrelated or separate new clause', async () => {
+    const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const ROUNDUP_WITH_NEW = 'Kerch Bridge railway traffic halted after strike; Magnitude 7.4 earthquake hits off Japan coast';
+    const vec512 = (x, y) => { const v = new Array(512).fill(0); v[0] = x; v[1] = y; return v; };
+    const roundupVec = text => {
+      if (/kerch bridge/i.test(text) && /earthquake/i.test(text)) return vec512(0.85, Math.sqrt(1 - 0.85 * 0.85));
+      if (/earthquake/i.test(text)) return vec512(0, 1);
+      return vec512(1, 0);
+    };
+    const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: roundupVec });
+    try {
+      await relay.processEvent(alert(A1));
+      await relay.processEvent(alert(A2));
+      h.calls.sends.length = 0;
+      await relay.processEvent(alert(ROUNDUP_WITH_NEW));
+      assert.deepEqual(h.sentTo(), ['chat-user-1'], 'unrelated earthquake clause must not be vetoed by Kerch cluster pacing');
+      assert.equal(h.record().cooldown, false);
+      assert.equal(h.record().unrelatedClause, 2);
+    } finally { h.restore(); }
+  });
+
+  it('records cluster-paced skips under outcome.paced (not outcome.repeat) in shadow:score-log:v5', async () => {
+    const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const A3 = 'Ukraine launches fresh attack on Crimea bridge: Russia';
+    const sameClusterVec = () => { const v = new Array(512).fill(0); v[0] = 1; return v; };
+    const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: sameClusterVec });
+    try {
+      await relay.processEvent(alert(A1));
+      await relay.processEvent(alert(A2));
+      await relay.processEvent(alert(A3));
+      assert.equal(await relay.drainShadowLog(1_000), true);
+      const rows = [...(h.zsets.get('shadow:score-log:v5') ?? new Map()).keys()].map(m => JSON.parse(m));
+      const outcome = rows.find(r => r.title === A3.slice(0, 160))?.outcome;
+      assert.equal(outcome.paced, 1);
+      assert.equal(outcome.repeat, undefined);
+      assert.ok(outcome.pacedOf?.title);
+      assert.equal(outcome.repeatOf, undefined);
+    } finally { h.restore(); }
+  });
 });

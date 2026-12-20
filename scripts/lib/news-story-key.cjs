@@ -87,8 +87,11 @@ function reachesLocalRules(severity, importanceScore) {
  * up the story before a later, higher-scoring one reaches a wider audience.
  * The cost is an extra queued event for such a story, never a missed alert.
  */
+// Versioned bucket name ('realtime85') so a claim written during mixed-version
+// rollout under the legacy 82 bar ('realtime') cannot block a later >= 85
+// corroborated copy once notification-relay enforces 85.
 function audienceBucket(severity, importanceScore, primaryCountryCode) {
-  return reachesRealtimeRules(severity, importanceScore) ? 'realtime'
+  return reachesRealtimeRules(severity, importanceScore) ? 'realtime85'
     : reachesLocalRules(severity, importanceScore) && primaryCountryCode ? 'local'
     : 'standard';
 }

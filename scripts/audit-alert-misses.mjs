@@ -27,6 +27,7 @@ const SECTIONS = [
   ['missed', 'Critical stories an edition failed to deliver', (s) => `gate=${s.gate}`],
   ['noChannel', 'Config gap: no usable channel on the edition\'s matching rules', (s) => `rules=${s.rules} (${s.listedNone} list no channel)`],
   ['repeat', 'Not misses: reworded repeats of an alert subscribers already had', (s) => `skipped=${s.skippedUsers} repeat_of="${s.repeatOf?.title ?? 'unknown'}"`],
+  ['paced', 'Not misses: cluster-paced follow-ups on an active story', (s) => `skipped=${s.skippedUsers} paced_of="${s.pacedOf?.title ?? 'unknown'}"`],
   ['quietHours', 'Not misses: silenced by quiet hours', (s) => `users=${s.users}`],
   ['notRecorded', 'Unknown: delivery may sit on rows queued before the relay recorded outcomes', null],
 ];

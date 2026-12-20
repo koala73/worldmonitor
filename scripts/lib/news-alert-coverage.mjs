@@ -762,13 +762,14 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
       }
       return;
     }
-    // Anchor-cluster pacing brake: after a valid new-development verdict, check
-    // whether this story cluster has already alerted >= 2 times in the last
-    // 4 hours (by embedding cosine >= 0.72). Weakly corroborated updates
-    // (< 3 independent publishers) are skipped for subscribers who actually
-    // received >= 2 of these recent cluster alerts; >= 3-publisher updates
-    // break through.
-    if (decision.retrieval === 'embedding' && publisherCountFor(event) < STORY_COOLDOWN_MIN_PUBLISHERS) {
+    // Anchor-cluster pacing brake: after a valid new-development verdict on a
+    // single-event headline (never a multi-clause roundup or a headline with an
+    // unrelated clause), check whether this story cluster has already alerted
+    // >= 2 times in the last 4 hours (by embedding cosine >= 0.72). Weakly
+    // corroborated updates (< 3 independent publishers) are skipped for
+    // subscribers who actually received >= 2 of these recent cluster alerts;
+    // >= 3-publisher updates break through.
+    if (clauses.length < 2 && decision.unrelatedClause == null && decision.retrieval === 'embedding' && publisherCountFor(event) < STORY_COOLDOWN_MIN_PUBLISHERS) {
       const recentCluster = wholeScored.filter(a =>
         Number.isFinite(a.at) && (now - a.at) <= STORY_COOLDOWN_WINDOW_MS
         && a.score >= STORY_COOLDOWN_MIN_SIMILARITY);

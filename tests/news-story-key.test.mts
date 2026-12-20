@@ -86,7 +86,7 @@ test('a clause ending in a domain does not take another headline\'s publisher co
 
 test('a headline too short for a story key claims its exact title, per audience', () => {
   assert.equal(newsAlertClaimKey(CNN, DELIVERABLE), newsStoryKey(CNN, DELIVERABLE));
-  assert.equal(newsAlertClaimKey('Israel strikes Lebanon', DELIVERABLE), 'news-title:realtime:israel strikes lebanon');
+  assert.equal(newsAlertClaimKey('Israel strikes Lebanon', DELIVERABLE), 'news-title:realtime85:israel strikes lebanon');
   assert.notEqual(newsAlertClaimKey('Israel strikes Lebanon', DELIVERABLE), newsAlertClaimKey('Israel strikes Lebanon!', DELIVERABLE));
   assert.equal(newsAlertClaimKey('Israel strikes Lebanon', { severity: 'high' }), 'news-title:standard:israel strikes lebanon');
   assert.equal(newsAlertClaimKey('', DELIVERABLE), '');
