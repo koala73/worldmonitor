@@ -40,6 +40,9 @@ export const CHECKOUT_FAILED_SPIKE_MIN_SESSIONS = 10;
 
 export const CHECKOUT_AVAILABILITY_EVENTS = [
   "checkout-start",
+  "checkout-handoff",
+  "checkout-hosted-return",
+  "checkout-cancel-return",
   CHECKOUT_UNAVAILABLE_EVENT,
   AUTH_UNAVAILABLE_EVENT,
   "checkout-failed",
@@ -60,6 +63,12 @@ export interface CheckoutSessionsWindowSummary {
   accounts: number;
   signedInSessions: number;
   signedInAccounts: number;
+  proMonthly: { accounts: number; attempted: number; paid: number };
+  apiStarterMonthly: { accounts: number; attempted: number; paid: number };
+  attemptedSessions: number;
+  attemptedAccounts: number;
+  succeededSessions: number;
+  succeededAccounts: number;
   truncated: boolean;
 }
 
@@ -430,6 +439,18 @@ export function evaluateCheckoutAvailability(
             ")",
         },
         {
+          label: "Browser events (form loads unknown)",
+          value: `handoff=${totals["checkout-handoff"] ?? 0} · return=${totals["checkout-hosted-return"] ?? 0} · cancel return=${totals["checkout-cancel-return"] ?? 0}`,
+        },
+        {
+          label: "Matched payment webhooks for sessions created in window",
+          value: `attempted=${sessions.attemptedSessions} (${sessions.attemptedAccounts} accounts) · succeeded=${sessions.succeededSessions} (${sessions.succeededAccounts} accounts)`,
+        },
+        {
+          label: "First plan (accounts / matched attempt / paid)",
+          value: `Pro monthly ${sessions.proMonthly.accounts} / ${sessions.proMonthly.attempted} / ${sessions.proMonthly.paid} · API Starter monthly ${sessions.apiStarterMonthly.accounts} / ${sessions.apiStarterMonthly.attempted} / ${sessions.apiStarterMonthly.paid}`,
+        },
+        {
           label: "Server Dodo sessions",
           value: `${sessions.sessions} sessions (${sessions.accounts} accounts · signed-in=${sessions.signedInSessions})`,
         },
@@ -467,6 +488,15 @@ export function evaluateCheckoutAvailability(
       checkoutCancelledTotal,
       entitlementTimeoutTotal,
       totalStarts,
+      handoffs: totals["checkout-handoff"] ?? 0,
+      hostedReturns: totals["checkout-hosted-return"] ?? 0,
+      cancelReturns: totals["checkout-cancel-return"] ?? 0,
+      proMonthly: sessions.proMonthly,
+      apiStarterMonthly: sessions.apiStarterMonthly,
+      attemptedSessions: sessions.attemptedSessions,
+      attemptedAccounts: sessions.attemptedAccounts,
+      succeededSessions: sessions.succeededSessions,
+      succeededAccounts: sessions.succeededAccounts,
       sessions: sessions.sessions,
       accounts: sessions.accounts,
     },

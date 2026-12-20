@@ -193,6 +193,45 @@ function formatPrice(tier: Tier, billing: 'monthly' | 'annual'): { amount: strin
   return { amount: `$${tier.monthlyPrice}`, suffix: t('pricing.suffixPerMonth') };
 }
 
+function ProPriceEstimate({ productId, billing }: { productId: string; billing: 'monthly' | 'annual' }) {
+  const [estimate, setEstimate] = useState<{ productId: string; billing: string; country: string; total: string; tax: string }>();
+  useEffect(() => {
+    let cancelled = false;
+    setEstimate(undefined);
+    async function load() {
+      const url = `${resolveProApiBase()}/product-catalog?preview=${encodeURIComponent(productId)}`;
+      const response = await fetch(url, { signal: createTimeoutSignal(4000) });
+      if (!response.ok) return;
+      const quote = await response.json();
+      if (cancelled || quote?.productId !== productId || quote.billing !== billing ||
+          !/^[A-Z]{2}$/.test(quote.country) || !/^[A-Z]{3}$/.test(quote.currency) ||
+          !Number.isSafeInteger(quote.total) || quote.total <= 0 ||
+          !Number.isSafeInteger(quote.tax) || quote.tax < 0 || quote.tax > quote.total) return;
+      const money = new Intl.NumberFormat(currentLanguageBase(), {
+        style: 'currency', currency: quote.currency, currencyDisplay: 'code',
+      });
+      const scale = 10 ** (money.resolvedOptions().maximumFractionDigits ?? 2);
+      setEstimate({
+        productId, billing, country: quote.country,
+        total: money.format(quote.total / scale),
+        tax: money.format(quote.tax / scale),
+      });
+    }
+    void load().catch(() => { /* Keep the USD list price. */ });
+    return () => { cancelled = true; };
+  }, [productId, billing]);
+
+  if (estimate?.productId !== productId || estimate.billing !== billing) return null;
+  return (
+    <p data-pro-estimate="" className="mt-2 text-xs leading-relaxed tabular-nums text-wm-muted">
+      <span className="block font-medium text-wm-text">
+        {t('pricing.estimatedTotal', { defaultValue: 'Estimated total ({{country}}) {{total}}', country: estimate.country, total: estimate.total })}
+      </span>
+      {t('pricing.estimatedTax', { defaultValue: 'Includes {{tax}} tax. Final price at checkout.', tax: estimate.tax })}
+    </p>
+  );
+}
+
 type CtaProps =
   | { type: 'link'; label: string; href: string; external: boolean }
   | { type: 'checkout'; label: string; productId: string; billedMonthlyOnly: boolean };
@@ -393,6 +432,10 @@ export function PricingSection({
     return parseCheckoutIntentFromSearch(window.location.search)?.productId
       ?? (typeof previous === 'string' ? previous : undefined);
   });
+  const [hasDiscount] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    return query.has('discount') || query.has('wm_checkout_discount');
+  });
   const [selectedBilling, setBilling] = useState<'monthly' | 'annual'>();
   const [defaultBilling, setDefaultBilling] = useState<'monthly' | 'annual'>(() => {
     const planKey = new URLSearchParams(window.location.search).get('wm_reactivate_plan');
@@ -560,7 +603,7 @@ export function PricingSection({
               <div
                 key={tier.name}
                 id={`plan-${tierKey(tier)}`}
-                className={`relative overflow-hidden bg-wm-card rounded-xl p-6 row-span-3 grid grid-cols-1 grid-rows-subgrid gap-y-6 ${
+                className={`relative scroll-mt-20 overflow-hidden bg-wm-card rounded-xl p-6 row-span-3 grid grid-cols-1 grid-rows-subgrid gap-y-6 ${
                   tier.highlighted
                     ? 'border border-wm-green/40 order-first md:order-none'
                     : 'border border-wm-border'
@@ -653,6 +696,10 @@ export function PricingSection({
                         <span className="text-sm text-wm-muted ml-1 whitespace-nowrap">{price.suffix}</span>
                       </>
                     )}
+                    {tierKey(tier) === 'pro' && cta.type === 'checkout' && !cta.billedMonthlyOnly &&
+                      !hasDiscount && !tierPromo && promo?.productId !== cta.productId && (
+                        <ProPriceEstimate productId={cta.productId} billing={billing} />
+                      )}
                     {tierPromo && billing === 'monthly' && (
                       <button
                         type="button"

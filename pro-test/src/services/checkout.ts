@@ -89,6 +89,7 @@ function snapshotProUpstreamResponse(resp: Response, rawBody: string): Record<st
 }
 
 import {
+  cancelledCheckoutPlan,
   parseCheckoutIntentFromSearch,
   stripCheckoutIntentFromSearch,
   buildCheckoutReturnUrl,
@@ -589,6 +590,17 @@ async function checkoutAs(c: LoadedClerk, productId: string, options: ProCheckou
     : undefined);
 }
 
+// Run before the pricing cards read history. A cancellation can select a
+// plan for display only, never authorize a new checkout or a pending bypass.
+export function consumeCheckoutCancellation(): void {
+  const plan = cancelledCheckoutPlan(window.location.search, fallbackTiers);
+  if (!plan) return;
+  window.history.replaceState({ pricingProductId: plan.productId }, '', window.location.pathname + plan.hash);
+  trackFunnelEvent('checkout-cancel-return', {
+    productId: plan.productId, providerReferrer: Boolean(safeHostedCheckoutUrl(document.referrer)),
+  });
+}
+
 export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
   const intent = parseCheckoutIntentFromSearch(window.location.search);
   if (!intent) return false;
@@ -950,6 +962,9 @@ async function doCheckout(
     // "Processing…" (HAR-confirmed; see #4449/#4450). Dodo documents redirect as
     // the primary flow. The overlay Initialize/onEvent machinery above is left
     // dormant pending removal.
+    trackFunnelEvent('checkout-handoff', {
+      surface: 'pro-page', productId: bucketProductIdForAnalytics(productId), ...viewportAnalyticsFields(),
+    });
     window.location.assign(hostedCheckoutUrl);
     redirecting = true;
 

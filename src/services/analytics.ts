@@ -361,6 +361,8 @@ const EVENTS = {
   // checkout-chooser-shown → checkout-auth-choice → checkout-auth-shown →
   // checkout-success is the end-to-end funnel; the /pro page fires its own
   // events via the raw tracker (separate build, same event names).
+  'checkout-handoff': true,
+  'checkout-hosted-return': true,
   'checkout-start': true,
   'checkout-chooser-shown': true,
   'checkout-auth-choice': true,
@@ -1989,6 +1991,10 @@ export function trackProBannerClick(state: 'upgrade' | 'lapsed' | 'promo'): void
   const data = { state };
   rememberPendingConversion('pro-banner-click', data);
   track('pro-banner-click', data);
+}
+
+export function trackCheckoutHandoff(productId: string): void {
+  track('checkout-handoff', { surface: 'dashboard', productId: bucketProductIdForAnalytics(productId), ...viewportAnalyticsFields() });
 }
 
 export function trackCheckoutFailed(rawStatus: string): void {

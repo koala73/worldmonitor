@@ -538,6 +538,9 @@ async function _createCheckoutSession(
         createDodoCheckoutSession({
           product_cart: [{ product_id: args.productId, quantity: 1 }],
           return_url: returnUrl,
+          ...(!isPass && !args.checkoutChannel && new URL(returnUrl).searchParams.get("wm_checkout") === "return"
+            ? { cancel_url: `https://www.worldmonitor.app/pro?wm_checkout_cancel=${encodeURIComponent(args.productId)}` }
+            : {}),
           // Prefill the signed-in email and name so buyers don't retype them.
           // #2809 dropped this because Dodo made prefilled fields read-only;
           // the allow_customer_editing_* flags below keep both editable, so a
@@ -553,6 +556,8 @@ async function _createCheckoutSession(
           // full street address.
           minimal_address: true,
           feature_flags: {
+            // Dodo's hosted wallet-first flow. Keep channel and pass policies intact.
+            ...(planKey === "pro_monthly" || planKey === "pro_annual" ? { single_page: true } : {}),
             allow_discount_code: true,
             allow_customer_editing_email: true,
             allow_customer_editing_name: true,
