@@ -1670,7 +1670,7 @@ The two crons run in the private `world-monitor-incidents` production project. T
 
 Keep both workers on the production Upstash REST URL and token. On the dispatcher, set `CONVEX_URL`, `CONVEX_SITE_URL`, `CONVEX_NOTIFICATION_RELAY_SECRET`, and the relay's `ENCRYPTION_KEY_V<n>` values (or `NOTIFICATION_ENCRYPTION_KEY` for legacy v1). Keep `INCIDENTS_CURSOR_SECRET` identical to Vercel production. Rotate copied credentials in both projects.
 
-Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, restore the previous successful worker image and verify the next scheduled execution.
+Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, follow the France trial rollback precautions below before restoring the previous successful worker image, then verify the next scheduled execution.
 
 ##### Optional France incident comparison
 
@@ -1686,7 +1686,17 @@ return to Jev alone. Never move the original start to enable Gemini. Both use
 the same OpenRouter credential, sanitized input and categories. Gemini's prompt
 explicitly includes newly reported serious violence even if it has ended.
 
-**Rollback.** If Gemini was ever enabled, run the report from a checkout that
+**Worker image rollback.** If the trial was extended, prefer an image that
+supports the extension. Before starting an older image, record the original
+`FRANCE_JEV_SHADOW_START_UTC` and verify it is blank in the restored worker's
+environment. Clearing only the extension setting cannot protect the ledger.
+During the first seven days, an older worker below 4,000 reservations can
+reset expiry from day 15 to day 8 on its next claim. Restore the exact original
+start only on an extension-aware image with the ledger still present. If an
+older worker already shortened expiry, a new extended reservation must succeed
+before day 8 to restore the deadline. Expired results cannot be recovered.
+
+**Report compatibility.** If Gemini was ever enabled, run the report from a checkout that
 supports both models until the trial hash expires, even if you clear the Gemini
 setting or roll back the worker. An interruption can leave a Gemini result
 without a Jev result. The Jev-only CLI counts that row as a completed Jev
