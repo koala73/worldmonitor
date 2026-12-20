@@ -123,7 +123,7 @@ const COMPETING_CONFLICT_TOPIC_GROUPS: readonly (readonly string[])[] = [
   ['syria', 'syrian'],
 ];
 
-export function matchRelatedNews<T extends { title: string; pubDate?: Date }>(
+export function matchRelatedNews<T extends { title: string; pubDate?: Date; pubDateMissing?: boolean }>(
   news: readonly T[],
   target: RelatedNewsTarget,
   limit = 5,
@@ -157,8 +157,8 @@ export function matchRelatedNews<T extends { title: string; pubDate?: Date }>(
     .filter((x): x is { item: T; score: number } => x !== null)
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
-      const bTime = b.item.pubDate instanceof Date ? b.item.pubDate.getTime() : 0;
-      const aTime = a.item.pubDate instanceof Date ? a.item.pubDate.getTime() : 0;
+      const bTime = !b.item.pubDateMissing && b.item.pubDate instanceof Date && !Number.isNaN(b.item.pubDate.getTime()) ? b.item.pubDate.getTime() : 0;
+      const aTime = !a.item.pubDateMissing && a.item.pubDate instanceof Date && !Number.isNaN(a.item.pubDate.getTime()) ? a.item.pubDate.getTime() : 0;
       return bTime - aTime;
     })
     .slice(0, limit)

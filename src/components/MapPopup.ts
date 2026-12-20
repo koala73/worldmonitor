@@ -1220,7 +1220,7 @@ export class MapPopup {
               <div class="popup-section-content">
                 <div class="popup-news">
                   ${relatedNews.slice(0, 5).map(n => {
-                    const age = n.pubDate instanceof Date && !Number.isNaN(n.pubDate.getTime()) ? this.getTimeAgo(n.pubDate) : '';
+                    const age = !n.pubDateMissing && n.pubDate instanceof Date && !Number.isNaN(n.pubDate.getTime()) ? this.getTimeAgo(n.pubDate) : '';
                     return `
                     <div class="popup-news-item">
                       <span class="news-source">${escapeHtml(n.source)}${age ? ` · ${escapeHtml(age)}` : ''}</span>

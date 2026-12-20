@@ -157,11 +157,15 @@ describe('conflict zone related news matching', () => {
     );
     const ranked = matchRelatedNews(
       [
+        { title: 'Undated Hormuz tanker alert', pubDate: new Date('2026-12-21T00:00:00Z'), pubDateMissing: true },
         { title: 'Older Hormuz tanker alert', pubDate: new Date('2026-12-18T00:00:00Z') },
         { title: 'Newer Hormuz tanker alert', pubDate: new Date('2026-12-20T00:00:00Z') },
       ],
       hormuz,
     );
-    assert.deepEqual(ranked.map((h) => h.title), ['Newer Hormuz tanker alert', 'Older Hormuz tanker alert']);
+    assert.deepEqual(
+      ranked.map((h) => h.title),
+      ['Newer Hormuz tanker alert', 'Older Hormuz tanker alert', 'Undated Hormuz tanker alert'],
+    );
   });
 });
