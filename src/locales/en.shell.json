@@ -710,10 +710,40 @@
     },
     "insights": {
       "infoTooltip": "<strong>AI-Powered Analysis</strong><br>• <strong>World Brief</strong>: AI summary (OpenRouter)<br>• <strong>Sentiment</strong>: News tone analysis<br>• <strong>Velocity</strong>: Fast-moving stories<br>• <strong>Focal Points</strong>: Correlates news entities with map signals (military, protests, outages)<br><em>Desktop only • Powered by Llama 3.3 + Focal Point Detection</em>",
-      "briefWorld": "WORLD BRIEF"
+      "briefWorld": "WORLD BRIEF",
+      "briefStoryDetails": "Story details ({{count}})",
+      "briefFreshness": "Generated {{minutes}}m ago · newest source {{hours}}h old",
+      "focalPoints": "FOCAL POINTS",
+      "newsSignals": "{{news}} news • {{signals}} signals",
+      "signalTypesEvents": "{{types}} signal types • {{events}} events",
+      "geographicConvergence": "GEOGRAPHIC CONVERGENCE",
+      "multiSource": "Multi-source",
+      "fastMoving": "Fast-moving",
+      "clusters": "Clusters",
+      "breakingConfirmed": "BREAKING & CONFIRMED",
+      "compiledFrom": "Compiled from {{stories}} stories across {{sources}} sources",
+      "sources_one": "{{count}} source",
+      "sources_other": "{{count}} sources",
+      "alert": "ALERT"
+    },
+    "exportGate": {
+      "signedOutDesc": "Sign in to export dashboard data as CSV, JSON or PDF.",
+      "upgradeDesc": "Data export (CSV, JSON, PDF) is included with Pro Business.",
+      "upgradeCta": "Upgrade to Pro Business",
+      "lockedAriaLabel": "Export data — locked. {{reason}}"
+    },
+    "frameworkSelector": {
+      "titlePrefix": "Framework: {{name}}",
+      "titleNone": "Analysis framework"
+    },
+    "mobileNav": {
+      "panelCategories": "Panel categories"
     },
     "intelligenceFindings": {
-      "title": "Intelligence Findings"
+      "title": "Intelligence Findings",
+      "none": "No recent intelligence findings",
+      "reviewRecommended": "{{count}} intelligence findings - review recommended",
+      "count": "{{count}} intelligence finding"
     },
     "internetDisruptions": {
       "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: Cloudflare Radar outage reports by country, compared with IODA reachability measurements when IODA data is available</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>"
