@@ -169,7 +169,8 @@ describe('served HTML runs under the site-wide CSP', () => {
         for (const m of text.matchAll(SCRIPT_TAG)) {
           const [, attrs, body] = m;
           if (/\btype=["']?application\/(ld\+)?json/i.test(attrs)) continue; // data, never executed
-          const nonce = /\bnonce=["']([^"']+)["']/.exec(attrs)?.[1];
+          // A page held in a string literal has a backslash before each quote.
+          const nonce = /\bnonce=\\?["']([^"'\\]+)\\?["']/.exec(attrs)?.[1];
           if (nonce && scriptSrc.includes(`'nonce-${nonce}'`)) continue;
           // A template's script body is filled per request, so only a nonce can match it.
           if (!isTemplate && scriptSrc.includes(sha256Token(body))) continue;
