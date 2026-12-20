@@ -47,14 +47,22 @@ const NO_STORE = {
   'Vercel-CDN-Cache-Control': 'no-store',
 };
 
-async function readBuiltPage(requestUrl: string): Promise<string> {
-  const url = new URL(BUILT_PAGE_PATH, requestUrl);
+async function readBuiltPage(request: Request): Promise<string> {
+  const url = new URL(BUILT_PAGE_PATH, request.url);
   // Skew Protection: during a release the host can already answer from the
   // other deployment. Ask for this one's page.
   const deploymentId = process.env.VERCEL_SKEW_PROTECTION_ENABLED === '1' ? process.env.VERCEL_DEPLOYMENT_ID : undefined;
   if (deploymentId) url.searchParams.set('dpl', deploymentId);
+  const headers = new Headers({ accept: 'text/html', 'user-agent': USER_AGENT });
+  // Previews require a Vercel sign-in, and this fetch has only the visitor's.
+  if (process.env.VERCEL_ENV === 'preview') {
+    for (const name of ['cookie', 'x-vercel-protection-bypass']) {
+      const value = request.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+  }
   const response = await fetch(url, {
-    headers: { accept: 'text/html', 'user-agent': USER_AGENT },
+    headers,
     redirect: 'manual',
     signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
   });
@@ -84,7 +92,7 @@ export default async function handler(
   let page: string;
   let brief: string | null;
   try {
-    [page, brief] = await Promise.all([readBuiltPage(request.url), readShellBrief()]);
+    [page, brief] = await Promise.all([readBuiltPage(request), readShellBrief()]);
   } catch (error) {
     captureSilentError(error, {
       tags: { route: 'api/dashboard-shell', step: 'built-page' },

@@ -105,6 +105,19 @@ describe('GET /api/dashboard-shell', () => {
     assert.ok(calls.includes('https://www.worldmonitor.app/dashboard.html?dpl=dpl_abc123'), calls.join('\n'));
   });
 
+  it('passes the visitor\'s access on to a protected preview, and never in production', async () => {
+    for (const [env, expected] of [['preview', ['_vercel_jwt=abc', 'bypass']], ['production', [null, null]]] as const) {
+      process.env.VERCEL_ENV = env;
+      stubUpstreams();
+      await handler(new Request(SHELL_URL, { headers: { cookie: '_vercel_jwt=abc', 'x-vercel-protection-bypass': 'bypass' } }));
+      const fetchMock = globalThis.fetch as unknown as { mock: { calls: Array<{ arguments: [URL, RequestInit] }> } };
+      const page = fetchMock.mock.calls.find((call) => String(call.arguments[0]).includes('/dashboard.html'));
+      const sent = new Headers(page!.arguments[1].headers);
+      assert.deepEqual([sent.get('cookie'), sent.get('x-vercel-protection-bypass')], expected, env);
+      mock.restoreAll();
+    }
+  });
+
   for (const [name, redis] of [
     ['Redis fails', () => new Response('no', { status: 500 })],
     ['Redis is unreachable', () => Promise.reject(new TypeError('network'))],
