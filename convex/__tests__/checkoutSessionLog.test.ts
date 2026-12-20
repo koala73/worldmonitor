@@ -201,3 +201,88 @@ describe("checkout session log", () => {
     });
   });
 });
+
+describe("welcome experiment", () => {
+  const day = 86_400_000;
+  const start = Date.now() - 8 * day;
+  const assignment = { arm: "value", channel: "search", vw: "phone", assignedAt: start } as const;
+  const range = { sinceMs: start, untilMs: start + 2 * day, asOfMs: start + 8 * day, cursor: null };
+  const report = internal.payments.checkoutSessionLog.welcomeExperimentFunnel;
+
+  test.each([assignment, { ...assignment, extra: "private" }])(
+    "relay logs only a valid assignment and keeps it out of Dodo", async (welcomeExperiment) => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "test-relay");
+      try {
+        vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
+        const t = setup();
+        const response = await t.fetch("/relay/create-checkout", {
+          method: "POST",
+          headers: { Authorization: "Bearer test-relay", "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment }),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ checkout_url: SESSION.checkout_url });
+        expect((await rows(t))[0]?.welcomeExperiment).toEqual("extra" in welcomeExperiment ? undefined : assignment);
+        expect(JSON.stringify(vi.mocked(createDodoCheckoutSession).mock.calls)).not.toMatch(/welcomeExperiment|assignedAt|search/);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  test("deduplicates across tied pages and segments and excludes immature and late sessions", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      const session = { userId: "buyer", productId: PRODUCT_ID, anonymous: false, occurredAt: start, welcomeExperiment: assignment };
+      await ctx.db.insert("checkoutSessionEvents", session);
+      for (let i = 0; i < 25; i++) {
+        await ctx.db.insert("checkoutSessionEvents", {
+          ...session, welcomeExperiment: { ...assignment, arm: "control", vw: "wide", channel: "direct" },
+        });
+      }
+      await ctx.db.insert("checkoutSessionEvents", { ...session, userId: "late", occurredAt: start + 7 * day });
+      await ctx.db.insert("checkoutSessionEvents", {
+        ...session, userId: "young", occurredAt: start + 2 * day,
+        welcomeExperiment: { ...assignment, assignedAt: start + day + 1 },
+      });
+      for (const userId of ["renewal", "boundary"]) {
+        await ctx.db.insert("checkoutSessionEvents", { ...session, userId, welcomeExperiment: { ...assignment, arm: "control" } });
+      }
+      for (const [userId, offset, amount] of [
+        ["buyer", -1, 0], ["buyer", 0, 100], ["buyer", 1, 100],
+        ["renewal", -1, 100], ["renewal", 1, 100], ["boundary", 7 * day, 100],
+      ] as const) {
+        await ctx.db.insert("paymentEvents", {
+          userId, type: "charge", amount, status: "succeeded", occurredAt: start + offset,
+          currency: "USD", dodoPaymentId: userId + offset, rawPayload: {},
+        });
+      }
+    });
+    const first = await t.query(report, range);
+    expect(first.isDone).toBe(false);
+    expect(first.value).toEqual({ hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0 });
+    expect(first.control.hostedCheckout).toBe(0);
+    const last = await t.query(report, { ...range, cursor: first.continueCursor });
+    expect(last.isDone).toBe(true);
+    expect(last.value.hostedCheckout).toBe(0);
+    expect(last.control).toEqual({ hostedCheckout: 2, firstPaid: 0, paidTimingUnknown: 0 });
+    const filtered = await t.query(report, { ...range, channel: "direct", vw: "wide" });
+    expect(filtered.control.hostedCheckout).toBe(0);
+    await expect(t.query(report, { ...range, sinceMs: start - 90 * day })).rejects.toThrow(/retention/);
+  });
+
+  test("separates late reconciliations from known first payments at a fixed as-of time", async () => {
+    const t = setup();
+    await t.run((ctx) => ctx.db.insert("checkoutSessionEvents", {
+      userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start, welcomeExperiment: assignment,
+    }));
+    await t.mutation(internal.payments.billing.claimStuckPaymentReconciliation, {
+      userId: USER_ID, dodoPaymentId: "pay_late", amount: 100, currency: "USD",
+      pendingOccurredAt: start + day, observedStatus: "succeeded", rawPayload: {},
+    });
+    const before = await t.query(report, { ...range, asOfMs: start + 7 * day });
+    expect(before.value.paidTimingUnknown).toBe(0);
+    const after = await t.query(report, { ...range, asOfMs: Date.now() });
+    expect(after.value).toEqual({ hostedCheckout: 1, firstPaid: 0, paidTimingUnknown: 1 });
+  });
+});

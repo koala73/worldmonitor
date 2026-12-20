@@ -9,6 +9,7 @@
  *
  * Keyed by account so account deletion removes them; older rows self-prune.
  */
+import { welcomeExperiment, welcomeChannel, welcomeViewport, type WelcomeExperiment } from "../lib/welcomeExperiment";
 import { resolveProductToPlan } from "../config/productCatalog";
 import { v } from "convex/values";
 import { internalMutation, internalQuery, type ActionCtx } from "../_generated/server";
@@ -32,6 +33,7 @@ export const recordCheckoutSessionCreated = internalMutation({
     sessionId: v.optional(v.string()),
     checkoutChannel: v.optional(v.string()),
     attributionSource: v.optional(v.string()),
+    welcomeExperiment: v.optional(welcomeExperiment),
     anonymous: v.boolean(),
     occurredAt: v.number(),
   },
@@ -65,6 +67,7 @@ export async function recordCreatedCheckoutSession(
     sessionId?: string;
     checkoutChannel?: string;
     attributionSource?: string;
+    welcomeExperiment?: WelcomeExperiment;
     anonymous: boolean;
   },
 ): Promise<void> {
@@ -135,5 +138,95 @@ export const countCheckoutSessions = internalQuery({
       signedInAccounts: new Set(signedIn.map((r) => r.userId)).size,
       truncated: rows.length === CHECKOUT_SESSION_COUNT_SCAN_LIMIT,
     };
+  },
+});
+
+const WEEK_MS = 7 * DAY_MS;
+const HISTORY_LIMIT = 100;
+
+function welcomeCounts() {
+  return { hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 0 };
+}
+
+/**
+ * Sum both arms across pages with fixed arguments. Assignment and conversion
+ * windows are half-open. The first retained tagged session fixes the account's
+ * arm and segment before filters, even on retries from another browser.
+ * These are account outcomes, not session matches or assignment denominators.
+ */
+export const welcomeExperimentFunnel = internalQuery({
+  args: {
+    sinceMs: v.number(),
+    untilMs: v.number(),
+    asOfMs: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    channel: v.optional(welcomeChannel),
+    vw: v.optional(welcomeViewport),
+  },
+  handler: async (ctx, { sinceMs, untilMs, asOfMs, cursor, channel, vw }) => {
+    const now = Date.now();
+    if (![sinceMs, untilMs, asOfMs].every(Number.isSafeInteger) ||
+        sinceMs >= untilMs || untilMs > asOfMs || asOfMs > now ||
+        sinceMs < now - CHECKOUT_SESSION_EVENT_RETENTION_MS) {
+      throw new Error("Use sinceMs < untilMs <= asOfMs <= now within checkout retention (90 days)");
+    }
+    const { page, isDone, continueCursor } = await ctx.db.query("checkoutSessionEvents")
+      .withIndex("by_occurredAt", (q) =>
+        q.gte("occurredAt", sinceMs).lt("occurredAt", Math.min(untilMs + WEEK_MS, asOfMs)))
+      .paginate({ cursor, numItems: 25 });
+    const arms = { control: welcomeCounts(), value: welcomeCounts() };
+    for (const session of page) {
+      const assignment = session.welcomeExperiment;
+      if (!assignment || session.anonymous) continue;
+      const { assignedAt, arm } = assignment;
+      const end = assignedAt + WEEK_MS;
+      if (assignedAt < sinceMs || assignedAt >= untilMs || end > asOfMs ||
+          session.occurredAt < assignedAt || session.occurredAt >= end ||
+          (channel && assignment.channel !== channel) || (vw && assignment.vw !== vw)) continue;
+
+      const { userId } = session;
+      const sessions = ctx.db.query("checkoutSessionEvents")
+        .withIndex("by_user_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", session.occurredAt));
+      let scanned = 0;
+      let first = false;
+      for await (const prior of sessions) {
+        if (++scanned > HISTORY_LIMIT) throw new Error("Checkout history exceeds report limit");
+        if (!prior.anonymous && prior.welcomeExperiment) {
+          first = prior._id === session._id;
+          break;
+        }
+      }
+      if (!first) continue;
+      const bucket = arms[arm];
+      bucket.hostedCheckout++;
+
+      // Bound raw payment rows, including failed attempts. Fail explicitly
+      // rather than treating a partial history as evidence of a first charge.
+      const payments = ctx.db.query("paymentEvents")
+        .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", asOfMs));
+      let firstPaidAt = Infinity;
+      let earliestPending = Infinity;
+      scanned = 0;
+      for await (const charge of payments) {
+        if (++scanned > HISTORY_LIMIT) throw new Error("Payment history exceeds report limit");
+        if (charge.type !== "charge" || charge.status !== "succeeded" || charge.amount <= 0) continue;
+        firstPaidAt = Math.min(firstPaidAt, charge.occurredAt);
+        if (firstPaidAt < assignedAt) break;
+        const marker = await ctx.db.query("paymentReconciliationAttempts")
+          .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", charge.dodoPaymentId))
+          .first();
+        if (marker?.action === "terminal_reconciled" && marker.observedStatus === "succeeded" &&
+            marker.userId === userId && marker.reconciledAt === charge.occurredAt) {
+          earliestPending = Math.min(earliestPending, marker.pendingOccurredAt);
+        }
+      }
+      if (firstPaidAt < assignedAt) continue;
+      if (earliestPending < assignedAt || (firstPaidAt >= end && earliestPending < end)) {
+        bucket.paidTimingUnknown++;
+      } else if (firstPaidAt < end) {
+        bucket.firstPaid++;
+      }
+    }
+    return { ...arms, isDone, continueCursor };
   },
 });

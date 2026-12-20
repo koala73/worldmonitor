@@ -11,6 +11,7 @@
  * UI code calls startCheckout(productId) -- everything else is internal.
  */
 
+import { welcomeExperiment } from '../../shared/welcome-experiment';
 import type { DodoProductId } from '@/config/products';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import {
@@ -89,6 +90,7 @@ import {
 } from './checkout-entitlement-wait';
 import { isAffiliateCode, loadActiveReferral } from './referral-capture';
 import {
+  isAnalyticsHeldForAccountRestore,
   trackCheckoutHandoff,
   trackCheckoutEntitlementTimeout,
   trackCheckoutStart,
@@ -622,6 +624,7 @@ export async function startCheckout(
         discountCode: options?.discountCode,
         referralCode: effectiveReferral,
         attributionSource: options?.attributionSource,
+        welcomeExperiment: isAnalyticsHeldForAccountRestore() ? undefined : welcomeExperiment(),
         acquisition: await loadAcquisitionForCheckout(),
         // #4438: only set when the user confirmed "start a new checkout anyway"
         // from the pending-payment dialog. Skips the backend pending guard.

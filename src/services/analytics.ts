@@ -2,6 +2,7 @@ import { newCheckoutEntryId, withCheckoutEntry } from '../../shared/collector-re
 import { CONVERSION_PENDING_LIMIT, isHostedEvent, readPendingConversions, writePendingConversions, type PendingConversion } from '../../shared/pending-conversions';
 import { acknowledgeProFunnel, replayProFunnel } from '../../shared/pro-funnel-replay';
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
+import { WELCOME_EXPERIMENT_KEY } from '../../shared/welcome-experiment';
 import { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import { CLOUD_PREFS_APPLIED_EVENT, CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
@@ -160,6 +161,7 @@ export function setAnalyticsOptOut(optOut: boolean): boolean {
  */
 function applyStoredAnalyticsChoice(): void {
   if (isAnalyticsOptedOut()) {
+    safeStorageRemove(WELCOME_EXPERIMENT_KEY);
     safeStorageSet(UMAMI_DISABLED_KEY, '1');
     pendingUmamiCalls.length = 0;
     return;

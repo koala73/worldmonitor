@@ -4,6 +4,7 @@ import { buildSync } from 'esbuild';
 import { JSDOM } from 'jsdom';
 
 const script = buildSync({
+  define: { 'import.meta.env': '{}' },
   entryPoints: ['pro-test/src/welcome/pro-intent.ts'], bundle: true, write: false, format: 'iife', globalName: 'intent',
 }).outputFiles[0].text;
 const home = 'https://www.worldmonitor.app/';
@@ -123,5 +124,43 @@ test('menu visits separate README traffic from other GitHub referrals', t => {
     arrive();
     assert.deepEqual(events.map(([name]) => name), ['welcome-pro-impression', 'welcome-pro-click', 'welcome-pro-arrival']);
     for (const [, fields] of events) assert.deepEqual(fields, { placement: 'menu', channel, vw: 'phone' });
+  }
+});
+
+test('assigns once at the 50% boundary and keeps the original arm and channel', t => {
+  for (const [roll, arm] of [[0.499, 'control'], [0.5, 'value']]) {
+    const { w, events, click, arrive } = fixture(t);
+    w.HTMLDialogElement.prototype.showModal = () => {};
+    w.Math.random = () => roll;
+    const arms = [];
+    w.intent.startWelcomeExperiment(a => arms.push(a));
+    w.Math.random = () => 1 - roll;
+    w.history.replaceState(null, '', '/?utm_medium=email');
+    w.intent.startWelcomeExperiment(a => arms.push(a));
+    assert.deepEqual(arms, [arm, arm]);
+    assert.deepEqual(events, [['welcome-experiment-assigned', { arm, channel: 'search', vw: 'phone' }]]);
+    w.document.body.insertAdjacentHTML('beforeend', '<a data-umami-event-target="welcome-hero" href="/dashboard">Free</a><button data-wm-preview-open>Preview</button><a href="/pro#pricing" data-wm-pro="preview">Plans</a>');
+    click('[href="/dashboard"]');
+    if (arm === 'value') click('button');
+    click(arm === 'value' ? '[data-wm-pro]' : 'span');
+    arrive();
+    assert.equal(events.filter(([name]) => name === 'welcome-pro-preview-open').length, Number(arm === 'value'));
+    assert.equal(events[1][0], 'welcome-experiment-free');
+    assert.equal(events.at(-1)[0], 'welcome-pro-arrival');
+    assert.equal(events.at(-1)[1].arm, arm);
+    assert.equal(events.at(-1)[1].placement, arm === 'value' ? 'preview' : 'hero');
+  }
+});
+
+test('keeps the price link on opt-out, storage failure, unsupported dialogs and expired assignments', t => {
+  for (const mode of ['disabled', 'blocked', 'unsupported', 'expired', 'invalid']) {
+    const { w, events } = fixture(t);
+    w.HTMLDialogElement.prototype.showModal = mode === 'unsupported' ? undefined : () => {};
+    if (mode === 'disabled') w.localStorage.setItem('wm-analytics-opt-out', '1');
+    if (mode === 'blocked') Object.defineProperty(w, 'localStorage', { get() { throw new Error('disabled'); } });
+    if (mode === 'expired' || mode === 'invalid') w.localStorage.setItem('wm-welcome-value-v1',
+      mode === 'invalid' ? '{' : JSON.stringify({ arm: 'value', assignedAt: 1, channel: 'direct', vw: 'wide' }));
+    w.intent.startWelcomeExperiment(() => assert.fail(mode))();
+    assert.deepEqual(events, []);
   }
 });

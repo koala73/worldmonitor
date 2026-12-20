@@ -202,6 +202,7 @@ const stubSources: Record<string, string> = {
   // behavior is covered by tests/secondary-startup.test.mts.
   './analytics': `
     export const trackCheckoutHandoff = (id) => globalThis.__pendingDialogHarness.handoffs.push(id);
+    export const isAnalyticsHeldForAccountRestore = () => false;
     export const trackCheckoutStart = () => {};
     export const trackCheckoutUnavailable = () => {};
     export const trackCheckoutEntitlementTimeout = () => {

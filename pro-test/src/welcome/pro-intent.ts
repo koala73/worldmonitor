@@ -1,10 +1,12 @@
+import { DASHBOARD_PATH } from '../routes';
+import { assignWelcomeExperiment, welcomeExperiment } from '../../../shared/welcome-experiment';
+import { welcomeChannels as channels, type WelcomeExperiment } from '../../../shared/welcome-experiment-contract';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../../shared/analytics-viewport';
 
 // Current homepage visit, independent of the long-lived first-touch checkout cookie.
-const channels = ['github', 'github-readme', 'direct', 'internal', 'search', 'social', 'email', 'paid', 'campaign', 'referral'] as const;
-const placements = ['nav', 'menu', 'hero', 'pricing', 'final'] as const;
+const placements = ['nav', 'menu', 'hero', 'pricing', 'final', 'preview', 'price'] as const;
 type Placement = typeof placements[number];
-type Fields = { placement: Placement; channel: typeof channels[number]; vw?: ViewportBand };
+type Fields = { placement?: Placement; arm?: WelcomeExperiment['arm']; channel: typeof channels[number]; vw?: ViewportBand };
 const marker = 'wm-welcome-pro-v1';
 const ttl = 30_000;
 
@@ -33,7 +35,8 @@ function enabled() {
   } catch { return false; }
 }
 
-function track(event: 'welcome-pro-impression' | 'welcome-pro-click' | 'welcome-pro-arrival', fields: Fields) {
+function track(event: 'welcome-experiment-assigned' | 'welcome-experiment-view' | 'welcome-experiment-free'
+  | 'welcome-pro-preview-open' | 'welcome-pro-impression' | 'welcome-pro-click' | 'welcome-pro-arrival', fields: Fields) {
   if (!enabled()) return;
   function send() {
     try {
@@ -46,8 +49,40 @@ function track(event: 'welcome-pro-impression' | 'welcome-pro-click' | 'welcome-
   if (!send()) document.querySelector('script[data-website-id]')?.addEventListener('load', send, { once: true });
 }
 
+let active: WelcomeExperiment | undefined;
+
+// Only enroll a visible homepage after the tracker and interactive hero are
+// ready. Redirects, pre-rendering and unsupported clients retain the old link.
+export function startWelcomeExperiment(render: (arm: WelcomeExperiment['arm']) => void) {
+  const script = document.querySelector('script[data-website-id]');
+  function start() {
+    if (document.hidden || location.pathname !== '/' || typeof HTMLDialogElement === 'undefined'
+      || typeof HTMLDialogElement.prototype.showModal !== 'function'
+      || typeof (window as Window & { umami?: { track?: unknown } }).umami?.track !== 'function') return;
+    const { vw } = viewportAnalyticsFields();
+    if (!vw) return;
+    const result = assignWelcomeExperiment(acquisition(), vw);
+    if (!result) return;
+    active = result.assignment;
+    const { arm, channel } = active;
+    if (result.fresh) track('welcome-experiment-assigned', { arm, channel, vw: active.vw });
+    render(arm);
+    stop();
+  }
+  function stop() {
+    script?.removeEventListener('load', start);
+    document.removeEventListener('visibilitychange', start);
+  }
+  script?.addEventListener('load', start);
+  document.addEventListener('visibilitychange', start);
+  start();
+  return stop;
+}
+
 function placement(link: Element): Placement | undefined {
   if (link.getAttribute('href') === '/pro#pricing') {
+    const slot = link.getAttribute('data-wm-pro');
+    if (slot === 'preview' || slot === 'price') return slot;
     if (link.closest('nav[data-wm-nav="primary"]')) return link.closest('details') ? 'menu' : 'nav';
     if (link.getAttribute('data-umami-event-target') === 'welcome-hero-pro') return 'hero';
     if (link.getAttribute('data-umami-event-target') === 'welcome-pricing-pro') return 'pricing';
@@ -59,7 +94,7 @@ export function installWelcomeProIntent() {
   if (location.pathname !== '/') return;
   const channel = acquisition();
   const fields = (placement: Placement): Fields => ({
-    placement, channel, ...viewportAnalyticsFields(),
+    placement, channel, ...viewportAnalyticsFields(), ...(active && { arm: active.arm }),
   });
   let pending: { fields: Fields; at: number } | undefined;
   function clear() {
@@ -70,7 +105,14 @@ export function installWelcomeProIntent() {
   window.addEventListener('pageshow', event => { if (event.persisted) clear(); });
   window.addEventListener('click', (event) => {
     pending = undefined;
-    const link = event.target instanceof Element && event.target.closest('a');
+    if (!(event.target instanceof Element)) return;
+    if (active && event.target.closest('[data-wm-preview-open]')) {
+      track('welcome-pro-preview-open', fields('hero'));
+    }
+    const link = event.target.closest('a');
+    if (active && link && link.origin === location.origin && link.pathname === DASHBOARD_PATH) {
+      track('welcome-experiment-free', { arm: active.arm, channel, ...viewportAnalyticsFields() });
+    }
     if (!link || event.button !== 0 || !enabled()) return;
     // Umami cancels tagged anchors in document capture, then navigates after welcome-cta.
     if (event.defaultPrevented && !(link.getAttribute('data-umami-event') === 'welcome-cta' && 'umami' in window)) return;
@@ -91,26 +133,36 @@ export function installWelcomeProIntent() {
 
   if (typeof IntersectionObserver === 'undefined') return;
   const seen = new Set<Placement>();
+  let viewed = false;
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
-      const slot = placement(entry.target);
-      if (!slot || seen.has(slot) || !entry.isIntersecting || entry.intersectionRatio < 0.5
+      if (!entry.isIntersecting || entry.intersectionRatio < 0.5
         || !entry.boundingClientRect.width || !entry.boundingClientRect.height || document.hidden || !enabled()) continue;
+      if (active && !viewed && entry.target.hasAttribute('data-wm-experiment')) {
+        viewed = true;
+        track('welcome-experiment-view', fields('hero'));
+      }
+      const slot = placement(entry.target);
+      if (!slot || seen.has(slot)) continue;
       seen.add(slot);
       track('welcome-pro-impression', fields(slot));
     }
   }, { threshold: 0.5 });
   function observe() {
     observer.disconnect();
-    if (!document.hidden) document.querySelectorAll('a[href="/pro#pricing"], a[href="/pro"]').forEach(link => {
-      if (placement(link)) observer.observe(link);
+    if (!document.hidden) document.querySelectorAll('a[href="/pro#pricing"], a[href="/pro"], [data-wm-experiment]').forEach(link => {
+      if (placement(link) || link.hasAttribute('data-wm-experiment')) observer.observe(link);
     });
   }
   document.addEventListener('visibilitychange', observe);
   observe();
   // Locale changes replace the entire prerendered tree on the first React commit.
   const root = document.getElementById('root');
-  if (root) new MutationObserver(observe).observe(root, { childList: true });
+  if (root) new MutationObserver(records => {
+    if (records.some(r => r.target === root || r.type === 'attributes' ||
+      Array.from(r.addedNodes).some(node => node instanceof Element &&
+        node.matches('[data-wm-experiment], [data-wm-pro], dialog')))) observe();
+  }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-wm-experiment', 'open'] });
 }
 
 export function consumeWelcomeProArrival() {
@@ -122,10 +174,10 @@ export function consumeWelcomeProArrival() {
     if (referrer.origin !== location.origin || referrer.pathname !== '/') return;
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
     if (navigation?.type !== 'navigate') return;
-    const { fields: { placement, channel, vw }, at } = JSON.parse(raw);
+    const { fields: { placement, channel, vw, arm }, at } = JSON.parse(raw);
     if (!Number.isSafeInteger(at) || at > Date.now() || Date.now() - at > ttl
       || !placements.includes(placement) || !channels.includes(channel) || !isViewportBand(vw)
       || location.hash !== (placement === 'final' ? '' : '#pricing')) return;
-    track('welcome-pro-arrival', { placement, channel, vw });
+    track('welcome-pro-arrival', { placement, channel, vw, ...(arm && welcomeExperiment()?.arm === arm && { arm }) });
   } catch { /* Missing referrer, blocked storage or invalid marker. */ }
 }
