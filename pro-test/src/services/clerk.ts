@@ -1,3 +1,4 @@
+import { signupIntentProps } from '../../../shared/clerk-signup-intent';
 import type { Clerk } from '@clerk/clerk-js';
 import { protectClerkDomFromTranslators } from './clerk-dom-safety';
 import { EULA_PATH, PRIVACY_PATH } from '../../../shared/legal';
@@ -125,6 +126,7 @@ export function createSignInEscape(instance: LoadedClerk, switchDeps?: SignInSwi
     const emailAddress = instance.client?.signUp?.emailAddress ?? null;
     const returnUrls = authReturnUrls;
     escapeSwitch.run(() => instance.openSignIn({
+      ...signupIntentProps(returnUrls ? 'plan' : 'other'),
       ...(returnUrls ? {
         forceRedirectUrl: returnUrls.afterSignInUrl,
         signUpForceRedirectUrl: returnUrls.afterSignUpUrl,
@@ -169,6 +171,7 @@ export function createSignUpEscape(instance: LoadedClerk, switchDeps?: SignUpSwi
     const emailAddress = instance.client?.signIn?.identifier ?? null;
     const returnUrls = authReturnUrls;
     escapeSwitch.run(() => instance.openSignUp({
+      ...signupIntentProps(returnUrls ? 'plan' : 'other'),
       ...(returnUrls ? {
         forceRedirectUrl: returnUrls.afterSignUpUrl,
         signInForceRedirectUrl: returnUrls.afterSignInUrl,

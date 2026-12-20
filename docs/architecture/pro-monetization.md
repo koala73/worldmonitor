@@ -90,6 +90,16 @@ Both surfaces take the same path since #4449: a top-level redirect to Dodo's hos
   - Record UTC deployment and rollback times. An older worker retrying a frozen monthly email can log an annual `planKey` in `checkout_recovery_sent`. Reconcile retries across the boundary against the ledger, flag mismatches and leave unmatched sends unclassified. Never infer the sent product from the log or a fresh dry run alone.
 - **Bounced billing email**: `getSubscriptionForUser` also returns `billingEmail` (resolved exactly as dunning resolves its recipient) and `billingEmailBounced` (a Resend hard-bounce suppression on that address, `active`/`on_hold` only). The same banner shows an amber notice naming the address, or adds "Fix billing email" to the on_hold banner, with an inline form that calls `payments/billing:updateBillingEmail` (Dodo customer update first, then the local `customers` row and subscription payloads).
 
+## Pricing discovery and signup intent
+
+On `/`, use Umami's `welcome-pro-impression`, `welcome-pro-click` and `welcome-pro-arrival` events. Group by placement (nav, menu, hero, pricing or final), current channel and device. Use Umami’s device dimension for laptops, desktops and mobile devices. The separate `vw` field uses the same viewport bands as checkout. GitHub README links have a separate channel from untagged GitHub referrals.
+
+An impression requires at least half the link in view in a visible document, once per placement per page load. Clicks can repeat. For conversion, count distinct Umami visits with each step in order. A same-tab arrival requires a fresh 30-second handoff, matching destination and same-origin homepage referrer. It measures entry to `/pro`. New tabs, suppressed referrers and blocked tracking can leave gaps. Keep the existing `welcome-cta` series separate.
+
+The auth launcher supplies a coarse `wmSignupIntent` to Clerk when analytics is enabled. Convex accepts only an allowlisted label from `user.created`. Workspace saves, follows, digest trial links and explicit plan choices are separate from generic auth (`other`). Missing labels, including old accounts and unsupported clients, remain `unknown`. The label is client-reported and has no effect on access, pricing or trial eligibility.
+
+Run the internal `users:signupIntentFunnel` query with fixed UTC millisecond values for `sinceMs` (inclusive), `untilMs` (exclusive), `asOfMs` and an initial null `cursor`. Pass back `continueCursor` until `isDone`, summing counts per intent and window. Use a start within the last 90 days. Each window includes only accounts old enough for the full 24 hours or seven days from first recorded app contact. Divide hosted sessions issued and first successful positive charges (each counted once per account) by that window's account count. These are independent outcomes. A charge can arrive without a logged session. Check unknown coverage before comparing cohorts. Keep this account report separate from anonymous homepage visits.
+
 ## Referral attribution
 
 - **Code generation**: `/api/referral/me.ts` (edge, Clerk-auth'd) returns `{ code, shareUrl }` where `code` is a deterministic 8-char HMAC of the Clerk userId using `BRIEF_URL_SIGNING_SECRET`. Background binding into Convex via `ctx.waitUntil` — non-blocking on purpose (see module docstring for rationale).
