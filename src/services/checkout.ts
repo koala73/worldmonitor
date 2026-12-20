@@ -498,7 +498,7 @@ export async function startCheckout(
         startedAt: Date.now(),
         context: checkoutContext,
       }),
-      openSignIn: () => openSignIn(),
+      openSignIn: () => openSignIn('plan'),
     });
     return false;
   }
@@ -751,7 +751,7 @@ export async function startCheckout(
           discountCode: options?.discountCode,
           checkoutContext,
         });
-        openSignIn();
+        openSignIn('plan');
         return false;
       }
       if (error.code !== 'rate_limited' && error.retryAfterSeconds === undefined) {
