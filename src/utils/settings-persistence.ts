@@ -133,6 +133,10 @@ function validateSetting(key: string, raw: string, policies: {
       }
     }
   }
+  if (/^worldmonitor-disabled-feeds(?:-(?:full|tech|finance|commodity|energy|happy))?$/.test(key)) {
+    const names: unknown = JSON.parse(raw);
+    if (!Array.isArray(names) || !names.every(name => typeof name === 'string')) invalid();
+  }
 }
 
 function normalizeStoredJson(raw: string, normalize: (parsed: unknown) => unknown): string | null {

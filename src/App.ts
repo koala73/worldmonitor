@@ -345,6 +345,15 @@ type SignalModalInstance = import('@/components/SignalModal').SignalModal;
 
 export type { CountryBriefSignals } from '@/app/app-context';
 
+/** Names from STORAGE_KEYS.disabledFeeds, or `fallback` when the value is missing or not a string list. */
+function loadDisabledFeedList(fallback: string[]): string[];
+function loadDisabledFeedList(fallback: null): string[] | null;
+function loadDisabledFeedList(fallback: string[] | null): string[] | null {
+  const stored = loadFromStorage<unknown>(STORAGE_KEYS.disabledFeeds, fallback);
+  if (!Array.isArray(stored)) return fallback;
+  return stored.filter((name): name is string => typeof name === 'string');
+}
+
 export class App {
   private state: AppContext;
   private resumeBillingPortal(capturedThisLoad = false): Promise<boolean> {
@@ -648,7 +657,7 @@ export class App {
     // Apply the landed selection before enforcement, which can defer while
     // entitlement is unresolved even after the preference handoff completes.
     if (keySet.has(STORAGE_KEYS.disabledFeeds)) {
-      const disabled = new Set(loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []));
+      const disabled = new Set(loadDisabledFeedList([]));
       for (const [name, value] of this.state.pendingSourcePreferences?.edits ?? []) {
         if (value) disabled.add(name);
         else disabled.delete(name);
@@ -739,7 +748,7 @@ export class App {
         this.enforceFreeTierLimits(cloudSyncVersion);
       }
       if (!this.state.pendingSourcePreferences) {
-        this.state.disabledSources = new Set(loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []));
+        this.state.disabledSources = new Set(loadDisabledFeedList([]));
       }
       this.state.unifiedSettings?.refreshSourceToggles();
     }
@@ -1540,7 +1549,7 @@ export class App {
           new Set(computeDefaultDisabledSources()),
           FREE_MAX_SOURCES,
         );
-        const current = loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
+        const current = loadDisabledFeedList([]);
         const migrated = migrateFrontlineEuropeDefaultsV3(
           { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
           legacyDefaultDisabled,
@@ -1562,7 +1571,7 @@ export class App {
       // be rewritten by a startup migration.
       const strategicKey = 'worldmonitor-strategic-defaults-enable-v1';
       if (!localStorage.getItem(strategicKey)) {
-        const current = loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
+        const current = loadDisabledFeedList([]);
         const migrated = migrateStrategicDefaultsV4(
           { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
           new Set(),
@@ -1584,7 +1593,7 @@ export class App {
       // the only eligible inputs; any source customization skips the migration.
       const regionalRolloutKey = 'worldmonitor-regional-feed-rollout-reconcile-v1';
       if (!localStorage.getItem(regionalRolloutKey)) {
-        const current = loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
+        const current = loadDisabledFeedList([]);
         const migrated = migrateRegionalFeedRolloutDefaultsV5(
           { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
           buildRegionalFeedRolloutMigrationTargets(FREE_MAX_SOURCES, userLang),
@@ -1602,7 +1611,7 @@ export class App {
       // omitted so default-on can enable it for returners (not in old denylist).
       const canadaArcticKey = 'worldmonitor-canada-arctic-optin-v1';
       if (!localStorage.getItem(canadaArcticKey)) {
-        const current = loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
+        const current = loadDisabledFeedList([]);
         const migrated = migrateCanadaArcticOptInsV6({
           [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
         }, CANADA_ARCTIC_OPT_IN_SOURCES);
@@ -1627,7 +1636,7 @@ export class App {
       // Do not reuse worldmonitor-canada-arctic-optin-v1 (already fired).
       const canadaDepthKey = 'worldmonitor-canada-depth-optin-v1';
       if (!localStorage.getItem(canadaDepthKey)) {
-        const current = loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
+        const current = loadDisabledFeedList([]);
         const migrated = migrateCanadaDepthOptInsV7({
           [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
         }, CANADA_DEPTH_OPT_IN_SOURCES);
@@ -1652,7 +1661,7 @@ export class App {
       // backup, and locale-primary source as opt-in for returning profiles.
       const crisisDeskOptInKey = 'worldmonitor-crisis-desk-optin-v1';
       if (!localStorage.getItem(crisisDeskOptInKey)) {
-        const current = loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
+        const current = loadDisabledFeedList([]);
         const migrated = migrateCrisisDeskOptInsV8({
           [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
         }, CRISIS_FLOOR_OPT_IN_SOURCES);
@@ -1675,7 +1684,7 @@ export class App {
       }
       const curatedRegionalOptInKey = 'worldmonitor-curated-regional-optin-v1';
       if (!safeStorageGet(curatedRegionalOptInKey)) {
-        const current = loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
+        const current = loadDisabledFeedList([]);
         const migrated = migrateCuratedRegionalOptInsV9({
           [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
         }, CURATED_REGIONAL_OPT_IN_SOURCES);
@@ -1697,7 +1706,7 @@ export class App {
       const germanRssKey = 'worldmonitor-german-rss-sources-v1';
       if (!safeStorageGet(germanRssKey)) {
         // Missing preferences need persisted defaults; a saved [] is an explicit enable-all choice.
-        const current = loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+        const current = loadDisabledFeedList(null);
         const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
         const migrated = migrateGermanRssSourcesV10(blob, GERMAN_RSS_SOURCES, userLang);
         const persisted = (current !== null && migrated === blob) || saveToStorage(
@@ -1706,12 +1715,12 @@ export class App {
         );
         if (persisted) safeStorageSet(germanRssKey, 'done');
       }
-      const sourceMigrationBaselineValue = loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+      const sourceMigrationBaselineValue = loadDisabledFeedList(null);
       sourcePreferencesMissing = sourceMigrationBaselineValue === null;
       const sourceMigrationBaseline = new Set(sourceMigrationBaselineValue ?? computeDefaultDisabledSources(userLang));
       const countryCoverageOptInKey = 'worldmonitor-country-coverage-optin-v1';
       if (!safeStorageGet(countryCoverageOptInKey)) {
-        const current = loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+        const current = loadDisabledFeedList(null);
         const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
         const migrated = migrateCountryCoverageOptInsV12(blob, COUNTRY_COVERAGE_OPT_IN_SOURCES);
         const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
@@ -1732,7 +1741,7 @@ export class App {
       }
       const brazilOptInKey = 'worldmonitor-brazil-optin-v1';
       if (!safeStorageGet(brazilOptInKey)) {
-        const current = sessionDisabledSources ?? loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+        const current = sessionDisabledSources ?? loadDisabledFeedList(null);
         const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
         const migrated = migrateBrazilOptInsV11(blob, BRAZIL_OPT_IN_SOURCES);
         const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
@@ -1753,7 +1762,7 @@ export class App {
       }
       const publisherDirectOptInKey = 'worldmonitor-publisher-direct-optin-v1';
       if (!safeStorageGet(publisherDirectOptInKey)) {
-        const current = sessionDisabledSources ?? loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+        const current = sessionDisabledSources ?? loadDisabledFeedList(null);
         const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
         const migrated = migratePublisherDirectOptInsV13(blob, PUBLISHER_DIRECT_OPT_IN_SOURCES);
         const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
@@ -1783,7 +1792,7 @@ export class App {
       if (userLang !== 'en' && !localStorage.getItem(localeKey)) {
         const boosted = getLocaleBoostedSources(userLang);
         if (boosted.size > 0) {
-          const current = sessionDisabledSources ?? loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
+          const current = sessionDisabledSources ?? loadDisabledFeedList([]);
           const updated = current.filter(name => !boosted.has(name));
           if (sessionDisabledSources) sessionDisabledSources = updated;
           saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
@@ -1814,7 +1823,7 @@ export class App {
       }
     }
 
-    const disabledSources = new Set(sessionDisabledSources ?? loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []));
+    const disabledSources = new Set(sessionDisabledSources ?? loadDisabledFeedList([]));
 
     // Build shared state object
     this.state = {
@@ -3627,7 +3636,7 @@ export class App {
     try {
       ownershipMetadataExists = localStorage.getItem(STORAGE_KEYS.sourceGateOwnership) !== null;
     } catch { /* optional persistence */ }
-    const storedDisabled = loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+    const storedDisabled = loadDisabledFeedList(null);
     const persistedDisabled = new Set(storedDisabled ?? []);
     const pending = this.state.pendingSourcePreferences;
     const baselineDisabled = new Set(pending?.fallbackDisabledSources ?? storedDisabled ?? []);
@@ -3750,7 +3759,7 @@ export class App {
     // pattern is rare (users typically hide the whole panel instead).
     const schemaVersion = loadFromStorage<number>(STORAGE_KEYS.disabledFeedsSchema, 0);
     if (schemaVersion < 1) {
-      const disabled = new Set(loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []));
+      const disabled = new Set(loadDisabledFeedList([]));
       const recoverable = findFullyDisabledCategories(FEEDS, disabled);
       if (recoverable.length > 0) {
         for (const name of recoverable) disabled.delete(name);
