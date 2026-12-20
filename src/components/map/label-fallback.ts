@@ -12,7 +12,8 @@ export function labelOr(
 ): string {
   if (translate) {
     const value = translate(key, vars);
-    if (value && value !== key) return value;
+    // A label still loading comes back as its key, with an invisible mark when it takes values.
+    if (value && !value.startsWith(key)) return value;
   }
   return english.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars[name] ?? ''));
 }
