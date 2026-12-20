@@ -434,6 +434,8 @@ export interface ConflictZone {
   casualties?: ConflictFigure;
   displaced?: ConflictFigure;
   keywords?: string[];
+  actorKeywords?: string[];
+  ignorePhrases?: string[];
   startDate?: string;
   location?: string;
   description?: string;

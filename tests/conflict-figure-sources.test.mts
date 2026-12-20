@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { CONFLICT_ZONES } from '../shared/geo-data';
-import { matchRelatedNews } from '../src/utils/keyword-match';
+import { matchConflictNews, matchRelatedNews } from '../src/utils/keyword-match';
 
 const FIGURE_FIELDS = ['casualties', 'displaced'] as const;
 
@@ -89,11 +89,11 @@ describe('conflict zone related news matching', () => {
     const hormuz = zoneById('strait_hormuz');
     const redSea = zoneById('yemen_redsea');
     assert.deepEqual(
-      matchRelatedNews([{ title: 'Iran threatens Strait of Hormuz tanker traffic' }], hormuz).map((h) => h.title),
+      matchConflictNews([{ title: 'Iran threatens Strait of Hormuz tanker traffic' }], hormuz).map((h) => h.title),
       ['Iran threatens Strait of Hormuz tanker traffic'],
     );
     assert.deepEqual(
-      matchRelatedNews([{ title: 'Houthi missile targets Red Sea shipping' }], redSea).map((h) => h.title),
+      matchConflictNews([{ title: 'Houthi missile targets Red Sea shipping' }], redSea).map((h) => h.title),
       ['Houthi missile targets Red Sea shipping'],
     );
   });
@@ -106,7 +106,7 @@ describe('conflict zone related news matching', () => {
       [],
     );
     assert.deepEqual(
-      matchRelatedNews([{ title: 'Gaza ceasefire talks backed by Pakistan' }], pakAfghan),
+      matchConflictNews([{ title: 'Gaza ceasefire talks backed by Pakistan' }], pakAfghan),
       [],
     );
   });
@@ -122,7 +122,7 @@ describe('conflict zone related news matching', () => {
     ];
     for (const zone of CONFLICT_ZONES) {
       assert.deepEqual(
-        matchRelatedNews(unrelated, zone),
+        matchConflictNews(unrelated, zone),
         [],
         `${zone.id} should not match unrelated global headlines`,
       );
@@ -131,11 +131,11 @@ describe('conflict zone related news matching', () => {
 
   it('matches distinctive regional references such as Shan State and DMZ', () => {
     assert.deepEqual(
-      matchRelatedNews([{ title: 'Fighting intensifies across northern Shan State' }], zoneById('myanmar')).map((h) => h.title),
+      matchConflictNews([{ title: 'Fighting intensifies across northern Shan State' }], zoneById('myanmar')).map((h) => h.title),
       ['Fighting intensifies across northern Shan State'],
     );
     assert.deepEqual(
-      matchRelatedNews([{ title: 'Soldiers exchange warning shots along the DMZ' }], zoneById('korean_dmz')).map((h) => h.title),
+      matchConflictNews([{ title: 'Soldiers exchange warning shots along the DMZ' }], zoneById('korean_dmz')).map((h) => h.title),
       ['Soldiers exchange warning shots along the DMZ'],
     );
   });
@@ -144,18 +144,18 @@ describe('conflict zone related news matching', () => {
     const ukraine = zoneById('ukraine');
     const hormuz = zoneById('strait_hormuz');
     assert.deepEqual(
-      matchRelatedNews([{ title: 'Russian troops advance in Ukraine' }], ukraine).map((h) => h.title),
+      matchConflictNews([{ title: 'Russian troops advance in Ukraine' }], ukraine).map((h) => h.title),
       ['Russian troops advance in Ukraine'],
     );
     assert.deepEqual(
-      matchRelatedNews([{ title: 'Iranian navy approaches Strait of Hormuz' }], hormuz).map((h) => h.title),
+      matchConflictNews([{ title: 'Iranian navy approaches Strait of Hormuz' }], hormuz).map((h) => h.title),
       ['Iranian navy approaches Strait of Hormuz'],
     );
     assert.deepEqual(
-      matchRelatedNews([{ title: 'Ukraine War: China calls for ceasefire' }], ukraine).map((h) => h.title),
+      matchConflictNews([{ title: 'Ukraine War: China calls for ceasefire' }], ukraine).map((h) => h.title),
       ['Ukraine War: China calls for ceasefire'],
     );
-    const ranked = matchRelatedNews(
+    const ranked = matchConflictNews(
       [
         { title: 'Undated Hormuz tanker alert', pubDate: new Date('2026-12-21T00:00:00Z'), pubDateMissing: true },
         { title: 'Older Hormuz tanker alert', pubDate: new Date('2026-12-18T00:00:00Z') },
@@ -167,5 +167,101 @@ describe('conflict zone related news matching', () => {
       ranked.map((h) => h.title),
       ['Newer Hormuz tanker alert', 'Older Hormuz tanker alert', 'Undated Hormuz tanker alert'],
     );
+  });
+
+  const CASES: Record<string, { keep: string[]; drop: string[] }> = {
+    yemen_redsea: {
+      keep: [
+        'Iran-backed Houthi rebels say an airstrike in Yemen killed 2 children, and other Mideast news',
+        'Israel strikes Houthi targets in Yemen',
+        'Iran-backed Houthis attack ship in Red Sea',
+      ],
+      drop: ['Iran opens new railway line'],
+    },
+    south_lebanon: {
+      keep: [
+        'Iran-backed Hezbollah fires rockets at northern Israel',
+        'Israel Strikes Hezbollah in Lebanon as War With Iran Escalates',
+      ],
+      drop: ['Iraq moves to dissolve powerful Iran-backed Kataib Hezbollah militia'],
+    },
+    gaza: {
+      keep: ['Iran condemns Israeli strikes on Gaza', 'Hamas leaders meet Iranian officials over ceasefire'],
+      drop: ['Israeli gas is already powering Syria', 'Israel strikes Beirut suburb in Lebanon', 'Israel tech exports hit record'],
+    },
+    ukraine: {
+      keep: [
+        'Iranian drones hit Ukraine power grid',
+        'North Korean troops killed fighting in Ukraine',
+        'Russia launches missile barrage overnight',
+      ],
+      drop: ['Russia GDP grows', 'Russia bans foreign adoption agency'],
+    },
+    strait_hormuz: {
+      keep: ['Israel warns Iran over Strait of Hormuz attack', 'Chinese tanker hit by drone in Strait of Hormuz'],
+      drop: ['China ship orders reach record'],
+    },
+    myanmar: {
+      keep: ['China brokers ceasefire in Myanmar'],
+      drop: ['Container Arrivals Gain Momentum for Myanmar-China Trade Expo'],
+    },
+    sudan: {
+      keep: ['Russia blocks UN resolution on Sudan ceasefire', 'Sudan war pushes thousands into South Sudan'],
+      drop: [
+        'South Sudan elections delayed',
+        'South Sudanese president sacks finance minister in Juba',
+        'China-South Sudan trade hits $1.95 billion',
+        'Chinese company promises S. Sudan medical devices',
+      ],
+    },
+    iran: {
+      keep: ['Israel strikes Iran missile sites', 'Tehran residents return home', 'Iran hits record eight oil tankers'],
+      drop: ['Iran beat Japan in volleyball final'],
+    },
+    korean_dmz: {
+      keep: ['North Korea fires ballistic missile toward the sea'],
+      drop: ['North Korea opens leisure complex near Chinese border', 'North Korea unveils new shopping mall'],
+    },
+    pak_afghan: {
+      keep: [
+        'Pakistan and Afghanistan exchange fire in border clash',
+        'China mediates Pakistan-Afghanistan ceasefire',
+        'TTP gunmen kill two in Waziristan',
+      ],
+      drop: [
+        'Pakistan beat India in cricket final',
+        "ECB criticised over block on Harry Brook's Pakistan Super League move",
+        'Pakistan IMF loan review approved',
+        'Gaza ceasefire talks backed by Pakistan',
+        'Pakistan condemns Israeli strike on UN facility in Syria',
+      ],
+    },
+  };
+
+  for (const zone of CONFLICT_ZONES) {
+    it(`keeps ${zone.id} conflict stories and drops other news about the same countries`, () => {
+      const cases = CASES[zone.id];
+      assert.ok(cases, `${zone.id} needs keep and drop headlines`);
+      const matched = (title: string) => matchConflictNews([{ title }], zone).length === 1;
+      assert.deepEqual(cases.keep.filter((title) => !matched(title)), [], 'wrongly dropped');
+      assert.deepEqual(cases.drop.filter(matched), [], 'wrongly kept');
+    });
+  }
+
+  it('ranks by matched keywords before date and returns at most five', () => {
+    const sudan = zoneById('sudan');
+    const day = (d: number) => new Date(Date.UTC(2026, 11, d));
+    const strongest = { title: 'RSF shells El Fasher in Darfur', pubDate: day(1) };
+    const news = [...Array.from({ length: 6 }, (_, i) => ({ title: `Khartoum report ${i}`, pubDate: day(10 + i) })), strongest];
+    assert.deepEqual(
+      matchConflictNews(news, sudan).map((n) => n.title),
+      [strongest.title, 'Khartoum report 5', 'Khartoum report 4', 'Khartoum report 3', 'Khartoum report 2'],
+    );
+  });
+
+  it('lets a hotspot agency outweigh a competing topic', () => {
+    const tehran = { name: 'Tehran', keywords: ['tehran', 'iran'], agencies: ['IRGC'] };
+    assert.equal(matchRelatedNews([{ title: 'IRGC ships arms from Iran to Russia' }], tehran).length, 1);
+    assert.equal(matchRelatedNews([{ title: 'Iran and Russia sign trade pact' }], tehran).length, 0);
   });
 });

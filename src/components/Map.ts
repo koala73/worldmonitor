@@ -57,7 +57,7 @@ import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
-import { tokenizeForMatch, matchKeyword, matchRelatedNews, type RelatedNewsTarget } from '@/utils/keyword-match';
+import { tokenizeForMatch, matchKeyword, matchConflictNews, matchRelatedNews } from '@/utils/keyword-match';
 import { MapPopup, weatherPopupContent } from './MapPopup';
 import { fireDetectionPopupData } from './map-popup-fire';
 import type { CrossBorderData, CrossBorderPoint, DisplacementFlow, DisplacementEventsData, InternalDisplacementData } from '@/services/displacement';
@@ -3038,7 +3038,7 @@ export class MapComponent {
         clickArea.addEventListener('click', (e) => {
           e.stopPropagation();
           const rect = this.container.getBoundingClientRect();
-          const relatedNews = this.getRelatedNews(zone);
+          const relatedNews = matchConflictNews(this.news, zone);
           this.popup.show({
             type: 'conflict',
             data: zone,
@@ -4818,8 +4818,8 @@ export class MapComponent {
     });
   }
 
-  private getRelatedNews(target: RelatedNewsTarget): NewsItem[] {
-    return matchRelatedNews(this.news, target);
+  private getRelatedNews(hotspot: Hotspot): NewsItem[] {
+    return matchRelatedNews(this.news, hotspot);
   }
 
   public updateHotspotActivity(news: NewsItem[]): void {
@@ -5136,7 +5136,7 @@ export class MapComponent {
     const pos = projection(conflict.center as [number, number]);
     if (!pos) return;
 
-    const relatedNews = this.getRelatedNews(conflict);
+    const relatedNews = matchConflictNews(this.news, conflict);
     this.popup.show({
       type: 'conflict',
       data: conflict,

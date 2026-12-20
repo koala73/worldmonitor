@@ -26,6 +26,7 @@ import { HS2RingChart } from '@/utils/hs2-ring-chart';
 import type { GetChokepointStatusResponse, TransitDayCount } from '@/services/supply-chain';
 import { fetchChokepointHistory } from '@/services/supply-chain';
 import { t, getCurrentLanguageTag, getLocale } from '@/services/i18n';
+import { effectivePubDateMs } from '@/services/feed-date';
 import { chipCountPrefix, datacenterAttributionKey, formatCompactChips, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, isEpochFrontierDatacenter, EPOCH_GPU_CLUSTERS_URL, EPOCH_FRONTIER_DATA_CENTERS_URL, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
 import type { ReservoirLevel } from '@/services/climate';
 import type { CyberIncident } from '../../shared/cyber-incidents';
@@ -1220,7 +1221,8 @@ export class MapPopup {
               <div class="popup-section-content">
                 <div class="popup-news">
                   ${relatedNews.slice(0, 5).map(n => {
-                    const age = !n.pubDateMissing && n.pubDate instanceof Date && !Number.isNaN(n.pubDate.getTime()) ? this.getTimeAgo(n.pubDate) : '';
+                    const publishedAt = effectivePubDateMs(n);
+                    const age = publishedAt ? this.getTimeAgo(new Date(publishedAt)) : '';
                     return `
                     <div class="popup-news-item">
                       <span class="news-source">${escapeHtml(n.source)}${age ? ` · ${escapeHtml(age)}` : ''}</span>

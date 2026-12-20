@@ -76,6 +76,10 @@ export interface ConflictZone {
   casualties?: ConflictFigure;
   displaced?: ConflictFigure;
   keywords?: string[];
+  /** Entries of `keywords` that also name a country in unrelated news. Alone they match only beside a conflict word. */
+  actorKeywords?: string[];
+  /** Other places or groups whose name contains a keyword (South Sudan for Sudan), removed before matching. */
+  ignorePhrases?: string[];
   startDate?: string;
   location?: string;
   /** Durable background only (what the conflict is, where, when it began, and the parties). Current events come from live news. */
@@ -617,6 +621,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-03-12',
     },
     keywords: ['iran', 'tehran', 'khamenei', 'epic fury', 'roaring lion', 'irgc', 'isfahan', 'bushehr'],
+    actorKeywords: ['iran'],
     startDate: 'Feb 28, 2026',
     location: 'Iran (nationwide)',
     description: 'Armed conflict between the United States, Israel, and Iran (US: Operation Epic Fury; Israel: Operation Roaring Lion) that began on February 28, 2026.',
@@ -653,6 +658,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-08-26',
     },
     keywords: ['ukraine', 'russia', 'zelensky', 'putin', 'donbas', 'crimea'],
+    actorKeywords: ['russia', 'putin'],
     startDate: 'Feb 24, 2022',
     location: 'Eastern Ukraine (Donetsk, Luhansk)',
     description: 'Interstate war between Russia and Ukraine following Russia\'s full-scale invasion launched on February 24, 2022, with Western military and economic support for Ukraine.',
@@ -678,6 +684,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-10',
     },
     keywords: ['gaza', 'israel', 'hamas', 'palestinian'],
+    actorKeywords: ['israel'],
     startDate: 'Oct 7, 2023',
     location: 'Gaza Strip, Palestinian Territories',
     description: 'Armed conflict between Israel and Palestinian militant groups led by Hamas in the Gaza Strip, triggered by the October 7, 2023 attacks on southern Israel.',
@@ -703,6 +710,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-09',
     },
     keywords: ['hezbollah', 'lebanon', 'south lebanon', 'litani', 'beirut'],
+    ignorePhrases: ['kataib hezbollah', "kata'ib hezbollah", 'kataeb hezbollah'],
     startDate: 'Oct 8, 2023',
     location: 'Southern Lebanon / Northern Israel',
     description: 'Cross-border armed conflict along the Israel-Lebanon frontier between the Israel Defense Forces (IDF) and Hezbollah that began on October 8, 2023.',
@@ -796,6 +804,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-12-14',
     },
     keywords: ['sudan', 'sudanese', 'sudanese armed forces', 'khartoum', 'darfur', 'rsf', 'el fasher', 'port sudan', 'wad madani', 'al jazirah', 'hemedti'],
+    ignorePhrases: ['south sudan', 'south sudanese', 's sudan'],
     startDate: 'Apr 15, 2023',
     location: 'Sudan (nationwide)',
     description: 'Civil war in Sudan between the Sudanese Armed Forces (SAF), the Rapid Support Forces (RSF) paramilitary, and allied militias that erupted on April 15, 2023.',
@@ -838,6 +847,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     intensity: 'low',
     parties: ['Republic of Korea', "Democratic People's Republic of Korea", 'United Nations Command'],
     keywords: ['korean dmz', 'dmz', 'demilitarized zone', 'panmunjom', 'north korea', 'pyongyang'],
+    actorKeywords: ['north korea'],
     startDate: 'Jul 27, 1953',
     location: 'Korean Peninsula (MDL)',
     description: '250km-long, 4km-wide buffer zone along the Military Demarcation Line established by the 1953 Korean Armistice Agreement. Despite its name, one of the most heavily militarized borders in the world.',
@@ -910,6 +920,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-06-30',
     },
     keywords: ['pakistan', 'afghanistan', 'ttp', 'taliban', 'torkham', 'chaman', 'waziristan', 'kpk'],
+    actorKeywords: ['pakistan', 'afghanistan'],
     startDate: 'Feb 21, 2026',
     location: 'Pakistan–Afghanistan border (KPK, Balochistan, Federally Administered Tribal Areas)',
     description: 'Border conflict along the Pakistan–Afghanistan frontier involving the Pakistani military, Tehrik-i-Taliban Pakistan (TTP), and the Afghan Taliban over cross-border militancy and border security.',

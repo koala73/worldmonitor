@@ -106,7 +106,7 @@ import { getCachedStorageFacilityRegistry } from '@/shared/storage-facility-regi
 import { getCachedFuelShortageRegistry } from '@/shared/fuel-shortage-registry-store';
 // getCountryCentroid is imported lower in the file alongside other
 // country-geometry helpers; don't re-import it here.
-import { tokenizeForMatch, matchesAnyKeyword, matchRelatedNews, type RelatedNewsTarget } from '@/utils/keyword-match';
+import { tokenizeForMatch, matchesAnyKeyword, matchConflictNews, matchRelatedNews } from '@/utils/keyword-match';
 import { getCurrentLanguageTag, getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
 import { getCSSColor } from '@/utils/theme-colors';
@@ -6484,7 +6484,7 @@ export class DeckGLMap {
     }
 
     const relatedNews = popupType === 'conflict'
-      ? this.getRelatedNews(data as ConflictZone)
+      ? matchConflictNews(this.news, data as ConflictZone)
       : undefined;
 
     this.popup.show({
@@ -9010,9 +9010,9 @@ export class DeckGLMap {
     this.syncPulseAnimation();
   }
 
-  /** Get news items related to a hotspot or conflict zone by keyword matching */
-  private getRelatedNews(target: RelatedNewsTarget): NewsItem[] {
-    return matchRelatedNews(this.news, target);
+  /** Get news items related to a hotspot by keyword matching */
+  private getRelatedNews(hotspot: Hotspot): NewsItem[] {
+    return matchRelatedNews(this.news, hotspot);
   }
 
   public updateMilitaryForEscalation(flights: MilitaryFlight[], vessels: MilitaryVessel[]): void {
@@ -9281,7 +9281,7 @@ export class DeckGLMap {
       // Don't pan - show popup at projected screen position or center
       const screenPos = this.projectToScreen(conflict.center[1], conflict.center[0]);
       const { x, y } = screenPos || this.getContainerCenter();
-      const relatedNews = this.getRelatedNews(conflict);
+      const relatedNews = matchConflictNews(this.news, conflict);
       this.popup.show({ type: 'conflict', data: conflict, relatedNews, x, y });
       this.popup.loadConflictHistory(conflict);
     }

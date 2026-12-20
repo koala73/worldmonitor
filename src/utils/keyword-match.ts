@@ -1,3 +1,5 @@
+import { effectivePubDateMs } from '../../shared/news-item-fields.js';
+
 export interface TokenizedTitle {
   words: Set<string>;
   ordered: string[];
@@ -104,14 +106,28 @@ export function findMatchingKeywords(tokens: TokenizedTitle, keywords: string[])
   return keywords.filter(kw => matchKeyword(tokens, kw));
 }
 
+interface DatedHeadline {
+  title: string;
+  pubDate?: Date;
+  pubDateMissing?: boolean;
+}
+
 export interface RelatedNewsTarget {
   name: string;
   keywords?: string[];
   agencies?: string[];
-  parties?: string[];
 }
 
-const COMPETING_CONFLICT_TOPIC_GROUPS: readonly (readonly string[])[] = [
+export interface ConflictNewsTarget {
+  keywords?: string[];
+  parties?: string[];
+  /** Entries of `keywords` that also name a country in unrelated news, so they need a conflict word. */
+  actorKeywords?: string[];
+  /** Other places or groups whose name contains a keyword, removed before matching. */
+  ignorePhrases?: string[];
+}
+
+const HOTSPOT_TOPIC_GROUPS: readonly (readonly string[])[] = [
   ['gaza'],
   ['ukraine', 'ukrainian'],
   ['russia', 'russian'],
@@ -122,45 +138,68 @@ const COMPETING_CONFLICT_TOPIC_GROUPS: readonly (readonly string[])[] = [
   ['korea', 'korean'],
   ['syria', 'syrian'],
 ];
+const CONFLICT_TOPIC_GROUPS: readonly (readonly string[])[] = [...HOTSPOT_TOPIC_GROUPS, ['lebanon', 'lebanese']];
 
-export function matchRelatedNews<T extends { title: string; pubDate?: Date; pubDateMissing?: boolean }>(
-  news: readonly T[],
-  target: RelatedNewsTarget,
-  limit = 5,
-): T[] {
-  const keywords = target.keywords;
-  if (!keywords || keywords.length === 0) return [];
-  const ownTerms = [...keywords, ...(target.parties ?? [])].map(s => s.toLowerCase());
+const CONFLICT_WORDS = [
+  'war', 'wars', 'conflict', 'fight', 'fighting', 'fighter', 'battle', 'clash', 'offensive', 'assault', 'raid', 'incursion',
+  'invasion', 'attack', 'attacked', 'strike', 'struck', 'airstrike', 'missile', 'rocket', 'drone', 'shelling', 'bomb', 'bombing',
+  'blast', 'explosion', 'gunmen', 'gunfire', 'kill', 'killed', 'dead', 'casualties', 'wounded', 'troop', 'soldier', 'military',
+  'army', 'navy', 'militant', 'militia', 'insurgent', 'rebel', 'junta', 'ceasefire', 'truce', 'peace', 'hostage', 'prisoner',
+  'blockade', 'sanction', 'nuclear', 'weapon', 'arms', 'escalation', 'escalate', 'retaliate', 'retaliation', 'terrorist',
+  'occupied', 'occupation', 'displaced', 'hostilities', 'fired on', 'threat', 'threaten', 'sabotage', 'cyberattack', 'nuke',
+  'tanker', 'mines',
+];
 
+function namesCompetingTopic(tokens: TokenizedTitle, groups: readonly (readonly string[])[], ownTerms: string[]): boolean {
+  const own = ownTerms.map(term => term.toLowerCase());
+  return groups.some(group => matchesAnyKeyword(tokens, [...group]) && !group.some(topic => own.some(term => term.includes(topic))));
+}
+
+/** Order by number of matched keywords, then newest first. A score of 0 drops the item. */
+function rankNews<T extends DatedHeadline>(news: readonly T[], limit: number, scoreTitle: (title: string) => number): T[] {
   return news
-    .map((item) => {
-      const tokens = tokenizeForMatch(item.title);
-      const matchedKeywords = findMatchingKeywords(tokens, keywords);
-
-      if (matchedKeywords.length === 0) return null;
-
-      const hasCompetingTopic = COMPETING_CONFLICT_TOPIC_GROUPS.some(group =>
-        group.some(t => matchKeyword(tokens, t)) &&
-        !group.some(t => ownTerms.some(term => term.includes(t)))
-      );
-
-      if (hasCompetingTopic) {
-        const strongLocalMatch =
-          matchKeyword(tokens, target.name) ||
-          matchedKeywords.some(kw => kw.toLowerCase() === target.name.toLowerCase()) ||
-          Boolean(target.agencies?.some(a => matchKeyword(tokens, a)));
-        if (!strongLocalMatch) return null;
-      }
-
-      return { item, score: matchedKeywords.length };
-    })
-    .filter((x): x is { item: T; score: number } => x !== null)
-    .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      const bTime = !b.item.pubDateMissing && b.item.pubDate instanceof Date && !Number.isNaN(b.item.pubDate.getTime()) ? b.item.pubDate.getTime() : 0;
-      const aTime = !a.item.pubDateMissing && a.item.pubDate instanceof Date && !Number.isNaN(a.item.pubDate.getTime()) ? a.item.pubDate.getTime() : 0;
-      return bTime - aTime;
-    })
+    .map(item => ({ item, score: scoreTitle(item.title) }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score || effectivePubDateMs(b.item) - effectivePubDateMs(a.item))
     .slice(0, limit)
-    .map(x => x.item);
+    .map(({ item }) => item);
+}
+
+export function matchRelatedNews<T extends DatedHeadline>(news: readonly T[], target: RelatedNewsTarget, limit = 5): T[] {
+  const keywords = target.keywords ?? [];
+  return rankNews(news, limit, (title) => {
+    const tokens = tokenizeForMatch(title);
+    const score = findMatchingKeywords(tokens, keywords).length;
+    if (score === 0 || !namesCompetingTopic(tokens, HOTSPOT_TOPIC_GROUPS, keywords)) return score;
+    return matchesAnyKeyword(tokens, [target.name, ...(target.agencies ?? [])]) ? score : 0;
+  });
+}
+
+function removePhrases(title: string, phrases: string[]): string {
+  return phrases.reduce((text, phrase) => {
+    const words = normalizeForMatch(phrase).split(' ').join("[\\s.'-]+");
+    return text.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, 'gu'), '$1 ');
+  }, normalizeForMatch(title));
+}
+
+/**
+ * Headlines about a conflict. "Pakistan" or "Russia" alone is as often sport or
+ * trade, so an actor country needs a conflict word and no other conflict in the
+ * headline. A more specific keyword (Houthi, Gaza, Sudan) stands alone, and
+ * beside another country only needs the conflict word.
+ */
+export function matchConflictNews<T extends DatedHeadline>(news: readonly T[], zone: ConflictNewsTarget, limit = 5): T[] {
+  const keywords = zone.keywords ?? [];
+  const actors = new Set(zone.actorKeywords);
+  return rankNews(news, limit, (title) => {
+    const tokens = tokenizeForMatch(removePhrases(title, zone.ignorePhrases ?? []));
+    const matched = findMatchingKeywords(tokens, keywords);
+    if (matched.length === 0) return 0;
+    const actorCount = matched.filter(keyword => actors.has(keyword)).length;
+    const onlyActors = actorCount === matched.length;
+    const competing = namesCompetingTopic(tokens, CONFLICT_TOPIC_GROUPS, [...keywords, ...(zone.parties ?? [])]);
+    if (competing && onlyActors && actorCount === 1) return 0;
+    if ((competing || onlyActors) && !matchesAnyKeyword(tokens, CONFLICT_WORDS)) return 0;
+    return matched.length;
+  });
 }
