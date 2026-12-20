@@ -8,6 +8,7 @@
  */
 import './bootstrap/abort-signal-fallbacks';
 import './bootstrap/dom-fallbacks';
+import './bootstrap/first-touch-page';
 import {
   renderClaimCardHtml,
   renderFactChecksHtml,

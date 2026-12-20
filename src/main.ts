@@ -612,7 +612,7 @@ const acquisitionVisit = {
 };
 rememberLandingUtm(window.location.search);
 void import('../shared/acquisition-source')
-  .then((m) => { m.captureFirstTouchAcquisition(m.browserAcquisitionStorage(), acquisitionVisit); })
+  .then((m) => { m.captureFirstTouchAcquisitionFromPage(acquisitionVisit); })
   .catch(() => { /* no attribution */ });
 
 // Product analytics are secondary startup work; RUM starts once the trusted

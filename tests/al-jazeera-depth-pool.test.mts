@@ -144,7 +144,7 @@ describe('Al Jazeera claim-pool depth feed', () => {
     const settle = src.indexOf('await depthWarming;');
     assert.ok(start > 0 && start < batches && batches < settle, 'warm, then run batches, then settle');
     const attempt = src.slice(batches, settle);
-    assert.match(attempt, /fetchAndParseRss\(feed, variant, deadlineController\.signal, \{ metrics \}\)/);
+    assert.match(attempt, /fetchAndParseRss\(feed, variant, deadlineController\.signal, \{ metrics, skipHung: true \}\)/);
     assert.doesNotMatch(attempt, /depth/i, 'no batch attempt waits on a depth fetch');
   });
 

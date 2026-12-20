@@ -52,7 +52,7 @@ import {
   replaceChokepointHubHead,
   replaceChokepointHubLd,
 } from './scripts/chokepoint-hub-live.mjs';
-import { firstTouchSetCookie } from './shared/acquisition-source';
+import { FIRST_TOUCH_REISSUE_PATH, firstTouchSetCookie, reissueFirstTouchSetCookie } from './shared/acquisition-source';
 import { DASHBOARD_SEARCH_HEADER } from './shared/shell-brief';
 import { next, rewrite } from '@vercel/functions/middleware';
 
@@ -284,20 +284,40 @@ function withSetCookie(response: Response, setCookie: string): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-// The static content pages (corpus, blog) run no capture script, and the
-// visit that reaches /pro from one of them would otherwise record /pro and
-// an internal referrer as the first touch. Page-script captures remain as
-// the fallback for desktop and self-hosted builds, which have no middleware.
 // A synchronous routing result stays synchronous.
 export default function middleware(request: Request) {
+  if (request.method === 'POST' && new URL(request.url).pathname === FIRST_TOUCH_REISSUE_PATH) {
+    return reissueFirstTouch(request);
+  }
   const response = route(request);
   return response instanceof Promise
     ? response.then((resolved) => withFirstTouch(request, resolved))
     : withFirstTouch(request, response);
 }
 
+function reissueFirstTouch(request: Request): Response {
+  const headers = new Headers({ 'cache-control': 'no-store' });
+  const setCookie = BOT_UA.test(request.headers.get('user-agent') ?? '') ? null : reissueFirstTouchSetCookie({
+    url: request.url,
+    cookieHeader: request.headers.get('cookie'),
+    now: Date.now(),
+  });
+  if (setCookie) headers.set('set-cookie', setCookie);
+  return new Response(null, { status: 204, headers });
+}
+
+/**
+ * Record the first touch on a response Cloudflare never stores: a URL with a
+ * query string, such as a campaign link. Cloudflare does not store a response
+ * that sets a cookie, and its rule (scripts/cloudflare-cache-rule.mjs) claims
+ * only URLs with no query, so every other page must leave here without one
+ * (#12752). Those pages record the visit in their own script, which also covers
+ * a page served from the cache, where this code never runs.
+ */
 function withFirstTouch(request: Request, response: Response | undefined): Response | undefined {
-  if (!isHumanPageNavigation(request, new URL(request.url))) return response;
+  const url = new URL(request.url);
+  if (!url.search) return response;
+  if (!isHumanPageNavigation(request, url)) return response;
   const setCookie = firstTouchSetCookie({
     url: request.url,
     cookieHeader: request.headers.get('cookie'),
