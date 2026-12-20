@@ -536,6 +536,13 @@ describe('middleware /mcp — product aliases reach the host-policy handler', ()
 // collapse is therefore User-Agent-conditioned (the #7380 pattern), which is
 // why the response must carry Vary + no-store — without them a shared cache
 // could replay the crawler's stripped Location to a human.
+// An internal rewrite, not a redirect: the address bar keeps the map state.
+function assertDashboardServedInPlace(res: Response | undefined): void {
+  assert.ok(res instanceof Response);
+  assert.equal(res.headers.get('location'), null);
+  assert.equal(res.headers.get('x-middleware-rewrite'), 'https://www.worldmonitor.app/api/dashboard-shell');
+}
+
 describe('legacy root map-state links (#7660)', () => {
   const MAP_STATE =
     'lat=20.0000&lon=0.0000&zoom=1.00&view=global&timeRange=7d&layers=conflicts%2Cbases';
@@ -553,7 +560,7 @@ describe('legacy root map-state links (#7660)', () => {
         for (const header of ['cache-control', 'cdn-cache-control', 'vercel-cdn-cache-control']) {
           assert.match(res.headers.get(header) ?? '', /no-store/);
         }
-        assert.equal(call(`/dashboard?${state}`, ua), undefined);
+        assertDashboardServedInPlace(call(`/dashboard?${state}`, ua));
       }
     });
   }
@@ -665,8 +672,8 @@ describe('legacy root map-state links (#7660)', () => {
     // The canonical tag already consolidates these and robots.txt keeps
     // crawlers off them. Redirecting would manufacture the very redirects
     // this change removes.
-    assert.equal(call(`/dashboard?${MAP_STATE}`, GOOGLEBOT_UA), undefined);
-    assert.equal(call(`/dashboard?${MAP_STATE}`, CHROME_UA), undefined);
+    assertDashboardServedInPlace(call(`/dashboard?${MAP_STATE}`, GOOGLEBOT_UA));
+    assertDashboardServedInPlace(call(`/dashboard?${MAP_STATE}`, CHROME_UA));
   });
 
   it('keeps the map state for user-triggered assistant fetches', () => {

@@ -53,7 +53,8 @@ import {
   replaceChokepointHubLd,
 } from './scripts/chokepoint-hub-live.mjs';
 import { firstTouchSetCookie } from './shared/acquisition-source';
-import { next } from '@vercel/functions/middleware';
+import { DASHBOARD_SEARCH_HEADER } from './shared/shell-brief';
+import { next, rewrite } from '@vercel/functions/middleware';
 
 type LiveTopicPage = NonNullable<ReturnType<typeof liveTopicPageForPath>>;
 
@@ -413,6 +414,16 @@ function route(request: Request) {
     // matcher and fall through to public/404.html.
     if (!isKnownPublicPagePath(path)) {
       return originNotFoundResponse(path, request);
+    }
+
+    // The query stays out of the rewritten URL, which is the CDN cache key:
+    // every map state shares one cached page, and the app reads the query from
+    // the address bar. A header carries it for the one answer that needs it, the
+    // redirect to the static page.
+    if (path === '/dashboard' && (host === 'www.worldmonitor.app' || process.env.VERCEL_ENV === 'preview')) {
+      const headers = new Headers(request.headers);
+      headers.set(DASHBOARD_SEARCH_HEADER, url.search);
+      return rewrite(new URL('/api/dashboard-shell', url), { request: { headers } });
     }
 
     if (isLiveHtmlRequest(request, url)) {

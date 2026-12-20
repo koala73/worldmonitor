@@ -24,6 +24,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/dashboard-shell.ts",
+      "category": "non-json",
+      "reason": "Serves the built dashboard HTML page with the current World Brief added to it, so the brief is part of the first paint. middleware.ts rewrites www /dashboard here. The response is an HTML document.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/open-data-chokepoints.js",
       "category": "non-json",
       "reason": "Serves the CC BY 4.0 chokepoint status open dataset at /data/v1/chokepoints/ as byte-exact dated JSON and CSV files from the Redis archive the daily open-data workflow publishes. The file contract is a published static-file layout, not an RPC envelope.",

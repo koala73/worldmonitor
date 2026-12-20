@@ -575,6 +575,7 @@ window.addEventListener('securitypolicyviolation', (e) => {
 import { initMetaTags } from '@/services/meta-tags';
 import { installFetchFailureAttribution } from '@/services/fetch-failure-attribution';
 import { installRuntimeFetchPatch, installWebApiRedirect } from '@/services/runtime';
+import { adoptPrepaintedShellBrief } from '@/bootstrap/shell-world-brief';
 import { primeBootstrapFastTier } from '@/services/bootstrap-prefetch';
 import { primeFirstHeadlines } from '@/services/first-headlines-prefetch';
 import { isDesktopRuntime } from '@/services/desktop-runtime';
@@ -709,6 +710,7 @@ if (urlParams.get('settings') === '1') {
   );
 } else {
   // Start the first dashboard data now instead of after the App chunk loads.
+  adoptPrepaintedShellBrief();
   primeBootstrapFastTier();
   primeFirstHeadlines();
   installUtmInterceptor();
