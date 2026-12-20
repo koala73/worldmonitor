@@ -176,7 +176,13 @@ export function textToIso2(text, { lat = Number.NaN, lon = Number.NaN } = {}) {
 function borderCountryCodes(text, point) {
   const match = /^(.+?) border region\b/i.exec(text ?? '');
   if (!match) return [];
-  const sides = match[1].split('-').map((name) => scanForCountry(normalize(name), point.lat, point.lon));
+  const names = [];
+  for (const part of match[1].split('-').map(normalize)) {
+    const joined = `${names.at(-1)} ${part}`; // "Guinea-Bissau" is one country
+    if (Object.hasOwn(COUNTRY_NAMES, joined)) names[names.length - 1] = joined;
+    else names.push(part);
+  }
+  const sides = names.map((name) => scanForCountry(name, point.lat, point.lon));
   if (!sides.some(Boolean)) return [];
   return [...new Set(sides.map((code) => code ?? pointToIso2(point.lat, point.lon)).filter(Boolean))];
 }

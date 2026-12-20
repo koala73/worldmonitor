@@ -683,6 +683,8 @@ function weatherBlock(source: SourceSnapshot, trip: TripCountry, cap: number, no
   });
 }
 
+const EARTHQUAKE_SOURCE_NAMES: Record<string, string> = { usgs: 'USGS', nrcan: 'Natural Resources Canada', emsc: 'EMSC' };
+
 function earthquakeBlock(source: SourceSnapshot, trip: TripCountry, cap: number): Block {
   const topic = 'Earthquakes';
   const name = 'earthquake feed';
@@ -708,9 +710,11 @@ function earthquakeBlock(source: SourceSnapshot, trip: TripCountry, cap: number)
     }];
   });
   const updated = updatedPhrase(source);
+  const failed = (source.failedProviders ?? []).map((provider) => EARTHQUAKE_SOURCE_NAMES[provider]).filter(Boolean);
+  const note = failed.length > 0 ? ` Note: ${failed.join(' and ')} did not refresh at the last update, so events may be missing or carried from an earlier refresh.` : '';
   return listBlock(topic, matched, cap, {
-    reported: `${plural(matched.length, 'earthquake', 'earthquakes')} of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS, Natural Resources Canada and EMSC, ${updated}).`,
-    none: `No earthquake of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS, Natural Resources Canada and EMSC, ${updated}).`,
+    reported: `${plural(matched.length, 'earthquake', 'earthquakes')} of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS, Natural Resources Canada and EMSC, ${updated}).${note}`,
+    none: `No earthquake of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS, Natural Resources Canada and EMSC, ${updated}).${note}`,
   });
 }
 

@@ -324,6 +324,9 @@ test('an unreadable revision keeps the last good event for 30 minutes, then lets
     }
     const expired = await run(async () => parse(bad, other), previous, NOW + 35 * MIN);
     assert.deepEqual(ids(expired), ['emsc:20261211_0000099']);
+    const outage = await run(async () => { throw new Error('down'); }, previous, NOW + 35 * MIN);
+    assert.deepEqual(outage._failedSources, ['emsc']);
+    assert.deepEqual(ids(outage), ['emsc:20261211_0000099'], 'an outage does not extend the hold');
   }
 });
 

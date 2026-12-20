@@ -507,7 +507,7 @@
       "dedupe": {
         "seenWindowSeconds": 2592000,
         "newWithinSeconds": { "earthquakes": 86400, "other": 259200 },
-        "crossSource": "An unseen earthquake within 120 seconds, 150 km and 0.6 magnitude of a seen one is the same quake under another id when the seen one came from another agency or has left the feed (an Earthquakes Canada or EMSC row replaced by USGS, or a USGS preferred-id change); two quakes the feed still lists side by side are separate events. An unseen storm whose name (classification and season suffix stripped) matches a seen storm is the same storm from another agency (NHC, EONET from JTWC or NOAA, GDACS)."
+        "crossSource": "An unseen earthquake within 120 seconds, 150 km and 0.6 magnitude of a seen one is the same quake under another id when the seen one came from another agency or has left the feed (an Earthquakes Canada or EMSC row replaced by USGS, or a USGS preferred-id change); two quakes that one agency still lists side by side are separate events, even when one of them is merged into another agency's row. An unseen storm whose name (classification and season suffix stripped) matches a seen storm is the same storm from another agency (NHC, EONET from JTWC or NOAA, GDACS)."
       },
       "id": {
         "field": "deliveryId",

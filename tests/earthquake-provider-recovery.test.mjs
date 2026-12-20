@@ -428,6 +428,7 @@ test('real seeder publishes EMSC events with test-site scoring and survives an E
   assert.deepEqual(quakes(outage.captured.store).map(eq => eq.source).sort(), ['emsc', 'nrcan', 'usgs']);
   const providers = JSON.parse(new Map(outage.captured.store).get(PROVIDERS_KEY));
   assert.equal(providers.emsc.fetchedAt, NOW);
+  assert.deepEqual(JSON.parse(new Map(outage.captured.store).get('seed-meta:seismology:earthquakes')).failedSources, ['emsc']);
   assert.equal(providers.usgs.fetchedAt, NOW + 5 * MIN);
 });
 

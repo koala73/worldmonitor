@@ -585,6 +585,15 @@ describe('EMSC earthquakes', () => {
     assert.equal(diff(pair).occurrences.length, 2);
   });
 
+  it('delivers a second EMSC quake when the first is merged into a USGS event', () => {
+    const merged = usgsCopy({ agencyIds: { usgs: 'us6000tr01', emsc: 'emsc:20261016_0000123' } });
+    const second = emscQuake({ id: 'emsc:20261016_0000124', occurredAt: NOW - 4 * MIN });
+    const both = ['eq:emsc:20261016_0000124', 'eq:us6000tr01'];
+    assert.deepEqual(diff([merged, second]).occurrences.map(o => o.eventId).sort(), both);
+    assert.deepEqual(diff([merged, second], seenAfter(diff([emscQuake()]))).occurrences.map(o => o.eventId), [both[0]], 'the merged copy stays silent');
+    assert.deepEqual(diff([merged, second], seenAfter(diff([second]))).occurrences.map(o => o.eventId), [both[1]]);
+  });
+
   it('places EMSC region names in the right country', () => {
     const codes = (place, latitude, longitude) => earthquakeCandidate(emscQuake({ place, location: { latitude, longitude } })).payload.countryCodes;
     assert.deepEqual(codes('Western Turkey', 38.5, 27.2), ['TR']);
@@ -603,5 +612,7 @@ describe('EMSC earthquakes', () => {
     assert.deepEqual(codes('Turkey-Syria-Iraq Border Region').sort(), ['IQ', 'SY', 'TR']);
     assert.deepEqual(codes('Sichuan-Guizhou Border Region, China', 27.5, 104), ['CN']);
     assert.deepEqual(codes('Kashmir-Xinjiang Border Region', 33.5, 78), ['IN', 'CN']);
+    assert.deepEqual(codes('Guinea-Bissau Border Region', 12.4, -15.5), ['GW']);
+    assert.deepEqual(codes('Senegal-Guinea-Bissau Border Region', 12.4, -15.5), ['SN', 'GW']);
   });
 });

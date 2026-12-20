@@ -561,6 +561,11 @@ export function earthquakeCandidate(row) {
     timeMs: occurredMs,
     closed: false,
     quake,
+    // This event's id at each agency that reported it.
+    agencyEventIds: Object.fromEntries([
+      ...Object.entries(row.agencyIds ?? {}).map(([agency, id]) => [agency, `eq:${id}`]),
+      [source, eventId],
+    ]),
     storm: null,
     payload: {
       eventId,
@@ -724,6 +729,15 @@ function sameQuake(a, b) {
     && distanceKm(a, b) <= QUAKE_MATCH.km;
 }
 
+/**
+ * Two events the feed lists at once are separate quakes when one agency
+ * reported both. Without a shared agency they may be two agencies' copies.
+ */
+function listedSeparately(candidate, other) {
+  return Boolean(candidate.agencyEventIds && other && candidate.eventId !== other.eventId
+    && Object.keys(candidate.agencyEventIds).some((agency) => agency in other.agencyEventIds));
+}
+
 export function emptyHazardCounters() {
   return { feedIds: 0, new: 0, bootstrapped: 0, stale: 0, closed: 0, crossSource: 0 };
 }
@@ -767,7 +781,8 @@ export function diffHazards(feeds, seen, now, rule = HAZARD_RULE) {
     if (!initialized.has(feed)) initWrites.push(feed);
     const candidates = rows.map(toCandidate).filter(Boolean)
       .sort((a, b) => a.priority - b.priority || (a.timeMs ?? 0) - (b.timeMs ?? 0));
-    const feedIds = new Set(candidates.map((candidate) => candidate.eventId));
+    // Every id the feed still carries, including ids merged into another agency's event.
+    const listed = new Map(candidates.flatMap((candidate) => Object.values(candidate.agencyEventIds ?? {}).map((eventId) => [eventId, candidate])));
     const tickIds = new Set();
     for (const candidate of candidates) {
       if (tickIds.has(candidate.eventId)) continue;
@@ -789,12 +804,11 @@ export function diffHazards(feeds, seen, now, rule = HAZARD_RULE) {
       }
       // Another agency's copy of a seen hazard; never the same event's own
       // lower alert level (a GDACS escalation shares its storm name).
-      // A matching quake is a copy only when it came from another agency or
-      // its id has left the feed (replaced): two quakes the feed still lists
-      // side by side are a doublet, not one event.
+      // A matching quake is a copy unless one agency still lists both: that
+      // is a doublet, not one event.
       const duplicate = [...known.values()].some((other) => !(other.eventId === candidate.family || other.eventId.startsWith(`${candidate.family}:`))
         && ((candidate.quake && other.quake && sameQuake(candidate.quake, other.quake)
-            && (!feedIds.has(other.eventId) || quakeAgency(other.eventId) !== quakeAgency(candidate.eventId)))
+            && !listedSeparately(candidate, listed.get(other.eventId)))
           || (candidate.storm && other.storms.has(candidate.storm))));
       for (const eventId of [candidate.eventId, ...candidate.alsoRecord]) {
         const member = hazardMember(candidate, eventId);

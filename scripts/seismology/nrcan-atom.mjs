@@ -570,24 +570,27 @@ function isFreshProvider(snapshot, source, nowMs) {
 // version of each for as long as a failed provider's whole snapshot would last.
 function holdUnreadable({ unreadableIds, ...value }, previous, source, nowMs) {
   if (!unreadableIds?.length || !usableProvider(previous, source, nowMs)) return value;
-  const heldSince = {};
-  const held = previous.earthquakes.filter(eq => {
-    if (!unreadableIds.includes(eq.id)) return false;
-    const since = previous.heldSince?.[eq.id] ?? nowMs;
-    if (nowMs - since >= PROVIDER_MAX_AGE_MS) return false;
-    heldSince[eq.id] = since;
-    return true;
-  });
+  const held = previous.earthquakes.filter(eq => unreadableIds.includes(eq.id));
   if (!held.length) return value;
+  const heldSince = Object.fromEntries(held.map(eq => [eq.id, previous.heldSince?.[eq.id] ?? nowMs]));
   console.warn(`[earthquakes] ${source}: kept ${held.length} event(s) whose latest revision is unreadable`);
   return { ...value, earthquakes: [...value.earthquakes, ...held], heldSince };
 }
 
-export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, fetchEmsc, previousSources, nowMs = Date.now() }) {
+// Applied to every stored snapshot before use, so neither a later unreadable
+// revision nor an outage extends a hold.
+function dropExpiredHolds(snapshot, nowMs) {
+  if (!snapshot?.heldSince || !Array.isArray(snapshot.earthquakes)) return snapshot;
+  const expired = id => nowMs - snapshot.heldSince[id] >= PROVIDER_MAX_AGE_MS;
+  return { ...snapshot, earthquakes: snapshot.earthquakes.filter(eq => !expired(eq?.id)) };
+}
+
+export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, fetchEmsc, previousSources: storedSources, nowMs = Date.now() }) {
   const fetchers = { usgs: fetchUsgs, nrcan: fetchNrcan };
   if (fetchEmsc) fetchers.emsc = fetchEmsc;
   const sources = Object.keys(fetchers);
-  const fresh = Object.fromEntries(sources.map(source => [source, isFreshProvider(previousSources?.[source], source, nowMs)]));
+  const previousSources = Object.fromEntries(sources.map(source => [source, dropExpiredHolds(storedSources?.[source], nowMs)]));
+  const fresh = Object.fromEntries(sources.map(source => [source, isFreshProvider(previousSources[source], source, nowMs)]));
   const results = await Promise.allSettled(sources.map(source => (fresh[source] ? null : withRetry(async () => {
     try { return await fetchers[source](); }
     catch (error) {
@@ -600,7 +603,7 @@ export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, fetchEmsc,
   const failedSources = [];
   const failureDetails = [];
   for (const [index, source] of sources.entries()) {
-    const previous = previousSources?.[source];
+    const previous = previousSources[source];
     if (fresh[source]) {
       // Reused as stored: its fetchedAt keeps lastSourceSuccessAt and content age honest.
       snapshots[source] = previous;
@@ -726,6 +729,7 @@ export function earthquakesAfterPublish(data) {
       sourceState: 'degraded',
       errorCode: 'EARTHQUAKE_UPSTREAM_INCOMPLETE',
       skipReason: `upstream-failed:${failed.join('+')}`,
+      failedSources: failed,
       lastSourceSuccessAt: data._lastSourceSuccessAt ?? null,
       lastSourceAttemptAt: data._sourceAttemptAt,
       firstSourceFailureAt: Math.min(...failed.map(source => data._providerSnapshots?.[source]?.firstFailureAt ?? Infinity)),

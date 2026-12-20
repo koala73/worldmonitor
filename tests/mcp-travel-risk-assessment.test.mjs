@@ -397,6 +397,17 @@ describe('travel risk draft with missing data', () => {
     assert.match(vn.statement, /WMO SWIC.*did not refresh/);
   });
 
+  it('says which earthquake agency did not refresh, with or without matching events', () => {
+    const sources = fullSources();
+    for (const value of [sources.feeds.earthquakes.value, { earthquakes: [] }]) {
+      sources.feeds.earthquakes = ok(value, { failedProviders: ['emsc'] });
+      const { document } = buildTravelRiskResult(TRIP, sources, NOW);
+      assert.match(blockOf(document, 'hazards', 'VN', 'Earthquakes').statement, /Note: EMSC did not refresh/);
+    }
+    sources.feeds.earthquakes = ok({ earthquakes: [] });
+    assert.doesNotMatch(blockOf(buildTravelRiskResult(TRIP, sources, NOW).document, 'hazards', 'VN', 'Earthquakes').statement, /did not refresh/);
+  });
+
   it('neutralises Markdown and HTML in feed text so a headline cannot add links, images or tags', () => {
     const hostile = 'Riot ![x](https://evil.example/p.png) [click](javascript:alert(1)) <img src=x onerror=1> `code`';
     const sources = fullSources();
