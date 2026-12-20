@@ -229,6 +229,15 @@ describe('country mention matcher', () => {
     assert.equal(mentions('JO', 'Saudi Arabia Sends Aid To Jordan Refugees'), true);
     assert.equal(mentions('JO', 'Josh Allen Compared To Jordan After Critics Speak'), false);
     assert.equal(mentions('JO', 'Jury Reads Verdict in Jordan Porter Trial'), false);
+    assert.equal(mentions('JO', 'Envoys Return To Jordan After Talks With Turkey'), true);
+    assert.equal(mentions('JO', 'Jordan Signs Water Deal With Türkiye'), true);
+    assert.equal(mentions('JO', 'Jordan Cuts Turkey for Thanksgiving Dinner Guests'), false);
+  });
+
+  it('takes the country signal from the headline, not from the snippet after it', () => {
+    assert.equal(mentions('JO', 'Officials Turn To Jordan After Hearing. US lawmakers discuss a bill.'), false);
+    assert.equal(mentions('JO', 'Jordan Signs Extension With Packers\nThe UN met on Friday.'), false);
+    assert.equal(mentions('JO', 'Jordan Signs Deal With US. Officials met on Friday.'), true);
     assert.equal(mentions('JO', 'Warriors Inch Closer To Jordan Poole Reunion After New Trade Rumors'), false);
   });
 

@@ -452,6 +452,8 @@ const STATE_CONTEXT = new RegExp(`(^|[^\\p{L}])(?:${[
   'U\\.?N\\.?', 'EU', 'UNHCR', 'UNRWA', 'IMF', 'World Bank', 'Refugees?', 'Troops', 'Soldiers', 'Militants?', 'Smugglers', 'ISIS',
   'Airspace', 'Ceasefire', 'Treaty', 'Embassy', 'Ambassador', 'Foreign Minister', 'Desalination', 'Air Services',
   'Aviation', 'Agreements?', 'Ministry',
+  // Turkey is also a bird, so it needs a phrase that only fits the country.
+  'Turkiye', 'In Turkey', '(?:Talks|Deal|Pact|Accord|Ties|Summit|Trade|Border) With Turkey',
 ].join('|')})(?![\\p{L}])`, 'iu');
 
 // The headline also names an institution or event of states, or another country.
@@ -477,9 +479,9 @@ function otherCountryNames() {
   return cachedCountryNames;
 }
 
-// Measure title case on the sentence/headline around the match rather than the
-// full string, because server, MCP and crawlable callers pass "title + snippet".
-function isTitleCaseNear(text, at) {
+// The sentence/headline around the match rather than the full string, because
+// server, MCP and crawlable callers pass "title + snippet".
+function headlineAround(text, at) {
   const windowStart = Math.max(0, at - 200);
   const before = text.slice(windowStart, at);
   const breakMatches = [...before.matchAll(/(?:[\r\n]|[\p{Ll}\p{N}][.!?]\s+)/gu)];
@@ -488,13 +490,16 @@ function isTitleCaseNear(text, at) {
   const after = text.slice(at, at + 200);
   const endMatch = after.match(/[\r\n]|[\p{Ll}\p{N}][.!?](?:\s|$)/u);
   const segEnd = endMatch ? at + endMatch.index + (endMatch[0].length > 1 ? 1 : 0) : Math.min(text.length, at + 200);
-  const segment = text.slice(segStart, segEnd);
+  return { segment: text.slice(segStart, segEnd), offset: at - segStart };
+}
+
+function isTitleCase({ segment, offset }) {
   const allWords = [...segment.matchAll(/\p{L}{4,}/gu)]
     .map((m) => m[0])
     .filter((w) => !MINOR_TITLE_WORDS.has(w.toLowerCase()));
   // When title and snippet are joined with a space and no period, cap the check
   // to the leading headline window if the match falls inside it.
-  const words = at - segStart < 80 && allWords.length > 8 ? allWords.slice(0, 8) : allWords;
+  const words = offset < 80 && allWords.length > 8 ? allWords.slice(0, 8) : allWords;
   if (words.length < 3) return false;
   let upper = 0;
   let mixed = 0;
@@ -516,14 +521,13 @@ function standsAlone(rawText, name, firstName) {
   // Same length as `text`, which keeps its line breaks to mark where a headline ends.
   const flat = text.replace(/\n/gu, ' ');
   const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])(${escapeRegExp(name)})(?=$|[^\\p{L}\\p{N}])`, 'giu');
-  // The whole text is scanned at most once, however often the name appears.
-  let stateContext;
   return [...text.matchAll(pattern)].some((match) => {
     const at = match.index + match[1].length;
     const word = match[2];
     if (!firstName) return CAPITALIZED.test(word) || ALL_CAPS.test(word);
     if (!CAPITALIZED.test(word)) return false;
-    const titleCase = isTitleCaseNear(text, at);
+    const headline = headlineAround(text, at);
+    const titleCase = isTitleCase(headline);
     const previous = flat[at - 1] === ' ' ? flat.slice(flat.lastIndexOf(' ', at - 2) + 1, at - 1) : '';
     const prevWord = previous.replace(/^[^\p{L}\p{N}]+/u, '');
     const afterPlace = PLACE_PREPOSITIONS.has(prevWord.toLowerCase());
@@ -542,6 +546,6 @@ function standsAlone(rawText, name, firstName) {
     if (!titleCase) return false;
     const nextWord = next.replace(/[^\p{L}\p{N}]+$/gu, '').toLowerCase();
     if (STATE_FOLLOWERS.has(nextWord)) return true;
-    return SHARED_FOLLOWERS.has(nextWord) && (afterPlace || (stateContext ??= hasStateContext(text, name)));
+    return SHARED_FOLLOWERS.has(nextWord) && (afterPlace || hasStateContext(headline.segment, name));
   });
 }
