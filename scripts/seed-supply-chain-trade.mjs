@@ -726,14 +726,15 @@ async function readBulkFlows(reason) {
 /**
  * Seed every pair the API did not answer from the bulk file. A pair the file
  * lacks counts as an upstream failure, never as empty: only the API's own empty
- * answer may lead to `not_covered`. A stored series that reaches a later year
- * than the file, or that cannot be read, is kept.
+ * answer may lead to `not_covered`. A stored series is kept when the file lacks
+ * one of its years inside the window, or when it cannot be read.
  */
 async function seedFromBulk(bulk, pairs, flows, stats, now) {
   const answeredEmpty = new Set(stats.emptyPairIds);
   const open = pairs.filter(([reporter, partner]) =>
     !flows[tradeFlowSeedKey(reporter, partner)] && !answeredEmpty.has(tradeFlowCoverageId(reporter, partner)));
   stats.upstreamFailures = 0;
+  const startYear = now.getFullYear() - TRADE_FLOW_SEED_YEARS;
   for (let i = 0; i < open.length; i += 20) {
     await Promise.all(open.slice(i, i + 20).map(async ([reporter, partner]) => {
       const key = tradeFlowSeedKey(reporter, partner);
@@ -741,9 +742,13 @@ async function seedFromBulk(bulk, pairs, flows, stats, now) {
       const counts = { pairsSeeded: 0, incompleteYearsDropped: 0 };
       addFlowPair(reporter, partner, bulk.get(reporter) ?? [], built, counts, now);
       // Strict, so a failed read is not mistaken for a missing key.
-      const storedYear = await readCanonicalValue(key, { strict: true }).then((stored) => stored?.coverageEndYear ?? 0, () => Infinity);
+      const years = new Set(built[key]?.flows.map((flow) => flow.year));
+      const losesData = await readCanonicalValue(key, { strict: true }).then(
+        (stored) => (stored?.flows ?? []).some((flow) => flow.year >= startYear && !years.has(flow.year)),
+        () => true,
+      );
       stats.incompleteYearsDropped += counts.incompleteYearsDropped;
-      if (built[key] && built[key].coverageEndYear >= storedYear) {
+      if (built[key] && !losesData) {
         flows[key] = built[key];
         stats.pairsSeeded++;
       } else {

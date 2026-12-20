@@ -157,6 +157,17 @@ describe('fetchTradeFlows during a WTO API outage', () => {
     assert.equal(run.coverage.upstreamFailures, 1);
   });
 
+  it('keeps a stored series with a year the file lacks, unless that year has left the window', async () => {
+    const key = tradeFlowSeedKey('156', '000');
+    const storedYears = (...years) => stored.set(key, { flows: years.map(year => ({ year })), coverageEndYear: years.at(-1) });
+    _setAllReportersForTesting(['156']);
+    _setReporterListIsFallbackForTesting(true);
+    storedYears(YEAR - 5, YEAR - 2, YEAR - 1);
+    assert.equal((await fetchTradeFlows()).flows[key], undefined, 'a shorter history does not replace a fuller one');
+    storedYears(YEAR - 31, YEAR - 2, YEAR - 1);
+    assert.ok((await fetchTradeFlows()).flows[key], 'a year outside the 30-year window does not block an update');
+  });
+
   it('keeps a stored series it could not read', async () => {
     _setAllReportersForTesting(['156']);
     _setReporterListIsFallbackForTesting(true);
