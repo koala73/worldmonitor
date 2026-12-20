@@ -377,6 +377,41 @@ describe('Ghana NPA ex-pump prices', () => {
     assert.equal(data.dataUrl, listingUrl);
   });
 
+  it('publishes a usable listing when the floors page never finishes', async (t) => {
+    const { fetchFn } = server({
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
+      [listingUrl]: await workbook(captured('npa-expump-2026-10-16.json')),
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const hung = (url, init) => (String(url) === NPA_INDUSTRY_DATA_URL ? new Promise(() => {}) : fetchFn(url, init));
+    let data;
+    fetchRegionalEnergyFeed('npa', { fetchFn: hung, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => saved }).then(d => { data = d; });
+    for (let i = 0; i < 500 && !data; i++) {
+      t.mock.timers.tick(1000);
+      await new Promise(resolve => { setImmediate(resolve); });
+    }
+    assert.equal(data?.observations.length, 18);
+    assert.equal(data.dataUrl, listingUrl);
+  });
+
+  it('keeps the workbook as the main link when the floors page redirects and finishes last', async () => {
+    const moved = `${NPA_INDUSTRY_DATA_URL}/`;
+    const { fetchFn } = server({
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
+      [moved]: industryPage,
+      [listingUrl]: await workbook(captured('npa-expump-2026-10-16.json')),
+    });
+    const redirecting = async (url, init) => {
+      if (String(url) !== NPA_INDUSTRY_DATA_URL) return fetchFn(url, init);
+      await new Promise(resolve => { setTimeout(resolve, 100); });
+      return new Response(null, { status: 307, headers: { location: moved } });
+    };
+    const data = await fetchRegionalEnergyFeed('npa', { fetchFn: redirecting, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => saved });
+    assert.equal(floors(data).length, 3 * 5);
+    assert.equal(data.dataUrl, listingUrl);
+    assert.ok(data.dataUrls.includes(moved), 'the floors page stays cited');
+  });
+
   it('never replaces newer saved prices with an older listing', async () => {
     // The portal's newest listing (15 October here; 28 September in
     // production) is older than the 16 October prices already saved.

@@ -292,7 +292,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   };
   // `form` sends a urlencoded POST body; a redirect would drop it, so a POST must not redirect.
   // `timeoutMs` covers the whole response, body included.
-  const read = async (input, format = 'text', form = undefined, timeoutMs = 25000, maxBytes = 25_000_000, extraHeaders = undefined) => { // pragma: allowlist secret
+  const read = async (input, format = 'text', form = undefined, timeoutMs = 25000, maxBytes = 25_000_000, extraHeaders = undefined, urls = downloaded) => { // pragma: allowlist secret
     let url = new URL(input);
     for (let hop = 0; hop < 4; hop++) {
       approved(url);
@@ -317,7 +317,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
         parts.push(chunk);
       }
       const bytes = Buffer.concat(parts);
-      downloaded.push(url.href);
+      urls.push(url.href);
       if (format === 'bytes') return bytes;
       const body = bytes.toString('utf8');
       return format === 'json' ? JSON.parse(body) : body;
@@ -452,9 +452,14 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   if (id === 'npa') {
     const listing = discoverNpaWorkbook(await read(NPA_DOCUMENTS_URL, 'json', undefined, 20000));
     const previous = await baseline();
-    const readFloors = async () => parseNpaPriceFloors(await read(NPA_INDUSTRY_DATA_URL), nowMs);
+    const readFloors = async () => {
+      const urls = [];
+      const parsed = parseNpaPriceFloors(await read(NPA_INDUSTRY_DATA_URL, 'text', undefined, undefined, undefined, undefined, urls), nowMs);
+      return { ...parsed, urls };
+    };
     if (npaListingRegresses(listing.day, previous)) {
       const floors = await readFloors();
+      downloaded.push(...floors.urls);
       if (!floors.current) throw new Error(`NPA listing of ${listing.day} is older than the saved prices and no price floor in effect is listed`);
       // Keep the newer saved prices, each with its own date, after the floors now in effect.
       console.warn(`NPA listing of ${listing.day} is older than the saved prices; keeping those`);
@@ -462,17 +467,17 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
       carriedUrls = previous.dataUrls ?? [];
     } else {
       // Beside a usable listing the floors are extra: they may fail, and they
-      // load alongside the workbook so they do not use up its time.
+      // load alongside the workbook, with less time, so they cannot delay it.
+      const { raceFetchDeadline } = await import('./_seed-utils.mjs');
       const [workbook, floors] = await Promise.all([
         read(listing.url, 'bytes', undefined, 55000),
-        readFloors().catch(err => {
+        raceFetchDeadline(readFloors(), 40000, 'NPA price floors').catch(err => {
           console.warn(`NPA price floors skipped: ${err?.message || err}`);
-          return { points: [] };
+          return { points: [], urls: [] };
         }),
       ]);
-      // The workbook is the feed's main link, so it stays last whichever finished first.
-      const floorsAt = downloaded.indexOf(NPA_INDUSTRY_DATA_URL);
-      if (floorsAt >= 0) downloaded.unshift(...downloaded.splice(floorsAt, 1));
+      // The last link is the feed's main one, so the workbook stays there.
+      downloaded.unshift(...floors.urls);
       // The workbook keeps one sheet per day with the newest first; only that
       // sheet is read, and it must be the day the upload is named for.
       const prices = parseNpaExPumpRows(await readFirstSheetRows(workbook, 'NPA'));
