@@ -504,17 +504,6 @@ export function getClerk(): ClerkInstance | null {
   return clerkInstance;
 }
 
-// Chinese in-app browsers (WeChat/Weibo/QQ/UC/Baidu) routinely block or
-// time out script loads from Cloudflare-fronted third-party hosts like
-// clerk.worldmonitor.app — a `clerk-load-failed` there is environmental
-// (Great-Firewall-class), not actionable, and not a Clerk-CDN-outage
-// Chinese in-app WebViews (WeChat, Weibo, QQ, UC, Baidu) routinely fail to
-// reach Clerk's CDN due to local network/WebView policies rather than an
-// outage on our side; dropping their `clerk-load-failed` events keeps both
-// Sentry and the daily auth-unavailable readout focused on actionable signal
-// (WORLDMONITOR-T7). A real CDN outage still alarms via every other browser,
-// so the load-failure capture keeps its value.
-
 /**
  * Map a dashboard Clerk surface failure reason + thrown error to the closed
  * `auth-unavailable` telemetry vocabulary shared with `/pro` and the daily
@@ -539,7 +528,9 @@ export function toDashboardAuthUnavailableReason(
 // Sentry queue keeps @sentry/browser behind the shared scheduler, and telemetry
 // stays strictly best-effort — it must never throw into a click handler.
 function captureClerkSurfaceFailure(action: string, err: unknown, reason: string): void {
-  if (reason === 'clerk-load-failed' && isChineseInAppBrowserUserAgent()) return;
+  const failure = toDashboardAuthUnavailableReason(reason, err);
+  // These WebViews often cannot reach Clerk's CDN (WORLDMONITOR-T7).
+  if ((failure === 'clerk_load_failed' || failure === 'clerk_load_timeout') && isChineseInAppBrowserUserAgent()) return;
   if (
     isAuthUnavailableAction(action)
     && typeof window !== 'undefined'
@@ -548,7 +539,7 @@ function captureClerkSurfaceFailure(action: string, err: unknown, reason: string
   ) {
     try {
       const detail: AuthUnavailableDomDetail = {
-        reason: toDashboardAuthUnavailableReason(reason, err),
+        reason: failure,
         action,
       };
       window.dispatchEvent(new CustomEvent<AuthUnavailableDomDetail>(AUTH_UNAVAILABLE_DOM_EVENT, { detail }));
