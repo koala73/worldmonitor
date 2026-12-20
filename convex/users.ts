@@ -772,7 +772,7 @@ export const backfillFromClerkBatch = internalMutation({
 const DAY_MS = 86_400_000;
 
 function emptyIntentCounts() {
-  return { accounts: 0, hostedCheckout: 0, firstPaid: 0 };
+  return { accounts: 0, hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 0 };
 }
 
 function emptyIntentCohort() {
@@ -822,27 +822,44 @@ export const signupIntentFunnel = internalQuery({
       const intent = parseSignupIntent(signupIntent) ?? "unknown";
       const matureWeek = firstSeenAt + 7 * DAY_MS <= asOfMs;
       const end = firstSeenAt + (matureWeek ? 7 : 1) * DAY_MS;
-      const [checkout, firstCharge] = await Promise.all([
-        ctx.db.query("checkoutSessionEvents")
-          .withIndex("by_user_occurredAt", (q) =>
-            q.eq("userId", userId).gte("occurredAt", firstSeenAt).lt("occurredAt", end),
-          )
-          .first(),
-        // Include earlier history so a renewal cannot become a first payment.
-        ctx.db.query("paymentEvents")
-          .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lt("occurredAt", end))
-          .filter((q) => q.and(
-            q.eq(q.field("type"), "charge"),
-            q.eq(q.field("status"), "succeeded"),
-            q.gt(q.field("amount"), 0),
-          ))
-          .first(),
-      ]);
+      const checkout = await ctx.db.query("checkoutSessionEvents")
+        .withIndex("by_user_occurredAt", (q) =>
+          q.eq("userId", userId).gte("occurredAt", firstSeenAt).lt("occurredAt", end),
+        )
+        .first();
+
+      // Include earlier history to exclude renewals. A reconciled success is
+      // stamped at discovery. A pending attempt may straddle a cutoff even
+      // when another payment was recorded before the reconciliation.
+      const successes = ctx.db.query("paymentEvents")
+        .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", asOfMs))
+        .filter((q) => q.and(
+          q.eq(q.field("type"), "charge"),
+          q.eq(q.field("status"), "succeeded"),
+          q.gt(q.field("amount"), 0),
+        ));
+      let firstPaidAt = Infinity;
+      let earliestPending = Infinity;
+      for await (const charge of successes) {
+        firstPaidAt = Math.min(firstPaidAt, charge.occurredAt);
+        if (firstPaidAt < firstSeenAt + DAY_MS) break;
+        const marker = await ctx.db.query("paymentReconciliationAttempts")
+          .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", charge.dodoPaymentId))
+          .first();
+        if (marker?.action === "terminal_reconciled" && marker.observedStatus === "succeeded"
+            && marker.userId === userId && marker.reconciledAt === charge.occurredAt) {
+          earliestPending = Math.min(earliestPending, marker.pendingOccurredAt);
+          if (earliestPending < firstSeenAt + DAY_MS) break;
+        }
+      }
       const count = (bucket: ReturnType<typeof emptyIntentCounts>, until: number) => {
         bucket.accounts++;
         if (checkout && checkout.occurredAt < until) bucket.hostedCheckout++;
-        if (firstCharge && firstCharge.occurredAt >= firstSeenAt && firstCharge.occurredAt < until) {
+        if (firstPaidAt < firstSeenAt) return;
+        if (firstPaidAt < until) {
           bucket.firstPaid++;
+        } else if (earliestPending < until) {
+          bucket.paidTimingUnknown++;
         }
       };
       count(day1[intent], firstSeenAt + DAY_MS);

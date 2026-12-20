@@ -610,11 +610,31 @@ describe("signup intent", () => {
       }
     });
     const { day1, day7 } = await t.query(internal.users.signupIntentFunnel, range);
-    expect(day1.plan).toEqual({ accounts: 3, hostedCheckout: 1, firstPaid: 1 });
-    expect(day7.plan).toEqual({ accounts: 3, hostedCheckout: 1, firstPaid: 2 });
-    expect(day1.unknown).toEqual({ accounts: 1, hostedCheckout: 0, firstPaid: 0 });
+    expect(day1.plan).toEqual({ accounts: 3, hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0 });
+    expect(day7.plan).toEqual({ accounts: 3, hostedCheckout: 1, firstPaid: 2, paidTimingUnknown: 0 });
+    expect(day1.unknown).toEqual({ accounts: 1, hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 0 });
     expect(day7.unknown.accounts).toBe(0);
     expect(day1.trial.accounts).toBe(0);
+  });
+
+  test("separates late reconciliation across each cutoff from known first payments", async () => {
+    const t = convexTest(schema, modules);
+    const start = Date.now() - 8 * day;
+    for (const [userId, pendingDay] of [["early", 0], ["late", 6], ["outside", 7]] as const) {
+      await t.run(async (ctx) => {
+        await ctx.db.insert("users", { userId, firstSeenAt: start, lastSeenAt: start, signupIntent: "plan" });
+      });
+      await t.mutation(internal.payments.billing.claimStuckPaymentReconciliation, {
+        userId, dodoPaymentId: "pay_" + userId, amount: 100, currency: "USD",
+        pendingOccurredAt: start + pendingDay * day, observedStatus: "succeeded", rawPayload: {},
+      });
+    }
+    const args = { sinceMs: start, untilMs: start + day, cursor: null };
+    const before = await t.query(internal.users.signupIntentFunnel, { ...args, asOfMs: start + 7 * day });
+    expect(before.day7.plan.paidTimingUnknown).toBe(0);
+    const after = await t.query(internal.users.signupIntentFunnel, { ...args, asOfMs: Date.now() });
+    expect(after.day1.plan).toEqual({ accounts: 3, hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 1 });
+    expect(after.day7.plan).toEqual({ accounts: 3, hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 2 });
   });
 
   test("continues across tied signup timestamps and rejects expired cohorts", async () => {
