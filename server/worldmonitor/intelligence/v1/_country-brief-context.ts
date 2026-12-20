@@ -182,7 +182,7 @@ export function buildSharedCountryContext(
   // Sports, entertainment and awards items mention a country without saying
   // anything about its situation (shared/brief-relevance.js).
   const countryItems = allItems.filter((item) => {
-    const text = `${typeof item.title === 'string' ? item.title : ''} ${typeof item.snippet === 'string' ? item.snippet : ''}`;
+    const text = `${typeof item.title === 'string' ? item.title : ''}\n\n${typeof item.snippet === 'string' ? item.snippet : ''}`;
     return mentionsCountry(text, terms) && isBriefRelevantTitle(item.title);
   });
 

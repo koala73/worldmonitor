@@ -205,6 +205,18 @@ describe('shared country grounding', () => {
     assert.deepEqual(sources.map((source) => source.url), ['https://example.com/australia']);
   });
 
+  it('does not let a snippet supply the country signal a headline lacks', () => {
+    const digest = {
+      items: [
+        { title: 'Jordan Signs Book Deal With Major Publisher', snippet: 'US officials met on Friday.', source: 'Wire', link: 'https://example.com/person' },
+        { title: 'Jordan Signs Film Deal With Major Studio', snippet: 'Israel officials met on Friday.', source: 'Wire', link: 'https://example.com/person-2' },
+        { title: 'Flooding in Jordan', snippet: 'Water Levels Remain High', source: 'Wire', link: 'https://example.com/country' },
+      ],
+    };
+    const { sources } = buildSharedCountryContext(digest, 'JO');
+    assert.deepEqual(sources.map((source) => source.url), ['https://example.com/country']);
+  });
+
   it('reaches a country through an alias or demonym the display name misses', () => {
     const digest = {
       items: [

@@ -661,7 +661,7 @@ function selectCountryHeadlines(digestItems, code, limit = COUNTRY_HEADLINE_LIMI
       const publishedAt = Number(item?.publishedAt);
       if (!title || !source || !url || title.includes('**')) return null;
       if (!Number.isFinite(publishedAt) || publishedAt <= 0) return null;
-      const text = `${title} ${typeof item?.snippet === 'string' ? item.snippet : ''}`;
+      const text = `${title}\n\n${typeof item?.snippet === 'string' ? item.snippet : ''}`;
       if (!mentionsCountry(text, terms)) return null;
       return {
         row: { title, source, url, publishedAt: new Date(publishedAt).toISOString() },

@@ -180,6 +180,96 @@ describe('country mention matcher', () => {
     assert.equal(mentions('JO', 'Trip To Jordan Valley'), false);
   });
 
+  it('needs a country signal for a verb that follows a person just as well', () => {
+    const people = {
+      JO: [
+        'Jordan Says Biden Officials Pressured Facebook on Censorship',
+        'Jordan Slams FBI Over Whistleblower Retaliation Claims',
+        'Jordan Presses DOJ on Special Counsel Budget',
+        'Jordan Calls for Investigation Into Jack Smith',
+        'Jordan Votes Against Continuing Resolution as House Republicans Split',
+        'Jordan Faces Primary Challenge in Ohio',
+        'Jordan Signs Extension With Packers',
+        'Jordan Signs Banfill and Scanlan to 2027 Roster',
+        'Jordan Holds Auction of Game-Worn Sneakers',
+        'Jordan Signs Jersey for Young Fan',
+        'Jordan Intercepts Pass To Seal Victory',
+        "Josh Allen Compared to Jordan After Critics 'Poke the Bear'",
+      ],
+      TD: ['Chad Signs Deal With Netflix for Second Season'],
+    };
+    const states = {
+      JO: [
+        'Jordan Signs Aviation Partnership to Improve Services, Efficiency',
+        "Jordan Welcomes Uzbekistan's President for Key Diplomatic Visit",
+        'Jordan Fears Resurgence of ISIS and Growing Influence of Muslim Brotherhood',
+        'Jordan Intercepts Drones Over Northern Airspace',
+        'Jordan Intercepts Two Drones Near Northern City',
+        'Jordan Intercepts Missiles Overnight',
+        'Jordan Intercepts 2 Drones Near Northern City',
+        'Jordan Intercepts Two Ballistic Missiles Overnight',
+        'Jordan Signs Deal With US',
+        'Jordan Signs Deal With U.S.',
+        'Jordan Signs Deal With UK',
+        'Jordan Signs Deal With UAE',
+        'Jordan Signs Deal With EU',
+        'Jordan Signs Deal With United States',
+        'Jordan Signs Deal With USA',
+        'Jordan Signs Deal With Hong Kong',
+        'Jordan Signs Accord With Vatican',
+      ],
+      TD: ['Chad Says No Automatic Entry for Mahamid Arabs Ordered Out of Niger'],
+    };
+    for (const [code, titles] of Object.entries(people)) for (const title of titles) assert.equal(mentions(code, title), false, title);
+    for (const [code, titles] of Object.entries(states)) for (const title of titles) assert.equal(mentions(code, title), true, title);
+  });
+
+  it('keeps a title-case story that names the country mid-headline', () => {
+    assert.equal(mentions('JO', 'Drone Attack in Jordan Kills Three US Troops'), true);
+    assert.equal(mentions('JO', 'Flash Floods in Jordan Leave Dozens Stranded Near Petra'), true);
+    assert.equal(mentions('TD', 'Boko Haram Raid in Chad Kills Dozens of Soldiers'), true);
+    assert.equal(mentions('TD', 'Protests in Chad Turn Deadly After Opposition Leader Detained'), true);
+    assert.equal(mentions('TD', 'French Troops Return to Chad Two Years After Military Split: Report'), true);
+    assert.equal(mentions('TD', 'French Troops Return To Chad Two Years After Military Split'), true);
+    assert.equal(mentions('JO', 'Saudi Arabia Sends Aid To Jordan Refugees'), true);
+    assert.equal(mentions('JO', 'Josh Allen Compared To Jordan After Critics Speak'), false);
+    assert.equal(mentions('JO', 'Jury Reads Verdict in Jordan Porter Trial'), false);
+    assert.equal(mentions('JO', 'Envoys Return To Jordan After Talks With Turkey'), true);
+    assert.equal(mentions('JO', 'Jordan Signs Water Deal With Türkiye'), true);
+    assert.equal(mentions('JO', 'Jordan Cuts Turkey for Thanksgiving Dinner Guests'), false);
+  });
+
+  it('takes the country signal from the headline, not from the snippet after it', () => {
+    assert.equal(mentions('JO', 'Officials Turn To Jordan After Hearing. US lawmakers discuss a bill.'), false);
+    assert.equal(mentions('JO', 'Jordan Signs Extension With Packers\nThe UN met on Friday.'), false);
+    assert.equal(mentions('JO', 'Jordan Signs Deal With US. Officials met on Friday.'), true);
+    assert.equal(mentions('JO', 'Warriors Inch Closer To Jordan Poole Reunion After New Trade Rumors'), false);
+  });
+
+  it('keeps headline and snippet apart at a blank line', () => {
+    assert.equal(mentions('JO', 'Flooding in Jordan\n\nWater Levels Remain High'), true, 'the snippet does not veto the headline');
+    assert.equal(mentions('JO', 'Flooding in Jordan\n\nRoads Remain Closed'), true);
+    assert.equal(mentions('JO', 'Michael\n\nJordan says the border will reopen'), true, 'the snippet does not continue a name');
+    assert.equal(mentions('JO', 'Jordan Signs Book Deal With Major Publisher\n\nIsrael officials met on Friday.'), false);
+    assert.equal(mentions('JO', 'Jordan Signs Book Deal With Israel Publisher\n\nOfficials met on Friday.'), true);
+    assert.equal(mentions('JO', 'Jordan Signs Major Power Deal\n\nAMMAN - Officials met on Friday.'), true, 'a dateline in the capital names the country');
+    assert.equal(mentions('TD', 'Chad Signs Deal With Netflix for Second Season\n\nThe show was filmed in Nigeria.'), false);
+  });
+
+  it('does not end a headline at an abbreviated title', () => {
+    assert.equal(mentions('JO', 'UN Envoy Joins Gen. Smith, Jordan Signs Deal'), true);
+    assert.equal(mentions('JO', 'Jordan Signs Deal With Gen. Smith Over Refugees'), true);
+    assert.equal(mentions('JO', 'Jordan Signs Major Publishing Deal With Former Gen.\nUS officials met on Friday.'), false, 'a line break always ends it');
+    assert.equal(mentions('JO', 'Jordan Signs Deal With Packers vs. Bears Ahead. US officials met on Friday.'), false);
+  });
+
+  it('reads a first name after an abbreviated title as a person', () => {
+    assert.equal(mentions('JO', 'Ceasefire Talks Stall, Sec. Jordan Signs Deal With Packers'), false);
+    assert.equal(mentions('JO', 'Rep. Jordan Signs Letter on UN Funding'), false);
+    assert.equal(mentions('JO', 'Rep. Jordan presses Garland on border policy'), false);
+    assert.equal(mentions('JO', 'Iraq vs. Jordan: border trade compared'), true);
+  });
+
   it('reads a line break between two names as a space', () => {
     assert.equal(mentions('TD', 'Chad\nPowers Renewed for Another Season'), false);
     assert.equal(mentions('JO', 'Michael\nJordan scores again'), false);
