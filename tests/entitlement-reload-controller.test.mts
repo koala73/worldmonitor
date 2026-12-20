@@ -295,7 +295,7 @@ describe('entitlement reload controller', () => {
     );
     assert.match(
       panelLayout,
-      /returnTrigger:\s*returnResult\.kind === 'success' \? returnResult\.trigger : 'overlay-flag',\s*hadCheckoutAttempt:\s*attempt !== null,/,
+      /const attempt = loadCheckoutAttempt\(\);[\s\S]*?markProActivationPending\([\s\S]*?clearCheckoutAttempt\('success'\)[\s\S]*?returnTrigger:\s*returnResult\.kind === 'success' \? returnResult\.trigger : 'overlay-flag',\s*hadCheckoutAttempt:\s*attempt !== null,/,
       'the success banner must learn which return signal opened it, read before the attempt is cleared',
     );
     assert.match(
