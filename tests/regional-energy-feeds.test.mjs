@@ -269,8 +269,7 @@ describe('source discovery and publication boundary', () => {
       assert.equal(config.cutover.activationKey, config.activationKey);
       assert.equal(config.cutover.issue, OWNER_ISSUE[feed.id] ?? (BATCH_3.has(feed.id) ? 10051 : BATCH_2.has(feed.id) ? 9893 : 9842));
       const options = regionalEnergySeedOptions(feed.id);
-      // Only EMS publishes with a failed part, and reports it there.
-      assert.equal(typeof options.afterPublish, feed.id === 'ems' ? 'function' : 'undefined');
+      assert.equal(options.afterPublish, undefined);
       assert.equal(calls.length, liveFeeds.indexOf(feed));
       await options.afterFreshness();
       assert.deepEqual(calls.at(-1), ['SET', config.activationKey, '1']);

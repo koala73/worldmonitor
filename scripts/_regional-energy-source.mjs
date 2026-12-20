@@ -260,7 +260,8 @@ export function emsFreshnessPatch(failedPart, previousMeta) {
   };
 }
 
-const EMS_SEED_OPTIONS = {
+// Added by seed-regional-energy-ems.mjs to the shared seed options.
+export const EMS_SEED_OPTIONS = {
   publishTransform: ({ _failedPart, ...snapshot }) => snapshot,
   afterPublish: async ({ _failedPart }) => {
     if (!_failedPart) return { freshnessMetaPatch: emsFreshnessPatch(null) };
@@ -583,7 +584,6 @@ export function regionalEnergySeedOptions(id) {
     maxContentAgeMin: feed.maxContentAgeMin,
     lockTtlMs: 300000,
     fetchPhaseTimeoutMs: 240000,
-    ...(id === 'ems' ? EMS_SEED_OPTIONS : {}),
     afterFreshness: async () => {
       const creds = getOptionalUpstashCreds();
       if (!creds) throw new Error('Missing regional energy activation credentials');

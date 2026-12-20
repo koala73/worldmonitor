@@ -5,7 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fetchRegionalEnergyFeed, regionalEnergySeedOptions, emsFreshnessPatch } from '../scripts/_regional-energy-source.mjs';
+import { fetchRegionalEnergyFeed, EMS_SEED_OPTIONS, emsFreshnessPatch } from '../scripts/_regional-energy-source.mjs';
 import feeds from '../scripts/shared/regional-energy-feeds.json' with { type: 'json' };
 import { __testing__ as health } from '../api/health.js';
 import {
@@ -323,7 +323,9 @@ describe('Balkan grid feeds through the regional source', () => {
   });
 
   it('EMS does not publish the failure marker', async () => {
-    const { publishTransform } = regionalEnergySeedOptions('ems');
+    const { publishTransform } = EMS_SEED_OPTIONS;
+    assert.match(readFileSync(new URL('../scripts/seed-regional-energy-ems.mjs', import.meta.url), 'utf8'),
+      /\.\.\.regionalEnergySeedOptions\(id\), \.\.\.EMS_SEED_OPTIONS/, 'the seeder passes these options to runSeed');
     const data = { sourceId: 'ems', observations: [], _failedPart: 'live' };
     assert.deepEqual(publishTransform(data), { sourceId: 'ems', observations: [] });
   });
@@ -338,7 +340,7 @@ describe('Balkan grid feeds through the regional source', () => {
     });
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
-    const { afterPublish } = regionalEnergySeedOptions('ems');
+    const { afterPublish } = EMS_SEED_OPTIONS;
     const requests = [];
     let stored = emsFreshnessPatch('live', emsFreshnessPatch('live', null));
     globalThis.fetch = async (url, options) => {
