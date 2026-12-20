@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, sleep, runSeed, withRetry } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, readCanonicalValue, sleep, runSeed, withRetry } from './_seed-utils.mjs';
 import {
+  CATEGORIES,
   buildBootstrapPools,
   predictionPoolCounts,
   validateBootstrapPayload,
@@ -197,6 +198,23 @@ async function fetchKalshiCountryMarkets(targetCountryCodes) {
   }
 }
 
+// When every Polymarket tag fails, a published snapshot that holds Polymarket
+// markets is worth more than a Kalshi-only replacement. With nothing published,
+// or only an earlier Kalshi-only snapshot, there is nothing to protect. Blocking
+// then would leave an install that cannot reach Polymarket with no markets, or
+// with its first Kalshi-only snapshot kept alive and never refreshed.
+async function hasPublishedPolymarketMarkets() {
+  try {
+    const published = await readCanonicalValue(CANONICAL_KEY, { strict: true });
+    return CATEGORIES.some((category) => (
+      (published?.[category] ?? []).some((market) => market.source !== 'kalshi')
+    ));
+  } catch (err) {
+    console.warn(`  could not read the published snapshot; keeping it: ${err.message}`);
+    return true;
+  }
+}
+
 async function fetchAllPredictions() {
   const allTags = [...new Set([...GEOPOLITICAL_TAGS, ...TECH_TAGS, ...FINANCE_TAGS])];
   const seen = new Set();
@@ -343,13 +361,19 @@ async function fetchAllPredictions() {
 
   const polymarketTotalTags = allTags.length;
   const polymarketFailedTags = polymarketTotalTags - polymarketTagsFetched;
+  const polymarketUnreachable = polymarketTotalTags > 0 && polymarketFailedTags === polymarketTotalTags;
+  const publishBlocked = polymarketUnreachable
+    && (declareRecords(pools) === 0 || await hasPublishedPolymarketMarkets());
+  if (polymarketUnreachable && !publishBlocked) {
+    console.warn('  Polymarket unreachable and no Polymarket snapshot to keep; publishing Kalshi markets only');
+  }
   return {
     ...pools,
     countryMarkets,
     fetchedAt: Date.now(),
     polymarketFailedTags,
     polymarketTotalTags,
-    publishBlocked: polymarketTotalTags > 0 && polymarketFailedTags === polymarketTotalTags
+    publishBlocked: publishBlocked
       ? `prediction bootstrap: incomplete source fetch; ${polymarketFailedTags}/${polymarketTotalTags} Polymarket tags failed`
       : undefined,
   };
