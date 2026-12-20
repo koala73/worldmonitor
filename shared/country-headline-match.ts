@@ -90,12 +90,13 @@ export function escapeRegExp(value: string): string {
  *
  * Plain two/three-letter country acronyms are case-sensitive so US does not
  * match the pronoun "us". Dotted forms such as U.S. are unambiguous and remain
- * case-insensitive with every full-name and demonym alias.
+ * case-insensitive with every full-name and demonym alias. `matchCase` makes
+ * any term case-sensitive.
  */
-export function countryTermIndex(text: string, term: string): number {
+export function countryTermIndex(text: string, term: string, matchCase = false): number {
   const trimmedTerm = term.trim();
   if (!trimmedTerm) return -1;
-  const caseSensitive = /^[A-Z]{2,3}$/.test(trimmedTerm);
+  const caseSensitive = matchCase || /^[A-Z]{2,3}$/.test(trimmedTerm);
   const matchText = caseSensitive ? text : text.toLowerCase();
   const matchTerm = caseSensitive ? trimmedTerm : trimmedTerm.toLowerCase();
   const match = new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(matchTerm)}(?=$|[^A-Za-z0-9])`).exec(matchText);
@@ -103,10 +104,10 @@ export function countryTermIndex(text: string, term: string): number {
 }
 
 /** Earliest index at which any of `terms` appears in `text`, or `Infinity`. */
-export function firstMentionPosition(text: string, terms: readonly string[]): number {
+export function firstMentionPosition(text: string, terms: readonly string[], matchCase = false): number {
   let earliest = Infinity;
   for (const term of terms) {
-    const idx = countryTermIndex(text, term);
+    const idx = countryTermIndex(text, term, matchCase);
     if (idx !== -1 && idx < earliest) earliest = idx;
   }
   return earliest;
@@ -121,8 +122,11 @@ function firstNamePosition(title: string, names: readonly string[]): number {
   const folded = Array.from({ length: title.length }, (_, i) => title.charAt(i).normalize('NFKD').charAt(0).toLowerCase()).join('');
   let earliest = Infinity;
   for (const name of names) {
-    const words = name.split(' ').map((word) => (word === 'and' ? '(?:and|&)' : escapeRegExp(word)));
-    const match = new RegExp(`(^|[^a-z0-9])${words.join('[^a-z0-9]+')}(?=$|[^a-z0-9])`).exec(folded);
+    // "&" needs no spaces around it: "Trinidad&Tobago".
+    const pattern = name.split(' and ')
+      .map((part) => part.split(' ').map(escapeRegExp).join('[^a-z0-9]+'))
+      .join('(?:[^a-z0-9]+and[^a-z0-9]+|[^a-z0-9]*&[^a-z0-9]*)');
+    const match = new RegExp(`(^|[^a-z0-9])${pattern}(?=$|[^a-z0-9])`).exec(folded);
     if (match) earliest = Math.min(earliest, match.index + (match[1] ?? '').length);
   }
   return earliest;
@@ -189,9 +193,13 @@ export function isCountryHeadline(title: string, country: string, code: string):
   // Composed accents, so folding a title keeps its length.
   const text = title.normalize('NFC');
   const otherPos = firstMentionPosition(text, getOtherCountryTerms(code));
-  const ourPos = Math.min(
-    firstMentionPosition(text, getCountrySearchTerms(country, code)),
-    firstNamePosition(text, uncuratedTerms(code)?.names ?? []),
-  );
+  const terms = uncuratedTerms(code);
+  const ourPos = terms
+    ? Math.min(
+        firstNamePosition(text, terms.names),
+        // As in `mentionsCountry`: "Polish" is a country, "polish" is a verb.
+        firstMentionPosition(text, terms.demonyms, true),
+      )
+    : firstMentionPosition(text, getCountrySearchTerms(country, code));
   return ourPos !== Infinity && (otherPos === Infinity || ourPos <= otherPos);
 }

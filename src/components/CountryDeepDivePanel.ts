@@ -3617,6 +3617,8 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
 
   public updateBrief(data: CountryIntelData): void {
     if (!this.briefBody || data.code !== this.currentCode) return;
+    const focusWasInside = this.panel.contains(document.activeElement);
+    const accessWasFocused = document.activeElement?.matches('.cdp-brief-access .panel-locked-cta') ?? false;
     const focusedHref = this.focusedBriefHeadline();
     this.briefBody.replaceChildren();
     this.briefHeadlines = null;
@@ -3643,7 +3645,9 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         notice.append(link);
       }
       this.briefBody.append(notice);
+      if (accessWasFocused) notice.querySelector<HTMLElement>('.panel-locked-cta')?.focus({ preventScroll: true });
     }
+    this.keepFocusInside(focusWasInside);
   }
 
   private focusedBriefHeadline(): string | null {

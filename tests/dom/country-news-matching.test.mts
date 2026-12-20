@@ -75,5 +75,12 @@ describe('country brief news matching', () => {
     expect(CountryIntelManager.isCountryHeadline("Cote d'Ivoire ports shut as Iran sanctions hit Ivorian exporters", 'Côte d’Ivoire', 'CI')).toBe(true);
     // Both positions are offsets into the same title, whatever spacing precedes them.
     expect(CountryIntelManager.isCountryHeadline("    US/Cote d'Ivoire trade talks", 'Côte d’Ivoire', 'CI')).toBe(false);
+    // "polish" the verb is not a mention of Poland.
+    expect(CountryIntelManager.isCountryHeadline('Officials polish US deal before Poland visit', 'Poland', 'PL')).toBe(false);
+    expect(CountryIntelManager.isCountryHeadline('Polish officials sign US deal', 'Poland', 'PL')).toBe(true);
+  });
+
+  it.each(['Trinidad&Tobago', 'Trinidad & Tobago', 'Trinidad and Tobago'])('reads "%s" as the country name', (name) => {
+    expect(CountryIntelManager.isCountryHeadline(`${name} extends state of emergency`, 'Trinidad & Tobago', 'TT')).toBe(true);
   });
 });

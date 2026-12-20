@@ -172,6 +172,21 @@ describe('Actual assessment renderer to captured story provenance', () => {
       expect(document.activeElement).toBe(panel.closeButton);
     });
 
+    it('keeps keyboard focus on the sign-in button when the brief is rebuilt', () => {
+      const { panel } = fixture();
+      panel.closeButton = element('button');
+      panel.panel.classList.add('active'); panel.panel.append(panel.closeButton, panel.content); document.body.append(panel.panel);
+      panel.updateBrief({ code: 'CA', brief: '', signalRows: true, accessNotice: 'sign-in' });
+      const signIn = () => panel.briefBody.querySelector('.panel-locked-cta') as HTMLElement;
+      const first = signIn(); first.focus();
+      panel.updateBrief({ code: 'CA', brief: 'Active protests: 1', fallback: true, signalRows: true, accessNotice: 'sign-in' });
+      expect(signIn()).not.toBe(first);
+      expect(document.activeElement).toBe(signIn());
+      // Signed in since: the button is gone, so focus moves to the close button.
+      panel.updateBrief({ code: 'CA', brief: 'A full AI brief.' });
+      expect(document.activeElement).toBe(panel.closeButton);
+    });
+
     it('leaves a written brief alone', () => {
       const { panel } = fixture();
       panel.currentHeadlines = [headline(1)];
