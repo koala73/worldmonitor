@@ -205,6 +205,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
   private housingBody: HTMLElement | null = null;
   private marketsBody: HTMLElement | null = null;
   private briefBody: HTMLElement | null = null;
+  private briefHeadlines: HTMLElement | null = null;
   private timelineBody: HTMLElement | null = null;
   private intelMemoryBody: HTMLElement | null = null;
   private shockScenarioWidget: HTMLElement | null = null;
@@ -699,6 +700,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
 
     this.currentHeadlineCount = deduped.length;
     this.currentHeadlines = deduped.map(({ item }) => item);
+    this.renderBriefHeadlines();
 
     if (deduped.length === 0) {
       this.newsBody.append(this.makeEmpty(t('countryBrief.noNews')));
@@ -3616,6 +3618,9 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
   public updateBrief(data: CountryIntelData): void {
     if (!this.briefBody || data.code !== this.currentCode) return;
     this.briefBody.replaceChildren();
+    this.briefHeadlines = null;
+    this.renderBriefContent(data);
+    // What the visitor can already use comes before the prompt for more.
     if (data.accessNotice) {
       const notice = this.el('div', 'cdp-brief-access');
       const message = data.accessNotice === 'sign-in' ? 'premium.signInToUnlock'
@@ -3637,13 +3642,48 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       }
       this.briefBody.append(notice);
     }
+  }
 
+  /** Top headlines for a brief with no written assessment. The news may load after the brief. */
+  private renderBriefHeadlines(): void {
+    const slot = this.briefHeadlines;
+    if (!slot) return;
+    slot.replaceChildren();
+    const headlines = this.currentHeadlines.slice(0, 3);
+    slot.hidden = headlines.length === 0;
+    if (headlines.length === 0) return;
+    slot.append(this.el('h4', 'cdp-brief-headlines-title', t('countryBrief.topNews')));
+    for (const item of headlines) {
+      const row = this.el('a', 'cdp-brief-headline');
+      const href = sanitizeUrl(item.link);
+      if (href) {
+        row.setAttribute('href', href);
+        row.setAttribute('target', '_blank');
+        row.setAttribute('rel', 'noopener');
+      }
+      row.append(
+        this.el('span', 'cdp-news-title', decodeHtmlEntities(item.title)),
+        this.el('span', 'cdp-news-meta', `${item.source} • ${this.formatRelativeTime(item.pubDate)}`),
+      );
+      slot.append(row);
+    }
+  }
+
+  private appendBriefHeadlines(): void {
+    this.briefHeadlines = this.el('div', 'cdp-brief-headlines');
+    this.briefBody?.append(this.briefHeadlines);
+    this.renderBriefHeadlines();
+  }
+
+  private renderBriefContent(data: CountryIntelData): void {
+    if (!this.briefBody) return;
     if (data.error || data.skipped || !data.brief) {
       this.currentBrief = null;
       this.currentBriefGeneratedAt = null;
       this.currentBriefCached = null;
       this.currentBriefIsSignalRows = false;
-      if (!data.accessNotice) this.briefBody.append(this.makeEmpty(data.error || data.reason || t('countryBrief.assessmentUnavailable')));
+      if (data.accessNotice) this.appendBriefHeadlines();
+      else this.briefBody.append(this.makeEmpty(data.error || data.reason || t('countryBrief.assessmentUnavailable')));
       return;
     }
 
@@ -3685,6 +3725,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       expandedBrief.append(sources);
     }
     this.briefBody.append(expandedBrief);
+    if (signalRows) this.appendBriefHeadlines();
     if (!data.accessNotice || !signalRows || signalRows.length > 5 || sourcesFooter) {
       const readFull = this.el('button', 'cdp-inline-action cdp-summary-only', 'Read the full brief and sources ↗');
       readFull.type = 'button';
@@ -4461,6 +4502,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     this.cachedSectors = [];
     this.map?.clearHighlightedRoute();
     this.scoreCard = null;
+    this.briefHeadlines = null;
     this.imageryContext.replaceChildren();
     this.reservoirContext = null;
     this.reservoirContextEl?.remove();

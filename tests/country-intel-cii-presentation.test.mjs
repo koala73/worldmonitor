@@ -94,6 +94,8 @@ async function fixture(run, { initial = score(), realController = false } = {}) 
   CountryIntelManager.isCountryHeadline = () => false;
   CountryIntelManager.getCountrySearchTerms = () => [];
   CountryIntelManager.firstMentionPosition = () => Infinity;
+  CountryIntelManager.isCountryMentioned = () => false;
+  CountryIntelManager.getCountryHeadlineNames = country => [country];
   state.makePanel = () => {
     const panel = harness.createPanel();
     for (const name of ['updateSignalDetails', 'updateMilitaryActivity', 'updateSignals', 'updateChinaCountrySummary', 'updateNews', 'updateInfrastructure', 'updateBrief', 'updateCountryFacts', 'updateEnergyProfile', 'updateMaritimeActivity', 'updateMarkets', 'updateHousingCycle', 'setSectionFailure', 'setSectionCoverage']) panel[name] = () => {};

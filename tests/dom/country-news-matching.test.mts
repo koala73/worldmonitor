@@ -39,4 +39,37 @@ describe('country brief news matching', () => {
       CountryIntelManager.isCountryHeadline('US sends latest proposal to Iran', 'United States', 'US'),
     ).toBe(true);
   });
+
+  // The display name ICU gives these countries never appears in a headline
+  // ("Congo - Kinshasa"), so their briefs reported no coverage.
+  it.each([
+    ['CD', 'Congo - Kinshasa', "WHO boss again visits Ebola-hit DRC as violence hinders response"],
+    ['CD', 'Congo - Kinshasa', 'Dr Tedros Returns to DR Congo to Call for Peace as Ebola Spreads'],
+    ['CG', 'Congo - Brazzaville', "Republic of Congo's president reelected to fifth term"],
+    ['MM', 'Myanmar (Burma)', 'Burmese military airstrikes destroy Catholic church'],
+    ['MM', 'Myanmar (Burma)', 'Myanmar junta extends state of emergency'],
+    ['BA', 'Bosnia & Herzegovina', 'Bosnian prosecution starts investigation into banned referendum'],
+    ['CI', 'Côte d’Ivoire', "Côte d'Ivoire signs cocoa agreement"],
+    ['CI', 'Côte d’Ivoire', 'Ivory Coast raises cocoa price'],
+    ['PS', 'Palestinian Territories', 'Security Council briefing on the situation in Gaza'],
+    ['SD', 'Sudan', 'Sudanese mothers despair as hungry children die'],
+  ])('matches %s under the names headlines use: %s', (code, country, title) => {
+    expect(CountryIntelManager.isCountryHeadline(title, country, code)).toBe(true);
+  });
+
+  it.each([
+    ['SD', 'Sudan', 'Going days without food: Inside South Sudan’s hunger crisis'],
+    ['CG', 'Congo - Brazzaville', 'Democratic Republic of the Congo declares new Ebola zone'],
+    ['JO', 'Jordan', 'Historic Michael Jordan basketball card sells for record $5.55 million'],
+    ['TD', 'Chad', '‘Chad Powers’ Renewed for Third and Final Season at Hulu'],
+    ['NL', 'Netherlands', 'Zendaya Reveals the “Ongoing Battle” Between Her and Tom Holland'],
+    ['TT', 'Trinidad & Tobago', 'Trinidad Chambliss throws 26-yard touchdown'],
+  ])('does not give %s a headline about something else', (code, country, title) => {
+    expect(CountryIntelManager.isCountryHeadline(title, country, code)).toBe(false);
+  });
+
+  it('keeps the first-country-mentioned rule for names ICU spells differently', () => {
+    expect(CountryIntelManager.isCountryHeadline('China signs mining deal with DR Congo', 'Congo - Kinshasa', 'CD')).toBe(false);
+    expect(CountryIntelManager.isCountryHeadline('DR Congo signs mining deal with China', 'Congo - Kinshasa', 'CD')).toBe(true);
+  });
 });

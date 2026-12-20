@@ -17,12 +17,19 @@
  * hands "Israel strikes Iran" to Israel, not Iran. Redesigning the panel's
  * matching is an explicit non-goal of #7526, so the two coexist on purpose.
  * Before adding a third, extend one of these.
+ *
+ * Every other country takes its names, demonyms and exclusions from that
+ * module. Its display name alone is not enough: ICU says "Congo - Kinshasa"
+ * and "Myanmar (Burma)", which no headline does, so those briefs reported no
+ * coverage.
  */
+import { countryMentionTerms, mentionsCountry, normalizeMentionText } from './country-mention.js';
+import type { CountryMentionTerms } from './country-mention.js';
 
 /**
  * Curated aliases per country: names, demonyms, capitals and the proper nouns
  * that stand in for the state in a headline. A country absent from this map
- * falls back to its display name (see `getCountrySearchTerms`).
+ * falls back to `country-mention.js` (see `getCountrySearchTerms`).
  */
 export const COUNTRY_ALIASES: Record<string, string[]> = {
   IL: ['israel', 'israeli', 'gaza', 'hamas', 'hezbollah', 'netanyahu', 'idf', 'west bank', 'tel aviv', 'jerusalem'],
@@ -51,6 +58,28 @@ export const COUNTRY_ALIASES: Record<string, string[]> = {
 };
 
 const otherCountryTermsCache = new Map<string, string[]>();
+
+/**
+ * Names `country-mention.js` accepts that are mostly other people and places in
+ * news: Tom Holland, Holland (Michigan), Trinidad (Colorado). Measured on a
+ * week of Google News titles per country.
+ */
+const LOOSE_HEADLINE_NAMES = new Set(['holland', 'trinidad']);
+const uncuratedTermsCache = new Map<string, CountryMentionTerms | null>();
+
+/** Mention terms for a country without curated aliases, or null when it has none. */
+function uncuratedTerms(code: string): CountryMentionTerms | null {
+  const normalizedCode = code.toUpperCase();
+  if (COUNTRY_ALIASES[normalizedCode]) return null;
+  let terms = uncuratedTermsCache.get(normalizedCode);
+  if (terms === undefined) {
+    const all = countryMentionTerms(normalizedCode);
+    const names = all.names.filter((name) => !LOOSE_HEADLINE_NAMES.has(name));
+    terms = names.length > 0 ? { ...all, names } : null;
+    uncuratedTermsCache.set(normalizedCode, terms);
+  }
+  return terms;
+}
 
 export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -105,15 +134,33 @@ export function getOtherCountryTerms(code: string): string[] {
 
 /**
  * Terms that stand for this country in a headline: the curated aliases when the
- * country has them, otherwise its resolved display name. Returns `[]` when the
- * caller could only supply the ISO code as the name — a bare code is too
- * collision-prone to search on.
+ * country has them, otherwise its display name, common names and demonyms.
+ * Returns `[]` when the caller could only supply the ISO code as the name — a
+ * bare code is too collision-prone to search on.
  */
 export function getCountrySearchTerms(country: string, code: string): string[] {
   const aliases = COUNTRY_ALIASES[code.toUpperCase()];
   if (aliases) return aliases;
   if (/^[A-Z]{2}$/i.test(country.trim())) return [];
-  return [country];
+  const terms = uncuratedTerms(code);
+  return terms ? [country, ...terms.names, ...terms.demonyms] : [country];
+}
+
+/**
+ * Names to search news for. One name keeps its display form, so a country whose
+ * display name is already how news writes it keeps the same query.
+ */
+export function getCountryHeadlineNames(country: string, code: string): string[] {
+  const names = uncuratedTerms(code)?.names ?? [];
+  return names.length > 1 ? names : [country];
+}
+
+/** True when `title` names this country at all, whichever country leads. */
+export function isCountryMentioned(title: string, country: string, code: string): boolean {
+  const terms = uncuratedTerms(code);
+  return terms
+    ? mentionsCountry(title, terms)
+    : firstMentionPosition(title, getCountrySearchTerms(country, code)) !== Infinity;
 }
 
 /**
@@ -122,9 +169,11 @@ export function getCountrySearchTerms(country: string, code: string): string[] {
  * belongs to Israel; "Iran retaliates against Israel" belongs to Iran.
  */
 export function isCountryHeadline(title: string, country: string, code: string): boolean {
+  if (!isCountryMentioned(title, country, code)) return false;
   const searchTerms = getCountrySearchTerms(country, code);
-  const otherCountryTerms = getOtherCountryTerms(code);
-  const ourPos = firstMentionPosition(title, searchTerms);
-  const otherPos = firstMentionPosition(title, otherCountryTerms);
+  const otherPos = firstMentionPosition(title, getOtherCountryTerms(code));
+  let ourPos = firstMentionPosition(title, searchTerms);
+  // Mention terms are matched without accents or punctuation ("Cote d'Ivoire").
+  if (ourPos === Infinity) ourPos = firstMentionPosition(normalizeMentionText(title), searchTerms);
   return ourPos !== Infinity && (otherPos === Infinity || ourPos <= otherPos);
 }
