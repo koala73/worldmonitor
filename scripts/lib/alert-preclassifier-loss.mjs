@@ -147,6 +147,7 @@ function coverage(runs, day, observedAt) {
     googleLargestGapMs: runGaps(start, end, googleRuns.map((r) => r.ts)),
     googleBackoffRuns: inDay.filter((r) => r.googleBackoff || r.googleSkip === 'backoff').length,
     googleBudgetExceededRuns: inDay.filter((r) => r.googleBudgetExceeded).length,
+    googleProxyRuns: googleBatches.filter((r) => r.googleProxy && r.googleProxied > 0).length,
     empty: { feeds: emptyFeeds.size, fetches: inDay.reduce((n, r) => n + (r.empty?.length ?? 0), 0) },
     feedFailures: [...failures].map(([feed, runCount]) => ({ feed, runs: runCount })).sort((a, b) => b.runs - a.runs || a.feed.localeCompare(b.feed)),
   };
@@ -164,7 +165,7 @@ export const NOT_ALERT_LANGUAGE_GATE = 'not_alert_language';
  * `alertable`; only those count toward lost critical, lost high, the gate
  * table and the cap recommendation.
  * @param {{ records: Array<{feed:string,url:string,lang:string,title:string,link:string,publishedAt:number|null,firstSeenAt:number,digest:{state:string,rank:number|null}}>,
- *           runs: Array<{ts:number,failed:string[],googleFetched?:boolean,googleSkip?:string|null,googleBackoff:boolean,googleBudgetExceeded?:boolean}>,
+ *           runs: Array<{ts:number,failed:string[],googleFetched?:boolean,googleSkip?:string|null,googleBackoff:boolean,googleBudgetExceeded?:boolean,googleProxy?:boolean,googleProxied?:number}>,
  *           day: string,
  *           pipeline: { trackedHashes: Set<string>, titles: Array<{title:string,origin:'served'|'scored',english?:boolean}> },
  *           labels: (title:string) => {cached:string|null, keyword:string},

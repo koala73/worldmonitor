@@ -912,6 +912,49 @@ describe('DeckGLMap storage facility clicks', () => {
     expect(cancelable).toBe(true);
     expect(document.querySelector('.map-popup')).toBeNull();
   });
+
+  it('forwards coordinates and cropHalfSizeKm into the popup fallback for above-ground storage hubs', async () => {
+    setCachedStorageFacilityRegistry({
+      facilities: {
+        'rotterdam-hub': {
+          id: 'rotterdam-hub',
+          name: 'Rotterdam ARA Oil Storage',
+          operator: 'Vopak',
+          facilityType: 'crude_tank_farm',
+          country: 'NL',
+          location: { lat: 51.9, lon: 4.0 },
+          cropHalfSizeKm: 10,
+          capacityMb: 42,
+          evidence: {
+            physicalState: 'operational',
+            physicalStateSource: 'regulator',
+            lastEvidenceUpdate: '2026-04-22T00:00:00Z',
+          },
+        },
+      },
+      classifierVersion: 'v1',
+      updatedAt: '2026-04-22T00:00:00Z',
+    });
+    const { map } = await mapWith(storageOn());
+    const showSpy = vi.spyOn((map as unknown as { popup: { show: (arg: unknown) => void } }).popup, 'show');
+    const storage = layersOf(map).find((entry) => entry.id === 'storage-facilities-layer');
+    const dots = storage?.props.data as { id: string }[] | undefined;
+    const dot = dots?.find((entry) => entry.id === 'rotterdam-hub');
+    const onClick = storage?.props.onClick as ((info: { object: unknown; x: number; y: number }, event: object) => boolean) | undefined;
+    expect(dot).toBeDefined();
+    onClick!({ object: dot, x: 120, y: 80 }, { type: 'click', leftButton: true, rightButton: false });
+
+    expect(showSpy).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'storageFacility',
+      data: expect.objectContaining({
+        id: 'rotterdam-hub',
+        facilityType: 'crude_tank_farm',
+        lat: 51.9,
+        lon: 4.0,
+        cropHalfSizeKm: 10,
+      }),
+    }));
+  });
 });
 
 describe('DeckGLMap teardown', () => {
@@ -920,5 +963,35 @@ describe('DeckGLMap teardown', () => {
     const hide = vi.spyOn((map as unknown as { popup: { hide: () => void } }).popup, 'hide');
     map.destroy();
     expect(hide).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DeckGLMap Data Centers retry after a failed load', () => {
+  // A failed load of the mapped sites retries on the next enable. Both off/on changes can land
+  // before the next frame (render() is coalesced), so the layer-setting paths must reset it.
+  const sitesState = (map: DeckGLMap) => map as unknown as { dataCenterSitesState: string };
+
+  it('resets a failed load when the layer is toggled off, before any frame renders', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
+    const { map } = await createMap(initialState({ layers: { ...allLayersOff(), datacenters: true } }));
+    sitesState(map).dataCenterSitesState = 'failed';
+    map.toggleLayer('datacenters');
+    expect(sitesState(map).dataCenterSitesState).toBe('idle');
+    map.toggleLayer('datacenters');
+    expect(map.getState().layers.datacenters).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it('resets a failed load when setLayers turns the layer off, and keeps a load in flight', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
+    const { map } = await createMap(initialState({ layers: { ...allLayersOff(), datacenters: true } }));
+    sitesState(map).dataCenterSitesState = 'failed';
+    map.setLayers({ ...allLayersOff(), datacenters: false });
+    expect(sitesState(map).dataCenterSitesState).toBe('idle');
+    sitesState(map).dataCenterSitesState = 'loading';
+    map.setLayers({ ...allLayersOff(), datacenters: true });
+    map.setLayers({ ...allLayersOff(), datacenters: false });
+    expect(sitesState(map).dataCenterSitesState).toBe('loading');
+    vi.unstubAllGlobals();
   });
 });

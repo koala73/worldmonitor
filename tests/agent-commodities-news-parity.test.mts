@@ -42,16 +42,11 @@ describe('commodities news agent parity (#5889)', () => {
       'utf8',
     ));
     const tools = new Map((card.tools ?? []).map((tool) => [tool.name, tool.description]));
-    for (const name of ['extract_entities', 'get_news_clusters']) {
-      const description = tools.get(name) ?? '';
-      assert.match(description, /category/,
-        `${name} server-card description must advertise category filtering`);
-      assert.match(description, /commodities/,
-        `${name} server-card description must advertise commodities filtering`);
-      assert.match(description, /variant/,
-        `${name} server-card description must advertise variant selection`);
-      assert.match(description, /tech/,
-        `${name} server-card description must advertise Tech digest access`);
-    }
+    const description = tools.get('get_news_clusters') ?? '';
+    assert.match(description, /extract entities/);
+    assert.match(description, /category/);
+    assert.match(description, /commodities/);
+    assert.match(description, /variant/);
+    assert.match(description, /tech/);
   });
 });

@@ -6,18 +6,18 @@ description: "大约一分钟把 Claude、ChatGPT、Codex 或 Cursor 接入 Worl
 World Monitor 以连接器的形式接入你的 AI 助手。粘贴一个地址并用 World Monitor 账户登录后，助手就能基于实时数据回答问题，覆盖以下领域：{/* mcp-domains:start */}市场、大宗商品与宏观经济；能源；冲突、国家风险、制裁、网络威胁与咽喉要道；海运、航空与供应链；气候与自然灾害；健康信号；流离失所与人道危机；AI 简报、预测与情报历史；关税与贸易政策{/* mcp-domains:end */}。
 
 <Info>
-**要粘贴的地址：** `https://worldmonitor.app/mcp`
+**手动设置时**，请粘贴 `https://worldmonitor.app/mcp`。使用 Claude 时也可以[从目录中选择](#claude)。
 
 无需复制 API 密钥，也无需安装任何东西。使用你在 worldmonitor.app 上的同一邮箱登录即可。
 </Info>
 
 ## 一键连接
 
-每个按钮都会打开对应应用，并预先填好 World Monitor。确认后，用你的 World Monitor 账户登录即可。
+选择应用，确认连接，然后用你的 World Monitor 账户登录。
 
 <CardGroup cols={3}>
-  <Card title="添加到 Claude" icon="plug" href="https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=World%20Monitor&connectorUrl=https%3A%2F%2Fworldmonitor.app%2Fmcp">
-    适用于桌面、网页与移动端。点击 **Continue**，再点击 **Add**。
+  <Card title="添加到 Claude" icon="plug" href="https://claude.ai/directory/world-monitor">
+    在 Claude 目录中打开 World Monitor MCP 连接器。
   </Card>
   <Card title="添加到 Cursor" icon="plug" href="https://cursor.com/install-mcp?name=worldmonitor&config=eyJ1cmwiOiJodHRwczovL3dvcmxkbW9uaXRvci5hcHAvbWNwIn0%3D">
     安装服务器后，点击 **Needs login** 登录。
@@ -43,15 +43,24 @@ gemini mcp add --scope user --transport http worldmonitor https://worldmonitor.a
 ```
 </CodeGroup>
 
-ChatGPT 的插件目录中已收录 World Monitor。Grok、Perplexity 等应用可将地址 `https://worldmonitor.app/mcp` 添加为自定义连接器，各应用步骤见下文。
+Claude 和 ChatGPT 的目录均已收录 World Monitor。Grok、Perplexity 等应用可将地址 `https://worldmonitor.app/mcp` 添加为自定义连接器，各应用步骤见下文。
 
 <Tip>
-已登录[仪表盘](https://www.worldmonitor.app/dashboard)？**Settings → AI Agents** 中有同样的按钮和命令，并列出你已连接的助手。
+已登录[仪表盘](https://www.worldmonitor.app/dashboard)？在 **Settings → AI Agents** 中可查看已连接的助手和设置选项。
 </Tip>
 
 ## Claude
 
-适用于 Claude 桌面应用、claude.ai 与移动应用。连接器只需添加一次，你账户下的所有 Claude 应用都能使用。
+在 Claude 目录中选择以下任一项即可，无需重复添加。
+
+- **[MCP 连接器](https://claude.ai/directory/world-monitor)** — 适合直接查询实时数据，或使用 `country-briefing` 等预设提示词。连接器使用 `/mcp/claude`，不支持发起结账。
+- **[插件](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory)** — 适合按预设流程完成任务。插件内含标准的 `/mcp` 连接器和多项技能，涵盖全球新闻、国家简报、冲突、航运要道、自然灾害和市场行情。
+
+打开所选条目，点击 **Add**，然后连接 World Monitor 并按提示登录。在新对话中试问“今天哪些航运要道的通行受到影响？请注明数据来源和观测时间。”
+
+### 可选的自定义连接
+
+如果希望自行指定服务器地址，可改用以下步骤。连接后，你账户下的 Claude 桌面版、网页版和移动版均可使用。
 
 <Steps>
   <Step title="打开已填好 World Monitor 的 Claude">

@@ -48,6 +48,7 @@ function loadVariant(url, observedErrors, { timeoutMs, digests = [], pools = [],
     relayComputeImportanceScore: () => 0, newsAlertClaimKey: () => '', NEWS_STORY_DEDUP_TTL_SECONDS: 86_400,
     matchCountryNamesInText: () => [], countriesNamedInHeadline: () => [],
     notifyPolicy: { primaryNewsCountryCode: () => null }, publishNotificationEvent: async () => {},
+    alertArticleLink: async link => link,
     RELAY_SOURCE_TIERS: {}, buildClassifyCandidateMap: (digest, _x, _v, _n, _r, _f, pool) => { digests.push(digest); pools.push(pool); return new Map(); },
     ...extra,
   });

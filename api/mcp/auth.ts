@@ -13,6 +13,7 @@ import { getClientRateLimitKey, hasCloudflareTransitProof } from '../_client-ip.
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../_sentry-edge.js';
 import { redisPipeline as rawRedisPipeline } from '../_upstash-json.js';
+import { markMcpEligibleUserInRedis } from '../_mcp-eligible-user';
 import { resolveAccountMcpBudget, resolveMcpBudget, type McpBudget } from './quota';
 import { checkBurst } from '../../server/_shared/api-key-rate-limit';
 import {
@@ -51,16 +52,12 @@ import {
   API_PLAN_REQUIRED_NEXT_STEP,
   API_PLAN_REQUIRED_NO_PRO_NEXT_STEP,
   HANDSHAKE_NO_ACCOUNT_NEXT_STEP,
-  MCP_ELIGIBLE_USER_TTL_SECONDS,
   PAYMENT_FAILED_MCP_MESSAGE,
-  START_UPGRADE_NO_ACCOUNT_NEXT_STEP,
   SUBSCRIPTION_LAPSED_MESSAGE,
   buildMcpStructuredDenial,
-  mcpEligibleUserKey,
   type McpStaticDenialReason,
 } from './upgrade';
-import { relayApiStarterSwitchPreview, relayMcpCheckout } from './checkout';
-import { connectInstruction, isChatGptHost } from './host-policy';
+import { connectInstruction } from './host-policy';
 
 // ---------------------------------------------------------------------------
 // Rate limiters
@@ -210,26 +207,6 @@ export async function buildAuthHeaders(
   return buildInternalMcpHeaders(signed);
 }
 
-const MCP_ELIGIBLE_USER_WRITE_TIMEOUT_MS = 400;
-
-/**
- * Best-effort unprefixed Redis write (`mcp:eligible-user:<userId>`, 30d TTL)
- * with a bounded 400ms timeout so warm `/mcp-upgrade` clicks never race
- * background `waitUntil` flushes and Redis hiccups never stall refusals.
- */
-export async function markMcpEligibleUserInRedis(userId: string): Promise<void> {
-  if (!userId || !process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return;
-  try {
-    await rawRedisPipeline(
-      [['SET', mcpEligibleUserKey(userId), '1', 'EX', String(MCP_ELIGIBLE_USER_TTL_SECONDS)]],
-      MCP_ELIGIBLE_USER_WRITE_TIMEOUT_MS,
-      true,
-    );
-  } catch {
-    // Best-effort eligibility hint only.
-  }
-}
-
 export const PRODUCTION_DEPS: McpHandlerDeps = {
   resolveBearerToContext,
   // Preserve the validator's revoked/transient distinction: revoked grants
@@ -248,8 +225,6 @@ export const PRODUCTION_DEPS: McpHandlerDeps = {
   // quota.ts / free-account-allowance.ts (their envPrefix), so the pipeline
   // must send them verbatim rather than prefixing again (#7674).
   redisPipeline: (commands, timeoutMs, raw = true) => rawRedisPipeline(commands, timeoutMs, raw),
-  createCheckout: (input) => relayMcpCheckout(input),
-  previewApiStarterSwitch: (input) => relayApiStarterSwitchPreview(input),
   markMcpEligibleUser: markMcpEligibleUserInRedis,
 };
 
@@ -333,15 +308,10 @@ export function mcpAnonymousRefusalResponse(
   resourceMetadataUrl: string,
   corsHeaders: Record<string, string>,
   id: unknown = null,
-  opts?: { handshake?: boolean; startUpgrade?: boolean },
+  opts?: { handshake?: boolean },
 ): Response {
-  const startUpgradeHint = opts?.startUpgrade === true && !isChatGptHost(req);
   const nextStep = connectInstruction(req)
-    ?? (startUpgradeHint
-      ? START_UPGRADE_NO_ACCOUNT_NEXT_STEP
-      : opts?.handshake
-        ? HANDSHAKE_NO_ACCOUNT_NEXT_STEP
-        : undefined);
+    ?? (opts?.handshake ? HANDSHAKE_NO_ACCOUNT_NEXT_STEP : undefined);
   return mcpStructuredDenialResponse('no-account', resourceMetadataUrl, corsHeaders, id, {
     message: 'Sign-in required. Connect with OAuth (your client opens World Monitor sign-in; a free account works) '
       + 'or send an API key in the X-WorldMonitor-Key header.',
@@ -484,7 +454,7 @@ export async function resolveAuthContext(
   resourceMetadataUrl: string,
   corsHeaders: Record<string, string>,
   id: unknown = null,
-  opts?: { handshake?: boolean; startUpgrade?: boolean },
+  opts?: { handshake?: boolean },
 ): Promise<AuthResolution | AuthResolutionRejected> {
   const authHeader = req.headers.get('Authorization') ?? '';
   if (authHeader.startsWith('Bearer ')) {
@@ -515,7 +485,8 @@ export async function resolveAuthContext(
         }),
       };
     }
-    return { ok: true, context };
+    // Grant validation can add a host restriction to this request only.
+    return { ok: true, context: { ...context } };
   }
 
   const candidateKey = req.headers.get('X-WorldMonitor-Key') ?? '';
@@ -637,6 +608,7 @@ export async function validateProMcpAuthorization(
   corsHeaders: Record<string, string>,
   ctx?: { waitUntil: (p: Promise<unknown>) => void },
   id: unknown = null,
+  options: { recordUsage?: boolean } = {},
 ): Promise<McpPreCheckResult> {
   // #4860: this await was the only unguarded step on the gated path — the
   // wired helper never rejects today, but a rejection here previously escaped
@@ -644,7 +616,7 @@ export async function validateProMcpAuthorization(
   // closed with the same retryable 503 shape as the bearer-resolve catch.
   let validation: Awaited<ReturnType<typeof deps.validateProMcpToken>> = null;
   try {
-    validation = await deps.validateProMcpToken(context.mcpTokenId);
+    validation = await deps.validateProMcpToken(context.mcpTokenId, { ...options, includeHostPolicy: true });
   } catch (err) {
     // Explicit fingerprint: this capture shares the minified edge bundle's
     // anonymous frames with every other `api/mcp` capture, so Sentry's default
@@ -711,6 +683,8 @@ export async function validateProMcpAuthorization(
       }),
     };
   }
+  // Only add restrictions after the durable grant matches the token owner.
+  if (validation && 'claude' in validation && validation.claude === true) context.claude = true;
   return { ok: true };
 }
 

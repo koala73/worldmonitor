@@ -8,7 +8,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { coverageGap, sealAliases } from '../api/mcp/alias.ts';
 import { dispatchToolsCall } from '../api/mcp/dispatch.ts';
 import { mcpHandler } from '../api/mcp.ts';
-import { RETIRED_TOOLS, TOOL_ALIASES, TOOL_LIST_RESPONSE, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { RETIRED_TOOLS, TOOL_ALIASES, TOOL_REGISTRY, buildPublicTool } from '../api/mcp/registry/index.ts';
 import { MCP_TOOLCALL_TELEMETRY_KEYS } from '../api/mcp/telemetry.ts';
 import { createMcpUsage, setUsageRpc } from '../api/mcp/usage.ts';
 import { BASE_URL, HMAC_SECRET, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
@@ -71,10 +71,11 @@ function assertValid(schema, value, label) {
   assert.equal(validate(value), true, `${label}: ${JSON.stringify(validate.errors)}`);
 }
 
+// The schema a client reads from describe_tool; tools/list ships no outputSchema.
 function advertised(name) {
-  const tool = TOOL_LIST_RESPONSE.find((entry) => entry.name === name);
+  const tool = TOOL_REGISTRY.find((entry) => entry.name === name);
   assert.ok(tool, name);
-  return tool.outputSchema;
+  return buildPublicTool(tool, { compressDescriptions: false }).outputSchema;
 }
 
 function splitFamily(overrides = {}) {
@@ -186,6 +187,20 @@ describe('MCP tool aliases', { concurrency: false }, () => {
   beforeEach(() => {
     calls.length = 0;
     cache.clear();
+  });
+
+  it('serves the same filtered prices and debt through the grouped economic tool', async () => {
+    seedPriceBundle();
+    const args = { dataset: ['bigmac', 'national-debt'], country: 'US' };
+    const grouped = await call('get_economic_data', args);
+    const direct = await call('get_price_and_debt_indicators', args);
+    assert.equal(grouped.body.error, undefined);
+    const result = grouped.body.result.structuredContent;
+    assert.deepEqual(result.data, direct.body.result.structuredContent.data);
+    assert.deepEqual(result.data.bigmac.countries.map(c => c.code), ['US']);
+    assert.deepEqual(Object.keys(result.data).sort(), args.dataset);
+    assertValid(advertised('get_economic_data'), result, 'grouped price result');
+    assert.equal(grouped.pipe.count, direct.pipe.count);
   });
 
   it('sends only reporter 840 and the translated years to get_tariff_averages', async () => {

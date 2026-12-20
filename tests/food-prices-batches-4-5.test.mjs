@@ -25,7 +25,7 @@ const now = new Date('2026-11-05T02:00:00Z');
 
 for (const [id, country] of Object.entries(FEWS_COUNTRIES)) test(`${id}: public food only, normalised local-currency units and collecting organisation`, () => {
   const payload = json(`fews-${country.toLowerCase()}`);
-  const rows = parseFews(payload, country);
+  const rows = parseFews(payload, country, '2026-11-05');
   assert.ok(rows.length);
   for (const row of rows) {
     assert.ok(['kg', 'litre'].includes(row.unit));
@@ -33,9 +33,24 @@ for (const [id, country] of Object.entries(FEWS_COUNTRIES)) test(`${id}: public 
     assert.match(row.market, /\(.+\)$/);
   }
   const original = payload[0];
-  assert.throws(() => parseFews([{ ...original, product: 'Diesel' }], country), /no public/);
-  assert.throws(() => parseFews([{ ...original, data_usage_policy: 'Private' }], country), /no public/);
-  assert.throws(() => parseFews(payload, 'XX'), /no public/);
+  assert.throws(() => parseFews([{ ...original, product: 'Diesel' }], country, '2026-11-05'), /no public/);
+  assert.throws(() => parseFews([{ ...original, data_usage_policy: 'Private' }], country, '2026-11-05'), /no public/);
+  assert.throws(() => parseFews(payload, 'XX', '2026-11-05'), /no public/);
+});
+
+test('FEWS prices for the running month wait until it ends, so the last complete month publishes', async () => {
+  // FEWS dates a month by its last day, and on 15 December 2026 it posted part of South Sudan's December.
+  const [raw] = json('fews-ss');
+  const november = { ...raw, period_date: '2026-11-30', common_unit_price: 1100 };
+  const payload = JSON.stringify([november, { ...raw, period_date: '2026-12-31', common_unit_price: 1200 }]);
+  const collectAt = date => FOOD_PRICE_ADAPTERS.fewsss.collect({ now: new Date(date), get: async () => payload });
+  const running = await collectAt('2026-12-20T08:00:00Z');
+  assert.deepEqual(running.observations.map(row => [row.date, row.price]), [['2026-11-30', 1100]]);
+  assert.deepEqual(running.refreshedReports, [{ date: '2026-11-30' }]);
+  const lastDay = await collectAt('2026-12-31T08:00:00Z');
+  assert.deepEqual(lastDay.observations.map(row => row.date), ['2026-11-30']);
+  const ended = await collectAt('2027-01-01T08:00:00Z');
+  assert.deepEqual(ended.observations.map(row => [row.date, row.price]), [['2026-12-31', 1200]]);
 });
 
 test('Taiwan uses the ROC date and weighted transaction average, with separate crop and market codes', () => {
@@ -147,6 +162,17 @@ test('Malaysia folds the publisher Brotli parquet into per-item medians across u
   assert.throws(() => summarizePrices(acc, wrong), /unit or product changed/);
   const renamed = new Map(lookup); renamed.set('114', { item: 'TOMATO CERI', unit: '1kg' });
   assert.throws(() => summarizePrices(acc, renamed), /unit or product changed/);
+});
+
+test('Malaysia accepts a lookup unit that only changes its spacing', () => {
+  // From 18 December 2026 four packaged items read `10kg` and `5kg` instead of `10 kg` and `5 kg`.
+  const window = { before: '2026-11-05', since: '2026-11-01' };
+  const quotes = Array.from({ length: 10 }, (_, index) => ({ date: '2026-11-04', premise_code: index + 1, item_code: 2066, price: 40 }));
+  const withUnit = unit => { const lookup = pricecatcherLookup(); lookup.set('2066', { ...lookup.get('2066'), unit }); return lookup; };
+  assert.equal(aggregatePrices(quotes, withUnit('10kg'), window)[0].unit, '10 kg');
+  for (const unit of ['5kg', '1 0kg.', '10 g', undefined]) {
+    assert.throws(() => aggregatePrices(quotes, withUnit(unit), window), /unit or product changed/, String(unit));
+  }
 });
 
 test('Malaysia keeps one quote per premise, rejects conflicts, requires ten premises and bounds stored quotes', () => {

@@ -394,6 +394,21 @@ describe('proxy utilities', () => {
     assert.equal(exactLimit.byteLength, 128);
   });
 
+  it('can stop at the response limit and return the bounded RSS prefix', async () => {
+    const limit = 1_500_000;
+    const xml = Buffer.from('<rss><channel><title>Édition</title></channel></rss>');
+    const response = Readable.from([xml, Buffer.alloc(limit, 32)]);
+    response.statusCode = 200;
+    response.headers = {};
+    const harness = proxyFetchHarness(response, { maxResponseBytes: limit });
+    const result = await proxyFetch('https://origin.example/feed', {}, {
+      ...harness.options, truncateAtLimit: true,
+    });
+    assert.deepEqual(result.buffer, Buffer.concat([xml, Buffer.alloc(limit - xml.length, 32)]));
+    assert.equal(response.destroyed, true);
+    assert.equal(harness.destroyed(), 1);
+  });
+
   it('preserves redirect Location through proxyFetch and still bounds its body', async () => {
     const redirectResponse = Readable.from([Buffer.from('redirect')]);
     redirectResponse.statusCode = 302;
@@ -501,6 +516,32 @@ describe('resolveOrefProxyUrl', () => {
     assert.equal(
       resolveOrefProxyUrl('gate.decodo.com:10001:user-sp123-country-il:secret'),
       'https://user-sp123-country-il:secret@us.decodo.com:10001',
+    );
+  });
+
+  it('pins a Decodo attempt config to the requested country while rotating sticky ports', () => {
+    const pinned = parseProxyConfigForAttempt('gate.decodo.com:10001:sp123:secret', 2, { country: 'TW' });
+    assert.deepEqual(pinned, {
+      host: 'gate.decodo.com',
+      port: 10003,
+      auth: 'user-sp123-country-tw:secret',
+      tls: true,
+    });
+    assert.equal(
+      parseProxyConfigForAttempt('gate.decodo.com:10000:user-sp123:secret', 1, { country: 'tw' }).auth,
+      'user-sp123-country-tw:secret',
+    );
+    assert.equal(
+      parseProxyConfigForAttempt('gate.decodo.com:10001:user-sp123-country-il:secret', 1, { country: 'tw' }).auth,
+      'user-sp123-country-il:secret',
+    );
+    assert.equal(
+      parseProxyConfigForAttempt('https://sp123:secret@proxy.example:443', 1, { country: 'tw' }).auth,
+      'sp123:secret',
+    );
+    assert.throws(
+      () => parseProxyConfigForAttempt('gate.decodo.com:10001:sp123:secret', 0, { country: 'taiwan' }),
+      /invalid proxy country code/,
     );
   });
 

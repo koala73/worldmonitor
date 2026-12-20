@@ -21,12 +21,14 @@ import {
   fetchNrcanAtom,
   parseUsgsGeojson,
 } from './seismology/nrcan-atom.mjs';
+import { fetchEmscCatalog } from './seismology/emsc-geojson.mjs';
 import { earthquakeHistoryAfterPublish, withHistoryAfterPublish } from './_intel-history-collectors.mjs';
 
 loadEnvFile(import.meta.url);
 
 const USGS_FEED_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson';
 const CANONICAL_KEY = 'seismology:earthquakes:v1';
+const LOCK_TTL_MS = 120_000;
 const CACHE_TTL = 21600; // 6h storage; provider reuse and health remain bounded to 30 minutes.
 
 // Seismic scoring intentionally uses only high-signal nuclear-test centroids.
@@ -96,7 +98,13 @@ async function fetchUsgs(fetchFn) {
   return parseUsgsGeojson(await resp.json());
 }
 
-async function fetchEarthquakes() {
+// Written only while this run still holds the seed lock, so a delayed run cannot
+// overwrite a newer run's corrections.
+function writeProviderSnapshots(snapshots, lockFence) {
+  return writeExtraKey(EARTHQUAKE_PROVIDERS_KEY, snapshots, CACHE_TTL, undefined, { lockFence });
+}
+
+async function fetchEarthquakes({ runId }) {
   const previousSources = await readSeedSnapshot(EARTHQUAKE_PROVIDERS_KEY);
   const merged = await fetchMergedEarthquakes({
     previousSources,
@@ -104,7 +112,16 @@ async function fetchEarthquakes() {
     fetchNrcan: () => fetchNrcanAtom({
       fetchFn: globalThis.fetch, proxyAuth: resolveProxyForConnect(), url: NRCAN_ATOM_URL,
     }),
+    fetchEmsc: () => fetchEmscCatalog({ fetchFn: globalThis.fetch }),
   });
+  // runSeed publishes nothing when no event is left, and skips beforePublish with
+  // it. Save the corrections here, or a later outage would bring a withdrawn
+  // event back.
+  if (!merged.earthquakes.length) {
+    await writeProviderSnapshots(merged._providerSnapshots, {
+      lockKey: 'seed-lock:seismology:earthquakes', runId, ttlMs: LOCK_TTL_MS,
+    });
+  }
   return {
     ...merged,
     earthquakes: merged.earthquakes.map(enrichWithTestSite),
@@ -123,7 +140,8 @@ export function declareRecords(data) {
 runSeed('seismology', 'earthquakes', CANONICAL_KEY, fetchEarthquakes, {
   validateFn: validate,
   ttlSeconds: CACHE_TTL,
-  sourceVersion: 'usgs-4.5-week-nrcan-atom-v1',
+  lockTtlMs: LOCK_TTL_MS,
+  sourceVersion: 'usgs-4.5-week-nrcan-atom-emsc-v1',
   declareRecords,
   schemaVersion: 1,
   maxStaleMin: 30,
@@ -132,9 +150,7 @@ runSeed('seismology', 'earthquakes', CANONICAL_KEY, fetchEarthquakes, {
   publishTransform: earthquakesPublishTransform,
   // Persist recovery state before replacing the canonical payload. A failed
   // state write must not leave a partial publication under old success metadata.
-  beforePublish: async (data) => {
-    await writeExtraKey(EARTHQUAKE_PROVIDERS_KEY, data._providerSnapshots, CACHE_TTL);
-  },
+  beforePublish: (data, { lockFence }) => writeProviderSnapshots(data._providerSnapshots, lockFence),
   afterPublish: withHistoryAfterPublish(earthquakesAfterPublish, earthquakeHistoryAfterPublish),
 }).catch((err) => {
   const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);

@@ -145,9 +145,21 @@ function clientRedirectStillAllowed(client, redirectUri) {
 // approves. OpenAI's app review rejects plan offers inside ChatGPT, so a
 // ChatGPT sign-in names no plan; `surface` only changes the grant page's copy
 // and carries no client data.
-function grantPageUrl(nonce, redirectUri) {
+// OpenID Connect prompt=create (https://openid.net/specs/openid-connect-prompt-create-1_0.html):
+// the client asks for account creation, so a signed-out visitor on the grant
+// page gets Clerk's sign-up form instead of sign-in. `prompt` is a
+// space-delimited list. Other values are ignored: consent is always shown, and
+// none and login cannot be honoured because the Clerk session lives only in
+// the browser. The AS metadata lists only consent and create for this reason.
+// The nonce stores the result as `prompt_create`, so every page that links back
+// to the grant page (API-key view, consent retry) keeps the sign-up intent.
+function promptAsksForCreate(prompt) {
+  return (prompt ?? '').split(/\s+/).includes('create');
+}
+
+function grantPageUrl(nonce, redirectUri, create = false) {
   const chatgpt = redirectDisplayHost(redirectUri) === 'chatgpt.com';
-  return `https://worldmonitor.app/mcp-grant?nonce=${encodeURIComponent(nonce)}${chatgpt ? '&surface=chatgpt' : ''}`;
+  return `https://worldmonitor.app/mcp-grant?nonce=${encodeURIComponent(nonce)}${chatgpt ? '&surface=chatgpt' : ''}${create ? '&prompt=create' : ''}`;
 }
 
 // The binding cookie is scoped to Domain=worldmonitor.app only on our own hosts
@@ -183,16 +195,13 @@ function htmlError(title, detail) {
 //   2. When the URL fragment is `#api-key` — Starter+ users can bookmark
 //      `…/oauth/authorize?…#api-key` to skip the disclosure click.
 export function consentPage(params, nonce, errorMsg = '', { apiKeyMode = false } = {}) {
-  const { client_name, redirect_uri, client_host, localhost_redirect, requested_scope } = params;
+  const { client_name, redirect_uri, client_host, requested_scope } = params;
   const requestsWrite = typeof requested_scope === 'string'
     && requested_scope.trim().split(/\s+/).includes('mcp:write');
   const redirectHost = redirectDisplayHost(redirect_uri);
   // CIMD clients also show the host that published their metadata document,
   // since the document's client_name is the vendor's own claim.
   const clientHostLine = client_host ? `<div class="client-host">client ID from ${escapeHtml(client_host)}</div>` : '';
-  const localhostWarn = localhost_redirect
-    ? '<p class="client-warn">This client sends the authorization only to this computer (localhost). Approve it only if you started this connection from an app on this device.</p>'
-    : '';
   const emaSetup = requested_scope === EMA_SETUP_SCOPE;
   const scopeLabel = emaSetup ? 'Enterprise admin setup' : requestsWrite ? 'Read access to' : 'Read-only access to';
   // Write access is an optional extra, unticked by default, offered where it
@@ -204,7 +213,7 @@ export function consentPage(params, nonce, errorMsg = '', { apiKeyMode = false }
   // oauth:nonce:<nonce> itself to recover client metadata + mint a grant.
   // A ChatGPT sign-in names no plan and links nowhere near /pro.
   const chatgpt = redirectHost === 'chatgpt.com';
-  const proCtaHref = grantPageUrl(nonce, redirect_uri);
+  const proCtaHref = grantPageUrl(nonce, redirect_uri, params.prompt_create === true);
   const ctaNote = emaSetup
     ? 'Only an admin of your World Monitor Enterprise account can approve.'
     : chatgpt ? 'A free account works.' : 'A free account works. Pro raises the daily allowance.';
@@ -213,7 +222,7 @@ export function consentPage(params, nonce, errorMsg = '', { apiKeyMode = false }
     ? `<li>Turn on Enterprise Managed Auth for your Enterprise account</li>
 <li>Let your Claude organization sign members in to World Monitor without a separate sign-in</li>
 <li>Replace any Claude issuers your account trusts today</li>`
-    : `<li>Intelligence data from 1367 attributed providers</li>
+    : `<li>Intelligence data from 1396 attributed providers</li>
 <li>Real-time news &amp; events</li>
 <li>Live flight tracking &amp; AIS vessel positions</li>
 <li>Weather alerts, earthquakes &amp; natural disasters</li>
@@ -234,7 +243,6 @@ body{font-family:ui-monospace,'SF Mono','Cascadia Code',monospace;background:#0a
 .client-hd{margin-bottom:1.25rem}
 .client-name{font-size:1rem;color:#fff;font-weight:600;margin-bottom:.25rem}
 .client-host{font-size:.75rem;color:#444}
-.client-warn{font-size:.72rem;color:#d97706;line-height:1.5;margin-top:.6rem}
 hr{border:none;border-top:1px solid #1e1e1e;margin:1.25rem 0}
 .scope-label{font-size:.65rem;text-transform:uppercase;letter-spacing:.1em;color:#444;margin-bottom:.6rem}
 .scope-list{list-style:none}
@@ -269,7 +277,7 @@ button:disabled{opacity:.5;cursor:default}
 <div class="client-hd">
 <div class="client-name">${escapeHtml(headline)}</div>
 <div class="client-host">via ${escapeHtml(redirectHost)}</div>
-${clientHostLine}${localhostWarn}
+${clientHostLine}
 </div>
 <hr>
 <p class="scope-label">${scopeLabel}</p>
@@ -311,7 +319,7 @@ async function retryConsent(req, nonceData, client, isXHR, failure) {
       headers,
     });
   }
-  const page = consentPage({ ...nonceData, ...clientDisplayInfo(client, nonceData.redirect_uri), client_name: client.client_name ?? 'Unknown Client' }, retryNonce, failure.message);
+  const page = consentPage({ ...nonceData, ...clientDisplayInfo(client), client_name: client.client_name ?? 'Unknown Client' }, retryNonce, failure.message);
   return new Response(page.body, { status: failure.status === 400 ? 200 : failure.status, headers });
 }
 
@@ -346,7 +354,7 @@ async function apiKeyView(req, nonce) {
   }
   return consentPage({
     ...nonceData,
-    ...clientDisplayInfo(client, nonceData.redirect_uri),
+    ...clientDisplayInfo(client),
     client_name: client.client_name ?? 'Unknown Client',
   }, nonce, '', { apiKeyMode: true });
 }
@@ -438,7 +446,8 @@ export default async function handler(req) {
     const bind_cookie = `${OAUTH_BIND_COOKIE}_${nonce}`;
     const bindValue = resolveOAuthBindValue(req, bind_cookie);
     const bind_hash = await hashOAuthBindValue(bindValue);
-    const nonceStored = await redisSet(`oauth:nonce:${nonce}`, { client_id, redirect_uri, code_challenge, state, iss, requested_scope, bind_cookie, bind_hash, created_at: Date.now() }, 600);
+    const prompt_create = promptAsksForCreate(p.get('prompt'));
+    const nonceStored = await redisSet(`oauth:nonce:${nonce}`, { client_id, redirect_uri, code_challenge, state, iss, requested_scope, bind_cookie, bind_hash, ...(prompt_create ? { prompt_create } : {}), created_at: Date.now() }, 600);
     if (!nonceStored) {
       return htmlError('Service Unavailable', 'Authorization service is temporarily unavailable. Please try again shortly.');
     }
@@ -447,14 +456,14 @@ export default async function handler(req) {
     // links back here (?nonce=<n>) for the API-key path, so this page would
     // only repeat it.
     if (grantPageCanRedeem(req)) {
-      const headers = new Headers({ Location: grantPageUrl(nonce, redirect_uri), 'Cache-Control': 'no-store' });
+      const headers = new Headers({ Location: grantPageUrl(nonce, redirect_uri, prompt_create), 'Cache-Control': 'no-store' });
       headers.append('Set-Cookie', oauthBindCookieHeader(bindValue, req, bind_cookie));
       return new Response(null, { status: 302, headers });
     }
     const page = consentPage({
-      ...clientDisplayInfo(client, redirect_uri),
+      ...clientDisplayInfo(client),
       client_name: client.client_name ?? 'Unknown Client',
-      redirect_uri, client_id, response_type: 'code', code_challenge, code_challenge_method: 'S256', state, requested_scope,
+      redirect_uri, client_id, response_type: 'code', code_challenge, code_challenge_method: 'S256', state, requested_scope, prompt_create,
     }, nonce);
     page.headers.append('Set-Cookie', oauthBindCookieHeader(bindValue, req, bind_cookie));
     return page;

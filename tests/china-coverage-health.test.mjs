@@ -308,7 +308,13 @@ describe('China coverage manifest', () => {
       },
     };
 
-    const healthy = evaluate(market, data, { 'seed-meta:market:stocks': { fetchedAt: NOW, status: 'ok' } });
+    const transport = { 'seed-meta:market:stocks': { fetchedAt: NOW, status: 'ok' } };
+    const rpcOnly = { 'market:stock-index:rpc:v1:CN': data[market.content.key] };
+    assert.deepEqual(evaluate(market, rpcOnly, transport).entries[0].reasonCodes, ['CHINA_ROW_MISSING']);
+    const stale = { [market.content.key]: { available: true, fetchedAt: NOW - 8 * 86_400_000 } };
+    assert.deepEqual(evaluate(market, stale, transport).entries[0].reasonCodes, ['CONTENT_STALE']);
+
+    const healthy = evaluate(market, data, transport);
     assert.equal(healthy.entries[0].status, 'healthy');
 
     const staleTransport = evaluate(market, data, {

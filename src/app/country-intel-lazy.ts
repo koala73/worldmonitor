@@ -4,7 +4,6 @@ import { claimMapUrlCentre, orbitalMapViewFor, releaseMapUrlCentreOnUserMove, se
 import { watchOrbitalEvidence, watchOrbitalRoute } from '@/app/orbital-route';
 import { showMapContextMenu, type MapContextMenuItem } from '@/components/MapContextMenu';
 import { MapLocateControl } from '@/components/MapLocateControl';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { trackCountrySelected } from '@/services/analytics';
 import {
@@ -47,10 +46,8 @@ export class CountryIntelLazyManager implements AppModule {
   async init(): Promise<void> {
     this.setupMapHandlers();
     this.orbitalMapFocusUnsubscribe = setOrbitalMapView(orbitalMapViewFor(() => this.ctx.map));
-    if (ORBITAL_WATCH_ENABLED) {
-      this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
-      this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
-    }
+    this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
+    this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
   }
 
   destroy(): void {
@@ -185,7 +182,7 @@ export class CountryIntelLazyManager implements AppModule {
           action: () => this.openFromMap((m) => m.openCountryBrief(payload.lat, payload.lon)),
         });
       }
-      if (ORBITAL_WATCH_ENABLED) items.push({
+      items.push({
         label: t('contextMenu.satellitePasses'),
         action: () => {
           this.closeBriefForSatelliteSheet();
@@ -236,7 +233,7 @@ export class CountryIntelLazyManager implements AppModule {
           .catch((err) => this.handleOpenError(err));
       },
     });
-    if (ORBITAL_WATCH_ENABLED) items.push({
+    items.push({
       label: t('contextMenu.imageryEvidenceHere'),
       action: () => {
         this.closeBriefForSatelliteSheet();

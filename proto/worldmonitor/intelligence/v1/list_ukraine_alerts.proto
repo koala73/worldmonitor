@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package worldmonitor.intelligence.v1;
+
+import "sebuf/http/annotations.proto";
+
+// Request to fetch current Ukrainian per-oblast air-raid alert status.
+message ListUkraineAlertsRequest {}
+
+// Snapshot of active Ukrainian air-raid alerts by oblast.
+message ListUkraineAlertsResponse {
+  // Whether the upstream siren feed is healthy and fresh. False must be rendered
+  // as unavailable, never as all-clear.
+  bool available = 1;
+  // Machine-readable reason when available is false (e.g. feed_stale, upstream_frozen, cache_empty).
+  string unavailable_reason = 2;
+  // Active (or recently cleared and held for 90s) non-standing oblast alerts.
+  repeated UkraineOblastAlert alerts = 3;
+  // Upstream source label reported by the aggregator.
+  string source = 4;
+  // Unix timestamp in milliseconds of the upstream feed's own cachedat timestamp.
+  int64 feed_timestamp_ms = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Unix timestamp in milliseconds when the relay last polled the upstream feed.
+  int64 fetched_at_ms = 6 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Number of monitored regions (23 non-standing oblasts + Kyiv city = 24).
+  int32 total_monitored_oblasts = 7;
+}
+
+// A single Ukrainian oblast or Kyiv city air-raid alert.
+message UkraineOblastAlert {
+  // Stable region identifier (ISO 3166-2:UA, e.g. "UA-32").
+  string id = 1;
+  // English region name (e.g. "Kyiv oblast", "Kyiv").
+  string name = 2;
+  // Original Ukrainian region name from the upstream feed.
+  string name_uk = 3;
+  // Unix timestamp in milliseconds when the alert state last changed.
+  int64 changed_at_ms = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // True during the 90-second post-clear hold window to prevent flickering.
+  bool held = 5;
+}

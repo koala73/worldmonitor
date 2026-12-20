@@ -1,4 +1,6 @@
-import * as d3 from 'd3';
+import { max } from 'd3-array';
+import { scaleBand, scaleLinear } from 'd3-scale';
+import { stack } from 'd3-shape';
 import { Panel } from './Panel';
 import { fetchServerInsights, getServerInsights, type ServerInsights } from '@/services/insights-loader';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
@@ -249,18 +251,18 @@ export class ThreatTimelinePanel extends Panel {
       low: day.counts.low,
       info: day.counts.info,
     }));
-    const maxTotal = Math.max(1, d3.max(days, day => CHART_LEVELS.reduce((sum, level) => sum + day.counts[level], 0)) ?? 1);
-    const x = d3.scaleBand<string>()
+    const maxTotal = Math.max(1, max(days, day => CHART_LEVELS.reduce((sum, level) => sum + day.counts[level], 0)) ?? 1);
+    const x = scaleBand<string>()
       .domain(days.map(day => day.key))
       .range([margin.left, width - margin.right])
       .padding(0.24);
     const barWidth = Math.min(x.bandwidth(), CHART_MAX_BAR_WIDTH);
     const barOffset = (x.bandwidth() - barWidth) / 2;
-    const y = d3.scaleLinear()
+    const y = scaleLinear()
       .domain([0, maxTotal])
       .nice()
       .range([height - margin.bottom, margin.top]);
-    const layers = d3.stack<StackRow, TimelineThreatLevel>()
+    const layers = stack<StackRow, TimelineThreatLevel>()
       .keys(STACK_LEVELS)(rows);
     const gridY = y(maxTotal);
 

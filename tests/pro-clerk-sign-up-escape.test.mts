@@ -130,19 +130,27 @@ describe('pro sign-in code card escape', () => {
       },
     } as unknown as LoadedClerk;
     mountedFrames = 1;
-    createSignUpEscape(instance, { ...switchDeps, signUpMounted: () => signUp })();
-    assert.deepEqual(calls, [{ op: 'closeSignUp' }, { op: 'closeSignIn' }]);
-    runFrame();
-    assert.equal(calls.length, 2, 'still mounted: sign-up not opened yet');
-    await nextTask();
-    assert.deepEqual(calls.at(-1), {
-      op: 'openSignUp',
-      props: {
-        forceRedirectUrl: returnUrl,
-        signInForceRedirectUrl: returnUrl,
-        initialValues: { emailAddress: 'new-buyer@example.com' },
-      },
-    });
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: { getItem: () => null } } });
+    try {
+      createSignUpEscape(instance, { ...switchDeps, signUpMounted: () => signUp })();
+      assert.deepEqual(calls, [{ op: 'closeSignUp' }, { op: 'closeSignIn' }]);
+      runFrame();
+      assert.equal(calls.length, 2, 'still mounted: sign-up not opened yet');
+      await nextTask();
+      assert.deepEqual(calls.at(-1), {
+        op: 'openSignUp',
+        props: {
+          unsafeMetadata: { wmSignupIntent: 'plan' },
+          forceRedirectUrl: returnUrl,
+          signInForceRedirectUrl: returnUrl,
+          initialValues: { emailAddress: 'new-buyer@example.com' },
+        },
+      });
+    } finally {
+      if (saved) Object.defineProperty(globalThis, 'window', saved);
+      else Reflect.deleteProperty(globalThis, 'window');
+    }
   });
 
   it('counts one click while the switch runs, for the pro page, without the email', async () => {

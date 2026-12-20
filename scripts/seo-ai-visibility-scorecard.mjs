@@ -348,6 +348,20 @@ function validateWindowedSource(
       );
     }
     assertNullableMetrics(window.metrics, metricNames, windowLabel, source.status);
+    if ('declaredPages' in window && window.declaredPages !== null) {
+      invariant(
+        typeof window.declaredPages === 'number'
+          && Number.isInteger(window.declaredPages)
+          && window.declaredPages >= 0,
+        `${windowLabel}.declaredPages must be a non-negative integer or null`,
+      );
+      if (Number.isFinite(window.metrics.indexedPages)) {
+        invariant(
+          window.metrics.indexedPages <= window.declaredPages,
+          `${windowLabel}.metrics.indexedPages must not exceed declaredPages`,
+        );
+      }
+    }
   }
 }
 
@@ -1222,6 +1236,24 @@ function compareWindowedSource(previous, current, metricNames, label) {
       && Date.parse(currentWindow.endDate) > Date.parse(previousWindow.endDate),
     `${label} current ${previousWindow.label} window must advance beyond the previous window`,
   );
+  const hasDeclaredPages = Number.isFinite(previousWindow.declaredPages)
+    && Number.isFinite(currentWindow.declaredPages);
+  const declaredPages = hasDeclaredPages
+    ? {
+      before: previousWindow.declaredPages,
+      after: currentWindow.declaredPages,
+      absolute: currentWindow.declaredPages - previousWindow.declaredPages,
+      relative: previousWindow.declaredPages === 0
+        ? null
+        : round((currentWindow.declaredPages - previousWindow.declaredPages) / previousWindow.declaredPages),
+      indexedShareBefore: Number.isFinite(previousWindow.metrics.indexedPages)
+        ? rate(previousWindow.metrics.indexedPages, previousWindow.declaredPages)
+        : null,
+      indexedShareAfter: Number.isFinite(currentWindow.metrics.indexedPages)
+        ? rate(currentWindow.metrics.indexedPages, currentWindow.declaredPages)
+        : null,
+    }
+    : null;
   return {
     windowLabel: previousWindow.label,
     previousPeriod: {
@@ -1232,6 +1264,7 @@ function compareWindowedSource(previous, current, metricNames, label) {
       startDate: currentWindow.startDate,
       endDate: currentWindow.endDate,
     },
+    declaredPages,
     metrics: Object.fromEntries(
       metricNames.map((metric) => [
         metric,
@@ -1493,6 +1526,7 @@ function formatComparison(comparison) {
     ),
   ];
   const meaningfulSearch = [];
+  const declaredInventoryChanges = [];
   const indexingRegressions = [];
   const periodTransition = ({ previousPeriod, currentPeriod }) => (
     `${previousPeriod.startDate}..${previousPeriod.endDate}`
@@ -1500,18 +1534,46 @@ function formatComparison(comparison) {
   );
   for (const [provider, windowComparison] of Object.entries(comparison.search)) {
     if (!windowComparison) continue;
-    const { windowLabel, metrics } = windowComparison;
+    const { windowLabel, metrics, declaredPages: declared } = windowComparison;
     for (const [metric, delta] of Object.entries(metrics)) {
       if (delta?.meaningful) {
+        const inventoryNote = metric === 'indexedPages' && declared && declared.absolute !== 0
+          ? `; declared ${declared.before} → ${declared.after}, indexed share ${percent(declared.indexedShareBefore)} → ${percent(declared.indexedShareAfter)}`
+          : '';
         meaningfulSearch.push(
-          `${provider}.${metric} (${windowLabel}): ${delta.before} → ${delta.after} (${delta.absolute >= 0 ? '+' : ''}${delta.absolute}); periods ${periodTransition(windowComparison)}`,
+          `${provider}.${metric} (${windowLabel}): ${delta.before} → ${delta.after} (${delta.absolute >= 0 ? '+' : ''}${delta.absolute}${inventoryNote}); periods ${periodTransition(windowComparison)}`,
         );
       }
     }
-    if (metrics.indexedPages?.meaningful && metrics.indexedPages.absolute < 0) {
-      indexingRegressions.push(
-        `${provider} (${windowLabel}): ${metrics.indexedPages.before} → ${metrics.indexedPages.after}; periods ${periodTransition(windowComparison)}`,
+    if (declared && declared.absolute !== 0) {
+      const idx = metrics.indexedPages;
+      const indexedPart = idx
+        ? `, indexed ${idx.before} → ${idx.after} (${idx.absolute >= 0 ? '+' : ''}${idx.absolute}), indexed share ${percent(declared.indexedShareBefore)} → ${percent(declared.indexedShareAfter)}`
+        : '';
+      declaredInventoryChanges.push(
+        `${provider} (${windowLabel}): declared ${declared.before} → ${declared.after} (${declared.absolute >= 0 ? '+' : ''}${declared.absolute})${indexedPart}; periods ${periodTransition(windowComparison)}`,
       );
+    }
+    if (metrics.indexedPages?.meaningful && metrics.indexedPages.absolute < 0) {
+      const idx = metrics.indexedPages;
+      if (declared) {
+        // Reserve the regression label for comparable/growing corpora or drops
+        // that exceed the corpus shrinkage (demonstrated surviving-URL loss).
+        const removed = Math.max(0, declared.before - declared.after);
+        const minSurvivingLoss = (idx.before - idx.after) - removed;
+        if (minSurvivingLoss >= MEANINGFUL_ABSOLUTE_CHANGE.indexedPages) {
+          const detail = removed > 0
+            ? `${idx.before}/${declared.before} (${percent(declared.indexedShareBefore)}) → ${idx.after}/${declared.after} (${percent(declared.indexedShareAfter)}), at least ${minSurvivingLoss} surviving URLs lost indexing`
+            : `${idx.before} → ${idx.after} (declared ${declared.before} → ${declared.after}, indexed share ${percent(declared.indexedShareBefore)} → ${percent(declared.indexedShareAfter)})`;
+          indexingRegressions.push(
+            `${provider} (${windowLabel}): ${detail}; periods ${periodTransition(windowComparison)}`,
+          );
+        }
+      } else {
+        indexingRegressions.push(
+          `${provider} (${windowLabel}): ${idx.before} → ${idx.after}; periods ${periodTransition(windowComparison)}`,
+        );
+      }
     }
   }
   const referralComparison = comparison.referrals;
@@ -1543,6 +1605,9 @@ function formatComparison(comparison) {
     `- Newly observed query/platform/context combinations: ${comparison.newlyObserved.length ? comparison.newlyObserved.map(citationLabel).join('; ') : 'none'}`,
     `- No longer observed query/platform/context combinations: ${comparison.noLongerObserved.length ? comparison.noLongerObserved.map(citationLabel).join('; ') : 'none'}`,
     `- Meaningful search changes: ${meaningfulSearch.length ? meaningfulSearch.join('; ') : 'none or unavailable'}`,
+    ...(declaredInventoryChanges.length
+      ? [`- Declared inventory changes: ${declaredInventoryChanges.join('; ')}`]
+      : []),
     `- Indexing regressions: ${indexingRegressions.length ? indexingRegressions.join('; ') : 'none or unavailable'}`,
     `- Referral/outcome movement: ${meaningfulReferrals.length ? meaningfulReferrals.join('; ') : 'none or unavailable'}`,
     `- Entity answers needing review: ${comparison.entityAnswerRisks.length}`,

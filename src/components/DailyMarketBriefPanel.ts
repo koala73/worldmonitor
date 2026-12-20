@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { FrameworkSelector } from './FrameworkSelector';
 import type { DailyMarketBrief } from '@/services/daily-market-brief';
@@ -12,7 +12,7 @@ type BriefSource = 'live' | 'cached';
 
 function formatGeneratedTime(isoTimestamp: string, timezone: string): string {
   try {
-    return new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat(getLocale(), {
       timeZone: timezone,
       hour: 'numeric',
       minute: '2-digit',
@@ -32,7 +32,7 @@ function stanceLabel(stance: DailyMarketBrief['items'][number]['stance']): strin
 
 function formatPrice(price: number | null): string {
   if (typeof price !== 'number' || !Number.isFinite(price)) return 'N/A';
-  return price.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  return price.toLocaleString(getLocale(), { maximumFractionDigits: 2 });
 }
 
 function formatChange(change: number | null): string {

@@ -214,8 +214,6 @@ export interface GrantClientContext {
   redirect_host: string;
   /** CIMD clients only: the host that published the client metadata document. */
   client_host?: string;
-  /** CIMD clients only: this authorization goes to a localhost callback. */
-  localhost_redirect?: boolean;
   /** True when the OAuth client requested the opt-in `mcp:write` scope. */
   requests_write_scope?: boolean;
   /** Claude's Enterprise Managed Auth express setup (`ema_issuer:manage`). */
@@ -236,12 +234,20 @@ export interface GrantClientContext {
 }
 
 /**
- * #9244: what the consent card adds for a CIMD client. A DCR context carries
- * neither field, so it renders exactly as before.
+ * OpenID Connect prompt=create: api/oauth/authorize.js forwards `prompt=create`
+ * when the client asked for account creation, and a signed-out arrival then
+ * opens Clerk's sign-up form instead of sign-in.
  */
-export function grantClientDisplay(ctx: GrantClientContext): { clientIdHost: string | null; showLocalhostWarning: boolean } {
+export function grantArrivalOpensSignUp(search: string): boolean {
+  return new URLSearchParams(search).get('prompt') === 'create';
+}
+
+/**
+ * #9244: what the consent card adds for a CIMD client. A DCR context carries
+ * no `client_host`, so it renders without the publisher line.
+ */
+export function grantClientDisplay(ctx: GrantClientContext): { clientIdHost: string | null } {
   return {
     clientIdHost: typeof ctx.client_host === 'string' && ctx.client_host ? ctx.client_host : null,
-    showLocalhostWarning: ctx.localhost_redirect === true,
   };
 }

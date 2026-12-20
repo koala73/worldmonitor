@@ -2,19 +2,24 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
+  type CohortMetrics,
   type LifecycleExperimentReadout,
+  type SignupWindowMetrics,
   computeReturnLift,
   emptyCohortMetrics,
   emptyStages,
 } from "../lifecycle/readout";
 import { errorAdapterResult, okAdapterResult } from "../readouts/adapters/index";
 import type { PreclassifierSummary, ScoreLogRow } from "../readouts/adapters/redisShadow";
+import { finalizeSpecEvaluation } from "../readouts/dispatch";
 import { renderDailyDigestEmail } from "../readouts/renderDigest";
 import {
   CURRENT_FEED_CAP,
   MAX_CAPTURE_GAP_MS,
   MAX_GOOGLE_GAP_MS,
+  PRECLASSIFIER_WINDOW,
   RUN_OVERDUE_MS,
+  alertPreclassifierLossSpec,
   dayStatus,
   evaluateAlertPreclassifierLoss,
   windowDays,
@@ -74,6 +79,224 @@ function makeCleanPreclassifierDay(day: string, overrides: Partial<Preclassifier
 }
 
 describe("golden parity across all five ported readouts + extensibility", () => {
+  test("lifecycle-experiment compares treatment with holdout inside each sign-up window and flags the pooled headline", () => {
+    const cohort = (windows: Array<Partial<SignupWindowMetrics>>): CohortMetrics => {
+      const metrics = emptyCohortMetrics();
+      windows.forEach((w, idx) => {
+        Object.assign(metrics.signupWindows[idx]!, w);
+        for (const key of Object.keys(w) as Array<keyof SignupWindowMetrics>) metrics[key] += w[key]!;
+      });
+      return metrics;
+    };
+    const treatment = cohort([
+      {
+        enrolled: 1000,
+        d0Shown: 740,
+        followedCountry: 140,
+        trialStarted: 80,
+        paid: 30,
+        paidWithoutTrial: 26,
+        paidWithTrial: 4,
+        matureDay2: 1000,
+        returnedDay2: 400,
+        matureDay8: 500,
+        returnedDay8: 200,
+      },
+      { enrolled: 260, d0Shown: 230, trialStarted: 40, matureDay2: 260, returnedDay2: 78 },
+      { enrolled: 420, matureDay2: 60, returnedDay2: 20 },
+    ]);
+    const holdout = cohort([
+      {
+        enrolled: 250,
+        followedCountry: 10,
+        paid: 8,
+        paidWithoutTrial: 8,
+        matureDay2: 250,
+        returnedDay2: 75,
+        matureDay8: 125,
+        returnedDay8: 40,
+      },
+      { enrolled: 65, matureDay2: 65, returnedDay2: 20 },
+      { enrolled: 105, matureDay2: 19, returnedDay2: 9 }, // one account short of a return read
+    ]);
+    const now = Date.parse("2026-12-17T02:00:00Z");
+    const lift = (mature: "matureDay2" | "matureDay8", returned: "returnedDay2" | "returnedDay8") =>
+      computeReturnLift(
+        { returned: treatment[returned], mature: treatment[mature] },
+        { returned: holdout[returned], mature: holdout[mature] },
+      );
+    const readout: LifecycleExperimentReadout = {
+      generatedAt: now,
+      cutoffMs: 0,
+      enabled: true,
+      truncated: false,
+      treatmentTruncated: false,
+      holdoutTruncated: false,
+      treatment,
+      holdout,
+      stages: emptyStages(),
+      topSkipReasons: [],
+      day8ReturnComparison: lift("matureDay8", "returnedDay8"),
+      day2ReturnComparison: lift("matureDay2", "returnedDay2"),
+    };
+    const ev = evaluateLifecycleReadout(okAdapterResult("convex-table", readout), { period: "2026-12-17", now });
+
+    const tables = ev.detailSlots.flatMap((s) =>
+      s.kind === "table" && s.title.startsWith("Sign-up window") ? [s] : [],
+    );
+    expect(tables.map((s) => s.title)).toEqual([
+      "Sign-up window 1 (#11606): Day-0 screen about 46 s after signup, with trial",
+      "Sign-up window 2 (#12390): Day-0 screen seconds after signup, with trial",
+      "Sign-up window 3 (#12506): no Day-0 screen, trial offered in the S1 email at 48 h",
+    ]);
+    expect(tables[0]!.headers).toEqual(["Signed up in this window", "Treatment", "Holdout"]);
+    expect(tables[0]!.rows).toEqual([
+      ["Enrolled", "1,000", "250"],
+      ["D0 shown", "740 (74.0%)", "0 (0.0%)"],
+      ["Followed country", "140 (14.0%)", "10 (4.0%)"],
+      ["Started trial", "80 (8.0%)", "0 (0.0%)"],
+      ["Active paid", "30 (3.0%)", "8 (3.2%)"],
+      ["  ↳ Paid direct (no trial)", "26/920 (2.8%)", "8/250 (3.2%)"],
+      ["  ↳ Started trial → paid", "4/80 (5.0%)", "0/0 (n/a)"],
+      ["Day 2+ return", "400/1,000 (40.0%)", "75/250 (30.0%)"],
+      ["Day 8+ return", "200/500 (40.0%)", "40/125 (32.0%)"],
+    ]);
+    expect(tables.map((s) => s.note)).toEqual([
+      "Signed up 2026-12-04 21:45 to 2026-12-12 09:43 UTC. Day 2+ return: +10.0 pp, p=0.004. Day 8+ return: +8.0 pp, p=0.100.",
+      "Signed up 2026-12-12 09:43 to 2026-12-14 07:24 UTC. Day 2+ return: -0.8 pp, p=0.904. Day 8+ return: too early (n=0 vs 0, need 20 per arm).",
+      "Signed up 2026-12-14 07:24 to 2026-12-17 08:27 UTC. Day 2+ return: too early (n=60 vs 19, need 20 per arm). Day 8+ return: too early (n=0 vs 0, need 20 per arm).",
+    ]);
+
+    // The headline still reads the pooled cohorts, and says so.
+    const headline = ev.detailSlots.find((s) => s.kind === "facts" && s.title === "Return lift comparison");
+    expect(headline?.kind === "facts" ? headline.note : "").toContain("pools 3 different treatments");
+    expect(ev.primaryValue).toBe("+8.0 pp (p=0.100)");
+    expect(ev.needsAction).toBe(false);
+    // The before/after table read #12506 switching the screen off as #12390 failing.
+    expect(JSON.stringify(ev.detailSlots)).not.toContain("never shown");
+
+    // With every account in one window there is nothing pooled to warn about.
+    const single = evaluateLifecycleReadout(
+      okAdapterResult("convex-table", { ...readout, treatment: cohort([{ enrolled: 10 }]), holdout: cohort([]) }),
+      { period: "2026-12-17", now },
+    );
+    expect(JSON.stringify(single.detailSlots)).not.toContain("different treatments");
+  });
+
+  test("lifecycle-experiment cohort funnel splits Started trial -> Active paid vs Paid direct (no trial) and S1 sources", () => {
+    const treatment = {
+      ...emptyCohortMetrics(),
+      enrolled: 1302,
+      verified: 1302,
+      d0Shown: 980,
+      followedCountry: 178,
+      trialStarted: 105,
+      trialExpired: 6,
+      trialSourceD0: 77,
+      trialSourceS0: 18,
+      trialSourceS1: 3,
+      trialSourceSoftWall: 4,
+      trialSourceSettings: 3,
+      paid: 31,
+      paidWithoutTrial: 27,
+      paidWithTrial: 4,
+      paidWithTrialWithin2h: 4,
+      paidWithTrialBeforeExpiry: 0,
+      paidAfterTrialExpired: 0,
+    };
+    const holdout = {
+      ...emptyCohortMetrics(),
+      enrolled: 314,
+      verified: 314,
+      followedCountry: 12,
+      paid: 10,
+      paidWithoutTrial: 10,
+    };
+    const readout: LifecycleExperimentReadout = {
+      generatedAt: Date.parse("2026-12-14T02:00:00Z"),
+      cutoffMs: Date.parse("2026-12-04T21:45:00Z"),
+      enabled: true,
+      truncated: false,
+      treatmentTruncated: false,
+      holdoutTruncated: false,
+      treatment,
+      holdout,
+      stages: emptyStages(),
+      topSkipReasons: [],
+      day8ReturnComparison: computeReturnLift({ returned: 4, mature: 100 }, { returned: 1, mature: 22 }),
+      day2ReturnComparison: computeReturnLift({ returned: 287, mature: 910 }, { returned: 69, mature: 226 }),
+    };
+
+    const ev = evaluateLifecycleReadout(okAdapterResult("convex-table", readout), {
+      period: "2026-12-14",
+      now: Date.parse("2026-12-14T02:00:00Z"),
+    });
+
+    const funnel = ev.detailSlots.find(
+      (s) => s.kind === "table" && s.title === "Cohort funnel (80/20 split)",
+    );
+    expect(funnel?.kind).toBe("table");
+    if (funnel?.kind === "table") {
+      expect(funnel.rows).toContainEqual(["Active paid", "31 (2.4%)", "10 (3.2%)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Paid direct (no trial)", "27/1,197 (2.3%)", "10/314 (3.2%)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Started trial → paid", "4/105 (3.8%)", "0/0 (n/a)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Trial → paid [0, 2h)", "4/105 (3.8%)", "0/0 (n/a)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Trial → paid [2h, expiry)", "0/105 (0.0%)", "0/0 (n/a)"]);
+      expect(funnel.rows).toContainEqual(["  ↳ Expired trial → paid (>= expiry)", "0/6 (0.0%)", "0/0 (n/a)"]);
+    }
+
+    const sources = ev.detailSlots.find(
+      (s) => s.kind === "facts" && s.title === "D0 activation screen & trial sources (treatment)",
+    );
+    expect(sources?.kind).toBe("facts");
+    if (sources?.kind === "facts") {
+      const srcRow = sources.rows.find((r) => r.label === "Trial sources");
+      expect(srcRow?.value).toBe("D0 77 · S0 18 · S1 3 · Soft-wall 4 · Settings 3");
+    }
+
+    // Payment-history truncation (`paymentTimingTruncated: true`, `truncated: false`) does NOT block PASS/KILL return-lift verdict
+    const paymentTruncReadout: LifecycleExperimentReadout = {
+      ...readout,
+      truncated: false,
+      paymentTimingTruncated: true,
+      treatment: {
+        ...treatment,
+        matureDay8: 200,
+        returnedDay8: 80,
+        paidTimingUnclassified: 1,
+      },
+      holdout: {
+        ...holdout,
+        matureDay8: 50,
+        returnedDay8: 10,
+      },
+      day8ReturnComparison: computeReturnLift({ returned: 80, mature: 200 }, { returned: 10, mature: 50 }),
+    };
+    const paymentTruncEv = evaluateLifecycleReadout(
+      okAdapterResult("convex-table", paymentTruncReadout),
+      { period: "2026-W52", now: Date.parse("2026-12-21T14:35:00Z") },
+    );
+    expect(paymentTruncEv.verdict).toBe("PASS");
+    const caveatSlot = paymentTruncEv.detailSlots.find(
+      (s) => s.kind === "alert_card" && s.label === "Experiment caveats",
+    );
+    expect(caveatSlot?.kind).toBe("alert_card");
+    if (caveatSlot?.kind === "alert_card") {
+      expect(caveatSlot.lines.join(" ")).toContain("Payment event history cap reached for 1 account(s)");
+      expect(caveatSlot.lines.join(" ")).not.toContain("Pagination cap reached; counts below are lower bounds.");
+    }
+    const paymentTruncFunnel = paymentTruncEv.detailSlots.find(
+      (s) => s.kind === "table" && s.title === "Cohort funnel (80/20 split)",
+    );
+    if (paymentTruncFunnel?.kind === "table") {
+      expect(paymentTruncFunnel.rows).toContainEqual([
+        "  ↳ Trial → paid (timing unclassified)",
+        "1/105 (1.0%)",
+        "0/0 (n/a)",
+      ]);
+    }
+  });
+
   test("#11616 lifecycle-experiment parity: mature lift, early sample, wind-down, and holdout-leak immediate alert", () => {
     const buildReadout = (opts: {
       tMature: number;
@@ -99,6 +322,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         matureDay2: opts.hMature,
         returnedDay2: opts.hRet,
         holdoutLeakSent: opts.holdoutLeak ?? 0,
+        holdoutLeakLatestAt: opts.holdoutLeak ? Date.parse("2026-12-20T09:00:00Z") : 0,
       };
       return {
         generatedAt: Date.parse("2026-12-21T14:35:00Z"),
@@ -150,7 +374,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     );
     expect(leak.verdict).toBe("BROKEN");
     expect(leak.immediateAlerts).toHaveLength(1);
-    expect(leak.immediateAlerts[0]?.eventKey).toBe("holdout_leak");
+    expect(leak.immediateAlerts[0]?.eventKey).toBe(`holdout_leak_${Date.parse("2026-12-20T09:00:00Z")}`);
 
     // Active truncated scan must NEVER recommend rollout or retire as final (even with strong lift)
     const truncatedActive = evaluateLifecycleReadout(
@@ -352,9 +576,74 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(stale.immediateAlerts[0]?.eventKey).toBe("stale_deliveries");
   });
 
+  test("#12383 alert-preclassifier-loss live window restarts at 2026-12-15, the first full day after the Google retry fix", async () => {
+    expect(PRECLASSIFIER_WINDOW).toEqual({ start: "2026-12-15", days: 7 });
+    const days = windowDays();
+    expect(days).toEqual([
+      "2026-12-15",
+      "2026-12-16",
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+      "2026-12-21",
+    ]);
+    expect(alertPreclassifierLossSpec.window).toEqual({
+      kind: "fixed",
+      startMs: Date.parse("2026-12-15T00:00:00Z"),
+      endMs: Date.parse("2026-12-22T00:00:00Z"),
+      days: 7,
+    });
+
+    // Runs the spec the way dispatch does: evaluate, then finalizeSpecEvaluation,
+    // which holds a mid-window PASS at INCONCLUSIVE until the window ends.
+    const delivered = async (now: number, date: string, cleanDays: string[]) => {
+      const requestBodies: string[] = [];
+      const raw = await alertPreclassifierLossSpec.evaluate({
+        now,
+        date,
+        period: date,
+        budgetMs: 30_000,
+        env: { UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "rtok" },
+        fetchImpl: async (_url, init) => {
+          requestBodies.push(String(init?.body));
+          const summaries = days.map((d) => (cleanDays.includes(d) ? JSON.stringify(makeCleanPreclassifierDay(d)) : null));
+          return new Response(
+            JSON.stringify([{ result: summaries }, { result: days.map(() => null) }]),
+            { status: 200 },
+          );
+        },
+      });
+      const [summaryMget] = JSON.parse(requestBodies[0]!) as string[][];
+      expect(summaryMget?.slice(1).map((key) => key.slice(-10))).toEqual(days);
+      return { raw, shown: finalizeSpecEvaluation(alertPreclassifierLossSpec, raw, now) };
+    };
+
+    // The 2026-12-14 and 2026-12-15 digests come before any day of the window
+    // has settled: waiting, with nothing to act on.
+    for (const date of ["2026-12-14", "2026-12-15"]) {
+      const waiting = await delivered(Date.parse(`${date}T02:00:00Z`), date, []);
+      expect(waiting.shown.verdict).toBe("INCONCLUSIVE");
+      expect(waiting.shown.phase).toBe("running");
+      expect(waiting.shown.needsAction).toBe(false);
+      expect(waiting.shown.guardrails.filter((g) => g.triggered)).toEqual([]);
+    }
+
+    // The 2026-12-17 12:15 UTC audit settles 2026-12-15. A clean day 1 is a raw
+    // PASS, and the digest shows INCONCLUSIVE until the window ends.
+    const dayOne = await delivered(Date.parse("2026-12-17T14:35:00Z"), "2026-12-17", ["2026-12-15"]);
+    expect(dayOne.raw.verdict).toBe("PASS");
+    expect(dayOne.shown.verdict).toBe("INCONCLUSIVE");
+    expect(dayOne.shown.phase).toBe("running");
+    expect(dayOne.shown.needsAction).toBe(false);
+    expect(dayOne.shown.windowProgress).toBe("day 1 of 7 audited");
+  });
+
   test("#11625 alert-preclassifier-loss parity: gap boundaries, failure sentinel -> BROKEN, Days 1-6 KILL stays running then Day 7 final, 7/7 clean -> close #11492", () => {
     expect(CURRENT_FEED_CAP).toBe(5);
-    const days = windowDays();
+    // Scenarios below are pinned to the original Dec 6-12 window, not the live one.
+    const FIXTURE_WINDOW = { start: "2026-12-06", days: 7 };
+    const days = windowDays(FIXTURE_WINDOW);
     expect(days).toEqual([
       "2026-12-06",
       "2026-12-07",
@@ -391,7 +680,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: allCleanSummaries,
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-14", now: Date.parse("2026-12-14T14:35:00Z") },
+      { period: "2026-12-14", now: Date.parse("2026-12-14T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(closeEval.verdict).toBe("PASS");
     expect(closeEval.phase).toBe("final");
@@ -421,7 +710,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-09", now: Date.parse("2026-12-09T14:35:00Z") },
+      { period: "2026-12-09", now: Date.parse("2026-12-09T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(partialKill.verdict).toBe("KILL");
     expect(partialKill.phase).toBe("running");
@@ -436,7 +725,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: { ...allCleanSummaries, "2026-12-07": day2Lost },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-15", now: Date.parse("2026-12-15T14:35:00Z") },
+      { period: "2026-12-15", now: Date.parse("2026-12-15T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(finalKill.verdict).toBe("KILL");
     expect(finalKill.phase).toBe("final");
@@ -448,7 +737,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: { ...allCleanSummaries, "2026-12-07": day2Lost, "2026-12-12": null },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z") },
+      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(killWithMissingDay7.verdict).toBe("KILL");
     expect(killWithMissingDay7.phase).toBe("running");
@@ -464,7 +753,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z") },
+      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(killWithIncompleteCriticalDay.verdict).toBe("KILL");
     expect(killWithIncompleteCriticalDay.phase).toBe("running");
@@ -487,7 +776,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
           },
         },
       }),
-      { period: "2026-12-08", now: Date.parse("2026-12-08T14:35:00Z") },
+      { period: "2026-12-08", now: Date.parse("2026-12-08T14:35:00Z"), window: FIXTURE_WINDOW },
     );
     expect(brokenSentinel.verdict).toBe("BROKEN");
     expect(brokenSentinel.immediateAlerts[0]?.eventKey).toBe("audit_failed_2026-12-06");
@@ -501,7 +790,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-08", now: overdueNow },
+      { period: "2026-12-08", now: overdueNow, window: FIXTURE_WINDOW },
     );
     expect(redoEval.verdict).toBe("INCONCLUSIVE");
     expect(redoEval.needsAction).toBe(true);
@@ -514,7 +803,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-08", now: Date.parse("2026-12-08T09:48:00Z") },
+      { period: "2026-12-08", now: Date.parse("2026-12-08T09:48:00Z"), window: FIXTURE_WINDOW },
     );
     expect(zeroAudited.verdict).toBe("INCONCLUSIVE");
     expect(zeroAudited.phase).toBe("running");
@@ -543,7 +832,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z") },
+      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z"), window: FIXTURE_WINDOW },
     );
     expect(midWindowGap.verdict).toBe("INCONCLUSIVE");
     expect(midWindowGap.phase).toBe("running");
@@ -553,8 +842,13 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     const windowTable = midWindowGap.detailSlots.find((s) => s.kind === "table");
     expect(windowTable?.kind).toBe("table");
     if (windowTable?.kind === "table") {
-      expect(windowTable.rows[1]?.[5]).toBe("settles 12-09 12:00 UTC");
+      expect(windowTable.headers).toEqual(["Day", "Reference", "Lost", "Critical", "Capture gap", "Google gap", "Status"]);
+      // The capture gap alone looks fine; the Google gap is what makes the day incomplete.
+      expect(windowTable.rows[0]?.slice(4)).toEqual(["44 min", "279 min", "incomplete"]);
+      expect(windowTable.rows[1]?.[5]).toBe("—");
+      expect(windowTable.rows[1]?.[6]).toBe("settles 12-09 12:00 UTC");
       expect(windowTable.note).toContain("36h");
+      expect(windowTable.note).toContain("Google gap at most 90 min");
     }
 
     // 7. Same historical capture-gap day once all 7 days have settled -> needsAction=true
@@ -568,7 +862,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-15", now: Date.parse("2026-12-15T02:00:00Z") },
+      { period: "2026-12-15", now: Date.parse("2026-12-15T02:00:00Z"), window: FIXTURE_WINDOW },
     );
     expect(settledGap.verdict).toBe("INCONCLUSIVE");
     expect(settledGap.needsAction).toBe(true);
@@ -589,7 +883,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         },
         failureSentinelsByDay: noSentinels,
       }),
-      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z") },
+      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z"), window: FIXTURE_WINDOW },
     );
     expect(midWindowReauditable.verdict).toBe("INCONCLUSIVE");
     expect(midWindowReauditable.needsAction).toBe(true);
@@ -696,7 +990,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
   });
 
   test("registry validation rejects duplicate or __-prefixed IDs, and adding an extra synthetic spec renders with zero cron/schema edits", async () => {
-    expect(READOUT_SPECS).toHaveLength(11);
+    expect(READOUT_SPECS).toHaveLength(12);
 
     const syntheticSpec: ReadoutSpecDefinition = {
       id: "pricing-banner-test",

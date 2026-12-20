@@ -785,6 +785,18 @@ export const travelAdvisoriesPage = Object.freeze({
   description: 'US State Department, UK Foreign Office and Australian Smartraveller travel advice on one world map, with US embassy alerts and CDC health notices.',
   dashboardPanel: 'Security Advisories panel',
   record: travelAdvisoriesRecord,
+  liveMeta(record) {
+    if (!record) return null;
+    const usDoNot = record.counts.US['do-not-travel'];
+    const auDoNot = record.counts.AU['do-not-travel'];
+    const candidates = [
+      `Travel Advisory Map: ${usDoNot} Do Not Travel | World Monitor`,
+      `Travel Advisories: ${usDoNot} Level 4 Warnings | World Monitor`,
+    ];
+    const title = (candidates.find((t) => t.length <= 60) ?? candidates.at(-1)).slice(0, 60);
+    const description = `Live travel warnings: US warns Do Not Travel for ${usDoNot} countries, Australia ${auDoNot}. US & AU differ on ${record.disagree.length} destinations.`.slice(0, 160);
+    return { title, description };
+  },
   /** The map, built once; `worldMapSvg` is the page builder's Node-only renderer. */
   renderFigure({ worldMapSvg }) {
     const levels = LEVELS.map((level) => `<li><i style="background:var(--lvl-${RANK[level]})"></i>${RANK[level]} · ${escapeHtml(GENERIC_LEVELS[level])}</li>`).join('');

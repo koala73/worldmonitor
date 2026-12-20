@@ -537,7 +537,7 @@ describe('rate-limit fail-open / fail-closed posture (#3531 M9)', () => {
     assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'https://worldmonitor.app');
   });
 
-  it('paid-provider endpoint policies abort a stalled Redis fetch before failing closed (#6236)', async () => {
+  for (const guard of ['endpoint', 'pre-auth'] as const) it(`${guard} aborts a stalled Redis fetch before failing closed`, async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://fake-upstash.example';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'fake-token';
     let fetchAborted = false;
@@ -553,11 +553,10 @@ describe('rate-limit fail-open / fail-closed posture (#3531 M9)', () => {
       })) as typeof fetch;
     const mod = await importFreshRateLimitModule();
 
-    const res = await mod.checkEndpointRateLimit(
-      makeRequest({ 'x-real-ip': '203.0.113.7' }),
-      '/api/market/v1/get-insider-transactions',
-      {},
-    );
+    const request = makeRequest({ 'x-real-ip': '203.0.113.7' });
+    const res = guard === 'endpoint'
+      ? await mod.checkEndpointRateLimit(request, '/api/market/v1/get-insider-transactions', {})
+      : await mod.checkFailClosedScopedIpRateLimit(request, 'user-api-key:pre-auth-validation', 600, '60 s', {});
 
     assert.equal(fetchAborted, true, 'the Redis transport must be cancelled, not left pending');
     assert.equal(res?.status, 503);
@@ -1411,6 +1410,79 @@ describe('EVALSHA-unsupported fallback (#7c — self-hosted redis-rest proxy blo
     const scoped = await mod.checkScopedRateLimit('redis6-fallback', 1, '60 s', 'caller');
     assert.equal(scoped.allowed, true);
     assert.equal(scoped.degraded, true, 'scoped fallback reports degradation instead of returning a permanent 429');
+  });
+
+  it('surfaces the underlying transport, HTTP, and command cause in redis-error fallback logs (#12452)', async () => {
+    const logged: string[] = [];
+    const origError = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map((a) => String(a)).join(' '));
+    };
+
+    try {
+      const mod = await importFreshRateLimitModule();
+      const req = makeRequest({ 'x-real-ip': '203.0.113.19' });
+      const pathname = '/api/news/v1/list-feed-digest';
+
+      // First call latches luaUnsupported = true, then transport aborts on the fallback pipeline.
+      let call = 0;
+      globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+        call++;
+        if (call === 1) {
+          const commands = JSON.parse(String(init?.body)) as unknown[][];
+          return new Response(
+            JSON.stringify(commands.map(() => ({ error: 'Command not allowed: EVAL (script not in the pinned allowlist)' }))),
+            { status: 200 },
+          );
+        }
+        throw new Error('aborted by signal');
+      }) as typeof fetch;
+
+      const abortedRes = await mod.checkEndpointRateLimit(req, pathname, {});
+      assert.equal(abortedRes?.status, 503);
+      assert.ok(
+        logged.some((line) =>
+          line.includes(`[rate-limit] redis-error stage=checkEndpointRateLimit:${pathname}`)
+          && line.includes('msg=rate-limit fallback: Redis unavailable')
+          && line.includes('cause=aborted by signal'),
+        ),
+        `expected transport abort cause in log, got:\n${logged.join('\n')}`,
+      );
+
+      // Subsequent call hits non-2xx HTTP status from the Redis REST proxy.
+      logged.length = 0;
+      globalThis.fetch = (async () => new Response('Bad Gateway', { status: 502 })) as typeof fetch;
+
+      const httpRes = await mod.checkEndpointRateLimit(req, pathname, {});
+      assert.equal(httpRes?.status, 503);
+      assert.ok(
+        logged.some((line) =>
+          line.includes('msg=rate-limit fallback: Redis unavailable')
+          && line.includes('cause=Redis pipeline HTTP 502'),
+        ),
+        `expected HTTP status cause in log, got:\n${logged.join('\n')}`,
+      );
+
+      // Subsequent call hits a per-command Redis error (e.g. Redis 6 rejecting EXPIRE NX).
+      logged.length = 0;
+      const pipelineHandler = makeProxyPipelineHandler({ expireNxUnsupported: true });
+      globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+        const commands = JSON.parse(String(init?.body)) as unknown[][];
+        return new Response(JSON.stringify(pipelineHandler(commands)), { status: 200 });
+      }) as typeof fetch;
+
+      const cmdRes = await mod.checkEndpointRateLimit(req, pathname, {});
+      assert.equal(cmdRes?.status, 503);
+      assert.ok(
+        logged.some((line) =>
+          line.includes('msg=rate-limit fallback: Redis unavailable')
+          && line.includes('cause=rate-limit fallback: EXPIRE failed: ERR syntax error'),
+        ),
+        `expected per-command cause in log, got:\n${logged.join('\n')}`,
+      );
+    } finally {
+      console.error = origError;
+    }
   });
 
   it('detects "Command not allowed: EVALSHA" and falls back to INCR+EXPIRE, then enforces the window on subsequent calls without retrying Lua', async () => {

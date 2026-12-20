@@ -6,7 +6,11 @@ import { errorAdapterResult, okAdapterResult } from "../readouts/adapters/index"
 import type { InvestigationsShadowSnapshot } from "../readouts/adapters/investigationsShadow";
 import { type UmamiEventsSnapshot, type UmamiSurfaceCounts, fetchUmamiDailyEvents } from "../readouts/adapters/umami";
 import type { ActivePayingSubscribersSummary, CheckoutSubscriptionsWindowSummary } from "../readouts/ledger";
-import { evaluateLiveNewsBloombergHls } from "../readouts/specs/liveNewsBloombergHls";
+import {
+  BLOOMBERG_HLS_FATAL_JOINT_FILTER_ID,
+  evaluateLiveNewsBloombergHls,
+  liveNewsBloombergHlsSpec,
+} from "../readouts/specs/liveNewsBloombergHls";
 import {
   SHADOW_REDIS_MAX_STALE_MS,
   evaluateLivingInvestigationsShadow,
@@ -37,6 +41,7 @@ function makeUmamiResult(
   totalsByProperty: Record<string, Record<string, Record<string, number>>> = {},
   totalsByPath: Record<string, { visits: number; visitors: number; pageviews: number }> = {},
   totalsBySurface: Record<string, UmamiSurfaceCounts> = {},
+  totalsByJointFilter?: Record<string, number>,
 ) {
   const value: UmamiEventsSnapshot = {
     windowStartMs: Date.parse("2026-12-01T00:00:00Z"),
@@ -45,6 +50,7 @@ function makeUmamiResult(
     totals,
     totalsBySurface,
     totalsByProperty,
+    ...(totalsByJointFilter ? { totalsByJointFilter } : {}),
     totalsByPath,
   };
   return okAdapterResult(
@@ -100,6 +106,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
             avgBrierScore: 0.145,
             avgBaselineBrierScore: 0.225,
             brierDelta: -0.08,
+            cohortStartedAt: now - 15 * DAY_MS,
             earliestResolvedAt: now - 14 * DAY_MS,
             latestResolvedAt: now - 1 * DAY_MS,
             truncated: false,
@@ -146,6 +153,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
           avgBrierScore: 0.15,
           avgBaselineBrierScore: 0.22,
           brierDelta: -0.07,
+          cohortStartedAt: now - 4 * DAY_MS,
           earliestResolvedAt: now - 3 * DAY_MS,
           latestResolvedAt: now - DAY_MS,
           truncated: false,
@@ -195,6 +203,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
           avgBrierScore: 0.24,
           avgBaselineBrierScore: 0.22,
           brierDelta: 0.02,
+          cohortStartedAt: now - 15 * DAY_MS,
           earliestResolvedAt: now - 14 * DAY_MS,
           latestResolvedAt: now - DAY_MS,
           truncated: false,
@@ -339,7 +348,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         forecastProbability: 0.65,
         baseRateBaseline: 0.3,
         tripwireDeadline: now + 5 * DAY_MS,
-        tripwireCondition: "UKMTO advisory within 5d",
+        tripwireCondition: "ukmto_advisory_count stays above 2 for 24 hours",
         createdAt: now - 18 * DAY_MS,
         updatedAt: now - DAY_MS,
       });
@@ -579,7 +588,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(JSON.stringify(queried)).not.toContain("user_sub_1");
   });
 
-  test("#11508 wm-analyst-adoption & #10455 live-news-bloomberg-hls evaluate thresholds and Convex active subscribers accurately", async () => {
+  test("#11508 Analyst historical counts and #10455 HLS thresholds", async () => {
     const subs: ActivePayingSubscribersSummary = {
       asOfMs: ANALYST_ADOPTION_FINAL_MS,
       activePayingCount: 50,
@@ -593,8 +602,8 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       { asOfMs: ANALYST_ADOPTION_FINAL_MS, ageMs: 0, stale: false },
     );
 
-    // Analyst PASS (>=10% once-per-session locked-panel gate-hit exposure + paid questions > 0)
-    const analystPass = evaluateWmAnalystAdoption(
+    // A large gate event count cannot establish exposure among unique non-paying sessions.
+    const analystHighGateCount = evaluateWmAnalystAdoption(
       makeUmamiResult(
         { "analyst-question-sent": 85, "analyst-entry-click": 400, "gate-hit": 300 },
         {
@@ -611,12 +620,22 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       subsRes,
       { period: "2026-W51", now: ANALYST_ADOPTION_FINAL_MS + 1000 },
     );
-    expect(analystPass.verdict).toBe("PASS");
-    expect(analystPass.phase).toBe("final");
-    expect(analystPass.primaryNumeric).toBeCloseTo(10.4, 1);
+    expect(analystHighGateCount.verdict).toBe("INCONCLUSIVE");
+    expect(analystHighGateCount.phase).toBe("final");
+    expect(analystHighGateCount.primaryNumeric).toBeNull();
+    expect(analystHighGateCount.cause).toContain("Historical comparison unavailable");
+    expect(analystHighGateCount.snapshot).toMatchObject({
+      dashboardVisits: 2500,
+      questionsTotal: 85,
+      entryClicksTotal: 400,
+      chatAnalystGateHits: 260,
+      uniqueNonPayingSessions: null,
+      successfulOpens: null,
+      distinctPayingAskers: null,
+    });
     expect(ANALYST_USAGE_PROPERTY_SPLITS).toContainEqual({ event: "analyst-entry-click", propertyName: "surface" });
     expect(ANALYST_USAGE_PROPERTY_SPLITS).toContainEqual({ event: "analyst-entry-click", propertyName: "angle" });
-    const analystFacts = analystPass.detailSlots.find((s) => s.kind === "facts");
+    const analystFacts = analystHighGateCount.detailSlots.find((s) => s.kind === "facts");
     expect(analystFacts?.kind === "facts" ? analystFacts.rows.find((r) => r.label === "Entry surfaces")?.value : "").toBe(
       "command-palette=40 · floating-hud=290 · mobile-strip=70",
     );
@@ -624,7 +643,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       "open=310 · risks=30 · situation=60",
     );
 
-    // Exposure >= 10% with 0 questions reports missing question telemetry (not "below pass line")
+    // A complete source with zero recorded sends still cannot score adoption.
     const analystZeroQ = evaluateWmAnalystAdoption(
       makeUmamiResult(
         { "analyst-question-sent": 0, "analyst-entry-click": 100, "gate-hit": 500 },
@@ -635,7 +654,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       { period: "2026-W51", now: ANALYST_ADOPTION_FINAL_MS + 1000 },
     );
     expect(analystZeroQ.verdict).toBe("INCONCLUSIVE");
-    expect(analystZeroQ.cause).toContain("0 analyst-question-sent");
+    expect(analystZeroQ.snapshot).toMatchObject({ questionsTotal: 0, distinctPayingAskers: null });
 
     // Incomplete path coverage MUST block PASS/KILL and return INCONCLUSIVE running
     const incompleteAnalystUmami = makeUmamiResult(
@@ -657,9 +676,26 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(analystIncomplete.verdict).toBe("INCONCLUSIVE");
     expect(analystIncomplete.phase).toBe("running");
     expect(analystIncomplete.needsAction).toBe(true);
+    expect(analystIncomplete.snapshot).toMatchObject({ dashboardVisits: null, entryClicksTotal: null });
 
-    // Repeat dock opens (e.g. 50 sessions * 4 opens = 200 entry clicks) MUST NOT inflate
-    // session share to PASS when once-per-session locked gate-hits are only 50/2000 (2.5%)
+    const emptyUmami = makeUmamiResult({}, {}, {
+      "/dashboard": { visits: 0, visitors: 0, pageviews: 0 },
+    });
+    const finalOpts = { period: "2026-12-14", now: ANALYST_ADOPTION_FINAL_MS };
+    const analystEmpty = evaluateWmAnalystAdoption(emptyUmami, subsRes, finalOpts);
+    expect(analystEmpty.verdict).toBe("INCONCLUSIVE");
+    expect(analystEmpty.primaryNumeric).toBeNull();
+    expect(analystEmpty.snapshot).toMatchObject({ dashboardVisits: 0, successfulOpens: null });
+
+    const analystIncompleteSubs = evaluateWmAnalystAdoption(
+      emptyUmami,
+      { ...subsRes, value: { ...subs, truncated: true } },
+      finalOpts,
+    );
+    expect(analystIncompleteSubs.phase).toBe("running");
+    expect(analystIncompleteSubs.snapshot).toMatchObject({ dashboardVisits: 0, activePayingCount: null });
+
+    // Repeat attempts, failed attempts and reloads have no joinable IDs in these totals.
     const analystNoInflation = evaluateWmAnalystAdoption(
       makeUmamiResult(
         { "analyst-question-sent": 20, "analyst-entry-click": 200, "gate-hit": 50 },
@@ -672,11 +708,12 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       subsRes,
       { period: "2026-W51", now: ANALYST_ADOPTION_FINAL_MS + 1000 },
     );
-    expect(analystNoInflation.verdict).toBe("KILL");
+    expect(analystNoInflation.verdict).toBe("INCONCLUSIVE");
     expect(analystNoInflation.phase).toBe("final");
-    expect(analystNoInflation.primaryNumeric).toBeCloseTo(2.5, 1);
+    expect(analystNoInflation.primaryNumeric).toBeNull();
+    expect(analystNoInflation.snapshot).toMatchObject({ entryClicksTotal: 200, successfulOpens: null });
 
-    // Mid-window (day 3 of 14) exposure <= 5.6% MUST stay INCONCLUSIVE (running) — never fire premature KILL alert
+    // The historical readout waits for the full window before requesting a decision.
     const analystMidWindow = evaluateWmAnalystAdoption(
       makeUmamiResult(
         { "analyst-question-sent": 32, "analyst-entry-click": 821, "gate-hit": 1487 },
@@ -761,27 +798,58 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     const activeSubs = await t.query(internal.readouts.ledger.collectActivePayingSubscribersCount, { now });
     expect(activeSubs.activePayingCount).toBe(2);
 
-    // #10455 Bloomberg HLS: PASS (upper < 1%), INCONCLUSIVE (lower < 1% <= upper), KILL (lower >= 1%)
+    // #10455 / #12382 Bloomberg HLS: exact joint count (slot=live-news/bloomberg AND outcome=hls-fatal)
+    // Reproduces #12382 real window where marginals (3,921 bloomberg, 813 hls-fatal) previously forced
+    // Fréchet upper bound 1.20% -> INCONCLUSIVE even though real joint count 312/67,963 = 0.46% < 1.0% PASS.
     const bbgPass = evaluateLiveNewsBloombergHls(
       makeUmamiResult(
-        { "live-video-attempt-failed": 12 },
+        { "live-video-attempt-failed": 24795 },
         {
           "live-video-attempt-failed": {
-            slot: { "live-news/bloomberg": 8, "live-news/sky": 4 },
-            outcome: { "hls-fatal": 7, "video:timeout": 5 },
+            slot: { "live-news/bloomberg": 3921, "live-news/sky": 2100 },
+            outcome: { "hls-fatal": 813, timeout: 5000 },
           },
         },
-        { "/dashboard": { visits: 2000, visitors: 1600, pageviews: 3100 } },
+        { "/dashboard": { visits: 67963, visitors: 48000, pageviews: 110000 } },
+        {},
+        { [BLOOMBERG_HLS_FATAL_JOINT_FILTER_ID]: 312 },
       ),
-      { period: "2026-W49", now },
+      { period: "2026-W50", now },
     );
     expect(bbgPass.verdict).toBe("PASS");
     expect(bbgPass.phase).toBe("final");
+    expect(bbgPass.primaryNumeric).toBeCloseTo((312 / 67963) * 100, 3);
+    expect(bbgPass.primaryValue).toBe("0.46% (312/67,963)");
     expect(bbgPass.nextAction).toContain("#10455");
+    expect(bbgPass.guardrails.find((g) => g.id === "bloomberg_all_failures")?.triggered).toBe(true);
+    const bbgFacts = bbgPass.detailSlots.find((s) => s.kind === "facts");
+    expect(bbgFacts?.kind === "facts" ? bbgFacts.rows[0] : null).toEqual({
+      label: "Bloomberg hls-fatal",
+      value: "0.46% (312 / 67,963 /dashboard visits)",
+    });
 
-    // Ambiguous marginals: 30 bloomberg timeouts + 30 sky hls-fatals = 60 total across 2000 visits
-    // Fréchet bounds: lower = max(0, 30+30-60) = 0 (0%), upper = min(30, 30) = 30 (1.5%) -> INCONCLUSIVE, NOT KILL
-    const bbgAmbiguous = evaluateLiveNewsBloombergHls(
+    // Insufficient /dashboard visits (< 1,000) -> INCONCLUSIVE running, needsAction=false
+    const bbgLowSample = evaluateLiveNewsBloombergHls(
+      makeUmamiResult(
+        { "live-video-attempt-failed": 20 },
+        {
+          "live-video-attempt-failed": {
+            slot: { "live-news/bloomberg": 10 },
+            outcome: { "hls-fatal": 5 },
+          },
+        },
+        { "/dashboard": { visits: 500, visitors: 400, pageviews: 900 } },
+        {},
+        { [BLOOMBERG_HLS_FATAL_JOINT_FILTER_ID]: 2 },
+      ),
+      { period: "2026-W50", now },
+    );
+    expect(bbgLowSample.verdict).toBe("INCONCLUSIVE");
+    expect(bbgLowSample.phase).toBe("running");
+    expect(bbgLowSample.needsAction).toBe(false);
+
+    // Missing joint count MUST fail closed as BROKEN rather than silently treating undefined as 0% PASS
+    const bbgMissingJoint = evaluateLiveNewsBloombergHls(
       makeUmamiResult(
         { "live-video-attempt-failed": 60 },
         {
@@ -792,52 +860,36 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         },
         { "/dashboard": { visits: 2000, visitors: 1600, pageviews: 3100 } },
       ),
-      { period: "2026-W49", now },
+      { period: "2026-W50", now },
     );
-    expect(bbgAmbiguous.verdict).toBe("INCONCLUSIVE");
-    expect(bbgAmbiguous.phase).toBe("running");
-    expect(bbgAmbiguous.needsAction).toBe(true);
+    expect(bbgMissingJoint.verdict).toBe("BROKEN");
+    expect(bbgMissingJoint.needsAction).toBe(true);
 
-    // Drifted live-window marginals (A=20, B=20, total=10) MUST return INCONCLUSIVE, never KILL
-    const bbgDrifted = evaluateLiveNewsBloombergHls(
-      makeUmamiResult(
-        { "live-video-attempt-failed": 10 },
-        {
-          "live-video-attempt-failed": {
-            slot: { "live-news/bloomberg": 20 },
-            outcome: { "hls-fatal": 20 },
-          },
-        },
-        { "/dashboard": { visits: 1500, visitors: 1200, pageviews: 2000 } },
-      ),
-      { period: "2026-W49", now },
-    );
-    expect(bbgDrifted.verdict).toBe("INCONCLUSIVE");
-    expect(bbgDrifted.phase).toBe("running");
-
-    // Incomplete path coverage MUST block PASS/KILL on Bloomberg HLS too
+    // Incomplete coverage (path or event-data pagination cap) MUST block PASS/KILL on Bloomberg HLS
     const incompleteBbgUmami = makeUmamiResult(
-      { "live-video-attempt-failed": 13 },
+      { "live-video-attempt-failed": 50000 },
       {
         "live-video-attempt-failed": {
-          slot: { "live-news/bloomberg": 13 },
-          outcome: { "hls-fatal": 13 },
+          slot: { "live-news/bloomberg": 100 },
+          outcome: { "hls-fatal": 50 },
         },
       },
-      { "/dashboard": { visits: 1200, visitors: 900, pageviews: 2000 } },
+      { "/dashboard": { visits: 10000, visitors: 8000, pageviews: 20000 } },
+      {},
+      { [BLOOMBERG_HLS_FATAL_JOINT_FILTER_ID]: 5 },
     );
     incompleteBbgUmami.coverage = {
       complete: false,
       partial: true,
       truncated: true,
-      notes: ["umami path (2026-12-10) hit 5000-row cap without finding: /dashboard"],
+      notes: ["umami event-data (2026-12-10 live-video-attempt-failed) hit 30000-event cap (total=50000)"],
     };
-    const bbgIncomplete = evaluateLiveNewsBloombergHls(incompleteBbgUmami, { period: "2026-W49", now });
+    const bbgIncomplete = evaluateLiveNewsBloombergHls(incompleteBbgUmami, { period: "2026-W50", now });
     expect(bbgIncomplete.verdict).toBe("INCONCLUSIVE");
     expect(bbgIncomplete.phase).toBe("running");
     expect(bbgIncomplete.needsAction).toBe(true);
 
-    // Proven breach: 150 bloomberg + 120 hls-fatal out of 180 total -> lower bound 90/2000 = 4.5% >= 1% -> KILL
+    // Joint rate >= 1.0% (25/2000 = 1.25%) -> KILL running
     const bbgKill = evaluateLiveNewsBloombergHls(
       makeUmamiResult(
         { "live-video-attempt-failed": 180 },
@@ -848,11 +900,102 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
           },
         },
         { "/dashboard": { visits: 2000, visitors: 1600, pageviews: 3100 } },
+        {},
+        { [BLOOMBERG_HLS_FATAL_JOINT_FILTER_ID]: 25 },
       ),
-      { period: "2026-W49", now },
+      { period: "2026-W50", now },
     );
     expect(bbgKill.verdict).toBe("KILL");
     expect(bbgKill.phase).toBe("running");
+    expect(bbgKill.primaryValue).toBe("1.25% (25/2,000)");
+    expect(bbgKill.primaryNumeric).toBeCloseTo(1.25, 3);
+
+    // End-to-end liveNewsBloombergHlsSpec.evaluate wired through fetchUmamiDailyEvents (/event-data joint scan)
+    expect(liveNewsBloombergHlsSpec.specVersion).toBe(2);
+    const bbgEndToEnd = await liveNewsBloombergHlsSpec.evaluate({
+      now: Date.parse("2026-12-10T02:00:00Z"),
+      date: "2026-12-10",
+      period: "2026-W50",
+      budgetMs: 30_000,
+      env: { UMAMI_API_USERNAME: "u", UMAMI_API_PASSWORD: "p" },
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        }
+        if (url.includes("/metrics/expanded?type=path")) {
+          return new Response(
+            JSON.stringify([{ name: "/dashboard", visits: 1000, visitors: 800, pageviews: "1500" }]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/metrics?")) {
+          // 1 slice per day across 8 UTC slices -> 8,000 /dashboard visits total; emit events only on first slice
+          const isFirstSlice = url.includes(`startAt=${Date.parse("2026-12-03T02:00:00Z")}`);
+          return new Response(
+            JSON.stringify(isFirstSlice ? [{ x: "live-video-attempt-failed", y: 3 }] : []),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/event-data/values") && url.includes("propertyName=slot")) {
+          return new Response(
+            JSON.stringify([
+              { value: "live-news/bloomberg", total: 2 },
+              { value: "live-news/sky", total: 1 },
+            ]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/event-data/values") && url.includes("propertyName=outcome")) {
+          return new Response(
+            JSON.stringify([
+              { value: "hls-fatal", total: 2 },
+              { value: "timeout", total: 1 },
+            ]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/event-data?")) {
+          return new Response(
+            JSON.stringify({
+              count: 3,
+              page: 1,
+              pageSize: 2000,
+              data: [
+                {
+                  eventId: "e1",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+                {
+                  eventId: "e2",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "timeout", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+                {
+                  eventId: "e3",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/sky", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      },
+    });
+    expect(bbgEndToEnd.verdict).toBe("PASS");
+    expect(bbgEndToEnd.phase).toBe("final");
+    expect(bbgEndToEnd.primaryValue).toBe("0.01% (1/8,000)");
   });
 
   test("fetchUmamiDailyEvents supports propertySplits and exactPaths including string pageviews from metrics/expanded", async () => {
@@ -906,6 +1049,508 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       visitors: 900,
       pageviews: 5002,
     });
+  });
+
+  test("fetchUmamiDailyEvents counts jointPropertyFilters across paginated /event-data with eventId dedup and truncation coverage", async () => {
+    const startMs = Date.parse("2026-12-01T00:00:00Z");
+    const day2Ms = startMs + DAY_MS;
+    const endMs = startMs + 2 * DAY_MS;
+    const requestedUrls: string[] = [];
+
+    const res = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: endMs,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        {
+          id: "bloomberg_hls_fatal",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", outcome: "hls-fatal" },
+        },
+        {
+          id: "bloomberg_code_150",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", code: "150" },
+        },
+      ],
+      username: "u",
+      password: "p",
+      now: endMs,
+      fetchImpl: async (url) => {
+        requestedUrls.push(url);
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        }
+        if (url.includes("/metrics?")) {
+          // Day 1 has 4 events; Day 2 has 0 events (must skip /event-data on Day 2)
+          const count = url.includes(`startAt=${startMs}`) ? 4 : 0;
+          return new Response(
+            JSON.stringify(count > 0 ? [{ x: "live-video-attempt-failed", y: count }] : []),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/event-data?")) {
+          if (url.includes("page=1")) {
+            // Simulate server enforcing pageSize=2 across 4 events
+            return new Response(
+              JSON.stringify({
+                count: 4,
+                page: 1,
+                pageSize: 2,
+                data: [
+                  {
+                    eventId: "ev-1",
+                    eventName: "live-video-attempt-failed",
+                    eventProperties: [
+                      { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                      { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                    ],
+                  },
+                  {
+                    // Same slot, different outcome -> must NOT match bloomberg_hls_fatal; numeric code=150 matches bloomberg_code_150
+                    eventId: "ev-2",
+                    eventName: "live-video-attempt-failed",
+                    eventProperties: [
+                      { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                      { dataKey: "outcome", stringValue: "timeout", numberValue: null, dateValue: null, dataType: 1 },
+                      { dataKey: "code", stringValue: "150.0000", numberValue: null, dateValue: null, dataType: 2 },
+                    ],
+                  },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          // Page 2 repeats ev-1 (live DESC offset drift), includes an unrelated eventName item (must skip), plus ev-3 & ev-4
+          return new Response(
+            JSON.stringify({
+              count: 4,
+              page: 2,
+              pageSize: 2,
+              data: [
+                {
+                  eventId: "ev-1",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+                {
+                  eventId: "ev-other",
+                  eventName: "other-event",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+                {
+                  eventId: "ev-3",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/sky", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+                {
+                  eventId: "ev-4",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      },
+    });
+
+    expect(res.error).toBeNull();
+    expect(res.coverage.complete).toBe(true);
+    expect(res.coverage.truncated).toBe(false);
+    // ev-1 (deduped) + ev-4 = 2 joint matches (NOT 3 from duplicate ev-1, NOT 3 from ev-3 sky hls-fatal)
+    expect(res.value?.totalsByJointFilter).toEqual({
+      bloomberg_hls_fatal: 2,
+      bloomberg_code_150: 1,
+    });
+    expect(res.value?.days[0]?.byJointFilter).toEqual({
+      bloomberg_hls_fatal: 2,
+      bloomberg_code_150: 1,
+    });
+    expect(res.value?.days[1]?.byJointFilter).toEqual({
+      bloomberg_hls_fatal: 0,
+      bloomberg_code_150: 0,
+    });
+    // Two joint filters on the same event share a single paginated scan on day 1 (2 pages) and skip day 2 (0 count)
+    const eventDataUrls = requestedUrls.filter((u) => u.includes("/event-data?"));
+    expect(eventDataUrls).toHaveLength(2);
+    expect(eventDataUrls.some((u) => u.includes(`startAt=${day2Ms}`))).toBe(false);
+
+    // Truncation: when total count exceeds MAX_EVENT_DATA_PAGES * effectivePageSize, coverage becomes incomplete/truncated
+    const truncRes = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        {
+          id: "bloomberg_hls_fatal",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", outcome: "hls-fatal" },
+        },
+      ],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        }
+        if (url.includes("/metrics?")) {
+          return new Response(JSON.stringify([{ x: "live-video-attempt-failed", y: 50000 }]), { status: 200 });
+        }
+        if (url.includes("/event-data?")) {
+          const pageMatch = url.match(/page=(\d+)/);
+          const page = pageMatch ? Number(pageMatch[1]) : 1;
+          return new Response(
+            JSON.stringify({
+              count: 50000,
+              page,
+              pageSize: 2,
+              data: [
+                {
+                  eventId: `ev-${page}-a`,
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      },
+    });
+    expect(truncRes.error).toBeNull();
+    expect(truncRes.coverage.complete).toBe(false);
+    expect(truncRes.coverage.partial).toBe(true);
+    expect(truncRes.coverage.truncated).toBe(true);
+    expect(truncRes.coverage.notes.some((n) => n.includes("event-data"))).toBe(true);
+
+    // Malformed /event-data shape fails closed with unexpected_shape
+    const badShapeRes = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        {
+          id: "bloomberg_hls_fatal",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", outcome: "hls-fatal" },
+        },
+      ],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        }
+        if (url.includes("/metrics?")) {
+          return new Response(JSON.stringify([{ x: "live-video-attempt-failed", y: 3 }]), { status: 200 });
+        }
+        if (url.includes("/event-data?")) {
+          return new Response(JSON.stringify({ count: 3, data: "not-an-array" }), { status: 200 });
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      },
+    });
+    expect(badShapeRes.value).toBeNull();
+    expect(badShapeRes.error?.code).toBe("unexpected_shape");
+
+    // Empty page 1 when count > 0 MUST mark coverage incomplete/truncated (never break on page*pageSize >= count)
+    const emptyPage1Res = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        {
+          id: "bloomberg_hls_fatal",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", outcome: "hls-fatal" },
+        },
+      ],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        if (url.includes("/metrics?")) {
+          return new Response(JSON.stringify([{ x: "live-video-attempt-failed", y: 10 }]), { status: 200 });
+        }
+        return new Response(JSON.stringify({ count: 10, page: 1, pageSize: 2000, data: [] }), { status: 200 });
+      },
+    });
+    expect(emptyPage1Res.error).toBeNull();
+    expect(emptyPage1Res.coverage.complete).toBe(false);
+    expect(emptyPage1Res.coverage.truncated).toBe(true);
+    expect(emptyPage1Res.coverage.notes.some((n) => n.includes("returned empty page 1"))).toBe(true);
+
+    // Non-empty rows returned with count=0 (count/data race on live slice) MUST mark coverage incomplete/truncated
+    const zeroCountWithRowsRes = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        {
+          id: "bloomberg_hls_fatal",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", outcome: "hls-fatal" },
+        },
+      ],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        if (url.includes("/metrics?")) {
+          return new Response(JSON.stringify([{ x: "live-video-attempt-failed", y: 1 }]), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            count: 0,
+            page: 1,
+            pageSize: 2000,
+            data: [
+              {
+                eventId: "race-1",
+                eventName: "live-video-attempt-failed",
+                eventProperties: [
+                  { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                  { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    });
+    expect(zeroCountWithRowsRes.error).toBeNull();
+    expect(zeroCountWithRowsRes.coverage.complete).toBe(false);
+    expect(zeroCountWithRowsRes.coverage.truncated).toBe(true);
+    expect(zeroCountWithRowsRes.coverage.notes.some((n) => n.includes("returned 1 rows with count=0"))).toBe(true);
+
+    // Short page without pageSize (or echoing pageSize=2000) advances by actual rows read, and repeated page fails closed
+    let shortPageCalls = 0;
+    const shortPageRes = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        {
+          id: "bloomberg_hls_fatal",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", outcome: "hls-fatal" },
+        },
+      ],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        if (url.includes("/metrics?")) {
+          return new Response(JSON.stringify([{ x: "live-video-attempt-failed", y: 2 }]), { status: 200 });
+        }
+        shortPageCalls++;
+        // Server omits pageSize and returns only 1 row per page for count=2
+        return new Response(
+          JSON.stringify({
+            count: 2,
+            page: shortPageCalls,
+            data: [
+              {
+                eventId: `short-${shortPageCalls}`,
+                eventName: "live-video-attempt-failed",
+                eventProperties: [
+                  { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                  { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    });
+    expect(shortPageRes.error).toBeNull();
+    expect(shortPageRes.coverage.complete).toBe(true);
+    expect(shortPageRes.value?.totalsByJointFilter?.bloomberg_hls_fatal).toBe(2);
+    expect(shortPageCalls).toBe(2);
+
+    // Non-advancing page (server repeats page 1 eventIds on page 2) marks truncated instead of exiting complete
+    const repeatedPageRes = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        {
+          id: "bloomberg_hls_fatal",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", outcome: "hls-fatal" },
+        },
+      ],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        if (url.includes("/metrics?")) {
+          return new Response(JSON.stringify([{ x: "live-video-attempt-failed", y: 4 }]), { status: 200 });
+        }
+        const page = Number(url.match(/page=(\d+)/)?.[1] ?? "1");
+        return new Response(
+          JSON.stringify({
+            count: 4,
+            page,
+            data: [
+              {
+                eventId: "stuck-1",
+                eventName: "live-video-attempt-failed",
+                eventProperties: [
+                  { dataKey: "slot", stringValue: "live-news/bloomberg", numberValue: null, dateValue: null, dataType: 1 },
+                  { dataKey: "outcome", stringValue: "hls-fatal", numberValue: null, dateValue: null, dataType: 1 },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    });
+    expect(repeatedPageRes.error).toBeNull();
+    expect(repeatedPageRes.coverage.complete).toBe(false);
+    expect(repeatedPageRes.coverage.truncated).toBe(true);
+    expect(repeatedPageRes.coverage.notes.some((n) => n.includes("yielded 0 new events"))).toBe(true);
+
+    // Partly overlapping final page (live insert shifts page offsets so rowsRead >= count while unique seen < count)
+    // MUST mark coverage incomplete/truncated so an unread event cannot produce a false final PASS
+    const overlapDriftRes = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        {
+          id: "bloomberg_hls_fatal",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", outcome: "hls-fatal" },
+        },
+      ],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        if (url.includes("/metrics?")) {
+          return new Response(JSON.stringify([{ x: "live-video-attempt-failed", y: 3 }]), { status: 200 });
+        }
+        if (url.includes("page=1")) {
+          return new Response(
+            JSON.stringify({
+              count: 3,
+              page: 1,
+              pageSize: 2,
+              data: [
+                {
+                  eventId: "ev-A",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/sky", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "timeout", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+                {
+                  eventId: "ev-B",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/sky", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "timeout", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        // New event ev-X arrives at front; page 2 returns [ev-B (dup), ev-C] with count=4 (4 rows read, only 3 unique)
+        return new Response(
+          JSON.stringify({
+            count: 4,
+            page: 2,
+            pageSize: 2,
+            data: [
+              {
+                eventId: "ev-B",
+                eventName: "live-video-attempt-failed",
+                eventProperties: [
+                  { dataKey: "slot", stringValue: "live-news/sky", numberValue: null, dateValue: null, dataType: 1 },
+                  { dataKey: "outcome", stringValue: "timeout", numberValue: null, dateValue: null, dataType: 1 },
+                ],
+              },
+              {
+                eventId: "ev-C",
+                eventName: "live-video-attempt-failed",
+                eventProperties: [
+                  { dataKey: "slot", stringValue: "live-news/sky", numberValue: null, dateValue: null, dataType: 1 },
+                  { dataKey: "outcome", stringValue: "timeout", numberValue: null, dateValue: null, dataType: 1 },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    });
+    expect(overlapDriftRes.error).toBeNull();
+    expect(overlapDriftRes.coverage.complete).toBe(false);
+    expect(overlapDriftRes.coverage.truncated).toBe(true);
+    expect(overlapDriftRes.coverage.notes.some((n) => n.includes("saw 3 unique events across 4 rows"))).toBe(true);
+
+    // Invalid jointPropertyFilters (duplicate id or empty match) fails closed with invalid_filter
+    const dupFilterRes = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        { id: "dup", event: "live-video-attempt-failed", match: { slot: "a" } },
+        { id: "dup", event: "live-video-attempt-failed", match: { slot: "b" } },
+      ],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async () => new Response(JSON.stringify({ token: "tok" }), { status: 200 }),
+    });
+    expect(dupFilterRes.value).toBeNull();
+    expect(dupFilterRes.error?.code).toBe("invalid_filter");
+
+    const emptyMatchRes = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [{ id: "empty", event: "live-video-attempt-failed", match: {} }],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async () => new Response(JSON.stringify({ token: "tok" }), { status: 200 }),
+    });
+    expect(emptyMatchRes.value).toBeNull();
+    expect(emptyMatchRes.error?.code).toBe("invalid_filter");
   });
 
   test("fetchUmamiDailyEvents preserves chronological day order and bounded concurrency across multi-day slices", async () => {
@@ -1070,6 +1715,10 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         {
           sessions: 24,
           accounts: 20,
+          proMonthly: { accounts: 11, attempted: 6, paid: 5 },
+          proAnnual: { accounts: 2, attempted: 2, paid: 2 },
+          apiStarterMonthly: { accounts: 7, attempted: 1, paid: 0 },
+          attemptedSessions: 10, attemptedAccounts: 9, succeededSessions: 7, succeededAccounts: 7,
           signedInSessions: 22,
           signedInAccounts: 18,
           truncated: false,
@@ -1082,7 +1731,8 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     // 1. Healthy 24h window: 0 unavailable errors, active sessions -> PASS
     const healthy = evaluateCheckoutAvailability(
       makeUmamiResult(
-        { "checkout-start": 40, "checkout-unavailable": 0 },
+        { "checkout-start": 40, "checkout-unavailable": 0, "checkout-handoff": 20,
+          "checkout-hosted-return": 8, "checkout-cancel-return": 3 },
         {
           "checkout-start": { surface: { "pro-page": 25, dashboard: 15 } },
         },
@@ -1093,6 +1743,10 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(healthy.verdict).toBe("PASS");
     expect(healthy.needsAction).toBe(false);
     expect(healthy.primaryNumeric).toBe(0);
+    expect(healthy.snapshot).toMatchObject({
+      proAnnual: { accounts: 2, attempted: 2, paid: 2 },
+      handoffs: 20, hostedReturns: 8, cancelReturns: 3, attemptedAccounts: 9, succeededAccounts: 7,
+    });
     expect(healthy.immediateAlerts).toHaveLength(0);
     expect(healthy.guardrails.every((g) => !g.triggered)).toBe(true);
 

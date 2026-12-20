@@ -8,7 +8,7 @@
  *   D1  45 minutes after the last checkout session, if still unpaid: the plan
  *       they chose, its price, and a button that reopens checkout for it.
  *   D2  24 hours after D1 was sent, if still unpaid: one follow-up that
- *       leads with the annual plan. Then the episode is over.
+ *       offers annual billing or resumes the chosen monthly plan.
  *
  * Episode: a user's checkout sessions within 24 hours of each other. It is
  * keyed by the time of its first session (`episodeAt`), which is fixed once
@@ -68,6 +68,7 @@ import { findEmailSuppression } from "../emailSuppressions";
 import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubscribe";
 import { blackFridayStampedSince } from "../lib/blackFridayQuietWindow";
 import { liveMemberAccount } from "../lib/enterpriseAccounts";
+import { userIdToShard } from "../lib/shards";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { buildCheckoutRecoveryEmail, type RecoveryPlan } from "./checkoutRecoveryEmailCopy";
 import {
@@ -161,8 +162,7 @@ type RecoveryReady = {
   offeredPlanKey: string;
   productId: string;
   email: string;
-  /** Latest charge in the episode failed or stalled on 3DS / bank verification. */
-  authFailure: boolean;
+  paymentState: "no_payment" | "failed" | "authentication" | "cancelled";
 };
 type RecoveryVerdict = RecoveryReady | { ok: false; reason: RecoverySkipReason };
 
@@ -239,7 +239,7 @@ export function isAuthFailurePayment(
 
 type PaymentGateResult =
   | { skip: RecoverySkipReason }
-  | { skip: null; authFailure: boolean };
+  | { skip: null; paymentState: RecoveryReady["paymentState"] };
 
 /** What happened to the user's charges since the episode began. */
 async function paymentGate(
@@ -297,7 +297,13 @@ async function paymentGate(
       payment.occurredAt <= episodeEndAt &&
       (payment.planKey === undefined || payment.planKey === chosenPlanKey),
   );
-  return { skip: null, authFailure: isAuthFailurePayment(latestEpisodePayment) };
+  if (latestEpisodePayment?.status === "cancelled") return { skip: null, paymentState: "cancelled" };
+  return {
+    skip: null,
+    paymentState: isAuthFailurePayment(latestEpisodePayment)
+      ? "authentication"
+      : latestEpisodePayment ? "failed" : "no_payment",
+  };
 }
 
 async function hasPaidAccess(ctx: QueryCtx | MutationCtx, userId: string, now: number): Promise<boolean> {
@@ -410,7 +416,6 @@ async function evaluateRecovery(
 
   const chosen = resumableEntry(chosenProductId);
   if (!chosen) return skip("unsupported_product");
-  const offered = step === "d2" ? annualPlanFor(chosen) : chosen;
 
   const payment = await paymentGate(ctx, userId, episodeAt, step, chosen.planKey);
   if (payment.skip) return skip(payment.skip);
@@ -431,6 +436,10 @@ async function evaluateRecovery(
   // Marketing mail: every suppression reason blocks it, unsubscribes included.
   if (await findEmailSuppression(ctx, email)) return skip("suppressed");
 
+  const resumeMonthly = step === "d2" && chosen.planKey === "pro_monthly" &&
+    userIdToShard(`checkout-recovery-d2:${userId}`) % 2 === 1;
+  const offered = step === "d2" && !resumeMonthly ? annualPlanFor(chosen) : chosen;
+
   return {
     ok: true,
     userId,
@@ -440,7 +449,7 @@ async function evaluateRecovery(
     offeredPlanKey: offered.planKey,
     productId: offered.dodoProductId!,
     email,
-    authFailure: payment.authFailure,
+    paymentState: payment.paymentState,
   };
 }
 
@@ -705,6 +714,7 @@ const payloadValidator = v.object({
   authFailure: v.optional(v.boolean()),
 });
 type StoredPayload = {
+  productId: string;
   to: string;
   subject: string;
   html: string;
@@ -744,9 +754,10 @@ export const storeCheckoutRecoveryPayload = internalMutation({
     if (!claim) return null;
     if (claim.payload) {
       // A claim stored while the owner notice existed also carries planName,
-      // price and ctaUrl. Nothing reads them; hand back only the email.
+      // price and ctaUrl. Report the product frozen with the email on retries.
       const { to, subject, html, text, unsubscribeUrl, authFailure } = claim.payload;
       return {
+        productId: claim.productId,
         to,
         subject,
         html,
@@ -756,7 +767,7 @@ export const storeCheckoutRecoveryPayload = internalMutation({
       };
     }
     await ctx.db.patch(claim._id, { payload: args.payload, productId: args.productId });
-    return args.payload;
+    return { ...args.payload, productId: args.productId };
   },
 });
 
@@ -884,7 +895,7 @@ export const sendCheckoutRecoveryEmail = internalAction({
       offered: recoveryPlan(ready.offeredPlanKey, now),
       ctaUrl: resumeUrl(ready.productId, ready.step),
       unsubscribeUrl,
-      authFailure: ready.authFailure,
+      authFailure: ready.paymentState === "authentication",
     });
     const payload = await ctx.runMutation(internal.payments.checkoutRecoveryEmails.storeCheckoutRecoveryPayload, {
       ...args,
@@ -895,7 +906,7 @@ export const sendCheckoutRecoveryEmail = internalAction({
         html: built.html,
         text: built.text,
         unsubscribeUrl,
-        authFailure: ready.authFailure,
+        authFailure: ready.paymentState === "authentication",
       },
     });
     if (!payload) return drop("no_claim");
@@ -951,7 +962,7 @@ export const sendCheckoutRecoveryEmail = internalAction({
       JSON.stringify({
         event: "checkout_recovery_sent",
         ...args,
-        planKey: ready.offeredPlanKey,
+        planKey: resumableEntry(payload.productId)?.planKey,
         // Pre-PR stored claims had no `authFailure` field and always held standard wording.
         authFailure: payload.authFailure ?? false,
       }),
@@ -985,6 +996,8 @@ type PreviewRow = {
    * `projected`: no D1 was sent (a dry run), judged as if one had been.
    */
   d2Basis?: "sent_d1" | "projected";
+  d2Payment?: RecoveryReady["paymentState"];
+  d2Offer?: string;
 };
 
 /**
@@ -1043,8 +1056,9 @@ export const previewCheckoutRecovery = internalQuery({
       // `already_handled` or `episode_cap` without cancelling the follow-up.
       const sent = await latestSentD1(ctx, userId);
       const sentAt = sent?.sentAt;
+      let second: RecoveryVerdict | undefined;
       if (sent && sentAt !== undefined && now - sentAt <= CHECKOUT_RECOVERY_D2_MAX_AGE_MS) {
-        const second = await evaluateRecovery(ctx, {
+        second = await evaluateRecovery(ctx, {
           userId,
           step: "d2",
           now,
@@ -1059,7 +1073,7 @@ export const previewCheckoutRecovery = internalQuery({
         row.d2 = waiting ? "waiting" : second.ok ? "would_send" : second.reason;
         row.d2Basis = "sent_d1";
       } else if (first.ok && now - first.episodeAt >= CHECKOUT_RECOVERY_D2_DELAY_MS) {
-        const second = await evaluateRecovery(ctx, {
+        second = await evaluateRecovery(ctx, {
           userId,
           step: "d2",
           now,
@@ -1069,6 +1083,10 @@ export const previewCheckoutRecovery = internalQuery({
         count(d2Projected, second);
         row.d2 = second.ok ? "would_send" : second.reason;
         row.d2Basis = "projected";
+      }
+      if (second?.ok) {
+        row.d2Payment = second.paymentState;
+        row.d2Offer = second.offeredPlanKey;
       }
       rows.push(row);
     }

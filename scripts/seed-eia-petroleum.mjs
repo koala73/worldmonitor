@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
 
-import { loadEnvFile, runSeed } from './_seed-utils.mjs';
+import { loadEnvFile, runSeed, EIA_USER_AGENT } from './_seed-utils.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -77,7 +77,7 @@ async function fetchOne(key, seriesId, apiKey) {
   const url = `https://api.eia.gov/v2/seriesid/${seriesId}?api_key=${apiKey}&num=2`;
   try {
     const resp = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', 'User-Agent': EIA_USER_AGENT },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!resp.ok) {

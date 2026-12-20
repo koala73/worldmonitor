@@ -57,6 +57,7 @@ const ALERT_REFERRER_PARAMS = new Set([
   'utm_campaign=slack',
   'utm_campaign=discord',
   'utm_campaign=teams',
+  'utm_campaign=notion',
   'utm_campaign=web_push',
 ]);
 const RATE_LIMIT_SCOPE = 'notification-suppressions';

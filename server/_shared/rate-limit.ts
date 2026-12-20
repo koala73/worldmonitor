@@ -6,7 +6,7 @@ import { getClientIp, getClientRateLimitKey, hasUnprovenCloudflareClientIp, UNKN
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../api/_sentry-edge.js';
 // @ts-expect-error — JS module, no declaration file
-import { durationToSeconds, limitWithFallback, resetRateLimitFallbackForTest } from '../../api/_rate-limit-fallback.js';
+import { durationToSeconds, formatRateLimitErrorCause, limitWithFallback, resetRateLimitFallbackForTest } from '../../api/_rate-limit-fallback.js';
 
 // Client-IP derivation lives in the dependency-free client-ip.ts (#5231) so
 // seeder-reachable modules (usage.ts) can use it without pulling this file's
@@ -186,7 +186,12 @@ export function reportRateLimitDegraded(
   surface: 'api' | 'server' = 'server',
 ): void {
   const msg = err instanceof Error ? err.message : String(err);
-  console.error(`[rate-limit] redis-error stage=${stage} msg=${msg}`);
+  const cause = formatRateLimitErrorCause(err);
+  console.error(
+    cause
+      ? `[rate-limit] redis-error stage=${stage} msg=${msg} cause=${cause}`
+      : `[rate-limit] redis-error stage=${stage} msg=${msg}`,
+  );
   // Keep every occurrence in provider logs, but emit at most one Sentry event
   // per limiter stage per minute from this isolate. A Redis outage otherwise
   // turns every fail-closed request into another identical ingestion event.
@@ -748,6 +753,9 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   '/api/intelligence/v1/search-intel-history': { limit: 30, window: '60 s' },
   '/api/intelligence/v1/get-similar-events': { limit: 30, window: '60 s' },
   '/api/intelligence/v1/get-intel-timeline': { limit: 120, window: '60 s' },
+  '/api/incidents/v1/list-incidents': { limit: 120, window: '60 s' },
+  '/api/incidents/v1/list-incident-changes': { limit: 120, window: '60 s' },
+  '/api/incidents/v1/get-incident-coverage': { limit: 120, window: '60 s' },
   '/api/intelligence/v1/get-country-history': { limit: 60, window: '60 s' },
   // Batch humanitarian-summary fans out to the external HAPI (humdata) provider
   // on cache miss — up to 25 countries per request, 5 concurrent upstream
@@ -1269,6 +1277,7 @@ export const STANDALONE_ROUTES_WITHOUT_CALLER_ADMISSION: Record<string, Standalo
   'api/download.js': { reason: 'CDN-cached release redirect; a cache bypass costs one Redis GET on a fixed key, and GitHub is called only when that key is empty.' },
   'api/version.js': { reason: 'CDN-cached release version; a cache bypass costs one Redis GET on a fixed key, and GitHub is called only when that key is empty.' },
   'api/gpsjam.js': { reason: 'CDN-cached seeded data; a cache bypass costs one Redis GET on a fixed key.' },
+  'api/dashboard-shell.ts': { reason: 'CDN-cached dashboard page; a cache bypass costs one Redis GET on a fixed key and one fetch of a static file.' },
   'api/open-data-chokepoints.js': { reason: 'CDN-cached seeded data; dates are bounded, so a cache bypass costs one Redis GET on a bounded key set.' },
   'api/supply-chain/hormuz-tracker.js': { reason: 'CDN-cached seeded data; a cache bypass costs one Redis GET on a fixed key.' },
   'api/miit-news.js': { reason: 'CDN-cached feed; a cache bypass costs one Redis GET on a fixed key, and MIIT is fetched only when that key is empty.' },
@@ -1418,7 +1427,7 @@ function getScopedRatelimit(scope: string, limit: number, window: Duration): Rat
   if (!url || !token) return null;
 
   const rl = new Ratelimit({
-    redis: new Redis(upstashRedisOptions(url, token)),
+    redis: new Redis(upstashRedisOptions(url, token, { timeoutMs: ENDPOINT_REDIS_ABORT_TIMEOUT_MS })),
     limiter: Ratelimit.slidingWindow(limit, window),
     prefix: 'rl:scope',
     analytics: false,

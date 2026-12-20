@@ -143,7 +143,6 @@ export const AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES = [
   '/ask',
   '/blog',
   '/changelog',
-  '/chatgpt',
   '/chokepoints',
   '/compare',
   '/contact',
@@ -266,6 +265,8 @@ export function prefersAgentNotFound(acceptHeader: string | null | undefined): b
 export function isKnownPublicPagePath(path: string): boolean {
   const normalized = normalizePath(path);
   if (normalized === '/') return true;
+  // Plugin shortcuts redirect only the exact path, with or without a trailing slash.
+  if (normalized === '/claude' || normalized === '/chatgpt') return true;
   if (normalized.startsWith('/api/') || normalized === '/api') return true;
   return AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES.some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
@@ -354,6 +355,7 @@ export function buildHumanNotFoundHtml(path?: string): string {
     '    @media (max-width: 420px) { nav { gap: 0 11px; font-size: 13px; } }',
     '    @media (prefers-reduced-motion: reduce) { .card { transition: none; } }',
     '  </style>',
+    '  <script async nonce="wm-static-bootstrap" src="/tools/first-touch.js"></script>',
     '</head>',
     '<body>',
     '  <header>',

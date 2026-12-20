@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package worldmonitor.incidents.v1;
+
+import "buf/validate/validate.proto";
+import "sebuf/http/annotations.proto";
+import "worldmonitor/incidents/v1/incident.proto";
+
+// GetIncidentCoverageRequest requests country-level and class-level source health,
+// usable observation freshness, lag, missing intervals, and active outages.
+message GetIncidentCoverageRequest {
+  // Restrict coverage evaluation to EU-27 member states (intersects with countries when both are provided).
+  bool eu_only = 1 [(sebuf.http.query) = {name: "eu_only"}];
+
+  // ISO 3166-1 alpha-2 country codes to evaluate coverage for (defaults to EU-27 when omitted).
+  repeated string countries = 2 [
+    (sebuf.http.query) = {name: "countries"},
+    (buf.validate.field).repeated.max_items = 50
+  ];
+
+  // Incident classes to scope per-class source coverage evaluation.
+  repeated string categories = 3 [
+    (sebuf.http.query) = {name: "categories"},
+    (buf.validate.field).repeated.max_items = 16
+  ];
+}
+
+// GetIncidentCoverageResponse exposes compact summary plus per-country breakdown.
+message GetIncidentCoverageResponse {
+  IncidentCoverageSummary summary = 1;
+  repeated CountryIncidentCoverage countries = 2;
+  int64 generated_at = 3 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  bool upstream_unavailable = 4;
+}

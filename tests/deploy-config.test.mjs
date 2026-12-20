@@ -1974,13 +1974,13 @@ describe('welcome landing page routing', () => {
   });
 
   it('redirects bare corpus roots to canonical generated pages', () => {
-    const changelog = vercelConfig.redirects.find((r) => r.source === '/changelog');
-    assert.ok(changelog, 'expected a redirect for /changelog');
+    const changelog = vercelConfig.redirects.find((r) => r.source === '/changelog' && !r.has);
+    assert.ok(changelog, 'expected a host-agnostic redirect for /changelog');
     assert.equal(changelog.destination, '/reference/changelog/');
     assert.equal(changelog.permanent, true);
 
-    const reference = vercelConfig.redirects.find((r) => r.source === '/reference');
-    assert.ok(reference, 'expected a redirect for /reference');
+    const reference = vercelConfig.redirects.find((r) => r.source === '/reference' && !r.has);
+    assert.ok(reference, 'expected a host-agnostic redirect for /reference');
     assert.equal(reference.destination, '/reference/changelog/');
     assert.equal(reference.permanent, false);
   });
@@ -2024,18 +2024,22 @@ describe('welcome landing page routing', () => {
     }
   });
 
-  it('sends /chatgpt to the ChatGPT plugin listing with a temporary redirect', () => {
-    const listing = 'https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba';
-    for (const host of ['www.worldmonitor.app', 'worldmonitor.app']) {
-      for (const path of ['/chatgpt', '/chatgpt/']) {
-        const redirect = firstRedirectFor({ host, path });
-        assert.ok(redirect, `expected a redirect for ${host}${path}`);
-        assert.equal(redirect.destination, listing);
-        // Temporary: OpenAI assigns the listing ID, so a cached 308 would outlive a re-listing.
-        assert.equal(redirect.permanent, false);
+  for (const [shortcut, listing] of [
+    ['/chatgpt', 'https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba'],
+    ['/claude', 'https://claude.ai/customize/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory?via=directory'],
+  ]) {
+    it(`sends ${shortcut} to the plugin listing with a temporary redirect`, () => {
+      for (const host of ['www.worldmonitor.app', 'worldmonitor.app']) {
+        for (const path of [shortcut, `${shortcut}/`]) {
+          const redirect = firstRedirectFor({ host, path });
+          assert.ok(redirect, `expected a redirect for ${host}${path}`);
+          assert.equal(redirect.destination, listing);
+          // A cached 308 would outlive a change to the directory listing ID.
+          assert.equal(redirect.permanent, false);
+        }
       }
-    }
-  });
+    });
+  }
 
   it('redirects bare /docs to the docs home permanently, with or without a trailing slash', () => {
     for (const source of ['/docs', '/docs/']) {
@@ -5697,8 +5701,8 @@ describe('docs host scoping — Mintlify proxy is www-only (#5345)', () => {
 });
 
 describe('OAuth callback and widget sandbox headers', () => {
-  it('Slack and Discord callbacks cannot be framed and allow no base, form or object targets', () => {
-    for (const source of ['/api/slack/oauth/callback', '/api/discord/oauth/callback']) {
+  it('Slack, Discord and Notion callbacks cannot be framed and allow no base, form or object targets', () => {
+    for (const source of ['/api/slack/oauth/callback', '/api/discord/oauth/callback', '/api/notion/oauth/callback']) {
       const csp = getHeaderValueForSource(source, 'Content-Security-Policy') ?? '';
       for (const directive of ["frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'", "object-src 'none'"]) {
         assert.ok(csp.includes(directive), `${source} CSP must include ${directive}`);
@@ -6030,6 +6034,9 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
     'use-cases',
     'reference',
     'sources',
+    'accuracy',
+    'monitor-the-situation',
+    'changelog',
   ];
 
   it('keeps the docs host regex as the single shared-content host list', () => {
@@ -6042,10 +6049,11 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
   });
 
   for (const prefix of SHARED_WWW_PREFIXES) {
+    const canonicalPrefix = prefix === 'changelog' ? 'reference/changelog' : prefix;
     it(`308s variant/api /${prefix}/* to www (#6833)`, () => {
       const redirect = hostRedirect(`/${prefix}/:match(.*)`, 'tech');
       assert.ok(redirect, `expected a host-conditioned 308 for /${prefix}/:match(.*)`);
-      assert.equal(redirect.destination, `https://www.worldmonitor.app/${prefix}/:match`);
+      assert.equal(redirect.destination, `https://www.worldmonitor.app/${canonicalPrefix}/:match`);
       assert.equal(redirect.permanent, true);
       const hostValue = (redirect.has ?? []).find((h) => h.type === 'host')?.value;
       assert.equal(
@@ -6064,6 +6072,7 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
   // crawlable URLs across five subdomains, held together only by the canonical
   // tag the pages happen to carry. Assert the canonical form explicitly.
   for (const prefix of SHARED_WWW_PREFIXES) {
+    const canonicalPrefix = prefix === 'changelog' ? 'reference/changelog' : prefix;
     it(`308s the trailing-slash form of /${prefix}/ off variant hosts (#7530)`, () => {
       // Bare `/reference/` is claimed earlier by the host-agnostic hop to
       // /reference/changelog/, which the shared-content 308 then hands to www.
@@ -6075,9 +6084,20 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
         assert.ok(redirect, `${path} must 308 off tech.worldmonitor.app, not serve a duplicate 200`);
         assert.equal(
           redirect.destination,
-          `https://www.worldmonitor.app/${prefix}/:match`,
+          `https://www.worldmonitor.app/${canonicalPrefix}/:match`,
           `${path} must land on the www canonical`,
         );
+      }
+
+      if (prefix !== 'reference') {
+        const bareRedirect = firstRedirectFor({ host: 'tech.worldmonitor.app', path: `/${prefix}` });
+        assert.ok(bareRedirect, `/${prefix} must 308 directly off tech.worldmonitor.app`);
+        assert.equal(
+          bareRedirect.destination,
+          `https://www.worldmonitor.app/${canonicalPrefix}/`,
+          `/${prefix} must reach the www canonical in a single 308 hop`,
+        );
+        assert.equal(bareRedirect.permanent, true);
       }
 
       // The BARE form is the gap this guard missed on its first pass. Because
@@ -6111,6 +6131,34 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
       assert.ok(landed, `/${prefix} must reach www.worldmonitor.app within 4 hops`);
     });
   }
+
+  it('308s variant/api /agent and /trust exactly without shadowing subpaths', () => {
+    for (const [slug, untouchedSubpaths] of [
+      ['agent', ['/agent/auth', '/agent/agent.js']],
+      ['trust', ['/trust/trust.css', '/trust/trust.js']],
+    ]) {
+      for (const source of [`/${slug}`, `/${slug}/`]) {
+        const redirect = hostRedirect(source, 'tech');
+        assert.ok(redirect, `expected a host-conditioned 308 for ${source}`);
+        assert.equal(redirect.destination, `https://www.worldmonitor.app/${slug}/`);
+        assert.equal(redirect.permanent, true);
+        assert.equal((redirect.has ?? []).find((h) => h.type === 'host')?.value, sharedHostValue);
+        for (const host of ['tech.worldmonitor.app', 'api.worldmonitor.app']) {
+          const hit = firstRedirectFor({ host, path: source });
+          assert.equal(hit?.destination, `https://www.worldmonitor.app/${slug}/`, `${host}${source} must 308 to www`);
+        }
+      }
+      for (const subpath of untouchedSubpaths) {
+        for (const host of ['tech.worldmonitor.app', 'api.worldmonitor.app']) {
+          assert.equal(
+            firstRedirectFor({ host, path: subpath }),
+            null,
+            `${host}${subpath} must not be shadowed by /${slug} variant redirects`,
+          );
+        }
+      }
+    }
+  });
 
   it('308s variant/api /pro exactly, never /pro/assets (#6833)', () => {
     const redirect = hostRedirect('/pro', 'tech');
@@ -6412,6 +6460,34 @@ describe('Google Connected Apps verification route', () => {
   it('would catch a wildcard rule that does not name the file', () => {
     for (const source of ['/.well-known/(.*)', '/.well-known/:path*', '/:path*']) {
       assert.equal(sourceToRegExp(source).test(path), true, `${source} must be modelled as matching ${path}`);
+    }
+  });
+});
+
+// Muse (Meta) verifies control of the MCP host by fetching
+// https://worldmonitor.app/.well-known/muse-challenge/<token> over HTTPS. It
+// needs HTTP 200 with no redirect or sign-in, and a plain-text body holding
+// only `muse-challenge=<token>`. The connector portal issues the token.
+describe('Muse connector verification route', () => {
+  const dir = resolve(__dirname, '../public/.well-known/muse-challenge');
+  const tokens = readdirSync(dir).filter((name) => !name.startsWith('.'));
+
+  it('holds one plain-text file per token, containing only that token', () => {
+    assert.ok(tokens.length > 0, 'at least one challenge file is published');
+    for (const token of tokens) {
+      assert.match(token, /^[0-9a-f]{64}$/, `${token} is a portal-issued token`);
+      assert.equal(readFileSync(join(dir, token), 'utf-8').trim(), `muse-challenge=${token}`);
+    }
+  });
+
+  it('is served directly as plain text on the MCP host', () => {
+    for (const token of tokens) {
+      const path = `/.well-known/muse-challenge/${token}`;
+      for (const host of ['worldmonitor.app', 'www.worldmonitor.app']) {
+        assert.equal(firstRedirectFor({ host, path }), null, `${host}${path} must not redirect`);
+        assert.equal(firstRewriteFor({ host, path }), null, `${host}${path} must serve the static file`);
+      }
+      assert.equal(effectiveHeader(path, 'content-type'), 'text/plain; charset=utf-8');
     }
   });
 });

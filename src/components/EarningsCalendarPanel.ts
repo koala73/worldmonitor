@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
-import { localYmd } from '@/utils/local-date';
+import { addLocalDays, localCalendarDaysUntil, localYmd } from '@/utils/local-date';
 import { t, getLocale } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 
@@ -45,15 +45,13 @@ function surprisePct(actual: number | null, estimate: number | null): string {
 }
 
 function dateLabel(dateStr: string): string {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
   const d = new Date(`${dateStr}T00:00:00`);
   if (Number.isNaN(d.getTime())) return dateStr;
-  const days = Math.round((d.getTime() - today.getTime()) / 86_400_000);
+  const days = localCalendarDaysUntil(dateStr, new Date());
   const formatted = d.toLocaleDateString(getLocale(), { weekday: 'short', month: 'short', day: 'numeric' });
   if (days === 0) return t('components.earningsCalendar.today', { date: formatted });
   if (days === 1) return t('components.earningsCalendar.tomorrow', { date: formatted });
-  return formatted.toUpperCase().replace(',', ' ·');
+  return formatted.toLocaleUpperCase(getLocale()).replace(',', ' ·');
 }
 
 function renderEntry(e: EarningsEntry): string {
@@ -99,17 +97,17 @@ function renderEntry(e: EarningsEntry): string {
   }
 
   return `
-    <div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px solid var(--overlay-light)">
-      <div style="display:flex;flex-direction:column;align-items:center;gap:3px;flex-shrink:0;padding-top:1px">
-        ${hourLabel ? `<span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 5px;border-radius:var(--radius-sm);${hourStyle};letter-spacing:0.04em">${escapeHtml(hourLabel)}</span>` : ''}
+    <div style="display:flex;flex-direction:column;gap:3px;padding:6px 0;border-bottom:1px solid var(--overlay-light)">
+      <div style="display:flex;align-items:center;gap:6px;min-width:0">
+        ${hourLabel ? `<span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 5px;border-radius:var(--radius-sm);flex-shrink:0;${hourStyle};letter-spacing:0.04em">${escapeHtml(hourLabel)}</span>` : ''}
+        <div style="flex:1;min-width:0;font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(e.company)}">${escapeHtml(e.company)}</div>
       </div>
-      <div style="flex:1;min-width:0">
-        <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(e.company)}">${escapeHtml(e.company)}</div>
-        ${e.company === e.symbol ? '' : `<div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);letter-spacing:0.04em">${escapeHtml(e.symbol)}</div>`}
-      </div>
-      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0">
-        ${epsHtml ? `<div style="display:flex;align-items:center;gap:5px">${epsHtml}</div>` : ''}
-        ${revHtml ? `<div>${revHtml}</div>` : ''}
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0">
+        ${e.company === e.symbol ? '<span></span>' : `<span style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);letter-spacing:0.04em;flex-shrink:0">${escapeHtml(e.symbol)}</span>`}
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-left:auto">
+          ${epsHtml ? `<span style="display:inline-flex;align-items:center;gap:5px">${epsHtml}</span>` : ''}
+          ${revHtml ? `<span>${revHtml}</span>` : ''}
+        </div>
       </div>
     </div>`;
 }
@@ -139,8 +137,7 @@ export class EarningsCalendarPanel extends Panel {
     try {
       const client = getMarketClient();
       const today = new Date();
-      const future = new Date();
-      future.setDate(future.getDate() + 14);
+      const future = addLocalDays(today, 14);
       // Local-time day keys (see localYmd) — UTC slicing skewed the window.
       const fromDate = localYmd(today);
       const toDate = localYmd(future);

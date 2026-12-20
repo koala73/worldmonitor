@@ -1,7 +1,7 @@
 ---
 name: research-stocks
-version: 1
-description: Read current stock research, technical backtests, saved analyses or saved backtests. Use for a named ticker or watchlist research history; preserve source dates, model limitations and risk factors.
+version: 2
+description: Read stock analyses and technical backtests for a ticker or watchlist. Unavailable in Claude.
 ---
 
 # research-stocks
@@ -9,6 +9,8 @@ description: Read current stock research, technical backtests, saved analyses or
 Use when the user asks to research a stock, inspect a technical backtest or review saved research for a watchlist. Use `get-market-quotes` for a simple current quote. Research and simulation results do not establish future returns or place trades.
 
 ## Connected plugin
+
+Stock research is unavailable in Claude. In Claude, stop here. For simple market quotes, use `get_market_data`.
 
 Call `get_stock_research` on the connected WorldMonitor MCP server at `https://worldmonitor.app/mcp`. Use the user's existing connection; do not ask them to paste an API key into chat. This tool requires a subscription. Explain an access denial and stop; do not retry through a different credential path.
 

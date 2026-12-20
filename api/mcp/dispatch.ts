@@ -1,5 +1,7 @@
 import { countryBriefDirectViewSchema, countryPickerViewSchema, countryRiskDirectViewSchema, normalizeCountryDirectRead } from '../../shared/country-brief-host';
 import { buildAttributionRider, mergeAttributionRider } from '../../shared/attribution-rider';
+import { ECONOMIC_CALENDAR_KEY } from '../../scripts/shared/economic-calendar-seed.mjs';
+import { projectEconomicCalendarSeed } from '../../server/worldmonitor/economic/v1/get-economic-calendar';
 import { readExistsFlags, readJsonFromUpstash, readRawJsonFromUpstash, redisPipeline } from '../_upstash-json.js';
 // @ts-expect-error — Edge-safe JS envelope mirror.
 import { unwrapEnvelope } from '../_seed-envelope.js';
@@ -15,7 +17,8 @@ import { secondsUntilUtcMidnight } from '../../server/_shared/pro-mcp-token';
 import { OPERATOR_KEY_DAILY_CEILINGS, reportHighUsageIfCrossed } from '../../server/_shared/high-usage-alarm';
 import { hashKeySync } from '../../server/_shared/usage-identity';
 import { readAccountAllowance } from './_account-allowance';
-import { applyPerMinuteLimit, getMcpBillingVerificationDenial, markMcpEligibleUserInRedis, runContextPreChecks, wwwAuthHeader } from './auth';
+import { applyPerMinuteLimit, getMcpBillingVerificationDenial, runContextPreChecks, wwwAuthHeader } from './auth';
+import { markMcpEligibleUserInRedis } from '../_mcp-eligible-user';
 import { getClientIp } from '../../server/_shared/client-ip';
 import { FeedbackRejectedError, REPORT_ISSUE_TOOL } from './registry/feedback-tools';
 import { BillingDenialError, RpcValidationError, ToolBackoffError, UpstreamHttpError } from './billing-denial';
@@ -36,21 +39,14 @@ import { chokepointPanelViewSchema, conflictPanelViewSchema, disasterPanelViewSc
 import { isSharedRestCounter, readDailyAllowance, reserveQuota, resolveDailyLimit, type McpBudget } from './quota';
 import { reserveFreeAccountAllowance } from './free-account-allowance';
 import { buildMcpStructuredDenial, buildMcpToolResultRefusal, type McpDenial } from './upgrade';
-import { CHATGPT_HIDDEN_TOOLS, isChatGptHost } from './host-policy';
+import { hostPolicyForRequest } from './host-policy';
 import { pointerOnlyNewsResult } from './chatgpt-news';
 import { BILLING_PORTAL_URL } from '../../server/_shared/entitlement-coverage';
 import { MCP_UPGRADE_URL, mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
-import {
-  checkoutProductIdForPlan,
-  MCP_CHECKOUT_PLANS,
-  paidAccountOmittedPlanRefusal,
-  recommendedPlanFor,
-  START_UPGRADE_TOOL,
-  startUpgradeCheckout,
-  type StartUpgradeResult,
-} from './checkout';
+import { recommendedPlanFor } from './plan-offers';
 import { filterConflictPanelEvents, isOrdinaryMarketDefault, presentConflictEvents, presentDefaultMarketData, projectConflictSourceObservation } from './registry/cache-tools';
 import { isQuotaExemptMetadataTool, toolAccess, toolWeight, TOOL_ALIASES, TOOL_REGISTRY } from './registry/index';
+import { selectOperation } from './registry/_operation-groups';
 import { rpcError, rpcOk, withMcpNoStore } from './rpc';
 import { McpSourceUnavailableError } from './source-unavailable';
 import { buildSpokenEnvelope, recordStaleFreshnessKeys, spokenLanguageOf } from './spoken';
@@ -165,7 +161,11 @@ async function executeCacheTool(
     ? tool._cacheKeys.filter(key => (key === 'sanctions:changes:v1') === historyMode) : selectedKeys)
     .filter(datasetScoped)
     .filter(key => !lockedKeys.includes(key));
-  const reads = cacheKeys.map((k) => settleRead((panel !== undefined || movementMode ? readRawJsonFromUpstash : readJsonFromUpstash)(k, 3_000, !isAppOwnedRedisKey(k))));
+  const reads = cacheKeys.map((key) => {
+    const needsEnvelope = panel !== undefined || movementMode || key === ECONOMIC_CALENDAR_KEY;
+    const read = needsEnvelope ? readRawJsonFromUpstash : readJsonFromUpstash;
+    return settleRead(read(key, 3_000, !isAppOwnedRedisKey(key)));
+  });
   const selectedChecks = displacementView ? tool._freshnessChecks.filter(check => viewOfKey(check.key) === selectedView) : tool._freshnessChecks;
   const freshnessChecks = (tool.name === 'get_sanctions_data'
     ? tool._freshnessChecks.filter(check => (check.key === 'seed-meta:sanctions:changes') === historyMode) : selectedChecks)
@@ -197,7 +197,6 @@ async function executeCacheTool(
     activationRead,
   ]);
   const unwrapped: Array<{ _seed: unknown; data: unknown }> = dataReads.map(r => unwrapEnvelope(r.ok ? r.value : null));
-  const results = dataReads.map((r, index) => (r.ok ? panel !== undefined ? unwrapped[index]!.data : r.value : null));
   // An unreadable seed-meta enters evaluateFreshness as null, so `stale` fails
   // closed exactly as for an unreadable activation marker; `freshnessUnknown`
   // is what tells the caller the verdict rests on a read that failed.
@@ -233,6 +232,11 @@ async function executeCacheTool(
   // still live, or MCP briefly disagrees with the health surfaces at the exact
   // instant the deadline passes. `now` stays injectable as a test seam.
   const evaluatedAt = now ?? Date.now();
+  const results = dataReads.map((read, index) => {
+    if (!read.ok) return null;
+    if (cacheKeys[index] === ECONOMIC_CALENDAR_KEY) return projectEconomicCalendarSeed(read.value, evaluatedAt);
+    return panel !== undefined ? unwrapped[index]!.data : read.value;
+  });
   const freshnessIndices = freshnessChecks.flatMap((check, index) =>
     movementMode && check.contentFreshnessActivationKey
       && activationStates.get(check.contentFreshnessActivationKey) === false
@@ -576,7 +580,7 @@ export async function dispatchToolsCall(
   resourceMetadataUrl?: string,
   toolBurstPerMinute?: number,
   // The caller's entitlement plan key (#9144), so a denial can name the plan
-  // one step up. Omitted → denials carry no checkout hint.
+  // one step up. Omitted → denials name no plan.
   planKey?: string,
   // The request's wm_api_usage row (#9431). Omitted → only the mcp.toolcall
   // console line is emitted.
@@ -589,7 +593,7 @@ export async function dispatchToolsCall(
   // entitlement (#10451). Omitted → tools that require it are refused.
   travelRiskAssessment?: boolean,
   // The free-allowance owner is paused after a failed renewal (#11213).
-  // Denials then name the billing portal and carry no checkout hint.
+  // Denials then name the billing portal and name no plan.
   paymentFailed?: boolean,
 ): Promise<Response> {
   const id = body.id ?? null;
@@ -601,16 +605,20 @@ export async function dispatchToolsCall(
       isError: true,
     }, corsHeaders)
     : rpcError(id, -32602, message, corsHeaders, data);
-  // Only a user-bound caller can call start_upgrade, so only they get a
-  // checkout hint. The free allowance is upgraded as free even when a lapsed
-  // paid row still carries its old plan key. A paused owner gets none:
-  // checkout is blocked until the card is fixed.
+  // Only a user-bound caller gets a plan hint, since only they have an
+  // account to upgrade. The free allowance is upgraded as free even when a lapsed
+  // paid row still carries its old plan key — EXCEPT for `user_key` (`wm_`)
+  // callers, because `pro_monthly_mcp` has `apiAccess: false` and would lock
+  // their `wm_` key out on the next call (matching `_account-allowance.ts`).
+  // A paused owner gets none: checkout is blocked until the card is fixed.
   const pausedAfterPaymentFailure = freeAccountAllowance === true && paymentFailed === true;
   const upgradeFrom = pausedAfterPaymentFailure
     ? undefined
-    : context.kind === 'pro' || context.kind === 'user_key'
+    : context.kind === 'pro'
       ? (freeAccountAllowance ? 'free' : planKey)
-      : undefined;
+      : context.kind === 'user_key'
+        ? (freeAccountAllowance ? undefined : planKey)
+        : undefined;
   const p = body.params as { name?: string; arguments?: Record<string, unknown> } | null;
   const dedicatedPanel = !freeAccountAllowance && budget?.allowance !== 'api'
     && (context.kind === 'pro' || context.kind === 'user_key');
@@ -626,19 +634,17 @@ export async function dispatchToolsCall(
     // which its REST requests share. The quota-exempt metadata tools fetch no
     // data, so they stay on the per-user limiter (get_mcp_allowance on its
     // protocol bucket).
-    const accountBurst = p?.name === 'describe_tool' || p?.name === START_UPGRADE_TOOL ? undefined : budget?.account;
+    const accountBurst = p?.name === 'describe_tool' ? undefined : budget?.account;
     const limited = await applyPerMinuteLimit(context, corsHeaders, toolBurstPerMinute, id, p?.name === 'get_mcp_allowance' ? { kind: 'protocol' } : undefined, accountBurst);
     if (limited) return limited;
   }
   if (!p || typeof p.name !== 'string') {
     return rpcError(id, -32602, 'Invalid params: missing tool name', corsHeaders);
   }
-  // ChatGPT is not offered the checkout tool (host-policy.ts), so a call to it
-  // resolves exactly like a name that was never registered.
-  const chatGptHost = isChatGptHost(req);
-  const markEligibleIfFreeNonChatGpt = async (): Promise<void> => {
-    if (chatGptHost || !freeAccountAllowance || pausedAfterPaymentFailure) return;
-    if (context.kind !== 'pro' && context.kind !== 'user_key') return;
+  const { hiddenTools, informOnly, chatGpt } = hostPolicyForRequest(req, body, context);
+  const markEligibleIfUpgradeOffered = async (): Promise<void> => {
+    if (informOnly || !freeAccountAllowance || pausedAfterPaymentFailure) return;
+    if (context.kind !== 'pro') return;
     const marker = deps.markMcpEligibleUser ?? markMcpEligibleUserInRedis;
     await markEligibleWithTimeout(marker, context.userId);
   };
@@ -648,9 +654,16 @@ export async function dispatchToolsCall(
     legacyStatus: number,
     opts?: { retryAfter?: string; resetsAt?: string; retryAfterSeconds?: number; surface?: string },
   ): Promise<Response> => {
-    await markEligibleIfFreeNonChatGpt();
+    // A free account on a `wm_` key is told to buy an API plan: Pro would
+    // leave the key refused (apiAccess: false).
+    if (context.kind === 'user_key' && freeAccountAllowance && !pausedAfterPaymentFailure
+      && (denial.reason === 'allowance-exhausted' || denial.reason === 'upgrade-required')
+      && !('paymentFailed' in denial)) {
+      denial = { ...denial, apiKey: true };
+    }
+    await markEligibleIfUpgradeOffered();
     const builtDenial = buildMcpStructuredDenial(denial);
-    const offerPlan = chatGptHost
+    const offerPlan = informOnly
       ? null
       : ('recommendedPlan' in builtDenial.data && typeof builtDenial.data.recommendedPlan === 'string'
         ? builtDenial.data.recommendedPlan
@@ -665,7 +678,7 @@ export async function dispatchToolsCall(
       return rpcOk(
         id,
         buildMcpToolResultRefusal(denial, {
-          informOnly: chatGptHost,
+          informOnly,
           resetsAt: opts?.resetsAt,
           retryAfterSeconds: opts?.retryAfterSeconds,
           surface: opts?.surface,
@@ -682,15 +695,25 @@ export async function dispatchToolsCall(
       opts?.retryAfter === undefined ? undefined : { retryAfter: opts.retryAfter },
     );
   };
-  const resolved = chatGptHost && CHATGPT_HIDDEN_TOOLS.has(p.name)
+  const operation = selectOperation(p.name, p.arguments, TOOL_REGISTRY);
+  if ('error' in operation) {
+    const limited = await enforceDeferredBurst();
+    if (limited) return limited;
+    return invalidArguments('Invalid params', { violations: [{ field: operation.field, description: operation.error }] });
+  }
+  const resolved = hiddenTools?.has(p.name) || hiddenTools?.has(operation.name)
     ? { kind: 'unknown' as const }
-    : TOOL_ALIASES.resolve(p.name, p.arguments);
+    : TOOL_ALIASES.resolve(operation.name, operation.args);
   if (resolved.kind === 'unknown') {
     const limited = await enforceDeferredBurst();
     if (limited) return limited;
     // Cap the echoed tool name — same reflection-amplification class as the
     // handler.ts method echo (see a2a.ts Greptile #4824 precedent).
-    return rpcError(id, -32602, `Unknown tool: ${p.name.slice(0, 100)}`, corsHeaders, { ...REPORT_GUIDANCE });
+    // A tool removed on purpose is not a missing capability: name the removal
+    // and what to call instead rather than asking for a report.
+    const removal = TOOL_ALIASES.optOuts().get(p.name);
+    return rpcError(id, -32602, `Unknown tool: ${p.name.slice(0, 100)}`, corsHeaders,
+      removal === undefined ? { ...REPORT_GUIDANCE } : { removed: true, reason: removal });
   }
   if (resolved.kind === 'invalid') {
     const limited = await enforceDeferredBurst();
@@ -729,58 +752,6 @@ export async function dispatchToolsCall(
       || (p.arguments?.jmespath !== undefined && typeof p.arguments.jmespath !== 'string')) {
       return invalidArguments('Allowance status accepts only the optional jmespath projection.');
     }
-  }
-
-  // #9144: quota-exempt like get_mcp_allowance, so it runs here, before any
-  // meter. Every refusal returns before the tool executes; only a created
-  // session reaches the normal result path.
-  let startUpgradeResult: StartUpgradeResult | undefined;
-  if (tool.name === START_UPGRADE_TOOL) {
-    if (context.kind !== 'pro' && context.kind !== 'user_key') {
-      return rpcError(id, -32002, 'Starting an upgrade requires a user-bound credential.', corsHeaders);
-    }
-    // No jmespath: the session (and a checkout admission) is spent before the
-    // projection would run, so a narrowing or broken expression would lose the
-    // only copy of checkoutUrl. The result is three small fields anyway.
-    const upgradeArgs = p.arguments ?? {};
-    if (Object.keys(upgradeArgs).some(key => key !== 'plan')) {
-      return invalidArguments('start_upgrade accepts only plan; it takes no jmespath projection.');
-    }
-    let plan: string;
-    if (upgradeArgs.plan === undefined) {
-      if (pausedAfterPaymentFailure) {
-        return emitToolRefusal({ reason: 'payment-failed' }, -32002, 403);
-      }
-      if (!freeAccountAllowance) {
-        setUsageRefusal(usage, { denialReason: 'already-subscribed', offerPlan: null, phase: 'refusal' });
-        return paidAccountOmittedPlanRefusal(planKey, id, corsHeaders);
-      }
-      plan = recommendedPlanFor(upgradeFrom) ?? '';
-    } else {
-      plan = typeof upgradeArgs.plan === 'string' ? upgradeArgs.plan : '';
-    }
-    const productId = checkoutProductIdForPlan(plan);
-    if (!productId) {
-      return invalidArguments(
-        // The tool-result payload is flat; the -32602 error nests it under data.
-        `Unknown plan. Pass one of the self-serve plans listed in ${inputErrorsAsToolResults ? 'plans' : 'data.plans'}.`,
-        { plans: MCP_CHECKOUT_PLANS },
-      );
-    }
-    await markEligibleIfFreeNonChatGpt();
-    const upgrade = await startUpgradeCheckout(deps.createCheckout, context.userId, plan, productId, id, corsHeaders, ctx, {
-      previewSwitch: deps.previewApiStarterSwitch,
-      callerPlanKey: planKey,
-      onRefusal: (reason) => {
-        setUsageRefusal(usage, {
-          denialReason: reason,
-          offerPlan: null,
-          ...(reason === 'checkout-rate-limited' ? {} : { phase: 'refusal' }),
-        });
-      },
-    });
-    if (upgrade instanceof Response) return upgrade;
-    startUpgradeResult = upgrade;
   }
 
   // Credentialed INCR-first reservation. Both cache-only AND RPC tools count
@@ -884,7 +855,7 @@ export async function dispatchToolsCall(
           throw new RpcValidationError(tool.name, [{ field: 'spoken_language', description: 'Applies only with response_mode "spoken". Add response_mode: "spoken", or omit spoken_language.' }]);
         }
       }
-    } else validateToolArgs(tool, aliasArguments ?? (p.arguments === undefined ? {} : p.arguments));
+    } else validateToolArgs(tool, aliasArguments ?? (operation.args === undefined ? {} : operation.args));
   } catch (error) {
     if (!(error instanceof RpcValidationError)) throw error;
     const limited = await enforceDeferredBurst();
@@ -912,7 +883,7 @@ export async function dispatchToolsCall(
   // `spoken_language` picks the sentence wording and is stripped the same way.
   const spokenRequested = p.arguments?.response_mode === 'spoken';
   const spokenLanguage = spokenLanguageOf(p.arguments?.spoken_language);
-  const callArguments = Object.fromEntries(Object.entries(p.arguments ?? {}).filter(([key]) => key !== 'panel_request' && key !== 'response_mode' && key !== 'spoken_language'));
+  const callArguments = Object.fromEntries(Object.entries(operation.args ?? {}).filter(([key]) => key !== 'panel_request' && key !== 'response_mode' && key !== 'spoken_language'));
   let sourceArguments = callArguments;
   // An open with no country shows the view's country picker: nothing is admitted or charged.
   const countryPickerOpen = tool.name === 'open_country_brief' && suppliedPanel === undefined
@@ -1119,7 +1090,7 @@ export async function dispatchToolsCall(
     if (error.code === 'quota') {
       setUsageRefusal(usage, {
         denialReason: 'quota-exceeded',
-        offerPlan: chatGptHost ? null : (recommendedPlanFor(upgradeFrom) ?? null),
+        offerPlan: informOnly ? null : (recommendedPlanFor(upgradeFrom) ?? null),
       });
       return mcpDenialResponse({ reason: 'quota-exceeded', limit: error.limit ?? 0, sharedWithRestApi: false, upgradeFrom }, -32029, 429, id, corsHeaders, { retryAfter: String(secondsUntilUtcMidnight()) });
     }
@@ -1219,7 +1190,7 @@ export async function dispatchToolsCall(
           const quotaBuilt = buildMcpStructuredDenial(quotaDenial);
           setUsageRefusal(usage, {
             denialReason: 'quota-exceeded',
-            offerPlan: chatGptHost
+            offerPlan: informOnly
               ? null
               : ('recommendedPlan' in quotaBuilt.data && typeof quotaBuilt.data.recommendedPlan === 'string'
                 ? quotaBuilt.data.recommendedPlan
@@ -1337,7 +1308,7 @@ export async function dispatchToolsCall(
       execution.panelRequest = panelRequest;
       if (tool.name === 'get_country_brief_section' && panelRead && /^[A-Z]{2}$/.test(panelRead.panel)) execution.countryPanelCode = panelRead.panel;
       if (tool.name === 'get_mcp_allowance' && (context.kind === 'pro' || context.kind === 'user_key')) {
-        await markEligibleIfFreeNonChatGpt();
+        await markEligibleIfUpgradeOffered();
         execution.readAccountAllowance = async () => {
           const allowance = await readAccountAllowance(
             context,
@@ -1345,17 +1316,14 @@ export async function dispatchToolsCall(
             budget,
             freeAccountAllowance,
             Date.now(),
-            { paymentFailed: pausedAfterPaymentFailure, informOnly: chatGptHost },
+            { paymentFailed: pausedAfterPaymentFailure, informOnly },
           );
           if (!allowance) throw new Error('Allowance status is temporarily unavailable.');
           return allowance;
         };
       }
-      if (startUpgradeResult) execution.startUpgradeResult = startUpgradeResult;
-      if (chatGptHost) {
-        execution.hiddenTools = CHATGPT_HIDDEN_TOOLS;
-        execution.informOnly = true;
-      }
+      if (hiddenTools) execution.hiddenTools = hiddenTools;
+      if (informOnly) execution.informOnly = true;
       if (panelRead?.panel === 'forecasts') execution.panelScope = 'forecasts';
       if (perToolForecastRead) execution.perToolForecastRead = true;
       if (tool.name === REPORT_ISSUE_TOOL) {
@@ -1433,7 +1401,7 @@ export async function dispatchToolsCall(
     // ChatGPT gets news as pointers: no snippets, briefs or publisher body
     // text (chatgpt-news.ts). Before the spoken envelope and the attribution
     // rider, so neither is built from the removed text.
-    if (chatGptHost) result = pointerOnlyNewsResult(tool.name, result);
+    if (chatGpt) result = pointerOnlyNewsResult(tool.name, result, callArguments);
     const narratedFrom = result;
     if (spokenRequested && tool._spoken && result && typeof result === 'object' && !Array.isArray(result)) {
       result = buildSpokenEnvelope(tool, result as Record<string, unknown>, callArguments, Date.now(), spokenLanguage);
@@ -1482,8 +1450,10 @@ export async function dispatchToolsCall(
         ? `{"projection":${projectedText},"transportCoverage":${coverage}}`
         : `${text.slice(0, -1)},"transportCoverage":${coverage}}`;
     }
-    // Every tool advertises an `outputSchema`, so a strict client rejects a
-    // result without `structuredContent` before the model sees it (#8328). A
+    // describe_tool advertises an `outputSchema` for every tool (tools/list
+    // leaves it out for size, constants.ts TOOL_LIST_MAX_BYTES), so a strict
+    // client that holds one rejects a result without `structuredContent`
+    // before the model sees it (#8328). A
     // soft-fail envelope is already an object in its own advertised branch. A
     // payload reshaped by the caller — a `jmespath` projection, or a cache
     // tool's `summary: true`, which turns lists into `{count, sample}` — is no
@@ -1545,7 +1515,7 @@ export async function dispatchToolsCall(
     }
     const usageMeta = panelUsage ?? freeAccountUsage;
     if (freeAccountAllowance && result && typeof result === 'object' && Array.isArray((result as { locked?: unknown }).locked)) {
-      await markEligibleIfFreeNonChatGpt();
+      await markEligibleIfUpgradeOffered();
     }
     if (budgetExceeded) {
       // GHSA-hcq5: do NOT refund the Pro daily slot here. `_execute()` already

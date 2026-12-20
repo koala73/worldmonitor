@@ -674,14 +674,40 @@ function usdBn(n: number | null): string {
   return n === null ? 'not reported' : `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(Math.abs(n) >= 100 ? 0 : 1)} bn`;
 }
 
+function hasInflowAssessment(r: FlowRow): boolean {
+  return !r.yearly && (r.inflowZ !== null || Boolean(r.inflowState));
+}
+
+function hasOutflowAssessment(r: FlowRow): boolean {
+  return !r.yearly && (r.outflowZ !== null || Boolean(r.outflowState));
+}
+
+function flowEpisodeLabel(r: FlowRow): string {
+  if (r.yearly) return 'not assessed for a country that reports yearly';
+  const inflowChecked = hasInflowAssessment(r);
+  const outflowChecked = hasOutflowAssessment(r);
+  if (!inflowChecked && !outflowChecked) return 'not assessed';
+  if (inflowChecked && outflowChecked) {
+    // Both sides are named once either is flagged: beside "inflow stop" alone, an unflagged outflow z-score was read as an episode.
+    return r.inflowState || r.outflowState
+      ? `inflow ${r.inflowState || 'none'}, outflow ${r.outflowState || 'none'}`
+      : 'none';
+  }
+  const inflow = r.inflowState || (inflowChecked ? 'none' : 'not assessed');
+  const outflow = r.outflowState || (outflowChecked ? 'none' : 'not assessed');
+  return `inflow ${inflow}, outflow ${outflow}`;
+}
+
 function flowLine(r: FlowRow): string {
-  // Both sides are named once either is flagged: beside "inflow stop" alone, an unflagged outflow z-score was read as an episode.
-  const episodes = r.inflowState || r.outflowState ? `inflow ${r.inflowState || 'none'}, outflow ${r.outflowState || 'none'}` : '';
   const span = r.yearly ? `the year ${r.period || 'not given'}, yearly data` : `four quarters to ${r.period || 'a period not given'}`;
+  const zParts = [
+    r.inflowZ !== null ? `inflow z ${signed(r.inflowZ, 2)}` : '',
+    r.outflowZ !== null ? `outflow z ${signed(r.outflowZ, 2)}` : '',
+  ].filter(Boolean);
   return `- ${countryName(r.code)} (${span}): foreign inflows ${usdBn(r.inflows)}`
     + `${r.inflowsPctGdp !== null ? ` (${r.inflowsPctGdp.toFixed(1)}% of GDP)` : ''}, residents' outflows ${usdBn(r.outflows)}, net ${usdBn(r.net)}`
-    + `${r.inflowZ !== null ? `; inflow z ${signed(r.inflowZ, 2)}` : ''}${r.outflowZ !== null ? `, outflow z ${signed(r.outflowZ, 2)}` : ''}`
-    + `; episode: ${r.yearly ? 'not assessed for a country that reports yearly' : episodes || 'none'}`;
+    + `${zParts.length ? `; ${zParts.join(', ')}` : ''}`
+    + `; episode: ${flowEpisodeLabel(r)}`;
 }
 
 /** "Foreign holdings of its securities: +5.4% in 2025", or nothing when the entry has no holdings reading. */
@@ -763,41 +789,114 @@ export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): stri
   }
   if (pool.length <= 4) return scopedFlowLines(lines, pool, holdingsOnly).join('\n');
 
-  const named = (list: FlowRow[], z: (r: FlowRow) => number | null, cap: number) =>
-    `${list.slice(0, cap).map((r) => `${countryName(r.code)} (z ${signed(z(r) ?? 0, 2)})`).join(', ') || 'none'}${list.length > cap ? `, and ${list.length - cap} more` : ''}`;
+  const named = (list: FlowRow[], z: (r: FlowRow) => number | null, cap: number) => {
+    if (list.length === 0) return 'none';
+    if (cap <= 0) return `${list.length} ${list.length === 1 ? 'country' : 'countries'}`;
+    return `${list.slice(0, cap).map((r) => `${countryName(r.code)} (z ${signed(z(r) ?? 0, 2)})`).join(', ')}${list.length > cap ? `, and ${list.length - cap} more` : ''}`;
+  };
   const stops = pool.filter((r) => r.inflowState === 'stop').sort((a, b) => (a.inflowZ ?? 0) - (b.inflowZ ?? 0));
   const flights = pool.filter((r) => r.outflowState === 'flight').sort((a, b) => (b.outflowZ ?? 0) - (a.outflowZ ?? 0));
   const surges = pool.filter((r) => r.inflowState === 'surge').sort((a, b) => (b.inflowZ ?? 0) - (a.inflowZ ?? 0));
   const retrenchments = pool.filter((r) => r.outflowState === 'retrenchment').sort((a, b) => (a.outflowZ ?? 0) - (b.outflowZ ?? 0));
   const yearly = pool.filter((r) => r.yearly);
-  const negative = (list: FlowRow[], cap: number) => list.filter((r) => (r.inflows ?? 0) <= -0.05).sort((a, b) => a.inflows! - b.inflows!)
-    .slice(0, cap).map((r) => `${countryName(r.code)} ${usdBn(r.inflows)}`).join(', ');
+  const unassessedQuarterly = pool.filter((r) => !r.yearly && !hasInflowAssessment(r) && !hasOutflowAssessment(r));
+  const partialQuarterly = pool.filter((r) => !r.yearly && hasInflowAssessment(r) !== hasOutflowAssessment(r));
+  const fullyAssessedCount = pool.length - yearly.length - unassessedQuarterly.length - partialQuarterly.length;
+  const nameList = (xs: FlowRow[]) => (xs.length <= 3 ? xs.map((r) => countryName(r.code)).join(', ') : String(xs.length));
+  const negative = (list: FlowRow[], cap: number) => {
+    const neg = list.filter((r) => (r.inflows ?? 0) <= -0.05).sort((a, b) => a.inflows! - b.inflows!);
+    if (neg.length === 0) return '';
+    if (cap <= 0) return `${neg.length} ${neg.length === 1 ? 'country' : 'countries'}`;
+    return neg.slice(0, cap).map((r) => `${countryName(r.code)} ${usdBn(r.inflows)}`).join(', ');
+  };
   // A named country with no flows row has its own line and is not one of the countries counted, so the count's label leaves it out.
   const countedPlaces = codes ? scopeLabel({ ...input.scope!, countries: input.scope!.countries.filter((c) => pool.some((r) => r.code === c.code)) }) : '';
   const counted = countedPlaces ? ` in ${countedPlaces}` : '';
-  const lists = (cap: number) => [
-    yearly.length
+  const coverageLine = (): string => {
+    if (!yearly.length && !unassessedQuarterly.length && !partialQuarterly.length) {
+      return `Of ${pool.length} countries${counted}:`;
+    }
+    if (!unassessedQuarterly.length && !partialQuarterly.length) {
       // Up to three yearly reporters are named: counted only, "1 reports yearly" was taken for the country the question asked about.
-      ? `Of ${pool.length} countries${counted}, ${pool.length - yearly.length} report quarterly and are checked for an episode. ${yearly.length <= 3 ? yearly.map((r) => countryName(r.code)).join(', ') : yearly.length} ${yearly.length === 1 ? 'reports yearly and is' : 'report yearly and are'} not.`
-      : `Of ${pool.length} countries${counted}:`,
+      return `Of ${pool.length} countries${counted}, ${fullyAssessedCount} report quarterly and are checked for an episode. ${nameList(yearly)} ${yearly.length === 1 ? 'reports yearly and is' : 'report yearly and are'} not.`;
+    }
+    const notes: string[] = [];
+    if (partialQuarterly.length) {
+      notes.push(`${nameList(partialQuarterly)} ${partialQuarterly.length === 1 ? 'is' : 'are'} checked on one side only`);
+    }
+    if (unassessedQuarterly.length) {
+      notes.push(`${nameList(unassessedQuarterly)} ${unassessedQuarterly.length === 1 ? 'is' : 'are'} not assessed`);
+    }
+    if (yearly.length) {
+      notes.push(`${nameList(yearly)} ${yearly.length === 1 ? 'reports yearly and is' : 'report yearly and are'} not`);
+    }
+    return `Of ${pool.length} countries${counted}, ${fullyAssessedCount} ${fullyAssessedCount === 1 ? 'is' : 'are'} checked on both sides for an episode. ${notes.join('; ')}.`;
+  };
+  const negQuarterly = pool.filter((r) => !r.yearly);
+  const negQuarterlyCount = negQuarterly.filter((r) => (r.inflows ?? 0) <= -0.05).length;
+  const lists = (cap: number) => [
+    coverageLine(),
     `Inflow stop (foreign capital pulling back): ${named(stops, (r) => r.inflowZ, cap)}.`,
     `Outflow flight (residents moving money out): ${named(flights, (r) => r.outflowZ, cap)}.`,
     `Inflow surge: ${named(surges, (r) => r.inflowZ, cap)}.`,
     `Outflow retrenchment (residents sending less money abroad): ${named(retrenchments, (r) => r.outflowZ, cap)}.`,
-    `Foreign inflows negative over the four quarters: ${negative(pool.filter((r) => !r.yearly), Math.min(6, cap)) || 'none'}.`,
+    `Foreign inflows negative over the four quarters: ${negative(negQuarterly, Math.min(6, cap)) || 'none'}.`,
     ...(negative(yearly, 4) ? [`Foreign inflows negative over the latest year, yearly reporters: ${negative(yearly, Math.min(4, cap))}.`] : []),
     ...namedHoldings,
   ];
-  const closing = `countries${counted} in detail. The lists above, not these rows, count every country in an episode`;
-  // Each list names eight countries and counts the rest. With every list full they name fewer, so the closing line stays inside the cap.
+  // Explicitly named countries keep their totals ahead of regional detail rows,
+  // and reserve space before the regional lists fill the block cap.
+  const namedPool = [
+    ...new Map(
+      (input.scope?.countries ?? [])
+        .map((c) => pool.find((r) => r.code === c.code))
+        .filter((r): r is FlowRow => r !== undefined)
+        .map((r) => [r.code, r] as const),
+    ).values(),
+  ];
+  const namedLineSet = new Set(namedPool.map((r) => r.code));
+  const reservedNamed = namedPool.slice(0, 4).map(flowLine);
+  const listClosing = `countries${counted} in detail. The lists above, not these rows, count every country in an episode`;
+  const summaryClosing = `countries${counted} in detail. The summary above, not these rows, counts every country in an episode`;
+  const plainClosing = `countries${counted} in detail`;
+  const reservedLen = reservedNamed.reduce((sum, line) => sum + line.length + 1, 0);
+  const fitsWithReserved = (extraHead: readonly string[], closingText: string) => {
+    const head = [...lines, ...extraHead];
+    const headLen = head.reduce((sum, line) => sum + line.length + 1, 0);
+    const closingBudget = (shownOf(0, pool.length, closingText)[0]?.length ?? 0) + int(pool.length).length;
+    return headLen + reservedLen + closingBudget <= MAX_DATASET_BLOCK_CHARS;
+  };
+  // Each list names eight countries and counts the rest. When the user named
+  // countries beside a region, shorten or omit regional summaries as needed so
+  // every named country's totals fit inside the block cap.
   let cap = 8;
-  const overCap = () => [...lines, ...lists(cap), ...shownOf(0, pool.length, closing)].join('\n').length > MAX_DATASET_BLOCK_CHARS;
-  while (cap > 1 && overCap()) cap -= 1;
-  lines.push(...lists(cap));
-  // The rows behind the lists: the countries in a stop or a flight, then the largest by inflows.
+  const minCap = reservedNamed.length ? 0 : 1;
+  while (cap > minCap && !fitsWithReserved(lists(cap), listClosing)) cap -= 1;
+  let chosenSummary: string[] = lists(cap);
+  let closing = listClosing;
+  if (reservedNamed.length > 0 && !fitsWithReserved(chosenSummary, closing)) {
+    const compactEpisodeLine = `Episodes${counted}: ${stops.length} inflow stop, ${flights.length} outflow flight, ${surges.length} inflow surge, ${retrenchments.length} outflow retrenchment; ${negQuarterlyCount} with negative four-quarter inflows.`;
+    const fallbacks: Array<{ summary: string[]; closing: string }> = [
+      { summary: [coverageLine(), compactEpisodeLine, ...namedHoldings], closing: summaryClosing },
+      { summary: [compactEpisodeLine, ...namedHoldings], closing: summaryClosing },
+      { summary: [coverageLine(), ...namedHoldings], closing: plainClosing },
+      { summary: [...namedHoldings], closing: plainClosing },
+      { summary: [], closing: plainClosing },
+    ];
+    const picked = fallbacks.find((candidate) => fitsWithReserved(candidate.summary, candidate.closing)) ?? fallbacks[fallbacks.length - 1]!;
+    chosenSummary = picked.summary;
+    closing = picked.closing;
+  }
+  lines.push(...chosenSummary);
+  // The rows behind the lists: explicitly named countries first, then stops/flights, then the largest by inflows.
   const flagged = [...stops, ...flights.filter((r) => !stops.includes(r))];
   const rest = pool.filter((r) => !flagged.includes(r)).sort((a, b) => Math.abs(b.inflows ?? 0) - Math.abs(a.inflows ?? 0));
-  return fitRows(lines, [...flagged, ...rest].map(flowLine), closing, 5).join('\n');
+  const ordered = [
+    ...namedPool,
+    ...flagged.filter((r) => !namedLineSet.has(r.code)),
+    ...rest.filter((r) => !namedLineSet.has(r.code)),
+  ];
+  return fitRows(lines, ordered.map(flowLine), closing, Math.max(5, namedPool.length)).join('\n');
 }
 
 // ── Central-bank policy rates ────────────────────────────────────────────────

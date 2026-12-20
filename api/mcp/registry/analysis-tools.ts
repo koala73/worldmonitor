@@ -270,7 +270,7 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
     description:
       'Geographic signal convergence: grid cells where protests, military activity, naval movements, and earthquakes co-occur. ' +
       'The same multi-domain convergence engine the dashboard map runs, executed server-side over the seeded feeds: unrest events, ' +
-      'tracked military flights, USNI fleet positions (region centroids), and USGS earthquakes are bucketed into one-degree cells ' +
+      'tracked military flights, USNI fleet positions (region centroids), and earthquakes are bucketed into one-degree cells ' +
       'over a 24-hour window, and any cell where enough distinct domains overlap becomes an alert scored by breadth and volume. ' +
       'Each alert carries coordinates, the contributing domains, a reverse-geocoded location name from the curated hotspot/' +
       'chokepoint/conflict-zone gazetteer, and the total event count. Pass lat/lon/radius_km together to narrow to one area, or ' +

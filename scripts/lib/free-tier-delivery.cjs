@@ -35,7 +35,7 @@ function freeTierAllowsEvent(tier, eventSeverity) {
 // rule: these opt-in types bypass the realtime sensitivity gate and carry no
 // country attribution, so the severity and scope rungs alone cannot be
 // relied on to stop them.
-const FREE_EXCLUDED_EVENT_TYPES = new Set(['orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert', 'intelligence_finding']);
+const FREE_EXCLUDED_EVENT_TYPES = new Set(['orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert', 'intelligence_finding', 'incident_update']);
 
 /** Whether a rule owner at `tier` may receive events of this type at all. */
 function freeTierAllowsEventType(tier, eventType) {
@@ -51,6 +51,8 @@ function freeTierAllowsChannel(tier, channelType) {
 
 // Mirrors FREE_ALERT_MAX_COUNTRIES in shared/alert-capabilities.ts.
 const FREE_DELIVERY_MAX_COUNTRIES = 3;
+// Mirrors FREE_TIER_BEAT_LIMIT in shared/beats.ts.
+const FREE_DELIVERY_MAX_BEATS = 1;
 
 /**
  * The country scope a rule owner at `tier` may deliver on. Paid tiers keep
@@ -66,13 +68,26 @@ function freeTierCountryScope(tier, countries) {
   return { ok: true, countries: countries.slice(0, FREE_DELIVERY_MAX_COUNTRIES) };
 }
 
+/**
+ * The horizontal-beat scope a rule owner at `tier` may deliver on.
+ * Paid tiers keep all followed beats; free tiers clamp to the first
+ * FREE_DELIVERY_MAX_BEATS (1) beat (post-downgrade safety net).
+ */
+function freeTierBeatScope(tier, beats) {
+  if (tier >= 1) return { ok: true, beats: Array.isArray(beats) ? beats : [] };
+  if (!Array.isArray(beats) || beats.length === 0) return { ok: false, beats: [] };
+  return { ok: true, beats: beats.slice(0, FREE_DELIVERY_MAX_BEATS) };
+}
+
 module.exports = {
   FREE_DELIVERY_CHANNELS,
   FREE_DELIVERY_SEVERITIES,
   FREE_DELIVERY_MAX_COUNTRIES,
+  FREE_DELIVERY_MAX_BEATS,
   FREE_EXCLUDED_EVENT_TYPES,
   freeTierAllowsEvent,
   freeTierAllowsEventType,
   freeTierAllowsChannel,
   freeTierCountryScope,
+  freeTierBeatScope,
 };

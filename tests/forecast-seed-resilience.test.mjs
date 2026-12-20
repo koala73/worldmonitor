@@ -150,7 +150,7 @@ describe('resolveScenarioLlmResult validation retry', () => {
     try {
       __setForecastLlmTransportForTests({
         fetch: async (_url, init) => {
-          const provider = JSON.parse(init.body).model.endsWith(':free') ? 'openrouter-free' : 'openrouter';
+          const provider = JSON.parse(init.body).model.endsWith(':free') ? 'openrouter-free-backup' : 'openrouter';
           providers.push(provider);
           return {
             ok: true,
@@ -158,7 +158,7 @@ describe('resolveScenarioLlmResult validation retry', () => {
               model: `${provider}-model`,
               choices: [{
                 message: {
-                  content: provider === 'openrouter-free'
+                  content: provider === 'openrouter-free-backup'
                     ? 'The provider returned a semantically empty JSON payload: []'
                     : validCasePayload,
                 },
@@ -167,8 +167,8 @@ describe('resolveScenarioLlmResult validation retry', () => {
           };
         },
       });
-      const out = await resolveScenarioLlmResult(predictions, { providerOrder: ['openrouter-free', 'openrouter'], retryDelayMs: 1 });
-      assert.deepEqual(providers, ['openrouter-free', 'openrouter']);
+      const out = await resolveScenarioLlmResult(predictions, { providerOrder: ['openrouter-free-backup', 'openrouter'], retryDelayMs: 1 });
+      assert.deepEqual(providers, ['openrouter-free-backup', 'openrouter']);
       assert.equal(out.result.provider, 'openrouter');
       assert.equal(out.validCases.length, 1);
     } finally {

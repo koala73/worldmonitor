@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import type { StockBacktestResult } from '@/services/stock-backtest';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { createWatchlistButton } from './watchlist-modal';
@@ -146,7 +146,7 @@ export class StockBacktestPanel extends Panel {
           ${item.evaluations.map((evaluation) => `
             <div style="display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--border);background:var(--overlay-subtle);font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">
               <span>${escapeHtml(evaluation.signal)} · ${escapeHtml(evaluation.outcome)} · ${escapeHtml(fmtPct(evaluation.simulatedReturnPct))}</span>
-              <span style="color:var(--text-dim)">${escapeHtml(new Date(Number(evaluation.analysisAt)).toLocaleDateString())}</span>
+              <span style="color:var(--text-dim)">${escapeHtml(new Date(Number(evaluation.analysisAt)).toLocaleDateString(getLocale()))}</span>
             </div>
           `).join('')}
         </div>

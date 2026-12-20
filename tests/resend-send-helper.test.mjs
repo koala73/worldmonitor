@@ -186,13 +186,20 @@ function walk(dir, out = []) {
 }
 
 describe('every send goes through a shared helper', () => {
-  it('Convex code posts to Resend /emails only from convex/lib/resendEmail.ts', () => {
+  it('Convex code posts to Resend /emails only from convex/lib/resendEmail.ts or batchTransport.ts', () => {
+    const allowed = new Set([
+      join('convex', 'lib', 'resendEmail.ts'),
+      join('convex', 'broadcast', 'batchTransport.ts'),
+    ]);
     const offenders = walk(join(root, 'convex'))
       .filter((file) => /api\.resend\.com\/emails/.test(readFileSync(file, 'utf8')))
       .map((file) => relative(root, file))
-      .filter((file) => file !== join('convex', 'lib', 'resendEmail.ts'));
+      .filter((file) => !allowed.has(file));
     assert.deepEqual(offenders, [],
-      'Route Convex email sends through sendResendEmail (convex/lib/resendEmail.ts) so suppression and Reply-To apply.');
+      'Route Convex email sends through sendResendEmail (convex/lib/resendEmail.ts) or ResendBatchTransport (convex/broadcast/batchTransport.ts).');
+    const batchSrc = readFileSync(join(root, 'convex', 'broadcast', 'batchTransport.ts'), 'utf8');
+    assert.match(batchSrc, /DEFAULT_REPLY_TO/, 'batchTransport must reuse DEFAULT_REPLY_TO from resendEmail');
+    assert.match(batchSrc, /fetchResendWithRateLimitRetry/, 'batchTransport must reuse fetchResendWithRateLimitRetry from resendEmail');
   });
 
   it('Railway mail workers never call resend.emails.send directly', () => {

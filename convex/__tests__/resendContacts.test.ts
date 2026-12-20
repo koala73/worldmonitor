@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { upsertContactToSegment } from "../broadcast/_resendContacts";
+import { deleteResendContact, ResendContactError, upsertContactToSegment } from "../broadcast/_resendContacts";
+import { setResendRetrySleepForTests } from "../lib/resendEmail";
 
 const EMAIL = "unsubscribed@example.com.au";
 const SEGMENT_ID = "seg_test";
@@ -110,5 +111,48 @@ describe("Resend contact upsert consent handling", () => {
       reason: "GET /contacts/{email} 500",
     });
     expect(JSON.stringify(result)).not.toContain(providerBody);
+  });
+});
+
+describe("deleteResendContact rate-limit handling", () => {
+  let restoreSleep: (() => void) | null = null;
+
+  afterEach(() => {
+    restoreSleep?.();
+    restoreSleep = null;
+    vi.unstubAllGlobals();
+  });
+
+  test("retries HTTP 429 in-band honoring Retry-After and succeeds", async () => {
+    const sleeps: number[] = [];
+    restoreSleep = setResendRetrySleepForTests(async (ms) => {
+      sleeps.push(ms);
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("rate limited", { status: 429, headers: { "retry-after": "2" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ deleted: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(deleteResendContact("resend_test_key", EMAIL)).resolves.toBe("deleted");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sleeps).toEqual([2_000]);
+  });
+
+  test("preserves Retry-After on ResendContactError when 429 retries exhaust", async () => {
+    restoreSleep = setResendRetrySleepForTests(async () => {});
+    const fetchMock = vi.fn(async () =>
+      new Response("rate limited", { status: 429, headers: { "retry-after": "45" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    let caught: unknown;
+    try {
+      await deleteResendContact("resend_test_key", EMAIL);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ResendContactError);
+    expect((caught as ResendContactError).status).toBe(429);
+    expect((caught as ResendContactError).retryAfterMs).toBe(45_000);
   });
 });

@@ -270,6 +270,30 @@ describe('push-handler.js notificationclick suppression (#8401)', () => {
     assert.equal(box.shown[0].title, 'Link blocked by WorldMonitor');
   });
 
+  it('a click is blocked when the feed link the alert was resolved from is blocked (#12377)', async () => {
+    const google = 'https://news.google.com/rss/articles/CBMiExampleArticleId01?oc=5';
+    for (const snapshot of [{ suppressed: [digestUrl(google)], hosts: [] }, { suppressed: [], hosts: ['news.google.com'] }]) {
+      const box = makeSwSandbox({ snapshot });
+      const ev = notifClickEvent({ url: 'https://www.reuters.com/world/a', sourceUrl: google });
+      box.emit('notificationclick', ev);
+      for (const p of ev.waits) await p;
+      assert.equal(box.opened, null, 'the publisher link must not open');
+      assert.equal(box.shown[0]?.title, 'Link blocked by WorldMonitor');
+    }
+  });
+
+  it('keeps the feed link of a push on the notification it shows (#12377)', async () => {
+    const box = makeSwSandbox({ snapshot: { suppressed: [], hosts: [] } });
+    const google = 'https://news.google.com/rss/articles/CBMiExampleArticleId01?oc=5';
+    const waits = [];
+    box.emit('push', {
+      data: { json: () => ({ title: 'T', url: 'https://www.reuters.com/world/a', sourceUrl: google, eventType: 'rss_alert' }) },
+      waitUntil(p) { waits.push(Promise.resolve(p)); },
+    });
+    for (const p of waits) await p;
+    assert.equal(box.shown[0].opts.data.sourceUrl, google);
+  });
+
   it('never opens a blocked URL when the replacement notice rejects', async () => {
     const box = makeSwSandbox({
       snapshot: { suppressed: [EVIL_DIGEST], hosts: [] },

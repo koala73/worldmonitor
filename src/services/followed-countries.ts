@@ -46,6 +46,7 @@ import { subscribeAuthState as _subscribeAuthState } from './auth-state';
 import {
   getConvexClient as _getConvexClient,
   getConvexApi as _getConvexApi,
+  isUnknownArgError,
   waitForConvexAuthForUser as _waitForConvexAuthForUser,
 } from './convex-client';
 import type {
@@ -78,7 +79,7 @@ export const WM_FOLLOWED_COUNTRIES_CAP_DROP = 'wm-followed-countries-cap-drop';
  * `addCountry` / `removeCountry`.
  */
 export type FollowMutationResult =
-  | { ok: true }
+  | { ok: true; weeklyEmailScheduled?: true }
   | { ok: false; reason: 'DISABLED' }
   | { ok: false; reason: 'INVALID_INPUT' }
   | { ok: false; reason: 'FREE_CAP'; currentCount?: number; limit?: number }
@@ -108,7 +109,7 @@ declare global {
 type FollowCountryRef = FunctionReference<
   'mutation',
   'public',
-  { country: string },
+  { country: string; weeklyEmailForUserId?: string },
   ServerFollowMutationResult
 >;
 type UnfollowCountryRef = FunctionReference<
@@ -1069,7 +1070,10 @@ function _extractConvexErrorData(
  * Add a country to the followed list. Idempotent. Never throws —
  * returns a `FollowMutationResult` discriminated union.
  */
-export async function addCountry(input: string): Promise<FollowMutationResult> {
+export async function addCountry(
+  input: string,
+  options?: { weeklyEmail?: true },
+): Promise<FollowMutationResult> {
   if (!isFeatureFlagEnabled()) return { ok: false, reason: 'DISABLED' };
 
   const code = toIso2(input);
@@ -1115,10 +1119,25 @@ export async function addCountry(input: string): Promise<FollowMutationResult> {
       if (!client || !api) {
         return { ok: false, reason: 'HANDOFF_PENDING' };
       }
-      const result = await client.mutation(
-        api.followedCountries.followCountry,
-        { country: code },
-      );
+      let result: ServerFollowMutationResult;
+      if (options?.weeklyEmail) {
+        if (!(await _waitForConvexAuthFn(userIdAtStart)) || !_authStillMatches(userIdAtStart, genAtStart)) {
+          return { ok: false, reason: 'HANDOFF_PENDING' };
+        }
+        try {
+          result = await client.mutation(api.followedCountries.followCountry, {
+            country: code,
+            weeklyEmailForUserId: userIdAtStart,
+          });
+        } catch (err) {
+          if (!isUnknownArgError(err, 'weeklyEmailForUserId')) throw err;
+          // The older Convex deployment can still save the watchlist entry.
+          if (!_authStillMatches(userIdAtStart, genAtStart)) return { ok: false, reason: 'HANDOFF_PENDING' };
+          result = await client.mutation(api.followedCountries.followCountry, { country: code });
+        }
+      } else {
+        result = await client.mutation(api.followedCountries.followCountry, { country: code });
+      }
       // P1 #11 — re-verify after the mutation await as well; otherwise
       // a user-swap between mutation start and resolution could let
       // user-A's success "land" while we're already user-B.
@@ -1132,6 +1151,9 @@ export async function addCountry(input: string): Promise<FollowMutationResult> {
       // The catch block below still handles FREE_CAP from a legacy
       // server response (deploy-skew window) — keep both paths until the
       // next deploy cycle, then collapse to return-only.
+      if (result && result.ok === false && result.reason === 'WRONG_ACCOUNT') {
+        return { ok: false, reason: 'HANDOFF_PENDING' };
+      }
       if (result && result.ok === false && result.reason === 'FREE_CAP') {
         return {
           ok: false,
@@ -1142,7 +1164,9 @@ export async function addCountry(input: string): Promise<FollowMutationResult> {
       }
       // The reactive subscription will pick up the new row and dispatch
       // WM_FOLLOWED_COUNTRIES_CHANGED; no need to manually fire here.
-      return { ok: true };
+      return result?.ok && result.weeklyEmailScheduled
+        ? { ok: true, weeklyEmailScheduled: true }
+        : { ok: true };
     } catch (err) {
       const kind = _extractConvexErrorKind(err);
       const data = _extractConvexErrorData(err);
@@ -1181,6 +1205,9 @@ export async function addCountry(input: string): Promise<FollowMutationResult> {
       return { ok: false, reason: 'HANDOFF_PENDING' };
     }
   }
+
+  // An email opt-in must reach the signed-in account's mutation.
+  if (options?.weeklyEmail) return { ok: false, reason: 'HANDOFF_PENDING' };
 
   // Anonymous mode — localStorage path.
   const existing = getFollowed();

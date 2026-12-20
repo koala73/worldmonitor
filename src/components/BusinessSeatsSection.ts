@@ -7,7 +7,7 @@
 import { escapeHtml } from '@/utils/sanitize';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { showToast } from '@/utils/toast';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import {
   listBusinessSeats,
   inviteBusinessSeats,
@@ -105,7 +105,7 @@ export class BusinessSeatsSection {
         : seat.status === 'expired' ? 'settings.account.businessSeats.statusExpired' : 'settings.account.businessSeats.statusPending');
       const statusColor = seat.status === 'accepted' ? '#22c55e' : seat.status === 'expired' ? '#666' : '#eab308';
       const expires = seat.status === 'pending'
-        ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#666;">${escapeHtml(t('settings.account.businessSeats.expires', { date: new Date(seat.expiresAt).toLocaleDateString() }))}</div>`
+        ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#666;">${escapeHtml(t('settings.account.businessSeats.expires', { date: new Date(seat.expiresAt).toLocaleDateString(getLocale()) }))}</div>`
         : '';
       return `
         <div class="business-seat-item" style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid #1a1a1a;border-radius:6px;margin-bottom:8px;background:#0d0d0d;">

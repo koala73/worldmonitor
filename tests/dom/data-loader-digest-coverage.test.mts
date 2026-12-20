@@ -42,8 +42,10 @@ vi.mock('@/services/analysis-worker', () => ({
   },
 }));
 
-await import('@/app/data-loader');
+const { NEWS_REFRESH_LANE } = await import('@/app/data-loader');
+const { runLaneWithLease } = await import('@/app/refresh-scheduler');
 const { INTEL_SOURCES } = await import('@/config/feeds');
+const { primeNewsDigest, resetPrimedNewsDigestForTests } = await import('@/services/news-digest-prefetch');
 
 interface SelectedNewsDigest {
   digest: ListFeedDigestResponse;
@@ -153,7 +155,7 @@ async function makeLoader() {
   internal.persistDigest = vi.fn();
   internal.loadPersistedDigest = vi.fn().mockResolvedValue(null);
   const panels = ctx.panels as unknown as Record<'politics' | 'intel', { setRefreshDegraded: ReturnType<typeof vi.fn> }>;
-  return { loader, internal, updateDigestCoverage, panels };
+  return { loader, internal, updateDigestCoverage, panels, ctx };
 }
 
 describe('digest coverage follows the selected browser response', () => {
@@ -215,6 +217,7 @@ describe('digest coverage follows the selected browser response', () => {
   describe('a slow digest does not hold the hydration queue (#10323 review)', () => {
     type HydrationInternals = {
       digestFirstPaintGraceMs: number;
+      newsLoadLeaseMs: number;
       runHydrationTasks(tasks: Array<{ name: string; task: () => Promise<void> }>, forceAll: boolean): Promise<void>;
       newsHydrationTask(forceAll: boolean): Promise<void>;
       wantsNewsHydration(forceAll: boolean): boolean;
@@ -315,6 +318,261 @@ describe('digest coverage follows the selected browser response', () => {
       await vi.waitFor(() => expect(loadNews).toHaveBeenCalledTimes(3));
       await hydration.waitForNewsLoad();
       expect(hydration.wantsNewsHydration(false)).toBe(false);
+    });
+
+    it('applies a work-list change made while the scheduled news refresh runs (#12676)', async () => {
+      const { ctx, loader, internal, hydration } = await slowDigestLoader(Promise.resolve({ digest: digest('complete'), servedStale: false }));
+      const politics = [{ key: 'politics', feeds: [{ name: 'Reuters', url: 'https://fixture.test/rss' }], isCustom: false }];
+      const withEnergy = [...politics, { key: 'energy', feeds: [{ name: 'Oil', url: 'https://fixture.test/oil' }], isCustom: false }];
+      internal.resolveEnabledNewsCategories = () => politics;
+      await hydration.newsHydrationTask(false);
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+
+      let resolveDigest: ((value: SelectedNewsDigest | null) => void) | undefined;
+      internal.tryFetchDigest = () => new Promise((resolve) => { resolveDigest = resolve; });
+      const refresh = runLaneWithLease(NEWS_REFRESH_LANE, () => loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+      await vi.waitFor(() => expect(resolveDigest).toBeTypeOf('function'));
+
+      internal.resolveEnabledNewsCategories = () => withEnergy;
+      expect(hydration.wantsNewsHydration(false)).toBe(true);
+      await hydration.newsHydrationTask(false);
+
+      internal.tryFetchDigest = async () => ({ digest: digest('complete'), servedStale: false });
+      resolveDigest!({ digest: digest('complete'), servedStale: false });
+      await refresh;
+      await hydration.waitForNewsLoad();
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+    });
+
+    it('releases the news latch and replays pending changes if a scheduled refresh stalls past its lease', async () => {
+      const { ctx, loader, internal, hydration, loadNews } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      const politics = [{ key: 'politics', feeds: [{ name: 'Reuters', url: 'https://fixture.test/rss' }], isCustom: false }];
+      const withEnergy = [...politics, { key: 'energy', feeds: [{ name: 'Oil', url: 'https://fixture.test/oil' }], isCustom: false }];
+      internal.resolveEnabledNewsCategories = () => politics;
+      await hydration.newsHydrationTask(false);
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+
+      hydration.newsLoadLeaseMs = 30;
+      let resolveStalledDigest!: (value: SelectedNewsDigest | null) => void;
+      internal.tryFetchDigest = () => new Promise((resolve) => { resolveStalledDigest = resolve; });
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await runLaneWithLease(NEWS_REFRESH_LANE, () => loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+        expect(ctx.inFlight.has('news')).toBe(true);
+
+        // User enables energy while the scheduled refresh is stalled.
+        internal.resolveEnabledNewsCategories = () => withEnergy;
+        internal.tryFetchDigest = async () => ({ digest: digest('complete'), servedStale: false });
+        await hydration.newsHydrationTask(false);
+
+        // Once the lease expires, waitForNewsLoad unblocks and the replay loads withEnergy.
+        await hydration.waitForNewsLoad();
+        expect(ctx.inFlight.has('news')).toBe(false);
+        expect(hydration.wantsNewsHydration(false)).toBe(false);
+        expect(loadNews).toHaveBeenCalledTimes(3);
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('news load lease expired'));
+
+        // A late settlement of the abandoned load must not overwrite loadedNewsSignature.
+        resolveStalledDigest({ digest: digest('complete'), servedStale: false });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(hydration.wantsNewsHydration(false)).toBe(false);
+        expect(ctx.inFlight.has('news')).toBe(false);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('does not let an expired cross-edition category load overwrite a newer render with disabled sources', async () => {
+      const made = await makeLoader();
+      const ctx = (made.loader as unknown as { ctx: AppContext }).ctx;
+      ctx.map = { setNewsLocations: vi.fn(), updateHotspotActivity: vi.fn() } as unknown as AppContext['map'];
+      ctx.monitors = [];
+      ctx.inFlight = new Set();
+      ctx.disabledSources = new Set();
+      const hydration = made.internal as unknown as HydrationInternals & {
+        crossEditionCategoryItems(category: string): Promise<{ items: Array<{ source: string; title: string; link: string; pubDate: Date; isAlert: boolean }>; servedStale: boolean; complete: boolean } | null>;
+      };
+      hydration.digestFirstPaintGraceMs = 0;
+      hydration.newsLoadLeaseMs = 30;
+      made.internal.resolveEnabledNewsCategories = () => [{
+        key: 'customTech',
+        feeds: [
+          { name: 'OldSource', url: 'https://fixture.test/old' },
+          { name: 'NewSource', url: 'https://fixture.test/new' },
+        ],
+        isCustom: true,
+      }];
+      made.internal.tryFetchDigest = async () => ({ digest: digest('complete'), servedStale: false });
+      made.internal.loadIntelNews = async () => [];
+      made.internal.clusterNewsForGeneration = async () => ({ clusters: [] });
+
+      let resolveStalledCrossEdition!: (value: { items: Array<{ source: string; title: string; link: string; pubDate: Date; isAlert: boolean }>; servedStale: boolean; complete: boolean } | null) => void;
+      hydration.crossEditionCategoryItems = () => new Promise((resolve) => {
+        resolveStalledCrossEdition = resolve;
+      });
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const refresh = runLaneWithLease(NEWS_REFRESH_LANE, () => made.loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+        await vi.waitFor(() => expect(resolveStalledCrossEdition).toBeTypeOf('function'));
+
+        // While the first load is stalled inside the real loadNewsCategory, the user disables OldSource.
+        ctx.disabledSources.add('OldSource');
+        hydration.crossEditionCategoryItems = async () => ({
+          items: [
+            { source: 'OldSource', title: 'Disabled story', link: 'https://fixture.test/old/1', pubDate: new Date(), isAlert: false },
+            { source: 'NewSource', title: 'Fresh story', link: 'https://fixture.test/new/1', pubDate: new Date(), isAlert: false },
+          ],
+          servedStale: false,
+          complete: true,
+        });
+        await hydration.newsHydrationTask(false);
+
+        await refresh;
+        await hydration.waitForNewsLoad();
+        expect(ctx.newsByCategory['customTech']?.map((item) => item.source)).toEqual(['NewSource']);
+
+        // The abandoned load's cross-edition fetch now resolves with OldSource captured as enabled.
+        resolveStalledCrossEdition({
+          items: [
+            { source: 'OldSource', title: 'Stale disabled story', link: 'https://fixture.test/old/0', pubDate: new Date(), isAlert: false },
+          ],
+          servedStale: false,
+          complete: true,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(ctx.newsByCategory['customTech']?.map((item) => item.source)).toEqual(['NewSource']);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('does not let a superseded clustering rejection clear insights or threat-timeline panels', async () => {
+      const { ctx, loader, internal, hydration } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      hydration.newsLoadLeaseMs = 30;
+      const callPanel = vi.fn();
+      (internal as unknown as { callPanel: typeof callPanel }).callPanel = callPanel;
+
+      let rejectStalledClustering!: (reason: unknown) => void;
+      internal.clusterNewsForGeneration = () => new Promise((_resolve, reject) => {
+        rejectStalledClustering = reject;
+      });
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await runLaneWithLease(NEWS_REFRESH_LANE, () => loader.refreshNews(), undefined, 600_000, ctx.inFlight);
+        await hydration.waitForNewsLoad();
+
+        rejectStalledClustering(new Error('chunk load failed'));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(callPanel).not.toHaveBeenCalledWith('insights', 'updateInsights', []);
+        expect(callPanel).not.toHaveBeenCalledWith('threat-timeline', 'refresh', []);
+      } finally {
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('clears loadedNewsSignature on lease expiry so restoring an earlier work-list still reloads', async () => {
+      const { ctx, internal, hydration } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      const politics = [{ key: 'politics', feeds: [{ name: 'Reuters', url: 'https://fixture.test/rss' }], isCustom: false }];
+      const withEnergy = [...politics, { key: 'energy', feeds: [{ name: 'Oil', url: 'https://fixture.test/oil' }], isCustom: false }];
+      internal.resolveEnabledNewsCategories = () => politics;
+      await hydration.newsHydrationTask(false);
+      expect(hydration.wantsNewsHydration(false)).toBe(false);
+
+      // Switch to withEnergy and let the load stall past its lease.
+      hydration.newsLoadLeaseMs = 30;
+      internal.resolveEnabledNewsCategories = () => withEnergy;
+      internal.tryFetchDigest = () => new Promise(() => {});
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await hydration.newsHydrationTask(false);
+        await hydration.waitForNewsLoad();
+        expect(ctx.inFlight.has('news')).toBe(false);
+
+        // Restoring the earlier politics work-list must still request a reload.
+        internal.resolveEnabledNewsCategories = () => politics;
+        expect(hydration.wantsNewsHydration(false)).toBe(true);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('does not let a superseded digest coverage report overwrite a newer load status', async () => {
+      const { ctx, internal } = await slowDigestLoader(
+        Promise.resolve({ digest: digest('complete'), servedStale: false }),
+      );
+      const reportCoverage = internal as unknown as {
+        beginNewsLoad(): number;
+        reportDigestCoverage(
+          digest: ListFeedDigestResponse | null,
+          stateOverride?: 'stale' | 'unavailable',
+          deviceCause?: 'device' | 'switching',
+          generation?: number,
+        ): void;
+      };
+      const staleGen = reportCoverage.beginNewsLoad();
+      const freshGen = reportCoverage.beginNewsLoad();
+      reportCoverage.reportDigestCoverage(digest('complete'), undefined, 'device', freshGen);
+      expect(ctx.digestCoverage?.state).toBe('complete');
+
+      reportCoverage.reportDigestCoverage(null, 'unavailable', 'device', staleGen);
+      expect(ctx.digestCoverage?.state).toBe('complete');
+    });
+
+    it('settles waitForNewsLoad and releases the news latch when destroyed mid-load', async () => {
+      const { ctx, loader, hydration, loadNews } = await slowDigestLoader(new Promise(() => {}));
+      hydration.newsLoadLeaseMs = 60_000;
+      await hydration.newsHydrationTask(false);
+      // Queue a replay that must be suppressed after teardown.
+      await hydration.newsHydrationTask(true);
+      expect(ctx.inFlight.has('news')).toBe(true);
+
+      const waitPromise = hydration.waitForNewsLoad();
+      ctx.isDestroyed = true;
+      loader.destroy();
+
+      await waitPromise;
+      expect(ctx.inFlight.has('news')).toBe(false);
+      expect(loadNews).toHaveBeenCalledOnce();
+    });
+
+    it('does not let a late loadPersistedDigest overwrite a fresher retained digest', async () => {
+      const { internal } = await slowDigestLoader(Promise.resolve({ digest: digest('complete'), servedStale: false }));
+      // Restore the real prototype loadPersistedDigest over makeLoader's own-property stub.
+      delete (internal as unknown as Record<string, unknown>).loadPersistedDigest;
+      const cacheInternals = internal as unknown as {
+        digestCacheKey(): string;
+        getRetainedDigest(key?: string): ListFeedDigestResponse | null;
+        loadPersistedDigest(key?: string): Promise<ListFeedDigestResponse | null>;
+        readSavedDigest(key: string): Promise<ListFeedDigestResponse | null>;
+        lastGoodDigest: { key: string; data: ListFeedDigestResponse } | null;
+        lastGoodDigestWriteSeq: number;
+      };
+      const key = cacheInternals.digestCacheKey();
+      let resolveSaved!: (value: ListFeedDigestResponse | null) => void;
+      cacheInternals.readSavedDigest = () => new Promise((resolve) => { resolveSaved = resolve; });
+
+      const pendingRead = cacheInternals.loadPersistedDigest(key);
+      const freshDigest = digest('complete');
+      freshDigest.generatedAt = '2026-12-19T01:00:00Z';
+      cacheInternals.lastGoodDigest = { key, data: freshDigest };
+      cacheInternals.lastGoodDigestWriteSeq += 1;
+
+      const olderSavedDigest = digest('complete');
+      olderSavedDigest.generatedAt = '2026-12-18T20:00:00Z';
+      resolveSaved(olderSavedDigest);
+      await pendingRead;
+
+      expect(cacheInternals.getRetainedDigest(key)?.generatedAt).toBe('2026-12-19T01:00:00Z');
     });
 
     it('re-indexes search when the late digest commits', async () => {
@@ -449,7 +707,15 @@ describe('digest coverage follows the selected browser response', () => {
   });
 
   describe('the browser fallback reports to Sentry', () => {
-    function captured(): Array<{ message: string; ctx: { level: string; tags: Record<string, string>; fingerprint: string[] } }> {
+    function captured(): Array<{
+      message: string;
+      ctx: {
+        level: string;
+        tags: Record<string, string>;
+        extra: { timeoutMs: number; cfRay?: string; retryCfRay?: string };
+        fingerprint: string[];
+      };
+    }> {
       return mocks.enqueueSentryCall.mock.calls.map(([fn]) => {
         const captureMessage = vi.fn();
         (fn as (s: unknown) => void)({ captureMessage });
@@ -457,6 +723,65 @@ describe('digest coverage follows the selected browser response', () => {
         return { message, ctx };
       });
     }
+
+    describe('an empty digest response', () => {
+      function emptyResponse(state: string): Response {
+        return Response.json({ categories: {}, coverage: { state } });
+      }
+
+      it.each([true, false])('renders a successful retry without a Sentry event (analytics host: %s)', async (analyticsHost) => {
+        mocks.isAnalyticsHost.mockReturnValue(analyticsHost);
+        const { loader, internal, ctx } = await makeLoader();
+        const renderNews = vi.fn();
+        ctx.newsPanels = { politics: { renderNews, setDeviation: vi.fn() } } as unknown as AppContext['newsPanels'];
+        ctx.monitors = [];
+        internal.resolveEnabledNewsCategories = () => [{
+          key: 'politics',
+          feeds: [{ name: 'source-0', url: 'https://fixture.test/rss' }],
+          isCustom: false,
+        }];
+        internal.loadIntelNews = async () => [];
+        internal.clusterNewsForGeneration = async () => ({ clusters: [] });
+        vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(emptyResponse('unavailable'))
+          .mockResolvedValueOnce(Response.json(digest('complete', 1)));
+
+        await loader.loadNews();
+
+        expect(renderNews).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'item-0' })]);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+        expect(captured()).toHaveLength(0);
+      });
+
+      it('reports one failure after the retry also returns an unavailable digest', async () => {
+        const { internal } = await makeLoader();
+        vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(emptyResponse('unavailable'))
+          .mockResolvedValueOnce(emptyResponse('unavailable'));
+
+        expect(await internal.tryFetchDigest()).toBeNull();
+
+        const events = captured();
+        expect(events).toHaveLength(1);
+        expect(events[0]!.ctx.tags).toMatchObject({
+          'digest.failure': 'empty-body',
+          'digest.fallback': 'none',
+          'digest.retry': 'failed',
+          'digest.retry.failure': 'empty-body',
+        });
+        expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+      });
+
+      it.each(['complete', 'partial', 'stale'])('does not retry an empty digest with %s coverage', async (state) => {
+        const { internal } = await makeLoader();
+        vi.mocked(globalThis.fetch).mockResolvedValueOnce(emptyResponse(state));
+
+        await internal.tryFetchDigest();
+
+        expect(globalThis.fetch).toHaveBeenCalledOnce();
+        expect(captured()[0]!.ctx.tags).toMatchObject({ 'digest.failure': 'empty-body', 'digest.retry': 'none' });
+      });
+    });
 
     it('reports a failure that left the panels empty with its kind, fallback and fingerprint', async () => {
       const { internal } = await makeLoader();
@@ -473,8 +798,47 @@ describe('digest coverage follows the selected browser response', () => {
       expect(events[0]!.message).toBe('News digest fetch failed');
       expect(events[0]!.ctx.level).toBe('warning');
       expect(events[0]!.ctx.tags).toMatchObject({ 'digest.failure': 'timeout', 'digest.fallback': 'none', 'digest.retry': 'failed' });
+      expect(events[0]!.ctx.tags).toMatchObject({
+        'digest.phase': 'before-headers',
+        'digest.retry.phase': 'before-headers',
+      });
+      expect(events[0]!.ctx.extra).not.toHaveProperty('cfRay');
+      expect(events[0]!.ctx.extra).not.toHaveProperty('retryCfRay');
       expect(events[0]!.ctx.fingerprint).toEqual(['news-digest-fetch', 'timeout']);
       expect(mocks.track).not.toHaveBeenCalled();
+    });
+
+    it('keeps the phase and Ray ID of each failed attempt', async () => {
+      const { internal } = await makeLoader();
+      const interruptedBody = new ReadableStream({
+        start(controller) {
+          controller.error(new DOMException('signal timed out', 'TimeoutError'));
+        },
+      });
+      vi.mocked(globalThis.fetch)
+        .mockResolvedValueOnce(new Response(interruptedBody, {
+          headers: { 'CF-Ray': '0123456789abcdef-LHR' },
+        }))
+        .mockResolvedValueOnce(new Response('', {
+          status: 503,
+          headers: { 'CF-Ray': 'fedcba9876543210-IAD' },
+        }));
+
+      expect(await internal.tryFetchDigest()).toBeNull();
+
+      const events = captured();
+      expect(events).toHaveLength(1);
+      expect(events[0]!.ctx.tags).toMatchObject({
+        'digest.phase': 'download',
+        'digest.failure': 'timeout',
+        'digest.retry.phase': 'response',
+        'digest.retry.failure': 'http-5xx',
+      });
+      expect(events[0]!.ctx.extra).toMatchObject({
+        cfRay: '0123456789abcdef-LHR',
+        retryCfRay: 'fedcba9876543210-IAD',
+      });
+      expect(events[0]!.ctx.fingerprint).toEqual(['news-digest-fetch', 'timeout']);
     });
 
     // Sentry WORLDMONITOR-1D4: 94% of its events had news on screen. Those are
@@ -582,10 +946,18 @@ describe('digest coverage follows the selected browser response', () => {
 
     it('knows which hosts the analytics tracker runs on', async () => {
       const actual = await vi.importActual<typeof import('@/services/analytics')>('@/services/analytics');
-      for (const host of ['worldmonitor.app', 'www.worldmonitor.app', 'happy.worldmonitor.app', 'finance.worldmonitor.app']) {
+      for (const host of [
+        'worldmonitor.app',
+        'www.worldmonitor.app',
+        'tech.worldmonitor.app',
+        'finance.worldmonitor.app',
+        'commodity.worldmonitor.app',
+        'happy.worldmonitor.app',
+        'energy.worldmonitor.app',
+      ]) {
         expect(actual.isAnalyticsHost(host), host).toBe(true);
       }
-      for (const host of ['tech.worldmonitor.app', 'commodity.worldmonitor.app', 'energy.worldmonitor.app', 'self-host.example', '']) {
+      for (const host of ['self-host.example', 'localhost', '']) {
         expect(actual.isAnalyticsHost(host), host).toBe(false);
       }
     });
@@ -687,11 +1059,19 @@ describe('digest coverage follows the selected browser response', () => {
     it('names the error behind an "other" failure so the bucket can be read', async () => {
       const { internal } = await makeLoader();
       internal.digestCacheKey = () => 'digest:current';
-      vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response('{"truncated', { status: 200 }));
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response('{"truncated', {
+        headers: { 'CF-Ray': 'malformed-header-value' },
+      }));
 
       await internal.tryFetchDigest();
 
-      expect(captured()[0]!.ctx.tags).toMatchObject({ 'digest.failure': 'other', 'digest.error': 'SyntaxError' });
+      const { tags, extra } = captured()[0]!.ctx;
+      expect(tags).toMatchObject({
+        'digest.failure': 'other',
+        'digest.error': 'SyntaxError',
+        'digest.phase': 'decode',
+      });
+      expect(extra).not.toHaveProperty('cfRay');
     });
 
     it('classifies an HTTP 5xx and reports when nothing could be shown', async () => {
@@ -773,6 +1153,178 @@ describe('digest coverage follows the selected browser response', () => {
     // stalls on the way left a browser with no saved copy showing empty news
     // until the next refresh, 10 minutes later. One immediate retry covers it.
     describe('a stalled first request with nothing to show', () => {
+      it.each(['timeout', 'download'])('uses the dashboard origin when the API stalls during %s', async (stage) => {
+        const { internal } = await makeLoader();
+        mocks.getCurrentLanguage.mockReturnValue('fr');
+        const fresh = digest('complete', 3);
+        const origin = 'https://finance.worldmonitor.app';
+        vi.stubGlobal('location', new URL('/dashboard', origin));
+        const fetch = vi.mocked(globalThis.fetch);
+        fetch.mockImplementation(async (input) => {
+          if (String(input).startsWith(origin + '/api/')) return Response.json(fresh);
+          if (stage === 'timeout') throw new DOMException('timed out', 'TimeoutError');
+          const response = new Response();
+          vi.spyOn(response, 'json').mockRejectedValue(new TypeError('interrupted'));
+          return response;
+        });
+        try {
+          const result = await internal.tryFetchDigest();
+          expect(result).toEqual({ digest: fresh, servedStale: false });
+          expect(fetch).toHaveBeenCalledTimes(2);
+          const [first, retry] = fetch.mock.calls;
+          const url = new URL(String(first![0]));
+          expect(url.origin).toBe('https://api.worldmonitor.app');
+          expect(url.searchParams.get('lang')).toBe('fr');
+          expect(url.searchParams.get('public')).toBe('1');
+          expect(retry![0]).toBe(origin + url.pathname + url.search);
+          expect(retry![1]?.credentials).toBe('omit');
+          expect(retry![1]?.signal).not.toBe(first![1]?.signal);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+
+      it.each([200, 503])('waits five seconds for a degraded limiter and stops after the retry returns %i', async (status) => {
+        const { internal } = await makeLoader();
+        const degraded = (ray: string) => new Response(null, {
+          status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5', 'CF-Ray': ray },
+        });
+        const fresh = digest('complete', 3);
+        const fetch = vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(degraded('0123456789abcdef-LHR'))
+          .mockResolvedValueOnce(status === 200 ? Response.json(fresh) : degraded('fedcba9876543210-IAD'));
+        vi.useFakeTimers();
+        try {
+          const pending = internal.tryFetchDigest();
+          await vi.advanceTimersByTimeAsync(4999);
+          expect(fetch).toHaveBeenCalledTimes(1);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(await pending).toEqual(status === 200 ? { digest: fresh, servedStale: false } : null);
+          expect(fetch).toHaveBeenCalledTimes(2);
+          expect(fetch.mock.calls[1]![0]).toBe(fetch.mock.calls[0]![0]);
+          expect(fetch.mock.calls[1]![1]?.credentials).toBe('omit');
+          if (status === 200) {
+            expect(mocks.track).toHaveBeenCalledWith('news-digest-degraded', expect.objectContaining({
+              outcome: 'recovered', failure: 'http-5xx',
+            }));
+          } else {
+            expect(captured()[0]!.ctx.tags).toMatchObject({
+              'digest.retry': 'failed', 'digest.retry.failure': 'http-5xx',
+            });
+            expect(captured()[0]!.ctx.extra).toMatchObject({
+              cfRay: '0123456789abcdef-LHR', retryCfRay: 'fedcba9876543210-IAD',
+            });
+          }
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('does not replay a degraded digest after a language switch during Retry-After', async () => {
+        const { internal } = await makeLoader();
+        const fetch = vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, {
+          status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' },
+        }));
+        vi.useFakeTimers();
+        try {
+          const pending = internal.tryFetchDigest();
+          await vi.advanceTimersByTimeAsync(100);
+          mocks.getCurrentLanguage.mockReturnValue('fr');
+          await vi.advanceTimersByTimeAsync(4900);
+          await pending;
+          expect(fetch).toHaveBeenCalledTimes(1);
+          expect(captured()[0]!.ctx.tags).toMatchObject({ 'digest.retry': 'none' });
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('preserves the initial degraded 503 telemetry when the deadline expires during Retry-After', async () => {
+        const { internal } = await makeLoader();
+        const fetch = vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, {
+          status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5', 'CF-Ray': '0123456789abcdef-LHR' },
+        }));
+        vi.useFakeTimers();
+        const controller = new AbortController();
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementationOnce(() => {
+          setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), 2000);
+          return controller.signal;
+        });
+        try {
+          const pending = internal.tryFetchDigest();
+          await vi.advanceTimersByTimeAsync(2000);
+          expect(await pending).toBeNull();
+          expect(fetch).toHaveBeenCalledTimes(1);
+          expect(captured()[0]!.ctx.tags).toMatchObject({
+            'digest.failure': 'http-5xx',
+            'digest.phase': 'response',
+            'digest.status': '503',
+            'digest.retry': 'none',
+          });
+          expect(captured()[0]!.ctx.extra).toMatchObject({ cfRay: '0123456789abcdef-LHR' });
+        } finally {
+          timeout.mockRestore();
+          vi.useRealTimers();
+        }
+      });
+
+      it('retries an adopted primed digest once after Retry-After on a degraded 503', async () => {
+        const { internal } = await makeLoader();
+        const fresh = digest('complete', 3);
+        const fetch = vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(new Response(null, {
+            status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5', 'CF-Ray': '0123456789abcdef-LHR' },
+          }))
+          .mockResolvedValueOnce(Response.json(fresh));
+        vi.useFakeTimers();
+        try {
+          primeNewsDigest();
+          expect(fetch).toHaveBeenCalledTimes(1);
+          const pending = internal.tryFetchDigest();
+          await vi.advanceTimersByTimeAsync(4999);
+          expect(fetch).toHaveBeenCalledTimes(1);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(await pending).toEqual({ digest: fresh, servedStale: false });
+          expect(fetch).toHaveBeenCalledTimes(2);
+          expect(fetch.mock.calls[1]![0]).toBe(fetch.mock.calls[0]![0]);
+          expect(fetch.mock.calls[1]![1]?.credentials).toBe('omit');
+          expect(mocks.track).toHaveBeenCalledWith('news-digest-degraded', expect.objectContaining({
+            outcome: 'recovered', failure: 'http-5xx',
+          }));
+        } finally {
+          resetPrimedNewsDigestForTests();
+          vi.useRealTimers();
+        }
+      });
+
+      it('retries a cross-edition digest once after Retry-After on a degraded 503', async () => {
+        const { internal } = await makeLoader();
+        const fresh = digest('complete', 3);
+        const fetch = vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(new Response(null, {
+            status: 503, headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' },
+          }))
+          .mockResolvedValueOnce(Response.json(fresh));
+        vi.useFakeTimers();
+        try {
+          const pending = internal.fetchEditionDigest('tech', 'en');
+          await vi.advanceTimersByTimeAsync(4999);
+          expect(fetch).toHaveBeenCalledTimes(1);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(await pending).toEqual(fresh);
+          expect(fetch).toHaveBeenCalledTimes(2);
+          const url = new URL(String(fetch.mock.calls[0]![0]), 'https://worldmonitor.app');
+          expect(url.pathname).toBe('/api/news/v1/list-feed-digest');
+          expect(url.searchParams.get('variant')).toBe('tech');
+          expect(url.searchParams.get('lang')).toBe('en');
+          expect(url.searchParams.get('public')).toBe('1');
+          expect(fetch.mock.calls[1]![0]).toBe(fetch.mock.calls[0]![0]);
+          expect(fetch.mock.calls[1]![1]?.credentials).toBe('omit');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       it('retries once and renders the retry', async () => {
         const { internal } = await makeLoader();
         internal.digestCacheKey = () => 'digest:current';

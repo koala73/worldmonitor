@@ -426,6 +426,23 @@ function shouldSuppressCspViolation(
       // JS loader under script-src still surfaces.
       if (url.protocol === 'https:' && url.hostname === 'kit.fontawesome.com'
           && /^\/[0-9a-f]+\.css$/.test(url.pathname)) return true;
+      // The Kit's asset host, `ka-p.fontawesome.com/assets/<hex>/<kit>/kit.css`:
+      // same vendor, same per-account kit (WORLDMONITOR-J0 round 9). Exact
+      // host + kit.css path; other files on that host still surface.
+      if (url.protocol === 'https:' && url.hostname === 'ka-p.fontawesome.com'
+          && /^\/assets\/[0-9a-f]+\/\d+\/kit\.css$/.test(url.pathname)) return true;
+      // Public CDN mirrors serving Font Awesome CSS (`cdnjs.cloudflare.com` and
+      // `lib.baomitu.com`, Qihoo 360's China CDN). Same third-party Font Awesome
+      // injection class as the three Font Awesome hosts above (WORLDMONITOR-J0
+      // round 10: the only unfiltered blockedURIs since round 9, both 6.1.2 CSS
+      // sheets injected in the same Mobile Safari session). Because these are
+      // general public CDNs, each rule is pinned to exact host + Font Awesome
+      // versioned `/css/*.css` path; other libraries and script-src blocks on
+      // either host still surface.
+      if (url.protocol === 'https:' && (
+        (url.hostname === 'cdnjs.cloudflare.com' && /^\/ajax\/libs\/font-awesome\/\d+(?:\.\d+)*\/css\/[a-z0-9.-]+\.css$/.test(url.pathname))
+        || (url.hostname === 'lib.baomitu.com' && /^\/font-awesome\/\d+(?:\.\d+)*\/css\/[a-z0-9.-]+\.css$/.test(url.pathname))
+      )) return true;
       // Adobe Typekit / Adobe Fonts kit CSS, from both hosts it serves:
       // `use.typekit.net/<kit>.css` and the `p.typekit.net/p.css?...` tracking
       // sheet — together 17% of this issue's current volume. We self-host every
@@ -558,6 +575,7 @@ window.addEventListener('securitypolicyviolation', (e) => {
 import { initMetaTags } from '@/services/meta-tags';
 import { installFetchFailureAttribution } from '@/services/fetch-failure-attribution';
 import { installRuntimeFetchPatch, installWebApiRedirect } from '@/services/runtime';
+import { adoptPrepaintedShellBrief } from '@/bootstrap/shell-world-brief';
 import { primeBootstrapFastTier } from '@/services/bootstrap-prefetch';
 import { primeFirstHeadlines } from '@/services/first-headlines-prefetch';
 import { isDesktopRuntime } from '@/services/desktop-runtime';
@@ -594,7 +612,7 @@ const acquisitionVisit = {
 };
 rememberLandingUtm(window.location.search);
 void import('../shared/acquisition-source')
-  .then((m) => { m.captureFirstTouchAcquisition(m.browserAcquisitionStorage(), acquisitionVisit); })
+  .then((m) => { m.captureFirstTouchAcquisitionFromPage(acquisitionVisit); })
   .catch(() => { /* no attribution */ });
 
 // Product analytics are secondary startup work; RUM starts once the trusted
@@ -692,6 +710,7 @@ if (urlParams.get('settings') === '1') {
   );
 } else {
   // Start the first dashboard data now instead of after the App chunk loads.
+  adoptPrepaintedShellBrief();
   primeBootstrapFastTier();
   primeFirstHeadlines();
   installUtmInterceptor();

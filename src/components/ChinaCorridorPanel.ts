@@ -15,6 +15,7 @@ import {
 } from '../../shared/china-logistics-corridors';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { CHINA_COMTRADE_NATIONAL_CAPTION } from '../../shared/china-factory-clusters';
+import { getLocale } from '@/services/i18n';
 
 const FAMILY_LABELS: Record<ChinaCorridorSignalFamily, string> = {
   port: 'Ports',
@@ -42,9 +43,9 @@ const statusBadge = (availability: CorridorAvailability): string =>
   `<span class="wm-badge wm-badge--${AVAILABILITY_TONES[availability]} china-corridor-status china-corridor-status--${availability}">${escapeHtml(AVAILABILITY_LABELS[availability])}</span>`;
 type MetricField = { key: string; fallbackKey?: string; label: string; format: (value: number) => string };
 
-const formatCount = (value: number): string => Math.round(value).toLocaleString();
+const formatCount = (value: number): string => Math.round(value).toLocaleString(getLocale());
 const formatSignedPercent = (value: number): string =>
-  `${value > 0 ? '+' : ''}${value.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
+  `${value > 0 ? '+' : ''}${value.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%`;
 const formatTonnes = (value: number): string =>
   value >= 1_000_000
     ? `${(value / 1_000_000).toFixed(1)}M t`
@@ -81,17 +82,17 @@ function formatDate(
   const date = new Date(value);
   if (precision === 'year') return String(date.getUTCFullYear());
   if (precision === 'month') {
-    return date.toLocaleString(undefined, { year: 'numeric', month: 'short', timeZone: 'UTC' });
+    return date.toLocaleString(getLocale(), { year: 'numeric', month: 'short', timeZone: 'UTC' });
   }
   if (precision === 'day') {
-    return date.toLocaleString(undefined, {
+    return date.toLocaleString(getLocale(), {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
       timeZone: 'UTC',
     });
   }
-  return new Date(value).toLocaleString(undefined, {
+  return new Date(value).toLocaleString(getLocale(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

@@ -440,6 +440,32 @@ describe('resolveHardSpec', () => {
     assert.equal(result.evidence.readTs, START + DAY_MS + 10);
   });
 
+  it('does not sample an incomplete disruption score as a measured decline', () => {
+    const parsed = parseMetricKey('supply_chain:chokepoints:v4|riskScore(route==Suez Canal)');
+    const row = { name: 'Suez Canal', disruptionScore: 15, navigationalWarningsAvailable: false };
+    const feed = { chokepoints: [row] };
+    assert.ok(Number.isNaN(extractMetricObservation(parsed, feed).value));
+    assert.ok(Number.isNaN(extractMetricValue(parsed, feed)));
+    row.navigationalWarningsAvailable = true;
+    assert.equal(extractMetricValue(parsed, feed), 15);
+  });
+
+  it('accepts a proven disruption while waiting for warnings before calling a recovery', () => {
+    const deadline = START + DAY_MS;
+    const e = entry({ deadline, spec: {
+      kind: 'hard', window: 'at-deadline', operator: '>', threshold: 70, deadline,
+      metricKey: 'supply_chain:chokepoints:v4|riskScore(route==Strait of Hormuz)',
+    } });
+    const row = { name: 'Strait of Hormuz', disruptionScore: 85, navigationalWarningsAvailable: false };
+    const feed = { chokepoints: [row] };
+    assert.equal(resolveHardSpec(e, feed, {}, deadline).outcome, 'YES');
+    row.disruptionScore = 70;
+    assert.equal(resolveHardSpec(e, feed, {}, deadline).status, 'pending');
+    assert.equal(resolveHardSpec(e, feed, {}, deadline + 2 * DAY_MS).outcome, 'VOID');
+    row.navigationalWarningsAvailable = true;
+    assert.equal(resolveHardSpec(e, feed, {}, deadline).outcome, 'NO');
+  });
+
   it('reads the producer-shaped chokepoint record: name + disruptionScore, no riskScore', () => {
     const e = entry({
       spec: {

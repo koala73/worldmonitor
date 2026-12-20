@@ -491,6 +491,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/rag-vector-store.spec.ts',
   'e2e/verify-physical.spec.ts',
   'e2e/zoom-hidden-marker-hits.spec.ts',
+  'e2e/economic-calendar.spec.ts',
 ] as const;
 
 const REQUIRED_TEST_JOBS = [
@@ -1227,7 +1228,7 @@ describe('live cache sweep deployment timing', () => {
     assert.ok(probeLoop, 'the run step must enumerate the mandatory probe markers');
     const enforced = probeLoop[1].split(' ');
     assert.deepEqual(enforced, [
-      'bootstrap-auth', 'warm-cache', 'generated-rpc', 'premium-rpc',
+      'bootstrap-auth', 'warm-cache', 'generated-rpc', 'premium-rpc', 'premium-rpc-cookie',
       'mcp-protocol', 'oauth-metadata', 'corpus-edge-cache', 'document-edge-cache',
       'entry-document-edge-cache', 'agent-api-errors',
     ]);
@@ -1715,7 +1716,7 @@ describe('CI workflow coverage', () => {
 
   it('gives the consumer-prices tests a real Postgres for the chained-index proof', () => {
     const job = YAML.parse(testWorkflow).jobs['consumer-prices'];
-    assert.match(job.services?.postgres?.image ?? '', /^postgres:17-alpine@sha256:[0-9a-f]{64}$/);
+    assert.match(job.services?.postgres?.image ?? '', /^mirror\.gcr\.io\/library\/postgres:17-alpine@sha256:[0-9a-f]{64}$/);
     const test = job.steps.find((step: { run?: string }) => step.run === 'npm test --prefix consumer-prices-core');
     assert.match(test.env?.CONSUMER_PRICES_TEST_DATABASE_URL ?? '', /^postgres:\/\/.+@localhost:5432\/consumer_prices_test$/);
   });

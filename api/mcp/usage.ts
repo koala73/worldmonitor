@@ -50,7 +50,7 @@ export type McpPhase =
   | 'invalid_meta'     // 2026-07-28: a required per-request _meta field is missing or malformed (-32602)
   | 'method_not_found' // 2026-07-28: a removed or unknown method, answered 404 -32601
   | 'migration'  // a product-host alias was refused before auth or dispatch
-  | 'refusal'    // HTTP 200 isError:true account/entitlement refusal or start_upgrade -32002 business refusal
+  | 'refusal'    // HTTP 200 isError:true account/entitlement refusal
   | 'ok';        // served (JSON-RPC-level errors still ride HTTP 200 → ok)
 
 const REGISTERED_TOOL_NAMES: ReadonlySet<string> = TOOL_ALIASES.callableNames();
@@ -111,12 +111,6 @@ const KNOWN_MCP_DENIAL_REASONS: ReadonlySet<string> = new Set([
   'lapsed-subscription',
   'payment-failed',
   'quota-exceeded',
-  'already-subscribed',
-  'payment-in-progress',
-  'switch-in-place',
-  'pro-cancel-scheduled',
-  'account-deletion-in-progress',
-  'checkout-rate-limited',
 ]);
 
 const KNOWN_MCP_OFFER_PLANS: ReadonlySet<string> = new Set([
@@ -344,13 +338,6 @@ export function mcpReasonFor(phase: McpPhase, status: number, denialReason?: str
           return 'mcp_refusal_quota_exceeded';
         case 'lapsed-subscription':
           return 'mcp_refusal_lapsed_subscription';
-        case 'already-subscribed':
-        case 'payment-in-progress':
-        case 'switch-in-place':
-        case 'pro-cancel-scheduled':
-        case 'account-deletion-in-progress':
-        case 'checkout-rate-limited':
-          return 'mcp_refusal_start_upgrade';
         default:
           return 'mcp_refusal_upgrade_required';
       }

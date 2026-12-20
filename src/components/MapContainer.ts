@@ -7,6 +7,7 @@
 import { isMobileDevice } from '@/utils';
 import { capEarthquakesForMobile, capIranEventsForMobile } from '@/config/map-density-caps';
 import type { UkmtoMapIncident } from '../../shared/ukmto-incidents';
+import type { CyberIncident } from '../../shared/cyber-incidents';
 import type { ListUkmtoIncidentsResponse } from '@/generated/client/worldmonitor/maritime/v1/service_client';
 import './ukmto-incidents.css';
 import '../styles/reservoir-levels.css';
@@ -83,7 +84,6 @@ import type { ScenarioVisualState, ScenarioResult } from '@/config/scenario-temp
 import { getAuthState } from '@/services/auth-state';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { trackGateHit } from '@/services/analytics';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 
 export type { ScenarioVisualState, ScenarioResult };
 
@@ -320,6 +320,7 @@ export class MapContainer {
   private cachedSatellites: SatellitePosition[] | null = null;
   private cachedDiseaseOutbreaks: DiseaseOutbreakItem[] | null = null;
   private cachedCyberThreats: CyberThreat[] | null = null;
+  private cachedCyberIncidents: CyberIncident[] | null = null;
   private cachedIranEvents: IranEvent[] | null = null;
   private cachedNewsLocations: NewsLocationMarker[] | null = null;
   private cachedPositiveEvents: PositiveGeoEvent[] | null = null;
@@ -339,6 +340,7 @@ export class MapContainer {
   private cachedWebcams: Array<WebcamEntry | WebcamCluster> | null = null;
   private cachedTrafficAnomalies: ProtoTrafficAnomaly[] | null = null;
   private cachedDdosLocations: DdosLocationHit[] | null = null;
+  private cachedDdosLayer7Locations: DdosLocationHit[] | null = null;
   private cachedChokepointData: GetChokepointStatusResponse | null | undefined;
   private cachedChinaCorridorSelection: ChinaCorridorControlTower | null = null;
   private emergencyLayer: AircraftEmergencyLayer;
@@ -981,6 +983,7 @@ export class MapContainer {
     if (this.cachedSatellites) this.setSatellites(this.cachedSatellites);
     if (this.cachedDiseaseOutbreaks) this.setDiseaseOutbreaks(this.cachedDiseaseOutbreaks);
     if (this.cachedCyberThreats) this.setCyberThreats(this.cachedCyberThreats);
+    if (this.cachedCyberIncidents) this.setCyberIncidents(this.cachedCyberIncidents);
     if (this.cachedIranEvents) this.setIranEvents(this.cachedIranEvents);
     if (this.cachedNewsLocations) this.setNewsLocations(this.cachedNewsLocations);
     if (this.cachedPositiveEvents) this.setPositiveEvents(this.cachedPositiveEvents);
@@ -996,7 +999,9 @@ export class MapContainer {
     if (this.cachedEscalationFlights && this.cachedEscalationVessels) this.updateMilitaryForEscalation(this.cachedEscalationFlights, this.cachedEscalationVessels);
     if (this.cachedImageryScenes) this.setImageryScenes(this.cachedImageryScenes);
     if (this.cachedTrafficAnomalies) this.setTrafficAnomalies(this.cachedTrafficAnomalies);
-    if (this.cachedDdosLocations) this.setDdosLocations(this.cachedDdosLocations);
+    if (this.cachedDdosLocations || this.cachedDdosLayer7Locations) {
+      this.setDdosLocations(this.cachedDdosLocations ?? [], this.cachedDdosLayer7Locations ?? []);
+    }
     if (this.cachedChokepointData !== undefined) this.setChokepointData(this.cachedChokepointData);
     if (this.cachedChinaCorridorSelection) {
       const supported = this.applyChinaCorridorSelection(this.cachedChinaCorridorSelection);
@@ -1355,10 +1360,11 @@ export class MapContainer {
     if (this.useDeckGL) { this.deckGLMap?.setTrafficAnomalies(anomalies); }
   }
 
-  public setDdosLocations(hits: DdosLocationHit[]): void {
+  public setDdosLocations(hits: DdosLocationHit[], layer7Hits: DdosLocationHit[] = []): void {
     this.cachedDdosLocations = hits;
-    if (this.useGlobe) { this.globeMap?.setDdosLocations(hits); return; }
-    if (this.useDeckGL) { this.deckGLMap?.setDdosLocations(hits); }
+    this.cachedDdosLayer7Locations = layer7Hits;
+    if (this.useGlobe) { this.globeMap?.setDdosLocations(hits, layer7Hits); return; }
+    if (this.useDeckGL) { this.deckGLMap?.setDdosLocations(hits, layer7Hits); }
   }
 
   public setAisData(disruptions: AisDisruptionEvent[], density: AisDensityZone[]): void {
@@ -1586,6 +1592,13 @@ export class MapContainer {
     this.cachedDiseaseOutbreaks = outbreaks;
     if (this.useGlobe) return; // TODO: add globe support for disease outbreaks layer
     if (this.useDeckGL) this.deckGLMap?.setDiseaseOutbreaks(outbreaks);
+  }
+
+  /** Drawn by DeckGL and the globe; the SVG fallback has no renderer for this layer. */
+  public setCyberIncidents(incidents: CyberIncident[]): void {
+    this.cachedCyberIncidents = incidents;
+    if (this.useGlobe) this.globeMap?.setCyberIncidents(incidents);
+    else if (this.useDeckGL) this.deckGLMap?.setCyberIncidents(incidents);
   }
 
   public setCyberThreats(threats: CyberThreat[]): void {
@@ -2030,8 +2043,7 @@ export class MapContainer {
     this.cachedOnMapContextMenu = callback;
     if (this.useGlobe) { this.globeMap?.setOnMapContextMenu(callback); return; }
     if (this.useDeckGL) { this.deckGLMap?.setOnMapContextMenu(callback); return; }
-    // The flat SVG map gains its menu with the point lookup, so it stays unchanged while the lookup is dark.
-    if (ORBITAL_WATCH_ENABLED) this.svgMap?.setOnMapContextMenu(callback);
+    this.svgMap?.setOnMapContextMenu(callback);
   }
 
   /** Puts a control below the zoom buttons of whichever renderer is active, across renderer switches. */
@@ -2357,6 +2369,7 @@ export class MapContainer {
     this.cachedSatellites = null;
     this.cachedDiseaseOutbreaks = null;
     this.cachedCyberThreats = null;
+    this.cachedCyberIncidents = null;
     this.cachedIranEvents = null;
     this.cachedNewsLocations = null;
     this.cachedPositiveEvents = null;
@@ -2371,6 +2384,7 @@ export class MapContainer {
     this.cachedImageryScenes = null;
     this.cachedTrafficAnomalies = null;
     this.cachedDdosLocations = null;
+    this.cachedDdosLayer7Locations = null;
     this.cachedChokepointData = undefined;
     this.cachedChinaCorridorSelection = null;
     this.pendingCenter = null;

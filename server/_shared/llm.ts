@@ -17,9 +17,9 @@ import {
   DEEPSEEK_V4_FLASH_MODEL_PREFIX,
   getLlmAttemptTimeoutMs,
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } from '../../scripts/_llm-model-timeouts.mjs';
+import { anyAbortSignal } from '../../api/_abort-signal.js';
 
 export { getLlmAttemptTimeoutMs } from '../../scripts/_llm-model-timeouts.mjs';
 
@@ -48,7 +48,6 @@ export interface ProviderCredentials {
 const PROVIDER_CHAIN = [
   'ollama',
   'openrouter',
-  'openrouter-free',
   'openrouter-free-backup',
   'generic',
 ] as const;
@@ -84,7 +83,6 @@ export interface LlmRoutingPolicy {
 
 const OPENROUTER_DEFAULT_MODELS = {
   openrouter: DEEPSEEK_V4_FLASH_MODEL_PREFIX,
-  'openrouter-free': OPENROUTER_FREE_PRIMARY_MODEL,
   'openrouter-free-backup': OPENROUTER_FREE_BACKUP_MODEL,
 } as const satisfies Partial<Record<LlmProviderName, string>>;
 
@@ -255,7 +253,7 @@ export function stripThinkingTags(text: string): string {
 }
 
 
-// Fixed OpenRouter free variants absorb paid-model outages. Each
+// A fixed OpenRouter free model absorbs paid-model outages. Each
 // model is its own validated attempt, so malformed JSON or empty content can
 // advance the chain; OpenRouter's random `openrouter/free` router cannot.
 // Ollama stays first so self-hosted deployments are untouched.
@@ -265,7 +263,6 @@ const INDEPENDENT_FALLBACK_RESERVE_MS = 5_000;
 
 function isOpenRouterProvider(provider: string): boolean {
   return provider === 'openrouter'
-    || provider === 'openrouter-free'
     || provider === 'openrouter-free-backup';
 }
 
@@ -426,13 +423,12 @@ export function resolveProviderChain(opts: {
 
 // The reasoning profile carries text users type (chat-analyst, deduct-situation).
 // NVIDIA logs prompts sent to the free backup model and its trial terms cover
-// evaluation use (#8570), so these fallbacks skip it: paid OpenRouter -> gemma
-// free. An operator who names it in LLM_REASONING_PROVIDER still gets it.
+// evaluation use (#8570), so these fallbacks skip it. An operator who names it in
+// LLM_REASONING_PROVIDER, or in a customer's routing policy, still gets it.
 const USER_TEXT_EXCLUDED_PROVIDERS: readonly LlmProviderName[] = ['openrouter-free-backup'];
 
-// The free gemma leg is rate-limited upstream almost always, and an OpenRouter
-// 402 (account out of credit) fails every OpenRouter model at once, so user
-// text falls back to the direct Anthropic API right after the primary (#12181).
+// An OpenRouter 402 (account out of credit) fails every OpenRouter model at
+// once, and user text skips the free model, so user text falls back to the direct Anthropic API right after the primary (#12181).
 // Haiku answers a deduct-situation prompt in ~8.5s p50, ~12s p95: the same
 // ~3k-character answer as DeepSeek, at ~1.9x the tokens. The completion path
 // therefore leaves it 10s, capping the paid leg at 12s of deduct's 22s (3 of
@@ -611,7 +607,13 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
         activeController = new AbortController();
         const timeoutId = setTimeout(() => activeController?.abort(), timeoutMs);
         if (clientSignal?.aborted) { clearTimeout(timeoutId); break; }
-        clientSignal?.addEventListener('abort', () => activeController?.abort(), { once: true });
+        const onClientAbort = () => activeController?.abort();
+        clientSignal?.addEventListener('abort', onClientAbort, { once: true });
+        const cleanupAttempt = () => {
+          clearTimeout(timeoutId);
+          clientSignal?.removeEventListener('abort', onClientAbort);
+        };
+        const isClientAborted = () => streamClosed || Boolean(clientSignal?.aborted);
 
         const t0 = Date.now();
         const fallbackIndex = attemptIndex;
@@ -646,14 +648,13 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
                 onProviderAccepted?.();
               },
             })) {
-              if (streamClosed) break;
+              if (isClientAborted()) break;
               hasContent = true;
               emit({ delta });
             }
-            clearTimeout(timeoutId);
-            if (streamClosed) {
-              if (hasContent) record(false, 'truncated');
-              await flushLlmEvents(events);
+            cleanupAttempt();
+            if (isClientAborted()) {
+              await closeAndFlush();
               return;
             }
             if (hasContent) {
@@ -690,7 +691,7 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
 
           if (!resp.ok || !resp.body) {
             const errBody = await readBoundedErrorBody(resp, 300).catch(() => '');
-            clearTimeout(timeoutId);
+            cleanupAttempt();
             console.warn(`[llm-stream:${providerName}] HTTP ${resp.status} model=${creds.model} body=${errBody}`);
             // The body already told us whether the MODEL was rejected; feeding
             // it back is what stops the next request re-sending the prompt.
@@ -726,7 +727,7 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             return {};
           };
 
-          while (!streamClosed && !providerDone) {
+          while (!isClientAborted() && !providerDone) {
             const { done, value } = await reader.read();
             if (done) break;
             buf += decoder.decode(value, { stream: true });
@@ -742,17 +743,16 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             }
           }
           let eofDelta: string | undefined;
-          // A terminal frame can arrive while the provider still holds the connection open.
-          if (providerDone) void reader.cancel().catch(() => {});
-          if (!streamClosed && !providerDone) {
+          // A terminal frame or client disconnect can arrive while the provider still holds the connection open.
+          if (providerDone || isClientAborted()) void reader.cancel().catch(() => {});
+          if (!isClientAborted() && !providerDone) {
             buf += decoder.decode();
             if (buf) eofDelta = parseLine(buf).delta;
           }
-          clearTimeout(timeoutId);
+          cleanupAttempt();
 
-          if (streamClosed) {
-            if (hasContent) record(false, 'truncated');
-            await flushLlmEvents(events);
+          if (isClientAborted()) {
+            await closeAndFlush();
             return;
           }
 
@@ -775,7 +775,11 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
         } catch (err) {
           // sentry-coverage-ok: provider failures are expected fallback signals;
           // record() emits the bounded per-attempt telemetry before the chain continues.
-          clearTimeout(timeoutId);
+          cleanupAttempt();
+          if (isClientAborted()) {
+            await closeAndFlush();
+            return;
+          }
           if (hasContent) {
             const isLength = err instanceof AnthropicIncompleteError
               || (finishReason !== null && TOKEN_LIMIT_FINISH_REASONS.has(finishReason));
@@ -783,7 +787,6 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             await closeAndFlush();
             return;
           }
-          if (streamClosed) { await flushLlmEvents(events); return; }
           console.warn(`[llm-stream:${providerName}] ${(err as Error).message}`);
           const name = (err as Error).name;
           const apiError = providerName === 'anthropic' ? getAnthropicErrorStatus(err) : null;
@@ -898,7 +901,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
       if (remainingMs <= 0) break;
 
       // Keep one independent provider reachable inside the caller's wall-clock
-      // budget. The fixed free models share OpenRouter's control plane, so a
+      // budget. The fixed free model shares OpenRouter's control plane, so a
       // stalled OpenRouter completion must not consume the next origin's reserve.
       // A fallback whose model is quarantined or whose origin last probed
       // offline will be skipped, so it earns no reserve.
@@ -926,8 +929,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
       if (availableAttemptMs <= 0) continue;
 
       const modelAttemptMs = getLlmAttemptTimeoutMs(creds.model, timeoutMs);
-      const freeAttemptCapMs = providerName === 'openrouter-free'
-        || providerName === 'openrouter-free-backup'
+      const freeAttemptCapMs = providerName === 'openrouter-free-backup'
         ? OPENROUTER_FREE_ATTEMPT_TIMEOUT_MS
         : modelAttemptMs;
       const attemptTimeoutMs = Math.max(1, Math.min(
@@ -995,7 +997,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
             // while stalled calls hang to the old 25s clamp. Cut only this model's
             // dead tail so the existing provider chain can reach its fallback.
             signal: clientSignal
-              ? AbortSignal.any([AbortSignal.timeout(attemptTimeoutMs), clientSignal])
+              ? anyAbortSignal([AbortSignal.timeout(attemptTimeoutMs), clientSignal])
               : AbortSignal.timeout(attemptTimeoutMs),
           });
 
@@ -1093,7 +1095,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
           record(false, { reason: timedOut ? 'timeout' : 'fetch_error' });
         }
         // Re-check: the early probe may have found the fallback offline while
-        // this attempt ran, and then the free OpenRouter models must still run.
+        // this attempt ran, and then the free OpenRouter model must still run.
         if (timedOut && independentFallback && fallbackStillEligible(independentFallback)) {
           skipRemainingOpenRouter = true;
         }

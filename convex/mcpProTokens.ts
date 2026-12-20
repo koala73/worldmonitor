@@ -10,6 +10,7 @@ import {
   NON_CHATGPT_CLIENT_SOURCES,
   isChatGptRedirectHost,
   mcpGrantClientSource,
+  normalizeAgentClientSource,
 } from "../shared/agent-client-source";
 
 /**
@@ -124,8 +125,7 @@ export async function issueProMcpTokenRow(
     && mergedFeatures.tier === 0
     && mergedFeatures.mcpAccess === false,
   );
-  // The token proves IDENTITY, not entitlement: `validateProMcpToken` returns
-  // only `{userId, lastUsedAt}`, and api/mcp/auth.ts re-derives the verdict on
+  // The token proves identity. api/mcp/auth.ts re-derives entitlement on
   // every gated call. Issuing to a free account therefore grants nothing on
   // its own — the allowance and its cache-backed-tool restriction are applied
   // at the call site.
@@ -191,7 +191,7 @@ export async function issueProMcpTokenRow(
 /**
  * Validate a Pro MCP token by id.
  *
- * Returns `{userId}` if the row exists and is not revoked. Returns null
+ * Returns identity and grant metadata for an active row. Returns null
  * otherwise. NOT positive-cached at the edge layer (per plan U2) — every
  * Pro MCP request hits this query.
  */
@@ -200,10 +200,13 @@ export const validateProMcpToken = internalQuery({
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.tokenId);
     if (!row || row.revokedAt) return null;
-    // lastUsedAt is consumed ONLY by the validate route's touch-scheduling
-    // gate (http.ts) and stripped before the response — the wire contract
-    // stays exactly `{ userId }` (pinned by mcpProTokens.test.ts).
-    return { userId: row.userId, lastUsedAt: row.lastUsedAt };
+    // Access tokens issued before host markers still reference this grant.
+    // Older grants can predate clientSource and carry only the display name.
+    const claude = row.clientId?.startsWith("https://claude.ai/")
+      || row.redirectHost === "claude.ai"
+      || row.clientSource === "claude"
+      || mcpGrantClientSource(row.name) === "claude";
+    return { userId: row.userId, lastUsedAt: row.lastUsedAt, claude };
   },
 });
 
@@ -269,10 +272,11 @@ function isNonChatGptGrantRow(row: {
 
 /**
  * Returns whether the user has at least one active (non-revoked) MCP OAuth
- * grant issued to a non-ChatGPT client. Bounded to the active set (cap 5).
+ * grant issued to a non-ChatGPT client. Checkout can also ask for the source
+ * of a sole eligible grant. Bounded to the active set (cap 5).
  */
 export const hasNonChatGptMcpGrant = internalQuery({
-  args: { userId: v.string() },
+  args: { userId: v.string(), includeClientSource: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const active = await ctx.db
       .query("mcpProTokens")
@@ -280,7 +284,15 @@ export const hasNonChatGptMcpGrant = internalQuery({
         .eq("userId", args.userId)
         .eq("revokedAt", undefined))
       .collect();
-    return { hasNonChatGptMcpGrant: active.some(isNonChatGptGrantRow) };
+    const eligible = active.filter(isNonChatGptGrantRow);
+    const soleGrant = eligible.length === 1 ? eligible[0] : undefined;
+    const connectedClientSource = args.includeClientSource && soleGrant
+      ? normalizeAgentClientSource(soleGrant.clientSource) ?? mcpGrantClientSource(soleGrant.name)
+      : null;
+    return {
+      hasNonChatGptMcpGrant: eligible.length > 0,
+      ...(connectedClientSource ? { connectedClientSource } : {}),
+    };
   },
 });
 

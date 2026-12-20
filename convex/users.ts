@@ -19,6 +19,8 @@
  */
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { parseSignupIntent } from "../shared/signup-intent";
+import { CHECKOUT_SESSION_EVENT_RETENTION_MS } from "./payments/checkoutSessionLog";
 import { TERMS_VERSION } from "../shared/legal";
 import { isAccountDeleting } from "./accountDeletion/guard";
 import {
@@ -72,6 +74,7 @@ export interface ClerkUserPayloadLike {
   created_at?: unknown;
   updated_at?: unknown;
   last_sign_in_at?: unknown;
+  unsafe_metadata?: { wmSignupIntent?: unknown } | null;
 }
 
 /**
@@ -515,6 +518,7 @@ export const syncFromClerkWebhook = internalMutation({
     createdAt: v.optional(v.number()),
     lastSignInAt: v.optional(v.number()),
     eventTimestampMs: v.optional(v.number()),
+    signupIntent: v.optional(v.string()),
     eventType: v.union(v.literal("user.created"), v.literal("user.updated")),
   },
   handler: async (ctx, args) => {
@@ -533,6 +537,7 @@ export const syncFromClerkWebhook = internalMutation({
     const eventFreshnessMs =
       clampPastTimestamp(args.eventTimestampMs, now) ?? createdTs ?? now;
     const isCreated = args.eventType === "user.created";
+    const signupIntent = isCreated ? parseSignupIntent(args.signupIntent) : undefined;
 
     const existing = await ctx.db
       .query("users")
@@ -574,6 +579,9 @@ export const syncFromClerkWebhook = internalMutation({
       // Order-independent signup work: if `user.updated` arrived before
       // `user.created`, complete Terms assent and lifecycle enrollment without
       // overwriting any Terms already recorded by `ensureRecord` or checkout.
+      if (signupIntent && existing.signupIntent === undefined) {
+        patch.signupIntent = signupIntent;
+      }
       const createdFirstSeenAt = createdTs ?? existing.firstSeenAt;
       if (
         isCreated &&
@@ -623,6 +631,7 @@ export const syncFromClerkWebhook = internalMutation({
       email: incomingEmail.length > 0 ? incomingEmail : undefined,
       normalizedEmail:
         incomingNormalizedEmail.length > 0 ? incomingNormalizedEmail : undefined,
+      signupIntent,
       emailSeenAt: incomingEmail.length > 0 ? eventFreshnessMs : undefined,
       firstSeenAt,
       lastSeenAt,
@@ -757,5 +766,105 @@ export const backfillFromClerkBatch = internalMutation({
       skippedDeleting,
       skippedInvalid,
     };
+  },
+});
+
+const DAY_MS = 86_400_000;
+
+function emptyIntentCounts() {
+  return { accounts: 0, hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 0 };
+}
+
+function emptyIntentCohort() {
+  return {
+    "workspace-save": emptyIntentCounts(),
+    follow: emptyIntentCounts(),
+    trial: emptyIntentCounts(),
+    plan: emptyIntentCounts(),
+    other: emptyIntentCounts(),
+    unknown: emptyIntentCounts(),
+  };
+}
+
+/**
+ * npx convex run users:signupIntentFunnel '{"sinceMs":…,"untilMs":…,"asOfMs":…,"cursor":null}'
+ * Supply UTC epoch milliseconds. Keep all times fixed and sum each bucket across
+ * pages, passing continueCursor as cursor until isDone. Use the signup health
+ * clock (users.firstSeenAt, which can be first app contact for browser-first
+ * rows). Both signup and conversion intervals are half-open. Only accounts old
+ * enough at asOfMs enter each denominator. hostedCheckout counts accounts with a
+ * recorded session. A failed log write can leave an issued session uncounted.
+ * First charges count independently of session logging, before refunds.
+ */
+export const signupIntentFunnel = internalQuery({
+  args: {
+    sinceMs: v.number(),
+    untilMs: v.number(),
+    asOfMs: v.number(),
+    cursor: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, { sinceMs, untilMs, asOfMs, cursor }) => {
+    const now = Date.now();
+    if (![sinceMs, untilMs, asOfMs].every(Number.isSafeInteger) ||
+        sinceMs >= untilMs || untilMs > asOfMs || asOfMs > now ||
+        sinceMs < now - CHECKOUT_SESSION_EVENT_RETENTION_MS) {
+      throw new Error("Use sinceMs < untilMs <= asOfMs <= now within checkout retention (90 days)");
+    }
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("users")
+      .withIndex("by_firstSeenAt", (q) => q.gte("firstSeenAt", sinceMs).lt("firstSeenAt", untilMs))
+      .paginate({ cursor, numItems: 100 });
+
+    const day1 = emptyIntentCohort();
+    const day7 = emptyIntentCohort();
+    for (const { userId, firstSeenAt, signupIntent } of page) {
+      if (firstSeenAt + DAY_MS > asOfMs) continue;
+      const intent = parseSignupIntent(signupIntent) ?? "unknown";
+      const matureWeek = firstSeenAt + 7 * DAY_MS <= asOfMs;
+      const end = firstSeenAt + (matureWeek ? 7 : 1) * DAY_MS;
+      const checkout = await ctx.db.query("checkoutSessionEvents")
+        .withIndex("by_user_occurredAt", (q) =>
+          q.eq("userId", userId).gte("occurredAt", firstSeenAt).lt("occurredAt", end),
+        )
+        .first();
+
+      // Include earlier history to exclude renewals. A reconciled success is
+      // stamped at discovery. A pending attempt may straddle a cutoff even
+      // when another payment was recorded before the reconciliation.
+      const successes = ctx.db.query("paymentEvents")
+        .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", asOfMs))
+        .filter((q) => q.and(
+          q.eq(q.field("type"), "charge"),
+          q.eq(q.field("status"), "succeeded"),
+          q.gt(q.field("amount"), 0),
+        ));
+      let firstPaidAt = Infinity;
+      let earliestPending = Infinity;
+      for await (const charge of successes) {
+        firstPaidAt = Math.min(firstPaidAt, charge.occurredAt);
+        if (firstPaidAt < firstSeenAt + DAY_MS) break;
+        const marker = await ctx.db.query("paymentReconciliationAttempts")
+          .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", charge.dodoPaymentId))
+          .first();
+        if (marker?.action === "terminal_reconciled" && marker.observedStatus === "succeeded"
+            && marker.userId === userId && marker.reconciledAt === charge.occurredAt) {
+          earliestPending = Math.min(earliestPending, marker.pendingOccurredAt);
+          if (earliestPending < firstSeenAt + DAY_MS) break;
+        }
+      }
+      const count = (bucket: ReturnType<typeof emptyIntentCounts>, until: number) => {
+        bucket.accounts++;
+        if (checkout && checkout.occurredAt < until) bucket.hostedCheckout++;
+        if (firstPaidAt < firstSeenAt) return;
+        if (firstPaidAt < until) {
+          bucket.firstPaid++;
+        } else if (earliestPending < until) {
+          bucket.paidTimingUnknown++;
+        }
+      };
+      count(day1[intent], firstSeenAt + DAY_MS);
+      if (matureWeek) count(day7[intent], end);
+    }
+    return { day1, day7, isDone, continueCursor };
   },
 });

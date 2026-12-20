@@ -32,5 +32,6 @@ export async function listInternetDdosAttacks(
     dateRangeStart: data.dateRangeStart,
     dateRangeEnd: data.dateRangeEnd,
     topTargetLocations: data.topTargetLocations,
+    topLayer7TargetLocations: Array.isArray(data.topLayer7TargetLocations) ? data.topLayer7TargetLocations : [],
   };
 }

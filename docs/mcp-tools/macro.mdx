@@ -10,13 +10,13 @@ The `curl` examples assume `export WM_KEY="wm_…"`. With an OAuth token, replac
 
 ### `get_economic_data`
 
-Macro economic indicators: Fed Funds rate (FRED), economic calendar events, fuel prices, ECB FX rates, Bank of Russia official RUB rates and key policy rate, EU yield curve, earnings calendar, COT positioning, energy storage data, BIS household debt service ratio (DSR, quarterly, leading indicator of household financial stress across ~40 advanced economies), and BIS residential + commercial property price indices (real, quarterly).
+The default bundle covers rates, economic calendars, official China macro indicators, fuel prices, currencies, yields, spending, earnings, positioning and BIS indicators. To request [prices and debt](#get_price_and_debt_indicators), send one or more of `bigmac`, `fao-ffpi` and `national-debt` in a separate call. Mixing these with the default datasets returns an invalid parameter error.
 
 **Parameters (tool-specific):**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `dataset` | `array<string: fedfunds / econ-calendar / china-macro / china-release-calendar / fuel-prices / ecb-fx-rates / cbr-rates / yield-curve-eu / spending / earnings-calendar / cot / dsr / property-residential / property-commercial>` | Restrict the response to one or more sub-datasets. Omit for the full economic bundle. |
+| `dataset` | `array<string: fedfunds / econ-calendar / china-macro / china-release-calendar / fuel-prices / ecb-fx-rates / cbr-rates / yield-curve-eu / spending / earnings-calendar / cot / dsr / property-residential / property-commercial / bigmac / fao-ffpi / national-debt>` | Omit for the original economic bundle. Request bigmac, fao-ffpi and national-debt separately from other datasets. |
 | `country` | string | Country to filter the country-keyed datasets (fuel-prices, BIS DSR/property, economic and China release calendars) to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. china-macro is returned as null unless the country is China. Unresolved inputs return Invalid params. |
 | `limit` | number | Cap each list dataset (calendar, spending, earnings) to at most this many items (default 30, pass 0 for no cap). |
 
@@ -120,6 +120,8 @@ Retired. This Eurostat series is the `industrial-production` dataset of [`get_co
 
 ### `get_price_and_debt_indicators`
 
+New clients can call `get_economic_data` with `{"dataset":["bigmac","fao-ffpi","national-debt"]}`. The earlier name remains callable with the parameters below.
+
 Return the seeded price and debt indicator bundle: the Economist Big Mac index by country, the FAO Food Price Index and per-country national debt levels. Each sub-dataset has its own staleness budget (Big Mac a week, FAO and debt 60 days). No tariff rates. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.
 
 Formerly `get_tariff_trends`. A call to that old name with only the tariffs dataset runs `get_tariff_averages` and returns the US MFN series. Any other dataset on the old name still returns this bundle. This bundle has carried no tariff series since #9301. The US MFN series is Pro data. Call `get_tariff_averages` with reporter `840` and no partner or product group. `dataset: ["tariffs"]` on this tool returns Invalid params.
@@ -146,7 +148,7 @@ curl -s https://worldmonitor.app/mcp \
   -d '{
     "jsonrpc":"2.0","id":1,
     "method":"tools/call",
-    "params":{"name":"get_price_and_debt_indicators","arguments":{}}
+    "params":{"name":"get_economic_data","arguments":{"dataset":["bigmac","fao-ffpi","national-debt"]}}
   }'
 ```
 

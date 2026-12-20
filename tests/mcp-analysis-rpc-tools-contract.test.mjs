@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readToolsReference } from './helpers/mcp-tools-reference-docs.mjs';
 
+import { LIST_COPY } from '../api/mcp/registry/_list-copy.ts';
 import { TOOL_DESCRIPTION_MAX_BYTES } from '../api/mcp/constants.ts';
 import { TOOL_LIST_RESPONSE, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 
@@ -62,13 +63,11 @@ describe('wave-2a analysis tools registry contract', () => {
   }
 
   it('descriptions stay inside the tools/list per-tool budget and ship whole', () => {
-    // tools/list carries the full description; the cap in constants.ts is the
-    // only thing that could still cut it (tests/mcp-tools-list-description-budget.test.mjs).
     for (const name of Object.keys(expected)) {
       const tool = findTool(name);
       const bytes = Buffer.byteLength(tool.description, 'utf8');
       assert.ok(bytes <= TOOL_DESCRIPTION_MAX_BYTES, `${name}: description is ${bytes} bytes (max ${TOOL_DESCRIPTION_MAX_BYTES})`);
-      assert.equal(TOOL_LIST_RESPONSE.find((entry) => entry.name === name)?.description, tool.description);
+      assert.equal(TOOL_LIST_RESPONSE.find((entry) => entry.name === name)?.description, LIST_COPY[name]?.[0] || tool.description);
     }
   });
 

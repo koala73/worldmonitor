@@ -7,6 +7,7 @@ import { matchSensorProfile } from '../shared/orbital/sensor-profiles.js';
 import { decidePassTier } from '../shared/orbital/tiers.js';
 import type { ListImagingSatellitesResponse, OmmElements } from '../src/generated/client/worldmonitor/orbital/v1/service_client.ts';
 import { toOmmRecord, toOrbitalCatalog, type OrbitalCatalog } from '../src/services/orbital/catalog-shape.ts';
+import { loadOrbitalCatalog } from '../src/services/orbital/catalog.ts';
 import { createOrbitalPassClient, type PassWorkerLike } from '../src/services/orbital/pass-client.ts';
 import { PASS_QUERY_MAX_DAYS } from '../src/services/orbital/pass-query.ts';
 import { createPassJobHandler, passMotion, runPassJob, type CatalogSatellite, type PassJobReply, type PassJobRequest } from '../src/services/orbital/pass-job.ts';
@@ -358,5 +359,57 @@ describe('orbital catalog', () => {
     assert.equal(toOrbitalCatalog(catalogResponse()).status, 'fresh');
     assert.equal(toOrbitalCatalog(catalogResponse({ stale: true })).status, 'stale');
     assert.equal(toOrbitalCatalog(catalogResponse({ satellites: [], stale: true })).status, 'empty');
+  });
+
+  it('bounds catalog loading with requestTimeoutMs so a hung catalog load does not block queued lookups indefinitely', async () => {
+    let calls = 0;
+    const fastCatalog: OrbitalCatalog = { status: 'fresh', fetchedAt: NOW - HOUR, inventoryVersion: 'test', satellites: [] };
+    const client = createOrbitalPassClient({
+      now: () => NOW,
+      requestTimeoutMs: 50,
+      createWorker: () => new InProcessWorker(),
+      loadCatalog: () => {
+        calls += 1;
+        return calls === 1 ? new Promise(() => {}) : Promise.resolve(fastCatalog);
+      },
+    });
+    await assert.rejects(
+      client.lookup({ point: PARIS, pastDays: 0, futureHours: 72 }),
+      /Orbital catalog lookup timed out after 50 ms/,
+    );
+    const recovered = await client.lookup({ point: NAIROBI, pastDays: 0, futureHours: 72 });
+    assert.equal(calls, 2);
+    assert.equal(recovered.catalog.status, 'fresh');
+    client.dispose();
+  });
+
+  it('aborts and evicts a timed-out loadOrbitalCatalog request so a subsequent call retries fresh', async () => {
+    const origFetch = globalThis.fetch;
+    let calls = 0;
+    let firstAborted = false;
+    globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+      calls += 1;
+      if (calls === 1) {
+        return await new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            firstAborted = true;
+            reject(new DOMException('Aborted', 'AbortError'));
+          }, { once: true });
+        });
+      }
+      return new Response(JSON.stringify(catalogResponse()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      await assert.rejects(loadOrbitalCatalog(NOW, 20), /timed out after 20 ms/);
+      assert.equal(firstAborted, true);
+      const loaded = await loadOrbitalCatalog(NOW + 50, 1_000);
+      assert.equal(calls, 2);
+      assert.equal(loaded.status, 'fresh');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

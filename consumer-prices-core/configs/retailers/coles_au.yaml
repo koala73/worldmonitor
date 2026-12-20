@@ -11,6 +11,19 @@ retailer:
     numResults: 5
     queryTemplate: "{canonicalName} grocery {market} {currency} price"
     urlPathContains: /product/
+    # coles.com.au blocks Firecrawl outright: /v1/scrape answers HTTP 500
+    # (SCRAPE_ALL_ENGINES_FAILED) on both basic and stealth proxy tiers, and
+    # the consecutive errors trip provider-cooldown so AU completes 0/12 pages
+    # (COVERAGE_DEGRADED, #12291).
+    #
+    # Exa reaches the product pages (kroger_us #6841 precedent). Probed live
+    # 2026-12-12 through SearchAdapter with Firecrawl failing 500:
+    #   firecrawl (basic + stealth) -> HTTP 500 SCRAPE_ALL_ENGINES_FAILED
+    #   exa fallback                -> 7/12 basket items extracted with real AUD
+    #                                  prices (eggs $6.70, milk 2L $3.40, bread
+    #                                  $3.50, chicken $7.10, sugar $1.80, etc.).
+    extractionFallback: exa
+    requireStrictValidator: true
 
   rateLimit:
     requestsPerMinute: 10

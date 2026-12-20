@@ -15,6 +15,7 @@ import {
   recordSoftWallAttribution,
 } from '@/services/soft-wall';
 import { openSoftWallClerkAuth } from './soft-wall-auth';
+import { buildFollowPrompt } from './follow-prompt';
 
 export interface CountryBriefSoftWallOptions {
   country: string;
@@ -86,12 +87,14 @@ export function createCountryBriefSoftWall(
       const bar = createEl('div', 'cdp-follow-capture-bar');
       bar.setAttribute('data-soft-wall', 'country-brief-follow');
 
-      const ctaBtn = createEl(
-        'button',
-        'cdp-follow-capture-btn',
-        `Follow ${country} — get weekly shifts by email (Free)`,
-      );
-      ctaBtn.type = 'button';
+      const { copy, action: ctaBtn } = buildFollowPrompt({
+        name: country,
+        tag: { label: 'Free', tone: 'free' },
+        meta: 'Weekly updates by email',
+        actionLabel: 'Follow',
+        actionAriaLabel: `Follow ${country}: weekly updates by email, free`,
+        actionStyle: 'line',
+      });
       ctaBtn.dataset.softWallAction = 'cta';
       ctaBtn.addEventListener('click', () => {
         capturePendingCountryFollow(code, country);
@@ -114,7 +117,7 @@ export function createCountryBriefSoftWall(
         }
       });
 
-      bar.append(ctaBtn, dismissBtn);
+      bar.append(copy, ctaBtn, dismissBtn);
       nodes.push(bar);
 
       if (!followBarTracked) {
@@ -131,7 +134,7 @@ export function createCountryBriefSoftWall(
       const text = createEl(
         'span',
         'cdp-third-brief-text',
-        'Sign in free to save watched countries & get weekly shift alerts.',
+        'Sign in free to save your watched countries.',
       );
 
       const actions = createEl('div', 'cdp-third-brief-actions');

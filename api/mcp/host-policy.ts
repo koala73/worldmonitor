@@ -1,5 +1,5 @@
 /**
- * Per-host commerce policy.
+ * Per-host tool and commerce policy.
  *
  * ChatGPT's app guidelines allow a paid product: a user may sign in to a paid
  * account, and an app may say a feature is not on the current plan and link a
@@ -8,10 +8,10 @@
  * (https://developers.openai.com/apps-sdk/app-submission-guidelines,
  * "Commerce and monetization").
  *
- * So for ChatGPT the server hides `start_upgrade` (it returns a checkout link),
- * drops the checkout hint from denials and rewrites their copy to state the
- * plan fact. Plan gating and limits stay the same. Every other client keeps the
- * in-flow upgrade from #9144.
+ * So for ChatGPT the server drops the plan hint from denials and rewrites
+ * their copy to state the plan fact. Plan gating and limits stay the same.
+ * No host gets a checkout tool: MCP sells nothing in the chat, and a refusal
+ * on other hosts links a pricing page the user opens in a browser.
  *
  * OpenAI's review on 2026-11-13 still rejected the app for facilitating
  * commerce in digital services, so ChatGPT also loses the plans page link
@@ -19,7 +19,9 @@
  * schemas, and the call-weight metadata (chatgpt-copy.ts).
  */
 
-import { START_UPGRADE_TOOL } from './checkout';
+import { classifyAgentClient } from '../../shared/agent-client-source';
+import { MCP_CLAUDE_DIRECTORY_PATH } from '../../shared/mcp-host-policy';
+import type { McpAuthContext } from './types';
 import {
   API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP,
   API_PLAN_REQUIRED_MESSAGE,
@@ -108,6 +110,7 @@ const VIEW_DOMAIN_NAME_PATTERN = /^(manufact|mcp-use)/i;
 const VIEW_DOMAIN_SITE_HOSTS: ReadonlySet<string> = new Set(['mcp-use.com', 'www.mcp-use.com', 'manufact.com', 'www.manufact.com']);
 const CLIENT_INFO_META_KEY = 'io.modelcontextprotocol/clientInfo';
 const VIEW_DOMAIN_SESSION_PREFIX = 'wmvd-';
+const CLAUDE_SESSION_PREFIX = 'wmclaude-';
 
 function siteHost(url: unknown): string | null {
   if (typeof url !== 'string') return null;
@@ -127,9 +130,10 @@ function isViewDomainClientInfo(info: unknown): boolean {
   return host !== null && VIEW_DOMAIN_SITE_HOSTS.has(host);
 }
 
-/** Session id for an `initialize` request: prefixed when the client is one that keeps the view domain. */
-export function mintSessionId(clientInfo: unknown): string {
+/** Carry the legacy initialize identity across requests without server-side session state. */
+export function mintSessionId(clientInfo: unknown, claude: boolean): string {
   const id = crypto.randomUUID();
+  if (claude) return `${CLAUDE_SESSION_PREFIX}${id}`;
   return isViewDomainClientInfo(clientInfo) ? `${VIEW_DOMAIN_SESSION_PREFIX}${id}` : id;
 }
 
@@ -207,13 +211,11 @@ export async function applyViewDomainPolicy(req: Request, method: string, res: R
 }
 
 /**
- * Tools a ChatGPT request never sees or reaches: the checkout tool, and the
- * tools whose output summarizes, translates or interprets third-party
+ * Tools a ChatGPT request never sees or reaches: the tools whose output summarizes, translates or interprets third-party
  * headlines (OpenAI's 2026-11-13 review; see chatgpt-news.ts for the headline
  * results).
  */
 export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
-  START_UPGRADE_TOOL,
   'get_world_brief',
   'get_country_brief',
   'analyze_news_headlines',
@@ -227,6 +229,35 @@ export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   'unsubscribe_investigation_tripwire',
 ]);
 
+export const CLAUDE_HIDDEN_TOOLS: ReadonlySet<string> = new Set(['get_stock_research']);
+const MIXED_HIDDEN_TOOLS: ReadonlySet<string> = new Set([...CHATGPT_HIDDEN_TOOLS, ...CLAUDE_HIDDEN_TOOLS]);
+
+function isClaudeSite(url: unknown): boolean {
+  return /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/.test(siteHost(url) ?? '');
+}
+
+function isClaudeInfo(info: unknown): boolean {
+  if (!info || typeof info !== 'object') return false;
+  const { name, websiteUrl } = info as { name?: unknown; websiteUrl?: unknown };
+  return classifyAgentClient(name) === 'claude' || isClaudeSite(websiteUrl);
+}
+
+// The directory endpoint is restricted even for anonymous probes. The plugin,
+// Desktop, Code and custom connections can use the shared URL. Client hints
+// only remove capabilities and never establish authentication or entitlement.
+export function hostPolicyForRequest(req: Request, body?: unknown, context?: McpAuthContext | null) {
+  const url = new URL(req.url);
+  const directory = url.pathname === MCP_CLAUDE_DIRECTORY_PATH || url.searchParams.getAll('client').includes('claude');
+  const params = (body as { params?: { clientInfo?: unknown; _meta?: Record<string, unknown> } } | undefined)?.params;
+  const claude = directory || context?.claude === true || req.headers.get('Mcp-Session-Id')?.startsWith(CLAUDE_SESSION_PREFIX)
+    || classifyAgentClient(req.headers.get('User-Agent')) === 'claude' || isClaudeSite(req.headers.get('Origin'))
+    || isClaudeInfo(params?.clientInfo) || isClaudeInfo(params?._meta?.[CLIENT_INFO_META_KEY]);
+  const chatGpt = isChatGptHost(req);
+  const hiddenTools = chatGpt ? (claude ? MIXED_HIDDEN_TOOLS : CHATGPT_HIDDEN_TOOLS)
+    : claude ? CLAUDE_HIDDEN_TOOLS : undefined;
+  return { claude, directory, chatGpt, hiddenTools, informOnly: chatGpt || directory };
+}
+
 const DENIAL_REASONS: ReadonlySet<string> = new Set<McpDenialReason>([
   'no-account',
   'allowance-exhausted',
@@ -236,7 +267,10 @@ const DENIAL_REASONS: ReadonlySet<string> = new Set<McpDenialReason>([
   'quota-exceeded',
 ]);
 
-const COMMERCE_RESULT_KEYS = ['upgradeOffer', 'upgradeUrl', 'checkoutTool', 'recommendedPlan', 'ctaLabel', 'priceUsd'] as const;
+const COMMERCE_RESULT_KEYS = ['upgradeOffer', 'upgradeUrl', 'checkoutTool', 'recommendedPlan', 'ctaLabel'] as const;
+// Data tools also return priceUsd. Offers are removed as a whole from data
+// results, but refusals carry the plan price directly on their metadata.
+const REFUSAL_COMMERCE_KEYS = [...COMMERCE_RESULT_KEYS, 'priceUsd'] as const;
 const COMMERCE_TEXT_PATTERN = /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeOffer|upgradeUrl|recommendedPlan|checkoutTool/i;
 
 function rewriteError(message: unknown): boolean {
@@ -261,9 +295,7 @@ function rewriteError(message: unknown): boolean {
       planFeature: data.planFeature,
       paymentFailed: data.paymentFailed,
     });
-  delete data.recommendedPlan;
-  delete data.checkoutTool;
-  delete data.upgradeUrl;
+  for (const key of REFUSAL_COMMERCE_KEYS) delete data[key];
   if (typeof err.message === 'string') {
     err.message = informOnlyMessageForDenial(reason, err.message, { planFeature: data.planFeature });
   }
@@ -323,7 +355,7 @@ function rewriteResult(message: unknown): boolean {
       const reason = typeof refObj.reason === 'string' && DENIAL_REASONS.has(refObj.reason)
         ? (refObj.reason as McpDenialReason)
         : undefined;
-      for (const key of COMMERCE_RESULT_KEYS) {
+      for (const key of REFUSAL_COMMERCE_KEYS) {
         if (key in refObj) {
           delete refObj[key];
           changed = true;
@@ -418,11 +450,11 @@ const SCRUB_TRIGGER_PATTERN = /"(?:reason|worldmonitor\/refusal|upgradeOffer|upg
 /**
  * Rewrite structured account-access denials and scrub commerce/upgrade fields
  * from HTTP 200 JSON-RPC results (including `isError: true` refusals,
- * `get_mcp_allowance`, and `worldmonitor://account/mcp-allowance`) for ChatGPT.
+ * `get_mcp_allowance`, and `worldmonitor://account/mcp-allowance`) for inform-only hosts.
  * Runs BEFORE legacy SSE framing and modern-era shaping so every JSON and SSE
  * response is scrubbed while still `application/json`.
  */
-export async function applyChatGptCommercePolicy(res: Response): Promise<Response> {
+export async function applyInformOnlyCommercePolicy(res: Response): Promise<Response> {
   if (res.body === null) return res;
   if (!/application\/json/i.test(res.headers.get('Content-Type') ?? '')) return res;
   const text = await res.clone().text();

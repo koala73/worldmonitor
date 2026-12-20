@@ -208,7 +208,7 @@ export const beginChannelDeliveries = internalMutation({
     const selected = new Set(channelTypes);
     for (const channel of channels) {
       if (!channel.verified || !selected.has(channel.channelType)
-        || !["webhook", "slack", "discord", "teams", "web_push"].includes(channel.channelType)) continue;
+        || !["webhook", "slack", "discord", "teams", "notion", "web_push"].includes(channel.channelType)) continue;
       // An unfinished attempt may have succeeded. It cannot extend a known failure streak.
       const deliveryFailure = !channel.deliveryAttempt || channel.deliveryAttempt.pending
         ? undefined : channel.deliveryFailure;
@@ -269,6 +269,8 @@ export const setChannelForUser = internalMutation({
       if (!webhookEnvelope) throw new ConvexError("webhookEnvelope required for teams channel");
       const doc = { userId, channelType: "teams" as const, webhookEnvelope, verified: true, linkedAt: now };
       if (existing) { await ctx.db.replace(existing._id, doc); } else { channelId = String(await ctx.db.insert("notificationChannels", doc)); }
+    } else if (channelType === "notion") {
+      throw new ConvexError("notion channel must be set via set-notion-oauth");
     } else {
       throw new ConvexError("discord channel must be set via set-discord-oauth");
     }
@@ -455,6 +457,195 @@ export const setDiscordOAuthChannelForUser = internalMutation({
   },
 });
 
+const notionTargetTypeValidator = v.union(v.literal("page"), v.literal("data_source"));
+const notionWriteModeValidator = v.union(v.literal("create_page"), v.literal("update_latest_brief"));
+
+export const setNotionOAuthChannelForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    tokenEnvelope: v.string(),
+    refreshTokenEnvelope: v.optional(v.string()),
+    tokenExpiresAt: v.optional(v.number()),
+    notionWorkspaceName: v.optional(v.string()),
+    notionWorkspaceId: v.optional(v.string()),
+    notionBotId: v.optional(v.string()),
+    notionTargetId: v.optional(v.string()),
+    notionTargetType: v.optional(notionTargetTypeValidator),
+    notionTargetTitle: v.optional(v.string()),
+    notionTitleProperty: v.optional(v.string()),
+    scheduleWelcome: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    await assertAccountWritable(ctx, args.userId);
+    await assertChannelCapability(ctx, args.userId, "notion");
+    const existing = await ctx.db
+      .query("notificationChannels")
+      .withIndex("by_user_channel", (q) =>
+        q.eq("userId", args.userId).eq("channelType", "notion"),
+      )
+      .unique();
+    const isNew = !existing;
+    const prev = existing && existing.channelType === "notion" ? existing : null;
+    const sameWorkspace = Boolean(
+      prev &&
+      args.notionWorkspaceId &&
+      prev.notionWorkspaceId &&
+      prev.notionWorkspaceId === args.notionWorkspaceId,
+    );
+    const keepPrevTarget = sameWorkspace && !args.notionTargetId && Boolean(prev?.notionTargetId);
+    const effectiveTargetId = keepPrevTarget ? prev?.notionTargetId : args.notionTargetId;
+    const sameEffectiveTarget = sameWorkspace && Boolean(prev?.notionTargetId) && prev?.notionTargetId === effectiveTargetId;
+    const nextTargetGeneration = sameEffectiveTarget
+      ? (prev?.notionTargetGeneration ?? 1)
+      : effectiveTargetId
+        ? (prev?.notionTargetGeneration ?? 0) + 1
+        : undefined;
+    const doc = {
+      userId: args.userId,
+      channelType: "notion" as const,
+      tokenEnvelope: args.tokenEnvelope,
+      refreshTokenEnvelope: args.refreshTokenEnvelope,
+      tokenExpiresAt: args.tokenExpiresAt,
+      verified: true,
+      linkedAt: Date.now(),
+      notionWorkspaceName: args.notionWorkspaceName,
+      notionWorkspaceId: args.notionWorkspaceId,
+      notionBotId: args.notionBotId,
+      notionTargetId: effectiveTargetId,
+      notionTargetType: keepPrevTarget ? prev?.notionTargetType : args.notionTargetType,
+      notionTargetTitle: keepPrevTarget ? prev?.notionTargetTitle : args.notionTargetTitle,
+      notionTitleProperty: keepPrevTarget ? prev?.notionTitleProperty : args.notionTitleProperty,
+      notionWriteMode: prev?.notionWriteMode ?? ("create_page" as const),
+      notionLatestBriefPageId: sameEffectiveTarget ? prev?.notionLatestBriefPageId : undefined,
+      notionTargetGeneration: nextTargetGeneration,
+    };
+    let channelId: string;
+    if (existing) {
+      await ctx.db.replace(existing._id, doc);
+      channelId = String(existing._id);
+    } else {
+      channelId = String(await ctx.db.insert("notificationChannels", doc));
+    }
+    const hasTarget = Boolean(doc.notionTargetId);
+    if (isNew && hasTarget && args.scheduleWelcome === true) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.notificationChannels.queueChannelWelcome,
+        { userId: args.userId, channelType: "notion", welcomeId: channelId, attempt: 0 },
+      );
+    }
+    return { isNew, hasTarget };
+  },
+});
+
+export const updateNotionConfigForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    expectedLinkedAt: v.optional(v.number()),
+    notionTargetId: v.string(),
+    notionTargetType: notionTargetTypeValidator,
+    notionTargetTitle: v.optional(v.string()),
+    notionTitleProperty: v.optional(v.string()),
+    notionWriteMode: notionWriteModeValidator,
+  },
+  handler: async (ctx, args) => {
+    await assertAccountWritable(ctx, args.userId);
+    await assertChannelCapability(ctx, args.userId, "notion");
+    const existing = await ctx.db
+      .query("notificationChannels")
+      .withIndex("by_user_channel", (q) =>
+        q.eq("userId", args.userId).eq("channelType", "notion"),
+      )
+      .unique();
+    if (!existing || existing.channelType !== "notion") {
+      throw new ConvexError("NOTION_NOT_CONNECTED");
+    }
+    if (args.expectedLinkedAt !== undefined && existing.linkedAt !== args.expectedLinkedAt) {
+      throw new ConvexError("NOTION_CONNECTION_CHANGED");
+    }
+    const targetChanged = existing.notionTargetId !== args.notionTargetId;
+    const modeChanged = existing.notionWriteMode !== args.notionWriteMode;
+    await ctx.db.patch(existing._id, {
+      notionTargetId: args.notionTargetId,
+      notionTargetType: args.notionTargetType,
+      notionTargetTitle: args.notionTargetTitle,
+      notionTitleProperty: args.notionTargetType === "data_source" ? args.notionTitleProperty : undefined,
+      notionWriteMode: args.notionWriteMode,
+      ...(targetChanged ? {
+        notionLatestBriefPageId: undefined,
+        notionTargetGeneration: (existing.notionTargetGeneration ?? 0) + 1,
+      } : {
+        ...(existing.notionTargetGeneration === undefined ? { notionTargetGeneration: 1 } : {}),
+      }),
+      ...((targetChanged || modeChanged) ? {
+        // Supersede any in-flight delivery reservation when destination or write mode
+        // changes without reusing a sequence number so an old failure cannot disable it.
+        deliveryAttempt: { sequence: (existing.deliveryAttempt?.sequence ?? 0) + 1, pending: false },
+      } : {}),
+      verified: true,
+      deliveryFailure: undefined,
+    });
+    return { ok: true, targetChanged };
+  },
+});
+
+// Called by delivery workers (and target-list token refresh) to persist rotated
+// OAuth tokens or the latest-brief page ID. Ungated on Pro like
+// recordDeliveryResult so an in-flight delivery state update never breaks.
+export const updateNotionDeliveryStateForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    expectedLinkedAt: v.number(),
+    expectedTargetId: v.optional(v.string()),
+    expectedTargetGeneration: v.optional(v.number()),
+    expectedTokenEnvelope: v.optional(v.string()),
+    tokenEnvelope: v.optional(v.string()),
+    refreshTokenEnvelope: v.optional(v.string()),
+    tokenExpiresAt: v.optional(v.number()),
+    notionLatestBriefPageId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("notificationChannels")
+      .withIndex("by_user_channel", (q) =>
+        q.eq("userId", args.userId).eq("channelType", "notion"),
+      )
+      .unique();
+    if (!existing || existing.channelType !== "notion" || existing.linkedAt !== args.expectedLinkedAt) {
+      return { updated: false };
+    }
+    const patch: Record<string, unknown> = {};
+    const wantsTokenWrite = args.tokenEnvelope !== undefined
+      || args.refreshTokenEnvelope !== undefined
+      || args.tokenExpiresAt !== undefined;
+    if (wantsTokenWrite) {
+      const tokenFencedOk = args.expectedTokenEnvelope === undefined
+        || existing.tokenEnvelope === args.expectedTokenEnvelope;
+      if (tokenFencedOk) {
+        if (args.tokenEnvelope !== undefined) patch.tokenEnvelope = args.tokenEnvelope;
+        if (args.refreshTokenEnvelope !== undefined) patch.refreshTokenEnvelope = args.refreshTokenEnvelope;
+        if (args.tokenExpiresAt !== undefined) patch.tokenExpiresAt = args.tokenExpiresAt;
+      }
+    }
+    // Guard page-ID updates against concurrent destination changes (including A -> B -> A)
+    // so an older delivery cannot overwrite a newer destination generation's page pointer.
+    if (args.notionLatestBriefPageId !== undefined) {
+      const targetMatches = Boolean(args.expectedTargetId && existing.notionTargetId === args.expectedTargetId);
+      const genMatches = existing.notionTargetGeneration === undefined
+        ? (args.expectedTargetGeneration === undefined || args.expectedTargetGeneration === 0)
+        : args.expectedTargetGeneration === existing.notionTargetGeneration;
+      if (targetMatches && genMatches) {
+        patch.notionLatestBriefPageId = args.notionLatestBriefPageId;
+      }
+    }
+    if (Object.keys(patch).length === 0) {
+      return { updated: false };
+    }
+    await ctx.db.patch(existing._id, patch);
+    return { updated: true };
+  },
+});
+
 // Shared by the relay-facing `*ForUser` mutations and the identity-scoped
 // internal twins below. Deletion/deactivation are de-escalation: never gate
 // on Pro (#8430).
@@ -536,6 +727,15 @@ export function redactChannelForSettings(channel: Doc<"notificationChannels">) {
   if (channel.channelType === "webhook") {
     const { webhookSecret, webhookEnvelope: _webhookEnvelope, ...safeChannel } = channel;
     return { ...safeChannel, webhookSigned: Boolean(webhookSecret) };
+  }
+  if (channel.channelType === "notion") {
+    const {
+      tokenEnvelope: _tokenEnvelope,
+      refreshTokenEnvelope: _refreshTokenEnvelope,
+      tokenExpiresAt: _tokenExpiresAt,
+      ...safeChannel
+    } = channel;
+    return safeChannel;
   }
   if ("webhookEnvelope" in channel) {
     const { webhookEnvelope: _webhookEnvelope, ...safeChannel } = channel;
@@ -619,6 +819,8 @@ export const setChannel = internalMutation({
       } else {
         await ctx.db.insert("notificationChannels", doc);
       }
+    } else if (args.channelType === "notion") {
+      throw new ConvexError("notion channel must be set via set-notion-oauth");
     } else {
       throw new ConvexError("discord channel must be set via set-discord-oauth");
     }
@@ -683,7 +885,7 @@ const NOTIFICATION_SETTINGS_URL = "https://www.worldmonitor.app/dashboard?settin
 
 const CHANNEL_LABELS: Record<ChannelType, string> = {
   telegram: "Telegram", email: "Email", slack: "Slack", discord: "Discord",
-  teams: "Microsoft Teams", webhook: "Webhook", web_push: "Browser Push",
+  teams: "Microsoft Teams", notion: "Notion", webhook: "Webhook", web_push: "Browser Push",
 };
 
 /**
@@ -823,6 +1025,8 @@ export const createPairingToken = internalMutation({
 // Step 1 of Telegram pairing: `/start <token>` only records which chat asked.
 // The bot then shows the account and a Confirm button, so a pairing link sent
 // to someone else cannot silently bind their chat to the sender's account.
+const PAIRING_PROMPT_CLAIM_TTL_MS = 15_000;
+
 export const stagePairingToken = internalMutation({
   args: { token: v.string(), chatId: v.string() },
   handler: async (ctx, args) => {
@@ -831,15 +1035,62 @@ export const stagePairingToken = internalMutation({
       .withIndex("by_token", (q) => q.eq("token", args.token))
       .unique();
 
+    const now = Date.now();
     if (!record) return { ok: false, reason: "NOT_FOUND" as const, userId: null };
     await assertAccountWritable(ctx, record.userId);
     if (record.used) return { ok: false, reason: "ALREADY_USED" as const, userId: null };
-    if (record.expiresAt < Date.now()) return { ok: false, reason: "EXPIRED" as const, userId: null };
+    if (record.expiresAt < now) return { ok: false, reason: "EXPIRED" as const, userId: null };
     if (!(await hasChannelCapability(ctx, record.userId, "telegram"))) {
       return { ok: false, reason: "PRO_REQUIRED" as const, userId: null };
     }
-    await ctx.db.patch(record._id, { pendingChatId: args.chatId });
-    return { ok: true, reason: null, userId: record.userId };
+    const claimActive =
+      record.pendingChatId === args.chatId &&
+      record.promptClaimedAt !== undefined &&
+      now - record.promptClaimedAt < PAIRING_PROMPT_CLAIM_TTL_MS;
+    const alreadyPrompted =
+      record.pendingChatId === args.chatId &&
+      (record.promptSentChatId === args.chatId || claimActive);
+    if (alreadyPrompted) {
+      return { ok: true, reason: null, userId: record.userId, alreadyPrompted: true, claimedAt: null };
+    }
+    await ctx.db.patch(record._id, {
+      pendingChatId: args.chatId,
+      promptSentChatId: undefined,
+      promptClaimedAt: now,
+    });
+    return { ok: true, reason: null, userId: record.userId, alreadyPrompted: false, claimedAt: now };
+  },
+});
+
+export const markPairingPromptSent = internalMutation({
+  args: { token: v.string(), chatId: v.string() },
+  handler: async (ctx, args) => {
+    const record = await ctx.db
+      .query("telegramPairingTokens")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .unique();
+    if (!record || record.used || record.pendingChatId !== args.chatId) return;
+    if (record.promptSentChatId === args.chatId && record.promptClaimedAt === undefined) return;
+    await ctx.db.patch(record._id, { promptSentChatId: args.chatId, promptClaimedAt: undefined });
+  },
+});
+
+export const releasePairingPromptClaim = internalMutation({
+  args: { token: v.string(), chatId: v.string(), claimedAt: v.number() },
+  handler: async (ctx, args) => {
+    const record = await ctx.db
+      .query("telegramPairingTokens")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .unique();
+    if (
+      !record ||
+      record.used ||
+      record.pendingChatId !== args.chatId ||
+      record.promptClaimedAt !== args.claimedAt
+    ) {
+      return;
+    }
+    await ctx.db.patch(record._id, { promptClaimedAt: undefined });
   },
 });
 

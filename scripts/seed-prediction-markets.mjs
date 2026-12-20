@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, sleep, runSeed, withRetry } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, readCanonicalValue, sleep, runSeed, withRetry } from './_seed-utils.mjs';
 import {
+  CATEGORIES,
   buildBootstrapPools,
   predictionPoolCounts,
   validateBootstrapPayload,
@@ -197,11 +198,29 @@ async function fetchKalshiCountryMarkets(targetCountryCodes) {
   }
 }
 
+// When every Polymarket tag fails, a published snapshot that holds Polymarket
+// markets is worth more than a Kalshi-only replacement. With nothing published,
+// or only an earlier Kalshi-only snapshot, there is nothing to protect. Blocking
+// then would leave an install that cannot reach Polymarket with no markets, or
+// with its first Kalshi-only snapshot kept alive and never refreshed.
+async function hasPublishedPolymarketMarkets() {
+  try {
+    const published = await readCanonicalValue(CANONICAL_KEY, { strict: true });
+    return CATEGORIES.some((category) => (
+      (published?.[category] ?? []).some((market) => market.source !== 'kalshi')
+    ));
+  } catch (err) {
+    console.warn(`  could not read the published snapshot; keeping it: ${err.message}`);
+    return true;
+  }
+}
+
 async function fetchAllPredictions() {
   const allTags = [...new Set([...GEOPOLITICAL_TAGS, ...TECH_TAGS, ...FINANCE_TAGS])];
   const seen = new Set();
   const markets = [];
   const countryCandidates = [];
+  let polymarketTagsFetched = 0;
   let countryProjectionComplete = true;
 
   // Start Kalshi fetch early so it overlaps with Polymarket tag iterations
@@ -214,6 +233,7 @@ async function fetchAllPredictions() {
         userAgent: CHROME_UA,
         timeoutMs: FETCH_TIMEOUT,
       });
+      polymarketTagsFetched += 1;
       console.log(`  [${tag}] ${events.length} events`);
 
       for (const event of events) {
@@ -273,7 +293,8 @@ async function fetchAllPredictions() {
       }
     } catch (err) {
       countryProjectionComplete = false;
-      console.warn(`  [${tag}] error: ${err.message}`);
+      const cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
+      console.warn(`  [${tag}] error: ${err.message}${cause}`);
     }
     await sleep(TAG_DELAY_MS);
   }
@@ -330,7 +351,7 @@ async function fetchAllPredictions() {
   }
   console.log(
     `  classified: geopolitical ${classified.geopolitical}, tech ${classified.tech}, finance ${classified.finance}`
-    + ` → published: ${pools.geopolitical.length}/${pools.tech.length}/${pools.finance.length}`,
+    + ` → selected: ${pools.geopolitical.length}/${pools.tech.length}/${pools.finance.length}`,
   );
   if (countryProjectionComplete) {
     console.log(`  country index: ${Object.keys(countryMarkets).length} countries`);
@@ -338,10 +359,23 @@ async function fetchAllPredictions() {
     console.warn('  country index: incomplete source fetch; skipping publish to retain last-good');
   }
 
+  const polymarketTotalTags = allTags.length;
+  const polymarketFailedTags = polymarketTotalTags - polymarketTagsFetched;
+  const polymarketUnreachable = polymarketTotalTags > 0 && polymarketFailedTags === polymarketTotalTags;
+  const publishBlocked = polymarketUnreachable
+    && (declareRecords(pools) === 0 || await hasPublishedPolymarketMarkets());
+  if (polymarketUnreachable && !publishBlocked) {
+    console.warn('  Polymarket unreachable and no Polymarket snapshot to keep; publishing Kalshi markets only');
+  }
   return {
     ...pools,
     countryMarkets,
     fetchedAt: Date.now(),
+    polymarketFailedTags,
+    polymarketTotalTags,
+    publishBlocked: publishBlocked
+      ? `prediction bootstrap: incomplete source fetch; ${polymarketFailedTags}/${polymarketTotalTags} Polymarket tags failed`
+      : undefined,
   };
 }
 
@@ -369,7 +403,14 @@ await runSeed('prediction', 'markets', CANONICAL_KEY, fetchAllPredictions, {
   validateFn: validateBootstrapPayload,
 
   declareRecords,
-  publishTransform: ({ countryMarkets: _countryMarkets, ...bootstrap }) => bootstrap,
+  // A blocked source fetch yields no publishable records, so runSeed retains
+  // last-good and reports the raw publishBlocked reason without updating freshness.
+  publishTransform: ({ countryMarkets: _countryMarkets,
+    polymarketFailedTags: _polymarketFailedTags,
+    polymarketTotalTags: _polymarketTotalTags,
+    publishBlocked,
+    ...bootstrap
+  }) => (publishBlocked ? null : bootstrap),
   extraKeys: [{
     key: COUNTRY_INDEX_KEY,
     transform: (data) => ({ countries: data.countryMarkets, fetchedAt: data.fetchedAt }),

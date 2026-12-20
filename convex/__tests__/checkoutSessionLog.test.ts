@@ -39,6 +39,29 @@ const rows = (t: ReturnType<typeof convexTest>) =>
   t.run((ctx) => ctx.db.query("checkoutSessionEvents").collect());
 
 describe("checkout session log", () => {
+  test("desktop handoffs never get a pricing retry that loses the account check", async () => {
+    vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
+    const returnUrl = "https://www.worldmonitor.app/dashboard?wm_checkout=return&wm_src=desktop";
+    await setup().action(internal.payments.checkout.internalCreateCheckout, {
+      userId: USER_ID, productId: PRODUCT_ID, returnUrl,
+    });
+    const [payload] = vi.mocked(createDodoCheckoutSession).mock.calls[0];
+    expect(payload.return_url).toBe(returnUrl);
+    expect(payload.cancel_url).toBeUndefined();
+  });
+
+  test("returns cancelled annual buyers to pricing without an auto-resume intent", async () => {
+    vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
+    const productId = PRODUCT_CATALOG.pro_annual.dodoProductId!;
+    await setup().action(internal.payments.checkout.internalCreateCheckout, {
+      userId: USER_ID, productId, returnUrl: "https://www.worldmonitor.app/dashboard?wm_checkout=return",
+    });
+    expect(createDodoCheckoutSession).toHaveBeenCalledWith(expect.objectContaining({
+      cancel_url: `https://www.worldmonitor.app/pro?wm_checkout_cancel=${productId}`,
+      feature_flags: expect.objectContaining({ single_page: true, allow_phone_number_collection: false }),
+    }));
+  });
+
   test("records the created session and keeps session_id out of the buyer response", async () => {
     vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
     const t = setup();
@@ -131,6 +154,30 @@ describe("checkout session log", () => {
     expect(await rows(t)).toEqual([]);
   });
 
+  test("credits a later successful switch to the first selected plan in the window", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: USER_ID, anonymous: false, productId: PRODUCT_CATALOG.api_starter.dodoProductId!, occurredAt: 100,
+      });
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: USER_ID, anonymous: false, productId: PRODUCT_ID, occurredAt: 200, paymentObserved: "succeeded",
+      });
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: "annual", anonymous: false, productId: PRODUCT_CATALOG.pro_annual.dodoProductId!,
+        occurredAt: 210, paymentObserved: "attempt",
+      });
+    });
+    expect(await t.query(internal.payments.checkoutSessionLog.countCheckoutSessions, {
+      sinceMs: 100, untilMs: 300,
+    })).toMatchObject({
+      accounts: 2, sessions: 3,
+      proAnnual: { accounts: 1, attempted: 1, paid: 0 },
+      apiStarterMonthly: { accounts: 1, attempted: 1, paid: 1 },
+      proMonthly: { accounts: 0, attempted: 0, paid: 0 },
+    });
+  });
+
   test("prunes rows past retention and counts a window", async () => {
     const t = setup();
     const now = 1_786_000_000_000;
@@ -146,6 +193,10 @@ describe("checkout session log", () => {
     expect(await t.query(internal.payments.checkoutSessionLog.countCheckoutSessions, {
       sinceMs: now - 10_000, untilMs: now,
     })).toEqual({
+      proMonthly: { accounts: 2, attempted: 0, paid: 0 },
+      proAnnual: { accounts: 0, attempted: 0, paid: 0 },
+      apiStarterMonthly: { accounts: 0, attempted: 0, paid: 0 },
+      attemptedSessions: 0, attemptedAccounts: 0, succeededSessions: 0, succeededAccounts: 0,
       sessions: 3, accounts: 2, signedInSessions: 2, signedInAccounts: 1, truncated: false,
     });
   });

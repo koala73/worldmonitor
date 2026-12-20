@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
+import { DigestLifecycle } from '../server/worldmonitor/news/v1/digest-lifecycle';
+import { runWithUsageScope } from '../server/_shared/usage';
 import { __testing__ } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
 
@@ -39,6 +41,58 @@ function redisResponse(payload: unknown, status = 200): Response {
 }
 
 describe('news digest adoption-state reader', () => {
+  it('correlates member and target timings without logging Redis keys or responses', async t => {
+    enableRedis();
+    const logs: string[] = [];
+    t.mock.method(console, 'info', (line: string) => logs.push(line));
+    const ctx = new DigestLifecycle({ waitUntil() {} });
+    const responses = [
+      [{ result: 'private-target' }, { result: ['1000', '2000', '1'] }],
+      [{ result: ['900', '2000', '1'] }],
+    ];
+    globalThis.fetch = async () => redisResponse(responses.shift());
+    await __testing__.withRefreshSlot(() => runWithUsageScope({
+      ctx, requestId: 'private-request', customerId: null, route: 'digest', tier: 0,
+    }, () => __testing__.readAdoptionState(['private-member'], 0, Date.now() + 11_000)));
+    ctx.finish(200);
+    const records = logs.filter(line => line.startsWith('[digest-adoption] '));
+    assert.equal(records.length, 1);
+    assert.doesNotMatch(records[0]!, /private|story:|firstSeen/);
+    const log = JSON.parse(records[0]!.slice('[digest-adoption] '.length));
+    assert.equal(log.lifecycle_id, ctx.lifecycleId);
+    assert.equal(log.incomplete, 0);
+    assert.equal(log.reads.length, 2);
+    for (const [index, read] of log.reads.entries()) {
+      assert.equal(read.kind, index ? 'target' : 'member');
+      assert.equal(read.commands, index ? 1 : 2);
+      assert.equal(read.slots, 1);
+      assert.equal(read.queued, 0);
+      assert.ok(read.remaining_ms > read.timeout_ms);
+      assert.equal(read.timeout_ms, 5000);
+      assert.equal(read.outcome, 'decoded');
+      assert.ok(read.elapsed_ms >= read.headers_ms && read.headers_ms >= 0);
+    }
+  });
+
+  it('records a header timeout without masking the incomplete adoption', async t => {
+    enableRedis();
+    const logs: string[] = [];
+    t.mock.method(console, 'info', (line: string) => logs.push(line));
+    const ctx = new DigestLifecycle({ waitUntil() {} });
+    globalThis.fetch = async () => { throw new DOMException('timeout', 'TimeoutError'); };
+    const state = await runWithUsageScope({
+      ctx, requestId: 'test', customerId: null, route: 'digest', tier: 0,
+    }, () => __testing__.readAdoptionState(['member'], 0, Date.now() + 1000));
+    ctx.finish(200);
+    assert.ok(state.incompleteHashes.has('member'));
+    const log = JSON.parse(logs.find(line => line.startsWith('[digest-adoption] '))!.slice('[digest-adoption] '.length));
+    assert.equal(log.incomplete, 1);
+    assert.equal(log.reads[0].outcome, 'timeout');
+    assert.equal(log.reads[0].headers_ms, undefined);
+    assert.ok(log.reads[0].elapsed_ms >= 0);
+    assert.ok(log.reads[0].timeout_ms <= 1000);
+  });
+
   it('uses one atomic transaction for alias and track reads', async () => {
     enableRedis();
     const requests: Array<{ url: string; commands: unknown }> = [];
@@ -81,7 +135,13 @@ describe('news digest adoption-state reader', () => {
     enableRedis();
     const responses = [
       [{ result: 'must-not-apply' }],
-      [{ result: 'must-not-apply' }, { error: 'WRONGTYPE' }],
+      // Full length and valid shapes, so only the per-command error check can reject it.
+      [
+        { result: 'must-not-apply' },
+        { result: null },
+        { result: ['1000', '2000', '1'] },
+        { result: [null, null, null], error: 'WRONGTYPE' },
+      ],
     ];
     globalThis.fetch = (async () => redisResponse(responses.shift())) as typeof fetch;
 
@@ -260,6 +320,87 @@ describe('news digest adoption-state reader', () => {
     const skipped = await __testing__.readAdoptionState(['late'], 0, Date.now() - 1);
     assert.deepEqual(deadlineCalls, []);
     assert.deepEqual([...skipped.incompleteHashes], ['late']);
+  });
+
+  it('overlaps two batches and waits for the pending alias target before starting the next pair', async () => {
+    enableRedis();
+    const hashes = Array.from({ length: 801 }, (_, i) => `h${i}`);
+    const first = Promise.withResolvers<void>();
+    const target = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    globalThis.fetch = async (_input, init) => {
+      const commands = JSON.parse(String(init?.body)) as string[][];
+      const key = commands[0]![1]!.split(':').pop()!;
+      calls.push(key);
+      if (key === 'h0') await first.promise;
+      if (key === 'external') await target.promise;
+      return redisResponse(commands.map(([verb, redisKey]) => ({
+        result: verb === 'HMGET' ? ['1000', '2000', '1']
+          : redisKey === 'story:alias:v1:h0' ? 'external' : redisKey!.split(':').pop(),
+      })));
+    };
+
+    const pending = __testing__.readAdoptionState(hashes, 0, Date.now() + 6_000);
+    await new Promise(resolve => setImmediate(resolve));
+    const started = [...calls];
+    first.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    const whileTargetPending = [...calls];
+    target.resolve();
+    const state = await pending;
+    assert.deepEqual(started, ['h0', 'h400']);
+    assert.deepEqual(whileTargetPending, ['h0', 'h400', 'external']);
+    assert.deepEqual(calls, ['h0', 'h400', 'external', 'h800']);
+    assert.equal(state.incompleteHashes.size, 0);
+    assert.equal(state.aliasTargetByHash.get('h0'), 'external');
+    for (const hash of hashes.slice(1)) assert.equal(state.aliasTargetByHash.get(hash), hash);
+  });
+
+  it('stops after a failed peer and suppresses outstanding alias follow-ups', async () => {
+    enableRedis();
+    const hashes = Array.from({ length: 801 }, (_, i) => `h${i}`);
+    let calls = 0;
+    globalThis.fetch = async (_input, init) => {
+      if (++calls === 1) return redisResponse([]);
+      await new Promise(resolve => setImmediate(resolve));
+      const commands = JSON.parse(String(init?.body)) as string[][];
+      return redisResponse(commands.map(([verb], index) => ({
+        result: verb === 'GET' ? (index === 0 ? 'external' : null) : [null, null, null],
+      })));
+    };
+
+    const state = await __testing__.readAdoptionState(hashes, 0, Date.now() + 6_000);
+    assert.equal(calls, 2);
+    assert.equal(state.incompleteHashes.size, 402);
+    assert.ok(state.incompleteHashes.has('h0'));
+    assert.ok(state.incompleteHashes.has('h400'));
+    assert.ok(!state.incompleteHashes.has('h401'));
+    assert.ok(state.incompleteHashes.has('h800'));
+    assert.equal(state.aliasTargetByHash.size, 0);
+  });
+
+  it('discards a late peer without losing the timely batch or starting another pair', async t => {
+    enableRedis();
+    let now = 1000;
+    t.mock.method(Date, 'now', () => now);
+    let calls = 0;
+    globalThis.fetch = async (_input, init) => {
+      if (++calls === 2) {
+        await new Promise(resolve => setImmediate(resolve));
+        now = 2001;
+      }
+      const commands = JSON.parse(String(init?.body)) as string[][];
+      return redisResponse(commands.map(([verb]) => ({
+        result: verb === 'GET' ? null : ['1', '2', '1'],
+      })));
+    };
+    const hashes = Array.from({ length: 801 }, (_, i) => `h${i}`);
+    const state = await __testing__.readAdoptionState(hashes, 0, 2000);
+    assert.equal(calls, 2);
+    assert.equal(state.trackFirstSeenByHash.size, 400);
+    assert.equal(state.incompleteHashes.size, 401);
+    assert.ok(state.incompleteHashes.has('h400'));
+    assert.ok(state.incompleteHashes.has('h800'));
   });
 
   it('uses a short positive remainder as the Redis transaction timeout', async () => {

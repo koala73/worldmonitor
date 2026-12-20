@@ -72,7 +72,7 @@ export function filterRevokedUrls<T extends { link?: unknown }>(
  *    fail CLOSED on this one: a suppression control that cannot be read must
  *    not be assumed empty.
  */
-export async function readRevokedUrlSet(opts: { fresh?: boolean } = {}): Promise<RevocationRead> {
+export async function readRevokedUrlSet(opts: { fresh?: boolean; raw?: boolean } = {}): Promise<RevocationRead> {
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     return { urls: new Set(), readable: true };
   }
@@ -81,7 +81,12 @@ export async function readRevokedUrlSet(opts: { fresh?: boolean } = {}): Promise
   }
   // A caller that stores what it builds from this set for longer than the
   // memo window reads Redis directly.
-  if (opts.fresh) return readFromRedis();
+  // `raw` reads the unprefixed key, for data a Railway seeder publishes to
+  // every deployment alike; each key namespace keeps its own memo.
+  const raw = opts.raw === true;
+  if (opts.fresh) return readFromRedis(raw);
+  const slot = raw ? slots[1] : slots[0];
+  const { memo, pending } = slot;
   const now = Date.now();
   if (memo && memo.expiresAt > now) return memo.read;
   // Join a read only while it is younger than the window: with a long
@@ -91,18 +96,18 @@ export async function readRevokedUrlSet(opts: { fresh?: boolean } = {}): Promise
   // The window starts when the read starts, so a slow reply cannot stretch
   // how old a reused set may be.
   const startedAt = now;
-  const read = readFromRedis().then((result) => {
+  const read = readFromRedis(raw).then((result) => {
     // A failed read is not kept: the next request retries rather than
     // failing closed for the whole window. Neither is a read that outlived a
     // reset, nor one older than the set already kept.
-    if (result.readable && generation === memoGeneration && (!memo || memo.startedAt < startedAt)) {
-      memo = { read: result, startedAt, expiresAt: startedAt + REVOCATION_MEMO_TTL_MS };
+    if (result.readable && generation === memoGeneration && (!slot.memo || slot.memo.startedAt < startedAt)) {
+      slot.memo = { read: result, startedAt, expiresAt: startedAt + REVOCATION_MEMO_TTL_MS };
     }
     return result;
   }).finally(() => {
-    if (pending?.read === read) pending = null;
+    if (slot.pending?.read === read) slot.pending = null;
   });
-  pending = { read, startedAt };
+  slot.pending = { read, startedAt };
   return read;
 }
 
@@ -113,20 +118,23 @@ export async function readRevokedUrlSet(opts: { fresh?: boolean } = {}): Promise
  */
 export const REVOCATION_MEMO_TTL_MS = 10_000;
 
-let memo: { read: RevocationRead; startedAt: number; expiresAt: number } | null = null;
-// Concurrent callers on one instance share a single SMEMBERS.
-let pending: { read: Promise<RevocationRead>; startedAt: number } | null = null;
+interface MemoSlot {
+  memo: { read: RevocationRead; startedAt: number; expiresAt: number } | null;
+  // Concurrent callers on one instance share a single SMEMBERS.
+  pending: { read: Promise<RevocationRead>; startedAt: number } | null;
+}
+// Index 0 holds prefixed reads, index 1 raw ones.
+const slots: [MemoSlot, MemoSlot] = [{ memo: null, pending: null }, { memo: null, pending: null }];
 let memoGeneration = 0;
 
 export function __resetRevocationMemoForTest(): void {
-  memo = null;
-  pending = null;
+  for (const slot of slots) slot.memo = slot.pending = null;
   memoGeneration += 1;
 }
 
-async function readFromRedis(): Promise<RevocationRead> {
+async function readFromRedis(raw = false): Promise<RevocationRead> {
   try {
-    const results = await runRedisPipeline([['SMEMBERS', REVOKED_URLS_KEY]]);
+    const results = await runRedisPipeline([['SMEMBERS', REVOKED_URLS_KEY]], raw);
     const entry = results[0];
     if (!entry || entry.error || !Array.isArray(entry.result)) {
       return { urls: new Set(), readable: false };

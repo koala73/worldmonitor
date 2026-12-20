@@ -4,8 +4,6 @@ import { i18nEngine } from '@/services/i18n';
 
 import { initTestI18n } from './helpers/i18n.mts';
 
-const flag = vi.hoisted(() => ({ ORBITAL_WATCH_ENABLED: false }));
-vi.mock('@/config/orbital-watch-flag', () => flag);
 const requestDevicePosition = vi.hoisted(() => vi.fn());
 vi.mock('@/utils/user-location', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/utils/user-location')>(),
@@ -51,7 +49,6 @@ beforeAll(async () => {
 afterEach(() => {
   dismissMapContextMenu();
   document.body.replaceChildren();
-  flag.ORBITAL_WATCH_ENABLED = false;
   releaseMapUrlCentreOnUserMove(null);
   vi.clearAllMocks();
   geometry.isCountryGeometryLoaded.mockReturnValue(true);
@@ -280,17 +277,16 @@ describe('locate menu entries', () => {
     expect(isMapUrlCentreClaimed()).toBe(false);
   });
 
-  it('offers only Country Brief while Orbital Watch is off', async () => {
+  it('opens Country Brief for the rounded point', async () => {
     geometry.getCountryNearCoordinates.mockReturnValue({ code: 'AE', name: 'United Arab Emirates' });
     const { openBrief } = await setUp();
-    expect(menuLabels()).toEqual(['Open Country Brief']);
+    expect(menuLabels()).toEqual(['Open Country Brief', 'Imagery evidence here']);
     expect(geometry.getCountryNearCoordinates).toHaveBeenCalledWith(ROUNDED.lat, ROUNDED.lon, 0.05);
     menuItem('Open Country Brief')!.click();
     expect(openBrief).toHaveBeenCalledWith('AE', 'United Arab Emirates');
   });
 
-  it('adds imagery evidence for the rounded point, marked as the user\'s own position, when Orbital Watch is on', async () => {
-    flag.ORBITAL_WATCH_ENABLED = true;
+  it('adds imagery evidence for the rounded point, marked as the user\'s own position', async () => {
     geometry.getCountryNearCoordinates.mockReturnValue({ code: 'AE', name: 'United Arab Emirates' });
     const mapEl = document.createElement('div');
     mapEl.id = 'mapContainer';
@@ -301,12 +297,11 @@ describe('locate menu entries', () => {
     await vi.waitFor(() => expect(openOrbitalWatch).toHaveBeenCalledExactlyOnceWith(ROUNDED, mapEl, map, { located: true }));
   });
 
-  it('points to Search outside any country while Orbital Watch is off', async () => {
+  it('offers only imagery evidence outside any country', async () => {
     geometry.getCountryNearCoordinates.mockReturnValue(null);
-    const { control, map } = await setUp();
-    expect(control.dataset.state).toBe('empty');
-    expect(map.setCenter).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="menu"]')).toBeNull();
+    const { control } = await setUp();
+    expect(control.dataset.state).toBe('located');
+    expect(menuLabels()).toEqual(['Imagery evidence here']);
   });
 
   it('removes the control when the manager is destroyed', async () => {

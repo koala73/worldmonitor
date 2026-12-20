@@ -46,6 +46,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "Watchlist rows; decrement country aggregates when locks are seeded",
   },
   {
+    target: "followedBeats",
+    action: "delete",
+    notes: "Per-user followed horizontal intelligence beats",
+  },
+  {
     target: "followedCountriesUserMeta",
     action: "delete",
     notes: "Per-user follow meta",
@@ -123,6 +128,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     target: "dunningEmails",
     action: "retain",
     notes: "Keep step timestamps and recipient email as billing evidence",
+  },
+  {
+    target: "dunningEmailPayloads",
+    action: "delete",
+    notes: "Pending dunning email retry payloads; cleared on send or account deletion",
   },
   {
     target: "customers",
@@ -233,6 +243,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "No userId index; broadcast pick rows are not the account record",
   },
   {
+    target: "pendingResendContactDeletes",
+    action: "skip",
+    notes: "Ephemeral queue of normalized emails awaiting Resend contact deletion (waitlist erasure and broadcast-race compensation); each row is deleted as soon as deleteResendContactForErasure succeeds so plaintext addresses do not linger in _scheduled_functions",
+  },
+  {
     target: "redis:entitlements",
     action: "delete",
     notes: "entitlements:{env}:{userId}",
@@ -278,6 +293,13 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     target: "clerk.users",
     action: "delete",
     notes: "Backend Users API; 404 is success",
+  },
+  {
+    target: "resend.contacts",
+    action: "delete",
+    notes: "Contact a broadcast wave created for the verified account email (#12311); 404 is success. "
+      + "Webhook deletions have no verified address: batches:completeEmailKeyedErasure does it. "
+      + "Waitlist-only people: batches:eraseWaitlistEmail",
   },
   {
     target: "dodo.subscriptions",
@@ -332,6 +354,9 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
   { target: "broadcastRampConfig", action: "skip", notes: "Global broadcast ramp settings" },
   { target: "broadcastEvents", action: "skip", notes: "Broadcast send log; not the account record" },
   { target: "waveRuns", action: "skip", notes: "Broadcast wave runs; not the account record" },
+  { target: "batchBroadcastRuns", action: "skip", notes: "Batch broadcast wave runs; aggregate campaign metadata, no personal data" },
+  { target: "batchBroadcastChunks", action: "anonymize", notes: "Completed chunks clear recipients; eraseEmailKeyed and eraseWaitlistEmail strip the erased address from pending/failed chunks" },
+  { target: "batchBroadcastStamps", action: "delete", notes: "Erased by userId and normalizedEmail in eraseEmailKeyed" },
   { target: "intelHistory", action: "skip", notes: "Global intel corpus, not user-scoped" },
   { target: "intelHistoryRetractions", action: "skip", notes: "Global intel corpus" },
   { target: "intelHistoryAppendLocks", action: "skip", notes: "Global OCC locks" },

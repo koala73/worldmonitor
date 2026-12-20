@@ -1,6 +1,5 @@
 import { COUNTRY_SIGNAL_FAMILIES, projectQualifiedCountrySignals, unavailableCountrySignal, type CountrySignalOutcome, type QualifiedCountrySignals } from '../../shared/country-signal-observations';
 import type { CountrySignalFamily } from '../../shared/country-signal-contract';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import type { CountryBriefSource } from './country-brief-source';
 import { CountrySectionError } from './country-brief-error';
 import type { loadHostCountryMilitaryActivity } from './country-military-activity';
@@ -20,7 +19,7 @@ export async function loadQualifiedCountrySignals(source: CountryBriefSource, co
   signal.throwIfAborted();
   await source.settleMandatoryReads(signal);
   signal.throwIfAborted();
-  const order = signalDispatchOrder(ORBITAL_WATCH_ENABLED);
+  const order = signalDispatchOrder(true);
   const outcomes = await Promise.all(order.map(async (family): Promise<CountrySignalOutcome> => {
     if (family === 'posture' && !['IR', 'TW', 'KP', 'PS', 'YE'].includes(code)) return unavailableCountrySignal(code, family, 'No existing posture target applies to this country.');
     try { return await source.countrySignals(code, family, signal); }

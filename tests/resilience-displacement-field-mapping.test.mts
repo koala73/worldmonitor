@@ -35,7 +35,7 @@ import {
   type ResilienceSeedReader,
 } from '../server/worldmonitor/resilience/v1/_dimension-scorers.ts';
 
-const CURRENT_YEAR = new Date().getFullYear();
+const CURRENT_YEAR = new Date().getUTCFullYear();
 const DISPLACEMENT_KEY = `displacement:summary:v1:${CURRENT_YEAR}`;
 
 // Build a seed-displacement-summary-shaped payload for N synthetic

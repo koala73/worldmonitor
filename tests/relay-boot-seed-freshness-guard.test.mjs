@@ -308,3 +308,42 @@ test('bootSeedDelayMs fails open and keys on fetchedAt (source contract)', () =>
   assert.match(loopFnText, /setTimeout\(\(\) => \{/);
   assert.match(loopFnText, /\.finally\(startInterval\)/);
 });
+
+test('cable warm-ping reports confirmed empty only for a snapshot generated during the ping', async () => {
+  const now = Date.UTC(2026, 11, 15);
+  const fn = extractFunction(relaySource, 'async function seedCableHealthWarmPing()');
+  for (const [data, expected] of [
+    [{ generatedAt: 0, cables: {} }, /unavailable/],
+    [{ generatedAt: now }, /unavailable/],
+    [{ generatedAt: now + 1, cables: {} }, /unavailable/],
+    [{ generatedAt: now - 90 * 60_000, cables: {} }, /unavailable/],
+    [{ generatedAt: now - 30 * 60_000, cables: {} }, /retained: 0 cables/],
+    [{ generatedAt: now - 1, cables: {} }, /retained: 0 cables/],
+    [{ generatedAt: now, cables: {} }, /OK: confirmed empty/],
+    [{ generatedAt: now, cables: { a: {} } }, /OK: 1 cables/],
+  ]) {
+    const messages = [];
+    const capture = message => messages.push(message);
+    const run = new Function('fetch', 'console', 'Date', 'warmPingHeaders', 'CABLE_HEALTH_RPC_URL',
+      `return (${fn})();`);
+    await run(async () => Response.json(data), { log: capture, warn: capture }, class extends Date {
+      static now() { return now; }
+    }, () => ({}), 'test');
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], expected);
+  }
+});
+
+test('navigation gaps share the NGA diagnostic tag without skipping disruption checks', async () => {
+  const fn = extractFunction(relaySource, 'async function seedChokepointWarmPing()');
+  const data = { chokepoints: [{ navigationalWarningsAvailable: false }, { navigationalWarningsAvailable: true }] };
+  const messages = [];
+  let checked;
+  const run = new Function('fetch', 'console', 'warmPingHeaders', 'CHOKEPOINT_RPC_URL',
+    'publishChokepointDisruptionAlerts', 'upstashGet', 'upstashSet', 'publishNotificationEvent',
+    `return (${fn})();`);
+  await run(async () => Response.json(data), { warn: message => messages.push(message) }, () => ({}), 'test',
+    async payload => { checked = payload; return { stateWritten: true }; });
+  assert.deepEqual(checked, data);
+  assert.match(messages[0], /\[nga\].*1\/2/);
+});

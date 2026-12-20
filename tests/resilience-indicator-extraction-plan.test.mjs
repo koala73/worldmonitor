@@ -181,6 +181,32 @@ test('applyExtractionRule — missing values return null (pairwise-drop contract
   assert.equal(applyExtractionRule(rule, { staticRecord: { iea: null } }, 'AE'), null);
 });
 
+test('displacement extraction prefers the UTC year and falls back to the previous year', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-01T00:30:00Z') });
+  const currentKey = 'displacement:summary:v1:2027';
+  const previousKey = 'displacement:summary:v1:2026';
+  const previous = { summary: { countries: [] } };
+  const current = { summary: { countries: [] } };
+  const reads = [];
+  const reader = async (key) => {
+    if (key.startsWith('displacement:')) reads.push(key);
+    return key === previousKey ? previous : null;
+  };
+
+  assert.equal((await readExtractionSources('FR', reader)).displacement, previous);
+  assert.deepEqual(reads, [currentKey, previousKey]);
+  reads.length = 0;
+  const sources = await readExtractionSources('FR', (key) => {
+    if (key === currentKey) {
+      reads.push(key);
+      return current;
+    }
+    return reader(key);
+  });
+  assert.equal(sources.displacement, current);
+  assert.deepEqual(reads, [currentKey]);
+});
+
 test('education extractor reads the canonical Redis payload and maps countries', async () => {
   const requested = [];
   const educationKey = 'resilience:education-attainment:v1';

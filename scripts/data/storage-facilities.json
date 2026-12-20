@@ -1,5 +1,6 @@
 {
-  "source": "Curated from operator disclosures, GIE AGSI+/ALSI, EIA, GEM (CC-BY 4.0), regulator filings",
+  "source": "Curated from operator disclosures, GIE AGSI+/ALSI, EIA, GEM (CC-BY 4.0), regulator filings; above-ground site coordinates marked locationSource \"openstreetmap\" © OpenStreetMap contributors",
+  "locationLicence": "Coordinates of facilities with locationSource \"openstreetmap\" are derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0): https://www.openstreetmap.org/copyright",
   "methodologyUrl": "/docs/methodology/storage",
   "version": "v1",
   "referenceYear": 2026,
@@ -195,7 +196,8 @@
       "operator": "Cheniere Energy",
       "facilityType": "lng_export",
       "country": "US",
-      "location": { "lat": 29.73, "lon": -93.87 },
+      "location": { "lat": 29.7522, "lon": -93.8765 },
+      "locationSource": "openstreetmap",
       "capacityMtpa": 30,
       "workingCapacityUnit": "Mtpa",
       "inService": 2016,
@@ -218,7 +220,8 @@
       "operator": "Cheniere Energy",
       "facilityType": "lng_export",
       "country": "US",
-      "location": { "lat": 27.85, "lon": -97.28 },
+      "location": { "lat": 27.8884, "lon": -97.2734 },
+      "locationSource": "openstreetmap",
       "capacityMtpa": 15,
       "workingCapacityUnit": "Mtpa",
       "inService": 2019,
@@ -241,7 +244,9 @@
       "operator": "QatarEnergy LNG (fmr. Qatargas/RasGas)",
       "facilityType": "lng_export",
       "country": "QA",
-      "location": { "lat": 25.90, "lon": 51.57 },
+      "location": { "lat": 25.9085, "lon": 51.5619 },
+      "cropHalfSizeKm": 6,
+      "locationSource": "openstreetmap",
       "capacityMtpa": 77,
       "workingCapacityUnit": "Mtpa",
       "inService": 1996,
@@ -264,7 +269,8 @@
       "operator": "Novatek / CNPC / TotalEnergies / Silk Road Fund",
       "facilityType": "lng_export",
       "country": "RU",
-      "location": { "lat": 71.27, "lon": 72.05 },
+      "location": { "lat": 71.2637, "lon": 72.0330 },
+      "locationSource": "openstreetmap",
       "capacityMtpa": 17.4,
       "workingCapacityUnit": "Mtpa",
       "inService": 2017,
@@ -289,7 +295,9 @@
       "operator": "Novatek / CNPC / CNOOC / TotalEnergies / Japan Arctic LNG",
       "facilityType": "lng_export",
       "country": "RU",
-      "location": { "lat": 71.35, "lon": 74.08 },
+      "location": { "lat": 70.9963, "lon": 73.8319 },
+      "locationSource": "openstreetmap",
+      "locationRef": "https://www.openstreetmap.org/relation/18865038",
       "capacityMtpa": 19.8,
       "workingCapacityUnit": "Mtpa",
       "inService": 2024,
@@ -323,7 +331,8 @@
       "operator": "Santos / Shell / Origin (combined GLNG + QCLNG + APLNG)",
       "facilityType": "lng_export",
       "country": "AU",
-      "location": { "lat": -23.77, "lon": 151.22 },
+      "location": { "lat": -23.7756, "lon": 151.2069 },
+      "locationSource": "openstreetmap",
       "capacityMtpa": 25.3,
       "workingCapacityUnit": "Mtpa",
       "inService": 2015,
@@ -346,7 +355,8 @@
       "operator": "National Grid Grain LNG",
       "facilityType": "lng_import",
       "country": "GB",
-      "location": { "lat": 51.45, "lon": 0.70 },
+      "location": { "lat": 51.4498, "lon": 0.6781 },
+      "locationSource": "openstreetmap",
       "capacityMtpa": 22,
       "workingCapacityUnit": "Mtpa",
       "inService": 2005,
@@ -369,7 +379,9 @@
       "operator": "Petronet LNG",
       "facilityType": "lng_import",
       "country": "IN",
-      "location": { "lat": 21.70, "lon": 72.58 },
+      "location": { "lat": 21.6746, "lon": 72.5360 },
+      "locationSource": "manual",
+      "locationRef": "https://gem.wiki/Dahej_LNG_Terminal",
       "capacityMtpa": 17.5,
       "workingCapacityUnit": "Mtpa",
       "inService": 2004,
@@ -392,7 +404,8 @@
       "operator": "JERA",
       "facilityType": "lng_import",
       "country": "JP",
-      "location": { "lat": 35.32, "lon": 139.83 },
+      "location": { "lat": 35.3469, "lon": 139.8308 },
+      "locationSource": "openstreetmap",
       "capacityMtpa": 19.4,
       "workingCapacityUnit": "Mtpa",
       "inService": 1985,
@@ -415,7 +428,9 @@
       "operator": "Enbridge / Magellan / Plains / multi-operator",
       "facilityType": "crude_tank_farm",
       "country": "US",
-      "location": { "lat": 35.98, "lon": -96.77 },
+      "location": { "lat": 35.9549, "lon": -96.7458 },
+      "cropHalfSizeKm": 6,
+      "locationSource": "openstreetmap",
       "capacityMb": 98,
       "workingCapacityUnit": "Mb",
       "inService": 1912,
@@ -438,7 +453,9 @@
       "operator": "ADNOC Distribution / Gulf Petrochem / VTTI / Vopak (multi-operator)",
       "facilityType": "crude_tank_farm",
       "country": "AE",
-      "location": { "lat": 25.17, "lon": 56.35 },
+      "location": { "lat": 25.1912, "lon": 56.3545 },
+      "cropHalfSizeKm": 6,
+      "locationSource": "openstreetmap",
       "capacityMb": 69,
       "workingCapacityUnit": "Mb",
       "inService": 1997,
@@ -461,7 +478,9 @@
       "operator": "Vopak / Koole / VTTI / multi-operator (ARA terminals)",
       "facilityType": "crude_tank_farm",
       "country": "NL",
-      "location": { "lat": 51.90, "lon": 4.00 },
+      "location": { "lat": 51.9250, "lon": 4.1791 },
+      "cropHalfSizeKm": 10,
+      "locationSource": "openstreetmap",
       "capacityMb": 42,
       "workingCapacityUnit": "Mb",
       "inService": 1960,
@@ -484,7 +503,9 @@
       "operator": "Sinopec / CNPC / multi-operator",
       "facilityType": "crude_tank_farm",
       "country": "CN",
-      "location": { "lat": 29.99, "lon": 122.21 },
+      "location": { "lat": 29.9539, "lon": 122.1423 },
+      "cropHalfSizeKm": 8,
+      "locationSource": "openstreetmap",
       "capacityMb": 220,
       "workingCapacityUnit": "Mb",
       "inService": 2004,
@@ -741,43 +762,43 @@
     },
     "freeport-lng": {
       "id": "freeport-lng", "name": "Freeport LNG Terminal", "operator": "Freeport LNG",
-      "facilityType": "lng_export", "country": "US", "location": { "lat": 28.95, "lon": -95.35 },
+      "facilityType": "lng_export", "country": "US", "location": { "lat": 28.9506, "lon": -95.3225 }, "locationSource": "openstreetmap",
       "capacityMtpa": 15, "workingCapacityUnit": "Mtpa", "inService": 2019,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.92 }
     },
     "cameron-lng": {
       "id": "cameron-lng", "name": "Cameron LNG Terminal", "operator": "Cameron LNG (Sempra)",
-      "facilityType": "lng_export", "country": "US", "location": { "lat": 29.85, "lon": -93.32 },
+      "facilityType": "lng_export", "country": "US", "location": { "lat": 30.0484, "lon": -93.3360 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/relation/13774663",
       "capacityMtpa": 12, "workingCapacityUnit": "Mtpa", "inService": 2019,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.92 }
     },
     "cove-point-lng": {
       "id": "cove-point-lng", "name": "Cove Point LNG Terminal", "operator": "Dominion Energy",
-      "facilityType": "lng_export", "country": "US", "location": { "lat": 38.40, "lon": -76.38 },
+      "facilityType": "lng_export", "country": "US", "location": { "lat": 38.3894, "lon": -76.4097 }, "locationSource": "openstreetmap",
       "capacityMtpa": 5.25, "workingCapacityUnit": "Mtpa", "inService": 2018,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "elba-island-lng": {
       "id": "elba-island-lng", "name": "Elba Island LNG Terminal", "operator": "Kinder Morgan",
-      "facilityType": "lng_export", "country": "US", "location": { "lat": 32.08, "lon": -81.02 },
+      "facilityType": "lng_export", "country": "US", "location": { "lat": 32.0861, "lon": -80.9986 }, "locationSource": "openstreetmap",
       "capacityMtpa": 2.5, "workingCapacityUnit": "Mtpa", "inService": 2020,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "qalhat-lng": {
       "id": "qalhat-lng", "name": "Qalhat LNG Terminal (Sur)", "operator": "Oman LNG / Qalhat LNG",
-      "facilityType": "lng_export", "country": "OM", "location": { "lat": 22.52, "lon": 59.53 },
+      "facilityType": "lng_export", "country": "OM", "location": { "lat": 22.6611, "lon": 59.4053 }, "locationSource": "manual", "locationRef": "https://en.wikipedia.org/wiki/Qalhat_LNG_Terminal", "siteTanksInOsm": false,
       "capacityMtpa": 11.4, "workingCapacityUnit": "Mtpa", "inService": 2000,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "adgas-das-island": {
       "id": "adgas-das-island", "name": "Das Island LNG (ADGAS)", "operator": "ADNOC LNG",
-      "facilityType": "lng_export", "country": "AE", "location": { "lat": 25.15, "lon": 52.87 },
+      "facilityType": "lng_export", "country": "AE", "location": { "lat": 25.1558, "lon": 52.8747 }, "locationSource": "openstreetmap",
       "capacityMtpa": 8, "workingCapacityUnit": "Mtpa", "inService": 1977,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "sakhalin-2-lng": {
       "id": "sakhalin-2-lng", "name": "Sakhalin 2 LNG (Prigorodnoye)", "operator": "Sakhalin Energy (Gazprom-led post-2022)",
-      "facilityType": "lng_export", "country": "RU", "location": { "lat": 46.63, "lon": 142.77 },
+      "facilityType": "lng_export", "country": "RU", "location": { "lat": 46.6366, "lon": 142.7662 }, "locationSource": "openstreetmap",
       "capacityMtpa": 9.6, "workingCapacityUnit": "Mtpa", "inService": 2009,
       "evidence": {
         "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract",
@@ -789,13 +810,13 @@
     },
     "tangguh-lng": {
       "id": "tangguh-lng", "name": "Tangguh LNG", "operator": "BP (operator, Pertamina Hulu Energi share)",
-      "facilityType": "lng_export", "country": "ID", "location": { "lat": -2.42, "lon": 133.20 },
+      "facilityType": "lng_export", "country": "ID", "location": { "lat": -2.4431, "lon": 133.1390 }, "locationSource": "manual", "locationRef": "https://gem.wiki/Tangguh_LNG_Terminal",
       "capacityMtpa": 11.4, "workingCapacityUnit": "Mtpa", "inService": 2009,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "bontang-lng": {
       "id": "bontang-lng", "name": "Bontang LNG", "operator": "Badak NGL (Pertamina-led)",
-      "facilityType": "lng_export", "country": "ID", "location": { "lat": 0.13, "lon": 117.50 },
+      "facilityType": "lng_export", "country": "ID", "location": { "lat": 0.1012, "lon": 117.4744 }, "locationSource": "openstreetmap",
       "capacityMtpa": 22.5, "workingCapacityUnit": "Mtpa", "inService": 1977,
       "evidence": {
         "physicalState": "reduced",
@@ -882,19 +903,19 @@
     },
     "pluto-lng": {
       "id": "pluto-lng", "name": "Pluto LNG", "operator": "Woodside Energy",
-      "facilityType": "lng_export", "country": "AU", "location": { "lat": -20.62, "lon": 116.77 },
+      "facilityType": "lng_export", "country": "AU", "location": { "lat": -20.6098, "lon": 116.7616 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/1267540930",
       "capacityMtpa": 4.9, "workingCapacityUnit": "Mtpa", "inService": 2012,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "prelude-flng": {
       "id": "prelude-flng", "name": "Prelude FLNG", "operator": "Shell",
-      "facilityType": "lng_export", "country": "AU", "location": { "lat": -13.77, "lon": 123.33 },
+      "facilityType": "lng_export", "country": "AU", "location": { "lat": -13.7867, "lon": 123.3167 }, "locationSource": "manual", "locationRef": "https://www.shell.com.au/about-us/projects-and-locations/prelude-flng-marine-terminal.html", "siteTanksInOsm": false,
       "capacityMtpa": 3.6, "workingCapacityUnit": "Mtpa", "inService": 2019,
       "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
     },
     "darwin-lng": {
       "id": "darwin-lng", "name": "Darwin LNG", "operator": "Santos / INPEX",
-      "facilityType": "lng_export", "country": "AU", "location": { "lat": -12.42, "lon": 130.87 },
+      "facilityType": "lng_export", "country": "AU", "location": { "lat": -12.5242, "lon": 130.8629 }, "locationSource": "openstreetmap",
       "capacityMtpa": 3.7, "workingCapacityUnit": "Mtpa", "inService": 2006,
       "evidence": {
         "physicalState": "operational",
@@ -915,25 +936,25 @@
     },
     "mlng-bintulu": {
       "id": "mlng-bintulu", "name": "Petronas LNG Complex (Bintulu)", "operator": "Malaysia LNG (Petronas)",
-      "facilityType": "lng_export", "country": "MY", "location": { "lat": 3.20, "lon": 113.05 },
+      "facilityType": "lng_export", "country": "MY", "location": { "lat": 3.2845, "lon": 113.0793 }, "locationSource": "openstreetmap",
       "capacityMtpa": 29.3, "workingCapacityUnit": "Mtpa", "inService": 1983,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.92 }
     },
     "brunei-lng": {
       "id": "brunei-lng", "name": "Brunei LNG (Lumut)", "operator": "Brunei LNG Sdn Bhd",
-      "facilityType": "lng_export", "country": "BN", "location": { "lat": 4.73, "lon": 114.40 },
+      "facilityType": "lng_export", "country": "BN", "location": { "lat": 4.6735, "lon": 114.4691 }, "locationSource": "openstreetmap",
       "capacityMtpa": 7.2, "workingCapacityUnit": "Mtpa", "inService": 1972,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "donggi-senoro-lng": {
       "id": "donggi-senoro-lng", "name": "Donggi-Senoro LNG", "operator": "PT Donggi-Senoro (Mitsubishi / Medco / Pertamina)",
-      "facilityType": "lng_export", "country": "ID", "location": { "lat": -1.25, "lon": 122.90 },
+      "facilityType": "lng_export", "country": "ID", "location": { "lat": -1.2544, "lon": 122.5856 }, "locationSource": "manual", "locationRef": "https://www.gem.wiki/Donggi-Senoro_LNG_Terminal",
       "capacityMtpa": 2.0, "workingCapacityUnit": "Mtpa", "inService": 2015,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "angola-lng": {
       "id": "angola-lng", "name": "Angola LNG (Soyo)", "operator": "Angola LNG Supply Services",
-      "facilityType": "lng_export", "country": "AO", "location": { "lat": -6.13, "lon": 12.37 },
+      "facilityType": "lng_export", "country": "AO", "location": { "lat": -6.1195, "lon": 12.3318 }, "locationSource": "openstreetmap",
       "capacityMtpa": 5.2, "workingCapacityUnit": "Mtpa", "inService": 2013,
       "evidence": {
         "physicalState": "operational",
@@ -954,25 +975,25 @@
     },
     "equatorial-guinea-lng": {
       "id": "equatorial-guinea-lng", "name": "Equatorial Guinea LNG (Punta Europa)", "operator": "EG LNG (Marathon Oil-led)",
-      "facilityType": "lng_export", "country": "GQ", "location": { "lat": 3.78, "lon": 8.77 },
+      "facilityType": "lng_export", "country": "GQ", "location": { "lat": 3.7824, "lon": 8.7128 }, "locationSource": "openstreetmap",
       "capacityMtpa": 3.7, "workingCapacityUnit": "Mtpa", "inService": 2007,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "png-lng": {
       "id": "png-lng", "name": "PNG LNG", "operator": "ExxonMobil PNG",
-      "facilityType": "lng_export", "country": "PG", "location": { "lat": -9.42, "lon": 147.17 },
+      "facilityType": "lng_export", "country": "PG", "location": { "lat": -9.3418, "lon": 147.0147 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/801700030",
       "capacityMtpa": 8.3, "workingCapacityUnit": "Mtpa", "inService": 2014,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "hilli-episeyo-flng": {
       "id": "hilli-episeyo-flng", "name": "Hilli Episeyo FLNG (Kribi)", "operator": "Golar LNG / Perenco / SNH",
-      "facilityType": "lng_export", "country": "CM", "location": { "lat": 3.00, "lon": 9.90 },
+      "facilityType": "lng_export", "country": "CM", "location": { "lat": 2.8717, "lon": 9.8200 }, "locationSource": "manual", "locationRef": "https://www.gem.wiki/Cameroon_FLNG_Terminal", "siteTanksInOsm": false,
       "capacityMtpa": 2.4, "workingCapacityUnit": "Mtpa", "inService": 2018,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "trinidad-atlantic-lng": {
       "id": "trinidad-atlantic-lng", "name": "Atlantic LNG (Point Fortin)", "operator": "Atlantic LNG Company of Trinidad and Tobago",
-      "facilityType": "lng_export", "country": "TT", "location": { "lat": 10.17, "lon": -61.68 },
+      "facilityType": "lng_export", "country": "TT", "location": { "lat": 10.1826, "lon": -61.6853 }, "locationSource": "openstreetmap",
       "capacityMtpa": 14.8, "workingCapacityUnit": "Mtpa", "inService": 1999,
       "evidence": {
         "physicalState": "reduced",
@@ -993,127 +1014,131 @@
     },
     "south-hook-lng": {
       "id": "south-hook-lng", "name": "South Hook LNG (Milford Haven)", "operator": "South Hook LNG Terminal Company",
-      "facilityType": "lng_import", "country": "GB", "location": { "lat": 51.70, "lon": -5.12 },
+      "facilityType": "lng_import", "country": "GB", "location": { "lat": 51.7164, "lon": -5.0774 }, "locationSource": "openstreetmap",
       "capacityMtpa": 21, "workingCapacityUnit": "Mtpa", "inService": 2009,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "dragon-lng": {
       "id": "dragon-lng", "name": "Dragon LNG (Milford Haven)", "operator": "Dragon LNG (Ancala-led)",
-      "facilityType": "lng_import", "country": "GB", "location": { "lat": 51.70, "lon": -5.08 },
+      "facilityType": "lng_import", "country": "GB", "location": { "lat": 51.7066, "lon": -4.9912 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/16077677",
       "capacityMtpa": 7.6, "workingCapacityUnit": "Mtpa", "inService": 2009,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "zeebrugge-lng": {
       "id": "zeebrugge-lng", "name": "Zeebrugge LNG Terminal", "operator": "Fluxys LNG",
-      "facilityType": "lng_import", "country": "BE", "location": { "lat": 51.33, "lon": 3.20 },
+      "facilityType": "lng_import", "country": "BE", "location": { "lat": 51.3383, "lon": 3.2016 }, "locationSource": "openstreetmap",
       "capacityMtpa": 9, "workingCapacityUnit": "Mtpa", "inService": 1987,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "dunkerque-lng": {
       "id": "dunkerque-lng", "name": "Dunkerque LNG Terminal", "operator": "Fluxys Dunkerque LNG",
-      "facilityType": "lng_import", "country": "FR", "location": { "lat": 51.03, "lon": 2.22 },
+      "facilityType": "lng_import", "country": "FR", "location": { "lat": 51.0320, "lon": 2.1966 }, "locationSource": "openstreetmap",
       "capacityMtpa": 13, "workingCapacityUnit": "Mtpa", "inService": 2016,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "fos-cavaou-lng": {
       "id": "fos-cavaou-lng", "name": "Fos Cavaou LNG Terminal", "operator": "Elengy (GRTgaz)",
-      "facilityType": "lng_import", "country": "FR", "location": { "lat": 43.38, "lon": 4.88 },
+      "facilityType": "lng_import", "country": "FR", "location": { "lat": 43.4193, "lon": 4.9005 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/720715853",
       "capacityMtpa": 8.3, "workingCapacityUnit": "Mtpa", "inService": 2010,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "montoir-de-bretagne-lng": {
       "id": "montoir-de-bretagne-lng", "name": "Montoir-de-Bretagne LNG Terminal", "operator": "Elengy (GRTgaz)",
-      "facilityType": "lng_import", "country": "FR", "location": { "lat": 47.32, "lon": -2.15 },
+      "facilityType": "lng_import", "country": "FR", "location": { "lat": 47.3047, "lon": -2.1418 }, "locationSource": "openstreetmap",
       "capacityMtpa": 10, "workingCapacityUnit": "Mtpa", "inService": 1980,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "gate-terminal": {
       "id": "gate-terminal", "name": "GATE Terminal (Rotterdam)", "operator": "Gasunie LNG / Vopak",
-      "facilityType": "lng_import", "country": "NL", "location": { "lat": 51.95, "lon": 4.05 },
+      "facilityType": "lng_import", "country": "NL", "location": { "lat": 51.9707, "lon": 4.0576 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/601315371",
       "capacityMtpa": 12, "workingCapacityUnit": "Mtpa", "inService": 2011,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "revithoussa-lng": {
       "id": "revithoussa-lng", "name": "Revithoussa LNG Terminal", "operator": "DESFA",
-      "facilityType": "lng_import", "country": "GR", "location": { "lat": 37.97, "lon": 23.40 },
+      "facilityType": "lng_import", "country": "GR", "location": { "lat": 37.9612, "lon": 23.4011 }, "locationSource": "manual", "locationRef": "https://en.wikipedia.org/wiki/Revithoussa_LNG_terminal",
       "capacityMtpa": 6.5, "workingCapacityUnit": "Mtpa", "inService": 2000,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "aliaga-ege-gaz-lng": {
       "id": "aliaga-ege-gaz-lng", "name": "Aliağa LNG Terminal (Ege Gaz)", "operator": "Ege Gaz",
-      "facilityType": "lng_import", "country": "TR", "location": { "lat": 38.80, "lon": 26.97 },
+      "facilityType": "lng_import", "country": "TR", "location": { "lat": 38.7978, "lon": 26.9468 }, "locationSource": "openstreetmap",
       "capacityMtpa": 4.4, "workingCapacityUnit": "Mtpa", "inService": 2006,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "mejillones-lng": {
       "id": "mejillones-lng", "name": "GNL Mejillones", "operator": "ENGIE / Codelco",
-      "facilityType": "lng_import", "country": "CL", "location": { "lat": -23.08, "lon": -70.47 },
+      "facilityType": "lng_import", "country": "CL", "location": { "lat": -23.0558, "lon": -70.3661 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/1037460465",
       "capacityMtpa": 3.3, "workingCapacityUnit": "Mtpa", "inService": 2010,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "quintero-bay-lng": {
       "id": "quintero-bay-lng", "name": "GNL Quintero", "operator": "GNL Quintero S.A.",
-      "facilityType": "lng_import", "country": "CL", "location": { "lat": -32.78, "lon": -71.52 },
+      "facilityType": "lng_import", "country": "CL", "location": { "lat": -32.7752, "lon": -71.4890 }, "locationSource": "openstreetmap",
       "capacityMtpa": 6, "workingCapacityUnit": "Mtpa", "inService": 2009,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "costa-azul-lng": {
       "id": "costa-azul-lng", "name": "Energía Costa Azul LNG (reverse to export)", "operator": "Sempra Infrastructure / IEnova",
-      "facilityType": "lng_export", "country": "MX", "location": { "lat": 32.08, "lon": -116.93 },
+      "facilityType": "lng_export", "country": "MX", "location": { "lat": 31.9891, "lon": -116.8476 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/673277115",
       "capacityMtpa": 3.25, "workingCapacityUnit": "Mtpa", "inService": 2025,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "saldanha-bay": {
       "id": "saldanha-bay", "name": "Saldanha Bay Crude Storage", "operator": "PetroSA / Strategic Fuel Fund",
-      "facilityType": "crude_tank_farm", "country": "ZA", "location": { "lat": -33.03, "lon": 17.95 },
+      "facilityType": "crude_tank_farm", "country": "ZA", "location": { "lat": -33.0079, "lon": 18.0456 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 5,
       "capacityMb": 45, "workingCapacityUnit": "Mb", "inService": 1979,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "SFF disclosure", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "mongstad-crude": {
       "id": "mongstad-crude", "name": "Mongstad Terminal", "operator": "Equinor",
-      "facilityType": "crude_tank_farm", "country": "NO", "location": { "lat": 60.80, "lon": 5.03 },
+      "facilityType": "crude_tank_farm", "country": "NO", "location": { "lat": 60.8145, "lon": 5.0343 }, "locationSource": "openstreetmap",
       "capacityMb": 9.5, "workingCapacityUnit": "Mb", "inService": 1975,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "Equinor terminal disclosure", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "antwerp-petroleum-hub": {
       "id": "antwerp-petroleum-hub", "name": "Antwerp Petroleum Hub (ARA)", "operator": "Vopak / SEA-Tank / ITC / multi-operator",
-      "facilityType": "crude_tank_farm", "country": "BE", "location": { "lat": 51.30, "lon": 4.33 },
+      "facilityType": "crude_tank_farm", "country": "BE", "location": { "lat": 51.2903, "lon": 4.3418 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 7,
       "capacityMb": 55, "workingCapacityUnit": "Mb", "inService": 1950,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "Insights Global ARA stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "amsterdam-petroleum-hub": {
       "id": "amsterdam-petroleum-hub", "name": "Amsterdam Petroleum Hub (ARA)", "operator": "Vopak / Oiltanking / Koole (multi-operator)",
-      "facilityType": "crude_tank_farm", "country": "NL", "location": { "lat": 52.42, "lon": 4.80 },
+      "facilityType": "crude_tank_farm", "country": "NL", "location": { "lat": 52.4122, "lon": 4.7841 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 28, "workingCapacityUnit": "Mb", "inService": 1960,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "Insights Global ARA stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "singapore-jurong": {
       "id": "singapore-jurong", "name": "Jurong Island Petroleum Storage (Singapore)", "operator": "Vopak / Oiltanking / Horizon Terminals / multi-operator",
-      "facilityType": "crude_tank_farm", "country": "SG", "location": { "lat": 1.28, "lon": 103.70 },
+      "facilityType": "crude_tank_farm", "country": "SG", "location": { "lat": 1.2702, "lon": 103.7016 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 120, "workingCapacityUnit": "Mb", "inService": 2000,
       "evidence": { "physicalState": "operational", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "singapore-pulau-ayer-chawan": {
       "id": "singapore-pulau-ayer-chawan", "name": "Pulau Ayer Chawan Petroleum Storage (Singapore)", "operator": "ExxonMobil / Shell (Jurong Island legacy)",
-      "facilityType": "crude_tank_farm", "country": "SG", "location": { "lat": 1.27, "lon": 103.70 },
+      "facilityType": "crude_tank_farm", "country": "SG", "location": { "lat": 1.2748, "lon": 103.7013 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/node/5341596238",
       "capacityMb": 32, "workingCapacityUnit": "Mb", "inService": 1970,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.78 }
     },
     "thailand-sriracha": {
       "id": "thailand-sriracha", "name": "Sriracha Crude Storage Hub (Thailand)", "operator": "Thai Oil Public Company",
-      "facilityType": "crude_tank_farm", "country": "TH", "location": { "lat": 13.17, "lon": 100.90 },
+      "facilityType": "crude_tank_farm", "country": "TH", "location": { "lat": 13.1002, "lon": 100.8906 }, "locationSource": "openstreetmap",
       "capacityMb": 18, "workingCapacityUnit": "Mb", "inService": 1961,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "korea-gwangyang-crude": {
       "id": "korea-gwangyang-crude", "name": "Gwangyang Commercial Crude Storage", "operator": "GS Caltex / SK Energy (Gwangyang multi-operator)",
-      "facilityType": "crude_tank_farm", "country": "KR", "location": { "lat": 34.95, "lon": 127.77 },
+      "facilityType": "crude_tank_farm", "country": "KR", "location": { "lat": 34.8496, "lon": 127.7100 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/node/12772166745",
       "capacityMb": 25, "workingCapacityUnit": "Mb", "inService": 1993,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "ust-luga-crude-terminal": {
       "id": "ust-luga-crude-terminal", "name": "Ust-Luga Crude Export Terminal", "operator": "Transneft",
-      "facilityType": "crude_tank_farm", "country": "RU", "location": { "lat": 59.67, "lon": 28.42 },
+      "facilityType": "crude_tank_farm", "country": "RU", "location": { "lat": 59.6871, "lon": 28.4395 }, "locationSource": "openstreetmap",
       "capacityMb": 22, "workingCapacityUnit": "Mb", "inService": 2012,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract",
         "sanctionRefs": [
@@ -1123,7 +1148,7 @@
     },
     "primorsk-crude-terminal": {
       "id": "primorsk-crude-terminal", "name": "Primorsk Crude Export Terminal", "operator": "Transneft",
-      "facilityType": "crude_tank_farm", "country": "RU", "location": { "lat": 60.37, "lon": 28.62 },
+      "facilityType": "crude_tank_farm", "country": "RU", "location": { "lat": 60.3401, "lon": 28.7306 }, "locationSource": "openstreetmap",
       "capacityMb": 40, "workingCapacityUnit": "Mb", "inService": 2001,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract",
         "sanctionRefs": [
@@ -1133,7 +1158,7 @@
     },
     "kharg-island": {
       "id": "kharg-island", "name": "Kharg Island Export Terminal", "operator": "National Iranian Oil Company (NIOC)",
-      "facilityType": "crude_tank_farm", "country": "IR", "location": { "lat": 29.25, "lon": 50.33 },
+      "facilityType": "crude_tank_farm", "country": "IR", "location": { "lat": 29.2376, "lon": 50.3167 }, "locationSource": "openstreetmap",
       "capacityMb": 28, "workingCapacityUnit": "Mb", "inService": 1960,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract",
         "sanctionRefs": [ { "authority": "US", "listId": "OFAC Iran energy sanctions framework", "date": "2018-08-07", "url": "https://home.treasury.gov/policy-issues/financial-sanctions/sanctions-programs-and-country-information/iran-sanctions" } ],
@@ -1141,37 +1166,37 @@
     },
     "sidi-kerir": {
       "id": "sidi-kerir", "name": "Sidi Kerir SuMed Terminal", "operator": "Arab Petroleum Pipelines Company (SUMED)",
-      "facilityType": "crude_tank_farm", "country": "EG", "location": { "lat": 30.95, "lon": 29.55 },
+      "facilityType": "crude_tank_farm", "country": "EG", "location": { "lat": 31.0479, "lon": 29.6741 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/93602398", "siteTanksInOsm": false,
       "capacityMb": 15, "workingCapacityUnit": "Mb", "inService": 1977,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "mina-al-ahmadi": {
       "id": "mina-al-ahmadi", "name": "Mina Al-Ahmadi Export Terminal", "operator": "Kuwait Petroleum Corporation",
-      "facilityType": "crude_tank_farm", "country": "KW", "location": { "lat": 29.07, "lon": 48.13 },
+      "facilityType": "crude_tank_farm", "country": "KW", "location": { "lat": 29.0664, "lon": 48.1364 }, "locationSource": "openstreetmap",
       "capacityMb": 18, "workingCapacityUnit": "Mb", "inService": 1949,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "mesaieed": {
       "id": "mesaieed", "name": "Mesaieed Industrial Port (Qatar)", "operator": "QatarEnergy",
-      "facilityType": "crude_tank_farm", "country": "QA", "location": { "lat": 25.00, "lon": 51.55 },
+      "facilityType": "crude_tank_farm", "country": "QA", "location": { "lat": 24.9278, "lon": 51.5684 }, "locationSource": "openstreetmap",
       "capacityMb": 12, "workingCapacityUnit": "Mb", "inService": 1975,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "jebel-dhanna": {
       "id": "jebel-dhanna", "name": "Jebel Dhanna Crude Terminal", "operator": "ADNOC Onshore",
-      "facilityType": "crude_tank_farm", "country": "AE", "location": { "lat": 24.18, "lon": 52.57 },
+      "facilityType": "crude_tank_farm", "country": "AE", "location": { "lat": 24.1709, "lon": 52.5997 }, "locationSource": "openstreetmap",
       "capacityMb": 20, "workingCapacityUnit": "Mb", "inService": 1965,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "mina-al-fahal": {
       "id": "mina-al-fahal", "name": "Mina al-Fahal Crude Export Terminal", "operator": "Petroleum Development Oman",
-      "facilityType": "crude_tank_farm", "country": "OM", "location": { "lat": 23.62, "lon": 58.55 },
+      "facilityType": "crude_tank_farm", "country": "OM", "location": { "lat": 23.6257, "lon": 58.5118 }, "locationSource": "openstreetmap",
       "capacityMb": 10, "workingCapacityUnit": "Mb", "inService": 1967,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "bandar-imam-khomeini": {
       "id": "bandar-imam-khomeini", "name": "Bandar Imam Khomeini Export Terminal", "operator": "NIOC",
-      "facilityType": "crude_tank_farm", "country": "IR", "location": { "lat": 30.43, "lon": 49.08 },
+      "facilityType": "crude_tank_farm", "country": "IR", "location": { "lat": 30.4463, "lon": 49.0856 }, "locationSource": "openstreetmap",
       "capacityMb": 9, "workingCapacityUnit": "Mb", "inService": 1969,
       "evidence": { "physicalState": "operational", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract",
         "sanctionRefs": [ { "authority": "US", "listId": "OFAC Iran energy sanctions framework", "date": "2018-08-07", "url": "https://home.treasury.gov/policy-issues/financial-sanctions/sanctions-programs-and-country-information/iran-sanctions" } ],
@@ -1233,73 +1258,74 @@
     },
     "yangshan-port-crude": {
       "id": "yangshan-port-crude", "name": "Yangshan Port Crude Storage (Shanghai)", "operator": "Sinopec / Yangshan Port Authority",
-      "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 30.62, "lon": 122.05 },
+      "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 30.6024, "lon": 122.1206 }, "locationSource": "openstreetmap",
       "capacityMb": 32, "workingCapacityUnit": "Mb", "inService": 2005,
       "evidence": { "physicalState": "operational", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.75 }
     },
     "qingdao-port-crude": {
       "id": "qingdao-port-crude", "name": "Qingdao Commercial Crude Storage", "operator": "Sinopec / Qingdao Port International",
-      "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 36.07, "lon": 120.30 },
+      "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 36.0503, "lon": 120.2253 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/relation/20034946", "siteTanksInOsm": false,
       "capacityMb": 24, "workingCapacityUnit": "Mb", "inService": 2003,
       "evidence": { "physicalState": "operational", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.75 }
     },
     "rizhao-port-crude": {
       "id": "rizhao-port-crude", "name": "Rizhao Port Crude Storage", "operator": "Rizhao Port Group / Sinopec",
-      "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 35.40, "lon": 119.45 },
+      "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 35.1196, "lon": 119.3813 }, "locationSource": "openstreetmap",
       "capacityMb": 18, "workingCapacityUnit": "Mb", "inService": 2010,
       "evidence": { "physicalState": "operational", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.72 }
     },
     "maoming-petrochina": {
       "id": "maoming-petrochina", "name": "Maoming Commercial Crude Storage", "operator": "Sinopec Maoming",
-      "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 21.67, "lon": 110.92 },
+      "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 21.6858, "lon": 110.8867 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 14, "workingCapacityUnit": "Mb", "inService": 1962,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.72 }
     },
     "la-spezia-panigaglia-lng": {
       "id": "la-spezia-panigaglia-lng", "name": "Panigaglia LNG Terminal (La Spezia)", "operator": "GNL Italia (Snam)",
-      "facilityType": "lng_import", "country": "IT", "location": { "lat": 44.08, "lon": 9.83 },
+      "facilityType": "lng_import", "country": "IT", "location": { "lat": 44.0737, "lon": 9.8323 }, "locationSource": "openstreetmap",
       "capacityMtpa": 2.7, "workingCapacityUnit": "Mtpa", "inService": 1971,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "adriatic-lng": {
       "id": "adriatic-lng", "name": "Adriatic LNG Terminal (Rovigo offshore)", "operator": "Terminale GNL Adriatico",
-      "facilityType": "lng_import", "country": "IT", "location": { "lat": 45.03, "lon": 12.47 },
+      "facilityType": "lng_import", "country": "IT", "location": { "lat": 45.0917, "lon": 12.5861 }, "locationSource": "manual", "locationRef": "https://en.wikipedia.org/wiki/Adriatic_LNG_terminal",
       "capacityMtpa": 6.5, "workingCapacityUnit": "Mtpa", "inService": 2009,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "olt-livorno-lng": {
       "id": "olt-livorno-lng", "name": "OLT Offshore LNG Toscana (Livorno FSRU)", "operator": "OLT Offshore LNG Toscana",
-      "facilityType": "lng_import", "country": "IT", "location": { "lat": 43.50, "lon": 10.13 },
+      "facilityType": "lng_import", "country": "IT", "location": { "lat": 43.6444, "lon": 9.9889 }, "locationSource": "manual", "locationRef": "https://www.gem.wiki/Toscana_LNG_Terminal", "siteTanksInOsm": false,
       "capacityMtpa": 3.75, "workingCapacityUnit": "Mtpa", "inService": 2013,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "klaipeda-fsru": {
       "id": "klaipeda-fsru", "name": "Klaipėda LNG FSRU (Independence)", "operator": "KN Energies (Klaipėdos nafta)",
-      "facilityType": "lng_import", "country": "LT", "location": { "lat": 55.73, "lon": 21.10 },
+      "facilityType": "lng_import", "country": "LT", "location": { "lat": 55.6645, "lon": 21.1376 }, "locationSource": "manual", "locationRef": "https://en.wikipedia.org/wiki/Klaip%C4%97da_LNG_terminal", "siteTanksInOsm": false,
       "capacityMtpa": 2.9, "workingCapacityUnit": "Mtpa", "inService": 2014,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "el-ferrol-mugardos-lng": {
       "id": "el-ferrol-mugardos-lng", "name": "Mugardos LNG (Reganosa, El Ferrol)", "operator": "Reganosa",
-      "facilityType": "lng_import", "country": "ES", "location": { "lat": 43.47, "lon": -8.30 },
+      "facilityType": "lng_import", "country": "ES", "location": { "lat": 43.4608, "lon": -8.2347 }, "locationSource": "openstreetmap",
       "capacityMtpa": 3.6, "workingCapacityUnit": "Mtpa", "inService": 2007,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "cartagena-lng-es": {
       "id": "cartagena-lng-es", "name": "Cartagena LNG (Spain)", "operator": "Enagás",
-      "facilityType": "lng_import", "country": "ES", "location": { "lat": 37.57, "lon": -0.98 },
+      "facilityType": "lng_import", "country": "ES", "location": { "lat": 37.5693, "lon": -0.9467 }, "locationSource": "openstreetmap",
       "capacityMtpa": 8.8, "workingCapacityUnit": "Mtpa", "inService": 1989,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "hazira-lng": {
       "id": "hazira-lng", "name": "Hazira LNG (Shell)", "operator": "Shell Energy India",
-      "facilityType": "lng_import", "country": "IN", "location": { "lat": 21.12, "lon": 72.65 },
+      "facilityType": "lng_import", "country": "IN", "location": { "lat": 21.0950, "lon": 72.6256 }, "locationSource": "openstreetmap",
       "capacityMtpa": 6.5, "workingCapacityUnit": "Mtpa", "inService": 2005,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "kochi-lng": {
       "id": "kochi-lng", "name": "Kochi LNG (Puthuvypeen)", "operator": "Petronet LNG",
-      "facilityType": "lng_import", "country": "IN", "location": { "lat": 9.97, "lon": 76.22 },
+      "facilityType": "lng_import", "country": "IN", "location": { "lat": 9.9824, "lon": 76.2253 }, "locationSource": "openstreetmap",
       "capacityMtpa": 5, "workingCapacityUnit": "Mtpa", "inService": 2013,
       "evidence": {
         "physicalState": "reduced",
@@ -1320,97 +1346,103 @@
     },
     "ennore-lng": {
       "id": "ennore-lng", "name": "Ennore LNG", "operator": "Indian Oil Corporation",
-      "facilityType": "lng_import", "country": "IN", "location": { "lat": 13.22, "lon": 80.32 },
+      "facilityType": "lng_import", "country": "IN", "location": { "lat": 13.2753, "lon": 80.3473 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/node/14110631040",
       "capacityMtpa": 5, "workingCapacityUnit": "Mtpa", "inService": 2019,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "mundra-lng": {
       "id": "mundra-lng", "name": "Mundra LNG (Adani-GSPC)", "operator": "Mundra LNG Ltd (Adani / GSPC)",
-      "facilityType": "lng_import", "country": "IN", "location": { "lat": 22.77, "lon": 69.72 },
+      "facilityType": "lng_import", "country": "IN", "location": { "lat": 22.7374, "lon": 69.6669 }, "locationSource": "manual", "locationRef": "https://gem.wiki/Mundra_LNG_Terminal",
       "capacityMtpa": 5, "workingCapacityUnit": "Mtpa", "inService": 2020,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "chita-lng": {
       "id": "chita-lng", "name": "Chita LNG Terminal", "operator": "JERA / Toho Gas",
-      "facilityType": "lng_import", "country": "JP", "location": { "lat": 34.92, "lon": 136.82 },
+      "facilityType": "lng_import", "country": "JP", "location": { "lat": 34.9937, "lon": 136.8472 }, "locationSource": "openstreetmap",
       "capacityMtpa": 13.8, "workingCapacityUnit": "Mtpa", "inService": 1978,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "negishi-lng": {
       "id": "negishi-lng", "name": "Negishi LNG Terminal", "operator": "Tokyo Gas / JERA",
-      "facilityType": "lng_import", "country": "JP", "location": { "lat": 35.40, "lon": 139.65 },
+      "facilityType": "lng_import", "country": "JP", "location": { "lat": 35.4143, "lon": 139.6546 }, "locationSource": "openstreetmap",
       "capacityMtpa": 11.6, "workingCapacityUnit": "Mtpa", "inService": 1969,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "sodegaura-lng": {
       "id": "sodegaura-lng", "name": "Sodegaura LNG Terminal", "operator": "Tokyo Gas",
-      "facilityType": "lng_import", "country": "JP", "location": { "lat": 35.43, "lon": 140.00 },
+      "facilityType": "lng_import", "country": "JP", "location": { "lat": 35.4668, "lon": 139.9834 }, "locationSource": "openstreetmap",
       "capacityMtpa": 26, "workingCapacityUnit": "Mtpa", "inService": 1973,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.92 }
     },
     "himeji-lng": {
       "id": "himeji-lng", "name": "Himeji LNG Terminal (Joint)", "operator": "Osaka Gas / Kansai Electric",
-      "facilityType": "lng_import", "country": "JP", "location": { "lat": 34.75, "lon": 134.63 },
+      "facilityType": "lng_import", "country": "JP", "location": { "lat": 34.7655, "lon": 134.6959 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/367261464", "siteTanksInOsm": false,
       "capacityMtpa": 11.4, "workingCapacityUnit": "Mtpa", "inService": 1984,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "pyeongtaek-lng": {
       "id": "pyeongtaek-lng", "name": "Pyeongtaek LNG Terminal", "operator": "KOGAS",
-      "facilityType": "lng_import", "country": "KR", "location": { "lat": 36.97, "lon": 126.82 },
+      "facilityType": "lng_import", "country": "KR", "location": { "lat": 37.0060, "lon": 126.7845 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/742723469", "siteTanksInOsm": false,
       "capacityMtpa": 15.2, "workingCapacityUnit": "Mtpa", "inService": 1986,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "KOGAS disclosure", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "incheon-lng": {
       "id": "incheon-lng", "name": "Incheon LNG Terminal", "operator": "KOGAS",
-      "facilityType": "lng_import", "country": "KR", "location": { "lat": 37.35, "lon": 126.38 },
+      "facilityType": "lng_import", "country": "KR", "location": { "lat": 37.3512, "lon": 126.6038 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/228335487",
       "capacityMtpa": 19.2, "workingCapacityUnit": "Mtpa", "inService": 1996,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "KOGAS disclosure", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "lake-charles-crude-terminal": {
       "id": "lake-charles-crude-terminal", "name": "Lake Charles Crude Storage Complex", "operator": "Phillips 66 / Motiva / multi-operator",
-      "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 30.23, "lon": -93.22 },
+      "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 30.2388, "lon": -93.2645 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 7,
       "capacityMb": 22, "workingCapacityUnit": "Mb", "inService": 1940,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "EIA weekly PADD 3 stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "corpus-christi-crude-terminal": {
       "id": "corpus-christi-crude-terminal", "name": "Corpus Christi Crude Storage", "operator": "Magellan / Buckeye / multi-operator",
-      "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 27.80, "lon": -97.40 },
+      "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 27.8127, "lon": -97.4236 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 38, "workingCapacityUnit": "Mb", "inService": 1952,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "EIA weekly PADD 3 stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "patoka-il-hub": {
       "id": "patoka-il-hub", "name": "Patoka Crude Hub (Illinois)", "operator": "Marathon / Energy Transfer / multi-operator",
-      "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 38.77, "lon": -89.12 },
+      "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 38.7923, "lon": -89.0747 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 5,
       "capacityMb": 16, "workingCapacityUnit": "Mb", "inService": 1960,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "EIA weekly PADD 2 stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "edmonton-ab-hub": {
       "id": "edmonton-ab-hub", "name": "Edmonton Crude Hub (Alberta)", "operator": "Enbridge / Gibson Energy / Pembina",
-      "facilityType": "crude_tank_farm", "country": "CA", "location": { "lat": 53.55, "lon": -113.50 },
+      "facilityType": "crude_tank_farm", "country": "CA", "location": { "lat": 53.5458, "lon": -113.3628 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 30, "workingCapacityUnit": "Mb", "inService": 1970,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "CER crude stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "hardisty-ab-hub": {
       "id": "hardisty-ab-hub", "name": "Hardisty Crude Hub (Alberta)", "operator": "Enbridge / Gibson Energy / TC Energy",
-      "facilityType": "crude_tank_farm", "country": "CA", "location": { "lat": 52.67, "lon": -111.30 },
+      "facilityType": "crude_tank_farm", "country": "CA", "location": { "lat": 52.6406, "lon": -111.2656 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 5,
       "capacityMb": 32, "workingCapacityUnit": "Mb", "inService": 1956,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "CER crude stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "taiwan-kaohsiung-crude": {
       "id": "taiwan-kaohsiung-crude", "name": "Kaohsiung Crude Storage Complex (CPC Taiwan)", "operator": "CPC Corporation, Taiwan",
-      "facilityType": "crude_tank_farm", "country": "TW", "location": { "lat": 22.62, "lon": 120.25 },
+      "facilityType": "crude_tank_farm", "country": "TW", "location": { "lat": 22.5821, "lon": 120.3029 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 7,
       "capacityMb": 24, "workingCapacityUnit": "Mb", "inService": 1974,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
     },
     "vietnam-nghi-son-storage": {
       "id": "vietnam-nghi-son-storage", "name": "Nghi Son Refinery Crude Storage", "operator": "Nghi Son Refinery and Petrochemical (Idemitsu-led JV)",
-      "facilityType": "crude_tank_farm", "country": "VN", "location": { "lat": 19.30, "lon": 105.78 },
+      "facilityType": "crude_tank_farm", "country": "VN", "location": { "lat": 19.3575, "lon": 105.7716 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/628808943",
       "capacityMb": 8, "workingCapacityUnit": "Mb", "inService": 2018,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.75 }
     },
     "dabhol-lng": {
       "id": "dabhol-lng", "name": "Dabhol LNG", "operator": "Konkan LNG Ltd (GAIL)",
-      "facilityType": "lng_import", "country": "IN", "location": { "lat": 17.60, "lon": 73.17 },
+      "facilityType": "lng_import", "country": "IN", "location": { "lat": 17.5459, "lon": 73.1591 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/230466885",
       "capacityMtpa": 5, "workingCapacityUnit": "Mtpa", "inService": 2013,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
     },
@@ -1422,7 +1454,7 @@
     },
     "nlng-bonny": {
       "id": "nlng-bonny", "name": "Nigeria LNG (Bonny Island)", "operator": "Nigeria LNG Ltd (Shell/NNPC/Total/Eni)",
-      "facilityType": "lng_export", "country": "NG", "location": { "lat": 4.42, "lon": 7.15 },
+      "facilityType": "lng_export", "country": "NG", "location": { "lat": 4.4233, "lon": 7.1562 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/662609636",
       "capacityMtpa": 22.5, "workingCapacityUnit": "Mtpa", "inService": 1999,
       "evidence": {
         "physicalState": "reduced",
@@ -1443,73 +1475,73 @@
     },
     "arzew-lng": {
       "id": "arzew-lng", "name": "Arzew LNG Complex (GL1Z/GL2Z/GL3Z)", "operator": "Sonatrach",
-      "facilityType": "lng_export", "country": "DZ", "location": { "lat": 35.83, "lon": -0.32 },
+      "facilityType": "lng_export", "country": "DZ", "location": { "lat": 35.8225, "lon": -0.2895 }, "locationSource": "openstreetmap",
       "capacityMtpa": 25.3, "workingCapacityUnit": "Mtpa", "inService": 1978,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "skikda-lng": {
       "id": "skikda-lng", "name": "Skikda LNG Complex (GL1K/GL2K/New Skikda)", "operator": "Sonatrach",
-      "facilityType": "lng_export", "country": "DZ", "location": { "lat": 36.87, "lon": 6.90 },
+      "facilityType": "lng_export", "country": "DZ", "location": { "lat": 36.8628, "lon": 6.9695 }, "locationSource": "openstreetmap",
       "capacityMtpa": 8.8, "workingCapacityUnit": "Mtpa", "inService": 1972,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "peru-lng": {
       "id": "peru-lng", "name": "Perú LNG (Pampa Melchorita)", "operator": "Perú LNG (Hunt Oil / SK / Shell / Marubeni)",
-      "facilityType": "lng_export", "country": "PE", "location": { "lat": -13.18, "lon": -76.42 },
+      "facilityType": "lng_export", "country": "PE", "location": { "lat": -13.2443, "lon": -76.2969 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/283032382",
       "capacityMtpa": 4.45, "workingCapacityUnit": "Mtpa", "inService": 2010,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "calcasieu-pass-lng": {
       "id": "calcasieu-pass-lng", "name": "Calcasieu Pass LNG", "operator": "Venture Global LNG",
-      "facilityType": "lng_export", "country": "US", "location": { "lat": 29.79, "lon": -93.34 },
+      "facilityType": "lng_export", "country": "US", "location": { "lat": 29.7745, "lon": -93.3380 }, "locationSource": "openstreetmap",
       "capacityMtpa": 10, "workingCapacityUnit": "Mtpa", "inService": 2022,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "nwsh-karratha-lng": {
       "id": "nwsh-karratha-lng", "name": "North West Shelf LNG (Karratha Gas Plant)", "operator": "Woodside Energy (on behalf of NWS JV)",
-      "facilityType": "lng_export", "country": "AU", "location": { "lat": -20.60, "lon": 116.77 },
+      "facilityType": "lng_export", "country": "AU", "location": { "lat": -20.5879, "lon": 116.7765 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/246977755",
       "capacityMtpa": 16.9, "workingCapacityUnit": "Mtpa", "inService": 1989,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "swinoujscie-lng": {
       "id": "swinoujscie-lng", "name": "Świnoujście LNG Terminal (President Lech Kaczyński)", "operator": "Gaz-System (Polskie LNG SA)",
-      "facilityType": "lng_import", "country": "PL", "location": { "lat": 53.92, "lon": 14.25 },
+      "facilityType": "lng_import", "country": "PL", "location": { "lat": 53.9068, "lon": 14.2763 }, "locationSource": "openstreetmap",
       "capacityMtpa": 6.2, "workingCapacityUnit": "Mtpa", "inService": 2015,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "krk-fsru": {
       "id": "krk-fsru", "name": "Krk FSRU (LNG Hrvatska)", "operator": "LNG Croatia LLC",
-      "facilityType": "lng_import", "country": "HR", "location": { "lat": 45.21, "lon": 14.55 },
+      "facilityType": "lng_import", "country": "HR", "location": { "lat": 45.2004, "lon": 14.5340 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/1042656319", "siteTanksInOsm": false,
       "capacityMtpa": 2.9, "workingCapacityUnit": "Mtpa", "inService": 2021,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "wilhelmshaven-fsru": {
       "id": "wilhelmshaven-fsru", "name": "Wilhelmshaven FSRU (Höegh Esperanza)", "operator": "Deutsche Energy Terminal (DET) / Uniper",
-      "facilityType": "lng_import", "country": "DE", "location": { "lat": 53.59, "lon": 8.14 },
+      "facilityType": "lng_import", "country": "DE", "location": { "lat": 53.6421, "lon": 8.1098 }, "locationSource": "manual", "locationRef": "https://en.wikipedia.org/wiki/Wilhelmshaven_LNG_terminal", "siteTanksInOsm": false,
       "capacityMtpa": 5.0, "workingCapacityUnit": "Mtpa", "inService": 2022,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "brunsbuettel-lng": {
       "id": "brunsbuettel-lng", "name": "Brunsbüttel FSRU (Höegh Gannet)", "operator": "Deutsche Energy Terminal (DET) / RWE",
-      "facilityType": "lng_import", "country": "DE", "location": { "lat": 53.89, "lon": 9.15 },
+      "facilityType": "lng_import", "country": "DE", "location": { "lat": 53.8893, "lon": 9.1749 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/288535360", "siteTanksInOsm": false,
       "capacityMtpa": 3.5, "workingCapacityUnit": "Mtpa", "inService": 2023,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "map-ta-phut-lng": {
       "id": "map-ta-phut-lng", "name": "Map Ta Phut LNG (PTT)", "operator": "PTT LNG Co. Ltd.",
-      "facilityType": "lng_import", "country": "TH", "location": { "lat": 12.70, "lon": 101.15 },
+      "facilityType": "lng_import", "country": "TH", "location": { "lat": 12.6769, "lon": 101.1531 }, "locationSource": "openstreetmap",
       "capacityMtpa": 11.5, "workingCapacityUnit": "Mtpa", "inService": 2011,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "port-qasim-lng": {
       "id": "port-qasim-lng", "name": "Port Qasim LNG Terminals (Engro/PGPCL)", "operator": "Engro Elengy / Pakistan GasPort (PGPCL)",
-      "facilityType": "lng_import", "country": "PK", "location": { "lat": 24.78, "lon": 67.35 },
+      "facilityType": "lng_import", "country": "PK", "location": { "lat": 24.7794, "lon": 67.3424 }, "locationSource": "openstreetmap",
       "capacityMtpa": 11.9, "workingCapacityUnit": "Mtpa", "inService": 2015,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "batangas-lng": {
       "id": "batangas-lng", "name": "Batangas LNG Terminal (FGEN / AG&P)", "operator": "First Gen / AG&P Atlantic Gulf & Pacific",
-      "facilityType": "lng_import", "country": "PH", "location": { "lat": 13.77, "lon": 120.97 },
+      "facilityType": "lng_import", "country": "PH", "location": { "lat": 13.7731, "lon": 121.0376 }, "locationSource": "openstreetmap",
       "capacityMtpa": 5.27, "workingCapacityUnit": "Mtpa", "inService": 2023,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
     },
@@ -1551,7 +1583,7 @@
     },
     "jose-terminal-ve": {
       "id": "jose-terminal-ve", "name": "José Antonio Anzoátegui Petroindustrial Complex", "operator": "PDVSA",
-      "facilityType": "crude_tank_farm", "country": "VE", "location": { "lat": 10.15, "lon": -64.80 },
+      "facilityType": "crude_tank_farm", "country": "VE", "location": { "lat": 10.0693, "lon": -64.8580 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/265071557",
       "capacityMb": 50, "workingCapacityUnit": "Mb", "inService": 1986,
       "evidence": {
         "physicalState": "operational",
@@ -1579,25 +1611,25 @@
     },
     "santos-br": {
       "id": "santos-br", "name": "Port of Santos Petroleum Tank Farm (Transpetro/Alemoa)", "operator": "Transpetro / Stolthaven / Adonai Química",
-      "facilityType": "crude_tank_farm", "country": "BR", "location": { "lat": -23.93, "lon": -46.33 },
+      "facilityType": "crude_tank_farm", "country": "BR", "location": { "lat": -23.9186, "lon": -46.3329 }, "locationSource": "openstreetmap",
       "capacityMb": 12, "workingCapacityUnit": "Mb", "inService": 1960,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
     },
     "tebar-sao-sebastiao": {
       "id": "tebar-sao-sebastiao", "name": "Terminal Almirante Barroso (TEBAR São Sebastião)", "operator": "Transpetro",
-      "facilityType": "crude_tank_farm", "country": "BR", "location": { "lat": -23.80, "lon": -45.40 },
+      "facilityType": "crude_tank_farm", "country": "BR", "location": { "lat": -23.8130, "lon": -45.4165 }, "locationSource": "openstreetmap",
       "capacityMb": 30, "workingCapacityUnit": "Mb", "inService": 1968,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "dos-bocas-mx": {
       "id": "dos-bocas-mx", "name": "Dos Bocas Refinery Crude Storage (Olmeca)", "operator": "Pemex",
-      "facilityType": "crude_tank_farm", "country": "MX", "location": { "lat": 18.43, "lon": -93.18 },
+      "facilityType": "crude_tank_farm", "country": "MX", "location": { "lat": 18.4291, "lon": -93.1850 }, "locationSource": "openstreetmap",
       "capacityMb": 10, "workingCapacityUnit": "Mb", "inService": 2022,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.75 }
     },
     "bonny-crude": {
       "id": "bonny-crude", "name": "Bonny Crude Oil Terminal (SPDC)", "operator": "Shell Petroleum Development Company / NNPC",
-      "facilityType": "crude_tank_farm", "country": "NG", "location": { "lat": 4.44, "lon": 7.18 },
+      "facilityType": "crude_tank_farm", "country": "NG", "location": { "lat": 4.4296, "lon": 7.1616 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/relation/10187279",
       "capacityMb": 14, "workingCapacityUnit": "Mb", "inService": 1961,
       "evidence": {
         "physicalState": "operational",
@@ -1618,7 +1650,7 @@
     },
     "es-sider-ly": {
       "id": "es-sider-ly", "name": "Es Sider Crude Oil Terminal", "operator": "Waha Oil Company (NOC Libya / ConocoPhillips / Total / Hess JV)",
-      "facilityType": "crude_tank_farm", "country": "LY", "location": { "lat": 30.62, "lon": 18.35 },
+      "facilityType": "crude_tank_farm", "country": "LY", "location": { "lat": 30.6080, "lon": 18.2836 }, "locationSource": "openstreetmap",
       "capacityMb": 8, "workingCapacityUnit": "Mb", "inService": 1961,
       "evidence": {
         "physicalState": "operational",
@@ -1639,37 +1671,37 @@
     },
     "ras-lanuf-ly": {
       "id": "ras-lanuf-ly", "name": "Ras Lanuf Crude Oil Terminal", "operator": "Harouge Oil Operations (NOC Libya / Petro-Canada successor)",
-      "facilityType": "crude_tank_farm", "country": "LY", "location": { "lat": 30.52, "lon": 18.57 },
+      "facilityType": "crude_tank_farm", "country": "LY", "location": { "lat": 30.4697, "lon": 18.5759 }, "locationSource": "openstreetmap",
       "capacityMb": 6, "workingCapacityUnit": "Mb", "inService": 1970,
       "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "Oil Crescent terminal — tank farm damaged during 2011/2018/2019 conflict periods; partial recovery but below nameplate.", "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.7 }
     },
     "ceyhan-tr": {
       "id": "ceyhan-tr", "name": "Ceyhan Marine Terminal (BTC / ITP / Kirkuk-Ceyhan)", "operator": "BOTAŞ International Limited",
-      "facilityType": "crude_tank_farm", "country": "TR", "location": { "lat": 36.85, "lon": 35.92 },
+      "facilityType": "crude_tank_farm", "country": "TR", "location": { "lat": 36.8850, "lon": 35.9338 }, "locationSource": "openstreetmap",
       "capacityMb": 7, "workingCapacityUnit": "Mb", "inService": 1977,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "puerto-rosales-ar": {
       "id": "puerto-rosales-ar", "name": "Puerto Rosales Crude Terminal (Oiltanking Ebytem)", "operator": "Oiltanking Ebytem S.A.",
-      "facilityType": "crude_tank_farm", "country": "AR", "location": { "lat": -38.90, "lon": -62.03 },
+      "facilityType": "crude_tank_farm", "country": "AR", "location": { "lat": -38.9254, "lon": -62.0483 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/193005804", "siteTanksInOsm": false,
       "capacityMb": 2.4, "workingCapacityUnit": "Mb", "inService": 1980,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.78 }
     },
     "novorossiysk-sheskharis": {
       "id": "novorossiysk-sheskharis", "name": "Sheskharis Crude Oil Terminal (Novorossiysk)", "operator": "Transneft / CPC",
-      "facilityType": "crude_tank_farm", "country": "RU", "location": { "lat": 44.70, "lon": 37.83 },
+      "facilityType": "crude_tank_farm", "country": "RU", "location": { "lat": 44.7100, "lon": 37.8480 }, "locationSource": "openstreetmap",
       "capacityMb": 4, "workingCapacityUnit": "Mb", "inService": 1964,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": "Russia crude flow subject to G7+EU price cap (Dec 2022) and EU seaborne crude embargo; physical operation continues, commercial channels narrowed.", "commercialState": "under_contract", "sanctionRefs": [{ "authority": "EU", "listId": "Council Regulation (EU) 2022/1269 seaborne crude embargo", "date": "2022-06-03", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=uriserv:OJ.L_.2022.153.01.0053.01.ENG" }], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.78 }
     },
     "kozmino-ru": {
       "id": "kozmino-ru", "name": "Kozmino Crude Oil Terminal (ESPO)", "operator": "Transneft",
-      "facilityType": "crude_tank_farm", "country": "RU", "location": { "lat": 42.72, "lon": 133.10 },
+      "facilityType": "crude_tank_farm", "country": "RU", "location": { "lat": 42.7072, "lon": 133.0210 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/148793068",
       "capacityMb": 8, "workingCapacityUnit": "Mb", "inService": 2009,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": "ESPO Blend export hub; continues under G7+EU price cap regime; primary buyers China, India.", "commercialState": "under_contract", "sanctionRefs": [{ "authority": "EU", "listId": "Council Regulation (EU) 2022/1269 seaborne crude embargo", "date": "2022-06-03", "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=uriserv:OJ.L_.2022.153.01.0053.01.ENG" }], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "tema-gh": {
       "id": "tema-gh", "name": "Tema Oil Refinery Tank Farm", "operator": "Tema Oil Refinery (TOR) / GHAPOHA",
-      "facilityType": "crude_tank_farm", "country": "GH", "location": { "lat": 5.63, "lon": 0.00 },
+      "facilityType": "crude_tank_farm", "country": "GH", "location": { "lat": 5.6506, "lon": 0.0073 }, "locationSource": "openstreetmap",
       "capacityMb": 1, "workingCapacityUnit": "Mb", "inService": 1963,
       "evidence": {
         "physicalState": "operational",
@@ -1690,37 +1722,39 @@
     },
     "mombasa-ke": {
       "id": "mombasa-ke", "name": "Kenya Pipeline Company Mombasa Terminal", "operator": "Kenya Pipeline Company (KPC)",
-      "facilityType": "crude_tank_farm", "country": "KE", "location": { "lat": -4.05, "lon": 39.67 },
+      "facilityType": "crude_tank_farm", "country": "KE", "location": { "lat": -4.0447, "lon": 39.6453 }, "locationSource": "openstreetmap",
       "capacityMb": 1.2, "workingCapacityUnit": "Mb", "inService": 1978,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.75 }
     },
     "abidjan-sir": {
       "id": "abidjan-sir", "name": "SIR Abidjan Refinery Tank Farm", "operator": "Société Ivoirienne de Raffinage (SIR)",
-      "facilityType": "crude_tank_farm", "country": "CI", "location": { "lat": 5.25, "lon": -3.97 },
+      "facilityType": "crude_tank_farm", "country": "CI", "location": { "lat": 5.2631, "lon": -3.9957 }, "locationSource": "openstreetmap",
       "capacityMb": 1, "workingCapacityUnit": "Mb", "inService": 1965,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.72 }
     },
     "juaymah-terminal": {
       "id": "juaymah-terminal", "name": "Juaymah Crude Tank Farm (Aramco)", "operator": "Saudi Aramco",
-      "facilityType": "crude_tank_farm", "country": "SA", "location": { "lat": 26.87, "lon": 49.97 },
+      "facilityType": "crude_tank_farm", "country": "SA", "location": { "lat": 26.8087, "lon": 49.9875 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 5,
       "capacityMb": 33, "workingCapacityUnit": "Mb", "inService": 1978,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "ras-tanura": {
       "id": "ras-tanura", "name": "Ras Tanura Crude Oil Terminal (Aramco)", "operator": "Saudi Aramco",
-      "facilityType": "crude_tank_farm", "country": "SA", "location": { "lat": 26.64, "lon": 50.15 },
+      "facilityType": "crude_tank_farm", "country": "SA", "location": { "lat": 26.6545, "lon": 50.1466 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 50, "workingCapacityUnit": "Mb", "inService": 1945,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "yanbu-port": {
       "id": "yanbu-port", "name": "Yanbu Crude Oil Terminal (Aramco)", "operator": "Saudi Aramco",
-      "facilityType": "crude_tank_farm", "country": "SA", "location": { "lat": 24.08, "lon": 38.05 },
+      "facilityType": "crude_tank_farm", "country": "SA", "location": { "lat": 23.9486, "lon": 38.2949 }, "locationSource": "openstreetmap",
       "capacityMb": 20, "workingCapacityUnit": "Mb", "inService": 1981,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "kirkuk-iq": {
       "id": "kirkuk-iq", "name": "Kirkuk Field Crude Storage (North Oil Company)", "operator": "North Oil Company (Iraq)",
-      "facilityType": "crude_tank_farm", "country": "IQ", "location": { "lat": 35.47, "lon": 44.40 },
+      "facilityType": "crude_tank_farm", "country": "IQ", "location": { "lat": 35.5300, "lon": 44.3325 }, "locationSource": "openstreetmap",
       "capacityMb": 12, "workingCapacityUnit": "Mb", "inService": 1934,
       "evidence": {
         "physicalState": "operational",
@@ -1741,31 +1775,31 @@
     },
     "basra-gulf": {
       "id": "basra-gulf", "name": "Basra Oil Terminal (BOT) & Khor al-Amaya", "operator": "Basra Oil Company / SOMO",
-      "facilityType": "crude_tank_farm", "country": "IQ", "location": { "lat": 29.65, "lon": 48.80 },
+      "facilityType": "crude_tank_farm", "country": "IQ", "location": { "lat": 29.6848, "lon": 48.8052 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/node/2291409890",
       "capacityMb": 8, "workingCapacityUnit": "Mb", "inService": 1974,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "djibouti-horizon": {
       "id": "djibouti-horizon", "name": "Horizon Djibouti Terminals", "operator": "Horizon Djibouti Terminals Ltd (Emirates National Oil Co.)",
-      "facilityType": "crude_tank_farm", "country": "DJ", "location": { "lat": 11.60, "lon": 43.15 },
+      "facilityType": "crude_tank_farm", "country": "DJ", "location": { "lat": 11.5915, "lon": 43.1418 }, "locationSource": "openstreetmap",
       "capacityMb": 3.7, "workingCapacityUnit": "Mb", "inService": 2005,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.75 }
     },
     "yokkaichi-jp": {
       "id": "yokkaichi-jp", "name": "Yokkaichi Crude Terminal (ENEOS)", "operator": "ENEOS Corporation",
-      "facilityType": "crude_tank_farm", "country": "JP", "location": { "lat": 34.95, "lon": 136.63 },
+      "facilityType": "crude_tank_farm", "country": "JP", "location": { "lat": 34.9248, "lon": 136.6344 }, "locationSource": "openstreetmap",
       "capacityMb": 10, "workingCapacityUnit": "Mb", "inService": 1956,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "mailiao-tw": {
       "id": "mailiao-tw", "name": "Mailiao Harbor Crude Tank Farm (Formosa)", "operator": "Formosa Petrochemical Corporation",
-      "facilityType": "crude_tank_farm", "country": "TW", "location": { "lat": 23.80, "lon": 120.20 },
+      "facilityType": "crude_tank_farm", "country": "TW", "location": { "lat": 23.7908, "lon": 120.1928 }, "locationSource": "openstreetmap",
       "capacityMb": 18, "workingCapacityUnit": "Mb", "inService": 1998,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "ventspils-crude": {
       "id": "ventspils-crude", "name": "Vitol Terminal Latvia (Ventspils)", "operator": "SIA Vitol Terminal Latvia",
-      "facilityType": "crude_tank_farm", "country": "LV", "location": { "lat": 57.40, "lon": 21.57 },
+      "facilityType": "crude_tank_farm", "country": "LV", "location": { "lat": 57.4010, "lon": 21.5830 }, "locationSource": "openstreetmap",
       "capacityMb": 7.5, "workingCapacityUnit": "Mb", "inService": 1961,
       "evidence": {
         "physicalState": "operational",
@@ -1786,19 +1820,19 @@
     },
     "gdansk-naftoport": {
       "id": "gdansk-naftoport", "name": "Naftoport Gdańsk Crude Terminal", "operator": "Naftoport Sp. z o.o. (PERN)",
-      "facilityType": "crude_tank_farm", "country": "PL", "location": { "lat": 54.40, "lon": 18.70 },
+      "facilityType": "crude_tank_farm", "country": "PL", "location": { "lat": 54.3925, "lon": 18.7014 }, "locationSource": "openstreetmap",
       "capacityMb": 3, "workingCapacityUnit": "Mb", "inService": 1975,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "constanta-ro": {
       "id": "constanta-ro", "name": "Oil Terminal Constanța", "operator": "Oil Terminal S.A. Constanța",
-      "facilityType": "crude_tank_farm", "country": "RO", "location": { "lat": 44.17, "lon": 28.65 },
+      "facilityType": "crude_tank_farm", "country": "RO", "location": { "lat": 44.1500, "lon": 28.6366 }, "locationSource": "openstreetmap",
       "capacityMb": 2, "workingCapacityUnit": "Mb", "inService": 1900,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "wood-river-il-hub": {
       "id": "wood-river-il-hub", "name": "Wood River Crude Hub (Illinois)", "operator": "Phillips 66 / Cenovus WRB Refining",
-      "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 38.88, "lon": -90.10 },
+      "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 38.8391, "lon": -90.0778 }, "locationSource": "openstreetmap",
       "capacityMb": 14, "workingCapacityUnit": "Mb", "inService": 1948,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "EIA weekly PADD 2 stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     }

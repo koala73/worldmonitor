@@ -5,7 +5,7 @@ import type {
   ListStorageFacilitiesResponse,
   StorageFacilityEntry,
 } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
-import { deriveStorageBadge } from './_storage-evidence';
+import { deriveStorageBadge, normalizeCropHalfSizeKm } from './_storage-evidence';
 
 /**
  * Shape of the JSON emitted by scripts/seed-storage-facilities.mjs.
@@ -81,6 +81,8 @@ export function projectStorageFacility(raw: unknown): StorageFacilityEntry | nul
 
   const publicBadge = deriveStorageBadge(ev);
 
+  const cropHalfSizeKm = normalizeCropHalfSizeKm(r.cropHalfSizeKm);
+
   return {
     id: coerceString(r.id),
     name: coerceString(r.name),
@@ -95,6 +97,7 @@ export function projectStorageFacility(raw: unknown): StorageFacilityEntry | nul
     inService: coerceNumber(r.inService),
     evidence: ev,
     publicBadge,
+    ...(cropHalfSizeKm !== undefined ? { cropHalfSizeKm } : {}),
   };
 }
 

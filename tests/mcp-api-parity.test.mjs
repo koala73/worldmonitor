@@ -199,7 +199,7 @@ const EXCLUDED_FROM_MCP_PARITY = new Map([
   ["GET /api/market/v1/list-stablecoin-markets",
     "fetch-on-miss: high-cardinality-input — caller-named CoinGecko IDs outside the seeded set fan out to the provider, not enumerable"],
 
-  // === manual-mapping (27) ===
+  // === manual-mapping ===
   ["POST /api/batch/v1/execute",
     "manual-mapping: REST-only transport multiplexer — fans out to documented GET RPCs that are each individually covered by a tool's _apiPaths or excluded here; the MCP equivalent is native parallel tool calls, so a batch tool would double-map every covered op"],
   ["GET /api/aviation/v1/search-flight-prices",
@@ -240,6 +240,12 @@ const EXCLUDED_FROM_MCP_PARITY = new Map([
   // === deferred-to-future-tool (57) ===
   ["GET /api/safety/v1/get-toronto-safety",
     "deferred-to-future-tool: pure-read of the seeded Toronto Police Service extracts. The two Toronto-only tools left tools/list (both names stay callable as retired tools); a public-safety tool taking a jurisdiction receives them once a second city or province is seeded."],
+  ["GET /api/incidents/v1/list-incidents",
+    "deferred-to-future-tool: unified EU public safety incident feed (#12538); MCP tool surface follows after France pilot validation (#12543)"],
+  ["GET /api/incidents/v1/list-incident-changes",
+    "deferred-to-future-tool: stateful cursor/checkpoint sync stream (#12538) designed for map clients and webhook catch-up (#12540), not stateless MCP tool calls"],
+  ["GET /api/incidents/v1/get-incident-coverage",
+    "deferred-to-future-tool: per-country public safety source coverage and freshness breakdown (#12538); pairs with list-incidents"],
   ["GET /api/aviation/v1/list-aircraft-emergencies",
     "deferred-to-future-tool: reported transponder observations belong in a future aircraft-signals tool with explicit reception and freshness limits. This change adds only the dashboard layer and details."],
   ["GET /api/news/v1/list-country-headlines",
@@ -327,6 +333,8 @@ const EXCLUDED_FROM_MCP_PARITY = new Map([
     "deferred-to-future-tool: pure-read but no MCP tool exposes intelligence:gpsjam:v2 yet — bundle into a future expanded-domain tool"],
   ["GET /api/intelligence/v1/list-oref-alerts",
     "deferred-to-future-tool: pure-read but no MCP tool exposes relay:oref:history:v1 yet — bundle into a future expanded-domain tool"],
+  ["GET /api/intelligence/v1/list-ukraine-alerts",
+    "deferred-to-future-tool: pure-read but no MCP tool exposes alerts:ukraine:v1 yet — bundle into a future expanded-domain tool"],
   ["GET /api/intelligence/v1/list-satellites",
     "deferred-to-future-tool: pure-read but no MCP tool exposes intelligence:satellites:tle:v1 yet — bundle into a future expanded-domain tool"],
   ["GET /api/market/v1/get-hyperliquid-flow",

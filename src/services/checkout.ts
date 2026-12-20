@@ -89,6 +89,7 @@ import {
 } from './checkout-entitlement-wait';
 import { isAffiliateCode, loadActiveReferral } from './referral-capture';
 import {
+  trackCheckoutHandoff,
   trackCheckoutEntitlementTimeout,
   trackCheckoutStart,
   trackCheckoutUnavailable,
@@ -497,7 +498,7 @@ export async function startCheckout(
         startedAt: Date.now(),
         context: checkoutContext,
       }),
-      openSignIn: () => openSignIn(),
+      openSignIn: () => openSignIn('plan'),
     });
     return false;
   }
@@ -750,7 +751,7 @@ export async function startCheckout(
           discountCode: options?.discountCode,
           checkoutContext,
         });
-        openSignIn();
+        openSignIn('plan');
         return false;
       }
       if (error.code !== 'rate_limited' && error.retryAfterSeconds === undefined) {
@@ -841,6 +842,7 @@ export async function startCheckout(
         showToast(DESKTOP_CHECKOUT_HANDOFF_MESSAGE);
         return true;
       }
+      trackCheckoutHandoff(productId);
       window.location.assign(hostedCheckoutUrl);
       redirecting = true;
       return true;

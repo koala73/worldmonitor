@@ -49,7 +49,6 @@ const REQUIRED_ARGS = {
   get_bilateral_tariff: { reporter: 'US', partner: 'CN', hs_code: '010121' },
   get_us_import_duty: { partner: 'CN', hs_code: '010121' },
   classify_event: { text: 'Iran closes Strait of Hormuz to tanker traffic' },
-  start_upgrade: { plan: 'pro_monthly' },
   report_issue: { kind: 'bug', summary: 'A controlled report.' },
   get_country_brief: { country_code: 'US' },
   open_country_brief: { country_code: 'US' },
@@ -136,7 +135,8 @@ const STUB_FIXTURES = {
 };
 
 // What a strict MCP client does: validate `structuredContent` against the
-// schema `tools/list` ADVERTISED, with a full JSON Schema validator. The mini
+// schema `describe_tool` ADVERTISES (tools/list leaves outputSchema out), with
+// a full JSON Schema validator. The mini
 // validator above skips `oneOf`, `const`, `pattern` and numeric bounds, all of
 // which the registry uses, so equality with the text alone would let a response
 // violate its published schema and still pass. Same Ajv options as
@@ -232,9 +232,6 @@ describe('api/mcp.ts — per-tool output contract (envelope-shape, all registry 
           ),
         } : {}),
       });
-      // start_upgrade creates its checkout session in dispatch, before the
-      // stubbed _execute; answer the relay so the call reaches the result path.
-      if (name === 'start_upgrade') deps.createCheckout = async () => ({ kind: 'created', checkoutUrl: 'https://checkout.example/session' });
       let originalForecast;
       if (name === 'get_forecast_case' || name === 'get_forecast_theaters') {
         const generatedAt = Date.now();
@@ -297,8 +294,7 @@ describe('api/mcp.ts — per-tool output contract (envelope-shape, all registry 
         `${name}: structuredContent must be the document content[0].text serializes`,
       );
 
-      const publicTool = mod.TOOL_LIST_RESPONSE.find((t) => t.name === name);
-      assert.ok(publicTool, `${name} missing from tools/list`);
+      const publicTool = mod.buildPublicTool(tool, { compressDescriptions: false });
       const validateAdvertised = advertisedValidator(publicTool);
       assert.ok(
         validateAdvertised(body.result.structuredContent),

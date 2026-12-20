@@ -71,6 +71,9 @@ message StorageFacilityEntry {
   // Server-derived public badge. One of:
   //   "operational" | "reduced" | "offline" | "disputed"
   string public_badge = 13;
+  // Optional half-width in km for satellite imagery crops at large hubs whose
+  // tank clusters exceed the default 6 km square (half-size 3 km).
+  optional double crop_half_size_km = 14;
 }
 
 message StorageLatLon {

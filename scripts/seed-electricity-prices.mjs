@@ -3,6 +3,7 @@
 import {
   acquireLockSafely,
   CHROME_UA,
+  EIA_USER_AGENT,
   extendExistingTtl,
   getRedisCredentials,
   httpsProxyFetchRaw,
@@ -260,7 +261,7 @@ export async function fetchEiaRegion(region, apiKey, today) {
     const resp = await retryProviderRequest(
       () =>
         fetch(`https://api.eia.gov/v2/electricity/rto/region-data/data/?${params.toString()}`, {
-          headers: { 'User-Agent': CHROME_UA },
+          headers: { 'User-Agent': EIA_USER_AGENT },
           signal: AbortSignal.timeout(20_000),
         }).then((r) => {
           if (!r.ok) throw providerHttpError(r, `EIA-930 ${region.region}`);

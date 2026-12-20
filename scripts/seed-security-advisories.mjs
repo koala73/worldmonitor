@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, loadSharedConfig, CHROME_UA, runSeed } from './_seed-utils.mjs';
+import { loadEnvFile, loadSharedConfig, CHROME_UA, readExistingSeedMetaStrict, readSeedSnapshot, runSeed } from './_seed-utils.mjs';
 import { decodeHtmlEntities } from './_html-entities.mjs';
 
 loadEnvFile(import.meta.url);
@@ -8,6 +8,8 @@ loadEnvFile(import.meta.url);
 const CANONICAL_KEY = 'intelligence:advisories:v1';
 const BOOTSTRAP_KEY = 'intelligence:advisories-bootstrap:v1';
 const TTL = 10800; // 180min — 2h buffer over 1h cron cadence (was 120min = exactly 1h buffer)
+export const REGISTER_RETENTION_MS = TTL * 1000;
+const RETAINED_REGISTER_COUNTRIES = ['AU', 'UK'];
 // How many advisories per source are STORED in the news list. This is a
 // payload bound, never a coverage bound: buildByCountryMap indexes the full
 // fetch, so raising or lowering this cannot change which countries have a
@@ -577,28 +579,71 @@ export function advisoryPublishTransform(data) {
 // per-register levels (~400 rows) serve /tools/travel-advisory-map/ through
 // the canonical key and stay out of every dashboard's startup payload.
 export function advisoryBootstrapTransform(data) {
-  const { registerLevels: _registerLevels, ...bootstrap } = advisoryPublishTransform(data);
+  const { registerLevels: _registerLevels, registerRetention: _retention, ...bootstrap } = advisoryPublishTransform(data);
   return bootstrap;
 }
 
 export async function advisoryAfterPublish(data) {
-  const { missingRegisters = [], emptyFeeds = [] } = data?.[ADVISORY_SOURCE_HEALTH_FIELD] || {};
-  if (missingRegisters.length === 0) {
-    // Explicit undefineds: a validation skip merges the previous seed-meta's
-    // diagnostics under this patch, so a recovery must clear the old failure.
-    return { freshnessMetaPatch: { sourceState: 'ok', errorCode: undefined, failedSources: undefined, emptyFeeds } };
-  }
+  const { missingRegisters = [], emptyFeeds = [], sourceHealth = {}, lastSourceAttemptAt } = data?.[ADVISORY_SOURCE_HEALTH_FIELD] || {};
+  const degraded = missingRegisters.length > 0;
+  const failures = Object.values(sourceHealth).map((state) => state.consecutiveFailures);
   return {
     freshnessMetaPatch: {
-      sourceState: 'degraded',
-      errorCode: `ADVISORY_REGISTER_MISSING_${missingRegisters.join('_')}`,
-      failedSources: missingRegisters,
+      sourceState: degraded ? 'degraded' : 'ok',
+      // A validation skip merges old diagnostics. Clear them on recovery.
+      errorCode: degraded ? `ADVISORY_REGISTER_MISSING_${missingRegisters.join('_')}` : undefined,
+      failedSources: degraded ? missingRegisters : undefined,
       emptyFeeds,
+      sourceHealth: failures.length ? sourceHealth : undefined,
+      consecutiveSourceFailures: failures.length ? Math.max(...failures) : undefined,
+      // The oldest last success among the missed registers. Seed-meta fetchedAt
+      // is stamped after publication, so health cannot measure the episode from it.
+      lastSourceSuccessAt: lastSourceSuccessAt(sourceHealth),
+      lastSourceAttemptAt,
     },
   };
 }
 
-export async function fetchAll({ feeds = ADVISORY_FEEDS, doFetch = fetch, fetchDeadlineAtMs } = {}) {
+function lastSourceSuccessAt(sourceHealth) {
+  const times = Object.values(sourceHealth).map((state) => state.lastSuccessAt)
+    .filter((value) => Number.isSafeInteger(value) && value > 0);
+  return times.length ? Math.min(...times) : undefined;
+}
+
+function retainMissingRegisters(missingRegisters, previous, previousMeta, now) {
+  const publishedAt = Date.parse(previous?.fetchedAt) || 0;
+  const retainedRows = [];
+  const registerRetention = {};
+  const sourceHealth = {};
+  for (const country of missingRegisters.filter((source) => RETAINED_REGISTER_COUNTRIES.includes(source))) {
+    const carried = previous?.registerRetention?.[country];
+    const previousRows = Array.isArray(previous?.registerLevels)
+      ? previous.registerLevels.filter((row) => row?.sourceCountry === country) : [];
+    // A fresh publication uses its own clock. A carried register keeps the clock
+    // stored alongside its rows, even if the seed-meta write that followed failed.
+    const lastSuccessAt = previousRows.length > 0 ? (carried ? carried.lastSuccessAt : publishedAt) : null;
+    const retainedUntil = Number.isSafeInteger(lastSuccessAt) && lastSuccessAt > 0 && lastSuccessAt <= now
+      ? lastSuccessAt + REGISTER_RETENTION_MS : null;
+    const canRetain = retainedUntil !== null && now < retainedUntil;
+    // Seed-meta can be newer than the published rows after a validation skip.
+    const priorFailure = previousMeta?.lastSourceAttemptAt >= publishedAt ? previousMeta.sourceHealth?.[country] : carried;
+    const state = {
+      lastSuccessAt,
+      firstFailureAt: priorFailure?.firstFailureAt ?? now,
+      consecutiveFailures: (priorFailure?.consecutiveFailures ?? 0) + 1,
+      retainedUntil: canRetain ? retainedUntil : null,
+      retainedRecordCount: canRetain ? previousRows.length : 0,
+    };
+    sourceHealth[country] = state;
+    if (canRetain) {
+      retainedRows.push(...previousRows);
+      registerRetention[country] = state;
+    }
+  }
+  return { retainedRows, registerRetention, sourceHealth };
+}
+
+export async function fetchAll({ feeds = ADVISORY_FEEDS, doFetch = fetch, fetchDeadlineAtMs, previous, previousMeta } = {}) {
   const ukDeadline = Math.min(Date.now() + UK_BUDGET_MS, (fetchDeadlineAtMs ?? Infinity) - UK_DEADLINE_MARGIN_MS);
   const ukRegister = feeds.some((feed) => feed.register === 'uk') ? fetchUkRegister(doFetch, ukDeadline) : Promise.resolve([]);
   const results = await Promise.allSettled(feeds.map((feed) => fetchFeed(feed, doFetch)));
@@ -611,9 +656,9 @@ export async function fetchAll({ feeds = ADVISORY_FEEDS, doFetch = fetch, fetchD
     if (r.status === 'fulfilled') all.push(...r.value);
     else console.warn(`  Feed ${feeds[i]?.name || i} failed: ${r.reason?.message || r.reason}`);
   }
-  const sourceHealth = summarizeSourceHealth(feeds, itemsByFeed, ukRows);
-  if (sourceHealth.missingRegisters.length > 0) {
-    console.warn(`  Travel registers with no levelled country: ${sourceHealth.missingRegisters.join(', ')}`);
+  const diagnostics = summarizeSourceHealth(feeds, itemsByFeed, ukRows);
+  if (diagnostics.missingRegisters.length > 0) {
+    console.warn(`  Travel registers with no levelled country: ${diagnostics.missingRegisters.join(', ')}`);
   }
 
   const seen = new Set();
@@ -632,6 +677,8 @@ export async function fetchAll({ feeds = ADVISORY_FEEDS, doFetch = fetch, fetchD
   // size is a payload concern.
   const byCountry = buildByCountryMap(deduped);
   const advisories = capPerSource(deduped, PER_SOURCE_DISPLAY_LIMIT).map(withoutRegisterDate);
+  const now = Date.now();
+  const { retainedRows, registerRetention, sourceHealth } = retainMissingRegisters(diagnostics.missingRegisters, previous, previousMeta, now);
   const report = {
     byCountry,
     byCountryName: BY_COUNTRY_NAME,
@@ -642,10 +689,12 @@ export async function fetchAll({ feeds = ADVISORY_FEEDS, doFetch = fetch, fetchD
       ...buildRegisterLevels(feeds, itemsByFeed),
       ...ukRows,
       ...cdcRegisterRows(feeds.flatMap((feed, i) => (feed.register === 'cdc' ? itemsByFeed[i] : []))),
+      ...retainedRows,
     ],
+    ...(retainedRows.length ? { registerRetention } : {}),
     advisories,
-    fetchedAt: new Date().toISOString(),
-    [ADVISORY_SOURCE_HEALTH_FIELD]: sourceHealth,
+    fetchedAt: new Date(now).toISOString(),
+    [ADVISORY_SOURCE_HEALTH_FIELD]: { ...diagnostics, sourceHealth, lastSourceAttemptAt: now },
   };
 
   console.log(`  ${advisories.length} advisories stored (${deduped.length} fetched), ${Object.keys(byCountry).length} countries with levels`);
@@ -677,9 +726,17 @@ export function declareRecords(data) {
   return Array.isArray(data?.advisories) ? data.advisories.length : 0;
 }
 
+async function fetchAdvisoriesForSeed({ fetchDeadlineAtMs }) {
+  const [previous, previousMeta] = await Promise.all([
+    readSeedSnapshot(CANONICAL_KEY, { strict: true }),
+    readExistingSeedMetaStrict('intelligence', 'advisories'),
+  ]);
+  return fetchAll({ fetchDeadlineAtMs, previous, previousMeta });
+}
+
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*[\\/]/, ''));
 if (isMain) {
-  runSeed('intelligence', 'advisories', CANONICAL_KEY, fetchAll, {
+  runSeed('intelligence', 'advisories', CANONICAL_KEY, fetchAdvisoriesForSeed, {
     validateFn: validateAdvisoryReport,
     ttlSeconds: TTL,
     recordCount: (d) => d?.advisories?.length || 0,

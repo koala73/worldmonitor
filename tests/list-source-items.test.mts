@@ -24,6 +24,7 @@ const originalFetch = globalThis.fetch;
 let cache: Map<string, unknown>;
 let reads: string[];
 let revoked: string[];
+let revocationsUnreadable: boolean;
 
 // Two full/europe feeds, and a tech feed no full category places.
 const [EUROPE_A, EUROPE_B] = VARIANT_FEEDS.full!.europe!;
@@ -65,17 +66,23 @@ beforeEach(() => {
   cache = new Map();
   reads = [];
   revoked = [];
+  revocationsUnreadable = false;
   globalThis.fetch = async (url, init) => {
     const target = String(url);
     assert.equal(target, 'https://redis.example.test/pipeline', 'never build a digest or fetch a publisher');
     const batch = JSON.parse(String(init?.body)) as string[][];
     return Response.json(batch.map(command => {
+      if (command[0] === 'MGET') {
+        const keys = command.slice(1);
+        reads.push(...keys);
+        return { result: keys.map(k => (cache.has(k) ? JSON.stringify(cache.get(k)) : null)) };
+      }
       if (command[0] === 'GET') {
         reads.push(command[1]!);
         return { result: cache.has(command[1]!) ? JSON.stringify(cache.get(command[1]!)) : null };
       }
       assert.deepEqual(command, ['SMEMBERS', REVOKED_URLS_KEY]);
-      return { result: revoked };
+      return revocationsUnreadable ? { error: 'ERR fixture outage' } : { result: revoked };
     }));
   };
 });
@@ -115,10 +122,32 @@ describe('ListSourceItems', () => {
       [EUROPE_B!.name]: 'missing',
       'No Such Source': 'unplaced',
     });
-    assert.equal(drainResponseHeaders(req)?.['X-No-Cache'], '1', 'an incomplete read is not cached');
+    assert.equal(drainResponseHeaders(req)?.['X-No-Cache'], '1', 'an incomplete read with no found sources or unplaced names is not cached');
     feedRow('full', EUROPE_A!, 1);
+    const partial = await request({ category: 'europe', sources: [EUROPE_A!.name, EUROPE_B!.name] });
+    assert.equal(drainResponseHeaders(partial.req)?.['X-No-Cache'], undefined, 'a partial read with valid catalog sources stays CDN-cacheable');
     const complete = await request({ category: 'europe', sources: [EUROPE_A!.name] });
     assert.equal(drainResponseHeaders(complete.req)?.['X-No-Cache'], undefined, 'a read that found every source is cacheable');
+  });
+
+  it('keeps a read with a found source out of shared caches when a name is unplaced or revocations are unreadable', async () => {
+    feedRow('full', EUROPE_A!, 2);
+
+    const withUnplaced = await request({ category: 'europe', sources: [EUROPE_A!.name, 'No Such Source'] });
+    assert.deepEqual(Object.fromEntries(withUnplaced.payload.sources.map(s => [s.source, s.state])), {
+      [EUROPE_A!.name]: 'found',
+      'No Such Source': 'unplaced',
+    });
+    assert.equal(drainResponseHeaders(withUnplaced.req)?.['X-No-Cache'], '1', 'an unplaced name must not pin a shared entry');
+
+    // Drop the readable set the first request memoized, then fail the read.
+    __resetRevocationMemoForTest();
+    revocationsUnreadable = true;
+    const unreadable = await request({ category: 'europe', sources: [EUROPE_A!.name] });
+    // No row goes out unchecked against revocations: every source reads as missing.
+    assert.equal(unreadable.payload.sources[0]?.state, 'missing');
+    assert.deepEqual(unreadable.payload.items, []);
+    assert.equal(drainResponseHeaders(unreadable.req)?.['X-No-Cache'], '1', 'an unreadable revocation set fails closed');
   });
 
   it('reads each source from the first requested edition that places it in the category', async () => {
@@ -154,14 +183,15 @@ describe('ListSourceItems', () => {
     assert.deepEqual(payload.sources.map(s => s.state), ['found']);
   });
 
-  it('drops items past the freshness floor and revoked links', async () => {
+  it('drops items past the freshness floor and revoked links, and stops CDN caching while revocations are active', async () => {
     feedRow('full', EUROPE_A!, 2);
     const row = cache.get(rssFeedCacheKey('full', EUROPE_A!.url)) as { items: Array<{ publishedAt: number; link: string }> };
     row.items[0]!.publishedAt = Date.now() - 30 * 24 * 3600_000;
     revoked = [row.items[1]!.link];
 
-    const { payload } = await request({ category: 'europe', sources: [EUROPE_A!.name] });
+    const { req, payload } = await request({ category: 'europe', sources: [EUROPE_A!.name] });
     assert.deepEqual(payload.items, []);
+    assert.equal(drainResponseHeaders(req)?.['X-No-Cache'], '1', 'active revocations must mark list-source-items non-cacheable');
   });
 
   it('answers the same for the same set in any order, with duplicates', async () => {

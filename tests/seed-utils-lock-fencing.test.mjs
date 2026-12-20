@@ -16,7 +16,7 @@ import { lua, lauxlib, lualib, to_luastring, to_jsstring } from 'fengari';
 process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
 process.env.UPSTASH_REDIS_REST_TOKEN = 'fake-token';
 
-const { runSeed } = await import('../scripts/_seed-utils.mjs');
+const { runSeed, publishFencedPair } = await import('../scripts/_seed-utils.mjs');
 
 const DOMAIN = 'test';
 const RESOURCE = 'fence';
@@ -350,4 +350,20 @@ test('a custom atomic publisher is not called once the lock is lost', async () =
   assert.deepEqual(JSON.parse(redis.get(CANONICAL_KEY)).items, ['B-newer']);
   assert.equal(redis.get(META_KEY), B_META);
   assert.equal(code, 0);
+});
+
+test('a takeover after renewal fences both keys at custom publish time', async () => {
+  let attempts = 0;
+  const code = await exitCodeOf(runSeed(DOMAIN, RESOURCE, CANONICAL_KEY, async () => ({ items: ['A'] }), seedOpts({
+    extraKeys: undefined,
+    publishAtomically: async (_, context) => {
+      attempts++;
+      newerRunTakesOver();
+      await publishFencedPair(context, EXTRA_KEY, 'stale');
+    },
+  })));
+  assert.equal(attempts, 1);
+  assert.equal(code, 0);
+  for (const key of [CANONICAL_KEY, EXTRA_KEY]) assert.deepEqual(JSON.parse(redis.get(key)).items, ['B-newer']);
+  assert.equal(redis.get(META_KEY), B_META);
 });

@@ -43,7 +43,7 @@ export class SatelliteFiresPanel extends Panel {
     const rows = regions.map(s => {
       const frpStr = s.totalFrp >= 1000
         ? `${(s.totalFrp / 1000).toFixed(1)}k`
-        : Math.round(s.totalFrp).toLocaleString();
+        : Math.round(s.totalFrp).toLocaleString(getLocale());
       const highClass = s.highIntensityCount > 0 ? ' fires-high' : '';
       const explosionBadge = s.possibleExplosionCount > 0
         ? `<span class="fires-explosion-badge" title="${t('components.satelliteFires.explosionTooltip')}">${s.possibleExplosionCount}</span>`
@@ -85,7 +85,7 @@ export class SatelliteFiresPanel extends Panel {
                 <td>${t('components.satelliteFires.total')}</td>
                 <td>${totalFires}</td>
                 <td>${totalHigh}</td>
-                <td>${totalFrp >= 1000 ? `${(totalFrp / 1000).toFixed(1)}k` : Math.round(totalFrp).toLocaleString()}</td>
+                <td>${totalFrp >= 1000 ? `${(totalFrp / 1000).toFixed(1)}k` : Math.round(totalFrp).toLocaleString(getLocale())}</td>
               </tr>
             </tfoot>
           </table>
@@ -103,7 +103,7 @@ export class SatelliteFiresPanel extends Panel {
             <tbody>${agencyRows}</tbody>
           </table>
         </div>` : ''}
-        ${this.totalCount > shownCount ? `<div class="fires-shown-of-total">${t('components.satelliteFires.shownOfTotal', { shown: shownCount.toLocaleString(), total: this.totalCount.toLocaleString() })}</div>` : ''}
+        ${this.totalCount > shownCount ? `<div class="fires-shown-of-total">${t('components.satelliteFires.shownOfTotal', { shown: shownCount.toLocaleString(getLocale()), total: this.totalCount.toLocaleString(getLocale()) })}</div>` : ''}
         ${totalExplosions > 0 ? `<div class="fires-explosion-alert">${t('components.satelliteFires.possibleExplosions', { count: String(totalExplosions) })}</div>` : ''}
         <div class="fires-footer">
           <span class="fires-source">${escapeHtml(sources.join(' · '))}</span>

@@ -947,7 +947,7 @@ describe('api/mcp/auth.ts — a transient Convex verdict degrades, it does not p
     // Preservation: the sibling `catch` reports an UNEXPECTED rejection of the
     // validator. If a future widening drags it to `warning` too, a genuine
     // defect on the gated Pro path goes quiet.
-    const validateAt = src.indexOf('deps.validateProMcpToken(context.mcpTokenId)');
+    const validateAt = src.indexOf('await deps.validateProMcpToken(context.mcpTokenId,');
     const catchAt = src.indexOf('} catch (err) {', validateAt);
     assert.ok(
       validateAt > 0 && catchAt > validateAt && catchAt < transientAt,

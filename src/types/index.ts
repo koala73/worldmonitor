@@ -729,6 +729,9 @@ export interface MapLayers {
   waterways: boolean;
   outages: boolean;
   cyberThreats: boolean;
+  /** Organisations and countries reported attacked in the last 7 days, placed on the victim's country. */
+  cyberIncidents?: boolean;
+  /** AI campuses (Epoch AI, CNAS) plus every OpenStreetMap and 451 Research site; the general sites draw on the WebGL map only. */
   datacenters: boolean;
   protests: boolean;
   flights: boolean;
@@ -804,7 +807,10 @@ export interface AIDataCenter {
   lon: number;
   status: 'existing' | 'planned' | 'decommissioned';
   chipType: string;
-  chipCount: number;
+  /** Omitted when no public source states an accelerator count. */
+  chipCount?: number;
+  /** How to read chipCount: a stated lower bound, an upper bound, or a derived estimate. Omitted = reported. */
+  chipCountBasis?: 'minimum' | 'maximum' | 'estimated';
   powerMW?: number;
   h100Equivalent?: number;
   sector?: string;
@@ -817,6 +823,12 @@ export interface AIDataCenter {
   firstOperationalDate?: string;
   locationPrecision?: 'site' | 'city' | 'region' | 'country';
   powerBasis?: 'reported' | 'estimated';
+  /** Listed in the CNAS Sovereign AI Index (government-backed or sovereign compute). */
+  sovereignAiIndex?: boolean;
+  /** Government bodies or state entities CNAS names as lead sponsors. */
+  leadSponsor?: string;
+  /** Project budget in US dollars as reported in the index; omitted when not stated for this project. */
+  budgetUsd?: number;
 }
 
 export interface InternetOutage {
@@ -1666,25 +1678,6 @@ export interface MapTechEventCluster {
   sampled?: boolean;
 }
 
-export interface MapDatacenterCluster {
-  id: string;
-  /** Explicit leaf/group discriminant set at Supercluster flatten time (see DeckGLMap). */
-  _kind: 'leaf' | 'group';
-  _clusterId?: number;
-  lat: number;
-  lon: number;
-  count: number;
-  items: AIDataCenter[];
-  region: string;
-  country: string;
-  totalChips: number;
-  totalPowerMW: number;
-  majorityExisting: boolean;
-  existingCount?: number;
-  plannedCount?: number;
-  sampled?: boolean;
-}
-
 export interface CountryBriefSignals {
   criticalNews: number;
   protests: number;
@@ -1707,6 +1700,8 @@ export interface CountryBriefSignals {
   conflictEvents: number;
   activeStrikes: number;
   orefSirens: number;
+  /** Active Ukrainian oblast sirens for UA; null when UA siren feed is unavailable. */
+  ukraineSirens?: number | null;
   orefHistory24h: number;
   aviationDisruptions: number;
   travelAdvisories: number;

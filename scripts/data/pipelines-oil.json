@@ -274,8 +274,8 @@
       "lengthKm": 4324,
       "inService": 2010,
       "startPoint": {
-        "lat": 53.66,
-        "lon": -113.62
+        "lat": 52.65,
+        "lon": -111.27
       },
       "endPoint": {
         "lat": 29.38,
@@ -407,8 +407,8 @@
       "lengthKm": 1030,
       "inService": 2011,
       "startPoint": {
-        "lat": 53.37,
-        "lon": 122.44
+        "lat": 53.97,
+        "lon": 124.25
       },
       "endPoint": {
         "lat": 46.8,
@@ -662,12 +662,12 @@
       "lengthKm": 1200,
       "inService": 1981,
       "startPoint": {
-        "lat": 26.43,
-        "lon": 50.1
+        "lat": 25.91,
+        "lon": 49.69
       },
       "endPoint": {
-        "lat": 22.2,
-        "lon": 39.13
+        "lat": 23.93,
+        "lon": 38.34
       },
       "evidence": {
         "physicalState": "flowing",
@@ -760,8 +760,8 @@
       "lengthKm": 1070,
       "inService": 2003,
       "startPoint": {
-        "lat": 9.2,
-        "lon": 15.97
+        "lat": 8.53,
+        "lon": 16.8
       },
       "endPoint": {
         "lat": 2.95,

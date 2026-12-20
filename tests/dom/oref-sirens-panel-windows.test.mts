@@ -12,6 +12,7 @@ vi.mock('@/components/Panel', () => ({ Panel: class {
   setSafeContent(value: unknown) { this.content.innerHTML = String(value); }
 } }));
 vi.mock('@/services/i18n', () => ({
+  getLocale: () => 'en-US',
   t: (key: string, vars: Record<string, string> = {}) => {
     const template = key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown>)?.[part], english);
     return String(template ?? key).replace(/\{\{(\w+)\}\}/g, (_, name) => vars[name] ?? '');
@@ -51,6 +52,9 @@ it('lists only the waves inside the 24-hour window the summary counts, with thei
   expect(text).toContain('Sderot, Netivot');
   expect(text).toContain('Ashkelon');
   expect(text).not.toContain('Even Menahem');
+  const times = [...document.querySelectorAll('.oref-wave-time')].map(node => node.textContent);
+  expect(times).toHaveLength(2);
+  for (const time of times) expect(time).toMatch(/\d:\d{2}/);
   expect(state.count).toBe(3);
 });
 

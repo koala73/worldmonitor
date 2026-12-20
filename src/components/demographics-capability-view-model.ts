@@ -1,3 +1,4 @@
+import { getLocale } from '@/utils/ui-locale';
 export interface DemographicsObservationLike {
   available: boolean;
   value: number;
@@ -8,13 +9,13 @@ export interface DemographicsObservationLike {
 
 function formatValue(value: number, unit: string): string {
   if (unit === 'people') {
-    return Math.round(value).toLocaleString();
+    return Math.round(value).toLocaleString(getLocale());
   }
 
-  const formatted = value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  const formatted = value.toLocaleString(getLocale(), { maximumFractionDigits: 1 });
   if (unit === 'percent') return `${formatted}%`;
   if (unit === 'years') {
-    return new Intl.NumberFormat(undefined, {
+    return new Intl.NumberFormat(getLocale(), {
       maximumFractionDigits: 1,
       style: 'unit',
       unit: 'year',

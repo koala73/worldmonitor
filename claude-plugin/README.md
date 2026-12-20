@@ -4,7 +4,7 @@ World Monitor is a real-time global intelligence service covering geopolitics, a
 
 ## What you get
 
-**Connector.** The plugin adds one remote MCP server, `https://worldmonitor.app/mcp`. It is the same server World Monitor lists as a connector in the Claude directory, so you see one set of tools whether you add the connector, the plugin or both.
+**Connector.** The plugin adds one remote MCP server, the World Monitor MCP server. It is the same server World Monitor lists as a connector in the Claude directory, so you see one set of tools whether you add the connector, the plugin or both.
 
 **Skills.**
 
@@ -19,16 +19,16 @@ World Monitor is a real-time global intelligence service covering geopolitics, a
 
 ## Account and access
 
-After installing, run /mcp in Claude Code, select worldmonitor and choose Authenticate to sign in. A free account can use the cached-data tools within a small daily allowance. The AI-written world brief, country assessments and country risk scores need a World Monitor subscription; when a tool is not available on your account, the skills say which part could not load and answer with what did. Plans and limits: https://www.worldmonitor.app/docs/mcp-overview
+Open Claude's MCP server list, select worldmonitor and choose Authenticate to sign in. A free account can use the cached-data tools within a small daily allowance. The AI-written world brief, country assessments and country risk scores need a World Monitor subscription; when a tool is not available on your account, the skills say which part could not load and answer with what did. Plans and limits are on the documentation page linked from the plugin's listing.
 
 ## What the plugin runs and sends
 
-- No hooks, scripts, local servers or executables. The plugin contains only `.claude-plugin/plugin.json`, `.mcp.json`, this README and the skill files.
-- Claude sends tool calls, with the arguments shown in each skill (country codes, chokepoint names, coordinates, filters), to `https://worldmonitor.app/mcp` over HTTPS.
-- Sign-in uses World Monitor's OAuth flow. The plugin never asks for, stores or reads an API key or any other credential from your machine.
-- The plugin does not trade, publish, send messages or change account settings.
+- Nothing runs on your machine. The plugin contains only its manifest, the connector address, this README and the skill files, all plain text.
+- Claude sends tool calls, with the arguments shown in each skill (country codes, chokepoint names, coordinates, filters), to the World Monitor MCP server over HTTPS.
+- Sign-in uses World Monitor's OAuth flow in your browser. The plugin never reads or stores anything on your machine.
+- The plugin does not trade, publish, send messages or change your account.
 
-World Monitor's privacy policy: https://www.worldmonitor.app/docs/privacy
+World Monitor's privacy policy is linked from the plugin's listing.
 
 ## Limits of the data
 
@@ -36,8 +36,8 @@ Sources can be partial, delayed or temporarily unavailable, and the tools report
 
 ## Support
 
-support@worldmonitor.app · https://www.worldmonitor.app
+Use the support link on the plugin's listing.
 
 ## License
 
-AGPL-3.0-only, the same license as the World Monitor repository: https://github.com/koala73/worldmonitor
+AGPL-3.0-only, the same license as the World Monitor repository.

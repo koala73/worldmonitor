@@ -86,6 +86,12 @@ export default function handler(req: Request): Response {
     // authorization response. ChatGPT registers its stable redirect URI only
     // with authorization servers that advertise this.
     authorization_response_iss_parameter_supported: true,
+    // OpenID Connect prompt=create: /oauth/authorize sends a signed-out
+    // visitor to sign-up instead of sign-in. The consent screen is always
+    // shown. none and login are left out because they cannot be honoured: the
+    // Clerk session lives only in the browser, so the server cannot answer
+    // login_required or force a fresh sign-in.
+    prompt_values_supported: ['consent', 'create'],
     agent_auth: {
       skill: AUTH_SKILL_URL,
       // Not identity_endpoint: auth.md v0.2 defines that as a POST taking

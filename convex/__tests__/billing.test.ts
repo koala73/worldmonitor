@@ -2070,8 +2070,10 @@ describe("payments stuck-pending reconciliation", () => {
     });
 
     let markerExistedAtEmailTime = false;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: any) => {
+    const seenResendKeys: Array<string | null> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: any, init?: RequestInit) => {
       if (String(input).includes("api.resend.com")) {
+        seenResendKeys.push(new Headers(init?.headers).get("Idempotency-Key"));
         const marker = await t.run(async (ctx) =>
           ctx.db
             .query("paymentReconciliationAttempts")
@@ -2089,10 +2091,16 @@ describe("payments stuck-pending reconciliation", () => {
     // The marker must already exist when the email is sent — that ordering is
     // what makes a post-send failure NON-re-emailing on the next run.
     expect(markerExistedAtEmailTime).toBe(true);
+    expect(seenResendKeys).toEqual(["stuck-payment/pay_action_order"]);
     expect(summary).toMatchObject({ candidates: 1, customerNotified: 1 });
     expect(dodoRetrieveMock).toHaveBeenCalledExactlyOnceWith("pay_action_order", {
       timeout: 10_000, maxRetries: 1,
     });
+
+    // Running reconciliation a second time for the same payment is a no-op.
+    const secondSummary = await t.action(internal.payments.billing.reconcileStuckPendingPayments, {});
+    expect(secondSummary).toMatchObject({ candidates: 0, customerNotified: 0 });
+    expect(seenResendKeys).toEqual(["stuck-payment/pay_action_order"]);
 
     const marker = await t.run(async (ctx) =>
       ctx.db

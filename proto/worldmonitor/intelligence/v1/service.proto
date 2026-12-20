@@ -18,6 +18,7 @@ import "worldmonitor/intelligence/v1/search_sec_filings.proto";
 import "worldmonitor/intelligence/v1/list_material_events.proto";
 import "worldmonitor/intelligence/v1/list_gps_interference.proto";
 import "worldmonitor/intelligence/v1/list_oref_alerts.proto";
+import "worldmonitor/intelligence/v1/list_ukraine_alerts.proto";
 import "worldmonitor/intelligence/v1/list_satellites.proto";
 import "worldmonitor/intelligence/v1/list_telegram_feed.proto";
 import "worldmonitor/intelligence/v1/list_x_feed.proto";
@@ -136,6 +137,14 @@ service IntelligenceService {
   rpc ListOrefAlerts(ListOrefAlertsRequest) returns (ListOrefAlertsResponse) {
     option (sebuf.http.config) = {
       path: "/list-oref-alerts"
+      method: HTTP_METHOD_GET
+    };
+  }
+
+  // ListUkraineAlerts returns active per-oblast Ukrainian air-raid alerts seeded from Ubilling, excluding 2022 standing alerts and flagging stale or frozen feeds as unavailable.
+  rpc ListUkraineAlerts(ListUkraineAlertsRequest) returns (ListUkraineAlertsResponse) {
+    option (sebuf.http.config) = {
+      path: "/list-ukraine-alerts"
       method: HTTP_METHOD_GET
     };
   }

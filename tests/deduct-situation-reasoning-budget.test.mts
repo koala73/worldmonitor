@@ -15,12 +15,14 @@ const originalDateNow = Date.now;
 const originalAbortSignalTimeout = AbortSignal.timeout;
 const ENV_KEYS = [
   'OPENROUTER_API_KEY', 'LLM_REASONING_PROVIDER', 'LLM_REASONING_MODEL', 'OLLAMA_API_URL',
-  'LLM_API_URL', 'LLM_API_KEY', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN',
+  'LLM_API_URL', 'LLM_API_KEY', 'LLM_MODEL', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN',
   'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'ANTHROPIC_REASONING_MODEL',
 ] as const;
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 
 const ANSWER = '**Bottom line**\n- Tanker traffic cuts tighten Asian crude supply.';
+
+const GENERIC_MODEL = 'generic-test-model';
 
 type ChatBody = { model: string; reasoning?: { enabled?: boolean }; max_tokens: number };
 
@@ -80,12 +82,15 @@ describe('deduct-situation LLM call', () => {
   });
 
   it('does not accept an analysis the provider cut off at the token limit; the fallback answers', async () => {
+    process.env.LLM_API_URL = 'https://llm.example.test/v1/chat/completions';
+    process.env.LLM_API_KEY = 'generic-test-key';
+    process.env.LLM_MODEL = GENERIC_MODEL;
     const models: string[] = [];
     globalThis.fetch = (async (_input, init) => {
       if (init?.method !== 'POST') return new Response('ok');
       const body = JSON.parse(String(init.body)) as ChatBody;
       models.push(body.model);
-      if (body.model.endsWith(':free')) return chatResponse(ANSWER, 'stop', 420);
+      if (body.model === GENERIC_MODEL) return chatResponse(ANSWER, 'stop', 420);
       return chatResponse('**Bottom line**\n- Tanker traffic cuts tighten Asian crude supply, and the', 'length', body.max_tokens);
     }) as typeof fetch;
 
@@ -94,13 +99,16 @@ describe('deduct-situation LLM call', () => {
       { query: `Hormuz truncated analysis ${Date.now()}`, geoContext: '', framework: '' },
     );
 
-    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', 'google/gemma-4-26b-a4b-it:free']);
-    assert.equal(res.provider, 'openrouter-free');
+    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', GENERIC_MODEL]);
+    assert.equal(res.provider, 'generic');
     assert.equal(res.analysis, ANSWER);
   });
 
   for (const fallbackSucceeds of [true, false]) {
     it(`uses the remaining deadline after a primary timeout when the fallback ${fallbackSucceeds ? 'answers' : 'also times out'}`, async () => {
+      process.env.LLM_API_URL = 'https://llm.example.test/v1/chat/completions';
+      process.env.LLM_API_KEY = 'generic-test-key';
+      process.env.LLM_MODEL = GENERIC_MODEL;
       let now = 1_000;
       Date.now = () => now;
       const timeouts = new Map<AbortSignal, number>();
@@ -115,7 +123,7 @@ describe('deduct-situation LLM call', () => {
         const body = JSON.parse(String(init.body)) as ChatBody;
         const timeout = timeouts.get(init.signal as AbortSignal)!;
         attempts.push({ model: body.model, timeout });
-        if (body.model.endsWith(':free') && fallbackSucceeds) {
+        if (body.model === GENERIC_MODEL && fallbackSucceeds) {
           return chatResponse(ANSWER, 'stop', 420);
         }
         now += timeout;
@@ -129,9 +137,9 @@ describe('deduct-situation LLM call', () => {
 
       assert.deepEqual(attempts, [
         { model: 'deepseek/deepseek-v4-flash', timeout: 15_000 },
-        { model: 'google/gemma-4-26b-a4b-it:free', timeout: 7_000 },
+        { model: GENERIC_MODEL, timeout: 7_000 },
       ]);
-      assert.equal(result.provider, fallbackSucceeds ? 'openrouter-free' : 'error');
+      assert.equal(result.provider, fallbackSucceeds ? 'generic' : 'error');
       assert.equal(result.analysis, fallbackSucceeds ? ANSWER : '');
       assert.ok(now - 1_000 <= 22_000, 'fallback must fit inside the original deadline');
     });
@@ -157,10 +165,10 @@ describe('deduct-situation LLM call', () => {
       process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
     });
 
-    // The paid leg stalls to its timeout, the free leg answers 429, and the
+    // The paid leg stalls to its timeout and the
     // Anthropic leg answers after 8.5s. A probe of an origin in `offline`
     // fails, as a dead origin's would.
-    function stubStall(offline: string[] = [], freeAnswers = false) {
+    function stubStall(offline: string[] = []) {
       let now = 1_000;
       Date.now = () => now;
       const delays: number[] = [];
@@ -188,10 +196,6 @@ describe('deduct-situation LLM call', () => {
           now += 8_500;
           return anthropicMessage(body.model);
         }
-        if (body.model.endsWith(':free')) {
-          if (freeAnswers) return chatResponse(ANSWER, 'stop', 420);
-          return new Response('{"error":{"code":429,"message":"rate-limited upstream"}}', { status: 429 });
-        }
         const delay = delayBySignal.get(init?.signal as AbortSignal)!;
         paidAttemptMs.push(delay);
         // The stall spans real time, so in-flight probes settle before it ends.
@@ -204,7 +208,7 @@ describe('deduct-situation LLM call', () => {
 
     // Production 2026-12-04/07: the paid leg hit its cap, the free leg
     // answered 429, and the caller got provider:'error' (#12181).
-    it('answers from Anthropic inside the deadline when the paid model stalls and the free model is rate-limited', async () => {
+    it('answers from Anthropic inside the deadline when the paid model stalls', async () => {
       const stub = stubStall();
 
       const result = await deduct(`Hormuz stall with Anthropic ${Date.now()}`);
@@ -241,17 +245,6 @@ describe('deduct-situation LLM call', () => {
 
       assert.deepEqual(stub.paidAttemptMs, [15_000]);
       assert.ok(!stub.attempts.some((a) => a.startsWith('api.anthropic.com')), stub.attempts.join(','));
-    });
-
-    // The early probe can learn the fallback is offline while the paid attempt
-    // runs; the free OpenRouter model must still get its turn.
-    it('tries the free model after a paid timeout when the fallback probed offline during the attempt', async () => {
-      const stub = stubStall(['api.anthropic.com'], true);
-
-      const result = await deduct(`Hormuz fallback went offline ${Date.now()}`);
-
-      assert.equal(result.provider, 'openrouter-free', JSON.stringify(result));
-      assert.deepEqual(stub.attempts, ['openrouter.ai:deepseek/deepseek-v4-flash', 'openrouter.ai:google/gemma-4-26b-a4b-it:free']);
     });
 
     it('does not cut the paid attempt short when the fallback origin last probed offline', async () => {

@@ -158,6 +158,7 @@ const MAP = [
   [/:\/api\/news\/v1\/list-sent-alerts$/,                 { cap: 'notifications.channels' }],
   [/:\/api\/intelligence\/v1\/deduct-situation$/,         { cap: 'intel.deduction' }],
   [/:\/api\/intelligence\/v1\/(search-intel-history|get-intel-timeline|get-similar-events)$/, { cap: 'intel.memory' }],
+  [/:\/api\/incidents\/v1\/(list-incidents|list-incident-changes|get-incident-coverage)$/, { cap: 'intel.memory' }],
   // get-country-coverage (#7526) is the agent-facing sibling of the country
   // brief: same country-intelligence depth, same Pro tier, no UI of its own.
   // Grouped here rather than given a new user-facing capability label, which
@@ -207,7 +208,7 @@ const MAP = [
   [/^panel:\w+\.(regional-intelligence|deduction)$/, { exclude: 'ships enabled:false — gate guards nothing' }],
   // isPanelEntitled(): a 'locked' panel outside apiKeyPanels returns isDesktopRuntime(),
   // so desktop-only markers grant access on desktop and are absent on web. Not a paid gate.
-  [/^panel:\w+\.(forecast|oref-sirens|x-intel)$/, { exclude: "desktop-only 'locked' — isPanelEntitled returns isDesktopRuntime(); free users are entitled on both surfaces" }],
+  [/^panel:\w+\.(forecast|oref-sirens|ukraine-sirens|x-intel)$/, { exclude: "desktop-only 'locked' — isPanelEntitled returns isDesktopRuntime(); free users are entitled on both surfaces" }],
   [/^panel:\w+\.(cii|strategic-risk|gdelt-intel|supply-chain)$/, { exclude: "desktop-only 'enhanced' — badge only, never blocks a free user" }],
   [/^panel:\w+\.stock-analysis$/,             { cap: 'markets.stock_analysis' }],
   [/^panel:\w+\.stock-backtest$/,             { cap: 'markets.backtest' }],
@@ -222,7 +223,7 @@ const MAP = [
   [/^panel:\w+\.(cii|strategic-risk)$/,       { cap: 'risk.scores' }],
   [/^panel:\w+\.gdelt-intel$/,                { cap: 'intel.live' }],
   [/^panel:\w+\.supply-chain$/,               { cap: 'supplychain.chokepoints', note: 'panel' }],
-  [/^panel:\w+\.oref-sirens$/,                { cap: 'alerts.sirens' }],
+  [/^panel:\w+\.(oref-sirens|ukraine-sirens)$/, { cap: 'alerts.sirens' }],
   [/^panel:\w+\.telegram-intel$/,             { cap: 'intel.telegram' }],
   [/^panel:\w+\.x-intel$/,                   { cap: 'intel.x_accounts' }],
 ];
@@ -274,6 +275,7 @@ const SITE_MAP = [
   [/gates\/export/,                           { cap: 'export.data' , preds: ['dataExport'] }],
   [/analysis-framework-store\.ts/,            { cap: 'analysis.frameworks' , preds: ['hasPremiumAccess'] }],
   [/correlation-engine\/engine\.ts/,          { cap: 'correlation.llm' , preds: ['hasPremiumAccess'] }],
+  [/convex\/followedBeats\.ts/, { cap: 'limits.followed_beats', note: 'free 1 beat, Pro all 6 (shared/beats.ts)' , preds: ['tier'] }],
   [/followedCountries/,    { cap: 'limits.followed_countries' , preds: ['tier'] }],
   [/search-manager\.ts/,                      { cap: 'aviation.data', note: 'callsign search' }], // NOTE: matches no current gate
   [/ChatAnalystPanel|chat-analyst/,           { cap: 'analyst.chat', preds: ['resolvePremiumCallerIdentity'] }],
@@ -296,6 +298,7 @@ const SITE_MAP = [
   [/widget-store/,                            { cap: 'widgets.custom' }], // NOTE: matches no current gate
   [/^api\/v2\/shipping\/webhooks\//, { exclude: 'consumer of shipping premium gate — preserves billing verification denial', preds: ['resolvePremiumCallerIdentity'] }],
   [/entitlements|entitlement-check|premium-check|pro-entitlement|billing|payments\//, { exclude: 'entitlement plumbing — resolves/propagates state, gates nothing itself' , preds: ['apiAccess','isCallerPremium','resolvePremiumCallerIdentity','tier','travelRiskAssessment'] }],
+  [/server\/worldmonitor\/incidents\/v1\/filters\.ts/, { cap: 'intel.memory', preds: ['tier'] }],
   [/UnifiedSettings|data-loader|http\.ts|apiPlanLimitUsage|mcpProTokens|gateway\.ts|shipping/, { exclude: 'consumer of a gate mapped elsewhere — renders or forwards, does not define' , preds: ['apiAccess','hasPremiumAccess','isCallerPremium','isProUser','mcpAccess','tier'] }],
 ];
 
@@ -362,6 +365,7 @@ const SITE_BASELINE = {
   "convex/companyMonitoring/_shared.ts::tier": 1,
   "convex/companyMonitoring/accounts.ts::tier": 1,
   "convex/embedKeys.ts::embedAccess": 1,
+  "convex/followedBeats.ts::tier": 2,
   "convex/followedCountries.ts::tier": 2,
   "convex/http.ts::apiAccess": 1,
   "convex/http.ts::mcpAccess": 1,
@@ -392,6 +396,7 @@ const SITE_BASELINE = {
   "server/gateway.ts::apiAccess": 1,
   "server/gateway.ts::embedAccess": 1,
   "server/gateway.ts::tier": 5,
+  "server/worldmonitor/incidents/v1/filters.ts::tier": 1,
   "server/worldmonitor/intelligence/v1/deduct-situation.ts::isCallerPremium": 1,
   "server/worldmonitor/intelligence/v1/get-country-intel-brief.ts::isCallerPremium": 1,
   "server/worldmonitor/military/v1/list-military-bases.ts::tier": 1,

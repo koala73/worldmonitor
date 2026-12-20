@@ -77,7 +77,7 @@ const PER_FILE = {
   'src/styles/country-deep-dive.css': 76,
   'src/styles/embed.css': 3,
   'src/styles/happy-theme.css': 38,
-  'src/styles/main.css': 547,
+  'src/styles/main.css': 544,
   'src/styles/map-context-menu.css': 1,
   'src/styles/orbital-image-viewer.css': 1,
   'src/styles/orbital-watch.css': 2,

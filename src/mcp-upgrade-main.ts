@@ -1,5 +1,6 @@
 import './bootstrap/abort-signal-fallbacks';
 import './bootstrap/dom-fallbacks';
+import './bootstrap/first-touch-page';
 import { createRequestTimeoutSignal } from '@/services/timeout-signal';
 import {
   getClerkSessionToken,
@@ -691,13 +692,20 @@ async function startCheckout(): Promise<void> {
 
   try {
     const nonce = getStoredNonce();
-    const fetched = await fetchWithSessionToken('/api/internal/mcp-upgrade-checkout', {
+    const surface = getSurfaceFromQuery();
+    const bodyPayload: { nonce?: string; surface?: string } = {};
+    if (nonce) bodyPayload.nonce = nonce;
+    if (surface) bodyPayload.surface = surface;
+    const checkoutPath = surface
+      ? `/api/internal/mcp-upgrade-checkout?utm_content=${encodeURIComponent(surface)}`
+      : '/api/internal/mcp-upgrade-checkout';
+    const fetched = await fetchWithSessionToken(checkoutPath, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Idempotency-Key': currentIdempotencyKey,
       },
-      body: JSON.stringify(nonce ? { nonce } : {}),
+      body: JSON.stringify(bodyPayload),
     }, isStale);
 
     if (isStale() || fetched.kind === 'stale') return;
@@ -868,6 +876,8 @@ async function boot(): Promise<void> {
     btn.addEventListener('click', () => { void handleSwitchAccount(); });
   });
 
+  // A failed load keeps this listener queued for the next in-page sign-in.
+  subscribeClerk(() => { void reactToAuth(); });
   try {
     await initClerk();
   } catch {
@@ -875,7 +885,6 @@ async function boot(): Promise<void> {
     return;
   }
 
-  subscribeClerk(() => { void reactToAuth(); });
   await reactToAuth();
 }
 

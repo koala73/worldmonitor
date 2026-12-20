@@ -42,11 +42,29 @@ worldmonitor web      # 打开网页仪表盘
 worldmonitor tools
 ```
 
-你会收到完整的工具定义，格式为 JSON。其他所有返回*数据*的操作都是 `tools/call`，需要用户 API 密钥。
+你会收到完整的工具定义，格式为 JSON。其他所有返回*数据*的操作都是 `tools/call`，需要登录或用户 API 密钥。
 
 ## 身份验证
 
-数据命令映射到 MCP `tools/call`。除 `worldmonitor call get_sources` 外，它们都需要订阅 API 密钥。在 [worldmonitor.app/pro](https://www.worldmonitor.app/pro) 获取一个，然后可以每次调用时传入，或一次性导出它：
+数据命令映射到 MCP `tools/call`。除 `worldmonitor call get_sources` 外，它们都需要 World Monitor 账户。你可以在浏览器中登录，也可以使用 API 密钥。
+
+### 登录
+
+```sh
+worldmonitor login      # opens World Monitor sign-in in your browser
+worldmonitor markets    # data commands now use your account
+worldmonitor logout     # revokes the sign-in and deletes it from this machine
+```
+
+`login` 通过 OAuth 登录，与 Claude 等 MCP 客户端的连接方式相同。免费账户可在每日免费额度内使用免费账户工具，例如 `markets`、`conflicts`、`news`、`disasters` 和 `cyber`；`world`、`country` 和 `risk` 等工具需要 Pro 套餐。运行 `worldmonitor call get_mcp_allowance` 可查看账户剩余额度。
+
+登录信息保存在 `~/.config/worldmonitor/credentials.json`（或 `$XDG_CONFIG_HOME/worldmonitor/credentials.json`），在 macOS 和 Linux 上仅当前用户可读（权限 0600；在 Windows 上沿用其所在文件夹的权限，除非 `XDG_CONFIG_HOME` 指向别处，该文件夹即用户配置文件夹）。CLI 会自动续期；如果登录已过期或被撤销，CLI 会提示你重新运行 `worldmonitor login`。登录凭据只会发送到你登录时使用的 MCP 端点：默认端点，除非你运行的是 `worldmonitor login --mcp-url <url>`。数据命令若指定了其他 `--mcp-url`，不会发送登录凭据。登录需要 HTTPS 端点，或本机上的纯 HTTP 服务器（`localhost`、`127.0.0.1`）。
+
+在没有浏览器的机器上（例如 SSH 会话），运行 `worldmonitor login --no-open --port 8765`。CLI 会打印登录链接，并在 `127.0.0.1:8765` 上等待。在你自己的电脑上用 `ssh -L 8765:127.0.0.1:8765 <host>` 转发该端口，然后在那里打开链接。CLI 最多等待 5 分钟。
+
+### API 密钥
+
+API 密钥随 API 套餐提供。在 [worldmonitor.app/pro](https://www.worldmonitor.app/pro) 获取一个，然后可以每次调用时传入，或一次性导出它。密钥优先于登录：
 
 ```sh
 export WORLDMONITOR_API_KEY=wm_xxxxxxxx
@@ -55,7 +73,7 @@ worldmonitor risk IR                       # reads the key from the environment
 worldmonitor risk IR --api-key wm_xxxxxxxx # pass it explicitly
 ```
 
-密钥作为 `X-WorldMonitor-Key` 头发送。有关密钥、OAuth 和浏览器会话的区别，请参见[身份验证](/zh/usage-auth)；各套餐的额度请参见[速率限制](/zh/usage-rate-limits)。如果你在调用需要订阅的数据命令时未提供密钥，CLI 会以 `1` 退出，并打印一条提示，准确告诉你应传入哪个标志。
+密钥作为 `X-WorldMonitor-Key` 头发送。有关密钥、OAuth 和浏览器会话的区别，请参见[身份验证](/zh/usage-auth)；各套餐的额度请参见[速率限制](/zh/usage-rate-limits)。如果你在未登录且未提供密钥的情况下调用数据命令，CLI 会以 `1` 退出，并提示你运行 `worldmonitor login` 或传入 `--api-key`。
 
 ## 数据命令
 
@@ -126,7 +144,8 @@ worldmonitor list cyber                   # list documented REST operations from
 | `--args <json>` | 工具调用的有类型参数对象 |
 | `--timeout <ms>` | 请求超时（默认 `30000`） |
 | `--theme <id>`、`--no-anim`、`--fps <n>` | 仅用于终端仪表盘（[选项](/zh/cli-dashboard#选项)）；其他命令会将其传给 API |
-| `--hosted`、`--port <n>`、`--no-open`、`--url <url>` | 仅用于 `web` 命令；其他命令会将其传给 API |
+| `--hosted`、`--url <url>` | 仅用于 `web` 命令；其他命令会将其传给 API |
+| `--port <n>`、`--no-open` | 仅用于 `web` 和 `login`；其他命令会将其传给 API |
 | `--raw` | 原样打印响应体 |
 | `--compact` | 打印单行 JSON |
 | `-h, --help` · `-v, --version` | 帮助/版本 |

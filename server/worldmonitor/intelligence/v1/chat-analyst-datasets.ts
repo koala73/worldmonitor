@@ -364,10 +364,11 @@ export function buildNaturalEvents(data: unknown, input: DatasetBuildInput): str
       || (num(b.date) ?? 0) - (num(a.date) ?? 0));
 
   // A US weather question met no US row and was answered "no alerts" (#12104):
-  // the block says these events are not national weather warnings.
+  // the feed is not a complete national weather-warning service, though it can
+  // include select cyclone signals such as Hong Kong Observatory warnings.
   const lines = [
     `Open natural hazard events tracked worldwide: ${open.length}${open.length ? ` (${countBy(open, hazardCategory).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}.`
-    + ` These are major hazards such as severe storms (tropical cyclones count as severe storms), volcanoes, floods and droughts. They are not weather alerts: no warning or watch a national weather service issues is among them. ${snapshotLine(num(data.fetchedAt) ?? input.fetchedAt)}`.trimEnd(),
+    + ` These are major hazards such as severe storms (tropical cyclones count as severe storms), volcanoes, floods and droughts. Coverage of local weather alerts is incomplete (only select cyclone signals such as Hong Kong Observatory warnings appear here, not general national weather-service watches or warnings). ${snapshotLine(num(data.fetchedAt) ?? input.fetchedAt)}`.trimEnd(),
   ];
   if (input.scope && selected.length === 0) {
     const where = scopeLabel(input.scope);
@@ -644,7 +645,7 @@ export function buildCyberThreats(data: unknown, input: DatasetBuildInput): stri
 export function buildInternetOutages(outages: unknown, anomalies: unknown, ddos: unknown, input: DatasetBuildInput): string | null {
   const hasOutages = isRow(outages) && Array.isArray(outages.outages);
   const hasAnomalies = isRow(anomalies) && Array.isArray(anomalies.anomalies);
-  const hasDdos = isRow(ddos) && (Array.isArray(ddos.vector) || Array.isArray(ddos.topTargetLocations));
+  const hasDdos = isRow(ddos) && (Array.isArray(ddos.vector) || Array.isArray(ddos.topTargetLocations) || Array.isArray(ddos.topLayer7TargetLocations));
   if (!hasOutages && !hasAnomalies && !hasDdos) return null;
 
   const lines: string[] = [];
@@ -675,18 +676,34 @@ export function buildInternetOutages(outages: unknown, anomalies: unknown, ddos:
     const top = (list: unknown, name: string) => rows(list).slice(0, 3)
       .flatMap((r) => (clean(r[name], 40) && num(r.percentage) !== null ? [`${clean(r[name], 40)} ${num(r.percentage)!.toFixed(0)}%`] : []));
     const vectors = top(ddos.vector, 'label');
-    const targets = top(ddos.topTargetLocations, 'countryName');
-    if (vectors.length || targets.length) {
-      lines.push(`DDoS attacks over the past 7 days${vectors.length ? `, top vectors: ${vectors.join(', ')}` : ''}${targets.length ? `; most-targeted countries: ${targets.join(', ')}` : ''}.`);
+    const l3Targets = top(ddos.topTargetLocations, 'countryName');
+    const l7Targets = top(ddos.topLayer7TargetLocations, 'countryName');
+    if (vectors.length || l3Targets.length || l7Targets.length) {
+      lines.push(
+        `DDoS attacks over the past 7 days${vectors.length ? `, top vectors: ${vectors.join(', ')}` : ''}`
+        + `${l3Targets.length ? `; most-targeted countries (L3/L4): ${l3Targets.join(', ')}` : ''}`
+        + `${l7Targets.length ? `; most-targeted countries (L7): ${l7Targets.join(', ')}` : ''}.`,
+      );
     }
   } else if (hasDdos && input.scope) {
     // The ranking is short: a named place either holds a rank in it or is outside it.
-    const ranked = rows(ddos.topTargetLocations);
+    const rankedL3 = rows(ddos.topTargetLocations);
+    const rankedL7 = rows(ddos.topLayer7TargetLocations);
     const codes = scopeCodes(input.scope);
-    const mine = ranked.flatMap((r, i) => (codes.has(clean(r.countryCode, 2).toUpperCase()) && num(r.percentage) !== null
-      ? [`${clean(r.countryName, 40) || countryName(r.countryCode)} ${num(r.percentage)!.toFixed(1)}% (rank ${i + 1})`] : []));
+    const findIn = (ranked: Row[], layer: string) => ranked.flatMap((r, i) => (
+      codes.has(clean(r.countryCode, 2).toUpperCase()) && num(r.percentage) !== null
+        ? [`${clean(r.countryName, 40) || countryName(r.countryCode)} ${layer} ${num(r.percentage)!.toFixed(1)}% (rank ${i + 1})`]
+        : []
+    ));
+    const mine = [...findIn(rankedL3, 'L3/L4'), ...findIn(rankedL7, 'L7')];
     if (mine.length) lines.push(`DDoS attacks over the past 7 days, share aimed at ${scopeLabel(input.scope)}: ${mine.join(', ')}.`);
-    else if (ranked.length) lines.push(`DDoS attacks over the past 7 days: ${scopeLabel(input.scope)} is not among the ${ranked.length} most-targeted countries.`);
+    else if (rankedL3.length || rankedL7.length) {
+      const counts = [
+        rankedL3.length ? `${rankedL3.length} L3/L4` : '',
+        rankedL7.length ? `${rankedL7.length} L7` : '',
+      ].filter(Boolean).join(' or ');
+      lines.push(`DDoS attacks over the past 7 days: ${scopeLabel(input.scope)} is not among the top ${counts} most-targeted countries.`);
+    }
   }
   return lines.length ? lines.join('\n') : null;
 }
@@ -696,6 +713,9 @@ export function buildInternetOutages(outages: unknown, anomalies: unknown, ddos:
 const SANCTIONS_LISTS: Readonly<Record<string, string>> = {
   SDN: 'US OFAC SDN list',
   CONSOLIDATED: 'US OFAC consolidated list',
+  'eu-fsf': 'EU financial sanctions list',
+  'uk-fcdo': 'UK FCDO sanctions list',
+  'un-sc': 'UN Security Council sanctions list',
   'sema-ca': 'Canada sanctions list',
   'CSL-EL': 'US Entity List',
   'CSL-DPL': 'US Denied Persons List',
@@ -710,10 +730,25 @@ const SANCTIONS_LISTS: Readonly<Record<string, string>> = {
 };
 
 const SANCTIONS_WINDOW_DAYS = 7;
+const SANCTIONS_GAP_REASONS = new Set(['unavailable', 'held', 'retained', 'baseline-unavailable']);
+const SEMA_NON_PLACE_REGIMES = new Set(['unspecified', 'xx', 'row', 'jvcfor', 'hamas', 'settler']);
 
 function listName(id: unknown): string {
   const key = typeof id === 'string' ? id : '';
   return SANCTIONS_LISTS[key] ?? (clean(key, 30) || 'unnamed list');
+}
+
+/**
+ * SEMA change events leave `cc` empty and set `pr: ['SEMA']`; their target
+ * regulation schedule sits in the second segment of `id` (`sema-ca:<regime>:<schedule>:<item>`).
+ */
+function semaRegimeText(e: Row): string {
+  if (e.list !== 'sema-ca' || typeof e.id !== 'string') return '';
+  const parts = e.id.split(':');
+  if (parts[0] !== 'sema-ca' || parts.length < 4) return '';
+  const slug = clean(parts[1], 48).toLowerCase();
+  if (!slug || SEMA_NON_PLACE_REGIMES.has(slug)) return '';
+  return slug.replace(/-/g, ' ');
 }
 
 /** `changes` is the designation change log; `pressure` the standing totals. Either may be missing. */
@@ -728,13 +763,25 @@ export function buildSanctions(changes: unknown, pressure: unknown, input: Datas
     // The window ends at the log's own snapshot, the definition the MCP tool uses.
     const snapshotAt = num(log.fetchedAt) ?? input.nowMs;
     const since = snapshotAt - SANCTIONS_WINDOW_DAYS * DAY_MS;
-    // A designation concerns a place it is filed under or whose program names
-    // it ("IRAN-EO13902" on an entity based in the UAE).
-    const concerns = (e: Row) => (Array.isArray(e.cc) && e.cc.some((c) => codes!.has(String(c).toUpperCase())))
-      || (Array.isArray(e.pr) && textInScope(input.scope!, e.pr.map((p) => clean(p, 40).replace(/[^\p{L}]+/gu, ' ')).join(' ')));
+    const gaps = rows(log.gaps).filter((g) => (num(g.to) ?? 0) >= since && SANCTIONS_GAP_REASONS.has(clean(g.reason, 24)));
+    const interruptedLists = [...new Set(gaps.map((g) => listName(g.list)))];
+    // A designation concerns a place it is filed under, whose program names it
+    // ("IRAN-EO13902" on an entity based in the UAE), or whose Canada SEMA
+    // regulation schedule targets it (`sema-ca:<regime>:<schedule>:<item>`).
+    const concerns = (e: Row) => {
+      if (Array.isArray(e.cc) && e.cc.some((c) => codes!.has(String(c).toUpperCase()))) return true;
+      if (Array.isArray(e.pr) && textInScope(input.scope!, e.pr.map((p) => clean(p, 40).replace(/[^\p{L}]+/gu, ' ')).join(' '))) return true;
+      const semaRegime = semaRegimeText(e);
+      return Boolean(semaRegime) && textInScope(input.scope!, semaRegime);
+    };
     const recent = rows(log.events).filter((e) => (num(e.at) ?? 0) >= since && (!codes || concerns(e)));
     const where = codes ? ` naming ${scopeLabel(input.scope!)}` : '';
-    lines.push(`List changes detected in the ${SANCTIONS_WINDOW_DAYS} days to ${utcMinute(snapshotAt)}${where}: ${recent.length || 'none'}.`);
+    const summary = recent.length
+      ? `${recent.length}${interruptedLists.length ? ' (weekly coverage was incomplete)' : ''}`
+      : interruptedLists.length
+        ? 'none detected, though weekly coverage was incomplete so changes on unchecked lists may have been missed'
+        : 'none';
+    lines.push(`List changes detected in the ${SANCTIONS_WINDOW_DAYS} days to ${utcMinute(snapshotAt)}${where}: ${summary}.`);
     if (recent.length) {
       lines.push(`By list: ${countBy(recent, (e) => `${listName(e.list)} ${clean(e.op, 10)}`).slice(0, 8).map(([k, n]) => `${k} ${n}`).join('; ')}.`);
       // A list's own effective date is the news; one detection run can also
@@ -749,15 +796,18 @@ export function buildSanctions(changes: unknown, pressure: unknown, input: Datas
       lines.push('Most recent by effective date:');
       for (const e of shown) {
         const countries = Array.isArray(e.cc) ? e.cc.map(countryName).filter(Boolean).slice(0, 3).join(', ') : '';
-        const programs = Array.isArray(e.pr) ? e.pr.map((p) => clean(p, 24)).filter(Boolean).slice(0, 2).join(', ') : '';
+        const rawPrograms = Array.isArray(e.pr) ? e.pr.map((p) => clean(p, 24)).filter(Boolean).slice(0, 2) : [];
+        const semaRegime = semaRegimeText(e);
+        const semaTargetCountries = semaRegime ? resolveGeoScope(semaRegime).countries : [];
+        const semaTarget = semaTargetCountries.length === 1 ? countryName(semaTargetCountries[0]!.code) : '';
+        const programs = rawPrograms.map((p) => (p === 'SEMA' && semaTarget ? `SEMA (${semaTarget})` : p)).join(', ');
         const effective = num(e.effectiveAt);
         lines.push(`- ${clean(e.op, 10) || 'changed'}, ${listName(e.list)}: ${clean(e.name, 60) || 'unnamed entry'}`
           + `${countries ? ` (${countries})` : ''}${programs ? `, program ${programs}` : ''}`
           + `${effective ? `, effective ${utcDay(effective)}` : ''}, detected ${utcDay(num(e.at))}`);
       }
     }
-    const gaps = rows(log.gaps).filter((g) => (num(g.to) ?? 0) >= since && ['unavailable', 'held'].includes(clean(g.reason, 24)));
-    if (gaps.length) lines.push(`Change detection was interrupted in that window for: ${[...new Set(gaps.map((g) => listName(g.list)))].join(', ')}.`);
+    if (interruptedLists.length) lines.push(`Change detection was skipped or interrupted in that window for: ${interruptedLists.join(', ')}.`);
   }
   if (totals) {
     const total = num(totals.totalCount);
@@ -1895,6 +1945,43 @@ export function routingQuestion(
   // The subject gives up its end, never the current turn: two follow-ups on one long question must not route as the same text.
   const room = ROUTING_QUESTION_MAX_CHARS - current.length - 1;
   return room > 0 ? `${subject.replace(/\s+/g, ' ').slice(0, room).trim()} ${current}` : current;
+}
+
+/**
+ * The text dataset builders inspect to prioritize named readings (stations,
+ * reservoirs, seas, chokepoints, banks). For a refer-back follow-up ("Tell me
+ * more", "Why is it so high?"), carries the most recent non-refer-back turn so
+ * row selection keeps the named entity; for a place-only switch ("What about
+ * Tokyo?"), stays on the current turn so an earlier city does not leak into
+ * the new place's readings.
+ */
+export function datasetSelectionQuestion(
+  query: string | undefined,
+  currentTurn?: string,
+  priorUserTurns?: readonly string[],
+  answerCountry?: string | null,
+): string {
+  const withCountry = (text: string) => (answerCountry ? `${text} ${answerCountry}`.trim() : text);
+  const current = (currentTurn ?? query ?? '').trim();
+  if (!currentTurn || !isReferBackFollowUp(currentTurn)) {
+    return withCountry(current);
+  }
+  let subject = '';
+  if (priorUserTurns) {
+    for (let i = priorUserTurns.length - 1; i >= 0; i -= 1) {
+      const candidate = priorUserTurns[i]?.trim() ?? '';
+      if (candidate && !isReferBackFollowUp(candidate)) {
+        subject = candidate;
+        break;
+      }
+    }
+  } else if (query && query.startsWith(currentTurn)) {
+    subject = query.slice(currentTurn.length).trim();
+  }
+  if (!subject) return withCountry(current);
+  const room = ROUTING_QUESTION_MAX_CHARS - current.length - 1;
+  const combined = room > 0 ? `${subject.replace(/\s+/g, ' ').slice(0, room).trim()} ${current}` : current;
+  return withCountry(combined);
 }
 
 // ── Loading ──────────────────────────────────────────────────────────────────

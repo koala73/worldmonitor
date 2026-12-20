@@ -268,7 +268,7 @@ const SEED_DOMAINS = {
     activationKey: 'seed-activated:supply-chain:vulnerability',
   },
   'thermal:escalation':       { key: 'seed-meta:thermal:escalation',       intervalMin: 180 },
-  'radiation:observations':   { key: 'seed-meta:radiation:observations',   intervalMin: 15 },
+  'radiation:observations':   { key: 'seed-meta:radiation:observations',   intervalMin: 22.5 }, // 15-min cron; intervalMin*2 matches health.js maxStaleMin:45
   'sanctions:pressure':       { key: 'seed-meta:sanctions:pressure',       intervalMin: 360 },
   'sanctions:entities':       { key: 'seed-meta:sanctions:entities',       intervalMin: 360 },
   'health:air-quality':       { key: 'seed-meta:health:air-quality',       intervalMin: 60 },  // hourly cron (shared seeder writes health + climate keys)

@@ -285,4 +285,25 @@ describe('gateway read-only cache handler / global limiter overlap', () => {
     assert.equal(response.status, 401);
     assert.equal(called, false);
   });
+
+  for (const allowed of [false, true]) {
+    it(`waits for the global limiter before running an unauthenticated public=1 list-source-items request (${allowed ? 'allowed' : 'denied'})`, async () => {
+      let called = false;
+      const h = harness(SOURCE_PATH, async () => {
+        called = true;
+        return Response.json({ items: [] });
+      });
+      const publicUrl = `https://www.worldmonitor.app${SOURCE_PATH}?editions=full&category=europe&sources=Reuters&sources=zzz-unplaced&lang=en&public=1`;
+      const pending = h.gateway(new Request(publicUrl, {
+        headers: { Origin: 'https://www.worldmonitor.app', 'x-real-ip': '192.0.2.99' },
+      }));
+      await h.started.promise;
+      await setImmediate();
+      assert.equal(called, false, 'unauthenticated public=1 cache miss must not speculatively run handler before checkRateLimit');
+      h.decision.resolve(allowed);
+      const response = await pending;
+      assert.equal(response.status, allowed ? 200 : 429);
+      assert.equal(called, allowed);
+    });
+  }
 });

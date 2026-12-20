@@ -1,0 +1,54 @@
+# syntax=docker/dockerfile:1.7
+# =============================================================================
+# Self-hosted seeders
+# =============================================================================
+# Runs scripts/run-seeders.sh in a loop, so a self-hosted stack can fill Redis
+# without a checkout, `npm ci` or Node.js on the host. It talks to Redis through
+# the REST proxy, like the host-side seeders: set UPSTASH_REDIS_REST_URL to the
+# proxy's address on the stack network and REDIS_TOKEN to its token.
+# docker-compose.yml runs it under the `seeders` profile.
+# =============================================================================
+
+FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+
+# run-seeders.sh caps each seeder with timeout(1) and reads GNU's exit codes
+# (124, 137) to report a TIMEOUT; busybox's timeout exits 143 instead.
+RUN apk add --no-cache coreutils
+
+WORKDIR /app
+ENV npm_config_install_links=true
+
+# The seeders' runtime dependencies are the ones scripts/package.json declares,
+# the same contract the Railway seeder services run on. --ignore-scripts keeps
+# native helper builds (and their toolchain) out of the image, as in
+# Dockerfile.relay; optional dependencies stay on so esbuild (used by tsx in
+# seed-five-factor-scorecard.mjs) loads its pinned @esbuild/linux-* binary.
+COPY scripts/package.json scripts/package-lock.json ./scripts/
+COPY scripts/vendor/deepmerge/ ./scripts/vendor/deepmerge/
+RUN npm ci --prefix scripts --omit=dev --ignore-scripts
+
+# Every seed-*.mjs that run-seeders.sh picks up, and its helpers.
+# .dockerignore keeps any host scripts/node_modules out of this copy.
+COPY scripts/ ./scripts/
+# Read by the seeders' import graph outside scripts/
+# (tests/dockerfile-seeders-imports.test.mjs keeps this list complete).
+COPY shared/ ./shared/
+# tsx needs the root "type": "module" for the tracker and shared ESM imports.
+COPY package.json ./package.json
+COPY server/worldmonitor/incidents/tracker.ts server/worldmonitor/incidents/schema.ts server/worldmonitor/incidents/classify.ts server/worldmonitor/incidents/geolocate.ts ./server/worldmonitor/incidents/
+COPY server/worldmonitor/news/v1/_classifier.ts ./server/worldmonitor/news/v1/_classifier.ts
+COPY server/_shared/brief-fonts.generated.js ./server/_shared/brief-fonts.generated.js
+COPY server/_shared/brief-render.js ./server/_shared/brief-render.js
+COPY server/_shared/feelgood-classifier.js ./server/_shared/feelgood-classifier.js
+COPY server/_shared/llm-sanitize.js ./server/_shared/llm-sanitize.js
+COPY server/_shared/opinion-classifier.js ./server/_shared/opinion-classifier.js
+COPY api/_seed-envelope.js ./api/_seed-envelope.js
+COPY api/_upstash-json.js ./api/_upstash-json.js
+# Read as text by scripts/seed-aviation.mjs (not visible to static import walk).
+COPY src/config/airports.ts ./src/config/airports.ts
+COPY --chmod=755 docker/seeders-loop.sh /app/seeders-loop.sh
+RUN chown -R node:node /app/scripts/data
+
+ENV NODE_OPTIONS="--dns-result-order=ipv4first"
+USER node
+CMD ["/app/seeders-loop.sh"]

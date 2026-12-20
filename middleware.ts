@@ -3,7 +3,9 @@ import {
   DOCS_PUBLIC_ORIGIN,
   DOCS_UPSTREAM_ORIGIN,
   DOCS_UPSTREAM_TIMEOUT_MS,
+  filterDocsSitemapXml,
   isDocsFullDocumentRequest,
+  isDocsGeneratedApiEndpointPath,
   isDocsHtmlDocumentPath,
   rewriteDocsLocaleHtml,
   shouldTransformDocsUpstreamHtml,
@@ -21,11 +23,12 @@ import {
   replaceChokepointLiveSection,
 } from './scripts/crawlable-chokepoint-live.mjs';
 import { liveTopicPageForPath, liveTopicReading } from './scripts/live-pages/index.mjs';
-import { liveHeaderSlug, renderLiveTopicHeader, replaceLiveSection } from './scripts/live-pages/common.mjs';
+import { liveHeaderSlug, renderLiveTopicHeader, replaceLiveSection, replaceLiveTopicHead } from './scripts/live-pages/common.mjs';
 import {
   PIZZA_INDEX_PAGE_PATH,
   PIZZA_INDEX_SLUG,
   PIZZA_INDEX_STATUS_PATH,
+  pizzaIndexLiveMeta,
   pizzaIndexReading,
   renderPizzaIndexSection,
   withoutExpiredPizzaIndex,
@@ -49,8 +52,9 @@ import {
   replaceChokepointHubHead,
   replaceChokepointHubLd,
 } from './scripts/chokepoint-hub-live.mjs';
-import { firstTouchSetCookie } from './shared/acquisition-source';
-import { next } from '@vercel/functions/middleware';
+import { FIRST_TOUCH_REISSUE_PATH, firstTouchSetCookie, reissueFirstTouchSetCookie } from './shared/acquisition-source';
+import { DASHBOARD_SEARCH_HEADER } from './shared/shell-brief';
+import { next, rewrite } from '@vercel/functions/middleware';
 
 type LiveTopicPage = NonNullable<ReturnType<typeof liveTopicPageForPath>>;
 
@@ -280,20 +284,40 @@ function withSetCookie(response: Response, setCookie: string): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-// The static content pages (corpus, blog) run no capture script, and the
-// visit that reaches /pro from one of them would otherwise record /pro and
-// an internal referrer as the first touch. Page-script captures remain as
-// the fallback for desktop and self-hosted builds, which have no middleware.
 // A synchronous routing result stays synchronous.
 export default function middleware(request: Request) {
+  if (request.method === 'POST' && new URL(request.url).pathname === FIRST_TOUCH_REISSUE_PATH) {
+    return reissueFirstTouch(request);
+  }
   const response = route(request);
   return response instanceof Promise
     ? response.then((resolved) => withFirstTouch(request, resolved))
     : withFirstTouch(request, response);
 }
 
+function reissueFirstTouch(request: Request): Response {
+  const headers = new Headers({ 'cache-control': 'no-store' });
+  const setCookie = BOT_UA.test(request.headers.get('user-agent') ?? '') ? null : reissueFirstTouchSetCookie({
+    url: request.url,
+    cookieHeader: request.headers.get('cookie'),
+    now: Date.now(),
+  });
+  if (setCookie) headers.set('set-cookie', setCookie);
+  return new Response(null, { status: 204, headers });
+}
+
+/**
+ * Record the first touch on a response Cloudflare never stores: a URL with a
+ * query string, such as a campaign link. Cloudflare does not store a response
+ * that sets a cookie, and its rule (scripts/cloudflare-cache-rule.mjs) claims
+ * only URLs with no query, so every other page must leave here without one
+ * (#12752). Those pages record the visit in their own script, which also covers
+ * a page served from the cache, where this code never runs.
+ */
 function withFirstTouch(request: Request, response: Response | undefined): Response | undefined {
-  if (!isHumanPageNavigation(request, new URL(request.url))) return response;
+  const url = new URL(request.url);
+  if (!url.search) return response;
+  if (!isHumanPageNavigation(request, url)) return response;
   const setCookie = firstTouchSetCookie({
     url: request.url,
     cookieHeader: request.headers.get('cookie'),
@@ -412,6 +436,16 @@ function route(request: Request) {
       return originNotFoundResponse(path, request);
     }
 
+    // The query stays out of the rewritten URL, which is the CDN cache key:
+    // every map state shares one cached page, and the app reads the query from
+    // the address bar. A header carries it for the one answer that needs it, the
+    // redirect to the static page.
+    if (path === '/dashboard' && (host === 'www.worldmonitor.app' || process.env.VERCEL_ENV === 'preview')) {
+      const headers = new Headers(request.headers);
+      headers.set(DASHBOARD_SEARCH_HEADER, url.search);
+      return rewrite(new URL('/api/dashboard-shell', url), { request: { headers } });
+    }
+
     if (isLiveHtmlRequest(request, url)) {
       if (CHOKEPOINT_PAGE_PATH.test(url.pathname)) return liveChokepointPage(url);
       if (url.pathname === CHOKEPOINT_HUB_PATH) return liveChokepointHubPage(url);
@@ -500,7 +534,7 @@ function route(request: Request) {
   }
 }
 
-function docsResponseHeaders(upstream: Response, host: string): Headers {
+function docsResponseHeaders(upstream: Response, host: string, pathname = ''): Headers {
   const headers = new Headers(upstream.headers);
   // Keep vendor cookies and routing directives out of the app response.
   for (const name of upstream.headers.keys()) {
@@ -508,9 +542,12 @@ function docsResponseHeaders(upstream: Response, host: string): Headers {
       headers.delete(name);
     }
   }
+  const existingRobots = headers.get('x-robots-tag');
   if (host !== new URL(DOCS_PUBLIC_ORIGIN).hostname) {
-    const robots = headers.get('x-robots-tag');
-    headers.set('x-robots-tag', robots ? `noindex, ${robots}` : 'noindex');
+    headers.set('x-robots-tag', existingRobots ? `noindex, ${existingRobots}` : 'noindex');
+  } else if (isDocsGeneratedApiEndpointPath(pathname)) {
+    const directive = 'noindex, follow';
+    headers.set('x-robots-tag', existingRobots ? `${directive}, ${existingRobots}` : directive);
   }
   const varyParts = new Set(
     (headers.get('vary') ?? '').split(',').map((part) => part.trim().toLowerCase()).filter(Boolean),
@@ -687,7 +724,9 @@ function liveTopicPage(url: URL, topic: LiveTopicPage): Promise<Response> {
     if (record === null) return null;
     const next = replaceLiveSection(html, topic.slug, topic.renderSection(record, { live: true }));
     if (next === null) return null;
-    return replaceLiveSection(next, liveHeaderSlug(topic.slug), renderLiveTopicHeader(topic, record, { live: true })) ?? next;
+    const withHeader = replaceLiveSection(next, liveHeaderSlug(topic.slug), renderLiveTopicHeader(topic, record, { live: true })) ?? next;
+    const meta = topic.liveMeta?.(record) ?? null;
+    return meta ? replaceLiveTopicHead(withHeader, meta) : withHeader;
   });
 }
 
@@ -706,7 +745,12 @@ function livePizzaIndexPage(url: URL): Promise<Response> {
       view = null;
     }
     if (view === null) return withoutExpiredPizzaIndex(html);
-    return replaceLiveSection(html, PIZZA_INDEX_SLUG, renderPizzaIndexSection(view));
+    const next = replaceLiveSection(html, PIZZA_INDEX_SLUG, renderPizzaIndexSection(view));
+    if (next === null) return null;
+    // Stamp the live level into the title/meta too; fail-open inside
+    // replaceLiveTopicHead if the built head tags do not match.
+    const meta = pizzaIndexLiveMeta(view);
+    return meta ? replaceLiveTopicHead(next, meta) : next;
   });
 }
 
@@ -741,9 +785,10 @@ function liveSituationPage(url: URL): Promise<Response> {
 async function proxyDocs(request: Request, url: URL, host: string): Promise<Response> {
   const upstreamUrl = `${DOCS_UPSTREAM_ORIGIN}${url.pathname}${url.search}`;
   const forwardHeaders = new Headers({ 'accept-encoding': 'identity' });
+  const isDocsSitemap = url.pathname === '/docs/sitemap.xml';
   for (const name of [
     'accept', 'accept-language', 'user-agent', 'content-type',
-    'if-none-match', 'if-modified-since', 'range', 'if-range',
+    ...(isDocsSitemap ? [] : ['if-none-match', 'if-modified-since', 'range', 'if-range']),
     'rsc', 'next-router-state-tree', 'next-router-prefetch', 'next-router-segment-prefetch',
     'next-url', 'next-action', 'origin',
   ]) {
@@ -774,21 +819,28 @@ async function proxyDocs(request: Request, url: URL, host: string): Promise<Resp
       options.duplex = 'half';
     }
     const upstream = await fetch(upstreamUrl, options);
-    const headers = docsResponseHeaders(upstream, host);
+    const headers = docsResponseHeaders(upstream, host, url.pathname);
     headers.delete('connection');
     headers.delete('transfer-encoding');
 
     const rewriteHtml = upstream.status === 200 && request.method === 'GET'
       && isDocsHtmlDocumentPath(url.pathname) && isDocsFullDocumentRequest(request)
       && shouldTransformDocsUpstreamHtml(url.pathname, headers.get('content-type'));
+    const rewriteSitemap = upstream.status === 200 && request.method === 'GET'
+      && url.pathname === '/docs/sitemap.xml'
+      && (headers.get('content-type') ?? '').toLowerCase().includes('xml');
 
-    if (rewriteHtml || (upstream.body && headers.has('content-encoding'))) {
+    if (rewriteHtml || rewriteSitemap || (upstream.body && headers.has('content-encoding'))) {
       // Fetch already decoded the body. Do not advertise the upstream framing
       // after decoding or rewriting the document.
       headers.delete('content-encoding');
       headers.delete('content-length');
     }
-    const body = rewriteHtml ? rewriteDocsLocaleHtml(await upstream.text(), url.pathname) : upstream.body;
+    const body = rewriteHtml
+      ? rewriteDocsLocaleHtml(await upstream.text(), url.pathname)
+      : rewriteSitemap
+        ? filterDocsSitemapXml(await upstream.text())
+        : upstream.body;
     if (rewriteHtml) headers.set('x-wm-docs-locale-seo', '1');
 
     return new Response(body, {
@@ -806,6 +858,7 @@ async function proxyDocs(request: Request, url: URL, host: string): Promise<Resp
 export const config = {
   matcher: [
     '/mcp',
+    '/mcp/claude',
     '/api/:path*',
     '/docs/:path*',
     '/((?!api(?:/|$)|mcp(?:/|$)|.*\\.[^/]+$).*)',

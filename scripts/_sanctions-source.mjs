@@ -1,3 +1,4 @@
+import { isErrored } from 'node:stream';
 import {
   CHROME_UA,
   httpRetryError,
@@ -87,8 +88,13 @@ async function fetchDirectWithRetry(url, {
       });
       clearTimeout(headerTimer);
       if (response.ok) {
-        setTimeout(() => controller.abort(timeoutError()), bodyTimeoutMs()).unref();
-        return response;
+        const bodyBudgetMs = Math.min(bodyTimeoutMs, remainingMs());
+        if (bodyBudgetMs <= 0) {
+          controller.abort(timeoutError());
+          throw controller.signal.reason;
+        }
+        const bodyTimer = setTimeout(() => controller.abort(timeoutError()), bodyBudgetMs).unref();
+        return { response, bodyTimer };
       }
       const error = httpRetryError(response, { maxRetryAfterMs: 5_000 });
       try {
@@ -164,14 +170,16 @@ async function fetchRedirectViaProxy(sourceUrl, {
 /**
  * Fetch an OFAC Advanced XML source without ever buffering its large body.
  *
- * Direct fetch follows OFAC's signed S3 redirect and returns the streaming
- * Response. If Railway's egress is rejected at the OFAC bootstrap host, the
- * proxy is used only for that small redirect response. The signed S3 URL is
+ * Direct fetch follows OFAC's signed S3 redirect. If Railway's egress is
+ * rejected at the OFAC bootstrap host, the proxy is used only for that small
+ * redirect response. The signed S3 URL is
  * host-validated, then fetched directly so the SAX consumer retains O(1)
  * response-body memory.
  *
  * `deadlineAt` (epoch ms) is the caller's wall-clock limit. Every header,
  * body, proxy and retry wait shrinks to fit it, and no new wait starts after it.
+ * Pass `consumeResponse` for SDN to parse a streaming body here and retry a
+ * failed stream once. Otherwise this returns the streaming Response.
  */
 export async function fetchOfacSourceResponse(sourceUrl, {
   fetchFn = globalThis.fetch,
@@ -181,37 +189,59 @@ export async function fetchOfacSourceResponse(sourceUrl, {
   headerTimeoutMs = OFAC_HEADER_TIMEOUT_MS,
   bodyTimeoutMs = OFAC_BODY_TIMEOUT_MS,
   deadlineAt = Infinity,
+  consumeResponse,
 } = {}) {
   const remainingMs = () => deadlineAt - Date.now();
-  const download = {
-    bodyTimeoutMs: () => Math.min(bodyTimeoutMs, Math.max(remainingMs(), OFAC_MIN_BODY_TIMEOUT_MS)),
+  const downloadOptions = {
+    bodyTimeoutMs,
     fetchFn,
     headerTimeoutMs,
     maxAttempts: OFAC_DIRECT_MAX_ATTEMPTS,
     remainingMs,
     sleepFn,
   };
-  let directError;
+  let requestUrl = sourceUrl;
+  let download;
   try {
-    return await fetchDirectWithRetry(sourceUrl, download);
+    download = await fetchDirectWithRetry(requestUrl, downloadOptions);
+  } catch (directError) {
+    if (!proxyUrl || directError?.deadlineReached) throw terminalFetchError(directError);
+    console.warn(`  OFAC direct fetch failed (${describeFetchError(directError)}); retrying redirect bootstrap via proxy`);
+
+    try {
+      requestUrl = await fetchRedirectViaProxy(sourceUrl, { proxyFetchFn, proxyUrl, remainingMs, sleepFn });
+      download = await fetchDirectWithRetry(requestUrl, downloadOptions);
+    } catch (error) {
+      // The helper owns the bounded recovery ladder. Prevent an outer replay.
+      throw terminalFetchError(error);
+    }
+  }
+  if (!consumeResponse) return download.response;
+
+  const consume = async ({ response, bodyTimer }) => {
+    try {
+      return await consumeResponse(response);
+    } finally {
+      clearTimeout(bodyTimer);
+    }
+  };
+
+  try {
+    return await consume(download);
   } catch (error) {
-    directError = error;
+    // An errored stream indicates a download failure. A parser failure can
+    // cancel the stream, but does not put it in the errored state.
+    if (!isErrored(download.response.body) || remainingMs() < headerTimeoutMs + bodyTimeoutMs) {
+      throw terminalFetchError(error);
+    }
+    console.warn(`  OFAC SDN download failed (${describeFetchError(error)}); retrying once`);
   }
 
-  if (!proxyUrl || directError?.deadlineReached) throw terminalFetchError(directError);
-  console.warn(`  OFAC direct fetch failed (${describeFetchError(directError)}); retrying redirect bootstrap via proxy`);
-
   try {
-    const signedUrl = await fetchRedirectViaProxy(sourceUrl, {
-      proxyFetchFn,
-      proxyUrl,
-      remainingMs,
-      sleepFn,
-    });
-    return await fetchDirectWithRetry(signedUrl, download);
+    // Make one fresh request on the route that returned the first body.
+    // A new HTTP failure ends this attempt without another recovery ladder.
+    return await consume(await fetchDirectWithRetry(requestUrl, { ...downloadOptions, maxAttempts: 1 }));
   } catch (error) {
-    // The helper owns the complete bounded recovery ladder. Do not let
-    // runSeed's outer withRetry replay the same direct/proxy sequence.
     throw terminalFetchError(error);
   }
 }

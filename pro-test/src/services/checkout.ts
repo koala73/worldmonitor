@@ -1,3 +1,5 @@
+import { signupIntentProps } from '../../../shared/clerk-signup-intent';
+import { withCheckoutEntry } from '../../../shared/collector-receipt';
 /**
  * Checkout service for the /pro marketing page.
  *
@@ -12,6 +14,8 @@
  * No Convex client needed — the edge endpoint handles relay.
  */
 
+import { observeCheckoutReceipts, replayDashboardCheckout } from './checkout-receipts';
+import { persistFunnelEventForReplay, replayProFunnel } from '../../../shared/pro-funnel-replay';
 import * as Sentry from '@sentry/react';
 import { viewportAnalyticsFields } from '../../../shared/analytics-viewport';
 import {
@@ -89,6 +93,7 @@ function snapshotProUpstreamResponse(resp: Response, rawBody: string): Record<st
 }
 
 import {
+  cancelledCheckoutPlan,
   parseCheckoutIntentFromSearch,
   stripCheckoutIntentFromSearch,
   buildCheckoutReturnUrl,
@@ -140,47 +145,11 @@ let checkoutInFlight = false;
  * a short poll (500ms × 60 ≈ 30s, then give up — blocked tracker).
  * Analytics must never break checkout, hence the try/catch everywhere.
  */
-const FUNNEL_QUEUE_LIMIT = 20;
+const FUNNEL_QUEUE_LIMIT = 40;
 const FUNNEL_FLUSH_INTERVAL_MS = 500;
 const FUNNEL_FLUSH_MAX_ATTEMPTS = 60;
-const pendingFunnelEvents: Array<{ event: string; data?: Record<string, unknown> }> = [];
+const pendingFunnelEvents: Array<{ entryId?: string; event: string; data?: Record<string, unknown> }> = [];
 let funnelFlushTimer: number | null = null;
-
-/**
- * Same-origin handoff for checkout-start events that would otherwise die
- * with the page (#4934 round-5): the fast signed-in/resume path continues
- * straight into doCheckout's top-level redirect to Dodo, unloading the
- * page before the flush poll ever runs. Queued checkout-start events are
- * mirrored into sessionStorage (per-tab, survives the Dodo round-trip)
- * and the dashboard replays them on the return landing — see
- * replayPendingProFunnelEvents in src/services/analytics.ts, which
- * re-validates every field against closed vocabularies before tracking.
- * Cleared here the moment a local flush delivers, so no double-replay.
- */
-const PRO_FUNNEL_PENDING_KEY = 'wm-pro-funnel-pending';
-const PRO_FUNNEL_PERSIST_LIMIT = 10;
-
-function persistFunnelEventForReplay(event: string, data?: Record<string, unknown>): void {
-  if (event !== 'checkout-start') return;
-  try {
-    const raw = window.sessionStorage.getItem(PRO_FUNNEL_PENDING_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    const items = Array.isArray(parsed) ? parsed : [];
-    items.push({ event, data });
-    while (items.length > PRO_FUNNEL_PERSIST_LIMIT) items.shift();
-    window.sessionStorage.setItem(PRO_FUNNEL_PENDING_KEY, JSON.stringify(items));
-  } catch {
-    /* storage unavailable — replay just won't be possible */
-  }
-}
-
-function clearPersistedFunnelEvents(): void {
-  try {
-    window.sessionStorage.removeItem(PRO_FUNNEL_PENDING_KEY);
-  } catch {
-    /* no-op */
-  }
-}
 
 function getUmami(): { track: (event: string, data?: Record<string, unknown>) => void } | undefined {
   try {
@@ -192,30 +161,47 @@ function getUmami(): { track: (event: string, data?: Record<string, unknown>) =>
   }
 }
 
+function optedOut(): boolean {
+  try {
+    return window.localStorage?.getItem('wm-analytics-opt-out') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function deliverStoredEvent(umami: NonNullable<ReturnType<typeof getUmami>>, event: string, data?: Record<string, unknown>, entryId?: string): void {
+  if (optedOut()) return;
+  if ((event === 'checkout-start' || event === 'checkout-handoff') && observeCheckoutReceipts(bucketProductIdForAnalytics)) {
+    data = withCheckoutEntry(data, entryId);
+  }
+  void Promise.resolve(umami.track(event, data)).catch(() => {});
+}
+
 function flushPendingFunnelEvents(): boolean {
   const umami = getUmami();
   if (!umami) return false;
   for (const item of pendingFunnelEvents.splice(0, pendingFunnelEvents.length)) {
-    try { umami.track(item.event, item.data); } catch { /* tracker threw — drop */ }
+    try {
+      deliverStoredEvent(umami, item.event, item.data, item.entryId);
+    } catch { /* Keep undelivered markers for the next boot. */ }
   }
-  // Everything queued has now reached the tracker — drop the sessionStorage
-  // mirror so the dashboard return doesn't replay a delivered event.
-  clearPersistedFunnelEvents();
   return true;
 }
 
-function trackFunnelEvent(event: string, data?: Record<string, unknown>): void {
-  if (event === 'checkout-start') data = { ...data, ...viewportAnalyticsFields() };
+function trackFunnelEvent(event: string, data?: Record<string, unknown>, entryId?: string): void {
+  if (optedOut()) return;
+  if (event === 'checkout-start' && !data?.replayed) data = { ...data, ...viewportAnalyticsFields() };
   const enrichedData = withFunnelLandingPageFamily(event, data);
   try {
     const umami = getUmami();
     if (umami) {
-      umami.track(event, enrichedData);
+      if (data?.replayed) deliverStoredEvent(umami, event, enrichedData, entryId);
+      else umami.track(event, enrichedData);
       return;
     }
     if (pendingFunnelEvents.length >= FUNNEL_QUEUE_LIMIT) pendingFunnelEvents.shift();
-    pendingFunnelEvents.push({ event, data: enrichedData });
-    persistFunnelEventForReplay(event, enrichedData);
+    entryId ??= persistFunnelEventForReplay(event, enrichedData);
+    pendingFunnelEvents.push({ event, data: enrichedData, entryId });
     if (funnelFlushTimer === null) {
       let attempts = 0;
       funnelFlushTimer = window.setInterval(() => {
@@ -466,8 +452,8 @@ async function startCheckoutInner(
     const returnUrl = buildCheckoutReturnUrl(window.location.href, productId, options);
     setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
     try {
-      if (form === 'sign-up') c.openSignUp({ forceRedirectUrl: returnUrl, signInForceRedirectUrl: returnUrl });
-      else c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl });
+      if (form === 'sign-up') c.openSignUp({ forceRedirectUrl: returnUrl, signInForceRedirectUrl: returnUrl, ...signupIntentProps('plan') });
+      else c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl, ...signupIntentProps('plan') });
     } catch (err) {
       console.error(`[checkout] Failed to open ${form}:`, err);
       trackFunnelEvent('checkout-auth-open-failed', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', form });
@@ -557,7 +543,7 @@ async function confirmDesktopAccount(
       // The callback replaces Clerk's after-sign-out navigation, which would
       // leave /pro before sign-in opens.
       setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
-      await c.signOut(() => c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl }));
+      await c.signOut(() => c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl, ...signupIntentProps('plan') }));
     } catch (err) {
       console.error('[checkout] Failed to switch account:', err);
       trackProAuthUnavailable('pro-page', 'auth_open_failed', 'desktop-account-switch');
@@ -589,6 +575,19 @@ async function checkoutAs(c: LoadedClerk, productId: string, options: ProCheckou
     : undefined);
 }
 
+// Run before the pricing cards read history. A cancellation can select a
+// plan for display only, never authorize a new checkout or a pending bypass.
+export function consumeCheckoutCancellation(): void {
+  replayProFunnel(bucketProductIdForAnalytics, trackFunnelEvent);
+  const plan = cancelledCheckoutPlan(window.location.search, fallbackTiers);
+  if (!plan) return;
+  replayDashboardCheckout(bucketProductIdForAnalytics, trackFunnelEvent);
+  window.history.replaceState({ pricingProductId: plan.productId }, '', window.location.pathname + plan.hash);
+  trackFunnelEvent('checkout-cancel-return', {
+    productId: plan.productId, providerReferrer: Boolean(safeHostedCheckoutUrl(document.referrer)),
+  });
+}
+
 export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
   const intent = parseCheckoutIntentFromSearch(window.location.search);
   if (!intent) return false;
@@ -596,7 +595,7 @@ export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
   // Strip BEFORE any await so a fast reload sees the clean URL.
   const cleanSearch = stripCheckoutIntentFromSearch(window.location.search);
   const cleanUrl = window.location.pathname + cleanSearch + window.location.hash;
-  window.history.replaceState({}, '', cleanUrl);
+  window.history.replaceState({ pricingProductId: intent.productId }, '', cleanUrl);
 
   let c: LoadedClerk;
   try {
@@ -655,6 +654,15 @@ async function doCheckout(
   if (_phase.kind === 'rate_limited') setPhase({ kind: 'idle' });
   if (checkoutInFlight) return false;
   checkoutInFlight = true;
+  // Refresh after failure and Back from Dodo both need the latest choice.
+  // Only the URL intent can start checkout, never this display hint.
+  try {
+    if (window.history.state?.pricingProductId !== productId) {
+      window.history.replaceState({ ...window.history.state, pricingProductId: productId }, '');
+    }
+  } catch {
+    // History can be unavailable in embedded browsers. Payment still works.
+  }
   let redirecting = false;
   let accountChanged = false;
   const checkoutContext = resolveCheckoutContext({
@@ -941,6 +949,9 @@ async function doCheckout(
     // "Processing…" (HAR-confirmed; see #4449/#4450). Dodo documents redirect as
     // the primary flow. The overlay Initialize/onEvent machinery above is left
     // dormant pending removal.
+    trackFunnelEvent('checkout-handoff', {
+      surface: 'pro-page', productId: bucketProductIdForAnalytics(productId), ...viewportAnalyticsFields(),
+    });
     window.location.assign(hostedCheckoutUrl);
     redirecting = true;
 

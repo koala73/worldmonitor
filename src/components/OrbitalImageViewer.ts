@@ -4,7 +4,7 @@ import type { ArchiveFailure } from '@/services/orbital/archive-result';
 import type { ImagingProfileId } from '@/services/orbital/archive-stac';
 import type { DailyMosaicRow, GeostationaryRow } from '@/services/orbital/archive-gibs';
 import type { EventAnchor, EventPair } from '@/services/orbital/event-imagery';
-import { DEFAULT_CROP_HALF_SIZE_KM } from '@/services/orbital/crop-url';
+import { DEFAULT_CROP_HALF_SIZE_KM, scaleBarKmForWidth } from '@/services/orbital/crop-url';
 import { isSceneStillProcessing } from '@/services/orbital/scene-processing';
 import { describePointCondition, type MatchedAcquisition, type OrbitalEvidence } from '@/services/orbital/match';
 import {
@@ -62,6 +62,8 @@ export interface ImageViewerSubject {
   historyEndMs?: number;
   /** The anchor time and meaning (occurrence vs report) the compare view is anchored on. */
   eventAnchor?: EventAnchor;
+  /** Optional half-width in km for large-site crops; defaults to DEFAULT_CROP_HALF_SIZE_KM (3 km). */
+  cropHalfSizeKm?: number;
 }
 
 export interface ViewerDependencies {
@@ -69,10 +71,6 @@ export interface ViewerDependencies {
   loadImage?: LoadImage;
   prefersReducedMotion?: () => boolean;
 }
-
-/** Crops this lookup builds span 6 km, so a 2 km bar is a third of the frame. */
-const CROP_WIDTH_KM = 2 * DEFAULT_CROP_HALF_SIZE_KM;
-const SCALE_BAR_KM = 2;
 
 const formatUtc = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 
@@ -361,7 +359,12 @@ export class OrbitalImageViewer {
     let result: SceneHistory;
     try {
       await afterDebugBearRequestWindow(signal);
-      result = await this.deps.searchHistory(this.subject.point, profileId, this.subject.historyEndMs ?? this.subject.nowMs, { signal });
+      result = await this.deps.searchHistory(
+        this.subject.point,
+        profileId,
+        this.subject.historyEndMs ?? this.subject.nowMs,
+        this.subject.cropHalfSizeKm !== undefined ? { signal, cropHalfSizeKm: this.subject.cropHalfSizeKm } : { signal },
+      );
     } catch {
       if (signal.aborted) return;
       // An unexpected throw would otherwise leave Compare searching forever with no retry.
@@ -466,9 +469,11 @@ export class OrbitalImageViewer {
 
   private overlays(scene: ViewerScene): DomChild[] {
     if (scene.grid !== 'north-up') return [];
+    const cropWidthKm = 2 * (this.subject.cropHalfSizeKm ?? DEFAULT_CROP_HALF_SIZE_KM);
+    const scaleBarKm = scaleBarKmForWidth(cropWidthKm);
     return [
       reticle(),
-      h('span', { className: 'oiv-scale oiv-label', style: `width: ${(SCALE_BAR_KM / CROP_WIDTH_KM) * 100}%` }, `${SCALE_BAR_KM} KM`, h('span', { className: 'oiv-scale-bar', 'aria-hidden': 'true' })),
+      h('span', { className: 'oiv-scale oiv-label', style: `width: ${(scaleBarKm / cropWidthKm) * 100}%` }, `${scaleBarKm} KM`, h('span', { className: 'oiv-scale-bar', 'aria-hidden': 'true' })),
       h('span', { className: 'oiv-north', role: 'img', 'aria-label': t('orbitalWatch.viewer.northUp') }, '▲ N'),
     ];
   }

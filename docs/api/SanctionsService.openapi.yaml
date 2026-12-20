@@ -13,7 +13,7 @@ paths:
             tags:
                 - SanctionsService
             summary: ListSanctionsPressure
-            description: ListSanctionsPressure returns OFAC SDN and Consolidated designations plus Canada SEMA entries, with country and program pressure and new additions.
+            description: ListSanctionsPressure returns OFAC SDN/Consolidated, EU FSF, UK FCDO, UN Security Council, and Canada SEMA designations with country and program pressure and new additions.
             operationId: ListSanctionsPressure
             parameters:
                 - name: max_items
@@ -48,13 +48,14 @@ paths:
                                       "newEntryCount": 1
                                 "datasetDate": "1717200000000"
                                 "entries":
-                                    - "countryCodes":
+                                    - "authorities":
                                         - "US"
+                                      "countryCodes":
+                                          - "US"
                                       "countryNames":
                                           - "US"
                                       "effectiveAt": "1717200000000"
                                       "entityType": "SANCTIONS_ENTITY_TYPE_ENTITY"
-                                      "id": "example-id"
                             schema:
                                 $ref: '#/components/schemas/ListSanctionsPressureResponse'
                 "400":
@@ -146,9 +147,10 @@ paths:
                 - SanctionsService
             summary: LookupSanctionEntity
             description: |-
-                LookupSanctionEntity screens the seeded OFAC SDN, OFAC Consolidated, Canada SEMA and US
-                 Consolidated Screening List export-control lists by name, up to 10 retained aliases per
-                 entity, or an exact IMO identifier.
+                LookupSanctionEntity screens the seeded OFAC SDN, OFAC Consolidated, EU FSF, UK FCDO, UN
+                 Security Council, Canada SEMA, and US Consolidated Screening List export-control lists by
+                 name, up to 10 retained aliases per entity, or an exact IMO identifier, with optional
+                 authority filtering (US, EU, UK, UN, CA).
             operationId: LookupSanctionEntity
             parameters:
                 - name: q
@@ -166,6 +168,13 @@ paths:
                   schema:
                     type: integer
                     format: int32
+                - name: authority
+                  in: query
+                  description: Optional issuing authority filter (US, EU, UK, UN, CA).
+                  required: false
+                  example: "US"
+                  schema:
+                    type: string
                 - name: jmespath
                   in: query
                   description: |-
@@ -181,13 +190,13 @@ paths:
                         application/json:
                             example:
                                 "results":
-                                    - "countryCodes":
+                                    - "authorities":
                                         - "US"
+                                      "countryCodes":
+                                          - "US"
                                       "entityType": "all"
                                       "id": "example-id"
                                       "name": "WorldMonitor Analyst"
-                                      "programs":
-                                          - "example"
                                 "source": "example"
                                 "total": 1
                             schema:
@@ -535,6 +544,14 @@ components:
                     type: array
                     items:
                         type: string
+                authorities:
+                    type: array
+                    items:
+                        type: string
+                        examples:
+                            - US
+                        description: Issuing authorities derived from source_lists (US, EU, UK, UN, CA).
+                        example: US
             description: SanctionsEntry is a normalized OFAC sanctions designation.
         CountrySanctionsPressure:
             type: object
@@ -621,7 +638,13 @@ components:
                     type: integer
                     format: int32
                     description: Maximum number of matching sanctioned entities to return.
-            description: LookupSanctionEntityRequest screens the seeded OFAC SDN, OFAC Consolidated, Canada SEMA and US CSL index.
+                authority:
+                    type: string
+                    examples:
+                        - US
+                    description: Optional issuing authority filter (US, EU, UK, UN, CA).
+                    example: US
+            description: LookupSanctionEntityRequest screens the seeded OFAC, EU FSF, UK FCDO, UN SC, Canada SEMA and US CSL/restricted-party index.
         LookupSanctionEntityResponse:
             type: object
             properties:
@@ -657,4 +680,18 @@ components:
                     type: array
                     items:
                         type: string
+                sourceLists:
+                    type: array
+                    items:
+                        type: string
+                        examples:
+                            - SDN
+                        example: SDN
+                authorities:
+                    type: array
+                    items:
+                        type: string
+                        examples:
+                            - US
+                        example: US
             description: SanctionEntityMatch is a compact entity match from the lookup index.

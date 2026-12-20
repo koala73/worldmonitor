@@ -406,6 +406,7 @@ MCP 参考文档在 [MCP 概览](/zh/mcp-overview#api-覆盖) 中渲染当前的
 - 每个 RPC 对一个文件：`list_earthquakes.proto`、`get_earthquake_details.proto`
 - 服务定义：`service.proto`
 - 文件名和字段名使用 `snake_case`
+- `(sebuf.http.query)` 参数使用 `snake_case` 名称，例如 `country_code`。由于较早的路由使用驼峰名称，网关把 `countryCode` 和 `country_code` 视为彼此的别名。
 
 ### 时间字段
 

@@ -17,7 +17,7 @@
 // @ts-expect-error — JS module, no declaration file
 import { isDisallowedOrigin } from '../../api/_cors.js';
 
-export type ChannelOAuthProvider = 'slack' | 'discord';
+export type ChannelOAuthProvider = 'slack' | 'discord' | 'notion';
 
 export interface ChannelOAuthState {
   userId: string;
@@ -94,7 +94,7 @@ export function parseChannelOAuthState(raw: string | null): ChannelOAuthState | 
   if (typeof userId !== 'string' || !userId) return null;
   if (typeof bindHash !== 'string' || !/^[0-9a-f]{64}$/.test(bindHash)) return null;
   if (typeof openerOrigin !== 'string' || !/^https?:\/\/[^/]+$/.test(openerOrigin)) return null;
-  if (cookieName !== undefined && (typeof cookieName !== 'string' || !/^__Secure-wm_(slack|discord)_oauth_[a-f0-9-]{36}$/.test(cookieName))) return null;
+  if (cookieName !== undefined && (typeof cookieName !== 'string' || !/^__Secure-wm_(slack|discord|notion)_oauth_[a-f0-9-]{36}$/.test(cookieName))) return null;
   return { userId, bindHash, openerOrigin, ...(typeof cookieName === 'string' ? { cookieName } : {}) };
 }
 

@@ -58,10 +58,18 @@ export declare function readExistsFlags(
   keys: readonly string[],
 ): Map<string, boolean>;
 
+export declare function redisPipelineStrict(
+  commands: Array<Array<string | number>>,
+  timeoutMs?: number,
+  raw?: boolean,
+  options?: { atomic?: boolean },
+): Promise<Array<{ result?: unknown; error?: unknown }>>;
+
 export declare function redisPipeline(
   commands: Array<Array<string | number>>,
   timeoutMs?: number,
   raw?: boolean,
+  options?: { atomic?: boolean },
 ): Promise<Array<{ result?: unknown; error?: unknown }> | null>;
 
 export declare function setCachedData(

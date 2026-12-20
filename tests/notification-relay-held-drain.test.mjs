@@ -18,10 +18,25 @@ process.env.UPSTASH_REDIS_REST_TOKEN ??= 'stub-token';
 process.env.CONVEX_URL ??= 'https://stub.convex.cloud';
 process.env.CONVEX_NOTIFICATION_RELAY_SECRET ??= 'stub-secret';
 process.env.TELEGRAM_BOT_TOKEN ??= 'stub-bot-token';
+process.env.RESEND_API_KEY ??= 're_stub_key';
 
+const resendSent = [];
 const originalLoad = Module._load;
 Module._load = function patchedLoad(request, parent, ...rest) {
-  if (request === 'resend') return { Resend: class {} };
+  if (request === 'resend') {
+    return {
+      Resend: class {
+        constructor() {
+          this.emails = {
+            send: async (msg) => {
+              resendSent.push(msg);
+              return { data: { id: `email-${resendSent.length}` }, error: null };
+            },
+          };
+        }
+      },
+    };
+  }
   if (request === 'convex/browser') return { ConvexHttpClient: class { async query() {} } };
   return originalLoad.call(this, request, parent, ...rest);
 };
@@ -341,5 +356,108 @@ describe('removing delivered held alerts', () => {
     await drain(held, { onTelegramSend: (n, list) => { if (n === 1) list.push(late); }, removals });
     assert.deepEqual(removals.map((r) => r.length), [50, 50]);
     assert.deepEqual(held, [late]);
+  });
+});
+
+describe('free-tier horizontal beat gate — live delivery & quiet-hours drain (#6)', () => {
+  const cyberCritical = {
+    eventType: 'cyber_threat',
+    severity: 'critical',
+    payload: {
+      countryCode: 'DE',
+      title: 'Ransomware disrupts German grid operator',
+      summary: 'Critical infrastructure outage confirmed.',
+    },
+  };
+
+  function stubBeatRelayFetch({ followedBeats, heldQueue, sentEmails }) {
+    globalThis.fetch = async (url, init) => {
+      const parsed = new URL(String(url));
+      const path = parsed.pathname;
+      const body = typeof init?.body === 'string' ? safeJson(init.body) : null;
+      if (path.includes('/relay/enabled-rules')) {
+        return {
+          ok: true,
+          json: async () => [{
+            userId: 'user-free-beat',
+            digestMode: 'realtime',
+            eventTypes: [],
+            sensitivity: 'critical',
+            channels: ['email'],
+            countries: [],
+            followedBeats,
+            variant: 'full',
+            quietHoursEnabled: false,
+          }],
+        };
+      }
+      if (path.includes('/relay/channels')) {
+        return {
+          ok: true,
+          json: async () => [{ channelType: 'email', verified: true, emailOwnership: 'verified_account', email: 'free@example.com' }],
+        };
+      }
+      if (path.includes('/relay/entitlement')) {
+        return { ok: true, json: async () => ({ tier: 0 }) };
+      }
+      if (path.startsWith('/SET/')) return { ok: true, json: async () => ({ result: 'OK' }) };
+      if (path.startsWith('/SMEMBERS/')) return { ok: true, json: async () => ({ result: [] }) };
+      if (path.startsWith('/GET/')) return { ok: true, json: async () => ({ result: null }) };
+      if (path.startsWith('/LLEN/')) return { ok: true, json: async () => ({ result: heldQueue.length }) };
+      if (path.startsWith('/LRANGE/')) return { ok: true, json: async () => ({ result: [...heldQueue] }) };
+      if (path.endsWith('/pipeline') && Array.isArray(body)) {
+        for (const cmd of body) {
+          if (cmd[0] === 'LREM') {
+            const idx = heldQueue.indexOf(cmd[3]);
+            if (idx >= 0) heldQueue.splice(idx, 1);
+          }
+        }
+        return { ok: true, json: async () => body.map(() => ({ result: 1 })) };
+      }
+      if (parsed.hostname === 'api.resend.com') {
+        sentEmails.push(body);
+        return { ok: true, status: 200, json: async () => ({ id: 'email-1' }) };
+      }
+      return { ok: true, json: async () => ({ result: null }) };
+    };
+  }
+
+  it('delivers a critical beat-matched alert to a free user with countries=[] and 1 followed beat, and clamps a 2nd beat on downgrade', async () => {
+    const prevKey = process.env.RESEND_API_KEY;
+    process.env.RESEND_API_KEY = 're_stub_key';
+    const silence = [console.log, console.warn, console.error];
+    console.log = console.warn = console.error = () => {};
+    try {
+      // 1. Free user with countries=[] and followedBeats=['cyber'] receives the alert
+      resendSent.length = 0;
+      stubBeatRelayFetch({ followedBeats: ['cyber'], heldQueue: [], sentEmails: resendSent });
+      await relay.processEvent(cyberCritical);
+      assert.equal(resendSent.length, 1, 'free user with 1 matching beat and no countries must receive critical alert');
+
+      // 2. Downgraded free user with followedBeats=['energy', 'cyber'] is clamped to first beat ('energy')
+      resendSent.length = 0;
+      stubBeatRelayFetch({ followedBeats: ['energy', 'cyber'], heldQueue: [], sentEmails: resendSent });
+      await relay.processEvent(cyberCritical);
+      assert.equal(resendSent.length, 0, 'free user must be clamped to first beat only');
+
+      // 3. Quiet-hours drain admits the held beat-matched alert for ['cyber'] and holds back for clamped ['energy', 'cyber']
+      const heldAllowed = [JSON.stringify(cyberCritical)];
+      resendSent.length = 0;
+      stubBeatRelayFetch({ followedBeats: ['cyber'], heldQueue: heldAllowed, sentEmails: resendSent });
+      await relay.processEvent({ eventType: 'flush_quiet_held', userId: 'user-free-beat', variant: 'full' });
+      assert.equal(resendSent.length, 1, 'quiet-hours drain must deliver held alert for free user matching 1st beat');
+      assert.equal(heldAllowed.length, 0);
+
+      const heldClamped = [JSON.stringify(cyberCritical)];
+      resendSent.length = 0;
+      stubBeatRelayFetch({ followedBeats: ['energy', 'cyber'], heldQueue: heldClamped, sentEmails: resendSent });
+      await relay.processEvent({ eventType: 'flush_quiet_held', userId: 'user-free-beat', variant: 'full' });
+      assert.equal(resendSent.length, 0, 'quiet-hours drain must clamp free user to 1st beat');
+      assert.equal(heldClamped.length, 1, 'clamped held alert stays held rather than delivered');
+    } finally {
+      [console.log, console.warn, console.error] = silence;
+      if (prevKey === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = prevKey;
+    }
   });
 });

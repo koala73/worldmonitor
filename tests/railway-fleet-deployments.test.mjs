@@ -167,7 +167,7 @@ describe('immutable native-autodeploy fleet', () => {
     source: { repo, image: null },
   });
 
-  it('ships the 95-service fleet including the provisioned media framing seeder', () => {
+  it('ships the 96-service fleet including the provisioned IODA connectivity seeder', () => {
     // 84 -> 85: seed-live-video-resolved (service 11581ac4, cron 0 */6 * * *)
     // was provisioned after #8596 merged. 85 -> 86: verification-desk
     // (service 1f732679, always-on, desk.worldmonitor.app) enrolled by #9083.
@@ -185,7 +185,9 @@ describe('immutable native-autodeploy fleet', () => {
     // seed-investigations (service 7f20f833, cron */30 * * * *) was
     // provisioned in shadow mode after #11557 merged. 94 -> 95:
     // seed-media-framing (service e4e23fc3, cron */30 * * * *) was
-    // provisioned after #11534 merged (#11384).
+    // provisioned after #11534 merged (#11384). 95 -> 96:
+    // seed-ioda-connectivity (service 9e2f61e7, cron */30 * * * *) was
+    // provisioned once Georgia Tech granted commercial use (#12367).
     // The roster is not a baseline to be
     // quieted — every mismatch is red — but it must list every repo-backed
     // service, or a service whose GitHub source detaches vanishes before
@@ -195,9 +197,9 @@ describe('immutable native-autodeploy fleet', () => {
     // NOTE: acceptedHead/acceptedRunId still name the pre-provisioning run; a
     // fresh reconciliation should re-stamp them.
     const fleet = readExpectedRepositoryFleet();
-    assert.equal(fleet.length, 95);
-    assert.equal(new Set(fleet.map((service) => service.id)).size, 95);
-    assert.equal(new Set(fleet.map((service) => service.name)).size, 95);
+    assert.equal(fleet.length, 96);
+    assert.equal(new Set(fleet.map((service) => service.id)).size, 96);
+    assert.equal(new Set(fleet.map((service) => service.name)).size, 96);
     assert.deepEqual(
       fleet.map((service) => service.name),
       [...fleet.map((service) => service.name)].sort(),

@@ -728,6 +728,18 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
           "digestLang": "uk"
         },
         {
+          "name": "UNIAN",
+          "url": "https://rss.unian.net/site/news_ukr.rss",
+          "lang": "uk",
+          "digestLang": "uk"
+        },
+        {
+          "name": "BBC Ukrainian",
+          "url": "https://feeds.bbci.co.uk/ukrainian/rss.xml",
+          "lang": "uk",
+          "digestLang": "uk"
+        },
+        {
           "name": "Moscow Times",
           "url": "https://www.themoscowtimes.com/rss/news"
         },
@@ -1714,6 +1726,64 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
           "url": "https://information.tv5monde.com/rss.xml",
           "lang": "fr",
           "fetchInAllLanguages": true
+        },
+        {
+          "name": "CERT-FR",
+          "url": "https://www.cert.cyber.gouv.fr/feed/",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "EU Civil Protection",
+          "url": "https://civil-protection-humanitarian-aid.ec.europa.eu/node/2/rss_en"
+        },
+        {
+          "name": "ICI (France Bleu)",
+          "url": "https://www.ici.fr/rss/a-la-une.xml",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Ouest-France",
+          "url": "https://www.ouest-france.fr/rss/une",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Sud Ouest",
+          "url": "https://www.sudouest.fr/essentiel/rss.xml",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "La Dépêche du Midi",
+          "url": "https://www.ladepeche.fr/rss.xml",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Le Progrès",
+          "url": "https://www.leprogres.fr/rss",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Dernières Nouvelles d'Alsace",
+          "url": "https://www.dna.fr/rss",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Nice-Matin",
+          "url": "https://www.nicematin.com/rss",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "BFMTV Police-Justice",
+          "url": "https://www.bfmtv.com/rss/police-justice/",
+          "lang": "fr",
+          "digestLang": "fr"
         }
       ],
       "middleeast": [
@@ -2282,7 +2352,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "ArXiv AI",
-          "url": "https://export.arxiv.org/rss/cs.AI"
+          "url": "https://rss.arxiv.org/rss/cs.AI"
         }
       ],
       "finance": [
@@ -5655,11 +5725,11 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "ArXiv AI",
-          "url": "https://export.arxiv.org/rss/cs.AI"
+          "url": "https://rss.arxiv.org/rss/cs.AI"
         },
         {
           "name": "ArXiv ML",
-          "url": "https://export.arxiv.org/rss/cs.LG"
+          "url": "https://rss.arxiv.org/rss/cs.LG"
         },
         {
           "name": "AI Weekly",
@@ -5982,6 +6052,26 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         {
           "name": "Schneier",
           "url": "https://www.schneier.com/feed/"
+        },
+        {
+          "name": "DataBreaches.net",
+          "url": "https://databreaches.net/feed/"
+        },
+        {
+          "name": "The Record",
+          "url": "https://therecord.media/feed"
+        },
+        {
+          "name": "BleepingComputer",
+          "url": "https://www.bleepingcomputer.com/feed/"
+        },
+        {
+          "name": "ACSC Alerts",
+          "url": "https://www.cyber.gov.au/rss/alerts"
+        },
+        {
+          "name": "ACSC Advisories",
+          "url": "https://www.cyber.gov.au/rss/advisories"
         }
       ],
       "policy": [

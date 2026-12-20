@@ -6,7 +6,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/maritime/v1/service_server';
 
 import { CHROME_UA } from '../../../_shared/constants';
-import { fetchNgaBroadcastWarnings } from '../../../_shared/nga-broadcast-warnings';
+import { fetchNgaBroadcastWarnings, ngaWarningSetTtlSeconds } from '../../../_shared/nga-broadcast-warnings';
 import { cachedFetchJson } from '../../../_shared/redis';
 
 const REDIS_CACHE_KEY = 'maritime:navwarnings:v3';
@@ -34,12 +34,12 @@ function parseNgaDate(dateStr: unknown): number {
   return Date.UTC(year, month, day, hours, minutes);
 }
 
-async function fetchNgaWarnings(): Promise<NavigationalWarning[] | null> {
+async function fetchNgaWarnings(): Promise<{ warnings: NavigationalWarning[]; ttlSeconds: number } | null> {
   try {
-    const rawWarnings = await fetchNgaBroadcastWarnings({ userAgent: CHROME_UA, timeoutMs: 15000 });
-    if (rawWarnings === null) return null;
+    const set = await fetchNgaBroadcastWarnings({ userAgent: CHROME_UA, timeoutMs: 15000 });
+    if (set === null) return null;
 
-    return rawWarnings.map((w): NavigationalWarning => ({
+    const warnings = set.warnings.map((w): NavigationalWarning => ({
       id: `${w.navArea || ''}-${w.msgYear || ''}-${w.msgNumber || ''}`,
       title: `NAVAREA ${w.navArea || ''} ${w.msgNumber || ''}/${w.msgYear || ''}`,
       text: w.text || '',
@@ -49,7 +49,7 @@ async function fetchNgaWarnings(): Promise<NavigationalWarning[] | null> {
       expiresAt: 0,
       authority: w.authority || '',
     }));
-
+    return { warnings, ttlSeconds: ngaWarningSetTtlSeconds(set, REDIS_CACHE_TTL) };
   } catch {
     return null;
   }
@@ -64,11 +64,12 @@ export async function listNavigationalWarnings(
   req: ListNavigationalWarningsRequest,
 ): Promise<ListNavigationalWarningsResponse> {
   try {
-    const result = await cachedFetchJson<ListNavigationalWarningsResponse>(REDIS_CACHE_KEY, REDIS_CACHE_TTL, async () => {
-      const warnings = await fetchNgaWarnings();
-      return warnings === null
-        ? null
-        : { warnings, pagination: undefined, dataAvailable: true };
+    let ttlSeconds = REDIS_CACHE_TTL;
+    const result = await cachedFetchJson<ListNavigationalWarningsResponse>(REDIS_CACHE_KEY, () => ttlSeconds, async () => {
+      const fetched = await fetchNgaWarnings();
+      if (fetched === null) return null;
+      ttlSeconds = fetched.ttlSeconds;
+      return { warnings: fetched.warnings, pagination: undefined, dataAvailable: true };
     });
     if (!result) return { warnings: [], pagination: undefined, dataAvailable: false };
     const area = (req.area || '').toLowerCase();

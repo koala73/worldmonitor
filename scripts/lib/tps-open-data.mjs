@@ -497,12 +497,13 @@ async function fetchTpsJson(url, {
   label,
   isAllowedUrl,
   form = null,
+  attempt = 0,
 }) {
   if (!isAllowedUrl(url)) throw new TpsOpenDataError(`host_not_allowlisted:${label}`);
-  return withSourceRequestDiagnostics({ source: 'tps', stage: label }, async observe => {
-    let resp;
+  return withSourceRequestDiagnostics({ source: 'tps', stage: label, attempt }, async observe => {
+    const signal = AbortSignal.timeout(timeoutMs);
     try {
-      resp = await fetchImpl(url, {
+      const resp = await fetchImpl(url, {
         method: form ? 'POST' : 'GET',
         headers: {
           Accept: 'application/json',
@@ -510,24 +511,37 @@ async function fetchTpsJson(url, {
           ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
         },
         ...(form ? { body: form.toString() } : {}),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
         redirect: 'error',
       });
+      observe(resp);
+      if (!resp.ok) throw new TpsOpenDataError(`http_${resp.status}:${label}`, { status: resp.status });
+      return await readLimitedJson(resp, maxBytes, label);
     } catch (err) {
+      if (err instanceof TpsOpenDataError) throw err;
       const message = `${err?.message || err}`;
-      if (err?.name === 'TimeoutError' || /timeout|aborted/i.test(message)) {
+      if (signal.aborted || err?.name === 'TimeoutError' || /timeout|aborted/i.test(message)) {
         throw new TpsOpenDataError(`timeout:${label}`, { cause: err });
       }
       throw new TpsOpenDataError(`fetch_failed:${label}`, { cause: err });
     }
-    observe(resp);
-    if (!resp.ok) throw new TpsOpenDataError(`http_${resp.status}:${label}`, { status: resp.status });
-    return readLimitedJson(resp, maxBytes, label);
   });
 }
 
-function fetchArcGisJson(url, options) {
-  return fetchTpsJson(url, { ...options, isAllowedUrl: isAllowedTpsHost });
+async function fetchArcGisJson(url, options) {
+  // ArcGIS can stall before headers or mid-body. Retry that read only, including
+  // read-only query POSTs, so a late stall never restarts the frozen ID walk.
+  // Metadata, newest date, IDs and three pages fit the 140s bundle fetch budget
+  // even if each needs both 10s attempts. Respect smaller caller budgets.
+  const timeoutMs = Math.min(10_000, Math.ceil(options.timeoutMs / 2));
+  const request = { ...options, timeoutMs, isAllowedUrl: isAllowedTpsHost };
+  try {
+    return await fetchTpsJson(url, request);
+  } catch (error) {
+    const retryMs = Math.min(timeoutMs, options.timeoutMs - timeoutMs);
+    if (retryMs <= 0 || error?.reason !== `timeout:${options.label}`) throw error;
+    return fetchTpsJson(url, { ...request, timeoutMs: retryMs, attempt: 1 });
+  }
 }
 
 function featureObjectId(feature, objectIdField) {

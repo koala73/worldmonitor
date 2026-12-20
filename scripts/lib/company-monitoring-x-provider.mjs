@@ -27,7 +27,10 @@ const DEFAULT_MAX_RESPONSE_BYTES = 512 * 1024;
 const DEFAULT_MAX_REDIRECTS = 3;
 const DEFAULT_IDENTITY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_X_REQUESTS_PER_LEASE = 100;
-export const COMPANY_MONITORING_LEASE_FINALIZATION_RESERVE_MS = 20_000;
+// The last X call can be followed by two settlement attempts in x-post-budget.cjs,
+// each bounded by the 10-second Redis timeout, before Convex finalization starts.
+export const COMPANY_MONITORING_SETTLEMENT_WAIT_MS = 2 * 10_000;
+export const COMPANY_MONITORING_LEASE_FINALIZATION_RESERVE_MS = 20_000 + COMPANY_MONITORING_SETTLEMENT_WAIT_MS;
 export const MAX_COMPANY_MONITORING_X_RETURNED_POSTS = 95;
 // X recent search rejects max_results below 10, so the discovery loop cannot run
 // at all under this many remaining Posts. Reconciliation sizing must leave it.
@@ -846,6 +849,8 @@ export function createXRecentSearchExecutor(options = {}) {
       if (!Number.isSafeInteger(requestedPosts) || requestedPosts < 1 || requestedPosts > remainingReturnedPosts) {
         throw new XProviderPartialError('Company Monitoring X Post limit reached');
       }
+      // Admission waits on Redis too, so do not start it inside the lease reserve.
+      remainingCallTimeoutMs();
       remainingReturnedPosts -= requestedPosts;
       let outcome;
       try {

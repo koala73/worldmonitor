@@ -3,8 +3,12 @@ import { LIFECYCLE_STAGES, type LifecycleStage } from "../../lifecycle/copy";
 import { isLifecycleSendingEnabled } from "../../lifecycle/enrollment";
 import {
   type CohortMetrics,
+  computeReturnLift,
+  LIFECYCLE_SIGNUP_WINDOWS,
   type LifecycleExperimentReadout,
   MIN_ZTEST_PER_COHORT,
+  type ReturnLiftStats,
+  type SignupWindowMetrics,
   WIND_DOWN_FINAL_READOUT_GRACE_MS,
 } from "../../lifecycle/readout";
 import { fetchLifecycleCohortMetrics, type LifecycleQueryRunner } from "../adapters/convexTable";
@@ -43,9 +47,65 @@ function cohortCell(count: number, denom: number): string {
   return `${count.toLocaleString("en-US")} (${fmtPct(count, denom)})`;
 }
 
+function ratioCell(count: number, denom: number): string {
+  return `${count.toLocaleString("en-US")}/${denom.toLocaleString("en-US")} (${fmtPct(count, denom)})`;
+}
+
+function fmtUtcMinute(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+}
+
+function returnReadText(label: string, lift: ReturnLiftStats): string {
+  if (lift.treatmentMature < MIN_ZTEST_PER_COHORT || lift.holdoutMature < MIN_ZTEST_PER_COHORT) {
+    return `${label}: too early (n=${lift.treatmentMature} vs ${lift.holdoutMature}, need ${MIN_ZTEST_PER_COHORT} per arm).`;
+  }
+  return `${label}: ${fmtSignedPp(lift.diffPp)}, p=${fmtPValue(lift.pValue)}.`;
+}
+
+/** One treatment-vs-holdout table per sign-up window that has accounts. */
+function signupWindowSlots(treatment: CohortMetrics, holdout: CohortMetrics): DetailSlot[] {
+  return LIFECYCLE_SIGNUP_WINDOWS.flatMap((window, idx): DetailSlot[] => {
+    const t = treatment.signupWindows[idx]!;
+    const h = holdout.signupWindows[idx]!;
+    if (t.enrolled + h.enrolled === 0) return [];
+    const next = LIFECYCLE_SIGNUP_WINDOWS[idx + 1];
+    const signedUp = next
+      ? `Signed up ${fmtUtcMinute(window.startsAt)} to ${fmtUtcMinute(next.startsAt)} UTC.`
+      : `Signed up since ${fmtUtcMinute(window.startsAt)} UTC.`;
+    const day2 = computeReturnLift(
+      { returned: t.returnedDay2, mature: t.matureDay2 },
+      { returned: h.returnedDay2, mature: h.matureDay2 },
+    );
+    const day8 = computeReturnLift(
+      { returned: t.returnedDay8, mature: t.matureDay8 },
+      { returned: h.returnedDay8, mature: h.matureDay8 },
+    );
+    const row = (label: string, cell: (m: SignupWindowMetrics) => string) => [label, cell(t), cell(h)];
+    return [
+      {
+        kind: "table",
+        title: `Sign-up window ${idx + 1} (#${window.pr}): ${window.label}`,
+        headers: ["Signed up in this window", "Treatment", "Holdout"],
+        rows: [
+          row("Enrolled", (m) => m.enrolled.toLocaleString("en-US")),
+          row("D0 shown", (m) => cohortCell(m.d0Shown, m.enrolled)),
+          row("Followed country", (m) => cohortCell(m.followedCountry, m.enrolled)),
+          row("Started trial", (m) => cohortCell(m.trialStarted, m.enrolled)),
+          row("Active paid", (m) => cohortCell(m.paid, m.enrolled)),
+          row("  ↳ Paid direct (no trial)", (m) => ratioCell(m.paidWithoutTrial, m.enrolled - m.trialStarted)),
+          row("  ↳ Started trial → paid", (m) => ratioCell(m.paidWithTrial, m.trialStarted)),
+          row("Day 2+ return", (m) => ratioCell(m.returnedDay2, m.matureDay2)),
+          row("Day 8+ return", (m) => ratioCell(m.returnedDay8, m.matureDay8)),
+        ],
+        note: `${signedUp} ${returnReadText("Day 2+ return", day2)} ${returnReadText("Day 8+ return", day8)}`,
+      },
+    ];
+  });
+}
+
 export function evaluateLifecycleReadout(
   result: AdapterResult<LifecycleExperimentReadout>,
-  opts: { period: string; now: number; latestEnrolledAt?: number | null },
+  opts: { period: string; now: number; latestEnrolledAt?: number | null; alertedHoldoutLeakAt?: number },
 ): SpecEvaluation {
   if (result.error || !result.value) {
     const errMsg = result.error?.message ?? "convex-table adapter failed";
@@ -62,7 +122,7 @@ export function evaluateLifecycleReadout(
       primaryValue: "n/a",
       primaryNumeric: null,
       vsPassKill: "source error (convex-table)",
-      windowProgress: "weekly A/B",
+      windowProgress: "ongoing A/B",
       guardrails: [
         {
           id: "source_error",
@@ -129,9 +189,10 @@ export function evaluateLifecycleReadout(
   ];
 
   const immediateAlerts: ImmediateAlertTrigger[] = [];
-  if (holdoutLeak) {
+  if (holdoutLeak && holdout.holdoutLeakLatestAt >= (opts.alertedHoldoutLeakAt ?? 0)) {
     immediateAlerts.push({
-      eventKey: "holdout_leak",
+      eventKey: `holdout_leak_${holdout.holdoutLeakLatestAt}`,
+      dedupeScope: "event",
       label: "Holdout leak detected",
       subjectDetail: `Lifecycle experiment: ${holdout.holdoutLeakSent} holdout email(s) sent`,
       summary: `${holdout.holdoutLeakSent} lifecycle email(s) were sent to holdout-cohort accounts, violating 80/20 A/B isolation.`,
@@ -235,9 +296,17 @@ export function evaluateLifecycleReadout(
       ],
     });
   }
-  if (r.truncated || highBounce) {
+  const unclassifiedPaymentTiming =
+    (treatment.paidTimingUnclassified ?? 0) + (holdout.paidTimingUnclassified ?? 0);
+  const hasPaymentTimingGap = Boolean(r.paymentTimingTruncated) || unclassifiedPaymentTiming > 0;
+  if (r.truncated || hasPaymentTimingGap || highBounce) {
     const lines: string[] = [];
     if (r.truncated) lines.push("Pagination cap reached; counts below are lower bounds.");
+    if (hasPaymentTimingGap) {
+      lines.push(
+        `Payment event history cap reached for ${unclassifiedPaymentTiming} account(s); trial-to-paid timing is left unclassified for incomplete histories.`,
+      );
+    }
     if (highBounce) {
       lines.push(
         `Bounce/complaint rate is ${fmtPct(treatment.bouncedOrComplained, treatment.enrolled)} (${treatment.bouncedOrComplained}/${treatment.enrolled}).`,
@@ -246,6 +315,7 @@ export function evaluateLifecycleReadout(
     detailSlots.push({ kind: "alert_card", label: "Experiment caveats", severity: "amber", lines });
   }
 
+  const windowSlots = signupWindowSlots(treatment, holdout);
   detailSlots.push({
     kind: "facts",
     title: "Return lift comparison",
@@ -260,32 +330,57 @@ export function evaluateLifecycleReadout(
         value: `Treatment ${d2.treatmentReturned}/${d2.treatmentMature} (${fmtPct(d2.treatmentReturned, d2.treatmentMature)}) vs Holdout ${d2.holdoutReturned}/${d2.holdoutMature} (${fmtPct(d2.holdoutReturned, d2.holdoutMature)}) · ${fmtSignedPp(d2.diffPp)} · p=${fmtPValue(d2.pValue)}`,
       },
     ],
+    note:
+      windowSlots.length > 1
+        ? `This headline pools ${windowSlots.length} different treatments. The sign-up windows below compare treatment with holdout inside each one.`
+        : undefined,
   });
 
-  const funnelRows: Array<[string, keyof CohortMetrics]> = [
-    ["Enrolled", "enrolled"],
-    ["Verified", "verified"],
-    ["D0 shown", "d0Shown"],
-    ["Followed country", "followedCountry"],
-    ["Started trial", "trialStarted"],
-    ["Active paid", "paid"],
-    ["Unsubscribed", "unsubscribed"],
-    ["Bounced / complained", "bouncedOrComplained"],
+  detailSlots.push(...windowSlots);
+  if (windowSlots.length > 1) {
+    detailSlots.push({
+      kind: "note",
+      title: "Reading the sign-up windows",
+      lines: [
+        "Accounts are grouped by sign-up time, and counts are as of now, so newer windows have had less time to act, pay or return.",
+        "Since #12506 the S1 email offers the trial, so accounts from an earlier window that reached 48 h after that deploy could also start one.",
+        "The pass and kill lines apply to the pooled headline only. A window's p-value is one of several looks, so read it as a hint.",
+      ],
+    });
+  }
+
+  const treatmentNoTrial = Math.max(0, treatment.enrolled - treatment.trialStarted);
+  const holdoutNoTrial = Math.max(0, holdout.enrolled - holdout.trialStarted);
+  const cohortTableRows: string[][] = [
+    ["Enrolled", treatment.enrolled.toLocaleString("en-US"), holdout.enrolled.toLocaleString("en-US")],
+    ["Verified", cohortCell(treatment.verified, treatment.enrolled), cohortCell(holdout.verified, holdout.enrolled)],
+    ["D0 shown", cohortCell(treatment.d0Shown, treatment.enrolled), cohortCell(holdout.d0Shown, holdout.enrolled)],
+    ["Followed country", cohortCell(treatment.followedCountry, treatment.enrolled), cohortCell(holdout.followedCountry, holdout.enrolled)],
+    ["Started trial", cohortCell(treatment.trialStarted, treatment.enrolled), cohortCell(holdout.trialStarted, holdout.enrolled)],
+    ["Active paid", cohortCell(treatment.paid, treatment.enrolled), cohortCell(holdout.paid, holdout.enrolled)],
+    ["  ↳ Paid direct (no trial)", ratioCell(treatment.paidWithoutTrial, treatmentNoTrial), ratioCell(holdout.paidWithoutTrial, holdoutNoTrial)],
+    ["  ↳ Started trial → paid", ratioCell(treatment.paidWithTrial, treatment.trialStarted), ratioCell(holdout.paidWithTrial, holdout.trialStarted)],
+    ["  ↳ Trial → paid [0, 2h)", ratioCell(treatment.paidWithTrialWithin2h, treatment.trialStarted), ratioCell(holdout.paidWithTrialWithin2h, holdout.trialStarted)],
+    ["  ↳ Trial → paid [2h, expiry)", ratioCell(treatment.paidWithTrialBeforeExpiry, treatment.trialStarted), ratioCell(holdout.paidWithTrialBeforeExpiry, holdout.trialStarted)],
+    ["  ↳ Expired trial → paid (>= expiry)", ratioCell(treatment.paidAfterTrialExpired, treatment.trialExpired), ratioCell(holdout.paidAfterTrialExpired, holdout.trialExpired)],
+    ...(unclassifiedPaymentTiming > 0
+      ? [
+          [
+            "  ↳ Trial → paid (timing unclassified)",
+            ratioCell(treatment.paidTimingUnclassified, treatment.trialStarted),
+            ratioCell(holdout.paidTimingUnclassified, holdout.trialStarted),
+          ],
+        ]
+      : []),
+    ["Unsubscribed", cohortCell(treatment.unsubscribed, treatment.enrolled), cohortCell(holdout.unsubscribed, holdout.enrolled)],
+    ["Bounced / complained", cohortCell(treatment.bouncedOrComplained, treatment.enrolled), cohortCell(holdout.bouncedOrComplained, holdout.enrolled)],
   ];
 
   detailSlots.push({
     kind: "table",
     title: "Cohort funnel (80/20 split)",
     headers: ["Stage", "Treatment", "Holdout"],
-    rows: funnelRows.map(([label, key]) => [
-      label,
-      key === "enrolled"
-        ? treatment.enrolled.toLocaleString("en-US")
-        : cohortCell(treatment[key], treatment.enrolled),
-      key === "enrolled"
-        ? holdout.enrolled.toLocaleString("en-US")
-        : cohortCell(holdout[key], holdout.enrolled),
-    ]),
+    rows: cohortTableRows,
   });
 
   detailSlots.push({
@@ -294,11 +389,11 @@ export function evaluateLifecycleReadout(
     rows: [
       {
         label: "D0 actions",
-        value: `Trial ${treatment.d0TrialStarted} · Follow ${treatment.d0CountryFollowed} · Dismiss ${treatment.d0Dismissed}`,
+        value: `Trial ${treatment.d0TrialStarted} · Follow country ${treatment.d0CountryFollowed} · Follow beat ${treatment.d0BeatFollowed} · Dismiss ${treatment.d0Dismissed}`,
       },
       {
         label: "Trial sources",
-        value: `D0 ${treatment.trialSourceD0} · S0 ${treatment.trialSourceS0} · Settings ${treatment.trialSourceSettings}`,
+        value: `D0 ${treatment.trialSourceD0} · S0 ${treatment.trialSourceS0} · S1 ${treatment.trialSourceS1} · Soft-wall ${treatment.trialSourceSoftWall} · Settings ${treatment.trialSourceSettings}`,
       },
       {
         label: "Email engagement",
@@ -373,7 +468,9 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
   frozenBaseline: "Live 20% randomized holdout arm",
   minimumSample: ">= 20 mature Day 8+ accounts per arm",
   dataSources: ["convex-table"],
-  cadence: { kind: "weekly", dayOfWeek: "monday" },
+  // Daily, not weekly: it reads live Convex tables, and a weekly Monday run
+  // cached one snapshot that every digest until Sunday repeated.
+  cadence: { kind: "daily" },
   schedule: {
     upstream: "Convex lifecycle-email-scan every 15m + live enrollment tables",
     settlement: "Day 8+ cohort maturity",
@@ -420,6 +517,10 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
     })) as {
       latestEnrolledAt?: number | null;
     } | null;
+    const alertedHoldoutLeakAt = (await ctx.runQuery(
+      internal.lifecycle.readout.getAlertedHoldoutLeakAt,
+      { now: ctx.now },
+    )) as number;
     const result = await fetchLifecycleCohortMetrics({
       ctx: { runQuery: ctx.runQuery as LifecycleQueryRunner["runQuery"] },
       now: ctx.now,
@@ -429,6 +530,7 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
       period: ctx.period,
       now: ctx.now,
       latestEnrolledAt: bounds?.latestEnrolledAt ?? null,
+      alertedHoldoutLeakAt,
     });
   },
 };

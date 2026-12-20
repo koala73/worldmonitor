@@ -49,6 +49,7 @@ export const BOOTSTRAP_CACHE_KEYS = Object.freeze({
   crossSourceSignals: 'intelligence:cross-source-signals:v1',
   wildfires: 'wildfire:fires-bootstrap:v1',
   cyberThreats: 'cyber:threats-bootstrap:v2',
+  cyberIncidents: 'cyber:incidents:v1',
   techReadiness: 'economic:worldbank-techreadiness:v1',
   progressData: 'economic:worldbank-progress:v1',
   renewableEnergy: 'economic:worldbank-renewable:v1',
@@ -174,6 +175,8 @@ const ON_DEMAND_KEY_NAMES = new Set([
   'gridDisruptionClock',
   'ukmtoIncidents',
   'cyberThreats',
+  // Read only when the Cyber Incidents layer is on; it is off by default everywhere.
+  'cyberIncidents',
   'chinaPolicyEvents', 'chinaDecisionSignals',
   'bisDsr', 'bisPropertyResidential', 'bisPropertyCommercial',
   // One row of this feeds the Central Banks tab's policy-rate list, which BIS
@@ -285,6 +288,19 @@ const SLOW_SIZED_ON_DEMAND_KEY_NAMES = new Set([
  * key instead of hardcoding it twice.
  */
 export const PUBLIC_WEATHER_BOOTSTRAP_KEY = 'weatherAlerts';
+
+/**
+ * The slow-tier UCDP dashboard projection key that ALSO has its own
+ * credential-less public URL, `?keys=ucdpEvents&public=1` (#12508).
+ *
+ * `ucdpEvents` stays in the slow tier so initial boot and the published CLI
+ * receive it in `?tier=slow&public=1`. Giving it a single-key public URL lets
+ * dashboard refreshes re-read the compact projection (`conflict:ucdp-events-bootstrap:v1`)
+ * behind the 2h slow CDN shield after `getHydratedData('ucdpEvents')` drains,
+ * instead of falling back to the uncached 1.5 MB `list-ucdp-events` RPC every
+ * 15 minutes when the `ucdpEvents` map layer is off.
+ */
+export const PUBLIC_UCDP_BOOTSTRAP_KEY = 'ucdpEvents';
 
 function tierForKey(name) {
   if (FAST_KEY_NAMES.has(name)) return 'fast';

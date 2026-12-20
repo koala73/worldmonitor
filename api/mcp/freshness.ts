@@ -60,9 +60,11 @@ export function evaluateFreshness(
     // A failed refresh stamps a fresh fetchedAt while the last good payload
     // stays served. api/health.js readSeedMeta reads status 'error' as
     // seedStale and classifyKey reports it as SEED_ERROR; MCP follows so the
-    // two cannot disagree.
+    // two cannot disagree. A source miss served from retained rows is
+    // 'degraded'; health holds one such miss, but the rows are still not current.
     const { status, sourceState } = meta as { status?: unknown; sourceState?: unknown };
-    stale ||= status === 'error' || (check.honorSourceError === true && sourceState === 'error');
+    stale ||= status === 'error'
+      || (check.honorSourceError === true && (sourceState === 'error' || sourceState === 'degraded'));
 
     if (check.minRecordCount != null) {
       const recordCount = meta && typeof meta === 'object' && 'recordCount' in meta

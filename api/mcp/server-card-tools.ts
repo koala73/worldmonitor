@@ -1,6 +1,5 @@
 import { TOOL_CATEGORY_BY_NAME } from './domains';
-import { TOOL_REGISTRY, toolAccess } from './registry/index';
-import type { ToolDef } from './types';
+import { TOOL_LIST_RESPONSE } from './registry/index';
 
 /**
  * The server card's `tools` list: one public preview per registry tool.
@@ -16,15 +15,14 @@ import type { ToolDef } from './types';
  * discovery request from throwing if the mismatch reaches a runtime anyway.
  */
 export function serverCardTools(
-  registry: readonly ToolDef[] = TOOL_REGISTRY,
   categories: Readonly<Record<string, string>> = TOOL_CATEGORY_BY_NAME,
 ) {
-  return registry.map((tool) => ({
+  return TOOL_LIST_RESPONSE.map((tool) => ({
     name: tool.name,
     description: tool.description,
     _meta: {
-      ...(tool._uiResourceUri ? { ui: { resourceUri: tool._uiResourceUri } } : {}),
-      'worldmonitor/access': toolAccess(tool),
+      ...(tool._meta.ui ? { ui: { ...tool._meta.ui } } : {}),
+      'worldmonitor/access': tool._meta['worldmonitor/access'],
       ...(categories[tool.name] ? { 'worldmonitor/category': categories[tool.name] } : {}),
     },
   }));

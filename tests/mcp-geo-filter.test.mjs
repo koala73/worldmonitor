@@ -24,7 +24,7 @@ const ago = days => Date.now() - days * DAY;
 const tool = name => TOOL_REGISTRY.find(candidate => candidate.name === name);
 const ids = rows => rows.map(row => row.id);
 const outputValidator = name => new Ajv2020({ allowUnionTypes: true, strict: true, strictRequired: false, validateFormats: false })
-  .compile(buildPublicTool(tool(name), { compressDescriptions: true }).outputSchema.anyOf[0]);
+  .compile(buildPublicTool(tool(name), { compressDescriptions: false }).outputSchema.anyOf[0]);
 
 let store;
 let fetched;

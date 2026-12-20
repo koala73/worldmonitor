@@ -131,7 +131,7 @@
         "Earthquake and natural disaster alerts",
         "Civil unrest and protest monitoring",
         "Cyber threat and BGP anomaly detection",
-        "976 news and OSINT feed hosts from 1367 attributed providers across 1402 observed source hosts (ACLED, UCDP, NASA FIRMS, USGS, USPTO, FRED, IMF, BIS, OFAC, ECMWF, IAEA, WHO, OpenSky, ADS-B Exchange, and more)",
+        "990 news and OSINT feed hosts from 1396 attributed providers across 1433 observed source hosts (ACLED, UCDP, NASA FIRMS, USGS, USPTO, FRED, IMF, BIS, OFAC, ECMWF, IAEA, WHO, OpenSky, ADS-B Exchange, and more)",
         "28 language support with RTL"
       ],
       "screenshot": "https://www.worldmonitor.app/favico/og-image.png",
@@ -139,6 +139,8 @@
         "https://github.com/koala73/worldmonitor",
         "https://www.npmjs.com/package/worldmonitor",
         "https://www.wikidata.org/wiki/Q141237754",
+        "https://claude.ai/directory/world-monitor",
+        "https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory",
         "https://x.com/worldmonitorai",
         "https://www.youtube.com/@WorldMonitorai",
         "https://www.wired.com/story/world-monitor-elie-habib/",
@@ -231,7 +233,7 @@
     <!--
       Umami Analytics loads from the SPA after first paint/idle (not the document
       head) so a slow/down abacus origin cannot contend with the initial dashboard
-      shell. Script src, website id, and the #4183 data-domains workaround now live
+      shell. Script src, website id, and the data-domains allowlist now live
       in src/services/analytics.ts (UMAMI_DOMAINS) — the single source of truth.
     -->
 
@@ -250,6 +252,7 @@
     <style>
       :root{--wm-pro-banner-slot-height:40px;--dashboard-panel-row-min:200px;--dashboard-panel-row-max:380px;--dashboard-grid-gap:4px;--dashboard-first-grid-reservation:calc(var(--dashboard-panel-row-min) + var(--dashboard-panel-row-min) + var(--dashboard-grid-gap))}
       html,body{margin:0;height:100%;width:100%;overflow:hidden;background:#0a0a0a}
+      html.js #app{height:100%;width:100%;min-height:100vh;min-width:100vw;display:flex;flex-direction:column;position:absolute;top:0;left:0;right:0;bottom:0}
       html.wm-pro-banner-reserved #app::before{content:'';display:block;height:var(--wm-pro-banner-slot-height);flex:0 0 var(--wm-pro-banner-slot-height);background:#141414;border-bottom:1px solid #2a2a2a;box-sizing:border-box}
       html.wm-pro-banner-reserved.wm-layout-hydrated #app::before{content:none;display:none}
       .pro-banner-slot{flex:0 0 auto;min-height:0;box-sizing:border-box}
@@ -561,6 +564,7 @@
           </div>
         </div>
       </div>
+      <!--wm-shell-brief-->
     </div>
     <aside id="country-deep-dive-panel" class="country-deep-dive" aria-label="Country Intelligence" aria-hidden="true">
       <div class="country-deep-dive-shell">

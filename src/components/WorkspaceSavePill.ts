@@ -54,7 +54,11 @@ export function mountWorkspaceSavePill(
 
   const title = document.createElement('div');
   title.className = 'update-toast-title';
-  title.textContent = 'Save this workspace across devices — Free account';
+  title.textContent = 'Save this workspace across devices';
+  const freeTag = document.createElement('span');
+  freeTag.className = 'wm-badge wm-badge--positive wm-workspace-save-tag';
+  freeTag.textContent = 'Free';
+  title.append(freeTag);
 
   const detail = document.createElement('div');
   detail.className = 'update-toast-detail';
@@ -66,7 +70,8 @@ export function mountWorkspaceSavePill(
   ctaBtn.type = 'button';
   ctaBtn.className = 'update-toast-action';
   ctaBtn.dataset.softWallAction = 'cta';
-  ctaBtn.textContent = 'Sign up free';
+  ctaBtn.textContent = 'Sign up';
+  ctaBtn.setAttribute('aria-label', 'Sign up free to save this workspace');
 
   const dismissBtn = document.createElement('button');
   dismissBtn.type = 'button';

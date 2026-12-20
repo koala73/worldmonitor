@@ -16,6 +16,7 @@ export const UNKNOWN_CLIENT_NAME: 'Unknown Client';
 export const AGENT_REF_COOKIE_DOMAIN: 'worldmonitor.app';
 
 export function normalizeAgentRef(raw: unknown): string | null;
+export function normalizeAgentClientSource(value: unknown): AgentClientSource | undefined;
 export function classifyAgentClient(hint: unknown): AgentClientSource | null;
 export function classifyAgentClientHints(hints: Iterable<unknown>): AgentClientSource | null;
 export function agentSourceFromRef(ref: unknown): AgentClientSource | null;

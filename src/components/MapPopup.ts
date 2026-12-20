@@ -15,15 +15,20 @@ import { parseLocalDate } from '@/utils/calendar-date';
 import { assessCorroboration, corroborationLabelHtml, evidenceFromItem } from '@/utils/corroboration-flag';
 import { isMobileDevice, getCSSColor } from '@/utils';
 import { TransitChart } from '@/utils/transit-chart';
-import { eventAnchorFor, hasImageryRow, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
+import { eventAnchorFor, evidenceDetailFor, hasImageryRow, imagerySubtitleFor, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
 import { mountFireMosaic, renderFireDetectionPopup, type FireDetectionPopupData } from './map-popup-fire';
 import { renderHormuzBypassPopup, type HormuzBypassPopupData } from './map-popup-hormuz';
+import { renderAllDataCenterPopup } from './map-popup-all-data-center';
+import type { DataCenterPoint } from '@/services/all-data-centers';
 import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail } from '@/services/orbital/evidence-event';
 import { HS2RingChart } from '@/utils/hs2-ring-chart';
 import type { GetChokepointStatusResponse, TransitDayCount } from '@/services/supply-chain';
 import { fetchChokepointHistory } from '@/services/supply-chain';
 import { t, getCurrentLanguageTag, getLocale } from '@/services/i18n';
+import { chipCountPrefix, datacenterAttributionKey, formatCompactChips, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, isEpochFrontierDatacenter, EPOCH_GPU_CLUSTERS_URL, EPOCH_FRONTIER_DATA_CENTERS_URL, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
 import type { ReservoirLevel } from '@/services/climate';
+import type { CyberIncident } from '../../shared/cyber-incidents';
+import { renderCyberIncidentPopup } from './map-popup-cyber-incident';
 import {
   RESERVOIR_PROCESSING_URL,
   RESERVOIR_ATL06_SOURCE_URL,
@@ -45,7 +50,8 @@ import { getWingbitsLiveFlight } from '@/services/wingbits';
 import { isFeatureAvailable } from '@/services/runtime-config';
 import { getNaturalEventIcon } from '@/services/eonet';
 import { getHotspotEscalation, getEscalationChange24h } from '@/services/hotspot-escalation';
-import { getCableHealthRecord } from '@/services/cable-health';
+import type { CableObservation } from '@/services/cable-evidence';
+import { getCableHealthRecord, getLastCableIncident } from '@/services/cable-health';
 import { nameToCountryCode } from '@/services/country-geometry';
 import { sparkline } from '@/utils/sparkline';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
@@ -57,7 +63,6 @@ import { bindCyberNetworkSection, renderCyberNetworkSection } from './cyber-netw
 import { renderPopupSourceLinks } from './map-popup-source-links';
 import { overlayHistory, type OverlayCloseOrigin, type OverlayOpenHandle } from '@/utils/overlay-history';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { loadReservoirLevelsById, loadReservoirNextPasses } from '@/services/climate/reservoir-context-loader';
 import { STRATEGIC_RESERVOIR_SITES, reservoirAtSite } from '@/services/climate/reservoir-context';
 import { aptSectorLabel, aptTacticLabel, countryLabel, datacenterSectorLabel, isSameLocation, localizeRelativePlace, lookupLabel, parseGdeltReportTitle, severityLabel, statusLabel, storageFacilityTypeLabel, weatherEventLabel } from './map-popup-i18n';
@@ -146,7 +151,7 @@ function fmtDelayMin(min: number | undefined): string {
 /** A news marker's popup: its title and, when known, the cluster's corroboration (#9213). */
 type NewsPopupData = Pick<NewsLocationMarker, 'title' | 'corroboration'>;
 
-export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'weatherGroup' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'datacenterCluster' | 'ais' | 'hormuzBypass' | 'protest' | 'protestCluster' | 'flight' | 'aircraft' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'aiLab' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'radiation' | 'news' | 'crossBorder' | 'displacement' | 'storageFacility' | 'reservoirLevel' | 'fireDetection';
+export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'weatherGroup' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'cyberIncident' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'allDataCenter' | 'ais' | 'hormuzBypass' | 'protest' | 'protestCluster' | 'flight' | 'aircraft' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'aiLab' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'radiation' | 'news' | 'crossBorder' | 'displacement' | 'storageFacility' | 'reservoirLevel' | 'fireDetection';
 
 interface TechEventPopupData {
   id: string;
@@ -266,18 +271,6 @@ interface ProtestClusterData {
   sampled?: boolean;
 }
 
-interface DatacenterClusterData {
-  items: AIDataCenter[];
-  region: string;
-  country: string;
-  count?: number;
-  totalChips?: number;
-  totalPowerMW?: number;
-  existingCount?: number;
-  plannedCount?: number;
-  sampled?: boolean;
-}
-
 interface StorageFacilityPopupData {
   id: string;
   name: string;
@@ -286,11 +279,14 @@ interface StorageFacilityPopupData {
   country: string;
   capacityDisplay: string;
   badge: string;
+  lat?: number;
+  lon?: number;
+  cropHalfSizeKm?: number;
 }
 
 interface PopupData {
   type: PopupType;
-  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | WeatherGroupPopupData | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | PositionSample | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | AIResearchLabSite | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | DatacenterClusterData | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | RadiationObservation | NewsPopupData | DisplacementMarker | CrossBorderPoint | StorageFacilityPopupData | ReservoirLevel | FireDetectionPopupData;
+  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | WeatherGroupPopupData | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | CyberIncident | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | PositionSample | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | AIResearchLabSite | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | RadiationObservation | NewsPopupData | DisplacementMarker | CrossBorderPoint | StorageFacilityPopupData | ReservoirLevel | FireDetectionPopupData | DataCenterPoint;
   relatedNews?: NewsItem[];
   x: number;
   y: number;
@@ -323,6 +319,7 @@ function weatherSourceUrl(raw: string | undefined): URL | null {
     return null;
   }
 }
+
 
 export class MapPopup {
   private container: HTMLElement;
@@ -361,9 +358,10 @@ export class MapPopup {
     const popup = this.popup;
     if (!target || !popup) return;
     const host = popup.querySelector<HTMLElement>('.popup-body') ?? popup;
+    const subtitle = imagerySubtitleFor(data.type, data.data);
     const mountRow = (): void => {
       const holder = document.createElement('div');
-      setTrustedHtml(holder, trustedHtml(renderImageryRow(), 'static locale strings'));
+      setTrustedHtml(holder, trustedHtml(renderImageryRow(subtitle), 'imagery row markup escapes every value'));
       const row = holder.firstElementChild as HTMLElement | null;
       if (!row) return;
       host.appendChild(row);
@@ -403,7 +401,7 @@ export class MapPopup {
         },
         onOpenEvidence: (picked) => {
           this.hide();
-          window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: picked.point }));
+          window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: evidenceDetailFor(picked) }));
         },
       });
       this.disposeImagery = () => {
@@ -440,6 +438,7 @@ export class MapPopup {
       ? `<button class="map-popup-sheet-handle" aria-label="${t('common.close')}"></button>${content}`
       : content, "legacy direct innerHTML migration"));
     this.hydrateReservoirSections(this.popup);
+    if (data.type === 'cable') void this.loadCableEvidence(this.popup, data.data as UnderseaCable);
 
     // Get container's viewport position for absolute positioning
     const containerRect = this.container.getBoundingClientRect();
@@ -958,6 +957,8 @@ export class MapPopup {
   };
 
   public hide(origin: OverlayCloseOrigin = 'control'): void {
+    for (const timer of this.cableExpiryTimers) window.clearTimeout(timer);
+    this.cableExpiryTimers = [];
     this.reservoirScan?.abort();
     this.reservoirScan = null;
     this.transitChart?.destroy();
@@ -1013,6 +1014,8 @@ export class MapPopup {
         return this.renderAPTPopup(data.data as APTGroup);
       case 'cyberThreat':
         return this.renderCyberThreatPopup(data.data as CyberThreat);
+      case 'cyberIncident':
+        return renderCyberIncidentPopup(data.data as CyberIncident);
       case 'nuclear':
         return this.renderNuclearPopup(data.data as NuclearFacility);
       case 'economic':
@@ -1033,8 +1036,8 @@ export class MapPopup {
         return this.renderOutagePopup(data.data as InternetOutage);
       case 'datacenter':
         return this.renderDatacenterPopup(data.data as AIDataCenter);
-      case 'datacenterCluster':
-        return this.renderDatacenterClusterPopup(data.data as DatacenterClusterData);
+      case 'allDataCenter':
+        return renderAllDataCenterPopup(data.data as DataCenterPoint);
       case 'ais':
         return this.renderAisPopup(data.data as AisDisruptionEvent);
       case 'hormuzBypass':
@@ -1170,7 +1173,7 @@ export class MapPopup {
 
   private renderConflictPopup(conflict: ConflictZone): string {
     const severityClass = conflict.intensity === 'high' ? 'high' : conflict.intensity === 'medium' ? 'medium' : 'low';
-    const intensityLabel = escapeHtml(conflict.intensity ? severityLabel(conflict.intensity) : t('popups.unknown').toUpperCase());
+    const intensityLabel = escapeHtml(conflict.intensity ? severityLabel(conflict.intensity) : t('popups.unknown').toLocaleUpperCase(getCurrentLanguageTag()));
 
     return `
       <div class="popup-header conflict">
@@ -1669,9 +1672,9 @@ export class MapPopup {
     const severityText = earthquake.magnitude >= 6 ? t('popups.earthquake.levels.major') : earthquake.magnitude >= 5 ? t('popups.earthquake.levels.moderate') : t('popups.earthquake.levels.minor');
 
     const timeAgo = this.getTimeAgo(new Date(earthquake.occurredAt));
-    const isNrcan = earthquake.source === 'nrcan';
-    const sourceName = isNrcan ? 'Earthquakes Canada' : 'USGS';
-    const sourceLinkLabel = isNrcan ? t('popups.viewNRCan') : t('popups.viewUSGS');
+    const [sourceName, sourceLinkLabel] = earthquake.source === 'nrcan' ? ['Earthquakes Canada', t('popups.viewNRCan')]
+      : earthquake.source === 'emsc' ? ['EMSC', t('popups.viewEMSC')]
+        : ['USGS', t('popups.viewUSGS')];
 
     return `
       <div class="popup-header earthquake">
@@ -2091,7 +2094,7 @@ export class MapPopup {
     return `
       <div class="popup-header protest ${headerClass} cluster">
         <span class="popup-title">📢 ${escapeHtml(countryLabel(data.country))}</span>
-        <span class="popup-badge">${totalCount} ${t('popups.protest.records').toUpperCase()}</span>
+        <span class="popup-badge">${totalCount} ${t('popups.protest.records').toLocaleUpperCase(getCurrentLanguageTag())}</span>
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body cluster-popup">
@@ -2528,16 +2531,15 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     `;
   }
 
-  // Radar water extent of the lake's core box (#10714), seeded from Sentinel-1; held to the same flag as the crossing.
+  // Radar water extent of the lake's core box (#10714), seeded from Sentinel-1.
   private renderReservoirWaterExtent(r: ReservoirLevel): string {
-    if (!ORBITAL_WATCH_ENABLED || !STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
+    if (!STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
     return renderWaterExtentRow(r.id, t);
   }
 
-  // Next ICESat-2 crossing of the lake. Orbital pass geometry, so absent unless Orbital Watch is on;
-  // filled in by hydrateReservoirSections once the orbital catalog resolves.
+  // Next ICESat-2 crossing of the lake; filled in by hydrateReservoirSections once the orbital catalog resolves.
   private renderReservoirNextPass(r: ReservoirLevel): string {
-    if (!ORBITAL_WATCH_ENABLED || !STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
+    if (!STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
     return `<div class="wl-next-pass" data-wl-next-pass="${escapeHtml(r.id)}">
       <span class="wl-next-pass-label">${escapeHtml(t('components.reservoirLevels.nextPass.label'))}</span>
       <span class="wl-next-pass-value">${escapeHtml(t('components.reservoirLevels.nextPass.loading'))}</span>
@@ -2683,6 +2685,62 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   }
 
 
+  private cableExpiryTimers: number[] = [];
+
+  private async loadCableEvidence(popup: HTMLElement, cable: UnderseaCable): Promise<void> {
+    const section = popup.querySelector<HTMLElement>('.cable-evidence');
+    if (!section) return;
+    const last = getLastCableIncident(cable.id);
+    const utc = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    const add = (item: Omit<CableObservation, 'source'> & { source: string }) => {
+      if (this.popup !== popup) return;
+      const { source, summary, observedAt, expiresAt, historyUntil, url } = item;
+      const row = document.createElement('div');
+      const heading = document.createElement('span');
+      heading.className = 'section-label';
+      const provider = document.createElement(url ? 'a' : 'strong');
+      if (provider instanceof HTMLAnchorElement && url) {
+        provider.href = url;
+        provider.target = '_blank';
+        provider.rel = 'noopener noreferrer';
+      }
+      provider.textContent = source;
+      const text = document.createElement('p');
+      text.className = 'popup-description';
+      text.append(provider, ' · ', summary);
+      const dates = document.createElement('small');
+      const refresh = () => {
+        const now = Date.now();
+        const expired = now >= expiresAt;
+        const deadline = expired ? historyUntil : expiresAt;
+        if (!deadline || now >= deadline) {
+          row.remove();
+          section.hidden = !section.childElementCount;
+          return;
+        }
+        heading.textContent = source === 'NGA' ? t('popups.cable.history')
+          : source !== 'AARNet' ? t('popups.cable.countryContext')
+          : expired ? t('popups.cable.routeHistory') : t('popups.cable.routeNotice');
+        dates.textContent = utc(observedAt) + ' · ' + t(expired ? 'popups.expired' : 'popups.expires') + ' ' + utc(expiresAt);
+        // A 90-day history window exceeds the browser's signed 32-bit timer limit.
+        this.cableExpiryTimers.push(window.setTimeout(refresh, Math.min(deadline - now, 2_147_483_647)));
+      };
+      row.append(heading, text, dates);
+      section.hidden = false;
+      if (source === 'AARNet') section.prepend(row);
+      else section.append(row);
+      refresh();
+      if (!this.isMobileSheet && popup.isConnected) this.clampPopupToViewport();
+    };
+    if (last) add({ ...last, observedAt: Date.parse(last.ts) });
+    try {
+      const { fetchCableEvidence } = await import('@/services/cable-evidence');
+      if (this.popup === popup) await fetchCableEvidence(cable, add);
+    } catch {
+      // Independent sources cannot change the cable status.
+    }
+  }
+
   private renderCablePopup(cable: UnderseaCable): string {
     const advisory = this.getLatestCableAdvisory(cable.id);
     const repairShip = this.getPriorityRepairShip(cable.id);
@@ -2773,6 +2831,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
             </ul>
           </div>
         ` : ''}
+        <div class="popup-section cable-evidence" hidden></div>
         <p class="popup-description">${t('popups.cable.description')}</p>
       </div>
     `;
@@ -2885,7 +2944,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
 
     return `
       <div class="popup-header outage ${severityClass}">
-        <span class="popup-title">📡 ${escapeHtml(countryLabel(outage.country).toLocaleUpperCase())}</span>
+        <span class="popup-title">📡 ${escapeHtml(countryLabel(outage.country).toLocaleUpperCase(getCurrentLanguageTag()))}</span>
         <span class="popup-badge ${severityColors[outage.severity] || 'low'}">${severityLabels[outage.severity] || t('popups.outage.levels.disruption')}</span>
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
@@ -2931,11 +2990,6 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
       'decommissioned': t('popups.datacenter.status.decommissioned'),
     };
 
-    const formatNumber = (n: number) => {
-      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-      if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
-      return n.toString();
-    };
 
     return `
       <div class="popup-header datacenter ${dc.status}">
@@ -2948,16 +3002,22 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.gpuChipCount')}</span>
-            <span class="stat-value">${formatNumber(dc.chipCount)}</span>
+            <span class="stat-value">${dc.chipCount != null ? formatCompactChips(dc.chipCount, chipCountPrefix(dc)) : t('popups.unknown')}</span>
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.chipType')}</span>
             <span class="stat-value">${escapeHtml(dc.chipType || t('popups.unknown'))}</span>
           </div>
+          ${dc.chipCount == null && dc.h100Equivalent != null ? `
+          <div class="popup-stat">
+            <span class="stat-label">${t('popups.datacenter.h100Equivalent')}</span>
+            <span class="stat-value">${formatCompactChips(dc.h100Equivalent, '~')}</span>
+          </div>
+          ` : ''}
           ${dc.powerMW != null ? `
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.power')}</span>
-            <span class="stat-value">${dc.powerMW.toFixed(0)} MW</span>
+            <span class="stat-value">${formatDatacenterPower(dc.powerMW)}</span>
           </div>
           ` : ''}
           ${dc.sector ? `
@@ -2969,7 +3029,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         </div>
         ${dc.note ? `<p class="popup-description">${escapeHtml(dc.note)}</p>` : ''}
         ${this.renderDatacenterDetails(dc)}
-        <div class="popup-attribution">${t('popups.datacenter.attribution')}</div>
+        <div class="popup-attribution">${t(datacenterAttributionKey(dc))}</div>
       </div>
     `;
   }
@@ -2987,81 +3047,25 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         ${dc.description ? `<p>${escapeHtml(dc.description)}</p>` : ''}
         <dl>
           ${row(label('owner'), dc.owner)}
-          ${row(t('popups.datacenter.gpuChipCount'), number(dc.chipCount))}
+          ${row(t('popups.datacenter.gpuChipCount'), dc.chipCount != null ? `${chipCountPrefix(dc)}${number(dc.chipCount)}` : unknown)}
+          ${dc.h100Equivalent != null ? row(t('popups.datacenter.h100Equivalent'), `~${number(dc.h100Equivalent)}`) : ''}
           ${row(t('popups.datacenter.chipType'), dc.chipType || unknown)}
-          ${row(label('power'), dc.powerMW != null ? `${number(dc.powerMW)} MW` : unknown)}
+          ${row(label('power'), dc.powerMW != null ? formatDatacenterPower(dc.powerMW, { precise: true }) : unknown)}
           ${row(label('powerBasis'), dc.powerBasis ? label(dc.powerBasis) : unknown)}
           ${row(label('location'), dc.locationPrecision ? label(dc.locationPrecision) : label('locationUnknown'))}
           ${row(label('firstOperationalDate'), dc.firstOperationalDate || unknown)}
           ${row(label('sourceDate'), dc.sourceDate || unknown)}
           ${row(label('metadataReviewedAt'), dc.metadataReviewedAt || unknown)}
+          ${dc.leadSponsor ? row(label('leadSponsor'), dc.leadSponsor) : ''}
+          ${dc.budgetUsd != null ? row(label('budget'), formatUsdAmount(dc.budgetUsd)) : ''}
         </dl>
         <p>${label('powerCaveat')}</p>
         <p>${label('freshness')}</p>
-        <a href="https://epoch.ai/data/gpu-clusters" target="_blank" rel="noopener noreferrer">${label('dataset')} ↗</a>
+        ${isEpochDatacenter(dc) ? `<a href="${EPOCH_GPU_CLUSTERS_URL}" target="_blank" rel="noopener noreferrer">${label('dataset')} ↗</a>` : ''}
+        ${isEpochFrontierDatacenter(dc) ? `<a href="${EPOCH_FRONTIER_DATA_CENTERS_URL}" target="_blank" rel="noopener noreferrer">${label('datasetFrontier')} ↗</a>` : ''}
+        ${dc.sovereignAiIndex ? `<a href="${SOVEREIGN_AI_INDEX_URL}" target="_blank" rel="noopener noreferrer">${label('sovereignIndex')} ↗</a>` : ''}
         ${sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${label('evidence')} ↗</a>` : ''}
       </details>
-    `;
-  }
-
-  private renderDatacenterClusterPopup(data: DatacenterClusterData): string {
-    const totalCount = data.count ?? data.items.length;
-    const totalChips = data.totalChips ?? data.items.reduce((sum, dc) => sum + dc.chipCount, 0);
-    const totalPower = data.totalPowerMW ?? data.items.reduce((sum, dc) => sum + (dc.powerMW || 0), 0);
-    const existingCount = data.existingCount ?? data.items.filter(dc => dc.status === 'existing').length;
-    const plannedCount = data.plannedCount ?? data.items.filter(dc => dc.status === 'planned').length;
-
-    const formatNumber = (n: number) => {
-      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-      if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
-      return n.toString();
-    };
-
-    const dcListHtml = data.items.slice(0, 8).map(dc => `
-      <div class="cluster-item">
-        <span class="cluster-item-icon">${dc.status === 'planned' ? '🔨' : '🖥️'}</span>
-        <div class="cluster-item-info">
-          <span class="cluster-item-name">${escapeHtml(dc.name.slice(0, 40))}${dc.name.length > 40 ? '...' : ''}</span>
-          <span class="cluster-item-detail">${escapeHtml(dc.owner)} • ${formatNumber(dc.chipCount)} ${t('popups.datacenter.chips')}</span>
-        </div>
-      </div>
-    `).join('');
-
-    return `
-      <div class="popup-header datacenter cluster">
-        <span class="popup-title">🖥️ ${t('popups.datacenter.cluster.title', { count: String(totalCount) })}</span>
-        <span class="popup-badge elevated">${escapeHtml(data.region)}</span>
-        <button class="popup-close" aria-label="${t('common.close')}">×</button>
-      </div>
-      <div class="popup-body">
-        <div class="popup-subtitle">${escapeHtml(countryLabel(data.country))}</div>
-        <div class="popup-stats">
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.totalChips')}</span>
-            <span class="stat-value">${formatNumber(totalChips)}</span>
-          </div>
-          ${totalPower > 0 ? `
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.totalPower')}</span>
-            <span class="stat-value">${totalPower.toFixed(0)} MW</span>
-          </div>
-          ` : ''}
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.operational')}</span>
-            <span class="stat-value">${existingCount}</span>
-          </div>
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.planned')}</span>
-            <span class="stat-value">${plannedCount}</span>
-          </div>
-        </div>
-        <div class="cluster-list">
-          ${dcListHtml}
-        </div>
-        ${totalCount > 8 ? `<p class="popup-more">${t('popups.datacenter.cluster.moreDataCenters', { count: String(Math.max(0, totalCount - 8)) })}</p>` : ''}
-        ${data.sampled ? `<p class="popup-more">${t('popups.datacenter.cluster.sampledSites', { count: String(data.items.length) })}</p>` : ''}
-        <div class="popup-attribution">${t('popups.datacenter.attribution')}</div>
-      </div>
     `;
   }
 
@@ -3337,7 +3341,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     const sortedItems = [...data.items].sort((a, b) => a.daysUntil - b.daysUntil);
 
     const listItems = sortedItems.map(event => {
-      const startDate = new Date(event.startDate);
+      const startDate = parseLocalDate(event.startDate);
       const dateStr = startDate.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
       const urgencyClass = event.daysUntil <= 7 ? 'urgent' : event.daysUntil <= 30 ? 'soon' : '';
       return `<li class="cluster-item ${urgencyClass}">📅 ${dateStr}: ${escapeHtml(event.title)}</li>`;
@@ -3361,10 +3365,11 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   private getMarketStatus(hours: { open: string; close: string; timezone: string }): 'open' | 'closed' | 'unknown' {
     try {
       const now = new Date();
-      const formatter = new Intl.DateTimeFormat(undefined, {
+      // Parsed below, so the digits must be Latin whatever the dashboard language is.
+      const formatter = new Intl.DateTimeFormat('en-US', {
         hour: '2-digit',
         minute: '2-digit',
-        hour12: false,
+        hourCycle: 'h23',
         timeZone: hours.timezone,
       });
       const currentTime = formatter.format(now);

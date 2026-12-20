@@ -1,5 +1,5 @@
 import type { CrossBorderPoint } from '@/services/displacement';
-import { getLocale, t } from '@/services/i18n';
+import { getCurrentLanguageTag, getLocale, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
 import { popupStat } from './displacement-marker';
 import { renderPopupSourceLinks } from './map-popup-source-links';
@@ -84,8 +84,8 @@ export function renderCrossBorderPopup(point: CrossBorderPoint): string {
   ];
   return `
     <div class="popup-header displacement">
-      <span class="popup-title">${escapeHtml(t('components.displacement.crossBorder').toLocaleUpperCase())}</span>
-      ${point.accelerating ? `<span class="popup-badge high">${escapeHtml(t('components.displacement.accelerating').toLocaleUpperCase())}</span>` : ''}
+      <span class="popup-title">${escapeHtml(t('components.displacement.crossBorder').toLocaleUpperCase(getCurrentLanguageTag()))}</span>
+      ${point.accelerating ? `<span class="popup-badge high">${escapeHtml(t('components.displacement.accelerating').toLocaleUpperCase(getCurrentLanguageTag()))}</span>` : ''}
       <button class="popup-close" aria-label="${escapeHtml(t('common.close'))}">×</button>
     </div>
     <div class="popup-body">

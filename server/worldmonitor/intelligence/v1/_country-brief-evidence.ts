@@ -18,6 +18,7 @@ import { CHOKEPOINT_COUNTRY_CODES } from '../../../../shared/chokepoint-countrie
 import { countryMentionTerms, mentionsCountry } from '../../../../shared/country-mention.js';
 import { confirmedSiteFlags, readCountryRollup, type ConfirmedSiteFlag } from '../../../../shared/orbital/country-rollup.js';
 import { MONITORED_AIRPORTS } from '../../../../src/config/airports';
+import { SANCTIONS_COUNT_AUTHORITIES_TEXT } from '../../../../shared/sanctions-count-authorities.js';
 import { TIER1_COUNTRIES } from './_shared';
 import type { ResolvedEnergyImportDependency } from './_energy-import-dependency';
 
@@ -341,11 +342,12 @@ function sanctionsEvidence(raw: unknown, meta: unknown, code: string, name: stri
   const value = COUNT_FORMAT.format(count);
   return [{
     kind: 'sanctions',
-    // The count merges US OFAC (SDN + consolidated) and Canada SEMA entries
-    // (scripts/seed-sanctions-pressure.mjs), so the label names both.
-    label: 'US OFAC and Canada SEMA designations',
+    // The count merges US OFAC, Canada SEMA, EU, UK and UN entries
+    // (scripts/seed-sanctions-pressure.mjs); keep both the label and the
+    // fact text aligned with SANCTIONS_COUNT_AUTHORITIES_TEXT.
+    label: `${SANCTIONS_COUNT_AUTHORITIES_TEXT} designations`,
     value,
-    factText: `${name} is linked to ${value} US OFAC and Canada SEMA sanctions designations, as of ${formatDate(fetchedAt)}.`,
+    factText: `${name} is linked to ${value} sanctions designations across ${SANCTIONS_COUNT_AUTHORITIES_TEXT} lists in the count published ${formatDate(fetchedAt)}.`,
     asOf: new Date(fetchedAt).toISOString(),
   }];
 }

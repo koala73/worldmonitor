@@ -9,7 +9,9 @@ import {
   DOCS_ZH_HREFLANG,
   ROUTING_MIDDLEWARE_RESPONSE_DEADLINE_MS,
   buildDocsHreflangLinkTags,
+  filterDocsSitemapXml,
   isDocsFullDocumentRequest,
+  isDocsGeneratedApiEndpointPath,
   isDocsHtmlDocumentPath,
   resolveDocsLocalePair,
   rewriteDocsEntityGraph,
@@ -33,6 +35,16 @@ describe('docs locale SEO path gating', () => {
     assert.equal(isDocsHtmlDocumentPath('/docs/sitemap.xml'), false);
     assert.equal(isDocsHtmlDocumentPath('/docs/about.md'), false);
     assert.equal(isDocsHtmlDocumentPath('/docs/mcp'), false);
+  });
+
+  it('classifies generated OpenAPI endpoint leaves separately from curated guides', () => {
+    assert.equal(isDocsGeneratedApiEndpointPath('/docs/api-reference/marketservice/getfeargreedindex'), true);
+    assert.equal(isDocsGeneratedApiEndpointPath('/docs/zh/api-reference/marketservice/getfeargreedindex/'), true);
+    assert.equal(isDocsGeneratedApiEndpointPath('/docs/api-reference'), false);
+    assert.equal(isDocsGeneratedApiEndpointPath('/docs/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed'), false);
+    const filtered = filterDocsSitemapXml('<urlset><url><loc>https://www.worldmonitor.app/docs/api-reference</loc></url><url><loc>https://www.worldmonitor.app/docs/api-reference/marketservice/getfeargreedindex</loc></url></urlset>');
+    assert.match(filtered, /\/docs\/api-reference</);
+    assert.doesNotMatch(filtered, /getfeargreedindex/);
   });
 
   it('skips RSC / flight requests', () => {

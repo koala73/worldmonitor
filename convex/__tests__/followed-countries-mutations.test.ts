@@ -1,5 +1,5 @@
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { api, internal } from "../_generated/api";
 import {
@@ -11,6 +11,8 @@ import {
 import { _ISO2_REGISTRY_FOR_TESTS, isValidIso2 } from "../lib/iso2";
 import { userIdToShard } from "../lib/shards";
 import { ISO2_TO_ISO3 } from "../../src/utils/country-codes";
+import { buildPortwatchHistoryRecords } from "../../scripts/_intel-history-collectors.mjs";
+import { normalizeHistoryRecords } from "../../scripts/_seed-history.mjs";
 
 const modules = import.meta.glob("../**/*.ts");
 
@@ -1531,5 +1533,229 @@ describe("sharded lock — pre-seed & no-meta-dup invariant", () => {
       expect(a).toBeGreaterThanOrEqual(0);
       expect(a).toBeLessThan(SHARD_COUNT);
     }
+  });
+});
+
+
+describe("weekly country updates from the signup follow", () => {
+  const WEEK = 7 * 86_400_000;
+  const signupAt = Date.UTC(2026, 11, 1);
+  const email = "portugal-reader@example.net";
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: signupAt });
+    vi.stubEnv("RESEND_API_KEY", "fixture-key");
+    vi.stubEnv("CLERK_SECRET_KEY", "fixture-key");
+    vi.stubEnv("EMAIL_UNSUBSCRIBE_SECRET", "fixture-unsubscribe-secret");
+    vi.stubEnv("CONVEX_SITE_URL", "https://test.convex.site");
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  const optIn = { country: "PT", weeklyEmailForUserId: USER_A.subject };
+  const pendingJobs = (t: ReturnType<typeof convexTest>) => t.run(async (ctx) =>
+    (await ctx.db.system.query("_scheduled_functions").collect()).filter((job) =>
+      job.state.kind === "pending" && /^followedCountries:(queue|send)WeeklyCountryEmail$/.test(job.name),
+    ));
+
+  function mockDelivery({ status = "verified", failFirstSend = false } = {}) {
+    const emails: Array<{ to: string[]; subject: string; html: string; text: string; headers: Record<string, string> }> = [];
+    const attempts: Array<{ body: string; key: string | null }> = [];
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (url, request) => {
+      if (url === `https://api.clerk.com/v1/users/${USER_A.subject}`) {
+        return Response.json({
+          id: USER_A.subject,
+          primary_email_address_id: "email1",
+          email_addresses: [{ id: "email1", email_address: email, verification: { status } }],
+        });
+      }
+      if (url === "https://api.resend.com/emails") {
+        const body = String(request?.body);
+        attempts.push({ body, key: new Headers(request?.headers).get("Idempotency-Key") });
+        if (failFirstSend && attempts.length === 1) return new Response("", { status: 503 });
+        emails.push(JSON.parse(body));
+        return Response.json({ id: "fixture-email" });
+      }
+      throw new Error("Unexpected network request");
+    }));
+    return { emails, attempts };
+  }
+
+  async function appendPortDisruptions(
+    t: ReturnType<typeof convexTest>,
+    events: Array<[eventId: number, country: string, eventName: string, occurredAt: number]>,
+  ) {
+    const built = buildPortwatchHistoryRecords({ events: events.map(([eventId, country, eventName, occurredAt]) => ({
+      eventId, country, eventName, eventType: "FL", fromDate: new Date(occurredAt).toISOString(),
+    })) });
+    const records = normalizeHistoryRecords(built).map((record) => ({
+      ...record, embedding: [1, ...Array<number>(511).fill(0)],
+    }));
+    await t.mutation(internal.intelHistory._seedAppendLock, {});
+    await t.mutation(internal.intelHistory.append, {
+      domain: "maritime", resource: "portwatch-disruptions", runId: "portwatch-fixture", records,
+    });
+  }
+
+  async function advance(t: ReturnType<typeof convexTest>, ms: number) {
+    await vi.advanceTimersByTimeAsync(ms);
+    await t.finishInProgressScheduledFunctions();
+  }
+
+  test("reuses an existing Portugal follow, sends once per week, and honors one-click unsubscribe", async () => {
+    const { emails } = mockDelivery();
+    const t = await makeT();
+    const alice = t.withIdentity(USER_A);
+    await alice.mutation(api.followedCountries.followCountry, { country: "PT" });
+    expect(await pendingJobs(t)).toHaveLength(0);
+    const requested = await alice.mutation(api.followedCountries.followCountry, optIn);
+    expect(requested).toEqual({ ok: true, idempotent: true, weeklyEmailScheduled: true });
+    expect(await alice.mutation(api.followedCountries.followCountry, optIn)).toEqual(requested);
+    expect((await pendingJobs(t)).map((job) => job.scheduledTime)).toEqual([signupAt + WEEK]);
+    expect(await readCounter(t, "PT")).toBe(1);
+    await appendPortDisruptions(t, [
+      [1, "Portugal", "Lisbon disruption <test>", signupAt + 86_400_000],
+      [2, "France", "Unrelated update", signupAt + 86_400_000],
+      [3, "Portugal", "Earlier update", signupAt - 1],
+    ]);
+    const ruleId = await t.run(async (ctx) => {
+      expect(await ctx.db.query("digestTrials").collect()).toHaveLength(0);
+      return ctx.db.insert("alertRules", {
+        userId: USER_A.subject, variant: "full", enabled: true, eventTypes: [],
+        sensitivity: "critical", channels: ["email"], digestMode: "realtime", updatedAt: signupAt,
+      });
+    });
+
+    await advance(t, WEEK - 1);
+    expect(emails).toHaveLength(0);
+    await advance(t, 1_001);
+    expect(emails).toHaveLength(1);
+    expect(emails[0]).toMatchObject({ to: [email], subject: "Weekly update for Portugal" });
+    expect(emails[0]!.html).toContain("Port disruption: Lisbon disruption &lt;test&gt;");
+    expect(emails[0]!.text).toContain("https://www.worldmonitor.app/dashboard?country=PT");
+    expect(emails[0]!.text).not.toMatch(/Unrelated update|Earlier update/);
+    await advance(t, WEEK);
+    expect(emails).toHaveLength(2);
+    expect(emails[1]!.text).toContain("no recorded developments");
+
+    const unsubscribe = new URL(emails[0]!.headers["List-Unsubscribe"]!.slice(1, -1));
+    const path = unsubscribe.pathname + unsubscribe.search;
+    expect(emails[0]!.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
+    expect((await t.fetch(path)).status).toBe(200);
+    const subscription = await t.run((ctx) => ctx.db.query("followedCountries").first());
+    expect(subscription?.weeklyEmail?.dueAt).toBeGreaterThan(Date.now());
+    const response = await t.fetch(path, { method: "POST" });
+    expect(await response.text()).toContain("You will no longer get weekly country updates by email.");
+    expect(await pendingJobs(t)).toHaveLength(0);
+    await advance(t, WEEK);
+    expect(emails).toHaveLength(2);
+    expect(await readUserFollows(t, USER_A.subject)).toEqual(["PT"]);
+    expect(await t.run(async (ctx) => (await ctx.db.get(ruleId))?.channels)).toEqual(["email"]);
+  });
+
+  test("checks the verified account email and stops scheduling when the country is unfollowed", async () => {
+    const { emails } = mockDelivery({ status: "unverified" });
+    const t = await makeT();
+    const alice = t.withIdentity(USER_A);
+    await alice.mutation(api.followedCountries.followCountry, optIn);
+    await advance(t, WEEK + 1_000);
+    expect(emails).toHaveLength(0);
+
+    await alice.mutation(api.followedCountries.unfollowCountry, { country: "PT" });
+    expect(await pendingJobs(t)).toHaveLength(0);
+    const { emails: afterUnfollow } = mockDelivery();
+    await advance(t, WEEK);
+    expect(afterUnfollow).toHaveLength(0);
+    expect(await readUserFollows(t, USER_A.subject)).toEqual([]);
+  });
+
+  test("rejects a weekly opt-in for a different authenticated account", async () => {
+    const t = await makeT();
+    expect(await t.withIdentity(USER_B).mutation(api.followedCountries.followCountry, optIn))
+      .toEqual({ ok: false, reason: "WRONG_ACCOUNT" });
+    expect(await readUserFollows(t, USER_B.subject)).toEqual([]);
+    expect(await pendingJobs(t)).toHaveLength(0);
+  });
+
+  test("retries a failed delivery with the same body and idempotency key", async () => {
+    const { attempts, emails } = mockDelivery({ failFirstSend: true });
+    const t = await makeT();
+    await t.withIdentity(USER_A).mutation(api.followedCountries.followCountry, optIn);
+    await advance(t, WEEK + 1_000);
+    expect(attempts).toHaveLength(1);
+    expect(emails).toHaveLength(0);
+    expect(await pendingJobs(t)).toHaveLength(1);
+
+    // A late-arriving record would change a newly composed body for this period.
+    await appendPortDisruptions(t, [[7, "Portugal", "Late arrival", signupAt + 3_600_000]]);
+    await advance(t, 15 * 60_000);
+    expect(emails).toHaveLength(1);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]!.key).toMatch(/^country-update\//);
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect((await pendingJobs(t)).map((job) => job.scheduledTime)).toEqual([signupAt + 2 * WEEK]);
+  });
+
+  test("replacing a delayed send cancels the superseded pending action", async () => {
+    const t = await makeT();
+    const alice = t.withIdentity(USER_A);
+    await alice.mutation(api.followedCountries.followCountry, optIn);
+    const follow = await t.run((ctx) => ctx.db.query("followedCountries").first());
+    const dueAt = signupAt + WEEK;
+    const args = { followId: follow!._id, dueAt };
+    const [initial] = await pendingJobs(t);
+    await t.run((ctx) => ctx.scheduler.cancel(initial!._id));
+    vi.setSystemTime(dueAt);
+    await t.mutation(internal.followedCountries.queueWeeklyCountryEmail, { ...args, attempt: 0 });
+    const jobs = await pendingJobs(t);
+    const delayedSend = jobs.find((job) => job.name === "followedCountries:sendWeeklyCountryEmail")!;
+    const watchdog = jobs.find((job) => job.name === "followedCountries:queueWeeklyCountryEmail")!;
+    expect(delayedSend).toBeDefined();
+    expect(watchdog).toBeDefined();
+
+    // Advance the clock without releasing the delayed action to its worker.
+    await t.run((ctx) => ctx.scheduler.cancel(watchdog._id));
+    vi.setSystemTime(watchdog.scheduledTime);
+    await t.mutation(internal.followedCountries.queueWeeklyCountryEmail, { ...args, attempt: 1 });
+    expect(await t.run(async (ctx) => (await ctx.db.system.get(delayedSend._id))?.state.kind)).toBe("canceled");
+    await alice.mutation(api.followedCountries.unfollowCountry, { country: "PT" });
+    expect(await pendingJobs(t)).toHaveLength(0);
+  });
+
+  test("unfollow cancels the retry while a failed delivery is pending", async () => {
+    const { attempts } = mockDelivery({ failFirstSend: true });
+    const t = await makeT();
+    const alice = t.withIdentity(USER_A);
+    await alice.mutation(api.followedCountries.followCountry, optIn);
+    await advance(t, WEEK + 1_000);
+    expect(attempts).toHaveLength(1);
+    expect(await pendingJobs(t)).toHaveLength(1);
+    await alice.mutation(api.followedCountries.unfollowCountry, { country: "PT" });
+    expect(await pendingJobs(t)).toHaveLength(0);
+    await advance(t, WEEK);
+    expect(attempts).toHaveLength(1);
+  });
+
+  test.each([0, 2])("a job late by %d extra weeks still covers the first minutes and keeps the cadence", async (missedWeeks) => {
+    const { emails } = mockDelivery();
+    const t = await makeT();
+    await t.withIdentity(USER_A).mutation(api.followedCountries.followCountry, optIn);
+    const [job] = await pendingJobs(t);
+    const follow = await t.run((ctx) => ctx.db.query("followedCountries").first());
+    await appendPortDisruptions(t, [[8, "Portugal", "Early Lisbon closure", signupAt + 5 * 60_000]]);
+    await t.run((ctx) => ctx.scheduler.cancel(job!._id));
+    vi.setSystemTime(signupAt + (1 + missedWeeks) * WEEK + 20 * 60_000);
+    await t.mutation(internal.followedCountries.queueWeeklyCountryEmail, {
+      followId: follow!._id, dueAt: signupAt + WEEK, attempt: 0,
+    });
+    await advance(t, 1_000);
+    expect(emails).toHaveLength(1);
+    expect(emails[0]?.text).toContain("Early Lisbon closure");
+    expect((await pendingJobs(t)).map((next) => next.scheduledTime)).toEqual([signupAt + (2 + missedWeeks) * WEEK]);
   });
 });

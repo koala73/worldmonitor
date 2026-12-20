@@ -43,6 +43,7 @@ import {
   MAX_DATASET_BLOCK_CHARS,
   ROUTING_QUESTION_MAX_CHARS,
   datasetLocation,
+  datasetSelectionQuestion,
   routingQuestion,
   type DatasetBuildInput,
   type DatasetRead,
@@ -100,6 +101,14 @@ interface Harness {
   probesAnswered: number;
   /** The origin of each reachability probe, in the order they started. */
   probesStarted: string[];
+  /** Resolves once the first provider reachability probe enters the stub. */
+  probeEntered: Promise<void>;
+  /** Resolves once the first Redis GET enters the stub. */
+  redisGetEntered: Promise<void>;
+  /** Resolves once all in-flight probe stubs have settled. */
+  waitForProbes: () => Promise<void>;
+  /** Resolves once all in-flight Redis GET stubs have settled. */
+  waitForRedisGets: () => Promise<void>;
   restore: () => void;
 }
 
@@ -109,6 +118,8 @@ function withStubs(options: {
   redis?: Record<string, unknown>;
   /** How long the provider's reachability probe takes to answer. */
   probeDelayMs?: number;
+  /** Optional gate that holds provider reachability probes until released. */
+  holdProbe?: Promise<void>;
   /** The first provider's probe fails, so the client moves on to the next provider. */
   probeFails?: boolean;
   /** A second provider on its own origin, after OpenRouter in the route's provider order. */
@@ -117,6 +128,8 @@ function withStubs(options: {
   holdRedisSet?: Promise<void>;
   /** How long a Redis GET takes to answer. */
   redisGetDelayMs?: number;
+  /** Optional gate that holds Redis GET replies until released. */
+  holdRedisGet?: Promise<void>;
 }): Harness {
   const originalFetch = globalThis.fetch;
   const names = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'OPENROUTER_API_KEY', 'OLLAMA_API_URL', 'LLM_API_URL', 'LLM_API_KEY', 'LLM_MODEL'];
@@ -130,6 +143,12 @@ function withStubs(options: {
     process.env.LLM_API_KEY = 'second-test-key';
     process.env.LLM_MODEL = 'second-test-model';
   }
+  const inFlightProbes: Promise<unknown>[] = [];
+  const inFlightRedisGets: Promise<unknown>[] = [];
+  let markProbeEntered!: () => void;
+  const probeEntered = new Promise<void>((resolve) => { markProbeEntered = resolve; });
+  let markRedisGetEntered!: () => void;
+  const redisGetEntered = new Promise<void>((resolve) => { markRedisGetEntered = resolve; });
   const harness: Harness = {
     llmCalls: [],
     redisSets: [],
@@ -137,6 +156,14 @@ function withStubs(options: {
     redisGetsAnswered: 0,
     probesAnswered: 0,
     probesStarted: [],
+    probeEntered,
+    redisGetEntered,
+    async waitForProbes() {
+      await Promise.all(inFlightProbes.map((p) => p.catch(() => {})));
+    },
+    async waitForRedisGets() {
+      await Promise.all(inFlightRedisGets.map((p) => p.catch(() => {})));
+    },
     restore() {
       globalThis.fetch = originalFetch;
       for (const [name, value] of saved) {
@@ -153,10 +180,16 @@ function withStubs(options: {
       if (url.includes('/get/')) {
         const key = decodeURIComponent(url.split('/get/')[1] ?? '');
         harness.redisGets.push(key);
-        if (options.redisGetDelayMs) await new Promise((resolve) => setTimeout(resolve, options.redisGetDelayMs));
-        harness.redisGetsAnswered += 1;
-        const value = options.redis?.[key];
-        return json({ result: value === undefined ? null : JSON.stringify(value) });
+        markRedisGetEntered();
+        const task = (async () => {
+          if (options.holdRedisGet) await options.holdRedisGet;
+          if (options.redisGetDelayMs) await new Promise((resolve) => setTimeout(resolve, options.redisGetDelayMs));
+          harness.redisGetsAnswered += 1;
+          const value = options.redis?.[key];
+          return json({ result: value === undefined ? null : JSON.stringify(value) });
+        })();
+        inFlightRedisGets.push(task);
+        return task;
       }
       if (url.includes('/pipeline')) return json([{ result: [] }]);
       const command = JSON.parse(String(init?.body ?? '[]')) as unknown[];
@@ -170,10 +203,16 @@ function withStubs(options: {
       // The provider client probes the host before its first completion.
       if (init?.method !== 'POST') {
         harness.probesStarted.push(new URL(url).origin);
-        if (options.probeDelayMs) await new Promise((resolve) => setTimeout(resolve, options.probeDelayMs));
-        harness.probesAnswered += 1;
-        if (options.probeFails && url.includes('openrouter.ai')) throw new TypeError('fetch failed');
-        return new Response('ok', { status: 200 });
+        markProbeEntered();
+        const task = (async () => {
+          if (options.holdProbe) await options.holdProbe;
+          if (options.probeDelayMs) await new Promise((resolve) => setTimeout(resolve, options.probeDelayMs));
+          harness.probesAnswered += 1;
+          if (options.probeFails && url.includes('openrouter.ai')) throw new TypeError('fetch failed');
+          return new Response('ok', { status: 200 });
+        })();
+        inFlightProbes.push(task);
+        return task;
       }
       const body = JSON.parse(String(init?.body ?? '{}')) as { messages: Array<{ role: string; content: string }> };
       const system = body.messages.find((m) => m.role === 'system')?.content ?? '';
@@ -503,6 +542,18 @@ describe('routingQuestion', () => {
     assert.equal(routingQuestion('Why did oil prices jump? What is the air quality in Delhi?', 'Why did oil prices jump?', prior), 'Why did oil prices jump?');
     assert.equal(routingQuestion('Explain the Fear and Greed index', 'Explain the Fear and Greed index', prior), 'Explain the Fear and Greed index');
   });
+
+  it('datasetSelectionQuestion carries the named subject for refer-back follow-ups without leaking into place switches', () => {
+    const sf = ['What is the air quality in San Francisco?'];
+    assert.equal(datasetSelectionQuestion('Tell me more What is the air quality in San Francisco?', 'Tell me more', sf), 'What is the air quality in San Francisco? Tell me more');
+    assert.equal(datasetSelectionQuestion('Tell me more What is the air quality in San Francisco?', 'Tell me more'), 'What is the air quality in San Francisco? Tell me more');
+    // Chained refer-backs recover the last non-refer-back turn.
+    assert.equal(datasetSelectionQuestion(undefined, 'Tell me more', ['What is the air quality in San Francisco?', 'Why is it so high?']), 'What is the air quality in San Francisco? Tell me more');
+    // A place switch stays on the new place and does not drag in the old city.
+    assert.equal(datasetSelectionQuestion('What about Tokyo? What is the air quality in San Francisco?', 'What about Tokyo?', sf), 'What about Tokyo?');
+    // A refer-back after a place switch keeps the switched place rather than reverting to the earlier city.
+    assert.equal(datasetSelectionQuestion(undefined, 'Tell me more', ['What is the air quality in San Francisco?', 'What about Los Angeles?']), 'What about Los Angeles? Tell me more');
+  });
 });
 
 // ── The routing call ─────────────────────────────────────────────────────────
@@ -575,64 +626,100 @@ describe('routeDataTools', { concurrency: 1 }, () => {
     }
   });
 
-  it('returns no picks at its time budget when a provider probe is still out', async () => {
-    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), probeDelayMs: 300 });
-    const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
-    assert.deepEqual(route, { status: 'failed', picks: [] });
-    // Order, not elapsed time: the 40 ms budget timer is due before the 300 ms probe on any machine.
-    assert.equal(harness.probesAnswered, 0, 'the route returned while the probe was still out');
-    // The probe finishes before the stubs come down.
-    await new Promise((resolve) => setTimeout(resolve, 320));
+  it('returns no picks at its time budget when a provider probe is still out', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let releaseProbe!: () => void;
+    const holdProbe = new Promise<void>((resolve) => { releaseProbe = resolve; });
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdProbe });
+    try {
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.probeEntered;
+      t.mock.timers.tick(40);
+      const route = await routePromise;
+      assert.deepEqual(route, { status: 'failed', picks: [] });
+      assert.deepEqual(harness.probesStarted, ['https://openrouter.ai'], 'the provider probe started before the budget elapsed');
+      assert.equal(harness.probesAnswered, 0, 'the route returned while the probe was still out');
+    } finally {
+      releaseProbe();
+    }
+    await harness.waitForProbes();
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
     assert.equal(harness.probesAnswered, 1);
     assert.equal(harness.llmCalls.length, 0, 'no completion starts once the budget is spent');
   });
 
-  it('probes no other provider once its time budget is spent', async () => {
+  it('probes no other provider once its time budget is spent', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const restoreConsole = silenceConsole();
+    let releaseProbe!: () => void;
+    const holdProbe = new Promise<void>((resolve) => { releaseProbe = resolve; });
     try {
       // The first provider's probe fails after the budget. The client would then try the second provider.
-      harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), probeDelayMs: 150, probeFails: true, secondProvider: true });
-      const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdProbe, probeFails: true, secondProvider: true });
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.probeEntered;
+      t.mock.timers.tick(40);
+      const route = await routePromise;
       assert.deepEqual(route, { status: 'failed', picks: [] });
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      releaseProbe();
+      await harness.waitForProbes();
+      for (let i = 0; i < 4; i += 1) await Promise.resolve();
       assert.deepEqual(harness.probesStarted, ['https://openrouter.ai'], 'the second provider is not probed for a route that already returned');
       assert.equal(harness.llmCalls.length, 0);
     } finally {
+      releaseProbe();
       restoreConsole();
     }
   });
 
-  it('counts a slow cache read against its time budget', async () => {
-    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), redisGetDelayMs: 300 });
-    const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
-    assert.deepEqual(route, { status: 'failed', picks: [] });
-    // Order, not elapsed time: the 40 ms budget is due before the 300 ms cache read answers.
-    assert.equal(harness.redisGets.length, 1);
-    assert.equal(harness.redisGetsAnswered, 0, 'the route returned while the cache read was still out');
-    // The read finishes before the stubs come down, and no model call starts after it.
-    await new Promise((resolve) => setTimeout(resolve, 320));
+  it('counts a slow cache read against its time budget', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let releaseRedisGet!: () => void;
+    const holdRedisGet = new Promise<void>((resolve) => { releaseRedisGet = resolve; });
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdRedisGet });
+    try {
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.redisGetEntered;
+      t.mock.timers.tick(40);
+      const route = await routePromise;
+      assert.deepEqual(route, { status: 'failed', picks: [] });
+      assert.equal(harness.redisGets.length, 1);
+      assert.equal(harness.redisGetsAnswered, 0, 'the route returned while the cache read was still out');
+    } finally {
+      releaseRedisGet();
+    }
+    await harness.waitForRedisGets();
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
     assert.equal(harness.redisGetsAnswered, 1);
     assert.deepEqual(harness.probesStarted, [], 'no provider is probed once the budget is spent');
     assert.equal(harness.llmCalls.length, 0);
   });
 
-  it('spends no model call once the cache read has used the budget, even when the clock reads a millisecond to spare', async () => {
+  it('spends no model call once the cache read has used the budget, even when the clock reads a millisecond to spare', async (t) => {
     // A timer can fire a little before Date.now() reaches its due time, so the
     // budget left after a timed-out read can read as 1 ms, not 0.
-    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), redisGetDelayMs: 300 });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let releaseRedisGet!: () => void;
+    const holdRedisGet = new Promise<void>((resolve) => { releaseRedisGet = resolve; });
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdRedisGet });
     const realNow = Date.now;
     let calls = 0;
     // The deadline and the read timer see the true clock; every later read lags 5 ms.
     Date.now = () => (++calls > 2 ? realNow() - 5 : realNow());
     let route: DataRoute;
     try {
-      route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      const routePromise = routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+      await harness.redisGetEntered;
+      t.mock.timers.tick(40);
+      route = await routePromise;
     } finally {
       Date.now = realNow;
+      releaseRedisGet();
     }
     assert.deepEqual(route, { status: 'failed', picks: [] });
+    await harness.waitForRedisGets();
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
     assert.equal(harness.llmCalls.length, 0);
-    await new Promise((resolve) => setTimeout(resolve, 320));
   });
 
   it('returns a cache hit that answers inside its time budget', async () => {
@@ -816,6 +903,35 @@ describe('assembleAnalystContext with the data router (#12102)', { concurrency: 
     const turn = buildAnalystUserTurn(ctx, 'all', 'What about Ethiopia?');
     assert.match(turn, /## World Monitor Data: Reservoir Levels\n/);
     assert.match(turn, /Grand Ethiopian Renaissance Dam reservoir \(Ethiopia, Blue Nile\)/);
+  });
+
+  it('keeps named stations prioritized when a refer-back follow-up renders air quality', async () => {
+    const aq = {
+      fetchedAt: snapshot.capturedAt,
+      stations: [
+        { city: 'Bakersfield', country_code: 'US', aqi: 185, pm25: 110, risk_level: 'unhealthy', lat: 35.37, lng: -119.02 },
+        { city: 'Phoenix', country_code: 'US', aqi: 170, pm25: 90, risk_level: 'unhealthy', lat: 33.45, lng: -112.07 },
+        { city: 'Fresno', country_code: 'US', aqi: 165, pm25: 85, risk_level: 'unhealthy', lat: 36.74, lng: -119.79 },
+        { city: 'Houston', country_code: 'US', aqi: 160, pm25: 78, risk_level: 'unhealthy', lat: 29.76, lng: -95.37 },
+        { city: 'Dallas', country_code: 'US', aqi: 155, pm25: 72, risk_level: 'unhealthy', lat: 32.78, lng: -96.8 },
+        { city: 'Miami', country_code: 'US', aqi: 150, pm25: 66, risk_level: 'moderate', lat: 25.76, lng: -80.19 },
+        { city: 'Denver', country_code: 'US', aqi: 145, pm25: 60, risk_level: 'moderate', lat: 39.74, lng: -104.99 },
+        { city: 'Seattle', country_code: 'US', aqi: 140, pm25: 55, risk_level: 'moderate', lat: 47.61, lng: -122.33 },
+        { city: 'San Francisco-Oakland-Fremont', country_code: 'US', aqi: 38, pm25: 9.1, risk_level: 'good', lat: 37.77, lng: -122.42 },
+      ],
+    };
+    harness = withStubs({
+      reply: picks(['get_health_signals', 'air_quality']),
+      redis: { ...snapshot.keys, 'health:air-quality:v1': aq },
+    });
+    const priorUserTurns = ['What is the air quality in San Francisco?'];
+    const ctx = await assembleAnalystContext(undefined, 'all', 'Tell me more What is the air quality in San Francisco?', 'Tell me more', {
+      routingDecisionPromise: DEFAULT_ROUTING(),
+      priorUserTurns,
+    });
+    const block = ctx.datasetBlocks.find((b) => b.id === 'airQuality');
+    assert.ok(block?.loaded);
+    assert.match(block.text, /Stations matching the question first, then the highest readings[^\n]*:\n- San Francisco-Oakland-Fremont, United States: AQI 38,/);
   });
 });
 
@@ -1337,6 +1453,74 @@ describe('router-only blocks from a production snapshot', () => {
     assert.doesNotMatch(region, /Faroe|Guernsey|Gibraltar|Isle of Man|Jersey/, 'a region\'s holdings-only members are not listed beside its flows');
     const few = buildCapitalFlows(wide, input('Capital flows for Monaco, Jersey, Guernsey, Gibraltar and the Isle of Man'))!;
     assert.match(few, /\n- Monaco: no balance-of-payments flow figures\. /);
+  });
+
+  it('capital flows: named countries keep their totals ahead of crowded regional lists', () => {
+    const data = payload('economic:capital-flows:v1');
+    // Put Germany in Europe with modest unflagged flows, and crowd Europe with stops/flights/surges/retrenchments.
+    const base = structuredClone(data.countries.ES);
+    data.countries.DE = structuredClone(base);
+    data.countries.DE.bop.state = { inflow: null, outflow: null, inflowZ: 0.15, outflowZ: -0.2 };
+    data.countries.DE.bop.trailing4q = { inflowsUsdBn: 12.4, outflowsUsdBn: 18.1, netUsdBn: -5.7, inflowsPctGdp: 0.3, outflowsPctGdp: 0.4 };
+    const euroCrowded = ['FR', 'IT', 'NL', 'BE', 'AT', 'SE', 'NO', 'DK', 'FI', 'IE', 'PT', 'PL', 'CZ', 'GR', 'CH', 'GB', 'RO', 'HU', 'SK', 'HR'];
+    euroCrowded.forEach((code, i) => {
+      data.countries[code] = structuredClone(base);
+      data.countries[code].bop.state = i % 2
+        ? { inflow: 'stop', outflow: 'flight', inflowZ: -2.1 - i / 100, outflowZ: 2.1 + i / 100 }
+        : { inflow: 'surge', outflow: 'retrenchment', inflowZ: 2.1 + i / 100, outflowZ: -2.1 - i / 100 };
+      data.countries[code].bop.trailing4q = { inflowsUsdBn: -50 - i * 10, outflowsUsdBn: 80 + i * 5, netUsdBn: -130 - i * 15, inflowsPctGdp: -4.2, outflowsPctGdp: 6.1 };
+    });
+    const germanyVsEurope = buildCapitalFlows(data, input('Compare capital flows into Germany with the rest of Europe'))!;
+    assert.ok(germanyVsEurope.length <= MAX_DATASET_BLOCK_CHARS, `${germanyVsEurope.length} chars`);
+    assert.match(germanyVsEurope, /\n- Germany \(four quarters to 2026-Q2\): foreign inflows \$12\.4 bn \(0\.3% of GDP\), residents' outflows \$18\.1 bn, net -\$5\.7 bn; inflow z \+0\.15, outflow z -0\.20; episode: none\n/);
+    const firstDetailLine = germanyVsEurope.split('\n').find((line) => line.startsWith('- '));
+    assert.match(firstDetailLine ?? '', /^- Germany /, 'Germany leads the detail rows ahead of larger/flagged European peers');
+
+    // Four named countries beside a crowded region (~800 chars of totals) still keep every requested country under the cap.
+    const fourVsEurope = buildCapitalFlows(
+      data,
+      input('Compare capital flows for Germany, United Kingdom, Switzerland and Netherlands with the rest of Europe'),
+    )!;
+    assert.ok(fourVsEurope.length <= MAX_DATASET_BLOCK_CHARS, `${fourVsEurope.length} chars`);
+    for (const name of ['Germany', 'United Kingdom', 'Switzerland', 'Netherlands']) {
+      assert.match(fourVsEurope, new RegExp(`\\n- ${name} \\(four quarters to 2026-Q2\\):`), `${name} kept under cap`);
+    }
+  });
+
+  it('capital flows: distinguishes unassessed quarterly sides from checked none and updates assessed counts', () => {
+    const data = payload('economic:capital-flows:v1');
+    const template = structuredClone(data.countries.TR);
+    // Neither side has enough quarterly history to compute z-scores.
+    data.countries.DZ = structuredClone(template);
+    data.countries.DZ.bop.state = { inflow: null, outflow: null, inflowZ: null, outflowZ: null };
+    // Only inflows are assessed (flagged stop); outflows are unassessed.
+    data.countries.MA = structuredClone(template);
+    data.countries.MA.bop.state = { inflow: 'stop', outflow: null, inflowZ: -2.4, outflowZ: null };
+    // Only inflows are assessed (unflagged); outflows are unassessed.
+    data.countries.TN = structuredClone(template);
+    data.countries.TN.bop.state = { inflow: null, outflow: null, inflowZ: 0.4, outflowZ: null };
+    // Only outflows are assessed (flagged flight); inflows are unassessed.
+    data.countries.JO = structuredClone(template);
+    data.countries.JO.bop.state = { inflow: null, outflow: 'flight', inflowZ: null, outflowZ: 1.85 };
+
+    const algeria = buildCapitalFlows(data, input('Capital flows for Algeria?'))!;
+    assert.match(algeria, /; episode: not assessed(?:\n|$)/);
+    assert.doesNotMatch(algeria, /episode: none|insufficient quarterly history/);
+
+    const morocco = buildCapitalFlows(data, input('Capital flows for Morocco?'))!;
+    assert.match(morocco, /; inflow z -2\.40; episode: inflow stop, outflow not assessed/);
+    assert.doesNotMatch(morocco, /outflow none/);
+
+    const tunisia = buildCapitalFlows(data, input('Capital flows for Tunisia?'))!;
+    assert.match(tunisia, /; inflow z \+0\.40; episode: inflow none, outflow not assessed/);
+    assert.doesNotMatch(tunisia, /episode: none/);
+
+    const jordan = buildCapitalFlows(data, input('Capital flows for Jordan?'))!;
+    assert.match(jordan, /; outflow z \+1\.85; episode: inflow not assessed, outflow flight/);
+
+    // Summary count excludes unassessed quarterly countries and notes one-sided reporters.
+    const world = buildCapitalFlows(data, input('Where is foreign capital flowing globally?'))!;
+    assert.match(world, /\nOf 20 countries, 16 are checked on both sides for an episode\. Morocco, Tunisia, Jordan are checked on one side only; Algeria is not assessed\.\n/);
   });
 
   it('policy rates: the bank the question names first, Eurozone members match ECB, and no uncarried rate', () => {

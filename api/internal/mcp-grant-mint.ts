@@ -93,6 +93,8 @@ import { CLAUDE_MCP_CLIENT_ID, CLAUDE_MCP_REDIRECT_URI, EMA_SETUP_SCOPE } from '
 import { requestMatchesOAuthBinding } from '../oauth/_browser-binding.js';
 // @ts-expect-error — JS module, no declaration file
 import { clientAllowsRedirectUri, resolveOAuthClient } from '../oauth/_client-metadata.js';
+import { markMcpEligibleUserInRedis } from '../_mcp-eligible-user';
+import { getMcpProOfferPlan, isChatGptOAuthGrant } from './_mcp-oauth-nonce';
 
 // Fixed return URL — NOT user-controllable (anti-phishing).
 const AUTHORIZE_PRO_URL = 'https://api.worldmonitor.app/oauth/authorize-pro';
@@ -231,6 +233,12 @@ export interface MintDeps {
   now: () => number;
   /** Fetch for CIMD client metadata documents; defaults to the global fetch. */
   fetchClientMetadata?: typeof fetch;
+  /**
+   * Best-effort write of the 30-day MCP offer-eligibility marker once a free,
+   * non-ChatGPT user approves a connection, so `/mcp-upgrade` in another
+   * browser or after the 10-minute nonce TTL still finds them eligible.
+   */
+  markMcpEligibleUser?: (userId: string) => Promise<void>;
 }
 
 export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Response> {
@@ -457,8 +465,34 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
     }
   }
 
+  // The user approved a connection: only now is the free MCP offer earned.
+  // The consent card's GET must not write it, or a viewer who declines would
+  // keep 30 days of eligibility without ever connecting a client.
+  if (
+    deps.markMcpEligibleUser
+    && gate?.kind === 'free_account'
+    && !gate.paymentFailed
+    && !emaAccountId
+    && getMcpProOfferPlan()
+    && !isChatGptOAuthGrant({
+      redirectHost: redirectHostOf(nonceData.redirect_uri),
+      clientName: clientData.client_name ?? null,
+      clientId: nonceData.client_id,
+    })
+  ) {
+    await deps.markMcpEligibleUser(userId).catch(() => undefined);
+  }
+
   const redirect = `${AUTHORIZE_PRO_URL}?nonce=${encodeURIComponent(nonce)}&grant=${encodeURIComponent(grantToken)}`;
   return new Response(JSON.stringify({ redirect }), { status: 200, headers: NO_STORE_JSON });
+}
+
+function redirectHostOf(uri: string): string | null {
+  try {
+    return new URL(uri).hostname;
+  } catch {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -490,6 +524,7 @@ export default async function handler(req: Request): Promise<Response> {
     getEntitlements: (userId) => getEntitlements(userId),
     isAllowedRedirectUri,
     signGrant: (payload) => signGrant(payload),
+    markMcpEligibleUser: markMcpEligibleUserInRedis,
     now: () => Date.now(),
   });
 }

@@ -246,14 +246,16 @@ export interface EvidenceProgress {
 export interface ArchiveEvidenceOptions extends ArchiveRequestOptions {
   /** Called with a partial result each time one archive search settles. */
   onProgress?: (progress: EvidenceProgress) => void;
+  /** Optional half-width in km for large-site crops; defaults to DEFAULT_CROP_HALF_SIZE_KM (3 km). */
+  cropHalfSizeKm?: number;
 }
 
 /** Queries every archive straight from the browser and attaches what they hold to the computed passes. */
 export async function findArchiveEvidence(lookup: PointPassLookup, options: ArchiveEvidenceOptions = {}): Promise<OrbitalEvidence> {
-  const { onProgress, ...requestOptions } = options;
+  const { onProgress, cropHalfSizeKm, ...requestOptions } = options;
   const point: GeoPoint = lookup.point;
   const window = { startMs: lookup.window.startMs, endMs: Math.min(lookup.window.endMs, lookup.nowMs) };
-  const box = cropBox(point);
+  const box = cropBox(point, cropHalfSizeKm);
   const visibleNoradIds = new Set(lookup.satellites.flatMap((s) => (s.status === 'geostationary' && s.visibility.visible ? [s.noradId] : [])));
   const frameQuery = { ...requestOptions, point, window, nowMs: lookup.nowMs, box, visibleNoradIds };
 

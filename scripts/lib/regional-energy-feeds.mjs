@@ -190,7 +190,13 @@ export function parseOns(source) {
   const { header, records } = csv(source, ';');
   const map = { val_gerhidraulica: 'generation.hydro', val_gertermica: 'generation.thermal', val_gereolica: 'generation.wind', val_gersolar: 'generation.solar', val_carga: 'demand', val_intercambio: 'exchange.net' };
   columns(header, ['id_subsistema', 'din_instante', ...Object.keys(map)]);
-  return required(records.filter(row => row.id_subsistema === 'SIN').flatMap(row => Object.entries(map).map(([key, metric]) => observation(metric, iso(row.din_instante, '-03:00'), row[key], 'MW', 'SIN'))));
+  const points = required(records.filter(row => row.id_subsistema === 'SIN').flatMap(row => Object.entries(map)
+    // ONS leaves a cell blank when it has no reading for that hour.
+    .filter(([key]) => row[key].trim() !== '')
+    .map(([key, metric]) => observation(metric, iso(row.din_instante, '-03:00'), row[key], 'MW', 'SIN'))));
+  const missing = Object.values(map).filter(metric => !points.some(point => point.metric === metric));
+  if (missing.length) throw new Error(`ONS has no values for ${missing.join(', ')}`);
+  return points;
 }
 
 export function parseAnpTrade(source) {
@@ -569,9 +575,8 @@ const gridMw = (raw, source) => {
 };
 
 // EMS answers with PHP notices ahead of the JSON (and "null" for a day it lacks).
-const EMS_ORIGIN = 'https://transparency.ems.rs/balanceareaprofile';
-export const emsLiveUrl = day => `${EMS_ORIGIN}/aload/get_results.php?day=${validDay(day)}`;
-export const emsRealisedUrl = day => `${EMS_ORIGIN}/dload/get_results.php?day=${validDay(day)}`;
+// One endpoint serves today's operational hours and past days' realised load.
+export const emsLoadUrl = day => `https://transparency.ems.rs/balanceareaprofile/aload/get_results.php?day=${validDay(day)}`;
 export function emsJson(body) {
   const stripped = String(body).replace(/^(?:\s*<br \/>\s*<b>(?:Notice|Warning|Deprecated)<\/b>:[^\n]{0,500}\n?)*/, '').trim();
   try { return JSON.parse(stripped); } catch { throw new Error('Invalid EMS response'); }
@@ -590,8 +595,8 @@ export function parseEmsLive(payload, day) {
   if (payload === null) return [];
   if (!Array.isArray(payload) || payload.length > 25) throw new Error('Invalid EMS live load');
   // For a day EMS no longer treats as today it answers [S01..S24 values, signed
-  // row], as its own page does for past days. The values are the realised row
-  // the dload endpoint publishes, so there are no live hours to read.
+  // row], as its own page does for past days. Those are realised values, so
+  // there are no live hours to read.
   if (payload.length === 2 && payload.every(isEmsHourRow)) return [];
   const compact = validDay(day).replaceAll('-', '');
   // On a 24-hour day each row is numbered by its local hour plus one, so an
@@ -609,22 +614,35 @@ export function parseEmsLive(payload, day) {
     }
     previous = hour;
     const start = wallClockUtc(day, previous * 60);
-    if (start !== null) points.push(observation('demand', new Date(start).toISOString(), gridMw(row.value, 'EMS'), 'MW', 'provisional'));
+    // Validated before the timestamp guard: a damaged value in the hour a DST
+    // change repeats is still a changed response, even though that hour is dropped.
+    const mw = gridMw(row.value, 'EMS');
+    if (start !== null) points.push(observation('demand', new Date(start).toISOString(), mw, 'MW', 'provisional'));
   });
   return points;
 }
 
-// Realised hourly load ("Остварена потрошња"), consolidated about two days
-// later: [D-1 forecast, [realised, unlabelled]]. Only the realised row is read.
-export function parseEmsRealised(payload, day) {
-  if (Array.isArray(payload) && payload.length === 1 && payload[0] === '') return [];
-  const realised = Array.isArray(payload) && Array.isArray(payload[1]) ? payload[1][0] : undefined;
-  if (realised === undefined || realised === null) return [];
+// Realised hourly load of a past day: [realised S01..S24, unlabelled signed
+// row]. Only the realised row is read. null, [] (yesterday, from local midnight
+// until EMS consolidates it in the morning), or the day still served as today's
+// DATUMVREME rows gives no consolidated day; any other shape is a changed
+// response and fails rather than silently dropping the realised day.
+export function parseEmsConsolidated(payload, day) {
+  if (payload === null || (Array.isArray(payload) && payload.length === 0)) return [];
+  if (Array.isArray(payload) && payload.every(row => typeof row?.DATUMVREME === 'string')) {
+    parseEmsLive(payload, day); // validates the rows; a damaged day fails instead of being skipped
+    return [];
+  }
   const keys = Array.from({ length: 24 }, (_, i) => `S${pad2(i + 1)}`);
-  if (typeof realised !== 'object' || Object.keys(realised).join() !== keys.join()) throw new Error('Changed EMS realised load row');
+  if (!(Array.isArray(payload) && payload.length === 2 && payload.every(isEmsHourRow)) || Object.keys(payload[0]).join() !== keys.join()) {
+    throw new Error(`Changed EMS consolidated load: ${JSON.stringify(payload)?.slice(0, 200)}`);
+  }
+  // Validated before the DST guard: a damaged value on a 23- or 25-hour day is
+  // still a changed response, even though that day is not published.
+  const values = keys.map(key => gridMw(payload[0][key], 'EMS'));
   const start = localDayStart(day);
   if (start === null) return [];
-  return keys.map((key, i) => observation('demand', hourStart(start, i), gridMw(realised[key], 'EMS'), 'MW'));
+  return values.map((value, i) => observation('demand', hourStart(start, i), value, 'MW'));
 }
 
 // NOS BiH: the production page's table, returned inside JSON by WordPress AJAX.

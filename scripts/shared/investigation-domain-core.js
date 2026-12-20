@@ -376,3 +376,55 @@ export function projectSensorSummary(raw) {
     updatedAt: asNum(raw.updatedAt),
   };
 }
+
+// #11556 shadow cohort. Tripwires written before the forecast recalibration
+// (PR #12360) had to hold for the whole deadline window ("through next 48
+// hours") and carried fixed 0.52-0.77 forecasts. Recalibrated tripwires end
+// with this phrase. The cohort starts when the first recalibrated investigation
+// entered shadow (shadowEnteredAt, else createdAt), and a Brier record counts
+// only when its investigation entered at or after that start, so
+// pre-recalibration scores never reach SC2 or the domain base rate.
+export const RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE = 'for 24 hours';
+
+export function isRecalibratedTripwireCondition(condition) {
+  return typeof condition === 'string'
+    && condition.trim().endsWith(RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE);
+}
+
+function shadowCohortAnchor(row) {
+  const anchor = row?.shadowEnteredAt ?? row?.createdAt;
+  return typeof anchor === 'number' && Number.isFinite(anchor) ? anchor : null;
+}
+
+function enteredShadow(row) {
+  return (typeof row?.shadowEnteredAt === 'number' && Number.isFinite(row.shadowEnteredAt))
+    || row?.shadowOnly === true
+    || row?.status === 'shadow_only';
+}
+
+export function findShadowCohortStart(investigations) {
+  let start = null;
+  for (const row of investigations ?? []) {
+    // A row created live (SHADOW_ENABLED=false) never entered shadow and must
+    // not start the shadow cohort clock.
+    if (!row || !enteredShadow(row) || !isRecalibratedTripwireCondition(row.tripwireCondition)) continue;
+    const anchor = shadowCohortAnchor(row);
+    if (anchor !== null && (start === null || anchor < start)) start = anchor;
+  }
+  return start;
+}
+
+export function filterShadowCohortBrierRecords(brierRecords, investigations, cohortStart = findShadowCohortStart(investigations)) {
+  if (cohortStart === null) return [];
+  const anchorById = new Map();
+  for (const row of investigations ?? []) {
+    const anchor = shadowCohortAnchor(row);
+    if (typeof row?.investigationId === 'string' && anchor !== null) {
+      anchorById.set(row.investigationId, anchor);
+    }
+  }
+  return (brierRecords ?? []).filter((record) => {
+    const anchor = anchorById.get(record?.investigationId);
+    return anchor !== undefined && anchor >= cohortStart;
+  });
+}

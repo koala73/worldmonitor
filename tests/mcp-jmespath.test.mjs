@@ -340,24 +340,19 @@ describe('api/mcp.ts — JMESPath projection (v1.7.0)', () => {
       );
     });
 
-    it('JMESPATH_SCHEMA.description points to initialize.instructions', () => {
-      assert.ok(/initialize\.instructions/i.test(mod.JMESPATH_SCHEMA.description));
+    // The 250 KB Claude Connectors Directory tools/list limit (constants.ts
+    // TOOL_LIST_MAX_BYTES) cut the parameter text to what the expression
+    // does; the syntax and limits live in initialize.instructions.
+    it('JMESPATH_SCHEMA.description says the expression selects the result fields to keep', () => {
+      assert.match(mod.JMESPATH_SCHEMA.description, /^JMESPath projection: the result fields to keep\.$/);
     });
 
-    it('EVERY tool in tools/list except start_upgrade advertises jmespath', async () => {
+    it('EVERY tool in tools/list advertises jmespath', async () => {
       const res = await mod.default(makeReq({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }));
       const body = await res.json();
       const tools = body.result.tools;
       assert.ok(tools.length > 0);
-      // `start_upgrade` is the sole explicit `_noJmespath` exemption: a
-      // narrowing or broken expression would discard the only checkoutUrl after
-      // spending a checkout admission. Every other tool advertises optional
-      // jmespath.
       for (const tool of tools) {
-        if (tool.name === 'start_upgrade') {
-          assert.equal(tool.inputSchema?.properties?.jmespath, undefined, 'start_upgrade must omit jmespath');
-          continue;
-        }
         assert.ok(tool.inputSchema?.properties?.jmespath,
           `tool "${tool.name}" missing inputSchema.properties.jmespath`);
         assert.equal(tool.inputSchema.properties.jmespath.type, 'string');

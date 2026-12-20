@@ -122,6 +122,11 @@ ok=0 fail=0 skip=0 timedout=0
 
 for f in "$SCRIPT_DIR"/seed-*.mjs; do
   name="$(basename "$f")"
+  # Dedicated weekly methodology validation bundle (Dockerfile.seed-bundle-resilience-validation):
+  # requires tsx's ESM loader in NODE_OPTIONS, server/ + data/, and a writable docs/ validation dir.
+  case "$name" in
+    seed-bundle-resilience-validation.mjs) continue ;;
+  esac
   printf "→ %s ... " "$name"
   output=$(run_seed "$f")
   rc=$?

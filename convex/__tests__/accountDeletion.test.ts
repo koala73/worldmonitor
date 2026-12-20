@@ -70,6 +70,10 @@ const INVITEE = {
 const fetchCalls: string[] = [];
 // When set, a pipeline that deletes a brief envelope answers that DEL with an error.
 let failBriefEnvelopeDelete = false;
+// Resend contacts by address. DELETE answers 200 for a held address, 404 otherwise.
+const resendContacts = new Set<string>();
+// Statuses the next Resend contact DELETEs answer with, in order, before the store applies.
+const resendDeleteFailures: number[] = [];
 
 function hostnameOf(urlLike: string): string | null {
   try {
@@ -96,6 +100,7 @@ async function makeT() {
   process.env.DODO_API_KEY = "ddp_test_account_deletion";
   process.env.UPSTASH_REDIS_REST_URL = "https://upstash.test";
   process.env.UPSTASH_REDIS_REST_TOKEN = "upstash-token";
+  process.env.RESEND_API_KEY = "re_test_account_deletion";
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = decodeURIComponent(String(input));
     const body = typeof init?.body === "string" ? init.body : "";
@@ -109,6 +114,13 @@ async function makeT() {
         ] });
       }
       return new Response("gone", { status: 404 });
+    }
+    if (hostnameOf(url) === "api.resend.com" && url.includes("/contacts/") && init?.method === "DELETE") {
+      const failure = resendDeleteFailures.shift();
+      if (failure !== undefined) return new Response("resend unavailable", { status: failure });
+      const email = url.split("/contacts/")[1]!;
+      if (!resendContacts.delete(email)) return Response.json({ name: "not_found" }, { status: 404 });
+      return Response.json({ object: "contact", contact: email, deleted: true });
     }
     if (url.includes("upstash.test")) {
       if (body.startsWith('["SCAN",')) return Response.json({ result: ["0", []] });
@@ -142,6 +154,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   fetchCalls.length = 0;
   failBriefEnvelopeDelete = false;
+  resendContacts.clear();
+  resendDeleteFailures.length = 0;
+  delete process.env.RESEND_API_KEY;
   delete process.env.CLERK_SECRET_KEY;
   delete process.env.DODO_API_KEY;
   delete process.env.UPSTASH_REDIS_REST_URL;
@@ -587,6 +602,25 @@ const PERSONAL_ROW_SEEDERS: Record<
       text: "Welcome",
       unsubscribeUrl: null,
     },
+  }),
+  followedBeats: (ctx, userId, _email, now) => ctx.db.insert("followedBeats", {
+    userId,
+    beats: ["energy"],
+    updatedAt: now,
+  }),
+  dunningEmailPayloads: (ctx, userId, email, now) => ctx.db.insert("dunningEmailPayloads", {
+    userId,
+    dodoSubscriptionId: `sub_dunning_${userId}`,
+    step: "dunning_day0",
+    episodeAt: now,
+    idempotencyKey: `dunning/sub_dunning_${userId}/dunning_day0/${now}`,
+    to: email,
+    subject: "Payment failed",
+    html: "<p>Update your payment method</p>",
+    purpose: "transactional",
+    generation: 0,
+    createdAt: now,
+    lastAttemptAt: now,
   }),
 };
 
@@ -1230,6 +1264,7 @@ describe("account deletion — external side effects", () => {
         }
         return Response.json(url.includes("/pipeline") ? Array.from({ length: 5 }, () => ({ result: 1 })) : { result: "OK" });
       }
+      if (hostnameOf(url) === "api.resend.com") return new Response("not found", { status: 404 });
       return new Response("unexpected", { status: 500 });
     });
     await seedUser(t, USER_A);
@@ -1433,6 +1468,452 @@ describe("webhook deletions record and can repair the email-keyed gap", () => {
   });
 });
 
+describe("account deletion — Resend contact (#12311)", () => {
+  const resendDeletes = () => fetchCalls.filter((call) => call.startsWith("DELETE https://api.resend.com/contacts/"));
+
+  test("a completed erasure leaves no Resend contact for the verified address", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendContacts.add(USER_A.email);
+    resendContacts.add(USER_B.email);
+    await t.withIdentity(USER_A).action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+    expect(resendContacts.has(USER_A.email)).toBe(false);
+    expect(resendContacts.has(USER_B.email)).toBe(true);
+    const row = await t.query(internal.accountDeletion.erase.getDeletionStatusForOperator, { userId: USER_A.subject });
+    expect(row?.status).toBe("complete");
+    expect(row?.resendContactDeletedAt).toEqual(expect.any(Number));
+    // Runs after the Clerk delete, so a Resend fault never leaves a live login.
+    const clerkDelete = fetchCalls.findIndex((call) => call.startsWith("DELETE https://api.clerk.com/"));
+    const resendDelete = fetchCalls.findIndex((call) => call.startsWith("DELETE https://api.resend.com/"));
+    expect(clerkDelete).toBeGreaterThanOrEqual(0);
+    expect(resendDelete).toBeGreaterThan(clerkDelete);
+  });
+
+  test("a contact Resend does not hold (404) counts as done", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    await t.action(internal.accountDeletion.erase.eraseConfirmedUser, { userId: USER_A.subject, source: "support" });
+    await drainErase(t);
+    expect(resendDeletes()).toHaveLength(1);
+    expect((await deletionRow(t, USER_A.subject))?.status).toBe("complete");
+  });
+
+  test("a Resend 5xx is retried with backoff without replaying Redis or Clerk deletes", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendContacts.add(USER_A.email);
+    resendDeleteFailures.push(503);
+    await t.withIdentity(USER_A).action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+    expect(resendDeletes()).toHaveLength(2);
+    expect(fetchCalls.filter((call) => call.startsWith("DELETE https://api.clerk.com/"))).toHaveLength(1);
+    expect(fetchCalls.filter((call) => call.includes("upstash.test/pipeline"))).toHaveLength(3);
+    expect(resendContacts.has(USER_A.email)).toBe(false);
+    const row = await deletionRow(t, USER_A.subject);
+    expect(row?.status).toBe("complete");
+    expect(row?.verifiedEmail).toBeUndefined();
+  });
+
+  test("a permanent Resend refusal fails the deletion with RESEND_CONTACT_DELETE", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendDeleteFailures.push(401);
+    await t.withIdentity(USER_A).action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+    const row = await t.query(internal.accountDeletion.erase.getDeletionStatusForOperator, { userId: USER_A.subject });
+    expect(row?.status).toBe("failed");
+    expect(row?.lastError).toMatch(/^RESEND_CONTACT_DELETE:/);
+  });
+
+  test("a missing Resend key fails the deletion instead of skipping the contact", async () => {
+    const t = await makeT();
+    delete process.env.RESEND_API_KEY;
+    await seedUser(t, USER_A);
+    await t.withIdentity(USER_A).action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+    const row = await t.query(internal.accountDeletion.erase.getDeletionStatusForOperator, { userId: USER_A.subject });
+    expect(row?.status).toBe("failed");
+    expect(row?.lastError).toBe("RESEND_CONTACT_DELETE:RESEND_API_KEY_MISSING");
+  });
+
+  test("a webhook deletion with no verified address makes no Resend call", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendContacts.add(USER_A.email);
+    await t.mutation(internal.accountDeletion.erase.ingestClerkUserDeleted, {
+      userId: USER_A.subject, webhookId: "resend-no-proof",
+    });
+    await drainErase(t);
+    expect(resendDeletes()).toHaveLength(0);
+    expect(resendContacts.has(USER_A.email)).toBe(true);
+  });
+
+  test("the email-keyed repair command deletes the Resend contact, records the receipt without plaintext scheduler args, and skips duplicates on re-run", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendContacts.add(USER_A.email);
+    await t.mutation(internal.accountDeletion.erase.ingestClerkUserDeleted, {
+      userId: USER_A.subject, webhookId: "resend-repair",
+    });
+    await drainErase(t);
+    resendDeleteFailures.push(500);
+    await t.mutation(internal.accountDeletion.batches.completeEmailKeyedErasure, {
+      userId: USER_A.subject, verifiedEmail: ` ${USER_A.email.toUpperCase()} `,
+    });
+    await drainErase(t);
+    expect(resendDeletes()).toHaveLength(2);
+    expect(resendContacts.has(USER_A.email)).toBe(false);
+
+    const stored = await deletionRow(t, USER_A.subject);
+    expect(stored?.status).toBe("complete");
+    expect(stored?.verifiedEmail).toBeUndefined();
+    expect(stored?.resendContactDeletedAt).toEqual(expect.any(Number));
+
+    const scheduledJobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    const resendJobs = scheduledJobs.filter((job) => job.name.includes("deleteResendContactForErasure"));
+    expect(resendJobs.length).toBeGreaterThan(0);
+    expect(JSON.stringify(resendJobs)).not.toContain(USER_A.email);
+
+    // Re-running repair once the receipt is stored must not call Resend again.
+    await t.mutation(internal.accountDeletion.batches.completeEmailKeyedErasure, {
+      userId: USER_A.subject, verifiedEmail: USER_A.email,
+    });
+    await drainErase(t);
+    expect(resendDeletes()).toHaveLength(2);
+  });
+
+  test("the repair command deletes the Resend contact when an external step already running finishes without the proof", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendContacts.add(USER_A.email);
+    await t.mutation(internal.accountDeletion.erase.ingestClerkUserDeleted, {
+      userId: USER_A.subject, webhookId: "resend-repair-race",
+    });
+    const deletionId = await t.run(async (ctx) => (await ctx.db.query("accountDeletions")
+      .withIndex("by_userId", (q) => q.eq("userId", USER_A.subject)).unique())!._id);
+    // The operator stores the proof while the row is still in progress...
+    await t.mutation(internal.accountDeletion.batches.completeEmailKeyedErasure, {
+      userId: USER_A.subject, verifiedEmail: USER_A.email,
+    });
+    // ...and an external action that read its snapshot before the proof
+    // existed tries to complete the row without a Resend receipt.
+    expect(await t.mutation(internal.accountDeletion.erase.markExternalComplete, { deletionId }))
+      .toMatchObject({ status: "pending" });
+    await drainErase(t);
+    expect(resendContacts.has(USER_A.email)).toBe(false);
+    const stored = await deletionRow(t, USER_A.subject);
+    expect(stored?.status).toBe("complete");
+    expect(stored?.verifiedEmail).toBeUndefined();
+    expect(stored?.resendContactDeletedAt).toEqual(expect.any(Number));
+  });
+
+  test("waitlist-only erasure removes pending Business invitations to the address, not seats another account accepted", async () => {
+    const t = await makeT();
+    const email = "invited.only@example.com";
+    const now = Date.now();
+    const grant = (status: "pending" | "accepted", inviteeUserId?: string) => ({
+      businessSubscriptionId: "sub_inviter", ownerUserId: "user_inviter", inviteeEmail: email,
+      domain: "example.com", status, ...(inviteeUserId ? { inviteeUserId, acceptedAt: now } : {}),
+      createdAt: now, expiresAt: now + 86_400_000,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("businessProGrants", grant("pending"));
+      await ctx.db.insert("businessProGrants", grant("accepted", "user_other_holder"));
+    });
+    expect(await t.mutation(internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: email }))
+      .toMatchObject({ status: "done" });
+    await drainErase(t);
+    const left = await t.run((ctx) => ctx.db.query("businessProGrants").collect());
+    expect(left.map((row) => row.inviteeUserId)).toEqual(["user_other_holder"]);
+  });
+
+  test("a broadcast push that lands after the address was erased deletes the contact it created", async () => {
+    const t = await makeT();
+    const email = "erased.midwave@example.com";
+    const now = Date.now();
+    const contactId = await t.run(async (ctx) => {
+      await ctx.db.insert("waveRuns", {
+        runId: "run-midwave", waveLabel: "wave-mid", segmentId: "seg_1", status: "pushing",
+        requestedCount: 1, totalCount: 1, underfilled: false, pushedCount: 0, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+      });
+      // Picked while the registration existed; erased before the push was recorded.
+      return await ctx.db.insert("wavePickedContacts", { runId: "run-midwave", normalizedEmail: email, status: "pending" });
+    });
+    resendContacts.add(email);
+    await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId, runId: "run-midwave", normalizedEmail: email, waveLabel: "wave-mid",
+    });
+    await drainErase(t);
+    expect(resendContacts.has(email)).toBe(false);
+  });
+
+  test("an overlapping worker whose push lost the mark race still deletes the contact of an erased address", async () => {
+    const t = await makeT();
+    const email = "erased.overlap@example.com";
+    const now = Date.now();
+    const contactId = await t.run(async (ctx) => {
+      await ctx.db.insert("waveRuns", {
+        runId: "run-overlap", waveLabel: "wave-overlap", segmentId: "seg_1", status: "pushing",
+        requestedCount: 1, totalCount: 1, underfilled: false, pushedCount: 1, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+      });
+      // Worker A marked it before the erasure; worker B's push re-created the contact after.
+      return await ctx.db.insert("wavePickedContacts", {
+        runId: "run-overlap", normalizedEmail: email, status: "pushed", pushedAt: now,
+      });
+    });
+    resendContacts.add(email);
+    expect(await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId, runId: "run-overlap", normalizedEmail: email, waveLabel: "wave-overlap",
+    })).toMatchObject({ ok: false, reason: "not-pending" });
+    await drainErase(t);
+    expect(resendContacts.has(email)).toBe(false);
+  });
+
+  test("a broadcast push for an address still on file keeps its contact", async () => {
+    const t = await makeT();
+    const email = "still.here@example.com";
+    const now = Date.now();
+    const contactId = await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", { email, normalizedEmail: email, registeredAt: now });
+      await ctx.db.insert("waveRuns", {
+        runId: "run-kept", waveLabel: "wave-kept", segmentId: "seg_1", status: "pushing",
+        requestedCount: 1, totalCount: 1, underfilled: false, pushedCount: 0, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+      });
+      return await ctx.db.insert("wavePickedContacts", { runId: "run-kept", normalizedEmail: email, status: "pending" });
+    });
+    resendContacts.add(email);
+    await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId, runId: "run-kept", normalizedEmail: email, waveLabel: "wave-kept",
+    });
+    await drainErase(t);
+    expect(resendContacts.has(email)).toBe(true);
+    expect(resendDeletes()).toHaveLength(0);
+  });
+
+  test("a campaign broadcast push deletes an erased address but keeps a contact still present in the other table", async () => {
+    const t = await makeT();
+    const now = Date.now();
+    const erasedEmail = "campaign.erased@example.com";
+    const stillWaitlisted = "changed.account.email@example.com";
+    const stillAccount = "removed.waitlist@example.com";
+
+    const ids = await t.run(async (ctx) => {
+      // User changed email away from `stillWaitlisted`, but their waitlist row still holds it.
+      await ctx.db.insert("registrations", {
+        email: stillWaitlisted, normalizedEmail: stillWaitlisted, registeredAt: now,
+      });
+      // Waitlist row is gone, but an active user account still holds `stillAccount`.
+      await ctx.db.insert("users", {
+        userId: "user_still_active", email: stillAccount, normalizedEmail: stillAccount,
+        firstSeenAt: now, lastSeenAt: now,
+      });
+      await ctx.db.insert("waveRuns", {
+        runId: "run-campaign-users", waveLabel: "bf-launch-1", segmentId: "seg_bf", status: "pushing",
+        requestedCount: 2, totalCount: 2, underfilled: false, pushedCount: 0, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+        campaign: { id: "black-friday-2026", send: "launch", version: "v1", locale: "en", recipient: "account", holdBeforeSend: false },
+      });
+      await ctx.db.insert("waveRuns", {
+        runId: "run-campaign-waitlist", waveLabel: "bf-launch-w1", segmentId: "seg_bfw", status: "pushing",
+        requestedCount: 1, totalCount: 1, underfilled: false, pushedCount: 0, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+        campaign: { id: "black-friday-2026", send: "launch", version: "v1", locale: "en", recipient: "waitlist", holdBeforeSend: false },
+      });
+      return {
+        erasedContact: await ctx.db.insert("wavePickedContacts", {
+          runId: "run-campaign-users", normalizedEmail: erasedEmail, status: "pending",
+        }),
+        stillWaitlistedContact: await ctx.db.insert("wavePickedContacts", {
+          runId: "run-campaign-users", normalizedEmail: stillWaitlisted, status: "pending",
+        }),
+        stillAccountContact: await ctx.db.insert("wavePickedContacts", {
+          runId: "run-campaign-waitlist", normalizedEmail: stillAccount, status: "pending",
+        }),
+      };
+    });
+
+    resendContacts.add(erasedEmail);
+    resendContacts.add(stillWaitlisted);
+    resendContacts.add(stillAccount);
+
+    await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId: ids.erasedContact, runId: "run-campaign-users", normalizedEmail: erasedEmail, waveLabel: "bf-launch-1",
+    });
+    await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId: ids.stillWaitlistedContact, runId: "run-campaign-users", normalizedEmail: stillWaitlisted, waveLabel: "bf-launch-1",
+    });
+    await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId: ids.stillAccountContact, runId: "run-campaign-waitlist", normalizedEmail: stillAccount, waveLabel: "bf-launch-w1",
+    });
+    await drainErase(t);
+
+    expect(resendContacts.has(erasedEmail)).toBe(false);
+    expect(resendContacts.has(stillWaitlisted)).toBe(true);
+    expect(resendContacts.has(stillAccount)).toBe(true);
+    expect(resendDeletes()).toHaveLength(1);
+  });
+
+  test("a non-campaign broadcast push whose registration is gone still keeps the contact when an active user holds the address", async () => {
+    const t = await makeT();
+    const email = "active.user.only@example.com";
+    const now = Date.now();
+    const contactId = await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: "user_active_non_campaign", email, normalizedEmail: email, firstSeenAt: now, lastSeenAt: now,
+      });
+      await ctx.db.insert("waveRuns", {
+        runId: "run-non-campaign-user", waveLabel: "wave-user-kept", segmentId: "seg_1", status: "pushing",
+        requestedCount: 1, totalCount: 1, underfilled: false, pushedCount: 0, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+      });
+      return await ctx.db.insert("wavePickedContacts", {
+        runId: "run-non-campaign-user", normalizedEmail: email, status: "pending",
+      });
+    });
+    resendContacts.add(email);
+    await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId, runId: "run-non-campaign-user", normalizedEmail: email, waveLabel: "wave-user-kept",
+    });
+    await drainErase(t);
+    expect(resendContacts.has(email)).toBe(true);
+    expect(resendDeletes()).toHaveLength(0);
+  });
+
+  test("rejected broadcast marks (run-not-pushing and not-pending) delete only erased addresses and keep active ones", async () => {
+    const t = await makeT();
+    const now = Date.now();
+    const erasedPaused = "erased.paused@example.com";
+    const activePaused = "active.paused@example.com";
+    const activeOverlap = "active.overlap@example.com";
+
+    const ids = await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: "user_paused", email: activePaused, normalizedEmail: activePaused, firstSeenAt: now, lastSeenAt: now,
+      });
+      await ctx.db.insert("registrations", {
+        email: activeOverlap, normalizedEmail: activeOverlap, registeredAt: now,
+      });
+      await ctx.db.insert("waveRuns", {
+        runId: "run-paused", waveLabel: "wave-paused", segmentId: "seg_p", status: "failed",
+        requestedCount: 2, totalCount: 2, underfilled: false, pushedCount: 0, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+      });
+      await ctx.db.insert("waveRuns", {
+        runId: "run-active-overlap", waveLabel: "wave-ao", segmentId: "seg_ao", status: "pushing",
+        requestedCount: 1, totalCount: 1, underfilled: false, pushedCount: 1, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+      });
+      return {
+        erasedPausedId: await ctx.db.insert("wavePickedContacts", {
+          runId: "run-paused", normalizedEmail: erasedPaused, status: "pending",
+        }),
+        activePausedId: await ctx.db.insert("wavePickedContacts", {
+          runId: "run-paused", normalizedEmail: activePaused, status: "pending",
+        }),
+        activeOverlapId: await ctx.db.insert("wavePickedContacts", {
+          runId: "run-active-overlap", normalizedEmail: activeOverlap, status: "pushed", pushedAt: now,
+        }),
+      };
+    });
+
+    resendContacts.add(erasedPaused);
+    resendContacts.add(activePaused);
+    resendContacts.add(activeOverlap);
+
+    expect(await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId: ids.erasedPausedId, runId: "run-paused", normalizedEmail: erasedPaused, waveLabel: "wave-paused",
+    })).toMatchObject({ ok: false, reason: "run-not-pushing" });
+    expect(await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId: ids.activePausedId, runId: "run-paused", normalizedEmail: activePaused, waveLabel: "wave-paused",
+    })).toMatchObject({ ok: false, reason: "run-not-pushing" });
+    expect(await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId: ids.activeOverlapId, runId: "run-active-overlap", normalizedEmail: activeOverlap, waveLabel: "wave-ao",
+    })).toMatchObject({ ok: false, reason: "not-pending" });
+
+    await drainErase(t);
+    expect(resendContacts.has(erasedPaused)).toBe(false);
+    expect(resendContacts.has(activePaused)).toBe(true);
+    expect(resendContacts.has(activeOverlap)).toBe(true);
+    expect(resendDeletes()).toHaveLength(1);
+  });
+
+  test("legacy audienceWaveExport deletes an erased address's Resend contact when its source rows are gone", async () => {
+    const t = await makeT();
+    const erasedEmail = "legacy.wave.erased@example.com";
+    const activeUserEmail = "legacy.wave.user@example.com";
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: "user_legacy_wave", email: activeUserEmail, normalizedEmail: activeUserEmail,
+        firstSeenAt: now, lastSeenAt: now,
+      });
+    });
+    resendContacts.add(erasedEmail);
+    resendContacts.add(activeUserEmail);
+
+    expect(await t.mutation(internal.broadcast.audienceWaveExport._stampWaveByNormalizedEmail, {
+      normalizedEmail: erasedEmail, waveLabel: "legacy-w1", assignedAt: now,
+    })).toEqual({ result: "notFound" });
+    expect(await t.mutation(internal.broadcast.audienceWaveExport._stampWaveByNormalizedEmail, {
+      normalizedEmail: activeUserEmail, waveLabel: "legacy-w1", assignedAt: now,
+    })).toEqual({ result: "notFound" });
+
+    await drainErase(t);
+    expect(resendContacts.has(erasedEmail)).toBe(false);
+    expect(resendContacts.has(activeUserEmail)).toBe(true);
+    expect(resendDeletes()).toHaveLength(1);
+  });
+
+  test("waitlist-only erasure removes the address's rows, uses a random referral tombstone, and clears its Resend contact without plaintext scheduler args", async () => {
+    const t = await makeT();
+    const email = "waitlist.only@example.com";
+    await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", { email: "Waitlist.Only@example.com", normalizedEmail: email, registeredAt: Date.now() });
+      await ctx.db.insert("contactMessages", { name: "W", email, normalizedEmail: email, source: "contact", receivedAt: Date.now() });
+      await ctx.db.insert("userReferralCredits", { referrerUserId: USER_B.subject, refereeEmail: email, createdAt: Date.now() });
+      await ctx.db.insert("registrations", { email: USER_B.email, normalizedEmail: USER_B.email, registeredAt: Date.now() });
+    });
+    resendContacts.add(email);
+    expect(await t.mutation(internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: "WAITLIST.ONLY@example.com" }))
+      .toMatchObject({ status: "done" });
+    await drainErase(t);
+    const registrations = await t.run((ctx) => ctx.db.query("registrations").collect());
+    expect(registrations.map((row) => row.normalizedEmail)).toEqual([USER_B.email]);
+    expect(await t.run((ctx) => ctx.db.query("contactMessages").collect())).toHaveLength(0);
+    expect(resendContacts.has(email)).toBe(false);
+
+    // Referral credit must carry a non-identifying random tombstone, not unsalted sha256(email).
+    const credits = await t.run((ctx) => ctx.db.query("userReferralCredits").collect());
+    expect(credits).toHaveLength(1);
+    expect(credits[0]?.refereeEmail).toMatch(/^deleted:[0-9a-f]{64}$/);
+    expect(credits[0]?.refereeEmail).not.toBe(tombstoneUserId(await sha256Hex(email)));
+
+    // No plaintext email in _scheduled_functions args for deleteResendContactForErasure,
+    // and the ephemeral queue row is removed once Resend accepts the delete.
+    const scheduledJobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    const resendJobs = scheduledJobs.filter((job) => job.name.includes("deleteResendContactForErasure"));
+    expect(resendJobs.length).toBeGreaterThan(0);
+    expect(JSON.stringify(resendJobs)).not.toContain(email);
+    expect(await t.run((ctx) => ctx.db.query("pendingResendContactDeletes").collect())).toHaveLength(0);
+  });
+
+  test("waitlist-only erasure refuses an address that belongs to an account", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    await t.run((ctx) => ctx.db.insert("registrations", { email: USER_A.email, normalizedEmail: USER_A.email, registeredAt: Date.now() }));
+    resendContacts.add(USER_A.email);
+    expect(await t.mutation(internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: USER_A.email }))
+      .toMatchObject({ status: "has_account" });
+    await drainErase(t);
+    expect(await t.run((ctx) => ctx.db.query("registrations").collect())).toHaveLength(1);
+    expect(resendContacts.has(USER_A.email)).toBe(true);
+  });
+});
+
 describe("operator visibility into a failed deletion", () => {
   // The runbook tells support to "inspect lastError, then re-run". That step
   // had no command behind it: eraseConfirmedUser can only answer
@@ -1481,7 +1962,7 @@ describe("operator visibility into a failed deletion", () => {
  */
 describe("account deletion registry is enforced, not documentation", () => {
   // Registry targets that name an external system rather than a Convex table.
-  const EXTERNAL_TARGET_PREFIXES = ["redis:", "clerk.", "dodo.", "workos."];
+  const EXTERNAL_TARGET_PREFIXES = ["redis:", "clerk.", "dodo.", "workos.", "resend."];
 
   // `delete` targets erased by a dedicated stepper instead of the generic
   // personal-table walk. Adding one here is a deliberate, reviewable act.
@@ -1492,6 +1973,7 @@ describe("account deletion registry is enforced, not documentation", () => {
     "proActivationPresentations", // anonymizeBilling: swept alongside billing rows
     "registrations",              // eraseEmailKeyed: verified-email keyed
     "contactMessages",            // eraseEmailKeyed: verified-email keyed
+    "batchBroadcastStamps",       // eraseEmailKeyed: verified-email keyed
   ]);
 
   const isExternal = (target: string): boolean =>
@@ -1580,5 +2062,292 @@ describe("account deletion registry is enforced, not documentation", () => {
     const entry = ACCOUNT_DELETION_REGISTRY.find((e) => e.target === "webhookEvents");
     expect(entry?.action).toBe("retain");
     expect(entry?.notes).toMatch(/before the request/i);
+  });
+});
+
+describe("account deletion — batch broadcast erasure", () => {
+  test("self-serve deletion erases batchBroadcastStamps and scrubs pending/failed batchBroadcastChunks with dispatched marker", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    await seedUser(t, USER_B);
+    const now = Date.now();
+
+    const { stampA, stampB, undispatchedChunk, dispatchedPendingChunk, failedChunk } = await t.run(
+      async (ctx) => {
+        const stampA = await ctx.db.insert("batchBroadcastStamps", {
+          campaignId: "camp_gdpr",
+          normalizedEmail: USER_A.email,
+          userId: USER_A.subject,
+          waveId: "wave_1",
+          runId: "run_1",
+          sentAt: now,
+        });
+        const stampB = await ctx.db.insert("batchBroadcastStamps", {
+          campaignId: "camp_gdpr",
+          normalizedEmail: USER_B.email,
+          userId: USER_B.subject,
+          waveId: "wave_1",
+          runId: "run_1",
+          sentAt: now,
+        });
+        const undispatchedChunk = await ctx.db.insert("batchBroadcastChunks", {
+          runId: "run_undispatched",
+          chunkIndex: 0,
+          idempotencyKey: "wm-batch:run_undispatched:0",
+          status: "pending",
+          recipients: [
+            { normalizedEmail: USER_A.email, targetType: "registration", targetId: "reg_a" },
+            { normalizedEmail: USER_B.email, targetType: "registration", targetId: "reg_b" },
+          ],
+          sentCount: 0,
+          rejectedCount: 0,
+          createdAt: now,
+        });
+        const dispatchedPendingChunk = await ctx.db.insert("batchBroadcastChunks", {
+          runId: "run_dispatched",
+          chunkIndex: 0,
+          idempotencyKey: "wm-batch:run_dispatched:0",
+          status: "pending",
+          dispatchedAt: now,
+          recipients: [
+            { normalizedEmail: USER_A.email, targetType: "user", targetId: USER_A.subject },
+            { normalizedEmail: USER_B.email, targetType: "user", targetId: USER_B.subject },
+          ],
+          sentCount: 0,
+          rejectedCount: 0,
+          createdAt: now,
+        });
+        const failedChunk = await ctx.db.insert("batchBroadcastChunks", {
+          runId: "run_failed",
+          chunkIndex: 0,
+          idempotencyKey: "wm-batch:run_failed:0",
+          status: "failed",
+          dispatchedAt: now,
+          recipients: [
+            { normalizedEmail: USER_A.email, targetType: "registration", targetId: "reg_a2" },
+            { normalizedEmail: USER_B.email, targetType: "registration", targetId: "reg_b2" },
+          ],
+          sentCount: 0,
+          rejectedCount: 0,
+          createdAt: now,
+        });
+        return { stampA, stampB, undispatchedChunk, dispatchedPendingChunk, failedChunk };
+      },
+    );
+
+    await t
+      .withIdentity(USER_A)
+      .action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+
+    expect((await deletionRow(t, USER_A.subject))?.status).toBe("complete");
+    await t.run(async (ctx) => {
+      expect(await ctx.db.get(stampA)).toBeNull();
+      expect(await ctx.db.get(stampB)).not.toBeNull();
+
+      const c1 = await ctx.db.get(undispatchedChunk);
+      expect(c1?.recipients.map((r) => r.normalizedEmail)).toEqual([USER_B.email]);
+      expect(c1?.scrubbedAfterDispatch).toBeUndefined();
+
+      const c2 = await ctx.db.get(dispatchedPendingChunk);
+      expect(c2?.recipients.map((r) => r.normalizedEmail)).toEqual([USER_B.email]);
+      expect(c2?.scrubbedAfterDispatch).toBe(true);
+
+      const c3 = await ctx.db.get(failedChunk);
+      expect(c3?.recipients.map((r) => r.normalizedEmail)).toEqual([USER_B.email]);
+      expect(c3?.scrubbedAfterDispatch).toBe(true);
+    });
+  });
+
+  test("clerk_webhook deletion without verifiedEmail still erases userId-keyed batchBroadcastStamps and batchBroadcastChunks", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    const now = Date.now();
+
+    const { userStamp, otherStamp, userChunk } = await t.run(async (ctx) => {
+      const userStamp = await ctx.db.insert("batchBroadcastStamps", {
+        campaignId: "camp_webhook",
+        normalizedEmail: USER_A.email,
+        userId: USER_A.subject,
+        waveId: "wave_webhook",
+        runId: "run_webhook",
+        sentAt: now,
+      });
+      const otherStamp = await ctx.db.insert("batchBroadcastStamps", {
+        campaignId: "camp_webhook",
+        normalizedEmail: USER_B.email,
+        userId: USER_B.subject,
+        waveId: "wave_webhook",
+        runId: "run_webhook",
+        sentAt: now,
+      });
+      const userChunk = await ctx.db.insert("batchBroadcastChunks", {
+        runId: "run_webhook_chunk",
+        chunkIndex: 0,
+        idempotencyKey: "wm-batch:run_webhook_chunk:0",
+        status: "pending",
+        dispatchedAt: now,
+        recipients: [
+          { normalizedEmail: USER_A.email, targetType: "user", targetId: USER_A.subject },
+          { normalizedEmail: USER_B.email, targetType: "user", targetId: USER_B.subject },
+        ],
+        sentCount: 0,
+        rejectedCount: 0,
+        createdAt: now,
+      });
+      return { userStamp, otherStamp, userChunk };
+    });
+
+    await t.action(internal.accountDeletion.erase.eraseConfirmedUser, {
+      userId: USER_A.subject,
+      source: "clerk_webhook",
+    });
+    await drainErase(t);
+
+    expect((await deletionRow(t, USER_A.subject))?.status).toBe("complete");
+    await t.run(async (ctx) => {
+      expect(await ctx.db.get(userStamp)).toBeNull();
+      expect(await ctx.db.get(otherStamp)).not.toBeNull();
+      const chunk = await ctx.db.get(userChunk);
+      expect(chunk?.recipients.map((r) => r.targetId)).toEqual([USER_B.subject]);
+      expect(chunk?.scrubbedAfterDispatch).toBe(true);
+    });
+  });
+
+  test("paginates across >200 failed batchBroadcastChunks and scrubs recipients beyond the first page", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    const now = Date.now();
+
+    const lateChunkId = await t.run(async (ctx) => {
+      for (let i = 0; i < 205; i++) {
+        await ctx.db.insert("batchBroadcastChunks", {
+          runId: `run_old_failed_${i}`,
+          chunkIndex: 0,
+          idempotencyKey: `wm-batch:run_old_failed_${i}:0`,
+          status: "failed",
+          recipients: [
+            { normalizedEmail: `other-${i}@example.com`, targetType: "registration", targetId: `reg_${i}` },
+          ],
+          sentCount: 0,
+          rejectedCount: 0,
+          createdAt: now + i,
+        });
+      }
+      return await ctx.db.insert("batchBroadcastChunks", {
+        runId: "run_late_failed",
+        chunkIndex: 0,
+        idempotencyKey: "wm-batch:run_late_failed:0",
+        status: "failed",
+        dispatchedAt: now + 300,
+        recipients: [
+          { normalizedEmail: USER_A.email, targetType: "registration", targetId: "reg_late_a" },
+          { normalizedEmail: USER_B.email, targetType: "registration", targetId: "reg_late_b" },
+        ],
+        sentCount: 0,
+        rejectedCount: 0,
+        createdAt: now + 300,
+      });
+    });
+
+    await t
+      .withIdentity(USER_A)
+      .action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+
+    expect((await deletionRow(t, USER_A.subject))?.status).toBe("complete");
+    const lateChunk = await t.run(async (ctx) => ctx.db.get(lateChunkId));
+    expect(lateChunk?.recipients.map((r) => r.normalizedEmail)).toEqual([USER_B.email]);
+    expect(lateChunk?.scrubbedAfterDispatch).toBe(true);
+  });
+
+  test("waitlist-only erasure strips the address from pending/failed batchBroadcastChunks before reporting done", async () => {
+    const t = await makeT();
+    const email = "waitlist.chunk@example.com";
+    const other = "someone.else@example.com";
+    const now = Date.now();
+    const { pendingChunk, failedChunk, sentChunk } = await t.run(async (ctx) => {
+      const regId = await ctx.db.insert("registrations", { email, normalizedEmail: email, registeredAt: now });
+      const chunk = (runId: string, status: "pending" | "failed" | "sent", dispatchedAt?: number) =>
+        ctx.db.insert("batchBroadcastChunks", {
+          runId,
+          chunkIndex: 0,
+          idempotencyKey: `wm-batch:${runId}:0`,
+          status,
+          ...(dispatchedAt !== undefined ? { dispatchedAt } : {}),
+          recipients: status === "sent" ? [] : [
+            { normalizedEmail: email, targetType: "registration", targetId: regId },
+            { normalizedEmail: other, targetType: "registration", targetId: "reg_other" },
+          ],
+          sentCount: 0,
+          rejectedCount: 0,
+          createdAt: now,
+        });
+      return {
+        pendingChunk: await chunk("run_wl_pending", "pending"),
+        failedChunk: await chunk("run_wl_failed", "failed", now),
+        sentChunk: await chunk("run_wl_sent", "sent", now),
+      };
+    });
+
+    expect(await t.mutation(internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: email }))
+      .toMatchObject({ status: "done" });
+    await drainErase(t);
+
+    await t.run(async (ctx) => {
+      const pending = await ctx.db.get(pendingChunk);
+      expect(pending?.recipients.map((r) => r.normalizedEmail)).toEqual([other]);
+      expect(pending?.scrubbedAfterDispatch).toBeUndefined();
+      const failed = await ctx.db.get(failedChunk);
+      expect(failed?.recipients.map((r) => r.normalizedEmail)).toEqual([other]);
+      expect(failed?.scrubbedAfterDispatch).toBe(true);
+      expect((await ctx.db.get(sentChunk))?.recipients).toEqual([]);
+    });
+  });
+
+  test("waitlist-only erasure pages across >200 failed chunks with an address-free chunkScrub continuation state", async () => {
+    const t = await makeT();
+    const email = "waitlist.late@example.com";
+    const now = Date.now();
+    const lateChunkId = await t.run(async (ctx) => {
+      for (let i = 0; i < 205; i++) {
+        await ctx.db.insert("batchBroadcastChunks", {
+          runId: `run_wl_old_${i}`,
+          chunkIndex: 0,
+          idempotencyKey: `wm-batch:run_wl_old_${i}:0`,
+          status: "failed",
+          recipients: [{ normalizedEmail: `other-${i}@example.com`, targetType: "registration", targetId: `reg_${i}` }],
+          sentCount: 0,
+          rejectedCount: 0,
+          createdAt: now + i,
+        });
+      }
+      return await ctx.db.insert("batchBroadcastChunks", {
+        runId: "run_wl_late",
+        chunkIndex: 0,
+        idempotencyKey: "wm-batch:run_wl_late:0",
+        status: "failed",
+        dispatchedAt: now + 300,
+        recipients: [
+          { normalizedEmail: email, targetType: "registration", targetId: "reg_late" },
+          { normalizedEmail: USER_B.email, targetType: "registration", targetId: "reg_late_b" },
+        ],
+        sentCount: 0,
+        rejectedCount: 0,
+        createdAt: now + 300,
+      });
+    });
+
+    const first = await t.mutation(internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: email });
+    expect(first.status).toBe("continuing");
+    const continuations = (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect()))
+      .filter((job) => job.name.includes("eraseWaitlistEmail"));
+    expect(continuations.length).toBeGreaterThan(0);
+    expect(JSON.stringify(continuations.map((job) => job.args[0]?.chunkScrub))).not.toContain(email);
+    await drainErase(t);
+
+    const lateChunk = await t.run((ctx) => ctx.db.get(lateChunkId));
+    expect(lateChunk?.recipients.map((r) => r.normalizedEmail)).toEqual([USER_B.email]);
+    expect(lateChunk?.scrubbedAfterDispatch).toBe(true);
   });
 });

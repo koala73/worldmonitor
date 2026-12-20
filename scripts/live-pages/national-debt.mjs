@@ -131,6 +131,20 @@ export const nationalDebtPage = Object.freeze({
   publishedDescription: 'US and world government debt estimated from IMF World Economic Outlook data, with debt-to-GDP and the largest national debts, from the latest published reading.',
   dashboardPanel: 'National Debt',
   record: nationalDebtRecord,
+  liveMeta(record) {
+    if (!record) return null;
+    const usTrillions = `$${(record.us.debtUsd / 1e12).toFixed(2)}T`;
+    const title = `US National Debt Clock: ${usTrillions} Today | World Monitor`.slice(0, 60);
+    const treasuryBacked = record.us.source.includes('Treasury');
+    // US Treasury debtUsd is federal debt whereas debtToGdp is IMF general-government; never pair them.
+    const gdpPart =
+      !treasuryBacked && record.us.debtToGdp !== null
+        ? ` (${record.us.debtToGdp.toFixed(1)}% of GDP)`
+        : '';
+    const debtLabel = treasuryBacked ? 'US federal debt right now' : 'US government debt right now';
+    const description = `${debtLabel}: ${formatUsdCompact(record.us.debtUsd)}${gdpPart}, growing ~${formatUsdWhole(record.us.perSecondUsd)}/s, plus ${record.countryCount} countries from IMF WEO.`.slice(0, 160);
+    return { title, description };
+  },
   renderSection(record, { live }) {
     return renderLiveSection({
       slug: this.slug,

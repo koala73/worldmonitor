@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { getTechReadinessRankings, TECH_READINESS_MIN_COMPONENTS, type TechReadinessScore } from '@/services/economic';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { toIso2 } from '@/utils/country-codes';
@@ -265,7 +265,7 @@ export class TechReadinessPanel extends Panel {
       </div>
       <div class="readiness-footer">
         <span class="readiness-source">${t('components.techReadiness.source')}</span>
-        <span class="readiness-updated">${t('components.techReadiness.updated', { date: new Date(this.lastFetch).toLocaleDateString() })}</span>
+        <span class="readiness-updated">${t('components.techReadiness.updated', { date: new Date(this.lastFetch).toLocaleDateString(getLocale()) })}</span>
       </div>
     `;
 

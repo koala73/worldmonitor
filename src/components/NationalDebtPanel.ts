@@ -1,6 +1,7 @@
 import { Panel } from './Panel';
 import { getNationalDebtData, type NationalDebtEntry } from '@/services/economic';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
+import { getLocale } from '@/services/i18n';
 
 type SortMode = 'total' | 'gdp-ratio' | 'growth';
 
@@ -80,7 +81,7 @@ function formatDebt(usd: number): string {
   if (usd >= 1e12) return `$${(usd / 1e12).toFixed(1)}T`;
   if (usd >= 1e9) return `$${(usd / 1e9).toFixed(1)}B`;
   if (usd >= 1e6) return `$${(usd / 1e6).toFixed(1)}M`;
-  return `$${Math.round(usd).toLocaleString()}`;
+  return `$${Math.round(usd).toLocaleString(getLocale())}`;
 }
 
 function getCurrentDebt(entry: NationalDebtEntry): number {
@@ -330,7 +331,7 @@ export class NationalDebtPanel extends Panel {
         </button>` : ''}
         <div class="debt-footer">
           <span class="debt-source">Source: ${escapeHtml(this.getSourceLabel())}</span>
-          <span class="debt-updated">Updated: ${new Date(this.lastFetch).toLocaleDateString()}</span>
+          <span class="debt-updated">Updated: ${new Date(this.lastFetch).toLocaleDateString(getLocale())}</span>
         </div>
       </div>
     `;

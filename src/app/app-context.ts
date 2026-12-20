@@ -58,6 +58,7 @@ export interface IntelligenceCache {
   usniFleet?: USNIFleetReport;
   iranEvents?: IranEvent[];
   orefAlerts?: { alertCount: number; historyCount24h: number };
+  ukraineAlerts?: { available: boolean; alertCount: number };
   advisories?: SecurityAdvisory[];
   sanctions?: SanctionsPressureResult;
   radiation?: RadiationWatchResult;

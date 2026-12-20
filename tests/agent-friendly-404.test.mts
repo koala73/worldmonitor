@@ -18,6 +18,7 @@ import {
   suggestNotFoundSection,
 } from '../src/config/agent-not-found.ts';
 import { CONTENT_CORPUS_PREFIXES } from '../scripts/discover-content-corpus-pages.mjs';
+import { FIRST_TOUCH_SCRIPT_TAG } from '../scripts/first-touch-script.mjs';
 import { indexableLandingPassthroughPrefixes } from '../shared/indexable-landing-locales.ts';
 
 const vercelConfig = JSON.parse(
@@ -143,9 +144,12 @@ describe('agent-friendly 404s (orank agent-friendly-404)', () => {
   });
 
   it('does not intercept known product routes or mutating methods', () => {
-    for (const path of ['/', '/dashboard', '/stocks/AAPL', '/story', '/pro', '/docs/mcp', '/countries/united-states', ...indexableLandingPassthroughPrefixes()]) {
+    for (const path of ['/', '/stocks/AAPL', '/story', '/pro', '/docs/mcp', '/countries/united-states', ...indexableLandingPassthroughPrefixes()]) {
       assert.equal(call(path, { accept: '*/*' }), undefined, `${path} must keep its vercel.json route`);
     }
+    const dashboard = call('/dashboard', { accept: '*/*' });
+    assert.ok(dashboard instanceof Response);
+    assert.match(dashboard.headers.get('x-middleware-rewrite') ?? '', /\/api\/dashboard-shell$/);
     assert.equal(call('/some-path-that-does-not-exist', { method: 'POST', accept: '*/*' }), undefined);
   });
 
@@ -154,6 +158,16 @@ describe('agent-friendly 404s (orank agent-friendly-404)', () => {
       const res = call(path, { accept: '*/*' });
       assert.ok(res instanceof Response, `${path} must 404`);
       assert.equal(res.status, 404);
+    }
+  });
+
+  it('passes plugin shortcuts through but returns 404 for unknown descendants', () => {
+    for (const shortcut of ['/claude', '/chatgpt']) {
+      assert.equal(call(shortcut, { accept: '*/*' }), undefined);
+      assert.equal(call(`${shortcut}/`, { accept: '*/*' }), undefined);
+      const missing = call(`${shortcut}/anything-unknown`, { accept: '*/*' });
+      assert.ok(missing instanceof Response);
+      assert.equal(missing.status, 404);
     }
   });
 
@@ -186,7 +200,7 @@ describe('agent-friendly 404s (orank agent-friendly-404)', () => {
       if (!example) continue;
       if (!isKnownPublicPagePath(example)) missed.push(`${source} (example ${example})`);
     }
-    assert.deepEqual(missed, [], 'new vercel.json routes must be added to AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES');
+    assert.deepEqual(missed, [], 'new vercel.json routes must pass isKnownPublicPagePath');
   });
 
   it('keeps constrained static asset rewrites out of extensionless page inventory', () => {
@@ -258,12 +272,17 @@ describe('human 404 guides a lost reader to a real page', () => {
     }
   });
 
-  it('omits the suggestion when nothing is close, and never ships a script', () => {
+  it('omits the suggestion when nothing is close', () => {
     const body = buildHumanNotFoundHtml("/'to");
     assert.doesNotMatch(body, /Go to /);
     assert.doesNotMatch(buildHumanNotFoundHtml(), /Go to /);
-    assert.doesNotMatch(body, /<script\b/i);
     assert.match(body, /<meta name="robots" content="noindex">/);
+  });
+
+  it('runs only the first-touch script, so a visit that opens on a dead link keeps its source', () => {
+    for (const html of [buildHumanNotFoundHtml(), buildHumanNotFoundHtml('/countri/iran')]) {
+      assert.deepEqual(html.match(/<script\b[^>]*>[^<]*<\/script>/gi), [FIRST_TOUCH_SCRIPT_TAG]);
+    }
   });
 
   it('links every section to its final URL, never through a redirect', () => {

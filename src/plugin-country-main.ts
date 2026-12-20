@@ -646,7 +646,7 @@ async function mountPlugin(): Promise<void> {
     const used = Math.max(admission.usage.used, ...Array.from(admissions.values()).filter(item => item.usage.resetsAt === resetsAt).map(item => item.usage.used));
     const remaining = limit === null ? null : Math.max(0, limit - used);
     admission = { ...admission, usage: { ...admission.usage, used, remaining } };
-    const reset = new Date(resetsAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const reset = new Date(resetsAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
     usageNotice.textContent = `${remaining === null ? 'Unlimited allowance' : `${remaining} of ${limit} requests remaining`}, at the last country request. Resets ${reset}. This country load uses 1 request; its sections and topic tabs are included. Refresh uses 1 new request.`;
   }
 
@@ -969,10 +969,15 @@ async function mountPlugin(): Promise<void> {
     if (!hostResultSeen) status.textContent = toolsAvailable ? 'Select a country to open its brief.' : 'This host cannot call the connected country tools.';
     if (queuedView) {
       const queued = queuedView;
+      queuedView = undefined;
       // A country the user chose during startup carries the picker topic; a successful open uses it up.
       const queuedTopic = !queued.fromHost && queued.raw && typeof queued.raw === 'object' ? (queued.raw as { topic?: unknown }).topic : undefined;
-      const opened = await open(queued.raw, false, queued.receipt, queued.fromHost) as { state?: string };
-      if (queuedTopic !== undefined && pickerTopic === queuedTopic && opened.state !== 'cancelled') pickerTopic = undefined;
+      try {
+        const opened = await open(queued.raw, false, queued.receipt, queued.fromHost) as { state?: string };
+        if (queuedTopic !== undefined && pickerTopic === queuedTopic && opened.state !== 'cancelled') pickerTopic = undefined;
+      } catch (error) {
+        handleCountryOpenError(error);
+      }
     }
   }
   void start().catch(error => { rejectReady(error); if (negotiationState === 'pending') negotiationState = 'unconfirmed'; renderConnection(); status.textContent = 'The ChatGPT host connection is unavailable. Reload the country view.'; });

@@ -12,6 +12,8 @@ import { defaultRedisEval, defaultRedisPipeline } from './lib/_upstash-pipeline.
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 import {
+  RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE,
+  filterShadowCohortBrierRecords,
   isPublicInvestigationRecord,
   projectSensorSummary,
 } from './shared/investigation-domain-core.js';
@@ -208,6 +210,7 @@ async function fetchConvexWorkerState(nowMs, env = process.env) {
   const json = await resp.json();
   return {
     investigations: Array.isArray(json?.investigations) ? json.investigations : [],
+    brierInvestigations: Array.isArray(json?.brierInvestigations) ? json.brierInvestigations : [],
     sensors: Array.isArray(json?.sensors) ? json.sensors : [],
     tripwires: Array.isArray(json?.tripwires) ? json.tripwires : [],
     recentBrierRecords: Array.isArray(json?.recentBrierRecords) ? json.recentBrierRecords : [],
@@ -609,12 +612,53 @@ function collectDistinctNewsEvidenceForCluster(
   return chosen;
 }
 
-function stripProseNumerals(text) {
+const PROSE_DATE_MONTH_PATTERN = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
+const PROSE_DATE_RE = new RegExp(
+  `\\b(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?|(?:${PROSE_DATE_MONTH_PATTERN})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${PROSE_DATE_MONTH_PATTERN})\\.?(?:\\s+\\d{4})?)\\b`,
+  'gi',
+);
+const PROSE_DIGIT_FACT_RE = /(?:[$€£¥]\s*)?\b\d[\d,]*(?:\.\d+)?(?:st|nd|rd|th)?(?:\s*(?:%|percent|thousands?|millions?|billions?|bil|trillions?)\b|[kmb]\b|%)?/gi;
+const PROSE_NUMBER_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousands?|millions?|billions?|trillions?|dozens?';
+const PROSE_NUMBER_WORD_RE = new RegExp(
+  `\\b(?:${PROSE_NUMBER_WORDS})(?:[- ](?:${PROSE_NUMBER_WORDS}|and))*\\b(?:\\s+percent\\b)?`,
+  'gi',
+);
+
+export function stripProseNumerals(text) {
   return String(text ?? '')
     .replace(/\([^)]*\d+[^)]*\)/g, '')
-    .replace(/\b\d+(?:\.\d+)?\b/g, '')
+    .replace(PROSE_DATE_RE, '')
+    .replace(PROSE_DIGIT_FACT_RE, '')
+    .replace(PROSE_NUMBER_WORD_RE, '')
+    .replace(/\(\s*\)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+export function estimateCorrelationForecastProbability({
+  rawScore,
+  signalCount = 2,
+  pipelineCount = 2,
+  baseRate = 0.2,
+}) {
+  const anchoredBase = clampForecastProbability(baseRate);
+  const scoreFactor = Math.min(1, Math.max(0, (Number(rawScore ?? 0) - CORRELATION_CANDIDATE_MIN_SCORE) / 45));
+  const depthFactor = Math.min(1, Math.max(0, (Math.max(1, Number(signalCount) || 1) - 2) / 14));
+  const pipelineBonus = Math.min(0.05, Math.max(0, (Math.max(2, Number(pipelineCount) || 2) - 2) * 0.025));
+  const strength = 0.55 * depthFactor + 0.45 * scoreFactor;
+  const delta = Math.max(-0.08, Math.min(0.28, (strength - 0.25) * 0.34 + pipelineBonus));
+  return clampForecastProbability(Math.round((anchoredBase + delta) * 100) / 100);
+}
+
+function normalizeSensorSourceUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
+  try {
+    const parsed = new URL(rawUrl.trim());
+    parsed.hash = '';
+    return parsed.toString();
+  } catch {
+    return rawUrl.trim();
+  }
 }
 
 function synthesizeCorroboratedCorrelationCandidates({
@@ -725,7 +769,12 @@ function synthesizeCorroboratedCorrelationCandidates({
     const metricName = correlationMetricNameForCard(card.id ?? slug);
     const holdThreshold = Math.max(20, Math.round(roundedScore * 0.75));
     const { baseRate } = computeDomainBaseRate(domain, brierRecords, nowMs);
-    const forecastProbability = clampForecastProbability(0.52 + Math.min(0.25, Math.max(0, (rawScore - 25) / 100)));
+    const forecastProbability = estimateCorrelationForecastProbability({
+      rawScore,
+      signalCount: card.signals.length,
+      pipelineCount: pipelineConvergence.length,
+      baseRate,
+    });
 
     openKeys.add(dedupKey);
     existingIds.add(investigationId);
@@ -743,7 +792,7 @@ function synthesizeCorroboratedCorrelationCandidates({
       forecastProbability,
       baseRateBaseline: baseRate,
       tripwireDeadline: nowMs + 48 * 3_600_000,
-      tripwireCondition: `${metricName} stays above ${holdThreshold} through next 48 hours`,
+      tripwireCondition: `${metricName} stays above ${holdThreshold} ${RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE}`,
     });
   }
 
@@ -778,10 +827,10 @@ function synthesizeCandidateFromBlindSpot(spot, discoveryResult, nowMs, baseRate
       },
     ],
     sensorId: discoveryResult.spec.sensorId,
-    forecastProbability: 0.65,
+    forecastProbability: clampForecastProbability(Math.round((clampForecastProbability(baseRateBaseline) + 0.08) * 100) / 100),
     baseRateBaseline,
     tripwireDeadline: nowMs + 72 * 3_600_000,
-    tripwireCondition: `${obs.metricName} sustains abnormal deviation through next 72 hours`,
+    tripwireCondition: `${obs.metricName} sustains abnormal deviation ${RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE}`,
   };
 }
 
@@ -1099,7 +1148,16 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     addedInvestigations = custom.addedInvestigations ?? [];
     noScoredOverride = custom.noScoredWithinSla;
   } else {
-    const proposals = Array.isArray(deps.candidateProposals) ? [...deps.candidateProposals] : [];
+    const hasExplicitProposals = Array.isArray(deps.candidateProposals) && deps.candidateProposals.length > 0;
+    // Base rates come only from the recalibrated #11556 cohort; Brier records
+    // from forecasts made before it would anchor new forecasts to the old regime.
+    // brierInvestigations carries the cohort anchors of Brier records whose
+    // investigations fell outside the worker's recent window.
+    const cohortBrierRecords = filterShadowCohortBrierRecords(
+      brierRecords,
+      [...investigations, ...(convexState.brierInvestigations ?? [])],
+    );
+    const proposals = hasExplicitProposals ? [...deps.candidateProposals] : [];
     const enableLiveDiscovery = deps.enableLiveDiscovery !== undefined
       ? deps.enableLiveDiscovery === true
       : env.INVESTIGATIONS_LIVE_DISCOVERY !== 'false';
@@ -1108,18 +1166,26 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       : (!deps.sensorLlmCall && env.INVESTIGATIONS_CURATED_FALLBACK !== 'false');
     const enableCorroboratedSynthesis = deps.enableCorroboratedSynthesis !== undefined
       ? deps.enableCorroboratedSynthesis === true
-      : (proposals.length === 0 && enableLiveDiscovery);
+      : (!hasExplicitProposals && enableLiveDiscovery);
     const knownSensorsById = new Map();
+    const knownSensorsByUrl = new Map();
     for (const sensor of [...rawSensors, ...updatedSensors]) {
       const id = sensor?.sensorId ?? sensor?.spec?.sensorId;
       if (id) knownSensorsById.set(id, sensor);
+      const urlKey = normalizeSensorSourceUrl(sensor?.spec?.sourceUrl);
+      if (urlKey && !knownSensorsByUrl.has(urlKey)) {
+        knownSensorsByUrl.set(urlKey, sensor);
+      }
     }
     const claimedDiscoveryIds = new Set();
+    const claimedDiscoveryUrls = new Set();
     const resolveDiscoverySensor = (spec) => {
       const id = spec.sensorId;
+      const urlKey = normalizeSensorSourceUrl(spec.sourceUrl);
       const existing = knownSensorsById.get(id);
       if (existing) {
-        if (existing.spec?.sourceUrl && existing.spec.sourceUrl === spec.sourceUrl) {
+        const existingUrlKey = normalizeSensorSourceUrl(existing.spec?.sourceUrl);
+        if (existingUrlKey && existingUrlKey === urlKey) {
           return {
             action: 'reuse',
             sensor: existing,
@@ -1127,13 +1193,24 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
           };
         }
         console.warn(`[investigations] Skipping colliding discovered sensorId=${id}`);
-        return { action: 'skip' };
+        return { action: 'skip', reason: 'sensor_id_collision' };
       }
       if (claimedDiscoveryIds.has(id)) {
-        return { action: 'skip' };
+        return { action: 'skip', reason: 'sensor_id_collision' };
+      }
+      if (urlKey && (knownSensorsByUrl.has(urlKey) || claimedDiscoveryUrls.has(urlKey))) {
+        console.warn(`[investigations] Skipping duplicate sensor sourceUrl for sensorId=${id}`);
+        return { action: 'skip', reason: 'duplicate_source_url' };
       }
       claimedDiscoveryIds.add(id);
+      if (urlKey) claimedDiscoveryUrls.add(urlKey);
       return { action: 'create' };
+    };
+    const releaseDiscoveryClaim = (spec) => {
+      if (!spec) return;
+      if (spec.sensorId) claimedDiscoveryIds.delete(spec.sensorId);
+      const urlKey = normalizeSensorSourceUrl(spec.sourceUrl);
+      if (urlKey) claimedDiscoveryUrls.delete(urlKey);
     };
     const tryCuratedSensorFallback = async (spot) => {
       for (const spec of selectCuratedSensorSpecs(spot, knownSensorsById, claimedDiscoveryIds)) {
@@ -1185,6 +1262,9 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
             ...(deps.sensorSandboxOptions ?? {}),
             resolveExistingSensor: resolveDiscoverySensor,
           });
+          if (!disc.ok && disc.spec && !disc.reusedExisting) {
+            releaseDiscoveryClaim(disc.spec);
+          }
           if ((!disc.ok || !disc.spec) && enableCuratedFallback) {
             const llmErr = disc.errorCode || 'unknown';
             const rescued = await tryCuratedSensorFallback(spot);
@@ -1222,7 +1302,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
           if (disc.pollResult?.signalTriggered !== true) {
             return null;
           }
-          const { baseRate } = computeDomainBaseRate(spot.domain, brierRecords, nowMs);
+          const { baseRate } = computeDomainBaseRate(spot.domain, cohortBrierRecords, nowMs);
           return synthesizeCandidateFromBlindSpot(spot, disc, nowMs, baseRate);
         },
       );
@@ -1231,49 +1311,53 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       }
     }
 
-    if (enableCorroboratedSynthesis && proposals.length < 3) {
+    const noveltyIndex = buildNoveltyIndex(investigations);
+    const seenCandidateIds = new Set();
+    const evaluateProposals = async (batch) => {
+      for (const candidate of batch) {
+        const candidateId = candidate?.investigationId;
+        if (candidateId && seenCandidateIds.has(candidateId)) {
+          continue;
+        }
+        if (candidateId) {
+          seenCandidateIds.add(candidateId);
+        }
+        const normalizedCandidate = candidate && candidate.baseRateBaseline === undefined
+          ? {
+              ...candidate,
+              baseRateBaseline: computeDomainBaseRate(candidate.domain, cohortBrierRecords, nowMs).baseRate,
+            }
+          : candidate;
+        const verdict = await evaluateFourGateGauntlet(normalizedCandidate, {
+          shadowMode,
+          nowMs,
+          noveltyIndex,
+          verifiedSensorIds,
+          criticLlm: deps.criticLlm,
+        });
+        if (verdict.accepted && verdict.investigation) {
+          addedInvestigations.push(verdict.investigation);
+          noveltyIndex.push(buildNoveltyEntry(verdict.investigation));
+        } else {
+          gauntletRejectedCount += 1;
+          gauntletRejections.push(`${candidateId || 'unknown'}:${verdict.gateVerdicts?.rejectionReason || 'rejected'}`);
+        }
+      }
+    };
+
+    await evaluateProposals(proposals);
+
+    if (enableCorroboratedSynthesis && addedInvestigations.length < 3) {
       const corroborated = synthesizeCorroboratedCorrelationCandidates({
         correlationCards,
         newsPool,
         newsInsights,
-        existingInvestigations: investigations,
-        brierRecords,
+        existingInvestigations: [...investigations, ...addedInvestigations],
+        brierRecords: cohortBrierRecords,
         nowMs,
-        maxCandidates: Math.min(2, 3 - proposals.length),
+        maxCandidates: Math.min(2, 3 - addedInvestigations.length),
       });
-      proposals.push(...corroborated);
-    }
-
-    const noveltyIndex = buildNoveltyIndex(investigations);
-    const seenCandidateIds = new Set();
-    for (const candidate of proposals) {
-      const candidateId = candidate?.investigationId;
-      if (candidateId && seenCandidateIds.has(candidateId)) {
-        continue;
-      }
-      if (candidateId) {
-        seenCandidateIds.add(candidateId);
-      }
-      const normalizedCandidate = candidate && candidate.baseRateBaseline === undefined
-        ? {
-            ...candidate,
-            baseRateBaseline: computeDomainBaseRate(candidate.domain, brierRecords, nowMs).baseRate,
-          }
-        : candidate;
-      const verdict = await evaluateFourGateGauntlet(normalizedCandidate, {
-        shadowMode,
-        nowMs,
-        noveltyIndex,
-        verifiedSensorIds,
-        criticLlm: deps.criticLlm,
-      });
-      if (verdict.accepted && verdict.investigation) {
-        addedInvestigations.push(verdict.investigation);
-        noveltyIndex.push(buildNoveltyEntry(verdict.investigation));
-      } else {
-        gauntletRejectedCount += 1;
-        gauntletRejections.push(`${candidateId || 'unknown'}:${verdict.gateVerdicts?.rejectionReason || 'rejected'}`);
-      }
+      await evaluateProposals(corroborated);
     }
   }
 

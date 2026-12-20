@@ -629,13 +629,13 @@ for (const denied of [true, false]) test(`admission failure ${denied ? 'clears d
   const signals = frame.locator('[data-brief-section=signals]');
   if (denied) {
     await expect(signals).toContainText('Earthquakes unavailable');
-    await expect(signals).not.toContainText('USGS and Natural Resources Canada');
+    await expect(signals).not.toContainText('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
     const downloadCount = host.downloads.length;
     await frame.getByRole('button', { name: 'Evidence', exact: true }).click();
     const exported = await hostDownload(host, downloadCount);
     await writeFile(info.outputPath('denied-admission-evidence.md'), exported);
     expect(exported).not.toContain('Earthquakes: 1');
-    expect(exported).not.toContain('USGS and Natural Resources Canada');
+    expect(exported).not.toContain('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
   }
   await evidenceScreenshot(signals, { path: info.outputPath(`admission-${denied ? 'denied' : 'transient'}-desktop.png`) });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -662,7 +662,7 @@ test('AI admission denial clears raw Signals and cancels late raw republishing',
   await expect.poll(() => host.rawCompleted).toBe(2);
   const signals = frame.locator('[data-brief-section=signals]');
   await expect(signals).toContainText('Earthquakes unavailable');
-  await expect(signals).not.toContainText('USGS and Natural Resources Canada');
+  await expect(signals).not.toContainText('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
   expect(host.contexts.at(-1)?.signals?.earthquakes).toBeNull();
   await evidenceScreenshot(signals, { path: info.outputPath('ai-admission-denied-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -743,7 +743,7 @@ for (const order of ['military-first', 'raw-first'] as const) test(`observed raw
   expect(exported).toContain('Earthquakes: 1');
   expect(exported).toContain('these counts are not fresh');
   expect(exported).toContain('Snapshot time unknown');
-  expect(exported).toContain('USGS and Natural Resources Canada');
+  expect(exported).toContain('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
   expect(exported).toContain('US State Dept');
   host.rawZero();
   await frame.getByRole('button', { name: 'Refresh country', exact: true }).click();

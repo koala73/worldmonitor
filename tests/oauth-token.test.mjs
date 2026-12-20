@@ -178,14 +178,26 @@ function makeRedis() {
         attemptMarkerPresent: false,
       };
     },
-    redisRestoreRefreshAttempt: async (refreshToken, attemptValue, refreshData, familyId, expiresAtMs) => {
+    redisRestoreRefreshAttempt: async (refreshToken, attemptValue, refreshData, familyId, expiresAtMs, orphanKeys = []) => {
       const attemptKey = `oauth:famattempt:${refreshToken}`;
-      ops.push({ kind: 'restore-refresh-attempt', refreshToken, attemptValue, expiresAtMs });
+      const refreshKey = `oauth:refresh:${refreshToken}`;
+      ops.push({ kind: 'restore-refresh-attempt', refreshToken, attemptValue, expiresAtMs, orphanKeys });
       if (store.get(attemptKey) !== attemptValue) return false;
-      // Mirror production: a restore undoes the rotation, so the grace record
-      // its storage pipeline may have committed goes with it.
-      store.delete(await successorKeyFor(refreshToken));
-      store.set(`oauth:refresh:${refreshToken}`, JSON.stringify(refreshData));
+      const tokenHash = await sha256Hex(refreshToken);
+      const succKey = `oauth:famsucc:${tokenHash}`;
+      const committedKey = `oauth:famrot:${tokenHash}`;
+      // Mirror production: if the storage pipeline already committed the
+      // successor record or commit marker, finalize the attempt and leave the
+      // committed successor intact so concurrent/subsequent retries converge on
+      // one chain instead of forking. Otherwise clean up partial orphans and restore.
+      if (store.has(succKey) || store.has(committedKey)) {
+        const marker = parseStored(store.get(refreshKey));
+        if (marker?.kind === 'refresh_attempt') store.delete(refreshKey);
+        store.delete(attemptKey);
+        return true;
+      }
+      for (const k of orphanKeys) store.delete(k);
+      store.set(refreshKey, JSON.stringify(refreshData));
       if (familyId) store.set(`oauth:famptr:${refreshToken}`, JSON.stringify(familyId));
       store.delete(attemptKey);
       return true;
@@ -309,6 +321,10 @@ function makeReq(grantType, params) {
 
 async function successorKeyFor(refreshToken) {
   return `oauth:famsucc:${await sha256Hex(refreshToken)}`;
+}
+
+async function committedKeyFor(refreshToken) {
+  return `oauth:famrot:${await sha256Hex(refreshToken)}`;
 }
 
 /**
@@ -490,17 +506,24 @@ describe('OAuth Redis refresh-attempt production contract', () => {
 
       const restore = JSON.parse(calls[0].init.body);
       assert.equal(restore[0], 'EVAL');
-      assert.equal(restore[2], '4');
-      assert.deepEqual(restore.slice(3, 7), [
+      assert.equal(restore[2], '5');
+      assert.deepEqual(restore.slice(3, 8), [
         'oauth:refresh:rt-contract',
         'oauth:famptr:rt-contract',
         'oauth:famattempt:rt-contract',
         await successorKeyFor('rt-contract'),
+        `oauth:famrot:${await sha256Hex('rt-contract')}`,
       ]);
-      assert.equal(restore[9], JSON.stringify('fam-contract'));
-      assert.equal(restore[11], 1700000000400);
-      // The grace record is dropped right after the fence, on every branch.
-      assert.match(restore[1], /^if redis\.call\('GET', KEYS\[3\]\) ~= ARGV\[1\] then return 0 end\nredis\.call\('DEL', KEYS\[4\]\)\n/);
+      assert.equal(restore[10], JSON.stringify('fam-contract'));
+      assert.equal(restore[12], 1700000000400);
+      assert.equal(JSON.parse(restore[13]).kind, 'refresh_attempt');
+      // After the fence, a committed rotation finalizes without restoring;
+      // otherwise partial orphans are deleted before restoring the token.
+      assert.match(
+        restore[1],
+        /^if redis\.call\('GET', KEYS\[3\]\) ~= ARGV\[1\] then return 0 end\nif redis\.call\('EXISTS', KEYS\[4\]\) == 1 or redis\.call\('EXISTS', KEYS\[5\]\) == 1 then/,
+      );
+      assert.match(restore[1], /for i = 6, #KEYS do redis\.call\('DEL', KEYS\[i\]\) end/);
       assert.match(restore[1], /local expiresAt = tonumber\(ARGV\[5\]\)/);
       assert.match(restore[1], /redis\.call\('PTTL', KEYS\[2\]\)/);
       assert.match(restore[1], /'PX', ttl\)/);
@@ -1589,26 +1612,17 @@ describe('U6 tokenHandler — refresh-token reuse revokes the family (GHSA-f6gj)
     assert.equal(redis.store.has(`oauth:famrev:${FAMILY}`), false);
 
     // Production gives ordinary in-flight attempts and the successor record a
-    // 60-second TTL. Past both, the orphaned marker still says this claim never
-    // finalized, so the token is dead but the family is not branded replayed.
+    // 60-second TTL, while the token-free commit marker (`oauth:famrot:`)
+    // outlives the attempt marker (120s). Once the 60s grace window closes,
+    // replay is immediately detected and revokes the family — no 60s blind spot.
     redis.store.delete('oauth:famattempt:rt-finalize-fail');
     await closeReplayGrace(redis, 'rt-finalize-fail');
-    const afterAttemptExpiry = await tokenHandler(
+    const afterGraceExpiry = await tokenHandler(
       makeReq('refresh_token', { refresh_token: 'rt-finalize-fail', client_id: CLIENT_ID }),
       deps,
     );
-    assert.equal(afterAttemptExpiry.status, 400);
-    assert.equal(redis.store.has(`oauth:famrev:${FAMILY}`), false, 'an orphaned claim is not proven reuse');
-
-    // The marker carries REFRESH_ATTEMPT_MARKER_TTL_SECONDS. Once it expires,
-    // the canonical legacy pointer resumes normal replay detection.
-    redis.store.delete('oauth:refresh:rt-finalize-fail');
-    const afterMarkerExpiry = await tokenHandler(
-      makeReq('refresh_token', { refresh_token: 'rt-finalize-fail', client_id: CLIENT_ID }),
-      deps,
-    );
-    assert.equal(afterMarkerExpiry.status, 400);
-    assert.ok(redis.store.has(`oauth:famrev:${FAMILY}`), 'the blind spot is bounded by the marker TTL');
+    assert.equal(afterGraceExpiry.status, 400);
+    assert.ok(redis.store.has(`oauth:famrev:${FAMILY}`), 'committed rotation past grace revokes family even if finalize failed');
   });
 
   it('a lost finalization response resumes replay detection once the grace window closes', async () => {
@@ -1960,56 +1974,235 @@ describe('SM-092 tokenHandler — same-client retries inside the replay grace wi
     assert.ok(redis.store.has(`oauth:famrev:${FAMILY}`));
   });
 
-  it('a restore removes the grace record its pipeline committed, so retries cannot fork into two chains', async () => {
+  it('a lost store-pipeline response after commit never restores A or forks a second chain when a concurrent retry reads grace', async () => {
     await ensureFixtures();
     const redis = makeRedis();
     const originalPipeline = redis.redisPipeline;
+    const originalRestore = redis.redisRestoreRefreshAttempt;
+    let signalCommitted;
+    const committed = new Promise((resolve) => { signalCommitted = resolve; });
+    let releaseRestore;
+    const restoreAllowed = new Promise((resolve) => { releaseRestore = resolve; });
     let reportFailureOnce = true;
+
     redis.redisPipeline = async (commands) => {
       const results = await originalPipeline(commands); // Redis committed every SET...
       if (reportFailureOnce && commands.some((cmd) => String(cmd[1]).startsWith('oauth:famsucc:'))) {
         reportFailureOnce = false;
+        signalCommitted();
         return null; // ...but the edge never saw the pipeline response.
       }
       return results;
     };
-    let validations = 0;
-    let signalSecondStarted;
-    const secondStarted = new Promise((resolve) => { signalSecondStarted = resolve; });
-    let releaseSecond;
-    const secondReleased = new Promise((resolve) => { releaseSecond = resolve; });
-    const { deps } = makeDeps({
-      redis,
-      validateProMcpToken: async () => {
-        validations += 1;
-        if (validations === 2) { signalSecondStarted(); await secondReleased; }
-        return { ok: 'valid', userId: USER_ID };
-      },
-    });
+    redis.redisRestoreRefreshAttempt = async (...args) => {
+      await restoreAllowed;
+      return originalRestore(...args);
+    };
+
+    const { deps } = makeDeps({ redis });
     const FAMILY = 'fam_restore_fork';
     seedProRefresh(redis, 'rt-fork', FAMILY);
 
-    // Pair B is stored, the response is lost, the handler restores A.
-    const first = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-fork', client_id: CLIENT_ID }), deps);
-    assert.equal(first.status, 503);
-    assert.ok(redis.store.has('oauth:refresh:rt-fork'), 'A is restored');
-    assert.equal(redis.store.has(await successorKeyFor('rt-fork')), false, 'the stale record for B is gone with the restore');
+    // Caller 1 commits Pair B in Redis, loses the HTTP response, and pauses before restore runs.
+    const firstPending = tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-fork', client_id: CLIENT_ID }), deps);
+    await committed;
 
-    // A second caller consumes restored A and pauses mid-validation; an
-    // overlapping third caller must wait, not be handed B.
-    const secondPending = tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-fork', client_id: CLIENT_ID }), deps);
-    await secondStarted;
-    const third = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-fork', client_id: CLIENT_ID }), deps);
-    assert.equal(third.status, 503);
-    releaseSecond();
-    const second = await secondPending;
+    // Caller 2 races in before restore runs and gets Pair B via replay grace.
+    const second = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-fork', client_id: CLIENT_ID }), deps);
     assert.equal(second.status, 200);
-    const pairC = await second.json();
+    const pairB = await second.json();
 
+    // Now Caller 1's restore runs: seeing famsucc/famrot already committed, it
+    // finalizes the attempt without restoring A or deleting Pair B's grace record.
+    releaseRestore();
+    const first = await firstPending;
+    assert.equal(first.status, 503);
+    assert.equal(redis.store.has('oauth:refresh:rt-fork'), false, 'A is not restored after Pair B committed');
+    assert.ok(redis.store.has(await successorKeyFor('rt-fork')), 'Pair B grace record stays for retries');
+
+    // Caller 1 retries after the 503 and converges on the exact same Pair B (no fork).
     const thirdRetry = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-fork', client_id: CLIENT_ID }), deps);
     assert.equal(thirdRetry.status, 200);
-    assert.deepEqual(await thirdRetry.json(), pairC, 'every retry converges on the one chain that finalized');
+    assert.deepEqual(await thirdRetry.json(), pairB, 'every retry converges on the one committed chain');
     assert.equal(redis.store.has(`oauth:famrev:${FAMILY}`), false);
+  });
+
+  it('a partial store-pipeline failure before famsucc deletes orphan keys and restores A cleanly', async () => {
+    await ensureFixtures();
+    const redis = makeRedis();
+    const originalPipeline = redis.redisPipeline;
+    let failMarkerPipeline = true;
+    redis.redisPipeline = async (commands) => {
+      if (failMarkerPipeline && commands.some((cmd) => String(cmd[1]).startsWith('oauth:famsucc:'))) {
+        failMarkerPipeline = false;
+        // Token records succeeded in the first pipeline, but publishing famsucc/famrot failed.
+        return null;
+      }
+      return originalPipeline(commands);
+    };
+    const { deps } = makeDeps({ redis });
+    const FAMILY = 'fam_partial_store';
+    seedProRefresh(redis, 'rt-partial', FAMILY);
+
+    const first = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-partial', client_id: CLIENT_ID }), deps);
+    assert.equal(first.status, 503);
+    assert.ok(redis.store.has('oauth:refresh:rt-partial'), 'A is restored when famsucc never committed');
+    const liveRefreshKeys = [...redis.store.keys()].filter((k) => k.startsWith('oauth:refresh:'));
+    assert.deepEqual(liveRefreshKeys, ['oauth:refresh:rt-partial'], 'partial orphan refresh token was deleted');
+  });
+
+  it('an entry-level oauth:refresh SET failure never publishes commit markers and lets a retry rotate cleanly', async () => {
+    await ensureFixtures();
+    const redis = makeRedis();
+    const originalPipeline = redis.redisPipeline;
+    let failRefreshSetOnce = true;
+    let sawMarkerAttempt = false;
+    redis.redisPipeline = async (commands) => {
+      if (failRefreshSetOnce && commands.some((cmd) => String(cmd[1]).startsWith('oauth:famsucc:'))) {
+        sawMarkerAttempt = true;
+      }
+      if (failRefreshSetOnce && commands.some((cmd) => String(cmd[1]).startsWith('oauth:refresh:'))) {
+        failRefreshSetOnce = false;
+        const results = [];
+        for (const cmd of commands) {
+          if (String(cmd[1]).startsWith('oauth:refresh:')) {
+            results.push({ error: 'ERR simulated refresh SET failure' });
+          } else {
+            const [res] = await originalPipeline([cmd]);
+            results.push(res);
+          }
+        }
+        return results;
+      }
+      return originalPipeline(commands);
+    };
+    const { deps } = makeDeps({ redis });
+    const FAMILY = 'fam_refresh_set_entry_fail';
+    seedProRefresh(redis, 'rt-entry-fail', FAMILY);
+
+    const first = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-entry-fail', client_id: CLIENT_ID }), deps);
+    assert.equal(first.status, 503);
+    assert.equal(sawMarkerAttempt, false, 'commit markers must not be published after a token SET error');
+    assert.equal(redis.store.has(await successorKeyFor('rt-entry-fail')), false);
+    assert.equal(redis.store.has(await committedKeyFor('rt-entry-fail')), false);
+    assert.ok(redis.store.has('oauth:refresh:rt-entry-fail'), 'original refresh token restored');
+
+    const retry = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-entry-fail', client_id: CLIENT_ID }), deps);
+    assert.equal(retry.status, 200, 'retry rotates normally without revoking family');
+    assert.equal(redis.store.has(`oauth:famrev:${FAMILY}`), false);
+  });
+
+  it('an entry-level oauth:famsucc SET failure never publishes famrot and lets a retry rotate cleanly', async () => {
+    await ensureFixtures();
+    const redis = makeRedis();
+    const originalPipeline = redis.redisPipeline;
+    let failGraceOnce = true;
+    let sawFamrotAttempt = false;
+    redis.redisPipeline = async (commands) => {
+      if (failGraceOnce && commands.some((cmd) => String(cmd[1]).startsWith('oauth:famrot:'))) {
+        sawFamrotAttempt = true;
+      }
+      if (failGraceOnce && commands.some((cmd) => String(cmd[1]).startsWith('oauth:famsucc:'))) {
+        failGraceOnce = false;
+        return commands.map(() => ({ error: 'ERR simulated famsucc SET failure' }));
+      }
+      return originalPipeline(commands);
+    };
+    const { deps } = makeDeps({ redis });
+    const FAMILY = 'fam_grace_set_entry_fail';
+    seedProRefresh(redis, 'rt-grace-fail', FAMILY);
+
+    const first = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-grace-fail', client_id: CLIENT_ID }), deps);
+    assert.equal(first.status, 503);
+    assert.equal(sawFamrotAttempt, false, 'famrot must not be published after famsucc SET error');
+    assert.equal(redis.store.has(await successorKeyFor('rt-grace-fail')), false);
+    assert.equal(redis.store.has(await committedKeyFor('rt-grace-fail')), false);
+    assert.ok(redis.store.has('oauth:refresh:rt-grace-fail'), 'original refresh token restored');
+
+    const retry = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-grace-fail', client_id: CLIENT_ID }), deps);
+    assert.equal(retry.status, 200, 'retry rotates normally without revoking family');
+    assert.equal(redis.store.has(`oauth:famrev:${FAMILY}`), false);
+  });
+
+  it('cross-client replay after a failed finalize revokes the family both during and after the grace window', async () => {
+    await ensureFixtures();
+    const redis = makeRedis();
+    redis.redisFinalizeRefreshAttempt = async () => false;
+    const { deps } = makeDeps({ redis });
+    const FAMILY = 'fam_cross_client_unfinalized';
+    seedProRefresh(redis, 'rt-cross-unfin', FAMILY);
+    redis.store.set('oauth:client:client_other', { client_name: 'Other', redirect_uris: [REDIRECT_URI] });
+
+    const first = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-cross-unfin', client_id: CLIENT_ID }), deps);
+    assert.equal(first.status, 503);
+
+    // Another client replaying while attempt + famsucc are still present revokes immediately.
+    const replay = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-cross-unfin', client_id: 'client_other' }), deps);
+    assert.equal(replay.status, 400);
+    assert.ok(redis.store.has(`oauth:famrev:${FAMILY}`), 'cross-client replay of committed rotation revokes family');
+  });
+
+  it('same-client concurrent refresh that reads famsucc before commit and famrot after commit converges without revoking family', async () => {
+    await ensureFixtures();
+    const redis = makeRedis();
+    const FAMILY = 'fam_concurrent_commit_race';
+    seedProRefresh(redis, 'rt-commit-race', FAMILY);
+
+    // Pause the primary request right before writing the successor pipeline so a
+    // concurrent retry can miss the initial oauth:famsucc: read, then let the
+    // primary commit both oauth:famsucc: and oauth:famrot: before the retry reads
+    // oauth:famrot:.
+    let releasePrimaryStore;
+    const primaryPaused = new Promise((resolve) => {
+      const origPipeline = redis.redisPipeline;
+      redis.redisPipeline = async (commands) => {
+        if (commands.some((cmd) => cmd[0] === 'SET' && String(cmd[1]).startsWith('oauth:famsucc:'))) {
+          resolve();
+          await new Promise((r) => { releasePrimaryStore = r; });
+        }
+        return origPipeline(commands);
+      };
+    });
+
+    const { deps } = makeDeps({ redis });
+    const origGet = deps.redisGet;
+    const succKey = await successorKeyFor('rt-commit-race');
+    const committedKey = await committedKeyFor('rt-commit-race');
+    let firstSuccReadMissed = false;
+    deps.redisGet = async (key) => {
+      if (key === succKey && !firstSuccReadMissed) {
+        const res = await origGet(key);
+        if (res === null) firstSuccReadMissed = true;
+        return res;
+      }
+      if (key === committedKey && firstSuccReadMissed && releasePrimaryStore) {
+        const release = releasePrimaryStore;
+        releasePrimaryStore = null;
+        release();
+        await primaryDone;
+      }
+      return origGet(key);
+    };
+
+    const primaryDone = tokenHandler(
+      makeReq('refresh_token', { refresh_token: 'rt-commit-race', client_id: CLIENT_ID }),
+      deps,
+    );
+    await primaryPaused;
+
+    const retryRes = await tokenHandler(
+      makeReq('refresh_token', { refresh_token: 'rt-commit-race', client_id: CLIENT_ID }),
+      deps,
+    );
+    const primaryRes = await primaryDone;
+
+    assert.equal(primaryRes.status, 200);
+    assert.equal(retryRes.status, 200, 'concurrent retry must converge on committed successor instead of revoking family');
+    const primaryBody = await primaryRes.json();
+    const retryBody = await retryRes.json();
+    assert.equal(retryBody.access_token, primaryBody.access_token);
+    assert.equal(retryBody.refresh_token, primaryBody.refresh_token);
+    assert.equal(redis.store.has(`oauth:famrev:${FAMILY}`), false, 'family must not be revoked on same-client race');
   });
 
   it('a successor in a family revoked meanwhile is not handed back', async () => {

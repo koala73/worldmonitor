@@ -906,19 +906,10 @@
           "path": "api/_usage-telemetry.js"
         },
         {
-          "path": "scripts/deploy-error-canary.mjs"
-        },
-        {
           "path": "scripts/lib/llm-telemetry.cjs"
         },
         {
-          "path": "scripts/llm-error-monitor.mjs"
-        },
-        {
           "path": "scripts/seed-forecasts.mjs"
-        },
-        {
-          "path": "scripts/triage-agent-feedback.mjs"
         },
         {
           "path": "server/_shared/usage.ts"
@@ -1372,6 +1363,20 @@
       ]
     },
     {
+      "host": "api.ioda.inetintel.cc.gatech.edu",
+      "provider": "IODA (Georgia Tech)",
+      "kind": "structured",
+      "observed": true,
+      "license": "Commercial display and API/MCP redistribution permitted in writing by Georgia Tech Research Corporation, 2026-12-12 (#12367).",
+      "attribution": "IODA, Internet Intelligence Lab, Georgia Tech. https://ioda.inetintel.cc.gatech.edu/",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/ioda-connectivity.mjs"
+        }
+      ]
+    },
+    {
       "host": "api.mercadopublico.cl",
       "provider": "api.mercadopublico.cl",
       "kind": "structured",
@@ -1382,6 +1387,26 @@
       "references": [
         {
           "path": "scripts/_global-tender-feeds.mjs"
+        }
+      ]
+    },
+    {
+      "host": "api.notion.com",
+      "provider": "api.notion.com",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "api/notion/oauth/start.ts"
+        },
+        {
+          "path": "scripts/lib/notification-notion.cjs"
+        },
+        {
+          "path": "server/_shared/notion-oauth.ts"
         }
       ]
     },
@@ -2075,8 +2100,8 @@
       "provider": "U.S. Bureau of Economic Analysis (BEA)",
       "kind": "structured",
       "observed": true,
-      "license": "U.S. government public-domain release schedule",
-      "attribution": "U.S. Bureau of Economic Analysis news release schedule.",
+      "license": "U.S. government public-domain data",
+      "attribution": "U.S. Bureau of Economic Analysis news release schedule and GDP vintage history.",
       "status": "reviewed",
       "references": [
         {
@@ -2612,6 +2637,20 @@
       "references": [
         {
           "path": "scripts/seed-security-advisories.mjs"
+        }
+      ]
+    },
+    {
+      "host": "bdm.insee.fr",
+      "provider": "Insee",
+      "kind": "structured",
+      "observed": true,
+      "license": "French Open Licence 2.0 (Insee reuse terms, reviewed 2026-12-11)",
+      "attribution": "Credit Insee, link the BDM IPC-PM-2015 data and identify the last publisher update when known.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/food-prices-adapters/insee.mjs"
         }
       ]
     },
@@ -3243,6 +3282,23 @@
       "attribution": "Citizen TV — headlines and publisher links.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "civil-protection-humanitarian-aid.ec.europa.eu",
+      "provider": "European Commission (DG ECHO / Civil Protection)",
+      "kind": "feed",
+      "observed": true,
+      "license": "European Commission reuse notice (Decision 2011/833/EU, CC BY 4.0); commercial reuse permitted with attribution.",
+      "attribution": "Credit European Commission DG ECHO and link to the original notice.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -4318,6 +4374,20 @@
       ]
     },
     {
+      "host": "databreaches.net",
+      "provider": "databreaches.net",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit databreaches.net and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "datacatalogfiles.worldbank.org",
       "provider": "World Bank Open Data",
       "kind": "structured",
@@ -4776,6 +4846,26 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "doi.org",
+      "provider": "doi.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
+        },
+        {
+          "path": "scripts/source-attribution.mjs"
+        },
+        {
+          "path": "src/services/all-data-centers.ts"
         }
       ]
     },
@@ -5538,6 +5628,20 @@
       ]
     },
     {
+      "host": "epoch.ai",
+      "provider": "epoch.ai",
+      "kind": "structured",
+      "observed": true,
+      "license": "CC-BY-4.0 (Epoch AI GPU Clusters and AI Data Centers downloads, README read 2026-12-11)",
+      "attribution": "Credit Epoch AI and link to https://epoch.ai/data/gpu-clusters (dc- rows) or https://epoch.ai/data/ai-data-centers (edc- rows); coordinates are geocoded from Epoch addresses with OpenStreetMap Nominatim.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "src/components/datacenter-popup-format.ts"
+        }
+      ]
+    },
+    {
       "host": "erp.powergrid.gov.bd",
       "provider": "erp.powergrid.gov.bd",
       "kind": "structured",
@@ -5716,7 +5820,7 @@
     {
       "host": "export.arxiv.org",
       "provider": "export.arxiv.org",
-      "kind": "feed+structured",
+      "kind": "structured",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit export.arxiv.org and link to the original feed publisher.",
@@ -5724,9 +5828,6 @@
       "references": [
         {
           "path": "scripts/seed-research.mjs"
-        },
-        {
-          "path": "scripts/shared/news-catalog.json"
         }
       ]
     },
@@ -6750,9 +6851,6 @@
           "path": "src/app/desktop-updater.ts"
         },
         {
-          "path": "src/services/analytics.ts"
-        },
-        {
           "path": "src/services/github-star-prompt-state.ts"
         },
         {
@@ -7341,6 +7439,12 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/seed-portwatch-disruptions.mjs"
+        },
+        {
+          "path": "scripts/seed-portwatch-port-activity.mjs"
+        },
+        {
           "path": "scripts/seed-portwatch.mjs"
         }
       ]
@@ -7648,6 +7752,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "interactives.cnas.org",
+      "provider": "interactives.cnas.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "All rights reserved (CNAS site footer and Sovereign AI Index methodology memo v2.0, read 2026-12-11; no open data licence); the AI datacenter layer stores only facts (project names, sites, accelerator counts, power, sponsors, budgets), cites the primary source CNAS lists for each row, and copies no CNAS prose",
+      "attribution": "Credit the CNAS Sovereign AI Index and link to https://interactives.cnas.org/reports/sovereign-ai-index/; coordinates are geocoded from its location text.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "src/components/datacenter-popup-format.ts"
         }
       ]
     },
@@ -10048,6 +10166,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/lib/google-news-article-link.cjs"
+        },
+        {
           "path": "scripts/shared/news-catalog.json"
         },
         {
@@ -10832,6 +10953,12 @@
           "path": "scripts/lib/company-monitoring-classifier-client.mjs"
         },
         {
+          "path": "scripts/lib/france-jev-shadow.mjs"
+        },
+        {
+          "path": "scripts/lib/jev-classify-relay.cjs"
+        },
+        {
           "path": "scripts/regional-snapshot/weekly-brief.mjs"
         }
       ]
@@ -10953,6 +11080,9 @@
       "attribution": "Credit overpass-api.de and link to the original upstream API/dataset.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/check-storage-facility-coordinates.mjs"
+        },
         {
           "path": "scripts/fetch-osm-bases.mjs"
         }
@@ -11539,6 +11669,20 @@
       ]
     },
     {
+      "host": "qlever.dev",
+      "provider": "OpenStreetMap (via QLever)",
+      "kind": "structured",
+      "observed": true,
+      "license": "ODbL 1.0; credit \"© OpenStreetMap contributors\" and link https://www.openstreetmap.org/copyright",
+      "attribution": "© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Data centre extract queried through the QLever OpenStreetMap planet endpoint.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
+        }
+      ]
+    },
+    {
       "host": "query.sse.com.cn",
       "provider": "query.sse.com.cn",
       "kind": "structured",
@@ -12030,6 +12174,20 @@
       ]
     },
     {
+      "host": "rss.arxiv.org",
+      "provider": "export.arxiv.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit rss.arxiv.org and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "rss.dw.com",
       "provider": "rss.dw.com",
       "kind": "feed",
@@ -12134,6 +12292,20 @@
       "observed": true,
       "license": "Publisher terms apply; verify before redistribution.",
       "attribution": "Times of Malta — headlines and publisher links.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "rss.unian.net",
+      "provider": "rss.unian.net",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit rss.unian.net and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -12408,6 +12580,20 @@
       ]
     },
     {
+      "host": "sanctionslist.fcdo.gov.uk",
+      "provider": "UK FCDO (UK Sanctions List)",
+      "kind": "structured",
+      "observed": true,
+      "license": "UK Crown copyright / OGL v3.0; verify before redistribution.",
+      "attribution": "UK FCDO Sanctions List; https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_uk-sanctions.mjs"
+        }
+      ]
+    },
+    {
       "host": "sanctionslistservice.ofac.treas.gov",
       "provider": "sanctionslistservice.ofac.treas.gov",
       "kind": "structured",
@@ -12526,6 +12712,20 @@
       "references": [
         {
           "path": "scripts/build-agent-skills-index.mjs"
+        }
+      ]
+    },
+    {
+      "host": "scsanctions.un.org",
+      "provider": "UN Security Council (Consolidated Sanctions)",
+      "kind": "structured",
+      "observed": true,
+      "license": "UN website terms of use; public SC consolidated XML.",
+      "attribution": "UN Security Council Consolidated List; https://scsanctions.un.org/resources/xml/en/consolidated.xml",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_un-sanctions.mjs"
         }
       ]
     },
@@ -13282,6 +13482,34 @@
         },
         {
           "path": "scripts/seed-capital-flows.mjs"
+        }
+      ]
+    },
+    {
+      "host": "stats.wto.org",
+      "provider": "api.wto.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit stats.wto.org and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_wto-bulk-flows.mjs"
+        }
+      ]
+    },
+    {
+      "host": "status.aarnet.edu.au",
+      "provider": "status.aarnet.edu.au",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit status.aarnet.edu.au and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/cable-evidence.ts"
         }
       ]
     },
@@ -14591,6 +14819,20 @@
       ]
     },
     {
+      "host": "therecord.media",
+      "provider": "therecord.media",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit therecord.media and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "thescoop.co",
       "provider": "thescoop.co",
       "kind": "feed",
@@ -15133,6 +15375,20 @@
       ]
     },
     {
+      "host": "ubilling.net.ua",
+      "provider": "ubilling.net.ua",
+      "kind": "structured",
+      "observed": true,
+      "license": "Free public JSON (<=2 req/s); commercial use confirmed (#12363).",
+      "attribution": "Ubilling Aerial Alerts (https://ubilling.net.ua/aerialalerts/)",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/ais-relay.cjs"
+        }
+      ]
+    },
+    {
       "host": "ubpost.mn",
       "provider": "ubpost.mn",
       "kind": "feed",
@@ -15317,6 +15573,26 @@
         },
         {
           "path": "scripts/seed-cyber-threats.mjs"
+        }
+      ]
+    },
+    {
+      "host": "us-east-1.aws.edge.axiom.co",
+      "provider": "us-east-1.aws.edge.axiom.co",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/deploy-error-canary.mjs"
+        },
+        {
+          "path": "scripts/llm-error-monitor.mjs"
+        },
+        {
+          "path": "scripts/triage-agent-feedback.mjs"
         }
       ]
     },
@@ -15688,6 +15964,20 @@
       "references": [
         {
           "path": "shared/pinned-webcams.ts"
+        }
+      ]
+    },
+    {
+      "host": "webgate.ec.europa.eu",
+      "provider": "European Commission (EU FSF sanctions)",
+      "kind": "structured",
+      "observed": true,
+      "license": "EU reuse notice (2011/833/EU); public EU FSF XML.",
+      "attribution": "European Commission EU FSF; https://webgate.ec.europa.eu/fsd/fsf",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_eu-sanctions.mjs"
         }
       ]
     },
@@ -16723,6 +17013,23 @@
       ]
     },
     {
+      "host": "www.bfmtv.com",
+      "provider": "BFMTV Police-Justice",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit BFMTV Police-Justice and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.bgs.ac.uk",
       "provider": "British Geological Survey World Mineral Statistics",
       "kind": "structured",
@@ -16794,6 +17101,20 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.bis.org and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.bleepingcomputer.com",
+      "provider": "www.bleepingcomputer.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.bleepingcomputer.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -17054,6 +17375,23 @@
       "attribution": "Credit www.cbsnews.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.cert.cyber.gouv.fr",
+      "provider": "CERT-FR (ANSSI)",
+      "kind": "feed",
+      "observed": true,
+      "license": "Licence Ouverte / Open Licence v2.0 (Etalab); commercial reuse permitted with attribution.",
+      "attribution": "Credit CERT-FR (ANSSI) and link to the original advisory.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -17464,6 +17802,20 @@
       ]
     },
     {
+      "host": "www.cyber.gov.au",
+      "provider": "www.cyber.gov.au",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.cyber.gov.au and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.da.gov.ph",
       "provider": "www.da.gov.ph",
       "kind": "structured",
@@ -17828,6 +18180,23 @@
       ]
     },
     {
+      "host": "www.dna.fr",
+      "provider": "Dernières Nouvelles d'Alsace",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Dernières Nouvelles d'Alsace and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.dnevnik.bg",
       "provider": "www.dnevnik.bg",
       "kind": "feed",
@@ -17866,6 +18235,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.e-stat.go.jp",
+      "provider": "e-Stat (Statistics Bureau of Japan)",
+      "kind": "structured",
+      "observed": true,
+      "license": "Government of Japan Standard Terms of Use (Version 2.0), commercial reuse with attribution, stated compatible with CC BY 4.0 (e-Stat terms of use, read 2026-12-15)",
+      "attribution": "Credit the Ministry of Internal Affairs and Communications (MIC) Retail Price Survey and link the e-Stat table. Tokyo ward area only.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/food-prices-adapters/mic.mjs"
         }
       ]
     },
@@ -18061,6 +18444,20 @@
       ]
     },
     {
+      "host": "www.enecho.meti.go.jp",
+      "provider": "www.enecho.meti.go.jp",
+      "kind": "structured",
+      "observed": true, "allowlist": "pragma: allowlist secret",
+      "license": "Public Data License 1.0 (PDL1.0), which the Digital Agency states is compatible with CC BY 4.0; attribution required (ANRE site terms, read 2026-12-15)",
+      "attribution": "Credit the Agency for Natural Resources and Energy (ANRE), Ministry of Economy, Trade and Industry, Japan, weekly service-station price survey, and link to https://www.enecho.meti.go.jp/statistics/petroleum_and_lpgas/pl007/results.html; prefecture and national figures are survey averages including consumption tax, and USD conversions are derived values.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/regional-energy-feeds.json"
+        }
+      ]
+    },
+    {
       "host": "www.engadget.com",
       "provider": "www.engadget.com",
       "kind": "feed",
@@ -18099,6 +18496,20 @@
       "references": [
         {
           "path": "scripts/_epdk-crude-imports.mjs"
+        }
+      ]
+    },
+    {
+      "host": "www.eppo.go.th",
+      "provider": "www.eppo.go.th",
+      "kind": "structured",
+      "observed": true,
+      "license": "Unconfirmed (no licence stated on the petroleum price statistic page or the daily workbook; checked 2026-12-07)",
+      "attribution": "Credit the Energy Policy and Planning Office (EPPO), Thailand, and link to https://www.eppo.go.th/energy-statistics/petroleum-price-statistic/; Bangkok reference retail prices.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/regional-energy-feeds.json"
         }
       ]
     },
@@ -18747,6 +19158,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/_regional-energy-source.mjs"
+        },
+        {
           "path": "scripts/seed-fuel-prices.mjs"
         },
         {
@@ -19013,6 +19427,23 @@
       "attribution": "Credit www.icelandreview.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.ici.fr",
+      "provider": "ICI (France Bleu)",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit ICI (France Bleu) and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -19569,6 +20000,23 @@
       ]
     },
     {
+      "host": "www.ladepeche.fr",
+      "provider": "La Dépêche du Midi",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit La Dépêche du Midi and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.lanacion.com.ar",
       "provider": "www.lanacion.com.ar",
       "kind": "feed",
@@ -19745,6 +20193,23 @@
       "attribution": "Credit www.lepaystchad.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.leprogres.fr",
+      "provider": "Le Progrès",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Le Progrès and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -20464,6 +20929,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
+        {
           "path": "scripts/shared/news-catalog.json"
         }
       ]
@@ -20724,6 +21192,32 @@
       ]
     },
     {
+      "host": "www.openstreetmap.org",
+      "provider": "www.openstreetmap.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
+        },
+        {
+          "path": "scripts/source-attribution.mjs"
+        },
+        {
+          "path": "src/components/PipelineStatusPanel.ts"
+        },
+        {
+          "path": "src/components/StorageFacilityMapPanel.ts"
+        },
+        {
+          "path": "src/services/all-data-centers.ts"
+        }
+      ]
+    },
+    {
       "host": "www.optimistdaily.com",
       "provider": "www.optimistdaily.com",
       "kind": "feed",
@@ -20788,6 +21282,23 @@
       "attribution": "Credit www.oslobodjenje.ba and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.ouest-france.fr",
+      "provider": "Ouest-France",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Ouest-France and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -21575,6 +22086,20 @@
       ]
     },
     {
+      "host": "www.seismicportal.eu",
+      "provider": "EMSC-CSEM SeismicPortal",
+      "kind": "structured",
+      "observed": true,
+      "license": "Creative Commons Attribution 4.0 International (CC BY 4.0), including commercial use",
+      "attribution": "Credit: EMSC-CSEM SeismicPortal, https://www.seismicportal.eu. Terms: https://www.seismicportal.eu/terms.html",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/seismology/emsc-geojson.mjs"
+        }
+      ]
+    },
+    {
       "host": "www.semianalysis.com",
       "provider": "www.semianalysis.com",
       "kind": "feed",
@@ -21990,6 +22515,23 @@
       "attribution": "Credit www.sudanspost.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.sudouest.fr",
+      "provider": "Sud Ouest",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Sud Ouest and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/eu-public-safety-sources.js"
+        },
         {
           "path": "scripts/shared/news-catalog.json"
         }
@@ -23060,9 +23602,6 @@
           "path": "api/mcp/auth.ts"
         },
         {
-          "path": "api/mcp/checkout.ts"
-        },
-        {
           "path": "api/mcp/skill-extension/generated.ts"
         },
         {
@@ -23082,6 +23621,9 @@
         },
         {
           "path": "api/story.js"
+        },
+        {
+          "path": "scripts/ais-relay.cjs"
         },
         {
           "path": "scripts/backfill-clerk-users.mjs"
@@ -23124,6 +23666,9 @@
         },
         {
           "path": "scripts/check-population-exposure.mjs"
+        },
+        {
+          "path": "scripts/check-storage-facility-coordinates.mjs"
         },
         {
           "path": "scripts/comparison-shortlist.mjs"
@@ -23199,6 +23744,9 @@
         },
         {
           "path": "scripts/seo-indexnow-submit.mjs"
+        },
+        {
+          "path": "scripts/shared/rss-host-headers.cjs"
         },
         {
           "path": "scripts/syndication-candidates.mjs"
@@ -23706,6 +24254,20 @@
       "references": [
         {
           "path": "src/config/live-video-sources.ts"
+        }
+      ]
+    },
+    {
+      "host": "zenodo.org",
+      "provider": "PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)",
+      "kind": "structured",
+      "observed": true,
+      "license": "CC BY 4.0 (https://doi.org/10.5281/zenodo.23955405). Locations and IT power reprinted with permission of S&P Global on condition that they stay on the free tier",
+      "attribution": "Locations and IT power: 451 Research by S&P Global. Copyright © 2026 S&P Global and/or its Affiliates. All Rights Reserved. Reprinted with permission of S&P Global. Dataset: Chakraborty, PNNL, 2026.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
         }
       ]
     },

@@ -24,6 +24,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/dashboard-shell.ts",
+      "category": "non-json",
+      "reason": "Serves the built dashboard HTML page with the current World Brief added to it, so the brief is part of the first paint. middleware.ts rewrites www /dashboard here. The response is an HTML document.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/open-data-chokepoints.js",
       "category": "non-json",
       "reason": "Serves the CC BY 4.0 chokepoint status open dataset at /data/v1/chokepoints/ as byte-exact dated JSON and CSV files from the Redis archive the daily open-data workflow publishes. The file contract is a published static-file layout, not an RPC envelope.",
@@ -339,16 +346,16 @@
       "removal_issue": null
     },
     {
-      "path": "api/mcp/checkout.ts",
+      "path": "api/mcp/plan-offers.ts",
       "category": "external-protocol",
-      "reason": "MCP start_upgrade tool (#9144): plan mapping and the server-side relay to the existing Convex create-checkout action, with its JSON-RPC refusal mapping. Part of the streamable-HTTP MCP surface — not a JSON data API.",
+      "reason": "Plan and MCP-only price that MCP refusals name; the user buys on the pricing page, never through a tool. Part of the streamable-HTTP MCP surface — not a JSON data API.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
     {
       "path": "api/mcp/host-policy.ts",
       "category": "external-protocol",
-      "reason": "Per-host commerce policy for the MCP surface: ChatGPT requests get no start_upgrade tool and inform-only denial copy, per ChatGPT's app submission guidelines. Part of the streamable-HTTP MCP surface — not a JSON data API.",
+      "reason": "Per-host commerce policy for the MCP surface: ChatGPT requests get inform-only denial copy and no plans page link, per ChatGPT's app submission guidelines. Part of the streamable-HTTP MCP surface — not a JSON data API.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -679,6 +686,20 @@
       "category": "external-protocol",
       "reason": "Slack OAuth initiator — 302 to Slack's authorize URL. Not a JSON API.",
       "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/notion/oauth/callback.ts",
+      "category": "external-protocol",
+      "reason": "Notion OAuth redirect target — HTML response with postMessage + window.close, query-param shape fixed by Notion.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/notion/oauth/start.ts",
+      "category": "external-protocol",
+      "reason": "Notion OAuth initiator — returns browser-bound Notion authorize URL. Not a JSON RPC API.",
+      "owner": "@koala73",
       "removal_issue": null
     },
     {
@@ -1035,6 +1056,13 @@
       "path": "api/user/passkey-offer.ts",
       "category": "internal-helper",
       "reason": "Passkey-offer controller reservation endpoint. Clerk-authenticated; claims one of three account slots with Redis HSETNX so concurrent or stale browsers cannot lower or bypass the lifetime prompt cap. Clerk unsafe metadata remains a migration source and browser-readable terminal mirror. The unversioned response is private UI coordination state, not a product data API.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/news/v1/list-feed-digest.ts",
+      "category": "internal-helper",
+      "reason": "Vercel placement only. Re-exports the news sebuf gateway for the existing digest RPC. Remove with the exact route if the Virginia experiment ends.",
       "owner": "@koala73",
       "removal_issue": null
     },

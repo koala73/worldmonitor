@@ -29,6 +29,7 @@ const routes: [string, 'POST' | 'GET', Role[]][] = [
   ['user-preferences', 'POST', ['delivery']],
   ['entitlement', 'POST', ['delivery']],
   ['followed-countries', 'POST', ['gateway', 'delivery']],
+  ['followed-beats', 'POST', ['gateway', 'delivery']],
   ['bulk-suppress-emails', 'POST', ['suppression']],
 ];
 
@@ -111,3 +112,44 @@ test.each(['synthetic-delivery', 'Basic synthetic-delivery', 'Bearer synthetic-d
     expect((await t.fetch('/relay/enabled-rules', { headers: { Authorization: authorization } })).status).toBe(401);
   },
 );
+
+test('/relay/enabled-rules attaches followedBeats per user and /relay/followed-beats returns user beats (#2)', async () => {
+  const t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    await ctx.db.insert('alertRules', {
+      userId: 'beat-user-a',
+      variant: 'full',
+      enabled: true,
+      eventTypes: [],
+      sensitivity: 'critical',
+      channels: ['email'],
+      updatedAt: 1,
+    });
+    await ctx.db.insert('alertRules', {
+      userId: 'beat-user-b',
+      variant: 'full',
+      enabled: true,
+      eventTypes: [],
+      sensitivity: 'critical',
+      channels: ['email'],
+      updatedAt: 1,
+    });
+    await ctx.db.insert('followedBeats', {
+      userId: 'beat-user-a',
+      beats: ['energy', 'shipping'],
+      updatedAt: 1,
+    });
+  });
+
+  const rulesRes = await t.fetch('/relay/enabled-rules', request('GET', credentials.delivery));
+  expect(rulesRes.status).toBe(200);
+  const rules = (await rulesRes.json()) as Array<{ userId: string; followedBeats?: string[] }>;
+  const ruleA = rules.find((r) => r.userId === 'beat-user-a');
+  const ruleB = rules.find((r) => r.userId === 'beat-user-b');
+  expect(ruleA?.followedBeats).toEqual(['energy', 'shipping']);
+  expect(ruleB?.followedBeats).toBeUndefined();
+
+  const beatsRes = await t.fetch('/relay/followed-beats', request('POST', credentials.delivery, { userId: 'beat-user-a' }));
+  expect(beatsRes.status).toBe(200);
+  expect(await beatsRes.json()).toEqual({ beats: ['energy', 'shipping'] });
+});

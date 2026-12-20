@@ -303,7 +303,7 @@ export interface CatalogEntry {
   publicVisible: boolean;
   /**
    * Set on a plan sold only inside one channel and never listed publicly.
-   * `"mcp"`: offered in MCP upgrade denials and `start_upgrade`, and accepted
+   * `"mcp"`: offered in MCP upgrade denials and on /mcp-upgrade, and accepted
    * at checkout only with MCP attribution. Such a plan keeps
    * `publicVisible: false`, so no pricing page or generated public file names it.
    */
@@ -343,7 +343,7 @@ const FREE_ALERT_CAPABILITIES: AlertCapabilityFields = {
 
 const PAID_ALERT_CAPABILITIES: AlertCapabilityFields = {
   alertMaxCountries: 50,
-  alertChannels: ["telegram", "slack", "email", "discord", "teams", "webhook", "web_push"],
+  alertChannels: ["telegram", "slack", "email", "discord", "teams", "notion", "webhook", "web_push"],
   alertSensitivities: ["all", "high", "critical"],
   alertDigestModes: ["realtime", "daily", "twice_daily", "weekly"],
   aiDigestAccess: true,

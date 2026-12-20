@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { INTEL_EDITION, digestCarriesFeed } from '../shared/news-catalog-browser';
 import { projectBrowserCatalog } from '../shared/news-catalog';
+import { getSourcePropagandaRisk, getSourceType } from '../shared/source-provenance';
 import { VALID_VARIANTS, __testing__ as digestTesting } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { NEWS_LANGUAGES } from '../src/shared/public-rpc-cache';
 import {
@@ -205,6 +206,21 @@ describe('digests serve the categories that used to need per-feed browser fetche
     const browser = projectBrowserCatalog().editions.full!.latam!.find(feed => feed.name === 'La Silla Vacía')!;
     assert.equal(browser.lang, undefined, 'browser targeting unchanged');
     assert.equal(browser.digestLang, 'es');
+  });
+
+  it('Ukrainian native feeds (UNIAN and BBC Ukrainian) build only in the uk digest and carry reviewed provenance', () => {
+    const europeSources = (lang: string) => digestTesting.buildDigestFeedBatches('full', lang).batches.flat()
+      .filter(entry => entry.category === 'europe')
+      .map(entry => entry.feed.name);
+    for (const [name, expectedRisk] of [['UNIAN', 'medium'], ['BBC Ukrainian', 'low']] as const) {
+      assert.ok(europeSources('uk').includes(name), `${name} must be in uk europe digest`);
+      assert.ok(!europeSources('en').includes(name), `${name} must stay out of en europe digest`);
+      const browser = projectBrowserCatalog().editions.full!.europe!.find(feed => feed.name === name)!;
+      assert.equal(browser.lang, 'uk');
+      assert.equal(browser.digestLang, 'uk');
+      assert.equal(getSourceType(name), 'mainstream');
+      assert.equal(getSourcePropagandaRisk(name).risk, expectedRisk);
+    }
   });
 
   it('the browser catalog states exactly which digest languages carry each source', async () => {

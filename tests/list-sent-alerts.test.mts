@@ -254,6 +254,23 @@ describe('ListSentAlerts', () => {
     assert.deepEqual(body.alerts.map(alert => alert.title), ['Still listed', 'No link, still listed']);
   });
 
+  it('leaves out an alert whose feed link an operator blocked after it was sent (#12377)', async () => {
+    const sentAt = Date.now() - 60_000;
+    const google = 'https://news.google.com/rss/articles/CBMiExampleArticleId01?oc=5';
+    seed('user-a', [
+      record('Resolved from a blocked Google link', { link: 'https://www.reuters.com/world/a', sourceLink: google, sentAt }),
+      record('Resolved from a feed whose host is blocked', { link: 'https://www.reuters.com/world/b', sourceLink: 'https://news.google.com/rss/articles/CBMiAnotherArticleId02', sentAt }),
+      record('Still listed', { link: 'https://www.reuters.com/world/ok', sentAt }),
+    ]);
+    blockedLinks = [google];
+    let { body } = await call({ [TRUSTED_USER_ID_HEADER]: 'user-a' });
+    assert.deepEqual(body.alerts.map(alert => alert.title), ['Resolved from a feed whose host is blocked', 'Still listed']);
+    blockedLinks = ['host:news.google.com'];
+    ({ body } = await call({ [TRUSTED_USER_ID_HEADER]: 'user-a' }));
+    assert.deepEqual(body.alerts.map(alert => alert.title), ['Still listed']);
+    assert.equal(JSON.stringify(body).includes('news.google.com'), false, 'the feed link is never returned');
+  });
+
   it('reports unavailable instead of an unchecked list when the link block list cannot be read', async () => {
     seed('user-a', [record('Headline sent to A')]);
     blockListFails = true;

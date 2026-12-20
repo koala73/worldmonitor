@@ -371,9 +371,10 @@ export default async function handler(
       messages,
       routingPolicy,
       maxTokens: analystMaxTokens(query),
-      // 600 tokens cannot carry DeepSeek V4 Flash's hidden reasoning: with it
-      // on, the model returned empty or cut answers (eval 2026-10-26; #9195
-      // measured the same for deduct-situation). Reasoning off answers in ~5s.
+      // Keep DeepSeek V4 Flash's hidden reasoning off: with it on, the model
+      // spends the token budget on hidden thinking and returns empty or cut
+      // answers (eval 2026-10-26; #9195 measured the same for deduct-situation).
+      // Reasoning off answers in ~3-5s.
       enableReasoning: false,
       temperature: 0.35,
       timeoutMs: 25_000,

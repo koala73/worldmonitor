@@ -258,10 +258,10 @@ body.map-fullscreen-active .imagery-evidence-sheet { z-index: 10001; }
   position: absolute;
   left: 10px;
   bottom: 10px;
-  right: 50%;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  white-space: nowrap;
 
   color: #fff;
   text-shadow: 0 1px 2px #000;

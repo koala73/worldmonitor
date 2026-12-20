@@ -8,6 +8,7 @@ import { framingBounds, type FrameBounds, type OrbitalTarget, type PassTrack, ty
 import { ARCHIVE_SEARCHES, findArchiveEvidence, type MatchedAcquisition, type OrbitalEvidence } from '@/services/orbital/match';
 import { setOrbitalLookupOpen } from '@/services/orbital/lookup-host';
 import type { OrbitalEventCompareDetail } from '@/services/orbital/evidence-event';
+import { normalizeCropHalfSizeKm } from '@/shared/storage-evidence';
 import { t } from '@/services/i18n';
 import { OrbitalWatchPage, type OrbitalWatchState } from '@/components/OrbitalWatchPage';
 import { OrbitalTimeline, type OrbitalTimelineInput, type PointContextState } from '@/components/OrbitalTimeline';
@@ -31,6 +32,7 @@ import { visibleMapArea, type ScreenArea } from '@/utils/map-point-offset';
 let page: OrbitalWatchPage | null = null;
 let tools: OrbitalPlaceTools | null = null;
 let point: GeoPoint | null = null;
+let cropHalfSizeKm: number | undefined;
 let lookup: PointPassLookup | null = null;
 let run: AbortController | null = null;
 let siteRun: AbortController | null = null;
@@ -316,6 +318,7 @@ async function checkArchives(found: PointPassLookup, signal: AbortSignal): Promi
   await afterDebugBearRequestWindow(signal);
   const result = await findArchiveEvidence(found, {
     signal,
+    ...(cropHalfSizeKm !== undefined ? { cropHalfSizeKm } : {}),
     onProgress: (progress) => {
       if (!signal.aborted) show({ kind: 'passes', lookup: found, archives: { kind: 'checking', total: ARCHIVE_SEARCHES.length, progress } });
     },
@@ -495,7 +498,8 @@ function useSurface(map: OrbitalTrackSurface | null | undefined): boolean {
   return moved;
 }
 
-function lookAt(at: GeoPoint, name: string | null, { recentre, map, located = false }: { recentre: boolean; map?: OrbitalTrackSurface | null; located?: boolean }): void {
+function lookAt(at: GeoPoint, name: string | null, { recentre, map, located = false, cropHalfSizeKm: rawCropHalfSizeKm }: { recentre: boolean; map?: OrbitalTrackSurface | null; located?: boolean; cropHalfSizeKm?: number }): void {
+  const nextCropHalfSizeKm = normalizeCropHalfSizeKm(rawCropHalfSizeKm);
   const sheet = ensurePage();
   const moved = useSurface(map);
   tools!.clearNote();
@@ -506,7 +510,7 @@ function lookAt(at: GeoPoint, name: string | null, { recentre, map, located = fa
   const mapView = getOrbitalMapView();
   homeCamera ??= mapView?.camera() ?? null;
   mapView?.capZoom(ORBITAL_LOOKUP_MAX_ZOOM);
-  if (sheet.isOpen && samePoint(point, at)) {
+  if (sheet.isOpen && samePoint(point, at) && cropHalfSizeKm === nextCropHalfSizeKm) {
     if (moved) drawTarget(targetFor(at, null));
     sheet.setPlaceName(name);
     // The same point reopened as the located position drops a pending read; reopened as a picked point it reads.
@@ -525,12 +529,13 @@ function lookAt(at: GeoPoint, name: string | null, { recentre, map, located = fa
   clearTrack();
   evidenceReady = false;
   point = at;
+  cropHalfSizeKm = nextCropHalfSizeKm;
   drawTarget(targetFor(at, null));
   selectedPass = null;
   lookup = null;
   evidence = null;
   claimMapUrlCentre();
-  sheet.open(at, returnFocus);
+  sheet.open(at, returnFocus, nextCropHalfSizeKm);
   sheet.setPlaceName(name);
   pointIsLocated = located;
   loadWatchedSite(at);
@@ -541,10 +546,10 @@ function lookAt(at: GeoPoint, name: string | null, { recentre, map, located = fa
 }
 
 /** Opens the satellite pass lookup for a point. The point stays in the browser; `located` marks the user's own position. */
-export function openOrbitalWatch(at: GeoPoint, returnFocusTo: HTMLElement | null, map?: OrbitalTrackSurface | null, { located = false }: { located?: boolean } = {}): void {
+export function openOrbitalWatch(at: GeoPoint, returnFocusTo: HTMLElement | null, map?: OrbitalTrackSurface | null, { located = false, cropHalfSizeKm: nextCropHalfSizeKm }: { located?: boolean; cropHalfSizeKm?: number } = {}): void {
   returnFocus = returnFocusTo;
   linkedPass = null;
-  lookAt(at, null, { recentre: false, map, located });
+  lookAt(at, null, { recentre: false, map, located, cropHalfSizeKm: nextCropHalfSizeKm });
 }
 
 /** Opens the image viewer in Compare on the pair found around a map event (#10713 unit 2). */

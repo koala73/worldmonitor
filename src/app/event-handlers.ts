@@ -106,8 +106,17 @@ import {
   trackGateHit,
   trackLayoutCustomized,
 } from '@/services/analytics';
-import { getLastViewedCountry } from '@/services/soft-wall';
+import { canShowD0ProOffer } from '@/services/d0-pro-offer';
+import { scheduleD0ModalCloseRetry } from '@/services/signup-lifecycle';
+import {
+  getLastViewedBeat,
+  getLastViewedCountry,
+  peekPendingBeatFollow,
+  peekPendingCountryFollow,
+} from '@/services/soft-wall';
+import { FOLLOW_CONFIRM_TOAST_CLASS } from '@/components/FollowConfirmToast';
 import { followCountryWithRetry, SoftWallController } from './soft-wall-controller';
+import type { BeatId } from '../../shared/beats';
 import {
   bindPromptToAccount,
   decideAboutYouPrompt,
@@ -183,10 +192,20 @@ import {
 } from '@/app/responsive-zone-listener';
 import { stageVariantSelection } from '@/services/variant-panel-ownership';
 import { isMapUrlCentreClaimed, publishedMapCentre } from '@/app/orbital-map-focus';
+import type { TabScope } from '@/services/tab-focus';
 import { transferSourceGateOwnershipToUser as releaseSourceGateOwnership, stringSetsEqual } from '@/services/source-cap';
 
 /** Bound on each wait before the About-you card abstains for this load. */
 const ABOUT_YOU_WAIT_MS = 8_000;
+// How long Day-0 keeps listening for a Pro activation decision that missed
+// ABOUT_YOU_WAIT_MS. Matches the modal-close retry's deadline.
+const D0_LATE_ACTIVATION_WAIT_MS = 60_000;
+
+// The longest Day-0 holds for a soft-wall follow that has not landed yet. Day-0
+// first sees the intent once the first entitlement snapshot is in; the follow
+// lands within seconds of it, retrying for at most 6 s. An intent left behind
+// by a stuck follow lives 15 minutes, so the hold must end on its own.
+const D0_PENDING_FOLLOW_HOLD_MS = 30_000;
 
 /** The signed-in user id once auth settles, or null (signed out or timeout). */
 function waitForSettledUserId(timeoutMs: number): Promise<string | null> {
@@ -352,7 +371,7 @@ export interface EventHandlerCallbacks {
    * reconciliation the `map` key needs.
    */
   applyPanelSettings: () => void;
-  applySavedPanelOrder?: (panelOrder?: string[]) => void;
+  applySavedPanelOrder?: (panelOrder?: string[], bottomSet?: readonly string[]) => void;
   stopLayerActivity?: (layer: keyof MapLayers) => void;
   mountLiveNewsIfReady?: () => void;
   isFreeTierFallbackActive?: () => boolean;
@@ -366,15 +385,36 @@ export interface EventHandlerCallbacks {
   /**
    * Dashboard focus (#10453). `canUseFocus`: this account may set a focus.
    * `promptForFocus`: open the focus editor on the active tab (the presets
-   * that ask for countries). `showFocusGate`: say a focus needs a plan this
-   * account does not have. All three route to PanelLayoutManager, which owns
-   * the tabs.
+   * that ask for countries), invoking `onComplete` after it closes or bails.
+   * `showFocusGate`: say a focus needs a plan this account does not have.
+   * All three route to PanelLayoutManager, which owns the tabs.
    */
   canUseFocus?: () => boolean;
-  promptForFocus?: () => void;
+  promptForFocus?: (onComplete?: () => void) => void;
+  getActiveTabFocus?: () => TabScope | null;
+  restoreActiveTabFocus?: (scope: TabScope | null) => void;
   showFocusGate?: () => void;
   openCountryBrief?: (code: string, name?: string) => void;
-  openDigestTrialConfirm?: (userId: string, countryCode?: string) => void;
+  openDigestTrialConfirm?: (
+    userId: string,
+    countryCode?: string,
+    source?: 's0' | 's1' | 'soft_wall',
+    beatId?: BeatId,
+  ) => void;
+}
+
+interface MissionDashboardSnapshot {
+  panelSettings: Record<string, PanelConfig>;
+  mapLayers: MapLayers;
+  panelOrder: string[];
+  bottomPanelIds: string[];
+  presetId: string | null;
+  mapView: MapView;
+  mapZoom: number;
+  mapCenter: { lat: number; lon: number } | null;
+  timeRange: string;
+  hasTabFocus: boolean;
+  tabFocus: TabScope | null;
 }
 
 export class EventHandlerManager implements AppModule {
@@ -434,6 +474,9 @@ export class EventHandlerManager implements AppModule {
   private d0EvaluatedUserIds = new Set<string>();
   private readonly softWallController: SoftWallController;
   private d0InFlightUserIds = new Set<string>();
+  private cancelD0ModalDeferRetry: (() => void) | null = null;
+  private d0LateActivationUserId: string | null = null;
+  private d0PendingFollowHold: { key: string; startedAt: number } | null = null;
   private authSessionGen = 0;
   private lastAuthUserId: string | null = null;
   private proGateUnsubscribers: Array<() => void> = [];
@@ -468,8 +511,8 @@ export class EventHandlerManager implements AppModule {
     this.softWallController = new SoftWallController({
       isDestroyed: () => this.ctx.isDestroyed,
       isDesktopApp: this.ctx.isDesktopApp,
-      openDigestTrialConfirm: (userId, countryCode) => {
-        this.callbacks.openDigestTrialConfirm?.(userId, countryCode);
+      openDigestTrialConfirm: (userId, countryCode, source, beatId) => {
+        this.callbacks.openDigestTrialConfirm?.(userId, countryCode, source, beatId);
       },
     });
     this.mobilePrimaryNav = new MobilePrimaryNav(ctx, {
@@ -781,6 +824,7 @@ export class EventHandlerManager implements AppModule {
     }
     for (const unsub of this.authStateUnsubscribers) unsub();
     this.authStateUnsubscribers = [];
+    this.clearD0ModalDeferTimer();
     this.d0EvaluatedUserIds.clear();
     this.softWallController.destroy();
     this.d0InFlightUserIds.clear();
@@ -965,6 +1009,11 @@ export class EventHandlerManager implements AppModule {
       if (nextUserId !== this.lastAuthUserId) {
         this.lastAuthUserId = nextUserId;
         this.authSessionGen += 1;
+      }
+      if (!state.isPending && state.user?.id) {
+        void import('@/services/followed-beats')
+          .then((m) => m.mergeAnonymousBeatsOnSignIn(state.user!.id))
+          .catch(() => {});
       }
       this.softWallController.handleAuthState(state);
     }));
@@ -1357,6 +1406,87 @@ export class EventHandlerManager implements AppModule {
     }
   }
 
+  private clearD0ModalDeferTimer(): void {
+    this.cancelD0ModalDeferRetry?.();
+    this.cancelD0ModalDeferRetry = null;
+  }
+
+  private scheduleD0RetryAfterModalClose(userId: string): void {
+    this.clearD0ModalDeferTimer();
+    this.cancelD0ModalDeferRetry = scheduleD0ModalCloseRetry({
+      shouldAbort: () =>
+        this.ctx.isDestroyed ||
+        getAuthState().user?.id !== userId ||
+        isEntitled() ||
+        getD0PromptDecision() === 'will-open' ||
+        this.d0EvaluatedUserIds.has(userId),
+      isBlocked: () =>
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document) ||
+        this.isD0HeldBySoftWallFollow(),
+      onReady: () => {
+        this.cancelD0ModalDeferRetry = null;
+        void this.maybeOpenD0LifecycleOverlay().catch((err) => {
+          console.warn('[signup-lifecycle] deferred D0 prompt evaluation failed', err);
+        });
+      },
+    });
+  }
+
+  /**
+   * True while a soft-wall follow is still resolving or its confirmation toast
+   * is up. Both it and Day-0 wait on the first entitlement snapshot, so without
+   * this they mount together and Day-0 covers the toast. The toast goes first;
+   * Day-0 opens once it is gone. The controller consumes the intent and shows
+   * the toast in one tick, so there is no gap between the two checks. A retry
+   * toast stays until dismissed, so it does not hold Day-0.
+   */
+  private isD0HeldBySoftWallFollow(): boolean {
+    const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`);
+    if (toast !== null && toast.querySelector('[data-action^="retry-"]') === null) return true;
+    const country = peekPendingCountryFollow();
+    const beat = peekPendingBeatFollow();
+    if (country === null && beat === null) return false;
+    // Each intent, per account, gets its own budget; an unchanged stuck one
+    // keeps its clock.
+    const key = [
+      getAuthState().user?.id ?? '',
+      country?.countryCode ?? '',
+      country?.savedAt ?? '',
+      beat?.beatId ?? '',
+      beat?.savedAt ?? '',
+    ].join('|');
+    if (this.d0PendingFollowHold?.key !== key) {
+      this.d0PendingFollowHold = { key, startedAt: Date.now() };
+    }
+    return Date.now() - this.d0PendingFollowHold.startedAt < D0_PENDING_FOLLOW_HOLD_MS;
+  }
+
+  /**
+   * The activation controller decides on the first entitlement snapshot, which
+   * can land after D0's wait on a slow phone. Re-run D0 when it does, instead of
+   * leaving it to the next auth emission about 45 s later.
+   */
+  private scheduleD0RetryAfterActivationDecision(userId: string): void {
+    if (this.d0LateActivationUserId === userId) return;
+    this.d0LateActivationUserId = userId;
+    void waitForActivationPromptDecision(D0_LATE_ACTIVATION_WAIT_MS).then((decision) => {
+      if (this.d0LateActivationUserId === userId) this.d0LateActivationUserId = null;
+      if (
+        decision !== 'not-due' ||
+        this.ctx.isDestroyed ||
+        getAuthState().user?.id !== userId ||
+        this.d0EvaluatedUserIds.has(userId)
+      ) {
+        return;
+      }
+      void this.maybeOpenD0LifecycleOverlay().catch((err) => {
+        console.warn('[signup-lifecycle] D0 evaluation after a late activation decision failed', err);
+      });
+    });
+  }
+
   private async maybeOpenD0LifecycleOverlay(): Promise<void> {
     if (
       this.ctx.isDesktopApp ||
@@ -1395,23 +1525,50 @@ export class EventHandlerManager implements AppModule {
         waitForActivationPromptDecision(ABOUT_YOU_WAIT_MS),
       ]);
       const stillCurrent = (): boolean => !this.ctx.isDestroyed && getAuthState().user?.id === userId;
+      const blockedByOverlay =
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document) ||
+        this.isD0HeldBySoftWallFollow();
       if (
         !stillCurrent() ||
         activation !== 'not-due' ||
-        !state?.eligible ||
+        !state?.followPromptEligible ||
         isEntitled() ||
-        isModalOpen(document) ||
-        isPasskeyOfferPresent(document) ||
-        isSignupLifecycleOverlayPresent(document)
+        blockedByOverlay
       ) {
-        // Keep the account retryable when `state === null` (failed/unavailable load)
+        // Keep the account retryable when `state === null` (failed/unavailable load),
+        // when the field is missing (Convex not deployed yet, so only an explicit
+        // `false` is a refusal),
         // or when activation timed out (`'unknown'`) rather than definitively opening.
         if (
           stillCurrent() &&
-          ((state !== null && !state.eligible) || isEntitled() || activation === 'will-open')
+          (state?.followPromptEligible === false || isEntitled() || activation === 'will-open')
         ) {
           this.d0EvaluatedUserIds.add(userId);
+        } else if (
+          stillCurrent() &&
+          activation === 'not-due' &&
+          state?.followPromptEligible &&
+          !isEntitled() &&
+          blockedByOverlay
+        ) {
+          // E.g. user signed up inside a Country Brief soft-wall while the modal is open,
+          // or their soft-wall follow toast is still up: retry once it closes instead of
+          // silently dropping D0.
+          this.scheduleD0RetryAfterModalClose(userId);
+          return;
+        } else if (
+          stillCurrent() &&
+          activation === 'unknown' &&
+          state?.followPromptEligible &&
+          !isEntitled()
+        ) {
+          this.scheduleD0RetryAfterActivationDecision(userId);
+          return;
         }
+        // A deferred D0 publishes nothing: About-you and the mission picker read
+        // `not-due` as "D0 is not coming" and would open under it.
         reportD0PromptDecision('not-due');
         return;
       }
@@ -1421,10 +1578,12 @@ export class EventHandlerManager implements AppModule {
       }
       let mountSignupLifecycleOverlay: typeof import('@/components/SignupLifecycleOverlay').mountSignupLifecycleOverlay;
       let addCountry: typeof import('@/services/followed-countries').addCountry;
+      let addBeat: typeof import('@/services/followed-beats').addBeat;
       try {
-        [{ mountSignupLifecycleOverlay }, { addCountry }] = await Promise.all([
+        [{ mountSignupLifecycleOverlay }, { addCountry }, { addBeat }] = await Promise.all([
           import('@/components/SignupLifecycleOverlay'),
           import('@/services/followed-countries'),
+          import('@/services/followed-beats'),
         ]);
       } catch (err) {
         reservation.release();
@@ -1435,19 +1594,27 @@ export class EventHandlerManager implements AppModule {
         isEntitled() ||
         isModalOpen(document) ||
         isPasskeyOfferPresent(document) ||
-        isSignupLifecycleOverlayPresent(document)
+        isSignupLifecycleOverlayPresent(document) ||
+        this.isD0HeldBySoftWallFollow()
       ) {
-        reservation.release();
+        if (stillCurrent() && !isEntitled()) {
+          // D0 retries, so publish nothing (see D0PromptReservation.defer).
+          reservation.defer();
+          this.scheduleD0RetryAfterModalClose(userId);
+        } else {
+          reservation.release();
+        }
         return;
       }
       this.d0EvaluatedUserIds.add(userId);
       void lifecycle.markD0Shown(userId);
       const overlay = mountSignupLifecycleOverlay({
         mode: 'd0',
-        emailVerified: state.emailVerified,
         recentCountryCode: getLastViewedCountry()?.code ?? null,
+        recentBeatId: getLastViewedBeat(),
+        followedCountryCodes: state.followedCountries,
+        followedBeatIds: state.followedBeats,
         deps: {
-          startTrial: (source) => lifecycle.startDigestTrialForUser(userId, source),
           followCountry: (code) => followCountryWithRetry(userId, code, {
             isStillActive: stillCurrent,
             loadFollowedCountries: () => Promise.resolve({
@@ -1455,7 +1622,10 @@ export class EventHandlerManager implements AppModule {
               WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
             }),
           }),
+          followBeat: (beatId) => addBeat(beatId),
           markAction: (action) => lifecycle.markD0Action(userId, action),
+          canShowProOffer: () => stillCurrent() && canShowD0ProOffer(userId, state.cohort),
+          onProOfferShown: () => trackGateHit('lifecycle-d0-follow-pro'),
           openNotificationsSettings: () => this.ctx.unifiedSettings?.open('notifications'),
         },
       });
@@ -1749,7 +1919,32 @@ export class EventHandlerManager implements AppModule {
   private snapshotEffectiveBottomPanelIds(): string[] {
     const bottomSet = this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY + '-bottom-set');
     if (bottomSet) return bottomSet;
-    return this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY + '-bottom') ?? [];
+    const legacyBottom = this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY + '-bottom');
+    if (legacyBottom) return legacyBottom;
+    const bottomGrid = document.getElementById('mapBottomGrid');
+    if (!bottomGrid) return [];
+    return Array.from(bottomGrid.children)
+      .map((el) => (el as HTMLElement).dataset?.panel)
+      .filter((key): key is string => Boolean(key && key !== 'map'));
+  }
+
+  private snapshotLivePanelOrder(): string[] {
+    const stored = this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY);
+    if (stored && stored.length > 0) return stored;
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const containerId of ['panelsGrid', 'mapBottomGrid']) {
+      const container = document.getElementById(containerId);
+      if (!container) continue;
+      for (const el of Array.from(container.children)) {
+        const key = (el as HTMLElement).dataset?.panel;
+        if (!key || key === 'map' || seen.has(key)) continue;
+        seen.add(key);
+        ids.push(key);
+      }
+    }
+    if (ids.length > 0) return ids;
+    return Object.keys(this.ctx.panelSettings).filter((key) => key !== 'map');
   }
 
   private scheduleMissionDataRefresh(): void {
@@ -1837,6 +2032,8 @@ export class EventHandlerManager implements AppModule {
       showToast('This mission is not available on this dashboard.');
       return false;
     }
+    const priorSnapshot = this.snapshotMissionDashboardState();
+    const priorTabId = this.callbacks.getActiveTabId?.() ?? null;
     const mapLayers = this.filterMissionLayersForCurrentRenderer(applied.mapLayers);
     const previousMapLayers = { ...this.ctx.mapLayers };
 
@@ -1873,16 +2070,43 @@ export class EventHandlerManager implements AppModule {
     this.callbacks.syncDataFreshnessWithLayers();
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
-    showToast(`Mission preset applied: ${applied.preset.label}`);
+    const showAppliedUndoToast = () => {
+      if (this.ctx.isDestroyed) return;
+      this.showMissionUndoToast(`Mission preset applied: ${applied.preset.label}`, priorSnapshot, priorTabId);
+    };
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
     // A mission about countries asks which ones. Never from an agent (it must
     // not open a dialog the user did not ask for), and never for a plan that
-    // cannot set a focus: Country Watcher still applies for those.
-    if (source === 'user' && applied.preset.asksForCountries && canFocus) {
-      this.callbacks.promptForFocus?.();
+    // cannot set a focus: Track a Country still applies for those. Defer the
+    // Undo toast until the focus dialog closes so its timer does not expire
+    // behind the modal overlay.
+    if (source === 'user' && applied.preset.asksForCountries && canFocus && this.callbacks.promptForFocus) {
+      this.callbacks.promptForFocus(showAppliedUndoToast);
+    } else {
+      showAppliedUndoToast();
     }
     return true;
+  }
+
+  private showMissionUndoToast(
+    message: string,
+    priorSnapshot: MissionDashboardSnapshot,
+    priorTabId: string | null,
+  ): void {
+    const runUndo = () => {
+      if (this.ctx.isDestroyed) return;
+      if ((this.callbacks.getActiveTabId?.() ?? null) !== priorTabId) {
+        showToast('Switch back to the original tab to undo', 8000, { label: 'Undo', onClick: runUndo });
+        return;
+      }
+      this.restoreMissionDashboardState(priorSnapshot);
+      showToast('Previous layout restored');
+    };
+    showToast(message, 8000, {
+      label: 'Undo',
+      onClick: runUndo,
+    });
   }
 
   /**
@@ -1918,11 +2142,15 @@ export class EventHandlerManager implements AppModule {
       }
       const nextPresetId = loadStoredMissionPreset()?.id ?? null;
       const mapState = this.ctx.map?.getState();
+      const nextMapCenter = publishedMapCentre(this.ctx.map?.getCenter?.() ?? null, window.location.href);
+      const mapCenterChanged = snapshot.mapCenter?.lat !== nextMapCenter?.lat
+        || snapshot.mapCenter?.lon !== nextMapCenter?.lon;
       const changed = snapshot.presetId !== nextPresetId
         || JSON.stringify(snapshot.panelSettings) !== JSON.stringify(this.ctx.panelSettings)
         || JSON.stringify(snapshot.mapLayers) !== JSON.stringify(this.ctx.mapLayers)
         || snapshot.mapView !== (mapState?.view ?? snapshot.mapView)
         || snapshot.mapZoom !== (mapState?.zoom ?? snapshot.mapZoom)
+        || mapCenterChanged
         || snapshot.timeRange !== (mapState?.timeRange ?? snapshot.timeRange);
       return { changed, priorPresetId: snapshot.presetId };
     } catch (error) {
@@ -1931,45 +2159,32 @@ export class EventHandlerManager implements AppModule {
     }
   }
 
-  private snapshotMissionDashboardState(): {
-    panelSettings: Record<string, PanelConfig>;
-    mapLayers: MapLayers;
-    panelOrder: string[];
-    bottomPanelIds: string[];
-    presetId: string | null;
-    mapView: MapView;
-    mapZoom: number;
-    timeRange: string;
-  } {
+  private snapshotMissionDashboardState(): MissionDashboardSnapshot {
     const mapState = this.ctx.map?.getState();
+    const hasTabFocus = typeof this.callbacks.getActiveTabFocus === 'function';
+    const tabFocus = hasTabFocus ? (this.callbacks.getActiveTabFocus?.() ?? null) : null;
     return {
       panelSettings: structuredClone(this.ctx.panelSettings),
       mapLayers: { ...this.ctx.mapLayers },
-      panelOrder: this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY) ?? [],
+      panelOrder: this.snapshotLivePanelOrder(),
       bottomPanelIds: this.snapshotEffectiveBottomPanelIds(),
       presetId: loadStoredMissionPreset()?.id ?? null,
       mapView: (mapState?.view ?? 'global') as MapView,
       mapZoom: mapState?.zoom ?? 2,
+      mapCenter: publishedMapCentre(this.ctx.map?.getCenter?.() ?? null, window.location.href),
       timeRange: mapState?.timeRange ?? '7d',
+      hasTabFocus,
+      tabFocus: tabFocus ? structuredClone(tabFocus) : null,
     };
   }
 
-  private restoreMissionDashboardState(snapshot: {
-    panelSettings: Record<string, PanelConfig>;
-    mapLayers: MapLayers;
-    panelOrder: string[];
-    bottomPanelIds: string[];
-    presetId: string | null;
-    mapView: MapView;
-    mapZoom: number;
-    timeRange: string;
-  }): void {
+  private restoreMissionDashboardState(snapshot: MissionDashboardSnapshot): void {
     if (this.missionDataRefreshTimer) {
       window.clearTimeout(this.missionDataRefreshTimer);
       this.missionDataRefreshTimer = null;
     }
     const previousMapLayers = { ...this.ctx.mapLayers };
-    this.ctx.panelSettings = structuredClone(snapshot.panelSettings);
+    this.ctx.panelSettings = this.limitMissionPanels(structuredClone(snapshot.panelSettings));
     this.ctx.mapLayers = { ...snapshot.mapLayers };
     saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
@@ -1980,14 +2195,20 @@ export class EventHandlerManager implements AppModule {
       clearMissionPreset();
     }
     this.applyPanelSettings();
-    this.callbacks.applySavedPanelOrder?.();
+    this.callbacks.applySavedPanelOrder?.(snapshot.panelOrder, snapshot.bottomPanelIds);
     this.ctx.unifiedSettings?.refreshPanelToggles();
     this.ctx.map?.setLayers(this.ctx.mapLayers);
     this.applyMissionMapLayerTransitions(previousMapLayers, this.ctx.mapLayers);
     this.ctx.map?.setView(snapshot.mapView, snapshot.mapZoom);
+    if (snapshot.mapCenter) {
+      this.ctx.map?.setCenter?.(snapshot.mapCenter.lat, snapshot.mapCenter.lon, snapshot.mapZoom);
+    }
     this.ctx.map?.setTimeRange(snapshot.timeRange as '1h' | '6h' | '24h' | '48h' | '7d' | 'all');
     this.callbacks.mountLiveNewsIfReady?.();
     this.callbacks.syncDataFreshnessWithLayers();
+    if (snapshot.hasTabFocus) {
+      this.callbacks.restoreActiveTabFocus?.(snapshot.tabFocus ? structuredClone(snapshot.tabFocus) : null);
+    }
     this.syncUrlState();
     this.renderMissionPresetControl();
   }
@@ -2021,6 +2242,8 @@ export class EventHandlerManager implements AppModule {
   }
 
   private resetMissionPreset(): void {
+    const priorSnapshot = this.snapshotMissionDashboardState();
+    const priorTabId = this.callbacks.getActiveTabId?.() ?? null;
     const reset = resetMissionPresetState(
       this.ctx.panelSettings,
       this.getMissionDefaultLayers(),
@@ -2049,7 +2272,7 @@ export class EventHandlerManager implements AppModule {
     this.callbacks.syncDataFreshnessWithLayers();
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
-    showToast('Mission preset reset');
+    this.showMissionUndoToast('Mission preset reset', priorSnapshot, priorTabId);
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
   }

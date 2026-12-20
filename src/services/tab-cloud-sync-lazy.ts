@@ -21,12 +21,15 @@ export type { TabSyncHost };
 
 const META_KEY = `worldmonitor-tabs-sync-v1:${SITE_VARIANT}`;
 const SIGNED_IN_KEY = `worldmonitor-tabs-signed-in-v1:${SITE_VARIANT}`;
+const DEPARTED_KEY = `worldmonitor-tabs-departed-v1:${SITE_VARIANT}`;
 /** Must match `UNKNOWN_ACCOUNT` in `tab-cloud-sync.ts`. */
 const UNKNOWN_ACCOUNT = '\u0000unknown';
 
 let loadPromise: Promise<TabCloudSyncRuntime> | null = null;
 let pageTabsOwnerCaptured = false;
 let capturedPageTabsOwner: string | null = null;
+let capturedPageTabsSnapshot: TabsState | null = null;
+let capturedPageTabsDeparted: string[] | null = null;
 let authGeneration = 0;
 let pendingSignInGen: number | null = null;
 let pendingSignInUserId: string | null = null;
@@ -34,6 +37,7 @@ let pendingSignInInheritedDepartedMarker: string | null = null;
 let pendingDeletedTabIds: string[] = [];
 let pendingLocalChangeGen: number | null = null;
 let pendingDeparture: Promise<void> | null = null;
+const pendingDepartureMarkers = new Set<string>();
 
 function markerAccount(marker: string | null): string {
   if (!marker) return '';
@@ -75,6 +79,64 @@ function clearPendingSignInMutations(): void {
   pendingLocalChangeGen = null;
 }
 
+function metaNeedsDepartureHashes(liveTabs: TabsState): boolean {
+  const stored = safeStorageGetChecked(META_KEY);
+  if (!stored.ok || !stored.value) return false;
+  try {
+    const parsed: unknown = JSON.parse(stored.value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    const rec = parsed as {
+      signedOut?: unknown;
+      heldBack?: unknown;
+      heldBackHashes?: Record<string, unknown>;
+      foreign?: Record<string, unknown>;
+      foreignHashes?: Record<string, unknown>;
+    };
+    const heldBack = rec.signedOut === true && Array.isArray(rec.heldBack) ? rec.heldBack : null;
+    for (const tab of liveTabs.tabs) {
+      const needsHeld = heldBack !== null
+        && heldBack.includes(tab.id)
+        && typeof rec.heldBackHashes?.[tab.id] !== 'string';
+      const needsForeign = typeof rec.foreign?.[tab.id] === 'string'
+        && typeof rec.foreignHashes?.[tab.id] !== 'string';
+      if (needsHeld || needsForeign) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function readCurrentDepartedMarkers(): string[] {
+  const markers = new Set<string>(pendingDepartureMarkers);
+  const queued = safeStorageGetChecked(DEPARTED_KEY);
+  if (queued.ok && queued.value) {
+    try {
+      const parsed: unknown = JSON.parse(queued.value);
+      if (Array.isArray(parsed)) {
+        for (const m of parsed) {
+          if (typeof m === 'string' && m.length > 0) markers.add(m);
+        }
+      }
+    } catch { /* unparseable queue leaves only pending/meta departures */ }
+  }
+  const stored = safeStorageGetChecked(META_KEY);
+  if (stored.ok && stored.value) {
+    try {
+      const parsed: unknown = JSON.parse(stored.value);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const departed = (parsed as { departed?: unknown }).departed;
+        if (Array.isArray(departed)) {
+          for (const m of departed) {
+            if (typeof m === 'string' && m.length > 0) markers.add(m);
+          }
+        }
+      }
+    } catch { /* unparseable meta leaves only pending/queued departures */ }
+  }
+  return [...markers];
+}
+
 function loadTabCloudSync(): Promise<TabCloudSyncRuntime> {
   const loaded = getLoadedTabCloudSyncRuntime();
   if (loaded) return Promise.resolve(loaded);
@@ -82,7 +144,9 @@ function loadTabCloudSync(): Promise<TabCloudSyncRuntime> {
     loadPromise = import('./tab-cloud-sync')
       .then((mod) => {
         registerTabCloudSyncRuntime(mod);
-        if (pageTabsOwnerCaptured) mod.notePageTabsLoaded(capturedPageTabsOwner);
+        if (pageTabsOwnerCaptured) {
+          mod.notePageTabsLoaded(capturedPageTabsOwner, capturedPageTabsSnapshot, capturedPageTabsDeparted);
+        }
         return mod;
       })
       .catch((err) => {
@@ -93,14 +157,23 @@ function loadTabCloudSync(): Promise<TabCloudSyncRuntime> {
   return loadPromise;
 }
 
-export function notePageTabsLoaded(): void {
+export function notePageTabsLoaded(liveTabs?: TabsState | null): void {
   const loaded = getLoadedTabCloudSyncRuntime();
   if (loaded) {
-    loaded.notePageTabsLoaded();
+    loaded.notePageTabsLoaded(
+      undefined,
+      liveTabs,
+      liveTabs && pendingDepartureMarkers.size > 0 ? readCurrentDepartedMarkers() : undefined,
+    );
     return;
   }
   pageTabsOwnerCaptured = true;
   capturedPageTabsOwner = readCurrentPageTabsOwner();
+  capturedPageTabsSnapshot = liveTabs ? cloneTabsState(liveTabs) : null;
+  capturedPageTabsDeparted = liveTabs ? readCurrentDepartedMarkers() : null;
+  if (capturedPageTabsSnapshot && metaNeedsDepartureHashes(capturedPageTabsSnapshot)) {
+    void loadTabCloudSync().catch(() => {});
+  }
 }
 
 export function notifyTabsChangedLocally(): void {
@@ -278,6 +351,7 @@ export function signOutTabSync(host: TabSyncHost, userId?: string | null): void 
     },
   };
 
+  if (capturedMarker) pendingDepartureMarkers.add(capturedMarker);
   const prev = pendingDeparture;
   const departureTask = (async () => {
     if (prev) await prev;
@@ -295,6 +369,7 @@ export function signOutTabSync(host: TabSyncHost, userId?: string | null): void 
   })();
 
   const tracked: Promise<void> = departureTask.finally(() => {
+    if (capturedMarker) pendingDepartureMarkers.delete(capturedMarker);
     if (pendingDeparture === tracked) pendingDeparture = null;
   });
   pendingDeparture = tracked;

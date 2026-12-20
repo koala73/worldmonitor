@@ -37,6 +37,7 @@ export interface SanctionsEntry {
   note: string;
   parentCountryCodes: string[];
   parentCountryNames: string[];
+  authorities: string[];
 }
 
 export interface CountrySanctionsPressure {
@@ -72,6 +73,7 @@ export interface FlagRegistrySanctionsPressure {
 export interface LookupSanctionEntityRequest {
   q: string;
   maxResults: number;
+  authority: string;
 }
 
 export interface LookupSanctionEntityResponse {
@@ -86,6 +88,8 @@ export interface SanctionEntityMatch {
   entityType: string;
   countryCodes: string[];
   programs: string[];
+  sourceLists: string[];
+  authorities: string[];
 }
 
 export type SanctionsEntityType = "SANCTIONS_ENTITY_TYPE_UNSPECIFIED" | "SANCTIONS_ENTITY_TYPE_ENTITY" | "SANCTIONS_ENTITY_TYPE_INDIVIDUAL" | "SANCTIONS_ENTITY_TYPE_VESSEL" | "SANCTIONS_ENTITY_TYPE_AIRCRAFT";
@@ -202,6 +206,7 @@ export function createSanctionsServiceRoutes(
           const body: LookupSanctionEntityRequest = {
             q: params.get("q") ?? "",
             maxResults: Number(params.get("max_results") ?? "0"),
+            authority: params.get("authority") ?? "",
           };
           if (options?.validateRequest) {
             const bodyViolations = options.validateRequest("lookupSanctionEntity", body);

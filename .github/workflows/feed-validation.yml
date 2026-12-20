@@ -31,6 +31,7 @@ on:
       - 'api/_rss-allowed-domain-match.js'
       - 'api/_rss-allowed-domains.js'
       - 'scripts/shared/rss-allowed-domains.json'
+      - 'scripts/shared/rss-host-headers.cjs'
       - '.github/workflows/feed-validation.yml'
   schedule:
     - cron: '0 0 * * *'

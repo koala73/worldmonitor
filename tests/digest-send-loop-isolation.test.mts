@@ -10,6 +10,7 @@ import { selectDigestChannelContent } from '../scripts/lib/digest-channel-conten
 import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared/brief-strings.js';
 import { truncateForDisplay } from '../shared/brief-text.js';
 import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
+import { claimDigestDelivery } from '../scripts/lib/digest-redis-batch.mjs';
 
 // A transient Upstash timeout in one user's send path used to reach
 // main().catch and end the whole cron tick, so every user after it in the
@@ -28,8 +29,9 @@ function timeoutError() {
   return new DOMException('The operation was aborted due to timeout', 'TimeoutError');
 }
 
-function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = [], synthesizedAt = new Map(), issueSlot = '2026-11-05-0800', localizedLangByUser = new Map() }: {
+function runDigest({ failingUsers, deliveryClaims = new Map(), rulesResponse, exitError, briefOnlyUserIds = [], synthesizedAt = new Map(), issueSlot = '2026-11-05-0800', localizedLangByUser = new Map() }: {
   failingUsers: Set<string>;
+  deliveryClaims?: Map<string, number | null>;
   issueSlot?: string;
   /** Users whose compose pass produced a localized brief, and its language. */
   localizedLangByUser?: Map<string, string>;
@@ -100,6 +102,11 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
     selectCanonicalSendRule: (_brief: unknown, userRules: unknown[]) => userRules[0] ?? null,
     readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),
     getLastSentAt: async () => 0, isDue: () => true,
+    claimDigestDelivery,
+    redisPipeline: async ([[, , , key]]: string[][]) => {
+      const result = deliveryClaims.has(key!) ? deliveryClaims.get(key!) : 1;
+      return result === null ? null : [{ result }];
+    },
     getDigestDeliveryAccess: async () => ({ eligible: true, isPro: true, trialDay: null }),
     digestWindowStartMs: () => 0,
     buildDigest: async (rule: { userId: string }) => {
@@ -134,6 +141,19 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
   });
   return { run, delivered, metadata, exits, warnings, lifecycle, composedRules, idempotencyKeys, formatLangs, formatLangsByUser, emailHtmlByUser, emailMessages };
 }
+
+test('a stale prefetch or an unconfirmed claim cannot dispatch, and the next user still sends', async () => {
+  const { run, delivered, warnings } = runDigest({
+    failingUsers: new Set(),
+    deliveryClaims: new Map([
+      ['digest:last-sent:v1:first:full', 0],
+      ['digest:last-sent:v1:second:full', null],
+    ]),
+  });
+  await run();
+  assert.deepEqual(delivered, ['third@example.com']);
+  assert.ok(warnings.some(line => line.includes('send failed user=second')));
+});
 
 // A paid user with no digest rule got no brief, and the dashboard said
 // "composing" forever (2026-10-27). They get a default compose-only rule, which

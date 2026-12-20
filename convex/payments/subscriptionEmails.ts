@@ -17,6 +17,7 @@ import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubsc
 import { lookupVerifiedAccountEmail } from "../lib/notificationEmail";
 import { ResendSendError, sendResendEmail, type EmailPurpose } from "../lib/resendEmail";
 import { extractDomain, isCorporateDomain } from "../lib/emailDomain";
+import { normalizeAgentClientSource, type AgentClientSource } from "../../shared/agent-client-source";
 import { isReservedEmailDomain } from "../../shared/free-email-domains";
 import {
   accessEndAt,
@@ -265,6 +266,7 @@ async function sendSignInPointer(
   checkoutEmail: string,
   loginEmail: string,
   planName: string,
+  idempotencyKey?: string,
 ): Promise<void> {
   try {
     const sent = await sendEmail(
@@ -284,7 +286,7 @@ async function sendSignInPointer(
           <p style="font-size: 11px; color: #666; text-align: center; margin: 24px 0 0;">Questions? Reply to this email or contact ${ADMIN_EMAIL}.</p>
         </div>
       </div>`,
-      { replyTo: ADMIN_EMAIL },
+      { replyTo: ADMIN_EMAIL, ...(idempotencyKey ? { idempotencyKey } : {}) },
     );
     if (sent) console.log(`[subscriptionEmails] Sign-in pointer sent to checkout address`);
   } catch (err) {
@@ -545,6 +547,8 @@ export const conversionContextValidator = v.object({
     firstSeen: v.optional(v.string()),
   })),
   mcpAttribution: v.optional(v.string()),
+  mcpClientSource: v.optional(v.string()),
+  mcpConnectedClientSource: v.optional(v.string()),
   referralCode: v.optional(v.string()),
   referrerEmail: v.optional(v.string()),
   billingCountry: v.optional(v.string()),
@@ -598,6 +602,16 @@ function sourceLabel(source: string | undefined): string | undefined {
   return name ? `${name} (${source})` : source;
 }
 
+const MCP_CLIENT_LABELS: Record<AgentClientSource, string> = {
+  chatgpt: "ChatGPT",
+  claude: "Claude",
+  codex: "Codex",
+  cursor: "Cursor",
+  gemini: "Gemini",
+  "grok-bot": "Grok",
+  other: "Other MCP client",
+};
+
 function conversionRowsHtml(conversion: ConversionContext): string {
   const { acquisition, purchasedAt } = conversion;
   const rows: string[] = [];
@@ -634,7 +648,15 @@ function conversionRowsHtml(conversion: ConversionContext): string {
     const firstVisit = dayBeforePurchase(acquisition.firstSeen, purchasedAt);
     rows.push(adminRow("First Visit", accountIsOlder ? `${firstVisit} in this browser; the account is older` : firstVisit));
   }
-  if (conversion.mcpAttribution) rows.push(adminRow("MCP Funnel", conversion.mcpAttribution));
+  if (conversion.mcpAttribution) {
+    rows.push(adminRow("MCP Funnel", conversion.mcpAttribution));
+    const source = normalizeAgentClientSource(conversion.mcpClientSource);
+    const connectedSource = normalizeAgentClientSource(conversion.mcpConnectedClientSource);
+    const client = source ? MCP_CLIENT_LABELS[source]
+      : connectedSource ? `${MCP_CLIENT_LABELS[connectedSource]} (connected client)`
+      : "not captured";
+    rows.push(adminRow("MCP Client", client));
+  }
   if (conversion.referralCode) {
     rows.push(adminRow(
       "Referral",
@@ -728,6 +750,8 @@ export const sendSubscriptionEmails = internalAction({
     // pointer (customer's checkout inbox), and the admin alert (the only ops
     // signal that a paid conversion happened) each matter on their own.
 
+    const eventKey = `${args.subscriptionId ?? args.userId}/${args.eventAt ?? args.planKey}`;
+
     // 1. Welcome email to user. reply_to routes "Reply to this email" (in the
     // Pro support line) to ADMIN_EMAIL — FROM is noreply@ and Gmail honours
     // Reply-To over From when both are present.
@@ -738,7 +762,7 @@ export const sendSubscriptionEmails = internalAction({
         args.userEmail,
         `Welcome to World Monitor ${planName}`,
         userWelcomeHtml(planName, args.planKey, args.checkoutEmail ? args.userEmail : undefined),
-        { replyTo: ADMIN_EMAIL },
+        { replyTo: ADMIN_EMAIL, idempotencyKey: `sub-welcome/${eventKey}` },
       );
       if (sent) console.log(`[subscriptionEmails] Welcome email sent to ${args.userEmail}`);
     } catch (err) {
@@ -750,7 +774,14 @@ export const sendSubscriptionEmails = internalAction({
     // 1b. Sign-in pointer to the checkout inbox (#6330) — see sendSignInPointer.
     if (!await canSend()) return;
     if (args.checkoutEmail) {
-      await sendSignInPointer(ctx, apiKey, args.checkoutEmail, args.userEmail, planName);
+      await sendSignInPointer(
+        ctx,
+        apiKey,
+        args.checkoutEmail,
+        args.userEmail,
+        planName,
+        `sub-signin-pointer/${eventKey}`,
+      );
     }
 
     // 2. Admin notification — leads with what the user actually paid (and how
@@ -1020,7 +1051,10 @@ async function sendAdminCorporateExpansionAlerts(
           },
           existingPeers: [...peersByUserId.values()],
         }),
-        { replyTo: null },
+        {
+          replyTo: null,
+          idempotencyKey: `sub-corp-expansion/${args.subscriptionId ?? args.userId}/${safeDomain}`,
+        },
       );
       console.log(
         `[subscriptionEmails] Corporate expansion alert sent for ${safeDomain} (${countLabel} paid users)`,
@@ -1063,7 +1097,10 @@ async function sendAdminNewSubscriptionAlert(
       ADMIN_EMAIL,
       `[WM] New User Subscribed to ${planName}${typeof args.returningAfter === "number" ? " — returning customer" : ""}`,
       adminNewSubscriptionHtml({ ...args, charge: charge ?? undefined }),
-      { replyTo: null },
+      {
+        replyTo: null,
+        idempotencyKey: `sub-admin-new/${args.subscriptionId ?? args.userId}/${args.eventAt ?? args.planKey}`,
+      },
     );
     console.log(`[subscriptionEmails] Admin notification sent for ${args.userEmail}`);
   } catch (err) {
@@ -1232,7 +1269,10 @@ export const sendPlanUpgradeAdminEmail = internalAction({
       ADMIN_EMAIL,
       planUpgradeSubject(args),
       adminPlanUpgradeHtml({ ...args, charge: charge ?? undefined }),
-      { replyTo: null },
+      {
+        replyTo: null,
+        idempotencyKey: `sub-plan-upgrade/${args.subscriptionId ?? args.userId}/${args.toPlanKey}/${args.eventAt ?? "once"}`,
+      },
     );
     console.log(`[subscriptionEmails] Plan upgrade notification sent for ${args.userId}`);
   },
@@ -1364,6 +1404,8 @@ export const sendReactivationEmail = internalAction({
     userId: v.optional(v.string()),
     userEmail: v.string(),
     planKey: v.string(),
+    subscriptionId: v.optional(v.string()),
+    eventAt: v.optional(v.number()),
     // #6330: same contract as sendSubscriptionEmails — set only when the Dodo
     // checkout email differs from the login email in `userEmail`. A returning
     // checkout is exactly as capable of alias divergence as a first one.
@@ -1381,6 +1423,7 @@ export const sendReactivationEmail = internalAction({
     }
 
     const planName = PLAN_DISPLAY[args.planKey] ?? args.planKey;
+    const eventKey = `${args.subscriptionId ?? userId}/${args.eventAt ?? args.planKey}`;
     const signInLine = args.checkoutEmail
       ? `<p style="font-size: 13px; color: #999; line-height: 1.5; margin: 0 0 24px;">Sign in with <strong style="color: #fff;">${escapeHtml(args.userEmail)}</strong> — the address you entered at checkout is kept as your billing contact.</p>`
       : "";
@@ -1402,7 +1445,7 @@ export const sendReactivationEmail = internalAction({
           <p style="font-size: 11px; color: #666; text-align: center; margin: 24px 0 0;">Questions? Reply to this email or contact ${ADMIN_EMAIL}.</p>
         </div>
       </div>`,
-        { replyTo: ADMIN_EMAIL },
+        { replyTo: ADMIN_EMAIL, idempotencyKey: `sub-reactivation/${eventKey}` },
       );
       if (sent) console.log(`[subscriptionEmails] Reactivation email sent to ${args.userEmail}`);
     } catch (err) {
@@ -1415,7 +1458,14 @@ export const sendReactivationEmail = internalAction({
     // path (#6330); best-effort by construction.
     if (!await canSend()) return;
     if (args.checkoutEmail) {
-      await sendSignInPointer(ctx, apiKey, args.checkoutEmail, args.userEmail, planName);
+      await sendSignInPointer(
+        ctx,
+        apiKey,
+        args.checkoutEmail,
+        args.userEmail,
+        planName,
+        `sub-reactivation-pointer/${eventKey}`,
+      );
     }
   },
 });
@@ -1702,6 +1752,159 @@ export const wasDunningStepSent = internalQuery({
   },
 });
 
+const dunningPayloadValidator = v.object({
+  idempotencyKey: v.string(),
+  to: v.string(),
+  cc: v.optional(v.array(v.string())),
+  from: v.optional(v.string()),
+  replyTo: v.optional(v.string()),
+  subject: v.string(),
+  html: v.string(),
+  headers: v.optional(v.record(v.string(), v.string())),
+  purpose: v.union(v.literal("transactional"), v.literal("marketing")),
+});
+
+type StoredDunningPayload = {
+  idempotencyKey: string;
+  to: string;
+  cc?: string[];
+  from?: string;
+  replyTo?: string;
+  subject: string;
+  html: string;
+  headers?: Record<string, string>;
+  purpose: EmailPurpose;
+};
+
+/**
+ * Resend's Idempotency-Key window is 24h; pending payloads older than 48h can
+ * never replay against Resend and are pruned in bounded batches on write and
+ * during the daily dunning scan.
+ */
+const DUNNING_PAYLOAD_TTL_MS = 48 * 60 * 60 * 1000;
+const DUNNING_PAYLOAD_PRUNE_BATCH = 50;
+
+/**
+ * Persists the rendered dunning payload before sending, or returns the
+ * previously stored payload on retry so Resend always sees the exact same
+ * body, recipients, and Idempotency-Key across UTC midnight or Clerk blips.
+ * When `resolveSend` transitions to a different recipient (e.g. login-email
+ * fallback after the stored billing address bounced), the stored payload is
+ * replaced under a distinct `/fallback` key so the fallback sends in the same
+ * invocation instead of failing on the suppressed address.
+ */
+export const storeOrLoadDunningPayload = internalMutation({
+  args: {
+    userId: v.string(),
+    dodoSubscriptionId: v.string(),
+    step: dunningStepValidator,
+    episodeAt: v.number(),
+    payload: dunningPayloadValidator,
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ alreadySent: true } | { alreadySent: false; payload: StoredDunningPayload }> => {
+    const deletion = await billingDeletionForEvent(ctx, { subscription_id: args.dodoSubscriptionId });
+    if (deletion) return { alreadySent: true };
+
+    const now = Date.now();
+    const expired = await ctx.db
+      .query("dunningEmailPayloads")
+      .withIndex("by_lastAttemptAt", (q) => q.lt("lastAttemptAt", now - DUNNING_PAYLOAD_TTL_MS))
+      .take(DUNNING_PAYLOAD_PRUNE_BATCH);
+    for (const row of expired) await ctx.db.delete(row._id);
+
+    const sentRow = await ctx.db
+      .query("dunningEmails")
+      .withIndex("by_sub_step_episode", (q) =>
+        q
+          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+          .eq("step", args.step)
+          .eq("episodeAt", args.episodeAt),
+      )
+      .first();
+    if (sentRow) return { alreadySent: true };
+
+    const existing = await ctx.db
+      .query("dunningEmailPayloads")
+      .withIndex("by_sub_step_episode", (q) =>
+        q
+          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+          .eq("step", args.step)
+          .eq("episodeAt", args.episodeAt),
+      )
+      .first();
+    if (existing) {
+      if (existing.to.toLowerCase() !== args.payload.to.toLowerCase()) {
+        const nextGen = existing.generation + 1;
+        const replacement: StoredDunningPayload = {
+          ...args.payload,
+          idempotencyKey: `${args.payload.idempotencyKey}/fallback/${nextGen}`,
+        };
+        await ctx.db.replace(existing._id, {
+          userId: args.userId,
+          dodoSubscriptionId: args.dodoSubscriptionId,
+          step: args.step,
+          episodeAt: args.episodeAt,
+          ...replacement,
+          generation: nextGen,
+          createdAt: existing.createdAt,
+          lastAttemptAt: now,
+        });
+        return { alreadySent: false, payload: replacement };
+      }
+      await ctx.db.patch(existing._id, { lastAttemptAt: now });
+      return {
+        alreadySent: false,
+        payload: {
+          idempotencyKey: existing.idempotencyKey,
+          to: existing.to,
+          ...(existing.cc ? { cc: existing.cc } : {}),
+          ...(existing.from ? { from: existing.from } : {}),
+          ...(existing.replyTo ? { replyTo: existing.replyTo } : {}),
+          subject: existing.subject,
+          html: existing.html,
+          ...(existing.headers ? { headers: existing.headers } : {}),
+          purpose: existing.purpose,
+        },
+      };
+    }
+
+    await ctx.db.insert("dunningEmailPayloads", {
+      userId: args.userId,
+      dodoSubscriptionId: args.dodoSubscriptionId,
+      step: args.step,
+      episodeAt: args.episodeAt,
+      ...args.payload,
+      generation: 0,
+      createdAt: now,
+      lastAttemptAt: now,
+    });
+    return { alreadySent: false, payload: args.payload };
+  },
+});
+
+export const clearDunningPayload = internalMutation({
+  args: {
+    dodoSubscriptionId: v.string(),
+    step: dunningStepValidator,
+    episodeAt: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("dunningEmailPayloads")
+      .withIndex("by_sub_step_episode", (q) =>
+        q
+          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+          .eq("step", args.step)
+          .eq("episodeAt", args.episodeAt),
+      )
+      .collect();
+    for (const row of existing) await ctx.db.delete(row._id);
+  },
+});
+
 export const recordDunningStepSent = internalMutation({
   args: {
     dodoSubscriptionId: v.string(),
@@ -1715,6 +1918,27 @@ export const recordDunningStepSent = internalMutation({
     // email as retained billing evidence (owner decision 2026-09-21), but a
     // tombstoned subscription must never trigger or fund another send.
     if (deletion) return;
+    const pendingPayloads = await ctx.db
+      .query("dunningEmailPayloads")
+      .withIndex("by_sub_step_episode", (q) =>
+        q
+          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+          .eq("step", args.step)
+          .eq("episodeAt", args.episodeAt),
+      )
+      .collect();
+    for (const row of pendingPayloads) await ctx.db.delete(row._id);
+
+    const existing = await ctx.db
+      .query("dunningEmails")
+      .withIndex("by_sub_step_episode", (q) =>
+        q
+          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+          .eq("step", args.step)
+          .eq("episodeAt", args.episodeAt),
+      )
+      .first();
+    if (existing) return;
     await ctx.db.insert("dunningEmails", {
       dodoSubscriptionId: args.dodoSubscriptionId,
       step: args.step,
@@ -2252,11 +2476,14 @@ export const sendDunningEmail = internalAction({
     }
 
     // Direct Dodo session links expire in ~24h, which is shorter than the
-    // day-3 / day-7 reminders.
+    // day-3 / day-7 reminders. Quantize the signing timestamp to the UTC day
+    // so retries or overlapping runs within the same day produce the exact
+    // same portal link and HTML under the same Resend Idempotency-Key.
+    const portalDay = Math.floor(Date.now() / DAY_MS);
     let ctaUrl = isWinback ? PRICING_URL : DASHBOARD_URL;
     if (!isWinback && args.step !== "cancellation_confirm") {
       try {
-        const token = await signDunningPortalToken(first.sub.userId, Date.now());
+        const token = await signDunningPortalToken(first.sub.userId, portalDay * DAY_MS);
         ctaUrl = `${APP_ORIGIN}${DUNNING_PORTAL_PATH}?t=${encodeURIComponent(token)}`;
       } catch (err) {
         // Degrade, never drop the send: the tokenless route 302s to
@@ -2325,29 +2552,51 @@ export const sendDunningEmail = internalAction({
       }
     }
 
-    const sendResult = await sendEmailWithDetails(ctx, apiKey, fresh.recipientEmail, subject, html, {
-      replyTo: ADMIN_EMAIL,
-      purpose,
+    const candidateHeaders = isWinback ? listUnsubscribeHeaders(unsubscribeUrl) : undefined;
+    const candidatePayload: StoredDunningPayload = {
+      idempotencyKey: `dunning/${args.dodoSubscriptionId}/${args.step}/${args.episodeAt}`,
+      to: fresh.recipientEmail,
       ...(ccEmails.length > 0 ? { cc: ccEmails } : {}),
-      ...(isWinback ? { from: MARKETING_FROM, headers: listUnsubscribeHeaders(unsubscribeUrl) } : {}),
+      ...(isWinback ? { from: MARKETING_FROM } : {}),
+      replyTo: ADMIN_EMAIL,
+      subject,
+      html,
+      ...(candidateHeaders ? { headers: candidateHeaders } : {}),
+      purpose,
+    };
+
+    const stored = await ctx.runMutation(
+      internal.payments.subscriptionEmails.storeOrLoadDunningPayload,
+      {
+        userId: fresh.sub.userId,
+        ...args,
+        payload: candidatePayload,
+      },
+    );
+    if (stored.alreadySent) {
+      logDunningSkip({ ...args, reason: "already_sent" });
+      return { sent: false, reason: "already_sent" as const };
+    }
+    const delivery = stored.payload;
+
+    const sendResult = await sendEmailWithDetails(ctx, apiKey, delivery.to, delivery.subject, delivery.html, {
+      replyTo: delivery.replyTo ?? ADMIN_EMAIL,
+      purpose: delivery.purpose,
+      idempotencyKey: delivery.idempotencyKey,
+      ...(delivery.cc && delivery.cc.length > 0 ? { cc: delivery.cc } : {}),
+      ...(delivery.from ? { from: delivery.from } : {}),
+      ...(delivery.headers ? { headers: delivery.headers } : {}),
     });
     if (!sendResult.sent) {
+      await ctx.runMutation(internal.payments.subscriptionEmails.clearDunningPayload, args);
       // resolveSend already checked suppression; this only fires when a
       // suppression landed in the narrow window after the re-read.
       logDunningSkip({ ...args, reason: "suppressed" });
       return { sent: false, reason: "suppressed" as const };
     }
-    // Ledger write AFTER the send: a Resend failure throws above, leaving no
-    // row, so the next cron tick retries. The narrow crash window between
-    // send and record risks one duplicate email — the right side to err on.
-    // Corollary: dedup is BEST-EFFORT, not exactly-once — two concurrent
-    // invocations for the same (sub, step, episode) (e.g. an operator-run
-    // scan overlapping the cron) can both pass wasDunningStepSent before
-    // either records. Acceptable at a daily cadence; record-then-send would
-    // trade it for silently never sending on a crash, which is worse.
     await ctx.runMutation(internal.payments.subscriptionEmails.recordDunningStepSent, {
       ...args,
-      email: fresh.recipientEmail,
+      email: delivery.to,
     });
     console.log(
       fresh.bouncedBillingEmail
@@ -2372,6 +2621,12 @@ export const runDunningScan = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
+    const expiredPayloads = await ctx.db
+      .query("dunningEmailPayloads")
+      .withIndex("by_lastAttemptAt", (q) => q.lt("lastAttemptAt", now - DUNNING_PAYLOAD_TTL_MS))
+      .take(DUNNING_PAYLOAD_PRUNE_BATCH);
+    for (const row of expiredPayloads) await ctx.db.delete(row._id);
+
     const due: Array<{ dodoSubscriptionId: string; step: DunningStep; episodeAt: number }> = [];
 
     const onHold = await ctx.db

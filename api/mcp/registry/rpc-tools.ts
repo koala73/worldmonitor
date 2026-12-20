@@ -31,7 +31,6 @@ import { McpSourceUnavailableError } from '../source-unavailable';
 import { FORECAST_THEATER_STATUSES, forecastTheaterReadSchema, parseForecastTheaterResult, unavailableForecastTheaters } from '../../../shared/forecast-theaters';
 import { readBoundedResponseBody, ResponseBodyTooLargeError } from '../bounded-body';
 import { utf8ByteLength } from '../utils';
-import { MCP_CHECKOUT_PLANS, START_UPGRADE_TOOL } from '../checkout';
 import { describedPanelReceipt } from './news-dashboard';
 import { orbitalMcpTools, ORBITAL_TOOLS } from './_orbital';
 import { panelAdmissionSchema } from '../../../shared/country-brief-host';
@@ -65,7 +64,7 @@ import { COUNTRY_BRIEF_UI_URI, COUNTRY_RISK_UI_URI, WORLD_BRIEF_UI_URI } from '.
 import { CII_HISTORY_OUTPUT_SCHEMA, ciiHistoryDays, readCountryCiiHistory } from '../_cii-history';
 import { CII_FORMULA_VERSION } from '../../../server/worldmonitor/intelligence/v1/_risk-config';
 import { ANALYSIS_TOOLS } from './analysis-tools';
-import { buildPublicTool, informOnlyPublicTool, TOOL_ALIASES, TOOL_REGISTRY } from './index';
+import { buildPublicTool, informOnlyPublicTool, LISTED_TOOL_REGISTRY, TOOL_ALIASES, TOOL_REGISTRY } from './index';
 import { COMPANY_INTEL_TOOL } from './company-intel-tools';
 import { NO2_ACTIVITY_TOOL } from './_no2-activity';
 import { tradeCountryCode } from './tariff-tools';
@@ -3799,10 +3798,9 @@ export const RPC_TOOLS: ToolDef[] = [
             plan: { type: 'string', description: 'Recommended MCP plan key.' },
             priceUsd: { type: 'number', description: 'Monthly USD price for eligible MCP accounts.' },
             upgradeUrl: { type: 'string', format: 'uri', description: 'First-party browser upgrade URL for this account.' },
-            checkoutTool: { type: 'string', description: 'Optional MCP tool name for generating a checkout link.' },
             summary: { type: 'string', description: 'Plain-language summary of the upgrade offer.' },
           },
-          required: ['plan', 'priceUsd', 'upgradeUrl', 'checkoutTool', 'summary'],
+          required: ['plan', 'priceUsd', 'upgradeUrl', 'summary'],
         },
       },
       required: ['access', 'used', 'limit', 'remaining', 'resetsAt', 'requestWindows', 'sharedWithRestApi'],
@@ -3815,59 +3813,19 @@ export const RPC_TOOLS: ToolDef[] = [
     _apiPaths: [],
   },
   {
-    // #9144: hands the agent a personal checkout link. Dispatch creates the
-    // session through the same Convex relay as /api/create-checkout before
-    // this runs; `_execute` only returns it. Quota-exempt, so an agent can
-    // call it after the allowance is spent.
-    name: START_UPGRADE_TOOL,
-    title: 'Start a plan upgrade',
-    _noJmespath: true,
-    _outputBudgetBytes: 2048,
-    description: 'Return a personal browser checkout link for a paid self-serve plan, bound to the signed-in account. Free accounts may omit plan to use the recommended Pro plan; paid accounts can pass a self-serve plan key or follow the returned plan-change guidance. Safe to call when the user asks to upgrade: it never charges, spends no daily allowance, and completes payment only if the user pays in their browser (generating a link records Terms of Service acceptance for the account, as clicking checkout on the pricing page does; limited to 5 calls per 10 minutes). Once payment is confirmed the account allowance updates immediately with no re-authorization. An account already holding a plan in the same family, a payment pending for under 15 minutes, or the checkout limit returns an error instead of a link.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        plan: {
-          type: 'string',
-          enum: [...MCP_CHECKOUT_PLANS],
-          description: 'Optional for free accounts (defaults to the recommended Pro plan). Self-serve plan to buy, usually the recommendedPlan from a denial. Monthly and annual variants are separate values.',
-        },
-      },
-      required: [],
-    },
-    outputSchema: {
-      type: 'object',
-      properties: {
-        checkoutUrl: { type: 'string', format: 'uri', description: 'HTTPS checkout page for this account and plan. Give it to the user to open and pay in a browser; opening it charges nothing by itself.' },
-        plan: { type: 'string', description: 'The plan the checkout session sells, echoed from the request.' },
-        nextStep: { type: 'string', description: 'Plain-language instruction for what the user does next to complete the upgrade.' },
-      },
-      required: ['checkoutUrl', 'plan', 'nextStep'],
-    },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    _execute: async (_params, _base, _context, execution) => {
-      if (!execution?.startUpgradeResult) throw new Error('Checkout session is unavailable.');
-      return execution.startUpgradeResult;
-    },
-    _apiPaths: [],
-  },
-  {
     // describe_tool (v1.5.0) — returns one tool's public definition by name.
-    // It was added when tools/list compressed descriptions to their first
-    // sentence; since v1.34.0 tools/list ships the complete description, so
-    // this is a single-tool re-read rather than the only route to the full
-    // text. Uses the SAME buildPublicTool helper as tools/list so the two
-    // surfaces can never drift.
+    // Full descriptions, output schemas and per-operation input branches
+    // are kept here to fit the directory listing budget.
     name: 'describe_tool',
     title: 'Describe a tool',
     // Must hold the largest full definition (get_country_brief_section, whose
     // 40 described oneOf branches run to ~33 KB).
     _outputBudgetBytes: 40960,
-    description: 'Return the complete definition of one tool by name: the same name, title, description, inputSchema, outputSchema, annotations and _meta entry that tools/list carries, so a single tool can be re-read without re-listing all of them. Server-local metadata lookup with no data fetch; it spends no daily allowance or quota (the per-minute rate limit still applies). An unknown tool_name returns {error: "unknown_tool", requested, available: [sorted tool names]} and an empty one returns {error: "missing_tool_name"}, both as normal results rather than JSON-RPC errors.',
+    description: 'Return the complete definition of one tool by name: full field descriptions, inputSchema with per-operation argument schemas, and outputSchema. Server-local metadata lookup with no data fetch; it spends no daily allowance or quota (the per-minute rate limit still applies). An unknown tool_name returns {error: "unknown_tool", requested, available: [sorted tool names]} and an empty one returns {error: "missing_tool_name"}, both as normal results rather than JSON-RPC errors.',
     inputSchema: {
       type: 'object',
       properties: {
-        tool_name: { type: 'string', description: 'Exact tool name from tools/list.' },
+        tool_name: { type: 'string', description: 'Exact listed name or a compatible earlier operation name.' },
       },
       required: ['tool_name'],
     },
@@ -3887,7 +3845,7 @@ export const RPC_TOOLS: ToolDef[] = [
         hint: { type: 'string', description: 'How to correct the request.' },
         requested: { type: 'string', description: 'Echo of the tool_name that failed.' },
         replacements: { type: 'array', items: { type: 'string' }, description: 'retired_alias only: tools that replace the retired name.' },
-        available: { type: 'array', items: { type: 'string' }, description: 'unknown_tool only: every callable tool name, sorted.' },
+        available: { type: 'array', items: { type: 'string' }, description: 'unknown_tool only: sorted names from tools/list for this host.' },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -3911,7 +3869,7 @@ export const RPC_TOOLS: ToolDef[] = [
         return {
           error: 'unknown_tool',
           requested: name,
-          available: TOOL_REGISTRY.map((t) => t.name).filter((toolName) => !hidden?.has(toolName)).sort(),
+          available: LISTED_TOOL_REGISTRY.map((t) => t.name).filter((toolName) => !hidden?.has(toolName)).sort(),
         };
       }
       const publicTool = buildPublicTool(tool, { compressDescriptions: false });

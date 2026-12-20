@@ -475,6 +475,22 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
     markProbeCompleted('premium-rpc');
   });
 
+  // Cloudflare's generic credential bypass keys on Authorization and the two key
+  // headers, not Cookie (browsers send a session cookie on nearly every call, so
+  // adding it would disable edge caching). The origin is therefore the only
+  // thing keeping a cookie-credentialed response out of the shared cache.
+  it('premium RPC cookie credential fails closed and is never a shared-cache entry', async () => {
+    const url = `${API_BASE}/api/market/v1/analyze-stock?symbol=AAPL`;
+    const init = { headers: { Cookie: `__Host-wm-pro-key=${FAKE_WM_KEY}` } };
+    const fake = await fetchText(bust(url), init);
+    assert.equal(fake.resp.status, 401);
+    assertNoStore(fake.resp, 'premium RPC cookie credential');
+    assertNotCached200(fake.resp, 'premium RPC cookie credential');
+    assertNoSentinelLeak(fake.bodyText, 'premium RPC cookie credential');
+    await assertRepeatedNeverCloudflareHit(url, { expectedStatus: 401, label: 'premium RPC cookie credential, warm URL', init });
+    markProbeCompleted('premium-rpc-cookie');
+  });
+
   it('MCP OPTIONS, public discovery, and gated data method are protocol-valid no-store responses', async () => {
     const options = await fetchText(`${WEB_BASE}/mcp`, {
       method: 'OPTIONS',

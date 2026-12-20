@@ -12,6 +12,7 @@ import { activePromoFor, promoPriceCents } from "../../shared/promo-campaign";
 import { isAccountDeleting } from "../accountDeletion/guard";
 import { isReservedTestEmailDomain } from "../broadcast/_reservedTestEmail";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
+import { isDigestTrialEligible } from "../digestTrials";
 import { findEmailSuppression } from "../emailSuppressions";
 import {
   blackFridayStampedSince,
@@ -42,8 +43,8 @@ const DAY_MS = 24 * HOUR_MS;
 
 export const LIFECYCLE_DAILY_CAP_MS = DAY_MS;
 export const LIFECYCLE_S0_MAX_AGE_MS = 6 * HOUR_MS;
-export const LIFECYCLE_S1_DELAY_MS = 24 * HOUR_MS;
-export const LIFECYCLE_S1_MAX_AGE_MS = 72 * HOUR_MS;
+export const LIFECYCLE_S1_DELAY_MS = 48 * HOUR_MS;
+export const LIFECYCLE_S1_MAX_AGE_MS = 120 * HOUR_MS;
 export const LIFECYCLE_S2_START_OFFSET_MS = 5 * DAY_MS;
 export const LIFECYCLE_S2_END_OFFSET_MS = 6 * DAY_MS;
 export const LIFECYCLE_S3_WINDOW_MS = 48 * HOUR_MS;
@@ -133,6 +134,7 @@ export type LifecycleVerdict =
       userId: string;
       stage: LifecycleStage;
       email: string;
+      trialEligible?: boolean;
       trialEndsAt?: number;
       s4Country?: S4CountrySummary;
     }
@@ -167,12 +169,20 @@ function resolveCountryDisplayName(code: string): string {
   }
 }
 
-export async function hasPaidLifecycleAccess(
+interface PaidLifecycleAccessSnapshot {
+  paid: boolean;
+  subscriptions: Array<Doc<"subscriptions">>;
+  entitlement: Doc<"entitlements"> | null;
+  enterpriseAccount: Awaited<ReturnType<typeof liveMemberAccount>>;
+  businessGrantsByUserId: Array<Doc<"businessProGrants">>;
+}
+
+async function loadPaidLifecycleAccess(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   now: number,
-): Promise<boolean> {
-  const [subscriptions, entitlement, enterpriseAccount, grants] = await Promise.all([
+): Promise<PaidLifecycleAccessSnapshot> {
+  const [subscriptions, entitlement, enterpriseAccount, businessGrantsByUserId] = await Promise.all([
     ctx.db
       .query("subscriptions")
       .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -187,14 +197,30 @@ export async function hasPaidLifecycleAccess(
       .withIndex("by_inviteeUserId", (q) => q.eq("inviteeUserId", userId))
       .collect(),
   ]);
-  if (subscriptions.some((sub) => isCoveringAt(sub, now))) return true;
-  if (enterpriseAccount) return true;
-  if (grants.some((g) => g.status === "accepted")) return true;
-  if (!entitlement) return false;
-  return (
-    (entitlement.planKey !== "free" && entitlement.validUntil > now) ||
-    (entitlement.compUntil ?? 0) > now
-  );
+  const paid =
+    subscriptions.some((sub) => isCoveringAt(sub, now)) ||
+    Boolean(enterpriseAccount) ||
+    businessGrantsByUserId.some((g) => g.status === "accepted") ||
+    Boolean(
+      entitlement &&
+        ((entitlement.planKey !== "free" && entitlement.validUntil > now) ||
+          (entitlement.compUntil ?? 0) > now),
+    );
+  return {
+    paid,
+    subscriptions,
+    entitlement,
+    enterpriseAccount,
+    businessGrantsByUserId,
+  };
+}
+
+export async function hasPaidLifecycleAccess(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+  now: number,
+): Promise<boolean> {
+  return (await loadPaidLifecycleAccess(ctx, userId, now)).paid;
 }
 
 async function hasRecentIntelForUser(
@@ -377,8 +403,8 @@ export async function evaluateLifecycleEligibility(
   }
   if (isReservedTestEmailDomain(email)) return reject("reserved_test_domain", false);
 
-  const [paid, suppression, recentLifecycle, blackFridayRecent] = await Promise.all([
-    hasPaidLifecycleAccess(ctx, userId, now),
+  const [paidSnapshot, suppression, recentLifecycle, blackFridayRecent] = await Promise.all([
+    loadPaidLifecycleAccess(ctx, userId, now),
     findEmailSuppression(ctx, email),
     ctx.db
       .query("lifecycleEmails")
@@ -389,7 +415,7 @@ export async function evaluateLifecycleEligibility(
     blackFridayStampedSince(ctx, user, email, now - LIFECYCLE_BLACK_FRIDAY_QUIET_MS),
   ]);
 
-  if (paid) return reject("entitled", false);
+  if (paidSnapshot.paid) return reject("entitled", false);
   if (suppression) return reject("suppressed", false);
   if (recentLifecycle && recentLifecycle.status === "sent") {
     return reject("daily_cap", true);
@@ -411,7 +437,7 @@ export async function evaluateLifecycleEligibility(
       if (now < user.firstSeenAt + LIFECYCLE_S1_DELAY_MS) {
         return reject("not_due", true);
       }
-      if (mode === "scan" && now >= user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS) {
+      if (now >= user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS) {
         return reject("window_closed", false);
       }
       const [trial, follow] = await Promise.all([
@@ -427,7 +453,29 @@ export async function evaluateLifecycleEligibility(
           .first(),
       ]);
       if (trial || follow) return reject("already_activated", false);
-      return { ok: true, userId, stage, email };
+      if (mode === "scan") return { ok: true, userId, stage, email };
+      const trialEligibility = await isDigestTrialEligible(
+        ctx,
+        userId,
+        email.trim().toLowerCase(),
+        now,
+        {
+          deleting,
+          existingTrial: trial,
+          userRow: user,
+          entitlement: paidSnapshot.entitlement,
+          subscriptions: paidSnapshot.subscriptions,
+          enterpriseAccount: paidSnapshot.enterpriseAccount,
+          businessGrantsByUserId: paidSnapshot.businessGrantsByUserId,
+        },
+      );
+      return {
+        ok: true,
+        userId,
+        stage,
+        email,
+        trialEligible: trialEligibility.eligible,
+      };
     }
 
     case "s2": {
@@ -525,7 +573,10 @@ export const storeLifecyclePayload = internalMutation({
     const claim = await openClaim(ctx, args.userId, args.stage);
     if (!claim) return null;
     if (claim.payload) return claim.payload;
-    await ctx.db.patch(claim._id, { payload: args.payload });
+    await ctx.db.patch(claim._id, {
+      payload: args.payload,
+      offersTrial: args.payload.html.includes("action=start-digest-trial"),
+    });
     return args.payload;
   },
 });
@@ -699,7 +750,11 @@ function buildCopyInputForVerdict(
     case "s0":
       return { stage: "s0", unsubscribeUrl };
     case "s1":
-      return { stage: "s1", unsubscribeUrl };
+      return {
+        stage: "s1",
+        ...(verdict.trialEligible === false ? { trialEligible: false } : {}),
+        unsubscribeUrl,
+      };
     case "s2": {
       const promo = proMonthly.dodoProductId
         ? activePromoFor(proMonthly.dodoProductId, now)
@@ -867,6 +922,24 @@ export const sendLifecycleEmail = internalAction({
       return { sent: false, reason: "address_changed" };
     }
 
+    const payloadOffersTrial =
+      args.stage === "s1" && payload.html.includes("action=start-digest-trial");
+    if (payloadOffersTrial && preSend.trialEligible === false) {
+      await ctx.runMutation(internal.lifecycle.send.abandonLifecycleClaim, {
+        ...args,
+        reason: "trial_ineligible",
+      });
+      console.log(
+        JSON.stringify({
+          event: "lifecycle_email_abandoned",
+          userId: args.userId,
+          stage: args.stage,
+          reason: "trial_ineligible",
+        }),
+      );
+      return { sent: false, reason: "trial_ineligible" };
+    }
+
     const idempotencyKey = `lifecycle/${args.userId}/${args.stage}`;
     let lastStillWantedRejection: { reason: string; retryWithinWindow: boolean } | null = null;
     let result: Awaited<ReturnType<typeof sendResendEmail>>;
@@ -906,6 +979,13 @@ export const sendLifecycleEmail = internalAction({
             };
             return false;
           }
+          if (payloadOffersTrial && again.trialEligible === false) {
+            lastStillWantedRejection = {
+              reason: "trial_ineligible",
+              retryWithinWindow: false,
+            };
+            return false;
+          }
           return true;
         },
       });
@@ -923,12 +1003,15 @@ export const sendLifecycleEmail = internalAction({
       if (result.reason === "withdrawn" && lastStillWantedRejection) {
         const rejection: { reason: string; retryWithinWindow: boolean } =
           lastStillWantedRejection;
-        if (rejection.reason === "address_changed") {
+        if (
+          rejection.reason === "address_changed" ||
+          rejection.reason === "trial_ineligible"
+        ) {
           await ctx.runMutation(internal.lifecycle.send.abandonLifecycleClaim, {
             ...args,
-            reason: "address_changed",
+            reason: rejection.reason,
           });
-          return { sent: false, reason: "address_changed" };
+          return { sent: false, reason: rejection.reason };
         }
         return settleNotSent(rejection.reason, rejection.retryWithinWindow);
       }

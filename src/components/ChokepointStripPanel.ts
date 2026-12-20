@@ -2,7 +2,7 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { joinSafeHtml, safeHtml, unsafeRawHtml, type SafeHtml } from '@/utils/sanitize';
 import { fetchChokepointStatus, refreshChokepointStatusAfterHydration } from '@/services/supply-chain';
-import { chokepointCoverageWarning } from '@/services/supply-chain/chokepoint-coverage';
+import { chokepointCoverageWarning, observedChokepointStatus } from '@/services/supply-chain/chokepoint-coverage';
 import { chokepointStatusColor } from '@/services/supply-chain/chokepoint-status-color';
 import { attributionFooterHtml, ATTRIBUTION_FOOTER_CSS } from '@/utils/attribution-footer';
 import type { GetChokepointStatusResponse, ChokepointInfo } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
@@ -57,12 +57,28 @@ function formatFlow(cp: ChokepointInfo): string {
 
 export class ChokepointStripPanel extends Panel {
   private data: GetChokepointStatusResponse | null = null;
+  private focusedChipId: string | null = null;
 
   constructor() {
     super({
       id: 'chokepoint-strip',
       title: t('components.chokepointStrip.title'),
       infoTooltip: t('components.chokepointStrip.infoTooltip'),
+    });
+    // A re-render replaces the chips, which drops a keyboard user's focus to <body>.
+    // Remember the focused chip so render() can put focus back on its replacement.
+    this.content.addEventListener('focusin', (e) => {
+      this.focusedChipId = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]')?.dataset.cp ?? null;
+    });
+    this.content.addEventListener('focusout', (e) => {
+      const next = e.relatedTarget as Node | null;
+      if (next && this.content.contains(next)) return;
+      const left = e.target as Node;
+      // An engine that fires focusout while removing the chip must not forget it: only a chip
+      // still in the document lost focus because the reader moved on.
+      queueMicrotask(() => {
+        if (left.isConnected) this.focusedChipId = null;
+      });
     });
     this.content.addEventListener('click', (e) => {
       const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]');
@@ -113,10 +129,11 @@ export class ChokepointStripPanel extends Panel {
       .filter((cp): cp is ChokepointInfo => !!cp);
 
     const chips = joinSafeHtml(ordered.map(cp => {
-      const color = chokepointStatusColor(cp.status);
+      const status = observedChokepointStatus(cp);
+      const color = chokepointStatusColor(status);
       const short = shortName(cp.id) || cp.name;
       const flow = formatFlow(cp);
-      const statusLabel = cp.status || t('components.chokepointStrip.unknown');
+      const statusLabel = status || t('components.chokepointStrip.unknown');
       const hasWarnings = cp.navigationalWarningsAvailable === true && cp.activeWarnings > 0;
       const warnings = hasWarnings
         ? safeHtml`<span class="cp-chip-warn">${cp.activeWarnings}</span>`
@@ -127,7 +144,7 @@ export class ChokepointStripPanel extends Panel {
         : `${short} (${cp.name})`;
       const ariaLabel = `${labelName}, ${statusLabel}, ${flow}${warningsAria}`;
       return safeHtml`
-        <button type="button" class="cp-chip" data-cp="${cp.id}" aria-label="${ariaLabel}" title="${cp.name} - ${statusLabel}">
+        <button type="button" class="cp-chip" data-cp="${cp.id}" data-focus-key="cp-chip:${cp.id}" aria-label="${ariaLabel}" title="${cp.name} - ${statusLabel}">
           <span class="cp-chip-dot" style="background:${color}" aria-hidden="true"></span>
           <span class="cp-chip-body">
             <span class="cp-chip-name">${short}${warnings}</span>
@@ -192,6 +209,19 @@ export class ChokepointStripPanel extends Panel {
         .cp-chip-warn { background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 80%, white));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);border-radius:var(--radius-sm);padding:0 5px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong); }
         .cp-chip-flow { color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
       </style>
-    `);
+    `, () => this.restoreChipFocus());
+  }
+
+  private restoreChipFocus(): void {
+    const id = this.focusedChipId;
+    if (!id) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    for (const chip of this.content.querySelectorAll<HTMLButtonElement>('button.cp-chip[data-cp]')) {
+      if (chip.dataset.cp === id) {
+        chip.focus({ preventScroll: true });
+        return;
+      }
+    }
   }
 }

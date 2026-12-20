@@ -1,4 +1,5 @@
 import { escapeHtml } from './sanitize';
+import { getLocale } from '@/utils/ui-locale';
 
 /**
  * Attribution footer for energy-atlas panels.
@@ -39,6 +40,8 @@ export interface AttributionFooterInput {
   /** Optional URL / credit for the data source (e.g. OWID, GEM). */
   creditName?: string;
   creditUrl?: string;
+  /** Further credits after the primary one, e.g. an ODbL notice for derived coordinates. */
+  extraCredits?: ReadonlyArray<{ name: string; url?: string }>;
   /** Optional classifier version string for evidence-derived badges. */
   classifierVersion?: string;
 }
@@ -89,7 +92,7 @@ export function attributionFooterHtml(input: AttributionFooterInput): string {
 
   if (typeof input.sampleSize === 'number' && Number.isFinite(input.sampleSize)) {
     const label = input.sampleLabel || 'obs';
-    parts.push(`${input.sampleSize.toLocaleString()} ${escapeHtml(label)}`);
+    parts.push(`${input.sampleSize.toLocaleString(getLocale())} ${escapeHtml(label)}`);
   }
 
   const when = formatWhen(input.updatedAt);
@@ -100,11 +103,13 @@ export function attributionFooterHtml(input: AttributionFooterInput): string {
 
   if (input.classifierVersion) parts.push(`classifier ${escapeHtml(input.classifierVersion)}`);
 
-  const creditHtml = input.creditName
-    ? (input.creditUrl
-      ? ` · <a href="${escapeHtml(input.creditUrl)}" target="_blank" rel="noopener" class="attr-credit">${escapeHtml(input.creditName)}</a>`
-      : ` · <span class="attr-credit">${escapeHtml(input.creditName)}</span>`)
-    : '';
+  const credit = (name: string, url?: string) => (url
+    ? ` · <a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="attr-credit">${escapeHtml(name)}</a>`
+    : ` · <span class="attr-credit">${escapeHtml(name)}</span>`);
+  const creditHtml = [
+    input.creditName ? credit(input.creditName, input.creditUrl) : '',
+    ...(input.extraCredits ?? []).map((c) => credit(c.name, c.url)),
+  ].join('');
 
   const dataAttrs = [
     `data-attr-source="${escapeHtml(input.sourceType)}"`,

@@ -364,7 +364,7 @@ export function sanitizeNotificationLinkUrl(value: unknown): string {
  */
 export const NOTIFY_ALERT_UTM_SOURCE = 'worldmonitor';
 export const NOTIFY_ALERT_UTM_MEDIUM = 'alert';
-export const NOTIFY_ALERT_CHANNELS = ['email', 'telegram', 'slack', 'discord', 'teams', 'web_push'];
+export const NOTIFY_ALERT_CHANNELS = ['email', 'telegram', 'slack', 'discord', 'teams', 'notion', 'web_push'];
 
 export function withAlertReferrer(value: unknown, channel?: unknown): unknown {
   const classified = classifyNotificationLink(value);

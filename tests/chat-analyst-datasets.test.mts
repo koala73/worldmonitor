@@ -396,27 +396,59 @@ describe('analyst dataset blocks from a production snapshot', () => {
     const build = (question: string) => buildInternetOutages(
       snapshot.keys['infra:outages:v1'], snapshot.keys['cf:radar:traffic-anomalies:v1'], snapshot.keys['cf:radar:ddos:v1'], input(question),
     )!;
-    assert.match(build('DDoS attacks targeting India'), /DDoS attacks over the past 7 days, share aimed at India: India 8\.5% \(rank 3\)\./);
-    assert.match(build('DDoS attacks targeting France'), /DDoS attacks over the past 7 days: France is not among the 5 most-targeted countries\./);
+    assert.match(build('DDoS attacks targeting India'), /DDoS attacks over the past 7 days, share aimed at India: India L3\/L4 8\.5% \(rank 3\)\./);
+    assert.match(build('DDoS attacks targeting France'), /DDoS attacks over the past 7 days: France is not among the top 5 L3\/L4 most-targeted countries\./);
     // No place named: the worldwide ranking, as before.
-    assert.match(build('DDoS attacks this week'), /most-targeted countries: United States 45%, Hong Kong 35%, India 8%\./);
+    assert.match(build('DDoS attacks this week'), /most-targeted countries \(L3\/L4\): United States 45%, Hong Kong 35%, India 8%\./);
+
+    // Application-layer (L7) targets surface independently when present.
+    const withL7 = {
+      ...(snapshot.keys['cf:radar:ddos:v1'] as Record<string, unknown>),
+      topLayer7TargetLocations: [{ countryCode: 'AU', countryName: 'Australia', percentage: 1.17, latitude: -25.27, longitude: 133.78 }],
+    };
+    const auText = buildInternetOutages(snapshot.keys['infra:outages:v1'], snapshot.keys['cf:radar:traffic-anomalies:v1'], withL7, input('DDoS attacks targeting Australia'))!;
+    assert.match(auText, /DDoS attacks over the past 7 days, share aimed at Australia: Australia L7 1\.2% \(rank 1\)\./);
   });
 
   it('sanctions: the 7-day window ends at the log snapshot and leads with the newest effective dates', () => {
     const text = buildSanctions(snapshot.keys['sanctions:changes:v1'], snapshot.keys['sanctions:pressure:v1'], input('new sanctions this week'))!;
-    assert.match(text, /List changes detected in the 7 days to 2026-12-06 18:03 UTC: 27\./);
+    assert.match(text, /List changes detected in the 7 days to 2026-12-06 18:03 UTC: 27 \(weekly coverage was incomplete\)\./);
     assert.match(text, /Most recent by effective date:\n- added, US FCC Covered List: RETN US LLC, effective 2026-12-02, detected 2026-12-03/);
+    assert.match(text, /Change detection was skipped or interrupted in that window for: US OFAC SDN list, US Chinese military companies list, US forced-labor entity list\./);
     assert.match(text, /Standing designations tracked: 25,716/);
     // The three fixture events older than the window stay out.
     assert.doesNotMatch(text, /CHRIS RODRIGUEZ/);
   });
 
-  it('sanctions: a named country keeps designations filed under it or under its program', () => {
+  it('sanctions: a named country keeps designations filed under it, its program, or its Canada SEMA schedule', () => {
     const text = buildSanctions(snapshot.keys['sanctions:changes:v1'], snapshot.keys['sanctions:pressure:v1'], input('What new sanctions hit Iran this week?'))!;
-    assert.match(text, /naming Iran: 1\./);
+    assert.match(text, /naming Iran: 1 \(weekly coverage was incomplete\)\./);
     assert.match(text, /Butt Omer Farooq \(United Arab Emirates\), program IRAN-EO13902/);
     assert.match(text, /Designations: Iran 1,726\./);
-    assert.match(buildSanctions(snapshot.keys['sanctions:changes:v1'], null, input('new sanctions on Japan'))!, /naming Japan: none\./);
+
+    // Canada SEMA rows leave `cc` empty and set `pr: ['SEMA']`; target country lives in `id`.
+    const russia = buildSanctions(snapshot.keys['sanctions:changes:v1'], snapshot.keys['sanctions:pressure:v1'], input('What new sanctions hit Russia this week?'))!;
+    assert.match(russia, /By list:[^\n]*Canada sanctions list added \d+/);
+    assert.match(russia, /Canada sanctions list:[^\n]+, program SEMA \(Russia\)/);
+
+    // With retained gaps in the window, zero matches must not be reported as unqualified "none."
+    const japan = buildSanctions(snapshot.keys['sanctions:changes:v1'], null, input('new sanctions on Japan'))!;
+    assert.match(japan, /naming Japan: none detected, though weekly coverage was incomplete so changes on unchecked lists may have been missed\./);
+    assert.match(japan, /Change detection was skipped or interrupted in that window for: US OFAC SDN list, US Chinese military companies list, US forced-labor entity list\./);
+
+    // A clean window with no gaps keeps the crisp count / "none." form, and baseline-unavailable is reported when present.
+    const cleanLog = { ...snapshot.keys['sanctions:changes:v1'], gaps: [] };
+    assert.match(buildSanctions(cleanLog, null, input('new sanctions on Japan'))!, /naming Japan: none\.$/);
+    assert.match(buildSanctions(cleanLog, null, input('new sanctions this week'))!, /List changes detected in the 7 days to 2026-12-06 18:03 UTC: 27\.\n/);
+
+    const baselineGapLog = {
+      fetchedAt: snapshot.keys['sanctions:changes:v1'].fetchedAt,
+      events: [{ at: snapshot.keys['sanctions:changes:v1'].fetchedAt - 3_600_000, effectiveAt: '', op: 'added', list: 'sema-ca', id: 'sema-ca:jvcfor:1:9', name: 'Thematic Entry', et: 'individual', cc: [], pr: ['JVCFOR'] }],
+      gaps: [{ list: 'eu-fsf', from: snapshot.keys['sanctions:changes:v1'].fetchedAt - 7_200_000, to: snapshot.keys['sanctions:changes:v1'].fetchedAt - 3_600_000, reason: 'baseline-unavailable' }],
+    };
+    const baselineGap = buildSanctions(baselineGapLog, null, input('new sanctions on Russia'))!;
+    assert.match(baselineGap, /naming Russia: none detected, though weekly coverage was incomplete/);
+    assert.match(baselineGap, /Change detection was skipped or interrupted in that window for: EU financial sanctions list\./);
   });
 
   it('displacement: a named country gets its own figures and largest flows', () => {
@@ -751,10 +783,22 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     };
   }
 
-  it('natural events: says what the events cover, so no row for a place is not read as no weather alerts there', () => {
+  it('natural events: says what the events cover without discounting active HKO warnings', () => {
     const text = buildNaturalEvents(hazards(), input('Are there any severe weather alerts in the US right now?'))!;
-    assert.match(text, /^Open natural hazard events tracked worldwide: 14 \(11 sea and lake ice, 2 severe storms, 1 drought\)\. These are major hazards such as severe storms \(tropical cyclones count as severe storms\), volcanoes, floods and droughts\. They are not weather alerts: no warning or watch a national weather service issues is among them\./);
+    assert.match(text, /^Open natural hazard events tracked worldwide: 14 \(11 sea and lake ice, 2 severe storms, 1 drought\)\. These are major hazards such as severe storms \(tropical cyclones count as severe storms\), volcanoes, floods and droughts\. Coverage of local weather alerts is incomplete \(only select cyclone signals such as Hong Kong Observatory warnings appear here, not general national weather-service watches or warnings\)\./);
     assert.match(text, /\nNone of them names United States\. Whether any weather warning or watch is in force in United States is unknown from these events\./);
+    assert.doesNotMatch(text, /no warning or watch a national weather service issues is among them/);
+    // Active HKO cyclone warning signals appear in this feed and must not be contradicted by the header note.
+    const withHko = {
+      fetchedAt: now - 3_600_000,
+      events: [
+        ...hazards().events,
+        { id: 'hko-warning:tc8', title: 'Hong Kong Tropical Cyclone Warning Signal No. 8', description: 'Gale or storm signal issued by HKO', category: 'severeStorms', sourceName: 'HKO', date: now - 1_800_000, closed: false },
+      ],
+    };
+    const hk = buildNaturalEvents(withHko, input('Is there a tropical cyclone warning in Hong Kong?'))!;
+    assert.match(hk, /Coverage of local weather alerts is incomplete/);
+    assert.match(hk, /- severe storms: Hong Kong Tropical Cyclone Warning Signal No\. 8,/);
     // The category counts cover every event, so the unlisted ones are not unknown:
     // "a missing one is not evidence of absence" had the model hedge that a volcano might hide there.
     const world = buildNaturalEvents(hazards(), input('any natural disasters?'))!;

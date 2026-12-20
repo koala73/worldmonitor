@@ -375,7 +375,8 @@ export const proCheckoutChooserSpec: ReadoutSpecDefinition = {
       username: ctx.env?.UMAMI_API_USERNAME,
       password: ctx.env?.UMAMI_API_PASSWORD,
       fetchImpl: ctx.fetchImpl,
-      budgetMs: Math.min(ctx.budgetMs, 90_000),
+      coordinator: ctx.umamiCoordinator,
+      budgetMs: Math.min(ctx.budgetMs, 180_000),
       now: ctx.now,
     });
 

@@ -45,11 +45,11 @@ The top-level `status` describes user-visible platform availability, not perfect
   "status": "HEALTHY | WARNING | DEGRADED | UNHEALTHY | REDIS_DOWN | REFRESH_PENDING",
   "dataStatus": "OK | DEGRADED | CRITICAL",
   "summary": {
-    "total": 452,
-    "ok": 451,
+    "total": 460,
+    "ok": 458,
     "warn": 0,
     "containedWarn": 0,
-    "onDemandWarn": 1,
+    "onDemandWarn": 2,
     "staleContent": 0,
     "rolloutPending": 0,
     "crit": 0
@@ -78,7 +78,7 @@ With `?compact=1`, `problems` contains every actionable failure and on-demand em
 
 Sanctions ingestion tracks SDN, Consolidated, and Canadian SEMA independently. A failed or invalid source keeps `sourceState: error`, `failedSources`, and per-source `sourceHealth` in freshness metadata. Each source reports its attempt time, last success time, original publication time, retained deadline, and selected record count. Recovery clears the error only for the recovered source.
 
-The worker can retain a complete validated source snapshot for 48 hours after its last successful fetch, so a worker that loses egress to OFAC for several 6-hour runs keeps serving the last validated lists while `OFAC_INGEST_FAILED` stays visible. Failed attempts and healthy sibling sources do not extend that deadline. The 60-entry display preview is never a retention source; initial retention requires a successful full-source fetch. Private snapshots use bounded gzip storage and do not change public payload shapes.
+The worker can retain a complete validated source snapshot for 48 hours after its last successful fetch, so a worker that loses egress to OFAC for several 6-hour runs keeps serving the last validated lists while `OFAC_INGEST_FAILED` stays visible. The US 1260H and UFLPA lists are kept for seven days, because their upstream outages can outlast 48 hours. The EU list is kept for 30 days, because the Commission's file server is its only public source. Failed attempts and healthy sibling sources do not extend that deadline. A source that comes back after its rows expired keeps its last known IDs in the comparison baseline, so its return is not counted as new designations. The 60-entry display preview is never a retention source; initial retention requires a successful full-source fetch. Private snapshots use bounded gzip storage and do not change public payload shapes.
 
 Country attribution is checked on the OFAC records alone, because SEMA publishes no address or flag. When more than 10% of OFAC records, or more than 10% of OFAC vessels, have neither a country nor a flag or aircraft registry, the run still publishes but reports `sourceState: degraded`, `SANCTIONS_ATTRIBUTION_DEGRADED` and completion `DEGRADED`. Freshness metadata carries the counts and shares in `attribution`. A source failure takes precedence over this code.
 
@@ -128,7 +128,7 @@ This operational contract complements, rather than replaces, the source-quality 
 
 The relay's cross-wording matcher (#10977) asks OpenRouter for embeddings and a "same incident?" model check. When those calls fail, a critical headline loses the publishers of its other wordings and can stay under the realtime alert bar. On 2026-11-23 the OpenRouter account ran out of credit: the rewrite judge's calls returned 402, and a cross-wording check failed on an embedding 402 (#11426).
 
-Every 15-minute classify cycle writes `news:cross-wording-health:v1` with the last hour of cycles. Each cycle counts the checks that reached a provider, the matches, and the failures by code (`EMBED_HTTP_402`, `JUDGE_HTTP_402`, `EMBED_TIMEOUT`, `JUDGE_UNREADABLE`, `DEADLINE`). A failed read of the relay's own sightings asks no provider, so it is recorded at most once per cycle under `readErrors.SIGHTINGS_READ` and never counts toward the failure rule. The `newsCrossWordingMatcher` probe reports `SEED_ERROR` when at least two checks failed in the hour and they were more than half of the checks made, with the commonest failure as `errorCode`. An hour without candidates is `OK`, and so are candidates the per-cycle budget or the 10-second deadline left unstarted and candidates with no other publisher's wording to compare; `DEADLINE` counts only the check the deadline cut short. A relay without `OPENROUTER_API_KEY` reports `NOT_CONFIGURED`. A relay that stops classifying reads `STALE_SEED` after 60 minutes, including one that stopped while degraded or without the key. The probe's records count matcher cycles, not data served to readers, so its warning is never contained and always counts against availability. The payload keeps the seed-meta's seven-day TTL, so a stopped relay stays a warning rather than an empty critical key.
+Every 15-minute classify cycle writes `news:cross-wording-health:v1` with the last hour of cycles. Each cycle counts the checks that reached a provider, the matches, and the failures by code (`EMBED_HTTP_402`, `JUDGE_HTTP_402`, `EMBED_TIMEOUT`, `JUDGE_UNREADABLE`, `DEADLINE`). A failed read of the relay's own sightings asks no provider, so it is recorded at most once per cycle under `readErrors.SIGHTINGS_READ` and never counts toward the failure rule. When a cycle makes new checks, the `newsCrossWordingMatcher` probe reports `SEED_ERROR` if at least two checks failed in the hour and they were more than half of the checks made. While degraded, the probe reports the most common failure still in the window as `errorCode` when one is available. A cycle without new checks keeps the previous verdict, which defaults to `OK`. Candidates left unstarted by the per-cycle budget or the 10-second deadline, and candidates with no other publisher's wording to compare, do not count as checks. `DEADLINE` counts only the check the deadline cut short. A relay without `OPENROUTER_API_KEY` reports `NOT_CONFIGURED`. A relay that stops classifying reads `STALE_SEED` after 60 minutes, including one that stopped while degraded or without the key. The probe's records count matcher cycles, not data served to readers, so its warning is never contained and always counts against availability. The payload keeps the seed-meta's seven-day TTL, so a stopped relay stays a warning rather than an empty critical key.
 
 When the relay holds `ANTHROPIC_API_KEY`, the model check falls back to the Anthropic API, as the rewrite judge does, so a judge failure means both routes failed. The embeddings have no fallback. The account balance is not probed: `GET /api/v1/credits` needs an OpenRouter management key, and `GET /api/v1/key` reports only the key's own limit, which was unused during the 2026-11-23 outage.
 
@@ -219,6 +219,8 @@ Request-failure `progress` includes a local request UUID and UTC start time for 
 
 Taiwan MND records failed source attempts in its source metadata. One failed attempt is pending only while positive last-good records remain fresh. The same error on the next distinct attempt warns. The pending deadline is 210 minutes after the first failure, or the last-good freshness deadline if earlier. A different error does not extend that deadline. Health reads do not advance the failure count.
 
+Japan MOD checks the Joint Staff timeline once per 12-hour UTC slot. A failed X budget check can remain pending for one bundle interval plus 30 minutes (210 minutes), at most 18 hours after the last success. This requires a previous nonempty check, retained candidates and reviewed records. A repeated failure, a consumed slot or a confirmed budget limit warns immediately. An empty timeline after a failure retains the prior success time and does not clear the warning.
+
 Natural events apply the same bounded source-failure contract to the 15 required NHC forecast-point layers. One transient failed NHC slice is pending only while the aggregate still has positive records and a complete, validated NHC snapshot remains within its original 540-minute retention window. The next failed slice warns, and a changed failure reason does not reset the episode. Missing, expired, malformed, or future snapshot state warns immediately. Complete valid empty NHC coverage replaces the previous storm snapshot. A complete empty result from every provider is healthy, but an empty aggregate with a provider failure is not published. Optional forecast-cone and past-point failures do not remove a storm confirmed by the required point layers.
 
 MND retries a list timeout, detail timeout, or missing-publication response once within the existing request and time limits. After a first failed source attempt with usable last-good records, a completed retained-data publication allows one early scheduled recovery attempt after 30 minutes. Before starting that child, the runner atomically claims the existing completion marker with `sourceRetryClaimedFor`. Its timestamp and TTL stay unchanged. A crash cannot renew that allowance. A completed second failure also blocks renewal, even if the error changes. Normal completion-based admission then applies. This does not change the source success timestamp or extend the health pending deadline. Missing or inconsistent attempt metadata does not grant an early retry. A failed claim keeps normal admission. Incomplete publication retains its existing retry behavior.
@@ -230,6 +232,8 @@ Company Monitoring applies a separate, bounded rule to scan-claim requests. Afte
 `workerControl.subsystems.scan.claimFailure` exposes a closed error kind, HTTP status when known, consecutive failure count, and last healthy scan timestamp. Timeout, known network errors, and HTTP 408/429/500/502/503/504 qualify. Missing payloads, startup without a healthy baseline, authentication failures, malformed responses, unknown errors, and finalization failures remain actionable. A hard scan failure invalidates the baseline until recovery. These fields describe control requests, not completed customer work or provider coverage. Response bodies, credentials, and customer/work identifiers are not included. Old worker metadata without this evidence remains strict; both worker and API changes must be deployed before the new pending behavior can apply.
 
 The weather relay records each provider's success time and consecutive failures in `sourceHealth`. A first partial failure is pending only when every failed provider has known last-good state and unexpired alerts in the selected payload. The previous envelope and source metadata must have matching publication timestamps; an incomplete pair cannot establish source history. The deadline is the earliest of 20 minutes after the first failure, 45 minutes after the provider's last success, or the earliest retained selected alert expiry. Aggregate `fetchedAt` does not renew source freshness. A second failure, total source outage, missing payload, or unusable source evidence warns. Successful empty responses still purge that provider's old alerts. Failed-source retention drops expired alerts before selection and notifications. The planned standalone writer has no source history and receives no pending allowance.
+
+The sanctions seeder applies the same contract to `sanctionsPressure`, `sanctionsEntities` and `sanctionsChanges`. When every failed list still serves last-good rows inside its retention window, the seed metadata reports `sourceState: "degraded"` with each failed list's `consecutiveFailures`, `firstFailureAt`, `lastSuccessAt` and `retainedUntil` under `sourceHealth`. Health holds the first miss and warns on the second consecutive miss. A miss that outlasts 420 minutes without a further run also warns on the pressure and index keys. A list with no retained rows, an expired retention window, a change-log removal hold, degraded country attribution alongside a pressure miss, or every list of a key failing at once reports `SEED_ERROR` immediately. The index seed metadata carries each list's count to the next run, and a successful fetch of a list resets its count.
 
 Some producers are expected to miss individual runs — an LLM synthesis stage
 whose provider times out, for example — while the payload they last published
@@ -482,9 +486,14 @@ The families are `conflict` (ACLED and the GDELT country events, the realtime
 feeds behind Unrest and Conflict; UCDP is an annual floor and cannot stand in
 for them), `information` (news insights and the threat summary), and `security`
 (military activity, GPS jamming and aviation). These verdicts
-only raise an `OK` or `COVERAGE_PARTIAL` result, and they are never contained
-behind the served payload: the payload is present, but its scores are missing
-a signal. `ciiInputs` is operator-only: the anonymous `?compact=1` body keeps
+only raise an `OK` or `COVERAGE_PARTIAL` result. They are never contained
+behind the served payload when an input is missing, unusable, unreported,
+over-quiet, or leaves a family unfed: the payload is present, but its scores
+are missing a signal. When every family stays fed and every dead input is only
+a stale-but-contained sibling source check (the scorer still read and scored
+its retained last-good payload), `riskScores` stays `COVERAGE_PARTIAL` in
+`problems` and `dataStatus` while inheriting containment from those source
+checks. `ciiInputs` is operator-only: the anonymous `?compact=1` body keeps
 the status and drops the block. `/api/seed-health` grades the same report for
 `intelligence:risk-scores` and reports `coverage_partial` with the same
 `ciiInputs` block, without the sibling staleness checks.
@@ -724,9 +733,9 @@ degraded.
 
 ### Staleness Thresholds (maxStaleMin)
 
-Earthquake ingestion retries transient USGS or NRCan failures once. The internal `seismology:earthquakes:providers:v1` snapshot keeps each provider's parsed observations and original success clock separately. A failed provider can contribute last-good coverage for less than 30 minutes, provided its content is still within the existing 48-hour budget. Fresh events from the other provider continue to publish.
+Earthquake ingestion retries transient USGS or EMSC failures once; NRCan rotates proxy exits instead. The internal `seismology:earthquakes:providers:v1` snapshot keeps each provider's parsed observations and original success clock separately. A failed provider can contribute last-good coverage for less than 30 minutes, provided its content is still within the existing 48-hour budget. Fresh events from the other providers continue to publish. An EMSC event whose latest revision cannot be read keeps its last good version for the same 30 minutes; a withdrawn event is removed at once. A run writes the snapshot only while it holds the seed lock.
 
-The first exhausted transient failure remains visible as pending only with usable coverage from both providers. Its deadline is the earlier of 10 minutes after the first failed run or 30 minutes after the oldest provider success. A second failed run for that provider warns immediately. Missing, malformed, expired, or permanently failed coverage earns no pending period. Polling health cannot reset the deadline, and a successful provider fetch resets only that provider's failure streak. The five-minute cron and existing freshness thresholds are unchanged.
+The first exhausted transient failure remains visible as pending only with usable coverage from every provider. Its deadline is the earlier of 10 minutes after the first failed run or 30 minutes after the oldest provider success. A second failed run for that provider warns immediately. Missing, malformed, expired, or permanently failed coverage earns no pending period. Polling health cannot reset the deadline, and a successful provider fetch resets only that provider's failure streak. The five-minute cron and existing freshness thresholds are unchanged.
 
 Wildfire ingestion retries a transient CWFIS request once, unless the provider's Retry-After exceeds the retry budget. The internal `wildfire:cwfis-source:v1` snapshot preserves the complete Canadian source and its original success time. If the active layer fails, source data younger than three hours at the source attempt can be reused while fresh FIRMS and BC data continue to publish. A complete empty CWFIS response clears previous records.
 

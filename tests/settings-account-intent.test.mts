@@ -18,14 +18,16 @@ function memoryStorage() {
 
 type Auth = { isPending: boolean; userId: string | null };
 
-function harness(initial: Auth, options: { canSignIn?: boolean; href?: string; storage?: ReturnType<typeof memoryStorage> | null; now?: number } = {}) {
+function harness(initial: Auth, options: { canSignIn?: boolean; isSignInReady?: boolean; href?: string; storage?: ReturnType<typeof memoryStorage> | null; now?: number } = {}) {
   let auth = initial;
+  let signInReady = options.isSignInReady ?? true;
   let now = options.now ?? 1_000;
   const calls = { account: 0, settings: 0, signIn: 0, replaced: [] as string[] };
   const storage = options.storage === undefined ? memoryStorage() : options.storage;
   const intent = createAccountSettingsIntent({
     getAuth: () => auth,
     canSignIn: () => options.canSignIn ?? true,
+    isSignInReady: () => signInReady,
     openAccount: () => { calls.account += 1; },
     openSettings: () => { calls.settings += 1; },
     openSignIn: () => { calls.signIn += 1; },
@@ -40,6 +42,7 @@ function harness(initial: Auth, options: { canSignIn?: boolean; href?: string; s
     storage,
     capture,
     setAuth: (next: Auth) => { auth = next; },
+    setSignInReady: (ready: boolean) => { signInReady = ready; },
     advance: (ms: number) => { now += ms; },
   };
 }
@@ -159,4 +162,25 @@ it('still opens Account within the TTL on this load without storage', () => {
   h.setAuth({ isPending: false, userId: 'u1' });
   assert.equal(h.intent.resume(), 'opened');
   assert.equal(h.calls.account, 1);
+});
+
+it('does not auto-call openSignIn when Clerk background hydration failed, but still opens Account if the user later signs in', () => {
+  const h = harness({ isPending: true, userId: null }, { canSignIn: true, isSignInReady: false });
+  h.capture();
+  assert.equal(h.intent.resume(), 'waiting');
+
+  // Background Clerk preload timed out / failed: auth settles with userId=null, isSignInReady stays false.
+  h.setAuth({ isPending: false, userId: null });
+  assert.equal(h.intent.resume(), 'waiting');
+  assert.equal(h.calls.signIn, 0);
+  assert.equal(h.calls.settings, 0);
+  assert.equal(h.calls.account, 0);
+  assert.equal(h.intent.isPending(), true);
+
+  // If the visitor later signs in manually, the pending intent still opens Account.
+  h.setSignInReady(true);
+  h.setAuth({ isPending: false, userId: 'u1' });
+  assert.equal(h.intent.resume(), 'opened');
+  assert.equal(h.calls.account, 1);
+  assert.equal(h.calls.signIn, 0);
 });

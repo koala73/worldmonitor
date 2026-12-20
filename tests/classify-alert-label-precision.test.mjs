@@ -72,7 +72,7 @@ describe('reading production config out of source', () => {
 ${openrouterBody}
   },
   {
-    name: 'openrouter-free',
+    name: 'openrouter-free-backup',
     model: 'some/later-model',
   },
 ];`;

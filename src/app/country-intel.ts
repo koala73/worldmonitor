@@ -92,7 +92,6 @@ import { showToast as showGlobalToast } from '@/utils/toast';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
 import { watchOrbitalEvidence, watchOrbitalRoute } from '@/app/orbital-route';
 import { orbitalMapViewFor, setOrbitalMapView } from '@/app/orbital-map-focus';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 
 // Iran-events domain sunset (war ended 2026-07). Default OFF: no strikes in the
 // country deep-dive or the AI brief. Set VITE_ENABLE_IRAN_ATTACKS=true to restore.
@@ -225,10 +224,8 @@ export class CountryIntelManager implements AppModule {
     await this.setupCountryIntel();
     this.initBriefListeners();
     this.orbitalMapFocusUnsubscribe = setOrbitalMapView(orbitalMapViewFor(() => this.ctx.map));
-    if (ORBITAL_WATCH_ENABLED) {
-      this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
-      this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
-    }
+    this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
+    this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
   }
 
   /**
@@ -452,7 +449,7 @@ export class CountryIntelManager implements AppModule {
           action: () => this.openFromMap(() => this.openCountryBrief(payload.lat, payload.lon)),
         });
       }
-      if (ORBITAL_WATCH_ENABLED) items.push({
+      items.push({
         label: t('contextMenu.satellitePasses'),
         action: () => {
           this.closeBriefForSatelliteSheet();
@@ -515,7 +512,7 @@ export class CountryIntelManager implements AppModule {
           .catch((err) => this.handleCountryBriefOpenError(err));
       },
     });
-    if (ORBITAL_WATCH_ENABLED) items.push({
+    items.push({
       label: t('contextMenu.imageryEvidenceHere'),
       action: () => {
         this.closeBriefForSatelliteSheet();
@@ -1241,7 +1238,7 @@ export class CountryIntelManager implements AppModule {
     }
 
     if (signals.displacementOutflow > 0) {
-      lines.push(`Displacement outflow: ${signals.displacementOutflow.toLocaleString()} persons`);
+      lines.push(`Displacement outflow: ${signals.displacementOutflow.toLocaleString('en-US')} persons`);
     }
     if (signals.climateStress > 0) {
       lines.push(`Climate stress: ${Math.round(signals.climateStress)}/100`);
@@ -1446,6 +1443,22 @@ export class CountryIntelManager implements AppModule {
     // The aviation read never rejects and does not need the aggregator, so it
     // starts now instead of waiting behind the aggregator chunk.
     const aviationDisruptionsPending = this.countryAviationDisruptions(code, country);
+    // Fetch Ukraine sirens on-demand when opening the UA brief so the siren chip
+    // works even when the opt-in Ukraine Sirens panel is disabled, bounded to a
+    // short deadline so a slow siren endpoint never blocks opening the brief.
+    const ukraineAlertsPending = code === 'UA'
+      ? import('@/services/ukraine-alerts')
+        .then(async ({ fetchUkraineAlerts }) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 2_500);
+          try {
+            return await fetchUkraineAlerts({ signal: controller.signal });
+          } finally {
+            clearTimeout(timer);
+          }
+        })
+        .catch(() => null)
+      : Promise.resolve(null);
     try {
       clusters = (await getSignalAggregator()).getCountryClusters();
       clustersAvailable = true;
@@ -1521,6 +1534,21 @@ export class CountryIntelManager implements AppModule {
       orefHistory24h = this.ctx.intelligenceCache.orefAlerts.historyCount24h;
     }
 
+    let ukraineSirens: number | null = 0;
+    if (code === 'UA') {
+      const liveUkraineAlerts = await ukraineAlertsPending;
+      if (liveUkraineAlerts) {
+        const alertList = Array.isArray(liveUkraineAlerts.alerts) ? liveUkraineAlerts.alerts : [];
+        this.ctx.intelligenceCache.ukraineAlerts = {
+          alertCount: alertList.length,
+          available: Boolean(liveUkraineAlerts.available),
+        };
+        ukraineSirens = liveUkraineAlerts.available ? alertList.length : null;
+      } else {
+        ukraineSirens = null;
+      }
+    }
+
     let travelAdvisories = 0;
     let travelAdvisoryMaxLevel: string | null = null;
     const advisoryLevelRank: Record<string, number> = { 'do-not-travel': 4, 'reconsider': 3, 'caution': 2, 'normal': 1, 'info': 0 };
@@ -1572,6 +1600,7 @@ export class CountryIntelManager implements AppModule {
       conflictEvents: ciiData?.conflicts?.length ?? 0,
       activeStrikes,
       orefSirens,
+      ukraineSirens,
       orefHistory24h,
       aviationDisruptions,
       travelAdvisories,

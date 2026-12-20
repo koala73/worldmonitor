@@ -24,6 +24,23 @@
     { "source": "/reference/", "destination": "/reference/changelog/", "permanent": false },
     { "source": "/reference/:match(.*)", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/reference/:match", "permanent": true },
     { "source": "/sources/:match(.*)", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/sources/:match", "permanent": true },
+    { "source": "/country-instability-index", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/country-instability-index/", "permanent": true },
+    { "source": "/countries", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/countries/", "permanent": true },
+    { "source": "/chokepoints", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/chokepoints/", "permanent": true },
+    { "source": "/compare", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/compare/", "permanent": true },
+    { "source": "/research", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/research/", "permanent": true },
+    { "source": "/tools", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/tools/", "permanent": true },
+    { "source": "/crises", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/crises/", "permanent": true },
+    { "source": "/use-cases", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/use-cases/", "permanent": true },
+    { "source": "/accuracy", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/accuracy/", "permanent": true },
+    { "source": "/monitor-the-situation", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/monitor-the-situation/", "permanent": true },
+    { "source": "/sources", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/sources/", "permanent": true },
+    { "source": "/changelog", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/reference/changelog/", "permanent": true },
+    { "source": "/changelog/:match(.*)", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/reference/changelog/:match", "permanent": true },
+    { "source": "/agent", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/agent/", "permanent": true },
+    { "source": "/agent/", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/agent/", "permanent": true },
+    { "source": "/trust", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/trust/", "permanent": true },
+    { "source": "/trust/", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/trust/", "permanent": true },
     { "source": "/pro", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/pro", "permanent": true },
     { "source": "/pro/", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/pro", "permanent": true },
     { "source": "/es/:match(.*)", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy|api)\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/es/:match", "permanent": true },
@@ -56,6 +73,8 @@
     { "source": "/pricing", "destination": "/pro#pricing", "permanent": true },
     { "source": "/chatgpt", "destination": "https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba", "permanent": false },
     { "source": "/chatgpt/", "destination": "https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba", "permanent": false },
+    { "source": "/claude", "destination": "https://claude.ai/customize/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory?via=directory", "permanent": false },
+    { "source": "/claude/", "destination": "https://claude.ai/customize/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory?via=directory", "permanent": false },
     { "source": "/blog", "destination": "/blog/", "permanent": true },
     { "source": "/blog/posts", "destination": "/blog/", "permanent": true },
     { "source": "/blog/posts/:slug([a-z0-9-]+)", "destination": "/blog/posts/:slug/", "permanent": true },
@@ -128,6 +147,7 @@
     { "source": "/compare/:slug([a-z0-9-]+)", "destination": "/compare/:slug/", "permanent": true },
     { "source": "/compare", "destination": "/compare/", "permanent": true },
     { "source": "/sources", "destination": "/sources/", "permanent": true },
+    { "source": "/docs/sources", "destination": "/sources/", "permanent": true },
     { "source": "/reference/changelog", "destination": "/reference/changelog/", "permanent": true },
     { "source": "/contact", "destination": "/docs/support", "permanent": false },
     { "source": "/support", "destination": "/docs/support", "permanent": false },
@@ -169,6 +189,7 @@
     { "source": "/:mdPath((?!api/).+).md", "destination": "/api/md-twin?path=:mdPath" },
     { "source": "/pro", "destination": "/pro/index.html" },
     { "source": "/mcp", "destination": "/api/mcp" },
+    { "source": "/mcp/claude", "destination": "/api/mcp" },
     { "source": "/a2a", "destination": "/api/a2a" },
     { "source": "/ask", "destination": "/api/ask" },
     { "source": "/agent/auth", "destination": "/api/agent-auth" },
@@ -186,6 +207,7 @@
     { "source": "/.well-known/oauth-protected-resource/:resource*", "destination": "/api/oauth-protected-resource?resource=:resource*" },
     { "source": "/.well-known/oauth-authorization-server", "destination": "/api/oauth-authorization-server" },
     { "source": "/.well-known/oauth-authorization-server/mcp", "destination": "/api/oauth-authorization-server" },
+    { "source": "/.well-known/oauth-authorization-server/mcp/claude", "destination": "/api/oauth-authorization-server" },
     { "source": "/.well-known/oauth-authorization-server/api/mcp", "destination": "/api/oauth-authorization-server" },
     { "source": "/.well-known/mcp", "destination": "/api/mcp" },
     { "source": "/.well-known/mcp.json", "destination": "/api/mcp" },
@@ -293,6 +315,12 @@
       "source": "/.well-known/google-connected-apps",
       "headers": [
         { "key": "Content-Type", "value": "application/json; charset=utf-8" }
+      ]
+    },
+    {
+      "source": "/.well-known/muse-challenge/(.*)",
+      "headers": [
+        { "key": "Content-Type", "value": "text/plain; charset=utf-8" }
       ]
     },
     {
@@ -689,6 +717,12 @@
     },
     {
       "source": "/api/discord/oauth/callback",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none';" }
+      ]
+    },
+    {
+      "source": "/api/notion/oauth/callback",
       "headers": [
         { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none';" }
       ]

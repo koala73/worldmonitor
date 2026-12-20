@@ -223,7 +223,6 @@ async function fetchTechEvents() {
     if (resp.ok) {
       const rss = await resp.text();
       const items = rss.matchAll(/<item>([\s\S]*?)<\/item>/g);
-      const today = new Date().toISOString().split('T')[0];
       for (const m of items) {
         const block = m[1];
         const title = (block.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/)?.[1] ||
@@ -235,8 +234,8 @@ async function fetchTechEvents() {
         if (!title) continue;
         const dateMatch = desc.match(/on\s+(\w+\s+\d{1,2},?\s+\d{4})/i);
         let startDate = null;
-        if (dateMatch) { const p = new Date(dateMatch[1]); if (!Number.isNaN(p.getTime())) startDate = p.toISOString().split('T')[0]; }
-        if (!startDate || startDate < today) continue;
+        if (dateMatch) { const p = new Date(`${dateMatch[1]} GMT`); if (!Number.isNaN(p.getTime())) startDate = p.toISOString().split('T')[0]; }
+        if (!startDate) continue;
         events.push({
           id: guid || `dev-${title.slice(0, 20)}`, title, type: 'conference',
           location: '', startDate, endDate: startDate, url: link,
@@ -247,10 +246,10 @@ async function fetchTechEvents() {
     }
   } catch (e) { console.warn(`  dev.events RSS: ${e.message}`); }
 
-  // Deduplicate
+  // Deduplicate by normalized title and start date
   const seen = new Set();
   const deduped = events.filter(e => {
-    const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + e.startDate.slice(0, 4);
+    const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + e.startDate;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -393,7 +392,11 @@ async function fetchAll() {
 // override is load-bearing — the default derivation would collide with the
 // relay-owned seed-meta:research:tech-events and starve the bootstrap payload.
 export async function writeTechEventsMirror(techEvents, deps = {}) {
-  if (!techEvents.events.some(event => event.source !== 'curated')) return;
+  const earliest = new Date();
+  earliest.setUTCDate(earliest.getUTCDate() - 1);
+  const earliestDay = earliest.toISOString().slice(0, 10);
+  if (!techEvents.events.some(event =>
+    event.source !== 'curated' && (event.endDate || event.startDate) >= earliestDay)) return;
   const write = deps.writeExtraKeyWithMeta ?? writeExtraKeyWithMeta;
   await write('research:tech-events:v1', techEvents, TECH_EVENTS_TTL, techEvents.events.length, TECH_EVENTS_SEED_META_KEY);
 }

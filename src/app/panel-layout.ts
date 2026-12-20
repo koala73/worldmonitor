@@ -71,7 +71,8 @@ import { getCurrentLanguage, t } from '@/services/i18n';
 import { protoItemToNewsItem } from '@/services/news-digest-items';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { getCurrentTheme } from '@/utils';
-import { trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, type AnalystEntrySurface } from '@/services/analytics';
+import { safeHostedCheckoutUrl } from '@/services/hosted-checkout-url';
+import { trackHostedCheckoutReturn, trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, trackAnalystDiscoveryAvailable, type AnalystEntrySurface } from '@/services/analytics';
 import type { ProPreviewSection } from '@/components/ProPreviewSection';
 import { resolveMissionPreview, syncPanelPreview } from '@/services/mission-preview-registry';
 import { loadStoredMissionPreset } from '@/services/mission-presets';
@@ -86,7 +87,7 @@ import {
 } from '@/app/free-tier-gate';
 import { initEntitlementSubscription, destroyEntitlementSubscription, markEntitlementVerificationUnavailable, isEntitlementActive, hasTier, getEntitlementState, onEntitlementChange, hasTravelRiskAssessmentForAccount } from '@/services/entitlements';
 import { createEntitlementReloadController } from '@/services/entitlement-reload-controller';
-import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
+import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, hasSubscriptionSnapshotForUser, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
 import {
   BILLING_BANNER_DISMISS_KEYS,
   deriveBillingUxState,
@@ -457,6 +458,8 @@ export interface PanelLayoutManagerCallbacks {
   updateMonitorResults: () => void;
   loadSecurityAdvisories?: () => Promise<void>;
   loadTelegramIntel?: () => Promise<void>;
+  loadUkraineAlerts?: () => Promise<void>;
+  stopUkraineAlerts?: () => void;
   applyMapLayerChange?: (layer: keyof MapLayers, enabled: boolean, source: 'programmatic') => void;
   setPanelEnabled?: (
     panelId: string,
@@ -632,6 +635,7 @@ export class PanelLayoutManager implements AppModule {
     //   1. Full-page Dodo redirect — handleCheckoutReturn() reads
     //      subscription_id/status URL params and cleans them.
     //   2. A legacy overlay-success flag left by an older tab.
+    const hostedReturn = new URLSearchParams(window.location.search).get('wm_checkout') === 'return';
     const returnResult = handleCheckoutReturn();
     const returnedFromOverlayFlag = consumePostCheckoutFlag();
     const routing = resolveCheckoutReturnRouting(returnResult, returnedFromOverlayFlag);
@@ -724,6 +728,10 @@ export class PanelLayoutManager implements AppModule {
       void import('@/components/checkout-failure-banner')
         .then(({ showCheckoutFailureBanner }) => showCheckoutFailureBanner(returnResult.rawStatus))
         .catch(() => {});
+    } else if (returnResult.kind === 'pending') {
+      void import('@/components/checkout-failure-banner')
+        .then(({ showCheckoutPendingBanner }) => showCheckoutPendingBanner())
+        .catch(() => {});
     }
     if (!returnedFromCheckout) {
       // #4934 round-2 F2: the entitlement watcher reloads the page the
@@ -743,6 +751,8 @@ export class PanelLayoutManager implements AppModule {
     // are followed by a navigation (the Dodo redirect) that outlives any
     // in-page retry, so their durable markers replay here too.
     replayPendingConversionEvents();
+    // Write the new marker after replay so this boot cannot enqueue it twice.
+    if (hostedReturn) trackHostedCheckoutReturn(returnResult.kind, Boolean(safeHostedCheckoutUrl(document.referrer)));
     replayPendingMissionReturn();
 
     // Always register the payment-failure-banner listener — onSubscriptionChange
@@ -1058,6 +1068,7 @@ export class PanelLayoutManager implements AppModule {
               });
             },
             resolvePanel: () => this.ensureAnalystPanelInstance(),
+            onLauncherAvailabilityChange: () => this.trackAnalystDiscovery(getAuthState()),
             onBeforeOpen: () => {
               const mapSection = document.getElementById('mapSection');
               if (mapSection?.classList.contains('live-news-fullscreen')) {
@@ -1105,6 +1116,7 @@ export class PanelLayoutManager implements AppModule {
             hud.getBackdropElement(),
             hud.getWindowElement(),
           );
+          this.trackAnalystDiscovery(getAuthState());
           return hud;
         })
         .catch((err) => {
@@ -1705,6 +1717,22 @@ export class PanelLayoutManager implements AppModule {
     // bug documented at the proBlock wiring below.
     this.updateTabCapLock();
     this.analystFloatingHud?.refresh();
+    this.trackAnalystDiscovery(state);
+  }
+
+  private trackAnalystDiscovery(state: AuthSession): void {
+    if (state.isPending) return;
+    const surface = this.analystFloatingHud?.getLauncherSurface();
+    if (!surface) return;
+    const reason = getPanelGateReason(state, true);
+    if (reason === PanelGateReason.ANONYMOUS) {
+      trackAnalystDiscoveryAvailable('anonymous', surface);
+    } else if (reason === PanelGateReason.FREE_TIER && state.user && hasSubscriptionSnapshotForUser(state.user.id)) {
+      const entitlement = getEntitlementState();
+      if (entitlement && deriveBillingUxState(getSubscription(), entitlement, Date.now()) === 'free') {
+        trackAnalystDiscoveryAvailable('free', surface);
+      }
+    }
   }
 
   private gateReasonFor(
@@ -2139,7 +2167,7 @@ export class PanelLayoutManager implements AppModule {
     let state = loadTabsState();
     // Tab sync tells this page's tabs from another account's work by the
     // account they were loaded under; a first-run tab is no account's.
-    if (state) notePageTabsLoaded();
+    const loadedFromStorage = state !== null;
     if (!state) {
       // First run — wrap the user's current layout in an initial tab so
       // nothing changes visually until they create a second tab.
@@ -2152,6 +2180,7 @@ export class PanelLayoutManager implements AppModule {
       saveTabsState(state);
     }
     this.tabsState = state;
+    if (loadedFromStorage) notePageTabsLoaded(this.captureTabsForSync());
     // A settings export reads storage, where the active tab's snapshot is only
     // refreshed on switch-away. Write the live layout into it first so the
     // backup carries the tab as it is now, not as it was at the last switch.
@@ -2285,8 +2314,19 @@ export class PanelLayoutManager implements AppModule {
   }
 
   /** Open the focus editor on the active tab (a mission preset asks for its countries). */
-  public promptForFocus(): void {
-    this.openFocusEditor('tabs');
+  public promptForFocus(onComplete?: () => void): void {
+    this.openFocusEditor('tabs', onComplete);
+  }
+
+  public getActiveTabFocus(): TabScope | null {
+    const scope = this.activeTab()?.scope;
+    return scope ? structuredClone(scope) : null;
+  }
+
+  public restoreActiveTabFocus(scope: TabScope | null): void {
+    this.focusMap().keepMapView(() => {
+      this.setActiveTabFocus(scope, { suppressSuccessToast: true });
+    });
   }
 
   /** Say a focus needs a plan this account lacks (a gated mission preset). */
@@ -2312,31 +2352,60 @@ export class PanelLayoutManager implements AppModule {
     );
   }
 
-  private openFocusEditor(from: 'tabs' | 'bar'): void {
-    if (!this.tabsState || this.focusEditor) return;
+  private openFocusEditor(from: 'tabs' | 'bar', onComplete?: () => void): void {
+    const finish = (): void => {
+      if (!onComplete) return;
+      const cb = onComplete;
+      onComplete = undefined;
+      cb();
+    };
+    if (!this.tabsState || this.focusEditor) {
+      finish();
+      return;
+    }
     if (!this.focusAllowed()) {
       this.showFocusGate(from);
+      finish();
       return;
     }
     const tabId = this.tabsState.activeTabId;
     void readChunkModule(import('@/components/FocusEditor')).then(({ openFocusEditor }) => {
       // The tab can change while the chunk loads; edit only the tab it was opened for.
-      if (this.ctx.isDestroyed || this.focusEditor || this.tabsState?.activeTabId !== tabId) return;
+      if (this.ctx.isDestroyed || this.focusEditor || this.tabsState?.activeTabId !== tabId) {
+        if (!this.ctx.isDestroyed) finish();
+        return;
+      }
+      let handledByAction = false;
       this.focusEditor = openFocusEditor({
         initial: getActiveScope(),
         onSave: (scope) => {
-          if (this.tabsState?.activeTabId === tabId) this.setActiveTabFocus(scope);
+          handledByAction = true;
+          if (this.tabsState?.activeTabId === tabId) {
+            this.setActiveTabFocus(scope, { suppressSuccessToast: Boolean(onComplete) });
+          }
+          finish();
         },
         onClear: () => {
-          if (this.tabsState?.activeTabId === tabId) this.setActiveTabFocus(null);
+          handledByAction = true;
+          if (this.tabsState?.activeTabId === tabId) {
+            this.setActiveTabFocus(null, { suppressSuccessToast: Boolean(onComplete) });
+          }
+          finish();
         },
         onClose: () => {
           this.focusEditor = null;
+          queueMicrotask(() => {
+            if (!handledByAction && !this.ctx.isDestroyed) finish();
+          });
         },
       });
     }).catch((err) => {
       console.error('[focus] editor failed to load', err);
-      showToast(t('teamDashboards.failed'));
+      if (onComplete) {
+        if (!this.ctx.isDestroyed) finish();
+      } else {
+        showToast(t('teamDashboards.failed'));
+      }
     });
   }
 
@@ -2387,7 +2456,7 @@ export class PanelLayoutManager implements AppModule {
   }
 
   /** Set (or with null, clear) the active tab's focus and persist it with the tab. */
-  private setActiveTabFocus(scope: TabScope | null): void {
+  private setActiveTabFocus(scope: TabScope | null, options?: { suppressSuccessToast?: boolean }): void {
     const tab = this.activeTab();
     if (!tab || !this.tabsState) return;
     if (!setActiveScope(scope, scope === null || this.focusAllowed())) {
@@ -2400,6 +2469,7 @@ export class PanelLayoutManager implements AppModule {
     const { persisted } = saveTabsState(this.tabsState);
     this.panelTabBar?.refresh();
     if (!persisted) showToast(t('focus.notSaved'));
+    else if (options?.suppressSuccessToast) return;
     else if (!active) showToast(t('focus.cleared'));
     else {
       // A focus was just applied, so onScopeChanged has the focus UI loading.
@@ -3996,8 +4066,9 @@ export class PanelLayoutManager implements AppModule {
    * (plan U5). The registry is the only authority: a preview exists exactly
    * when the active mission's entry targets this panel, so a mission switch,
    * a reset, or a registry rollback all converge through this one seam.
-   * Attached as a sibling AFTER the panel's content, so the panel's own
-   * content re-renders never touch it.
+   * Attached inside `panel.getContentHost()` and registered via
+   * `panel.setProPreviewElement()`, so it scrolls with the panel's free
+   * content and survives the panel's own content re-renders.
    */
   private syncMissionPreview(key: string, panel: Panel, activeMissionId?: string | null): void {
     const missionId = activeMissionId !== undefined ? activeMissionId : (loadStoredMissionPreset()?.id ?? null);
@@ -4005,6 +4076,7 @@ export class PanelLayoutManager implements AppModule {
     if (!spec) {
       const existing = this.missionPreviews.get(key);
       if (existing) {
+        panel.setProPreviewElement(null);
         existing.destroy();
         this.missionPreviews.delete(key);
       }
@@ -4022,10 +4094,11 @@ export class PanelLayoutManager implements AppModule {
         syncPanelPreview(
           this.missionPreviews,
           key,
-          panel.getElement(),
+          panel.getContentHost(),
           missionId,
           (s) => new ProPreviewSection(s),
         );
+        panel.setProPreviewElement(this.missionPreviews.get(key)?.getElement() ?? null);
       })
       .catch(() => {});
   }
@@ -4752,6 +4825,22 @@ export class PanelLayoutManager implements AppModule {
       'OrefSirensPanel',
       undefined,
       _lockPanels ? [t('premium.features.orefSirens1'), t('premium.features.orefSirens2')] : undefined,
+    );
+
+    this.lazyDefaultPanel(
+      'ukraine-sirens',
+      () => import('@/components/UkraineSirensPanel'),
+      'UkraineSirensPanel',
+      (panel) => {
+        panel.setLifecycleHandlers({
+          onFetch: () => this.callbacks.loadUkraineAlerts?.() ?? Promise.resolve(),
+          onShow: () => { void this.callbacks.loadUkraineAlerts?.(); },
+          onHide: () => { this.callbacks.stopUkraineAlerts?.(); },
+          onDestroy: () => { this.callbacks.stopUkraineAlerts?.(); },
+        });
+        void this.callbacks.loadUkraineAlerts?.();
+      },
+      _lockPanels ? [t('premium.features.ukraineSirens1'), t('premium.features.ukraineSirens2')] : undefined,
     );
 
     this.lazyDefaultPanel(
@@ -5887,7 +5976,7 @@ export class PanelLayoutManager implements AppModule {
         target.classList?.contains('panel-col-resize-handle') ||
         target.closest?.('.panel-col-resize-handle')
       ) return;
-      if (target.closest('button, a, input, select, textarea')) return;
+      if (target.closest('button:not(.panel-move-btn), a, input, select, textarea')) return;
 
       isDragging = true;
       dragStarted = false;

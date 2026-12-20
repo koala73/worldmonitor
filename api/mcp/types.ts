@@ -13,11 +13,12 @@ import type { SpokenNarrator } from './spoken';
 // Pro) from a single point.
 // ---------------------------------------------------------------------------
 
-export type McpAuthContext =
+export type McpAuthContext = (
   | { kind: 'env_key'; apiKey: string }
   | { kind: 'pro'; userId: string; mcpTokenId: string; scope?: string }
   | { kind: 'user_key'; apiKey?: string; userId: string; scope?: string }
-  | { kind: 'free' };
+  | { kind: 'free' }
+) & { claude?: boolean };
 
 export type McpInboundHostClass =
   | 'canonical_api'
@@ -42,12 +43,9 @@ export type ConflictSourceObservation = {
 
 export interface McpToolExecutionContext {
   readAccountAllowance?: () => Promise<import('./_account-allowance').McpAllowanceStatus>;
-  // The checkout session dispatch already created for `start_upgrade` (#9144).
-  startUpgradeResult?: import('./checkout').StartUpgradeResult;
-  // Set only by dispatch for a host that must not see these tools (ChatGPT,
-  // host-policy.ts). describe_tool treats them as unknown.
+  // describe_tool treats tools hidden by host-policy.ts as unknown.
   hiddenTools?: ReadonlySet<string>;
-  // Set with hiddenTools: describe_tool returns the same inform-only schema
+  // For inform-only hosts, describe_tool returns the same inform-only schema
   // copy that host's tools/list carries.
   informOnly?: true;
   panelRequest?: import('./panel-requests').PaidPanelAdmission;
@@ -102,9 +100,12 @@ export interface BaseToolDef {
     oneOf?: Array<Record<string, unknown>>;
     additionalProperties?: false;
   };
-  // Set true on tools whose output must never be projected (e.g. `start_upgrade`,
-  // where a bad or narrowing expression would discard the only checkoutUrl).
-  _noJmespath?: true;
+  // Properties that replace the same-named inputSchema properties in
+  // tools/list, where the top-level `oneOf` is then left out. For a tool whose
+  // per-branch schemas are too large or too deep for the list budgets
+  // (constants.ts TOOL_LIST_MAX_BYTES); each replacement must still tell an
+  // agent how to fill the argument. describe_tool returns the full schema.
+  _listInputProperties?: Record<string, unknown>;
   // Per-tool output budget. When serialised tool output exceeds this AFTER
   // _postFilter + summary + JMESPath, the server returns a `_budget_exceeded`
   // envelope instead of the oversized payload. Required so a new tool can't
@@ -432,7 +433,8 @@ export interface PublicToolShape {
     oneOf?: Array<Record<string, unknown>>;
     additionalProperties?: false;
   };
-  outputSchema: object;
+  // Absent in tools/list (constants.ts TOOL_LIST_MAX_BYTES); describe_tool carries it.
+  outputSchema?: object;
   annotations: {
     title: string;
     readOnlyHint: boolean;
@@ -513,9 +515,9 @@ export type QuotaRejected =
 // ---------------------------------------------------------------------------
 export interface McpHandlerDeps {
   resolveBearerToContext: (token: string) => Promise<McpAuthContext | null>;
-  validateProMcpToken: (tokenId: string) => Promise<
-    | { userId: string }
-    | { ok: 'valid'; userId: string }
+  validateProMcpToken: (tokenId: string, options?: { recordUsage?: boolean; includeHostPolicy?: boolean }) => Promise<
+    | { userId: string; claude?: boolean }
+    | { ok: 'valid'; userId: string; claude?: boolean }
     | { ok: 'revoked' }
     | { ok: 'transient' }
     | null
@@ -565,12 +567,6 @@ export interface McpHandlerDeps {
   // contacting Redis.
   guardUserApiKeyValidation: (request: Request, corsHeaders: Record<string, string>) => Promise<Response | null>;
   redisPipeline: PipelineFn;
-  // `start_upgrade` checkout relay (#9144). Optional so existing fixtures keep
-  // compiling; dispatch falls back to the production Convex relay.
-  createCheckout?: import('./checkout').McpCreateCheckout;
-  // `start_upgrade` API Starter switch quote. Optional for the same reason;
-  // dispatch falls back to the production Convex relay.
-  previewApiStarterSwitch?: import('./checkout').McpPreviewApiStarterSwitch;
   // Best-effort unprefixed Redis marker (`mcp:eligible-user:<userId>`) written
   // on confirmed free non-ChatGPT refusal/offer paths for `/mcp-upgrade`.
   markMcpEligibleUser?: (userId: string) => Promise<void>;
@@ -622,7 +618,7 @@ export interface McpPreCheckPassed {
   /**
    * Set beside `freeAccountAllowance` when the owner's subscription is paused
    * after a failed renewal (#11213). Denials then point at the billing portal,
-   * never at start_upgrade: checkout is blocked while the hold lasts.
+   * never at a pricing page: checkout is blocked while the hold lasts.
    */
   paymentFailed?: true;
   /**

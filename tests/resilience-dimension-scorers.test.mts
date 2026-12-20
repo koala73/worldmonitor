@@ -634,10 +634,10 @@ describe('resilience dimension scorers', () => {
       `seed outage must not inflate coverage beyond ucdp weight, got ${score.coverage}`);
   });
 
-  it('displacement-backed scorers fall back to previous-year summary when current-year key is absent', async () => {
-    const currentYear = new Date().getFullYear();
-    const currentKey = `displacement:summary:v1:${currentYear}`;
-    const previousKey = `displacement:summary:v1:${currentYear - 1}`;
+  it('displacement-backed scorers fall back to previous-year summary when current-year key is absent', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:30:00Z') });
+    const currentKey = 'displacement:summary:v1:2026';
+    const previousKey = 'displacement:summary:v1:2025';
     const calls: string[] = [];
     const reader = async (key: string): Promise<unknown | null> => {
       calls.push(key);
@@ -1145,7 +1145,7 @@ describe('resilience dimension scorers', () => {
 
   // Plan 2026-04-26-001 §U2 — scoreSocialCohesion gated GPI-only impute.
   describe('scoreSocialCohesion — gated GPI-only impute (Plan 2026-04-26-001 §U2)', () => {
-    const currentYear = new Date().getFullYear();
+    const currentYear = new Date().getUTCFullYear();
     const displacementKey = `displacement:summary:v1:${currentYear}`;
     const unrestKey = 'unrest:events:v1';
 

@@ -42,6 +42,15 @@
       "queryNonBrandPage": [
         "sa-28d-query-nonbrand-page-0.json",
         "sa-28d-query-nonbrand-page-1.json"
+      ],
+      "aiWebSite": [
+        "sa-28d-ai-web-site.json"
+      ],
+      "aiWebPage": [
+        "sa-28d-ai-web-page-0.json"
+      ],
+      "aiDiscoverPage": [
+        "sa-ai-empty.json"
       ]
     },
     "90d": {
@@ -74,6 +83,39 @@
         "sa-90d-query-nonbrand-page-0.json",
         "sa-90d-query-nonbrand-page-1.json",
         "sa-90d-query-nonbrand-page-2.json"
+      ],
+      "aiWebSite": [
+        "sa-90d-ai-web-site.json"
+      ],
+      "aiWebPage": [
+        "sa-ai-error-400.json"
+      ],
+      "aiWebDaily": [
+        "sa-90d-ai-web-daily.json"
+      ]
+    },
+    "history": {
+      "daily": [
+        "sa-history-daily.json"
+      ],
+      "dailyNonBrand": [
+        "sa-history-daily-nonbrand.json"
+      ],
+      "aiWebDaily": [
+        "sa-history-ai-web-daily.json"
+      ],
+      "aiDiscoverDaily": [
+        "sa-ai-empty.json"
+      ]
+    },
+    "history:2026-08": {
+      "aiWebPage": [
+        "sa-history-2026-08-ai-web-page.json"
+      ]
+    },
+    "history:2026-07": {
+      "aiWebPage": [
+        "sa-ai-error-400.json"
       ]
     }
   },

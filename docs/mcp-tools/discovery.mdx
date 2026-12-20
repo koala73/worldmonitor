@@ -12,7 +12,27 @@ MCP coverage is intentionally curated. Some OpenAPI operations are REST-only bec
 
 ### `describe_tool` — one tool's definition on demand
 
-Since v1.34.0, `tools/list` ships each tool's complete `description` (every registered description fits a 1,024-byte per-tool budget, enforced in CI) together with its `inputSchema` and `outputSchema` (v1.6.0), so the model can choose a tool and author a [JMESPath projection](/mcp-jmespath) from the listing alone. `describe_tool` returns that same definition for one tool, for re-reading a single entry without re-listing the whole catalog:
+Use `tools/list` to choose a tool and find its input fields. Since v1.61.0, the list uses short descriptions and field hints. Use `describe_tool` for the complete input and output schemas. This includes the per-section arguments for `get_country_brief_section`, the nested itinerary fields for `prepare_travel_risk_assessment` and the `oneOf` branches for grouped tools.
+
+### Grouped operations
+
+Seven earlier names still work with their original arguments and responses. New clients can call the listed tools below. Use the JSON in the last column as `params.arguments` in a `tools/call` request. Replace sample IDs with IDs from the list results.
+
+| Earlier name | Listed tool | Example arguments |
+| --- | --- | --- |
+| `extract_entities` | `get_news_clusters` | `{"operation":"entities","text":"Paris and Berlin"}` |
+| `get_intel_timeline` | `search_intel_history` | `{"mode":"timeline","country":"UA"}` |
+| `get_similar_events` | `search_intel_history` | `{"mode":"similar","situation":"A drought reduces grain exports"}` |
+| `get_watched_site_imagery` | `get_country_imagery_evidence` | `{"view":"images","country_code":"DE"}` |
+| `get_investigation` | `list_investigations` | `{"investigation_id":"inv-suez-ais-2026"}` |
+| `get_sensor_health` | `list_zero_day_sensors` | `{"sensor_id":"sensor-example"}` |
+| `get_price_and_debt_indicators` | `get_economic_data` | `{"dataset":["bigmac","fao-ffpi","national-debt"]}` |
+
+Omit the selector to use each tool's original behavior. History search requires `query` by default. A timeline needs a domain, country or region. For detail requests, omit list filters. Request prices and debt separately from other economic datasets. A mixed request fails before it spends quota.
+
+### Read a definition
+
+For example, request the full definition of `get_chokepoint_status`.
 
 ```json
 {
@@ -23,7 +43,7 @@ Since v1.34.0, `tools/list` ships each tool's complete `description` (every regi
 }
 ```
 
-Response — identical to that tool's `tools/list` entry: the same `description` and the same `inputSchema.properties` text. Every entry also carries `_meta["worldmonitor/access"]` (the tier marker: `free`, `free-account`, or `subscription`) and `_meta["worldmonitor/weight"]` (what one call costs in [budget units](/usage-rate-limits#mcp-calls-against-an-api-plan): 1, 2, or 3), and UI-bearing tools add `_meta.ui.resourceUri`:
+The response includes full descriptions, `inputSchema`, `outputSchema`, annotations and access metadata. Read `_meta["worldmonitor/access"]` for the access tier and `_meta["worldmonitor/weight"]` for the cost in [budget units](/usage-rate-limits#mcp-calls-against-an-api-plan) on hosts that expose it. Interactive tools also include `_meta.ui.resourceUri`.
 
 ```json
 {
@@ -43,23 +63,23 @@ Response — identical to that tool's `tools/list` entry: the same `description`
 
 `describe_tool` is **exempt from the Pro daily quota** (per-minute rate limit still applies). The exemption is intentional — counting metadata lookups against the 50/day cap would discourage exploration. Two common workflows:
 
-- **Re-reading one tool mid-session.** Call `describe_tool` to get a single tool's definition back into context without paying for the whole `tools/list` catalog again.
+- **Reading one tool's output shape or argument schemas.** Call `describe_tool` to get a single tool's full definition into context without paying for the whole `tools/list` catalog.
 - **First-time JMESPath authoring against an unfamiliar response.** Call `describe_tool` to read the `outputSchema` (see next section) without paying a quota slot for a real `tools/call`.
 
 `describe_tool` returns two soft-error envelopes inside the normal `content[0].text`:
 
 - `{ "error": "missing_tool_name", "hint": "Pass tool_name as a non-empty string matching a tool from tools/list." }` — `tool_name` was omitted, empty, or non-string.
-- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted list of all tool names...] }` — `tool_name` didn't match. The `available` array lets the LLM self-correct in one extra call.
+- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted names from tools/list...] }` — `tool_name` didn't match. The `available` array lets the LLM self-correct in one extra call.
 
 The full per-tool reference for `describe_tool` (parameters, response shape, quota posture) is at [`describe_tool`](/mcp-tools/meta#describe_tool) under Meta.
 
 ### `outputSchema` — typed parsing without a sample call
 
-As of v1.6.0, every tool's `tools/list` entry declares a spec-defined [MCP 2025-06-18 `Tool.outputSchema`](https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool-result-schema). The schema describes `result.structuredContent`; its first `anyOf` branch is the tool's documented payload shape, which is also the document `result.content[0].text` serializes on an ordinary call (a projection or `summary: true` reshapes the text and is wrapped in `structuredContent`; see the table below) — letting clients author projections, validate responses, or generate types without ever issuing a real `tools/call`.
+As of v1.6.0, every tool declares a spec-defined [MCP 2025-06-18 `Tool.outputSchema`](https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool-result-schema). The schema describes `result.structuredContent`; its first `anyOf` branch is the tool's documented payload shape, which is also the document `result.content[0].text` serializes on an ordinary call (a projection or `summary: true` reshapes the text and is wrapped in `structuredContent`; see the table below) — letting clients author projections, validate responses, or generate types without ever issuing a real `tools/call`.
 
-Schemas are emitted **unconditionally** on every `tools/list`, regardless of the negotiated `protocolVersion`. Clients on the older `2025-03-26` floor still receive them and (per spec) are expected to ignore unknown fields rather than fail.
+Schemas are returned by `describe_tool`, not by `tools/list`, which would otherwise exceed the Claude Connectors Directory's 250 KB listing limit. They are returned **unconditionally**, regardless of the negotiated `protocolVersion`. Clients on the older `2025-03-26` floor still receive them and (per spec) are expected to ignore unknown fields rather than fail. An SDK that validates results automatically takes its schemas from `tools/list`, so it does not validate against a schema read from `describe_tool`; validate `structuredContent` with the retrieved schema yourself.
 
-**`structuredContent` and the shape of the advertised schema (v1.21.0).** Every successful `tools/call` returns the payload twice: as JSON text in `result.content[0].text`, and as an object in `result.structuredContent`. Strict MCP clients require this: once a tool advertises an `outputSchema`, the official SDK rejects a result with no `structuredContent` (`-32600`) and validates the one it gets against the schema (`-32602`). Four kinds of response are not a tool's documented shape, so the advertised schema names them:
+**`structuredContent` and the shape of the advertised schema (v1.21.0).** Every successful `tools/call` returns the payload twice: as JSON text in `result.content[0].text`, and as an object in `result.structuredContent`. Strict MCP clients require this: a client that holds a tool's `outputSchema` and validates against it rejects a result with no `structuredContent` (`-32600`) and validates the one it gets against the schema (`-32602`). Four kinds of response are not a tool's documented shape, so the advertised schema names them:
 
 ```json
 {

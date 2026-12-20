@@ -625,4 +625,25 @@ describe('weekly baseline: the committed template', () => {
     assert.match(markdown, /Compared `2026-12-01` with `2026-12-08`\./);
     assert.match(markdown, /Geography: All countries \(site-wide aggregates\)/);
   });
+
+  it('hydrates declaredPages from the previous GSC snapshot when the previous baseline predates the field', async () => {
+    const prevBaseline = readJson('docs/research/seo-ai-visibility/baselines/2026-12-08.json');
+    const prevGsc = readJson('docs/research/seo-ai-visibility/gsc/2026-12-08.json');
+    const currGsc = readJson('docs/research/seo-ai-visibility/gsc/2026-12-15.json');
+    const { baseline, markdown, compared } = buildWeeklyBaseline({
+      date: '2026-12-15',
+      snapshots: { gsc: currGsc },
+      querySet: currentQuerySet,
+      previous: prevBaseline,
+      previousGsc: prevGsc,
+      repositoryRevision: REVISION,
+    });
+    assert.equal(compared, true);
+    assert.equal(baseline.search.googleSearchConsole.windows[0].declaredPages, 810);
+    assert.match(
+      markdown,
+      /- Declared inventory changes: googleSearchConsole \(28d\): declared 1087 → 810 \(-277\), indexed 954 → 785 \(-169\), indexed share 87\.8% → 96\.9%/,
+    );
+    assert.match(markdown, /- Indexing regressions: none or unavailable/);
+  });
 });

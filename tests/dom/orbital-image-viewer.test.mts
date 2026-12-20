@@ -739,4 +739,43 @@ describe('same-day scenes in compare dates and chips', () => {
       '3 NOV 2026 · 09:54 UTC · SENTINEL-2A',
     ]);
   });
+
+  it('scales the viewer scale bar and forwards cropHalfSizeKm into searchHistory and from OrbitalWatchPage', async () => {
+    const selected = scene(1, 5);
+    const earlier = scene(35, 4);
+    const searchHistory = history([selected, earlier]);
+    openOrbitalImageViewer(
+      { point, nowMs: NOW, selected: sceneFromAcquisition(selected), scenes: [], historyProfile: selected.profileId, cropHalfSizeKm: 10 },
+      null,
+      { loadImage: loaded, searchHistory },
+    );
+    await settle();
+    const scale = viewer()!.querySelector<HTMLElement>('.oiv-scale')!;
+    expect(scale.textContent).toBe('5 KM');
+    expect(scale.style.width).toBe('25%');
+
+    showChange();
+    await settle();
+    expect(searchHistory).toHaveBeenCalledWith(
+      point,
+      selected.profileId,
+      NOW,
+      expect.objectContaining({ cropHalfSizeKm: 10 }),
+    );
+    document.querySelector<HTMLButtonElement>('.oiv-close')!.click();
+
+    const page = new OrbitalWatchPage({ onClose: () => {}, onRetry: () => {} });
+    onTestFinished(() => page.close());
+    page.open(point, null, 10);
+    const pageEvidence: OrbitalEvidence = { passes: [], acquisitions: [selected], mosaics: [], frames: [], bestView: selected, status: 'complete', failures: [], unansweredProfiles: [] };
+    page.render({
+      kind: 'passes',
+      lookup: { point, window: { startMs: NOW - 30 * DAY, endMs: NOW + 2 * DAY }, nowMs: NOW, catalog: { status: 'fresh', fetchedAt: NOW, inventoryVersion: 'test' }, passes: [], satellites: [], daylight: [], computedOn: 'worker' },
+      archives: { kind: 'answered', evidence: pageEvidence },
+    });
+    document.querySelector<HTMLButtonElement>('[data-section="latest"] [data-action="view-image"]')!.click();
+    await vi.waitFor(() => expect(viewer()).not.toBeNull());
+    expect(viewer()!.querySelector<HTMLElement>('.oiv-scale')?.textContent).toBe('5 KM');
+    expect(viewer()!.querySelector<HTMLElement>('.oiv-scale')?.style.width).toBe('25%');
+  });
 });

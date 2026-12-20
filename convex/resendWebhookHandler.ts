@@ -3,7 +3,12 @@ import { internal } from "./_generated/api";
 import { requireEnv } from "./lib/env";
 import { verifySvixSignature } from "./lib/svixVerify";
 import { BROADCAST_TRACKED_EVENT_TYPES } from "./broadcast/metrics";
-import { isEngagementEventType, readEngagementTags } from "./emailEngagement";
+import { batchWaveMetricId } from "./broadcast/batchTransport";
+import {
+  isEngagementEventType,
+  readBroadcastWaveIdTag,
+  readEngagementTags,
+} from "./emailEngagement";
 
 const BROADCAST_TRACKED_SET: ReadonlySet<string> = new Set(
   BROADCAST_TRACKED_EVENT_TYPES,
@@ -195,12 +200,26 @@ export const resendWebhookHandler = httpAction(async (ctx, request) => {
     return new Response("Invalid JSON", { status: 400 });
   }
 
-  // Broadcast metrics — record any tracked event tagged with a
-  // `broadcast_id` into `broadcastEvents` for canary kill-gate decisions.
+  // Broadcast metrics — record any tracked event carrying a `broadcast_id`
+  // (Resend Broadcasts) or falling back to `tags.wave_id` (self-managed
+  // `/emails/batch` waves) into `broadcastEvents` for kill-gate decisions.
   // Idempotent on svix-id (Resend retries on 5xx and we MUST treat each
   // delivery as at-most-once).
-  const broadcastId = event.data?.broadcast_id;
-  if (broadcastId && BROADCAST_TRACKED_SET.has(event.type)) {
+  // The wave kill gate reads `email.bounced` rows here as hard bounces, so
+  // skip Transient/Undetermined and content-caused bounces (which recipients
+  // can trigger via SMTP deferral or full mailboxes) and let them flow through
+  // `handleSoftBounceOrDelivery` -> `emailSoftBounces` instead.
+  const hasExplicitBroadcastId = Boolean(event.data?.broadcast_id);
+  const isNonHardBounce =
+    event.type === "email.bounced" && classifyBounce(event.data?.bounce) !== "hard";
+  const waveIdTag = readBroadcastWaveIdTag(event.data?.tags);
+  const broadcastId =
+    event.data?.broadcast_id || (waveIdTag ? batchWaveMetricId(waveIdTag) : undefined);
+  if (
+    broadcastId &&
+    BROADCAST_TRACKED_SET.has(event.type) &&
+    (hasExplicitBroadcastId || !isNonHardBounce)
+  ) {
     // svix-id is guaranteed non-null here: verifySvixSignature fails
     // (and we 401'd above) if any of svix-id / svix-timestamp /
     // svix-signature were absent. Non-null assert rather than re-guard.

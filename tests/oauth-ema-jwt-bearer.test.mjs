@@ -193,7 +193,7 @@ describe('jwt-bearer grant: success', () => {
     assert.equal(res.headers.get('cache-control'), 'no-store');
 
     const stored = JSON.parse(ctx.redis.store.get('oauth:token:access-uuid-1'));
-    assert.deepEqual(stored, { kind: 'pro', userId: 'user_1', mcpTokenId: 'mcp_tok_1', scope: 'mcp_pro' });
+    assert.deepEqual(stored, { kind: 'pro', userId: 'user_1', mcpTokenId: 'mcp_tok_1', scope: 'mcp_pro', claude: true });
     const tokenSet = ctx.redis.ops.find((c) => c[1] === 'oauth:token:access-uuid-1');
     assert.deepEqual(tokenSet.slice(3), ['EX', 3600]);
     assert.ok(![...ctx.redis.store.keys()].some((k) => k.startsWith('oauth:refresh:')), 'no refresh token stored');
@@ -206,7 +206,7 @@ describe('jwt-bearer grant: success', () => {
   });
 
   it('accepts a published resource and a single-element aud array', async () => {
-    for (const resource of ['https://api.worldmonitor.app/mcp', 'https://worldmonitor.app/mcp/', 'https://api.worldmonitor.app']) {
+    for (const resource of ['https://api.worldmonitor.app/mcp', 'https://worldmonitor.app/mcp/', 'https://worldmonitor.app/mcp/claude', 'https://api.worldmonitor.app']) {
       const { res, body } = await call({ assertion: await sign(baseClaims({ aud: [AS] })), resource });
       assert.equal(res.status, 200, `${resource}: ${JSON.stringify(body)}`);
     }

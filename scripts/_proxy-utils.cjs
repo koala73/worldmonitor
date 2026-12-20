@@ -72,9 +72,25 @@ function parseProxyConfig(raw) {
  * silently exits on 10043, while a negative index resolves to 10000 — below
  * the sticky floor and not a sticky exit at all.
  */
-function parseProxyConfigForAttempt(raw, attempt = 0) {
+function pinDecodoCountryAuth(auth, host, country) {
+  if (!country) return auth;
+  const code = String(country).trim().toLowerCase();
+  if (!/^[a-z]{2}$/.test(code)) throw new Error(`invalid proxy country code: ${country}`);
+  const normalizedHost = String(host || '').toLowerCase().replace(/\.$/u, '');
+  if (!auth || !/(^|\.)decodo\.com$/.test(normalizedHost)) return auth;
+  const colon = auth.indexOf(':');
+  if (colon <= 0) return auth;
+  const user = auth.slice(0, colon);
+  const pass = auth.slice(colon + 1);
+  if (/-country-/i.test(user)) return auth;
+  const pinnedUser = `${user.startsWith('user-') ? user : `user-${user}`}-country-${code}`;
+  return `${pinnedUser}:${pass}`;
+}
+
+function parseProxyConfigForAttempt(raw, attempt = 0, { country } = {}) {
   const config = parseProxyConfig(raw);
   if (!config) return null;
+  const auth = pinDecodoCountryAuth(config.auth, config.host, country);
   const index = Number.isFinite(Number(attempt)) ? Math.max(0, Math.trunc(Number(attempt))) : 0;
   const port = Number(config.port);
   // Normalize for provider detection only: the host:port:user:pass form keeps
@@ -88,13 +104,14 @@ function parseProxyConfigForAttempt(raw, attempt = 0) {
     || port < range[0]
     || port > range[1]
   ) {
-    return config;
+    return auth === config.auth ? config : { ...config, auth };
   }
 
   const [minPort, maxPort] = range;
   const stickyPortCount = maxPort - minPort + 1;
   return {
     ...config,
+    auth,
     port: minPort + ((port - minPort + index) % stickyPortCount),
   };
 }
@@ -118,10 +135,10 @@ function resolveOrefProxyUrl(raw) {
   const cfg = parseProxyConfig(value);
   const host = String(cfg?.host || '').toLowerCase().replace(/\.$/u, '');
   if (!cfg?.auth || !/(^|\.)decodo\.com$/.test(host)) return legacy;
-  const colon = cfg.auth.indexOf(':');
-  let user = cfg.auth.slice(0, colon);
-  let pass = cfg.auth.slice(colon + 1);
-  if (!/-country-/i.test(user)) user = `${user.startsWith('user-') ? user : `user-${user}`}-country-il`;
+  const pinnedAuth = pinDecodoCountryAuth(cfg.auth, cfg.host, 'il');
+  const colon = pinnedAuth.indexOf(':');
+  let user = pinnedAuth.slice(0, colon);
+  let pass = pinnedAuth.slice(colon + 1);
   // A URL's credentials were decoded by the parser and host:port:user:pass
   // carries raw text, so both are encoded here exactly once. Only the bare
   // user:pass@host:port form is already URL-shaped and passes verbatim.
@@ -319,11 +336,17 @@ function proxyConnectTunnel(targetHostname, proxyConfig, { timeoutMs = 20_000, t
   });
 }
 
-function readBoundedResponseStream(stream, maxResponseBytes = Infinity) {
+function readBoundedResponseStream(stream, maxResponseBytes = Infinity, truncateAtLimit = false) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let responseBytes = 0;
     stream.on('data', (chunk) => {
+      if (truncateAtLimit && responseBytes + chunk.byteLength >= maxResponseBytes) {
+        chunks.push(chunk.subarray(0, maxResponseBytes - responseBytes));
+        stream.destroy();
+        resolve(Buffer.concat(chunks));
+        return;
+      }
       responseBytes += chunk.byteLength;
       if (responseBytes > maxResponseBytes) {
         stream.destroy();
@@ -345,6 +368,7 @@ function proxyFetch(url, proxyConfig, {
   method = 'GET',
   body = null,
   maxResponseBytes = Infinity,
+  truncateAtLimit = false,
   timeoutMs = 20_000,
   signal,
   connectTunnel = proxyConnectTunnel,
@@ -407,7 +431,7 @@ function proxyFetch(url, proxyConfig, {
         if (enc === 'gzip') stream = resp.pipe(zlib.createGunzip());
         else if (enc === 'deflate') stream = resp.pipe(zlib.createInflate());
 
-        readBoundedResponseStream(stream, maxResponseBytes).then(
+        readBoundedResponseStream(stream, maxResponseBytes, truncateAtLimit).then(
           (buffer) => resolveOnce({
             ok: resp.statusCode >= 200 && resp.statusCode < 300,
             status: resp.statusCode,

@@ -20,6 +20,7 @@ import { channelTypeValidator, USER_PREFS_WRITE_RATE_LIMIT } from "./constants";
 import { ALERT_CAPABILITY_VIOLATION_CODES, ALERT_UPGRADE_URL } from "../shared/alert-capabilities";
 import { isRuleEnabledIntent, type RuleSaveResult } from "../shared/alert-rule-shape";
 import { isPreferenceVariant } from "../shared/cloud-preferences-contract";
+import { normalizeAgentClientSource } from "../shared/agent-client-source";
 import { normalizeAcquisitionSource } from "../shared/acquisition-source";
 import { briefL10nDeliverableLanguages } from "../shared/ui-languages";
 import { PLAN_CHANGE_REFUSAL_KINDS } from "../shared/plan-change-refusals";
@@ -463,6 +464,50 @@ export async function internalEntitlementsHttpHandler(
     });
 }
 
+export async function internalDigestTrialHttpHandler(
+  ctx: ActionCtx,
+  request: Request,
+): Promise<Response> {
+  const providedSecret = request.headers.get("x-convex-shared-secret") ?? "";
+  const expectedSecret = process.env.CONVEX_SERVER_SHARED_SECRET ?? "";
+  if (!expectedSecret || !(await timingSafeEqualStrings(providedSecret, expectedSecret))) {
+    return new Response(JSON.stringify({ error: "UNAUTHORIZED" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const body = await parseJsonObjectBody<{ userId?: unknown }>(request);
+  if (!body) {
+    return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  if (
+    typeof body.userId !== "string" ||
+    body.userId.length === 0 ||
+    body.userId.length > 256
+  ) {
+    return new Response(JSON.stringify({ error: "MISSING_USER_ID" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const trial = await ctx.runQuery(
+    internal.digestTrials.getDigestTrialByUserId,
+    { userId: body.userId },
+  );
+  const endsAt = trial?.endsAt ?? null;
+  const active = endsAt !== null && endsAt > Date.now();
+  return new Response(JSON.stringify({ active, endsAt }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 export async function internalAiRoutingPolicyHttpHandler(
   ctx: ActionCtx,
   request: Request,
@@ -714,6 +759,12 @@ http.route({
 });
 
 http.route({
+  path: "/api/internal-digest-trial",
+  method: "POST",
+  handler: httpAction(internalDigestTrialHttpHandler),
+});
+
+http.route({
   path: "/api/internal-ai-routing-policy",
   method: "POST",
   handler: httpAction(internalAiRoutingPolicyHttpHandler),
@@ -906,16 +957,24 @@ function maskEmail(email: string): string {
   return `${local.slice(0, Math.min(2, local.length))}***${email.slice(at)}`;
 }
 
-async function telegramBotCall(botToken: string, method: string, body: Record<string, unknown>): Promise<void> {
+async function telegramBotCall(botToken: string, method: string, body: Record<string, unknown>): Promise<boolean> {
   // Awaited because HTTP actions end when the handler returns.
-  await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "User-Agent": "worldmonitor-convex/1.0" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(8000),
-  }).catch((err: unknown) => {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "worldmonitor-convex/1.0" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      console.error(`[telegram-webhook] ${method} returned HTTP ${res.status}`);
+      return false;
+    }
+    return true;
+  } catch (err: unknown) {
     console.error(`[telegram-webhook] ${method} failed:`, err);
-  });
+    return false;
+  }
 }
 
 http.route({
@@ -1026,7 +1085,7 @@ http.route({
       chatId,
     });
 
-    if (staged.ok && staged.userId && botToken) {
+    if (staged.ok && staged.userId && !staged.alreadyPrompted && botToken) {
       let accountEmail: string | undefined;
       try {
         accountEmail = await lookupVerifiedAccountEmail(staged.userId, { allowMissingUser: true });
@@ -1034,7 +1093,7 @@ http.route({
         accountEmail = undefined;
       }
       const account = accountEmail ? `the WorldMonitor account ${maskEmail(accountEmail)}` : "a WorldMonitor account";
-      await telegramBotCall(botToken, "sendMessage", {
+      const sent = await telegramBotCall(botToken, "sendMessage", {
         chat_id: chatId,
         text:
           `Connect this chat to ${account}?\n\n` +
@@ -1044,6 +1103,18 @@ http.route({
           inline_keyboard: [[{ text: "Confirm", callback_data: `wmpair:${match[1]}` }]],
         },
       });
+      if (sent) {
+        await ctx.runMutation(internal.notificationChannels.markPairingPromptSent, {
+          token: match[1],
+          chatId,
+        });
+      } else if (staged.claimedAt != null) {
+        await ctx.runMutation(internal.notificationChannels.releasePairingPromptClaim, {
+          token: match[1],
+          chatId,
+          claimedAt: staged.claimedAt,
+        });
+      }
     }
 
     return new Response("OK", { status: 200 });
@@ -1083,6 +1154,42 @@ http.route({
     }
     await ctx.runMutation(internal.notificationChannels.recordDeliveryResult, { results });
     return Response.json({ ok: true });
+  }),
+});
+
+http.route({
+  path: "/relay/notion-state",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const unauthorized = await authorizeTenantRelay(request, ["delivery"]);
+    if (unauthorized) return unauthorized;
+    const body = await parseJsonObjectBody<{
+      userId?: string;
+      expectedLinkedAt?: number;
+      expectedTargetId?: string;
+      expectedTargetGeneration?: number;
+      expectedTokenEnvelope?: string;
+      tokenEnvelope?: string;
+      refreshTokenEnvelope?: string;
+      tokenExpiresAt?: number;
+      notionLatestBriefPageId?: string;
+    }>(request);
+    if (!body || typeof body.userId !== "string" || !body.userId
+      || typeof body.expectedLinkedAt !== "number" || !Number.isFinite(body.expectedLinkedAt)) {
+      return Response.json({ error: "INVALID_NOTION_STATE" }, { status: 400 });
+    }
+    const result = await ctx.runMutation(internal.notificationChannels.updateNotionDeliveryStateForUser, {
+      userId: body.userId,
+      expectedLinkedAt: body.expectedLinkedAt,
+      ...(typeof body.expectedTargetId === "string" && body.expectedTargetId ? { expectedTargetId: body.expectedTargetId } : {}),
+      ...(typeof body.expectedTargetGeneration === "number" && Number.isFinite(body.expectedTargetGeneration) ? { expectedTargetGeneration: body.expectedTargetGeneration } : {}),
+      ...(typeof body.expectedTokenEnvelope === "string" && body.expectedTokenEnvelope ? { expectedTokenEnvelope: body.expectedTokenEnvelope } : {}),
+      ...(typeof body.tokenEnvelope === "string" && body.tokenEnvelope ? { tokenEnvelope: body.tokenEnvelope } : {}),
+      ...(typeof body.refreshTokenEnvelope === "string" && body.refreshTokenEnvelope ? { refreshTokenEnvelope: body.refreshTokenEnvelope } : {}),
+      ...(typeof body.tokenExpiresAt === "number" && Number.isFinite(body.tokenExpiresAt) ? { tokenExpiresAt: body.tokenExpiresAt } : {}),
+      ...(typeof body.notionLatestBriefPageId === "string" && body.notionLatestBriefPageId ? { notionLatestBriefPageId: body.notionLatestBriefPageId } : {}),
+    });
+    return Response.json({ ok: true, updated: Boolean(result?.updated) });
   }),
 });
 
@@ -1133,6 +1240,7 @@ http.route({
 // ---------------------------------------------------------------------------
 
 const UNSUBSCRIBE_LIST_COPY = {
+  country_updates: { ask: "Unsubscribe from weekly country updates?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get weekly country updates by email." },
   brief: { ask: "Unsubscribe from the World Monitor daily brief?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get the daily brief by email." },
   alerts: { ask: "Unsubscribe from World Monitor alert emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get real-time alerts by email." },
   marketing: { ask: "Unsubscribe from World Monitor product emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get product and win-back emails. Account and billing notices still arrive." },
@@ -1170,13 +1278,15 @@ function invalidUnsubscribeLink(): Response {
 }
 
 async function readUnsubscribeToken(request: Request): Promise<string | null> {
-  const fromQuery = new URL(request.url).searchParams.get("t");
+  const params = new URL(request.url).searchParams;
+  const fromQuery = params.get("t") ?? params.get("token");
   if (fromQuery) return fromQuery;
   // The confirm form posts the token as a field as well as in the URL.
   const contentType = request.headers.get("Content-Type") ?? "";
   if (contentType.includes("application/x-www-form-urlencoded")) {
     const text = await request.text().catch(() => "");
-    return new URLSearchParams(text.slice(0, 4096)).get("t");
+    const formParams = new URLSearchParams(text.slice(0, 4096));
+    return formParams.get("t") ?? formParams.get("token");
   }
   return null;
 }
@@ -1185,7 +1295,8 @@ http.route({
   path: EMAIL_UNSUBSCRIBE_PATH,
   method: "GET",
   handler: httpAction(async (_ctx, request) => {
-    const token = new URL(request.url).searchParams.get("t");
+    const params = new URL(request.url).searchParams;
+    const token = params.get("t") ?? params.get("token");
     const verified = await verifyUnsubscribeToken(token);
     if (!verified || !token) return invalidUnsubscribeLink();
     const copy = UNSUBSCRIBE_LIST_COPY[verified.list];
@@ -1207,7 +1318,11 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const verified = await verifyUnsubscribeToken(await readUnsubscribeToken(request));
     if (!verified) return invalidUnsubscribeLink();
-    await ctx.runMutation(internal.emailUnsubscribe.applyUnsubscribe, verified);
+    if ("userId" in verified) {
+      await ctx.runMutation(internal.emailUnsubscribe.applyUnsubscribe, verified);
+    } else {
+      await ctx.runMutation(internal.emailUnsubscribe.applyContactUnsubscribe, verified);
+    }
     const copy = UNSUBSCRIBE_LIST_COPY[verified.list];
     console.log(`[email-unsubscribe] one-click unsubscribe applied (list=${verified.list})`);
     return unsubscribePage(
@@ -1338,6 +1453,19 @@ http.route({
       slackConfigurationUrl?: string;
       discordGuildId?: string;
       discordChannelId?: string;
+      tokenEnvelope?: string;
+      refreshTokenEnvelope?: string;
+      tokenExpiresAt?: number;
+      expectedLinkedAt?: number;
+      notionWorkspaceName?: string;
+      notionWorkspaceId?: string;
+      notionBotId?: string;
+      notionTargetId?: string;
+      notionTargetType?: "page" | "data_source";
+      notionTargetTitle?: string;
+      notionTitleProperty?: string;
+      notionWriteMode?: "create_page" | "update_latest_brief";
+      expectedTokenEnvelope?: string;
       endpoint?: string;
       p256dh?: string;
       auth?: string;
@@ -1455,6 +1583,70 @@ http.route({
         return new Response(JSON.stringify({ ok: true, isNew: discordResult.isNew }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
 
+      if (action === "set-notion-oauth") {
+        if (!body.tokenEnvelope) {
+          return new Response(JSON.stringify({ error: "tokenEnvelope required" }), { status: 400, headers: { "Content-Type": "application/json" } });
+        }
+        const notionResult = await ctx.runMutation(internal.notificationChannels.setNotionOAuthChannelForUser, {
+          userId,
+          tokenEnvelope: body.tokenEnvelope,
+          refreshTokenEnvelope: body.refreshTokenEnvelope,
+          tokenExpiresAt: typeof body.tokenExpiresAt === "number" && Number.isFinite(body.tokenExpiresAt) ? body.tokenExpiresAt : undefined,
+          notionWorkspaceName: body.notionWorkspaceName,
+          notionWorkspaceId: body.notionWorkspaceId,
+          notionBotId: body.notionBotId,
+          notionTargetId: body.notionTargetId,
+          notionTargetType: body.notionTargetType,
+          notionTargetTitle: body.notionTargetTitle,
+          notionTitleProperty: body.notionTitleProperty,
+          scheduleWelcome: body.scheduleWelcome === true,
+        });
+        return new Response(JSON.stringify({
+          ok: true,
+          isNew: notionResult.isNew,
+          hasTarget: notionResult.hasTarget,
+          durableWelcomeScheduling: body.scheduleWelcome === true,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+
+      if (action === "set-notion-config") {
+        if (!body.notionTargetId || (body.notionTargetType !== "page" && body.notionTargetType !== "data_source")
+          || (body.notionWriteMode !== "create_page" && body.notionWriteMode !== "update_latest_brief")) {
+          return new Response(JSON.stringify({ error: "INVALID_NOTION_CONFIG" }), { status: 400, headers: { "Content-Type": "application/json" } });
+        }
+        const configResult = await ctx.runMutation(internal.notificationChannels.updateNotionConfigForUser, {
+          userId,
+          ...(typeof body.expectedLinkedAt === "number" && Number.isFinite(body.expectedLinkedAt) ? { expectedLinkedAt: body.expectedLinkedAt } : {}),
+          notionTargetId: body.notionTargetId,
+          notionTargetType: body.notionTargetType,
+          notionTargetTitle: body.notionTargetTitle,
+          notionTitleProperty: body.notionTitleProperty,
+          notionWriteMode: body.notionWriteMode,
+        });
+        return new Response(JSON.stringify(configResult), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+
+      if (action === "get-notion-raw") {
+        const channels = await ctx.runQuery(internal.notificationChannels.getChannelsByUserId, { userId });
+        const notionChannel = channels.find((c) => c.channelType === "notion") ?? null;
+        return new Response(JSON.stringify({ channel: notionChannel }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+
+      if (action === "update-notion-tokens") {
+        if (typeof body.expectedLinkedAt !== "number" || !Number.isFinite(body.expectedLinkedAt) || !body.tokenEnvelope) {
+          return new Response(JSON.stringify({ error: "INVALID_NOTION_TOKENS" }), { status: 400, headers: { "Content-Type": "application/json" } });
+        }
+        const tokenUpdate = await ctx.runMutation(internal.notificationChannels.updateNotionDeliveryStateForUser, {
+          userId,
+          expectedLinkedAt: body.expectedLinkedAt,
+          ...(typeof body.expectedTokenEnvelope === "string" && body.expectedTokenEnvelope ? { expectedTokenEnvelope: body.expectedTokenEnvelope } : {}),
+          tokenEnvelope: body.tokenEnvelope,
+          refreshTokenEnvelope: body.refreshTokenEnvelope,
+          tokenExpiresAt: typeof body.tokenExpiresAt === "number" && Number.isFinite(body.tokenExpiresAt) ? body.tokenExpiresAt : undefined,
+        });
+        return new Response(JSON.stringify({ ok: true, updated: Boolean(tokenUpdate?.updated) }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+
       if (action === "set-web-push") {
         if (!body.endpoint || !body.p256dh || !body.auth) {
           return new Response(JSON.stringify({ error: "endpoint, p256dh, auth required" }), { status: 400, headers: { "Content-Type": "application/json" } });
@@ -1480,7 +1672,7 @@ http.route({
         }
         await ctx.runMutation((internal as any).notificationChannels.deleteChannelForUser, {
           userId,
-          channelType: body.channelType as "telegram" | "slack" | "email" | "discord" | "teams",
+          channelType: body.channelType as "telegram" | "slack" | "email" | "discord" | "teams" | "notion" | "webhook" | "web_push",
         });
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
@@ -1684,7 +1876,7 @@ http.route({
             enabledIntent: body.enabledIntent,
             eventTypes: Array.isArray(body.eventTypes) ? (body.eventTypes as string[]) : undefined,
             sensitivity: body.sensitivity as "all" | "high" | "critical" | undefined,
-            channels: Array.isArray(body.channels) ? (body.channels as Array<"telegram" | "slack" | "email" | "discord" | "teams" | "webhook" | "web_push">) : undefined,
+            channels: Array.isArray(body.channels) ? (body.channels as Array<"telegram" | "slack" | "email" | "discord" | "teams" | "notion" | "webhook" | "web_push">) : undefined,
             aiDigestEnabled: typeof body.aiDigestEnabled === "boolean" ? body.aiDigestEnabled : undefined,
             digestMode: body.digestMode as "realtime" | "daily" | "twice_daily" | "weekly" | undefined,
             digestHour: typeof body.digestHour === "number" ? body.digestHour : undefined,
@@ -1733,8 +1925,12 @@ http.route({
       return new Response(JSON.stringify({ error: "Unknown action" }), { status: 400, headers: { "Content-Type": "application/json" } });
     } catch (err: unknown) {
       const code = extractConvexErrorCode(err);
-      if (code === "EMAIL_OWNERSHIP_REQUIRED" || code === "PRO_REQUIRED") {
-        return new Response(JSON.stringify({ error: code }), { status: code === "PRO_REQUIRED" ? 402 : 400, headers: { "Content-Type": "application/json" } });
+      if (code === "EMAIL_OWNERSHIP_REQUIRED" || code === "PRO_REQUIRED" || code === "NOTION_NOT_CONNECTED" || code === "NOTION_CONNECTION_CHANGED") {
+        const status = code === "PRO_REQUIRED" ? 402
+          : code === "NOTION_NOT_CONNECTED" ? 404
+            : code === "NOTION_CONNECTION_CHANGED" ? 409
+              : 400;
+        return new Response(JSON.stringify({ error: code }), { status, headers: { "Content-Type": "application/json" } });
       }
       const capability = alertCapabilityDenialResponse(err);
       if (capability) return capability;
@@ -1817,9 +2013,32 @@ http.route({
     const unauthorized = await authorizeTenantRelay(request, ["delivery"]);
     if (unauthorized) return unauthorized;
     const enabled = new URL(request.url).searchParams.get("enabled") !== "false";
-    const rules = await collectPages((cursor) =>
-      ctx.runQuery((internal as any).alertRules.getByEnabled, { enabled, cursor }));
-    return new Response(JSON.stringify(rules), {
+    const [rules, beatRows] = await Promise.all([
+      collectPages((cursor) =>
+        ctx.runQuery((internal as any).alertRules.getByEnabled, { enabled, cursor })),
+      collectPages((cursor) =>
+        ctx.runQuery((internal as any).followedBeats.listAllFollowedBeats, { cursor })),
+    ]);
+    const beatsByUser = new Map<string, string[]>();
+    for (const row of beatRows as Array<{ userId: string; beats: string[] }>) {
+      if (!row.userId || !Array.isArray(row.beats) || row.beats.length === 0) continue;
+      const existing = beatsByUser.get(row.userId);
+      if (existing) {
+        for (const b of row.beats) {
+          if (!existing.includes(b)) existing.push(b);
+        }
+      } else {
+        beatsByUser.set(row.userId, [...row.beats]);
+      }
+    }
+    const enriched = (rules as Array<Record<string, unknown>>).map((rule) => {
+      const uid = typeof rule.userId === "string" ? rule.userId : "";
+      const userBeats = uid ? beatsByUser.get(uid) : undefined;
+      return userBeats && userBeats.length > 0
+        ? { ...rule, followedBeats: userBeats }
+        : rule;
+    });
+    return new Response(JSON.stringify(enriched), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -1909,6 +2128,40 @@ http.route({
       { userId: body.userId },
     );
     return new Response(JSON.stringify({ countries }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }),
+});
+
+http.route({
+  path: "/relay/followed-beats",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const unauthorized = await authorizeTenantRelay(request, ["gateway", "delivery"]);
+    if (unauthorized) return unauthorized;
+    const body = await parseJsonObjectBody<{ userId?: unknown }>(request);
+    if (!body) {
+      return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (
+      typeof body.userId !== "string" ||
+      body.userId.length === 0 ||
+      body.userId.length > 256
+    ) {
+      return new Response(JSON.stringify({ error: "userId required" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    const beats = await ctx.runQuery(
+      internal.followedBeats.getFollowedBeatsForUser,
+      { userId: body.userId },
+    );
+    return new Response(JSON.stringify({ beats }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -2288,7 +2541,7 @@ http.route({
       });
     }
 
-    const body = await parseJsonObjectBody<{ tokenId?: unknown; recordUsage?: unknown }>(request);
+    const body = await parseJsonObjectBody<{ tokenId?: unknown; recordUsage?: unknown; includeHostPolicy?: unknown }>(request);
     if (!body) {
       return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
         status: 400,
@@ -2326,9 +2579,11 @@ http.route({
         }
       }
 
-      // Strip the gate's input: the wire contract is exactly `{ userId }`
-      // (pinned by mcpProTokens.test.ts) — lastUsedAt feeds the gate only.
-      const publicResult = result ? { userId: result.userId } : null;
+      // lastUsedAt stays local to the touch gate. Only MCP needs the host restriction.
+      const publicResult = result ? {
+        userId: result.userId,
+        ...(body.includeHostPolicy === true ? { claude: result.claude } : {}),
+      } : null;
 
       return new Response(JSON.stringify(publicResult), {
         status: 200,
@@ -2450,6 +2705,7 @@ http.route({
       referralCode?: string;
       attributionSource?: string;
       checkoutChannel?: unknown;
+      mcpClientSource?: unknown;
       acquisition?: unknown;
       bypassPendingGuard?: boolean;
     }>(request);
@@ -2480,6 +2736,7 @@ http.route({
           referralCode: body.referralCode,
           attributionSource: body.attributionSource,
           ...(body.checkoutChannel === "mcp" ? { checkoutChannel: "mcp" as const } : {}),
+          mcpClientSource: normalizeAgentClientSource(body.mcpClientSource),
           acquisition: normalizeAcquisitionSource(body.acquisition) ?? undefined,
           bypassPendingGuard: body.bypassPendingGuard,
         },
@@ -3789,9 +4046,23 @@ http.route({
         tripwires.push(...hydrated.tripwires);
       }
 
+      const brierOnlyIds = Array.from(new Set(
+        recentSnapshot.recentBrierRecords
+          .map((record: { investigationId: string }) => record.investigationId)
+          .filter((investigationId: string) => !byInvestigationId.has(investigationId)),
+      ));
+      const brierInvestigations: any[] = [];
+      for (let offset = 0; offset < brierOnlyIds.length; offset += HYDRATE_BATCH_SIZE) {
+        const anchors = await ctx.runQuery(internal.investigations.getInvestigationCohortAnchors, {
+          investigationIds: brierOnlyIds.slice(offset, offset + HYDRATE_BATCH_SIZE),
+        });
+        brierInvestigations.push(...anchors);
+      }
+
       return intelJson(
         {
           investigations: Array.from(byInvestigationId.values()),
+          brierInvestigations,
           sensors,
           tripwires,
           recentBrierRecords: recentSnapshot.recentBrierRecords,

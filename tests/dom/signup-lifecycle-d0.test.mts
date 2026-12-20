@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { canShowD0ProOffer } from '@/services/d0-pro-offer';
+import * as entitlements from '@/services/entitlements';
+import { PENDING_CHECKOUT_KEY } from '@/services/checkout-boot-state';
+import productFacts from '../../shared/product-facts.generated.json';
+import type { BeatId } from '../../shared/beats';
 import {
   _resetD0PromptDecisionForTests,
   decideAboutYouPrompt,
@@ -14,24 +19,38 @@ import {
   waitForUserRecordEnsured,
 } from '@/services/convex-client';
 import {
+  canOfferSettingsDigestTrial,
+  checkDigestTrialOfferState,
   createDigestTrialIntent,
+  digestTrialNoticeFromResult,
   isCheckoutOrProFlow,
   loadD0LifecycleState,
   loadDigestTrialNotice,
   markD0Action,
   markD0Shown,
+  scheduleD0ModalCloseRetry,
   startDigestTrialForUser,
+  type D0LifecycleState,
   type StartDigestTrialResult,
 } from '@/services/signup-lifecycle';
 import {
   mountSignupLifecycleOverlay,
   SIGNUP_LIFECYCLE_OVERLAY_ID,
-  type SignupLifecycleOverlayDeps,
+  type D0FollowDeps,
+  type TrialConfirmDeps,
 } from '@/components/SignupLifecycleOverlay';
 
-function makeOverlayDeps(
-  overrides: Partial<SignupLifecycleOverlayDeps> = {},
-): SignupLifecycleOverlayDeps {
+function makeD0Deps(overrides: Partial<D0FollowDeps> = {}): D0FollowDeps {
+  return {
+    followCountry: vi.fn(async () => ({ ok: true as const })),
+    followBeat: vi.fn(async (id: BeatId) => ({ ok: true as const, beats: [id], count: 1 })),
+    markAction: vi.fn(async () => true),
+    openNotificationsSettings: vi.fn(),
+    ...overrides,
+  };
+}
+
+function makeOverlayDeps(overrides: Partial<TrialConfirmDeps> = {}): TrialConfirmDeps {
   return {
     startTrial: vi.fn(
       async (): Promise<StartDigestTrialResult> => ({
@@ -42,7 +61,6 @@ function makeOverlayDeps(
       }),
     ),
     followCountry: vi.fn(async () => ({ ok: true as const })),
-    markAction: vi.fn(async () => true),
     openNotificationsSettings: vi.fn(),
     ...overrides,
   };
@@ -107,55 +125,149 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     ).toBe('about-you');
   });
 
-  it('mounts D0 overlay with blocking reload policy, starts trial, follows a country, and records actions', async () => {
-    const deps = makeOverlayDeps({
-      startTrial: vi.fn(async () => ({
-        ok: true as const,
-        startedAt: Date.parse('2026-12-10T12:00:00Z'),
-        endsAt: Date.parse('2026-12-17T12:00:00Z'),
-        pausedRealtimeAlerts: true,
-      })),
-    });
-
-    const handle = mountSignupLifecycleOverlay({
-      mode: 'd0',
-      emailVerified: true,
-      deps,
-    });
+  it('mounts D0 overlay with blocking reload policy, follows a country, and records the follow and the exit', async () => {
+    const deps = makeD0Deps();
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
     const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
-    expect(el).not.toBeNull();
     expect(el.getAttribute('data-reload-policy')).toBe('blocking');
     expect(el.getAttribute('role')).toBe('dialog');
     expect(el.getAttribute('aria-modal')).toBe('true');
 
-    // Does not start trial automatically on mount
-    expect(deps.startTrial).not.toHaveBeenCalled();
+    const dismissBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!;
+    expect(dismissBtn.textContent).toBe('Continue with free account');
+    expect(dismissBtn.getAttribute('data-umami-event')).toBe('lifecycle-d0-dismiss');
 
-    // Follow a country via quick chip
     const uaChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
     expect(uaChip.getAttribute('data-umami-event')).toBe('lifecycle-d0-follow-country');
     uaChip.click();
     await flush();
     expect(deps.followCountry).toHaveBeenCalledWith('UA');
-    expect(deps.markAction).toHaveBeenCalledWith('country_followed');
+    expect(deps.markAction).toHaveBeenCalledExactlyOnceWith('country_followed');
+    expect(uaChip.textContent).toBe('✓ Ukraine');
 
-    // Explicit click starts the 7-day trial and renders paused-realtime notice
-    const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.getAttribute('data-umami-event')).toBe('lifecycle-d0-start-trial');
-    startBtn.click();
-    await flush();
-    expect(deps.startTrial).toHaveBeenCalledWith('d0');
-    expect(deps.markAction).toHaveBeenCalledWith('trial_started');
-    expect(el.textContent).toContain('real-time alerts');
-
-    // Dismiss removes overlay and records dismiss
-    const dismissBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!;
-    expect(dismissBtn.getAttribute('data-umami-event')).toBe('lifecycle-d0-dismiss');
+    expect(dismissBtn.textContent).toBe('Go to dashboard');
     dismissBtn.click();
+    expect(handle.isConnected).toBe(false);
+    expect(deps.markAction).toHaveBeenLastCalledWith('dismissed');
+  });
+
+  it('checks signup age, account, cohort, checkout and entitlements at follow completion', () => {
+    vi.useFakeTimers();
+    const user = { id: 'new', createdAt: new Date() };
+    __setClerkInstanceForTests({ user } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const eligible = () => canShowD0ProOffer('new', 'treatment');
+    expect(canShowD0ProOffer('new', 'holdout')).toBe(false);
+    expect(canShowD0ProOffer('other', 'treatment')).toBe(false);
+    vi.spyOn(entitlements, 'getEntitlementVerificationStatus').mockReturnValue('ready').mockReturnValueOnce('pending');
+    expect(eligible()).toBe(false);
+    vi.advanceTimersByTime(300_000);
+    expect(eligible()).toBe(true);
+    const intent = JSON.stringify({ productId: 'chosen', savedAt: Date.now() });
+    sessionStorage.setItem(PENDING_CHECKOUT_KEY, intent);
+    try {
+      expect(eligible()).toBe(false);
+      expect(sessionStorage.getItem(PENDING_CHECKOUT_KEY)).toBe(intent);
+    } finally {
+      sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+    }
+    vi.spyOn(entitlements, 'isEntitled').mockReturnValueOnce(true);
+    expect(eligible()).toBe(false);
+    vi.spyOn(entitlements, 'getEntitlementState').mockReturnValueOnce({
+      digestTrialEndsAt: Date.now() + 1000,
+    } as entitlements.EntitlementState);
+    expect(eligible()).toBe(false);
+    expect(eligible()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(eligible()).toBe(false);
+  });
+
+  it.each([
+    ['country', 'UA', 'Ukraine', 'unlimited countries'],
+    ['beat', 'shipping', 'Shipping & Chokepoints', 'beats'],
+  ])('offers Pro only once after a successful %s follow, with a free exit', async (kind, id, name, benefit) => {
+    const deps = makeD0Deps({ canShowProOffer: () => true, onProOfferShown: vi.fn() });
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
+    const el = handle.element;
+    expect(el.querySelector('a')).toBeNull();
+    el.querySelector<HTMLButtonElement>(`[data-lifecycle-${kind}="${id}"]`)!.click();
     await flush();
-    expect(document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)).toBeNull();
-    expect(deps.markAction).toHaveBeenCalledWith('dismissed');
+    expect(el.textContent).toContain(`Keep following ${name} for free`);
+    expect(el.textContent).toContain(benefit);
+    const link = el.querySelector('a')!;
+    expect(link.href).toBe('https://www.worldmonitor.app/pro#pricing');
+    const monthly = productFacts.plans.find((p) => p.planKey === 'pro_monthly')!;
+    expect(link.textContent).toContain(`$${monthly.price?.toFixed(2)}/month`);
+    expect(link.dataset.umamiEvent).toBe('lifecycle-d0-follow-pro-click');
+    el.querySelector<HTMLButtonElement>('[data-lifecycle-country="US"]')!.click();
+    await flush();
+    expect(deps.onProOfferShown).toHaveBeenCalledTimes(1);
+    expect(el.querySelectorAll('a')).toHaveLength(1);
+    expect(el.querySelector('[data-lifecycle-start-trial]')).toBeNull();
+    el.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!.click();
+    expect(handle.isConnected).toBe(false);
+    expect(deps.markAction).toHaveBeenCalledWith(`${kind}_followed`);
+  });
+
+  it.each(['canShowProOffer', 'onProOfferShown'] as const)('finishes a saved follow when %s throws', async (callback) => {
+    const deps = makeD0Deps({ canShowProOffer: () => true, [callback]: () => { throw new Error('offer unavailable'); } });
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
+    const chip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
+    chip.click();
+    await flush();
+    expect(chip.disabled).toBe(false);
+    expect(chip.textContent).toBe('✓ Ukraine');
+    expect(handle.element.textContent).toContain('You now follow Ukraine.');
+    chip.click();
+    expect(deps.followCountry).toHaveBeenCalledTimes(1);
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!.click();
+    expect(handle.isConnected).toBe(false);
+  });
+
+  it('keeps the offer hidden after a failed follow', async () => {
+    const deps = makeD0Deps({ canShowProOffer: () => true, followBeat: async () => { throw new Error('offline'); } });
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="shipping"]')!.click();
+    await flush();
+    expect(handle.element.querySelector('a')).toBeNull();
     handle.close();
+  });
+
+  it('continues with the free account without following anything', () => {
+    const deps = makeD0Deps();
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!.click();
+    expect(handle.isConnected).toBe(false);
+    expect(deps.markAction).toHaveBeenCalledExactlyOnceWith('dismissed');
+    expect(deps.followCountry).not.toHaveBeenCalled();
+    expect(deps.followBeat).not.toHaveBeenCalled();
+  });
+
+  it('never shows a trial control, trial copy or a 7-day promise on D0, in any state', async () => {
+    const freeCap = { ok: false as const, reason: 'FREE_CAP' as const, currentCount: 1, limit: 1 };
+    const states: Array<[string, Partial<Parameters<typeof mountSignupLifecycleOverlay>[0]>, Partial<D0FollowDeps>]> = [
+      ['new signup', {}, {}],
+      ['recent country', { recentCountryCode: 'JP' }, {}],
+      ['recent beat', { recentBeatId: 'shipping' }, {}],
+      ['free cap reached', {}, { followCountry: vi.fn(async () => freeCap), followBeat: vi.fn(async () => freeCap) }],
+      ['follow fails', {}, { followCountry: vi.fn(async () => { throw new Error('offline'); }) }],
+    ];
+    for (const [label, options, deps] of states) {
+      const handle = mountSignupLifecycleOverlay({ ...options, mode: 'd0', deps: makeD0Deps(deps) } as Parameters<typeof mountSignupLifecycleOverlay>[0]);
+      const el = handle.element;
+      const assertNoTrial = (): void => {
+        expect(el.querySelector('[data-lifecycle-start-trial]'), label).toBeNull();
+        expect(el.innerHTML, label).not.toMatch(/trial|7[- ]day|no card|digest|daily brief/i);
+        expect(el.textContent, label).not.toMatch(/hormuz/i);
+      };
+      assertNoTrial();
+      el.querySelector<HTMLButtonElement>('[data-lifecycle-beat="cyber"]')!.click();
+      await flush();
+      assertNoTrial();
+      el.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!.click();
+      await flush();
+      assertNoTrial();
+      handle.close();
+    }
   });
 
   it('replaces the offer with a notice, not an error, when a start is refused as lapsed-Pro', async () => {
@@ -302,6 +414,56 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it('classifies checkDigestTrialOfferState and canOfferSettingsDigestTrial across holdout, treatment, ineligible, and unavailable states', async () => {
+    expect(await checkDigestTrialOfferState('user_no_convex')).toBe('unavailable');
+    expect(await canOfferSettingsDigestTrial('user_no_convex')).toBe(false);
+
+    __setClerkInstanceForTests({
+      user: { id: 'user_offer_state', primaryEmailAddress: { emailAddress: 'offer@worldmonitor-qa.io' } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const query = vi.fn();
+    __setConvexClientForTests({
+      query,
+      mutation: vi.fn(async () => ({ ok: true })),
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured('user_offer_state', 1_000)).toBe(true);
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('eligible');
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true });
+    expect(await canOfferSettingsDigestTrial('user_offer_state')).toBe(true);
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true, day0Deferred: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'holdout', lifecycleActive: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    query.mockResolvedValueOnce({ state: 'eligible', lifecycleActive: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    query.mockResolvedValueOnce({ state: 'active', endsAt: 5_000 });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    query.mockResolvedValueOnce({ state: 'unknown' });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    query.mockRejectedValueOnce(new Error('network error'));
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('unavailable');
+
+    vi.useFakeTimers();
+    query.mockReturnValueOnce(new Promise(() => {}));
+    const pending = checkDigestTrialOfferState('user_offer_state');
+    await vi.advanceTimersByTimeAsync(6_100);
+    expect(await pending).toBe('unavailable');
+  });
+
   it('strips ?action=start-digest-trial, handles logged-out sign-in + OAuth redirect + SecurityError storage', () => {
     let authState: { isPending: boolean; userId: string | null } = {
       isPending: false,
@@ -391,6 +553,49 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(memStore.size).toBe(1);
   });
 
+  it('does not auto-call openSignIn when Clerk failed to hydrate, avoiding false auth-unavailable alerts from email scanners', () => {
+    let authState: { isPending: boolean; userId: string | null } = {
+      isPending: true,
+      userId: null,
+    };
+    let signInReady = false;
+    const openSignIn = vi.fn();
+    const openTrialConfirm = vi.fn();
+
+    const intent = createDigestTrialIntent({
+      getAuth: () => authState,
+      isSignInReady: () => signInReady,
+      openSignIn,
+      openTrialConfirm,
+      storage: null,
+    });
+
+    expect(
+      intent.capture(
+        {
+          href: 'https://www.worldmonitor.app/dashboard?action=start-digest-trial&utm_source=email&utm_content=s0',
+        },
+        () => undefined,
+      ),
+    ).toBe(true);
+    expect(intent.resume()).toBe('waiting');
+
+    // Background scheduleClerkLoad() timed out: auth flips isPending=false, userId=null, Clerk not ready.
+    authState = { isPending: false, userId: null };
+    expect(intent.resume()).toBe('waiting');
+    expect(openSignIn).not.toHaveBeenCalled();
+    expect(openTrialConfirm).not.toHaveBeenCalled();
+    expect(intent.isPending()).toBe(true);
+
+    // If a real user later signs in manually, the preserved intent still opens trial confirmation.
+    signInReady = true;
+    authState = { isPending: false, userId: 'user_manual_retry' };
+    expect(intent.resume()).toBe('opened');
+    expect(openTrialConfirm).toHaveBeenCalledWith('user_manual_retry');
+    expect(openSignIn).not.toHaveBeenCalled();
+    expect(intent.isPending()).toBe(false);
+  });
+
   it('suppresses D0 during /pro and checkout flows (including wm_checkout and payment_id)', () => {
     expect(isCheckoutOrProFlow({ pathname: '/pro', search: '' })).toBe(true);
     expect(
@@ -434,74 +639,70 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(getD0PromptDecision()).toBe('not-due');
   });
 
-  it('handles unverified email, transient trial retry, FREE_CAP follow error, notification settings link, remount focus trap cleanup, and close-mid-flight guards', async () => {
-    // 1. Unverified email disables trial CTA with clear warning
-    const unvHandle = mountSignupLifecycleOverlay({
-      mode: 'd0',
+  it('defers a reservation without publishing a decision, so the slot can be taken again', async () => {
+    const reservation = reserveD0Prompt();
+    expect(getD0PromptDecision()).toBe('will-open');
+
+    reservation!.defer();
+    expect(getD0PromptDecision()).toBeNull();
+    expect(await waitForD0PromptDecision(50)).toBe('unknown');
+
+    const retry = reserveD0Prompt();
+    expect(retry).not.toBeNull();
+    // A stale handle cannot clear the new owner's slot.
+    reservation!.defer();
+    expect(getD0PromptDecision()).toBe('will-open');
+  });
+
+  it('disables the emailed trial confirmation for an unverified email, and re-enables it after a transient failure', async () => {
+    const unverified = mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
       emailVerified: false,
       deps: makeOverlayDeps(),
     });
-    const unvEl = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
-    const unvStartBtn = unvEl.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(unvStartBtn.disabled).toBe(true);
-    expect(unvEl.textContent).toContain('Verify your account email');
+    expect(
+      unverified.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.disabled,
+    ).toBe(true);
+    expect(unverified.element.textContent).toContain('Verify your account email');
+    unverified.close();
 
-    // 2. Remounting closes previous handle cleanly (invokes prior onClose and deactivates its focus trap)
-    const firstOnClose = vi.fn();
-    unvHandle.close();
-    mountSignupLifecycleOverlay({
-      mode: 'd0',
+    const startTrial = vi
+      .fn<TrialConfirmDeps['startTrial']>()
+      .mockResolvedValueOnce({ ok: false, code: 'UNKNOWN', message: 'Temporary outage.', terminal: false })
+      .mockRejectedValueOnce(new Error('network drop'));
+    const { element: el } = mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
       emailVerified: true,
-      deps: makeOverlayDeps(),
-      onClose: firstOnClose,
+      deps: makeOverlayDeps({ startTrial }),
     });
-
-    const openNotificationsSettings = vi.fn();
-    let resolveFollow!: (res: { ok: true } | { ok: false; reason: 'FREE_CAP' }) => void;
-    const followCountry = vi.fn((code: string) => {
-      if (code !== 'UA') return Promise.resolve({ ok: true as const });
-      return new Promise<{ ok: true } | { ok: false; reason: 'FREE_CAP' }>((r) => {
-        resolveFollow = r;
-      });
-    });
-    const markAction = vi.fn(async () => true);
-    let trialCalls = 0;
-    const startTrial = vi.fn(async (): Promise<StartDigestTrialResult> => {
-      trialCalls += 1;
-      if (trialCalls === 1) {
-        return {
-          ok: false,
-          code: 'UNKNOWN',
-          message: 'Temporary outage.',
-          terminal: false,
-        };
-      }
-      throw new Error('network drop');
-    });
-
-    const secondHandle = mountSignupLifecycleOverlay({
-      mode: 'd0',
-      emailVerified: true,
-      deps: { startTrial, followCountry, markAction, openNotificationsSettings },
-    });
-    expect(firstOnClose).toHaveBeenCalledTimes(1);
-
-    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
     const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-
-    // Transient error re-enables button; rejected promise also resets trialInFlight and re-enables
     startBtn.click();
     await flush();
     expect(startBtn.disabled).toBe(false);
     expect(el.textContent).toContain('Temporary outage.');
-
     startBtn.click();
     await flush();
     expect(startBtn.disabled).toBe(false);
     expect(el.textContent).toContain('Could not start the digest trial right now');
+  });
 
-    // Duplicate click on in-flight country chip deduplicates, and FREE_CAP renders warning
-    followCountry.mockClear();
+  it('handles FREE_CAP, duplicate clicks, the notification settings link, remounting and close-mid-follow on D0', async () => {
+    const firstOnClose = vi.fn();
+    mountSignupLifecycleOverlay({ mode: 'd0', deps: makeD0Deps(), onClose: firstOnClose });
+
+    const openNotificationsSettings = vi.fn();
+    let resolveFollow!: (res: { ok: false; reason: 'FREE_CAP' }) => void;
+    const followCountry = vi.fn(
+      () => new Promise<{ ok: false; reason: 'FREE_CAP' }>((r) => { resolveFollow = r; }),
+    );
+    const markAction = vi.fn(async () => true);
+    const second = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      deps: makeD0Deps({ followCountry, markAction, openNotificationsSettings }),
+    });
+    expect(firstOnClose).toHaveBeenCalledTimes(1);
+
+    const el = second.element;
     const uaChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
     uaChip.click();
     uaChip.click();
@@ -510,38 +711,73 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     await flush();
     expect(uaChip.disabled).toBe(false);
     expect(el.textContent).toContain('up to 3 countries');
+    expect(markAction).not.toHaveBeenCalled();
 
-    // Notification settings button closes overlay WITHOUT marking dismissed
-    const settingsBtn = el.querySelector<HTMLButtonElement>(
-      '[data-umami-event="lifecycle-d0-open-notifications"]',
-    )!;
-    settingsBtn.click();
+    // Opening Notification settings closes the overlay without recording a dismissal.
+    el.querySelector<HTMLButtonElement>('[data-umami-event="lifecycle-d0-open-notifications"]')!.click();
     expect(openNotificationsSettings).toHaveBeenCalledTimes(1);
     expect(markAction).not.toHaveBeenCalledWith('dismissed');
-    expect(secondHandle.isConnected).toBe(false);
+    expect(second.isConnected).toBe(false);
 
-    // Close mid-flight follow ignores late completion and does not call markAction('country_followed')
+    // A follow that lands after the overlay closed is not recorded.
     let lateFollowResolve!: (res: { ok: true }) => void;
     const lateMarkAction = vi.fn(async () => true);
-    const lateHandle = mountSignupLifecycleOverlay({
+    const late = mountSignupLifecycleOverlay({
       mode: 'd0',
-      emailVerified: true,
-      deps: makeOverlayDeps({
-        followCountry: vi.fn(
-          () => new Promise<{ ok: true }>((r) => {
-            lateFollowResolve = r;
-          }),
-        ),
+      deps: makeD0Deps({
+        followCountry: vi.fn(() => new Promise<{ ok: true }>((r) => { lateFollowResolve = r; })),
         markAction: lateMarkAction,
       }),
     });
-    document
-      .querySelector<HTMLButtonElement>('[data-lifecycle-country="TW"]')!
-      .click();
-    lateHandle.close();
+    late.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="TW"]')!.click();
+    late.close();
     lateFollowResolve({ ok: true });
     await flush();
-    expect(lateMarkAction).not.toHaveBeenCalledWith('country_followed');
+    expect(lateMarkAction).not.toHaveBeenCalled();
+  });
+
+  it('keeps the follow button usable on the other tab while a follow is pending', async () => {
+    let finish: (res: { ok: true }) => void = () => {};
+    const deps = makeD0Deps({
+      followCountry: vi.fn(() => new Promise<{ ok: true }>((resolve) => { finish = resolve; })),
+    });
+    const { element } = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      recentCountryCode: 'JP',
+      recentBeatId: 'shipping',
+      deps,
+    });
+    const followBtn = element.querySelector<HTMLButtonElement>('[data-lifecycle-follow]')!;
+    followBtn.click();
+    expect(followBtn.textContent).toBe('Following Japan...');
+
+    element.querySelector<HTMLButtonElement>('[data-lifecycle-focus-tab="beats"]')!.click();
+    expect(followBtn.disabled).toBe(false);
+    followBtn.click();
+    expect(deps.followBeat).toHaveBeenCalledExactlyOnceWith('shipping');
+    finish({ ok: true });
+    await flush();
+    expect(deps.followCountry).toHaveBeenCalledOnce();
+    expect(deps.markAction).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks followed countries in the dropdown, before and after a follow', async () => {
+    const { element } = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      followedCountryCodes: ['DE'],
+      deps: makeD0Deps(),
+    });
+    const select = element.querySelector<HTMLSelectElement>('[data-lifecycle-country-select]')!;
+    const option = (code: string) => select.querySelector<HTMLOptionElement>(`option[value="${code}"]`)!;
+    // The list holds only the curated countries, so it does not promise every one.
+    expect(select.options[0]!.textContent).toBe('Or choose another country...');
+    expect([option('DE').textContent, option('DE').disabled]).toEqual(['✓ Germany', true]);
+    expect([option('FR').textContent, option('FR').disabled]).toEqual(['France', false]);
+
+    select.value = 'FR';
+    select.dispatchEvent(new Event('change'));
+    await flush();
+    expect([option('FR').textContent, option('FR').disabled]).toEqual(['✓ France', true]);
   });
 
   it('exercises lifecycle RPC wrappers, parseConvexError terminal vs transient codes, and waitForUserRecordEnsured', async () => {
@@ -557,13 +793,16 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
       },
       session: { getToken: async () => 'jwt_test' },
     } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
-    const query = vi.fn(async () => ({
-      eligible: true,
-      cohort: 'treatment' as const,
+    const serverState: D0LifecycleState = {
+      followPromptEligible: true,
+      cohort: 'treatment',
       d0ShownAt: null,
       d0Action: null,
+      followedCountries: ['JP'],
+      followedBeats: ['shipping'],
       emailVerified: true,
-    }));
+    };
+    const query = vi.fn(async () => serverState);
     const mutation = vi.fn();
     __setConvexClientForTests({
       query,
@@ -579,7 +818,7 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     await vi.advanceTimersByTimeAsync(5_100);
     const state = await loadPromise;
     vi.useRealTimers();
-    expect(state?.eligible).toBe(true);
+    expect(state).toEqual(serverState);
     expect(query).toHaveBeenCalledTimes(1);
 
     // markD0Shown & markD0Action invoke bound mutations
@@ -675,5 +914,193 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
       email: 'verified@worldmonitor-qa.io',
       emailVerified: true,
     });
+  });
+
+  it('defers D0 retry until blocking modal closes, and aborts on prompt reservation, account/eligibility change, deadline, or teardown', () => {
+    vi.useFakeTimers();
+
+    // 1. Retries once when the blocking modal closes.
+    let modalOpen = true;
+    const onReady1 = vi.fn();
+    const cancel1 = scheduleD0ModalCloseRetry({
+      shouldAbort: () => false,
+      isBlocked: () => modalOpen,
+      onReady: onReady1,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    vi.advanceTimersByTime(900);
+    expect(onReady1).not.toHaveBeenCalled();
+    modalOpen = false;
+    vi.advanceTimersByTime(300);
+    expect(onReady1).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1_000);
+    expect(onReady1).toHaveBeenCalledTimes(1);
+    cancel1();
+
+    // 2. Cancels when D0 prompt is reserved from FollowConfirmToast.
+    _resetD0PromptDecisionForTests();
+    let blocked2 = true;
+    const onReady2 = vi.fn();
+    scheduleD0ModalCloseRetry({
+      shouldAbort: () => getD0PromptDecision() === 'will-open',
+      isBlocked: () => blocked2,
+      onReady: onReady2,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    const reservation = reserveD0Prompt();
+    expect(reservation).not.toBeNull();
+    vi.advanceTimersByTime(300);
+    blocked2 = false;
+    vi.advanceTimersByTime(600);
+    expect(onReady2).not.toHaveBeenCalled();
+    _resetD0PromptDecisionForTests();
+
+    // 3. Cancels when account changes or eligibility is lost while waiting.
+    let activeUser = 'user-a';
+    let blocked3 = true;
+    const onReady3 = vi.fn();
+    scheduleD0ModalCloseRetry({
+      shouldAbort: () => activeUser !== 'user-a',
+      isBlocked: () => blocked3,
+      onReady: onReady3,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    activeUser = 'user-b';
+    vi.advanceTimersByTime(300);
+    blocked3 = false;
+    activeUser = 'user-a';
+    vi.advanceTimersByTime(600);
+    expect(onReady3).not.toHaveBeenCalled();
+
+    // 4. Cancels cleanly on teardown before modal closes.
+    let blocked4 = true;
+    const onReady4 = vi.fn();
+    const cancel4 = scheduleD0ModalCloseRetry({
+      shouldAbort: () => false,
+      isBlocked: () => blocked4,
+      onReady: onReady4,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    cancel4();
+    blocked4 = false;
+    vi.advanceTimersByTime(900);
+    expect(onReady4).not.toHaveBeenCalled();
+
+    // 5. Stops polling after deadline elapses.
+    let blocked5 = true;
+    const onReady5 = vi.fn();
+    scheduleD0ModalCloseRetry({
+      shouldAbort: () => false,
+      isBlocked: () => blocked5,
+      onReady: onReady5,
+      pollMs: 300,
+      deadlineMs: 1_000,
+    });
+    vi.advanceTimersByTime(1_500);
+    blocked5 = false;
+    vi.advanceTimersByTime(600);
+    expect(onReady5).not.toHaveBeenCalled();
+  });
+
+  it('surfaces the 48-hour deferment notice for early S1 and non-grandfathered S0 links while letting grandfathered S0 links through', async () => {
+    __setClerkInstanceForTests({
+      user: { id: 'user_early_notice', primaryEmailAddress: { emailAddress: 'early@worldmonitor-qa.io' } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const query = vi.fn().mockResolvedValue({
+      state: 'eligible',
+      cohort: 'treatment',
+      day0Deferred: true,
+    });
+    __setConvexClientForTests({
+      query,
+      mutation: vi.fn(async () => ({ ok: true })),
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured('user_early_notice', 1_000)).toBe(true);
+
+    expect(await loadDigestTrialNotice('user_early_notice', 's1')).toEqual({
+      state: 'ineligible',
+      message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+    });
+    // Without s0Grandfathered: true, a bare ?action=start-digest-trial link (< 48h) is also deferred
+    expect(await loadDigestTrialNotice('user_early_notice', 's0')).toEqual({
+      state: 'ineligible',
+      message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+    });
+    // A pre-deploy legacy S0 recipient (s0Grandfathered: true) still sees the trial confirmation offer
+    query.mockResolvedValueOnce({
+      state: 'eligible',
+      cohort: 'treatment',
+      day0Deferred: true,
+      s0Grandfathered: true,
+    });
+    expect(await loadDigestTrialNotice('user_early_notice', 's0')).toBeNull();
+
+    expect(
+      digestTrialNoticeFromResult({
+        ok: false,
+        code: 'TRIAL_DAY0_DEFERRED',
+        message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+        terminal: true,
+      }),
+    ).toEqual({
+      state: 'ineligible',
+      message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+    });
+  });
+
+  it('mounts s1-confirm overlay with lifecycle-s1 analytics, forwards source s1, and converts TRIAL_DAY0_DEFERRED into an ineligible notice', async () => {
+    const startTrial = vi
+      .fn<TrialConfirmDeps['startTrial']>()
+      .mockResolvedValueOnce({
+        ok: true,
+        startedAt: Date.parse('2026-12-12T12:00:00Z'),
+        endsAt: Date.parse('2026-12-19T12:00:00Z'),
+        pausedRealtimeAlerts: false,
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        code: 'TRIAL_DAY0_DEFERRED',
+        message: 'The 7-day Pro digest trial opens 48 hours after signup.',
+        terminal: true,
+      });
+
+    const handle = mountSignupLifecycleOverlay({
+      mode: 's1-confirm',
+      emailVerified: true,
+      deps: makeOverlayDeps({ startTrial }),
+    });
+    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    expect(startBtn.getAttribute('data-umami-event')).toBe('lifecycle-s1-confirm-trial');
+    expect(
+      el.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')?.getAttribute('data-umami-event'),
+    ).toBe('lifecycle-s1-dismiss');
+
+    startBtn.click();
+    await flush();
+    expect(startTrial).toHaveBeenCalledWith('s1');
+    handle.close();
+
+    // When loadDigestTrialNotice timed out and startDigestTrial returns TRIAL_DAY0_DEFERRED at click time:
+    const deferredHandle = mountSignupLifecycleOverlay({
+      mode: 's1-confirm',
+      emailVerified: true,
+      deps: makeOverlayDeps({ startTrial }),
+    });
+    const deferredEl = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    deferredEl.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
+    await flush();
+    expect(deferredEl.getAttribute('data-lifecycle-notice')).toBe('ineligible');
+    expect(deferredEl.querySelector('[data-lifecycle-start-trial]')).toBeNull();
+    expect(deferredEl.textContent).toContain('opens 48 hours after signup');
+    deferredHandle.close();
   });
 });

@@ -11,6 +11,7 @@
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import BOUNDARIES from './population-density-boundaries.json';
+import { decodeArc } from './population-density-arcs';
 import { inRing, ringEdgesNearLatitude, type Ring } from './population-density-geometry';
 import {
   estimateExposure,
@@ -23,8 +24,9 @@ interface CountryOutline {
   polygons: Ring[][];
 }
 
-const topology = BOUNDARIES.topology as unknown as Topology<{ countries: GeometryCollection<{ code: string }> }>;
-const countries = feature(topology, topology.objects.countries);
+const { encodedArcs, ...outline } = BOUNDARIES.topology;
+export const densityTopology = { ...outline, arcs: encodedArcs.map(decodeArc) } as unknown as Topology<{ countries: GeometryCollection<{ code: string }> }>;
+const countries = feature(densityTopology, densityTopology.objects.countries);
 const OUTLINES: CountryOutline[] = countries.features.map(({ properties, geometry }) => {
   const code = properties.code;
   const polygons: Ring[][] = geometry.type === 'Polygon' ? [geometry.coordinates]
@@ -43,7 +45,7 @@ const OUTLINES: CountryOutline[] = countries.features.map(({ properties, geometr
 
 const GUARDS = BOUNDARIES.guards.map(({ owner, arc }) => ({
   owner,
-  line: feature(topology, { type: 'LineString', arcs: [arc] }).geometry.coordinates,
+  line: feature(densityTopology, { type: 'LineString', arcs: [arc] }).geometry.coordinates,
 }));
 
 const COASTAL_SNAP_KM = 5;

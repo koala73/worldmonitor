@@ -12,9 +12,11 @@ import {
   callBody,
 } from './helpers/mcp-pro-deps.mjs';
 import { buildOfficialChinaMacroFixture } from './helpers/china-macro-fixture.mjs';
-import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { LISTED_TOOL_REGISTRY, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { executeTool } from '../api/mcp/dispatch.ts';
+import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
+import { describedPublicTool, documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -130,7 +132,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(Array.isArray(body.result?.tools), 'must expose the tool catalog anonymously');
     assert.deepEqual(
       body.result.tools.map((tool) => tool.name).sort(),
-      TOOL_REGISTRY.map((tool) => tool.name).sort(),
+      LISTED_TOOL_REGISTRY.map((tool) => tool.name).sort(),
       'anonymous discovery must expose the complete tool registry',
     );
   });
@@ -653,8 +655,8 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(Array.isArray(body.result?.tools), 'result.tools must be an array');
     assert.equal(
       body.result.tools.length,
-      TOOL_REGISTRY.length,
-      `Expected ${TOOL_REGISTRY.length} tools, got ${body.result.tools.length}`,
+      LISTED_TOOL_REGISTRY.length,
+      `Expected ${LISTED_TOOL_REGISTRY.length} tools, got ${body.result.tools.length}`,
     );
     for (const tool of body.result.tools) {
       assert.ok(tool.name, 'tool.name must be present');
@@ -673,7 +675,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(toolNames.includes('get_health_signals'), 'get_health_signals must be registered (U2)');
     assert.ok(toolNames.includes('get_energy_intelligence'), 'get_energy_intelligence must be registered (U3)');
     assert.ok(toolNames.includes('get_consumer_prices'), 'get_consumer_prices must be registered (U4)');
-    assert.ok(toolNames.includes('get_price_and_debt_indicators'), 'get_price_and_debt_indicators must be registered (U5)');
+    assert.ok(body.result.tools.find(t => t.name === 'get_economic_data').inputSchema.properties.dataset.items.enum.includes('national-debt'));
     assert.ok(toolNames.includes('get_chokepoint_status'), 'get_chokepoint_status must be registered (U6)');
     assert.ok(toolNames.includes('get_procurement_opportunities'), 'get_procurement_opportunities must be registered (#5301)');
     assert.ok(toolNames.includes('describe_tool'), 'describe_tool must be registered (v1.5.0 schema compression)');
@@ -1220,7 +1222,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
   it('telemetry: initialize emits mcp.tools_list_emitted with tools_array_bytes, tool_count, client_user_agent', async () => {
     process.env.MCP_TELEMETRY = 'true';
     const mod = await import(`../api/mcp.ts?t=${Date.now()}`);
-    const expectedToolCount = mod.__testing__.TOOL_REGISTRY.length;
+    const expectedToolCount = LISTED_TOOL_REGISTRY.length;
     const captured = [];
     const origLog = console.log;
     console.log = (line) => captured.push(line);
@@ -1539,6 +1541,39 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     }
   });
 
+  it('get_economic_data serves only publication-confirmed GDP actuals', async () => {
+    const tool = TOOL_REGISTRY.find(({ name }) => name === 'get_economic_data');
+    const releaseAt = Date.parse('2026-12-23T13:30:00Z');
+    const gdp = {
+      event: 'GDP', country: 'US', date: '2026-12-23', releaseAt,
+      actual: '4.6', previous: '2.4', estimate: '', unit: '%', impact: 'high',
+    };
+    const cpi = { ...gdp, event: 'CPI' };
+    const recentPrints = [{ event: 'GDP', actual: '4.3' }];
+    const calendar = { events: [gdp, cpi], recentPrints };
+    process.env.UPSTASH_REDIS_REST_URL = 'https://calendar-redis.invalid';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'calendar-fixture';
+
+    for (const [sourceVersion, now, confirmed, state = 'OK'] of [
+      ['fred-v1', releaseAt - 1, false],
+      ['fred-v1', releaseAt, false],
+      ['fred-bea-gdp-v1', releaseAt - 1, false],
+      ['fred-bea-gdp-v1', releaseAt, true],
+      // A failed tick's envelope cannot confirm the release it was written after.
+      ['fred-bea-gdp-v1', releaseAt, false, 'ERROR'],
+    ]) {
+      const seed = buildEnvelope({
+        sourceVersion, data: calendar, fetchedAt: releaseAt, state, schemaVersion: 1, recordCount: 2,
+      });
+      mockCacheKeys({ 'economic:econ-calendar:v1': seed });
+      const result = await executeTool(tool, { dataset: ['econ-calendar'] }, now);
+      assert.deepEqual(result.data['econ-calendar'], {
+        events: [confirmed ? gdp : { ...gdp, actual: '', previous: '' }, cpi],
+        recentPrints,
+      }, sourceVersion + ' ' + state + ' at ' + now);
+    }
+  });
+
   it('get_economic_data: China v2 aliases, dataset filter, country filter, and schema stay aligned', async () => {
     // Live clock: this test asserts on the MCP projection, which re-derives
     // transport freshness against Date.now(). A pinned fixture time expires
@@ -1605,7 +1640,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.match(economic.description, /no proxies/i);
     assert.match(economic.description, /launchReady/i);
     assert.doesNotMatch(economic.description, /NBS\/SAFE live/i);
-    const chinaSchema = documentedOutputSchema(economic).properties.data.properties['china-macro'];
+    const chinaSchema = documentedOutputSchema(describedPublicTool('get_economic_data')).properties.data.properties['china-macro'];
     assert.ok(chinaSchema.properties.indicators);
     assert.ok(!chinaSchema.properties.observations);
     const indicatorSchema = chinaSchema.properties.indicators.items.properties;
@@ -2206,10 +2241,9 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.equal(cappedFlow.refugees, 1_000_000, 'flows expose the seeder refugees count');
     assert.equal(Object.hasOwn(cappedFlow, 'value'), false, 'flows do not use a value field');
     assert.ok(Buffer.byteLength(JSON.stringify(plain.text)) <= 131072, 'default payload must fit the 128 KiB budget');
-    const publicTool = plain.mod.TOOL_LIST_RESPONSE.find((tool) => tool.name === 'get_displacement_data');
     const validateDocumented = new Ajv2020({
       allErrors: true, allowUnionTypes: true, strict: true, strictRequired: false, validateFormats: false,
-    }).compile(documentedOutputSchema(publicTool));
+    }).compile(documentedOutputSchema(describedPublicTool('get_displacement_data')));
     assert.equal(validateDocumented(plain.structuredContent), true,
       `structuredContent must match the documented outputSchema: ${JSON.stringify(validateDocumented.errors)}`);
 
@@ -4975,7 +5009,13 @@ describe('get_sanctions_data screening contract', () => {
     assert.equal(result.entities[0].matched_text, 'Northern Star');
     assert.equal(tool._postFilter(structuredClone(data), { screen: 'IMO 1234567' }).entities[0].score, 100);
     assert.deepEqual(tool._postFilter(structuredClone(data), { query: 'Northern Star', country: 'RU' }).entities, []);
-    assert.deepEqual(tool._postFilter(structuredClone(data), {}).entities, index);
+    assert.deepEqual(tool._postFilter(structuredClone(data), {}).entities, [
+      { ...index[0], authorities: ['US'] },
+      { ...index[1], authorities: ['CA'] },
+    ]);
+    assert.deepEqual(tool._postFilter(structuredClone(data), { authority: 'CA' }).entities, [
+      { ...index[1], authorities: ['CA'] },
+    ]);
   });
   it('serves scored aliases through the subscribed MCP transport using only seeded reads', async t => {
     const previousEnv = { ...process.env };
@@ -5026,7 +5066,13 @@ describe('get_sanctions_data screening contract', () => {
     const partialEnvelope = JSON.parse(partialBody.result.content[0].text);
     assert.equal(partialEnvelope.stale, true);
     assert.equal(partialEnvelope.data.entities[0].matched_on, 'alias');
-    const invalid = await mcpHandler(proReq('POST', callBody('get_sanctions_data', { screen: 'x' }, 101)), deps);
+    // A miss served from retained rows is degraded, not an error, and still stale here.
+    cache['seed-meta:sanctions:entities'].sourceState = 'degraded';
+    const retained = await mcpHandler(proReq('POST', callBody('get_sanctions_data', {
+      screen: 'Northern Star', min_score: 100,
+    }, 102)), deps);
+    assert.equal(JSON.parse((await retained.json()).result.content[0].text).stale, true);
+    const invalid =await mcpHandler(proReq('POST', callBody('get_sanctions_data', { screen: 'x' }, 101)), deps);
     assert.equal((await invalid.json()).error.code, -32602);
   });
   it('screens US Consolidated Screening List rows and filters them by the unspecified type', () => {
@@ -5067,7 +5113,7 @@ describe('get_sanctions_data change feed contract', () => {
   });
   it('filters events before the cap, sorts newest first and preserves coverage gaps', () => {
     const result = tool._postFilter(data(), { changes_since_days: 7, country: 'RU', entity_type: 'vessel', query: 'Northern', limit: 1 });
-    assert.deepEqual(result.changes.events, [event]);
+    assert.deepEqual(result.changes.events, [{ ...event, authority: 'US' }]);
     assert.deepEqual(result.changes.gaps, log.gaps);
     assert.equal(result.changes.truncatedBefore, log.truncatedBefore);
     assert.equal(result.changes.sourceFetchedAt, undefined);
@@ -5104,7 +5150,7 @@ describe('get_sanctions_data change feed contract', () => {
     const csl = { ...event, list: 'CSL-EL', id: 'CSL-EL:ab12', name: 'Acme Electronics', et: 'unspecified', cc: ['CN'], pr: [],
       notice: '90 FR 14032', url: 'https://www.bis.gov/regulations/ear/744' };
     const result = tool._postFilter({ changes: { ...log, events: [...log.events, csl] } }, { changes_since_days: 7, entity_type: 'unspecified' });
-    assert.deepEqual(result.changes.events, [csl]);
+    assert.deepEqual(result.changes.events, [{ ...csl, authority: 'US' }]);
     const props = tool.outputSchema.properties.data.properties.changes.properties.events.items.properties;
     assert.equal(props.notice.type, 'string');
     assert.equal(props.url.type, 'string');
@@ -5113,7 +5159,7 @@ describe('get_sanctions_data change feed contract', () => {
     const cachedAt = now - 6 * 3600000;
     const older = { ...event, at: now - 7 * 86400000 - 3600000 };
     const result = tool._postFilter({ changes: { ...log, fetchedAt: cachedAt, events: [older] } }, { changes_since_days: 7 });
-    assert.deepEqual(result.changes.events, [older]);
+    assert.deepEqual(result.changes.events, [{ ...older, authority: 'US' }]);
   });
   it('serves changes and validates arguments through the subscribed MCP transport', async t => {
     const previousEnv = { ...process.env };

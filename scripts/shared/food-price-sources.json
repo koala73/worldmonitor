@@ -45,7 +45,8 @@
     "contextOnly": false,
     "maxFetchAgeDays": 3,
     "maxContentAgeDays": 7,
-    "fetchBudgetMs": 60000
+    "fetchBudgetMs": 60000,
+    "proxy": true
   },
   {
     "id": "sniim",
@@ -97,6 +98,7 @@
     "maxFetchAgeDays": 3,
     "maxContentAgeDays": 7,
     "fetchBudgetMs": 60000,
+    "parkedIssue": 12290,
     "attribution": "Trading Corporation of Bangladesh (TCB), Dhaka daily retail market prices"
   },
   {
@@ -201,7 +203,7 @@
     "cadence": "daily",
     "contextOnly": false,
     "maxFetchAgeDays": 3,
-    "maxContentAgeDays": 14,
+    "maxContentAgeDays": 21,
     "fetchBudgetMs": 60000
   },
   {
@@ -317,7 +319,7 @@
     "contextOnly": false,
     "maxFetchAgeDays": 3,
     "maxContentAgeDays": 10,
-    "fetchBudgetMs": 60000,
+    "fetchBudgetMs": 90000,
     "attribution": "Taiwan Ministry of Agriculture, daily fruit and vegetable wholesale transaction average prices, TWD/kg. ROC dates converted to Gregorian dates."
   },
   {
@@ -540,5 +542,31 @@
     "maxContentAgeDays": 100,
     "fetchBudgetMs": 45000,
     "attribution": "General Authority for Statistics (GASTAT), Kingdom of Saudi Arabia, monthly average prices of goods and services, food and beverages. Official source credited under the GASTAT Use Policy; WorldMonitor tidies item labels and units. Kingdom-wide averages in SAR; some items are named brands."
+  },
+  {
+    "id": "insee",
+    "name": "INSEE monthly prices in metropolitan France",
+    "country": "France",
+    "countryCode": "FR",
+    "url": "https://bdm.insee.fr/series/sdmx/data/IPC-PM-2015?lastNObservations=1",
+    "cadence": "monthly",
+    "contextOnly": true,
+    "maxFetchAgeDays": 45,
+    "maxContentAgeDays": 100,
+    "fetchBudgetMs": 30000,
+    "attribution": "Source: Insee, IPC-PM-2015. Monthly average retail prices per kilogram in metropolitan France under the French Open Licence 2.0."
+  },
+  {
+    "id": "mic",
+    "name": "Japan MIC retail prices (Tokyo ward area)",
+    "country": "Japan",
+    "countryCode": "JP",
+    "url": "https://www.e-stat.go.jp/stat-search/files?toukei=00200571&tstat=000000680001&layout=datalist&cycle=1",
+    "cadence": "monthly",
+    "contextOnly": true,
+    "maxFetchAgeDays": 45,
+    "maxContentAgeDays": 100,
+    "fetchBudgetMs": 40000,
+    "attribution": "Ministry of Internal Affairs and Communications (MIC), Retail Price Survey (trend), Table 2, average retail prices in the Tokyo ward area (東京都区部). Government of Japan Standard Terms of Use (Version 2.0): commercial reuse with attribution. Published pack sizes kept. Fish, vegetables and fruit use the latest ten-day price when that month has no monthly figure."
   }
 ]

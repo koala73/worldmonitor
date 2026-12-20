@@ -112,7 +112,11 @@ const PRODUCTION_FAMILIES: readonly AliasFamily[] = [
   { kind: 'rename', name: 'search_flight_prices_by_date', target: 'search_flights', translate: translateFlightDateSearch },
 ];
 
-const PRODUCTION_OPT_OUTS: readonly AliasOptOut[] = [];
+const PRODUCTION_OPT_OUTS: readonly AliasOptOut[] = [
+  // The reason is returned to a caller that still names the tool
+  // (dispatch.ts), on every host, so it states the removal and sells nothing.
+  { name: 'start_upgrade', reason: 'Removed in MCP server 1.64.0. Call get_mcp_allowance to read the account\'s current plan and allowance.' },
+];
 
 type Translation =
   | {

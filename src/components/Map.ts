@@ -1,7 +1,9 @@
 import { bindMapControlDisclosure } from './map-control-disclosure';
 import { capEarthquakesForMobile, capIranEventsForMobile } from '@/config/map-density-caps';
 import { createTimeoutSignal } from '@/services/timeout-signal';
-import * as d3 from 'd3';
+import { geoEquirectangular, geoGraticule, geoPath, type GeoPath, type GeoProjection } from 'd3-geo';
+import { select, type Selection } from 'd3-selection';
+import { curveCardinal, line as d3Line } from 'd3-shape';
 import { UKMTO_SOURCE_URL, ukmtoIncidentLabel, type UkmtoMapIncident } from '../../shared/ukmto-incidents';
 import { iso2ToUnCode } from '../../shared/country-numeric-codes';
 import { FOCUS_CENTRES, type FocusFitBounds } from '@/utils/focus-map';
@@ -15,7 +17,7 @@ import { countPhrase, countryLabel, lookupLabel } from './map-popup-i18n';
 import { getCSSColor } from '@/utils';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { Feature, Geometry } from 'geojson';
-import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase, AIResearchLabSite } from '@/types';
+import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase, AIResearchLabSite, AIDataCenter } from '@/types';
 import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import type { Earthquake } from '@/services/earthquakes';
 import { type IranEvent, getIranEventCssColor, getIranEventSize } from '@/services/conflict';
@@ -48,6 +50,9 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { markerStackOffsets } from './marker-stack-offsets';
+import { drawsOnSvgMap } from './datacenter-popup-format';
+import { aiDataCenterDotRadius, aiDataCenterSizingMW, orderForDrawing } from './map/data-center-dot-style';
 import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
@@ -70,6 +75,7 @@ import {
 import { getCachedCountryScoreValue } from '@/services/cached-risk-scores';
 import { getLoadedAlertsNearLocation } from '@/services/geo-convergence-lazy';
 import { getCountryAtCoordinates, getCountryMapBbox } from '@/services/country-geometry';
+import { ensurePipelineRoutes, getCachedPipelineRoutes, resolveStaticPipelineRoutes } from '@/services/pipeline-routes';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
 import { TIME_RANGE_MS, intervalOverlapsTimeRange, outageTimeRangeCutoff, type TimeRange } from '@/utils/time-range';
 
@@ -156,15 +162,16 @@ interface WorldTopology extends Topology {
 }
 
 /**
- * The AI data centres the SVG overlay actually draws (>=10k GPUs). Hoisted to
- * module scope so the overlay marker budget (#7112) plans on exactly the list
- * the render loop iterates, rather than on a superset that would spend fair
- * share on markers that were never going to appear.
+ * The AI data centres the SVG overlay actually draws (>=10k accelerators, see
+ * drawsOnSvgMap). Hoisted to module scope so the overlay marker budget (#7112)
+ * plans on exactly the list the render loop iterates, rather than on a superset
+ * that would spend fair share on markers that were never going to appear.
  */
-const MIN_AI_DATA_CENTER_GPU_COUNT = 10000;
-const RENDERABLE_AI_DATA_CENTERS = AI_DATA_CENTERS.filter(
-  (dc) => (dc.chipCount || 0) >= MIN_AI_DATA_CENTER_GPU_COUNT,
-);
+// Largest first, so a smaller campus draws on top and stays clickable.
+const RENDERABLE_AI_DATA_CENTERS = orderForDrawing(AI_DATA_CENTERS.filter(drawsOnSvgMap), aiDataCenterSizingMW);
+/** The WebGL map zoom whose Data Centers circle sizes the SVG map reuses. */
+const SVG_DATACENTER_SIZE_ZOOM = 2;
+const AI_DATA_CENTER_STACK_OFFSETS = markerStackOffsets(RENDERABLE_AI_DATA_CENTERS, 18);
 
 /**
  * Highest SVG zoom (a linear scale factor) a dashboard focus fit may reach,
@@ -238,7 +245,7 @@ export class MapComponent {
 
   private container: HTMLElement;
   private controlDisclosureCleanups: (() => void)[] = [];
-  private svg: d3.Selection<SVGSVGElement, unknown, null, undefined>;
+  private svg: Selection<SVGSVGElement, unknown, null, undefined>;
   private wrapper: HTMLElement;
   private overlays: HTMLElement;
   private controlsEl: HTMLElement | null = null;
@@ -268,8 +275,8 @@ export class MapComponent {
   /** A focus fit requested while the map had no size (a collapsed mobile map). */
   private pendingFocusFit: { fit: FocusFitBounds; maxZoom: number; inset?: FocusFitInset } | null = null;
   private isResizing = false;
-  private baseLayerGroup: d3.Selection<SVGGElement, unknown, null, undefined> | null = null;
-  private dynamicLayerGroup: d3.Selection<SVGGElement, unknown, null, undefined> | null = null;
+  private baseLayerGroup: Selection<SVGGElement, unknown, null, undefined> | null = null;
+  private dynamicLayerGroup: Selection<SVGGElement, unknown, null, undefined> | null = null;
   private baseRendered = false;
   private baseWidth = 0;
   /** Size setCenter computed the pan for, when the base has not been rendered at it yet. */
@@ -346,6 +353,11 @@ export class MapComponent {
   // Set in destroy(); guards render() (incl. the deferred first-paint callback and the
   // resize/visibility rAF callbacks) from running on a torn-down instance.
   private destroyed = false;
+  private unsubscribePipelineRoutes: (() => void) | null = null;
+  // Redraw when a route file arrives (oil and gas load separately); render(), as for military bases.
+  private readonly onPipelineRoutesLoaded = (): void => {
+    if (!this.destroyed) this.render();
+  };
   // Mobile loads the lighter 110m country topology (U6); passed in from MapContainer.
   private readonly isMobile: boolean;
   // Low-memory device (src/utils/device-tier.ts): static markers, smaller budget.
@@ -466,7 +478,7 @@ export class MapComponent {
       });
     }
 
-    this.svg = d3.select(svgElement);
+    this.svg = select(svgElement);
     this.baseLayerGroup = this.svg.append('g').attr('class', 'map-base');
     this.dynamicLayerGroup = this.svg.append('g').attr('class', 'map-dynamic');
     this.popup = new MapPopup(container);
@@ -608,6 +620,8 @@ export class MapComponent {
   }
 
   public destroy(): void {
+    this.unsubscribePipelineRoutes?.();
+    this.unsubscribePipelineRoutes = null;
     this.controlDisclosureCleanups.forEach(cleanup => cleanup());
     this.controlDisclosureCleanups = [];
     this.destroyed = true;
@@ -1067,7 +1081,7 @@ export class MapComponent {
       helpItem(label('underseaCables'), 'infraCablesFull'),
       helpItem(label('pipelines'), 'infraPipelinesFull'),
       helpItem(label('internetOutages'), 'infraOutages'),
-      helpItem(label('aiDataCenters'), 'infraDatacentersFull'),
+      helpItem(label('aiDataCenters'), 'infraDatacenters'),
       helpItem(label('cyberThreats'), 'infraCyberThreats'),
     ])}
         ${helpSection('transport', [
@@ -1172,7 +1186,7 @@ export class MapComponent {
         <div class="map-legend-item"><span class="legend-dot" style="background:#06b6d4"></span>${escapeHtml(t('components.deckgl.layers.startupHubs'))}</div>
         <div class="map-legend-item"><span class="legend-dot" style="background:#f59e0b"></span>${escapeHtml(t('components.deckgl.layers.cloudRegions'))}</div>
         <div class="map-legend-item"><span class="map-legend-icon" style="color:#a855f7">📅</span>${escapeHtml(t('components.deckgl.layers.techEvents'))}</div>
-        <div class="map-legend-item"><span class="map-legend-icon" style="color:#4ecdc4">💾</span>${escapeHtml(t('components.deckgl.layers.aiDataCenters'))}</div>
+        <div class="map-legend-item"><span class="legend-dot" style="background:#8844ff"></span>${escapeHtml(t('components.deckgl.layers.aiDataCenters'))}</div>
       `;
     } else if (SITE_VARIANT === 'happy') {
       html = `
@@ -1588,7 +1602,7 @@ export class MapComponent {
     this.clusterGl.clear(this.clusterGl.COLOR_BUFFER_BIT);
   }
 
-  private renderClusterLayer(_projection: d3.GeoProjection): void {
+  private renderClusterLayer(_projection: GeoProjection): void {
     // WebGL clustering disabled - all layers use HTML markers for visual fidelity
     // (severity colors, emoji icons, magnitude sizing, animations)
     this.wrapper.classList.toggle('cluster-active', false);
@@ -1845,7 +1859,7 @@ export class MapComponent {
 
       // Setup projection for base elements
       const baseProjection = this.getProjection(width, height);
-      const basePath = d3.geoPath().projection(baseProjection);
+      const basePath = geoPath().projection(baseProjection);
 
       // Graticule
       this.renderGraticule(this.baseLayerGroup, basePath);
@@ -1946,7 +1960,7 @@ export class MapComponent {
   }
 
   private renderGrid(
-    group: d3.Selection<SVGGElement, unknown, null, undefined>,
+    group: Selection<SVGGElement, unknown, null, undefined>,
     width: number,
     height: number,
     yStart = 0
@@ -1976,7 +1990,7 @@ export class MapComponent {
       .attr('fill', `url(#${patternId})`);
   }
 
-  private getProjection(width: number, height: number): d3.GeoProjection {
+  private getProjection(width: number, height: number): GeoProjection {
     // Equirectangular with cropped latitude range (72°N to 56°S = 128°)
     // Shows Greenland/Iceland while trimming extreme polar regions
     const LAT_NORTH = 72;  // Includes Greenland (extends to ~83°N but 72 shows most)
@@ -1989,18 +2003,17 @@ export class MapComponent {
     const scaleForHeight = height / (LAT_RANGE * Math.PI / 180);
     const scale = Math.min(scaleForWidth, scaleForHeight);
 
-    return d3
-      .geoEquirectangular()
+    return geoEquirectangular()
       .scale(scale)
       .center([0, LAT_CENTER])
       .translate([width / 2, height / 2]);
   }
 
   private renderGraticule(
-    group: d3.Selection<SVGGElement, unknown, null, undefined>,
-    path: d3.GeoPath
+    group: Selection<SVGGElement, unknown, null, undefined>,
+    path: GeoPath
   ): void {
-    const graticule = d3.geoGraticule();
+    const graticule = geoGraticule();
     group
       .append('path')
       .datum(graticule())
@@ -2012,8 +2025,8 @@ export class MapComponent {
   }
 
   private renderCountries(
-    group: d3.Selection<SVGGElement, unknown, null, undefined>,
-    path: d3.GeoPath
+    group: Selection<SVGGElement, unknown, null, undefined>,
+    path: GeoPath
   ): void {
     if (!this.countryFeatures) return;
 
@@ -2029,13 +2042,12 @@ export class MapComponent {
       .attr('stroke-width', 0.7);
   }
 
-  private renderCables(projection: d3.GeoProjection): void {
+  private renderCables(projection: GeoProjection): void {
     if (!this.dynamicLayerGroup) return;
     const cableGroup = this.dynamicLayerGroup.append('g').attr('class', 'cables');
 
     UNDERSEA_CABLES.forEach((cable) => {
-      const lineGenerator = d3
-        .line<[number, number]>()
+      const lineGenerator = d3Line<[number, number]>()
         .x((d) => projection(d)?.[0] ?? 0)
         .y((d) => projection(d)?.[1] ?? 0);
 
@@ -2072,19 +2084,24 @@ export class MapComponent {
     });
   }
 
-  private renderPipelines(projection: d3.GeoProjection): void {
+  private renderPipelines(projection: GeoProjection): void {
     if (!this.dynamicLayerGroup) return;
     const pipelineGroup = this.dynamicLayerGroup.append('g').attr('class', 'pipelines');
+    if (!this.destroyed) {
+      this.unsubscribePipelineRoutes?.();
+      this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
+    }
 
-    PIPELINES.forEach((pipeline) => {
-      const lineGenerator = d3
-        .line<[number, number]>()
+    // Catalog pipelines follow their GEM route where the route files have one; a multi-line
+    // route draws one path per line.
+    resolveStaticPipelineRoutes(PIPELINES, getCachedPipelineRoutes()).forEach((pipeline) => {
+      const lineGenerator = d3Line<[number, number]>()
         .x((d) => projection(d)?.[0] ?? 0)
         .y((d) => projection(d)?.[1] ?? 0)
-        .curve(d3.curveCardinal.tension(0.5));
+        .curve(curveCardinal.tension(0.5));
 
       const color = PIPELINE_COLORS[pipeline.type] || getCSSColor('--text-dim');
-      const opacity = 0.85;
+      const opacity = pipeline.approximate ? 0.45 : 0.85;
       const dashArray = pipeline.status === 'construction' ? '4,2' : 'none';
 
       const isHighlighted = this.highlightedAssets.pipeline.has(pipeline.id);
@@ -2118,7 +2135,7 @@ export class MapComponent {
     });
   }
 
-  private renderConflicts(projection: d3.GeoProjection): void {
+  private renderConflicts(projection: GeoProjection): void {
     if (!this.dynamicLayerGroup) return;
     const conflictGroup = this.dynamicLayerGroup.append('g').attr('class', 'conflicts');
 
@@ -2150,7 +2167,7 @@ export class MapComponent {
     const useSanctions = this.state.layers.sanctions;
 
     this.baseLayerGroup.selectAll('.country').each(function (datum) {
-      const el = d3.select(this);
+      const el = select(this);
       const id = datum as { id?: number };
       if (!useSanctions) {
         el.attr('fill', defaultFill);
@@ -2173,7 +2190,7 @@ export class MapComponent {
     // readonly so a budget-filtered feed (#7112) can be passed straight in
     // without a defensive copy; the body only reads from it.
     items: readonly T[],
-    projection: d3.GeoProjection,
+    projection: GeoProjection,
     pixelRadius: number,
     getGroupKey?: (item: T) => string
   ): Array<{ items: T[]; center: [number, number]; pos: [number, number] }> {
@@ -2424,7 +2441,7 @@ export class MapComponent {
   }
 
   private planOverlayMarkerBudget(
-    projection: d3.GeoProjection,
+    projection: GeoProjection,
     slices: ReturnType<MapComponent['overlayFeedSlices']>,
   ): void {
     const groups: GlobeMarkerGroup<unknown>[] = [];
@@ -2566,7 +2583,7 @@ export class MapComponent {
    * applyTransform() applies before asking d3 for the geographic coordinate.
    */
   private getOverlayBudgetCentre(
-    projection: d3.GeoProjection,
+    projection: GeoProjection,
     width: number,
     height: number,
   ): LatLng {
@@ -2606,6 +2623,35 @@ export class MapComponent {
       });
     }
     return dot;
+  }
+
+  private createDatacenterMarker(dc: AIDataCenter, pos: [number, number]): HTMLElement {
+    const div = document.createElement('div');
+    const isHighlighted = this.highlightedAssets.datacenter.has(dc.id);
+    div.className = `datacenter-marker ${dc.status}${isHighlighted ? ' asset-highlight asset-highlight-datacenter' : ''}`;
+    div.style.left = `${pos[0]}px`;
+    div.style.top = `${pos[1]}px`;
+    // Overlays sit inside the zoom-scaled wrapper, so the fan-out offset is counter-scaled
+    // like the marker's size and stays the same number of screen pixels at every zoom.
+    const offset = AI_DATA_CENTER_STACK_OFFSETS.get(dc.id);
+    if (offset) div.style.translate = offset.map((px) => `calc(${px}px * var(--marker-scale, 1))`).join(' ');
+
+    // Same power scale as the WebGL map, at its world-zoom band; the wrapper's counter-scale keeps the
+    // circle the same number of screen pixels at every zoom.
+    div.style.setProperty('--dc-size', `${(2 * aiDataCenterDotRadius(dc, SVG_DATACENTER_SIZE_ZOOM)).toFixed(1)}px`);
+    div.setAttribute('aria-label', dc.name);
+
+    div.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rect = this.container.getBoundingClientRect();
+      this.popup.show({
+        type: 'datacenter',
+        data: dc,
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+      });
+    });
+    return div;
   }
 
   private createAILabMarker(site: AIResearchLabSite, pos: [number, number]): HTMLElement {
@@ -2778,7 +2824,7 @@ export class MapComponent {
     };
   }
 
-  private renderOverlays(projection: d3.GeoProjection): void {
+  private renderOverlays(projection: GeoProjection): void {
     this.overlayRenderCount += 1;
     const focusKey = this.captureOverlayFocus();
     setTrustedHtml(this.overlays, trustedHtml('', "legacy direct innerHTML migration"));
@@ -2794,7 +2840,7 @@ export class MapComponent {
     try {
     if (this.state.layers.displacement) {
       const routeLayer = this.dynamicLayerGroup?.select('.overlays-svg');
-      const path = d3.geoPath().projection(projection);
+      const path = geoPath().projection(projection);
       for (const item of [...this.displacementFlows, ...this.internalDisplacement, ...this.displacementEvents]) {
         if (this.isOverlayMarkerCut(item)) continue;
         if (item.route) {
@@ -3371,36 +3417,13 @@ export class MapComponent {
     }
 
     // AI Data Centers (always HTML - icons; RENDERABLE_AI_DATA_CENTERS is the
-    // >=10k-GPU list, shared with the overlay budget plan)
+    // >=10k-accelerator list, shared with the overlay budget plan)
     if (this.state.layers.datacenters) {
       RENDERABLE_AI_DATA_CENTERS.forEach((dc) => {
         if (this.isOverlayMarkerCut(dc)) return;
         const pos = projection([dc.lon, dc.lat]);
         if (!pos) return;
-
-        const div = document.createElement('div');
-        const isHighlighted = this.highlightedAssets.datacenter.has(dc.id);
-        div.className = `datacenter-marker ${dc.status}${isHighlighted ? ' asset-highlight asset-highlight-datacenter' : ''}`;
-        div.style.left = `${pos[0]}px`;
-        div.style.top = `${pos[1]}px`;
-
-        const icon = document.createElement('div');
-        icon.className = 'datacenter-icon';
-        icon.textContent = '🖥️';
-        div.appendChild(icon);
-
-        div.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const rect = this.container.getBoundingClientRect();
-          this.popup.show({
-            type: 'datacenter',
-            data: dc,
-            x: e.clientX - rect.left,
-            y: e.clientY - rect.top,
-          });
-        });
-
-        this.appendOverlay(div);
+        this.appendOverlay(this.createDatacenterMarker(dc, pos));
       });
     }
 
@@ -4427,7 +4450,7 @@ export class MapComponent {
   }
 
   private renderConflictEventMarkers(
-    projection: d3.GeoProjection,
+    projection: GeoProjection,
     conflictEvents: readonly AcledConflictEvent[],
   ): void {
     const visibleEvents = this.keepBudgetedMarkers(conflictEvents);
@@ -4627,7 +4650,7 @@ export class MapComponent {
     });
   }
 
-  private renderWaterways(projection: d3.GeoProjection): void {
+  private renderWaterways(projection: GeoProjection): void {
     STRATEGIC_WATERWAYS.forEach((waterway) => {
       if (this.isOverlayMarkerCut(waterway)) return;
       const pos = projection([waterway.lon, waterway.lat]);
@@ -4658,7 +4681,7 @@ export class MapComponent {
     });
   }
 
-  private renderAisDisruptions(projection: d3.GeoProjection): void {
+  private renderAisDisruptions(projection: GeoProjection): void {
     this.aisDisruptions.forEach((event) => {
       if (this.isOverlayMarkerCut(event)) return;
       const pos = projection([event.lon, event.lat]);
@@ -4694,7 +4717,7 @@ export class MapComponent {
     });
   }
 
-  private renderAisDensity(projection: d3.GeoProjection): void {
+  private renderAisDensity(projection: GeoProjection): void {
     if (!this.dynamicLayerGroup) return;
     const densityGroup = this.dynamicLayerGroup.append('g').attr('class', 'ais-density');
 
@@ -4720,7 +4743,7 @@ export class MapComponent {
     });
   }
 
-  private renderPorts(projection: d3.GeoProjection): void {
+  private renderPorts(projection: GeoProjection): void {
     PORTS.forEach((port) => {
       if (this.isOverlayMarkerCut(port)) return;
       const pos = projection([port.lon, port.lat]);
@@ -4763,7 +4786,7 @@ export class MapComponent {
     this.render();
   }
 
-  private renderAPTMarkers(projection: d3.GeoProjection): void {
+  private renderAPTMarkers(projection: GeoProjection): void {
     this.aptGroups.forEach((apt) => {
       if (this.isOverlayMarkerCut(apt)) return;
       const pos = projection([apt.lon, apt.lat]);
@@ -5601,7 +5624,7 @@ export class MapComponent {
     if (width > 0 && height > 0) this.placeOrbitalMarker(this.getProjection(width, height));
   }
 
-  private renderOrbitalTrack(projection: d3.GeoProjection): void {
+  private renderOrbitalTrack(projection: GeoProjection): void {
     const track = this.orbitalTrack;
     const group = this.dynamicLayerGroup;
     if (!track || !group) return;
@@ -5635,15 +5658,15 @@ export class MapComponent {
 
   /** The map draws one world, so orbital shapes are drawn three times, a world width apart, to show past ±180. */
   private static orbitalWorldCopies(
-    layer: d3.Selection<SVGGElement, unknown, null, undefined>,
-    projection: d3.GeoProjection,
-  ): Array<d3.Selection<SVGGElement, unknown, null, undefined>> {
+    layer: Selection<SVGGElement, unknown, null, undefined>,
+    projection: GeoProjection,
+  ): Array<Selection<SVGGElement, unknown, null, undefined>> {
     const world = MapComponent.orbitalWorldWidth(projection);
     return [0, -1, 1].map((turn) => layer.append('g').attr('class', 'orbital-world').attr('data-turn', turn)
       .attr('transform', turn ? `translate(${turn * world},0)` : null));
   }
 
-  private static orbitalWorldWidth(projection: d3.GeoProjection): number {
+  private static orbitalWorldWidth(projection: GeoProjection): number {
     return (projection([180, 0])?.[0] ?? 0) - (projection([-180, 0])?.[0] ?? 0);
   }
 
@@ -5655,18 +5678,18 @@ export class MapComponent {
   }
 
   /** Projects a longitude past ±180 a world width over, since the projection wraps it back into -180..180. */
-  private static orbitalProject(projection: d3.GeoProjection, [lon, lat]: [number, number]): [number, number] | null {
+  private static orbitalProject(projection: GeoProjection, [lon, lat]: [number, number]): [number, number] | null {
     const turns = Math.round(lon / 360);
     const xy = projection([lon - 360 * turns, lat]);
     return xy && turns ? [xy[0] + turns * MapComponent.orbitalWorldWidth(projection), xy[1]] : xy;
   }
 
-  private static orbitalPathData(projection: d3.GeoProjection, positions: Array<[number, number]>, close: boolean): string {
+  private static orbitalPathData(projection: GeoProjection, positions: Array<[number, number]>, close: boolean): string {
     const projected = positions.map((position) => MapComponent.orbitalProject(projection, position)).filter((xy): xy is [number, number] => xy !== null);
     return projected.length < 2 ? '' : `M${projected.map(([x, y]) => `${x},${y}`).join('L')}${close ? 'Z' : ''}`;
   }
 
-  private renderOrbitalTarget(projection: d3.GeoProjection): void {
+  private renderOrbitalTarget(projection: GeoProjection): void {
     const target = this.orbitalTarget;
     const xy = target ? projection([target.lon, target.lat]) : null;
     if (!xy || !this.dynamicLayerGroup) return;
@@ -5703,10 +5726,10 @@ export class MapComponent {
   }
 
   private static drawOrbitalLabel(
-    reticle: d3.Selection<SVGGElement, unknown, null, undefined>,
+    reticle: Selection<SVGGElement, unknown, null, undefined>,
     lines: string[],
     side: OrbitalLabelSide,
-  ): d3.Selection<SVGGElement, unknown, null, undefined> {
+  ): Selection<SVGGElement, unknown, null, undefined> {
     const width = 10 + 7 * Math.max(...lines.map((line) => line.length));
     const x = side === 'left' ? -20 - width : side === 'below' ? -width / 2 : 20;
     const label = reticle.append('g');
@@ -5733,7 +5756,7 @@ export class MapComponent {
     }, []));
   }
 
-  private placeOrbitalMarker(projection: d3.GeoProjection): void {
+  private placeOrbitalMarker(projection: GeoProjection): void {
     const track = this.orbitalTrack;
     if (!track || !this.orbitalMarkerNodes[0]?.isConnected) return;
     const aroundLon = this.orbitalAroundLon(track);

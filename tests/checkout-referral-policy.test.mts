@@ -121,6 +121,7 @@ const stubSources: Record<string, string> = {
     export const getClerkHydrationError = () => null;
   `,
   './analytics': `
+    export const trackCheckoutHandoff = () => {};
     export const trackCheckoutStart = () => {};
     export const trackCheckoutUnavailable = () => {};
     export const trackCheckoutEntitlementTimeout = () => {};

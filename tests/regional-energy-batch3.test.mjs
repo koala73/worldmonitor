@@ -10,7 +10,7 @@ import feeds from '../scripts/shared/regional-energy-feeds.json' with { type: 'j
 import {
   QATARENERGY_PDF_URL, parseQatarFuel,
   ERB_INDEX_URL, discoverErbBuildUps, parseErbBuildUp,
-  npaMediaUrl, discoverNpaWorkbook, parseNpaExPumpRows, parseNpaIndicatorRows,
+  NPA_DOCUMENTS_URL, NPA_INDUSTRY_DATA_URL, discoverNpaWorkbook, parseNpaExPumpRows, parseNpaPriceFloors,
   SONABHY_PAGE_URL, discoverSonabhyState, discoverSonabhyApi, parseSonabhyTariffs,
   ZERA_HOME_URL, parseZeraPrices,
   DOE_NCR_PAGE_URL, discoverDoeNcrPdfs, parseDoeNcrPrices,
@@ -177,31 +177,47 @@ describe('Zambia ERB pump price build-up', () => {
   });
 });
 
-describe('Ghana NPA ex-pump prices and price indicators', () => {
+describe('Ghana NPA ex-pump prices', () => {
   it('tolerates the publication gaps NPA has actually shown', () => {
-    // From npa.gov.gh/wp-json/wp/v2/media, read 2026-11-03: the workbook
-    // as of 2026-08-12 was the newest until 2026-09-24, and the one as of
-    // 2026-10-16 was still the newest on 2026-11-03. A threshold that alarms
+    // From the old npa.gov.gh/wp-json/wp/v2/media index, read 2026-11-03: the
+    // workbook as of 2026-08-12 was the newest until 2026-09-24, and the one as
+    // of 2026-10-16 was still the newest on 2026-11-03. A threshold that alarms
     // inside those gaps reports NPA's cadence, not a broken seeder.
     const longestObservedGapMin = (Date.parse('2026-09-24') - Date.parse('2026-08-12')) / 60_000;
     assert.ok(feed('npa').maxContentAgeMin > longestObservedGapMin,
       `maxContentAgeMin ${feed('npa').maxContentAgeMin} must exceed the observed ${longestObservedGapMin}-minute gap`);
   });
 
-  it('picks the newest "as of" workbook of each kind', () => {
-    const listing = discoverNpaWorkbook(json('npa-media-expump.json'), 'expump');
-    assert.equal(listing.day, '2026-10-16');
-    assert.equal(listing.url, 'https://npa.gov.gh/wp-content/uploads/2026/10/Ex-Pump-Prices-of-OMCs-and-LPGMCs-as-of-16th-October-2026.xlsx');
-    const indicators = discoverNpaWorkbook(json('npa-media-indicators.json'), 'indicators');
-    assert.equal(indicators.day, '2026-10-20');
-    // A re-upload of an older day never outranks the newest day.
-    const media = json('npa-media-indicators.json');
-    const reupload = { ...media[1], date_gmt: '2026-12-01T00:00:00', title: { rendered: 'Petroleum Price Indicators (As of 19th October, 2026)(1)' } };
-    assert.equal(discoverNpaWorkbook([reupload, ...media], 'indicators').day, '2026-10-20');
-    assert.throws(() => discoverNpaWorkbook(media.map(m => ({ ...m, mime_type: 'application/pdf' })), 'indicators'), /Missing NPA indicators workbook/);
+  it('asks the documents portal for ex-pump workbooks, newest uploads first', () => {
+    const url = new URL(NPA_DOCUMENTS_URL);
+    assert.equal(url.origin + url.pathname, 'https://npa.gov.gh/api/industry-data/documents');
+    assert.equal(url.searchParams.get('category'), 'Ex-Pump Prices');
+    assert.equal(url.searchParams.get('fileType'), 'xlsx');
+    assert.ok(Number(url.searchParams.get('pageSize')) >= 20);
   });
 
-  it('reads the listing summary rows and the FOB indicators in effect', () => {
+  it('picks the newest "as of" workbook from the documents portal', () => {
+    // npa-documents-expump.json: the portal's first page on 2026-12-19. Its
+    // order is upload order, so "as of" days are not sorted.
+    const docs = json('npa-documents-expump.json');
+    const listing = discoverNpaWorkbook(docs);
+    assert.equal(listing.day, '2026-09-28');
+    assert.equal(listing.url, 'https://npa.gov.gh/api/file/files/e5e2be53-4925-4ed8-8672-37715bab1038?r=1');
+    // A later re-upload of an older day never outranks the newest day.
+    const reupload = { ...docs.documents[2], title: 'Ex Pump Prices of OMCs and LPGMCs as of 24th September 2026 revised', publishedAt: '2026-12-01T00:00:00.000Z' };
+    assert.equal(discoverNpaWorkbook({ documents: [reupload, ...docs.documents] }).day, '2026-09-28');
+    // A re-upload of the newest day wins over the first upload of that day.
+    const fix = { ...docs.documents[0], fileUrl: '/api/file/files/fixed?r=1', publishedAt: '2026-12-01T00:00:00.000Z' };
+    assert.equal(discoverNpaWorkbook({ documents: [fix, ...docs.documents] }).url, 'https://npa.gov.gh/api/file/files/fixed?r=1');
+    // Computation templates share the category and are not listings.
+    const template = { ...docs.documents[0], title: 'Ex Pump Prices Computation Template Effective 16th December 2026' };
+    assert.equal(discoverNpaWorkbook({ documents: [template, ...docs.documents] }).day, '2026-09-28');
+    assert.throws(() => discoverNpaWorkbook({ documents: docs.documents.map(d => ({ ...d, mimeType: 'application/pdf' })) }), /Missing NPA ex-pump workbook/);
+    assert.throws(() => discoverNpaWorkbook({ documents: [{ ...docs.documents[0], fileUrl: 'https://evil.example/x.xlsx' }] }), /Unapproved|Missing NPA/);
+    assert.throws(() => discoverNpaWorkbook({ success: false }), /Invalid NPA documents index/);
+  });
+
+  it('reads the listing summary rows', () => {
     const listing = parseNpaExPumpRows(sheetRows('npa-expump-2026-10-16.json'));
     assertUnique(listing);
     assert.equal(listing.length, 6 * 3);
@@ -216,48 +232,221 @@ describe('Ghana NPA ex-pump prices and price indicators', () => {
     assert.throws(() => parseNpaExPumpRows(rows.filter(row => !/^Average/.test(String(row[2])))), /Missing NPA price summary rows/);
     assert.throws(() => parseNpaExPumpRows(rows.filter(row => !Number.isInteger(row[1]) || row[1] <= 10)), /listing is incomplete/);
     assert.throws(() => parseNpaExPumpRows(rows.map(row => row.map(v => (v === 'DIESEL (GHS/Lt)' ? 'DIESEL (GHS/gal)' : v)))), /Changed NPA ex-pump header/);
-
-    const indicators = parseNpaIndicatorRows(sheetRows('npa-indicators-2026-10-20.json'));
-    assertUnique(indicators);
-    assert.equal(indicators.length, 6);
-    // The PBU in effect from 16 October, not the estimate for 1 November.
-    assert.equal(value(indicators, 'fuel.fob_price', '2026-10-16', 'Crude Oil'), 126.73);
-    assert.equal(value(indicators, 'fuel.fob_price', '2026-10-16', 'Diesel'), 1414.78);
-    assert.equal(indicators.find(p => p.area === 'Crude Oil').unit, 'USD/bbl');
-    assert.ok(!indicators.some(p => /FX|USD\/GHS/.test(p.area)));
-    assert.throws(() => parseNpaIndicatorRows(sheetRows('npa-indicators-2026-10-20.json').filter(row => row[1] !== 'LPG (USD/MT)')), /Missing NPA indicator rows/);
   });
 
   // The 15 October sheet: same layout, an earlier title and a different diesel average.
   const older = () => ['Ex-Pump Prices 15th Oct 2026', sheetRows('npa-expump-2026-10-16.json').map(row => row.map(v => (
     v === 'EX-PUMP PRICES OF OMCs/LPGMCs AS OF 16th October 2026' ? 'EX-PUMP PRICES OF OMCs/LPGMCs AS OF 15th October 2026' : v === 18.403636046511632 ? 18.25 : v))) ];
+  // A portal entry shaped like the captured ones, for a given "as of" day.
+  const entry = (title, fileId) => ({ ...json('npa-documents-expump.json').documents[0], title, fileUrl: `/api/file/files/${fileId}?r=1`, publishedAt: '2026-10-17T09:00:00.000Z' });
+  const listingUrl = 'https://npa.gov.gh/api/file/files/oct16?r=1';
+  const index = (...docs) => ({ ...json('npa-documents-expump.json'), documents: [...docs, ...json('npa-documents-expump.json').documents] });
+  // Production held this on 2026-12-19: retail prices as of 16 October and the
+  // FOB indicators of 1 November that the old site still published.
+  const saved = {
+    dataUrls: ['https://npa.gov.gh/wp-content/uploads/2026/10/Ex-Pump-Prices-of-OMCs-and-LPGMCs-as-of-16th-October-2026.xlsx'],
+    observations: [
+      { metric: 'fuel.retail_price', period: '2026-10-16', value: 18.4036, unit: 'GHS/l', area: 'Diesel; average of OMCs' },
+      { metric: 'fuel.fob_price', period: '2026-11-01', value: 1464.8409, unit: 'USD/MT', area: 'Diesel' },
+    ],
+  };
+  const industryPage = fixture('npa-industry-data.html');
+  const floors = (data) => data.observations.filter(p => p.metric === 'fuel.price_floor');
 
-  it('streams the newest listing sheet and loads the indicator sheet by name', async () => {
-    const listingUrl = 'https://npa.gov.gh/wp-content/uploads/2026/10/Ex-Pump-Prices-of-OMCs-and-LPGMCs-as-of-16th-October-2026.xlsx';
-    const indicatorsUrl = 'https://npa.gov.gh/wp-content/uploads/2026/10/Petroleum-Price-Indicators-As-of-20th-October-2026.xlsx';
+  it('reads the price floors of every period the page carries', () => {
+    const { points, current } = parseNpaPriceFloors(industryPage, Date.parse('2026-12-20T09:00:00Z'));
+    assert.equal(current, true);
+    assertUnique(points);
+    assert.equal(points.length, 4 * 5);
+    assert.deepEqual([...new Set(points.map(p => p.metric))], ['fuel.price_floor'], 'a floor is never published as a pump price');
+    const d = '2026-12-16';
+    assert.equal(value(points, 'fuel.price_floor', d, 'Regular Petrol RON 91'), 12.44);
+    assert.equal(value(points, 'fuel.price_floor', d, 'Diesel'), 15.97);
+    assert.equal(value(points, 'fuel.price_floor', d, 'Kerosene'), 13.37);
+    assert.equal(value(points, 'fuel.price_floor', d, 'MGO Local'), 15.08);
+    assert.equal(value(points, 'fuel.price_floor', '2026-09-16', 'Diesel'), 16.77);
+    // The site heads every card "GH₵/Litre". NPA's signed notices give the
+    // unit as "GHS/Lt or Kg", and Ghana prices LPG by the kilogram.
+    assert.equal(points.find(p => p.area === 'LPG').unit, 'GHS/kg');
+    assert.equal(points.find(p => p.area === 'Diesel').unit, 'GHS/l');
+    // A window posted ahead waits for its first day.
+    const before = parseNpaPriceFloors(industryPage, Date.parse('2026-12-15T23:00:00Z'));
+    assert.equal(before.current, false, 'the September window ended and the next has not begun');
+    assert.equal(before.points.map(p => p.period).sort().at(-1), '2026-09-16');
+  });
+
+  it('refuses price floors whose shape changed', () => {
+    const now = Date.parse('2026-12-20T09:00:00Z');
+    const edit = (from, to) => { assert.ok(industryPage.includes(from), from); return industryPage.replace(from, to); };
+    assert.throws(() => parseNpaPriceFloors('<html></html>', now), /Missing NPA price floors/);
+    assert.throws(() => parseNpaPriceFloors(edit('\\"code\\":\\"AGO\\"', '\\"code\\":\\"NEW\\"'), now), /Changed NPA price floor product/);
+    assert.throws(() => parseNpaPriceFloors(edit('GH₵/Litre', 'GH₵/Gallon'), now), /Changed NPA price floor unit/);
+    assert.throws(() => parseNpaPriceFloors(edit('\\"floorPrice\\":15.97', '\\"floorPrice\\":1597'), now), /Implausible/);
+    assert.throws(() => parseNpaPriceFloors(edit('\\"floorPrice\\":15.97', '\\"floorPrice\\":null'), now), /Implausible|Invalid/);
+    assert.throws(() => parseNpaPriceFloors(industryPage, Date.parse('2026-01-01T00:00:00Z')), /Missing NPA price floors/);
+    assert.throws(() => parseNpaPriceFloors(edit('2026-12-31T23:59:59.999Z', 'soon'), now), /Changed NPA price floor window/);
+    // A half-entered window must not replace a complete one.
+    const partial = industryPage.replace(/\{\\"id\\":\\"[^"]*\\",\\"code\\":\\"LPG\\".*?\},/, '');
+    assert.notEqual(partial, industryPage);
+    assert.throws(() => parseNpaPriceFloors(partial, now), /Incomplete NPA price floor window/);
+  });
+
+  it('does not treat an expired window as current', async () => {
+    const lastMoment = Date.parse('2026-12-31T23:59:59.999Z');
+    assert.equal(parseNpaPriceFloors(industryPage, lastMoment).current, true);
+    assert.equal(parseNpaPriceFloors(industryPage, lastMoment + 1).current, false);
+    const nowMs = Date.parse('2027-01-02T09:00:00Z');
+    const routes = { [NPA_INDUSTRY_DATA_URL]: industryPage, [listingUrl]: await workbook(captured('npa-expump-2026-10-16.json')) };
+    // Nothing on the site is newer than the saved prices: fail, and keep the saved snapshot.
+    const old = server({ ...routes, [NPA_DOCUMENTS_URL]: json('npa-documents-expump.json') });
+    await assert.rejects(fetchRegionalEnergyFeed('npa', { fetchFn: old.fetchFn, nowMs, readSnapshot: async () => saved }), /no price floor in effect/);
+    // A usable listing still publishes, with the old floors as history.
+    const usable = server({ ...routes, [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')) });
+    assert.equal(floors(await fetchRegionalEnergyFeed('npa', { fetchFn: usable.fetchFn, nowMs, readSnapshot: async () => saved })).length, 4 * 5);
+    // The country page calls a floor out of date soon after its window, not after the feed's 45 days.
+    const budgetMs = feed('npa').seriesMaxContentAgeMin['fuel.price_floor'] * 60_000;
+    const started = Date.parse('2026-12-16T00:00:00Z');
+    assert.ok(started + budgetMs > lastMoment, 'recent through the longest window');
+    assert.ok(started + budgetMs < lastMoment + 5 * 86_400_000);
+  });
+
+
+  it('streams the newest listing sheet and publishes ex-pump prices beside the floors', async () => {
     const { fetchFn, calls } = server({
-      [npaMediaUrl('Ex-Pump Prices of OMCs')]: json('npa-media-expump.json'),
-      [npaMediaUrl('Petroleum Price Indicators')]: json('npa-media-indicators.json'),
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
       // The real workbook keeps one sheet per day, newest first; the older day here has different prices.
+      [NPA_INDUSTRY_DATA_URL]: industryPage,
       [listingUrl]: await workbook(captured('npa-expump-2026-10-16.json'), older()),
-      [indicatorsUrl]: await workbook(captured('npa-indicators-2026-10-20.json')),
     });
-    const data = await fetchRegionalEnergyFeed('npa', { fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z') });
-    assert.equal(calls.length, 4);
+    const data = await fetchRegionalEnergyFeed('npa', { fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => saved });
+    assert.equal(calls.length, 3);
+    assert.equal(data.dataUrl, listingUrl);
     assert.equal(data.observations.find(p => p.area === 'Diesel; average of OMCs').value, 18.4036, 'the newest sheet, not the older one');
-    assert.equal(data.observations.length, 18 + 6);
-    // The listing day and the PBU's effective day both fall on 16 October.
+    assert.equal(floors(data).length, 3 * 5);
+    const retail = data.observations.filter(p => p.metric.startsWith('fuel.retail_price'));
+    assert.equal(retail.length, 18);
+    assert.equal(data.observations.length, 18 + 3 * 5);
     assert.equal(data.observedAt, '2026-10-16T00:00:00.000Z');
-    assert.equal(data.observations.find(p => p.metric === 'fuel.fob_price' && p.area === 'Petrol').period, '2026-10-16');
 
     // A workbook whose first sheet is an older day than its upload is named for is refused.
     const stale = server({
-      [npaMediaUrl('Ex-Pump Prices of OMCs')]: json('npa-media-expump.json'),
-      [npaMediaUrl('Petroleum Price Indicators')]: json('npa-media-indicators.json'),
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
+      [NPA_INDUSTRY_DATA_URL]: industryPage,
       [listingUrl]: await workbook(older(), captured('npa-expump-2026-10-16.json')),
-      [indicatorsUrl]: await workbook(captured('npa-indicators-2026-10-20.json')),
     });
-    await assert.rejects(fetchRegionalEnergyFeed('npa', { fetchFn: stale.fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z') }), /does not match its upload day/);
+    await assert.rejects(fetchRegionalEnergyFeed('npa', { fetchFn: stale.fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => null }), /does not match its upload day/);
+  });
+
+  it('publishes a usable listing when the price floors cannot be read', async () => {
+    const routes = {
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
+      [listingUrl]: await workbook(captured('npa-expump-2026-10-16.json')),
+    };
+    const changed = server({ ...routes, [NPA_INDUSTRY_DATA_URL]: '<html></html>' }).fetchFn;
+    const down = async (url, init) => {
+      if (String(url) === NPA_INDUSTRY_DATA_URL) throw new Error('industry-data is down');
+      return changed(url, init);
+    };
+    for (const fetchFn of [changed, down]) {
+      const data = await fetchRegionalEnergyFeed('npa', { fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => saved });
+      assert.equal(data.observations.length, 18);
+      assert.equal(floors(data).length, 0);
+      assert.equal(data.observedAt, '2026-10-16T00:00:00.000Z');
+    }
+  });
+
+  it('does not make a usable listing wait for the price floors', async () => {
+    const { fetchFn } = server({
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
+      [NPA_INDUSTRY_DATA_URL]: industryPage,
+      [listingUrl]: await workbook(captured('npa-expump-2026-10-16.json')),
+    });
+    let listingRequested;
+    const requested = new Promise(resolve => { listingRequested = resolve; });
+    // The floors page answers only once the workbook has been asked for.
+    const slowFloors = async (url, init) => {
+      if (String(url) === listingUrl) listingRequested();
+      if (String(url) === NPA_INDUSTRY_DATA_URL) {
+        const timer = new Promise((_, reject) => { setTimeout(() => reject(new Error('floors read first')), 500).unref(); });
+        await Promise.race([requested, timer]);
+      }
+      return fetchFn(url, init);
+    };
+    const data = await fetchRegionalEnergyFeed('npa', { fetchFn: slowFloors, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => saved });
+    assert.equal(floors(data).length, 3 * 5);
+    assert.equal(data.dataUrl, listingUrl);
+  });
+
+  it('publishes a usable listing when the floors page never finishes', async (t) => {
+    const { fetchFn } = server({
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
+      [listingUrl]: await workbook(captured('npa-expump-2026-10-16.json')),
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const hung = (url, init) => (String(url) === NPA_INDUSTRY_DATA_URL ? new Promise(() => {}) : fetchFn(url, init));
+    let data;
+    fetchRegionalEnergyFeed('npa', { fetchFn: hung, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => saved }).then(d => { data = d; });
+    for (let i = 0; i < 500 && !data; i++) {
+      t.mock.timers.tick(1000);
+      await new Promise(resolve => { setImmediate(resolve); });
+    }
+    assert.equal(data?.observations.length, 18);
+    assert.equal(data.dataUrl, listingUrl);
+  });
+
+  it('keeps the workbook as the main link when the floors page redirects and finishes last', async () => {
+    const moved = `${NPA_INDUSTRY_DATA_URL}/`;
+    const { fetchFn } = server({
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
+      [moved]: industryPage,
+      [listingUrl]: await workbook(captured('npa-expump-2026-10-16.json')),
+    });
+    const redirecting = async (url, init) => {
+      if (String(url) !== NPA_INDUSTRY_DATA_URL) return fetchFn(url, init);
+      await new Promise(resolve => { setTimeout(resolve, 100); });
+      return new Response(null, { status: 307, headers: { location: moved } });
+    };
+    const data = await fetchRegionalEnergyFeed('npa', { fetchFn: redirecting, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => saved });
+    assert.equal(floors(data).length, 3 * 5);
+    assert.equal(data.dataUrl, listingUrl);
+    assert.ok(data.dataUrls.includes(moved), 'the floors page stays cited');
+  });
+
+  it('never replaces newer saved prices with an older listing', async () => {
+    // The portal's newest listing (15 October here; 28 September in
+    // production) is older than the 16 October prices already saved.
+    const nowMs = Date.parse('2026-12-20T09:00:00Z');
+    const { fetchFn, calls } = server({ [NPA_DOCUMENTS_URL]: json('npa-documents-expump.json'), [NPA_INDUSTRY_DATA_URL]: industryPage });
+    const kept = await fetchRegionalEnergyFeed('npa', { fetchFn, nowMs, readSnapshot: async () => saved });
+    assert.equal(calls.length, 2, 'the older workbook is not downloaded');
+    assert.deepEqual(kept.observations.filter(p => p.metric !== 'fuel.price_floor'), saved.observations, 'saved prices keep their own dates');
+    assert.equal(floors(kept).length, 4 * 5);
+    assert.deepEqual(kept.dataUrls, [...saved.dataUrls, NPA_DOCUMENTS_URL, NPA_INDUSTRY_DATA_URL], 'the file behind the kept prices stays cited');
+    assert.equal(regionalEnergyContentMeta(kept, nowMs).newestItemAt, Date.parse('2026-12-16T00:00:00Z'));
+    // The next run reads that snapshot back: saved floors come from the page again, not twice.
+    const again = server({ [NPA_DOCUMENTS_URL]: json('npa-documents-expump.json'), [NPA_INDUSTRY_DATA_URL]: industryPage.replace('15.97', '15.99') });
+    const next = await fetchRegionalEnergyFeed('npa', { fetchFn: again.fetchFn, nowMs, readSnapshot: async () => kept });
+    assert.equal(next.observations.length, kept.observations.length);
+    assert.deepEqual(next.dataUrls, kept.dataUrls, 'repeat runs add no duplicate links');
+    assert.equal(value(next.observations, 'fuel.price_floor', '2026-12-16', 'Diesel'), 15.99);
+    // Without floors there is nothing new to publish, so the run fails and the saved snapshot stays.
+    const noFloors = server({ [NPA_DOCUMENTS_URL]: json('npa-documents-expump.json'), [NPA_INDUSTRY_DATA_URL]: '<html></html>' });
+    await assert.rejects(fetchRegionalEnergyFeed('npa', { fetchFn: noFloors.fetchFn, nowMs, readSnapshot: async () => saved }), /Missing NPA price floors/);
+    // With nothing saved the same listing publishes.
+    const empty = server({
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 15th October 2026', 'oct15')),
+      [NPA_INDUSTRY_DATA_URL]: industryPage,
+      'https://npa.gov.gh/api/file/files/oct15?r=1': await workbook(older()),
+    });
+    const data = await fetchRegionalEnergyFeed('npa', { fetchFn: empty.fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => null });
+    assert.equal(data.observedAt, '2026-10-15T00:00:00.000Z');
+    // A failed snapshot read is not treated as an empty one.
+    const failing = server({
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 15th October 2026', 'oct15')),
+      [NPA_INDUSTRY_DATA_URL]: industryPage,
+      'https://npa.gov.gh/api/file/files/oct15?r=1': await workbook(older()),
+    });
+    await assert.rejects(fetchRegionalEnergyFeed('npa', { fetchFn: failing.fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => { throw new Error('Redis snapshot read failed: HTTP 503'); } }), /HTTP 503/);
   });
 });
 
@@ -304,6 +493,14 @@ describe('Zimbabwe ZERA energy prices', () => {
       assert.notEqual(withAttribute, html);
       assert.deepEqual(parseZeraPrices(withAttribute), parseZeraPrices(quoted), 'an attribute after the class');
     }
+  });
+
+  it('accepts lowercase "As of:" date labels as served on 2026-12-11', () => {
+    const html = fixture('zera-home.html').replace(/As Of: 09-10-2026/g, 'As of: 11-12-2026');
+    const points = parseZeraPrices(html);
+    assertUnique(points);
+    assert.equal(points.length, 8);
+    assert.ok(points.every(p => p.period === '2026-12-11'));
   });
 
   it('reads the USD and ZWG price of each product from the homepage widget', async () => {
@@ -494,7 +691,7 @@ describe('fuel-price panel rows from batch 3 feeds', () => {
     const entries = regionalFuelEntries({
       qatarenergy: { sourceId: 'qatarenergy', observations: parseQatarFuel(json('qatarenergy-items.json')) },
       erb: { sourceId: 'erb', observations: parseErbBuildUp(json('erb-items-2026-11.json'), '2026-11-01') },
-      npa: { sourceId: 'npa', observations: parseNpaExPumpRows(sheetRows('npa-expump-2026-10-16.json')) },
+      npa: { sourceId: 'npa', observations: [...parseNpaPriceFloors(fixture('npa-industry-data.html'), Date.parse('2026-12-20T09:00:00Z')).points, ...parseNpaExPumpRows(sheetRows('npa-expump-2026-10-16.json'))] },
       sonabhy: { sourceId: 'sonabhy', observations: parseSonabhyTariffs(json('sonabhy-tarifs.json')) },
       zera: { sourceId: 'zera', observations: parseZeraPrices(fixture('zera-home.html')) },
       doe: { sourceId: 'doe', observations: parseDoeNcrPrices(json('doe-ncr-items-2026-10-27.json')) },

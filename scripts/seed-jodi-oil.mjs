@@ -656,7 +656,7 @@ export function mergeSourceRows(
  * `lookbackYear`.
  */
 export function jodiSourceYears(now = new Date()) {
-  const currentYear = now.getFullYear();
+  const currentYear = now.getUTCFullYear();
   return {
     currentYear,
     priorYear: currentYear - 1,

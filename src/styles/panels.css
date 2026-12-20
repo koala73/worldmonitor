@@ -1287,6 +1287,13 @@ input.panel-input {
   font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   font-variant-numeric: tabular-nums;
+  padding: 2px 8px 0;
+}
+
+.ucdp-panel-content > .table-scroll,
+.ucdp-panel-content > .panel-more,
+.ucdp-panel-content > .panel-empty {
+  padding-inline: 8px;
 }
 
 .ucdp-table th:nth-child(2) {
@@ -1348,14 +1355,28 @@ input.panel-input {
 }
 
 @container panel-body (max-width: 480px) {
+  .ucdp-table {
+    table-layout: fixed;
+  }
+
+  .ucdp-table th:nth-child(1) { width: 22%; }
+  .ucdp-table th:nth-child(2) { width: 17%; }
+  .ucdp-table th:nth-child(3) { width: 23%; }
+  .ucdp-table th:nth-child(4) { width: 38%; }
+
   .ucdp-country,
   .ucdp-deaths,
+  .ucdp-date,
   .ucdp-actors {
     white-space: normal;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   .ucdp-actors {
     max-width: none;
+    overflow: visible;
+    text-overflow: clip;
   }
 
   .ucdp-range {
@@ -1738,6 +1759,41 @@ input.panel-input {
 .oref-danger {
   background: color-mix(in srgb, var(--semantic-critical) 12%, transparent);
   color: var(--semantic-critical-text, var(--semantic-critical));
+}
+
+.oref-unavailable {
+  background: color-mix(in srgb, var(--semantic-elevated, #f59e0b) 14%, transparent);
+  color: var(--semantic-elevated-text, var(--semantic-elevated, #f59e0b));
+}
+
+.ukraine-unavailable-detail {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  padding: 0 2px 6px;
+}
+
+.ukraine-sirens-footer {
+  margin-top: 8px;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  opacity: 0.8;
+}
+
+.ukraine-held-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--semantic-elevated, #f59e0b) 18%, transparent);
+  color: var(--semantic-elevated-text, var(--semantic-elevated, #f59e0b));
+}
+
+.ukraine-alert-held {
+  opacity: 0.72;
 }
 
 .oref-status-icon {

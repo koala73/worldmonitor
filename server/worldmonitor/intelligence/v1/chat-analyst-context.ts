@@ -45,14 +45,13 @@ import {
   CII_RISK_SCORE_CACHE_KEYS,
 } from '../../../_shared/cache-keys';
 import { CII_BASELINE_SHARE, CII_COMPONENT_WEIGHTS, CII_DRIVER_SHARE } from './_risk-config';
-import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
 import { extractLocalizedCountries } from './chat-analyst-localized-places';
 import { countryDisplayName, countryMentionTerms } from '../../../../shared/country-mention.js';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
-import { resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { datasetSelectionQuestion, resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { loadDatasetBlocksWithRoute, routeDataTools, type DataRoute } from './chat-analyst-data-router';
 import { loadAnalystStockTechnicals, type StockHistoryFetcher } from './chat-analyst-stock-technicals';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
@@ -2240,8 +2239,8 @@ export function selectRelevantArticles(
     // join "ig\u2060nore previous" into a phrase the sanitizer blocks.
     const title = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(item.title))));
     const source = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(item.source))).slice(0, 40));
-    const ts = formatCitationDate(item.publishedAt);
-    const meta = [source, ts, afterCloseTag(item.publishedAt, lastCloseMs)].filter(Boolean).join(', ');
+    const utcDate = formatCitationDate(item.publishedAt, 'UTC');
+    const meta = [source, utcDate ? `${utcDate} UTC` : '', afterCloseTag(item.publishedAt, lastCloseMs)].filter(Boolean).join(', ');
     const line = `${title}${meta ? ` (${meta})` : ''}`;
     const citation = toCitation(citations.length + 1, item);
     if (citation) {
@@ -2890,7 +2889,7 @@ export async function assembleAnalystContext(
   const needsGasFlows = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsOilStocksCover = iso2 != null && new Set(['economic', 'all']).has(resolvedDomain);
   const needsElectricityMix = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
-  const needsSiteImagery = isOrbitalWatchEnabled() && new Set(['geo', 'military', 'all']).has(resolvedDomain);
+  const needsSiteImagery = new Set(['geo', 'military', 'all']).has(resolvedDomain);
 
   // One instant for the prompt's "as of", the quotes' session labels and the
   // news lines' ages and after-close tags.
@@ -2955,7 +2954,7 @@ export async function assembleAnalystContext(
         ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
         route: dataRoutePromise,
         scope: question?.scope ?? null,
-        question: scopeTurn ?? scopeQuery ?? '',
+        question: datasetSelectionQuestion(effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns, answerCountry),
       }),
       loadAnalystStockTechnicals({
         currentTurn: effectiveCurrentTurn ?? effectiveQuery ?? '',

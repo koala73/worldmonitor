@@ -564,6 +564,33 @@ describe("enforceEntitlement flag on the relay-path mutations", () => {
       enforceEntitlement: true,
     });
   });
+
+  test("setDigestSettingsForUser (flagged) denies switching an unscoped trial digest rule to realtime without countries", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert("digestTrials", {
+        userId: USER.subject,
+        startedAt: now,
+        endsAt: now + 7 * 86_400_000,
+        source: "settings",
+      });
+    });
+    await t.mutation(internal.alertRules.setNotificationConfigForUser, {
+      userId: USER.subject,
+      variant: VARIANT,
+      digestMode: "daily",
+      channels: ["email"],
+    });
+    await expect(
+      t.mutation(internal.alertRules.setDigestSettingsForUser, {
+        userId: USER.subject,
+        variant: VARIANT,
+        digestMode: "realtime",
+        enforceEntitlement: true,
+      }),
+    ).rejects.toThrow(/ALERT_COUNTRY_SCOPE_REQUIRED/);
+  });
 });
 
 // ---------------------------------------------------------------------------

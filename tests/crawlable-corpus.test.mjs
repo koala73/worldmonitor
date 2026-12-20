@@ -109,6 +109,7 @@ import {
 import { buildSitemapEntries } from '../scripts/build-sitemap.mjs';
 import { MAX_REFERENCE_MONTH_AGE_DAYS } from '../scripts/active-wars.mjs';
 import { answerFact } from '../scripts/answer-facts.mjs';
+import { FIRST_TOUCH_SCRIPT_TAG } from '../scripts/first-touch-script.mjs';
 import { FREE_ACCOUNT_CALLS_PER_DAY } from '../api/mcp/upgrade-constants.ts';
 import { buildLlmsFullText } from '../scripts/build-llms-full.mjs';
 import { CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE, chokepointAnswerHead, replaceChokepointAnswerHead } from '../scripts/crawlable-chokepoint-live.mjs';
@@ -579,6 +580,7 @@ describe('sources catalog provider names', () => {
     assert.equal(sourceProviderDisplayName('airlinegeeks.com', ['airlinegeeks.com']), 'AirlineGeeks');
     assert.equal(sourceProviderDisplayName('feeds.arstechnica.com', ['feeds.arstechnica.com']), 'Ars Technica');
     assert.equal(sourceProviderDisplayName('api.gdeltproject.org', ['api.gdeltproject.org']), 'GDELT');
+    assert.equal(sourceProviderDisplayName('rss.unian.net', ['rss.unian.net']), 'UNIAN');
   });
 });
 
@@ -1570,6 +1572,14 @@ describe('crawlable corpus generator', () => {
     assert.throws(
       () => buildCiiRankingEntries(data.countries, livePulse),
       /missing US; unexpected NO/,
+    );
+
+    const partialPulse = structuredClone(data.livePulse);
+    partialPulse.countries.US = { partial: true, score: null, band: '', trend: '' };
+    assert.throws(
+      () => buildCiiRankingEntries(data.countries, partialPulse),
+      /missing US; unexpected none/,
+      'a CII country without a published score fails the build, so its page never renders without a CII entry',
     );
   });
 
@@ -2578,8 +2588,15 @@ describe('crawlable corpus generator', () => {
       assert.equal(manifest.sections.situation.count, 1);
       assert.equal(manifest.sections.situation.index, '/monitor-the-situation/');
   assert.equal(manifest.sections.comparisons.count, 22);
-      assert.equal(manifest.sections.sources.count, manifest.sections.sources.routes.length + 1);
+      assert.equal(
+        manifest.sections.sources.count,
+        manifest.sections.sources.routes.length + manifest.sections.sources.paginationRoutes.length + 1,
+      );
       assert.ok(manifest.sections.sources.routes.length > 1);
+      assert.ok(
+        manifest.sections.sources.paginationRoutes.length >= 1,
+        'generator must still emit sources pagination routes',
+      );
       assert.equal(manifest.generatorContentVersion, '2026-09-01');
       const sitemapEntries = buildSitemapEntries({
         repoRoot,
@@ -2599,6 +2616,12 @@ describe('crawlable corpus generator', () => {
       assert.ok(corpusLocations.has('/sources/'), 'root sitemap must publish the sources catalog');
       for (const route of manifest.sections.sources.routes) {
         assert.ok(corpusLocations.has(route), `${route} must be published in the sitemap`);
+      }
+      for (const route of manifest.sections.sources.paginationRoutes) {
+        assert.ok(!corpusLocations.has(route), `${route} is noindex pagination and must stay out of the sitemap`);
+        const html = read(outDir, `${route.slice(1)}index.html`);
+        assert.match(html, /<meta name="robots" content="noindex, follow">/, `${route} must carry noindex, follow`);
+        assert.match(html, new RegExp(`<link rel="canonical" href="https://www\\.worldmonitor\\.app${route.replace(/\//g, '\\/')}">`), `${route} must self-canonicalize`);
       }
       const manifestLocations = new Set([
         manifest.sections.countries.index,
@@ -3058,6 +3081,7 @@ describe('crawlable corpus generator', () => {
         'crises/red-sea-security/tracker.json',
         'tools/index.html',
         'tools/live-tools.js',
+        'tools/first-touch.js',
         'tools/natural-hazard-pulse/index.html',
         'tools/airspace-disruption-checker/index.html',
         'tools/signal-convergence/index.html',
@@ -3078,6 +3102,7 @@ describe('crawlable corpus generator', () => {
       );
 
       const norway = read(outDir, 'countries/norway/index.html');
+      assert.ok(norway.includes(FIRST_TOUCH_SCRIPT_TAG), 'the middleware no longer records a first visit to these pages');
       assert.match(norway, /<h1>Norway country risk and resilience<\/h1>/);
       assert.match(norway, /<link rel="canonical" href="https:\/\/www\.worldmonitor\.app\/countries\/norway\/">/);
       assert.match(norway, /<link rel="alternate" hreflang="x-default" href="https:\/\/www\.worldmonitor\.app\/countries\/norway\/">/);
@@ -3585,7 +3610,16 @@ describe('crawlable corpus generator', () => {
           searchLinksWordCount - searchLinkItems.reduce((sum, item) => sum + words(item.textContent).length, 0) <= 1,
           `${route} search-links block must be its heading and its links`,
         );
-        const navigationWordCount = relatedLinksWordCount + liveLinksWordCount + searchLinksWordCount;
+        // The product-handoffs links (scripts/lib/corpus-product-handoff.mjs)
+        // are a fourth short navigation strip beside the primary map CTA.
+        const productHandoffsBlock = countryDocument.querySelector('[data-product-handoffs]');
+        const productHandoffsWordCount = words(productHandoffsBlock?.textContent).length;
+        assert.ok(
+          productHandoffsWordCount <= 10,
+          `${route} product-handoffs strip must stay compact, got ${productHandoffsWordCount} words`,
+        );
+        const navigationWordCount =
+          relatedLinksWordCount + liveLinksWordCount + searchLinksWordCount + productHandoffsWordCount;
         const basePageWordCeiling = country.headlineEligible === false ? 950 : 900;
         const pageWordCeiling = basePageWordCeiling + developmentsWordCount + navigationWordCount;
         assert.ok(
@@ -4608,7 +4642,11 @@ describe('crawlable corpus generator', () => {
       );
 
       const sourcesPage = read(outDir, 'sources/index.html');
-      const sourcePages = manifest.sections.sources.routes.map((route) => ({
+      const allSourceRoutes = [
+        ...manifest.sections.sources.routes,
+        ...manifest.sections.sources.paginationRoutes,
+      ];
+      const sourcePages = allSourceRoutes.map((route) => ({
         route, html: read(outDir, `${route.slice(1)}index.html`),
       }));
       const sourcesCatalogHtml = sourcePages.map(({ html }) => html).join('\n');
@@ -4638,7 +4676,10 @@ describe('crawlable corpus generator', () => {
       const sourceNodes = jsonLdObjects(sourcesPage);
       const directoryList = sourceNodes.find((node) => node['@type'] === 'CollectionPage').mainEntity;
       assert.equal(directoryList.numberOfItems, sourcePages.length);
-      assert.deepEqual(directoryList.itemListElement.map((entry) => new URL(entry.url).pathname), manifest.sections.sources.routes);
+      assert.deepEqual(
+        directoryList.itemListElement.map((entry) => new URL(entry.url).pathname).sort(),
+        [...allSourceRoutes].sort(),
+      );
       const unescapeAttribute = decodeHtmlAttribute;
       const listedProviders = [];
       const listedUrls = [];
@@ -5438,8 +5479,15 @@ describe('crawlable corpus generator', () => {
         assert.match(crisesIndex, /<h1>Current crisis trackers<\/h1>/);
         assert.doesNotMatch(crisesIndex, /data-active-war/);
       } else {
+        const warsCount = crisesIndex.match(/data-how-many-wars-link>[^<]*that is (\d+) armed/)?.[1];
+        assert.ok(warsCount, 'crises hub must render its armed-conflict count');
         assert.match(crisesIndex, /<h1>Wars happening right now<\/h1>/);
-        assert.match(crisesIndex, /<title>Wars Happening Right Now: Global Conflict Tracker<\/title>/);
+        const expectedTitle = `${warsCount} Wars Happening Right Now: Global Conflict Tracker`;
+        assert.match(
+          crisesIndex,
+          new RegExp(`<title>${expectedTitle.length <= 60 ? `${warsCount} ` : ''}Wars Happening Right Now: Global Conflict Tracker</title>`),
+        );
+        assert.match(crisesIndex, /data-active-wars-metrics/);
         assert.match(crisesIndex, /<meta name="description" content="Live global conflict tracker: /);
         assert.match(crisesIndex, /<h2>Current crisis trackers<\/h2>/);
         const warRows = [...crisesIndex.matchAll(/<tr data-active-war="([^"]+)"><td>(\d+)<\/td>(.*?)<\/tr>/g)];
@@ -6191,7 +6239,10 @@ describe('crawlable corpus generator', () => {
     const { outDir, manifest } = await defaultCorpusBuild();
     const titles = new Map();
     const seen = new Map();
-    for (const route of manifest.sections.sources.routes) {
+    for (const route of [
+      ...manifest.sections.sources.routes,
+      ...manifest.sections.sources.paginationRoutes,
+    ]) {
       const window = new Window();
       try {
         window.document.write(read(outDir, `${route.slice(1)}index.html`));
