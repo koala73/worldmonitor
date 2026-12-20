@@ -23,8 +23,9 @@ const COMPONENTS_DIR = 'src/components';
 // The "+ Add panels (N more)" footer bar label adds 54 (#11543). Extending the
 // Black Friday badge to "Black Friday Extended" adds 9. The Ukraine Sirens
 // panel title, tooltip, and desktop-lock feature bullets add 520 (#12363).
-// Startup tab-bar Focus button labels and map control labels add 622 (#12730).
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622;
+// Startup tab-bar Focus button labels and map control labels add 622, and the
+// Sanctions layer label adds 48 (#12730).
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -146,6 +147,8 @@ const STARTUP_CONTROL_METHODS = [
   { file: 'src/components/Map.ts', signature: /  private createControls\(\)/, name: 'Map.createControls' },
   { file: 'src/components/Map.ts', signature: /  private createTimeSlider\(\)/, name: 'Map.createTimeSlider' },
   { file: 'src/components/Map.ts', signature: /  private createLayerToggles\(\)/, name: 'Map.createLayerToggles' },
+  // Called by createLayerToggles() for every row.
+  { file: 'src/components/Map.ts', signature: /  private getLayerControlLabel\(/, name: 'Map.getLayerControlLabel' },
   { file: 'src/components/DeckGLMap.ts', signature: /  private createControls\(\)/, name: 'DeckGLMap.createControls' },
   { file: 'src/components/DeckGLMap.ts', signature: /  private createTimeSlider\(\)/, name: 'DeckGLMap.createTimeSlider' },
   { file: 'src/components/DeckGLMap.ts', signature: /  private createLayerToggles\(\)/, name: 'DeckGLMap.createLayerToggles' },

@@ -510,7 +510,8 @@
         "oceania": "Oceania"
       },
       "layerHelp": {
-        "title": "Map Layers Guide"
+        "title": "Map Layers Guide",
+        "labels": { "sanctions": "Sanctions" }
       },
       "legend": {
         "title": "LEGEND"
