@@ -1108,7 +1108,7 @@ describe('Upstash Redis client selection (insecure-http opt-in)', () => {
   function buildUpstashInit(env, httpClient, httpsClient) {
     // eslint-disable-next-line no-new-func
     const fn = new Function(
-      'process', 'http', 'https', 'require',
+      'process', 'http', 'https', 'require', 'notificationQueueingEnabled',
       `${initAndGetSrc}\nreturn { UPSTASH_ALLOW_INSECURE_HTTP, UPSTASH_ENABLED, UPSTASH_HTTP_MODULE, upstashGet };`,
     );
     // The init block wraps the chosen client in the Redis byte meter. With no
@@ -1117,7 +1117,7 @@ describe('Upstash Redis client selection (insecure-http opt-in)', () => {
       assert.equal(id, './lib/llm-telemetry.cjs');
       return { flushPendingLlmEvents: async () => {}, startRedisByteReporting: () => ({ flush() {}, wrapNodeHttp: (client) => client }) };
     };
-    return fn({ env }, httpClient, httpsClient, requireStub);
+    return fn({ env }, httpClient, httpsClient, requireStub, () => true);
   }
 
   it('https:// URL enables Upstash and routes upstashGet through the https client', () => {
