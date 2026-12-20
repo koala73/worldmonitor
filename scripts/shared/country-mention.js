@@ -418,20 +418,10 @@ const MINOR_TITLE_WORDS = new Set([
 // so those count only in title case and with nothing capitalized after the name.
 const PLACE_PREPOSITIONS = new Set(['in', 'into', 'across', 'near', 'inside', 'outside', 'within']);
 const TITLE_CASE_PRECEDERS = new Set(['to', 'for', 'from', 'between', 'amid', 'toward', 'towards', 'and']);
-const TITLE_CASE_FOLLOWERS = new Set([
-  'to', 'in', 'on', 'at', 'of', 'for', 'with', 'from', 'and', 'or', 'over',
-  'under', 'amid', 'after', 'following', 'before', 'against', 'between', 'into', 'as', 'by',
-  'is', 'are', 'was', 'were', 'has', 'have', 'will', 'would', 'may', 'can',
-  'could', 'must', 'should',
-  'executes', 'hangs', 'arrests', 'condemns', 'urges', 'warns', 'calls',
-  'signs', 'opens', 'closes', 'launches', 'suspends', 'presses', 'tells',
-  'accuses', 'bans', 'approves', 'rejects', 'seeks', 'plans', 'vows', 'pledges',
-  'receives', 'welcomes', 'hosts', 'meets', 'expels', 'deploys', 'sends',
-  'announces', 'confirms', 'denies', 'faces', 'fears', 'reopens', 'halts',
-  'boosts', 'cuts', 'raises', 'joins', 'backs', 'blocks', 'drops', 'ends',
-  'extends', 'frees', 'holds', 'imposes', 'lifts', 'moves', 'orders',
-  'passes', 'pulls', 'pushes', 'reviews', 'says', 'sets', 'slams', 'strikes',
-  'targets', 'tests', 'thwarts', 'unveils', 'votes',
+// Words that after "Jordan" or "Chad" mean the state, not a person of that name.
+const STATE_FOLLOWERS = new Set([
+  'executes', 'hangs', 'arrests', 'condemns', 'expels', 'deploys', 'suspends', 'bans', 'imposes', 'thwarts', 'reopens',
+  'extradites', 'intercepts',
   'water', 'defense', 'defence', 'army', 'military', 'forces', 'police',
   'government', 'parliament', 'ministry', 'foreign', 'security', 'economy',
   'central', 'energy', 'oil', 'border', 'airspace', 'refugees',
@@ -441,6 +431,45 @@ const TITLE_CASE_FOLLOWERS = new Set([
   'president', 'cabinet', 'lawmakers', 'troops', 'ceasefire', 'treaty',
   'agreement', 'hospital', 'university', 'airport', 'ministers', 'minister',
 ]);
+// Words that follow a person just as well ("Jordan Signs Extension With
+// Packers"). They count after a place preposition or beside STATE_CONTEXT.
+const SHARED_FOLLOWERS = new Set([
+  'to', 'in', 'on', 'at', 'of', 'for', 'with', 'from', 'and', 'or', 'over',
+  'under', 'amid', 'after', 'following', 'before', 'against', 'between', 'into', 'as', 'by', 'until', 'since', 'near',
+  'is', 'are', 'was', 'were', 'has', 'have', 'will', 'would', 'may', 'can',
+  'could', 'must', 'should',
+  'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'dozens', 'hundreds', 'thousands',
+  'urges', 'warns', 'calls', 'signs', 'opens', 'closes', 'launches', 'presses', 'tells',
+  'accuses', 'approves', 'rejects', 'seeks', 'plans', 'vows', 'pledges',
+  'receives', 'welcomes', 'hosts', 'meets', 'sends', 'declares', 'extends',
+  'announces', 'confirms', 'denies', 'faces', 'fears', 'halts',
+  'boosts', 'cuts', 'raises', 'joins', 'backs', 'blocks', 'drops', 'ends',
+  'frees', 'holds', 'lifts', 'moves', 'orders', 'kill', 'kills', 'killed', 'leave', 'leaves', 'turn', 'turns',
+  'passes', 'pulls', 'pushes', 'reviews', 'says', 'sets', 'slams', 'strikes',
+  'targets', 'tests', 'unveils', 'votes',
+]);
+const STATE_CONTEXT = new RegExp(`(^|[^\\p{L}])(?:${[
+  'U\\.?N\\.?', 'UNHCR', 'UNRWA', 'IMF', 'World Bank', 'Refugees?', 'Troops', 'Soldiers', 'Militants?', 'Smugglers', 'ISIS',
+  'Airspace', 'Ceasefire', 'Treaty', 'Embassy', 'Ambassador', 'Foreign Minister', 'Desalination', 'Air Services',
+  'Aviation', 'Agreements?', 'Ministry',
+].join('|')})(?![\\p{L}])`, 'iu');
+
+// The headline also names an institution or event of states, or another country.
+function hasStateContext(text, ownName) {
+  if (STATE_CONTEXT.test(text)) return true;
+  if (Object.values(DEMONYMS).some((words) => words.some((word) => matchesCasedToken(text, word)))) return true;
+  const normalized = normalizeMentionText(text);
+  return otherCountryNames().some((name) => name !== ownName && matchesNormalizedWord(normalized, name));
+}
+
+// Every country name except Jordan, Chad, Georgia and Turkey, which are also people, a US state or a bird.
+let cachedCountryNames;
+function otherCountryNames() {
+  cachedCountryNames ??= Object.keys(DEMONYMS)
+    .filter((code) => !['JO', 'TD', 'GE', 'TR'].includes(code))
+    .flatMap((code) => countryMentionTerms(code).names);
+  return cachedCountryNames;
+}
 
 // Measure title case on the sentence/headline around the match rather than the
 // full string, because server, MCP and crawlable callers pass "title + snippet".
@@ -489,13 +518,13 @@ function standsAlone(rawText, name, firstName) {
     const titleCase = isTitleCaseNear(text, at);
     const previous = flat[at - 1] === ' ' ? flat.slice(flat.lastIndexOf(' ', at - 2) + 1, at - 1) : '';
     const prevWord = previous.replace(/^[^\p{L}\p{N}]+/u, '');
+    const afterPlace = PLACE_PREPOSITIONS.has(prevWord.toLowerCase());
     let usedTitleCasePreceder = false;
     if (previous) {
       if (INITIAL.test(prevWord)) return false;
       if (/\p{L}$/u.test(previous) && CAPITALIZED.test(prevWord)) {
-        const preceder = prevWord.toLowerCase();
-        if (!PLACE_PREPOSITIONS.has(preceder)) {
-          if (!(titleCase && TITLE_CASE_PRECEDERS.has(preceder))) return false;
+        if (!afterPlace) {
+          if (!(titleCase && TITLE_CASE_PRECEDERS.has(prevWord.toLowerCase()))) return false;
           usedTitleCasePreceder = true;
         }
       }
@@ -507,7 +536,9 @@ function standsAlone(rawText, name, firstName) {
     if (INITIAL.test(next)) return false;
     if (!CAPITALIZED.test(next)) return true;
     if (usedTitleCasePreceder) return false;
-    const nextWord = next.replace(/[^\p{L}\p{N}]+$/gu, '');
-    return titleCase && TITLE_CASE_FOLLOWERS.has(nextWord.toLowerCase());
+    if (!titleCase) return false;
+    const nextWord = next.replace(/[^\p{L}\p{N}]+$/gu, '').toLowerCase();
+    if (STATE_FOLLOWERS.has(nextWord)) return true;
+    return SHARED_FOLLOWERS.has(nextWord) && (afterPlace || hasStateContext(text, name));
   });
 }

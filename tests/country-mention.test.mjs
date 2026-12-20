@@ -180,6 +180,45 @@ describe('country mention matcher', () => {
     assert.equal(mentions('JO', 'Trip To Jordan Valley'), false);
   });
 
+  it('needs a country signal for a verb that follows a person just as well', () => {
+    const people = {
+      JO: [
+        'Jordan Says Biden Officials Pressured Facebook on Censorship',
+        'Jordan Slams FBI Over Whistleblower Retaliation Claims',
+        'Jordan Presses DOJ on Special Counsel Budget',
+        'Jordan Calls for Investigation Into Jack Smith',
+        'Jordan Votes Against Continuing Resolution as House Republicans Split',
+        'Jordan Faces Primary Challenge in Ohio',
+        'Jordan Signs Extension With Packers',
+        'Jordan Signs Banfill and Scanlan to 2027 Roster',
+        'Jordan Holds Auction of Game-Worn Sneakers',
+        "Josh Allen Compared to Jordan After Critics 'Poke the Bear'",
+      ],
+      TD: ['Chad Signs Deal With Netflix for Second Season'],
+    };
+    const states = {
+      JO: [
+        'Jordan Signs Aviation Partnership to Improve Services, Efficiency',
+        "Jordan Welcomes Uzbekistan's President for Key Diplomatic Visit",
+        'Jordan Fears Resurgence of ISIS and Growing Influence of Muslim Brotherhood',
+        'Jordan Intercepts Drones Over Northern Airspace',
+      ],
+      TD: ['Chad Says No Automatic Entry for Mahamid Arabs Ordered Out of Niger'],
+    };
+    for (const [code, titles] of Object.entries(people)) for (const title of titles) assert.equal(mentions(code, title), false, title);
+    for (const [code, titles] of Object.entries(states)) for (const title of titles) assert.equal(mentions(code, title), true, title);
+  });
+
+  it('keeps a title-case story that names the country mid-headline', () => {
+    assert.equal(mentions('JO', 'Drone Attack in Jordan Kills Three US Troops'), true);
+    assert.equal(mentions('JO', 'Flash Floods in Jordan Leave Dozens Stranded Near Petra'), true);
+    assert.equal(mentions('TD', 'Boko Haram Raid in Chad Kills Dozens of Soldiers'), true);
+    assert.equal(mentions('TD', 'Protests in Chad Turn Deadly After Opposition Leader Detained'), true);
+    assert.equal(mentions('TD', 'French Troops Return to Chad Two Years After Military Split: Report'), true);
+    assert.equal(mentions('JO', 'Jury Reads Verdict in Jordan Porter Trial'), false);
+    assert.equal(mentions('JO', 'Warriors Inch Closer To Jordan Poole Reunion After New Trade Rumors'), false);
+  });
+
   it('reads a line break between two names as a space', () => {
     assert.equal(mentions('TD', 'Chad\nPowers Renewed for Another Season'), false);
     assert.equal(mentions('JO', 'Michael\nJordan scores again'), false);
