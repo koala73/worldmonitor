@@ -634,8 +634,9 @@ test('a claim-and-push that ran but whose reply was lost queues the alert once',
 
 test('a lost reply for a story another publish holds stays a duplicate', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
-  await cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
+  await cycle([{ title: CNN_TITLE, source: 'AP News' }]);
   upstash.state.loseEvalReplies = 1;
   await cycle([{ title: EGYPT_INDEPENDENT_TITLE, source: 'Reuters' }]);
+  assert.equal(upstash.state.loseEvalReplies, 0, 'the second copy must reach the claim and lose its reply');
   assert.deepEqual(titles(upstash.alerts()), [CNN_TITLE], output());
 });
