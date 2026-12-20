@@ -9,6 +9,7 @@
  *
  * Keyed by account so account deletion removes them; older rows self-prune.
  */
+import { PREFERENCE_VARIANTS } from "../../shared/cloud-preferences-contract";
 import { welcomeExperiment, welcomeChannel, welcomeViewport, type WelcomeExperiment } from "../lib/welcomeExperiment";
 import { resolveProductToPlan } from "../config/productCatalog";
 import { v } from "convex/values";
@@ -47,7 +48,21 @@ export const recordCheckoutSessionCreated = internalMutation({
         .first();
       if (existing) return;
     }
-    await ctx.db.insert("checkoutSessionEvents", args);
+    // Standalone Pro can start checkout before this browser has restored
+    // the buyer's account-wide choice. Check it in the same transaction as
+    // the log write. Keep the operational row even when attribution is off.
+    const { welcomeExperiment: assignment, ...session } = args;
+    let tag = assignment;
+    if (tag) {
+      const preferences = await ctx.db.query("userPreferences")
+        .withIndex("by_user_variant", (q) => q.eq("userId", args.userId))
+        .take(PREFERENCE_VARIANTS.length + 1);
+      if (preferences.length > PREFERENCE_VARIANTS.length ||
+          preferences.some(({ data }) => data?.["wm-analytics-opt-out"] === "1")) {
+        tag = undefined;
+      }
+    }
+    await ctx.db.insert("checkoutSessionEvents", tag ? { ...session, welcomeExperiment: tag } : session);
     const expired = await ctx.db
       .query("checkoutSessionEvents")
       .withIndex("by_occurredAt", (q) =>

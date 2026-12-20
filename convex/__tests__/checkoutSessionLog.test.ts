@@ -209,6 +209,29 @@ describe("welcome experiment", () => {
   const range = { sinceMs: start, untilMs: start + 2 * day, asOfMs: start + 8 * day, cursor: null };
   const report = internal.payments.checkoutSessionLog.welcomeExperimentFunnel;
 
+  test.each(["1", "0"])("honors the buyer's saved analytics choice %s before storing attribution", async (choice) => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      for (const [userId, variant, flag] of [
+        [USER_ID, "finance", choice],
+        ["another-buyer", "full", "1"],
+      ] as const) {
+        await ctx.db.insert("userPreferences", {
+          userId, variant, data: { "wm-analytics-opt-out": flag },
+          schemaVersion: 1, syncVersion: 1, updatedAt: Date.now(),
+        });
+      }
+    });
+    vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
+    const result = await t.action(internal.payments.checkout.internalCreateCheckout, {
+      userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment: assignment,
+    });
+    expect(result).toEqual({ checkout_url: SESSION.checkout_url });
+    const logged = await rows(t);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]?.welcomeExperiment).toEqual(choice === "1" ? undefined : assignment);
+  });
+
   test.each([assignment, { ...assignment, extra: "private" }])(
     "relay logs only a valid assignment and keeps it out of Dodo", async (welcomeExperiment) => {
       vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "test-relay");
