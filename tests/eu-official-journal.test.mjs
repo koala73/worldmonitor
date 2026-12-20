@@ -262,19 +262,19 @@ describe('ingestEuOfficialJournal', () => {
     const CONGO = of('1183/2005', 'implementing');
     const listed = (title, intro) => ({ title, body: act(p(intro) + p('in the section ‘A. Persons’, the following person is added:') + table(HEADER, person('2.', 'Missing PERSON'))) });
     const deleted = (title, intro, section = 'in the section ‘A. Persons’, ') => ({ title, body: act(p(intro) + p(`${section}entry 2 is deleted;`)) });
-    const after = async (added, removed) => names(await run({}, server({ '32026R9001': added, '32026R9005': removed })));
+    const remaining = async (added, removed) => names(await run({}, server({ '32026R9001': added, '32026R9005': removed })));
     const annex = (number, base) => `Annex ${number} to Regulation (EU) No ${base} is amended as follows:`;
 
-    assert.deepEqual(await after(listed(IRAN, annex('IX', '267/2012')), deleted(IRAN, annex('IX', '267/2012'))), [], 'the same list');
-    assert.deepEqual(await after(listed(IRAN, annex('IX', '267/2012')), deleted(IRAN_RIGHTS, annex('IX', '359/2011'))), ['Missing PERSON'], 'another regulation with the same programme code');
-    assert.deepEqual(await after(listed(CONGO, annex('I', '1183/2005')), deleted(CONGO, annex('Ia', '1183/2005'))), ['Missing PERSON'], 'another annex');
-    assert.deepEqual(await after(listed(CONGO, annex('I', '1183/2005')), deleted(CONGO, annex('I', '1183/2005'), '')), ['Missing PERSON'], 'a section the law does not name');
+    assert.deepEqual(await remaining(listed(IRAN, annex('IX', '267/2012')), deleted(IRAN, annex('IX', '267/2012'))), [], 'the same list');
+    assert.deepEqual(await remaining(listed(IRAN, annex('IX', '267/2012')), deleted(IRAN_RIGHTS, annex('IX', '359/2011'))), ['Missing PERSON'], 'another regulation with the same programme code');
+    assert.deepEqual(await remaining(listed(CONGO, annex('I', '1183/2005')), deleted(CONGO, annex('Ia', '1183/2005'))), ['Missing PERSON'], 'another annex');
+    assert.deepEqual(await remaining(listed(CONGO, annex('I', '1183/2005')), deleted(CONGO, annex('I', '1183/2005'), '')), ['Missing PERSON'], 'a section the law does not name');
     const heading = number => `Annex IX to Regulation (EU) No 267/2012 is amended as follows, under the heading ‘${number}. Test’:`;
-    assert.deepEqual(await after(listed(IRAN, heading('I')), deleted(IRAN, heading('II'))), ['Missing PERSON'], 'another heading');
-    assert.deepEqual(await after(listed(IRAN, heading('II')), deleted(IRAN, heading('II'))), [], 'the same heading');
+    assert.deepEqual(await remaining(listed(IRAN, heading('I')), deleted(IRAN, heading('II'))), ['Missing PERSON'], 'another heading');
+    assert.deepEqual(await remaining(listed(IRAN, heading('II')), deleted(IRAN, heading('II'))), [], 'the same heading');
 
     const byName = { title: IRAN_RIGHTS, body: act(p(annex('I', '359/2011')) + p('the following entry is deleted:') + p('Missing PERSON')) };
-    assert.deepEqual(await after(listed(IRAN, annex('IX', '267/2012')), byName), ['Missing PERSON'], 'a name under another regulation');
+    assert.deepEqual(await remaining(listed(IRAN, annex('IX', '267/2012')), byName), ['Missing PERSON'], 'a name under another regulation');
   });
 
   it('never follows a redirect off the Publications Office', async () => {
