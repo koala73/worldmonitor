@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { ValuePreview } from './ValuePreview';
 import { ArrowRight, Github } from 'lucide-react';
 import { WiredBadge } from '../components/WiredBadge';
 import { currentLanguageBase, t } from '../i18n';
@@ -101,7 +103,26 @@ const ConsoleFrame = () => (
   </div>
 );
 
-export const Hero = () => (
+function PreviewButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        data-wm-experiment="value"
+        data-wm-preview-open=""
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+        className="inline-flex min-h-12 py-3 items-center justify-center gap-2 rounded-md border border-wm-border px-5 text-sm font-medium text-wm-text transition-colors hover:border-wm-green hover:text-wm-green"
+      >
+        See what Pro uncovers <ArrowRight className="w-4 h-4" aria-hidden="true" />
+      </button>
+      {open && <ValuePreview onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+export const Hero = ({ arm }: { arm?: 'control' | 'value' }) => (
   <section data-wm-hero="welcome" className="pt-28 sm:pt-32 pb-24 px-4 sm:px-6">
     <div className="max-w-5xl mx-auto text-center">
       <div>
@@ -128,18 +149,28 @@ export const Hero = () => (
         >
           {t('welcome.hero.ctaPrimary')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </a>
-        {/* The first screen's only sign that a paid plan exists. */}
-        <a
-          href="/pro#pricing"
-          data-umami-event="welcome-cta"
-          data-umami-event-target="welcome-hero-pro"
-          className="inline-flex min-h-12 py-3 items-center justify-center gap-2 rounded-md border border-wm-border px-5 text-sm font-medium text-wm-text transition-colors hover:border-wm-green hover:text-wm-green"
-        >
-          {t('welcome.hero.ctaPro', { price: `$${copyStats.proMonthlyPrice}` })} <ArrowRight className="w-4 h-4" aria-hidden="true" />
-        </a>
+        {arm === 'value' ? <PreviewButton /> : (
+          <a
+            data-wm-experiment={arm}
+            href="/pro#pricing"
+            data-umami-event="welcome-cta"
+            data-umami-event-target="welcome-hero-pro"
+            className="inline-flex min-h-12 py-3 items-center justify-center gap-2 rounded-md border border-wm-border px-5 text-sm font-medium text-wm-text transition-colors hover:border-wm-green hover:text-wm-green"
+          >
+            {t('welcome.hero.ctaPro', { price: `$${copyStats.proMonthlyPrice}` })} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </a>
+        )}
       </div>
+      {arm === 'value' && (
+        <p className="mx-auto mt-4 max-w-lg text-sm leading-relaxed text-wm-muted">
+          AI analysis, personalized alerts and a daily intelligence brief.{' '}
+          <a href="/pro#pricing" data-wm-pro="price" className="inline-block text-wm-text underline underline-offset-4 hover:text-wm-green">
+            {t('welcome.hero.ctaPro', { price: `$${copyStats.proMonthlyPrice}` })}
+          </a>
+        </p>
+      )}
       <div className="mt-4 font-mono text-xs text-wm-muted">
-        {t('welcome.hero.ctaFree')}
+        {arm === 'value' ? 'Free dashboard · No signup · Loads in seconds' : t('welcome.hero.ctaFree')}
       </div>
     </div>
 

@@ -90,6 +90,41 @@ Both surfaces take the same path since #4449: a top-level redirect to Dodo's hos
   - Record UTC deployment and rollback times. An older worker retrying a frozen monthly email can log an annual `planKey` in `checkout_recovery_sent`. Reconcile retries across the boundary against the ledger, flag mismatches and leave unmatched sends unclassified. Never infer the sent product from the log or a fresh dry run alone.
 - **Bounced billing email**: `getSubscriptionForUser` also returns `billingEmail` (resolved exactly as dunning resolves its recipient) and `billingEmailBounced` (a Resend hard-bounce suppression on that address, `active`/`on_hold` only). The same banner shows an amber notice naming the address, or adds "Fix billing email" to the on_hold banner, with an inline form that calls `payments/billing:updateBillingEmail` (Dodo customer update first, then the local `customers` row and subscription payloads).
 
+## Pricing discovery and signup intent
+
+On `/`, use Umami's `welcome-pro-impression`, `welcome-pro-click` and `welcome-pro-arrival` events. Group by placement (nav, menu, hero, pricing or final), current channel and device. Use Umami’s device dimension for laptops, desktops and mobile devices. The separate `vw` field uses the same viewport bands as checkout. GitHub README links have a separate channel from untagged GitHub referrals.
+
+An impression requires at least half the link in view in a visible document, once per placement per page load. Clicks can repeat. For conversion, count distinct Umami visits with each step in order. A same-tab arrival requires a fresh 30-second handoff, matching destination and same-origin homepage referrer. It measures entry to `/pro`. New tabs, suppressed referrers and blocked tracking can leave gaps. Keep the existing `welcome-cta` series separate.
+
+The auth launcher supplies a coarse `wmSignupIntent` to Clerk when analytics is enabled. Convex accepts only an allowlisted label from `user.created`. Workspace saves, follows, digest trial links and explicit plan choices are separate from generic auth (`other`). Missing labels, including old accounts and unsupported clients, remain `unknown`. The label is client-reported and has no effect on access, pricing or trial eligibility.
+
+Run the internal `users:signupIntentFunnel` query with fixed UTC millisecond values for `sinceMs` (inclusive), `untilMs` (exclusive), `asOfMs` and an initial null `cursor`. Pass back `continueCursor` until `isDone`, summing counts per intent and window. Use a start within the last 90 days. Each window includes only accounts old enough for the full 24 hours or seven days from first recorded app contact.
+
+Use each window’s account count as the denominator for these outcomes.
+
+- `hostedCheckout` counts accounts with at least one recorded hosted session. Logging is best effort. Dodo can issue a session even if the log write fails. Check for `[checkout-session-log] failed to record created session` during the observation period and flag affected counts as incomplete. Rerunning the query cannot recover missing writes. A recorded session does not establish that the buyer opened the page.
+- `firstPaid` counts accounts with a first successful positive charge in the window, independently of session logging.
+- Report `paidTimingUnknown` separately. These accounts had a payment pending before the cutoff and a successful reconciliation at or after it, with no earlier charge proving conversion in time. The provider’s last update does not establish the success time.
+
+Check unknown intent coverage before comparing cohorts. Keep this account report separate from anonymous homepage visits.
+
+### Rolling back signup attribution
+
+After the first labeled write, deploying the old Convex schema can fail validation. To stop attribution, roll back the browser launchers and deploy a backend revision that stops reading the label from Clerk but retains `signupIntent: v.optional(v.string())` on `users`. This preserves existing labels and lets the backend ignore metadata from older tabs and delayed webhooks. Keep the optional field until no stored user document contains it.
+
+## Homepage value preview experiment (#12491)
+
+The English homepage keeps the current price link until React is interactive and Umami is available. Visitors with a live session redirect, a hidden page, disabled analytics, unavailable storage, no Web Locks support or no native dialog support do not enroll while those conditions apply. Each eligible browser has a 50% chance of seeing the current price link (control) or a sample workflow with a direct price link (value). The browser keeps its original arm, channel, viewport band and assignment time in local storage for 30 days. An expired assignment returns to the control UI without enrolling again. Clearing site data or switching origins can break attribution.
+
+**Decision rule.** Start the comparison after confirming both frontend and backend deployments. Collect at least 14 complete UTC days of assignments. Allow seven more days for the last cohort to mature. Extend enrollment if there are too few first payments for a useful comparison. Check the split, collector and checkout log failures, and free dashboard engagement before interpreting a lift. Avoid calling a winner from clicks alone.
+
+- Use Umami `welcome-experiment-assigned` events per arm as the denominator. Filter by the same assignment dates, acquisition channel and `vw` band as the report. The device dimension in Umami can further segment engagement.
+- For first payments and recorded checkouts, run the internal `payments/checkoutSessionLog:welcomeExperimentFunnel` query. Supply fixed UTC milliseconds for `sinceMs` (inclusive), `untilMs` (exclusive), `asOfMs` (at least seven days after the end), an initial null `cursor` and optional `channel` and `vw`. Sum each arm across pages with `continueCursor` until `isDone`. Use cohorts within 90 days. The first retained tagged checkout fixes the account’s arm. The query fails explicitly if it needs more than 100 history rows per account.
+- Compare `firstPaid` per assigned browser as the primary outcome, with `hostedCheckout` as a secondary outcome. Both count distinct accounts within seven days of assignment. Keep `paidTimingUnknown` separate. These are estimates. The browser reports its own assignment. Validation checks the fields and age but cannot verify enrollment against Umami. A caller can misattribute its own account. An account can use multiple browsers, analytics events can be lost, and untagged or unrecorded checkouts cannot be attributed. Convex checks the buyer’s saved analytics preference when writing the checkout log. An account-wide opt-out suppresses the experiment tag and keeps the operational checkout record. If the checkout action has already used eight seconds or the preference read fails, the log omits the tag. If the tagged transaction fails to commit, the checkout action queues one untagged write with the original checkout time. Check Convex logs for `[checkout-session-log] attribution skipped` before interpreting results. These warnings indicate incomplete coverage and contain no account or experiment details. No experiment fields go to Dodo.
+- Compare `welcome-experiment-view` (visible hero), `welcome-pro-preview-open` (value only), `welcome-pro-arrival` (same-tab pricing entry) and `welcome-experiment-free` (dashboard link click) by arm. Use distinct visits for engagement rates. Free clicks are a guardrail and do not establish a successful dashboard load. The existing `welcome-cta` event remains separate.
+
+Set `VITE_WELCOME_PRO_EXPERIMENT=off` and rebuild both web bundles to stop enrollment, restore the price link and omit experiment fields from new checkout requests. Already open tabs must reload. Retain the optional checkout log field during rollback until tagged rows expire.
+
 ## Referral attribution
 
 - **Code generation**: `/api/referral/me.ts` (edge, Clerk-auth'd) returns `{ code, shareUrl }` where `code` is a deterministic 8-char HMAC of the Clerk userId using `BRIEF_URL_SIGNING_SECRET`. Background binding into Convex via `ctx.waitUntil` — non-blocking on purpose (see module docstring for rationale).

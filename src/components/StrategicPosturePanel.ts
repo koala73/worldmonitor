@@ -334,7 +334,7 @@ export class StrategicPosturePanel extends Panel {
       if (instability) chips.push(instability);
 
       return `
-        <div class="posture-theater posture-compact" role="button" tabindex="0" data-theater="${escapeHtml(p.theaterId)}" data-lat="${p.centerLat}" data-lon="${p.centerLon}" title="${t('components.strategicPosture.clickToView', { name: escapeHtml(displayName) })}">
+        <div class="posture-theater posture-compact" role="button" tabindex="0" data-theater="${escapeHtml(p.theaterId)}" data-lat="${p.centerLat}" data-lon="${p.centerLon}" title="${escapeHtml(t('components.strategicPosture.clickToView', { name: displayName }))}">
           <span class="posture-name">${escapeHtml(p.shortName)}</span>
           <div class="posture-chips">${chips.join('')}</div>
           ${this.getPostureBadge(p.postureLevel)}

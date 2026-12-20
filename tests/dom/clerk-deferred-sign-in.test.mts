@@ -117,6 +117,38 @@ describe('MCP upgrade after blocked storage', () => {
 });
 
 describe('Sign In clicked before Clerk loads', () => {
+  it('keeps the signup reason specific to the launcher and resets it for the header', async () => {
+    const fake = installFakeClerk(null);
+    const clerk = await import('@/services/clerk');
+    const { openSoftWallClerkAuth } = await import('@/components/soft-wall-auth');
+    await openSoftWallClerkAuth(true, 'workspace-save');
+    expect(fake.openSignUp).toHaveBeenLastCalledWith(expect.objectContaining({
+      unsafeMetadata: { wmSignupIntent: 'workspace-save' },
+    }));
+    await openSoftWallClerkAuth(true);
+    expect(fake.openSignUp).toHaveBeenLastCalledWith(expect.objectContaining({
+      unsafeMetadata: { wmSignupIntent: 'follow' },
+    }));
+    await clerk.openSignIn('trial');
+    await clerk.openSignIn('plan');
+    await clerk.openSignIn();
+    expect(fake.openSignIn.mock.calls.map(([props]) => props.unsafeMetadata.wmSignupIntent))
+      .toEqual(['trial', 'plan', 'other']);
+  });
+
+  it('still opens signup without attribution when analytics is off', async () => {
+    const fake = installFakeClerk(null);
+    const clerk = await import('@/services/clerk');
+    localStorage.setItem('wm-analytics-opt-out', '1');
+    try {
+      await clerk.openSignUp('follow');
+      expect(fake.openSignUp).toHaveBeenCalledTimes(1);
+      expect(fake.openSignUp.mock.calls[0]![0]).not.toHaveProperty('unsafeMetadata');
+    } finally {
+      localStorage.removeItem('wm-analytics-opt-out');
+    }
+  });
+
   it('loads Clerk, opens the sign-in modal once, and settles', async () => {
     const fake = installFakeClerk(null);
     const clerk = await import('@/services/clerk');

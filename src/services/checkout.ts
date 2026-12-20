@@ -11,6 +11,7 @@
  * UI code calls startCheckout(productId) -- everything else is internal.
  */
 
+import { welcomeExperiment } from '../../shared/welcome-experiment';
 import type { DodoProductId } from '@/config/products';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import {
@@ -89,6 +90,7 @@ import {
 } from './checkout-entitlement-wait';
 import { isAffiliateCode, loadActiveReferral } from './referral-capture';
 import {
+  isAnalyticsHeldForAccountRestore,
   trackCheckoutHandoff,
   trackCheckoutEntitlementTimeout,
   trackCheckoutStart,
@@ -498,7 +500,7 @@ export async function startCheckout(
         startedAt: Date.now(),
         context: checkoutContext,
       }),
-      openSignIn: () => openSignIn(),
+      openSignIn: () => openSignIn('plan'),
     });
     return false;
   }
@@ -623,6 +625,7 @@ export async function startCheckout(
         referralCode: effectiveReferral,
         attributionSource: options?.attributionSource,
         acquisition: await loadAcquisitionForCheckout(),
+        welcomeExperiment: isAnalyticsHeldForAccountRestore() ? undefined : welcomeExperiment(),
         // #4438: only set when the user confirmed "start a new checkout anyway"
         // from the pending-payment dialog. Skips the backend pending guard.
         ...(options?.bypassPendingGuard ? { bypassPendingGuard: true } : {}),
@@ -751,7 +754,7 @@ export async function startCheckout(
           discountCode: options?.discountCode,
           checkoutContext,
         });
-        openSignIn();
+        openSignIn('plan');
         return false;
       }
       if (error.code !== 'rate_limited' && error.retryAfterSeconds === undefined) {

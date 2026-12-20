@@ -25,7 +25,7 @@ import {
 } from '../../../_shared/redis';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
-import { readBoundedResponseBody } from '../../../../api/mcp/bounded-body';
+import { readBoundedResponsePrefix } from '../../../../api/mcp/bounded-body';
 import {
   classifyStaleSnapshot,
   filterRevokedUrls,
@@ -1141,6 +1141,7 @@ function responseValidators(resp: Response): FeedValidators | undefined {
 
 /** Mirrors `RSS_MAX_BODY_BYTES` in scripts/ais-relay.cjs (the relay leg's cap). */
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
+const COMPLETE_FEED_ITEM_RE = /<\/(?:item|entry|url)>/i;
 
 /**
  * Decode a feed body in the charset it declares: the Content-Type charset,
@@ -1220,17 +1221,23 @@ async function fetchRssText(
       void resp.body?.cancel().catch(() => {});
       return { text: null, failure: 'direct-error' };
     }
-    // Same 5 MiB ceiling the relay leg enforces; an oversized body throws
-    // here and falls through to the relay like any other direct failure.
+    // Cap at 5 MiB. Archive-heavy podcast feeds and news sitemaps exceed 5 MiB
+    // while carrying their newest items in the leading KB, so keep the prefix
+    // when it contains at least one complete item instead of rejecting forever.
     mark?.('direct_body');
-    const text = decodeFeedBody(
-      await readBoundedResponseBody(resp, RSS_MAX_BODY_BYTES, controller.signal),
-      resp.headers.get('content-type'),
-    );
+    const { bytes, truncated } = await readBoundedResponsePrefix(resp, RSS_MAX_BODY_BYTES, controller.signal);
+    const text = decodeFeedBody(bytes, resp.headers.get('content-type'));
     // Defensive: upstream may return HTTP 200 with an HTML interstitial
     // (Cloudflare bot challenge, captcha page). Reject up front so the
     // caller's relay fallback fires instead of caching an empty parse.
     if (!looksLikeRssXml(text)) return { text: null, failure: 'direct-error' };
+    if (truncated) {
+      if (!COMPLETE_FEED_ITEM_RE.test(text)) {
+        console.warn(`[feed-fetch] oversized feed body exceeded ${RSS_MAX_BODY_BYTES} bytes without a complete item url=${url}`);
+        return { text: null, failure: 'direct-error' };
+      }
+      console.warn(`[feed-fetch] truncated oversized feed body at ${RSS_MAX_BODY_BYTES} bytes url=${url}`);
+    }
     return { text, failure: null, validators: responseValidators(resp) };
   } catch {
     return {
@@ -1266,14 +1273,21 @@ async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: Re
       return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
     }
     mark?.('relay_body');
-    const relayText = new TextDecoder().decode(
-      await readBoundedResponseBody(resp, RSS_MAX_BODY_BYTES, controller.signal),
-    );
+    const { bytes, truncated } = await readBoundedResponsePrefix(resp, RSS_MAX_BODY_BYTES, controller.signal);
+    const relayText = new TextDecoder().decode(bytes);
     // Relay can also return CF-challenge HTML if the relay's IP is
     // challenged — apply the same sniff to keep the cache clean.
-    return looksLikeRssXml(relayText)
-      ? { text: relayText, attempted: true, status, failure: null, bodyShape: 'rss' }
-      : { text: null, attempted: true, status, failure: null, bodyShape: 'html-or-empty' };
+    if (!looksLikeRssXml(relayText)) {
+      return { text: null, attempted: true, status, failure: null, bodyShape: 'html-or-empty' };
+    }
+    if (truncated) {
+      if (!COMPLETE_FEED_ITEM_RE.test(relayText)) {
+        console.warn(`[feed-fetch] oversized relay feed body exceeded ${RSS_MAX_BODY_BYTES} bytes without a complete item url=${url}`);
+        return { text: null, attempted: true, status, failure: 'relay-error', bodyShape: 'fetch-error' };
+      }
+      console.warn(`[feed-fetch] truncated oversized relay feed body at ${RSS_MAX_BODY_BYTES} bytes url=${url}`);
+    }
+    return { text: relayText, attempted: true, status, failure: null, bodyShape: 'rss' };
   } catch {
     return {
       text: null,
@@ -1329,6 +1343,13 @@ export interface ParseResult {
 // upstream bounded while still recovering quickly when upstream heals.
 const CACHE_TTL_HEALTHY_S = 3600;
 const CACHE_TTL_EMPTY_S = 300;
+// How long a digest build leaves a feed that hung to the background probe.
+// Each probe that hangs again restarts it. Longer than CACHE_TTL_EMPTY_S, or
+// the build after every expired failure would wait out the hang itself (#12757).
+// Shorter than CACHE_TTL_HEALTHY_S, so it is gone before a healthy parse that
+// another build stored during the hang expires.
+const HUNG_FEED_TTL_S = 3000;
+const hungFeedKey = (variant: string, url: string): string => `rss:feed-hung:v1:${variant}:${url}`;
 // A 304 renews the feed entry without reparsing, but only within an hour of
 // the last full parse, so a feed entry outlives its parse by at most two
 // hours. The country pool, written only by a full parse, must last as long.
@@ -1438,7 +1459,9 @@ export async function fetchAndParseRss(
   feed: ServerFeed,
   variant: string,
   signal: AbortSignal,
-  opts?: { awaitRetention?: boolean; metrics?: FeedReadMetrics },
+  // skipHung: return a hung feed as failed and probe it in the background. For
+  // builds that read hundreds of feeds, not for a reader that needs this one.
+  opts?: { awaitRetention?: boolean; metrics?: FeedReadMetrics; skipHung?: boolean },
 ): Promise<ParseResult> {
   // Cache key is rss:feed:v11 from rssFeedCacheKey in _rss-cache.ts. Digest readers must call that helper so they share one prefix.
   const cacheKey = rssFeedCacheKey(variant, feed.url);
@@ -1466,6 +1489,16 @@ export async function fetchAndParseRss(
       // response, so the next build sees new items without this one waiting.
       if (isDueForRefresh(cached, Date.now())) scheduleFeedRefresh(feed, variant, cached, cacheKey);
       return cached;
+    }
+
+    if (opts?.skipHung && await getCachedJson(hungFeedKey(variant, feed.url))) {
+      scheduleFeedProbe(feed, variant);
+      return {
+        items: [],
+        parsedTotal: 0,
+        droppedUndated: 0,
+        attempt: { source: 'cache', failure: 'per-feed-timeout', negativeCache: true },
+      };
     }
 
     // Try direct fetch first
@@ -1530,6 +1563,9 @@ export async function fetchAndParseRss(
           await compareAndDeleteRedisKey(cacheKey, JSON.stringify(stored));
         }
         await setCachedJsonIfAbsent(cacheKey, empty, CACHE_TTL_EMPTY_S);
+        if (failure === 'per-feed-timeout' || relayFailure === 'per-feed-timeout') {
+          await setCachedJson(hungFeedKey(variant, feed.url), 1, HUNG_FEED_TTL_S);
+        }
       } else {
         scheduleFeedProbe(feed, variant);
       }
@@ -1816,9 +1852,10 @@ const feedProbes = new Set<Promise<void>>();
 /**
  * A feed the digest deadline cut was never judged on its own timeouts, and a
  * feed that started late in the build is cut before them every time. Fetch it
- * again after the response with no deadline, so its own 8 s direct and relay
+ * again in the background with no deadline, so its own 8 s direct and relay
  * timers decide: a feed that hangs is cached as failed, a healthy one is
- * cached healthy, and later builds stop waiting on it (#11134).
+ * cached healthy, and later builds stop waiting on it (#11134). A feed that
+ * already hung is rechecked the same way (#12757).
  */
 function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
   const probe = withRefreshSlot(async () => {
@@ -4717,7 +4754,7 @@ async function writeStoryTracking(
 async function warmDepthFeeds(entries: DigestFeedEntry[], variant: string, signal: AbortSignal, metrics?: FeedReadMetrics): Promise<void> {
   if (variant !== 'full') return;
   await Promise.allSettled(entries.flatMap(({ feed }) => feed.depthUrl
-    ? [fetchAndParseRss({ name: feed.name, url: feed.depthUrl, ...(feed.lang ? { lang: feed.lang } : {}) }, variant, signal, { metrics })]
+    ? [fetchAndParseRss({ name: feed.name, url: feed.depthUrl, ...(feed.lang ? { lang: feed.lang } : {}) }, variant, signal, { metrics, skipHung: true })]
     : []));
 }
 
@@ -4806,7 +4843,7 @@ async function buildDigest(
       deadlineController.signal,
       async (entry) => {
         const { category, feed } = entry;
-        const result = await fetchAndParseRss(feed, variant, deadlineController.signal, { metrics });
+        const result = await fetchAndParseRss(feed, variant, deadlineController.signal, { metrics, skipHung: true });
         const outcome = classifyFeedAttempt(true, result.attempt ?? {
           source: 'cache', failure: null, negativeCache: false,
         }, {

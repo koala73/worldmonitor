@@ -16,7 +16,10 @@ import { consumeCheckoutCancellation, trackContentHandoff } from './services/che
 import { captureContentAttributionFromUrl } from '../../shared/content-attribution';
 import { agentRefCookieStorage, captureAgentRefFromSearch } from '../../shared/agent-client-source';
 import { captureFirstTouchAcquisitionFromPage } from '../../shared/acquisition-source';
+import { consumeWelcomeProArrival } from './welcome/pro-intent';
 import './index.css';
+
+consumeWelcomeProArrival();
 
 // First-touch agent link (`?ref=agent-claude`), read by the dashboard when the
 // account record is created. Kept in a parent-domain cookie, so the dashboard

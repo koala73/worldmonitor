@@ -86,12 +86,27 @@ export function parseMonitorOptionsFromEnv(env = process.env) {
   };
 }
 
+/**
+ * Legs removed from the provider chains. The dead-leg window looks back 7 days,
+ * so without an entry a removed leg keeps alerting on calls it made before its
+ * removal. Calls at or after `removedAt` still count: they mean something still
+ * uses the leg. Delete an entry once it is older than the dead-leg window.
+ */
+const REMOVED_LEGS = Object.freeze([
+  { provider: 'openrouter-free', model: 'google/gemma-4-26b-a4b-it:free', removedAt: '2026-12-20T05:28:17Z' }, // #12729
+]);
+
 /** Build Axiom APL query aggregating llm_call outcomes by provider, model, stage. */
 export function buildLlmErrorApl(window, { byStage = true } = {}) {
   return [
     "['wm_api_usage']",
     `| where _time >= datetime('${window.from}') and _time < datetime('${window.to}')`,
     "| where event_type == 'llm_call'",
+    // Axiom answers HTTP 400 when not() or `or` mixes _time with other filters, so compare _time in its own step.
+    ...(byStage ? [] : REMOVED_LEGS.flatMap(({ provider, model, removedAt }) => [
+      `| extend before_removal = _time < datetime('${removedAt}')`,
+      `| where not(provider == '${provider}' and model == '${model}' and before_removal)`,
+    ])),
     `| summarize total = count(), errors = countif(ok == false), http404 = countif(reason == 'http_404'), http402 = countif(reason == 'http_402'), http429 = countif(reason == 'http_429'), http5xx = countif(reason startswith 'http_5'), timeout = countif(reason == 'timeout'), length = countif(reason == 'length'), truncated = countif(reason == 'truncated') by ${byStage ? 'provider, model, stage' : 'provider, model'}`,
   ].join('\n');
 }

@@ -371,7 +371,7 @@ export class SoftWallController {
           if (this.deps.openSignUp) {
             this.deps.openSignUp();
           } else {
-            void openSoftWallClerkAuth(true);
+            void openSoftWallClerkAuth(true, 'workspace-save');
           }
         },
       });
