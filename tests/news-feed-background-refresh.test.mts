@@ -654,6 +654,12 @@ describe('deadline-aborted fetches', () => {
     t.mock.timers.tick(8_000);
     await __testing__.settleFeedProbes();
     assert.equal(cachedEntry().items[0]?.title, 'Fetched by another build', 'a failed probe must not replace a healthy parse');
+
+    redis.redis.delete(KEY);
+    const afterExpiry = fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    for (let i = 0; i < 200 && upstreamCalls.length < 3; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(8_000);
+    assert.equal((await afterExpiry).attempt?.negativeCache, false, 'a build fetches the feed itself once that healthy parse expires');
   });
 
   it('caches a healthy feed the deadline cut early as healthy, not as failed', async () => {

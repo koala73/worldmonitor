@@ -1521,9 +1521,6 @@ export async function fetchAndParseRss(
     }
 
     if (!text) {
-      if (failure === 'per-feed-timeout' || relayFailure === 'per-feed-timeout') {
-        await setCachedJson(hungFeedKey(variant, feed.url), 1, HUNG_FEED_TTL_S);
-      }
       // Both direct and relay failed. Cache empty short so we retry sooner
       // than the healthy-result TTL. The attempt verdict distinguishes the
       // global deadline abort (#7083) so a deadline-starved build is not
@@ -1549,7 +1546,10 @@ export async function fetchAndParseRss(
         if (stored != null && cached === null) {
           await compareAndDeleteRedisKey(cacheKey, JSON.stringify(stored));
         }
-        await setCachedJsonIfAbsent(cacheKey, empty, CACHE_TTL_EMPTY_S);
+        const storedFailure = await setCachedJsonIfAbsent(cacheKey, empty, CACHE_TTL_EMPTY_S);
+        if (storedFailure && (failure === 'per-feed-timeout' || relayFailure === 'per-feed-timeout')) {
+          await setCachedJson(hungFeedKey(variant, feed.url), 1, HUNG_FEED_TTL_S);
+        }
       } else {
         scheduleFeedProbe(feed, variant);
       }
