@@ -81,10 +81,12 @@ export function setShellHeadlinesExpected(value: boolean): void {
  * The World Brief may have taken the second skeleton panel while headlines
  * were expected (shell-world-brief.ts). When they do not come, it moves up, so
  * the top of a phone screen is not left as a placeholder above real content.
+ * A brief that came with the page (data-shell-brief="page") stays: it has been
+ * on screen since the first paint, so moving it would be a visible jump.
  */
 function raiseShellBrief(): void {
   if (typeof document === 'undefined') return;
-  const brief = document.querySelector<HTMLElement>('.skeleton-shell .skeleton-grid .skeleton-panel[data-shell-brief]');
+  const brief = document.querySelector<HTMLElement>('.skeleton-shell .skeleton-grid .skeleton-panel[data-shell-brief=""]');
   const first = brief?.parentElement?.firstElementChild as HTMLElement | null | undefined;
   if (!brief || !first || first === brief || first.dataset.shellHeadlines !== undefined) return;
   first.before(brief);
