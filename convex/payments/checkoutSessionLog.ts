@@ -54,11 +54,18 @@ export const recordCheckoutSessionCreated = internalMutation({
     const { welcomeExperiment: assignment, ...session } = args;
     let tag = assignment;
     if (tag) {
-      const preferences = await ctx.db.query("userPreferences")
-        .withIndex("by_user_variant", (q) => q.eq("userId", args.userId))
-        .take(PREFERENCE_VARIANTS.length + 1);
-      if (preferences.length > PREFERENCE_VARIANTS.length ||
-          preferences.some(({ data }) => data?.["wm-analytics-opt-out"] === "1")) {
+      try {
+        const preferences = await ctx.db.query("userPreferences")
+          .withIndex("by_user_variant", (q) => q.eq("userId", args.userId))
+          .take(PREFERENCE_VARIANTS.length + 1);
+        if (preferences.length > PREFERENCE_VARIANTS.length ||
+            preferences.some(({ data }) => data?.["wm-analytics-opt-out"] === "1")) {
+          tag = undefined;
+        }
+      } catch {
+        // Keep the session in this transaction. A second mutation would
+        // delay delivery of the already-created checkout link.
+        console.warn("[checkout-session-log] attribution skipped: preference read failed");
         tag = undefined;
       }
     }
@@ -86,20 +93,11 @@ export async function recordCreatedCheckoutSession(
     anonymous: boolean;
   },
 ): Promise<void> {
-  const record = internal.payments.checkoutSessionLog.recordCheckoutSessionCreated;
-  const occurredAt = Date.now();
-  const { welcomeExperiment, ...session } = args;
   try {
-    if (welcomeExperiment) {
-      try {
-        await ctx.runMutation(record, { ...args, occurredAt });
-        return;
-      } catch {
-        // A failed preference read must not cost the operational record.
-        // The untagged retry skips that read and retains session deduplication.
-      }
-    }
-    await ctx.runMutation(record, { ...session, occurredAt });
+    await ctx.runMutation(
+      internal.payments.checkoutSessionLog.recordCheckoutSessionCreated,
+      { ...args, occurredAt: Date.now() },
+    );
   } catch (err) {
     // sentry-coverage-ok: Convex forwards this failed durable write to Sentry.
     console.error(

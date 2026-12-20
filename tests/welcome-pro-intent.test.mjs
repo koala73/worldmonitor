@@ -153,10 +153,11 @@ test('assigns once at the 50% boundary and keeps the original arm and channel', 
   }
 });
 
-test('keeps the price link on opt-out, storage failure, unsupported dialogs and expired assignments', t => {
-  for (const mode of ['disabled', 'blocked', 'unsupported', 'expired', 'invalid']) {
+test('keeps the price link on opt-out, storage failure, unsupported locks or dialogs and expired assignments', t => {
+  for (const mode of ['disabled', 'blocked', 'unsupported', 'no-locks', 'expired', 'invalid']) {
     const { w, events } = fixture(t);
     w.HTMLDialogElement.prototype.showModal = mode === 'unsupported' ? undefined : () => {};
+    if (mode === 'no-locks') delete w.navigator.locks;
     if (mode === 'disabled') w.localStorage.setItem('wm-analytics-opt-out', '1');
     if (mode === 'blocked') Object.defineProperty(w, 'localStorage', { get() { throw new Error('disabled'); } });
     if (mode === 'expired' || mode === 'invalid') w.localStorage.setItem('wm-welcome-value-v1',
@@ -164,6 +165,7 @@ test('keeps the price link on opt-out, storage failure, unsupported dialogs and 
     const renders = [];
     w.intent.startWelcomeExperiment(arm => renders.push(arm))();
     assert.deepEqual(renders, [], mode);
+    if (mode === 'no-locks') assert.equal(w.localStorage.length, 0);
     assert.deepEqual(events, []);
   }
 });

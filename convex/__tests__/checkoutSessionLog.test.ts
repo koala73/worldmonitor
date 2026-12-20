@@ -7,6 +7,7 @@ import { createDodoCheckoutSession } from "../lib/dodo";
 import {
   CHECKOUT_SESSION_EVENT_RETENTION_MS,
   recordCreatedCheckoutSession,
+  recordCheckoutSessionCreated,
 } from "../payments/checkoutSessionLog";
 import schema from "../schema";
 
@@ -294,12 +295,44 @@ describe("welcome experiment", () => {
     await expect(t.query(report, { ...range, sinceMs: start - 90 * day })).rejects.toThrow(/retention/);
   });
 
-  test("a failed tagged log write retries without attribution", async () => {
-    const runMutation = vi.fn().mockRejectedValueOnce(new Error("preferences unavailable")).mockResolvedValueOnce(null);
-    const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, sessionId: "retry" };
-    await recordCreatedCheckoutSession({ runMutation } as unknown as ActionCtx, { ...session, welcomeExperiment: assignment });
-    expect(runMutation).toHaveBeenCalledTimes(2);
-    expect(runMutation.mock.calls[1][1]).toEqual({ ...session, occurredAt: runMutation.mock.calls[0][1].occurredAt });
+  test("a failed preference read drops only attribution in the same transaction", async () => {
+    const t = setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, sessionId: "fallback", occurredAt: start };
+    const handler = (recordCheckoutSessionCreated as unknown as {
+      _handler: (ctx: unknown, args: typeof session & { welcomeExperiment: typeof assignment }) => Promise<void>;
+    })._handler;
+    await t.run(async ctx => {
+      const query = ctx.db.query.bind(ctx.db);
+      vi.spyOn(ctx.db, "query").mockImplementation(table => {
+        if (table === "userPreferences") throw new Error("preferences unavailable");
+        return query(table);
+      });
+      await handler(ctx, { ...session, welcomeExperiment: assignment });
+    });
+    const logged = await rows(t);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject(session);
+    expect(logged[0].welcomeExperiment).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: preference read failed");
+  });
+
+  test("a slow checkout skips attribution and still delivers the link", async () => {
+    const t = setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const now = Date.now();
+    vi.mocked(createDodoCheckoutSession).mockImplementationOnce(async () => {
+      vi.spyOn(Date, "now").mockReturnValue(now + 9_000);
+      return SESSION;
+    });
+    const result = await t.action(internal.payments.checkout.internalCreateCheckout, {
+      userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment: assignment,
+    });
+    expect(result).toEqual({ checkout_url: SESSION.checkout_url });
+    const logged = await rows(t);
+    expect(logged).toHaveLength(1);
+    expect(logged[0].welcomeExperiment).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: checkout budget elapsed");
   });
 
   test("a delayed webhook resolves only its own payment's uncertain start", async () => {

@@ -28,6 +28,7 @@ import { isTrustedReturnUrlOrigin } from "./returnUrlOrigin";
 import {
   CHECKOUT_RATE_LIMITED,
   CHECKOUT_RATE_LIMIT_MAX_ATTEMPTS,
+  CHECKOUT_RATE_LIMIT_RETRY_BUDGET_MS,
   isCheckoutTimedOutOutcome,
   isCheckoutRateLimitedOutcome,
   checkoutRetryDeadline,
@@ -375,6 +376,7 @@ async function _createCheckoutSession(
   ctx: ActionCtx,
   args: CheckoutArgs,
   user: UserInfo,
+  attributionDeadline: number,
 ): Promise<
   | (Omit<Awaited<ReturnType<typeof createDodoCheckoutSession>>, "session_id"> & { anonymous_claim_token?: string })
   | CheckoutRateLimitedOutcome
@@ -623,6 +625,11 @@ async function _createCheckoutSession(
       return result;
     }
     const { session_id: sessionId, ...session } = result;
+    let assignment = anonymousClaimToken || args.checkoutChannel ? undefined : args.welcomeExperiment;
+    if (assignment && Date.now() >= attributionDeadline) {
+      console.warn("[checkout-session-log] attribution skipped: checkout budget elapsed");
+      assignment = undefined;
+    }
     await recordCreatedCheckoutSession(ctx, {
       userId: user.userId,
       productId: args.productId,
@@ -630,7 +637,7 @@ async function _createCheckoutSession(
       ...(args.checkoutChannel ? { checkoutChannel: args.checkoutChannel } : {}),
       ...(attributionSource ? { attributionSource } : {}),
       anonymous: anonymousClaimToken !== null,
-      welcomeExperiment: anonymousClaimToken || args.checkoutChannel ? undefined : args.welcomeExperiment,
+      welcomeExperiment: assignment,
     });
     return anonymousClaimToken
       ? { ...session, anonymous_claim_token: anonymousClaimToken }
@@ -680,6 +687,9 @@ export const internalCreateCheckout = internalAction({
     bypassPendingGuard: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    // Count admission time against optional analytics, without shortening
+    // the provider retry budget or spending the edge relay's return margin.
+    const attributionDeadline = Date.now() + CHECKOUT_RATE_LIMIT_RETRY_BUDGET_MS;
     if (!args.userId) {
       throw new ConvexError("userId is required");
     }
@@ -738,6 +748,7 @@ export const internalCreateCheckout = internalAction({
         email: args.email,
         name: args.name,
       },
+      attributionDeadline,
     );
   },
 });
