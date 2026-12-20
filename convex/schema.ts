@@ -1404,6 +1404,8 @@ export default defineSchema({
     // OPTIONAL and not backfilled.
     signupRef: v.optional(v.string()),
     signupSource: v.optional(v.string()),
+    // Allowlisted Clerk signup context, client-reported for counts only.
+    signupIntent: v.optional(v.string()),
     // Black Friday 2026 broadcast stamps (convex/broadcast/blackFriday.ts):
     // the wave label that put this contact in a Resend segment, one pair per
     // send. Separate from proLaunchWave so the campaigns never block each other.
@@ -1912,6 +1914,7 @@ export default defineSchema({
   })
     .index("by_occurredAt", ["occurredAt"])
     .index("by_user", ["userId"])
+    .index("by_user_occurredAt", ["userId", "occurredAt"])
     .index("by_sessionId", ["sessionId"]),
 
   // Checkout recovery send ledger (#4815): one row per recovery email for one

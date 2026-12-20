@@ -292,7 +292,7 @@ import {
   reserveD0Prompt,
   type D0PromptReservation,
 } from '@/services/onboarding-prompt';
-import { getClerkToken, isClerkAuthEnabled, isClerkReady } from '@/services/clerk';
+import { getClerkToken, isClerkAuthEnabled, isClerkReady, openSignIn } from '@/services/clerk';
 import { getLastViewedCountry } from '@/services/soft-wall';
 import { followBeatWithRetry, followCountryWithRetry } from '@/app/soft-wall-controller';
 import type { BeatId } from '../shared/beats';
@@ -401,7 +401,7 @@ export class App {
       return { isPending: session.isPending, userId: session.user?.id ?? null };
     },
     isSignInReady: () => isClerkReady(),
-    openSignIn: () => this.state.authModal?.open(),
+    openSignIn: () => openSignIn('trial'),
     openTrialConfirm: (userId, source) => {
       void this.openDigestTrialConfirm(userId, undefined, source ?? 's0');
     },

@@ -506,6 +506,7 @@
 *Could not find public function for 'users:backfillFromClerkBatch'*
 *Could not find public function for 'users:getBriefLanguageForUser'*
 *Could not find public function for 'users:recordTermsAcceptance'*
+*Could not find public function for 'users:signupIntentFunnel'*
 *Could not find public function for 'users:syncFromClerkWebhook'*
 *Uncaught ConvexError: *"kind":"NO_UPGRADEABLE_PRO"*
 *Uncaught ConvexError: *"kind":"ALREADY_PRO_BUSINESS"*

@@ -23,6 +23,8 @@
 
 import type { Clerk } from '@clerk/clerk-js';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
+import type { SignupIntent } from '../../shared/signup-intent';
+import { signupIntentProps } from '../../shared/clerk-signup-intent';
 import { EULA_PATH, PRIVACY_PATH, absoluteLegalUrl } from '../../shared/legal';
 import {
   SIGN_IN_CODE_SUBTITLE,
@@ -632,22 +634,30 @@ export function runClerkSurfaceOpen(
   }
 }
 
-function openLoadedClerkSignIn(): void {
+// The two code-card escape actions reopen the opposite form. Each new
+// launcher resets the context, including an ordinary header sign-in.
+let modalIntent: SignupIntent = 'other';
+
+function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
+  modalIntent = source;
   // Never pass withSignUp here. Under strict enumeration protection the served
   // Clerk UI turns an unknown email into a "no account found" notice instead of a
   // sign-up, and hides the footer Sign up link that new visitors need.
-  clerkInstance?.openSignIn({ appearance: getAppearance() });
+  clerkInstance?.openSignIn({ appearance: getAppearance(), ...signupIntentProps(source) });
 }
 
-function openClerkSurface(action: 'open-sign-in' | 'open-sign-up'): Promise<void> {
+function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: SignupIntent): Promise<void> {
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
     if (typeof document !== 'undefined') showToast('Sign-in is not available in this build.', 6000);
     return Promise.resolve();
   }
   const open = action === 'open-sign-in'
-    ? openLoadedClerkSignIn
-    : () => clerkInstance?.openSignUp({ appearance: getAppearance() });
+    ? () => openLoadedClerkSignIn(source)
+    : () => {
+      modalIntent = source;
+      clerkInstance?.openSignUp({ appearance: getAppearance(), ...signupIntentProps(source) });
+    };
   // Distinct reasons so Sentry can tell the "components not attached" race
   // (the surface open threw) apart from a "Clerk bundle never loaded" failure
   // (initClerk rejected: dynamic-import 4xx/5xx, transient network) — querying
@@ -727,8 +737,8 @@ async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
 }
 
 /** Open the Clerk sign-in modal. Resolves once it opened or failed visibly; never rejects. */
-export function openSignIn(): Promise<void> {
-  return openClerkSurface('open-sign-in');
+export function openSignIn(source: SignupIntent = 'other'): Promise<void> {
+  return openClerkSurface('open-sign-in', source);
 }
 
 function summarizeClerkHydrationError(err: unknown): { name: string; message: string } {
@@ -927,8 +937,8 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
  * first-class action rather than hiding it behind Clerk's sign-in
  * footer link.
  */
-export function openSignUp(): Promise<void> {
-  return openClerkSurface('open-sign-up');
+export function openSignUp(source: SignupIntent = 'other'): Promise<void> {
+  return openClerkSurface('open-sign-up', source);
 }
 
 /**
@@ -960,6 +970,7 @@ function installSignUpEscapeToSignIn(clerk: ClerkInstance): void {
       runClerkSurfaceOpen(
         () => clerk.openSignIn({
           appearance: getAppearance(),
+          ...signupIntentProps(modalIntent),
           ...(emailAddress ? { initialValues: { emailAddress } } : {}),
         }),
         (err) => reportClerkSurfaceFailure('open-sign-in', 'sign-up-escape', err),
@@ -995,6 +1006,7 @@ function installSignInEscapeToSignUp(clerk: ClerkInstance): void {
       runClerkSurfaceOpen(
         () => clerk.openSignUp({
           appearance: getAppearance(),
+          ...signupIntentProps(modalIntent),
           ...(emailAddress ? { initialValues: { emailAddress } } : {}),
         }),
         (err) => reportClerkSurfaceFailure('open-sign-up', 'sign-in-escape', err),

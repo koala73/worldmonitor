@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildSync } from 'esbuild';
+import { JSDOM } from 'jsdom';
+
+const script = buildSync({
+  entryPoints: ['pro-test/src/welcome/pro-intent.ts'], bundle: true, write: false, format: 'iife', globalName: 'intent',
+}).outputFiles[0].text;
+const home = 'https://www.worldmonitor.app/';
+
+function fixture(t, { referrer = 'https://www.google.com/', search = '', navigation = 'navigate' } = {}) {
+  const dom = new JSDOM(`
+    <script data-website-id></script>
+    <nav data-wm-nav="primary"><a href="/pro#pricing">Plans</a></nav>
+    <a data-umami-event="welcome-cta" data-umami-event-target="welcome-hero-pro" href="/pro#pricing"><span>Hero</span></a>
+    <a data-umami-event-target="welcome-pricing-pro" href="/pro#pricing">Pricing</a>
+    <a data-umami-event-target="welcome-final-pro" href="/pro">Final</a>
+    <nav data-wm-nav="primary"><details open><a href="/pro#pricing">Menu</a></details></nav>`,
+  { url: home + search, referrer, runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window;
+  t.after(() => w.close());
+  const events = [];
+  w.umami = { track: (event, fields) => events.push([event, { ...fields }]) };
+  w.innerWidth = 390;
+  w.performance.getEntriesByType = () => [{ type: navigation }];
+  let intersect;
+  w.IntersectionObserver = class {
+    constructor(callback) { intersect = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  w.eval(script);
+  w.intent.installWelcomeProIntent();
+  // Simulate the tracker delaying tagged anchor navigation, and suppress jsdom navigation.
+  w.document.addEventListener('click', e => {
+    if (e.target.closest('[data-umami-event]')) e.preventDefault();
+  }, true);
+  w.addEventListener('click', e => e.preventDefault());
+  return {
+    w, events,
+    show(index, ratio) {
+      intersect([{ target: w.document.links[index], isIntersecting: true, intersectionRatio: ratio,
+        boundingClientRect: { width: 80, height: 40 } }]);
+    },
+    click(selector, options = {}) {
+      w.document.querySelector(selector).dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, ...options }));
+      w.dispatchEvent(new w.Event('pagehide'));
+    },
+    arrive(path = 'pro#pricing', from = home) {
+      dom.reconfigure({ url: home + path });
+      Object.defineProperty(w.document, 'referrer', { value: from, configurable: true });
+      w.intent.consumeWelcomeProArrival();
+    },
+  };
+}
+
+test('visible placements count once, tagged hero keeps its click context through one arrival', t => {
+  const { show, events, click, arrive, w } = fixture(t);
+  show(0, 0.49);
+  assert.equal(events.length, 0);
+  for (const i of [0, 1, 1, 2, 3]) show(i, 0.5);
+  assert.deepEqual(events.map(([name, data]) => [name, data.placement]),
+    ['nav', 'hero', 'pricing', 'final'].map(slot => ['welcome-pro-impression', slot]));
+  click('span');
+  w.innerWidth = 1440;
+  arrive();
+  arrive();
+  const fields = { placement: 'hero', channel: 'search', vw: 'phone' };
+  assert.deepEqual(events.slice(4), [['welcome-pro-click', fields], ['welcome-pro-arrival', fields]]);
+});
+
+test('navigation uses coarse campaign data only and expires after 30 seconds', t => {
+  const { w, click, arrive, events } = fixture(t, { search: '?utm_medium=email&utm_campaign=private' });
+  click('nav a');
+  assert.deepEqual(events, [['welcome-pro-click', { placement: 'nav', channel: 'email', vw: 'phone' }]]);
+  assert.ok(!JSON.stringify(w.sessionStorage).includes('private'));
+  w.Date.now = () => Date.now() + 31_000;
+  arrive();
+  assert.equal(events.length, 1);
+});
+
+test('modified, canceled, unrelated, reload and wrong destination visits never count as arrivals', t => {
+  for (const mode of ['ctrl', 'cancel', 'blank', 'reload', 'external', 'hash', 'query', 'future', 'invalid']) {
+    const { w, click, arrive, events } = fixture(t, { navigation: mode === 'reload' ? mode : 'navigate' });
+    const link = w.document.links[0];
+    if (mode === 'blank') link.target = '_blank';
+    if (mode === 'cancel') link.onclick = e => e.preventDefault();
+    click('nav a', { ctrlKey: mode === 'ctrl' });
+    if (mode === 'future') w.Date.now = () => Date.now() - 10_000;
+    if (mode === 'invalid') w.sessionStorage.setItem(w.sessionStorage.key(0), '{');
+    arrive(mode === 'hash' ? 'pro' : mode === 'query' ? 'pro?other#pricing' : 'pro#pricing',
+      mode === 'external' ? 'https://example.org/' : home);
+    arrive();
+    assert.equal(events.some(([name]) => name === 'welcome-pro-arrival'), false, mode);
+    assert.equal(w.sessionStorage.length, 0);
+  }
+});
+
+test('opt-outs block capture, delayed delivery and consumption', t => {
+  const { w, show, events, click, arrive } = fixture(t);
+  const tracker = w.umami;
+  delete w.umami;
+  show(0, 1);
+  w.localStorage.setItem('wm-analytics-opt-out', '1');
+  w.umami = tracker;
+  w.document.querySelector('script').dispatchEvent(new w.Event('load'));
+  click('nav a');
+  assert.equal(w.sessionStorage.length, 0);
+  assert.deepEqual(events, []);
+  w.localStorage.clear();
+  click('nav a');
+  w.localStorage.setItem('umami.disabled', '1');
+  arrive();
+  assert.equal(events.length, 1);
+  assert.equal(w.sessionStorage.length, 0);
+});
+
+test('menu visits separate README traffic from other GitHub referrals', t => {
+  for (const [search, channel] of [['?utm_source=github&utm_medium=readme', 'github-readme'], ['', 'github']]) {
+    const { show, click, arrive, events } = fixture(t, { search, referrer: 'https://github.com/' });
+    show(4, 1);
+    click('details a');
+    arrive();
+    assert.deepEqual(events.map(([name]) => name), ['welcome-pro-impression', 'welcome-pro-click', 'welcome-pro-arrival']);
+    for (const [, fields] of events) assert.deepEqual(fields, { placement: 'menu', channel, vw: 'phone' });
+  }
+});
