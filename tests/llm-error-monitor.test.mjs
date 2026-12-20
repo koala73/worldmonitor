@@ -288,6 +288,30 @@ describe('runLlmErrorMonitor', () => {
     assert.equal(alive.reason, 'ok');
   });
 
+  it('leaves calls a leg made before its removal out of the dead-leg query, and only those', async () => {
+    // 2026-12-20: gemma was removed at 05:28Z (#12729), but its 23 failures from
+    // the days before stayed in the 168h window and kept every run red.
+    const queries = [];
+    await runLlmErrorMonitor({
+      token: 'axiom-test-token', now: Date.UTC(2026, 11, 20, 12, 31, 0), summaryPath: '',
+      log: { log: () => {}, error: () => {}, warn: () => {} },
+      fetchImpl: async (_url, init) => {
+        queries.push(JSON.parse(init.body).apl);
+        return new Response(JSON.stringify({ buckets: { totals: healthyStage } }), { status: 200 });
+      },
+    });
+    const deadLegApl = queries.find((apl) => !/by provider, model, stage/.test(apl));
+    const stageApl = queries.find((apl) => /by provider, model, stage/.test(apl));
+    // Axiom rejects _time inside not(), so the comparison has its own step.
+    assert.ok(deadLegApl.includes([
+      "| extend before_removal = _time < datetime('2026-12-20T05:28:17Z')",
+      "| where not(provider == 'openrouter-free' and model == 'google/gemma-4-26b-a4b-it:free' and before_removal)",
+      '| summarize ',
+    ].join('\n')), deadLegApl);
+    // The 4h rate rule still counts every call.
+    assert.doesNotMatch(stageApl, /gemma/);
+  });
+
   it('does not repeat a dead-leg alert for a model the rate rule already flagged', async () => {
     const report = await runLlmErrorMonitor({
       token: 'axiom-test-token',
