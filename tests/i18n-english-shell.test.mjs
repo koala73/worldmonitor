@@ -25,7 +25,9 @@ const COMPONENTS_DIR = 'src/components';
 // panel title, tooltip, and desktop-lock feature bullets add 520 (#12363).
 // Startup tab-bar Focus button labels and map control labels add 622, the
 // Sanctions layer label 48, and the locked add-tab label 71 (#12730).
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71;
+// Desktop measure title, hotspot/conflict legend, and World Brief heading
+// add 239 (#12751).
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -95,9 +97,13 @@ function extractLiteralTranslationKeys(source) {
 function extractMethodBody(source, signatureRegex, label) {
   const match = signatureRegex.exec(source);
   assert.ok(match, `expected to find ${label}`);
-  const end = source.indexOf('\n  }\n', match.index + match[0].length);
+  const from = match.index + match[0].length;
+  const braceEnd = source.indexOf('\n  }\n', from);
+  const arrowEnd = source.indexOf('\n  };\n', from);
+  const end = [braceEnd, arrowEnd].filter((index) => index !== -1).sort((a, b) => a - b)[0] ?? -1;
   assert.notEqual(end, -1, `expected closing brace for ${label}`);
-  return source.slice(match.index, end + 4);
+  const closingLen = source.startsWith('\n  };\n', end) ? 5 : 4;
+  return source.slice(match.index, end + closingLen);
 }
 
 // Extracts literal translation keys passed to t(...), including ternary
@@ -140,6 +146,29 @@ function extractAllCallTranslationKeys(source) {
   return [...keys].sort();
 }
 
+// MapDistanceControl builds keys as t(`components.deckgl.measure.${key}`) plus
+// label('title')-style suffixes. The dotted-key scanner cannot see those.
+function extractPrefixedLabelKeys(source) {
+  const keys = new Set();
+  for (const prefixMatch of source.matchAll(/t\(`([a-zA-Z][a-zA-Z0-9_.]+)\.\$\{[^}]+\}`\)/g)) {
+    const prefix = prefixMatch[1];
+    for (const suffixMatch of source.matchAll(/label\([^)]*['"]([a-zA-Z][a-zA-Z0-9_]*)['"]/g)) {
+      keys.add(`${prefix}.${suffixMatch[1]}`);
+    }
+  }
+  return [...keys];
+}
+
+function extractStartupTranslationKeys(source) {
+  return [...new Set([
+    ...extractAllCallTranslationKeys(source),
+    ...extractPrefixedLabelKeys(source),
+  ])].sort();
+}
+
+// `deferred` names the keys a method references but does not show on the first
+// screen of www. Every other key it references must ship in the shell, so a new
+// label fails here until it is added to the shell or listed as deferred.
 const STARTUP_CONTROL_METHODS = [
   { file: 'src/components/PanelTabBar.ts', signature: /  constructor\s*\(/, name: 'PanelTabBar.constructor' },
   { file: 'src/components/PanelTabBar.ts', signature: /  private render\(\):\s*void\s*\{/, name: 'PanelTabBar.render' },
@@ -154,9 +183,57 @@ const STARTUP_CONTROL_METHODS = [
   { file: 'src/components/DeckGLMap.ts', signature: /  private createControls\(\)/, name: 'DeckGLMap.createControls' },
   { file: 'src/components/DeckGLMap.ts', signature: /  private createTimeSlider\(\)/, name: 'DeckGLMap.createTimeSlider' },
   { file: 'src/components/DeckGLMap.ts', signature: /  private createLayerToggles\(\)/, name: 'DeckGLMap.createLayerToggles' },
+  // Desktop first-paint legend labels for default hotspots/conflicts (#12751).
+  {
+    file: 'src/components/DeckGLMap.ts',
+    signature: / {2}private createLegend\(\):\s*void\s*\{/,
+    name: 'DeckGLMap.createLegend',
+    deferred: [
+      'components.deckgl.layers.cyberIncidents',
+      'components.deckgl.layers.no2Activity',
+      'components.deckgl.legend.breakthrough',
+      'components.deckgl.legend.diseaseAlert',
+      'components.deckgl.legend.diseaseWarning',
+      'components.deckgl.legend.diseaseWatch',
+      'components.deckgl.legend.happyCountry',
+      'components.deckgl.legend.instabilityScale',
+      'components.deckgl.legend.pipeline',
+      'components.deckgl.legend.resilienceHigh',
+      'components.deckgl.legend.resilienceLow',
+      'components.deckgl.legend.resilienceModerate',
+      'components.deckgl.legend.resilienceVeryHigh',
+      'components.deckgl.legend.resilienceVeryLow',
+      'components.deckgl.tooltip.positiveEvent',
+    ],
+  },
   { file: 'src/components/GlobeMap.ts', signature: /  private createControls\(\)/, name: 'GlobeMap.createControls' },
   { file: 'src/components/GlobeMap.ts', signature: /  private createTimeSlider\(\)/, name: 'GlobeMap.createTimeSlider' },
   { file: 'src/components/GlobeMap.ts', signature: /  private createLayerToggles\(\)/, name: 'GlobeMap.createLayerToggles' },
+  // The measure button and its unit picker are built with the desktop map; the
+  // panel with the remaining labels stays hidden until the button is clicked (#12751).
+  {
+    file: 'src/components/map-distance-control.ts',
+    signature: / {2}private readonly updateLabels = \(\): void => \{/,
+    name: 'MapDistanceControl.updateLabels',
+    deferred: [
+      'components.deckgl.measure.exit',
+      'components.deckgl.measure.exitShort',
+      'components.deckgl.measure.geodesic',
+      'components.deckgl.measure.note',
+      'components.deckgl.measure.pointA',
+    ],
+  },
+  // World Brief heading paints with the page on www (#12744, #12751).
+  {
+    file: 'src/components/InsightsPanel.ts',
+    signature: / {2}private renderWorldBriefLead\(/,
+    name: 'InsightsPanel.renderWorldBriefLead',
+    deferred: [
+      'components.insights.briefCommodity',
+      'components.insights.briefEnergy',
+      'components.insights.briefTech',
+    ],
+  },
 ];
 
 function isShellKey(key) {
@@ -357,6 +434,14 @@ describe('English i18n shell split', () => {
       'components.deckgl.webcamIconMode',
       'components.deckgl.webcamMarker',
       'components.deckgl.webcamModeToggle',
+      // Desktop measure button, hotspot/conflict legend, World Brief heading (#12751).
+      'components.deckgl.measure.title',
+      'components.deckgl.measure.units',
+      'components.deckgl.legend.highAlert',
+      'components.deckgl.legend.elevated',
+      'components.deckgl.legend.monitoring',
+      'components.deckgl.legend.conflict',
+      'components.insights.briefWorld',
       ...eagerChromeKeys(),
     ];
 
@@ -372,13 +457,16 @@ describe('English i18n shell split', () => {
     const shell = readJson(EN_SHELL_LOCALE);
     const discovered = new Set();
 
-    for (const { file, signature, name } of STARTUP_CONTROL_METHODS) {
+    for (const { file, signature, name, deferred = [] } of STARTUP_CONTROL_METHODS) {
       const source = readFileSync(file, 'utf8');
       const body = extractMethodBody(source, signature, name);
-      const keys = extractAllCallTranslationKeys(body);
+      const keys = extractStartupTranslationKeys(body);
       assert.ok(keys.length > 0, `expected ${name} to reference at least one translation key`);
-      for (const key of keys) {
-        discovered.add(key);
+      for (const key of keys) discovered.add(key);
+      for (const key of deferred) {
+        assert.ok(keys.includes(key), `${name} no longer references ${key}; remove it from its deferred list`);
+      }
+      for (const key of keys.filter((candidate) => !deferred.includes(candidate))) {
         assert.notEqual(lookup(full, key), undefined, `${key} (from ${name}) should exist in ${EN_LOCALE}`);
         assert.deepEqual(
           lookup(shell, key),
@@ -392,6 +480,13 @@ describe('English i18n shell split', () => {
     assert.ok(discovered.has('focus.tabButtonTitle'), 'expected PanelTabBar startup scan to cover focus.tabButtonTitle');
     assert.ok(discovered.has('focus.tabButtonTitleActive'), 'expected PanelTabBar startup scan to cover focus.tabButtonTitleActive');
     assert.ok(discovered.has('components.deckgl.layersTitle'), 'expected map control startup scan to cover components.deckgl.layersTitle');
+    assert.ok(discovered.has('components.deckgl.measure.title'), 'expected measure control startup scan to cover components.deckgl.measure.title');
+    assert.ok(discovered.has('components.deckgl.measure.units'), 'expected measure control startup scan to cover components.deckgl.measure.units');
+    assert.ok(discovered.has('components.deckgl.legend.highAlert'), 'expected legend startup scan to cover components.deckgl.legend.highAlert');
+    assert.ok(discovered.has('components.deckgl.legend.elevated'), 'expected legend startup scan to cover components.deckgl.legend.elevated');
+    assert.ok(discovered.has('components.deckgl.legend.monitoring'), 'expected legend startup scan to cover components.deckgl.legend.monitoring');
+    assert.ok(discovered.has('components.deckgl.legend.conflict'), 'expected legend startup scan to cover components.deckgl.legend.conflict');
+    assert.ok(discovered.has('components.insights.briefWorld'), 'expected World Brief heading scan to cover components.insights.briefWorld');
   });
 
   it('keeps every English shell leaf byte-for-byte aligned with en.json', () => {
