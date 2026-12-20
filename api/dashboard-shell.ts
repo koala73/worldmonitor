@@ -86,7 +86,11 @@ export default async function handler(
   try {
     [page, brief] = await Promise.all([readBuiltPage(request.url), readShellBrief()]);
   } catch (error) {
-    captureSilentError(error, { tags: { route: 'api/dashboard-shell', step: 'built-page' }, ctx });
+    captureSilentError(error, {
+      tags: { route: 'api/dashboard-shell', step: 'built-page' },
+      fingerprint: ['api/dashboard-shell', 'built-page', error instanceof Error ? error.name : 'Error'],
+      ctx,
+    });
     return new Response(null, { status: 302, headers: { Location: BUILT_PAGE_PATH, ...NO_STORE } });
   }
 
