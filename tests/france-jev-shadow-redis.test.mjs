@@ -101,13 +101,21 @@ test('real Redis enforces Jev shadow reservations, replay, trial limits and expi
   assert.equal(redis('EXISTS', trial.key), 0);
   assert.equal(geminiCalls.length, 15);
 
+  // Clearing the extension below 4,000 still allows new default reservations.
+  await run(trial, { reports: reports.slice(0, 1) });
+  await run(extended, { reports: reports.slice(1, 2) });
+  await run(trial, { reports: reports.slice(2, 3) });
+  assert.equal(redis('HLEN', trial.key), 3);
+  assert.equal(redis('PEXPIRETIME', trial.key), extended.end + 86_400_000);
+  redis('PEXPIRE', trial.key, 0);
+
   // Force expiry between reservation and save. A late result cannot recreate the hash.
   reports.length = 1;
   const late = run();
   assert.equal(redis('HLEN', trial.key), 1);
   redis('PEXPIRE', trial.key, 0);
   await late;
-  assert.equal(calls.length, 64);
+  assert.equal(calls.length, 67);
   assert.equal(redis('EXISTS', trial.key), 0);
 
   // Hold one response open and read the durable result before releasing it.

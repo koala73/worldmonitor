@@ -64,7 +64,10 @@ for i = 4, #ARGV do
     table.insert(ids, ARGV[i])
   end
 end
-if #ids > 0 then redis.call('PEXPIREAT', KEYS[1], ARGV[3]) end
+-- A default worker must not shorten an expiry set by an extended worker.
+if #ids > 0 and (limit > ${DEFAULT_LIMIT} or redis.call('PTTL', KEYS[1]) == -1) then
+  redis.call('PEXPIREAT', KEYS[1], ARGV[3])
+end
 return ids`;
 
 const SAVE = `

@@ -1714,7 +1714,8 @@ To extend an existing trial, copy its exact start into `FRANCE_SHADOW_EXTEND_FOR
 before the original ledger expires. The limits become 10,000 total reservations
 and 14 days from the original start. The next new reservation extends the ledger
 expiry. An empty or expired ledger cannot start in extended mode. Clearing this
-setting restores the original limits without resetting the count or deleting results.
+setting restores the original reservation limits. The ledger keeps its extended
+expiry even if a later run reserves more reports under the original limits.
 Failed or interrupted requests consume a
 reservation to prevent duplicate charges. The private hash expires 24 hours after
 the trial ends. It contains no article text. Each field is the SHA-256 hex digest
