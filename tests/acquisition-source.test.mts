@@ -443,6 +443,14 @@ describe('reissueFirstTouchSetCookie', () => {
     assert.deepEqual(attributes, ['max-age=7776000', 'path=/', 'domain=.worldmonitor.app', 'SameSite=Lax', 'Secure']);
   });
 
+  it('never keeps the record past 90 days from the visit', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const setCookie = reissueFirstTouchSetCookie({
+      url, now: NOW, cookieHeader: cookie({ referrer: 'google.com', capturedAt: NOW - 80 * day }),
+    })!;
+    assert.match(setCookie, new RegExp(`; max-age=${10 * day / 1000}; `));
+  });
+
   it('writes nothing without a usable record', () => {
     for (const cookieHeader of [
       null,

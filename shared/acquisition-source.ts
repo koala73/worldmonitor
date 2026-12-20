@@ -236,6 +236,7 @@ function isAcquisitionCookieHost(value: unknown): boolean {
 export function acquisitionCookieStorage(
   doc: { cookie: string },
   loc: { hostname: string; protocol: string },
+  lifetimeMs = ACQUISITION_TTL_MS,
 ): AcquisitionStorage {
   const attributes = [
     'path=/',
@@ -261,7 +262,7 @@ export function acquisitionCookieStorage(
       }
     },
     setItem(key, value) {
-      write(key, value, Math.floor(ACQUISITION_TTL_MS / 1000));
+      write(key, value, Math.ceil(lifetimeMs / 1000));
     },
     removeItem(key) {
       write(key, '', 0);
@@ -331,14 +332,16 @@ export function reissueFirstTouchSetCookie(input: {
   now: number;
 }): string | null {
   const jar = requestCookieJar(input.cookieHeader);
-  const storage = acquisitionCookieStorage(jar, new URL(input.url));
+  const url = new URL(input.url);
   // The page wrote this record a moment ago, by the visitor's clock. One ahead
   // of ours is dated by ours, so later reads on either side accept it. Past the
   // record's lifetime the page would read our date as expired, so leave its own.
-  const record = readFirstTouchRecord(storage, input.now, ACQUISITION_TTL_MS);
+  const record = readFirstTouchRecord(acquisitionCookieStorage(jar, url), input.now, ACQUISITION_TTL_MS);
   if (!record) return null;
   const capturedAt = Math.min(record.capturedAt, input.now);
-  storage.setItem(ACQUISITION_COOKIE_NAME, JSON.stringify({ ...record.source, capturedAt }));
+  // Only the time it has left: the privacy page promises 90 days from the visit.
+  acquisitionCookieStorage(jar, url, capturedAt + ACQUISITION_TTL_MS - input.now)
+    .setItem(ACQUISITION_COOKIE_NAME, JSON.stringify({ ...record.source, capturedAt }));
   return jar.writes[0] ?? null;
 }
 
