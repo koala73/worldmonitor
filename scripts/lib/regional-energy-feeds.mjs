@@ -629,12 +629,13 @@ export const isEmsCrashPage = body => /<b>Fatal error<\/b>:\s+Uncaught Error/.te
 
 // A past day read from the live endpoint: [realised S01..S24, signed row]. The
 // first row equals the realised row dload publishes (see the fixture README),
-// so it stands in while dload is down. null, or the day still served as
-// today's DATUMVREME rows, gives no consolidated day; any other shape is a
-// changed response and fails rather than silently dropping the realised day.
+// so it stands in while dload is down. null, [] (yesterday, from local midnight
+// until EMS consolidates it in the morning), or the day still served as today's
+// DATUMVREME rows gives no consolidated day; any other shape is a changed
+// response and fails rather than silently dropping the realised day.
 export function parseEmsConsolidated(payload, day) {
-  if (payload === null) return [];
-  if (Array.isArray(payload) && payload.length > 0 && payload.every(row => typeof row?.DATUMVREME === 'string')) {
+  if (payload === null || (Array.isArray(payload) && payload.length === 0)) return [];
+  if (Array.isArray(payload) && payload.every(row => typeof row?.DATUMVREME === 'string')) {
     parseEmsLive(payload, day); // validates the rows; a damaged day fails instead of being skipped
     return [];
   }
