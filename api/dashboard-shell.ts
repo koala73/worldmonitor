@@ -17,10 +17,15 @@ import { SHELL_BRIEF_MARKER, shellBriefScript, shellBriefText } from '../shared/
 import { captureSilentError } from './_sentry-edge.js';
 import { readJsonFromUpstashWithStatus } from './_upstash-json.js';
 
-// No `regions`: Vercel keeps a function's cached response where the function
-// runs, so pinning it near Redis sends every visitor to that region, cached or
-// not. Cloudflare does not absorb this: it passes any URL with map state through.
-export const config = { runtime: 'edge' };
+// Vercel keeps a function's cached response where the function runs, and runs it
+// in the listed region nearest the visitor. Measured from Mumbai, a cached page
+// took 280 ms from London or Washington against 95 ms for the static page, and
+// Cloudflare does not absorb that: it passes every URL with map state through.
+// Without a list the function runs in Washington only.
+export const config = {
+  runtime: 'edge',
+  regions: ['iad1', 'sfo1', 'gru1', 'lhr1', 'fra1', 'cpt1', 'bom1', 'sin1', 'hnd1', 'syd1'],
+};
 
 const INSIGHTS_KEY = 'news:insights:v1';
 const BUILT_PAGE_PATH = '/dashboard.html';
