@@ -423,7 +423,8 @@ export function resolveProviderChain(opts: {
 
 // The reasoning profile carries text users type (chat-analyst, deduct-situation).
 // NVIDIA logs prompts sent to the free backup model and its trial terms cover
-// evaluation use (#8570), so these fallbacks skip it. An operator who names it in LLM_REASONING_PROVIDER still gets it.
+// evaluation use (#8570), so these fallbacks skip it. An operator who names it in
+// LLM_REASONING_PROVIDER, or in a customer's routing policy, still gets it.
 const USER_TEXT_EXCLUDED_PROVIDERS: readonly LlmProviderName[] = ['openrouter-free-backup'];
 
 // An OpenRouter 402 (account out of credit) fails every OpenRouter model at

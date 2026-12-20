@@ -88,9 +88,17 @@ request shape: `google/gemma-4-31b-it:free` returned 429 on 10 of 10 calls, and
 `recursive/flint-v1.1:free` and `liquid/lfm-3-1.7b:free` returned 400 "Reasoning
 is mandatory".
 
-Text that users type still skips the NVIDIA model, so it now has no free
-fallback. It falls back to the Anthropic API when `ANTHROPIC_API_KEY` is set,
-then to Ollama or the generic provider when those are configured.
+By default, text that users type still skips the NVIDIA model, so it now has no
+free fallback. What it falls back to depends on the call:
+
+- The reasoning profile (chat analyst answers, situation deductions) tries the
+  Anthropic API when `ANTHROPIC_API_KEY` is set, then Ollama or the generic
+  provider when those are configured.
+- Chat analyst query translation and data routing use a fixed order of Ollama,
+  paid OpenRouter and the generic provider, without Anthropic.
+- A customer AI routing policy replaces both orders. Only a policy or an
+  operator setting that names `openrouter-free-backup` can send user text to the
+  NVIDIA model.
 
 ## Why this fits WorldMonitor
 
