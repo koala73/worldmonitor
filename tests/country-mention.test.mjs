@@ -206,6 +206,8 @@ describe('country mention matcher', () => {
         'Jordan Intercepts Drones Over Northern Airspace',
         'Jordan Intercepts Two Drones Near Northern City',
         'Jordan Intercepts Missiles Overnight',
+        'Jordan Intercepts 2 Drones Near Northern City',
+        'Jordan Intercepts Two Ballistic Missiles Overnight',
         'Jordan Signs Deal With US',
         'Jordan Signs Deal With U.S.',
         'Jordan Signs Deal With UK',
@@ -244,8 +246,18 @@ describe('country mention matcher', () => {
     assert.equal(mentions('JO', 'Warriors Inch Closer To Jordan Poole Reunion After New Trade Rumors'), false);
   });
 
+  it('keeps headline and snippet apart at a blank line', () => {
+    assert.equal(mentions('JO', 'Flooding in Jordan\n\nWater Levels Remain High'), true, 'the snippet does not veto the headline');
+    assert.equal(mentions('JO', 'Flooding in Jordan\n\nRoads Remain Closed'), true);
+    assert.equal(mentions('JO', 'Michael\n\nJordan says the border will reopen'), true, 'the snippet does not continue a name');
+    assert.equal(mentions('JO', 'Jordan Signs Book Deal With Major Publisher\n\nIsrael officials met on Friday.'), false);
+    assert.equal(mentions('JO', 'Jordan Signs Book Deal With Israel Publisher\n\nOfficials met on Friday.'), true);
+    assert.equal(mentions('JO', 'Jordan Signs Major Power Deal\n\nAMMAN - Officials met on Friday.'), true, 'a dateline in the capital names the country');
+    assert.equal(mentions('TD', 'Chad Signs Deal With Netflix for Second Season\n\nThe show was filmed in Nigeria.'), false);
+  });
+
   it('does not end a headline at an abbreviated title', () => {
-    assert.equal(mentions('JO', 'UN Envoy Joins Gen. Smith In Amman, Jordan Signs Deal'), true);
+    assert.equal(mentions('JO', 'UN Envoy Joins Gen. Smith, Jordan Signs Deal'), true);
     assert.equal(mentions('JO', 'Jordan Signs Deal With Gen. Smith Over Refugees'), true);
     assert.equal(mentions('JO', 'Jordan Signs Major Publishing Deal With Former Gen.\nUS officials met on Friday.'), false, 'a line break always ends it');
     assert.equal(mentions('JO', 'Jordan Signs Deal With Packers vs. Bears Ahead. US officials met on Friday.'), false);

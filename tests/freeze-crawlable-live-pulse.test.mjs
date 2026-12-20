@@ -1463,9 +1463,10 @@ describe('freeze per-country developments selection', () => {
   it('does not let a snippet supply the country signal a headline lacks', () => {
     const rows = selectCountryHeadlines([
       countryItem('Jordan Signs Book Deal With Major Publisher', { snippet: 'US officials met on Friday.' }),
-      countryItem('Jordan Signs Water Deal With US', { snippet: 'Officials met on Friday.' }),
+      countryItem('Jordan Signs Film Deal With Major Studio', { snippet: 'Israel officials met on Friday.' }),
+      countryItem('Flooding in Jordan', { snippet: 'Water Levels Remain High' }),
     ], 'JO');
-    assert.deepEqual(rows.map((row) => row.title), ['Jordan Signs Water Deal With US']);
+    assert.deepEqual(rows.map((row) => row.title), ['Flooding in Jordan']);
   });
 
   it('matches ISO codes only as uppercase tokens, never as prose', () => {

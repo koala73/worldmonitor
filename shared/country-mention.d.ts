@@ -15,16 +15,19 @@ export interface CountryMentionTerms {
   weakFirstName?: boolean;
   /** Normalized terms that confirm a weak name. */
   coTerms?: string[];
+  /** Co-terms that name only this country, so they count anywhere in the text. A first name's other co-terms must be in the same title or snippet as the name. */
+  ownTerms?: string[];
   /** Country-disambiguating terms used to scope news headline queries for first-name countries. */
   headlineContext?: string[];
 }
 
-export const AMBIGUOUS_COUNTRY_TERMS: Readonly<Record<string, { firstName?: boolean; weak: readonly string[]; co: readonly string[]; headlineContext?: readonly string[] }>>;
+export const AMBIGUOUS_COUNTRY_TERMS: Readonly<Record<string, { firstName?: boolean; weak: readonly string[]; co: readonly string[]; own?: readonly string[]; headlineContext?: readonly string[] }>>;
 
 export const CODE_TOKEN_ALLOWLIST: ReadonlySet<string>;
 export function normalizeMentionText(text: string): string;
 export function countryDisplayName(code: string): string;
 export function countryMentionTerms(code: string): CountryMentionTerms;
+/** Join a title and snippet with a blank line, so neither is read as part of the other. */
 export function mentionsCountry(rawText: string, terms: CountryMentionTerms): boolean;
 export function localizedCountryNames(code: string, language: string): string[];
 export function mentionsLocalizedCountry(rawText: string, names: readonly string[], language: string): boolean;

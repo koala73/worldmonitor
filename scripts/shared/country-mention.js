@@ -116,12 +116,14 @@ export const AMBIGUOUS_COUNTRY_TERMS = {
     firstName: true,
     weak: ['jordan'],
     co: ['amman', 'hashemite', 'king abdullah', 'israel', 'israeli', 'gaza', 'west bank', 'syria', 'iraq', 'middle east', 'palestinian'],
+    own: ['amman', 'hashemite', 'king abdullah'],
     headlineContext: ['Jordanian', 'Amman', 'King Abdullah', 'Hashemite', 'Middle East'],
   },
   TD: {
     firstName: true,
     weak: ['chad'],
     co: ['ndjamena', 'n djamena', 'sahel', 'darfur', 'sudan', 'sudanese', 'deby', 'africa', 'african', 'nigeria', 'cameroon', 'lake chad'],
+    own: ['ndjamena', 'n djamena', 'deby', 'lake chad'],
     headlineContext: ['Chadian', "N'Djamena", 'Ndjamena', 'Sahel', 'Sudan', 'Darfur', 'Deby'],
   },
   NE: { weak: ['niger'], co: ['niamey', 'sahel', 'tiani', 'junta', 'mali', 'burkina', 'ecowas', 'africa', 'african'] },
@@ -338,6 +340,7 @@ export function countryMentionTerms(code) {
     weakNames: [...names].filter((name) => ambiguous?.weak.includes(name)),
     weakFirstName: Boolean(ambiguous?.firstName),
     coTerms: [...(ambiguous?.co || [])],
+    ownTerms: [...(ambiguous?.own || [])],
     headlineContext: [...(ambiguous?.headlineContext || [])],
     demonyms: [...(DEMONYMS[normalizedCode] || [])],
     exclusions: [...(NAME_EXCLUSIONS[normalizedCode] || [])],
@@ -385,7 +388,13 @@ function scrubRawExclusions(rawText, exclusions, wordExclusions = []) {
   return out;
 }
 
-/** True when the raw text (title + snippet) mentions the country described by `terms`. */
+// A blank line separates a title from its snippet.
+const FIELD_BREAK = /\r?\n\s*\n/u;
+
+/**
+ * True when the raw text mentions the country described by `terms`. Join a
+ * title and snippet with a blank line, so neither is read as part of the other.
+ */
 export function mentionsCountry(rawText, terms) {
   if (!terms) return false;
   const exclusions = terms.exclusions || [];
@@ -402,8 +411,13 @@ export function mentionsCountry(rawText, terms) {
     if (demonym && matchesCasedToken(text, demonym)) return true;
   }
   if (CODE_TOKEN_ALLOWLIST.has(terms.code) && matchesCasedToken(text, terms.code)) return true;
+  // "Israel" in a snippet says nothing about a Jordan in the headline. "Amman" does.
+  const fields = terms.weakFirstName
+    ? text.split(FIELD_BREAK).map((field) => scrubNormalizedExclusions(normalizeMentionText(field), exclusions, wordExclusions))
+    : [normalized];
   return weakNames.some((name) => matchesNormalizedWord(normalized, name)
-    && ((terms.coTerms || []).some((term) => matchesNormalizedWord(normalized, term))
+    && ((terms.ownTerms || []).some((term) => matchesNormalizedWord(normalized, term))
+      || fields.some((field) => matchesNormalizedWord(field, name) && (terms.coTerms || []).some((term) => matchesNormalizedWord(field, term)))
       || standsAlone(text, name, Boolean(terms.weakFirstName))));
 }
 
@@ -451,7 +465,7 @@ const SHARED_FOLLOWERS = new Set([
 const STATE_CONTEXT = new RegExp(`(^|[^\\p{L}])(?:${[
   'U\\.?N\\.?', 'EU', 'UNHCR', 'UNRWA', 'IMF', 'World Bank', 'Refugees?', 'Troops', 'Soldiers', 'Militants?', 'Smugglers', 'ISIS',
   'Airspace', 'Ceasefire', 'Treaty', 'Embassy', 'Ambassador', 'Foreign Minister', 'Desalination', 'Air Services',
-  'Aviation', 'Agreements?', 'Ministry', 'Intercepts (?:\\p{L}+ )?(?:Drones?|Missiles?|Rockets?)',
+  'Aviation', 'Agreements?', 'Ministry', 'Intercepts (?:[\\p{L}\\p{N}-]+ ){0,4}(?:Drones?|Missiles?|Rockets?)',
   // Turkey is also a bird, so it needs a phrase that only fits the country.
   'Turkiye', 'In Turkey', '(?:Talks|Deal|Pact|Accord|Ties|Summit|Trade|Border) With Turkey',
 ].join('|')})(?![\\p{L}])`, 'iu');
@@ -490,7 +504,7 @@ function endsHeadline(text, match) {
 }
 
 // The sentence/headline around the match rather than the full string, because
-// server, MCP and crawlable callers pass "title\nsnippet".
+// server, MCP and crawlable callers pass the snippet too.
 function headlineAround(text, at) {
   const windowStart = Math.max(0, at - 200);
   const before = text.slice(windowStart, at);
@@ -529,8 +543,12 @@ function isTitleCase({ segment, offset }) {
 // ("Qatar, Jordan, Egypt"). All caps counts only for a name that is not a
 // first name: "TURKEY raises rates" is the country, "CHAD" is a token ticker.
 function standsAlone(rawText, name, firstName) {
-  const text = rawText.normalize('NFKD').replace(/\p{Diacritic}/gu, '').replace(/\s+/gu, (gap) => (/[\r\n]/.test(gap) ? '\n' : ' '));
-  // Same length as `text`, which keeps its line breaks to mark where a headline ends.
+  const text = rawText.normalize('NFKD').replace(/\p{Diacritic}/gu, '').replace(/\s+/gu, (gap) => {
+    if (FIELD_BREAK.test(gap)) return '\r';
+    return /[\r\n]/.test(gap) ? '\n' : ' ';
+  });
+  // Same length as `text`. A line break inside a title reads as a space, but
+  // '\r' (a blank line) stays, so no name continues across it.
   const flat = text.replace(/\n/gu, ' ');
   const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])(${escapeRegExp(name)})(?=$|[^\\p{L}\\p{N}])`, 'giu');
   return [...text.matchAll(pattern)].some((match) => {
@@ -540,7 +558,7 @@ function standsAlone(rawText, name, firstName) {
     if (!CAPITALIZED.test(word)) return false;
     const headline = headlineAround(text, at);
     const titleCase = isTitleCase(headline);
-    const previous = flat[at - 1] === ' ' ? flat.slice(flat.lastIndexOf(' ', at - 2) + 1, at - 1) : '';
+    const previous = flat[at - 1] === ' ' ? flat.slice(flat.lastIndexOf(' ', at - 2) + 1, at - 1).split('\r').at(-1) : '';
     const prevWord = previous.replace(/^[^\p{L}\p{N}]+/u, '');
     const afterPlace = PLACE_PREPOSITIONS.has(prevWord.toLowerCase());
     if (previous) {

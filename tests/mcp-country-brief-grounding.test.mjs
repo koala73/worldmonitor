@@ -348,7 +348,8 @@ describe('get_country_brief grounding corroboration (#4925 item 3)', () => {
     stubDownstream({
       digestItems: [
         digestItem({ title: 'Jordan Signs Book Deal With Major Publisher', snippet: 'US officials met on Friday.', link: 'https://example.com/person' }),
-        digestItem({ title: 'Jordan Signs Water Deal With US', snippet: 'Officials met on Friday.', link: 'https://example.com/country' }),
+        digestItem({ title: 'Jordan Signs Film Deal With Major Studio', snippet: 'Israel officials met on Friday.', link: 'https://example.com/person-2' }),
+        digestItem({ title: 'Flooding in Jordan', snippet: 'Water Levels Remain High', link: 'https://example.com/country' }),
       ],
     });
 

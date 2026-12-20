@@ -209,7 +209,8 @@ describe('shared country grounding', () => {
     const digest = {
       items: [
         { title: 'Jordan Signs Book Deal With Major Publisher', snippet: 'US officials met on Friday.', source: 'Wire', link: 'https://example.com/person' },
-        { title: 'Jordan Signs Water Deal With US', snippet: 'Officials met on Friday.', source: 'Wire', link: 'https://example.com/country' },
+        { title: 'Jordan Signs Film Deal With Major Studio', snippet: 'Israel officials met on Friday.', source: 'Wire', link: 'https://example.com/person-2' },
+        { title: 'Flooding in Jordan', snippet: 'Water Levels Remain High', source: 'Wire', link: 'https://example.com/country' },
       ],
     };
     const { sources } = buildSharedCountryContext(digest, 'JO');
