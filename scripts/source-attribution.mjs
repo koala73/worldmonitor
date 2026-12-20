@@ -99,6 +99,12 @@ const publisherMetadataFeed = (provider) => ({
  * become a provider rename or regroup.
  */
 export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
+  'wto': Object.freeze({
+    provider: 'api.wto.org',
+    memberHosts: Object.freeze(['api.wto.org', 'stats.wto.org']),
+    reason: 'The timeseries API and the bulk download of the same indicators are one World Trade Organization provider.',
+    reviewReference: 'Issue #12746',
+  }),
   'arxiv-export': Object.freeze({
     provider: 'export.arxiv.org',
     memberHosts: Object.freeze(['export.arxiv.org', 'rss.arxiv.org']),
@@ -345,6 +351,8 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
 });
 
 const PROVIDER_OVERRIDES = {
+  'api.wto.org': { provider: 'api.wto.org', identityGroup: 'wto' },
+  'stats.wto.org': { provider: 'api.wto.org', identityGroup: 'wto' },
   'export.arxiv.org': { provider: 'export.arxiv.org', identityGroup: 'arxiv-export' },
   'rss.arxiv.org': { provider: 'export.arxiv.org', identityGroup: 'arxiv-export' },
   'catalogue.data.wa.gov.au': {
@@ -1502,7 +1510,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // 2026-12-14 (#12533): add French/EU public safety and regional press feeds
   // (CERT-FR, DG ECHO / EU Civil Protection, ICI France Bleu, Ouest-France,
   // Sud Ouest, La Dépêche du Midi, Le Progrès, DNA, BFMTV Police-Justice).
-  sha256: '718824f07ac72d98c979ad67700c859918ba23d145c1401f9657773b7cc14e1d',
+  sha256: '4efe203d574a666192384614149e42e411dd3ac1ebe4eff5299a6f0da34e8f5f',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
@@ -1548,7 +1556,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // SOURCE_ROOTS, so citing a host that is not already a registered source
   // invents a provider row for it. The B.C. catalogue URLs above are safe
   // because that host is itself an observed source; parallel.ai is not.
-  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review; plus PR #12165 NOAA SWPC curated sensor review and Issue #12060 Insee food-price publisher review; plus Issue #12568 MIC Retail Price Survey publisher review; plus Issue #12533 French and EU public safety feed publisher review.',
+  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review; plus PR #12165 NOAA SWPC curated sensor review and Issue #12060 Insee food-price publisher review; plus Issue #12568 MIC Retail Price Survey publisher review; plus Issue #12533 French and EU public safety feed publisher review; plus Issue #12746 WTO bulk download grouping.',
 });
 
 export function providerIdentityDigest(providerOverrides = PROVIDER_OVERRIDES) {
