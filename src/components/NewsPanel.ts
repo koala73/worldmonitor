@@ -522,7 +522,14 @@ export class NewsPanel extends Panel {
   /** Also called by the Panel constructor, before this class's fields exist. */
   public override showLoading(message?: string): void {
     super.showLoading(message);
-    if (!this.isLocked) activityTracker.updateItems(this.panelId, []);
+    if (this.isLocked) return;
+    // Pending grouping or a later re-render must not paint old headlines over the loader.
+    this.renderRequestId += 1;
+    this.lastRawClusters = null;
+    this.lastRawItems = null;
+    this.scopeSourceItems = null;
+    this.scopeFilter?.hideStrip();
+    activityTracker.updateItems(this.panelId, []);
   }
 
   /**

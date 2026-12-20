@@ -434,6 +434,19 @@ describe('World News activity across time ranges', () => {
     expect(el.classList.contains('has-new')).toBe(false);
   });
 
+  it('keeps the loader on screen when the grouping it interrupted finishes', async () => {
+    returningVisitor(5);
+    ctx.newsByCategory.politics = [recent, older];
+    const finish = delayGrouping();
+    const el = await show('7d', 0);
+    panel.showLoading();
+    await finish();
+    expect(el.querySelector('.panel-loading')).not.toBeNull();
+    expect(el.querySelector('.item')).toBeNull();
+    expect(el.classList.contains('has-new')).toBe(false);
+    expect(el.querySelector<HTMLElement>('.panel-new-badge')?.style.display).toBe('none');
+  });
+
   it('keeps tracking headlines that a locked panel still holds', async () => {
     returningVisitor(5);
     ctx.newsByCategory.politics = [older];
