@@ -245,7 +245,7 @@ describe('conflict zone related news matching', () => {
       drop: ['North Korea opens leisure complex near Chinese border', 'North Korea unveils new shopping mall'],
     },
     pak_afghan: {
-      keep: ['Pakistan and Afghanistan exchange fire', 'Pakistan and Afghanistan exchanged fire overnight', 'Pakistani guards opened fire on Afghans', 
+      keep: ['Pakistan and Afghanistan exchange fire', 'Pakistan and Afghanistan exchanged fire overnight', 'Pakistani guards opened fire on Afghans', 'Pakistani guards open fire at Afghan border post', 
         'Pakistan and Afghanistan exchange fire in border clash',
         'China mediates Pakistan-Afghanistan ceasefire',
         'TTP gunmen kill two in Waziristan',

@@ -149,7 +149,7 @@ const CONFLICT_WORDS = [
   'army', 'navy', 'militant', 'militia', 'insurgent', 'rebel', 'junta', 'ceasefire', 'truce', 'peace', 'hostage', 'prisoner',
   'blockade', 'sanction', 'nuclear', 'weapon', 'arms', 'escalation', 'escalate', 'retaliate', 'retaliation', 'terrorist',
   'occupied', 'occupation', 'displaced', 'hostilities', 'fired on', 'threat', 'threaten', 'sabotage', 'cyberattack', 'nuke',
-  'tanker', 'mines', 'exchange fire', 'exchanged fire', 'exchange of fire', 'trade fire', 'traded fire', 'open fire on', 'opens fire on', 'opened fire on', 'opened fire at',
+  'tanker', 'mines', 'exchange fire', 'exchanged fire', 'exchange of fire', 'trade fire', 'traded fire', 'open fire on', 'opens fire on', 'opened fire on', 'open fire at', 'opens fire at', 'opened fire at',
 ];
 
 function namesCompetingTopic(tokens: TokenizedTitle, groups: readonly (readonly string[])[], ownTerms: string[]): boolean {
