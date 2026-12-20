@@ -654,12 +654,6 @@ describe('deadline-aborted fetches', () => {
     t.mock.timers.tick(8_000);
     await __testing__.settleFeedProbes();
     assert.equal(cachedEntry().items[0]?.title, 'Fetched by another build', 'a failed probe must not replace a healthy parse');
-
-    redis.redis.delete(KEY);
-    const afterExpiry = fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
-    for (let i = 0; i < 200 && upstreamCalls.length < 3; i += 1) await new Promise((resolve) => setImmediate(resolve));
-    t.mock.timers.tick(8_000);
-    assert.equal((await afterExpiry).attempt?.negativeCache, false, 'a build fetches the feed itself once that healthy parse expires');
   });
 
   it('caches a healthy feed the deadline cut early as healthy, not as failed', async () => {
@@ -787,6 +781,15 @@ describe('feeds that hang (#12757)', () => {
     assert.equal(await settledWithin(warming), true, 'depth warming must not wait on the feed');
     for (let i = 0; i < 200 && upstreamCalls.length < 1; i += 1) await tick();
     respond(new Response(rss(['Back again']), { status: 200 }));
+  });
+
+  it('forgets the hang before a healthy parse stored during it expires', async (t) => {
+    const { answerWith } = await hangOnce(t as never, aborted);
+    const [marker] = [...redis.redis.keys()].filter((key) => key.startsWith('rss:feed-hung:'));
+    answerWith(async () => new Response(rss(['Fetched by another build']), { status: 200 }));
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    // A hang lasts at most 16 s, so the marker is written at most that long after the healthy parse.
+    assert.ok(redis.expires.get(marker!)! + 16 < redis.expires.get(KEY)!, 'a build must not skip a feed whose healthy parse just expired');
   });
 
   it('fetches a feed that failed quickly again in the next build', async () => {

@@ -1332,7 +1332,9 @@ const CACHE_TTL_EMPTY_S = 300;
 // How long a digest build leaves a feed that hung to the background probe.
 // Each probe that hangs again restarts it. Longer than CACHE_TTL_EMPTY_S, or
 // the build after every expired failure would wait out the hang itself (#12757).
-const HUNG_FEED_TTL_S = 3600;
+// Shorter than CACHE_TTL_HEALTHY_S, so it is gone before a healthy parse that
+// another build stored during the hang expires.
+const HUNG_FEED_TTL_S = 3000;
 const hungFeedKey = (variant: string, url: string): string => `rss:feed-hung:v1:${variant}:${url}`;
 // A 304 renews the feed entry without reparsing, but only within an hour of
 // the last full parse, so a feed entry outlives its parse by at most two
@@ -1546,8 +1548,8 @@ export async function fetchAndParseRss(
         if (stored != null && cached === null) {
           await compareAndDeleteRedisKey(cacheKey, JSON.stringify(stored));
         }
-        const storedFailure = await setCachedJsonIfAbsent(cacheKey, empty, CACHE_TTL_EMPTY_S);
-        if (storedFailure && (failure === 'per-feed-timeout' || relayFailure === 'per-feed-timeout')) {
+        await setCachedJsonIfAbsent(cacheKey, empty, CACHE_TTL_EMPTY_S);
+        if (failure === 'per-feed-timeout' || relayFailure === 'per-feed-timeout') {
           await setCachedJson(hungFeedKey(variant, feed.url), 1, HUNG_FEED_TTL_S);
         }
       } else {
