@@ -138,6 +138,22 @@ describe('country mention matcher', () => {
     assert.equal(mentions('NE', 'Obi Meets Niger State Residents, Urges Nigerians To Turn Out For 2027 Elections'), false);
     assert.equal(mentions('JO', 'Jim  Jordan speaks'), false, 'a double space still joins a two-word name');
     assert.equal(mentions('JO', 'Jordan\tHawkins scores'), false, 'a tab still joins a two-word name');
+    assert.equal(mentions('JO', "'Michael Jordan of Mathematics' Terence Tao handicaps end of civilization on 'The Daily Show'"), false, 'a leading quote does not break a two-word person name');
+    assert.equal(mentions('JO', 'Austin Butler and Michael B. Jordan Are Already Our 2028 Crushes'), false, 'a middle initial before the surname still marks a person');
+    assert.equal(mentions('TD', "Karen Hunter and Chad O. Jackson Interview: An Example of Black Gatekeeping and What's Wrong With Modern Black Journalism"), false, 'a middle initial after the first name still marks a person');
+    assert.equal(mentions('TD', "CONGRATS! Chad Banks named KY3's first Teacher of the Year"), false, 'sentence-case surname must not pass as a title-case country noun');
+  });
+
+  it('keeps title-case country headlines for first-name countries without admitting people or products', () => {
+    assert.equal(mentions('JO', 'Jordan Executes Three Men Over Church Attack'), true);
+    assert.equal(mentions('JO', 'Jordan Water Project Points to a Different Model of Foreign Assistance'), true);
+    assert.equal(mentions('JO', 'Death Toll Rises After Attack In Jordan'), true);
+    assert.equal(mentions('TD', '50 French Troops Arrive In Chad'), true);
+    assert.equal(mentions('TD', 'Chad Army Accused Of Torture In Gold-Rich Area'), true);
+    assert.equal(mentions('JO', 'Michael Jordan Started a TV Arms Race. The Stockpiles Are Shrinking.'), false);
+    assert.equal(mentions('JO', "Jordan Brand's Phoenix All-Star 2027 Collection Remembers '95 Jerseys"), false);
+    assert.equal(mentions('TD', "'Chad Powers' Renewed for Third and Final Season at Hulu"), false);
+    assert.equal(mentions('TD', 'Chad Patrick Has Something to Prove'), false);
   });
 
   it('reads an all-caps weak name as the country unless it is also a first name', () => {
