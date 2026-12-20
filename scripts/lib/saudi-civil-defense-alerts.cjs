@@ -10,22 +10,42 @@ const LEVELS = new Set(['critical', 'high', 'medium', 'low', 'info']);
 // Severity of the channel's early-warning template, set without the classifier.
 const EARLY_WARNING_SEVERITY = 'high';
 const BIDI_MARKS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+// Whole fixed sentences, Arabic and English. A post must consist only of these
+// templates; extra text keeps it with the classifier.
 const EARLY_WARNING_SENTENCES = [
-  /تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في حالات الطوارئ .{1,80}? للتحذير من خطر، اتبع الآتي/,
-  /A warning has been issued by the National Early Warning Platform in .{1,80}? to alert of a potential danger\. Please follow the instructions below:/,
+  /^تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في حالات الطوارئ .{1,80}? للتحذير من خطر، اتبع الآتي:/,
+  /^A warning has been issued by the National Early Warning Platform in .{1,80}? to alert of a potential danger\. Please follow the instructions below:/,
 ];
 const ALL_CLEAR_SENTENCES = [
-  /زال الخطر عن .{1,80}?، لسلامتك الاستمرار في اتباع تعليمات/,
-  /The danger has passed in .{1,80}?\. For your safety, continue following/,
+  /^تنبيه زال الخطر عن .{1,80}?، لسلامتك الاستمرار في اتباع تعليمات #الدفاع_المدني وتجنب التجمهر والتصوير نهائيًا\. في حالة الطوارئ اتصل بالرقم \(998\)\./,
+  /^Alert: The danger has passed in .{1,80}?\. For your safety, continue following #CivilDefense instructions and avoid gathering and filming\. In case of emergency, call \(998\)\./,
 ];
 
-// Recognises the channel's fixed early-warning and all-clear posts by their full
-// sentence, so a post that only mentions a warning stays with the classifier.
-// Returns 'early-warning', 'all-clear', or null for free text.
+function matchesWholeTemplate(text, sentences) {
+  let rest = text;
+  let matched = false;
+  let progressed = true;
+  while (rest && progressed) {
+    progressed = false;
+    for (const sentence of sentences) {
+      const match = sentence.exec(rest);
+      if (!match) continue;
+      matched = true;
+      progressed = true;
+      rest = `${rest.slice(0, match.index)} ${rest.slice(match.index + match[0].length)}`.trim();
+      break;
+    }
+  }
+  return matched && rest === '';
+}
+
+// Recognises a post that is only the channel's fixed early-warning or all-clear
+// template (Arabic and/or English), so free text and posts with extra text stay
+// with the classifier. Returns 'early-warning', 'all-clear', or null.
 function matchSaudiCivilDefenseTemplate(text) {
   const normalized = String(text ?? '').replace(BIDI_MARKS, '').replace(/\s+/g, ' ').trim();
-  const warning = EARLY_WARNING_SENTENCES.some((sentence) => sentence.test(normalized));
-  const cleared = ALL_CLEAR_SENTENCES.some((sentence) => sentence.test(normalized));
+  const warning = matchesWholeTemplate(normalized, EARLY_WARNING_SENTENCES);
+  const cleared = matchesWholeTemplate(normalized, ALL_CLEAR_SENTENCES);
   if (warning === cleared) return null;
   return warning ? 'early-warning' : 'all-clear';
 }

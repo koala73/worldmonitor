@@ -198,12 +198,24 @@ describe('Saudi Civil Defense template rule', () => {
     }
   });
 
+  it('recognises a template posted in one language only', () => {
+    for (const [row, want] of [[WARNING_POSTS[0], 'early-warning'], [WARNING_POSTS[1], 'early-warning'], [ALL_CLEAR_POST, 'all-clear']]) {
+      for (const half of row.text.split('\n\n')) assert.equal(matchSaudiCivilDefenseTemplate(half), want, row.note);
+    }
+  });
+
   it('leaves near-misses and mixed posts to the classifier', () => {
     const cases = [
+      `${ATTACK_POST.text}\n${WARNING_POSTS[0].text}`,
+      `${ATTACK_POST.text}\n${ALL_CLEAR_POST.text}`,
+      `${WARNING_POSTS[0].text}\n${ATTACK_POST.text}`,
+      `${ALL_CLEAR_POST.text}\n${ATTACK_POST.text}`,
       `${ATTACK_POST.text}\nتم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في منطقة الرياض بعد الهجوم.`,
       'A warning has been issued by the National Center of Meteorology in Asir Province: thunderstorms until 6pm.',
       'تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في منطقة جازان.',
       'A warning has been issued by the National Early Warning Platform in Jazan Province.',
+      'The danger has passed in Jazan Province. For your safety, continue following',
+      'تنبيه زال الخطر عن منطقة جازان، لسلامتك الاستمرار في اتبع تعليمات',
       `${WARNING_POSTS[0].text}\n${ALL_CLEAR_POST.text}`,
       '',
       undefined,
