@@ -278,6 +278,24 @@ describe('Balkan grid feeds through the regional source', () => {
     assert.equal(data.observedAt, '2026-11-26T01:00:00.000Z');
   });
 
+  it('EMS publishes live hours while yesterday is not consolidated yet', async () => {
+    // Every night from 2026-12-18, aload answered yesterday with [] from local
+    // midnight until about 07:30, and each run in that window failed.
+    const fatal = raw('ems-realised-2026-12-16-fatal.txt');
+    const served = {
+      [emsLiveUrl('2026-11-26')]: raw('ems-live-2026-11-26.json'),
+      [emsRealisedUrl('2026-11-25')]: fatal,
+      [emsLiveUrl('2026-11-25')]: '[]',
+      [emsRealisedUrl('2026-11-24')]: fatal,
+      [emsLiveUrl('2026-11-24')]: raw('ems-live-2026-11-24-consolidated.json'),
+    };
+    const fetchFn = async url => new Response(served[url] ?? 'unexpected', { status: url in served ? 200 : 500 });
+    const data = await fetchRegionalEnergyFeed('ems', { fetchFn, nowMs: NOW });
+    assert.equal(data.observations.filter(p => p.area === 'provisional').length, 3);
+    assert.equal(data.observations.filter(p => p.area === '').length, 8);
+    assert.equal(data.observedAt, '2026-11-26T01:00:00.000Z');
+  });
+
   it('EMS rejects a consolidated live day whose shape changed', () => {
     const consolidated = emsJson(raw('ems-live-2026-11-24-consolidated.json'));
     const { S24, ...short } = consolidated[0];
