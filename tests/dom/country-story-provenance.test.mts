@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { collectBriefSources, renderBriefSourcesFooter } from '@/utils/brief-sources';
 import { formatIntelBrief, renderBriefEvidenceFooter } from '@/utils/format-intel-brief';
 import { trustedHtml, setTrustedHtml } from '@/utils/dom-utils';
-import { sanitizeUrl } from '@/utils/sanitize';
+import { validateUrl } from '@/utils/sanitize';
 import { createCountryBriefOutput, freezeBriefContent, type BriefOutputSnapshot } from '@/components/CountryBriefOutput';
 import { briefSectionState, summarizeCountryBrief, BRIEF_SECTIONS } from '@/components/country-brief-presentation';
 
@@ -29,7 +29,7 @@ function fixture() {
   const context = { exports: {} as { Harness?: new () => any }, Date, Array, AbortController, clearTimeout, document,
     console: { error: (...args: unknown[]) => failures.push(args) }, BRIEF_SECTIONS, briefSectionState, summarizeCountryBrief,
     collectBriefSources, renderBriefSourcesFooter, renderBriefEvidenceFooter, formatIntelBrief, trustedHtml, setTrustedHtml,
-    sanitizeUrl, decodeHtmlEntities: (value: string) => value, t: (key: string) => key, getLocale: () => 'en-US', showToast: (message: string) => failures.push(message), require: () => outputModule };
+    validateUrl, decodeHtmlEntities: (value: string) => value, t: (key: string) => key, getLocale: () => 'en-US', showToast: (message: string) => failures.push(message), require: () => outputModule };
   vm.runInNewContext(executable, context);
   const panel = new context.exports.Harness!();
   panel.abortController = new AbortController(); Object.defineProperty(panel, 'signal', { get: () => panel.abortController.signal });
@@ -145,6 +145,28 @@ describe('Actual assessment renderer to captured story provenance', () => {
       expect(order(panel.briefBody)).toEqual(['cdp-brief-headlines', 'cdp-brief-access']);
       panel.currentHeadlines = []; panel.renderBriefHeadlines();
       expect(order(panel.briefBody)).toEqual(['cdp-brief-access']);
+    });
+
+    it('keeps the query string of a headline link', () => {
+      const { panel } = fixture();
+      panel.currentHeadlines = [{ ...headline(1), link: 'https://example.com/read?edition=world&id=42' }];
+      panel.updateBrief({ code: 'CA', brief: '', signalRows: true, accessNotice: 'sign-in' });
+      expect(panel.briefBody.querySelector('.cdp-brief-headline')?.getAttribute('href')).toBe('https://example.com/read?edition=world&id=42');
+    });
+
+    it('keeps keyboard focus on a headline when the list is redrawn', () => {
+      const { panel } = fixture();
+      const focused = () => (document.activeElement as HTMLElement | null)?.getAttribute('href');
+      panel.closeButton = element('button'); document.body.append(panel.closeButton);
+      panel.currentHeadlines = [headline(1), headline(2)];
+      panel.updateBrief({ code: 'CA', brief: '', signalRows: true, accessNotice: 'sign-in' });
+      (panel.briefBody.querySelectorAll('.cdp-brief-headline')[1] as HTMLElement).focus();
+      panel.currentHeadlines = [headline(3), headline(2)]; panel.renderBriefHeadlines();
+      expect(focused()).toBe('https://example.com/2');
+      panel.currentHeadlines = [headline(3)]; panel.renderBriefHeadlines();
+      expect(focused()).toBe('https://example.com/3');
+      panel.currentHeadlines = []; panel.renderBriefHeadlines();
+      expect(document.activeElement).toBe(panel.closeButton);
     });
 
     it('leaves a written brief alone', () => {

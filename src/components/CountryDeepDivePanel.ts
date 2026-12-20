@@ -27,7 +27,7 @@ import { CountryIntelMemory } from './CountryIntelMemory';
 import { getCountryInfrastructure } from '@/services/related-assets';
 import type { PredictionMarket } from '@/services/prediction';
 import type { AssetType, NewsItem, RelatedAsset } from '@/types';
-import { sanitizeUrl, escapeHtml } from '@/utils/sanitize';
+import { validateUrl, escapeHtml } from '@/utils/sanitize';
 import { chokepointScoreEvidence, computeAlternativeSuppliers, type EnrichedExporter } from '@/utils/supplier-route-risk';
 import { formatIntelBrief, renderBriefEvidenceFooter, type IntelBriefEvidence } from '@/utils/format-intel-brief';
 import { collectBriefSources, renderBriefSourcesFooter, type BriefSource } from '@/utils/brief-sources';
@@ -713,7 +713,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       const corroboration = assessCorroboration(evidence);
       const row = this.el('a', 'cdp-news-item');
       row.id = `cdp-news-${i + 1}`;
-      const href = sanitizeUrl(item.link);
+      const href = validateUrl(item.link);
       if (href) {
         row.setAttribute('href', href);
         row.setAttribute('target', '_blank');
@@ -1084,7 +1084,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       const img = this.el('img', 'cdp-facts-thumbnail');
       img.loading = 'lazy';
       img.referrerPolicy = 'no-referrer';
-      img.src = sanitizeUrl(data.wikipediaThumbnailUrl);
+      img.src = validateUrl(data.wikipediaThumbnailUrl);
       this.factsBody.append(img);
     }
 
@@ -3200,7 +3200,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       sourceList.append(this.el('span', 'cdp-vulnerability-source-label', `${t('components.supplyVulnerability.sources')}: `));
       for (const [index, source] of sources.entries()) {
         const link = this.el('a', 'cdp-vulnerability-source', source.sourceName || source.sourceKey);
-        link.href = sanitizeUrl(source.sourceUrl);
+        link.href = validateUrl(source.sourceUrl);
         link.target = '_blank';
         link.rel = 'noopener';
         sourceList.append(link);
@@ -3572,7 +3572,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       const title = this.el('div', 'cdp-market-title', market.title);
       top.append(title);
 
-      const link = sanitizeUrl((market.source === 'kalshi' ? market.displayUrl ?? market.url : market.url) || '');
+      const link = validateUrl((market.source === 'kalshi' ? market.displayUrl ?? market.url : market.url) || '');
       if (link) {
         const anchor = this.el('a', 'cdp-market-link', 'Open');
         anchor.setAttribute('href', link);
@@ -3648,14 +3648,19 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
   private renderBriefHeadlines(): void {
     const slot = this.briefHeadlines;
     if (!slot) return;
+    const active = document.activeElement;
+    const focusedHref = slot.contains(active) ? active?.getAttribute('href') : undefined;
     slot.replaceChildren();
     const headlines = this.currentHeadlines.slice(0, 3);
     slot.hidden = headlines.length === 0;
-    if (headlines.length === 0) return;
+    if (headlines.length === 0) {
+      if (focusedHref) this.closeButton.focus();
+      return;
+    }
     slot.append(this.el('h4', 'cdp-brief-headlines-title', t('countryBrief.topNews')));
     for (const item of headlines) {
       const row = this.el('a', 'cdp-brief-headline');
-      const href = sanitizeUrl(item.link);
+      const href = validateUrl(item.link);
       if (href) {
         row.setAttribute('href', href);
         row.setAttribute('target', '_blank');
@@ -3666,6 +3671,10 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         this.el('span', 'cdp-news-meta', `${item.source} • ${this.formatRelativeTime(item.pubDate)}`),
       );
       slot.append(row);
+    }
+    if (focusedHref) {
+      const links = [...slot.querySelectorAll<HTMLAnchorElement>('a[href]')];
+      (links.find((link) => link.getAttribute('href') === focusedHref) ?? links[0] ?? this.closeButton).focus({ preventScroll: true });
     }
   }
 
@@ -4788,7 +4797,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
           }
           const sourceAttribution = this.el('div', 'cdp-china-summary-attribution');
           const sourcePrefix = `${t('countryBrief.china.source')} `;
-          const safeHref = signal.sourceUrl ? sanitizeUrl(signal.sourceUrl) : '';
+          const safeHref = signal.sourceUrl ? validateUrl(signal.sourceUrl) : '';
           if (safeHref) {
             sourceAttribution.append(document.createTextNode(sourcePrefix));
             const sourceLink = this.el('a', 'cdp-china-summary-source-link', signal.source);

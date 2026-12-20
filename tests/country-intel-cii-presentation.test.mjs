@@ -276,6 +276,18 @@ test('R14: olderRefresh pending same-country opening preserves current callbacks
     old.imf(imf); fixtureState.check(75); assert.ok(!fixtureState.rows().some(indicator => indicator.label === 'Real GDP Growth'));
   });
 });
+test('a refresh that rebuilds signal rows keeps the stock row', async () => {
+  await fixture(async fixtureState => {
+    await fixtureState.open(); fixtureState.hydrations[0].stock(stock);
+    fixtureState.manager.buildFallbackSignalLines = (_score, _signals, _name, context) => (context.stockIndex ? [context.stockIndex] : []);
+    fixtureState.ctx.countryBriefPage.isSignalRowsBrief = () => true;
+    await fixtureState.refresh(score(68));
+    assert.equal(fixtureState.briefPayloads.at(-1).brief, 'Fixture index: 100.25 (-1.25% week)');
+    fixtureState.hydrations[0].stock({ ...stock, available: false });
+    await fixtureState.refresh(score(68));
+    assert.equal(fixtureState.briefPayloads.at(-1).brief, '');
+  });
+});
 test('R15: failed latest refresh retains applied pair and cannot revive an older completion', async () => {
   await fixture(async fixtureState => {
     await fixtureState.open(); fixtureState.scores.CN = score(69); const olderRefresh = deferred(), newerRefresh = deferred(); fixtureState.signalQueue.push(olderRefresh, newerRefresh);

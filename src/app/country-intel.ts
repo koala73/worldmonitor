@@ -867,8 +867,7 @@ export class CountryIntelManager implements AppModule {
         const stockData = await stockPromise;
         if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
         if (stockData?.available) {
-          const pct = parseFloat(stockData.weekChangePercent);
-          context.stockIndex = `${stockData.indexName}: ${stockData.price} (${pct >= 0 ? '+' : ''}${stockData.weekChangePercent}% week)`;
+          context.stockIndex = this.formatStockIndex(stockData);
         }
 
         let briefText = '';
@@ -1060,7 +1059,8 @@ export class CountryIntelManager implements AppModule {
         // Local-model prose also carries the Fallback badge but is left alone.
         const showsSignalRows = page.isSignalRowsBrief?.() === true;
         if (showsSignalRows || presentation.emptySignalBrief) {
-          const lines = this.buildFallbackSignalLines(score, signals, name, {});
+          const { stock } = presentation;
+          const lines = this.buildFallbackSignalLines(score, signals, name, stock?.available ? { stockIndex: this.formatStockIndex(stock) } : {});
           // Rows that cleared must go too; an already empty brief has nothing to redraw.
           if (showsSignalRows || lines.length > 0) {
             presentation.emptySignalBrief = lines.length === 0;
@@ -1160,6 +1160,10 @@ export class CountryIntelManager implements AppModule {
     };
   }
 
+
+  private formatStockIndex(stock: CountryStockSnapshot): string {
+    return `${stock.indexName}: ${stock.price} (${parseFloat(stock.weekChangePercent) >= 0 ? '+' : ''}${stock.weekChangePercent}% week)`;
+  }
 
   private buildFallbackSignalLines(
     score: CountryScore | null,

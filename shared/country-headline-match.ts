@@ -23,7 +23,7 @@
  * and "Myanmar (Burma)", which no headline does, so those briefs reported no
  * coverage.
  */
-import { countryMentionTerms, mentionsCountry, normalizeMentionText } from './country-mention.js';
+import { countryMentionTerms, mentionsCountry } from './country-mention.js';
 import type { CountryMentionTerms } from './country-mention.js';
 
 /**
@@ -112,6 +112,22 @@ export function firstMentionPosition(text: string, terms: readonly string[]): nu
   return earliest;
 }
 
+/**
+ * Earliest position of any of `names` (as `normalizeMentionText` writes them) in
+ * `title`, ignoring accents and punctuation. Folding is one character for one
+ * character, so the result is an offset into `title` itself.
+ */
+function firstNamePosition(title: string, names: readonly string[]): number {
+  const folded = Array.from({ length: title.length }, (_, i) => title.charAt(i).normalize('NFKD').charAt(0).toLowerCase()).join('');
+  let earliest = Infinity;
+  for (const name of names) {
+    const words = name.split(' ').map((word) => (word === 'and' ? '(?:and|&)' : escapeRegExp(word)));
+    const match = new RegExp(`(^|[^a-z0-9])${words.join('[^a-z0-9]+')}(?=$|[^a-z0-9])`).exec(folded);
+    if (match) earliest = Math.min(earliest, match.index + (match[1] ?? '').length);
+  }
+  return earliest;
+}
+
 /** Every alias belonging to a country other than `code`. Memoized per code. */
 export function getOtherCountryTerms(code: string): string[] {
   const normalizedCode = code.toUpperCase();
@@ -170,10 +186,12 @@ export function isCountryMentioned(title: string, country: string, code: string)
  */
 export function isCountryHeadline(title: string, country: string, code: string): boolean {
   if (!isCountryMentioned(title, country, code)) return false;
-  const searchTerms = getCountrySearchTerms(country, code);
-  const otherPos = firstMentionPosition(title, getOtherCountryTerms(code));
-  let ourPos = firstMentionPosition(title, searchTerms);
-  // Mention terms are matched without accents or punctuation ("Cote d'Ivoire").
-  if (ourPos === Infinity) ourPos = firstMentionPosition(normalizeMentionText(title), searchTerms);
+  // Composed accents, so folding a title keeps its length.
+  const text = title.normalize('NFC');
+  const otherPos = firstMentionPosition(text, getOtherCountryTerms(code));
+  const ourPos = Math.min(
+    firstMentionPosition(text, getCountrySearchTerms(country, code)),
+    firstNamePosition(text, uncuratedTerms(code)?.names ?? []),
+  );
   return ourPos !== Infinity && (otherPos === Infinity || ourPos <= otherPos);
 }

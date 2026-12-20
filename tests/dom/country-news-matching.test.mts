@@ -71,5 +71,9 @@ describe('country brief news matching', () => {
   it('keeps the first-country-mentioned rule for names ICU spells differently', () => {
     expect(CountryIntelManager.isCountryHeadline('China signs mining deal with DR Congo', 'Congo - Kinshasa', 'CD')).toBe(false);
     expect(CountryIntelManager.isCountryHeadline('DR Congo signs mining deal with China', 'Congo - Kinshasa', 'CD')).toBe(true);
+    // A demonym later in the title does not hide the unaccented name that leads it.
+    expect(CountryIntelManager.isCountryHeadline("Cote d'Ivoire ports shut as Iran sanctions hit Ivorian exporters", 'Côte d’Ivoire', 'CI')).toBe(true);
+    // Both positions are offsets into the same title, whatever spacing precedes them.
+    expect(CountryIntelManager.isCountryHeadline("    US/Cote d'Ivoire trade talks", 'Côte d’Ivoire', 'CI')).toBe(false);
   });
 });
