@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  EU_OJ_VERSION, euBaseRegulation, ingestEuOfficialJournal, listingsAlreadyIn, parseEuOfficialJournalAct,
+} from '../scripts/_eu-official-journal.mjs';
+
+const UKRAINE = 'Council Implementing Regulation (EU) 2026/9001 of 17 December 2026 implementing Regulation (EU) No 269/2014 concerning restrictive measures in respect of actions undermining or threatening the territorial integrity of Ukraine';
+const CYBER = 'Council Implementing Regulation (EU) 2026/9002 of 14 December 2026 implementing Regulation (EU) 2019/796 concerning restrictive measures against cyber-attacks';
+const TRADE = 'Council Regulation (EU) 2026/9003 of 17 December 2026 amending Regulation (EU) No 833/2014 concerning restrictive measures in view of Russia’s actions destabilising the situation in Ukraine';
+
+// The markup the Publications Office serves: paragraphs inside table cells, and a
+// numbered point laid out as a table that holds the listing table.
+const p = text => `<p class="oj-tbl-txt">${text}</p>`;
+const cell = value => `<td class="oj-table">${[value].flat().map(p).join('')}</td>`;
+const table = (header, ...rows) => `<table class="oj-table"><tbody>${[header, ...rows].map(row => `<tr class="oj-table">${row.map(cell).join('')}</tr>`).join('')}</tbody></table>`;
+const point = (label, body) => `<table><tbody><tr><td>${p(label)}</td><td>${body}</td></tr></tbody></table>`;
+const HEADER = ['', 'Name', 'Identifying information', 'Reasons', 'Date of listing'];
+const act = body => `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><body>${p('(4) Twelve persons should be added to the list.')}<p>ANNEX</p>${body}</body></html>`;
+const ADDED = p('The following persons and entities are added to the list set out in Annex I to Regulation (EU) No 269/2014:');
+const person = (number, name, { cyrillic = 'Иван Иванович ТЕСТОВ', dob = '3.4.1965', extra = [], date = '17.12.2026' } = {}) =>
+  [number, [name, `Russian: ${cyrillic}`], [`DOB: ${dob}`, 'Nationality: Russian', 'Gender: male', ...extra], `${name} is a test listing.`, date];
+const parse = (body, title = UKRAINE, celex = '32026R9001') => parseEuOfficialJournalAct(act(body), { celex, title });
+
+describe('EU Official Journal parser (#12666)', () => {
+  it('reads the regulation an act changes, not the act’s own number', () => {
+    assert.equal(euBaseRegulation(UKRAINE), '269/2014');
+    assert.equal(euBaseRegulation(CYBER), '2019/796');
+    assert.equal(euBaseRegulation('Council Implementing Regulation (EU) 2017/906 of 29 May 2017 implementing Article 17(3) of Regulation (EU) No 224/2014 concerning restrictive measures'), '224/2014');
+    assert.equal(euBaseRegulation('Council Regulation (EU) 2026/2796 concerning restrictive measures in view of a new situation'), '');
+  });
+
+  it('builds a full record for an added person and an added company', () => {
+    const { records, tables } = parse(ADDED + p('Persons')
+      + table(HEADER, person('‘2957.', 'Ivan Ivanovich TESTOV', { extra: ['Tax Identification Number: 661201688150', 'Associated entity: Test LLC, INN: 7805711641'] }))
+      + p('Entities')
+      + table(HEADER, ['1974.', ['JSC “Test Bank”', 'a.k.a. Test Bank; TB Group', '(Russian: АО “Тест Банк”)'],
+        ['Type of entity: Joint Stock Company', 'Place of registration: Moscow, Russian Federation', 'Registration number (OGRN): 1021801092158', 'INN: 1829008035'],
+        ['First reason.', 'Second reason.'], '17.12.2026’.']));
+    assert.equal(tables, 2);
+    assert.deepEqual(records, [{
+      id: 'eu-fsf:oj-32026R9001-1-2957', name: 'Ivan Ivanovich TESTOV', entityType: 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL',
+      countryCodes: ['RU'], countryNames: ['Russia'], programs: ['EU-UKR'], sourceLists: ['eu-fsf'],
+      effectiveAt: String(Date.UTC(2026, 11, 17)), isNew: false, note: 'Ivan Ivanovich TESTOV is a test listing.',
+      _aliases: ['Иван Иванович ТЕСТОВ'], _identifiers: ['taxid:RU:661201688150'], _dobs: ['1965-04-03'],
+    }, {
+      id: 'eu-fsf:oj-32026R9001-2-1974', name: 'JSC “Test Bank”', entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY',
+      countryCodes: ['RU'], countryNames: ['Russia'], programs: ['EU-UKR'], sourceLists: ['eu-fsf'],
+      effectiveAt: String(Date.UTC(2026, 11, 17)), isNew: false, note: 'First reason. Second reason.',
+      _aliases: ['Test Bank', 'TB Group', 'АО “Тест Банк”'], _identifiers: ['regnum:RU:1021801092158', 'taxid:RU:1829008035'],
+    }], 'an associated company’s tax number never becomes the person’s');
+  });
+
+  it('keeps names that contain brackets and reads a separate alias column', () => {
+    const group = parse(p('the following entry is added under the heading ‘B. Legal persons, entities and bodies’:')
+      + table(HEADER, ['‘12.', 'NoName057(16)', ['Aliases: 05716nnm;', 'NoName05716'], 'A group.', '16.11.2026']), CYBER).records[0];
+    assert.equal(group.name, 'NoName057(16)');
+    assert.deepEqual(group._aliases, ['05716nnm', 'NoName05716']);
+    assert.equal(group.entityType, 'SANCTIONS_ENTITY_TYPE_ENTITY');
+    const columns = parse(p('under the heading ‘(a) Natural persons’, the following entry is added:')
+      + table(['', 'Name (and possible aliases)', 'Alias', 'Identifying information', 'Date of designation', 'Reasons'],
+        ['‘40.', ['RI Test', '리성진'], ['RI Song-jin;', 'RI Seong Jin'], 'Nationality: DPRK', '12.10.2026', 'A reason.'])).records[0];
+    assert.equal(columns.name, 'RI Test');
+    assert.deepEqual(columns._aliases, ['리성진', 'RI Song-jin', 'RI Seong Jin']);
+  });
+
+  it('adds nothing from replaced or deleted entries, and reports the deletions', () => {
+    const result = parse(p('Annex I is amended as follows:')
+      + point('(1)', p('in the section ‘A. Persons’, entries 1, 3 and 43 are deleted;'))
+      + point('(2)', p('in the section ‘A. Persons’, entry 2 is replaced by the following:') + table(HEADER, person('2.', 'Replaced PERSON')))
+      + point('(3)', p('the following entry is deleted:') + p('‘336.') + p('Deleted Test PERSON'))
+      + point('(4)', p('the following person is added to Section A (‘Persons’):') + table(HEADER, person('45.', 'Added PERSON'))));
+    assert.deepEqual(result.records.map(record => record.name), ['Added PERSON']);
+    assert.equal(result.tables, 2);
+    assert.deepEqual(result.deletions, [
+      { type: 'person', numbers: ['1', '3', '43'], names: [] },
+      { type: null, numbers: ['336'], names: ['deleted test person'] },
+    ]);
+  });
+
+  it('ignores trade-restriction tables, which freeze no assets', () => {
+    const result = parse(p('the following entries are added:')
+      + table(['Number', 'Name', 'Identifying Information', 'Date of listing'], ['1.', 'Export Control LLC', 'Russia', '17.12.2026']), TRADE);
+    assert.deepEqual([result.tables, result.records.length], [0, 0]);
+  });
+
+  it('rejects the whole act when any part of an annex is not understood', () => {
+    const good = person('1.', 'Good PERSON');
+    const cases = {
+      'no date': ADDED + table(HEADER, good, person('2.', 'Bad PERSON', { date: 'see above' })),
+      'impossible date': ADDED + table(HEADER, good, person('2.', 'Bad PERSON', { date: '31.2.2026' })),
+      'no entry number': ADDED + table(HEADER, good, person('', 'Bad PERSON')),
+      'missing cell': ADDED + table(HEADER, good, good.slice(0, 4)),
+      'unknown instruction': p('Annex I shall read as follows:') + table(HEADER, good),
+      'no instruction': table(HEADER, good),
+      'instruction that does not reach the table': ADDED + p('Annex II is amended as follows:') + table(HEADER, good),
+      'repeated entry': ADDED + table(HEADER, good, good),
+    };
+    for (const [name, body] of Object.entries(cases)) assert.throws(() => parse(body), /EU_OJ_/, name);
+    assert.throws(() => parseEuOfficialJournalAct('<html><body><p>cut off', { celex: '32026R9001', title: UKRAINE }));
+  });
+});
+
+const DAY = 86400000;
+const publishedAt = Date.UTC(2026, 11, 16, 16, 36);
+const held = (number, name, extra = {}) => ({
+  id: `eu-fsf:${number}`, name, entityType: 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL', countryCodes: [], countryNames: [],
+  programs: ['EU-UKR'], sourceLists: ['eu-fsf'], effectiveAt: String(Date.UTC(2026, 11, 17)), isNew: false, _aliases: [], _identifiers: [], ...extra,
+});
+
+describe('matching a law’s listings to the stored file', () => {
+  const [record] = parse(ADDED + table(HEADER, person('1.', 'Ivan Ivanovich TESTOV', { extra: ['INN: 661201688150'] }))).records;
+  const known = entry => listingsAlreadyIn([record], [entry]).has(record.id);
+
+  it('recognises the same listing by name, other-script name or number', () => {
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV')), true);
+    assert.equal(known(held(1, 'Ivan Ivanovitch TESTOV', { _aliases: ['Иван Иванович ТЕСТОВ'] })), true);
+    assert.equal(known(held(1, 'Another spelling', { _identifiers: ['taxid:RU:661201688150'], effectiveAt: '1' })), true);
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { _dobs: ['1956-04-03'] })), true, 'a birth date mistyped in one copy');
+  });
+
+  it('does not let a namesake hide a new listing', () => {
+    const earlier = String(Date.UTC(2026, 9, 12));
+    const later = String(Date.UTC(2026, 11, 18));
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { effectiveAt: earlier })), false, 'listed before this one');
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { programs: ['EU-CHEM'] })), false, 'listed under another regime');
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { effectiveAt: later, _dobs: ['1980-01-01'] })), false, 'born on another day');
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { effectiveAt: later, _identifiers: ['taxid:RU:111111111111'] })), false, 'another tax number');
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { effectiveAt: later })), true, 'the same listing, amended later');
+  });
+});
+
+describe('ingestEuOfficialJournal', () => {
+  const ukraineAct = act(ADDED + table(HEADER, person('1.', 'Held PERSON', { cyrillic: 'А' }), person('2.', 'Missing PERSON', { cyrillic: 'Б' })));
+  // `acts` maps CELEX to { title, body }; a body may be a function that throws or responds.
+  function server(acts, { index } = {}) {
+    const requests = [];
+    const fetchFn = async (url, init) => {
+      requests.push(url);
+      assert.equal(init.redirect, 'manual');
+      assert.ok(init.headers['User-Agent']);
+      if (url.includes('/webapi/rdf/sparql')) {
+        if (index) return index();
+        return Response.json({ results: { bindings: Object.entries(acts).map(([celex, { title }]) => ({ celex: { value: celex }, title: { value: title } })) } });
+      }
+      const celex = url.match(/3\d{4}R\d{4}/)[0];
+      if (url.includes('/resource/celex/')) {
+        return new Response(null, { status: 303, headers: { location: `http://publications.europa.eu/resource/cellar/${celex}` } });
+      }
+      assert.ok(url.startsWith('https://publications.europa.eu/'), 'the http redirect is requested over https');
+      const { body } = acts[celex];
+      return typeof body === 'function' ? body() : new Response(body, { headers: { 'content-type': 'application/xhtml+xml' } });
+    };
+    return { fetchFn, requests };
+  }
+  const run = (options, stub) => ingestEuOfficialJournal({ heldRecords: [held(1, 'Held PERSON')], publishedAt, ...options, fetchFn: stub.fetchFn });
+  const names = result => result.supplement.records.map(record => record.name);
+
+  it('returns only the names the stored file lacks, and reads each law once', async () => {
+    const acts = { '32026R9001': { title: UKRAINE, body: ukraineAct }, '32026R9003': { title: TRADE, body: () => assert.fail('trade law fetched') } };
+    const first = server(acts);
+    const result = await run({}, first);
+    assert.equal(result.error, null);
+    assert.deepEqual(names(result), ['Missing PERSON']);
+    assert.deepEqual(result.supplement.acts, ['32026R9001']);
+    const query = new URL(first.requests[0]).searchParams.get('query');
+    assert.ok(query.includes(`"${new Date(publishedAt - 180 * DAY).toISOString().slice(0, 10)}"^^xsd:date`), 'looks back past the file’s own gaps');
+
+    const second = server(acts);
+    const again = await run({ previous: result.supplement }, second);
+    assert.deepEqual(again.supplement, result.supplement);
+    assert.equal(second.requests.length, 1, 'only the index is asked for again');
+
+    const upgraded = server(acts);
+    await run({ previous: { ...result.supplement, version: EU_OJ_VERSION - 1 } }, upgraded);
+    assert.equal(upgraded.requests.length, 3, 'a new parser version reads the law again');
+  });
+
+  it('keeps earlier names when the Official Journal is down', async () => {
+    const { supplement } = await run({}, server({ '32026R9001': { title: UKRAINE, body: ukraineAct } }));
+    for (const index of [() => new Response('down', { status: 503 }), () => new Response('<html>'), () => { throw new Error('ECONNRESET'); }]) {
+      const result = await run({ previous: supplement }, server({}, { index }));
+      assert.ok(result.error);
+      assert.deepEqual(result.supplement, supplement);
+    }
+  });
+
+  it('skips a law it cannot read, keeps the rest, and tries it again', async () => {
+    const broken = { title: CYBER, body: act(p('Annex I shall read as follows:') + table(HEADER, person('1.', 'Unclear PERSON'))) };
+    const result = await run({}, server({ '32026R9001': { title: UKRAINE, body: ukraineAct }, '32026R9002': broken,
+      '32026R9004': { title: UKRAINE, body: () => new Response('', { status: 500 }) } }));
+    assert.equal(result.error, 'EU_OJ_ACTS_UNREAD');
+    assert.deepEqual(names(result), ['Missing PERSON']);
+    assert.deepEqual(result.supplement.acts, ['32026R9001']);
+  });
+
+  it('drops a name that a later law of the same regime deletes', async () => {
+    const deletes = body => ({ title: UKRAINE, body: act(body) });
+    const listing = { title: UKRAINE, body: ukraineAct };
+    const byNumber = p('in the section ‘A. Persons’, entry 2 is deleted;');
+    const byName = p('the following entry is deleted:') + p('Missing PERSON');
+    for (const body of [byNumber, byName]) {
+      assert.deepEqual(names(await run({}, server({ '32026R9001': listing, '32026R9005': deletes(body) }))), [], body);
+      const first = await run({}, server({ '32026R9001': listing }));
+      assert.deepEqual(names(await run({ previous: first.supplement }, server({ '32026R9001': listing, '32026R9005': deletes(body) }))), []);
+      assert.deepEqual(names(await run({}, server({ '32026R9001': listing, '32026R8999': deletes(body) }))), ['Missing PERSON'], 'an earlier law');
+    }
+    const entity = p('in the section ‘B. Entities’, entry 2 is deleted;');
+    assert.deepEqual(names(await run({}, server({ '32026R9001': listing, '32026R9005': deletes(entity) }))), ['Missing PERSON'], 'another section');
+    assert.deepEqual(names(await run({}, server({ '32026R9001': listing, '32026R9005': { title: CYBER, body: act(byNumber) } }))), ['Missing PERSON'], 'another regime');
+  });
+
+  it('never follows a redirect off the Publications Office', async () => {
+    const requests = [];
+    const result = await run({}, { fetchFn: async url => {
+      requests.push(url);
+      return url.includes('sparql')
+        ? Response.json({ results: { bindings: [{ celex: { value: '32026R9001' }, title: { value: UKRAINE } }] } })
+        : new Response(null, { status: 302, headers: { location: 'https://ecas.ec.europa.eu/cas/login' } });
+    } });
+    assert.equal(result.error, 'EU_OJ_ACTS_UNREAD');
+    assert.equal(requests.length, 2);
+    assert.deepEqual(result.supplement.records, []);
+  });
+
+  it('stops at its time limit', async () => {
+    const stalled = { fetchFn: (_url, { signal }) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); }) };
+    const startedAt = Date.now();
+    const keepAlive = setTimeout(() => {}, 5000);
+    const result = await run({ timeoutMs: 50 }, stalled);
+    clearTimeout(keepAlive);
+    assert.ok(result.error);
+    assert.ok(Date.now() - startedAt < 2000);
+  });
+});

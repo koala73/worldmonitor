@@ -7,6 +7,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { projectCountrySanctions, MAX_COUNTRY_SANCTIONS_BYTES } from '../shared/country-sanctions-signals.mjs';
 import { mergeSanctionEntries, semaTargetCountry, parseSemaXml, SEMA_SOURCE, SEMA_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, sanctionsListContentMeta } from '../scripts/_sema-sanctions.mjs';
 import { EU_SOURCE, EU_TIMEOUT_MS } from '../scripts/_eu-sanctions.mjs';
+import { EU_OJ_ROW_ID, EU_OJ_TIMEOUT_MS, listingsAlreadyIn } from '../scripts/_eu-official-journal.mjs';
 import { UK_SOURCE, UK_TIMEOUT_MS } from '../scripts/_uk-sanctions.mjs';
 import { UN_SOURCE, UN_TIMEOUT_MS } from '../scripts/_un-sanctions.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS } from '../scripts/_csl-sanctions.mjs';
@@ -60,6 +61,8 @@ async function produce({ previousState = { entryIds: ['SDN:1', 'CONSOLIDATED:1',
       if (failures.includes(label)) throw new Error('Fixture unavailable');
       return { entries: fullRows[label], datasetDate: fullPublications[label] };
     },
+    EU_OJ_ROW_ID, EU_OJ_TIMEOUT_MS, listingsAlreadyIn,
+    ingestEuOfficialJournal: async ({ previous }) => ({ supplement: previous ?? null, error: 'EU_OJ_FIXTURE_OFF' }),
     ingestEuEntries: async () => failures.includes(EU_SOURCE)
       ? { records: [], publishedAtMs: 0, error: 'EU_INGEST_FAILED' }
       : { records: fullRows[EU_SOURCE], publishedAtMs: fullPublications[EU_SOURCE], error: null },
