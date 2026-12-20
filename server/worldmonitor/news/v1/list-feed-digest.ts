@@ -25,7 +25,7 @@ import {
 } from '../../../_shared/redis';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
-import { readBoundedResponseBody } from '../../../../api/mcp/bounded-body';
+import { readBoundedResponsePrefix } from '../../../../api/mcp/bounded-body';
 import {
   classifyStaleSnapshot,
   filterRevokedUrls,
@@ -1141,6 +1141,7 @@ function responseValidators(resp: Response): FeedValidators | undefined {
 
 /** Mirrors `RSS_MAX_BODY_BYTES` in scripts/ais-relay.cjs (the relay leg's cap). */
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
+const COMPLETE_FEED_ITEM_RE = /<\/(?:item|entry|url)>/i;
 
 /**
  * Decode a feed body in the charset it declares: the Content-Type charset,
@@ -1220,17 +1221,23 @@ async function fetchRssText(
       void resp.body?.cancel().catch(() => {});
       return { text: null, failure: 'direct-error' };
     }
-    // Same 5 MiB ceiling the relay leg enforces; an oversized body throws
-    // here and falls through to the relay like any other direct failure.
+    // Cap at 5 MiB. Archive-heavy podcast feeds and news sitemaps exceed 5 MiB
+    // while carrying their newest items in the leading KB, so keep the prefix
+    // when it contains at least one complete item instead of rejecting forever.
     mark?.('direct_body');
-    const text = decodeFeedBody(
-      await readBoundedResponseBody(resp, RSS_MAX_BODY_BYTES, controller.signal),
-      resp.headers.get('content-type'),
-    );
+    const { bytes, truncated } = await readBoundedResponsePrefix(resp, RSS_MAX_BODY_BYTES, controller.signal);
+    const text = decodeFeedBody(bytes, resp.headers.get('content-type'));
     // Defensive: upstream may return HTTP 200 with an HTML interstitial
     // (Cloudflare bot challenge, captcha page). Reject up front so the
     // caller's relay fallback fires instead of caching an empty parse.
     if (!looksLikeRssXml(text)) return { text: null, failure: 'direct-error' };
+    if (truncated) {
+      if (!COMPLETE_FEED_ITEM_RE.test(text)) {
+        console.warn(`[feed-fetch] oversized feed body exceeded ${RSS_MAX_BODY_BYTES} bytes without a complete item url=${url}`);
+        return { text: null, failure: 'direct-error' };
+      }
+      console.warn(`[feed-fetch] truncated oversized feed body at ${RSS_MAX_BODY_BYTES} bytes url=${url}`);
+    }
     return { text, failure: null, validators: responseValidators(resp) };
   } catch {
     return {
@@ -1266,14 +1273,21 @@ async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: Re
       return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
     }
     mark?.('relay_body');
-    const relayText = new TextDecoder().decode(
-      await readBoundedResponseBody(resp, RSS_MAX_BODY_BYTES, controller.signal),
-    );
+    const { bytes, truncated } = await readBoundedResponsePrefix(resp, RSS_MAX_BODY_BYTES, controller.signal);
+    const relayText = new TextDecoder().decode(bytes);
     // Relay can also return CF-challenge HTML if the relay's IP is
     // challenged — apply the same sniff to keep the cache clean.
-    return looksLikeRssXml(relayText)
-      ? { text: relayText, attempted: true, status, failure: null, bodyShape: 'rss' }
-      : { text: null, attempted: true, status, failure: null, bodyShape: 'html-or-empty' };
+    if (!looksLikeRssXml(relayText)) {
+      return { text: null, attempted: true, status, failure: null, bodyShape: 'html-or-empty' };
+    }
+    if (truncated) {
+      if (!COMPLETE_FEED_ITEM_RE.test(relayText)) {
+        console.warn(`[feed-fetch] oversized relay feed body exceeded ${RSS_MAX_BODY_BYTES} bytes without a complete item url=${url}`);
+        return { text: null, attempted: true, status, failure: 'relay-error', bodyShape: 'fetch-error' };
+      }
+      console.warn(`[feed-fetch] truncated oversized relay feed body at ${RSS_MAX_BODY_BYTES} bytes url=${url}`);
+    }
+    return { text: relayText, attempted: true, status, failure: null, bodyShape: 'rss' };
   } catch {
     return {
       text: null,
