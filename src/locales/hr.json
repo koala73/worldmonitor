@@ -3914,6 +3914,7 @@
     "monitoring": "Praćenje",
     "viewUSGS": "Pogledaj na USGS",
     "viewNRCan": "Pogledaj na Earthquakes Canada",
+    "viewEMSC": "Pogledaj na EMSC",
     "expired": "Isteklo",
     "timeAgo": {
       "s": "prije {{count}}s",

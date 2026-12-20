@@ -3781,6 +3781,7 @@
     "monitoring": "กำลังเฝ้าระวัง",
     "viewUSGS": "ดูบน USGS",
     "viewNRCan": "ดูบน Earthquakes Canada",
+    "viewEMSC": "ดูบน EMSC",
     "expired": "หมดอายุ",
     "timeAgo": {
       "s": "{{count}} วินาทีที่แล้ว",

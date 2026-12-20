@@ -3860,6 +3860,7 @@
     "monitoring": "Monitorování",
     "viewUSGS": "Zobrazit na USGS",
     "viewNRCan": "Zobrazit na Earthquakes Canada",
+    "viewEMSC": "Zobrazit na EMSC",
     "expired": "Vypršelo",
     "timeAgo": {
       "s": "před {{count}} s",

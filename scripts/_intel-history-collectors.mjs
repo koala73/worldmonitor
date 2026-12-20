@@ -312,9 +312,9 @@ export function buildEarthquakeHistoryRecords(data) {
     const occurredAt = positiveEpoch(quake?.occurredAt);
     if (!id || !occurredAt) return null;
     if (!(Number(quake.magnitude) >= EARTHQUAKE_HISTORY_MIN_MAGNITUDE)) return null;
-    // An NRCan row is published under its own id only until USGS reports the
-    // same quake, then under the USGS id. USGS's M4.5+ feed covers every M5+,
-    // so keeping USGS ids alone avoids a second row for one Canadian quake.
+    // An NRCan or EMSC row is published under its own id only until USGS reports
+    // the same quake, then under the USGS id. USGS's M4.5+ feed covers every M5+,
+    // so keeping USGS ids alone avoids a second row for one quake.
     if (quake.source !== 'usgs') return null;
 
     const place = String(quake.place || '').trim() || 'unknown location';

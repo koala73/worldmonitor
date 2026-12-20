@@ -34488,7 +34488,7 @@ paths:
             tags:
                 - SeismologyService
             summary: ListEarthquakes
-            description: ListEarthquakes returns M4.5+ earthquakes from the past 7 days from USGS and Earthquakes Canada (NRCan), flagging quakes within 100 km of nuclear test sites.
+            description: ListEarthquakes returns M4.5+ earthquakes from the past 7 days from USGS, Earthquakes Canada (NRCan) and EMSC, flagging quakes within 100 km of nuclear test sites.
             operationId: ListEarthquakes
             parameters:
                 - name: start
@@ -34555,14 +34555,13 @@ paths:
                         application/json:
                             example:
                                 "earthquakes":
-                                    - "category": "cs.AI"
+                                    - "agencyIds":
+                                        "exampleKey": "example"
+                                      "category": "cs.AI"
                                       "concernLevel": "example"
                                       "concernScore": 42.5
                                       "depthKm": 1.5
                                       "id": "example-id"
-                                      "location":
-                                          "latitude": 40.7128
-                                          "longitude": -74.006
                                 "pagination":
                                     "nextCursor": "next-page-token"
                                     "totalCount": 1
@@ -66652,7 +66651,7 @@ components:
                     description: |-
                         Minimum magnitude filter (e.g., 4.0 for significant quakes).
                          Accepted but currently ignored; no-op until this handler supports the parameter.
-            description: ListEarthquakesRequest specifies filters for retrieving earthquake data from USGS and Earthquakes Canada (NRCan).
+            description: ListEarthquakesRequest specifies filters for retrieving earthquake data from USGS, Earthquakes Canada (NRCan) and EMSC.
         worldmonitor_seismology_v1_ListEarthquakesResponse:
             type: object
             properties:
@@ -66670,7 +66669,7 @@ components:
                     type: string
                     maxLength: 100
                     minLength: 1
-                    description: 'Event identifier: USGS id (e.g. "us7000abcd") or namespaced NRCan id (e.g. "nrcan:20260813.0954001").'
+                    description: 'Event identifier: USGS id (e.g. "us7000abcd") or namespaced NRCan or EMSC id (e.g. "emsc:20261211_0000020").'
                 place:
                     type: string
                     description: Human-readable place description (e.g., "10 km SW of Anchorage, Alaska").
@@ -66690,7 +66689,7 @@ components:
                     description: 'Time the earthquake occurred, as Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
                 sourceUrl:
                     type: string
-                    description: URL to the USGS or Earthquakes Canada event detail page.
+                    description: URL to the USGS, Earthquakes Canada or EMSC event detail page.
                 nearTestSite:
                     type: boolean
                     description: True when epicenter is within 100 km of a known nuclear test site.
@@ -66706,13 +66705,25 @@ components:
                     description: 'Human-readable concern level: "low" | "moderate" | "elevated" | "critical".'
                 source:
                     type: string
-                    description: 'Reporting agency: "usgs" (USGS) or "nrcan" (Earthquakes Canada / NRCan).'
+                    description: 'Reporting agency: "usgs" (USGS), "nrcan" (Earthquakes Canada / NRCan) or "emsc" (EMSC-CSEM).'
                 category:
                     type: string
-                    description: NRCan event category when present (e.g. "known earthquake", "suspected industry-related"). Empty for USGS.
+                    description: NRCan event category when present (e.g. "known earthquake", "suspected industry-related"). Empty for USGS and EMSC.
+                agencyIds:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: Each agency's event id, keyed by source. Absent when one agency reported it.
             required:
                 - id
-            description: Earthquake represents a seismic event from USGS and Earthquakes Canada (NRCan).
+            description: Earthquake represents a seismic event from USGS, Earthquakes Canada (NRCan) and EMSC.
+        worldmonitor_seismology_v1_Earthquake_AgencyIdsEntry:
+            type: object
+            properties:
+                key:
+                    type: string
+                value:
+                    type: string
         worldmonitor_shipping_v2_RouteIntelligenceRequest:
             type: object
             properties:

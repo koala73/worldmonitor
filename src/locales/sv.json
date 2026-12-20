@@ -3382,6 +3382,7 @@
     "monitoring": "Övervakning",
     "viewUSGS": "Visa på USGS",
     "viewNRCan": "Visa på Earthquakes Canada",
+    "viewEMSC": "Visa på EMSC",
     "expired": "Utgången",
     "timeAgo": {
       "s": "{{count}}s sedan",

@@ -191,7 +191,7 @@ export function parseNrcanAtom(xml) {
   return { earthquakes, feedUpdatedAt, newestAt, oldestAt };
 }
 
-async function readBoundedText(response, maxBytes) {
+export async function readBoundedText(response, maxBytes) {
   const advertisedLength = Number(response.headers?.get?.('content-length'));
   if (Number.isFinite(advertisedLength) && advertisedLength > maxBytes) {
     throw Object.assign(new Error('RESPONSE_TOO_LARGE'), { nonRetryable: true });
@@ -566,6 +566,23 @@ function isFreshProvider(snapshot, source, nowMs) {
     && nowMs - snapshot.fetchedAt < PROVIDER_POLICY[source].refreshAfterMs;
 }
 
+// A provider can name events it sent in an unreadable form. Keep the last good
+// version of each for as long as a failed provider's whole snapshot would last.
+function holdUnreadable({ unreadableIds, ...value }, previous, source, nowMs) {
+  if (!unreadableIds?.length || !usableProvider(previous, source, nowMs)) return value;
+  const heldSince = {};
+  const held = previous.earthquakes.filter(eq => {
+    if (!unreadableIds.includes(eq.id)) return false;
+    const since = previous.heldSince?.[eq.id] ?? nowMs;
+    if (nowMs - since >= PROVIDER_MAX_AGE_MS) return false;
+    heldSince[eq.id] = since;
+    return true;
+  });
+  if (!held.length) return value;
+  console.warn(`[earthquakes] ${source}: kept ${held.length} event(s) whose latest revision is unreadable`);
+  return { ...value, earthquakes: [...value.earthquakes, ...held], heldSince };
+}
+
 export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, fetchEmsc, previousSources, nowMs = Date.now() }) {
   const fetchers = { usgs: fetchUsgs, nrcan: fetchNrcan };
   if (fetchEmsc) fetchers.emsc = fetchEmsc;
@@ -592,7 +609,7 @@ export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, fetchEmsc,
     }
     const result = results[index];
     if (result.status === 'fulfilled') {
-      snapshots[source] = { ...result.value, fetchedAt: nowMs, consecutiveFailures: 0, firstFailureAt: null };
+      snapshots[source] = { ...holdUnreadable(result.value, previous, source, nowMs), fetchedAt: nowMs, consecutiveFailures: 0, firstFailureAt: null };
       available[source] = snapshots[source];
       continue;
     }

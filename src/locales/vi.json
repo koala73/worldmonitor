@@ -3781,6 +3781,7 @@
     "monitoring": "Giám sát",
     "viewUSGS": "Xem trên USGS",
     "viewNRCan": "Xem trên Earthquakes Canada",
+    "viewEMSC": "Xem trên EMSC",
     "expired": "Đã hết hạn",
     "timeAgo": {
       "s": "{{count}}s trước",

@@ -830,7 +830,7 @@ export function seasonalBlock(trip: TripCountry, input: TripInput, calendar: Sea
 function hazardBlocks(sources: TravelRiskSources, trip: TripCountry, input: TripInput, cap: number, nowMs: number): Block[] {
   return [
     withOrigin(isolated('Weather alerts', 'weather alert feed', () => weatherBlock(sources.feeds.weather, trip, cap, nowMs)), 'US NWS, Environment Canada, WMO SWIC', sources.feeds.weather),
-    withOrigin(isolated('Earthquakes', 'earthquake feed', () => earthquakeBlock(sources.feeds.earthquakes, trip, cap)), 'USGS and NRCan', sources.feeds.earthquakes),
+    withOrigin(isolated('Earthquakes', 'earthquake feed', () => earthquakeBlock(sources.feeds.earthquakes, trip, cap)), 'USGS, NRCan and EMSC', sources.feeds.earthquakes),
     withOrigin(isolated(NATURAL_TOPIC, 'natural event feed', () => naturalEventBlock(sources.feeds.natural, trip, cap)), 'GDACS, NASA EONET, NOAA NHC', sources.feeds.natural),
     seasonalBlock(trip, input),
   ];

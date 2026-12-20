@@ -22072,6 +22072,20 @@
       ]
     },
     {
+      "host": "www.seismicportal.eu",
+      "provider": "EMSC-CSEM SeismicPortal",
+      "kind": "structured",
+      "observed": true,
+      "license": "Creative Commons Attribution 4.0 International (CC BY 4.0), including commercial use",
+      "attribution": "Euro-Mediterranean Seismological Centre (EMSC-CSEM), SeismicPortal FDSN event service, https://www.seismicportal.eu/. Terms: https://www.seismicportal.eu/terms.html",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/seismology/emsc-geojson.mjs"
+        }
+      ]
+    },
+    {
       "host": "www.semianalysis.com",
       "provider": "www.semianalysis.com",
       "kind": "feed",

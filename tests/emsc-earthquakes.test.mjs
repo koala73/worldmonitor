@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseEmscGeojson } from '../scripts/seismology/emsc-geojson.mjs';
+import { EMSC_PAGE_LIMIT, fetchEmscCatalog, parseEmscGeojson } from '../scripts/seismology/emsc-geojson.mjs';
 import {
   earthquakesAfterPublish, earthquakesContentMeta, earthquakesPublishTransform,
   fetchMergedEarthquakes, mergeEarthquakeFeeds,
@@ -62,7 +62,7 @@ test('EMSC keeps the newest revision by unid before applying the magnitude filte
     assert.deepEqual(result.earthquakes, [{
       id: 'emsc:20261211_0000020', source: 'emsc', magnitude: 5.2, depthKm: 7,
       location: { longitude: 28.53, latitude: 40.054 }, occurredAt: origin,
-      place: 'WESTERN TURKEY', sourceUrl: 'https://www.seismicportal.eu/eventdetails.html?unid=20261211_0000020',
+      place: 'Western Turkey', sourceUrl: 'https://www.seismicportal.eu/eventdetails.html?unid=20261211_0000020',
     }]);
   }
   const downgrade = feature(undefined, { mag: 4.4, lastupdate: iso(NOW) });
@@ -246,4 +246,97 @@ test('EMSC can serve alone and does not run when no provider is configured', asy
   assert.deepEqual(Object.keys(disabled._providerSnapshots), ['usgs', 'nrcan']);
   assert.deepEqual(disabled.earthquakes, [usgs]);
   assert.equal('_emscNewestAt' in disabled, false);
+});
+
+test('EMSC region names are spelled out, so a reader and the country lookup see the same place', () => {
+  const place = flynn_region => parse(feature(undefined, { flynn_region })).earthquakes[0].place;
+  for (const [raw, expected] of [
+    ['WESTERN TURKEY', 'Western Turkey'],
+    ['NEW IRELAND REGION, P.N.G.', 'New Ireland Region, Papua New Guinea'],
+    ['NEAR N COAST OF NEW GUINEA, PNG.', 'Near North Coast of New Guinea, Papua New Guinea'],
+    ['OFF E. COAST OF N. ISLAND, N.Z.', 'Off East Coast of North Island, New Zealand'],
+    ['ANDREANOF ISLANDS, ALEUTIAN IS.', 'Andreanof Islands, Aleutian Islands'],
+    ['SICHUAN-GUIZHOU BORDER RG, CHINA', 'Sichuan-Guizhou Border Region, China'],
+    ['PAGAN REG., N. MARIANA ISLANDS', 'Pagan Region, Northern Mariana Islands'],
+    ["OFFSHORE O'HIGGINS, CHILE", "Offshore O'Higgins, Chile"],
+    ["PRIMOR'YE, RUSSIA", "Primor'ye, Russia"],
+    ['NEAR S.E. COAST OF AUSTRALIA', 'Near Southeast Coast of Australia'],
+    ['KOSOVO-SERBIA-N MAC. BORDER REG.', 'Kosovo-Serbia-North Macedonia Border Region'],
+    ['GEORGIA, USA', 'Georgia, USA'],
+    [undefined, ''],
+  ]) assert.equal(place(raw), expected);
+});
+
+test('the live request asks for seven days of M4.5+ with a limit the parser can check', async () => {
+  let requested;
+  const result = await fetchEmscCatalog({
+    nowMs: NOW,
+    fetchFn: async (url, init) => {
+      requested = new URL(url);
+      assert.ok(init.signal instanceof AbortSignal);
+      assert.ok(init.headers['User-Agent']);
+      assert.equal(init.redirect, 'error');
+      return Response.json({ type: 'FeatureCollection', metadata: { count: 1 }, features: [feature()] });
+    },
+  });
+  assert.equal(requested.origin + requested.pathname, catalogUrl);
+  assert.deepEqual(Object.fromEntries(requested.searchParams), {
+    format: 'json', limit: String(EMSC_PAGE_LIMIT), minmag: '4.5', starttime: '2026-12-04T09:00:00',
+  });
+  assert.equal(result.earthquakes.length, 1);
+});
+
+test('an empty, full or failed EMSC response keeps the last good events', async () => {
+  const good = await run(async () => emsc, undefined);
+  for (const [name, response] of [
+    // The service answers 204 with no body when nothing matches. A week without one M4.5 is an outage.
+    ['204', () => new Response(null, { status: 204 })],
+    ['503', () => new Response('', { status: 503 })],
+    ['zero features', () => Response.json({ type: 'FeatureCollection', features: [] })],
+    ['full page', () => Response.json({
+      type: 'FeatureCollection', features: Array.from({ length: EMSC_PAGE_LIMIT }, (_, i) => feature(`20261211_${i}`)),
+    })],
+  ]) {
+    const now = NOW + 5 * MIN;
+    const data = await run(() => fetchEmscCatalog({ nowMs: now, fetchFn: async () => response() }), good._providerSnapshots, now);
+    assert.deepEqual(data._failedSources, ['emsc'], name);
+    assert.equal(data._providerSnapshots.emsc.fetchedAt, NOW, name);
+    assert.deepEqual(data._providerSnapshots.emsc.earthquakes, emsc.earthquakes, name);
+  }
+});
+
+test('an unreadable revision keeps the last good event for 30 minutes, then lets it go', async () => {
+  const other = feature('20261211_0000099', {}, [60, 30, -7]);
+  const broken = [
+    feature(undefined, { mag: null, lastupdate: iso(NOW) }),
+    feature(undefined, { lastupdate: 'soon' }),
+    feature(undefined, { lastupdate: iso(NOW) }, [999, 40, -7]),
+  ];
+  const ids = data => data._providerSnapshots.emsc.earthquakes.map(eq => eq.id).sort();
+  for (const bad of broken) {
+    let previous = (await run(async () => parse(feature(), other)))._providerSnapshots;
+    for (const minutes of [5, 10, 20, 34]) {
+      const data = await run(async () => parse(bad, other), previous, NOW + minutes * MIN);
+      assert.deepEqual(data._failedSources, []);
+      assert.deepEqual(ids(data), ['emsc:20261211_0000020', 'emsc:20261211_0000099'], `${minutes} minutes`);
+      previous = data._providerSnapshots;
+    }
+    const expired = await run(async () => parse(bad, other), previous, NOW + 35 * MIN);
+    assert.deepEqual(ids(expired), ['emsc:20261211_0000099']);
+  }
+});
+
+test('withdrawn, downgraded and missing events are never held back', async () => {
+  const other = feature('20261211_0000099', {}, [60, 30, -7]);
+  const good = await run(async () => parse(feature(), other));
+  for (const rows of [
+    [feature(undefined, { evtype: 'km', lastupdate: iso(NOW) }), other],
+    [feature(undefined, { evtype: 'ue', lastupdate: iso(NOW) }), other],
+    [other],
+  ]) {
+    const data = await run(async () => parse(...rows), good._providerSnapshots, NOW + 5 * MIN);
+    assert.deepEqual(data._providerSnapshots.emsc.earthquakes.map(eq => eq.id), ['emsc:20261211_0000099']);
+  }
+  // A readable revision in the same response settles the event.
+  assert.deepEqual(parse(feature(), feature(undefined, { lastupdate: 'soon' })).unreadableIds, []);
 });

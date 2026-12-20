@@ -3937,6 +3937,7 @@
     "monitoring": "Моніторення",
     "viewUSGS": "Переглянути на USGS",
     "viewNRCan": "Переглянути на Earthquakes Canada",
+    "viewEMSC": "Переглянути на EMSC",
     "expired": "Закінчилось",
     "timeAgo": {
       "s": "{{count}}с тому",

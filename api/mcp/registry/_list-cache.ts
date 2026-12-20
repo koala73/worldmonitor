@@ -40,7 +40,7 @@ export const CACHE_COPY: Record<string, [string, Record<string, string>?]> = {
     },
   ],
   get_natural_disasters: [
-    'USGS and NRCan earthquakes at M4.5+, NASA FIRMS wildfires and other hazards. Coverage can be incomplete. geo_filter counts missing dates or coordinates. transportCoverage reports reduced storm or regional detail in large results. A smaller projection can retain it.',
+    'USGS, NRCan and EMSC earthquakes at M4.5+, NASA FIRMS wildfires and other hazards. Coverage can be incomplete. geo_filter counts missing dates or coordinates. transportCoverage reports reduced storm or regional detail in large results. A smaller projection can retain it.',
     {
       dataset: 'Select earthquakes, wildfires or other hazards such as storms. Omit for all.',
       min_magnitude: 'Minimum in event units (knots for cyclones). Excludes missing values. No effect on fires.',

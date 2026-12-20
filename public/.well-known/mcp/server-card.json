@@ -103,7 +103,7 @@
     },
     {
       "name": "get_natural_disasters",
-      "description": "USGS and NRCan earthquakes at M4.5+, NASA FIRMS wildfires and other hazards. Coverage can be incomplete. geo_filter counts missing dates or coordinates. transportCoverage reports reduced storm or regional detail in large results. A smaller projection can retain it.",
+      "description": "USGS, NRCan and EMSC earthquakes at M4.5+, NASA FIRMS wildfires and other hazards. Coverage can be incomplete. geo_filter counts missing dates or coordinates. transportCoverage reports reduced storm or regional detail in large results. A smaller projection can retain it.",
       "_meta": {
         "ui": {
           "resourceUri": "ui://worldmonitor/natural-disasters-v3.html"

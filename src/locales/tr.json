@@ -3810,6 +3810,7 @@
     "monitoring": "İzleme",
     "viewUSGS": "USGS'de Görüntüle",
     "viewNRCan": "Earthquakes Canada'de Görüntüle",
+    "viewEMSC": "EMSC'de Görüntüle",
     "expired": "Süresi Dolmuş",
     "timeAgo": {
       "s": "{{count}}sn önce",

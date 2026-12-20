@@ -3859,6 +3859,7 @@
     "monitoring": "Monitorowanie",
     "viewUSGS": "Zobacz na USGS",
     "viewNRCan": "Zobacz na Earthquakes Canada",
+    "viewEMSC": "Zobacz na EMSC",
     "expired": "Wygasły",
     "timeAgo": {
       "s": "{{count}}s temu",
