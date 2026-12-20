@@ -57,7 +57,8 @@ import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
-import { tokenizeForMatch, matchKeyword, findMatchingKeywords } from '@/utils/keyword-match';
+import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
+import { matchConflictNews, matchRelatedNews } from '@/utils/related-news-match';
 import { MapPopup, weatherPopupContent } from './MapPopup';
 import { fireDetectionPopupData } from './map-popup-fire';
 import type { CrossBorderData, CrossBorderPoint, DisplacementFlow, DisplacementEventsData, InternalDisplacementData } from '@/services/displacement';
@@ -3038,9 +3039,11 @@ export class MapComponent {
         clickArea.addEventListener('click', (e) => {
           e.stopPropagation();
           const rect = this.container.getBoundingClientRect();
+          const relatedNews = matchConflictNews(this.news, zone);
           this.popup.show({
             type: 'conflict',
             data: zone,
+            relatedNews,
             x: e.clientX - rect.left,
             y: e.clientY - rect.top,
           });
@@ -4817,38 +4820,12 @@ export class MapComponent {
   }
 
   private getRelatedNews(hotspot: Hotspot): NewsItem[] {
-    const conflictTopics = ['gaza', 'ukraine', 'ukrainian', 'russia', 'russian', 'israel', 'israeli', 'iran', 'iranian', 'china', 'chinese', 'taiwan', 'taiwanese', 'korea', 'korean', 'syria', 'syrian'];
-
-    return this.news
-      .map((item) => {
-        const tokens = tokenizeForMatch(item.title);
-        const matchedKeywords = findMatchingKeywords(tokens, hotspot.keywords);
-
-        if (matchedKeywords.length === 0) return null;
-
-        const conflictMatches = conflictTopics.filter(t =>
-          matchKeyword(tokens, t) && !hotspot.keywords.some(k => k.toLowerCase().includes(t))
-        );
-
-        if (conflictMatches.length > 0) {
-          const strongLocalMatch = matchedKeywords.some(kw =>
-            kw.toLowerCase() === hotspot.name.toLowerCase() ||
-            hotspot.agencies?.some(a => matchKeyword(tokens, a))
-          );
-          if (!strongLocalMatch) return null;
-        }
-
-        const score = matchedKeywords.length;
-        return { item, score };
-      })
-      .filter((x): x is { item: NewsItem; score: number } => x !== null)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5)
-      .map(x => x.item);
+    return matchRelatedNews(this.news, hotspot);
   }
 
   public updateHotspotActivity(news: NewsItem[]): void {
     this.news = news; // Store for related news lookup
+    this.popup.fillConflictHeadlines(conflict => matchConflictNews(news, conflict));
 
     this.hotspots.forEach((spot) => {
       let score = 0;
@@ -5161,9 +5138,11 @@ export class MapComponent {
     const pos = projection(conflict.center as [number, number]);
     if (!pos) return;
 
+    const relatedNews = matchConflictNews(this.news, conflict);
     this.popup.show({
       type: 'conflict',
       data: conflict,
+      relatedNews,
       x: pos[0],
       y: pos[1],
     });

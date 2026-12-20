@@ -20,6 +20,7 @@ import { getStyleForProvider } from '@/config/basemap-styles';
 import Supercluster from 'supercluster';
 import type {
   MapLayers,
+  ConflictZone,
   Hotspot,
   NewsItem,
   NewsLocationMarker,
@@ -105,7 +106,8 @@ import { getCachedStorageFacilityRegistry } from '@/shared/storage-facility-regi
 import { getCachedFuelShortageRegistry } from '@/shared/fuel-shortage-registry-store';
 // getCountryCentroid is imported lower in the file alongside other
 // country-geometry helpers; don't re-import it here.
-import { tokenizeForMatch, matchKeyword, matchesAnyKeyword, findMatchingKeywords } from '@/utils/keyword-match';
+import { tokenizeForMatch, matchesAnyKeyword } from '@/utils/keyword-match';
+import { matchConflictNews, matchRelatedNews } from '@/utils/related-news-match';
 import { getCurrentLanguageTag, getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
 import { getCSSColor } from '@/utils/theme-colors';
@@ -6482,9 +6484,14 @@ export class DeckGLMap {
       if (hex) this.toggleFlightTrail(hex);
     }
 
+    const relatedNews = popupType === 'conflict'
+      ? matchConflictNews(this.news, data as ConflictZone)
+      : undefined;
+
     this.popup.show({
       type: popupType,
       data: data,
+      relatedNews,
       x,
       y,
     });
@@ -6499,7 +6506,7 @@ export class DeckGLMap {
       if (icao24) this.popup.loadWingbitsLiveFlight(icao24);
     }
     if (popupType === 'conflict') {
-      this.popup.loadConflictHistory(data as import('@/types').ConflictZone);
+      this.popup.loadConflictHistory(data as ConflictZone);
     }
   }
 
@@ -8972,6 +8979,7 @@ export class DeckGLMap {
 
   public updateHotspotActivity(news: NewsItem[]): void {
     this.news = news; // Store for related news lookup
+    this.popup.fillConflictHeadlines(conflict => matchConflictNews(news, conflict));
 
     // Update hotspot "breaking" indicators based on recent news
     const breakingKeywords = new Set<string>();
@@ -9006,34 +9014,7 @@ export class DeckGLMap {
 
   /** Get news items related to a hotspot by keyword matching */
   private getRelatedNews(hotspot: Hotspot): NewsItem[] {
-    const conflictTopics = ['gaza', 'ukraine', 'ukrainian', 'russia', 'russian', 'israel', 'israeli', 'iran', 'iranian', 'china', 'chinese', 'taiwan', 'taiwanese', 'korea', 'korean', 'syria', 'syrian'];
-
-    return this.news
-      .map((item) => {
-        const tokens = tokenizeForMatch(item.title);
-        const matchedKeywords = findMatchingKeywords(tokens, hotspot.keywords);
-
-        if (matchedKeywords.length === 0) return null;
-
-        const conflictMatches = conflictTopics.filter(t =>
-          matchKeyword(tokens, t) && !hotspot.keywords.some(k => k.toLowerCase().includes(t))
-        );
-
-        if (conflictMatches.length > 0) {
-          const strongLocalMatch = matchedKeywords.some(kw =>
-            kw.toLowerCase() === hotspot.name.toLowerCase() ||
-            hotspot.agencies?.some(a => matchKeyword(tokens, a))
-          );
-          if (!strongLocalMatch) return null;
-        }
-
-        const score = matchedKeywords.length;
-        return { item, score };
-      })
-      .filter((x): x is { item: NewsItem; score: number } => x !== null)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5)
-      .map(x => x.item);
+    return matchRelatedNews(this.news, hotspot);
   }
 
   public updateMilitaryForEscalation(flights: MilitaryFlight[], vessels: MilitaryVessel[]): void {
@@ -9302,7 +9283,8 @@ export class DeckGLMap {
       // Don't pan - show popup at projected screen position or center
       const screenPos = this.projectToScreen(conflict.center[1], conflict.center[0]);
       const { x, y } = screenPos || this.getContainerCenter();
-      this.popup.show({ type: 'conflict', data: conflict, x, y });
+      const relatedNews = matchConflictNews(this.news, conflict);
+      this.popup.show({ type: 'conflict', data: conflict, relatedNews, x, y });
       this.popup.loadConflictHistory(conflict);
     }
   }

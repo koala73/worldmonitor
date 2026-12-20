@@ -418,6 +418,11 @@ export class DataLoaderManager implements AppModule {
   private geoEarthquakeGeneration = 0;
   private geoProtestGeneration = 0;
   private geoMilitaryGeneration = 0;
+  // Panels fill one by one, and a map update rescans every headline, so wait for the batch.
+  private readonly updateMapNewsDebounced = debounce(() => {
+    this.ctx.map?.updateHotspotActivity(this.ctx.allNews);
+  }, 500);
+
   private readonly applyTimeRangeFilterToNewsPanelsDebounced = debounce(() => {
     this.applyTimeRangeFilterToNewsPanels();
   }, 120);
@@ -654,6 +659,7 @@ export class DataLoaderManager implements AppModule {
     this.stopSatellitePropagation();
     if (this.imageryRetryTimer) { clearTimeout(this.imageryRetryTimer); this.imageryRetryTimer = null; }
     this.applyTimeRangeFilterToNewsPanelsDebounced.cancel();
+    this.updateMapNewsDebounced.cancel();
     this.xIntelAbortController?.abort();
     this.xIntelAbortController = null;
     this.orefDisposed = true;
@@ -847,6 +853,7 @@ export class DataLoaderManager implements AppModule {
       });
       if (this.committedNewsGeneration === generation) {
         this.ctx.allNews = [...this.ctx.allNews, ...added];
+        this.updateMapNewsDebounced();
         this.updateMonitorResults();
       } else {
         items.push(...added);
