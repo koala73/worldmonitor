@@ -449,7 +449,7 @@ const SHARED_FOLLOWERS = new Set([
   'targets', 'tests', 'unveils', 'votes',
 ]);
 const STATE_CONTEXT = new RegExp(`(^|[^\\p{L}])(?:${[
-  'U\\.?N\\.?', 'UNHCR', 'UNRWA', 'IMF', 'World Bank', 'Refugees?', 'Troops', 'Soldiers', 'Militants?', 'Smugglers', 'ISIS',
+  'U\\.?N\\.?', 'U\\.S\\.', 'EU', 'UNHCR', 'UNRWA', 'IMF', 'World Bank', 'Refugees?', 'Troops', 'Soldiers', 'Militants?', 'Smugglers', 'ISIS',
   'Airspace', 'Ceasefire', 'Treaty', 'Embassy', 'Ambassador', 'Foreign Minister', 'Desalination', 'Air Services',
   'Aviation', 'Agreements?', 'Ministry',
 ].join('|')})(?![\\p{L}])`, 'iu');
@@ -457,6 +457,7 @@ const STATE_CONTEXT = new RegExp(`(^|[^\\p{L}])(?:${[
 // The headline also names an institution or event of states, or another country.
 function hasStateContext(text, ownName) {
   if (STATE_CONTEXT.test(text)) return true;
+  if ([...CODE_TOKEN_ALLOWLIST].some((code) => matchesCasedToken(text, code))) return true;
   if (Object.values(DEMONYMS).some((words) => words.some((word) => matchesCasedToken(text, word)))) return true;
   const normalized = normalizeMentionText(text);
   return otherCountryNames().some((name) => name !== ownName && matchesNormalizedWord(normalized, name));
@@ -510,6 +511,8 @@ function standsAlone(rawText, name, firstName) {
   // Same length as `text`, which keeps its line breaks to mark where a headline ends.
   const flat = text.replace(/\n/gu, ' ');
   const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])(${escapeRegExp(name)})(?=$|[^\\p{L}\\p{N}])`, 'giu');
+  // The whole text is scanned at most once, however often the name appears.
+  let stateContext;
   return [...text.matchAll(pattern)].some((match) => {
     const at = match.index + match[1].length;
     const word = match[2];
@@ -539,6 +542,6 @@ function standsAlone(rawText, name, firstName) {
     if (!titleCase) return false;
     const nextWord = next.replace(/[^\p{L}\p{N}]+$/gu, '').toLowerCase();
     if (STATE_FOLLOWERS.has(nextWord)) return true;
-    return SHARED_FOLLOWERS.has(nextWord) && (afterPlace || hasStateContext(text, name));
+    return SHARED_FOLLOWERS.has(nextWord) && (afterPlace || (stateContext ??= hasStateContext(text, name)));
   });
 }

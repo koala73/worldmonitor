@@ -202,6 +202,11 @@ describe('country mention matcher', () => {
         "Jordan Welcomes Uzbekistan's President for Key Diplomatic Visit",
         'Jordan Fears Resurgence of ISIS and Growing Influence of Muslim Brotherhood',
         'Jordan Intercepts Drones Over Northern Airspace',
+        'Jordan Signs Deal With US',
+        'Jordan Signs Deal With U.S.',
+        'Jordan Signs Deal With UK',
+        'Jordan Signs Deal With UAE',
+        'Jordan Signs Deal With EU',
       ],
       TD: ['Chad Says No Automatic Entry for Mahamid Arabs Ordered Out of Niger'],
     };
