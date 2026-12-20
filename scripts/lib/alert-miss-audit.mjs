@@ -6,7 +6,7 @@
 // skipped on purpose. Pure: scripts/audit-alert-misses.mjs does the Redis reads.
 import { extractTitleWords, jaccardSimilarity } from './brief-dedup-jaccard.mjs';
 
-export const REALTIME_CRITICAL_SCORE = 82;
+export const REALTIME_CRITICAL_SCORE = 85;
 // Two wordings of one development share most content words once each word is
 // cut to its first five letters (attacked/attack, vessels/vessel).
 export const STORY_MATCH_MIN = 0.4;

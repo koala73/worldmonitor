@@ -31,8 +31,10 @@ const TIER_OPT_IN = 'opt_in';
 
 // relayComputeImportanceScore's critical threshold (IMPORTANCE_SCORE_LIVE
 // realtime gate in notification-relay.cjs): single-country news at or above it
-// still reaches everyone.
-const NEWS_GLOBAL_IMPORTANCE_SCORE = 82;
+// still reaches everyone. At 85, a fresh Tier-1 wire (88) alerts globally on
+// its own while a lone Tier-2 outlet (83) stays local/digest until a second
+// independent publisher corroborates it (86).
+const NEWS_GLOBAL_IMPORTANCE_SCORE = 85;
 // The realtime bar for a local news story on a rule scoped to its country
 // (#10977): a single tier-1 to tier-3 critical copy (88, 83, 78) clears it,
 // a lone tier-4 copy (73) needs corroboration.

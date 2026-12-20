@@ -312,7 +312,9 @@ function parsedItem(w: Wording) {
 export function parseRewritePrompt(userPrompt: string): { candidate: string; earlier: string[] } {
   const parsed = /^EARLIER:\n([\s\S]*)\n\nNEW:\n(.*)$/.exec(userPrompt);
   if (!parsed) throw new Error(`unexpected repeat-check prompt: ${userPrompt}`);
-  const earlier = parsed[1]!.split('\n').map((line) => line.replace(/^\d+\. (\((?:under an hour|\d+ hours?) earlier\) )?/, ''));
+  const earlier = parsed[1]!.split('\n').map((line) => line
+    .replace(/^\d+\. (\((?:under an hour|\d+ hours?) earlier\) )?/, '')
+    .replace(/ \[also reported as: .*\]$/, ''));
   return { candidate: parsed[2]!, earlier };
 }
 
@@ -507,6 +509,7 @@ async function checkRepeat(
   const repeatCheckError = decision.error ?? null;
   const reached = matchingIds.filter((id) => !alreadyAlerted.has(id));
   if (reached.length) await rewrite.recordAlertAnchor(event, reached, { now, pipeline, matchedAnchorId: matched });
+  else if (matched && alreadyAlerted.size > 0) await rewrite.recordSuppressedAlias(event, matched, { now, pipeline });
   const country = event.payload?.primaryCountryCode;
   const primarySub = reach === 'realtime'
     ? `replay-subscriber:${event.variant}`

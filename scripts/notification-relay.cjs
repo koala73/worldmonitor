@@ -63,7 +63,7 @@ const { RESERVOIR_ALERT_EVENT_TYPE, reservoirAlertDecision } = require('./lib/re
 // Mirrors INTELLIGENCE_FINDING_EVENT_TYPE in shared/alert-rule-shape.ts.
 const INTELLIGENCE_FINDING_EVENT_TYPE = 'intelligence_finding';
 const { buildTripwireAlertContent, fetchTripwireSubscribers } = require('./lib/investigation-tripwire-relay.cjs');
-const { TIER_GLOBAL, TIER_LOCAL, TIER_OPT_IN, NEWS_LOCAL_IMPORTANCE_SCORE, resolveDeliveryTier } = require('./lib/notification-delivery-tiers.cjs');
+const { TIER_GLOBAL, TIER_LOCAL, TIER_OPT_IN, NEWS_GLOBAL_IMPORTANCE_SCORE, NEWS_LOCAL_IMPORTANCE_SCORE, resolveDeliveryTier } = require('./lib/notification-delivery-tiers.cjs');
 const {
   parseSuppressionEntries,
   isLinkSuppressed,
@@ -2004,10 +2004,13 @@ function notifyBlockReason(rule, event) {
   if (!passesLegacy) return 'severity';
 
   if (process.env.IMPORTANCE_SCORE_LIVE === '1' && event.payload?.importanceScore != null) {
-    // Calibrated from v5 shadow-log recalibration (2026-04-20).
+    // Calibrated from v5 shadow-log recalibration (2026-04-20); global news
+    // raised to NEWS_GLOBAL_IMPORTANCE_SCORE (85) so lone Tier-2 copies (83)
+    // require corroboration while Tier-1 wires (88) alert immediately.
     // IMPORTANCE_SCORE_MIN env var controls the 'all' floor at both the
     // relay ingress gate AND per-rule sensitivity — single tuning surface.
-    const threshold = effectiveSensitivity === 'critical' ? (isLocalNewsForRule(rule, event) ? NEWS_LOCAL_IMPORTANCE_SCORE : 82)
+    const criticalGlobalBar = event?.eventType === 'rss_alert' ? NEWS_GLOBAL_IMPORTANCE_SCORE : 82;
+    const threshold = effectiveSensitivity === 'critical' ? (isLocalNewsForRule(rule, event) ? NEWS_LOCAL_IMPORTANCE_SCORE : criticalGlobalBar)
                     : effectiveSensitivity === 'high' ? 69
                     : IMPORTANCE_SCORE_MIN;
     return event.payload.importanceScore >= threshold ? null : 'score_bar';
@@ -2644,11 +2647,17 @@ async function checkAlertRewrite(event, matching) {
 
 // The alert becomes an anchor for the users it reached (delivered or held),
 // so a suppressed rewrite, which reached nobody new, never becomes one.
+// A suppressed rewrite matched to a single anchor is still stored as an alias
+// of that anchor so later near-identical rewrites match against it too.
 async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers) {
   if (!rewrite.applies) return;
+  const matched = matchedAnchorId(rewrite.decision);
   const anchored = reachedUsers.size > 0 && await rewrite.lib.recordAlertAnchor(event, [...reachedUsers], {
-    matchedAnchorId: matchedAnchorId(rewrite.decision),
+    matchedAnchorId: matched,
   });
+  const aliasRecorded = !anchored && matched && skippedUsers > 0
+    ? await rewrite.lib.recordSuppressedAlias(event, matched)
+    : false;
   const { decision } = rewrite;
   console.info('[news-alert-rewrite]', JSON.stringify({
     at: Date.now(),
@@ -2666,12 +2675,14 @@ async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers) {
     best: decision.best,
     judged: decision.judged,
     verdict: decision.verdict,
+    tieBroken: Boolean(decision.tieBroken),
+    cooldown: Boolean(decision.cooldown),
     anchor: decision.anchor ? { id: decision.anchor.id, score: decision.anchor.score, title: String(decision.anchor.title).slice(0, 300) } : null,
     anchorIds: decision.anchorIds,
     // Titles of every anchor a multi-anchor (compound) skip named, else null.
     anchors: decision.anchors?.map(a => ({ id: a.id, title: String(a.title).slice(0, 300) })) ?? null,
-    // Semicolon clauses the judge read (0 for an ordinary headline); the
-    // threat-only clauses it was not shown (#12376); the 1-based clause
+    // Semicolon/conjunction clauses the judge read (0 for an ordinary headline);
+    // the threat-only clauses it was not shown (#12376); the 1-based clause
     // no earlier alert related to, which sent it to the single-anchor judge;
     // and the clause a compound vote's anchors did not cover, which kept it.
     clauses: decision.clauses ?? 0,
@@ -2684,6 +2695,7 @@ async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers) {
     skippedUsers,
     reachedUsers: reachedUsers.size,
     anchored,
+    aliasRecorded,
   }));
 }
 

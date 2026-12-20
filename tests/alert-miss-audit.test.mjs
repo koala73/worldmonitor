@@ -37,7 +37,7 @@ describe('daily miss audit', () => {
     assert.equal(missed[0].title, ADNOC[0].title);
     assert.equal(missed[0].edition, 'full');
     assert.deepEqual(missed[0].sources, ['Gulf News', 'Al Arabiya', 'The National', 'Reuters', 'Arab Times']);
-    assert.equal(missed[0].gate, 'score_bar (best 76 < 82)');
+    assert.equal(missed[0].gate, 'score_bar (best 76 < 85)');
   });
 
   it('keeps a different Hormuz development out of the ADNOC story', () => {

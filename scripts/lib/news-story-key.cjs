@@ -56,7 +56,7 @@ try {
 // (shouldNotify in scripts/notification-relay.cjs, and
 // NEWS_GLOBAL_IMPORTANCE_SCORE in notification-delivery-tiers.cjs, which
 // tests/news-story-key.test.mts holds this to).
-const REALTIME_CRITICAL_IMPORTANCE_SCORE = 82;
+const REALTIME_CRITICAL_IMPORTANCE_SCORE = 85;
 // The bar for a local news story on a rule scoped to its country (#10977).
 const LOCAL_CRITICAL_IMPORTANCE_SCORE = 78;
 
