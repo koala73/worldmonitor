@@ -212,7 +212,9 @@ async function readEmsLoad({ read, baseline, nowMs }) {
   const parts = [{
     name: 'live', area: 'provisional', load: async () => {
       const points = parseEmsLive(await readDay(today), today);
-      // Hours appear a little over an hour behind, so none by 04:00 is a fault.
+      // Hours appear a little over an hour behind, so none four
+      // hours into the local day is a fault. Elapsed time, not the clock hour:
+      // a clock change does not alter how fast EMS adds them.
       if (!points.length && localDay(nowMs - 4 * 3600000) === today) throw new Error('EMS serves no live hours for today');
       return points;
     },
