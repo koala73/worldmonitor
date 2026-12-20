@@ -290,13 +290,6 @@ function fenceHealthMutations(commands, token) {
 // (server/worldmonitor/resilience/v1/_shared.ts).
 const IRAN_EVENTS_ENABLED = (process.env.IRAN_EVENTS_ENABLED ?? 'false').toLowerCase() === 'true';
 
-// Orbital Watch ships dark (#10710). Same switch and parse as the seeder
-// (scripts/seed-orbital-sites.mjs) and the orbital RPCs
-// (server/worldmonitor/orbital/v1/dark-launch.ts). While it is off the seeder
-// writes nothing, so these keys read NOT_CONFIGURED and claim no rollout deadline.
-const ORBITAL_WATCH_ENABLED = (process.env.ORBITAL_WATCH_ENABLED ?? '').trim().toLowerCase() === 'true';
-const DARK_LAUNCHED_KEYS = new Set(ORBITAL_WATCH_ENABLED ? [] : ['orbitalSites', 'orbitalWaterExtent']);
-
 const BOOTSTRAP_KEYS = {
   earthquakes:       'seismology:earthquakes:v1',
   outages:           'infra:outages:v1',
@@ -419,6 +412,7 @@ const STANDALONE_KEYS = {
   iodaConnectivity: 'infra:ioda-connectivity:v1',
   // Headline framing labels (scripts/seed-media-framing.mjs), read by ListMediaPerspective.
   mediaFraming: 'news:media-framing:v1:index',
+  publicSafetyIncidents: 'incidents:public-safety:v1:store',
   ukmtoIncidents: 'maritime:ukmto-incidents:v1',
   // ICESat-2 strategic reservoir levels (scripts/seed-reservoir-levels.mjs). Served by
   // /api/climate/v1/list-reservoir-levels with no dashboard consumer yet.
@@ -491,6 +485,7 @@ const STANDALONE_KEYS = {
   // Seeded by seed-cyber-incidents (#12333); read by the Cyber Incidents map
   // layer through the on-demand bootstrap URL.
   cyberIncidents: BOOTSTRAP_CACHE_KEYS.cyberIncidents,
+  euPublicSafetyReports: 'news:report-retention:v1:last-run',
   canadaAlertsAbSource: 'alerts:canada:alberta-aea:v1',
   canadaAlertsBcSource: 'alerts:canada:bc-evacuation:v1',
   canadaAlertsSkSource: 'alerts:canada:saskalert:v1',
@@ -686,6 +681,7 @@ const STANDALONE_KEYS = {
   foodPricesIbge: 'economic:food-prices:ibge:v1',
   foodPricesGastat: 'economic:food-prices:gastat:v1',
   foodPricesInsee: 'economic:food-prices:insee:v1',
+  foodPricesMic: 'economic:food-prices:mic:v1',
 
   worldCpiImf:           'seed-meta:economic:world-cpi-imf',
   worldCpiEurostat:      'seed-meta:economic:world-cpi-eurostat',
@@ -813,6 +809,7 @@ const STANDALONE_KEYS = {
   regionalEnergyMepso:   'energy:regional:mepso:v1',
   regionalEnergyOsinergmin: 'energy:regional:osinergmin:v1',
   regionalEnergyEppo: 'energy:regional:eppo:v1',
+  regionalEnergyAnre: 'energy:regional:anre:v1',
   resilienceIntervals:      'resilience:intervals:v13:US',
   sprPolicies:              'energy:spr-policies:v1',
   pipelinesGas:             'energy:pipelines:gas:v1',
@@ -970,6 +967,11 @@ const SEED_META = {
       activationKey: 'seed-activated:infra:grid-disruption-clock',
     },
   },
+  publicSafetyIncidents: {
+    key: 'seed-meta:incidents:public-safety', maxStaleMin: 90,
+    activationKey: 'seed-activated:incidents:public-safety',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12538, activationKey: 'seed-activated:incidents:public-safety' },
+  },
   ukmtoIncidents: {
     key: 'seed-meta:maritime:ukmto-incidents', maxStaleMin: 75,
     activationKey: 'seed-activated:maritime:ukmto-incidents',
@@ -982,6 +984,11 @@ const SEED_META = {
     key: 'seed-meta:cyber:incidents', maxStaleMin: 90,
     activationKey: 'seed-activated:cyber:incidents',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 12333, activationKey: 'seed-activated:cyber:incidents' },
+  },
+  euPublicSafetyReports: {
+    key: 'seed-meta:news:eu-public-safety-reports', maxStaleMin: 90,
+    activationKey: 'seed-activated:news:eu-public-safety-reports',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12533, activationKey: 'seed-activated:news:eu-public-safety-reports' },
   },
   // scripts/seed-conflict-intel.mjs cron runs every 15min, while HAPI is gated
   // to one bulk refresh every 2h. Bounded above by
@@ -1097,14 +1104,12 @@ const SEED_META = {
   // 3-day rollup window, so it fills over about two days and then holds the whole registry.
   // minRecordCount sits below one run's count so a cold start's first run is not partial, and a
   // seeder that stops evaluating still drops under it as its records age out of the window.
-  // NOT_CONFIGURED while Orbital Watch is dark (DARK_LAUNCHED_KEYS). The deadline key is
-  // separate from the one claimed on 2026-11-14 while dark, so launch starts a fresh window.
+  // The deadline key is separate from the one claimed on 2026-11-14 while dark, so launch starts a fresh window.
   orbitalSites:     { key: 'seed-meta:orbital:sites', maxStaleMin: 4320, minRecordCount: 150, firstPublicationMaxWaitMin: 1440, activationKey: 'seed-activated:orbital:sites',
     rolloutDeadlineKey: 'health:rollout-deadline:orbital:sites:v1:launch',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10615, activationKey: 'seed-activated:orbital:sites' } },
   // Daily climate bundle member; 4320 = 3 missed days. Counts reservoirs with a radar reading in the
   // last 60 days; a few huge lakes no single scene covers never get one (#10714).
-  // NOT_CONFIGURED while Orbital Watch is dark (DARK_LAUNCHED_KEYS).
   orbitalWaterExtent: { key: 'seed-meta:orbital:water-extent', maxStaleMin: 4320, minRecordCount: 35, firstPublicationMaxWaitMin: 1440, activationKey: 'seed-activated:orbital:water-extent',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10714, activationKey: 'seed-activated:orbital:water-extent' } },
   unrestEvents:     { key: 'seed-meta:unrest:events',           maxStaleMin: 120 }, // 45min cron; 120 = 2h grace (was 75 = 30min buffer, too tight)
@@ -1318,7 +1323,15 @@ const SEED_META = {
   },
   // One X read per 12-hour UTC slot, run by a 3-hour bundle: a healthy read can
   // be 15h old, so 18h tolerates bundle lag but not a missed slot.
-  crossStraitActivityJapanMod:  { key: 'seed-meta:military:cross-strait-activity:japan-mod', maxStaleMin: 1080 },
+  crossStraitActivityJapanMod: {
+    key: 'seed-meta:military:cross-strait-activity:japan-mod',
+    maxStaleMin: 1080,
+    sourceFailure: {
+      warnAfterConsecutive: 2,
+      maxPendingMin: 210,
+      failureCodePattern: /^JMOD_X_BUDGET_UNAVAILABLE$/,
+    },
+  },
   chinaPolicyEvents: { key: 'seed-meta:china:policy-events', maxStaleMin: 2_160 },
   // decisionGroups (#6060): the seeder's afterPublish diagnostics name which
   // groups are quiet, stale, or unavailable, so a shortfall is actionable
@@ -2547,6 +2560,12 @@ const SEED_META = {
     activationKey: 'seed-activated:economic:food-prices-insee',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 12060, activationKey: 'seed-activated:economic:food-prices-insee' },
   },
+  foodPricesMic: {
+    key: 'seed-meta:economic:food-prices-mic',
+    maxStaleMin: 64800,
+    activationKey: 'seed-activated:economic:food-prices-mic',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12568, activationKey: 'seed-activated:economic:food-prices-mic' },
+  },
   worldCpiImf: {
     key: 'seed-meta:economic:world-cpi-imf',
     maxStaleMin: 4320,
@@ -3019,6 +3038,9 @@ const SEED_META = {
   regionalEnergyOil111: { key: 'seed-meta:energy:regional-oil111', maxStaleMin: 4320, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 30240, activationKey: 'seed-activated:energy:regional-oil111',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10113, activationKey: 'seed-activated:energy:regional-oil111' } },
   regionalEnergyEms: { key: 'seed-meta:energy:regional-ems', maxStaleMin: 180, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 4320, activationKey: 'seed-activated:energy:regional-ems',
+    // EMS publishes one part (today's hours or the consolidated day) when the other fails. Hourly runs: the third
+    // in a row warns within the 180 minutes a fully failed feed gets.
+    sourceFailure: { warnAfterConsecutive: 3, failureCodePattern: /^EMS_(?:LIVE|REALISED)_FAILED$/ },
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10051, activationKey: 'seed-activated:energy:regional-ems' } },
   // NOS BiH actuals lagged nearly 12 hours overnight. Allow 15 hours for publication and polling (#11982).
   regionalEnergyNosbih: { key: 'seed-meta:energy:regional-nosbih', maxStaleMin: 180, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 900, activationKey: 'seed-activated:energy:regional-nosbih',
@@ -3029,6 +3051,9 @@ const SEED_META = {
     cutover: { mode: 'activation-marker', fromKey: null, issue: 11559, activationKey: 'seed-activated:energy:regional-osinergmin' } },
   regionalEnergyEppo: { key: 'seed-meta:energy:regional-eppo', maxStaleMin: 2160, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 30240, activationKey: 'seed-activated:energy:regional-eppo',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 12061, activationKey: 'seed-activated:energy:regional-eppo' } },
+  // Weekly ANRE survey, published Wednesday 14:00 JST. Daily poll; 21 days covers one missed week (#12569).
+  regionalEnergyAnre: { key: 'seed-meta:energy:regional-anre', maxStaleMin: 4320, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 30240, activationKey: 'seed-activated:energy:regional-anre',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12569, activationKey: 'seed-activated:energy:regional-anre' } },
   cryptoSectors:        { key: 'seed-meta:market:crypto-sectors',             maxStaleMin: 120 }, // relay loop every ~30min; 120min = 2h = 4x interval
   ddosAttacks:          { key: 'seed-meta:cf:radar:ddos',                    maxStaleMin: 60 }, // seed-internet-outages publishes the payload before advancing this clock; outages cron ~15min; 60 = 4x interval
   economicStress:       { key: 'seed-meta:economic:stress-index',            maxStaleMin: 180 }, // computed in seed-economy afterPublish; cron ~1h; 180min = 3x interval
@@ -3247,7 +3272,7 @@ const ON_DEMAND_KEYS = new Set([
   'foodPricesFewssd', 'foodPricesFewsss', 'foodPricesFewsye', 'foodPricesFewsht',
   'foodPricesTwmoa', 'foodPricesGeostat', 'foodPricesPricecatcher', 'foodPricesMcba',
   'foodPricesCso', 'foodPricesStatec', 'foodPricesFoagfruit', 'foodPricesFoagegg', 'foodPricesFoagmilk',
-  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesGastat', 'foodPricesInsee',
+  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesGastat', 'foodPricesInsee', 'foodPricesMic',
   'regionalEnergyPgcb',
   'regionalEnergyPetrobangla',
   'regionalEnergyNiso',
@@ -3278,6 +3303,7 @@ const ON_DEMAND_KEYS = new Set([
   'regionalEnergyMepso',
   'regionalEnergyOsinergmin',
   'regionalEnergyEppo',
+  'regionalEnergyAnre',
   // New ICESat-2 probe: absent before the first daily climate bundle run. firstPublicationMaxWaitMin
   // bounds the grace to one day; seed-activated:climate:reservoir-levels revokes it.
   'reservoirLevels',
@@ -3305,8 +3331,10 @@ const ON_DEMAND_KEYS = new Set([
   'globalTendersAlbaniaApp',
   'globalTendersDominicanRepublicDgcp',
   'globalTendersMalaysiaMyprocurement',
+  'publicSafetyIncidents',
   'ukmtoIncidents',
   'cyberIncidents',
+  'euPublicSafetyReports',
   'hormuzMonitor',
   'openDataChokepoints',
   // Deployment-order bridge: Vercel can ship this reader before Railway's
@@ -3554,6 +3582,7 @@ const ACTIVATION_MARKERS = {
   regionalEnergyMepso: SEED_META.regionalEnergyMepso.activationKey,
   regionalEnergyOsinergmin: SEED_META.regionalEnergyOsinergmin.activationKey,
   regionalEnergyEppo: SEED_META.regionalEnergyEppo.activationKey,
+  regionalEnergyAnre: SEED_META.regionalEnergyAnre.activationKey,
   reservoirLevels: SEED_META.reservoirLevels.activationKey,
   nationalDebtTreasury: SEED_META.nationalDebtTreasury.activationKey,
   orbitalCatalog: SEED_META.orbitalCatalog.activationKey,
@@ -3576,8 +3605,10 @@ const ACTIVATION_MARKERS = {
   globalTendersAlbaniaApp: SEED_META.globalTendersAlbaniaApp.activationKey,
   globalTendersDominicanRepublicDgcp: SEED_META.globalTendersDominicanRepublicDgcp.activationKey,
   globalTendersMalaysiaMyprocurement: SEED_META.globalTendersMalaysiaMyprocurement.activationKey,
+  publicSafetyIncidents: SEED_META.publicSafetyIncidents.activationKey,
   ukmtoIncidents: 'seed-activated:maritime:ukmto-incidents',
   cyberIncidents: SEED_META.cyberIncidents.activationKey,
+  euPublicSafetyReports: SEED_META.euPublicSafetyReports.activationKey,
   hormuzMonitor: SEED_META.hormuzMonitor.activationKey,
   openDataChokepoints: SEED_META.openDataChokepoints.activationKey,
   chinaCoverage: 'seed-activated:health:china-coverage',
@@ -3672,6 +3703,7 @@ const ACTIVATION_MARKERS = {
   foodPricesIbge: SEED_META.foodPricesIbge.activationKey,
   foodPricesGastat: SEED_META.foodPricesGastat.activationKey,
   foodPricesInsee: SEED_META.foodPricesInsee.activationKey,
+  foodPricesMic: SEED_META.foodPricesMic.activationKey,
 
   torontoTfs: SEED_META.torontoTfs.activationKey,
   torontoTps: SEED_META.torontoTps.activationKey,
@@ -3782,7 +3814,7 @@ function fredRatesRolloutCommands(now, vercelEnv = process.env.VERCEL_ENV) {
 }
 
 const REGIONAL_ENERGY_ROLLOUT_NAMES = Object.keys(SEED_META)
-  .filter(name => SEED_META[name].firstPublicationMaxWaitMin != null && !DARK_LAUNCHED_KEYS.has(name));
+  .filter(name => SEED_META[name].firstPublicationMaxWaitMin != null);
 
 function regionalEnergyRolloutCommands(now, vercelEnv = process.env.VERCEL_ENV) {
   if (vercelEnv !== 'production') return [];
@@ -4098,8 +4130,10 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   'mediaFraming',
   'fuelShortages',
   'ukmtoIncidents',
+  'publicSafetyIncidents',
   // A week with no reported attack publishes {incidents: []} (zeroIsValid).
   'cyberIncidents',
+  'euPublicSafetyReports',
   ...EMPTY_DATA_OK_KEYS,
   'sanctionsChanges',
   'forecastArchive',
@@ -4957,6 +4991,11 @@ function classifyKey(name, redisKey, opts, ctx) {
     : null;
   const contentFreshnessPending = contentFreshnessActivationWindow !== null;
 
+  const chokepointMeta = name === 'chokepoints' && hasData && metaCount != null
+    ? unwrapEnvelope(parseRedisValue(keyMetaValues.get(seedCfg.key))).data : null;
+  const usableCount = chokepointMeta?.usableCount;
+  const hasChokepointCoverage = Number.isInteger(usableCount)
+    && usableCount >= metaCount && usableCount <= seedCfg.minRecordCount;
   // When the data key is gone the meta count is meaningless; force records=0
   // so we never display the contradictory "EMPTY records=N>0" pair (item 1).
   const records = hasData ? (metaCount ?? 1) : 0;
@@ -4970,8 +5009,7 @@ function classifyKey(name, redisKey, opts, ctx) {
   //
   // Skipped entirely for an unconfigured adapter, which by the NOT_CONFIGURED
   // rule below has nothing to be degraded ABOUT — so it also publishes no cause.
-  // A dark-launched feature (DARK_LAUNCHED_KEYS) is unconfigured in the same sense.
-  const notConfigured = sourceUnavailable || DARK_LAUNCHED_KEYS.has(name);
+  const notConfigured = sourceUnavailable;
   let fault = null;
   if (!notConfigured) {
     if (sourceBlocked && name !== 'crossStraitActivityJapanMod') {
@@ -5053,7 +5091,7 @@ function classifyKey(name, redisKey, opts, ctx) {
       ? fault
       : absent;
   } else if (fault) status = fault;
-  else if (records === 0) {
+  else if (records === 0 && !(hasChokepointCoverage && usableCount > 0)) {
     // hasData is true in this branch, so cascade can never apply (isCascadeCovered
     // short-circuits when hasData=true). Cascade only shields wholly absent keys.
     if (ZERO_RECORD_DATA_OK_KEYS.has(name)) status = seedStale === true ? 'STALE_SEED' : 'OK';
@@ -5151,6 +5189,14 @@ function classifyKey(name, redisKey, opts, ctx) {
   else status = 'OK';
 
   const entry = { status, records };
+  if (hasChokepointCoverage) {
+    entry.usableCount = usableCount;
+    entry.fullyCoveredCount = metaCount;
+    if (Array.isArray(chokepointMeta.missingInputs)) {
+      entry.missingInputs = ['navigationalWarnings', 'aisSnapshot', 'transit']
+        .filter(input => chokepointMeta.missingInputs.includes(input));
+    }
+  }
   // Target locations are optional; expose their failure without changing status.
   if (name === 'ddosAttacks' && meta.targetLocationsDegraded) entry.targetLocationsDegraded = true;
   // Source-level on-demand marker: "this key is RPC-populated or awaiting its
@@ -6737,6 +6783,7 @@ const SOURCE_INCIDENT_DIAGNOSTIC_FIELDS = [
   // Set by the composers after classification: chokepoint transits missing
   // their measurable inputs, the CII input audit, the read-model gate, and the
   // vulnerability floors a COVERAGE_PARTIAL compares against.
+  'usableCount', 'fullyCoveredCount', 'missingInputs',
   'missingMeasurable', 'missingCountries', 'ciiInputs', 'readModelReady', 'requiredVulnerabilityCoverage',
 ];
 // Per-field cap on the serialized value: a coverage block can list every
@@ -6755,6 +6802,21 @@ function boundedIncidentValue(value) {
   return text.length <= SOURCE_INCIDENT_FIELD_MAX_CHARS
     ? value
     : `${text.slice(0, SOURCE_INCIDENT_FIELD_MAX_CHARS)}…[truncated]`;
+}
+
+/**
+ * Whether this sweep should open Sentry source incidents.
+ *
+ * Preview/development Vercel deployments share Sentry with production but
+ * read deployment-prefixed Redis keys that no seeder fills (#12567).
+ * `isProductionBuild` (`VERCEL=1` && `VERCEL_ENV=production`) is the hosted
+ * production deployment. Non-Vercel runtimes (self-hosted, Railway) have no
+ * prefix and must keep reporting: `RELAY_GATE_MISCONFIGURED` omits off that
+ * build because it is a Vercel tenant-secret fault, not a source incident.
+ */
+function shouldReportSourceIncidents() {
+  const isProductionBuild = process.env.VERCEL === '1' && process.env.VERCEL_ENV === 'production';
+  return process.env.VERCEL !== '1' || isProductionBuild;
 }
 
 /**
@@ -7527,7 +7589,8 @@ export async function handleHealth(req, ctx, options = {}) {
       previousSignature = result?.[0]?.error ? '' : (result?.[0]?.result ?? '');
       // An unreadable alert record cannot tell a new incident from one already
       // reported, so this sweep opens none and leaves the record for the next.
-      if (Array.isArray(result) && result[1] && !result[1].error
+      if (shouldReportSourceIncidents()
+        && Array.isArray(result) && result[1] && !result[1].error
         && parseAlertedIncidents(result[1].result) !== null) {
         const alertedRaw = result[1].result ?? null;
         const pending = reportableIncidentKeys(pendingIncidentKeys(alertedRaw, diagnostics.sigKeys), checks);

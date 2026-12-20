@@ -6,7 +6,7 @@
 // skipped on purpose. Pure: scripts/audit-alert-misses.mjs does the Redis reads.
 import { extractTitleWords, jaccardSimilarity } from './brief-dedup-jaccard.mjs';
 
-export const REALTIME_CRITICAL_SCORE = 82;
+export const REALTIME_CRITICAL_SCORE = 85;
 // Two wordings of one development share most content words once each word is
 // cut to its first five letters (attacked/attack, vessels/vessel).
 export const STORY_MATCH_MIN = 0.4;
@@ -31,7 +31,7 @@ export function groupStories(rows) {
 
 // The relay's per-rule counts (notification-relay.cjs deliverToRules), in its
 // evaluation order. `matched` is the total the others share.
-const BUCKETS = ['matched', 'freeSeverity', 'freeEventType', 'freeScope', 'repeat', 'quietHours', 'dedup', 'held', 'holdFailed', 'channelsRequeued', 'channelsFailed', 'noChannelListed', 'noChannelVerified', 'sendFailed', 'sent'];
+const BUCKETS = ['matched', 'freeSeverity', 'freeEventType', 'freeScope', 'repeat', 'paced', 'quietHours', 'dedup', 'held', 'holdFailed', 'channelsRequeued', 'channelsFailed', 'noChannelListed', 'noChannelVerified', 'sendFailed', 'sent'];
 // Rules that should have delivered and did not, and stops that lost the event.
 // A failure the relay put back on the queue (channelsRequeued,
 // stopped=rules_requeued) is neither: the retried copy logs its own row.
@@ -44,12 +44,13 @@ const MISS_BUCKETS = ['freeSeverity', 'freeEventType', 'freeScope', 'dedup', 'ch
 
 /** One edition's recorded outcomes summed. */
 function tallyOutcomes(rows) {
-  const tally = { stopped: new Set(), noRule: {}, repeatOf: null };
+  const tally = { stopped: new Set(), noRule: {}, repeatOf: null, pacedOf: null };
   for (const { outcome } of rows) {
     for (const bucket of BUCKETS) if (outcome[bucket]) tally[bucket] = (tally[bucket] ?? 0) + outcome[bucket];
     if (outcome.stopped) tally.stopped.add(outcome.stopped);
     for (const [gate, n] of Object.entries(outcome.noRule ?? {})) tally.noRule[gate] = (tally.noRule[gate] ?? 0) + n;
     tally.repeatOf ??= outcome.repeatOf ?? null;
+    tally.pacedOf ??= outcome.pacedOf ?? null;
   }
   return tally;
 }
@@ -80,12 +81,14 @@ const VERDICTS = [
   ['missed', failed],
   ['delivered', (tally) => count(tally, 'sent') + count(tally, 'held') > 0],
   ['repeat', (tally) => count(tally, 'repeat') > 0],
+  ['paced', (tally) => count(tally, 'paced') > 0],
   ['noChannel', (tally) => noChannel(tally) > 0],
   ['quietHours', (tally) => count(tally, 'quietHours') > 0],
 ];
 const DETAILS = {
   missed: (tally, rows) => ({ gate: missGate(rows, tally) }),
   repeat: (tally) => ({ repeatOf: tally.repeatOf, skippedUsers: tally.repeat }),
+  paced: (tally) => ({ pacedOf: tally.pacedOf, skippedUsers: tally.paced }),
   noChannel: (tally) => ({ rules: noChannel(tally), listedNone: count(tally, 'noChannelListed') }),
   quietHours: (tally) => ({ users: tally.quietHours }),
 };
@@ -109,7 +112,7 @@ export function auditMisses({ queued, sent }) {
     ...queued.filter((r) => r.eventType === undefined || r.eventType === 'rss_alert').map((r) => ({ ...r, kind: 'queued' })),
     ...sent.map((r) => ({ ...r, kind: 'sent' })),
   ];
-  const result = { missed: [], repeat: [], noChannel: [], quietHours: [], notRecorded: [] };
+  const result = { missed: [], repeat: [], paced: [], noChannel: [], quietHours: [], notRecorded: [] };
   let wireStories = 0;
   let beforeWire = 0;
   for (const story of groupStories(rows)) {

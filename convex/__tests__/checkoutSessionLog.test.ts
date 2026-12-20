@@ -7,6 +7,7 @@ import { createDodoCheckoutSession } from "../lib/dodo";
 import {
   CHECKOUT_SESSION_EVENT_RETENTION_MS,
   recordCreatedCheckoutSession,
+  recordCheckoutSessionCreated,
 } from "../payments/checkoutSessionLog";
 import schema from "../schema";
 
@@ -39,6 +40,29 @@ const rows = (t: ReturnType<typeof convexTest>) =>
   t.run((ctx) => ctx.db.query("checkoutSessionEvents").collect());
 
 describe("checkout session log", () => {
+  test("desktop handoffs never get a pricing retry that loses the account check", async () => {
+    vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
+    const returnUrl = "https://www.worldmonitor.app/dashboard?wm_checkout=return&wm_src=desktop";
+    await setup().action(internal.payments.checkout.internalCreateCheckout, {
+      userId: USER_ID, productId: PRODUCT_ID, returnUrl,
+    });
+    const [payload] = vi.mocked(createDodoCheckoutSession).mock.calls[0];
+    expect(payload.return_url).toBe(returnUrl);
+    expect(payload.cancel_url).toBeUndefined();
+  });
+
+  test("returns cancelled annual buyers to pricing without an auto-resume intent", async () => {
+    vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
+    const productId = PRODUCT_CATALOG.pro_annual.dodoProductId!;
+    await setup().action(internal.payments.checkout.internalCreateCheckout, {
+      userId: USER_ID, productId, returnUrl: "https://www.worldmonitor.app/dashboard?wm_checkout=return",
+    });
+    expect(createDodoCheckoutSession).toHaveBeenCalledWith(expect.objectContaining({
+      cancel_url: `https://www.worldmonitor.app/pro?wm_checkout_cancel=${productId}`,
+      feature_flags: expect.objectContaining({ single_page: true, allow_phone_number_collection: false }),
+    }));
+  });
+
   test("records the created session and keeps session_id out of the buyer response", async () => {
     vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
     const t = setup();
@@ -131,6 +155,30 @@ describe("checkout session log", () => {
     expect(await rows(t)).toEqual([]);
   });
 
+  test("credits a later successful switch to the first selected plan in the window", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: USER_ID, anonymous: false, productId: PRODUCT_CATALOG.api_starter.dodoProductId!, occurredAt: 100,
+      });
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: USER_ID, anonymous: false, productId: PRODUCT_ID, occurredAt: 200, paymentObserved: "succeeded",
+      });
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: "annual", anonymous: false, productId: PRODUCT_CATALOG.pro_annual.dodoProductId!,
+        occurredAt: 210, paymentObserved: "attempt",
+      });
+    });
+    expect(await t.query(internal.payments.checkoutSessionLog.countCheckoutSessions, {
+      sinceMs: 100, untilMs: 300,
+    })).toMatchObject({
+      accounts: 2, sessions: 3,
+      proAnnual: { accounts: 1, attempted: 1, paid: 0 },
+      apiStarterMonthly: { accounts: 1, attempted: 1, paid: 1 },
+      proMonthly: { accounts: 0, attempted: 0, paid: 0 },
+    });
+  });
+
   test("prunes rows past retention and counts a window", async () => {
     const t = setup();
     const now = 1_786_000_000_000;
@@ -146,7 +194,229 @@ describe("checkout session log", () => {
     expect(await t.query(internal.payments.checkoutSessionLog.countCheckoutSessions, {
       sinceMs: now - 10_000, untilMs: now,
     })).toEqual({
+      proMonthly: { accounts: 2, attempted: 0, paid: 0 },
+      proAnnual: { accounts: 0, attempted: 0, paid: 0 },
+      apiStarterMonthly: { accounts: 0, attempted: 0, paid: 0 },
+      attemptedSessions: 0, attemptedAccounts: 0, succeededSessions: 0, succeededAccounts: 0,
       sessions: 3, accounts: 2, signedInSessions: 2, signedInAccounts: 1, truncated: false,
     });
+  });
+});
+
+describe("welcome experiment", () => {
+  const day = 86_400_000;
+  const start = Date.now() - 8 * day;
+  const assignment = { arm: "value", channel: "search", vw: "phone", assignedAt: start } as const;
+  const range = { sinceMs: start, untilMs: start + 2 * day, asOfMs: start + 8 * day, cursor: null };
+  const report = internal.payments.checkoutSessionLog.welcomeExperimentFunnel;
+
+  test.each(["1", "0"])("honors the buyer's saved analytics choice %s before storing attribution", async (choice) => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      for (const [userId, variant, flag] of [
+        [USER_ID, "finance", choice],
+        ["another-buyer", "full", "1"],
+      ] as const) {
+        await ctx.db.insert("userPreferences", {
+          userId, variant, data: { "wm-analytics-opt-out": flag },
+          schemaVersion: 1, syncVersion: 1, updatedAt: Date.now(),
+        });
+      }
+    });
+    vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
+    const result = await t.action(internal.payments.checkout.internalCreateCheckout, {
+      userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment: assignment,
+    });
+    expect(result).toEqual({ checkout_url: SESSION.checkout_url });
+    const logged = await rows(t);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]?.welcomeExperiment).toEqual(choice === "1" ? undefined : assignment);
+  });
+
+  test.each([assignment, { ...assignment, extra: "private" }])(
+    "relay logs only a valid assignment and keeps it out of Dodo", async (welcomeExperiment) => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "test-relay");
+      try {
+        vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
+        const t = setup();
+        const response = await t.fetch("/relay/create-checkout", {
+          method: "POST",
+          headers: { Authorization: "Bearer test-relay", "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment }),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ checkout_url: SESSION.checkout_url });
+        expect((await rows(t))[0]?.welcomeExperiment).toEqual("extra" in welcomeExperiment ? undefined : assignment);
+        expect(JSON.stringify(vi.mocked(createDodoCheckoutSession).mock.calls)).not.toMatch(/welcomeExperiment|assignedAt|search/);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  test("deduplicates across tied pages and segments and excludes immature and late sessions", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      const session = { userId: "buyer", productId: PRODUCT_ID, anonymous: false, occurredAt: start, welcomeExperiment: assignment };
+      await ctx.db.insert("checkoutSessionEvents", session);
+      for (let i = 0; i < 25; i++) {
+        await ctx.db.insert("checkoutSessionEvents", {
+          ...session, welcomeExperiment: { ...assignment, arm: "control", vw: "wide", channel: "direct" },
+        });
+      }
+      await ctx.db.insert("checkoutSessionEvents", { ...session, userId: "late", occurredAt: start + 7 * day });
+      await ctx.db.insert("checkoutSessionEvents", {
+        ...session, userId: "young", occurredAt: start + 2 * day,
+        welcomeExperiment: { ...assignment, assignedAt: start + day + 1 },
+      });
+      for (const userId of ["renewal", "boundary"]) {
+        await ctx.db.insert("checkoutSessionEvents", { ...session, userId, welcomeExperiment: { ...assignment, arm: "control" } });
+      }
+      for (const [userId, offset, amount] of [
+        ["buyer", -1, 0], ["buyer", 0, 100], ["buyer", 1, 100],
+        ["renewal", -1, 100], ["renewal", 1, 100], ["boundary", 7 * day, 100],
+      ] as const) {
+        await ctx.db.insert("paymentEvents", {
+          userId, type: "charge", amount, status: "succeeded", occurredAt: start + offset,
+          currency: "USD", dodoPaymentId: userId + offset, rawPayload: {},
+        });
+      }
+    });
+    const first = await t.query(report, range);
+    expect(first.isDone).toBe(false);
+    expect(first.value).toEqual({ hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0 });
+    expect(first.control.hostedCheckout).toBe(0);
+    const last = await t.query(report, { ...range, cursor: first.continueCursor });
+    expect(last.isDone).toBe(true);
+    expect(last.value.hostedCheckout).toBe(0);
+    expect(last.control).toEqual({ hostedCheckout: 2, firstPaid: 0, paidTimingUnknown: 0 });
+    const filtered = await t.query(report, { ...range, channel: "direct", vw: "wide" });
+    expect(filtered.control.hostedCheckout).toBe(0);
+    await expect(t.query(report, { ...range, sinceMs: start - 90 * day })).rejects.toThrow(/retention/);
+  });
+
+  test("a failed preference read drops only attribution in the same transaction", async () => {
+    const t = setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, sessionId: "fallback", occurredAt: start };
+    const handler = (recordCheckoutSessionCreated as unknown as {
+      _handler: (ctx: unknown, args: typeof session & { welcomeExperiment: typeof assignment }) => Promise<void>;
+    })._handler;
+    await t.run(async ctx => {
+      const query = ctx.db.query.bind(ctx.db);
+      vi.spyOn(ctx.db, "query").mockImplementation(table => {
+        if (table === "userPreferences") throw new Error("preferences unavailable");
+        return query(table);
+      });
+      await handler(ctx, { ...session, welcomeExperiment: assignment });
+    });
+    const logged = await rows(t);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject(session);
+    expect(logged[0].welcomeExperiment).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: preference read failed");
+  });
+
+  test("a rejected tagged transaction queues only the operational session", async () => {
+    const t = setup();
+    const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, sessionId: "commit-conflict" };
+    const runMutation = vi.fn().mockRejectedValue(new Error("transaction conflict"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      const occurredAt = Date.now();
+      await t.run(ctx => recordCreatedCheckoutSession(
+        { runMutation, scheduler: ctx.scheduler } as unknown as ActionCtx,
+        { ...session, welcomeExperiment: assignment },
+      ));
+      expect(runMutation).toHaveBeenCalledTimes(1);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const logged = await rows(t);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toMatchObject({ ...session, occurredAt });
+      expect(logged[0].welcomeExperiment).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: operational retry queued");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a slow checkout skips attribution and still delivers the link", async () => {
+    const t = setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const now = Date.now();
+    vi.mocked(createDodoCheckoutSession).mockImplementationOnce(async () => {
+      vi.spyOn(Date, "now").mockReturnValue(now + 9_000);
+      return SESSION;
+    });
+    const result = await t.action(internal.payments.checkout.internalCreateCheckout, {
+      userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment: assignment,
+    });
+    expect(result).toEqual({ checkout_url: SESSION.checkout_url });
+    const logged = await rows(t);
+    expect(logged).toHaveLength(1);
+    expect(logged[0].welcomeExperiment).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: checkout budget elapsed");
+  });
+
+  test("a delayed webhook resolves only its own payment's uncertain start", async () => {
+    const t = setup();
+    await t.run(ctx => ctx.db.insert("checkoutSessionEvents", {
+      userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start, welcomeExperiment: assignment,
+    }));
+    const reconcile = (dodoPaymentId: string) => t.mutation(internal.payments.billing.claimStuckPaymentReconciliation, {
+      userId: USER_ID, dodoPaymentId, amount: 100, currency: "USD",
+      pendingOccurredAt: start - day, observedStatus: "succeeded", rawPayload: {},
+    });
+    const counts = async () => (await t.query(report, { ...range, asOfMs: Date.now() })).value;
+    await reconcile("pay_original");
+    expect((await counts()).paidTimingUnknown).toBe(1);
+    await t.run(ctx => ctx.db.insert("paymentEvents", {
+      userId: USER_ID, type: "charge", amount: 100, status: "succeeded", occurredAt: start + day,
+      currency: "USD", dodoPaymentId: "pay_original", rawPayload: {},
+    }));
+    expect(await counts()).toEqual({ hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0 });
+    await reconcile("pay_other");
+    expect((await counts()).paidTimingUnknown).toBe(1);
+  });
+
+  test("a webhook tied with reconciliation confirms the first payment only once", async () => {
+    const t = setup();
+    const assignedAt = start;
+    const reconciledAt = assignedAt + day;
+    await t.run(async ctx => {
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: assignedAt,
+        welcomeExperiment: { ...assignment, assignedAt },
+      });
+      await ctx.db.insert("paymentReconciliationAttempts", {
+        userId: USER_ID, dodoPaymentId: "pay_tied", action: "terminal_reconciled",
+        observedStatus: "succeeded", pendingOccurredAt: assignedAt - day, reconciledAt,
+      });
+    });
+    const insertCharge = () => t.run(ctx => ctx.db.insert("paymentEvents", {
+      userId: USER_ID, dodoPaymentId: "pay_tied", type: "charge", amount: 100, status: "succeeded",
+      currency: "USD", occurredAt: reconciledAt, rawPayload: {},
+    }));
+    const counts = async () => (await t.query(report, range)).value;
+    await insertCharge();
+    expect(await counts()).toEqual({ hostedCheckout: 1, firstPaid: 0, paidTimingUnknown: 1 });
+    await insertCharge();
+    expect(await counts()).toEqual({ hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0 });
+  });
+
+  test("separates late reconciliations from known first payments at a fixed as-of time", async () => {
+    const t = setup();
+    await t.run((ctx) => ctx.db.insert("checkoutSessionEvents", {
+      userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start, welcomeExperiment: assignment,
+    }));
+    await t.mutation(internal.payments.billing.claimStuckPaymentReconciliation, {
+      userId: USER_ID, dodoPaymentId: "pay_late", amount: 100, currency: "USD",
+      pendingOccurredAt: start + day, observedStatus: "succeeded", rawPayload: {},
+    });
+    const before = await t.query(report, { ...range, asOfMs: start + 7 * day });
+    expect(before.value.paidTimingUnknown).toBe(0);
+    const after = await t.query(report, { ...range, asOfMs: Date.now() });
+    expect(after.value).toEqual({ hostedCheckout: 1, firstPaid: 0, paidTimingUnknown: 1 });
   });
 });

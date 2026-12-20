@@ -640,7 +640,7 @@ The disposition of one step in the Activation Interstitial, in two layers: a dec
 
 Aliases: D0.
 
-The full-screen welcome a new free account sees once, during its first day, offering a short free trial of the daily Pro brief and a country or beat to follow. It is the treatment arm of the signup-lifecycle experiment; accounts in the holdout never see it. Several first-session prompts compete for the same moment, so each publishes a decision ("will open" or "not due") that the others wait on. A Day-0 Prompt that is only postponed publishes nothing, because "not due" tells the others it is not coming and they would open underneath it. It gives way to a prompt that already carries the same offer, such as a follow confirmation with its own trial button, and opens once that is gone. Distinct from the Activation Interstitial, which is for accounts that already pay. See also: Activation Interstitial.
+The full-screen welcome a new free account sees once, during its first day, offering a country or beat to follow. It offers no trial: the daily Pro brief trial opens 48 hours after signup. It is the treatment arm of the signup-lifecycle experiment; accounts in the holdout never see it. Several first-session prompts compete for the same moment, so each publishes a decision ("will open" or "not due") that the others wait on. A Day-0 Prompt that is only postponed publishes nothing, because "not due" tells the others it is not coming and they would open underneath it. It gives way to a follow confirmation that is still on screen, and opens once that is gone. Distinct from the Activation Interstitial, which is for accounts that already pay. See also: Activation Interstitial.
 
 ## Scheduled Publication
 

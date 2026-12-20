@@ -54,6 +54,11 @@ const clamp = (value: number, min: number, max: number): number =>
 /** SearchAction and dashboard deep links share `?q=`. Cap keeps a pasted URL bounded. */
 export const DASHBOARD_SEARCH_QUERY_MAX_CHARS = 200;
 
+/** `/dashboard.html` is where api/dashboard-shell.ts sends a visitor when it cannot read the built page. */
+export function isDashboardPath(pathname: string): boolean {
+  return /^\/dashboard(?:\/|\.html)?$/.test(pathname);
+}
+
 export function readDashboardSearchQuery(search: string): string | null {
   const raw = new URLSearchParams(search).get('q');
   if (raw == null) return null;

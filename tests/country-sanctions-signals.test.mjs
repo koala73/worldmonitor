@@ -7,11 +7,13 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { projectCountrySanctions, MAX_COUNTRY_SANCTIONS_BYTES } from '../shared/country-sanctions-signals.mjs';
 import { mergeSanctionEntries, semaTargetCountry, parseSemaXml, SEMA_SOURCE, SEMA_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, sanctionsListContentMeta } from '../scripts/_sema-sanctions.mjs';
 import { EU_SOURCE, EU_TIMEOUT_MS } from '../scripts/_eu-sanctions.mjs';
+import { EU_OJ_ROW_ID, EU_OJ_TIMEOUT_MS, listingsAlreadyIn } from '../scripts/_eu-official-journal.mjs';
 import { UK_SOURCE, UK_TIMEOUT_MS } from '../scripts/_uk-sanctions.mjs';
 import { UN_SOURCE, UN_TIMEOUT_MS } from '../scripts/_un-sanctions.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS } from '../scripts/_csl-sanctions.mjs';
 import { URP_ROW_ID, URP_SOURCES } from '../scripts/_us-restricted-sanctions.mjs';
 import { buildSanctionsChanges } from '../scripts/_sanctions-changes.mjs';
+import { assertSanctionsCountSourcesMapped } from '../scripts/shared/sanctions-count-authorities.js';
 
 const seed = readFileSync('scripts/seed-sanctions-pressure.mjs', 'utf8');
 const pure = seed.replace(/^import\s.*$/gm, '').replace(/loadEnvFile\([^)]+\);/, '').split('async function fetchSource')[0];
@@ -51,7 +53,7 @@ async function produce({ previousState = { entryIds: ['SDN:1', 'CONSOLIDATED:1',
     Date: class extends Date { static now() { return at; } },
     SEMA_SOURCE, SEMA_TIMEOUT_MS, EU_SOURCE, EU_TIMEOUT_MS, UK_SOURCE, UK_TIMEOUT_MS, UN_SOURCE, UN_TIMEOUT_MS,
     CSL_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, SANCTIONS_MAX_CONTENT_AGE_MIN: 43200, projectCountrySanctions,
-    mergeSanctionEntries, semaTargetCountry, sanctionsListContentMeta, buildSanctionsChanges,
+    mergeSanctionEntries, semaTargetCountry, sanctionsListContentMeta, buildSanctionsChanges, assertSanctionsCountSourcesMapped,
     verifySeedKey: async () => previousState,
     readSeedSnapshot: async key => key === 'sanctions:source-snapshots:v1' ? stored : null,
     readExistingSeedMetaStrict: async () => null,
@@ -59,6 +61,8 @@ async function produce({ previousState = { entryIds: ['SDN:1', 'CONSOLIDATED:1',
       if (failures.includes(label)) throw new Error('Fixture unavailable');
       return { entries: fullRows[label], datasetDate: fullPublications[label] };
     },
+    EU_OJ_ROW_ID, EU_OJ_TIMEOUT_MS, listingsAlreadyIn,
+    ingestEuOfficialJournal: async ({ previous }) => ({ supplement: previous ?? null, error: 'EU_OJ_FIXTURE_OFF' }),
     ingestEuEntries: async () => failures.includes(EU_SOURCE)
       ? { records: [], publishedAtMs: 0, error: 'EU_INGEST_FAILED' }
       : { records: fullRows[EU_SOURCE], publishedAtMs: fullPublications[EU_SOURCE], error: null },
@@ -396,7 +400,7 @@ describe('country sanctions producer projection', () => {
   it('does not promote expired or absent sources to zero', async () => {
     const fresh = await produce();
     const stored = { version: 1, encoding: 'gzip-base64', data: gzipSync(JSON.stringify(fresh.producerData._sourceSnapshots)).toString('base64') };
-    const { data } = await produce({ failures: ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE], stored, at: now + 48 * 3600000 });
+    const { data } = await produce({ failures: ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE], stored, at: now + 30 * 86400000 });
     const result = project(data, 'IR');
     assert.equal(result.state, 'unavailable');
     assert.equal(result.sanctionsDesignations, null);

@@ -77,6 +77,23 @@ describe('country coverage', () => {
     ]);
   });
 
+  it('lets no unrelated story take a headline place', async () => {
+    vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+    const recent = new Date('2026-08-31T10:00:00Z');
+    rssMocks.fetchFeed.mockImplementation(async feed => feed.name.startsWith('Country coverage') ? [
+      ...Array.from({ length: 6 }, (_, i) => newsItem(`Michael Jordan card ${i} sells at auction - Reuters`, 'general', recent)),
+      newsItem('Jordan executes three men over church attack - Reuters', 'conflict', recent),
+    ] : []);
+    const coverage = await fetchCountryCoverage('Jordan', [], {
+      headlineNames: ['Jordan'],
+      headlineContextTerms: ['Jordanian', 'Amman'],
+      isCountryHeadline: title => !title.startsWith('Michael'),
+    });
+    expect(coverage.headlines.map(item => item.title)).toEqual(['Jordan executes three men over church attack']);
+    const proxyUrl = new URL(rssMocks.fetchFeed.mock.calls[0]![0].url, 'https://worldmonitor.test');
+    expect(new URL(proxyUrl.searchParams.get('url')!).searchParams.get('q')).toBe('("Jordan" ("Jordanian" OR "Amman")) when:7d');
+  });
+
   it('loads recent country headlines and maps only timeline event categories', async () => {
     vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
     const recentMilitary = newsItem(

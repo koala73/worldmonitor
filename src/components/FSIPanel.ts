@@ -2,7 +2,7 @@ import type { GetEuFsiResponse } from '@/generated/client/worldmonitor/economic/
 import { Panel } from './Panel';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 import { EconomicServiceClient, MarketServiceClient } from '@/services/generated-rpc-clients';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
 import { CISS_STALE_THRESHOLD_MS } from '@/shared/ciss-staleness';
@@ -165,7 +165,7 @@ export class FSIPanel extends Panel {
             <div style="font-size:calc(var(--fs-2xl) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(cissLabelColor(euFsi.label))};line-height:1">${euFsi.latestValue.toFixed(4)}</div>
             <div>
               <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(cissLabelColor(euFsi.label))}">${escapeHtml(cissLabelDisplay(euFsi.label))}</div>
-              <div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:${semanticText(cissStale ? 'var(--semantic-high)' : 'var(--text-dim)')}">${escapeHtml(euFsi.latestDate ? new Date(euFsi.latestDate).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '')}</div>
+              <div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:${semanticText(cissStale ? 'var(--semantic-high)' : 'var(--text-dim)')}">${escapeHtml(euFsi.latestDate ? new Date(euFsi.latestDate).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric' }) : '')}</div>
             </div>
           </div>
           ${cissStale ? `<div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high));background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);border-radius:var(--radius-sm);padding:4px 6px;margin-bottom:8px">⚠ ${escapeHtml(t('components.fsi.cissStale'))}</div>` : ''}
@@ -183,7 +183,7 @@ export class FSIPanel extends Panel {
         <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:4px">${escapeHtml(t('components.fsi.usFsiValue'))}</div>
         <div style="font-size:calc(var(--fs-3xl) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(labelColor)};line-height:1">${fsiValue.toFixed(4)}</div>
         <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(labelColor)};margin-top:4px">${escapeHtml(fsiLabelDisplay(fsiLabel))}</div>
-        ${fsiAsOf ? `<div class="fsi-us-as-of" style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:4px">${escapeHtml(t('components.fsi.asOf', { date: new Date(fsiAsOf).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) }))}</div>` : ''}
+        ${fsiAsOf ? `<div class="fsi-us-as-of" style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:4px">${escapeHtml(t('components.fsi.asOf', { date: new Date(fsiAsOf).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) }))}</div>` : ''}
       </div>
       <div style="margin:0 0 12px">
         <div style="display:flex;justify-content:space-between;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:3px">

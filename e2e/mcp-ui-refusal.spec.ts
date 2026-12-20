@@ -68,6 +68,7 @@ async function mountPluginInHost(
     initialResult?: object;
     onToolCall?: (name: string, args: Record<string, unknown>) => object;
     rejectOpenLink?: boolean;
+    holdInitialize?: Promise<void>;
   } = {},
 ) {
   await routeBuiltPluginAssets(page);
@@ -83,6 +84,7 @@ async function mountPluginInHost(
 
   await page.exposeFunction(rpcFnName, async (method: string, params: Record<string, unknown>) => {
     if (method === 'ui/initialize') {
+      if (opts.holdInitialize) await opts.holdInitialize;
       return {
         hostCapabilities: {
           ...(opts.openLinks !== false ? { openLinks: {} } : {}),
@@ -194,10 +196,35 @@ test('country brief handles both opening refusal and country-picker refusal with
     serverTools: true,
     onToolCall: () => NON_CHATGPT_REFUSAL,
   });
-  await expect(picker.frame.locator('#countryControls input[name="country"]')).toBeVisible();
+  await expect(picker.frame.locator('#countryStatus')).toHaveText('Select a country to open its brief.');
   await picker.frame.locator('#countryControls input[name="country"]').fill('US');
   await picker.frame.getByRole('button', { name: 'Open country' }).click();
   await expect(picker.frame.locator('.wm-refusal-card')).toBeVisible();
+  await picker.frame.getByRole('button', { name: 'Upgrade to Pro ($14.99/mo)' }).click();
+  await expect.poll(() => picker.openedLinks).toEqual([REFUSAL_UPGRADE_URL]);
+});
+
+test('country brief renders refusal card when country-picker click queues during startup (#12523)', async ({ page }, info) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  let releaseInit!: () => void;
+  const holdInitialize = new Promise<void>((resolve) => { releaseInit = resolve; });
+  const picker = await mountPluginInHost(page, 'country.html', 'countryRoot', {
+    openLinks: true,
+    serverTools: true,
+    onToolCall: () => NON_CHATGPT_REFUSAL,
+    holdInitialize,
+  });
+  try {
+    // `.country-expand-btn` is appended right before ui/initialize, after click handlers attach.
+    await expect(picker.frame.locator('#countryControls .country-expand-btn')).toBeAttached();
+    await picker.frame.locator('#countryControls input[name="country"]').fill('US');
+    await picker.frame.getByRole('button', { name: 'Open country' }).click();
+  } finally {
+    releaseInit();
+  }
+  await expect(picker.frame.locator('.wm-refusal-card')).toBeVisible();
+  await expect(picker.frame.locator('.wm-refusal-card')).toContainText('Live intelligence tools require WorldMonitor Pro.');
+  await evidenceScreenshot(page, { path: info.outputPath('country-queued-startup-refusal.png'), fullPage: true });
   await picker.frame.getByRole('button', { name: 'Upgrade to Pro ($14.99/mo)' }).click();
   await expect.poll(() => picker.openedLinks).toEqual([REFUSAL_UPGRADE_URL]);
 });

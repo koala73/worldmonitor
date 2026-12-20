@@ -181,22 +181,26 @@ function replaceHeadTagOnce(html, pattern, replacement) {
 
 /**
  * Updates the document title and description metadata tags when a live reading
- * is stamped on request. Fail-open: returns the original HTML untouched if any
- * expected head tag is missing or duplicated.
+ * is stamped on request. Scoped to the part of the document before `</head>` so
+ * SVG `<title>` elements in the body do not trip the single-match guard.
+ * Fail-open: returns the original HTML untouched if `</head>` or any expected
+ * head tag is missing or duplicated inside the head.
  */
 export function replaceLiveTopicHead(html, meta) {
   if (!meta?.title || !meta?.description) return html;
-  let next = replaceHeadTagOnce(html, /<title>[^<]*<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);
+  const headEnd = html.search(/<\/head>/i);
+  if (headEnd === -1) return html;
+  let head = replaceHeadTagOnce(html.slice(0, headEnd), /<title>[^<]*<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);
   for (const [attribute, key, field] of LIVE_HEAD_META_TAGS) {
-    if (next === null) return html;
+    if (head === null) return html;
     const value = meta[field];
-    next = replaceHeadTagOnce(
-      next,
+    head = replaceHeadTagOnce(
+      head,
       new RegExp(`<meta ${attribute}="${key}" content="[^"]*">`),
       `<meta ${attribute}="${key}" content="${escapeHtml(value)}">`,
     );
   }
-  return next ?? html;
+  return head === null ? html : head + html.slice(headEnd);
 }
 
 export function metric(label, value, note = '') {

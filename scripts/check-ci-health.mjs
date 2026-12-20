@@ -250,7 +250,28 @@ export function attributeFlakes(findings, { readLog, changeSince, limit = FLAKE_
 // on its own clock, so a newer run created this close to the cancel is the cause.
 const SUPERSEDE_CANCEL_SECONDS = 120;
 
-function supersededBy(job, run, attempt, conclusion, mainRuns) {
+function jobCompletedAllSteps(job) {
+  // A runner can finish every step (including `Complete job`) and stall in
+  // GitHub's completion reporting until the run is cancelled (#12520). That
+  // job never hit its timeout.
+  const steps = job.steps ?? [];
+  return steps.length > 0
+    && steps.some((step) => step.name === 'Complete job' && step.conclusion === 'success')
+    && steps.every((step) => step.conclusion === 'success' || step.conclusion === 'skipped');
+}
+
+function cancelledNear(completedAtIso, createdAtMs) {
+  const cancelledAt = Date.parse(completedAtIso);
+  return cancelledAt >= createdAtMs && cancelledAt - createdAtMs <= SUPERSEDE_CANCEL_SECONDS * 1000;
+}
+
+function cancelledStepBefore(job, createdAtMs) {
+  return (job.steps ?? []).some((step) => step.conclusion === 'cancelled'
+    && step.completed_at
+    && Date.parse(step.completed_at) < createdAtMs);
+}
+
+function supersededBy(job, run, attempt, conclusion, mainRuns, jobs = []) {
   // Only Test shares a concurrency group across main pushes; every other
   // monitored workflow keeps each main run, so its cancel is a real timeout.
   // Only a first attempt joins that group, and a superseded attempt ends
@@ -260,9 +281,15 @@ function supersededBy(job, run, attempt, conclusion, mainRuns) {
   return mainRuns.some((other) => {
     if (other.id === run.id || other.name !== run.name) return false;
     const createdAt = Date.parse(other.created_at);
-    return createdAt > Date.parse(run.created_at)
-      && createdAt <= cancelledAt
-      && cancelledAt - createdAt <= SUPERSEDE_CANCEL_SECONDS * 1000;
+    if (!(createdAt > Date.parse(run.created_at) && createdAt <= cancelledAt)) return false;
+    if (cancelledStepBefore(job, createdAt)) return false;
+    if (cancelledAt - createdAt <= SUPERSEDE_CANCEL_SECONDS * 1000) return true;
+    // A stalled runner can finalize its cancel minutes after the superseding
+    // push landed while sibling jobs in the same run were cancelled right away (#12520).
+    return jobs.some((sibling) => sibling !== job
+      && sibling.conclusion === 'cancelled'
+      && sibling.completed_at
+      && cancelledNear(sibling.completed_at, createdAt));
   });
 }
 
@@ -276,7 +303,8 @@ export function findTimeouts(mainAttempts, mainRuns = []) {
     for (const job of jobs) {
       const seconds = jobSeconds(job);
       if (job.conclusion !== 'cancelled' || seconds === null || seconds < TIMEOUT_MIN_SECONDS) continue;
-      if (supersededBy(job, run, attempt, conclusion, mainRuns)) continue;
+      if (jobCompletedAllSteps(job)) continue;
+      if (supersededBy(job, run, attempt, conclusion, mainRuns, jobs)) continue;
       const workflow = safeLabel(run.name);
       const name = safeLabel(job.name);
       addFinding(findings, {

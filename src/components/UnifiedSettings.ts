@@ -19,7 +19,7 @@ import {
 } from '@/config/panels';
 import { isProUser } from '@/services/widget-store';
 import { SITE_VARIANT } from '@/config/variant';
-import { I18N_RESOURCES_LOADED_EVENT, t } from '@/services/i18n';
+import { I18N_RESOURCES_LOADED_EVENT, getLocale, t } from '@/services/i18n';
 import { copyText, dismissSecretCopyFallback } from '@/utils/copy-text';
 import { replaceRawI18nKeyPlaceholders } from '@/utils/i18n-raw-key-healer';
 import { createSettingsButton } from '@/components/settings-button';
@@ -1247,7 +1247,7 @@ export class UnifiedSettings {
       case 'count':
         return t('settings.summary.count', { on: String(summary.on), total: String(summary.total) });
       case 'total':
-        return new Intl.NumberFormat().format(summary.count);
+        return new Intl.NumberFormat(getLocale()).format(summary.count);
       case 'text':
         return t(summary.key);
       case 'account':
@@ -1407,7 +1407,6 @@ export class UnifiedSettings {
     replaceRawI18nKeyPlaceholders(this.overlay, t);
     const statusLine = this.overlay.querySelector('.upgrade-pro-status-line');
     if (statusLine) statusLine.textContent = this.planStatusLine(getSubscription());
-    // The healer only knows the offer line's template; rebuild it with its prices.
     if (this.overlay.querySelector('.upgrade-pro-offer-line')) this.replaceUpgradeSection();
     // The deletion dialog sits on document.body, outside the overlay.
     if (this.deletionDialog) {
@@ -2065,7 +2064,7 @@ export class UnifiedSettings {
     // owner-only and the Manage Billing CTA (a Dodo 404) is not shown.
     if (sub === null) return t('settings.account.status.ownerManaged');
     if (!sub.currentPeriodEnd) return '';
-    const dateStr = new Date(sub.currentPeriodEnd).toLocaleDateString();
+    const dateStr = new Date(sub.currentPeriodEnd).toLocaleDateString(getLocale());
     if (sub.status === 'active') {
       return sub.cancelAtPeriodEnd
         ? t('settings.account.status.cancelScheduled', { date: dateStr })
@@ -2317,7 +2316,7 @@ export class UnifiedSettings {
       const on = panel.enabled && !locked;
       return `
         <div class="panel-settings-item${supportsPanelFontScale ? ' has-font-scale' : ''}">
-          <button type="button" class="panel-toggle-item ${on ? 'active' : ''}${changed ? ' changed' : ''}${locked ? ' pro-locked' : ''}" data-panel="${escapeHtml(key)}" ${a11yState.ariaPressed === null ? '' : `aria-pressed="${a11yState.ariaPressed}"`} ${a11yState.ariaLabel === null ? '' : `aria-label="${escapeHtml(a11yState.ariaLabel)}"`} ${locked ? 'data-pro-locked="1"' : ''}>
+          <button type="button" class="panel-toggle-item ${on ? 'active' : ''}${changed ? ' changed' : ''}${locked ? ' pro-locked' : ''}" data-panel="${escapeHtml(key)}" ${a11yState.role === null ? '' : `role="${a11yState.role}"`} ${a11yState.ariaChecked === null ? '' : `aria-checked="${a11yState.ariaChecked}"`} ${a11yState.ariaLabel === null ? '' : `aria-label="${escapeHtml(a11yState.ariaLabel)}"`} ${locked ? 'data-pro-locked="1"' : ''}>
             <span class="panel-toggle-label">${escapeHtml(displayName)}</span>
             ${(locked || resolvedPanel.premium) ? '<span class="panel-toggle-pro-badge" aria-hidden="true">PRO</span>' : ''}
             <span class="panel-toggle-switch" aria-hidden="true"></span>
@@ -2642,7 +2641,7 @@ export class UnifiedSettings {
     const error = this.planLimitNoticesError
       ? `<div class="api-keys-error api-plan-limit-notices-error" role="alert">${escapeHtml(this.planLimitNoticesError)}</div>`
       : '';
-    const nf = new Intl.NumberFormat();
+    const nf = new Intl.NumberFormat(getLocale());
     return `
       <div class="api-plan-limit-notices" aria-live="polite">
         ${error}
@@ -2773,6 +2772,18 @@ export class UnifiedSettings {
       apiKeyInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !isImeEnter(e)) void this.handleCreateApiKey();
       });
+    }
+
+    const starterPrice = this.overlay.querySelector<HTMLElement>('[data-api-starter-price]');
+    if (starterPrice) {
+      void import('../../shared/product-facts.generated.json').then(({ default: facts }) => {
+        const plan = facts.plans.find(p => p.planKey === 'api_starter' && p.currentForCheckout && p.billingPeriod === 'monthly');
+        if (!plan?.price) return;
+        const price = new Intl.NumberFormat(getLocale(), {
+          style: 'currency', currency: plan.priceCurrency, currencyDisplay: 'code',
+        }).format(plan.price);
+        starterPrice.textContent = `API Starter costs ${price} per month.`;
+      }).catch(() => { /* Keep the checkout disclosure if the catalog cannot load. */ });
     }
 
     // Gate CTA click (sign-in for anonymous, API Starter checkout otherwise).
@@ -3124,6 +3135,7 @@ export class UnifiedSettings {
           <div class="panel-locked-desc">Desktop keys come with Pro. Use one to get your Pro data in your own desktop app.</div>
           <button class="panel-locked-cta upgrade-pro-cta" data-dashboard-interaction="upgrade">Upgrade to Pro</button>
           <div class="panel-locked-desc">Need the REST API, SDKs or webhooks for your organization's internal tools? API Starter adds them to the full Pro dashboard. Customer-facing products need API Business.</div>
+          <div class="panel-locked-desc"><strong data-api-starter-price>See the API Starter price at checkout.</strong> Renews monthly. Checkout shows the final currency and tax.</div>
           ${checkoutConsentHtml(WEB_APP_ORIGIN)}
           <button class="panel-locked-cta api-keys-gate-btn" data-dashboard-interaction="upgrade">Upgrade to API Starter</button>
         </div>`;
@@ -3305,7 +3317,7 @@ export class UnifiedSettings {
       return '';
     };
 
-    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
 
     const renderKey = (k: ApiKeyInfo) => {
       const isRevoked = !!k.revokedAt;
@@ -3550,7 +3562,7 @@ export class UnifiedSettings {
       return;
     }
 
-    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
 
     const renderKey = (k: EmbedKeyInfo) => {
       const isRevoked = !!k.revokedAt;
@@ -3821,7 +3833,7 @@ export class UnifiedSettings {
       return;
     }
 
-    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
     const formatRelative = (ts: number): string => {
       const ms = Date.now() - ts;
       const sec = Math.floor(ms / 1000);

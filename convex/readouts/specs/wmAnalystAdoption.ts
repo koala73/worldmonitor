@@ -6,9 +6,7 @@ import type {
   AdapterResult,
   DetailSlot,
   GuardrailResult,
-  ReadoutPhase,
   ReadoutSpecDefinition,
-  ReadoutVerdict,
   SpecEvaluation,
   SpecRunContext,
 } from "../types";
@@ -18,9 +16,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const ANALYST_ADOPTION_START_MS = Date.parse("2026-11-30T00:00:00Z");
 export const ANALYST_ADOPTION_WINDOW_DAYS = 14;
 export const ANALYST_ADOPTION_FINAL_MS = ANALYST_ADOPTION_START_MS + ANALYST_ADOPTION_WINDOW_DAYS * DAY_MS; // 2026-12-14T00:00:00Z
-export const ANALYST_BASELINE_SESSION_SHARE_PCT = 5.6;
-export const ANALYST_PASS_SESSION_SHARE_PCT = 10.0;
-export const ANALYST_MIN_DASHBOARD_VISITS = 1000;
 
 export const ANALYST_USAGE_EVENTS = [
   "analyst-question-sent",
@@ -35,11 +30,6 @@ export const ANALYST_USAGE_PROPERTY_SPLITS = [
   { event: "analyst-entry-click", propertyName: "angle" },
   { event: "gate-hit", propertyName: "feature" },
 ] as const;
-
-function fmtPct(num: number, denom: number): string {
-  if (denom <= 0) return "n/a";
-  return `${((num / denom) * 100).toFixed(1)}%`;
-}
 
 function formatBreakdown(counts: Record<string, number>): string {
   return (
@@ -62,14 +52,14 @@ export function evaluateWmAnalystAdoption(
     Math.max(1, Math.ceil(Math.max(0, opts.now - ANALYST_ADOPTION_START_MS) / DAY_MS)),
   );
 
-  const umamiOk = umamiResult.error === null && umamiResult.value !== null;
-  const subsOk = subsResult.error === null && subsResult.value !== null;
+  const umami = umamiResult.error === null ? umamiResult.value : null;
+  const subs = subsResult.error === null ? subsResult.value : null;
 
-  if (!umamiOk || !subsOk) {
-    const failedSources = [!umamiOk ? "umami" : null, !subsOk ? "convex-table" : null].filter(Boolean).join(", ");
+  if (!umami || !subs) {
+    const failedSources = [!umami ? "umami" : null, !subs ? "convex-table" : null].filter(Boolean).join(", ");
     const errParts = [
-      !umamiOk ? (umamiResult.error?.message ?? "umami failed") : null,
-      !subsOk ? (subsResult.error?.message ?? "entitlements query failed") : null,
+      !umami ? (umamiResult.error?.message ?? "umami failed") : null,
+      !subs ? (subsResult.error?.message ?? "entitlements query failed") : null,
     ].filter(Boolean);
     return {
       experimentId: "wm-analyst-adoption",
@@ -80,7 +70,7 @@ export function evaluateWmAnalystAdoption(
       needsAction: true,
       nextAction: `Investigate failed source (${failedSources}) for #11508`,
       cause: errParts.join("; "),
-      primaryLabel: "Analyst open / gate share",
+      primaryLabel: "Analyst adoption",
       primaryValue: "n/a",
       primaryNumeric: null,
       vsPassKill: `BROKEN (${failedSources})`,
@@ -90,15 +80,15 @@ export function evaluateWmAnalystAdoption(
           id: "umami_source",
           label: "Umami analyst events",
           severity: "red",
-          triggered: !umamiOk,
-          summary: umamiOk ? "ok" : (umamiResult.error?.message ?? "umami failed"),
+          triggered: !umami,
+          summary: umami ? "ok" : (umamiResult.error?.message ?? "umami failed"),
         },
         {
           id: "convex_entitlements",
           label: "Active paying subscribers query",
           severity: "red",
-          triggered: !subsOk,
-          summary: subsOk ? "ok" : (subsResult.error?.message ?? "entitlements query failed"),
+          triggered: !subs,
+          summary: subs ? "ok" : (subsResult.error?.message ?? "entitlements query failed"),
         },
       ],
       detailSlots: [
@@ -113,8 +103,6 @@ export function evaluateWmAnalystAdoption(
     };
   }
 
-  const umami = umamiResult.value!;
-  const subs = subsResult.value!;
   const totals = umami.totals;
   const props = umami.totalsByProperty ?? {};
   const dashboardVisits = umami.totalsByPath?.["/dashboard"]?.visits ?? 0;
@@ -128,83 +116,37 @@ export function evaluateWmAnalystAdoption(
   const gateByFeature = props["gate-hit"]?.feature ?? {};
   const chatAnalystGateHits = gateByFeature["panel:chat-analyst"] ?? gateByFeature["chat-analyst"] ?? 0;
 
-  // `gate-hit` with `feature="panel:chat-analyst"` fires once per non-paying session
-  // (deduplicated by `Panel.viewedGatedPanels` + IntersectionObserver), matching the
-  // exact 5.6% frozen baseline population in #11508 without repeat-open inflation.
-  // `analyst-entry-click` fires on every open across all tiers and is reported separately
-  // as an event rate rather than a session share.
-  const lockedGateSharePct =
-    dashboardVisits > 0 ? (chatAnalystGateHits / dashboardVisits) * 100 : null;
-  const dockOpensPer100Visits =
-    dashboardVisits > 0 ? (entryClicksTotal / dashboardVisits) * 100 : null;
-  const questionsPerPayingSub =
-    subs.activePayingCount > 0 ? questionsTotal / subs.activePayingCount : null;
-
+  // The gate observer deduplicates within a document. A reload can emit another
+  // gate hit in the same analytics session. Entry clicks include failed opens.
+  const umamiComplete = umamiResult.coverage.complete;
+  const subsComplete = subsResult.coverage.complete && !subs.truncated;
+  const complete = umamiComplete && subsComplete;
   const guardrails: GuardrailResult[] = [
     {
-      id: "telemetry_nonzero",
-      label: "Question telemetry firing",
+      id: "umami_source",
+      label: "Umami analyst events",
       severity: "amber",
-      triggered: subs.activePayingCount >= 10 && questionsTotal === 0,
-      summary: `${questionsTotal} analyst-question-sent events across ${subs.activePayingCount} active paying subscribers`,
+      triggered: !umamiComplete,
+      summary: umamiComplete
+        ? "Complete aggregate source"
+        : umamiResult.coverage.notes.join(" · ") || "Incomplete aggregate source",
     },
     {
-      id: "dashboard_sample",
-      label: "Dashboard session sample",
+      id: "convex_entitlements",
+      label: "Active paying subscribers query",
       severity: "amber",
-      triggered: dashboardVisits < ANALYST_MIN_DASHBOARD_VISITS,
-      summary: `${dashboardVisits.toLocaleString("en-US")} /dashboard visits (min ${ANALYST_MIN_DASHBOARD_VISITS.toLocaleString("en-US")})`,
+      triggered: !subsComplete,
+      summary: subsComplete
+        ? "Point-in-time subscriber count"
+        : subsResult.coverage.notes.join(" · ") || "Incomplete subscriber snapshot",
     },
   ];
 
-  let verdict: ReadoutVerdict;
-  let phase: ReadoutPhase = isFinal ? "final" : "running";
-  let needsAction = false;
-  let nextAction: string | undefined;
-  let cause: string | undefined;
-
-  if (!umamiResult.coverage.complete) {
-    verdict = "INCONCLUSIVE";
-    phase = "running";
-    needsAction = true;
-    const note = umamiResult.coverage.notes.join("; ") || "Umami /dashboard path coverage incomplete/truncated";
-    cause = `Incomplete Umami path coverage (${note}); refusing to score #11508 adoption on a partial denominator`;
-    nextAction = "Inspect Umami /dashboard path pagination coverage for #11508";
-  } else if (dashboardVisits < ANALYST_MIN_DASHBOARD_VISITS || lockedGateSharePct === null) {
-    verdict = "INCONCLUSIVE";
-    needsAction = isFinal;
-    cause = `Insufficient /dashboard sample (${dashboardVisits} visits < ${ANALYST_MIN_DASHBOARD_VISITS})`;
-    if (isFinal) nextAction = "Review #11508 (insufficient dashboard session sample)";
-  } else if (!isFinal) {
-    verdict = "INCONCLUSIVE";
-    needsAction = false;
-    cause = `Day ${elapsedDays}/${ANALYST_ADOPTION_WINDOW_DAYS}: locked-panel exposure ${lockedGateSharePct.toFixed(1)}% vs ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline (${questionsTotal} questions sent, ${entryClicksTotal} dock opens)`;
-  } else if (lockedGateSharePct >= ANALYST_PASS_SESSION_SHARE_PCT && questionsTotal > 0) {
-    verdict = "PASS";
-    needsAction = true;
-    cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% vs ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline (${questionsTotal} questions sent, ${entryClicksTotal} dock opens)`;
-    nextAction = "Record #11508 14-day adoption results and close issue";
-  } else if (lockedGateSharePct <= ANALYST_BASELINE_SESSION_SHARE_PCT) {
-    verdict = "KILL";
-    needsAction = true;
-    cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% did not beat ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline`;
-    nextAction = "Review #11508 dock visibility — no lift over 5.6% baseline";
-  } else if (lockedGateSharePct >= ANALYST_PASS_SESSION_SHARE_PCT) {
-    verdict = "INCONCLUSIVE";
-    needsAction = true;
-    cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% met the ${ANALYST_PASS_SESSION_SHARE_PCT}% pass line, but 0 analyst-question-sent events prevented PASS`;
-    nextAction = "Verify analyst-question-sent telemetry and review #11508 adoption before closing";
-  } else {
-    verdict = "INCONCLUSIVE";
-    needsAction = true;
-    cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% (above ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline, below ${ANALYST_PASS_SESSION_SHARE_PCT}% pass line; ${questionsTotal} questions sent)`;
-    nextAction = "Record #11508 14-day adoption results and decide next dock iteration";
-  }
-
-  const primaryValue =
-    lockedGateSharePct !== null
-      ? `${lockedGateSharePct.toFixed(1)}% (${questionsTotal} Qs)`
-      : `n/a (${questionsTotal} Qs)`;
+  const cause = !complete
+    ? "Incomplete source coverage for historical Analyst counts."
+    : isFinal
+      ? "Historical comparison unavailable. The source has no matching non-paying session cohort or paying account outcomes."
+      : `Day ${elapsedDays}/${ANALYST_ADOPTION_WINDOW_DAYS}. Historical aggregate collection in progress.`;
 
   const tierSummary = formatBreakdown(questionsByTier);
   const entryTierSummary = formatBreakdown(entryByTier);
@@ -214,26 +156,26 @@ export function evaluateWmAnalystAdoption(
   const detailSlots: DetailSlot[] = [
     {
       kind: "facts",
-      title: "WM Analyst adoption & usage (#11508)",
-      accent: verdict === "PASS" ? "green" : verdict === "KILL" ? "red" : "amber",
+      title: "WM Analyst historical counts (#11508)",
+      accent: "amber",
       rows: [
+        ...(umamiComplete ? [
+          { label: "Dashboard visits (all tiers)", value: dashboardVisits.toLocaleString("en-US") },
+          { label: "Locked-panel gate events", value: String(chatAnalystGateHits) },
+          { label: "Dock entry attempts", value: `${entryClicksTotal} (${entryTierSummary})` },
+          { label: "Entry surfaces", value: entrySurfaceSummary },
+          ...(entryAngleSummary !== "none" ? [{ label: "Entry angles", value: entryAngleSummary }] : []),
+          { label: "Questions sent (events)", value: `${questionsTotal} (${tierSummary})` },
+        ] : []),
+        { label: "Unique non-paying dashboard sessions", value: "Unavailable" },
+        { label: "Successful opens", value: "Unavailable" },
+        { label: "Distinct paying accounts asking", value: "Unavailable" },
         {
-          label: "Locked-panel exposure (once/session)",
-          value: `${fmtPct(chatAnalystGateHits, dashboardVisits)} (${chatAnalystGateHits} gate-hits / ${dashboardVisits.toLocaleString("en-US")} /dashboard visits · baseline ${ANALYST_BASELINE_SESSION_SHARE_PCT}%)`,
-        },
-        {
-          label: "Dock opens (all tiers, events)",
-          value: `${entryClicksTotal} (${dockOpensPer100Visits !== null ? `${dockOpensPer100Visits.toFixed(1)}/100 visits · ` : ""}${entryTierSummary})`,
-        },
-        { label: "Entry surfaces", value: entrySurfaceSummary },
-        ...(entryAngleSummary !== "none" ? [{ label: "Entry angles", value: entryAngleSummary }] : []),
-        { label: "Questions sent", value: `${questionsTotal} (${tierSummary})` },
-        {
-          label: "Active paying subs",
-          value: `${subs.activePayingCount.toLocaleString("en-US")} (${questionsPerPayingSub !== null ? `${questionsPerPayingSub.toFixed(2)} Qs/sub` : "n/a"})`,
+          label: "Active paying subscribers (snapshot)",
+          value: subsComplete ? subs.activePayingCount.toLocaleString("en-US") : "Unavailable",
         },
       ],
-      note: subs.truncated ? "Subscriptions query hit bounded cap." : undefined,
+      note: "The subscriber snapshot does not measure eligibility over the observation window.",
     },
   ];
 
@@ -241,27 +183,30 @@ export function evaluateWmAnalystAdoption(
     experimentId: "wm-analyst-adoption",
     period: opts.period,
     evaluatedAt: opts.now,
-    verdict,
-    phase,
-    needsAction,
-    nextAction,
+    verdict: "INCONCLUSIVE",
+    phase: complete && isFinal ? "final" : "running",
+    needsAction: !complete || isFinal,
+    nextAction: !complete
+      ? "Reconcile incomplete historical sources for #12492"
+      : isFinal ? "Validate comparable Analyst cohorts in #12492" : undefined,
     cause,
-    primaryLabel: "Locked Analyst exposure",
-    primaryValue,
-    primaryNumeric: lockedGateSharePct,
-    vsPassKill: `baseline ${ANALYST_BASELINE_SESSION_SHARE_PCT}% · pass >= ${ANALYST_PASS_SESSION_SHARE_PCT}%`,
+    primaryLabel: "Analyst adoption",
+    primaryValue: "Unavailable",
+    primaryNumeric: null,
+    vsPassKill: "Historical comparison unavailable",
     windowProgress: isFinal
-      ? `final (${ANALYST_ADOPTION_WINDOW_DAYS}/${ANALYST_ADOPTION_WINDOW_DAYS}d)`
+      ? `window ended (${ANALYST_ADOPTION_WINDOW_DAYS}/${ANALYST_ADOPTION_WINDOW_DAYS}d)`
       : `day ${elapsedDays} of ${ANALYST_ADOPTION_WINDOW_DAYS}`,
     guardrails,
     snapshot: {
-      dashboardVisits,
-      questionsTotal,
-      entryClicksTotal,
-      chatAnalystGateHits,
-      activePayingCount: subs.activePayingCount,
-      lockedGateSharePct,
-      dockOpensPer100Visits,
+      dashboardVisits: umamiComplete ? dashboardVisits : null,
+      questionsTotal: umamiComplete ? questionsTotal : null,
+      entryClicksTotal: umamiComplete ? entryClicksTotal : null,
+      chatAnalystGateHits: umamiComplete ? chatAnalystGateHits : null,
+      activePayingCount: subsComplete ? subs.activePayingCount : null,
+      uniqueNonPayingSessions: null,
+      successfulOpens: null,
+      distinctPayingAskers: null,
     },
     detailSlots,
     immediateAlerts: [],
@@ -270,21 +215,21 @@ export function evaluateWmAnalystAdoption(
 
 export const wmAnalystAdoptionSpec: ReadoutSpecDefinition = {
   id: "wm-analyst-adoption",
-  title: "WM Analyst persistent dock & usage (#11508)",
+  title: "WM Analyst historical counts (#11508)",
   linkedIssue: 11508,
   hypothesis:
-    "Keeping WM Analyst one click away on every dashboard view lifts non-paying locked-panel exposure (`gate-hit` panel:chat-analyst, once/session) above the 5.6% baseline and drives paying subscriber question volume over 14 days.",
+    "A persistent entry improves Analyst discovery. Historical aggregate events cannot test this hypothesis.",
   primaryMetric: {
     id: "analyst_locked_gate_share",
-    label: "Locked Analyst exposure",
+    label: "Analyst adoption",
     unit: "pct",
   },
   guardrails: [
-    { id: "telemetry_nonzero", label: "Question telemetry firing", severity: "amber" },
-    { id: "dashboard_sample", label: "Dashboard session sample", severity: "amber" },
+    { id: "umami_source", label: "Umami analyst events", severity: "amber" },
+    { id: "convex_entitlements", label: "Active paying subscribers query", severity: "amber" },
   ],
-  passLine: ">= 10.0% once-per-session locked-panel exposure (vs 5.6% baseline) with > 0 questions sent after 14 days",
-  killLine: "<= 5.6% once-per-session locked-panel exposure (no lift over baseline) after 14 days",
+  passLine: "Unavailable without comparable exposure and eligibility",
+  killLine: "Unavailable without comparable exposure and eligibility",
   window: {
     kind: "fixed",
     startMs: ANALYST_ADOPTION_START_MS,
@@ -292,8 +237,8 @@ export const wmAnalystAdoptionSpec: ReadoutSpecDefinition = {
     days: ANALYST_ADOPTION_WINDOW_DAYS,
   },
   retireOnFinal: true,
-  frozenBaseline: "5.6% of non-paying /dashboard sessions saw locked chat-analyst panel (14d to 2026-11-25)",
-  minimumSample: "14 days (>= 1,000 /dashboard visits)",
+  frozenBaseline: "Unavailable on a matching population",
+  minimumSample: "14 days of aggregate source coverage",
   dataSources: ["umami", "convex-table"],
   // Daily, not weekly: the window closes 2026-12-14 00:00 UTC, and the weekly
   // Wednesday run would have held the final verdict until 2026-12-16.
@@ -301,7 +246,7 @@ export const wmAnalystAdoptionSpec: ReadoutSpecDefinition = {
   schedule: {
     upstream: "Live Umami /dashboard events + Convex active paying subscribers (fixed 14d window)",
   },
-  specVersion: 2,
+  specVersion: 3,
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
     const windowStartMs = ANALYST_ADOPTION_START_MS;

@@ -96,6 +96,7 @@ describe('hazard candidates', () => {
       windKt: null,
     });
     assert.equal(earthquakeCandidate(quake({ source: 'nrcan', id: 'nrcan:20261016.0335001' })).payload.source, 'nrcan');
+    assert.equal(earthquakeCandidate(quake({ source: 'emsc', id: 'emsc:20261016_0000123' })).payload.source, 'emsc');
     assert.equal(earthquakeCandidate(quake({ location: null })), null);
   });
 
@@ -541,5 +542,77 @@ describe('runTick: natural.hazard deliveries', () => {
     };
     await assert.rejects(tick(fake, deliver, NOW + 5 * MIN), /lock lost/);
     assert.equal([...fake.store.get(SEEN).keys()].some((m) => m.startsWith('eq:us6000u2mq')), false);
+  });
+});
+
+describe('EMSC earthquakes', () => {
+  const emscQuake = (overrides = {}) => quake({
+    id: 'emsc:20261016_0000123', source: 'emsc', place: 'Western Turkey', magnitude: 5.6,
+    location: { latitude: 38.5, longitude: 27.2 },
+    sourceUrl: 'https://www.seismicportal.eu/eventdetails.html?unid=20261016_0000123', ...overrides,
+  });
+  const usgsCopy = (overrides = {}) => emscQuake({
+    id: 'us6000tr01', source: 'usgs', place: '12 km N of Izmir, Turkey', magnitude: 5.4,
+    location: { latitude: 38.9, longitude: 27.4 }, occurredAt: NOW - 5 * MIN + 4000,
+    sourceUrl: 'https://earthquake.usgs.gov/earthquakes/eventpage/us6000tr01', ...overrides,
+  });
+  const initialized = ['eq', 'nat'];
+  const seenAfter = result => parseHazardSeen(result.writes.map(([, member]) => member));
+  const diff = (earthquakes, seen = new Map(), now = NOW) => diffHazards({ earthquakes, naturalEvents: [], initialized }, seen, now);
+
+  it('delivers once when EMSC reports first and USGS replaces the id', () => {
+    const first = diff([emscQuake()]);
+    assert.deepEqual(first.occurrences.map(o => o.eventId), ['eq:emsc:20261016_0000123']);
+    const second = diff([usgsCopy({ agencyIds: { usgs: 'us6000tr01', emsc: 'emsc:20261016_0000123' } })], seenAfter(first), NOW + 5 * MIN);
+    assert.equal(second.occurrences.length, 0);
+    assert.equal(second.counters.crossSource, 1);
+  });
+
+  it('stays silent when a USGS event falls back to the EMSC id', () => {
+    const result = diff([emscQuake()], seenAfter(diff([usgsCopy()])), NOW + 5 * MIN);
+    assert.equal(result.occurrences.length, 0);
+    assert.equal(result.counters.crossSource, 1);
+  });
+
+  it('treats copies the merge left side by side as one quake, preferring USGS then NRCan', () => {
+    const nrcanCopy = usgsCopy({ id: 'nrcan:20261016.0335001', source: 'nrcan' });
+    assert.deepEqual(diff([emscQuake(), usgsCopy()]).occurrences.map(o => o.payload.source), ['usgs']);
+    assert.deepEqual(diff([emscQuake(), nrcanCopy]).occurrences.map(o => o.payload.source), ['nrcan']);
+  });
+
+  it('delivers two EMSC events the feed lists side by side', () => {
+    const pair = [emscQuake(), emscQuake({ id: 'emsc:20261016_0000124', occurredAt: NOW - 4 * MIN })];
+    assert.equal(diff(pair).occurrences.length, 2);
+  });
+
+  it('delivers a second EMSC quake when the first is merged into a USGS event', () => {
+    const merged = usgsCopy({ agencyIds: { usgs: 'us6000tr01', emsc: 'emsc:20261016_0000123' } });
+    const second = emscQuake({ id: 'emsc:20261016_0000124', occurredAt: NOW - 4 * MIN });
+    const both = ['eq:emsc:20261016_0000124', 'eq:us6000tr01'];
+    assert.deepEqual(diff([merged, second]).occurrences.map(o => o.eventId).sort(), both);
+    assert.deepEqual(diff([merged, second], seenAfter(diff([emscQuake()]))).occurrences.map(o => o.eventId), [both[0]], 'the merged copy stays silent');
+    assert.deepEqual(diff([merged, second], seenAfter(diff([second]))).occurrences.map(o => o.eventId), [both[1]]);
+  });
+
+  it('places EMSC region names in the right country', () => {
+    const codes = (place, latitude, longitude) => earthquakeCandidate(emscQuake({ place, location: { latitude, longitude } })).payload.countryCodes;
+    assert.deepEqual(codes('Western Turkey', 38.5, 27.2), ['TR']);
+    assert.deepEqual(codes('New Ireland Region, Papua New Guinea', -4.5, 153), ['PG']);
+    assert.deepEqual(codes('Near North Coast of New Guinea, Papua New Guinea', -3.2, 143), ['PG']);
+    assert.deepEqual(codes('Rat Islands, Aleutian Islands', 51.5, 178.5), ['US']);
+    assert.deepEqual(codes('Gulf of California', 26, -110.5), ['MX']);
+    assert.deepEqual(codes('Off Coast of Baja California Sur', 23, -111), ['MX']);
+    assert.deepEqual(codes('South Georgia Island Region', -55, -36), ['GS']);
+    assert.deepEqual(codes('Offshore Northern California', 40.3, -125), ['US']);
+  });
+
+  it('names every country of a border region', () => {
+    const codes = (place, latitude = 34.5, longitude = 45.8) => earthquakeCandidate(emscQuake({ place, location: { latitude, longitude } })).payload.countryCodes;
+    assert.deepEqual(codes('Iran-Iraq Border Region').sort(), ['IQ', 'IR']);
+    assert.deepEqual(codes('Turkey-Syria-Iraq Border Region').sort(), ['IQ', 'SY', 'TR']);
+    assert.deepEqual(codes('Sichuan-Guizhou Border Region, China', 27.5, 104), ['CN']);
+    assert.deepEqual(codes('Kashmir-Xinjiang Border Region', 33.5, 78), ['IN', 'CN']);
+    assert.deepEqual(codes('Guinea-Bissau Border Region', 12.4, -15.5), ['GW']);
+    assert.deepEqual(codes('Senegal-Guinea-Bissau Border Region', 12.4, -15.5), ['SN', 'GW']);
   });
 });

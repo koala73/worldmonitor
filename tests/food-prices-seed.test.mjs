@@ -138,6 +138,21 @@ test('CBSL goes through the proxy: its CloudFront edge refuses Railway egress', 
   assert.deepEqual(calls.map(call => call.url), ['https://www.cbsl.gov.lk/en/statistics/economic-indicators/price-report']);
 });
 
+test('NSCKG goes through the proxy: stat.gov.kg stopped accepting Railway connections', async () => {
+  // Every Railway run since 2026-12-17 08:09 UTC timed out connecting to stat.gov.kg; the proxy and other networks get 200.
+  const calls = [];
+  const proxyFetchFn = async (url, _config, options) => {
+    calls.push({ url, options });
+    return { ok: true, status: 200, buffer: Buffer.from('<html>no workbook</html>'), contentType: 'text/html', headers: {} };
+  };
+  await assert.rejects(collectFoodSource('nsckg', {
+    now: new Date('2026-12-20T08:00:00Z'), pause: async () => {},
+    proxyAuth: 'user:secret@gate.decodo.com:10001', proxyFetchFn, firstProxyExit: 0,
+    fetchFn: async url => { throw new Error(`direct fetch must not run for ${url}`); },
+  }), /nsckg food workbook link missing/);
+  assert.deepEqual(calls.map(call => call.url), ['https://stat.gov.kg/ru/daily-prices/']);
+});
+
 test('TWMOA routes through a Taiwan-geolocated Decodo proxy exit', async () => {
   const calls = [];
   const payload = JSON.stringify([

@@ -18,6 +18,7 @@
  * shadow:alert-reference-runs:v1 so the audit can see capture gaps.
  * See scripts/lib/alert-reference-capture.mjs.
  */
+import { decodeFeedEntry } from './shared/rss-feed-codec.mjs';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { rssFetchHeadersForHost } from '../api/_rss-fetch-headers.js';
@@ -471,7 +472,7 @@ async function readDigestEntries(redis, feeds) {
   const byFeed = new Map();
   slots.forEach(([url, edition, kind], i) => {
     const editions = byFeed.get(url) ?? {};
-    editions[edition] = { ...editions[edition], [kind]: parseJson(results[i]) };
+    editions[edition] = { ...editions[edition], [kind]: decodeFeedEntry(parseJson(results[i])) };
     byFeed.set(url, editions);
   });
   return byFeed;

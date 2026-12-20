@@ -22,4 +22,5 @@ export declare function copyContainment(a: Set<string>, b: Set<string>): number;
 export declare function detectSyndication<T extends { source?: unknown; title?: unknown; snippet?: unknown; description?: unknown }>(
   items: readonly T[],
   familyFor?: (item: T) => string,
+  shortCopyKey?: (item: T) => string | undefined,
 ): SyndicationResult<T>;

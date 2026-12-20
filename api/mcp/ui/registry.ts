@@ -156,7 +156,7 @@ export const UI_RESOURCE_REGISTRY: UiResourceDef[] = [
     uri: NATURAL_DISASTERS_UI_URI,
     name: 'Natural Disasters (interactive)',
     description:
-      'Interactive in-conversation app shell for get_natural_disasters: groups recent M4.5+ earthquakes (USGS and Earthquakes Canada / NRCan: magnitude, place, time, source) and active wildfires (NASA FIRMS). Linked from the get_natural_disasters tool via _meta.ui.resourceUri; an MCP-Apps host renders it inline and streams the tool result in via postMessage. Static, data-free template — public and quota-exempt.',
+      'Interactive in-conversation app shell for get_natural_disasters: groups recent M4.5+ earthquakes (USGS, Earthquakes Canada / NRCan and EMSC: magnitude, place, time, source) and active wildfires (NASA FIRMS). Linked from the get_natural_disasters tool via _meta.ui.resourceUri; an MCP-Apps host renders it inline and streams the tool result in via postMessage. Static, data-free template — public and quota-exempt.',
     mimeType: UI_RESOURCE_MIME_TYPE,
     _meta: buildUiMeta("Shows recent M4.5+ earthquakes and active wildfires with magnitude, place, time and source."),
     html: NATURAL_DISASTERS_APP_HTML,

@@ -108,6 +108,7 @@ const INTEL_TTL = 86_400;
 const TIMELINE_TTL = 7 * 86_400;
 const STATE_TTL = 14 * 86_400;
 const DYAD_TTL = 92 * 86_400;
+const DYAD_SCORES_KEY = 'gdelt:bulk:dyad-scores:v1';
 // Outlives the 30-day history so a long materializer outage resumes from the
 // stored days instead of rebuilding all of them.
 const COUNTRY_EVENTS_TTL = 32 * 86_400;
@@ -636,10 +637,28 @@ function loadCarriedOutletMatcher() {
   });
 }
 
+// True when Redis never answered or stopped sending the body (timeout, reset).
+// An answered error, or an answer that is not readable JSON, is not an outage.
+function isRedisReadOutage(error) {
+  return [error, error?.cause].some((err) => err?.name === 'TimeoutError'
+    || (err instanceof TypeError && /^(fetch failed|terminated)$/.test(err.message)));
+}
+
+// The multi-MB state body can stall past its timeout on every attempt
+// (2026-12-11, 2026-12-16). Nothing has been written at that point, so the tick
+// may ride on last-good data like a GDELT outage does.
+async function readMaterializerSnapshot(key) {
+  try {
+    return await readSeedSnapshot(key, { strict: true, timeoutMs: SNAPSHOT_READ_TIMEOUT_MS });
+  } catch (error) {
+    throw isRedisReadOutage(error) ? markPreservableFetchFailure(error) : error;
+  }
+}
+
 export async function fetchMaterializedGdelt(deps = {}) {
   const {
     _now = () => Date.now(),
-    _readSnapshot = (key) => readSeedSnapshot(key, { strict: true, timeoutMs: SNAPSHOT_READ_TIMEOUT_MS }),
+    _readSnapshot = readMaterializerSnapshot,
     _fetchFiles = fetchGdeltBulkFiles,
     _repairDyadHistory = repairDyadHistory,
     _repairCountryEventsHistory = repairCountryEventsHistory,
@@ -963,6 +982,16 @@ export async function afterPublish(data, _meta, deps = {}) {
   );
   outputOperations.push(
     {
+      // Keep the replay cursor and daily buckets out of the dashboard read.
+      label: DYAD_SCORES_KEY,
+      run: () => _writeExtraKeyWithMeta(
+        DYAD_SCORES_KEY,
+        { updatedAt: data._dyads.updatedAt, tensionPairs: data._dyads.tensionPairs },
+        3 * GDELT_SNAPSHOT_INTERVAL_MS / 1000,
+        data._dyads.tensionPairs.length,
+      ),
+    },
+    {
       label: GDELT_BULK_DYAD_KEY,
       run: () => _writeExtraKeyWithMeta(
         GDELT_BULK_DYAD_KEY, data._dyads, DYAD_TTL,
@@ -1107,8 +1136,8 @@ export const RUN_SEED_OPTS = {
   maxStaleMin: 45,
   // The 15-minute worker exits 0 on a tick GDELT never answered, or stopped
   // sending a body mid-download, or that found no file newer than its cursor,
-  // while the last publish is inside maxStaleMin, so one blip does not crash
-  // the service.
+  // or whose Redis state read stalled, while the last publish is inside
+  // maxStaleMin, so one blip does not crash the service.
   allowPreservedFetchFailure: true,
   contentMeta: gdeltBulkContentMeta,
   // The fetch boundary accepts a source cohort up to two hours old. One more

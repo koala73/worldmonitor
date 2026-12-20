@@ -3,7 +3,7 @@ import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client
 import { EconomicServiceClient } from '@/services/generated-rpc-clients';
 import type { EconomicEvent } from '@/generated/client/worldmonitor/economic/v1/service_client';
 import { addLocalDays, localCalendarDaysUntil, localYmd } from '@/utils/local-date';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 
 const getEconomicClient = createLazyClient(() => new EconomicServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
@@ -49,7 +49,7 @@ function formatDateGroup(dateStr: string): string {
   if (!dateStr || dateStr === 'Unknown') return 'Unknown';
   const d = new Date(`${dateStr}T00:00:00`);
   if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return d.toLocaleDateString(getLocale(), { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 function fmtVal(val: string, unit: string): string {

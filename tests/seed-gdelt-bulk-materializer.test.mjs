@@ -328,6 +328,7 @@ function materializationFiles({
 
 function publicationData() {
   return {
+    _dyads: { updatedAt: 1785413100000, tensionPairs: [{ id: 'usa_iran', score: 60 }], days: { '2026-07-29': {} }, cursor: '20260730120000' },
     fetchedAt: '2026-07-30T12:05:00.000Z',
     _timelines: Object.fromEntries(
       TOPICS.map((topic) => [topic, {
@@ -970,6 +971,12 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     assert.equal(dyadWrite.type, 'meta');
     assert.equal(dyadWrite.args[2], 92 * 86_400);
     assert.equal(dyadWrite.args[4], 'seed-meta:gdelt:bulk:dyad-tension');
+    assert.deepEqual(dyadWrite.args[1], data._dyads);
+    const scores = writes.find(({ key }) => key === 'gdelt:bulk:dyad-scores:v1');
+    assert.equal(scores.type, 'meta');
+    assert.deepEqual(scores.args[1], { updatedAt: data._dyads.updatedAt, tensionPairs: data._dyads.tensionPairs });
+    assert.equal(scores.args[2], 45 * 60);
+    assert.equal(scores.args[3], 1);
     const countryIndexWrite = writes.find(({ key }) => key === GDELT_BULK_COUNTRY_ARTICLES_KEY);
     assert.equal(countryIndexWrite.type, 'meta', 'the per-country index publishes with its own seed-meta record (#7748)');
     assert.deepEqual(countryIndexWrite.args[1], data._countryIndex);
@@ -1037,6 +1044,17 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
       { key: GDELT_BULK_STATE_KEY, ttlSeconds: 14 * 86_400 },
     ];
     assert.deepEqual(RUN_SEED_OPTS.preserveKeyTtls, expected);
+  });
+
+  it('holds the replay cursor if the compact scores fail to publish', async () => {
+    const writes = [];
+    const result = await afterPublish(publicationData(), undefined, {
+      _writeExtraKey: async key => { writes.push(key); },
+      _writeExtraKeyWithMeta: async key => key !== 'gdelt:bulk:dyad-scores:v1',
+      _readExistingSeedMeta: async () => null,
+    });
+    assert.equal(result.completionState, 'DEGRADED');
+    assert.ok(!writes.includes(GDELT_BULK_STATE_KEY));
   });
 
   it('settles all output writes and rejects false metadata writes before state', async () => {
@@ -1698,12 +1716,13 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
 
   // 2026-11-19 00:03 UTC: GDELT sent headers, then the body stalled until the
   // 30 s request timeout aborted the read.
-  const stalledBody = async () => new Response(new ReadableStream({
+  const stalledBodyWithStatus = (status) => async () => new Response(new ReadableStream({
     start(controller) {
       controller.enqueue(new TextEncoder().encode('partial'));
       controller.error(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
     },
-  }), { status: 206 });
+  }), { status });
+  const stalledBody = stalledBodyWithStatus(206);
 
   it('tags a body GDELT stopped sending as an outage the seeder may ride out', async () => {
     await assert.rejects(fetchGdeltBulkFiles({ fetchImpl: stalledBody }),
@@ -1756,7 +1775,10 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
     }), (error) => error.preservableFetchFailure !== true && /no newer GKG or export snapshot/.test(error.message));
   });
 
-  async function runUnreachableTick(lastGoodAgeMin, fetchImpl = connectTimeout, fetchArgs = {}) {
+  async function runUnreachableTick(lastGoodAgeMin, fetchImpl = connectTimeout, fetchArgs = {}, {
+    fetcher = () => fetchGdeltBulkFiles({ fetchImpl, ...fetchArgs }),
+    snapshotResponse = null,
+  } = {}) {
     const { runSeed } = await import('../scripts/_seed-utils.mjs');
     const { withSeedLockFence } = await import('./helpers/seed-lock-fence.mjs');
     const originalFetch = globalThis.fetch;
@@ -1775,13 +1797,18 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
         const fetchedAt = Date.now() - lastGoodAgeMin * 60_000;
         return new Response(JSON.stringify({ result: JSON.stringify({ fetchedAt, recordCount: 60 }) }), { status: 200 });
       }
+      if (snapshotResponse && String(url).includes(`/get/${encodeURIComponent(GDELT_BULK_STATE_KEY)}`)) {
+        return snapshotResponse();
+      }
+      if (snapshotResponse && String(url).includes('/get/')) {
+        return new Response(JSON.stringify({ result: null }), { status: 200 });
+      }
       return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
     });
     process.exit = (code) => { throw Object.assign(new Error('__test_exit__'), { exitCode: code }); };
     console.log = (...args) => logs.push(args.join(' '));
     try {
-      await runSeed('intelligence', 'gdelt-intel', GDELT_INTEL_KEY,
-        () => fetchGdeltBulkFiles({ fetchImpl, ...fetchArgs }), RUN_SEED_OPTS);
+      await runSeed('intelligence', 'gdelt-intel', GDELT_INTEL_KEY, fetcher, RUN_SEED_OPTS);
       return { exitCode: null, logs };
     } catch (error) {
       if (error.message !== '__test_exit__') throw error;
@@ -1834,4 +1861,44 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
     assert.equal(exitCode, 75);
     assert.ok(logs.some((line) => line.includes('=== Failed gracefully')));
   });
+
+  // 2026-12-16 13:02 UTC (and 2026-12-11 01:01): Upstash answered 200, then the
+  // ~3.7 MB state body stalled past the 30 s read timeout on all four attempts.
+  const runSnapshotTick = (lastGoodAgeMin, snapshotResponse) => runUnreachableTick(
+    lastGoodAgeMin, undefined, undefined, {
+      fetcher: () => fetchMaterializedGdelt({
+        _fetchFiles: async () => assert.fail('a failed state read must stop the tick before any download'),
+      }),
+      snapshotResponse,
+    });
+
+  for (const [name, snapshotResponse] of [
+    ['stalls mid-body', stalledBodyWithStatus(200)],
+    ['is cut off mid-body', async () => new Response(new ReadableStream({
+      start(controller) { controller.error(new TypeError('terminated')); },
+    }), { status: 200 })],
+    ['never connects', connectTimeout],
+  ]) {
+    it(`exits 0 when the Redis state read ${name} and the last good publish is one tick old`, async () => {
+      const { exitCode, logs } = await runSnapshotTick(17, snapshotResponse);
+      assert.equal(exitCode, 0, 'one slow Redis read must not crash the deployment');
+      assert.ok(logs.some((line) => line.includes('=== Refresh failed; last-good retained')));
+    });
+  }
+
+  it('still exits 75 when Redis state reads have stalled past maxStaleMin', async () => {
+    const { exitCode } = await runSnapshotTick(RUN_SEED_OPTS.maxStaleMin + 5, stalledBodyWithStatus(200));
+    assert.equal(exitCode, 75);
+  });
+
+  for (const [name, snapshotResponse] of [
+    ['is rejected as unauthorized', async () => new Response('{"error":"WRONGPASS"}', { status: 401 })],
+    ['holds malformed stored JSON', async () => new Response(JSON.stringify({ result: '{"cursor":' }), { status: 200 })],
+    ['answers with a body that is not JSON', async () => new Response('<html>', { status: 200 })],
+  ]) {
+    it(`keeps alarming when the Redis state read ${name}`, async () => {
+      const { exitCode } = await runSnapshotTick(17, snapshotResponse);
+      assert.equal(exitCode, 75);
+    });
+  }
 });

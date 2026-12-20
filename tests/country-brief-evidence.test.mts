@@ -215,9 +215,9 @@ const EXPECTED_IRAN: CountryBriefEvidenceItem[] = [
   {
     id: 'E3',
     kind: 'sanctions',
-    label: 'US OFAC and Canada SEMA designations',
+    label: 'US OFAC, Canada SEMA, EU, UK and UN designations',
     value: '1,234',
-    factText: 'Iran is linked to 1,234 US OFAC and Canada SEMA sanctions designations, as of Sep 21, 2026.',
+    factText: 'Iran is linked to 1,234 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists in the count published Sep 21, 2026.',
     asOf: new Date(NOW - 3 * HOUR).toISOString(),
   },
   {
@@ -426,11 +426,14 @@ describe('buildCountryBriefEvidence (U2)', () => {
     assert.ok(!serialized.includes('13.4'));
   });
 
-  it('the sanctions label names both OFAC and SEMA', async (t) => {
+  it('the sanctions label names every counted authority and dates the published count', async (t) => {
     const [sanctions] = byKind(await build(t, fullFixtures()), 'sanctions');
-    assert.match(sanctions!.label, /OFAC/);
-    assert.match(sanctions!.label, /SEMA/);
-    assert.match(sanctions!.factText, /US OFAC and Canada SEMA/);
+    for (const authority of ['US OFAC', 'Canada SEMA', 'EU', 'UK', 'UN']) {
+      assert.ok(sanctions!.label.includes(authority), `label names ${authority}: ${sanctions!.label}`);
+      assert.ok(sanctions!.factText.includes(authority), `fact text names ${authority}: ${sanctions!.factText}`);
+    }
+    assert.match(sanctions!.factText, /in the count published Sep 21, 2026\./);
+    assert.doesNotMatch(sanctions!.factText, /as of Sep 21, 2026/);
   });
 
   it('every fact text contains the country display name', async (t) => {

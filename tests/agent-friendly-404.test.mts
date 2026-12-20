@@ -18,6 +18,7 @@ import {
   suggestNotFoundSection,
 } from '../src/config/agent-not-found.ts';
 import { CONTENT_CORPUS_PREFIXES } from '../scripts/discover-content-corpus-pages.mjs';
+import { FIRST_TOUCH_SCRIPT_TAG } from '../scripts/first-touch-script.mjs';
 import { indexableLandingPassthroughPrefixes } from '../shared/indexable-landing-locales.ts';
 
 const vercelConfig = JSON.parse(
@@ -143,9 +144,12 @@ describe('agent-friendly 404s (orank agent-friendly-404)', () => {
   });
 
   it('does not intercept known product routes or mutating methods', () => {
-    for (const path of ['/', '/dashboard', '/stocks/AAPL', '/story', '/pro', '/docs/mcp', '/countries/united-states', ...indexableLandingPassthroughPrefixes()]) {
+    for (const path of ['/', '/stocks/AAPL', '/story', '/pro', '/docs/mcp', '/countries/united-states', ...indexableLandingPassthroughPrefixes()]) {
       assert.equal(call(path, { accept: '*/*' }), undefined, `${path} must keep its vercel.json route`);
     }
+    const dashboard = call('/dashboard', { accept: '*/*' });
+    assert.ok(dashboard instanceof Response);
+    assert.match(dashboard.headers.get('x-middleware-rewrite') ?? '', /\/api\/dashboard-shell$/);
     assert.equal(call('/some-path-that-does-not-exist', { method: 'POST', accept: '*/*' }), undefined);
   });
 
@@ -268,12 +272,17 @@ describe('human 404 guides a lost reader to a real page', () => {
     }
   });
 
-  it('omits the suggestion when nothing is close, and never ships a script', () => {
+  it('omits the suggestion when nothing is close', () => {
     const body = buildHumanNotFoundHtml("/'to");
     assert.doesNotMatch(body, /Go to /);
     assert.doesNotMatch(buildHumanNotFoundHtml(), /Go to /);
-    assert.doesNotMatch(body, /<script\b/i);
     assert.match(body, /<meta name="robots" content="noindex">/);
+  });
+
+  it('runs only the first-touch script, so a visit that opens on a dead link keeps its source', () => {
+    for (const html of [buildHumanNotFoundHtml(), buildHumanNotFoundHtml('/countri/iran')]) {
+      assert.deepEqual(html.match(/<script\b[^>]*>[^<]*<\/script>/gi), [FIRST_TOUCH_SCRIPT_TAG]);
+    }
   });
 
   it('links every section to its final URL, never through a redirect', () => {

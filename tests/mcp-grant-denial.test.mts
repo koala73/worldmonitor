@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import {
   classifyGrantDenial,
   grantClientDisplay,
+  grantArrivalOpensSignUp,
   describeGrantDelay,
   grantErrorMessage,
   grantErrorTitle,
@@ -463,5 +464,18 @@ describe('grantClientDisplay', () => {
       grantClientDisplay({ client_name: 'x', redirect_host: 'y', client_host: '' }),
       { clientIdHost: null },
     );
+  });
+});
+
+describe('grantArrivalOpensSignUp — OpenID Connect prompt=create', () => {
+  it('opens sign-up when /oauth/authorize forwarded prompt=create', () => {
+    assert.equal(grantArrivalOpensSignUp('?nonce=n1&prompt=create'), true);
+    assert.equal(grantArrivalOpensSignUp('?nonce=n1&surface=chatgpt&prompt=create'), true);
+  });
+
+  it('opens sign-in otherwise', () => {
+    assert.equal(grantArrivalOpensSignUp('?nonce=n1'), false);
+    assert.equal(grantArrivalOpensSignUp('?nonce=n1&prompt=login'), false);
+    assert.equal(grantArrivalOpensSignUp(''), false);
   });
 });

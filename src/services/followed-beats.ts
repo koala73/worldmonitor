@@ -79,6 +79,11 @@ function dispatchBeatsChanged(beats: BeatId[]): void {
   }
 }
 
+/** Another account can be signed in by the time a save returns; its UI must not take this list. */
+function dispatchBeatsChangedFor(userId: string, beats: BeatId[]): void {
+  if (getCurrentClerkUser()?.id === userId) dispatchBeatsChanged(beats);
+}
+
 export function getAnonymousFollowedBeats(): BeatId[] {
   return parseStoredBeats(safeStorageGet(FOLLOWED_BEATS_STORAGE_KEY));
 }
@@ -155,7 +160,7 @@ export async function addBeat(rawBeat: string): Promise<FollowBeatResult> {
     if (!res.ok) {
       return { ok: false, reason: 'FREE_CAP', currentCount: res.currentCount, limit: res.limit };
     }
-    dispatchBeatsChanged(res.beats);
+    dispatchBeatsChangedFor(user.id, res.beats);
     return { ok: true, beats: res.beats, count: res.count };
   } catch (err) {
     const parsed = extractConvexErrorKind(err);
@@ -195,7 +200,7 @@ export async function removeBeat(rawBeat: string): Promise<FollowBeatResult> {
     const bound = await boundConvexClient(user.id);
     if (!bound) return { ok: false, reason: 'UNAVAILABLE' };
     const res = await bound.client.mutation(bound.api.followedBeats.removeBeat, { beat: beatId });
-    dispatchBeatsChanged(res.beats);
+    dispatchBeatsChangedFor(user.id, res.beats);
     return { ok: true, beats: res.beats, count: res.count };
   } catch (err) {
     console.warn('[followed-beats] removeBeat failed', err);

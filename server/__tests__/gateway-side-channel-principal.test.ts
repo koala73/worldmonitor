@@ -189,6 +189,6 @@ describe("gateway side channels for an authenticated caller", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Retry-After")).toBe("5");
     const finalCommand = runRedisPipeline.mock.calls[2]![0][0];
-    expect(finalCommand[0]).toBe("DEL");
+    expect(finalCommand[0]).toBe("EVAL");
   });
 });

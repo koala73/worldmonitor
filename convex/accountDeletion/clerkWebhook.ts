@@ -1,3 +1,4 @@
+import { parseSignupIntent } from "../../shared/signup-intent";
 import { httpAction } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { requireEnv } from "../lib/env";
@@ -94,6 +95,9 @@ export const clerkWebhookHandler = httpAction(async (ctx, request) => {
       lastSignInAt: readOptionalFiniteMs(data?.last_sign_in_at),
       eventTimestampMs,
       eventType: type,
+      signupIntent: type === "user.created"
+        ? parseSignupIntent(data?.unsafe_metadata?.wmSignupIntent)
+        : undefined,
     });
     return new Response("OK", { status: 200 });
   }

@@ -532,12 +532,27 @@ function sameParties(a, b) {
 }
 
 export function cosineSimilarity(a, b) {
+  return scorePair(a, b, -Infinity);
+}
+
+// Only clustering needs a threshold decision. Public callers need the exact
+// score, even for pairs well below the threshold.
+function scorePair(a, b, threshold) {
   if (!a || !b) return 0;
   // Exact lexical features prevent hash collisions and salt changes from
   // changing identity. External embedding providers keep dense cosine.
-  const score = a.f && b.f
-    ? Math.min(featureDot(a.f.u, b.f.u), featureDot(a.f.b, b.f.b))
-    : Math.min(dot(a.u, b.u), dot(a.b, b.b));
+  let score;
+  if (a.f && b.f) {
+    const uniform = featureDot(a.f.u, b.f.u);
+    // The minimum cannot exceed the uniform score. Skip the boosted scan
+    // only below both the requested threshold and the same-parties floor.
+    // Containment can still rescue a pair at any score, so keep checking it.
+    score = uniform < threshold && uniform < SAME_PARTIES_SCORE_FLOOR
+      ? uniform
+      : Math.min(uniform, featureDot(a.f.b, b.f.b));
+  } else {
+    score = Math.min(dot(a.u, b.u), dot(a.b, b.b));
+  }
   // Rescue only applies to lexical vectors carrying token sets — a
   // semantic provider's vectors skip it (semantic cosine already
   // handles truncation).
@@ -604,13 +619,40 @@ const MAX_CANDIDATE_BUCKET = 250;
  *   smallest member index; members ascending
  */
 export function clusterTexts(texts, opts = {}) {
+  const steps = clusterSteps(texts, opts);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+// A full digest can occupy the worker for seconds. Give other requests'
+// fetch timers a turn during vectorization and scoring. Keep one index and
+// union-find across batches so titles can still match across any boundary.
+export async function clusterTextsAsync(texts, opts = {}) {
+  const steps = clusterSteps(texts, opts);
+  let step = steps.next();
+  while (!step.done) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    step = steps.next();
+  }
+  return step.value;
+}
+
+const CLUSTER_BATCH_SIZE = 256;
+
+function* clusterSteps(texts, opts) {
   const threshold = typeof opts.threshold === 'number' ? opts.threshold : STORY_SIMILARITY_THRESHOLD;
   // Lexical pairs use exact feature maps in cosineSimilarity. Skipping both
   // unused projections saves 8 KiB per headline across a full digest.
-  const vectors = activeVectorizer === lexicalStoryVector
-    ? texts.map((t) => lexicalStoryVector(t, false))
-    : texts.map((t) => storyVector(t));
-  const tokenViews = texts.map((t) => candidateTokenSets(t));
+  const vectorize = activeVectorizer;
+  const vectors = [];
+  const tokenViews = [];
+  for (let i = 0; i < texts.length; i++) {
+    if (i > 0 && i % CLUSTER_BATCH_SIZE === 0) yield;
+    const text = texts[i];
+    vectors.push(vectorize === lexicalStoryVector ? lexicalStoryVector(text, false) : vectorize(text));
+    tokenViews.push(candidateTokenSets(text));
+  }
   const tokenSets = tokenViews.map(({ primary, fallback }) => primary.size ? primary : fallback);
   const needsFallback = tokenViews.some(({ primary }) => primary.size === 0);
 
@@ -670,6 +712,7 @@ export function clusterTexts(texts, opts = {}) {
   }
 
   for (let i = 0; i < texts.length; i++) {
+    if (i > 0 && i % CLUSTER_BATCH_SIZE === 0) yield;
     if (!vectors[i]) continue;
     const candidates = new Set();
     for (const token of tokenSets[i]) {
@@ -690,7 +733,7 @@ export function clusterTexts(texts, opts = {}) {
     }
     for (const j of candidates) {
       if (find(i) === find(j)) continue;
-      if (cosineSimilarity(vectors[i], vectors[j]) >= threshold) union(i, j);
+      if (scorePair(vectors[i], vectors[j], threshold) >= threshold) union(i, j);
     }
   }
 

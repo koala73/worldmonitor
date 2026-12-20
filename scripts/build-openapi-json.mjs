@@ -346,6 +346,9 @@ export const SCANNER_BUNDLE_EXCLUDED_OPERATIONS = Object.freeze({
   '/api/investigations/v1/vote-investigation': 'Budget: account-private War Room Signal-vs-Slop vote mutation would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
   '/api/investigations/v1/pin-investigation': 'Budget: account-private War Room workspace pin mutation would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
   '/api/investigations/v1/get-investigation-user-state': 'Budget: account-private War Room bootstrap user state read would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/incidents/v1/list-incidents': 'Budget: unified public safety incidents RPC (#12538) would push the scanner bundle 23,240 bytes over its 950 KB cap. Served and fully documented in the IncidentsService spec and YAML bundle.',
+  '/api/incidents/v1/list-incident-changes': 'Budget: resumable public safety incident change stream (#12538) would push the scanner bundle over its 950 KB cap. Served and fully documented in the IncidentsService spec and YAML bundle.',
+  '/api/incidents/v1/get-incident-coverage': 'Budget: country and incident-class source coverage breakdown (#12538) would push the scanner bundle over its 950 KB cap. Served and fully documented in the IncidentsService spec and YAML bundle.',
 });
 
 /**

@@ -204,7 +204,9 @@ for (const status of [401, 403]) {
       : brief.getByRole('link', { name: 'Upgrade to Pro', exact: true });
     await expect(action).toBeVisible();
     if (status === 403) await expect(action).toHaveAttribute('href', '/pro#pricing');
-    await expect(brief.locator('.cdp-summary-only.cdp-assessment-text')).toBeVisible();
+    // The controlled country has no findings, and a missing input is not one.
+    await expect(brief.locator('.cdp-assessment-text')).toHaveCount(0);
+    await expect(brief).not.toContainText('observations unavailable');
     await expect(brief).not.toContainText('Fallback');
     await expect(brief.getByText('Read the full brief and sources', { exact: false })).toHaveCount(0);
     await evidenceScreenshot(brief, { path: testInfo.outputPath(`ai-brief-access-${status}.png`) });
@@ -214,6 +216,46 @@ for (const status of [401, 403]) {
     await expect(action).toBeVisible();
   });
 }
+
+test('a signed-out visitor sees Congo headlines before any sign-in prompt', async ({ page, countryBrief }, testInfo) => {
+  countryBrief.temporalCount = 1;
+  await page.route('**/api/intelligence/v1/get-country-intel-brief?*', route => route.fulfill({
+    status: 401, json: { error: 'Authentication required' },
+  }));
+  const queries: string[] = [];
+  await page.route('**/api/rss-proxy?*', route => {
+    const feed = new URL(new URL(route.request().url()).searchParams.get('url')!);
+    const query = feed.searchParams.get('q') ?? '';
+    if (feed.hostname !== 'news.google.com') return route.fulfill({ status: 503, body: '' });
+    queries.push(query);
+    const item = (title: string, hours: number) => `<item><title>${title}</title><link>https://example.com/${encodeURIComponent(title)}</link>`
+      + `<pubDate>${new Date(Date.now() - hours * 3_600_000).toUTCString()}</pubDate></item>`;
+    return route.fulfill({ contentType: 'application/rss+xml', body: `<?xml version="1.0"?><rss version="2.0"><channel><title>q</title>${[
+      item('QA: WHO chief visits Ebola-hit DRC as violence hinders response - Reuters', 3),
+      item('QA: DR Congo and M23 rebels resume talks - BBC News', 9),
+      item('QA: China buys cobalt stake from DR Congo - Reuters', 12),
+    ].join('')}</channel></rss>` });
+  });
+  await page.goto('/dashboard?country=CD');
+  const brief = page.locator('#cdp-section-assessment');
+  const headlines = brief.locator('.cdp-brief-headline');
+  await expect(headlines).toHaveText([/DR Congo and M23 rebels resume talks|WHO chief visits Ebola-hit DRC/, /DR Congo and M23 rebels resume talks|WHO chief visits Ebola-hit DRC/]);
+  expect(queries).toContain('("democratic republic of the congo" OR "democratic republic of congo" OR "dr congo" OR "drc" OR "congo kinshasa") when:7d');
+  const signIn = brief.getByRole('button', { name: 'Sign In', exact: true });
+  await expect(signIn).toHaveCount(1);
+  await expect(brief).not.toContainText('not attributed to this country');
+  for (const [name, width, height] of [['desktop', 1280, 800], ['mobile', 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    const firstPrompt = page.locator('#country-deep-dive-panel').getByRole('button', { name: 'Sign In', exact: true }).first();
+    const [lastHeadline, prompt] = await Promise.all([headlines.last().boundingBox(), firstPrompt.boundingBox()]);
+    if (name === 'mobile') expect(lastHeadline!.y + lastHeadline!.height).toBeLessThanOrEqual(prompt!.y);
+    const own = await signIn.boundingBox();
+    expect(lastHeadline!.y + lastHeadline!.height).toBeLessThanOrEqual(own!.y);
+    expect(await brief.evaluate(card => card.scrollWidth <= card.clientWidth + 1)).toBe(true);
+    await page.locator('#country-deep-dive-panel .cdp-country-name').scrollIntoViewIfNeeded();
+    await evidenceScreenshot(page, { path: testInfo.outputPath(`congo-signed-out-${name}.png`) }, { testInfo, name: `congo-signed-out-${name}` });
+  }
+});
 
 async function expectCountry(page: Page) {
   const panel = page.locator('#country-deep-dive-panel');

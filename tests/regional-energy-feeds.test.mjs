@@ -2,13 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { X509Certificate } from 'node:crypto';
-import { rootCertificates } from 'node:tls';
+import tls, { rootCertificates } from 'node:tls';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
-import { orderRegionalEnergySections, REGIONAL_ENERGY_LEAD_GROUP_SIZE } from '../scripts/_regional-energy-order.mjs';
+import { regionalEnergyBackoff, orderRegionalEnergySections, REGIONAL_ENERGY_LEAD_GROUP_SIZE } from '../scripts/_regional-energy-order.mjs';
 import { claimBundleTurn, acknowledgeBundleTurn } from '../scripts/_bundle-turn.mjs';
 import { extractBundleSections } from './helpers/bundle-section-parser.mjs';
 import { sectionWorstCaseMs, BUNDLE_PREFLIGHT_HEADROOM_MS } from '../scripts/_bundle-runner.mjs';
@@ -28,7 +28,7 @@ const json = name => JSON.parse(fixture(name));
 const point = (rows, metric) => rows.find(r => r.metric === metric);
 const BATCH_2 = new Set(['evn', 'korem', 'coes', 'iccc', 'fccc', 'mem']);
 const BATCH_3 = new Set(['qatarenergy', 'erb', 'npa', 'sonabhy', 'zera', 'doe', 'anptl', 'creg', 'ursea', 'ems', 'nosbih', 'mepso']);
-const OWNER_ISSUE = { fuelwatch: 10838, oil111: 10113, osinergmin: 11559, eppo: 12061 };
+const OWNER_ISSUE = { fuelwatch: 10838, oil111: 10113, osinergmin: 11559, eppo: 12061, anre: 12569 };
 // Parked feeds keep their parser and tests but have no bundle section or health entry.
 const liveFeeds = feeds.filter(feed => !feed.parkedIssue);
 const parkedFeeds = feeds.filter(feed => feed.parkedIssue);
@@ -181,6 +181,19 @@ describe('regional energy source observations', () => {
     assert.ok(rows.some(r => r.metric === 'exchange.net' && r.value < 0));
   });
 
+  it('skips blank ONS cells and keeps the other measurements for that hour', () => {
+    const header = 'id_subsistema;nom_subsistema;din_instante;val_gerhidraulica;val_gertermica;val_gereolica;val_gersolar;val_carga;val_intercambio';
+    const row = (hour, thermal) => `SIN;SISTEMA INTERLIGADO NACIONAL;2026-12-11 ${hour}:00:00;60000.5;${thermal};17000.25;0.0;83000.75;-1.5`;
+    const points = parseOns([header, row('00', ''), row('01', '  '), row('02', '9000.5')].join('\n'));
+    assert.deepEqual(points.filter(p => p.metric === 'generation.thermal').map(p => [p.period, p.value]), [['2026-12-11T05:00:00.000Z', 9000.5]]);
+    assert.equal(points.filter(p => p.metric === 'demand').length, 3);
+    assert.equal(points.filter(p => p.metric === 'generation.solar' && p.value === 0).length, 3);
+    assert.throws(() => parseOns([header, row('00', 'n/d')].join('\n')), /Invalid energy measurement/);
+    // A series with no value anywhere fails the run, so the last good snapshot stays published.
+    assert.throws(() => parseOns([header, row('00', ''), row('01', '')].join('\n')), /generation\.thermal/);
+    assert.throws(() => parseOns([header, 'SIN;SISTEMA INTERLIGADO NACIONAL;2026-12-11 00:00:00;;;;;;'].join('\n')));
+  });
+
   it('reads ANP monthly trade in cubic metres without mixing products or USD revenue', () => {
     const rows = parseAnpTrade(fixture('anpTradeCsv.csv'));
     assert.ok(rows.some(r => r.metric === 'fuel.imports' && r.value === 1397657.37 && r.period === '2026-05'));
@@ -287,8 +300,20 @@ describe('source discovery and publication boundary', () => {
     }
   });
 
-  it('pins Bangladesh intermediates and verifies issuer signatures against standard roots', () => {
+  it('routes the default NOS BiH fetch through TLS with the missing intermediate', async t => {
+    const stop = new Error('stop before opening a socket');
+    const connect = t.mock.method(tls, 'connect', () => { throw stop; });
+    await assert.rejects(fetchRegionalEnergyFeed('nosbih'), error => error.cause === stop);
+    const [options] = connect.mock.calls[0].arguments;
+    assert.equal(options.servername, 'www.nosbih.ba');
+    assert.notEqual(options.rejectUnauthorized, false);
+    const issuer = readFileSync(new URL('../scripts/data/regional-energy/nosbih-issuer.pem', import.meta.url), 'utf8');
+    assert.ok(options.ca?.includes(issuer));
+  });
+
+  it('pins regional energy intermediates and verifies issuer signatures against standard roots', () => {
     const fingerprints = {
+      nosbih: 'BF:BC:39:E9:FA:2B:84:C9:A9:23:37:E2:34:4E:E2:38:1D:8D:3D:3A:E8:EA:75:EF:4E:48:E5:80:7E:D8:0C:69',
       pgcb: '58:F0:F7:56:75:8E:93:FB:0B:6B:17:A3:6A:38:50:47:5D:68:BC:0D:6C:99:CB:E2:2A:1B:18:35:1C:89:FF:1F',
       petrobangla: '8C:54:C3:34:B6:6B:A4:E4:26:77:2A:F4:A3:F9:13:6C:19:A1:AE:C7:29:FD:B2:8C:53:5C:07:A5:A4:EF:22:E0',
     };
@@ -464,5 +489,45 @@ describe('ANP workbook bounds', () => {
     // The sheet has no ANP header, so a bounded read ends in that parser error.
     assert.equal(child.status, 0, child.stderr.slice(-400));
     assert.match(child.stderr, /Missing ANP price header/);
+  });
+});
+
+describe('regional energy failure backoff', () => {
+  const minute = 60_000;
+  const now = Date.UTC(2026, 11, 15);
+  const fetchedAt = now - 20 * 60 * minute;
+  const seed = { fetchedAt, newestItemAt: fetchedAt, state: 'OK', recordCount: 1, sourceVersion: 'regional-energy-anp-v1' };
+  const point = { metric: 'fuel.retail_price', area: 'BR', unit: 'BRL', period: new Date(fetchedAt).toISOString() };
+  const data = { sourceId: 'anp', fetchedAt: point.period, observations: [point] };
+  const failure = { at: now + minute, snapshotFetchedAt: fetchedAt, status: 'GRACEFUL_FAIL', build: 'a', sourceVersion: seed.sourceVersion, consecutiveFailures: 9 };
+  const retry = (overrides = {}) => regionalEnergyBackoff({ seed, data, failure, build: 'a', now: now + 15 * minute, ...overrides });
+
+  it('counts failed bundle runs and resumes on the scheduled tick even after a slow child', () => {
+    const attempts = [];
+    let previous;
+    for (let min = 0; min < 1440; min += 15) {
+      const tick = now + min * minute;
+      const result = retry({ failure: previous, now: tick });
+      if (result?.until > tick) continue;
+      attempts.push(min);
+      previous = { ...failure, at: tick + 9 * minute, consecutiveFailures: (result?.count ?? 0) + 1 };
+    }
+    assert.deepEqual(attempts, [0, 15, 30, 45, 105, 165, 225, 285, 345, 525, 705, 885, 1065, 1245, 1425]);
+  });
+
+  it('reserves a tick before transport, content or individual series expires', () => {
+    const deadline = now + 60 * minute;
+    const older = { ...point, period: new Date(deadline - 21 * 86400000).toISOString() };
+    assert.equal(retry({ data: { ...data, observations: [older, { ...point, area: 'SP' }] } }).until, deadline - 15 * minute);
+    assert.equal(retry({ data: { ...data, observations: [older, point] } }).until, now + 180 * minute);
+    assert.equal(retry({ seed: { ...seed, newestItemAt: deadline - 120 * 86400000 } }).until, deadline - 15 * minute);
+    assert.equal(retry({ data: { ...data, fetchedAt: new Date(deadline - 3 * 86400000).toISOString() } }).until, deadline - 15 * minute);
+  });
+
+  it('ignores stale failure history, incomplete metadata and hourly sources', () => {
+    for (const change of [{ build: 'b' }, { failure: null }, { failure: { ...failure, sourceVersion: 'old' } },
+      { failure: { ...failure, at: fetchedAt - 1 } }, { seed: { ...seed, newestItemAt: null } },
+      { data: { ...data, observations: [{ ...point, period: 'bad' }] } },
+      { data: { ...data, sourceId: 'ems' } }]) assert.equal(retry(change), null);
   });
 });

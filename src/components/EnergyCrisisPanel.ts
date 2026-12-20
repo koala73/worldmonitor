@@ -5,6 +5,7 @@ import { ensureHydrated } from '@/services/bootstrap';
 import type { GetEnergyCrisisPoliciesResponse, EnergyCrisisPolicy } from '@/generated/client/worldmonitor/economic/v1/service_client';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { EconomicServiceClient } from '@/services/generated-rpc-clients';
+import { getLocale } from '@/services/i18n';
 
 type PolicyData = GetEnergyCrisisPoliciesResponse;
 
@@ -170,7 +171,7 @@ export class EnergyCrisisPanel extends Panel {
 
     const sourceUrl = this.data.sourceUrl || 'https://www.iea.org/data-and-statistics/data-tools/2026-energy-crisis-policy-response-tracker';
     const footer = [
-      this.data.updatedAt ? `Updated ${new Date(this.data.updatedAt).toLocaleDateString(undefined, { timeZone: 'UTC' })}` : '',
+      this.data.updatedAt ? `Updated ${new Date(this.data.updatedAt).toLocaleDateString(getLocale(), { timeZone: 'UTC' })}` : '',
       'Source: IEA',
     ].filter(Boolean).join(' · ');
 

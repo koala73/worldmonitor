@@ -292,6 +292,19 @@ const SLOW_SIZED_ON_DEMAND_KEY_NAMES = new Set([
  */
 export const PUBLIC_WEATHER_BOOTSTRAP_KEY = 'weatherAlerts';
 
+/**
+ * The slow-tier UCDP dashboard projection key that ALSO has its own
+ * credential-less public URL, `?keys=ucdpEvents&public=1` (#12508).
+ *
+ * `ucdpEvents` stays in the slow tier so initial boot and the published CLI
+ * receive it in `?tier=slow&public=1`. Giving it a single-key public URL lets
+ * dashboard refreshes re-read the compact projection (`conflict:ucdp-events-bootstrap:v1`)
+ * behind the 2h slow CDN shield after `getHydratedData('ucdpEvents')` drains,
+ * instead of falling back to the uncached 1.5 MB `list-ucdp-events` RPC every
+ * 15 minutes when the `ucdpEvents` map layer is off.
+ */
+export const PUBLIC_UCDP_BOOTSTRAP_KEY = 'ucdpEvents';
+
 function tierForKey(name) {
   if (FAST_KEY_NAMES.has(name)) return 'fast';
   if (SLOW_KEY_NAMES.has(name)) return 'slow';

@@ -11,6 +11,7 @@ import {
   TORONTO_SAFETY_SEMANTICS,
   torontoSafetySourceById,
 } from '../../shared/toronto-safety.js';
+import { getLocale } from '@/services/i18n';
 
 const OCCURRENCES = TORONTO_SAFETY_SEMANTICS.reportedOccurrence as TorontoSafetyDataset;
 const AGGREGATES = TORONTO_SAFETY_SEMANTICS.annualAggregate as TorontoSafetyDataset;
@@ -109,7 +110,7 @@ export class TorontoSafetyPanel extends Panel {
   }
 
   private occurrenceRow(row: TorontoReportedOccurrence): HTMLElement {
-    const date = row.reportDate ? new Date(row.reportDate).toLocaleDateString() : 'Unknown date';
+    const date = row.reportDate ? new Date(row.reportDate).toLocaleDateString(getLocale()) : 'Unknown date';
     return h('div', { className: 'intel-item' },
       h('div', { className: 'intel-item-title' }, row.offence || 'Reported occurrence'),
       h('div', { className: 'intel-item-meta' }, `${date} · ${row.division || 'Unknown division'} · ${row.neighbourhood || 'Unknown neighbourhood'}`),
@@ -124,7 +125,7 @@ export class TorontoSafetyPanel extends Panel {
       ? `Original ${original} · Final ${final}`
       : final || original || 'Unknown division';
     return h('div', { className: 'intel-item' },
-      h('div', { className: 'intel-item-title' }, `${row.eventCount.toLocaleString()} ${calls} attended`),
+      h('div', { className: 'intel-item-title' }, `${row.eventCount.toLocaleString(getLocale())} ${calls} attended`),
       h('div', { className: 'intel-item-meta' }, `${row.eventYear || 'Unknown year'} · ${division}`),
       h('div', { className: 'intel-item-summary' }, `${row.neighbourhood || 'Unknown neighbourhood'} · Annual aggregate, not an incident point`),
     );

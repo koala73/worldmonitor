@@ -97,6 +97,12 @@ describe('seeded correlation card text', () => {
     assert.equal(frSignal.lon, 2.35);
   });
 
+  it('labels an earthquake signal with the agency that reported it', () => {
+    const quake = { magnitude: 5, place: 'Southern Greece', occurredAt: now - 60_000, location: { latitude: 36, longitude: 23 } };
+    const signals = collectDisasterSignals([quake, { ...quake, source: 'emsc' }], [], []);
+    assert.deepEqual(signals.map(s => s.source), ['usgs', 'emsc']);
+  });
+
   it('keeps disaster infra outages when only a GDELT unrest mention exists, while excluding recent verified conflict', () => {
     const signals = collectDisasterSignals(
       [],

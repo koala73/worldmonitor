@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
 // IODA country reachability: a second internet-outage source next to
-// Cloudflare Radar. For each watchlist country, fetch 28 days of IODA active
-// probing and BGP readings, score the newest readings against the 28-day
-// median, and publish one band per country (scripts/lib/ioda-connectivity.mjs).
+// Cloudflare Radar. For each watchlist country, fetch the last day of IODA
+// active probing and BGP readings, score the newest ones against the country's
+// 28-day median, and publish one band per country
+// (scripts/lib/ioda-connectivity.mjs). The medians barely move in a day, so
+// they are saved in Redis and refreshed daily.
 //
 // Railway service config (provisioned 2026-12-12, service 9e2f61e7-7bf9-4f7e-b110-df0635d7913f):
 //   - Service name: seed-ioda-connectivity
@@ -11,11 +13,9 @@
 //   - startCommand: node seed-ioda-connectivity.mjs
 //   - Cron schedule: "*/30 * * * *"
 //
-// Keyless. IODA's step at 28 days is 30 minutes, so a 30-minute cron reads
-// every new bin once. Country codes are batched comma-separated into one
-// request per datasource per chunk (2 requests for the 49-country watchlist)
-// and fetched sequentially with retries, stopping IODA_PUBLISH_RESERVE_MS
-// before runSeed's fetch deadline.
+// Keyless. Country codes are batched comma-separated and requests run one at a
+// time with retries: 2 for the readings, plus 6 more when the baselines are
+// due. The sweep stops IODA_PUBLISH_RESERVE_MS before runSeed's fetch deadline.
 
 import { pathToFileURL } from 'node:url';
 import {
@@ -29,12 +29,18 @@ import {
   httpRetryError,
   markPreservableFetchFailure,
   parseRetryAfterUncappedMs,
+  raceFetchDeadline,
+  readCanonicalValue,
   withRetry,
+  writeExtraKey,
 } from './_seed-utils.mjs';
 import {
   IODA_DATASOURCES,
   IODA_WATCHLIST,
+  READINGS_DAYS,
+  BASELINE_DAYS,
   buildCountryRecord,
+  computeBaseline,
   indexSeriesByCountry,
   pickSeries,
   rawSignalsBatchUrl,
@@ -42,24 +48,43 @@ import {
 } from './lib/ioda-connectivity.mjs';
 
 export const IODA_CONNECTIVITY_KEY = 'infra:ioda-connectivity:v1';
+/**
+ * Saved 28-day medians, `{ [datasource]: { [code]: { baseline, points, at, dueAt } } }`.
+ * Seeder state, not a dataset: if refreshes keep failing, entries expire, the
+ * scores read unknown and the iodaConnectivity health check goes stale.
+ */
+export const IODA_BASELINE_KEY = 'infra:ioda-baseline:v1';
 export const IODA_ACTIVATION_KEY = 'seed-activated:infra:ioda-connectivity';
 // 6h: twelve 30-minute runs. Readers show the publish time, and a reading
 // older than six hours already scores as unknown inside the payload.
 const CACHE_TTL = 21_600;
+const HOUR_MS = 3_600_000;
+const CRON_INTERVAL_MS = HOUR_MS / 2;
+export const IODA_BASELINE_REFRESH_MS = 24 * HOUR_MS;
+/** After a refresh without usable history for a country, try again sooner. */
+export const IODA_BASELINE_RECHECK_MS = 2 * HOUR_MS;
+/** Past this age a saved baseline is not used, and the country reads unknown. */
+export const IODA_BASELINE_MAX_AGE_MS = 7 * 24 * HOUR_MS;
 export const IODA_LOCK_TTL_MS = 240_000;
 /**
- * Maximum countries per comma-separated IODA raw-signals request. Fits the
- * 49-country watchlist in one request per datasource (2 requests total instead
- * of 98), keeping load off Georgia Tech's nginx queue.
+ * Maximum countries per baseline request. IODA answers 400 "time range must not
+ * exceed 7 days when querying more than 20 entities" (enforced since
+ * 2026-12-16), and the baseline needs 28 days.
  */
-export const IODA_BATCH_SIZE = 50;
+export const IODA_BASELINE_BATCH_SIZE = 20;
+/** Maximum countries per readings request. One day is under the 7-day limit, so the whole watchlist fits. */
+export const IODA_READINGS_BATCH_SIZE = 50;
 /**
  * Per-batch request timeout. IODA's nginx queue has been observed taking
- * 50-56s before answering a 49-country batch (2-3s backend compute); 80s
- * clears that queue while letting 2 datasources x 2 attempts (320s + 2s
- * backoff) fit inside the 330s sweep budget.
+ * 50-56s before answering (2-3s backend compute). 80s clears that queue and
+ * still fits both readings requests x 2 attempts (320s + 2s backoff) inside the
+ * 330s sweep budget. A baseline refresh uses what is left and can wait a run.
  */
 export const IODA_REQUEST_TIMEOUT_MS = 80_000;
+/** How long to wait for the body of a failed response. It only feeds the log. */
+export const IODA_ERROR_BODY_TIMEOUT_MS = 2_000;
+/** The save is optional, so it must end well inside IODA_PUBLISH_RESERVE_MS. */
+export const IODA_SAVE_TIMEOUT_MS = 10_000;
 export const IODA_MAX_ATTEMPTS = 2;
 export const IODA_RETRY_DELAY_MS = 2_000;
 /**
@@ -91,8 +116,22 @@ export function sleepWithSignal(ms, signal) {
   });
 }
 
+/**
+ * IODA explains a rejected query in the body's `error`. Returns it as one
+ * escaped line, or '' when the body is not JSON or does not arrive in time.
+ */
+async function readErrorReason(resp, timeoutMs) {
+  const done = new AbortController();
+  try {
+    const body = await Promise.race([resp.json().catch(() => null), sleepWithSignal(timeoutMs, done.signal)]);
+    return body?.error ? JSON.stringify(body.error).slice(0, 200) : '';
+  } finally {
+    done.abort();
+  }
+}
+
 function chunkCountryCodes(watchlist, batchSize) {
-  const safeSize = Number.isFinite(batchSize) && batchSize >= 1 ? Math.floor(batchSize) : IODA_BATCH_SIZE;
+  const safeSize = Math.max(1, Math.floor(batchSize));
   const chunks = [];
   for (let i = 0; i < watchlist.length; i += safeSize) {
     chunks.push(watchlist.slice(i, i + safeSize).map(([code]) => code));
@@ -100,8 +139,8 @@ function chunkCountryCodes(watchlist, batchSize) {
   return chunks;
 }
 
-async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, signal, remainingBudgetMs) {
-  const resp = await fetchImpl(rawSignalsBatchUrl(countryCodes, datasource, nowMs), {
+async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, days, { nowMs, signal, remainingBudgetMs, errorBodyTimeoutMs }) {
+  const resp = await fetchImpl(rawSignalsBatchUrl(countryCodes, datasource, nowMs, days), {
     headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
     signal,
   });
@@ -115,7 +154,8 @@ async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, sign
       const uncappedRetryAfterMs = parseRetryAfterUncappedMs(getResponseHeader(resp?.headers, 'Retry-After'));
       if (uncappedRetryAfterMs != null) err.retryAfterMs = uncappedRetryAfterMs;
     }
-    err.message = `IODA ${datasource} (${countryCodes.length} countries): HTTP ${resp.status}`;
+    const reason = await readErrorReason(resp, errorBodyTimeoutMs);
+    err.message = `IODA ${datasource} (${countryCodes.length} countries): HTTP ${resp.status}${reason && `: ${reason}`}`;
     throw err;
   }
   const body = await resp.json();
@@ -135,25 +175,57 @@ async function fetchSeriesBatch(fetchImpl, countryCodes, datasource, nowMs, sign
   return byCode;
 }
 
+function isBaselineExpired(entry, nowMs) {
+  return !(nowMs - entry.at <= IODA_BASELINE_MAX_AGE_MS);
+}
+
+function isBaselineDue(entry, nowMs) {
+  return !entry || nowMs >= entry.dueAt;
+}
+
+/** Saved baselines for the current watchlist, without expired or malformed entries. */
+function usableBaselines(saved, watchlist, nowMs) {
+  return Object.fromEntries(IODA_DATASOURCES.map((datasource) => [
+    datasource,
+    Object.fromEntries(watchlist.flatMap(([code]) => {
+      const entry = saved?.[datasource]?.[code];
+      const valid = entry && (entry.baseline === null || Number.isFinite(entry.baseline))
+        && Number.isFinite(entry.dueAt) && !isBaselineExpired(entry, nowMs);
+      return valid ? [[code, entry]] : [];
+    })),
+  ]));
+}
+
 /**
- * Score every watchlist country using batched per-datasource requests. A failed
- * or materially incomplete batch reads as unknown for that datasource, never as
- * a carried-over normal, and is retried on a second pass after every batch has
- * had its first turn so one broken datasource cannot starve the other. Throws
- * when overall or per-datasource coverage falls below MIN_MEASURED_SHARE so
- * last-good dual-signal data is preserved instead of publishing a blind spot.
+ * Score every watchlist country's newest readings against its saved baseline.
+ *
+ * Readings come first because nothing can publish without them; baselines that
+ * are due follow. A failed baseline refresh keeps the saved one until it
+ * expires, and baselines that did refresh are saved even when the run falls
+ * short, so the next run has less to fetch.
+ *
+ * A failed or materially incomplete batch is retried after every other batch
+ * has had its first turn, so one broken datasource cannot starve the other.
+ * Throws when overall or per-datasource coverage falls below MIN_MEASURED_SHARE
+ * so last-good dual-signal data is preserved instead of publishing a blind spot.
  */
 export async function fetchIodaConnectivity({
   fetchImpl = (...args) => globalThis.fetch(...args),
   sleepImpl = sleepWithSignal,
+  loadBaselines = async () => null,
+  saveBaselines = async () => {},
   nowMs = Date.now(),
   watchlist = IODA_WATCHLIST,
-  batchSize = IODA_BATCH_SIZE,
+  readingsBatchSize = IODA_READINGS_BATCH_SIZE,
+  baselineBatchSize = IODA_BASELINE_BATCH_SIZE,
   requestTimeoutMs = IODA_REQUEST_TIMEOUT_MS,
+  errorBodyTimeoutMs = IODA_ERROR_BODY_TIMEOUT_MS,
   maxAttempts = IODA_MAX_ATTEMPTS,
   retryDelayMs = IODA_RETRY_DELAY_MS,
+  saveTimeoutMs = IODA_SAVE_TIMEOUT_MS,
   fetchDeadlineAtMs = Infinity,
 } = {}) {
+  const baselines = usableBaselines(await loadBaselines(), watchlist, nowMs);
   let failedRequests = 0;
   let skippedRequests = 0;
   const stopAtMs = fetchDeadlineAtMs - IODA_PUBLISH_RESERVE_MS;
@@ -161,33 +233,18 @@ export async function fetchIodaConnectivity({
   const budgetTimer = Number.isFinite(stopAtMs)
     ? setTimeout(() => budget.abort(new Error('IODA: run budget spent')), Math.max(0, stopAtMs - Date.now()))
     : null;
-
-  const scoresByCode = new Map(
-    watchlist.map(([code]) => [
-      code,
-      Object.fromEntries(IODA_DATASOURCES.map((ds) => [ds, { band: 'unknown', ratio: null, reason: 'fetch-failed' }])),
-    ]),
-  );
-
-  const chunks = chunkCountryCodes(watchlist, batchSize);
-  let pending = [];
-  for (const codes of chunks) {
-    for (const datasource of IODA_DATASOURCES) {
-      pending.push({ datasource, codes });
-    }
-  }
-
   const attempts = Number.isFinite(maxAttempts) && maxAttempts >= 1 ? Math.floor(maxAttempts) : 1;
-  let nextPassRetryAfterAtMs = 0;
-  try {
+
+  /** Run `tasks` in order, retrying failures in later passes. Returns the number that never succeeded. */
+  async function sweep(tasks, days, onSeries) {
+    let pending = tasks;
+    let unfinished = 0;
+    let nextPassRetryAfterAtMs = 0;
     for (let attempt = 1; attempt <= attempts && pending.length > 0; attempt += 1) {
       if (attempt > 1) {
         const now = Date.now();
-        if (budget.signal.aborted || now >= stopAtMs || nextPassRetryAfterAtMs >= stopAtMs) break;
-        const desiredDelayMs = Math.max(retryDelayMs, nextPassRetryAfterAtMs - now);
-        const waitMs = Number.isFinite(stopAtMs)
-          ? Math.min(desiredDelayMs, Math.max(0, stopAtMs - now))
-          : desiredDelayMs;
+        const waitMs = Math.max(retryDelayMs, nextPassRetryAfterAtMs - now);
+        if (budget.signal.aborted || now + waitMs >= stopAtMs) break;
         await sleepImpl(waitMs, budget.signal);
         if (budget.signal.aborted || Date.now() >= stopAtMs) break;
       }
@@ -198,19 +255,23 @@ export async function fetchIodaConnectivity({
         const task = pending[i];
         if (budget.signal.aborted || Date.now() >= stopAtMs) {
           if (attempt === 1) skippedRequests += pending.length - i;
+          nextPending.push(...pending.slice(i));
           break;
         }
         try {
-          const remainingBudgetMs = Number.isFinite(stopAtMs) ? Math.max(0, stopAtMs - Date.now()) : undefined;
-          const signal = AbortSignal.any([AbortSignal.timeout(requestTimeoutMs), budget.signal]);
-          const byCode = await fetchSeriesBatch(fetchImpl, task.codes, task.datasource, nowMs, signal, remainingBudgetMs);
-          for (const code of task.codes) {
-            scoresByCode.get(code)[task.datasource] = scoreSeries(byCode.get(code.toUpperCase()) ?? null, nowMs);
-          }
+          const byCode = await fetchSeriesBatch(fetchImpl, task.codes, task.datasource, days, {
+            nowMs,
+            signal: AbortSignal.any([AbortSignal.timeout(requestTimeoutMs), budget.signal]),
+            remainingBudgetMs: Number.isFinite(stopAtMs) ? Math.max(0, stopAtMs - Date.now()) : undefined,
+            errorBodyTimeoutMs,
+          });
+          for (const code of task.codes) onSeries(task.datasource, code, byCode.get(code.toUpperCase()) ?? null);
         } catch (err) {
           failedRequests += 1;
-          console.warn(`  IODA ${task.datasource} (${task.codes.length} countries, attempt ${attempt}/${attempts}): ${describeErr(err)}`);
-          if (!err?.nonRetryable && !budget.signal.aborted && Date.now() < stopAtMs) {
+          console.warn(`  IODA ${days}d ${task.datasource} (${task.codes.length} countries, attempt ${attempt}/${attempts}): ${describeErr(err)}`);
+          if (err?.nonRetryable) {
+            unfinished += 1;
+          } else {
             nextPending.push(task);
             if (Number.isFinite(err?.retryAfterMs) && err.retryAfterMs > 0) {
               passRetryAfterAtMs = Math.max(passRetryAfterAtMs, Date.now() + err.retryAfterMs);
@@ -221,9 +282,58 @@ export async function fetchIodaConnectivity({
       pending = nextPending;
       nextPassRetryAfterAtMs = passRetryAfterAtMs;
     }
+    return unfinished + pending.length;
+  }
+
+  const tasksFor = (batchSize) => chunkCountryCodes(watchlist, batchSize)
+    .flatMap((codes) => IODA_DATASOURCES.map((datasource) => ({ datasource, codes })));
+  const readings = Object.fromEntries(IODA_DATASOURCES.map((datasource) => [datasource, new Map()]));
+  let baselinesChanged = false;
+
+  try {
+    const missing = await sweep(tasksFor(readingsBatchSize), READINGS_DAYS, (datasource, code, series) => {
+      readings[datasource].set(code, series);
+    });
+    // With readings still missing IODA is struggling; leave the refresh to a later run.
+    const due = missing > 0 ? [] : tasksFor(baselineBatchSize)
+      .filter(({ datasource, codes }) => codes.some((code) => isBaselineDue(baselines[datasource][code], nowMs)));
+    // Start at a different batch each 30-minute run, so batches that keep timing
+    // out cannot use up the budget of the same healthy ones every time.
+    const start = Math.floor(nowMs / CRON_INTERVAL_MS) % Math.max(1, due.length);
+    await sweep([...due.slice(start), ...due.slice(0, start)], BASELINE_DAYS, (datasource, code, series) => {
+      const fresh = computeBaseline(series);
+      const previous = baselines[datasource][code];
+      // scoreSeries cannot use a null or zero baseline, so neither may replace a
+      // saved one that still works, and both are rechecked sooner.
+      const usable = fresh.baseline > 0;
+      const keepPrevious = !usable && previous?.baseline > 0;
+      baselines[datasource][code] = {
+        ...(keepPrevious ? previous : { ...fresh, at: nowMs }),
+        dueAt: nowMs + (usable ? IODA_BASELINE_REFRESH_MS : IODA_BASELINE_RECHECK_MS),
+      };
+      baselinesChanged = true;
+    });
   } finally {
     if (budgetTimer) clearTimeout(budgetTimer);
   }
+
+  if (baselinesChanged) {
+    try {
+      await raceFetchDeadline(saveBaselines(baselines), saveTimeoutMs, 'IODA baseline save');
+    } catch (err) {
+      console.warn(`  IODA: baseline save not confirmed, the next run may fetch them again: ${describeErr(err)}`);
+    }
+  }
+
+  const scoresByCode = new Map(watchlist.map(([code]) => [
+    code,
+    Object.fromEntries(IODA_DATASOURCES.map((datasource) => [
+      datasource,
+      readings[datasource].has(code)
+        ? scoreSeries(readings[datasource].get(code), baselines[datasource][code], nowMs)
+        : { band: 'unknown', ratio: null, reason: 'fetch-failed' },
+    ])),
+  ]));
 
   const records = watchlist.map(([code, name]) => buildCountryRecord(code, name, scoresByCode.get(code)));
   const skipped = skippedRequests > 0 ? `, ${skippedRequests} skipped at the run budget` : '';
@@ -273,10 +383,21 @@ export async function markIodaActivated(url, token, { command = redisCommand, de
   await withRetry(() => command(url, token, ['SET', IODA_ACTIVATION_KEY, '1']), 2, delayMs);
 }
 
+/** Save the baselines, but only while `runId` still holds the seed lock. */
+export async function saveIodaBaselines(baselines, runId) {
+  await writeExtraKey(IODA_BASELINE_KEY, baselines, IODA_BASELINE_MAX_AGE_MS / 1000, undefined, {
+    lockFence: { lockKey: 'seed-lock:infra:ioda-connectivity', runId, ttlMs: IODA_LOCK_TTL_MS },
+  });
+}
+
 async function main() {
   loadEnvFile(import.meta.url);
   const { url, token } = getRedisCredentials();
-  await runSeed('infra', 'ioda-connectivity', IODA_CONNECTIVITY_KEY, ({ fetchDeadlineAtMs }) => fetchIodaConnectivity({ fetchDeadlineAtMs }), {
+  await runSeed('infra', 'ioda-connectivity', IODA_CONNECTIVITY_KEY, ({ fetchDeadlineAtMs, runId }) => fetchIodaConnectivity({
+    fetchDeadlineAtMs,
+    loadBaselines: () => readCanonicalValue(IODA_BASELINE_KEY, { strict: true }),
+    saveBaselines: (baselines) => saveIodaBaselines(baselines, runId),
+  }), {
     validateFn: validate,
     ttlSeconds: CACHE_TTL,
     lockTtlMs: IODA_LOCK_TTL_MS,

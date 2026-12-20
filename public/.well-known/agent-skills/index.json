@@ -180,9 +180,9 @@
     {
       "name": "track-earthquakes",
       "type": "skill-md",
-      "description": "Retrieve recent earthquakes (USGS) with magnitude, depth, location, and a concern score that flags proximity to nuclear test sites. Use when the user asks about recent seismic activity or whether an earthquake was natural.",
+      "description": "Retrieve recent earthquakes (USGS, NRCan, EMSC) with magnitude, depth, location, and a concern score that flags proximity to nuclear test sites. Use when the user asks about recent seismic activity or whether an earthquake was natural.",
       "url": "https://worldmonitor.app/.well-known/agent-skills/track-earthquakes/SKILL.md",
-      "digest": "sha256:e78cfba132010088b93f0dcaef2b86b29df5af66d16482e3ea45f1c509a12f55"
+      "digest": "sha256:7ad02de2e80a2dc6ddb7ee7b19ab09630774861257419cfc709120d550606a6a"
     },
     {
       "name": "track-military-flights",

@@ -143,6 +143,8 @@ async function compileCountryDeepDivePanelBundle(resilienceWidgetMode) {
       export const ME_STRIKE_BOUNDS = [];
     `],
     ['i18n-stub', `
+      export function getCurrentLanguageTag() { return 'en'; }
+      export function getLocale() { return 'en-US'; }
       export function t(key, params) {
         if (params && typeof params.count === 'number') {
           return key + ':' + params.count;
@@ -162,7 +164,7 @@ async function compileCountryDeepDivePanelBundle(resilienceWidgetMode) {
       }
     `],
     ['sanitize-stub', `
-      export function sanitizeUrl(value) {
+      export function validateUrl(value) {
         if (!value) return '';
         try {
           const parsed = new URL(value, 'https://example.com');
@@ -171,6 +173,7 @@ async function compileCountryDeepDivePanelBundle(resilienceWidgetMode) {
           return '';
         }
       }
+      export const sanitizeUrl = validateUrl;
       export function escapeHtml(value) { return value ?? ''; }
       export function safeHtmlToString(value) { return String(value ?? ''); }
     `],

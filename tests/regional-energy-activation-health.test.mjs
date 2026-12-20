@@ -1,12 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-// Health reads ORBITAL_WATCH_ENABLED at import time, and the deadline count below depends
-// on it (orbitalSites claims a deadline only once lit). Pin the dark default, then restore.
-const previousOrbitalWatch = process.env.ORBITAL_WATCH_ENABLED;
-process.env.ORBITAL_WATCH_ENABLED = 'false';
-const { __testing__ } = await import('../api/health.js?orbital-watch=dark');
-if (previousOrbitalWatch === undefined) delete process.env.ORBITAL_WATCH_ENABLED;
-else process.env.ORBITAL_WATCH_ENABLED = previousOrbitalWatch;
+const { __testing__ } = await import('../api/health.js');
 const { classifyKey, STANDALONE_KEYS, SEED_META, regionalEnergyRolloutCommands } = __testing__;
 const name = 'regionalEnergyCammesa';
 const key = STANDALONE_KEYS[name];
@@ -31,10 +25,10 @@ test('first fetch error is visible inside rollout grace without a success clock'
 });
 test('regional deadlines use persistent NX and existing budgets capped at one day', () => {
   const commands = regionalEnergyRolloutCommands(now, 'production');
-  // 30 live regional feeds (searg is parked), reservoirLevels, orbitalCatalog, airTrafficHistoryWingbits,
-  // airTrafficDetector and nationalDebtTreasury, two commands each. orbitalSites claims none while Orbital
-  // Watch is dark (tests/orbital-sites-dark-launch-health.test.mjs).
-  assert.equal(commands.length, 70);
+  // 31 live regional feeds (searg is parked), reservoirLevels, orbitalCatalog, orbitalSites,
+  // orbitalWaterExtent, airTrafficHistoryWingbits, airTrafficDetector and nationalDebtTreasury,
+  // two commands each.
+  assert.equal(commands.length, 76);
   const wingbits = commands.find(c => c[0] === 'SET' && c[1] === 'health:rollout-deadline:seed-meta:aviation:traffic-history-wingbits');
   assert.deepEqual(wingbits.slice(2), [String(now + 60 * 60000), 'NX']);
   const cammesa = commands.find(c => c[0] === 'SET' && c[1].includes(':cammesa:'));

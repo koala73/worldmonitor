@@ -1,3 +1,4 @@
+import { welcomeExperiment } from "./lib/welcomeExperiment";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { deliveryAttemptValidator, deliveryFailureValidator } from "./lib/notificationDelivery";
@@ -1404,6 +1405,8 @@ export default defineSchema({
     // OPTIONAL and not backfilled.
     signupRef: v.optional(v.string()),
     signupSource: v.optional(v.string()),
+    // Allowlisted Clerk signup context, client-reported for counts only.
+    signupIntent: v.optional(v.string()),
     // Black Friday 2026 broadcast stamps (convex/broadcast/blackFriday.ts):
     // the wave label that put this contact in a Resend segment, one pair per
     // send. Separate from proLaunchWave so the campaigns never block each other.
@@ -1450,7 +1453,13 @@ export default defineSchema({
     userId: v.string(),
     startedAt: v.number(),
     endsAt: v.number(),
-    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings"), v.literal("soft_wall")),
+    source: v.union(
+      v.literal("d0"),
+      v.literal("s0"),
+      v.literal("s1"),
+      v.literal("settings"),
+      v.literal("soft_wall"),
+    ),
     provisionedRuleId: v.optional(v.id("alertRules")),
     // Set when the trial switched an existing "full" rule to the daily digest:
     // the rule's own delivery fields before the switch, written back at
@@ -1526,6 +1535,7 @@ export default defineSchema({
     sentAt: v.optional(v.number()),
     skippedReason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
+    offersTrial: v.optional(v.boolean()),
     payload: v.optional(
       v.object({
         to: v.string(),
@@ -1896,13 +1906,17 @@ export default defineSchema({
     productId: v.string(),
     // Dodo session id; joins to a payment's `checkout_session_id`.
     sessionId: v.optional(v.string()),
+    // Monotonic evidence from a matching payment webhook. Missing means unknown.
+    paymentObserved: v.optional(v.union(v.literal("attempt"), v.literal("succeeded"))),
     checkoutChannel: v.optional(v.string()),
     attributionSource: v.optional(v.string()),
+    welcomeExperiment: v.optional(welcomeExperiment),
     anonymous: v.boolean(),
     occurredAt: v.number(),
   })
     .index("by_occurredAt", ["occurredAt"])
     .index("by_user", ["userId"])
+    .index("by_user_occurredAt", ["userId", "occurredAt"])
     .index("by_sessionId", ["sessionId"]),
 
   // Checkout recovery send ledger (#4815): one row per recovery email for one

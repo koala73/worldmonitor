@@ -13,6 +13,7 @@
  * free of DOM imports so the selection algorithm can be unit-tested directly.
  */
 import type { GlobeLayerTruncation } from './globe-marker-budget';
+import { getLocale } from '@/utils/ui-locale';
 
 /**
  * A cut made before the data reached the map: the feed itself sent only
@@ -82,9 +83,9 @@ export function renderLayerTruncationBadges(
     const budgetNote = `The map caps markers per layer to keep interaction responsive; ${moveVerb} or zoom to bring others in.`;
     badge.title = !feedCap
       ? `Showing ${shown} of ${total} markers — the most significant, and those nearest the current view. ${budgetNote}`
-      : `The feed sent ${feedCap.sent.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} ${feedCap.items} (${feedCap.ranking}), `
+      : `The feed sent ${feedCap.sent.toLocaleString(getLocale())} of ${total.toLocaleString(getLocale())} ${feedCap.items} (${feedCap.ranking}), `
         + `so ${moveVerb === 'pan' ? 'panning' : 'rotating'} or zooming cannot bring in the rest.`
-        + (counts ? ` Of those, the map draws ${counts.shown.toLocaleString('en-US')} of ${counts.total.toLocaleString('en-US')} to keep interaction responsive; ${moveVerb} or zoom to bring others in.` : '');
+        + (counts ? ` Of those, the map draws ${counts.shown.toLocaleString(getLocale())} of ${counts.total.toLocaleString(getLocale())} to keep interaction responsive; ${moveVerb} or zoom to bring others in.` : '');
     if (layer) disclosed.push(layer);
   }
 

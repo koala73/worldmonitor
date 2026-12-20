@@ -22,7 +22,7 @@ const UNSUBSCRIBE_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=Unsubscribe%20from%2
 
 export type LifecycleEmailInput =
   | { stage: "s0"; unsubscribeUrl: string | null }
-  | { stage: "s1"; unsubscribeUrl: string | null }
+  | { stage: "s1"; trialEligible?: boolean; unsubscribeUrl: string | null }
   | {
       stage: "s2";
       proMonthlyPriceCents: number;
@@ -94,42 +94,70 @@ type StageCopy = {
 function buildStageCopy(input: LifecycleEmailInput): StageCopy {
   switch (input.stage) {
     case "s0": {
-      const ctaUrl = lifecycleUrl("/dashboard", "s0", { action: "start-digest-trial" });
+      const ctaUrl = lifecycleUrl("/dashboard", "s0", { settings: "notifications" });
+      const proUrl = lifecycleUrl("/pro", "s0");
       return {
         kicker: "Welcome",
-        subject: "Your WorldMonitor account is ready — try the daily Pro brief for 7 days",
-        preheader: "No card needed. Daily AI briefs synthesized across global events and your watched countries.",
+        subject: "Your WorldMonitor account is ready — set up your country watch",
+        preheader: "Follow up to 3 countries free with critical alerts, or unlock full Pro intelligence and daily AI briefs.",
         heading: "Your WorldMonitor account is live",
         intro: "Your free dashboard tracks live conflicts, markets, infrastructure, and country risk in one view.",
+        cardLabel: "Free vs. Pro intelligence",
+        facts: [
+          ["Free account", "Live global map plus instant critical alerts for up to 3 followed countries"],
+          ["Pro plan", "Daily AI intelligence briefs, WM Analyst, Slack/Telegram/Discord/webhook alerts, and all Pro layers"],
+        ],
+        body: "Choose up to 3 countries to watch and turn on free critical alerts in Notification Settings.",
+        buttonLabel: "Set up your country watch",
+        ctaUrl,
+        secondaryLink: {
+          label: "Explore Pro plans",
+          url: proUrl,
+        },
+        note: "Your live map, country pages, and watched-country alerts stay open whenever you return.",
+      };
+    }
+
+    case "s1": {
+      const alertsUrl = lifecycleUrl("/dashboard", "s1", { settings: "notifications" });
+      if (input.trialEligible === false) {
+        return {
+          kicker: "Country watch",
+          subject: "Pick up to 3 countries to watch on WorldMonitor",
+          preheader: "Get free critical alerts for the countries and flashpoints you follow.",
+          heading: "Follow the countries you care about",
+          intro: "WorldMonitor can send free real-time alerts when a critical event hits a country you watch.",
+          cardLabel: "Free watched-country alerts",
+          facts: [
+            ["Coverage", "Up to 3 followed countries on your free account"],
+            ["Delivery", "Instant email or browser push when critical events break"],
+          ],
+          body: "Open Notification Settings to choose your watched countries and alert channels.",
+          buttonLabel: "Choose countries to watch",
+          ctaUrl: alertsUrl,
+          note: "You can change or mute watched countries anytime in Notification Settings.",
+        };
+      }
+      const ctaUrl = lifecycleUrl("/dashboard", "s1", { action: "start-digest-trial" });
+      return {
+        kicker: "7-day Pro brief trial",
+        subject: "Still exploring WorldMonitor? Try the daily Pro brief free for 7 days",
+        preheader: "No card needed. Daily AI briefs synthesized across global events and your watched countries.",
+        heading: "Try the daily Pro intelligence brief for 7 days",
+        intro: "If you have not set up a daily watch yet, sample our morning Pro AI intelligence brief free for 7 days.",
         cardLabel: "7-day Pro digest trial",
         facts: [
           ["Included", "Daily AI intelligence brief emailed every morning for 7 days"],
           ["Billing", "No card required; stops automatically after day 7"],
         ],
         body: "Open the dashboard below to confirm and start your 7-day digest trial.",
-        buttonLabel: "Start the trial",
+        buttonLabel: "Start 7-day free trial",
         ctaUrl,
-        note: "Prefer to browse first? Your free live map, country briefs, and critical alerts stay open whenever you return.",
-      };
-    }
-
-    case "s1": {
-      const ctaUrl = lifecycleUrl("/dashboard", "s1", { settings: "notifications" });
-      return {
-        kicker: "Setup",
-        subject: "Pick a country to watch on WorldMonitor",
-        preheader: "Follow up to 3 countries free and turn on critical alerts for events that matter.",
-        heading: "Set up your country watch",
-        intro: "Accounts that follow at least one country get focused alerts instead of raw global noise.",
-        cardLabel: "Included on free accounts",
-        facts: [
-          ["Country watch", "Follow up to 3 countries on your dashboard"],
-          ["Critical alerts", "Instant email or Telegram alerts when major events break"],
-        ],
-        body: "Choose your countries and turn on free critical alerts in Notification Settings.",
-        buttonLabel: "Follow a country and turn on free alerts",
-        ctaUrl,
-        note: "You can still activate your 7-day Pro digest trial from the dashboard whenever you want daily summaries.",
+        secondaryLink: {
+          label: "Or set up free critical country alerts",
+          url: alertsUrl,
+        },
+        note: "Prefer real-time alerts only? Follow up to 3 countries free anytime in Notification Settings.",
       };
     }
 

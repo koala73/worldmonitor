@@ -6,6 +6,24 @@
 /** Bound Clerk UMD <script> injection so a blackholed CDN never spins forever. */
 export const CLERK_SCRIPT_LOAD_TIMEOUT_MS = 15_000;
 
+export const SITE_DATA_BLOCKED_MESSAGE = 'Your browser is blocking cookies and site data for worldmonitor.app. Allow them for this site, then try again.';
+
+export class SiteDataBlockedError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'SiteDataBlockedError';
+  }
+}
+
+export function requireClerkSiteData(): void {
+  try {
+    void window.localStorage;
+  } catch (cause) {
+    if (!(cause instanceof Error && cause.name === 'SecurityError')) throw cause;
+    throw new SiteDataBlockedError('localStorage is not readable', { cause });
+  }
+}
+
 interface InFlightScript {
   doc: Document;
   script: HTMLScriptElement;

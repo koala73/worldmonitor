@@ -20,6 +20,8 @@ import { channelTypeValidator, USER_PREFS_WRITE_RATE_LIMIT } from "./constants";
 import { ALERT_CAPABILITY_VIOLATION_CODES, ALERT_UPGRADE_URL } from "../shared/alert-capabilities";
 import { isRuleEnabledIntent, type RuleSaveResult } from "../shared/alert-rule-shape";
 import { isPreferenceVariant } from "../shared/cloud-preferences-contract";
+import { normalizeAgentClientSource } from "../shared/agent-client-source";
+import { parseWelcomeExperiment } from "../shared/welcome-experiment-contract";
 import { normalizeAcquisitionSource } from "../shared/acquisition-source";
 import { briefL10nDeliverableLanguages } from "../shared/ui-languages";
 import { PLAN_CHANGE_REFUSAL_KINDS } from "../shared/plan-change-refusals";
@@ -2704,7 +2706,9 @@ http.route({
       referralCode?: string;
       attributionSource?: string;
       checkoutChannel?: unknown;
+      mcpClientSource?: unknown;
       acquisition?: unknown;
+      welcomeExperiment?: unknown;
       bypassPendingGuard?: boolean;
     }>(request);
     if (!body) {
@@ -2734,7 +2738,9 @@ http.route({
           referralCode: body.referralCode,
           attributionSource: body.attributionSource,
           ...(body.checkoutChannel === "mcp" ? { checkoutChannel: "mcp" as const } : {}),
+          mcpClientSource: normalizeAgentClientSource(body.mcpClientSource),
           acquisition: normalizeAcquisitionSource(body.acquisition) ?? undefined,
+          welcomeExperiment: parseWelcomeExperiment(body.welcomeExperiment),
           bypassPendingGuard: body.bypassPendingGuard,
         },
       );

@@ -191,9 +191,9 @@ export function createBeatPanelSoftWall(
       ? {
           name: beatShortLabel,
           tag: { label: 'Free', tone: 'free' },
-          meta: 'Daily brief & alerts',
+          meta: 'Critical alerts',
           actionLabel: 'Follow',
-          actionAriaLabel: `Follow ${beatShortLabel}: daily brief & alerts, free`,
+          actionAriaLabel: `Follow ${beatShortLabel}: critical alerts, free`,
           actionStyle: 'line',
         }
       : {

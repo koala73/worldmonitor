@@ -34,6 +34,7 @@ services:
     environment:
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
       UPSTASH_REDIS_REST_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
+      INCIDENTS_CURSOR_SECRET: "${INCIDENTS_CURSOR_SECRET:-}"
       WM_SESSION_SECRET: "${WM_SESSION_SECRET:?WM_SESSION_SECRET required — generate with: openssl rand -hex 32}"
       LOCAL_API_PORT: "46123"
       LOCAL_API_MODE: "docker"
@@ -107,6 +108,9 @@ services:
       # Optional: Jev shadows the classify seed and records disagreements; it decides nothing.
       TYPESAFE_API_KEY: "${TYPESAFE_API_KEY:-}"
       TYPESAFE_BASE_URL: "${TYPESAFE_BASE_URL:-}"
+      JEV_SHADOW_ROUTE: "${JEV_SHADOW_ROUTE:-}"
+      # Only the shadow's own key: the relay does not get the general OPENROUTER_API_KEY.
+      JEV_SHADOW_OPENROUTER_API_KEY: "${JEV_SHADOW_OPENROUTER_API_KEY:-}"
       # Classify reads list-feed-digest from this install, not production (#7437).
       # Do not depends_on worldmonitor here — the app already depends_on ais-relay.
       # Transient connection retries cover the compose boot race instead.

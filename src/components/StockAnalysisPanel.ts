@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import type { StockAnalysisResult } from '@/services/stock-analysis';
 import { isAnalyzableSymbol } from '@/services/stock-analysis';
 import {
@@ -193,7 +193,7 @@ export class StockAnalysisPanel extends Panel {
     const trimmed = (currency || '').trim().toUpperCase();
     if (trimmed && trimmed !== 'USD') {
       try {
-        return `${new Intl.NumberFormat('en-US', { style: 'currency', currency: trimmed }).format(rate)}/share`;
+        return `${new Intl.NumberFormat(getLocale(), { style: 'currency', currency: trimmed }).format(rate)}/share`;
       } catch {
         return `${trimmed} ${rate.toFixed(2)}/share`;
       }
@@ -215,7 +215,7 @@ export class StockAnalysisPanel extends Panel {
       ? `<span class="badge-neutral" style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));padding:2px 6px;border-radius:var(--radius-sm)">${escapeHtml(item.dividendFrequency)}</span>`
       : '';
     const exDateStr = item.exDividendDate > 0
-      ? new Date(item.exDividendDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+      ? new Date(item.exDividendDate).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric' })
       : 'N/A';
 
     const hasPayoutRatio = typeof item.payoutRatio === 'number' && item.payoutRatio > 0;
@@ -317,7 +317,7 @@ export class StockAnalysisPanel extends Panel {
             ${priorRuns.map((entry) => `
               <div style="display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--border);background:var(--overlay-subtle);font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">
                 <span>${escapeHtml(getStockAnalysisRatingSignal(entry))} · score ${escapeHtml(String(getStockAnalysisRatingScore(entry)))}</span>
-                <span style="color:var(--text-dim)">${escapeHtml(new Date(entry.generatedAt).toLocaleString())}</span>
+                <span style="color:var(--text-dim)">${escapeHtml(new Date(entry.generatedAt).toLocaleString(getLocale()))}</span>
               </div>
             `).join('')}
           </div>
@@ -514,7 +514,7 @@ export class StockAnalysisPanel extends Panel {
               <tr>
                 <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(tx.name)}</td>
                 <td style="color:${semanticText(typeColor)}">${escapeHtml(txCodeLabel(tx.transactionCode))}</td>
-                <td style="text-align:right;font-family:var(--font-mono)">${Number.isFinite(tx.shares) ? tx.shares.toLocaleString() : '0'}</td>
+                <td style="text-align:right;font-family:var(--font-mono)">${Number.isFinite(tx.shares) ? tx.shares.toLocaleString(getLocale()) : '0'}</td>
                 <td style="text-align:right;font-family:var(--font-mono)">${valueCell}</td>
                 <td style="color:var(--text-dim)">${escapeHtml(tx.transactionDate)}</td>
               </tr>`;

@@ -20,6 +20,7 @@ import {
 } from '../scripts/company-monitoring-worker.mjs';
 import {
   COMPANY_MONITORING_LEASE_FINALIZATION_RESERVE_MS,
+  COMPANY_MONITORING_SETTLEMENT_WAIT_MS,
   MAX_COMPANY_MONITORING_X_RETURNED_POSTS,
   createXRecentSearchExecutor,
 } from '../scripts/lib/company-monitoring-x-provider.mjs';
@@ -142,7 +143,8 @@ describe('company monitoring Railway worker', () => {
   it('reserves enough provider lease time for Convex finalize transport and serialization', () => {
     assert.ok(
       COMPANY_MONITORING_LEASE_FINALIZATION_RESERVE_MS >=
-        COMPANY_MONITORING_CONVEX_TIMEOUT_MS + COMPANY_MONITORING_FINALIZE_TRANSPORT_BUFFER_MS,
+        COMPANY_MONITORING_SETTLEMENT_WAIT_MS + COMPANY_MONITORING_CONVEX_TIMEOUT_MS
+          + COMPANY_MONITORING_FINALIZE_TRANSPORT_BUFFER_MS,
     );
   });
 

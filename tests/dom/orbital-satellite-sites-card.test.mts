@@ -3,7 +3,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { initTestI18n, restoreEnglish, tt, useCatalogue } from './helpers/i18n.mts';
 
 // Orbital Watch ships dark; these tests cover the satellite card it adds once the build turns it on.
-vi.mock('@/config/orbital-watch-flag', () => ({ ORBITAL_WATCH_ENABLED: true }));
 
 // The element set the layer draws and the coverage scan are controlled per test. By
 // default no element set is loaded, so the section settles on its "not loaded" note.

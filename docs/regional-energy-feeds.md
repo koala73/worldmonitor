@@ -23,7 +23,7 @@ is added.
 | MEM | GT | Daily average prices monitored in Guatemala City: gasolines and diesel (GTQ/gal), LPG (GTQ per 25 lb cylinder and per lb); bunker, AvGas and Jet A-1 (GTQ/gal) | 12 hours |
 | QatarEnergy | QA | Monthly retail prices for premium and super gasoline and diesel (QAR/l), newest eight months served | 12 hours |
 | ERB | ZM | Monthly uniform pump price and wholesale price to marketers for petrol, diesel and kerosene (ZMW/l) | 12 hours |
-| NPA | GH | Average, lowest and highest ex-pump price across licensed marketers for petrol grades, diesel, kerosene and marine gas oil (GHS/l) and LPG (GHS/kg); crude and product FOB prices behind the price build-up in effect (USD/bbl, USD/MT) | 12 hours |
+| NPA | GH | Average, lowest and highest ex-pump price across licensed marketers for petrol grades, diesel, kerosene and marine gas oil (GHS/l) and LPG (GHS/kg); ex-pump price floors for the two-week window in effect and up to three earlier ones the page lists (same units) | 12 hours |
 | SONABHY | BF | Retail prices fixed by joint order in Ouagadougou and Bobo-Dioulasso: super, diesel, kerosene and DDO (XOF/l), butane by cylinder size | 1 day |
 | ZERA | ZW | Current petrol E20, diesel D50 and LPG prices in USD and ZWG; electricity tariff for the first 50 units | 12 hours |
 | DOE | PH | Weekly Metro Manila monitoring by city: common price, lowest and highest pump price per product (PHP/l) | 12 hours |
@@ -37,6 +37,7 @@ is added.
 | NOS BiH | BA | Hourly actual production and consumption for yesterday and today (MW) | 1 hour |
 | MEPSO | MK | Daily metered output by source (hydro, thermal, gas, wind, solar), energy delivered to consumers and net cross-border flow (MWh) | 6 hours |
 | Osinergmin | PE | Retail-distributor (minorista) midpoint price medians for Diesel B5 S-50, Diesel B5 and industrial fuel oils No. 6 and No. 500 (PEN/gal) | 12 hours |
+| ANRE | JP | Weekly service-station cash averages, including tax, for high-octane, regular and diesel (JPY/l) and kerosene store and delivery prices (JPY per 18 l), by prefecture, bureau and nationally | 1 day |
 
 These are bounded source slices, not a mirror of every provider dataset. PGCB's
 demand and load-shedding cells are commented out in the source and are omitted.
@@ -66,6 +67,18 @@ columns, or more than 5% unreadable rows fail the run. The fuel-price panel
 shows the Diesel B5 S-50 distributor median converted to PEN/l under "Peru
 (distributor)" for 14 days after its date (gasoline is omitted).
 
+Japan's weekly service-station survey (#12569) is published by the Agency for
+Natural Resources and Energy (ANRE) under the Public Data License 1.0, which
+requires attribution. The results page labels the newest detail workbook with its
+publication month and day; the file name has carried no date since 16 Dec 2026. The history file and the monthly kerosene,
+industrial diesel, fuel-oil and wholesale workbooks on the same page are not
+read. Prices are cash averages at service stations, including consumption tax.
+The Monday survey is published on Wednesday at 14:00 JST, with a Thursday
+exception listed on the page, so the seeder checks once a day and keeps a
+survey for 21 days. The fuel-price panel shows the national regular and diesel
+averages converted from JPY/l to US$/L. High-octane, kerosene and the prefecture and bureau rows stay
+on the country energy profile in the survey's own units. Kerosene is priced per 18 litres.
+
 The issue's three Western Balkan grid feeds follow the fuel-price batch. All
 three operators publish local clock hours (Central European Time, UTC+1 in
 winter and UTC+2 in summer), so the parsers place hours through the
@@ -78,16 +91,22 @@ realised load sums or nets it into one slot (6,429 MW on 25 October 2026), and
 a MEPSO report then has 23 or 25 hour columns.
 
 - **EMS** (`transparency.ems.rs`) serves today's hourly load as operational
-  values a little over an hour behind, and the realised hourly load about two
-  days later. Yesterday has neither. The feed publishes today's values as
+  values a little over an hour behind, and the realised hourly load once the day
+  is consolidated. From local midnight until that morning, yesterday has
+  neither. Both come from `aload/get_results.php`. The feed publishes today's values as
   `demand` with area `provisional` and the newest consolidated day as plain
   `demand`, so the hours after local midnight still have a series. The content
   budget is three days: just after midnight the newest hour is the end of the
   consolidated day two days back, and three days back when that day was a DST
-  change day. The responses lead with PHP notices, which are stripped.
-  The realised endpoint returns the day-ahead forecast, the realised load and an
-  unlabelled signed row that the page does not display; only the realised load
-  is read.
+  change day. The responses lead with PHP notices, which are stripped. A
+  consolidated day is the realised load and an unlabelled signed row that the
+  page does not display; only the realised load is read.
+  The two parts are read separately. When one fails, including when today has no
+  hours four hours into the local day, the feed publishes the other and keeps the failed
+  part's hours from the previous snapshot. Kept live hours are dropped once the
+  newest started more than five hours ago. Health reports `EMS_LIVE_FAILED` or
+  `EMS_REALISED_FAILED` and warns on the third run in a row with a failed part.
+  The run fails only when neither part can be read or nothing is left to publish.
 - **NOS BiH** (`www.nosbih.ba`) returns the production page's table inside JSON
   from a WordPress AJAX POST. Hours are labelled by their end (`01:00` is the
   first hour, `00:00` the last). The feed reads actual production and
@@ -122,6 +141,18 @@ published per cubic metre and divided by 1,000 for ZMW per litre. The NPA
 ex-pump workbook keeps one sheet per publication day (hundreds of sheets), so
 the seeder streams only its first sheet; its summary rows (average, minimum,
 maximum across marketers) are the observations, not the per-company rows.
+The portal that replaced the NPA's old site lacks the October 2026 listings.
+While its newest listing is older than the saved prices, the seeder keeps the
+saved rows with their own dates. Each run also reads the price floors from the
+data block of the industry-data page. They are `fuel.price_floor`, never a
+retail price: a floor is the least a marketer may charge and excludes marketer
+and dealer margins. The site labels every floor per litre, but the NPA's signed
+notices say "GHS/Lt or Kg", so LPG is published per kilogram. A floor counts as
+recent for 20 days from the start of its two-week window. If the floors cannot
+be read, a usable listing still publishes without them. While the listing is
+older than the saved prices, unreadable floors or no window in effect fail the
+run, and the saved snapshot stays. The floors set this feed's content age, so health can be OK while the retail rows are old; the
+country page marks those rows on their own dates.
 SONABHY's page reads its tariffs from a Strapi CMS on a third-party host; the
 seeder reads the page's Nuxt state to confirm the CMS address before reading
 it, and a changed address fails the run. Burkina Faso prices are set by joint
@@ -283,6 +314,18 @@ The `seed-bundle-regional-energy` service owns every regional writer. It runs ev
 fifteen minutes, and each feed keeps its own interval gate. The daily
 `seed-bundle-energy-sources` service is unchanged, so a failing regional host
 retries only on this service's ticks.
+
+The bundle counts one failure per failed child, including timeouts. Retries
+inside that child count once. After failures 1–3 the next tick can retry.
+After failures 4–8 the bundle waits one hour, then three hours after each
+later failure. A completed publication, a new build or a new source version
+resets the count. A skipped tick logs `status=BACKOFF` with the count and
+next eligible time. It does not update the failure record or freshness clocks.
+
+Hourly feeds and feeds without a completed snapshot retry on every due tick.
+The bundle resumes those frequent checks at least one tick before the earliest
+fetch, content or series deadline. Expired data stays subject to normal health
+checks. Budget pressure can still defer an eligible feed.
 
 Every tick has a 570-second budget. Each regional child has a 120-second
 lifecycle deadline, including an 80-second fetch deadline and forty-second

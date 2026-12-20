@@ -30,15 +30,18 @@ function emitAuth(state: TestSession): void {
 }
 
 import {
+  ANALYTICS_OPT_IN_EVENT,
   ANALYTICS_OPT_OUT_KEY,
   destroyAuthAnalytics,
   identifyUser,
   initAuthAnalytics,
+  isAnalyticsHeldForAccountRestore,
   initAnalytics,
   isAnalyticsOptedOut,
   resetAnalyticsForTesting,
   setAnalyticsOptOut,
   track,
+  trackAnalystDiscoveryAvailable,
 } from '@/services/analytics';
 import { initVercelAnalytics } from '@/bootstrap/secondary-startup';
 import { renderPreferenceSection } from '@/services/preferences-content';
@@ -125,6 +128,43 @@ describe('product analytics opt-out', () => {
     expect(trackerScriptsAppended(appendSpy)).toBe(1);
   });
 
+  it('records discovery once after opt-in when the earlier opportunity was opted out or discarded', () => {
+    trackAnalystDiscoveryAvailable('free', 'mobile-strip'); // queued before the tracker loads
+    expect(setAnalyticsOptOut(true)).toBe(true);
+    trackAnalystDiscoveryAvailable('anonymous', 'floating-hud');
+    const tracker = installTracker();
+    const recheck = () => {
+      trackAnalystDiscoveryAvailable('free', 'mobile-strip');
+      trackAnalystDiscoveryAvailable('anonymous', 'floating-hud');
+    };
+    window.addEventListener(ANALYTICS_OPT_IN_EVENT, recheck);
+    try {
+      expect(tracker.track).not.toHaveBeenCalled();
+      expect(setAnalyticsOptOut(false)).toBe(true);
+      recheck();
+      expect(tracker.track.mock.calls.filter(([event]) => event === 'analyst-discovery-available')).toEqual([
+        ['analyst-discovery-available', { tier: 'free', surface: 'mobile-strip', deviceClass: 'mobile' }],
+        ['analyst-discovery-available', { tier: 'anonymous', surface: 'floating-hud', deviceClass: 'desktop' }],
+      ]);
+    } finally {
+      window.removeEventListener(ANALYTICS_OPT_IN_EVENT, recheck);
+    }
+  });
+
+  it('retries discovery after queue eviction and deduplicates a sent event', () => {
+    const discover = () => trackAnalystDiscoveryAvailable('anonymous', 'floating-hud');
+    discover();
+    for (let index = 0; index < 50; index += 1) track('search-open');
+    const tracker = installTracker();
+
+    discover();
+    discover();
+    expect(tracker.track).toHaveBeenCalledExactlyOnceWith(
+      'analyst-discovery-available',
+      { tier: 'anonymous', surface: 'floating-hud', deviceClass: 'desktop' },
+    );
+  });
+
   it('reports a write the browser refused instead of claiming the opt-out', () => {
     vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new DOMException('blocked', 'SecurityError');
@@ -186,6 +226,22 @@ describe('product analytics opt-out', () => {
         detail: { accountId, authGeneration: 1, handoffGeneration: 1, origin: 'sign-in', outcome },
       }));
     }
+
+    it('holds checkout attribution through initial restore and later account changes', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      expect(isAnalyticsHeldForAccountRestore()).toBe(true);
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      expect(isAnalyticsHeldForAccountRestore()).toBe(true);
+      restoreFinished('user_1');
+      expect(isAnalyticsHeldForAccountRestore()).toBe(false);
+      emitAuth({ user: { id: 'user_2' }, isPending: false });
+      expect(isAnalyticsHeldForAccountRestore()).toBe(true);
+      restoreFinished('user_2', 'error');
+      expect(isAnalyticsHeldForAccountRestore()).toBe(true);
+      restoreFinished('user_2');
+      expect(isAnalyticsHeldForAccountRestore()).toBe(false);
+    });
 
     it('holds the tracker until the signed-in account\'s preferences are restored', () => {
       initAnalytics({ waitForAccountRestore: true });
@@ -280,6 +336,8 @@ describe('product analytics opt-out', () => {
         const umami = installTracker();
         emitAuth({ user: { id: 'user_2' }, isPending: false });
         track('search-open');
+        const discover = () => trackAnalystDiscoveryAvailable('free', 'mobile-strip');
+        discover();
         vi.advanceTimersByTime(20_000);
         expect(umami.identify).not.toHaveBeenCalled();
         expect(umami.track).not.toHaveBeenCalled();
@@ -288,6 +346,14 @@ describe('product analytics opt-out', () => {
         restoreFinished('user_2');
         expect(umami.identify).toHaveBeenCalled();
         expect(umami.track).not.toHaveBeenCalledWith('search-open', expect.anything());
+        expect(umami.track).not.toHaveBeenCalledWith('analyst-discovery-available', expect.anything());
+
+        discover();
+        discover();
+        expect(umami.track).toHaveBeenCalledExactlyOnceWith(
+          'analyst-discovery-available',
+          { tier: 'free', surface: 'mobile-strip', deviceClass: 'mobile' },
+        );
       } finally {
         vi.useRealTimers();
       }

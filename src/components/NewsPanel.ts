@@ -710,7 +710,7 @@ export class NewsPanel extends Panel {
       })
       .join('');
 
-    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+    this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
       // A slow or failed worker leaves these rows interactive. Only track the
       // flat list if it actually paints before the grouped view replaces it.
       this.trackActivity(sorted.map(item => ({ id: newsItemKey(item), firstSeen: item.pubDate })));
@@ -807,7 +807,7 @@ export class NewsPanel extends Panel {
       const html = sorted
         .map((cluster, index) => this.renderClusterHtmlSafely(cluster, index))
         .join('');
-      this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+      this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
         track();
         this.renderActivityBadges();
         this.revealSearchItem();

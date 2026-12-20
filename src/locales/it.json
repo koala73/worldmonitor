@@ -980,6 +980,7 @@
       "withheldNote": "W riservato",
       "productionCaption": "Quote nazionali della produzione effettiva. Il livello dei giacimenti sulla mappa mostra dove si trovano le risorse; questa tabella mostra chi le estrae o le raffina.",
       "productionProLocked": "Esegui l'upgrade a PRO per quote di paesi di miniere e raffinerie con concentrazione (indice di concentrazione dei produttori) per fase.",
+      "navigationWarningsUnavailable": "Avvisi di navigazione non disponibili. Dati AIS e di transito per {{total}}/{{total}}, copertura completa per 0. I punteggi possono calare per la mancanza di avvisi.",
       "partialTransitCoverage": "Dati di transito non disponibili: {{names}}",
       "oilPipelinesUnavailable": "Dati sugli oleodotti non disponibili",
       "gasPipelinesUnavailable": "Dati sui gasdotti non disponibili",
@@ -1722,8 +1723,12 @@
       "none": "Nessun rilevamento di intelligence recente",
       "monitoring": "MONITORAGGIO",
       "scanning": "Scansione di correlazioni e anomalie...",
-      "reviewRecommended": "{{count}} rilevamenti di intelligence - revisione consigliata",
-      "count": "{{count}} rilevamento di intelligence",
+      "reviewRecommended_one": "{{count}} rilevamento di intelligence - revisione consigliata",
+      "reviewRecommended_many": "{{count}} rilevamenti di intelligence - revisione consigliata",
+      "reviewRecommended_other": "{{count}} rilevamenti di intelligence - revisione consigliata",
+      "count_one": "{{count}} rilevamento di intelligence",
+      "count_many": "{{count}} rilevamenti di intelligence",
+      "count_other": "{{count}} rilevamenti di intelligence",
       "detected": "{{count}} RILEVATI",
       "critical": "{{count}} CRITICI",
       "highPriority": "{{count}} ALTA PRIORITÀ",
@@ -2067,7 +2072,9 @@
       "tonePositive": "Positivo",
       "overall": "Complessivo: {{tone}}",
       "signalTypesEvents": "{{types}} tipi di segnale • {{events}} eventi",
-      "newsSignals": "{{news}} notizie • {{signals}} segnali",
+      "newsSignals_one": "{{news}} notizie • {{count}} segnale",
+      "newsSignals_many": "{{news}} notizie • {{count}} segnali",
+      "newsSignals_other": "{{news}} notizie • {{count}} segnali",
       "sources_many": "{{count}} fonti",
       "provenanceTitle": "Provenienza della copertura: quante storie acquisite e quante fonti distinte sono state utilizzate per selezionare questo briefing",
       "compiledFrom": "Compilato da {{stories}} storie provenienti da {{sources}} fonti",
@@ -2799,6 +2806,9 @@
       "retry": "Riprova",
       "retrying": "Riprovando…",
       "dismiss": "Scarta"
+    },
+    "checkoutPendingBanner": {
+      "message": "Non siamo riusciti a confermare il pagamento. Se lo hai approvato, il piano si attiverà automaticamente. In caso contrario, riprova."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3744,7 +3754,11 @@
       "health": {
         "evidence": "EVIDENZE DI STATO"
       },
-      "description": "Cavo sottomarino per telecomunicazioni che trasporta traffico Internet internazionale. Questi cavi in fibra ottica costituiscono la spina dorsale della connettività Internet globale, trasmettendo oltre il 95% dei dati intercontinentali."
+      "description": "Cavo sottomarino per telecomunicazioni che trasporta traffico Internet internazionale. Questi cavi in fibra ottica costituiscono la spina dorsale della connettività Internet globale, trasmettendo oltre il 95% dei dati intercontinentali.",
+      "history": "Ultima attività segnalata dalla NGA",
+      "routeHistory": "Storico della tratta · Cavo non confermato",
+      "routeNotice": "Avviso sulla tratta · Cavo non confermato",
+      "countryContext": "Interruzione nel paese · Causa non confermata"
     },
     "repairShip": {
       "note": "Il tracciamento della nave riparatrice indica un dispiegamento attivo verso il sito del guasto.",
@@ -3822,6 +3836,7 @@
     "monitoring": "Monitoraggio",
     "viewUSGS": "Visualizza su USGS",
     "viewNRCan": "Visualizza su Earthquakes Canada",
+    "viewEMSC": "Visualizza su EMSC",
     "expired": "Scaduto",
     "timeAgo": {
       "s": "{{count}}s fa",
@@ -4339,7 +4354,6 @@
         "conflictSince": "Conflitto dal",
         "peaceAgreements": "Accordi di pace",
         "recordedFatalities": "Vittime registrate",
-        "totalFatalities": "Vittime totali",
         "operationalSince": "In esercizio dal",
         "treaties": "Trattati",
         "iaeaStatus": "Stato AIEA",
@@ -4959,7 +4973,7 @@
   "auth": {
     "signIn": "Accedi",
     "createAccount": "Crea account",
-    "freeReason": "Gratis: salva il layout, segui i paesi, avvisi",
+    "freeReason": "Gratis: salva layout e avvisi",
     "settings": "Impostazioni",
     "planBilling": "Piano & fatturazione",
     "passkeyOffer": {}

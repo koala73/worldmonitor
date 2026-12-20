@@ -24,7 +24,7 @@ import {
   type EnterpriseSeatsView,
 } from '@/services/billing';
 import { businessInviteErrorKind } from '@/services/business-invite-capture';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 
 /** Server error code to the catalogue key of its copy. */
 const ERROR_COPY: Record<string, string> = {
@@ -333,7 +333,7 @@ export class EnterpriseSeatsSection {
     const detail = seat.status === 'pending' && seat.emailFailed
       ? t('settings.account.enterpriseSeats.emailFailed')
       : seat.status === 'pending' && seat.inviteExpiresAt
-        ? t('settings.account.enterpriseSeats.inviteExpires', { date: new Date(seat.inviteExpiresAt).toLocaleDateString() })
+        ? t('settings.account.enterpriseSeats.inviteExpires', { date: new Date(seat.inviteExpiresAt).toLocaleDateString(getLocale()) })
         : '';
     const detailColor = seat.status === 'pending' && seat.emailFailed ? '#ef4444' : '#666';
     const role = seat.role === 'admin' ? t('settings.account.enterpriseSeats.roleAdmin') : '';

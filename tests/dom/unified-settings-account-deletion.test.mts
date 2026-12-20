@@ -279,7 +279,7 @@ describe('UnifiedSettings account page in French', () => {
     settings.open('account');
     const page = document.querySelector<HTMLElement>('[data-settings-page="account"]')!;
     const text = (selector: string) => page.querySelector(selector)?.textContent?.trim();
-    const renewsOn = new Date(mockSubscription!.currentPeriodEnd!).toLocaleDateString();
+    const renewsOn = new Date(mockSubscription!.currentPeriodEnd!).toLocaleDateString('fr');
 
     expect(fr.auth.planBilling).not.toBe('Plan & billing');
     expect(text('.billing-settings-intro h3')).toBe(fr.auth.planBilling);

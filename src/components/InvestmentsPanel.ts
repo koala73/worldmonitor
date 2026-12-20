@@ -9,7 +9,7 @@ import type {
 } from '@/types';
 import { toUniqueSorted } from '@/utils';
 import { escapeHtml } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { bindActivationKeys } from '@/utils/activation';
 
@@ -57,7 +57,7 @@ function formatUSD(usd?: number): string {
   if (usd === undefined) return t('components.investments.undisclosed');
   if (usd >= 100000) return `$${(usd / 1000).toFixed(0)}B`;
   if (usd >= 1000) return `$${(usd / 1000).toFixed(1)}B`;
-  return `$${usd.toLocaleString()}M`;
+  return `$${usd.toLocaleString(getLocale())}M`;
 }
 
 export class InvestmentsPanel extends Panel {

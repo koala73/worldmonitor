@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import type { UcdpGeoEvent, UcdpEventType } from '@/types';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { currentUcdpCountryName, fetchUcdpEvents, type UcdpTabAggregate } from '@/services/conflict';
 import { bindActivationKeys } from '@/utils/activation';
 import type { ResolvedScope } from '@/services/tab-focus';
@@ -274,7 +274,7 @@ export class UcdpEventsPanel extends Panel {
       <div class="ucdp-panel-content">
         <div class="ucdp-header">
           <div class="panel-tabs">${tabsHtml}</div>
-          ${totalDeaths > 0 ? `<span class="ucdp-total-deaths">${t('components.ucdpEvents.deathsCount', { count: totalDeaths.toLocaleString() })}</span>` : ''}
+          ${totalDeaths > 0 ? `<span class="ucdp-total-deaths">${t('components.ucdpEvents.deathsCount', { count: totalDeaths.toLocaleString(getLocale()) })}</span>` : ''}
         </div>
         ${bodyHtml}
         ${moreHtml}

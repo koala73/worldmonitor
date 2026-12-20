@@ -40,7 +40,7 @@ export const CACHE_COPY: Record<string, [string, Record<string, string>?]> = {
     },
   ],
   get_natural_disasters: [
-    'USGS and NRCan earthquakes at M4.5+, NASA FIRMS wildfires and other hazards. Coverage can be incomplete. geo_filter counts missing dates or coordinates. transportCoverage reports reduced storm or regional detail in large results. A smaller projection can retain it.',
+    'USGS, NRCan and EMSC earthquakes at M4.5+, NASA FIRMS wildfires and other hazards. Coverage can be incomplete. geo_filter counts missing dates or coordinates. transportCoverage reports reduced storm or regional detail in large results. A smaller projection can retain it.',
     {
       dataset: 'Select earthquakes, wildfires or other hazards such as storms. Omit for all.',
       min_magnitude: 'Minimum in event units (knots for cyclones). Excludes missing values. No effect on fires.',
@@ -231,7 +231,7 @@ export const CACHE_COPY: Record<string, [string, Record<string, string>?]> = {
     },
   ],
   get_test_site_seismicity: [
-    'USGS earthquakes within 100 km of monitored nuclear test sites, with a 0-100 concern score and per-site counts and maxima. Scores cannot confirm a test. A fresh, empty unfiltered result means no nearby events in the current feed window.',
+    'Earthquakes within 100 km of monitored nuclear test sites, with a 0-100 concern score and per-site counts and maxima. Scores cannot confirm a test. A fresh, empty unfiltered result means no nearby events in the current feed window.',
     {
       min_concern: 'Minimum concernScore band. Low is 0-24, moderate 25-49, elevated 50-74 and critical 75+.',
     },

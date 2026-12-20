@@ -19,6 +19,7 @@ import { isDesktopRuntime } from '@/services/runtime';
 import type { NewsLocationMarker as NewsLocationInput } from '@/types';
 import type { GlobeInstance, ConfigOptions } from 'globe.gl';
 import { INTEL_HOTSPOTS, CONFLICT_ZONES, STRATEGIC_WATERWAYS } from '@/config/geo';
+import { conflictFigureSourceLink, conflictFigureSourceText } from '@/components/conflict-figure';
 import { getCachedMilitaryBases, preloadMilitaryBases } from '@/services/military-base-config';
 import { pickClusterAnchor } from '@/services/military-cluster-anchor';
 import { ensurePipelineRoutes, getCachedPipelineRoutes, resolveStaticPipelineRoutes, type PipelineRouteSet } from '@/services/pipeline-routes';
@@ -53,7 +54,6 @@ import { getCountryMapBbox, getCountriesGeoJson, getCountryAtCoordinates, getCou
 import { escapeHtml } from '@/utils/sanitize';
 import { hasPlottableCoords } from '@/utils/plottable-coords';
 import { baseTypeLabel, countPhrase, countryLabel, lookupLabel, repairShipStatusLabel, severityLabel, statusLabel } from './map-popup-i18n';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { trackedSatelliteType } from '@/services/orbital/yaogan-class';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
 import { intervalOverlapsTimeRange, outageTimeRangeCutoff, parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
@@ -72,7 +72,7 @@ import {
 } from '@/utils/globe-marker-budget';
 import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 import type { FeatureCollection, Geometry } from 'geojson';
-import type { MapLayers, Hotspot, MilitaryFlight, MilitaryVessel, MilitaryVesselCluster, NaturalEvent, InternetOutage, CyberThreat, SocialUnrestEvent, UcdpGeoEvent, MilitaryBase, GammaIrradiator, Spaceport, EconomicCenter, StrategicWaterway, CriticalMineralProject, AIDataCenter, UnderseaCable, Pipeline, CableAdvisory, RepairShip, AisDisruptionEvent, AisDensityZone, AisDisruptionType } from '@/types';
+import type { MapLayers, ConflictFigure, Hotspot, MilitaryFlight, MilitaryVessel, MilitaryVesselCluster, NaturalEvent, InternetOutage, CyberThreat, SocialUnrestEvent, UcdpGeoEvent, MilitaryBase, GammaIrradiator, Spaceport, EconomicCenter, StrategicWaterway, CriticalMineralProject, AIDataCenter, UnderseaCable, Pipeline, CableAdvisory, RepairShip, AisDisruptionEvent, AisDensityZone, AisDisruptionType } from '@/types';
 import type { Earthquake } from '@/services/earthquakes';
 import type { AirportDelayAlert } from '@/services/aviation';
 import { MapPopup, weatherPopupContent } from './MapPopup';
@@ -81,6 +81,15 @@ import { fireDetectionPopupData } from './map-popup-fire';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
 import type { MapContainerState, MapView, TimeRange } from './MapContainer';
 import type { CountryClickPayload } from './DeckGLMap';
+import {
+  createCountryClickGestureTracker,
+  finishCountryClickGesture,
+  markCountryClickDrag,
+  shouldSuppressCountryClick,
+  startCountryClickGesture,
+  updateCountryClickGestureDrag,
+  type CountryClickGestureTracker,
+} from './map-interaction-guard';
 import { groupWeatherAlertsByPoint, type WeatherAlert } from '@/services/weather';
 import { type IranEvent, getIranEventHexColor } from '@/services/conflict';
 import type { CrossBorderData, CrossBorderPoint, DisplacementFlow } from '@/services/displacement';
@@ -116,7 +125,6 @@ export interface GlobeMapOptions {
 }
 
 const SAT_COUNTRY_COLORS: Record<string, string> = { CN: '#ff2020', RU: '#ff8800', US: '#4488ff', EU: '#44cc44', KR: '#aa66ff', IN: '#ff66aa', TR: '#ff4466', OTHER: '#ccccff' };
-const SAT_TYPE_EMOJI: Record<string, string> = { sar: '\u{1F4E1}', optical: '\u{1F4F7}', military: '\u{1F396}', sigint: '\u{1F4FB}', signals: '\u{1F4FB}' };
 const SAT_TYPE_LABEL: Record<string, string> = { sar: 'SAR Imaging', optical: 'Optical Imaging', military: 'Military', sigint: 'SIGINT', signals: 'Signals' };
 /** Yaogan signals objects relabelled, unidentified Yaogan objects dropped. */
 function orbitalLayerSatellites(positions: SatellitePosition[]): SatellitePosition[] {
@@ -304,11 +312,10 @@ interface ConflictZoneMarker extends BaseMarker {
   name: string;
   intensity: string;
   parties: string[];
-  casualties?: string;
+  casualties?: ConflictFigure;
   center: [number, number];
   startDate?: string;
   peaceAgreements?: string[];
-  totalFatalities?: string;
 }
 interface MilBaseMarker extends BaseMarker {
   _kind: 'milbase';
@@ -541,7 +548,7 @@ interface GlobePolygon {
 
   intensity?: string;
   parties?: string[];
-  casualties?: string;
+  casualties?: ConflictFigure;
 
   satellite?: string;
   datetime?: string;
@@ -778,6 +785,9 @@ export class GlobeMap {
   private viewportAutoRotateBeforeMove: boolean | null = null;
   private viewportMovementGeneration = 0;
   private zoomCap: number | null = null;
+  private onCountryClickCb?: (c: CountryClickPayload) => void;
+  private readonly countryClickGesture: CountryClickGestureTracker = createCountryClickGestureTracker();
+  private removeCountryClick: (() => void) | null = null;
   private onMapContextMenuCb?: (payload: { lat: number; lon: number; screenX: number; screenY: number }) => void;
   private removeLongPress: (() => void) | null = null;
   private readonly handleContextMenu = (e: MouseEvent): void => {
@@ -792,6 +802,49 @@ export class GlobeMap {
     if (!coords) return;
     this.onMapContextMenuCb({ lat: coords.lat, lon: coords.lng, screenX: e.clientX, screenY: e.clientY });
   };
+
+  private installCountryClick(canvas: HTMLCanvasElement): void {
+    this.removeCountryClick?.();
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.isPrimary === false) {
+        markCountryClickDrag(this.countryClickGesture);
+        return;
+      }
+      startCountryClickGesture(this.countryClickGesture, { x: e.clientX, y: e.clientY });
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.isPrimary === false) return;
+      updateCountryClickGestureDrag(this.countryClickGesture, { x: e.clientX, y: e.clientY });
+    };
+    const onPointerEnd = (e: PointerEvent) => {
+      if (e.isPrimary === false) return;
+      finishCountryClickGesture(this.countryClickGesture);
+    };
+    const onClick = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      if (shouldSuppressCountryClick(this.countryClickGesture)) return;
+      if (!this.onCountryClickCb || !this.globe || this.destroyed) return;
+      const rect = this.container.getBoundingClientRect();
+      const coords = this.globe.toGlobeCoords(e.clientX - rect.left, e.clientY - rect.top);
+      if (!coords) return;
+      const hit = getCountryAtCoordinates(coords.lat, coords.lng);
+      if (!hit) return;
+      this.onCountryClickCb({ lat: coords.lat, lon: coords.lng, code: hit.code, name: hit.name });
+    };
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerEnd);
+    canvas.addEventListener('pointercancel', onPointerEnd);
+    canvas.addEventListener('click', onClick);
+    this.removeCountryClick = () => {
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerEnd);
+      canvas.removeEventListener('pointercancel', onPointerEnd);
+      canvas.removeEventListener('click', onClick);
+    };
+  }
 
   /** Right-click, or a long press on a phone, opens the point lookup. */
   private installContextMenu(): void {
@@ -994,6 +1047,7 @@ export class GlobeMap {
         if (now - lastMoveWake > 500) { lastMoveWake = now; wakeOnInteraction(); }
       }, { passive: true });
       canvas.addEventListener('pointerup', scheduleResumeAutoRotate);
+      this.installCountryClick(canvas);
       canvas.addEventListener('webglcontextlost', (e) => {
         e.preventDefault();
         this.webglLost = true;
@@ -1174,7 +1228,7 @@ export class GlobeMap {
         if (d._kind === 'conflict') {
           let label = `<b>${escapeHtml(d.name)}</b>`;
           if (d.parties?.length) label += `<br/>${t('components.deckgl.tooltip.parties')}: ${d.parties.map(p => escapeHtml(p)).join(', ')}`;
-          if (d.casualties) label += `<br/>${t('components.deckgl.tooltip.casualties')}: ${escapeHtml(d.casualties)}`;
+          if (d.casualties) label += `<br/>${t('components.deckgl.tooltip.casualties')}: ${escapeHtml(d.casualties.value)} (${conflictFigureSourceText(d.casualties)})`;
           return label;
         }
         if (d._kind === 'imageryFootprint') {
@@ -1607,6 +1661,7 @@ export class GlobeMap {
         if (event.buttons === 0) { cleanup(); return; }
         if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 4) return;
         dragged = true;
+        markCountryClickDrag(this.countryClickGesture);
         cleanup();
         // OrbitControls captures the real pointer, then receives subsequent
         // native moves/up, including when the pointer leaves the marker.
@@ -1968,7 +2023,7 @@ export class GlobeMap {
       const ic = d.intensity === 'high' ? '#ff3030' : d.intensity === 'medium' ? '#ff8800' : '#ffcc00';
       html = `<span style="color:${ic};font-weight:bold;">⚔ ${esc(d.name)}</span>` +
              (d.parties.length ? `<br><span style="opacity:.7;">${d.parties.map(esc).join(', ')}</span>` : '') +
-             (d.casualties ? `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.casualties')}: ${esc(d.casualties)}</span>` : '') +
+             (d.casualties ? `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.casualties')}: ${esc(d.casualties.value)}</span><br>${conflictFigureSourceLink(d.casualties)}` : '') +
              `<details class="conflict-history-details" style="margin-top:6px;"><summary style="cursor:pointer;font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:.6;list-style:none;user-select:none;padding:2px 0;">📜 ${t('popups.mapPopup.historicalProfile')}</summary>` +
              `<div class="conflict-history-content" style="margin-top:4px;"><span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${t('common.loading')}</span></div></details>`;
     } else if (d._kind === 'milbase') {
@@ -2067,25 +2122,8 @@ export class GlobeMap {
              `<br><span style="opacity:.5;">${esc(d.threatLevel)}</span>` +
              (coverage ? `<br>${coverage}` : '');
     } else if (d._kind === 'satellite') {
-      const sc = SAT_COUNTRY_COLORS[d.country] || '#ccccff';
-      const altBand = d.alt < 2000 ? 'LEO' : d.alt < 35786 ? 'MEO' : 'GEO';
-      const operatorName = SAT_OPERATOR_NAME[d.country] || getCountryNameByCode(d.country) || d.country;
-      const overHit = getCountryAtCoordinates(d._lat, d._lng);
-      const overLabel = overHit ? countryLabel(overHit.name, overHit.code) : t('orbitalWatch.satelliteSites.card.ocean');
-      if (ORBITAL_WATCH_ENABLED) {
-        el.classList.add('osat-card');
-        html = `<div style="min-width:220px;"><div data-osat-card-body>${this.satelliteCardBodyHtml(d)}</div><div data-osat-sites></div></div>`;
-      } else html = `<div style="min-width:220px;">` +
-        `<span style="color:${sc};font-weight:bold;font-size:calc(12px * var(--wm-panel-effective-scale, 1));">${SAT_TYPE_EMOJI[d.type] || '\u{1F6F0}'} ${esc(d.name)}</span>` +
-        `<div style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0 6px;">${esc(t('orbitalWatch.satelliteSites.card.norad', { id: d.id }))}</div>` +
-        `<div style="display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));">` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.type')}</span><span>${esc(SAT_TYPE_LABEL[d.type] || d.type)}</span>` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.operator')}</span><span style="color:${sc}">${esc(operatorName)}</span>` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.over')}</span><span>${esc(overLabel)}</span>` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.altBand')}</span><span>${altBand} \u00B7 ${Math.round(d.alt)} km</span>` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.inclination')}</span><span>${d.inclination.toFixed(1)}\u00B0</span>` +
-        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.velocity')}</span><span>${d.velocity.toFixed(1)} km/s</span>` +
-        `</div></div>`;
+      el.classList.add('osat-card');
+      html = `<div style="min-width:220px;"><div data-osat-card-body>${this.satelliteCardBodyHtml(d)}</div><div data-osat-sites></div></div>`;
     } else if (d._kind === 'imageryScene') {
       html = `<span style="color:#00b4ff;font-weight:bold;">&#128752; ${esc(d.satellite)}</span>` +
              `<br><span style="opacity:.7;">${esc(formatSceneTime(d.datetime))}</span>`;
@@ -2130,7 +2168,7 @@ export class GlobeMap {
               d.peaceAgreements?.length ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;display:block;margin-bottom:1px;">${t('popups.mapPopup.history.peaceAgreements')}</span>${d.peaceAgreements.map(a => `<div style="opacity:.7;">· ${esc(a)}</div>`).join('')}</div>` : '',
               recordedFatalities > 0
                 ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">${t('popups.mapPopup.history.recordedFatalities')}</span><span>~${recordedFatalities.toLocaleString(getLocale())}</span></div>`
-                : d.totalFatalities ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">${t('popups.mapPopup.history.totalFatalities')}</span><span>${esc(d.totalFatalities)}</span></div>` : '',
+                : '',
             ].filter(Boolean).join('');
             setTrustedHtml(content, trustedHtml(rows || `<span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${t('components.deckgl.tooltip.noUcdpData')}</span>`, 'legacy direct innerHTML migration'));
           } catch {
@@ -2218,7 +2256,7 @@ export class GlobeMap {
     el.addEventListener('mouseenter', () => {
       if (this.tooltipHideTimer) { clearTimeout(this.tooltipHideTimer); this.tooltipHideTimer = null; }
     });
-    const pinnedCard = ORBITAL_WATCH_ENABLED && d._kind === 'satellite';
+    const pinnedCard = d._kind === 'satellite';
     el.addEventListener('mouseleave', () => {
       if (pinnedCard) return;
       this.tooltipHideTimer = setTimeout(() => this.hideTooltip(), 2000);
@@ -3214,7 +3252,6 @@ export class GlobeMap {
       center: z.center,
       startDate: z.startDate,
       peaceAgreements: z.peaceAgreements,
-      totalFatalities: z.totalFatalities,
     }));
     this.flushMarkers();
   }
@@ -4027,8 +4064,8 @@ export class GlobeMap {
     this.onHotspotClickCb = cb;
   }
 
-  public setOnCountryClick(_cb: (c: CountryClickPayload) => void): void {
-    // Globe country click not yet implemented — no-op
+  public setOnCountryClick(cb: (c: CountryClickPayload) => void): void {
+    this.onCountryClickCb = cb;
   }
 
   public setOnMapContextMenu(cb: (payload: { lat: number; lon: number; screenX: number; screenY: number }) => void): void {
@@ -4730,7 +4767,7 @@ export class GlobeMap {
   }
 
   public setSatellites(input: SatellitePosition[]): void {
-    const positions = ORBITAL_WATCH_ENABLED ? orbitalLayerSatellites(input) : input;
+    const positions = orbitalLayerSatellites(input);
     this.satelliteMarkers = positions.map(s => ({
       _kind: 'satellite' as const,
       _lat: s.lat,
@@ -5006,6 +5043,8 @@ export class GlobeMap {
     this.container.removeEventListener('contextmenu', this.handleContextMenu);
     this.removeLongPress?.();
     this.removeLongPress = null;
+    this.removeCountryClick?.();
+    this.removeCountryClick = null;
     this.unsubscribeGlobeQuality?.();
     this.unsubscribeGlobeQuality = null;
     this.unsubscribeGlobeTexture?.();

@@ -65,6 +65,7 @@ async function loadChatAnalystPanel() {
       }
       export function trackAnalystQuestionSent(tier) {
         globalThis.__wmAnalystQuestionTelemetry?.push(tier);
+        return (outcome) => globalThis.__wmAnalystQuestionResults?.push(outcome);
       }
       export function trackAnalystControlAction(actionType, status, reason, tier) {
         globalThis.__wmAnalystControlTelemetry?.push({
@@ -107,7 +108,10 @@ async function loadChatAnalystPanel() {
       export function getAuthState() { return { user: null }; }
     `],
     ['premium-fetch-stub', `
-      export function premiumFetch() { return Promise.reject(new Error('not wired in test')); }
+      export function premiumFetch(...args) {
+        if (globalThis.__wmAnalystFetch) return globalThis.__wmAnalystFetch(...args);
+        return Promise.reject(new Error('not wired in test'));
+      }
     `],
     ['analyst-markdown-stub', `
       export function postProcessAnalystHtml(html) { return html; }

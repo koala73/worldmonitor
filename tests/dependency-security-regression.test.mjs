@@ -138,6 +138,20 @@ const vulnerableRanges = [
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../package-lock.json'],
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../pro-test/package-lock.json'],
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  // GHSA-p4f5-76q4-ffq7 (CVE-2026-140097): Vite network-exposed dev server RCE.
+  ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../package-lock.json'],
+  ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../pro-test/package-lock.json'],
+  ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../consumer-prices-core/package-lock.json'],
+  ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../blog-site/package-lock.json'],
+  // GHSA-rfgr-cjwv-66j6 (CVE-2026-137201): node-semver range-parsing ReDoS.
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../pro-test/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../consumer-prices-core/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../blog-site/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../workers/api-cors-preflight/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../workers/railway-reconcile-control/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
 ];
 
 for (const [name, vulnerable, versionsOf, path] of vulnerableRanges) {

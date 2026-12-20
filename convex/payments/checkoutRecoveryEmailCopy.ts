@@ -36,7 +36,7 @@ export type CheckoutRecoveryEmailInput = {
   step: "d1" | "d2";
   /** The plan the buyer picked. */
   chosen: RecoveryPlan;
-  /** The plan the button opens: `chosen` on D1, its annual plan on D2. */
+  /** The chosen plan, or its annual equivalent for the D2 control. */
   offered: RecoveryPlan;
   ctaUrl: string;
   /** Null when the one-click URL could not be signed. */

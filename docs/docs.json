@@ -260,6 +260,7 @@
                 "pages": [
                   "map-engine",
                   "orbital-surveillance",
+                  "orbital-watch",
                   "military-tracking",
                   "maritime-intelligence",
                   "natural-disasters",
@@ -640,6 +641,10 @@
                   {
                     "group": "Investigations",
                     "openapi": "api/InvestigationsService.openapi.yaml"
+                  },
+                  {
+                    "group": "Incidents",
+                    "openapi": "api/IncidentsService.openapi.yaml"
                   }
                 ]
               }
@@ -920,6 +925,7 @@
                 "pages": [
                   "zh/map-engine",
                   "zh/orbital-surveillance",
+                  "zh/orbital-watch",
                   "zh/military-tracking",
                   "zh/maritime-intelligence",
                   "zh/natural-disasters",
@@ -1300,6 +1306,10 @@
                   {
                     "group": "调查",
                     "openapi": "api/InvestigationsService.openapi.yaml"
+                  },
+                  {
+                    "group": "公共安全事件",
+                    "openapi": "api/IncidentsService.openapi.yaml"
                   }
                 ]
               }
@@ -1411,6 +1421,66 @@
     {
       "source": "/wm-analyst",
       "destination": "/panels/chat-analyst"
+    },
+    {
+      "source": "/methodology/country-instability-index",
+      "destination": "/country-instability-index"
+    },
+    {
+      "source": "/notifications",
+      "destination": "/api-notifications"
+    },
+    {
+      "source": "/mcp/overview",
+      "destination": "/mcp-overview"
+    },
+    {
+      "source": "/mcp/tools",
+      "destination": "/mcp-tools-reference"
+    },
+    {
+      "source": "/mcp-tools/historical",
+      "destination": "/mcp-tools/historical-intelligence"
+    },
+    {
+      "source": "/shipping-chokepoint-status-api",
+      "destination": "/chokepoint-status-api"
+    },
+    {
+      "source": "/api-reference/shipping-chokepoint-status-api",
+      "destination": "/chokepoint-status-api"
+    },
+    {
+      "source": "/global-procurement",
+      "destination": "/global-procurement-intelligence"
+    },
+    {
+      "source": "/procurement-intelligence",
+      "destination": "/global-procurement-intelligence"
+    },
+    {
+      "source": "/api",
+      "destination": "/api-reference"
+    },
+    {
+      "source": "/zh/mcp",
+      "destination": "/zh/mcp-overview"
+    },
+    {
+      "source": "/self-hosting/llm-configuration",
+      "destination": "/self-hosting"
+    },
+    {
+      "source": "/ai-configuration",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/webhooks",
+      "destination": "/api-notifications"
+    },
+    {
+      "source": "/troubleshooting",
+      "destination": "/support"
     },
     {
       "source": "/zh/docs/getting-started",

@@ -188,7 +188,6 @@ vi.mock('globe.gl', () => ({ default: vi.fn() }));
 vi.mock('@/services/analysis-worker', () => ({
   analysisWorker: { clusterNews: vi.fn(), analyzeCorrelations: vi.fn() },
 }));
-vi.mock('@/config/orbital-watch-flag', () => ({ ORBITAL_WATCH_ENABLED: true }));
 // The lookup's own requests are not what this test watches; they never answer.
 vi.mock('@/services/orbital/pass-client', () => ({ getOrbitalPassClient: () => ({ lookup: () => new Promise(() => {}), dispose: () => {} }) }));
 vi.mock('@/services/orbital/match', async (importOriginal) => ({

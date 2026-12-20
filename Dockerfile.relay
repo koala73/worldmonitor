@@ -53,6 +53,8 @@ COPY scripts/lib/usni-fleet-parser.cjs ./scripts/lib/usni-fleet-parser.cjs
 # llm-telemetry.cjs is transitively imported by _seed-utils.mjs (SIGTERM
 # telemetry flush, #4954) — missing it = silent startup crash in the image.
 COPY scripts/lib/llm-telemetry.cjs ./scripts/lib/llm-telemetry.cjs
+# llm-telemetry.cjs requires the Redis byte meter at load.
+COPY scripts/lib/redis-byte-meter.cjs ./scripts/lib/redis-byte-meter.cjs
 # Canonical CommonJS model policy required directly by ais-relay.cjs.
 COPY scripts/lib/llm-model-policy.cjs ./scripts/lib/llm-model-policy.cjs
 # DNS-vetted, address-pinned lookup for the public /rss proxy.

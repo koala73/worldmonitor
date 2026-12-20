@@ -722,6 +722,13 @@ describe('wm-session refresh-on-401 (Layer 2)', () => {
       });
       assert.equal(publicWeather.status, 200, 'public weather hydration must not participate in wm-session state');
 
+      // ucdpEvents rides the slow tier but refreshes its projection through its
+      // own CDN-shielded public URL (#12508), bypassing wm-session state.
+      const publicUcdp = await wrappedFetch('https://api.worldmonitor.app/api/bootstrap?keys=ucdpEvents&public=1', {
+        credentials: 'omit',
+      });
+      assert.equal(publicUcdp.status, 200, 'public UCDP projection refresh must not participate in wm-session state');
+
       const digest = await wrappedFetch('https://api.worldmonitor.app/api/news/v1/list-feed-digest?variant=full&lang=en&public=1', {
         credentials: 'omit',
       });
@@ -763,12 +770,13 @@ describe('wm-session refresh-on-401 (Layer 2)', () => {
     }
 
     assert.deepEqual(
-      forwarded.slice(-6),
+      forwarded.slice(-7),
       [
         { url: 'https://api.worldmonitor.app/api/bootstrap?tier=fast&public=1', credentials: 'omit' },
         { url: 'https://api.worldmonitor.app/api/bootstrap?public=1&tier=slow', credentials: 'omit' },
         { url: 'https://api.worldmonitor.app/api/bootstrap?keys=chinaPolicyEvents&public=1', credentials: 'omit' },
         { url: 'https://api.worldmonitor.app/api/bootstrap?keys=weatherAlerts&public=1', credentials: 'omit' },
+        { url: 'https://api.worldmonitor.app/api/bootstrap?keys=ucdpEvents&public=1', credentials: 'omit' },
         { url: 'https://api.worldmonitor.app/api/news/v1/list-feed-digest?variant=full&lang=en&public=1', credentials: 'omit' },
         { url: 'https://api.worldmonitor.app/api/displacement/v1/get-displacement-summary?flow_limit=50&public=1', credentials: 'omit' },
       ],

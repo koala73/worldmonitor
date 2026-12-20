@@ -6,7 +6,7 @@ import type {
   ServerContext,
 } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
-import { getCachedJson, getCachedJsonBatch, setCachedJson } from '../../../_shared/redis';
+import { getCachedJson, setCachedJson } from '../../../_shared/redis';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
 import { declaredSourceTier } from '../../../_shared/source-tiers';
@@ -31,7 +31,7 @@ import {
   type StoredFramingLabel,
 } from '../../../../shared/media-framing.js';
 import { INTEL_SOURCES, VARIANT_FEEDS } from './_feeds';
-import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
+import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
 export const MEDIA_PERSPECTIVE_CACHE_PREFIX = 'news:media-perspective:v2';
 const CACHE_TTL_SECONDS = 300;
@@ -212,7 +212,7 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
     readAt: new Date(now).toISOString(),
   };
   const [cached, revoked, storedFraming] = await Promise.all([
-    getCachedJsonBatch(feeds.flatMap(feed => [...feed.keys, ...countryKeys(feed)])),
+    readFeedBatch(feeds.flatMap(feed => [...feed.keys, ...countryKeys(feed)])),
     readRevokedUrlSet(),
     getCachedJson(mediaFramingKey(query.subject), true),
   ]);

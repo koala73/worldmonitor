@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { ensureHydrated } from '@/services/bootstrap';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
@@ -76,7 +76,7 @@ export class BigMacPanel extends Panel {
       wowSummary = `<div class="bm-wow-summary">Global avg: <span class="${cls}">${sign}${Math.abs(avg).toFixed(1)}% ${t('panels.bigmacWow')}</span></div>`;
     }
 
-    const updatedAt = data.fetchedAt ? new Date(data.fetchedAt).toLocaleDateString() : '';
+    const updatedAt = data.fetchedAt ? new Date(data.fetchedAt).toLocaleDateString(getLocale()) : '';
 
     const html = `
       <div class="gb-wrapper">

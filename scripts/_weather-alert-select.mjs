@@ -47,6 +47,12 @@ export const ECCC_ALERTS_URL = ECCC_ALERTS_URLS[0];
 export const ECCC_MAX_BYTES = 4 * 1024 * 1024;
 const ECCC_MAX_AGGREGATE_BYTES = 8 * 1024 * 1024;
 const ECCC_MAX_PAGES = 8;
+// ECCC usually answers in about a second, but on 2026-12-20 pages took 8-15 s
+// and some stalled partway, so every run failed at the shared 15 s timeout.
+// A page gets 30 s and one more try if it times out. The total keeps a slow
+// ECCC from holding back the US and WMO alerts published in the same run.
+export const ECCC_REQUEST_TIMEOUT_MS = 30_000;
+export const ECCC_TOTAL_TIMEOUT_MS = 90_000;
 
 export const SWIC_HOST = 'severeweather.wmo.int';
 export const SWIC_ALERTS_URL = 'https://severeweather.wmo.int/json/wmo_all.json';
@@ -751,8 +757,28 @@ export async function fetchEcccAlertFeatures({
   fetchFn = globalThis.fetch,
   userAgent,
   maxBytes = ECCC_MAX_BYTES,
+  requestTimeoutMs = ECCC_REQUEST_TIMEOUT_MS,
+  totalTimeoutMs = ECCC_TOTAL_TIMEOUT_MS,
 } = {}) {
   const byteBudget = { remaining: ECCC_MAX_AGGREGATE_BYTES };
+  const deadline = Date.now() + totalTimeoutMs;
+  const fetchPage = async (url) => {
+    const bytesBefore = byteBudget.remaining;
+    for (let attempt = 1; ; attempt += 1) {
+      const timeLeft = deadline - Date.now();
+      if (timeLeft <= 0) throw new Error('ECCC_TIME_LIMIT');
+      try {
+        return await fetchApprovedWeatherJson(url, {
+          allowedHosts: [ECCC_HOST], maxBytes, fetchFn, userAgent, byteBudget,
+          timeoutMs: Math.min(requestTimeoutMs, timeLeft),
+        });
+      } catch (err) {
+        if (err?.name !== 'TimeoutError' || attempt > 1) throw err;
+        // The partial body is discarded, so its bytes are not part of the set.
+        byteBudget.remaining = bytesBefore;
+      }
+    }
+  };
   let pages = 0;
   const seenIds = new Set();
   const features = [];
@@ -769,9 +795,7 @@ export async function fetchEcccAlertFeatures({
         const url = new URL(ECCC_ALERTS_URLS[index]);
         url.searchParams.set('offset', String(statusFeatures.length));
         pages += 1;
-        const data = await fetchApprovedWeatherJson(url.toString(), {
-          allowedHosts: [ECCC_HOST], maxBytes, fetchFn, userAgent, byteBudget,
-        });
+        const data = await fetchPage(url.toString());
         const page = requireAlertFeatures(data);
         if (data.type !== 'FeatureCollection'
           || !Number.isSafeInteger(data.numberMatched) || data.numberMatched < 0

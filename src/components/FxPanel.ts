@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { joinSafeHtml, safeHtml } from '@/utils/sanitize';
 import type { SafeHtml } from '@/utils/sanitize';
 
@@ -39,7 +39,7 @@ export type FxTabId = 'stress' | 'spot' | 'rub';
  */
 function formatRate(value: number): string {
   const abs = Math.abs(value);
-  if (abs >= 1000) return Math.round(value).toLocaleString();
+  if (abs >= 1000) return Math.round(value).toLocaleString(getLocale());
   if (abs >= 100) return value.toFixed(2);
   if (abs >= 1) return value.toFixed(4);
   return value.toPrecision(4);

@@ -139,7 +139,15 @@ async function withTransaction<T>(
           request.onerror = () => reject(request.error);
         } else {
           tx.oncomplete = () => resolve(undefined as T);
-          tx.onerror = () => reject(tx.error);
+          // A request-level error bubbles to `tx.onerror` before the transaction
+          // aborts, so `tx.error` is still null there; read the request's error.
+          tx.onerror = (event) => reject(
+            tx.error
+            ?? (event?.target as IDBRequest | null)?.error
+            ?? new DOMException('IndexedDB transaction failed', 'UnknownError'),
+          );
+          // A commit-time failure (QuotaExceededError) fires only `abort`.
+          tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
         }
       });
     } catch (err: unknown) {

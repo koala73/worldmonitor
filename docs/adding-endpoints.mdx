@@ -408,6 +408,7 @@ These conventions are enforced across the codebase. Follow them for consistency.
 - One file per RPC pair: `list_earthquakes.proto`, `get_earthquake_details.proto`
 - Service definition: `service.proto`
 - Use `snake_case` for file names and field names
+- Give `(sebuf.http.query)` parameters `snake_case` names, such as `country_code`. The gateway accepts `countryCode` and `country_code` as aliases for each other because older routes use the camelCase name.
 
 ### Time fields
 

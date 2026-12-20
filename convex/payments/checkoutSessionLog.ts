@@ -4,11 +4,14 @@
  * The funnel step between "clicked upgrade" (Umami `checkout-start`) and
  * "tried to pay" (a Dodo payment row) had no durable record: Dodo creates a
  * subscription only on a payment attempt, and `/api/create-checkout` request
- * logs keep one day. These rows count buyers who reached the Dodo form, and
+ * logs keep one day. Creation does not prove a form load, and
  * `sessionId` joins them to Dodo payments by `checkout_session_id`.
  *
  * Keyed by account so account deletion removes them; older rows self-prune.
  */
+import { PREFERENCE_VARIANTS } from "../../shared/cloud-preferences-contract";
+import { welcomeExperiment, welcomeChannel, welcomeViewport, type WelcomeExperiment } from "../lib/welcomeExperiment";
+import { resolveProductToPlan } from "../config/productCatalog";
 import { v } from "convex/values";
 import { internalMutation, internalQuery, type ActionCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
@@ -31,6 +34,7 @@ export const recordCheckoutSessionCreated = internalMutation({
     sessionId: v.optional(v.string()),
     checkoutChannel: v.optional(v.string()),
     attributionSource: v.optional(v.string()),
+    welcomeExperiment: v.optional(welcomeExperiment),
     anonymous: v.boolean(),
     occurredAt: v.number(),
   },
@@ -44,7 +48,28 @@ export const recordCheckoutSessionCreated = internalMutation({
         .first();
       if (existing) return;
     }
-    await ctx.db.insert("checkoutSessionEvents", args);
+    // Standalone Pro can start checkout before this browser has restored
+    // the buyer's account-wide choice. Check it in the same transaction as
+    // the log write. Keep the operational row even when attribution is off.
+    const { welcomeExperiment: assignment, ...session } = args;
+    let tag = assignment;
+    if (tag) {
+      try {
+        const preferences = await ctx.db.query("userPreferences")
+          .withIndex("by_user_variant", (q) => q.eq("userId", args.userId))
+          .take(PREFERENCE_VARIANTS.length + 1);
+        if (preferences.length > PREFERENCE_VARIANTS.length ||
+            preferences.some(({ data }) => data?.["wm-analytics-opt-out"] === "1")) {
+          tag = undefined;
+        }
+      } catch {
+        // sentry-coverage-ok: omit optional attribution and log only the
+        // coverage gap. Forwarding the raw error risks exposing preferences.
+        console.warn("[checkout-session-log] attribution skipped: preference read failed");
+        tag = undefined;
+      }
+    }
+    await ctx.db.insert("checkoutSessionEvents", tag ? { ...session, welcomeExperiment: tag } : session);
     const expired = await ctx.db
       .query("checkoutSessionEvents")
       .withIndex("by_occurredAt", (q) =>
@@ -64,14 +89,23 @@ export async function recordCreatedCheckoutSession(
     sessionId?: string;
     checkoutChannel?: string;
     attributionSource?: string;
+    welcomeExperiment?: WelcomeExperiment;
     anonymous: boolean;
   },
 ): Promise<void> {
+  const record = internal.payments.checkoutSessionLog.recordCheckoutSessionCreated;
+  const occurredAt = Date.now();
   try {
-    await ctx.runMutation(
-      internal.payments.checkoutSessionLog.recordCheckoutSessionCreated,
-      { ...args, occurredAt: Date.now() },
-    );
+    try {
+      await ctx.runMutation(record, { ...args, occurredAt });
+    } catch (err) {
+      if (!args.welcomeExperiment) throw err;
+      // A commit conflict can exhaust Convex retries after the handler ran.
+      // Queue one independent write with no preference dependency or tag.
+      const { welcomeExperiment: _tag, ...session } = args;
+      await ctx.scheduler.runAfter(0, record, { ...session, occurredAt });
+      console.warn("[checkout-session-log] attribution skipped: operational retry queued");
+    }
   } catch (err) {
     // sentry-coverage-ok: Convex forwards this failed durable write to Sentry.
     console.error(
@@ -92,12 +126,148 @@ export const countCheckoutSessions = internalQuery({
       .withIndex("by_occurredAt", (q) => q.gte("occurredAt", sinceMs).lt("occurredAt", untilMs))
       .take(CHECKOUT_SESSION_COUNT_SCAN_LIMIT);
     const signedIn = rows.filter((r) => !r.anonymous);
+    // The index is chronological. Credit retries and switches to the first
+    // product selected in this window, once per account.
+    const accounts = new Map<string, { plan: string; attempted: boolean; paid: boolean }>();
+    let attemptedSessions = 0;
+    let succeededSessions = 0;
+    for (const row of rows) {
+      const account = accounts.get(row.userId) ?? {
+        plan: resolveProductToPlan(row.productId) ?? "unknown", attempted: false, paid: false,
+      };
+      if (row.paymentObserved) {
+        attemptedSessions++;
+        account.attempted = true;
+      }
+      if (row.paymentObserved === "succeeded") {
+        succeededSessions++;
+        account.paid = true;
+      }
+      accounts.set(row.userId, account);
+    }
+    const buyers = [...accounts.values()];
+    const cohort = (plan: string) => {
+      const group = buyers.filter((a) => a.plan === plan);
+      return {
+        accounts: group.length,
+        attempted: group.filter((a) => a.attempted).length,
+        paid: group.filter((a) => a.paid).length,
+      };
+    };
     return {
+      attemptedSessions,
+      attemptedAccounts: buyers.filter((a) => a.attempted).length,
+      succeededSessions,
+      succeededAccounts: buyers.filter((a) => a.paid).length,
+      proMonthly: cohort("pro_monthly"),
+      proAnnual: cohort("pro_annual"),
+      apiStarterMonthly: cohort("api_starter"),
       sessions: rows.length,
-      accounts: new Set(rows.map((r) => r.userId)).size,
+      accounts: accounts.size,
       signedInSessions: signedIn.length,
       signedInAccounts: new Set(signedIn.map((r) => r.userId)).size,
       truncated: rows.length === CHECKOUT_SESSION_COUNT_SCAN_LIMIT,
     };
+  },
+});
+
+const WEEK_MS = 7 * DAY_MS;
+const HISTORY_LIMIT = 100;
+
+function welcomeCounts() {
+  return { hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 0 };
+}
+
+/**
+ * Sum both arms across pages with fixed arguments. Assignment and conversion
+ * windows are half-open. The first retained tagged session fixes the account's
+ * arm and segment before filters, even on retries from another browser.
+ * These are account outcomes, not session matches or assignment denominators.
+ */
+export const welcomeExperimentFunnel = internalQuery({
+  args: {
+    sinceMs: v.number(),
+    untilMs: v.number(),
+    asOfMs: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    channel: v.optional(welcomeChannel),
+    vw: v.optional(welcomeViewport),
+  },
+  handler: async (ctx, { sinceMs, untilMs, asOfMs, cursor, channel, vw }) => {
+    const now = Date.now();
+    if (![sinceMs, untilMs, asOfMs].every(Number.isSafeInteger) ||
+        sinceMs >= untilMs || untilMs > asOfMs || asOfMs > now ||
+        sinceMs < now - CHECKOUT_SESSION_EVENT_RETENTION_MS) {
+      throw new Error("Use sinceMs < untilMs <= asOfMs <= now within checkout retention (90 days)");
+    }
+    const { page, isDone, continueCursor } = await ctx.db.query("checkoutSessionEvents")
+      .withIndex("by_occurredAt", (q) =>
+        q.gte("occurredAt", sinceMs).lt("occurredAt", Math.min(untilMs + WEEK_MS, asOfMs)))
+      .paginate({ cursor, numItems: 25 });
+    const arms = { control: welcomeCounts(), value: welcomeCounts() };
+    for (const session of page) {
+      const assignment = session.welcomeExperiment;
+      if (!assignment || session.anonymous) continue;
+      const { assignedAt, arm } = assignment;
+      const end = assignedAt + WEEK_MS;
+      if (assignedAt < sinceMs || assignedAt >= untilMs || end > asOfMs ||
+          session.occurredAt < assignedAt || session.occurredAt >= end ||
+          (channel && assignment.channel !== channel) || (vw && assignment.vw !== vw)) continue;
+
+      const { userId } = session;
+      const sessions = ctx.db.query("checkoutSessionEvents")
+        .withIndex("by_user_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", session.occurredAt));
+      let scanned = 0;
+      let first = false;
+      for await (const prior of sessions) {
+        if (++scanned > HISTORY_LIMIT) throw new Error("Checkout history exceeds report limit");
+        if (!prior.anonymous && prior.welcomeExperiment) {
+          first = prior._id === session._id;
+          break;
+        }
+      }
+      if (!first) continue;
+      const bucket = arms[arm];
+      bucket.hostedCheckout++;
+
+      // Bound raw payment rows, including failed attempts. Fail explicitly
+      // rather than treating a partial history as evidence of a first charge.
+      const payments = ctx.db.query("paymentEvents")
+        .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", asOfMs));
+      let firstPaidAt = Infinity;
+      // The index orders successes by event time, independent of arrival.
+      const earliest = new Map<string, { at: number; tied: boolean }>();
+      scanned = 0;
+      for await (const charge of payments) {
+        if (++scanned > HISTORY_LIMIT) throw new Error("Payment history exceeds report limit");
+        if (charge.type !== "charge" || charge.status !== "succeeded" || charge.amount <= 0) continue;
+        firstPaidAt = Math.min(firstPaidAt, charge.occurredAt);
+        if (firstPaidAt < assignedAt) break;
+        const firstCharge = earliest.get(charge.dodoPaymentId);
+        if (!firstCharge) earliest.set(charge.dodoPaymentId, { at: charge.occurredAt, tied: false });
+        else if (firstCharge.at === charge.occurredAt) firstCharge.tied = true;
+      }
+      if (firstPaidAt < assignedAt) continue;
+
+      let earliestPending = Infinity;
+      for (const [paymentId, { at, tied }] of earliest) {
+        // claimStuckPaymentReconciliation can insert only one terminal charge
+        // per payment. A second row at that instant confirms the success time.
+        if (tied) continue;
+        const marker = await ctx.db.query("paymentReconciliationAttempts")
+          .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", paymentId))
+          .first();
+        if (marker?.action === "terminal_reconciled" && marker.observedStatus === "succeeded" &&
+            marker.userId === userId && marker.reconciledAt === at) {
+          earliestPending = Math.min(earliestPending, marker.pendingOccurredAt);
+        }
+      }
+      if (earliestPending < assignedAt || (firstPaidAt >= end && earliestPending < end)) {
+        bucket.paidTimingUnknown++;
+      } else if (firstPaidAt < end) {
+        bucket.firstPaid++;
+      }
+    }
+    return { ...arms, isDone, continueCursor };
   },
 });

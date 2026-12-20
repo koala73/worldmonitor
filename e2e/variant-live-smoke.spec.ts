@@ -1,5 +1,8 @@
 import { expect, test, type Request } from '@playwright/test';
-import { assertSignedOutAuthHydrationKeepsHeaderStable } from './header-reservation';
+import {
+  assertPhoneHeaderAuthStaysInViewport,
+  assertSignedOutAuthHydrationKeepsHeaderStable,
+} from './header-reservation';
 import {
   apiPath,
   captureLocalApiResponse,
@@ -79,6 +82,19 @@ const truncate = (text: string, maxLength = 360): string => {
 
 test.describe('variant live reliability smoke', () => {
   test.setTimeout(120_000);
+
+  test('opens Analyst on the first visit before a reload seeds missing panels', async ({ page }) => {
+    await page.addInitScript(() => {
+      if (window !== window.top) return;
+      localStorage.setItem('wm-layer-warning-dismissed', 'true');
+      localStorage.setItem('worldmonitor-mission-preset-dismissed-v1', '1');
+    });
+    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('html')).toHaveAttribute('data-wm-event-handlers-ready', 'true');
+    await page.locator('.analyst-hud-open:visible, .analyst-mobile-strip-btn:visible').click();
+    const analyst = page.locator('.analyst-floating-window [data-panel="chat-analyst"]');
+    await expect(analyst.locator('.panel-locked-cta')).toBeVisible();
+  });
 
   test('boots the current variant without unexpected public API 401s', async ({
     page,
@@ -281,5 +297,7 @@ test.describe('variant live reliability smoke', () => {
     expect(unexpected401, diagnostics).toEqual([]);
     expect(unexpectedPageErrors, diagnostics).toEqual([]);
     expect(panelDiagnostics.missingExpected, diagnostics).toEqual([]);
+
+    await assertPhoneHeaderAuthStaysInViewport(page);
   });
 });

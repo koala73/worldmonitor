@@ -1667,8 +1667,14 @@
       "none": "Brak najnowszych ustaleń wywiadu",
       "monitoring": "MONITOROWANIE",
       "scanning": "Skanowanie w poszukiwaniu korelacji i anomalii...",
-      "reviewRecommended": "{{count}} ustalenia wywiadowcze – zalecana recenzja",
-      "count": "{{count}} ustalenia wywiadowcze",
+      "reviewRecommended_one": "{{count}} ustalenie wywiadowcze – zalecana recenzja",
+      "reviewRecommended_few": "{{count}} ustalenia wywiadowcze – zalecana recenzja",
+      "reviewRecommended_many": "{{count}} ustaleń wywiadowczych – zalecana recenzja",
+      "reviewRecommended_other": "{{count}} ustaleń wywiadowczych – zalecana recenzja",
+      "count_one": "{{count}} ustalenie wywiadowcze",
+      "count_few": "{{count}} ustalenia wywiadowcze",
+      "count_many": "{{count}} ustaleń wywiadowczych",
+      "count_other": "{{count}} ustaleń wywiadowczych",
       "detected": "{{count}} WYKRYTO",
       "critical": "{{count}} KRYTYCZNY",
       "highPriority": "{{count}} WYSOKI PRIORYTET",
@@ -1986,7 +1992,10 @@
       "tonePositive": "Pozytywne",
       "overall": "Ogółem: {{tone}}",
       "signalTypesEvents": "{{types}} typy sygnałów • {{events}} zdarzenia",
-      "newsSignals": "{{news}} wiadomości • {{signals}} sygnały",
+      "newsSignals_one": "{{news}} wiadomości • {{count}} sygnał",
+      "newsSignals_few": "{{news}} wiadomości • {{count}} sygnały",
+      "newsSignals_many": "{{news}} wiadomości • {{count}} sygnałów",
+      "newsSignals_other": "{{news}} wiadomości • {{count}} sygnałów",
       "sources_few": "{{count}} źródła",
       "sources_many": "{{count}} źródeł",
       "provenanceTitle": "Pochodzenie zasięgu: ile pozyskanych artykułów i odrębnych źródeł wybrano dla tego briefu",
@@ -2215,6 +2224,7 @@
       "withheldNote": "W utajnione",
       "productionCaption": "Udziały krajów w rzeczywistej produkcji. Warstwa złóż na mapie pokazuje, gdzie znajdują się zasoby; ta tabela pokazuje, kto je wydobywa lub rafinuje.",
       "productionProLocked": "Uaktualnij do PRO, aby uzyskać udziały krajów górnictwwa i rafinacji z koncentracją (indeks koncentracji producenta) według etapu.",
+      "navigationWarningsUnavailable": "Ostrzeżenia nawigacyjne są niedostępne. Dane AIS i tranzytowe dla {{total}}/{{total}}, pełne dane dla 0. Brak ostrzeżeń może obniżyć wyniki.",
       "partialTransitCoverage": "Dane tranzytu niedostępne: {{names}}",
       "oilPipelinesUnavailable": "Dane dotyczące rurociągów naftowych są niedostępne",
       "gasPipelinesUnavailable": "Dane dotyczące rurociągów gazowych są niedostępne",
@@ -2818,6 +2828,9 @@
       "retry": "Spróbuj ponownie",
       "retrying": "Ponawianie…",
       "dismiss": "Odrzuć"
+    },
+    "checkoutPendingBanner": {
+      "message": "Nie udało się potwierdzić płatności. Jeśli została przez Ciebie zatwierdzona, plan uruchomi się automatycznie. Jeśli nie, spróbuj ponownie."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3773,7 +3786,11 @@
       "health": {
         "evidence": "DOWODY STANU"
       },
-      "description": "Podmorski kabel telekomunikacyjny przenoszący międzynarodowy ruch internetowy. Te kable światłowodowe stanowią szkielet globalnej łączności internetowej, przesyłając ponad 95% danych międzykontynentalnych."
+      "description": "Podmorski kabel telekomunikacyjny przenoszący międzynarodowy ruch internetowy. Te kable światłowodowe stanowią szkielet globalnej łączności internetowej, przesyłając ponad 95% danych międzykontynentalnych.",
+      "history": "Ostatnia aktywność zgłoszona przez NGA",
+      "routeHistory": "Historia trasy · Kabel niepotwierdzony",
+      "routeNotice": "Komunikat o trasie · Kabel niepotwierdzony",
+      "countryContext": "Zakłócenie w kraju · Przyczyna niepotwierdzona"
     },
     "repairShip": {
       "note": "Śledzenie statku naprawczego wskazuje na aktywne rozmieszczenie w kierunku miejsca awarii.",
@@ -3851,6 +3868,7 @@
     "monitoring": "Monitorowanie",
     "viewUSGS": "Zobacz na USGS",
     "viewNRCan": "Zobacz na Earthquakes Canada",
+    "viewEMSC": "Zobacz na EMSC",
     "expired": "Wygasły",
     "timeAgo": {
       "s": "{{count}}s temu",
@@ -4368,7 +4386,6 @@
         "conflictSince": "Konflikt od",
         "peaceAgreements": "Porozumienia pokojowe",
         "recordedFatalities": "Odnotowane ofiary śmiertelne",
-        "totalFatalities": "Łączna liczba ofiar",
         "operationalSince": "Eksploatowany od",
         "treaties": "Traktaty",
         "iaeaStatus": "Status MAEA",
@@ -4989,7 +5006,7 @@
   "auth": {
     "signIn": "Zaloguj się",
     "createAccount": "Utwórz konto",
-    "freeReason": "Za darmo: zapisz układ, obserwuj kraje, alerty",
+    "freeReason": "Za darmo: zapisz układ i alerty",
     "settings": "Ustawienia",
     "planBilling": "Plan i rozliczenia",
     "passkeyOffer": {}

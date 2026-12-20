@@ -1,5 +1,4 @@
 import { CountrySectionError } from '@/services/country-brief-error';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { storageFacilityImageryTarget } from '@/services/orbital/energy-imagery';
 import { Panel } from './Panel';
 import { syncDrawerImageryRows, type DrawerImageryMount } from './map-popup-imagery';
@@ -29,6 +28,7 @@ import {
 } from '@/shared/storage-facility-registry-store';
 import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import { bindActivationKeys } from '@/utils/activation';
+import { getLocale } from '@/services/i18n';
 
 const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient(getRpcBaseUrl(), {
   fetch: rpcFetch,
@@ -101,7 +101,7 @@ function capacityLabel(f: StorageFacilityEntry): string {
   }
   if ((f.facilityType === 'spr' || f.facilityType === 'crude_tank_farm')
       && typeof f.capacityMb === 'number' && f.capacityMb > 0) {
-    return `${f.capacityMb.toLocaleString()} Mb`;
+    return `${f.capacityMb.toLocaleString(getLocale())} Mb`;
   }
   return '—';
 }
@@ -395,7 +395,7 @@ export class StorageFacilityMapPanel extends Panel {
       return;
     }
     const f = !this.detailLoading ? this.detail?.facility : null;
-    const target = ORBITAL_WATCH_ENABLED && f ? storageFacilityImageryTarget(f) : null;
+    const target = f ? storageFacilityImageryTarget(f) : null;
     const slot = this.content.querySelector<HTMLElement>('[data-orbital-imagery-slot]');
     const key = f && target
       ? `${f.id}:${target.point.lat}:${target.point.lon}:${target.kind === 'point' ? (target.cropHalfSizeKm ?? '') : ''}`
@@ -581,7 +581,7 @@ export class StorageFacilityMapPanel extends Panel {
 
     const typeLabel = TYPE_LABEL[f.facilityType] ?? f.facilityType;
     const age = evidenceAge(f);
-    const imagerySlot = ORBITAL_WATCH_ENABLED && storageFacilityImageryTarget(f)
+    const imagerySlot = storageFacilityImageryTarget(f)
       ? '<div data-orbital-imagery-slot></div>'
       : '';
 

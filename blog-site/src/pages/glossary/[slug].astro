@@ -1,6 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 import { GLOSSARY_TERMS, PIZZINT_LEVELS } from '../../data/glossary';
+import { glossaryHead } from '../../lib/glossary-head';
 // One renderer with middleware.ts, which swaps in the current level at request
 // time. Its markup sits outside this component, so its styles are global below.
 import { glossaryPizzaIndex, renderPizzaIndexSection } from '../../../../scripts/live-pages/pentagon-pizza-index.mjs';
@@ -22,14 +23,7 @@ const related = term.related.map((slug) => bySlug.get(slug)).filter((t) => t != 
 
 const pageUrl = `https://www.worldmonitor.app/blog/glossary/${term.slug}/`;
 const termLabel = `${term.term}${term.abbr ? ` (${term.abbr})` : ''}`;
-const metaTitle = term.abbr
-  ? `${term.abbr} Definition | World Monitor`
-  : `${term.term} Definition | World Monitor`;
-const titleTag = term.metaTitle ?? metaTitle;
-const description = term.metaDescription ?? term.short;
-const metaDescription = description.length <= 160
-  ? description
-  : `${description.slice(0, 157).replace(/\s+\S*$/, '')}...`;
+const { title: titleTag, description: metaDescription } = glossaryHead(term);
 
 const { reading: publishedReading, dateModified } = term.liveReading === 'pizzint'
   ? glossaryPizzaIndex(pulses, term.modifiedDate)

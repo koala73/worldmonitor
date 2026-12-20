@@ -5,14 +5,13 @@ import type {
   ServerContext,
 } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import type { NewsItemCore } from '../../../../shared/news-clustering-core.js';
-import { getCachedJsonBatch } from '../../../_shared/redis';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
 import { CLAIM_MAX_CHARS, claimCandidates } from '../../../_shared/claim-match';
 // The generated claim-search slice, never ./_feeds: that bundles the whole
 // server catalog into the MCP function.
 import { CLAIM_SEARCH_FEEDS } from '../../../../shared/news-catalog.claim-search.generated';
-import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
+import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
 /**
  * #9092 follow-up: /verify and verify_claim searched only the served digest,
@@ -105,7 +104,7 @@ async function readPool(): Promise<ClaimPool> {
   const countryKeys = [...unique.map(([, feed]) => feed.url), ...depthUrls].map(url => rssFeedCountryCacheKey('full', url));
   const now = Date.now();
   const [cached, revoked] = await Promise.all([
-    getCachedJsonBatch([...unique.map(([key]) => key), ...depthUrls.map(url => rssFeedCacheKey('full', url)), ...countryKeys]),
+    readFeedBatch([...unique.map(([key]) => key), ...depthUrls.map(url => rssFeedCacheKey('full', url)), ...countryKeys]),
     readRevokedUrlSet(),
   ]);
   if (!revoked.readable) return { items: [], feedsSearched: 0, feedTotal: unique.length, feedCached: 0, readable: false, readAt: now };

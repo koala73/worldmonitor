@@ -4,7 +4,7 @@
  *
  * The CLI verifies every host's ownership key before notifying search engines:
  *   node scripts/seo-indexnow-submit.mjs
- *   node scripts/seo-indexnow-submit.mjs --host worldmonitor.app
+ *   node scripts/seo-indexnow-submit.mjs --host www.worldmonitor.app
  *
  * IndexNow requires all URLs in one request to share the same host.
  * Submits separate batches per subdomain.
@@ -28,7 +28,6 @@ import {
 // 403 UserForbiddedToAccessSite even though the key file served fine — never
 // reuse it (#6055).
 export const INDEXNOW_KEY = 'f25eec9ff48713a38c0a66a7f0628d46';
-const APEX_INDEXNOW_KEY = '315df476ff0a007d587f6a7455aa3e4e';
 const BLOG_DIR = new URL('../blog-site/src/content/blog/', import.meta.url);
 const BLOG_BEST_GUIDES_DIR = new URL('../blog-site/src/content/guides/best/', import.meta.url);
 const BLOG_AUTHORS_DIR = new URL('../blog-site/src/pages/authors/', import.meta.url);
@@ -125,10 +124,8 @@ function getBlogUrls() {
   ];
 }
 
-const APEX_HOST = 'worldmonitor.app';
 const WWW_HOST = 'www.worldmonitor.app';
 
-const APEX_URLS = uniqueSorted(getSitemapUrlsForHost(APEX_HOST));
 const WWW_URLS = uniqueSorted([
   ...getSitemapUrlsForHost(WWW_HOST),
   ...getBlogUrls(),
@@ -150,7 +147,7 @@ const WWW_URLS = uniqueSorted([
  */
 export const INDEXNOW_VARIANT_HOSTS = Object.freeze(
   uniqueSorted(ROOT_SITEMAP_URLS.map((url) => new URL(url).hostname))
-    .filter((host) => host !== APEX_HOST && host !== WWW_HOST),
+    .filter((host) => host !== WWW_HOST),
 );
 
 function urlsForHost(host, extraUrls = []) {
@@ -167,7 +164,6 @@ function batch(host, urls, key = INDEXNOW_KEY) {
 }
 
 export const INDEXNOW_BATCHES = Object.freeze([
-  batch(APEX_HOST, APEX_URLS, APEX_INDEXNOW_KEY),
   batch(WWW_HOST, WWW_URLS),
   // The sitemap lists each variant's canonical /dashboard; the bare root is the
   // AI-crawler stub surface middleware.ts serves, so submit both.

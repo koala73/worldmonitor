@@ -63,7 +63,7 @@ const { RESERVOIR_ALERT_EVENT_TYPE, reservoirAlertDecision } = require('./lib/re
 // Mirrors INTELLIGENCE_FINDING_EVENT_TYPE in shared/alert-rule-shape.ts.
 const INTELLIGENCE_FINDING_EVENT_TYPE = 'intelligence_finding';
 const { buildTripwireAlertContent, fetchTripwireSubscribers } = require('./lib/investigation-tripwire-relay.cjs');
-const { TIER_GLOBAL, TIER_LOCAL, TIER_OPT_IN, NEWS_LOCAL_IMPORTANCE_SCORE, resolveDeliveryTier } = require('./lib/notification-delivery-tiers.cjs');
+const { TIER_GLOBAL, TIER_LOCAL, TIER_OPT_IN, NEWS_GLOBAL_IMPORTANCE_SCORE, NEWS_LOCAL_IMPORTANCE_SCORE, resolveDeliveryTier } = require('./lib/notification-delivery-tiers.cjs');
 const {
   parseSuppressionEntries,
   isLinkSuppressed,
@@ -464,6 +464,11 @@ async function getUserTier(userId) {
 
 const RELAY_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-webhook-cap';
 
+function quotaSignal(budget, timeoutMs = 10_000) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return budget ? AbortSignal.any([budget, timeout]) : timeout;
+}
+
 /**
  * Resolves the user's UTC-day custom webhook delivery limit (Pro: 25,
  * Pro Business: 50, API Starter: 500, API Business / Enterprise default: 5,000;
@@ -471,11 +476,12 @@ const RELAY_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-webhook-cap';
  * branch so non-webhook channels (Telegram, Slack, Discord, Teams, Email,
  * Web Push) make zero extra Redis/Convex calls.
  */
-async function getUserWebhookDailyLimit(userId, userTier) {
+async function getUserWebhookDailyLimit(userId, userTier, budget) {
   if (!Number.isFinite(Number(userTier)) || Number(userTier) < 1) return 0;
+  const quotaRedis = (...args) => upstashRequest(args, { signal: quotaSignal(budget) });
   const cacheKey = `${RELAY_WEBHOOK_CAP_CACHE_PREFIX}:${userId}`;
   try {
-    const cached = await upstashRest('GET', cacheKey);
+    const cached = await quotaRedis('GET', cacheKey);
     if (cached === 'unlimited') return null;
     if (cached !== null && cached !== undefined) {
       const parsed = Number(cached);
@@ -490,26 +496,48 @@ async function getUserWebhookDailyLimit(userId, userTier) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
       body: JSON.stringify({ userId }),
-      signal: AbortSignal.timeout(5000),
+      signal: quotaSignal(budget, 5000),
     });
     if (!res.ok) {
-      await upstashRest('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
+      await quotaRedis('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
       return fallback;
     }
     const data = await res.json();
     if (data?.webhookDeliveriesPerDay === null) {
-      await upstashRest('SET', cacheKey, 'unlimited', 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
+      await quotaRedis('SET', cacheKey, 'unlimited', 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
       return null;
     }
     const resolved = isValidDailyCap(data?.webhookDeliveriesPerDay)
       ? data.webhookDeliveriesPerDay
       : resolveDailyDeliveryLimitByTier(data?.tier ?? userTier);
-    await upstashRest('SET', cacheKey, String(resolved), 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
+    await quotaRedis('SET', cacheKey, String(resolved), 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
     return resolved;
   } catch {
-    await upstashRest('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
+    await quotaRedis('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
     return fallback;
   }
+}
+
+const RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT = [
+  "if tonumber(redis.call('GET', KEYS[1]) or '0') <= 0 then return 0 end",
+  "return redis.call('DECR', KEYS[1])",
+].join(' ');
+
+async function evalWebhookCounter(budget, script, counterKey, ...args) {
+  const res = await fetch(UPSTASH_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${UPSTASH_TOKEN}`,
+      'Content-Type': 'application/json',
+      'User-Agent': 'worldmonitor-relay/1.0',
+    },
+    body: JSON.stringify(['EVAL', script, '1', counterKey, ...args]),
+    signal: quotaSignal(budget),
+  });
+  if (!res.ok) throw new Error(`Upstash EVAL HTTP ${res.status}`);
+  const data = await res.json();
+  if (data?.result == null) throw new Error('Missing webhook counter result');
+  return Number(data.result);
 }
 
 /**
@@ -517,14 +545,14 @@ async function getUserWebhookDailyLimit(userId, userTier) {
  * sharing the exact same per-account Redis key (`webhook:daily:<quotaTag>:<day>`)
  * as `shipping-webhook-worker.mjs`.
  *
- * Returns `{ allowed: true, unavailable: false, limit, count }` when admitted,
+ * Returns `{ allowed: true, unavailable: false, limit, count, release? }` when admitted,
  * `{ allowed: false, unavailable: false, limit, count }` when the daily cap is
  * genuinely exhausted, or `{ allowed: false, unavailable: true, limit, count: null }`
  * on transient Redis errors so retry-capable callers (e.g. tripwires) can retry
  * instead of silently dropping the alert.
  */
-async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) {
-  const limit = await getUserWebhookDailyLimit(userId, userTier);
+async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now(), budget) {
+  const limit = await getUserWebhookDailyLimit(userId, userTier, budget);
   if (limit === null) return { allowed: true, unavailable: false, limit: null, count: null };
   if (!isValidDailyCap(limit) || limit <= 0) return { allowed: false, unavailable: false, limit: 0, count: 0 };
   const counterKey = webhookDailyCounterKey(
@@ -533,27 +561,22 @@ async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) 
     utcDayKey(nowMs),
   );
   try {
-    const res = await fetch(UPSTASH_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${UPSTASH_TOKEN}`,
-        'Content-Type': 'application/json',
-        'User-Agent': 'worldmonitor-relay/1.0',
-      },
-      body: JSON.stringify([
-        'EVAL',
-        RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT,
-        '1',
-        counterKey,
-        String(limit),
-        String(DAILY_COUNTER_TTL_SECONDS),
-      ]),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) throw new Error(`Upstash EVAL HTTP ${res.status}`);
-    const data = await res.json();
-    const count = Number(data?.result);
-    if (Number.isFinite(count) && count > 0) return { allowed: true, unavailable: false, limit, count };
+    const count = await evalWebhookCounter(budget, RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey, String(limit), String(DAILY_COUNTER_TTL_SECONDS));
+    if (Number.isFinite(count) && count > 0) {
+      // Only for an unsent attempt. Never replay an ambiguous decrement.
+      let released = false;
+      const release = async () => {
+        if (released) return;
+        released = true;
+        try {
+          // A confirmed reservation can arrive after the rule signal aborts.
+          await evalWebhookCounter(AbortSignal.timeout(2_000), RELEASE_WEBHOOK_DAILY_SLOT_SCRIPT, counterKey);
+        } catch {
+          console.warn('[relay] Could not release unused webhook daily slot');
+        }
+      };
+      return { allowed: true, unavailable: false, limit, count, release };
+    }
     return { allowed: false, unavailable: false, limit, count: limit };
   } catch (err) {
     console.warn(`[relay] Webhook daily cap check unavailable for ${userId}; suppressing send:`, err instanceof Error ? err.message : String(err));
@@ -1804,6 +1827,7 @@ function eventMatchesDeliveryScope(event, rule) {
 
 const WATCHLIST_STORY_EVENT_TYPE = 'watchlist_story_alert';
 const CHOKEPOINT_DISRUPTION_EVENT_TYPE = 'chokepoint_disruption';
+const INCIDENT_UPDATE_EVENT_TYPE = 'incident_update';
 
 /**
  * Per-rule eventTypes gate, extracted from the inline matching expression so
@@ -1831,6 +1855,8 @@ const OPT_IN_EVENT_TYPES = new Set([
   RESERVOIR_ALERT_EVENT_TYPE,
   // The "Intelligence findings" row: only rules that list the type receive findings.
   INTELLIGENCE_FINDING_EVENT_TYPE,
+  // Unified public safety incident updates and withdrawals (#12540).
+  INCIDENT_UPDATE_EVENT_TYPE,
 ]);
 
 function ruleMatchesEventType(rule, event) {
@@ -1911,7 +1937,8 @@ function webPushTagFor(event, userId) {
     : ORBITAL_SITE_EVENT_TYPES.includes(event?.eventType) ? event?.payload?.siteId
       : event?.eventType === RESERVOIR_ALERT_EVENT_TYPE ? event?.payload?.reservoirId
         : event?.eventType === INTELLIGENCE_FINDING_EVENT_TYPE ? event?.payload?.findingId
-          : null;
+          : event?.eventType === INCIDENT_UPDATE_EVENT_TYPE ? event?.payload?.incidentId
+            : null;
   return typeof subject === 'string' && subject
     ? `${event.eventType}:${subject}:${userId}`
     : `${event.eventType}:${userId}`;
@@ -1938,6 +1965,11 @@ function notifyBlockReason(rule, event) {
   // opt-in, so the realtime critical-only gate does not apply. They are not critical, so quiet
   // hours still silence them, or hold them under Batch (resolveQuietAction).
   if (event?.eventType === RESERVOIR_ALERT_EVENT_TYPE) return null;
+
+  // Incident updates carry their own subscription severity, geography, category, and lifecycle
+  // filters (matching GET /api/incidents/v1/list-incidents) and must deliver withdrawals and
+  // filter-exit removals regardless of realtime critical-only clamping.
+  if (event?.eventType === INCIDENT_UPDATE_EVENT_TYPE) return null;
 
   // Coerce (effective realtime + non-critical) → 'critical' before consulting
   // sensitivity in either branch. The mutation validators + migration make this
@@ -1972,10 +2004,13 @@ function notifyBlockReason(rule, event) {
   if (!passesLegacy) return 'severity';
 
   if (process.env.IMPORTANCE_SCORE_LIVE === '1' && event.payload?.importanceScore != null) {
-    // Calibrated from v5 shadow-log recalibration (2026-04-20).
+    // Calibrated from v5 shadow-log recalibration (2026-04-20); global news
+    // raised to NEWS_GLOBAL_IMPORTANCE_SCORE (85) so lone Tier-2 copies (83)
+    // require corroboration while Tier-1 wires (88) alert immediately.
     // IMPORTANCE_SCORE_MIN env var controls the 'all' floor at both the
     // relay ingress gate AND per-rule sensitivity — single tuning surface.
-    const threshold = effectiveSensitivity === 'critical' ? (isLocalNewsForRule(rule, event) ? NEWS_LOCAL_IMPORTANCE_SCORE : 82)
+    const criticalGlobalBar = event?.eventType === 'rss_alert' ? NEWS_GLOBAL_IMPORTANCE_SCORE : 82;
+    const threshold = effectiveSensitivity === 'critical' ? (isLocalNewsForRule(rule, event) ? NEWS_LOCAL_IMPORTANCE_SCORE : criticalGlobalBar)
                     : effectiveSensitivity === 'high' ? 69
                     : IMPORTANCE_SCORE_MIN;
     return event.payload.importanceScore >= threshold ? null : 'score_bar';
@@ -2599,7 +2634,9 @@ async function checkAlertRewrite(event, matching) {
     if (!lib.rewriteCheckApplies(event)) return NO_REWRITE;
     const decision = await lib.findRewriteAnchor(event);
     const userIds = [...new Set(matching.map(r => r.userId))];
-    const alreadyAlerted = decision.anchor ? await lib.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, userIds) : new Set();
+    const alreadyAlerted = !decision.anchor ? new Set()
+      : decision.cooldown ? await lib.usersOverClusterCooldown(decision.anchorIds ?? [], userIds)
+      : await lib.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, userIds);
     // Only a match both replies agree on joins the two stories' receipts and
     // publisher history; a split names two alerts that may be separate.
     const coverageMerged = matchedAnchorId(decision) ? await lib.mergeStoryCoverage(event, matchedAnchorId(decision)) : false;
@@ -2612,11 +2649,17 @@ async function checkAlertRewrite(event, matching) {
 
 // The alert becomes an anchor for the users it reached (delivered or held),
 // so a suppressed rewrite, which reached nobody new, never becomes one.
+// A suppressed rewrite matched to a single anchor is still stored as an alias
+// of that anchor so later near-identical rewrites match against it too.
 async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers) {
   if (!rewrite.applies) return;
+  const matched = matchedAnchorId(rewrite.decision);
   const anchored = reachedUsers.size > 0 && await rewrite.lib.recordAlertAnchor(event, [...reachedUsers], {
-    matchedAnchorId: matchedAnchorId(rewrite.decision),
+    matchedAnchorId: matched,
   });
+  const aliasRecorded = !anchored && matched && skippedUsers > 0
+    ? await rewrite.lib.recordSuppressedAlias(event, matched)
+    : false;
   const { decision } = rewrite;
   console.info('[news-alert-rewrite]', JSON.stringify({
     at: Date.now(),
@@ -2634,12 +2677,14 @@ async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers) {
     best: decision.best,
     judged: decision.judged,
     verdict: decision.verdict,
+    tieBroken: Boolean(decision.tieBroken),
+    cooldown: Boolean(decision.cooldown),
     anchor: decision.anchor ? { id: decision.anchor.id, score: decision.anchor.score, title: String(decision.anchor.title).slice(0, 300) } : null,
     anchorIds: decision.anchorIds,
     // Titles of every anchor a multi-anchor (compound) skip named, else null.
     anchors: decision.anchors?.map(a => ({ id: a.id, title: String(a.title).slice(0, 300) })) ?? null,
-    // Semicolon clauses the judge read (0 for an ordinary headline); the
-    // threat-only clauses it was not shown (#12376); the 1-based clause
+    // Semicolon/conjunction clauses the judge read (0 for an ordinary headline);
+    // the threat-only clauses it was not shown (#12376); the 1-based clause
     // no earlier alert related to, which sent it to the single-anchor judge;
     // and the clause a compound vote's anchors did not cover, which kept it.
     clauses: decision.clauses ?? 0,
@@ -2652,6 +2697,7 @@ async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers) {
     skippedUsers,
     reachedUsers: reachedUsers.size,
     anchored,
+    aliasRecorded,
   }));
 }
 
@@ -3050,9 +3096,12 @@ async function deliverToRules(event, outcome) {
   }
 
   if (matching.length === 0) return;
-  // Before the coverage read: a matched rewrite merges both wordings' publishers.
-  const rewrite = await checkAlertRewrite(event, matching);
+  // Refresh publisher coverage before checkAlertRewrite so cluster pacing sees
+  // historical publisher counts, then re-read if a matched rewrite merged two
+  // wordings' publisher histories.
   await refreshAlertCoverage([event]);
+  const rewrite = await checkAlertRewrite(event, matching);
+  if (rewrite.coverageMerged) await refreshAlertCoverage([event]);
   const reachedUsers = new Set();
 
   // Batch tier check: resolve all unique userIds in parallel instead of
@@ -3098,9 +3147,10 @@ async function deliverToRules(event, outcome) {
     }
 
     // #10916: this user already had an alert for the same development under
-    // another outlet's wording. Users the earlier alert did not reach still get it.
+    // another outlet's wording, or hit the 4-hour cluster pacing cap. Keep the
+    // two buckets separate so rewrite-suppression audits stay accurate.
     if (rewrite.alreadyAlerted.has(rule.userId)) {
-      bump('repeat');
+      bump(rewrite.decision?.cooldown ? 'paced' : 'repeat');
       continue;
     }
 
@@ -3285,8 +3335,9 @@ async function deliverToRules(event, outcome) {
       bump('sendFailed');
     }
   }
-  await finishAlertRewrite(event, rewrite, reachedUsers, outcome.repeat ?? 0);
+  await finishAlertRewrite(event, rewrite, reachedUsers, (outcome.repeat ?? 0) + (outcome.paced ?? 0));
   if (outcome.repeat) outcome.repeatOf = { id: rewrite.decision.anchor.id, title: String(rewrite.decision.anchor.title).slice(0, 160) };
+  if (outcome.paced) outcome.pacedOf = { id: rewrite.decision.anchor.id, title: String(rewrite.decision.anchor.title).slice(0, 160) };
 
   if (outcome.freeSeverity) console.log(`[relay] Free-ladder severity clamp: dropped ${outcome.freeSeverity} rule(s) for non-critical event (severity=${eventSeverity})`);
   if (outcome.freeEventType) console.log(`[relay] Free-ladder event-type clamp: dropped ${outcome.freeEventType} rule(s) for Pro-only event type (${String(event.eventType ?? 'unknown').replace(/[\r\n]/g, ' ').slice(0, 80)})`);
@@ -3390,6 +3441,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  fetchEnabledRules,
   processEvent,
   // Exported so the AI routing policy suite drives the real impact path.
   generateEventImpact,
@@ -3424,6 +3476,7 @@ module.exports = {
   // Exported so the effective-sensitivity coercion and the importance-score
   // threshold ladder are exercised directly rather than grepped from source.
   shouldNotify,
+  notifyBlockReason,
   ruleDropReason,
   // Exported for the same reason as eventMatchesCountryScope: the
   // notify-field-validation tests must exercise the real formatter, not a

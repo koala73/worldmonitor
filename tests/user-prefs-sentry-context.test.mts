@@ -194,6 +194,16 @@ describe('buildSentryContext — backwards-compat for non-CONFLICT callers', () 
     assert.equal(ctx.tags.error_shape, 'convex_auth_drift');
   });
 
+  it('JSON-shape "code":"AuthProviderDiscoveryFailed" gets its own bucket whatever the upstream body says', () => {
+    // WORLDMONITOR-1M7: the message embeds the body Clerk's host returned, so
+    // timeout, Cloudflare or auth words in it must not pick the bucket.
+    for (const body of ['409 Conflict', 'error code: 522', 'A timeout occurred', 'UNAUTHENTICATED', 'fetch failed']) {
+      const err = new Error(`{"code":"AuthProviderDiscoveryFailed","message":"Auth provider discovery of https://clerk.example.test failed: ${body}"}`);
+      const ctx = buildSentryContext(err, err.message, baseOpts);
+      assert.equal(ctx.tags.error_shape, 'convex_auth_discovery_failed', body);
+    }
+  });
+
   it('Cloudflare edge body "error code: 52x" classifies as transport_cloudflare', () => {
     // WORLDMONITOR-PG: a Cloudflare 520-527 fronting the Convex deployment
     // produced a body `error code: 520`. No classifier matched it, so it fell
@@ -205,6 +215,20 @@ describe('buildSentryContext — backwards-compat for non-CONFLICT callers', () 
       const err = new Error(`error code: ${code}`);
       const ctx = buildSentryContext(err, err.message, baseOpts);
       assert.equal(ctx.tags.error_shape, 'transport_cloudflare', `code ${code}`);
+    }
+  });
+
+  it('Cloudflare 502 and 1001 bodies classify as transport_cloudflare', () => {
+    for (const code of [502, 1001]) {
+      const err = new Error(`error code: ${code}\n`);
+      assert.equal(buildSentryContext(err, err.message, baseOpts).tags.error_shape, 'transport_cloudflare', `code ${code}`);
+    }
+  });
+
+  it('outage text inside a rejected field name stays unknown', () => {
+    for (const name of ['error code: 502', 'error code: 1001', '"code":"AuthProviderDiscoveryFailed"']) {
+      const err = new Error(`Field name $${name} starts with a '$', which is reserved.`);
+      assert.equal(buildSentryContext(err, err.message, baseOpts).tags.error_shape, 'unknown', name);
     }
   });
 

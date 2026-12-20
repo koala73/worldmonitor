@@ -661,7 +661,7 @@ function selectCountryHeadlines(digestItems, code, limit = COUNTRY_HEADLINE_LIMI
       const publishedAt = Number(item?.publishedAt);
       if (!title || !source || !url || title.includes('**')) return null;
       if (!Number.isFinite(publishedAt) || publishedAt <= 0) return null;
-      const text = `${title} ${typeof item?.snippet === 'string' ? item.snippet : ''}`;
+      const text = `${title}\n\n${typeof item?.snippet === 'string' ? item.snippet : ''}`;
       if (!mentionsCountry(text, terms)) return null;
       return {
         row: { title, source, url, publishedAt: new Date(publishedAt).toISOString() },
@@ -1260,7 +1260,7 @@ export async function freezeCrawlableLivePulse({
   const digestVariantErrors = [];
   for (const variant of COUNTRY_DIGEST_VARIANTS) {
     try {
-      const digest = await authedGet(`/api/news/v1/list-feed-digest?variant=${variant}&lang=en`, token, base, authOpts);
+      const digest = await fetchJson(`${base}/api/news/v1/list-feed-digest?variant=${variant}&lang=en&public=1`, { apiBase: base });
       digestVariantStates[variant] = digest?.coverage?.state ?? null;
       if (variant === 'full') {
         headlineDigestState = digest?.coverage?.state ?? null;
