@@ -356,6 +356,31 @@ describe("welcome experiment", () => {
     expect((await counts()).paidTimingUnknown).toBe(1);
   });
 
+  test("a webhook tied with reconciliation confirms the first payment only once", async () => {
+    const t = setup();
+    const assignedAt = start;
+    const reconciledAt = assignedAt + day;
+    await t.run(async ctx => {
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: assignedAt,
+        welcomeExperiment: { ...assignment, assignedAt },
+      });
+      await ctx.db.insert("paymentReconciliationAttempts", {
+        userId: USER_ID, dodoPaymentId: "pay_tied", action: "terminal_reconciled",
+        observedStatus: "succeeded", pendingOccurredAt: assignedAt - day, reconciledAt,
+      });
+    });
+    const insertCharge = () => t.run(ctx => ctx.db.insert("paymentEvents", {
+      userId: USER_ID, dodoPaymentId: "pay_tied", type: "charge", amount: 100, status: "succeeded",
+      currency: "USD", occurredAt: reconciledAt, rawPayload: {},
+    }));
+    const counts = async () => (await t.query(report, range)).value;
+    await insertCharge();
+    expect(await counts()).toEqual({ hostedCheckout: 1, firstPaid: 0, paidTimingUnknown: 1 });
+    await insertCharge();
+    expect(await counts()).toEqual({ hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0 });
+  });
+
   test("separates late reconciliations from known first payments at a fixed as-of time", async () => {
     const t = setup();
     await t.run((ctx) => ctx.db.insert("checkoutSessionEvents", {

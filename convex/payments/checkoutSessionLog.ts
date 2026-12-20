@@ -227,28 +227,33 @@ export const welcomeExperimentFunnel = internalQuery({
       const payments = ctx.db.query("paymentEvents")
         .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", asOfMs));
       let firstPaidAt = Infinity;
-      // The index visits original success times before later reconciliation
-      // timestamps, even if the webhook was received last.
-      const knownSuccess = new Set<string>();
-      let earliestPending = Infinity;
+      // The index orders successes by event time, independent of arrival.
+      const earliest = new Map<string, { at: number; tied: boolean }>();
       scanned = 0;
       for await (const charge of payments) {
         if (++scanned > HISTORY_LIMIT) throw new Error("Payment history exceeds report limit");
         if (charge.type !== "charge" || charge.status !== "succeeded" || charge.amount <= 0) continue;
         firstPaidAt = Math.min(firstPaidAt, charge.occurredAt);
         if (firstPaidAt < assignedAt) break;
-        if (knownSuccess.has(charge.dodoPaymentId)) continue;
-        const marker = await ctx.db.query("paymentReconciliationAttempts")
-          .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", charge.dodoPaymentId))
-          .first();
-        if (marker?.action === "terminal_reconciled" && marker.observedStatus === "succeeded" &&
-            marker.userId === userId && marker.reconciledAt === charge.occurredAt) {
-          earliestPending = Math.min(earliestPending, marker.pendingOccurredAt);
-        } else {
-          knownSuccess.add(charge.dodoPaymentId);
-        }
+        const firstCharge = earliest.get(charge.dodoPaymentId);
+        if (!firstCharge) earliest.set(charge.dodoPaymentId, { at: charge.occurredAt, tied: false });
+        else if (firstCharge.at === charge.occurredAt) firstCharge.tied = true;
       }
       if (firstPaidAt < assignedAt) continue;
+
+      let earliestPending = Infinity;
+      for (const [paymentId, { at, tied }] of earliest) {
+        // claimStuckPaymentReconciliation can insert only one terminal charge
+        // per payment. A second row at that instant confirms the success time.
+        if (tied) continue;
+        const marker = await ctx.db.query("paymentReconciliationAttempts")
+          .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", paymentId))
+          .first();
+        if (marker?.action === "terminal_reconciled" && marker.observedStatus === "succeeded" &&
+            marker.userId === userId && marker.reconciledAt === at) {
+          earliestPending = Math.min(earliestPending, marker.pendingOccurredAt);
+        }
+      }
       if (earliestPending < assignedAt || (firstPaidAt >= end && earliestPending < end)) {
         bucket.paidTimingUnknown++;
       } else if (firstPaidAt < end) {
