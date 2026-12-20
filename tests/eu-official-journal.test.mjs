@@ -277,6 +277,15 @@ describe('ingestEuOfficialJournal', () => {
     assert.deepEqual(await remaining(listed(IRAN, annex('IX', '267/2012')), byName), ['Missing PERSON'], 'a name under another regulation');
   });
 
+  it('drops an entry by name only when the whole name matches', async () => {
+    const annex = p('Annex I to Regulation (EU) No 269/2014 is amended as follows:');
+    const added = { title: UKRAINE, body: act(annex + p('the following entity is added:') + table(HEADER, ['7.', 'Test Bank', 'Type of entity: Bank', 'A reason.', '17.12.2026'])) };
+    const left = async text => names(await run({}, server({ '32026R9001': added,
+      '32026R9005': { title: UKRAINE, body: act(annex + p('the following entry is deleted:') + p(text)) } })));
+    for (const text of ['Test Bank', '‘Test Bank’;', 'Test Bank (TB)', 'Test Bank a.k.a. TB Group', 'TEST BANK']) assert.deepEqual(await left(text), [], text);
+    for (const text of ['Test Bank Leasing', 'JSC Test Bank Leasing', 'Son of Test Bank']) assert.deepEqual(await left(text), ['Test Bank'], text);
+  });
+
   it('never follows a redirect off the Publications Office', async () => {
     const requests = [];
     const result = await run({}, { fetchFn: async url => {

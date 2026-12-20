@@ -328,9 +328,11 @@ export function parseEuOfficialJournalAct(xhtml, { celex, title }) {
       // Deleted entries are often listed below the instruction, as "‘336." and a name.
       else if (instruction === 'deleted') {
         const number = /^[‘'“"]?(\d{1,5}[a-z]?)\.$/i.exec(text)?.[1];
-        const name = normalizeName(text.slice(0, 200));
+        // "Test Bank (TB)" and "Test Bank a.k.a. TB" both name Test Bank.
+        const names = splitNames(unquote(text.slice(0, 200))).flatMap(name => [name, name.replace(/\s*\([^()]*\)$/, '')])
+          .map(normalizeName).filter(name => /[a-z]{3}/.test(name));
         if (number) deletions.at(-1).numbers.push(number.toLowerCase());
-        else if (/[a-z]{3}/.test(name)) deletions.at(-1).names.push(name);
+        else deletions.at(-1).names.push(...new Set(names));
       }
       return;
     }
@@ -475,7 +477,7 @@ function isDeleted(record, deletions, list) {
     const [deletedBase, deletedAnnex] = deletion.list.split('|');
     if (deletion.celex <= celexOf(record) || !base || deletedBase !== base) return false;
     if (annex && deletedAnnex && annex !== deletedAnnex) return false;
-    return deletion.names.some(text => name && ` ${text} `.includes(` ${name} `))
+    return (name && deletion.names.includes(name))
       || (annex && deletion.list === list && type && deletion.type === type && deletion.numbers.includes(numberOf(record)));
   });
 }
