@@ -60,6 +60,40 @@ describe('disabled feeds startup guard (#12725)', () => {
     },
   );
 
+  it.each(['{}', '[1]'])('repairs the list when cloud sync delivers %s to an open dashboard', value => {
+    seedReturningDisabledFeeds(JSON.stringify(['Reuters']));
+    const app = makeApp();
+    const live = app as unknown as {
+      state: { disabledSources: Set<string> };
+      applyCloudSyncedPrefsToRuntime(keys: readonly string[]): void;
+    };
+    localStorage.setItem(STORAGE_KEYS.disabledFeeds, value);
+    live.applyCloudSyncedPrefsToRuntime([STORAGE_KEYS.disabledFeeds]);
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEYS.disabledFeeds)!) as string[];
+    for (const name of computeDefaultDisabledSources('en')) {
+      expect(live.state.disabledSources.has(name), name).toBe(true);
+      expect(stored, name).toContain(name);
+    }
+    app.destroy();
+  });
+
+  it('keeps every source on when cloud sync delivers an empty list', () => {
+    seedReturningDisabledFeeds(JSON.stringify(['Reuters']));
+    const app = makeApp();
+    const live = app as unknown as {
+      state: { disabledSources: Set<string> };
+      enforceFreeTierLimits(): void;
+      applyCloudSyncedPrefsToRuntime(keys: readonly string[]): void;
+    };
+    // The free source cap would turn sources off again.
+    live.enforceFreeTierLimits = () => {};
+    localStorage.setItem(STORAGE_KEYS.disabledFeeds, '[]');
+    live.applyCloudSyncedPrefsToRuntime([STORAGE_KEYS.disabledFeeds]);
+    expect([...live.state.disabledSources]).toEqual([]);
+    expect(localStorage.getItem(STORAGE_KEYS.disabledFeeds)).toBe('[]');
+    app.destroy();
+  });
+
   it('keeps a valid stored source list', () => {
     seedReturningDisabledFeeds(JSON.stringify(['Reuters']));
     const app = makeApp();

@@ -145,7 +145,9 @@ describe('disabled feeds import (#12725)', () => {
     expect(localStorage.getItem('worldmonitor-disabled-feeds-tech')).toBe(value);
   });
 
-  it.each(['{}', '[1]', 'not JSON'])('exports a file that can be imported when the stored list is %s', async value => {
+  it.each([
+    ['{}', undefined], ['[1]', undefined], ['not JSON', undefined], ['["BBC World",1]', '["BBC World"]'],
+  ])('exports a file that can be imported when the stored list is %s', async (value, exported) => {
     localStorage.setItem('worldmonitor-disabled-feeds', value);
     localStorage.setItem('worldmonitor-disabled-feeds-tech', '["Reuters"]');
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:settings');
@@ -154,7 +156,7 @@ describe('disabled feeds import (#12725)', () => {
     exportSettings();
     const text = await (create.mock.calls[0]![0] as Blob).text();
     const { data } = JSON.parse(text) as { data: Record<string, string> };
-    expect(data['worldmonitor-disabled-feeds']).toBeUndefined();
+    expect(data['worldmonitor-disabled-feeds']).toBe(exported);
     expect(data['worldmonitor-disabled-feeds-tech']).toBe('["Reuters"]');
     await expect(importSettings(new File([text], 'export.json'))).resolves.toMatchObject({ success: true });
   });

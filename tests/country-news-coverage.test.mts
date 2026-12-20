@@ -63,6 +63,8 @@ describe('optional country news coverage', () => {
         computeDefaultDisabledSources: () => ['existing', 'country-opt-in'],
         inferExactSourceGateOwnership,
         loadFromStorage: (name: string, fallback: unknown) => stored.get(name) ?? fallback,
+        SITE_VARIANT: 'full',
+        safeStorageGet: (name: string) => stored.has(name) ? JSON.stringify(stored.get(name)) : null,
         restoreGateOwnedSources, reconcileSourceGateOwnership, stringSetsEqual, persistGateOwnershipTransition,
         selectSourcesUnderCap: () => ({ autoDisabled: new Set(['cap-fixture']) }),
         FEEDS: {}, INTEL_SOURCES: [], FREE_MAX_SOURCES: 1, console: { log() {} },

@@ -356,6 +356,19 @@ function loadDisabledFeedList(fallback: string[] | null): string[] | null {
   return names.length > 0 || stored.length === 0 ? names : fallback;
 }
 
+/**
+ * Settings import used to accept any value for this list (#12725). Replace a damaged one,
+ * because reading it as an empty list turns every source on. Returns the list to use, or
+ * null when nothing is stored. Full variant only: the others have no default-off sources.
+ */
+function repairDisabledFeedList(userLang: string): string[] | null {
+  const saved = safeStorageGet(STORAGE_KEYS.disabledFeeds);
+  if (saved === null) return null;
+  const list = loadDisabledFeedList(null) ?? computeDefaultDisabledSources(userLang);
+  if (saved !== JSON.stringify(list)) saveToStorage(STORAGE_KEYS.disabledFeeds, list);
+  return list;
+}
+
 export class App {
   private state: AppContext;
   private resumeBillingPortal(capturedThisLoad = false): Promise<boolean> {
@@ -658,8 +671,12 @@ export class App {
     }
     // Apply the landed selection before enforcement, which can defer while
     // entitlement is unresolved even after the preference handoff completes.
+    let damagedListFallback: string[] = [];
     if (keySet.has(STORAGE_KEYS.disabledFeeds)) {
-      const disabled = new Set(loadDisabledFeedList([]));
+      if (SITE_VARIANT === 'full') {
+        damagedListFallback = repairDisabledFeedList(this.currentSourceCapLanguage()) ?? [];
+      }
+      const disabled = new Set(loadDisabledFeedList(damagedListFallback));
       for (const [name, value] of this.state.pendingSourcePreferences?.edits ?? []) {
         if (value) disabled.add(name);
         else disabled.delete(name);
@@ -750,7 +767,7 @@ export class App {
         this.enforceFreeTierLimits(cloudSyncVersion);
       }
       if (!this.state.pendingSourcePreferences) {
-        this.state.disabledSources = new Set(loadDisabledFeedList([]));
+        this.state.disabledSources = new Set(loadDisabledFeedList(damagedListFallback));
       }
       this.state.unifiedSettings?.refreshSourceToggles();
     }
@@ -1539,17 +1556,9 @@ export class App {
       const curatedRegionalOptInKey = 'worldmonitor-curated-regional-optin-v1';
       const germanRssKey = 'worldmonitor-german-rss-sources-v1';
 
-      // Settings import used to accept any value here (#12725). Replace a damaged one, because
-      // reading it as an empty list turns every source on and exporting it makes an invalid backup.
-      const savedList = safeStorageGet(STORAGE_KEYS.disabledFeeds);
-      if (savedList !== null) {
-        const usableList = loadDisabledFeedList(null);
-        const repairedList = usableList ?? computeDefaultDisabledSources(userLang);
-        if (savedList !== JSON.stringify(repairedList)
-          && !saveToStorage(STORAGE_KEYS.disabledFeeds, repairedList) && usableList === null) {
-          sessionDisabledSources = repairedList;
-        }
-      }
+      const savedList = repairDisabledFeedList(userLang);
+      // The repair could not be saved, so it applies to this session only.
+      if (savedList !== null && loadDisabledFeedList(null) === null) sessionDisabledSources = savedList;
 
       // A brand-new profile has no stored disabledFeeds yet. computeDefaultDisabledSources(userLang)
       // already incorporates every default-on, opt-in, and locale-boosted source in the current
