@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { parse as parseYaml } from 'yaml';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -182,22 +183,143 @@ describe('ais-relay notification queueing switch (#12779)', () => {
     );
   });
 
-  it('guards stateful notification callers in scripts/ais-relay.cjs when notifications are disabled', () => {
+  it('advances air-traffic detector state and health without publishing when notifications are disabled', async () => {
     const src = readFileSync(relayScript, 'utf8');
-    assert.match(
-      src,
-      /if\s*\(RELAY_NOTIFICATIONS_ENABLED\s*&&\s*!\(await publishNotificationEvent\(airTrafficDetector\.buildCollapseNotification\(event\)\)\)\)\s*continue;/,
-      'air traffic detector must still advance state when notification queueing is disabled',
+    const start = src.indexOf('async function runAirTrafficDetector(t)');
+    const end = src.indexOf('\n// Sleeps until Date.now reaches targetMs', start);
+    assert.ok(start > 0 && end > start);
+
+    const t = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const savedStates = [];
+    const pipelineWrites = [];
+    let publishCalls = 0;
+
+    const context = {
+      RELAY_NOTIFICATIONS_ENABLED: false,
+      AIR_TRAFFIC_DETECTOR_MAX_WINDOW: 2,
+      AIR_TRAFFIC_DETECTOR_STATE_KEY: 'air:detector:state',
+      AIR_TRAFFIC_DETECTOR_LEGACY_STATE_KEY: 'air:detector:legacy',
+      AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS: 3600,
+      AIR_TRAFFIC_SERIES: { opensky: 'opensky', wingbits: 'wingbits' },
+      waitForWingbitsTick: async () => {},
+      airTrafficDayKey: (bin, series) => `${series}:${bin}`,
+      upstashPipeline: async (cmds) => {
+        if (cmds[0]?.[0] === 'GET') {
+          return cmds.map((_, i) => ({ result: i === 2 ? JSON.stringify({ count: 10 }) : null }));
+        }
+        pipelineWrites.push(...cmds);
+        return cmds.map(() => ({ result: 'OK' }));
+      },
+      loadDetectorBaseline: async () => true,
+      trimDetectorPoint: () => undefined,
+      detectorPoint: () => undefined,
+      detectorWingbitsPoint: () => undefined,
+      airTrafficDetector: {
+        MARKETS: [{ code: 'US' }],
+        HEALTH_KEY: 'air:detector:health',
+        HEALTH_ACTIVATION_KEY: 'air:detector:active',
+        BLIND_ALERT_BINS: 6,
+        peakBaselineFor: () => 100,
+        evaluateCollapse: () => ({
+          state: { verdict: 'collapse', state: 'collapse', ratio: 0.25, control: 1, coverage: 1, lastT: t },
+          event: { kind: 'collapse', market: 'US', ratio: 0.25, onset: t },
+        }),
+        buildCollapseNotification: () => ({ eventType: 'air_traffic_collapse' }),
+        detectorHealth: () => ({ judging: 1, markets: { US: 'collapse' }, blind: [] }),
+      },
+      publishNotificationEvent: async () => {
+        publishCalls += 1;
+        return false;
+      },
+      upstashSet: async (key, value) => {
+        savedStates.push({ key, value });
+        return true;
+      },
+      console: { log() {}, warn() {} },
+      Date,
+      Map,
+      Array,
+      Object,
+      Number,
+      String,
+      Math,
+      JSON,
+    };
+
+    vm.createContext(context);
+    await vm.runInContext(`${src.slice(start, end)}\nrunAirTrafficDetector(${t})`, context);
+
+    assert.equal(publishCalls, 0, 'detector must not call publishNotificationEvent when disabled');
+    assert.equal(savedStates.length, 1, 'detector must still persist advanced state when disabled');
+    assert.equal(savedStates[0].key, 'air:detector:state');
+    assert.equal(savedStates[0].value.US.state, 'collapse');
+    assert.equal(savedStates[0].value.US.lastT, t);
+    assert.ok(
+      pipelineWrites.some((cmd) => cmd[0] === 'SET' && cmd[1] === 'air:detector:health'),
+      'detector must still advance health heartbeat when disabled',
     );
-    assert.match(
-      src,
-      /if\s*\(RELAY_NOTIFICATIONS_ENABLED\)\s*\{\s*(?:\/\/[^\n]*\n\s*)*const alerts = await publishChokepointDisruptionAlerts\(/,
-      'chokepoint disruption alerts must skip state persistence when notification queueing is disabled',
-    );
-    assert.match(
-      src,
-      /if\s*\(RELAY_NOTIFICATIONS_ENABLED\)\s*\{\s*try\s*\{\s*await publishSaudiCivilDefenseAlerts\(/,
-      'Saudi Civil Defense alert classifier must skip when notification queueing is disabled',
-    );
+  });
+
+  it('skips chokepoint disruption alerts and state writes when notifications are disabled', async () => {
+    const src = readFileSync(relayScript, 'utf8');
+    const start = src.indexOf('async function seedChokepointWarmPing()');
+    const end = src.indexOf('\nasync function seedCableHealthWarmPing()', start);
+    assert.ok(start > 0 && end > start);
+
+    let chokepointAlertCalls = 0;
+    const context = {
+      RELAY_NOTIFICATIONS_ENABLED: false,
+      CHOKEPOINT_RPC_URL: 'http://chokepoint.test',
+      warmPingHeaders: () => ({}),
+      fetch: async () => Response.json({ chokepoints: [{ id: 'hormuz', status: 'red', score: 90 }] }),
+      publishChokepointDisruptionAlerts: async () => {
+        chokepointAlertCalls += 1;
+        return { published: 1, failed: 0, stateWritten: true };
+      },
+      upstashGet: async () => { throw new Error('must not read alert state when disabled'); },
+      upstashSet: async () => { throw new Error('must not write alert state when disabled'); },
+      publishNotificationEvent: async () => { throw new Error('must not publish when disabled'); },
+      console: { log() {}, warn() {} },
+    };
+
+    vm.createContext(context);
+    await vm.runInContext(`${src.slice(start, end)}\nseedChokepointWarmPing()`, context);
+    assert.equal(chokepointAlertCalls, 0);
+  });
+
+  it('skips Saudi Civil Defense alert classification in seedClassify when notifications are disabled', async () => {
+    const src = readFileSync(relayScript, 'utf8');
+    const start = src.indexOf('async function seedClassify()');
+    const end = src.indexOf('\nasync function startClassifySeedLoop()', start);
+    assert.ok(start > 0 && end > start);
+
+    let saudiAlertCalls = 0;
+    const context = {
+      RELAY_NOTIFICATIONS_ENABLED: false,
+      classifyInFlight: false,
+      CLASSIFY_LLM_PROVIDERS: [{ envKey: 'TEST_PROVIDER' }],
+      process: { env: { TEST_PROVIDER: 'fixture' } },
+      Date,
+      console: { log() {}, warn() {} },
+      telegramState: { items: [{ id: '1', channel: 'SaudiDCD', text: 'alert' }] },
+      publishSaudiCivilDefenseAlerts: async () => {
+        saudiAlertCalls += 1;
+      },
+      upstashGet: async () => null,
+      upstashSet: async () => true,
+      MAX_POST_CHARS: 4096,
+      classifyFetchLlm: async () => { throw new Error('must not classify Saudi alerts when disabled'); },
+      relayComputeImportanceScore: () => 80,
+      publishNotificationEvent: async () => false,
+      CLASSIFY_VARIANTS: ['full'],
+      seedClassifyForVariant: async () => ({ fetchFailed: true, total: 0, classified: 0, skipped: 0 }),
+      shouldWriteClassifySeedMeta: () => false,
+      CROSS_WORDING_MAX_CHECKS: 8,
+    };
+
+    vm.createContext(context);
+    await vm.runInContext(`${src.slice(start, end)}\nseedClassify()`, context);
+    assert.equal(saudiAlertCalls, 0);
+    assert.equal(context.classifyInFlight, false);
   });
 });

@@ -163,7 +163,7 @@ describe('Saudi Civil Defense notification producer', () => {
       relayComputeImportanceScore: (severity, source) => {
         assert.equal(severity, 'high'); assert.equal(source, 'Saudi Civil Defense'); return 82;
       },
-      publishNotificationEvent: h.deps.publish, CLASSIFY_VARIANTS: ['full'],
+      publishNotificationEvent: h.deps.publish, RELAY_NOTIFICATIONS_ENABLED: true, CLASSIFY_VARIANTS: ['full'],
       seedClassifyForVariant: async () => ({ fetchFailed: true, total: 0, classified: 0, skipped: 0 }),
       shouldWriteClassifySeedMeta: () => false,
       CROSS_WORDING_MAX_CHECKS: 8,
