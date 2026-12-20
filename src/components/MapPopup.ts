@@ -1219,13 +1219,16 @@ export class MapPopup {
               <summary>${t('popups.relatedHeadlines')}</summary>
               <div class="popup-section-content">
                 <div class="popup-news">
-                  ${relatedNews.slice(0, 5).map(n => `
+                  ${relatedNews.slice(0, 5).map(n => {
+                    const age = n.pubDate instanceof Date && !Number.isNaN(n.pubDate.getTime()) ? this.getTimeAgo(n.pubDate) : '';
+                    return `
                     <div class="popup-news-item">
-                      <span class="news-source">${escapeHtml(n.source)}</span>
+                      <span class="news-source">${escapeHtml(n.source)}${age ? ` · ${escapeHtml(age)}` : ''}</span>
                       <a href="${sanitizeUrl(n.link)}" target="_blank" rel="noopener noreferrer" class="news-title">${escapeHtml(n.title)}</a>
                       ${corroborationLabelHtml(assessCorroboration(evidenceFromItem(n)))}
                     </div>
-                  `).join('')}
+                  `;
+                  }).join('')}
                 </div>
               </div>
             </details>

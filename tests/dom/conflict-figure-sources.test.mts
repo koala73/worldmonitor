@@ -82,6 +82,7 @@ describe('conflict popup figures', () => {
     expect(newsLink?.textContent).toBe('Sudan humanitarian corridor negotiations resume');
     expect(newsLink?.getAttribute('href')).toBe('https://example.org/sudan-news');
     expect(newsLink?.rel).toBe('noopener noreferrer');
+    expect(withNewsEl.querySelector('.popup-news .news-source')?.textContent).toContain('Reuters · ');
   });
 });
 

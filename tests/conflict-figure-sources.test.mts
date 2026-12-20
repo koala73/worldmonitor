@@ -139,4 +139,29 @@ describe('conflict zone related news matching', () => {
       ['Soldiers exchange warning shots along the DMZ'],
     );
   });
+
+  it('recognizes conflict demonyms, full target names, and breaks ties by pubDate', () => {
+    const ukraine = zoneById('ukraine');
+    const hormuz = zoneById('strait_hormuz');
+    assert.deepEqual(
+      matchRelatedNews([{ title: 'Russian troops advance in Ukraine' }], ukraine).map((h) => h.title),
+      ['Russian troops advance in Ukraine'],
+    );
+    assert.deepEqual(
+      matchRelatedNews([{ title: 'Iranian navy approaches Strait of Hormuz' }], hormuz).map((h) => h.title),
+      ['Iranian navy approaches Strait of Hormuz'],
+    );
+    assert.deepEqual(
+      matchRelatedNews([{ title: 'Ukraine War: China calls for ceasefire' }], ukraine).map((h) => h.title),
+      ['Ukraine War: China calls for ceasefire'],
+    );
+    const ranked = matchRelatedNews(
+      [
+        { title: 'Older Hormuz tanker alert', pubDate: new Date('2026-12-18T00:00:00Z') },
+        { title: 'Newer Hormuz tanker alert', pubDate: new Date('2026-12-20T00:00:00Z') },
+      ],
+      hormuz,
+    );
+    assert.deepEqual(ranked.map((h) => h.title), ['Newer Hormuz tanker alert', 'Older Hormuz tanker alert']);
+  });
 });

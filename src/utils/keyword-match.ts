@@ -111,13 +111,19 @@ export interface RelatedNewsTarget {
   parties?: string[];
 }
 
-const COMPETING_CONFLICT_TOPICS = [
-  'gaza', 'ukraine', 'ukrainian', 'russia', 'russian', 'israel', 'israeli',
-  'iran', 'iranian', 'china', 'chinese', 'taiwan', 'taiwanese',
-  'korea', 'korean', 'syria', 'syrian',
+const COMPETING_CONFLICT_TOPIC_GROUPS: readonly (readonly string[])[] = [
+  ['gaza'],
+  ['ukraine', 'ukrainian'],
+  ['russia', 'russian'],
+  ['israel', 'israeli'],
+  ['iran', 'iranian'],
+  ['china', 'chinese'],
+  ['taiwan', 'taiwanese'],
+  ['korea', 'korean'],
+  ['syria', 'syrian'],
 ];
 
-export function matchRelatedNews<T extends { title: string }>(
+export function matchRelatedNews<T extends { title: string; pubDate?: Date }>(
   news: readonly T[],
   target: RelatedNewsTarget,
   limit = 5,
@@ -133,22 +139,28 @@ export function matchRelatedNews<T extends { title: string }>(
 
       if (matchedKeywords.length === 0) return null;
 
-      const conflictMatches = COMPETING_CONFLICT_TOPICS.filter(t =>
-        matchKeyword(tokens, t) && !ownTerms.some(term => term.includes(t))
+      const hasCompetingTopic = COMPETING_CONFLICT_TOPIC_GROUPS.some(group =>
+        group.some(t => matchKeyword(tokens, t)) &&
+        !group.some(t => ownTerms.some(term => term.includes(t)))
       );
 
-      if (conflictMatches.length > 0) {
-        const strongLocalMatch = matchedKeywords.some(kw =>
-          kw.toLowerCase() === target.name.toLowerCase() ||
-          target.agencies?.some(a => matchKeyword(tokens, a))
-        );
+      if (hasCompetingTopic) {
+        const strongLocalMatch =
+          matchKeyword(tokens, target.name) ||
+          matchedKeywords.some(kw => kw.toLowerCase() === target.name.toLowerCase()) ||
+          Boolean(target.agencies?.some(a => matchKeyword(tokens, a)));
         if (!strongLocalMatch) return null;
       }
 
       return { item, score: matchedKeywords.length };
     })
     .filter((x): x is { item: T; score: number } => x !== null)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const bTime = b.item.pubDate instanceof Date ? b.item.pubDate.getTime() : 0;
+      const aTime = a.item.pubDate instanceof Date ? a.item.pubDate.getTime() : 0;
+      return bTime - aTime;
+    })
     .slice(0, limit)
     .map(x => x.item);
 }
