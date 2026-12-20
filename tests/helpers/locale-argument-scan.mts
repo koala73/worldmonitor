@@ -5,7 +5,12 @@ const FORMAT_METHODS = new Set(['toLocaleString', 'toLocaleDateString', 'toLocal
 export function lacksLocale(argument: ts.Expression | undefined): boolean {
   if (!argument) return true;
   if (ts.isParenthesizedExpression(argument)) return lacksLocale(argument.expression);
-  if (ts.isObjectLiteralExpression(argument) || ts.isVoidExpression(argument) || ts.isSpreadElement(argument)) return true;
+  if (ts.isSpreadElement(argument)) {
+    return ts.isArrayLiteralExpression(argument.expression) && argument.expression.elements.length > 0
+      ? lacksLocale(argument.expression.elements[0])
+      : true;
+  }
+  if (ts.isObjectLiteralExpression(argument) || ts.isVoidExpression(argument)) return true;
   if (ts.isIdentifier(argument)) return argument.text === 'undefined';
   return ts.isArrayLiteralExpression(argument) && argument.elements.length === 0;
 }
@@ -123,8 +128,9 @@ function decodeTemplateWithSourceLines(file: ts.SourceFile, node: ts.TemplateExp
   appendDecodedRaw(file.text.slice(headStart, headEnd), headLine, out);
   for (const span of node.templateSpans) {
     const exprLine = file.getLineAndCharacterOfPosition(span.expression.getStart(file)).line + 1;
-    out.text += '0';
-    out.lines.push(exprLine);
+    const inserted = ts.isStringLiteralLike(span.expression) ? span.expression.text : '0';
+    out.text += inserted;
+    for (let k = 0; k < inserted.length; k++) out.lines.push(exprLine);
     const litStart = span.literal.getStart(file) + 1;
     const trimEnd = ts.isTemplateMiddle(span.literal) ? 2 : 1;
     const litEnd = span.literal.getEnd() - trimEnd;
