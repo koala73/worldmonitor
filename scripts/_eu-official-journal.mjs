@@ -484,35 +484,41 @@ function reaches(deletion, record, list) {
  * the same regulation and annex, and the number and section too when the law
  * gives them. A doubtful deletion leaves the name listed.
  */
-function isDeleted(record, deletions, list) {
+function isDeleted(record, deletion, list) {
   const name = normalizeName(record.name);
   const type = typeOf(record);
-  return deletions.some(deletion => {
-    if (!reaches(deletion, record, list) || (deletion.type && deletion.type !== type)) return false;
-    const numbered = deletion.numbers.includes(numberOf(record));
-    return (name && deletion.names.includes(name) && (numbered || !deletion.numbers.length))
-      || (numbered && deletion.list === list && type && deletion.type === type);
+  if (!reaches(deletion, record, list) || (deletion.type && deletion.type !== type)) return false;
+  const numbered = deletion.numbers.includes(numberOf(record));
+  return (name && deletion.names.includes(name) && (numbered || !deletion.numbers.length))
+    || (numbered && deletion.list === list && type && deletion.type === type);
+}
+
+/** The deletion without the names it leaves unclear: no entry number, and more than one listing of that name. */
+function withoutUnclearNames(deletion, records, lists, heldRecords) {
+  if (deletion.numbers.length) return deletion;
+  const possible = record => !deletion.type || !typeOf(record) || deletion.type === typeOf(record);
+  const names = deletion.names.filter(name => {
+    const added = records.filter(record => normalizeName(record.name) === name && reaches(deletion, record, lists[record.id]) && possible(record));
+    if (added.length !== 1) return !added.length;
+    return !heldRecords.some(record => normalizeName(record.name) === name && possible(record)
+      && record.programs.some(program => added[0].programs.includes(program)));
   });
+  return names.length === deletion.names.length ? deletion : { ...deletion, names };
 }
 
 /**
- * Takes out of each deletion the names it leaves unclear: no entry number, and
- * more than one listing of that name. The result is stored, so the name stays
- * unclear after another law removes one of those listings.
+ * Applies deletions in the order of their laws, so the result does not depend on
+ * which run read which law. Unclear names are left out of the stored deletions:
+ * they stay unclear after a later law removes one of the listings.
  */
-function withoutUnclearNames(deletions, records, lists, heldRecords) {
-  const possible = (deletion, record) => !deletion.type || !typeOf(record) || deletion.type === typeOf(record);
-  return deletions.map(deletion => {
-    if (deletion.numbers.length) return deletion;
-    const names = deletion.names.filter(name => {
-      const added = records.filter(record => normalizeName(record.name) === name
-        && reaches(deletion, record, lists[record.id]) && possible(deletion, record));
-      if (added.length !== 1) return !added.length;
-      return !heldRecords.some(record => normalizeName(record.name) === name && possible(deletion, record)
-        && record.programs.some(program => added[0].programs.includes(program)));
-    });
-    return names.length === deletion.names.length ? deletion : { ...deletion, names };
+function applyDeletions(records, deletions, lists, heldRecords) {
+  let current = records;
+  const settled = [...deletions].sort((a, b) => a.celex.localeCompare(b.celex)).map(stored => {
+    const deletion = withoutUnclearNames(stored, current, lists, heldRecords);
+    current = current.filter(record => !isDeleted(record, deletion, lists[record.id]));
+    return deletion;
   });
+  return { current: current.sort((a, b) => a.id.localeCompare(b.id)), deletions: settled };
 }
 
 function usableSupplement(value) {
@@ -578,8 +584,7 @@ export async function ingestEuOfficialJournal({
     error ??= 'EU_OJ_ACTS_UNREAD';
     console.warn(`  EU Official Journal laws not read: ${unread.sort().join('; ')}`);
   }
-  const settled = withoutUnclearNames(deletions, records, lists, heldRecords);
-  const current = records.filter(record => !isDeleted(record, settled, lists[record.id])).sort((a, b) => a.id.localeCompare(b.id));
+  const { current, deletions: settled } = applyDeletions(records, deletions, lists, heldRecords);
   const currentLists = Object.fromEntries(current.map(({ id }) => [id, lists[id]]));
   return { supplement: { version: EU_OJ_VERSION, acts: [...acts].sort(), records: current, deletions: settled, lists: currentLists }, error };
 }

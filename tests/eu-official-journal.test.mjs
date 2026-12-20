@@ -330,6 +330,13 @@ describe('ingestEuOfficialJournal', () => {
     const later = await run({ previous: next.supplement }, server({ '32026R9001': twins, '32026R9005': byName, '32026R9006': byNumber }));
     assert.deepEqual(later.supplement, next.supplement);
 
+    // In the other order the name can only mean the one still listed, however the laws are split between runs.
+    const numberFirst = { '32026R9001': twins, '32026R9005': byNumber };
+    const nameLast = { '32026R9006': byName, ...numberFirst };
+    assert.deepEqual(names(await run({}, server(nameLast))), [], 'read in one run');
+    const { supplement } = await run({}, server(numberFirst));
+    assert.deepEqual(names(await run({ previous: supplement }, server(nameLast))), [], 'read in two runs');
+
     const single = law(p('in the section ‘A. Persons’, the following person is added:') + table(HEADER, person('8.', 'Same NAME')));
     const older = held(1, 'Same NAME', { effectiveAt: String(Date.UTC(2020, 0, 1)), _dobs: ['1940-01-01'] });
     assert.deepEqual(names(await run({ heldRecords: [older] }, server({ '32026R9001': single, '32026R9005': byName }))), ['Same NAME'], 'a namesake in the stored file');
