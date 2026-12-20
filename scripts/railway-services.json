@@ -3044,6 +3044,7 @@
       "scripts/shared/brief-llm-core.js",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/investigation-domain-core.js",
+      "scripts/shared/notification-dedup.cjs",
       "scripts/shared/publisher-families.js",
       "scripts/shared/publisher-name.js",
       "scripts/shared/story-identity.js",

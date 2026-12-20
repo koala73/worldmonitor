@@ -1173,7 +1173,6 @@ const AVIATION_NOTIFY_SOURCES = {
 // spam on every tick.
 
 async function dispatchAviationNotifications(alerts, notifySource) {
-  if (!notificationDedup.notificationQueueingEnabled()) return;
   const severeAlerts = alerts.filter(a =>
     a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' || a.severity === 'FLIGHT_DELAY_SEVERITY_MAJOR',
   );
@@ -1184,6 +1183,7 @@ async function dispatchAviationNotifications(alerts, notifySource) {
   const aviationSeverityBand = notifySource.band;
   const aviationAlertKey = a => `${a.iata}:${aviationSeverityBand(a)}`;
   const currentKeys = new Set(severeAlerts.filter(a => a.iata).map(aviationAlertKey));
+  if (!notificationDedup.notificationQueueingEnabled()) return forgetClearedClosures(notifySource.prevKey, currentKeys);
   const prev = await upstashGet(notifySource.prevKey);
   const prevSet = new Set(Array.isArray(prev) ? prev : []);
   const newAlerts = severeAlerts.filter(a => a.iata && !prevSet.has(aviationAlertKey(a)));
@@ -1231,12 +1231,11 @@ async function dispatchAviationNotifications(alerts, notifySource) {
 }
 
 async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {}) {
-  if (!notificationDedup.notificationQueueingEnabled()) return;
+  const currentIcaos = new Set(closedIcaos);
+  if (!notificationDedup.notificationQueueingEnabled()) return forgetClearedClosures(NOTAM_PREV_CLOSED_KEY, currentIcaos);
   const prev = await upstashGet(NOTAM_PREV_CLOSED_KEY);
   const prevSet = new Set(Array.isArray(prev) ? prev : []);
   const newClosures = closedIcaos.filter(icao => !prevSet.has(icao));
-
-  await upstashSet(NOTAM_PREV_CLOSED_KEY, closedIcaos, PREV_STATE_TTL);
 
   for (const icao of newClosures.slice(0, 3)) {
     // NOTAM rows are keyed by ICAO; resolve country through the airport
@@ -1248,7 +1247,7 @@ async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {
     // Same miss-warn rationale as countryCode above.
     const site = airportNotifyLocation(airport);
     if (site.lat === undefined) console.warn(`[Notify] notam_closure ${icao}: no coordinates in the airport registry — publishing unlocated (invisible to proximity rules)`);
-    await publishNotificationEvent({
+    const queued = await publishNotificationEvent({
       eventType: 'notam_closure',
       payload: {
         title: `NOTAM: ${icao} — ${reasons[icao] || 'Airport closure'}`,
@@ -1261,7 +1260,19 @@ async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {
       variant: undefined,
       dedupTtl: 21_600, // 6h
     });
+    if (!queued) currentIcaos.delete(icao);
   }
+  // A failed publish stays out of the set so the next tick retries it.
+  await upstashSet(NOTAM_PREV_CLOSED_KEY, [...currentIcaos], PREV_STATE_TTL);
+}
+
+// Notifications are off (#12779). Drop closures that ended, so one that returns
+// after re-enabling alerts again; keep the active ones, so they do not repeat.
+// Nothing is added: a closure nobody was alerted to is still owed an alert.
+async function forgetClearedClosures(prevKey, active) {
+  const prev = await upstashGet(prevKey);
+  if (!Array.isArray(prev) || prev.length === 0) return;
+  await upstashSet(prevKey, prev.filter(key => active.has(key)), PREV_STATE_TTL);
 }
 
 // ─── Page-load bootstrap aggregate ───────────────────────────────────────────
