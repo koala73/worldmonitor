@@ -41,7 +41,13 @@ const HOTSPOT_TOPIC_GROUPS: readonly (readonly string[])[] = [
   ['korea', 'korean'],
   ['syria', 'syrian'],
 ];
-const CONFLICT_TOPIC_GROUPS: readonly (readonly string[])[] = [...HOTSPOT_TOPIC_GROUPS, ['lebanon', 'lebanese']];
+// Yemen and Pakistan are left out: Houthi attacks and talks hosted by Pakistan belong on the Iran card.
+const CONFLICT_TOPIC_GROUPS: readonly (readonly string[])[] = [
+  ...HOTSPOT_TOPIC_GROUPS,
+  ['lebanon', 'lebanese'],
+  ['sudan', 'sudanese'],
+  ['myanmar', 'burma'],
+];
 
 const CONFLICT_WORDS = [
   'war', 'wars', 'conflict', 'fight', 'fighting', 'fighter', 'battle', 'clash', 'offensive', 'assault', 'raid', 'incursion',
@@ -78,10 +84,11 @@ export function matchRelatedNews<T extends DatedHeadline>(news: readonly T[], ta
   });
 }
 
-// A spaced dash separates clauses ("moves south – Sudan says"), so only a bare dash joins a name.
+// "South. Sudan" and "south – Sudan" are clause breaks, so a full stop joins only
+// an initial ("S. Sudan") and a dash only without spaces.
 function removePhrases(title: string, phrases: string[]): string {
   return phrases.reduce((text, phrase) => {
-    const words = normalizeForMatch(phrase).split(' ').join("(?:[\\s.']+|[-\u2010-\u2013])");
+    const words = normalizeForMatch(phrase).replace(/(\S+) /g, (_, word: string) => `${word}(?:[\\s${word.length === 1 ? '.' : ''}']+|[-\u2010-\u2013])`);
     return text.replace(new RegExp(`(^'?|[^\\p{L}\\p{N}']'?)${words}(?![\\p{L}\\p{N}])`, 'gu'), '$1 ');
   }, normalizeForMatch(title));
 }

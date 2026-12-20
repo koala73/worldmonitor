@@ -209,7 +209,7 @@ describe('conflict zone related news matching', () => {
         'Russia launches missile barrage overnight',
         'Russia shells Kherson',
       ],
-      drop: ['Russia GDP grows', 'Russia bans foreign adoption agency', 'Putin says Russia backs Gaza ceasefire'],
+      drop: ['Russia GDP grows', 'Russia bans foreign adoption agency', 'Putin says Russia backs Gaza ceasefire', 'Russia backs Sudan ceasefire', 'Russia sells weapons to Myanmar junta'],
     },
     strait_hormuz: {
       keep: ['Israel warns Iran over Strait of Hormuz attack', 'Chinese tanker hit by drone in Strait of Hormuz'],
@@ -225,6 +225,7 @@ describe('conflict zone related news matching', () => {
         'Sudan war pushes thousands into South Sudan',
         'Fighting spreads south \u2014 Sudan orders evacuations',
         'Fighting spreads south \u2013 Sudan orders evacuations',
+        'Fighting spreads south. Sudan orders evacuations',
         "What's Sudan's next step in the war?",
       ],
       drop: [
@@ -238,7 +239,7 @@ describe('conflict zone related news matching', () => {
       ],
     },
     iran: {
-      keep: ['Israel strikes Iran missile sites', 'Tehran residents return home', 'Iran hits record eight oil tankers'],
+      keep: ['Israel strikes Iran missile sites', 'Tehran residents return home', 'Iran hits record eight oil tankers', 'Vance heads to Pakistan for Iran peace talks', 'Iran-backed Houthi rebels open new front in Middle East conflict'],
       drop: ['Iran beat Japan in volleyball final'],
     },
     korean_dmz: {
