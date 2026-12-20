@@ -277,7 +277,7 @@ function parseRow({ cells, columns, celex, tableNumber, program, sectionType }) 
  */
 function listOf(text, current) {
   const annex = /\bAnnex(?:\s+([IVXL]+[a-z]?))?\s+to\b/.exec(text);
-  const heading = /\bheading\s+[‘'“"]\s*([IVX]+|[A-Z])\.\s/.exec(text)?.[1];
+  const heading = /\bheading\s+[‘'“"]\s*\(?([IVX]+|[A-Z])[.)]\s/i.exec(text)?.[1];
   if (!annex && !heading) return current;
   return `${annex ? annex[1] ?? 'only' : current.split('|')[0]}|${heading ?? ''}`;
 }

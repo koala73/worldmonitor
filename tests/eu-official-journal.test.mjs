@@ -301,6 +301,11 @@ describe('ingestEuOfficialJournal', () => {
     const lettered = (letter, name) => `Annex IX to Regulation (EU) No 267/2012 is amended as follows, under the heading ‘${letter}. ${name}’:`;
     assert.deepEqual(await remaining(listed(IRAN, lettered('B', 'Test')), named(lettered('C', 'Other'), '‘2.', 'Missing PERSON')), ['Missing PERSON'], 'another lettered heading');
     assert.deepEqual(await remaining(listed(IRAN, lettered('B', 'Test')), named(lettered('B', 'Test'), '‘2.', 'Missing PERSON')), [], 'the same lettered heading');
+    for (const [b, f] of [['(b)', '(f)'], ['b)', 'f)'], ['(ii)', '(iii)']]) {
+      const under = mark => `Annex IX to Regulation (EU) No 267/2012 is amended as follows, under the heading ‘${mark} Test’:`;
+      assert.deepEqual(await remaining(listed(IRAN, under(b)), named(under(f), '‘2.', 'Missing PERSON')), ['Missing PERSON'], `${b} is not ${f}`);
+      assert.deepEqual(await remaining(listed(IRAN, under(b)), named(under(b), '‘2.', 'Missing PERSON')), [], `${b} again`);
+    }
     const twice = { '32026R9001': listed(IRAN, heading('I')), '32026R9003': listed(IRAN, heading('II')), '32026R9005': named(annex('IX', '267/2012'), '‘2.', 'Missing PERSON') };
     assert.deepEqual(names(await run({}, server(twice))), ['Missing PERSON', 'Missing PERSON'], 'one name and number under two headings');
 
