@@ -172,12 +172,12 @@ function splitNames(paragraph) {
   return parts.flatMap(part => part.replace(/\s+Address:.*$/, '').replace(NAME_LABEL_RE, '').split(/\s*;\s*/)).map(trimName).filter(name => name.length > 1);
 }
 
-/** "Label: value" lines; a line with no label continues the one above it. */
+/** "Label: value" lines, with "D.O.B" read as "dob"; a line with no label continues the one above it. */
 function labelledLines(paragraphs) {
   const lines = [];
   for (const paragraph of paragraphs) {
     const match = /^([A-Za-z][A-Za-z .,()/&-]{1,60}?)\s*:\s*(.*)$/.exec(paragraph);
-    if (match && !/^https?$/i.test(match[1])) lines.push({ label: match[1].toLowerCase(), values: [match[2]] });
+    if (match && !/^https?$/i.test(match[1])) lines.push({ label: match[1].toLowerCase().replaceAll('.', '').trim(), values: [match[2]] });
     else if (lines.length) lines.at(-1).values.push(paragraph);
   }
   return lines;
@@ -193,7 +193,7 @@ function identityFields(paragraphs) {
     if (/^associated\b/.test(label)) break;
     if (/^(?:gender|dob|date of birth|nationality|nationalities)$/.test(label)) fields.person = true;
     if (/^(?:type of entity|(?:date|place|country) of registration|princip(?:al|le) place of business)$/.test(label)) fields.entity = true;
-    if (/^(?:a\.?k\.?a\.?|alias(?:es|\(es\))?|local name)$/.test(label)) {
+    if (/^(?:aka|alias(?:es|\(es\))?|local name)$/.test(label)) {
       fields.aliases.push(...values.flatMap(splitNames));
     } else if (/^(?:dob|date of birth)$/.test(label)) {
       const ms = parseDayMs(value);
@@ -203,13 +203,13 @@ function identityFields(paragraphs) {
     } else if (/^(?:country|place) of registration$/.test(label) || /^princip(?:al|le) place of business$/.test(label)) {
       const country = resolveCountry(value) || resolveCountry(value.split(',').at(-1));
       if (country) fields.countries.push(country);
-    } else if (/\b(?:inn|tin)\b|^tax\b.*\bnumber$|^individual taxpayer number$/.test(label)) {
+    } else if (/\b(?:inn|tin)\b|^(?:individual |national )?tax(?:payer)?\b.*\b(?:number|id)\b/.test(label)) {
       numbers.push(...(value.match(/(?<![\d-])(?:\d{12}|\d{10})(?![\d-])/g) ?? []).map(digits => `taxid:RU:${digits}`));
       if (/\binn\b/.test(label)) russian = true;
-    } else if (/\bogrn(?:ip)?\b|^registration numbers?$/.test(label)) {
+    } else if (/\bogrn(?:ip)?\b|^(?:main state )?registration numbers?$/.test(label)) {
       numbers.push(...(value.match(/(?<![\d-])(?:\d{15}|\d{13})(?![\d-])/g) ?? []).map(digits => `regnum:RU:${digits}`));
       if (/\bogrn/.test(label)) russian = true;
-    } else if (/^imo(?: number)?$/.test(label) && /^\d{7}$/.test(value)) {
+    } else if (/^imo(?:[ -](?:registration )?number)?$/.test(label) && /^\d{7}$/.test(value)) {
       fields.identifiers.push(`imo:${value}`);
     }
   }

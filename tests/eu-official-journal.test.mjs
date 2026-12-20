@@ -50,6 +50,24 @@ describe('EU Official Journal parser (#12666)', () => {
     }], 'an associated company’s tax number never becomes the person’s');
   });
 
+  it('reads the spellings the laws use for the same label', () => {
+    const read = lines => parse(ADDED + table(HEADER, ['1.', 'Test NAME', lines, 'A reason.', '17.12.2026'])).records[0];
+    for (const label of ['DOB', 'D.O.B', 'D.O.B.', 'Date of birth']) {
+      const record = read([`${label}: 22.10.1970`, 'P.O.B: Test village, USSR']);
+      assert.deepEqual(record._dobs, ['1970-10-22'], label);
+      assert.equal(record.entityType, 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL', label);
+    }
+    for (const label of ['Tax Identification Number', 'Tax ID', 'Tax-ID', 'Taxpayer Identification Number', 'Individual tax number', 'National Tax ID (Russia)']) {
+      assert.deepEqual(read(['Nationality: Russian', `${label}: 614322985391`])._identifiers, ['taxid:RU:614322985391'], label);
+    }
+    for (const label of ['Registration number', 'Main State Registration Number']) {
+      assert.deepEqual(read(['Place of registration: Moscow, Russian Federation', `${label}: 1021801092158`])._identifiers, ['regnum:RU:1021801092158'], label);
+    }
+    for (const label of ['IMO', 'IMO number', 'IMO-number', 'IMO registration number']) {
+      assert.deepEqual(read([`${label}: 9123456`])._identifiers, ['imo:9123456'], label);
+    }
+  });
+
   it('keeps names that contain brackets and reads a separate alias column', () => {
     const group = parse(p('the following entry is added under the heading ‘B. Legal persons, entities and bodies’:')
       + table(HEADER, ['‘12.', 'NoName057(16)', ['Aliases: 05716nnm;', 'NoName05716'], 'A group.', '16.11.2026']), CYBER).records[0];
