@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { CONFLICT_ZONES } from '../shared/geo-data';
+import { matchRelatedNews } from '../src/utils/keyword-match';
 
 const FIGURE_FIELDS = ['casualties', 'displaced'] as const;
 
@@ -74,5 +75,26 @@ describe('conflict zone descriptions', () => {
       assert.equal(entry.description, zone.description, `${zone.id}.description matches catalog`);
       assert.equal('keyDevelopments' in entry, false, `${zone.id} catalog entry omits keyDevelopments`);
     }
+  });
+});
+
+describe('conflict zone related news matching', () => {
+  const zoneById = (id: string) => {
+    const z = CONFLICT_ZONES.find((c) => c.id === id);
+    assert.ok(z, `expected conflict zone ${id}`);
+    return z;
+  };
+
+  it('keeps headlines naming both a conflict zone and one of its parties', () => {
+    const hormuz = zoneById('strait_hormuz');
+    const redSea = zoneById('yemen_redsea');
+    assert.deepEqual(
+      matchRelatedNews([{ title: 'Iran threatens Strait of Hormuz tanker traffic' }], hormuz).map((h) => h.title),
+      ['Iran threatens Strait of Hormuz tanker traffic'],
+    );
+    assert.deepEqual(
+      matchRelatedNews([{ title: 'Iran-backed Houthi missile targets Red Sea shipping' }], redSea).map((h) => h.title),
+      ['Iran-backed Houthi missile targets Red Sea shipping'],
+    );
   });
 });

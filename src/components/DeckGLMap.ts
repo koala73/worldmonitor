@@ -106,7 +106,7 @@ import { getCachedStorageFacilityRegistry } from '@/shared/storage-facility-regi
 import { getCachedFuelShortageRegistry } from '@/shared/fuel-shortage-registry-store';
 // getCountryCentroid is imported lower in the file alongside other
 // country-geometry helpers; don't re-import it here.
-import { tokenizeForMatch, matchKeyword, matchesAnyKeyword, findMatchingKeywords } from '@/utils/keyword-match';
+import { tokenizeForMatch, matchesAnyKeyword, matchRelatedNews, type RelatedNewsTarget } from '@/utils/keyword-match';
 import { getCurrentLanguageTag, getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
 import { getCSSColor } from '@/utils/theme-colors';
@@ -9011,37 +9011,8 @@ export class DeckGLMap {
   }
 
   /** Get news items related to a hotspot or conflict zone by keyword matching */
-  private getRelatedNews(target: { name: string; keywords?: string[]; agencies?: string[] }): NewsItem[] {
-    const keywords = target.keywords;
-    if (!keywords || keywords.length === 0) return [];
-    const conflictTopics = ['gaza', 'ukraine', 'ukrainian', 'russia', 'russian', 'israel', 'israeli', 'iran', 'iranian', 'china', 'chinese', 'taiwan', 'taiwanese', 'korea', 'korean', 'syria', 'syrian'];
-
-    return this.news
-      .map((item) => {
-        const tokens = tokenizeForMatch(item.title);
-        const matchedKeywords = findMatchingKeywords(tokens, keywords);
-
-        if (matchedKeywords.length === 0) return null;
-
-        const conflictMatches = conflictTopics.filter(t =>
-          matchKeyword(tokens, t) && !keywords.some(k => k.toLowerCase().includes(t))
-        );
-
-        if (conflictMatches.length > 0) {
-          const strongLocalMatch = matchedKeywords.some(kw =>
-            kw.toLowerCase() === target.name.toLowerCase() ||
-            target.agencies?.some(a => matchKeyword(tokens, a))
-          );
-          if (!strongLocalMatch) return null;
-        }
-
-        const score = matchedKeywords.length;
-        return { item, score };
-      })
-      .filter((x): x is { item: NewsItem; score: number } => x !== null)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5)
-      .map(x => x.item);
+  private getRelatedNews(target: RelatedNewsTarget): NewsItem[] {
+    return matchRelatedNews(this.news, target);
   }
 
   public updateMilitaryForEscalation(flights: MilitaryFlight[], vessels: MilitaryVessel[]): void {

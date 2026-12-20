@@ -57,7 +57,7 @@ import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
-import { tokenizeForMatch, matchKeyword, findMatchingKeywords } from '@/utils/keyword-match';
+import { tokenizeForMatch, matchKeyword, matchRelatedNews, type RelatedNewsTarget } from '@/utils/keyword-match';
 import { MapPopup, weatherPopupContent } from './MapPopup';
 import { fireDetectionPopupData } from './map-popup-fire';
 import type { CrossBorderData, CrossBorderPoint, DisplacementFlow, DisplacementEventsData, InternalDisplacementData } from '@/services/displacement';
@@ -4818,37 +4818,8 @@ export class MapComponent {
     });
   }
 
-  private getRelatedNews(target: { name: string; keywords?: string[]; agencies?: string[] }): NewsItem[] {
-    const keywords = target.keywords;
-    if (!keywords || keywords.length === 0) return [];
-    const conflictTopics = ['gaza', 'ukraine', 'ukrainian', 'russia', 'russian', 'israel', 'israeli', 'iran', 'iranian', 'china', 'chinese', 'taiwan', 'taiwanese', 'korea', 'korean', 'syria', 'syrian'];
-
-    return this.news
-      .map((item) => {
-        const tokens = tokenizeForMatch(item.title);
-        const matchedKeywords = findMatchingKeywords(tokens, keywords);
-
-        if (matchedKeywords.length === 0) return null;
-
-        const conflictMatches = conflictTopics.filter(t =>
-          matchKeyword(tokens, t) && !keywords.some(k => k.toLowerCase().includes(t))
-        );
-
-        if (conflictMatches.length > 0) {
-          const strongLocalMatch = matchedKeywords.some(kw =>
-            kw.toLowerCase() === target.name.toLowerCase() ||
-            target.agencies?.some(a => matchKeyword(tokens, a))
-          );
-          if (!strongLocalMatch) return null;
-        }
-
-        const score = matchedKeywords.length;
-        return { item, score };
-      })
-      .filter((x): x is { item: NewsItem; score: number } => x !== null)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5)
-      .map(x => x.item);
+  private getRelatedNews(target: RelatedNewsTarget): NewsItem[] {
+    return matchRelatedNews(this.news, target);
   }
 
   public updateHotspotActivity(news: NewsItem[]): void {
