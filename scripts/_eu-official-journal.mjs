@@ -123,10 +123,28 @@ function listingColumns(headerCells) {
   headerCells.map(cell => clean(textOf(cell))).forEach((header, index) => {
     if (/^(?:names?\b|alias)/i.test(header)) columns.names.push(index);
     else if (/^identifying information/i.test(header)) columns.identity = index;
-    else if (/\breasons\b/i.test(header)) columns.reasons = index;
+    else if (/\b(?:reasons|grounds)\b/i.test(header)) columns.reasons = index;
     else if (/^date of (?:listing|designation)/i.test(header)) columns.date = index;
   });
   return columns.names.length && columns.reasons >= 0 && columns.date >= 0 ? columns : null;
+}
+
+/**
+ * Whether a table without the usual headings still looks like a listing: two of
+ * its four headings, or a numbered row with a date. A trade table gives names and
+ * dates under known headings, with no reasons.
+ */
+function looksLikeListing(rows) {
+  const headers = rows[0].map(cell => clean(textOf(cell)));
+  const has = pattern => headers.some(header => pattern.test(header));
+  const known = [/^(?:names?|alias(?:es)?)$/i, /^identifying information$/i, /\b(?:reasons|grounds)\b/i, /^date of (?:listing|designation)$/i];
+  const trade = has(known[0]) && has(known[3]) && !has(known[2])
+    && headers.every(header => /^(?:|no\.?|number)$/i.test(header) || known.some(pattern => pattern.test(header)));
+  if (trade) return false;
+  return known.filter(has).length >= 2 || rows.some(cells => {
+    const texts = cells.map(cell => unquote(textOf(cell)));
+    return /^\d{1,5}[a-z]?\.?$/i.test(texts[0] ?? '') && texts.slice(1).some(parseDayMs);
+  });
 }
 
 // What the text before a table says to do with its rows. Any other sentence that
@@ -162,6 +180,7 @@ function trimName(value) {
   // "(Russian: Иван)" arrives as "Иван)": drop a bracket whose partner was the label's.
   if (name.endsWith(')') && !name.includes('(')) name = name.slice(0, -1).trim();
   if (name.startsWith('(') && !name.includes(')')) name = name.slice(1).trim();
+  if (/^\([^()]*\)$/.test(name)) name = name.slice(1, -1).trim();
   return name;
 }
 
@@ -249,9 +268,21 @@ function parseRow({ cells, columns, celex, tableNumber, program, sectionType }) 
 }
 
 /**
+ * The list a paragraph points at, as "annex|heading". Entry numbers start again
+ * in each annex, and under each numbered heading of an annex.
+ */
+function listOf(text, current) {
+  const annex = /\bAnnex(?:\s+([IVXL]+[a-z]?))?\s+to\b/.exec(text);
+  const heading = /\bheading\s+[‘'“"]\s*([IVX]+)\.\s/.exec(text)?.[1];
+  if (!annex && !heading) return current;
+  return `${annex ? annex[1] ?? 'only' : current.split('|')[0]}|${heading ?? ''}`;
+}
+
+/**
  * Names one regulation adds to an asset-freeze list, and the entries it
  * deletes. `tables` counts the listing tables found. Throws when an "added"
  * table cannot be read in full: part of a list would look like all of it.
+ * `lists` gives the list each record was added to, by record ID.
  */
 export function parseEuOfficialJournalAct(xhtml, { celex, title }) {
   if (!CELEX_RE.test(celex)) throw new Error('EU_OJ_INVALID_CELEX');
@@ -262,10 +293,13 @@ export function parseEuOfficialJournalAct(xhtml, { celex, title }) {
   let tables = 0;
   let instruction = 'unknown';
   let sectionType = null;
+  let list = '|';
+  const lists = {};
   const walk = node => {
     if (typeof node === 'string') return;
     if (node.tag === 'table') {
-      const [header = [], ...rows] = rowsOf(node);
+      const allRows = rowsOf(node);
+      const [header = [], ...rows] = allRows;
       const columns = listingColumns(header);
       if (columns) {
         tables += 1;
@@ -273,19 +307,24 @@ export function parseEuOfficialJournalAct(xhtml, { celex, title }) {
         if (instruction === 'added') {
           for (const cells of rows) {
             if (cells.length !== header.length) throw new Error('EU_OJ_TABLE_SHAPE');
-            records.push(parseRow({ cells, columns, celex, tableNumber: tables, program, sectionType }));
+            const record = parseRow({ cells, columns, celex, tableNumber: tables, program, sectionType });
+            records.push(record);
+            lists[record.id] = `${base}|${list}`;
           }
         }
         if (instruction !== 'deleted') return;
+      } else if (instruction === 'added' && allRows.length && looksLikeListing(allRows)) {
+        throw new Error('EU_OJ_TABLE_UNCLEAR');
       }
     }
     if (node.tag === 'p') {
       const text = clean(textOf(node));
       const next = instructionOf(text);
+      if (instruction !== 'deleted' || next) list = listOf(text, list);
       if (next) { instruction = next; sectionType = null; }
       // Headings are short; a recital that mentions persons is not one.
       if (next || text.length <= 120) sectionType = sectionTypeOf(text) ?? sectionType;
-      if (next === 'deleted') deletions.push({ type: sectionType, numbers: deletedNumbers(text), names: [] });
+      if (next === 'deleted') deletions.push({ list: `${base}|${list}`, type: sectionType, numbers: deletedNumbers(text), names: [] });
       // Deleted entries are often listed below the instruction, as "‘336." and a name.
       else if (instruction === 'deleted') {
         const number = /^[‘'“"]?(\d{1,5}[a-z]?)\.$/i.exec(text)?.[1];
@@ -299,7 +338,7 @@ export function parseEuOfficialJournalAct(xhtml, { celex, title }) {
   };
   walk(parseTree(xhtml));
   if (new Set(records.map(record => record.id)).size !== records.length) throw new Error('EU_OJ_DUPLICATE_ENTRY');
-  return { records, deletions, tables, program };
+  return { records, deletions, tables, program, lists };
 }
 
 function euRequestUrl(url) {
@@ -422,17 +461,28 @@ export function listingsAlreadyIn(records, known) {
 const numberOf = record => record.id.slice(record.id.lastIndexOf('-') + 1);
 const celexOf = record => record.id.split('-')[2];
 
-function isDeleted(record, deletions) {
+/**
+ * Whether a later law took this name off the list it was added to. A number is
+ * trusted only when the law gives the same regulation, annex, heading and section;
+ * a doubtful deletion leaves the name listed.
+ */
+function isDeleted(record, deletions, list) {
+  if (!list) return false;
   const name = normalizeName(record.name);
   const type = { SANCTIONS_ENTITY_TYPE_INDIVIDUAL: 'person', SANCTIONS_ENTITY_TYPE_ENTITY: 'entity' }[record.entityType];
-  return deletions.some(deletion => deletion.celex > celexOf(record) && deletion.program === record.programs[0]
-    && (deletion.names.some(text => name && ` ${text} `.includes(` ${name} `))
-      || (deletion.numbers.includes(numberOf(record)) && (!deletion.type || !type || deletion.type === type))));
+  const [base, annex] = list.split('|');
+  return deletions.some(deletion => {
+    const [deletedBase, deletedAnnex] = deletion.list.split('|');
+    if (deletion.celex <= celexOf(record) || !base || deletedBase !== base) return false;
+    if (annex && deletedAnnex && annex !== deletedAnnex) return false;
+    return deletion.names.some(text => name && ` ${text} `.includes(` ${name} `))
+      || (annex && deletion.list === list && type && deletion.type === type && deletion.numbers.includes(numberOf(record)));
+  });
 }
 
 function usableSupplement(value) {
-  return value?.version === EU_OJ_VERSION && ['acts', 'records', 'deletions'].every(field => Array.isArray(value[field]))
-    ? value : { version: EU_OJ_VERSION, acts: [], records: [], deletions: [] };
+  return value?.version === EU_OJ_VERSION && ['acts', 'records', 'deletions'].every(field => Array.isArray(value[field])) && value.lists
+    ? value : { version: EU_OJ_VERSION, acts: [], records: [], deletions: [], lists: {} };
 }
 
 /**
@@ -449,6 +499,7 @@ export async function ingestEuOfficialJournal({
   const acts = new Set(known.acts);
   const records = [...known.records];
   const deletions = [...known.deletions];
+  const lists = { ...known.lists };
   const unread = [];
   const deadlineAt = Date.now() + timeoutMs;
   let error = null;
@@ -462,8 +513,9 @@ export async function ingestEuOfficialJournal({
     const held = listingsAlreadyIn(parsed.records, heldRecords);
     const missing = parsed.records.filter(record => !held.has(record.id));
     records.push(...missing);
+    for (const { id } of missing) lists[id] = parsed.lists[id];
     deletions.push(...parsed.deletions.filter(({ numbers, names }) => numbers.length || names.length)
-      .map(deletion => ({ celex: act.celex, program: parsed.program, ...deletion })));
+      .map(deletion => ({ celex: act.celex, ...deletion })));
     acts.add(act.celex);
     if (parsed.records.length) {
       console.log(`  EU Official Journal ${act.celex} (${parsed.program}): ${parsed.records.length} listed, ${missing.length} not in the stored file`);
@@ -491,6 +543,7 @@ export async function ingestEuOfficialJournal({
     error ??= 'EU_OJ_ACTS_UNREAD';
     console.warn(`  EU Official Journal laws not read: ${unread.sort().join('; ')}`);
   }
-  const current = records.filter(record => !isDeleted(record, deletions)).sort((a, b) => a.id.localeCompare(b.id));
-  return { supplement: { version: EU_OJ_VERSION, acts: [...acts].sort(), records: current, deletions }, error };
+  const current = records.filter(record => !isDeleted(record, deletions, lists[record.id])).sort((a, b) => a.id.localeCompare(b.id));
+  const currentLists = Object.fromEntries(current.map(({ id }) => [id, lists[id]]));
+  return { supplement: { version: EU_OJ_VERSION, acts: [...acts].sort(), records: current, deletions, lists: currentLists }, error };
 }

@@ -96,7 +96,7 @@ describe('EU Official Journal parser (#12666)', () => {
   });
 
   it('adds nothing from replaced or deleted entries, and reports the deletions', () => {
-    const result = parse(p('Annex I is amended as follows:')
+    const result = parse(p('Annex I to Regulation (EU) No 269/2014 is amended as follows:')
       + point('(1)', p('in the section ‘A. Persons’, entries 1, 3 and 43 are deleted;'))
       + point('(2)', p('in the section ‘A. Persons’, entry 2 is replaced by the following:') + table(HEADER, person('2.', 'Replaced PERSON')))
       + point('(3)', p('the following entry is deleted:') + p('‘336.') + p('Deleted Test PERSON'))
@@ -104,9 +104,19 @@ describe('EU Official Journal parser (#12666)', () => {
     assert.deepEqual(result.records.map(record => record.name), ['Added PERSON']);
     assert.equal(result.tables, 2);
     assert.deepEqual(result.deletions, [
-      { type: 'person', numbers: ['1', '3', '43'], names: [] },
-      { type: null, numbers: ['336'], names: ['deleted test person'] },
+      { list: '269/2014|I|', type: 'person', numbers: ['1', '3', '43'], names: [] },
+      { list: '269/2014|I|', type: null, numbers: ['336'], names: ['deleted test person'] },
     ]);
+  });
+
+  it('reads a listing table that heads its reasons as grounds', () => {
+    const { records } = parse(ADDED + table(['', 'Name', 'Identifying information', 'Grounds for designation', 'Date of listing'], person('26.', 'Test PERSON')));
+    assert.deepEqual(records.map(record => [record.name, record.note]), [['Test PERSON', 'Test PERSON is a test listing.']]);
+  });
+
+  it('takes the brackets off an alias that stands in them', () => {
+    const [record] = parse(ADDED + table(HEADER, ['1.', ['Test PERSON', '(Тест ПЕРСОН)', 'Test Group (TG)'], 'Gender: male', 'A reason.', '17.12.2026'])).records;
+    assert.deepEqual(record._aliases, ['Тест ПЕРСОН', 'Test Group (TG)']);
   });
 
   it('ignores trade-restriction tables, which freeze no assets', () => {
@@ -126,6 +136,10 @@ describe('EU Official Journal parser (#12666)', () => {
       'no instruction': table(HEADER, good),
       'instruction that does not reach the table': ADDED + p('Annex II is amended as follows:') + table(HEADER, good),
       'repeated entry': ADDED + table(HEADER, good, good),
+      'second table without its date heading': ADDED + table(HEADER, good) + table(['', 'Name', 'Identifying information', 'Reasons', 'Listed'], person('2.', 'Bad PERSON')),
+      'second table with a new reasons heading': ADDED + table(HEADER, good) + table(['', 'Name', 'Identifying information', 'Why', 'Date of listing'], person('2.', 'Bad PERSON')),
+      'second table with no name heading': ADDED + table(HEADER, good) + table(['', 'Subject', 'Details', 'Reasons', 'Date of listing'], person('2.', 'Bad PERSON')),
+      'second table with no headings': ADDED + table(HEADER, good) + table(person('2.', 'Bad PERSON')),
     };
     for (const [name, body] of Object.entries(cases)) assert.throws(() => parse(body), /EU_OJ_/, name);
     assert.throws(() => parseEuOfficialJournalAct('<html><body><p>cut off', { celex: '32026R9001', title: UKRAINE }));
@@ -226,7 +240,7 @@ describe('ingestEuOfficialJournal', () => {
   });
 
   it('drops a name that a later law of the same regime deletes', async () => {
-    const deletes = body => ({ title: UKRAINE, body: act(body) });
+    const deletes = body => ({ title: UKRAINE, body: act(p('Annex I to Regulation (EU) No 269/2014 is amended as follows:') + body) });
     const listing = { title: UKRAINE, body: ukraineAct };
     const byNumber = p('in the section ‘A. Persons’, entry 2 is deleted;');
     const byName = p('the following entry is deleted:') + p('Missing PERSON');
@@ -239,6 +253,28 @@ describe('ingestEuOfficialJournal', () => {
     const entity = p('in the section ‘B. Entities’, entry 2 is deleted;');
     assert.deepEqual(names(await run({}, server({ '32026R9001': listing, '32026R9005': deletes(entity) }))), ['Missing PERSON'], 'another section');
     assert.deepEqual(names(await run({}, server({ '32026R9001': listing, '32026R9005': { title: CYBER, body: act(byNumber) } }))), ['Missing PERSON'], 'another regime');
+  });
+
+  it('drops an entry by number only from the list that the number belongs to', async () => {
+    const of = (base, action) => `Council Implementing Regulation (EU) 2026/9 ${action} Regulation (EU) No ${base} concerning restrictive measures`;
+    const IRAN = of('267/2012', 'implementing');
+    const IRAN_RIGHTS = of('359/2011', 'implementing');
+    const CONGO = of('1183/2005', 'implementing');
+    const listed = (title, intro) => ({ title, body: act(p(intro) + p('in the section ‘A. Persons’, the following person is added:') + table(HEADER, person('2.', 'Missing PERSON'))) });
+    const deleted = (title, intro, section = 'in the section ‘A. Persons’, ') => ({ title, body: act(p(intro) + p(`${section}entry 2 is deleted;`)) });
+    const after = async (added, removed) => names(await run({}, server({ '32026R9001': added, '32026R9005': removed })));
+    const annex = (number, base) => `Annex ${number} to Regulation (EU) No ${base} is amended as follows:`;
+
+    assert.deepEqual(await after(listed(IRAN, annex('IX', '267/2012')), deleted(IRAN, annex('IX', '267/2012'))), [], 'the same list');
+    assert.deepEqual(await after(listed(IRAN, annex('IX', '267/2012')), deleted(IRAN_RIGHTS, annex('IX', '359/2011'))), ['Missing PERSON'], 'another regulation with the same programme code');
+    assert.deepEqual(await after(listed(CONGO, annex('I', '1183/2005')), deleted(CONGO, annex('Ia', '1183/2005'))), ['Missing PERSON'], 'another annex');
+    assert.deepEqual(await after(listed(CONGO, annex('I', '1183/2005')), deleted(CONGO, annex('I', '1183/2005'), '')), ['Missing PERSON'], 'a section the law does not name');
+    const heading = number => `Annex IX to Regulation (EU) No 267/2012 is amended as follows, under the heading ‘${number}. Test’:`;
+    assert.deepEqual(await after(listed(IRAN, heading('I')), deleted(IRAN, heading('II'))), ['Missing PERSON'], 'another heading');
+    assert.deepEqual(await after(listed(IRAN, heading('II')), deleted(IRAN, heading('II'))), [], 'the same heading');
+
+    const byName = { title: IRAN_RIGHTS, body: act(p(annex('I', '359/2011')) + p('the following entry is deleted:') + p('Missing PERSON')) };
+    assert.deepEqual(await after(listed(IRAN, annex('IX', '267/2012')), byName), ['Missing PERSON'], 'a name under another regulation');
   });
 
   it('never follows a redirect off the Publications Office', async () => {
