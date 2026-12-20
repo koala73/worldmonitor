@@ -186,6 +186,7 @@ describe('conflict zone related news matching', () => {
       drop: [
         'Iraq moves to dissolve powerful Iran-backed Kataib Hezbollah militia',
         "Iraq targets 'Kataib Hezbollah' commanders",
+        'Iraq targets Kataib\u2011Hezbollah commanders',
       ],
     },
     gaza: {
@@ -221,6 +222,8 @@ describe('conflict zone related news matching', () => {
         'China-South Sudan trade hits $1.95 billion',
         'Chinese company promises S. Sudan medical devices',
         "UN warns on 'South Sudan' crisis",
+        'South\u2011Sudan rebels attack Juba',
+        'South\u2013Sudan rebels attack Juba',
       ],
     },
     iran: {
@@ -232,7 +235,7 @@ describe('conflict zone related news matching', () => {
       drop: ['North Korea opens leisure complex near Chinese border', 'North Korea unveils new shopping mall'],
     },
     pak_afghan: {
-      keep: [
+      keep: ['Pakistan and Afghanistan exchange fire', 'Pakistan and Afghanistan exchanged fire overnight', 'Pakistani guards opened fire on Afghans', 
         'Pakistan and Afghanistan exchange fire in border clash',
         'China mediates Pakistan-Afghanistan ceasefire',
         'TTP gunmen kill two in Waziristan',

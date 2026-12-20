@@ -8978,6 +8978,7 @@ export class DeckGLMap {
 
   public updateHotspotActivity(news: NewsItem[]): void {
     this.news = news; // Store for related news lookup
+    this.popup.fillConflictHeadlines(conflict => matchConflictNews(news, conflict));
 
     // Update hotspot "breaking" indicators based on recent news
     const breakingKeywords = new Set<string>();

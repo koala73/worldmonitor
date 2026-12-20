@@ -147,7 +147,7 @@ const CONFLICT_WORDS = [
   'army', 'navy', 'militant', 'militia', 'insurgent', 'rebel', 'junta', 'ceasefire', 'truce', 'peace', 'hostage', 'prisoner',
   'blockade', 'sanction', 'nuclear', 'weapon', 'arms', 'escalation', 'escalate', 'retaliate', 'retaliation', 'terrorist',
   'occupied', 'occupation', 'displaced', 'hostilities', 'fired on', 'threat', 'threaten', 'sabotage', 'cyberattack', 'nuke',
-  'tanker', 'mines',
+  'tanker', 'mines', 'exchange fire', 'exchanged fire', 'exchange of fire', 'trade fire', 'traded fire', 'open fire', 'opens fire', 'opened fire',
 ];
 
 function namesCompetingTopic(tokens: TokenizedTitle, groups: readonly (readonly string[])[], ownTerms: string[]): boolean {
@@ -177,7 +177,7 @@ export function matchRelatedNews<T extends DatedHeadline>(news: readonly T[], ta
 
 function removePhrases(title: string, phrases: string[]): string {
   return phrases.reduce((text, phrase) => {
-    const words = normalizeForMatch(phrase).split(' ').join("[\\s.'-]+");
+    const words = normalizeForMatch(phrase).split(' ').join("[\\s.'\\p{Pd}]+");
     return text.replace(new RegExp(`(^'?|[^\\p{L}\\p{N}']'?)${words}(?![\\p{L}\\p{N}])`, 'gu'), '$1 ');
   }, normalizeForMatch(title));
 }

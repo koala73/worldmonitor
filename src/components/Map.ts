@@ -4824,6 +4824,7 @@ export class MapComponent {
 
   public updateHotspotActivity(news: NewsItem[]): void {
     this.news = news; // Store for related news lookup
+    this.popup.fillConflictHeadlines(conflict => matchConflictNews(news, conflict));
 
     this.hotspots.forEach((spot) => {
       let score = 0;
