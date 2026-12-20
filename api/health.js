@@ -3038,6 +3038,9 @@ const SEED_META = {
   regionalEnergyOil111: { key: 'seed-meta:energy:regional-oil111', maxStaleMin: 4320, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 30240, activationKey: 'seed-activated:energy:regional-oil111',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10113, activationKey: 'seed-activated:energy:regional-oil111' } },
   regionalEnergyEms: { key: 'seed-meta:energy:regional-ems', maxStaleMin: 180, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 4320, activationKey: 'seed-activated:energy:regional-ems',
+    // EMS publishes one part (today's hours or the consolidated day) when the other fails. Hourly runs: the third
+    // in a row warns within the 180 minutes a fully failed feed gets.
+    sourceFailure: { warnAfterConsecutive: 3, failureCodePattern: /^EMS_(?:LIVE|REALISED)_FAILED$/ },
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10051, activationKey: 'seed-activated:energy:regional-ems' } },
   // NOS BiH actuals lagged nearly 12 hours overnight. Allow 15 hours for publication and polling (#11982).
   regionalEnergyNosbih: { key: 'seed-meta:energy:regional-nosbih', maxStaleMin: 180, firstPublicationMaxWaitMin: 1440, maxContentAgeMin: 900, activationKey: 'seed-activated:energy:regional-nosbih',
