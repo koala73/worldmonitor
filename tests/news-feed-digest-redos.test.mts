@@ -307,10 +307,16 @@ describe('digest direct feed fetch: 5 MiB body cap', () => {
   const CAP_FEED = { name: 'Big Feed', url: 'https://big.example.org/feed.xml' };
   const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE', 'WS_RELAY_URL'] as const;
 
-  function streamedFeed(totalBytes: number, onPull: (bytes: number) => void): Response {
+  function streamedFeed(
+    totalBytes: number,
+    onPull: (bytes: number) => void,
+    opts?: { head?: string; contentLength?: number },
+  ): Response {
     const encoder = new TextEncoder();
-    const head = encoder.encode('<?xml version="1.0"?><rss><channel><item><title>Big story</title>'
-      + '<link>https://big.example.org/a</link><pubDate>Mon, 01 Jan 2024 10:00:00 GMT</pubDate></item>');
+    const head = encoder.encode(
+      opts?.head ?? ('<?xml version="1.0"?><rss><channel><item><title>Big story</title>'
+        + '<link>https://big.example.org/a</link><pubDate>Mon, 01 Jan 2024 10:00:00 GMT</pubDate></item>'),
+    );
     const tail = encoder.encode('</channel></rss>');
     const pad = encoder.encode(`<!--${'x'.repeat(64 * 1024 - 7)}-->`);
     let sent = 0;
@@ -323,10 +329,12 @@ describe('digest direct feed fetch: 5 MiB body cap', () => {
         if (chunk === tail) controller.close();
       },
     });
-    return new Response(body, { status: 200, headers: { 'content-type': 'application/rss+xml' } });
+    const headers: Record<string, string> = { 'content-type': 'application/rss+xml' };
+    if (opts?.contentLength !== undefined) headers['content-length'] = String(opts.contentLength);
+    return new Response(body, { status: 200, headers });
   }
 
-  async function fetchWith(totalBytes: number) {
+  async function fetchWith(totalBytes: number, opts?: { head?: string; contentLength?: number }) {
     const oldEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
     const originalFetch = globalThis.fetch;
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
@@ -338,7 +346,7 @@ describe('digest direct feed fetch: 5 MiB body cap', () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const href = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (new URL(href).host === 'redis.example') return redis.fetchImpl(input, init);
-      if (href === CAP_FEED.url) return streamedFeed(totalBytes, (n) => { pulled = n; });
+      if (href === CAP_FEED.url) return streamedFeed(totalBytes, (n) => { pulled = n; }, opts);
       throw new Error(`unexpected fetch ${href}`);
     }) as typeof fetch;
     try {
@@ -359,8 +367,17 @@ describe('digest direct feed fetch: 5 MiB body cap', () => {
     assert.equal(result.items[0]?.title, 'Big story');
   });
 
-  it('rejects a feed over the cap without reading the rest of the body', async () => {
-    const { result, pulled } = await fetchWith(64 * MiB);
+  it('truncates an oversized feed at 5 MiB without reading the rest of the body and parses its leading items', async () => {
+    const { result, pulled } = await fetchWith(64 * MiB, { contentLength: 64 * MiB });
+    assert.equal(result.items[0]?.title, 'Big story');
+    assert.equal(result.attempt?.failure, null);
+    assert.ok(pulled <= 5 * MiB + 128 * 1024, `read ${pulled} bytes past a 5 MiB cap`);
+  });
+
+  it('rejects an oversized feed that contains no complete item within the 5 MiB prefix', async () => {
+    const { result, pulled } = await fetchWith(64 * MiB, {
+      head: '<?xml version="1.0"?><rss><channel>',
+    });
     assert.equal(result.items.length, 0);
     assert.equal(result.attempt?.failure, 'direct-error');
     assert.ok(pulled <= 5 * MiB + 128 * 1024, `read ${pulled} bytes past a 5 MiB cap`);

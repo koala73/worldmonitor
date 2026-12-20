@@ -617,7 +617,7 @@ async function cancelResponseBody(response) {
 
 async function parseJsonRpcResponse(resp) {
   try {
-    const body = await readBoundedResponseBody(resp, MAX_MCP_PROXY_RESPONSE_BYTES);
+    const body = await readBoundedResponseBody(resp, MAX_MCP_PROXY_RESPONSE_BYTES, undefined, 'MCP server response');
     const text = new TextDecoder().decode(body);
     const ct = resp.headers.get('content-type') || '';
     if (ct.includes('text/event-stream')) {
@@ -774,7 +774,7 @@ class SseSession {
           }
           bytesRead += value?.byteLength ?? 0;
           if (bytesRead > MAX_MCP_PROXY_RESPONSE_BYTES) {
-            throw new ResponseBodyTooLargeError(MAX_MCP_PROXY_RESPONSE_BYTES);
+            throw new ResponseBodyTooLargeError(MAX_MCP_PROXY_RESPONSE_BYTES, 'MCP server response');
           }
           buf += dec.decode(value, { stream: true });
           const lines = buf.split('\n');
