@@ -50,6 +50,22 @@ export interface StrategicWaterway {
   description?: string;
 }
 
+/**
+ * A published count. The figures below are typed in by hand and go stale, so each
+ * one carries its source and date and the UI shows both.
+ * `value` says who is counted, and over what period when that is not `startDate`.
+ * `asOf` is the date the count runs to (YYYY-MM when the source gives only a
+ * month), or the publication date when the source gives none.
+ * Leave a figure out rather than add one without a source you have read. Do not
+ * use ACLED counts: its terms do not allow republishing them.
+ */
+export interface ConflictFigure {
+  value: string;
+  source: string;
+  url: string;
+  asOf: string;
+}
+
 export interface ConflictZone {
   id: string;
   name: string;
@@ -57,15 +73,14 @@ export interface ConflictZone {
   center: [number, number];
   intensity?: 'high' | 'medium' | 'low';
   parties?: string[];
-  casualties?: string;
-  displaced?: string;
+  casualties?: ConflictFigure;
+  displaced?: ConflictFigure;
   keywords?: string[];
   startDate?: string;
   location?: string;
   description?: string;
   keyDevelopments?: string[];
   peaceAgreements?: string[];
-  totalFatalities?: string;
 }
 
 // Hotspot levels are NOT hardcoded - they are dynamically calculated based on news activity
@@ -589,8 +604,18 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [53, 32],
     intensity: 'high',
     parties: ['United States', 'Israel', 'Iran', 'IRGC'],
-    casualties: '200+ killed (first 72hrs)',
-    displaced: 'Millions fleeing major cities',
+    casualties: {
+      value: '3,468 killed in Iran (Iranian government count)',
+      source: 'Foundation of Martyrs and Veterans Affairs, via AFP',
+      url: 'https://www.arabnews.com/node/2640414/middle-east',
+      asOf: '2026-04-18',
+    },
+    displaced: {
+      value: 'About 3.2 million inside Iran in the first two weeks (estimate)',
+      source: 'UN in Iran',
+      url: 'https://iran.un.org/en/node/313396',
+      asOf: '2026-03-12',
+    },
     keywords: ['iran', 'tehran', 'khamenei', 'epic fury', 'roaring lion', 'irgc', 'centcom', 'isfahan', 'bushehr'],
     startDate: 'Feb 28, 2026',
     location: 'Iran (nationwide)',
@@ -604,8 +629,6 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [56.5, 26.2],
     intensity: 'high',
     parties: ['Iran (IRGC Navy)', 'US Navy (5th Fleet)', 'Coalition forces'],
-    casualties: 'Maritime casualties reported',
-    displaced: 'Global shipping halted',
     keywords: ['hormuz', 'strait', 'persian gulf', 'shipping', 'tanker', 'oil', 'blockade', 'navy'],
     startDate: 'Feb 28, 2026',
     location: 'Strait of Hormuz & Persian Gulf Approaches',
@@ -619,15 +642,24 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [31, 48.5],
     intensity: 'high',
     parties: ['Russia', 'Ukraine', 'NATO (support)'],
-    casualties: '500,000+ (est.)',
-    displaced: '6.5M+ refugees',
+    casualties: {
+      value: '16,431+ civilians killed (verified)',
+      source: 'UN Human Rights Office',
+      url: 'https://ukraine.un.org/en/node/319320',
+      asOf: '2026-07-14',
+    },
+    displaced: {
+      value: '3.6 million inside Ukraine',
+      source: 'IOM, via UNHCR',
+      url: 'https://data.unhcr.org/en/country/ukr',
+      asOf: '2026-08-26',
+    },
     keywords: ['ukraine', 'russia', 'zelensky', 'putin', 'donbas', 'crimea'],
     startDate: 'Feb 24, 2022',
     location: 'Eastern Ukraine (Donetsk, Luhansk)',
     description: 'Full-scale Russian invasion of Ukraine. Active frontlines in Donetsk, Luhansk, Zaporizhzhia, and Kherson oblasts. Heavy artillery, drone warfare, and trench combat.',
     keyDevelopments: ['Battle of Bakhmut', 'Kursk incursion', 'Black Sea drone strikes', 'Infrastructure attacks'],
     peaceAgreements: ['Minsk I (2014, failed)', 'Minsk II (2015, failed)'],
-    totalFatalities: '500,000+',
   },
   {
     id: 'gaza',
@@ -636,15 +668,24 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [34.5, 31.5],
     intensity: 'high',
     parties: ['Israel', 'Hamas', 'Hezbollah', 'PIJ'],
-    casualties: '40,000+ (Gaza)',
-    displaced: '2M+ displaced',
+    casualties: {
+      value: '74,903 killed in Gaza',
+      source: 'Gaza Ministry of Health, via OCHA',
+      url: 'https://www.ochaopt.org/content/humanitarian-situation-report-17-december-2026',
+      asOf: '2026-12-14',
+    },
+    displaced: {
+      value: '1.6 million living in displacement sites',
+      source: 'Site Management Cluster, via OCHA',
+      url: 'https://www.ochaopt.org/content/humanitarian-situation-report-10-december-2026',
+      asOf: '2026-10',
+    },
     keywords: ['gaza', 'israel', 'hamas', 'palestinian'],
     startDate: 'Oct 7, 2023',
     location: 'Gaza Strip, Palestinian Territories',
     description: 'Israeli military operations in Gaza following October 7 attacks. Ground invasion, aerial bombardment. Humanitarian crisis. Regional escalation with Hezbollah.',
     keyDevelopments: ['Rafah ground operation', 'Humanitarian crisis', 'Hostage negotiations', 'Iran-backed attacks'],
     peaceAgreements: ['Oslo Accords (1993, undermined)'],
-    totalFatalities: '40,000+',
   },
   {
     id: 'south_lebanon',
@@ -653,15 +694,24 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [35.4, 33.2],
     intensity: 'high',
     parties: ['Israel (IDF)', 'Hezbollah'],
-    casualties: '500+ killed',
-    displaced: '150k+ displaced',
+    casualties: {
+      value: '4,386 killed in Lebanon since March 2, 2026',
+      source: 'Lebanese Ministry of Public Health, via UNICEF',
+      url: 'https://www.unicef.org/media/185516/file/UNICEF-Lebanon-Situation-Report-No-6-September-2026.pdf',
+      asOf: '2026-09-26',
+    },
+    displaced: {
+      value: 'Almost 330,000 inside Lebanon',
+      source: 'IOM, via UNICEF',
+      url: 'https://www.unicef.org/media/185516/file/UNICEF-Lebanon-Situation-Report-No-6-September-2026.pdf',
+      asOf: '2026-09',
+    },
     keywords: ['hezbollah', 'lebanon', 'israel', 'border', 'rocket', 'airstrike'],
     startDate: 'Oct 8, 2023',
     location: 'Southern Lebanon / Northern Israel',
     description: 'Cross-border artillery and rocket fire. Targeted assassinations. High risk of full-scale escalation.',
     keyDevelopments: ['Daily rocket fire', 'IDF airstrikes', 'Buffer zone evacuation', 'Litani River tensions'],
     peaceAgreements: ['UNSC Resolution 1701 (2006)'],
-    totalFatalities: '1,500+',
   },
   {
     id: 'yemen_redsea',
@@ -706,15 +756,24 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [46, 14.5],
     intensity: 'high',
     parties: ['Houthis', 'US/UK Coalition', 'Yemen Govt'],
-    casualties: 'Unknown (Maritime)',
-    displaced: '4.5M+ (Yemen Civil War)',
+    casualties: {
+      value: '377,000 deaths from the Yemen war, most of them indirect (estimate)',
+      source: 'UNDP and University of Denver',
+      url: 'https://korbel.du.edu/?p=9172',
+      asOf: '2021-12-06',
+    },
+    displaced: {
+      value: '5.2 million inside Yemen',
+      source: 'TFPM, via UNHCR',
+      url: 'https://data.unhcr.org/en/country/yem',
+      asOf: '2026-08-31',
+    },
     keywords: ['houthi', 'red sea', 'yemen', 'missile', 'drone', 'ship'],
     startDate: 'Nov 19, 2023',
     location: 'Red Sea & Gulf of Aden, Yemen',
     description: 'Houthi maritime campaign against commercial shipping. US/UK airstrikes on Houthi targets. Ongoing blockade attempts.',
     keyDevelopments: ['Ship hijackings', 'US airstrikes', 'Cable cuts', 'Sinking of Rubymar'],
     peaceAgreements: ['Stockholm Agreement (2018, partial)'],
-    totalFatalities: '150,000+ (Yemen Civil War)',
   },
   {
     id: 'sudan',
@@ -730,14 +789,23 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [30, 15.5],
     intensity: 'high',
     parties: ['Sudanese Armed Forces (SAF)', 'Rapid Support Forces (RSF)', 'Allied militias'],
-    casualties: '150,000+ killed (est.)',
-    displaced: '14M+ internally displaced, 3M+ refugees',
+    casualties: {
+      value: '73,000 to 90,000 killed in 2025 alone (estimate)',
+      source: 'Uppsala University and PRIO researchers',
+      url: 'https://theconversation.com/sudans-death-toll-in-2025-could-be-as-high-as-100-000-how-we-did-the-count-292159',
+      asOf: '2026-10-06',
+    },
+    displaced: {
+      value: '11.4 million since April 2023, inside and outside Sudan',
+      source: 'UNHCR',
+      url: 'https://data.unhcr.org/en/situations/sudansituation',
+      asOf: '2026-12-14',
+    },
     keywords: ['sudan', 'khartoum', 'darfur', 'rsf', 'saf', 'el fasher', 'port sudan', 'wad madani', 'al jazirah', 'famine', 'hemedti'],
     startDate: 'Apr 15, 2023',
     location: 'Sudan (nationwide)',
     description: 'Power struggle between SAF and RSF paramilitary has engulfed the entire country. RSF controls most of Darfur and Khartoum; SAF holds Port Sudan and eastern regions. World\'s largest displacement crisis. Famine conditions in multiple states.',
     keyDevelopments: ['Khartoum destruction', 'Darfur ethnic massacres', 'El Fasher siege', 'Wad Madani fall to RSF', 'Famine declared in North Darfur', 'SAF counter-offensives', 'Regional proxy involvement (UAE, Egypt)'],
-    totalFatalities: '150,000+',
   },
   {
     id: 'myanmar',
@@ -754,8 +822,18 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [96.5, 20],
     intensity: 'high',
     parties: ['Military junta (Tatmadaw)', 'NUG / PDF', 'Arakan Army (AA)', 'MNDAA / TNLA / KIA', 'Ethnic armed organizations'],
-    casualties: '50,000+ (est.)',
-    displaced: '3M+ internally displaced',
+    casualties: {
+      value: '8,075+ civilians reported killed by the military',
+      source: 'UN Human Rights Office',
+      url: 'https://www.ecoi.net/en/file/local/2144355/a-hrc-63-21-auv.pdf',
+      asOf: '2026-05-31',
+    },
+    displaced: {
+      value: '4.05 million inside Myanmar',
+      source: 'UNHCR',
+      url: 'https://www.ecoi.net/en/file/local/2147274/261026%20Myanmar%20displacement%20overview%20one%20page.pdf',
+      asOf: '2026-10-26',
+    },
     keywords: ['myanmar', 'burma', 'rohingya', 'shan', 'rakhine', 'arakan army', 'kachin', 'pdf', 'nug', 'coup', 'resistance', 'junta', 'tatmadaw'],
     startDate: 'Feb 1, 2021',
     location: 'Myanmar (nationwide)',
@@ -771,7 +849,6 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     location: 'Korean Peninsula (MDL)',
     description: '250km-long, 4km-wide buffer zone along the Military Demarcation Line established by the 1953 Korean Armistice Agreement. Despite its name, one of the most heavily militarized borders in the world.',
     peaceAgreements: ['Korean Armistice Agreement (Jul 27, 1953)'],
-    totalFatalities: '2,500,000+ (Korean War)',
     center: [127.27, 38.14],
     coords: [
       [126.0955, 37.7876],
@@ -833,8 +910,12 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [69, 31.8],
     intensity: 'medium',
     parties: ['Pakistan (Military)', 'TTP', 'Afghan Taliban'],
-    casualties: 'Ongoing military and civilian casualties',
-    displaced: 'Displacement along border areas',
+    casualties: {
+      value: '499 civilians killed in Afghanistan since October 1, 2025',
+      source: 'UNAMA',
+      url: 'https://unama.unmissions.org/sites/default/files/2026-07/ENGLISH%20-%20Annex%20B%20-%20Cross-border%20civilian%20casualties%20April%20-%20June%202026.pdf',
+      asOf: '2026-06-30',
+    },
     keywords: ['pakistan', 'afghanistan', 'ttp', 'taliban', 'torkham', 'chaman', 'waziristan', 'kpk', 'border', 'cross-border', 'airstrike'],
     startDate: 'Feb 21, 2026',
     location: 'Pakistan–Afghanistan border (KPK, Balochistan, Federally Administered Tribal Areas)',

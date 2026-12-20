@@ -1,4 +1,4 @@
-import type { ConflictZone, Hotspot, HotspotActivity, NewsItem, NewsLocationMarker, MilitaryBase, StrategicWaterway, APTGroup, NuclearFacility, EconomicCenter, GammaIrradiator, Pipeline, UnderseaCable, CableAdvisory, RepairShip, InternetOutage, AIDataCenter, AisDisruptionEvent, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, Port, Spaceport, CriticalMineralProject, CyberThreat } from '@/types';
+import type { ConflictFigure, ConflictZone, Hotspot, HotspotActivity, NewsItem, NewsLocationMarker, MilitaryBase, StrategicWaterway, APTGroup, NuclearFacility, EconomicCenter, GammaIrradiator, Pipeline, UnderseaCable, CableAdvisory, RepairShip, InternetOutage, AIDataCenter, AisDisruptionEvent, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, Port, Spaceport, CriticalMineralProject, CyberThreat } from '@/types';
 import type { TradeRouteSegment } from '@/config/trade-routes';
 import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import type { Earthquake } from '@/services/earthquakes';
@@ -11,6 +11,7 @@ import { UNDERSEA_CABLES, getCableSegments } from '@/config/geo-map';
 import type { StartupHub, Accelerator, TechHQ, CloudRegion } from '@/config/tech-geo';
 import type { AIResearchLab, AIResearchLabSite } from '@/types';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
+import { conflictFigureSourceLink } from '@/components/conflict-figure';
 import { parseLocalDate } from '@/utils/calendar-date';
 import { assessCorroboration, corroborationLabelHtml, evidenceFromItem } from '@/utils/corroboration-flag';
 import { isMobileDevice, getCSSColor } from '@/utils';
@@ -1174,6 +1175,11 @@ export class MapPopup {
   private renderConflictPopup(conflict: ConflictZone): string {
     const severityClass = conflict.intensity === 'high' ? 'high' : conflict.intensity === 'medium' ? 'medium' : 'low';
     const intensityLabel = escapeHtml(conflict.intensity ? severityLabel(conflict.intensity) : t('popups.unknown').toLocaleUpperCase(getCurrentLanguageTag()));
+    const figureStat = (label: string, figure: ConflictFigure | undefined) => figure ? `<div class="popup-stat">
+            <span class="stat-label">${label}</span>
+            <span class="stat-value">${escapeHtml(figure.value)}</span>
+            ${conflictFigureSourceLink(figure)}
+          </div>` : '';
 
     return `
       <div class="popup-header conflict">
@@ -1187,14 +1193,8 @@ export class MapPopup {
             <span class="stat-label">${t('popups.startDate')}</span>
             <span class="stat-value">${escapeHtml(conflict.startDate || t('popups.unknown'))}</span>
           </div>
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.casualties')}</span>
-            <span class="stat-value">${escapeHtml(conflict.casualties || t('popups.unknown'))}</span>
-          </div>
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.displaced')}</span>
-            <span class="stat-value">${escapeHtml(conflict.displaced || t('popups.unknown'))}</span>
-          </div>
+          ${figureStat(t('popups.casualties'), conflict.casualties)}
+          ${figureStat(t('popups.displaced'), conflict.displaced)}
           <div class="popup-stat">
             <span class="stat-label">${t('popups.location')}</span>
             <span class="stat-value">${escapeHtml(conflict.location || `${conflict.center[1]}°N, ${conflict.center[0]}°E`)}</span>
@@ -1520,8 +1520,6 @@ export class MapPopup {
             : '',
           recordedFatalities > 0
             ? `<div class="popup-stat"><span class="stat-label">${t('popups.mapPopup.history.recordedFatalities')}</span><span class="stat-value">~${recordedFatalities.toLocaleString(getLocale())}</span></div>`
-            : conflict.totalFatalities
-            ? `<div class="popup-stat"><span class="stat-label">${t('popups.mapPopup.history.totalFatalities')}</span><span class="stat-value">${escapeHtml(conflict.totalFatalities)}</span></div>`
             : '',
         ].filter(Boolean).join('');
 
