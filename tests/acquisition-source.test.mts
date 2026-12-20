@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
@@ -8,10 +8,13 @@ import {
   acquisitionCookieStorage,
   acquisitionFromCheckoutMetadata,
   captureFirstTouchAcquisition,
+  captureFirstTouchAcquisitionFromPage,
+  FIRST_TOUCH_REISSUE_PATH,
   firstTouchSetCookie,
   loadFirstTouchAcquisition,
   normalizeAcquisitionSource,
   parseAcquisitionSource,
+  reissueFirstTouchSetCookie,
   type AcquisitionStorage,
 } from '../shared/acquisition-source.ts';
 
@@ -425,5 +428,141 @@ describe('firstTouchSetCookie', () => {
     const cookieHeader = `${ACQUISITION_COOKIE_NAME}=%7Bnot-json`;
     const record = cookieRecord(firstTouchSetCookie({ url: HORMUZ_FROM_CHATGPT, cookieHeader, referrer: null, now: NOW }));
     assert.equal(record.landing, 'chokepoints');
+  });
+});
+
+describe('reissueFirstTouchSetCookie', () => {
+  const url = `https://www.worldmonitor.app${FIRST_TOUCH_REISSUE_PATH}`;
+  const cookie = (record: unknown) => `other=1; ${ACQUISITION_COOKIE_NAME}=${encodeURIComponent(JSON.stringify(record))}`;
+
+  it('repeats the stored record with its capture time and the shared cookie attributes', () => {
+    const record = { source: 'reddit', referrer: 'reddit.com', landing: 'blog', path: '/blog/posts/x/', firstSeen: '2026-10-24', capturedAt: NOW - 500 };
+    const setCookie = reissueFirstTouchSetCookie({ url, cookieHeader: cookie(record), now: NOW })!;
+    const [pair, ...attributes] = setCookie.split('; ');
+    assert.deepEqual(JSON.parse(decodeURIComponent(pair!.slice(ACQUISITION_COOKIE_NAME.length + 1))), record);
+    assert.deepEqual(attributes, ['max-age=7776000', 'path=/', 'domain=.worldmonitor.app', 'SameSite=Lax', 'Secure']);
+  });
+
+  it('never keeps the record past 90 days from the visit', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const setCookie = reissueFirstTouchSetCookie({
+      url, now: NOW, cookieHeader: cookie({ referrer: 'google.com', capturedAt: NOW - 80 * day }),
+    })!;
+    assert.match(setCookie, new RegExp(`; max-age=${10 * day / 1000}; `));
+  });
+
+  it('writes nothing without a usable record', () => {
+    for (const cookieHeader of [
+      null,
+      'other=1',
+      `${ACQUISITION_COOKIE_NAME}=%7Bbroken`,
+      cookie({ referrer: 'direct' }),
+      cookie({ referrer: 'direct', capturedAt: NOW - ACQUISITION_TTL_MS - 1 }),
+    ]) {
+      assert.equal(reissueFirstTouchSetCookie({ url, cookieHeader, now: NOW }), null, String(cookieHeader));
+    }
+  });
+
+  it('accepts a record from a clock ahead of the server and dates it by the server, so both can read it', () => {
+    const record = { referrer: 'google.com', capturedAt: NOW + 10 * 60_000 };
+    const setCookie = reissueFirstTouchSetCookie({ url, cookieHeader: cookie(record), now: NOW })!;
+    assert.deepEqual(
+      JSON.parse(decodeURIComponent(setCookie.split(';')[0]!.slice(ACQUISITION_COOKIE_NAME.length + 1))),
+      { referrer: 'google.com', capturedAt: NOW },
+    );
+    for (const now of [NOW, record.capturedAt]) {
+      assert.equal(firstTouchSetCookie({ url: 'https://www.worldmonitor.app/', cookieHeader: setCookie.split(';')[0]!, referrer: null, now }), null);
+    }
+  });
+
+  it('leaves the page its own copy when its clock is so far ahead that a record dated by ours looks expired', () => {
+    const record = { referrer: 'google.com', capturedAt: NOW + ACQUISITION_TTL_MS + 1 };
+    assert.equal(reissueFirstTouchSetCookie({ url, cookieHeader: cookie(record), now: NOW }), null);
+  });
+
+  it('drops fields the record format does not allow', () => {
+    const setCookie = reissueFirstTouchSetCookie({
+      url, now: NOW, cookieHeader: cookie({ referrer: 'direct', note: 'x'.repeat(3000), capturedAt: NOW }),
+    })!;
+    assert.deepEqual(
+      JSON.parse(decodeURIComponent(setCookie.split(';')[0]!.slice(ACQUISITION_COOKIE_NAME.length + 1))),
+      { referrer: 'direct', capturedAt: NOW },
+    );
+  });
+});
+
+describe('captureFirstTouchAcquisitionFromPage', () => {
+  const scope = globalThis as Record<string, unknown>;
+  const original = new Map(['document', 'location', 'navigator'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  afterEach(() => {
+    for (const [key, descriptor] of original) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete scope[key];
+    }
+  });
+
+  /** A page whose cookie jar keeps one wm-acq value, recording beacons and the cookie each one carried. */
+  function openPage(href: string, { referrer = '', cookie = '', sendBeacon }: {
+    referrer?: string; cookie?: string; sendBeacon?: (url: string) => boolean;
+  } = {}) {
+    const beacons: { url: string; cookie: string }[] = [];
+    const doc = {
+      referrer,
+      jar: cookie,
+      get cookie() { return this.jar; },
+      set cookie(value: string) { this.jar = value.split(';')[0]!; },
+    };
+    const define = (key: string, value: unknown) => Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+    define('document', doc);
+    define('location', new URL(href));
+    define('navigator', { sendBeacon: sendBeacon ?? ((url: string) => { beacons.push({ url, cookie: doc.jar }); return true; }) });
+    return { doc, beacons };
+  }
+
+  it('asks the server to repeat a record it has just written', () => {
+    const { beacons } = openPage('https://www.worldmonitor.app/countries/iran/', { referrer: 'https://www.google.com/' });
+    const record = captureFirstTouchAcquisitionFromPage();
+    assert.equal(record?.referrer, 'google.com');
+    assert.equal(record?.path, '/countries/iran/');
+    assert.equal(beacons.length, 1);
+    assert.equal(beacons[0]!.url, FIRST_TOUCH_REISSUE_PATH);
+    assert.match(beacons[0]!.cookie, /^wm-acq=/, 'the request carries the record');
+  });
+
+  it('sends nothing on later pages', () => {
+    const { doc, beacons } = openPage('https://www.worldmonitor.app/countries/iran/');
+    captureFirstTouchAcquisitionFromPage();
+    const stored = doc.jar;
+    captureFirstTouchAcquisitionFromPage();
+    assert.equal(beacons.length, 1);
+    assert.equal(doc.jar, stored);
+  });
+
+  it('sends nothing off worldmonitor.app, where no server answers it', () => {
+    for (const href of ['http://localhost:3000/dashboard', 'https://tauri.localhost/', 'https://notworldmonitor.app/']) {
+      const { beacons } = openPage(href);
+      assert.ok(captureFirstTouchAcquisitionFromPage(), href);
+      assert.equal(beacons.length, 0, href);
+    }
+  });
+
+  it('sends nothing when the browser refused the cookie', () => {
+    const { doc, beacons } = openPage('https://www.worldmonitor.app/');
+    Object.defineProperty(doc, 'cookie', { get: () => '', set: () => {} });
+    assert.equal(captureFirstTouchAcquisitionFromPage(), null);
+    assert.equal(beacons.length, 0);
+  });
+
+  it('keeps the record when the request cannot be sent', () => {
+    openPage('https://www.worldmonitor.app/', { sendBeacon: () => { throw new Error('blocked'); } });
+    assert.equal(captureFirstTouchAcquisitionFromPage()?.landing, 'homepage');
+  });
+
+  it('records a visit read before the page rewrote its URL', () => {
+    openPage('https://www.worldmonitor.app/dashboard?lat=1');
+    const record = captureFirstTouchAcquisitionFromPage({
+      search: '?utm_source=reddit', pathname: '/dashboard', referrer: '', now: Date.now(),
+    });
+    assert.equal(record?.source, 'reddit');
   });
 });

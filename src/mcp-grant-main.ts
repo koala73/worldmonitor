@@ -1,5 +1,6 @@
 import './bootstrap/abort-signal-fallbacks';
 import './bootstrap/dom-fallbacks';
+import './bootstrap/first-touch-page';
 import { createRequestTimeoutSignal } from '@/services/timeout-signal';
 import { SITE_DATA_BLOCKED_MESSAGE } from '../shared/clerk-umd-loader';
 import { classifyAuthUnavailableThrown } from '../shared/checkout-unavailable-telemetry';
