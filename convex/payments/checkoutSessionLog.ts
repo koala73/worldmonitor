@@ -93,11 +93,19 @@ export async function recordCreatedCheckoutSession(
     anonymous: boolean;
   },
 ): Promise<void> {
+  const record = internal.payments.checkoutSessionLog.recordCheckoutSessionCreated;
+  const occurredAt = Date.now();
   try {
-    await ctx.runMutation(
-      internal.payments.checkoutSessionLog.recordCheckoutSessionCreated,
-      { ...args, occurredAt: Date.now() },
-    );
+    try {
+      await ctx.runMutation(record, { ...args, occurredAt });
+    } catch (err) {
+      if (!args.welcomeExperiment) throw err;
+      // A commit conflict can exhaust Convex retries after the handler ran.
+      // Queue one independent write with no preference dependency or tag.
+      const { welcomeExperiment: _tag, ...session } = args;
+      await ctx.scheduler.runAfter(0, record, { ...session, occurredAt });
+      console.warn("[checkout-session-log] attribution skipped: operational retry queued");
+    }
   } catch (err) {
     // sentry-coverage-ok: Convex forwards this failed durable write to Sentry.
     console.error(

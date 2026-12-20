@@ -317,6 +317,30 @@ describe("welcome experiment", () => {
     expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: preference read failed");
   });
 
+  test("a rejected tagged transaction queues only the operational session", async () => {
+    const t = setup();
+    const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, sessionId: "commit-conflict" };
+    const runMutation = vi.fn().mockRejectedValue(new Error("transaction conflict"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      const occurredAt = Date.now();
+      await t.run(ctx => recordCreatedCheckoutSession(
+        { runMutation, scheduler: ctx.scheduler } as unknown as ActionCtx,
+        { ...session, welcomeExperiment: assignment },
+      ));
+      expect(runMutation).toHaveBeenCalledTimes(1);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const logged = await rows(t);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toMatchObject({ ...session, occurredAt });
+      expect(logged[0].welcomeExperiment).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: operational retry queued");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("a slow checkout skips attribution and still delivers the link", async () => {
     const t = setup();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
