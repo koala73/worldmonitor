@@ -8,6 +8,8 @@ import {
   ECCC_HOST,
   ECCC_LIVE_STATUSES,
   ECCC_MAX_BYTES,
+  ECCC_REQUEST_TIMEOUT_MS,
+  ECCC_TOTAL_TIMEOUT_MS,
   MAX_ALERTS,
   PER_SOURCE_FLOOR,
   SWIC_ALERTS_URL,
@@ -947,4 +949,70 @@ describe('bounded ECCC pagination', () => {
     }
   });
 
+  // A server that sends its headers, then stalls until the caller gives up.
+  const stalledBody = (signal, prefix = '{') => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(prefix));
+      signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+    },
+  }));
+
+  it('asks again when a page stalls, and returns the complete set', async () => {
+    const complete = pagedFetch([{ id: 'issued-1' }], [{ id: 'continued-1' }]);
+    const urls = [];
+    const result = await fetchEcccAlertFeatures({
+      requestTimeoutMs: 20,
+      fetchFn: async (url, { signal }) => {
+        urls.push(url);
+        return urls.length === 1 ? stalledBody(signal) : complete(url);
+      },
+    });
+    assert.equal(result.partial, false, result.failureDetail);
+    assert.deepEqual(result.features, [{ id: 'issued-1' }, { id: 'continued-1' }]);
+    assert.equal(urls.length, 3);
+    assert.equal(urls[0], urls[1]);
+  });
+
+  it('does not charge a stalled page to the byte limit of the page that replaces it', async () => {
+    const pad = 'x'.repeat(3_500_000);
+    let requests = 0;
+    const result = await fetchEcccAlertFeatures({
+      requestTimeoutMs: 500,
+      fetchFn: async (url, { signal }) => {
+        requests += 1;
+        if (requests === 1) return stalledBody(signal, pad);
+        const status = new URL(url).searchParams.get('status_en');
+        return Response.json(collection([{ id: status, pad }]));
+      },
+    });
+    assert.equal(result.partial, false, result.failureDetail);
+  });
+
+  it('waits longer than the 15 seconds other sources get before giving up on a page', () => {
+    assert.ok(ECCC_REQUEST_TIMEOUT_MS >= 30_000);
+    // One stalled page and its replacement must both fit in the overall limit.
+    assert.ok(ECCC_TOTAL_TIMEOUT_MS >= 2 * ECCC_REQUEST_TIMEOUT_MS);
+    // The relay publishes US and WMO alerts only after this fetch ends.
+    assert.ok(ECCC_TOTAL_TIMEOUT_MS <= 90_000);
+  });
+
+  it('stops at the overall time limit when every page stalls', async () => {
+    let requests = 0;
+    const startedAt = Date.now();
+    await assert.rejects(fetchEcccAlertFeatures({
+      requestTimeoutMs: 40,
+      totalTimeoutMs: 60,
+      fetchFn: async (_url, { signal }) => { requests += 1; return stalledBody(signal); },
+    }), /ECCC_TIME_LIMIT/);
+    assert.equal(requests, 2);
+    assert.ok(Date.now() - startedAt < 1_000);
+  });
+
+  it('does not ask again after an HTTP error', async () => {
+    let requests = 0;
+    await assert.rejects(fetchEcccAlertFeatures({
+      fetchFn: async () => { requests += 1; return new Response('', { status: 503 }); },
+    }), /HTTP 503/);
+    assert.equal(requests, 2); // one per status
+  });
 });
