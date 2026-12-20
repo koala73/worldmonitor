@@ -169,6 +169,23 @@ describe('country mention matcher', () => {
     assert.equal(mentions('TD', 'Chad Patrick Has Something to Prove'), false);
   });
 
+  it('reads a first-name country after a place preposition, in any headline case', () => {
+    assert.equal(mentions('JO', 'In Jordan, floods force evacuations'), true);
+    assert.equal(mentions('JO', '"In Jordan, floods force evacuations"'), true, 'a leading quote does not hide the preposition');
+    assert.equal(mentions('JO', 'Lions, Tigers And Other Wild Animals Rescued In Jordan Following Crackdown On Unlicensed Zoos'), true);
+    assert.equal(mentions('TD', 'Hundreds Flee Fighting In Chad After Rebel Attack'), true);
+    assert.equal(mentions('JO', 'In Jordan Love, Packers see a leader'), false, 'a surname after the name is still a person');
+    assert.equal(mentions('JO', 'General Hospital Spoilers: Curtis Turns To Jordan To Save Portia'), false, 'people follow "To" as often as places do');
+    assert.equal(mentions('JO', 'For Jordan Roth, beauty is a radical act'), false);
+    assert.equal(mentions('JO', 'Trip To Jordan Valley'), false);
+  });
+
+  it('reads a line break between two names as a space', () => {
+    assert.equal(mentions('TD', 'Chad\nPowers Renewed for Another Season'), false);
+    assert.equal(mentions('JO', 'Michael\nJordan scores again'), false);
+    assert.equal(mentions('JO', 'Michael \r\n Jordan scores again'), false);
+  });
+
   it('reads an all-caps weak name as the country unless it is also a first name', () => {
     assert.equal(mentions('TR', 'TURKEY raises interest rates'), true);
     assert.equal(mentions('NE', 'NIGER junta extends transition'), true);

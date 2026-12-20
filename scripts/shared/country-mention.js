@@ -414,13 +414,13 @@ const MINOR_TITLE_WORDS = new Set([
   'with', 'from', 'into', 'over', 'that', 'than', 'this', 'your', 'onto',
   'upon', 'amid', 'near', 'after', 'under', 'about',
 ]);
-const TITLE_CASE_PRECEDERS = new Set([
-  'in', 'to', 'for', 'from', 'into', 'across', 'near', 'between', 'amid',
-  'inside', 'outside', 'within', 'toward', 'towards', 'and',
-]);
+// "In Jordan" is the place. "To Jordan" and "For Jordan" are as often a person,
+// so those count only in title case and with nothing capitalized after the name.
+const PLACE_PREPOSITIONS = new Set(['in', 'into', 'across', 'near', 'inside', 'outside', 'within']);
+const TITLE_CASE_PRECEDERS = new Set(['to', 'for', 'from', 'between', 'amid', 'toward', 'towards', 'and']);
 const TITLE_CASE_FOLLOWERS = new Set([
   'to', 'in', 'on', 'at', 'of', 'for', 'with', 'from', 'and', 'or', 'over',
-  'under', 'amid', 'after', 'before', 'against', 'between', 'into', 'as', 'by',
+  'under', 'amid', 'after', 'following', 'before', 'against', 'between', 'into', 'as', 'by',
   'is', 'are', 'was', 'were', 'has', 'have', 'will', 'would', 'may', 'can',
   'could', 'must', 'should',
   'executes', 'hangs', 'arrests', 'condemns', 'urges', 'warns', 'calls',
@@ -477,7 +477,9 @@ function isTitleCaseNear(text, at) {
 // ("Qatar, Jordan, Egypt"). All caps counts only for a name that is not a
 // first name: "TURKEY raises rates" is the country, "CHAD" is a token ticker.
 function standsAlone(rawText, name, firstName) {
-  const text = rawText.normalize('NFKD').replace(/\p{Diacritic}/gu, '').replace(/[ \t]+/gu, ' ');
+  const text = rawText.normalize('NFKD').replace(/\p{Diacritic}/gu, '').replace(/\s+/gu, (gap) => (/[\r\n]/.test(gap) ? '\n' : ' '));
+  // Same length as `text`, which keeps its line breaks to mark where a headline ends.
+  const flat = text.replace(/\n/gu, ' ');
   const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])(${escapeRegExp(name)})(?=$|[^\\p{L}\\p{N}])`, 'giu');
   return [...text.matchAll(pattern)].some((match) => {
     const at = match.index + match[1].length;
@@ -485,17 +487,20 @@ function standsAlone(rawText, name, firstName) {
     if (!firstName) return CAPITALIZED.test(word) || ALL_CAPS.test(word);
     if (!CAPITALIZED.test(word)) return false;
     const titleCase = isTitleCaseNear(text, at);
-    const previous = text[at - 1] === ' ' ? text.slice(text.lastIndexOf(' ', at - 2) + 1, at - 1) : '';
+    const previous = flat[at - 1] === ' ' ? flat.slice(flat.lastIndexOf(' ', at - 2) + 1, at - 1) : '';
     const prevWord = previous.replace(/^[^\p{L}\p{N}]+/u, '');
     let usedTitleCasePreceder = false;
     if (previous) {
       if (INITIAL.test(prevWord)) return false;
       if (/\p{L}$/u.test(previous) && CAPITALIZED.test(prevWord)) {
-        if (!(titleCase && TITLE_CASE_PRECEDERS.has(prevWord.toLowerCase()))) return false;
-        usedTitleCasePreceder = true;
+        const preceder = prevWord.toLowerCase();
+        if (!PLACE_PREPOSITIONS.has(preceder)) {
+          if (!(titleCase && TITLE_CASE_PRECEDERS.has(preceder))) return false;
+          usedTitleCasePreceder = true;
+        }
       }
     }
-    const after = text.slice(at + word.length);
+    const after = flat.slice(at + word.length);
     if (/^['’]s(?![\p{L}\p{N}])/u.test(after)) return true;
     const next = after.match(/^ (\S+)/)?.[1];
     if (!next) return true;
