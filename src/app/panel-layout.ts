@@ -719,6 +719,8 @@ export class PanelLayoutManager implements AppModule {
           waitForEntitlement: !returnedFromDesktopBrowser,
           accountAgnostic: returnedFromDesktopBrowser,
           email: returnedFromDesktopBrowser ? null : currentEmail,
+          returnTrigger: returnResult.kind === 'success' ? returnResult.trigger : 'overlay-flag',
+          hadCheckoutAttempt: attempt !== null,
         },
         isDestroyed: () => this.ctx.isDestroyed,
         showFallbackToast: (message) => showToast(message),

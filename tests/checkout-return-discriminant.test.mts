@@ -99,7 +99,7 @@ describe('resolveCheckoutReturnRouting', () => {
   });
 
   it('routes a non-desktop URL success to account checkout', () => {
-    assert.deepEqual(resolveCheckoutReturnRouting({ kind: 'success' }, false), { kind: 'account' });
+    assert.deepEqual(resolveCheckoutReturnRouting({ kind: 'success', trigger: 'provider-status' }, false), { kind: 'account' });
   });
 
   it('accepts an overlay flag only when the URL had no checkout outcome', () => {
@@ -124,12 +124,12 @@ describe('handleCheckoutReturn', () => {
 
   it('returns { kind: "success" } for status=active', () => {
     setUrl(`${BASE_URL}?subscription_id=sub_X&status=active`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'provider-status' });
   });
 
   it('returns { kind: "success" } for status=succeeded', () => {
     setUrl(`${BASE_URL}?subscription_id=sub_X&status=succeeded`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'provider-status' });
   });
 
   it('returns { kind: "failed" } for status=failed with raw status preserved', () => {
@@ -199,7 +199,7 @@ describe('handleCheckoutReturn', () => {
 describe('handleCheckoutReturn — /pro overlay-success marker (?wm_checkout=)', () => {
   it('returns { kind: "success" } for ?wm_checkout=success alone (no Dodo params)', () => {
     setUrl(`${BASE_URL}?wm_checkout=success`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'success-marker' });
   });
 
   it('cleans the wm_checkout param from URL after handling', () => {
@@ -221,12 +221,12 @@ describe('handleCheckoutReturn — /pro overlay-success marker (?wm_checkout=)',
     // via a manually-constructed URL), the Dodo status carries the
     // richer information and should be honored.
     setUrl(`${BASE_URL}?subscription_id=sub_X&status=active&wm_checkout=success`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'provider-status' });
   });
 
   it('Dodo success status wins over the dashboard return marker used by 3DS redirects', () => {
     setUrl(`${BASE_URL}?wm_checkout=return&subscription_id=sub_X&status=active`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'provider-status' });
     assert.equal(_loc.href, BASE_URL);
   });
 
@@ -242,7 +242,7 @@ describe('handleCheckoutReturn — /pro overlay-success marker (?wm_checkout=)',
       JSON.stringify({ productId: 'prod_monthly', startedAt: Date.now() }),
     );
     setUrl(`${BASE_URL}?wm_checkout=return`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'saved-attempt' });
     assert.equal(_loc.href, BASE_URL);
   });
 

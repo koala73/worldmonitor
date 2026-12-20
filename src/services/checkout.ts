@@ -115,6 +115,7 @@ import {
   DESKTOP_CHECKOUT_SOURCE,
   resolveCheckoutReturnOrigin,
 } from './checkout-return-url';
+import type { CheckoutReturnTrigger } from './checkout-return';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { openExternalUrl } from './external-navigation';
 import { isDesktopRuntime } from './desktop-runtime';
@@ -1072,7 +1073,14 @@ function renderCheckoutErrorSurface(
 let _currentBannerCleanup: (() => void) | null = null;
 
 export function showCheckoutSuccess(
-  options?: { waitForEntitlement?: boolean; email?: string | null; accountAgnostic?: boolean },
+  options?: {
+    waitForEntitlement?: boolean;
+    email?: string | null;
+    accountAgnostic?: boolean;
+    /** Telemetry only: what opened the banner, and whether this tab had started a checkout. */
+    returnTrigger?: CheckoutReturnTrigger;
+    hadCheckoutAttempt?: boolean;
+  },
 ): void {
   _currentBannerCleanup?.();
   _currentBannerCleanup = null;
@@ -1259,6 +1267,8 @@ export function showCheckoutSuccess(
             component: 'dodo-checkout',
             action: 'entitlement-timeout',
             timeout_reason: diagnostic.reason,
+            return_trigger: options?.returnTrigger ?? 'unknown',
+            had_checkout_attempt: String(options?.hadCheckoutAttempt ?? 'unknown'),
           },
           extra: {
             reason: diagnostic.reason,
