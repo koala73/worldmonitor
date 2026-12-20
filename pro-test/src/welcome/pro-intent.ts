@@ -1,3 +1,4 @@
+import { WELCOME_EXPERIMENT_KEY } from '../../../shared/welcome-experiment-key';
 import { DASHBOARD_PATH } from '../routes';
 import { assignWelcomeExperiment, welcomeExperiment } from '../../../shared/welcome-experiment';
 import { welcomeChannels as channels, type WelcomeExperiment } from '../../../shared/welcome-experiment-contract';
@@ -55,8 +56,16 @@ let active: WelcomeExperiment | undefined;
 // ready. Redirects, pre-rendering and unsupported clients retain the old link.
 export function startWelcomeExperiment(render: (arm: WelcomeExperiment['arm']) => void) {
   const script = document.querySelector('script[data-website-id]');
+  let stopped = false;
   function start() {
-    if (document.hidden || location.pathname !== '/' || typeof HTMLDialogElement === 'undefined'
+    if (document.hidden || stopped) return;
+    // A second window must read the first window's assignment before it rolls.
+    try {
+      void navigator.locks?.request(WELCOME_EXPERIMENT_KEY, enroll).catch(() => {});
+    } catch { /* Restricted browser context. Keep the direct link. */ }
+  }
+  function enroll() {
+    if (stopped || document.hidden || location.pathname !== '/' || typeof HTMLDialogElement === 'undefined'
       || typeof HTMLDialogElement.prototype.showModal !== 'function'
       || typeof (window as Window & { umami?: { track?: unknown } }).umami?.track !== 'function') return;
     const { vw } = viewportAnalyticsFields();
@@ -70,6 +79,7 @@ export function startWelcomeExperiment(render: (arm: WelcomeExperiment['arm']) =
     stop();
   }
   function stop() {
+    stopped = true;
     script?.removeEventListener('load', start);
     document.removeEventListener('visibilitychange', start);
   }

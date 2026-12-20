@@ -22,6 +22,7 @@ function fixture(t, { referrer = 'https://www.google.com/', search = '', navigat
   t.after(() => w.close());
   const events = [];
   w.umami = { track: (event, fields) => events.push([event, { ...fields }]) };
+  w.navigator.locks = { request: async (_, run) => run() };
   w.innerWidth = 390;
   w.performance.getEntriesByType = () => [{ type: navigation }];
   let intersect;
@@ -163,4 +164,28 @@ test('keeps the price link on opt-out, storage failure, unsupported dialogs and 
     w.intent.startWelcomeExperiment(() => assert.fail(mode))();
     assert.deepEqual(events, []);
   }
+});
+
+test('a waiting window uses the assignment created by the lock holder', t => {
+  const { w, events } = fixture(t);
+  w.HTMLDialogElement.prototype.showModal = () => {};
+  const waiting = [];
+  w.navigator.locks.request = async (key, run) => {
+    assert.equal(key, 'wm-welcome-value-v1');
+    waiting.push(run);
+  };
+  const arms = [];
+  const stop = w.intent.startWelcomeExperiment(arm => arms.push(arm));
+  w.intent.startWelcomeExperiment(arm => arms.push(arm));
+  assert.equal(w.localStorage.length, 0);
+  stop();
+  waiting[0]();
+  assert.equal(w.localStorage.length, 0);
+  w.localStorage.setItem('wm-welcome-value-v1', JSON.stringify({
+    arm: 'control', assignedAt: Date.now(), channel: 'direct', vw: 'wide',
+  }));
+  w.Math.random = () => 0.9;
+  waiting[1]();
+  assert.deepEqual(arms, ['control']);
+  assert.deepEqual(events, []);
 });
