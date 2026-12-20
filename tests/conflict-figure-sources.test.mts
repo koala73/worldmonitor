@@ -206,7 +206,11 @@ describe('conflict zone related news matching', () => {
       drop: ['Container Arrivals Gain Momentum for Myanmar-China Trade Expo'],
     },
     sudan: {
-      keep: ['Russia blocks UN resolution on Sudan ceasefire', 'Sudan war pushes thousands into South Sudan'],
+      keep: [
+        'Russia blocks UN resolution on Sudan ceasefire',
+        'Sudan war pushes thousands into South Sudan',
+        "What's Sudan's next step in the war?",
+      ],
       drop: [
         'South Sudan elections delayed',
         'South Sudanese president sacks finance minister in Juba',
