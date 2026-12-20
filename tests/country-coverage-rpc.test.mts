@@ -208,6 +208,14 @@ describe('GetCountryCoverage — country-name collisions', () => {
     assert.equal(query(countryHeadlineFeed('Sudan', 'SD').url), '"Sudan" when:7d');
     assert.equal(query(countryHeadlineFeed('Netherlands', 'NL').url), '"Netherlands" when:7d');
     assert.equal(query(countryHeadlineFeed('Israel', 'IL').url), '"Israel" when:7d');
+    assert.equal(
+      query(countryHeadlineFeed('Jordan', 'JO').url),
+      '("Jordan" ("Jordanian" OR "Amman" OR "King Abdullah" OR "Hashemite" OR "Middle East")) when:7d',
+    );
+    assert.equal(
+      query(countryHeadlineFeed('Chad', 'TD').url),
+      '("Chad" ("Chadian" OR "N\'Djamena" OR "Ndjamena" OR "Sahel" OR "Sudan" OR "Darfur" OR "Deby")) when:7d',
+    );
   });
 });
 

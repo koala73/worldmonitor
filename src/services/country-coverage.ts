@@ -56,6 +56,8 @@ export async function fetchCountryCoverage(
     signal?: AbortSignal;
     /** Names to search headlines for, when the display name is not one news uses. */
     headlineNames?: readonly string[];
+    /** Country-disambiguating terms when the country name is also a common person's name. */
+    headlineContextTerms?: readonly string[];
     /** Applied before the headline limit, so unrelated stories cannot fill it. */
     isCountryHeadline?: (title: string) => boolean;
   } = {},
@@ -70,7 +72,7 @@ export async function fetchCountryCoverage(
   const [headlineItems, eventItems] = await Promise.all([
     fetchFeed({
       name: `Country coverage: ${country}`,
-      url: rssProxyUrl(googleNewsSearchFeedUrl(countryHeadlineQuery(options.headlineNames ?? [country]))),
+      url: rssProxyUrl(googleNewsSearchFeedUrl(countryHeadlineQuery(options.headlineNames ?? [country], options.headlineContextTerms))),
     }, { ...feedOptions, maxItems: COUNTRY_HEADLINE_CANDIDATES }),
     fetchFeed({
       name: `Country events: ${country}`,

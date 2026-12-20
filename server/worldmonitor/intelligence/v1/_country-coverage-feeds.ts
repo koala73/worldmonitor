@@ -17,7 +17,7 @@ import type { ServerFeed } from '../../news/v1/_feeds';
 import { classifyByKeyword, type ThreatClassification } from '../../../../shared/threat-keyword-classifier';
 import { clusterCountryTimelineIncidents } from '../../../../shared/country-timeline-events';
 import type { CountryTimelineIncident } from '../../../../shared/country-timeline-events';
-import { getCountryHeadlineNames, isCountryHeadline, isCountryMentioned } from '../../../../shared/country-headline-match';
+import { getCountryHeadlineContextTerms, getCountryHeadlineNames, isCountryHeadline, isCountryMentioned } from '../../../../shared/country-headline-match';
 import {
   COUNTRY_COVERAGE_EVENT_QUERY,
   COUNTRY_COVERAGE_TIMELINE_LANES,
@@ -40,7 +40,7 @@ const CLASSIFIER_VARIANT = 'full';
 export function countryHeadlineFeed(country: string, code = ''): ServerFeed {
   return {
     name: `Country coverage: ${country}`,
-    url: googleNewsFeedUrl(countryHeadlineQuery(getCountryHeadlineNames(country, code))),
+    url: googleNewsFeedUrl(countryHeadlineQuery(getCountryHeadlineNames(country, code), getCountryHeadlineContextTerms(code))),
   };
 }
 

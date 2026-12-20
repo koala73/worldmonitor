@@ -5,8 +5,9 @@
 // The #11432 rule alone (relay-rule-only) labelled the Riyadh tower attack critical in 7
 // of 40 passes (main: 39); the shipped prompt's attack-reported-by-the-target example restores it.
 // relay-current-batched sends all six posts in one completion, shuffled per pass, as the
-// producer does when several posts miss its cache together. The early-warning posts are
-// never critical on any prompt: they never paged realtime, and this set records that gap
+// producer does when several posts miss its cache together. The early-warning and
+// all-clear templates are handled by the producer's text rule
+// (matchSaudiCivilDefenseTemplate), so this set records what the prompt alone labels them
 // rather than gating it. Re-capture both current captures after any relay prompt or model
 // change (commands in the fixture's note).
 import { describe, it } from 'node:test';

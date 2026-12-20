@@ -235,7 +235,7 @@ test('a publisher repeating an alerted headline does not raise a second alert fo
 
 test('API webhook subscribers still get the repeat, to filter for themselves', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
-  await cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
+  await cycle([{ title: CNN_TITLE, source: 'AP News' }]);
   // A repeat from the label cache is re-published only when it reaches
   // realtime rules, as a Reuters copy does.
   await cycle([{ title: EGYPT_INDEPENDENT_TITLE, source: 'Reuters' }]);
@@ -273,18 +273,18 @@ test('a later copy of a story takes the label the story already has', async (t) 
 test('a copy that hits the label cache still alerts once when it reaches realtime rules', async (t) => {
   const { upstash, llm, cycle, output } = await startRelay(t);
   // The unlisted aggregator is tier 4, so its critical copy scores 73 and
-  // reaches nobody. The Al Jazeera copy reads that cached label and scores
-  // 82 or more. A third, Reuters copy is the same story and is stopped by
-  // the story key.
+  // reaches nobody. The Reuters copy reads that cached label and scores 85 or
+  // more. A third, AP News copy is the same story and is stopped by the story
+  // key.
   await cycle([{ title: AGGREGATED_TITLE, source: 'An Unlisted Aggregator' }]);
-  await cycle([{ title: DIRECT_TITLE, source: 'Al Jazeera' }]);
-  await cycle([{ title: `${DIRECT_TITLE} - Reuters`, source: 'Reuters' }]);
+  await cycle([{ title: DIRECT_TITLE, source: 'Reuters' }]);
+  await cycle([{ title: `${DIRECT_TITLE} - AP News`, source: 'AP News' }]);
 
   assert.deepEqual(llm.state.asked, [AGGREGATED_TITLE], output());
   const alerts = upstash.alerts();
   assert.deepEqual(titles(alerts), [AGGREGATED_TITLE, DIRECT_TITLE], output());
-  assert.ok(alerts[0].payload.importanceScore < 82, `first copy scored ${alerts[0].payload.importanceScore}`);
-  assert.ok(alerts[1].payload.importanceScore >= 82, `second copy scored ${alerts[1].payload.importanceScore}`);
+  assert.ok(alerts[0].payload.importanceScore < 85, `first copy scored ${alerts[0].payload.importanceScore}`);
+  assert.ok(alerts[1].payload.importanceScore >= 85, `second copy scored ${alerts[1].payload.importanceScore}`);
 });
 
 test('two copies of one story in one cycle are classified once and keep the real label', async (t) => {

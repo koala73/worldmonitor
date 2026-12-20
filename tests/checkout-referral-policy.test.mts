@@ -122,6 +122,7 @@ const stubSources: Record<string, string> = {
   `,
   './analytics': `
     export const trackCheckoutHandoff = () => {};
+    export const isAnalyticsHeldForAccountRestore = () => false;
     export const trackCheckoutStart = () => {};
     export const trackCheckoutUnavailable = () => {};
     export const trackCheckoutEntitlementTimeout = () => {};

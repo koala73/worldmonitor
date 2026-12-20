@@ -1157,7 +1157,7 @@ export class InsightsPanel extends Panel {
           </div>
           <div class="focal-point-signals">${icons}</div>
           <div class="focal-point-stats">
-            ${t('components.insights.newsSignals', { news: fp.newsMentions, signals: fp.signalCount })}
+            ${t('components.insights.newsSignals', { news: fp.newsMentions, count: fp.signalCount })}
           </div>
           ${headlineText && headlineUrl ? `<a href="${headlineUrl}" target="_blank" rel="noopener" class="focal-point-headline">"${escapeHtml(headlineText)}..."</a>` : ''}
         </div>
