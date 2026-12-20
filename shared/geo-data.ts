@@ -76,7 +76,9 @@ export interface ConflictZone {
   casualties?: ConflictFigure;
   displaced?: ConflictFigure;
   keywords?: string[];
-  /** Entries of `keywords` that also name a country in unrelated news. Alone they match only beside a conflict word; group aliases for the same actor in a nested array. */
+  /** Keywords for the headlines on the conflict card, when they differ from `keywords`, which place news on the map. */
+  headlineKeywords?: string[];
+  /** Entries of the headline keywords that also name a country in unrelated news. Alone they match only beside a conflict word; group aliases for the same actor in a nested array. */
   actorKeywords?: (string | string[])[];
   /** Other places or groups whose name contains a keyword (South Sudan for Sudan), removed before matching. */
   ignorePhrases?: string[];
@@ -620,7 +622,8 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       url: 'https://iran.un.org/en/node/313396',
       asOf: '2026-03-12',
     },
-    keywords: ['iran', 'tehran', 'khamenei', 'epic fury', 'roaring lion', 'irgc', 'isfahan', 'bushehr'],
+    keywords: ['iran', 'tehran', 'khamenei', 'epic fury', 'roaring lion', 'irgc', 'centcom', 'isfahan', 'bushehr'],
+    headlineKeywords: ['iran', 'tehran', 'khamenei', 'epic fury', 'roaring lion', 'irgc', 'isfahan', 'bushehr'],
     actorKeywords: ['iran'],
     startDate: 'Feb 28, 2026',
     location: 'Iran (nationwide)',
@@ -633,7 +636,8 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [56.5, 26.2],
     intensity: 'high',
     parties: ['Iran (IRGC Navy)', 'US Navy (5th Fleet)', 'Coalition forces'],
-    keywords: ['hormuz', 'strait of hormuz', 'persian gulf'],
+    keywords: ['hormuz', 'strait', 'persian gulf', 'shipping', 'tanker', 'oil', 'blockade', 'navy'],
+    headlineKeywords: ['hormuz', 'strait of hormuz', 'persian gulf'],
     startDate: 'Feb 28, 2026',
     location: 'Strait of Hormuz & Persian Gulf Approaches',
     description: 'Maritime crisis in the Strait of Hormuz and Persian Gulf approaches involving Iran (IRGC Navy), the US Navy Fifth Fleet, and coalition forces along a strategic oil and LNG shipping chokepoint.',
@@ -709,7 +713,8 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       url: 'https://www.unicef.org/media/185516/file/UNICEF-Lebanon-Situation-Report-No-6-September-2026.pdf',
       asOf: '2026-09',
     },
-    keywords: ['hezbollah', 'lebanon', 'south lebanon', 'litani', 'beirut'],
+    keywords: ['hezbollah', 'lebanon', 'israel', 'border', 'rocket', 'airstrike'],
+    headlineKeywords: ['hezbollah', 'lebanon', 'south lebanon', 'litani', 'beirut'],
     ignorePhrases: ['kataib hezbollah', "kata'ib hezbollah", 'kataeb hezbollah'],
     startDate: 'Oct 8, 2023',
     location: 'Southern Lebanon / Northern Israel',
@@ -771,7 +776,8 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       url: 'https://data.unhcr.org/en/country/yem',
       asOf: '2026-08-31',
     },
-    keywords: ['houthi', 'houthis', 'red sea', 'yemen', 'bab el-mandeb', 'gulf of aden'],
+    keywords: ['houthi', 'red sea', 'yemen', 'missile', 'drone', 'ship'],
+    headlineKeywords: ['houthi', 'houthis', 'red sea', 'yemen', 'bab el-mandeb', 'gulf of aden'],
     startDate: 'Nov 19, 2023',
     location: 'Red Sea & Gulf of Aden, Yemen',
     description: 'Maritime security crisis in the Red Sea and Gulf of Aden involving Yemen\'s Houthi movement, commercial shipping, and US/UK-led coalition naval forces, beginning in November 2023.',
@@ -803,7 +809,8 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       url: 'https://data.unhcr.org/en/situations/sudansituation',
       asOf: '2026-12-14',
     },
-    keywords: ['sudan', 'sudanese', 'sudanese armed forces', 'khartoum', 'darfur', 'rsf', 'el fasher', 'port sudan', 'wad madani', 'al jazirah', 'hemedti'],
+    keywords: ['sudan', 'khartoum', 'darfur', 'rsf', 'saf', 'el fasher', 'port sudan', 'wad madani', 'al jazirah', 'famine', 'hemedti'],
+    headlineKeywords: ['sudan', 'sudanese', 'sudanese armed forces', 'khartoum', 'darfur', 'rsf', 'el fasher', 'port sudan', 'wad madani', 'al jazirah', 'hemedti'],
     ignorePhrases: ['south sudan', 'south sudanese', 's sudan'],
     startDate: 'Apr 15, 2023',
     location: 'Sudan (nationwide)',
@@ -836,7 +843,8 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       url: 'https://www.ecoi.net/en/file/local/2147274/261026%20Myanmar%20displacement%20overview%20one%20page.pdf',
       asOf: '2026-10-26',
     },
-    keywords: ['myanmar', 'burma', 'rohingya', 'shan state', 'rakhine', 'arakan army', 'kachin', 'tatmadaw'],
+    keywords: ['myanmar', 'burma', 'rohingya', 'shan', 'rakhine', 'arakan army', 'kachin', 'pdf', 'nug', 'coup', 'resistance', 'junta', 'tatmadaw'],
+    headlineKeywords: ['myanmar', 'burma', 'rohingya', 'shan state', 'rakhine', 'arakan army', 'kachin', 'tatmadaw'],
     startDate: 'Feb 1, 2021',
     location: 'Myanmar (nationwide)',
     description: 'Civil war in Myanmar following the February 1, 2021 military coup, pitting the military junta (Tatmadaw) against the National Unity Government (NUG), People\'s Defense Forces (PDF), and ethnic armed organizations.',
@@ -846,7 +854,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     name: 'Korean Demilitarized Zone',
     intensity: 'low',
     parties: ['Republic of Korea', "Democratic People's Republic of Korea", 'United Nations Command'],
-    keywords: ['korean dmz', 'dmz', 'demilitarized zone', 'panmunjom', 'north korea', 'pyongyang'],
+    headlineKeywords: ['korean dmz', 'dmz', 'demilitarized zone', 'panmunjom', 'north korea', 'pyongyang'],
     actorKeywords: ['north korea'],
     startDate: 'Jul 27, 1953',
     location: 'Korean Peninsula (MDL)',
@@ -919,7 +927,8 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       url: 'https://unama.unmissions.org/sites/default/files/2026-07/ENGLISH%20-%20Annex%20B%20-%20Cross-border%20civilian%20casualties%20April%20-%20June%202026.pdf',
       asOf: '2026-06-30',
     },
-    keywords: ['pakistan', 'afghanistan', 'ttp', 'taliban', 'torkham', 'chaman', 'waziristan', 'kpk'],
+    keywords: ['pakistan', 'afghanistan', 'ttp', 'taliban', 'torkham', 'chaman', 'waziristan', 'kpk', 'border', 'cross-border', 'airstrike'],
+    headlineKeywords: ['pakistan', 'afghanistan', 'ttp', 'taliban', 'torkham', 'chaman', 'waziristan', 'kpk'],
     actorKeywords: ['pakistan', 'afghanistan'],
     startDate: 'Feb 21, 2026',
     location: 'Pakistan–Afghanistan border (KPK, Balochistan, Federally Administered Tribal Areas)',

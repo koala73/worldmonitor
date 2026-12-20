@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { CONFLICT_ZONES } from '../shared/geo-data';
-import { matchConflictNews, matchRelatedNews } from '../src/utils/keyword-match';
+import { CONFLICT_ZONES, INTEL_HOTSPOTS } from '../shared/geo-data';
+import { findMatchingKeywords, matchConflictNews, matchRelatedNews, tokenizeForMatch } from '../src/utils/keyword-match';
 
 const FIGURE_FIELDS = ['casualties', 'displaced'] as const;
 
@@ -61,7 +61,7 @@ describe('conflict zone descriptions', () => {
     for (const zone of CONFLICT_ZONES) {
       assert.equal('keyDevelopments' in zone, false, `${zone.id} must not carry undated keyDevelopments`);
       assert.ok(zone.description && zone.description.trim().length > 0, `${zone.id} has a description`);
-      assert.ok(zone.keywords && zone.keywords.length > 0, `${zone.id} has keywords for live news matching`);
+      assert.ok((zone.headlineKeywords ?? zone.keywords ?? []).length > 0, `${zone.id} has keywords for live news matching`);
       for (const pattern of STALE_PATTERNS) {
         assert.doesNotMatch(zone.description, pattern, `${zone.id}.description contains stale tactical text`);
       }
@@ -109,6 +109,14 @@ describe('conflict zone related news matching', () => {
       matchConflictNews([{ title: 'Gaza ceasefire talks backed by Pakistan' }], pakAfghan),
       [],
     );
+  });
+
+  it('keeps the keywords that place news on the map apart from the card keywords', () => {
+    const score = (title: string, keywords: string[] = []) => findMatchingKeywords(tokenizeForMatch(title), keywords).length;
+    const houston = INTEL_HOTSPOTS.find(hotspot => hotspot.id === 'houston')!;
+    const tankers = 'Iran hits at least eight oil tankers in a day, sources say';
+    assert.ok(score(tankers, zoneById('strait_hormuz').keywords) > score(tankers, houston.keywords));
+    assert.equal(zoneById('korean_dmz').keywords, undefined);
   });
 
   it('rejects unrelated global headlines that only share generic words', () => {

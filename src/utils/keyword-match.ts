@@ -121,7 +121,9 @@ export interface RelatedNewsTarget {
 export interface ConflictNewsTarget {
   keywords?: string[];
   parties?: string[];
-  /** Entries of `keywords` that also name a country in unrelated news, so they need a conflict word; group aliases for the same actor in a nested array. */
+  /** Used instead of `keywords`, which also place news on the map. */
+  headlineKeywords?: string[];
+  /** Entries of the headline keywords that also name a country in unrelated news, so they need a conflict word; group aliases for the same actor in a nested array. */
   actorKeywords?: (string | readonly string[])[];
   /** Other places or groups whose name contains a keyword, removed before matching. */
   ignorePhrases?: string[];
@@ -189,7 +191,7 @@ function removePhrases(title: string, phrases: string[]): string {
  * beside another country only needs the conflict word.
  */
 export function matchConflictNews<T extends DatedHeadline>(news: readonly T[], zone: ConflictNewsTarget, limit = 5): T[] {
-  const keywords = zone.keywords ?? [];
+  const keywords = zone.headlineKeywords ?? zone.keywords ?? [];
   const actorGroups = (zone.actorKeywords ?? []).map(entry => (Array.isArray(entry) ? entry : [entry]));
   const actors = new Set(actorGroups.flat());
   return rankNews(news, limit, (title) => {
