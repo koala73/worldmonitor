@@ -484,6 +484,9 @@
       "viewPanel": "View related panel"
     },
     "deckgl": {
+      "measure": {
+        "title": "Measure distance"
+      },
       "layersTitle": "Layers",
       "layerGuide": "Layer Guide",
       "layerSearch": "Search layers...",
@@ -515,7 +518,11 @@
         "labels": { "sanctions": "Sanctions" }
       },
       "legend": {
-        "title": "LEGEND"
+        "title": "LEGEND",
+        "highAlert": "High Alert",
+        "elevated": "Elevated",
+        "monitoring": "Monitoring",
+        "conflict": "Conflict Zone"
       }
     },
     "map": {
@@ -701,7 +708,8 @@
       "title": "Hormuz Trade Tracker"
     },
     "insights": {
-      "infoTooltip": "<strong>AI-Powered Analysis</strong><br>• <strong>World Brief</strong>: AI summary (OpenRouter)<br>• <strong>Sentiment</strong>: News tone analysis<br>• <strong>Velocity</strong>: Fast-moving stories<br>• <strong>Focal Points</strong>: Correlates news entities with map signals (military, protests, outages)<br><em>Desktop only • Powered by Llama 3.3 + Focal Point Detection</em>"
+      "infoTooltip": "<strong>AI-Powered Analysis</strong><br>• <strong>World Brief</strong>: AI summary (OpenRouter)<br>• <strong>Sentiment</strong>: News tone analysis<br>• <strong>Velocity</strong>: Fast-moving stories<br>• <strong>Focal Points</strong>: Correlates news entities with map signals (military, protests, outages)<br><em>Desktop only • Powered by Llama 3.3 + Focal Point Detection</em>",
+      "briefWorld": "WORLD BRIEF"
     },
     "intelligenceFindings": {
       "title": "Intelligence Findings"
