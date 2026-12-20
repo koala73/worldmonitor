@@ -32,10 +32,16 @@ export function googleNewsSearchFeedUrl(query: string): string {
   return feedUrl.toString();
 }
 
-/** One or more names for the same country, over the last 7 days. */
-export function countryHeadlineQuery(names: readonly string[]): string {
+/** One or more names for the same country, optionally scoped by country context terms, over the last 7 days. */
+export function countryHeadlineQuery(
+  names: readonly string[],
+  contextTerms: readonly string[] = [],
+): string {
   const quoted = names.slice(0, 6).map(name => `"${name.replace(/"/g, '')}"`);
-  return `${quoted.length > 1 ? `(${quoted.join(' OR ')})` : quoted[0] ?? ''} when:7d`;
+  const nameExpr = quoted.length > 1 ? `(${quoted.join(' OR ')})` : quoted[0] ?? '';
+  const context = contextTerms.slice(0, 7).map(term => `"${term.replace(/"/g, '')}"`);
+  if (context.length === 0 || !nameExpr) return `${nameExpr} when:7d`;
+  return `(${nameExpr} (${context.join(' OR ')})) when:7d`;
 }
 
 /**

@@ -34,6 +34,7 @@ import {
   countryTermIndex,
   escapeRegExp,
   firstMentionPosition,
+  getCountryHeadlineContextTerms,
   getCountryHeadlineNames,
   getCountrySearchTerms,
   getOtherCountryTerms,
@@ -790,6 +791,7 @@ export class CountryIntelManager implements AppModule {
         .then(({ fetchCountryCoverage }) => fetchCountryCoverage(country, countrySearchTerms, {
           signal: coverageSignal,
           headlineNames: CountryIntelManager.getCountryHeadlineNames(country, code),
+          headlineContextTerms: CountryIntelManager.getCountryHeadlineContextTerms(code),
           isCountryHeadline: title => CountryIntelManager.isCountryHeadline(title, country, code),
         }))
         .then((coverage) => {
@@ -1916,6 +1918,10 @@ export class CountryIntelManager implements AppModule {
 
   static getCountryHeadlineNames(country: string, code: string): string[] {
     return getCountryHeadlineNames(country, code);
+  }
+
+  static getCountryHeadlineContextTerms(code: string): string[] {
+    return getCountryHeadlineContextTerms(code);
   }
 
   static resolveCountryName(code: string): string {
