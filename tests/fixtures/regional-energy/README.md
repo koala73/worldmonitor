@@ -35,7 +35,7 @@ the newest 40 dated rows and the source and note rows. Dates are stored as
 The Western Balkan grid fixtures (#10051) were captured on 2026-11-26 with the
 WorldMonitor User-Agent and are unmodified responses: `ems-live-2026-11-26.json`
 and `ems-live-2026-11-25.txt` (a PHP notice and `null`) from EMS's
-`aload/get_results.php`, `ems-realised-2026-11-2{4,5}.json` and
+`aload/get_results.php`, `ems-realised-2026-11-24.json` and
 `ems-realised-2026-10-25.json` (a DST change day) from `dload/get_results.php`,
 and `nosbih-2026-*.json` from the NOS BiH AJAX POST for 24 November (complete),
 26 November (partly metered) and 25 October (23 rows). `mepso-items-2026-11-23.json`
@@ -51,10 +51,9 @@ shape (hourly values S01 to S24, then a signed row) instead of the
 `DATUMVREME` rows; its first row equals the realised row in
 `ems-realised-2026-11-24.json`.
 
-`ems-realised-2026-12-16-fatal.txt` is EMS's unmodified `dload/get_results.php`
-response for 16 December, captured on 2026-12-18. From 2026-12-16 the endpoint
-answered every day with this PHP fatal error, so the seeder reads the day's
-consolidated row from `aload/get_results.php` instead.
+The seeder no longer reads `dload/get_results.php`: from 2026-12-16 it answered
+every day with a PHP fatal error, and `aload/get_results.php` serves the same
+realised row. The two `ems-realised` fixtures remain as the record of that match.
 
 `ems-live-2026-12-08-gap.json` is EMS's unmodified `aload/get_results.php`
 response for 8 December, captured on 2026-12-08 with a WorldMonitor
