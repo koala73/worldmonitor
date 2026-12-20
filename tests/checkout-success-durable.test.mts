@@ -80,6 +80,32 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
     delete (globalThis as { window?: unknown }).window;
   });
 
+  it('never replays checkout actions taken while opted out after opt-in and reload', async (t) => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const storage = new MemoryStorage();
+    const preferences = new MemoryStorage();
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: preferences });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+      else Reflect.deleteProperty(globalThis, 'localStorage');
+    });
+    preferences.setItem(analytics.ANALYTICS_OPT_OUT_KEY, '1');
+    const calls = installWindow(storage, { withUmami: true });
+    analytics.trackCheckoutStart('unknown', true);
+    analytics.trackCheckoutHandoff('unknown');
+    analytics.trackHostedCheckoutReturn('pending', true);
+    assert.deepEqual(calls, []);
+    assert.equal(storage.getItem('wm-conversion-pending'), null);
+
+    preferences.setItem(analytics.ANALYTICS_OPT_OUT_KEY, '0');
+    analytics.resetAnalyticsForTesting();
+    const replay = installWindow(storage, { withUmami: true });
+    analytics.replayPendingConversionEvents();
+    assert.deepEqual(replay, []);
+  });
+
   it('keeps checkout markers when a tracker resolves without an observable write', async () => {
     const analytics = await import('../src/services/analytics.ts');
     analytics.resetAnalyticsForTesting();

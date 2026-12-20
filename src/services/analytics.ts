@@ -1593,6 +1593,7 @@ export function bucketProductIdForAnalytics(productId: string): string {
  * confirms the write, and replayed on the next boot otherwise.
  */
 function rememberPendingConversion(event: PendingConversion['event'], data: Record<string, unknown>): string | undefined {
+  if (isAnalyticsOptedOut()) return;
   const landingPageFamily = withFunnelLandingPageFamily(event, data)?.landingPageFamily;
   const stored = landingPageFamily ? { ...data, landingPageFamily } : data;
   const items = readPendingConversions();
