@@ -96,9 +96,12 @@ free fallback. What it falls back to depends on the call:
   provider when those are configured.
 - Chat analyst query translation and data routing use a fixed order of Ollama,
   paid OpenRouter and the generic provider, without Anthropic.
-- A customer AI routing policy replaces both orders. Only a policy or an
-  operator setting that names `openrouter-free-backup` can send user text to the
-  NVIDIA model.
+- A customer AI routing policy replaces both orders.
+
+Explicit settings override the exclusion, which goes by provider name. User text
+can still reach the NVIDIA model when a policy or `LLM_REASONING_PROVIDER` names
+`openrouter-free-backup`, or when an operator points another provider at it, for
+example with `LLM_REASONING_MODEL=nvidia/nemotron-3.5-super-vl:free`.
 
 ## Why this fits WorldMonitor
 
