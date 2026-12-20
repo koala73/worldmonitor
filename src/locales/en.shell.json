@@ -475,6 +475,7 @@
     "satellitePasses": "Satellite passes here"
   },
   "components": {
+    "tabCap": { "lockedAriaLabel": "Add tab — locked. {{reason}}" },
     "breakingNews": {
       "critical": "CRITICAL",
       "high": "HIGH",

@@ -23,9 +23,9 @@ const COMPONENTS_DIR = 'src/components';
 // The "+ Add panels (N more)" footer bar label adds 54 (#11543). Extending the
 // Black Friday badge to "Black Friday Extended" adds 9. The Ukraine Sirens
 // panel title, tooltip, and desktop-lock feature bullets add 520 (#12363).
-// Startup tab-bar Focus button labels and map control labels add 622, and the
-// Sanctions layer label adds 48 (#12730).
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48;
+// Startup tab-bar Focus button labels and map control labels add 622, the
+// Sanctions layer label 48, and the locked add-tab label 71 (#12730).
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -144,6 +144,8 @@ const STARTUP_CONTROL_METHODS = [
   { file: 'src/components/PanelTabBar.ts', signature: /  constructor\s*\(/, name: 'PanelTabBar.constructor' },
   { file: 'src/components/PanelTabBar.ts', signature: /  private render\(\):\s*void\s*\{/, name: 'PanelTabBar.render' },
   { file: 'src/components/PanelTabBar.ts', signature: /  private renderTab\(/, name: 'PanelTabBar.renderTab' },
+  // Called by render(); names the tab limit on a restored full workspace.
+  { file: 'src/components/PanelTabBar.ts', signature: /  private applyAddLock\(/, name: 'PanelTabBar.applyAddLock' },
   { file: 'src/components/Map.ts', signature: /  private createControls\(\)/, name: 'Map.createControls' },
   { file: 'src/components/Map.ts', signature: /  private createTimeSlider\(\)/, name: 'Map.createTimeSlider' },
   { file: 'src/components/Map.ts', signature: /  private createLayerToggles\(\)/, name: 'Map.createLayerToggles' },
