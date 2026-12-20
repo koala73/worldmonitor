@@ -761,7 +761,8 @@
     "intelligenceFindings": {
       "title": "Intelligence Findings",
       "none": "No recent intelligence findings",
-      "reviewRecommended": "{{count}} intelligence findings - review recommended",
+      "reviewRecommended_one": "{{count}} intelligence finding - review recommended",
+      "reviewRecommended_other": "{{count}} intelligence findings - review recommended",
       "count_one": "{{count}} intelligence finding",
       "count_other": "{{count}} intelligence findings"
     },

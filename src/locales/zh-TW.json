@@ -1992,7 +1992,7 @@
       "none": "無近期情報發現",
       "monitoring": "監控中",
       "scanning": "正在掃描關聯和異常...",
-      "reviewRecommended": "{{count}}項情報發現 - 建議審查",
+      "reviewRecommended_other": "{{count}}項情報發現 - 建議審查",
       "count_other": "{{count}}項情報發現",
       "detected": "已檢測{{count}}項",
       "critical": "{{count}}項危急",

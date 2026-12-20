@@ -29,6 +29,12 @@ describe('intelligence findings and AI Insights signal counts', () => {
       assert.equal(t('components.intelligenceFindings.count', { count: 3 }), '3 intelligence findings');
     });
 
+    it(`${name} pluralizes the review-recommended findings label`, () => {
+      const t = translate(bundle);
+      assert.equal(t('components.intelligenceFindings.reviewRecommended', { count: 1 }), '1 intelligence finding - review recommended');
+      assert.equal(t('components.intelligenceFindings.reviewRecommended', { count: 4 }), '4 intelligence findings - review recommended');
+    });
+
     it(`${name} pluralizes AI Insights news • signals counts`, () => {
       const t = translate(bundle);
       assert.equal(

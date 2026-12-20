@@ -39,20 +39,20 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function lowPrioritySignal(id: string) {
+function signal(id: string, confidence: number) {
   return {
     id,
     type: 'keyword_spike' as const,
     title: `Signal ${id}`,
-    description: 'Low-priority finding',
-    confidence: 0.4,
+    description: 'Finding',
+    confidence,
     timestamp: new Date(),
     data: {},
   };
 }
 
-async function mountWithSignals(count: number) {
-  getRecentSignals.mockReturnValue(Array.from({ length: count }, (_, i) => lowPrioritySignal(String(i + 1))));
+async function mountWithSignals(count: number, confidence = 0.4) {
+  getRecentSignals.mockReturnValue(Array.from({ length: count }, (_, i) => signal(String(i + 1), confidence)));
   findings = new IntelligenceFindingsBadge();
   const badge = document.querySelector<HTMLButtonElement>('.intel-findings-badge');
   expect(badge).not.toBeNull();
@@ -68,4 +68,14 @@ it('says "1 intelligence finding" for a single low-priority finding', async () =
 it('says "2 intelligence findings" for two low-priority findings', async () => {
   const badge = await mountWithSignals(2);
   expect(badge.title).toBe('2 intelligence findings');
+});
+
+it('says "1 intelligence finding - review recommended" for a single high-priority finding', async () => {
+  const badge = await mountWithSignals(1, 0.95);
+  expect(badge.title).toBe('1 intelligence finding - review recommended');
+});
+
+it('says "4 intelligence findings - review recommended" above the low-count threshold', async () => {
+  const badge = await mountWithSignals(4);
+  expect(badge.title).toBe('4 intelligence findings - review recommended');
 });

@@ -1992,7 +1992,7 @@
       "none": "최근 정보 분석 결과 없음",
       "monitoring": "감시 중",
       "scanning": "상관관계 및 이상 징후 탐색 중...",
-      "reviewRecommended": "{{count}}건의 정보 분석 결과 — 검토 권장",
+      "reviewRecommended_other": "{{count}}건의 정보 분석 결과 — 검토 권장",
       "count_other": "{{count}}건의 정보 분석 결과",
       "detected": "{{count}}건 감지",
       "critical": "{{count}}건 심각",

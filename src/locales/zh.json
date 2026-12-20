@@ -1992,7 +1992,7 @@
       "none": "无近期情报发现",
       "monitoring": "监控中",
       "scanning": "正在扫描关联和异常...",
-      "reviewRecommended": "{{count}}项情报发现 - 建议审查",
+      "reviewRecommended_other": "{{count}}项情报发现 - 建议审查",
       "count_other": "{{count}}项情报发现",
       "detected": "已检测{{count}}项",
       "critical": "{{count}}项危急",

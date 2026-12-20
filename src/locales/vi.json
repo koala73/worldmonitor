@@ -1992,7 +1992,7 @@
       "none": "Không có phát hiện tình báo gần đây",
       "monitoring": "GIÁM SÁT",
       "scanning": "Đang quét tương quan và bất thường...",
-      "reviewRecommended": "{{count}} phát hiện tình báo - nên xem xét",
+      "reviewRecommended_other": "{{count}} phát hiện tình báo - nên xem xét",
       "count_other": "{{count}} phát hiện tình báo",
       "detected": "{{count}} PHÁT HIỆN",
       "critical": "{{count}} NGHIÊM TRỌNG",
