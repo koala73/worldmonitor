@@ -91,16 +91,22 @@ realised load sums or nets it into one slot (6,429 MW on 25 October 2026), and
 a MEPSO report then has 23 or 25 hour columns.
 
 - **EMS** (`transparency.ems.rs`) serves today's hourly load as operational
-  values a little over an hour behind, and the realised hourly load about two
-  days later. Yesterday has neither. The feed publishes today's values as
+  values a little over an hour behind, and the realised hourly load once the day
+  is consolidated. From local midnight until that morning, yesterday has
+  neither. Both come from `aload/get_results.php`. The feed publishes today's values as
   `demand` with area `provisional` and the newest consolidated day as plain
   `demand`, so the hours after local midnight still have a series. The content
   budget is three days: just after midnight the newest hour is the end of the
   consolidated day two days back, and three days back when that day was a DST
-  change day. The responses lead with PHP notices, which are stripped.
-  The realised endpoint returns the day-ahead forecast, the realised load and an
-  unlabelled signed row that the page does not display; only the realised load
-  is read.
+  change day. The responses lead with PHP notices, which are stripped. A
+  consolidated day is the realised load and an unlabelled signed row that the
+  page does not display; only the realised load is read.
+  The two parts are read separately. When one fails, including when today has no
+  hours four hours into the local day, the feed publishes the other and keeps the failed
+  part's hours from the previous snapshot. Kept live hours are dropped once the
+  newest started more than five hours ago. Health reports `EMS_LIVE_FAILED` or
+  `EMS_REALISED_FAILED` and warns on the third run in a row with a failed part.
+  The run fails only when neither part can be read or nothing is left to publish.
 - **NOS BiH** (`www.nosbih.ba`) returns the production page's table inside JSON
   from a WordPress AJAX POST. Hours are labelled by their end (`01:00` is the
   first hour, `00:00` the last). The feed reads actual production and

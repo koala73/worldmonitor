@@ -298,7 +298,7 @@
     "id": "ems",
     "countryCode": "RS",
     "name": "EMS Serbia hourly system load",
-    "sourceUrl": "https://transparency.ems.rs/balanceareaprofile/dload/dload.php",
+    "sourceUrl": "https://transparency.ems.rs/balanceareaprofile/aload/aload.php",
     "licence": "All rights reserved (site footer); reuse cleared by the WorldMonitor owner on 2026-11-26",
     "intervalMin": 60,
     "maxContentAgeMin": 4320,

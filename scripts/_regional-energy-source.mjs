@@ -14,7 +14,7 @@ import {
   ICCC_INDEX_URL, discoverPngFuelPosts, parsePngFuelPost,
   FCCC_INDEX_URL, discoverFijiFuelPdfs, parseFijiFuel,
   MEM_MAX_UPLOADS_PER_MONTH, memUploadFolders, memWorkbookUrl, parseMemPriceRows,
-  localDay, previousDay, emsLiveUrl, emsRealisedUrl, emsJson, parseEmsLive, parseEmsRealised, isEmsCrashPage, parseEmsConsolidated,
+  localDay, previousDay, emsLoadUrl, emsJson, parseEmsLive, parseEmsConsolidated,
   NOSBIH_AJAX_URL, nosbihForm, parseNosbih, MEPSO_HOME_URL, discoverMepsoPdfs, parseMepso,
 } from './lib/regional-energy-feeds.mjs';
 import {
@@ -190,6 +190,88 @@ export async function readFeedBaseline(id, readSeedSnapshot) {
 }
 export const readAnreBaseline = readSeedSnapshot => readFeedBaseline('anre', readSeedSnapshot);
 
+// EMS answers in about a second. An attempt makes at most four reads, and
+// runSeed stops fetching 80 s into the section, so one that hangs cannot use it
+// up. runSeed retries only when the attempt fails as a whole.
+const EMS_READ_TIMEOUT_MS = 12000;
+
+// Every partial run renews fetchedAt, so kept live hours would keep reading as
+// current. EMS's newest hour started about two hours ago; kept ones go once it
+// is three hours older than that, when a fully failed feed turns stale.
+const EMS_LIVE_KEEP_MS = 5 * 3600000;
+
+// EMS's load has two parts: today's operational hours (area "provisional") and
+// the newest consolidated day, which covers the hours after local midnight.
+// Either can break while the other works, so each is read on its own. A failed
+// part keeps its hours from the previous snapshot (live ones only while they
+// are recent) and is named in `failedPart`, which health counts. The attempt
+// fails when neither part can be read, nothing is left to publish, or the
+// previous snapshot cannot be read: publishing then would erase those hours.
+async function readEmsLoad({ read, baseline, nowMs }) {
+  const today = localDay(nowMs);
+  const readDay = async day => emsJson(await read(emsLoadUrl(day), 'text', undefined, EMS_READ_TIMEOUT_MS));
+  const parts = [{
+    name: 'live', area: 'provisional', load: async () => {
+      const points = parseEmsLive(await readDay(today), today);
+      // Hours appear a little over an hour behind, so none four
+      // hours into the local day is a fault. Elapsed time, not the clock hour:
+      // a clock change does not alter how fast EMS adds them.
+      if (!points.length && localDay(nowMs - 4 * 3600000) === today) throw new Error('EMS serves no live hours for today');
+      return points;
+    },
+  }, {
+    name: 'realised', area: '', load: async () => {
+      for (let back = 1; back <= 3; back++) {
+        const day = previousDay(today, back);
+        const points = parseEmsConsolidated(await readDay(day), day);
+        if (points.length) return points;
+      }
+      throw new Error('EMS serves no consolidated day in the last three');
+    },
+  }];
+  const points = [], failed = [];
+  for (const part of parts) {
+    try {
+      points.push(...await part.load());
+    } catch (error) {
+      console.warn(`  EMS ${part.name} load failed: ${error.message}`);
+      failed.push({ ...part, error });
+    }
+  }
+  if (!failed.length) return { points };
+  if (failed.length === parts.length) throw failed[0].error;
+  const [{ name, area, error }] = failed;
+  const kept = ((await baseline())?.observations ?? []).filter(p => p.area === area);
+  const newest = Math.max(...kept.map(p => Date.parse(p.period)));
+  if (name !== 'live' || nowMs - newest <= EMS_LIVE_KEEP_MS) points.push(...kept);
+  if (!points.length) throw error;
+  return { points, failedPart: name };
+}
+
+// Seed-meta fields for health's `sourceFailure` policy on regionalEnergyEms.
+// The count covers consecutive runs with either part failed. A null count
+// (unreadable history) makes health warn at once.
+export function emsFreshnessPatch(failedPart, previousMeta) {
+  if (!failedPart) return { sourceState: 'ok', errorCode: null, lastSourceFailureCode: null, consecutiveSourceFailures: 0 };
+  const code = `EMS_${failedPart.toUpperCase()}_FAILED`;
+  const count = previousMeta?.sourceState === 'degraded' ? previousMeta.consecutiveSourceFailures : 0;
+  return {
+    sourceState: 'degraded', errorCode: code, lastSourceFailureCode: code,
+    consecutiveSourceFailures: Number.isInteger(count) && count >= 0 ? Math.min(count + 1, 100) : null,
+  };
+}
+
+// Added by seed-regional-energy-ems.mjs to the shared seed options.
+export const EMS_SEED_OPTIONS = {
+  publishTransform: ({ _failedPart, ...snapshot }) => snapshot,
+  afterPublish: async ({ _failedPart }) => {
+    if (!_failedPart) return { freshnessMetaPatch: emsFreshnessPatch(null) };
+    const { readExistingSeedMetaStrict } = await import('./_seed-utils.mjs');
+    const previous = await readExistingSeedMetaStrict('energy', 'regional-ems').catch(() => ({ sourceState: 'degraded' }));
+    return { freshnessMetaPatch: emsFreshnessPatch(_failedPart, previous) };
+  },
+};
+
 export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs = Date.now(), pdfReader = null, readSnapshot = null } = {}) {
   const feed = feeds.find(f => f.id === id);
   if (!feed) throw new Error(`Unknown regional energy feed ${id}`);
@@ -249,6 +331,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
 
   let points;
   let carriedUrls = [];
+  let failedPart;
   if (id === 'pgcb') points = parsePgcb(await read(feed.sourceUrl));
   if (id === 'niso') points = parseNiso(await read(feed.sourceUrl));
   if (id === 'petrobangla') {
@@ -451,19 +534,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     for (const request of OIL111_REQUESTS) points.push(...parseOil111Survey(await read(request.url, 'json', request.form), request, nowMs));
   }
   if (id === 'ems') {
-    // Today's operational hours, plus the newest consolidated day (about two
-    // days later) so the hours after local midnight still have a series.
-    const today = localDay(nowMs);
-    const live = parseEmsLive(emsJson(await read(emsLiveUrl(today))), today);
-    let realised = [];
-    for (let back = 1; back <= 3 && !realised.length; back++) {
-      const day = previousDay(today, back);
-      const body = await read(emsRealisedUrl(day), 'text');
-      realised = isEmsCrashPage(body)
-        ? parseEmsConsolidated(emsJson(await read(emsLiveUrl(day))), day)
-        : parseEmsRealised(emsJson(body), day);
-    }
-    points = [...live, ...realised];
+    ({ points, failedPart } = await readEmsLoad({ read, baseline, nowMs }));
   }
   if (id === 'nosbih') {
     const today = localDay(nowMs);
@@ -503,7 +574,8 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   }
   if (feed.publishesAhead) points = inEffect(points, nowMs, feed.utcOffsetMin);
   const snapshot = buildFeedSnapshot(id, points, downloaded.at(-1), nowMs);
-  return { ...snapshot, dataUrls: carriedUrls.length ? [...new Set([...carriedUrls, ...downloaded])] : downloaded };
+  const dataUrls = carriedUrls.length ? [...new Set([...carriedUrls, ...downloaded])] : downloaded;
+  return { ...snapshot, dataUrls, ...(failedPart ? { _failedPart: failedPart } : {}) };
 }
 
 // Health reads a future newestItemAt as stale content. Date periods start at
