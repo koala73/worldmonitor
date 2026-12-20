@@ -48,8 +48,9 @@ function showsData(element: Element | null | undefined): element is Element {
  * screen, so it does not count and leaves the measurement to the next
  * candidate. The time recorded is just after the paint, so a debounced or
  * batched write is measured when it reaches the screen, not when it was queued.
+ * `paintedAt` is for content the page painted before this module ran.
  */
-export function reportFirstData(source: string, candidate: Element | FirstDataCandidate | null | undefined): void {
+export function reportFirstData(source: string, candidate: Element | FirstDataCandidate | null | undefined, paintedAt?: number): void {
   if (reported || !candidate || typeof window === 'undefined' || typeof performance === 'undefined') return;
   const current: FirstDataCandidate = typeof candidate === 'function' ? candidate : () => candidate;
   if (!showsData(current())) return;
@@ -61,8 +62,8 @@ export function reportFirstData(source: string, candidate: Element | FirstDataCa
       if (reported || !showsData(current())) return;
       reported = true;
       // Hidden before the frame means the data never painted while visible.
-      if (frameAt >= firstHiddenAt) return;
-      const at = performance.now();
+      if ((paintedAt ?? frameAt) >= firstHiddenAt) return;
+      const at = paintedAt ?? performance.now();
       try {
         performance.mark(FIRST_DATA_MARK, { startTime: at, detail: { source } });
       } catch {

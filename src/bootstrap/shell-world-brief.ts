@@ -1,7 +1,7 @@
 import { SITE_VARIANT } from '@/config/variant';
 import { safeStorageGet } from '@/utils/safe-storage';
 import { isAcceptedInsightsSnapshot } from '../../shared/insights-snapshot.js';
-import { PANELS_STORAGE_KEY, shellBriefText } from '../../shared/shell-brief';
+import { PANELS_STORAGE_KEY, SHELL_BRIEF_PAINTED_MARK, shellBriefText } from '../../shared/shell-brief';
 import { reportFirstData } from './first-data-mark';
 import { shellHeadlinesExpected } from './shell-headlines';
 
@@ -40,11 +40,12 @@ function insightsPanelDisabled(): boolean {
 
 const PAINTED_PANEL = '.skeleton-shell .skeleton-panel[data-shell-brief]';
 
-/** The page's own script painted the brief before any module ran: count it as first data. */
+/** The page's own script painted the brief before any module ran: count it as first data, at the time it painted. */
 export function adoptPrepaintedShellBrief(): void {
   if (typeof document === 'undefined') return;
   const brief = document.querySelector(`${PAINTED_PANEL} .skeleton-panel-brief`);
-  if (brief) reportFirstData('shell-brief', brief);
+  if (!brief) return;
+  reportFirstData('shell-brief', brief, performance.getEntriesByName(SHELL_BRIEF_PAINTED_MARK, 'mark')[0]?.startTime);
 }
 
 export function paintShellWorldBrief(root: ParentNode, rawBrief: string): boolean {

@@ -12,7 +12,7 @@
  * out unchanged and is kept only briefly, and the app paints the brief itself.
  */
 import { isAcceptedInsightsSnapshot } from '../shared/insights-snapshot.js';
-import { SHELL_BRIEF_MARKER, shellBriefScript, shellBriefText } from '../shared/shell-brief';
+import { DASHBOARD_SEARCH_HEADER, SHELL_BRIEF_MARKER, shellBriefScript, shellBriefText } from '../shared/shell-brief';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from './_sentry-edge.js';
 import { readJsonFromUpstashWithStatus } from './_upstash-json.js';
@@ -99,7 +99,9 @@ export default async function handler(
       fingerprint: ['api/dashboard-shell', 'built-page', error instanceof Error ? error.name : 'Error'],
       ctx,
     });
-    return new Response(null, { status: 302, headers: { Location: BUILT_PAGE_PATH, ...NO_STORE } });
+    const search = request.headers.get(DASHBOARD_SEARCH_HEADER) ?? '';
+    const location = search.startsWith('?') ? BUILT_PAGE_PATH + search : BUILT_PAGE_PATH;
+    return new Response(null, { status: 302, headers: { Location: location, ...NO_STORE } });
   }
 
   // A function, so `$&` or `$1` in a brief is not read as a replacement pattern.

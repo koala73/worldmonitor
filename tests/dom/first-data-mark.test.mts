@@ -44,6 +44,13 @@ describe('reportFirstData', () => {
     vi.restoreAllMocks();
   });
 
+  it('uses the paint time of content that was on screen before this script ran', async () => {
+    reportFirstData('shell-brief', element(), 5);
+    await nextFrame();
+    expect(marks()[0]!.startTime).toBe(5);
+    expect(rum).toHaveBeenCalledWith(5, 'shell-brief');
+  });
+
   it('marks the next frame once and sends the source to RUM', async () => {
     reportFirstData('insights', element());
     reportFirstData('live-news', element());

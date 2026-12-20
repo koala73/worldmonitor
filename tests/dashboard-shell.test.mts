@@ -166,6 +166,21 @@ describe('GET /api/dashboard-shell', () => {
     });
   }
 
+  it('keeps the map state of a shared link when it falls back to the static page', async () => {
+    const search = '?lat=20&lon=10&view=mena&q=%E2%82%AC';
+    const rewritten = middleware(new Request(`https://www.worldmonitor.app/dashboard${search}`, { headers: { 'user-agent': BROWSER_UA } })) as Response;
+    const forwarded = rewritten.headers.get('x-middleware-request-x-wm-dashboard-search');
+    stubUpstreams({ page: () => new Response('missing', { status: 404 }) });
+    const response = await handler(new Request(SHELL_URL, { headers: { 'x-wm-dashboard-search': forwarded! } }));
+    assert.equal(response.headers.get('location'), `/dashboard.html${search}`);
+  });
+
+  it('ignores a forwarded value that is not a query', async () => {
+    stubUpstreams({ page: () => new Response('missing', { status: 404 }) });
+    const response = await handler(new Request(SHELL_URL, { headers: { 'x-wm-dashboard-search': '.evil.test/' } }));
+    assert.equal(response.headers.get('location'), '/dashboard.html');
+  });
+
   it('answers HEAD without a body and refuses other methods', async () => {
     stubUpstreams();
     const head = await handler(new Request(SHELL_URL, { method: 'HEAD' }));

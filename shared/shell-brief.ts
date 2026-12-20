@@ -11,6 +11,10 @@ export const PANELS_STORAGE_KEY = 'worldmonitor-panels';
 /** Where index.html wants the brief: after the skeleton, so its panels are parsed. */
 export const SHELL_BRIEF_MARKER = '<!--wm-shell-brief-->';
 export const SHELL_BRIEF_MAX_CHARS = 600;
+/** performance mark: the brief in the page's HTML is on screen. Set by the page, before any module runs. */
+export const SHELL_BRIEF_PAINTED_MARK = 'wm:shell-brief-painted';
+/** Carries the visitor's query past the rewrite that drops it, for the fallback redirect. */
+export const DASHBOARD_SEARCH_HEADER = 'x-wm-dashboard-search';
 
 const FIXED_SECTION_HEADER = /^(?:SITUATION NOW|KEY RISKS|OUTLOOK|WATCH ITEMS)$/i;
 
@@ -77,6 +81,9 @@ export function shellBriefScript(text: string, generatedAtMs: number): string {
     + `p.setAttribute('data-shell-brief','page');p.setAttribute('aria-label','AI Insights world brief');`
     + `t.textContent='AI Insights';k.textContent='World brief';`
     + `var n=d.createElement('p');n.className='skeleton-panel-copy skeleton-panel-brief';n.textContent=b.text;c.replaceWith(n);`
-    + `p.querySelectorAll('.skeleton-line').forEach(function(l){l.remove()})`
+    + `p.querySelectorAll('.skeleton-line').forEach(function(l){l.remove()});`
+    // A timer queued from a frame callback runs after that frame paints.
+    + `requestAnimationFrame(function(){if(n.getBoundingClientRect().top<innerHeight)`
+    + `setTimeout(function(){performance.mark('${SHELL_BRIEF_PAINTED_MARK}')},0)})`
     + `})(${data})</script>`;
 }

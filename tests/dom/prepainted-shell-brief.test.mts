@@ -26,7 +26,7 @@ import {
   isShellBriefWanted,
   paintShellWorldBrief,
 } from '@/bootstrap/shell-world-brief';
-import { SHELL_BRIEF_MARKER, shellBriefScript } from '../../shared/shell-brief';
+import { SHELL_BRIEF_MARKER, SHELL_BRIEF_PAINTED_MARK, shellBriefScript } from '../../shared/shell-brief';
 
 const INDEX_HTML = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
 const TEXT = 'Ceasefire holds in the north.';
@@ -111,12 +111,43 @@ describe('the script in the page', () => {
   });
 });
 
+describe('when the brief was painted', () => {
+  const marks = () => performance.getEntriesByName(SHELL_BRIEF_PAINTED_MARK, 'mark');
+  const afterPaint = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+  const place = (top: number) => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue({ top, bottom: top + 100, left: 0, right: 100, width: 100, height: 100 } as DOMRect);
+
+  beforeEach(async () => {
+    // Let the frames queued by earlier tests run before counting marks.
+    await afterPaint();
+    performance.clearMarks(SHELL_BRIEF_PAINTED_MARK);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is recorded by the page, not by the entry script that loads later', async () => {
+    place(10);
+    runInjectedScript();
+    await afterPaint();
+    expect(marks()).toHaveLength(1);
+    await new Promise((done) => setTimeout(done, 40));
+    adoptPrepaintedShellBrief();
+    expect(reported).toHaveBeenCalledWith('shell-brief', expect.anything(), marks()[0]!.startTime);
+  });
+
+  it('is not recorded for a brief below the first screen', async () => {
+    place(window.innerHeight + 10);
+    runInjectedScript();
+    await afterPaint();
+    expect(marks()).toHaveLength(0);
+  });
+});
+
 describe('the entry script after the page painted the brief', () => {
   it('counts it as the first data on screen', () => {
     runInjectedScript();
     adoptPrepaintedShellBrief();
     expect(reported).toHaveBeenCalledTimes(1);
-    expect(reported).toHaveBeenCalledWith('shell-brief', panels()[1]!.querySelector('.skeleton-panel-brief'));
+    expect(reported).toHaveBeenCalledWith('shell-brief', panels()[1]!.querySelector('.skeleton-panel-brief'), undefined);
   });
 
   it('reports nothing when the page has no brief', () => {
