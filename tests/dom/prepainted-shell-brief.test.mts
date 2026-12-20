@@ -68,10 +68,10 @@ afterEach(() => {
 });
 
 describe('the script in the page', () => {
-  it('writes the same panel the entry script would', () => {
+  it('writes the same panel the entry script would, marked as the page\'s own', () => {
     setShellHeadlinesExpected(true);
     paintShellWorldBrief(document, TEXT);
-    const expected = panels()[1]!.outerHTML;
+    const expected = panels()[1]!.outerHTML.replace('data-shell-brief=""', 'data-shell-brief="page"');
 
     mountShippedSkeleton();
     runInjectedScript();
@@ -131,6 +131,15 @@ describe('the entry script after the page painted the brief', () => {
       expect(paintShellWorldBrief(document, 'A newer brief.')).toBe(false);
     }
     expect(document.querySelectorAll('[data-shell-brief]')).toHaveLength(1);
+  });
+
+  it('keeps the brief where the page put it when the headlines fail', () => {
+    runInjectedScript();
+    const before = panels();
+    setShellHeadlinesExpected(true);
+    setShellHeadlinesExpected(false);
+    expect(panels()).toEqual(before);
+    expect(panels()[1]!.querySelector('.skeleton-panel-brief')?.textContent).toBe(TEXT);
   });
 
   it('does not read the fast tier a second time for a brief already shown', () => {

@@ -17,13 +17,16 @@ import { SHELL_BRIEF_MARKER, shellBriefScript, shellBriefText } from '../shared/
 import { captureSilentError } from './_sentry-edge.js';
 import { readJsonFromUpstashWithStatus } from './_upstash-json.js';
 
-// Near Redis, as api/chat-analyst.ts; the CDN caches the page close to visitors.
-export const config = { runtime: 'edge', regions: ['iad1', 'lhr1', 'fra1', 'sfo1'] };
+// No `regions`: Vercel keeps a function's cached response where the function
+// runs, so pinning it near Redis sends every visitor to that region, cached or
+// not. Cloudflare does not absorb this: it passes any URL with map state through.
+export const config = { runtime: 'edge' };
 
 const INSIGHTS_KEY = 'news:insights:v1';
 const BUILT_PAGE_PATH = '/dashboard.html';
 const PAGE_TIMEOUT_MS = 4_000;
-const BRIEF_TIMEOUT_MS = 600;
+// Enough for a first connection to Redis from the farthest region.
+const BRIEF_TIMEOUT_MS = 1_000;
 // Must pass the middleware bot gate: no BOT_UA token, at least 10 chars.
 const USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitorDashboardShell/1.0)';
 

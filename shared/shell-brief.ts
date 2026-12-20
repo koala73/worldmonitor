@@ -53,7 +53,9 @@ export function shellBriefText(raw: string): string {
  * browser knows whether this one turned AI Insights off, or whether a cached
  * page has outlived the age the dashboard accepts for a brief.
  *
- * It must leave the same DOM as paintShellWorldBrief() does for that panel;
+ * It must leave the same DOM as paintShellWorldBrief() does for that panel,
+ * except that data-shell-brief is "page": shell-headlines.ts must not move a
+ * brief that has been on screen since the first paint.
  * tests/dom/prepainted-shell-brief.test.mts compares the two. The nonce is the
  * static one the site's CSP allows. It removes itself so the App finds only
  * the skeleton in #app.
@@ -72,7 +74,7 @@ export function shellBriefScript(text: string, generatedAtMs: number): string {
     + `var p=d.querySelectorAll('.skeleton-shell .skeleton-grid .skeleton-panel')[1];if(!p)return;`
     + `var t=p.querySelector('.skeleton-panel-title'),k=p.querySelector('.skeleton-panel-kicker'),c=p.querySelector('.skeleton-panel-copy');`
     + `if(!t||!k||!c)return;`
-    + `p.setAttribute('data-shell-brief','');p.setAttribute('aria-label','AI Insights world brief');`
+    + `p.setAttribute('data-shell-brief','page');p.setAttribute('aria-label','AI Insights world brief');`
     + `t.textContent='AI Insights';k.textContent='World brief';`
     + `var n=d.createElement('p');n.className='skeleton-panel-copy skeleton-panel-brief';n.textContent=b.text;c.replaceWith(n);`
     + `p.querySelectorAll('.skeleton-line').forEach(function(l){l.remove()})`
