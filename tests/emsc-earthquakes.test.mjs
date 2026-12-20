@@ -83,7 +83,7 @@ test('a sub-millisecond downgrade wins in either order without changing clock un
 test('invalid rows, wrong catalogs and future timestamps cannot set the provider clock', () => {
   const data = parse(
     feature('a', { source_catalog: 'OTHER' }), feature('b', { lastupdate: iso(NOW + MIN) }),
-    feature('c', { time: 'bad' }), feature('d', {}, [0, 91]), feature('e', { evtype: 'qb' }),
+    feature('c', { time: 'bad' }), feature('d', {}, [0, 91]), feature('e', { evtype: 'km' }),
     feature('f', { mag: null }), feature('g', { depth: undefined }),
     feature('h', { time: '2026-12-11T08:55:00' }), feature('i', { unid: 'wrong' }),
   );
@@ -111,16 +111,76 @@ test('three matching agencies keep all IDs on the preferred record and leave sna
   assert.deepEqual(mergeEarthquakeFeeds([usgs], [nrcan], NOW), [usgs]);
 });
 
-test('ambiguous pairs stay distinct, including two reports from one agency', () => {
+test('EMSC pairs one-to-one, so a second report from either agency survives', () => {
   const nearby = parse(feature('a'), feature('b')).earthquakes;
-  assert.equal(mergeEarthquakeFeeds([usgs], [], NOW, nearby).length, 3);
+  assert.equal(mergeEarthquakeFeeds([usgs], [], NOW, nearby).length, 2);
   const second = { ...usgs, id: 'another' };
-  assert.equal(mergeEarthquakeFeeds([usgs, second], [], NOW, emsc.earthquakes).length, 3);
+  assert.equal(mergeEarthquakeFeeds([usgs, second], [], NOW, emsc.earthquakes).length, 2);
+});
+
+// Origin, magnitude and epicentre as published by USGS and EMSC.
+const quake = (id, source, time, magnitude, longitude, latitude) => ({
+  id, source, magnitude, occurredAt: Date.parse(time), depthKm: 10, place: id, location: { longitude, latitude },
+});
+
+test('the M7.4 Rat Islands quake, located 19.5 km apart by the two agencies, is one event', () => {
+  const us = quake('us6000uee5', 'usgs', '2026-11-30T03:07:41.480Z', 7.4, 177.1494, 51.7693);
+  const em = quake('emsc:20261130_0000031', 'emsc', '2026-11-30T03:07:41.91Z', 7.4, 176.9084, 51.8615);
+  const merged = mergeEarthquakeFeeds([us], [], us.occurredAt + MIN, [em]);
+  assert.deepEqual(merged, [{ ...us, agencyIds: { usgs: us.id, emsc: em.id } }]);
+});
+
+test('closest pairing keeps two nearby aftershocks apart when both agencies report both', () => {
+  const at = (id, source, seconds, latitude) => quake(id, source, iso(origin + seconds * 1000), 4.8, 28.53, latitude);
+  const merged = mergeEarthquakeFeeds(
+    [at('us-1', 'usgs', 0, 40), at('us-2', 'usgs', 6, 40.2)], [], NOW,
+    [at('emsc:2', 'emsc', 7, 40.3), at('emsc:1', 'emsc', 1, 40.1)],
+  );
+  assert.deepEqual(Object.fromEntries(merged.map(eq => [eq.id, eq.agencyIds?.emsc])), { 'us-1': 'emsc:1', 'us-2': 'emsc:2' });
+});
+
+test('the wider EMSC limits stop at 10 s, 100 km and 0.5 magnitude and never apply to NRCan', () => {
+  const base = quake('us-1', 'usgs', iso(origin), 5, 0, 0);
+  const other = (source, ms, magnitude, latitude) => quake(`${source}:1`, source, iso(origin + ms), magnitude, 0, latitude);
+  const count = (...args) => mergeEarthquakeFeeds([base], [], NOW, [other('emsc', ...args)]).length;
+  assert.equal(count(10_000, 5.5, 0.89), 1);
+  assert.equal(count(10_001, 5.5, 0.89), 2);
+  assert.equal(count(10_000, 5.6, 0.89), 2);
+  assert.equal(count(10_000, 5.5, 0.91), 2);
+  assert.equal(mergeEarthquakeFeeds([base], [other('nrcan', 0, 5, 0.15)], NOW, []).length, 2);
+});
+
+test('suspected, felt and induced quakes and nuclear explosions are kept', () => {
+  for (const evtype of ['se', 'fe', 'de', 'ki', 'si', 'kn', 'sn']) {
+    assert.equal(parse(feature(undefined, { evtype })).earthquakes.length, 1, evtype);
+  }
+  assert.deepEqual(parse(feature('a'), feature('b', { evtype: 'kl' })).earthquakes.map(eq => eq.id), ['emsc:a']);
+});
+
+test('a page that fills the requested limit is rejected as partial', () => {
+  const page = limit => parseEmscGeojson(
+    { type: 'FeatureCollection', metadata: { count: 2 }, features: [feature('a'), feature('b')] },
+    { catalogUrl: `${catalogUrl}?format=json&limit=${limit}`, nowMs: NOW },
+  );
+  assert.throws(() => page(2), /Incomplete/);
+  assert.throws(() => page('none'), /Incomplete/);
+  assert.equal(page(3).earthquakes.length, 2);
+});
+
+test('an impossible calendar date is skipped instead of rolling into the next month', () => {
+  const now = Date.parse('2026-03-05T00:00:00Z');
+  const at = (id, time, lastupdate) => feature(id, { time, lastupdate });
+  const { earthquakes } = parseEmscGeojson({ type: 'FeatureCollection', features: [
+    at('bad-origin', '2026-02-30T00:00:00Z', '2026-03-03T00:00:00Z'),
+    at('bad-update', '2026-02-27T00:00:00Z', '2026-02-30T00:00:00Z'),
+    at('good', '2026-02-28T00:00:00Z', '2026-02-28T00:10:00Z'),
+  ] }, { catalogUrl, nowMs: now });
+  assert.deepEqual(earthquakes.map(eq => eq.id), ['emsc:good']);
 });
 
 test('a reclassification clears the last EMSC event without reviving it on a later failure', async () => {
   const fresh = await run(async () => emsc);
-  const blast = feature(undefined, { evtype: 'qb', lastupdate: iso(NOW) });
+  const blast = feature(undefined, { evtype: 'km', lastupdate: iso(NOW) });
   for (const records of [[feature(), blast], [blast, feature()], [blast]]) {
     const corrected = await run(async () => parse(...records), fresh._providerSnapshots, NOW + MIN);
     assert.deepEqual(corrected._failedSources, []);
@@ -137,8 +197,8 @@ test('a reclassification clears the last EMSC event without reviving it on a lat
 test('empty or malformed responses cannot withdraw the last EMSC event', async () => {
   const fresh = await run(async () => emsc);
   for (const records of [
-    [], [feature(undefined, { evtype: null })], [feature(undefined, { evtype: 'zz' })],
-    [feature(undefined, { evtype: 'qb', mag: null })],
+    [], [feature(undefined, { evtype: null })], [feature(undefined, { evtype: 'ue' })],
+    [feature(undefined, { evtype: 'km', mag: null })],
   ]) {
     const retained = await run(async () => parse(...records), fresh._providerSnapshots, NOW + MIN);
     assert.deepEqual(retained._failedSources, ['emsc']);

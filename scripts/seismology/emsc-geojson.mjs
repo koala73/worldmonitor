@@ -1,5 +1,20 @@
 // EMSC-CSEM SeismicPortal FDSN EMSC-RTS, CC BY 4.0. The caller supplies
 // the trusted request URL. Never follow links from the response itself.
+
+// `evtype` is the two-letter ISF event type (www.isc.ac.uk/standards/isf).
+// Suspected, felt, damaging and induced quakes are still quakes. Nuclear
+// explosions stay too: the USGS feed keeps them and test-site scoring needs them.
+const SEISMIC_TYPES = new Set(['ke', 'se', 'fe', 'de', 'ki', 'si', 'kn', 'sn']);
+// Rockbursts, mine, chemical and experimental explosions, and landslides. EMSC
+// also sends `kl` for landslides.
+const WITHDRAWN_TYPES = new Set(['kr', 'sr', 'km', 'sm', 'kh', 'sh', 'kx', 'sx', 'ls', 'kl']);
+
+// Date.parse rolls an impossible date such as 02-30 into the next month.
+function parseUtc(value) {
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) === value.slice(0, 19) ? ms : NaN;
+}
+
 export function parseEmscGeojson(collection, { catalogUrl, nowMs = Date.now() }) {
   const detail = new URL('/eventdetails.html', catalogUrl);
   if (detail.protocol !== 'https:' || detail.host !== 'www.seismicportal.eu'
@@ -7,10 +22,13 @@ export function parseEmscGeojson(collection, { catalogUrl, nowMs = Date.now() })
     throw new TypeError('Expected an EMSC SeismicPortal catalog URL');
   }
   const features = collection?.features;
-  // A partial page must not replace a complete snapshot. The caller requests
-  // the global M4.5+ week and passes all pages as one collection.
+  // A partial page must not replace a complete snapshot. The live service sends
+  // only the page's own `count`, so a page that fills the requested limit is the
+  // one sign of truncation. `totalCount` is the older documented shape.
+  const limit = new URL(catalogUrl).searchParams.get('limit');
   if (collection?.type !== 'FeatureCollection' || !Array.isArray(features)
-      || (collection.metadata?.totalCount != null && collection.metadata.totalCount !== features.length)) {
+      || (collection.metadata?.totalCount != null && collection.metadata.totalCount !== features.length)
+      || (limit !== null && !(features.length < Number(limit)))) {
     throw new SyntaxError('Incomplete EMSC earthquake collection');
   }
 
@@ -25,8 +43,8 @@ export function parseEmscGeojson(collection, { catalogUrl, nowMs = Date.now() })
         || !utc.test(p.time) || !utc.test(p.lastupdate)
         || (feature.id != null && feature.id !== id)) continue;
 
-    const occurredAt = Date.parse(p.time);
-    const updatedAt = Date.parse(p.lastupdate);
+    const occurredAt = parseUtc(p.time);
+    const updatedAt = parseUtc(p.lastupdate);
     if (!Number.isFinite(occurredAt) || !Number.isFinite(updatedAt)
         || occurredAt <= 0 || occurredAt > nowMs || updatedAt < occurredAt || updatedAt > nowMs) continue;
     // Date.parse truncates sub-millisecond corrections. Compare the fixed-width
@@ -52,10 +70,10 @@ export function parseEmscGeojson(collection, { catalogUrl, nowMs = Date.now() })
     if (![longitude, latitude, p.mag, depthKm].every(Number.isFinite)
         || Math.abs(longitude) > 180 || Math.abs(latitude) > 90) continue;
 
-    if (p.evtype !== 'ke') {
-      // A validated quarry blast withdraws the earthquake. Unknown codes
-      // cannot establish coverage on their own.
-      if (p.evtype === 'qb') withdrawnAt = Math.max(withdrawnAt ?? updatedAt, updatedAt);
+    if (!SEISMIC_TYPES.has(p.evtype)) {
+      // A validated reclassification withdraws the earthquake. Unknown codes
+      // (including EMSC's `ue` and `uk`) cannot establish coverage on their own.
+      if (WITHDRAWN_TYPES.has(p.evtype)) withdrawnAt = Math.max(withdrawnAt ?? updatedAt, updatedAt);
       continue;
     }
 

@@ -36,6 +36,12 @@ export const NRCAN_ID_PREFIX = 'nrcan:';
 export const EARTHQUAKE_DEDUP_TIME_MS = 60_000;
 export const EARTHQUAKE_DEDUP_MAGNITUDE = 0.1;
 export const EARTHQUAKE_DEDUP_DISTANCE_KM = 10;
+// EMSC locates independently, so its epicentre for one quake is often 10-60 km
+// from the USGS one while the origin times agree within seconds. Measured on
+// eight weeks of M4.5+ events from both catalogues, 2026-08 and 2026-11/12.
+const EMSC_DEDUP_TIME_MS = 10_000;
+const EMSC_DEDUP_DISTANCE_KM = 100;
+const EMSC_DEDUP_MAGNITUDE = 0.5;
 
 const TITLE_RE = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC:\s*M(\d+(?:\.\d+)?)\s+(.*)$/i;
 const EVENT_ID_RE = /[?&]eventid=([^&]+)/i;
@@ -458,9 +464,16 @@ function isCrossAgencyMatch(a, b) {
     && haversineDistanceKm(a, b) <= EARTHQUAKE_DEDUP_DISTANCE_KM;
 }
 
-// Only collapse mutually unique pairs. An ambiguous aftershock sequence must
-// survive, and two events from the incoming agency must never match each other.
-function mergeAgency(primary, incoming, keepAgencyIds) {
+function isEmscMatch(a, b) {
+  return isCrossAgencyMatch(a, b) || (
+    Math.abs(a.occurredAt - b.occurredAt) <= EMSC_DEDUP_TIME_MS
+    && Math.abs(a.magnitude - b.magnitude) <= EMSC_DEDUP_MAGNITUDE + 1e-9
+    && haversineDistanceKm(a, b) <= EMSC_DEDUP_DISTANCE_KM);
+}
+
+// Only collapse mutually unique pairs, so an ambiguous aftershock sequence
+// survives. Returns primary index -> incoming index.
+function uniquePairs(primary, incoming) {
   const candidates = primary.map(() => []);
   const counts = incoming.map(() => 0);
   for (let i = 0; i < primary.length; i++) {
@@ -471,12 +484,41 @@ function mergeAgency(primary, incoming, keepAgencyIds) {
     }
   }
 
+  const pairs = new Map();
+  candidates.forEach(([j], i) => {
+    if (candidates[i].length === 1 && counts[j] === 1) pairs.set(i, j);
+  });
+  return pairs;
+}
+
+// The wider EMSC limits can offer several candidates in an aftershock sequence.
+// Pair one-to-one, closest first: each report is used once, so a second quake
+// always survives as its own event.
+function closestPairs(primary, incoming) {
+  const candidates = [];
+  primary.forEach((a, i) => incoming.forEach((b, j) => {
+    if (!isEmscMatch(a, b)) return;
+    const score = Math.abs(a.occurredAt - b.occurredAt) / EMSC_DEDUP_TIME_MS
+      + haversineDistanceKm(a, b) / EMSC_DEDUP_DISTANCE_KM;
+    candidates.push({ i, j, score });
+  }));
+  candidates.sort((a, b) => a.score - b.score);
+
+  const pairs = new Map();
   const matched = new Set();
-  const winners = primary.map((event, i) => {
-    const [j] = candidates[i];
-    if (candidates[i].length !== 1 || counts[j] !== 1) return event;
+  for (const { i, j } of candidates) {
+    if (pairs.has(i) || matched.has(j)) continue;
+    pairs.set(i, j);
     matched.add(j);
-    if (!keepAgencyIds) return event;
+  }
+  return pairs;
+}
+
+function mergeAgency(primary, incoming, pairs, keepAgencyIds) {
+  const matched = new Set(pairs.values());
+  const winners = primary.map((event, i) => {
+    const j = pairs.get(i);
+    if (j === undefined || !keepAgencyIds) return event;
     const other = incoming[j];
     return {
       ...event,
@@ -493,9 +535,10 @@ export function mergeEarthquakeFeeds(usgsEvents = [], nrcanEvents = [], nowMs = 
   const claimedIds = new Set();
   const usgs = uniquePublishableById(usgsEvents, nowMs, claimedIds);
   const nrcan = uniquePublishableById(nrcanEvents, nowMs, claimedIds);
-  const primary = mergeAgency(usgs, nrcan, emscEvents !== undefined);
+  const primary = mergeAgency(usgs, nrcan, uniquePairs(usgs, nrcan), emscEvents !== undefined);
   if (emscEvents === undefined) return primary;
-  return mergeAgency(primary, uniquePublishableById(emscEvents, nowMs, claimedIds), true);
+  const emsc = uniquePublishableById(emscEvents, nowMs, claimedIds);
+  return mergeAgency(primary, emsc, closestPairs(primary, emsc), true);
 }
 
 function usableProvider(snapshot, source, nowMs) {
