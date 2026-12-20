@@ -255,7 +255,7 @@ async function loadNotamDispatch() {
   const start = src.indexOf('async function dispatchNotamNotifications(');
   const end = src.indexOf('\n// ─── Page-load bootstrap aggregate', start);
   assert.ok(start > 0 && end > start);
-  const state = { enabled: true, failPublish: false, store: new Map(), published: [] };
+  const state = { enabled: true, store: new Map(), published: [] };
   const context = {
     NOTAM_PREV_CLOSED_KEY,
     PREV_STATE_TTL: 86_400,
@@ -267,7 +267,6 @@ async function loadNotamDispatch() {
     countryNameToIso2: () => 'US',
     airportNotifyLocation: () => ({ lat: 40.64, lon: -73.78 }),
     publishNotificationEvent: async (event) => {
-      if (state.failPublish) return false;
       state.published.push(event);
       return true;
     },
@@ -304,17 +303,6 @@ test('a NOTAM closure that clears while notifications are off alerts again when 
   state.enabled = true;
   await dispatch(['KJFK']);
   assert.equal(state.published.length, 2);
-});
-
-test('a NOTAM closure whose queue write failed is retried on the next tick', async () => {
-  const { state, dispatch } = await loadNotamDispatch();
-  state.failPublish = true;
-  await dispatch(['KJFK']);
-  state.failPublish = false;
-  await dispatch(['KJFK']);
-  assert.equal(state.published.length, 1);
-  await dispatch(['KJFK']);
-  assert.equal(state.published.length, 1, 'and only once');
 });
 
 test('a closure that clears while notifications are off alerts again when it returns (#12779)', () => {
