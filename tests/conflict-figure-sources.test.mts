@@ -128,4 +128,15 @@ describe('conflict zone related news matching', () => {
       );
     }
   });
+
+  it('matches distinctive regional references such as Shan State and DMZ', () => {
+    assert.deepEqual(
+      matchRelatedNews([{ title: 'Fighting intensifies across northern Shan State' }], zoneById('myanmar')).map((h) => h.title),
+      ['Fighting intensifies across northern Shan State'],
+    );
+    assert.deepEqual(
+      matchRelatedNews([{ title: 'Soldiers exchange warning shots along the DMZ' }], zoneById('korean_dmz')).map((h) => h.title),
+      ['Soldiers exchange warning shots along the DMZ'],
+    );
+  });
 });
