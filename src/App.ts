@@ -204,7 +204,7 @@ import {
   shouldRunCloudLegacyRecovery,
   sweepLegacyDisabledCustomWidgets,
 } from '@/app/free-tier-gate';
-import { replaceRawI18nKeyPlaceholders } from '@/utils/i18n-raw-key-healer';
+import { healRawI18nKeysAfterLoad } from '@/utils/i18n-raw-key-healer';
 import { startAccountAuthHandoff } from '@/app/account-auth-handoff';
 import { TierPreferenceHandoff } from '@/app/tier-preference-handoff';
 import { initialRegionFromCache, resolveUserRegion, resolvePreciseUserCoordinates, type PreciseCoordinates } from '@/utils/user-location';
@@ -612,7 +612,7 @@ export class App {
     if (language !== 'en') return;
     // Scope this to the app container: body-level modals are user-opened after
     // startup, by which point the full English bundle should already be loaded.
-    replaceRawI18nKeyPlaceholders(this.state.container, t);
+    healRawI18nKeysAfterLoad(this.state.container, t);
   };
   private readonly handleFollowedCountriesCapDrop = (ev: Event): void => {
     const detail = (ev as CustomEvent<{ kept?: unknown; dropped?: unknown }>).detail;
