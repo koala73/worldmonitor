@@ -59,6 +59,12 @@ describe('reportFirstData', () => {
     expect(rum).toHaveBeenCalledWith(5, 'shell-brief');
   });
 
+  it('keeps an earlier paint that the visitor scrolled away before this script ran', async () => {
+    reportFirstData('shell-brief', element({ top: -500, bottom: -300 }), 5);
+    await nextFrame();
+    expect(rum).toHaveBeenCalledWith(5, 'shell-brief');
+  });
+
   it('drops an earlier paint that happened while the page was hidden', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     document.dispatchEvent(new Event('visibilitychange'));

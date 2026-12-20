@@ -72,7 +72,8 @@ export function shellBriefScript(text: string, generatedAtMs: number): string {
     .replace(/\u2029/g, '\\u2029');
   return `<script nonce="wm-static-bootstrap" data-wm-shell-brief>(function(b){`
     + `var d=document,s=d.currentScript;if(s)s.remove();`
-    + `if(/[?&](settings|live-channels)=1(&|$)/.test(location.search))return;`
+    // main.ts opens the standalone windows on the same two checks.
+    + `var q=new URLSearchParams(location.search);if(q.get('settings')==='1'||q.get('live-channels')==='1')return;`
     + `var age=Date.now()-b.at;if(!(age>=0&&age<${INSIGHTS_MAX_AGE_MS}))return;`
     + `try{if(JSON.parse(localStorage.getItem('${PANELS_STORAGE_KEY}')).insights.enabled===false)return}catch(e){}`
     + `var p=d.querySelectorAll('.skeleton-shell .skeleton-grid .skeleton-panel')[1];if(!p)return;`

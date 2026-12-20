@@ -104,7 +104,7 @@ describe('the script in the page', () => {
     expect(document.querySelector('[data-shell-brief]')).toBeNull();
   });
 
-  it.each(['?settings=1', '?foo=1&live-channels=1'])('does nothing in the %s window', (search) => {
+  it.each(['?settings=1', '?foo=1&live-channels=1', '?settings=%31'])('does nothing in the %s window', (search) => {
     window.history.replaceState(null, '', `/dashboard${search}`);
     runInjectedScript();
     expect(document.querySelector('[data-shell-brief]')).toBeNull();
