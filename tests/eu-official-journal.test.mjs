@@ -342,6 +342,28 @@ describe('ingestEuOfficialJournal', () => {
     assert.deepEqual(names(await run({ heldRecords: [older] }, server({ '32026R9001': single, '32026R9005': byName }))), ['Same NAME'], 'a namesake in the stored file');
   });
 
+  it('applies no deletion while an earlier law of the same regime is unread', async () => {
+    const annex = p('Annex I to Regulation (EU) No 269/2014 is amended as follows:');
+    const law = body => ({ title: UKRAINE, body: act(annex + body) });
+    const adds = (number, dob) => law(p('in the section ‘A. Persons’, the following person is added:') + table(HEADER, person(`${number}.`, 'Same NAME', { dob })));
+    const byName = law(p('the following entry is deleted:') + p('Same NAME'));
+    const byNumber = law(p('in the section ‘A. Persons’, entry 7 is deleted;'));
+    const unread = title => ({ title, body: () => new Response('', { status: 500 }) });
+    const numbers = result => result.supplement.records.map(record => record.id.split('-').at(-1));
+
+    const all = { '32026R9001': adds(7, '1.1.1960'), '32026R9003': adds(8, '2.2.1980'), '32026R9005': byName, '32026R9006': byNumber };
+    assert.deepEqual(numbers(await run({}, server(all))), ['8'], 'read in one run');
+    const first = await run({}, server({ ...all, '32026R9003': unread(UKRAINE) }));
+    assert.deepEqual(numbers(first), ['7'], 'the unread law may list a namesake');
+    const down = await run({ previous: first.supplement }, server({}, { index: () => new Response('down', { status: 503 }) }));
+    assert.deepEqual(down.supplement, first.supplement, 'an outage settles nothing');
+    assert.deepEqual(numbers(await run({ previous: down.supplement }, server(all))), ['8'], 'read in two runs');
+
+    const single = { '32026R9001': adds(7, '1.1.1960'), '32026R9005': byName };
+    assert.deepEqual(numbers(await run({}, server({ ...single, '32026R9003': unread(CYBER) }))), [], 'another regime does not matter');
+    assert.deepEqual(numbers(await run({}, server({ ...single, '32026R9006': unread(UKRAINE) }))), [], 'nor does a later law');
+  });
+
   it('never follows a redirect off the Publications Office', async () => {
     const requests = [];
     const result = await run({}, { fetchFn: async url => {

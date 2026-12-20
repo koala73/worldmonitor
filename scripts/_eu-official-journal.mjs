@@ -508,12 +508,15 @@ function withoutUnclearNames(deletion, records, lists, heldRecords) {
 
 /**
  * Applies deletions in the order of their laws, so the result does not depend on
- * which run read which law. Unclear names are left out of the stored deletions:
+ * which run read which law. One that follows an unread law of its regulation
+ * waits, because that law may list a namesake. Unclear names are left out of the stored deletions:
  * they stay unclear after a later law removes one of the listings.
  */
-function applyDeletions(records, deletions, lists, heldRecords) {
+function applyDeletions(records, deletions, lists, heldRecords, unread) {
+  const waits = ({ celex, list }) => unread.some(act => act.celex < celex && euBaseRegulation(act.title) === list.split('|')[0]);
   let current = records;
   const settled = [...deletions].sort((a, b) => a.celex.localeCompare(b.celex)).map(stored => {
+    if (waits(stored)) return stored;
     const deletion = withoutUnclearNames(stored, current, lists, heldRecords);
     current = current.filter(record => !isDeleted(record, deletion, lists[record.id]));
     return deletion;
@@ -543,7 +546,6 @@ export async function ingestEuOfficialJournal({
   const lists = { ...known.lists };
   const unread = [];
   const deadlineAt = Date.now() + timeoutMs;
-  let error = null;
 
   const readAct = async act => {
     const xhtml = await fetchText(`${ACT_URL}${act.celex}`, {
@@ -573,18 +575,18 @@ export async function ingestEuOfficialJournal({
           await readAct(act);
         } catch (err) {
           // Not marked as read, so the next run tries it again.
-          unread.push(`${act.celex} ${err?.message || err}`);
+          unread.push({ ...act, reason: err?.message || err });
         }
       }
     }));
   } catch (err) {
-    error = String(err?.message || err || 'EU_OJ_FAILED');
+    // Without the index, which laws are unread is unknown: the previous result stands.
+    return { supplement: known, error: String(err?.message || err || 'EU_OJ_FAILED') };
   }
   if (unread.length) {
-    error ??= 'EU_OJ_ACTS_UNREAD';
-    console.warn(`  EU Official Journal laws not read: ${unread.sort().join('; ')}`);
+    console.warn(`  EU Official Journal laws not read: ${unread.map(({ celex, reason }) => `${celex} ${reason}`).sort().join('; ')}`);
   }
-  const { current, deletions: settled } = applyDeletions(records, deletions, lists, heldRecords);
+  const { current, deletions: settled } = applyDeletions(records, deletions, lists, heldRecords, unread);
   const currentLists = Object.fromEntries(current.map(({ id }) => [id, lists[id]]));
-  return { supplement: { version: EU_OJ_VERSION, acts: [...acts].sort(), records: current, deletions: settled, lists: currentLists }, error };
+  return { supplement: { version: EU_OJ_VERSION, acts: [...acts].sort(), records: current, deletions: settled, lists: currentLists }, error: unread.length ? 'EU_OJ_ACTS_UNREAD' : null };
 }
