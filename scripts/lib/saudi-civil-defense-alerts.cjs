@@ -7,11 +7,34 @@ const SAUDI_CIVIL_DEFENSE = { handle: 'SaudiDCD', name: 'Saudi Civil Defense', t
 const MAX_POST_CHARS = 4096;
 const MAX_AGE_MS = 15 * 60 * 1000;
 const LEVELS = new Set(['critical', 'high', 'medium', 'low', 'info']);
+// Severity of the channel's early-warning template, set without the classifier.
+const EARLY_WARNING_SEVERITY = 'high';
+const BIDI_MARKS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const EARLY_WARNING_SENTENCES = [
+  /تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في حالات الطوارئ .{1,80}? للتحذير من خطر، اتبع الآتي/,
+  /A warning has been issued by the National Early Warning Platform in .{1,80}? to alert of a potential danger\. Please follow the instructions below:/,
+];
+const ALL_CLEAR_SENTENCES = [
+  /زال الخطر عن .{1,80}?، لسلامتك الاستمرار في اتباع تعليمات/,
+  /The danger has passed in .{1,80}?\. For your safety, continue following/,
+];
+
+// Recognises the channel's fixed early-warning and all-clear posts by their full
+// sentence, so a post that only mentions a warning stays with the classifier.
+// Returns 'early-warning', 'all-clear', or null for free text.
+function matchSaudiCivilDefenseTemplate(text) {
+  const normalized = String(text ?? '').replace(BIDI_MARKS, '').replace(/\s+/g, ' ').trim();
+  const warning = EARLY_WARNING_SENTENCES.some((sentence) => sentence.test(normalized));
+  const cleared = ALL_CLEAR_SENTENCES.some((sentence) => sentence.test(normalized));
+  if (warning === cleared) return null;
+  return warning ? 'early-warning' : 'all-clear';
+}
 
 async function publishSaudiCivilDefenseAlerts(items, { now, readCache, writeCache, classify, publish }) {
   const startedAt = now();
   const seen = new Set();
   const candidates = [];
+  const templates = [];
   for (const item of items) {
     if (String(item?.channel).toLowerCase() !== SAUDI_CIVIL_DEFENSE.handle.toLowerCase()) continue;
     const messageId = /^saudidcd:([1-9]\d*)$/i.exec(item.id ?? '')?.[1];
@@ -21,6 +44,8 @@ async function publishSaudiCivilDefenseAlerts(items, { now, readCache, writeCach
     if (!Number.isFinite(publishedAt) || publishedAt > startedAt || startedAt - publishedAt > MAX_AGE_MS) continue;
     if (seen.has(messageId)) continue;
     seen.add(messageId);
+    const template = matchSaudiCivilDefenseTemplate(title);
+    if (template === 'all-clear') continue;
     candidates.push({
       title,
       source: SAUDI_CIVIL_DEFENSE.name,
@@ -30,14 +55,18 @@ async function publishSaudiCivilDefenseAlerts(items, { now, readCache, writeCach
       corroborationCount: 1,
       coalesceKey: `telegram:saudidcd:${messageId}`,
     });
+    templates.push(template);
   }
 
-  const cacheKeys = candidates.map((payload) => {
+  const cacheKeys = candidates.map((payload, i) => {
+    if (templates[i]) return null;
     const hash = createHash('sha256').update(payload.title).digest('hex').slice(0, 16);
     return `telegram:saudidcd:classification:v1:${hash}`;
   });
-  const levels = await Promise.all(cacheKeys.map((key) => readCache(key)));
-  const misses = candidates.map((_, i) => i).filter((i) => !LEVELS.has(levels[i]));
+  const levels = await Promise.all(candidates.map((_, i) => (
+    templates[i] === 'early-warning' ? EARLY_WARNING_SEVERITY : readCache(cacheKeys[i])
+  )));
+  const misses = candidates.map((_, i) => i).filter((i) => !templates[i] && !LEVELS.has(levels[i]));
   if (misses.length) {
     const result = await classify(misses.map((i) => candidates[i].title));
     if (Array.isArray(result)) {
@@ -66,4 +95,4 @@ async function publishSaudiCivilDefenseAlerts(items, { now, readCache, writeCach
   }
 }
 
-module.exports = { SAUDI_CIVIL_DEFENSE, MAX_POST_CHARS, publishSaudiCivilDefenseAlerts };
+module.exports = { SAUDI_CIVIL_DEFENSE, MAX_POST_CHARS, EARLY_WARNING_SEVERITY, matchSaudiCivilDefenseTemplate, publishSaudiCivilDefenseAlerts };

@@ -5,7 +5,11 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const require = createRequire(import.meta.url);
-const { publishSaudiCivilDefenseAlerts } = require('../scripts/lib/saudi-civil-defense-alerts.cjs');
+const { EARLY_WARNING_SEVERITY, matchSaudiCivilDefenseTemplate, publishSaudiCivilDefenseAlerts } = require('../scripts/lib/saudi-civil-defense-alerts.cjs');
+const fixture = JSON.parse(readFileSync(new URL('./fixtures/classify-saudi-civil-defense-posts.json', import.meta.url), 'utf8'));
+const WARNING_POSTS = fixture.rows.filter((row) => row.note.startsWith('early warning'));
+const ALL_CLEAR_POST = fixture.rows.find((row) => row.note.startsWith('all-clear'));
+const ATTACK_POST = fixture.rows.find((row) => row.judge === 'critical');
 const relay = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
 const NOW = Date.parse('2026-09-15T10:00:00Z');
 const post = (overrides = {}) => ({
@@ -174,5 +178,103 @@ describe('Saudi Civil Defense notification producer', () => {
     assert.equal(h.events[0].payload.countryCode, 'SA');
     assert.equal(h.events[0].payload.importanceScore, 82);
     assert.equal(context.classifyInFlight, false);
+  });
+});
+
+describe('Saudi Civil Defense template rule', () => {
+  it('recognises the fixture templates and leaves free text to the classifier', () => {
+    const expected = (row) => {
+      if (row.note.startsWith('early warning')) return 'early-warning';
+      return row.note.startsWith('all-clear') ? 'all-clear' : null;
+    };
+    for (const row of fixture.rows) assert.equal(matchSaudiCivilDefenseTemplate(row.text), expected(row), row.note);
+  });
+
+  it('matches the same sentences without bidi marks, on one line, or with non-breaking whitespace', () => {
+    for (const row of [...WARNING_POSTS, ALL_CLEAR_POST]) {
+      const want = row === ALL_CLEAR_POST ? 'all-clear' : 'early-warning';
+      assert.equal(matchSaudiCivilDefenseTemplate(row.text.replace(/[\u200E\u200F\u2066-\u2069]/g, '').replace(/\s+/g, ' ')), want);
+      assert.equal(matchSaudiCivilDefenseTemplate(row.text.replace(/ /g, '\u00A0').replace(/\n/g, '\t')), want);
+    }
+  });
+
+  it('leaves near-misses and mixed posts to the classifier', () => {
+    const cases = [
+      `${ATTACK_POST.text}\nتم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في منطقة الرياض بعد الهجوم.`,
+      'A warning has been issued by the National Center of Meteorology in Asir Province: thunderstorms until 6pm.',
+      'تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في منطقة جازان.',
+      'A warning has been issued by the National Early Warning Platform in Jazan Province.',
+      `${WARNING_POSTS[0].text}\n${ALL_CLEAR_POST.text}`,
+      '',
+      undefined,
+    ];
+    for (const text of cases) assert.equal(matchSaudiCivilDefenseTemplate(text), null, String(text).slice(0, 40));
+  });
+
+  it('publishes fixture early warnings at the set severity without the classifier or cache', async () => {
+    assert.equal(EARLY_WARNING_SEVERITY, 'high');
+    const reads = [];
+    const h = harness({ readCache: async (key) => { reads.push(key); } });
+    await publishSaudiCivilDefenseAlerts(
+      WARNING_POSTS.map((row, i) => post({ id: `SaudiDCD:${200 + i}`, text: row.text })),
+      h.deps,
+    );
+    assert.equal(h.classified.length, 0);
+    assert.deepEqual(reads, []);
+    assert.equal(h.cache.size, 0);
+    assert.deepEqual(h.events, WARNING_POSTS.map((row, i) => ({
+      eventType: 'rss_alert', severity: 'high', variant: 'full',
+      payload: {
+        title: row.text, source: 'Saudi Civil Defense', link: `https://t.me/SaudiDCD/${200 + i}`,
+        publishedAt: NOW - 60_000, countryCode: 'SA', corroborationCount: 1, coalesceKey: `telegram:saudidcd:${200 + i}`,
+      },
+    })));
+  });
+
+  it('never publishes, classifies or caches the all-clear template', async () => {
+    const reads = [];
+    const h = harness({ readCache: async (key) => { reads.push(key); } });
+    await publishSaudiCivilDefenseAlerts([post({ text: ALL_CLEAR_POST.text })], h.deps);
+    assert.equal(h.classified.length, 0);
+    assert.equal(h.events.length, 0);
+    assert.deepEqual(reads, []);
+    assert.equal(h.cache.size, 0);
+  });
+
+  it('sends only free text to the classifier in a mixed batch', async () => {
+    const calls = [];
+    const h = harness({
+      classify: async (titles) => {
+        calls.push(titles);
+        return [{ i: 0, l: 'critical', c: 'attack' }];
+      },
+    });
+    await publishSaudiCivilDefenseAlerts([
+      post({ id: 'SaudiDCD:301', text: ALL_CLEAR_POST.text }),
+      post({ id: 'SaudiDCD:302', text: ATTACK_POST.text }),
+      post({ id: 'SaudiDCD:303', text: WARNING_POSTS[0].text }),
+    ], h.deps);
+    assert.deepEqual(calls, [[ATTACK_POST.text]]);
+    assert.deepEqual(h.events.map((event) => [event.payload.coalesceKey, event.severity]), [
+      ['telegram:saudidcd:302', 'critical'],
+      ['telegram:saudidcd:303', 'high'],
+    ]);
+  });
+
+  it('drops stale template warnings without calling the classifier', async () => {
+    const h = harness();
+    await publishSaudiCivilDefenseAlerts([
+      post({ text: WARNING_POSTS[0].text, ts: new Date(NOW - 900_001).toISOString() }),
+    ], h.deps);
+    assert.equal(h.classified.length, 0);
+    assert.equal(h.events.length, 0);
+  });
+
+  it('rechecks freshness before publishing a template warning', async () => {
+    let calls = 0;
+    const h = harness({ now: () => NOW + (calls++ === 0 ? 0 : 900_000) });
+    await publishSaudiCivilDefenseAlerts([post({ text: WARNING_POSTS[0].text })], h.deps);
+    assert.ok(calls >= 2);
+    assert.equal(h.events.length, 0);
   });
 });
